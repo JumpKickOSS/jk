@@ -56,6 +56,9 @@ func (l *Linker) compactOnDisk() (*Graph, error) {
 			return err
 		}
 		segs = append(segs, m)
+		// The segment read its files' facts through the linker's tables: a frozen linker's are
+		// mapped, and a whole build reads all of them.
+		l.DropResident()
 		return nil
 	}
 	var cur []uint32
@@ -90,6 +93,7 @@ func (l *Linker) compactOnDisk() (*Graph, error) {
 		for _, g := range segs {
 			g.DropResident()
 		}
+		l.DropResident()
 	}
 	// The merge reads every segment's pages: they leave the resident set as it goes.
 	bw := bufio.NewWriterSize(&dropEvery{w: tmp, drop: drop}, 1<<20)

@@ -173,11 +173,16 @@ func (l *Linker) Freeze(dir, name string) error {
 		g.discard()
 		return err
 	}
+	// Writing read the old frozen tables whole: let their pages go before the new ones serve.
+	l.DropResident()
 	fz, err := mapFrozen(frozenPath)
 	if err != nil {
 		g.discard()
 		os.Remove(frozenPath)
 		return err
+	}
+	if fz.file != nil {
+		dropResident(fz.file.data) // read whole by the load's checks
 	}
 	g.readOnly = true
 	l.files = moved
