@@ -1,6 +1,8 @@
 package graph
 
 import (
+	"hash/crc32"
+	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -55,5 +57,35 @@ func TestMappedSnapshotStringsOutliveTheGraph(t *testing.T) {
 	_ = stale
 	if !strings.Contains(b.String(), "lang . . . p/Beta#") || !strings.Contains(b.String(), strings.Repeat("d", 64)) {
 		t.Fatalf("lost strings: %q", b.String())
+	}
+}
+
+// A paced checksum (a mapped file's load, read dropBytes at a time with its pages let go between)
+// is the plain one, at every size around the step. The pacer only ever drops a file's mapping:
+// on the heap, letting pages go would zero them.
+func TestPacedChecksum(t *testing.T) {
+	b := make([]byte, 2*dropBytes+3)
+	for i := range b {
+		b[i] = byte(i * 7)
+	}
+	path := filepath.Join(t.TempDir(), "f")
+	if err := os.WriteFile(path, b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	data, release, err := mapFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if release != nil {
+		defer release()
+	}
+	for _, n := range []int{0, 1, dropBytes - 1, dropBytes, dropBytes + 1, len(b)} {
+		p := &pacer{data: data}
+		if release == nil {
+			p = nil // read into memory (no mapping): nothing to let go
+		}
+		if got, want := p.checksum(data[:n]), crc32.Checksum(b[:n], castagnoli); got != want {
+			t.Errorf("%d bytes: paced %08x, plain %08x", n, got, want)
+		}
 	}
 }

@@ -95,10 +95,12 @@ func WriteSnapshotFile(path string, g *Graph) error {
 		return err
 	}
 	defer os.Remove(tmp.Name())
+	// Writing a mapped graph reads all of it: its pages leave the resident set as it goes.
+	w := &dropEvery{w: tmp, drop: g.DropResident}
 	err = errMerge
 	if g.ov != nil {
 		// A base with changed files over it: merged as written, never materialised.
-		err = writeMerged(tmp, g)
+		err = writeMerged(w, g)
 		if errors.Is(err, errMerge) {
 			if err = tmp.Truncate(0); err == nil {
 				_, err = tmp.Seek(0, io.SeekStart)
@@ -109,8 +111,10 @@ func WriteSnapshotFile(path string, g *Graph) error {
 		}
 	}
 	if errors.Is(err, errMerge) {
-		err = WriteSnapshot(tmp, g)
+		w.n = 0
+		err = WriteSnapshot(w, g)
 	}
+	g.DropResident()
 	if err == nil {
 		err = tmp.Sync() // renamed only once on disk: a crash leaves the old file or this whole one
 	}
@@ -151,7 +155,7 @@ func MapSnapshotFile(path string) (*Graph, error) {
 	if err != nil {
 		return nil, err
 	}
-	g, err := ReadSnapshot(data)
+	g, err := readSnapshot(data, release != nil)
 	if err != nil {
 		if release != nil {
 			release()
@@ -200,12 +204,20 @@ var ErrSnapshot = errors.New("not a graph snapshot")
 
 // ReadSnapshot reads a snapshot. The returned graph may keep data: the caller
 // must not change it afterwards.
-func ReadSnapshot(data []byte) (*Graph, error) {
+func ReadSnapshot(data []byte) (*Graph, error) { return readSnapshot(data, false) }
+
+// readSnapshot is ReadSnapshot; mapped data's pages are let go as the checksum and the bounds
+// check read them (pacer), so loading a file never holds all of it resident at once.
+func readSnapshot(data []byte, mapped bool) (*Graph, error) {
 	if len(data) < 12 || string(data[:4]) != snapshotMagic {
 		return nil, fmt.Errorf("%w: bad magic", ErrSnapshot)
 	}
+	var pg *pacer
+	if mapped {
+		pg = &pacer{data: data}
+	}
 	body, tail := data[:len(data)-4], data[len(data)-4:]
-	if crc32.Checksum(body, castagnoli) != binary.LittleEndian.Uint32(tail) {
+	if pg.checksum(body) != binary.LittleEndian.Uint32(tail) {
 		return nil, fmt.Errorf("%w: checksum mismatch", ErrSnapshot)
 	}
 	if !littleEndian || uintptr(unsafe.Pointer(&data[0]))%4 != 0 {
@@ -249,23 +261,62 @@ func ReadSnapshot(data []byte) (*Graph, error) {
 	if e > 0 {
 		g.edges = unsafe.Slice((*edgeRec)(unsafe.Pointer(&edgeW[0])), e)
 	}
-	if err := g.check(nstr, blen); err != nil {
+	if err := g.check(nstr, blen, pg); err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrSnapshot, err)
 	}
 	return g, nil
 }
 
+// paceEvery is how many records a paced pass reads between two counts.
+const paceEvery = 1 << 12
+
+// pacer lets a mapped file's pages leave the resident set every dropBytes a pass over it reads
+// (they stay in the page cache). A nil pacer does nothing.
+type pacer struct {
+	data []byte
+	n    int
+}
+
+// read counts n bytes read.
+func (p *pacer) read(n int) {
+	if p == nil {
+		return
+	}
+	if p.n += n; p.n >= dropBytes {
+		p.n = 0
+		dropResident(p.data)
+	}
+}
+
+// checksum is the Castagnoli CRC of b, read dropBytes at a time.
+func (p *pacer) checksum(b []byte) uint32 {
+	if p == nil {
+		return crc32.Checksum(b, castagnoli)
+	}
+	var sum uint32
+	for len(b) > 0 {
+		k := min(len(b), dropBytes)
+		sum = crc32.Update(sum, castagnoli, b[:k])
+		b = b[k:]
+		p.read(k)
+	}
+	return sum
+}
+
 // check bounds every index a query follows, so a damaged file that passed
 // its checksum still cannot make a query panic.
-func (g *Graph) check(nstr, blen int) error {
+func (g *Graph) check(nstr, blen int, pg *pacer) error {
 	n, e := uint32(len(g.nodes)), uint32(len(g.edges))
 	s := uint32(nstr)
 	prev := uint32(0)
-	for _, o := range g.offs {
+	for i, o := range g.offs {
 		if o < prev || int(o) > blen {
 			return errors.New("string offsets")
 		}
 		prev = o
+		if i%paceEvery == 0 {
+			pg.read(paceEvery * 4)
+		}
 	}
 	opt := func(i, limit uint32) bool { return i == none || i < limit }
 	for i := range g.nodes {
@@ -273,6 +324,9 @@ func (g *Graph) check(nstr, blen int) error {
 		if r.ID >= s || r.Name >= s || r.Fold >= s || r.Kind >= s || r.Subkind >= s || r.Vis >= s ||
 			r.Sig >= s || r.Doc >= s || !opt(r.File, n) || !opt(r.Parent, n) {
 			return fmt.Errorf("node %d", i)
+		}
+		if i%paceEvery == 0 {
+			pg.read(paceEvery * nodeWords * 4)
 		}
 	}
 	for i := range g.edges {
@@ -282,6 +336,9 @@ func (g *Graph) check(nstr, blen int) error {
 		}
 		if i > 0 && g.edges[i-1].From > r.From {
 			return errors.New("edge order")
+		}
+		if i%paceEvery == 0 {
+			pg.read(paceEvery * edgeWords * 4)
 		}
 	}
 	csr := func(off []uint32, total uint32) bool {
@@ -297,28 +354,37 @@ func (g *Graph) check(nstr, blen int) error {
 	if !csr(g.outOff, e) || !csr(g.inOff, e) || !csr(g.fileOff, uint32(len(g.fileIdx))) {
 		return errors.New("adjacency offsets")
 	}
+	pg.read(3 * len(g.outOff) * 4)
 	for i := uint32(0); i < n; i++ {
-		for _, x := range g.edges[g.outOff[i]:g.outOff[i+1]] {
+		es := g.edges[g.outOff[i]:g.outOff[i+1]]
+		for _, x := range es {
 			if x.From != i {
 				return errors.New("out index")
 			}
 		}
+		pg.read(len(es)*edgeWords*4 + 4)
 	}
 	for _, x := range g.inIdx {
 		if x >= e {
 			return errors.New("in index")
 		}
 	}
+	pg.read(len(g.inIdx) * 4)
+
 	for _, x := range g.fileIdx {
 		if x >= e {
 			return errors.New("file index")
 		}
 	}
+	pg.read(len(g.fileIdx) * 4)
+
 	for _, x := range g.byName {
 		if x >= n {
 			return errors.New("name index")
 		}
 	}
+	pg.read(len(g.byName) * 4)
+
 	for _, x := range g.stale {
 		if x >= s {
 			return errors.New("stale list")
