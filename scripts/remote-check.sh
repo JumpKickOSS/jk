@@ -5,14 +5,16 @@
 #   scripts/remote-check.sh [options] <ssh-host>
 #
 #   -J <jump>        reach the host through a jump host (ssh -J)
-#   --stages <list>  comma list, in order, from: build, vet, short, e2e, java, bench
-#                    (default build,vet,short,e2e,java)
+#   --stages <list>  comma list, in order, from: build, vet, checks, short, e2e, assemble, java,
+#                    selfhost, bench (default build,vet,short,e2e,java)
 #   --run <regex>    -run filter for the e2e stage (default: all)
 #   --keep           leave the remote scratch directory in place
 #   --out <dir>      where the logs come back (default /var/tmp/jkd-remote-check/<host>)
+#   --name <name>    the remote scratch directory's name (default jkd-ports-scratch); two checks
+#                    on one host at once need two names
 #
 # What it does on the remote host, and nothing else:
-#   * one scratch directory, jkd-ports-scratch, under a temp location that is not RAM-backed
+#   * one scratch directory, jkd-ports-scratch (--name), under a temp location that is not RAM-backed
 #     (/var/tmp on Unix, %LOCALAPPDATA%\Temp on Windows), removed at the end unless --keep;
 #   * the tree as it is on disk here (tracked and untracked files, no .git) goes there, with the
 #     Java pack's lib/, plugins/ and describe.json when they are assembled (its bin/ is built
@@ -20,17 +22,20 @@
 #   * a Go toolchain is downloaded here (checksum checked) and copied there when the host has
 #     none as new as go.mod asks for; nothing is installed system-wide;
 #   * every process runs with HOME/USERPROFILE/APPDATA/LOCALAPPDATA, TMP, GOPATH, GOCACHE,
-#     JK_HOME and JK_M2_LOCAL inside the scratch: the owner's ~/.jk, ~/.m2 and Go caches are
+#     JK_HOME and JK_M2_LOCAL inside the scratch, and JK_FORGE_CLI=0: the owner's ~/.jk, ~/.m2 and Go caches are
 #     never read or written. The Java tests seed from a copy of the fixture packages sent from
 #     here (packs/java/javatest.FixturePackages).
 #   * only processes it started are stopped (the go test binaries reap their daemons).
 #
-# Stages: build = go build ./... ; vet = go vet ./... ; short = go test -short ./... ;
-# e2e = go test ./e2e without the Java pack ; java = go test ./packs/java/... and the Java e2e
-# tests with the pack and the host's JDK 25+ ; bench = the platform bench (e2e TestPortsBench).
+# Stages: build = go build ./... ; vet = go vet ./... ; checks = scripts/ci/checks.sh (Git for
+# Windows' bash there) ; short = go test -short ./... ; e2e = go test ./e2e without the Java pack ;
+# assemble = the Java pack built on the host from packs/java/jvm (assemble.sh, the pinned Java jk in
+# a build home inside the scratch; it replaces the pack sent) ; java = go test ./packs/java/... and
+# the Java e2e tests with the pack and the host's JDK 25+ ; selfhost = TestSelfHostJavaTree, online
+# into the private stores ; bench = the platform bench (e2e TestPortsBench).
 set -euo pipefail
 
-jump="" stages="build,vet,short,e2e,java" run="" keep=0 out=""
+jump="" stages="build,vet,short,e2e,java" run="" keep=0 out="" name=jkd-ports-scratch
 while [ $# -gt 0 ]; do
 	case "$1" in
 	-J) jump="$2"; shift 2 ;;
@@ -38,7 +43,8 @@ while [ $# -gt 0 ]; do
 	--run) run="$2"; shift 2 ;;
 	--keep) keep=1; shift ;;
 	--out) out="$2"; shift 2 ;;
-	-h|--help) sed -n '2,32p' "$0"; exit 0 ;;
+	--name) name="$2"; shift 2 ;;
+	-h|--help) sed -n '2,38p' "$0"; exit 0 ;;
 	-*) echo "unknown option $1" >&2; exit 2 ;;
 	*) host="$1"; shift ;;
 	esac
@@ -62,13 +68,13 @@ if [ "$probe" = "Windows_NT" ]; then
 	arch=$(rsh 'echo $env:PROCESSOR_ARCHITECTURE' | tr -d '\r')
 	case "$arch" in AMD64) arch=amd64 ;; ARM64) arch=arm64 ;; esac
 	rtemp=$(rsh 'echo $env:LOCALAPPDATA' | tr -d '\r')'\Temp'
-	scratch="$rtemp\\jkd-ports-scratch"
+	scratch="$rtemp\\$name"
 	scratch_scp="/${scratch//\\//}"
 else
 	os=$(rsh 'uname -s' | tr 'A-Z' 'a-z')
 	arch=$(rsh 'uname -m')
 	case "$arch" in x86_64) arch=amd64 ;; aarch64|arm64) arch=arm64 ;; esac
-	scratch=/var/tmp/jkd-ports-scratch
+	scratch=/var/tmp/$name
 	scratch_scp=$scratch
 fi
 echo "host $host: $os/$arch, scratch $scratch"
@@ -145,7 +151,20 @@ else
 	for f in "$pay"/*.tar ${gozip:+"$pay/$gozip"} "$here/remote-check/run.sh"; do
 		rsh "cat > $scratch/$(basename "$f")" < "$f"
 	done
-	rsh "bash -l $scratch/run.sh '$scratch' '$stages' '$gozip' '$run'" || status=$?
+	# Detached, so a dropped connection (a jump host that times out) does not end the run; polled
+	# over fresh connections until run.sh leaves its exit code in run.rc.
+	rsh "cd $scratch && nohup bash -l $scratch/run.sh '$scratch' '$stages' '$gozip' '$run' >$scratch/run.out 2>&1 </dev/null & echo started"
+	deadline=$((SECONDS + 4 * 3600)) misses=0
+	while :; do
+		sleep 30
+		if r=$(rsh "cat $scratch/run.rc 2>/dev/null || echo running"); then
+			misses=0
+			[ "$r" = running ] || { status=$r; break; }
+		elif [ $((misses += 1)) -ge 20 ]; then
+			echo "host $host unreachable for 10 minutes; the run there is left as it is" >&2; status=1; keep=1; break
+		fi
+		[ $SECONDS -lt $deadline ] || { echo "no result after 4 hours" >&2; status=1; break; }
+	done
 	rsh "cd $scratch && COPYFILE_DISABLE=1 tar --no-xattrs -cf - logs" | tar -C "$out" -xf - || true
 	[ $keep = 1 ] || rsh "chmod -R u+w $scratch 2>/dev/null; rm -rf $scratch" || true
 fi

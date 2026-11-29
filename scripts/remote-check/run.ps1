@@ -22,6 +22,7 @@ New-Item -ItemType Directory -Force $env:APPDATA, $env:LOCALAPPDATA | Out-Null
 $env:TEMP = "$Scratch\tmp"; $env:TMP = "$Scratch\tmp"
 $env:GOPATH = "$Scratch\gopath"; $env:GOMODCACHE = "$Scratch\gopath\pkg\mod"; $env:GOCACHE = "$Scratch\gocache"
 $env:GOFLAGS = "-modcacherw"; $env:GOTOOLCHAIN = "local"; $env:GOTELEMETRY = "off"
+$env:JK_FORGE_CLI = "0"
 $env:JK_HOME = "$Scratch\seed\home"; $env:JK_STORE_DIR = "$Scratch\seed\home\store"; $env:JK_M2_LOCAL = "$Scratch\seed\m2"
 # For a rerun by hand: ssh <host> '. <scratch>\env.ps1; cd <scratch>\src; go test ...'
 Get-ChildItem Env: | Where-Object { $_.Name -match '^(USERPROFILE|HOME|APPDATA|LOCALAPPDATA|TEMP|TMP|GO.*|JK_.*|JAVA_HOME|PATH)$' } |
@@ -51,6 +52,21 @@ function Step([string]$name, [string]$cmd) {
 Get-ChildItem -Recurse -Filter go.mod | Where-Object { $_.FullName -notmatch '\\testdata\\' } | ForEach-Object {
     Push-Location $_.DirectoryName; cmd /c "go mod download >> `"$Scratch\logs\download.log`" 2>&1"; Pop-Location
 }
+# Git for Windows' bash, for checks.sh and assemble.sh (sh scripts); not on PATH as a rule.
+$bash = $null
+foreach ($g in @(Get-Command git.exe -All -CommandType Application -ErrorAction SilentlyContinue)) {
+    $b = Join-Path (Split-Path (Split-Path $g.Source)) "bin\bash.exe"
+    if (Test-Path $b) { $bash = $b; break }
+}
+if (-not $bash -and (Test-Path "$env:ProgramFiles\Git\bin\bash.exe")) { $bash = "$env:ProgramFiles\Git\bin\bash.exe" }
+# Pack: the Java pack in the tree, as the host assembled it (stage assemble) or as it was sent.
+function Pack {
+    if ((Test-Path "packs\java\lib\jk-pack-host.jar") -and (Test-Path "packs\java\bin\jk-manifest-rewrite.exe")) { return $true }
+    if (-not (Test-Path "$Scratch\javapack.tar")) { return $false }
+    tar -C "$Scratch\src" -xf "$Scratch\javapack.tar"
+    go build -o packs\java\bin\jk-manifest-rewrite.exe ./packs/java/cmd/jk-manifest-rewrite
+    return $true
+}
 $filter = if ($Run -ne "") { "-run `"$Run`"" } else { "" }
 foreach ($s in $Stages.Split(",")) {
     switch ($s) {
@@ -58,10 +74,32 @@ foreach ($s in $Stages.Split(",")) {
         "vet" { Step vet "go vet ./..." }
         "short" { Step short "go test -short -count=1 ./..." }
         "e2e" { Step e2e "go test -count=1 -timeout 40m $filter ./e2e" }
+        "checks" {
+            if (-not $bash) { "checks: no Git for Windows bash" | Out-File -Append -Encoding ascii $summary; $script:rc = 1; continue }
+            $p0 = $env:PATH; $env:PATH = "$(Split-Path $bash);$p0"
+            Step checks "bash scripts/ci/checks.sh"
+            $env:PATH = $p0
+        }
+        "assemble" {
+            # The pack built here from packs/java/jvm by the pinned Java jk, in a private build home.
+            if (-not $bash) { "assemble: no Git for Windows bash" | Out-File -Append -Encoding ascii $summary; $script:rc = 1; continue }
+            foreach ($d in "lib", "bin", "plugins", "describe.json") { if (Test-Path "packs\java\$d") { Remove-Item -Recurse -Force "packs\java\$d" } }
+            $env:JK_PACK_BUILD_HOME = "$Scratch\buildhome"; $env:JK_PACK_SEED_M2 = "$Scratch\seed\m2"
+            $p0 = $env:PATH; $env:PATH = "$(Split-Path $bash);$p0"
+            Step assemble "bash packs/java/assemble.sh"
+            $env:PATH = $p0
+            Remove-Item Env:JK_PACK_BUILD_HOME, Env:JK_PACK_SEED_M2
+        }
+        "selfhost" {
+            if (-not (Pack)) { "selfhost: no pack sent or assembled" | Out-File -Append -Encoding ascii $summary; continue }
+            $env:JK_E2E_SELFHOST = "1"; $env:JK_E2E_NETWORK = "1"
+            Step selfhost "go test -count=1 -timeout 40m -run TestSelfHostJavaTree$ -v ./e2e"
+            Remove-Item Env:JK_E2E_SELFHOST, Env:JK_E2E_NETWORK
+            Select-String -Path "$Scratch\logs\selfhost.log" -Pattern 'selfhost_test.go:[0-9]+: ' |
+                ForEach-Object { "    " + $_.Line.Trim() } | Out-File -Append -Encoding ascii $summary
+        }
         "java" {
-            if (-not (Test-Path "$Scratch\javapack.tar")) { "java: no pack sent" | Out-File -Append -Encoding ascii $summary; continue }
-            tar -C "$Scratch\src" -xf "$Scratch\javapack.tar"
-            go build -o packs\java\bin\jk-manifest-rewrite.exe ./packs/java/cmd/jk-manifest-rewrite
+            if (-not (Pack)) { "java: no pack sent or assembled" | Out-File -Append -Encoding ascii $summary; continue }
             Step java "go test -count=1 -timeout 40m ./packs/java/..."
             $jr = if ($Run -ne "") { $Run } else { "Java" }
             # Online into the private stores: the language tests' compilers need packages the
@@ -71,10 +109,7 @@ foreach ($s in $Stages.Split(",")) {
             Remove-Item Env:JK_E2E_NETWORK
         }
         "bench" {
-            if (Test-Path "$Scratch\javapack.tar") {
-                tar -C "$Scratch\src" -xf "$Scratch\javapack.tar"
-                go build -o packs\java\bin\jk-manifest-rewrite.exe ./packs/java/cmd/jk-manifest-rewrite
-            }
+            Pack | Out-Null
             $env:JK_E2E_PORTSBENCH = "1"
             Step bench "go test -count=1 -timeout 30m -run TestPortsBench -v ./e2e"
             Remove-Item Env:JK_E2E_PORTSBENCH
