@@ -89,6 +89,20 @@ Resources: `jk://skill` (and `jk://skill/<topic>`), `jk://session`, `jk://projec
 Prompts are one-line playbooks: `learn-jumpkick`, `fix-failing-build`, `setup-ci`,
 `upgrade-deps`, `stall-or-cancel`.
 
+## What an agent may reach
+
+- A tool's `dir`, and the arguments that name a file (`run`'s `log`, `workspace`'s `path`,
+  `import`'s `source`, `export`'s `out`), stay inside the session's workspace: the project
+  `jk mcp` started in, else the first `dir` the session bound. Anything else answers
+  `refused: … is outside this session's workspace …`. Name more directories with
+  `[agent] roots = ["~/src/shared"]` in `<home>/config.toml`; `[agent] confine = false` turns it
+  off.
+- `build(kind=install|image)` and `publish(upload=true)` wait on a decision: the host asks you if
+  it can; otherwise the answer is `NEEDS-YOU …` with the dashboard link or `jk decide <id>`, and
+  `build(decision=<id>)` continues once you accepted. `[agent] confirm-outward = false` turns it
+  off.
+- `POST /api/jobs` starts the build and check verbs only, unless `[agent] http-verbs` lists others.
+
 ## What is missing
 
 - `extract_interface` has a card but jkd's refactoring engine does not serve it, so it is not

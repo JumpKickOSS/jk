@@ -27,17 +27,35 @@ there is no boundary, this document says so.
 - The **operator channel** is you: the `jk` CLI, over the daemon's socket. It is not confined. It
   carries your full environment into the jobs it starts, and every daemon method is open to it.
 - The **agent channel** is MCP (`jk mcp`, the stdio relay, or `/mcp` over HTTP), plus the HTTP API
-  the dashboard uses. It is restricted in a few places, not confined:
+  the dashboard uses. It is held in these places:
+  - **Paths are confined.** Every `dir` argument of an MCP tool, and the arguments that name a
+    file (`run`'s `log`, `workspace`'s `path`, `import`'s `source`, `export`'s `out`), must lie in
+    the session's workspace or a root you declare; anything else is refused, saying so. The
+    workspace is the project `jk mcp` (or the `Jk-Project` header) pinned the session to, else the
+    first dir the session bound; `bind` cannot leave it. Links are resolved before the check. A call
+    with no session may name only the declared roots. The same holds for calls the `call` tool
+    makes. A `jk` that a coding agent's CLI started (told by the variables those CLIs set:
+    `CLAUDECODE`, `CODEX_SANDBOX`, `GEMINI_CLI`, …) refuses a `-C`/`--dir` or `-D`/`--config-file`
+    outside the working directory's workspace; an agent with a shell picks its own working
+    directory, so that one holds steered arguments, not the agent. `[agent] roots = [...]` in
+    `<home>/config.toml` adds roots; `[agent] confine = false` turns it all off.
+  - **Outward jobs wait on a person.** `publish` with `upload`, `install`, `uninstall` and `image`
+    (pushed when the project names a registry) started from MCP open a decision: a host that can
+    ask shows it; from one that cannot, the call answers NEEDS-YOU and the job starts only once you
+    accept in the dashboard or with `jk decide`. `[agent] confirm-outward = false` turns it off.
+  - **`POST /api/jobs` takes an allow-list**: the build and check verbs (`httpapi.DefaultJobVerbs`;
+    not `run`, `publish`, `install`, `uninstall`, `image`), or the list in `[agent] http-verbs`.
+    Another verb is 403. An outward verb you add there waits on a decision as above.
   - MCP's `build` tool cannot start `run`, `publish` or `uninstall` jobs (`internal/front/mcp.go`).
   - Jobs started from MCP or HTTP get the daemon's minimal environment, not a client's
-    (`internal/pipeline/doc.go`).
+    (`internal/pipeline/doc.go`); an `env` in a `POST /api/jobs` body is dropped.
   - `config set` and presets are refused, and `disk` cannot `nuke`.
   - Toolchain uninstall asks a person through the decision queue, when the agent host supports
     asking (an MCP host without elicitation is taken at its word).
 
-  **Not done: path confinement.** A tool's `dir` argument may name any directory you can read, and
-  the `run` tool's `log` argument any file. The HTTP route `POST /api/jobs` takes any verb from
-  anyone holding the HTTP token.
+  **Not confined:** the dashboard's own HTTP routes (`GET /api/project?dir=`, `/api/history?dir=`)
+  take any directory from the token holder; the `[agent]` table lives in the home, which an agent
+  with a shell can edit like any of your files. The builds themselves are not sandboxed (below).
 
 ## Decisions that grant authority
 
@@ -49,7 +67,7 @@ yours once made.
 | Run the daemon (any jk command does) | Every process running as you can open its socket (`<home>/daemon/jkd.sock`, mode 0600 in a 0700 directory) and use every method | No peer-credential check, and no authentication beyond the socket's mode. On Windows (or `JK_DAEMON_TRANSPORT=tcp`) the transport is loopback TCP with an HMAC handshake over a token file only you can read |
 | Leave the HTTP front on (the default) | Anything holding `<home>/daemon/jkd.http-token` can use the REST API, the dashboard and MCP at `/mcp` | It binds `127.0.0.1` only, and a non-loopback address is refused. Host checks (DNS rebinding) and Origin checks (cross-site pages) run before the token is read. No CORS headers are ever sent. Turn it off with `--no-http`, `JK_HTTP=0` or `[daemon] http = false` |
 | `jk web` | Prints a URL carrying the token in its fragment; `jk web -O jsonl --with-token` prints the token | The dashboard keeps it in the browser's storage for that origin |
-| `jk agents` (or `JK_AGENTS=all`) | Writes MCP and permission entries into the agent hosts' config files: `.mcp.json`, `.claude/settings.json` (`mcp__jk` and `Bash(jk *)`), Cursor, VS Code, Gemini (`"trust": true`), opencode, and AGENTS.md/CLAUDE.md | `Bash(jk *)` lets the agent run **any** jk verb without asking you, including `publish`, `release`, `self update`, `repo login` and `decide --accept` (which answers the decision queue itself). Narrow it in the host's settings if that is not what you want |
+| `jk agents` (or `JK_AGENTS=all`) | Writes MCP and permission entries into the agent hosts' config files: `.mcp.json`, `.claude/settings.json`, Cursor, VS Code, Gemini (`"trust": true`), opencode, and AGENTS.md/CLAUDE.md | Claude Code may run jk's read, build, test and code verbs unasked (`Bash(jk build)`, `Bash(jk build *)`, … for each; the list is `agents.AllowedVerbs`). `publish`, `release`, `install`, `uninstall`, `image`, `self`, `repo`, `auth`, `decide`, `trust`, `daemon`, `tool` and `agents` go in `permissions.ask`, which wins over a broader allow rule of yours; every other verb asks as the host's default does. The every-verb `Bash(jk *)` older jk wrote is taken out. MCP's tools are allowed (`mcp__jk`): their outward jobs wait on a decision (above) |
 | `jk repo login` | Stores a registry or publishing credential in `<home>/creds/` (owner-only; refused when group or others can read it) | Sent only to the origin it is bound to. The CLI writes the file, so the secret never crosses the socket |
 | `JK_GPG_PASSPHRASE`, `JK_CACHE_REMOTE_TOKEN` in your environment | Publishing signatures and remote-cache writes | The passphrase goes only to the publish action, in the environment of the job that asked for it; no process jkd keeps running holds it, the daemon included. The remote-cache token stays in the daemon's environment (its remote cache reads it) and reaches no pack host or worker (`internal/minenv`: `Of`, `ForChildren`). Every other `JK_*` variable still reaches them. A publish from MCP carries no environment, so it signs nothing |
 | `JK_CACHE_REMOTE` / `[cache] remote` (user settings only, never a project's) | Reads of action outputs from that service; uploads only under CI or `remote-write`, never for a pull request | You trust the service to hand back correct outputs |
@@ -134,7 +152,8 @@ for by name (`jk self update 0.9.0`) may be older: that is your choice.
 - Keep `<home>` (`~/.jk`) private; it holds the tokens and the credentials.
 - `--no-http` if you use neither the dashboard nor MCP over HTTP (`jk mcp` over stdio needs the
   HTTP front today).
-- Narrow `Bash(jk *)` in your agent host's settings to the verbs you want it to run unasked.
+- Keep the agent host's jk rules as `jk agents` writes them; do not add `Bash(jk *)`, and do not let an agent answer its own decisions (`jk decide` asks).
+- Leave `[agent] confine` and `[agent] confirm-outward` on; name extra roots instead of turning confinement off.
 - Do not set `JKD_PPROF` or `JKD_HEAP_PEAKS` outside a debugging session.
 - Keep `JK_GPG_PASSPHRASE` and `JK_CACHE_REMOTE_TOKEN` out of the shell an agent's jk inherits; set
   them for the one command that needs them.
