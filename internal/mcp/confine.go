@@ -1,11 +1,9 @@
 package mcp
 
 import (
-	"errors"
-	"os"
-	"path/filepath"
-	"runtime"
 	"strings"
+
+	"jumpkick.build/jk/internal/osfile"
 )
 
 // Confinement is where the path arguments of the agent channel may point: inside the session's
@@ -29,22 +27,16 @@ type errOutside struct{ msg string }
 
 func (e *errOutside) Error() string { return e.msg }
 
-// IsOutside reports whether err is a path refused by the confinement.
-func IsOutside(err error) bool {
-	var o *errOutside
-	return errors.As(err, &o)
-}
-
 // check is nil when path (absolute) may be used by a call whose workspace is root ("" for none).
 func (cf Confinement) check(root, path string) error {
 	if cf.Off {
 		return nil
 	}
-	if root != "" && within(root, path) {
+	if root != "" && osfile.Within(root, path) {
 		return nil
 	}
 	for _, r := range cf.Roots {
-		if within(r, path) {
+		if osfile.Within(r, path) {
 			return nil
 		}
 	}
@@ -61,44 +53,4 @@ func (cf Confinement) check(root, path string) error {
 		msg += ". " + cf.Hint
 	}
 	return &errOutside{msg: msg}
-}
-
-// within reports whether p is root or lies under it, once both are resolved through links.
-func within(root, p string) bool {
-	root, p = realPath(root), realPath(p)
-	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
-		// The usual file systems there fold case.
-		root, p = strings.ToLower(root), strings.ToLower(p)
-	}
-	rel, err := filepath.Rel(root, p)
-	if err != nil {
-		return false
-	}
-	return rel == "." || rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
-}
-
-// realPath is p clean and with links resolved in its longest prefix that exists; the rest (what
-// a call may be about to create) is joined on as written.
-func realPath(p string) string {
-	p = filepath.Clean(p)
-	var rest []string
-	for cur := p; ; {
-		if r, err := filepath.EvalSymlinks(cur); err == nil {
-			return filepath.Join(append([]string{r}, rest...)...)
-		} else if !errors.Is(err, os.ErrNotExist) && !isNotDir(err) {
-			return p
-		}
-		parent := filepath.Dir(cur)
-		if parent == cur {
-			return p
-		}
-		rest = append([]string{filepath.Base(cur)}, rest...)
-		cur = parent
-	}
-}
-
-// isNotDir reports a lookup that went through a file as if it were a directory.
-func isNotDir(err error) bool {
-	var pe *os.PathError
-	return errors.As(err, &pe) && strings.Contains(strings.ToLower(pe.Err.Error()), "not a directory")
 }

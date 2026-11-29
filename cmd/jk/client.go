@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -183,6 +184,10 @@ func (c *client) app() *args.App {
 func (c *client) run(ctx context.Context, argv []string) int {
 	c.startHub()
 	a := c.app()
+	if why := c.agentRefusal(a.ScanGlobals(argv)); why != "" {
+		fmt.Fprintln(c.stderr, "jk: refused: "+why)
+		return tui.ExitUsage
+	}
 	a.Unknown = func(ctx context.Context, name string, rest []string) (int, bool) {
 		if code, ok := c.aliasVerb(ctx, argv, name); ok {
 			return code, true

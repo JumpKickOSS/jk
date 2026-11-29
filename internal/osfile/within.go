@@ -1,0 +1,47 @@
+package osfile
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+)
+
+// Within reports whether p is root or lies under it, once both are resolved through symbolic
+// links ([RealPath]): a link inside root that points out of it does not count as inside. On
+// Windows and macOS, whose usual file systems fold case, the comparison does too.
+func Within(root, p string) bool {
+	root, p = RealPath(root), RealPath(p)
+	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
+		root, p = strings.ToLower(root), strings.ToLower(p)
+	}
+	rel, err := filepath.Rel(root, p)
+	if err != nil || filepath.IsAbs(rel) {
+		return false
+	}
+	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+// RealPath is p cleaned, with the links in its longest prefix that exists resolved; the rest
+// (what a caller may be about to create) is joined on as written.
+func RealPath(p string) string {
+	p = filepath.Clean(p)
+	var rest []string
+	for cur := p; ; {
+		r, err := filepath.EvalSymlinks(cur)
+		if err == nil {
+			return filepath.Join(append([]string{r}, rest...)...)
+		}
+		var pe *os.PathError
+		if !errors.Is(err, os.ErrNotExist) && !(errors.As(err, &pe) && strings.Contains(strings.ToLower(pe.Err.Error()), "not a directory")) {
+			return p
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return p
+		}
+		rest = append([]string{filepath.Base(cur)}, rest...)
+		cur = parent
+	}
+}
