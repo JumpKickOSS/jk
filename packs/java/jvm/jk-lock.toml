@@ -4,7 +4,7 @@ generated-by-build = "bfb347682929"
 generated-by-build-time = "2026-11-24T14:27:52Z"
 resolution-algorithm = "pubgrub-v1"
 jk-min = "0.60.0"
-manifests-sha256 = "ab4bb9b4557b935bdbff432c243205364774ca45ebe34485375a262cb0fa2ff6"
+manifests-sha256 = "b129b2b6279fc95ed469b04792259f22689195ea9527116e2df9c950dc0ad0fd"
 project-id = "a66f86e5f1e675e17a67c9c36474f968"
 
 [jdk]

@@ -37,5 +37,7 @@ asm = "9.11.1"
 asm-tree = "9.11.1"
 
 [test-dependencies]
+# DeadEndpoint (JkdFetchTest): a loopback repository that is never dialed.
+jk-host = { workspace = true, fixtures = true }
 assertj-core = "3.27.7"
 junit-jupiter = "6.1.3"

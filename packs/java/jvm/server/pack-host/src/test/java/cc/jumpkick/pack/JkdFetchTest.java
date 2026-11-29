@@ -11,6 +11,7 @@ import cc.jumpkick.host.Hashing;
 import cc.jumpkick.http.CentralMirror;
 import cc.jumpkick.http.OfflineException;
 import cc.jumpkick.repo.RepoTransport;
+import cc.jumpkick.testing.DeadEndpoint;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -89,9 +90,12 @@ class JkdFetchTest {
         URI jar = URI.create("https://repo.maven.apache.org/maven2/g/a/1/a-1.jar");
         fetch.fetch(jar, new RepoCredential.Anonymous());
         fetch.fetch(jar, new RepoCredential.Anonymous());
-        URI loop = URI.create("http://127.0.0.1:9/maven/g/a/maven-metadata.xml");
-        fetch.fetch(loop, new RepoCredential.Anonymous());
-        fetch.fetch(loop, new RepoCredential.Anonymous());
+        // jkd answers; the endpoint is never dialed (if it were, it drops the connection at once).
+        try (DeadEndpoint dead = DeadEndpoint.open()) {
+            URI loop = dead.uri("/maven/g/a/maven-metadata.xml");
+            fetch.fetch(loop, new RepoCredential.Anonymous());
+            fetch.fetch(loop, new RepoCredential.Anonymous());
+        }
         assertThat(jkd.asked).hasSize(7);
     }
 
