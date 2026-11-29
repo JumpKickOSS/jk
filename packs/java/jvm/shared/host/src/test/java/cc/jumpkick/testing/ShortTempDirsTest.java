@@ -3,6 +3,8 @@ package cc.jumpkick.testing;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import cc.jumpkick.host.Os;
+import cc.jumpkick.host.ProcessEnv;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
@@ -14,8 +16,11 @@ class ShortTempDirsTest {
     final ShortTempDirs dirs = new ShortTempDirs("jk-st-");
 
     @Test
-    void path_is_under_user_home_and_not_a_drive_root() {
-        Path home = Path.of(System.getProperty("user.home"));
+    void path_is_under_the_environments_home_and_not_a_drive_root() {
+        // The environment's home (a sandboxed run's private one), not the account's user.home.
+        Path home = ShortTempDirs.home();
+        String named = Os.isWindows() ? ProcessEnv.get("USERPROFILE") : ProcessEnv.get("HOME");
+        if (named != null && !named.isBlank()) assertThat(home).isEqualTo(Path.of(named));
         Path p = ShortTempDirs.path();
         assertThat(p).isEqualTo(home.resolve(ShortTempDirs.DIR));
         assertThat(p.isAbsolute()).isTrue();

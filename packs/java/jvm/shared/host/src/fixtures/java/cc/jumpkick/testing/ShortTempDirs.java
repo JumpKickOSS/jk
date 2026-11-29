@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.testing;
 
+import cc.jumpkick.host.Os;
 import cc.jumpkick.host.PathUtil;
+import cc.jumpkick.host.ProcessEnv;
 import java.io.IOException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
@@ -21,7 +23,8 @@ import org.junit.jupiter.api.extension.ExtensionContext;
  * {@code /var/folders/xx/yy…/T/}; JUnit's own random suffix pushes the total past what the JDK
  * will bind, so {@code bind} fails with a message about the *path* rather than about the test.
  * The budget is {@link UnixSocketPaths#MAX_PATH_LENGTH} — one number, proven by binding.
- * {@link #root()} is {@code ~/.jk-test-tmp/<pid>}: under the user home on every OS, never a drive
+ * {@link #root()} is {@code ~/.jk-test-tmp/<pid>}: under the user home on every OS (the
+ * environment's, see {@link #namespace()}), never a drive
  * root ({@code C:\tmp}, {@code C:\opt}, {@code /opt}, …).
  *
  * <p>Register it and ask for as many roots as the test needs. Each directory is deleted after the
@@ -108,8 +111,25 @@ public final class ShortTempDirs implements AfterEachCallback {
         created.clear();
     }
 
+    /**
+     * Under the home the environment names ({@code HOME}, on Windows {@code USERPROFILE}), else
+     * {@code user.home}: a test JVM keeps the account's {@code user.home}, while the environment jk
+     * hands it carries the private home a sandboxed run gives it, so the account's home stays
+     * untouched by a run that was given another.
+     */
     private static Path namespace() {
-        return Path.of(System.getProperty("user.home"), DIR);
+        return home().resolve(DIR);
+    }
+
+    /** The home {@link #namespace()} is under. */
+    static Path home() {
+        String home = Os.isWindows() ? absolute(ProcessEnv.get("USERPROFILE")) : null;
+        if (home == null) home = absolute(ProcessEnv.get("HOME"));
+        return Path.of(home != null ? home : System.getProperty("user.home"));
+    }
+
+    private static @Nullable String absolute(@Nullable String dir) {
+        return dir != null && !dir.isBlank() && Path.of(dir).isAbsolute() ? dir : null;
     }
 
     /**
