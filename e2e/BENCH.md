@@ -3031,3 +3031,57 @@ row, and the tree peak swings 1,967–2,403 MiB between identical runs. Run 2 is
 worker's cleanup removed the test's `jk` binary from `/var/tmp` mid-run; run 3 used a private
 `TMPDIR`. `go test ./e2e ./packs/java/...`: 139 passed, 38 skipped (all opt-in), 214 s + 118 s,
 load 5 → 16.
+
+## Branch `graphlean`: the graph's memory, tests exact, the wide rename, the fresh-facts race (2026-11-29, worker Q1)
+
+Old/new pairs on jk's tree, one run each, back to back after the machine's 15:04 out-of-memory
+reset (base = `main` c55d7c3 in a detached worktree; new = `graphlean` 5aadf35); the 1-minute load
+beside each. jkd's RSS also sampled at 5 Hz from `/proc/<pid>/status` (RSS / anon / file pages;
+the parse helper, another `jkd` process, apart). Earlier runs the same day at load 23–60 (swap
+full) gave the same direction and are not quoted.
+
+| `TestSelfHostJavaTree`, `JK_E2E_SELFHOST_GRAPH=1` | base (load 4.4 → 2.1) | new (load 10 → 2) |
+|---|---|---|
+| first graph question: wall; jkd (test sampler) | 8.7 s; 593 MiB | **9.7 s** (a loss of 1.0 s, load 10); 251 MiB, helper 472 MiB apart |
+| jkd's whole run at 5 Hz: RSS / anon / file peak | 601 / 574 / 168 MiB | 275 / 174 / 130 MiB |
+| idle window (background test compile, its 3,056-line refresh) | 252 MiB | **271 MiB** |
+| warm no-op / after the host idled out | 142 / 145 MiB, 0.09 s | 139 / 147 MiB, 0.09 s |
+| body edit / ABI edit | 175 / 215 MiB; 0.41 / 10.6 s | 178 / **226** MiB; 0.40 / **11.1** s |
+
+What moved it: the parse helper had been refused on every JVM tree since the compiled-only
+extractor (Kotlin, Scala suffixes) was registered in jkd but not in the helper ("another set of
+extractors than the asker's"): jkd parsed the whole first index itself (`TestParseHelper/
+compiled-only_sources`). Then whole passes over mapped files let their pages go every 8 MiB: a
+snapshot's load (checksum, bounds check), a mapped graph written as a snapshot (the delta merge),
+the on-disk base build's node and string merges, the frozen linker's tables after a freeze and
+during a base build. A bulk read beside the helper runs at GOGC 25. Above 200 MiB remain file
+pages a question and the graph's warm-up read (100–130 MiB at the end of the first index and of
+the 3,000-line refresh) over 150–174 MiB of anon; after that refresh every step stays under 200
+at 5 Hz (base: 207–237). Idle: unchanged rule, the graph unloads after 2 minutes: jkd then 78–96
+MiB (anon 54–72) against 70–73 MiB with no graph, within 20 MiB only part of the time.
+
+| `TestJavaTestsExactCost`, `JK_E2E_TESTSEXACT_ALONE=1` | base (load 6–7) | new (load 13–35) |
+|---|---|---|
+| first question | 8.3 s | 8.5 s |
+| everything exact, after the first question | 47 s | 46 s |
+| the question's members (16 of 43, compiled first on new) | — | **33 s** (target 10) |
+| tree peak (cold build's) | 3,285 MiB (2,130) | 2,494 MiB (1,990) |
+| jkd during it (5 Hz) | — | 386 MiB (anon 217) |
+
+The question (`usages Hashing.sha256Hex(Path)`) touches the members that hold most of the test
+sources: their build is 33 s, the other 27 members then 3.7 s. Its answer said "mixed" to the end
+in both (210 files no build compiles), so the test's tier check never fired.
+
+| `TestJavaRenameOnTree`: `Hashing.sha256Hex(Path)` → `sha256HexOf` | base (load 5.3) | new (load 14) |
+|---|---|---|
+| wall, CPU, tree peak | 48.6 s, 393 CPU-s, 3,993 MiB | 47.0 s, 374 CPU-s, 3,813 MiB |
+| built first | 21 members | 16 (5 whose main sources alone spell the names were fresh) |
+| proven; `build -S` after | yes; 1.7 s | yes; 1.7 s |
+
+Not met: the 35 s target; the build-first of 16 members' tests is 26.5 s of it. Not run: the
+Java-only jk beside it in this session.
+
+Did not help (measured, reverted): a cap on the file-backed resident set (pages dropped at each
+question past 80 MiB): one question on jk's tree reads 66–130 MiB of the 169 MiB snapshot by
+itself (a glob find scans every name; a usages answer ~66 MiB), so a burst of six questions
+peaked at 131 MiB of file pages with it, 134 without.

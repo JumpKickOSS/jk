@@ -943,8 +943,11 @@ they need the network now and say so). Gaps closed, each with a test that failed
   graph; move and pull up read the on-disk graph and are proven by their rebuild (`TestJavaMove`,
   `TestJavaPullUp`).
 Not closed, found here: a body edit to a file dropped other files' exact uses of its methods from graph
-answers until the next build (881 sites → 43 on jk's tree; closed on branch `fresh`, below); test sources turn exact about 87 s after a `build -S`; jkd holds
-143–530 MiB with a graph (target 200); `jk format --check` offline fails with a raw worker error when
+answers until the next build (881 sites → 43 on jk's tree; closed on branch `fresh`, below); test sources turn exact about 87 s after a `build -S` (46 s after the first question on branch
+`graphlean`, the question's members first); jkd peaks at 251–275 MiB with a graph (target 200;
+593–601 before the parse helper was accepted on JVM trees, branch `graphlean`, `e2e/BENCH.md`);
+an edit landing just after a build, before the graph read that build's report, counted as never
+compiled and the fresh-facts step skipped it (fixed on `graphlean`, `TestEditBeforeReportReadIsChanged`); `jk format --check` offline fails with a raw worker error when
 the formatter is not in the store; Scala's first resolve needs the network once (a version listing);
 a simple-layout member's Kotlin files are not counted as unread. The pack is built under a private
 home `build-home.sh` makes once (`JK_PACK_BUILD_HOME`, `packs/java/README.md`): since the cutover
@@ -1127,7 +1130,11 @@ Not done:
   compaction beside the snapshot merge. The service now starts none (`Linker.MergedByOwner`),
   refreshes after builds and snapshot writes at GOGC 25, and drops the old base's pages: 454–479
   MiB. The 200 MiB target is not met, and while 3,400 test files turn exact at once (the
-  background test compile below) jkd peaks near 1 GiB.
+  background test compile below) jkd peaks near 1 GiB. On branch `graphlean` (quiet pair,
+  `e2e/BENCH.md`): 251–275 MiB at the first question (anon 174), 271 in the background compile's
+  window, 386 (anon 217) during `TestJavaTestsExactCost`'s compile; what stays above 200 is file
+  pages one question reads (66–130 MiB of a 169 MiB snapshot), which no drop between questions
+  bounds: the query scans themselves would have to let pages go.
 - Mentions from syntactic files carry source-order disambiguators, which never pick an exact
   overload: they link ambiguous to every overload. Under `build -S` the first graph question now
   starts a background compile of the tests that no build compiled (tests not run; it yields to
