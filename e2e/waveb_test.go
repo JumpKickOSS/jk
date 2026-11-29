@@ -700,7 +700,10 @@ func TestJavaNewEveryTemplate(t *testing.T) {
 			row(fmt.Sprintf("test passed (%d cases); run: %s", n, run))
 			continue
 		}
-		row(fmt.Sprintf("pass (%d cases, %v); run %s", n, testWall.Round(time.Millisecond), strings.TrimPrefix(run, "pass ")))
+		// jk guard is recorded, not judged: every template extends a starter guard pack, whose
+		// lock rules read jk-lock.toml in the Java jk's format (docs/parity-audit.md).
+		guard := dayOneStep(t, e, filepath.Join(top, name), &log, "guard", "guard")
+		row(fmt.Sprintf("pass (%d cases, %v); run %s; guard %s", n, testWall.Round(time.Millisecond), strings.TrimPrefix(run, "pass "), guard))
 	}
 	t.Logf("jk new -t <id>, then jk test, jk build and jk run, each template:\n| template | result |\n|---|---|\n%s", strings.Join(table, "\n"))
 	// Every template jk new offers builds and passes its test; one that exits 0 having run no test

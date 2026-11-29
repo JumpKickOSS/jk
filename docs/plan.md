@@ -761,9 +761,10 @@ update-list paths are untested); coverage and a debugged test JVM are refused, n
 **Day-one audit (branch `audit`, 2026-11-29).** `TestJavaNewEveryTemplate` now builds and runs
 each template too (`JK_E2E_TEMPLATES_SEED=none` from empty stores): 13 of 13 pass both ways.
 `TestJavaDayOneExamples` (opt-in, `JK_E2E_EXAMPLES=<jk-examples>`) rewrites, relocks, builds, tests,
-runs and checks each scenario: 16 of 49 green, 6 more after the lock fix, 27 blocked
+runs and checks each scenario: 16 of 49 green, 6 more failing only `jk guard`, 27 blocked
 (`docs/parity-audit.md`). `jk lock` and `jk update` replace a `jk-lock.toml` written by the Java jk
-(a build still leaves it alone and warns). Not done: Node in Java builds, Android, Lint, build
+(a build still leaves it alone and warns). Not done: `jk guard` on 11 of 13 templates (the starter
+guard packs' lock rule reads the Java jk's lock format), Node in Java builds, Android, Lint, build
 variants, `.jk/scripts` build logic (ignored without a warning), `jk test -g`, `jk mvn`/`jk gradle`.
 
 **Agent wiring and MCP parity (branch `agents`, 2026-11-28).** `jk agents` (agents/setup) writes jk's

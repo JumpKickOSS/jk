@@ -38,7 +38,14 @@ How to run it again:
 | scala/app | pass: 1 case 2.7 s; runs | pass: 1 case 4.8 s; runs |
 | scala/library | pass: 1 case; no program | pass: 1 case 1.9 s; no program |
 
-**13 of 13 pass both ways**; offline, the recording proxy saw no request. The online walls share
+**13 of 13 pass both ways**; offline, the recording proxy saw no request. **But `jk guard` fails
+on 11 of 13** (a second online run, 18:20–18:28, load 35.7 → 2.0, which adds `jk guard` to each
+row): every template but the two Micronaut ones extends a starter guard pack
+(`cc.jumpkick.guards:library:0.61.0-SNAPSHOT` and the like), whose lock rule (the
+`lock-artifacts` extractor, `server/guard` `Extractors.lockArtifacts`) parses `jk-lock.toml` with
+the Java jk's `LockfileReader`, and jkd's lock fails it: "worker java/javac: worker/execute: …
+IllegalArgumentException: jk-lock.toml is missing required key `version`". The template test
+records guard and does not fail on it. The online walls share
 one store: the first template of each framework pays its fetch (spring-boot/hello's 14.4 s), the
 next reuse it. Seen on the way, none a failure:
 
@@ -71,7 +78,11 @@ the rewritten projects build wherever the pack has the feature. What it does not
    (`[[pack]]` in `jk-guards.toml`) then fail: "pack cc.jumpkick.guards:library:0.50.2 is pinned
    without a checksum; run jk lock". Fixed here: `jk lock` and `jk update` write over another
    version's lock (`internal/pipeline/lock.go`, `TestLockStateLeavesForeignLockAlone`); a build
-   still never does.
+   still never does. The rerun of those 10 scenarios with the fix (18:03, load 20.8) shows the lock
+   written and builds, tests and runs unchanged, and **`jk guard` still failing**, now on the guard
+   packs themselves: the 3 single projects on the `lock-artifacts` rule above, the 7 workspaces on
+   "pinned without a checksum" (jkd's lock does not record guard pack pins). So the guard
+   rows below block them, not the lock.
 2. **Discovery.** Nothing tells a user it exists: `jk build` on a flat manifest stops at the first
    key (`group`: not a jk.toml key … did you mean `group` under [java]?) and names no rewriter,
    and there is no `jk` verb for it (it ships as `packs/java/bin/jk-manifest-rewrite`).
@@ -127,8 +138,8 @@ the rewritten projects build wherever the pack has the feature. What it does not
 | ports/netty (after `setup.sh`) | pass | **planning fails**: `codec:java:compile-test` input `transport:java:compile-test` "is not planned" (a `kind = "tests"` member dependency) | | | `run.sh` fails the same | to file (new row) |
 
 Counted: of 49 scenarios, **16 build, test and run with every check green** as rewritten; 6 more
-fail only `jk guard`, on the lock (fixed on this branch: section 4); 27 are blocked by a missing
-feature, 3 of them (java-cli, from-gradle, from-maven) only in a check. Where a program "runs (usage)" it ran and asked for its
+fail only `jk guard` (the guard packs, section 4); 27 are blocked by a missing feature, 3 of them
+(java-cli, from-gradle, from-maven) only in a check. Where a program "runs (usage)" it ran and asked for its
 arguments, as it does under the Java jk.
 
 ## 3. Go repositories with no `jk.toml`
@@ -157,7 +168,8 @@ By scenarios blocked (a template blocks nothing: all 13 pass). The row is the `d
 
 | rank | row | blocks | scenarios |
 |---|---|---|---|
-| 1 | Lock in jk's `jk-lock.toml` format (and `lock`) | 10 (guard only); **fixed here**, see below | java-library, kotlin-library, ktor-petshop, kitchen-sink, petshop, spring-boot-spa, two-frontends, vite-react, openapi, hotel-reservations |
+| 1 | Guard (guard packs: their `lock-artifacts` rule reads the Java jk's lock format; their pins are not in jkd's lock) | **21**: 11 templates' and 10 scenarios' `jk guard` (build, test and run pass) | groovy/app, java/app, java/library, both java/spring-boot, kotlin/app, kotlin/library, both kotlin/spring-boot, scala/app, scala/library; java-library, kotlin-library, ktor-petshop, kitchen-sink, petshop, spring-boot-spa, two-frontends, vite-react, openapi, hotel-reservations |
+| 1a | `lock` (replacing the Java jk's `jk-lock.toml`) | 0 after this branch (was the same 10 scenarios) | — |
 | 2 | Node (and `node / nvm`, `npx / npm`) | 8 | angular, next-standalone, sveltekit-node, spring-boot-spa, two-frontends, vite-react, vite-sidecar, hotel-reservations |
 | 3 | Android | 2 | hello-compose, nowinandroid |
 | 3 | Lint (PMD, SpotBugs) | 2 | lint/all-tools, lint/checkstyle |
@@ -178,6 +190,10 @@ By scenarios blocked (a template blocks nothing: all 13 pass). The row is the `d
 
 ## 5. Tickets to file, most blocking first
 
+0. **`jk guard` fails on 11 of 13 templates and 10 scenarios**: the starter guard packs'
+   `lock-artifacts` rule reads `jk-lock.toml` as the Java jk's lock, and jkd's lock records no
+   guard pack pin. Give the guard run the pack's locked packages and pins (the pack's lock
+   section) instead of the file. **S–M**, the first to fix: a new user's first `jk guard` fails.
 1. **Node in the Java pack's builds** (8 scenarios): `node = N` and a front-end member are warned
    and skipped; the build exits 0 having built nothing of them. Node row, **L**.
 2. **`jk migrate`** (every migrating user): a verb (or `jk build`'s error) that names and runs the
