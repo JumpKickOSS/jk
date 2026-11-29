@@ -332,47 +332,8 @@ final class Plugins {
                     continue;
                 }
                 String stepId = prefix + "java:plugin:" + step.name();
-                List<Object> ins = new ArrayList<>();
+                StepInputs in = stepInputs(m, r, members, a, decls, step, prefix, compileClasspathInputs);
                 List<String> keyed = new ArrayList<>();
-                Map<String, Object> siblingFiles = new LinkedHashMap<>();
-                Map<String, Object> chained = new LinkedHashMap<>();
-                for (String input : step.inputs()) {
-                    if (input.equals("config")) continue; // keyed below
-                    if (input.startsWith("project:")) {
-                        projectInput(ins, m, m.dir(), input.substring("project:".length()), "project");
-                    } else if (input.startsWith("sibling:")) {
-                        String cfgKey = input.substring("sibling:".length());
-                        List<Object> dirs = new ArrayList<>();
-                        for (Path d : siblingDirs(m, members, a.manifest(), cfgKey)) {
-                            dirs.add(d.toString());
-                            projectInput(ins, m, d, ".", "sibling:" + cfgKey);
-                        }
-                        siblingFiles.put(cfgKey, dirs);
-                    } else if (input.startsWith("step:")) {
-                        String other = input.substring("step:".length());
-                        TaskDecl o = decls.step(other);
-                        List<Object> names = new ArrayList<>();
-                        if (o != null) {
-                            for (String out : o.outputs()) {
-                                ins.add(J.obj(
-                                        "role",
-                                        "step:" + other,
-                                        "action",
-                                        prefix + "java:plugin:" + other,
-                                        "output",
-                                        outputName(out)));
-                                names.add(out);
-                            }
-                        }
-                        chained.put(other, names);
-                    } else if (input.equals("compile-classpath")) {
-                        for (Object o : compileClasspathInputs) ins.add(withRole(o, "compile-classpath"));
-                        Planner.addPackages(ins, r.compileMain(), "compile-classpath");
-                    } else if (input.equals("runtime-classpath")) {
-                        for (Object o : compileClasspathInputs) ins.add(withRole(o, "runtime-classpath"));
-                        Planner.addPackages(ins, r.runtime(), "runtime-classpath");
-                    }
-                }
                 // The tools the step reads, fetched as the lock pins them, keyed by their bytes.
                 Map<String, Object> extras = new TreeMap<>();
                 List<PluginContributions.StepDep> deps;
@@ -388,64 +349,7 @@ final class Plugins {
                     errors.add("[" + a.manifest().table() + "] step " + step.name() + ": " + e.getMessage());
                     continue;
                 }
-                List<Object> outs = new ArrayList<>();
-                for (String out : step.outputs()) {
-                    outs.add(
-                            J.obj("name", outputName(out), "path", "plugin/" + step.name() + "/" + out, "kind", "dir"));
-                }
-                SpecWriter head = new SpecWriter()
-                        .op(PluginProtocol.OP_RUN_STEP, step.name(), id)
-                        .configValues(a.config().values())
-                        .project(PluginBuild.facts(b, b.mainClass()));
-                List<Object> headLines = new ArrayList<>(head.lines());
-                actions.add(J.obj(
-                        "id",
-                        stepId,
-                        "member",
-                        m.id(),
-                        "kind",
-                        KIND_STEP,
-                        "label",
-                        step.name(),
-                        "stage",
-                        "generate",
-                        "inputs",
-                        ins,
-                        "outputs",
-                        outs,
-                        "toolchain",
-                        toolchain,
-                        "key",
-                        Planner.key(
-                                packCode,
-                                "plugin",
-                                id + "@" + codeDigest(id),
-                                "spec",
-                                Hashing.sha256Hex(
-                                        String.join("\n", head.lines()).getBytes(StandardCharsets.UTF_8)),
-                                "tools",
-                                String.join("\n", keyed)),
-                        "cost",
-                        J.obj("childBytes", STEP_CHILD_BYTES),
-                        "run",
-                        J.obj(
-                                "worker",
-                                J.obj(
-                                        "pool",
-                                        PackWorkerMain.POOL_JAVAC,
-                                        "spec",
-                                        J.obj(
-                                                "op", PluginFork.OP,
-                                                "plugin", id,
-                                                "prefix", prefixOf(a),
-                                                "step", step.name(),
-                                                "head", headLines,
-                                                "javaHome", javaHome,
-                                                "moduleDir", m.dir().toString(),
-                                                "outputs", new ArrayList<Object>(step.outputs()),
-                                                "extras", extras,
-                                                "chained", chained,
-                                                "siblingFiles", siblingFiles)))));
+                actions.add(stepAction(m, b, a, step, stepId, in, keyed, extras, toolchain, javaHome, packCode));
                 for (String rel : step.contributesSources()) {
                     compileIns.add(J.obj("role", ROLE_GENERATED_SOURCES, "action", stepId, "output", outputName(rel)));
                 }
@@ -456,6 +360,150 @@ final class Plugins {
             }
         }
         return new Planned(actions, compileIns, problems, errors);
+    }
+
+    /** A step's inputs as jkd reads them, with what the worker needs of the sibling and chained ones. */
+    private record StepInputs(List<Object> ins, Map<String, Object> siblingFiles, Map<String, Object> chained) {}
+
+    /**
+     * What {@code step} reads, by its declared inputs: the member's files, sibling members' trees,
+     * an earlier step's outputs, the compile or runtime classpath. {@code config} is keyed apart.
+     */
+    private static StepInputs stepInputs(
+            Members.Member m,
+            Resolutions.Resolved r,
+            Members members,
+            ActivePlugin a,
+            PluginDeclarations decls,
+            TaskDecl step,
+            String prefix,
+            List<Object> compileClasspathInputs)
+            throws IOException {
+        List<Object> ins = new ArrayList<>();
+        Map<String, Object> siblingFiles = new LinkedHashMap<>();
+        Map<String, Object> chained = new LinkedHashMap<>();
+        for (String input : step.inputs()) {
+            if (input.equals("config")) continue; // keyed below
+            if (input.startsWith("project:")) {
+                projectInput(ins, m, m.dir(), input.substring("project:".length()), "project");
+            } else if (input.startsWith("sibling:")) {
+                String cfgKey = input.substring("sibling:".length());
+                List<Object> dirs = new ArrayList<>();
+                for (Path d : siblingDirs(m, members, a.manifest(), cfgKey)) {
+                    dirs.add(d.toString());
+                    projectInput(ins, m, d, ".", "sibling:" + cfgKey);
+                }
+                siblingFiles.put(cfgKey, dirs);
+            } else if (input.startsWith("step:")) {
+                String other = input.substring("step:".length());
+                TaskDecl o = decls.step(other);
+                List<Object> names = new ArrayList<>();
+                if (o != null) {
+                    for (String out : o.outputs()) {
+                        ins.add(J.obj(
+                                "role",
+                                "step:" + other,
+                                "action",
+                                prefix + "java:plugin:" + other,
+                                "output",
+                                outputName(out)));
+                        names.add(out);
+                    }
+                }
+                chained.put(other, names);
+            } else if (input.equals("compile-classpath")) {
+                for (Object o : compileClasspathInputs) ins.add(withRole(o, "compile-classpath"));
+                Planner.addPackages(ins, r.compileMain(), "compile-classpath");
+            } else if (input.equals("runtime-classpath")) {
+                for (Object o : compileClasspathInputs) ins.add(withRole(o, "runtime-classpath"));
+                Planner.addPackages(ins, r.runtime(), "runtime-classpath");
+            }
+        }
+        return new StepInputs(ins, siblingFiles, chained);
+    }
+
+    /** The {@code java:plugin-step} action of {@code step}: the plugin forked on the javac pool with its spec. */
+    private static Map<String, Object> stepAction(
+            Members.Member m,
+            JkBuild b,
+            ActivePlugin a,
+            TaskDecl step,
+            String stepId,
+            StepInputs in,
+            List<String> keyed,
+            Map<String, Object> extras,
+            String toolchain,
+            String javaHome,
+            String packCode)
+            throws IOException {
+        String id = a.manifest().id();
+        List<Object> outs = new ArrayList<>();
+        for (String out : step.outputs()) {
+            outs.add(J.obj("name", outputName(out), "path", "plugin/" + step.name() + "/" + out, "kind", "dir"));
+        }
+        SpecWriter head = new SpecWriter()
+                .op(PluginProtocol.OP_RUN_STEP, step.name(), id)
+                .configValues(a.config().values())
+                .project(PluginBuild.facts(b, b.mainClass()));
+        List<Object> headLines = new ArrayList<>(head.lines());
+        return J.obj(
+                "id",
+                stepId,
+                "member",
+                m.id(),
+                "kind",
+                KIND_STEP,
+                "label",
+                step.name(),
+                "stage",
+                "generate",
+                "inputs",
+                in.ins(),
+                "outputs",
+                outs,
+                "toolchain",
+                toolchain,
+                "key",
+                Planner.key(
+                        packCode,
+                        "plugin",
+                        id + "@" + codeDigest(id),
+                        "spec",
+                        Hashing.sha256Hex(String.join("\n", head.lines()).getBytes(StandardCharsets.UTF_8)),
+                        "tools",
+                        String.join("\n", keyed)),
+                "cost",
+                J.obj("childBytes", STEP_CHILD_BYTES),
+                "run",
+                J.obj(
+                        "worker",
+                        J.obj(
+                                "pool",
+                                PackWorkerMain.POOL_JAVAC,
+                                "spec",
+                                J.obj(
+                                        "op",
+                                        PluginFork.OP,
+                                        "plugin",
+                                        id,
+                                        "prefix",
+                                        prefixOf(a),
+                                        "step",
+                                        step.name(),
+                                        "head",
+                                        headLines,
+                                        "javaHome",
+                                        javaHome,
+                                        "moduleDir",
+                                        m.dir().toString(),
+                                        "outputs",
+                                        new ArrayList<Object>(step.outputs()),
+                                        "extras",
+                                        extras,
+                                        "chained",
+                                        in.chained(),
+                                        "siblingFiles",
+                                        in.siblingFiles()))));
     }
 
     /** Why the bridge does not run {@code step} yet, or null when it does. */
