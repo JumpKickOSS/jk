@@ -64,7 +64,8 @@ class TestReadsTest {
         // A suite defining the probe's own package runs without the probe: the recording alone.
         Path classes = dir.resolve("classes");
         Files.createDirectories(classes.resolve("cc/jumpkick/testrunner/env"));
-        List<String> flags = TestReads.start(dir.resolve("run"), dir.resolve("runner.jar"), classes).flags();
+        List<String> flags = TestReads.start(dir.resolve("run"), dir.resolve("runner.jar"), classes)
+                .flags();
         assertThat(flags).hasSize(2);
         assertThat(flags.get(0)).startsWith("-XX:StartFlightRecording=");
         assertThat(flags.get(1)).isEqualTo("-Xlog:jfr+startup=error");
