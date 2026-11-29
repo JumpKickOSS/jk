@@ -1634,11 +1634,20 @@ docs, workflows and scripts) are removed or trimmed and re-baselined, and `jk te
 server/pack-host -X` passes with its guards; the 113 sites `jk guard` then reported in code
 that came over (mostly `server/pack-host`) are fixed in the code; it is red only on 3 `target-dir`
 homonyms left for the owner (cutover §7). The engine tests that fork the
-graph plugin lost it (`plugins/graph` stayed behind). Found on the clean machine and open: jkd does
-not read a client's `JAVA_HOME` for the pack host's JDK (the daemon runs with a minimal
-environment, `internal/transport/spawn.go`, and its toolchain service reads its own), so a JDK
-reaches it only on `PATH` or in a discovery directory; and the JFR start-up lines of the suite
-reads probe reach `jk build`'s output on a `jk new` project.
+graph plugin lost it (`plugins/graph` stayed behind). Found on the clean machine, fixed on `safety`
+(2026-11-29): toolchain discovery reads a kind's home variables (its descriptor's `discover.env`,
+the Java pack's `JAVA_HOME`) from the submitting job's environment as well as jkd's own
+(`toolchain.Hints`), and bindings and host runtimes are remembered per those values; nothing else
+of the client's environment reaches discovery, and jobs from MCP or HTTP carry none
+(`TestJavaClientJavaHome`, `internal/toolchain` tests). Test JVMs record with
+`-Xlog:jfr+startup=error`, so `jk build` and `jk test` on a `jk new` project print no JFR note
+(`TestJavaNew`). A failed exec action whose captured report holds no error its pack knows says the
+tool's last five lines, captured ones included (`stepEvents.remember`, also `ports2`'s fix for a
+GOCACHEPROG helper that does not start): a go command that refuses a module outside the `go.work`
+is named in the verdict (JK-5R2Z9; `TestZeroConfigGoWork` now runs vet alone, so the race between
+the build and vet steps cannot hide it). A `jk` whose spawned jkd is still running at the 15 s
+ready timeout waits for it up to 2 min (`TestWaitReadyWaitsForALiveChild`): at load 200 two e2e
+Java tests had failed with exit 70 while jkd was still starting.
 
 ## 9. Risks
 

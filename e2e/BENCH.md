@@ -3013,3 +3013,21 @@ e2e/agentbench/run --system jkd change-tasks --task cl-callers-csu-indexof --tas
   --arm vanilla --arm lsp --arm gortex --arm jk-agents --runs 3 --out $JKD_AGENTBENCH_BASE/results/t2/jkd
 # Codex: not wired yet (see the tickets); once it is: e2e/agentbench/bench tier0 --driver codex
 ```
+
+## Branch `safety`: the agent channel's gates, JAVA_HOME from the client, quiet JFR (2026-11-29, worker Q2)
+
+`TestSelfHostJavaTree`, under the locks, alternating with a worktree at `c55d7c3` (its pack built
+from that commit) on the shared machine; the load (1 min) beside each.
+
+| | `c55d7c3` (load 8.2 → 5.9) | `safety`, run 1 (load 3.8 → 5.4) | `safety`, run 3 (load 7.9 → 6.2) |
+|---|---|---|---|
+| cold build; tree peak | 36.6 s; 2,112 MiB | 36.8 s; 2,403 MiB | 35.7 s; 1,967 MiB |
+| warm no-op / after the host's idle-out | 0.33 / 0.14 s | 0.32 / 0.17 s | 0.33 / 0.15 s |
+| body edit / ABI edit (42 compiles) | 0.40 / 10.1 s | 0.50 / 11.4 s | 0.39 / 10.1 s |
+| jkd peak | 73 MiB | 72–76 MiB | 72–76 MiB |
+
+Level: run 1's body and ABI edits were 0.1 and 1.3 s slower, run 3 matches the baseline on every
+row, and the tree peak swings 1,967–2,403 MiB between identical runs. Run 2 is not counted: another
+worker's cleanup removed the test's `jk` binary from `/var/tmp` mid-run; run 3 used a private
+`TMPDIR`. `go test ./e2e ./packs/java/...`: 139 passed, 38 skipped (all opt-in), 214 s + 118 s,
+load 5 → 16.
