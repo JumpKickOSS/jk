@@ -151,7 +151,7 @@ public final class PackWorkerMain {
             if (inflight.get() != 0 || started.get() != at || !ZincJavaCompiler.releaseScala()) return;
             System.gc();
             Log.debug("pack-host: the idle langs worker released its Scala compilers");
-            if (!Langs.holdsCompilers() && inflight.get() == 0 && started.get() == at) {
+            if (!LangCompilers.holdsCompilers() && inflight.get() == 0 && started.get() == at) {
                 // Nothing warm is left (no Kotlin or Groovy compiler): jkd may end this JVM now.
                 Map<String, Object> r = report();
                 r.put("retire", true);
@@ -231,9 +231,9 @@ public final class PackWorkerMain {
             call.interruptible = "test".equals(op);
             o = switch (op) {
                 case "compile" -> compile(x, spec);
-                case Langs.OP_KOTLINC -> Langs.compile(x, spec, true);
-                case Langs.OP_GROOVYC -> Langs.compile(x, spec, false);
-                case Langs.OP_KSP -> Langs.kspRound(x, spec);
+                case Langs.OP_KOTLINC -> LangCompile.compile(x, spec, true);
+                case Langs.OP_GROOVYC -> LangCompile.compile(x, spec, false);
+                case Langs.OP_KSP -> KspRound.run(x, spec);
                 case "jar" -> jar(x, spec);
                 case "assemble" -> assemble(x, spec);
                 case "lib-dir" -> libDir(x, spec);
@@ -304,19 +304,7 @@ public final class PackWorkerMain {
      * replay.
      */
     private Outcome compile(Exec x, Map<String, Object> spec) throws IOException {
-        List<Path> sources = new ArrayList<>(x.inputs("source"));
-        // What plugin steps generated ahead of the compile (Plugins): every .java below each tree.
-        for (Path dir : x.inputs(Plugins.ROLE_GENERATED_SOURCES)) {
-            if (!Files.isDirectory(dir)) continue;
-            List<Path> generated = new ArrayList<>();
-            PathUtil.forEachRegularFile(dir, (f, attrs) -> {
-                if (f.toString().endsWith(".java")) generated.add(f);
-            });
-            generated.sort(null);
-            sources.addAll(generated);
-        }
-        // Sources outside the member, keyed by the digest inputs the plan gave them.
-        for (String outside : J.strs(spec, "extraSources")) sources.add(Path.of(outside));
+        List<Path> sources = compileSources(x, spec);
         List<Path> classpath = new ArrayList<>(x.inputs("classpath"));
         // A Kotlin or Groovy compile's classes ahead of this one (Langs): read, and laid into ours.
         List<Path> langClasses = x.inputs(Langs.ROLE_CLASSES);
@@ -410,10 +398,41 @@ public final class PackWorkerMain {
             Files.write(report, diagLines, StandardCharsets.UTF_8);
         }
         if (failed != null) return failed;
+        layOutBeside(x, spec, classes, langClasses);
+        String name = x.outputName("classes", "test-classes");
+        return new Outcome("succeeded", 0, J.list(J.obj("name", name, "interfaceDigest", interfaceDigest(classes))), 0);
+    }
+
+    /**
+     * The compile's sources: the member's, what plugin steps generated ahead of it ({@link
+     * Plugins}: every .java below each tree), and sources outside the member, keyed by the digest
+     * inputs the plan gave them.
+     */
+    private static List<Path> compileSources(Exec x, Map<String, Object> spec) throws IOException {
+        List<Path> sources = new ArrayList<>(x.inputs("source"));
+        for (Path dir : x.inputs(Plugins.ROLE_GENERATED_SOURCES)) {
+            if (!Files.isDirectory(dir)) continue;
+            List<Path> generated = new ArrayList<>();
+            PathUtil.forEachRegularFile(dir, (f, attrs) -> {
+                if (f.toString().endsWith(".java")) generated.add(f);
+            });
+            generated.sort(null);
+            sources.addAll(generated);
+        }
+        for (String outside : J.strs(spec, "extraSources")) sources.add(Path.of(outside));
+        return sources;
+    }
+
+    /**
+     * What joins the compiled classes after a successful compile: the Kotlin or Groovy sources'
+     * graph facts, from the classes their compile wrote ({@link LangFacts}), those classes, the
+     * resources, and what plugin steps generated as resources.
+     */
+    private void layOutBeside(Exec x, Map<String, Object> spec, Path classes, List<Path> langClasses)
+            throws IOException {
         GraphFacts.Session.leaveOutput(x);
         Path graph = x.optionalOutput("graph");
         if (graph != null && !langClasses.isEmpty()) {
-            // The Kotlin or Groovy sources' facts, from the classes their compile wrote (LangFacts).
             List<Path> lookup = new ArrayList<>();
             lookup.add(classes);
             lookup.addAll(x.inputs("classpath"));
@@ -426,8 +445,6 @@ public final class PackWorkerMain {
         for (Path dir : x.inputs(Plugins.ROLE_GENERATED_RESOURCES)) {
             if (Files.isDirectory(dir)) PathUtil.copyTree(dir, classes);
         }
-        String name = x.outputName("classes", "test-classes");
-        return new Outcome("succeeded", 0, J.list(J.obj("name", name, "interfaceDigest", interfaceDigest(classes))), 0);
     }
 
     /** The classpath entries that are packages jkd fetched (they come with a digest; a sibling's output does not). */
