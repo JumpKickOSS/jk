@@ -75,7 +75,12 @@ func TestReadRelease(t *testing.T) {
 }
 
 func TestPackageManaged(t *testing.T) {
-	root := t.TempDir()
+	// packageManaged answers with links resolved, and the temporary directory is under one on
+	// macOS (/var is /private/var).
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, d := range []string{"home/bin", "home/packs", "home/versions/1.0.0/bin", "home/versions/1.0.0/packs", "cellar/libexec/bin", "cellar/libexec/packs", "dev/bin"} {
 		if err := os.MkdirAll(filepath.Join(root, d), 0o755); err != nil {
 			t.Fatal(err)
