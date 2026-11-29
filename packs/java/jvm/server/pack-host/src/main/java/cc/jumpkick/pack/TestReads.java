@@ -58,12 +58,20 @@ final class TestReads {
         this.startedMillis = Clock.SYSTEM.millis();
     }
 
+    /**
+     * Keeps the recording's start-up note ("Started recording 1 ... Use jcmd ... JFR.dump") off the
+     * test JVM's stdout, which is the suite's output: JFR logs it at info on jfr+startup unless that
+     * tag set is configured, and only a level above warning silences it. Its errors still print.
+     */
+    static final String QUIET_RECORDING = "-Xlog:jfr+startup=error";
+
     /** Ready a recording under {@code dir} for a suite of {@code testClasses} run by {@code runnerJar}. */
     static TestReads start(Path dir, Path runnerJar, Path testClasses) throws IOException {
         Path jfr = dir.resolve("jfr");
         Path env = dir.resolve("env");
         List<String> flags = new ArrayList<>();
         flags.add(SuiteReads.prepare(jfr));
+        flags.add(QUIET_RECORDING);
         String missing = null;
         // The probe sits on the boot class path; a suite that defines its package (the test
         // runner's own) runs without it, as under jk's engine.
