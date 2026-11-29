@@ -435,6 +435,12 @@ func TestShellHookPowerShell(t *testing.T) {
 		}
 	}
 	e := javaEnv(t)
+	// A pwsh installed as a .NET tool (<dotnet>/tools/pwsh) is a shim that finds its runtime
+	// through DOTNET_ROOT, which the private environment drops: it names the runtime's directory,
+	// read and never written.
+	if root := dotnetRoot(ps); root != "" {
+		e.vars = append(e.vars, "DOTNET_ROOT="+root)
+	}
 	if r := e.run(t.TempDir(), nil, ps, "-NoProfile", "-NonInteractive", "-Command", "exit 0"); r.code != 0 {
 		t.Skipf("%s does not start in a private environment (a .NET tool shim wants DOTNET_ROOT): %s", ps, r)
 	}
@@ -478,4 +484,24 @@ if ($Env:PATH -ne $p0) { "path changed: $Env:PATH" }
 	if out != "none" || strings.Contains(r.stdout, "path changed") {
 		t.Fatalf("out of the project JAVA_HOME=%q:\n%s", out, r)
 	}
+}
+
+// dotnetRoot is the .NET runtime a tool shim at exe needs: $DOTNET_ROOT, else the directory above
+// the shim's tools directory when it holds the dotnet host; "" when neither.
+func dotnetRoot(exe string) string {
+	if r := os.Getenv("DOTNET_ROOT"); r != "" {
+		return r
+	}
+	if r, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = r
+	}
+	tools := filepath.Dir(exe)
+	if filepath.Base(tools) != "tools" {
+		return ""
+	}
+	root := filepath.Dir(tools)
+	if fi, err := os.Stat(filepath.Join(root, "dotnet"+filepath.Ext(exe))); err != nil || fi.IsDir() {
+		return ""
+	}
+	return root
 }
