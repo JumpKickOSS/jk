@@ -20,9 +20,9 @@ class ZincProcessorLoadingTest {
     void two_loads_share_nothing(@TempDir Path tmp) throws Exception {
         Path procDir = writeNoopProcessor(tmp.resolve("proc"));
         try (URLClassLoader loader =
-                ZincJavaCompiler.processorClassLoader(new URL[] {procDir.toUri().toURL()})) {
-            List<Processor> first = ZincJavaCompiler.freshProcessors(loader);
-            List<Processor> second = ZincJavaCompiler.freshProcessors(loader);
+                ProcessorLoaders.processorClassLoader(new URL[] {procDir.toUri().toURL()})) {
+            List<Processor> first = ProcessorLoaders.freshProcessors(loader);
+            List<Processor> second = ProcessorLoaders.freshProcessors(loader);
             assertThat(first).extracting(p -> p.getClass().getName()).containsExactly("noop.NoopProc");
             assertThat(second).extracting(p -> p.getClass().getName()).containsExactly("noop.NoopProc");
             // Defined by this loader — not a Processor SPI the worker classpath happens to carry.
@@ -42,8 +42,8 @@ class ZincProcessorLoadingTest {
         // mid-compile as a raw ServiceConfigurationError (an Error, past every catch).
         Files.writeString(services, "noop.NoopProc\nmissing.NoSuchProc\n");
         try (URLClassLoader loader =
-                ZincJavaCompiler.processorClassLoader(new URL[] {procDir.toUri().toURL()})) {
-            assertThatThrownBy(() -> ZincJavaCompiler.freshProcessors(loader))
+                ProcessorLoaders.processorClassLoader(new URL[] {procDir.toUri().toURL()})) {
+            assertThatThrownBy(() -> ProcessorLoaders.freshProcessors(loader))
                     .isInstanceOf(IllegalStateException.class)
                     .hasMessageContaining("annotation processor registration");
         }

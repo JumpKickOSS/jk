@@ -29,9 +29,9 @@ class ZincProcessorLoaderCacheTest {
     void the_same_processor_path_is_loaded_once(@TempDir Path tmp) throws Exception {
         Path procDir = writeGeneratingProcessor(tmp.resolve("proc"));
 
-        ZincJavaCompiler.ProcessorLoad first = load(procDir);
+        ProcessorLoaders.ProcessorLoad first = load(procDir);
         first.release();
-        ZincJavaCompiler.ProcessorLoad second = load(procDir);
+        ProcessorLoaders.ProcessorLoad second = load(procDir);
 
         assertThat(first.any()).isTrue();
         assertThat(second.loader())
@@ -48,13 +48,13 @@ class ZincProcessorLoaderCacheTest {
     void compiles_running_at_once_never_share_a_loader(@TempDir Path tmp) throws Exception {
         Path procDir = writeGeneratingProcessor(tmp.resolve("proc"));
 
-        ZincJavaCompiler.ProcessorLoad one = load(procDir);
-        ZincJavaCompiler.ProcessorLoad two = load(procDir);
+        ProcessorLoaders.ProcessorLoad one = load(procDir);
+        ProcessorLoaders.ProcessorLoad two = load(procDir);
         assertThat(two.loader()).isNotSameAs(one.loader());
         one.release();
         two.release();
 
-        ZincJavaCompiler.ProcessorLoad again = load(procDir);
+        ProcessorLoaders.ProcessorLoad again = load(procDir);
         assertThat(again.loader()).as("both stay warm for later compiles").isIn(one.loader(), two.loader());
         again.release();
     }
@@ -65,8 +65,8 @@ class ZincProcessorLoaderCacheTest {
         Path one = writeGeneratingProcessor(tmp.resolve("one"));
         Path two = writeGeneratingProcessor(tmp.resolve("two"));
 
-        ZincJavaCompiler.ProcessorLoad first = load(one);
-        ZincJavaCompiler.ProcessorLoad second = load(two);
+        ProcessorLoaders.ProcessorLoad first = load(one);
+        ProcessorLoaders.ProcessorLoad second = load(two);
 
         assertThat(second.loader()).isNotSameAs(first.loader());
     }
@@ -74,8 +74,8 @@ class ZincProcessorLoaderCacheTest {
     /** No processor path is not a cache key: it stays the shared empty load. */
     @Test
     void no_processor_path_loads_nothing() {
-        assertThat(ZincJavaCompiler.processorsFor(List.of(), "").loader()).isNull();
-        assertThat(ZincJavaCompiler.processorsFor(List.of(), "").any()).isFalse();
+        assertThat(ProcessorLoaders.processorsFor(List.of(), "").loader()).isNull();
+        assertThat(ProcessorLoaders.processorsFor(List.of(), "").any()).isFalse();
     }
 
     /**
@@ -99,7 +99,7 @@ class ZincProcessorLoaderCacheTest {
     @Test
     void a_processor_rewritten_in_place_gets_a_fresh_loader(@TempDir Path tmp) throws Exception {
         Path procDir = writeGeneratingProcessor(tmp.resolve("proc"));
-        ZincJavaCompiler.ProcessorLoad first = load(procDir);
+        ProcessorLoaders.ProcessorLoad first = load(procDir);
 
         Files.writeString(procDir.resolve("note.txt"), "rewritten");
 
@@ -113,9 +113,9 @@ class ZincProcessorLoaderCacheTest {
     @Test
     void a_replaced_loader_stays_open_until_the_compile_holding_it_releases_it(@TempDir Path tmp) throws Exception {
         Path procDir = writeGeneratingProcessor(tmp.resolve("proc"));
-        ZincJavaCompiler.ProcessorLoad held = load(procDir);
+        ProcessorLoaders.ProcessorLoad held = load(procDir);
         Files.writeString(procDir.resolve("note.txt"), "rewritten");
-        ZincJavaCompiler.ProcessorLoad replacement = load(procDir);
+        ProcessorLoaders.ProcessorLoad replacement = load(procDir);
         assertThat(replacement.loader()).isNotSameAs(held.loader());
 
         URLClassLoader heldLoader = Objects.requireNonNull(held.loader());
@@ -129,9 +129,9 @@ class ZincProcessorLoaderCacheTest {
         replacement.release();
     }
 
-    private static ZincJavaCompiler.ProcessorLoad load(Path procDir) throws Exception {
+    private static ProcessorLoaders.ProcessorLoad load(Path procDir) throws Exception {
         List<Path> path = List.of(procDir);
-        return ZincJavaCompiler.processorsFor(path, ZincWorkdir.processorDigest(path));
+        return ProcessorLoaders.processorsFor(path, ZincWorkdir.processorDigest(path));
     }
 
     /** One compile of a single source in its own package, returning the class output directory. */
