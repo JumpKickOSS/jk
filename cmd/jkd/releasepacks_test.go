@@ -11,7 +11,12 @@ import (
 )
 
 func TestReleasePacks(t *testing.T) {
-	root := t.TempDir()
+	// PacksBeside answers with links resolved, and the temporary directory is under one on macOS
+	// (/var is /private/var).
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	libexec := filepath.Join(root, "libexec")
 	for _, d := range []string{"libexec/bin", "libexec/packs/java", "prefix/bin", "home/packs", "nopacks/bin"} {
 		if err := os.MkdirAll(filepath.Join(root, d), 0o755); err != nil {

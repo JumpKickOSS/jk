@@ -175,7 +175,12 @@ func packageManaged(exe, home string) string {
 	if p == "" {
 		return ""
 	}
+	// Both sides with their links resolved (PacksBeside resolves the binary's when it can): on
+	// macOS /var and /tmp are links into /private.
 	dir := filepath.Dir(p)
+	if real, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = real
+	}
 	if real, err := filepath.EvalSymlinks(home); err == nil {
 		home = real
 	}
