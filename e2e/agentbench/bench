@@ -38,6 +38,8 @@ OLD = Path(os.environ.get("JK_AGENTBENCH_REPO", Path.home() / "src/oss/jk-java")
 # (system, arm, label) in the order the tables show them.
 CELLS = [("jkd", "vanilla", "vanilla"), ("jkd", "lsp", "standard LSP"), ("jkd", "gortex", "Gortex"),
          ("java", "jk-agents", "Java-only jk"), ("jkd", "jk-agents", "Go jk")]
+# Arms run only when named (--arm): the installs without their hooks.
+EXTRA_CELLS = [("jkd", "gortex-nohooks", "Gortex, no hooks"), ("jkd", "jk-agents-nohook", "Go jk, no hook")]
 # Tier 1's Java tasks from the earlier harness's tasks.toml, run as they are there.
 OLD_TIER1 = ["cl-impact-ispackage"]
 # Corpus repositories this port adds: (name, URL, tag).
@@ -63,8 +65,10 @@ def cells(tier: int, only_tasks, only_arms) -> list[tuple[str, str, list[str]]]:
     """(system, arm, tasks) per invocation: the Java-only jk runs the Java tasks only."""
     meta = tasks()
     out = []
-    for system, arm, _ in CELLS:
+    for system, arm, _ in CELLS + EXTRA_CELLS:
         if only_arms and arm not in only_arms and f"{system}:{arm}" not in only_arms:
+            continue
+        if not only_arms and (system, arm, _) in EXTRA_CELLS:
             continue
         names = [n for n in tier_tasks(tier, only_tasks) if system == "jkd" or meta[n]["lang"] == "java"]
         if names:
@@ -149,19 +153,19 @@ def tokens_in(r: dict) -> float | None:
 
 
 def label(system: str, arm: str) -> str:
-    return next((lab for s, a, lab in CELLS if s == system and a == arm), f"{system}:{arm}")
+    return next((lab for s, a, lab in CELLS + EXTRA_CELLS if s == system and a == arm), f"{system}:{arm}")
 
 
 def report(ns) -> int:
     rs = [r for r in rows(ns.series) if r.get("outcome") != "void" and not str(r.get("finding", "")).startswith("not run")]
     meta = tasks()
-    order = {lab: i for i, (_, _, lab) in enumerate(CELLS)}
+    order = {lab: i for i, (_, _, lab) in enumerate(CELLS + EXTRA_CELLS)}
     head = ("| tier | task | arm | n | success | tokens in | tokens out | turns | wall s | adoption | "
             "hook denials (next call) | cost USD |")
     lines = [head, "|" + "---|" * 12]
     groups: dict = {}
     for r in rs:
-        tier = r.get("tier", meta.get(r["task"], {}).get("tier"))
+        tier = r.get("tier") or meta.get(r["task"], {}).get("tier")
         if ns.tier is not None and tier != ns.tier:
             continue
         groups.setdefault((tier, r["task"], label(r.get("system", "jkd"), r["arm"])), []).append(r)

@@ -184,6 +184,11 @@ def install_arms(ct) -> None:
     ct.ARMS["jk-agents"] = dict(base, hide_graph=False, hooks="jk-agents")
     ct.ARMS["lsp"] = dict(base, hide_graph=True, strip_usages=True, nograph=True, hooks="lsp")
     ct.ARMS["gortex"] = dict(base, hide_graph=True, strip_usages=True, nograph=True, hooks="gortex")
+    # The same two installs without their hooks: what the rules files and MCP alone move, where an agent
+    # has no hooks (the YouTuber's claim is about that case).
+    ct.ARMS["gortex-nohooks"] = dict(base, hide_graph=True, strip_usages=True, nograph=True, hooks="gortex",
+                                     no_hooks=True)
+    ct.ARMS["jk-agents-nohook"] = dict(base, hide_graph=False, hooks="jk-agents", no_hooks=True)
 
 
 def strip_graph_lines(sandbox: Path) -> None:
@@ -289,13 +294,19 @@ def install_wiring(ct, system: str, base: Path) -> None:
             (run_dir / "jk-agents.log").write_text(p.stdout + p.stderr)
             if p.returncode != 0 or not (sandbox / ".mcp.json").exists():
                 raise RuntimeError(f"jk agents did not wire Claude Code (exit {p.returncode}): {(p.stdout + p.stderr)[-300:]}")
+            if arm.get("no_hooks"):
+                settings = sandbox / ".claude" / "settings.json"
+                data = json.loads(settings.read_text())
+                data.pop("hooks", None)
+                settings.write_text(json.dumps(data, indent=2) + "\n")
         elif kind == "gortex":
             env = {**os.environ, **gortex_env(run_dir)}
             env.pop("XDG_RUNTIME_DIR", None)
             v = subprocess.run(["gortex", "version"], capture_output=True, text=True, env=env, timeout=60)
             STATE["gortex_version"] = (v.stdout.split() + ["?", "?"])[1]
             start = time.monotonic()
-            p = subprocess.run(["gortex", "init", "--yes", "--agents", "claude-code"], cwd=sandbox, capture_output=True,
+            p = subprocess.run(["gortex", "init", "--yes", "--agents", "claude-code",
+                                *(["--no-hooks"] if arm.get("no_hooks") else [])], cwd=sandbox, capture_output=True,
                                text=True, env=env, timeout=1800, stdin=subprocess.DEVNULL)
             STATE["gortex_init_s"] = round(time.monotonic() - start, 1)
             (run_dir / "gortex-init.log").write_text(p.stdout + p.stderr)
@@ -325,7 +336,7 @@ def install_wiring(ct, system: str, base: Path) -> None:
     def mcp_servers(tool, extra, hide_graph, sandbox: Path, extended=False):
         arm_name = STATE["arm"] or ""
         arm = ct.ARMS.get(arm_name, {})
-        if arm_name == "jk-agents":
+        if arm_name.startswith("jk-agents"):
             wired = json.loads((sandbox / ".mcp.json").read_text())["mcpServers"]
             return "jk", {k: {"type": "stdio", **v} for k, v in wired.items()}
         if arm.get("nograph"):
@@ -333,7 +344,7 @@ def install_wiring(ct, system: str, base: Path) -> None:
             cfg = servers[server]
             servers[server] = {"type": "stdio", "command": str(HERE / "mcp-nograph"),
                                "args": ["--drop", drop, "--", cfg["command"], *cfg["args"]]}
-            if arm_name == "gortex":
+            if arm_name.startswith("gortex"):
                 wired = json.loads((sandbox / ".mcp.json").read_text())["mcpServers"]
                 servers.update({k: {"type": "stdio", **v} for k, v in wired.items() if k != "jk"})
             return server, servers
@@ -344,7 +355,7 @@ def install_wiring(ct, system: str, base: Path) -> None:
 
     def preflight(spec, tool, sandbox, server, edges):
         real_preflight(spec, tool, sandbox, server, edges)
-        if STATE["arm"] == "gortex":
+        if (STATE["arm"] or "").startswith("gortex"):
             from harnesslib.mcp import StdioMcp
             wired = json.loads((sandbox / ".mcp.json").read_text())["mcpServers"]["gortex"]
             env_before = dict(os.environ)
@@ -363,8 +374,9 @@ def install_wiring(ct, system: str, base: Path) -> None:
                 raise RuntimeError("preflight: gortex answered tools/list with no tools")
             STATE["gortex_tools"] = names
             settings = sandbox / ".claude" / "settings.local.json"
-            if "PreToolUse" not in (settings.read_text() if settings.exists() else ""):
-                raise RuntimeError("preflight: gortex init wrote no PreToolUse hook")
+            hooked = "PreToolUse" in (settings.read_text() if settings.exists() else "")
+            if hooked == bool(ct.ARMS[STATE["arm"]].get("no_hooks")):
+                raise RuntimeError(f"preflight: gortex init {'wrote' if hooked else 'wrote no'} PreToolUse hook")
 
     ct.preflight = preflight
 
@@ -381,7 +393,7 @@ def install_driver(agents) -> None:
             # No user skills reach the throwaway config directory, so skills need no switch; project skills
             # (Gortex's generated ones) load as their installer meant.
             cmd = [c for c in cmd if c != "--disable-slash-commands"]
-            if arm == "gortex":
+            if (arm or "").startswith("gortex"):
                 cmd[cmd.index("--setting-sources") + 1] = "project,local"
                 env = {**env, **gortex_env(STATE["run_dir"])}
                 env.pop("XDG_RUNTIME_DIR", None)
@@ -557,7 +569,7 @@ def install_run(ct, base: Path, system: str) -> None:
             row = real(name, task, arm, run_no, ns, run_root)
         finally:
             ct.QUESTION_PROMPT = saved_q
-            if arm == "gortex":
+            if arm.startswith("gortex"):
                 gortex_stop(STATE["run_dir"])
         row["system"] = system
         row["tier"] = task.get("tier")

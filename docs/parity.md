@@ -87,8 +87,10 @@ The agent surface is behind where it matters most:
   package rename.
 - Only env and config anchors are extracted.
 - Agents are wired (`jk agents`, branch `agents`); 3 of the 11 skill topics are not ported.
-- The agent bench's tier 0 (scripted) and the graph-retrieval questions run on both systems; the
-  model tiers have not been run, and jkd could not build the graph-retrieval corpus on 2026-11-28.
+- The agent bench's tier 0 (scripted) and the graph-retrieval questions run on both systems; tiers 0
+  and 1 with a model ran on 2026-11-29 (`e2e/BENCH.md`, "Agent bench, tier 1"): the Go jk is behind the
+  Java-only jk on the three Java tier-1 tasks (commons-lang's test sources do not compile on jkd: the
+  JMH annotation processor; petclinic's Spring Boot table is refused, so it was not run).
 
 (Sections 3a–3e and the summary rows for them were updated on branch `agents`, 2026-11-28; the
 rest of this file is as of the date above.)
@@ -583,8 +585,9 @@ Ordered by what a Java user and an agent lose today. Sizes are for the shortest 
 6. **Agent wiring**: done on branch `agents` (`jk agents`, `jk agent-hook`, `jk skill`, 8 topics).
    Left: imports, plugins and guards topics (their features first), `jk new`.
 7. **The agent bench and the graph-retrieval bench on Java.** Runnable on both systems (branch
-   `agents`, `e2e/BENCH.md` "Agent benches"); tier 0 scripted ran. Left: the model tiers 1 and 2,
-   and a jkd build of the graph-retrieval corpus (its packages in the store, `[spring-boot]`).
+   `agents`, `e2e/BENCH.md` "Agent benches"); tier 0 scripted ran; tiers 0 and 1 with a model ran
+   (branch `bench070`, "Agent bench, tier 1"). Left: tier 2, and a jkd build of the whole corpus
+   (commons-lang's JMH test compile, `[spring-boot]` for petclinic).
 8. **Publish, signing and release.** Branch `ship`: `jk install`, `jk publish` to a Maven
    repository through jkd's credentials with GPG signatures, the Central bundle, the sources and
    javadoc jars, the jlink image, archives and `jk native`. Left: the Portal upload, Sigstore, SBOM

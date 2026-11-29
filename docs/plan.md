@@ -772,7 +772,9 @@ and slowest are listed and work; `tests=["C#m"]` reaches the job as a container 
 usages lead with its stale anchors. The benches: `TestAgentBenchTier0` (the smoke tasks, scripted,
 no model) and `TestGraphRetrievalBench` (the earlier bench's questions over MCP) run both systems;
 `e2e/agentbench/run` runs the earlier harness's tiers 1 and 2 against either (`e2e/BENCH.md`,
-"Agent benches"). Since wave A was integrated, rename and delete (`internal/refactor`) are listed,
+"Agent benches"), and `e2e/agentbench/bench` runs tiers 0 and 1 with a model on five arms (vanilla,
+standard LSP, Gortex, the Java-only jk, the Go jk) with Java and Go tasks; tier 1 ran three times per
+cell, all green (`e2e/BENCH.md`, "Agent bench, tier 1"). Since wave A was integrated, rename and delete (`internal/refactor`) are listed,
 `build(kind=install)` installs, and `publish` is a tool of its own (a dry run unless `upload=true`;
 `build` never starts a publish). Not done: run (no app backend), an instance move and
 extract_interface, explain, affected_tests, disk, new, export, ide, doctor and machine over MCP;
@@ -1386,9 +1388,9 @@ cold build, +241 with one action: jkd holds the graph beside it).
 
 **Next**
 
-1. Java: the agent bench's tiers 1 and 2 for both systems (`e2e/BENCH.md`, "Agent benches": tier 0
-   scripted and the graph-retrieval questions run; the model tiers need a quiet machine and the
-   corpus' packages in jkd's store); `jk run` for Java is done; jkd's peak during a wide rebuild is
+1. Java: the agent bench's tier 2 for both systems (tiers 0 and 1 ran with a model on 2026-11-29,
+   `e2e/BENCH.md` "Agent bench, tier 1"; the Go jk's Java losses there come from commons-lang's test
+   compile, the JMH annotation processor, and petclinic's Spring Boot table); `jk run` for Java is done; jkd's peak during a wide rebuild is
    60–80 MiB without a graph in memory, 454–479 MiB with one, and near 1 GiB while thousands of
    files turn exact at once ("Refactoring" below); a graph question on a `build -S` tree starts a
    test compile that takes the tree to 1.9–2.3 GiB (after wave C; 3.2 GiB after wave A), and jkd

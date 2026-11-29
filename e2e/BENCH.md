@@ -2876,3 +2876,140 @@ What this shows, and what it does not:
   0.33 s, after the idle-out 0.14 s, body edit 0.40 s, ABI edit 10.2 s, jkd 63–75 MiB; tree peak
   2,470 MiB (javac 2,232) against the cutover's 2,024 MiB. The cold wall and the tree peak are
   worse in this run; nothing here changes the compile's memory, but one run does not tell.
+
+# Agent bench, tier 1 (2026-11-29, branch `bench070`, worker P3)
+
+**Method.** The earlier repository's change-task harness (`bench/agent-loop/change-tasks`: its Claude Code
+driver, prompts, preflight, grading, hidden tests), run unchanged through `e2e/agentbench/run`, with this
+port's arms, tasks and measures over it (`e2e/agentbench/arms.py`) and one command for the tiers
+(`e2e/agentbench/bench`). Host: daybreak WSL (Ubuntu 26.04, 8 CPUs, 12 GiB), quiet (load 0.1–4 at cell
+starts), one run at a time; every tool on a private home under `/var/tmp/p3` there, `JK_FORGE_CLI=0`.
+Agent: Claude Code 2.1.332, `claude-opus-5-5`, effort medium, file tools only (Read, Edit, Write, Glob,
+Grep; no shell), 60-turn cap, on the owner's second subscription through its launcher (`claude2`, which
+reads its own token file; the harness's throwaway config directory per run). Dollars are Claude Code's
+`total_cost_usd` (list price; the subscription was billed): **24.03 USD for this task**, all tiers.
+Tokens in = input + cache read + cache write, so prompt caching does not move them; cost does.
+
+**Arms**, on the same sandboxes (fixture or corpus at its commit, built once, copied per run):
+
+| arm | what the agent has |
+|---|---|
+| vanilla | the Go jk's build loop over MCP (build, diagnostics, skill, call) with every graph tool gone from the list, refused on every route (`call(tool=usages)` too) and scrubbed from the server's instructions (`e2e/agentbench/mcp-nograph`), and the graph lines out of AGENTS.md |
+| standard LSP | vanilla + Claude Code's official plugin (claude-plugins-official 0fbfda5: `jdtls-lsp`, `gopls-lsp`, their `lspServers` verbatim, `--plugin-dir`) and the LSP tool; jdtls 1.64.0 with the Eclipse model `jk ide -s` writes (every jar on `.classpath`), gopls built from `@latest` |
+| Gortex | vanilla + `gortex init --yes --agents claude-code` (v0.64.11, engine built from source at 25b4fd322; its `.mcp.json`, CLAUDE.md, AGENTS.md block, skills, and its hooks in `.claude/settings.local.json`, loaded with setting sources `project,local`), a daemon of its own per run, the sandbox indexed before the agent starts |
+| Java-only jk | the installed Java-only jk 0.61.0-SNAPSHOT (copied into a private home) as its `jk agents` wires Claude Code |
+| Go jk | this tree's jk as `jk agents` wires Claude Code (CLAUDE.md, `.mcp.json`, `.claude/settings.json` and its PreToolUse hook) |
+
+Adoption is the share of navigation calls (Grep, Glob, Read, and the arm's code tools: jk's graph tools,
+`mcp__gortex__*`, `LSP`) that used the arm's code tools. A hook denial is a tool call a hook turned back
+(an error result naming the hook); "next" is the call after it.
+
+**Tier 0**, the smoke tasks (Java: the earlier 166-line fixture; Go: `fixtures/goledger`, 305 lines, a
+same-name decoy), one run per cell, series `t0b`: **18 of 18 green.**
+
+| task | arm | turns | tokens in | tokens out | wall s | adoption | hook denials (next) | USD |
+|---|---|---|---|---|---|---|---|---|
+| smoke-callers | vanilla / LSP / Gortex | 4 / 7 / 5 | 26.5k / 31.2k / 78.0k | 406 / 791 / 442 | 12 / 14 / 15 | 0 / 0 / 0.67 | Gortex 1 (search) | 0.03 / 0.05 / 0.06 |
+| smoke-callers | Java-only jk / Go jk | 4 / 3 | 29.4k / 20.9k | 427 / 225 | 11 / 7 | 0.50 / 1.00 | 0 | 0.02 / 0.01 |
+| smoke-rename | vanilla / LSP / Gortex | 17 / 18 / 13 | 71.2k / 87.4k / 197k | 2558 / 2626 / 1962 | 33 / 42 / 32 | 0 / 0 / 0.50 | Gortex 4 (Read 2, refactor, search) | 0.11 / 0.12 / 0.19 |
+| smoke-rename | Java-only jk / Go jk | 2 / 2 | 13.5k / 13.3k | 142 / 343 | 6 / 8 | 1.00 / 1.00 | 0 | 0.01 / 0.01 |
+| go0-callers | vanilla / LSP / Gortex / Go jk | 9 / 8 / 8 / 3 | 39.7k / 34.2k / 106k / 20.2k | 1009 / 883 / 896 / 231 | 18 / 14 / 20 / 10 | 0 / 0 / 0.83 / 1.00 | Gortex 1 (search) | 0.07 / 0.06 / 0.12 / 0.01 |
+| go0-rename | vanilla / LSP / Gortex / Go jk | 15 / 16 / 11 / 2 | 51.0k / 56.1k / 206k / 12.9k | 2277 / 2133 / 1783 / 355 | 26 / 27 / 37 / 6 | 0 / 0.12 / 0.67 / 1.00 | Gortex 3 (Read, search 2) | 0.11 / 0.11 / 0.20 / 0.01 |
+
+**Tier 1**, six tasks, three runs per task and arm, run 1 of every cell first, series `t1`: **81 of 81
+green.** Median [min–max]:
+
+| task | arm | F1 | turns | tokens in | tokens out | wall s | adoption | denials, 3 runs (next) | USD (3 runs) |
+|---|---|---|---|---|---|---|---|---|---|
+| cl-impact-ispackage (Java impact, 21 methods) | vanilla | 1.00 | 15 [14–19] | 499k [325k–553k] | 3434 | 55 [50–70] | 0 | 0 | 1.66 |
+| | standard LSP | 1.00 | 16 [14–33] | 385k [287k–441k] | 3552 | 58 [57–95] | 0 [0–0.61] | 0 | 1.44 |
+| | Gortex | 1.00 | 25 [18–29] | 1358k [865k–1398k] | 6232 | 95 [66–113] | 0.91 | 6 (search 5, read 1) | 3.49 |
+| | Java-only jk | 1.00 | 3 [3–3] | 24.5k [24.4k–24.5k] | 650 | 12 [12–12] | 1.00 | 0 | 0.20 |
+| | **Go jk** | 1.00 | 5 [4–7] | 96.0k [68.7k–150k] | 1250 | 25 [17–26] | 0.67 | 0 | 0.71 |
+| j1-edit-ask-containsonce (Java edit, then ask) | vanilla | 1.00 | 36 [27–37] | 593k [420k–768k] | 7902 | 137 [103–340] | 0 | 0 | 1.42 |
+| | standard LSP | 1.00 | 29 [26–30] | 378k [316k–433k] | 5962 | 100 [99–111] | 0 | 0 | 1.06 |
+| | Gortex | 1.00 | 29 [24–35] | 785k [699k–902k] | 6726 | 133 [110–337] | 0.75 | 8 (search 3, read 3, Grep 2) | 1.54 |
+| | Java-only jk | 1.00 | 13 [11–13] | 83.8k [73.3k–83.8k] | 3482 | 150 [144–162] | 0.14 | 0 | 0.45 |
+| | **Go jk** | 1.00 | 27 [25–35] | 350k [275k–493k] | 5940 | 100 [91–386] | 0.18 | 0 | 1.02 |
+| smoke-rename-field (Java trap rename) | vanilla | – | 13 [10–14] | 51.5k [43.4k–62.4k] | 2312 | 32 [28–36] | 0 | 0 | 0.28 |
+| | standard LSP | – | 12 [11–14] | 68.1k [39.8k–80.4k] | 2018 | 33 [24–40] | 0 | 0 | 0.28 |
+| | Gortex | – | 17 [16–18] | 302k [276k–312k] | 2664 | 47 [41–47] | 0.58 | 9 (Read 5, search 3, read 1) | 0.74 |
+| | Java-only jk | – | 7 [4–8] | 39.2k [28.8k–45.8k] | 1279 | 18 [14–26] | 0.67 | 0 | 0.18 |
+| | **Go jk** | – | 9 [7–9] | 47.4k [30.2k–48.0k] | 1493 | 23 [16–24] | 0.25 | 0 | 0.22 |
+| go1-impact-pflag (Go impact, pflag v1.1.0, 15) | vanilla | 1.00 | 8 [7–9] | 70.5k [60.1k–77.8k] | 1416 | 31 [28–33] | 0 | 0 | 0.36 |
+| | standard LSP | 1.00 | 8 [7–10] | 69.2k [62.9k–111k] | 1663 | 27 [25–37] | 0 | 0 | 0.42 |
+| | Gortex | 0.97 [0.97–1.00] | 19 [15–22] | 445k [444k–506k] | 3151 | 60 [44–61] | 0.94 | 3 (search 3) | 1.79 |
+| | **Go jk** | 1.00 | 4 [4–6] | 57.0k [56.9k–69.4k] | 952 | 19 [15–19] | 1.00 | 0 | 0.48 |
+| go1-rename-total (Go trap rename: template, decoy) | vanilla | – | 8 [8–9] | 38.6k [31.7k–39.3k] | 1107 | 16 [16–21] | 0 | 0 | 0.18 |
+| | standard LSP | – | 8 [8–9] | 43.7k [43.5k–44.3k] | 1127 | 22 [21–25] | 0 | 0 | 0.18 |
+| | Gortex | – | 17 [14–19] | 243k [211k–248k] | 2295 | 41 [36–41] | 0.69 | 10 (search 6, Read 2, read, refactor) | 0.62 |
+| | **Go jk** | – | 7 [7–9] | 42.3k [34.7k–43.3k] | 862 | 16 [14–20] | 0.25 | 0 | 0.16 |
+| go1-edit-ask-bonus (Go edit, then ask) | vanilla | 1.00 | 13 [13–14] | 31.6k [31.5k–42.5k] | 1679 | 22 [21–27] | 0 | 0 | 0.30 |
+| | standard LSP | 1.00 | 14 [14–14] | 46.7k [46.7k–46.8k] | 1995 | 24 [24–28] | 0 | 0 | 0.32 |
+| | Gortex | 1.00 | 25 [18–26] | 237k [211k–266k] | 3083 | 44 [41–49] | 0.57 | 19 (Read 14, explore 3, read 2) | 0.80 |
+| | **Go jk** | 1.00 | 9 [8–9] | 48.2k [39.4k–49.8k] | 1303 | 21 [18–23] | 0.25 | 0 | 0.23 |
+
+Resident peaks while the agent ran (per run; jk's is the system's shared daemon and pack hosts): jdtls
+1,226 MiB median (max 1,459), gopls 237 (max 666), Gortex's proxy and daemon 241–256 (max 996 on
+commons-lang), the Go jk 180–420 (max 1,236). Gortex's index before the agent: 1.2 s and 175 nodes on
+goledger, 12.7 s and 6,141 nodes on pflag, 58–62 s and 24,431 nodes / 216,728 edges on commons-lang.
+LSP start-up is not separated from the agent's first turns (not measured).
+
+**Reading.**
+- **The Go jk wins every Go task** against vanilla, the standard LSP and Gortex on turns, and on tokens
+  out and wall: pflag impact 4 turns against 8 / 8 / 19; tier 0 2–3 turns against 8–17. All arms were
+  green, so the claim is cost and time, not success.
+- **The fresh-facts step works on Go**: in go1-edit-ask-bonus the Go jk's runs edit, call
+  `usages(transitive=true)` at once and get a complete answer that already holds the new `Bonus`, with
+  no build in between (9 turns against vanilla's 13). It does not work on commons-lang (below).
+- **The YouTuber's claim, for Claude Code: refuted with Gortex's hooks, confirmed without them.** With
+  `gortex init`'s hooks, Claude Code called Gortex in every run (22 of 22, adoption 0.50–0.95); the hook
+  denied Grep, Glob or Read 1–9 times a run (64 in all), and the next call was a Gortex tool after 38 of
+  them and another Read (24) or Grep (2) after the rest. With `gortex init --no-hooks` (tier 0, one run each, series `t0n`) adoption was **0.00 in
+  4 of 4**: the agent never called Gortex. The Go jk without its hook kept 0.50–1.00 (its MCP
+  instructions carry the prescription), 2–3 turns.
+- **The standard LSP was barely used**: LSP calls in 2 of 22 runs; with the plugin installed the agent
+  still greps. Its rows are vanilla's within noise, at 1.2 GiB more memory for jdtls.
+
+**Losses, named with their task:**
+- **Go jk against the Java-only jk, cl-impact-ispackage**: 5 turns against 3, 96k tokens in against
+  24k, 25 s against 12 s. The transitive `usages` answer is truncated at its token budget, then says
+  "Not complete: 365 of 629 files": commons-lang's test sources do not compile on the Go jk (the JMH
+  annotation processor fails with `NoClassDefFoundError: org/openjdk/jmh/generators/core/GeneratorSource`),
+  so the facts are unverified and the agent greps to confirm.
+- **Go jk against the Java-only jk, j1-edit-ask-containsonce**: 27 turns against 13, 350k tokens in
+  against 84k (wall 100 s against 150 s, a win). The same cause: `usages` says "13 unverified: matched by
+  name only", and `build()` fails on the JMH compile, after which the agent removes the JMH dependency and
+  the full test run fails with `OutOfMemoryError` in the JUnit worker (90 s a try). Here the Go jk is
+  level with the standard LSP and better than vanilla only on turns.
+- **Go jk against the Java-only jk, smoke-rename-field**: 9 turns against 7, 47k tokens in against 39k,
+  23 s against 18 s.
+- **Go jk against vanilla, go1-edit-ask-bonus tokens in**: 48k against 32k (turns and wall better), and
+  **go1-rename-total tokens in**: 42k against 39k (level on turns and wall). Both are the larger MCP
+  surface's fixed bytes on a 305-line fixture.
+- **Gortex** costs 3–10 times vanilla's tokens in on every task, and its pflag answer named
+  `pflag.ParseSkippedFlags` (a call to the standard library's `flag.FlagSet.Parse`, matched by name) in 2
+  of 3 runs. Nothing on these tasks did Gortex do better than the Go jk.
+- **Not run on the Go jk**: the earlier tier 1's petclinic tasks (its manifest's Spring Boot table is
+  refused: "add the plugin under [plugins]"), so the Java trap rename is the smoke fixture's.
+- Tier 0 series `t0` (the first pass) is void for vanilla, LSP and Gortex: Gortex's daemon answered for
+  a deleted sandbox (0 nodes) and the no-graph arms were still told about `usages` by the server's
+  instructions; both fixed, rerun as `t0b`.
+
+**Commands.** On the bench host, with the environment of `/var/tmp/p3/env.sh` there (private HOME,
+JK_HOME per system, `JK_FORGE_CLI=0`, `JK_BENCH_CLAUDE` the second-account launcher,
+`JK_AGENTBENCH_OWNER_HOME` the home the Java-only jk is copied from, `CLAUDE_PLUGINS_OFFICIAL` a clone of
+anthropics/claude-plugins-official, gortex, gopls and a `jdtls` wrapper on PATH):
+
+```
+e2e/agentbench/bench setup                                   # pflag into the corpus; reports missing tools
+e2e/agentbench/bench tier0 --series t0b                      # 18 cells
+e2e/agentbench/bench tier1 --series t1 --runs 3              # 81 cells, about 2 h, about 20 USD
+e2e/agentbench/bench tier0 --series t0n --arm gortex-nohooks --arm jk-agents-nohook   # the no-hook arms
+e2e/agentbench/bench report --series t1 --findings
+# larger: five runs, a new series; then a sliver of tier 2 from the earlier tasks.toml
+e2e/agentbench/bench tier1 --series t1b --runs 5
+e2e/agentbench/run --system jkd change-tasks --task cl-callers-csu-indexof --task commons-lang-rename-indexof \
+  --arm vanilla --arm lsp --arm gortex --arm jk-agents --runs 3 --out $JKD_AGENTBENCH_BASE/results/t2/jkd
+# Codex: not wired yet (see the tickets); once it is: e2e/agentbench/bench tier0 --driver codex
+```

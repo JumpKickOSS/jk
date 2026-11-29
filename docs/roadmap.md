@@ -235,8 +235,12 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   `call` (writes); Codex and seven more hosts wired (14), `-g`, doctor, safe-edit tokens; the
   dashboard's assets vendored; 12 pages of `docs/user/`. No model or real host has been run against
   the new route or the new hosts' files.
-- **Proof: partly.** Agent bench tier 0 on jkd: 2 of 2, level with the Java-only jk. Tier 1, the
-  standard-LSP arm and the Gortex arm: not run in this wave.
+- **Proof: partly.** Agent bench tiers 0 and 1 with Claude Code (Opus 5.5) on the Go jk, the
+  Java-only jk, vanilla, the standard LSP and Gortex (`e2e/BENCH.md`, "Agent bench, tier 1"): 107 of 107
+  runs green; the Go jk takes the fewest turns on every Go task and tier-0 task; it loses to the
+  Java-only jk on the three Java tier-1 tasks (commons-lang's test sources do not compile on the Go
+  jk, so its facts there are unverified). Gortex is used with its hooks and ignored without them. Not
+  run: Codex and the agents without hooks, tier 2.
 - **Repository cutover: partly.** The tree is cut (this repository: module `jumpkick.build/jk`,
   the pack's Java in `packs/java/jvm`, built by a pinned Java jk 0.60.0) and proven from a clean
   clone with the old trees hidden: the checks, the e2e and pack suites, the self-host build and the

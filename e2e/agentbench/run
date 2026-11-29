@@ -228,6 +228,7 @@ def main() -> int:
     if ns.system == "jkd":
         adapt_jkd(ct, base)
     sys.path.insert(0, str(HERE))
+    sys.dont_write_bytecode = True  # no __pycache__ in the tree
     import arms  # noqa: E402 - this port's arms, tasks and measures, over the earlier harness
     arms.install(ct, ct.agents, ns.system, base, OLD)
     try:
