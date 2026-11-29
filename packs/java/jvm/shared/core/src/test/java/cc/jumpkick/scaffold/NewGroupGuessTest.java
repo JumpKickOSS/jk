@@ -7,6 +7,7 @@ import cc.jumpkick.testing.ShortTempDirs;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -131,6 +132,32 @@ class NewGroupGuessTest {
         } finally {
             Files.deleteIfExists(work);
         }
+    }
+
+    /**
+     * The account's home, an ancestor of the project when the private home is elsewhere (on Windows
+     * the temporary directory is in the profile): its {@code .gitconfig} is not read as the
+     * project's; the private home's is.
+     */
+    @Test
+    void the_walk_passes_the_accounts_home_by(@TempDir Path tempDir) throws IOException {
+        var account = walkCleanDir();
+        var work = account.resolve("AppData/Local/Temp/project");
+        var home = tempDir.resolve("private");
+        Files.createDirectories(work);
+        Files.createDirectories(home);
+        Files.writeString(account.resolve(".gitconfig"), """
+                [user]
+                    email = owner@acme.org
+                """);
+        Files.writeString(home.resolve(".gitconfig"), """
+                [user]
+                    email = made-up@users.noreply.github.com
+                """);
+        assertThat(NewGroupGuess.readEmail(work, home, null, List.of(home, account)))
+                .contains("made-up@users.noreply.github.com");
+        assertThat(NewGroupGuess.readEmail(work, home, null, List.of(home)))
+                .contains("owner@acme.org"); // what the walk read before it knew the account's home
     }
 
     @Test

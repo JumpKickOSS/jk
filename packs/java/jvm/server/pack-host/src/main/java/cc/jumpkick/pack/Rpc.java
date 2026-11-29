@@ -4,6 +4,7 @@ package cc.jumpkick.pack;
 import cc.jumpkick.config.EnvValues;
 import cc.jumpkick.config.Session;
 import cc.jumpkick.config.SessionContext;
+import cc.jumpkick.host.GitConfigFiles;
 import cc.jumpkick.host.Os;
 import cc.jumpkick.host.ProcessEnv;
 import cc.jumpkick.host.time.Clock;
@@ -102,11 +103,18 @@ final class Rpc {
      * {@code USERPROFILE} (else {@code HOME}). The JVM reads the password database on Unix and the
      * account's profile on Windows instead, so a jkd run with a private home, as every test is,
      * would still have its host read the account's {@code ~/.m2/settings.xml} and git config.
-     * Called first in each main; the plugin forks and KSP take the result on their command line.
+     * The account's home is kept in {@link GitConfigFiles#ACCOUNT_HOME_PROPERTY}, so what walks up
+     * from a project can pass it by. Called first in each main; the plugin forks and KSP take the
+     * result on their command line.
      */
     static void homeFromEnvironment() {
         String home = homeOf(ProcessEnv::get, Os.isWindows());
-        if (home != null) System.setProperty("user.home", home);
+        if (home == null) return;
+        String account = System.getProperty("user.home");
+        if (account != null && !account.isBlank() && System.getProperty(GitConfigFiles.ACCOUNT_HOME_PROPERTY) == null) {
+            System.setProperty(GitConfigFiles.ACCOUNT_HOME_PROPERTY, account);
+        }
+        System.setProperty("user.home", home);
     }
 
     /** The home {@link #homeFromEnvironment} sets from {@code env}, or null to keep the JVM's. */

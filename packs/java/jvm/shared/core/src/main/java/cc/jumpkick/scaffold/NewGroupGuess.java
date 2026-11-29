@@ -6,6 +6,7 @@ import cc.jumpkick.host.WorkingDirectory;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -155,14 +156,23 @@ public final class NewGroupGuess {
         // The user's global config is the fallback below, consulted after every repo-level and
         // in-tree config; as an ancestor it would answer first for any cwd under the home directory
         // — the same file, the wrong precedence — and a test tree under the home could never be
-        // config-free. So the walk skips the real home directory itself.
-        Path userHome = Optional.ofNullable(System.getProperty("user.home"))
-                .map(Path::of)
+        // config-free. So the walk skips the home directory itself, and the account's, which the
+        // pack host keeps when it points user.home at a private home (a tree under the account's
+        // home would read the account's file).
+        var notWalked = new ArrayList<Path>();
+        Optional.ofNullable(System.getProperty("user.home")).map(Path::of).ifPresent(notWalked::add);
+        Optional.ofNullable(GitConfigFiles.accountHome()).ifPresent(notWalked::add);
+        return readEmail(cwd, home, named, notWalked);
+    }
+
+    /** As {@link #readEmail(Path, Path, Path)}, the walk passing by the directories in {@code notWalked}. */
+    static Optional<String> readEmail(Path cwd, @Nullable Path home, @Nullable Path named, List<Path> notWalked) {
+        var skip = notWalked.stream()
                 .map(Path::toAbsolutePath)
                 .map(Path::normalize)
-                .orElse(null);
+                .toList();
         for (Path p = cwd; p != null; p = p.getParent()) {
-            if (userHome != null && p.toAbsolutePath().normalize().equals(userHome)) continue;
+            if (skip.contains(p.toAbsolutePath().normalize())) continue;
             var repo = parseEmail(p.resolve(".git").resolve("config"));
             if (repo.isPresent()) return repo;
             var found = parseEmail(p.resolve(".gitconfig"));
