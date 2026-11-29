@@ -59,14 +59,12 @@ class TestReadsTest {
                 .isNull();
     }
 
-    @org.junit.jupiter.api.Test
+    @Test
     void aDriverReadsAsManyRecordingsAtOnceAsItsHeapHolds() {
         long mib = 1L << 20;
-        org.assertj.core.api.Assertions.assertThat(TestReads.readPermits(115 * mib))
-                .isEqualTo(1);
-        org.assertj.core.api.Assertions.assertThat(TestReads.readPermits(64 * mib + 3 * SuiteReads.READ_PEAK_BYTES))
+        assertThat(TestReads.readPermits(115 * mib)).isEqualTo(1);
+        assertThat(TestReads.readPermits(64 * mib + 3 * SuiteReads.READ_PEAK_BYTES))
                 .isEqualTo(3);
-        org.assertj.core.api.Assertions.assertThat(TestReads.readPermits(8L << 30))
-                .isEqualTo(8);
+        assertThat(TestReads.readPermits(8L << 30)).isEqualTo(8);
     }
 }

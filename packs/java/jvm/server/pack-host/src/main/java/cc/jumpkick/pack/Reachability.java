@@ -3,6 +3,7 @@ package cc.jumpkick.pack;
 
 import cc.jumpkick.cache.JkStores;
 import cc.jumpkick.compile.ClasspathResolver;
+import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.runtime.RepoGroupBuilder;
 import cc.jumpkick.runtime.base.ReachabilityMetadata;
@@ -66,7 +67,7 @@ final class Reachability {
                         "message",
                         m.name() + ": " + s,
                         "location",
-                        J.obj("file", m.dir().resolve("jk.toml").toString())));
+                        J.obj("file", m.dir().resolve(ManifestNames.MANIFEST).toString())));
             }
         }
         if (dirs.isEmpty()) return new Planned(args, "");

@@ -2,6 +2,7 @@
 package cc.jumpkick.pack;
 
 import cc.jumpkick.config.BuildEnv;
+import cc.jumpkick.host.CacheTree;
 import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.host.time.Clock;
@@ -71,7 +72,7 @@ final class TestReads {
         } else {
             try {
                 Files.createDirectories(env);
-                flags.add(EnvProbeJar.flag(runnerJar, JkDirs.cache().resolve("env-reads"), env));
+                flags.add(EnvProbeJar.flag(runnerJar, CacheTree.ENV_READS.under(JkDirs.cache()), env));
             } catch (IOException | RuntimeException e) {
                 missing = "the environment probe could not be cut: " + e.getMessage();
             }

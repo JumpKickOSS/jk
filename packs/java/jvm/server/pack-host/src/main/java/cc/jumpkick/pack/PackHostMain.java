@@ -6,7 +6,9 @@ import cc.jumpkick.config.RequestShell;
 import cc.jumpkick.host.JdkCompilerAccess;
 import cc.jumpkick.host.ProcessEnv;
 import cc.jumpkick.jsonl.MiniJson;
+import cc.jumpkick.model.command.Exit;
 import cc.jumpkick.plugin.manifest.PluginTableRegistry;
+import cc.jumpkick.run.TaskNames;
 import java.io.FileDescriptor;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -156,7 +158,7 @@ public final class PackHostMain {
                 "group",
                 "application",
                 "build",
-                "build-info",
+                TaskNames.BUILD_INFO,
                 "cache",
                 "deny",
                 "dependencies",
@@ -222,13 +224,13 @@ public final class PackHostMain {
         if (args.length > 0 && "--describe".equals(args[0])) {
             protocolOut.println(MiniJson.write(PackHost.descriptor()));
             protocolOut.flush();
-            System.exit(0);
+            System.exit(Exit.SUCCESS);
         }
         Rpc rpc = new Rpc(new FileInputStream(FileDescriptor.in), protocolOut, err);
         new PackHost(rpc).register();
         rpc.serve();
         protocolOut.flush();
-        System.exit(0);
+        System.exit(Exit.SUCCESS);
     }
 
     /** The methods, and what the host keeps between them (members read, resolutions). */
@@ -667,7 +669,7 @@ public final class PackHostMain {
     }
 
     /** The job's environment a plan request carries ({@code env}), or null when it carries none. */
-    static @org.jspecify.annotations.Nullable Map<String, String> jobEnv(Map<String, Object> p) {
+    static @Nullable Map<String, String> jobEnv(Map<String, Object> p) {
         Map<String, Object> env = J.map(p, "env");
         if (env.isEmpty()) return null;
         Map<String, String> out = new LinkedHashMap<>();

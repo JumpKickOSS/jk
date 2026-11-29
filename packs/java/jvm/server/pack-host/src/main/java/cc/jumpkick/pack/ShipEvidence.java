@@ -3,6 +3,7 @@ package cc.jumpkick.pack;
 
 import cc.jumpkick.compile.CycloneDxSbom;
 import cc.jumpkick.host.Hashing;
+import cc.jumpkick.host.OutputDirs;
 import cc.jumpkick.host.SlsaProvenance;
 import cc.jumpkick.lock.ManifestPaths;
 import cc.jumpkick.plugin.publish.GpgSigner;
@@ -125,7 +126,7 @@ final class ShipEvidence {
                         "jdk", J.str(prov, "jdk", "")),
                 deps);
         byte[] statement = SlsaProvenance.generate(List.of(new SlsaProvenance.Subject(stem + ".jar", jarSha)), ctx);
-        Path dir = Files.createDirectories(x.cwd().resolve("target").resolve("publish"));
+        Path dir = Files.createDirectories(x.cwd().resolve(OutputDirs.TARGET).resolve("publish"));
         if (gpg != null) {
             Path envelope = Files.write(dir.resolve(stem + ".intoto.jsonl"), gpg.dsse(statement));
             artifacts.add(new MavenPublisher.Artifact(".intoto.jsonl", envelope, true, null));

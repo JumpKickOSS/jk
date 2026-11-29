@@ -32,6 +32,8 @@ import cc.jumpkick.guard.schema.Lane;
 import cc.jumpkick.host.AtomicWrites;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.JkDirs;
+import cc.jumpkick.host.ManifestNames;
+import cc.jumpkick.host.OutputDirs;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.jsonl.MiniJson;
 import cc.jumpkick.layout.BuildLayout;
@@ -92,7 +94,7 @@ final class GuardRun {
         Map<String, Object> ask = J.map(spec, "guard");
         GuardsConfig cfg;
         try {
-            cfg = JkBuildParser.guardsConfig(root.resolve("jk.toml"));
+            cfg = JkBuildParser.guardsConfig(root.resolve(ManifestNames.MANIFEST));
         } catch (RuntimeException e) {
             cfg = GuardsConfig.ABSENT;
         }
@@ -319,7 +321,7 @@ final class GuardRun {
                 root,
                 d -> !d.equals(root)
                         && d.getFileName() != null
-                        && (d.getFileName().toString().equals("target")
+                        && (d.getFileName().toString().equals(OutputDirs.TARGET)
                                 || d.getFileName().toString().equals(".git")),
                 (f, a) -> stats.add(root.relativize(f) + ":" + a.size() + ":"
                         + a.lastModifiedTime().toMillis()));

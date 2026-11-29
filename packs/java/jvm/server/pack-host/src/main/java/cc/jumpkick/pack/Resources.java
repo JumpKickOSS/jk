@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
+import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.jsonl.MiniJson;
 import cc.jumpkick.layout.ResourceFilter;
 import cc.jumpkick.model.BuildBlock;
@@ -29,13 +30,12 @@ record Resources(
         Map<String, String> values,
         List<String> delimiters) {
 
-    /** A plugin's manifest at the module root; jk's jar carries it at its root. */
-    static final String PLUGIN_MANIFEST = "jk-plugin.toml";
-
     static Resources main(Members.Member m, Planner.Layout l) {
         BuildBlock.Resources r = m.build().build().resources();
-        List<String> rootFiles =
-                Files.isRegularFile(m.dir().resolve(PLUGIN_MANIFEST)) ? List.of(PLUGIN_MANIFEST) : List.of();
+        // A plugin's manifest at the module root; jk's jar carries it at its root.
+        List<String> rootFiles = Files.isRegularFile(m.dir().resolve(ManifestNames.PLUGIN_MANIFEST))
+                ? List.of(ManifestNames.PLUGIN_MANIFEST)
+                : List.of();
         return of(m, l.mainResources(), r.dirs(), r.filtered(), rootFiles);
     }
 

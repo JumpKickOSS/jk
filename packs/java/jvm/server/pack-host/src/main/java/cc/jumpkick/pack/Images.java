@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
+import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.image.ImageConfig;
 import cc.jumpkick.layout.BuildLayout;
 import cc.jumpkick.model.JkBuild;
+import cc.jumpkick.model.RepositorySpec;
 import cc.jumpkick.plugin.protocol.PluginProtocol;
 import cc.jumpkick.plugin.protocol.SpecWriter;
 import cc.jumpkick.runtime.PluginBuild;
@@ -44,7 +46,7 @@ final class Images {
         String engine = blank(J.str(request, "engine"));
         boolean sign = J.bool(request, "sign");
         ImageConfig config = ImagePlans.buildConfig(b, m.release(), registry, tag, engine, sign);
-        String tomlFile = m.dir().resolve("jk.toml").toString();
+        String tomlFile = m.dir().resolve(ManifestNames.MANIFEST).toString();
         if (config.dockerFile() != null && !config.dockerFile().isBlank()) {
             diags.add(error(
                     m,
@@ -222,10 +224,7 @@ final class Images {
         String r = reference.strip();
         int slash = r.indexOf('/');
         if (slash < 0) return false;
-        String host = r.substring(0, slash);
-        int colon = host.lastIndexOf(':');
-        if (colon > 0 && !host.endsWith("]")) host = host.substring(0, colon);
-        return host.equals("localhost") || host.equals("127.0.0.1") || host.equals("[::1]");
+        return RepositorySpec.loopbackAuthority(r.substring(0, slash));
     }
 
     static @Nullable Path pathOrNull(@Nullable String s) {

@@ -3,6 +3,7 @@ package cc.jumpkick.pack;
 
 import cc.jumpkick.compile.JavadocTool;
 import cc.jumpkick.host.Hashing;
+import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.host.Os;
 import cc.jumpkick.host.ProcessEnv;
 import cc.jumpkick.host.ReleasePlatform;
@@ -432,7 +433,7 @@ final class Shipping {
                         "message",
                         m.name() + ": " + t.refusal(),
                         "location",
-                        J.obj("file", m.dir().resolve("jk.toml").toString())));
+                        J.obj("file", m.dir().resolve(ManifestNames.MANIFEST).toString())));
                 return out;
             }
             if (m.version().endsWith("-SNAPSHOT") && !J.bool(pub, "allowSnapshot")) {
@@ -444,7 +445,7 @@ final class Shipping {
                         "message",
                         m.name() + ": " + m.version() + " is a snapshot; pass --allow-snapshot to publish it",
                         "location",
-                        J.obj("file", m.dir().resolve("jk.toml").toString())));
+                        J.obj("file", m.dir().resolve(ManifestNames.MANIFEST).toString())));
                 return out;
             }
             // The SBOM and provenance beside the jar (ShipEvidence), as jk's Publisher.
@@ -461,7 +462,7 @@ final class Shipping {
                     KIND_PUBLISH,
                     "label",
                     "publish " + m.group() + ":" + m.name() + ":" + m.version()
-                            + (t.url() == null ? "" : " to " + (t.central() ? "central" : t.url())),
+                            + (t.url() == null ? "" : " to " + (t.central() ? RepositorySpec.CENTRAL : t.url())),
                     "stage",
                     "publish",
                     "inputs",
@@ -485,7 +486,7 @@ final class Shipping {
                             t.url() == null ? null : t.url().toString(),
                             "realm",
                             t.realm(),
-                            "central",
+                            ShipOps.SPEC_PORTAL,
                             t.central(),
                             "dryRun",
                             J.bool(pub, "dryRun"),
@@ -591,11 +592,11 @@ final class Shipping {
         URI url = null;
         String realm = null;
         if (repository != null && !repository.isBlank()) {
-            if (repository.equals("central")) {
+            if (repository.equals(RepositorySpec.CENTRAL)) {
                 central = true;
                 String portal = ProcessEnv.get(PORTAL_ENV);
                 url = portal == null || portal.isBlank() ? CENTRAL_PORTAL : URI.create(portal);
-                realm = "central";
+                realm = RepositorySpec.CENTRAL;
             } else if (repository.contains("://")) {
                 url = URI.create(repository);
                 for (RepositorySpec r : repos) {

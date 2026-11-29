@@ -16,6 +16,7 @@ import cc.jumpkick.giter8.TemplateSpec;
 import cc.jumpkick.gradle.GradleBuildImport;
 import cc.jumpkick.gradle.GradleModelQuery;
 import cc.jumpkick.host.JkDirs;
+import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.host.Os;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.host.Processes;
@@ -183,7 +184,7 @@ final class Projects {
      */
     static Map<Path, String> rootFlat(Path dir) {
         for (Path d = dir.getParent(); d != null; d = d.getParent()) {
-            Path toml = d.resolve("jk.toml");
+            Path toml = d.resolve(ManifestNames.MANIFEST);
             if (!Files.isRegularFile(toml)) continue;
             try {
                 String text = Files.readString(toml, StandardCharsets.UTF_8);
@@ -212,12 +213,12 @@ final class Projects {
         Path projectDir = source.getParent();
         String outText = J.str(p, "out");
         Path out = outText == null || outText.isBlank()
-                ? projectDir.resolve("jk.toml")
+                ? projectDir.resolve(ManifestNames.MANIFEST)
                 : Path.of(outText).toAbsolutePath().normalize();
         boolean dryRun = J.bool(p, "dryRun");
         Cas cas = JkStores.storeCas();
-        JkBuild none =
-                JkBuildParser.parseLocal("name = \"import\"\nversion = \"0.0.0\"\n", projectDir.resolve("jk.toml"));
+        JkBuild none = JkBuildParser.parseLocal(
+                "name = \"import\"\nversion = \"0.0.0\"\n", projectDir.resolve(ManifestNames.MANIFEST));
         PomImporter poms =
                 new PomImporter(resolutions.repositories(none, cas), cas).activeProfiles(J.strs(p, "profiles"));
         Path tmp = JkDirs.tmp();
@@ -262,7 +263,7 @@ final class Projects {
         if (o.exit() == 0 && !dryRun) {
             List<Path> manifests = new ArrayList<>();
             for (Path w : o.wrote()) {
-                if (w.getFileName().toString().equals("jk.toml")) manifests.add(w);
+                if (w.getFileName().toString().equals(ManifestNames.MANIFEST)) manifests.add(w);
             }
             if (!manifests.isEmpty()) rewrite(manifests.toArray(Path[]::new));
         }
@@ -305,7 +306,7 @@ final class Projects {
     /** {@code flat} as jkd's format (through a scratch file). */
     static String rewriteText(String flat) throws IOException, InterruptedException {
         Path dir = Files.createTempDirectory(JkDirs.tmp(), "jk-new-preview-");
-        Path toml = dir.resolve("jk.toml");
+        Path toml = dir.resolve(ManifestNames.MANIFEST);
         try {
             Files.writeString(toml, flat, StandardCharsets.UTF_8);
             // A file path rewrites the file alone, not the members a preview's manifest names.

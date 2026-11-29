@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
+import cc.jumpkick.host.ManifestNames;
+import cc.jumpkick.model.command.Exit;
 import cc.jumpkick.repo.PomRuntimeClasspath;
 import java.io.FileDescriptor;
 import java.io.FileOutputStream;
@@ -15,6 +17,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.zip.ZipFile;
+import org.tomlj.Toml;
 
 /**
  * Lays jk's plugin workers down beside the pack, run once by {@code packs/java/assemble.sh}: for
@@ -37,7 +40,7 @@ public final class PluginBundles {
     public static void main(String[] args) throws IOException {
         if (args.length < 1) {
             ERR.println("usage: PluginBundles <out> <plugin jar>...");
-            System.exit(64);
+            System.exit(Exit.USAGE);
         }
         Path out = Path.of(args[0]);
         int n = 0;
@@ -56,7 +59,7 @@ public final class PluginBundles {
                 }
             } catch (RuntimeException e) {
                 ERR.println("PluginBundles: " + id + ": " + e.getMessage());
-                System.exit(1);
+                System.exit(Exit.FAILURE);
             }
             for (Path p : closure) {
                 Files.copy(p, dir.resolve(p.getFileName()), StandardCopyOption.REPLACE_EXISTING);
@@ -71,10 +74,10 @@ public final class PluginBundles {
     /** The plugin's id from its jar's {@code jk-plugin.toml}, else the jar's artifact id. */
     static String idOf(Path jar) throws IOException {
         try (ZipFile z = new ZipFile(jar.toFile())) {
-            var e = z.getEntry("jk-plugin.toml");
+            var e = z.getEntry(ManifestNames.PLUGIN_MANIFEST);
             if (e != null) {
                 String text = new String(z.getInputStream(e).readAllBytes(), StandardCharsets.UTF_8);
-                var doc = org.tomlj.Toml.parse(text);
+                var doc = Toml.parse(text);
                 String id = doc.getString("plugin.id");
                 if (id != null && !id.isBlank()) return id;
             }

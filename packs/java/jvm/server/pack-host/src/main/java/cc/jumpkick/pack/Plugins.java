@@ -4,6 +4,7 @@ package cc.jumpkick.pack;
 import cc.jumpkick.cache.JkStores;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.JkDirs;
+import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.host.ProcessEnv;
 import cc.jumpkick.lock.LockfileWriter;
@@ -157,7 +158,7 @@ final class Plugins {
         try {
             for (Path jar : jars(dir)) {
                 try (JarFile j = new JarFile(jar.toFile())) {
-                    if (j.getEntry("jk-plugin.toml") != null) return jar;
+                    if (j.getEntry(ManifestNames.PLUGIN_MANIFEST) != null) return jar;
                 }
             }
         } catch (IOException e) {
@@ -558,7 +559,7 @@ final class Plugins {
                     .resolve("locks")
                     .resolve(Hashing.sha256Hex(text.getBytes(StandardCharsets.UTF_8))
                             .substring(0, 24));
-            Path f = dir.resolve("jk-lock.toml");
+            Path f = dir.resolve(ManifestNames.LOCK);
             if (!Files.isRegularFile(f)) {
                 Files.createDirectories(dir);
                 Path tmp =

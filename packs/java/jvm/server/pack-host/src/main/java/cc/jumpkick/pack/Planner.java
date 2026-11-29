@@ -12,6 +12,7 @@ import cc.jumpkick.config.WorkspaceClasspath;
 import cc.jumpkick.config.WorkspaceModules;
 import cc.jumpkick.host.Classpaths;
 import cc.jumpkick.host.Hashing;
+import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.jsonl.MiniJson;
 import cc.jumpkick.layout.BuildLayout;
@@ -28,6 +29,7 @@ import cc.jumpkick.orchestrator.TestClassMatch;
 import cc.jumpkick.plugin.manifest.PluginContributions;
 import cc.jumpkick.plugin.manifest.PluginModule;
 import cc.jumpkick.repo.RepoGroup;
+import cc.jumpkick.run.TaskNames;
 import cc.jumpkick.runtime.CoverageTools;
 import cc.jumpkick.runtime.InstallPlans;
 import cc.jumpkick.runtime.PackagedClasses;
@@ -249,7 +251,7 @@ final class Planner {
                         "message",
                         m.name() + (skip ? ": not built: " : ": built without " + f.table() + ": ") + f.message(),
                         "location",
-                        J.obj("file", m.dir().resolve("jk.toml").toString())));
+                        J.obj("file", m.dir().resolve(ManifestNames.MANIFEST).toString())));
             }
             if (notBuilt) continue;
             String nothing = Bundles.nothingToAssemble(m, J.str(p, "verb", ""));
@@ -262,7 +264,7 @@ final class Planner {
                         "message",
                         nothing,
                         "location",
-                        J.obj("file", m.dir().resolve("jk.toml").toString())));
+                        J.obj("file", m.dir().resolve(ManifestNames.MANIFEST).toString())));
                 continue;
             }
             Want wantHere = dependedOn.contains(id) ? want.withoutProgram() : want;
@@ -279,7 +281,7 @@ final class Planner {
                         "message",
                         m.name() + ": " + e.getMessage(),
                         "location",
-                        J.obj("file", m.dir().resolve("jk.toml").toString())));
+                        J.obj("file", m.dir().resolve(ManifestNames.MANIFEST).toString())));
                 continue;
             }
             List<Object> planned = member(m, r, toolchain, runs, wantHere, outputs, picked, profile, diags);
@@ -495,8 +497,10 @@ final class Planner {
     static FormatStyles.Resolved formatStyles(@Nullable String style, JkBuild.@Nullable FormatConfig cfg) {
         if (style == null || style.isBlank()) return FormatStyles.resolve(null, null, null, null, null, null, cfg);
         String s = style.trim().toLowerCase(Locale.ROOT);
-        boolean java = List.of("palantir", "google", "aosp").contains(s);
-        boolean kotlin = List.of("kotlinlang", "google", "meta").contains(s);
+        boolean java = List.of(FormatStyles.PALANTIR, FormatStyles.GOOGLE, FormatStyles.AOSP)
+                .contains(s);
+        boolean kotlin = List.of(FormatStyles.KOTLINLANG, FormatStyles.GOOGLE, FormatStyles.META)
+                .contains(s);
         if (!java && !kotlin) return FormatStyles.resolve(null, null, s, null, null, null, cfg);
         return FormatStyles.resolve(java ? s : null, kotlin ? s : null, null, null, null, null, cfg);
     }
@@ -709,7 +713,7 @@ final class Planner {
 
     private WorkspaceClasspath.Result closure(Members.Member m, Set<Scope> scopes) throws IOException {
         Path root = m.javaRoot();
-        Path lock = root == null ? null : root.resolve("jk-lock.toml");
+        Path lock = root == null ? null : root.resolve(ManifestNames.LOCK);
         String fp = lock == null
                 ? ""
                 : JavaWorkspace.fingerprint(lock, members.all().values());
@@ -732,7 +736,7 @@ final class Planner {
     private JarExtras jarExtras(Members.Member m) throws IOException {
         Path root = m.javaRoot() == null ? m.dir() : m.javaRoot();
         String fp = JavaWorkspace.fingerprint(
-                root.resolve("jk-lock.toml"), members.all().values());
+                root.resolve(ManifestNames.LOCK), members.all().values());
         JarMemo memo = jarMemos.get(m.id());
         if (memo != null && memo.fingerprint().equals(fp)) return memo.extras();
         JarExtras extras = new JarExtras(sidecarPom(m), vendoredSiblings(m, root, fp));
@@ -742,7 +746,7 @@ final class Planner {
 
     private record RootMemo(String fingerprint, JkBuild root, Map<Path, JkBuild> members) {}
 
-    private volatile @org.jspecify.annotations.Nullable RootMemo rootMemo;
+    private volatile @Nullable RootMemo rootMemo;
 
     /**
      * The sibling classes jk vendors into a worker module's jar ({@code
@@ -944,7 +948,7 @@ final class Planner {
                     "message",
                     m.name() + ": " + error,
                     "location",
-                    J.obj("file", m.dir().resolve("jk.toml").toString())));
+                    J.obj("file", m.dir().resolve(ManifestNames.MANIFEST).toString())));
         }
         for (String problem : steps.problems()) {
             diags.add(J.obj(
@@ -955,7 +959,7 @@ final class Planner {
                     "message",
                     m.name() + ": built without " + problem,
                     "location",
-                    J.obj("file", m.dir().resolve("jk.toml").toString())));
+                    J.obj("file", m.dir().resolve(ManifestNames.MANIFEST).toString())));
         }
         // Kotlin, Groovy or Scala sources beside the Java (Langs): a compile ahead of javac, or a
         // joint Scala compile in its place.
@@ -1347,7 +1351,7 @@ final class Planner {
                 "kind",
                 KIND_COMPILE,
                 "label",
-                "compile-test",
+                TaskNames.COMPILE_TEST,
                 "stage",
                 "compile",
                 "inputs",
@@ -1951,7 +1955,7 @@ final class Planner {
                     "message",
                     m.name() + ": not built: " + what + (test ? " tests" : "") + ": " + e.getMessage(),
                     "location",
-                    J.obj("file", m.dir().resolve("jk.toml").toString())));
+                    J.obj("file", m.dir().resolve(ManifestNames.MANIFEST).toString())));
             return null;
         }
     }

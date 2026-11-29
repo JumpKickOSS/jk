@@ -3,6 +3,7 @@ package cc.jumpkick.pack;
 
 import cc.jumpkick.config.WorkspaceLocator;
 import cc.jumpkick.host.Log;
+import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.lock.LockfileReader;
 import cc.jumpkick.lock.MemberRows;
@@ -48,7 +49,8 @@ final class JavaWorkspace {
     private static Optional<Path> locate(Path dir) {
         try {
             Optional<Path> root = WorkspaceLocator.findRoot(dir);
-            if (root.isEmpty() || !Files.isRegularFile(root.get().resolve("jk.toml"))) return Optional.empty();
+            if (root.isEmpty() || !Files.isRegularFile(root.get().resolve(ManifestNames.MANIFEST)))
+                return Optional.empty();
             Path r = root.get().toAbsolutePath().normalize();
             if (lockFile(r) == null) return Optional.empty();
             // Once per root, not once per member directory asked about (33 descriptors parsed for
@@ -72,7 +74,7 @@ final class JavaWorkspace {
      */
     static void registerFirstPartyPlugins(Path root) {
         for (String id : PluginTableRegistry.builtInTables().keySet()) {
-            Path toml = root.resolve("plugins").resolve(id).resolve("jk-plugin.toml");
+            Path toml = root.resolve("plugins").resolve(id).resolve(ManifestNames.PLUGIN_MANIFEST);
             if (!Files.isRegularFile(toml)) continue;
             try {
                 PluginDescriptor d =
@@ -86,7 +88,7 @@ final class JavaWorkspace {
 
     /** The workspace's jk-lock.toml in jk's format, or null when there is none or it is not jk's. */
     static @Nullable Path lockFile(Path root) {
-        Path f = root.resolve("jk-lock.toml");
+        Path f = root.resolve(ManifestNames.LOCK);
         if (!Files.isRegularFile(f)) return null;
         try {
             LockfileReader.read(f);
@@ -105,9 +107,9 @@ final class JavaWorkspace {
         StringBuilder b = new StringBuilder();
         stamp(b, lockFile);
         Path root = lockFile.getParent();
-        if (root != null) stamp(b, root.resolve("jk.toml"));
+        if (root != null) stamp(b, root.resolve(ManifestNames.MANIFEST));
         List<Path> tomls = new ArrayList<>();
-        for (Members.Member m : members) tomls.add(m.dir().resolve("jk.toml"));
+        for (Members.Member m : members) tomls.add(m.dir().resolve(ManifestNames.MANIFEST));
         tomls.sort(null);
         for (Path t : tomls) stamp(b, t);
         return b.toString();

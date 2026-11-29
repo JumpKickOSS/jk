@@ -9,6 +9,7 @@ import cc.jumpkick.config.Session;
 import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.host.Classpaths;
 import cc.jumpkick.host.JkDirs;
+import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.jdk.JdkFingerprint;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.ToolCoordSpec;
@@ -100,7 +101,7 @@ final class Tools {
         Cas cas = JkStores.storeCas();
         if (through == null) return RepoGroupBuilder.buildDefault(cas);
         JkBuild none = JkBuildParser.parseLocal(
-                "name = \"tools\"\nversion = \"0.0.0\"\n", JkDirs.tmp().resolve("jk.toml"));
+                "name = \"tools\"\nversion = \"0.0.0\"\n", JkDirs.tmp().resolve(ManifestNames.MANIFEST));
         return RepoGroupBuilder.buildWithoutCredentials(
                 none,
                 cas,

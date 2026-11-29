@@ -3,6 +3,7 @@ package cc.jumpkick.pack;
 
 import cc.jumpkick.config.JkBuildParseException;
 import cc.jumpkick.config.JkBuildParser;
+import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.jsonl.MiniJson;
 import cc.jumpkick.layout.SourceLayout;
 import cc.jumpkick.model.Dependency;
@@ -165,7 +166,7 @@ final class Members {
 
     private Map<String, Object> readNow(String id, Map<String, Object> p) {
         Path dir = Path.of(J.str(p, "dir", ".")).toAbsolutePath().normalize();
-        Path toml = dir.resolve("jk.toml");
+        Path toml = dir.resolve(ManifestNames.MANIFEST);
         paramsById.put(id, p);
         String fallbackName = String.valueOf(dir.getFileName());
         if (!Files.isRegularFile(toml)) {

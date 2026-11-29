@@ -4,6 +4,7 @@ package cc.jumpkick.pack;
 import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.guard.rules.GuardsPresence;
 import cc.jumpkick.host.Hashing;
+import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.lock.LockfileWriter;
@@ -118,7 +119,7 @@ final class Quality {
         List<Object> out = new ArrayList<>();
         for (Locked l : members) {
             Members.Member m = l.m();
-            DenyPolicy p = JkBuildParser.denyPolicy(m.dir().resolve("jk.toml"));
+            DenyPolicy p = JkBuildParser.denyPolicy(m.dir().resolve(ManifestNames.MANIFEST));
             String lockText = LockfileWriter.render(l.lock());
             out.add(J.obj(
                     "id",
@@ -207,11 +208,11 @@ final class Quality {
             for (Members.Member m : all.values()) {
                 Path dir = m.dir().toAbsolutePath().normalize();
                 if (!dir.startsWith(root)) continue;
-                Path toml = dir.resolve("jk.toml");
+                Path toml = dir.resolve(ManifestNames.MANIFEST);
                 if (Files.isRegularFile(toml))
                     manifests.put(toml.toString(), Manifests.flatText(toml, m.javaWorkspace()));
             }
-            Path rootToml = root.resolve("jk.toml");
+            Path rootToml = root.resolve(ManifestNames.MANIFEST);
             if (Files.isRegularFile(rootToml)) manifests.put(rootToml.toString(), Manifests.flatText(rootToml, true));
             List<Object> inputs = new ArrayList<>();
             List<Object> modules = new ArrayList<>();

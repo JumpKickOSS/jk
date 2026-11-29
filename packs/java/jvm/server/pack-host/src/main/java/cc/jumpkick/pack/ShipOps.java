@@ -51,6 +51,12 @@ final class ShipOps {
 
     private ShipOps() {}
 
+    /**
+     * The publish spec's flag for an upload through the Central Portal (a bundle, status polls and
+     * a release) rather than file by file to a Maven repository.
+     */
+    static final String SPEC_PORTAL = "portal";
+
     static final List<String> OPS = List.of(
             "write",
             "sources",
@@ -327,7 +333,7 @@ final class ShipOps {
         artifacts.add(new MavenPublisher.Artifact(".pom", x.inputs("pom").getFirst()));
         for (Path p : x.inputs("sources")) artifacts.add(new MavenPublisher.Artifact("-sources.jar", p));
         for (Path p : x.inputs("javadoc")) artifacts.add(new MavenPublisher.Artifact("-javadoc.jar", p));
-        boolean central = J.bool(spec, "central");
+        boolean central = J.bool(spec, SPEC_PORTAL);
         boolean dryRun = J.bool(spec, "dryRun");
         GpgSigner gpg = null;
         String keyFile = J.str(spec, "keyFile");

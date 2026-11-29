@@ -11,6 +11,7 @@ import cc.jumpkick.compile.KotlincSpec;
 import cc.jumpkick.compile.KspProcessors;
 import cc.jumpkick.diagnostic.CompilerLocus;
 import cc.jumpkick.groovy.GroovyResolver;
+import cc.jumpkick.host.CacheTree;
 import cc.jumpkick.host.ChildEnv;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.JkDirs;
@@ -1069,7 +1070,7 @@ final class Langs {
                         closure,
                         Path.of(J.str(spec, "javaHome", System.getProperty("java.home"))),
                         ic,
-                        ic == null ? null : JkDirs.cache().resolve("kotlin-cp-snapshots"),
+                        ic == null ? null : CacheTree.KOTLIN_CP_SNAPSHOTS.under(JkDirs.cache()),
                         args,
                         kotlinPluginsOf(spec),
                         J.str(spec, "moduleName"),
