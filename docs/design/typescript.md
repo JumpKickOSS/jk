@@ -303,15 +303,14 @@ classes, functions and JSDoc types. Measured on express against the TypeScript r
 | property-access names bound | 12.1% | 20.1% | 96.0% | 91.7% |
 | whole-project facts (7.1 / 6.0) | 0.65–0.71 / 1.29 s | 0.71 / 1.61–1.69 s | | |
 
-So in plain JavaScript most property accesses (`res.send`, `req.app`) have no declaration the
-compiler can name. Honest grading: a reference the compiler bound in a `.js` file is `inferred`
+So in plain JavaScript at least four property accesses in five have no declaration the compiler can name. Honest grading: a reference the compiler bound in a `.js` file is `inferred`
 (not `bound`); an unbound property access falls to the syntactic tier's name match and says so; an
 answer about a JavaScript member never claims completeness for property references.
 
 **Acquired type packages.** tsserver acquires `@types` for JavaScript projects (automatic type
 acquisition). jk does the same into its own store, never into the project, for the packages in the
 lock (`@types/node` and the test framework's at least): it took express from 52.5% to 68.6% of
-references bound and turned 3,001 unbound references into 63.
+references bound (unbound ones from 10,759 to 7,111).
 
 **The runtime's strengths, used.**
 - **Ask the live runtime where a name comes from.** `js-origin.cjs` loads a module in Node and asks
@@ -320,8 +319,9 @@ references bound and turned 3,001 unbound references into 63.
   136 ms (93 ms to load, 43 ms to ask). This answers "what is `express.json`" where static binding
   stops at an assignment. It runs project code, so it is an explicit, permissioned action (the
   answer says the fact came from a run), never part of a background refresh.
-- **Cheap single tests.** Express's whole Mocha suite runs in 1.84–2.01 s (1,290 tests); one file (`test/res.send.js`, 76 tests) in 0.26 s. A doubtful reference is confirmed by running the test file
-  that covers it, and the answer says so.
+- **Cheap single tests.** Express's whole Mocha suite runs in 1.84–2.01 s (1,290 tests), one file
+  (`test/res.send.js`, 76 tests) in 0.26 s. A doubtful reference is confirmed by running the test
+  file that covers it, and the answer says so.
 
 What it does not reduce: TypeScript members keep the exact tier; a workspace that mixes `.ts` and
 `.js` grades per file.
