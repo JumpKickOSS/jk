@@ -58,7 +58,9 @@ import org.jspecify.annotations.Nullable;
  */
 final class CaseRun {
 
-    private static final String PREFIX = "##JKT:";
+    /** The runner's own protocol prefix, as its plugin manifest declares it. */
+    private static final String PREFIX = new TestRunner().manifest().protocolPrefix();
+
     private static final Pattern SEGMENT = Pattern.compile("\\[([^:\\]]+):([^\\]]*)\\]");
 
     private final PackWorkerMain.Exec x;

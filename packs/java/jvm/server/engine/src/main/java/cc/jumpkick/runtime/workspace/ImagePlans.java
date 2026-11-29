@@ -77,6 +77,12 @@ import org.jspecify.annotations.Nullable;
  */
 public final class ImagePlans {
 
+    /**
+     * The prefix of the image builder's protocol lines ({@code OciImageBuilder}'s end), as its
+     * readers expect it: this planner's and the Java pack's bundle worker.
+     */
+    public static final String PROTOCOL_PREFIX = "##JKIM:";
+
     private ImagePlans() {}
 
     public static final BuildPlanKey<ImageConfig> CONFIG = BuildPlanKey.scalar("image-config", ImageConfig.class);
@@ -518,7 +524,7 @@ public final class ImagePlans {
                 @Nullable String[] ref = {null};
                 @Nullable String[] workerError = {null};
                 StringBuilder diag = new StringBuilder();
-                PluginClient client = new PluginClient("##JKIM:")
+                PluginClient client = new PluginClient(PROTOCOL_PREFIX)
                         .on(PluginProtocol.RESULT, json -> ref[0] = Jsonl.str(json, "ref"))
                         .on(PluginProtocol.ERROR, json -> workerError[0] = Jsonl.str(json, PluginProtocol.MESSAGE))
                         .on(PluginProtocol.DIAGNOSTIC, said)
