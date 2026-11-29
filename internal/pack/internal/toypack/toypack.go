@@ -107,8 +107,9 @@ type memberCfg struct {
 	Op      string   `json:"op"`
 	Package bool     `json:"package"`
 	Tests   string   `json:"tests"` // a native test action reporting these lines ("pass a\nfail b")
-	// Lint adds an exec action printing these lines ("warn x" to stdout, "err y" to stderr, and
-	// fails when one is an err) into a captured report output collected as diagnostics.
+	// Lint adds an exec action printing these lines ("warn x" to stdout, "err y" and "fatal z" to
+	// stderr, and fails when one is an err or a fatal) into a captured report output collected as
+	// diagnostics (a fatal line is none: the tool's own words, in no format the report knows).
 	Lint string `json:"lint"`
 	// Count adds an exec action with persistent state: it counts its runs in its state directory
 	// and writes the count to its output.

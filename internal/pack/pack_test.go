@@ -544,6 +544,19 @@ func TestExecCaptureAndReports(t *testing.T) {
 	if _, lines := diags(); lines != 0 {
 		t.Errorf("a captured stream was sent as %d output lines", lines)
 	}
+
+	// Stdout and stderr both captured to the report, no error its pack recognises: the failure
+	// still ends with what the tool wrote last.
+	lib = w.member("lib", "toy", `{"lint":"warn w\nfatal directory . is outside the modules listed"}`, map[string]string{"src/a.txt": "z\n"})
+	r = w.run(context.Background(), w.plan(lib))
+	n = r.Nodes["lib:toy:lint"]
+	if n.Status != sched.FailedStatus || n.Err == nil || !strings.Contains(n.Err.Error(), "last output: ") ||
+		!strings.Contains(n.Err.Error(), "fatal directory . is outside the modules listed") {
+		t.Fatalf("failed lint without an error diagnostic: %v %v", n.Status, n.Err)
+	}
+	if _, lines := diags(); lines != 0 {
+		t.Errorf("captured lines forwarded as output: %d", lines)
+	}
 }
 
 func TestValidateCaptureAndReports(t *testing.T) {
