@@ -85,4 +85,18 @@ func TestJavaFreshFactsOnAsk(t *testing.T) {
 	if sum["complete"] == true || !strings.Contains(note, "the compile failed") || !strings.Contains(note, "areaOf") {
 		t.Errorf("a broken edit: complete %v, note %s", sum["complete"], note)
 	}
+
+	// An edit landing just after a build, before the graph has taken that build's facts: the
+	// file is changed since its build, so the step compiles it and the answer is exact.
+	write(t, area, string(src))
+	if r := e.jk(dir, "build"); r.code != 0 {
+		t.Fatalf("build: %s", r)
+	}
+	write(t, area, strings.Replace(string(src), "public final class Area {", "public final class Area {\n    // a comment\n    // and one more\n", 1))
+	sum, sites, _ = ask("usages", "Area.of(Shape)")
+	note = fmt.Sprint(sum["note"])
+	t.Logf("edit just after a build: %d sites, tier %v; note %s", len(sites), sum["tier"], note)
+	if sum["tier"] != "exact" || !strings.Contains(note, "jkd compiled member api for this answer") || len(sites) != len(built) {
+		t.Errorf("an edit just after a build: tier %v, %d sites (want %d), note %s", sum["tier"], len(sites), len(built), note)
+	}
 }

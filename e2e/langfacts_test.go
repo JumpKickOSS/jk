@@ -183,17 +183,14 @@ func TestJavaFormatOfflineSaysWhy(t *testing.T) {
 // The fresh-facts step serves Kotlin as it serves Java: an edited Kotlin file, unread until it is
 // built, is compiled by the question that touches it (no tests run), and the answer is exact
 // again at the edited lines. The step's budget is 2 s; a Kotlin compile may take longer, and
-// then the next question waits on the same build. The question before the edit lets the graph
-// take the build's facts first: an edit that lands before it has (milliseconds after the build)
-// leaves the file never compiled for the graph, in either language, and the step does not run.
+// then the next question waits on the same build. The edit lands milliseconds after the build,
+// before the graph has taken that build's facts: the file is still changed since its build (not
+// a source no build compiles), so the step runs.
 func TestJavaFreshFactsKotlin(t *testing.T) {
 	e := langEnv(t)
 	dir := fixture(t, "langfacts")
 	if r := e.jk(dir, "build"); r.code != 0 {
 		t.Fatalf("build: %s", tail(r.stdout+r.stderr, 30))
-	}
-	if r := e.jk(dir, "code", "usages", "JavaUtil.round2"); !strings.Contains(r.stdout, "Shapes.kt:5") || !strings.Contains(r.stdout, "Complete:") {
-		t.Fatalf("after the build: want the Kotlin call at Shapes.kt:5, complete:\n%s", r)
 	}
 	shapes := filepath.Join(dir, "src/main/kotlin/com/example/Shapes.kt")
 	write(t, shapes, strings.Replace(readFile(t, shapes), "package com.example\n", "package com.example\n\n// an edit above every line\n", 1))

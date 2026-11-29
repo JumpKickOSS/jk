@@ -147,3 +147,61 @@ func TestEmptyReportMemberIsUncompiled(t *testing.T) {
 		t.Errorf("uncompiled %v, fresh %v", v.Uncompiled, v.FreshFor(nil, nil))
 	}
 }
+
+// An edit that lands just after a build, before the graph read that build's report: the report
+// covers the file for the content the compile read, so the file is changed since its build (the
+// fresh-facts step compiles it), not a source no build compiled, and the answer is not complete.
+// Both with no earlier facts (the graph's first look at the member) and with older ones.
+func TestEditBeforeReportReadIsChanged(t *testing.T) {
+	const srcBI = "package p;\nclass B {\n  void go() { new A().run(1); }\n}\n"
+	for _, earlier := range []bool{false, true} {
+		t.Run(map[bool]string{false: "first", true: "rebuilt"}[earlier], func(t *testing.T) {
+			root, state := t.TempDir(), t.TempDir()
+			writeFile(t, root, "m/src/A.java", srcA)
+			writeFile(t, root, "m/src/B.java", srcBI)
+			report := filepath.Join(root, "target", "m", "compile-graph.jsonl")
+			s := newService(t, state, &reportSource{root: root, report: report, listed: true}, nil)
+			ctx := context.Background()
+			view := func() View {
+				t.Helper()
+				v, err := s.Graph(ctx, root)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return v
+			}
+			if earlier {
+				writeIntReport(t, report, srcA, srcBI)
+				if v := view(); len(v.Changed) != 0 || len(v.Unbuilt) != 0 {
+					t.Fatalf("after the first build: changed %v, unbuilt %v", v.Changed, v.Unbuilt)
+				}
+				srcA2 := "// v2\n" + srcA
+				writeFile(t, root, "m/src/A.java", srcA2)
+				view()
+				// The build of v2 writes its report; the edit to v3 lands before the graph reads it.
+				writeIntReport(t, report, srcA2, srcBI)
+			} else {
+				writeIntReport(t, report, srcA, srcBI)
+			}
+			writeFile(t, root, "m/src/A.java", "// v3\n"+srcA)
+			v := view()
+			if !slices.Equal(v.Changed["m"], []string{"m/src/A.java"}) || len(v.Uncompiled["m"]) != 0 {
+				t.Errorf("changed %v, uncompiled %v; want A.java changed since its build", v.Changed, v.Uncompiled)
+			}
+			if v.FreshFor([]string{"m"}, nil) || v.Tier == "exact" {
+				t.Errorf("fresh %v, tier %s; want stale and not exact", v.FreshFor([]string{"m"}, nil), v.Tier)
+			}
+			if !earlier {
+				return // A's exact declaration was never linked: B's call names nothing yet
+			}
+			// B's facts from the build stand (bound).
+			var got []string
+			for _, e := range query.Usages(v.Graph, "A.run(int)").Sites {
+				got = append(got, e.File+" "+e.Grade.String())
+			}
+			if !slices.Equal(got, []string{"m/src/B.java bound"}) {
+				t.Errorf("usages %v", got)
+			}
+		})
+	}
+}

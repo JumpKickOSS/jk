@@ -356,8 +356,16 @@ func (st *wsState) applyReports(pending []pendingReport) bool {
 		}, func(d decoded) {
 			l := d.l
 			f := st.files[l.path]
-			if f == nil || f.Digest != l.digest {
-				return // not tracked, or changed since the compile read it: the syntactic facts stand
+			if f == nil {
+				return // not tracked
+			}
+			if f.Digest != l.digest {
+				// Changed since the compile read it (an edit landing just after the build): the
+				// syntactic facts stand, and the report still covers the file, so it counts as
+				// changed since its build, not as a source no build compiles. The line is read
+				// again while the file does not hold its facts (holdsReport).
+				next[l.path] = l.sum
+				return
 			}
 			lines++
 			if d.err != nil {
