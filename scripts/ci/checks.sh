@@ -24,12 +24,21 @@ if [ "$(go env GOOS)" = linux ]; then
 fi
 
 step "go test -race -short"
+# JK_CHECKS_SKIP_E2E=1 (CI's push-time job) leaves the end-to-end package out: it starts real
+# daemons and took ten minutes on a hosted runner. The daily jobs and a workstation run it.
+pkgs=./...
+if [ "${JK_CHECKS_SKIP_E2E:-}" = 1 ]; then
+  # shellcheck disable=SC2046 # one package per word is wanted
+  pkgs=$(go list ./... | grep -v '/e2e$' | grep -v '/e2e/')
+fi
 # -race needs cgo; a runner without a C compiler runs the tests without it, and says so.
 if CGO_ENABLED=1 go env CC >/dev/null 2>&1 && command -v "$(CGO_ENABLED=1 go env CC | cut -d' ' -f1)" >/dev/null 2>&1; then
-  go test -race -short ./...
+  # shellcheck disable=SC2086
+  go test -race -short $pkgs
 else
   echo "no C compiler for -race: running without it" >&2
-  go test -short ./...
+  # shellcheck disable=SC2086
+  go test -short $pkgs
 fi
 
 step "third-party notices"
