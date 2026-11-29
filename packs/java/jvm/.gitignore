@@ -1,0 +1,2 @@
+# jk build writes target/ in every module of this Java tree and at its root.
+target/

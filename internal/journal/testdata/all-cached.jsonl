@@ -1,0 +1,11 @@
+{"job":15,"seq":1,"type":"job-started","origin":"c3","verb":"build","dir":"/contract/ws","buildNumber":1}
+{"job":15,"seq":2,"t":1,"type":"phase","phase":"lock","status":"finished","label":"lock up to date"}
+{"job":15,"seq":3,"t":2,"type":"plan","weight":20,"members":[{"member":"lib","name":"lib","weight":10,"cached":true,"steps":[{"step":"compile","kind":"java:compile","stage":"compile"},{"step":"test","kind":"java:test","stage":"test"}]},{"member":"app","name":"app","weight":10,"cached":true,"steps":[{"step":"build","kind":"go:build","stage":"compile"},{"step":"test","kind":"go:test","stage":"test"}]}]}
+{"job":15,"seq":4,"t":3,"type":"step-finished","member":"lib","step":"compile","status":"cached","durationMs":1}
+{"job":15,"seq":5,"t":3,"type":"step-finished","member":"lib","step":"test","status":"cached","durationMs":1}
+{"job":15,"seq":6,"t":4,"type":"test-container","member":"lib","step":"test","result":{"container":["lib.ParserTest"],"tests":12,"failed":0,"skipped":2,"durationMs":300,"replayedFrom":1767225000000}}
+{"job":15,"seq":7,"t":4,"type":"member-finished","member":"lib","status":"succeeded","durationMs":2}
+{"job":15,"seq":8,"t":5,"type":"step-finished","member":"app","step":"build","status":"cached","durationMs":1}
+{"job":15,"seq":9,"t":5,"type":"step-finished","member":"app","step":"test","status":"cached","durationMs":1}
+{"job":15,"seq":10,"t":6,"type":"member-finished","member":"app","status":"succeeded","durationMs":2}
+{"job":15,"seq":11,"t":8,"type":"job-finished","outcome":{"job":15,"status":"succeeded","buildNumber":1,"durationMs":8,"noop":"up to date"}}

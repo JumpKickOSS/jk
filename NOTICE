@@ -1,0 +1,34 @@
+JumpKick (jk, jkd, jk-gocacheprog and the language packs)
+Copyright 2026 Bryan Sant
+
+Licensed under the Apache License, Version 2.0 (the "License").
+You may obtain a copy of the License in the LICENSE file at the root of
+this repository, or at http://www.apache.org/licenses/LICENSE-2.0.
+
+This product includes third-party components, each under its own licence:
+THIRD_PARTY_NOTICES.md lists the Go modules linked into the binaries and the
+assets embedded in the dashboard; each pack under packs/ in a release carries
+its own THIRD_PARTY_NOTICES.md for what it adds (for the Java pack, the jars it
+runs on and the third-party code inside the jk jars, packs/java/licenses.toml).
+
+The Java pack's source (packs/java/jvm) includes:
+
+- A vendored copy of Apache Maven's ComparableVersion (maven-artifact 3.9.16),
+  licensed under the Apache License 2.0.
+  Copyright the Apache Software Foundation.
+
+- The jk-auditor plugin's CVSS v4.0 scoring (plugins/auditor), ported from the
+  CVSS v4.0 reference calculator
+  (https://github.com/RedHatProductSecurity/cvss-v4-calculator), and its
+  MacroVector score table, copied from it, licensed under the BSD 2-Clause
+  License.
+  Copyright (c) 2023 FIRST.ORG, Inc., Red Hat, and contributors.
+
+- In the engine dashboard's assets (clients/web/src/main/resources/web/vendor),
+  each with its licence file beside it:
+  Vue 3.5.39 (MIT), Copyright (c) 2018-present, Yuxi (Evan) You and Vue
+  contributors;
+  marked 15.0.12 (MIT), Copyright (c) 2018+, MarkedJS, and
+  Copyright (c) 2011-2018, Christopher Jeffrey;
+  DOMPurify 3.2.5 (Apache-2.0 or MPL-2.0), Copyright 2025 Dr.-Ing. Mario
+  Heiderich, Cure53.

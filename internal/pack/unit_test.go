@@ -1,0 +1,256 @@
+package pack
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"jumpkick.build/jk/protocol"
+)
+
+func TestGlobFiles(t *testing.T) {
+	root := t.TempDir()
+	for _, f := range []string{"src/a.txt", "src/b.go", "src/x/c.txt", "src/x/y/d.txt", "top.txt", "other/e.txt"} {
+		p := filepath.Join(root, filepath.FromSlash(f))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(f), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink("a.txt", filepath.Join(root, "src", "link.txt")); err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		pattern string
+		want    []string
+		exclude []string
+		skip    string
+	}{
+		{pattern: "src/*.txt", want: []string{"src/a.txt", "src/link.txt"}},
+		{pattern: "**/*.txt", exclude: []string{"src/x/**"}, want: []string{"other/e.txt", "src/a.txt", "src/link.txt", "top.txt"}},
+		{pattern: "**/*.txt", exclude: []string{"**/link.txt", "other"}, want: []string{"src/a.txt", "src/x/c.txt", "src/x/y/d.txt", "top.txt"}},
+		{pattern: "**/*.txt", skip: "src/x", want: []string{"other/e.txt", "src/a.txt", "src/link.txt", "top.txt"}},
+		{pattern: "src/**/*.txt", want: []string{"src/a.txt", "src/link.txt", "src/x/c.txt", "src/x/y/d.txt"}},
+		{pattern: "**/*.txt", want: []string{"other/e.txt", "src/a.txt", "src/link.txt", "src/x/c.txt", "src/x/y/d.txt", "top.txt"}},
+		{pattern: "src/x/**", want: []string{"src/x/c.txt", "src/x/y/d.txt"}},
+		{pattern: "top.txt", want: []string{"top.txt"}},
+		{pattern: "missing/*.txt"},
+		{pattern: "src/?.go", want: []string{"src/b.go"}},
+	}
+	for _, c := range cases {
+		var skip map[string]bool
+		if c.skip != "" {
+			skip = map[string]bool{filepath.Join(root, filepath.FromSlash(c.skip)): true}
+		}
+		got, err := globFiles(root, c.pattern, c.exclude, skip)
+		if err != nil {
+			t.Fatalf("%s: %v", c.pattern, err)
+		}
+		if !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s = %v, want %v", c.pattern, got, c.want)
+		}
+	}
+}
+
+func TestDigestPathTree(t *testing.T) {
+	a, b := t.TempDir(), t.TempDir()
+	for _, d := range []string{a, b} {
+		_ = os.MkdirAll(filepath.Join(d, "x"), 0o755)
+		_ = os.WriteFile(filepath.Join(d, "x", "f"), []byte("1"), 0o644)
+		_ = os.WriteFile(filepath.Join(d, "g"), []byte("2"), 0o644)
+	}
+	_ = os.MkdirAll(filepath.Join(b, "empty"), 0o755) // empty dirs are not content
+	da, fa, _ := digestPath(a)
+	db, _, _ := digestPath(b)
+	if da != db || len(fa) != 2 {
+		t.Fatalf("same trees digest differently: %s %s %v", da, db, fa)
+	}
+	_ = os.Rename(filepath.Join(b, "g"), filepath.Join(b, "h"))
+	if dc, _, _ := digestPath(b); dc == da {
+		t.Fatal("a rename does not change the tree digest")
+	}
+}
+
+// A file's digest is remembered under its size and mtime: an edit that moves either is seen, and a
+// file written within the racy window is hashed again next time rather than trusted.
+func TestSumFileRemembersByStamp(t *testing.T) {
+	f := filepath.Join(t.TempDir(), "f")
+	old := time.Now().Add(-time.Hour)
+	// A write is racy until its change time (which Chtimes cannot set back) is older than the
+	// window: a short window lets the test step past it.
+	defer func(w time.Duration) { racyWindow = w }(racyWindow)
+	racyWindow = 50 * time.Millisecond
+	write := func(body string, at time.Time) {
+		t.Helper()
+		if err := os.WriteFile(f, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(f, at, at); err != nil {
+			t.Fatal(err)
+		}
+		if at.Before(time.Now().Add(-time.Minute)) {
+			time.Sleep(2 * racyWindow)
+		}
+	}
+	sum := func() string {
+		t.Helper()
+		d, _, err := digestPath(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	write("one", old)
+	d1 := sum()
+	if _, ok := digests.Load(f); !ok {
+		t.Fatal("an old file's digest is not remembered")
+	}
+	write("two", old.Add(time.Second)) // same size, new mtime
+	if d2 := sum(); d2 == d1 {
+		t.Fatal("an edit that moved the mtime kept the old digest")
+	}
+	write("three", time.Now()) // fresh: racy
+	d3 := sum()
+	if _, ok := digests.Load(f); ok {
+		t.Fatal("a file written just now was remembered")
+	}
+	if d3 == d1 {
+		t.Fatal("a size change kept the old digest")
+	}
+}
+
+func TestReadDescriptor(t *testing.T) {
+	cases := []struct {
+		name, body, want string
+	}{
+		{"good", `{"pack":"java","host":{"argv":["${toolchain}/bin/java","-Xmx${memoryMiB}m","-jar","${pack}/host.jar"],"toolchain":"jdk","memory":{"defaultBytes":536870912},"idleMs":1000}}`, ""},
+		{"unknown field", `{"pack":"java","host":{"argv":["x"]},"extra":1}`, "unknown field"},
+		{"bad name", `{"pack":"Java","host":{"argv":["x"]}}`, "lower-case"},
+		{"no argv", `{"pack":"java","host":{}}`, "argv"},
+		{"bad substitution", `{"pack":"java","host":{"argv":["${home}/x"]}}`, "${home}"},
+		{"toolchain kind missing", `{"pack":"java","host":{"argv":["${toolchain}/x"]}}`, "host.toolchain"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), "java")
+			_ = os.MkdirAll(dir, 0o755)
+			p := filepath.Join(dir, DescriptorFile)
+			_ = os.WriteFile(p, []byte(c.body), 0o644)
+			d, err := ReadDescriptor(p)
+			if c.want == "" {
+				if err != nil || d.Dir != dir || d.Host.Memory.DefaultBytes != 536870912 {
+					t.Fatalf("%+v %v", d, err)
+				}
+				ds, err := LoadDir(filepath.Dir(dir))
+				if err != nil || len(ds) != 1 || ds[0].Pack != "java" {
+					t.Fatalf("LoadDir: %+v %v", ds, err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("err %v, want %q", err, c.want)
+			}
+		})
+	}
+}
+
+func TestLaunchSubstitutions(t *testing.T) {
+	v := launchVals{pack: "/packs/java", toolchain: "/jdks/25", memoryBytes: 768 << 20}
+	got := v.argv([]string{"${toolchain}/bin/java", "-Xmx${memoryMiB}m", "-Dbudget=${memoryBytes}", "${pack}/host.jar", "${other}"})
+	want := []string{"/jdks/25/bin/java", "-Xmx768m", "-Dbudget=805306368", "/packs/java/host.jar", "${other}"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("argv %v", got)
+	}
+	env := v.environ([]string{"PATH=/bin", "JK_MEMORY_BUDGET_BYTES=1", "K=old"}, map[string]string{"K": "${memoryMiB}"})
+	want = []string{"PATH=/bin", "K=768", protocol.MemoryBudgetEnv + "=805306368"}
+	if !reflect.DeepEqual(env, want) {
+		t.Fatalf("env %v", env)
+	}
+}
+
+func TestValidateDescriptor(t *testing.T) {
+	good := protocol.Descriptor{Pack: "go", Depth: "intercept", Resolution: "lock-adapter",
+		StepKinds: []protocol.StepKindDecl{{Kind: "go:build"}},
+		Workers:   []protocol.WorkerLaunch{{Pool: "p", Argv: []string{"x"}, Reuse: "warm", Concurrency: 1, Memory: protocol.MemorySpec{DefaultBytes: 1}}}}
+	if err := validateDescriptor("go", good); err != nil {
+		t.Fatal(err)
+	}
+	bad := good
+	bad.Pack, bad.Depth, bad.Resolution = "java", "deep", "maybe"
+	bad.Workers = []protocol.WorkerLaunch{{Pool: "p", Reuse: "often", Argv: []string{"${x}"}}}
+	err := validateDescriptor("go", bad)
+	for _, s := range []string{`pack "java"`, "depth", "resolution", "reuse", "concurrency", "${x}"} {
+		if err == nil || !strings.Contains(err.Error(), s) {
+			t.Errorf("error %v lacks %q", err, s)
+		}
+	}
+}
+
+// A describe file beside pack.json is the host's pack/describe answer, read before any host runs.
+func TestReadDescriptorDescribeFile(t *testing.T) {
+	good := `{"pack":"java","version":"1","depth":"own","resolution":"own","manifest":{"toolchain":"jdk"}}`
+	cases := []struct{ name, pack, describe, want string }{
+		{"good", `{"pack":"java","describe":"describe.json","host":{"argv":["${toolchain}/bin/java"],"toolchain":"jdk","toolchainRequest":"25","memory":{"defaultBytes":1}}}`, good, ""},
+		{"missing file", `{"pack":"java","describe":"nope.json","host":{"argv":["x"],"memory":{"defaultBytes":1}}}`, good, "nope.json"},
+		{"other pack", `{"pack":"java","describe":"describe.json","host":{"argv":["x"],"memory":{"defaultBytes":1}}}`, strings.Replace(good, `"java","version"`, `"kotlin","version"`, 1), "kotlin"},
+		{"bad depth", `{"pack":"java","describe":"describe.json","host":{"argv":["x"],"memory":{"defaultBytes":1}}}`, strings.Replace(good, `"own","resolution"`, `"deep","resolution"`, 1), "depth"},
+		{"escaping path", `{"pack":"java","describe":"../d.json","host":{"argv":["x"],"memory":{"defaultBytes":1}}}`, good, "inside"},
+		{"request without kind", `{"pack":"java","host":{"argv":["x"],"toolchainRequest":"25","memory":{"defaultBytes":1}}}`, good, "toolchainRequest"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), "java")
+			_ = os.MkdirAll(dir, 0o755)
+			_ = os.WriteFile(filepath.Join(dir, "describe.json"), []byte(c.describe), 0o644)
+			p := filepath.Join(dir, DescriptorFile)
+			_ = os.WriteFile(p, []byte(c.pack), 0o644)
+			d, err := ReadDescriptor(p)
+			if c.want == "" {
+				if err != nil || d.Static == nil || d.Static.Pack != "java" || d.Host.ToolchainRequest != "25" {
+					t.Fatalf("%+v %v", d, err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("err %v, want %q", err, c.want)
+			}
+		})
+	}
+}
+
+type fakeHostResolver struct{}
+
+func (fakeHostResolver) Resolve(_ context.Context, token string) (string, error) {
+	return "/resolve/" + token, nil
+}
+
+func (fakeHostResolver) ResolveHost(_ context.Context, kind, request string) (string, error) {
+	return "/host/" + kind + "/" + request, nil
+}
+
+// A worker runs on the action's toolchain of its kind, unless its pool names the level the worker
+// itself needs: then on an install satisfying that, as a pack host does.
+func TestWorkerToolchain(t *testing.T) {
+	m := &Manager{cfg: Config{Toolchains: fakeHostResolver{}}}
+	cases := []struct {
+		name, request, action, want string
+	}{
+		{"action's toolchain", "", "toolchain:jdk:temurin-17.0.9", "/resolve/toolchain:jdk:temurin-17.0.9"},
+		{"another kind's toolchain", "", "toolchain:go:1.25.0", "/resolve/jdk"},
+		{"the pool's own level", "25", "toolchain:jdk:temurin-17.0.9", "/host/jdk/25"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got, err := m.workerToolchain(context.Background(), &protocol.WorkerLaunch{Pool: "javac", Toolchain: "jdk", ToolchainRequest: c.request}, c.action)
+			if err != nil || got != c.want {
+				t.Fatalf("got %q, %v; want %q", got, err, c.want)
+			}
+		})
+	}
+}

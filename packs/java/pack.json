@@ -1,0 +1,128 @@
+{
+  "pack": "java",
+  "describe": "describe.json",
+  "agents": "agents",
+  "identity": [
+    "pack.json",
+    "describe.json",
+    "lib",
+    "plugins",
+    "bin",
+    "agents"
+  ],
+  "product": "JumpKick Java",
+  "verbs": ["install", "publish", "native", "docs", "assemble", "image", "release", "add", "remove", "lock", "sync", "deps", "why", "outdated", "update", "audit", "deny", "export", "repo", "ide", "vscode", "bsp"],
+  "planCache": {
+    "files": [
+      {
+        "path": "jk.toml"
+      },
+      {
+        "path": ".env"
+      },
+      {
+        "path": "jk-plugin.toml"
+      },
+      {
+        "path": "resources/jk-plugin.toml"
+      },
+      {
+        "path": "resources/META-INF/services/cc.jumpkick.plugin.Plugin"
+      },
+      {
+        "path": "package.json"
+      },
+      {
+        "path": ".nvmrc"
+      },
+      {
+        "path": "pom.xml"
+      },
+      {
+        "path": "jk-guards.toml"
+      },
+      {
+        "path": "jk.toml",
+        "base": "workspace"
+      },
+      {
+        "path": "jk-lock.toml",
+        "base": "workspace"
+      },
+      {
+        "path": ".env",
+        "base": "workspace"
+      },
+      {
+        "path": "jk-libs.toml",
+        "base": "workspace"
+      },
+      {
+        "path": "jk-guards.toml",
+        "base": "workspace"
+      },
+      {
+        "path": ".git/HEAD",
+        "base": "workspace"
+      },
+      {
+        "path": ".git/packed-refs",
+        "base": "workspace"
+      },
+      {
+        "path": "config.toml",
+        "base": "home"
+      },
+      {
+        "path": "store/libs.global.toml",
+        "base": "home"
+      }
+    ],
+    "trees": [
+      {
+        "path": "src"
+      },
+      {
+        "path": "test"
+      },
+      {
+        "path": "resources"
+      },
+      {
+        "path": ".git/refs",
+        "base": "workspace"
+      }
+    ],
+    "uncachedKinds": [
+      "java:install",
+      "java:publish"
+    ]
+  },
+  "host": {
+    "argv": [
+      "${toolchain}/bin/java",
+      "-Xlog:disable",
+      "-Xlog:all=warning:stderr",
+      "-Xms64m",
+      "-Xmx${memoryMiB}m",
+      "-Xmn48m",
+      "-XX:+UseSerialGC",
+      "-XX:+UseCompactObjectHeaders",
+      "-XX:MinHeapFreeRatio=10",
+      "-XX:MaxHeapFreeRatio=30",
+      "-XX:TrimNativeHeapInterval=5000",
+      "-cp",
+      "${pack}/lib/*",
+      "cc.jumpkick.pack.PackHostMain"
+    ],
+    "env": {
+      "MALLOC_ARENA_MAX": "2"
+    },
+    "toolchain": "jdk",
+    "toolchainRequest": "25",
+    "memory": {
+      "defaultBytes": 201326592
+    },
+    "idleMs": 600000
+  }
+}

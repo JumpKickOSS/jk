@@ -1,0 +1,880 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://jumpkick.build/protocol/client-events.schema.json",
+  "title": "Client contract: the job event stream",
+  "description": "job/event (jkd → client, notification). Every event names its job and its place in the job's stream (seq, from 1, no gaps on one connection). The same object is the data of an SSE frame over HTTP, whose event name is type. A client renders an event type, step kind or phase it does not know generically, or skips it; it never fails on one.",
+  "$ref": "#/$defs/JobEvent",
+  "$defs": {
+    "JobEvent": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/JobQueued"
+        },
+        {
+          "$ref": "#/$defs/JobStarted"
+        },
+        {
+          "$ref": "#/$defs/JobSuspended"
+        },
+        {
+          "$ref": "#/$defs/JobResumed"
+        },
+        {
+          "$ref": "#/$defs/JobFinished"
+        },
+        {
+          "$ref": "#/$defs/Phase"
+        },
+        {
+          "$ref": "#/$defs/Note"
+        },
+        {
+          "$ref": "#/$defs/Plan"
+        },
+        {
+          "$ref": "#/$defs/MemberStarted"
+        },
+        {
+          "$ref": "#/$defs/MemberFinished"
+        },
+        {
+          "$ref": "#/$defs/StepStarted"
+        },
+        {
+          "$ref": "#/$defs/StepProgress"
+        },
+        {
+          "$ref": "#/$defs/StepLabel"
+        },
+        {
+          "$ref": "#/$defs/StepWaiting"
+        },
+        {
+          "$ref": "#/$defs/StepFinished"
+        },
+        {
+          "$ref": "#/$defs/Output"
+        },
+        {
+          "$ref": "#/$defs/DiagnosticEvent"
+        },
+        {
+          "$ref": "#/$defs/TestContainer"
+        },
+        {
+          "$ref": "#/$defs/TestCase"
+        },
+        {
+          "$ref": "#/$defs/Progress"
+        },
+        {
+          "$ref": "#/$defs/Eta"
+        },
+        {
+          "$ref": "#/$defs/HoldStarted"
+        },
+        {
+          "$ref": "#/$defs/HoldEnded"
+        },
+        {
+          "$ref": "#/$defs/ClockGap"
+        },
+        {
+          "$ref": "#/$defs/Downloads"
+        }
+      ]
+    },
+    "EventBase": {
+      "type": "object",
+      "properties": {
+        "job": {
+          "$ref": "common.schema.json#/$defs/JobId"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "type": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*$"
+        },
+        "t": {
+          "$ref": "common.schema.json#/$defs/Millis",
+          "description": "Milliseconds since the job started, on the daemon's monotonic clock."
+        }
+      },
+      "required": [
+        "job",
+        "seq",
+        "type"
+      ]
+    },
+    "StepRef": {
+      "description": "member and step together name a step; step is unique within its member.",
+      "type": "object",
+      "properties": {
+        "member": {
+          "$ref": "common.schema.json#/$defs/Member"
+        },
+        "step": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "member",
+        "step"
+      ]
+    },
+    "JobQueued": {
+      "description": "The job waits before it can run: behind ahead other jobs for memory (sent when it first queues and again while it waits), or for cache maintenance to let go (once).",
+      "$ref": "#/$defs/EventBase",
+      "properties": {
+        "type": {
+          "const": "job-queued"
+        },
+        "origin": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "memory",
+            "cache"
+          ]
+        },
+        "ahead": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "waitedMs": {
+          "$ref": "common.schema.json#/$defs/Millis"
+        },
+        "holders": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Holder"
+          },
+          "description": "The jobs holding the memory this one waits for."
+        }
+      },
+      "required": [
+        "reason",
+        "ahead",
+        "waitedMs"
+      ],
+      "unevaluatedProperties": false
+    },
+    "Holder": {
+      "type": "object",
+      "properties": {
+        "job": {
+          "$ref": "common.schema.json#/$defs/JobId"
+        },
+        "verb": {
+          "type": "string"
+        },
+        "dir": {
+          "type": "string"
+        },
+        "since": {
+          "$ref": "common.schema.json#/$defs/EpochMillis"
+        }
+      },
+      "required": [
+        "job",
+        "verb",
+        "dir",
+        "since"
+      ],
+      "additionalProperties": false
+    },
+    "JobStarted": {
+      "$ref": "#/$defs/EventBase",
+      "properties": {
+        "type": {
+          "const": "job-started"
+        },
+        "origin": {
+          "type": "string"
+        },
+        "verb": {
+          "type": "string"
+        },
+        "dir": {
+          "type": "string"
+        },
+        "buildNumber": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "detailsPath": {
+          "type": "string"
+        },
+        "etaMs": {
+          "$ref": "common.schema.json#/$defs/Millis"
+        }
+      },
+      "required": [
+        "verb",
+        "dir"
+      ],
+      "unevaluatedProperties": false
+    },
+    "JobSuspended": {
+      "$ref": "#/$defs/EventBase",
+      "properties": {
+        "type": {
+          "const": "job-suspended"
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "JobResumed": {
+      "$ref": "#/$defs/EventBase",
+      "properties": {
+        "type": {
+          "const": "job-resumed"
+        },
+        "suspendedMs": {
+          "$ref": "common.schema.json#/$defs/Millis"
+        }
+      },
+      "required": [
+        "suspendedMs"
+      ],
+      "unevaluatedProperties": false
+    },
+    "JobFinished": {
+      "description": "The job's last event: the same outcome job/submit answers with, for watchers that did not submit it.",
+      "$ref": "#/$defs/EventBase",
+      "properties": {
+        "type": {
+          "const": "job-finished"
+        },
+        "outcome": {
+          "$ref": "client-job.schema.json#/$defs/JobOutcome"
+        }
+      },
+      "required": [
+        "outcome"
+      ],
+      "unevaluatedProperties": false
+    },
+    "Phase": {
+      "description": "A coarse phase of the job before or around its steps (discover, lock, plan, graph, journal …). Open vocabulary.",
+      "$ref": "#/$defs/EventBase",
+      "properties": {
+        "type": {
+          "const": "phase"
+        },
+        "phase": {
+          "type": "string",
+          "minLength": 1
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "started",
+            "finished",
+            "skipped",
+            "failed"
+          ]
+        },
+        "label": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "phase",
+        "status"
+      ],
+      "unevaluatedProperties": false
+    },
+    "Note": {
+      "description": "A fact about the run as a whole that the user keeps, owned by no member.",
+      "$ref": "#/$defs/EventBase",
+      "properties": {
+        "type": {
+          "const": "note"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "unevaluatedProperties": false
+    },
+    "Plan": {
+      "description": "The whole plan, once, before the first step starts.",
+      "$ref": "#/$defs/EventBase",
+      "properties": {
+        "type": {
+          "const": "plan"
+        },
+        "members": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PlanMember"
+          }
+        },
+        "weight": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Total progress units of the plan."
+        }
+      },
+      "required": [
+        "weight"
+      ],
+      "unevaluatedProperties": false
+    },
+    "PlanMember": {
+      "type": "object",
+      "properties": {
+        "member": {
+          "$ref": "common.schema.json#/$defs/Member"
+        },
+        "name": {
+          "type": "string"
+        },
+        "packs": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/PackName"
+          }
+        },
+        "weight": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "cached": {
+          "type": "boolean",
+          "description": "Every step of the member is a cache hit."
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PlanStep"
+          }
+        }
+      },
+      "required": [
+        "member",
+        "name",
+        "weight"
+      ],
+      "additionalProperties": false
+    },
+    "PlanStep": {
+      "type": "object",
+      "properties": {
+        "step": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "$ref": "common.schema.json#/$defs/StepKind"
+        },
+        "label": {
+          "type": "string"
+        },
+        "stage": {
+          "type": "string",
+          "description": "A display group for the step (compile, test, package); open vocabulary."
+        }
+      },
+      "required": [
+        "step",
+        "kind"
+      ],
+      "additionalProperties": false
+    },
+    "MemberStarted": {
+      "$ref": "#/$defs/EventBase",
+      "properties": {
+        "type": {
+          "const": "member-started"
+        },
+        "member": {
+          "$ref": "common.schema.json#/$defs/Member"
+        }
+      },
+      "required": [
+        "member"
+      ],
+      "unevaluatedProperties": false
+    },
+    "MemberFinished": {
+      "$ref": "#/$defs/EventBase",
+      "properties": {
+        "type": {
+          "const": "member-finished"
+        },
+        "member": {
+          "$ref": "common.schema.json#/$defs/Member"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "succeeded",
+            "failed",
+            "cancelled",
+            "skipped"
+          ]
+        },
+        "durationMs": {
+          "$ref": "common.schema.json#/$defs/Millis"
+        }
+      },
+      "required": [
+        "member",
+        "status",
+        "durationMs"
+      ],
+      "unevaluatedProperties": false
+    },
+    "StepStarted": {
+      "$ref": "#/$defs/EventBase",
+      "allOf": [
+        {
+          "$ref": "#/$defs/StepRef"
+        }
+      ],
+      "properties": {
+        "type": {
+          "const": "step-started"
+        },
+        "kind": {
+          "$ref": "common.schema.json#/$defs/StepKind"
+        },
+        "ticks": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The step's progress budget; step-progress counts up to it."
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "unevaluatedProperties": false
+    },
+    "StepProgress": {
+      "$ref": "#/$defs/EventBase",
+      "allOf": [
+        {
+          "$ref": "#/$defs/StepRef"
+        }
+      ],
+      "properties": {
+        "type": {
+          "const": "step-progress"
+        },
+        "done": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "total": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "done",
+        "total"
+      ],
+      "unevaluatedProperties": false
+    },
+    "StepLabel": {
+      "description": "The step's current one-line account of what it is doing.",
+      "$ref": "#/$defs/EventBase",
+      "allOf": [
+        {
+          "$ref": "#/$defs/StepRef"
+        }
+      ],
+      "properties": {
+        "type": {
+          "const": "step-label"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "unevaluatedProperties": false
+    },
+    "StepWaiting": {
+      "description": "The step waits for something (a memory lease, a worker, a lock); cleared by its next event.",
+      "$ref": "#/$defs/EventBase",
+      "allOf": [
+        {
+          "$ref": "#/$defs/StepRef"
+        }
+      ],
+      "properties": {
+        "type": {
+          "const": "step-waiting"
+        },
+        "for": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "for"
+      ],
+      "unevaluatedProperties": false
+    },
+    "StepFinished": {
+      "$ref": "#/$defs/EventBase",
+      "allOf": [
+        {
+          "$ref": "#/$defs/StepRef"
+        }
+      ],
+      "properties": {
+        "type": {
+          "const": "step-finished"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "succeeded",
+            "failed",
+            "cached",
+            "skipped",
+            "cancelled"
+          ],
+          "description": "cached: the action cache served the step without running it (see restored); the other values say how a step that ran, or never ran, ended."
+        },
+        "key": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "The action key the step was looked up and stored under (lower-case SHA-256 hex), for explain and cache tooling. Absent for steps that are not cacheable actions."
+        },
+        "restored": {
+          "type": "boolean",
+          "description": "With status cached: true when the outputs were laid down from the CAS, false (omitted) when the outputs already on disk matched the record and nothing was written."
+        },
+        "durationMs": {
+          "$ref": "common.schema.json#/$defs/Millis",
+          "description": "Wall time, waiting included."
+        },
+        "waitMs": {
+          "$ref": "common.schema.json#/$defs/Millis",
+          "description": "The part of durationMs spent waiting."
+        },
+        "label": {
+          "type": "string",
+          "description": "The step's last word on what it did."
+        },
+        "predictedMs": {
+          "$ref": "common.schema.json#/$defs/Millis",
+          "description": "What the estimate priced the step at."
+        },
+        "rung": {
+          "type": "string",
+          "description": "Which estimate layer priced it."
+        }
+      },
+      "required": [
+        "status",
+        "durationMs"
+      ],
+      "unevaluatedProperties": false
+    },
+    "Output": {
+      "description": "One line of a step's output (or the job's, with no member and step).",
+      "$ref": "#/$defs/EventBase",
+      "properties": {
+        "type": {
+          "const": "output"
+        },
+        "member": {
+          "$ref": "common.schema.json#/$defs/Member"
+        },
+        "step": {
+          "type": "string",
+          "minLength": 1
+        },
+        "stream": {
+          "type": "string",
+          "enum": [
+            "stdout",
+            "stderr"
+          ]
+        },
+        "line": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "line"
+      ],
+      "dependentRequired": {
+        "step": [
+          "member"
+        ]
+      },
+      "unevaluatedProperties": false
+    },
+    "DiagnosticEvent": {
+      "$ref": "#/$defs/EventBase",
+      "properties": {
+        "type": {
+          "const": "diagnostic"
+        },
+        "member": {
+          "$ref": "common.schema.json#/$defs/Member"
+        },
+        "step": {
+          "type": "string",
+          "minLength": 1
+        },
+        "diagnostic": {
+          "$ref": "common.schema.json#/$defs/Diagnostic"
+        }
+      },
+      "required": [
+        "diagnostic"
+      ],
+      "dependentRequired": {
+        "step": [
+          "member"
+        ]
+      },
+      "unevaluatedProperties": false
+    },
+    "TestContainer": {
+      "description": "A test container finished.",
+      "$ref": "#/$defs/EventBase",
+      "allOf": [
+        {
+          "$ref": "#/$defs/StepRef"
+        }
+      ],
+      "properties": {
+        "type": {
+          "const": "test-container"
+        },
+        "result": {
+          "$ref": "common.schema.json#/$defs/TestContainerResult"
+        }
+      },
+      "required": [
+        "result"
+      ],
+      "unevaluatedProperties": false
+    },
+    "TestCase": {
+      "description": "A test case finished. Optional: a daemon may send only failures, or none, and rely on test-container and diagnostic.",
+      "$ref": "#/$defs/EventBase",
+      "allOf": [
+        {
+          "$ref": "#/$defs/StepRef"
+        }
+      ],
+      "properties": {
+        "type": {
+          "const": "test-case"
+        },
+        "result": {
+          "$ref": "common.schema.json#/$defs/TestResult"
+        }
+      },
+      "required": [
+        "result"
+      ],
+      "unevaluatedProperties": false
+    },
+    "Progress": {
+      "description": "The whole job's progress: bar units, the phase, member counts and the estimate of what remains.",
+      "$ref": "#/$defs/EventBase",
+      "properties": {
+        "type": {
+          "const": "progress"
+        },
+        "done": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "total": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "phase": {
+          "type": "string"
+        },
+        "membersDone": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "membersTotal": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "remainingMs": {
+          "$ref": "common.schema.json#/$defs/Millis"
+        },
+        "onHold": {
+          "type": "boolean",
+          "description": "The build is paused for memory; the countdown stands still."
+        },
+        "heldMs": {
+          "$ref": "common.schema.json#/$defs/Millis"
+        }
+      },
+      "required": [
+        "done",
+        "total"
+      ],
+      "unevaluatedProperties": false
+    },
+    "Eta": {
+      "$ref": "#/$defs/EventBase",
+      "properties": {
+        "type": {
+          "const": "eta"
+        },
+        "remainingMs": {
+          "$ref": "common.schema.json#/$defs/Millis"
+        },
+        "fullMs": {
+          "$ref": "common.schema.json#/$defs/Millis",
+          "description": "The estimate of the whole job, from its start."
+        },
+        "lowMs": {
+          "$ref": "common.schema.json#/$defs/Millis"
+        },
+        "highMs": {
+          "$ref": "common.schema.json#/$defs/Millis"
+        },
+        "confidence": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Probability that the truth lands within ±10% of remainingMs."
+        }
+      },
+      "required": [
+        "remainingMs"
+      ],
+      "unevaluatedProperties": false
+    },
+    "HoldStarted": {
+      "description": "The build went on hold for memory: a step has waited for a lease past a moment.",
+      "$ref": "#/$defs/EventBase",
+      "properties": {
+        "type": {
+          "const": "hold-started"
+        },
+        "needBytes": {
+          "$ref": "common.schema.json#/$defs/Bytes"
+        },
+        "freeBytes": {
+          "$ref": "common.schema.json#/$defs/Bytes"
+        }
+      },
+      "required": [
+        "needBytes",
+        "freeBytes"
+      ],
+      "unevaluatedProperties": false
+    },
+    "HoldEnded": {
+      "$ref": "#/$defs/EventBase",
+      "properties": {
+        "type": {
+          "const": "hold-ended"
+        },
+        "heldMs": {
+          "$ref": "common.schema.json#/$defs/Millis"
+        }
+      },
+      "required": [
+        "heldMs"
+      ],
+      "unevaluatedProperties": false
+    },
+    "ClockGap": {
+      "description": "The daemon did not run for gapMs (the machine slept, the process was stopped); detected on resume. The countdown takes the time off and the steps across it teach no estimate.",
+      "$ref": "#/$defs/EventBase",
+      "properties": {
+        "type": {
+          "const": "clock-gap"
+        },
+        "gapMs": {
+          "$ref": "common.schema.json#/$defs/Millis"
+        },
+        "monoMs": {
+          "$ref": "common.schema.json#/$defs/Millis",
+          "description": "How far the monotonic clock moved across the gap."
+        }
+      },
+      "required": [
+        "gapMs",
+        "monoMs"
+      ],
+      "unevaluatedProperties": false
+    },
+    "Downloads": {
+      "description": "Downloads in flight, sampled a few times a second while anything streams.",
+      "$ref": "#/$defs/EventBase",
+      "properties": {
+        "type": {
+          "const": "downloads"
+        },
+        "files": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "settled": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "bytes": {
+          "$ref": "common.schema.json#/$defs/Bytes"
+        },
+        "totalBytes": {
+          "$ref": "common.schema.json#/$defs/Bytes"
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DownloadRow"
+          }
+        }
+      },
+      "required": [
+        "files",
+        "settled",
+        "bytes"
+      ],
+      "unevaluatedProperties": false
+    },
+    "DownloadRow": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "bytes": {
+          "$ref": "common.schema.json#/$defs/Bytes"
+        },
+        "totalBytes": {
+          "$ref": "common.schema.json#/$defs/Bytes"
+        }
+      },
+      "required": [
+        "name",
+        "bytes"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

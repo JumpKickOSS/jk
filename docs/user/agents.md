@@ -1,0 +1,89 @@
+# Wiring coding agents: `jk agents`
+
+`jk agents [dir]` wires the coding agents on this machine to a project. The daemon writes the files
+(`agents/setup`), from the tools it serves and the parts the project's harnesses ship. The code is
+`internal/agents`.
+
+| Flag | What |
+|---|---|
+| (none) | Wire the agents detected: their CLI on `PATH` (`claude`, `cursor-agent`, `gemini`, `opencode`, `agy`, `codex`), Claude Code's own shell (`CLAUDECODE`), or the project already holding that agent's files |
+| `-A`, `--all` | Wire every agent jk knows. `JK_AGENTS=all` does the same; `JK_AGENTS=none` wires none |
+| `-R`, `--remove` | Take jk's entries back out. A file that held only jk's part is deleted |
+
+A second run with nothing new changes no file. JSON files are merged: jk's keys only, everything
+else kept in order. A file jk cannot read as strict JSON is left alone, with a note.
+
+## What is written
+
+Always: jk's section of `AGENTS.md`, between `<!-- BEGIN:jumpkick -->` and
+`<!-- END:jumpkick -->`. Everything outside the markers is yours. A build refreshes the section
+where `AGENTS.md` has one. A harness adds its lines; the Java harness adds that settings live under
+`[java]`, dependencies are `group:artifact`, and never to add `pom.xml` or Gradle files
+(`packs/java/agents/section.md`).
+
+Per agent:
+
+| Agent | Files |
+|---|---|
+| Claude Code | `CLAUDE.md` imports `AGENTS.md`; `.mcp.json` `mcpServers.jk`; `.claude/settings.json` allows `mcp__jk` and `Bash(jk *)`, enables the server, and adds the PreToolUse hook on `Bash\|Grep` |
+| Cursor | `.cursor/mcp.json` `mcpServers.jk`; `.cursor/rules/jk.mdc` (always on) |
+| VS Code | `.vscode/mcp.json` `servers.jk` (stdio), where the project has `.vscode/` (or with `-A`) |
+| Gemini | `.gemini/settings.json` `mcpServers.jk` (trusted); `context.fileName` reads `AGENTS.md` |
+| opencode | `opencode.json(c)` `mcp.jk` (local) |
+| agy | `.agents/rules/jk.md` (always on) |
+| Codex | `.codex/config.toml` `[mcp_servers.jk]` (merged line by line, your comments kept); `.codex/hooks.json` PreToolUse on `Bash`. Codex reads `.codex/` only in a trusted project, and runs a new hook only after you review it in `/hooks` |
+| Copilot CLI | `.github/hooks/jk.json` preToolUse (denials only: its reply has no place for a nudge); it reads `AGENTS.md` itself; MCP entry machine-wide only |
+| Windsurf | `.windsurf/rules/jk.md` (always on); MCP entry machine-wide only |
+| Zed | `.zed/settings.json` `context_servers.jk`; no `.rules` file (Zed would read it instead of `AGENTS.md`) |
+| Cline | `.clinerules/jk.md`; MCP entry machine-wide only |
+| Kilo Code | `.kilocode/mcp.json`; `.kilocode/rules/jk.md` |
+| Continue | `.continue/mcpServers/jk.json`; `.continue/rules/jk.md` (always on) |
+| Kiro | `.kiro/settings/mcp.json`; `.kiro/steering/jk.md` (always included) |
+
+Every MCP registration runs `jk mcp` ([mcp.md](mcp.md)).
+
+**Machine-wide.** `jk agents -g` writes each detected host's user-level MCP entry under your home
+(never a hook: the programs a hook turns back are a project's); `-g -R` takes them out. The entry
+names no project: `jk mcp` serves the project its working directory is in, and outside one every
+tool takes `dir`. Claude Code gets a note to run `claude mcp add --scope user` instead.
+
+**Removing.** `jk agents -R` (and `-g -R`) takes out everything jk wrote, created directories too;
+a test installs every host and removes them, then checks the tree is byte for byte as before
+(`TestRemoveRestoresTheTree`, e2e `TestAgentsRemoveLeavesNothing`). A JSON file of yours comes back
+with the same content, re-indented to two spaces if it was not.
+
+**Checking and updating.** `jk doctor` runs each installed hook (Claude Code, Codex, Copilot CLI) on
+a sample call and reports ok, skip (not wired) or a failure. Each wiring is recorded in
+`<JK_HOME>/agents.json`; `jk self update` re-applies them with the new jk.
+
+## The hook
+
+Claude Code's PreToolUse hook (and Codex's and Copilot CLI's) runs `jk agent-hook`, which answers without the daemon. It matches
+only `Bash` and `Grep` tool calls. Its posture:
+
+- **Deny other build tools.** A shell command whose program the harness names is turned back to
+  jk with the call to make instead. The Java harness names `mvn`, `mvnw`, `gradle`, `gradlew`
+  (`packs/java/agents/hook.json`).
+- **Nudge symbol greps.** A `grep`, `egrep`, `fgrep`, `rg`, `ag`, `ack` or `git grep` whose pattern
+  looks like a code symbol (camel case, Pascal case, or dotted), or a `Grep` call with such a
+  pattern, is let through with a note pointing at `usages` (and `rename`) or `jk code usages`.
+  Plain text searches pass unremarked.
+- **Never block Read or Edit.** The hook is not registered for them, and any other tool call is let
+  through.
+
+## The skill
+
+`jk skill` prints the core page agents read; `jk skill <topic>` one topic; `jk skill -l` lists
+them. The neutral topics are code, dependencies, tests, workspaces, lockfile and engine. The Java
+harness adds layout, jdk, guards and packaging, and appends to dependencies. MCP `skill(topic=…)`
+serves the same pages, with lines naming tools the daemon does not serve removed.
+
+## What is missing
+
+- Hooks on Claude Code, Codex and Copilot CLI only; the others get MCP registration and rules.
+- The newer hosts' paths and formats come from other tools' adapters and the vendors' docs; none
+  was checked against the host itself. Windsurf's machine-wide file may live elsewhere in practice.
+- Skill topics for imports and plugins are not ported (their features are not in jkd).
+- The Java harness's `layout` skill page still says Kotlin, Groovy and Scala are not compiled,
+  which is out of date: they compile since branch `langs` (`docs/plan.md`).
+- Nothing here has run on Windows or macOS (`go vet` only).

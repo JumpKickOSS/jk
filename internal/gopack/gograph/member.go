@@ -1,0 +1,1884 @@
+package gograph
+
+import (
+	"bufio"
+	"context"
+	"crypto/sha256"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"go/types"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"golang.org/x/tools/go/gcexportdata"
+	"golang.org/x/tools/go/packages"
+
+	"jumpkick.build/jk/internal/fstamp"
+	"jumpkick.build/jk/internal/graph"
+	"jumpkick.build/jk/protocol"
+)
+
+// Member extracts the exact facts of one workspace member's Go files, again and again, re-checking
+// only what changed. It is what the Go pack's graph/extract runs; one Member per member, kept for
+// the life of the pack. Safe for concurrent use (calls are serialized).
+//
+// # Passes
+//
+// Per module holding wanted files (the member's own, or a module nested in its tree, each checked
+// in its own module; files the go command never builds are reported by [NeverBuilt]):
+//
+//  1. The host pass. One go list -export -deps -test (go/packages, no type-checking) of the
+//     packages holding wanted files writes or finds every dependency's export data in the build
+//     cache named by Env (pass the build's own GOCACHE or GOCACHEPROG so it hits). Each target
+//     package (a matched package, as its test variant when it has tests, and its external test
+//     package) has a key: its files' contents and its direct imports' export data. A target whose
+//     key is unchanged since the last call is not parsed again; the others are parsed and
+//     type-checked from source in parallel, importing dependencies from export data.
+//  2. Only when files are left unread (excluded by build constraints on this platform): one go
+//     list -export -deps per other platform, concurrently, for the packages holding those files,
+//     which compiles their dependencies for that platform into the build cache (once: later
+//     listings hit). Each file goes to the first platform, in [Platforms] order, that builds it;
+//     then a pass with the custom build tags the files still unread name. Those passes
+//     type-check from source the target packages owning their files, importing dependencies
+//     from export data as the host pass does, at most Parallel passes at a time. A target with a
+//     dependency that has no export data (it does not compile there) is checked as with
+//     SourceDeps: its dependencies from source without function bodies, keyed by every file of
+//     the closure (by size and modification time).
+//
+// Facts: as [Extractor]'s, except implements to interfaces of packages of the run that the type's
+// package does not import, which are computed from per-package method-set summaries (exported
+// methods, by signature) so a package checked earlier keeps its share without being checked
+// again. Platform and tag passes relate to their packages' own and imported interfaces only.
+//
+// Type-checker state is dropped when a call returns; the Member keeps per target its key, its
+// fragment in binary form and its summary.
+type Member struct {
+	// GoBin is the go command: "" is "go" on PATH, else a file named go (go.exe).
+	GoBin string
+	// Env is added to the go command's environment (GOTOOLCHAIN, GOPROXY, GOFLAGS, GOCACHE,
+	// GOCACHEPROG); GOOS and CGO_ENABLED are set per platform pass.
+	Env []string
+	// BuildFlags are passed to every go list.
+	BuildFlags []string
+	// Root is the workspace root (fragment paths are relative to it); Dir the member's directory.
+	Root, Dir string
+	// Platforms are the GOOS values of the extra passes, in order; nil is [DefaultPlatforms]
+	// without this process's GOOS.
+	Platforms []string
+	// Parallel bounds the platform passes that type-check at once (each holds its dependency
+	// closure's types); 0 is 2.
+	Parallel int
+	// SourceDeps makes the platform and tag passes list without export data (nothing compiles)
+	// and type-check every dependency from source, without function bodies: the same facts at
+	// about twice the memory (this repository: 424 against ~200 MiB at the pass's peak).
+	SourceDeps bool
+
+	mu    sync.Mutex // one Extract at a time
+	cmu   sync.Mutex // cache and last, shared by a call's concurrent modules and passes
+	cache map[string]*cached
+	last  []PassStat
+	mods  map[string]*modAnswer // by module directory: the last answer and what it was read from
+}
+
+// modAnswer is a module's last answer with the fingerprint of its inputs (modFingerprint).
+type modAnswer struct {
+	fp    [32]byte
+	frags []*graph.Fragment
+	diags []protocol.Diagnostic
+}
+
+// modFingerprint hashes what a module's answer depends on inside the workspace: the wanted
+// files' paths and contents, the module's go.mod, go.sum and go.work, and the environment. ok
+// is false when go.mod replaces a module with a local directory (whose files would also count).
+func (m *Member) modFingerprint(mod string, want map[string]bool) (fp [32]byte, ok bool) {
+	h := newKey("module", strings.Join(append(slices.Clone(m.Env), m.BuildFlags...), "\x00"), strings.Join(m.Platforms, ","))
+	for _, name := range []string{"go.mod", "go.sum", "go.work"} {
+		b, err := os.ReadFile(filepath.Join(mod, name))
+		if err != nil {
+			h.add(name, "")
+			continue
+		}
+		if name == "go.mod" {
+			for _, line := range strings.Split(string(b), "\n") {
+				if _, to, found := strings.Cut(line, "=>"); found {
+					if to = strings.TrimSpace(to); strings.HasPrefix(to, ".") || filepath.IsAbs(to) {
+						return fp, false
+					}
+				}
+			}
+		}
+		h.add(name, graph.Digest(b))
+	}
+	paths := make([]string, 0, len(want))
+	for p := range want {
+		paths = append(paths, p)
+	}
+	slices.Sort(paths)
+	for _, p := range paths {
+		b, err := os.ReadFile(filepath.Join(m.Root, filepath.FromSlash(p)))
+		d := ""
+		if err == nil {
+			d = graph.Digest(b)
+		}
+		h.add(p, d)
+	}
+	return h.sum(), true
+}
+
+// lookup is the cached entry for ck when its key is key, marked used.
+func (m *Member) lookup(ck string, key [32]byte) *cached {
+	m.cmu.Lock()
+	defer m.cmu.Unlock()
+	if c := m.cache[ck]; c != nil && c.key == key {
+		c.used = true
+		return c
+	}
+	return nil
+}
+
+// keepModule marks every cache entry of mod used (its answer was reused whole).
+func (m *Member) keepModule(mod string) {
+	m.cmu.Lock()
+	defer m.cmu.Unlock()
+	for k, c := range m.cache {
+		if _, rest, ok := strings.Cut(k, "\x00"); ok && strings.HasPrefix(rest, mod+"\x00") {
+			c.used = true
+		}
+	}
+}
+
+func (m *Member) store(ck string, c *cached) {
+	m.cmu.Lock()
+	defer m.cmu.Unlock()
+	c.used = true
+	m.cache[ck] = c
+}
+
+func (m *Member) addStat(s PassStat) {
+	m.cmu.Lock()
+	defer m.cmu.Unlock()
+	m.last = append(m.last, s)
+}
+
+// DefaultPlatforms are the GOOS values whose passes reach every file a build constraint can
+// select on the platforms jk ships for: freebsd, solaris and plan9 read the files of "every other
+// unix", "every other system" and "neither unix nor windows".
+var DefaultPlatforms = []string{"linux", "darwin", "windows", "freebsd", "solaris", "plan9"}
+
+// PassStat is one pass of the last Extract.
+type PassStat struct {
+	Module   string // workspace-relative
+	Pass     string // host, GOOS=…, -tags=…
+	Packages int    // targets the pass needed
+	Checked  int    // of them type-checked now
+	Reused   int    // of them from the last call
+	Files    int    // files it read for the answer
+	List     time.Duration
+	Wall     time.Duration
+}
+
+func (p PassStat) String() string {
+	return fmt.Sprintf("%-24s %-26s %3d packages (%3d checked, %3d reused), %3d files; list %v, wall %v",
+		p.Module, p.Pass, p.Packages, p.Checked, p.Reused, p.Files, p.List.Round(time.Millisecond), p.Wall.Round(time.Millisecond))
+}
+
+// LastPasses are the passes of the last Extract.
+func (m *Member) LastPasses() []PassStat {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return slices.Clone(m.last)
+}
+
+// cached is one target's facts from an earlier call.
+type cached struct {
+	key   [32]byte
+	frag  []byte // binary form, without cross-package implements
+	sum   *summary
+	diags []protocol.Diagnostic
+	used  bool
+}
+
+// Extract returns the exact facts of files (workspace-relative, slash-separated; files that are
+// not Go are ignored): one fragment per package and pass, restricted to files, plus the
+// never-built fragment. An error is returned only when the host pass of the member's own module
+// fails; other failures are warnings.
+func (m *Member) Extract(ctx context.Context, files []string) (*Result, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.cache == nil {
+		m.cache = map[string]*cached{}
+	}
+	for _, c := range m.cache {
+		c.used = false
+	}
+	m.last = nil
+	dir := m.Dir
+	if dir == "" {
+		dir = m.Root
+	}
+	byModule := map[string]map[string]bool{}
+	hasMod := map[string]bool{}
+	var ignored []string
+	for _, f := range files {
+		f = filepath.ToSlash(filepath.Clean(filepath.FromSlash(f)))
+		if !strings.HasSuffix(f, ".go") {
+			continue
+		}
+		abs := filepath.Join(m.Root, filepath.FromSlash(f))
+		mod, ok := ModuleOf(dir, filepath.Dir(abs), hasMod)
+		if !ok {
+			if mod != "" {
+				ignored = append(ignored, f)
+			}
+			continue
+		}
+		if byModule[mod] == nil {
+			byModule[mod] = map[string]bool{}
+		}
+		byModule[mod][f] = true
+	}
+	res := &Result{}
+	if f := NeverBuilt(m.Root, ignored); f != nil {
+		res.Fragments = append(res.Fragments, f)
+	}
+	mods := make([]string, 0, len(byModule))
+	for mod := range byModule {
+		mods = append(mods, mod)
+	}
+	slices.Sort(mods)
+	type modResult struct {
+		frags []*graph.Fragment
+		diags []protocol.Diagnostic
+		err   error
+	}
+	results := make([]modResult, len(mods))
+	if m.mods == nil {
+		m.mods = map[string]*modAnswer{}
+	}
+	prev := m.mods
+	m.mods = map[string]*modAnswer{}
+	var amu sync.Mutex
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, 8)
+	for i, mod := range mods {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			r := &results[i]
+			// A nested module none of whose inputs changed answers as last time, without go list
+			// (its packages' cache entries are kept with it).
+			fp, ok := m.modFingerprint(mod, byModule[mod])
+			if a := prev[mod]; ok && a != nil && a.fp == fp && mod != dir {
+				r.frags, r.diags = a.frags, a.diags
+				m.keepModule(mod)
+				amu.Lock()
+				m.mods[mod] = a
+				amu.Unlock()
+				return
+			}
+			r.frags, r.diags, r.err = m.module(ctx, mod, byModule[mod])
+			if r.err == nil && ok && mod != dir { // the member's own module changes with every edit: not kept
+				amu.Lock()
+				m.mods[mod] = &modAnswer{fp: fp, frags: r.frags, diags: r.diags}
+				amu.Unlock()
+			}
+		}()
+	}
+	wg.Wait()
+	for i, mod := range mods {
+		frags, diags, err := results[i].frags, results[i].diags, results[i].err
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			if mod == dir {
+				return nil, err
+			}
+			res.Diagnostics = append(res.Diagnostics, warn(fmt.Sprintf("exact facts of %s (host): %v", relSlash(m.Root, mod), err), nil))
+			continue
+		}
+		res.Fragments = append(res.Fragments, frags...)
+		res.Diagnostics = append(res.Diagnostics, diags...)
+	}
+	for k, c := range m.cache {
+		if !c.used {
+			delete(m.cache, k)
+		}
+	}
+	slices.SortFunc(m.last, func(a, b PassStat) int { return strings.Compare(a.Module+"\x00"+a.Pass, b.Module+"\x00"+b.Pass) })
+	return res, nil
+}
+
+// module runs the passes of one module.
+func (m *Member) module(ctx context.Context, mod string, want map[string]bool) ([]*graph.Fragment, []protocol.Diagnostic, error) {
+	remaining := make(map[string]bool, len(want))
+	for f := range want {
+		remaining[f] = true
+	}
+	rd := newReads()
+	// The platform and tag passes are listed as soon as the host listing says which files it will
+	// not read, beside the host's type-checking (a listing may compile); they type-check once the
+	// host pass is done, so the two passes' types and syntax are not in memory at once.
+	var wg sync.WaitGroup
+	var more []*graph.Fragment
+	var warns []protocol.Diagnostic
+	hostDone := make(chan struct{})
+	frags, diags, err := m.hostPass(ctx, mod, remaining, rd, func(left map[string]bool) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			more, warns = m.otherPasses(ctx, mod, left, rd, hostDone)
+		}()
+	})
+	close(hostDone)
+	wg.Wait()
+	if err != nil {
+		return nil, nil, err
+	}
+	return append(frags, more...), append(diags, warns...), nil
+}
+
+// ---- listing ----
+
+const listMode = packages.NeedName | packages.NeedFiles | packages.NeedImports | packages.NeedDeps |
+	packages.NeedModule | packages.NeedForTest
+
+func (m *Member) env(extra ...string) []string {
+	env := append(os.Environ(), "GOTOOLCHAIN=local")
+	env = append(env, m.Env...)
+	env = append(env, extra...)
+	if dir := goBinDir(m.GoBin); dir != "" {
+		env = append(env, "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	}
+	return env
+}
+
+// list runs go list (through go/packages, no type-checking) in dir.
+func (m *Member) list(ctx context.Context, dir string, mode packages.LoadMode, env, flags, patterns []string) ([]*packages.Package, error) {
+	cfg := &packages.Config{Context: ctx, Mode: mode, Dir: dir, Env: env, BuildFlags: flags, Tests: true}
+	var roots []*packages.Package
+	err := onPath(m.GoBin, func() error {
+		var err error
+		roots, err = packages.Load(cfg, patterns...)
+		return err
+	})
+	return roots, err
+}
+
+// targetsOf picks the packages to check among roots (as [Extractor] does) and indexes every
+// package of the load by import path (plain packages preferred over test variants).
+func targetsOf(roots []*packages.Package) ([]target, map[string]*packages.Package) {
+	byPath := map[string]*packages.Package{}
+	packages.Visit(roots, nil, func(p *packages.Package) {
+		if prev := byPath[p.PkgPath]; prev == nil || !strings.Contains(p.ID, " ") {
+			byPath[p.PkgPath] = p
+		}
+	})
+	ids := map[string]bool{}
+	for _, p := range roots {
+		ids[p.ID] = true
+	}
+	var targets []target
+	for _, p := range roots {
+		if isTestMain(p) || p.Module == nil && isStd(p.PkgPath) {
+			continue
+		}
+		switch {
+		case p.ForTest == "" && p.ID == p.PkgPath:
+			if ids[p.PkgPath+" ["+p.PkgPath+".test]"] {
+				continue
+			}
+		case p.ForTest != "" && (p.PkgPath == p.ForTest || p.PkgPath == p.ForTest+"_test"):
+		default:
+			continue
+		}
+		targets = append(targets, target{pkg: p, unit: p.PkgPath})
+	}
+	slices.SortFunc(targets, func(a, b target) int { return strings.Compare(a.unit, b.unit) })
+	return targets, byPath
+}
+
+// ---- reads shared by one call's passes ----
+
+// reads memoizes file contents, stats and parses for one module's passes.
+type reads struct {
+	mu      sync.Mutex
+	digests map[string]string
+	stats   map[string]fstamp.Stamp
+	fset    *token.FileSet
+	parsed  map[parseKey]*parsed
+}
+
+type parseKey struct {
+	path     string
+	comments bool
+}
+
+type parsed struct {
+	once sync.Once
+	f    *ast.File
+	src  []byte
+	err  error
+}
+
+func newReads() *reads {
+	return &reads{digests: map[string]string{}, stats: map[string]fstamp.Stamp{}, fset: token.NewFileSet(), parsed: map[parseKey]*parsed{}}
+}
+
+// digest is the content digest of path ("" when unreadable).
+func (r *reads) digest(path string) string {
+	r.mu.Lock()
+	d, ok := r.digests[path]
+	r.mu.Unlock()
+	if ok {
+		return d
+	}
+	b, err := os.ReadFile(path)
+	if err == nil {
+		d = graph.Digest(b)
+	}
+	r.mu.Lock()
+	r.digests[path] = d
+	r.mu.Unlock()
+	return d
+}
+
+// stat is path's stamp (zero when missing).
+func (r *reads) stat(path string) fstamp.Stamp {
+	r.mu.Lock()
+	s, ok := r.stats[path]
+	r.mu.Unlock()
+	if ok {
+		return s
+	}
+	if st, _, err := fstamp.Stat(path); err == nil {
+		s = st
+	}
+	r.mu.Lock()
+	r.stats[path] = s
+	r.mu.Unlock()
+	return s
+}
+
+// parse parses path. With comments (a target's files, whose facts are emitted) the tree is parsed
+// once for every pass of the call and shared read-only (the type checker does not change it).
+// Without comments the tree is a dependency's, which is only ever checked with IgnoreFuncBodies
+// and needed until its package is checked: it is not kept (each platform pass parses its own
+// dependencies once and drops them), and its function bodies and source are dropped at once, so a
+// pass holds the declarations of the packages being checked rather than every dependency of every
+// platform.
+func (r *reads) parse(path string, comments bool) (*ast.File, []byte, error) {
+	if !comments {
+		src, err := os.ReadFile(path)
+		if err != nil {
+			return nil, nil, err
+		}
+		f, err := parser.ParseFile(r.fset, path, src, parser.SkipObjectResolution)
+		if f == nil {
+			return nil, nil, err
+		}
+		stripBodies(f)
+		return f, nil, nil // a partial tree is still checked; the type checker reports what is wrong
+	}
+	k := parseKey{path, comments}
+	r.mu.Lock()
+	p := r.parsed[k]
+	if p == nil {
+		p = &parsed{}
+		r.parsed[k] = p
+	}
+	r.mu.Unlock()
+	p.once.Do(func() {
+		p.src, p.err = os.ReadFile(path)
+		if p.err != nil {
+			return
+		}
+		p.f, p.err = parser.ParseFile(r.fset, path, p.src, parser.SkipObjectResolution|parser.ParseComments)
+		if p.f != nil {
+			p.err = nil // a partial tree is still checked; the type checker reports what is wrong
+		}
+	})
+	return p.f, p.src, p.err
+}
+
+// stripBodies drops the bodies of f's functions and methods (a declaration-only tree, as
+// IgnoreFuncBodies reads it).
+func stripBodies(f *ast.File) {
+	for _, d := range f.Decls {
+		if fd, ok := d.(*ast.FuncDecl); ok {
+			fd.Body = nil
+		}
+	}
+}
+
+// ---- keys ----
+
+func newKey(parts ...string) *hasher {
+	h := &hasher{}
+	h.add(Name, Version)
+	h.add(parts...)
+	return h
+}
+
+type hasher struct{ b []byte }
+
+func (h *hasher) add(parts ...string) {
+	for _, p := range parts {
+		h.b = binary.AppendUvarint(h.b, uint64(len(p)))
+		h.b = append(h.b, p...)
+	}
+}
+
+func (h *hasher) addInt(n ...int64) {
+	for _, v := range n {
+		h.b = binary.AppendVarint(h.b, v)
+	}
+}
+
+func (h *hasher) sum() [32]byte { return sha256.Sum256(h.b) }
+
+func (m *Member) cacheKey(pass, mod string, t target) string {
+	return pass + "\x00" + mod + "\x00" + t.pkg.ID
+}
+
+// ---- the host pass ----
+
+// hostPass runs the host pass over remaining, deleting the files it read. listed, when some files
+// are left that no host target builds, is called with them (a map of its own) once the listing
+// is in.
+func (m *Member) hostPass(ctx context.Context, mod string, remaining map[string]bool, rd *reads, listed func(left map[string]bool)) ([]*graph.Fragment, []protocol.Diagnostic, error) {
+	start := time.Now()
+	stat := PassStat{Module: relSlash(m.Root, mod), Pass: "host"}
+	patterns := packagePatterns(mod, m.Root, remaining)
+	if len(patterns) == 0 {
+		return nil, nil, nil
+	}
+	env := m.env()
+	roots, err := m.list(ctx, mod, listMode|packages.NeedCompiledGoFiles|packages.NeedExportFile, env, m.BuildFlags, patterns)
+	if err != nil {
+		return nil, nil, err
+	}
+	stat.List = time.Since(start)
+	targets, byPath := targetsOf(roots)
+	stat.Packages = len(targets)
+	if len(targets) == 0 {
+		// go list failed as a whole (a GOCACHEPROG that does not start, a broken go.mod): it
+		// answers with a package that has no files and the error. Say so rather than answer
+		// nothing as if there were nothing to read.
+		if err := listFailure(roots); err != nil {
+			return nil, nil, err
+		}
+	}
+	envKey := strings.Join(append(slices.Clone(m.Env), m.BuildFlags...), "\x00")
+	if listed != nil {
+		built := map[string]bool{}
+		rs := &runState{x: &Extractor{Root: m.Root}}
+		for _, t := range targets {
+			compiled := map[string]bool{}
+			for _, f := range t.pkg.CompiledGoFiles {
+				compiled[f] = true
+			}
+			for _, f := range t.pkg.GoFiles {
+				if compiled[f] {
+					built[rs.rel(f)] = true
+				}
+			}
+		}
+		left := map[string]bool{}
+		for f := range remaining {
+			if !built[f] {
+				left[f] = true
+			}
+		}
+		if len(left) > 0 {
+			listed(left)
+		}
+	}
+
+	type job struct {
+		t    target
+		ck   string
+		key  [32]byte
+		frag *graph.Fragment
+		sum  *summary
+		diag []protocol.Diagnostic
+		err  error
+	}
+	jobs := make([]*job, len(targets))
+	var need []*job
+	for i, t := range targets {
+		h := newKey("host", envKey, t.pkg.ID, goVersionOf(t.pkg))
+		for _, f := range t.pkg.CompiledGoFiles {
+			h.add(f, rd.digest(f))
+		}
+		paths := make([]string, 0, len(t.pkg.Imports))
+		for p := range t.pkg.Imports {
+			paths = append(paths, p)
+		}
+		slices.Sort(paths)
+		for _, p := range paths {
+			ip := t.pkg.Imports[p]
+			s := rd.stat(ip.ExportFile)
+			h.add(p, ip.ID, ip.ExportFile)
+			h.addInt(s.Size, s.Mtime, s.Ctime, int64(s.Dev), int64(s.Ino))
+		}
+		for _, e := range t.pkg.Errors {
+			h.add(e.Msg)
+		}
+		j := &job{t: t, ck: m.cacheKey("host", mod, t), key: h.sum()}
+		jobs[i] = j
+		if c := m.lookup(j.ck, j.key); c != nil {
+			if f, err := decodeFrag(c.frag); err == nil || c.frag == nil {
+				j.frag, j.sum, j.diag = f, c.sum, c.diags
+				stat.Reused++
+				continue
+			}
+		}
+		need = append(need, j)
+	}
+	if len(need) > 0 {
+		ld := newExportLoader(rd.fset)
+		for _, j := range need {
+			for _, ip := range j.t.pkg.Imports {
+				ld.load(ip)
+			}
+		}
+		sizes := sizesFor(m.Env)
+		parallel(ctx, len(need), func(i int) {
+			j := need[i]
+			cp, diags := m.checkExport(j.t, ld, rd, sizes, "")
+			j.diag = diags
+			if cp == nil {
+				return
+			}
+			rs := &runState{x: &Extractor{Root: m.Root}, byPath: byPath, fset: rd.fset, fieldOwner: map[*types.Var]*types.TypeName{}, scanned: map[*types.Package]bool{}}
+			j.frag, j.sum, j.err = rs.emitWith(cp, nil, true)
+		})
+		if err := ctx.Err(); err != nil {
+			return nil, nil, err
+		}
+		for _, j := range need {
+			if j.err != nil {
+				return nil, nil, j.err
+			}
+			c := &cached{key: j.key, sum: j.sum, diags: j.diag}
+			if j.frag != nil {
+				b, err := j.frag.MarshalBinary()
+				if err != nil {
+					return nil, nil, err
+				}
+				c.frag = b
+			}
+			m.store(j.ck, c)
+			stat.Checked++
+		}
+	}
+
+	// Cross-package implements over every target's summary, then the answer.
+	var sums []*summary
+	for _, j := range jobs {
+		if j.sum != nil {
+			sums = append(sums, j.sum)
+		}
+	}
+	cross := crossRelations(sums)
+	var out []*graph.Fragment
+	var diags []protocol.Diagnostic
+	read := map[string]bool{}
+	for _, j := range jobs {
+		diags = append(diags, j.diag...)
+		if j.frag == nil {
+			continue
+		}
+		f := j.frag
+		if extra := cross[j.t.unit]; len(extra) > 0 {
+			for _, x := range extra {
+				if i := slices.IndexFunc(f.Files, func(fl graph.File) bool { return fl.Path == x.path }); i >= 0 {
+					x.ref.File = i
+					f.Refs = append(f.Refs, x.ref)
+				}
+			}
+			f.Canonicalize()
+		}
+		if g := Restrict(f, remaining); g != nil {
+			out = append(out, g)
+			for _, file := range g.Files {
+				read[file.Path] = true
+			}
+		}
+	}
+	for p := range read {
+		delete(remaining, p)
+	}
+	stat.Files = len(read)
+	stat.Wall = time.Since(start)
+	m.addStat(stat)
+	return out, diags, nil
+}
+
+// decodeFrag is a cached fragment; nil for a target that had no facts.
+func decodeFrag(b []byte) (*graph.Fragment, error) {
+	if b == nil {
+		return nil, errors.New("no fragment")
+	}
+	f := &graph.Fragment{}
+	return f, f.UnmarshalBinary(b)
+}
+
+func goVersionOf(p *packages.Package) string {
+	if p.Module != nil && p.Module.GoVersion != "" {
+		return "go" + p.Module.GoVersion
+	}
+	return ""
+}
+
+// sizesFor is the gc sizes of env's GOARCH (else this process's).
+func sizesFor(env []string) types.Sizes {
+	arch := runtime.GOARCH
+	for _, e := range env {
+		if v, ok := strings.CutPrefix(e, "GOARCH="); ok && v != "" {
+			arch = v
+		}
+	}
+	if s := types.SizesFor("gc", arch); s != nil {
+		return s
+	}
+	return types.SizesFor("gc", "amd64")
+}
+
+// parallel runs f(0..n-1) on GOMAXPROCS goroutines.
+func parallel(ctx context.Context, n int, f func(i int)) {
+	var wg sync.WaitGroup
+	next := make(chan int)
+	for range min(runtime.GOMAXPROCS(0), n) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range next {
+				f(i)
+			}
+		}()
+	}
+	for i := 0; i < n && ctx.Err() == nil; i++ {
+		next <- i
+	}
+	close(next)
+	wg.Wait()
+}
+
+// checkExport parses and type-checks one target from source, its imports from export data. pass
+// is "" for the host pass, whose diagnostics include the listing's errors; else " <pass name>"
+// (another platform's listing reports what the type checker does again, as compile errors).
+func (m *Member) checkExport(t target, ld *exportLoader, rd *reads, sizes types.Sizes, pass string) (*checkedPkg, []protocol.Diagnostic) {
+	var diags []protocol.Diagnostic
+	rs := &runState{x: &Extractor{Root: m.Root}}
+	key := "go:types:" + t.pkg.PkgPath + pass
+	for _, e := range t.pkg.Errors {
+		if pass != "" {
+			break
+		}
+		d := warn(e.Msg, rs.location(e.Pos))
+		d.Key = key
+		diags = append(diags, d)
+	}
+	var files []*ast.File
+	var srcs [][]byte
+	for _, fn := range t.pkg.CompiledGoFiles {
+		f, src, err := rd.parse(fn, true)
+		if f == nil {
+			if err != nil {
+				d := warn(err.Error(), nil)
+				d.Key = key
+				diags = append(diags, d)
+			}
+			continue
+		}
+		files = append(files, f)
+		srcs = append(srcs, src)
+	}
+	info := &types.Info{Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{}, Implicits: map[ast.Node]types.Object{}}
+	tc := &types.Config{
+		Importer: importerFunc(func(path string) (*types.Package, error) {
+			if path == "unsafe" {
+				return types.Unsafe, nil
+			}
+			ip := t.pkg.Imports[path]
+			if ip == nil {
+				return nil, fmt.Errorf("no metadata for %s", path)
+			}
+			return ld.get(ip)
+		}),
+		Sizes:     sizes,
+		GoVersion: goVersionOf(t.pkg),
+		Error: func(err error) {
+			if te, ok := err.(types.Error); ok {
+				p := te.Fset.Position(te.Pos)
+				d := warn(te.Msg, &protocol.Location{File: rs.rel(p.Filename), Line: p.Line, Col: p.Column})
+				d.Key = key
+				diags = append(diags, d)
+			}
+		},
+	}
+	tp := types.NewPackage(t.pkg.PkgPath, t.pkg.Name)
+	_ = types.NewChecker(tc, rd.fset, tp, info).Files(files)
+	return ownFiles(t, tp, info, files, srcs, rd.fset, m.Root), diags
+}
+
+// ownFiles is the checked package restricted to its own sources (not cgo output).
+func ownFiles(t target, tp *types.Package, info *types.Info, files []*ast.File, srcs [][]byte, fset *token.FileSet, root string) *checkedPkg {
+	own := map[string]bool{}
+	for _, f := range t.pkg.GoFiles {
+		own[f] = true
+	}
+	rs := &runState{x: &Extractor{Root: root}}
+	cp := &checkedPkg{t: t, types: tp, info: info}
+	for i, f := range files {
+		tf := fset.File(f.Pos())
+		if tf == nil || !own[tf.Name()] {
+			continue
+		}
+		cp.files = append(cp.files, f)
+		cp.srcs = append(cp.srcs, srcs[i])
+		cp.paths = append(cp.paths, rs.rel(tf.Name()))
+	}
+	if len(cp.files) == 0 {
+		return nil
+	}
+	return cp
+}
+
+type importerFunc func(path string) (*types.Package, error)
+
+func (f importerFunc) Import(path string) (*types.Package, error) { return f(path) }
+
+// exportLoader reads dependencies' export data once per pass, by package id (test variants are
+// distinct), dependencies first, so a read never changes a package another checker sees.
+type exportLoader struct {
+	fset *token.FileSet
+	mu   sync.Mutex
+	pkgs map[string]*types.Package // by id: placeholder, then complete
+	errs map[string]error
+	done map[string]bool
+}
+
+func newExportLoader(fset *token.FileSet) *exportLoader {
+	return &exportLoader{fset: fset, pkgs: map[string]*types.Package{}, errs: map[string]error{}, done: map[string]bool{}}
+}
+
+func (ld *exportLoader) placeholder(p *packages.Package) *types.Package {
+	if p.PkgPath == "unsafe" {
+		return types.Unsafe
+	}
+	tp := ld.pkgs[p.ID]
+	if tp == nil {
+		tp = types.NewPackage(p.PkgPath, p.Name)
+		ld.pkgs[p.ID] = tp
+	}
+	return tp
+}
+
+// load reads p's export data after its imports'. Not concurrent with get.
+func (ld *exportLoader) load(p *packages.Package) {
+	ld.mu.Lock()
+	defer ld.mu.Unlock()
+	ld.loadLocked(p)
+}
+
+func (ld *exportLoader) loadLocked(p *packages.Package) {
+	if ld.done[p.ID] || p.PkgPath == "unsafe" {
+		return
+	}
+	ld.done[p.ID] = true
+	for _, ip := range p.Imports {
+		ld.loadLocked(ip)
+	}
+	tp := ld.placeholder(p)
+	if p.ExportFile == "" {
+		ld.errs[p.ID] = fmt.Errorf("no export data for %s", p.PkgPath)
+		return
+	}
+	view := map[string]*types.Package{}
+	seen := map[string]bool{}
+	var visit func(m map[string]*packages.Package)
+	visit = func(m map[string]*packages.Package) {
+		for _, ip := range m {
+			if !seen[ip.ID] {
+				seen[ip.ID] = true
+				view[ip.PkgPath] = ld.placeholder(ip)
+				visit(ip.Imports)
+			}
+		}
+	}
+	visit(p.Imports)
+	view[p.PkgPath] = tp
+	f, err := os.Open(p.ExportFile)
+	if err != nil {
+		ld.errs[p.ID] = err
+		return
+	}
+	defer f.Close()
+	r, err := gcexportdata.NewReader(bufio.NewReader(f))
+	if err != nil {
+		ld.errs[p.ID] = fmt.Errorf("reading %s: %v", p.ExportFile, err)
+		return
+	}
+	if _, err := gcexportdata.Read(r, ld.fset, view, p.PkgPath); err != nil {
+		ld.errs[p.ID] = fmt.Errorf("reading %s: %v", p.ExportFile, err)
+	}
+}
+
+// get is p's types, loaded by load before the checkers started.
+func (ld *exportLoader) get(p *packages.Package) (*types.Package, error) {
+	ld.mu.Lock()
+	defer ld.mu.Unlock()
+	if !ld.done[p.ID] {
+		ld.loadLocked(p)
+	}
+	if err := ld.errs[p.ID]; err != nil {
+		return nil, err
+	}
+	tp := ld.pkgs[p.ID]
+	if tp == nil || !tp.Complete() {
+		return nil, fmt.Errorf("no complete export data for %s", p.PkgPath)
+	}
+	return tp, nil
+}
+
+// hasExportData reports whether every package p imports, directly or not, has export data.
+func hasExportData(p *packages.Package) bool {
+	seen := map[string]bool{}
+	var visit func(m map[string]*packages.Package) bool
+	visit = func(m map[string]*packages.Package) bool {
+		for _, ip := range m {
+			if seen[ip.ID] || ip.PkgPath == "unsafe" {
+				continue
+			}
+			seen[ip.ID] = true
+			if ip.ExportFile == "" || !visit(ip.Imports) {
+				return false
+			}
+		}
+		return true
+	}
+	return visit(p.Imports)
+}
+
+// ---- platform and tag passes ----
+
+// passArchs are the architectures the go command takes for each of [DefaultPlatforms] (go tool
+// dist list); linux takes every one.
+var passArchs = map[string][]string{
+	"darwin":  {"amd64", "arm64"},
+	"windows": {"386", "amd64", "arm64"},
+	"freebsd": {"386", "amd64", "arm", "arm64", "riscv64"},
+	"solaris": {"amd64"},
+	"plan9":   {"386", "amd64", "arm"},
+}
+
+// passArch is the GOARCH a GOOS pass lists with: the host's where that platform has it, else
+// amd64, which every one has. On an arm64 host the plan9 and solaris passes failed ("unsupported
+// GOOS/GOARCH pair plan9/arm64"), and the files only they build kept syntactic facts.
+func passArch(goos, host string) string {
+	archs, ok := passArchs[goos]
+	if !ok || slices.Contains(archs, host) {
+		return host
+	}
+	return "amd64"
+}
+
+type otherPass struct {
+	name  string
+	env   []string
+	flags []string
+	roots []*packages.Package
+	err   error
+	list  time.Duration
+	files map[string]bool // files assigned to this pass
+}
+
+func (m *Member) otherPasses(ctx context.Context, mod string, remaining map[string]bool, rd *reads, hostDone <-chan struct{}) ([]*graph.Fragment, []protocol.Diagnostic) {
+	plats := m.Platforms
+	if plats == nil {
+		for _, p := range DefaultPlatforms {
+			if p != runtime.GOOS {
+				plats = append(plats, p)
+			}
+		}
+	}
+	var passes []*otherPass
+	for _, goos := range plats {
+		env := []string{"GOOS=" + goos, "CGO_ENABLED=0"}
+		if arch := passArch(goos, runtime.GOARCH); arch != runtime.GOARCH {
+			env = append(env, "GOARCH="+arch)
+		}
+		passes = append(passes, &otherPass{name: "GOOS=" + goos, env: env, flags: m.BuildFlags})
+	}
+	patterns := packagePatterns(mod, m.Root, remaining)
+	var diags []protocol.Diagnostic
+	// Listings, all at once: with export data (compiling the dependencies for each platform)
+	// unless SourceDeps.
+	mode := listMode | packages.NeedCompiledGoFiles | packages.NeedExportFile
+	if m.SourceDeps {
+		mode = listMode
+	}
+	// A listing with export data compiles what the build cache lacks for its platform (the
+	// standard library, on a cold cache: a minute of CPU and a gigabyte per platform at once):
+	// two at a time, each with half the cores, so a cold cache costs one build's worth of
+	// processes, not one per platform.
+	listFlags := func(flags []string) []string {
+		if m.SourceDeps {
+			return flags
+		}
+		return append(slices.Clone(flags), fmt.Sprintf("-p=%d", max(1, runtime.GOMAXPROCS(0)/2)))
+	}
+	var wg sync.WaitGroup
+	lists := make(chan struct{}, 2)
+	for _, p := range passes {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			lists <- struct{}{}
+			defer func() { <-lists }()
+			t0 := time.Now()
+			p.roots, p.err = m.list(ctx, mod, mode, m.env(p.env...), listFlags(p.flags), patterns)
+			p.list = time.Since(t0)
+		}()
+	}
+	wg.Wait()
+	unread := make(map[string]bool, len(remaining))
+	for f := range remaining {
+		unread[f] = true
+	}
+	assign := func(p *otherPass) {
+		p.files = map[string]bool{}
+		if p.err != nil {
+			diags = append(diags, warn(fmt.Sprintf("exact facts of %s (%s): %v", relSlash(m.Root, mod), p.name, p.err), nil))
+			return
+		}
+		targets, _ := targetsOf(p.roots)
+		rs := &runState{x: &Extractor{Root: m.Root}}
+		for _, t := range targets {
+			for _, fn := range t.pkg.GoFiles {
+				if r := rs.rel(fn); unread[r] {
+					p.files[r] = true
+					delete(unread, r)
+				}
+			}
+		}
+	}
+	for _, p := range passes {
+		assign(p)
+	}
+	if tags := BuildTags(m.Root, unread); len(tags) > 0 {
+		flags := append(slices.Clone(m.BuildFlags), "-tags="+strings.Join(tags, ","))
+		p := &otherPass{name: "-tags=" + strings.Join(tags, ","), env: []string{"CGO_ENABLED=0"}, flags: flags}
+		t0 := time.Now()
+		p.roots, p.err = m.list(ctx, mod, mode, m.env(p.env...), listFlags(p.flags), packagePatterns(mod, m.Root, unread))
+		p.list = time.Since(t0)
+		assign(p)
+		passes = append(passes, p)
+	}
+
+	select {
+	case <-hostDone:
+	case <-ctx.Done():
+	}
+	limit := m.Parallel
+	if limit <= 0 {
+		limit = 2
+	}
+	sem := make(chan struct{}, limit)
+	cpu := make(chan struct{}, runtime.GOMAXPROCS(0))
+	results := make([][]*graph.Fragment, len(passes))
+	problems := make([][]protocol.Diagnostic, len(passes))
+	stats := make([]PassStat, len(passes))
+	for i, p := range passes {
+		if len(p.files) == 0 {
+			continue
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			results[i], problems[i], stats[i] = m.sourcePass(ctx, mod, p, rd, cpu)
+		}()
+	}
+	wg.Wait()
+	var out []*graph.Fragment
+	for i, p := range passes {
+		if len(p.files) == 0 {
+			continue
+		}
+		out = append(out, results[i]...)
+		diags = append(diags, problems[i]...)
+		for _, f := range results[i] {
+			for _, file := range f.Files {
+				delete(remaining, file.Path)
+			}
+		}
+		m.addStat(stats[i])
+	}
+	return out, diags
+}
+
+// sourcePass type-checks from source the targets of p that own its files, their dependencies
+// from export data when every one has it, else from source without function bodies. Its
+// diagnostics are the problems the checker reported in p's files.
+func (m *Member) sourcePass(ctx context.Context, mod string, p *otherPass, rd *reads, cpu chan struct{}) ([]*graph.Fragment, []protocol.Diagnostic, PassStat) {
+	start := time.Now()
+	stat := PassStat{Module: relSlash(m.Root, mod), Pass: p.name, List: p.list}
+	targets, byPath := targetsOf(p.roots)
+	rs0 := &runState{x: &Extractor{Root: m.Root}}
+	envKey := strings.Join(append(append(slices.Clone(m.Env), p.env...), p.flags...), "\x00")
+	type job struct {
+		t      target
+		ck     string
+		key    [32]byte
+		export bool // dependencies from export data
+		frag   *graph.Fragment
+		diag   []protocol.Diagnostic
+		err    error
+	}
+	var jobs, need []*job
+	for _, t := range targets {
+		mine := false
+		for _, fn := range t.pkg.GoFiles {
+			if p.files[rs0.rel(fn)] {
+				mine = true
+			}
+		}
+		if !mine {
+			continue
+		}
+		if !m.SourceDeps && hasExportData(t.pkg) {
+			// As the host pass: the files and the direct imports' export data.
+			h := newKey("export", envKey, t.pkg.ID, goVersionOf(t.pkg))
+			for _, fn := range t.pkg.GoFiles {
+				h.add(fn, rd.digest(fn))
+			}
+			paths := make([]string, 0, len(t.pkg.Imports))
+			for ip := range t.pkg.Imports {
+				paths = append(paths, ip)
+			}
+			slices.Sort(paths)
+			for _, ip := range paths {
+				x := t.pkg.Imports[ip]
+				s := rd.stat(x.ExportFile)
+				h.add(ip, x.ID, x.ExportFile)
+				h.addInt(s.Size, s.Mtime, s.Ctime, int64(s.Dev), int64(s.Ino))
+			}
+			j := &job{t: t, ck: m.cacheKey(p.name, mod, t), key: h.sum(), export: true}
+			jobs = append(jobs, j)
+			if c := m.lookup(j.ck, j.key); c != nil {
+				if f, err := decodeFrag(c.frag); err == nil {
+					j.frag, j.diag = f, c.diags
+					stat.Reused++
+					continue
+				}
+			}
+			need = append(need, j)
+			continue
+		}
+		h := newKey("source", envKey, t.pkg.ID, goVersionOf(t.pkg))
+		for _, fn := range t.pkg.GoFiles {
+			h.add(fn, rd.digest(fn))
+		}
+		// The dependency closure, by size and modification time.
+		var ids []string
+		closure := map[string]*packages.Package{}
+		var visit func(m map[string]*packages.Package)
+		visit = func(m map[string]*packages.Package) {
+			for _, ip := range m {
+				if closure[ip.ID] == nil {
+					closure[ip.ID] = ip
+					ids = append(ids, ip.ID)
+					visit(ip.Imports)
+				}
+			}
+		}
+		visit(t.pkg.Imports)
+		slices.Sort(ids)
+		for _, id := range ids {
+			h.add(id)
+			for _, fn := range closure[id].GoFiles {
+				s := rd.stat(fn)
+				h.add(fn)
+				h.addInt(s.Size, s.Mtime, s.Ctime, int64(s.Dev), int64(s.Ino))
+			}
+		}
+		j := &job{t: t, ck: m.cacheKey(p.name, mod, t), key: h.sum()}
+		jobs = append(jobs, j)
+		if c := m.lookup(j.ck, j.key); c != nil {
+			if f, err := decodeFrag(c.frag); err == nil {
+				j.frag, j.diag = f, c.diags
+				stat.Reused++
+				continue
+			}
+		}
+		need = append(need, j)
+	}
+	stat.Packages = len(jobs)
+	if len(need) > 0 {
+		sizes := sizesFor(append(slices.Clone(m.Env), p.env...))
+		sl := &sourceLoader{rd: rd, sizes: sizes, cpu: cpu, pkgs: map[string]*srcPkg{}}
+		ld := newExportLoader(rd.fset)
+		for _, j := range need {
+			if j.export {
+				for _, ip := range j.t.pkg.Imports {
+					ld.load(ip)
+				}
+			}
+		}
+		var wg sync.WaitGroup
+		for _, j := range need {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				var cp *checkedPkg
+				var diags []protocol.Diagnostic
+				if j.export {
+					cpu <- struct{}{}
+					cp, diags = m.checkExport(j.t, ld, rd, sizes, " "+p.name)
+					<-cpu
+				} else {
+					cp, diags = sl.checkTarget(j.t, m.Root, p.name)
+				}
+				for _, d := range diags {
+					if d.Location != nil && p.files[d.Location.File] {
+						j.diag = append(j.diag, d)
+					}
+				}
+				if cp == nil {
+					return
+				}
+				rs := &runState{x: &Extractor{Root: m.Root}, byPath: byPath, fset: rd.fset, fieldOwner: map[*types.Var]*types.TypeName{}, scanned: map[*types.Package]bool{}}
+				j.frag, _, j.err = rs.emitWith(cp, nil, false)
+			}()
+		}
+		wg.Wait()
+		for _, j := range need {
+			if j.err != nil || j.frag == nil {
+				continue
+			}
+			b, err := j.frag.MarshalBinary()
+			if err != nil {
+				continue
+			}
+			m.store(j.ck, &cached{key: j.key, frag: b, diags: j.diag})
+			stat.Checked++
+		}
+	}
+	var out []*graph.Fragment
+	var diags []protocol.Diagnostic
+	for _, j := range jobs {
+		diags = append(diags, j.diag...)
+		if j.frag == nil {
+			continue
+		}
+		if g := Restrict(j.frag, p.files); g != nil {
+			out = append(out, g)
+			stat.Files += len(g.Files)
+		}
+	}
+	stat.Wall = time.Since(start)
+	_ = ctx
+	return out, diags, stat
+}
+
+// sourceLoader type-checks dependencies from source without function bodies, each once per
+// pass, dependencies concurrently (cpu bounds the checks running at once).
+type sourceLoader struct {
+	rd    *reads
+	sizes types.Sizes
+	cpu   chan struct{}
+	mu    sync.Mutex
+	pkgs  map[string]*srcPkg
+}
+
+type srcPkg struct {
+	once  sync.Once
+	types *types.Package
+}
+
+func (sl *sourceLoader) load(p *packages.Package) *types.Package {
+	if p.PkgPath == "unsafe" {
+		return types.Unsafe
+	}
+	sl.mu.Lock()
+	sp := sl.pkgs[p.ID]
+	if sp == nil {
+		sp = &srcPkg{}
+		sl.pkgs[p.ID] = sp
+	}
+	sl.mu.Unlock()
+	sp.once.Do(func() {
+		sl.loadImports(p)
+		sl.cpu <- struct{}{}
+		defer func() { <-sl.cpu }()
+		var files []*ast.File
+		for _, fn := range p.GoFiles {
+			if f, _, _ := sl.rd.parse(fn, false); f != nil {
+				files = append(files, f)
+			}
+		}
+		tc := &types.Config{IgnoreFuncBodies: true, Importer: sl.importer(p), Sizes: sl.sizes, GoVersion: goVersionOf(p), Error: func(error) {}}
+		sp.types = types.NewPackage(p.PkgPath, p.Name)
+		_ = types.NewChecker(tc, sl.rd.fset, sp.types, nil).Files(files)
+	})
+	return sp.types
+}
+
+func (sl *sourceLoader) loadImports(p *packages.Package) {
+	var wg sync.WaitGroup
+	for _, ip := range p.Imports {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			sl.load(ip)
+		}()
+	}
+	wg.Wait()
+}
+
+func (sl *sourceLoader) importer(p *packages.Package) types.Importer {
+	return importerFunc(func(path string) (*types.Package, error) {
+		if path == "unsafe" {
+			return types.Unsafe, nil
+		}
+		ip := p.Imports[path]
+		if ip == nil {
+			return nil, fmt.Errorf("no metadata for %s", path)
+		}
+		return sl.load(ip), nil
+	})
+}
+
+// checkTarget type-checks t with bodies and facts, and returns the problems the checker reported
+// in t's files (pass names the build configuration in their key).
+func (sl *sourceLoader) checkTarget(t target, root, pass string) (*checkedPkg, []protocol.Diagnostic) {
+	sl.loadImports(t.pkg)
+	sl.cpu <- struct{}{}
+	defer func() { <-sl.cpu }()
+	var files []*ast.File
+	var srcs [][]byte
+	for _, fn := range t.pkg.GoFiles {
+		if f, src, _ := sl.rd.parse(fn, true); f != nil {
+			files = append(files, f)
+			srcs = append(srcs, src)
+		}
+	}
+	info := &types.Info{Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{}, Implicits: map[ast.Node]types.Object{}}
+	rs := &runState{x: &Extractor{Root: root}}
+	key := "go:types:" + t.pkg.PkgPath + " " + pass
+	var diags []protocol.Diagnostic
+	tc := &types.Config{Importer: sl.importer(t.pkg), Sizes: sl.sizes, GoVersion: goVersionOf(t.pkg), Error: func(err error) {
+		if te, ok := err.(types.Error); ok {
+			p := te.Fset.Position(te.Pos)
+			d := warn(te.Msg, &protocol.Location{File: rs.rel(p.Filename), Line: p.Line, Col: p.Column})
+			d.Key = key
+			diags = append(diags, d)
+		}
+	}}
+	tp := types.NewPackage(t.pkg.PkgPath, t.pkg.Name)
+	_ = types.NewChecker(tc, sl.rd.fset, tp, info).Files(files)
+	return ownFiles(t, tp, info, files, srcs, sl.rd.fset, root), diags
+}
+
+// ---- cross-package implements ----
+
+// summary is what a package's types offer to interfaces of packages it does not import: the
+// exported methods of each named type's pointer method set, and its interfaces whose methods are
+// all exported.
+type summary struct {
+	pkg     string
+	unit    string
+	imports map[string]bool
+	types   []typeSum
+	ifaces  []ifaceSum
+}
+
+type typeSum struct {
+	sym     string
+	file    string // workspace-relative path (fragment file indices move when canonicalized)
+	span    graph.Span
+	methods map[string]methodSum
+}
+
+type methodSum struct {
+	sig, sym string
+	here     bool // declared in this package (an overrides edge starts at it)
+	file     string
+	span     graph.Span
+}
+
+type ifaceSum struct {
+	sym     string
+	pkg     string
+	methods []ifaceMethod
+}
+
+type ifaceMethod struct{ name, sig, sym string }
+
+// sigString is a method's signature without receiver and parameter names, aliases resolved and
+// types qualified by package path: equal for methods whose signatures are identical.
+func sigString(f *types.Func) string {
+	sig, ok := f.Type().(*types.Signature)
+	if !ok {
+		return ""
+	}
+	var b strings.Builder
+	writeSig(&b, sig, 0)
+	return b.String()
+}
+
+func writeTuple(b *strings.Builder, t *types.Tuple, variadic bool, depth int) {
+	b.WriteByte('(')
+	for i := 0; i < t.Len(); i++ {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		typ := t.At(i).Type()
+		if variadic && i == t.Len()-1 {
+			b.WriteString("...")
+			if s, ok := typ.(*types.Slice); ok {
+				typ = s.Elem()
+			}
+		}
+		writeType(b, typ, depth+1)
+	}
+	b.WriteByte(')')
+}
+
+func writeSig(b *strings.Builder, sig *types.Signature, depth int) {
+	writeTuple(b, sig.Params(), sig.Variadic(), depth)
+	writeTuple(b, sig.Results(), false, depth)
+}
+
+// writeType writes t with every alias replaced by what it denotes (types.TypeString keeps alias
+// names, so two spellings of one type would differ).
+func writeType(b *strings.Builder, t types.Type, depth int) {
+	if depth > 32 {
+		b.WriteString("…")
+		return
+	}
+	switch t := t.(type) {
+	case *types.Alias:
+		writeType(b, types.Unalias(t), depth+1)
+	case *types.Basic:
+		b.WriteString(t.Name())
+	case *types.Pointer:
+		b.WriteByte('*')
+		writeType(b, t.Elem(), depth+1)
+	case *types.Slice:
+		b.WriteString("[]")
+		writeType(b, t.Elem(), depth+1)
+	case *types.Array:
+		fmt.Fprintf(b, "[%d]", t.Len())
+		writeType(b, t.Elem(), depth+1)
+	case *types.Map:
+		b.WriteString("map[")
+		writeType(b, t.Key(), depth+1)
+		b.WriteByte(']')
+		writeType(b, t.Elem(), depth+1)
+	case *types.Chan:
+		fmt.Fprintf(b, "chan%d ", t.Dir())
+		writeType(b, t.Elem(), depth+1)
+	case *types.Signature:
+		b.WriteString("func")
+		writeSig(b, t, depth)
+	case *types.Named:
+		if obj := t.Obj(); obj.Pkg() != nil {
+			b.WriteString(obj.Pkg().Path())
+			b.WriteByte('.')
+		}
+		b.WriteString(t.Obj().Name())
+		if args := t.TypeArgs(); args != nil && args.Len() > 0 {
+			b.WriteByte('[')
+			for i := 0; i < args.Len(); i++ {
+				if i > 0 {
+					b.WriteByte(',')
+				}
+				writeType(b, args.At(i), depth+1)
+			}
+			b.WriteByte(']')
+		}
+	case *types.Struct:
+		b.WriteString("struct{")
+		for i := 0; i < t.NumFields(); i++ {
+			f := t.Field(i)
+			if i > 0 {
+				b.WriteByte(';')
+			}
+			if !f.Embedded() {
+				b.WriteString(f.Name())
+				b.WriteByte(' ')
+			}
+			writeType(b, f.Type(), depth+1)
+			if tag := t.Tag(i); tag != "" {
+				fmt.Fprintf(b, " %q", tag)
+			}
+		}
+		b.WriteByte('}')
+	case *types.Interface:
+		b.WriteString("interface{")
+		for i := 0; i < t.NumMethods(); i++ {
+			m := t.Method(i)
+			if i > 0 {
+				b.WriteByte(';')
+			}
+			if !m.Exported() && m.Pkg() != nil {
+				b.WriteString(m.Pkg().Path())
+				b.WriteByte('.')
+			}
+			b.WriteString(m.Name())
+			writeSig(b, m.Type().(*types.Signature), depth+1)
+		}
+		for i := 0; i < t.NumEmbeddeds(); i++ {
+			if e := t.EmbeddedType(i); !types.IsInterface(e) {
+				b.WriteString(";~")
+				writeType(b, e, depth+1)
+			}
+		}
+		b.WriteByte('}')
+	default:
+		b.WriteString(types.TypeString(t, func(p *types.Package) string { return p.Path() }))
+	}
+}
+
+func (e *emitter) summarize() *summary {
+	pkg := e.cp.types
+	if pkg == nil {
+		return nil
+	}
+	s := &summary{pkg: pkg.Path(), unit: e.cp.t.unit, imports: map[string]bool{}}
+	for _, imp := range pkg.Imports() {
+		s.imports[imp.Path()] = true
+	}
+	for _, tn := range interfacesOf(pkg) {
+		iface := tn.Type().Underlying().(*types.Interface)
+		isym, ok := e.rs.symbolOf(tn)
+		if !ok {
+			continue
+		}
+		is := ifaceSum{sym: isym.String(), pkg: pkg.Path()}
+		exported := true
+		for i := 0; i < iface.NumMethods(); i++ {
+			im := iface.Method(i)
+			if !im.Exported() {
+				exported = false
+				break
+			}
+			ms, ok := e.rs.symbolOf(im)
+			if !ok {
+				exported = false
+				break
+			}
+			is.methods = append(is.methods, ifaceMethod{name: im.Name(), sig: sigString(im), sym: ms.String()})
+		}
+		if exported && len(is.methods) > 0 {
+			s.ifaces = append(s.ifaces, is)
+		}
+	}
+	scope := pkg.Scope()
+	for _, name := range scope.Names() {
+		tn, ok := scope.Lookup(name).(*types.TypeName)
+		if !ok || tn.IsAlias() {
+			continue
+		}
+		sp, declared := e.declAt[tn]
+		if !declared {
+			continue
+		}
+		named, _ := tn.Type().(*types.Named)
+		if named == nil || named.TypeParams().Len() > 0 {
+			continue
+		}
+		if _, isIface := named.Underlying().(*types.Interface); isIface {
+			continue
+		}
+		tsym, ok := e.rs.symbolOf(tn)
+		if !ok {
+			continue
+		}
+		ts := typeSum{sym: tsym.String(), file: e.cp.paths[e.fileAt[tn]], span: sp, methods: map[string]methodSum{}}
+		ms := types.NewMethodSet(types.NewPointer(named))
+		for i := 0; i < ms.Len(); i++ {
+			f, ok := ms.At(i).Obj().(*types.Func)
+			if !ok || !f.Exported() {
+				continue
+			}
+			msym, ok := e.rs.symbolOf(f)
+			if !ok {
+				continue
+			}
+			m := methodSum{sig: sigString(f), sym: msym.String()}
+			if f.Pkg() == pkg {
+				if dsp, ok := e.declAt[f]; ok {
+					m.here, m.file, m.span = true, e.cp.paths[e.fileAt[f]], dsp
+				}
+			}
+			ts.methods[f.Name()] = m
+		}
+		if len(ts.methods) > 0 {
+			s.types = append(s.types, ts)
+		}
+	}
+	return s
+}
+
+// crossRef is an edge crossRelations found, on the file at path.
+type crossRef struct {
+	ref  graph.Ref
+	path string
+}
+
+// crossRelations are, per unit, the implements and overrides edges from its types to interfaces
+// of the other summarized packages it does not import (those it imports are in its fragment).
+func crossRelations(sums []*summary) map[string][]crossRef {
+	var ifaces []ifaceSum
+	for _, s := range sums {
+		ifaces = append(ifaces, s.ifaces...)
+	}
+	if len(ifaces) == 0 {
+		return nil
+	}
+	byFirst := map[string][]int{}
+	for i, it := range ifaces {
+		byFirst[it.methods[0].name] = append(byFirst[it.methods[0].name], i)
+	}
+	out := map[string][]crossRef{}
+	for _, s := range sums {
+		for _, ts := range s.types {
+			for first, idxs := range byFirst {
+				if _, ok := ts.methods[first]; !ok {
+					continue
+				}
+				for _, i := range idxs {
+					it := ifaces[i]
+					if it.pkg == s.pkg || s.imports[it.pkg] {
+						continue
+					}
+					ok := true
+					for _, im := range it.methods {
+						if m, has := ts.methods[im.name]; !has || m.sig != im.sig {
+							ok = false
+							break
+						}
+					}
+					if !ok {
+						continue
+					}
+					out[s.unit] = append(out[s.unit], crossRef{graph.Ref{From: ts.sym, To: it.sym, Rel: graph.RelImplements, Span: ts.span}, ts.file})
+					for _, im := range it.methods {
+						if m := ts.methods[im.name]; m.here {
+							out[s.unit] = append(out[s.unit], crossRef{graph.Ref{From: m.sym, To: im.sym, Rel: graph.RelOverrides, Span: m.span}, m.file})
+						}
+					}
+				}
+			}
+		}
+	}
+	return out
+}
+
+// ---- helpers shared with the Go pack ----
+
+// ModuleOf is the module directory holding the package directory pkg: the nearest directory at
+// or above it, up to and including the member directory dir, with a go.mod (the member itself
+// when none is nearer). ok is false outside dir (mod "") and for directories the go command
+// ignores (testdata outside a nested module, names starting with "_" or "."; mod is then the
+// module around them). hasMod memoizes go.mod lookups.
+func ModuleOf(dir, pkg string, hasMod map[string]bool) (string, bool) {
+	rel, err := filepath.Rel(dir, pkg)
+	if err != nil || rel == ".." || strings.HasPrefix(filepath.ToSlash(rel), "../") {
+		return "", false
+	}
+	if rel == "." {
+		return dir, true
+	}
+	parts := strings.Split(filepath.ToSlash(rel), "/")
+	mod := dir
+	ignored := false
+	for i := range parts {
+		sub := filepath.Join(dir, filepath.Join(parts[:i+1]...))
+		has, ok := hasMod[sub]
+		if !ok {
+			_, err := os.Stat(filepath.Join(sub, "go.mod"))
+			has = err == nil
+			hasMod[sub] = has
+		}
+		if has {
+			mod, ignored = sub, false // a nested module starts afresh
+			continue
+		}
+		if parts[i] == "testdata" || strings.HasPrefix(parts[i], "_") || strings.HasPrefix(parts[i], ".") {
+			ignored = true
+		}
+	}
+	return mod, !ignored
+}
+
+// NeverBuilt is the exact-tier fragment of Go files the go command never builds (under testdata
+// outside a nested module, or a directory starting with "_" or "."): the files with their
+// digests and no facts. It is the toolchain's statement that no use can be in them, so an answer
+// may count them as read; their syntactic facts (declarations included) stay in the graph, since
+// an exact fragment without facts supersedes nothing. nil when there are none.
+func NeverBuilt(root string, files []string) *graph.Fragment {
+	if len(files) == 0 {
+		return nil
+	}
+	files = slices.Clone(files)
+	slices.Sort(files)
+	f := &graph.Fragment{Unit: "go:never-built", Tier: graph.Exact, Extractor: Name, Version: Version}
+	for _, p := range files {
+		b, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(p)))
+		if err != nil {
+			continue
+		}
+		f.Files = append(f.Files, graph.File{Path: p, Digest: graph.Digest(b), Kind: "code"})
+	}
+	if len(f.Files) == 0 {
+		return nil
+	}
+	return f
+}
+
+// packagePatterns are the "./dir" patterns of the packages holding files, relative to mod.
+func packagePatterns(mod, root string, files map[string]bool) []string {
+	set := map[string]bool{}
+	for f := range files {
+		rel, err := filepath.Rel(mod, filepath.Join(root, filepath.FromSlash(filepath.Dir(f))))
+		if err != nil {
+			continue
+		}
+		set["./"+filepath.ToSlash(rel)] = true
+	}
+	out := make([]string, 0, len(set))
+	for d := range set {
+		out = append(out, d)
+	}
+	slices.Sort(out)
+	return out
+}
+
+// knownConstraint are build-constraint words a tags pass does not set: platforms (other passes
+// cover them), cgo and the go version tags.
+var knownConstraint = map[string]bool{"cgo": true, "unix": true, "ignore": true, "gc": true, "gccgo": true,
+	"linux": true, "darwin": true, "windows": true, "freebsd": true, "netbsd": true, "openbsd": true, "dragonfly": true,
+	"solaris": true, "illumos": true, "aix": true, "android": true, "ios": true, "plan9": true, "js": true, "wasip1": true,
+	"amd64": true, "arm64": true, "386": true, "arm": true, "wasm": true, "riscv64": true, "ppc64le": true, "s390x": true}
+
+// BuildTags are the custom tags (race, integration, …) named by the //go:build lines of files.
+func BuildTags(root string, files map[string]bool) []string {
+	set := map[string]bool{}
+	for f := range files {
+		b, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(f)))
+		if err != nil {
+			continue
+		}
+		for _, line := range strings.Split(string(b), "\n") {
+			line = strings.TrimSpace(line)
+			if line != "" && !strings.HasPrefix(line, "//") {
+				break // constraints come before the package clause
+			}
+			expr, ok := strings.CutPrefix(line, "//go:build ")
+			if !ok {
+				continue
+			}
+			for _, w := range strings.FieldsFunc(expr, func(r rune) bool { return strings.ContainsRune(" !&|()", r) }) {
+				if !knownConstraint[w] && !strings.HasPrefix(w, "go1.") {
+					set[w] = true
+				}
+			}
+		}
+	}
+	out := make([]string, 0, len(set))
+	for t := range set {
+		out = append(out, t)
+	}
+	slices.Sort(out)
+	return out
+}
+
+func relSlash(root, p string) string {
+	if r, err := filepath.Rel(root, p); err == nil {
+		return filepath.ToSlash(r)
+	}
+	return p
+}
+
+// Restrict keeps only the facts of f on files in keep, renumbering file indices; nil when no
+// file is kept.
+func Restrict(f *graph.Fragment, keep map[string]bool) *graph.Fragment {
+	idx := map[int]int{}
+	g := &graph.Fragment{Unit: f.Unit, Tier: f.Tier, Extractor: f.Extractor, Version: f.Version}
+	for i, file := range f.Files {
+		if keep[file.Path] {
+			idx[i] = len(g.Files)
+			g.Files = append(g.Files, file)
+		}
+	}
+	if len(g.Files) == 0 {
+		return nil
+	}
+	if len(g.Files) == len(f.Files) {
+		return f
+	}
+	for _, d := range f.Decls {
+		if j, ok := idx[d.File]; ok {
+			d.File = j
+			g.Decls = append(g.Decls, d)
+		}
+	}
+	for _, r := range f.Refs {
+		if j, ok := idx[r.File]; ok {
+			r.File = j
+			g.Refs = append(g.Refs, r)
+		}
+	}
+	for _, mn := range f.Mentions {
+		if j, ok := idx[mn.File]; ok {
+			mn.File = j
+			g.Mentions = append(g.Mentions, mn)
+		}
+	}
+	for _, a := range f.Anchors {
+		if j, ok := idx[a.File]; ok {
+			a.File = j
+			g.Anchors = append(g.Anchors, a)
+		}
+	}
+	return g
+}
+
+// listFailure is the error of a go list that read nothing: the errors of root packages that have
+// no files; nil when there are none.
+func listFailure(roots []*packages.Package) error {
+	var msgs []string
+	for _, p := range roots {
+		if len(p.GoFiles)+len(p.CompiledGoFiles) > 0 {
+			continue
+		}
+		for _, e := range p.Errors {
+			if !slices.Contains(msgs, e.Msg) {
+				msgs = append(msgs, e.Msg)
+			}
+		}
+	}
+	if len(msgs) == 0 {
+		return nil
+	}
+	return fmt.Errorf("go list: %s", strings.Join(msgs, "; "))
+}

@@ -1,0 +1,19 @@
+{"job":12,"seq":1,"type":"job-queued","origin":"m1","reason":"memory","ahead":0,"waitedMs":0}
+{"job":12,"seq":2,"type":"job-started","origin":"m1","verb":"test","dir":"/contract/ws","buildNumber":1}
+{"job":12,"seq":3,"t":3,"type":"plan","weight":10,"members":[{"member":".","name":"calc","packs":["go"],"weight":10,"steps":[{"step":"build","kind":"go:build","stage":"compile"},{"step":"test","kind":"go:test","stage":"test"}]}]}
+{"job":12,"seq":4,"t":3,"type":"member-started","member":"."}
+{"job":12,"seq":5,"t":4,"type":"step-finished","member":".","step":"build","status":"cached","durationMs":1,"label":"cache hit 1a2b3c4d"}
+{"job":12,"seq":6,"t":5,"type":"step-started","member":".","step":"test","kind":"go:test","ticks":6}
+{"job":12,"seq":7,"t":40,"type":"test-case","member":".","step":"test","result":{"test":{"container":["example.com/calc"],"case":"TestAdd"},"outcome":"passed","durationMs":12}}
+{"job":12,"seq":8,"t":60,"type":"test-case","member":".","step":"test","result":{"test":{"container":["example.com/calc"],"case":"TestSub"},"outcome":"failed","durationMs":8,"message":"got 1 want 0","attempt":1}}
+{"job":12,"seq":9,"t":70,"type":"test-case","member":".","step":"test","result":{"test":{"container":["example.com/calc"],"case":"TestSub"},"outcome":"passed","durationMs":7,"attempt":2}}
+{"job":12,"seq":10,"t":80,"type":"output","member":".","step":"test","stream":"stdout","line":"=== RUN   TestDiv"}
+{"job":12,"seq":11,"t":90,"type":"test-case","member":".","step":"test","result":{"test":{"container":["example.com/calc","TestDiv"],"case":"by_zero"},"outcome":"failed","durationMs":3,"message":"division by zero: got 0, want panic","location":{"file":"/contract/ws/calc_test.go","line":41},"stack":"calc_test.go:41: division by zero: got 0, want panic"}}
+{"job":12,"seq":12,"t":91,"type":"diagnostic","member":".","step":"test","diagnostic":{"severity":"error","message":"division by zero: got 0, want panic","code":"test-failure","test":{"container":["example.com/calc","TestDiv"],"case":"by_zero"},"location":{"file":"/contract/ws/calc_test.go","line":41}}}
+{"job":12,"seq":13,"t":95,"type":"test-case","member":".","step":"test","result":{"test":{"container":["example.com/calc"],"case":"TestPending"},"outcome":"skipped"}}
+{"job":12,"seq":14,"t":1600,"type":"test-case","member":".","step":"test","result":{"test":{"container":["example.com/calc"],"case":"TestSlow"},"outcome":"passed","durationMs":1500}}
+{"job":12,"seq":15,"t":1601,"type":"test-container","member":".","step":"test","result":{"container":["example.com/calc"],"tests":5,"failed":1,"skipped":1,"durationMs":1530,"tier":"fast","slow":[{"case":"TestSlow","durationMs":1500}]}}
+{"job":12,"seq":16,"t":1602,"type":"test-container","member":".","step":"test","result":{"container":["example.com/calc/internal"],"tests":3,"failed":0,"skipped":0,"durationMs":40,"tier":"fast","replayedFrom":1767225000000}}
+{"job":12,"seq":17,"t":1610,"type":"step-finished","member":".","step":"test","status":"failed","durationMs":1605}
+{"job":12,"seq":18,"t":1611,"type":"member-finished","member":".","status":"failed","durationMs":1608}
+{"job":12,"seq":19,"t":1620,"type":"job-finished","outcome":{"job":12,"status":"failed","buildNumber":1,"durationMs":1620,"errors":1}}

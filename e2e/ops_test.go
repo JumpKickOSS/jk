@@ -1,0 +1,481 @@
+package e2e
+
+import (
+	"encoding/json"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+// TestHousekeepingVerbs drives the verbs around a build through the real jk and jkd on a Go
+// workspace of two members: explain says why steps ran (a first run, then the input an edit
+// moved), clean removes the output tree and the next build restores it from the cache, the cache
+// and storage tables, a prune, jobs and cancel with nothing running, selective over a changed
+// file, and a nuke that stops the daemon and empties the caches.
+func TestHousekeepingVerbs(t *testing.T) {
+	e := newEnv(t)
+	dir := fixture(t, "duo")
+	if r := e.jk(dir, "build"); r.code != 0 {
+		t.Fatalf("build: %s", r)
+	}
+	r := e.jk(dir, "explain")
+	if r.code != 0 || !strings.Contains(r.stdout, "first run") {
+		t.Fatalf("explain after the first build: %s", r)
+	}
+
+	// An edit to lib moves lib's inputs: explain names the file.
+	lib := filepath.Join(dir, "lib", "lib.go")
+	src, _ := os.ReadFile(lib)
+	write(t, lib, strings.Replace(string(src), "returns a greeting.", "returns a greeting (edited).", 1))
+	if r := e.jk(dir, "build"); r.code != 0 {
+		t.Fatalf("build after the edit: %s", r)
+	}
+	r = e.jk(dir, "-O", "jsonl", "explain")
+	if r.code != 0 {
+		t.Fatalf("explain -O jsonl: %s", r)
+	}
+	moved := false
+	for _, ev := range events(t, r.stdout) {
+		if ev["type"] != "explain-step" || ev["member"] != "lib" {
+			continue
+		}
+		if !strings.Contains(ev["reason"].(string), "key changed since run 1") {
+			t.Errorf("lib step %v: reason %q", ev["step"], ev["reason"])
+		}
+		b, _ := json.Marshal(ev["changes"])
+		if strings.Contains(string(b), "lib.go") {
+			moved = true
+		}
+	}
+	if !moved {
+		t.Fatalf("explain names no change to lib.go:\n%s", r.stdout)
+	}
+	if r := e.jk(dir, "explain", "-A", "1"); r.code != 0 || !strings.Contains(r.stdout, "Run 1 (build)") {
+		t.Fatalf("explain -A 1: %s", r)
+	}
+
+	// clean: the output tree goes, the caches stay, and the next build restores from them.
+	target := filepath.Join(dir, "target")
+	if !dirExists(target) {
+		t.Fatalf("no output tree at %s", target)
+	}
+	if r := e.jk(dir, "clean", "--dry-run"); r.code != 0 || !strings.Contains(r.stdout, "Would remove") || !dirExists(target) {
+		t.Fatalf("clean --dry-run: %s", r)
+	}
+	if r := e.jk(dir, "clean", "-m", "app"); r.code != 0 || dirExists(filepath.Join(target, "app")) || !dirExists(filepath.Join(target, "lib")) {
+		t.Fatalf("clean -m app: %s", r)
+	}
+	if r := e.jk(dir, "clean"); r.code != 0 || dirExists(target) {
+		t.Fatalf("clean: %s", r)
+	}
+	r = e.jk(dir, "-O", "jsonl", "build")
+	if r.code != 0 {
+		t.Fatalf("build after clean: %s", r)
+	}
+	for step, st := range stepStatuses(t, r.stdout) {
+		// go test's results are the go command's cache, never jk's: the step runs every time.
+		if st != "cached" && !strings.Contains(step, "go:test") {
+			t.Errorf("after clean, step %s was %s, want cached (restored)", step, st)
+		}
+	}
+
+	// The cache and the home.
+	r = e.jk(dir, "-O", "jsonl", "cache", "usage")
+	if r.code != 0 || !strings.Contains(r.stdout, `"name":"cache/cas"`) || !strings.Contains(r.stdout, `"name":"cache/actions"`) {
+		t.Fatalf("cache usage: %s", r)
+	}
+	if r := e.jk(dir, "storage"); r.code != 0 || !strings.Contains(r.stdout, "journal") {
+		t.Fatalf("storage: %s", r)
+	}
+	if r := e.jk(dir, "cache", "dir"); r.code != 0 || strings.TrimSpace(r.stdout) != filepath.Join(e.home, "cache") {
+		t.Fatalf("cache dir: %s", r)
+	}
+	if r := e.jk(dir, "cache", "clean"); r.code != 0 || !strings.Contains(r.stdout, "Finished cleaning the cache") {
+		t.Fatalf("cache clean: %s", r)
+	}
+	// A pruned cache still serves the build: nothing it holds was unused long enough to go.
+	r = e.jk(dir, "-O", "jsonl", "build")
+	if r.code != 0 {
+		t.Fatalf("build after cache clean: %s", r)
+	}
+	for step, st := range stepStatuses(t, r.stdout) {
+		if st != "cached" && !strings.Contains(step, "go:test") {
+			t.Errorf("after cache clean, step %s was %s, want cached", step, st)
+		}
+	}
+	if r := e.jk(dir, "explain"); r.code != 0 || !strings.Contains(r.stdout, "stores no record in jk's cache") {
+		t.Fatalf("explain of the go test step: %s", r)
+	}
+
+	// jobs and cancel with nothing running.
+	if r := e.jk(dir, "jobs"); r.code != 0 || !strings.Contains(r.stdout, "No job is running") || !strings.Contains(r.stdout, "Recent runs") {
+		t.Fatalf("jobs: %s", r)
+	}
+	if r := e.jk(dir, "cancel"); r.code != 0 || !strings.Contains(r.stdout, "Nothing to cancel") {
+		t.Fatalf("cancel: %s", r)
+	}
+	if r := e.jk(dir, "cancel", "x"); r.code != 64 {
+		t.Fatalf("cancel x: want a usage error: %s", r)
+	}
+
+	// selective: a change in lib reaches lib and app; one in app only app.
+	r = e.jk(dir, "selective", "resolve", "--files", "lib/lib.go")
+	if r.code != 0 || !strings.Contains(r.stdout, "lib\n") || !strings.Contains(r.stdout, "app  (through lib)") {
+		t.Fatalf("selective resolve lib: %s", r)
+	}
+	r = e.jk(dir, "selective", "resolve", "--files", "app/main.go")
+	if r.code != 0 || strings.TrimSpace(r.stdout) != "app" {
+		t.Fatalf("selective resolve app: %s", r)
+	}
+	r = e.jk(dir, "selective", "resolve", "--files", "jk.toml")
+	if r.code != 0 || !strings.Contains(r.stdout, "lib") || !strings.Contains(r.stdout, "app") {
+		t.Fatalf("selective resolve jk.toml: %s", r)
+	}
+	if _, err := exec.LookPath("git"); err == nil {
+		git := func(args ...string) {
+			t.Helper()
+			cmd := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"}, args...)...)
+			cmd.Dir = dir
+			cmd.Env = append(os.Environ(), "HOME="+e.user, "GIT_CONFIG_NOSYSTEM=1")
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("git %v: %v\n%s", args, err, out)
+			}
+		}
+		write(t, filepath.Join(dir, ".gitignore"), "target/\n")
+		git("init", "-q", "-b", "main")
+		git("add", ".")
+		git("commit", "-q", "-m", "base")
+		write(t, filepath.Join(dir, "app", "main.go"), strings.Replace(readFile(t, filepath.Join(dir, "app", "main.go")), "package main", "// edited\npackage main", 1))
+		r = e.jk(dir, "-O", "jsonl", "selective", "resolve", "--since", "main")
+		if r.code != 0 || !strings.Contains(r.stdout, `"files":["app/main.go"]`) || strings.Contains(r.stdout, `"member":"lib"`) {
+			t.Fatalf("selective --since main: %s", r)
+		}
+		r = e.jk(dir, "selective", "run", "build", "--since", "main")
+		if r.code != 0 {
+			t.Fatalf("selective run build: %s", r)
+		}
+	}
+
+	// stats, tasks and inspect over the runs so far.
+	r = e.jk(dir, "stats")
+	if r.code != 0 || !strings.Contains(r.stdout, "Steps served from the cache") || !strings.Contains(r.stdout, "Build time avoided") {
+		t.Fatalf("stats: %s", r)
+	}
+	r = e.jk(dir, "-O", "jsonl", "stats", "--since", "all")
+	if r.code != 0 || !strings.Contains(r.stdout, `"type":"stats"`) || strings.Contains(r.stdout, `"cachedSteps":0,`) {
+		t.Fatalf("stats -O jsonl: %s", r)
+	}
+	if r := e.jk(dir, "stats", "--since", "yesterday"); r.code != 64 {
+		t.Fatalf("stats --since yesterday: want a usage error: %s", r)
+	}
+	if r := e.jk(dir, "tasks"); r.code != 0 || !strings.Contains(r.stdout, "go:build") || !strings.Contains(r.stdout, "lib") {
+		t.Fatalf("tasks: %s", r)
+	}
+	if r := e.jk(dir, "inspect", "go:vet", "-m", "lib"); r.code != 0 || !strings.Contains(r.stdout, "Why") || !strings.Contains(r.stdout, "cache hit") {
+		t.Fatalf("inspect: %s", r)
+	}
+
+	// nuke: refused without -y off a terminal; with it, the daemon stops and the caches go.
+	if r := e.jk(dir, "cache", "nuke"); r.code == 0 {
+		t.Fatalf("cache nuke without -y: %s", r)
+	}
+	if r := e.jk(dir, "cache", "nuke", "-y"); r.code != 0 || !strings.Contains(r.stdout, "Nuked") || dirExists(filepath.Join(e.home, "cache", "cas")) {
+		t.Fatalf("cache nuke -y: %s", r)
+	}
+	r = e.jk(dir, "-O", "jsonl", "build")
+	if r.code != 0 {
+		t.Fatalf("build after nuke: %s", r)
+	}
+	ran := false
+	for _, st := range stepStatuses(t, r.stdout) {
+		ran = ran || st == "succeeded"
+	}
+	if !ran {
+		t.Fatalf("a build after the nuke ran nothing:\n%s", r)
+	}
+}
+
+func readFile(t *testing.T, p string) string {
+	t.Helper()
+	b, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// TestJavaToolchainVerbs drives jk toolchain through the Java pack's kind, spelled as the earlier
+// client did (jk jdk …): list, home, pin into the lock (an exact pin binds: one naming a JDK that
+// does not exist fails the build), remove the pin, verify.
+func TestJavaToolchainVerbs(t *testing.T) {
+	e := javaEnv(t)
+	dir := fixture(t, "javaapp")
+	if r := firstJavaBuild(t, e, dir, "build", "-S"); r.code != 0 {
+		t.Fatalf("first build: %s", r)
+	}
+	r := e.jk(dir, "jdk")
+	if r.code != 0 || !strings.Contains(r.stdout, "jdk:") {
+		t.Fatalf("jk jdk: %s", r)
+	}
+	r = e.jk(dir, "-O", "jsonl", "toolchain", "list", "jdk")
+	if r.code != 0 {
+		t.Fatalf("toolchain list jdk: %s", r)
+	}
+	var version string
+	for _, ev := range events(t, r.stdout) {
+		if ev["type"] == "toolchain" && version == "" {
+			version, _ = ev["version"].(string)
+		}
+	}
+	if version == "" {
+		t.Fatalf("no JDK listed:\n%s", r.stdout)
+	}
+	if r := e.jk(dir, "jdk", "home", version); r.code != 0 || !dirExists(strings.TrimSpace(r.stdout)) {
+		t.Fatalf("jk jdk home %s: %s", version, r)
+	}
+	if r := e.jk(dir, "jdk", "pin", version, "--exact"); r.code != 0 {
+		t.Fatalf("jk jdk pin: %s", r)
+	}
+	lockFile := filepath.Join(dir, "jk-lock.toml")
+	lock := readFile(t, lockFile)
+	if !strings.Contains(lock, "[[toolchain]]\nkind = \"jdk\"\nexact = true") {
+		t.Fatalf("the lock has no exact jdk pin:\n%s", lock)
+	}
+	if r := e.jk(dir, "build", "-S"); r.code != 0 {
+		t.Fatalf("build with the pin: %s", r)
+	}
+	// The lock's pin binds: one naming a JDK nobody has fails the build.
+	bogus := strings.Replace(lock, "toolchain = \"toolchain:jdk:", "toolchain = \"toolchain:jdk:nobody-", 1)
+	write(t, lockFile, bogus)
+	if r := e.jk(dir, "build", "-S"); r.code == 0 || !strings.Contains(r.stdout+r.stderr, "nobody-") {
+		t.Fatalf("a build pinned to a missing JDK: %s", r)
+	}
+	if r := e.jk(dir, "jdk", "pin", "--remove"); r.code != 0 || strings.Contains(readFile(t, lockFile), "[[toolchain]]") {
+		t.Fatalf("jk jdk pin --remove: %s\n%s", r, readFile(t, lockFile))
+	}
+	if r := e.jk(dir, "build", "-S"); r.code != 0 {
+		t.Fatalf("build after the pin went: %s", r)
+	}
+	if r := e.jk(dir, "jdk", "verify"); r.code != 0 {
+		t.Fatalf("jk jdk verify: %s", r)
+	}
+	if r := e.jk(dir, "jdk", "uninstall", version); r.code == 0 || !strings.Contains(r.stdout+r.stderr, "only installs jk made") {
+		t.Fatalf("uninstalling a JDK jk did not install: %s", r)
+	}
+}
+
+// TestMCPHousekeepingTools calls the housekeeping tools over MCP on a Go workspace: run starts the
+// app and waits for the port it logs (READY), logs tails it, stop ends it; explain, disk (a
+// preview, then a prune), affected_tests over an uncommitted edit, doctor and machine.
+func TestMCPHousekeepingTools(t *testing.T) {
+	e := newEnv(t)
+	dir := fixture(t, "duo")
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := ln.Addr().(*net.TCPAddr).Port
+	ln.Close()
+	write(t, filepath.Join(dir, "app", "main.go"), `// Command app greets over HTTP.
+package main
+
+import (
+	"fmt"
+	"net/http"
+
+	"example.com/lib"
+)
+
+func main() {
+	http.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprintln(w, lib.Greet("web")) })
+	fmt.Println("listening on 127.0.0.1:`+strconv.Itoa(port)+`")
+	_ = http.ListenAndServe("127.0.0.1:`+strconv.Itoa(port)+`", nil)
+}
+`)
+	c := e.mcp(dir)
+	c.call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{},
+		"clientInfo": map[string]any{"name": "e2e", "version": "1"}})
+	c.notify("notifications/initialized")
+
+	text, isErr := c.tool("run", map[string]any{"action": "start", "timeout_s": 120})
+	if isErr || !strings.HasPrefix(text, "READY") || !strings.Contains(text, "port "+strconv.Itoa(port)) {
+		t.Fatalf("run start: %q (isError %v)\n%s", text, isErr, c.stderrText())
+	}
+	resp, err := http.Get("http://127.0.0.1:" + strconv.Itoa(port) + "/")
+	if err != nil {
+		t.Fatalf("the app does not answer: %v", err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if !strings.Contains(string(body), "hello, web") {
+		t.Fatalf("the app answered %q", body)
+	}
+	if text, _ := c.tool("run", map[string]any{"action": "logs", "request": "listening"}); !strings.Contains(text, "listening on") {
+		t.Fatalf("run logs: %q", text)
+	}
+	if text, _ := c.tool("run", map[string]any{"action": "stop"}); !strings.HasPrefix(text, "stopped") {
+		t.Fatalf("run stop: %q", text)
+	}
+	if _, err := http.Get("http://127.0.0.1:" + strconv.Itoa(port) + "/"); err == nil {
+		t.Fatalf("the app still answers after stop")
+	}
+
+	if text, isErr := c.tool("explain", map[string]any{}); isErr || !strings.Contains(text, "first run") {
+		t.Fatalf("explain: %q", text)
+	}
+	if text, isErr := c.tool("disk", map[string]any{"action": "usage"}); isErr || !strings.Contains(text, "cache/cas") {
+		t.Fatalf("disk usage: %q", text)
+	}
+	if text, isErr := c.tool("disk", map[string]any{"action": "clean"}); isErr || !strings.Contains(text, "confirm=true") {
+		t.Fatalf("disk clean preview: %q", text)
+	}
+	if text, isErr := c.tool("disk", map[string]any{"action": "clean", "confirm": true}); isErr || !strings.Contains(text, "evicted") {
+		t.Fatalf("disk clean: %q", text)
+	}
+	text, isErr = c.tool("doctor", map[string]any{})
+	if isErr || !strings.Contains(text, "toolchain go") || !strings.Contains(text, "project") {
+		t.Fatalf("doctor: %q", text)
+	}
+	if text, isErr := c.tool("machine", map[string]any{}); isErr || !strings.Contains(text, runtime.GOARCH) {
+		t.Fatalf("machine: %q", text)
+	}
+	if _, err := exec.LookPath("git"); err == nil {
+		git := func(args ...string) {
+			t.Helper()
+			cmd := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"}, args...)...)
+			cmd.Dir = dir
+			cmd.Env = append(os.Environ(), "HOME="+e.user, "GIT_CONFIG_NOSYSTEM=1")
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("git %v: %v\n%s", args, err, out)
+			}
+		}
+		write(t, filepath.Join(dir, ".gitignore"), "target/\n")
+		git("init", "-q", "-b", "main")
+		git("add", ".")
+		git("commit", "-q", "-m", "base")
+		lib := filepath.Join(dir, "lib", "lib.go")
+		write(t, lib, strings.Replace(readFile(t, lib), "returns a greeting.", "returns a greeting (edited).", 1))
+		text, isErr = c.tool("affected_tests", map[string]any{})
+		if isErr || !strings.Contains(text, "lib") {
+			t.Fatalf("affected_tests: %q", text)
+		}
+		t.Logf("affected_tests: %s", text)
+	}
+}
+
+// TestShellHook evaluates jk's shell hook in a real bash on a Java project: in the project the
+// JDK its member asks for is JAVA_HOME and first on PATH; out of it both are as they were. With no
+// daemon running the hook starts none.
+func TestShellHook(t *testing.T) {
+	if _, err := exec.LookPath("bash"); err != nil || runtime.GOOS == "windows" {
+		t.Skip("no bash (on Windows: TestShellHookPowerShell)")
+	}
+	e := javaEnv(t)
+	dir := fixture(t, "javaapp")
+	if r := firstJavaBuild(t, e, dir, "build", "-S"); r.code != 0 {
+		t.Fatalf("build: %s", r)
+	}
+	jk := filepath.Join(bin, exe("jk"))
+	script := `export PATH="` + filepath.Join(e.home, "bin") + `:$PATH"
+p0="$PATH"
+eval "$('` + jk + `' activate bash)"
+echo "in=$JAVA_HOME"
+echo "path=${PATH%%:*}"
+cd /
+_jk_hook
+echo "out=${JAVA_HOME:-none}"
+[ "$PATH" = "$p0" ] || echo "path changed: $PATH"
+`
+	r := e.run(dir, []string{"JAVA_HOME="}, "bash", "--noprofile", "--norc", "-c", script)
+	if r.code != 0 {
+		t.Fatalf("bash: %s", r)
+	}
+	var in, out, path string
+	for _, l := range strings.Split(r.stdout, "\n") {
+		switch {
+		case strings.HasPrefix(l, "in="):
+			in = strings.TrimPrefix(l, "in=")
+		case strings.HasPrefix(l, "out="):
+			out = strings.TrimPrefix(l, "out=")
+		case strings.HasPrefix(l, "path="):
+			path = strings.TrimPrefix(l, "path=")
+		}
+	}
+	if in == "" || !dirExists(in) || path != filepath.Join(in, "bin") {
+		t.Fatalf("in the project JAVA_HOME=%q, PATH starts %q:\n%s", in, path, r)
+	}
+	if out != "none" || strings.Contains(r.stdout, "path changed") {
+		t.Fatalf("out of the project JAVA_HOME=%q:\n%s", out, r)
+	}
+	e.stopDaemon()
+	r = e.run(dir, nil, jk, "hook-env", "-s", "bash")
+	if r.code != 0 || r.stdout != "" {
+		t.Fatalf("hook-env with no daemon: %s", r)
+	}
+	if st := e.run(dir, nil, jk, "-O", "jsonl", "status"); !strings.Contains(st.stdout, `"running":false`) {
+		t.Fatalf("the hook started a daemon: %s", st)
+	}
+}
+
+// TestShellHookPowerShell is TestShellHook in PowerShell (pwsh, else Windows PowerShell 5.1):
+// jk activate pwsh's prompt hook puts the member's JDK on JAVA_HOME and first on PATH in the
+// project, and takes both away out of it.
+func TestShellHookPowerShell(t *testing.T) {
+	ps, err := exec.LookPath("pwsh")
+	if err != nil {
+		if ps, err = exec.LookPath("powershell"); err != nil {
+			t.Skip("no PowerShell")
+		}
+	}
+	e := javaEnv(t)
+	if r := e.run(t.TempDir(), nil, ps, "-NoProfile", "-NonInteractive", "-Command", "exit 0"); r.code != 0 {
+		t.Skipf("%s does not start in a private environment (a .NET tool shim wants DOTNET_ROOT): %s", ps, r)
+	}
+	dir := fixture(t, "javaapp")
+	if r := firstJavaBuild(t, e, dir, "build", "-S"); r.code != 0 {
+		t.Fatalf("build: %s", r)
+	}
+	jk := filepath.Join(bin, exe("jk"))
+	sep := string(os.PathListSeparator)
+	script := `$ErrorActionPreference = 'Stop'
+$Env:PATH = '` + filepath.Join(e.home, "bin") + sep + `' + $Env:PATH
+$p0 = $Env:PATH
+function global:prompt { 'PS> ' }
+(& '` + jk + `' activate pwsh) -join "` + "`n" + `" | Invoke-Expression
+prompt | Out-Null
+"in=$Env:JAVA_HOME"
+"path=$(($Env:PATH -split '` + sep + `')[0])"
+Set-Location ([IO.Path]::GetPathRoot((Get-Location).Path))
+prompt | Out-Null
+"out=$(if ($Env:JAVA_HOME) { $Env:JAVA_HOME } else { 'none' })"
+if ($Env:PATH -ne $p0) { "path changed: $Env:PATH" }
+`
+	r := e.run(dir, []string{"JAVA_HOME="}, ps, "-NoProfile", "-NonInteractive", "-Command", script)
+	if r.code != 0 {
+		t.Fatalf("PowerShell: %s", r)
+	}
+	var in, out, path string
+	for _, l := range strings.Split(strings.ReplaceAll(r.stdout, "\r", ""), "\n") {
+		switch {
+		case strings.HasPrefix(l, "in="):
+			in = strings.TrimPrefix(l, "in=")
+		case strings.HasPrefix(l, "out="):
+			out = strings.TrimPrefix(l, "out=")
+		case strings.HasPrefix(l, "path="):
+			path = strings.TrimPrefix(l, "path=")
+		}
+	}
+	if in == "" || !dirExists(in) || path != filepath.Join(in, "bin") {
+		t.Fatalf("in the project JAVA_HOME=%q, PATH starts %q:\n%s", in, path, r)
+	}
+	if out != "none" || strings.Contains(r.stdout, "path changed") {
+		t.Fatalf("out of the project JAVA_HOME=%q:\n%s", out, r)
+	}
+}

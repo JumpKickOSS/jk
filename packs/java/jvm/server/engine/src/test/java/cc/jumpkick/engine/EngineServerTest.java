@@ -1,0 +1,187 @@
+// SPDX-License-Identifier: Apache-2.0
+package cc.jumpkick.engine;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import cc.jumpkick.config.JkEngineConfig;
+import cc.jumpkick.jsonl.Jsonl;
+import cc.jumpkick.wire.EngineHandshake;
+import cc.jumpkick.wire.EnginePaths;
+import cc.jumpkick.wire.EngineTransport;
+import cc.jumpkick.wire.protocol.AuthFrame;
+import cc.jumpkick.wire.protocol.AuthProofFrame;
+import cc.jumpkick.wire.protocol.EngineProtocol;
+import cc.jumpkick.wire.protocol.ProtoLifecycle;
+import java.io.BufferedReader;
+import java.io.BufferedWriter;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.OutputStreamWriter;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.nio.channels.Channels;
+import java.nio.channels.SocketChannel;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+
+/**
+ * The engine's socket lifecycle: hello/ping/status, the election, shutdown, the loopback-TCP
+ * transport, a stale socket file, and the metrics stream. A real-socket contract test — the
+ * fixture lives in {@link EngineServerHarness}.
+ */
+@Tag("integration")
+class EngineServerTest extends EngineServerHarness {
+
+    @Test
+    void serves_hello_ping_and_status_over_the_socket() throws Exception {
+        EnginePaths.Paths p = paths(shortTempDir());
+        EngineServer server = new EngineServer(p, JkEngineConfig.DEFAULTS, "9.9.9-test", null);
+        runInBackground(server);
+        waitUntil(Duration.ofSeconds(5), () -> Files.exists(EnginePaths.endpoint(p)));
+
+        try (Client c = new Client(EnginePaths.activeSocket(p))) {
+            String ack = c.send(ProtoLifecycle.hello("9.9.9-test"));
+            assertThat(EngineProtocol.typeOf(ack)).isEqualTo(EngineProtocol.HELLO_ACK);
+            assertThat(Jsonl.str(ack, "version")).isEqualTo("9.9.9-test");
+            assertThat(Jsonl.longValue(ack, "pid", -1))
+                    .isEqualTo(ProcessHandle.current().pid());
+
+            String pong = c.send(ProtoLifecycle.ping());
+            assertThat(EngineProtocol.typeOf(pong)).isEqualTo(EngineProtocol.PONG);
+
+            String status = c.send(ProtoLifecycle.statusRequest());
+            assertThat(EngineProtocol.typeOf(status)).isEqualTo(EngineProtocol.STATUS_ACK);
+            assertThat(Jsonl.intValue(status, "activeRequests", -1)).isEqualTo(1); // this very connection
+            // Memory usage is best-effort, but heap numbers always exist on a live JVM.
+            assertThat(Jsonl.longValue(status, "heapUsedBytes", -1)).isPositive();
+            assertThat(Jsonl.longValue(status, "heapCommittedBytes", -1))
+                    .isGreaterThanOrEqualTo(Jsonl.longValue(status, "heapUsedBytes", -1));
+            long rss = Jsonl.longValue(status, "rssBytes", -99);
+            assertThat(rss == -1 || rss > 0).isTrue(); // -1 only where the OS exposes no RSS
+        }
+        server.close();
+    }
+
+    @Test
+    void a_second_instance_loses_the_election_and_returns_false() throws Exception {
+        EnginePaths.Paths p = paths(shortTempDir());
+        EngineServer first = new EngineServer(p, JkEngineConfig.DEFAULTS, "1.0", null);
+        runInBackground(first);
+        waitUntil(Duration.ofSeconds(5), () -> Files.exists(EnginePaths.endpoint(p)));
+
+        EngineServer second = new EngineServer(p, JkEngineConfig.DEFAULTS, "1.0", null);
+        assertThat(second.run()).isFalse(); // loses the tryLock race immediately, does not block
+
+        first.close();
+    }
+
+    @Test
+    void shutdown_message_stops_the_server() throws Exception {
+        EnginePaths.Paths p = paths(shortTempDir());
+        EngineServer server = new EngineServer(p, JkEngineConfig.DEFAULTS, "1.0", null);
+        Thread serverThread = runInBackground(server);
+        waitUntil(Duration.ofSeconds(5), () -> Files.exists(EnginePaths.endpoint(p)));
+
+        try (Client c = new Client(EnginePaths.activeSocket(p))) {
+            String bye = c.send(ProtoLifecycle.shutdown());
+            assertThat(EngineProtocol.typeOf(bye)).isEqualTo(EngineProtocol.BYE);
+        }
+        serverThread.join(5_000);
+        assertThat(serverThread.isAlive()).isFalse();
+        assertThat(Files.exists(EnginePaths.endpoint(p))).isFalse(); // endpoint retired at exit
+    }
+
+    /**
+     * There's no real Windows box in this test run, but {@link EngineTransport#useLoopbackTcp}
+     * only ever reads {@code os.name} — overriding that system property exercises the exact same
+     * bind/auth/connect code path a real Windows host would take, without needing one.
+     */
+    @Test
+    void loopback_tcp_transport_gates_every_connection_on_the_token() throws Exception {
+        String previousOsName = System.getProperty("os.name");
+        System.setProperty("os.name", "Windows 11");
+        try {
+            EnginePaths.Paths p = paths(shortTempDir());
+            EngineServer server = new EngineServer(p, JkEngineConfig.DEFAULTS, "1.0", null);
+            Thread serverThread = runInBackground(server);
+            waitUntil(Duration.ofSeconds(5), () -> Files.exists(EnginePaths.endpoint(p)));
+
+            Path liveSocket = EnginePaths.activeSocket(p);
+            int port = Integer.parseInt(Files.readString(liveSocket).trim());
+            String token = Files.readString(EnginePaths.tokenFor(liveSocket)).trim();
+            assertThat(token).isNotBlank();
+
+            // A client without the token: the engine proves itself, then refuses the client's
+            // proof with a typed error and dispatches nothing.
+            try (SocketChannel ch = SocketChannel.open(new InetSocketAddress(InetAddress.getLoopbackAddress(), port))) {
+                BufferedWriter w = new BufferedWriter(
+                        new OutputStreamWriter(Channels.newOutputStream(ch), StandardCharsets.UTF_8));
+                BufferedReader r =
+                        new BufferedReader(new InputStreamReader(Channels.newInputStream(ch), StandardCharsets.UTF_8));
+                w.write(new AuthFrame("client-nonce").encode());
+                w.write('\n');
+                w.flush();
+                String ack = r.readLine();
+                assertThat(EngineProtocol.typeOf(ack)).isEqualTo(EngineProtocol.AUTH_ACK);
+                assertThat(ack).doesNotContain(token);
+                w.write(new AuthProofFrame("not-the-real-proof").encode());
+                w.write('\n');
+                w.write(ProtoLifecycle.ping());
+                w.write('\n');
+                w.flush();
+                // Typed refusal, then close: distinguishable from a crash.
+                String refusal = r.readLine();
+                assertThat(EngineProtocol.typeOf(refusal)).isEqualTo(EngineProtocol.ERROR);
+                assertThat(Jsonl.str(refusal, "code")).isEqualTo(EngineProtocol.ERR_AUTH);
+                assertThat(r.readLine()).isNull(); // and nothing was dispatched
+            }
+
+            // The token: the connection behaves exactly like the Unix-domain-socket transport.
+            try (SocketChannel ch = SocketChannel.open(new InetSocketAddress(InetAddress.getLoopbackAddress(), port))) {
+                EngineHandshake.client(ch, token, EngineHandshake.ACK_TIMEOUT_MILLIS);
+                BufferedWriter w = new BufferedWriter(
+                        new OutputStreamWriter(Channels.newOutputStream(ch), StandardCharsets.UTF_8));
+                BufferedReader r =
+                        new BufferedReader(new InputStreamReader(Channels.newInputStream(ch), StandardCharsets.UTF_8));
+                w.write(ProtoLifecycle.ping());
+                w.write('\n');
+                w.flush();
+                assertThat(EngineProtocol.typeOf(r.readLine())).isEqualTo(EngineProtocol.PONG);
+            }
+
+            server.close();
+            serverThread.join(5_000);
+            assertThat(Files.exists(EnginePaths.tokenFor(liveSocket))).isFalse(); // cleaned up on shutdown
+        } finally {
+            if (previousOsName != null) System.setProperty("os.name", previousOsName);
+            else System.clearProperty("os.name");
+        }
+    }
+
+    @Test
+    void a_stale_socket_file_from_a_killed_engine_does_not_block_a_fresh_start() throws Exception {
+        EnginePaths.Paths p = paths(shortTempDir());
+        Files.createDirectories(p.dir());
+        // Simulate a kill -9'd engine's leftovers: a dead generation socket file plus an
+        // endpoint that still names it.
+        EnginePaths.Paths gen1 = EnginePaths.generation(p, 1);
+        Files.createFile(gen1.socket());
+        EnginePaths.writeEndpoint(p, gen1.socket());
+
+        EngineServer server = new EngineServer(p, JkEngineConfig.DEFAULTS, "1.0", null);
+        Thread serverThread = runInBackground(server);
+        waitUntil(Duration.ofSeconds(5), () -> {
+            try (Client c = new Client(EnginePaths.activeSocket(p))) {
+                return EngineProtocol.PONG.equals(EngineProtocol.typeOf(c.send(ProtoLifecycle.ping())));
+            } catch (IOException e) {
+                return false;
+            }
+        });
+        server.close();
+        serverThread.join(5_000);
+    }
+}

@@ -1,0 +1,4774 @@
+{
+  "asyncapi": "3.0.0",
+  "channels": {
+    "client": {
+      "address": null,
+      "title": "Client contract",
+      "description": "jk, jkx, editors and the web UI ↔ jkd: newline-delimited JSON-RPC 2.0 over a Unix socket (loopback TCP with a token on Windows); the same messages over HTTP + SSE.",
+      "messages": {
+        "client.agents_setup.params": {
+          "$ref": "#/components/messages/client.agents_setup.params"
+        },
+        "client.agents_setup.result": {
+          "$ref": "#/components/messages/client.agents_setup.result"
+        },
+        "client.agents_skill.params": {
+          "$ref": "#/components/messages/client.agents_skill.params"
+        },
+        "client.agents_skill.result": {
+          "$ref": "#/components/messages/client.agents_skill.result"
+        },
+        "client.build_affected.params": {
+          "$ref": "#/components/messages/client.build_affected.params"
+        },
+        "client.build_affected.result": {
+          "$ref": "#/components/messages/client.build_affected.result"
+        },
+        "client.build_explain.params": {
+          "$ref": "#/components/messages/client.build_explain.params"
+        },
+        "client.build_explain.result": {
+          "$ref": "#/components/messages/client.build_explain.result"
+        },
+        "client.cancel_rt.params": {
+          "$ref": "#/components/messages/client.cancel_rt.params"
+        },
+        "client.daemon_shutdown.params": {
+          "$ref": "#/components/messages/client.daemon_shutdown.params"
+        },
+        "client.daemon_shutdown.result": {
+          "$ref": "#/components/messages/client.daemon_shutdown.result"
+        },
+        "client.daemon_status.params": {
+          "$ref": "#/components/messages/client.daemon_status.params"
+        },
+        "client.daemon_status.result": {
+          "$ref": "#/components/messages/client.daemon_status.result"
+        },
+        "client.deps_edit.params": {
+          "$ref": "#/components/messages/client.deps_edit.params"
+        },
+        "client.deps_edit.result": {
+          "$ref": "#/components/messages/client.deps_edit.result"
+        },
+        "client.deps_outdated.params": {
+          "$ref": "#/components/messages/client.deps_outdated.params"
+        },
+        "client.deps_outdated.result": {
+          "$ref": "#/components/messages/client.deps_outdated.result"
+        },
+        "client.deps_sync.params": {
+          "$ref": "#/components/messages/client.deps_sync.params"
+        },
+        "client.deps_sync.result": {
+          "$ref": "#/components/messages/client.deps_sync.result"
+        },
+        "client.deps_tree.params": {
+          "$ref": "#/components/messages/client.deps_tree.params"
+        },
+        "client.deps_tree.result": {
+          "$ref": "#/components/messages/client.deps_tree.result"
+        },
+        "client.deps_why.params": {
+          "$ref": "#/components/messages/client.deps_why.params"
+        },
+        "client.deps_why.result": {
+          "$ref": "#/components/messages/client.deps_why.result"
+        },
+        "client.env_ask.params": {
+          "$ref": "#/components/messages/client.env_ask.params"
+        },
+        "client.env_ask.result": {
+          "$ref": "#/components/messages/client.env_ask.result"
+        },
+        "client.graph_find.params": {
+          "$ref": "#/components/messages/client.graph_find.params"
+        },
+        "client.graph_find.result": {
+          "$ref": "#/components/messages/client.graph_find.result"
+        },
+        "client.graph_impact.params": {
+          "$ref": "#/components/messages/client.graph_impact.params"
+        },
+        "client.graph_impact.result": {
+          "$ref": "#/components/messages/client.graph_impact.result"
+        },
+        "client.graph_outline.params": {
+          "$ref": "#/components/messages/client.graph_outline.params"
+        },
+        "client.graph_outline.result": {
+          "$ref": "#/components/messages/client.graph_outline.result"
+        },
+        "client.graph_status.params": {
+          "$ref": "#/components/messages/client.graph_status.params"
+        },
+        "client.graph_status.result": {
+          "$ref": "#/components/messages/client.graph_status.result"
+        },
+        "client.graph_usages.params": {
+          "$ref": "#/components/messages/client.graph_usages.params"
+        },
+        "client.graph_usages.result": {
+          "$ref": "#/components/messages/client.graph_usages.result"
+        },
+        "client.hello.params": {
+          "$ref": "#/components/messages/client.hello.params"
+        },
+        "client.hello.result": {
+          "$ref": "#/components/messages/client.hello.result"
+        },
+        "client.history_details.params": {
+          "$ref": "#/components/messages/client.history_details.params"
+        },
+        "client.history_details.result": {
+          "$ref": "#/components/messages/client.history_details.result"
+        },
+        "client.history_get.params": {
+          "$ref": "#/components/messages/client.history_get.params"
+        },
+        "client.history_get.result": {
+          "$ref": "#/components/messages/client.history_get.result"
+        },
+        "client.history_last.params": {
+          "$ref": "#/components/messages/client.history_last.params"
+        },
+        "client.history_last.result": {
+          "$ref": "#/components/messages/client.history_last.result"
+        },
+        "client.history_list.params": {
+          "$ref": "#/components/messages/client.history_list.params"
+        },
+        "client.history_list.result": {
+          "$ref": "#/components/messages/client.history_list.result"
+        },
+        "client.ide_model.params": {
+          "$ref": "#/components/messages/client.ide_model.params"
+        },
+        "client.ide_model.result": {
+          "$ref": "#/components/messages/client.ide_model.result"
+        },
+        "client.job_attach.params": {
+          "$ref": "#/components/messages/client.job_attach.params"
+        },
+        "client.job_attach.result": {
+          "$ref": "#/components/messages/client.job_attach.result"
+        },
+        "client.job_cancel.params": {
+          "$ref": "#/components/messages/client.job_cancel.params"
+        },
+        "client.job_cancel.result": {
+          "$ref": "#/components/messages/client.job_cancel.result"
+        },
+        "client.job_event.params": {
+          "$ref": "#/components/messages/client.job_event.params"
+        },
+        "client.job_resume.params": {
+          "$ref": "#/components/messages/client.job_resume.params"
+        },
+        "client.job_resume.result": {
+          "$ref": "#/components/messages/client.job_resume.result"
+        },
+        "client.job_submit.params": {
+          "$ref": "#/components/messages/client.job_submit.params"
+        },
+        "client.job_submit.result": {
+          "$ref": "#/components/messages/client.job_submit.result"
+        },
+        "client.job_suspend.params": {
+          "$ref": "#/components/messages/client.job_suspend.params"
+        },
+        "client.job_suspend.result": {
+          "$ref": "#/components/messages/client.job_suspend.result"
+        },
+        "client.ping.params": {
+          "$ref": "#/components/messages/client.ping.params"
+        },
+        "client.ping.result": {
+          "$ref": "#/components/messages/client.ping.result"
+        },
+        "client.project_export.params": {
+          "$ref": "#/components/messages/client.project_export.params"
+        },
+        "client.project_export.result": {
+          "$ref": "#/components/messages/client.project_export.result"
+        },
+        "client.project_import.params": {
+          "$ref": "#/components/messages/client.project_import.params"
+        },
+        "client.project_import.result": {
+          "$ref": "#/components/messages/client.project_import.result"
+        },
+        "client.project_info.params": {
+          "$ref": "#/components/messages/client.project_info.params"
+        },
+        "client.project_info.result": {
+          "$ref": "#/components/messages/client.project_info.result"
+        },
+        "client.project_lint.params": {
+          "$ref": "#/components/messages/client.project_lint.params"
+        },
+        "client.project_lint.result": {
+          "$ref": "#/components/messages/client.project_lint.result"
+        },
+        "client.project_new.params": {
+          "$ref": "#/components/messages/client.project_new.params"
+        },
+        "client.project_new.result": {
+          "$ref": "#/components/messages/client.project_new.result"
+        },
+        "client.project_templates.params": {
+          "$ref": "#/components/messages/client.project_templates.params"
+        },
+        "client.project_templates.result": {
+          "$ref": "#/components/messages/client.project_templates.result"
+        },
+        "client.steps_slowest.params": {
+          "$ref": "#/components/messages/client.steps_slowest.params"
+        },
+        "client.steps_slowest.result": {
+          "$ref": "#/components/messages/client.steps_slowest.result"
+        },
+        "client.storage_clean.params": {
+          "$ref": "#/components/messages/client.storage_clean.params"
+        },
+        "client.storage_clean.result": {
+          "$ref": "#/components/messages/client.storage_clean.result"
+        },
+        "client.storage_usage.params": {
+          "$ref": "#/components/messages/client.storage_usage.params"
+        },
+        "client.storage_usage.result": {
+          "$ref": "#/components/messages/client.storage_usage.result"
+        },
+        "client.tests_flaky.params": {
+          "$ref": "#/components/messages/client.tests_flaky.params"
+        },
+        "client.tests_flaky.result": {
+          "$ref": "#/components/messages/client.tests_flaky.result"
+        },
+        "client.tests_quarantine.params": {
+          "$ref": "#/components/messages/client.tests_quarantine.params"
+        },
+        "client.tests_quarantine.result": {
+          "$ref": "#/components/messages/client.tests_quarantine.result"
+        },
+        "client.tests_slowest.params": {
+          "$ref": "#/components/messages/client.tests_slowest.params"
+        },
+        "client.tests_slowest.result": {
+          "$ref": "#/components/messages/client.tests_slowest.result"
+        },
+        "client.tool_resolve.params": {
+          "$ref": "#/components/messages/client.tool_resolve.params"
+        },
+        "client.tool_resolve.result": {
+          "$ref": "#/components/messages/client.tool_resolve.result"
+        },
+        "client.toolchains_install.params": {
+          "$ref": "#/components/messages/client.toolchains_install.params"
+        },
+        "client.toolchains_install.result": {
+          "$ref": "#/components/messages/client.toolchains_install.result"
+        },
+        "client.toolchains_list.params": {
+          "$ref": "#/components/messages/client.toolchains_list.params"
+        },
+        "client.toolchains_list.result": {
+          "$ref": "#/components/messages/client.toolchains_list.result"
+        },
+        "client.toolchains_pin.params": {
+          "$ref": "#/components/messages/client.toolchains_pin.params"
+        },
+        "client.toolchains_pin.result": {
+          "$ref": "#/components/messages/client.toolchains_pin.result"
+        },
+        "client.toolchains_uninstall.params": {
+          "$ref": "#/components/messages/client.toolchains_uninstall.params"
+        },
+        "client.toolchains_uninstall.result": {
+          "$ref": "#/components/messages/client.toolchains_uninstall.result"
+        },
+        "client.toolchains_verify.params": {
+          "$ref": "#/components/messages/client.toolchains_verify.params"
+        },
+        "client.toolchains_verify.result": {
+          "$ref": "#/components/messages/client.toolchains_verify.result"
+        },
+        "client.workspace_clean.params": {
+          "$ref": "#/components/messages/client.workspace_clean.params"
+        },
+        "client.workspace_clean.result": {
+          "$ref": "#/components/messages/client.workspace_clean.result"
+        },
+        "error": {
+          "$ref": "#/components/messages/error"
+        }
+      }
+    },
+    "pack": {
+      "address": null,
+      "title": "Pack contract",
+      "description": "jkd ↔ a language pack host: newline-delimited JSON-RPC 2.0 over the host's stdio.",
+      "messages": {
+        "error": {
+          "$ref": "#/components/messages/error"
+        },
+        "pack.cancel_rt.params": {
+          "$ref": "#/components/messages/pack.cancel_rt.params"
+        },
+        "pack.creds_lookup.params": {
+          "$ref": "#/components/messages/pack.creds_lookup.params"
+        },
+        "pack.creds_lookup.result": {
+          "$ref": "#/components/messages/pack.creds_lookup.result"
+        },
+        "pack.deps_edit.params": {
+          "$ref": "#/components/messages/pack.deps_edit.params"
+        },
+        "pack.deps_edit.result": {
+          "$ref": "#/components/messages/pack.deps_edit.result"
+        },
+        "pack.deps_outdated.params": {
+          "$ref": "#/components/messages/pack.deps_outdated.params"
+        },
+        "pack.deps_outdated.result": {
+          "$ref": "#/components/messages/pack.deps_outdated.result"
+        },
+        "pack.deps_resolve.params": {
+          "$ref": "#/components/messages/pack.deps_resolve.params"
+        },
+        "pack.deps_resolve.result": {
+          "$ref": "#/components/messages/pack.deps_resolve.result"
+        },
+        "pack.deps_tree.params": {
+          "$ref": "#/components/messages/pack.deps_tree.params"
+        },
+        "pack.deps_tree.result": {
+          "$ref": "#/components/messages/pack.deps_tree.result"
+        },
+        "pack.deps_why.params": {
+          "$ref": "#/components/messages/pack.deps_why.params"
+        },
+        "pack.deps_why.result": {
+          "$ref": "#/components/messages/pack.deps_why.result"
+        },
+        "pack.fetch_get.params": {
+          "$ref": "#/components/messages/pack.fetch_get.params"
+        },
+        "pack.fetch_get.result": {
+          "$ref": "#/components/messages/pack.fetch_get.result"
+        },
+        "pack.fetch_put.params": {
+          "$ref": "#/components/messages/pack.fetch_put.params"
+        },
+        "pack.fetch_put.result": {
+          "$ref": "#/components/messages/pack.fetch_put.result"
+        },
+        "pack.graph_extract.params": {
+          "$ref": "#/components/messages/pack.graph_extract.params"
+        },
+        "pack.graph_extract.result": {
+          "$ref": "#/components/messages/pack.graph_extract.result"
+        },
+        "pack.ide_model.params": {
+          "$ref": "#/components/messages/pack.ide_model.params"
+        },
+        "pack.ide_model.result": {
+          "$ref": "#/components/messages/pack.ide_model.result"
+        },
+        "pack.member_read.params": {
+          "$ref": "#/components/messages/pack.member_read.params"
+        },
+        "pack.member_read.result": {
+          "$ref": "#/components/messages/pack.member_read.result"
+        },
+        "pack.pack_describe.params": {
+          "$ref": "#/components/messages/pack.pack_describe.params"
+        },
+        "pack.pack_describe.result": {
+          "$ref": "#/components/messages/pack.pack_describe.result"
+        },
+        "pack.pack_event.params": {
+          "$ref": "#/components/messages/pack.pack_event.params"
+        },
+        "pack.pack_shutdown.params": {
+          "$ref": "#/components/messages/pack.pack_shutdown.params"
+        },
+        "pack.pack_shutdown.result": {
+          "$ref": "#/components/messages/pack.pack_shutdown.result"
+        },
+        "pack.plan_actions.params": {
+          "$ref": "#/components/messages/pack.plan_actions.params"
+        },
+        "pack.plan_actions.result": {
+          "$ref": "#/components/messages/pack.plan_actions.result"
+        },
+        "pack.project_export.params": {
+          "$ref": "#/components/messages/pack.project_export.params"
+        },
+        "pack.project_export.result": {
+          "$ref": "#/components/messages/pack.project_export.result"
+        },
+        "pack.project_import.params": {
+          "$ref": "#/components/messages/pack.project_import.params"
+        },
+        "pack.project_import.result": {
+          "$ref": "#/components/messages/pack.project_import.result"
+        },
+        "pack.project_lint.params": {
+          "$ref": "#/components/messages/pack.project_lint.params"
+        },
+        "pack.project_lint.result": {
+          "$ref": "#/components/messages/pack.project_lint.result"
+        },
+        "pack.project_new.params": {
+          "$ref": "#/components/messages/pack.project_new.params"
+        },
+        "pack.project_new.result": {
+          "$ref": "#/components/messages/pack.project_new.result"
+        },
+        "pack.project_templates.params": {
+          "$ref": "#/components/messages/pack.project_templates.params"
+        },
+        "pack.project_templates.result": {
+          "$ref": "#/components/messages/pack.project_templates.result"
+        },
+        "pack.test_collect.params": {
+          "$ref": "#/components/messages/pack.test_collect.params"
+        },
+        "pack.test_collect.result": {
+          "$ref": "#/components/messages/pack.test_collect.result"
+        },
+        "pack.tool_resolve.params": {
+          "$ref": "#/components/messages/pack.tool_resolve.params"
+        },
+        "pack.tool_resolve.result": {
+          "$ref": "#/components/messages/pack.tool_resolve.result"
+        },
+        "pack.toolchain_catalog.params": {
+          "$ref": "#/components/messages/pack.toolchain_catalog.params"
+        },
+        "pack.toolchain_catalog.result": {
+          "$ref": "#/components/messages/pack.toolchain_catalog.result"
+        },
+        "pack.toolchain_discover.params": {
+          "$ref": "#/components/messages/pack.toolchain_discover.params"
+        },
+        "pack.toolchain_discover.result": {
+          "$ref": "#/components/messages/pack.toolchain_discover.result"
+        },
+        "pack.toolchain_inspect.params": {
+          "$ref": "#/components/messages/pack.toolchain_inspect.params"
+        },
+        "pack.toolchain_inspect.result": {
+          "$ref": "#/components/messages/pack.toolchain_inspect.result"
+        },
+        "pack.toolchain_select.params": {
+          "$ref": "#/components/messages/pack.toolchain_select.params"
+        },
+        "pack.toolchain_select.result": {
+          "$ref": "#/components/messages/pack.toolchain_select.result"
+        },
+        "pack.workspace_members.params": {
+          "$ref": "#/components/messages/pack.workspace_members.params"
+        },
+        "pack.workspace_members.result": {
+          "$ref": "#/components/messages/pack.workspace_members.result"
+        }
+      }
+    },
+    "worker": {
+      "address": null,
+      "title": "Worker contract",
+      "description": "jkd ↔ a worker process: newline-delimited JSON-RPC 2.0 over the worker's stdio.",
+      "messages": {
+        "error": {
+          "$ref": "#/components/messages/error"
+        },
+        "worker.cancel_rt.params": {
+          "$ref": "#/components/messages/worker.cancel_rt.params"
+        },
+        "worker.fetch_get.params": {
+          "$ref": "#/components/messages/worker.fetch_get.params"
+        },
+        "worker.fetch_get.result": {
+          "$ref": "#/components/messages/worker.fetch_get.result"
+        },
+        "worker.fetch_put.params": {
+          "$ref": "#/components/messages/worker.fetch_put.params"
+        },
+        "worker.fetch_put.result": {
+          "$ref": "#/components/messages/worker.fetch_put.result"
+        },
+        "worker.worker_event.params": {
+          "$ref": "#/components/messages/worker.worker_event.params"
+        },
+        "worker.worker_execute.params": {
+          "$ref": "#/components/messages/worker.worker_execute.params"
+        },
+        "worker.worker_execute.result": {
+          "$ref": "#/components/messages/worker.worker_execute.result"
+        },
+        "worker.worker_hello.params": {
+          "$ref": "#/components/messages/worker.worker_hello.params"
+        },
+        "worker.worker_hello.result": {
+          "$ref": "#/components/messages/worker.worker_hello.result"
+        },
+        "worker.worker_lease.params": {
+          "$ref": "#/components/messages/worker.worker_lease.params"
+        },
+        "worker.worker_lease.result": {
+          "$ref": "#/components/messages/worker.worker_lease.result"
+        },
+        "worker.worker_report.params": {
+          "$ref": "#/components/messages/worker.worker_report.params"
+        },
+        "worker.worker_shutdown.params": {
+          "$ref": "#/components/messages/worker.worker_shutdown.params"
+        },
+        "worker.worker_shutdown.result": {
+          "$ref": "#/components/messages/worker.worker_shutdown.result"
+        },
+        "worker.worker_trim.params": {
+          "$ref": "#/components/messages/worker.worker_trim.params"
+        },
+        "worker.worker_trim.result": {
+          "$ref": "#/components/messages/worker.worker_trim.result"
+        }
+      }
+    }
+  },
+  "components": {
+    "messages": {
+      "client.agents_setup.params": {
+        "name": "agents/setup",
+        "title": "agents/setup params",
+        "summary": "Wire coding agents to a project: AGENTS.md, each agent's MCP registration, hook and rules (jkd writes them).",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-agents.schema.json#/$defs/AgentsSetupParams"
+          }
+        }
+      },
+      "client.agents_setup.result": {
+        "name": "agents/setup",
+        "title": "agents/setup result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-agents.schema.json#/$defs/AgentsSetupResult"
+          }
+        }
+      },
+      "client.agents_skill.params": {
+        "name": "agents/skill",
+        "title": "agents/skill params",
+        "summary": "The skill: its core page or one topic, and every topic.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-agents.schema.json#/$defs/AgentsSkillParams"
+          }
+        }
+      },
+      "client.agents_skill.result": {
+        "name": "agents/skill",
+        "title": "agents/skill result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-agents.schema.json#/$defs/AgentsSkillResult"
+          }
+        }
+      },
+      "client.build_affected.params": {
+        "name": "build/affected",
+        "title": "build/affected params",
+        "summary": "The members and tests a change reaches, from the build graph and the code graph.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-ops.schema.json#/$defs/AffectedParams"
+          }
+        }
+      },
+      "client.build_affected.result": {
+        "name": "build/affected",
+        "title": "build/affected result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-ops.schema.json#/$defs/AffectedResult"
+          }
+        }
+      },
+      "client.build_explain.params": {
+        "name": "build/explain",
+        "title": "build/explain params",
+        "summary": "Why each step of a run ran or was a cache hit: what its key's inputs changed from.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-ops.schema.json#/$defs/ExplainParams"
+          }
+        }
+      },
+      "client.build_explain.result": {
+        "name": "build/explain",
+        "title": "build/explain result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-ops.schema.json#/$defs/ExplainResult"
+          }
+        }
+      },
+      "client.cancel_rt.params": {
+        "name": "$/cancel",
+        "title": "$/cancel params",
+        "summary": "Cancel the request with this id.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/envelope.schema.json#/$defs/CancelParams"
+          }
+        }
+      },
+      "client.daemon_shutdown.params": {
+        "name": "daemon/shutdown",
+        "title": "daemon/shutdown params",
+        "summary": "Drain (finish running jobs, refuse new) or stop now.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-session.schema.json#/$defs/ShutdownParams"
+          }
+        }
+      },
+      "client.daemon_shutdown.result": {
+        "name": "daemon/shutdown",
+        "title": "daemon/shutdown result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-session.schema.json#/$defs/ShutdownResult"
+          }
+        }
+      },
+      "client.daemon_status.params": {
+        "name": "daemon/status",
+        "title": "daemon/status params",
+        "summary": "The daemon's vitals and its jobs.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-session.schema.json#/$defs/StatusParams"
+          }
+        }
+      },
+      "client.daemon_status.result": {
+        "name": "daemon/status",
+        "title": "daemon/status result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-session.schema.json#/$defs/StatusResult"
+          }
+        }
+      },
+      "client.deps_edit.params": {
+        "name": "deps/edit",
+        "title": "deps/edit params",
+        "summary": "Declare or remove dependencies in a member's manifest (jkd writes the pack's edits).",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/deps.schema.json#/$defs/DepsEditParams"
+          }
+        }
+      },
+      "client.deps_edit.result": {
+        "name": "deps/edit",
+        "title": "deps/edit result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/deps.schema.json#/$defs/DepsEditResult"
+          }
+        }
+      },
+      "client.deps_outdated.params": {
+        "name": "deps/outdated",
+        "title": "deps/outdated params",
+        "summary": "The packages with a newer version than the one resolved.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/deps.schema.json#/$defs/DepsParams"
+          }
+        }
+      },
+      "client.deps_outdated.result": {
+        "name": "deps/outdated",
+        "title": "deps/outdated result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/deps.schema.json#/$defs/DepsResult"
+          }
+        }
+      },
+      "client.deps_sync.params": {
+        "name": "deps/sync",
+        "title": "deps/sync params",
+        "summary": "Freshen the lock and lay every resolved package file down on this machine.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/ide.schema.json#/$defs/SyncParams"
+          }
+        }
+      },
+      "client.deps_sync.result": {
+        "name": "deps/sync",
+        "title": "deps/sync result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/ide.schema.json#/$defs/SyncResult"
+          }
+        }
+      },
+      "client.deps_tree.params": {
+        "name": "deps/tree",
+        "title": "deps/tree params",
+        "summary": "The resolved dependency tree of a project's members.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/deps.schema.json#/$defs/DepsParams"
+          }
+        }
+      },
+      "client.deps_tree.result": {
+        "name": "deps/tree",
+        "title": "deps/tree result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/deps.schema.json#/$defs/DepsResult"
+          }
+        }
+      },
+      "client.deps_why.params": {
+        "name": "deps/why",
+        "title": "deps/why params",
+        "summary": "Every path from a member to a package, and why it has its version.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/deps.schema.json#/$defs/DepsParams"
+          }
+        }
+      },
+      "client.deps_why.result": {
+        "name": "deps/why",
+        "title": "deps/why result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/deps.schema.json#/$defs/DepsResult"
+          }
+        }
+      },
+      "client.env_ask.params": {
+        "name": "env/ask",
+        "title": "env/ask params",
+        "summary": "Ask the submitting client for environment variables a job's process read.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-prompt.schema.json#/$defs/EnvAskParams"
+          }
+        }
+      },
+      "client.env_ask.result": {
+        "name": "env/ask",
+        "title": "env/ask result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-prompt.schema.json#/$defs/EnvAskResult"
+          }
+        }
+      },
+      "client.graph_find.params": {
+        "name": "graph/find",
+        "title": "graph/find params",
+        "summary": "Declarations and anchors whose name matches a glob.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-graph.schema.json#/$defs/GraphFindParams"
+          }
+        }
+      },
+      "client.graph_find.result": {
+        "name": "graph/find",
+        "title": "graph/find result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-graph.schema.json#/$defs/GraphFindResult"
+          }
+        }
+      },
+      "client.graph_impact.params": {
+        "name": "graph/impact",
+        "title": "graph/impact params",
+        "summary": "Everything that depends, transitively, on the symbols or files named.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-graph.schema.json#/$defs/GraphImpactParams"
+          }
+        }
+      },
+      "client.graph_impact.result": {
+        "name": "graph/impact",
+        "title": "graph/impact result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-graph.schema.json#/$defs/GraphImpactResult"
+          }
+        }
+      },
+      "client.graph_outline.params": {
+        "name": "graph/outline",
+        "title": "graph/outline params",
+        "summary": "A file's declarations, nested, and the anchors it names.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-graph.schema.json#/$defs/GraphOutlineParams"
+          }
+        }
+      },
+      "client.graph_outline.result": {
+        "name": "graph/outline",
+        "title": "graph/outline result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-graph.schema.json#/$defs/GraphOutlineResult"
+          }
+        }
+      },
+      "client.graph_status.params": {
+        "name": "graph/status",
+        "title": "graph/status params",
+        "summary": "The workspace's graph: size, tiers, last index and refresh.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-graph.schema.json#/$defs/GraphStatusParams"
+          }
+        }
+      },
+      "client.graph_status.result": {
+        "name": "graph/status",
+        "title": "graph/status result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-graph.schema.json#/$defs/GraphStatusResult"
+          }
+        }
+      },
+      "client.graph_usages.params": {
+        "name": "graph/usages",
+        "title": "graph/usages params",
+        "summary": "Every use of a symbol or anchor, with an honest complete flag.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-graph.schema.json#/$defs/GraphUsagesParams"
+          }
+        }
+      },
+      "client.graph_usages.result": {
+        "name": "graph/usages",
+        "title": "graph/usages result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-graph.schema.json#/$defs/GraphUsagesResult"
+          }
+        }
+      },
+      "client.hello.params": {
+        "name": "hello",
+        "title": "hello params",
+        "summary": "First on every connection: versions, purpose, capabilities.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-session.schema.json#/$defs/HelloParams"
+          }
+        }
+      },
+      "client.hello.result": {
+        "name": "hello",
+        "title": "hello result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-session.schema.json#/$defs/HelloResult"
+          }
+        }
+      },
+      "client.history_details.params": {
+        "name": "history/details",
+        "title": "history/details params",
+        "summary": "A page of a run's details transcript, from its newest end.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-history.schema.json#/$defs/HistoryDetailsParams"
+          }
+        }
+      },
+      "client.history_details.result": {
+        "name": "history/details",
+        "title": "history/details result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-history.schema.json#/$defs/HistoryDetailsResult"
+          }
+        }
+      },
+      "client.history_get.params": {
+        "name": "history/get",
+        "title": "history/get params",
+        "summary": "One run's record, by directory and build number or by job id.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-history.schema.json#/$defs/HistoryGetParams"
+          }
+        }
+      },
+      "client.history_get.result": {
+        "name": "history/get",
+        "title": "history/get result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-history.schema.json#/$defs/RunRecord"
+          }
+        }
+      },
+      "client.history_last.params": {
+        "name": "history/last",
+        "title": "history/last params",
+        "summary": "The newest settled run of a workspace matching a filter.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-history.schema.json#/$defs/HistoryLastParams"
+          }
+        }
+      },
+      "client.history_last.result": {
+        "name": "history/last",
+        "title": "history/last result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-history.schema.json#/$defs/HistoryLastResult"
+          }
+        }
+      },
+      "client.history_list.params": {
+        "name": "history/list",
+        "title": "history/list params",
+        "summary": "Runs newest first, a page at a time, filtered.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-history.schema.json#/$defs/HistoryListParams"
+          }
+        }
+      },
+      "client.history_list.result": {
+        "name": "history/list",
+        "title": "history/list result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-history.schema.json#/$defs/HistoryListResult"
+          }
+        }
+      },
+      "client.ide_model.params": {
+        "name": "ide/model",
+        "title": "ide/model params",
+        "summary": "The packs' IDE models of a workspace after a sync (and the IDE files they write when asked).",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/ide.schema.json#/$defs/IdeModelParams"
+          }
+        }
+      },
+      "client.ide_model.result": {
+        "name": "ide/model",
+        "title": "ide/model result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/ide.schema.json#/$defs/IdeModelResult"
+          }
+        }
+      },
+      "client.job_attach.params": {
+        "name": "job/attach",
+        "title": "job/attach params",
+        "summary": "Watch an existing job: its events from fromSeq, then its outcome.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-job.schema.json#/$defs/AttachParams"
+          }
+        }
+      },
+      "client.job_attach.result": {
+        "name": "job/attach",
+        "title": "job/attach result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-job.schema.json#/$defs/JobOutcome"
+          }
+        }
+      },
+      "client.job_cancel.params": {
+        "name": "job/cancel",
+        "title": "job/cancel params",
+        "summary": "Cancel a job by id, or every live job under a directory.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-job.schema.json#/$defs/CancelParams"
+          }
+        }
+      },
+      "client.job_cancel.result": {
+        "name": "job/cancel",
+        "title": "job/cancel result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-job.schema.json#/$defs/CancelResult"
+          }
+        }
+      },
+      "client.job_event.params": {
+        "name": "job/event",
+        "title": "job/event params",
+        "summary": "One event of a job's stream.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-events.schema.json#/$defs/JobEvent"
+          }
+        }
+      },
+      "client.job_resume.params": {
+        "name": "job/resume",
+        "title": "job/resume params",
+        "summary": "Continue a suspended job (fg).",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-job.schema.json#/$defs/ControlParams"
+          }
+        }
+      },
+      "client.job_resume.result": {
+        "name": "job/resume",
+        "title": "job/resume result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-job.schema.json#/$defs/ControlResult"
+          }
+        }
+      },
+      "client.job_submit.params": {
+        "name": "job/submit",
+        "title": "job/submit params",
+        "summary": "Start a job; open until it settles (unless detached), its events arrive first.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-job.schema.json#/$defs/SubmitParams"
+          }
+        }
+      },
+      "client.job_submit.result": {
+        "name": "job/submit",
+        "title": "job/submit result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-job.schema.json#/$defs/JobOutcome"
+          }
+        }
+      },
+      "client.job_suspend.params": {
+        "name": "job/suspend",
+        "title": "job/suspend params",
+        "summary": "Stop a job's processes (Ctrl-Z).",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-job.schema.json#/$defs/ControlParams"
+          }
+        }
+      },
+      "client.job_suspend.result": {
+        "name": "job/suspend",
+        "title": "job/suspend result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-job.schema.json#/$defs/ControlResult"
+          }
+        }
+      },
+      "client.ping.params": {
+        "name": "ping",
+        "title": "ping params",
+        "summary": "Liveness.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-session.schema.json#/$defs/PingParams"
+          }
+        }
+      },
+      "client.ping.result": {
+        "name": "ping",
+        "title": "ping result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-session.schema.json#/$defs/PingResult"
+          }
+        }
+      },
+      "client.project_export.params": {
+        "name": "project/export",
+        "title": "project/export params",
+        "summary": "Write the project's model out in another build tool's format (the pack's word); jkd writes the files.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/export.schema.json#/$defs/ExportParams"
+          }
+        }
+      },
+      "client.project_export.result": {
+        "name": "project/export",
+        "title": "project/export result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/export.schema.json#/$defs/ExportResult"
+          }
+        }
+      },
+      "client.project_import.params": {
+        "name": "project/import",
+        "title": "project/import params",
+        "summary": "Write jk.toml from another build tool's files (the pack that gives the file the role import).",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/project.schema.json#/$defs/ImportParams"
+          }
+        }
+      },
+      "client.project_import.result": {
+        "name": "project/import",
+        "title": "project/import result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/project.schema.json#/$defs/ImportResult"
+          }
+        }
+      },
+      "client.project_info.params": {
+        "name": "project/info",
+        "title": "project/info params",
+        "summary": "The parsed project: neutral fields plus per-pack sections.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-project.schema.json#/$defs/ProjectInfoParams"
+          }
+        }
+      },
+      "client.project_info.result": {
+        "name": "project/info",
+        "title": "project/info result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-project.schema.json#/$defs/ProjectInfo"
+          }
+        }
+      },
+      "client.project_lint.params": {
+        "name": "project/lint",
+        "title": "project/lint params",
+        "summary": "Check template sources as the pack's catalogue does.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/project.schema.json#/$defs/TemplateLintParams"
+          }
+        }
+      },
+      "client.project_lint.result": {
+        "name": "project/lint",
+        "title": "project/lint result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/project.schema.json#/$defs/TemplateLintResult"
+          }
+        }
+      },
+      "client.project_new.params": {
+        "name": "project/new",
+        "title": "project/new params",
+        "summary": "Make a project from a pack's template; inside a workspace, list it as a member.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/project.schema.json#/$defs/NewProjectParams"
+          }
+        }
+      },
+      "client.project_new.result": {
+        "name": "project/new",
+        "title": "project/new result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/project.schema.json#/$defs/NewProjectResult"
+          }
+        }
+      },
+      "client.project_templates.params": {
+        "name": "project/templates",
+        "title": "project/templates params",
+        "summary": "The templates the packs ship, each with the pack that renders it.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/project.schema.json#/$defs/TemplatesParams"
+          }
+        }
+      },
+      "client.project_templates.result": {
+        "name": "project/templates",
+        "title": "project/templates result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/project.schema.json#/$defs/TemplatesResult"
+          }
+        }
+      },
+      "client.steps_slowest.params": {
+        "name": "steps/slowest",
+        "title": "steps/slowest params",
+        "summary": "The workspace's slowest steps by median recent wall.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-history.schema.json#/$defs/StepsSlowestParams"
+          }
+        }
+      },
+      "client.steps_slowest.result": {
+        "name": "steps/slowest",
+        "title": "steps/slowest result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-history.schema.json#/$defs/StepsSlowestResult"
+          }
+        }
+      },
+      "client.storage_clean.params": {
+        "name": "storage/clean",
+        "title": "storage/clean params",
+        "summary": "Run the cache's retention now, or empty the caches.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-ops.schema.json#/$defs/StorageCleanParams"
+          }
+        }
+      },
+      "client.storage_clean.result": {
+        "name": "storage/clean",
+        "title": "storage/clean result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-ops.schema.json#/$defs/StorageCleanResult"
+          }
+        }
+      },
+      "client.storage_usage.params": {
+        "name": "storage/usage",
+        "title": "storage/usage params",
+        "summary": "The size of each part of jkd's state under the jk home.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-ops.schema.json#/$defs/StorageParams"
+          }
+        }
+      },
+      "client.storage_usage.result": {
+        "name": "storage/usage",
+        "title": "storage/usage result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-ops.schema.json#/$defs/StorageResult"
+          }
+        }
+      },
+      "client.tests_flaky.params": {
+        "name": "tests/flaky",
+        "title": "tests/flaky params",
+        "summary": "The workspace's flaky tests from their recent outcomes.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-history.schema.json#/$defs/TestsFlakyParams"
+          }
+        }
+      },
+      "client.tests_flaky.result": {
+        "name": "tests/flaky",
+        "title": "tests/flaky result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-history.schema.json#/$defs/TestsFlakyResult"
+          }
+        }
+      },
+      "client.tests_quarantine.params": {
+        "name": "tests/quarantine",
+        "title": "tests/quarantine params",
+        "summary": "Track a quarantined test under an issue, or release it from quarantine.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-history.schema.json#/$defs/TestsQuarantineParams"
+          }
+        }
+      },
+      "client.tests_quarantine.result": {
+        "name": "tests/quarantine",
+        "title": "tests/quarantine result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-history.schema.json#/$defs/TestsQuarantineResult"
+          }
+        }
+      },
+      "client.tests_slowest.params": {
+        "name": "tests/slowest",
+        "title": "tests/slowest params",
+        "summary": "The workspace's slowest tests by median recent wall.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-history.schema.json#/$defs/TestsSlowestParams"
+          }
+        }
+      },
+      "client.tests_slowest.result": {
+        "name": "tests/slowest",
+        "title": "tests/slowest result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-history.schema.json#/$defs/TestsSlowestResult"
+          }
+        }
+      },
+      "client.tool_resolve.params": {
+        "name": "tool/resolve",
+        "title": "tool/resolve params",
+        "summary": "A tool by the spec the user wrote (jkx, jk tool), resolved to a program by the pack that claims it.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/pack-resolve.schema.json#/$defs/ToolResolveParams"
+          }
+        }
+      },
+      "client.tool_resolve.result": {
+        "name": "tool/resolve",
+        "title": "tool/resolve result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/pack-resolve.schema.json#/$defs/ToolResolveResult"
+          }
+        }
+      },
+      "client.toolchains_install.params": {
+        "name": "toolchains/install",
+        "title": "toolchains/install params",
+        "summary": "Ensure an install satisfying a request: the installed one, else a verified download into jk's store.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-ops.schema.json#/$defs/ToolchainsParams"
+          }
+        }
+      },
+      "client.toolchains_install.result": {
+        "name": "toolchains/install",
+        "title": "toolchains/install result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-ops.schema.json#/$defs/ToolchainsResult"
+          }
+        }
+      },
+      "client.toolchains_list.params": {
+        "name": "toolchains/list",
+        "title": "toolchains/list params",
+        "summary": "The toolchain kinds, the installs jkd knows, and a project's pins.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-ops.schema.json#/$defs/ToolchainsParams"
+          }
+        }
+      },
+      "client.toolchains_list.result": {
+        "name": "toolchains/list",
+        "title": "toolchains/list result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-ops.schema.json#/$defs/ToolchainsResult"
+          }
+        }
+      },
+      "client.toolchains_pin.params": {
+        "name": "toolchains/pin",
+        "title": "toolchains/pin params",
+        "summary": "Write (or remove) a toolchain pin in a project's lock.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-ops.schema.json#/$defs/ToolchainsParams"
+          }
+        }
+      },
+      "client.toolchains_pin.result": {
+        "name": "toolchains/pin",
+        "title": "toolchains/pin result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-ops.schema.json#/$defs/ToolchainsResult"
+          }
+        }
+      },
+      "client.toolchains_uninstall.params": {
+        "name": "toolchains/uninstall",
+        "title": "toolchains/uninstall params",
+        "summary": "Remove installs from jk's store.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-ops.schema.json#/$defs/ToolchainsParams"
+          }
+        }
+      },
+      "client.toolchains_uninstall.result": {
+        "name": "toolchains/uninstall",
+        "title": "toolchains/uninstall result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-ops.schema.json#/$defs/ToolchainsResult"
+          }
+        }
+      },
+      "client.toolchains_verify.params": {
+        "name": "toolchains/verify",
+        "title": "toolchains/verify params",
+        "summary": "Check jk's installs (and a project's pins) against what was installed.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-ops.schema.json#/$defs/ToolchainsParams"
+          }
+        }
+      },
+      "client.toolchains_verify.result": {
+        "name": "toolchains/verify",
+        "title": "toolchains/verify result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-ops.schema.json#/$defs/ToolchainsResult"
+          }
+        }
+      },
+      "client.workspace_clean.params": {
+        "name": "workspace/clean",
+        "title": "workspace/clean params",
+        "summary": "Remove a workspace's build outputs (between its jobs).",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-ops.schema.json#/$defs/CleanParams"
+          }
+        }
+      },
+      "client.workspace_clean.result": {
+        "name": "workspace/clean",
+        "title": "workspace/clean result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-ops.schema.json#/$defs/CleanResult"
+          }
+        }
+      },
+      "error": {
+        "name": "error",
+        "title": "JSON-RPC error",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/envelope.schema.json#/$defs/Error"
+          }
+        }
+      },
+      "pack.cancel_rt.params": {
+        "name": "$/cancel",
+        "title": "$/cancel params",
+        "summary": "Cancel the request with this id.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/envelope.schema.json#/$defs/CancelParams"
+          }
+        }
+      },
+      "pack.creds_lookup.params": {
+        "name": "creds/lookup",
+        "title": "creds/lookup params",
+        "summary": "The login a registry request needs when jkd's store holds none, from where the pack's ecosystem keeps logins (optional: the descriptor lists it).",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/pack-resolve.schema.json#/$defs/CredsLookupParams"
+          }
+        }
+      },
+      "pack.creds_lookup.result": {
+        "name": "creds/lookup",
+        "title": "creds/lookup result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/pack-resolve.schema.json#/$defs/CredsLookupResult"
+          }
+        }
+      },
+      "pack.deps_edit.params": {
+        "name": "deps/edit",
+        "title": "deps/edit params",
+        "summary": "Declare or remove dependencies in a member's manifest (jkd writes the pack's edits).",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/deps.schema.json#/$defs/DepsEditParams"
+          }
+        }
+      },
+      "pack.deps_edit.result": {
+        "name": "deps/edit",
+        "title": "deps/edit result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/deps.schema.json#/$defs/DepsEditResult"
+          }
+        }
+      },
+      "pack.deps_outdated.params": {
+        "name": "deps/outdated",
+        "title": "deps/outdated params",
+        "summary": "The packages with a newer version than the one resolved.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/deps.schema.json#/$defs/DepsParams"
+          }
+        }
+      },
+      "pack.deps_outdated.result": {
+        "name": "deps/outdated",
+        "title": "deps/outdated result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/deps.schema.json#/$defs/DepsResult"
+          }
+        }
+      },
+      "pack.deps_resolve.params": {
+        "name": "deps/resolve",
+        "title": "deps/resolve params",
+        "summary": "Resolve (own) or read the native lock (lock adapter).",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/pack-resolve.schema.json#/$defs/ResolveParams"
+          }
+        }
+      },
+      "pack.deps_resolve.result": {
+        "name": "deps/resolve",
+        "title": "deps/resolve result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/pack-resolve.schema.json#/$defs/ResolveResult"
+          }
+        }
+      },
+      "pack.deps_tree.params": {
+        "name": "deps/tree",
+        "title": "deps/tree params",
+        "summary": "The resolved dependency tree of members (optional: the descriptor lists it).",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/deps.schema.json#/$defs/DepsParams"
+          }
+        }
+      },
+      "pack.deps_tree.result": {
+        "name": "deps/tree",
+        "title": "deps/tree result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/deps.schema.json#/$defs/DepsResult"
+          }
+        }
+      },
+      "pack.deps_why.params": {
+        "name": "deps/why",
+        "title": "deps/why params",
+        "summary": "Every path from a member to a package, and why it has its version.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/deps.schema.json#/$defs/DepsParams"
+          }
+        }
+      },
+      "pack.deps_why.result": {
+        "name": "deps/why",
+        "title": "deps/why result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/deps.schema.json#/$defs/DepsResult"
+          }
+        }
+      },
+      "pack.fetch_get.params": {
+        "name": "fetch/get",
+        "title": "fetch/get params",
+        "summary": "A document a resolution reads, fetched by jkd under its credentials, proxies and offline setting.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/pack-resolve.schema.json#/$defs/FetchParams"
+          }
+        }
+      },
+      "pack.fetch_get.result": {
+        "name": "fetch/get",
+        "title": "fetch/get result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/pack-resolve.schema.json#/$defs/FetchResult"
+          }
+        }
+      },
+      "pack.fetch_put.params": {
+        "name": "fetch/put",
+        "title": "fetch/put params",
+        "summary": "A file a publish sends, uploaded by jkd under its credentials, proxies and offline setting.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/pack-resolve.schema.json#/$defs/PutParams"
+          }
+        }
+      },
+      "pack.fetch_put.result": {
+        "name": "fetch/put",
+        "title": "fetch/put result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/pack-resolve.schema.json#/$defs/PutResult"
+          }
+        }
+      },
+      "pack.graph_extract.params": {
+        "name": "graph/extract",
+        "title": "graph/extract params",
+        "summary": "Graph fact fragments for files, per tier (syntactic, exact).",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/pack-graph.schema.json#/$defs/ExtractParams"
+          }
+        }
+      },
+      "pack.graph_extract.result": {
+        "name": "graph/extract",
+        "title": "graph/extract result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/pack-graph.schema.json#/$defs/ExtractResult"
+          }
+        }
+      },
+      "pack.ide_model.params": {
+        "name": "ide/model",
+        "title": "ide/model params",
+        "summary": "The pack's IDE model of its members, from the resolution jkd laid down (optional: the descriptor lists it).",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/ide.schema.json#/$defs/IdeModelParams"
+          }
+        }
+      },
+      "pack.ide_model.result": {
+        "name": "ide/model",
+        "title": "ide/model result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/ide.schema.json#/$defs/IdeModelResult"
+          }
+        }
+      },
+      "pack.member_read.params": {
+        "name": "member/read",
+        "title": "member/read params",
+        "summary": "A member's neutral facts from its manifest tables and native files.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/pack-resolve.schema.json#/$defs/MemberReadParams"
+          }
+        }
+      },
+      "pack.member_read.result": {
+        "name": "member/read",
+        "title": "member/read result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/pack-resolve.schema.json#/$defs/MemberReadResult"
+          }
+        }
+      },
+      "pack.pack_describe.params": {
+        "name": "pack/describe",
+        "title": "pack/describe params",
+        "summary": "First on the pipe: the pack's descriptor.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/pack-describe.schema.json#/$defs/DescribeParams"
+          }
+        }
+      },
+      "pack.pack_describe.result": {
+        "name": "pack/describe",
+        "title": "pack/describe result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/pack-describe.schema.json#/$defs/Descriptor"
+          }
+        }
+      },
+      "pack.pack_event.params": {
+        "name": "pack/event",
+        "title": "pack/event params",
+        "summary": "Progress of a long request that passed a token.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/pack-describe.schema.json#/$defs/PackEventParams"
+          }
+        }
+      },
+      "pack.pack_shutdown.params": {
+        "name": "pack/shutdown",
+        "title": "pack/shutdown params",
+        "summary": "Finish, answer, exit.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/pack-describe.schema.json#/$defs/ShutdownParams"
+          }
+        }
+      },
+      "pack.pack_shutdown.result": {
+        "name": "pack/shutdown",
+        "title": "pack/shutdown result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/pack-describe.schema.json#/$defs/ShutdownResult"
+          }
+        }
+      },
+      "pack.plan_actions.params": {
+        "name": "plan/actions",
+        "title": "plan/actions params",
+        "summary": "Plan members into actions with inputs, outputs and key material.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/pack-plan.schema.json#/$defs/PlanParams"
+          }
+        }
+      },
+      "pack.plan_actions.result": {
+        "name": "plan/actions",
+        "title": "plan/actions result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/pack-plan.schema.json#/$defs/PlanResult"
+          }
+        }
+      },
+      "pack.project_export.params": {
+        "name": "project/export",
+        "title": "project/export params",
+        "summary": "Write the project's model out in another build tool's format (the pack's word); jkd writes the files.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/export.schema.json#/$defs/ExportParams"
+          }
+        }
+      },
+      "pack.project_export.result": {
+        "name": "project/export",
+        "title": "project/export result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/export.schema.json#/$defs/ExportResult"
+          }
+        }
+      },
+      "pack.project_import.params": {
+        "name": "project/import",
+        "title": "project/import params",
+        "summary": "Write jk.toml from another build tool's files (the pack that gives the file the role import).",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/project.schema.json#/$defs/ImportParams"
+          }
+        }
+      },
+      "pack.project_import.result": {
+        "name": "project/import",
+        "title": "project/import result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/project.schema.json#/$defs/ImportResult"
+          }
+        }
+      },
+      "pack.project_lint.params": {
+        "name": "project/lint",
+        "title": "project/lint params",
+        "summary": "Check template sources as the pack's catalogue does.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/project.schema.json#/$defs/TemplateLintParams"
+          }
+        }
+      },
+      "pack.project_lint.result": {
+        "name": "project/lint",
+        "title": "project/lint result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/project.schema.json#/$defs/TemplateLintResult"
+          }
+        }
+      },
+      "pack.project_new.params": {
+        "name": "project/new",
+        "title": "project/new params",
+        "summary": "Make a project from a pack's template; inside a workspace, list it as a member.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/project.schema.json#/$defs/NewProjectParams"
+          }
+        }
+      },
+      "pack.project_new.result": {
+        "name": "project/new",
+        "title": "project/new result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/project.schema.json#/$defs/NewProjectResult"
+          }
+        }
+      },
+      "pack.project_templates.params": {
+        "name": "project/templates",
+        "title": "project/templates params",
+        "summary": "The templates the packs ship, each with the pack that renders it.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/project.schema.json#/$defs/TemplatesParams"
+          }
+        }
+      },
+      "pack.project_templates.result": {
+        "name": "project/templates",
+        "title": "project/templates result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/project.schema.json#/$defs/TemplatesResult"
+          }
+        }
+      },
+      "pack.test_collect.params": {
+        "name": "test/collect",
+        "title": "test/collect params",
+        "summary": "Translate native test reports into the neutral model.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/pack-test.schema.json#/$defs/CollectParams"
+          }
+        }
+      },
+      "pack.test_collect.result": {
+        "name": "test/collect",
+        "title": "test/collect result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/pack-test.schema.json#/$defs/CollectResult"
+          }
+        }
+      },
+      "pack.tool_resolve.params": {
+        "name": "tool/resolve",
+        "title": "tool/resolve params",
+        "summary": "A tool by the spec the user wrote, resolved to a program (or not claimed).",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/pack-resolve.schema.json#/$defs/ToolResolveParams"
+          }
+        }
+      },
+      "pack.tool_resolve.result": {
+        "name": "tool/resolve",
+        "title": "tool/resolve result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/pack-resolve.schema.json#/$defs/ToolResolveResult"
+          }
+        }
+      },
+      "pack.toolchain_catalog.params": {
+        "name": "toolchain/catalog",
+        "title": "toolchain/catalog params",
+        "summary": "A kind's downloadable builds in jkd's catalog format, translated by the pack from its upstream feed.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/pack-toolchain.schema.json#/$defs/CatalogParams"
+          }
+        }
+      },
+      "pack.toolchain_catalog.result": {
+        "name": "toolchain/catalog",
+        "title": "toolchain/catalog result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/pack-toolchain.schema.json#/$defs/CatalogResult"
+          }
+        }
+      },
+      "pack.toolchain_discover.params": {
+        "name": "toolchain/discover",
+        "title": "toolchain/discover params",
+        "summary": "Where installs of a toolchain kind may be on this machine.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/pack-toolchain.schema.json#/$defs/DiscoverParams"
+          }
+        }
+      },
+      "pack.toolchain_discover.result": {
+        "name": "toolchain/discover",
+        "title": "toolchain/discover result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/pack-toolchain.schema.json#/$defs/DiscoverResult"
+          }
+        }
+      },
+      "pack.toolchain_inspect.params": {
+        "name": "toolchain/inspect",
+        "title": "toolchain/inspect params",
+        "summary": "Identify toolchain installs.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/pack-toolchain.schema.json#/$defs/InspectParams"
+          }
+        }
+      },
+      "pack.toolchain_inspect.result": {
+        "name": "toolchain/inspect",
+        "title": "toolchain/inspect result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/pack-toolchain.schema.json#/$defs/InspectResult"
+          }
+        }
+      },
+      "pack.toolchain_select.params": {
+        "name": "toolchain/select",
+        "title": "toolchain/select params",
+        "summary": "Turn a member's toolchain request into a pin: an install, or a download.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/pack-toolchain.schema.json#/$defs/SelectParams"
+          }
+        }
+      },
+      "pack.toolchain_select.result": {
+        "name": "toolchain/select",
+        "title": "toolchain/select result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/pack-toolchain.schema.json#/$defs/SelectResult"
+          }
+        }
+      },
+      "pack.workspace_members.params": {
+        "name": "workspace/members",
+        "title": "workspace/members params",
+        "summary": "The members a native workspace file names, for a workspace with no jk.toml.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/pack-resolve.schema.json#/$defs/WorkspaceMembersParams"
+          }
+        }
+      },
+      "pack.workspace_members.result": {
+        "name": "workspace/members",
+        "title": "workspace/members result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/pack-resolve.schema.json#/$defs/WorkspaceMembersResult"
+          }
+        }
+      },
+      "worker.cancel_rt.params": {
+        "name": "$/cancel",
+        "title": "$/cancel params",
+        "summary": "Cancel the request with this id.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/envelope.schema.json#/$defs/CancelParams"
+          }
+        }
+      },
+      "worker.fetch_get.params": {
+        "name": "fetch/get",
+        "title": "fetch/get params",
+        "summary": "A document an execution reads from a registry (a publish's metadata), fetched by jkd under its credentials.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/pack-resolve.schema.json#/$defs/FetchParams"
+          }
+        }
+      },
+      "worker.fetch_get.result": {
+        "name": "fetch/get",
+        "title": "fetch/get result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/pack-resolve.schema.json#/$defs/FetchResult"
+          }
+        }
+      },
+      "worker.fetch_put.params": {
+        "name": "fetch/put",
+        "title": "fetch/put params",
+        "summary": "A file an execution publishes, uploaded by jkd under its credentials.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/pack-resolve.schema.json#/$defs/PutParams"
+          }
+        }
+      },
+      "worker.fetch_put.result": {
+        "name": "fetch/put",
+        "title": "fetch/put result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/pack-resolve.schema.json#/$defs/PutResult"
+          }
+        }
+      },
+      "worker.worker_event.params": {
+        "name": "worker/event",
+        "title": "worker/event params",
+        "summary": "Progress, label, output, diagnostic or test result of an execution.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/worker.schema.json#/$defs/WorkerEvent"
+          }
+        }
+      },
+      "worker.worker_execute.params": {
+        "name": "worker/execute",
+        "title": "worker/execute params",
+        "summary": "Run one action; its events carry the exec token.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/worker.schema.json#/$defs/ExecuteParams"
+          }
+        }
+      },
+      "worker.worker_execute.result": {
+        "name": "worker/execute",
+        "title": "worker/execute result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/worker.schema.json#/$defs/ExecuteResult"
+          }
+        }
+      },
+      "worker.worker_hello.params": {
+        "name": "worker/hello",
+        "title": "worker/hello params",
+        "summary": "First on the pipe: budget, concurrency, network policy.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/worker.schema.json#/$defs/HelloParams"
+          }
+        }
+      },
+      "worker.worker_hello.result": {
+        "name": "worker/hello",
+        "title": "worker/hello result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/worker.schema.json#/$defs/HelloResult"
+          }
+        }
+      },
+      "worker.worker_lease.params": {
+        "name": "worker/lease",
+        "title": "worker/lease params",
+        "summary": "An execution's processes need more memory: jkd leases it, or refuses.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/worker.schema.json#/$defs/LeaseParams"
+          }
+        }
+      },
+      "worker.worker_lease.result": {
+        "name": "worker/lease",
+        "title": "worker/lease result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/worker.schema.json#/$defs/LeaseResult"
+          }
+        }
+      },
+      "worker.worker_report.params": {
+        "name": "worker/report",
+        "title": "worker/report params",
+        "summary": "The worker's memory, about once a second while busy.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/worker.schema.json#/$defs/Report"
+          }
+        }
+      },
+      "worker.worker_shutdown.params": {
+        "name": "worker/shutdown",
+        "title": "worker/shutdown params",
+        "summary": "Finish what is in flight, answer, exit.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/worker.schema.json#/$defs/ShutdownParams"
+          }
+        }
+      },
+      "worker.worker_shutdown.result": {
+        "name": "worker/shutdown",
+        "title": "worker/shutdown result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/worker.schema.json#/$defs/ShutdownResult"
+          }
+        }
+      },
+      "worker.worker_trim.params": {
+        "name": "worker/trim",
+        "title": "worker/trim params",
+        "summary": "Nothing in flight: give memory back, report.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/worker.schema.json#/$defs/TrimParams"
+          }
+        }
+      },
+      "worker.worker_trim.result": {
+        "name": "worker/trim",
+        "title": "worker/trim result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/worker.schema.json#/$defs/Report"
+          }
+        }
+      }
+    }
+  },
+  "defaultContentType": "application/json",
+  "info": {
+    "description": "Generated from protocol.Methods by protocol/cmd/asyncapi; do not edit. Every message is a JSON-RPC 2.0 request, notification or response (envelope.schema.json), one per line; the payloads below are the params and results inside that envelope.",
+    "title": "jk protocol",
+    "version": "0.0.0"
+  },
+  "operations": {
+    "client.agents_setup.receive": {
+      "action": "receive",
+      "channel": {
+        "$ref": "#/channels/client"
+      },
+      "title": "agents/setup (request, client → jkd)",
+      "summary": "Wire coding agents to a project: AGENTS.md, each agent's MCP registration, hook and rules (jkd writes them).",
+      "messages": [
+        {
+          "$ref": "#/channels/client/messages/client.agents_setup.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/client"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/client/messages/client.agents_setup.result"
+          },
+          {
+            "$ref": "#/channels/client/messages/error"
+          }
+        ]
+      }
+    },
+    "client.agents_skill.receive": {
+      "action": "receive",
+      "channel": {
+        "$ref": "#/channels/client"
+      },
+      "title": "agents/skill (request, client → jkd)",
+      "summary": "The skill: its core page or one topic, and every topic.",
+      "messages": [
+        {
+          "$ref": "#/channels/client/messages/client.agents_skill.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/client"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/client/messages/client.agents_skill.result"
+          },
+          {
+            "$ref": "#/channels/client/messages/error"
+          }
+        ]
+      }
+    },
+    "client.build_affected.receive": {
+      "action": "receive",
+      "channel": {
+        "$ref": "#/channels/client"
+      },
+      "title": "build/affected (request, client → jkd)",
+      "summary": "The members and tests a change reaches, from the build graph and the code graph.",
+      "messages": [
+        {
+          "$ref": "#/channels/client/messages/client.build_affected.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/client"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/client/messages/client.build_affected.result"
+          },
+          {
+            "$ref": "#/channels/client/messages/error"
+          }
+        ]
+      }
+    },
+    "client.build_explain.receive": {
+      "action": "receive",
+      "channel": {
+        "$ref": "#/channels/client"
+      },
+      "title": "build/explain (request, client → jkd)",
+      "summary": "Why each step of a run ran or was a cache hit: what its key's inputs changed from.",
+      "messages": [
+        {
+          "$ref": "#/channels/client/messages/client.build_explain.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/client"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/client/messages/client.build_explain.result"
+          },
+          {
+            "$ref": "#/channels/client/messages/error"
+          }
+        ]
+      }
+    },
+    "client.cancel_rt.receive": {
+      "action": "receive",
+      "channel": {
+        "$ref": "#/channels/client"
+      },
+      "title": "$/cancel (notification, client → jkd)",
+      "summary": "Cancel the request with this id.",
+      "messages": [
+        {
+          "$ref": "#/channels/client/messages/client.cancel_rt.params"
+        }
+      ]
+    },
+    "client.cancel_rt.send": {
+      "action": "send",
+      "channel": {
+        "$ref": "#/channels/client"
+      },
+      "title": "$/cancel (notification, jkd → client)",
+      "summary": "Cancel the request with this id.",
+      "messages": [
+        {
+          "$ref": "#/channels/client/messages/client.cancel_rt.params"
+        }
+      ]
+    },
+    "client.daemon_shutdown.receive": {
+      "action": "receive",
+      "channel": {
+        "$ref": "#/channels/client"
+      },
+      "title": "daemon/shutdown (request, client → jkd)",
+      "summary": "Drain (finish running jobs, refuse new) or stop now.",
+      "messages": [
+        {
+          "$ref": "#/channels/client/messages/client.daemon_shutdown.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/client"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/client/messages/client.daemon_shutdown.result"
+          },
+          {
+            "$ref": "#/channels/client/messages/error"
+          }
+        ]
+      }
+    },
+    "client.daemon_status.receive": {
+      "action": "receive",
+      "channel": {
+        "$ref": "#/channels/client"
+      },
+      "title": "daemon/status (request, client → jkd)",
+      "summary": "The daemon's vitals and its jobs.",
+      "messages": [
+        {
+          "$ref": "#/channels/client/messages/client.daemon_status.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/client"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/client/messages/client.daemon_status.result"
+          },
+          {
+            "$ref": "#/channels/client/messages/error"
+          }
+        ]
+      }
+    },
+    "client.deps_edit.receive": {
+      "action": "receive",
+      "channel": {
+        "$ref": "#/channels/client"
+      },
+      "title": "deps/edit (request, client → jkd)",
+      "summary": "Declare or remove dependencies in a member's manifest (jkd writes the pack's edits).",
+      "messages": [
+        {
+          "$ref": "#/channels/client/messages/client.deps_edit.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/client"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/client/messages/client.deps_edit.result"
+          },
+          {
+            "$ref": "#/channels/client/messages/error"
+          }
+        ]
+      }
+    },
+    "client.deps_outdated.receive": {
+      "action": "receive",
+      "channel": {
+        "$ref": "#/channels/client"
+      },
+      "title": "deps/outdated (request, client → jkd)",
+      "summary": "The packages with a newer version than the one resolved.",
+      "messages": [
+        {
+          "$ref": "#/channels/client/messages/client.deps_outdated.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/client"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/client/messages/client.deps_outdated.result"
+          },
+          {
+            "$ref": "#/channels/client/messages/error"
+          }
+        ]
+      }
+    },
+    "client.deps_sync.receive": {
+      "action": "receive",
+      "channel": {
+        "$ref": "#/channels/client"
+      },
+      "title": "deps/sync (request, client → jkd)",
+      "summary": "Freshen the lock and lay every resolved package file down on this machine.",
+      "messages": [
+        {
+          "$ref": "#/channels/client/messages/client.deps_sync.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/client"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/client/messages/client.deps_sync.result"
+          },
+          {
+            "$ref": "#/channels/client/messages/error"
+          }
+        ]
+      }
+    },
+    "client.deps_tree.receive": {
+      "action": "receive",
+      "channel": {
+        "$ref": "#/channels/client"
+      },
+      "title": "deps/tree (request, client → jkd)",
+      "summary": "The resolved dependency tree of a project's members.",
+      "messages": [
+        {
+          "$ref": "#/channels/client/messages/client.deps_tree.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/client"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/client/messages/client.deps_tree.result"
+          },
+          {
+            "$ref": "#/channels/client/messages/error"
+          }
+        ]
+      }
+    },
+    "client.deps_why.receive": {
+      "action": "receive",
+      "channel": {
+        "$ref": "#/channels/client"
+      },
+      "title": "deps/why (request, client → jkd)",
+      "summary": "Every path from a member to a package, and why it has its version.",
+      "messages": [
+        {
+          "$ref": "#/channels/client/messages/client.deps_why.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/client"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/client/messages/client.deps_why.result"
+          },
+          {
+            "$ref": "#/channels/client/messages/error"
+          }
+        ]
+      }
+    },
+    "client.env_ask.send": {
+      "action": "send",
+      "channel": {
+        "$ref": "#/channels/client"
+      },
+      "title": "env/ask (request, jkd → client)",
+      "summary": "Ask the submitting client for environment variables a job's process read.",
+      "messages": [
+        {
+          "$ref": "#/channels/client/messages/client.env_ask.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/client"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/client/messages/client.env_ask.result"
+          },
+          {
+            "$ref": "#/channels/client/messages/error"
+          }
+        ]
+      }
+    },
+    "client.graph_find.receive": {
+      "action": "receive",
+      "channel": {
+        "$ref": "#/channels/client"
+      },
+      "title": "graph/find (request, client → jkd)",
+      "summary": "Declarations and anchors whose name matches a glob.",
+      "messages": [
+        {
+          "$ref": "#/channels/client/messages/client.graph_find.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/client"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/client/messages/client.graph_find.result"
+          },
+          {
+            "$ref": "#/channels/client/messages/error"
+          }
+        ]
+      }
+    },
+    "client.graph_impact.receive": {
+      "action": "receive",
+      "channel": {
+        "$ref": "#/channels/client"
+      },
+      "title": "graph/impact (request, client → jkd)",
+      "summary": "Everything that depends, transitively, on the symbols or files named.",
+      "messages": [
+        {
+          "$ref": "#/channels/client/messages/client.graph_impact.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/client"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/client/messages/client.graph_impact.result"
+          },
+          {
+            "$ref": "#/channels/client/messages/error"
+          }
+        ]
+      }
+    },
+    "client.graph_outline.receive": {
+      "action": "receive",
+      "channel": {
+        "$ref": "#/channels/client"
+      },
+      "title": "graph/outline (request, client → jkd)",
+      "summary": "A file's declarations, nested, and the anchors it names.",
+      "messages": [
+        {
+          "$ref": "#/channels/client/messages/client.graph_outline.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/client"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/client/messages/client.graph_outline.result"
+          },
+          {
+            "$ref": "#/channels/client/messages/error"
+          }
+        ]
+      }
+    },
+    "client.graph_status.receive": {
+      "action": "receive",
+      "channel": {
+        "$ref": "#/channels/client"
+      },
+      "title": "graph/status (request, client → jkd)",
+      "summary": "The workspace's graph: size, tiers, last index and refresh.",
+      "messages": [
+        {
+          "$ref": "#/channels/client/messages/client.graph_status.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/client"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/client/messages/client.graph_status.result"
+          },
+          {
+            "$ref": "#/channels/client/messages/error"
+          }
+        ]
+      }
+    },
+    "client.graph_usages.receive": {
+      "action": "receive",
+      "channel": {
+        "$ref": "#/channels/client"
+      },
+      "title": "graph/usages (request, client → jkd)",
+      "summary": "Every use of a symbol or anchor, with an honest complete flag.",
+      "messages": [
+        {
+          "$ref": "#/channels/client/messages/client.graph_usages.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/client"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/client/messages/client.graph_usages.result"
+          },
+          {
+            "$ref": "#/channels/client/messages/error"
+          }
+        ]
+      }
+    },
+    "client.hello.receive": {
+      "action": "receive",
+      "channel": {
+        "$ref": "#/channels/client"
+      },
+      "title": "hello (request, client → jkd)",
+      "summary": "First on every connection: versions, purpose, capabilities.",
+      "messages": [
+        {
+          "$ref": "#/channels/client/messages/client.hello.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/client"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/client/messages/client.hello.result"
+          },
+          {
+            "$ref": "#/channels/client/messages/error"
+          }
+        ]
+      }
+    },
+    "client.history_details.receive": {
+      "action": "receive",
+      "channel": {
+        "$ref": "#/channels/client"
+      },
+      "title": "history/details (request, client → jkd)",
+      "summary": "A page of a run's details transcript, from its newest end.",
+      "messages": [
+        {
+          "$ref": "#/channels/client/messages/client.history_details.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/client"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/client/messages/client.history_details.result"
+          },
+          {
+            "$ref": "#/channels/client/messages/error"
+          }
+        ]
+      }
+    },
+    "client.history_get.receive": {
+      "action": "receive",
+      "channel": {
+        "$ref": "#/channels/client"
+      },
+      "title": "history/get (request, client → jkd)",
+      "summary": "One run's record, by directory and build number or by job id.",
+      "messages": [
+        {
+          "$ref": "#/channels/client/messages/client.history_get.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/client"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/client/messages/client.history_get.result"
+          },
+          {
+            "$ref": "#/channels/client/messages/error"
+          }
+        ]
+      }
+    },
+    "client.history_last.receive": {
+      "action": "receive",
+      "channel": {
+        "$ref": "#/channels/client"
+      },
+      "title": "history/last (request, client → jkd)",
+      "summary": "The newest settled run of a workspace matching a filter.",
+      "messages": [
+        {
+          "$ref": "#/channels/client/messages/client.history_last.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/client"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/client/messages/client.history_last.result"
+          },
+          {
+            "$ref": "#/channels/client/messages/error"
+          }
+        ]
+      }
+    },
+    "client.history_list.receive": {
+      "action": "receive",
+      "channel": {
+        "$ref": "#/channels/client"
+      },
+      "title": "history/list (request, client → jkd)",
+      "summary": "Runs newest first, a page at a time, filtered.",
+      "messages": [
+        {
+          "$ref": "#/channels/client/messages/client.history_list.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/client"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/client/messages/client.history_list.result"
+          },
+          {
+            "$ref": "#/channels/client/messages/error"
+          }
+        ]
+      }
+    },
+    "client.ide_model.receive": {
+      "action": "receive",
+      "channel": {
+        "$ref": "#/channels/client"
+      },
+      "title": "ide/model (request, client → jkd)",
+      "summary": "The packs' IDE models of a workspace after a sync (and the IDE files they write when asked).",
+      "messages": [
+        {
+          "$ref": "#/channels/client/messages/client.ide_model.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/client"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/client/messages/client.ide_model.result"
+          },
+          {
+            "$ref": "#/channels/client/messages/error"
+          }
+        ]
+      }
+    },
+    "client.job_attach.receive": {
+      "action": "receive",
+      "channel": {
+        "$ref": "#/channels/client"
+      },
+      "title": "job/attach (request, client → jkd)",
+      "summary": "Watch an existing job: its events from fromSeq, then its outcome.",
+      "messages": [
+        {
+          "$ref": "#/channels/client/messages/client.job_attach.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/client"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/client/messages/client.job_attach.result"
+          },
+          {
+            "$ref": "#/channels/client/messages/error"
+          }
+        ]
+      }
+    },
+    "client.job_cancel.receive": {
+      "action": "receive",
+      "channel": {
+        "$ref": "#/channels/client"
+      },
+      "title": "job/cancel (request, client → jkd)",
+      "summary": "Cancel a job by id, or every live job under a directory.",
+      "messages": [
+        {
+          "$ref": "#/channels/client/messages/client.job_cancel.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/client"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/client/messages/client.job_cancel.result"
+          },
+          {
+            "$ref": "#/channels/client/messages/error"
+          }
+        ]
+      }
+    },
+    "client.job_event.send": {
+      "action": "send",
+      "channel": {
+        "$ref": "#/channels/client"
+      },
+      "title": "job/event (notification, jkd → client)",
+      "summary": "One event of a job's stream.",
+      "messages": [
+        {
+          "$ref": "#/channels/client/messages/client.job_event.params"
+        }
+      ]
+    },
+    "client.job_resume.receive": {
+      "action": "receive",
+      "channel": {
+        "$ref": "#/channels/client"
+      },
+      "title": "job/resume (request, client → jkd)",
+      "summary": "Continue a suspended job (fg).",
+      "messages": [
+        {
+          "$ref": "#/channels/client/messages/client.job_resume.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/client"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/client/messages/client.job_resume.result"
+          },
+          {
+            "$ref": "#/channels/client/messages/error"
+          }
+        ]
+      }
+    },
+    "client.job_submit.receive": {
+      "action": "receive",
+      "channel": {
+        "$ref": "#/channels/client"
+      },
+      "title": "job/submit (request, client → jkd)",
+      "summary": "Start a job; open until it settles (unless detached), its events arrive first.",
+      "messages": [
+        {
+          "$ref": "#/channels/client/messages/client.job_submit.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/client"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/client/messages/client.job_submit.result"
+          },
+          {
+            "$ref": "#/channels/client/messages/error"
+          }
+        ]
+      }
+    },
+    "client.job_suspend.receive": {
+      "action": "receive",
+      "channel": {
+        "$ref": "#/channels/client"
+      },
+      "title": "job/suspend (request, client → jkd)",
+      "summary": "Stop a job's processes (Ctrl-Z).",
+      "messages": [
+        {
+          "$ref": "#/channels/client/messages/client.job_suspend.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/client"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/client/messages/client.job_suspend.result"
+          },
+          {
+            "$ref": "#/channels/client/messages/error"
+          }
+        ]
+      }
+    },
+    "client.ping.receive": {
+      "action": "receive",
+      "channel": {
+        "$ref": "#/channels/client"
+      },
+      "title": "ping (request, client → jkd)",
+      "summary": "Liveness.",
+      "messages": [
+        {
+          "$ref": "#/channels/client/messages/client.ping.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/client"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/client/messages/client.ping.result"
+          },
+          {
+            "$ref": "#/channels/client/messages/error"
+          }
+        ]
+      }
+    },
+    "client.ping.send": {
+      "action": "send",
+      "channel": {
+        "$ref": "#/channels/client"
+      },
+      "title": "ping (request, jkd → client)",
+      "summary": "Liveness.",
+      "messages": [
+        {
+          "$ref": "#/channels/client/messages/client.ping.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/client"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/client/messages/client.ping.result"
+          },
+          {
+            "$ref": "#/channels/client/messages/error"
+          }
+        ]
+      }
+    },
+    "client.project_export.receive": {
+      "action": "receive",
+      "channel": {
+        "$ref": "#/channels/client"
+      },
+      "title": "project/export (request, client → jkd)",
+      "summary": "Write the project's model out in another build tool's format (the pack's word); jkd writes the files.",
+      "messages": [
+        {
+          "$ref": "#/channels/client/messages/client.project_export.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/client"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/client/messages/client.project_export.result"
+          },
+          {
+            "$ref": "#/channels/client/messages/error"
+          }
+        ]
+      }
+    },
+    "client.project_import.receive": {
+      "action": "receive",
+      "channel": {
+        "$ref": "#/channels/client"
+      },
+      "title": "project/import (request, client → jkd)",
+      "summary": "Write jk.toml from another build tool's files (the pack that gives the file the role import).",
+      "messages": [
+        {
+          "$ref": "#/channels/client/messages/client.project_import.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/client"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/client/messages/client.project_import.result"
+          },
+          {
+            "$ref": "#/channels/client/messages/error"
+          }
+        ]
+      }
+    },
+    "client.project_info.receive": {
+      "action": "receive",
+      "channel": {
+        "$ref": "#/channels/client"
+      },
+      "title": "project/info (request, client → jkd)",
+      "summary": "The parsed project: neutral fields plus per-pack sections.",
+      "messages": [
+        {
+          "$ref": "#/channels/client/messages/client.project_info.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/client"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/client/messages/client.project_info.result"
+          },
+          {
+            "$ref": "#/channels/client/messages/error"
+          }
+        ]
+      }
+    },
+    "client.project_lint.receive": {
+      "action": "receive",
+      "channel": {
+        "$ref": "#/channels/client"
+      },
+      "title": "project/lint (request, client → jkd)",
+      "summary": "Check template sources as the pack's catalogue does.",
+      "messages": [
+        {
+          "$ref": "#/channels/client/messages/client.project_lint.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/client"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/client/messages/client.project_lint.result"
+          },
+          {
+            "$ref": "#/channels/client/messages/error"
+          }
+        ]
+      }
+    },
+    "client.project_new.receive": {
+      "action": "receive",
+      "channel": {
+        "$ref": "#/channels/client"
+      },
+      "title": "project/new (request, client → jkd)",
+      "summary": "Make a project from a pack's template; inside a workspace, list it as a member.",
+      "messages": [
+        {
+          "$ref": "#/channels/client/messages/client.project_new.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/client"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/client/messages/client.project_new.result"
+          },
+          {
+            "$ref": "#/channels/client/messages/error"
+          }
+        ]
+      }
+    },
+    "client.project_templates.receive": {
+      "action": "receive",
+      "channel": {
+        "$ref": "#/channels/client"
+      },
+      "title": "project/templates (request, client → jkd)",
+      "summary": "The templates the packs ship, each with the pack that renders it.",
+      "messages": [
+        {
+          "$ref": "#/channels/client/messages/client.project_templates.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/client"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/client/messages/client.project_templates.result"
+          },
+          {
+            "$ref": "#/channels/client/messages/error"
+          }
+        ]
+      }
+    },
+    "client.steps_slowest.receive": {
+      "action": "receive",
+      "channel": {
+        "$ref": "#/channels/client"
+      },
+      "title": "steps/slowest (request, client → jkd)",
+      "summary": "The workspace's slowest steps by median recent wall.",
+      "messages": [
+        {
+          "$ref": "#/channels/client/messages/client.steps_slowest.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/client"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/client/messages/client.steps_slowest.result"
+          },
+          {
+            "$ref": "#/channels/client/messages/error"
+          }
+        ]
+      }
+    },
+    "client.storage_clean.receive": {
+      "action": "receive",
+      "channel": {
+        "$ref": "#/channels/client"
+      },
+      "title": "storage/clean (request, client → jkd)",
+      "summary": "Run the cache's retention now, or empty the caches.",
+      "messages": [
+        {
+          "$ref": "#/channels/client/messages/client.storage_clean.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/client"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/client/messages/client.storage_clean.result"
+          },
+          {
+            "$ref": "#/channels/client/messages/error"
+          }
+        ]
+      }
+    },
+    "client.storage_usage.receive": {
+      "action": "receive",
+      "channel": {
+        "$ref": "#/channels/client"
+      },
+      "title": "storage/usage (request, client → jkd)",
+      "summary": "The size of each part of jkd's state under the jk home.",
+      "messages": [
+        {
+          "$ref": "#/channels/client/messages/client.storage_usage.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/client"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/client/messages/client.storage_usage.result"
+          },
+          {
+            "$ref": "#/channels/client/messages/error"
+          }
+        ]
+      }
+    },
+    "client.tests_flaky.receive": {
+      "action": "receive",
+      "channel": {
+        "$ref": "#/channels/client"
+      },
+      "title": "tests/flaky (request, client → jkd)",
+      "summary": "The workspace's flaky tests from their recent outcomes.",
+      "messages": [
+        {
+          "$ref": "#/channels/client/messages/client.tests_flaky.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/client"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/client/messages/client.tests_flaky.result"
+          },
+          {
+            "$ref": "#/channels/client/messages/error"
+          }
+        ]
+      }
+    },
+    "client.tests_quarantine.receive": {
+      "action": "receive",
+      "channel": {
+        "$ref": "#/channels/client"
+      },
+      "title": "tests/quarantine (request, client → jkd)",
+      "summary": "Track a quarantined test under an issue, or release it from quarantine.",
+      "messages": [
+        {
+          "$ref": "#/channels/client/messages/client.tests_quarantine.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/client"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/client/messages/client.tests_quarantine.result"
+          },
+          {
+            "$ref": "#/channels/client/messages/error"
+          }
+        ]
+      }
+    },
+    "client.tests_slowest.receive": {
+      "action": "receive",
+      "channel": {
+        "$ref": "#/channels/client"
+      },
+      "title": "tests/slowest (request, client → jkd)",
+      "summary": "The workspace's slowest tests by median recent wall.",
+      "messages": [
+        {
+          "$ref": "#/channels/client/messages/client.tests_slowest.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/client"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/client/messages/client.tests_slowest.result"
+          },
+          {
+            "$ref": "#/channels/client/messages/error"
+          }
+        ]
+      }
+    },
+    "client.tool_resolve.receive": {
+      "action": "receive",
+      "channel": {
+        "$ref": "#/channels/client"
+      },
+      "title": "tool/resolve (request, client → jkd)",
+      "summary": "A tool by the spec the user wrote (jkx, jk tool), resolved to a program by the pack that claims it.",
+      "messages": [
+        {
+          "$ref": "#/channels/client/messages/client.tool_resolve.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/client"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/client/messages/client.tool_resolve.result"
+          },
+          {
+            "$ref": "#/channels/client/messages/error"
+          }
+        ]
+      }
+    },
+    "client.toolchains_install.receive": {
+      "action": "receive",
+      "channel": {
+        "$ref": "#/channels/client"
+      },
+      "title": "toolchains/install (request, client → jkd)",
+      "summary": "Ensure an install satisfying a request: the installed one, else a verified download into jk's store.",
+      "messages": [
+        {
+          "$ref": "#/channels/client/messages/client.toolchains_install.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/client"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/client/messages/client.toolchains_install.result"
+          },
+          {
+            "$ref": "#/channels/client/messages/error"
+          }
+        ]
+      }
+    },
+    "client.toolchains_list.receive": {
+      "action": "receive",
+      "channel": {
+        "$ref": "#/channels/client"
+      },
+      "title": "toolchains/list (request, client → jkd)",
+      "summary": "The toolchain kinds, the installs jkd knows, and a project's pins.",
+      "messages": [
+        {
+          "$ref": "#/channels/client/messages/client.toolchains_list.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/client"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/client/messages/client.toolchains_list.result"
+          },
+          {
+            "$ref": "#/channels/client/messages/error"
+          }
+        ]
+      }
+    },
+    "client.toolchains_pin.receive": {
+      "action": "receive",
+      "channel": {
+        "$ref": "#/channels/client"
+      },
+      "title": "toolchains/pin (request, client → jkd)",
+      "summary": "Write (or remove) a toolchain pin in a project's lock.",
+      "messages": [
+        {
+          "$ref": "#/channels/client/messages/client.toolchains_pin.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/client"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/client/messages/client.toolchains_pin.result"
+          },
+          {
+            "$ref": "#/channels/client/messages/error"
+          }
+        ]
+      }
+    },
+    "client.toolchains_uninstall.receive": {
+      "action": "receive",
+      "channel": {
+        "$ref": "#/channels/client"
+      },
+      "title": "toolchains/uninstall (request, client → jkd)",
+      "summary": "Remove installs from jk's store.",
+      "messages": [
+        {
+          "$ref": "#/channels/client/messages/client.toolchains_uninstall.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/client"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/client/messages/client.toolchains_uninstall.result"
+          },
+          {
+            "$ref": "#/channels/client/messages/error"
+          }
+        ]
+      }
+    },
+    "client.toolchains_verify.receive": {
+      "action": "receive",
+      "channel": {
+        "$ref": "#/channels/client"
+      },
+      "title": "toolchains/verify (request, client → jkd)",
+      "summary": "Check jk's installs (and a project's pins) against what was installed.",
+      "messages": [
+        {
+          "$ref": "#/channels/client/messages/client.toolchains_verify.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/client"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/client/messages/client.toolchains_verify.result"
+          },
+          {
+            "$ref": "#/channels/client/messages/error"
+          }
+        ]
+      }
+    },
+    "client.workspace_clean.receive": {
+      "action": "receive",
+      "channel": {
+        "$ref": "#/channels/client"
+      },
+      "title": "workspace/clean (request, client → jkd)",
+      "summary": "Remove a workspace's build outputs (between its jobs).",
+      "messages": [
+        {
+          "$ref": "#/channels/client/messages/client.workspace_clean.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/client"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/client/messages/client.workspace_clean.result"
+          },
+          {
+            "$ref": "#/channels/client/messages/error"
+          }
+        ]
+      }
+    },
+    "pack.cancel_rt.receive": {
+      "action": "receive",
+      "channel": {
+        "$ref": "#/channels/pack"
+      },
+      "title": "$/cancel (notification, pack → jkd)",
+      "summary": "Cancel the request with this id.",
+      "messages": [
+        {
+          "$ref": "#/channels/pack/messages/pack.cancel_rt.params"
+        }
+      ]
+    },
+    "pack.cancel_rt.send": {
+      "action": "send",
+      "channel": {
+        "$ref": "#/channels/pack"
+      },
+      "title": "$/cancel (notification, jkd → pack)",
+      "summary": "Cancel the request with this id.",
+      "messages": [
+        {
+          "$ref": "#/channels/pack/messages/pack.cancel_rt.params"
+        }
+      ]
+    },
+    "pack.creds_lookup.send": {
+      "action": "send",
+      "channel": {
+        "$ref": "#/channels/pack"
+      },
+      "title": "creds/lookup (request, jkd → pack)",
+      "summary": "The login a registry request needs when jkd's store holds none, from where the pack's ecosystem keeps logins (optional: the descriptor lists it).",
+      "messages": [
+        {
+          "$ref": "#/channels/pack/messages/pack.creds_lookup.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/pack"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/pack/messages/pack.creds_lookup.result"
+          },
+          {
+            "$ref": "#/channels/pack/messages/error"
+          }
+        ]
+      }
+    },
+    "pack.deps_edit.send": {
+      "action": "send",
+      "channel": {
+        "$ref": "#/channels/pack"
+      },
+      "title": "deps/edit (request, jkd → pack)",
+      "summary": "Declare or remove dependencies in a member's manifest (jkd writes the pack's edits).",
+      "messages": [
+        {
+          "$ref": "#/channels/pack/messages/pack.deps_edit.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/pack"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/pack/messages/pack.deps_edit.result"
+          },
+          {
+            "$ref": "#/channels/pack/messages/error"
+          }
+        ]
+      }
+    },
+    "pack.deps_outdated.send": {
+      "action": "send",
+      "channel": {
+        "$ref": "#/channels/pack"
+      },
+      "title": "deps/outdated (request, jkd → pack)",
+      "summary": "The packages with a newer version than the one resolved.",
+      "messages": [
+        {
+          "$ref": "#/channels/pack/messages/pack.deps_outdated.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/pack"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/pack/messages/pack.deps_outdated.result"
+          },
+          {
+            "$ref": "#/channels/pack/messages/error"
+          }
+        ]
+      }
+    },
+    "pack.deps_resolve.send": {
+      "action": "send",
+      "channel": {
+        "$ref": "#/channels/pack"
+      },
+      "title": "deps/resolve (request, jkd → pack)",
+      "summary": "Resolve (own) or read the native lock (lock adapter).",
+      "messages": [
+        {
+          "$ref": "#/channels/pack/messages/pack.deps_resolve.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/pack"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/pack/messages/pack.deps_resolve.result"
+          },
+          {
+            "$ref": "#/channels/pack/messages/error"
+          }
+        ]
+      }
+    },
+    "pack.deps_tree.send": {
+      "action": "send",
+      "channel": {
+        "$ref": "#/channels/pack"
+      },
+      "title": "deps/tree (request, jkd → pack)",
+      "summary": "The resolved dependency tree of members (optional: the descriptor lists it).",
+      "messages": [
+        {
+          "$ref": "#/channels/pack/messages/pack.deps_tree.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/pack"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/pack/messages/pack.deps_tree.result"
+          },
+          {
+            "$ref": "#/channels/pack/messages/error"
+          }
+        ]
+      }
+    },
+    "pack.deps_why.send": {
+      "action": "send",
+      "channel": {
+        "$ref": "#/channels/pack"
+      },
+      "title": "deps/why (request, jkd → pack)",
+      "summary": "Every path from a member to a package, and why it has its version.",
+      "messages": [
+        {
+          "$ref": "#/channels/pack/messages/pack.deps_why.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/pack"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/pack/messages/pack.deps_why.result"
+          },
+          {
+            "$ref": "#/channels/pack/messages/error"
+          }
+        ]
+      }
+    },
+    "pack.fetch_get.receive": {
+      "action": "receive",
+      "channel": {
+        "$ref": "#/channels/pack"
+      },
+      "title": "fetch/get (request, pack → jkd)",
+      "summary": "A document a resolution reads, fetched by jkd under its credentials, proxies and offline setting.",
+      "messages": [
+        {
+          "$ref": "#/channels/pack/messages/pack.fetch_get.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/pack"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/pack/messages/pack.fetch_get.result"
+          },
+          {
+            "$ref": "#/channels/pack/messages/error"
+          }
+        ]
+      }
+    },
+    "pack.fetch_put.receive": {
+      "action": "receive",
+      "channel": {
+        "$ref": "#/channels/pack"
+      },
+      "title": "fetch/put (request, pack → jkd)",
+      "summary": "A file a publish sends, uploaded by jkd under its credentials, proxies and offline setting.",
+      "messages": [
+        {
+          "$ref": "#/channels/pack/messages/pack.fetch_put.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/pack"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/pack/messages/pack.fetch_put.result"
+          },
+          {
+            "$ref": "#/channels/pack/messages/error"
+          }
+        ]
+      }
+    },
+    "pack.graph_extract.send": {
+      "action": "send",
+      "channel": {
+        "$ref": "#/channels/pack"
+      },
+      "title": "graph/extract (request, jkd → pack)",
+      "summary": "Graph fact fragments for files, per tier (syntactic, exact).",
+      "messages": [
+        {
+          "$ref": "#/channels/pack/messages/pack.graph_extract.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/pack"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/pack/messages/pack.graph_extract.result"
+          },
+          {
+            "$ref": "#/channels/pack/messages/error"
+          }
+        ]
+      }
+    },
+    "pack.ide_model.send": {
+      "action": "send",
+      "channel": {
+        "$ref": "#/channels/pack"
+      },
+      "title": "ide/model (request, jkd → pack)",
+      "summary": "The pack's IDE model of its members, from the resolution jkd laid down (optional: the descriptor lists it).",
+      "messages": [
+        {
+          "$ref": "#/channels/pack/messages/pack.ide_model.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/pack"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/pack/messages/pack.ide_model.result"
+          },
+          {
+            "$ref": "#/channels/pack/messages/error"
+          }
+        ]
+      }
+    },
+    "pack.member_read.send": {
+      "action": "send",
+      "channel": {
+        "$ref": "#/channels/pack"
+      },
+      "title": "member/read (request, jkd → pack)",
+      "summary": "A member's neutral facts from its manifest tables and native files.",
+      "messages": [
+        {
+          "$ref": "#/channels/pack/messages/pack.member_read.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/pack"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/pack/messages/pack.member_read.result"
+          },
+          {
+            "$ref": "#/channels/pack/messages/error"
+          }
+        ]
+      }
+    },
+    "pack.pack_describe.send": {
+      "action": "send",
+      "channel": {
+        "$ref": "#/channels/pack"
+      },
+      "title": "pack/describe (request, jkd → pack)",
+      "summary": "First on the pipe: the pack's descriptor.",
+      "messages": [
+        {
+          "$ref": "#/channels/pack/messages/pack.pack_describe.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/pack"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/pack/messages/pack.pack_describe.result"
+          },
+          {
+            "$ref": "#/channels/pack/messages/error"
+          }
+        ]
+      }
+    },
+    "pack.pack_event.receive": {
+      "action": "receive",
+      "channel": {
+        "$ref": "#/channels/pack"
+      },
+      "title": "pack/event (notification, pack → jkd)",
+      "summary": "Progress of a long request that passed a token.",
+      "messages": [
+        {
+          "$ref": "#/channels/pack/messages/pack.pack_event.params"
+        }
+      ]
+    },
+    "pack.pack_shutdown.send": {
+      "action": "send",
+      "channel": {
+        "$ref": "#/channels/pack"
+      },
+      "title": "pack/shutdown (request, jkd → pack)",
+      "summary": "Finish, answer, exit.",
+      "messages": [
+        {
+          "$ref": "#/channels/pack/messages/pack.pack_shutdown.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/pack"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/pack/messages/pack.pack_shutdown.result"
+          },
+          {
+            "$ref": "#/channels/pack/messages/error"
+          }
+        ]
+      }
+    },
+    "pack.plan_actions.send": {
+      "action": "send",
+      "channel": {
+        "$ref": "#/channels/pack"
+      },
+      "title": "plan/actions (request, jkd → pack)",
+      "summary": "Plan members into actions with inputs, outputs and key material.",
+      "messages": [
+        {
+          "$ref": "#/channels/pack/messages/pack.plan_actions.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/pack"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/pack/messages/pack.plan_actions.result"
+          },
+          {
+            "$ref": "#/channels/pack/messages/error"
+          }
+        ]
+      }
+    },
+    "pack.project_export.send": {
+      "action": "send",
+      "channel": {
+        "$ref": "#/channels/pack"
+      },
+      "title": "project/export (request, jkd → pack)",
+      "summary": "Write the project's model out in another build tool's format (the pack's word); jkd writes the files.",
+      "messages": [
+        {
+          "$ref": "#/channels/pack/messages/pack.project_export.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/pack"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/pack/messages/pack.project_export.result"
+          },
+          {
+            "$ref": "#/channels/pack/messages/error"
+          }
+        ]
+      }
+    },
+    "pack.project_import.send": {
+      "action": "send",
+      "channel": {
+        "$ref": "#/channels/pack"
+      },
+      "title": "project/import (request, jkd → pack)",
+      "summary": "Write jk.toml from another build tool's files (the pack that gives the file the role import).",
+      "messages": [
+        {
+          "$ref": "#/channels/pack/messages/pack.project_import.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/pack"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/pack/messages/pack.project_import.result"
+          },
+          {
+            "$ref": "#/channels/pack/messages/error"
+          }
+        ]
+      }
+    },
+    "pack.project_lint.send": {
+      "action": "send",
+      "channel": {
+        "$ref": "#/channels/pack"
+      },
+      "title": "project/lint (request, jkd → pack)",
+      "summary": "Check template sources as the pack's catalogue does.",
+      "messages": [
+        {
+          "$ref": "#/channels/pack/messages/pack.project_lint.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/pack"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/pack/messages/pack.project_lint.result"
+          },
+          {
+            "$ref": "#/channels/pack/messages/error"
+          }
+        ]
+      }
+    },
+    "pack.project_new.send": {
+      "action": "send",
+      "channel": {
+        "$ref": "#/channels/pack"
+      },
+      "title": "project/new (request, jkd → pack)",
+      "summary": "Make a project from a pack's template; inside a workspace, list it as a member.",
+      "messages": [
+        {
+          "$ref": "#/channels/pack/messages/pack.project_new.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/pack"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/pack/messages/pack.project_new.result"
+          },
+          {
+            "$ref": "#/channels/pack/messages/error"
+          }
+        ]
+      }
+    },
+    "pack.project_templates.send": {
+      "action": "send",
+      "channel": {
+        "$ref": "#/channels/pack"
+      },
+      "title": "project/templates (request, jkd → pack)",
+      "summary": "The templates the packs ship, each with the pack that renders it.",
+      "messages": [
+        {
+          "$ref": "#/channels/pack/messages/pack.project_templates.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/pack"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/pack/messages/pack.project_templates.result"
+          },
+          {
+            "$ref": "#/channels/pack/messages/error"
+          }
+        ]
+      }
+    },
+    "pack.test_collect.send": {
+      "action": "send",
+      "channel": {
+        "$ref": "#/channels/pack"
+      },
+      "title": "test/collect (request, jkd → pack)",
+      "summary": "Translate native test reports into the neutral model.",
+      "messages": [
+        {
+          "$ref": "#/channels/pack/messages/pack.test_collect.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/pack"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/pack/messages/pack.test_collect.result"
+          },
+          {
+            "$ref": "#/channels/pack/messages/error"
+          }
+        ]
+      }
+    },
+    "pack.tool_resolve.send": {
+      "action": "send",
+      "channel": {
+        "$ref": "#/channels/pack"
+      },
+      "title": "tool/resolve (request, jkd → pack)",
+      "summary": "A tool by the spec the user wrote, resolved to a program (or not claimed).",
+      "messages": [
+        {
+          "$ref": "#/channels/pack/messages/pack.tool_resolve.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/pack"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/pack/messages/pack.tool_resolve.result"
+          },
+          {
+            "$ref": "#/channels/pack/messages/error"
+          }
+        ]
+      }
+    },
+    "pack.toolchain_catalog.send": {
+      "action": "send",
+      "channel": {
+        "$ref": "#/channels/pack"
+      },
+      "title": "toolchain/catalog (request, jkd → pack)",
+      "summary": "A kind's downloadable builds in jkd's catalog format, translated by the pack from its upstream feed.",
+      "messages": [
+        {
+          "$ref": "#/channels/pack/messages/pack.toolchain_catalog.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/pack"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/pack/messages/pack.toolchain_catalog.result"
+          },
+          {
+            "$ref": "#/channels/pack/messages/error"
+          }
+        ]
+      }
+    },
+    "pack.toolchain_discover.send": {
+      "action": "send",
+      "channel": {
+        "$ref": "#/channels/pack"
+      },
+      "title": "toolchain/discover (request, jkd → pack)",
+      "summary": "Where installs of a toolchain kind may be on this machine.",
+      "messages": [
+        {
+          "$ref": "#/channels/pack/messages/pack.toolchain_discover.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/pack"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/pack/messages/pack.toolchain_discover.result"
+          },
+          {
+            "$ref": "#/channels/pack/messages/error"
+          }
+        ]
+      }
+    },
+    "pack.toolchain_inspect.send": {
+      "action": "send",
+      "channel": {
+        "$ref": "#/channels/pack"
+      },
+      "title": "toolchain/inspect (request, jkd → pack)",
+      "summary": "Identify toolchain installs.",
+      "messages": [
+        {
+          "$ref": "#/channels/pack/messages/pack.toolchain_inspect.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/pack"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/pack/messages/pack.toolchain_inspect.result"
+          },
+          {
+            "$ref": "#/channels/pack/messages/error"
+          }
+        ]
+      }
+    },
+    "pack.toolchain_select.send": {
+      "action": "send",
+      "channel": {
+        "$ref": "#/channels/pack"
+      },
+      "title": "toolchain/select (request, jkd → pack)",
+      "summary": "Turn a member's toolchain request into a pin: an install, or a download.",
+      "messages": [
+        {
+          "$ref": "#/channels/pack/messages/pack.toolchain_select.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/pack"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/pack/messages/pack.toolchain_select.result"
+          },
+          {
+            "$ref": "#/channels/pack/messages/error"
+          }
+        ]
+      }
+    },
+    "pack.workspace_members.send": {
+      "action": "send",
+      "channel": {
+        "$ref": "#/channels/pack"
+      },
+      "title": "workspace/members (request, jkd → pack)",
+      "summary": "The members a native workspace file names, for a workspace with no jk.toml.",
+      "messages": [
+        {
+          "$ref": "#/channels/pack/messages/pack.workspace_members.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/pack"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/pack/messages/pack.workspace_members.result"
+          },
+          {
+            "$ref": "#/channels/pack/messages/error"
+          }
+        ]
+      }
+    },
+    "worker.cancel_rt.receive": {
+      "action": "receive",
+      "channel": {
+        "$ref": "#/channels/worker"
+      },
+      "title": "$/cancel (notification, worker → jkd)",
+      "summary": "Cancel the request with this id.",
+      "messages": [
+        {
+          "$ref": "#/channels/worker/messages/worker.cancel_rt.params"
+        }
+      ]
+    },
+    "worker.cancel_rt.send": {
+      "action": "send",
+      "channel": {
+        "$ref": "#/channels/worker"
+      },
+      "title": "$/cancel (notification, jkd → worker)",
+      "summary": "Cancel the request with this id.",
+      "messages": [
+        {
+          "$ref": "#/channels/worker/messages/worker.cancel_rt.params"
+        }
+      ]
+    },
+    "worker.fetch_get.receive": {
+      "action": "receive",
+      "channel": {
+        "$ref": "#/channels/worker"
+      },
+      "title": "fetch/get (request, worker → jkd)",
+      "summary": "A document an execution reads from a registry (a publish's metadata), fetched by jkd under its credentials.",
+      "messages": [
+        {
+          "$ref": "#/channels/worker/messages/worker.fetch_get.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/worker"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/worker/messages/worker.fetch_get.result"
+          },
+          {
+            "$ref": "#/channels/worker/messages/error"
+          }
+        ]
+      }
+    },
+    "worker.fetch_put.receive": {
+      "action": "receive",
+      "channel": {
+        "$ref": "#/channels/worker"
+      },
+      "title": "fetch/put (request, worker → jkd)",
+      "summary": "A file an execution publishes, uploaded by jkd under its credentials.",
+      "messages": [
+        {
+          "$ref": "#/channels/worker/messages/worker.fetch_put.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/worker"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/worker/messages/worker.fetch_put.result"
+          },
+          {
+            "$ref": "#/channels/worker/messages/error"
+          }
+        ]
+      }
+    },
+    "worker.worker_event.receive": {
+      "action": "receive",
+      "channel": {
+        "$ref": "#/channels/worker"
+      },
+      "title": "worker/event (notification, worker → jkd)",
+      "summary": "Progress, label, output, diagnostic or test result of an execution.",
+      "messages": [
+        {
+          "$ref": "#/channels/worker/messages/worker.worker_event.params"
+        }
+      ]
+    },
+    "worker.worker_execute.send": {
+      "action": "send",
+      "channel": {
+        "$ref": "#/channels/worker"
+      },
+      "title": "worker/execute (request, jkd → worker)",
+      "summary": "Run one action; its events carry the exec token.",
+      "messages": [
+        {
+          "$ref": "#/channels/worker/messages/worker.worker_execute.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/worker"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/worker/messages/worker.worker_execute.result"
+          },
+          {
+            "$ref": "#/channels/worker/messages/error"
+          }
+        ]
+      }
+    },
+    "worker.worker_hello.send": {
+      "action": "send",
+      "channel": {
+        "$ref": "#/channels/worker"
+      },
+      "title": "worker/hello (request, jkd → worker)",
+      "summary": "First on the pipe: budget, concurrency, network policy.",
+      "messages": [
+        {
+          "$ref": "#/channels/worker/messages/worker.worker_hello.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/worker"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/worker/messages/worker.worker_hello.result"
+          },
+          {
+            "$ref": "#/channels/worker/messages/error"
+          }
+        ]
+      }
+    },
+    "worker.worker_lease.receive": {
+      "action": "receive",
+      "channel": {
+        "$ref": "#/channels/worker"
+      },
+      "title": "worker/lease (request, worker → jkd)",
+      "summary": "An execution's processes need more memory: jkd leases it, or refuses.",
+      "messages": [
+        {
+          "$ref": "#/channels/worker/messages/worker.worker_lease.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/worker"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/worker/messages/worker.worker_lease.result"
+          },
+          {
+            "$ref": "#/channels/worker/messages/error"
+          }
+        ]
+      }
+    },
+    "worker.worker_report.receive": {
+      "action": "receive",
+      "channel": {
+        "$ref": "#/channels/worker"
+      },
+      "title": "worker/report (notification, worker → jkd)",
+      "summary": "The worker's memory, about once a second while busy.",
+      "messages": [
+        {
+          "$ref": "#/channels/worker/messages/worker.worker_report.params"
+        }
+      ]
+    },
+    "worker.worker_shutdown.send": {
+      "action": "send",
+      "channel": {
+        "$ref": "#/channels/worker"
+      },
+      "title": "worker/shutdown (request, jkd → worker)",
+      "summary": "Finish what is in flight, answer, exit.",
+      "messages": [
+        {
+          "$ref": "#/channels/worker/messages/worker.worker_shutdown.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/worker"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/worker/messages/worker.worker_shutdown.result"
+          },
+          {
+            "$ref": "#/channels/worker/messages/error"
+          }
+        ]
+      }
+    },
+    "worker.worker_trim.send": {
+      "action": "send",
+      "channel": {
+        "$ref": "#/channels/worker"
+      },
+      "title": "worker/trim (request, jkd → worker)",
+      "summary": "Nothing in flight: give memory back, report.",
+      "messages": [
+        {
+          "$ref": "#/channels/worker/messages/worker.worker_trim.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/worker"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/worker/messages/worker.worker_trim.result"
+          },
+          {
+            "$ref": "#/channels/worker/messages/error"
+          }
+        ]
+      }
+    }
+  }
+}

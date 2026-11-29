@@ -1,0 +1,59 @@
+package pipeline
+
+import (
+	"strings"
+	"testing"
+
+	"jumpkick.build/jk/internal/pack"
+	"jumpkick.build/jk/internal/workspace"
+	"jumpkick.build/jk/protocol"
+)
+
+func TestUnappliedSelection(t *testing.T) {
+	plan := &pack.Plan{Actions: map[string]*pack.PlannedAction{
+		"a": {Pack: "java", Action: protocol.Action{Tests: &protocol.TestReporting{Results: "native"}}},
+		"b": {Pack: "go", Action: protocol.Action{Tests: &protocol.TestReporting{Results: "native"}}},
+		"c": {Pack: "toy", Action: protocol.Action{}},
+	}, AppliedTests: map[string][]string{"go": {protocol.TestSelectionContainers, protocol.TestSelectionCases}}}
+	cases := []struct {
+		sel  *protocol.TestSelection
+		want []string // fragments of the refusal; none: allowed
+	}{
+		{nil, nil},
+		{&protocol.TestSelection{}, nil},
+		{&protocol.TestSelection{Cases: []string{"x"}}, []string{"pack java does not apply the test selection's cases"}},
+		{&protocol.TestSelection{IncludeTags: []string{"fast"}, Containers: []string{"p"}},
+			[]string{"pack go does not apply the test selection's includeTags", "pack java does not apply the test selection's includeTags, containers"}},
+	}
+	for _, c := range cases {
+		got := unappliedSelection(plan, c.sel)
+		if (got == "") != (len(c.want) == 0) {
+			t.Errorf("%+v: %q", c.sel, got)
+		}
+		for _, w := range c.want {
+			if !strings.Contains(got, w) {
+				t.Errorf("%+v: %q lacks %q", c.sel, got, w)
+			}
+		}
+		if strings.Contains(got, "toy") {
+			t.Errorf("a pack that plans no tests is named: %q", got)
+		}
+	}
+}
+
+func TestBinderPinFor(t *testing.T) {
+	b := &binder{pins: []workspace.ToolchainPin{
+		{Kind: "jdk", Toolchain: "toolchain:jdk:temurin-21.0.5", Version: "21.0.5", Members: []string{"legacy"}},
+		{Kind: "jdk", Toolchain: "toolchain:jdk:temurin-25.0.1", Version: "25.0.1", Exact: true},
+		{Kind: "go", Toolchain: "toolchain:go:1.25.3", Version: "1.25.3"},
+	}}
+	if p := b.pinFor("jdk", "legacy"); p == nil || p.Identity != "temurin-21.0.5" {
+		t.Errorf("member pin: %+v", p)
+	}
+	if p := b.pinFor("jdk", "app"); p == nil || p.Identity != "temurin-25.0.1" || !p.Exact {
+		t.Errorf("workspace pin: %+v", p)
+	}
+	if p := b.pinFor("node", "app"); p != nil {
+		t.Errorf("no pin: %+v", p)
+	}
+}

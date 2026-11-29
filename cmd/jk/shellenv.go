@@ -1,0 +1,358 @@
+package main
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"sort"
+	"strings"
+	"time"
+
+	"jumpkick.build/jk/internal/cli/args"
+	"jumpkick.build/jk/internal/tui"
+	"jumpkick.build/jk/protocol"
+)
+
+// A shell's view of a project's toolchains: `jk shell` starts one with them active; `jk activate
+// <shell>` prints the hook that, at every prompt, runs `jk hook-env -s <shell>`, which prints the
+// commands that bring the environment to the project the shell is in (and undo what it did for
+// the last one). The environment is the daemon's toolchains/list with activate: the installs the
+// members' requests select, the lock's pins honoured, nothing downloaded. A prompt hook never
+// starts a daemon: with none running, or outside a workspace, it only undoes.
+
+// diffVar keeps what hook-env changed, to undo it on leaving the project.
+const diffVar = "__JK_DIFF"
+
+var shells = []string{"bash", "zsh", "fish", "pwsh"}
+
+func (c *client) shellCommands() []*args.Command {
+	shell := args.Param{Name: "shell", Help: "bash, zsh, fish or pwsh", Arity: args.ZeroOrOne, Choices: shells}
+	return []*args.Command{
+		{Name: "activate", Help: "Print the shell hook that keeps the project's toolchains on PATH (eval \"$(jk activate zsh)\")",
+			Params: []args.Param{shell}, Run: c.cmdActivate},
+		{Name: "deactivate", Help: "How to remove jk's shell hook", Run: c.cmdDeactivate},
+		{Name: "hook-env", Hidden: true, Help: "Print the commands that bring a shell's environment to its project (the hook's)",
+			Options: []args.Opt{args.Value("<SHELL>", "bash, zsh, fish or pwsh", "-s", "--shell"),
+				args.Flag("Only undo what an earlier call changed", "--clear")},
+			Run: c.cmdHookEnv},
+		{Name: "shell", Help: "Start a shell with the project's toolchains active", Run: c.cmdShell},
+	}
+}
+
+// envDiff is what hook-env changed: each variable's earlier value (nil: it was unset) and the
+// PATH entries it added.
+type envDiff struct {
+	Prev map[string]*string `json:"prev,omitempty"`
+	Path []string           `json:"path,omitempty"`
+	// Key is the activation it applied, so a prompt in the same project prints nothing.
+	Key string `json:"key,omitempty"`
+}
+
+func decodeDiff(s string) envDiff {
+	var d envDiff
+	if b, err := base64.RawURLEncoding.DecodeString(s); err == nil {
+		_ = json.Unmarshal(b, &d)
+	}
+	return d
+}
+
+func (d envDiff) encode() string {
+	b, _ := json.Marshal(d)
+	return base64.RawURLEncoding.EncodeToString(b)
+}
+
+// shellSyntax writes one shell's commands.
+type shellSyntax struct {
+	set   func(k, v string) string
+	unset func(k string) string
+	sep   string
+}
+
+func syntaxFor(shell string) (shellSyntax, bool) {
+	q := func(v string) string { return "'" + strings.ReplaceAll(v, "'", `'\''`) + "'" }
+	switch shell {
+	case "bash", "zsh", "sh":
+		return shellSyntax{func(k, v string) string { return "export " + k + "=" + q(v) }, func(k string) string { return "unset " + k }, ":"}, true
+	case "fish":
+		fq := func(v string) string { return "'" + strings.NewReplacer(`\`, `\\`, `'`, `\'`).Replace(v) + "'" }
+		return shellSyntax{func(k, v string) string {
+			if k == "PATH" {
+				return "set -gx PATH " + strings.Join(mapStrings(strings.Split(v, ":"), fq), " ")
+			}
+			return "set -gx " + k + " " + fq(v)
+		}, func(k string) string { return "set -e " + k }, ":"}, true
+	case "pwsh", "powershell":
+		pq := func(v string) string { return "'" + strings.ReplaceAll(v, "'", "''") + "'" }
+		sep := ":"
+		if filepath.Separator == '\\' {
+			sep = ";"
+		}
+		return shellSyntax{func(k, v string) string { return "$Env:" + k + " = " + pq(v) },
+			func(k string) string { return "Remove-Item -ErrorAction SilentlyContinue -Path Env:/" + k }, sep}, true
+	}
+	return shellSyntax{}, false
+}
+
+func mapStrings(xs []string, f func(string) string) []string {
+	out := make([]string, len(xs))
+	for i, x := range xs {
+		out[i] = f(x)
+	}
+	return out
+}
+
+// projectEnv asks a running daemon for dir's activation; nil when there is no daemon or no
+// workspace (spawn starts one: jk shell may, a prompt hook may not).
+func (c *client) projectEnv(ctx context.Context, dir string, spawn bool) (*protocol.ToolchainEnv, []string) {
+	if !inWorkspace(dir) {
+		return nil, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	conn, _, err := c.dial(ctx, DialRequest{Purpose: protocol.PurposeConnect, Spawn: spawn})
+	if err != nil {
+		return nil, nil
+	}
+	defer conn.Close()
+	var r protocol.ToolchainsResult
+	if err := conn.Call(ctx, "toolchains/list", protocol.ToolchainsParams{Dir: dir, Activate: true}, &r); err != nil {
+		return nil, []string{errText(err)}
+	}
+	return r.Env, r.Notes
+}
+
+// inWorkspace reports whether dir or a parent holds a jk.toml.
+func inWorkspace(dir string) bool {
+	for d := dir; ; {
+		if _, err := os.Stat(filepath.Join(d, "jk.toml")); err == nil {
+			return true
+		}
+		up := filepath.Dir(d)
+		if up == d {
+			return false
+		}
+		d = up
+	}
+}
+
+func (c *client) cmdHookEnv(ctx context.Context, inv *args.Invocation) int {
+	shell, _ := inv.Value("shell")
+	if shell == "" {
+		shell = filepath.Base(c.envLookup()("SHELL"))
+	}
+	syn, ok := syntaxFor(shell)
+	if !ok {
+		fmt.Fprintln(c.stderr, "jk: hook-env takes -s bash, zsh, fish or pwsh")
+		return args.ExitUsage
+	}
+	env := c.envLookup()
+	old := decodeDiff(env(diffVar))
+	var want *protocol.ToolchainEnv
+	if !inv.IsSet("clear") {
+		if dir, err := c.jobDir(inv); err == nil {
+			want, _ = c.projectEnv(ctx, dir, false)
+		}
+	}
+	key := ""
+	if want != nil {
+		b, _ := json.Marshal(want)
+		key = base64.RawURLEncoding.EncodeToString(b)
+	}
+	if key == old.Key {
+		return tui.ExitOK // nothing moved
+	}
+	lines := hookLines(syn, old, want, key, env)
+	fmt.Fprintln(c.stdout, strings.Join(lines, "\n"))
+	return tui.ExitOK
+}
+
+func lookupEnv(c *client, k string) (string, bool) {
+	for _, kv := range c.environ() {
+		if name, v, ok := strings.Cut(kv, "="); ok && name == k {
+			return v, true
+		}
+	}
+	return "", false
+}
+
+func (c *client) cmdActivate(_ context.Context, inv *args.Invocation) int {
+	shell := ""
+	if pos := inv.Positionals(); len(pos) == 1 {
+		shell = pos[0]
+	}
+	if shell == "" {
+		shell = filepath.Base(c.envLookup()("SHELL"))
+		if _, ok := syntaxFor(shell); !ok {
+			fmt.Fprintln(c.stderr, "jk: name the shell: jk activate bash|zsh|fish|pwsh")
+			return args.ExitUsage
+		}
+		fmt.Fprintf(c.stderr, "Add this line to your shell's startup file (~/.%src):\n  eval \"$(jk activate %s)\"\n", shell, shell)
+		return tui.ExitOK
+	}
+	bin := filepath.Join(c.jkHome(), "bin")
+	exe := "jk"
+	if p, err := os.Executable(); err == nil {
+		exe = p
+	}
+	syn, _ := syntaxFor(shell)
+	var script string
+	switch shell {
+	case "bash":
+		script = `case ":$PATH:" in *":` + bin + `:"*) ;; *) export PATH='` + bin + `':"$PATH" ;; esac
+_jk_hook() { local s=$?; eval "$('` + exe + `' hook-env -s bash 2>/dev/null)"; return $s; }
+case ";${PROMPT_COMMAND:-};" in *";_jk_hook;"*) ;; *) PROMPT_COMMAND="_jk_hook${PROMPT_COMMAND:+;$PROMPT_COMMAND}" ;; esac
+_jk_hook`
+	case "zsh":
+		script = `case ":$PATH:" in *":` + bin + `:"*) ;; *) export PATH='` + bin + `':"$PATH" ;; esac
+_jk_hook() { eval "$('` + exe + `' hook-env -s zsh 2>/dev/null)"; }
+autoload -Uz add-zsh-hook
+add-zsh-hook precmd _jk_hook
+add-zsh-hook chpwd _jk_hook
+_jk_hook`
+	case "fish":
+		script = `contains '` + bin + `' $PATH; or set -gx PATH '` + bin + `' $PATH
+function _jk_hook --on-event fish_prompt --on-variable PWD
+    '` + exe + `' hook-env -s fish 2>/dev/null | source
+end
+_jk_hook`
+	case "pwsh":
+		script = `if (-not (($Env:PATH -split '` + syn.sep + `') -contains '` + bin + `')) { $Env:PATH = '` + bin + syn.sep + `' + $Env:PATH }
+$global:_jkPrompt = $function:prompt
+function global:prompt { (& '` + exe + `' hook-env -s pwsh 2>$null) -join "` + "`n" + `" | Invoke-Expression; & $global:_jkPrompt }`
+	}
+	fmt.Fprintln(c.stdout, script)
+	return tui.ExitOK
+}
+
+func (c *client) cmdDeactivate(_ context.Context, _ *args.Invocation) int {
+	fmt.Fprintln(c.stdout, "Remove the line `eval \"$(jk activate <shell>)\"` from your shell's startup file, then start a new shell.\n"+
+		"In this shell, `eval \"$(jk hook-env --clear -s <shell>)\"` undoes what the hook set.")
+	return tui.ExitOK
+}
+
+func (c *client) cmdShell(ctx context.Context, inv *args.Invocation) int {
+	con := c.console(c.decide(inv, false))
+	dir, err := c.jobDir(inv)
+	if err != nil {
+		defer con.Close()
+		return c.fail(con, "Shell", err.Error())
+	}
+	want, notes := c.projectEnv(ctx, dir, true)
+	for _, n := range notes {
+		con.Err(con.ErrTheme().Dim(n))
+	}
+	sh := c.envLookup()("SHELL")
+	if sh == "" {
+		sh = "/bin/sh"
+		if filepath.Separator == '\\' {
+			sh = "powershell.exe"
+		}
+	}
+	environ := c.environ()
+	if want != nil {
+		set := map[string]bool{}
+		for k := range want.Set {
+			set[k] = true
+		}
+		for _, k := range want.Unset {
+			set[k] = true
+		}
+		sep := string(os.PathListSeparator)
+		var out []string
+		path := ""
+		for _, kv := range environ {
+			k, v, _ := strings.Cut(kv, "=")
+			switch {
+			case k == "PATH":
+				path = v
+			case !set[k]:
+				out = append(out, kv)
+			}
+		}
+		for k, v := range want.Set {
+			out = append(out, k+"="+v)
+		}
+		parts := slices.DeleteFunc(strings.Split(path, sep), func(p string) bool { return slices.Contains(want.Path, p) })
+		out = append(out, "PATH="+strings.Join(append(slices.Clone(want.Path), parts...), sep))
+		environ = out
+		con.Err(con.ErrTheme().Dim("jk shell: " + strings.Join(want.Toolchains, ", ") + " active; exit to leave"))
+	}
+	con.Close()
+	cmd := exec.Command(sh)
+	cmd.Env = environ
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = c.stdinFile(), c.stdout, c.stderr
+	restore := c.handleSignals(func(os.Signal) {})
+	defer restore()
+	if err := cmd.Run(); err != nil {
+		if ee, ok := err.(*exec.ExitError); ok {
+			return ee.ExitCode()
+		}
+		fmt.Fprintln(c.stderr, "jk shell: "+err.Error())
+		return tui.ExitFailure
+	}
+	return tui.ExitOK
+}
+
+// hookLines undoes old (each variable back to its value before jk, its PATH entries out) and
+// applies want over that base, as the commands of syn.
+func hookLines(syn shellSyntax, old envDiff, want *protocol.ToolchainEnv, key string, env func(string) string) []string {
+	base := func(k string) *string {
+		if v, ok := old.Prev[k]; ok {
+			return v
+		}
+		if v := env(k); v != "" {
+			return &v
+		}
+		return nil
+	}
+	// The last project's directories are the front of PATH, as it put them there.
+	path := strings.Split(env("PATH"), syn.sep)
+	for _, p := range old.Path {
+		if i := slices.Index(path, p); i >= 0 {
+			path = slices.Delete(path, i, i+1)
+		}
+	}
+	path = slices.DeleteFunc(path, func(p string) bool { return p == "" })
+	final := map[string]*string{}
+	for k := range old.Prev {
+		final[k] = base(k)
+	}
+	next := envDiff{Prev: map[string]*string{}, Key: key}
+	if want != nil {
+		for k, v := range want.Set {
+			next.Prev[k] = base(k)
+			v := v
+			final[k] = &v
+		}
+		for _, k := range want.Unset {
+			next.Prev[k] = base(k)
+			final[k] = nil
+		}
+		// First on PATH even when a copy is further down: the project's toolchain wins.
+		next.Path = slices.Clone(want.Path)
+		path = append(slices.Clone(next.Path), path...)
+	}
+	keys := make([]string, 0, len(final))
+	for k := range final {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	var lines []string
+	for _, k := range keys {
+		if v := final[k]; v != nil {
+			lines = append(lines, syn.set(k, *v))
+		} else {
+			lines = append(lines, syn.unset(k))
+		}
+	}
+	lines = append(lines, syn.set("PATH", strings.Join(path, syn.sep)))
+	if want == nil {
+		return append(lines, syn.unset(diffVar))
+	}
+	return append(lines, syn.set(diffVar, next.encode()))
+}

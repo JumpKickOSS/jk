@@ -1,0 +1,16 @@
+name = "greet"
+version = "1.0.0"
+
+[java]
+group = "com.example.greet"
+version = 25
+
+[java.dependencies]
+protobuf-java = { group = "com.google.protobuf", version = "4.36.2" }
+
+[java.application]
+main = "greet.Main"
+
+# jk's protobuf plugin: protoc over proto/, the generated Java compiled with the module.
+[java.protobuf]
+version = "4.36.2"

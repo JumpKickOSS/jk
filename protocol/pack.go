@@ -1,0 +1,1134 @@
+package protocol
+
+import "encoding/json"
+
+// ---- descriptor and lifecycle ----
+
+// ContractVersion is the version of the pack and worker contracts this package defines,
+// "pack/<major>".
+// jkd sends it in pack/describe and worker/hello; a host or worker answers the one it speaks.
+// Within a major version a change only adds optional fields, methods and event types, which
+// tolerant readers ignore; anything else (a field removed, renamed, made required or given a new
+// meaning) takes the next major. jkd refuses a peer that answers another major, and takes a peer
+// that answers none as pack/1 (hosts written before the field existed).
+const ContractVersion = "pack/1"
+
+// DescribeParams: pack/describe (jkd → pack), first on the pipe.
+type DescribeParams struct {
+	// Contract is the contract version jkd speaks (ContractVersion).
+	Contract          string   `json:"contract,omitempty"`
+	JkdVersion        string   `json:"jkdVersion"`
+	WorkspaceRoot     string   `json:"workspaceRoot,omitempty"`
+	MemoryBudgetBytes int64    `json:"memoryBudgetBytes"`
+	Offline           bool     `json:"offline"`
+	Platform          Platform `json:"platform"`
+	// Cache is what jkd offers the pack of its caches (absent when it keeps none).
+	Cache *PackCache `json:"cache,omitempty"`
+	// Fetch says jkd answers fetch/get on this connection (it needs Cache): a pack resolving
+	// against a registry asks jkd for what it reads instead of reaching the network itself.
+	Fetch bool `json:"fetch,omitempty"`
+}
+
+// PackCache is the same for every pack, hosted in jkd or not: a directory of the pack's own, and
+// jkd's content-addressed store for a helper that stores blobs in it (a build tool's remote-cache
+// hook, such as the go command's GOCACHEPROG).
+type PackCache struct {
+	// Dir is the pack's own persistent directory (<home>/cache/packs/<pack>), created; the pack
+	// keeps what it likes there, and may find it emptied between runs.
+	Dir string `json:"dir"`
+	// CAS is the root of jkd's content-addressed store: blobs by digest, written through a
+	// temporary file and a rename (internal/cas). A helper may add blobs; it never removes one.
+	CAS string `json:"cas,omitempty"`
+}
+
+// Depths a pack works at. Depth decides what a pack's actions may do (ValidateActions):
+//
+//   - own: jkd lays everything out; outputs live under jkd's output directory only (base "out").
+//   - intercept: the native tool stays the truth and jkd hooks its cache and steps; outputs may
+//     also lie in the source tree (base "member" or "workspace").
+//   - delegate: the ecosystem tool does the work in the tree it insists on (an installer's
+//     node_modules); as intercept, and the usual store of such a tree is "digest" or "packed".
+//   - observe: jkd only runs the tool and records results; every output other than a report is
+//     store "digest" (never stored or restored by jkd).
+const (
+	DepthOwn       = "own"
+	DepthIntercept = "intercept"
+	DepthDelegate  = "delegate"
+	DepthObserve   = "observe"
+)
+
+// Descriptor says what a pack reads, recognises, provides and can be asked.
+type Descriptor struct {
+	// Contract is the contract version the host speaks (ContractVersion); omitted, pack/1.
+	Contract    string              `json:"contract,omitempty"`
+	Pack        string              `json:"pack"`
+	Version     string              `json:"version"`
+	Depth       string              `json:"depth"`
+	Manifest    ManifestUse         `json:"manifest"`
+	NativeFiles []NativeFile        `json:"nativeFiles,omitempty"`
+	Toolchains  []ToolchainKindDecl `json:"toolchains,omitempty"`
+	// Deprecated: PackageSystems is read by nothing; jkd ignores it and the field leaves the
+	// contract at pack/2. Hosts should stop sending it.
+	PackageSystems []string `json:"packageSystems,omitempty"`
+	Resolution     string   `json:"resolution"` // own, lock-adapter, none
+	// PlanEnv names the variables of the job's environment plan/actions receives
+	// (PlanParams.Env): exact names, NAME* for a prefix, "*" for all. A pack whose planning runs
+	// a tool that reads the environment (the go command's go list) declares what it reads, so the
+	// plan describes the build the job's processes will run. Nothing by default.
+	PlanEnv []string `json:"planEnv,omitempty"`
+	// PlanCache lets jkd reuse the pack's planning answers without its host while their inputs are
+	// unchanged (PlanCacheDecl); nil: nothing is reused.
+	PlanCache *PlanCacheDecl `json:"planCache,omitempty"`
+	StepKinds []StepKindDecl `json:"stepKinds,omitempty"`
+	Workers   []WorkerLaunch `json:"workers,omitempty"`
+	Methods   []string       `json:"methods,omitempty"`
+	Graph     *GraphSupport  `json:"graph,omitempty"`
+	// VerbAliases are the pack's own names for the client's verbs (the Java pack's javadoc for
+	// docs): jk reads them from the describe file and runs the verb they name.
+	VerbAliases []VerbAlias `json:"verbAliases,omitempty"`
+}
+
+// VerbAlias is one of a pack's names for a client verb.
+type VerbAlias struct {
+	Name string `json:"name"`
+	Verb string `json:"verb"`
+}
+
+// PlanCacheDecl lets jkd reuse a pack's member/read, deps/resolve (when it moved nothing: frozen
+// mode, or a lock-mode answer equal to the lock it was given) and plan/actions answers without its host while every input is unchanged: the request itself, the
+// pack's identity (descriptor, version, the files of its directory), the bound toolchains, the
+// plan environment (planEnv), the files and trees named here, and the reads each answer reports
+// (PlanReads). A pack that declares it promises those are all its answers depend on, and that
+// test/collect answers from the report bytes alone.
+type PlanCacheDecl struct {
+	// Files are files whose content the answers depend on (a manifest, a lock); one that does not
+	// exist is stamped as absent.
+	Files []PlanPath `json:"files,omitempty"`
+	// Trees are directories whose listing the answers depend on: a file or directory added or
+	// removed anywhere below one makes the answers stale; an edit to a file's content does not.
+	Trees []PlanPath `json:"trees,omitempty"`
+	// An answer holding an action input given by digest (content the plan read) is reused only
+	// when it reports its reads.
+	//
+	// UncachedKinds are step kinds whose key material depends on what the pack cannot name (state
+	// a previous run left): a plan/actions answer holding one is never reused.
+	UncachedKinds []string `json:"uncachedKinds,omitempty"`
+}
+
+// PlanPath is a path a PlanCacheDecl names.
+type PlanPath struct {
+	// Path is relative, with '/'.
+	Path string `json:"path"`
+	// Base is what Path is relative to: PlanBaseMember (each planned member's directory, the
+	// default), PlanBaseWorkspace (the workspace root) or PlanBaseHome (the jk home the host runs
+	// with, JK_HOME).
+	Base string `json:"base,omitempty"`
+}
+
+// PlanPath bases.
+const (
+	PlanBaseMember    = "member"
+	PlanBaseWorkspace = "workspace"
+	PlanBaseHome      = "home"
+)
+
+// PlanReads is what a planning answer read besides its request and the descriptor's planCache
+// inputs, for jkd's plan cache.
+type PlanReads struct {
+	// Files are absolute paths of files read; one that does not exist is stamped as absent.
+	Files []string `json:"files,omitempty"`
+	// Trees are absolute directories whose listing the answer depends on, with every directory
+	// below them.
+	Trees []string `json:"trees,omitempty"`
+	// Listings are absolute directories whose own entries (names, not their contents nor the
+	// directories below) the answer depends on: the directory a file it read sits in, a PATH
+	// directory a program was looked up in. One that does not exist is stamped as absent.
+	Listings []string `json:"listings,omitempty"`
+	// Uncacheable says why the answer must not be reused (it read the network, the clock, a file
+	// it cannot name); empty when it may be.
+	Uncacheable string `json:"uncacheable,omitempty"`
+}
+
+// ManifestUse says what the core reads of the pack's jk.toml table. A pack owns exactly one
+// top-level table, named for the pack ([java], [go]), and the subtrees of that name under the core
+// tables that take them ([workspace.java], [profiles.ci.java]); jkd hands them over in member/read
+// and the pack judges their contents. A member is the pack's when its jk.toml writes the pack's
+// table, when it holds a native file of role truth or marker, or when it says pack = "<id>".
+type ManifestUse struct {
+	// Toolchain is the toolchain kind [<pack>] version requests ("jdk"); "" when the pack's table
+	// holds no toolchain request. A member that writes none inherits the workspace root's.
+	Toolchain string `json:"toolchain,omitempty"`
+	// Keys are the keys of the pack's table, for suggestions only: a top-level name that is one of
+	// them is refused with "did you mean [<pack>.<name>]?". They claim nothing.
+	Keys []string `json:"keys,omitempty"`
+}
+
+// NativeFile is a native file a pack recognises.
+type NativeFile struct {
+	Pattern string `json:"pattern"`
+	Role    string `json:"role"` // truth, lock, import, marker, workspace
+}
+
+// ToolchainKindDecl is a toolchain kind a pack provides, described completely as data: how a
+// soft request is met, how installs are named, found, identified and activated, and where builds
+// are downloaded. jkd's one toolchain service runs the kind from this alone; toolchain/discover,
+// toolchain/inspect and toolchain/select are optional refinements.
+//
+// Paths relative to a home use '/' and may contain "{exe}" (".exe" on Windows, nothing
+// elsewhere). Directory patterns may start with "~" and contain $VAR / ${VAR}.
+type ToolchainKindDecl struct {
+	Kind     string `json:"kind"`
+	Label    string `json:"label,omitempty"`
+	Download bool   `json:"download,omitempty"`
+	// Deprecated: SoftPin is read by nothing (a lock pin's Exact says whether it binds); jkd
+	// ignores it and the field leaves the contract at pack/2. Hosts should stop sending it.
+	SoftPin bool `json:"softPin,omitempty"`
+	// Level says how a soft request for a version line is met by other lines.
+	Level ToolchainLevel `json:"level,omitzero"`
+	// Identity is the template of an install's identity: {vendor}, {version}, {os}, {arch}.
+	// Default "{vendor}-{version}", or "{version}" when the install has no vendor.
+	Identity string `json:"identity,omitempty"`
+	// Channels are request words that name a channel of the catalog ("lts"), not a vendor.
+	Channels []string            `json:"channels,omitempty"`
+	Vendors  ToolchainVendors    `json:"vendors,omitzero"`
+	Discover ToolchainDiscovery  `json:"discover,omitzero"`
+	Inspect  ToolchainInspection `json:"inspect,omitzero"`
+	Activate ToolchainActivation `json:"activate,omitzero"`
+	Catalog  ToolchainCatalog    `json:"catalog,omitzero"`
+}
+
+// ToolchainLevel says how a soft request for a version line is satisfied by other lines.
+type ToolchainLevel struct {
+	// Components is how many leading numbers name a level (1 for "25" of 25.0.4.1, 2 for "1.27"
+	// of 1.27.3). Default 1.
+	Components int `json:"components,omitempty"`
+	// Compat is "floor" (any level at or above the requested one may serve; the default) or
+	// "same" (only the requested level).
+	Compat string `json:"compat,omitempty"`
+}
+
+// ToolchainVendors normalises and ranks vendor names.
+type ToolchainVendors struct {
+	// Aliases maps a reported spelling, matched case-insensitively, to the vendor id.
+	Aliases map[string]string `json:"aliases,omitempty"`
+	// Preferred ranks vendors when a request names none: earlier first.
+	Preferred []string `json:"preferred,omitempty"`
+}
+
+// ToolchainDiscovery says where installs of a kind may already be on a machine.
+type ToolchainDiscovery struct {
+	// Env lists variables whose value is a home.
+	Env []string `json:"env,omitempty"`
+	// Dirs are glob patterns of homes ("~/.jdks/*", "/usr/local/go").
+	Dirs []string `json:"dirs,omitempty"`
+	// OnPath lists executables whose location on PATH identifies a home.
+	OnPath []PathProbe `json:"onPath,omitempty"`
+	// HomeSubdirs are tried below a candidate that is not itself a home ("Contents/Home").
+	HomeSubdirs []string `json:"homeSubdirs,omitempty"`
+}
+
+// PathProbe is an executable on PATH and how far its home is above it.
+type PathProbe struct {
+	Name string `json:"name"`
+	// Up is how many levels above the directory holding the resolved executable the home is:
+	// 1 (the default) for <home>/bin/x, 0 for <home>/x.
+	Up int `json:"up,omitempty"`
+}
+
+// ToolchainInspection says how to tell that a directory is a home and what it holds. The version
+// file is read when declared; the probe runs only when no version file answered.
+type ToolchainInspection struct {
+	// Markers must all exist below the home.
+	Markers     []string              `json:"markers,omitempty"`
+	VersionFile *ToolchainVersionFile `json:"versionFile,omitempty"`
+	Probe       *ToolchainProbe       `json:"probe,omitempty"`
+	// Features are pack-defined abilities, each present when its marker is.
+	Features []ToolchainFeature `json:"features,omitempty"`
+}
+
+// ToolchainVersionFile is a file below the home holding the version (and vendor): found by
+// regular expression (first capture group, multi-line mode) or, with JSON, by dotted paths.
+type ToolchainVersionFile struct {
+	Path    string     `json:"path"`
+	Version string     `json:"version,omitempty"`
+	Vendor  string     `json:"vendor,omitempty"`
+	JSON    *JSONPaths `json:"json,omitempty"`
+}
+
+// JSONPaths are dotted paths into a JSON document ("runtime.version").
+type JSONPaths struct {
+	Version string `json:"version,omitempty"`
+	Vendor  string `json:"vendor,omitempty"`
+}
+
+// ToolchainProbe is a command run from inside a home, its output searched for the version as a
+// version file's text is. Its first argument is a path below the home.
+type ToolchainProbe struct {
+	Argv []string `json:"argv"`
+	// Stream is "stdout", "stderr" or "combined" (default).
+	Stream    string            `json:"stream,omitempty"`
+	Env       map[string]string `json:"env,omitempty"`
+	TimeoutMs int64             `json:"timeoutMs,omitempty"`
+	Version   string            `json:"version,omitempty"`
+	Vendor    string            `json:"vendor,omitempty"`
+	JSON      *JSONPaths        `json:"json,omitempty"`
+}
+
+// ToolchainFeature is a pack-defined ability of an install, present when its marker exists.
+type ToolchainFeature struct {
+	Name   string `json:"name"`
+	Marker string `json:"marker"`
+}
+
+// ToolchainActivation is what a toolchain contributes to an environment: PATH entries (relative
+// to the home) put in front, variables set ("{home}" is the home), variables removed.
+type ToolchainActivation struct {
+	Path  []string          `json:"path,omitempty"`
+	Env   map[string]string `json:"env,omitempty"`
+	Unset []string          `json:"unset,omitempty"`
+}
+
+// ToolchainCatalog says where builds of the kind can be downloaded: entries inline, an index URL
+// serving {"kind", "entries"}, the pack itself (toolchain/catalog, for an upstream feed the pack
+// translates into this format), or several of these (inline entries first, then the URL's, then
+// the pack's).
+type ToolchainCatalog struct {
+	URL     string                  `json:"url,omitempty"`
+	TTLMs   int64                   `json:"ttlMs,omitempty"`
+	Entries []ToolchainCatalogEntry `json:"entries,omitempty"`
+	// FromPack says the pack serves the index through toolchain/catalog. jkd asks it at most once
+	// per TTL and keeps the answer on disk, as it does an index URL's.
+	FromPack bool `json:"fromPack,omitempty"`
+}
+
+// ToolchainCatalogEntry is one downloadable build of a kind for one platform.
+type ToolchainCatalogEntry struct {
+	Identity string   `json:"identity,omitempty"` // default: the kind's identity template
+	Vendor   string   `json:"vendor,omitempty"`
+	Version  string   `json:"version"`
+	Channels []string `json:"channels,omitempty"`
+	Platform Platform `json:"platform"`
+	Features []string `json:"features,omitempty"`
+	URL      string   `json:"url"`
+	// SHA256 is the archive's digest (lower-case hex). When empty, ChecksumURL names a file that
+	// holds it (a bare digest, or sha256sum lines).
+	SHA256          string     `json:"sha256,omitempty"`
+	ChecksumURL     string     `json:"checksumUrl,omitempty"`
+	Signature       *Signature `json:"signature,omitempty"`
+	SizeBytes       int64      `json:"sizeBytes,omitempty"`
+	Archive         string     `json:"archive"` // tar.gz, tar.xz, tar, zip, none
+	StripComponents int        `json:"stripComponents,omitempty"`
+	HomeSubdir      string     `json:"homeSubdir,omitempty"`
+	// FileName names the installed file of an archive "none" (default: the URL's last segment).
+	FileName string `json:"fileName,omitempty"`
+}
+
+// Signature is an Ed25519 signature over the bytes of a checksum file.
+type Signature struct {
+	Alg       string `json:"alg"`       // ed25519
+	URL       string `json:"url"`       // the signature, raw 64 bytes or base64
+	PublicKey string `json:"publicKey"` // base64
+}
+
+// ToolchainPin is one toolchain of a lock. The identity is what builds; the per-platform digests
+// let another machine verify its own download of the same identity; Request and Exact record what
+// was asked.
+type ToolchainPin struct {
+	Kind     string `json:"kind"`
+	Identity string `json:"identity"`
+	Vendor   string `json:"vendor,omitempty"`
+	Version  string `json:"version"`
+	Request  string `json:"request,omitempty"`
+	// Exact pins bind: the identity, and nothing else, builds. A soft pin is a preference.
+	Exact bool `json:"exact,omitempty"`
+	// SHA256 maps a platform key (os-arch[-variant][-libc]) to the archive's lower-case hex digest.
+	SHA256 map[string]string `json:"sha256,omitempty"`
+}
+
+// StepKindDecl is a step kind a pack's plans use.
+type StepKindDecl struct {
+	Kind  string `json:"kind"`
+	Label string `json:"label,omitempty"`
+	Stage string `json:"stage,omitempty"`
+}
+
+// GraphSupport says which graph tiers a pack extracts.
+type GraphSupport struct {
+	Syntactic bool     `json:"syntactic,omitempty"`
+	Exact     bool     `json:"exact,omitempty"`
+	Languages []string `json:"languages,omitempty"`
+	// SkipDirs are directory names that hold no sources of the members this pack builds
+	// (vendored dependencies, say): the graph does not walk them there. The core skips no
+	// directory by name besides hidden ones and its own output directory.
+	SkipDirs []string `json:"skipDirs,omitempty"`
+	// Env names the variables of the asker's environment graph/extract receives
+	// (ExtractParams.Env), in PlanEnv's patterns; nil takes PlanEnv. They are the identity of
+	// the pack's exact facts (a pass under other values replaces them), so a pack names what
+	// changes its answer, not everything its tool might read.
+	Env []string `json:"env,omitempty"`
+	// Refactor is what jkd's refactorings need to know of the language beyond its exact facts;
+	// nil: the core renames by the facts alone (no companions, no file renames, any name).
+	Refactor *RefactorRules `json:"refactor,omitempty"`
+	// Unextracted are sources the pack compiles in its members that no syntactic tier of the graph
+	// reads (a language its compiler joins in beside its own): the graph counts each such file as
+	// unread unless a compile's report (ReportGraph) holds exact facts for its current content,
+	// and an answer about a symbol of their schemes counts them, since they can use one.
+	Unextracted *UnextractedSources `json:"unextracted,omitempty"`
+}
+
+// UnextractedSources are a pack's sources no syntactic graph tier reads (GraphSupport.Unextracted).
+type UnextractedSources struct {
+	// Suffixes are the file name endings of those sources (".x").
+	Suffixes []string `json:"suffixes"`
+	// Schemes are the symbol schemes whose symbols they can use (a symbol id's first field).
+	Schemes []string `json:"schemes,omitempty"`
+	// Roots are the member-relative directories (slash-separated) its compile reads them from: a
+	// file counts only beneath one (a fixture of the same suffix under resources is not compiled).
+	// Empty: anywhere in the member.
+	Roots []string `json:"roots,omitempty"`
+}
+
+// RefactorRules are a language's rules for refactoring, as data: jkd plans every edit from the
+// exact facts and these, with no round trip to the pack.
+type RefactorRules struct {
+	// Schemes are the symbol schemes the rules are for (a symbol id's first field).
+	Schemes []string `json:"schemes"`
+	// Identifier is the RE2 pattern a new name must match whole; empty takes any non-empty name
+	// without spaces.
+	Identifier string `json:"identifier,omitempty"`
+	// Reserved are the words a new name may not be.
+	Reserved []string `json:"reserved,omitempty"`
+	// Companions are declarations renamed with another one (a field's accessors).
+	Companions []RefactorCompanion `json:"companions,omitempty"`
+	// FileNamedAfter are the declaration kinds whose outermost declaration names its file (the
+	// base name before the extension): renaming such a declaration renames the file.
+	FileNamedAfter []string `json:"fileNamedAfter,omitempty"`
+	// Entry are name patterns (a * matches any run) of functions and methods a runtime or tool
+	// calls by name, which a safe delete refuses although nothing in the workspace uses them.
+	Entry []string `json:"entry,omitempty"`
+	// InertAnnotations are the qualified names of annotations that make no declaration reachable
+	// (an override check, a deprecation); any other annotation from outside the workspace on a
+	// declaration makes a safe delete refuse it (a framework may call it).
+	InertAnnotations []string `json:"inertAnnotations,omitempty"`
+	// Comments are the prefixes of the comment lines above a declaration that belong to it (its
+	// documentation): a safe delete removes them with it.
+	Comments []string `json:"comments,omitempty"`
+	// UsesSpellName says every use of a declaration that a rename must edit or could change the
+	// meaning of spells its name in the source (a call, a reference, an override, an import): a
+	// rename then compiles, to see every use and to check its edits, only the members whose files
+	// spell the old or the new name, not the whole workspace.
+	UsesSpellName bool `json:"usesSpellName,omitempty"`
+	// Moves says how the language spells what moving a member between types edits (the move
+	// refactoring); absent, jkd moves none of its members.
+	Moves *RefactorMoves `json:"moves,omitempty"`
+}
+
+// RefactorMoves is a language's spelling of qualified uses and imports, for moving members.
+type RefactorMoves struct {
+	// Separator joins a qualifier and a member's name in a use ("."); DocSeparator does in a
+	// documentation link ("#"), when the language has another.
+	Separator    string `json:"separator"`
+	DocSeparator string `json:"docSeparator,omitempty"`
+	// Static is the modifier word that makes a member belong to its type; only such members move.
+	Static string `json:"static"`
+	// Import is the line importing a type, {name} its qualified name ("import {name};");
+	// StaticImport the line importing a type's member ({name}: the type's qualified name, the
+	// separator, the member's name).
+	Import       string `json:"import"`
+	StaticImport string `json:"staticImport,omitempty"`
+	// Package is how the line naming a file's namespace starts ("package "): imports go after it
+	// when a file has none.
+	Package string `json:"package,omitempty"`
+	// Implicit are the namespaces every file sees without an import.
+	Implicit []string `json:"implicit,omitempty"`
+}
+
+// RefactorCompanion is a sibling declaration (the same parent) renamed with a declaration of kind
+// Of: its name is Name with "{name}" standing for the declaration's name and "{Name}" for it with
+// its first letter upper-cased.
+type RefactorCompanion struct {
+	Of   string `json:"of"`
+	Kind string `json:"kind"`
+	Name string `json:"name"`
+	// ParentSubkind, when set, limits the companion to parents of that subkind.
+	ParentSubkind string `json:"parentSubkind,omitempty"`
+}
+
+// PackEventParams: pack/event (pack → jkd), progress of the request that passed Token.
+type PackEventParams struct {
+	Token      string      `json:"token"`
+	Type       string      `json:"type"` // progress, label, output, diagnostic
+	Done       *int64      `json:"done,omitempty"`
+	Total      int64       `json:"total,omitempty"`
+	Text       string      `json:"text,omitempty"`
+	Diagnostic *Diagnostic `json:"diagnostic,omitempty"`
+}
+
+// PackShutdownParams: pack/shutdown.
+type PackShutdownParams struct{}
+
+// PackShutdownResult answers pack/shutdown.
+type PackShutdownResult struct{}
+
+// ---- toolchains ----
+
+// DiscoverParams: toolchain/discover.
+type DiscoverParams struct {
+	Kind     string   `json:"kind"`
+	Platform Platform `json:"platform"`
+}
+
+// DiscoverResult says where installs of a kind may be.
+type DiscoverResult struct {
+	Globs   []string `json:"globs,omitempty"`
+	EnvVars []string `json:"envVars,omitempty"`
+	OnPath  []string `json:"onPath,omitempty"`
+}
+
+// CatalogParams: toolchain/catalog (jkd → pack), for a kind whose catalog says fromPack.
+type CatalogParams struct {
+	Kind     string   `json:"kind"`
+	Platform Platform `json:"platform"`
+}
+
+// CatalogResult is the kind's downloadable builds in jkd's catalog format: every platform the pack
+// knows, or only the asked one. TTLMs, when set, overrides the descriptor's for this answer.
+type CatalogResult struct {
+	Entries []ToolchainCatalogEntry `json:"entries,omitempty"`
+	TTLMs   int64                   `json:"ttlMs,omitempty"`
+}
+
+// InspectParams: toolchain/inspect.
+type InspectParams struct {
+	Kind  string   `json:"kind"`
+	Homes []string `json:"homes,omitempty"`
+}
+
+// InspectResult lists the homes that are installs.
+type InspectResult struct {
+	Installs []Install `json:"installs,omitempty"`
+}
+
+// Install is one identified toolchain install.
+type Install struct {
+	Home      string    `json:"home"`
+	Toolchain string    `json:"toolchain"`
+	Version   string    `json:"version"`
+	Vendor    string    `json:"vendor,omitempty"`
+	Platform  *Platform `json:"platform,omitempty"`
+	Features  []string  `json:"features,omitempty"`
+}
+
+// SelectParams: toolchain/select.
+type SelectParams struct {
+	Kind      string        `json:"kind"`
+	Request   string        `json:"request,omitempty"`
+	Pin       *ToolchainPin `json:"pin,omitempty"`
+	Installed []Install     `json:"installed,omitempty"`
+	Platform  Platform      `json:"platform"`
+	Offline   bool          `json:"offline"`
+}
+
+// SelectResult is the pin: an install that satisfies it, or a download.
+type SelectResult struct {
+	Toolchain string    `json:"toolchain"`
+	Home      string    `json:"home,omitempty"`
+	Download  *Download `json:"download,omitempty"`
+	// Exact says the pin binds: only this identity builds.
+	Exact bool `json:"exact,omitempty"`
+}
+
+// Download is a toolchain archive jkd fetches and verifies: against Digest, or against the digest
+// the file at ChecksumURL lists (whose Signature, when given, is checked first).
+type Download struct {
+	URL             string     `json:"url"`
+	Digest          string     `json:"digest,omitempty"`
+	ChecksumURL     string     `json:"checksumUrl,omitempty"`
+	Signature       *Signature `json:"signature,omitempty"`
+	SizeBytes       int64      `json:"sizeBytes,omitempty"`
+	Archive         string     `json:"archive"` // tar.gz, tar.xz, tar, zip, none
+	StripComponents int        `json:"stripComponents,omitempty"`
+	HomeSubdir      string     `json:"homeSubdir,omitempty"`
+	// Platform is what the archive runs on; default the select's platform.
+	Platform *Platform `json:"platform,omitempty"`
+	// FileName names the installed file of an archive "none" (default: the URL's last segment).
+	FileName string `json:"fileName,omitempty"`
+}
+
+// ---- members and dependencies ----
+
+// MemberReadParams: member/read.
+type MemberReadParams struct {
+	Member string `json:"member"`
+	Dir    string `json:"dir"`
+	// Name, Version and Description are the member's core fields as jkd read them from its
+	// jk.toml (the version inherited from the workspace root when the member writes none). The
+	// core owns these keys, so they are never among Tables.
+	Name        string `json:"name,omitempty"`
+	Version     string `json:"version,omitempty"`
+	Description string `json:"description,omitempty"`
+	// Tables are the member's jk.toml subtrees for this pack, keyed by dotted name: the pack's
+	// own table and its subtrees under core tables (java, workspace.java, profiles.ci.java), and
+	// the neutral halves of what packs run (test, publish).
+	Tables json.RawMessage `json:"tables,omitempty"`
+	// RootTables are the same tables of the workspace root's jk.toml (members other than the
+	// root), for inheritance.
+	RootTables  json.RawMessage `json:"rootTables,omitempty"`
+	NativeFiles []string        `json:"nativeFiles,omitempty"`
+	// Workspace is every member of the workspace, this one included, so a pack can turn a
+	// manifest's reference to a sibling (by name) into a member id for DependsOn.
+	Workspace []WorkspaceMember `json:"workspace,omitempty"`
+}
+
+// WorkspaceMember is one member of the workspace as jkd knows it.
+type WorkspaceMember struct {
+	Member string   `json:"member"`
+	Name   string   `json:"name,omitempty"`
+	Dir    string   `json:"dir"`
+	Packs  []string `json:"packs,omitempty"`
+}
+
+// WorkspaceMembersParams: workspace/members. jkd asks it of the pack whose native workspace file
+// (a NativeFile of role workspace: go.work, a package.json with workspaces, a Cargo.toml with
+// [workspace]) is in a directory with no jk.toml that holds the directory a client works in.
+type WorkspaceMembersParams struct {
+	// Dir is the absolute directory holding the file.
+	Dir string `json:"dir"`
+	// File is the native workspace file's name in Dir.
+	File string `json:"file"`
+}
+
+// WorkspaceMembersResult is the members the native workspace file names.
+type WorkspaceMembersResult struct {
+	// Members are member directories relative to Dir, "/"-separated, "." for Dir itself, in the
+	// file's order. A directory outside Dir is left out (the native tool still reads it).
+	Members []string `json:"members,omitempty"`
+	// Diagnostics are what the pack found wrong with the file; an error makes the directory no
+	// workspace.
+	Diagnostics []Diagnostic `json:"diagnostics,omitempty"`
+}
+
+// ToolResolveParams: tool/resolve, a tool named by what the user wrote (jkx <spec>, jk tool run
+// <spec>), resolved to a program. The client asks jkd; jkd asks each pack that serves the method,
+// in turn, until one claims the spec.
+type ToolResolveParams struct {
+	// Spec is the tool as written: a package coordinate, a name, a URL.
+	Spec string `json:"spec"`
+	// With are extra packages on the tool's path, as written.
+	With []string `json:"with,omitempty"`
+	// Main overrides the tool's entry point.
+	Main string `json:"main,omitempty"`
+	// Dir is the client's working directory.
+	Dir     string `json:"dir,omitempty"`
+	Offline bool   `json:"offline,omitempty"`
+}
+
+// ToolResolveResult is the program a spec names. A pack that does not know the spec answers
+// with no argv and no error, and jkd asks the next one.
+type ToolResolveResult struct {
+	// Pack is the pack that resolved it (set by jkd).
+	Pack string `json:"pack,omitempty"`
+	// Name is the tool's launcher name (what jk tool install calls it).
+	Name string `json:"name,omitempty"`
+	// Identity is the exact package resolved, in the pack's package id form.
+	Identity string `json:"identity,omitempty"`
+	// Argv starts the tool: absolute paths, the user's arguments appended after it.
+	Argv        []string     `json:"argv,omitempty"`
+	Diagnostics []Diagnostic `json:"diagnostics,omitempty"`
+}
+
+// MemberReadResult is a member's neutral facts as the pack reads them.
+type MemberReadResult struct {
+	Name       string             `json:"name"`
+	Version    string             `json:"version,omitempty"`
+	DependsOn  []string           `json:"dependsOn,omitempty"`
+	Toolchains []ToolchainRequest `json:"toolchains,omitempty"`
+	// Deprecated: Packages is read by nothing (deps/resolve answers what a member uses); jkd
+	// ignores it and the field leaves the contract at pack/2. Hosts should stop sending it.
+	Packages    []PackageRequest `json:"packages,omitempty"`
+	Section     json.RawMessage  `json:"section,omitempty"`
+	Diagnostics []Diagnostic     `json:"diagnostics,omitempty"`
+	// Reads is what the answer read beyond its request, for the plan cache.
+	Reads *PlanReads `json:"reads,omitempty"`
+}
+
+// ToolchainRequest is what a member asks for of one toolchain kind.
+type ToolchainRequest struct {
+	Kind    string `json:"kind"`
+	Request string `json:"request,omitempty"`
+	Level   string `json:"level,omitempty"`
+}
+
+// PackageRequest is a declared external package (deprecated with MemberReadResult.Packages).
+type PackageRequest struct {
+	Package  string   `json:"package"`
+	Selector string   `json:"selector,omitempty"`
+	Roles    []string `json:"roles,omitempty"`
+}
+
+// Resolution modes of deps/resolve.
+const (
+	// ResolveFrozen: the lock is the truth. Packages come from Lock alone; a member the lock does
+	// not cover, or whose manifest the lock no longer satisfies, is an error diagnostic (and the
+	// job fails with exit 6), never a new resolution. jkd asks frozen when the lock's recorded
+	// inputs still match the manifests.
+	ResolveFrozen = "frozen"
+	// ResolveLock: keep what the lock holds where it still satisfies the manifests, resolve the
+	// rest, and answer the new lock section (jkd writes it). Without a lock, a fresh resolution.
+	ResolveLock = "lock"
+	// ResolveUpdate: resolve again, moving Update (or every package when empty) to the newest
+	// versions the selectors admit.
+	ResolveUpdate = "update"
+)
+
+// ResolveParams: deps/resolve.
+type ResolveParams struct {
+	Token   string          `json:"token,omitempty"`
+	Mode    string          `json:"mode"` // ResolveFrozen, ResolveLock, ResolveUpdate
+	Members []string        `json:"members,omitempty"`
+	Update  []string        `json:"update,omitempty"`
+	Lock    json.RawMessage `json:"lock,omitempty"`
+	Offline bool            `json:"offline"`
+}
+
+// ResolveResult is the resolved packages and the pack's lock section.
+type ResolveResult struct {
+	Packages    []ResolvedPackage `json:"packages,omitempty"`
+	Lock        json.RawMessage   `json:"lock,omitempty"`
+	Changes     []LockChange      `json:"changes,omitempty"`
+	Diagnostics []Diagnostic      `json:"diagnostics,omitempty"`
+	// Reads is what the answer read beyond its request, for the plan cache.
+	Reads *PlanReads `json:"reads,omitempty"`
+}
+
+// ResolvedPackage is one package of the resolution.
+type ResolvedPackage struct {
+	Package string        `json:"package"`
+	Version string        `json:"version"`
+	Source  string        `json:"source,omitempty"`
+	Files   []PackageFile `json:"files,omitempty"`
+	Deps    []string      `json:"deps,omitempty"`
+	Members []string      `json:"members,omitempty"`
+}
+
+// PackageFile is one file of a resolved package. jkd fetches it (Digest first: a file the CAS
+// already holds is never fetched again): URL is where it lives, a repository's https URL or a
+// file: URL of a copy already on this machine. Digest is "<algorithm>:<lower-case hex>" with
+// algorithm sha256, sha512 or sha1, or a Subresource Integrity string ("sha512-<base64>", npm's
+// integrity), which jkd verifies the download against. Realm names the credentials a download
+// needs (a repository id): jkd looks a credential up in its own store by the realm, else by the
+// URL's origin, and sends it only to an origin it was stored for; the pack never handles a
+// secret, and no credential reaches a key, a log or the journal.
+//
+// Mirrors are other URLs serving the same bytes (a public registry's mirror), asked first in
+// order: the digest vouches for what they answer, the realm's login is not sent to them, and URL
+// is asked when none answers.
+type PackageFile struct {
+	Name      string   `json:"name"`
+	URL       string   `json:"url,omitempty"`
+	Digest    string   `json:"digest"`
+	SizeBytes int64    `json:"sizeBytes,omitempty"`
+	Realm     string   `json:"realm,omitempty"`
+	Mirrors   []string `json:"mirrors,omitempty"`
+}
+
+// FetchParams: fetch/get (pack → jkd). A pack that resolves against a package registry asks jkd
+// for each document the resolution reads (an index, metadata, a package manifest, a file whose
+// digest a lock records) instead of fetching it itself, so jkd's credentials (by Realm, as for
+// PackageFile.realm: the realm's login when it is bound to the URL's origin, else the host's),
+// its proxies and the job's offline setting apply, and no secret reaches the pack. Token is the
+// request (deps/resolve, deps/*) the fetch serves, when the pack has one.
+//
+// Method POST (with BodyPath, a file the sender owns, and ContentType) is a registry's query API
+// that takes a body, such as an advisory database's batch query; GET is the default.
+type FetchParams struct {
+	URL         string `json:"url"`
+	Realm       string `json:"realm,omitempty"`
+	Token       string `json:"token,omitempty"`
+	Method      string `json:"method,omitempty"`
+	BodyPath    string `json:"bodyPath,omitempty"`
+	ContentType string `json:"contentType,omitempty"`
+}
+
+// FetchResult is where jkd put the body: a file under the pack's cache directory, which the
+// pack owns from then on (it removes it). NotFound is the registry saying it has no such
+// document (HTTP 404 or 410), so the pack may ask the next one; any other failure is an error.
+type FetchResult struct {
+	Path      string `json:"path,omitempty"`
+	SizeBytes int64  `json:"sizeBytes,omitempty"`
+	NotFound  bool   `json:"notFound,omitempty"`
+}
+
+// PutParams: fetch/put (pack or worker → jkd). A pack that publishes asks jkd to send each file
+// (an artifact, its signature, a checksum, repository metadata) to a registry instead of sending
+// it itself, so jkd's credentials (by Realm, as for fetch/get), proxies and the job's offline
+// setting apply, and no secret reaches the pack. Path is a file the sender owns; jkd reads it and
+// leaves it.
+type PutParams struct {
+	URL         string `json:"url"`
+	Realm       string `json:"realm,omitempty"`
+	Path        string `json:"path"`
+	ContentType string `json:"contentType,omitempty"`
+	// Method is PUT (the default) or POST, a registry API's call (an upload that answers an id, a
+	// status read, a release). A POST is sent once: it may have taken effect before a 5xx.
+	Method string `json:"method,omitempty"`
+	// Auth "bearer" sends the login as a bearer token: a token as stored, a username and
+	// password as the base64 of user:password (the form some registries' user tokens take).
+	Auth string `json:"auth,omitempty"`
+}
+
+// CredsLookupParams: creds/lookup (jkd → pack; optional, the descriptor lists it). When jkd's own
+// store holds no login for a request to URL under Realm, jkd asks the pack whose request it is:
+// the pack knows where its ecosystem keeps logins (its tool's settings file, variables by its
+// naming, an OS keychain record) and answers only for an origin it may send that login to. Env is
+// the job's environment when jkd knows the job.
+type CredsLookupParams struct {
+	Realm string            `json:"realm,omitempty"`
+	URL   string            `json:"url"`
+	Env   map[string]string `json:"env,omitempty"`
+}
+
+// CredsLookupResult is the login (Scheme "basic": Username and Secret; "bearer": Secret), or an
+// empty Scheme for none. jkd sends it to URL's origin only, for that request, and keeps it in no
+// key, log, event or file; String prints the scheme alone.
+type CredsLookupResult struct {
+	Scheme   string `json:"scheme,omitempty"`
+	Username string `json:"username,omitempty"`
+	Secret   string `json:"secret,omitempty"`
+}
+
+// String names the scheme only, so a login printed by mistake leaks nothing.
+func (r CredsLookupResult) String() string { return "login(" + r.Scheme + ")" }
+
+// GoString is String, for %#v.
+func (r CredsLookupResult) GoString() string { return r.String() }
+
+// PutResult is the registry's answer to an upload, for the sender to judge (a 409 says the
+// repository holds other bytes); 401, 403 and an unreachable registry are errors instead.
+type PutResult struct {
+	Status int `json:"status"`
+	// Body is a POST's answer (up to 64 KiB), for the sender to read: an id, a status document.
+	Body string `json:"body,omitempty"`
+}
+
+// LockChange is one package the resolution added, removed or moved.
+type LockChange struct {
+	Package string `json:"package"`
+	Change  string `json:"change"` // added, removed, upgraded, downgraded
+	From    string `json:"from,omitempty"`
+	To      string `json:"to,omitempty"`
+}
+
+// ---- planning ----
+
+// PlanParams: plan/actions.
+type PlanParams struct {
+	Token      string           `json:"token,omitempty"`
+	Verb       string           `json:"verb"`
+	Members    []PlanInput      `json:"members"`
+	Request    *BuildRequest    `json:"request,omitempty"`
+	Toolchains []BoundToolchain `json:"toolchains,omitempty"`
+	Platform   Platform         `json:"platform"`
+	Upstream   []UpstreamOutput `json:"upstream,omitempty"`
+	// Env is the job's environment (the submitting client's) as far as the descriptor's planEnv
+	// asks for it.
+	Env map[string]string `json:"env,omitempty"`
+}
+
+// PlanInput is a member to plan.
+type PlanInput struct {
+	Member string `json:"member"`
+	Dir    string `json:"dir"`
+}
+
+// BoundToolchain is the toolchain a member builds with, installed.
+type BoundToolchain struct {
+	Member    string `json:"member"`
+	Toolchain string `json:"toolchain"`
+	Home      string `json:"home"`
+}
+
+// UpstreamOutput is another pack's action output this pack's members use.
+type UpstreamOutput struct {
+	Action string `json:"action"`
+	Output string `json:"output"`
+	Member string `json:"member"`
+	Kind   string `json:"kind,omitempty"`
+}
+
+// PlanResult is the pack's actions.
+type PlanResult struct {
+	Actions     []Action     `json:"actions,omitempty"`
+	Diagnostics []Diagnostic `json:"diagnostics,omitempty"`
+	// Reads is what the answer read beyond its request, for the plan cache.
+	Reads *PlanReads `json:"reads,omitempty"`
+	// AppliedTests names the parts of request.tests the plan honoured (the TestSelection* names).
+	// jkd fails a job whose selection sets a part that a pack planning test actions did not list,
+	// rather than run every test.
+	AppliedTests []string `json:"appliedTests,omitempty"`
+}
+
+// The parts of a TestSelection a plan can honour (PlanResult.AppliedTests).
+const (
+	TestSelectionSuites      = "suites"
+	TestSelectionAllSuites   = "allSuites"
+	TestSelectionIncludeTags = "includeTags"
+	TestSelectionExcludeTags = "excludeTags"
+	TestSelectionContainers  = "containers"
+	TestSelectionCases       = "cases"
+)
+
+// Action is one unit of work with declared inputs and outputs.
+type Action struct {
+	ID        string       `json:"id"`
+	Member    string       `json:"member"`
+	Kind      string       `json:"kind"`
+	Label     string       `json:"label,omitempty"`
+	Stage     string       `json:"stage,omitempty"`
+	Inputs    []Input      `json:"inputs,omitempty"`
+	Outputs   []OutputDecl `json:"outputs,omitempty"`
+	Deps      []string     `json:"deps,omitempty"`
+	Toolchain string       `json:"toolchain,omitempty"`
+	// ToolchainSoft lets any install of the toolchain's kind that the pack's key material admits
+	// build the action and take its cache hits (a compile whose output the pack vouches for across
+	// patch releases); by default the key holds the exact identity, and on a worker with a
+	// toolchain of its own the worker's identity too.
+	ToolchainSoft bool `json:"toolchainSoft,omitempty"`
+	// Tools are further toolchains the action runs ("toolchain:node:22.11.0" beside a JDK). Each
+	// is keyed by its exact identity, and every one, Toolchain first, contributes its kind's
+	// activation (PATH entries, variables) to the action's processes: an exec's environment, and
+	// ExecuteParams.activate for a worker.
+	Tools     []string       `json:"tools,omitempty"`
+	Target    *Platform      `json:"target,omitempty"`
+	Key       KeyMaterial    `json:"key"`
+	Run       Run            `json:"run"`
+	Cacheable *bool          `json:"cacheable,omitempty"`
+	Cost      *Cost          `json:"cost,omitempty"`
+	Reports   []Report       `json:"reports,omitempty"`
+	Tests     *TestReporting `json:"tests,omitempty"`
+	// State asks for a directory kept for this member and action across runs (an incremental
+	// compiler's analysis). It is not an input or an output: it is never keyed, cached or
+	// restored, and a cache hit leaves it as it was. jkd hands it to the worker (stateDir) or the
+	// exec (${state}); the action must build correctly from an empty one.
+	State bool `json:"state,omitempty"`
+	// JobEnv hands a worker execution the job's environment (the submitting client's, else jkd's
+	// minimal one) in worker/execute's jobEnv, for the processes it starts. It is not keyed: the
+	// pack keys what the execution reads of it (env inputs) and reports a run that read what its
+	// key does not hold as uncacheable.
+	JobEnv bool `json:"jobEnv,omitempty"`
+	// Program marks an action whose output is a program `jk run` can start (planned for the
+	// verb run): jkd builds it, then hands the client the command, which runs it with the
+	// terminal attached and the user's arguments appended.
+	Program *Program `json:"program,omitempty"`
+}
+
+// Program is how to start what an action built.
+type Program struct {
+	// Name tells a member's programs apart: what `jk run -m <member>/<name>` selects (a Go main
+	// package's directory below the member, "." for the member's own).
+	Name string `json:"name"`
+	// Output is the action's output holding the program.
+	Output string `json:"output"`
+	// Argv starts it; ${output:<name>} (this action's outputs) and ${toolchain} expand. Default:
+	// the output alone.
+	Argv []string `json:"argv,omitempty"`
+}
+
+// ReportJSONL is the neutral report format jkd reads itself (no test/collect): a file of JSON
+// lines, each a ReportLine. An exec action's report in this format is also read while it runs,
+// so its results reach the client live.
+const ReportJSONL = "jk:jsonl"
+
+// ReportGraph is the neutral report format of a pack's exact graph facts, which jkd reads itself
+// (no test/collect): one graph fragment per line (graph-fragment.schema.json), tier exact, each
+// file path relative to the member's directory (a fragment's unit is ignored). A build tool that
+// type-checks emits it from the compile the build already runs, so the facts cost no second
+// pass and are cached with the action. jkd's graph service reads the report of an action's last
+// plan when it changes; a file whose content differs from the digest its fragment records keeps
+// its syntactic facts.
+const ReportGraph = "jk:graph"
+
+// ReportLine is one line of a jk:jsonl report: a worker/event payload without its exec token.
+// Type is "test-case" or "test-container" (with result), or "diagnostic" (with diagnostic); a
+// reader skips a type it does not know.
+type ReportLine = WorkerEvent
+
+// Report is a declared output holding a report. jkd keeps it whether the action succeeds or
+// fails, reads it after the action ends and again when the action is served from the cache: a
+// report in ReportJSONL itself, any other format through the pack's test/collect (grouped by
+// format), except ReportGraph, which the graph service reads.
+type Report struct {
+	Output string `json:"output"`
+	Format string `json:"format"`
+}
+
+// Bases a path or glob input, or an output, is relative to.
+const (
+	// BaseMember is the member's directory (the default of inputs).
+	BaseMember = "member"
+	// BaseWorkspace is the workspace root: a root lock file, a shared configuration file.
+	BaseWorkspace = "workspace"
+	// BaseOut is the member's output directory under jkd's output root (the default of outputs).
+	BaseOut = "out"
+)
+
+// Input is one action input with its role; exactly one source field is set.
+type Input struct {
+	Role string `json:"role"`
+	Name string `json:"name,omitempty"`
+	Path string `json:"path,omitempty"`
+	Glob string `json:"glob,omitempty"`
+	// Base is what Path or Glob is relative to: "member" (default) or "workspace". An input
+	// under the workspace is keyed by its workspace-relative path ("//pnpm-lock.yaml").
+	Base string `json:"base,omitempty"`
+	// Exclude drops a glob's matches that match one of these patterns (same syntax, same base);
+	// a directory a pattern matches, or one whose pattern ends in "/**", is not walked. A glob
+	// never walks into a declared output that lies in the tree (base member or workspace).
+	Exclude   []string `json:"exclude,omitempty"`
+	Action    string   `json:"action,omitempty"`
+	Output    string   `json:"output,omitempty"`
+	Interface bool     `json:"interface,omitempty"`
+	// State, with Action and no Output, is that action's state directory (an action that asks
+	// for State) as a hint: it is not keyed, it is absent while the action has none, and the pack
+	// must check whatever it reads there against its keyed inputs (an incremental compiler reads
+	// the analysis its producer left, and trusts it only where it describes the classes it was
+	// given). It orders this action after that one, as any action input does.
+	State   bool   `json:"state,omitempty"`
+	Package string `json:"package,omitempty"`
+	Version string `json:"version,omitempty"`
+	Env     string `json:"env,omitempty"`
+	Digest  string `json:"digest,omitempty"`
+}
+
+// How an output is kept in the cache (OutputDecl.Store).
+const (
+	// StoreFiles: every file is a blob of its own (the default). A tree holding symbolic links
+	// is stored packed, since a file-by-file record cannot hold a link.
+	StoreFiles = "files"
+	// StorePacked: the whole tree is one archive blob (files, links, executable bits), restored
+	// in one piece: what a tree of many small files restores fastest from.
+	StorePacked = "packed"
+	// StoreDigest: only the output's digest is recorded. A hit needs the output on disk to have
+	// it still; otherwise the action runs. jkd never clears such an output before a run, so the
+	// tool that owns it updates it in place (an installer, an incremental compiler).
+	StoreDigest = "digest"
+)
+
+// OutputDecl is one declared action output.
+type OutputDecl struct {
+	Name string `json:"name"`
+	Path string `json:"path"`
+	Kind string `json:"kind"` // file, dir
+	// Base is what Path is relative to: "out" (default: the member's output directory), or, for
+	// a pack at intercept, delegate or observe depth, "member" or "workspace" (an output the
+	// ecosystem puts in the source tree: node_modules, dist, obj). No two outputs of a plan may
+	// be, or lie under, the same path, and an in-tree output may not lie under jkd's output root.
+	Base string `json:"base,omitempty"`
+	// Store is how the cache keeps it: "files" (default), "packed" or "digest" (StoreFiles…).
+	Store     string         `json:"store,omitempty"`
+	Optional  bool           `json:"optional,omitempty"`
+	Interface *InterfaceDecl `json:"interface,omitempty"`
+}
+
+// InterfaceDecl declares an output's interface digest.
+type InterfaceDecl struct {
+	From   string `json:"from"` // self, output, reported
+	Output string `json:"output,omitempty"`
+}
+
+// KeyMaterial is what besides inputs and toolchain decides an action's outputs.
+type KeyMaterial struct {
+	Version  string    `json:"version"`
+	Material []KeyItem `json:"material,omitempty"`
+}
+
+// KeyItem is one named key value, or the digest standing for it.
+type KeyItem struct {
+	Name   string  `json:"name"`
+	Value  *string `json:"value,omitempty"`
+	Digest string  `json:"digest,omitempty"`
+}
+
+// Run says how an action executes: on a worker pool or as a plain process.
+type Run struct {
+	Worker *WorkerRun `json:"worker,omitempty"`
+	Exec   *Exec      `json:"exec,omitempty"`
+}
+
+// WorkerRun runs an action on a worker of Pool with the pack's own Spec.
+type WorkerRun struct {
+	Pool string          `json:"pool"`
+	Spec json.RawMessage `json:"spec"`
+}
+
+// Exec runs an action as a plain process. argv and env take ${toolchain}, ${pack},
+// ${memoryBytes}, ${memoryMiB}, ${output:<name>}, ${input:<name>} and, for an action that asks
+// for state, ${state}.
+type Exec struct {
+	Argv        []string          `json:"argv"`
+	Env         map[string]string `json:"env,omitempty"`
+	Cwd         string            `json:"cwd,omitempty"`
+	MemoryBytes int64             `json:"memoryBytes,omitempty"`
+	// Stdout and Stderr name a declared file output the stream is written to instead of reaching
+	// the client; the same name for both interleaves them.
+	Stdout string `json:"stdout,omitempty"`
+	Stderr string `json:"stderr,omitempty"`
+}
+
+// Cost is what an action is expected to take.
+type Cost struct {
+	Weight      int64 `json:"weight,omitempty"`
+	MemoryBytes int64 `json:"memoryBytes,omitempty"`
+	Threads     int   `json:"threads,omitempty"`
+	// ChildBytes is what the processes a worker execution starts hold together (a test action's
+	// test processes). jkd leases it for the execution, apart from the worker, which is sized from
+	// its pool's memory alone, so one worker can run several such executions at once; the
+	// worker's resident tree is charged less what its executions' children lease.
+	ChildBytes int64 `json:"childBytes,omitempty"`
+}
+
+// TestReporting says how an action reports test results: neutral (its worker streams them) or
+// native (its Reports carry them).
+type TestReporting struct {
+	Results string `json:"results"` // neutral, native
+}
+
+// ---- tests ----
+
+// CollectParams: test/collect.
+type CollectParams struct {
+	Action  string   `json:"action"`
+	Member  string   `json:"member"`
+	Format  string   `json:"format,omitempty"`
+	Reports []string `json:"reports"`
+}
+
+// CollectResult is native reports translated into the neutral model.
+type CollectResult struct {
+	Cases       []TestResult          `json:"cases,omitempty"`
+	Containers  []TestContainerResult `json:"containers,omitempty"`
+	Diagnostics []Diagnostic          `json:"diagnostics,omitempty"`
+}
+
+// ---- graph ----
+
+// ExtractParams: graph/extract.
+type ExtractParams struct {
+	Token  string   `json:"token,omitempty"`
+	Tier   string   `json:"tier"` // syntactic, exact
+	Member string   `json:"member,omitempty"`
+	Files  []string `json:"files"`
+	// Env is the asker's environment (the client that asked, or the build after which the
+	// graph refreshes) as far as the descriptor's GraphSupport.Env (else PlanEnv) asks for it:
+	// the pack runs its tools in it, as a plan does in the job's.
+	Env map[string]string `json:"env,omitempty"`
+}
+
+// ExtractResult carries graph fact fragments. Each fragment is one extractor's facts for one file
+// or compilation unit, in graph-fragment.schema.json's form (a copy of internal/graph's schema);
+// it travels raw so this package does not depend on the graph model. Package protocol/graphwire
+// decodes it into internal/graph's Fragment, validating it.
+type ExtractResult struct {
+	Fragments   []json.RawMessage `json:"fragments,omitempty"`
+	Diagnostics []Diagnostic      `json:"diagnostics,omitempty"`
+}

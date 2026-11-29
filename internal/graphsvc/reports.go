@@ -1,0 +1,576 @@
+package graphsvc
+
+import (
+	"bufio"
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"jumpkick.build/jk/internal/fstamp"
+	"jumpkick.build/jk/internal/graph"
+	"jumpkick.build/jk/internal/graph/extract/syntactic"
+	"jumpkick.build/jk/protocol/graphwire"
+)
+
+// Exact facts from build reports.
+//
+// A pack whose compiler type-checks can emit the exact facts of what it compiled as an output of
+// the compile itself (report format protocol.ReportGraph): one fragment per source, paths
+// relative to the member's directory. They cost the build nothing beyond the compile, are cached
+// with the action and restored on a hit, so the graph's exact tier for that pack needs no pass of
+// its own. The pipeline lists the reports of its plans' actions (Workspace.Reports); every refresh
+// stats them, reads the ones whose file changed, and lays the facts of each source whose content
+// is the one the facts were read from into the linker as that pack's exact unit for the file.
+//
+// A source with such facts for its current content is not parsed by the syntactic extractors
+// that read code (syntactic.ReadsCode): the exact facts supersede everything they would give.
+// When the facts go (the source changed, or a later report no longer covers it), the next
+// refresh parses it. A report that disappears (a failed compile removed its output) leaves its
+// facts in place: each still applies only while its file holds the content it was read from.
+
+// Report is one action's graph-fact report (protocol.ReportGraph).
+type Report struct {
+	// Action is the action that writes it: the report's identity across builds.
+	Action string
+	// Member is the member's id; Dir its directory (absolute), which the report's paths are
+	// relative to.
+	Member, Dir string
+	// Pack is the pack that planned the action: the facts are that pack's exact tier.
+	Pack string
+	// Path is the report file (absolute).
+	Path string
+}
+
+// reportRec is a report as the service last read it (persisted in the table).
+type reportRec struct {
+	Action string `json:"action"`
+	Pack   string `json:"pack"`
+	Dir    string `json:"dir"`
+	Path   string `json:"path"`
+	// Stamp is the report file's stat stamp folded (fstamp) when it was read; 0 reads it again.
+	Stamp int64 `json:"stamp,omitempty"`
+	// Lines are the workspace paths its fragments cover, each with the digest of its line.
+	Lines map[string]string `json:"lines,omitempty"`
+}
+
+// reportLine is one fragment of a report, as far as a refresh reads it before applying it.
+type reportLine struct {
+	index  int    // the line's position among the report's non-empty lines
+	path   string // workspace-relative, slash-separated
+	digest string // the content digest the facts were read from
+	sum    string // the line's digest
+}
+
+// pendingReport is a report whose file changed since it was read: its lines, read in full again
+// when they are applied.
+type pendingReport struct {
+	rec   *reportRec
+	stamp int64
+	lines []reportLine // every line, by index
+	apply []bool       // by index: a line whose facts the linker does not hold yet
+}
+
+// scanReports stats every report the workspace lists or the service kept, and reads the heads of
+// those whose file changed (the path and digest of each fragment). It returns them, with the
+// files they will hold exact facts for (path → digest), which the refresh then does not parse.
+// Files that lose their facts are dropped from the linker here and marked for a parse. Caller
+// holds st.mu.
+func (st *wsState) scanReports(w Workspace) (pending []pendingReport, exactFor map[string]string) {
+	if st.reports == nil {
+		st.reports = map[string]*reportRec{}
+	}
+	for _, r := range w.Reports {
+		dir, ok := st.relDir(r.Dir)
+		if !ok {
+			continue
+		}
+		key := r.Action + "\x00" + r.Path
+		rec := st.reports[key]
+		if rec == nil {
+			rec = &reportRec{Action: r.Action, Path: r.Path}
+			st.reports[key] = rec
+		}
+		rec.Pack, rec.Dir = r.Pack, dir
+	}
+	exactFor = map[string]string{}
+	keys := make([]string, 0, len(st.reports))
+	for k := range st.reports {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	for _, k := range keys {
+		rec := st.reports[k]
+		info, err := os.Stat(rec.Path)
+		if err != nil {
+			continue // gone (a failed compile): its facts stay while their files do not change
+		}
+		stamp := fstamp.Of(rec.Path, info).Fold()
+		if stamp == rec.Stamp && rec.Stamp != 0 {
+			continue
+		}
+		lines, err := readReportHeads(rec.Path, rec.Dir)
+		if err != nil {
+			st.svc.log.Warn("graph: reading a fact report", "path", rec.Path, "err", err)
+			continue
+		}
+		covered := map[string]bool{}
+		pr := pendingReport{rec: rec, stamp: stamp, lines: lines, apply: make([]bool, len(lines))}
+		any := false
+		for i, l := range lines {
+			covered[l.path] = true
+			exactFor[l.path] = l.digest
+			// A line the linker already holds for the file's content is not read again.
+			if rec.Lines[l.path] != l.sum || !st.holdsReport(rec.Pack, l.path, l.digest) {
+				pr.apply[i], any = true, true
+			}
+		}
+		for p := range rec.Lines {
+			if !covered[p] {
+				st.dropReportFacts(rec, p)
+			}
+		}
+		if !any {
+			rec.Stamp = stamp // the same facts (an action that ran again and wrote the same)
+			continue
+		}
+		pending = append(pending, pr)
+	}
+	return pending, exactFor
+}
+
+// relDir is the member directory dir (absolute) relative to the workspace root, slash-separated;
+// false when it is outside the root.
+func (st *wsState) relDir(dir string) (string, bool) {
+	rel, err := filepath.Rel(st.root, dir)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", false
+	}
+	return filepath.ToSlash(rel), true
+}
+
+// joinMember is the workspace path of a report's member-relative path p; false when it leaves the
+// workspace (a generated source in the action's state, say).
+func joinMember(dir, p string) (string, bool) {
+	if p == "" || strings.HasPrefix(p, "/") || strings.Contains(p, "\\") {
+		return "", false
+	}
+	full := filepath.ToSlash(filepath.Clean(filepath.Join(filepath.FromSlash(dir), filepath.FromSlash(p))))
+	if full == ".." || strings.HasPrefix(full, "../") || full == "." {
+		return "", false
+	}
+	return full, true
+}
+
+// readReportHeads reads the path and digest of every fragment of the report at path (member dir
+// dir, workspace-relative), and each line's digest, holding no more than a line's head.
+func readReportHeads(path, dir string) ([]reportLine, error) {
+	var out []reportLine
+	err := streamLines(path, nil, func(i int, head []byte, sum [32]byte, _ []byte) error {
+		var h struct {
+			Files []struct {
+				Path   string `json:"path"`
+				Digest string `json:"digest"`
+			} `json:"files"`
+		}
+		if err := headOf(head, &h); err != nil || len(h.Files) != 1 {
+			return nil // a line not in this form is skipped (graphwire.Decode would refuse it too)
+		}
+		p, ok := joinMember(dir, h.Files[0].Path)
+		if !ok {
+			return nil
+		}
+		out = append(out, reportLine{index: i, path: p, digest: h.Files[0].Digest, sum: hex.EncodeToString(sum[:])})
+		return nil
+	})
+	return out, err
+}
+
+// headMax bounds the head of a line streamLines keeps: the fields before a fragment's symbols.
+const headMax = 16 << 10
+
+// headOf decodes the fields before a fragment's symbols (unit, tier, extractor, version, files)
+// from the head of its line: a writer of the canonical form puts them first.
+func headOf(head []byte, into any) error {
+	i := bytes.Index(head, []byte(`,"symbols":`))
+	if i <= 0 {
+		return json.Unmarshal(head, into) // a whole line without symbols, or not this form
+	}
+	return json.Unmarshal(append(head[:i:i], '}'), into)
+}
+
+// streamLines reads the file at path line by line without holding a line whole unless want(i)
+// asks for it: f gets each non-empty line's index, its head (at most headMax bytes), its
+// sha256, and the whole line when wanted (nil otherwise). A line ends at '\n'; a trailing '\r'
+// and surrounding spaces are not part of it.
+func streamLines(path string, want func(i int) bool, f func(i int, head []byte, sum [32]byte, full []byte) error) error {
+	file, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	r := bufio.NewReaderSize(file, 64<<10)
+	h := sha256.New()
+	var head, full []byte
+	i, started, keep := 0, false, false
+	// Leading and trailing white space is dropped: a line is hashed from its first non-space
+	// byte, and spaces are held back until a later byte shows they are inside it.
+	var pending []byte
+	flush := func() error {
+		if !started {
+			return nil
+		}
+		var sum [32]byte
+		copy(sum[:], h.Sum(nil))
+		var whole []byte
+		if keep {
+			whole = full
+		}
+		err := f(i, head, sum, whole)
+		i++
+		h.Reset()
+		head, full, pending, started, keep = head[:0], full[:0], pending[:0], false, false
+		return err
+	}
+	add := func(b []byte) {
+		for len(b) > 0 {
+			if !started {
+				j := bytes.IndexFunc(b, func(r rune) bool { return r != ' ' && r != '\t' && r != '\r' })
+				if j < 0 {
+					return
+				}
+				b = b[j:]
+				started = true
+				keep = want != nil && want(i)
+			}
+			// Hold back trailing white space of this piece; emit what precedes it.
+			k := len(bytes.TrimRight(b, " \t\r"))
+			body, tail := b[:k], b[k:]
+			if len(body) > 0 {
+				put := func(x []byte) {
+					h.Write(x)
+					if len(head) < headMax {
+						head = append(head, x[:min(len(x), headMax-len(head))]...)
+					}
+					if keep {
+						full = append(full, x...)
+					}
+				}
+				put(pending)
+				pending = pending[:0]
+				put(body)
+			}
+			pending = append(pending, tail...)
+			return
+		}
+	}
+	for {
+		chunk, err := r.ReadSlice('\n')
+		line := chunk
+		end := len(line) > 0 && line[len(line)-1] == '\n'
+		if end {
+			line = line[:len(line)-1]
+		}
+		add(line)
+		if end {
+			if ferr := flush(); ferr != nil {
+				return ferr
+			}
+		}
+		switch {
+		case err == nil, err == bufio.ErrBufferFull:
+			continue
+		case err == io.EOF:
+			return flush()
+		default:
+			return err
+		}
+	}
+}
+
+// holdsReport reports whether file p's exact facts from pack were read from content digest.
+// Caller holds st.mu.
+func (st *wsState) holdsReport(pack, p, digest string) bool {
+	f := st.files[p]
+	if f == nil || f.Digest != digest {
+		return false
+	}
+	unit := exactUnit(pack, p)
+	return slices.ContainsFunc(f.Exact, func(r fragRef) bool { return r.Unit == unit && r.Digest == digest })
+}
+
+// applyReports lays the facts of the pending reports into the linker: only the lines scanReports
+// found new are read whole and decoded. It reports whether facts changed. Caller holds st.mu,
+// with the linker built.
+func (st *wsState) applyReports(pending []pendingReport) bool {
+	changed := false
+	start, lines, put := time.Now(), 0, 0
+	defer func() {
+		st.svc.log.Info("graph: fact reports read", "root", st.root, "reports", len(pending), "lines", lines, "linked", put, "wall", time.Since(start))
+	}()
+	for _, pr := range pending {
+		rec := pr.rec
+		byIndex := map[int]reportLine{}
+		next := map[string]string{}
+		for i, l := range pr.lines {
+			if pr.apply[i] {
+				byIndex[l.index] = l
+			} else {
+				next[l.path] = l.sum // held already
+			}
+		}
+		stale := false
+		// Lines are decoded and their blobs stored on every core (jk's tree: 3,366 lines took
+		// 3.3 s of a 10 s first index on one); the linker takes them in report order here.
+		type decoded struct {
+			l    reportLine
+			frag *graph.Fragment
+			blob string
+			err  error
+		}
+		err := pipeOrdered(readWindow(), func(emit func(func() decoded)) error {
+			return streamLines(rec.Path, func(i int) bool { _, ok := byIndex[i]; return ok }, func(i int, _ []byte, sum [32]byte, line []byte) error {
+				l, ok := byIndex[i]
+				if !ok {
+					return nil
+				}
+				if hex.EncodeToString(sum[:]) != l.sum {
+					stale = true // rewritten since the scan: read again next time
+					return nil
+				}
+				line = slices.Clone(line)
+				emit(func() decoded {
+					frag, blob, err := st.decodeReportLine(rec.Pack, l, line)
+					return decoded{l: l, frag: frag, blob: blob, err: err}
+				})
+				return nil
+			})
+		}, func(d decoded) {
+			l := d.l
+			f := st.files[l.path]
+			if f == nil || f.Digest != l.digest {
+				return // not tracked, or changed since the compile read it: the syntactic facts stand
+			}
+			lines++
+			if d.err != nil {
+				st.svc.log.Warn("graph: a fact report's fragment", "report", rec.Path, "path", l.path, "err", d.err)
+			} else if st.putReportFrag(rec, f, l, d.frag, d.blob) {
+				changed = true
+				put++
+			}
+			if st.holdsReport(rec.Pack, l.path, l.digest) {
+				next[l.path] = l.sum
+			}
+		})
+		if err != nil {
+			st.svc.log.Warn("graph: reading a fact report", "path", rec.Path, "err", err)
+			continue
+		}
+		rec.Lines, rec.Stamp = next, pr.stamp
+		if stale {
+			rec.Stamp = 0
+		}
+	}
+	return changed
+}
+
+// decodeReportLine decodes one report line as the exact facts of file l.path and stores its
+// blob. Safe on any goroutine.
+func (st *wsState) decodeReportLine(pack string, l reportLine, line []byte) (*graph.Fragment, string, error) {
+	frag, err := graphwire.Decode(line)
+	if err == nil && (frag.Tier != graph.Exact || len(frag.Files) != 1) {
+		err = fmt.Errorf("not one file's exact facts")
+	}
+	if err != nil {
+		return nil, "", err
+	}
+	frag.Unit = exactUnit(pack, l.path)
+	frag.Files[0].Path = l.path
+	blob, err := encode(st.svc.blobs, frag)
+	if err != nil {
+		return nil, "", fmt.Errorf("storing an exact fragment: %w", err)
+	}
+	return frag, blob, nil
+}
+
+// putReportFrag puts a decoded report line in the linker as rec's pack's exact unit for file f;
+// it reports whether facts changed. Caller holds st.mu.
+func (st *wsState) putReportFrag(rec *reportRec, f *fileRec, l reportLine, frag *graph.Fragment, blob string) bool {
+	unit := frag.Unit
+	idx := slices.IndexFunc(f.Exact, func(r fragRef) bool { return r.Pack == rec.Pack })
+	if idx >= 0 && f.Exact[idx].Blob == blob && f.Exact[idx].Digest == f.Digest && f.Exact[idx].Unit == unit {
+		return false
+	}
+	if idx >= 0 && f.Exact[idx].Unit != unit {
+		st.linker.Remove(f.Exact[idx].Unit, graph.Exact)
+		delete(st.units, f.Exact[idx].Unit)
+	}
+	st.units[unit] = blob
+	if err := st.linker.Put(frag); err != nil {
+		st.svc.log.Warn("graph: linking an exact fragment", "unit", unit, "err", err)
+		delete(st.units, unit)
+		return false
+	}
+	ref := fragRef{Unit: unit, Pack: rec.Pack, Digest: f.Digest, Blob: blob}
+	if idx >= 0 {
+		f.Exact[idx] = ref
+	} else {
+		f.Exact = append(f.Exact, ref)
+	}
+	f.Reported = true
+	return true
+}
+
+// dropReportFacts removes the exact facts rec gave file p, and marks p to be parsed again when its
+// syntactic extractors skipped it for them. Caller holds st.mu.
+func (st *wsState) dropReportFacts(rec *reportRec, p string) {
+	delete(rec.Lines, p)
+	f := st.files[p]
+	if f == nil {
+		return
+	}
+	unit := exactUnit(rec.Pack, p)
+	i := slices.IndexFunc(f.Exact, func(r fragRef) bool { return r.Unit == unit })
+	if i < 0 {
+		return
+	}
+	if st.linker != nil {
+		st.linker.Remove(unit, graph.Exact)
+	}
+	delete(st.units, unit)
+	f.Exact = slices.Delete(f.Exact, i, i+1)
+	if slices.ContainsFunc(f.Syn, func(r fragRef) bool { return r.Skipped }) {
+		f.Syn = nil // its extractors did not read it: the refresh does now
+	}
+	st.ahead = true
+}
+
+// lostExact marks every file whose syntactic extractors skipped it for exact facts it no longer
+// has (current for its content) to be parsed again. Caller holds st.mu.
+func (st *wsState) lostExact() {
+	for _, f := range st.files {
+		if !slices.ContainsFunc(f.Syn, func(r fragRef) bool { return r.Skipped }) {
+			continue
+		}
+		if !slices.ContainsFunc(f.Exact, func(r fragRef) bool { return r.Digest == f.Digest }) {
+			f.Syn = nil
+		}
+	}
+}
+
+// skipForExact reports whether extractor x need not read a file that has exact facts for its
+// content: it reads code, which the exact facts supersede.
+func skipForExact(x graph.Extractor) bool { return syntactic.ReadsCode(x) }
+
+// reportMembers are the member directories some report covers: they have an exact tier.
+func (st *wsState) reportMembers() map[string]bool {
+	out := map[string]bool{}
+	for _, r := range st.reports {
+		if len(r.Lines) > 0 {
+			out[r.Dir] = true
+		}
+	}
+	return out
+}
+
+// fromReport reports whether file p's exact facts from pack came from a build report. Caller
+// holds st.mu.
+func (st *wsState) fromReport(pack, p string) bool {
+	for _, r := range st.reports {
+		if r.Pack == pack {
+			if _, ok := r.Lines[p]; ok {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// reportState is the members with exact facts from build reports, and, per member, the code
+// files of those members with no exact facts for their content (changed since the build read
+// them, or never compiled). Caller holds st.mu.
+func (st *wsState) reportState() (built map[string]bool, stale, never map[string][]string) {
+	built = st.reportMembers()
+	// A member whose every report was written and holds no line (its compile had no sources, as
+	// a member of tests alone under skip-tests): its code files were never compiled either.
+	empty := map[string]bool{}
+	for _, r := range st.reports {
+		if !built[r.Dir] {
+			if _, seen := empty[r.Dir]; !seen {
+				empty[r.Dir] = true
+			}
+			empty[r.Dir] = empty[r.Dir] && r.Stamp != 0
+		}
+	}
+	if len(built) == 0 && !slices.Contains(slices.Collect(maps.Values(empty)), true) {
+		return built, nil, nil
+	}
+	for p, rec := range st.files {
+		d := memberOf(st.ws.Members, p)
+		if !built[d] && !empty[d] || st.reg == nil {
+			continue
+		}
+		code := slices.ContainsFunc(st.reg.For(p), skipForExact)
+		// A source only a compile reads (compiledonly.go) counts once a build gave it facts: then
+		// an edit leaves it stale, and the fresh-facts step compiles it like any code file. One no
+		// build ever reported (Scala's today) stays out: it is unread, not stale.
+		if !code && !(slices.ContainsFunc(st.reg.For(p), isCompiledOnly) && (len(rec.Exact) > 0 || rec.Reported || st.fromAnyReport(p))) {
+			continue
+		}
+		if slices.ContainsFunc(rec.Exact, func(r fragRef) bool { return r.Digest == rec.Digest }) {
+			continue
+		}
+		if stale == nil {
+			stale = map[string][]string{}
+		}
+		stale[d] = append(stale[d], p)
+		if len(rec.Exact) == 0 && !rec.Reported && !st.fromAnyReport(p) {
+			if never == nil {
+				never = map[string][]string{}
+			}
+			never[d] = append(never[d], p)
+		}
+	}
+	for _, ps := range never {
+		slices.Sort(ps)
+	}
+	return built, stale, never
+}
+
+// fromAnyReport reports whether some build report covers file p (with whatever content). Caller
+// holds st.mu.
+func (st *wsState) fromAnyReport(p string) bool {
+	for _, r := range st.reports {
+		if _, ok := r.Lines[p]; ok {
+			return true
+		}
+	}
+	return false
+}
+
+// staleNote says which built members have code files answering from syntactic facts.
+func staleNote(stale map[string][]string) string {
+	dirs := make([]string, 0, len(stale))
+	n, first := 0, ""
+	for d, ps := range stale {
+		dirs = append(dirs, d)
+		n += len(ps)
+		for _, p := range ps {
+			if first == "" || p < first {
+				first = p
+			}
+		}
+	}
+	slices.Sort(dirs)
+	return fmt.Sprintf("%d file%s of member%s %s changed since %s last build or did not compile (first: %s); %s answer%s from syntactic facts until the next build",
+		n, plural(n), plural(len(dirs)), strings.Join(dirs, ", "), map[bool]string{true: "its", false: "their"}[len(dirs) == 1], first,
+		map[bool]string{true: "it", false: "they"}[n == 1], map[bool]string{true: "s", false: ""}[n == 1])
+}

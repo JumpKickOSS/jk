@@ -1,0 +1,331 @@
+package dist
+
+import (
+	"archive/tar"
+	"archive/zip"
+	"bytes"
+	"compress/gzip"
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+
+	"jumpkick.build/jk/internal/release"
+)
+
+func TestMatch(t *testing.T) {
+	for _, c := range []struct {
+		glob, rel string
+		want      bool
+	}{
+		{"lib/*.jar", "lib/a.jar", true},
+		{"lib/*.jar", "lib/sub/a.jar", false},
+		{"plugins/**", "plugins/x/y/z.jar", true},
+		{"plugins/**", "plugins", true}, // ** is zero or more elements
+		{"agents/**", "agents/skill/SKILL.md", true},
+		{"pack.json", "pack.json", true},
+		{"pack.json", "x/pack.json", false},
+		{"**/*.md", "a/b/c.md", true},
+		{"**/*.md", "c.md", true},
+	} {
+		if got := match(c.glob, c.rel); got != c.want {
+			t.Errorf("match(%q, %q) = %v", c.glob, c.rel, got)
+		}
+	}
+}
+
+func TestArchiveIsDeterministic(t *testing.T) {
+	es := []release.Entry{{Path: "bin/jk", Data: []byte("jk"), Mode: 0o755}, {Path: "LICENSE", Data: []byte("l"), Mode: 0o644},
+		{Path: "packs/p/lib/a.jar", Data: []byte("a"), Mode: 0o644}}
+	rev := []release.Entry{es[2], es[0], es[1]}
+	epoch := time.Unix(1795000001, 0) // odd seconds: zip keeps two-second times
+	for _, name := range []string{"jk-1.0.0-linux-amd64.tar.gz", "jk-1.0.0-windows-amd64.zip"} {
+		a, err := Archive(name, es, epoch)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := Archive(name, rev, epoch)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(a, b) {
+			t.Errorf("%s: the entries' order changed the bytes", name)
+		}
+		c, _ := Archive(name, es, epoch.Add(time.Hour))
+		if bytes.Equal(a, c) {
+			t.Errorf("%s: the epoch is not in the archive", name)
+		}
+		paths, modes := list(t, name, a)
+		if strings.Join(paths, ",") != "LICENSE,bin/jk,packs/p/lib/a.jar" {
+			t.Errorf("%s: entries %v", name, paths)
+		}
+		if modes["bin/jk"]&0o111 == 0 {
+			t.Errorf("%s: bin/jk is not executable (%o)", name, modes["bin/jk"])
+		}
+	}
+	if _, err := Archive("x.tar.gz", append(es, es[0]), epoch); err == nil {
+		t.Error("an entry twice was accepted")
+	}
+}
+
+func list(t *testing.T, name string, data []byte) ([]string, map[string]os.FileMode) {
+	t.Helper()
+	modes := map[string]os.FileMode{}
+	var paths []string
+	if strings.HasSuffix(name, ".zip") {
+		zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range zr.File {
+			paths = append(paths, f.Name)
+			modes[f.Name] = f.Mode()
+		}
+		return paths, modes
+	}
+	gz, err := gzip.NewReader(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr := tar.NewReader(gz)
+	for {
+		h, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if h.Uid != 0 || h.Gid != 0 || h.Uname != "" || h.Gname != "" {
+			t.Errorf("%s: %s has an owner", name, h.Name)
+		}
+		paths = append(paths, h.Name)
+		modes[h.Name] = os.FileMode(h.Mode)
+	}
+	return paths, modes
+}
+
+func TestPackFiles(t *testing.T) {
+	dir := t.TempDir()
+	for _, f := range []string{"pack.json", "lib/a.jar", "lib/b.jar", "lib/notes.txt", "plugins/x/c.jar", "NOTICES.md", "assemble.sh"} {
+		p := filepath.Join(dir, f)
+		_ = os.MkdirAll(filepath.Dir(p), 0o755)
+		_ = os.WriteFile(p, []byte(f), 0o644)
+	}
+	got, err := PackFiles(dir, PackSpec{Files: []string{"pack.json", "lib/*.jar", "plugins/**"}, Notices: "NOTICES.md"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(got, ",") != "NOTICES.md,lib/a.jar,lib/b.jar,pack.json,plugins/x/c.jar" {
+		t.Errorf("files %v", got)
+	}
+	if _, err := PackFiles(dir, PackSpec{Files: []string{"describe.json"}, Notices: "NOTICES.md"}); err == nil || !strings.Contains(err.Error(), "matches no file") {
+		t.Errorf("a missing file: %v", err)
+	}
+	if _, err := PackFiles(dir, PackSpec{Files: []string{"pack.json"}, Notices: "THIRD.md"}); err == nil || !strings.Contains(err.Error(), "notices") {
+		t.Errorf("missing notices: %v", err)
+	}
+}
+
+func TestParsePrivateKey(t *testing.T) {
+	_, priv, _ := ed25519.GenerateKey(rand.Reader)
+	for _, s := range []string{b64(priv.Seed()), b64(priv) + "\n"} {
+		k, err := ParsePrivateKey(s)
+		if err != nil || !k.Equal(priv) {
+			t.Errorf("ParsePrivateKey: %v", err)
+		}
+	}
+	bad := append([]byte{}, priv...)
+	bad[40] ^= 1
+	for _, s := range []string{"", "!!", b64([]byte("short")), b64(bad)} {
+		if _, err := ParsePrivateKey(s); err == nil {
+			t.Errorf("ParsePrivateKey(%q) accepted", s)
+		}
+	}
+}
+
+func b64(b []byte) string { return base64.StdEncoding.EncodeToString(b) }
+
+// site writes a fake release (two archives) into a directory and signs it.
+func site(t *testing.T, priv ed25519.PrivateKey) (string, [][2]string) {
+	t.Helper()
+	dir := t.TempDir()
+	plats := [][2]string{{"linux", "amd64"}, {"windows", "arm64"}}
+	if err := release.Layout(dir, "1.2.3", priv, map[string][]release.Entry{
+		release.ArchiveName("1.2.3", "linux", "amd64"):   {{Path: "bin/jk", Data: []byte("l"), Mode: 0o755}},
+		release.ArchiveName("1.2.3", "windows", "arm64"): {{Path: "bin/jk.exe", Data: []byte("w"), Mode: 0o755}},
+	}, false, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	// Layout signs SHA256SUMS; Sign must keep a good signature and add LATEST.
+	if err := Sign(dir, "1.2.3", priv, true, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	return dir, plats
+}
+
+func TestSignAndVerify(t *testing.T) {
+	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	other, _, _ := ed25519.GenerateKey(rand.Reader)
+	ctx := context.Background()
+	dir, plats := site(t, priv)
+	keys := release.Keys{pub}
+	srv := httptest.NewServer(http.FileServer(http.Dir(dir)))
+	defer srv.Close()
+	for _, base := range []string{dir, srv.URL} {
+		c, err := Verify(ctx, SiteFetcher(base, nil), "", keys, plats)
+		if err != nil || c.Version != "1.2.3" || !c.Latest || len(c.Archives) != 2 {
+			t.Fatalf("%s: Verify = %+v, %v", base, c, err)
+		}
+	}
+	if _, err := Verify(ctx, SiteFetcher(dir, nil), "", release.Keys{other}, plats); err == nil || !strings.Contains(err.Error(), "no trusted release key") {
+		t.Errorf("another key: %v", err)
+	}
+	if _, err := Verify(ctx, SiteFetcher(dir, nil), "1.2.3", keys, [][2]string{{"darwin", "arm64"}}); err == nil || !strings.Contains(err.Error(), "darwin/arm64") {
+		t.Errorf("a missing platform: %v", err)
+	}
+	if _, err := Verify(ctx, SiteFetcher(dir, nil), "", nil, plats); err == nil {
+		t.Error("no keys verified")
+	}
+	// A changed archive, then a changed LATEST, are caught.
+	arch := filepath.Join(dir, "1.2.3", release.ArchiveName("1.2.3", "linux", "amd64"))
+	orig, _ := os.ReadFile(arch)
+	_ = os.WriteFile(arch, append(orig, 'x'), 0o644)
+	if _, err := Verify(ctx, SiteFetcher(dir, nil), "1.2.3", keys, plats); err == nil || !strings.Contains(err.Error(), "SHA256SUMS says") {
+		t.Errorf("a tampered archive: %v", err)
+	}
+	_ = os.WriteFile(arch, orig, 0o644)
+	latest := filepath.Join(dir, "latest", "LATEST")
+	_ = os.WriteFile(latest, []byte("version 9.9.9\nissued 1\n"), 0o644)
+	if _, err := Verify(ctx, SiteFetcher(dir, nil), "", keys, plats); err == nil || !strings.Contains(err.Error(), "LATEST") {
+		t.Errorf("a tampered LATEST: %v", err)
+	}
+	// Signing again with the same key keeps SHA256SUMS.sig's bytes.
+	sig1, _ := os.ReadFile(filepath.Join(dir, "1.2.3", "SHA256SUMS.sig"))
+	if err := Sign(dir, "1.2.3", priv, false, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	sig2, _ := os.ReadFile(filepath.Join(dir, "1.2.3", "SHA256SUMS.sig"))
+	if !bytes.Equal(sig1, sig2) {
+		t.Error("re-signing rewrote a good signature")
+	}
+}
+
+func TestManifests(t *testing.T) {
+	sums := Sums{}
+	for _, p := range Platforms {
+		sums[release.ArchiveName("1.2.3", p[0], p[1])] = strings.Repeat(p[1][:1], 64)
+	}
+	rb, err := Homebrew("https://example.test/releases/", "1.2.3", sums)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`version "1.2.3"`, `url "https://example.test/releases/1.2.3/jk-1.2.3-darwin-arm64.tar.gz"`,
+		`url "https://example.test/releases/1.2.3/jk-1.2.3-linux-amd64.tar.gz"`, "sha256 \"" + strings.Repeat("a", 64) + "\"",
+		`license "Apache-2.0"`, "libexec.install", `shell_output("#{bin}/jk --version")`} {
+		if !strings.Contains(rb, want) {
+			t.Errorf("formula lacks %q:\n%s", want, rb)
+		}
+	}
+	if ruby, err := exec.LookPath("ruby"); err == nil {
+		f := filepath.Join(t.TempDir(), "jk.rb")
+		_ = os.WriteFile(f, []byte(rb), 0o644)
+		if out, err := exec.Command(ruby, "-c", f).CombinedOutput(); err != nil {
+			t.Errorf("ruby -c: %v\n%s", err, out)
+		}
+	}
+	js, err := Scoop("https://example.test/releases", "1.2.3", sums)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m struct {
+		Version      string
+		Architecture map[string]struct{ URL, Hash string }
+		Bin          []string
+		Autoupdate   struct {
+			Hash struct{ URL string }
+		}
+	}
+	if err := json.Unmarshal([]byte(js), &m); err != nil {
+		t.Fatal(err)
+	}
+	if m.Version != "1.2.3" || m.Architecture["64bit"].URL != "https://example.test/releases/1.2.3/jk-1.2.3-windows-amd64.zip" ||
+		m.Architecture["arm64"].Hash != strings.Repeat("a", 64) || len(m.Bin) != 3 || m.Autoupdate.Hash.URL != "$baseurl/SHA256SUMS" {
+		t.Errorf("scoop manifest: %+v\n%s", m, js)
+	}
+	delete(sums, release.ArchiveName("1.2.3", "windows", "arm64"))
+	if _, err := Scoop("x", "1.2.3", sums); err == nil {
+		t.Error("a missing archive made a manifest")
+	}
+}
+
+// TestBuildIsReproducible clones this repository's HEAD twice, into two different paths, builds
+// the host platform's release from each, and compares the bytes. It builds the binaries twice:
+// JK_TEST_REPRODUCIBLE=1 runs it (CI's release job does).
+func TestBuildIsReproducible(t *testing.T) {
+	if os.Getenv("JK_TEST_REPRODUCIBLE") != "1" {
+		t.Skip("JK_TEST_REPRODUCIBLE=1 runs it")
+	}
+	root, err := filepath.Abs("../../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	plat := [][2]string{{runtime.GOOS, runtime.GOARCH}}
+	var sums [2][]byte
+	for i := range sums {
+		src := filepath.Join(t.TempDir(), "src"+strings.Repeat("x", i)) // two different paths
+		if out, err := exec.Command("git", "clone", "-q", "--no-hardlinks", root, src).CombinedOutput(); err != nil {
+			t.Fatalf("git clone: %v\n%s", err, out)
+		}
+		out := t.TempDir()
+		arts, err := Build(context.Background(), Options{Root: src, Version: "1.2.3", Out: out, Platforms: plat})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(arts) != 2 {
+			t.Fatalf("artifacts %+v", arts)
+		}
+		sums[i], _ = os.ReadFile(filepath.Join(out, "1.2.3", "SHA256SUMS"))
+	}
+	if !bytes.Equal(sums[0], sums[1]) {
+		t.Errorf("two builds differ:\n%s\n%s", sums[0], sums[1])
+	}
+}
+
+func TestCheckInstallerKeys(t *testing.T) {
+	root := t.TempDir()
+	write := func(sh, ps string) {
+		_ = os.WriteFile(filepath.Join(root, "install.sh"), []byte("#!/bin/sh\nBUILTIN_KEYS=\""+sh+"\"\nmain\n"), 0o644)
+		_ = os.WriteFile(filepath.Join(root, "install.ps1"), []byte("$BuiltinKeys = '"+ps+"'  # comment\n"), 0o644)
+	}
+	write("AAA BBB", "AAA,BBB")
+	if err := CheckInstallerKeys(root, []string{"AAA", "BBB"}); err != nil {
+		t.Errorf("both name both: %v", err)
+	}
+	write("AAA", "AAA,BBB")
+	if err := CheckInstallerKeys(root, []string{"AAA", "BBB"}); err == nil || !strings.Contains(err.Error(), "install.sh") {
+		t.Errorf("install.sh lacks BBB: %v", err)
+	}
+	write("AAA BBB", "")
+	if err := CheckInstallerKeys(root, []string{"AAA"}); err == nil || !strings.Contains(err.Error(), "install.ps1") {
+		t.Errorf("install.ps1 lacks AAA: %v", err)
+	}
+	if !strings.Contains(LDFlags("1.0.0", []string{"AAA", "BBB"}), "-X jumpkick.build/jk/internal/release.BuiltinKeys=AAA,BBB") ||
+		strings.Contains(LDFlags("1.0.0", nil), "BuiltinKeys") {
+		t.Errorf("LDFlags: %q", LDFlags("1.0.0", []string{"AAA", "BBB"}))
+	}
+}

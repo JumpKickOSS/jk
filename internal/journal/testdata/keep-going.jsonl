@@ -1,0 +1,18 @@
+{"job":14,"seq":1,"type":"job-started","origin":"c2","verb":"build","dir":"/contract/ws","buildNumber":1}
+{"job":14,"seq":2,"t":1,"type":"plan","weight":90,"members":[{"member":"a","name":"a","weight":30,"steps":[{"step":"compile","kind":"java:compile","stage":"compile"},{"step":"jar","kind":"java:jar","stage":"package"}]},{"member":"b","name":"b","weight":30,"steps":[{"step":"compile","kind":"java:compile","stage":"compile"},{"step":"jar","kind":"java:jar","stage":"package"}]},{"member":"c","name":"c","weight":30,"steps":[{"step":"build","kind":"go:build","stage":"compile"}]}]}
+{"job":14,"seq":3,"t":2,"type":"member-started","member":"a"}
+{"job":14,"seq":4,"t":2,"type":"member-started","member":"c"}
+{"job":14,"seq":5,"t":3,"type":"step-started","member":"a","step":"compile","kind":"java:compile"}
+{"job":14,"seq":6,"t":3,"type":"step-started","member":"c","step":"build","kind":"go:build"}
+{"job":14,"seq":7,"t":300,"type":"step-finished","member":"a","step":"compile","status":"failed","durationMs":297}
+{"job":14,"seq":8,"t":301,"type":"step-finished","member":"a","step":"jar","status":"skipped","durationMs":0}
+{"job":14,"seq":9,"t":301,"type":"member-finished","member":"a","status":"failed","durationMs":299}
+{"job":14,"seq":10,"t":302,"type":"step-finished","member":"b","step":"compile","status":"skipped","durationMs":0}
+{"job":14,"seq":11,"t":302,"type":"step-finished","member":"b","step":"jar","status":"skipped","durationMs":0}
+{"job":14,"seq":12,"t":302,"type":"member-finished","member":"b","status":"skipped","durationMs":0}
+{"job":14,"seq":13,"t":350,"type":"hold-started","needBytes":1073741824,"freeBytes":0}
+{"job":14,"seq":14,"t":650,"type":"hold-ended","heldMs":300}
+{"job":14,"seq":15,"t":800,"type":"step-finished","member":"c","step":"build","status":"succeeded","durationMs":797,"label":"3 packages"}
+{"job":14,"seq":16,"t":801,"type":"member-finished","member":"c","status":"succeeded","durationMs":799}
+{"job":14,"seq":17,"t":810,"type":"note","text":"kept going past a failure: 1 member skipped"}
+{"job":14,"seq":18,"t":811,"type":"job-finished","outcome":{"job":14,"status":"failed","buildNumber":1,"durationMs":811,"errors":0}}

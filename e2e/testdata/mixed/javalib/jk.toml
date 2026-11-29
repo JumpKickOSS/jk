@@ -1,0 +1,8 @@
+name = "javalib"
+
+[java]
+group = "com.example.mix"
+version = 25
+
+[java.test-dependencies]
+junit-jupiter = "6.1.3"

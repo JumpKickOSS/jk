@@ -1,0 +1,388 @@
+package pack
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"jumpkick.build/jk/internal/proc"
+	"jumpkick.build/jk/internal/rpc"
+	"jumpkick.build/jk/protocol"
+)
+
+// worker is one started worker: a process or an in-process Serve, after worker/hello.
+type worker struct {
+	label string
+	ep    *endpoint
+	grant *proc.Grant
+	hello protocol.WorkerHelloResult
+
+	calls atomic.Int64
+	// trimmed is when the last run before the last worker/trim ended (Unix nanoseconds): one trim
+	// per idle spell.
+	trimmed atomic.Int64
+	subs    sync.Map                              // exec token -> func(protocol.WorkerEvent)
+	growers sync.Map                              // exec token -> leaseGrower
+	off     offlineCalls                          // executions that asked for no network
+	report  atomic.Pointer[protocol.WorkerReport] // the last worker/report or trim answer
+	// retire: an idle report asked to be ended (WorkerReport.Retire); an execution clears it.
+	retire atomic.Bool
+	once   sync.Once
+	ended  func() // tells the manager the worker is gone
+	// host is the pack host that serves this pool itself (WorkerLaunch.ServedBy "host"): ep is the
+	// host's own connection, which closing or killing the worker leaves alone.
+	host *Host
+}
+
+// Slots implements proc.SlottedWorker: the executions it accepted to run at once.
+func (w *worker) Slots() int { return max(1, w.hello.Concurrency) }
+
+// Alive implements proc.PoolWorker.
+func (w *worker) Alive() bool { return w.ep != nil && w.ep.alive() }
+
+// Close implements proc.PoolWorker: worker/shutdown, then a stop, then the lease goes back.
+func (w *worker) Close() {
+	w.once.Do(func() {
+		if w.ended != nil {
+			w.ended()
+		}
+		if w.ep != nil && w.host == nil {
+			w.ep.shutdown("worker/shutdown", 2*time.Second)
+		}
+		if w.host != nil {
+			w.host.served.CompareAndSwap(w, nil)
+		}
+		if w.grant != nil {
+			w.grant.Release()
+		}
+	})
+}
+
+// kill ends the worker at once (after a cancelled or failed execution it cannot be trusted).
+func (w *worker) kill() {
+	w.once.Do(func() {
+		if w.ended != nil {
+			w.ended()
+		}
+		if w.ep != nil && w.host == nil {
+			w.ep.close()
+			<-w.ep.done
+		}
+		if w.host != nil {
+			w.host.served.CompareAndSwap(w, nil)
+		}
+		if w.grant != nil {
+			w.grant.Release()
+		}
+	})
+}
+
+// dialWorker starts spec and says worker/hello.
+func dialWorker(ctx context.Context, spec peerSpec, hello protocol.WorkerHelloParams, logf func(string, ...any)) (*worker, error) {
+	w := &worker{label: spec.label}
+	if err := w.connect(ctx, spec, hello, logf); err != nil {
+		return nil, err
+	}
+	return w, nil
+}
+
+func (w *worker) connect(ctx context.Context, spec peerSpec, hello protocol.WorkerHelloParams, logf func(string, ...any)) error {
+	mux := rpc.NewMux()
+	mux.Register(protocol.MethodWorkerEvent, rpc.Notification(func(_ context.Context, ev protocol.WorkerEvent) {
+		if f, ok := w.subs.Load(ev.Exec); ok {
+			f.(func(protocol.WorkerEvent))(ev)
+		}
+	}))
+	mux.Register("worker/report", rpc.Notification(func(_ context.Context, r protocol.WorkerReport) {
+		w.report.Store(&r)
+		w.retire.Store(r.Retire && r.Inflight == 0)
+	}))
+	mux.Register("worker/lease", rpc.Typed(func(ctx context.Context, p protocol.WorkerLeaseParams) (protocol.WorkerLeaseResult, error) {
+		g, ok := w.growers.Load(p.Exec)
+		if !ok {
+			return protocol.WorkerLeaseResult{Refused: "no execution " + p.Exec + " is running"}, nil
+		}
+		return g.(leaseGrower)(ctx, p), nil
+	}))
+	if spec.register != nil {
+		spec.register(mux)
+	}
+	ep, err := startEndpoint(spec, mux, logf)
+	if err != nil {
+		return err
+	}
+	w.ep = ep
+	w.calls.Add(1)
+	err = ep.conn.Call(ctx, "worker/hello", hello, &w.hello)
+	if err == nil && (w.hello.Concurrency < 1 || w.hello.Concurrency > hello.Concurrency) {
+		err = fmt.Errorf("accepted concurrency %d of %d offered", w.hello.Concurrency, hello.Concurrency)
+	}
+	if err == nil {
+		err = CheckContract(w.hello.Contract)
+	}
+	if err != nil {
+		ep.close()
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if errors.Is(err, rpc.ErrClosed) {
+			return fmt.Errorf("%s %s during worker/hello", spec.label, ep.gone())
+		}
+		return fmt.Errorf("%s: worker/hello: %w", spec.label, err)
+	}
+	return nil
+}
+
+// execute sends one worker/execute with a fresh exec token ("e" and the call's number on this
+// connection) and routes its worker/event notifications to onEvent.
+// grow, when not nil, answers the execution's worker/lease requests.
+func (w *worker) execute(ctx context.Context, p protocol.ExecuteParams, onEvent func(protocol.WorkerEvent), grow leaseGrower) (protocol.ExecuteResult, error) {
+	p.Exec = "e" + strconv.FormatInt(w.calls.Add(1), 10)
+	w.retire.Store(false)
+	if onEvent != nil {
+		w.subs.Store(p.Exec, onEvent)
+		defer w.subs.Delete(p.Exec)
+	}
+	if grow != nil {
+		w.growers.Store(p.Exec, grow)
+		defer w.growers.Delete(p.Exec)
+	}
+	off := &w.off
+	if w.host != nil {
+		off = &w.host.off // the host's connection carries this worker's fetch/get
+	}
+	defer off.begin(p.Exec, p.Offline)()
+	if w.host != nil {
+		// The host serves the pool: it may not idle out while it runs an execution, and one that
+		// restarted since is not this worker.
+		c, err := w.host.acquire(ctx)
+		if err != nil {
+			return protocol.ExecuteResult{}, err
+		}
+		defer w.host.release()
+		if c.endpoint != w.ep {
+			return protocol.ExecuteResult{}, &WorkerError{Worker: w.label, Action: p.Action, How: "was replaced by a restarted host"}
+		}
+	}
+	var r protocol.ExecuteResult
+	err := w.ep.conn.Call(ctx, "worker/execute", p, &r)
+	switch {
+	case err == nil:
+		if r.Exec != p.Exec {
+			return r, fmt.Errorf("%s answered execution %q with result for %q", w.label, p.Exec, r.Exec)
+		}
+		return r, nil
+	case ctx.Err() != nil:
+		return r, ctx.Err()
+	case errors.Is(err, rpc.ErrClosed):
+		return r, &WorkerError{Worker: w.label, Action: p.Action, How: w.ep.gone()}
+	default:
+		return r, fmt.Errorf("%s: worker/execute: %w", w.label, err)
+	}
+}
+
+// leaseGrower answers an execution's worker/lease: more memory for the processes it starts.
+type leaseGrower func(ctx context.Context, p protocol.WorkerLeaseParams) protocol.WorkerLeaseResult
+
+// DefaultTrimAfter is how long a warm worker sits idle before jkd asks it to give memory back
+// (worker/trim), once per idle spell (Config.TrimAfter).
+const DefaultTrimAfter = 5 * time.Second
+
+// trimIdle sends worker/trim to w when it has been idle Config.TrimAfter since a run that ended at since,
+// unless that spell was trimmed already. It does not wait for the answer.
+func (m *Manager) trimIdle(w *worker, since, now time.Time) {
+	m.trimIdleAfter(w, since, now, m.cfg.TrimAfter)
+}
+
+// trimProcess trims, without the idle wait, every idle worker of the process key names
+// ("<pack>/<process>"): a run has nothing left for it.
+func (m *Manager) trimProcess(key string) {
+	if m.cfg.TrimAfter < 0 {
+		return
+	}
+	m.pools.mu.Lock()
+	pool := m.pools.pools[key]
+	m.pools.mu.Unlock()
+	if pool == nil {
+		return
+	}
+	now := m.cfg.Clock.Now()
+	pool.EachIdle(func(w *worker, since time.Time) { m.trimIdleAfter(w, since, now, 0) })
+}
+
+// trimIdleAfter is trimIdle with the idle wait after.
+func (m *Manager) trimIdleAfter(w *worker, since, now time.Time, after time.Duration) {
+	if after < 0 || w.ep == nil || now.Sub(since) < after || !w.Alive() {
+		return
+	}
+	at := since.UnixNano()
+	if old := w.trimmed.Load(); old >= at || !w.trimmed.CompareAndSwap(old, at) {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if r, err := w.trim(ctx); err == nil {
+			m.logf("%s trimmed: %s resident", w.label, proc.FormatBytes(r.RSSBytes))
+		}
+	}()
+}
+
+// trim is worker/trim.
+func (w *worker) trim(ctx context.Context) (protocol.WorkerReport, error) {
+	var r protocol.WorkerReport
+	w.calls.Add(1)
+	err := w.ep.conn.Call(ctx, "worker/trim", nil, &r)
+	if err == nil {
+		w.report.Store(&r)
+		w.retire.Store(r.Retire && r.Inflight == 0)
+	}
+	return r, err
+}
+
+// WorkerError says a worker went away during an execution.
+type WorkerError struct {
+	Worker string
+	Action string
+	How    string
+}
+
+func (e *WorkerError) Error() string {
+	return fmt.Sprintf("%s %s while running %s", e.Worker, e.How, e.Action)
+}
+
+// workerFor takes a slot of a worker of pool for one execution: a warm one of the same identity
+// with a slot free, or a new one under a memory lease, sized for the slots it is offered
+// (offerFor).
+func (m *Manager) workerFor(ctx context.Context, h *Host, launch protocol.WorkerLaunch, toolchainHome string, size int64, onWait func(proc.Wait)) (*proc.Lease[*worker], error) {
+	linger := m.cfg.WorkerLinger
+	if launch.IdleMs > 0 {
+		linger = time.Duration(launch.IdleMs) * time.Millisecond
+	}
+	if launch.Reuse == "single" {
+		linger = -1
+	}
+	// Pools that share a process (WorkerLaunch.Process) share its pool of processes and their slots.
+	process := launch.Pool
+	if launch.Process != "" {
+		process = launch.Process
+	}
+	key := h.name + "/" + process
+	m.mu.Lock()
+	if m.closed {
+		m.mu.Unlock()
+		return nil, ErrShutDown
+	}
+	m.mu.Unlock()
+	m.pools.mu.Lock()
+	pool := m.pools.pools[key]
+	if pool == nil {
+		pool = proc.NewPool[*worker](proc.PoolConfig{Linger: linger, Clock: m.cfg.Clock})
+		m.pools.pools[key] = pool
+	}
+	m.pools.mu.Unlock()
+
+	var serve Serve
+	packDir := h.dir()
+	if h.inproc != nil {
+		serve = h.inproc.Workers[launch.Pool]
+	}
+	identity := strings.Join([]string{h.name, process, toolchainHome, packDir,
+		strings.Join(launch.Argv, "\x00"), strings.Join(envPairs(launch.Env), "\x00")}, "\x01")
+	label := "worker " + key
+	budget := m.poolBudget(h.name, launch.Pool)
+	var offered proc.Offer
+	offer := func(running int64) (proc.Offer, bool) {
+		var ok bool
+		offered, ok = offerFor(launch, size, m.cfg.Leases.SlotCap(), budget, running, m.cfg.Leases.CapacityBytes(), m.cfg.HostMemory())
+		return offered, ok
+	}
+	return pool.TakeShared(ctx, identity, size, offer, func(ctx context.Context) (*worker, error) {
+		size, slots := offered.Size, offered.Slots
+		if launch.ServedBy == "host" {
+			return m.hostServed(ctx, h, label, launch, size, slots, onWait, pool.Busy()+pool.Idle())
+		}
+		w := &worker{label: label}
+		spec := peerSpec{label: label, serve: serve, memory: size, tap: m.cfg.Tap, register: m.registryMethods(h.name, &w.off)}
+		if serve == nil {
+			g, err := m.cfg.Leases.Acquire(ctx, proc.Demand{
+				Bytes: size, Owner: label, Resident: pool.Resident(w), OnWait: onWait,
+			})
+			if err != nil {
+				return nil, fmt.Errorf("%s: memory lease: %w", label, err)
+			}
+			w.grant = g
+			vals := launchVals{pack: packDir, toolchain: toolchainHome, memoryBytes: size, platform: m.cfg.Platform}
+			spec.argv = vals.argv(launch.Argv)
+			spec.env = vals.environ(applyActivation(m.baseEnv(), m.homeActivation(ctx, launch.Toolchain, toolchainHome)), launch.Env)
+			spec.dir = packDir
+			spec.onStart = func(pid int) {
+				g.Watch(pid)
+				m.cfg.Containment.Contain(pid, proc.WorkerCap(size, m.cfg.Leases.CapacityBytes()), label)
+			}
+			spec.onLine = func(line string) { m.logf("%s: %s", label, line) }
+		}
+		err := w.connect(ctx, spec, protocol.WorkerHelloParams{
+			Contract:   protocol.ContractVersion,
+			JkdVersion: m.cfg.JkdVersion, Pool: launch.Pool, MemoryBudgetBytes: size,
+			Concurrency: slots, Offline: m.cfg.Offline, Fetch: m.cfg.Fetch != nil && m.packCache(h.name) != nil,
+		}, m.logf)
+		if err != nil {
+			if w.grant != nil {
+				w.grant.Release()
+			}
+			return nil, err
+		}
+		m.pools.live.Store(w, struct{}{})
+		w.ended = func() { m.pools.live.Delete(w) }
+		m.logf("%s started (pid %d): %d of %d slots offered at %s, %d workers of the pool up",
+			label, w.hello.PID, w.Slots(), slots, proc.FormatBytes(size), pool.Busy()+pool.Idle())
+		return w, nil
+	})
+}
+
+func envPairs(env map[string]string) []string {
+	out := make([]string, 0, len(env))
+	for _, k := range sortedKeys(env) {
+		out = append(out, k+"="+env[k])
+	}
+	return out
+}
+
+// hostServed is a worker of a pool the pack's host serves itself (WorkerLaunch.ServedBy "host"):
+// worker/hello over the host's connection. It takes no lease of its own: the host's lease follows
+// the one process's resident memory, which the pool's work is part of (a second lease would
+// count it twice), and the host's launch sizes that process for both roles.
+func (m *Manager) hostServed(ctx context.Context, h *Host, label string, launch protocol.WorkerLaunch, size int64, slots int, _ func(proc.Wait), up int) (*worker, error) {
+	c, err := h.acquire(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer h.release()
+	w := &worker{label: label, ep: c.endpoint, host: h}
+	h.served.Store(w)
+	w.calls.Add(1)
+	hello := protocol.WorkerHelloParams{Contract: protocol.ContractVersion, JkdVersion: m.cfg.JkdVersion, Pool: launch.Pool,
+		MemoryBudgetBytes: size, Concurrency: slots, Offline: m.cfg.Offline, Fetch: m.cfg.Fetch != nil && m.packCache(h.name) != nil}
+	err = c.conn.Call(ctx, "worker/hello", hello, &w.hello)
+	if err == nil && (w.hello.Concurrency < 1 || w.hello.Concurrency > slots) {
+		err = fmt.Errorf("accepted concurrency %d of %d offered", w.hello.Concurrency, slots)
+	}
+	if err == nil {
+		err = CheckContract(w.hello.Contract)
+	}
+	if err != nil {
+		h.served.CompareAndSwap(w, nil)
+		return nil, fmt.Errorf("%s: worker/hello on the host: %w", label, err)
+	}
+	m.pools.live.Store(w, struct{}{})
+	w.ended = func() { m.pools.live.Delete(w) }
+	m.logf("%s served by the pack host (pid %d): %d of %d slots offered at %s, %d workers of the pool up",
+		label, w.hello.PID, w.Slots(), slots, proc.FormatBytes(size), up)
+	return w, nil
+}

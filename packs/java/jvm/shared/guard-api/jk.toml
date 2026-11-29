@@ -1,0 +1,41 @@
+name = "jk-guards-junit"
+description = "Guard-test library: @Guard/@GuardSuite and the injected Facts, Model, Text, Output and Violations views"
+# Guard tests run inside a project's forked JUnit launcher on the project's JDK; stay on release 17
+# like jk-plugin-sdk.
+java = 17
+
+[dependencies]
+jk-host.workspace = true
+junit-jupiter-api = { group = "org.junit.jupiter", version = "6.1.3" }
+
+# ArchUnit is the user's: provided here so JkArchUnit compiles, never on jk-guards-junit's runtime classpath.
+[provided-dependencies]
+archunit = { group = "com.tngtech.archunit", version = "1.5.1" }
+
+[processor-dependencies]
+error_prone_core = { group = "com.google.errorprone", version = "2.50.0" }
+nullaway = { group = "com.uber.nullaway", version = "0.14.2" }
+
+# Nullness is enforced here: every production package is @NullMarked (JSpecify) and NullAway
+# checks it at error severity, with the same flags in every enforced module so the block is one
+# block. The pins are exact; `jk update` moves them and the lock follows.
+[javac]
+args = ["-XDcompilePolicy=simple", "--should-stop=ifError=FLOW", "-Xmaxerrs", "10000"]
+
+[javac.plugins.ErrorProne]
+options = [
+  "-XepDisableAllChecks",
+  "-Xep:RequireExplicitNullMarking:ERROR",
+  "-Xep:NullAway:ERROR",
+  "-XepOpt:NullAway:OnlyNullMarked=true",
+  "-XepOpt:NullAway:JSpecifyMode=true",
+  # A CLI command's fields are its parsed invocation: run(Invocation) assigns them and nothing
+  # reads them before it. Identical across the enforced modules so the block is one block.
+  "-XepOpt:NullAway:KnownInitializers=cc.jumpkick.model.command.CliCommand.run",
+]
+
+[test-dependencies]
+archunit = { group = "com.tngtech.archunit", version = "1.5.1" }
+assertj-core = "3.27.7"
+junit-jupiter = "6.1.3"
+junit-platform-launcher = "6.1.3"

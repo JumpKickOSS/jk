@@ -1,0 +1,133 @@
+package pipeline
+
+import (
+	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"jumpkick.build/jk/internal/creds"
+	"jumpkick.build/jk/protocol"
+)
+
+// TestRegistryFetchRateLimit covers a registry's HTTP 429 as jk's Http and HostCooldown answer
+// it: a short Retry-After is waited out and the request asked again; a 429 with no Retry-After
+// (Maven Central sends none) or a long one fails now and leaves the host alone for the cooldown,
+// so one refusal costs one request and later fetches of that host send nothing until it lapses;
+// another host is not affected.
+func TestRegistryFetchRateLimit(t *testing.T) {
+	var mu sync.Mutex
+	hits := map[string]int{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		hits[r.URL.Path]++
+		n := hits[r.URL.Path]
+		mu.Unlock()
+		switch {
+		case r.URL.Path == "/pause" && n == 1:
+			w.Header().Set("Retry-After", "2")
+			w.WriteHeader(http.StatusTooManyRequests)
+		case strings.HasPrefix(r.URL.Path, "/quota"):
+			w.WriteHeader(http.StatusTooManyRequests)
+		default:
+			_, _ = io.WriteString(w, "ok "+r.URL.Path)
+		}
+	}))
+	defer srv.Close()
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, "other")
+	}))
+	defer other.Close()
+
+	now := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
+	var slept []time.Duration
+	f := newRegistryFetch(creds.Store{Dir: filepath.Join(t.TempDir(), "creds")}, nil)
+	f.now = func() time.Time { return now }
+	f.sleep = func(_ context.Context, d time.Duration) error { slept = append(slept, d); return nil }
+	dir := t.TempDir()
+	ctx := context.Background()
+
+	// A pause of 2 s asked for: waited, then answered.
+	r, err := f.fetch(ctx, dir, protocol.FetchParams{URL: srv.URL + "/pause"})
+	if err != nil || r.Path == "" {
+		t.Fatalf("fetch after a short Retry-After: %+v %v", r, err)
+	}
+	if len(slept) != 1 || slept[0] != 2*time.Second {
+		t.Errorf("waited %v, want the 2 s the server asked for", slept)
+	}
+
+	// A quota refusal: one request, an error naming the 429, no retry.
+	_, err = f.fetch(ctx, dir, protocol.FetchParams{URL: srv.URL + "/quota/a"})
+	if err == nil || !strings.Contains(err.Error(), "HTTP 429") || !strings.Contains(err.Error(), "rate-limiting") {
+		t.Fatalf("fetch of a refusing host: %v", err)
+	}
+	// Later requests to that host send nothing while it cools down, whatever the path.
+	_, err = f.fetch(ctx, dir, protocol.FetchParams{URL: srv.URL + "/fine"})
+	if err == nil || !strings.Contains(err.Error(), "HTTP 429") {
+		t.Fatalf("fetch during the cooldown: %v, want the 429 without a request", err)
+	}
+	mu.Lock()
+	if hits["/quota/a"] != 1 || hits["/fine"] != 0 {
+		t.Errorf("requests sent: %v, want one for the refusal and none during the cooldown", hits)
+	}
+	mu.Unlock()
+	// Another host is asked as usual.
+	if _, err := f.fetch(ctx, dir, protocol.FetchParams{URL: other.URL + "/x"}); err != nil {
+		t.Fatalf("another host during the cooldown: %v", err)
+	}
+	// After the cooldown the host is asked again.
+	now = now.Add(defaultCooldown + time.Second)
+	if _, err := f.fetch(ctx, dir, protocol.FetchParams{URL: srv.URL + "/fine"}); err != nil {
+		t.Fatalf("fetch after the cooldown: %v", err)
+	}
+}
+
+// TestRegistryFetchPost covers fetch/get's POST: a query API's body is sent from the sender's
+// file with its content type, the answer is a file as for a GET, and a body that is not a file,
+// or another method, is refused without a request.
+func TestRegistryFetchPost(t *testing.T) {
+	var got string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		got = r.Method + " " + r.Header.Get("Content-Type") + " " + string(b)
+		_, _ = io.WriteString(w, `{"results":[]}`)
+	}))
+	defer srv.Close()
+	f := newRegistryFetch(creds.Store{Dir: filepath.Join(t.TempDir(), "creds")}, nil)
+	dir := t.TempDir()
+	body := filepath.Join(t.TempDir(), "q.json")
+	if err := os.WriteFile(body, []byte(`{"queries":[]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r, err := f.fetch(context.Background(), dir, protocol.FetchParams{URL: srv.URL + "/v1/querybatch", Method: "POST", BodyPath: body, ContentType: "application/json"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != `POST application/json {"queries":[]}` {
+		t.Errorf("server saw %q", got)
+	}
+	if b, _ := os.ReadFile(r.Path); string(b) != `{"results":[]}` {
+		t.Errorf("answer %q", b)
+	}
+	if _, err := os.Stat(body); err != nil {
+		t.Errorf("the sender's body file went: %v", err)
+	}
+	got = ""
+	for _, p := range []protocol.FetchParams{
+		{URL: srv.URL + "/q", Method: "POST", BodyPath: filepath.Join(dir, "absent")},
+		{URL: srv.URL + "/q", Method: "DELETE"},
+	} {
+		if _, err := f.fetch(context.Background(), dir, p); err == nil {
+			t.Errorf("fetch %+v: no error", p)
+		}
+	}
+	if got != "" {
+		t.Errorf("a refused fetch reached the server: %q", got)
+	}
+}

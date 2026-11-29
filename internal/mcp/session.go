@@ -1,0 +1,461 @@
+package mcp
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Session is one MCP client connection: the Mcp-Session-Id minted at
+// initialize, the short tag shown for it, the client's name, the revision it
+// negotiated, the elicitation modes it declared, and the project dir it is
+// bound to. Label ("claude-code 3f9a") is what a run records as its session,
+// so a supervisor can tell two agents on one project apart.
+//
+// The bind is per session: two agents on one daemon never clobber each
+// other's default dir. It is set by the bind tool, or by the first call that
+// carries dir while the session is unbound. A pinned session was opened for
+// one project (stdio `jk mcp`, or the Jk-Project header): its tools take no
+// dir.
+type Session struct {
+	id       string
+	tag      string
+	client   string
+	project  string
+	revision Revision
+	modes    ElicitModes
+	created  time.Time
+
+	mu       sync.Mutex
+	dir      string
+	lastSeen time.Time
+	calls    int
+	closed   bool
+	reqSeq   int64
+	pending  map[string]chan json.RawMessage // requests sent to the client, by id
+	onChange func()
+
+	// scope holds the session's calls in flight, for cancellation.
+	scope *scope
+}
+
+// ID is the Mcp-Session-Id.
+func (s *Session) ID() string { return s.id }
+
+// Tag is the short name Label shows: the first hex digits of the id.
+func (s *Session) Tag() string { return s.tag }
+
+// Client is the clientInfo.name initialize declared, or "".
+func (s *Session) Client() string { return s.client }
+
+// Revision is the revision initialize negotiated.
+func (s *Session) Revision() Revision { return s.revision }
+
+// Modes is the elicitation modes the client declared.
+func (s *Session) Modes() ElicitModes { return s.modes }
+
+// Pinned reports whether the session was opened for one project.
+func (s *Session) Pinned() bool { return s.project != "" }
+
+// Label is "<client> <tag>", or the bare tag when the client named itself
+// nothing.
+func (s *Session) Label() string {
+	if s.client == "" {
+		return s.tag
+	}
+	return s.client + " " + s.tag
+}
+
+// Dir is the bound project dir, or "".
+func (s *Session) Dir() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.dir
+}
+
+// Bind binds the session to dir ("" unbinds).
+func (s *Session) Bind(dir string) {
+	s.mu.Lock()
+	changed := s.dir != dir
+	s.dir = dir
+	f := s.onChange
+	s.mu.Unlock()
+	if changed && f != nil {
+		f()
+	}
+}
+
+func (s *Session) seen(now time.Time) {
+	s.mu.Lock()
+	if now.After(s.lastSeen) {
+		s.lastSeen = now
+	}
+	s.mu.Unlock()
+}
+
+func (s *Session) callStarted() {
+	s.mu.Lock()
+	s.calls++
+	s.mu.Unlock()
+}
+
+func (s *Session) callEnded() {
+	s.mu.Lock()
+	s.calls--
+	s.mu.Unlock()
+}
+
+// idle: nothing being served and quiet for quiet.
+func (s *Session) idle(now time.Time, quiet time.Duration) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.calls == 0 && now.Sub(s.lastSeen) >= quiet
+}
+
+// expect is a fresh id for a request the server sends this client, and the
+// channel its response will arrive on.
+func (s *Session) expect() (string, chan json.RawMessage, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return "", nil, errors.New("the session ended")
+	}
+	s.reqSeq++
+	id := fmt.Sprintf("jk-%s-%d", s.id, s.reqSeq)
+	ch := make(chan json.RawMessage, 1)
+	if s.pending == nil {
+		s.pending = map[string]chan json.RawMessage{}
+	}
+	s.pending[id] = ch
+	return id, ch, nil
+}
+
+// forget stops waiting for id; a response that arrives later is dropped.
+func (s *Session) forget(id string) {
+	s.mu.Lock()
+	delete(s.pending, id)
+	s.mu.Unlock()
+}
+
+// answer completes the request a client response answers; false when it
+// answers nothing pending.
+func (s *Session) answer(m *message, raw json.RawMessage) bool {
+	var id string
+	if json.Unmarshal(m.ID, &id) != nil {
+		id = string(m.ID)
+	}
+	s.mu.Lock()
+	ch, ok := s.pending[id]
+	delete(s.pending, id)
+	s.mu.Unlock()
+	if ok {
+		ch <- raw
+	}
+	return ok
+}
+
+// close fails every request still waiting on the client and cancels the
+// session's calls in flight.
+func (s *Session) close() {
+	s.failPending()
+	s.scope.cancelAll()
+}
+
+// failPending fails every request still waiting on the client, now and
+// from now on: no answer can reach a session that is gone.
+func (s *Session) failPending() {
+	s.mu.Lock()
+	s.closed = true
+	pending := s.pending
+	s.pending = nil
+	s.mu.Unlock()
+	for _, ch := range pending {
+		close(ch)
+	}
+}
+
+// StoredSession is a session as a [SessionStore] keeps it, so a session
+// outlives the daemon that opened it.
+type StoredSession struct {
+	ID       string      `json:"id"`
+	Tag      string      `json:"tag"`
+	Client   string      `json:"client,omitempty"`
+	Project  string      `json:"project,omitempty"`
+	Dir      string      `json:"dir,omitempty"`
+	Revision Revision    `json:"revision"`
+	Modes    ElicitModes `json:"elicitation"`
+	Created  int64       `json:"createdAt"`
+	LastSeen int64       `json:"lastSeenAt"`
+	// Version is the server version that stored it. A session another version
+	// stored is not answered: its client listed that version's tools, so the
+	// 404 sends it to initialize again.
+	Version string `json:"version"`
+}
+
+func (s *Session) stored(version string) StoredSession {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return StoredSession{ID: s.id, Tag: s.tag, Client: s.client, Project: s.project, Dir: s.dir,
+		Revision: s.revision, Modes: s.modes, Created: s.created.UnixMilli(), LastSeen: s.lastSeen.UnixMilli(),
+		Version: version}
+}
+
+func sessionOf(st StoredSession) *Session {
+	rev, ok := ParseRevision(string(st.Revision))
+	if !ok {
+		rev = HTTPDefault
+	}
+	tag := st.Tag
+	if tag == "" {
+		tag = st.ID
+	}
+	return &Session{id: st.ID, tag: tag, client: st.Client, project: st.Project, dir: st.Dir, revision: rev,
+		modes: st.Modes, created: time.UnixMilli(st.Created), lastSeen: time.UnixMilli(st.LastSeen), scope: newScope()}
+}
+
+// SessionStore keeps sessions beyond the server's table (the daemon's session
+// log). Optional: without one a session lives as long as the server, and a
+// full table refuses new sessions instead of unloading idle ones.
+type SessionStore interface {
+	// Save keeps the session as it now stands.
+	Save(StoredSession)
+	// Load is the stored session id.
+	Load(id string) (StoredSession, bool)
+	// Delete forgets it: the client ended it, or it expired.
+	Delete(id string)
+	// Holds reports whether id is stored, so a new session must not take it.
+	Holds(id string) bool
+}
+
+// SessionCounts is how close the session table is to its bound.
+type SessionCounts struct {
+	Max    int `json:"max"`
+	Loaded int `json:"loaded"`
+	Active int `json:"active"`
+}
+
+// errFull refuses a new session: every loaded session is active.
+type errFull struct {
+	max        int
+	retryAfter time.Duration
+}
+
+func (e *errFull) Error() string {
+	return fmt.Sprintf("jk daemon is at its MCP session limit: all %d sessions are active. Close idle agents, or raise [mcp] max-sessions and restart the daemon", e.max)
+}
+
+const (
+	idHexDigits  = 32
+	tagHexDigits = 4
+	// quietFor is how long a session with nothing being served must be quiet
+	// before it may be unloaded.
+	quietFor = 30 * time.Second
+)
+
+// sessions is the loaded sessions, keyed by id.
+type sessions struct {
+	mu      sync.Mutex
+	live    map[string]*Session
+	order   []string // least recently used first
+	max     int
+	expiry  time.Duration
+	store   SessionStore
+	version string
+	now     func() time.Time
+}
+
+func (t *sessions) touch(id string) {
+	for i, x := range t.order {
+		if x == id {
+			t.order = append(t.order[:i], t.order[i+1:]...)
+			break
+		}
+	}
+	t.order = append(t.order, id)
+}
+
+func (t *sessions) drop(id string) {
+	delete(t.live, id)
+	for i, x := range t.order {
+		if x == id {
+			t.order = append(t.order[:i], t.order[i+1:]...)
+			break
+		}
+	}
+}
+
+// open mints a session for a client that sent initialize.
+func (t *sessions) open(client, project string, rev Revision, modes ElicitModes) (*Session, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	now := t.now()
+	if !t.makeRoom(now) {
+		return nil, &errFull{max: t.max, retryAfter: t.retryAfter(now)}
+	}
+	for range 8 {
+		b := make([]byte, idHexDigits/2)
+		if _, err := rand.Read(b); err != nil {
+			return nil, err
+		}
+		id := hex.EncodeToString(b)
+		if _, taken := t.live[id]; taken || t.store != nil && t.store.Holds(id) {
+			continue
+		}
+		s := &Session{id: id, client: strings.TrimSpace(client), project: project, dir: project, revision: rev,
+			modes: modes, created: now, lastSeen: now, scope: newScope()}
+		for digits := tagHexDigits; digits <= idHexDigits; digits++ {
+			s.tag = id[:digits]
+			if !t.labelTaken(s.Label()) {
+				break
+			}
+		}
+		t.live[id] = s
+		t.touch(id)
+		t.persist(s)
+		return s, nil
+	}
+	return nil, errors.New("could not mint an MCP session id no session holds")
+}
+
+func (t *sessions) labelTaken(label string) bool {
+	for _, s := range t.live {
+		if s.Label() == label {
+			return true
+		}
+	}
+	return false
+}
+
+// persist stores s now and whenever its bind changes.
+func (t *sessions) persist(s *Session) {
+	if t.store == nil {
+		return
+	}
+	store, version := t.store, t.version
+	s.mu.Lock()
+	s.onChange = func() { store.Save(s.stored(version)) }
+	s.mu.Unlock()
+	store.Save(s.stored(version))
+}
+
+// find is the session behind id: a loaded one, else a stored one (loaded
+// now), else nil. An expired session is ended and not found.
+func (t *sessions) find(id string) *Session {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return nil
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	now := t.now()
+	s := t.live[id]
+	if s == nil && t.store != nil {
+		st, ok := t.store.Load(id)
+		if !ok || st.Version != t.version {
+			return nil
+		}
+		s = sessionOf(st)
+		t.makeRoom(now) // a returning session is never refused
+		t.live[id] = s
+		t.persist(s)
+	}
+	if s == nil {
+		return nil
+	}
+	if t.expiry > 0 && s.idle(now, t.expiry) {
+		t.endLocked(id)
+		return nil
+	}
+	s.seen(now)
+	t.touch(id)
+	return s
+}
+
+// close ends a session: DELETE /mcp, or its client is gone.
+func (t *sessions) close(id string) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.endLocked(strings.TrimSpace(id))
+}
+
+func (t *sessions) endLocked(id string) bool {
+	s := t.live[id]
+	stored := t.store != nil && t.store.Holds(id)
+	if s == nil && !stored {
+		return false
+	}
+	if s != nil {
+		t.drop(id)
+		s.close()
+	}
+	if t.store != nil {
+		t.store.Delete(id)
+	}
+	return true
+}
+
+// makeRoom unloads least recently used idle stored sessions until one more
+// fits; false when the table is still full. Without a store nothing can be
+// unloaded and come back, so nothing is.
+func (t *sessions) makeRoom(now time.Time) bool {
+	for len(t.live) >= t.max {
+		if t.store == nil {
+			return false
+		}
+		victim := ""
+		for _, id := range t.order {
+			if t.live[id].idle(now, quietFor) {
+				victim = id
+				break
+			}
+		}
+		if victim == "" {
+			return false
+		}
+		s := t.live[victim]
+		t.store.Save(s.stored(t.version))
+		t.drop(victim)
+	}
+	return true
+}
+
+func (t *sessions) retryAfter(now time.Time) time.Duration {
+	soonest := quietFor
+	for _, s := range t.live {
+		s.mu.Lock()
+		if s.calls == 0 {
+			soonest = min(soonest, s.lastSeen.Add(quietFor).Sub(now))
+		}
+		s.mu.Unlock()
+	}
+	return max(time.Second, soonest)
+}
+
+func (t *sessions) counts() SessionCounts {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	now := t.now()
+	c := SessionCounts{Max: t.max, Loaded: len(t.live)}
+	for _, s := range t.live {
+		if !s.idle(now, quietFor) {
+			c.Active++
+		}
+	}
+	return c
+}
+
+func (t *sessions) closeAll() {
+	t.mu.Lock()
+	all := t.live
+	t.live = map[string]*Session{}
+	t.order = nil
+	t.mu.Unlock()
+	for _, s := range all {
+		s.close()
+	}
+}

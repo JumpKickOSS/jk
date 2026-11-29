@@ -1,0 +1,99 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://jumpkick.build/protocol/envelope.schema.json",
+  "title": "JSON-RPC 2.0 envelope",
+  "description": "Every line on every jk connection is one of these: a request, a notification or a response. One JSON object per line, no batches.",
+  "oneOf": [
+    { "$ref": "#/$defs/Request" },
+    { "$ref": "#/$defs/Notification" },
+    { "$ref": "#/$defs/Response" }
+  ],
+  "$defs": {
+    "Id": {
+      "description": "A request id: a string or an integer. jk peers send integers from a per-connection counter and echo whatever they receive.",
+      "type": ["string", "integer"]
+    },
+    "Method": {
+      "description": "family/verb in lowerCamel (job/submit, worker/execute), or a bare connection-level verb (hello, ping). Methods starting $/ belong to the runtime.",
+      "type": "string",
+      "pattern": "^(\\$/)?[a-z][A-Za-z0-9]*(/[a-z][A-Za-z0-9]*)*$"
+    },
+    "Request": {
+      "type": "object",
+      "properties": {
+        "jsonrpc": { "const": "2.0" },
+        "id": { "$ref": "#/$defs/Id" },
+        "method": { "$ref": "#/$defs/Method" },
+        "params": { "type": ["object", "array"] }
+      },
+      "required": ["jsonrpc", "id", "method"],
+      "additionalProperties": false
+    },
+    "Notification": {
+      "type": "object",
+      "properties": {
+        "jsonrpc": { "const": "2.0" },
+        "method": { "$ref": "#/$defs/Method" },
+        "params": { "type": ["object", "array"] }
+      },
+      "required": ["jsonrpc", "method"],
+      "additionalProperties": false
+    },
+    "Response": {
+      "type": "object",
+      "properties": {
+        "jsonrpc": { "const": "2.0" },
+        "id": { "description": "The request's id; null only when the request could not be read.", "oneOf": [{ "$ref": "#/$defs/Id" }, { "type": "null" }] },
+        "result": {},
+        "error": { "$ref": "#/$defs/Error" }
+      },
+      "required": ["jsonrpc", "id"],
+      "oneOf": [
+        { "required": ["result"], "not": { "required": ["error"] } },
+        { "required": ["error"], "not": { "required": ["result"] } }
+      ],
+      "additionalProperties": false
+    },
+    "Error": {
+      "type": "object",
+      "properties": {
+        "code": { "$ref": "#/$defs/ErrorCode" },
+        "message": { "type": "string" },
+        "data": { "type": "object", "description": "Details, by code: version-skew carries daemonVersion; already-running carries job and buildNumber; memory-budget carries needBytes and budgetBytes; disk carries path and freeBytes." }
+      },
+      "required": ["code", "message"],
+      "additionalProperties": false
+    },
+    "ErrorCode": {
+      "description": "JSON-RPC standard codes, LSP's RequestCancelled, and the jk range (-32000..-32099). A peer treats an unknown code in the jk range as request-failed.",
+      "type": "integer",
+      "oneOf": [
+        { "const": -32700, "title": "parse-error" },
+        { "const": -32600, "title": "invalid-request" },
+        { "const": -32601, "title": "method-not-found" },
+        { "const": -32602, "title": "invalid-params" },
+        { "const": -32603, "title": "internal-error" },
+        { "const": -32800, "title": "request-cancelled" },
+        { "const": -32000, "title": "request-failed" },
+        { "const": -32001, "title": "version-skew" },
+        { "const": -32002, "title": "shutting-down" },
+        { "const": -32003, "title": "deadline" },
+        { "const": -32004, "title": "queue-wait" },
+        { "const": -32005, "title": "memory-budget" },
+        { "const": -32006, "title": "disk" },
+        { "const": -32007, "title": "already-running" },
+        { "const": -32008, "title": "auth" },
+        { "const": -32009, "title": "unknown-job" },
+        { "const": -32010, "title": "unsupported" },
+        { "minimum": -32099, "maximum": -32011, "title": "jk-reserved" }
+      ]
+    },
+    "CancelParams": {
+      "description": "$/cancel (notification, either direction): stop the request with this id. The handler's context is cancelled; it answers request-cancelled or not at all.",
+      "type": "object",
+      "properties": { "id": { "$ref": "#/$defs/Id" } },
+      "required": ["id"],
+      "additionalProperties": false
+    }
+  }
+}

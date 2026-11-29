@@ -1,0 +1,162 @@
+{
+  "workspace": "/contract/ws",
+  "dir": "/contract/ws",
+  "buildNumber": 1,
+  "job": 7,
+  "origin": "c1",
+  "verb": "build",
+  "trigger": "cli",
+  "version": "9.9.9",
+  "commit": "abc1234",
+  "shape": "default",
+  "state": "finished",
+  "status": "failed",
+  "exitCode": 4,
+  "errors": 1,
+  "warnings": 1,
+  "begunAt": 1767225600000,
+  "startedAt": 1767225600100,
+  "finishedAt": 1767225602710,
+  "durationMs": 2610,
+  "queuedMs": 100,
+  "heldMs": 1000,
+  "etaMs": 4200,
+  "request": {
+    "workers": 2,
+    "tests": {
+      "failures": "fail"
+    }
+  },
+  "phases": [
+    {
+      "phase": "lock",
+      "status": "finished",
+      "label": "lock up to date",
+      "startMs": 2,
+      "endMs": 2
+    }
+  ],
+  "members": [
+    {
+      "member": "lib",
+      "name": "lib",
+      "packs": [
+        "java"
+      ],
+      "status": "succeeded",
+      "startMs": 10,
+      "durationMs": 631,
+      "steps": [
+        {
+          "step": "compile",
+          "kind": "java:compile",
+          "stage": "compile",
+          "label": "12 files",
+          "status": "succeeded",
+          "startMs": 11,
+          "endMs": 640,
+          "durationMs": 629,
+          "predictedMs": 700,
+          "rung": "history"
+        }
+      ]
+    },
+    {
+      "member": "app",
+      "name": "app",
+      "packs": [
+        "java",
+        "go"
+      ],
+      "status": "failed",
+      "startMs": 641,
+      "durationMs": 1880,
+      "steps": [
+        {
+          "step": "compile",
+          "kind": "java:compile",
+          "stage": "compile",
+          "status": "cached",
+          "cacheHit": true,
+          "startMs": 641,
+          "endMs": 642,
+          "durationMs": 1
+        },
+        {
+          "step": "gen",
+          "kind": "go:build",
+          "stage": "compile",
+          "status": "succeeded",
+          "startMs": 642,
+          "endMs": 900,
+          "durationMs": 258
+        },
+        {
+          "step": "test",
+          "kind": "java:test",
+          "stage": "test",
+          "status": "failed",
+          "startMs": 901,
+          "endMs": 2520,
+          "durationMs": 1619,
+          "waitMs": 1000,
+          "holdMs": 1000,
+          "waiting": "memory lease",
+          "tests": true
+        }
+      ]
+    }
+  ],
+  "diagnostics": [
+    {
+      "member": "lib",
+      "step": "compile",
+      "diagnostic": {
+        "severity": "warning",
+        "message": "[deprecation] Thread.stop() has been deprecated",
+        "code": "compile",
+        "key": "compiler.warn.has.been.deprecated",
+        "location": {
+          "file": "lib/src/main/java/lib/Util.java",
+          "line": 12,
+          "col": 9
+        }
+      }
+    },
+    {
+      "member": "app",
+      "step": "test",
+      "diagnostic": {
+        "severity": "error",
+        "message": "expected 4 but was 5",
+        "code": "test-failure",
+        "location": {
+          "file": "app/src/test/java/app/MainTest.java",
+          "line": 20
+        },
+        "test": {
+          "container": [
+            "app.MainTest"
+          ],
+          "case": "fails()"
+        },
+        "exception": "org.opentest4j.AssertionFailedError",
+        "stack": "at app.MainTest.fails(MainTest.java:20)",
+        "textId": 1
+      }
+    }
+  ],
+  "tests": {
+    "total": 3,
+    "passed": 2,
+    "failed": 1,
+    "containers": 1,
+    "durationMs": 12
+  },
+  "notes": [
+    "1 test failed in app; see target/jk-results.md"
+  ],
+  "events": 29,
+  "lastSeq": 29,
+  "outputLines": 1
+}

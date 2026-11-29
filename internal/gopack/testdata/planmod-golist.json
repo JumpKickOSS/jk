@@ -1,0 +1,337 @@
+{
+	"Dir": "$MOD/internal/strs",
+	"ImportPath": "example.com/plan/internal/strs",
+	"Name": "strs",
+	"Doc": "",
+	"Export": "",
+	"Standard": false,
+	"ForTest": "",
+	"Module": {
+		"Path": "example.com/plan",
+		"Version": "",
+		"Main": true,
+		"Dir": "$MOD",
+		"GoMod": "$MOD/go.mod",
+		"GoVersion": "1.25",
+		"Replace": null
+	},
+	"Match": [
+		"./..."
+	],
+	"DepOnly": false,
+	"Incomplete": false,
+	"Error": null,
+	"DepsErrors": null,
+	"Deps": null,
+	"Imports": [
+		"strings"
+	],
+	"ImportMap": null,
+	"GoFiles": [
+		"strs.go"
+	],
+	"CgoFiles": null,
+	"CFiles": null,
+	"CXXFiles": null,
+	"MFiles": null,
+	"HFiles": null,
+	"FFiles": null,
+	"SFiles": null,
+	"SwigFiles": null,
+	"SwigCXXFiles": null,
+	"SysoFiles": null,
+	"IgnoredGoFiles": null,
+	"EmbedFiles": null,
+	"TestGoFiles": null,
+	"TestEmbedFiles": null,
+	"XTestGoFiles": null,
+	"XTestEmbedFiles": null,
+	"CompiledGoFiles": null
+}
+{
+	"Dir": "$MOD/lib",
+	"ImportPath": "example.com/plan/lib",
+	"Name": "lib",
+	"Doc": "Package lib greets.",
+	"Export": "",
+	"Standard": false,
+	"ForTest": "",
+	"Module": {
+		"Path": "example.com/plan",
+		"Version": "",
+		"Main": true,
+		"Dir": "$MOD",
+		"GoMod": "$MOD/go.mod",
+		"GoVersion": "1.25",
+		"Replace": null
+	},
+	"Match": [
+		"./..."
+	],
+	"DepOnly": false,
+	"Incomplete": false,
+	"Error": null,
+	"DepsErrors": null,
+	"Deps": [
+		"example.com/plan/internal/strs"
+	],
+	"Imports": [
+		"embed",
+		"example.com/plan/internal/strs"
+	],
+	"ImportMap": null,
+	"GoFiles": [
+		"lib.go"
+	],
+	"CgoFiles": null,
+	"CFiles": null,
+	"CXXFiles": null,
+	"MFiles": null,
+	"HFiles": null,
+	"FFiles": null,
+	"SFiles": null,
+	"SwigFiles": null,
+	"SwigCXXFiles": null,
+	"SysoFiles": null,
+	"IgnoredGoFiles": null,
+	"EmbedFiles": [
+		"greeting.txt"
+	],
+	"TestGoFiles": [
+		"lib_test.go"
+	],
+	"TestEmbedFiles": null,
+	"XTestGoFiles": [
+		"x_test.go"
+	],
+	"XTestEmbedFiles": null,
+	"CompiledGoFiles": null
+}
+{
+	"Dir": "$MOD/cmd/app",
+	"ImportPath": "example.com/plan/cmd/app",
+	"Name": "main",
+	"Doc": "",
+	"Export": "",
+	"Standard": false,
+	"ForTest": "",
+	"Module": {
+		"Path": "example.com/plan",
+		"Version": "",
+		"Main": true,
+		"Dir": "$MOD",
+		"GoMod": "$MOD/go.mod",
+		"GoVersion": "1.25",
+		"Replace": null
+	},
+	"Match": [
+		"./..."
+	],
+	"DepOnly": false,
+	"Incomplete": false,
+	"Error": null,
+	"DepsErrors": null,
+	"Deps": [
+		"example.com/plan/internal/strs",
+		"example.com/plan/lib"
+	],
+	"Imports": [
+		"example.com/plan/lib",
+		"fmt"
+	],
+	"ImportMap": null,
+	"GoFiles": [
+		"main.go"
+	],
+	"CgoFiles": null,
+	"CFiles": null,
+	"CXXFiles": null,
+	"MFiles": null,
+	"HFiles": null,
+	"FFiles": null,
+	"SFiles": null,
+	"SwigFiles": null,
+	"SwigCXXFiles": null,
+	"SysoFiles": null,
+	"IgnoredGoFiles": null,
+	"EmbedFiles": null,
+	"TestGoFiles": null,
+	"TestEmbedFiles": null,
+	"XTestGoFiles": null,
+	"XTestEmbedFiles": null,
+	"CompiledGoFiles": null
+}
+{
+	"Dir": "$MOD/lib",
+	"ImportPath": "example.com/plan/lib [example.com/plan/lib.test]",
+	"Name": "lib",
+	"Doc": "Package lib greets.",
+	"Export": "",
+	"Standard": false,
+	"ForTest": "example.com/plan/lib",
+	"Module": {
+		"Path": "example.com/plan",
+		"Version": "",
+		"Main": true,
+		"Dir": "$MOD",
+		"GoMod": "$MOD/go.mod",
+		"GoVersion": "1.25",
+		"Replace": null
+	},
+	"Match": [
+		"./..."
+	],
+	"DepOnly": false,
+	"Incomplete": false,
+	"Error": null,
+	"DepsErrors": null,
+	"Deps": [
+		"example.com/plan/internal/strs"
+	],
+	"Imports": [
+		"os",
+		"testing",
+		"embed",
+		"example.com/plan/internal/strs"
+	],
+	"ImportMap": null,
+	"GoFiles": [
+		"lib.go",
+		"lib_test.go"
+	],
+	"CgoFiles": null,
+	"CFiles": null,
+	"CXXFiles": null,
+	"MFiles": null,
+	"HFiles": null,
+	"FFiles": null,
+	"SFiles": null,
+	"SwigFiles": null,
+	"SwigCXXFiles": null,
+	"SysoFiles": null,
+	"IgnoredGoFiles": null,
+	"EmbedFiles": [
+		"greeting.txt"
+	],
+	"TestGoFiles": [
+		"lib_test.go"
+	],
+	"TestEmbedFiles": null,
+	"XTestGoFiles": [
+		"x_test.go"
+	],
+	"XTestEmbedFiles": null,
+	"CompiledGoFiles": null
+}
+{
+	"Dir": "$MOD/lib",
+	"ImportPath": "example.com/plan/lib_test [example.com/plan/lib.test]",
+	"Name": "lib_test",
+	"Doc": "",
+	"Export": "",
+	"Standard": false,
+	"ForTest": "example.com/plan/lib",
+	"Module": {
+		"Path": "example.com/plan",
+		"Version": "",
+		"Main": true,
+		"Dir": "$MOD",
+		"GoMod": "$MOD/go.mod",
+		"GoVersion": "1.25",
+		"Replace": null
+	},
+	"Match": null,
+	"DepOnly": false,
+	"Incomplete": false,
+	"Error": null,
+	"DepsErrors": null,
+	"Deps": [
+		"example.com/plan/internal/strs",
+		"example.com/plan/lib [example.com/plan/lib.test]"
+	],
+	"Imports": [
+		"example.com/plan/lib [example.com/plan/lib.test]",
+		"testing"
+	],
+	"ImportMap": {
+		"example.com/plan/lib": "example.com/plan/lib [example.com/plan/lib.test]"
+	},
+	"GoFiles": [
+		"x_test.go"
+	],
+	"CgoFiles": null,
+	"CFiles": null,
+	"CXXFiles": null,
+	"MFiles": null,
+	"HFiles": null,
+	"FFiles": null,
+	"SFiles": null,
+	"SwigFiles": null,
+	"SwigCXXFiles": null,
+	"SysoFiles": null,
+	"IgnoredGoFiles": null,
+	"EmbedFiles": null,
+	"TestGoFiles": null,
+	"TestEmbedFiles": null,
+	"XTestGoFiles": null,
+	"XTestEmbedFiles": null,
+	"CompiledGoFiles": null
+}
+{
+	"Dir": "$MOD/lib",
+	"ImportPath": "example.com/plan/lib.test",
+	"Name": "main",
+	"Doc": "",
+	"Export": "",
+	"Standard": false,
+	"ForTest": "",
+	"Module": {
+		"Path": "example.com/plan",
+		"Version": "",
+		"Main": true,
+		"Dir": "$MOD",
+		"GoMod": "$MOD/go.mod",
+		"GoVersion": "1.25",
+		"Replace": null
+	},
+	"Match": null,
+	"DepOnly": false,
+	"Incomplete": false,
+	"Error": null,
+	"DepsErrors": null,
+	"Deps": [
+		"example.com/plan/internal/strs",
+		"example.com/plan/lib [example.com/plan/lib.test]",
+		"example.com/plan/lib_test [example.com/plan/lib.test]"
+	],
+	"Imports": [
+		"example.com/plan/lib [example.com/plan/lib.test]",
+		"example.com/plan/lib_test [example.com/plan/lib.test]",
+		"os",
+		"reflect",
+		"testing",
+		"testing/internal/testdeps"
+	],
+	"ImportMap": {
+		"example.com/plan/lib": "example.com/plan/lib [example.com/plan/lib.test]",
+		"example.com/plan/lib_test": "example.com/plan/lib_test [example.com/plan/lib.test]"
+	},
+	"GoFiles": null,
+	"CgoFiles": null,
+	"CFiles": null,
+	"CXXFiles": null,
+	"MFiles": null,
+	"HFiles": null,
+	"FFiles": null,
+	"SFiles": null,
+	"SwigFiles": null,
+	"SwigCXXFiles": null,
+	"SysoFiles": null,
+	"IgnoredGoFiles": null,
+	"EmbedFiles": null,
+	"TestGoFiles": null,
+	"TestEmbedFiles": null,
+	"XTestGoFiles": null,
+	"XTestEmbedFiles": null,
+	"CompiledGoFiles": null
+}

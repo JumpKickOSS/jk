@@ -1,0 +1,396 @@
+package graphsvc
+
+import (
+	"crypto/sha256"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"jumpkick.build/jk/internal/graph"
+	"jumpkick.build/jk/protocol"
+	"jumpkick.build/jk/protocol/graphwire"
+)
+
+// exactJob is one member's exact pass: every tracked file of the member, asked of each exact
+// pack.
+type exactJob struct {
+	dir   string
+	packs []string
+	files []string
+	// env is, per pack, the environment its pass runs in, and key that environment's identity.
+	env map[string]map[string]string
+	key map[string]string
+}
+
+// packResult is one pack's answer to an exact job.
+type packResult struct {
+	pack  string
+	frags []*graph.Fragment
+	diags []protocol.Diagnostic
+	err   error
+	// kept are files covered by fragments byte-identical to ones the last pass applied (not
+	// decoded again: their facts are in the linker already); seen the raw digests of every
+	// fragment of this answer with the files each covers.
+	kept map[string]bool
+	seen map[[32]byte][]string
+}
+
+// decodeNew decodes r's fragments except those byte-identical to a fragment of the member's last
+// answer from pack whose files all still hold that answer's facts for their current content: a
+// pass after a small edit returns mostly the same fragments, and decoding them is most of the
+// cost of applying it. Caller does not hold st.mu.
+func (st *wsState) decodeNew(dir, pack string, r protocol.ExtractResult, pr *packResult) error {
+	sums := make([][32]byte, len(r.Fragments))
+	for i, raw := range r.Fragments {
+		sums[i] = sha256.Sum256(raw)
+	}
+	return st.takeNew(dir, pack, sums, pr, func(i int) (*graph.Fragment, error) { return graphwire.Decode(r.Fragments[i]) })
+}
+
+// takeTyped is decodeNew for fragments a pack in this process handed over typed: each is
+// identified by the digest of its binary form (fragments are canonical), so an unchanged one is
+// recognised without relinking it. Caller does not hold st.mu.
+func (st *wsState) takeTyped(dir, pack string, frags []*graph.Fragment, pr *packResult) error {
+	sums := make([][32]byte, len(frags))
+	for i, f := range frags {
+		b, err := f.MarshalBinary()
+		if err != nil {
+			return fmt.Errorf("fragment %d: %w", i, err)
+		}
+		sums[i] = sha256.Sum256(b)
+	}
+	return st.takeNew(dir, pack, sums, pr, func(i int) (*graph.Fragment, error) { return frags[i], nil })
+}
+
+// takeNew keeps in pr the fragments (got by index) whose digest is not one of the member's last
+// answer from pack still current for every file it covers; the others' files are marked kept.
+func (st *wsState) takeNew(dir, pack string, sums [][32]byte, pr *packResult, get func(i int) (*graph.Fragment, error)) error {
+	st.mu.Lock()
+	prev := st.rawSeen[dir+"\x00"+pack]
+	reuse := make([]bool, len(sums))
+	for i, h := range sums {
+		paths, ok := prev[h]
+		if !ok {
+			continue
+		}
+		reuse[i] = true
+		for _, p := range paths {
+			rec := st.files[p]
+			k := -1
+			if rec != nil {
+				k = slices.IndexFunc(rec.Exact, func(r fragRef) bool { return r.Pack == pack })
+			}
+			if k < 0 || rec.Exact[k].Digest != rec.Digest {
+				reuse[i] = false
+				break
+			}
+		}
+	}
+	st.mu.Unlock()
+	pr.kept, pr.seen = map[string]bool{}, map[[32]byte][]string{}
+	for i := range sums {
+		if reuse[i] {
+			for _, p := range prev[sums[i]] {
+				pr.kept[p] = true
+			}
+			pr.seen[sums[i]] = prev[sums[i]]
+			continue
+		}
+		f, err := get(i)
+		if err != nil {
+			return fmt.Errorf("fragment %d: %w", i, err)
+		}
+		pr.frags = append(pr.frags, f)
+		paths := make([]string, 0, len(f.Files))
+		for _, file := range f.Files {
+			paths = append(paths, file.Path)
+		}
+		pr.seen[sums[i]] = paths
+	}
+	return nil
+}
+
+// kick starts the exact worker when a member is pending and none runs. Caller holds st.mu.
+func (st *wsState) kick() {
+	if st.working || st.ws.Extract == nil {
+		return
+	}
+	pending := false
+	for _, m := range st.members {
+		pending = pending || m.Pending
+	}
+	if !pending {
+		return
+	}
+	st.working = true
+	st.idle = make(chan struct{})
+	if !st.svc.goBackground(st.exactLoop) {
+		st.stopWorking()
+	}
+}
+
+// stopWorking marks the worker idle. Caller holds st.mu.
+func (st *wsState) stopWorking() {
+	st.working = false
+	clear(st.running)
+	clear(st.started)
+	close(st.idle)
+}
+
+// exactLoop runs pending members' exact passes until none is pending.
+func (st *wsState) exactLoop() {
+	ctx := st.svc.ctx
+	for {
+		st.mu.Lock()
+		jobs := st.takePending()
+		w := st.ws
+		if len(jobs) == 0 || ctx.Err() != nil {
+			st.stopWorking()
+			st.mu.Unlock()
+			return
+		}
+		st.mu.Unlock()
+		for _, j := range jobs {
+			// The Go pack type-checks in this process: a smaller heap goal while it does.
+			restoreGC := lowGC(exactGOGC)
+			start := time.Now()
+			st.mu.Lock()
+			st.started[j.dir] = start
+			st.mu.Unlock()
+			res := make([]packResult, 0, len(j.packs))
+			var inPack, decoding time.Duration
+			for _, pack := range j.packs {
+				pr := packResult{pack: pack}
+				if len(j.files) > 0 {
+					params := protocol.ExtractParams{Tier: "exact", Member: j.dir, Files: j.files, Env: j.env[pack]}
+					t0 := time.Now()
+					typed := false
+					if w.ExtractFragments != nil {
+						var frags []*graph.Fragment
+						var diags []protocol.Diagnostic
+						frags, diags, typed, pr.err = w.ExtractFragments(ctx, pack, params)
+						t1 := time.Now()
+						if typed && pr.err == nil {
+							pr.diags = diags
+							pr.err = st.takeTyped(j.dir, pack, frags, &pr)
+						}
+						if typed {
+							inPack, decoding = inPack+t1.Sub(t0), decoding+time.Since(t1)
+						}
+					}
+					if !typed {
+						var r protocol.ExtractResult
+						r, pr.err = w.Extract(ctx, pack, params)
+						t1 := time.Now()
+						if pr.err == nil {
+							pr.diags = r.Diagnostics
+							pr.err = st.decodeNew(j.dir, pack, r, &pr)
+						}
+						inPack, decoding = inPack+t1.Sub(t0), decoding+time.Since(t1)
+					}
+				}
+				res = append(res, pr)
+			}
+			st.mu.Lock()
+			if ctx.Err() != nil {
+				st.stopWorking()
+				st.mu.Unlock()
+				restoreGC()
+				return
+			}
+			t2 := time.Now()
+			st.applyExact(j, res, time.Since(start))
+			if m := st.members[j.dir]; m != nil && m.Err == "" {
+				st.svc.log.Info("graph: exact pass", "root", st.root, "member", j.dir, "files", len(j.files), "diagnostics", m.Diagnostics,
+					"wall", time.Since(start), "pack", inPack, "take", decoding, "apply", time.Since(t2))
+			}
+			st.mu.Unlock()
+			restoreGC()
+			// The pack's type-checking (in this process for the Go pack) left its garbage
+			// behind: give it back to the operating system shortly.
+			st.svc.freeMemory(false)
+		}
+	}
+}
+
+// takePending turns every pending member into a job. Caller holds st.mu.
+func (st *wsState) takePending() []exactJob {
+	var jobs []exactJob
+	byMember := map[string][]string{}
+	for p := range st.files {
+		d := memberOf(st.ws.Members, p)
+		if m := st.members[d]; m != nil && m.Pending {
+			byMember[d] = append(byMember[d], p)
+		}
+	}
+	for d, m := range st.members {
+		if !m.Pending {
+			continue
+		}
+		files := byMember[d]
+		slices.Sort(files)
+		j := exactJob{dir: d, packs: slices.Clone(m.Packs), files: files, env: map[string]map[string]string{}, key: map[string]string{}}
+		for _, pack := range j.packs {
+			j.env[pack], j.key[pack] = st.passEnv(pack)
+		}
+		jobs = append(jobs, j)
+		m.Pending = false
+		st.running[d] = true
+	}
+	slices.SortFunc(jobs, func(a, b exactJob) int { return strings.Compare(a.dir, b.dir) })
+	return jobs
+}
+
+// applyExact lays one member's exact answer into the linker, file by file: a file's part
+// replaces its previous exact facts from that pack when it was read from the file's current
+// content; a file the answer does not cover loses that pack's facts. A pack that failed keeps
+// its previous facts. Caller holds st.mu.
+func (st *wsState) applyExact(j exactJob, res []packResult, wall time.Duration) {
+	delete(st.running, j.dir)
+	delete(st.started, j.dir)
+	m := st.members[j.dir]
+	if m == nil {
+		return // no longer a member with an exact tier
+	}
+	if !slices.ContainsFunc(res, func(pr packResult) bool { return st.current(j, pr.pack) }) {
+		return // every answer is for an environment no longer asked for; the member is pending
+	}
+	if st.passes[j.dir] == 0 {
+		m.FirstWall = wall
+	} else {
+		m.LaterWall = wall
+	}
+	st.passes[j.dir]++
+	st.ensureLinker()
+	var errs []string
+	diags, first := 0, ""
+	changed := false
+	for _, pr := range res {
+		if !st.current(j, pr.pack) {
+			// An asker in another environment came meanwhile (syncEnv dropped these facts' kind
+			// and queued a pass in its environment): these facts are not for it.
+			continue
+		}
+		if pr.err != nil {
+			errs = append(errs, pr.pack+": "+pr.err.Error())
+			if !st.hasExact(st.ws, j.dir, pr.pack) {
+				// Nothing kept from an earlier pass: the member's state from this pack (no facts,
+				// this failure) is this environment's.
+				setEnvKey(m, pr.pack, j.key[pr.pack])
+			}
+			continue
+		}
+		setEnvKey(m, pr.pack, j.key[pr.pack])
+		for _, d := range pr.diags {
+			if d.Severity == protocol.SeverityError || d.Severity == protocol.SeverityWarning {
+				if diags == 0 {
+					first = d.Message
+					if d.Location != nil {
+						first = d.Location.File + ": " + first
+					}
+				}
+				diags++
+			}
+		}
+		// A file the checker reported a problem in was not read whole: facts it could not bind
+		// are missing, so its exact facts count as partial.
+		problem := map[string]bool{}
+		for _, d := range pr.diags {
+			if d.Location != nil && (d.Severity == protocol.SeverityError || d.Severity == protocol.SeverityWarning) {
+				problem[d.Location.File] = true
+			}
+		}
+		parts := map[string]*graph.Fragment{}
+		for _, f := range pr.frags {
+			for _, part := range f.SplitByFile() {
+				if p := part.Files[0].Path; parts[p] == nil {
+					parts[p] = part
+				}
+			}
+		}
+		st.rawSeen[j.dir+"\x00"+pr.pack] = pr.seen
+		for _, p := range j.files {
+			rec := st.files[p]
+			if rec == nil {
+				continue // deleted during the pass
+			}
+			idx := slices.IndexFunc(rec.Exact, func(r fragRef) bool { return r.Pack == pr.pack })
+			if pr.kept[p] && parts[p] == nil && idx >= 0 && rec.Exact[idx].Digest == rec.Digest {
+				continue // the same fragment as last time, still current
+			}
+			part := parts[p]
+			if part == nil {
+				if idx >= 0 {
+					st.linker.Remove(rec.Exact[idx].Unit, graph.Exact)
+					delete(st.units, rec.Exact[idx].Unit)
+					rec.Exact = slices.Delete(rec.Exact, idx, idx+1)
+					changed = true
+				}
+				continue
+			}
+			if d := part.Files[0].Digest; d != "" && d != rec.Digest {
+				continue // the file changed during the pass; it is pending again
+			}
+			unit := exactUnit(pr.pack, p)
+			if part.Unit != unit || problem[p] && !part.Files[0].Partial {
+				// A copy: a pack in this process may hand the same fragment over again.
+				c := *part
+				c.Unit = unit
+				if problem[p] {
+					c.Files = slices.Clone(c.Files)
+					c.Files[0].Partial = true
+				}
+				part = &c
+			}
+			blob, err := encode(st.svc.blobs, part)
+			if err != nil {
+				st.svc.log.Warn("graph: storing an exact fragment", "path", p, "err", err)
+				continue
+			}
+			if idx >= 0 && rec.Exact[idx].Blob == blob && rec.Exact[idx].Digest == rec.Digest {
+				continue // the same facts (fragments encode canonically): nothing to relink
+			}
+			st.units[unit] = blob
+			if err := st.linker.Put(part); err != nil {
+				st.svc.log.Warn("graph: linking an exact fragment", "unit", unit, "err", err)
+				delete(st.units, unit)
+				continue
+			}
+			ref := fragRef{Unit: unit, Pack: pr.pack, Digest: rec.Digest, Blob: blob}
+			if idx >= 0 {
+				rec.Exact[idx] = ref
+			} else {
+				rec.Exact = append(rec.Exact, ref)
+			}
+			changed = true
+		}
+	}
+	m.ExactAt, m.ExactWall = st.svc.cfg.Now(), wall
+	m.Err, m.Diagnostics, m.FirstDiag = strings.Join(errs, "; "), diags, first
+	if len(errs) > 0 {
+		st.svc.log.Warn("graph: exact pass failed", "root", st.root, "member", j.dir, "err", m.Err)
+	}
+	if changed {
+		if g, err := st.linked(); err == nil {
+			st.graph = g
+			st.warmLater()
+		}
+	}
+	st.persistLater()
+}
+
+// setEnvKey records that m's facts from pack are of the environment with identity key.
+func setEnvKey(m *memberRec, pack, key string) {
+	if m.Env == nil {
+		m.Env = map[string]string{}
+	}
+	m.Env[pack] = key
+}
+
+// current reports whether j's pass of pack ran in the environment the pack's next pass would run
+// in. Caller holds st.mu.
+func (st *wsState) current(j exactJob, pack string) bool {
+	_, want := st.passEnv(pack)
+	return j.key[pack] == want
+}

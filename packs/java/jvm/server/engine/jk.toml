@@ -1,0 +1,123 @@
+name = "jk-engine"
+description = "Resident build engine: plan, cache, compile, and test"
+
+[application]
+main = "cc.jumpkick.engine.EngineMain"
+assembly = true
+
+[dependencies]
+jk-engine-api.workspace = true
+jk-core.workspace = true
+jk-io.workspace = true
+jk-plugin-sdk.workspace = true
+jk-resolver.workspace = true
+jk-toolchain.workspace = true
+jk-guard.workspace = true
+jk-test-orchestrator.workspace = true
+jk-guards-junit.workspace = true
+jk-dynamic-surface.workspace = true
+jk-ide.workspace = true
+jk-web.workspace = true
+asm = "9.11.1"
+asm-tree = "9.11.1"
+asm-commons = "9.11.1"
+jgit = "7.8.0.202609011348-r"
+ST4 = { group = "org.antlr", name = "ST4", version = "4.3.4" }
+xz = "1.12"
+
+[provided-dependencies]
+lombok = "1.18.48"
+
+[processor-dependencies]
+lombok = "1.18.48"
+error_prone_core = { group = "com.google.errorprone", version = "2.50.0" }
+nullaway = { group = "com.uber.nullaway", version = "0.14.2" }
+
+# Nullness is enforced here: every production package is @NullMarked (JSpecify) and NullAway
+# checks it at error severity, with the same flags in every enforced module so the block is one
+# block. The pins are exact; `jk update` moves them and the lock follows.
+[javac]
+args = ["-XDcompilePolicy=simple", "--should-stop=ifError=FLOW", "-Xmaxerrs", "10000"]
+
+[javac.plugins.ErrorProne]
+options = [
+  "-XepDisableAllChecks",
+  "-Xep:RequireExplicitNullMarking:ERROR",
+  "-Xep:NullAway:ERROR",
+  "-XepOpt:NullAway:OnlyNullMarked=true",
+  "-XepOpt:NullAway:JSpecifyMode=true",
+  # A CLI command's fields are its parsed invocation: run(Invocation) assigns them and nothing
+  # reads them before it. Identical across the enforced modules so the block is one block.
+  "-XepOpt:NullAway:KnownInitializers=cc.jumpkick.model.command.CliCommand.run",
+]
+
+# Installing the engine is not publishing a coordinate. Its real output is a jar materialized into
+# jk's own product library, with jk-engine.toml stamped to name it by sha and a downgrade refused —
+# the one place jk installs jk. Declared so both the CLI (which owns that destination) and the
+# freshness check agree; before this the only record of the fact was a path-pattern match, and a
+# missing engine install read as "already done".
+[install]
+product-lib = "jk-engine"
+
+[test-dependencies]
+jk-engine-api = { workspace = true, fixtures = true }
+jk-host = { workspace = true, fixtures = true }
+jk-core = { workspace = true, fixtures = true }
+jk-client-io = { workspace = true, fixtures = true }
+jk-resolver = { workspace = true, fixtures = true }
+assertj-core = "3.27.7"
+junit-jupiter = "6.1.3"
+
+[build]
+# Each entry is a hard build-order edge AND a content hash in the run-tests stamp —
+# an unused name makes an unrelated plugin edit re-run this entire suite. Keep this
+# list to the core workers the engine test JVM forks: the compilers, the test runner,
+# the auditor and the code graph. A test that builds through a framework or preset
+# plugin, or stages a first-party rule pack, belongs in e2e/engine.
+test-plugin-jars = [
+  "test-runner",
+  "java-compiler",
+  "kotlin-compiler",
+  "groovy-compiler",
+  "auditor",
+  # "graph" (plugins/graph) stayed with the Java-only jk at the repository cutover: the code graph
+  # is jkd's. The engine tests that fork it (GraphCompilesTest and the like) need it back.
+]
+
+[test]
+# The helpers e2e/engine's tests share with this suite (TestInputs, SecondBuild, ToolLockFixtures).
+fixtures = true
+# Four CPUs per test JVM: its in-process engines size their carrier and worker pools from this,
+# and at the host's full count the liveness tests that pin every carrier starve the rest of the
+# tier. Four keeps the JVM's default collector. The engine's own file-attribute access rides
+# along, so engine code reads a walked file's change time here as it does in the engine.
+# The empty tunneling list is what the engine sets for itself before its first proxied request
+# (ProxyEnvironment); the JDK reads it once, so a test JVM states it up front rather than by luck
+# of class-loading order.
+jvm-args = [
+  "-XX:ActiveProcessorCount=4",
+  "--add-opens=java.base/sun.nio.fs=ALL-UNNAMED",
+  "-Djdk.http.auth.tunneling.disabledSchemes=",
+]
+# The integration tier's end-to-end builds resolve through the real Maven Central and Google Maven,
+# provision JDKs from the JetBrains feed and GitHub release assets, and read the library registry.
+# A release does not change under its version and jk resolves the lowest version every edge
+# accepts, so its green result is kept knowingly; the feed and the registry can move under it,
+# which this accepts. The fast tier is walled off from remotes. Loopback stand-ins for these
+# remotes would let it drop this.
+network = "allowed"
+env = [
+  # In-process engines under test share this module's sandbox JK_HOME store, and the resident
+  # engine queues a cache GC on startup when idle — which races any fixture staging prune-eligible
+  # files for its own explicit prune request, and eats them first. Explicit `jk cache clean`
+  # requests are unaffected by this switch.
+  { JK_AUTO_PRUNE = "false" },
+  # The JDK probe chain is the machine's unless narrowed. A jdk verb under test would otherwise
+  # list, default to, write pointers at or uninstall the developer's own sdkman/mise/OS installs.
+  { JK_JDK_PROBES = "java-home,jk" },
+  # The GraalVM the AOT-cache end-to-end test may link with (TrainAotCacheE2eTest, slow tier), when
+  # the shell running jk names one.
+  "GRAALVM_HOME",
+  # Asserted unset by TestEnvTest: forwarded so that a stray export fails it rather than hiding.
+  "JK_UNSET_ON_PURPOSE",
+]

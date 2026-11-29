@@ -1,0 +1,110 @@
+package graph
+
+import (
+	"testing"
+)
+
+// keptFixture: Hashing.x declares two overloads of hex; the exact tier tells them apart by
+// signature, the syntactic one by source order. Use.x (exact) calls both.
+const (
+	keptType   = "lang . . . p/Hashing#"
+	keptHexSyn = "lang . . . p/Hashing#hex()."
+	keptHexS2  = "lang . . . p/Hashing#hex(+1)."
+	keptHexEx  = "lang . . . p/Hashing#hex(Path)."
+	keptHexEx2 = "lang . . . p/Hashing#hex(String)."
+	keptUser   = "lang . . . p/Use#run()."
+)
+
+func keptSyn(digest string, shift int, sig2 string) *Fragment {
+	return &Fragment{Unit: "p/Hashing.x", Tier: Syntactic, Extractor: "scan", Version: "1",
+		Files: []File{{Path: "p/Hashing.x", Digest: digest, Kind: "code"}},
+		Decls: []Decl{
+			{Symbol: keptType, Kind: KindType, Name: "Hashing", Span: SpanOn(1, 7, 14)},
+			{Symbol: keptHexSyn, Kind: KindMethod, Name: "hex", Parent: keptType, Signature: "static String hex(Path p)", Span: SpanOn(3+shift, 17, 20)},
+			{Symbol: keptHexS2, Kind: KindMethod, Name: "hex", Parent: keptType, Signature: sig2, Span: SpanOn(6+shift, 17, 20)},
+		}}
+}
+
+func keptExact(digest string) []*Fragment {
+	return []*Fragment{
+		{Unit: "ex:p/Hashing.x", Tier: Exact, Extractor: "c", Version: "1",
+			Files: []File{{Path: "p/Hashing.x", Digest: digest, Kind: "code"}},
+			Decls: []Decl{
+				{Symbol: keptType, Kind: KindType, Name: "Hashing", Span: SpanOn(1, 7, 14)},
+				{Symbol: keptHexEx, Kind: KindMethod, Name: "hex", Parent: keptType, Signature: "static String hex(Path p)", Span: SpanOn(3, 17, 20)},
+				{Symbol: keptHexEx2, Kind: KindMethod, Name: "hex", Parent: keptType, Signature: "static String  hex(String s)", Span: SpanOn(6, 17, 20)},
+			}},
+		{Unit: "ex:p/Use.x", Tier: Exact, Extractor: "c", Version: "1", Files: file("p/Use.x"),
+			Decls: []Decl{{Symbol: keptUser, Kind: KindMethod, Name: "run", Span: SpanOn(2, 7, 10)}},
+			Refs: []Ref{
+				{From: keptUser, To: keptHexEx, Rel: RelCall, Grade: Bound, Span: SpanOn(3, 9, 12)},
+				{From: keptUser, To: keptHexEx2, Rel: RelCall, Grade: Bound, Span: SpanOn(4, 9, 12)},
+			}},
+	}
+}
+
+// After an edit of Hashing.x and before its next exact pass, the calls in the unchanged Use.x
+// still arrive at declarations of Hashing.x: its syntactic declarations take the ids its stale
+// exact facts gave them (by signature, whitespace aside), so the bound uses stay in the answer.
+func TestLinkerKeepsExactIDsOfAnEditedFile(t *testing.T) {
+	for _, mode := range []string{"at once", "edited after"} {
+		t.Run(mode, func(t *testing.T) {
+			l := NewLinker("test")
+			put := func(f *Fragment) {
+				t.Helper()
+				if err := l.Put(f); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if mode == "edited after" {
+				put(keptSyn("sha256:one", 0, "static String hex(String s)"))
+			}
+			for _, f := range keptExact("sha256:one") {
+				put(f)
+			}
+			put(keptSyn("sha256:two", 2, "static String hex(String s)"))
+			g := l.Graph()
+			if len(g.Stale()) != 1 {
+				t.Fatalf("Stale() = %v, want Hashing.x's exact fragment", g.Stale())
+			}
+			for _, id := range []string{keptHexEx, keptHexEx2} {
+				n, ok := g.Node(id)
+				if !ok || !n.Declared() || n.File != "p/Hashing.x" || n.Span.Line() < 5 {
+					t.Errorf("%s: %+v %v, want declared in Hashing.x at its edited line", id, n, ok)
+				}
+				if c := g.Callers(id); len(c) != 1 || c[0].Grade != Bound || c[0].File != "p/Use.x" {
+					t.Errorf("callers of %s: %v, want Use.x's bound call", id, edgeLines(c))
+				}
+			}
+			for _, id := range []string{keptHexSyn, keptHexS2} {
+				if g.Has(id) {
+					t.Errorf("the syntactic id %s is still a node", id)
+				}
+			}
+		})
+	}
+}
+
+// A declaration the edit changed so that it no longer matches keeps its syntactic id when it is
+// not the only one left of its name; the exact call to the old one names a symbol nothing
+// declares, as before.
+func TestLinkerKeptIDsNeedAMatch(t *testing.T) {
+	l := NewLinker("test")
+	syn := keptSyn("sha256:two", 2, "static String hex(byte[] b)")
+	syn.Decls = append(syn.Decls, Decl{Symbol: "lang . . . p/Hashing#hex(+2).", Kind: KindMethod, Name: "hex", Parent: keptType, Signature: "static String hex(int i)", Span: SpanOn(9, 17, 20)})
+	for _, f := range append(keptExact("sha256:one"), syn) {
+		if err := l.Put(f); err != nil {
+			t.Fatal(err)
+		}
+	}
+	g := l.Graph()
+	if n, ok := g.Node(keptHexEx); !ok || !n.Declared() {
+		t.Errorf("hex(Path), unchanged: %+v %v", n, ok)
+	}
+	if n, ok := g.Node(keptHexEx2); ok && n.Declared() {
+		t.Errorf("hex(String) was replaced by two candidates and is still declared: %+v", n)
+	}
+	if !g.Has(keptHexS2) || !g.Has("lang . . . p/Hashing#hex(+2).") {
+		t.Error("the unmatched declarations lost their syntactic ids")
+	}
+}

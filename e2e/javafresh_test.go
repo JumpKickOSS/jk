@@ -1,0 +1,88 @@
+package e2e
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+// Fresh facts on ask (JK-CK2D4), on the javagraph fixture after a build:
+//   - a body edit of the file that declares Area.of, asked with --no-fresh: the callers in the
+//     unchanged files stay compiler facts (bound), only the edited file's own uses are
+//     syntactic, and the answer is mixed;
+//   - asked again without it: jkd compiles api (no tests), answers exactly the sites the build
+//     gives, and says in one line what it built;
+//   - a nothing-stale question compiles nothing;
+//   - an edit that does not compile: the answer carries the compiler's error and is not complete.
+func TestJavaFreshFactsOnAsk(t *testing.T) {
+	e := javaEnv(t)
+	dir := fixture(t, "javagraph")
+	if r := firstJavaBuild(t, e, dir, "build"); r.code != 0 {
+		t.Fatalf("build: %s", r)
+	}
+	ask := func(q ...string) (map[string]any, []string, time.Duration) {
+		t.Helper()
+		start := time.Now()
+		r := e.jk(dir, append([]string{"-O", "jsonl", "code"}, q...)...)
+		wall := time.Since(start)
+		sum := summaryOf(t, r, "graph-"+q[0])
+		var sites []string
+		for _, ev := range events(t, r.stdout) {
+			if ev["type"] == "graph-site" {
+				sites = append(sites, fmt.Sprintf("%v:%v %v %v", ev["file"], ev["line"], ev["holder"], ev["grade"]))
+			}
+		}
+		slices.Sort(sites)
+		return sum, sites, wall
+	}
+	sumBuilt, built, wallBuilt := ask("usages", "Area.of(Shape)")
+	if sumBuilt["tier"] != "exact" || len(built) == 0 {
+		t.Fatalf("after the build: tier %v, %d sites", sumBuilt["tier"], len(built))
+	}
+	t.Logf("built: %d sites in %v; note %v", len(built), wallBuilt.Round(time.Millisecond), sumBuilt["note"])
+
+	// A body edit of Area.java that moves every line down.
+	area := filepath.Join(dir, "api/src/main/java/shapes/api/Area.java")
+	src, _ := os.ReadFile(area)
+	write(t, area, strings.Replace(string(src), "public final class Area {", "public final class Area {\n    // a comment\n", 1))
+	sum, sites, wall := ask("usages", "Area.of(Shape)", "--no-fresh")
+	t.Logf("--no-fresh: %d sites in %v, tier %v", len(sites), wall.Round(time.Millisecond), sum["tier"])
+	if sum["tier"] == "exact" || sum["complete"] == true {
+		t.Errorf("--no-fresh after an edit: tier %v complete %v", sum["tier"], sum["complete"])
+	}
+	for _, s := range built {
+		if strings.HasPrefix(s, "impl/") && !slices.Contains(sites, s) {
+			t.Errorf("--no-fresh dropped the unchanged file's compiler fact %q:\n%s", s, strings.Join(sites, "\n"))
+		}
+	}
+
+	sum, sites, wall = ask("usages", "Area.of(Shape)")
+	note := fmt.Sprint(sum["note"])
+	t.Logf("fresh: %d sites in %v, tier %v; note %s", len(sites), wall.Round(time.Millisecond), sum["tier"], note)
+	if sum["tier"] != "exact" || !strings.Contains(note, "jkd compiled member api for this answer") {
+		t.Errorf("fresh after an edit: tier %v, note %s", sum["tier"], note)
+	}
+	if len(sites) != len(built) {
+		t.Errorf("fresh: %d sites, the build gave %d:\n%s\nwant\n%s", len(sites), len(built), strings.Join(sites, "\n"), strings.Join(built, "\n"))
+	}
+
+	sum, _, wall = ask("usages", "Area.of(Shape)")
+	if n := fmt.Sprint(sum["note"]); strings.Contains(n, "jkd compiled") || strings.Contains(n, "compiling") {
+		t.Errorf("nothing stale, yet: %s", n)
+	}
+	t.Logf("nothing stale: %v", wall.Round(time.Millisecond))
+
+	// An edit that does not compile.
+	src, _ = os.ReadFile(area)
+	write(t, area, strings.Replace(string(src), "return s.area();", "return s.areaOf();", 1))
+	sum, _, _ = ask("usages", "Area.of(Shape)")
+	note = fmt.Sprint(sum["note"])
+	t.Logf("broken: tier %v; note %s", sum["tier"], note)
+	if sum["complete"] == true || !strings.Contains(note, "the compile failed") || !strings.Contains(note, "areaOf") {
+		t.Errorf("a broken edit: complete %v, note %s", sum["complete"], note)
+	}
+}

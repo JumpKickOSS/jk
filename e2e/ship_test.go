@@ -1,0 +1,554 @@
+package e2e
+
+import (
+	"archive/zip"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+
+	"jumpkick.build/jk/packs/java/javatest"
+)
+
+// The made-up login of the test repository: no real credential, written only to the test's
+// private jkd home.
+const (
+	shipUser = "publish-bot"
+	shipPass = "not-a-real-secret-42"
+	shipKey  = "test-passphrase-only"
+)
+
+// loopbackRepo is a Maven repository on loopback that takes PUTs with the made-up login only.
+type loopbackRepo struct {
+	srv   *httptest.Server
+	mu    sync.Mutex
+	files map[string][]byte
+	anon  int // requests that came without the login
+}
+
+func newLoopbackRepo(t *testing.T) *loopbackRepo {
+	r := &loopbackRepo{files: map[string][]byte{}}
+	r.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		if u, p, ok := q.BasicAuth(); !ok || u != shipUser || p != shipPass {
+			r.anon++
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		switch q.Method {
+		case http.MethodPut:
+			b, _ := io.ReadAll(q.Body)
+			r.files[q.URL.Path] = b
+			w.WriteHeader(http.StatusCreated)
+		case http.MethodGet, http.MethodHead:
+			b, ok := r.files[q.URL.Path]
+			if !ok {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			_, _ = w.Write(b)
+		default:
+			w.WriteHeader(http.StatusMethodNotAllowed)
+		}
+	}))
+	t.Cleanup(r.srv.Close)
+	return r
+}
+
+func (r *loopbackRepo) paths() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []string
+	for p := range r.files {
+		out = append(out, p)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// testKey makes an RSA signing key in a GnuPG home of the test's own and exports its armored
+// secret key; it skips without gpg. The returned verify checks a detached signature.
+func testKey(t *testing.T, dir string) (keyFile string, verify func(sig, data []byte) error) {
+	t.Helper()
+	gpg, err := exec.LookPath("gpg")
+	if err != nil {
+		t.Skip("no gpg to make a test signing key")
+	}
+	home := filepath.Join(dir, "gnupg")
+	if err := os.MkdirAll(home, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	run := func(stdin []byte, args ...string) []byte {
+		t.Helper()
+		cmd := exec.Command(gpg, append([]string{"--homedir", home, "--batch", "--pinentry-mode", "loopback", "--passphrase", shipKey}, args...)...)
+		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "GNUPGHOME=" + home}
+		if stdin != nil {
+			cmd.Stdin = strings.NewReader(string(stdin))
+		}
+		out, err := cmd.Output()
+		if err != nil {
+			var stderr string
+			if ee, ok := err.(*exec.ExitError); ok {
+				stderr = string(ee.Stderr)
+			}
+			t.Fatalf("gpg %v: %v\n%s", args, err, stderr)
+		}
+		return out
+	}
+	t.Cleanup(func() {
+		_ = exec.Command("gpgconf", "--homedir", home, "--kill", "all").Run()
+	})
+	run(nil, "--quick-gen-key", "jk e2e <e2e@example.invalid>", "rsa2048", "sign", "never")
+	keyFile = filepath.Join(dir, "signing-key.asc")
+	if err := os.WriteFile(keyFile, run(nil, "--armor", "--export-secret-keys"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return keyFile, func(sig, data []byte) error {
+		s := filepath.Join(dir, "v.asc")
+		d := filepath.Join(dir, "v.bin")
+		if err := os.WriteFile(s, sig, 0o600); err != nil {
+			return err
+		}
+		if err := os.WriteFile(d, data, 0o600); err != nil {
+			return err
+		}
+		cmd := exec.Command(gpg, "--homedir", home, "--batch", "--verify", s, d)
+		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "GNUPGHOME=" + home}
+		if out, err := cmd.CombinedOutput(); err != nil {
+			return &verifyError{string(out)}
+		}
+		return nil
+	}
+}
+
+type verifyError struct{ out string }
+
+func (e *verifyError) Error() string { return "gpg --verify: " + e.out }
+
+// TestJavaShip is what a library author ships, through the real jk and jkd: jk install writes
+// the jar, its POM and the sources jar into the (private) Maven local repository under jk's slot
+// policy; jk publish builds the javadoc jar, signs every file with a key the test generated, and
+// sends each with its checksums through jkd's fetch/put to a loopback repository, under the login
+// jkd holds for the repository's realm (refused, naming the realm, before jkd holds one); a dry
+// run to Maven Central writes the Portal's bundle and sends nothing.
+func TestJavaShip(t *testing.T) {
+	var stores javatest.Stores
+	e := javaEnvWith(t, func(dir string) javatest.Stores {
+		stores = javatest.Seed(t, dir, nil)
+		return stores
+	})
+	repo := newLoopbackRepo(t)
+	keyFile, verify := testKey(t, t.TempDir())
+	dir := fixture(t, "javaapp")
+	toml, err := os.ReadFile(filepath.Join(dir, "jk.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest := string(toml) + `
+[java.publish]
+repository = "corp"
+url = "https://example.invalid/app"
+
+[[java.publish.licenses]]
+name = "Apache-2.0"
+
+[publish]
+key-file = "` + filepath.ToSlash(keyFile) + `"
+
+[java.repositories.corp]
+url = "` + repo.srv.URL + `/maven/"
+groups = ["com.corp.none"]
+`
+	write(t, filepath.Join(dir, "jk.toml"), manifest)
+
+	if r := firstJavaBuild(t, e, dir, "build", "-S"); r.code != 0 {
+		t.Fatalf("jk build -S: %s", r)
+	}
+	// jk install: into JK_M2_LOCAL, the private Maven repository.
+	r := e.jk(dir, "install")
+	if r.code != 0 {
+		t.Fatalf("jk install: %s", r)
+	}
+	slot := filepath.Join(stores.M2, "com", "example", "app", "0.1.0")
+	for _, f := range []string{"app-0.1.0.jar", "app-0.1.0.pom", "app-0.1.0-sources.jar", "app-0.1.0.jar.sha1", "_remote.repositories"} {
+		if _, err := os.Stat(filepath.Join(slot, f)); err != nil {
+			t.Errorf("jk install left no %s: %v\n%s", f, err, r)
+		}
+	}
+	pom, _ := os.ReadFile(filepath.Join(slot, "app-0.1.0.pom"))
+	for _, want := range []string{"<artifactId>app</artifactId>", "<artifactId>commons-lang3</artifactId>", "<version>3.21.0</version>", "<url>https://example.invalid/app</url>"} {
+		if !strings.Contains(string(pom), want) {
+			t.Errorf("the installed POM has no %s:\n%s", want, pom)
+		}
+	}
+	// A second install of the same bytes is no change; the sources jar is a cache hit.
+	r = e.jk(dir, "-O", "jsonl", "install")
+	if r.code != 0 {
+		t.Fatalf("second jk install: %s", r)
+	}
+	if st := stepStatuses(t, r.stdout); st[". app:java:sources"] != "cached" && st[". app:java:sources"] != "restored" {
+		t.Errorf("the sources jar was not a cache hit on the second install: %v", st)
+	}
+
+	// jk publish before jkd holds a login: refused by the repository, the error names the realm.
+	r = e.run(dir, []string{"JK_GPG_PASSPHRASE=" + shipKey}, filepath.Join(bin, exe("jk")), "publish")
+	if r.code == 0 || !strings.Contains(r.stdout+r.stderr, "realm corp") {
+		t.Fatalf("jk publish without a login: %s", r)
+	}
+	if strings.Contains(r.stdout+r.stderr, shipKey) {
+		t.Errorf("the passphrase reached the output:\n%s", r)
+	}
+	// The login in jkd's store, bound to the repository's origin: jk repo login, the password on
+	// stdin.
+	e.stdin = shipPass
+	r = e.jk(dir, "repo", "login", "corp", "--url", repo.srv.URL+"/maven", "-s", shipUser)
+	e.stdin = ""
+	if r.code != 0 || strings.Contains(r.stdout+r.stderr, shipPass) {
+		t.Fatalf("jk repo login: %s", r)
+	}
+	// The daemon this publish spawns inherits the shell's environment, passphrase and all, as a
+	// user who exports it would have.
+	e.stopDaemon()
+	r = e.run(dir, []string{"JK_GPG_PASSPHRASE=" + shipKey}, filepath.Join(bin, exe("jk")), "publish")
+	if r.code != 0 {
+		t.Fatalf("jk publish: %s\nrepository holds %v", r, repo.paths())
+	}
+	if strings.Contains(r.stdout+r.stderr, shipPass) || strings.Contains(r.stdout+r.stderr, shipKey) {
+		t.Errorf("a secret reached the output:\n%s", r)
+	}
+	// The passphrase went to the signing action in the job's environment, and into no process
+	// jkd keeps running: not jkd, not the pack host, not a worker (SECURITY.md).
+	for _, p := range processesOfHome(t, e.home) {
+		if strings.Contains(p.environ, "JK_GPG_PASSPHRASE=") {
+			t.Errorf("pid %d (%s) holds JK_GPG_PASSPHRASE in its environment", p.pid, p.cmd)
+		}
+	}
+	got := repo.paths()
+	t.Logf("jk publish: %v; the repository holds %d files, %d requests came without the login", r.wall, len(got), repo.anon)
+	base := "/maven/com/example/app/0.1.0/app-0.1.0"
+	// The SBOM pair and the signed SLSA provenance ride beside the jar, as jk's publisher sends them
+	// ([publish] sbom and provenance are on by default).
+	for _, suffix := range []string{".jar", ".pom", "-sources.jar", "-javadoc.jar", "-cyclonedx.json", "-spdx.json", ".intoto.jsonl"} {
+		for _, side := range []string{"", ".asc", ".md5", ".sha1", ".sha256", ".sha512"} {
+			if !slices.Contains(got, base+suffix+side) {
+				t.Errorf("the repository has no %s%s%s (it has %v)", base, suffix, side, got)
+			}
+		}
+	}
+	if !slices.Contains(got, "/maven/com/example/app/maven-metadata.xml") {
+		t.Errorf("no artifact metadata: %v", got)
+	}
+	repo.mu.Lock()
+	jar, sig := repo.files[base+".jar"], repo.files[base+".jar.asc"]
+	javadoc := repo.files[base+"-javadoc.jar"]
+	repo.mu.Unlock()
+	if err := verify(sig, jar); err != nil {
+		t.Errorf("the jar's signature does not verify against the test key: %v", err)
+	}
+	if !zipHas(t, javadoc, "index.html") {
+		t.Errorf("the javadoc jar has no index.html")
+	}
+
+	// The tests run first, as under jk: a failing suite installs and publishes nothing.
+	write(t, filepath.Join(dir, "src/test/java/com/example/BrokenTest.java"), `package com.example;
+
+import static org.junit.jupiter.api.Assertions.fail;
+
+import org.junit.jupiter.api.Test;
+
+class BrokenTest {
+    @Test
+    void breaks() {
+        fail("broken on purpose");
+    }
+}
+`)
+	sent := len(repo.paths())
+	r = e.run(dir, []string{"JK_GPG_PASSPHRASE=" + shipKey}, filepath.Join(bin, exe("jk")), "-O", "jsonl", "publish", "-R", repo.srv.URL+"/other/")
+	if r.code == 0 {
+		t.Fatalf("jk publish with a failing test succeeded: %s", r)
+	}
+	if st := stepStatuses(t, r.stdout); st[". app:java:publish"] == "succeeded" || st[". app:java:test"] != "failed" {
+		t.Errorf("with a failing test: %v", st)
+	}
+	if n := len(repo.paths()); n != sent {
+		t.Errorf("a publish after a failing test sent %d files", n-sent)
+	}
+	if err := os.Remove(filepath.Join(dir, "src/test/java/com/example/BrokenTest.java")); err != nil {
+		t.Fatal(err)
+	}
+
+	// A dry run to Maven Central: the Portal's bundle, signed, with nothing sent.
+	before := len(repo.paths())
+	r = e.run(dir, []string{"JK_GPG_PASSPHRASE=" + shipKey}, filepath.Join(bin, exe("jk")), "publish", "--dry-run", "-R", "central")
+	if r.code != 0 {
+		t.Fatalf("jk publish --dry-run -R central: %s", r)
+	}
+	bundles, _ := filepath.Glob(filepath.Join(dir, "target", "*", "publish", "app-0.1.0-bundle.zip"))
+	if len(bundles) == 0 {
+		bundles, _ = filepath.Glob(filepath.Join(dir, "target", "publish", "app-0.1.0-bundle.zip"))
+	}
+	if len(bundles) != 1 {
+		t.Fatalf("no Central bundle under target/: %s", r)
+	}
+	t.Logf("the Central bundle: %s", bundles[0])
+	b, err := os.ReadFile(bundles[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range []string{"com/example/app/0.1.0/app-0.1.0.jar", "com/example/app/0.1.0/app-0.1.0.jar.asc",
+		"com/example/app/0.1.0/app-0.1.0.pom.sha1", "com/example/app/0.1.0/app-0.1.0-javadoc.jar.md5"} {
+		if !zipHas(t, b, entry) {
+			t.Errorf("the bundle has no %s", entry)
+		}
+	}
+	if after := len(repo.paths()); after != before {
+		t.Errorf("a dry run sent %d files", after-before)
+	}
+}
+
+func zipHas(t *testing.T, b []byte, name string) bool {
+	t.Helper()
+	zr, err := zip.NewReader(strings.NewReader(string(b)), int64(len(b)))
+	if err != nil {
+		t.Errorf("not a zip: %v", err)
+		return false
+	}
+	for _, f := range zr.File {
+		if f.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
+// TestJavaAppOutputs is what an application ships, through the real jk and jkd on a member
+// outside a jk workspace: the fat jar, the lib-dir layout and its archive, and the jlink runtime
+// image (linked, trained and started by jk's JlinkImage) with its archive. Each is a cached
+// action: the second build replays them all.
+func TestJavaAppOutputs(t *testing.T) {
+	e := javaEnv(t)
+	dir := filepath.Join(t.TempDir(), "hello")
+	if err := os.MkdirAll(filepath.Join(dir, "src/main/java/hello"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(dir, "jk.toml"), `name = "hello"
+version = "1.2.0"
+
+[java]
+group = "com.example"
+version = 25
+
+[java.dependencies]
+commons-lang3 = "3.21.0"
+
+[java.application]
+main = "hello.Main"
+lib-dir = "lib"
+assembly = true
+jvm-args = ["-Dhello.from=jvm-args"]
+
+[java.jlink]
+`)
+	write(t, filepath.Join(dir, "src/main/java/hello/Main.java"), `package hello;
+
+import org.apache.commons.lang3.StringUtils;
+
+public final class Main {
+    public static void main(String[] args) {
+        String from = System.getProperty("hello.from");
+        System.out.println("hello " + StringUtils.capitalize(String.join(" ", args)) + (from == null ? "" : " from " + from));
+    }
+}
+`)
+	r := firstJavaBuild(t, e, dir, "-O", "jsonl", "build", "-S")
+	if r.code != 0 {
+		t.Fatalf("jk build -S: %s", r)
+	}
+	st := stepStatuses(t, r.stdout)
+	for _, step := range []string{"hello:java:assemble", "hello:java:lib-dir", "hello:java:lib-dir-archive", "hello:java:jlink", "hello:java:jlink-archive"} {
+		if st[". "+step] != "succeeded" {
+			t.Errorf("%s: %q, want succeeded (steps %v)", step, st[". "+step], st)
+		}
+	}
+	out := filepath.Join(dir, "target")
+	find := func(pattern string) string {
+		t.Helper()
+		m, _ := filepath.Glob(filepath.Join(out, pattern))
+		if len(m) == 0 {
+			m, _ = filepath.Glob(filepath.Join(out, "*", pattern))
+		}
+		if len(m) != 1 {
+			var all []string
+			_ = filepath.Walk(out, func(p string, fi os.FileInfo, _ error) error {
+				if fi != nil && !strings.Contains(p, ".state") && strings.Count(strings.TrimPrefix(p, out), string(filepath.Separator)) < 3 {
+					all = append(all, strings.TrimPrefix(p, out))
+				}
+				return nil
+			})
+			t.Fatalf("%s under %s: %v (target holds %v)", pattern, out, m, all)
+		}
+		return m[0]
+	}
+	java := filepath.Join(jdkHome(), "bin", exe("java"))
+	for _, jar := range []string{find("hello-1.2.0-all.jar"), find("hello.jar")} {
+		b, err := exec.Command(java, "-jar", jar, "fat", "jar").CombinedOutput()
+		if err != nil || strings.TrimSpace(string(b)) != "hello Fat jar" {
+			t.Errorf("java -jar %s: %v %s", filepath.Base(jar), err, b)
+		}
+	}
+	zipped, err := os.ReadFile(find("hello-1.2.0.zip"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range []string{"hello-1.2.0/hello.jar", "hello-1.2.0/lib/commons-lang3-3.21.0.jar"} {
+		if !zipHas(t, zipped, entry) {
+			t.Errorf("the lib-dir archive has no %s", entry)
+		}
+	}
+	image := find("hello-jri")
+	b, err := exec.Command(filepath.Join(image, "bin", "start"), "linked").CombinedOutput()
+	if err != nil || strings.TrimSpace(string(b)) != "hello Linked" {
+		t.Errorf("the jlink image's bin/start: %v %s", err, b)
+	}
+	if _, err := os.Stat(filepath.Join(image, "release")); err != nil {
+		t.Errorf("the image holds no JDK runtime: %v", err)
+	}
+	if runtime.GOOS == "windows" {
+		find("hello-1.2.0-windows-*.zip") // the platform archive is a zip there (bin/start.bat)
+	} else {
+		find("hello-1.2.0-*.tar.gz")
+	}
+	// jdeps, jlink and the image's training start are processes of their own, leased by jkd for
+	// the execution (cost.childBytes), not run unaccounted beside the worker.
+	if lb, err := os.ReadFile(filepath.Join(e.home, "daemon", "jkd.log")); err != nil || !strings.Contains(string(lb), "hello:java:jlink: leased 1.0 GiB for the processes it starts") {
+		t.Errorf("jkd leased nothing for the jlink image's processes (%v):\n%s", err, tail(string(lb), 20))
+	}
+
+	r = e.jk(dir, "-O", "jsonl", "build", "-S")
+	if r.code != 0 {
+		t.Fatalf("second jk build -S: %s", r)
+	}
+	for step, s := range stepStatuses(t, r.stdout) {
+		if s != "cached" && s != "restored" && s != "skipped" {
+			t.Errorf("second build: %s %s, want a cache hit", step, s)
+		}
+	}
+	// jk run starts the program as jk's engine does: [java.application] jvm-args before the jar.
+	r = e.jk(dir, "run", "--", "run")
+	if r.code != 0 || strings.TrimSpace(lastLine(r.stdout)) != "hello Run from jvm-args" {
+		t.Errorf("jk run: %s", r)
+	}
+}
+
+// TestJavaNativeImage (opt-in: JK_E2E_NATIVE=<a GraalVM home>, minutes and gigabytes): jk build
+// leaves the native image out (even with jk's enabled = "always"), jk native links it with the
+// GraalVM the caller's GRAALVM_HOME names, and it runs.
+func TestJavaNativeImage(t *testing.T) {
+	graal := os.Getenv("JK_E2E_NATIVE")
+	if graal == "" {
+		t.Skip("opt-in: JK_E2E_NATIVE=<GraalVM home> (a native image takes minutes and gigabytes)")
+	}
+	e := javaEnv(t)
+	dir := filepath.Join(t.TempDir(), "hello")
+	if err := os.MkdirAll(filepath.Join(dir, "src/main/java/hello"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(dir, "jk.toml"), `name = "hello"
+version = "1.0.0"
+
+[java]
+group = "com.example"
+version = 25
+
+[java.application]
+main = "hello.Main"
+
+[java.native]
+enabled = "always"
+`)
+	write(t, filepath.Join(dir, "src/main/java/hello/Main.java"), `package hello;
+
+public final class Main {
+    public static void main(String[] args) {
+        System.out.println("native " + String.join(" ", args));
+    }
+}
+`)
+	r := e.run(dir, []string{"GRAALVM_HOME=" + graal}, filepath.Join(bin, exe("jk")), "-O", "jsonl", "build", "-S")
+	if r.code != 0 {
+		t.Fatalf("jk build -S: %s", r)
+	}
+	if _, ok := stepStatuses(t, r.stdout)[". hello:java:native"]; ok {
+		t.Fatalf("jk build planned the native image")
+	}
+	r = e.run(dir, []string{"GRAALVM_HOME=" + graal}, filepath.Join(bin, exe("jk")), "native")
+	if r.code != 0 {
+		t.Fatalf("jk native: %s", r)
+	}
+	t.Logf("jk native: %v", r.wall)
+	if lb, err := os.ReadFile(filepath.Join(e.home, "daemon", "jkd.log")); err != nil || !strings.Contains(string(lb), "hello:java:native: leased 4.0 GiB for the processes it starts") {
+		t.Errorf("jkd leased nothing for native-image (%v):\n%s", err, tail(string(lb), 20))
+	}
+	m, _ := filepath.Glob(filepath.Join(dir, "target", "*hello"))
+	var exeFile string
+	for _, p := range m {
+		if fi, err := os.Stat(p); err == nil && fi.Mode().IsRegular() {
+			exeFile = p
+		}
+	}
+	if exeFile == "" {
+		t.Fatalf("no native executable under target/: %v", m)
+	}
+	b, err := exec.Command(exeFile, "image").CombinedOutput()
+	if err != nil || strings.TrimSpace(string(b)) != "native image" {
+		t.Errorf("%s: %v %s", exeFile, err, b)
+	}
+}
+
+// homeProcess is a running process whose environment names a jk home.
+type homeProcess struct {
+	pid          int
+	cmd, environ string
+}
+
+// processesOfHome is every running process whose environment holds JK_HOME=home (Linux: /proc;
+// elsewhere none).
+func processesOfHome(t *testing.T, home string) []homeProcess {
+	t.Helper()
+	ents, err := os.ReadDir("/proc")
+	if err != nil {
+		return nil
+	}
+	var out []homeProcess
+	for _, d := range ents {
+		pid, err := strconv.Atoi(d.Name())
+		if err != nil {
+			continue
+		}
+		env, err := os.ReadFile(filepath.Join("/proc", d.Name(), "environ"))
+		if err != nil || !strings.Contains("\x00"+string(env)+"\x00", "\x00JK_HOME="+home+"\x00") {
+			continue
+		}
+		cmd, _ := os.ReadFile(filepath.Join("/proc", d.Name(), "cmdline"))
+		c := strings.ReplaceAll(string(cmd), "\x00", " ")
+		if len(c) > 80 {
+			c = c[:80]
+		}
+		out = append(out, homeProcess{pid: pid, cmd: c, environ: strings.ReplaceAll(string(env), "\x00", "\n")})
+	}
+	if len(out) == 0 {
+		t.Logf("no process of home %s found to check", home)
+	}
+	return out
+}

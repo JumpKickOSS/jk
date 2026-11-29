@@ -1,0 +1,3049 @@
+# JumpKick's house rules. Enforced by every `jk build` / `jk test` and by `jk guard`.
+# Exempt a site with `allow` + reason. Never edit jk-guards-baseline.toml by hand —
+# use `jk guard freeze <id> --reason "…"`. `jk guard explain <id>` prints a rule;
+# `--schema <kind>` prints a kind. Registry: docs/contributors/code-as-art.md.
+
+# G3. jk parses XML in one place, with one hardening posture. A second factory is a second XXE
+# posture to get wrong; DomXml hands out documents, never a factory or a builder.
+[guards.xml-parser-owner]
+kind       = "forbid"
+signatures = [
+  "javax.xml.parsers.DocumentBuilderFactory",
+  "javax.xml.parsers.SAXParserFactory",
+  "javax.xml.stream.XMLInputFactory",
+  "org.xml.sax.helpers.XMLReaderFactory",
+]
+owner      = "cc.jumpkick.host.DomXml"
+instead    = "cc.jumpkick.host.DomXml.parse(byte[] | String | Path | InputStream), or newDocument()"
+why        = "a second XML parser is a second XXE posture to get wrong"
+
+# G68. The six flags DomXml.hardened sets are the only XXE posture jk has; each is checked by name.
+[guards.xml-parser-hardening]
+kind     = "text"
+files    = ["shared/host/src/main/java/cc/jumpkick/host/DomXml.java"]
+patterns = [
+  "setFeature\\(XMLConstants\\.FEATURE_SECURE_PROCESSING,\\s*true\\)",
+  "setFeature\\(\"http://apache\\.org/xml/features/disallow-doctype-decl\",\\s*true\\)",
+  "setFeature\\(\"http://xml\\.org/sax/features/external-general-entities\",\\s*false\\)",
+  "setFeature\\(\"http://xml\\.org/sax/features/external-parameter-entities\",\\s*false\\)",
+  "setFeature\\(\"http://apache\\.org/xml/features/nonvalidating/load-external-dtd\",\\s*false\\)",
+  "setExpandEntityReferences\\(false\\)",
+]
+count    = { exactly = 6, per = "tree" }
+hit      = "f.setExpandEntityReferences(false);"
+instead  = "restore the flag in DomXml.hardened, or change this rule in the same commit and say what jk now accepts from a hostile document"
+why      = "DomXml is the only parser JumpKick builds, so its flags are the only XXE posture it has"
+
+# G6. jk hashes in one place: a second digest site re-decides the buffer size, the exception
+# policy and the hex spelling — one of them once substituted String.hashCode() for a cache key.
+[guards.one-digest-surface]
+kind       = "forbid"
+signatures = ["java.security.MessageDigest#getInstance(**)"]
+owner      = "cc.jumpkick.host.Hashing"
+instead    = "Hashing.sha256Hex(bytes | String | Path) or Hashing.newSha256()"
+why        = "one digest surface: buffer size, exception policy and hex spelling decided once"
+
+# G69. Hashing's algorithm doors take a name only when a foreign format dictates it (a .sha1
+# sidecar, an SDK feed); jk's own algorithm goes through newSha256 / sha256Hex.
+[guards.own-algorithm-by-name]
+kind       = "forbid"
+signatures = [
+  "cc.jumpkick.host.Hashing#newDigest(**)",
+  "cc.jumpkick.host.Hashing#fileHex(**)",
+  "cc.jumpkick.host.Hashing#hashHex(**)",
+]
+args       = ["SHA-256"]
+owner      = "cc.jumpkick.host.Hashing"
+instead    = "Hashing.newSha256() / Hashing.sha256Hex(..)"
+why        = "spelling JumpKick's own algorithm at a call site is a second place it can change"
+
+# G8. An archive entry is stamped in one place. setTime converts to DOS time through the default
+# timezone, so an archive written with it is a function of the build host's $TZ.
+[guards.archive-instant-owner]
+kind       = "forbid"
+signatures = [
+  "java.util.zip.ZipEntry#setTime(**)",
+  "java.util.zip.ZipEntry#setTimeLocal(**)",
+  "java.util.zip.ZipEntry#setLastModifiedTime(**)",
+  "java.util.zip.ZipEntry#setCreationTime(**)",
+  "java.util.zip.ZipEntry#setLastAccessTime(**)",
+]
+owner      = "cc.jumpkick.host.DeterministicZip"
+instead    = "cc.jumpkick.host.DeterministicZip.entry(name)"
+why        = "an archive stamped through the default timezone is a function of the build host's TZ"
+
+# G9. Bytes become hex in one place. HexFormat.of().formatHex(digest) is fine Java and is banned
+# because it is a second answer to "how does jk spell bytes"; sixteen sites had each answered it.
+[guards.one-hex-spelling]
+kind       = "forbid"
+signatures = ["java.util.HexFormat", "java.lang.Character#forDigit(**)"]
+owner      = "cc.jumpkick.host.Hashing"
+instead    = "Hashing.hex(byte[]) — or sha256Hex, which digests too"
+why        = "bytes become hex in one place; a second spelling is a second answer"
+
+[[guards.one-hex-spelling.allow]]
+in     = "cc.jumpkick.repo.s3.SigV4Signer"
+reason = "uppercase percent-encoding of a URI, not a digest: Character.toUpperCase(Character.forDigit(..)) is a different function"
+
+# G20. The host is read in one place (Os) and the path separator has two owners, one per
+# vocabulary: Classpaths for -cp, SearchPath for PATH. They disagree about blank entries on purpose.
+[guards.one-host-surface]
+kind       = "forbid"
+signatures = ["java.lang.System#getProperty(**)", "java.io.File#pathSeparator", "java.io.File#pathSeparatorChar"]
+args       = ["os.name", "path.separator"]
+owner      = ["cc.jumpkick.host.Os", "cc.jumpkick.host.Classpaths", "cc.jumpkick.host.SearchPath"]
+instead    = "Os.isWindows() / isDarwin() / isLinux() / name(); Classpaths.join / split for -cp; SearchPath.prepend / entries for PATH"
+why        = "a copy of the host predicate that tests contains(\"win\") calls Darwin a Windows box"
+
+# G26. A plugin forks through the SDK's one fork owner; a hand-rolled fork is where the wrong JDK
+# and the missing .exe get in.
+[guards.plugin-fork-owner]
+kind       = "forbid"
+signatures = ["java.lang.ProcessBuilder#<init>(**)", "java.lang.Runtime#exec(**)"]
+scope      = ["plugins/*", "shared/plugin-sdk"]
+owner      = "cc.jumpkick.plugin.build.TaskExec"
+instead    = "exec.tool(name | path), then run() / stream(sink) / start()"
+why        = "a hand-rolled fork is where the wrong JDK and the missing .exe get in"
+
+[[guards.plugin-fork-owner.allow]]
+in     = "cc.jumpkick.asyncapi.Protoc"
+reason = "runs inside a generator step's forked JVM, which carries nothing of jk's: protoc is the path the step handed as ${extra:protoc}"
+
+[[guards.plugin-fork-owner.allow]]
+in     = "cc.jumpkick.plugin.image.AotCacheTrainer"
+reason = "three container-runtime forks (docker/podman info, run, stop): the runtime is a PATH name the user may configure, and ToolRun absolutises its executable head"
+
+# G40. Files.isExecutable is 33.4 µs on Windows against 0.52 on Linux — a security-descriptor read
+# plus an AccessCheck — for a question Windows answers by extension.
+[guards.runnable-owner]
+kind       = "forbid"
+signatures = ["java.nio.file.Files#isExecutable(**)"]
+owner      = "cc.jumpkick.host.PathUtil"
+instead    = "cc.jumpkick.host.PathUtil.isRunnable(path)"
+why        = "an access check off Windows, an extension test on it: 64x cheaper where it matters"
+
+[[guards.runnable-owner.allow]]
+in     = "cc.jumpkick.task.ActionCache"
+reason = "executableBit wants the POSIX bit itself and is already skipped on Windows"
+
+[[guards.runnable-owner.allow]]
+in     = "cc.jumpkick.engine.plugin.WorkerSession"
+reason = "probes /usr/bin/setsid once at class load, behind Os.isWindows(); the text guard exempted the same line by that shape"
+
+# G125. A file is moved over another in one place. Windows denies a replace while any handle has the
+# target open, whatever sharing it was opened with (78% of attempts against one looping reader);
+# AtomicWrites retries that denial, and a hand-rolled ATOMIC_MOVE fails the write instead. Read as
+# text so the test and fixture trees, which a module lane does not always compile, are held to it too.
+[guards.atomic-move-owner]
+kind    = "text"
+files   = [
+  "**/src/main/java/**/*.java", "**/src/main/kotlin/**/*.kt",
+  "**/src/test/java/**/*.java", "**/src/test/kotlin/**/*.kt",
+  "**/src/fixtures/java/**/*.java", "**/src/e2e/java/**/*.java",
+]
+blank   = "comments+strings"
+pattern = '\bATOMIC_MOVE\b'
+owner   = ["shared/host/src/main/java/cc/jumpkick/host/AtomicWrites.java"]
+fixture = "server/guard/fixtures/atomic-move-owner"
+hit     = 'Files.move(tmp, target, StandardCopyOption.ATOMIC_MOVE);'
+miss    = 'AtomicWrites.moveInto(tmp, target);'
+instead = "AtomicWrites.replace / copy for content, moveInto to put a staged file or link over a target, publish to install a new file or tree"
+why     = "a hand-rolled atomic move skips the Windows retry, so a reader holding the target open fails the write"
+
+[[guards.atomic-move-owner.allow]]
+in     = "clients/intellij/src/test/java/cc/jumpkick/idea/InstalledJk.java"
+reason = "the IntelliJ plugin is wire-only, with no edge to any workspace module, so AtomicWrites is not on its test classpath; the seed copy renames over a file no reader holds open"
+
+# G122. A virtual thread that loads a class or computes pins its carrier; a fresh engine preparing a
+# wide workspace on them deadlocked. The engine, the plan executor and the resolver's solves never
+# use io() or a virtual-thread executor of their own; the repository and resolver network fan-outs
+# are the waiters io() is for, each listed.
+[guards.engine-off-virtual-threads]
+kind       = "forbid"
+signatures = ["cc.jumpkick.run.JkThreads#io(**)", "java.util.concurrent.Executors#newVirtualThreadPerTaskExecutor(**)"]
+scope      = ["server/engine", "shared/jk-api", "server/io", "server/resolver"]
+owner      = "cc.jumpkick.repo.ArtifactFanOut"
+instead    = "JkThreads.cpu() for work that computes; JkThreads.platform() for a body that also waits on other work"
+why        = "a virtual thread that loads a class or computes pins its carrier, and with every carrier pinned the engine stops"
+
+[[guards.engine-off-virtual-threads.allow]]
+in     = "cc.jumpkick.repo.RepoLegs"
+reason = "one leg per repository host, each waiting on its HTTP response"
+
+[[guards.engine-off-virtual-threads.allow]]
+in     = "cc.jumpkick.repo.ChecksumSidecars"
+reason = "fetches the .sha256 and .sha1 sidecars beside the artifact download: a wait on the network"
+
+[[guards.engine-off-virtual-threads.allow]]
+in     = "cc.jumpkick.repo.EffectivePomBuilder"
+reason = "fetches parent and import POMs concurrently: a wait on the network per POM"
+
+[[guards.engine-off-virtual-threads.allow]]
+in     = "cc.jumpkick.resolver.CacheSync"
+reason = "downloads the lock's artifacts into the store: a wait on the network per artifact"
+
+[[guards.engine-off-virtual-threads.allow]]
+in     = "cc.jumpkick.resolver.ArtifactMaterializer"
+reason = "fetches the artifacts a lock names: a wait on the network per artifact"
+
+[[guards.engine-off-virtual-threads.allow]]
+in     = "cc.jumpkick.resolver.PrefetchPool"
+reason = "prefetches version metadata ahead of the solve: a wait on the network per module"
+
+# G45. A blind walk discards the attributes it already read and re-resolves each path to ask again.
+[guards.blind-tree-walks]
+kind       = "forbid"
+signatures = [
+  "java.nio.file.Files#walk(**)",
+  "java.nio.file.Files#walkFileTree(**)",
+  "java.nio.file.Files#newDirectoryStream(**)",
+  "java.nio.file.Files#list(**)",
+]
+owner      = "cc.jumpkick.host.PathUtil"
+instead    = "cc.jumpkick.host.PathUtil.forEachRegularFile(root, (file, attrs) -> …)"
+why        = "re-resolving each path to ask again is the dominant cost of walking a large tree"
+
+[[guards.blind-tree-walks.allow]]
+in     = "clients/intellij"
+reason = "the IntelliJ plugin is wire-only and never loads a jk jar, so PathUtil is not on its classpath"
+
+# G46. Removing a JDK is minutes of download and may be pinned by an IDE, a shell or another
+# project's lockfile: it happens only when the user asked for it, in an explicit jk jdk verb.
+[guards.jdk-removal-confined]
+kind       = "forbid"
+signatures = ["cc.jumpkick.jdk.JdkGarbage"]
+owner      = "cc.jumpkick.command.toolchain.JdkUpdateCommand"
+instead    = "provisioning installs; only `jk jdk update` queues a superseded install and drains it, after asking"
+why        = "an ordinary build once deleted the JDK it was running on, twice in one afternoon"
+
+# G12. A step name typed as a literal is a producer/consumer contract with no compiler behind it:
+# a typo becomes a missing dependency edge, not a build error. Hyphenated names only — the
+# single-word values (train, install, select) are ordinary English in paths and help text.
+[guards.task-names]
+kind    = "vocabulary"
+owner   = "cc.jumpkick.run.TaskNames"
+shape   = "hyphenated"
+instead = "TaskNames.<CONSTANT>"
+why     = "a step name typed by hand is an edge that quietly does not exist"
+
+[[guards.task-names.allow]]
+in     = "shared/host/src/main/java/cc/jumpkick/host/GraalLauncher.java"
+reason = "GraalVM's native-image launcher file name is not a step name; it has its own owner and must not borrow the constant"
+
+# G13. A file jk owns is named once. A third-party tool's own config.toml must not borrow the
+# constant either: give that vocabulary its own owner.
+[guards.manifest-names]
+kind    = "vocabulary"
+owner   = "cc.jumpkick.host.ManifestNames"
+instead = "ManifestNames.<CONSTANT>, or ManifestPaths.<CONSTANT> from core upward"
+why     = "a file JumpKick owns is named once, in ManifestNames"
+
+[[guards.manifest-names.allow]]
+in     = "clients/intellij"
+reason = "the IntelliJ plugin is wire-only and never loads a jk jar, so ManifestNames is not on its classpath"
+
+# G15. A cache tier is named once, in the CacheTree enum. A directory that is not a cache tier —
+# a module's own build/generated, say — must not borrow the constant. A session's `actions` (its
+# timeline, in /api/sessions and session.json) is a field name, not the action-cache tier.
+[guards.cache-tiers]
+kind     = "vocabulary"
+owner    = "cc.jumpkick.host.CacheTree"
+homonyms = ["sha256", "generated", "projects", "npm", "bun", "yarn", "kts", "actions"]
+instead  = "CacheTree.<TIER>.under(cacheRoot)"
+why      = "a cache tier is named once; the homonyms each have their own owner"
+
+# G17. A wire message type typed as a literal is a producer/consumer contract with no compiler
+# behind it: a typo becomes an event nobody handles. A dashboard-only SSE frame or a CLI transcript
+# envelope keeps its own literal.
+[guards.wire-types]
+kind    = "vocabulary"
+owner   = "cc.jumpkick.wire.protocol.EngineProtocol"
+shape   = "hyphenated"
+instead = "EngineProtocol.<CONSTANT>"
+why     = "a wire type typed by hand is an event nobody handles"
+
+# G18. jk's build output directory is named once, in OutputDirs.TARGET. A `target` that is not
+# this directory — a CLI parameter, javac's -target, a BSP field — is an allow entry with its reason.
+[guards.target-dir]
+kind    = "vocabulary"
+owner   = "cc.jumpkick.host.OutputDirs"
+shape   = "regex:target"
+instead = "BuildLayout.TARGET, or BuildLayout.moduleTargetDir(mod)"
+why     = "the output directory is named once; renaming it must not miss a spelling"
+
+[[guards.target-dir.allow]]
+in     = "clients/intellij"
+reason = "the IntelliJ plugin is wire-only and never loads a jk jar, so OutputDirs is not on its classpath"
+
+[[guards.target-dir.allow]]
+in     = "clients/cli/src/main/java/cc/jumpkick/command/toolchain/ToolInstallCommand.java"
+reason = "a CLI parameter named target (a coordinate, a file, a directory or a git URL)"
+
+[[guards.target-dir.allow]]
+in     = "server/toolchain/src/main/java/cc/jumpkick/mvn/JooqPlugin.java"
+reason = "jooq-codegen-maven's <generator><target> element: the POM block naming the generated package and directory"
+
+[[guards.target-dir.allow]]
+in     = "clients/cli/src/main/java/cc/jumpkick/command/toolchain/ToolRunCommand.java"
+reason = "a CLI parameter named target (a coordinate, a file, a directory or a git URL)"
+
+[[guards.target-dir.allow]]
+in     = "clients/cli/src/main/java/cc/jumpkick/cli/bsp/BspServer.java"
+reason = "the target field of a BSP request, in someone else's protocol"
+
+[[guards.target-dir.allow]]
+in     = "plugins/groovy-compiler/src/main/java/cc/jumpkick/groovy/compiler/GroovyCompiler.java"
+reason = "groovyc's target option (a bytecode level)"
+
+[[guards.target-dir.allow]]
+in     = "server/toolchain/src/main/java/cc/jumpkick/mvn/PluginFacts.java"
+reason = "Maven's <target> compiler configuration key, in someone else's file"
+
+[[guards.target-dir.allow]]
+in     = "shared/core/src/main/java/cc/jumpkick/config/TestEnvValues.java"
+reason = "the ${target} interpolation variable name: it expands to the output directory, but the token is a variable name in jk.toml and renaming the directory must not rename it"
+
+# G16. A repository name is spelled once, in RepositorySpec: `central` is the store directory, the
+# lockfile source prefix and the repo-group entry at once, so a store written under one spelling and
+# read under another is a cache that silently never hits.
+[guards.repository-names]
+kind    = "vocabulary"
+owner   = "cc.jumpkick.model.RepositorySpec"
+instead = "RepositorySpec.<CONSTANT>"
+why     = "a repository name spelled twice is a store that silently never hits"
+
+[[guards.repository-names.allow]]
+in     = "server/engine/src/main/java/cc/jumpkick/runtime/PlannerResources.java"
+reason = "`jumpkick` here is a package path segment (Path.of(\"cc\", \"jumpkick\", …)), not a repository name"
+
+[[guards.repository-names.allow]]
+in     = "server/engine/src/main/java/cc/jumpkick/runtime/TaskForecaster.java"
+reason = "`jumpkick` here is a package path segment (Path.of(\"cc\", \"jumpkick\", …)), not a repository name"
+
+[[guards.repository-names.allow]]
+in     = "shared/core/src/main/java/cc/jumpkick/config/FormatStyles.java"
+reason = "`google` here is a formatter style name (ktfmt / google-java-format), not a repository"
+
+[[guards.repository-names.allow]]
+in     = "plugins/formatter/src/main/java/cc/jumpkick/format/CodeFormatter.java"
+reason = "`google` here is a formatter style name (ktfmt / google-java-format), not a repository"
+
+# G70. Maven Central is addressed one way. repo1.maven.org is a CNAME for the canonical host, so it
+# fetches the same bytes — and matches neither the mirror nor the per-host cooldown.
+[guards.central-address]
+kind     = "text"
+files    = ["**/src/main/**/*.java"]
+patterns = ["repo1\\.maven\\.org", "https://repo\\.maven\\.apache\\.org/maven2/?"]
+owner    = "shared/jk-api/src/main/java/cc/jumpkick/model/RepositorySpec.java"
+hit      = "URI.create(\"https://repo.maven.apache.org/maven2/\")"
+miss     = "URI.create(\"https://repo.example.org/maven2/\")"
+instead  = "RepositorySpec.MAVEN_CENTRAL, through RepoGroupBuilder"
+why      = "the mirror and the cooldown key on the canonical host; an alias matches neither"
+
+[[guards.central-address.allow]]
+in     = "server/toolchain/src/main/java/cc/jumpkick/gradle/GradleImporter.java"
+reason = "recognises a foreign build file's declared repository: every spelling a user may have typed"
+
+[[guards.central-address.allow]]
+in     = "server/toolchain/src/main/java/cc/jumpkick/mvn/RepoModelResolver.java"
+reason = "recognises a foreign build file's declared repository: every spelling a user may have typed"
+
+[[guards.central-address.allow]]
+in     = "shared/toolchain-jdk/src/main/java/cc/jumpkick/gradle/GradleExporter.java"
+reason = "writes a foreign build file's repository block in that file's own vocabulary"
+
+# G150. Whether a host is this machine has one answer, RepositorySpec.loopback (and loopbackAuthority
+# for a host:port): an address literal in 127/8 or ::1, in every spelling, no lookup. A string
+# comparison against a loopback literal is a second answer that misses the mapped and 127/8 forms.
+[guards.one-loopback]
+kind     = "text"
+files    = ["**/src/main/**/*.java"]
+pattern  = '(?:equals|equalsIgnoreCase|startsWith)\("(?:127\.|\[?::1|0:0:0:0:0:0:0:1)'
+hit      = 'host.startsWith("127.")'
+miss     = 'URI.create("http://127.0.0.1:" + port)'
+instead  = "RepositorySpec.loopback(host), or RepositorySpec.loopbackAuthority(authority) for a host:port"
+why      = "a loopback test outside RepositorySpec misses [::ffff:127.0.0.1] and the rest of 127/8"
+
+# G119. A Maven resolve gets its repositories from RepoGroupBuilder, which lays the user's own
+# repositories over the public baseline and routes each through the mirror that stands in for it. A
+# MavenRepo built over Central's URL by hand goes around both: behind a firewall that admits only
+# the user's repository it fails, and on an open network it dials Central behind the mirror's back.
+[guards.central-through-the-group]
+kind     = "text"
+files    = ["**/src/main/**/*.java"]
+patterns = ["new\\s+MavenRepo\\(\\s*RepositorySpec\\.MAVEN_CENTRAL\\b", "RepositorySpec\\.MAVEN_CENTRAL\\.url\\(\\)"]
+hit      = "new MavenRepo(RepositorySpec.MAVEN_CENTRAL.name(), RepositorySpec.MAVEN_CENTRAL.url(), http, cas)"
+miss     = "new ToolResolver(RepoGroupBuilder.buildDefault(cas))"
+instead  = "RepoGroupBuilder.buildFor(project, …) with a project in hand, RepoGroupBuilder.buildDefault(cas) without one"
+why      = "a repository built over Central by hand skips the user's repositories and mirrors, so a firewalled resolve fails and an open one goes around the mirror"
+
+[[guards.central-through-the-group.allow]]
+in     = "shared/client-io/src/main/java/cc/jumpkick/repo/RepoIdentity.java"
+reason = "names Central's origin as a store identity; opens no connection"
+
+[[guards.central-through-the-group.allow]]
+in     = "shared/client-io/src/main/java/cc/jumpkick/repo/RepoArtifactStore.java"
+reason = "names Central's origin as a store key; opens no connection"
+
+[[guards.central-through-the-group.allow]]
+in     = "shared/client-io/src/main/java/cc/jumpkick/repo/M2Backing.java"
+reason = "recognises Central's origin to place its files in the Maven local repository; opens no connection"
+
+[[guards.central-through-the-group.allow]]
+in     = "server/engine/src/main/java/cc/jumpkick/runtime/HardwareProbe.java"
+reason = "seeds a probe store under Central's origin key; opens no connection"
+
+[[guards.central-through-the-group.allow]]
+in     = "server/engine/src/main/java/cc/jumpkick/runtime/base/TestStoreSeed.java"
+reason = "seeds a test store under Central's origin key; opens no connection"
+
+[[guards.central-through-the-group.allow]]
+in     = "server/io/src/main/java/cc/jumpkick/repo/PomParser.java"
+reason = "compares a POM-declared repository's host to Central's; opens no connection"
+
+[[guards.central-through-the-group.allow]]
+in     = "server/toolchain/src/main/java/cc/jumpkick/gradle/GradleImporter.java"
+reason = "recognises a foreign build file's declared repository; opens no connection"
+
+[[guards.central-through-the-group.allow]]
+in     = "server/toolchain/src/main/java/cc/jumpkick/mvn/RepoModelResolver.java"
+reason = "recognises a foreign build file's declared repository; opens no connection"
+
+[[guards.central-through-the-group.allow]]
+in     = "shared/toolchain-jdk/src/main/java/cc/jumpkick/compat/DistMirrors.java"
+reason = "the Apache Maven distribution's public base, a tool download DownloadOrigins mirrors itself"
+
+[[guards.central-through-the-group.allow]]
+in     = "server/io/src/main/java/cc/jumpkick/repo/PomRuntimeClasspath.java"
+reason = "a plugin worker's closure resolves against the built-in remotes, each routed through RepoMirrors.apply"
+
+# G28. Retired wire-key spellings have no owner by definition — there is deliberately no constant
+# left to read them from — so the ban list is written here and the live owners are named in `instead`.
+[guards.retired-wire-keys]
+kind     = "text"
+files    = ["**/src/main/**/*.java", "clients/web/src/main/resources/web/**"]
+blank    = "none"
+patterns = ["(?<=[\"'.])tests?(?:Total|Succeeded|Failed|Skipped)(?![A-Za-z0-9_$])"]
+hit      = "d.testsTotal"
+miss     = "d.testsTotalLine"
+instead  = "TestSummary.WIRE_KEY with countsJson/countsMap/readCounts — the nested tests:{total,succeeded,failed,skipped} object"
+why      = "a retired spelling back in production source is a reader of a shape nobody writes"
+
+# A jk.toml a build may be parsing is replaced in one rename, never truncated and rewritten: a
+# reader that lands between the two sees half a manifest.
+[guards.manifest-writes-atomic]
+kind     = "text"
+files    = ["**/src/main/java/**/*.java"]
+blank    = "comments+strings"
+patterns = ['Files\.write(?:String)?\(\s*\w*[mM]anifest\w*\s*,']
+fixture  = "server/guard/fixtures/manifest-writes-atomic"
+hit      = "Files.writeString(manifest, edited);"
+miss     = "AtomicWrites.replace(manifest, edited);"
+instead  = "AtomicWrites.replace(manifest, text), or ManifestEdit for a dependency, workspace or java edit"
+why      = "a concurrently-parsing build must never see a torn jk.toml"
+
+[[guards.manifest-writes-atomic.allow]]
+in     = "plugins/android/src/main/java/cc/jumpkick/android/ManifestStep.java"
+reason = "writes a stub AndroidManifest.xml into the build's own output, which nothing else reads while it is written"
+
+# G154. Whether a build is the release is decided from the tree in one place: ReleaseSession takes
+# the request's session from ProtoSession.sessionOf and makes it a release exactly when the checkout
+# is clean at the declared version's tag. An engine verb that read the session straight off the
+# wire would build a snapshot of a tagged tree while every other verb built its release.
+[guards.release-session-owner]
+kind     = "text"
+files    = ["server/*/src/main/java/**/*.java", "plugins/*/src/main/java/**/*.java"]
+blank    = "comments"
+patterns = ['\bProtoSession\.sessionOf\(']
+owner    = "server/engine/src/main/java/cc/jumpkick/runtime/ReleaseSession.java"
+fixture  = "server/guard/fixtures/release-session-owner"
+hit      = 'Session session = ProtoSession.sessionOf(requestLine, cancelToken);'
+miss     = 'Session session = ReleaseSession.sessionOf(requestLine, cancelToken);'
+instead  = "ReleaseSession.sessionOf(requestLine, cancel)"
+why      = "a session read off the wire alone builds a snapshot of a tagged tree the other verbs build as the release"
+
+# G153. A jk.toml key that used to work and is now refused is an entry in RetiredKeys: the parser
+# refuses from that list, the writers' tests check every scaffold and import against it, and the
+# docs print it. A refusal typed anywhere else in the parser is a retired key the list, the tests
+# and the docs never hear of.
+[guards.retired-keys-one-list]
+kind     = "text"
+files    = ["shared/core/src/main/java/cc/jumpkick/config/**/*.java", "shared/core/src/main/java/cc/jumpkick/plugin/manifest/**/*.java"]
+blank    = "comments"
+patterns = ['"[^"\n]*(?:has no key|was retired|is retired|moved under|moved to \[|no longer (?:read|accept|support)|is not supported; (?:move|put)|does not belong in jk\.toml)']
+owner    = "shared/core/src/main/java/cc/jumpkick/config/RetiredKeys.java"
+fixture  = "server/guard/fixtures/retired-keys-one-list"
+hit      = 'throw new JkBuildParseException("[test] has no key include-tags; write a suite");'
+miss     = 'RetiredKeys.refuse(root);'
+instead  = "add an entry to RetiredKeys.ALL (key, release, replacement, remedy) and paste RetiredKeys.markdown() into docs/user/projects.md"
+why      = "a retired key refused outside the one list is missing from the writers' check and the docs table"
+
+# G71. `class` is banned as a field key in the SPA only: .class literals and the test-worker
+# discovery protocol keep the token live in Java on purpose. The dashboard reads d.testClass. The
+# SPA's own files sit at the top of web/; the libraries under web/vendor/ are not hand-typed.
+[guards.spa-no-class-key]
+kind     = "text"
+files    = ["clients/web/src/main/resources/web/*"]
+blank    = "none"
+patterns = ["(?<=[\"'.])class(?![A-Za-z0-9_$])"]
+hit      = "d.class"
+miss     = "el.className"
+instead  = "EngineProtocol.TEST_CLASS_FIELD (\"testClass\"): the SPA reads d.testClass"
+why      = "the dashboard hand-types every key it reads, so a retired key there is silent"
+
+# G5. Every ##JK<X>: marker is one end of a parent/child protocol: the plugin declares it and the
+# engine reads it. Named once it is a dead protocol; named three times it is a lockstep waiting to
+# break — and neither end fails loudly at runtime.
+[guards.wire-prefix-pairs]
+kind    = "text"
+files   = ["**/src/main/java/**/*.java", "**/jk-plugin.toml"]
+pattern = '"##JK[A-Z]+:"'
+count   = { exactly = 2, per = "match" }
+hit     = 'String prefix = "##JKFMT:";'
+instead = "reference the declaring constant instead of re-typing the literal"
+why     = "a protocol prefix has exactly two ends: one writes it, one reads it"
+
+# G48. An inline Javadoc tag needs a space before its payload: {@code .asc}, not the glued form,
+# which renders as literal garbage and can block FQCN shortening for the whole file.
+[guards.no-glued-inline-tag]
+kind    = "text"
+files   = ["**/src/**/*.java"]
+blank   = "code"
+pattern = '\{@(?:code|value|linkplain|link)[^\s}a-zA-Z]'
+hit     = "/** see {@code.asc} */"
+miss    = "/** see {@code .asc} */"
+instead = "a space before the payload: {@code .asc}"
+why     = "a glued inline tag renders as garbage and blocks the shortener for the whole file"
+
+# G49. jk lives under $HOME/.jk, on every platform. Deliberately not comment-blind: a path spelled
+# in a comment, a doc or an installer misleads the same reader.
+[guards.single-home-root]
+kind     = "text"
+blank    = "none"
+files    = [
+  "**/*.java", "**/*.kt", "**/*.kts", "**/*.md", "**/*.sh", "**/*.ps1", "**/*.bat",
+  "**/*.html", "**/*.js", "**/*.mjs", "**/*.css",
+]
+patterns = [
+  '\.local/share', '\.local/state', '\.local/bin', '\.cache/jk', '\.config/jk',
+  'XDG_[A-Z_]+', 'LOCALAPPDATA', 'APPDATA', '<data>',
+  '(?i)\bdata root\b', '(?i)\bdata/lib\b',
+  '\$\{?JK_HOME\}?[/\\]data\b', '--data(?:-dir)?\b',
+  '(?:homeDir\(\)|JkDirs\.home\(\))\.resolve\("data"\)',
+  'JK_DATA_DIR|JK_BUILDS_DIR|JK_TMP_DIR|JK_BIN_DIR|JK_INSTALL_DIR',
+  'JK_CONFIG_DIR|JK_CONFIG_FILE',
+]
+hit      = "the data root"
+miss     = "the store root"
+instead  = "resolve paths through cc.jumpkick.host.JkDirs (JK_HOME, plus JK_STORE_DIR / JK_CACHE_DIR / JK_STATE_DIR / JK_JDKS_DIR)"
+why      = "JumpKick has one home; a layout it does not have, named anywhere, misleads the reader"
+
+[[guards.single-home-root.allow]]
+in     = "shared/core/src/main/java/cc/jumpkick/config/BuildEnv.java"
+reason = "forwards XDG_RUNTIME_DIR, the session's runtime dir a Wayland socket name is relative to; it lays out no jk directory"
+
+[[guards.single-home-root.allow]]
+in     = "server/engine/src/test/java/cc/jumpkick/engine/plugin/WorkerEnvTest.java"
+reason = "asserts XDG_RUNTIME_DIR, the session's runtime dir, reaches a worker beside WAYLAND_DISPLAY"
+
+[[guards.single-home-root.allow]]
+in     = "docs/user/build.md"
+reason = "lists XDG_RUNTIME_DIR among the display variables a worker inherits; it names the desktop session's dir, no jk layout"
+
+[[guards.single-home-root.allow]]
+in     = "shared/core/src/main/java/cc/jumpkick/config/TerminalFonts.java"
+reason = "reads another program's XDG_CONFIG_HOME to find the terminal's font"
+
+[[guards.single-home-root.allow]]
+in     = "shared/core/src/main/java/cc/jumpkick/config/InstalledFonts.java"
+reason = "lists the operating system's font directories, which are not a jk layout"
+
+[[guards.single-home-root.allow]]
+in     = "server/engine/src/main/java/cc/jumpkick/engine/savings/AgentUsage.java"
+reason = "reads another program's XDG_DATA_HOME to find Muse's session files"
+
+[[guards.single-home-root.allow]]
+in     = "docs/user/config.md"
+reason = "names where Muse, another program, keeps its session files under XDG_DATA_HOME"
+
+[[guards.single-home-root.allow]]
+in     = "shared/core/src/test/java/cc/jumpkick/config/TerminalFontsRealTest.java"
+reason = "fixtures for the terminal config files TerminalFonts reads under another program's data directory"
+
+[[guards.single-home-root.allow]]
+in     = "clients/cli/src/main/java/cc/jumpkick/cli/engine/EngineScope.java"
+reason = "the systemd user bus is $XDG_RUNTIME_DIR/bus; that directory is not a jk layout root"
+
+[[guards.single-home-root.allow]]
+in     = "clients/cli/src/test/java/cc/jumpkick/cli/engine/EngineScopeTest.java"
+reason = "fixtures for the systemd user bus check"
+
+[[guards.single-home-root.allow]]
+in     = "shared/client-io/src/main/java/cc/jumpkick/secret/HostSession.java"
+reason = "the D-Bus session bus is $XDG_RUNTIME_DIR/bus when no address is set; that directory is not a jk layout root"
+
+[[guards.single-home-root.allow]]
+in     = "shared/toolchain-jdk/src/main/java/cc/jumpkick/discovery/MiseProbe.java"
+reason = "reads mise's own layout (MISE_DATA_DIR, XDG_DATA_HOME, .local/share/mise) to discover JDKs"
+
+[[guards.single-home-root.allow]]
+in     = "shared/toolchain-jdk/src/test/java/cc/jumpkick/discovery/MiseProbeTest.java"
+reason = "fixtures for mise's own layout"
+
+[[guards.single-home-root.allow]]
+in     = "server/engine/src/main/java/cc/jumpkick/runtime/NodeNetwork.java"
+reason = "bun reads its global config from XDG_CONFIG_HOME and no npm user config; jk points it at a per-run directory holding the registry, scopes and credentials"
+
+[[guards.single-home-root.allow]]
+in     = "shared/toolchain-jdk/src/main/java/cc/jumpkick/jdk/IntellijJdkTable.java"
+reason = "reads IntelliJ's own config location (APPDATA, XDG_CONFIG_HOME)"
+
+[[guards.single-home-root.allow]]
+in     = "shared/toolchain-jdk/src/test/java/cc/jumpkick/jdk/IntellijJdkTableTest.java"
+reason = "fixtures for IntelliJ's own config location"
+
+[[guards.single-home-root.allow]]
+in     = "shared/core/src/main/java/cc/jumpkick/desktop/DesktopIdentity.java"
+reason = "the Start-menu shortcut (APPDATA) and the desktop entry (XDG_DATA_HOME) live where the desktop looks for them, which is not a jk layout"
+
+[[guards.single-home-root.allow]]
+in     = "shared/core/src/test/java/cc/jumpkick/desktop/DesktopIdentityTest.java"
+reason = "fixtures for where the desktop looks for the Start-menu shortcut and the desktop entry"
+
+[[guards.single-home-root.allow]]
+in     = "shared/client-io/src/main/java/cc/jumpkick/winhost/RootDiscovery.java"
+reason = "reads IntelliJ's and VS Code's recent-project lists from their own config location (APPDATA)"
+
+[[guards.single-home-root.allow]]
+in     = "shared/client-io/src/main/java/cc/jumpkick/winhost/WindowsSetup.java"
+reason = "hands RootDiscovery the APPDATA folder where the IDEs keep their recent-project lists"
+
+[[guards.single-home-root.allow]]
+in     = "shared/core/src/main/java/cc/jumpkick/config/RequestEnvNames.java"
+reason = "names the desktop session and Windows profile variables (XDG_*, APPDATA, LOCALAPPDATA) the client forwards for the engine's own lookups; it lays out no jk directory"
+
+[[guards.single-home-root.allow]]
+in     = "shared/host/src/test/java/cc/jumpkick/host/JkDirsTest.java"
+reason = "asserts that the retired XDG / AppData variables are ignored"
+
+[[guards.single-home-root.allow]]
+in     = "clients/cli/src/main/java/cc/jumpkick/cli/engine/RetiredEngineLayouts.java"
+reason = "names the retired layouts in order to migrate away from them"
+
+[[guards.single-home-root.allow]]
+in     = "clients/cli/src/test/java/cc/jumpkick/cli/engine/EngineFleetCommandLineTest.java"
+reason = "fixture for a retired LOCALAPPDATA layout"
+
+[[guards.single-home-root.allow]]
+in     = "clients/cli/src/test/java/cc/jumpkick/command/WrapperTemplateTest.java"
+reason = "asserts the wrapper template does not contain the retired variables"
+
+[[guards.single-home-root.allow]]
+in     = "bench/agent-loop/results/2026-11-18-anchor-push/chain5.sh"
+reason = "a banked bench script, kept as it ran: its PATH names the directory the agent CLIs under test install into, which is not a jk layout"
+
+[[guards.single-home-root.allow]]
+in     = "bench/agent-loop/results/2026-11-18-anchor-push/chain6.sh"
+reason = "a banked bench script, kept as it ran: its PATH names the directory the agent CLIs under test install into, which is not a jk layout"
+
+# G50. A ticket id names a tracker this repository's readers do not have. Extension-blind on
+# purpose: every scope this rule was given by extension is where it was missed next. An id is the
+# board's five characters (or an imported four-digit one); a TODO( or FIXME( that names the
+# follow-up it waits for is the one place it may stand.
+[guards.no-ticket-ids]
+kind    = "text"
+files   = ["**"]
+blank   = "none"
+pattern = '(?<!TODO\(|FIXME\()\bJK-(?:\d{4}|[0-9A-Z]{5})\b'
+fixture = "server/guard/fixtures/no-ticket-ids"
+hit     = "// the cache is keyed by path (JK-R0N5S)"
+miss    = "// TODO(JK-R0N5S): key the cache by content"
+instead = "state the invariant or the defect; history belongs in the commit message, not the tree"
+why     = "a ticket id names a tracker the reader does not have; a Giter8 template writes it into a user's project"
+
+[[guards.no-ticket-ids.allow]]
+in     = "AGENTS.md"
+reason = "documents the board protocol an agent follows, ids included"
+
+[[guards.no-ticket-ids.allow]]
+in     = "docs/contributors/comments.md"
+reason = "states the ban, using ids as its own examples"
+
+[[guards.no-ticket-ids.allow]]
+in     = "jk-guards.toml"
+reason = "this rule's own hit fixture"
+
+[[guards.no-ticket-ids.allow]]
+in     = "server/guard/fixtures/no-ticket-ids"
+reason = "this rule's fixture: an id it must catch and one it must let stand"
+
+[[guards.no-ticket-ids.allow]]
+in     = "docs/contributors/releases.md"
+reason = "shows a ticket id as the bullet a release note must not be"
+
+[[guards.no-ticket-ids.allow]]
+in     = "scripts/test-release-notes.sh"
+reason = "the release-notes check's fixture for a bullet that names a ticket"
+
+[[guards.no-ticket-ids.allow]]
+in     = "bench/agent-loop/results"
+reason = "banked bench results, kept as they were written when the run was judged"
+
+# G59. A comment that narrates history describes a tree that no longer exists. State the current
+# invariant; history belongs in the commit body. Comments and prose only: a string literal that
+# says "formerly" is data, and so is a Markdown code span. An older jk has no prose view and holds
+# the rule back.
+[guards.no-historical-narration]
+kind        = "text"
+requires-jk = "0.52.0"
+files       = ["**/*.java", "**/*.kt", "**/*.kts", "**/*.md", ".github/**/*.yml"]
+blank       = "prose"
+patterns = [
+  '(?i)(?:this|it|they|javadoc) used to\b',
+  '(?i)\bused to (?:be|say|live|scan)\b',
+  '(?i)\bformerly\b',
+  '(?i)\bback-compat',
+  '(?i)\bfor future agents\b',
+  '(?i)\bkept for migration\b',
+  '(?i)\bdo not revert\b',
+  '(?i)\bas (?:they|it) used to\b',
+  '(?i)\b(?:was|were) previously\b',
+  '(?i)\bpreviously (?:kept|restated|named|ignored|hashed|invisible|parsed)\b',
+  '(?i)\bused to (?:hand-roll|fall (?:straight )?through|re-parse|re-derive|probe|buffer|rebuild|skip|forget|disagree|land here)\b',
+  '(?i)\ban earlier (?:revision|version) of\b',
+]
+hit      = "// this used to be a list"
+miss     = "// used to detect a stale entry"
+instead  = "state the current invariant"
+why      = "historical narration describes a tree that no longer exists"
+
+[[guards.no-historical-narration.allow]]
+in     = "AGENTS.md"
+reason = "names the banned narration phrases as the policy"
+
+[[guards.no-historical-narration.allow]]
+in     = "docs/contributors/comments.md"
+reason = "names the banned narration phrases as the policy"
+
+# G123. The product is JumpKick; `jk` is the command. Public prose that says "jk" for the product
+# reads as a command name where the other tools get their product names: the docs, the skill an
+# agent reads, the READMEs a template writes into a new project and the website. The prose view of
+# Markdown blanks fenced blocks, code spans, link targets and URLs, so `jk build`, `~/.jk` and jk.toml
+# pass; of HTML it blanks tags, code and the aria-hidden mock-ups of a terminal or the dashboard. The
+# skill's `name: jk` is its folder's name. An older jk has no prose view and holds the rule back; one
+# without the HTML view knows no `html` language and leaves the website out.
+[guards.product-name-in-docs]
+kind        = "text"
+requires-jk = "0.52.0"
+files       = [
+  "README.md", "CONTRIBUTING.md", "AGENTS.md", "SECURITY.md", "docs/**/*.md", "clients/*/README.md",
+  "shared/core/src/main/resources/cc/jumpkick/docs/skill/*.md",
+  "templates/**/README.md", "plugins/*/src/main/resources/templates/**/README.md",
+  "server/engine/src/main/resources/cc/jumpkick/giter8/shipped/**/README.md", "hosting/public/*.html",
+]
+languages   = ["prose", "html"]
+blank       = "prose"
+pattern     = '(?m)(?<![\w./~\\-]|^name: )jk(?![\w/\\-]|\.\w)'
+hit         = "Between builds jk keeps 186 MiB resident."
+miss        = "Run `jk build`; it reads `~/.jk` and jk.toml, as [the guide](docs/jk.md) says.\nname: jk"
+instead     = "JumpKick for the product, the tool or a comparison; `jk` in a code span for the command, a command line or a path"
+why         = "a doc that calls the product by its command name reads as a command, where Gradle and Maven get their names"
+
+# G166. Until 1.0.0 the docs and public copy say what is, never what was: no was-named or
+# renamed-from note, no aside about a past release, no "used to". What's new is read whole: its
+# released entries stay as written, and scripts/release-notes.sh holds the one being written.
+# "Before 1.0" states a present policy and passes. An older jk has no prose view and holds the rule
+# back.
+[guards.docs-say-what-is]
+kind        = "text"
+requires-jk = "0.52.0"
+files       = [
+  "README.md", "CONTRIBUTING.md", "AGENTS.md", "SECURITY.md", "docs/**/*.md", "clients/*/README.md",
+  "shared/core/src/main/resources/cc/jumpkick/docs/skill/*.md",
+  "templates/**/README.md", "plugins/*/src/main/resources/templates/**/README.md",
+  "server/engine/src/main/resources/cc/jumpkick/giter8/shipped/**/README.md", "hosting/public/*.html",
+]
+languages   = ["prose", "html"]
+blank       = "prose"
+patterns    = [
+  '(?i)\bformerly\b',
+  '(?i)\bpreviously\b',
+  '(?i)\b(?:it|this|they|that|which|JumpKick|jk) used to\b',
+  '(?i)\bused to be\b',
+  '(?i)\brenamed from\b',
+  '(?i)\(was\s+(?:[\w.-]+\s*)?\)',
+  '(?i)\bwas (?:named|called|spelled|renamed)\b',
+  '(?i)\bwas (?:this|its|the) [\w-]+(?:\Ws)? name\b',
+  '(?i)\b(?:before|prior to|until|as of)\s+(?:JumpKick\s+|v|version\s+)?(?!1\.0(?:\.0)?\b)\d+\.\d+',
+  '(?i)\b(?:in|under|after|since|upgrading to|upgrade to) JumpKick \d+\.\d+',
+  '(?i)\bupgrading to \d+\.\d+',
+  '(?i)\bfrom before (?:this|the)\b',
+]
+hit         = "The verb was named callers before 0.60.0."
+miss        = "Before 1.0 a release may move a type; the cache is used to skip work."
+instead     = "describe the command, key or behaviour as it is now; history belongs in a released What's new entry or the commit body"
+why         = "a note about what a name or behaviour was sends the reader after a JumpKick they do not have"
+
+[[guards.docs-say-what-is.allow]]
+in     = "AGENTS.md"
+reason = "states the rule, naming the shapes it bans"
+
+[[guards.docs-say-what-is.allow]]
+in     = "docs/contributors/comments.md"
+reason = "states the rule, naming the shapes it bans"
+
+# G60. A JSON object spliced by hand — chop the closing brace, append fields, re-close — got the
+# separator wrong on an empty object every time it was written. Jsonl.append owns it.
+[guards.one-json-splicer]
+kind     = "text"
+files    = ["**/src/main/java/**/*.java"]
+patterns = [
+  '\.substring\(0,\s*\w+\.length\(\)\s*-\s*1\)[^;]*"\}"',
+  '"\{(?:\\"|[^"])*"[^;]*\.substring\(1\)',
+]
+owner    = "shared/host/src/main/java/cc/jumpkick/jsonl/Jsonl.java"
+hit      = 'sb.substring(0, sb.length() - 1) + ",\"k\":1" + "}"'
+miss     = 'Jsonl.append(object, fields)'
+instead  = "Jsonl.append(object, fields): it validates the object and owns the separator"
+why      = "every hand chop got the separator wrong on an empty object"
+
+# G61. `jk install` writes ~/.m2 by default, so a test that runs the install verb without --m2-dir
+# publishes into the developer's real ~/.m2 — outside the checkout, where no assertion looks.
+[guards.install-tests-redirect-m2]
+kind    = "text"
+files   = ["**/src/test/java/**/*.java"]
+pattern = '\b(?:execute|run)\s*\(\s*(?:new\s+String\s*\[\s*]\s*\{\s*)?(?:"tool"\s*,\s*)?"install"\s*[,)}](?:(?!--m2-dir)[^;])*;'
+hit     = 'Jk.execute("install", dir.toString());'
+miss    = 'Jk.execute("install", "--m2-dir", m2.toString(), dir.toString());'
+instead = "pass --m2-dir into the test's own temp dir"
+why     = "an install test without --m2-dir publishes into the developer's real ~/.m2"
+
+# G128. The Maven local repository is resolved in one place: jk.m2.local, JK_M2_LOCAL,
+# maven.repo.local, settings.xml, then ~/.m2/repository. A second spelling of ~/.m2 skips every
+# override, so jk install writes one repository while reads consult another.
+[guards.local-repo-owner]
+kind     = "text"
+files    = ["**/src/main/java/**/*.java", "**/src/main/kotlin/**/*.kt"]
+blank    = "comments"
+patterns = ['"\.m2"', '"\.m2/', '\.resolve\("repository"\)']
+owner    = ["shared/client-io/src/main/java/cc/jumpkick/repo/M2Dirs.java"]
+fixture  = "server/guard/fixtures/local-repo-owner"
+hit      = 'Path.of(System.getProperty("user.home"), ".m2", "repository")'
+miss     = 'M2Dirs.repository(m2DirOverride)'
+instead  = "M2Dirs.localRepository(), or M2Dirs.repository(m2Dir) under an --m2-dir root"
+why      = "a second spelling of ~/.m2 skips the overrides, so one command writes a repository the next one never reads"
+
+[[guards.local-repo-owner.allow]]
+in     = "shared/client-io/src/main/java/cc/jumpkick/m2/MavenSettings.java"
+reason = "locates the user's settings.xml, which M2Dirs reads the repository from"
+
+[[guards.local-repo-owner.allow]]
+in     = "shared/client-io/src/main/java/cc/jumpkick/m2/SettingsValues.java"
+reason = "locates Maven's settings-security files beside settings.xml, not the repository"
+
+[[guards.local-repo-owner.allow]]
+in     = "shared/toolchain-jdk/src/main/java/cc/jumpkick/discovery/MavenToolchainsProbe.java"
+reason = "locates Maven's toolchains.xml, not the repository"
+
+# G65. A tree walk in a build script that follows symbolic links can reach the JDK install behind a
+# stable pointer in a test home and delete it. Files.walkFileTree without FOLLOW_LINKS never enters a
+# link.
+[guards.script-walks-never-follow-links]
+kind     = "text"
+files    = [".jk/scripts/**/*.kts"]
+blank    = "comments+strings"
+patterns = [
+  '\.deleteRecursively\(', '\.walkTopDown\(', '\.walkBottomUp\(',
+  '(?<!Files)\.walk\(\)', '(?<!NO)FOLLOW_LINKS',
+]
+hit      = "dir.toFile().deleteRecursively()"
+miss     = "Files.walkFileTree(dir, deleteChildrenFirst)"
+instead  = "Files.walkFileTree with no FOLLOW_LINKS, deleting children first: a link is one entry, never a directory to enter"
+why      = "a walk that follows links can delete the install behind a stable JDK pointer"
+
+# G10. Unenforced caps regrow: a class finished its peel at 1,064 lines and was back over 1,200
+# eleven days later. Code lines, per language; a listed file may only shrink.
+[guards.file-size]
+kind     = "metric"
+measure  = "lines"
+files    = [
+  "*/*/src/main/java/**/*.java", "*/*/src/main/kotlin/**/*.kt",
+  "*/*/src/main/resources/**/*.js", "*/*/src/main/resources/**/*.mjs",
+  "*/*/src/test/java/**/*.java", "*/*/src/test/kotlin/**/*.kt", "*/*/src/fixtures/java/**/*.java",
+  "*/*/src/test/js/**/*.js", "*/*/src/test/js/**/*.mjs",
+]
+cap      = { java = 800, kt = 800, js = 1200, mjs = 1200 }
+baseline = true
+why      = "a file that no longer fits a context window no longer fits a reviewer"
+
+# G11. A fully-qualified class name in a method body is banned — import the type. A genuine
+# collision keeps its FQCN as a baseline entry that names what it collides with.
+[guards.no-fqcn]
+kind     = "metric"
+measure  = "fqcn"
+files    = ["*/*/src/main/java/**/*.java", "*/*/src/test/java/**/*.java"]
+cap      = 0
+baseline = true
+why      = "a package-qualified reference in a body is a name the formatter could not shorten, or a collision that must say so"
+
+# G88. A method or constructor body fits a reviewer's screen; the file cap alone let 34 members
+# pass 150 code lines inside files parked just under 800.
+[guards.method-size]
+kind     = "metric"
+measure  = "lines"
+per      = "method"
+files    = ["*/*/src/main/java/**/*.java", "*/*/src/test/java/**/*.java", "*/*/src/fixtures/java/**/*.java"]
+cap      = 120
+baseline = true
+why      = "a member that no longer fits a screen no longer fits a reviewer"
+
+# G66. One module owns each production package. A split package is latent rather than active harm:
+# package-private reach works across a jar boundary on a flat classpath and stops working under JPMS,
+# which is why nine of the rows below grew to 30, 25, 27 and 20 files without anything breaking. Each
+# allow states why its split is legal; a row that is no longer split is stale and fails the rule.
+[guards.one-module-per-package]
+kind = "split-package"
+why  = "package-private reach across a jar boundary stops working under JPMS; a split package is breakage that grows quietly"
+
+[[guards.one-module-per-package.allow]]
+in     = "cc.jumpkick.compat"
+reason = "The tool-import model the client renders (BuildTool, ImportReport, InstalledTool, ToolRegistry) is client-safe; the installer and provisioner that fetch and unpack a distribution must run engine-side. (server/toolchain,shared/toolchain-jdk)"
+
+[[guards.one-module-per-package.allow]]
+in     = "cc.jumpkick.compile"
+reason = "Classpath composition (ClasspathResolver, ModuleRuntimeClasspath) is what the thin client needs to launch and to answer `jk tree`; the compilers, packagers and SBOM writer are engine-only and would drag the whole compile stack onto the client. (server/engine,shared/client-io)"
+
+[[guards.one-module-per-package.allow]]
+in     = "cc.jumpkick.config"
+reason = "EnvValues kept its original package when it moved down into the host leaf, which cost zero import churn across ~50 call sites — a move that touches nothing cannot break anything, and it left no delegating shim. Stated in code-as-art.md under \"Primitives live in the host leaf\". (shared/core,shared/host)"
+
+[[guards.one-module-per-package.allow]]
+in     = "cc.jumpkick.gradle"
+reason = "GradleExporter writes files from the client; the importer, resolver and version-catalog reader shell out to Gradle and belong to the engine. (server/toolchain,shared/toolchain-jdk)"
+
+[[guards.one-module-per-package.allow]]
+in     = "cc.jumpkick.jdk"
+reason = "JdkFingerprint kept its original package when it moved down into the host leaf, for the same zero-churn reason as EnvValues above, and is named alongside it in code-as-art.md. (shared/host,shared/toolchain-jdk)"
+
+[[guards.one-module-per-package.allow]]
+in     = "cc.jumpkick.mvn"
+reason = "PomExporter writes a pom from the client; MavenResolver and PomImporter shell out to Maven and belong to the engine. (server/toolchain,shared/toolchain-jdk)"
+
+[[guards.one-module-per-package.allow]]
+in     = "cc.jumpkick.repo"
+reason = "The client's half is the read/link/transport slice a thin client must have (locator, transports, CAS read, m2 layout); the engine's half is POM and Gradle-module-metadata parsing, which the native client must never link. (server/io,shared/client-io)"
+
+[[guards.one-module-per-package.allow]]
+in     = "cc.jumpkick.resolver"
+reason = "The dependency and lock model the client reads to render `jk tree` / `jk why` is client-safe; the PubGrub solve, orchestrator and artifact materializer are engine-only. (server/resolver,shared/core)"
+
+[[guards.one-module-per-package.allow]]
+in     = "cc.jumpkick.task"
+reason = "Cache-tier policy the client reads and reports (prune scheduler, IO ledger, run notices) is client-safe; the action cache, its keys and its retention are the engine's. (server/engine,shared/core)"
+
+[[guards.one-module-per-package.allow]]
+in     = "cc.jumpkick.tool"
+reason = "Launcher and tool-env model is resolved client-side so `jk run` can exec without the engine; ToolResolver provisions a tool and belongs to the engine. (server/toolchain,shared/toolchain-jdk)"
+
+# G67. A module's package-cycle count may not grow. Slices are the module's own packages; the edges
+# are type references, so static imports and qualified names count where the import regex dropped
+# them. The band is a metric baseline: over it is a regression, under it tightens itself. The report
+# names a component's packages, never its cycles — a 15-node component has thousands of elementary
+# cycles and none of them says which edge to cut.
+[guards.package-cycles]
+kind     = "cycles"
+matching = "cc.jumpkick.(**)"
+baseline = true
+why      = "a cyclic component has no edge anyone can name to cut, so the count is what the build defends"
+
+# G137. Two runtime classes may not reach into each other's members. A size cap met by peeling
+# statics into a sibling lowers line counts and leaves the coupling where it was, now across a file
+# boundary; the pairs of today are a baseline band that may only shrink, and a new pair is red.
+# Nested and lambda classes fold into their outer class; constants javac inlines leave no edge.
+[guards.runtime-mutual-classes]
+kind       = "coupling"
+measure    = "mutual"
+packages   = ["cc.jumpkick.runtime", "cc.jumpkick.runtime.base", "cc.jumpkick.runtime.workspace"]
+scope      = "server/engine"
+source-set = "main"
+baseline   = true
+fixture    = "server/guard/fixtures/runtime-mutual-classes"
+instead    = "merge the pair, or move what both need into a third class one of them owns, so the edge runs one way"
+why        = "two classes that call each other are one class split by line count, and neither can change alone"
+
+# G138. A runtime class may reach at most fifteen other runtime classes; today's wider ones are a
+# baseline band that may only shrink.
+[guards.runtime-efferent-coupling]
+kind       = "coupling"
+measure    = "efferent"
+packages   = ["cc.jumpkick.runtime", "cc.jumpkick.runtime.base", "cc.jumpkick.runtime.workspace"]
+cap        = 15
+scope      = "server/engine"
+source-set = "main"
+baseline   = true
+instead    = "hand the class the values it reads instead of the classes that compute them, or split it by the callers it serves"
+why        = "a class that reaches everything is rebuilt by every change and understood by no one"
+
+# G139. A static-only runtime holder may be reached by at most fifteen runtime classes; today's wider
+# ones are a baseline band that may only shrink.
+[guards.runtime-static-holder-fan-in]
+kind       = "coupling"
+measure    = "static-fan-in"
+packages   = ["cc.jumpkick.runtime", "cc.jumpkick.runtime.base", "cc.jumpkick.runtime.workspace"]
+cap        = 15
+scope      = "server/engine"
+source-set = "main"
+baseline   = true
+instead    = "move the functions to the type whose data they read, so callers depend on that type rather than a namespace"
+why        = "a static holder everything leans on is a namespace for functions that belong with their data"
+
+# G142. A module's variant overlay is folded in one place. EffectiveManifest is the manifest the
+# plan, its step bodies and its forecast all read; a second VariantApply is a manifest the forecast
+# keys differently from the build.
+[guards.variant-apply-owner]
+kind       = "forbid"
+signatures = ["cc.jumpkick.plugin.manifest.VariantApply#apply(**)"]
+scope      = ["server/engine"]
+source-set = "main"
+owner      = "cc.jumpkick.runtime.EffectiveManifest"
+fixture    = "server/engine/guard-fixtures/variant-apply-owner"
+instead    = "EffectiveManifest.of(parsed, dir, selection), or the plan's own EffectiveManifest"
+why        = "a second variant overlay is a manifest the forecast keys differently from the build"
+
+# G143. Which compilers a module runs is answered once. ModuleShape composes the plan and prices
+# the forecast's compiles; a raw language read is a second answer that forgets the javac a Kotlin
+# module's processors or a plugin's generated Java need.
+[guards.module-languages-owner]
+kind       = "forbid"
+signatures = ["cc.jumpkick.runtime.base.CompileSupport#resolveLanguages(**)", "cc.jumpkick.layout.Languages#resolve(**)"]
+scope      = ["server/engine"]
+source-set = "main"
+owner      = ["cc.jumpkick.runtime.ModuleShape", "cc.jumpkick.runtime.base.CompileSupport"]
+fixture    = "server/engine/guard-fixtures/module-languages-owner"
+instead    = "ModuleShape.of(project, dir, decls), or the plan's own ModuleShape"
+why        = "a raw language read is a second answer to which compilers run, and the forecast prices what it says"
+
+[[guards.module-languages-owner.allow]]
+in     = "cc.jumpkick.runtime.BuildForks"
+reason = "forks the workers a workspace's modules need before any of them plans; it keys nothing"
+
+[[guards.module-languages-owner.allow]]
+in     = "cc.jumpkick.runtime.KotlinAbiWarmup"
+reason = "picks a Kotlin consumer to warm the compiler worker for; it keys nothing"
+
+[[guards.module-languages-owner.allow]]
+in     = "cc.jumpkick.runtime.LocalProjectBuilder"
+reason = "a headless build of a project outside any plan: nothing forecasts it"
+
+[[guards.module-languages-owner.allow]]
+in     = "cc.jumpkick.runtime.base.IdeOps"
+reason = "the IDE model lists a module's source roots; it keys nothing"
+
+# G144. The run-tests stamp's identity tokens are composed in one place. TestStampInputs derives
+# them for the live run, the forecast and the preflight memo alike; a second caller of the
+# composer is a stamp that can drift from the one the green run was stored under.
+[guards.test-stamp-extras-owner]
+kind       = "forbid"
+signatures = ["cc.jumpkick.runtime.TestStampInputs#testStampExtras(**)"]
+scope      = ["server/engine"]
+source-set = "main"
+owner      = ["cc.jumpkick.runtime.TestStampInputs"]
+instead    = "TestStampInputs.of(facts, identity).extras(), or its key(...)"
+why        = "stamp extras composed outside TestStampInputs are a run-tests key the forecast does not look up"
+
+# G145. A module's classpaths are derived once, by ModuleClasspaths.derive, for the build and the
+# forecast alike; the classpath step (SetupSteps) and the sibling waits (SiblingWaits) keep the side
+# effects around it: awaiting the siblings, the unresolved-processor errors and the plugins' provided fetch. Subsystems that resolve
+# a classpath for something other than a module's plan are allow entries.
+[guards.module-classpath-owner]
+kind       = "forbid"
+signatures = [
+  "cc.jumpkick.config.WorkspaceClasspath#resolve(**)",
+  "cc.jumpkick.compile.ClasspathResolver#classpathFor(**)",
+  "cc.jumpkick.compile.ClasspathResolver#testRuntimeClasspathFor(**)",
+  "cc.jumpkick.runtime.ProvidedClasspath#contributed(**)",
+  "cc.jumpkick.runtime.ProvidedClasspath#forecast(**)",
+  "cc.jumpkick.runtime.ProvidedClasspath#providedJars(**)",
+]
+scope      = ["server/engine"]
+source-set = "main"
+owner      = ["cc.jumpkick.runtime.ModuleClasspaths", "cc.jumpkick.runtime.SetupSteps", "cc.jumpkick.runtime.SiblingWaits"]
+fixture    = "server/engine/guard-fixtures/module-classpath-owner"
+instead    = "ModuleClasspaths.derive(..., mode), or the classpaths the plan's classpath step publishes"
+why        = "a classpath derived twice is a compile or test key the forecast computes over different entries than the build"
+
+[[guards.module-classpath-owner.allow]]
+in     = "cc.jumpkick.runtime.ForecastScope"
+reason = "the forecast's read-only provided fetch, handed to ModuleClasspaths.derive as the classpath step hands it the build's"
+
+[[guards.module-classpath-owner.allow]]
+in     = "cc.jumpkick.runtime.BuildLogicSupport"
+reason = "build-logic scripts key the workspace members they read, outside any module's plan"
+
+[[guards.module-classpath-owner.allow]]
+in     = "cc.jumpkick.runtime.GuardKeys"
+reason = "the guard lane keys its module's sibling edges, not a classpath a step compiles against"
+
+[[guards.module-classpath-owner.allow]]
+in     = "cc.jumpkick.runtime.GuardFixtures"
+reason = "guard fixtures compile and run against the suite's own classpath, outside any module's plan"
+
+[[guards.module-classpath-owner.allow]]
+in     = "cc.jumpkick.runtime.LocalProjectBuilder"
+reason = "a headless build of a project outside any plan: nothing forecasts it"
+
+[[guards.module-classpath-owner.allow]]
+in     = "cc.jumpkick.runtime.PluginBuild"
+reason = "a plugin's worker closure and production entries, resolved for the plugin it runs, not a step key"
+
+[[guards.module-classpath-owner.allow]]
+in     = "cc.jumpkick.runtime.PluginSdkFloor"
+reason = "checks the plugin SDK a module compiles against; it keys nothing"
+
+[[guards.module-classpath-owner.allow]]
+in     = "cc.jumpkick.runtime.workspace.ExecPlans"
+reason = "jk exec and jshell launch a classpath; they key nothing"
+
+[[guards.module-classpath-owner.allow]]
+in     = "cc.jumpkick.runtime.base.IdeOps"
+reason = "the IDE model lists a module's sibling edges; it keys nothing"
+
+[[guards.module-classpath-owner.allow]]
+in     = "cc.jumpkick.runtime.IdeModels"
+reason = "the IDE model lists the provided jars; it keys nothing"
+
+# G146. Which suites a run runs is derived once. SuiteChoice.resolve, in the test orchestrator,
+# resolves the selection against the module's suites, the built-in integration suite among them;
+# the engine reads it through TestStampInputs.resolveSuites for compile-test, the suite filter, the
+# run-tests stamp, the forecast and the test-count estimate. A raw TestSuites.resolve is a second
+# answer, and a run that stamps one set of suites and runs another stores a green marker over tests
+# that never ran.
+[guards.test-suites-resolve-owner]
+kind       = "forbid"
+signatures = ["cc.jumpkick.layout.TestSuites#resolve(**)", "cc.jumpkick.config.TestSelection#resolve(**)"]
+scope      = ["server/engine", "server/test-orchestrator"]
+source-set = "main"
+owner      = "cc.jumpkick.orchestrator.SuiteChoice"
+fixture    = "server/engine/guard-fixtures/test-suites-resolve-owner"
+instead    = "TestStampInputs.resolveSuites(selection, dir, compact, declared), or the plan's PlannerTest.resolveSuites"
+why        = "suites resolved apart from the stamp's derivation are suites a green marker vouches for without having run them"
+
+# G53. Every production package in a null-marked root carries package-level @NullMarked: NullAway
+# enforces nullness only where the package says so, and a package that forgets the marker is a
+# package where every finding is silently off. The scope is every module NullMarking.enforcedRoots
+# names that jk builds; a package left unmarked on purpose is an allow entry with its reason, and
+# a stale one is red.
+[guards.null-marked-packages]
+kind    = "annotate"
+require = "org.jspecify.annotations.NullMarked"
+on      = "package"
+scope   = ["shared/*", "server/**", "clients/cli", "clients/cli-terminal", "plugins/*"]
+instead = "a package-info.java in the package carrying @NullMarked"
+why     = "NullAway checks a package only where it says @NullMarked; an unmarked package is one where every nullness finding is off"
+
+# G54. First-party plugins compile against the SDK and the host primitives, nothing else: a
+# plugin that reaches into server/ or an unclassified shared module runs engine code inside a
+# worker, and the boundary that lets plugins be published on their own is gone. Every current
+# exception is an edge allow with the product invariant that owns it (docs/contributors/plugins.md,
+# "Dependency boundary"); a plugin-to-plugin edge (grails composes spring-boot) is a same-layer edge.
+[guards.plugin-sdk-boundary]
+kind   = "layers"
+scope  = ["plugins/*"]
+layers = { plugins = "plugins/*", sdk = ["shared/plugin-sdk", "shared/host"] }
+access = { plugins = ["sdk"] }
+closed = true
+why    = "a plugin that depends past the SDK runs engine code inside a worker and cannot be published on its own"
+
+[[guards.plugin-sdk-boundary.allow]]
+in     = "plugins/graph -> shared/code-graph"
+reason = "the graph worker builds and queries the graph model the engine and every surface share"
+
+[[guards.plugin-sdk-boundary.allow]]
+in     = "plugins/graph -> shared/guard-api"
+reason = "the graph worker reads the class facts indexes the engine keeps current, in their one on-disk format"
+
+[[guards.plugin-sdk-boundary.allow]]
+in     = "plugins/graph -> shared/core"
+reason = "the graph worker walks with the workspace's skip rules and writes its outputs atomically"
+
+[[guards.plugin-sdk-boundary.allow]]
+in     = "plugins/graph -> shared/client-io"
+reason = "the graph worker keeps its fragments as action-cache entries: the cache CAS, the one key-record format and the keys the engine shares"
+
+[[guards.plugin-sdk-boundary.allow]]
+in     = "plugins/auditor -> shared/core"
+reason = "the auditor reads the canonical lockfile and emits the shared audit report"
+
+[[guards.plugin-sdk-boundary.allow]]
+in     = "plugins/publisher -> shared/core"
+reason = "publishing reads the canonical manifest, lockfile, and build layout"
+
+[[guards.plugin-sdk-boundary.allow]]
+in     = "plugins/publisher -> shared/client-io"
+reason = "repository uploads use the client-safe HTTP/file/object-store transports, which live there so the worker does not depend on server I/O"
+
+[[guards.plugin-sdk-boundary.allow]]
+in     = "plugins/publisher -> shared/sigstore"
+reason = "a signed publish signs with Sigstore and wraps its provenance in DSSE, the one signer jk image's signed provenance uses too"
+
+[[guards.plugin-sdk-boundary.allow]]
+in     = "plugins/image-builder -> shared/sigstore"
+reason = "a signed push wraps the image's provenance in DSSE with the keyless signer jk publish uses"
+
+[[guards.plugin-sdk-boundary.allow]]
+in     = "plugins/auditor -> shared/client-io"
+reason = "OSV queries go through Http, the one client jk routes through the configured proxy"
+
+[[guards.plugin-sdk-boundary.allow]]
+in     = "plugins/android -> shared/client-io"
+reason = "the SDK license feed is downloaded through Http, the one client jk routes through the configured proxy"
+
+[[guards.plugin-sdk-boundary.allow]]
+in     = "plugins/jenkins-test -> shared/client-io"
+reason = "the Jenkins plugin archives the tests install are downloaded through Http, the one client jk routes through the configured proxy"
+
+[[guards.plugin-sdk-boundary.allow]]
+in     = "plugins/image-builder -> shared/jk-api"
+reason = "image configuration and repository credentials are public model types"
+
+[[guards.plugin-sdk-boundary.allow]]
+in     = "plugins/minified -> shared/dynamic-surface"
+reason = "R8 keep rules and native reachability share one model"
+
+# G73. The native client's runtime is the native image: a test framework, an analysis library or a
+# resolver-side Maven helper on its classpath is a mis-scoped dependency the image would carry and
+# GraalVM would fail to see through, caught here rather than merely absent.
+[guards.cli-runtime-classpath]
+kind    = "depend"
+scope   = ["clients/cli"]
+scopes  = ["dependencies", "runtime-dependencies", "provided-dependencies"]
+ban     = ["org.junit.jupiter:*", "org.junit.platform:*", "org.assertj:*", "org.opentest4j:*", "org.apiguardian:*", "com.tngtech.archunit:*", "org.apache.maven:maven-artifact", "org.codehaus.plexus:plexus-utils", "org.jline:*"]
+instead = "test-dependencies; Maven helpers stay engine-side"
+why     = "the CLI runtime is the native image; a test or build-time library there is a mis-scoped dependency"
+
+# G74. The CLI links the client-side modules only: plugin-sdk, the guard engine and the resolver
+# are engine-side, and a workspace edge to one of them puts engine code in the native image.
+[guards.cli-runtime-modules]
+kind   = "layers"
+scope  = ["clients/cli"]
+layers = { cli = "clients/cli", client = ["shared/jk-api", "shared/core", "shared/client-io", "shared/toolchain-jdk", "shared/wire", "shared/ide", "shared/host", "clients/cli-terminal"] }
+access = { cli = ["client"] }
+closed = true
+why    = "a CLI edge to an engine-side module puts engine code in the native image; shared/ide is client-side by construction (the IDE file generators the CLI and the engine both link)"
+
+# G75. The ship layout is one directory name, spelled by the installer and by the dist script; a
+# rename in one is silent in the other and pairs a fresh client with the released engine.
+[guards.ship-layout-installer-jk]
+kind  = "parity"
+left  = { regex = { file = "install.sh", pattern = 'SRC_[A-Z]+="\$SRC_DIST/([A-Za-z0-9_-]+)"' } }
+right = { regex = { file = ".jk/scripts/after-build-dist.kts", pattern = 'dist\.resolve\("([A-Za-z0-9_-]+)"\)' } }
+why   = "install.sh reads <dir-of-binary>/<name> for the engine and the shelf; a dist that writes another name is one the installer walks past"
+
+# The rules of this file, listed where contributors read about the house rules; the block is
+# rendered, never edited.
+[guards.guard-registry-doc]
+kind     = "generated"
+source   = { guard-ids = true }
+template = { table = ["id", "kind", "why"] }
+into     = "docs/contributors/code-as-art.md"
+markers  = "guard-rules"
+why      = "the registry drifted twice by hand; the third reconciliation is not by hand"
+
+# G19. Every sidecar POM jk packages names a coordinate this build publishes: no `unspecified`, no
+# fallback group, and no dependency on a cc.jumpkick artifact the workspace does not package.
+[guards.published-poms]
+kind = "output"
+pom  = { no-unspecified = true, groups = ["cc.jumpkick", "cc.jumpkick.guards"] }
+why  = "a POM with an unspecified coordinate is an artifact nobody can depend on"
+
+# G80. Commits read as ordinary human contributions: a tool's co-author or generator trailer is
+# noise in blame. The commit-msg hook (`jk guard hooks install`) refuses one at commit time; CI's
+# history scan is the other half.
+[guards.no-agent-trailers]
+kind            = "commit"
+forbid-trailers = ["Co-Authored-By: *noreply@*", "Generated-By: *", "Assisted-By: *"]
+instead         = "author the commit as a human contributor; drop the trailer"
+why             = "attribution trailers are noise in blame"
+
+# G81/G82. The installers served to `curl | bash` users are the repo-root copies, line for line; a
+# copy that drifts installs jk somewhere the CLI does not look. Regenerate with `cp install.sh
+# hosting/public/install.sh` (same for install.ps1), never by editing the copy under hosting/.
+[guards.published-installer-sh]
+kind  = "parity"
+left  = { regex = { file = "install.sh", pattern = '(?m)^(.*)$' } }
+right = { regex = { file = "hosting/public/install.sh", pattern = '(?m)^(.*)$' } }
+why   = "a published installer that drifts from the repo copy installs JumpKick where the CLI does not look"
+
+[guards.published-installer-ps1]
+kind  = "parity"
+left  = { regex = { file = "install.ps1", pattern = '(?m)^(.*)$' } }
+right = { regex = { file = "hosting/public/install.ps1", pattern = '(?m)^(.*)$' } }
+why   = "a published installer that drifts from the repo copy installs JumpKick where the CLI does not look"
+
+# G2. `System.exit(n)` and `Runtime.halt(n)` are the only integers a user's shell sees, so each is
+# a named constant on Exit. Strings are blanked first: an exit code inside a text block is
+# generated source, not this file's contract.
+[guards.named-exit-codes]
+kind     = "text"
+files    = ["clients/*/src/main/java/**/*.java", "server/*/src/main/java/**/*.java", "shared/*/src/main/java/**/*.java", "plugins/*/src/main/java/**/*.java"]
+blank    = "comments+strings"
+patterns = ['System\.exit\(-?\d+\)', '\.halt\(-?\d+\)']
+hit      = "System.exit(2);"
+miss     = "System.exit(Exit.USAGE);"
+instead  = "a constant on cc.jumpkick.model.command.Exit; add one with a javadoc line rather than reuse a code"
+why      = "an exit code is the one integer a user's script sees, and a bare one is a meaning nobody wrote down"
+
+# G29. The engine is resident, so an env or property read inside a worker answers from whichever
+# shell started the daemon: one `JK_OFFLINE=1 jk build` would pin every later build in that
+# session offline. TaskExec.offline() is sealed by the engine at the fork.
+[guards.worker-offline-from-spec]
+kind     = "text"
+files    = ["plugins/*/src/main/java/**/*.java", "shared/plugin-sdk/src/main/java/**/*.java"]
+patterns = [
+  'getenv\("JK_OFFLINE"\)',
+  '(?:getProperty|getBoolean)\("[^"]*(?i:offline)[^"]*"',
+  '"-D[^"]*(?i:offline)[^"]*"',
+]
+hit      = 'boolean off = System.getenv("JK_OFFLINE") != null;'
+miss     = "boolean off = exec.offline();"
+instead  = "TaskExec.offline(), sealed per job at the fork"
+why      = "a worker reading the daemon's environment answers from the shell that started the engine"
+
+# G30. Properties.store() writes a #-dated comment line and emits keys in Hashtable order, so a
+# caller that reaches for it ships a non-reproducible artifact.
+[guards.properties-render-owner]
+kind       = "forbid"
+signatures = ["java.util.Properties#store(**)"]
+fixture    = "server/guard/fixtures/properties-render-owner"
+instead    = "cc.jumpkick.host.DeterministicProperties.render, sorted and undated"
+why        = "Properties.store() dates the file and orders it by hash, so the same input yields different bytes"
+
+# G35. A module-rooted test run has CWD at the owning module; a workspace `jk build` runs the same
+# test with CWD at the engine's state dir. A test that locates a checkout file from the working
+# directory is red in one and green in the other.
+[guards.test-paths-from-checkout-root]
+kind     = "text"
+files    = ["**/src/test/java/**/*.java", "**/src/fixtures/java/**/*.java"]
+patterns = ['getProtectionDomain\(', 'user\.dir"\)[^;]*"\.\./', '/\.\."[^;]*user\.dir']
+hit      = "Path here = Path.of(Bad.class.getProtectionDomain().getCodeSource().getLocation().toURI());"
+miss     = 'Path manifest = RepoRoot.file(OkTest.class, "plugins/android/jk-plugin.toml");'
+owner    = "shared/host/src/fixtures/java/cc/jumpkick/testing/RepoRoot.java"
+instead  = "cc.jumpkick.testing.RepoRoot.find / file / dir(<ThisTest>.class, \"<path-from-root>\")"
+why      = "a path from the working directory differs between a module-rooted test run and a workspace `jk build`"
+
+# G37. jk links its toolchain registry entries at host-installed JDKs, so a delete that follows a
+# link reaches files jk did not install. Both Files.walk and walkFileTree decline to follow links by
+# default: the correct behaviour is the ABSENCE of FileVisitOption.FOLLOW_LINKS, and "cleanup left
+# files behind" reads like a missing one.
+[guards.one-recursive-delete]
+kind     = "text"
+files    = ["clients/*/src/main/java/**/*.java", "server/*/src/main/java/**/*.java", "shared/*/src/main/java/**/*.java", "plugins/*/src/main/java/**/*.java"]
+patterns = ['(?<!NO)FOLLOW_LINKS', 'reverseOrder.{0,600}?(?:\.delete\(|deleteIfExists\()']
+hit      = "walk.sorted(Comparator.reverseOrder()).forEach(p -> Files.delete(p));"
+miss     = "PathUtil.deleteRecursivelyOrThrow(dir);"
+instead  = "cc.jumpkick.host.PathUtil.deleteRecursively / deleteRecursivelyOrThrow; a selective delete is an allow entry with its reason"
+why      = "a hand-rolled tree delete decides the follow-links question again, and one FOLLOW_LINKS is data loss"
+
+# G38. The engine is resident, so System.getenv answers from whichever shell started the daemon,
+# possibly days earlier, not from the jk command being served: a guard froze under CI because the
+# engine had not been started on the runner, and which JDK a module compiled against depended on
+# how the engine happened to be started. Every read goes through the facade, which says which of
+# the two environments it means. `clients/` is out of scope by shape: the native CLI is a one-shot
+# process in the caller's own shell, so there System.getenv IS the request.
+[guards.one-env-surface]
+kind       = "forbid"
+scope      = ["server/*", "shared/*", "plugins/*"]
+signatures = ["java.lang.System#getenv(**)"]
+owner      = "cc.jumpkick.host.ProcessEnv"
+fixture    = "server/guard/fixtures/one-env-surface"
+instead    = "BuildEnv.get / ambient() / forModule(dir) for anything the request decides; ProcessEnv.get only for jk's own engine settings and whether the machine is a CI runner"
+why        = "the engine is a daemon: System.getenv answers from the shell that started it, not the `jk` command being served"
+
+[[guards.one-env-surface.allow]]
+in     = "cc.jumpkick.testrunner.env.EnvLookups"
+reason = "the test JVM's environment probe: it stands in for System.getenv in the suite's own classes and runs on the bootstrap class path, where jk's facade is not; it reads the test JVM's environment, never the engine's"
+
+# G117. A child process starts from a copy of the daemon's environment, so a read of
+# ProcessBuilder.environment() is a System.getenv by another name and a write that does not clear it
+# first hands the child whichever shell started the engine. ChildEnv is the one place that writes it,
+# keeping one entry per name whatever its case on Windows (Path, not Path beside PATH). The spawners
+# that change the inherited copy in place are baselined; a new one composes the map through WorkerEnv
+# or TaskExec and hands it over with ChildEnv.
+[guards.child-env-owner]
+kind       = "forbid"
+scope      = ["server/*", "shared/*", "plugins/*"]
+signatures = ["java.lang.ProcessBuilder#environment(**)"]
+owner      = "cc.jumpkick.host.ChildEnv"
+baseline   = true
+instead    = "WorkerEnv.strict() / forModule(...).environment() for a worker, TaskExec.ToolRun for a plugin, BuildEnv.callerEnv() for a step that hands on the caller's shell; ChildEnv.replace / putAll / put to give it to the ProcessBuilder"
+why        = "a child's environment copied from the daemon is the engine's shell, not the `jk` command being served"
+
+[[guards.child-env-owner.allow]]
+in     = "cc.jumpkick.engine.plugin.WorkerCommands"
+reason = "attach adds one variable, the command channel's token, to an environment its spawner already composed through WorkerEnv: kept off the command line, where other users of the host could read it"
+
+# G161. A child process starts from a copy of its parent's environment, and the engine's is whichever
+# shell started it: a JK_CACHE_KEY_SEED or JK_REPO_<ID>_TOKEN exported there reached npm's lifecycle
+# scripts installing jk's graph scripts, the AOT trainer, git, jlink, a notifier, every program the
+# engine starts that is no worker. ChildEnv.start takes the names ChildEnv.withheld keeps from every
+# child out first (jk's seed and credentials; a credential a manifest forwarded by name, which the
+# environment's JK_ENV_FORWARDED names, stays), so it is the one place jk's engine and shared code
+# start a process. Plugins run in workers whose environment WorkerEnv composed without those names
+# but the forwarded ones, and TaskExec starts theirs through ChildEnv.
+[guards.child-start-owner]
+kind       = "forbid"
+scope      = ["server/*", "shared/*"]
+signatures = ["java.lang.ProcessBuilder#start(**)", "java.lang.ProcessBuilder#startPipeline(**)", "java.lang.Runtime#exec(**)"]
+owner      = "cc.jumpkick.host.ChildEnv"
+instead    = "ChildEnv.start(pb); JobWorkers.start(pb) for a job's child, Processes.capture(pb) for a captured one"
+why        = "a process started from the engine's own environment is handed the cache key seed and the credentials the shell that started the engine exported"
+
+# G118. A build's JDK and GraalVM install in the engine, inside the run: the ensure-jdk steps install
+# a missing pin, the build verb a GraalVM the client decided on (after its consent prompt), and the
+# download shows on the run's board with the others. The client installs a JDK only where no engine
+# can or where the install is the command itself: the engine's own JDK before an engine exists,
+# `jk jdk`, and `jk new`'s interactive choice.
+[guards.jdk-installs-in-engine]
+kind       = "forbid"
+scope      = ["clients/*"]
+signatures = ["cc.jumpkick.jdk.JdkEnsure#ensure(**)", "cc.jumpkick.jdk.JdkEnsure#install(**)", "cc.jumpkick.jdk.JdkInstaller#<init>(**)"]
+owner      = ["cc.jumpkick.cli.engine.EngineSpawn", "cc.jumpkick.command.toolchain.JdkEnsureCommand", "cc.jumpkick.command.toolchain.JdkUpdateCommand", "cc.jumpkick.command.toolchain.JdkInstallCommand", "cc.jumpkick.command.toolchain.JdkInstallWizard", "cc.jumpkick.command.project.NewJdkChoice"]
+instead    = "nothing on the client: the engine's ensure-jdk step installs the pin as part of the run"
+why        = "a JDK the client installs before the request downloads outside the run: its own progress UI, and no place in the run's download display, timing or record"
+
+# G42. The mirror of G37 for the write direction: every hand-rolled tree copy shared the same three
+# defects (createDirectories per file, no byte-identity check, walk attributes discarded).
+[guards.tree-copy-owner]
+kind     = "text"
+files    = ["clients/*/src/main/java/**/*.java", "server/*/src/main/java/**/*.java", "shared/*/src/main/java/**/*.java", "plugins/*/src/main/java/**/*.java"]
+pattern  = 'relativize\(.{0,400}?Files\.copy\('
+hit      = "Path to = target.resolve(from.relativize(p).toString()); Files.copy(p, to);"
+miss     = "PathUtil.copyTree(from, to);"
+owner    = "shared/host/src/main/java/cc/jumpkick/host/PathUtil.java"
+instead  = "cc.jumpkick.host.PathUtil.copyTree(from, to), which leaves a byte-identical target alone"
+why      = "a hand-rolled tree copy is the shape twelve callers got wrong the same three ways"
+
+[[guards.tree-copy-owner.allow]]
+in     = "plugins/android/src/main/java/cc/jumpkick/android/HiltTransformStep.java"
+reason = "rewrites Hilt-annotated classes as it copies them; the owner copies a tree verbatim"
+
+# G43. ZipOutputStream buffers at 512 bytes: a 9 MB jar written over a bare Files.newOutputStream is
+# ~18,000 write(2) calls where a 64 KB sink gives ~143.
+[guards.archive-stream-owner]
+kind     = "text"
+files    = ["clients/*/src/main/java/**/*.java", "server/*/src/main/java/**/*.java", "shared/*/src/main/java/**/*.java", "plugins/*/src/main/java/**/*.java"]
+blank    = "comments+strings"
+pattern  = 'new (?:Zip|Jar)OutputStream\(Files\.newOutputStream'
+hit      = "try (var out = new JarOutputStream(Files.newOutputStream(jar))) {}"
+miss     = "try (var out = new JarOutputStream(DeterministicZip.archiveStream(jar))) {}"
+instead  = "new JarOutputStream(DeterministicZip.archiveStream(path)), or DeterministicZip.newArchive(path) when a ZipOutputStream will do"
+why      = "an archive written over an unbuffered sink pays one system call per 512 bytes"
+
+# G47. Under tr_TR and az, 'i' and 'I' do not round-trip: "MAIN".toLowerCase() is "maın", so an
+# identifier parser is wrong for a whole locale family. Identifiers are not user language.
+[guards.case-conversion-locale]
+kind       = "forbid"
+signatures = ["java.lang.String#toLowerCase()", "java.lang.String#toUpperCase()"]
+fixture    = "server/guard/fixtures/case-conversion-locale"
+instead    = "toLowerCase(Locale.ROOT) / toUpperCase(Locale.ROOT)"
+why        = "a case conversion in the default locale misparses identifiers under tr_TR and az"
+
+# G85. Every external format constant is 1 until 1.0; the shape changes in place, never by a new number.
+[guards.schema-freeze]
+kind    = "text"
+files   = [
+  "**/Lockfile.java", "**/EngineProtocol.java", "**/McpEnvelope.java", "**/JsonlEnvelope.java",
+  "**/CliSessionTranscript.java", "**/BuildRecord.java", "**/Calibration.java", "**/PreflightMemo.java",
+  "**/DepFrequency.java", "**/BuildMetrics.java",
+]
+pattern = "int\\s+(CURRENT_VERSION|PROTOCOL|SCHEMA)\\s*=\\s*1\\s*;"
+count   = { exactly = 10, per = "tree" }
+hit     = "int CURRENT_VERSION = 1;"
+miss    = "int CURRENT_VERSION = 2;"
+instead = "keep version 1 until 1.0"
+why     = "a bump before 1.0 mints a dual reader with no users"
+
+# G107. A failure-path test never dials a closed port. `http://127.0.0.1:1/` refuses instantly on a
+# bare host and hangs to the 10 s connect timeout where loopback is relayed (WSL2, some VPN and
+# container stacks); under the retry ladder that was a minute per fetch and six minutes of the fast
+# tier. DeadEndpoint drops the connection on every OS; LoopbackHttp with nothing served is a 404.
+[guards.no-closed-port-endpoints]
+kind      = "text"
+languages = ["java"]
+pattern   = "https?://(?:127\\.0\\.0\\.1|localhost|\\[::1\\]):(?:[1-9][0-9]{0,2}|10[01][0-9]|102[0-3])(?![0-9])"
+count     = { max = 0, per = "tree" }
+hit       = "URI.create(\"http://127.0.0.1:1/\")"
+miss      = "DeadEndpoint.open().uri()"
+instead   = "cc.jumpkick.testing.DeadEndpoint for a transport failure, LoopbackHttp for a 404, a file: URI for a repo that is never dialed"
+why       = "a closed loopback port is refused instantly on one host and hangs to the connect timeout on another"
+
+# G94. A schema is compared to its constant, never to a number. G85 pins the constant; this pins
+# every comparison against it, so a constant that moves cannot leave an unsatisfiable test behind.
+[guards.schema-compared-to-its-constant]
+kind      = "text"
+languages = ["java"]
+pattern   = "(?i)\\bschema\\b\\s*\\(?\\)?\\s*(?:[<>]=?|[=!]=)\\s*\\d"
+count     = { max = 0, per = "tree" }
+hit       = "if (c.schema() < 3) return true;"
+miss      = "if (schema != Calibration.SCHEMA) return absent;"
+instead   = "compare against the SCHEMA constant"
+why       = "G85 pins the constant and nothing pinned the comparisons against it"
+
+# G95. A git write names the repository it writes to. `git -C <dir>` means "chdir there, then
+# search upward", so a write whose directory has stopped being a repository root retargets itself
+# at whatever repository encloses it — a developer's own checkout, in the worst case. A check
+# cannot fix it (check and call are not atomic), so the shape is the rule. Reads may walk up:
+# `rev-parse HEAD` on a monorepo member has no `.git` of its own and the enclosing commit is the
+# answer. Every verb after `-C` that is not on the read list counts as a write, so a new verb is a
+# violation until someone says it reads. Anchored on the `"git"` argument because `-C` is also
+# jk's own change-directory flag and `clean` is also a Maven goal. Main sources only: a test that
+# runs `git -C` inside a directory it just created owns that directory.
+[guards.git-writes-are-pinned]
+kind      = "text"
+files     = ["**/src/main/java/**/*.java"]
+pattern   = "\"git\"[^;]{0,60}\"-C\"[^;]{0,240}\"(?!(?:rev-parse|status|log|diff|show|ls-files|ls-remote|describe|config|remote|branch|rev-list|cat-file)\")[a-z][a-z-]*\""
+count     = { max = 0, per = "tree" }
+hit       = "List.of(\"git\", \"-C\", dest.toString(), \"pull\", \"--ff-only\")"
+miss      = "List.of(\"git\", \"--git-dir=\" + gitDir, \"reset\", \"--hard\", \"FETCH_HEAD\")"
+instead   = "name the repository: --git-dir=<dir>/.git --work-tree=<dir>"
+why       = "a write that searches upward mutates whichever repository encloses the path, not the one meant"
+
+# G86. A committed lock is version 1; anything else is a shape this jk refuses to read.
+[guards.lock-version-is-one]
+kind    = "text"
+files   = ["**/jk-lock.toml"]
+blank   = "none"
+pattern = "(?m)^version = (?!1\\s*$)\\d+"
+count   = { max = 0, per = "tree" }
+hit     = "version = 2"
+miss    = "version = 1"
+instead = "re-run `jk lock`"
+why     = "the lockfile schema is version 1 until 1.0"
+
+# G87. Main code carries no deprecated aliases and no parked helpers: delete on touch, per AGENTS.md.
+[guards.no-retired-code-markers]
+kind     = "text"
+files    = ["**/src/main/**/*.java"]
+patterns = ['@Deprecated\b', '@SuppressWarnings\("unused"\)']
+count    = { max = 0, per = "tree" }
+hit      = "@Deprecated static int old() {}"
+miss     = "// @Deprecated in prose"
+instead  = "delete the alias or the helper"
+why      = "a deprecated alias is a dual path with no users to protect"
+
+# Time is read in one place. A stamp, an age or a duration taken straight from the JVM cannot be
+# moved by a test, so the test sleeps instead — and a sleep asserts a duration, not a condition.
+# The Maven spy rides Maven's own classpath and links no jk module, so its mojo timer is the one
+# other owner: a clock it takes as a LongSupplier, which its tests move by hand.
+[guards.clock-owner]
+kind       = "forbid"
+signatures = [
+  "java.lang.System#currentTimeMillis(**)",
+  "java.lang.System#nanoTime(**)",
+  "java.time.Instant#now(**)",
+]
+owner      = ["cc.jumpkick.host.time.SystemClock", "cc.jumpkick.maven.spy.MojoTimer"]
+instead    = "take a cc.jumpkick.host.time.Clock (Clock.SYSTEM in production, FakeClock in tests) and read millis(), nanos() or instant()"
+why        = "a wall-clock read the caller cannot move is a test that has to sleep, and a sleep asserts a duration instead of a condition"
+
+# Every JSON object line is built through cc.jumpkick.jsonl.JsonFields (or the wire package's
+# RequestJson over it). A string literal that opens an object, or a `+ ",\"field\"` fragment, is a
+# second writer with its own separator and escaping, and no file may hold one.
+[guards.json-concat]
+kind     = "text"
+files    = ["**/src/main/java/**/*.java"]
+blank    = "comments"
+patterns = ['"\{\\"', '\+\s*",\\"']
+hit      = 'return "{\"type\":\"" + type + "}";'
+miss     = 'return JsonFields.object().string("type", type).finish();'
+instead  = "build the line with JsonFields (RequestJson in the wire package)"
+why      = "a hand-built JSON line spells its own separator and escaping, and every second speller has drifted from the first"
+
+# G101. jk builds one HttpClient: Http's, routed through the proxy ProxyEnvironment decides per
+# request. A second builder is a request that goes direct behind a corporate proxy where every
+# other download succeeds, with nothing to say why.
+[guards.one-http-client]
+kind       = "forbid"
+signatures = ["java.net.http.HttpClient#newBuilder(**)"]
+owner      = "cc.jumpkick.http.Http"
+instead    = "Http's verbs (get / getStream / post / postForm / put), or Http.proxiedClientBuilder() paired with Http.proxiedRequest(uri) for a request shape they do not fit, or Http.loopbackClientBuilder() for one engine reaching another on loopback"
+why        = "a client built outside Http goes direct behind the proxy every other request honours"
+
+# Every git command line, in jk and in its tests, is spelled by GitCommand, which starts it with the
+# options git needs on every host (on Windows, long paths). A hand-spelled one ran without them and
+# failed past 260 characters on a stock Windows host while every fixed site passed.
+[guards.git-command-owner]
+kind     = "text"
+files    = ["**/src/*/java/**/*.java"]
+blank    = "comments"
+pattern  = '(?:List\.of|Arrays\.asList|Stream\.of|ProcessBuilder|\.add|\.addAll)\(\s*"git"\s*[,)]'
+owner    = ["shared/host/src/main/java/cc/jumpkick/host/GitCommand.java"]
+hit      = 'new ProcessBuilder("git", "rev-parse", "HEAD")'
+miss     = 'new ProcessBuilder(GitCommand.of("rev-parse", "HEAD"))'
+instead  = "GitCommand.of(args), or GitCommand.of(exe, args) for a git binary the user or the engine chose"
+why      = "a git command spelled by hand runs without long paths, and fails on Windows once a path passes 260 characters"
+
+# G96. A jk process writes its diagnostics through one leveled logger. A print has no level to
+# filter on, misses the size cap the engine log rolls at, and skips the redaction every logged line
+# passes through; Log is the one class that binds the stream. The CLI's presentation is out of
+# scope — it owns the terminal.
+[guards.engine-log-owner]
+kind       = "forbid"
+signatures = ["@jdk-system-out"]
+scope      = ["server/*", "shared/*"]
+owner      = "cc.jumpkick.host.Log"
+instead    = "cc.jumpkick.host.Log.debug / info / warn / error, with Log.detail(key, value, …) for structure"
+why        = "a print has no level, misses the engine log's size cap and skips its redaction; the logger is the one sink"
+
+# G147. Text that leaves a jk process is masked by one redactor per module: BuildEnv.secretsFor, the
+# module's .env names plus every value filed for its workspace. A sink that composes its own from
+# part of that (the filed values alone, or the .env names alone) masks less than the wire does,
+# which is how test reports came to print a .env value the terminal masked.
+[guards.redactor-owner]
+kind       = "forbid"
+signatures = ["cc.jumpkick.config.ResolvedSecrets#plus(**)", "cc.jumpkick.config.SecretRedactor#from(**)"]
+scope      = ["server/*", "shared/*"]
+source-set = "main"
+owner      = "cc.jumpkick.config.BuildEnv"
+fixture    = "server/engine/guard-fixtures/redactor-owner"
+instead    = "BuildEnv.secretsFor(moduleDir), or BuildEnv.secretsFor(null) for work that carries no directory (the session's working directory)"
+why        = "a sink with a redactor of its own masks less than the wire, and a CI job that publishes it leaks what the terminal hid"
+
+[[guards.redactor-owner.allow]]
+in     = "cc.jumpkick.task.ModuleEnvKeys"
+reason = "hashes the .env values its own lookup resolved into step keys and the run-tests stamp; it writes no text anywhere"
+
+# G149. A manifest's environment values are keyed in one place. ModuleEnvKeys turns every read
+# EnvRead lists into the tokens the preflight memo, the step keys and the forecast carry; a value
+# resolved for a key anywhere else is one the memo can vouch for while it moves.
+[guards.env-key-owner]
+kind       = "forbid"
+signatures = ["cc.jumpkick.config.TestEnvValues#resolve(**)"]
+scope      = ["server/*"]
+source-set = "main"
+owner      = "cc.jumpkick.task.ModuleEnvKeys"
+fixture    = "server/engine/guard-fixtures/env-key-owner"
+instead    = "ModuleEnvKeys.worker, plugin or testJvm for a key; WorkerEnv.declared for a launch"
+why        = "an environment value keyed outside ModuleEnvKeys is one the preflight memo and the forecast never see"
+
+[[guards.env-key-owner.allow]]
+in     = "cc.jumpkick.engine.plugin.WorkerEnv"
+reason = "resolves [env] for a worker's launch, the values the keys hash in ModuleEnvKeys"
+
+[[guards.env-key-owner.allow]]
+in     = "cc.jumpkick.runtime.base.TestEnv"
+reason = "resolves [test] env for the test JVM's launch, the values the stamp hashes in ModuleEnvKeys"
+
+# G162. No value of the caller's environment enters a key or a memo by plain digest: a digest of a
+# short value is guessed by trying values, by anyone who holds the key (a remote cache, a record
+# that left the host) or can read the project (the preflight memo, the freshness stamps). A step key
+# takes such a value sealed (EnvKeyText: an HMAC under the home's secret, under the cache key seed
+# in the shared form); a constant the manifest writes literally goes through EnvKeyText.literal.
+# Every plain digest found so far (ModuleEnvKeys' env:, plugin-env: and inherited-env:, NodeKeys and
+# the preflight memo's node env:) had this shape: an env token's literal and a Hashing digest in one
+# statement. The rule cannot see a value hashed in another statement or a helper, or under a name
+# with no env token; the removed plain-digest helper and env-key-owner (G149) stand there.
+[guards.env-value-plain-digest]
+kind     = "text"
+files    = ["server/*/src/main/java/**/*.java", "shared/*/src/main/java/**/*.java"]
+blank    = "comments"
+patterns = ['"[^"\n]*env[\w-]*[:=][^"\n]*"[^;{}]*?\bHashing\.(?:sha256\w*|newSha256)\(']
+fixture  = "server/guard/fixtures/env-value-plain-digest"
+hit      = 'out.add("env:" + name + "=" + Hashing.sha256Hex(value));'
+miss     = 'out.add("env:" + name + "=" + sealer.seal(value, EnvKeyText.credential(name)));'
+instead  = "EnvKeyText.sealer().seal(value, credential) for a value the caller's environment answered; EnvKeyText.literal(value) for a constant the manifest writes"
+why      = "a plain digest of a short environment value in a key or a memo is a guess away from the value"
+
+# G163. A cause chain is walked by Errors.chain, inChain and rootCause, which end where the chain
+# comes back to a throwable already in it. A hand-rolled `c = c.getCause()` loop at best stops a
+# throwable that is its own cause; two that name each other (a.initCause(b); b.initCause(a)) spin
+# the thread forever, or grow a message until the heap runs out.
+[guards.cause-chain-owner]
+kind    = "text"
+files   = ["**/src/main/java/**/*.java"]
+blank   = "comments+strings"
+pattern = '\b(\w+)\s*=\s*\1\.getCause\(\)'
+owner   = ["shared/host/src/main/java/cc/jumpkick/host/Errors.java"]
+hit     = 'for (Throwable c = t; c != null; c = c.getCause()) {'
+miss    = 'for (Throwable c : Errors.chain(t)) {'
+instead = "Errors.chain(t) to visit every cause, Errors.inChain(t, Type.class) to find one, Errors.rootCause(t) for the innermost"
+why     = "a hand-rolled cause walk spins forever on two exceptions that name each other"
+
+[[guards.cause-chain-owner.allow]]
+in     = "clients/maven-spy/src/main/java/cc/jumpkick/maven/spy/EventLine.java"
+reason = "runs inside Maven's JVM, where :host is not on the classpath; the walk keeps its own seen-set"
+
+[[guards.cause-chain-owner.allow]]
+in     = "plugins/helidon/src/main/java/io/helidon/service/maven/plugin/JkCreateApplication.java"
+reason = "runs in a fork over the plugin jar and Helidon's classpath, with no :host; the walk keeps its own seen-set"
+
+# G97. A catch of Exception, Throwable or RuntimeException whose body is only a comment has written
+# down its intent and dropped its evidence. This rule measures the sites; the ratchet below holds
+# the count — `owner` is the whole main tree because a match is tolerated wherever the ratchet still
+# lists it, never legal anywhere in particular.
+[guards.swallowed-broad-catch]
+kind     = "text"
+files    = ["**/src/main/java/**/*.java"]
+blank    = "comments"
+pattern  = 'catch\((?:final )?(?:[\w.]+\|)*(?:Exception|Throwable|RuntimeException)(?:\|[\w.]+)*(?: \w+)?\)\{\}'
+owner    = ["**/src/main/java/**/*.java"]
+hit      = 'try { x(); } catch (Exception e) { /* best-effort */ }'
+miss     = 'try { x(); } catch (Exception e) { Log.debug("x: best-effort", e); }'
+instead  = "Log.debug(\"<method>: <why it is tolerated>\", e), or narrow the catch to the exception the body expects"
+why      = "a broad catch that only comments has written down its intent and dropped its evidence"
+
+# G98. The ratchet over swallowed-broad-catch: per file, the count of comment-only broad catches,
+# baselined at the swept count — zero, once every one got a debug line — and only ever lower.
+[guards.swallowed-broad-catch-ratchet]
+kind     = "metric"
+measure  = "matches:swallowed-broad-catch"
+per      = "file"
+cap      = 0
+baseline = true
+why      = "a broad catch that only comments has written down its intent and dropped its evidence"
+
+# G91. A module's unit-test line coverage: no target, and the only direction the number moves
+# without a hand is up. Baselined per module at the measured value; within half a point the entry
+# holds, above it the entry rises with the run, below it the module is red. Evaluated only when the
+# build left a JaCoCo report (`jk test --coverage`, nightly); a plain build has no report and the
+# rule is not-evaluated.
+[guards.coverage-band]
+kind     = "metric"
+measure  = "coverage.line"
+min      = 100
+band     = 0.5
+baseline = true
+why      = "a coverage number nobody tightens stops meaning anything"
+
+# G103. A bare thread start carries no ScopedValue, so code on it reads the process-default
+# session and no request: a worker JVM forked from such a thread is sized and flagged without the
+# request's --jvm-arg / JK_JVM_ARGS and runs without its cancel token. Request-path threads start
+# through SessionContext.startVirtual / startPlatform or a JkThreads pool; every engine-lifetime,
+# housekeeping or byte-pump start is an allow entry naming its method and what it does not read.
+[guards.request-thread-carries-session]
+kind       = "forbid"
+signatures = [
+  "java.lang.Thread#ofVirtual()",
+  "java.lang.Thread#ofPlatform()",
+  "java.lang.Thread#<init>(**)",
+  "java.lang.Thread#startVirtualThread(**)",
+]
+scope      = ["plugins/graph", "server/*", "shared/*"]
+source-set = "main"
+fixture    = "server/guard/fixtures/request-thread-carries-session"
+instead    = "SessionContext.startVirtual(name, body) / startPlatform, or a JkThreads pool; an engine-lifetime start is an allow entry naming its method"
+why        = "a bare thread reads the default session, not the request's"
+
+[[guards.request-thread-carries-session.allow]]
+in     = "cc.jumpkick.config.SessionContext#startVirtual"
+reason = "the door itself: starts the thread with every carried value of the caller"
+
+[[guards.request-thread-carries-session.allow]]
+in     = "cc.jumpkick.config.SessionContext#startPlatform"
+reason = "the door itself: starts the thread with every carried value of the caller"
+
+[[guards.request-thread-carries-session.allow]]
+in     = "cc.jumpkick.run.JkThreads#io"
+reason = "the shared virtual-thread pool's factory; every task is wrapped with the submitter's carried values"
+
+[[guards.request-thread-carries-session.allow]]
+in     = "cc.jumpkick.run.JkThreads#platform"
+reason = "the shared platform pool's factory; every task is wrapped with the submitter's carried values"
+
+[[guards.request-thread-carries-session.allow]]
+in     = "cc.jumpkick.run.JkThreads#registerShutdownHook"
+reason = "the shutdown hook that stops the shared pools"
+
+[[guards.request-thread-carries-session.allow]]
+in     = "cc.jumpkick.run.BuildPlan#startInterpolationTimer"
+reason = "the progress interpolation timer eases step bars forward and reads no request"
+
+[[guards.request-thread-carries-session.allow]]
+in     = "cc.jumpkick.resolver.MemberSolves#runAll"
+reason = "the member-solve pool's factory; every task is wrapped by ContextPropagator on the submitting thread"
+
+[[guards.request-thread-carries-session.allow]]
+in     = "cc.jumpkick.builds.RunReaper#request"
+reason = "the engine-lifetime reaper of finished runs' directories reads journal files, never a request"
+
+[[guards.request-thread-carries-session.allow]]
+in     = "cc.jumpkick.util.AccessLedger#<clinit>"
+reason = "the shutdown hook that flushes the access ledgers"
+
+[[guards.request-thread-carries-session.allow]]
+in     = "cc.jumpkick.config.CredentialHelpers#drain"
+reason = "byte pump for a credential helper's output; the request is read on the calling thread"
+
+[[guards.request-thread-carries-session.allow]]
+in     = "cc.jumpkick.m2.MvnencPasswords#askAgent"
+reason = "watchdog that stops a gpg agent query that hangs; reads no request"
+
+[[guards.request-thread-carries-session.allow]]
+in     = "cc.jumpkick.http.StalledBodyGuard#watchdog"
+reason = "one watchdog thread for every download body; it only closes a stalled stream"
+
+[[guards.request-thread-carries-session.allow]]
+in     = "cc.jumpkick.jsonl.BoundedLineReader#watchdog"
+reason = "one watchdog thread for every protocol stream; it only closes an idle one"
+
+[[guards.request-thread-carries-session.allow]]
+in     = "cc.jumpkick.host.Processes$Drain#<init>"
+reason = "byte pump for a child's output"
+
+[[guards.request-thread-carries-session.allow]]
+in     = "cc.jumpkick.host.Processes#feed"
+reason = "byte pump for a child's input"
+
+[[guards.request-thread-carries-session.allow]]
+in     = "cc.jumpkick.host.AotTraining#runUntilSettled"
+reason = "reads a training child's output to see it settle"
+
+[[guards.request-thread-carries-session.allow]]
+in     = "cc.jumpkick.tool.NativeImageDriver#forwardStdout"
+reason = "forwards native-image's output to the explicit TaskContext it was handed"
+
+[[guards.request-thread-carries-session.allow]]
+in     = "cc.jumpkick.tool.NativeImageDriver#forwardStream"
+reason = "forwards native-image's output to the explicit TaskContext it was handed"
+
+[[guards.request-thread-carries-session.allow]]
+in     = "cc.jumpkick.engine.OwnerWatchdog#watch"
+reason = "engine-lifetime poll of the owner pid"
+
+[[guards.request-thread-carries-session.allow]]
+in     = "cc.jumpkick.engine.EngineMaintenance#<init>"
+reason = "engine-lifetime scheduler whose ticks read config files, never a session"
+
+[[guards.request-thread-carries-session.allow]]
+in     = "cc.jumpkick.engine.activity.ChangeNotices#start"
+reason = "engine-lifetime poll of the change journal's file, never a session"
+
+[[guards.request-thread-carries-session.allow]]
+in     = "cc.jumpkick.engine.EtaStepTicker#watch"
+reason = "engine-lifetime ETA ticker: re-prices live requests' remainders by request id, never a session"
+
+[[guards.request-thread-carries-session.allow]]
+in     = "cc.jumpkick.engine.DiskWatch#startThreads"
+reason = "engine-lifetime disk guard and cache collector: statfs and the cache's own files, never a session"
+
+[[guards.request-thread-carries-session.allow]]
+in     = "cc.jumpkick.engine.HeapPressure#pressed"
+reason = "engine-lifetime heap-pressure trim: empties process-wide memos, never reads a session"
+
+[[guards.request-thread-carries-session.allow]]
+in     = "cc.jumpkick.engine.plugin.WorkerAotCache#trainAsync"
+reason = "a startup-cache trainer belongs to the cache, not to the request that missed it; a cancel must not kill it"
+
+[[guards.request-thread-carries-session.allow]]
+in     = "cc.jumpkick.engine.http.WriteDeadline#watchdog"
+reason = "engine-lifetime watchdog that only interrupts a stuck response write, never a session"
+
+[[guards.request-thread-carries-session.allow]]
+in     = "cc.jumpkick.engine.IdleHousekeeping#scheduleResolveClassWarmup"
+reason = "idle-time resolver class warmup runs while no build is live"
+
+[[guards.request-thread-carries-session.allow]]
+in     = "cc.jumpkick.engine.IdleHousekeeping#kickPendingWarmup"
+reason = "idle-time warmup and class preload run while no build is live"
+
+[[guards.request-thread-carries-session.allow]]
+in     = "cc.jumpkick.engine.EngineAotTrainer#maybeTrain"
+reason = "records the engine's startup cache from an idle engine by driving a scratch trainer engine; serves no request"
+
+[[guards.request-thread-carries-session.allow]]
+in     = "cc.jumpkick.engine.SelfUpdateScheduler#start"
+reason = "engine-lifetime update ticker; serves no request"
+
+[[guards.request-thread-carries-session.allow]]
+in     = "cc.jumpkick.engine.SelfUpdateScheduler#installNow"
+reason = "a jk self update install the ticker starts; serves no request"
+
+[[guards.request-thread-carries-session.allow]]
+in     = "cc.jumpkick.engine.UpdateScheduler#start"
+reason = "engine-lifetime update-manifest ticker; serves no request"
+
+[[guards.request-thread-carries-session.allow]]
+in     = "cc.jumpkick.engine.EngineHttpFront#start"
+reason = "retries a busy HTTP port beside startup so the first build never waits on the dashboard; serves no request"
+
+[[guards.request-thread-carries-session.allow]]
+in     = "cc.jumpkick.engine.DrainReporter#start"
+reason = "engine-lifetime drain report to the successor"
+
+[[guards.request-thread-carries-session.allow]]
+in     = "cc.jumpkick.engine.EngineServer#start"
+reason = "the connection executor, one thread per connection whose verbs bind their own request, and startup's sweep of parked installs and adoption of sessions"
+
+[[guards.request-thread-carries-session.allow]]
+in     = "cc.jumpkick.engine.EngineServer#lastWordsOnSignal"
+reason = "the shutdown hook that logs a signalled exit"
+
+[[guards.request-thread-carries-session.allow]]
+in     = "cc.jumpkick.engine.EngineServer#enterDrain"
+reason = "supervises the engine's drain; serves no request"
+
+[[guards.request-thread-carries-session.allow]]
+in     = "cc.jumpkick.engine.DisplacementWatchdog#start"
+reason = "engine-lifetime election watch"
+
+[[guards.request-thread-carries-session.allow]]
+in     = "cc.jumpkick.engine.http.LiveVitals#<init>"
+reason = "engine-lifetime vitals publisher"
+
+[[guards.request-thread-carries-session.allow]]
+in     = "cc.jumpkick.engine.http.HttpEngineServer#start"
+reason = "one thread per HTTP exchange; each handler binds the request's session itself"
+
+[[guards.request-thread-carries-session.allow]]
+in     = "cc.jumpkick.engine.jobs.JobEnvelope#submit"
+reason = "the admit thread reads neither the job's request nor its session"
+
+[[guards.request-thread-carries-session.allow]]
+in     = "cc.jumpkick.engine.jobs.JobEnvelope$JobThreads#<clinit>"
+reason = "a started job's watchdog, which holds its cancel token explicitly, and the detached join, which reads neither the job's request nor its session"
+
+[[guards.request-thread-carries-session.allow]]
+in     = "cc.jumpkick.engine.jobs.JobEnvelope#startRunner"
+reason = "the runner binds the job's request itself and the body its session inside the verb"
+
+[[guards.request-thread-carries-session.allow]]
+in     = "cc.jumpkick.engine.jobs.LiveJobRegistry#beginCancel"
+reason = "cancel runs after the request thread may be gone; token and request id are explicit"
+
+[[guards.request-thread-carries-session.allow]]
+in     = "cc.jumpkick.engine.api.CoalescingBuildPlanListener#<clinit>"
+reason = "shared progress timer and its flushers only hand coalesced events to the delegate"
+
+[[guards.request-thread-carries-session.allow]]
+in     = "cc.jumpkick.engine.api.CoalescingLockPackages#<clinit>"
+reason = "shared lock-progress timer"
+
+[[guards.request-thread-carries-session.allow]]
+in     = "cc.jumpkick.engine.api.WireWriter$Stream#startDrainer"
+reason = "one writer thread per client stream; a queued line carries no session"
+
+[[guards.request-thread-carries-session.allow]]
+in     = "cc.jumpkick.git.GitCliExtension#drain"
+reason = "byte pump for the git child's output"
+
+[[guards.request-thread-carries-session.allow]]
+in     = "cc.jumpkick.runtime.PlannerKsp#runKspProcess"
+reason = "byte pump for KSP's output"
+
+[[guards.request-thread-carries-session.allow]]
+in     = "cc.jumpkick.runtime.base.KtsSession#<init>"
+reason = "the .kts host outlives any one build: its reader carries no request"
+
+[[guards.request-thread-carries-session.allow]]
+in     = "cc.jumpkick.runtime.base.KtsSession#startBound"
+reason = "the .kts host outlives any one build: its reaper carries no request"
+
+[[guards.request-thread-carries-session.allow]]
+in     = "cc.jumpkick.runtime.base.KtsSession#registerShutdownHook"
+reason = "the shutdown hook that stops the .kts host"
+
+[[guards.request-thread-carries-session.allow]]
+in     = "cc.jumpkick.compile.CompilerWorker#detached"
+reason = "a resident compiler worker's threads belong to the pool, not to the request that first needed it; each item brings its own session"
+
+[[guards.request-thread-carries-session.allow]]
+in     = "cc.jumpkick.compile.CompilerPool#registerHooks"
+reason = "the shutdown hook that retires resident compiler workers"
+
+[[guards.request-thread-carries-session.allow]]
+in     = "cc.jumpkick.engine.plugin.WarmWorkers#registerShutdownHook"
+reason = "the shutdown hook that stops warm plugin workers"
+
+[[guards.request-thread-carries-session.allow]]
+in     = "cc.jumpkick.engine.http.mcp.McpApps#hookExit"
+reason = "the shutdown hook that stops the applications MCP run started"
+
+[[guards.request-thread-carries-session.allow]]
+in     = "cc.jumpkick.engine.plugin.WarmWorkers$Worker#<init>"
+reason = "a warm worker's reader outlives any one request; each run brings its own"
+
+[[guards.request-thread-carries-session.allow]]
+in     = "cc.jumpkick.engine.plugin.WarmWorkers$Worker#armReaper"
+reason = "a warm worker's reaper outlives any one request"
+
+[[guards.request-thread-carries-session.allow]]
+in     = "cc.jumpkick.engine.plugin.HostPressure#watch"
+reason = "the memory-pressure watcher outlives any one request and ends only idle warm workers"
+
+[[guards.request-thread-carries-session.allow]]
+in     = "cc.jumpkick.task.CasPrewriter$Watcher#open"
+reason = "one engine-lifetime thread drains output-tree file events for every compile and hashes settled files"
+
+# G108. A module's manifest is named through ManifestPaths.manifestIn, which answers the shadow of a
+# directory built from its pom.xml; a raw dir.resolve(ManifestPaths.MANIFEST) reads a file that is
+# not there. The sites that write a jk.toml, refuse to edit a shadowed one, or probe a written one
+# as a tree boundary are allow entries, each carrying why it wants the written file.
+[guards.manifest-reader-owner]
+kind     = "text"
+files    = ["**/src/main/java/**/*.java"]
+patterns = ['\.resolve\(ManifestPaths\.MANIFEST\)', '\.resolve\(MANIFEST\)']
+hit      = 'JkBuild build = JkBuildParser.parse(dir.resolve(ManifestPaths.MANIFEST));'
+miss     = 'JkBuild build = JkBuildParser.parse(ManifestPaths.manifestIn(dir));'
+instead  = "ManifestPaths.manifestIn(dir); a writer or a boundary probe is an allow entry"
+why      = "a directory built from its pom.xml has no jk.toml; manifestIn is what answers its shadow"
+
+[[guards.manifest-reader-owner.allow]]
+in     = "clients/cli/src/main/java/cc/jumpkick/cli/PluginCommandDispatch.java"
+reason = "a plugin-declared command is offered only where a written jk.toml declares plugins; the probe is the cwd's file"
+
+[[guards.manifest-reader-owner.allow]]
+in     = "clients/cli/src/main/java/cc/jumpkick/command/interop/ImportCommand.java"
+reason = "names the jk.toml the import writes"
+
+[[guards.manifest-reader-owner.allow]]
+in     = "shared/core/src/main/java/cc/jumpkick/config/WorkspaceGroup.java"
+reason = "a group root is only ever a written jk.toml: it lists members and has no pom.xml to shadow"
+
+[[guards.manifest-reader-owner.allow]]
+in     = "clients/cli/src/main/java/cc/jumpkick/command/project/GroupJoin.java"
+reason = "probes written jk.toml files as tree boundaries while climbing to the group root"
+
+[[guards.manifest-reader-owner.allow]]
+in     = "clients/cli/src/main/java/cc/jumpkick/command/JkEnv.java"
+reason = "the toolchain env walks up to the nearest written jk.toml and scans its jdk keys; a shadow carries none"
+
+[[guards.manifest-reader-owner.allow]]
+in     = "clients/cli/src/main/java/cc/jumpkick/command/pipeline/AotCachePackage.java"
+reason = "its MANIFEST is the AOT cache's own aot-cache.toml, not the module manifest"
+
+[[guards.manifest-reader-owner.allow]]
+in     = "clients/cli/src/main/java/cc/jumpkick/command/project/AddCommand.java"
+reason = "edits the written jk.toml and refuses a shadowed directory"
+
+[[guards.manifest-reader-owner.allow]]
+in     = "clients/cli/src/main/java/cc/jumpkick/command/project/NewCommand.java"
+reason = "asks whether a written jk.toml already occupies the directory it is about to scaffold"
+
+[[guards.manifest-reader-owner.allow]]
+in     = "clients/cli/src/main/java/cc/jumpkick/command/project/RemoveCommand.java"
+reason = "edits the written jk.toml and refuses a shadowed directory"
+
+[[guards.manifest-reader-owner.allow]]
+in     = "clients/cli/src/main/java/cc/jumpkick/command/project/UpdateCommand.java"
+reason = "rewrites the written jk.toml's pins and refuses a shadowed directory"
+
+[[guards.manifest-reader-owner.allow]]
+in     = "server/engine/src/main/java/cc/jumpkick/engine/http/WorkspaceFileAccess.java"
+reason = "the dashboard's file surface serves the written jk.toml that marks the workspace root"
+
+[[guards.manifest-reader-owner.allow]]
+in     = "server/engine/src/main/java/cc/jumpkick/engine/runtime/NewProjectOps.java"
+reason = "asks whether a written jk.toml already occupies the directory it is about to scaffold"
+
+[[guards.manifest-reader-owner.allow]]
+in     = "server/engine/src/main/java/cc/jumpkick/engine/verbs/ImportVerb.java"
+reason = "names the jk.toml the import writes"
+
+[[guards.manifest-reader-owner.allow]]
+in     = "server/engine/src/main/java/cc/jumpkick/engine/verbs/UpdateVerb.java"
+reason = "rewrites the written jk.toml's pins"
+
+[[guards.manifest-reader-owner.allow]]
+in     = "server/engine/src/main/java/cc/jumpkick/runtime/GitSourceMaterializer.java"
+reason = "a git dependency's checkout is jk-built only when it carries a written jk.toml"
+
+[[guards.manifest-reader-owner.allow]]
+in     = "server/engine/src/main/java/cc/jumpkick/runtime/InstallPlans.java"
+reason = "a git install requires the checkout to carry a written jk.toml"
+
+[[guards.manifest-reader-owner.allow]]
+in     = "server/engine/src/main/java/cc/jumpkick/runtime/SourceProjectBuilder.java"
+reason = "a source dependency is jk-built only when it carries a written jk.toml"
+
+[[guards.manifest-reader-owner.allow]]
+in     = "server/toolchain/src/main/java/cc/jumpkick/compat/ProjectImport.java"
+reason = "names the module jk.toml files the import writes"
+
+[[guards.manifest-reader-owner.allow]]
+in     = "shared/core/src/main/java/cc/jumpkick/config/ConfigSources.java"
+reason = "walks up to the nearest written jk.toml as a config layer"
+
+[[guards.manifest-reader-owner.allow]]
+in     = "shared/core/src/main/java/cc/jumpkick/config/WorkspaceModules.java"
+reason = "a module glob expands to the directories that hold a written jk.toml"
+
+[[guards.manifest-reader-owner.allow]]
+in     = "shared/core/src/main/java/cc/jumpkick/config/WorkspaceScan.java"
+reason = "the boundary scan that decides which tree a directory belongs to; its POM twin is PomReactorScan"
+
+[[guards.manifest-reader-owner.allow]]
+in     = "shared/core/src/main/java/cc/jumpkick/layout/InputTrees.java"
+reason = "a tree walk stops at a nested module's written jk.toml"
+
+[[guards.manifest-reader-owner.allow]]
+in     = "shared/core/src/main/java/cc/jumpkick/library/LibraryCatalog.java"
+reason = "walks up to the written jk.toml beside the catalog"
+
+[[guards.manifest-reader-owner.allow]]
+in     = "shared/core/src/main/java/cc/jumpkick/lock/LockManifestDigest.java"
+reason = "a path dependency's written manifest feeds the lock digest"
+
+[[guards.manifest-reader-owner.allow]]
+in     = "shared/core/src/main/java/cc/jumpkick/lock/LockPaths.java"
+reason = "decides the lock owner; the shadowed branch is answered before the written file is asked about"
+
+[[guards.manifest-reader-owner.allow]]
+in     = "shared/core/src/main/java/cc/jumpkick/lock/ManifestPaths.java"
+reason = "the owner: manifestIn is written here"
+
+[[guards.manifest-reader-owner.allow]]
+in     = "shared/core/src/main/java/cc/jumpkick/plugin/manifest/PluginTableRegistry.java"
+reason = "recognises jk's own checkout, which carries a written jk.toml by definition"
+
+# G109. A test that creates a symbolic link is red on every Windows host without
+# SeCreateSymbolicLinkPrivilege — Developer Mode or an elevated shell — which most Windows
+# contributors do not hold. A symlink is a POSIX-only shape in jk anyway: a directory pointer is a
+# junction on Windows and a file is materialised with a hard link everywhere, so such a test has
+# nothing to assert there. Symlinks.create skips it, where a catch-and-return left a green test that
+# asserted nothing.
+[guards.tests-skip-symlinks-on-windows]
+kind     = "text"
+files    = ["**/src/test/java/**/*.java", "**/src/fixtures/java/**/*.java"]
+pattern  = 'Files\.createSymbolicLink\('
+owner    = "shared/host/src/fixtures/java/cc/jumpkick/testing/Symlinks.java"
+hit      = 'Files.createSymbolicLink(tmp.resolve("link"), real);'
+miss     = 'Symlinks.create(tmp.resolve("link"), real);'
+instead  = "cc.jumpkick.testing.Symlinks.create(link, target), which aborts the test on Windows"
+why      = "a test that creates a symlink is red for every Windows contributor without Developer Mode"
+
+# G115. Every build-like goal plans a module through ModulePipeline: the same Inputs, the same core,
+# the PACKAGE phase with its declared deliveries and test join, then the goal's Tail. A second
+# planner is how verbs drifted into skipping tests, deliveries or the build itself.
+[guards.one-module-planner]
+kind       = "forbid"
+signatures = [
+  "cc.jumpkick.runtime.BuildPlanner#coreBuilder(**)",
+  "cc.jumpkick.runtime.BuildPlanner#fullPlan(**)",
+  "cc.jumpkick.runtime.PlannerTails#appendDeclaredTails(**)",
+  "cc.jumpkick.runtime.PlannerTails#joinTests(**)",
+  "cc.jumpkick.runtime.BuildPlanner$Inputs#<init>(**)",
+]
+owner      = [
+  "cc.jumpkick.runtime.workspace.ModulePipeline",
+  "cc.jumpkick.runtime.BuildPlanner",
+  "cc.jumpkick.runtime.PlannerTails",
+]
+source-set = "main"
+instead    = "plan through ModulePipeline; a goal's work past PACKAGE is a Tail that extend()s the plan (docs/contributors/lifecycle.md)"
+why        = "a second planner is how build verbs drifted apart in which phases they ran"
+
+
+
+
+# G129. A static field the engine can reach that holds mutable state lives as long as the resident
+# engine, days, so "this cannot change while a build runs" is no reason to keep it. It is a bounded
+# or trimmable memo (StampedMemo, StoreFileMemo, LruMemo), or an allow entry naming the field says
+# why the engine's lifetime is safe, with a reason from the vocabulary below: `seam:` is a
+# collaborator wired in once or a test's override, `stamped:` a hand-kept memo that re-checks its
+# inputs on every read. The baseline the rule landed with is spent; a new holder fails at once.
+[guards.engine-static-memo]
+kind           = "statics"
+reachable-from = "server/engine"
+scope          = ["shared/*", "server/*"]
+source-set     = "main"
+managed        = [
+  "cc.jumpkick.config.StampedMemo#*",
+  "cc.jumpkick.repo.StoreFileMemo#<init>",
+  "cc.jumpkick.repo.LruMemo#<init>",
+]
+holders        = [
+  "cc.jumpkick.config.StampedMemo",
+  "cc.jumpkick.repo.StoreFileMemo",
+  "cc.jumpkick.repo.LruMemo",
+]
+ignore-types   = ["java.util.function.*", "java.lang.Runnable", "cc.jumpkick.host.time.Clock"]
+reasons        = [
+  "live registry:",
+  "lock registry:",
+  "content-keyed:",
+  "engine-process fact:",
+  "TTL ",
+  "log-once:",
+  "deliberate negative:",
+  "seam:",
+  "stamped:",
+]
+baseline       = true
+instead        = "StampedMemo.bounded(n) or a Request slot, or an allow entry naming the field: `<reason prefix>: why the engine's lifetime is safe`"
+why            = "a static memo in the resident engine outlives every build that filled it and goes stale or grows for days"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.engine.journal.EtaModels#BY_REQUEST"
+reason = "live registry: the work models of runs not yet journaled, by request id; drained as the journal writes each run, at most 64"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.runtime.base.RunShapes#SHAPES"
+reason = "live registry: each live run's shape by request id, read as the journal records the run, at most 256"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.util.KeychainSandbox#REFUSED"
+reason = "live registry: a test JVM's refused asks of the real OS keychain, drained by HermeticReads at each class's end, at most 16, and empty outside a test sandbox"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.runtime.base.RunShapes#PRICED"
+reason = "live registry: each live run's priced work set and curves by request id, read as the journal records the run, at most 256"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.runtime.base.RunShapes#WARMTH"
+reason = "live registry: each live run's compiler warmth at its start by request id, read as the journal records the run, at most 256"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.runtime.base.RunShapes#BUSY"
+reason = "live registry: each live run's external host load at its start by request id, read as the journal records the run, at most 256"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.runtime.base.HostBusy#SAMPLES"
+reason = "engine-process fact: the host's last five CPU samples, one a second while a job runs and shortly after, which the external load is read over"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.runtime.base.HostBusy#JOBS"
+reason = "live registry: the request ids of the jobs running now, each removed as its job ends"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.engine.plugin.MemoryHolds#BUILDS"
+reason = "live registry: each job's running and memory-waiting forks and its hold, removed once it has none"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.engine.plugin.StepWaits#STEPS"
+reason = "live registry: each running step's forks and waits, removed once it has none"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.engine.plugin.MemoryHolds#TOTAL_NANOS"
+reason = "live registry: each recent run's total time on hold, read as it is journaled, at most 256"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.engine.plugin.MemoryHolds#listener"
+reason = "seam: the engine's hold listener, wired once at startup"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.config.TrimRegistry#MEMOS"
+reason = "live registry: every memo that can trim itself, held weakly"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.host.Interned#TABLE"
+reason = "content-keyed: an interned string is its own key; the idle trim empties the table"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.host.Linking#LINKABLE"
+reason = "deliberate negative: two volumes that cannot hard-link stay that way; only the negative is kept"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.host.PathUtil#pathExt"
+reason = "engine-process fact: this process's own PATHEXT"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.engine.plugin.WorkerAotCache#FAILED"
+reason = "deliberate negative: a failed trainer is retried after the next engine start, not on every miss"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.engine.plugin.WorkerAotCache#TRAINING"
+reason = "live registry: the trainers running now"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.engine.plugin.WorkerAotCache#LIVE"
+reason = "live registry: trainer forks alive now; shutdown and a store wipe stop them"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.compile.CompilerPool#LIVE"
+reason = "live registry: the pools not yet closed"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.engine.plugin.WarmWorkers#LIVE"
+reason = "live registry: every live worker; shutdown stops them all"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.engine.plugin.WarmWorkers#IDLE"
+reason = "live registry: the idle workers by launch key"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.config.WorkspaceModules#MATCHERS"
+reason = "content-keyed: one compiled matcher per glob segment's text"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.plugin.manifest.PluginDescriptorStore#BY_SHA"
+reason = "content-keyed: a parsed plugin manifest by its jar's sha256"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.http.ConnectFaults#REFUSING"
+reason = "TTL per refusal: each entry lapses at the deadline recorded with it"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.engine.jobs.JobAdmit#UNGUARDED_NOTED"
+reason = "log-once: one note per checkout per engine"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.engine.http.WorkspaceFileAccess#WRITE_LOCKS"
+reason = "lock registry: 64 striped monitors, bounded for ever"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.runtime.PreflightMemo#SHAPE_LOCKS"
+reason = "lock registry: 64 striped monitors, bounded for ever"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.runtime.base.LockGate#MONITORS"
+reason = "lock registry: 64 striped monitors, bounded for ever"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.jdk.JdkInstaller#IN_FLIGHT"
+reason = "live registry: scratch this process is writing now, reaped on cancel"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.compat.ToolInstaller#IN_FLIGHT"
+reason = "live registry: scratch this process is writing now, reaped on cancel"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.repo.MavenMetadataCache#FORCE_CLEARS"
+reason = "engine-process fact: one clear per memo class above io, added once as that class loads; never a fetched answer"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.repo.EffectivePomBuilder#IN_FLIGHT"
+reason = "live registry: the POM walks running now"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.repo.EffectivePomBuilder#WAITING_ON"
+reason = "live registry: the threads parked on a running walk"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.compile.CompilerBudget#CEILINGS"
+reason = "live registry: the heap ceiling of each compiler worker alive now; a worker's entry goes when it stops"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.compile.CompilerPool#POOLS"
+reason = "live registry: the compiler pools open now by key; a job's pools leave when the job ends, the rest when they close"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.compile.KotlincSnapshots#RECORDING"
+reason = "seam: empty in production; a test installs a recording to watch the forks"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.engine.EngineAotTrainer#recording"
+reason = "live registry: the one training recording in flight; shutdown stops it"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.engine.api.WireWriter#STREAMS"
+reason = "live registry: the writer of each client stream open now; closing the stream removes it"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.engine.graph.GraphRunner#PENDING"
+reason = "live registry: the workspaces with a graph refresh queued now; the refresh removes its workspace as it starts"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.engine.graph.GraphRunner#SLOTS"
+reason = "live registry: the graph refreshes running now per workspace and the slot they share; the last one out removes it"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.engine.graph.GraphRunner#compiler"
+reason = "seam: the engine's job submitter, installed once as the server starts"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.engine.http.api.CacheSnapshot#m2Reading"
+reason = "TTL 3600s: the size of ~/.m2, which jk neither budgets nor prunes, walked at most hourly for the dashboard"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.engine.jobs.LastBuiltRoot#LAST"
+reason = "live registry: the one root the last admitted plan job ran in, replaced by every plan job"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.engine.plugin.HostPressure#SHEDDERS"
+reason = "live registry: the owners that shed their idle workers under memory pressure, one per name"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.engine.plugin.HostPressure#forTests"
+reason = "seam: null in production; a test pins the pressure level"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.engine.plugin.HostPressure#sysctlbyname"
+reason = "engine-process fact: libc's sysctlbyname handle, looked up once"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.engine.plugin.JvmOptions#enginePlan"
+reason = "engine-process fact: the engine's own worker budget, planned at start for its core count and again by a caller with no request of its own; a build that plans carries its plan on its request"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.engine.plugin.MemoryProbe#cached"
+reason = "TTL 5s: one memory reading answers every heap plan for five seconds"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.engine.plugin.ProjectActivity#LAST"
+reason = "live registry: when each project was last worked on through the engine, for the warm workers' linger; dropped whole past 1024 projects"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.engine.plugin.UserPluginPins#registered"
+reason = "live registry: the config.toml path pins registered now, re-synced whenever the file or a pinned jar moves"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.engine.plugin.UserPluginPins#seen"
+reason = "stamped: the settled stamps of config.toml and every pinned jar at the last sync; any move re-syncs"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.engine.plugin.WarmLinger#ciForTests"
+reason = "seam: null in production; a test pins whether the host is CI"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.engine.plugin.WorkerContainment#state"
+reason = "engine-process fact: the cgroup arrangement this engine made of itself at start"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.engine.plugin.WorkerLaunchClasspath#REPORTED"
+reason = "log-once: one note per shelf POM walked from the store instead"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.engine.plugin.WorkerLeases#replaced"
+reason = "seam: null in production; a test swaps the engine's ledger"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.engine.runtime.NewProjectOps#releaseLookup"
+reason = "seam: null in production; a test answers the templates' $jk_release$"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.engine.runtime.NewProjectOps#versionLookup"
+reason = "seam: null in production; a test answers the templates' Maven versions"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.giter8.Giter8TemplateIndex#PICKER_MEMO"
+reason = "TTL 5s: one scan of the template roots answers the picker for five seconds"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.giter8.JkTemplateToml#REFUSED"
+reason = "log-once: one warning per refused template"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.runtime.BuildForks#STAGED"
+reason = "content-keyed: a store and a worker coordinate staged once; a coordinate's bytes never change, the store's GC and wipes forget the set, and a fork lost since is the needing step's to fetch"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.runtime.Calibration#MEMO"
+reason = "engine-process fact: this host's calibration, written only by this engine, which replaces the memo with each write; a user config change drops it"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.runtime.KotlinAbiWarmup#RECORDING"
+reason = "seam: empty in production; a test installs a recording to watch the warmups"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.runtime.ShadowManifests#ROOT_OF"
+reason = "live registry: the reactor root whose last rendering wrote each leaf's shadow; a root's next rendering replaces its leaves"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.runtime.ShadowManifests#pinRaises"
+reason = "seam: the lock module's pin raiser, installed once as the engine starts"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.runtime.TestGates#GATES"
+reason = "lock registry: one gate per checkout while a suite holds or waits for it; the last one out removes it"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.runtime.base.KtsSession#cancelGrace"
+reason = "seam: two seconds in production; a test shortens it"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.runtime.base.SessionAggregates#MEMOS"
+reason = "stamped: every read re-checks the ledger files an aggregate came from; the least recently read go past 8 MiB"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.runtime.base.TestStorePool#CHECKED"
+reason = "TTL 3600s: when this engine last asked whether each test-store pool was due a reap"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.task.CasPrewriter$Watcher#ACTIVE"
+reason = "live registry: the prewriters running now; each removes itself when it closes"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.task.CasPrewriter$Watcher#OWNERS"
+reason = "live registry: the prewriters watching each directory; the last one out cancels the watch and removes it"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.task.PortablePath#OWNERS"
+reason = "TTL 5s: a module's owning workspace root, re-walked after five seconds; dropped whole past 4096"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.task.PortablePath#ROOTS"
+reason = "TTL 5s: a directory's workspace root, re-walked after five seconds so a manifest that appears is found; dropped whole past 4096"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.guard.eval.ClassPredicates#DOTTED"
+reason = "content-keyed: a compiled package pattern by its text"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.guard.eval.EvalContext#HIERARCHIES"
+reason = "live registry: the type hierarchy of each evaluation context alive now, held weakly"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.guard.eval.EvalContext#MEMOS"
+reason = "live registry: the memos of each evaluation context alive now, held weakly"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.guard.eval.Evaluators#BY_KIND"
+reason = "seam: the shipped evaluator of each kind; a test registers its own and restores the defaults"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.guard.eval.GuardThrash#LAST_RUN"
+reason = "live registry: each lane's red sites at its last run, replaced by its next; forgetting them at an engine restart is the design"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.guard.eval.GuardThrash#STREAKS"
+reason = "live registry: how many runs in a row each red site of a lane has been red, replaced by the lane's next run"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.guard.eval.TypeHierarchy#JDK_SUPERS"
+reason = "engine-process fact: the platform class loader's answers, the same for this JVM's life"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.guard.rules.Rule#GLOBS"
+reason = "content-keyed: a compiled glob by its text"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.repo.DownloadSlots#LEGS"
+reason = "lock registry: one leg semaphore per repository host asked, that host's queue for the engine's life"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.repo.PomRuntimeClasspath#RESOLVE_CACHE"
+reason = "stamped: keyed by the worker jar's and POM's size and mtime and the repository URL; each hit re-stats its jars, and only successes are kept, 256 at most"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.guard.api.runtime.TreeWalks#HOLDERS"
+reason = "stamped: each read re-stats every directory the kept walk listed and walks again on any move; 8 trees at most"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.repo.PomRuntimeClasspath#STORE_REPOS"
+reason = "content-keyed: the worker repository group by store root, official URL and extra store, 32 at most"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.repo.RepoGroup#ARTIFACT_HIT_CACHE"
+reason = "content-keyed: an artifact hit by the repositories asked and its coordinate, never a -SNAPSHOT one: a release coordinate's bytes do not change, each hit re-stats its file, misses are not kept, 16384 at most"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.repo.RepoGroup#POM_HIT_CACHE"
+reason = "content-keyed: a POM hit by the repositories asked and its coordinate, never a -SNAPSHOT one: a release coordinate's bytes do not change, each hit re-stats its file, misses are not kept, 16384 at most"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.repo.RepoGroup#VERSIONS_CACHE"
+reason = "TTL 60s: a version listing answers for a minute, 8192 at most"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.resolver.GradleMarkerAnswers#LOADED"
+reason = "content-keyed: whether a POM carries Gradle's metadata marker, by the POM's sha256; another process appending to the file only adds answers this one would compute the same"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.resolver.KmpRedirects#PROCESS_CACHE"
+reason = "content-keyed: a released module's Gradle metadata facts by repositories and coordinate; only definite answers are kept, 8192 at most"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.cache.FetchTimings#memo"
+reason = "engine-process fact: the sample window this process last wrote to its timings file; a sample another engine wrote and this one overwrites only slows an advisory prior"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.cache.LockTimings#memo"
+reason = "engine-process fact: the sample window this process last wrote to its timings file; a sample another engine wrote and this one overwrites only slows an advisory prior"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.cache.WindowsFileIdentity#closeHandle"
+reason = "engine-process fact: kernel32's CloseHandle, looked up once"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.cache.WindowsFileIdentity#createFileW"
+reason = "engine-process fact: kernel32's CreateFileW, looked up once"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.cache.WindowsFileIdentity#getFileInformationByHandle"
+reason = "engine-process fact: kernel32's GetFileInformationByHandle, looked up once"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.http.InFlightRequests#IN_FLIGHT"
+reason = "live registry: the HTTP requests in flight now; each removes itself when it ends"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.repo.RepoArtifactStore#CLAIMS"
+reason = "engine-process fact: the loopback trees this process has claimed with its own token"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.builds.ProjectIdCache#CACHE"
+reason = "TTL 60s: a directory's project id, read again after a minute; dropped whole past 4096"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.config.CredentialHelpers#SLOTS"
+reason = "TTL per helper (15m unless its #ttl= says otherwise): a credential helper's output by argv and environment; dropped whole past 256"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.config.CredentialHelpers#runner"
+reason = "seam: runs the helper process in production; a test answers for it"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.config.DiskGuard#LISTENERS"
+reason = "live registry: the listeners told when disk runs short, each removed by its owner"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.config.DiskGuard#PROBES"
+reason = "TTL 5s: one free-space probe per volume answers for five seconds"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.config.GlobalConfig#lastAutoDetection"
+reason = "engine-process fact: the terminal's last glyph detection, made by the CLI process that paints it; no engine path detects"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.config.GlobalConfig#resolvedNerdFont"
+reason = "engine-process fact: the terminal's glyph caps, resolved by the CLI process that paints them; no engine path reads them"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.config.MacPrefs#cf"
+reason = "engine-process fact: the CoreFoundation handles, looked up once"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.config.RequestScope#SCOPES"
+reason = "live registry: the scope of each request alive now, keyed weakly by its ledger"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.config.ResolvedSecrets#BY_WORKSPACE"
+reason = "live registry: the credential values jk resolved for each workspace, so text leaving the process masks them; dropped whole past 32 workspaces"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.config.SearchCeiling#last"
+reason = "content-keyed: the parsed JK_CEILING value by its text, one entry"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.config.SecretRedactor#KNOWN"
+reason = "live registry: every secret value this process was told about, so the shared engine log masks each; 4096 at most"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.config.SecretRedactor#MEMO"
+reason = "content-keyed: a redactor by its set of values; dropped whole past 64"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.config.SessionContext#current"
+reason = "engine-process fact: the process's fallback session, installed at start; every request binds its own over it"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.layout.InputTrees#LAST"
+reason = "live registry: the last finished job's tree counters for engine status, replaced by each job"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.layout.InputTrees#loadFailureForTest"
+reason = "seam: null in production; a test makes a tree load fail"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.layout.InputTrees#resolved"
+reason = "engine-process fact: [engine] policy is fixed for the process's life, as documented, and the pool ceiling derives from this JVM's -Xmx"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.layout.InputTrees#testConfig"
+reason = "seam: null in production; a test supplies the engine config"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.library.LibraryCatalog#bundledLayer"
+reason = "engine-process fact: the library catalogue bundled in this process's jar"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.lock.LockManifestDigest#MEMO"
+reason = "stamped: every manifest the digest read, every probed absence and every glob's expansion is re-checked, settle-aware, on each read; one entry per lock owner"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.lock.LockFreshness#buildJdk"
+reason = "seam: the engine's build-JDK lookup, installed once; no JDK check elsewhere"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.lock.ManifestPaths#shadows"
+reason = "seam: the engine's shadow renderer, installed once; the plain path elsewhere"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.plugin.manifest.PluginTableRegistry#ARCHIVES"
+reason = "live registry: the jar of each plugin installed now, removed with its plugin"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.plugin.manifest.PluginTableRegistry#BY_TABLE"
+reason = "live registry: the plugins installed now by owned table; installs and removals replace it"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.util.AccessLedger#OPEN"
+reason = "live registry: one ledger per access directory per process, buffering uses until it flushes (at exit too); a process uses a handful of stores"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.util.FileLocks#ENTRIES"
+reason = "lock registry: one entry per lock file this JVM has locked, never a second, since closing a second channel would release the first's OS lock"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.util.PoolUse#POOLED"
+reason = "deliberate negative: whether a tree carries the pool marker; the engine marks a pool before using it, and a hot path pays a lookup, not a stat"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.util.PoolUse#STAMPED"
+reason = "TTL 3600s: a unit stamped within the hour is not stamped again; past 4096 the older entries go first"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.util.TestHomes#PASSES"
+reason = "TTL 600s: the last reap pass over each test-homes root; a quiet pass is not repeated for ten minutes"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.version.Versions#PARSED"
+reason = "content-keyed: a parsed version by its text; dropped whole past 16384, and the idle trim empties it"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.host.Forks#opener"
+reason = "seam: starts the process in production; the engine installs its worker starter once"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.host.HeldOpen#installed"
+reason = "seam: names another program in a client; the engine installs the release of its own workers once"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.host.Log$Backend#JK"
+reason = "engine-process fact: this process's logger backend, installed as logging starts"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.host.WorkingDirectory#pinned"
+reason = "seam: null in a real jk; a test suite pins a temporary directory"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.run.ContextPropagator#CARRIED"
+reason = "live registry: the scoped values every hop carries, each registered once by its owner's static initializer"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.run.JkThreads#cpu"
+reason = "live registry: the process's shared CPU pool, made on first use and shut down at exit"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.run.JkThreads#cpuReal"
+reason = "live registry: the executor under the shared CPU pool, made on first use and shut down at exit"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.run.JkThreads#io"
+reason = "live registry: the process's shared I/O pool, made on first use and shut down at exit"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.run.JkThreads#ioReal"
+reason = "live registry: the executor under the shared I/O pool, made on first use and shut down at exit"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.run.JkThreads#platform"
+reason = "live registry: the process's shared platform-thread pool, made on first use and shut down at exit"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.run.JkThreads#platformReal"
+reason = "live registry: the executor under the shared platform-thread pool, made on first use and shut down at exit"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.run.SessionCancel#hold"
+reason = "seam: does nothing by default; the planner binds it once to whichever session is current when a task waits"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.run.StepScope#ON_CLOSE"
+reason = "live registry: the listeners told when a step closes, each added once by its owner"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.plugin.build.Transfers#REPLIES"
+reason = "seam: the forked plugin process's reply channel, installed once; null prints the report lines"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.jdk.JdkEnsure#REGISTRIES"
+reason = "stamped: one JDK registry per JDK root and Gradle build; each re-scans when jk's JDK root moves and every 30 s for roots other tools own; dropped whole past 64"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.jdk.JdkInventory#SHARED"
+reason = "stamped: one inventory per JDK root and state file; each snapshot re-stats the file and re-parses when it moves"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.wire.protocol.CliSessionIdentity#current"
+reason = "engine-process fact: this process's own session identity, worked out once"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.task.ToolIdentity#HUNG"
+reason = "TTL 1800s: a tool that hung on --version twice, by path and file stat, at most 64; a verdict lapses after thirty minutes or when the file changes"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.task.ToolIdentity#ASKING"
+reason = "lock registry: one lock per tool executable a suite declares, so concurrent suites asking one hung tool pay its timeout once; the declared tools of the engine's projects"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.task.ToolIdentity#WARNED"
+reason = "log-once: the tools already warned about as hung in this engine's life, at most 256"
+
+[[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.host.DomXml#IDLE"
+reason = "engine-process fact: at most 8 XML parsers between parses, each reset to the one hardened configuration; they hold no document"
+
+# G130. A request's values reach other threads only as ScopedValues the propagator carries. An
+# InheritableThreadLocal copies whichever request happened to create a pool's thread into every task
+# that thread runs later, for the engine's life; there is no reason left to hold one.
+[guards.no-inheritable-thread-local]
+kind       = "forbid"
+signatures = ["java.lang.InheritableThreadLocal"]
+scope      = ["plugins/graph", "server/*", "shared/*"]
+source-set = "main"
+fixture    = "server/guard/fixtures/no-inheritable-thread-local"
+instead    = "a ScopedValue registered with ContextPropagator.carry, or a Request.Slot for a type above core"
+why        = "an inheritable thread-local hands a pool thread's first request to every task it runs after"
+
+# G131. A plain ThreadLocal in the resident engine outlives the request that set it on a pool thread
+# and is invisible to the next hop. The few that hold genuinely per-thread state are allow entries.
+[guards.thread-local-owner]
+kind       = "forbid"
+signatures = ["java.lang.ThreadLocal#<init>(**)", "java.lang.ThreadLocal#withInitial(**)"]
+scope      = ["plugins/graph", "server/*", "shared/*"]
+source-set = "main"
+fixture    = "server/guard/fixtures/thread-local-owner"
+instead    = "pass the state, bind a ScopedValue for the operation, or carry it with ContextPropagator.carry"
+why        = "a thread-local is left on a pool thread by one request and missing on the next thread the work hops to"
+
+[[guards.thread-local-owner.allow]]
+in     = "cc.jumpkick.mvn.ReactorModelResolver"
+reason = "the cycle check's stack of POMs being built on this thread: a recursion on one thread, empty again when it unwinds"
+
+[[guards.thread-local-owner.allow]]
+in     = "cc.jumpkick.guard.api.runtime.GuardExtension"
+reason = "the id of the guard method running on this test thread, set and cleared around it by asGuard"
+
+# G132. Every carried value is registered by the class that owns it, once, in its static
+# initializer. A registration anywhere else is a value carried by someone who does not own its
+# lifetime, and the snapshot every pool task takes grows by one more binding.
+[guards.carried-value-owners]
+kind       = "text"
+files      = ["server/*/src/main/java/**/*.java", "shared/*/src/main/java/**/*.java", "plugins/graph/src/main/java/**/*.java"]
+pattern    = 'ContextPropagator\.carry\('
+hit        = 'static { ContextPropagator.carry(LABEL); }'
+miss       = 'String label = ContextPropagator.get(LABEL);'
+fixture    = "server/guard/fixtures/carried-value-owners"
+instead    = "register the value in its owner's static initializer and add the owner's file here with what it carries"
+why        = "a carried value registered by a class that does not own it outlives the reason it was carried"
+
+[[guards.carried-value-owners.allow]]
+in     = "shared/core/src/main/java/cc/jumpkick/config/SessionContext.java"
+reason = "the bound session and request, pinned from the invocation's fallback on the submitting thread"
+
+[[guards.carried-value-owners.allow]]
+in     = "shared/core/src/main/java/cc/jumpkick/config/ManifestOverlay.java"
+reason = "the manifest texts an IDE or agent overlays on the files for one request"
+
+[[guards.carried-value-owners.allow]]
+in     = "server/engine/src/main/java/cc/jumpkick/task/RemoteCaches.java"
+reason = "the remote cache tier a build binds, read by every action cache its work opens on pool threads"
+
+[[guards.carried-value-owners.allow]]
+in     = "shared/jk-api/src/main/java/cc/jumpkick/run/StepScope.java"
+reason = "the step a task reports to, and its locals"
+
+[[guards.carried-value-owners.allow]]
+in     = "server/engine/src/main/java/cc/jumpkick/engine/plugin/HeapScope.java"
+reason = "the heap key a forked worker learns its peak under"
+
+[[guards.carried-value-owners.allow]]
+in     = "server/engine/src/main/java/cc/jumpkick/runtime/workspace/CompilerWarmUp.java"
+reason = "the compiler warmth a build started with, bound around its estimate, which is priced beside the build"
+
+[[guards.carried-value-owners.allow]]
+in     = "server/engine/src/main/java/cc/jumpkick/runtime/EffortWeights.java"
+reason = "the forecast's over-reserve flag for test tails"
+
+[[guards.carried-value-owners.allow]]
+in     = "server/engine/src/main/java/cc/jumpkick/runtime/TaskForecaster.java"
+reason = "the preflight's progress listener, told by every lane"
+
+[[guards.carried-value-owners.allow]]
+in     = "server/engine/src/main/java/cc/jumpkick/runtime/NodeRun.java"
+reason = "the client's Node.js download bar for the run being planned"
+
+[[guards.carried-value-owners.allow]]
+in     = "server/engine/src/main/java/cc/jumpkick/task/JavaCompile.java"
+reason = "the compile workers a forecast plans on"
+
+[[guards.carried-value-owners.allow]]
+in     = "server/engine/src/main/java/cc/jumpkick/task/ClasspathFingerprint.java"
+reason = "a reader's classpath-entry memo, shared by its lanes"
+
+[[guards.carried-value-owners.allow]]
+in     = "server/engine/src/main/java/cc/jumpkick/task/KeyAudit.java"
+reason = "the key audit's tap: the lines a key derivation hashes, on whichever lane hashes them"
+
+[[guards.carried-value-owners.allow]]
+in     = "server/engine/src/main/java/cc/jumpkick/task/ProjectedFiles.java"
+reason = "the output trees a forecast projects instead of reading"
+
+[[guards.carried-value-owners.allow]]
+in     = "server/engine/src/main/java/cc/jumpkick/test/SuiteReadLists.java"
+reason = "the read list a suite's stamp is taken with in place of the kept one, on whichever lane takes it"
+
+# G133. A ScopedValue that work reads after a pool hop must be carried, or the hop reads it unbound.
+# Every one is registered with ContextPropagator.carry in its own file, or is an allow entry saying
+# why it never needs to leave the thread that bound it: one operation's binding, or a test seam.
+[guards.scoped-value-carried]
+kind     = "text"
+files    = ["server/*/src/main/java/**/*.java", "shared/*/src/main/java/**/*.java", "plugins/graph/src/main/java/**/*.java"]
+pattern  = '\b(\w+)=ScopedValue\.(?:<[^()]*>)?newInstance\(\)(?![\s\S]*ContextPropagator\.carry\(\1[,)])'
+hit      = 'private static final ScopedValue<String> LABEL = ScopedValue.newInstance();'
+miss     = 'private static final ScopedValue<String> LABEL = ScopedValue.newInstance(); static { ContextPropagator.carry(LABEL); }'
+fixture  = "server/guard/fixtures/scoped-value-carried"
+instead  = "ContextPropagator.carry(VALUE) in the owner's static initializer, read through ContextPropagator.get; a binding that never leaves its thread is an allow entry"
+why      = "a scoped value nobody carries reads as unbound on the first pool thread the work reaches"
+
+[[guards.scoped-value-carried.allow]]
+in     = "shared/core/src/main/java/cc/jumpkick/config/SessionContext.java"
+reason = "INVOCATION is the CLI invocation's own thread; what a pool task needs of it, the session, rides the carried binding pinned on the submitter"
+
+[[guards.scoped-value-carried.allow]]
+in     = "shared/core/src/main/java/cc/jumpkick/changes/ChangeJournal.java"
+reason = "test seam: the journal directory a test's writes on its own thread go to"
+
+[[guards.scoped-value-carried.allow]]
+in     = "server/engine/src/main/java/cc/jumpkick/engine/plugin/WorkerEnv.java"
+reason = "test seam: the environment a test's fork on its own thread filters instead of the engine's"
+
+[[guards.scoped-value-carried.allow]]
+in     = "server/engine/src/main/java/cc/jumpkick/git/JGitProxyRoute.java"
+reason = "one JGit operation's proxy route, read by the connection factory on the thread running that operation"
+
+# G134. A parallel stream, the common pool or a fork-join task of jk's own runs its work on threads
+# no request's carried values reach, and competes with the engine's pools for the cores. Work fans
+# out through JkThreads, ParallelMap included, which carries the submitter's values to every helper.
+[guards.no-parallel-streams]
+kind       = "forbid"
+signatures = [
+  "java.util.Collection#parallelStream(**)",
+  "java.util.stream.BaseStream#parallel(**)",
+  "java.util.concurrent.ForkJoinPool#commonPool(**)",
+  "java.util.concurrent.RecursiveAction",
+  "java.util.concurrent.RecursiveTask",
+  "java.util.concurrent.CountedCompleter",
+  "java.util.Arrays#parallelSort(**)",
+  "java.util.Arrays#parallelSetAll(**)",
+  "java.util.Arrays#parallelPrefix(**)",
+]
+scope      = ["plugins/graph", "server/*", "shared/*"]
+source-set = "main"
+fixture    = "server/guard/fixtures/no-parallel-streams"
+instead    = "cc.jumpkick.run.ParallelMap.map / forEach, or a task on a JkThreads pool"
+why        = "a parallel stream's helpers run on the common pool, where none of the request's carried values reach"
+
+[[guards.no-parallel-streams.allow]]
+in     = "cc.jumpkick.host.PathUtil$Wipe*"
+reason = "a tree delete forks a task per directory on DeleteParallelism's pool, sized to the filesystem; the tasks unlink files and read no carried value"
+
+# G135. An async stage without an executor runs on the common pool: off every JkThreads pool, with
+# none of the request's carried values, and sized by the core count whatever it waits on.
+[guards.async-names-its-executor]
+kind       = "forbid"
+signatures = [
+  "java.util.concurrent.CompletableFuture#supplyAsync(java.util.function.Supplier)",
+  "java.util.concurrent.CompletableFuture#runAsync(java.lang.Runnable)",
+  "java.util.concurrent.CompletableFuture#thenApplyAsync(java.util.function.Function)",
+  "java.util.concurrent.CompletableFuture#thenAcceptAsync(java.util.function.Consumer)",
+  "java.util.concurrent.CompletableFuture#thenRunAsync(java.lang.Runnable)",
+  "java.util.concurrent.CompletableFuture#thenComposeAsync(java.util.function.Function)",
+  "java.util.concurrent.CompletableFuture#handleAsync(java.util.function.BiFunction)",
+  "java.util.concurrent.CompletableFuture#whenCompleteAsync(java.util.function.BiConsumer)",
+]
+scope      = ["plugins/graph", "server/*", "shared/*"]
+source-set = "main"
+fixture    = "server/guard/fixtures/async-names-its-executor"
+instead    = "the overload that takes an executor: JkThreads.cpu() to compute, io() to wait on the network, platform() for a body that waits on other work"
+why        = "an async stage without an executor runs on the common pool, where none of the request's carried values reach"
+
+# G136. Threads come from JkThreads, whose pools carry every registered value onto each task. A pool
+# of one's own carries nothing unless every task is wrapped by hand; each one here is an allow entry
+# saying why its tasks need nothing of a request.
+[guards.executors-through-jkthreads]
+kind       = "forbid"
+signatures = [
+  "java.util.concurrent.Executors#newFixedThreadPool(**)",
+  "java.util.concurrent.Executors#newCachedThreadPool(**)",
+  "java.util.concurrent.Executors#newSingleThreadExecutor(**)",
+  "java.util.concurrent.Executors#newScheduledThreadPool(**)",
+  "java.util.concurrent.Executors#newSingleThreadScheduledExecutor(**)",
+  "java.util.concurrent.Executors#newWorkStealingPool(**)",
+  "java.util.concurrent.Executors#newThreadPerTaskExecutor(**)",
+  "java.util.concurrent.Executors#newVirtualThreadPerTaskExecutor(**)",
+  "java.util.concurrent.ForkJoinPool#<init>(**)",
+  "java.util.concurrent.ThreadPoolExecutor#<init>(**)",
+]
+scope      = ["plugins/graph", "server/*", "shared/*"]
+source-set = "main"
+owner      = "cc.jumpkick.run.JkThreads"
+fixture    = "server/guard/fixtures/executors-through-jkthreads"
+instead    = "JkThreads.cpu() / io() / platform(); a pool that must stay private wraps each task with ContextPropagator.wrapCallable and is an allow entry"
+why        = "a pool of one's own carries no request onto its tasks unless each is wrapped by hand"
+
+[[guards.executors-through-jkthreads.allow]]
+in     = "cc.jumpkick.engine.EtaStepTicker"
+reason = "one engine-lifetime ticker re-noting live requests' remainders by request id; it reads no carried value"
+
+[[guards.executors-through-jkthreads.allow]]
+in     = "cc.jumpkick.resolver.MemberSolves"
+reason = "the member solves of one lock, bounded by the heap each needs; every task is wrapped by ContextPropagator on the submitting thread"
+
+[[guards.executors-through-jkthreads.allow]]
+in     = "cc.jumpkick.host.DeleteParallelism"
+reason = "the tree-delete pool, sized to the filesystem rather than the cores; its tasks unlink files and read no carried value"
+
+[[guards.executors-through-jkthreads.allow]]
+in     = "cc.jumpkick.engine.EngineServer"
+reason = "one thread per client connection; each verb binds its request itself"
+
+[[guards.executors-through-jkthreads.allow]]
+in     = "cc.jumpkick.engine.http.HttpEngineServer"
+reason = "one thread per HTTP exchange; each handler binds its request itself"
+
+[[guards.executors-through-jkthreads.allow]]
+in     = "cc.jumpkick.engine.api.CoalescingBuildPlanListener"
+reason = "the shared progress timer and its flushers only hand coalesced events to the delegate"
+
+[[guards.executors-through-jkthreads.allow]]
+in     = "cc.jumpkick.engine.api.CoalescingLockPackages"
+reason = "the shared lock-progress timer only hands coalesced counts to the delegate"
+
+[[guards.executors-through-jkthreads.allow]]
+in     = "cc.jumpkick.engine.EngineMaintenance"
+reason = "the engine-lifetime maintenance ticks read config files, never a request"
+
+[[guards.executors-through-jkthreads.allow]]
+in     = "cc.jumpkick.engine.activity.ChangeNotices"
+reason = "the engine-lifetime poll of the change journal's file, never a request"
+
+[[guards.executors-through-jkthreads.allow]]
+in     = "cc.jumpkick.engine.http.LiveVitals"
+reason = "the engine-lifetime vitals publisher"
+
+[[guards.executors-through-jkthreads.allow]]
+in     = "cc.jumpkick.engine.http.WriteDeadline"
+reason = "one watchdog thread for every response; it only interrupts a stuck write"
+
+[[guards.executors-through-jkthreads.allow]]
+in     = "cc.jumpkick.http.StalledBodyGuard"
+reason = "one watchdog thread for every download body; it only closes a stalled stream"
+
+[[guards.executors-through-jkthreads.allow]]
+in     = "cc.jumpkick.jsonl.BoundedLineReader"
+reason = "one watchdog thread for every protocol stream; it only closes an idle one"
+
+[[guards.executors-through-jkthreads.allow]]
+in     = "cc.jumpkick.run.BuildPlan"
+reason = "the progress interpolation timer eases step bars forward and reads no request"
+
+[[guards.executors-through-jkthreads.allow]]
+in     = "cc.jumpkick.winhost.WindowsHostCheck"
+reason = "the host probes read the machine, never a request; the pool is shut down with the call so a hung probe is interrupted"
+
+# A command's failure is the failure wedge on stderr (CommandWedge.printFail), its warning the bang
+# chip (printChipErr) and its usage error the parser's: a hand-typed `error:`, `usage:` or `jk <verb>:`
+# prefix is a second failure style with no chip, no colour rule and no stream rule behind it.
+[guards.one-failure-style]
+kind     = "text"
+files    = ["clients/cli/src/main/java/cc/jumpkick/command/**/*.java"]
+blank    = "comments"
+patterns = ['(?:CliOutput\.(?:err|out)|\.println|\.print)\(\s*"(?:(?:[Ee]rror|[Uu]sage): |jk [a-z][a-z-]*(?: [a-z][a-z-]*)?: )']
+hit      = 'CliOutput.err("error: " + e.getMessage());'
+miss     = 'CommandWedge.printFail("Auth", e.getMessage());'
+instead  = "CommandWedge.printFail(<Command>, message), printChipErr(Glyphs.BANG, …) for a warning, or a required parameter the parser enforces"
+why      = "a hand-typed error prefix is a second failure style: no wedge, no stream rule, no colour rule"
+
+# G160. The places a hand edit left under an old name ride an MCP `build` verdict and nothing else: an
+# agent finishing its work reads them there, while a person at the CLI asked for a build, not a review
+# of what it touched. A second caller of AnchorsLeft.after is a second surface the push was never
+# measured on, the CLI's output first among them.
+[guards.anchor-push-mcp-only]
+kind       = "forbid"
+scope      = ["server/*"]
+signatures = ["cc.jumpkick.engine.graph.AnchorsLeft#after(**)"]
+owner      = "cc.jumpkick.engine.http.mcp.McpJobRuns"
+instead    = "nothing: only an MCP build verdict (McpJobRuns) names the places; the CLI and every other answer leave them to callers file:<path>"
+why        = "the push was measured on MCP verdicts alone; a second surface would carry it to readers it was never measured on"

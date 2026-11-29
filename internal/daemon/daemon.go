@@ -1,0 +1,622 @@
+package daemon
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"os"
+	"runtime/debug"
+	"strconv"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"jumpkick.build/jk/internal/rpc"
+	"jumpkick.build/jk/internal/sched"
+	"jumpkick.build/jk/internal/secrets"
+	"jumpkick.build/jk/internal/transport"
+	"jumpkick.build/jk/protocol"
+)
+
+// Shutdown modes (daemon/shutdown.mode).
+const (
+	ModeDrain = "drain"
+	ModeNow   = "now"
+)
+
+const (
+	defaultRetain      = 64
+	defaultRetainBytes = 32 << 20
+	forcedExitGrace    = 5 * time.Second
+	sessionCloseGrace  = 2 * time.Second
+	// jobCancelGrace is how long a cancelled submit waits for its job to settle before answering.
+	jobCancelGrace = 10 * time.Second
+	// defaultHelloTimeout is how long a new connection may take to say hello.
+	defaultHelloTimeout = 10 * time.Second
+	// defaultMaintainAfter is the quiet after the last job that makes an idle boundary.
+	defaultMaintainAfter = 10 * time.Second
+	// maintainYields is how many housekeeping passes in a row may yield to a job before the next
+	// runs to the end: an agent looping short builds would otherwise keep every pass from
+	// finishing (the reference engine's rule).
+	maintainYields = 3
+)
+
+// Config configures a Daemon.
+type Config struct {
+	Listener transport.Listener // required: the won election and bound endpoint
+	Version  string             // this jkd's version; a connect hello must match it
+	BuildID  string             // optional build identity (e.g. the commit)
+	Packs    []string           // pack names this daemon serves, for hello and status
+	// Runner runs every verb but VerbSelftest. Nil: such submits are answered unsupported.
+	Runner JobRunner
+	// Project answers project/info. Nil: answered unsupported.
+	Project ProjectReader
+	// Deps answers the deps/* family (tree, why, outdated, edit). Nil: answered unsupported.
+	Deps DepsService
+	// Ops answers the housekeeping family (clean, storage, toolchains, explain, affected). Nil:
+	// answered unsupported.
+	Ops OpsService
+	// Projects answers project/templates, project/new, project/lint and project/import. Nil:
+	// answered unsupported.
+	Projects ProjectService
+	// Ide answers ide/model and deps/sync. Nil: answered unsupported.
+	Ide IdeService
+	// Journal records every job but VerbSelftest; nil records none.
+	Journal JobJournal
+	// Secrets is the secret values of a job, asked once at submit: every event the job appends
+	// (and so its record, its transcript and every client stream) has them masked. Nil masks
+	// nothing.
+	Secrets func(*Job) []string
+	// History answers history/*, tests/flaky, tests/slowest and steps/slowest. Nil: answered
+	// unsupported ("this jkd keeps no history").
+	History HistoryReader
+	// StatusExtra, when set, adds what only the build pipeline knows to daemon/status (memory
+	// budget and leases, pack hosts, workers).
+	StatusExtra func(*protocol.StatusResult)
+	// IdleTimeout stops the daemon after this long with no client connected and no job running.
+	// Zero never stops it.
+	IdleTimeout time.Duration
+	// Maintain, when set, runs housekeeping (the cache's retention) at an idle boundary:
+	// MaintainAfter after the last job settled, and once after start. A job that arrives cancels
+	// its ctx; after maintainYields passes in a row yielded, the next one runs to the end.
+	Maintain func(ctx context.Context)
+	// MaintainAfter is the quiet that makes an idle boundary; zero means 10 seconds.
+	MaintainAfter time.Duration
+	// Retain is how many settled jobs are kept for late attachers; zero means 64.
+	Retain int
+	// RetainBytes bounds the events the settled jobs kept hold together (the newest is always
+	// kept); zero means 32 MiB. Their runs stay in the journal.
+	RetainBytes int64
+	// HelloTimeout closes a connection that has not said hello by then; zero means 10 seconds.
+	HelloTimeout time.Duration
+	// Logger receives the daemon's structured log; nil discards it.
+	Logger *slog.Logger
+	// LogPath is reported by daemon/status.
+	LogPath string
+	// Now is the clock; nil means time.Now.
+	Now func() time.Time
+}
+
+// Daemon serves the client contract on one listener.
+type Daemon struct {
+	cfg      Config
+	log      *slog.Logger
+	started  time.Time
+	identity string
+	gate     *sched.Gate
+	selftest JobRunner
+
+	mu           sync.Mutex
+	sessions     map[*session]struct{}
+	jobs         map[int64]*Job
+	settled      []int64 // settled job ids, oldest first, for retention
+	settledBytes int64   // what the settled jobs kept hold (Job.heldBytes)
+	nextJob      int64
+	liveJobs     int
+	idleTimer    *time.Timer
+	idleGen      int64
+
+	maintTimer  *time.Timer
+	maintCancel context.CancelFunc // the running pass's, nil when none runs
+	maintMust   bool               // the running pass does not yield to a job
+	maintYields int                // passes in a row a job cancelled
+	maintWG     sync.WaitGroup
+
+	active atomic.Int64 // requests in flight, all sessions
+
+	stopOnce  sync.Once
+	stopping  chan struct{} // closed when a stop began
+	forceOnce sync.Once
+	forced    chan struct{} // closed when the stop became forced
+	drained   chan struct{} // closed when no job runs any more after a stop began
+	done      chan struct{} // closed when Serve has returned
+	drainDL   int64         // drain deadline, Unix ms, 0 none
+
+	readyOnce sync.Once
+	ready     chan struct{}
+
+	observerSet
+	graph  atomic.Pointer[GraphReader]
+	agents atomic.Pointer[AgentsService]
+}
+
+// New returns a daemon over cfg. Serve starts it.
+func New(cfg Config) (*Daemon, error) {
+	if cfg.Listener == nil {
+		return nil, errors.New("daemon: no listener")
+	}
+	if cfg.Version == "" {
+		return nil, errors.New("daemon: no version")
+	}
+	if cfg.Retain <= 0 {
+		cfg.Retain = defaultRetain
+	}
+	if cfg.RetainBytes <= 0 {
+		cfg.RetainBytes = defaultRetainBytes
+	}
+	if cfg.HelloTimeout <= 0 {
+		cfg.HelloTimeout = defaultHelloTimeout
+	}
+	if cfg.MaintainAfter <= 0 {
+		cfg.MaintainAfter = defaultMaintainAfter
+	}
+	if cfg.Now == nil {
+		cfg.Now = time.Now
+	}
+	log := cfg.Logger
+	if log == nil {
+		log = slog.New(slog.DiscardHandler)
+	}
+	idb := make([]byte, 6)
+	_, _ = rand.Read(idb)
+	d := &Daemon{
+		cfg: cfg, log: log, started: cfg.Now(), identity: "jkd-" + hex.EncodeToString(idb),
+		gate: sched.NewGate(), selftest: SelftestRunner{},
+		sessions: map[*session]struct{}{}, jobs: map[int64]*Job{},
+		stopping: make(chan struct{}), forced: make(chan struct{}), drained: make(chan struct{}),
+		done: make(chan struct{}), ready: make(chan struct{}),
+	}
+	return d, nil
+}
+
+func (d *Daemon) now() time.Time { return d.cfg.Now() }
+
+// Ready is closed once Serve accepts connections.
+func (d *Daemon) Ready() <-chan struct{} { return d.ready }
+
+// Done is closed when Serve has returned.
+func (d *Daemon) Done() <-chan struct{} { return d.done }
+
+// Stopping is closed once a stop (drain, force, idle or ctx) began.
+func (d *Daemon) Stopping() <-chan struct{} { return d.stopping }
+
+// Serve accepts clients until the daemon stops: by daemon/shutdown, Shutdown, the idle timeout, or
+// ctx (which forces). It returns after running jobs settled (or were forced) and every session
+// closed.
+func (d *Daemon) Serve(ctx context.Context) error {
+	defer close(d.done)
+	d.log.Info("jkd serving", "version", d.cfg.Version, "pid", os.Getpid(),
+		"transport", d.cfg.Listener.Transport(), "addr", d.cfg.Listener.Addr())
+	go func() {
+		select {
+		case <-ctx.Done():
+			d.Shutdown(ModeNow, 0)
+		case <-d.done:
+		}
+	}()
+	d.mu.Lock()
+	d.armIdleLocked()
+	d.armMaintainLocked()
+	d.mu.Unlock()
+	acceptDone := make(chan struct{})
+	go func() {
+		defer close(acceptDone)
+		d.acceptLoop()
+	}()
+	d.readyOnce.Do(func() { close(d.ready) })
+
+	<-d.drained
+	d.cfg.Listener.Close()
+	<-acceptDone
+	d.stopMaintain()
+	d.closeSessions()
+	d.log.Info("jkd stopped")
+	return nil
+}
+
+func (d *Daemon) acceptLoop() {
+	for {
+		c, err := d.cfg.Listener.Accept()
+		if err != nil {
+			if !errors.Is(err, net.ErrClosed) {
+				d.log.Error("accept failed; stopping", "err", err)
+			}
+			// No more clients can arrive: a daemon nobody can reach drains and exits.
+			if !d.Draining() {
+				d.Shutdown(ModeDrain, 0)
+			}
+			return
+		}
+		select {
+		case <-d.stopping:
+			c.Close()
+			continue
+		default:
+		}
+		d.openSession(c)
+	}
+}
+
+// Shutdown begins a stop: the listener closes and the election is released at once (a successor
+// may start), new jobs are refused, and the daemon exits when the running ones settle. ModeNow
+// cancels them now; a drain with a deadline forces at the deadline. A later ModeNow upgrades a
+// drain. It returns the number of jobs still running.
+func (d *Daemon) Shutdown(mode string, deadline time.Duration) int {
+	first := false
+	d.stopOnce.Do(func() {
+		first = true
+		if deadline > 0 {
+			d.drainDL = d.now().Add(deadline).UnixMilli()
+		}
+		close(d.stopping)
+		d.cfg.Listener.Close() // release the election before anything else
+		d.mu.Lock()
+		if d.idleTimer != nil {
+			d.idleTimer.Stop()
+		}
+		d.mu.Unlock()
+		d.log.Info("stop requested", "mode", mode, "deadlineMs", deadline.Milliseconds(), "jobs", len(d.gate.InFlight()))
+		go d.drain(deadline)
+	})
+	if mode == ModeNow {
+		d.force()
+	} else if !first {
+		d.log.Info("stop requested again", "mode", mode)
+	}
+	return len(d.gate.InFlight())
+}
+
+func (d *Daemon) force() {
+	d.forceOnce.Do(func() {
+		d.log.Warn("forcing stop", "jobs", d.gate.InFlight())
+		close(d.forced)
+		d.gate.Force()
+	})
+}
+
+func (d *Daemon) drain(deadline time.Duration) {
+	defer close(d.drained)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		var dl <-chan time.Time
+		if deadline > 0 {
+			t := time.NewTimer(deadline)
+			defer t.Stop()
+			dl = t.C
+		}
+		select {
+		case <-dl:
+			d.force()
+		case <-d.forced:
+		case <-ctx.Done():
+			return
+		}
+		// Forced: give the cancelled jobs a bounded time to settle.
+		t := time.NewTimer(forcedExitGrace)
+		defer t.Stop()
+		select {
+		case <-t.C:
+			d.log.Error("jobs did not settle after a forced stop; exiting anyway", "jobs", d.gate.InFlight())
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	_ = d.gate.Drain(ctx)
+}
+
+// Draining reports whether a stop has begun.
+func (d *Daemon) Draining() bool {
+	select {
+	case <-d.stopping:
+		return true
+	default:
+		return false
+	}
+}
+
+func (d *Daemon) closeSessions() {
+	d.mu.Lock()
+	ss := make([]*session, 0, len(d.sessions))
+	for s := range d.sessions {
+		ss = append(ss, s)
+	}
+	d.mu.Unlock()
+	var wg sync.WaitGroup
+	for _, s := range ss {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			ctx, cancel := context.WithTimeout(context.Background(), sessionCloseGrace)
+			defer cancel()
+			_ = s.conn.Shutdown(ctx)
+			s.conn.Wait()
+		}()
+	}
+	wg.Wait()
+}
+
+// ---- idle ----
+
+// armIdleLocked starts the idle countdown when nothing is connected or running.
+func (d *Daemon) armIdleLocked() {
+	if d.cfg.IdleTimeout <= 0 || len(d.sessions) > 0 || d.liveJobs > 0 || d.Draining() {
+		return
+	}
+	d.idleGen++
+	gen := d.idleGen
+	if d.idleTimer != nil {
+		d.idleTimer.Stop()
+	}
+	d.idleTimer = time.AfterFunc(d.cfg.IdleTimeout, func() {
+		d.mu.Lock()
+		still := gen == d.idleGen && len(d.sessions) == 0 && d.liveJobs == 0
+		d.mu.Unlock()
+		if still {
+			d.log.Info("idle timeout; stopping", "idle", d.cfg.IdleTimeout.String())
+			d.Shutdown(ModeDrain, 0)
+		}
+	})
+}
+
+// busyLocked cancels the idle countdown.
+func (d *Daemon) busyLocked() {
+	d.idleGen++
+	if d.idleTimer != nil {
+		d.idleTimer.Stop()
+		d.idleTimer = nil
+	}
+}
+
+// jobArrivedLocked cancels the housekeeping countdown, and makes a running pass yield unless it
+// must finish. A client that only connects changes nothing.
+func (d *Daemon) jobArrivedLocked() {
+	if d.maintTimer != nil {
+		d.maintTimer.Stop()
+		d.maintTimer = nil
+	}
+	if d.maintCancel != nil && !d.maintMust {
+		d.maintCancel()
+	}
+}
+
+// ---- housekeeping ----
+
+// armMaintainLocked starts the housekeeping countdown when no job runs.
+func (d *Daemon) armMaintainLocked() {
+	if d.cfg.Maintain == nil || d.liveJobs > 0 || d.Draining() {
+		return
+	}
+	if d.maintTimer != nil {
+		d.maintTimer.Stop()
+	}
+	var t *time.Timer
+	t = time.AfterFunc(d.cfg.MaintainAfter, func() {
+		d.mu.Lock()
+		if d.maintTimer != t || d.liveJobs > 0 || d.Draining() {
+			d.mu.Unlock()
+			return
+		}
+		d.maintTimer = nil
+		ctx, cancel := context.WithCancel(context.Background())
+		mustFinish := d.maintYields >= maintainYields
+		d.maintCancel, d.maintMust = cancel, mustFinish
+		d.maintWG.Add(1)
+		d.mu.Unlock()
+		go func() {
+			defer d.maintWG.Done()
+			defer cancel()
+			d.cfg.Maintain(ctx)
+			d.mu.Lock()
+			if ctx.Err() != nil && !mustFinish {
+				d.maintYields++
+			} else {
+				d.maintYields = 0
+			}
+			d.maintCancel, d.maintMust = nil, false
+			d.mu.Unlock()
+		}()
+	})
+	d.maintTimer = t
+}
+
+// stopMaintain cancels the countdown and a running pass, and waits for it.
+func (d *Daemon) stopMaintain() {
+	d.mu.Lock()
+	if d.maintTimer != nil {
+		d.maintTimer.Stop()
+		d.maintTimer = nil
+	}
+	if d.maintCancel != nil {
+		d.maintCancel()
+	}
+	d.mu.Unlock()
+	d.maintWG.Wait()
+}
+
+// ---- jobs ----
+
+// submit registers and starts a job. The job-started event is its first. s is nil for an
+// in-process submit (Submit).
+func (d *Daemon) submit(s *session, p protocol.SubmitParams) (*Job, error) {
+	runner := d.cfg.Runner
+	if p.Verb == VerbSelftest {
+		runner = d.selftest
+	}
+	if runner == nil {
+		return nil, rpc.Errorf(rpc.CodeUnsupported, "this jkd has no runner for %q", p.Verb)
+	}
+	if p.Verb == "" {
+		return nil, rpc.Errorf(rpc.CodeInvalidParams, "job/submit: no verb")
+	}
+	if d.Draining() {
+		return nil, rpc.Errorf(rpc.CodeShuttingDown, "jkd is stopping and takes no new jobs")
+	}
+	d.mu.Lock()
+	d.nextJob++
+	id := d.nextJob
+	d.mu.Unlock()
+	gctx, leave, err := d.gate.Enter(context.Background(), strconv.FormatInt(id, 10))
+	if err != nil {
+		if errors.Is(err, sched.ErrDraining) {
+			return nil, rpc.Errorf(rpc.CodeShuttingDown, "jkd is stopping and takes no new jobs")
+		}
+		return nil, rpc.Errorf(rpc.CodeRequestFailed, "%v", err)
+	}
+	j := newJob(d, id, p, s, d.now())
+	jctx, cancel := context.WithCancelCause(gctx)
+	j.cancel = cancel
+	if d.cfg.Secrets != nil {
+		j.secrets = secrets.New(d.cfg.Secrets(j)...)
+	}
+	started := &protocol.JobStarted{Origin: p.Origin, Verb: p.Verb, Dir: p.Dir}
+	if d.cfg.Journal != nil && p.Verb != VerbSelftest {
+		rec, err := d.cfg.Journal.Begin(j)
+		if err != nil {
+			d.log.Warn("job not recorded", "job", id, "err", err)
+		} else if rec != nil {
+			j.rec = rec
+			started.BuildNumber, started.DetailsPath = rec.BuildNumber(), rec.DetailsPath()
+		}
+	}
+	d.mu.Lock()
+	d.jobs[id] = j
+	d.liveJobs++
+	d.busyLocked()
+	d.jobArrivedLocked()
+	d.mu.Unlock()
+	j.Emit(started)
+	d.log.Info("job started", "job", id, "verb", p.Verb, "dir", p.Dir, "origin", p.Origin)
+	go d.run(jctx, j, runner, func() { cancel(nil); leave() })
+	return j, nil
+}
+
+func (d *Daemon) run(ctx context.Context, j *Job, r JobRunner, leave func()) {
+	var (
+		out protocol.JobOutcome
+		err error
+	)
+	func() {
+		defer func() {
+			if p := recover(); p != nil {
+				err = fmt.Errorf("runner panic: %v", p)
+				d.log.Error("runner panic", "job", j.ID, "panic", fmt.Sprint(p), "stack", string(debug.Stack()))
+			}
+		}()
+		out, err = r.Run(ctx, j, j.Emit)
+	}()
+	out.Job = j.ID
+	if out.DurationMs == 0 {
+		out.DurationMs = d.now().Sub(j.start).Milliseconds()
+	}
+	if err != nil && out.Error == nil {
+		code := int64(rpc.CodeRequestFailed)
+		var re *rpc.Error
+		if errors.As(err, &re) {
+			code = int64(re.Code)
+		}
+		out.Error = &protocol.ErrorObject{Code: code, Message: err.Error()}
+	}
+	if out.Status == "" {
+		switch {
+		case err != nil && ctx.Err() == nil:
+			out.Status = protocol.JobFailed
+		case ctx.Err() != nil:
+			out.Status = protocol.JobCancelled
+		default:
+			out.Status = protocol.JobSucceeded
+		}
+	}
+	// The daemon decides the exit code: a runner may name a more specific one (tests failed,
+	// configuration, resolution); otherwise it follows the status.
+	if out.Status != protocol.JobFailed || out.ExitCode == 0 {
+		out.ExitCode = protocol.ExitFor(out.Status)
+	}
+	if j.rec != nil {
+		if out.BuildNumber == 0 {
+			out.BuildNumber = j.rec.BuildNumber()
+		}
+		if out.DetailsPath == "" {
+			out.DetailsPath = j.rec.DetailsPath()
+		}
+		if out.ResultsPath == "" {
+			out.ResultsPath = j.rec.ResultsPath()
+		}
+	}
+	j.finish(out)
+	if j.rec != nil {
+		if err := j.rec.Close(); err != nil {
+			d.log.Warn("job record", "job", j.ID, "err", err)
+		}
+	}
+	leave()
+	d.log.Info("job finished", "job", j.ID, "status", out.Status, "durationMs", out.DurationMs)
+	d.mu.Lock()
+	d.liveJobs--
+	d.settled = append(d.settled, j.ID)
+	// The oldest settled jobs are forgotten past Retain of them, or once their event logs
+	// together pass RetainBytes (a whole-tree test run holds tens of MiB); the newest stays.
+	held := int64(0)
+	for _, id := range d.settled {
+		if s := d.jobs[id]; s != nil {
+			held += s.heldBytes()
+		}
+	}
+	for len(d.settled) > d.cfg.Retain || len(d.settled) > 1 && held > d.cfg.RetainBytes {
+		if old := d.jobs[d.settled[0]]; old != nil {
+			held -= old.heldBytes()
+		}
+		delete(d.jobs, d.settled[0])
+		d.settled = d.settled[1:]
+	}
+	d.armIdleLocked()
+	d.armMaintainLocked()
+	d.mu.Unlock()
+}
+
+func (d *Daemon) job(id int64) *Job {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.jobs[id]
+}
+
+func (d *Daemon) liveJobList() []*Job {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	out := make([]*Job, 0, d.liveJobs)
+	for _, j := range d.jobs {
+		if _, live := j.summary(); live {
+			out = append(out, j)
+		}
+	}
+	return out
+}
+
+// pingSessions pings every client that said hello; used by tests and kept for liveness checks.
+func (d *Daemon) pingSessions(ctx context.Context) {
+	d.mu.Lock()
+	ss := make([]*session, 0, len(d.sessions))
+	for s := range d.sessions {
+		ss = append(ss, s)
+	}
+	d.mu.Unlock()
+	for _, s := range ss {
+		if s.helloed() {
+			_ = s.conn.Call(ctx, "ping", protocol.PingParams{}, nil)
+		}
+	}
+}

@@ -1,0 +1,486 @@
+package protocol
+
+import "encoding/json"
+
+// ErrorObject is a JSON-RPC error object carried inside a message (internal/rpc.Error is the
+// runtime's own).
+type ErrorObject struct {
+	Code    int64           `json:"code"`
+	Message string          `json:"message"`
+	Data    json.RawMessage `json:"data,omitempty"`
+}
+
+// ---- session ----
+
+// HelloParams: hello (client → jkd), first on every connection.
+type HelloParams struct {
+	Version      string              `json:"version"`
+	Purpose      string              `json:"purpose"` // "connect" or "probe"
+	Client       *ClientInfo         `json:"client,omitempty"`
+	Capabilities *ClientCapabilities `json:"capabilities,omitempty"`
+}
+
+// Hello purposes.
+const (
+	PurposeConnect = "connect"
+	PurposeProbe   = "probe"
+)
+
+// ClientInfo says who is connecting.
+type ClientInfo struct {
+	Name          string `json:"name"`
+	PID           int    `json:"pid,omitempty"`
+	Session       string `json:"session,omitempty"`
+	SessionLeader string `json:"sessionLeader,omitempty"`
+}
+
+// ClientCapabilities is what the client can do for the daemon.
+type ClientCapabilities struct {
+	EnvAsk     bool     `json:"envAsk,omitempty"`
+	EventTypes []string `json:"eventTypes,omitempty"`
+}
+
+// HelloResult answers hello.
+type HelloResult struct {
+	Version   string   `json:"version"`
+	PID       int      `json:"pid"`
+	StartedAt int64    `json:"startedAt"`
+	Draining  bool     `json:"draining"`
+	BuildID   string   `json:"buildId,omitempty"`
+	Packs     []string `json:"packs,omitempty"`
+}
+
+// PingParams: ping (either direction).
+type PingParams struct{}
+
+// PingResult answers ping.
+type PingResult struct{}
+
+// StatusParams: daemon/status.
+type StatusParams struct{}
+
+// StatusResult answers daemon/status.
+type StatusResult struct {
+	Version        string          `json:"version"`
+	PID            int             `json:"pid"`
+	StartedAt      int64           `json:"startedAt"`
+	BuildID        string          `json:"buildId,omitempty"`
+	Identity       DaemonIdentity  `json:"identity"`
+	Draining       bool            `json:"draining"`
+	DrainDeadline  int64           `json:"drainDeadline,omitempty"`
+	ActiveRequests int             `json:"activeRequests"`
+	Jobs           []JobSummary    `json:"jobs,omitempty"`
+	Memory         DaemonMemory    `json:"memory"`
+	Host           HostVitals      `json:"host"`
+	Log            *LogState       `json:"log,omitempty"`
+	HTTP           *Endpoint       `json:"http,omitempty"`
+	MCP            *Endpoint       `json:"mcp,omitempty"`
+	Packs          []PackHostState `json:"packs,omitempty"`
+	Workers        *WorkerCounts   `json:"workers,omitempty"`
+}
+
+// DaemonIdentity names one daemon among several on a machine.
+type DaemonIdentity struct {
+	ID     string `json:"id"`
+	Label  string `json:"label,omitempty"`
+	Commit string `json:"commit,omitempty"`
+}
+
+// JobState of a job in a status listing.
+type JobState string
+
+// Job states.
+const (
+	JobQueuedState    JobState = "queued"
+	JobLive           JobState = "live"
+	JobSuspendedState JobState = "suspended"
+	JobFinishing      JobState = "finishing"
+	JobFinishedState  JobState = "finished" // settled; never in daemon/status, which lists live jobs
+)
+
+// JobSummary is one job in daemon/status.
+type JobSummary struct {
+	Job         int64    `json:"job"`
+	Verb        string   `json:"verb"`
+	Dir         string   `json:"dir"`
+	State       JobState `json:"state"`
+	Since       int64    `json:"since"`
+	Workers     int      `json:"workers,omitempty"`
+	LastEventAt int64    `json:"lastEventAt,omitempty"`
+	Ahead       int      `json:"ahead,omitempty"`
+}
+
+// DaemonMemory is jkd's memory and its admission budget.
+type DaemonMemory struct {
+	RSSBytes    int64 `json:"rssBytes"`
+	HeapBytes   int64 `json:"heapBytes,omitempty"`
+	BudgetBytes int64 `json:"budgetBytes"`
+	LeasedBytes int64 `json:"leasedBytes"`
+	// Containment is how hosts, workers and processes are held to the budget on this host:
+	// "cgroup (max 26 GiB, per-worker caps)", "score-only (why)" or "none".
+	Containment string `json:"containment,omitempty"`
+	// QueuedJobs is how many jobs wait for the daemon's own memory (heap admission).
+	QueuedJobs int `json:"queuedJobs,omitempty"`
+}
+
+// HostVitals describe the machine.
+type HostVitals struct {
+	Cores                int     `json:"cores"`
+	TotalMemoryBytes     int64   `json:"totalMemoryBytes"`
+	AvailableMemoryBytes int64   `json:"availableMemoryBytes"`
+	CPULoad              float64 `json:"cpuLoad,omitempty"`
+	LoadAverage          float64 `json:"loadAverage,omitempty"`
+}
+
+// LogState describes the daemon's log file.
+type LogState struct {
+	Path     string `json:"path,omitempty"`
+	Bytes    int64  `json:"bytes"`
+	RolledAt int64  `json:"rolledAt,omitempty"`
+}
+
+// Endpoint is a served URL, or why it is not served.
+type Endpoint struct {
+	URL       string `json:"url,omitempty"`
+	TokenPath string `json:"tokenPath,omitempty"` // the owner-only file holding its bearer token
+	Error     string `json:"error,omitempty"`
+}
+
+// PackHostState is one running pack host.
+type PackHostState struct {
+	Pack      string `json:"pack"`
+	State     string `json:"state"` // starting, ready, busy, stopping
+	PID       int    `json:"pid,omitempty"`
+	StartedAt int64  `json:"startedAt,omitempty"`
+	RSSBytes  int64  `json:"rssBytes,omitempty"`
+}
+
+// WorkerCounts summarise the worker pools.
+type WorkerCounts struct {
+	Busy     int   `json:"busy"`
+	Idle     int   `json:"idle"`
+	RSSBytes int64 `json:"rssBytes,omitempty"`
+}
+
+// ShutdownParams: daemon/shutdown.
+type ShutdownParams struct {
+	Mode       string `json:"mode"` // "drain" or "now"
+	DeadlineMs int64  `json:"deadlineMs,omitempty"`
+	Wait       bool   `json:"wait,omitempty"`
+}
+
+// ShutdownResult answers daemon/shutdown.
+type ShutdownResult struct {
+	Draining bool `json:"draining"`
+	Jobs     int  `json:"jobs"`
+}
+
+// ---- jobs ----
+
+// SubmitParams: job/submit. Unless Detach, the call stays open until the job settles and every
+// job/event reaches the caller before the response.
+type SubmitParams struct {
+	Origin  string            `json:"origin"`
+	Verb    string            `json:"verb"`
+	Dir     string            `json:"dir"`
+	Build   *BuildRequest     `json:"build,omitempty"`
+	Args    json.RawMessage   `json:"args,omitempty"`
+	Env     map[string]string `json:"env,omitempty"`
+	Trigger string            `json:"trigger,omitempty"`
+	Detach  bool              `json:"detach,omitempty"`
+}
+
+// BuildRequest holds the neutral settings of a build-shaped verb; a language's own go in Packs.
+type BuildRequest struct {
+	Members              []string `json:"members,omitempty"`
+	Offline              bool     `json:"offline,omitempty"`
+	Force                bool     `json:"force,omitempty"`
+	KeepGoing            bool     `json:"keepGoing,omitempty"`
+	Verbose              bool     `json:"verbose,omitempty"`
+	Workers              int      `json:"workers,omitempty"`
+	MaxMemberConcurrency int      `json:"maxMemberConcurrency,omitempty"`
+	SkipTests            bool     `json:"skipTests,omitempty"`
+	// Check asks a verb that would rewrite sources (format) to verify instead: it reports what it
+	// would change and fails.
+	Check    bool `json:"check,omitempty"`
+	TestOnly bool `json:"testOnly,omitempty"`
+	// RerunTests runs every test action again, as Force does, while every other action keeps
+	// its cache (jk test --rerun).
+	RerunTests  bool           `json:"rerunTests,omitempty"`
+	Tests       *TestSelection `json:"tests,omitempty"`
+	SkipKinds   []string       `json:"skipKinds,omitempty"`
+	DirtyHint   []string       `json:"dirtyHint,omitempty"`
+	FreshenLock bool           `json:"freshenLock,omitempty"`
+	// Update names the packages a freshened lock moves (each pack's spelling, or a name it
+	// matches); empty moves every package. It implies FreshenLock.
+	Update           []string     `json:"update,omitempty"`
+	EphemeralActions bool         `json:"ephemeralActions,omitempty"`
+	Profile          string       `json:"profile,omitempty"`
+	TargetDir        string       `json:"targetDir,omitempty"`
+	CacheDir         string       `json:"cacheDir,omitempty"`
+	Progress         string       `json:"progress,omitempty"`
+	Packs            PackSections `json:"packs,omitempty"`
+	// Publish is where and how the publish verb sends the members' artifacts.
+	Publish *PublishRequest `json:"publish,omitempty"`
+	// Audit is how the audit verb judges the locked packages' advisories.
+	Audit *AuditRequest `json:"audit,omitempty"`
+	// Guard is what the guard verb does beyond running the rules: explain one, or accept its sites.
+	Guard *GuardRequest `json:"guard,omitempty"`
+	// Format overrides the manifest's [format] style for the format verb.
+	Format *FormatRequest `json:"format,omitempty"`
+	// Assemble is the assemble verb's one-off bundle over the manifest's: "fat" (every runtime
+	// dependency in one archive) or "minified" (shrunk, beside the fat one); empty keeps the
+	// manifest's.
+	Assemble *AssembleRequest `json:"assemble,omitempty"`
+	// Image is where the image verb puts the members' container images.
+	Image *ImageRequest `json:"image,omitempty"`
+}
+
+// AssembleRequest is jk assemble's one-off bundle mode: fat or minified.
+type AssembleRequest struct {
+	Mode string `json:"mode,omitempty"`
+}
+
+// ImageRequest is jk image's overrides of the manifest's image settings: the entry point, the
+// registry and tag pushed to, or a local archive written instead of a push (Archive: at Tarball,
+// absolute, else where the pack puts the member's outputs). Neither Registry nor Archive loads the image into the local container engine (Engine, or the
+// pack's default). Sign asks for a signed push.
+type ImageRequest struct {
+	Main     string `json:"main,omitempty"`
+	Registry string `json:"registry,omitempty"`
+	Tag      string `json:"tag,omitempty"`
+	Archive  bool   `json:"archive,omitempty"`
+	Tarball  string `json:"tarball,omitempty"`
+	Engine   string `json:"engine,omitempty"`
+	Sign     bool   `json:"sign,omitempty"`
+}
+
+// FormatRequest is jk format's choice of style: a preset every pack knows (standard), or a style a
+// pack names for its languages; empty keeps the manifest's.
+type FormatRequest struct {
+	Style string `json:"style,omitempty"`
+}
+
+// AuditRequest is jk audit's threshold and outputs. Severity is the lowest advisory severity that
+// fails the job (critical, high, medium, low; default low; an advisory of unknown severity always
+// fails); Vex, when set, is a file the pack writes an OpenVEX document to; Source is the advisory
+// database's base URL (the pack's default when empty: tests point it at a local fake); Today is
+// the date ignore entries are judged on (default the daemon's today).
+type AuditRequest struct {
+	Severity string `json:"severity,omitempty"`
+	Vex      string `json:"vex,omitempty"`
+	Source   string `json:"source,omitempty"`
+	Today    string `json:"today,omitempty"`
+}
+
+// GuardRequest is jk guard's subcommand. Empty runs every rule. Explain prints a rule's card (or
+// the catalogue when Rule is empty), Schema a rule kind's keys; Freeze accepts Rule's current
+// violations into the baseline with Reason, Retire drops a removed rule's entries, AcceptScope
+// accepts a rule whose population shrank.
+type GuardRequest struct {
+	Explain     bool   `json:"explain,omitempty"`
+	Schema      string `json:"schema,omitempty"`
+	Freeze      bool   `json:"freeze,omitempty"`
+	Rule        string `json:"rule,omitempty"`
+	Reason      string `json:"reason,omitempty"`
+	Retire      bool   `json:"retire,omitempty"`
+	AcceptScope bool   `json:"acceptScope,omitempty"`
+}
+
+// PublishRequest is jk publish's choice of repository, and whether it may send a snapshot or only
+// say what it would send.
+type PublishRequest struct {
+	Repository    string `json:"repository,omitempty"`
+	AllowSnapshot bool   `json:"allowSnapshot,omitempty"`
+	DryRun        bool   `json:"dryRun,omitempty"`
+}
+
+// TestSelection chooses which tests run and how.
+type TestSelection struct {
+	Suites      []string `json:"suites,omitempty"`
+	AllSuites   bool     `json:"allSuites,omitempty"`
+	IncludeTags []string `json:"includeTags,omitempty"`
+	ExcludeTags []string `json:"excludeTags,omitempty"`
+	Containers  []string `json:"containers,omitempty"`
+	Cases       []string `json:"cases,omitempty"`
+	OnlyMembers []string `json:"onlyMembers,omitempty"`
+	Parallel    *bool    `json:"parallel,omitempty"`
+	Failures    string   `json:"failures,omitempty"`
+	Coverage    bool     `json:"coverage,omitempty"`
+	Guard       bool     `json:"guard,omitempty"`
+	Debug       string   `json:"debug,omitempty"`
+	Quarantined bool     `json:"quarantined,omitempty"`
+}
+
+// JobStatus is how a job settled.
+type JobStatus string
+
+// Job statuses.
+const (
+	JobSucceeded JobStatus = "succeeded"
+	JobFailed    JobStatus = "failed"
+	JobCancelled JobStatus = "cancelled"
+	JobDetached  JobStatus = "detached"
+)
+
+// JobOutcome answers job/submit and job/attach, and is the job-finished event's payload.
+type JobOutcome struct {
+	Job    int64     `json:"job"`
+	Status JobStatus `json:"status"`
+	// ExitCode is the status the client exits with; the daemon decides it (see the Exit* codes).
+	ExitCode    int          `json:"exitCode"`
+	BuildNumber int64        `json:"buildNumber,omitempty"`
+	DurationMs  int64        `json:"durationMs,omitempty"`
+	Errors      int          `json:"errors,omitempty"`
+	Noop        string       `json:"noop,omitempty"`
+	Warning     string       `json:"warning,omitempty"`
+	DetailsPath string       `json:"detailsPath,omitempty"`
+	ResultsPath string       `json:"resultsPath,omitempty"`
+	Error       *ErrorObject `json:"error,omitempty"`
+	// Run is the program a succeeded run job built (verb run): the client starts it in its own
+	// working directory with the terminal attached and the user's arguments appended, and exits
+	// with its status.
+	Run *RunCommand `json:"run,omitempty"`
+}
+
+// RunCommand is a built program as the client starts it.
+type RunCommand struct {
+	Member string `json:"member"`
+	// Program is the Program.Name the pack gave it.
+	Program string `json:"program"`
+	// Argv is absolute: placeholders expanded, the program's path first.
+	Argv []string `json:"argv"`
+}
+
+// Exit codes a JobOutcome carries (sysexits.h where one applies; 130 is the shell's 128+SIGINT).
+const (
+	ExitOK          = 0   // succeeded, or nothing to do
+	ExitFailed      = 1   // the job ran and failed
+	ExitConfig      = 2   // bad project or configuration input
+	ExitTestsFailed = 4   // the build ran and only tests failed
+	ExitResolve     = 6   // dependency resolution failed
+	ExitSoftware    = 70  // an internal error
+	ExitCancelled   = 130 // cancelled
+)
+
+// ExitFor is the exit code of a status when nothing more specific is known.
+func ExitFor(s JobStatus) int {
+	switch s {
+	case JobSucceeded, JobDetached:
+		return ExitOK
+	case JobCancelled:
+		return ExitCancelled
+	}
+	return ExitFailed
+}
+
+// AttachParams: job/attach.
+type AttachParams struct {
+	Job     int64 `json:"job"`
+	FromSeq int64 `json:"fromSeq,omitempty"`
+}
+
+// CancelParams: job/cancel, by Job or by Dir.
+type CancelParams struct {
+	Job int64  `json:"job,omitempty"`
+	Dir string `json:"dir,omitempty"`
+}
+
+// CancelResult answers job/cancel; an unknown job is Cancelled false with a note.
+type CancelResult struct {
+	Jobs      []int64 `json:"jobs,omitempty"`
+	Cancelled bool    `json:"cancelled"`
+	Note      string  `json:"note,omitempty"`
+}
+
+// ControlParams: job/suspend and job/resume.
+type ControlParams struct {
+	Job int64 `json:"job"`
+}
+
+// ControlResult answers job/suspend and job/resume.
+type ControlResult struct {
+	Job     int64  `json:"job"`
+	Applied bool   `json:"applied"`
+	Note    string `json:"note,omitempty"`
+}
+
+// ---- project ----
+
+// ProjectInfoParams: project/info.
+type ProjectInfoParams struct {
+	Dir    string `json:"dir"`
+	Member string `json:"member,omitempty"`
+}
+
+// ProjectInfo answers project/info: neutral fields plus one section per pack.
+type ProjectInfo struct {
+	Dir           string            `json:"dir"`
+	WorkspaceRoot string            `json:"workspaceRoot"`
+	Name          string            `json:"name"`
+	Version       string            `json:"version,omitempty"`
+	Members       []MemberInfo      `json:"members,omitempty"`
+	Toolchains    []MemberToolchain `json:"toolchains,omitempty"`
+	Outputs       []ProjectOutput   `json:"outputs,omitempty"`
+	EnvRefs       []string          `json:"envRefs,omitempty"`
+	EnvReads      []string          `json:"envReads,omitempty"`
+	Publish       *PublishInfo      `json:"publish,omitempty"`
+	Release       *ReleaseInfo      `json:"release,omitempty"`
+	Packs         PackSections      `json:"packs,omitempty"`
+}
+
+// MemberInfo is one workspace member.
+type MemberInfo struct {
+	Member    string   `json:"member"`
+	Name      string   `json:"name"`
+	Version   string   `json:"version,omitempty"`
+	Packs     []string `json:"packs,omitempty"`
+	DependsOn []string `json:"dependsOn,omitempty"`
+	PathDeps  []string `json:"pathDeps,omitempty"`
+}
+
+// MemberToolchain is the toolchain a member builds with.
+type MemberToolchain struct {
+	Member    string `json:"member"`
+	Toolchain string `json:"toolchain"`
+	Level     string `json:"level,omitempty"`
+}
+
+// ProjectOutput is one artefact a member produces.
+type ProjectOutput struct {
+	Member string `json:"member"`
+	Kind   string `json:"kind"`
+	Path   string `json:"path"`
+	Pack   string `json:"pack,omitempty"`
+}
+
+// PublishInfo is where and how the project publishes.
+type PublishInfo struct {
+	Repository    string   `json:"repository,omitempty"`
+	SigningKey    string   `json:"signingKey,omitempty"`
+	ImageRegistry string   `json:"imageRegistry,omitempty"`
+	Skipped       []string `json:"skipped,omitempty"`
+}
+
+// ReleaseInfo is the project's release settings.
+type ReleaseInfo struct {
+	Line    string            `json:"line,omitempty"`
+	Tag     string            `json:"tag,omitempty"`
+	Publish string            `json:"publish,omitempty"`
+	Files   map[string]string `json:"files,omitempty"`
+}
+
+// ---- prompt ----
+
+// EnvAskParams: env/ask (jkd → client), by Names or by What ("names" or "all").
+type EnvAskParams struct {
+	Job   int64    `json:"job"`
+	Names []string `json:"names,omitempty"`
+	What  string   `json:"what,omitempty"`
+}
+
+// EnvAskResult answers env/ask; a name asked for and absent from Vars is unset.
+type EnvAskResult struct {
+	Vars  map[string]string `json:"vars,omitempty"`
+	Names []string          `json:"names,omitempty"`
+}

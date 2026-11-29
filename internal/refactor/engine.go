@@ -1,0 +1,376 @@
+// Package refactor is jkd's refactoring engine: renames and safe deletes computed from the
+// graph's exact facts, applied as edits jkd writes with an undo record, verified by recompiling
+// through the ordinary build and comparing the compiler's references with the plan, and undone
+// when the build or the proof fails. The language's own rules (what names are legal, which
+// declarations go together, which files are named after what they declare) come from the packs'
+// descriptors as data (protocol.RefactorRules); nothing here names a language.
+package refactor
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"log/slog"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"jumpkick.build/jk/internal/graph"
+	"jumpkick.build/jk/internal/graphsvc"
+	"jumpkick.build/jk/internal/mcp/tools"
+)
+
+// Graphs is the graph service as the engine reads it.
+type Graphs interface {
+	// Settled is the workspace's graph after a refresh, once its exact passes have landed.
+	Settled(ctx context.Context, dir string) (graphsvc.View, error)
+}
+
+// Config wires an Engine.
+type Config struct {
+	Graphs  Graphs
+	Jobs    tools.Jobs
+	Journal tools.Journal
+	// StateDir holds the undo records and the candidates a rename left (under refactor/).
+	StateDir string
+	// TestKinds are the step kinds of the test stage (from the packs' descriptors): a check build
+	// skips them, so it compiles the tests without running them.
+	TestKinds func() []string
+	Logger    *slog.Logger
+	// NoBuild, when set, reports whether a workspace file is one a passing compile of the tests
+	// left without facts (no build compiles it): it does not keep the facts from being fresh.
+	NoBuild func(root, p string) bool
+}
+
+// Engine implements tools.Refactor.
+type Engine struct {
+	cfg Config
+	log *slog.Logger
+	mu  sync.Mutex // one refactoring at a time: each builds and edits the tree
+	// wrote is the writes of the refactoring in flight (under mu), for the files its answer
+	// gives a new sha of.
+	wrote []*undoRec
+}
+
+// keep records a write of the refactoring in flight.
+func (e *Engine) keep(u *undoRec) { e.wrote = append(e.wrote, u) }
+
+var _ tools.Refactor = (*Engine)(nil)
+
+// New is an engine over cfg.
+func New(cfg Config) *Engine {
+	log := cfg.Logger
+	if log == nil {
+		log = slog.New(slog.DiscardHandler)
+	}
+	return &Engine{cfg: cfg, log: log}
+}
+
+// Available is true for rename, delete, move and pull up.
+func (e *Engine) Available(op string) bool {
+	return e != nil && e.cfg.Graphs != nil && e.cfg.Jobs != nil && e.cfg.Journal != nil && (op == "rename" || op == "delete" || op == "move" || op == "pull-up")
+}
+
+// Refactor runs one refactoring.
+func (e *Engine) Refactor(ctx context.Context, r tools.RefactorRequest) (tools.RefactorResult, error) {
+	if !e.Available(r.Op) {
+		return tools.RefactorResult{}, tools.ErrRefactorUnavailable
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.wrote = nil
+	defer func() { e.wrote = nil }()
+	var text string
+	var err error
+	switch r.Op {
+	case "rename":
+		text, err = e.rename(ctx, r)
+	case "delete":
+		text, err = e.safeDelete(ctx, r)
+	case "move":
+		text, err = e.move(ctx, r)
+	case "pull-up":
+		text, err = e.pullUp(ctx, r)
+	}
+	var ref *refusal
+	if errors.As(err, &ref) {
+		return tools.RefactorResult{Text: ref.msg, IsError: true}, nil
+	}
+	if err != nil {
+		return tools.RefactorResult{}, err
+	}
+	res := tools.RefactorResult{Text: text}
+	for _, u := range e.wrote {
+		if w := u.written(); len(w) > 0 {
+			res.Root = u.root
+			res.Files = append(res.Files, w...)
+		}
+	}
+	slices.Sort(res.Files)
+	res.Files = slices.Compact(res.Files)
+	return res, nil
+}
+
+// build runs a build of dir (members, or every one) that compiles the tests without running
+// them, and waits for its record.
+func (e *Engine) build(ctx context.Context, r tools.RefactorRequest, members []string) (tools.Run, error) {
+	var skip []string
+	if e.cfg.TestKinds != nil {
+		skip = e.cfg.TestKinds()
+	}
+	return e.job(ctx, tools.JobSpec{Kind: "build", Dir: r.Dir, Members: members, SkipKinds: skip, Session: r.Session, Goal: r.Goal})
+}
+
+func (e *Engine) job(ctx context.Context, spec tools.JobSpec) (tools.Run, error) {
+	id, err := e.cfg.Jobs.Submit(ctx, spec)
+	if err != nil {
+		return tools.Run{}, err
+	}
+	if err := e.cfg.Jobs.Wait(ctx, id); err != nil {
+		return tools.Run{}, err
+	}
+	run, ok, err := e.cfg.Journal.FindJob(ctx, id)
+	if err != nil {
+		return tools.Run{}, err
+	}
+	if !ok {
+		return tools.Run{}, fmt.Errorf("refactor: job %d has no record", id)
+	}
+	return run, nil
+}
+
+// failText is a failed run's verdict, for an answer.
+func (e *Engine) failText(ctx context.Context, run tools.Run) string {
+	v, err := e.cfg.Journal.Verdict(ctx, run)
+	if err != nil || v == "" {
+		return fmt.Sprintf("build #%d %s", run.BuildNumber, run.Status)
+	}
+	return strings.TrimRight(v, "\n")
+}
+
+// exactView builds dir (tests compiled, not run) and returns its settled graph: every file a build
+// compiles has exact facts for its content, or the answer says which does not compile. With
+// to the new name of a rename (else ""), and the declaration's language one whose uses spell the
+// name, only the members whose files spell the names are built (scopeFor); the scope is returned
+// for the check build after the edits.
+func (e *Engine) exactView(ctx context.Context, r tools.RefactorRequest, to string) (graphsvc.View, buildScope, error) {
+	if v, sc, ok := e.freshView(ctx, r, to); ok {
+		return v, sc, nil
+	}
+	var sc buildScope
+	if r.Op == "rename" {
+		if f, ok := e.cfg.Graphs.(fileLister); ok {
+			return e.exactViewOverlapped(ctx, r, to, f)
+		}
+		if before, err := e.cfg.Graphs.Settled(ctx, r.Dir); err == nil {
+			sc = scopeFor(before, r.Address, to)
+			e.log.Info("refactor: build scope", "address", r.Address, "members", len(sc.members), "of", len(before.Members), "names", sc.names)
+		}
+	}
+	v, err := e.exactViewOf(ctx, r, sc.members)
+	return v, sc, err
+}
+
+// indexer tells whether a workspace's graph is indexed (in memory or on disk), so asking it is
+// not a first index (graphsvc.Service.Indexed).
+type indexer interface {
+	Indexed(root string) bool
+}
+
+// freshView is the settled graph, with the refactoring's scope, when it is indexed already and a
+// build of the scope would change no exact facts (graphsvc.View.FreshFor: nothing changed since
+// its build, nothing never compiled, no pass pending or failed): the refactoring then needs no
+// build of its own before it plans. False otherwise: the caller builds first.
+func (e *Engine) freshView(ctx context.Context, r tools.RefactorRequest, to string) (graphsvc.View, buildScope, bool) {
+	f, ok := e.cfg.Graphs.(fileLister)
+	ix, ok2 := e.cfg.Graphs.(indexer)
+	if !ok || !ok2 {
+		return graphsvc.View{}, buildScope{}, false
+	}
+	root, _, _, err := f.Files(ctx, r.Dir)
+	if err != nil || !ix.Indexed(root) {
+		e.log.Info("refactor: no graph yet, building first", "root", root, "err", err)
+		return graphsvc.View{}, buildScope{}, false
+	}
+	v, err := e.cfg.Graphs.Settled(ctx, r.Dir)
+	if err != nil {
+		return graphsvc.View{}, buildScope{}, false
+	}
+	var sc buildScope
+	if r.Op == "rename" {
+		sc = scopeFor(v, r.Address, to)
+	}
+	var noBuild func(string) bool
+	if e.cfg.NoBuild != nil {
+		noBuild = func(p string) bool { return e.cfg.NoBuild(v.Root, p) }
+	}
+	if !v.FreshFor(sc.members, noBuild) || !hasExact(v) {
+		e.log.Info("refactor: facts not fresh, building first", "address", r.Address, "members", len(sc.members),
+			"changed", len(v.Changed), "uncompiled", len(v.Uncompiled), "unbuilt", v.Unbuilt, "pending", v.Pending, "failed", len(v.Failed))
+		return graphsvc.View{}, buildScope{}, false
+	}
+	e.log.Info("refactor: facts fresh, no build first", "address", r.Address, "members", len(sc.members), "of", len(v.Members))
+	return v, sc, true
+}
+
+// hasExact reports whether some file of v has exact facts (a build gave them).
+func hasExact(v graphsvc.View) bool {
+	found := false
+	v.Graph.Nodes(func(n graph.Node) bool {
+		found = n.Type == graph.FileNode && n.Tier == graph.Exact
+		return !found
+	})
+	return found
+}
+
+// fileLister is the graph service's walk without an index (graphsvc.Service.Files).
+type fileLister interface {
+	Files(ctx context.Context, dir string) (root string, members []graphsvc.Member, paths []string, err error)
+}
+
+// exactViewOverlapped is exactView for a rename, with the graph's index (a first one takes
+// seconds on a large tree) off the build's path: the members whose files spell the bare old or
+// new name (a walk and a text scan, no graph) start building at once while the graph is brought
+// up to date beside it; then the scope the graph gives (scopeFor: the declarations' companions'
+// names, their own members) is built too where it adds members, and the view is the graph once
+// those builds' facts landed.
+func (e *Engine) exactViewOverlapped(ctx context.Context, r tools.RefactorRequest, to string, f fileLister) (graphsvc.View, buildScope, error) {
+	root, ms, paths, err := f.Files(ctx, r.Dir)
+	if err != nil {
+		return graphsvc.View{}, buildScope{}, err
+	}
+	names := bareNames(r.Address, to)
+	var pre []string
+	if len(names) > 0 {
+		pre = members(ms, spelling(root, paths, names))
+	}
+	type indexed struct {
+		v   graphsvc.View
+		err error
+	}
+	idx := make(chan indexed, 1)
+	go func() {
+		v, err := e.cfg.Graphs.Settled(ctx, r.Dir)
+		idx <- indexed{v, err}
+	}()
+	var preRun tools.Run
+	var preErr error
+	if len(pre) > 0 && len(pre) < len(ms) {
+		preRun, preErr = e.build(ctx, r, pre)
+	}
+	before := <-idx
+	var sc buildScope
+	if before.err == nil {
+		sc = scopeFor(before.v, r.Address, to)
+		e.log.Info("refactor: build scope", "address", r.Address, "members", len(sc.members), "of", len(before.v.Members), "names", sc.names, "built first", len(pre))
+	}
+	if preErr != nil {
+		return graphsvc.View{}, sc, preErr
+	}
+	if len(pre) > 0 && len(pre) < len(ms) && !preRun.Success() {
+		return graphsvc.View{}, sc, refuse("Nothing was edited: the workspace does not build now, so its facts are not exact; fix this first:\n%s", e.failText(ctx, preRun))
+	}
+	rest := sc.members
+	if len(pre) > 0 && len(pre) < len(ms) && sc.members != nil {
+		rest = slices.DeleteFunc(slices.Clone(sc.members), func(m string) bool { return slices.Contains(pre, m) })
+		if len(rest) == 0 {
+			v, err := e.cfg.Graphs.Settled(ctx, r.Dir)
+			return v, sc, err
+		}
+	}
+	v, err := e.exactViewOf(ctx, r, rest)
+	return v, sc, err
+}
+
+// bareNames is the names a rename's text scan looks for before the graph can say more: the
+// address's last name (without a signature) and the new name's.
+func bareNames(address, to string) []string {
+	var out []string
+	for _, a := range []string{normAddress(address), strings.TrimSpace(to)} {
+		if i := strings.IndexByte(a, '('); i >= 0 {
+			a = a[:i]
+		}
+		if i := strings.LastIndexAny(a, "./:"); i >= 0 {
+			a = a[i+1:]
+		}
+		a = strings.TrimPrefix(a, "@")
+		if a != "" && !slices.Contains(out, a) {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+func (e *Engine) exactViewOf(ctx context.Context, r tools.RefactorRequest, members []string) (graphsvc.View, error) {
+	run, err := e.build(ctx, r, members)
+	if err != nil {
+		return graphsvc.View{}, err
+	}
+	if !run.Success() {
+		return graphsvc.View{}, refuse("Nothing was edited: the workspace does not build now, so its facts are not exact; fix this first:\n%s", e.failText(ctx, run))
+	}
+	return e.cfg.Graphs.Settled(ctx, r.Dir)
+}
+
+// builtMembers is a test for whether a file without exact facts is one a build compiles: its
+// member has exact facts (some file of it does) and the file is not one no build ever compiled
+// (graphsvc.View.Uncompiled: after the build the engine ran first, sources of another tool, such
+// as guard sources, or templates). Such a file changed since its build or did not compile, and a
+// plan cannot see into it; a file no build compiles is matched by name, as a candidate.
+func builtMembers(v graphsvc.View) func(p string) bool {
+	built := map[string]bool{}
+	v.Graph.Nodes(func(n graph.Node) bool {
+		if n.Type == graph.FileNode && n.Tier == graph.Exact {
+			built[memberDir(v.Members, n.File)] = true
+		}
+		return true
+	})
+	never := map[string]bool{}
+	for _, ps := range v.Uncompiled {
+		for _, p := range ps {
+			never[p] = true
+		}
+	}
+	return func(p string) bool {
+		d := memberDir(v.Members, p)
+		return d != "" && built[d] && !never[p]
+	}
+}
+
+// memberDir is the member holding workspace path p (the longest directory), "" for none.
+func memberDir(ms []graphsvc.Member, p string) string {
+	best, n := "", -1
+	for _, m := range ms {
+		d := m.Dir
+		if d == "." && n < 0 {
+			best, n = d, 0
+		} else if d != "." && strings.HasPrefix(p, d+"/") && len(d) > n {
+			best, n = d, len(d)
+		}
+	}
+	return best
+}
+
+// members is the members holding paths, sorted.
+func members(ms []graphsvc.Member, paths []string) []string {
+	var out []string
+	for _, p := range paths {
+		if d := memberDir(ms, p); d != "" && !slices.Contains(out, d) {
+			out = append(out, d)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// stateDir is the workspace's refactoring state directory.
+func (e *Engine) stateDir(root string) string {
+	sum := sha256.Sum256([]byte(root))
+	return filepath.Join(e.cfg.StateDir, "refactor", hex.EncodeToString(sum[:8]))
+}
+
+func since(t time.Time) string { return time.Since(t).Round(100 * time.Millisecond).String() }

@@ -1,0 +1,824 @@
+// Package toypack is a small pack for tests: a host and a worker that speak the real pack and
+// worker contracts, in process (ServeHost, ServeWorker) or as a re-executed test binary (Main).
+//
+// The toy language: a member has src/*.txt files. Its compile action concatenates them into
+// out/all.txt and writes api.txt with the lines that start with "pub " (the member's
+// interface); out declares api as its interface, so a change to a non-pub line leaves dependents
+// keyed alike. A line containing "error" fails the compile with an error diagnostic; one
+// containing "warn" adds a warning. Member tables (jk.toml's [toy] table, as JSON):
+//
+//	{"deps": ["lib"], "op": "compile|crash|sleep|mem", "package": true}
+//
+// package adds an exec action that copies out/all.txt to pkg.txt by running the test binary
+// with JK_TOY_ROLE=exec. Environment knobs (read by the host and worker processes):
+//
+//	JK_TOY_ROLE        host, worker or exec (Main)
+//	JK_TOY_PACK        the pack's name (default toy)
+//	JK_TOY_EXE         the binary the worker and exec argv run (default os.Executable)
+//	JK_TOY_LOG         a file every execution appends "<pack> <action>" to
+//	JK_TOY_UNCACHEABLE a reason every worker execution reports its result not storable for
+//	JK_TOY_RETIRE      1: the worker's reports ask to be retired once idle
+//	JK_TOY_CRASH_PLAN  a marker path: the first plan/actions that finds it absent creates it and
+//	                   crashes the host
+package toypack
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"jumpkick.build/jk/packsdk"
+	"jumpkick.build/jk/protocol"
+)
+
+// Options configure an in-process toy host or worker; zero fields read the environment.
+type Options struct {
+	Pack string
+	Exe  string
+	Log  string
+	// InProcess: the host's descriptor still names a worker argv, but an in-process worker serves
+	// it; crash ops make the worker return instead of exiting the process.
+	InProcess bool
+}
+
+func (o Options) fill() Options {
+	if o.Pack == "" {
+		o.Pack = env("JK_TOY_PACK", "toy")
+	}
+	if o.Exe == "" {
+		o.Exe = os.Getenv("JK_TOY_EXE")
+		if o.Exe == "" {
+			o.Exe, _ = os.Executable()
+		}
+	}
+	if o.Log == "" {
+		o.Log = os.Getenv("JK_TOY_LOG")
+	}
+	return o
+}
+
+func env(k, def string) string {
+	if v := os.Getenv(k); v != "" {
+		return v
+	}
+	return def
+}
+
+// Main runs the role named by JK_TOY_ROLE over stdio and exits. Call it from TestMain before
+// m.Run when JK_TOY_ROLE is set.
+func Main() {
+	o := Options{}.fill()
+	var err error
+	switch os.Getenv("JK_TOY_ROLE") {
+	case "host":
+		err = ServeHost(context.Background(), packsdk.Stdio(), o)
+	case "worker":
+		err = ServeWorker(context.Background(), packsdk.Stdio(), o)
+	case "exec":
+		err = execCopy(os.Args[1:])
+	case "lint":
+		err = lint()
+	case "count":
+		err = count()
+	case "env":
+		err = showEnv()
+	default:
+		err = errors.New("JK_TOY_ROLE: want host, worker or exec")
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "toypack:", err)
+		os.Exit(2)
+	}
+	os.Exit(0)
+}
+
+type memberCfg struct {
+	Deps    []string `json:"deps"`
+	Op      string   `json:"op"`
+	Package bool     `json:"package"`
+	Tests   string   `json:"tests"` // a native test action reporting these lines ("pass a\nfail b")
+	// Lint adds an exec action printing these lines ("warn x" to stdout, "err y" to stderr, and
+	// fails when one is an err) into a captured report output collected as diagnostics.
+	Lint string `json:"lint"`
+	// Count adds an exec action with persistent state: it counts its runs in its state directory
+	// and writes the count to its output.
+	Count bool `json:"count"`
+	// EnvKeyed adds an exec action taking these variables as env inputs that writes what it
+	// sees of EnvShown ("NAME=value", or "NAME unset") to its output.
+	EnvKeyed []string `json:"envKeyed"`
+	EnvShown []string `json:"envShown"`
+	// Soft marks the compile toolchainSoft.
+	Soft bool `json:"soft"`
+	// EnvToolchain and EnvTools name the env action's toolchain and further tools (their
+	// activation reaches what it shows); Tools the compile's tools.
+	EnvToolchain string   `json:"envToolchain"`
+	EnvTools     []string `json:"envTools"`
+	Tools        []string `json:"tools"`
+	// JobEnv asks for the job's environment on the compile (Action.jobEnv); op "jobenv" writes
+	// the TOY_* variables it was handed.
+	JobEnv bool `json:"jobEnv"`
+	// Listed plans one extra action per file in the member's src directory (a plan that depends
+	// on the file list).
+	Listed bool `json:"listed"`
+	// Toolchain is a toolchain kind member/read asks for.
+	Toolchain string `json:"toolchain"`
+	// StateHint gives the compile state and its deps' state directories as unkeyed hints
+	// (role dep-state): it counts its runs in its state and writes what it found in each dep's
+	// to hint.txt in its output.
+	StateHint bool `json:"stateHint"`
+	// ChildMiB declares the compile's cost.childBytes (the processes an execution starts). Op
+	// "hold" compiles once the file JK_TOY_HOLD names exists.
+	ChildMiB int64 `json:"childMiB"`
+	// Pool runs the compile on this pool instead of toyc.
+	Pool string `json:"pool"`
+}
+
+// toyWorkers are the toy pack's pools: toyc, and with JK_TOY_SHARED=1 a second pool toyd that
+// names the same process as toyc and launches it alike.
+func toyWorkers(o Options, p string) []protocol.WorkerLaunch {
+	toyc := protocol.WorkerLaunch{
+		Pool: "toyc", Argv: []string{o.Exe, "-toy.mem=${memoryMiB}"},
+		Env:    map[string]string{"JK_TOY_ROLE": "worker", "JK_TOY_PACK": p, "JK_TOY_MIB": "${memoryMiB}"},
+		Memory: protocol.MemorySpec{DefaultBytes: 64 << 20}, Concurrency: 2, Reuse: "warm",
+		Toolchain: os.Getenv("JK_TOY_WORKER_TOOLCHAIN"), // a kind: the pool runs on an install of it
+	}
+	if os.Getenv("JK_TOY_SHARED") != "1" {
+		return []protocol.WorkerLaunch{toyc}
+	}
+	toyc.Process = "tools"
+	toyd := toyc
+	toyd.Pool = "toyd"
+	return []protocol.WorkerLaunch{toyc, toyd}
+}
+
+// Descriptor is the toy host's pack/describe answer.
+func Descriptor(o Options) protocol.Descriptor {
+	o = o.fill()
+	p := o.Pack
+	return protocol.Descriptor{
+		Contract: os.Getenv("JK_TOY_CONTRACT"), // a version to refuse, in tests
+		Pack:     p, Version: "1.0.0", Depth: protocol.DepthIntercept,
+		Manifest:   protocol.ManifestUse{},
+		Resolution: resolution(),
+		StepKinds: []protocol.StepKindDecl{
+			{Kind: p + ":compile", Label: "compile", Stage: "compile"},
+			{Kind: p + ":package", Label: "package", Stage: "package"},
+			{Kind: p + ":test", Label: "test", Stage: "test"},
+			{Kind: p + ":lint", Label: "lint", Stage: "check"},
+			{Kind: p + ":count", Label: "count", Stage: "check"},
+			{Kind: p + ":env", Label: "env", Stage: "check"},
+		},
+		Methods:   []string{"test/collect"},
+		PlanCache: planCacheDecl(),
+		PlanEnv:   planEnvDecl(),
+		Workers:   toyWorkers(o, p),
+	}
+}
+
+// resolution is "own" when JK_TOY_RESOLVE is set (deps/resolve answers nothing and logs the
+// offline it was handed), else "none".
+func resolution() string {
+	if os.Getenv("JK_TOY_RESOLVE") != "" {
+		return "own"
+	}
+	return "none"
+}
+
+// planCacheDecl is JK_TOY_PLANCACHE (a protocol.PlanCacheDecl as JSON), else none.
+func planCacheDecl() *protocol.PlanCacheDecl {
+	v := os.Getenv("JK_TOY_PLANCACHE")
+	if v == "" {
+		return nil
+	}
+	var d protocol.PlanCacheDecl
+	if err := json.Unmarshal([]byte(v), &d); err != nil {
+		panic("JK_TOY_PLANCACHE: " + err.Error())
+	}
+	return &d
+}
+
+// planEnvDecl is JK_TOY_PLANENV, comma-separated; the plan labels its compiles with those values.
+func planEnvDecl() []string {
+	if v := os.Getenv("JK_TOY_PLANENV"); v != "" {
+		return strings.Split(v, ",")
+	}
+	return nil
+}
+
+// logCall appends method to JK_TOY_CALLS, when set: what the host was asked.
+func logCall(method string) {
+	if f := os.Getenv("JK_TOY_CALLS"); f != "" {
+		fh, err := os.OpenFile(f, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+		if err == nil {
+			fmt.Fprintln(fh, method)
+			_ = fh.Close()
+		}
+	}
+}
+
+// ServeHost serves the toy pack host on rwc (through packsdk, as a pack outside jkd would).
+func ServeHost(ctx context.Context, rwc io.ReadWriteCloser, o Options) error {
+	o = o.fill()
+	var mu sync.Mutex
+	members := map[string]memberCfg{}
+	return packsdk.ServeHost(ctx, rwc, packsdk.Host{
+		Describe: func(_ context.Context, _ protocol.DescribeParams) (protocol.Descriptor, error) {
+			return Descriptor(o), nil
+		},
+		ReadMember: func(_ context.Context, p protocol.MemberReadParams) (protocol.MemberReadResult, error) {
+			logCall("member/read")
+			var c memberCfg
+			if len(p.Tables) > 0 {
+				var tables map[string]json.RawMessage
+				if err := json.Unmarshal(p.Tables, &tables); err != nil {
+					return protocol.MemberReadResult{}, packsdk.Errorf(packsdk.CodeInvalidParams, "tables: %v", err)
+				}
+				if t, ok := tables[o.Pack]; ok {
+					if err := json.Unmarshal(t, &c); err != nil {
+						return protocol.MemberReadResult{}, packsdk.Errorf(packsdk.CodeInvalidParams, "%s table: %v", o.Pack, err)
+					}
+				}
+			}
+			mu.Lock()
+			members[p.Member] = c
+			mu.Unlock()
+			r := protocol.MemberReadResult{Name: filepath.Base(p.Dir), Version: "1", DependsOn: c.Deps}
+			if c.Toolchain != "" {
+				r.Toolchains = []protocol.ToolchainRequest{{Kind: c.Toolchain}}
+			}
+			return r, nil
+		},
+		Plan: func(ctx context.Context, pr *packsdk.Progress, p protocol.PlanParams) (protocol.PlanResult, error) {
+			if m := os.Getenv("JK_TOY_CRASH_PLAN"); m != "" && !o.InProcess {
+				if _, err := os.Stat(m); err != nil {
+					_ = os.WriteFile(m, nil, 0o644)
+					fmt.Fprintln(os.Stderr, "toy host: crashing on purpose")
+					os.Exit(7)
+				}
+			}
+			logCall("plan/actions")
+			pr.Label(ctx, fmt.Sprintf("planning %d members", len(p.Members)))
+			mu.Lock()
+			defer mu.Unlock()
+			var out protocol.PlanResult
+			// JK_TOY_READS names a file the plan reads (its content labels every compile) and
+			// reports; JK_TOY_PLAN_UNCACHEABLE a reason the answer may not be reused.
+			label := ""
+			if f := os.Getenv("JK_TOY_READS"); f != "" {
+				b, _ := os.ReadFile(f)
+				label = strings.TrimSpace(string(b))
+				out.Reads = &protocol.PlanReads{Files: []string{f}}
+			}
+			if why := os.Getenv("JK_TOY_PLAN_UNCACHEABLE"); why != "" {
+				out.Reads = &protocol.PlanReads{Uncacheable: why}
+			}
+			var envs []string
+			for _, k := range planEnvDecl() {
+				envs = append(envs, k+"="+p.Env[k])
+			}
+			if p.Request != nil && p.Request.Tests != nil && os.Getenv("JK_TOY_APPLIES_TESTS") != "" {
+				out.AppliedTests = strings.Split(os.Getenv("JK_TOY_APPLIES_TESTS"), ",")
+			}
+			for _, pm := range p.Members {
+				acts := plan(o.Pack, o.Exe, pm.Member, members[pm.Member], p.Upstream)
+				for i := range acts {
+					if acts[i].Kind == o.Pack+":compile" {
+						acts[i].Label = strings.TrimSpace(strings.Join(append([]string{"compile", label}, envs...), " "))
+						for _, t := range p.Toolchains {
+							if t.Member == pm.Member {
+								acts[i].Label += " " + t.Toolchain
+							}
+						}
+					}
+				}
+				if members[pm.Member].Listed {
+					ents, _ := os.ReadDir(filepath.Join(pm.Dir, "src"))
+					for _, e := range ents {
+						acts = append(acts, protocol.Action{
+							ID: pm.Member + ":" + o.Pack + ":file:" + e.Name(), Member: pm.Member, Kind: o.Pack + ":package",
+							Inputs:  []protocol.Input{{Role: "source", Path: "src/" + e.Name()}},
+							Outputs: []protocol.OutputDecl{{Name: "copy", Path: "files/" + e.Name(), Kind: "file"}},
+							Key:     protocol.KeyMaterial{Version: "toy-1"},
+							Run: protocol.Run{Exec: &protocol.Exec{Argv: []string{o.Exe, "${output:copy}"},
+								Env: map[string]string{"JK_TOY_ROLE": "exec", "JK_TOY_PACK": o.Pack}}},
+						})
+					}
+				}
+				out.Actions = append(out.Actions, acts...)
+			}
+			return out, nil
+		},
+		Resolve: func(_ context.Context, _ *packsdk.Progress, p protocol.ResolveParams) (protocol.ResolveResult, error) {
+			logCall(fmt.Sprintf("deps/resolve:%s:offline=%v", p.Mode, p.Offline))
+			return protocol.ResolveResult{}, nil
+		},
+		Collect: func(ctx context.Context, p protocol.CollectParams) (protocol.CollectResult, error) {
+			logCall("test/collect")
+			return collect(ctx, p)
+		},
+	})
+}
+
+func collect(_ context.Context, p protocol.CollectParams) (protocol.CollectResult, error) {
+	var r protocol.CollectResult
+	if p.Format == "toy-log" {
+		for _, rep := range p.Reports {
+			b, err := os.ReadFile(rep)
+			if err != nil {
+				return r, err
+			}
+			for _, line := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+				sev, msg, _ := strings.Cut(line, " ")
+				switch sev {
+				case "err":
+					r.Diagnostics = append(r.Diagnostics, protocol.Diagnostic{Severity: protocol.SeverityError, Message: msg})
+				case "warn":
+					r.Diagnostics = append(r.Diagnostics, protocol.Diagnostic{Severity: protocol.SeverityWarning, Message: msg})
+				case "pack":
+					r.Diagnostics = append(r.Diagnostics, protocol.Diagnostic{Severity: protocol.SeverityInfo, Message: "pack " + msg})
+				}
+			}
+		}
+		return r, nil
+	}
+	for _, rep := range p.Reports {
+		b, err := os.ReadFile(filepath.Join(rep, "report.txt"))
+		if err != nil {
+			return r, err
+		}
+		// A case "<container>/<case>" sits in that container, any other in one named for the member.
+		byName := map[string]*protocol.TestContainerResult{}
+		var order []string
+		for _, line := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+			if strings.TrimSpace(line) == "" {
+				continue
+			}
+			outcome, name, _ := strings.Cut(line, " ")
+			container := p.Member
+			if c, k, ok := strings.Cut(name, "/"); ok {
+				container, name = c, k
+			}
+			c := byName[container]
+			if c == nil {
+				c = &protocol.TestContainerResult{Container: []string{container}}
+				byName[container] = c
+				order = append(order, container)
+			}
+			res := protocol.TestResult{Test: protocol.TestID{Container: c.Container, Case: name}, Outcome: protocol.TestPassed}
+			if outcome == "fail" {
+				res.Outcome = protocol.TestFailed
+				c.Failed++
+			}
+			c.Tests++
+			r.Cases = append(r.Cases, res)
+		}
+		for _, n := range order {
+			r.Containers = append(r.Containers, *byName[n])
+		}
+	}
+	return r, nil
+}
+
+func plan(pack, exe, member string, c memberCfg, up []protocol.UpstreamOutput) []protocol.Action {
+	level := "1"
+	compile := protocol.Action{
+		ID: member + ":" + pack + ":compile", Member: member, Kind: pack + ":compile", Label: "compile",
+		Inputs: []protocol.Input{{Role: "source", Glob: "src/*.txt"}},
+		Outputs: []protocol.OutputDecl{
+			{Name: "out", Path: "out", Kind: "dir", Interface: &protocol.InterfaceDecl{From: "output", Output: "api"}},
+			{Name: "api", Path: "api.txt", Kind: "file", Interface: &protocol.InterfaceDecl{From: "self"}},
+		},
+		Toolchain: "toolchain:toy:v1", ToolchainSoft: c.Soft, Tools: c.Tools,
+		Key:    protocol.KeyMaterial{Version: "toy-1", Material: []protocol.KeyItem{{Name: "level", Value: &level}}},
+		Run:    protocol.Run{Worker: &protocol.WorkerRun{Pool: orDefault(c.Pool, "toyc"), Spec: json.RawMessage(fmt.Sprintf(`{"op":%q}`, orDefault(c.Op, "compile")))}},
+		Cost:   &protocol.Cost{Weight: 10},
+		JobEnv: c.JobEnv,
+	}
+	for _, d := range c.Deps {
+		id := d + ":" + pack + ":compile"
+		for _, u := range up {
+			if u.Member == d && u.Output == "out" {
+				id = u.Action
+			}
+		}
+		compile.Inputs = append(compile.Inputs, protocol.Input{Role: "dep", Action: id, Output: "out", Interface: true})
+		if c.StateHint {
+			compile.Inputs = append(compile.Inputs, protocol.Input{Role: "dep-state", Name: id, Action: id, State: true})
+		}
+	}
+	compile.State = c.StateHint
+	if c.ChildMiB > 0 {
+		compile.Cost.ChildBytes = c.ChildMiB << 20
+	}
+	acts := []protocol.Action{compile}
+	if c.Tests != "" {
+		acts = append(acts, protocol.Action{
+			ID: member + ":" + pack + ":test", Member: member, Kind: pack + ":test",
+			Inputs:  []protocol.Input{{Role: "classes", Action: compile.ID, Output: "out"}},
+			Outputs: []protocol.OutputDecl{{Name: "reports", Path: "reports", Kind: "dir"}},
+			Key:     protocol.KeyMaterial{Version: "toy-1"},
+			Run:     protocol.Run{Worker: &protocol.WorkerRun{Pool: "toyc", Spec: json.RawMessage(fmt.Sprintf(`{"op":"test","lines":%q}`, c.Tests))}},
+			Reports: []protocol.Report{{Output: "reports", Format: "toy"}},
+			Tests:   &protocol.TestReporting{Results: "native"},
+		})
+	}
+	if c.Lint != "" {
+		acts = append(acts, protocol.Action{
+			ID: member + ":" + pack + ":lint", Member: member, Kind: pack + ":lint",
+			Inputs:  []protocol.Input{{Role: "source", Glob: "src/*.txt"}},
+			Outputs: []protocol.OutputDecl{{Name: "log", Path: "lint.log", Kind: "file"}},
+			Key:     protocol.KeyMaterial{Version: "toy-1"},
+			Reports: []protocol.Report{{Output: "log", Format: "toy-log"}},
+			Run: protocol.Run{Exec: &protocol.Exec{
+				Argv:   []string{exe},
+				Env:    map[string]string{"JK_TOY_ROLE": "lint", "JK_TOY_LINT": c.Lint, "JK_TOY_PACKDIR": "${pack}"},
+				Stdout: "log", Stderr: "log",
+			}},
+		})
+	}
+	if c.Count {
+		acts = append(acts, protocol.Action{
+			ID: member + ":" + pack + ":count", Member: member, Kind: pack + ":count",
+			Inputs:  []protocol.Input{{Role: "source", Glob: "src/*.txt"}},
+			Outputs: []protocol.OutputDecl{{Name: "n", Path: "count.txt", Kind: "file"}},
+			Key:     protocol.KeyMaterial{Version: "toy-1"},
+			State:   true,
+			Run: protocol.Run{Exec: &protocol.Exec{
+				Argv: []string{exe},
+				Env:  map[string]string{"JK_TOY_ROLE": "count", "JK_TOY_STATE": "${state}", "JK_TOY_OUT": "${output:n}"},
+			}},
+		})
+	}
+	if len(c.EnvShown) > 0 {
+		var in []protocol.Input
+		for _, n := range c.EnvKeyed {
+			in = append(in, protocol.Input{Role: "env", Env: n})
+		}
+		acts = append(acts, protocol.Action{
+			ID: member + ":" + pack + ":env", Member: member, Kind: pack + ":env",
+			Toolchain: c.EnvToolchain, Tools: c.EnvTools,
+			Inputs:  in,
+			Outputs: []protocol.OutputDecl{{Name: "seen", Path: "env.txt", Kind: "file"}},
+			Key:     protocol.KeyMaterial{Version: "toy-1"},
+			Run: protocol.Run{Exec: &protocol.Exec{
+				Argv: []string{exe},
+				Env:  map[string]string{"JK_TOY_ROLE": "env", "JK_TOY_SHOW": strings.Join(c.EnvShown, ","), "JK_TOY_OUT": "${output:seen}"},
+			}},
+		})
+	}
+	if c.Package {
+		acts = append(acts, protocol.Action{
+			ID: member + ":" + pack + ":package", Member: member, Kind: pack + ":package",
+			Inputs:  []protocol.Input{{Role: "classes", Name: "classes", Action: compile.ID, Output: "out"}},
+			Outputs: []protocol.OutputDecl{{Name: "pkg", Path: "pkg.txt", Kind: "file"}},
+			Key:     protocol.KeyMaterial{Version: "toy-1"},
+			Run: protocol.Run{Exec: &protocol.Exec{
+				Argv: []string{exe, "${input:classes}", "${output:pkg}"},
+				Env:  map[string]string{"JK_TOY_ROLE": "exec", "JK_TOY_PACK": pack, "JK_TOY_PKG_MIB": "${memoryMiB}"},
+			}},
+		})
+	}
+	return acts
+}
+
+func orDefault(s, d string) string {
+	if s == "" {
+		return d
+	}
+	return s
+}
+
+// ServeWorker serves the toy worker on rwc (through packsdk).
+func ServeWorker(ctx context.Context, rwc io.ReadWriteCloser, o Options) error {
+	o = o.fill()
+	var hello protocol.WorkerHelloParams
+	crashed := make(chan struct{})
+	var crashOnce sync.Once
+	sctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go func() {
+		select {
+		case <-crashed:
+			_ = rwc.Close()
+		case <-sctx.Done():
+		}
+	}()
+	return packsdk.ServeWorker(sctx, rwc, packsdk.Worker{
+		MaxConcurrency: 2, Runtime: "toy",
+		Hello: func(_ context.Context, p protocol.WorkerHelloParams) error { hello = p; return nil },
+		Report: func() protocol.WorkerReport {
+			// JK_TOY_RETIRE=1: the worker keeps nothing warm, and says so (WorkerReport.Retire).
+			return protocol.WorkerReport{RSSBytes: 1 << 20, Retire: os.Getenv("JK_TOY_RETIRE") == "1"}
+		},
+		Execute: func(ctx context.Context, x *packsdk.Execution) (protocol.ExecuteResult, error) {
+			p := x.Params
+			emit := func(ev protocol.WorkerEvent) {
+				switch ev.Type {
+				case protocol.WevLabel:
+					x.Label(ev.Text)
+				case protocol.WevProgress:
+					x.Progress(*ev.Done, ev.Total)
+				case protocol.WevOutput:
+					x.Output(ev.Stream, *ev.Line)
+				case protocol.WevDiagnostic:
+					x.Diagnostic(*ev.Diagnostic)
+				}
+			}
+			logExec(o, p.Action)
+			var spec struct {
+				Op    string `json:"op"`
+				Lines string `json:"lines"`
+			}
+			_ = json.Unmarshal(p.Spec, &spec)
+			res := protocol.ExecuteResult{Status: "succeeded"}
+			if n, ok := strings.CutPrefix(spec.Op, "lease:"); ok { // op "lease:<bytes>"
+				spec.Op, spec.Lines = "lease", n
+			}
+			switch spec.Op {
+			case "crash":
+				if !o.InProcess {
+					fmt.Fprintln(os.Stderr, "toy worker: crashing on purpose")
+					os.Exit(3)
+				}
+				crashOnce.Do(func() { close(crashed) })
+				<-ctx.Done()
+				return res, ctx.Err()
+			case "test":
+				dir := p.Outputs[0].Path
+				if err := os.MkdirAll(dir, 0o755); err != nil {
+					return res, err
+				}
+				// A "flaky <name>" line fails while the file JK_TOY_FLAKY names exists, and passes
+				// otherwise: an outcome no key holds.
+				lines := spec.Lines
+				if f := os.Getenv("JK_TOY_FLAKY"); f != "" {
+					word := "pass "
+					if _, err := os.Stat(f); err == nil {
+						word = "fail "
+					}
+					lines = strings.ReplaceAll(lines, "flaky ", word)
+				}
+				// A settled container's lines are left out, and said so (ExecuteResult.leftOut).
+				if len(p.Settled) > 0 {
+					var kept []string
+					for _, l := range strings.Split(lines, "\n") {
+						_, name, _ := strings.Cut(l, " ")
+						c, _, ok := strings.Cut(name, "/")
+						if ok && slices.Contains(p.Settled, c) {
+							if !slices.Contains(res.LeftOut, c) {
+								res.LeftOut = append(res.LeftOut, c)
+							}
+							continue
+						}
+						kept = append(kept, l)
+					}
+					lines = strings.Join(kept, "\n")
+				}
+				if err := os.WriteFile(filepath.Join(dir, "report.txt"), []byte(lines+"\n"), 0o644); err != nil {
+					return res, err
+				}
+				if strings.Contains(lines, "fail ") {
+					res.Status = "failed"
+				}
+			case "hold":
+				for {
+					if _, err := os.Stat(os.Getenv("JK_TOY_HOLD")); err == nil || ctx.Err() != nil {
+						break
+					}
+					time.Sleep(10 * time.Millisecond)
+				}
+				if err := compile(p, hello, "mem", emit, &res); err != nil {
+					return res, err
+				}
+			case "lease":
+				// Op "lease:<bytes>" asks for that many bytes more (worker/lease), labels the answer,
+				// and with the grant held waits for the file JK_TOY_HOLD names, so a test can look at
+				// the ledger.
+				n, _ := strconv.ParseInt(spec.Lines, 10, 64)
+				r, err := x.Lease(n, "a toy asked")
+				if err != nil {
+					return res, err
+				}
+				x.Label(fmt.Sprintf("lease granted=%v refused=%q", r.Granted, r.Refused))
+				for r.Granted {
+					if _, err := os.Stat(os.Getenv("JK_TOY_HOLD")); err == nil || ctx.Err() != nil {
+						break
+					}
+					time.Sleep(10 * time.Millisecond)
+				}
+				if err := compile(p, hello, "compile", emit, &res); err != nil {
+					return res, err
+				}
+			case "sleep":
+				x.Label("sleeping")
+				<-ctx.Done()
+				res.Status = "cancelled"
+			default:
+				if err := compile(p, hello, spec.Op, emit, &res); err != nil {
+					return res, err
+				}
+			}
+			if why := os.Getenv("JK_TOY_UNCACHEABLE"); why != "" && res.Status == "succeeded" {
+				res.Uncacheable = why
+			}
+			return res, nil
+		},
+	})
+}
+
+func logExec(o Options, action string) {
+	if o.Log == "" {
+		return
+	}
+	f, err := os.OpenFile(o.Log, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	fmt.Fprintf(f, "%s %s\n", o.Pack, action)
+}
+
+func compile(p protocol.ExecuteParams, hello protocol.WorkerHelloParams, op string, emit func(protocol.WorkerEvent), res *protocol.ExecuteResult) error {
+	var sources, deps []protocol.MaterialInput
+	var hint strings.Builder
+	for _, in := range p.Inputs {
+		switch in.Role {
+		case "source":
+			sources = append(sources, in)
+		case "dep":
+			deps = append(deps, in)
+		case "dep-state":
+			b, _ := os.ReadFile(filepath.Join(in.Path, "runs"))
+			fmt.Fprintf(&hint, "%s %s runs=%s\n", in.Name, filepath.Base(in.Path), strings.TrimSpace(string(b)))
+		}
+	}
+	if p.StateDir != "" {
+		f := filepath.Join(p.StateDir, "runs")
+		b, _ := os.ReadFile(f)
+		n, _ := strconv.Atoi(strings.TrimSpace(string(b)))
+		if err := os.WriteFile(f, []byte(strconv.Itoa(n+1)), 0o644); err != nil {
+			return err
+		}
+	}
+	sort.Slice(sources, func(i, j int) bool { return sources[i].Path < sources[j].Path })
+	emit(protocol.WorkerEvent{Type: protocol.WevLabel, Text: fmt.Sprintf("compiling %d files", len(sources))})
+	var all, api strings.Builder
+	failed := false
+	for i, s := range sources {
+		b, err := os.ReadFile(s.Path)
+		if err != nil {
+			return err
+		}
+		for n, line := range strings.Split(strings.TrimRight(string(b), "\n"), "\n") {
+			all.WriteString(line + "\n")
+			if strings.HasPrefix(line, "pub ") {
+				api.WriteString(line + "\n")
+			}
+			loc := &protocol.Location{File: s.Path, Line: n + 1}
+			if strings.Contains(line, "error") {
+				failed = true
+				emit(protocol.WorkerEvent{Type: protocol.WevDiagnostic, Diagnostic: &protocol.Diagnostic{Severity: protocol.SeverityError, Message: "toy error: " + line, Location: loc}})
+			} else if strings.Contains(line, "warn") {
+				emit(protocol.WorkerEvent{Type: protocol.WevDiagnostic, Diagnostic: &protocol.Diagnostic{Severity: protocol.SeverityWarning, Message: "toy warning: " + line, Location: loc}})
+			}
+		}
+		done := int64(i + 1)
+		emit(protocol.WorkerEvent{Type: protocol.WevProgress, Done: &done, Total: int64(len(sources))})
+	}
+	for _, d := range deps {
+		b, err := os.ReadFile(filepath.Join(d.Path, "all.txt"))
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(&all, "dep %d bytes\n", len(b))
+	}
+	if op == "jobenv" {
+		var names []string
+		for k := range p.JobEnv {
+			if strings.HasPrefix(k, "TOY_") {
+				names = append(names, k)
+			}
+		}
+		sort.Strings(names)
+		for _, k := range names {
+			fmt.Fprintf(&all, "jobenv %s=%s\n", k, p.JobEnv[k])
+		}
+	}
+	if op == "mem" {
+		fmt.Fprintf(&all, "budget env=%s mib=%s hello=%d\n", os.Getenv(protocol.MemoryBudgetEnv), os.Getenv("JK_TOY_MIB"), hello.MemoryBudgetBytes)
+	}
+	line := "compiled"
+	emit(protocol.WorkerEvent{Type: protocol.WevOutput, Stream: "stdout", Line: &line})
+	if failed {
+		res.Status = "failed"
+		one := 1
+		res.ExitCode = &one
+		return nil
+	}
+	outs := map[string]string{}
+	for _, o := range p.Outputs {
+		outs[o.Name] = o.Path
+	}
+	if err := os.MkdirAll(outs["out"], 0o755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(outs["out"], "all.txt"), []byte(all.String()), 0o644); err != nil {
+		return err
+	}
+	if err := os.WriteFile(outs["api"], []byte(api.String()), 0o644); err != nil {
+		return err
+	}
+	if hint.Len() > 0 {
+		if err := os.WriteFile(filepath.Join(outs["out"], "hint.txt"), []byte(hint.String()), 0o644); err != nil {
+			return err
+		}
+	}
+	zero := 0
+	res.ExitCode = &zero
+	return nil
+}
+
+// lint is the lint role: JK_TOY_LINT's lines, warnings to stdout and errors to stderr, then the
+// pack directory it was given; exit 1 when a line is an error.
+func lint() error {
+	failed := false
+	for _, l := range strings.Split(os.Getenv("JK_TOY_LINT"), "\n") {
+		if strings.HasPrefix(l, "err ") {
+			fmt.Fprintln(os.Stderr, l)
+			failed = true
+		} else {
+			fmt.Println(l)
+		}
+	}
+	fmt.Println("pack " + os.Getenv("JK_TOY_PACKDIR"))
+	if failed {
+		os.Exit(1)
+	}
+	return nil
+}
+
+// count is the count role: the number in $JK_TOY_STATE/n plus one, written back and to
+// $JK_TOY_OUT.
+func count() error {
+	st := filepath.Join(os.Getenv("JK_TOY_STATE"), "n")
+	n := 0
+	if b, err := os.ReadFile(st); err == nil {
+		n, _ = strconv.Atoi(strings.TrimSpace(string(b)))
+	}
+	n++
+	if err := os.WriteFile(st, []byte(strconv.Itoa(n)), 0o644); err != nil {
+		return err
+	}
+	return os.WriteFile(os.Getenv("JK_TOY_OUT"), []byte(strconv.Itoa(n)+"\n"), 0o644)
+}
+
+// showEnv is the env role: each of $JK_TOY_SHOW's names as it sees it, to $JK_TOY_OUT.
+func showEnv() error {
+	var b strings.Builder
+	for _, n := range strings.Split(os.Getenv("JK_TOY_SHOW"), ",") {
+		if v, ok := os.LookupEnv(n); ok {
+			fmt.Fprintf(&b, "%s=%s\n", n, v)
+		} else {
+			fmt.Fprintf(&b, "%s unset\n", n)
+		}
+	}
+	return os.WriteFile(os.Getenv("JK_TOY_OUT"), []byte(b.String()), 0o644)
+}
+
+// execCopy is the exec role: copy <classes dir>/all.txt to <pkg file>, adding the budget line.
+func execCopy(args []string) error {
+	var in, out string
+	for _, a := range args {
+		if strings.HasPrefix(a, "-test.") || strings.HasPrefix(a, "-toy.") {
+			continue
+		}
+		if in == "" {
+			in = a
+		} else {
+			out = a
+		}
+	}
+	if in == "" || out == "" {
+		return fmt.Errorf("exec: want <classes> <pkg>, got %q", args)
+	}
+	b, err := os.ReadFile(filepath.Join(in, "all.txt"))
+	if err != nil {
+		return err
+	}
+	fmt.Println("packaging", len(b), "bytes")
+	b = append(b, fmt.Sprintf("budget env=%s mib=%s\n", os.Getenv(protocol.MemoryBudgetEnv), os.Getenv("JK_TOY_PKG_MIB"))...)
+	if o := os.Getenv("JK_TOY_LOG"); o != "" {
+		logExec(Options{Pack: env("JK_TOY_PACK", "toy"), Log: o}, "exec "+filepath.Base(out))
+	}
+	return os.WriteFile(out, b, 0o644)
+}

@@ -1,0 +1,254 @@
+// SPDX-License-Identifier: Apache-2.0
+package cc.jumpkick.micronaut;
+
+import cc.jumpkick.host.Classpaths;
+import cc.jumpkick.host.DeterministicProperties;
+import cc.jumpkick.host.PathUtil;
+import cc.jumpkick.host.Processes;
+import cc.jumpkick.host.ToolJars;
+import cc.jumpkick.plugin.Plugin;
+import cc.jumpkick.plugin.PluginConfig;
+import cc.jumpkick.plugin.PluginManifest;
+import cc.jumpkick.plugin.ProtocolWriter;
+import cc.jumpkick.plugin.build.BuildContext;
+import cc.jumpkick.plugin.build.BuildExtension;
+import cc.jumpkick.plugin.build.BuildPluginHarness;
+import cc.jumpkick.plugin.build.In;
+import cc.jumpkick.plugin.build.TaskExec;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Properties;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * Micronaut build plugin: optional {@code micronaut-aot} step. Packaging stays
+ * declarative ({@code [application] assembly = true}); AOT outputs contribute classes/resources
+ * that the engine merges into package-jar / assembly.
+ */
+public final class MicronautPlugin implements Plugin, BuildExtension {
+
+    static final String AOT_STEP = "micronaut-aot";
+    static final String RUNTIME_JIT = "jit";
+    static final String RUNTIME_NATIVE = "native";
+    static final String DEFAULT_AOT_CONFIG = "aot.properties";
+    private static final String AOT_TOOLS = "micronaut-aot-cli";
+    private static final String AOT_MAIN = "io.micronaut.aot.cli.Main";
+
+    @Override
+    public PluginManifest manifest() {
+        return new PluginManifest("jk-micronaut", "##JKMN:");
+    }
+
+    @Override
+    public int run(List<String> args, ProtocolWriter out) throws Exception {
+        return BuildPluginHarness.run(this, args, out);
+    }
+
+    @Override
+    public void build(BuildContext ctx) {
+        PluginConfig cfg = ctx.config();
+        // Explicit aot=true, or auto when [native] is declared (mirror spring-boot).
+        if (cfg.bool("aot").orElse(ctx.project().nativeDeclared())) {
+            // The properties file is read by the step body, so it belongs in the action key —
+            // In.config() only covers the [micronaut] table. Declared whether or not it exists:
+            // an absent declared file fingerprints distinctly, so creating one re-runs.
+            ctx.named(AOT_STEP)
+                    .inputs(In.classes(), In.runtimeClasspath(), In.config(), In.projectFiles(configSpec(cfg)))
+                    .outputs("generated")
+                    .contributesClasses("generated/classes")
+                    .contributesResources("generated/resources")
+                    .run(MicronautPlugin::runAot);
+        }
+    }
+
+    private static void runAot(TaskExec exec) throws Exception {
+        Path classes = exec.classesDir();
+        if (!Files.isDirectory(classes)) {
+            throw new IOException("no classes to optimize at " + classes);
+        }
+
+        // Unset follows the project: a [native] build wants native-oriented AOT, and getting JIT
+        // optimizers into an image is what  is about. An explicit value always wins.
+        Optional<String> declared = exec.config().stringOpt("aot-runtime").filter(s -> !s.isBlank());
+        String runtime = declared.map(s -> s.trim().toLowerCase(Locale.ROOT))
+                .orElse(exec.project().nativeDeclared() ? RUNTIME_NATIVE : RUNTIME_JIT);
+        if (!runtime.equals(RUNTIME_JIT) && !runtime.equals(RUNTIME_NATIVE)) {
+            throw new IOException("[micronaut] aot-runtime must be \"jit\" or \"native\" (got `" + runtime + "`)");
+        }
+        if (declared.isPresent()
+                && runtime.equals(RUNTIME_JIT)
+                && exec.project().nativeDeclared()) {
+            exec.label("note: aot-runtime = jit with [native]; remove it to get native optimizers");
+        }
+
+        String pkg = exec.config()
+                .stringOpt("aot-package")
+                .filter(s -> !s.isBlank())
+                .orElse(exec.project().group() + ".aot.generated");
+
+        Path generated = exec.outputDir("generated");
+        Path configFile = writeEffectiveConfig(exec, generated, runtime);
+
+        // Tool CP: AOT cli closure (api + cli + std-optimizers via transitive step-dep).
+        Path tools = exec.requireExtra(AOT_TOOLS);
+        List<Path> toolCp = new ArrayList<>();
+        if (Files.isDirectory(tools)) {
+            toolCp.addAll(ToolJars.classpath(tools));
+        } else if (Files.isRegularFile(tools)) {
+            toolCp.add(tools);
+        } else {
+            throw new IOException("step-dependency `" + AOT_TOOLS + "` missing at " + tools);
+        }
+
+        // Optimizer argument classpath: AOT modules + app classes + runtime jars (Maven parity).
+        List<Path> optimizerCp = new ArrayList<>(toolCp);
+        optimizerCp.add(classes);
+        optimizerCp.addAll(exec.runtimeClasspath());
+
+        String cpArg = joinCp(optimizerCp);
+        exec.label("Micronaut AOT (" + runtime + ", " + pkg + ")");
+
+        TaskExec.ToolRun.Result run = exec.java()
+                .classpath(toolCp)
+                .mainClass(AOT_MAIN)
+                .arg("--classpath=" + cpArg)
+                .arg("--package=" + pkg)
+                .arg("--runtime=" + runtime)
+                .arg("--config=" + configFile.toAbsolutePath())
+                .arg("--output=" + generated.toAbsolutePath())
+                .cwd(exec.moduleDir())
+                .run();
+        if (run.exit() != 0) {
+            throw new IOException("Micronaut AOT failed (exit " + run.exit() + "):\n" + tail(run.output()));
+        }
+
+        Path genClasses = generated.resolve("classes");
+        if (!Files.isDirectory(genClasses)) {
+            // Some AOT versions nest under generated/classes; also accept generated/generated/classes.
+            Path nested = generated.resolve("generated").resolve("classes");
+            if (Files.isDirectory(nested)) {
+                // Normalize layout to contributed path generated/classes.
+                Files.createDirectories(genClasses.getParent());
+                copyTree(nested, genClasses);
+            } else {
+                throw new IOException("Micronaut AOT reported success but produced no classes under " + generated);
+            }
+        }
+    }
+
+    /**
+     * Effective aot.properties: the user's file when present ({@code aot-config} or
+     * {@code aot.properties}), else the defaults for {@code runtime}.
+     */
+    private static Path writeEffectiveConfig(TaskExec exec, Path generated, String runtime) throws IOException {
+        Properties props = new Properties();
+        Path user = userConfigFile(
+                exec.moduleDir(), exec.config().stringOpt("aot-config").orElse(""));
+        if (user != null) {
+            try (var in = Files.newInputStream(user)) {
+                props.load(in);
+            }
+        } else {
+            defaultsFor(runtime).forEach(props::setProperty);
+        }
+        Path effective = generated.resolve("effective-aot.properties");
+        Files.createDirectories(effective.getParent());
+        Files.writeString(effective, renderProperties(props));
+        return effective;
+    }
+
+    /**
+     * Default optimizers for a runtime.
+     *
+     * <p>The two sets differ where an optimizer resolves state at build time. Under {@code jit}
+     * that is the point: caching the environment and precomputing properties is free startup.
+     * Under {@code native} it puts the resolved objects — {@code Inet4Address} among them — into
+     * the image heap, and {@code native-image} refuses to build against types initialized at run
+     * time. Service loading splits the same way: the JIT optimizer is the wrong one for a closed
+     * world.
+     *
+     * <p>Source translation ({@code logback.xml}, YAML) helps both, and helps native twice over
+     * by removing a by-name instantiation path nothing can otherwise.
+     */
+    static Map<String, String> defaultsFor(String runtime) {
+        Map<String, String> props = new LinkedHashMap<>();
+        props.put("logback.xml.to.java.enabled", "true");
+        props.put("yaml.to.java.config.enabled", "true");
+        props.put("scan.reactive.types.enabled", "true");
+        boolean nativeRuntime = RUNTIME_NATIVE.equals(runtime);
+        props.put("serviceloading.jit.enabled", String.valueOf(!nativeRuntime));
+        props.put("serviceloading.native.enabled", String.valueOf(nativeRuntime));
+        props.put("cached.environment.enabled", String.valueOf(!nativeRuntime));
+        props.put("deduce.environment.enabled", String.valueOf(!nativeRuntime));
+        props.put("precompute.environment.properties.enabled", String.valueOf(!nativeRuntime));
+        return props;
+    }
+
+    /** {@link DeterministicProperties} rendering (sorted, load-safe, no date line) under the jk banner. */
+    static String renderProperties(Properties props) {
+        Map<String, String> entries = new LinkedHashMap<>();
+        for (String key : props.stringPropertyNames()) entries.put(key, props.getProperty(key));
+        return "# Effective Micronaut AOT configuration (jk)\n" + DeterministicProperties.render(entries);
+    }
+
+    /**
+     * The module-relative properties file this build reads: {@code aot-config} when set, else the
+     * conventional {@code aot.properties}. One spelling for the declared input and the step body,
+     * so the action key covers the file the body actually opens.
+     */
+    static String configSpec(PluginConfig cfg) {
+        return cfg.stringOpt("aot-config")
+                .map(String::trim)
+                .filter(s -> !s.isEmpty())
+                .orElse(DEFAULT_AOT_CONFIG);
+    }
+
+    /**
+     * The user's AOT properties file, or {@code null} to use jk's defaults.
+     *
+     * <p>An <em>unset</em> {@code aot-config} falls back: {@code aot.properties} if it happens to
+     * be there, else defaults. An <em>explicitly set</em> one does not — a typo'd path would
+     * otherwise produce a green build that silently optimized with jk's defaults instead of the
+     * configuration the user wrote, and nothing in the output would say so.
+     */
+    static @Nullable Path userConfigFile(Path moduleDir, @Nullable String configured) throws IOException {
+        String spec = configured == null ? "" : configured.trim();
+        if (spec.isEmpty()) {
+            Path conventional = moduleDir.resolve(DEFAULT_AOT_CONFIG);
+            return Files.isRegularFile(conventional) ? conventional : null;
+        }
+        Path named = moduleDir.resolve(spec);
+        if (!Files.isRegularFile(named)) {
+            throw new IOException("[micronaut] aot-config = \"" + spec + "\": no file at "
+                    + named.toAbsolutePath().normalize() + "; fix the path or remove the key");
+        }
+        return named;
+    }
+
+    static String joinCp(List<Path> paths) throws IOException {
+        for (Path p : paths) {
+            // A missing entry silently shortening the classpath is how you get an AOT run that
+            // "succeeds" with half its optimizers unavailable. That check is Micronaut's policy,
+            // not the joiner's — Classpaths.join stays total, and this decides what to reject.
+            if (!Files.exists(p)) {
+                throw new IOException("Micronaut AOT classpath entry does not exist: " + p.toAbsolutePath());
+            }
+        }
+        return Classpaths.join(paths);
+    }
+
+    private static void copyTree(Path from, Path to) throws IOException {
+        PathUtil.copyTree(from, to);
+    }
+
+    private static String tail(String output) {
+        return output == null || output.isBlank() ? "(no output)" : Processes.lastLines(output, 40);
+    }
+}

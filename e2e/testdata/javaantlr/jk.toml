@@ -1,0 +1,16 @@
+name = "calc"
+version = "1.0.0"
+
+[java]
+group = "com.example.calc"
+version = 25
+
+[java.dependencies]
+antlr4-runtime = { group = "org.antlr", version = "4.13.2" }
+
+[java.application]
+main = "calc.Main"
+
+# jk's ANTLR plugin: every grammar under src/main/antlr4, a package per directory.
+[java.antlr]
+visitor = true

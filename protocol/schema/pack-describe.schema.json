@@ -1,0 +1,983 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://jumpkick.build/protocol/pack-describe.schema.json",
+  "title": "Pack contract: descriptor and lifecycle",
+  "description": "jkd starts a pack host on first use (over stdio) and calls pack/describe first; the descriptor says what the pack reads, recognises, provides and can be asked. pack/event streams progress of a long request that passed a token. pack/shutdown ends the host.",
+  "$defs": {
+    "VerbAlias": {
+      "description": "One of a pack's names for a client verb.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "The pack's word, run as the verb."
+        },
+        "verb": {
+          "type": "string",
+          "description": "The client verb it runs."
+        }
+      },
+      "required": ["name", "verb"],
+      "additionalProperties": false
+    },
+    "DescribeParams": {
+      "description": "pack/describe (jkd → pack, request, first on the pipe).",
+      "type": "object",
+      "properties": {
+        "contract": {
+          "type": "string",
+          "pattern": "^pack/[1-9][0-9]*$",
+          "description": "The contract version jkd speaks (pack/1)."
+        },
+        "jkdVersion": {
+          "type": "string",
+          "minLength": 1
+        },
+        "workspaceRoot": {
+          "type": "string"
+        },
+        "memoryBudgetBytes": {
+          "$ref": "common.schema.json#/$defs/Bytes",
+          "description": "What jkd admitted the host against; the host keeps within it."
+        },
+        "offline": {
+          "type": "boolean"
+        },
+        "platform": {
+          "$ref": "common.schema.json#/$defs/Platform"
+        },
+        "cache": {
+          "$ref": "#/$defs/PackCache",
+          "description": "What jkd offers every pack of its caches."
+        },
+        "fetch": {
+          "type": "boolean",
+          "description": "jkd answers fetch/get on this connection: a resolving pack asks jkd for what it reads, under jkd's credentials, proxies and offline setting."
+        }
+      },
+      "required": [
+        "jkdVersion",
+        "memoryBudgetBytes",
+        "offline",
+        "platform"
+      ],
+      "additionalProperties": false
+    },
+    "PackCache": {
+      "description": "The same for every pack, hosted in jkd or not: a directory of its own and jkd's CAS.",
+      "type": "object",
+      "properties": {
+        "dir": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The pack's own persistent directory (<home>/cache/packs/<pack>), created."
+        },
+        "cas": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The root of jkd's content-addressed store, for a helper that adds blobs to it (a build tool's cache hook)."
+        }
+      },
+      "required": [
+        "dir"
+      ],
+      "additionalProperties": false
+    },
+    "Descriptor": {
+      "type": "object",
+      "properties": {
+        "contract": {
+          "type": "string",
+          "pattern": "^pack/[1-9][0-9]*$",
+          "description": "The contract version the host speaks; omitted, pack/1."
+        },
+        "pack": {
+          "$ref": "common.schema.json#/$defs/PackName"
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "depth": {
+          "type": "string",
+          "enum": [
+            "own",
+            "intercept",
+            "delegate",
+            "observe"
+          ],
+          "description": "What the pack's actions may do. own: jkd lays everything out, outputs only under its output directory. intercept: the native tool stays the truth and jk hooks its cache and steps; outputs may lie in the source tree. delegate: the ecosystem tool does the work in the tree it insists on (an installer's node_modules); as intercept. observe: jk runs the tool and records results; every output but a report is store digest."
+        },
+        "manifest": {
+          "$ref": "#/$defs/ManifestUse"
+        },
+        "nativeFiles": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/NativeFile"
+          }
+        },
+        "toolchains": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ToolchainKindDecl"
+          }
+        },
+        "packageSystems": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*$"
+          },
+          "description": "Deprecated (read by nothing; leaves the contract at pack/2).",
+          "deprecated": true
+        },
+        "resolution": {
+          "type": "string",
+          "enum": [
+            "own",
+            "lock-adapter",
+            "none"
+          ],
+          "description": "own: deps/resolve solves and writes jk's lock. lock-adapter: the native lock stays the truth, deps/resolve reads it. none: the language has no packages here."
+        },
+        "planEnv": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(\\*|[A-Za-z_][A-Za-z0-9_]*\\*?)$"
+          },
+          "description": "The job environment variables plan/actions receives in env: exact names, NAME* for a prefix, * for all."
+        },
+        "planCache": {
+          "$ref": "#/$defs/PlanCacheDecl"
+        },
+        "stepKinds": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/StepKindDecl"
+          }
+        },
+        "workers": {
+          "type": "array",
+          "items": {
+            "$ref": "worker.schema.json#/$defs/WorkerLaunch"
+          }
+        },
+        "methods": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The optional pack methods it serves (toolchain/inspect, deps/resolve, graph/extract, refactor/verify, test/collect, …). pack/describe, member/read, plan/actions and pack/shutdown are always served."
+        },
+        "verbAliases": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/VerbAlias"
+          },
+          "description": "The pack's own names for client verbs (the Java pack's javadoc for docs); jk reads them from the describe file."
+        },
+        "graph": {
+          "$ref": "#/$defs/GraphSupport"
+        }
+      },
+      "required": [
+        "pack",
+        "version",
+        "depth",
+        "manifest",
+        "resolution"
+      ],
+      "additionalProperties": false
+    },
+    "ManifestUse": {
+      "description": "What jkd reads of the pack's jk.toml table. The table is named for the pack ([java], [go]), as are its subtrees under core tables ([workspace.java], [profiles.ci.java]); jkd hands them to the pack in member/read and the pack judges their contents. A member is the pack's when its jk.toml writes the pack's table, holds a native file of role truth or marker, or says pack = \"<id>\".",
+      "type": "object",
+      "properties": {
+        "toolchain": {
+          "$ref": "common.schema.json#/$defs/ToolchainKind",
+          "description": "The toolchain kind [<pack>] version requests; absent when the table holds no toolchain request. A member that writes none inherits the workspace root's."
+        },
+        "keys": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Keys of the pack's table, for suggestions only: a misplaced top-level name that is one of them is refused with \"did you mean [<pack>.<name>]?\". They claim nothing."
+        }
+      },
+      "additionalProperties": false
+    },
+    "NativeFile": {
+      "type": "object",
+      "properties": {
+        "pattern": {
+          "type": "string",
+          "minLength": 1,
+          "description": "A file name or glob relative to a member (go.mod, package.json, pom.xml, *.csproj)."
+        },
+        "role": {
+          "type": "string",
+          "enum": [
+            "truth",
+            "lock",
+            "import",
+            "marker",
+            "workspace"
+          ],
+          "description": "truth: the native manifest is authoritative (intercept). lock: a native lock file. import: jk import can translate it. marker: its presence makes a directory a member of this pack. workspace: a native workspace file that lists modules (go.work, a package.json with workspaces); it does not by itself make its directory a member, and the pack reads it when that directory is one."
+        }
+      },
+      "required": [
+        "pattern",
+        "role"
+      ],
+      "additionalProperties": false
+    },
+    "ToolchainKindDecl": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "common.schema.json#/$defs/ToolchainKind"
+        },
+        "label": {
+          "type": "string"
+        },
+        "download": {
+          "type": "boolean",
+          "description": "toolchain/select can name a download for this kind."
+        },
+        "softPin": {
+          "type": "boolean",
+          "description": "Deprecated (read by nothing: a lock pin's exact says whether it binds; leaves the contract at pack/2).",
+          "deprecated": true
+        },
+        "level": {
+          "$ref": "#/$defs/ToolchainLevel"
+        },
+        "identity": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The template of an install's identity: {vendor}, {version}, {os}, {arch}. Default {vendor}-{version}, or {version} when the install has no vendor."
+        },
+        "channels": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Request words that name a catalog channel (lts), not a vendor. latest is always one."
+        },
+        "vendors": {
+          "$ref": "#/$defs/ToolchainVendors"
+        },
+        "discover": {
+          "$ref": "#/$defs/ToolchainDiscovery"
+        },
+        "inspect": {
+          "$ref": "#/$defs/ToolchainInspection"
+        },
+        "activate": {
+          "$ref": "#/$defs/ToolchainActivation"
+        },
+        "catalog": {
+          "$ref": "#/$defs/ToolchainCatalog"
+        }
+      },
+      "description": "A toolchain kind the pack provides, described completely as data: jkd's toolchain service discovers, inspects, selects, downloads, pins and activates the kind from this alone. Paths below a home use '/' and may contain {exe} (.exe on Windows, nothing elsewhere); directory patterns may start with ~ and contain $VAR / ${VAR}.",
+      "required": [
+        "kind"
+      ],
+      "additionalProperties": false
+    },
+    "HomePath": {
+      "description": "A '/'-separated path below a home: relative, no backslash or ':', no '..' segment. May contain {exe}.",
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[^/\\\\:][^\\\\:]*$"
+    },
+    "ToolchainLevel": {
+      "description": "How a soft request for a version line is met by other lines.",
+      "type": "object",
+      "properties": {
+        "components": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "How many leading version numbers name a level: 1 for 25 of 25.0.4.1, 2 for 1.27 of 1.27.3. Default 1."
+        },
+        "compat": {
+          "type": "string",
+          "enum": [
+            "floor",
+            "same"
+          ],
+          "description": "floor (the default): any level at or above the requested one may serve; same: only the requested level."
+        }
+      },
+      "additionalProperties": false
+    },
+    "ToolchainVendors": {
+      "description": "Vendor normalisation and ranking.",
+      "type": "object",
+      "properties": {
+        "aliases": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "A reported spelling (matched case-insensitively) → the vendor id."
+        },
+        "preferred": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Vendors ranked when a request names none, earlier first."
+        }
+      },
+      "additionalProperties": false
+    },
+    "ToolchainDiscovery": {
+      "description": "Where installs of the kind may already be on a machine. jkd expands it; toolchain/discover's answer, when the pack serves it, is added.",
+      "type": "object",
+      "properties": {
+        "env": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Variables whose value is a home (JAVA_HOME, GOROOT)."
+        },
+        "dirs": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Glob patterns of homes (~/.jdks/*, /usr/local/go)."
+        },
+        "onPath": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PathProbe"
+          },
+          "description": "Executables whose location on PATH identifies a home."
+        },
+        "homeSubdirs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/HomePath"
+          },
+          "description": "Tried below a candidate that is not itself a home (Contents/Home)."
+        }
+      },
+      "additionalProperties": false
+    },
+    "PathProbe": {
+      "description": "An executable on PATH and how far its home is above it.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "up": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Levels above the directory holding the resolved executable: 1 (the default) for <home>/bin/x, 0 for <home>/x."
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "additionalProperties": false
+    },
+    "ToolchainInspection": {
+      "description": "How to tell that a directory is a home of the kind and what it holds. The version file is read when declared; the probe runs only when no version file answered.",
+      "type": "object",
+      "properties": {
+        "markers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/HomePath"
+          },
+          "description": "Paths that must all exist below the home."
+        },
+        "versionFile": {
+          "$ref": "#/$defs/ToolchainVersionFile"
+        },
+        "probe": {
+          "$ref": "#/$defs/ToolchainProbe"
+        },
+        "features": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ToolchainFeature"
+          },
+          "description": "Pack-defined abilities, each present when its marker is."
+        }
+      },
+      "additionalProperties": false
+    },
+    "ToolchainVersionFile": {
+      "description": "A file below the home holding the version (and vendor), found by the expressions, or with json by dotted paths.",
+      "type": "object",
+      "properties": {
+        "path": {
+          "$ref": "#/$defs/HomePath"
+        },
+        "version": {
+          "type": "string",
+          "description": "A regular expression (RE2, multi-line mode); the first capture group is the version."
+        },
+        "vendor": {
+          "type": "string",
+          "description": "A regular expression whose first capture group is the vendor."
+        },
+        "json": {
+          "$ref": "#/$defs/JSONPaths"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "additionalProperties": false
+    },
+    "JSONPaths": {
+      "description": "Dotted paths into a JSON document (runtime.version), read instead of the expressions.",
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "string"
+        },
+        "vendor": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "ToolchainProbe": {
+      "description": "A command run from inside the home with only the variables named here, its output searched for the version as a version file is. It never runs anything outside the home.",
+      "type": "object",
+      "properties": {
+        "argv": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "description": "The command; argv[0] is a path below the home. {home} in the arguments is the home."
+        },
+        "stream": {
+          "type": "string",
+          "enum": [
+            "stdout",
+            "stderr",
+            "combined"
+          ],
+          "description": "Which output is searched; default combined."
+        },
+        "env": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Variables set for the probe ({home} is the home); nothing else is inherited."
+        },
+        "timeoutMs": {
+          "$ref": "common.schema.json#/$defs/Millis"
+        },
+        "version": {
+          "type": "string",
+          "description": "A regular expression (RE2, multi-line mode); the first capture group is the version."
+        },
+        "vendor": {
+          "type": "string",
+          "description": "A regular expression whose first capture group is the vendor."
+        },
+        "json": {
+          "$ref": "#/$defs/JSONPaths"
+        }
+      },
+      "required": [
+        "argv"
+      ],
+      "additionalProperties": false
+    },
+    "ToolchainFeature": {
+      "description": "A pack-defined ability of an install (native-image, jmods), present when its marker exists.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "marker": {
+          "$ref": "#/$defs/HomePath"
+        }
+      },
+      "required": [
+        "name",
+        "marker"
+      ],
+      "additionalProperties": false
+    },
+    "ToolchainActivation": {
+      "description": "What a toolchain contributes to a process environment.",
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/HomePath"
+          },
+          "description": "Directories below the home put in front of PATH, first wins."
+        },
+        "env": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Variables set; {home} is the home."
+        },
+        "unset": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Variables removed."
+        }
+      },
+      "additionalProperties": false
+    },
+    "ToolchainCatalog": {
+      "description": "Where builds of the kind are downloaded: entries inline, an index URL serving {\"kind\", \"entries\"} in the same entry shape, the pack itself through toolchain/catalog (fromPack: an upstream feed the pack translates into this shape), or several (inline entries first, then the URL's, then the pack's). Absent when toolchain/select names downloads.",
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string",
+          "minLength": 1
+        },
+        "ttlMs": {
+          "$ref": "common.schema.json#/$defs/Millis",
+          "description": "How long a fetched index is fresh; default 12 hours."
+        },
+        "entries": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ToolchainCatalogEntry"
+          }
+        },
+        "fromPack": {
+          "type": "boolean",
+          "description": "The pack serves the index through toolchain/catalog; jkd asks at most once per TTL and keeps the answer on disk."
+        }
+      },
+      "additionalProperties": false
+    },
+    "ToolchainCatalogEntry": {
+      "description": "One downloadable build of the kind for one platform. sha256, or a checksumUrl listing it, vouches for the archive; an entry with neither installs only when the user accepts it unverified.",
+      "type": "object",
+      "properties": {
+        "identity": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Default: the kind's identity template."
+        },
+        "vendor": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "channels": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "platform": {
+          "$ref": "common.schema.json#/$defs/Platform"
+        },
+        "features": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "url": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "checksumUrl": {
+          "$ref": "pack-toolchain.schema.json#/$defs/Download/properties/checksumUrl"
+        },
+        "signature": {
+          "$ref": "pack-toolchain.schema.json#/$defs/Signature"
+        },
+        "sizeBytes": {
+          "$ref": "common.schema.json#/$defs/Bytes"
+        },
+        "archive": {
+          "$ref": "pack-toolchain.schema.json#/$defs/Download/properties/archive"
+        },
+        "stripComponents": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "homeSubdir": {
+          "$ref": "#/$defs/HomePath"
+        },
+        "fileName": {
+          "$ref": "pack-toolchain.schema.json#/$defs/Download/properties/fileName"
+        }
+      },
+      "required": [
+        "version",
+        "platform",
+        "url",
+        "archive"
+      ],
+      "dependentRequired": {
+        "signature": [
+          "checksumUrl"
+        ]
+      },
+      "additionalProperties": false
+    },
+    "StepKindDecl": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "common.schema.json#/$defs/StepKind"
+        },
+        "label": {
+          "type": "string"
+        },
+        "stage": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "additionalProperties": false
+    },
+    "GraphSupport": {
+      "type": "object",
+      "properties": {
+        "syntactic": {
+          "type": "boolean"
+        },
+        "exact": {
+          "type": "boolean"
+        },
+        "languages": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "skipDirs": {
+          "type": "array",
+          "description": "Directory names that hold no sources of the members this pack builds: the graph does not walk them there.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "env": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(\\*|[A-Za-z_][A-Za-z0-9_]*\\*?)$"
+          },
+          "description": "The asker's environment variables graph/extract receives in env (as planEnv: exact names, NAME* for a prefix, * for all); absent: planEnv's. They are the identity of the pack's exact facts, so a pack names what changes its answer, not what merely differs between shells."
+        },
+        "refactor": {
+          "$ref": "#/$defs/RefactorRules"
+        },
+        "unextracted": {
+          "$ref": "#/$defs/UnextractedSources"
+        }
+      },
+      "additionalProperties": false
+    },
+    "UnextractedSources": {
+      "description": "Sources the pack compiles in its members that no tier of the graph reads: the graph counts each as unread, and answers about a symbol of schemes count them.",
+      "type": "object",
+      "required": ["suffixes"],
+      "properties": {
+        "suffixes": {"type": "array", "items": {"type": "string", "minLength": 1}},
+        "schemes": {"type": "array", "items": {"type": "string"}},
+        "roots": {"type": "array", "items": {"type": "string", "minLength": 1}}
+      },
+      "additionalProperties": false
+    },
+    "RefactorRules": {
+      "description": "A language's rules for jkd's refactorings, as data: jkd plans every edit from the exact facts and these.",
+      "type": "object",
+      "required": ["schemes"],
+      "properties": {
+        "schemes": {
+          "type": "array",
+          "items": {"type": "string"},
+          "description": "The symbol schemes the rules are for."
+        },
+        "identifier": {
+          "type": "string",
+          "description": "The RE2 pattern a new name must match whole."
+        },
+        "reserved": {
+          "type": "array",
+          "items": {"type": "string"},
+          "description": "Words a new name may not be."
+        },
+        "companions": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/RefactorCompanion"}
+        },
+        "fileNamedAfter": {
+          "type": "array",
+          "items": {"type": "string"},
+          "description": "Declaration kinds whose outermost declaration names its file: renaming one renames the file."
+        },
+        "entry": {
+          "type": "array",
+          "items": {"type": "string"},
+          "description": "Name patterns (* any run) of functions a runtime calls by name: a safe delete refuses them."
+        },
+        "inertAnnotations": {
+          "type": "array",
+          "items": {"type": "string"},
+          "description": "Qualified names of annotations that make no declaration reachable; any other from outside the workspace makes a safe delete refuse."
+        },
+        "comments": {
+          "type": "array",
+          "items": {"type": "string"},
+          "description": "Prefixes of the comment lines above a declaration that belong to it: a safe delete removes them with it."
+        },
+        "usesSpellName": {
+          "type": "boolean",
+          "description": "Every use of a declaration a rename must edit or could change the meaning of spells its name (a call, a reference, an override, an import): a rename compiles only the members whose files spell the old or the new name."
+        },
+        "moves": {"$ref": "#/$defs/RefactorMoves", "description": "How the language spells what moving a member between types edits; absent, jkd moves none of its members."}
+      },
+      "additionalProperties": false
+    },
+    "RefactorMoves": {
+      "description": "A language's spelling of qualified uses and imports, for moving members between types.",
+      "type": "object",
+      "required": ["separator", "static", "import"],
+      "properties": {
+        "separator": {"type": "string", "minLength": 1, "description": "Joins a qualifier and a member's name in a use."},
+        "docSeparator": {"type": "string", "description": "Joins a qualifier and a member's name in a documentation link, when the language has another."},
+        "static": {"type": "string", "minLength": 1, "description": "The modifier word that makes a member belong to its type; only such members move."},
+        "import": {"type": "string", "minLength": 1, "description": "The line importing a type, {name} its qualified name."},
+        "staticImport": {"type": "string", "description": "The line importing a type's member: {name} is the type's qualified name, the separator and the member's name."},
+        "package": {"type": "string", "description": "How the line naming a file's namespace starts: imports go after it when a file has none."},
+        "implicit": {"type": "array", "items": {"type": "string"}, "description": "The namespaces every file sees without an import."}
+      },
+      "additionalProperties": false
+    },
+    "RefactorCompanion": {
+      "description": "A sibling declaration renamed with a declaration of kind of; name with {name} for the declaration's name and {Name} for it with its first letter upper-cased.",
+      "type": "object",
+      "required": ["of", "kind", "name"],
+      "properties": {
+        "of": {"type": "string"},
+        "kind": {"type": "string"},
+        "name": {"type": "string"},
+        "parentSubkind": {"type": "string"}
+      },
+      "additionalProperties": false
+    },
+    "PackEventParams": {
+      "description": "pack/event (pack → jkd, notification): progress of the request that passed token.",
+      "type": "object",
+      "properties": {
+        "token": {
+          "type": "string",
+          "minLength": 1
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "progress",
+            "label",
+            "output",
+            "diagnostic"
+          ]
+        },
+        "done": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "total": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "text": {
+          "type": "string"
+        },
+        "diagnostic": {
+          "$ref": "common.schema.json#/$defs/Diagnostic"
+        }
+      },
+      "required": [
+        "token",
+        "type"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "progress"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "done"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "enum": [
+                  "label",
+                  "output"
+                ]
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "text"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "diagnostic"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "diagnostic"
+            ]
+          }
+        }
+      ],
+      "additionalProperties": false
+    },
+    "ShutdownParams": {
+      "description": "pack/shutdown (jkd → pack, request): finish, answer, exit.",
+      "type": "object",
+      "additionalProperties": false
+    },
+    "ShutdownResult": {
+      "type": "object",
+      "additionalProperties": false
+    },
+    "PlanCacheDecl": {
+      "description": "Lets jkd reuse this pack's member/read, deps/resolve (when it moved nothing: frozen, or a lock answer equal to the lock it was given) and plan/actions answers without the host while every input is unchanged: the request itself, the pack's identity (descriptor, version, the files of its directory), the bound toolchains, the plan environment (planEnv), the files and trees named here and the reads each answer reports. A pack that declares it promises those are all its answers depend on, and that test/collect answers from the report bytes alone. Absent: nothing is reused.",
+      "type": "object",
+      "properties": {
+        "files": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PlanPath"
+          },
+          "description": "Files whose content the answers depend on (a manifest, a lock). A file that does not exist is stamped as absent."
+        },
+        "trees": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PlanPath"
+          },
+          "description": "Directories whose listing the answers depend on: a file or directory added or removed anywhere below one makes every answer stale. Edits to a file's content do not."
+        },
+        "uncachedKinds": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/StepKind"
+          },
+          "description": "Step kinds whose key material depends on what the pack cannot name (state an earlier run left): a plan/actions answer holding one is never reused."
+        }
+      },
+      "additionalProperties": false
+    },
+    "PlanPath": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Relative, with '/'."
+        },
+        "base": {
+          "enum": [
+            "member",
+            "workspace",
+            "home"
+          ],
+          "description": "What path is relative to: each planned member's directory (default), the workspace root, or the jk home the host runs with (JK_HOME)."
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "additionalProperties": false
+    },
+    "PlanReads": {
+      "description": "What a planning answer read besides its request and the descriptor's planCache inputs.",
+      "type": "object",
+      "properties": {
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Absolute paths of files read; a path that does not exist is stamped as absent."
+        },
+        "trees": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Absolute directories whose listing the answer depends on, with every directory below them."
+        },
+        "listings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Absolute directories whose own entries (names, not contents, not the directories below) the answer depends on: where a file it read sits, a PATH directory a program was looked up in. One that does not exist is stamped as absent."
+        },
+        "uncacheable": {
+          "type": "string",
+          "description": "Why this answer must not be reused (it read the network, the clock, a file it cannot name)."
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

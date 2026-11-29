@@ -1,0 +1,250 @@
+// SPDX-License-Identifier: Apache-2.0
+package cc.jumpkick.pack;
+
+import cc.jumpkick.config.SessionContext;
+import cc.jumpkick.credential.RepoCredential;
+import cc.jumpkick.host.AtomicWrites;
+import cc.jumpkick.host.Hashing;
+import cc.jumpkick.host.time.Clock;
+import cc.jumpkick.http.CentralMirror;
+import cc.jumpkick.http.OfflineException;
+import cc.jumpkick.model.RepositorySpec;
+import cc.jumpkick.repo.MavenMetadataCache;
+import cc.jumpkick.repo.RepoTransport;
+import java.io.ByteArrayInputStream;
+import java.io.FilterInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.URI;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * A repository's requests sent through jkd (the pack contract's {@code fetch/get}): jkd adds the
+ * login it holds for the repository's id ({@code realm}) or its host, uses its proxies, and
+ * writes the body to a file under the pack's cache directory, which this reads and removes. So the
+ * solve reaches a private repository while the pack never handles a secret. A URL that is not
+ * {@code http(s)} ({@code file:}, an object store) stays on jk's own transport.
+ */
+final class JkdFetch implements RepoTransport {
+
+    /** Sends one fetch/get; the host's {@link Rpc#call}. */
+    interface Caller {
+        Map<String, Object> fetch(String url, @Nullable String realm) throws IOException, InterruptedException;
+
+        /** A GET, or a POST of the file at {@code bodyPath} (a query API's), as jkd sends it. */
+        default Map<String, Object> fetch(
+                String url,
+                @Nullable String realm,
+                String method,
+                @Nullable String bodyPath,
+                @Nullable String contentType)
+                throws IOException, InterruptedException {
+            if (method.equals("GET") && bodyPath == null) return fetch(url, realm);
+            throw new IOException("this fetch/get sends GET only, not " + method + " " + url);
+        }
+    }
+
+    private final Caller jkd;
+    private final String realm;
+    private final RepoTransport own;
+    /** jk's version-list cache ({@code <store>/metadata}, as {@link MavenMetadataCache}), or null. */
+    private final @Nullable Path metadata;
+    /** jk's Maven Central failover window ({@link CentralMirror#standard()}). */
+    private final CentralMirror mirror;
+
+    JkdFetch(Caller jkd, String realm, RepoTransport own) {
+        this(jkd, realm, own, null);
+    }
+
+    /**
+     * Over {@code metadata}, jk's version-list cache: a repository's {@code maven-metadata.xml}
+     * is answered from it for a day ({@link MavenMetadataCache#DEFAULT_TTL}) without a request,
+     * and from a stale copy when the repository refuses or cannot be reached (Maven Central's
+     * HTTP 429), as jk's engine answers it; a loopback repository's never is.
+     */
+    JkdFetch(Caller jkd, String realm, RepoTransport own, @Nullable Path metadata) {
+        this(jkd, realm, own, metadata, CentralMirror.standard());
+    }
+
+    /** As above, failing over to {@code mirror} when Maven Central refuses (a test's isolated one). */
+    JkdFetch(Caller jkd, String realm, RepoTransport own, @Nullable Path metadata, CentralMirror mirror) {
+        this.jkd = jkd;
+        this.realm = realm;
+        this.own = own;
+        this.metadata = metadata;
+        this.mirror = mirror;
+    }
+
+    /** The cached body file of {@code uri}, when it is a version list this cache may hold. */
+    private @Nullable Path listing(URI uri) {
+        if (metadata == null || uri.getPath() == null || !uri.getPath().endsWith("/maven-metadata.xml")) return null;
+        if (RepositorySpec.loopback(uri.getHost())) return null;
+        return metadata.resolve(Hashing.sha256Hex(uri.toString()));
+    }
+
+    private static boolean fresh(Path body) throws IOException {
+        if (!Files.isRegularFile(body) || Files.size(body) == 0) return false;
+        Duration age = Duration.between(Files.getLastModifiedTime(body).toInstant(), Clock.SYSTEM.instant());
+        return age.compareTo(MavenMetadataCache.DEFAULT_TTL) < 0;
+    }
+
+    /** A version list through the cache: fresh from disk, else from jkd (kept), else stale. */
+    private Optional<byte[]> cachedListing(URI uri, Path body) throws IOException, InterruptedException {
+        if (fresh(body)) return Optional.of(Files.readAllBytes(body));
+        Path p;
+        try {
+            p = get(uri);
+        } catch (IOException refused) {
+            if (Files.isRegularFile(body) && Files.size(body) > 0) return Optional.of(Files.readAllBytes(body));
+            throw refused;
+        }
+        if (p == null) return Optional.empty();
+        try {
+            byte[] b = Files.readAllBytes(p);
+            Files.createDirectories(body.getParent());
+            AtomicWrites.replace(body, b);
+            // No validators: jk's engine sends a plain GET for this body once it is a day old.
+            Files.deleteIfExists(body.resolveSibling(body.getFileName() + ".h"));
+            return Optional.of(b);
+        } finally {
+            Files.deleteIfExists(p);
+        }
+    }
+
+    /** {@code rpc}'s fetch/get as a {@link Caller}: jkd's error as an {@link IOException}. */
+    static Caller over(Rpc rpc) {
+        return new Caller() {
+            @Override
+            public Map<String, Object> fetch(String url, @Nullable String realm)
+                    throws IOException, InterruptedException {
+                return fetch(url, realm, "GET", null, null);
+            }
+
+            @Override
+            public Map<String, Object> fetch(
+                    String url,
+                    @Nullable String realm,
+                    String method,
+                    @Nullable String bodyPath,
+                    @Nullable String contentType)
+                    throws IOException, InterruptedException {
+                try {
+                    return rpc.call(
+                            "fetch/get",
+                            J.obj(
+                                    "url", url,
+                                    "realm", realm,
+                                    "token", Rpc.requestToken(),
+                                    "method", method.equals("GET") ? null : method,
+                                    "bodyPath", bodyPath,
+                                    "contentType", contentType));
+                } catch (Rpc.Failure f) {
+                    throw new IOException(f.getMessage());
+                }
+            }
+        };
+    }
+
+    private static boolean http(URI uri) {
+        String s = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
+        return s.equals("http") || s.equals("https");
+    }
+
+    /**
+     * The file jkd wrote for {@code uri}, or null when the repository has no such document. An
+     * offline session asks nothing: jk's {@link OfflineException}, which jk's callers answer from
+     * what the store holds (as its HTTP client throws it), and jkd refuses one anyway.
+     */
+    private @Nullable Path get(URI uri) throws IOException, InterruptedException {
+        if (SessionContext.current().config().offlineOr(false)) throw new OfflineException(uri);
+        // JK_PACK_JAVA_OFFLINE (tests, machines without a network): nothing leaves this machine.
+        if (Resolutions.offlineByEnv() && !RepositorySpec.loopback(uri.getHost())) throw new OfflineException(uri);
+        // jk's Central failover (CentralMirror, as jk's Http applies it): while a refusal's window is
+        // open every Central-bound request goes to Google's mirror; a 429 from Central opens it and
+        // the refused request is sent there at once, so the solve that tripped it completes. The
+        // lock still records Central's URL. A version list is asked of the mirror only once Central
+        // refused (the mirror can lag); release files already arrive here routed (MavenRepo).
+        URI target = mirror.route(uri);
+        try {
+            return send(target);
+        } catch (IOException refused) {
+            if (!target.equals(uri) || !mirror.matches(uri) || !mirror.enabled() || !rateLimited(refused))
+                throw refused;
+            mirror.noteRateLimited();
+            URI rerouted = mirror.route(uri);
+            if (rerouted.equals(uri)) throw refused;
+            return send(rerouted);
+        }
+    }
+
+    /** Whether jkd's failure is the registry's HTTP 429 (jkd's message: {@code <url>: HTTP 429}). */
+    static boolean rateLimited(IOException e) {
+        String m = e.getMessage();
+        return m != null && m.contains("HTTP 429");
+    }
+
+    private @Nullable Path send(URI uri) throws IOException, InterruptedException {
+        Map<String, Object> r = jkd.fetch(uri.toString(), realm);
+        if (J.bool(r, "notFound")) return null;
+        String path = J.str(r, "path");
+        if (path == null) throw new IOException("fetch/get " + uri + ": jkd answered no file");
+        return Path.of(path);
+    }
+
+    @Override
+    public Optional<byte[]> fetch(URI uri, RepoCredential credential) throws IOException, InterruptedException {
+        if (!http(uri)) return own.fetch(uri, credential);
+        Path cached = listing(uri);
+        if (cached != null) return cachedListing(uri, cached);
+        Path p = get(uri);
+        if (p == null) return Optional.empty();
+        try {
+            return Optional.of(Files.readAllBytes(p));
+        } finally {
+            Files.deleteIfExists(p);
+        }
+    }
+
+    @Override
+    public Optional<InputStream> fetchStream(URI uri, RepoCredential credential)
+            throws IOException, InterruptedException {
+        if (!http(uri)) return own.fetchStream(uri, credential);
+        Path cached = listing(uri);
+        if (cached != null) return cachedListing(uri, cached).map(ByteArrayInputStream::new);
+        Path p = get(uri);
+        if (p == null) return Optional.empty();
+        return Optional.of(new FilterInputStream(Files.newInputStream(p)) {
+            @Override
+            public void close() throws IOException {
+                try {
+                    super.close();
+                } finally {
+                    Files.deleteIfExists(p);
+                }
+            }
+        });
+    }
+
+    @Override
+    public Optional<Body> fetchBody(URI uri, RepoCredential credential) throws IOException, InterruptedException {
+        if (!http(uri)) return own.fetchBody(uri, credential);
+        Optional<InputStream> in = fetchStream(uri, credential);
+        return in.map(s -> new Body(s, -1L));
+    }
+
+    @Override
+    public int put(URI uri, byte[] body, String contentType, RepoCredential credential) throws IOException {
+        throw new IOException("the Java pack does not publish: " + uri);
+    }
+
+    @Override
+    public int putFile(URI uri, Path file, String contentType, RepoCredential credential) throws IOException {
+        throw new IOException("the Java pack does not publish: " + uri);
+    }
+}

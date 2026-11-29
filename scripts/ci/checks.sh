@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# The checks every push and pull request runs on Linux, macOS and Windows (CI's checks job):
+# format, vet (on Linux also for the other two platforms), race tests in short mode, the
+# third-party notices up to date, and the installers' syntax. Run it from the repository root;
+# it runs the same on a workstation.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+
+step() { printf '\n== %s\n' "$*"; }
+
+step gofmt
+unformatted=$(gofmt -l .)
+if [ -n "$unformatted" ]; then
+  printf 'not gofmt-ed:\n%s\n' "$unformatted" >&2
+  exit 1
+fi
+
+step go vet
+go vet ./...
+if [ "$(go env GOOS)" = linux ]; then
+  GOOS=windows go vet ./...
+  GOOS=darwin go vet ./...
+fi
+
+step "go test -race -short"
+# -race needs cgo; a runner without a C compiler runs the tests without it, and says so.
+if CGO_ENABLED=1 go env CC >/dev/null 2>&1 && command -v "$(CGO_ENABLED=1 go env CC | cut -d' ' -f1)" >/dev/null 2>&1; then
+  go test -race -short ./...
+else
+  echo "no C compiler for -race: running without it" >&2
+  go test -short ./...
+fi
+
+step "third-party notices"
+go run ./internal/release/cmd/jk-dist notices -check
+
+step installers
+sh -n install.sh
+if command -v shellcheck >/dev/null 2>&1; then
+  shellcheck -s sh install.sh
+  shellcheck scripts/ci/*.sh scripts/release/*.sh
+else
+  echo "no shellcheck: install.sh checked for syntax only" >&2
+fi
+if command -v pwsh >/dev/null 2>&1 && pwsh -NoProfile -NonInteractive -Command exit >/dev/null 2>&1; then
+  # shellcheck disable=SC2016 # PowerShell's own $variables
+  pwsh -NoProfile -NonInteractive -Command '
+    $errs = $null
+    [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path "install.ps1"), [ref]$null, [ref]$errs) | Out-Null
+    if ($errs.Count -gt 0) { $errs | ForEach-Object { Write-Error $_.ToString() }; exit 1 }
+    "install.ps1 parses"'
+else
+  echo "no pwsh that starts: install.ps1 not parsed" >&2
+fi

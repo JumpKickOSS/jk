@@ -1,0 +1,300 @@
+package protocol
+
+import (
+	"encoding/json"
+	"fmt"
+)
+
+// MemoryBudgetEnv is the environment variable jkd sets on every worker and pack host: its memory
+// budget in bytes.
+const MemoryBudgetEnv = "JK_MEMORY_BUDGET_BYTES"
+
+// WorkerLaunch says how to start a worker of one pool. argv and env values may use ${toolchain},
+// ${pack}, ${memoryBytes}, ${memoryMiB} and the platform's ${exe}, ${os}, ${arch} and
+// ${pathListSep}. The worker's environment is jkd's base environment with its toolchain's
+// activation applied, then env.
+type WorkerLaunch struct {
+	Pool      string            `json:"pool"`
+	Argv      []string          `json:"argv"`
+	Env       map[string]string `json:"env,omitempty"`
+	Toolchain string            `json:"toolchain,omitempty"`
+	// ToolchainRequest is the level the worker process itself needs of Toolchain's kind (a worker
+	// built for a newer runtime than the members it builds target). Set, the worker runs on an
+	// install satisfying it, as a pack host does, whatever toolchain the action names; the action's
+	// toolchain stays what it is keyed by and what the worker targets. Unset, the worker runs on
+	// the action's.
+	ToolchainRequest string     `json:"toolchainRequest,omitempty"`
+	Memory           MemorySpec `json:"memory"`
+	// Concurrency is the most executions one worker may run at once; jkd offers fewer when its
+	// run slots, the pool's memory budget or the host's free memory allow fewer.
+	Concurrency int    `json:"concurrency"`
+	Reuse       string `json:"reuse"` // warm, single
+	IdleMs      int64  `json:"idleMs,omitempty"`
+	// Process, when set, names a worker process several pools share: jkd runs those pools'
+	// executions in the same process, out of its one set of slots (the pack's tools host
+	// compiling, packaging, driving tests and formatting in one runtime). The pools must launch it
+	// alike (argv, env, toolchain); a pool that launches it otherwise gets a process of its own.
+	Process string `json:"process,omitempty"`
+	// ServedBy "host": the pack's host process serves the pool itself (worker/hello and
+	// worker/execute arrive on its own connection; argv and env are not used), one program with
+	// two roles where its runtime is better shared than split. jkd still leases the pool's memory
+	// per slot, apart from the host's own.
+	ServedBy string `json:"servedBy,omitempty"`
+}
+
+// MemorySpec is a pool's memory needs in bytes. A worker offered n slots (WorkerLaunch.Concurrency)
+// is sized at DefaultBytes + (n-1) * PerSlotBytes, held to MaxBytes.
+type MemorySpec struct {
+	DefaultBytes int64 `json:"defaultBytes"`
+	MinBytes     int64 `json:"minBytes,omitempty"`
+	MaxBytes     int64 `json:"maxBytes,omitempty"`
+	PerSlotBytes int64 `json:"perSlotBytes,omitempty"`
+}
+
+// WorkerHelloParams: worker/hello (jkd → worker), first on the pipe.
+type WorkerHelloParams struct {
+	// Contract is the contract version jkd speaks (ContractVersion).
+	Contract          string `json:"contract,omitempty"`
+	JkdVersion        string `json:"jkdVersion"`
+	Pool              string `json:"pool"`
+	MemoryBudgetBytes int64  `json:"memoryBudgetBytes"`
+	Concurrency       int    `json:"concurrency"`
+	Offline           bool   `json:"offline"`
+	// Fetch says jkd answers fetch/get on this connection (as DescribeParams.Fetch).
+	Fetch bool `json:"fetch,omitempty"`
+}
+
+// WorkerHelloResult answers worker/hello.
+type WorkerHelloResult struct {
+	// Contract is the contract version the worker speaks; omitted, pack/1.
+	Contract    string `json:"contract,omitempty"`
+	PID         int    `json:"pid"`
+	Runtime     string `json:"runtime,omitempty"`
+	Concurrency int    `json:"concurrency"`
+}
+
+// ExecuteParams: worker/execute (jkd → worker), one action.
+type ExecuteParams struct {
+	Exec    string           `json:"exec"`
+	Action  string           `json:"action"`
+	Kind    string           `json:"kind"`
+	Member  string           `json:"member"`
+	Spec    json.RawMessage  `json:"spec,omitempty"`
+	Inputs  []MaterialInput  `json:"inputs,omitempty"`
+	Outputs []MaterialOutput `json:"outputs,omitempty"`
+	Cwd     string           `json:"cwd,omitempty"`
+	// StateDir is the action's persistent directory when it asked for state (Action.state).
+	StateDir string `json:"stateDir,omitempty"`
+	// Env holds the action's environment inputs that are set, with their keyed values; Unset
+	// names those keyed as unset. A worker that starts processes for an execution sets the one and
+	// removes the other from what it passes on: its own environment is jkd's minimal one, never a
+	// job's.
+	Env   map[string]string `json:"env,omitempty"`
+	Unset []string          `json:"unset,omitempty"`
+	// JobEnv is the job's whole environment, for an action that asked for it (Action.jobEnv): the
+	// base of the processes the execution starts, below Env and without Unset.
+	JobEnv map[string]string `json:"jobEnv,omitempty"`
+	// Activate is what the action's toolchains (Action.toolchain, then Action.tools) contribute to
+	// the environment of a process the worker starts for it: PATH entries to put in front, and
+	// variables to set or remove. Env and Unset win over it. Absent when they contribute nothing.
+	Activate *EnvActivation `json:"activate,omitempty"`
+	Offline  bool           `json:"offline"`
+	// Settled are the outermost test containers that passed under this action's key in an
+	// earlier run that was red: a test action may leave them out, says which in
+	// ExecuteResult.leftOut, and jkd replays what they reported then.
+	Settled []string `json:"settled,omitempty"`
+}
+
+// EnvActivation is an environment change: directories put in front of PATH (absolute, first
+// wins), variables set, variables removed.
+type EnvActivation struct {
+	Path  []string          `json:"path,omitempty"`
+	Set   map[string]string `json:"set,omitempty"`
+	Unset []string          `json:"unset,omitempty"`
+}
+
+// MaterialInput is an input as a path on disk.
+type MaterialInput struct {
+	Role   string `json:"role"`
+	Path   string `json:"path"`
+	Digest string `json:"digest,omitempty"`
+	Name   string `json:"name,omitempty"`
+}
+
+// MaterialOutput is where an output must be written.
+type MaterialOutput struct {
+	Name string `json:"name"`
+	Path string `json:"path"`
+	Kind string `json:"kind"` // file, dir
+}
+
+// ExecuteResult answers worker/execute.
+type ExecuteResult struct {
+	Exec     string `json:"exec"`
+	Status   string `json:"status"` // succeeded, failed, cancelled
+	ExitCode *int   `json:"exitCode,omitempty"`
+	// Deprecated: DurationMs, PeakRSSBytes and Errors are read by nothing (jkd times the step
+	// itself, a worker's memory comes in worker/report, errors are its diagnostics); jkd ignores
+	// them and they leave the contract at pack/2. Workers should stop sending them.
+	DurationMs   int64            `json:"durationMs,omitempty"`
+	PeakRSSBytes int64            `json:"peakRssBytes,omitempty"`
+	Outputs      []ProducedOutput `json:"outputs,omitempty"`
+	Errors       int              `json:"errors,omitempty"`
+	Retire       bool             `json:"retire,omitempty"`
+	// Uncacheable says why the result must not be stored: the execution was found to read what
+	// the action's key does not hold. jkd stores nothing for it; the result still counts.
+	Uncacheable string `json:"uncacheable,omitempty"`
+	// LeftOut are the Settled containers the execution did not run.
+	LeftOut []string `json:"leftOut,omitempty"`
+}
+
+// ProducedOutput is what an execution produced for one declared output.
+type ProducedOutput struct {
+	Name      string `json:"name"`
+	Digest    string `json:"digest,omitempty"`
+	SizeBytes int64  `json:"sizeBytes,omitempty"`
+	Absent    bool   `json:"absent,omitempty"`
+	// InterfaceDigest is the output's interface digest, for an output whose interface is declared
+	// "reported".
+	InterfaceDigest string `json:"interfaceDigest,omitempty"`
+}
+
+// MethodWorkerEvent is the notification worker events travel in.
+const MethodWorkerEvent = "worker/event"
+
+// WorkerEvent is one worker/event payload: a progress tick, a label, an output line, a
+// diagnostic or a test result, tied to an execution by Exec. Exactly the fields of its Type are
+// set.
+type WorkerEvent struct {
+	Exec       string               `json:"exec"`
+	Type       string               `json:"type"` // progress, label, output, diagnostic, test-case, test-container
+	Done       *int64               `json:"done,omitempty"`
+	Total      int64                `json:"total,omitempty"`
+	Text       string               `json:"text,omitempty"`
+	Stream     string               `json:"stream,omitempty"`
+	Line       *string              `json:"line,omitempty"`
+	Diagnostic *Diagnostic          `json:"diagnostic,omitempty"`
+	Case       *TestResult          `json:"-"`
+	Container  *TestContainerResult `json:"-"`
+}
+
+// The worker event types.
+const (
+	WevProgress      = "progress"
+	WevLabel         = "label"
+	WevOutput        = "output"
+	WevDiagnostic    = "diagnostic"
+	WevTestCase      = "test-case"
+	WevTestContainer = "test-container"
+)
+
+type workerEventWire struct {
+	Exec       string          `json:"exec"`
+	Type       string          `json:"type"`
+	Done       *int64          `json:"done,omitempty"`
+	Total      int64           `json:"total,omitempty"`
+	Text       *string         `json:"text,omitempty"`
+	Stream     string          `json:"stream,omitempty"`
+	Line       *string         `json:"line,omitempty"`
+	Diagnostic *Diagnostic     `json:"diagnostic,omitempty"`
+	Result     json.RawMessage `json:"result,omitempty"`
+}
+
+// MarshalJSON writes the fields of the event's type; test results go under "result".
+func (e WorkerEvent) MarshalJSON() ([]byte, error) {
+	w := workerEventWire{Exec: e.Exec, Type: e.Type}
+	switch e.Type {
+	case WevProgress:
+		w.Done, w.Total = e.Done, e.Total
+		if w.Done == nil {
+			var zero int64
+			w.Done = &zero
+		}
+	case WevLabel:
+		w.Text = &e.Text
+	case WevOutput:
+		w.Stream, w.Line = e.Stream, e.Line
+		if w.Line == nil {
+			empty := ""
+			w.Line = &empty
+		}
+	case WevDiagnostic:
+		w.Diagnostic = e.Diagnostic
+	case WevTestCase, WevTestContainer:
+		var v any = e.Case
+		if e.Type == WevTestContainer {
+			v = e.Container
+		}
+		b, err := json.Marshal(v)
+		if err != nil {
+			return nil, err
+		}
+		w.Result = b
+	default:
+		return nil, fmt.Errorf("worker event: unknown type %q", e.Type)
+	}
+	return json.Marshal(w)
+}
+
+// UnmarshalJSON reads any worker event; a type this package does not know keeps only Exec and
+// Type.
+func (e *WorkerEvent) UnmarshalJSON(b []byte) error {
+	var w workerEventWire
+	if err := json.Unmarshal(b, &w); err != nil {
+		return err
+	}
+	*e = WorkerEvent{Exec: w.Exec, Type: w.Type, Done: w.Done, Total: w.Total, Stream: w.Stream, Line: w.Line, Diagnostic: w.Diagnostic}
+	if w.Text != nil {
+		e.Text = *w.Text
+	}
+	switch w.Type {
+	case WevTestCase:
+		e.Case = new(TestResult)
+		return json.Unmarshal(w.Result, e.Case)
+	case WevTestContainer:
+		e.Container = new(TestContainerResult)
+		return json.Unmarshal(w.Result, e.Container)
+	}
+	return nil
+}
+
+// WorkerReport is worker/report (worker → jkd) and the result of worker/trim.
+type WorkerReport struct {
+	RSSBytes           int64    `json:"rssBytes"`
+	HeapUsedBytes      int64    `json:"heapUsedBytes,omitempty"`
+	HeapCommittedBytes int64    `json:"heapCommittedBytes,omitempty"`
+	HeapLimitBytes     int64    `json:"heapLimitBytes,omitempty"`
+	GCFraction         *float64 `json:"gcFraction,omitempty"`
+	Inflight           int      `json:"inflight"`
+	// Retire, in a report sent with nothing in flight, says the worker keeps nothing a next
+	// execution would reuse (it released what it had warmed): jkd ends it while it stays idle,
+	// rather than after its idleMs. An execution started since cancels it.
+	Retire bool `json:"retire,omitempty"`
+}
+
+// WorkerLeaseParams: worker/lease (worker → jkd, request). An execution whose processes need more
+// memory than jkd leased for them (cost.childBytes) asks for Bytes more, for the reason Why (a test
+// JVM that ran out of its heap, to run again on a larger one). jkd decides: it leases the bytes
+// under the execution's lease, waiting for room as for any lease, and holds them until the
+// execution ends, or refuses. The worker then sizes what it starts to what was granted.
+type WorkerLeaseParams struct {
+	Exec  string `json:"exec"`
+	Bytes int64  `json:"bytes"`
+	Why   string `json:"why,omitempty"`
+}
+
+// WorkerLeaseResult answers worker/lease: Granted, or Refused saying why (over the budget, waited too
+// long, the execution is gone).
+type WorkerLeaseResult struct {
+	Granted bool   `json:"granted"`
+	Refused string `json:"refused,omitempty"`
+}
+
+// TrimParams: worker/trim.
+type TrimParams struct{}
+
+// WorkerShutdownParams: worker/shutdown.
+type WorkerShutdownParams struct{}
+
+// WorkerShutdownResult answers worker/shutdown.
+type WorkerShutdownResult struct{}

@@ -1,0 +1,443 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"jumpkick.build/jk/internal/agents"
+	"jumpkick.build/jk/internal/cli/args"
+	"jumpkick.build/jk/internal/cli/output"
+	"jumpkick.build/jk/internal/rpc"
+	"jumpkick.build/jk/internal/tui"
+	"jumpkick.build/jk/protocol"
+)
+
+// Starting and importing projects (the project/* family, answered by the packs through jkd).
+// `jk new [dir]` (alias create) makes a project from a pack's template: inside a project it is a
+// new member, listed in the root's [workspace] members; on its own it is wired for coding agents
+// as `jk agents` wires one. `jk init` is `jk new .`. `jk template list` shows the templates,
+// `jk template lint` checks template sources. `jk import [file]` writes jk.toml from another
+// tool's build file (a pom.xml, a Gradle build): the pack that recognises the file converts it.
+
+// defaultTemplate is what `jk new` renders with no template named, as the earlier client did.
+const defaultTemplate = "app"
+
+func (c *client) projectCommands() []*args.Command {
+	newOpts := func() []args.Opt {
+		return []args.Opt{
+			args.Value("<NAME>", "Project name (default: the directory's name)", "-W", "--name"),
+			args.Value("<GROUP>", "The project's group or namespace (a template's group question)", "-U", "--group"),
+			args.Value("<LANG>", "The language of the template (the harnesses' words)", "-l", "--lang"),
+			args.Value("<REF>", "Template: an id from jk template list, a path or a URL (default app)", "-t", "--template"),
+			args.Value("<K=V>", "Answer a template question (repeatable)", "-p", "--param").Repeat(),
+			args.Value("<LAYOUT>", "The source tree's shape, the template's word (traditional, simple)", "-L", "--layout"),
+			args.Flag("The app template (the default); --no-executable is -t library", "-e", "--executable").Negate(),
+			args.Flag("The build-plugin template: -t plugin", "-P", "--plugin"),
+			args.Flag("A project of its own, even inside a workspace", "-N", "--no-module").Alias("--no-member"),
+			args.Flag("Show what would be written; write nothing", "--dry-run"),
+		}
+	}
+	return []*args.Command{
+		{
+			Name: "new", Aliases: []string{"create"}, Help: "Create a project (or a workspace member) from a template", OutputFormats: machineFormats,
+			Params:  []args.Param{{Name: "dir", Help: "The project's directory (default: <name> here)", Arity: args.ZeroOrOne}},
+			Options: newOpts(),
+			Run:     c.cmdNew,
+		},
+		{
+			Name: "init", Help: "Make this directory a project from a template (jk new .)", OutputFormats: machineFormats,
+			Options: newOpts(),
+			Run: func(ctx context.Context, inv *args.Invocation) int {
+				return c.newProject(ctx, inv, ".")
+			},
+		},
+		{
+			Name: "template", Help: "List and lint project templates",
+			Subcommands: []*args.Command{
+				{
+					Name: "list", Aliases: []string{"ls"}, Help: "The templates jk new can render", OutputFormats: machineFormats,
+					Options: []args.Opt{args.Value("<LANG>", "Only this language's templates", "-l", "--lang")},
+					Run:     c.cmdTemplateList,
+				},
+				{
+					Name: "lint", Help: "Lint templates the way jk new's catalogue does", OutputFormats: machineFormats,
+					Params: []args.Param{{Name: "dir", Help: "A template, or a tree of them (default .)", Arity: args.ZeroOrMore}},
+					Run:    c.cmdTemplateLint,
+				},
+			},
+		},
+		{
+			Name: "import", Help: "Write jk.toml from another build tool's files (those a harness reads)", OutputFormats: machineFormats,
+			Params: []args.Param{{Name: "file", Help: "The build file (default: the one found here)", Arity: args.ZeroOrOne}},
+			Options: []args.Opt{
+				args.Value("<FILE>", "Path to write jk.toml", "-t", "--out"),
+				args.Value("<FILE>", "Path to write the import report", "-R", "--report"),
+				args.Value("<ID>", "Activate the build's profiles by id (repeatable, comma-separated)", "-P", "--activate-profiles").Repeat(),
+				args.Flag("Overwrite an existing jk.toml", "-e", "--overwrite"),
+				args.Flag("Print the plan; write nothing", "-U", "--dry-run"),
+			},
+			Run: c.cmdImport,
+		},
+	}
+}
+
+func (c *client) cmdNew(ctx context.Context, inv *args.Invocation) int {
+	dir := ""
+	if pos := inv.Positionals(); len(pos) > 0 {
+		dir = pos[0]
+	}
+	return c.newProject(ctx, inv, dir)
+}
+
+// newRefusal is why the flags cannot make one request, or "".
+func newRefusal(inv *args.Invocation) string {
+	t, _ := inv.Value("template")
+	exec, execGiven := inv.Flag("executable")
+	plugin := inv.IsSet("plugin")
+	execFlag := ""
+	if execGiven {
+		execFlag = "--no-executable"
+		if exec {
+			execFlag = "-e"
+		}
+	}
+	if plugin && execFlag != "" {
+		return execFlag + " and --plugin both pick a template; keep one"
+	}
+	if t != "" && (plugin || execFlag != "") {
+		f := execFlag
+		if plugin {
+			f = "--plugin"
+		}
+		return f + " and -t both pick a template; keep one"
+	}
+	return ""
+}
+
+// templateOf is the template the flags name: -t, -P, -e/--no-executable, else the default.
+func templateOf(inv *args.Invocation) string {
+	if t, _ := inv.Value("template"); t != "" {
+		return t
+	}
+	if inv.IsSet("plugin") {
+		return "plugin"
+	}
+	if exec, given := inv.Flag("executable"); given && !exec {
+		return "library"
+	}
+	return defaultTemplate
+}
+
+func (c *client) newProject(ctx context.Context, inv *args.Invocation, dirArg string) int {
+	title := "New"
+	d := c.decide(inv, true)
+	con := c.console(d)
+	defer con.Close()
+	if r := newRefusal(inv); r != "" {
+		con.Err(tui.Chip(con.ErrTheme(), tui.IconCross, tui.Fail, title, r))
+		return tui.ExitUsage
+	}
+	cwd, err := c.jobDir(inv)
+	if err != nil {
+		return c.fail(con, title, err.Error())
+	}
+	params := map[string]string{}
+	for _, kv := range inv.Values("param") {
+		k, v, ok := strings.Cut(kv, "=")
+		if !ok || strings.TrimSpace(k) == "" {
+			con.Err(tui.Chip(con.ErrTheme(), tui.IconCross, tui.Fail, title, "--param expects key=value, got: "+kv))
+			return tui.ExitUsage
+		}
+		params[strings.TrimSpace(k)] = v
+	}
+	name, _ := inv.Value("name")
+	if g, _ := inv.Value("group"); g != "" {
+		params["group"] = g
+	}
+	if name == "" {
+		name = params["name"]
+	}
+	target := ""
+	switch {
+	case dirArg == "." || dirArg == "./":
+		target = cwd
+		if name == "" {
+			name = filepath.Base(cwd)
+		}
+	case dirArg != "":
+		target = dirArg
+		if !filepath.IsAbs(target) {
+			target = filepath.Join(cwd, target)
+		}
+		if name == "" {
+			name = filepath.Base(target)
+		}
+	default:
+		if name == "" {
+			name = templateBase(templateOf(inv))
+		}
+		target = filepath.Join(cwd, name)
+	}
+	target = filepath.Clean(target)
+	lang, _ := inv.Value("lang")
+	layout, _ := inv.Value("layout")
+	req := protocol.NewProjectParams{
+		Dir: cwd, Target: target, Name: name, Template: templateOf(inv), Lang: lang, Layout: layout,
+		Params: params, NoMember: inv.IsSet("no-module"), DryRun: inv.IsSet("dry-run"), Offline: inv.IsSet("offline"),
+	}
+	conn, _, err := c.dial(ctx, DialRequest{Purpose: protocol.PurposeConnect, Spawn: true})
+	if err != nil {
+		return c.fail(con, title, errText(err))
+	}
+	defer conn.Close()
+	var r protocol.NewProjectResult
+	if err := conn.Call(ctx, "project/new", req, &r); err != nil {
+		return c.fail(con, title, projectError(err))
+	}
+	var wired *protocol.AgentsSetupResult
+	if r.Workspace == "" && !req.DryRun {
+		var a protocol.AgentsSetupResult
+		if err := conn.Call(ctx, "agents/setup", protocol.AgentsSetupParams{Dir: r.Dir, Mode: c.agentsMode(false), Present: c.present()}, &a); err != nil {
+			r.Notes = append(r.Notes, "agents not wired: "+projectError(err))
+		} else {
+			wired = &a
+		}
+	}
+	if d.Machine {
+		_ = output.NewPrinter(c.stdout).EmitObject("new", struct {
+			protocol.NewProjectResult
+			Agents *protocol.AgentsSetupResult `json:"agents,omitempty"`
+		}{r, wired})
+		return tui.ExitOK
+	}
+	rel := relWithin(cwd, r.Dir)
+	if req.DryRun {
+		con.Out(tui.Chip(con.OutTheme(), tui.IconCheck, tui.OK, title, fmt.Sprintf("Dry run of %s (template %s): nothing written", rel, r.Template)))
+		for _, f := range r.Files {
+			con.Out("  would write " + f)
+		}
+		if r.Manifest != "" {
+			con.Out("", "  jk.toml:")
+			for _, l := range strings.Split(strings.TrimRight(r.Manifest, "\n"), "\n") {
+				con.Out("    " + l)
+			}
+		}
+		return tui.ExitOK
+	}
+	var lines []string
+	if wired != nil {
+		for _, ch := range wired.Changes {
+			lines = append(lines, fmt.Sprintf("  %s %s", ch.Change, ch.File))
+		}
+		for _, n := range wired.Notes {
+			lines = append(lines, "  note: "+n)
+		}
+	}
+	for _, n := range r.Notes {
+		lines = append(lines, "  note: "+n)
+	}
+	msg := fmt.Sprintf("Applied template %s (%d files) → %s", r.Template, len(r.Files), rel)
+	chip := "New Project"
+	if r.Workspace != "" {
+		chip = "New Member"
+		msg += ", listed in " + relWithin(cwd, filepath.Join(r.Workspace, "jk.toml"))
+	}
+	con.Out(tui.Chip(con.OutTheme(), tui.IconCheck, tui.OK, chip, msg))
+	con.Out(lines...)
+	return tui.ExitOK
+}
+
+// templateBase is the name a template gives a project nobody named: its last path element,
+// without .g8.
+func templateBase(ref string) string {
+	b := filepath.Base(strings.TrimRight(ref, "/"))
+	return strings.TrimSuffix(b, ".g8")
+}
+
+// agentsMode is the agents/setup mode: --all, else JK_AGENTS (all, none), else detect.
+func (c *client) agentsMode(all bool) string {
+	if all {
+		return string(agents.All)
+	}
+	v, _ := c.env("JK_AGENTS")
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "all":
+		return string(agents.All)
+	case "none":
+		return string(agents.None)
+	}
+	return ""
+}
+
+func relWithin(base, p string) string {
+	if r, err := filepath.Rel(base, p); err == nil && !strings.HasPrefix(r, "..") {
+		if r == "." {
+			return "."
+		}
+		return r
+	}
+	return p
+}
+
+// projectError is an error's message without the RPC wrapping.
+func projectError(err error) string {
+	if re, ok := err.(*rpc.Error); ok {
+		return re.Message
+	}
+	return errText(err)
+}
+
+func (c *client) cmdTemplateList(ctx context.Context, inv *args.Invocation) int {
+	lang, _ := inv.Value("lang")
+	var r protocol.TemplatesResult
+	d, con, code, ok := c.codeCall(ctx, inv, "Templates", "project/templates", func(dir string) any {
+		return protocol.TemplatesParams{Dir: dir, Lang: lang}
+	}, &r)
+	defer con.Close()
+	if !ok {
+		return code
+	}
+	if d.Machine {
+		_ = output.NewPrinter(c.stdout).EmitObject("templates", r)
+		return tui.ExitOK
+	}
+	w := 0
+	for _, t := range r.Templates {
+		w = max(w, len(t.ID))
+	}
+	for _, t := range r.Templates {
+		con.Out(fmt.Sprintf("  %s  %-8s %s", padRight(t.ID, w), t.Language, t.Description))
+	}
+	con.Out(tui.Chip(con.OutTheme(), tui.IconCheck, tui.OK, "Templates", fmt.Sprintf("%d templates (jk new -t <id>)", len(r.Templates))))
+	return tui.ExitOK
+}
+
+func (c *client) cmdTemplateLint(ctx context.Context, inv *args.Invocation) int {
+	var r protocol.TemplateLintResult
+	d, con, code, ok := c.codeCall(ctx, inv, "Template", "project/lint", func(dir string) any {
+		return protocol.TemplateLintParams{Dir: dir, Paths: inv.Positionals()}
+	}, &r)
+	defer con.Close()
+	if !ok {
+		return code
+	}
+	if d.Machine {
+		_ = output.NewPrinter(c.stdout).EmitObject("lint", r)
+		if len(r.Failures) > 0 {
+			return tui.ExitFailure
+		}
+		return tui.ExitOK
+	}
+	for _, f := range r.Failures {
+		con.Err(f)
+	}
+	n := fmt.Sprintf("%d templates", r.Checked)
+	if r.Checked == 1 {
+		n = "1 template"
+	}
+	if len(r.Failures) == 0 {
+		con.Out(tui.Chip(con.OutTheme(), tui.IconCheck, tui.OK, "Template", n+" pass lint"))
+		return tui.ExitOK
+	}
+	return c.fail(con, "Template", fmt.Sprintf("%d failures in %s", len(r.Failures), n))
+}
+
+func (c *client) cmdImport(ctx context.Context, inv *args.Invocation) int {
+	title := "Import"
+	var profiles []string
+	for _, v := range inv.Values("activate-profiles") {
+		for _, id := range strings.Split(v, ",") {
+			if id = strings.TrimSpace(id); id != "" {
+				profiles = append(profiles, id)
+			}
+		}
+	}
+	abs := func(cwd, p string) string {
+		if p == "" || filepath.IsAbs(p) {
+			return p
+		}
+		return filepath.Join(cwd, p)
+	}
+	d := c.decide(inv, true)
+	con := c.console(d)
+	defer con.Close()
+	cwd, err := c.jobDir(inv)
+	if err != nil {
+		return c.fail(con, title, err.Error())
+	}
+	out, _ := inv.Value("out")
+	report, _ := inv.Value("report")
+	src := ""
+	if pos := inv.Positionals(); len(pos) > 0 {
+		src = abs(cwd, pos[0])
+		if _, err := os.Stat(src); err != nil {
+			return c.fail(con, title, "source not found: "+pos[0])
+		}
+	}
+	req := protocol.ImportParams{Dir: cwd, Source: src, Out: abs(cwd, out), Report: abs(cwd, report), Profiles: profiles,
+		Overwrite: inv.IsSet("overwrite"), DryRun: inv.IsSet("dry-run"), Offline: inv.IsSet("offline")}
+	conn, _, err := c.dial(ctx, DialRequest{Purpose: protocol.PurposeConnect, Spawn: true})
+	if err != nil {
+		return c.fail(con, title, errText(err))
+	}
+	defer conn.Close()
+	var r protocol.ImportResult
+	if err := conn.Call(ctx, "project/import", req, &r); err != nil {
+		return c.fail(con, title, projectError(err))
+	}
+	var wired *protocol.AgentsSetupResult
+	if r.Exit == 0 && !req.DryRun && out == "" {
+		var a protocol.AgentsSetupResult
+		if err := conn.Call(ctx, "agents/setup", protocol.AgentsSetupParams{Dir: filepath.Dir(r.Source), Mode: c.agentsMode(false), Present: c.present()}, &a); err == nil {
+			wired = &a
+		} else {
+			r.Issues = append(r.Issues, "agents not wired: "+projectError(err))
+		}
+	}
+	if d.Machine {
+		_ = output.NewPrinter(c.stdout).EmitObject("import", struct {
+			protocol.ImportResult
+			Agents *protocol.AgentsSetupResult `json:"agents,omitempty"`
+		}{r, wired})
+		if r.Exit != 0 {
+			return r.Exit
+		}
+		return tui.ExitOK
+	}
+	verb := "wrote"
+	if req.DryRun {
+		verb = "would write"
+	}
+	for _, w := range r.Wrote {
+		con.Out("  " + verb + " " + relWithin(cwd, w))
+	}
+	if wired != nil {
+		for _, ch := range wired.Changes {
+			con.Out(fmt.Sprintf("  %s %s", ch.Change, ch.File))
+		}
+	}
+	if r.Report != "" {
+		con.Out("  report " + r.Report)
+	}
+	for i, is := range r.Issues {
+		con.Out(fmt.Sprintf("  %d. %s", i+1, is))
+	}
+	if r.Exit != 0 {
+		msg := r.Error
+		if msg == "" {
+			msg = fmt.Sprintf("the import stopped (exit %d)", r.Exit)
+		}
+		c.fail(con, title, msg)
+		return r.Exit
+	}
+	name := relWithin(cwd, filepath.Dir(r.Source))
+	if req.DryRun {
+		con.Out(tui.Chip(con.OutTheme(), tui.IconCheck, tui.OK, title, "Dry run of "+name+": nothing written"))
+	} else {
+		con.Out(tui.Chip(con.OutTheme(), tui.IconCheck, tui.OK, title, "Imported "+filepath.Base(r.Source)+" into "+name))
+	}
+	return tui.ExitOK
+}

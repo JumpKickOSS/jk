@@ -1,0 +1,167 @@
+package refactor
+
+import (
+	"strings"
+	"testing"
+
+	"jumpkick.build/jk/internal/graph"
+	"jumpkick.build/jk/protocol"
+)
+
+// lang's rules with a move spelling, Java's shape.
+var moveRules = func() map[string]*protocol.RefactorRules {
+	r := *langRules["lang"]
+	r.Moves = &protocol.RefactorMoves{Separator: ".", Static: "static", Import: "import {name}", StaticImport: "import static {name}", Package: "package "}
+	return map[string]*protocol.RefactorRules{"lang": &r}
+}()
+
+const (
+	utilSrc   = "package p\nclass Util {\n  public static int k = 2;\n  /** Twice. */\n  static int twice(int x) { return x * k; }\n  static int use() { return twice(1); }\n  int inst() { return 0; }\n}\n"
+	destSrc   = "package q\n\nclass Dest {\n  int other() { return 1; }\n}\n"
+	callerSrc = "package p\nclass Caller {\n  int run() { return Util.twice(3); }\n}\n"
+
+	sUtil      = "lang . . . p/Util#"
+	sUtilK     = "lang . . . p/Util#k."
+	sUtilTwice = "lang . . . p/Util#twice(int)."
+	sUtilUse   = "lang . . . p/Util#use()."
+	sUtilInst  = "lang . . . p/Util#inst()."
+	sDest      = "lang . . . q/Dest#"
+	sCaller    = "lang . . . p/Caller#"
+	sCallerRun = "lang . . . p/Caller#run()."
+)
+
+func moveTree(t *testing.T) (*tree, *graph.Graph) {
+	tr := &tree{t: t, root: t.TempDir()}
+	f := tr.file("p/Util.x", utilSrc, graph.Exact)
+	f.Decls = []graph.Decl{
+		{Symbol: sUtil, Kind: graph.KindType, Name: "Util", Span: span(utilSrc, 2, "Util", 0), Extent: graph.Span{Start: graph.Pos{Line: 2, Col: 1}, End: graph.Pos{Line: 8, Col: 2}}},
+		{Symbol: sUtilK, Kind: graph.KindField, Name: "k", Visibility: graph.VisPublic, Parent: sUtil, Span: span(utilSrc, 3, "k", 0), Extent: graph.Span{Start: graph.Pos{Line: 3, Col: 3}, End: graph.Pos{Line: 3, Col: 27}}},
+		{Symbol: sUtilTwice, Kind: graph.KindMethod, Name: "twice", Parent: sUtil, Span: span(utilSrc, 5, "twice", 0), Extent: graph.Span{Start: graph.Pos{Line: 5, Col: 3}, End: graph.Pos{Line: 5, Col: 45}}},
+		{Symbol: sUtilUse, Kind: graph.KindMethod, Name: "use", Parent: sUtil, Span: span(utilSrc, 6, "use", 0), Extent: graph.Span{Start: graph.Pos{Line: 6, Col: 3}, End: graph.Pos{Line: 6, Col: 40}}},
+		{Symbol: sUtilInst, Kind: graph.KindMethod, Name: "inst", Parent: sUtil, Span: span(utilSrc, 7, "inst", 0), Extent: graph.Span{Start: graph.Pos{Line: 7, Col: 3}, End: graph.Pos{Line: 7, Col: 27}}},
+	}
+	f.Refs = []graph.Ref{
+		{From: sUtilTwice, To: sUtilK, Rel: graph.RelRead, Span: span(utilSrc, 5, "k", 0)},
+		{From: sUtilUse, To: sUtilTwice, Rel: graph.RelCall, Span: span(utilSrc, 6, "twice", 0)},
+	}
+	f = tr.file("q/Dest.x", destSrc, graph.Exact)
+	f.Decls = []graph.Decl{
+		{Symbol: sDest, Kind: graph.KindType, Name: "Dest", Span: span(destSrc, 3, "Dest", 0), Extent: graph.Span{Start: graph.Pos{Line: 3, Col: 1}, End: graph.Pos{Line: 5, Col: 2}}},
+		{Symbol: "lang . . . q/Dest#other().", Kind: graph.KindMethod, Name: "other", Parent: sDest, Span: span(destSrc, 4, "other", 0)},
+	}
+	f = tr.file("p/Caller.x", callerSrc, graph.Exact)
+	f.Decls = []graph.Decl{
+		{Symbol: sCaller, Kind: graph.KindType, Name: "Caller", Span: span(callerSrc, 2, "Caller", 0)},
+		{Symbol: sCallerRun, Kind: graph.KindMethod, Name: "run", Parent: sCaller, Span: span(callerSrc, 3, "run", 0)},
+	}
+	f.Refs = []graph.Ref{
+		{From: sCallerRun, To: sUtil, Rel: graph.RelTypeRef, Span: span(callerSrc, 3, "Util", 0)},
+		{From: sCallerRun, To: sUtilTwice, Rel: graph.RelCall, Span: span(callerSrc, 3, "twice", 0)},
+	}
+	return tr, tr.graph()
+}
+
+// movesAStaticMethodToAnotherPackage: the qualifier of every use names the new type (imported),
+// an unqualified use in the old type is qualified, and the moved body qualifies the old type's
+// field it reads, importing the old type.
+func TestPlanMoveStatic(t *testing.T) {
+	tr, g := moveTree(t)
+	p, err := planMove(g, tr.root, moveRules, "Util.twice", "Dest", noneBuilt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{
+		"p/Util.x":   "package p\n\nimport q.Dest\n\nclass Util {\n  public static int k = 2;\n  static int use() { return Dest.twice(1); }\n  int inst() { return 0; }\n}\n",
+		"q/Dest.x":   "package q\n\nimport p.Util\n\nclass Dest {\n  int other() { return 1; }\n\n  /** Twice. */\n  static int twice(int x) { return x * Util.k; }\n}\n",
+		"p/Caller.x": "package p\n\nimport q.Dest\n\nclass Caller {\n  int run() { return Dest.twice(3); }\n}\n",
+	}
+	for f, w := range want {
+		if got := string(p.contents[f]); got != w {
+			t.Errorf("%s:\n%s\nwant:\n%s", f, got, w)
+		}
+	}
+	if p.newIDs[sUtilTwice] != "lang . . . q/Dest#twice(int)." {
+		t.Errorf("new id %q", p.newIDs[sUtilTwice])
+	}
+}
+
+func TestPlanMoveRefusals(t *testing.T) {
+	tr, g := moveTree(t)
+	for _, c := range []struct{ address, to, want string }{
+		{"Util.inst", "Dest", "instance member"},
+		{"Util.nothing", "Dest", "no method or field"},
+		{"Util.twice", "Nowhere", "no type in this workspace is Nowhere"},
+		{"Util.twice", "Util", "already declared in"},
+	} {
+		if _, err := planMove(g, tr.root, moveRules, c.address, c.to, noneBuilt); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s → %s: %v, want %q", c.address, c.to, err, c.want)
+		}
+	}
+	if _, err := planMove(g, tr.root, langRules, "Util.twice", "Dest", noneBuilt); err == nil || !strings.Contains(err.Error(), "RefactorRules.moves") {
+		t.Errorf("no move rules: %v", err)
+	}
+}
+
+const (
+	baseSrc = "package p\nclass Base {\n  int unit() { return 1; }\n}\n"
+	subSrc  = "package p\nimport q.Helper\nclass Sub extends Base {\n  int own = 3;\n  int twice() { return Helper.two() * unit(); }\n  int mine() { return own; }\n}\n"
+
+	sBase      = "lang . . . p/Base#"
+	sBaseUnit  = "lang . . . p/Base#unit()."
+	sSub       = "lang . . . p/Sub#"
+	sSubOwn    = "lang . . . p/Sub#own."
+	sSubTwice  = "lang . . . p/Sub#twice()."
+	sSubMine   = "lang . . . p/Sub#mine()."
+	sHelper    = "lang . . . q/Helper#"
+	sHelperTwo = "lang . . . q/Helper#two()."
+)
+
+func pullTree(t *testing.T) (*tree, *graph.Graph) {
+	tr := &tree{t: t, root: t.TempDir()}
+	f := tr.file("p/Base.x", baseSrc, graph.Exact)
+	f.Decls = []graph.Decl{
+		{Symbol: sBase, Kind: graph.KindType, Name: "Base", Span: span(baseSrc, 2, "Base", 0), Extent: graph.Span{Start: graph.Pos{Line: 2, Col: 1}, End: graph.Pos{Line: 4, Col: 2}}},
+		{Symbol: sBaseUnit, Kind: graph.KindMethod, Name: "unit", Parent: sBase, Span: span(baseSrc, 3, "unit", 0), Extent: graph.Span{Start: graph.Pos{Line: 3, Col: 3}, End: graph.Pos{Line: 3, Col: 27}}},
+	}
+	f = tr.file("p/Sub.x", subSrc, graph.Exact)
+	f.Decls = []graph.Decl{
+		{Symbol: sSub, Kind: graph.KindType, Name: "Sub", Span: span(subSrc, 3, "Sub", 0), Extent: graph.Span{Start: graph.Pos{Line: 3, Col: 1}, End: graph.Pos{Line: 7, Col: 2}}},
+		{Symbol: sSubOwn, Kind: graph.KindField, Name: "own", Parent: sSub, Span: span(subSrc, 4, "own", 0), Extent: graph.Span{Start: graph.Pos{Line: 4, Col: 3}, End: graph.Pos{Line: 4, Col: 15}}},
+		{Symbol: sSubTwice, Kind: graph.KindMethod, Name: "twice", Parent: sSub, Span: span(subSrc, 5, "twice", 0), Extent: graph.Span{Start: graph.Pos{Line: 5, Col: 3}, End: graph.Pos{Line: 5, Col: 52}}},
+		{Symbol: sSubMine, Kind: graph.KindMethod, Name: "mine", Parent: sSub, Span: span(subSrc, 6, "mine", 0), Extent: graph.Span{Start: graph.Pos{Line: 6, Col: 3}, End: graph.Pos{Line: 6, Col: 31}}},
+	}
+	f.Refs = []graph.Ref{
+		{From: "", To: sHelper, Rel: graph.RelImport, Span: span(subSrc, 2, "Helper", 0)},
+		{From: sSub, To: sBase, Rel: graph.RelInherits, Span: span(subSrc, 3, "Base", 0)},
+		{From: sSubTwice, To: sHelper, Rel: graph.RelTypeRef, Span: span(subSrc, 5, "Helper", 0)},
+		{From: sSubTwice, To: sHelperTwo, Rel: graph.RelCall, Span: span(subSrc, 5, "two", 0)},
+		{From: sSubTwice, To: sBaseUnit, Rel: graph.RelCall, Span: span(subSrc, 5, "unit", 0)},
+		{From: sSubMine, To: sSubOwn, Rel: graph.RelRead, Span: span(subSrc, 6, "own", 0)},
+	}
+	return tr, tr.graph()
+}
+
+// pullsAnInstanceMethodUp: the declaration moves to the type above with the import it needs, and
+// the old file's import only it used goes; uses are left as written.
+func TestPlanPullUp(t *testing.T) {
+	tr, g := pullTree(t)
+	p, err := planPullUp(g, tr.root, moveRules, "Sub.twice", "", noneBuilt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{
+		"p/Base.x": "package p\n\nimport q.Helper\n\nclass Base {\n  int unit() { return 1; }\n\n  int twice() { return Helper.two() * unit(); }\n}\n",
+		"p/Sub.x":  "package p\nclass Sub extends Base {\n  int own = 3;\n  int mine() { return own; }\n}\n",
+	}
+	for f, w := range want {
+		if got := string(p.contents[f]); got != w {
+			t.Errorf("%s:\n%s\nwant:\n%s", f, got, w)
+		}
+	}
+	if _, err := planPullUp(g, tr.root, moveRules, "Sub.mine", "", noneBuilt); err == nil || !strings.Contains(err.Error(), "it uses Sub.own") {
+		t.Errorf("a method using the type's own field: %v", err)
+	}
+	if _, err := planPullUp(g, tr.root, moveRules, "Base.unit", "", noneBuilt); err == nil || !strings.Contains(err.Error(), "extends no type") {
+		t.Errorf("a type with nothing above it: %v", err)
+	}
+}

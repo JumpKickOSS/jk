@@ -1,0 +1,186 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+
+	"jumpkick.build/jk/internal/cli/args"
+	"jumpkick.build/jk/internal/cli/output"
+	"jumpkick.build/jk/internal/release"
+	"jumpkick.build/jk/internal/tui"
+)
+
+// jk self: the install of jk itself under the jk home (internal/release): update to the latest
+// release or a version, roll back to the one before, say which is installed.
+
+func (c *client) selfCommand() *args.Command {
+	status := &args.Command{Name: "status", Help: "Which version is installed, and the one rollback returns to", OutputFormats: machineFormats, Run: c.cmdSelfStatus}
+	return &args.Command{
+		Name: "self", Help: "Update jk itself, or roll it back (update, rollback, status)",
+		Subcommands: []*args.Command{
+			{Name: "update", Aliases: []string{"upgrade"}, Help: "Install the latest release (or a version), verified, and restart the daemon",
+				OutputFormats: machineFormats,
+				Params:        []args.Param{{Name: "version", Help: "The version (default: the latest)", Arity: args.ZeroOrOne}},
+				Options: []args.Opt{args.Flag("Only say whether a newer release exists", "-c", "--check"),
+					args.Flag("Install the release into the home's bin even when this jk belongs to a package manager", "--into-home")},
+				Run: c.cmdSelfUpdate},
+			{Name: "rollback", Help: "Make the version before the last update current again", OutputFormats: machineFormats, Run: c.cmdSelfRollback},
+			status,
+		},
+		Default: status,
+	}
+}
+
+func (c *client) releaseConfig() (release.Config, error) {
+	env := c.envLookup()
+	keys, err := release.TrustedKeys(c.jkHome(), env)
+	if err != nil {
+		return release.Config{}, err
+	}
+	return release.Config{Home: c.jkHome(), Base: env("JK_RELEASES_URL"), Keys: keys, Installed: c.installedVersion()}, nil
+}
+
+func (c *client) installedVersion() string {
+	if v := release.State(c.jkHome()).Current; v != "" {
+		return v
+	}
+	return version
+}
+
+func (c *client) cmdSelfStatus(_ context.Context, inv *args.Invocation) int {
+	d := c.decide(inv, true)
+	con := c.console(d)
+	defer con.Close()
+	st := release.State(c.jkHome())
+	exe, _ := os.Executable()
+	if d.Machine {
+		_ = output.NewPrinter(c.stdout).Emit("self", output.F("version", version), output.F("current", st.Current),
+			output.F("previous", st.Previous), output.F("executable", exe), output.F("home", c.jkHome()))
+		return tui.ExitOK
+	}
+	t := con.OutTheme()
+	cur := st.Current
+	if cur == "" {
+		cur = "none (this jk was not installed by the installer)"
+	}
+	prev := st.Previous
+	if prev == "" {
+		prev = "none"
+	}
+	con.Out(tui.DetailRow(t, "Running", version+" at "+exe), tui.DetailRow(t, "Installed", cur), tui.DetailRow(t, "Rollback to", prev),
+		tui.DetailRow(t, "Home", c.jkHome()))
+	return tui.ExitOK
+}
+
+func (c *client) cmdSelfUpdate(ctx context.Context, inv *args.Invocation) int {
+	d := c.decide(inv, true)
+	con := c.console(d)
+	defer con.Close()
+	cfg, err := c.releaseConfig()
+	if err != nil {
+		return c.fail(con, "Update", err.Error())
+	}
+	if pos := inv.Positionals(); len(pos) == 1 {
+		cfg.Version = strings.TrimPrefix(pos[0], "v")
+	}
+	have := c.installedVersion()
+	if inv.IsSet("check") {
+		v, err := release.Resolve(ctx, cfg)
+		if err != nil {
+			return c.fail(con, "Update", err.Error())
+		}
+		if d.Machine {
+			_ = output.NewPrinter(c.stdout).Emit("self-check", output.F("installed", have), output.F("latest", v), output.F("newer", v != have))
+			return tui.ExitOK
+		}
+		msg := "jk " + have + " is the latest"
+		if v != have {
+			msg = "jk " + v + " is available (installed " + have + "): jk self update"
+		}
+		con.Out(tui.Chip(con.OutTheme(), tui.IconCheck, tui.OK, "Update", msg))
+		return tui.ExitOK
+	}
+	if exe, err := os.Executable(); err == nil && !inv.IsSet("into-home") {
+		if owner := packageManaged(exe, c.jkHome()); owner != "" {
+			return c.fail(con, "Update", "this jk belongs to a package manager's install ("+owner+"); update it with the package manager "+
+				"(brew upgrade jk, scoop update jk), or --into-home to install the release into "+filepath.Join(c.jkHome(), "bin")+" beside it")
+		}
+	}
+	cfg.Progress = func(s string) {
+		if !d.Machine {
+			con.Err(con.ErrTheme().Dim(s))
+		}
+	}
+	v, err := release.Install(ctx, cfg)
+	if err != nil {
+		return c.fail(con, "Update", err.Error())
+	}
+	// The daemon is the old version's: a client refuses a daemon of another version, so it goes
+	// now (its jobs finish) and the next command starts the new one.
+	if r := c.stop(ctx, false, con, false); !r.ok {
+		con.Err(con.ErrTheme().Dim("the daemon did not stop: " + r.msg + "; `jk daemon restart` before the next build"))
+	}
+	// The agents' files name this jk's texts and hook options: the new jk writes its own.
+	updated := filepath.Join(c.jkHome(), "bin", "jk")
+	if runtime.GOOS == "windows" {
+		updated += ".exe"
+	}
+	if d.Machine {
+		c.reapplyAgents(ctx, con, updated, true)
+		_ = output.NewPrinter(c.stdout).Emit("self-update", output.F("from", have), output.F("to", v))
+		return tui.ExitOK
+	}
+	msg := "jk " + v + " is installed in " + filepath.Join(c.jkHome(), "bin")
+	if have == v {
+		msg = "jk " + v + " is installed already; reinstalled its files"
+	} else if have != "" {
+		msg = "Updated jk " + have + " → " + v
+	}
+	con.Out(tui.Chip(con.OutTheme(), tui.IconCheck, tui.OK, "Update", msg))
+	if exe, err := os.Executable(); err == nil && filepath.Dir(exe) != filepath.Join(c.jkHome(), "bin") {
+		con.Out(con.OutTheme().Dim(fmt.Sprintf("this jk runs from %s; the updated one is %s", exe, filepath.Join(c.jkHome(), "bin", "jk"))))
+	}
+	c.reapplyAgents(ctx, con, updated, false)
+	return tui.ExitOK
+}
+
+func (c *client) cmdSelfRollback(ctx context.Context, inv *args.Invocation) int {
+	d := c.decide(inv, true)
+	con := c.console(d)
+	defer con.Close()
+	have := c.installedVersion()
+	v, err := release.Rollback(c.jkHome())
+	if err != nil {
+		return c.fail(con, "Rollback", err.Error())
+	}
+	if r := c.stop(ctx, false, con, false); !r.ok {
+		con.Err(con.ErrTheme().Dim("the daemon did not stop: " + r.msg))
+	}
+	if d.Machine {
+		_ = output.NewPrinter(c.stdout).Emit("self-rollback", output.F("from", have), output.F("to", v))
+		return tui.ExitOK
+	}
+	con.Out(tui.Chip(con.OutTheme(), tui.IconCheck, tui.OK, "Rollback", "Rolled jk back "+have+" → "+v))
+	return tui.ExitOK
+}
+
+// packageManaged is the release directory a package manager installed this executable into
+// (a bin/ with the release's packs/ beside it, not the home's own bin), or "".
+func packageManaged(exe, home string) string {
+	p := release.PacksBeside(exe)
+	if p == "" {
+		return ""
+	}
+	dir := filepath.Dir(p)
+	if real, err := filepath.EvalSymlinks(home); err == nil {
+		home = real
+	}
+	if dir == home || strings.HasPrefix(dir, filepath.Join(home, "versions")+string(filepath.Separator)) {
+		return "" // the installer's own layout
+	}
+	return dir
+}

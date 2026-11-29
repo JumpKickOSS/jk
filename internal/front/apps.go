@@ -1,0 +1,263 @@
+package front
+
+import (
+	"context"
+	"fmt"
+	"net"
+	"os"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"jumpkick.build/jk/internal/mcp/tools"
+	"jumpkick.build/jk/internal/proc"
+	"jumpkick.build/jk/protocol"
+)
+
+// The run tool's backend: the app under development, one per project directory. start builds it
+// with a run job (the program the project's pack names, as jk run starts it), starts the program
+// under jkd (its own process group, stopped with jkd), keeps its last lines, and waits until its
+// port answers: the port asked for, else one the app logs. logs tails those lines, stop ends it.
+
+const (
+	appRing        = 4000             // lines kept per app
+	appLogChars    = 16000            // most characters a logs answer carries
+	appDefaultWait = 60 * time.Second // start's wait for the port
+	appNoPortWait  = 3 * time.Second  // with no port to wait for: alive this long is started
+)
+
+type apps struct {
+	m  *mcpBackends
+	mu sync.Mutex
+	by map[string]*app // by project directory
+}
+
+type app struct {
+	p     *proc.Process
+	argv  []string
+	start time.Time
+
+	mu    sync.Mutex
+	lines []string
+	seen  int64 // lines ever written
+}
+
+func (a *app) add(line string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.seen++
+	a.lines = append(a.lines, line)
+	if len(a.lines) > appRing {
+		a.lines = append(a.lines[:0], a.lines[len(a.lines)-appRing:]...)
+	}
+}
+
+func (a *app) tail() []string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return append([]string(nil), a.lines...)
+}
+
+// The port an app says it listens on: a host:port (or :port) first, else "port 8080".
+var (
+	hostPortRE = regexp.MustCompile(`(?:localhost|[0-9]{1,3}(?:\.[0-9]{1,3}){3}|\[[0-9a-fA-F:]*\]|\*|\s|^)?:([0-9]{2,5})\b`)
+	portWordRE = regexp.MustCompile(`(?i)\bport\b\D{0,3}([0-9]{2,5})\b`)
+)
+
+func newApps(m *mcpBackends) *apps { return &apps{m: m, by: map[string]*app{}} }
+
+var _ tools.Apps = (*apps)(nil)
+
+func (s *apps) Run(ctx context.Context, r tools.AppRequest) (string, bool, error) {
+	switch r.Action {
+	case "start":
+		return s.startApp(ctx, r)
+	case "logs":
+		s.mu.Lock()
+		a := s.by[r.Dir]
+		s.mu.Unlock()
+		if a == nil {
+			return "no app is running for " + r.Dir + ": run(action=start)", true, nil
+		}
+		return s.logs(a, r), false, nil
+	case "stop":
+		s.mu.Lock()
+		a := s.by[r.Dir]
+		delete(s.by, r.Dir)
+		s.mu.Unlock()
+		if a == nil {
+			return "no app is running for " + r.Dir, false, nil
+		}
+		a.p.Stop(2 * time.Second)
+		ex, _ := a.p.Wait()
+		return "stopped: " + ex.String(), false, nil
+	}
+	return "", true, tools.Invalid("action is start, logs or stop")
+}
+
+func (s *apps) startApp(ctx context.Context, r tools.AppRequest) (string, bool, error) {
+	s.mu.Lock()
+	old := s.by[r.Dir]
+	delete(s.by, r.Dir)
+	s.mu.Unlock()
+	if old != nil {
+		old.p.Stop(2 * time.Second)
+		_, _ = old.p.Wait()
+	}
+	d := s.m.d()
+	j, err := d.Submit(protocol.SubmitParams{Origin: "mcp", Verb: "run", Dir: r.Dir, Build: &protocol.BuildRequest{}, Trigger: "mcp", Detach: true})
+	if err != nil {
+		return "", true, opsErr(err)
+	}
+	select {
+	case <-j.Done():
+	case <-ctx.Done():
+		return "", true, ctx.Err()
+	}
+	out, _ := j.Outcome()
+	if out.Status != protocol.JobSucceeded {
+		_ = s.m.Wait(ctx, j.ID)
+		text := fmt.Sprintf("FAIL: the build did not succeed (%s)", out.Status)
+		if run, ok, _ := s.m.FindJob(ctx, j.ID); ok {
+			if v, err := s.m.Verdict(ctx, run); err == nil {
+				text += "\n" + v
+			}
+		}
+		return text, true, nil
+	}
+	if out.Run == nil || len(out.Run.Argv) == 0 {
+		return "FAIL: the project builds no program to run", true, nil
+	}
+	a := &app{argv: append(append([]string(nil), out.Run.Argv...), r.Args...), start: time.Now()}
+	p, err := proc.Start(context.Background(), proc.Spec{Argv: a.argv, Env: os.Environ(), Dir: r.Dir, Label: out.Run.Program,
+		Stdout: a.add, Stderr: a.add})
+	if err != nil {
+		return "FAIL: " + err.Error(), true, nil
+	}
+	a.p = p
+	s.mu.Lock()
+	s.by[r.Dir] = a
+	s.mu.Unlock()
+	wait := appDefaultWait
+	if r.TimeoutS > 0 {
+		wait = time.Duration(r.TimeoutS) * time.Second
+	}
+	deadline := time.Now().Add(wait)
+	port := r.Port
+	for {
+		select {
+		case <-p.Done():
+			ex, _ := p.Wait()
+			s.mu.Lock()
+			if s.by[r.Dir] == a {
+				delete(s.by, r.Dir)
+			}
+			s.mu.Unlock()
+			return "FAIL: " + ex.String() + " before it was ready\n" + lastLines(a.tail(), 30), true, nil
+		case <-ctx.Done():
+			return "", true, ctx.Err()
+		case <-time.After(150 * time.Millisecond):
+		}
+		if port == 0 {
+			port = loggedPort(a.tail())
+		}
+		if port > 0 && answers(port) {
+			return fmt.Sprintf("READY: %s answers on port %d (pid %d, %s)\n%s", out.Run.Program, port, p.PID(),
+				time.Since(a.start).Round(10*time.Millisecond), lastLines(a.tail(), 10)), false, nil
+		}
+		if port == 0 && time.Since(a.start) > appNoPortWait {
+			return fmt.Sprintf("STARTED: %s is running (pid %d) and named no port; pass port=… to wait for one, action=logs for its output\n%s",
+				out.Run.Program, p.PID(), lastLines(a.tail(), 10)), false, nil
+		}
+		if time.Now().After(deadline) {
+			return fmt.Sprintf("FAIL: nothing answered on port %d within %s; the app is still running (action=stop ends it)\n%s",
+				port, wait, lastLines(a.tail(), 30)), true, nil
+		}
+	}
+}
+
+func loggedPort(lines []string) int {
+	for i := len(lines) - 1; i >= 0 && i >= len(lines)-200; i-- {
+		for _, re := range []*regexp.Regexp{hostPortRE, portWordRE} {
+			if m := re.FindStringSubmatch(lines[i]); m != nil {
+				if n, err := strconv.Atoi(m[1]); err == nil && n > 0 && n < 65536 {
+					return n
+				}
+			}
+		}
+	}
+	return 0
+}
+
+func answers(port int) bool {
+	for _, host := range []string{"127.0.0.1", "::1"} {
+		c, err := net.DialTimeout("tcp", net.JoinHostPort(host, strconv.Itoa(port)), 200*time.Millisecond)
+		if err == nil {
+			_ = c.Close()
+			return true
+		}
+	}
+	return false
+}
+
+func lastLines(lines []string, n int) string {
+	if len(lines) > n {
+		lines = lines[len(lines)-n:]
+	}
+	return strings.Join(lines, "\n")
+}
+
+func (s *apps) logs(a *app, r tools.AppRequest) string {
+	lines := a.tail()
+	if r.Log != "" {
+		if b, err := os.ReadFile(r.Log); err == nil {
+			lines = append(lines, strings.Split(strings.TrimRight(string(b), "\n"), "\n")...)
+		}
+	}
+	if q := r.Request; q != "" {
+		var keep func(string) bool
+		if len(q) > 2 && strings.HasPrefix(q, "/") && strings.HasSuffix(q, "/") {
+			if re, err := regexp.Compile(q[1 : len(q)-1]); err == nil {
+				keep = re.MatchString
+			}
+		}
+		if keep == nil {
+			keep = func(l string) bool { return strings.Contains(l, q) }
+		}
+		var out []string
+		for _, l := range lines {
+			if keep(l) {
+				out = append(out, l)
+			}
+		}
+		lines = out
+	}
+	if len(lines) > r.Lines && r.Lines > 0 {
+		lines = lines[len(lines)-r.Lines:]
+	}
+	text := strings.Join(lines, "\n")
+	if len(text) > appLogChars {
+		text = "…" + text[len(text)-appLogChars:]
+	}
+	state := "running"
+	select {
+	case <-a.p.Done():
+		ex, _ := a.p.Wait()
+		state = ex.String()
+	default:
+	}
+	return fmt.Sprintf("%s (pid %d, %s): %d lines\n%s", strings.Join(a.argv[:1], " "), a.p.PID(), state, len(lines), text)
+}
+
+// stopAll ends every app: jkd is stopping.
+func (s *apps) stopAll() {
+	s.mu.Lock()
+	all := s.by
+	s.by = map[string]*app{}
+	s.mu.Unlock()
+	for _, a := range all {
+		a.p.Stop(time.Second)
+	}
+}

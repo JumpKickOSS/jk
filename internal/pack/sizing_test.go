@@ -1,0 +1,86 @@
+package pack
+
+import (
+	"testing"
+
+	"jumpkick.build/jk/internal/proc"
+	"jumpkick.build/jk/protocol"
+)
+
+func TestParsePoolMemory(t *testing.T) {
+	tests := []struct {
+		in   string
+		want map[string]int64
+		err  bool
+	}{
+		{"", map[string]int64{}, false},
+		{"javac=4g", map[string]int64{"javac": 4 * proc.GiB}, false},
+		{" java/javac = 512m , junit=1048576 ", map[string]int64{"java/javac": 512 * proc.MiB, "junit": 1 << 20}, false},
+		{"javac=64k", map[string]int64{"javac": 64 << 10}, false},
+		{"javac", nil, true},
+		{"=4g", nil, true},
+		{"javac=lots", nil, true},
+		{"javac=0", nil, true},
+		{"javac=-1g", nil, true},
+	}
+	for _, tt := range tests {
+		got, err := ParsePoolMemory(tt.in)
+		if (err != nil) != tt.err {
+			t.Errorf("%q: err %v, want error %v", tt.in, err, tt.err)
+			continue
+		}
+		if len(got) != len(tt.want) {
+			t.Errorf("%q: %v, want %v", tt.in, got, tt.want)
+		}
+		for k, v := range tt.want {
+			if got[k] != v {
+				t.Errorf("%q: %s = %d, want %d", tt.in, k, got[k], v)
+			}
+		}
+	}
+}
+
+func TestOfferFor(t *testing.T) {
+	const G, M = proc.GiB, proc.MiB
+	wide := protocol.WorkerLaunch{Concurrency: 8, Reuse: "warm",
+		Memory: protocol.MemorySpec{DefaultBytes: G, PerSlotBytes: 256 * M, MinBytes: 512 * M}}
+	plenty := proc.HostMemory{Total: 64 * G, Available: 48 * G}
+	tests := []struct {
+		name      string
+		launch    protocol.WorkerLaunch
+		base      int64
+		cpus      int
+		budget    int64
+		running   int64
+		capacity  int64
+		host      proc.HostMemory
+		wantSlots int
+		wantSize  int64
+		wantOK    bool
+	}{
+		{"every slot it asks for", wide, G, 24, 0, 0, 0, plenty, 8, G + 7*256*M, true},
+		{"no more slots than cores", wide, G, 4, 0, 0, 0, plenty, 4, G + 3*256*M, true},
+		{"a single-use pool gets one", func() protocol.WorkerLaunch { l := wide; l.Reuse = "single"; return l }(), G, 24, 0, 0, 0, plenty, 1, G, true},
+		{"concurrency 0 is one", protocol.WorkerLaunch{Memory: protocol.MemorySpec{DefaultBytes: G}}, G, 24, 0, 0, 0, plenty, 1, G, true},
+		{"held to maxBytes", func() protocol.WorkerLaunch { l := wide; l.Memory.MaxBytes = 2 * G; return l }(), G, 24, 0, 0, 0, plenty, 8, 2 * G, true},
+		{"the pool budget pays for fewer slots", wide, G, 24, 2 * G, 0, 0, plenty, 5, 2 * G, true},
+		{"less what the pool already runs", wide, G, 24, 3 * G, G + 256*M, 0, plenty, 4, G + 768*M, true},
+		{"no room beside the running workers", wide, G, 24, 2 * G, 1536 * M, 0, plenty, 1, G, false},
+		{"a budget below one slot still starts one", wide, G, 24, 512 * M, 0, 0, plenty, 1, G, false},
+		{"the host's free memory less its reserve", wide, G, 24, 0, 0, 0, proc.HostMemory{Total: 16 * G, Available: 2*G + 1536*M}, 3, G + 512*M, true},
+		{"a host with nothing free still starts one", wide, G, 24, 0, 0, 0, proc.HostMemory{Total: 8 * G, Available: G}, 1, G, true},
+		{"unknown host memory is no bound", wide, G, 24, 0, 0, 0, proc.HostMemory{Total: -1, Available: -1}, 8, G + 7*256*M, true},
+		{"a cost above the default is the base", wide, 3 * G, 2, 0, 0, 0, plenty, 2, 3*G + 256*M, true},
+		{"half the ledger's capacity", wide, G, 24, 0, 0, 4 * G, plenty, 5, 2 * G, true},
+		{"minBytes floors the size", wide, 128 * M, 1, 0, 0, 0, plenty, 1, 512 * M, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			o, ok := offerFor(tt.launch, tt.base, tt.cpus, tt.budget, tt.running, tt.capacity, tt.host)
+			if o.Slots != tt.wantSlots || o.Size != tt.wantSize || ok != tt.wantOK {
+				t.Errorf("offer %d slots at %s, room %v; want %d at %s, %v",
+					o.Slots, proc.FormatBytes(o.Size), ok, tt.wantSlots, proc.FormatBytes(tt.wantSize), tt.wantOK)
+			}
+		})
+	}
+}

@@ -1,0 +1,9 @@
+name = "shapes"
+version = "1.0.0"
+
+[java]
+group = "com.example.shapes"
+version = 25
+
+[workspace]
+members = ["api", "impl", "empty"]

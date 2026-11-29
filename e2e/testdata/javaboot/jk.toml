@@ -1,0 +1,16 @@
+name = "sb"
+version = "1.0.0"
+
+[java]
+group = "com.example.sb"
+version = 25
+
+[java.dependencies]
+spring-boot = { group = "org.springframework.boot" }
+
+[java.application]
+main = "sb.App"
+
+# jk's Spring Boot plugin: its BOM, -parameters, and the boot jar as the main artifact.
+[java.spring-boot]
+version = "4.1.2"

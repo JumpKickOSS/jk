@@ -1,0 +1,1641 @@
+# JumpKick polyglot plan: Go client, Go daemon, language packs, a graph for every language
+
+2026-11-26. Code surveyed at `main@27b3219738` (0.61.0). Builds on `~/src/jk-polyglot-analysis.md`
+(2026-11-15), whose language-by-language reasoning (observe / intercept / own) still holds and is
+not repeated here. Statements about other ecosystems that I could not confirm today are marked
+*(unverified)*.
+
+---
+
+## 1. Decisions
+
+Owner, 2026-11-26:
+
+| # | Decision |
+|---|---|
+| D1 | **The split happens now. 1.0 is the polyglot core**: a Go `jk`, a Go `jkd`, and Java as language pack number one. Java is still the only language at full depth at 1.0. This replaces the 2026-11-15 decisions "nothing but Java before 1.0" and "rewrite deferred" (epic JK-H9F30's non-goals). |
+| D2 | Client and core daemon are **reimplemented in Go**. |
+| D3 | Exact graph facts for Java and C# are **compiler-hosted** (javac, Roslyn) in each language's own process, over jk's protocol. Not LSP. Store, linker, query and refactoring engine are Go. |
+| D4 | **Go is the second language**, at intercept depth. jk's own repository becomes the first polyglot workspace. |
+
+Mine, made so the plan can proceed; each is cheap to reverse before the phase that depends on it:
+
+| # | Decision | Reverse by |
+|---|---|---|
+| D5 | Migration is **clean design, staged cutover** (section 3). | start of phase 2 |
+| D6 | The protocols stay **newline-delimited JSON over stdio and local sockets**. No WebSockets. | — |
+| D7 | Messages are described in **JSON Schema 2020-12**, with an AsyncAPI 3 document generated over them for reading. The envelope becomes **JSON-RPC 2.0** if the phase 0 measurement allows (section 5). | end of phase 0 |
+| D8 | **One MCP server, one tool list**, language-neutral names. Packs supply capabilities behind the tools, never tools of their own. | — |
+| D9 | Other languages keep the depths already chosen: TypeScript delegates install to npm/pnpm/bun and the lockfile stays theirs; Go, Rust and C/C++ intercept; C# owns SDK-style projects. jk writes its own installer or resolver for an ecosystem only after a scoreboard shows it winning. | per language |
+| D10 | Owner, 2026-11-26: the Go client, daemon and protocol contracts live in a **new repository, `~/src/oss/jkd`** (module `jumpkick.build/jkd`). The Java modules stay in `~/src/oss/jk` and become the Java pack. Superseded 2026-11-28 by roadmap decision 2 (`docs/roadmap.md`, `docs/design/cutover.md`): this tree is the new `JumpKickOSS/jk`, module `jumpkick.build/jk`, with the Java the pack needs in `packs/java/jvm`; the Java-only jk is frozen as `jk-java`. | — |
+
+On Go rather than Rust (the earlier analysis leaned Rust for the kernel): Go is now the better
+choice for a reason that analysis did not weigh. Two of the four target type checkers are Go
+libraries (`go/types`, and the TypeScript 7 compiler), so their graph extractors can run inside
+`jkd` with no helper process.
+
+---
+
+## 2. Where the code stands
+
+About 366k lines of main Java in the engine and its libraries, 88k in the client, 25k in
+`shared/client-io`, 29k in the graph (`shared/code-graph` + `plugins/graph`).
+
+| Area | Fact | Consequence |
+|---|---|---|
+| Engine neutrality | By a text heuristic: 31% neutral (~114k), 27% mixed (~98k), 42% JVM (~154k). Neutral: `engine/http` (20k, of which MCP 9.4k), `journal` 11k, `verbs`, `jobs`, sessions, election, containment. JVM: `compile`, `test`, most of `runtime` (58k), `server/io`, `server/resolver`, `server/toolchain` (Maven and Gradle import), `toolchain-jdk`. | The Go core replaces roughly the neutral third plus the neutral half of the mixed third. The JVM 42% stays Java and becomes the Java pack. |
+| Plan assembly | `CorePlan.build` adds `parseBuild`, `syncDeps`, `ensureJdk` to every module before it branches to Node (`runtime/CorePlan.java:68-74`). `ModuleShape` is a record of JVM language flags. `BuildPlan` and `Task` are generic. | The DAG types carry over as a design; the planner is the pack's. |
+| Cache | `ActionRecordText` names no language and readers skip unknown lines. `StepKinds` are already open namespaced strings (`java:compile`, `node:*`). `ActionKey.forArtifact` is the one generic key; `forJavac`/`forKotlinc`/`forGroovyc` are pack logic. `CacheBackend.Accept` is keyed on `toolchain:jdk:`. Target platform is recorded but never part of the key. | The record format is close to final. Keys need a generic toolchain token and an optional target dimension. |
+| Resolver | `PackageSource` takes string ids, but `VersionSet` and `PubGrubSolver` call Maven's `Versions.compare` directly and assume `group:artifact` keys. | The resolver stays in the Java pack as is. A second "own" ecosystem (NuGet) gets its solver in its own pack; a shared Go PubGrub is not needed for 1.0. |
+| Toolchains | JDK and Node have separate stacks; `Project` has a field per toolchain; `Lockfile` has typed `JdkPin`/`NodePin` slots. | One toolchain service in `jkd` with a per-pack descriptor (discover, pin, download, verify). |
+| Node | Built into the engine (~6.9k lines), a bare fork with regex-scraped output, still requires a Maven `group` and gets `ensureJdk`. | The proof that "special case in the engine" does not scale; it becomes a pack in phase 5. |
+| Client wire | JSONL with a `type` field, hand-written encoders, 167 type tokens in one constants file (55 client→engine, 32 acks, 68 events). One request per connection; cancel arrives on a second connection. No schema of any kind. `EventCatalog` (68 rows) is the nearest thing. Same-version client and engine only. HTTP `/api` is a second hand-written model. | A redesign, not a transliteration, is justified: request ids, one multiplexed connection, one model for socket and HTTP. |
+| Worker protocol | Launch is hardwired to `java … PluginMain <spec-file>`; stdout JSONL with one of 34 per-plugin prefixes; a per-worker loopback command socket; the memory budget reaches a worker only as `-Xmx`. No non-JVM process speaks it. | Needs a neutral launcher (any argv), a byte budget, and one framing. |
+| Client | 88k lines: TUI 15.6k, own terminal layer 4.7k (FFM termios / Windows console, no JLine), own argv parser, engine spawn 10.5k, toolchain commands 9.2k, system commands 14k. MCP is a 539-line stdio relay to the engine. JSONL output is shaped by the client. Imports 165 wire types and ~300 types from other shared modules. | The client is thinner in logic than its size suggests. JDK install and similar client-only commands move behind `jkd`. |
+| Client numbers | `--version` 3.9 ms p50; warm no-op build 66 ms; no-op build that starts the engine 1,111 ms; native binary 40.2 MB. | The bars a Go client must meet, and the one (engine start) a Go daemon should beat by a wide margin. |
+| Graph model | Nodes have a line, no column or span. Ids are path + name, case-folded, with no language field. All overloads share one node, told apart by JVM descriptors in `extra`. Queries run in a JVM `jk-graph` worker; the smallest repo takes ~4.6 s to index, jk itself 8.9 s, refresh 2.1 s. | The id and position model must change before a second language; an in-`jkd` Go graph removes the worker and its start-up floor. |
+| Graph facts | Three Java sources: regex scan (works on broken code), class-file facts via ASM in the engine, and a javac `TaskListener` writing exact reference spans. Every other extractor is a hand-written regex scanner except JS/TS, which runs oxc on Node. No tree-sitter or parser library anywhere. Scala, C#, Go, Python: nothing. | The exact tier already has the right shape for Java. The syntactic tier is weak everywhere and is where a real parser pays. |
+| Graph features | Read: usages, find, read, query. Edits: rename, delete, move, pull-up, extract-interface. Rename edits at javac spans, recompiles, and undoes itself if references moved. Anchors: config, env, route, table, column, port, json, bean; pushed on a passing `build` verdict after an edit. | The verify-by-recompile pattern is the language-neutral refactoring contract. |
+| Tests reusable as conformance | `WireContract` (6 cases), frozen-bytes tests for events and `-O jsonl`, `VtScreen` and `TuiModeFixturesTest`. All are Java string literals. `e2e/cli` (35k lines) drives the client in-process. | Conformance data has to be lifted into files before a second implementation can use it. That is phase 0 work. |
+
+---
+
+## 3. Migration: clean design, staged cutover
+
+You asked whether a strangler pattern costs the chance to do it right. It does not, for this
+reason: **changing language already makes every line of the core new.** No Java survives in `jkd`
+under either strategy, so the classic strangler cost (old code shaping new code) does not apply.
+The two strategies end in the same system. They differ only in whether anyone runs the new code
+before the end.
+
+What a pure clean-room rewrite would add is risk without added cleanliness:
+
+- The Java engine's 207k lines of tests encode a year of correctness fixes. Behaviour that is not
+  re-proved slice by slice against real builds is lost quietly.
+- Months with two engines and nothing shipped; the Java side keeps moving and the target drifts.
+- Design errors in the pack contract surface only at cutover, when they are most expensive.
+
+What would make a staged cutover unclean is letting the old engine dictate the new boundary. So
+the rules are:
+
+1. **The target design is written first and is not negotiable by the old code.** Protocols, record
+   formats, the pack contract and the graph schema are designed for the end state (phase 0).
+2. **Where old and new disagree, the Java side adapts.** Adapters live in the Java host and are
+   deleted with the code they adapt. Nothing Java-shaped enters a Go package.
+3. **Formats change freely** (pre-1.0, no versioning). No Go code reads an old format.
+4. **Each cutover deletes the Java code it replaces in the same change.** Nothing runs in both.
+5. **The client is clean-room**: it is a leaf, so it is written whole and switched in one step.
+
+The one compromise this accepts: in phase 2a `jkd` delegates whole build requests to the Java
+host through an interface that phase 2b deletes. It is named temporary and has an end date.
+
+---
+
+## 4. Target architecture
+
+"Engine" stops being the right word. Proposed vocabulary:
+
+| Piece | What | Written in | Lifetime |
+|---|---|---|---|
+| `jk`, `jkx` | The one front door for every language: CLI, TUI, JSONL, the stdio MCP relay | Go | per command |
+| `jkd` | The daemon: everything no language owns | Go | resident |
+| **Pack** | Everything one language owns: a descriptor, a host, workers | — | — |
+| **Pack host** | The pack's resident brain: reads its manifest tables, resolves, plans, computes keys, extracts graph facts. Started on first use, so a Go-only repository never starts a JVM. | the language's runtime (JVM, CLR, Node), or Go inside `jkd` for Go and possibly TypeScript | resident while used |
+| **Worker** | Runs actions: compile, test, package | the language's runtime | pooled |
+
+`jk` and `jkd` are one Go module and can be one multi-call binary (as `jkx` is today).
+
+**`jkd` owns:** sockets and the job model; workspace and member discovery; the action DAG across
+members of any language and its scheduler; process launch, leases, containment and memory
+admission for every host and worker; CAS, action cache, records, remote cache client; journal,
+build records, results file, diagnostics; ETA and explain; the toolchain store and installer;
+secrets and credentials; REST API, event stream, web UI; MCP; the graph store, linker, query and
+refactoring engine; guards and format as lanes; image build.
+
+**A pack supplies** (the contract, to be written as schema in phase 0):
+
+1. a descriptor: manifest tables it reads, native files it recognises, toolchain kinds, depth;
+2. toolchain discovery, pin and download rules;
+3. dependency resolution (own) or a lock adapter (native lock stays the truth);
+4. a planner: actions with inputs, outputs and keys, including interface digests where the
+   language has them (Java ABI, .NET reference assemblies; Go needs none);
+5. workers that execute those actions;
+6. a test adapter into the neutral result model (container path + case);
+7. graph extractors: syntactic and exact, each stating its grade;
+8. refactoring support: the semantic check after an edit;
+9. project-model export for editors, import from native builds, format and lint adapters,
+   packaging kinds.
+
+Concepts a language lacks are left empty, not emulated. There is no universal "scope" or
+"annotation processing" phase.
+
+**Depth per language** (unchanged from the earlier analysis):
+
+| Language | Depth | Dependencies | 1.0? |
+|---|---|---|---|
+| Java, Kotlin, Groovy, Scala | own | jk's PubGrub over Maven | yes, full |
+| Go | intercept: `go.mod` is the truth; `GOCACHEPROG`, `go list`, `go test -json` | Go's own | yes, as the proof |
+| TypeScript / JavaScript | own the task graph, type-check and tests; delegate install and bundling | npm/pnpm/bun lock, frozen | Node as a pack; depth after |
+| C# / .NET | own SDK-style projects; observe the rest; generated `.csproj` | NuGet, in the pack | after 1.0 |
+| Rust, C/C++ | intercept (`RUSTC_WRAPPER`, compiler launcher) | native | after 1.0 |
+
+---
+
+## 5. Protocols
+
+Three contracts, all in `protocol/`, all the same framing:
+
+| Contract | Between | Transport |
+|---|---|---|
+| Client | `jk`, editors, web UI ↔ `jkd` | Unix socket (loopback TCP + token on Windows); the same messages over HTTP + SSE |
+| Pack | `jkd` ↔ pack host | stdio |
+| Worker | `jkd` ↔ worker | stdio |
+
+- **Framing: one JSON object per line.** Every language has a JSON library and stdio; nothing
+  needs a web client. WebSockets would add a dependency to every worker and buy nothing locally.
+- **Definition language: JSON Schema 2020-12**, one file per message family. Go structs and Java
+  records are generated from it (or checked against it where a hand-written type is kept).
+- **AsyncAPI 3** is the right model for "these messages flow on these channels in these
+  directions" and uses JSON Schema for payloads, so an AsyncAPI document is generated over the
+  same schemas for documentation. Its code generators have no binding for stdio or Unix sockets
+  (none found today), so nothing depends on them.
+- **Envelope: JSON-RPC 2.0, newline-delimited**, as MCP, LSP and BSP use. It gives request ids,
+  responses, notifications and cancellation without inventing them, and one multiplexed connection
+  replaces today's connection-per-request and cancel-on-a-second-connection. To confirm in phase
+  0: the cost on the hot event stream against today's byte-frozen events. If it measures badly,
+  events keep a bare `type` envelope and only requests use JSON-RPC.
+- **Language-specific request settings sit in a per-pack section** (`"java": {…}`), never at top
+  level. `ProjectInfo` becomes neutral fields plus per-pack sections. Stage and step names are
+  strings; clients render steps they have never heard of.
+- **Compatibility:** `jk` and `jkd` ship together and stay same-version. The pack and worker
+  contracts are what third parties write against; they are frozen at 1.0 and free until then.
+- **Conformance:** recorded transcripts as `.jsonl` files beside the schemas, replayed by every
+  implementation. Today's Java string-literal goldens are lifted into them.
+
+---
+
+## 6. Client (`jk` in Go)
+
+- Same three output modes, chosen by the same rules `StreamCaps` applies today: interactive ANSI
+  with OSC, plain ASCII for non-terminals and CI, and `-O jsonl`.
+- The terminal layer is ported, not swapped for a framework, so the TUI looks and behaves the
+  same (`golang.org/x/sys` for termios and the Windows console).
+- Client-only logic shrinks. JDK and tool installs, auth and repository login become `jkd`
+  services behind the wire. What must stay in the client: argv parsing, rendering, starting and
+  updating `jkd`, shell activation, and `--version`/`--help` without a daemon.
+- `jk mcp` stays a thin stdio relay. The MCP server is in `jkd`.
+- **MCP surface:** one tool list. `deps`, `why`, `outdated` take a package as the member's pack
+  names it (jkd routes by member, so no ecosystem prefix is needed); `jdk` and `node` become one `toolchain` tool; graph tools address symbols by a
+  language-neutral id. Default tools and byte budgets stay as they are.
+- Bars: `--version` ≤ 4 ms, warm no-op build ≤ 66 ms, binary smaller than 40 MB, and the lifted
+  TUI and JSONL conformance data passing unchanged.
+
+---
+
+## 7. The graph and `jk code`
+
+**In `jkd`, in Go:** the store, linker, query engine, budgets, anchors, and the refactoring
+engine (compute edits, apply, ask the pack to verify, undo on failure). No worker process, no
+start-up floor.
+
+**Schema changes first** (they block every second language):
+
+- Symbol ids carry a scheme and are SCIP-shaped: language, package system, package, descriptor.
+  Overloads are distinct symbols with a pack-defined disambiguator, not JVM descriptors in `extra`.
+- Positions are spans (start and end, line and column), not a line.
+- Declaration kinds are an open vocabulary over a small shared set.
+
+**Two tiers of fact, per language:**
+
+| Tier | Source | Works when | Grade |
+|---|---|---|---|
+| Syntactic | A real parser inside `jkd`. tree-sitter is the candidate; a pure-Go runtime (`gotreesitter`, 206 grammars, young, self-reported performance) avoids cgo and keeps cross-compilation trivial. Phase 0 spike decides between it, cgo, and wasm. | Always: broken code, no toolchain installed | declared / inferred |
+| Exact | The language's own type checker | The code compiles and the toolchain is present | bound |
+
+| Language | Exact source | Where it runs |
+|---|---|---|
+| Java | javac `TaskListener` (exists) + class-file facts (exist; move from the engine into the Java host) | Java pack |
+| Go | `go/packages` + `go/types` | inside `jkd` |
+| TypeScript | TypeScript 7 compiler. 7.0 shipped with no programmatic API; 7.1 restores one (beta October 2026, stable not confirmed). Whether its Go packages can be linked into `jkd` is *(unverified)*: spike. Fallback: a Node worker. | `jkd` or Node pack |
+| C# | Roslyn semantic model | .NET pack |
+
+The anchor extractors (SQL, config, env, routes, Dockerfile, CI, shell) are ported to Go and move
+from regex to the syntactic tier where a grammar exists.
+
+**Refactoring parity with JetBrains is a ladder, not a milestone.** Each language climbs the same
+rungs and each rung is admitted by the bench: find and usages → rename → move and delete →
+signature change → extract and inline → hierarchy moves. Java is on rung three today.
+
+**Dynamically typed languages** (Python, plain JavaScript, PHP) get the syntactic tier and
+anchors, which is what SQL and front-end code get today. An exact tier needs a type checker and
+none of theirs is written in Go; that is a later decision, per language, by measurement. Answers
+never claim completeness the tier cannot give.
+
+---
+
+## 8. Phases
+
+Each phase ends on a gate. Java's scoreboard walls and the agent bench (tier 0, 1 and a sliver of
+2) must not regress at any gate.
+
+**Phase 0 — contracts and conformance** (in the Java tree; nothing ships differently)
+
+- `protocol/`: schemas for the client, pack and worker contracts; the pack contract written out.
+- Wire messages take their neutral form: per-pack sections, generic toolchain token, optional
+  target in keys, tests as container path + case.
+- Conformance data lifted into files: wire transcripts, `-O jsonl` bytes, TUI screens.
+- Go toolchain in the repository and in the gate.
+- Spikes with numbers: JSON-RPC cost on the event stream; idle RSS and start time of a minimal
+  `jkd` beside today's engine; tree-sitter runtime choice; TypeScript 7 linkability.
+- Gate: schemas validate every message the Java engine sends in a full self-host build.
+
+**Phase 1 — `jk` in Go**
+
+- The Java engine learns the new client contract; the Go client is written against it.
+- Gate: conformance files pass, `e2e/cli` scenarios re-expressed against the binary pass on
+  Linux, macOS and Windows, latency bars met. Then the Java client and old wire are deleted.
+
+**Phase 2 — `jkd`**
+
+- 2a: `jkd` is the front door. It owns sockets, jobs, sessions, journal, results, CAS and action
+  cache, toolchain store, secrets, REST, SSE, web UI, MCP. Builds are delegated whole to the Java
+  host (the temporary interface).
+- 2b: `jkd` owns the action DAG, scheduler, leases, containment, admission, ETA and explain. The
+  Java host is reduced to the pack contract: plan, resolve, keys, facts, plus its workers.
+- Gate: self-host green; no JVM runs until a Java module needs one; idle RSS and cold start
+  measured against the Java engine and recorded.
+
+**Phase 3 — Go pack** (intercept)
+
+- `GOCACHEPROG` into the CAS, plan from `go list`, tests from `go test -json`, toolchain from
+  `go.mod`. jk builds its own Go code.
+- Gate: `jk build` on this repository builds Java and Go members in one DAG; `go build` run by
+  hand still works and shares the cache.
+
+**Phase 4 — graph core in Go**
+
+- New id and span schema; store, linker, query, anchors and refactoring engine in `jkd`;
+  syntactic tier; Java exact facts from the Java host; Go exact facts in-process.
+- Gate: graph-retrieval and agent bench at or above today's Java numbers; the same questions
+  answered for Go; the `jk-graph` worker deleted.
+
+**Phase 5 — Node as a pack**
+
+- No JDK step, no `group`, a worker in place of the bare fork, lock adapter. TypeScript exact
+  facts if the phase 0 spike allowed.
+
+**Phase 6 — 1.0**
+
+- Pack and worker contracts frozen. Per-language pages that say plainly how deep jk goes.
+
+After 1.0: C#/.NET (own), TypeScript depth, Rust, C/C++, the refactoring ladder per language.
+
+Phases 1 and the Java-side half of 2b (reshaping the engine into plan / resolve / keys behind the
+pack contract) can run at the same time. Phases 3 and 4 can run at the same time after 2b.
+
+## Status in this repository (2026-11-27, end of day; layout as of the cutover, 2026-11-29)
+
+What this repository holds against each phase. "Done" means code with tests that pass here
+(`go test -race -short ./...`, `go test ./e2e ./packs/java`); "vetted" means `GOOS=windows|darwin go
+vet` passes and nothing was run on that platform (since branch `ports`, 2026-11-28, the suites run on
+macOS arm64 and Windows 11 amd64 through `scripts/remote-check.sh`: see "Platforms" below). Nothing below has run against the Java engine,
+and nothing has run on macOS or Windows.
+
+**Phase 0 — contracts and conformance.** Done: the three contracts as JSON Schema
+(`protocol/schema`; 24 client methods and `$/cancel`, with the `graph/*` family; ten more, the housekeeping family, on branch `verbs`), Go types,
+examples, 10 conformance transcripts, the AsyncAPI document, the JSON-RPC envelope spike. Not done: the gate (schemas
+validate every message the Java engine sends in a self-host build) was never run; the Java
+string-literal goldens (`-O jsonl` bytes, TUI screens) are not lifted; no TypeScript 7 spike.
+Conformance transcripts are schema-checked; handshake, ping, status, cancel and suspend are
+replayed against a daemon, `pack-describe-plan` and `worker-execute` against jkd's pack and worker
+side (`internal/pack/conformance_test.go`); `graph.jsonl` is not replayed.
+
+**Phase 1 — `jk` in Go.** Done: build, test, run, history, results, details, flaky (detection, quarantine, issue and release: branch `rest`), slowest, guard, audit, deny (branch `quality`),
+status, daemon, doctor, config, env, completion, mcp (stdio relay), web, decide and code, in text,
+ANSI and `-O jsonl` (`-O json` is refused with a hint to `jsonl`: there is no one-document form);
+failed tests are named with their messages in plain and ANSI output whether a
+pack reports them as cases (Go) or diagnostics. `jk run` builds a program and starts it in the
+client with the terminal attached (Go and Java, below). A closed stdout (`jk build | head`) no longer
+cancels the build: jk stops writing, follows the job to its end and exits with its status (Unix; the
+Windows side is vetted only); a run cancelled before any step came to a result keeps its record but
+leaves `target/jk-results.md` to the last run that did something. `jk test` selects tests
+(`-S <container>[#case]`, `--case`, `-s/--suite`, `-A`, `-I/-E` tags; branch `plan-cache`): the
+selection reaches every pack in the plan request, and a job whose selection sets a part that a
+pack planning tests does not report applying (`PlanResult.appliedTests`) fails with that said, from
+the CLI and MCP alike, instead of running every test (the Go pack applies containers and cases; the
+Java pack every part, since the integration on branch `integ`). `-p/--profile` sends `BuildRequest.profile`
+after checking the root declares the profile (no pack applies a profile yet); `--update-lock`
+resolves in update mode, and `jk update <names>` moves only those (branch `java-reach`); `-r` and
+`-F` redo every action, a stateful one from a reset state, so a Java compile is full as under the
+Java jk's `--rebuild` (it used to find its Zinc analysis up to date and compile nothing; branch
+`integ`, `TestForceRedoesStatefulActions`, `TestJavaForceCompilesEverything`); `-M` is accepted and ignored (jkd writes no timeline); `jkx` (`jk tool run`) runs a tool by
+coordinate (branch `zero`, below). Not done: the IntelliJ and VS Code clients (plan §10.3) are not
+served by jkd; the Java engine does not
+speak this contract, so the client drives only `jkd`; `e2e/cli` scenarios are not re-expressed; the
+latency bars (`--version` ≤ 4 ms, warm no-op ≤ 66 ms, binary < 40 MB) were measured only by the
+2026-11-27 review, on a three-file Go module (met), not on a large tree.
+
+*Starting and importing projects (branch `lifecycle`).* `jk new` (alias `create`), `jk init`, `jk
+template list|lint` and `jk import` are the neutral `project/*` family (`protocol/project.go`): jkd
+picks the pack from the descriptors (`project/new`, or the pack whose `nativeFiles` give the file
+the role `import`), serves it from a directory that need not be a workspace yet (a pack manager
+rooted there, `Pipeline.managerFor`), and keeps the neutral half: a project made under a `jk.toml`
+(up to a repository's top or the home; not under a group root; not with `-N`) is listed in that
+root's `[workspace] members` (`workspace.AddMember`, line-preserving, idempotent, globs honoured),
+and a project of its own is wired for agents (`agents/setup`). The Java pack answers with jk's own
+code (`PH/Projects.java`: `NewProjectOps`, `TemplateLint`, `ProjectImport`, `NewGroupGuess`), and
+every `jk.toml` jk's code writes in its flat format goes through the pack's Go rewriter
+(`packs/java/bin/jk-manifest-rewrite`, built by `assemble.sh`), so jk's templates land in jkd's
+format unchanged at their source. MCP `new` and `import` call the same family. `jk repo
+login|logout|list` write jkd's credential store (`creds.Record`, owner-only, the secret on stdin);
+`TestJavaShip` publishes with a login stored that way. Measured (load 8, one series each): a warm
+`jk new -t app` 0.25–0.29 s against the Java jk's 0.44 s; 0.8 s from no daemon. Tests:
+`TestJavaNew`, `TestJavaImport`, `TestRepoLogin`. Not done: no interactive form (flags and the
+template's defaults answer, as the old client without a terminal), no `--frontend` or Node
+projects; an import's pins are not raised against a solve (a Gradle import runs since branch `ide-imp`, its Gradle
+download through jkd's fetch since branch `solid`); `repo login <id>` needs `--url` unless the id is a host; no device-flow `jk
+auth` (tokens on stdin are stored since branch `zero`), `mvn`/`gradle` passthrough, `jshell`, `node`/`npm`,
+`library`, `repo search|refresh`, git or path dependencies or multi-release jars. The pack host and
+its workers now take `user.home` from `HOME` (the JVM read the account's password-database home, so
+a jkd under a private `HOME`, as in every test, still read the account's `settings.xml` and git
+config).
+
+**Phase 2 — `jkd`.** Done: sockets and discovery, sessions, jobs with drain, journal, results file,
+agent report, CAS and action cache, toolchain store, one scheduler with leases (see "The daemon's
+robustness" below for containment and admission), an
+ETA from step history, HTTP API with SSE, web UI, MCP at `/mcp` (it lists only tools with a backend:
+deps, why, outdated, update, graph and slowest answer over the packs' deps/* family and the journal
+(branch `agents`); run starts, tails and stops the app (branch `verbs`), and its refactoring backend does
+rename, delete, move (static members) and pull up (branch `rest`), so extract_interface answers that it is not available;
+one job-kind list, the pipeline's), the code graph, and the Java pack
+through the real binaries. Suspend now stops the processes of a job's exec actions (SIGSTOP/SIGCONT
+to their process groups; thread suspension on Windows, vetted only) besides starting no new step;
+actions running on a shared worker (the Java pack's javac pool) are not stopped, they finish. A
+soft memory limit is set at start (GOMEMLIMIT, else `--memory-limit`, else a sixteenth of host
+memory within 768 MiB..2 GiB). A job's declared secrets (every name a `.env` file of the root or a
+member declares, the `[env]` names that read the environment, values of 6 characters or more, as
+the Java engine decides) are masked as `***` where its events are appended (`internal/secrets`,
+`daemon.Job`), so clients, the journal's record, details and results never hold them; jkd's own
+log, a record's arguments and credentials jkd resolves itself are not masked. `/api/history`
+reads pages until its limit of records match. 2a (delegating whole builds to the Java engine) was
+skipped. Not done: the explain forecast (why a past run's steps ran is done, branch `verbs`), credentials beyond jkd's host files, image
+build (the guards lane: branch `quality`, below); the self-host gate is met for this Go repository and for jk's Java tree (`jk build -S`, 64 of 65
+members; see the Java pack below); idle RSS and cold
+start against the Java engine are measured only inside `TestBenchJava`. The dashboard calls only
+the routes jkd serves; whole screens still behind its local "not served" (501) answer are the
+Console and Sessions tab, Activity, the notices bell, the files pane and file viewer, and the
+new-project wizard (`internal/httpapi/ROUTES.md`); its failure view renders any pack's located
+diagnostic, but still parses AssertJ messages and `at …` frames, and shortens Java-style names. A job that is turned into a failure after its build (jk run with no program) is
+journaled as succeeded first.
+
+**The Java pack** (`packs/java`; host and workers in the Java tree `packs/java/jvm`, module
+`server/pack-host`, cut from branch `wip/pack-host` of the Java-only jk at the cutover). Done, through the real `jk` and `jkd` (`e2e/java_test.go`,
+`e2e/selfhost_test.go`, `packs/java/java_pack_test.go`): jkd loads the pack, takes its table's
+toolchain kind from its describe file, starts the JVM host on a Java member's first use on a JDK its own toolchain service
+found, and starts no JVM for a Go-only workspace. Single module, a three-member workspace with
+Lombok, a mixed Java + Go workspace, and **jk's own Java tree: `jk build -S` compiles and packages
+64 of its 65 members green** (about 6,000 sources; ErrorProne and NullAway on 60 members through
+`[java.javac.plugins]`, Lombok, `[java.test] fixtures`, `[java.resources] filtered`, plugin manifests at a module
+root, the engine's and the CLI's fat jars with jk's bill of materials, pack-host's lib dir, members
+at `[java] version = 17` compiled with `--release` by workers on the pack's JDK 25), and the next run is a
+0.6 s no-op (`e2e/BENCH.md`: walls level with or faster than the installed Java jk except cold, 53 s
+against 43 s on its warm engine; measured on the flat-format tree before the format change, which
+jkd no longer reads; on a rewritten copy `TestSelfHostJavaTree` now gives 57–58 s cold, 1.6 s no-op,
+2.3–2.8 s body edit (two runs), against 54 s, 1.8 s and 2.6 s before; on branch `java-tests` 50–51 s cold, about 10 s slower than `main`
+the same hour, not explained, with no-op and edits level). The one member left is `clients/intellij`: its `[java.intellij]`
+battery is reported as not supported yet and planned no actions. The jkd-built pack host runs and
+describes itself byte-for-byte as the one the Java jk builds. A member of a jk workspace (a root
+holding a `jk-lock.toml` in jk's format) is read through jk's own engine code: `JkBuildParser.parse`
+(root inheritance, `[workspace.java.dependencies]`, `[java.managed-dependencies]`), siblings through
+`WorkspaceClasspath`, classpaths from the tree's own `jk-lock.toml` (`MemberRows.view`,
+`ClasspathResolver.moduleRows`), read and never written, so nothing is resolved; jk's
+first-party plugin descriptors are registered from the checkout. Tests (`jk test`) run jk's
+default suite (every tag a `[test.suites.*]` claims left out) in jk's test environment (sandboxed
+homes under the jk home, `[test] env`, `[java.test] jvm-args`, system properties) with jk's
+launcher's sandbox flags (`SandboxJvmFlags`: JUnit extension autodetection, the short `@TempDir`
+factory, the shared test caches), on the member's JDK unless it is older than the pack's (then
+`[java] version` is a language level and the suite runs on the compiler's JDK, as under jk's
+engine). One `jk test` of the whole tree through `TestSelfHostJavaTests` (`e2e/BENCH.md`, "POMs, split
+suites, the caller's environment"): 18,089 cases in the 56 members that have tests, 17,932 passed,
+60 failed, 97 skipped, in 4.5 minutes (18.5 before) at a 7.3 GiB peak for the whole process tree
+(4.5 before). That wall was inflated: the copy held the worktree's `.git` file, so jk's tests that
+run git after every class ran it against the real checkout (`copySource` now leaves it out); with
+a repository of its own the copy's whole suite takes 112–115 s at a 6.5–7.7 GiB peak, 63–64
+failures, not classified again (`TestRuntimeHostsJkd`, `e2e/BENCH.md` "Runtime hosts"; the
+installed Java jk on the same copy: 204–205 s at 10.7–11.0 GiB). Of the 60 then, none was the pack's: 22 print `Picked up JAVA_TOOL_OPTIONS` and 14 bind
+sockets too long for the JDK, both from the harness's private `user.home`; 17 run `git` in the copy
+because jk reads the rewritten root's `[workspace] members` as no workspace; 3 parse the rewritten
+root manifest; 4 expect jk's `target/test-classes` layout (`server/engine` 36, `shared/core` 10,
+`clients/cli` 9, `shared/plugin-sdk` 4, `server/guard` 1; the 15 outside the engine and cli also
+fail on `main`). `clients/intellij` is not built. Beside a jk workspace member's jar the pack writes
+jk's sidecar POM (`InstallPlans.renderedPomBytes`), and a worker module's jar carries the sibling
+classes jk vendors into it (`PackagedClasses.workerCodecClassDirs`). On a third run 41 suites replay
+and 15 run (those that start programs, list the environment or reach the network). A test result is keyed on what the tests were found to read (`packs/java/DESIGN.md`):
+the caller's variables by name (value digest or unset, as jkd's env inputs), files outside the
+classpath by content (jk's JFR recording, `SuiteReads`), the JDK exactly; a run that read what its
+key did not hold is not stored (`ExecuteResult.uncacheable`), so a suite caches from its second
+run; one that lists the environment, starts a program or reaches another host is not cached. The
+test JVM starts from the job's environment (`Action.jobEnv`, handed in `worker/execute`'s `jobEnv`;
+jkd's minimal one for a job that carried none) under the module's `[env]` policy as jk applies it
+(`strict`: jk's allow-list and the declared names; `scope`: the names it matches), and only what the
+policy lets it see is keyed; the JVM option variables pass and are keyed whatever the policy. The
+plan runs in the job's environment (`planEnv: *`, bound as jk's `RequestShell`), so `[test] env`'s
+`${VAR}` expands from the caller's and is keyed by value (`TestJavaTestsGetTheCallersEnvironment`).
+Suites run on jk's `ForkSpec` (`-ea`, and the fast tier's walls on a tiered project) and, as jk's
+launcher runs them, a suite is split by class over pull JVMs (as many as its recorded class walls
+call for, at most a quarter of the cores; a suite under 30 s stays in one); each JVM is its suite's
+own, never reused across suites, heap 384 MiB unless the suite sets its own. One warm `junit` driver
+drives many suites at once, a thread each (192 MiB, 8 MiB a further suite; branch `hosts`). A test
+action declares two run slots per test JVM and their memory as the processes it starts
+(`cost.childBytes`: heap plus jk's lease overhead), which jkd leases for the execution apart from
+the driver and admits against the host; the ledger's budget
+(about 27 GB here) does not bind on this host, the slots do (at one slot per JVM the tree peaked at
+10.4 GiB). jk's widening of a pool while it runs and its heap retries are not done. `jk run` starts the main of a member nothing else in the plan depends on
+(`java:launch`: the thin jar and its runtime jars, `java -jar` on the member's JDK;
+`TestJavaRun`). A sibling that registers an annotation processor, javac plugin or Error Prone
+check is read by content by the compiles that discover it. Incremental compile state,
+package files fetched by jkd, frozen/lock/update for jkd-format workspaces with the lock in
+`jk-lock.toml` (update through `--update-lock`, or `jk update [names]` since branch `java-reach`:
+`BuildRequest.update`), warnings replayed on a hit, `toolchain/catalog`. The tests resolve offline from a
+private store and Maven repository seeded by copying (`packs/java/javatest`; `SeedLock` from a jk
+lock's rows); no child process may see the owner's jk home, store or Maven repository, nor the
+user's home: the e2e harness gives every child a private `HOME`, `USERPROFILE`, `XDG_*`,
+`APPDATA`/`LOCALAPPDATA` and `-Duser.home` (through `JAVA_TOOL_OPTIONS`; the JVM ignores `HOME`
+here), and refuses an environment naming `~/.m2`. Whether the pack host reads a settings file is
+not observed directly: on this host none exists, and its `user.home` is now the private one.
+The tree's 65 manifests are jk's flat format; the self-host test puts a copy through the rewriter
+(`packs/java/cmd/jk-manifest-rewrite`, below) before building it, so they reach jkd in its own
+format, and the pack host reads that format through a translation back to jk's flat text at its
+edge (`ManifestTranslation`; `Manifests` binds jk's `ManifestOverlay` around every request, and
+jk's `TomlScan` now honours the overlay too, the one change outside `server/pack-host`). Since
+the overlay turns off jk's parse memo, the host answers member/read from memory while every
+manifest and the lock keep their stamps. What remains of the accommodations: the Java tree itself
+stays flat (the installed Java jk must build it), so jkd builds only a rewritten copy; a workspace
+is read as jk's own by the presence of a jk-format `jk-lock.toml` at its root; jkd never overwrites a
+`jk-lock.toml` it cannot parse (jk's), so a jk workspace keeps no jkd lock section; outputs go to
+`<root>/target/<member>/` beside the Java jk's own `target/` (and share `target/jk-results.md` with
+it); a message from jk's model locates its problem in the translated text, not the file. Not done: the CLI's
+native image in a build (`[java.native] enabled = "always"`: only `jk native` links one, branch
+`ship`), the `[java.intellij]` battery and the batteries the plugin bridge does not carry (branch
+`plugins`, below), git/path dependencies, the
+JDK download path end to end, macOS and Windows. Compiler memory (2026-11-27, `e2e/BENCH.md`):
+one `javac` JVM now runs every compile of a build (24 slots on this host). jkd's worker pool gives
+workers slots, offers a new one no more than its run slots, the pool's budget (`JK_WORKER_MEMORY`),
+the host's free memory and half its lease ledger allow, sends `worker/trim` to a worker idle five
+seconds, and keeps a shared worker warm across a cancel. On jk's tree the compiler JVMs peak at
+1.9–2.7 GiB where 19–20 of them held 11–13.5 GiB, the whole process tree at 1.9–4.0 GiB against
+12–14.6 GiB, and cold builds take 39 s where they took 57 s (ABI edit 18 s against 34 s; two runs
+each). The pack host is 190–330 MiB where it was 415–490 MiB (malloc arenas capped, a small young
+generation). jkd itself now peaks at 65–70 MiB on these builds (the 1.46–1.49 GiB measured then
+is gone; see "jkd's own memory" below). The budget and free-memory rules are unit-tested
+only; no small host was tried. Against the installed Java jk on the same tree (`e2e/BENCH.md`,
+"Runtime hosts"): builds peak at 2.4–2.6 GiB against 3.2–3.8, a minute idle 1.5 GiB against 3.0,
+after 15 minutes 77–78 MiB against the engine's 330 MiB; the first no-op after the host's
+10-minute idle-out took 7.1–9.8 s (all of it planning on a restarted host) against 2.1–2.4 s
+(now 0.2–0.3 s from jkd's plan cache, below), and the ABI edit spent 101–104 CPU-seconds against
+62–78. That loss is closed (branch `hosts`):
+jkd's compiles gave Zinc no producer analyses, so an API change recompiled every source that read a
+sibling's tree as a library (840 of 3,349 files against the Java jk's 204); compiles now read their
+producer's analysis through an unkeyed `state` input, checked against the classes they are given,
+and the edit compiles 205 files in 8.3–9.1 s and 39–46 CPU-s (Java jk, same session: 9.5–10.7 s,
+53–55 CPU-s), every class file equal to a rebuild without state. `jk format [--check]` runs jk's
+formatter on the `javac` worker's threads (the same 53 files and 1 error as the Java jk on jk's
+tree; 11.2 s against 8.7 s, no formatter JVM). Then still lost: the cold plan (8–9 s; an AOT cache
+measured about 10 % off; 2.2–3.1 s on branch `lean2`, below). How a runtime should be hosted: `docs/design/runtime-hosts.md` (steps 1,
+3 and 7 in part built, see its scoreboard).
+
+**The plan cache, shared pools, pressure** (branch `plan-cache`; `e2e/BENCH.md`, "The plan
+cache"). Done: jkd keeps a pack's `member/read`, `deps/resolve` and `plan/actions` answers and its
+`test/collect` answers (by report content) and reuses them without the host while every input
+holds: the request, the pack's identity (descriptor, every file of its directory, the host's
+runtime), the bound toolchains, the plan environment, the files and trees the descriptor's
+`planCache` names and the reads an answer reports (`internal/pack/plancache.go`). A resolution is
+reused only when it moved nothing, a plan only when its pack's resolution moved nothing, never one
+holding a step kind the pack calls uncached or an input given by digest without reads; a host
+asked after earlier answers came from the cache is first replayed them, and a replayed answer that
+differs makes jkd plan again without the cache. The Java pack declares its inputs in `pack.json`
+(the manifests, `.env`, the root lock, plugin and worker markers, `.git` HEAD and refs, the `src`,
+`test` and `resources` trees of each member, jk home's `config.toml`), from a reading of the host's
+code; since the integration the host's `deps/resolve` also reports its reads, Maven's
+`settings.xml` files and its own `config.toml` (by the home it runs with, which need not be jkd's),
+which the declaration could not name (`TestJavaPlanCacheInputs`: a repository added in `jk.toml`, a
+user-config mirror, a settings.xml mirror and a test selection each re-ask the host; before, the
+two config files were served stale). Plans holding `java:test` were kept out until branch `lean2` (below). On jk's tree the first no-op after the host idled out takes 0.20–0.29 s with no JVM started
+(7.0 s with the cache off, same tree and hour); warm no-op 0.46–0.81 s and body edit 0.36–0.57 s
+under load 5–9 (one of each before: 0.60 and 0.54 s); jkd's peak unchanged at 55–74 MiB. A build
+with tests still starts the host on every plan (its plan holds `java:test`). Worker pools are the
+daemon's, keyed by pack, pool, toolchain and launch: two workspaces share one `javac` JVM (on a
+small fixture, 4 processes and 536 MiB resident against 5 and 767); pack hosts stay one per
+workspace, since the Java host takes its workspace once at describe. Memory pressure (PSI) sheds
+idle hosts and workers (idle a minute under a warning, every idle one when critical; busy ones
+never), jobs wait at a machine gate while pressure is critical or available memory is under 5 % of
+the host (at least 512 MiB), shedding idle processes first and starting anyway after two minutes,
+and leases overbook only with free host memory and normal pressure, charged at a worker's sampled
+RSS. A job's `--offline` now reaches `deps/resolve` (it never did), and a spawned jkd, its
+hosts and workers keep the proxy variables. Not done: the cache is in memory (a restarted jkd plans through the host once); inputs the
+Java declaration misses (a plugin descriptor under the root's `plugins/` or a `jk.toml` above a
+member: a changed member/read is caught only when another miss replays to the host; extra sources
+outside a member are covered because they arrive as digest inputs; `$JK_STORE_DIR` set away from
+the home); a daemon-scoped host (`host.scope`); pressure shedding is unit-tested with a fake
+source, never seen under real pressure.
+
+**The manifest format** (`docs/manifest.md`). Done: one `jk.toml` whose top level holds only
+what every language has (identity, `pack`, `[workspace] members`, `[uses]`, `[env]`, `[config]`,
+`[profiles]`, and the lanes `[test]`, `[publish]`, `[format]`, `[guards]`, `[release]`, `[graph]`,
+`[run]`, `[dev]`, `[audit]`; the neutral halves of `[test]`, `[publish]` and `[format]` reach every
+pack of a member in member/read); each pack owns exactly its table, named for it (`[java]`, `[go]`), and
+that name's subtrees under core tables (`[workspace.java]`, `[profiles.ci.java]`). The toolchain
+request is `[<pack>] version`; `java = 25` and `[workspace] modules` are refused with what to
+write; `[test]`, `[publish]` and `[format]` are split into a neutral core half the core checks and
+a pack half (`[java.test]`, …). The descriptor's manifest section is now the table's toolchain kind
+and its keys for suggestions; the core keeps no list of a pack's names. A one-shot rewriter from
+jk's flat format lives with the Java pack (`packs/java/manifest`, `cmd/jk-manifest-rewrite`): line
+edits that keep comments and layout, every result checked against the mapping applied to the parsed
+file, idempotent, `--check`, a whole workspace at once. Not done: nothing reads `[release]`,
+`[graph]`, `[run]` or `[dev]` yet (the Java pack reads `[guards]` and `[audit]` through its
+translation, branch `quality`); the core reads one lane key itself, `[format] enforce`, to format
+before a guard run (`internal/pipeline/formatfirst.go`).
+
+**What a Java member ships (branch `ship`, 2026-11-28).** Done, with tests that failed before
+(`e2e/ship_test.go`: `TestJavaShip`, `TestJavaAppOutputs`, opt-in `TestJavaNativeImage`;
+`internal/pipeline/packput_test.go`; `packs/java/unsupported_test.go`; `ShippingTest` in
+`server/pack-host`): `jk install`, `jk publish` (`-R`, `--allow-snapshot`, `--dry-run`:
+`BuildRequest.publish`; both run the tests first unless `-S`, as jk's did) and `jk native` are
+plannable verbs. The Java pack plans, and runs on its
+`javac` worker with jk's own classes (`Shipping`, `ShipOps`; `packs/java/DESIGN.md`): the POM of a
+member outside a jk workspace (`InstallPlans.renderedPomBytes` over the lock in hand), a library's
+`-sources` jar in every build, as jk's (moved to package, install and publish on this branch for a
+measured 450–536 MiB of self-host peak; back in every build since wave A was integrated, where it
+costs 27 MiB at the median of three A/B runs) and its javadoc jar when asked (`javadoc = true`, or under publish),
+the fat jar and lib dir for every member, the lib-dir and jlink archives (`DistArchive`), the jlink
+image (`JlinkImage`, trained and started), the native image under `jk native` only
+(`NativeImageDriver`), the install into the Maven local repository under jk's slot policy
+(`InstallPlans.installToM2`, split out and public) and the publish: `MavenPublisher` (public `over`)
+whose every request is jkd's `fetch/get` or the new `fetch/put` (pack or worker → jkd; jkd adds the
+login it holds for the realm, so the worker never sees one), signed by `GpgSigner` over `[publish]
+key-file` with the caller's `JK_GPG_PASSPHRASE`, or Central's bundle (`CentralBundle`,
+`CentralBudget`'s size line). The install and publish kinds are never plan-cached. Not done: Sigstore, `jk
+install --destination jk` and launcher shims, `lib-versions` in the lib dir, the native image's
+heap retries, and the framework batteries other than Spring Boot's jar and Micronaut
+(still refused, `Unsupported`; the generators run since branch `plugins`; Kotlin, Scala and Groovy
+compile since branch `langs`); `jk run` gained only `[java.application] jvm-args`, and `jk dev` is
+absent (`jk watch` is the core's, branch `verbs`). The pack's lib directory grew from 42 to 54 MB (BouncyCastle and jk-publisher; jk-sigstore's
+client is left out by `lib-exclude`).
+
+**The verbs around a build (branch `verbs`, 2026-11-28).** Done, each run end to end through the
+real jk and jkd (`e2e/ops_test.go`, `watch_test.go`, `remote_test.go`, `self_test.go`): a neutral
+housekeeping family on the client contract (`protocol/ops.go`: `workspace/clean`,
+`storage/usage`, `storage/clean`, `toolchains/*`, `build/explain`, `build/affected`) and the verbs
+over it: `jk clean`, `jk cache dir|usage|clean|nuke` (nuke stops the daemon, then deletes),
+`jk storage`, `jk jobs`, `jk cancel`, `jk explain` (each step of a run against its previous run:
+the keyed tokens that moved, or why the same key ran), `jk selective resolve|run` (git changes to
+members, widened over uses and the packs' reported edges; tests from the code graph), `jk
+toolchain list|install|ensure|home|pin|uninstall|verify` with any pack's kind as a verb (`jk
+jdk …`; pins are written to the lock and bind Java builds), `jk activate|hook-env|deactivate|shell`,
+`jk stats`, `jk tasks`/`inspect`, `jk wrapper`, `jk watch build|test|run` (polling, debounce, a
+change cancels the job in flight), `jk self update|rollback|status` with `install.sh` and
+`install.ps1` over a signed layout (`docs/design/release.md`; tested against a local site only,
+no release or key exists; see "Release engineering" below), and the remote cache (protocol 0 reads and background uploads,
+`internal/action/httpcache`). MCP: explain, disk, affected_tests, doctor, machine and run are
+served, and the toolchain tool installs, uninstalls and pins. Not done: the explain forecast,
+a URL tool for `jkx` (only coordinates resolve; branch `zero`), `jk trust plugin`, `jk show`, the cache's
+`--m2` clean, the rc-file block of `jk activate`, `jk dev`; `--offline` does not turn the remote
+tier off; the Go pack does not bind its toolchain through the binder, so lock pins do not reach Go
+members; install.ps1 runs under PowerShell 7 on Linux (both archive kinds) but has not run on
+Windows since it learned to look under `$env:ProgramFiles\Git` for openssl.exe (main's failed there:
+Git for Windows keeps its own off PATH; branch `ports`), and the Windows paths run (see "Platforms").
+
+
+**The plugin bridge (branch `plugins`, Java `wip/pack-plugins`, 2026-11-28).** jk's own build
+plugins run through one mechanism in the Java pack instead of a port each (`PH/Plugins.java`,
+`PluginFork.java`, `PluginBundles.java`). `packs/java/assemble.sh` builds jk's plugin workers and
+lays each jar with its POM's runtime closure in `packs/java/plugins/<id>/` (git-ignored); the host
+installs their `jk-plugin.toml` manifests into jk's `PluginTableRegistry` at start, so
+`[java.<plugin-id>]` parses and validates as `[<plugin-id>]` does under jk (schema defaults,
+required keys, contributed platform BOMs, compiler arguments). Planning asks the plugin what it
+declares (jk's `describe` op: a fork of the plugin worker, memoized by plugin code, config and
+project facts, in memory and under jk's cache directory) and turns each source-generating step into
+a `java:plugin-step` action: module and sibling files by content, the classpaths, chained steps'
+outputs as inputs, config and tool digests in the key, the declared output directories as outputs;
+the compile reads the contributed sources (role `generated-sources`, resources copied into the
+classes). A step runs on a `javac` worker slot, which writes jk's spec file (`SpecWriter`) and forks
+the plugin's own JVM on its own classpath (`-Xmx512m`, leased by jkd as `cost.childBytes` 704 MiB),
+as jk's engine forked one per step; a plugin never runs inside a pack JVM. A plugin that packages
+the main artifact (Spring Boot's boot jar) runs jk's packager as the `java:jar` action, and when the
+artifact is self-contained it is the `jk run` program (`java -jar`). The tools a plugin runs (protoc,
+the ANTLR tool closure, Boot's loader) are pinned in the member's lock as jk pins them
+(`ToolPins.pin`, made public, with a new overload over the pack's repository group, so the
+requests go through jkd's `fetch/get`) and fetched at plan time by `PluginBuild.StepTools.fetch` and
+`fetchPackagerDependencies` (new public overloads taking a `RepoGroup`). Carried and tested end to
+end on fixtures with no network (`e2e/plugins_test.go`): antlr (`TestJavaPluginAntlr`: cached,
+grammar edit reruns the step and the compile, a Java edit does not), protobuf (`TestJavaPluginProtobuf`)
+and Spring Boot (`TestJavaPluginSpringBoot`: BOM, `-parameters`, boot jar, `jk run`). Carried but
+untested here: avro, openapi, jooq, jaxb, json-schema, asyncapi, generator, localizer, taglib (the
+same step path; their tools were not seeded). Not carried, still refused by `Unsupported`:
+Quarkus, Helidon, JavaFX, Grails, Hibernate, Android,
+IntelliJ, lint, minified, jenkins-test, schema-registry, third-party `[plugins]` and plugin
+commands; within a carried plugin, a step that reads the compiled classes, contributes classes or
+feeds the tests (Spring Boot's `aot = true`) is warned and not run, and runtime entries, secrets,
+repositories and source roots are not handed to a step. The plugin worker is a fresh fork per step
+(jk's own posture for build plugins), not a pooled jkd worker: nothing is kept warm.
+
+**Quality and release lanes for Java (branch `quality`, 2026-11-28).** Done, each through the
+real `jk` and `jkd` on a fixture (`e2e/quality_test.go`, `e2e/ship_test.go`), the Java half reusing
+jk's classes in the pack (`wip/pack-quality`): `jk audit` (jk's `OsvAuditor` over the members' locked
+rows, `--severity`, `[audit] ignore` with expiry, `--vex` through `AuditVex`, moved to client-io and
+public; refused offline; a loopback OSV in the test), `jk deny` (`PolicyChecker` over each member's
+rows and `[java.deny]`), `jk guard` (jk's guard library over the classes jkd compiled: model,
+module, workspace and tree lanes, `explain`, `--schema`, `freeze -W`/`--retire`/`--accept-scope`
+through a new `Freezer.freeze` overload, SARIF, format first under `[format] enforce`; on jk's tree
+the same red rules and sites as the Java-only jk for every declared rule, `e2e/BENCH.md`), `jk test
+-T` (jk's JaCoCo agent and `CoverageTools`, now public), `jk test -U` (`DebugJvm`'s JDWP agent),
+`jk format --style`, and the SBOM pair and SLSA provenance on `jk publish` (`ShipEvidence`). The
+results are diagnostics whose `data` is the neutral `protocol.Finding` (advisory, policy, rule,
+coverage), so the journal and MCP's build answers carry them unchanged. Two old-code fixes:
+`WorkspaceScan.modulesListed`'s memo answered a `ManifestOverlay` read with the disk's
+(`WorkspaceScanOverlayTest`), and google-java-format 1.28.0 is refused by Spotless on JDK 25
+(now 1.34.1). Not done: `src/guard` suites and the output lane, guard baseline tightening, a
+coverage rollup, `-f affected`, lint (PMD, SpotBugs); the format lane's wall loss was not profiled
+(quarantine and the same-inputs half of the per-class test cache since branch `rest`; `verify`, the
+release flow, the OCI image, `war`, the minified jar, `assemble`, `javadoc`, reachability metadata
+and the Portal upload since branches `ide-rel` and `ide-ship`, below).
+
+**IDE, release, the bundles, import and export (branches `ide`, `ide-rel`, `ide-ship`, `ide-imp`; Java `wip/pack-ide`,
+worker C4, 2026-11-28).** Done, each with tests that failed before, run through the real `jk` and
+`jkd`:
+- *IDE.* `ide/model` and `deps/sync` (`protocol/ide.go`): jkd syncs (the lock as a build keeps it,
+  every resolved package file laid down under its own name, `<home>/cache/packages/<sha256>/<name>`,
+  the members' toolchains bound: `PlanRequest.BindResolved`) and hands each pack listing `ide/model`
+  the paths; the pack's model is opaque to the core. The Java pack answers with jk's `IdeOps`
+  through a new public overload (`IdeOps.Sources`: locks, jars, JDK homes, siblings handed in) and
+  jk's generators (`PH/IdeModels.java`). `jk ide [-p] [-i] [-s]`, `jk vscode`, `jk sync [-s]`, MCP
+  `ide`, `GET /api/project/model?dir=&view=` (the pack's `jdt` view, jk's `ProjectModelJson`, for the
+  VS Code extension) and `jk bsp` (`internal/bsp`: a neutral BSP 2.1 server relaying the answers jk's
+  own BSP builders make, `BspAnswers`; compile and test are jkd jobs whose diagnostics it publishes
+  and clears). On `javatrio` the model matches the Java-only jk's field by field
+  (`TestJavaIdeMatchesOldModel`, the old model checked in), and the IntelliJ plugin's own
+  `JkProjectGraph` builds the same project from both (`TestJavaIdeIntellijGraph`, opt-in) except two
+  lombok rows the old one's workspace-wide lock adds to modules that do not declare it. The IDE's
+  SDKs point at the JDKs jkd bound through pointers in the pack's directory, not `~/.jdks`. The pack's
+  lib directory grew from 57 to 60 MB (jk-ide, jk-cli and its terminal for `BspAnswers`). Not done:
+  provided jars of batteries, Scala, `kind = "tests"` sibling upgrades, declared test suites in jkd's
+  format, BSP run and debug; the plugin's run and test actions need the Go flags (`docs/parity.md`).
+- *Release* (`ide-rel`). `jk release --major|--minor|--patch [--publish ci|local|none] [--undo]` in
+  Go (`cmd/jk/release.go`: `[release]`, the version moved line by line, install, lock and publish
+  jobs, `--undo` through a new `uninstall` job), `jk verify` (a scratch copy rebuilt with every action
+  redone, package outputs compared by digest), and the Central Portal upload (`CentralUpload` over
+  `CentralPortal.Poster`, every request jkd's `fetch/put` POST with bearer auth or `fetch/get`).
+  Tested against throwaway git repositories, a loopback repository and a fake Portal only.
+- *Bundles* (`ide-ship`). `jk docs` (the pack's `verbAliases` give it `jk javadoc`), `jk assemble
+  --fat|--minified` (the old minified plugin, R8), the war (`WarPackager`), `jk image` (the old
+  image-builder plugin over Jib: tarball, push, load; a loopback registry in the test) and native-image
+  reachability metadata, planned by the pack with the old code (`Bundles`, `Images`, `BundleOps`,
+  `Reachability`). The image builder adds 44 MB to `plugins/`.
+- *Import and export* (`ide-imp`). A Gradle build imports through jk's importer end to end: its
+  distribution through jkd's `fetch/get` (`ToolDownloads` over a new public `ToolProvisioning.Fetcher`)
+  and Gradle under the host's `--gradle-user-home` (before, Gradle's JVM took `user.home` from the
+  account and wrote the account's `~/.gradle` even under a private `HOME`). `jk export
+  maven|gradle|bom` and MCP `export` are the neutral `project/export`: the pack answers with jk's
+  generators over jkd's lock, jkd writes all or none; byte-identical to the Java-only jk's on the old
+  test's fixtures.
+- *Two fixes on the way.* A plan answered from jkd's plan cache left a restarted host knowing no
+  member, so a pack method asked after it (`ide/model`, `deps/tree`) failed with "member … was not
+  read" (found on jk's tree after the host idled out): `pack.Manager.Prime` replays the plan's cached
+  calls to the host first, and a replay the host disagrees with plans again with `NoCache`
+  (`TestPlanCachePrimeReplaysToTheHost`, `TestJavaIdeAfterTheHostIdledOut`). And the deps family now
+  widens to the siblings a pack names, as a build does: `jk tree` in a Java member that uses a
+  sibling said "lib, which is not in the plan".
+Not done: Gradle's own dependency and JDK fetches during evaluation, Sigstore, Dockerfile images,
+AOT training, the image base's digest pin, jkd-held registry logins, native-image run with the metadata flags, `release`'s inference of a local publish and its
+remote-claim check; `verify` may refresh the user's cache records with the rebuild's.
+
+**Tests, refactorings and the code verbs (branch `rest`, worker C5, 2026-11-28).** Done, each
+through the real `jk` and `jkd` on a fixture where it says so. Quarantine (`internal/quarantine`,
+`internal/pipeline/quarantine.go`, `TestJavaQuarantine`): an outermost test container that failed
+and passes under the same action key passed on a re-run (the executor's per-key ledger,
+`internal/pack/testledger.go`; the container result says `passedOnRerun` and the run warns);
+`[test] quarantine` (default two re-run passes in twenty runs since the last release) adds it to
+`.jk/test/quarantine.toml` (`[[test]]`: `container`, `member`, `reason`, `since`, `issue`,
+`issue-url`); a test action whose failures are all in quarantined containers succeeds, is not
+cached and says `quarantined flaky test failed, not your change` in the headline, the agent
+verdict and the results file; `jk flaky list|show|issue|release`, `tests/quarantine`, MCP flaky
+issue and release, `jk test --quarantined`. The per-class cache's same-key half: a red test action
+run again under its key leaves out what passed (`worker/execute` `settled`, `leftOut`; the Java
+worker narrows the runner's class filter, `PH/CaseRun.withoutClasses`) and jkd replays it. `jk test
+-X` (`tests.onlyMembers` from -m) and `--rerun` (`BuildRequest.rerunTests`) are unit-tested, not run
+on a fixture. Refactorings from exact facts with the language's spelling as pack data
+(`RefactorRules.moves`): a static move (`internal/refactor/move.go`, `TestJavaMove`) and pull up
+(`pullup.go`, `TestJavaPullUp`), each proven by a rebuild or undone. `jk code read`, `query`,
+`rename`, `delete`, `move`, `pull-up`, `extract-interface` and the usages/find flags (`-t`, `-L`,
+`-p`, `-E`, `-I`, `-A`) ask jkd's MCP tools through `jk mcp`'s bridge (`cmd/jk/mcpcall.go`,
+`TestJavaCodeVerbs`); `jk web` opens the dashboard at a terminal (`-n`, `-T`), `jk decide` lists.
+Not done: affected tests for Java from exact facts and test-read records (the core's
+`build/affected` answers from the graph's impact, which is exact for Java code but knows no
+resource a test reads); the per-class cache's cross-key half; an instance move; extract interface;
+git and path dependencies; the route, table, column,
+port, json and bean anchors; a field's or type's anchors before its uses.
+
+**The Java pack's reach (branch `java-reach`, 2026-11-28).** Done, with tests that failed before
+(`packs/java/selection_test.go`, `unsupported_test.go`, `repos_test.go`, `e2e/deps_test.go`,
+`internal/pack/fetch_test.go`): a plan's `request.tests` (suites, `allSuites`, include and exclude
+tags, containers and cases as `--class` patterns, only-members, guard) and `request.profile` are
+read as `jk test` read them (jk's `TestSelection`, `SuiteChoice`, `SuiteFilter.launches`, a new
+public `ForkSpec.runnerArgs`), one `java:test` action per launch, keyed by the selection, reads
+recorded per selection; an unknown class, suite or profile is a plan error; the plan answers
+`appliedTests`. `Unsupported` names generators, framework batteries and build plugins (module not
+built, a warning each; a language the pack does not compile, an error since branch `langs`) and artifact-only
+features (image, war, dokka, train, Node, lint, minified, deny, and native outside `jk native`:
+built, with a warning; jlink, javadoc and sources are built since branch `ship`).
+The solve uses jk's own repository group (`RepoGroupBuilder.buildWithoutCredentials`: declared and
+user-config repositories, `mirror-of` and settings.xml mirrors, bindings) and sends every remote
+request through jkd's new `fetch/get`, which adds jkd's login (`internal/creds`) by realm or host;
+the pack holds no secret. `--offline` reaches `deps/resolve`; a spawned jkd keeps the proxy
+variables. The `deps/*` family (tree, why, outdated, edit; `protocol/deps.go`) and `jk deps`,
+`why`, `outdated`, `add`, `remove`, `update`, `lock` run through jk's `LockGraph`, `Provenance`,
+`EdgeSelectors`, `StableVersions`, library catalog and `JkBuildEditor` (new table-path overloads,
+so edits land in `[java.*-dependencies]` with comments kept). Credentials beyond jkd's store:
+branch `solid` (below). Not done: `jk update` end to end (no newer version in the offline fixtures: the manifest-pin and
+update-list paths are untested); coverage and a debugged test JVM are refused, not done; the warnings
+`Unsupported` gives on jk's tree (native, node) were not looked at in the self-host log.
+
+**Agent wiring and MCP parity (branch `agents`, 2026-11-28).** `jk agents` (agents/setup) writes jk's
+AGENTS.md section and each agent's files as the Java jk did (Claude Code: CLAUDE.md import,
+`.mcp.json`, settings permissions and the PreToolUse hook; Cursor, VS Code, Gemini, opencode, agy;
+the Codex note), from the tool set jkd serves and the parts the workspace's packs ship in their
+`agents` directory (the Java pack: `[java]`, group:artifact, never mvn or gradle; skill pages
+layout, jdk and a dependencies part); `jk agent-hook` answers the hook without the daemon; a
+build refreshes the section where AGENTS.md has one; `jk skill` and the MCP skill serve the same
+eight topics (six neutral, two the Java pack's; imports, plugins and guards are not ported: the
+features are not in jkd). MCP: deps (relocks through a lock job), why, outdated, update, graph
+and slowest are listed and work; `tests=["C#m"]` reaches the job as a container and a case;
+`affected` is refused; `check=true` reaches a format job; flaky lists, shows, tracks and releases (list and show only until branch `rest`); a file's
+usages lead with its stale anchors. The benches: `TestAgentBenchTier0` (the smoke tasks, scripted,
+no model) and `TestGraphRetrievalBench` (the earlier bench's questions over MCP) run both systems;
+`e2e/agentbench/run` runs the earlier harness's tiers 1 and 2 against either (`e2e/BENCH.md`,
+"Agent benches"). Since wave A was integrated, rename and delete (`internal/refactor`) are listed,
+`build(kind=install)` installs, and `publish` is a tool of its own (a dry run unless `upload=true`;
+`build` never starts a publish). Not done: run (no app backend), an instance move and
+extract_interface, explain, affected_tests, disk, new, export, ide, doctor and machine over MCP;
+library and `dep:` graph addresses; a field's or type's anchors in its usages (no binds edges).
+
+**The agent surface for the first release (branch `surface`, worker D4, 2026-11-28).** Every tool is
+reachable from any host: `skill(tool=X)` answers X's card and `skill(tool=X, args={…})` calls X on
+the same session (bind by dir, progress, cancellation and the text backstop as for a direct call);
+the instructions name it, not `tools/list extended=true`, which no host's model can send. (Since wave
+D's integration `skill` runs only read-only tools and stays read-only; `call(tool=X, args={…})`, on
+the default list in place of `deps`, runs the ones that write.) Safe-edit tokens: `read` ends with `sha path@…`, and rename, delete, move,
+pull_up and extract_interface take `base_sha` and end with `new_sha`. Every byte ceiling keeps a
+literal headroom (`e2e/BENCH.md`, "The agent surface's fixed bytes"). `jk agents` wires 14 hosts:
+the seven before, now with Codex for real (its `config.toml` by a comment-keeping merge, its hooks),
+plus Copilot CLI (hook, denials only), Windsurf, Zed, Cline, Kilo Code, Continue and Kiro; `-g` writes
+each host's user-level MCP entry; `jk doctor` runs each installed hook on a sample call; `jk self
+update` re-applies the recorded wirings; `-R` leaves nothing. `jk --help` lists a harness's verbs
+(pack.json `verbs`: install, publish, add, deps, ide, …) only in a project of that harness, under its
+product ("JumpKick Java commands:"); the AGENTS.md section and the skill's core speak of the workbench
+alone. `docs/user/` is started. Not done: the new hosts' formats are from Gortex's adapters and
+vendor docs, not checked against the hosts; no model was run against the new route or the tokens;
+completion still offers every verb; the MCP tool list is per daemon, not per project, so `deps` is
+listed in a Go project when the Java harness is loaded.
+
+**Wave Z integrated (branch `integ`, 2026-11-28).** `plan-cache`, `hosts`, `java-facts` and
+`java-reach` merged in that order, and `wip/pack-graph`, `wip/pack-reach` into `wip/pack-host`.
+Choices where they met: the pack host keeps Z1's 192 MiB heap (Z2's `pack.json` held 512); a
+job's `--offline` reaches `deps/resolve` through either `PlanRequest.Offline` (Z2) or
+`BuildRequest.offline` (Z4); `lock` and `format` are both plannable verbs; Java compiles go through
+Z1's `compileResident` with Z3's facts session around them. Closed between them, each with a test
+that failed before: the host's resolve reports its `settings.xml` and `config.toml` reads (the
+plan cache served them stale; `TestJavaPlanCacheInputs`), a fresh declared tree no longer keeps out
+an answer that reports reads, and `-F`/`-r` reset each stateful action's state so a forced Java
+compile is full (`TestJavaForceCompilesEverything`). Checked and holding without a change: the
+Java plan answers `appliedTests`, so `jk test -S` is not refused (`TestJavaPlanCacheInputs`,
+`TestSelfHostVerbs`); a host waiting on `fetch/get` is busy to pressure shedding
+(`TestHostAwaitingFetchIsNotShed`); graph facts, format and tests in one tools JVM
+(`JK_PACK_JAVA_ONE_TOOLS=1`: `packs/java` and the Java e2e tests, `TestJavaExactGraph` among them,
+pass); a plan from the cache keeps every action's state inputs and graph reports. Measured on the
+merged tree, same session as the Java-only jk (`e2e/BENCH.md`, "After wave Z, integrated"): jkd
+wins every row but `format --check` (10.6 s against 8.9 s) and the processes at the test peak (20
+against 17); the first no-op after an idle-out is 0.2 s against 1.9 s; the graph facts cost the
+cold build 4.4 s and 450 MiB of `javac` peak (2.7 GiB tree with them, 2.3 without). Not seen
+here: Z3's jkd near 1 GiB during an ABI-edit build with a graph in memory (the self-host test
+holds no graph; jkd stayed at 56–80 MiB on builds, 154 MiB during the format check); Z1's cold
+plan (8–9 s) was not re-measured.
+
+**Lean 2: the Java side's losses** (branch `lean2`, worker A1, 2026-11-28; `e2e/BENCH.md`, "Lean
+2"). Done, each with a test that failed before: the host's cold plan of jk's tree 2.2–3.1 s where
+it was 9.0 (the host alone, a replayed capture; 3.5 s for a test plan through jkd on a restarted
+host, load 14–19) and a warm one 0.22 s, from memoising overlay parses in `JkBuildParser`, request
+facts kept under an overlay (`RequestScope`, each host call a job request), plugin descriptors
+registered once per root and `Unsupported`'s manifest reads memoised; the graph facts streamed to
+their report (the `javac` peak no longer rises with them; the wall cost is not separable from noise
+here); plans holding `java:test` cached: `PlanReads.listings` (one directory's entries) in the
+contract, and the host reports what its test keys read (read records, the split count, the files
+suites read and their directories, `PATH` places for programs they start, store worker jars);
+member/read in a fixed package order (a restarted host's replay always differed and re-planned
+everything); `worker/lease` (an execution asks jkd for more memory for the processes it starts) and
+the test JVM heap ladder on it (jk's `HeapLadder` and `SuiteHeapRun`, made public); a pool with
+nothing left in a run trimmed at once (the whole test suite 90–103 s, 6.5–6.7 GiB, 15 processes at
+the peak, where it was 101 s, 7.0 GiB, 28 on the same branch before). Not done: the 6.0 GiB test
+peak (the peak is now test compiles overlapping the first suites); `format --check` (11.2 s against
+the Java-only jk's 8.9 s, not profiled); planner and tools as one program with roles, which needs a
+host that serves pools (`servedBy`, `docs/design/runtime-hosts.md` 5.5); the AOT cache (0.3–0.9 s
+off a cold plan, not adopted); hashing the lock's Maven-repository jars on every host start; the
+ladder's learned heaps and the retry of a memory kill. On jk's tree a `jk test` with nothing changed
+still asks the host for `plan/actions` (66 of 67 answers reused): a suite's read record moved
+between runs; on the fixture it starts no planner (`TestJavaTestPlanCached`).
+
+**Wave A integrated (branch `integ`, worker I2, 2026-11-28; `e2e/BENCH.md`, "After wave A,
+integrated").** `lean2`, `refactor` (with `refactor-answers`), `agents` and `ship` merged, and
+`wip/pack-refactor`, `wip/pack-ship` into `wip/pack-host`; only docs, `pack.json` (the test kind is
+cacheable since `lean2`, install and publish are not), `worker.go`, `protocol/methods.go` and the
+MCP backends conflicted. Closed between them, each with a test that failed before: `build` over MCP
+no longer starts a publish (it would have uploaded): `publish` is a tool of its own, a dry run
+unless `upload=true` (`TestPublishIsADryRunUnlessUpload`, `TestMCPBuildKindPublishIsRefused`); a
+job dedup compares `skipKinds`, `workers` and `publish`, so an agent's build is never handed the
+background test compile's verdict (`TestBackgroundCompileIsNotTheAgentsBuild`); the jlink image's
+and native-image's processes are leased (`cost.childBytes`; `TestJavaAppOutputs`,
+`TestJavaNativeImage`); the AGENTS.md section, the hook and the skill name rename now that it is
+served, and no package rename, move or guard run (`TestAgentsWiring`); a library's sources jar is
+in every build again (27 MiB at the median of three A/B runs; `TestContract`,
+`TestJavaPlanCacheShipAndRename`); the background test compile runs one action at a time (branch
+`lean3`: tree 2,364 MiB, within a cold build's peak; 4 actions 3,598 MiB); version lists through jkd keep jk's one-day metadata cache and stale copy
+(`JkdFetchTest`; Central's 429s had been skipping the Java e2e tests). Audited and holding without a
+change: the plan cache against install, publish and a rename's second build (install and publish
+plans are never kept; a moved type is planned again; `TestJavaPlanCacheShipAndRename`); the
+background compile yields to a publish and restarts after it. Measured against the Java-only jk in
+one session: jkd wins the cold build, no-ops, body edits, the test suite (97.5 s, 5.9 GiB, 15
+processes against 169.2 s, 11.8 GiB, 25), idle memory and the first command after an idle-out, the
+graph's usages questions and memory, the small rename and install; it loses the ABI edit (10.2 s
+against 9.6, one run), `format --check` (10.6 s against 9.1), the wide rename's wall (53.0 s
+against 36.6, though the Java-only jk's left the tree uncompilable), and find, outline, impact and
+library questions (2.0–5.6 s against 1.6–1.9, beside a background compile). Not compared: `jk
+publish --dry-run` of jk's tree (both refused without the release key).
+
+**Wave B integrated (branch `integ`, worker I3, 2026-11-28; `e2e/BENCH.md`, "After wave B,
+integrated").** `lean3`, `verbs`, `plugins`, `quality` and `lifecycle` merged; `wip/pack-plugins`,
+`wip/pack-quality` and `wip/pack-life` into `wip/pack-host` without a conflict. Conflicts: docs; the
+daemon's and MCP's wiring, `protocol/methods.go` and its tests (both families kept); B2's
+`newManager(root)` and B5's `attachManager(e)` (kept B2's, B5's now calls it); two helpers declared
+twice (`relTo` with different rules, renamed `relWithin` in `cmd/jk/project.go`; `readFile`).
+`protocol/asyncapi.json` regenerates unchanged; `assemble.sh` as merged builds the host, the plugin
+bundles and the rewriter in one run. Closed, each with a test that failed before: the plan cache kept
+guard's "no jk-guards.toml" plan after the file appeared (`jk-guards.toml` is now a planCache input;
+`TestJavaPlanCacheGuardRulesFile`); a plugin's worker fork and the java tools it forks read the
+account's `user.home`, not the private `HOME` (`PluginFork` and jk's `TaskExec.ToolRun` pass the
+parent's; `TestJavaPluginForksTakeThePrivateHome`, `ToolRunTest`); MCP listed `new` and `import`
+with no pack serving them (`TestNewAndImportListedOnlyWhenAPackServesThem`); jk's `TestPickTest`
+still expected coverage to be refused; `KeyContract` SUITE and ARTIFACT recorded again. Checked and
+holding: a plugin table, the lock's tool pins, audit and deny settings and toolchain pins are
+planned again after an edit (`TestJavaPlanCachePluginTableAndToolPins`, `TestJavaAuditDeny`,
+`TestJavaToolchainVerbs`); remote cache settings and templates are no plan input; `jk clean` leaves
+the sources and the lock and nothing of a plugin build, guard or format, the local and remote caches
+restore generated sources (`TestJavaPluginCleanRemoteGuardFormat`); guard and format do not judge
+generated code (jk's `TextFiles` skips `target/` too); `jk watch test -I` reruns a plugin step on a
+grammar edit (`TestJavaWatchGrammarEditWithSelection`); MCP `build` runs guard and deny, a Java
+`guards` skill topic (`TestMCPMergedToolsOnJava`). B4's open choice for the `lib-dir-archive` zip:
+jk's `DistArchive` deflates, so jkd keeps deflating. Measured in one session: jkd wins the cold build,
+no-ops, the ABI edit (9.9 s against 10.3, one run), the test suite's wall, idle memory, guard's wall,
+every graph question (0.10–0.31 s against 1.6–2.1) and the first (8.1 s against 35.6), install and
+the small rename; it loses `format --check` (9.8 s against 9.0), the wide rename's wall (53.7 s
+against 37.0, the old one again leaving the tree uncompilable), guard's second run's CPU (52 against
+21 CPU-s), and its test-suite peak rose to 7,018 MiB from wave A's 6,044 (over the 6.0 GiB target, one
+run, not profiled). `jk new`: of 11 templates only `java/spring-boot/hello` builds and passes its test
+(in 5 min, resolving Boot's BOM); four fail resolving (a version listing asked of Maven Central under
+the offline setting), and the Kotlin, Scala and Groovy ones exit 0 with no test run (a false green;
+since branch `langs` they compile and pass, below).
+Unverified on the merged tree: `jk test -T` and a `[java.nullness]` template with the network
+(Central answered HTTP 429).
+
+**Wave C integrated (branch `integ`, worker I4, 2026-11-28; `e2e/BENCH.md`, "After wave C,
+integrated").** `graph-disk2`, `solid`, `langs`, `ide` and `rest` merged; the Java of `wip/pack-langs`,
+`wip/pack-ide` and `wip/pack-rest` into `wip/pack-host` (SUITE recorded in `KeyContract`; the
+branches' Java had been committed without jk's formatter, so a format commit follows the merges).
+Conflicts: the format lane (C3's routed repositories with C2's all-language `formatSpec`), the
+Gradle import's downloads (C4's `ToolDownloads` over C3's `JkdHttp`), the pack's descriptor and
+methods (`creds/lookup`, `ide/model`, `project/export`), the executor's options (offline, the
+credentials asker, quarantine and `rerunTests`), and docs; both sides kept everywhere. Where the
+branches disagreed: C3's test refused Kotlin and Groovy sources that C2 compiles (C2 wins); C2's
+Scala and Kotlin-format tests passed by reaching Maven Central past C3's offline gate (the gate wins:
+they need the network now and say so). Gaps closed, each with a test that failed first:
+- *Stale Kotlin classes.* A Java declaration edit in a Kotlin member left Kotlin's incremental state
+  untouched: the build passed with classes calling a method that was gone (`NoSuchMethodError` in
+  the tests). The state starts over as jk's `LangCompile.javaDeclarationsMoved` does
+  (`TestJavaGraphAcrossLanguages`).
+- *Graph answers over Kotlin, Scala and Groovy.* Their sources have no graph tier, yet an answer
+  about a Java method only Kotlin called said complete with 0 uses, and safe delete and rename went
+  through. The pack now names those sources (`graph.unextracted`: suffixes, schemes, roots) and the
+  graph counts them as unread; the rename and delete are undone by their proof build (since branch `jvmfacts`, Kotlin and Groovy only until a build reports their facts).
+- *Scala past the offline gate.* jk's `ScalaCompile.prepare` built its own repositories (489
+  requests in the template test); a new public overload takes the pack's routed ones.
+- *Inherited compiler versions.* A member of a jkd workspace did not inherit `kotlin`, `groovy` or
+  `scala` from the root's `[java]` (`kotlin/spring-boot/webmvc` asked for a default Kotlin).
+- *Kotlin processors.* A Kotlin member's annotation processors warn that kapt and KSP are not built
+  (since branch `jvmfacts` KSP runs; only a processor path with no KSP provider warns).
+- *Seeding.* `javatest.SeedLock` reads the jk store's per-repository trees (Google's `apksig`; every
+  self-host bench had skipped).
+- *Tests holding:* the plan cache after a member's first Kotlin file and after the IDE model's
+  manifest reads (`TestJavaPlanCacheWaveCInputs`; release settings, the quarantine file and logins are
+  read per run, not planned); 26 verbs `--offline` behind a recording proxy send nothing
+  (`TestJavaOfflineEveryVerb`); every worker pool declares memory, reuse and an idle-out of at most
+  ten minutes (`TestJavaPoolsFollowTheRuntimeHostRules`); the skill pages name only the refactorings
+  served and describe the quarantine. BSP and the IDE model read pack answers and the plan, not the
+  graph; move and pull up read the on-disk graph and are proven by their rebuild (`TestJavaMove`,
+  `TestJavaPullUp`).
+Not closed, found here: a body edit to a file dropped other files' exact uses of its methods from graph
+answers until the next build (881 sites → 43 on jk's tree; closed on branch `fresh`, below); test sources turn exact about 87 s after a `build -S`; jkd holds
+143–530 MiB with a graph (target 200); `jk format --check` offline fails with a raw worker error when
+the formatter is not in the store; Scala's first resolve needs the network once (a version listing);
+a simple-layout member's Kotlin files are not counted as unread. The pack is built under a private
+home `build-home.sh` makes once (`JK_PACK_BUILD_HOME`, `packs/java/README.md`): since the cutover
+with the released Java jk 0.60.0 that `packs/java/jvm/.jk/ci` pins by SHA-256, no installed jk.
+
+Branch `solid` (worker C3; `e2e/BENCH.md` "Branch `solid`", shared machine, load 6–62): offline is
+offline. jkd refuses the `fetch/get` of a request that asked for no network (by its token or
+execution id, `internal/pack/offline.go`) and tells every execution the job's setting; the pack binds
+each request's own offline session (`PH/Rpc.java`, where it had installed offline on the process
+for good) and its `JkdFetch`/`JkdHttp` throw jk's `OfflineException`, so jk's own fallbacks answer.
+Every Java template `jk new` lists builds and passes offline with a recording proxy that saw no
+request (`TestJavaNewEveryTemplate`, which now fails on any request and any non-pass). Online: jk's
+Central failover (`CentralMirror`) in `JkdFetch`, `PackageFile.mirrors` for Central-bound files
+(jkd asks the mirror first, the digest vouching), and jkd waits out a short `Retry-After` or cools the
+host down; `TestJavaNew` and `TestJavaCoverage` pass with the network while Central refuses; Spring
+Boot's first `jk test` is level with the Java-only jk (7–8 s each). jk's `Http` users (OSV, the JDK
+feed, Gradle provisioning, the format lane's tools) go through `fetch/get` (`PH/JkdHttp.java`, POST
+for OSV). Logins: after jkd's store misses, the pack's `creds/lookup` answers with jk's
+`RepoCredentialResolver` (`TestJavaLoginsAsJkReadsThem`: settings.xml `<server>`, `JK_REPO_<ID>_*`,
+jk's binding rule). Guard's second run is 1.9 s and 17 CPU-s (was 65; the Java-only jk 21): the
+overlay's manifest scan is memoized and green lanes replay as jk's verdicts do. `servedBy: "host"`
+runs the planner and the tools pools in one process (measured, not the default). Not done: the
+test-suite peak (5.9–6.7 GiB across six runs of identical code: not shown to have risen, not under
+6.0), `format --check` (9.6 s against 9.0, GC in the compiler's compact heap; a flag trial did not
+help), learned test heaps, a keychain record and the forge token not run, Kotlin/Scala/Groovy
+templates (C2's). The pack tests' Spring Boot unsupported case needs the network: offline it had
+only passed by reaching Maven Central.
+
+Branch `lean3` (worker B4; `e2e/BENCH.md` "Lean 3", shared machine, load 4–28): every graph question
+on jk's tree answers in 0.09–0.36 s during and after the background test compile (compiled
+`.gitignore` and extractor globs, a linear name glob, `find` by supertype or annotation from the
+target's incoming edges), against the Java-only jk's 1.6–2.2 s; the first question is 8.0–10.1 s
+(report lines decoded on every core; target 5 s not met: the parse of 4,110 test and other files and
+the base build remain). jkd itself reached 640 MiB while 3,181 test files turned exact and 720
+MiB after the first index (the linker rebuilt the base in the heap; branch `graph-disk2`, below,
+builds bases on disk and persists deltas). A rename in a language whose uses spell the name
+(`RefactorRules.usesSpellName`, the Java pack's) builds only the members whose files spell the old
+or new name (jk's tree: 24 of 65 for `Hashing.sha256Hex`, 4 for a private method: 6.2 → 1.5 s); the
+wide rename is not faster (58.4 s at load 9; its critical path is the largest members' test
+compiles, all in scope). A passing MCP verdict says when another session is editing the same files
+or files meeting at an anchor (`TestOverlapsAcrossSessions`); CLI builds carry no session and get
+no such line. Not done: the ABI edit (10.2 s; its last step is a 1.0 s `lib-dir-archive` zip that
+deflates already-compressed jars again), an instance move, extract interface, package rename and type
+move, the route, table, column, port, json and bean extractors, a field's or type's anchors before
+its uses, and the planner and tools host as one program.
+
+**Phase 3 — Go pack.** Done: `GOCACHEPROG` into the CAS, plans from `go list`, tests from `go test
+-json`, the toolchain from `go.mod`, `jk run` (a main package linked for this machine and started by
+the client; `-m <dir>` picks one of several), and exact graph facts through one cached
+`gograph.Member` per member, run in jkd's process with the build's `GOCACHEPROG` and handed to the
+graph service as typed fragments (no JSON on that path). The pack is injected by `cmd/jkd`
+(`pipeline.Config.InProcess`); the pipeline names no pack, every pack is offered the same caches in
+`pack/describe` (its own `<home>/cache/packs/<pack>` and the CAS root), the Go pack builds its
+`GOCACHEPROG` line from that, and typed fragments go through an interface any in-process host may
+implement. An on-disk pack with a built-in pack's id is refused at start. `jk build` builds this
+repository; Java and Go members build in one DAG (`TestMixedWorkspace`, a fixture). Not done: the
+gate on jk's own repository; `cmd/jk-gocacheprog` still lives under `cmd/`. The exact pass uses the
+go binary of the member's last plan (before one, an install satisfying its `go.mod`), and runs in
+the asker's environment (below), so it shares the build's cache when the asker's go settings are the
+build's.
+
+**Cache keys and environments** (review C1, C3, C5–C8, 2026-11-27; `e2e/keys_test.go`). Done: one
+stat stamp (`internal/fstamp`: size, modification and change times, device and inode; volume
+serial, file index and ChangeTime on Windows, run there) behind every cache of file facts (the
+action digest memo, now bounded; the workspace fingerprint; go list's cache; the exact pass; the
+graph walk; the lock memo; toolchain inspection), so a same-size edit with the old mtime put back
+is seen (it gave a stale `jk run` before). File inputs are checked again after a run and before the
+store; one that moved is not stored under the old key (warning `core:input-changed`). `jk` sends
+its environment with every submit: a job's exec actions run in it and its env inputs are keyed on
+it, a variable keyed as unset is removed from the process (and named in `worker/execute`'s
+`unset`), and a submit without one (MCP, HTTP) gets jkd's minimal environment. jkd is spawned with
+that minimal environment (`internal/minenv`: PATH, HOME, temp, locale, session, `JK_*`, the Go
+runtime's knobs), and pack hosts and shared workers get the same, never one client's shell. Which
+variables are keyed is the pack's to declare: env inputs, plus, for Go, the effective `go env`
+(resolved per plan in the job's environment, so `go env -w` settings and cgo's C-compiler default
+count; the C compiler keyed by path and stamp; its own variables as env inputs when cgo is on).
+Go tests get the caller's environment and stay uncacheable by jk (go's own test cache keys what
+they read). Java tests get the caller's environment, keyed on the variables they were found to read (the
+Java pack below). Toolchain identity is exact by default (`toolchainSoft` opts out; Go's build and vet
+do); a worker action also keys the install its worker runs on. The Java pack marks every
+action it does not flag exact as `toolchainSoft` (`Planner.soften`), and keys the files a test
+reads outside its classpath (`TestReads`; C2). Not done: the C compiler's own
+version beyond its stamp, and `go.work`'s content, are not keyed; macOS and Windows stamps run
+there (`internal/fstamp` and the plan cache's tests, branch `ports`).
+
+**Graph environments** (2026-11-27; `internal/graphsvc/env.go`, `e2e/graphenv_test.go`). Done: a
+graph question carries its asker's environment as a submit does: `jk code` sends the client's
+(`env` on every `graph/*` request), the refresh after a passing build carries that build's, and
+`graph/extract` gets as much of it as the descriptor's `graph.env` names (else `planEnv`; the Go
+pack names its go settings, the C toolchain's, PATH, the home and config directories and the proxy
+variables, not `*`, so a second terminal's TERM or PWD is not a new identity). The workspace keeps the
+last environment it was given, in memory only, and every exact pass runs in it; MCP and HTTP
+questions send none and take those facts (the user's shell is closer to the user's builds than
+jkd's minimal environment, and an agent's question does not flip the facts back and forth with
+the user's), and before any asker gave one the pass runs in jkd's minimal environment. The digest
+of what a pack was handed is the identity of its exact facts per member, persisted with them
+(digests, never values): an asker whose part differs drops them at once and is answered
+syntactically until the pass in its environment lands, and a pass that lands after the
+environment changed is discarded. One set of facts per workspace, so two askers with different go
+settings alternating re-check the member each time. Not done: a build submitted without an
+environment (MCP, HTTP) leaves the graph's as it is rather than using jkd's minimal one; the MCP
+verdict's stale-anchor refresh does not know its build's environment (the record does not keep
+it); a variable a pack asks for that the asker lacks is still inherited from jkd's own
+environment by the go command rather than unset; after a restart, a question without an
+environment is answered from the facts on disk and a pass it needs runs in jkd's minimal one.
+
+**Phase 4 — graph core in Go.** Done: SCIP-shaped ids and spans, fragments, the linker with
+overlays, snapshots, queries with honest completeness, the syntactic tier (Go on `go/parser`;
+Java, TypeScript/JavaScript on pure-Go tree-sitter), env and config anchors, Go exact facts, the graph service, `graph/*`,
+`jk code`, the MCP graph tools, stale anchors after an edit. Every question now goes through
+`Service.Answer`: it never waits for the exact tier beyond a one-second budget, and every answer
+says which tier answered (`tier`: exact, mixed, syntactic, from the coverage of the files that answer
+rests on, so a TypeScript question beside an exact Go member is syntactic), the pending passes and
+when to ask again (`passes`, `askAgainMs`, and one line in the note, in `jk code` text, `-O jsonl`,
+`graph/*` and the MCP tools). Complete is now withheld for: files the walk skipped that an extractor
+would read (gitignored, over 4 MiB, a failed extract, and claimed files inside gitignored directories
+of members with an exact tier, scanned within 20,000 entries; `coverage.unread`); files the type
+checker reported problems in (the Go pack's platform and tag passes now report theirs); every anchor
+answer (matched by literal name). `usages` and `impact` follow one level of overrides edges, so a
+call through an interface method a target implements is listed as its own group. The core skips no
+directory by name but hidden ones and the root's `target/`; packs name theirs (`graph.skipDirs`; the
+Go pack: `testdata`, `vendor`). Partial parses are not cached and are read again after 30 s. Through the real binaries on this repository (`e2e/BENCH.md`): the first question on a
+never-indexed tree answers in 2.2–4.5 s (runs on a loaded host) from syntactic facts with every use
+of `Store.PutBytes`; the cold exact pass lands 19–27 s later (export data compiled for an empty
+cache); the same question is then exact and complete in tens of milliseconds. Not done: an instance
+move and extract interface (rename, delete, static move and pull up: "Refactoring" below); coverage by module (one Go file with type errors anywhere in the workspace
+makes every Go answer not complete, and a gitignored directory past the scan budget makes every
+answer not complete); calls through an interface more than one level up for Go (Java's exact
+tier records every overridden method, transitively), and any of them in the syntactic tier (the
+answer says so); route, table, column, port, JSON and bean anchors;
+deleting the `jk-graph` worker (Java side). The
+exact pass after an edit to a package most of the repository imports takes about 2 s in jkd (more
+than the 0.4–0.7 s measured in-process for narrower edits; not profiled).
+
+**Java exact facts** (branch `java-facts`, Java side `wip/pack-graph`; `e2e/BENCH.md`, "Java exact
+graph facts"). Done:
+- The facts come from the compile the build already runs, not a second pass. jk's javac
+  listener (`References`, the old engine's rename index, now public with a `Names` reader hook)
+  tells the pack host's `GraphFacts` every name it attributes. Each compile action (main, test,
+  fixtures) writes one exact fragment per source to an output with the neutral report format
+  `jk:graph` (`protocol.ReportGraph`), cached with the action and restored on a hit. An
+  incremental compile keeps the facts of the sources it skipped (in its state); a compile whose
+  kept facts are missing or of another version is made full.
+- jkd reads the reports itself, with no pack round trip and no JVM: the pipeline lists every
+  plan's graph reports (`graphsvc.Workspace.Reports`). Each refresh stats them, streams the
+  changed ones, and decodes only lines whose digest changed. Each source's facts are laid in
+  only while the file holds the content they were read from. Reports persist in the table, so a
+  later daemon keeps them, and a report a failed compile removed leaves the facts that still fit.
+- A file with current exact facts is not parsed by the code extractors (`syntactic.ReadsCode`).
+- Members with reports count as having an exact tier. The view names the files that changed
+  since their member's build.
+- What the facts hold:
+  - Ids are the syntactic tier's with package fields empty for the workspace. A library symbol
+    names its artifact (`maven g:a v` from the jar's pom.properties, else `jar <name>`;
+    `jdk <module>`).
+  - Overloads are told apart by erased parameter types (`Area#of(Shape).`).
+  - Constructors at `new`, `this(…)` and `super(…)`.
+  - `read`/`write`/`call`/`type`/`import`, and `inherits`/`implements` from supertype clauses.
+  - `overrides` to every overridden method, transitively, not Object's.
+  - Annotation uses (context `annotation`), Javadoc links (context `doc`), locals, implicit
+    members javac makes trees for (default constructor, record accessors).
+- Questions:
+  - `Type.m(int, String)` picks an overload, and `Type.Type(…)` names constructors.
+  - `usages @Annotation` and `find annotated=`.
+  - A library symbol is found by its qualified name, with its artifact.
+  - An implementation is no longer counted as a use of the method it overrides.
+- Measured on jk's tree (one run each, load 5–25):
+  - Cold build +6 % wall and +8 % CPU (41.4 against 39.1 s; 306 against 284 s); ABI edit +4 %
+    (19.1 against 18.4 s).
+  - The first question indexes in the same wall (10.7 against 10.6 s) at a 582–602 against
+    643–670 MiB jkd peak and 43 against 63–72 jkd CPU-s.
+  - 3,351 of 7,143 code files exact after `build -S`. Test sources are not compiled by `-S`, and
+    the bench fixtures belong to no member.
+
+Not done:
+- **Memory with a graph in memory** (branch `refactor`, `e2e/BENCH.md` "Branch refactor"). The
+  0.9–1.1 GiB during the build after a body edit of `Hashing.java` was a refresh that ran between
+  the edit and its compile (the file parsed by tree-sitter, its ids not the exact ones), then the
+  213 name-matched test files relinking to the exact ids again, which started a background
+  compaction beside the snapshot merge. The service now starts none (`Linker.MergedByOwner`),
+  refreshes after builds and snapshot writes at GOGC 25, and drops the old base's pages: 454–479
+  MiB. The 200 MiB target is not met, and while 3,400 test files turn exact at once (the
+  background test compile below) jkd peaks near 1 GiB.
+- Mentions from syntactic files carry source-order disambiguators, which never pick an exact
+  overload: they link ambiguous to every overload. Under `build -S` the first graph question now
+  starts a background compile of the tests that no build compiled (tests not run; it yields to
+  any job; `internal/front/testcompile.go`): about 35 s later on jk's tree they are exact. 297
+  files stay syntactic there: compiled by no build (guard sources, templates, JavaScript).
+- Kotlin, Groovy and generated sources outside the workspace. Class-file facts (`JvmFacts`)
+  are not used: javac's trees give the same calls, supertypes and annotations with spans.
+- **Refactoring** (branch `refactor`, `internal/refactor`, `docs/design/refactoring.md`): the MCP
+  `rename` and `delete` tools, for Java and Go. Rename takes a method with its override family, a
+  field with its accessors (a record's accessor), a type with its constructors and file; it builds
+  first (tests compiled, not run), plans from exact facts, refuses with a reason (a file of a built
+  member without exact facts for its content, a library override, a clash in the owner or a
+  related type or an edited file's imports, a reserved word), writes after an undo record, builds
+  again and proves the compiler's references are the planned ones, else restores every file;
+  `check` runs the edited members' tests; name matches no compiler saw are candidates for `also`.
+  Delete refuses with every use, an override, an entry name or a non-inert annotation, else cuts
+  the declaration with its comment lines. The language's rules are descriptor data
+  (`protocol.RefactorRules`). Tests: `TestJavaRefactor` (9 cases), `TestGoRefactor`, the
+  planner's unit cases. On jk's tree a rename of `Hashing.sha256Hex(Path)` (362 edits, 153 files)
+  is proven in 55 s, one of `ZincJavaCompiler.compileJava` (43 edits) in 5–6 s. Not built: package
+  renames, type moves, text and prose candidates, the guard run, an instance move, extract
+  interface (a static move and pull up since branch `rest`). Beside the Java-only jk's rename on the same tree (wave A integrated): 53.0 s against
+  36.6 s for `sha256Hex` (jkd's proven, the old one's left a fixture use behind), 6.2 s against
+  37.3 s for a private overload.
+
+**The daemon's robustness** (review C9–C15, branch `fix-daemon`; `e2e/BENCH.md`, "A daemon that
+survives crashes"). Done, each with a test that failed before:
+- *Succession.* A running record carries its daemon's pid and start; a successor follows a live
+  predecessor's runs (re-read on every query) and recovers them only once it is gone. Build
+  numbers, histories and recovery of a workspace are serialised across daemons by a lock file.
+  The election is still released at the start of a drain, and a drain has no deadline.
+- *Retention.* At an idle boundary (10 s after the last job, and after start), on a 24-hour
+  cadence, jkd prunes the shared CAS: action records by the reference policy (30 days, memos 90
+  days or 20,000, heavy outputs 12 h and 2 GiB) within a 4 GiB budget (8 GiB under CI,
+  `JK_MAX_CACHE_SIZE_GB`), the gocacheprog index after Go's own 5 days unused, laid-down package
+  files after 30 days; blobs either of those still names are kept and not charged to the budget;
+  the graph service keeps sweeping its own. A job that arrives makes the pass yield (after three
+  yields one runs through). Not bounded: `target/.state`, `cache/packs`, the toolchain store (`toolchain.Service.GC`
+  has no caller), the small-volume clamp of the Java engine's budget.
+- *Torn files.* Settled journal records, `jk-lock.toml` and toolchain trees are synced before they
+  are believed; blobs are not (2 ms each here) and are checked by size where a reader trusts one
+  unhashed (gocacheprog `get`, output reuse), package files are hashed once per daemon run.
+  History readers skip a bad line instead of stopping.
+- *Children.* On Linux every child has a parent-death SIGKILL; jkd records its process groups
+  under `<home>/daemon/children`, and the next jkd kills what a dead one left (the only net on
+  macOS, not run there). `kill -9` of jkd mid-build left 0 of 55 processes (2 on `main`). The
+  client says "jkd exited before it answered … its log is …". jkd closes every descriptor it
+  inherited, and `jk` hands it none (a jkd under `flock` held the lock before).
+- *Memory.* Besides what follows, the machine's memory is read (branch `plan-cache`, above):
+  pressure sheds idle hosts and workers and holds jobs at a machine gate. Containment is installed and reaches hosts, workers and exec actions (score-only on
+  this host: the terminal's cgroup has other processes, so children run at `oom_score_adj` 800;
+  the cgroup mode is unit-tested only); the lease ledger is shared through
+  `<home>/daemon/worker-leases` by the daemons of one home; jobs pass heap admission against the
+  soft memory limit; `daemon/status` says the mode and the jobs waiting.
+- *Smaller.* A connection that sends no hello is closed after 10 s; a job keeps at most 8 MiB of
+  output events in memory; the log rolls while jkd runs; a plain-http toolchain archive needs its
+  own sha256, a signature or an https checksum file; the client trusts an endpoint and token only
+  from files this user owns, and on Windows the daemon directory gets an owner-only protected
+  DACL (run on Windows 11: an elevated session's new directory is owned by Administrators, the
+  token's default owner, which the check now accepts).
+Not done: `systemd-run --scope` for the spawned jkd (it stays in the terminal's scope), `go list`
+and toolchain probes started outside `proc` get no death signal; the reap tests pass on Windows and macOS (branch `ports`). Self-host
+walls and memory show no regression (seven alternating runs, `e2e/BENCH.md`), but one branch run of
+four found its second build not a no-op (a `server/engine` step ran), not reproduced or explained.
+
+**jkd's own memory** (`e2e/BENCH.md`, "jkd's own memory"). Done: on jk's Java tree jkd peaks at
+64–92 MiB over the cold build, a body edit and the 53-member ABI edit (861, 1,121 and 1,117 MiB
+before) and settles at 73–92 MiB; with worker A's line-reader fix (a 64 MiB buffer per child
+stream) the walls also came down (no-op 0.66 → 0.23 s, body edit 0.95 → 0.53 s). A refresh streams
+its files' facts into the linker; the exact pass keeps no dependency trees and runs at GOGC 25.
+its files' facts into the linker; the exact pass keeps no dependency trees and runs at GOGC 25
+(this repository's peak during it 933–953 → 413–417 MiB, walls unchanged). Not done: indexing this
+repository still peaks at ~670 MiB (tree-sitter's parse memory; every lower bound measured slows
+the first answer), it settles at ~180 MiB (~115 after the linker drop), and a large tree that is
+asked about costs 1.5–1.9 GiB at peak and ~620–720 MiB resident. Over three whole-tree test runs
+the settled jobs held every event and every case of their runs (live heap 66 → 83 → 115 MB): a
+settled journal recorder now lets its cases go and settled jobs are forgotten past 32 MiB of events
+(`daemon.Config.RetainBytes`), so the live heap goes 55 → 78 → 81 MB; resident size still rises
+156 → 205 → 247 MiB (not returned after each run's own peak; not measured further).
+
+**The graph's memory** (branch `graph-disk`; `e2e/BENCH.md`, "The graph's memory"; in-process
+figures). Done: Go's syntactic tier parses with `go/parser` (650 files: 0.13–0.17 s and a 20 MiB
+heap against tree-sitter's 1.5–1.7 s and ~900 MiB), so indexing this repository peaks at 247–258
+MiB (682–734 before) and answers first in 1.15–1.23 s (2.85–3.30); a base graph is built from the linker's string
+ids; snapshots are mapped read-only on Unix and the mapped copy replaces the heap graph and the
+linker's base after every write; an overlaid graph's snapshot is merged into its mapped base as it
+is written, never materialised; the linker's strings live in large chunks. A graph with its
+linker dropped holds 89 MiB here and 69–70 MiB on jk's Java tree (134–136 and 237–239 before);
+the Java tree's first answer takes 11.3–11.4 s (12.6–16.0) at a 913–948 MiB peak (1,421–1,503). The
+stale-anchor refresh after a build (`graphsvc.Background`), on a workspace whose linker is not in
+memory, relinks from the fragment cache over the snapshot (`Linker.AssumeBase`, no base build) and
+drops the linker once the result is on disk.
+
+**The graph's memory, part two** (branch `graph-lean`; `e2e/BENCH.md`, "The graph's memory, part
+two"). Done: a linker's per-file facts are varint-packed blobs in a file it reads back with pread
+(`Linker.SpillTo`; 197 MB of records on jk's Java tree before); once its graph is on disk the
+service freezes it (`Linker.Freeze`: string table, per-id tables and indices as sorted arrays in a
+mapped file, the heap keeping only later changes) and a later linker thaws from those files with
+the units whose blobs changed put again, instead of linking every cached fragment (`ThawLinker`,
+also after a restart). Snapshots are byte for byte as before. On jk's Java tree, in-process: a held
+linker settles at 70 MiB (406), 95–107 after an edit; a background refresh with no linker in memory
+takes 0.46–0.66 s at a 118–188 MiB peak (3.4–7.2 s, 591–624 MiB). Through `jk code` on the Java
+tree: the first question 12.0 s at a 627 MiB jkd peak (15.1 s, 897), a question after the idle
+linker drop 0.49 s at 84 MiB (3.84 s, 732). `Background` refreshes any workspace that has a graph;
+`BackgroundFiles` (2,000) now bounds only a first index unasked. Go's other-platform exact passes
+check against export data from `go list -export` (facts byte-identical on this repository's 682
+files; `Member.SourceDeps` keeps the old way). Not done then (branch `graph-disk2` below changed
+the first two): the refresh after a build on a large tree rewrote the whole snapshot: with a graph, the
+self-host test's jkd peaks at 129 / 322 / 345 MiB on the no-op, body edit and ABI edit (target
+100; without a graph it stays at 63–87 MiB since no first index runs); indexing jk's Java tree
+peaks at ~630 MiB in-process, and the base build, snapshot write and first freeze after the answer
+at ~600 MiB (target 400: a soft memory limit during the read, `Config.IndexMemoryLimit`, holds the
+read near 430 MiB but slows the first answer 20–75 %, so it is off); a held linker on this
+repository settles at ~97 MiB (target 60; with no linker at all the process holds ~70–88); this
+repository's exact pass peaks at 326–342 MiB in-process and jkd at 277–330 MiB (target 200; export
+data saved ~70 MiB, the host pass's own syntax and types are the rest), and a cold build cache now
+compiles the dependencies for five platforms once (bounded to two listings at a time); not
+measured on macOS or Windows.
+
+**The graph on disk** (branch `graph-disk2`, worker C1; `e2e/BENCH.md`, "The graph on disk").
+Done: the overlay of changed files is a segment graph in the snapshot's layout (a few words per
+edge, `graph/overlay.go`); a change persists as a delta file over the base snapshot
+(`graph.WriteDeltaFile`/`MapDeltaFile`, synced, checksummed, naming its base; the table is the
+commit point), mapped and carried by the linker (`Linker.AdoptDelta`, `AssumeBase` of a base with
+its delta, `Freeze` with changes since the base); a delta past an eighth of its base is merged on
+disk at nice 19 (`graphsvc` `mergeLater`); a base from nothing and an overlay past an eighth of its
+base are built on disk in file-batch segments merged k ways (`Linker.BuildOnDisk`, `graph/union.go`,
+byte for byte the heap build: `TestDiskBuildMatchesHeap`), so no whole graph is built in the heap;
+a refresh of 256 files or more has a helper process parse them into the fragment cache
+(`graphsvc.Config.ParseCommand`, `jkd graph-parse`, `TestParseHelper`); at most two graphs loaded
+(`MaxLoaded`, LRU), idle unload after 2 minutes, mapped pages released 15 s after the last
+question (`QuietDrop`); a rename's scoped build starts while the graph indexes
+(`refactor.exactViewOverlapped`, `graphsvc.Service.Files`). Every query equals the heap-linked
+graph's on this repository and jk's Java tree through edits, a restart and a rebuild
+(`TestAnswersEqualOnTree`). On jk's tree: the first question 9.6 s at a jkd peak of 273 MiB (626
+on main), the 3,184-file exact refresh 346 MiB (672), the self-host builds with a graph 110–225
+MiB (131–371), cold-on-disk questions 0.10–0.39 s with the first after an unload 0.37 s, the wide
+rename 50.0 s (72.7 s on main in the same session; 53.7 against the Java-only jk's 37.0 in wave B).
+Not met: jkd under 200 MiB during a first index (273 MiB; 438 without build reports), at rest
+while the background test compile runs (157–181 MiB anon), on a body edit with a graph (225), and
+after questions until the quiet drop (407 RSS); within 20 MiB of the no-graph baseline only after
+the unload; the first question under 5 s; the wide rename under 35 s (its two javac builds are 43
+s). macOS and Windows not run.
+
+**The pack and worker contracts** (review K1–K9, branch `contracts`; `protocol/README.md`,
+`docs/writing-a-pack.md`). Done, each with a test that failed before:
+- *Version.* `pack/1` in both handshakes with a stated rule (a major only adds optional fields,
+  methods and event types); jkd refuses another major and takes none as `pack/1`.
+- *Where inputs and outputs live (K1).* Path and glob inputs relative to the workspace root
+  (`base: workspace`, keyed `//<path>`), glob `exclude`; outputs in the source tree (`base:
+  member|workspace`) for packs at intercept, delegate or observe depth, owned by jkd (cleared before
+  a run, restored on a hit, checked to resolve inside their base, never walked by a glob), no two
+  overlapping across the plan, none under the output root.
+- *Store modes (K4, K5).* `files` (default; links recorded in a list beside the files and made on
+  restore), `packed` (one tar blob), `digest` (only the digest; a stale one is a miss and the tool
+  updates it in place, never cleared). Links are keyed (a glob match by target and the file it
+  names; inside a tree as lines of its digest) where they were dropped before. On a generated
+  `node_modules` of 30,000 files and 9,300 links (`e2e/BENCH.md`, "Big trees") `packed` was not
+  better at restoring (1.3 s against 1.4 s), was 43% larger and four times slower to store warm, so
+  `files` stays the default.
+- *Toolchains (K3).* An action's toolchain and its `tools` (further toolchains, keyed by exact
+  identity) are activated in exec environments and sent to workers as `activate`; hosts and
+  workers get their own toolchain's activation at launch.
+- *Fetcher (K6).* sha512, sha384 and sha1 digests and npm integrity strings, verified on download
+  and found by their sha256 afterwards; logins from `<home>/creds` (`internal/creds`: per realm,
+  else per host, the Java engine's record format, owner-only, sent only to an origin they were
+  stored for, never in a key, log or event).
+- *Reports and SDK (K7).* The neutral `jk:jsonl` report format, read by jkd itself, tailed live for
+  exec actions and replayed on hits; `packsdk`, a Go SDK for hosts and workers, used by the toy pack
+  and the Go pack.
+- *Depth and platforms (K8).* Depth `delegate`; depth decides what outputs may do; `${exe}`,
+  `${os}`, `${arch}`, `${pathListSep}` in launches and execs; `host.platforms` in `pack.json`.
+- *Dead fields (K9).* `refactor/verify`, `ExecuteParams.secrets` and `deadlineMs`, the
+  descriptor's `requestSchema` and `projectSchema` removed; `packageSystems`, `softPin`,
+  `MemberReadResult.packages` and `ExecuteResult.durationMs`, `peakRssBytes`, `errors` marked
+  deprecated (the Java host still sends them; read by nothing); `worker/report` now feeds
+  `daemon/status` (`workers.rssBytes`); `WorkerLaunch.concurrency` and `worker/trim` were already
+  implemented by the memory work (K2).
+- *Proof.* `TestDelegatePack`: a toy pack at delegate depth (`e2e/delegatepack`, on packsdk, a
+  process from `pack.json`) installs a tree of files and links at the workspace root from a root
+  lock file, through the real `jk` and `jkd`: cold, no-op (all cached, nothing restored), the tree
+  and a `dist` deleted (restored, links intact, nothing runs), a digest-only `dist` deleted (only
+  its build runs), the root lock and a shared root config edited (the right actions run),
+  `jk:jsonl` test results live, replayed and failing with exit 4.
+Not done: one pack plans a member (a second ecosystem inside a member is a nested member of its
+own: stated in `protocol/README.md`); fetched archives are not unpacked (`.tgz`, `.nupkg`); no
+keychain, environment-variable or netrc credentials (`jk repo login` writes the store since branch `lifecycle`); no TypeScript
+or C# types generated from the schemas, no `jk pack test` command; a store-digest check of a 30,000
+file tree costs ~0.2 s of stats on every no-op; pack hosts are still per workspace (worker pools are the daemon's, above);
+the Java host has not moved to the new fields (it still sends the deprecated ones, sends no
+contract version, and its junit worker ignores `activate`); Windows and macOS not run (the link
+tests skip on Windows).
+
+**Phase 5 — Node as a pack.** Not started; the contracts a delegate-depth pack needs are in place
+(above).
+
+**Phase 6 — 1.0.** Not started; the pack and worker contracts are versioned (`pack/1`) but not
+frozen.
+
+**Kotlin, Scala and Groovy (branch `langs`, worker C2, 2026-11-28; `e2e/BENCH.md` "Branch
+`langs`").** Done, each through the real jk and jkd on fixtures (`e2e/langs_test.go`): a member with
+sources of a language the pack does not compile fails the job (an error, `TestJavaOtherLanguagesNeverFalseGreen`
+failed before: the three exited 0 with no test run). Kotlin and Groovy compile with jk's own
+`KotlinCompiler` and `GroovyCompiler` plugins, in process on a new `langs` worker pool (one compile
+per JVM, a JVM per compile at once, leased, idled out by jkd; each compiler closure, resolved at plan
+time through the member's repositories by jk's `KotlinBtaResolver` and `GroovyToolResolver`, in a
+child-first class loader), as a `java:compile-kotlin` or `-groovy` action ahead of javac whose
+classes javac reads and lays into the member's classes; Scala as jk's joint Zinc compile
+(`ZincJavaCompiler.compileResidentMixed`, new) in place of the javac compile, on the same pool. Kotlin
+is incremental in the action's state (jk's BTA IC with classpath snapshots: a body edit compiles one
+file of three, `TestJavaKotlinMixed`), runs its compiler plugins (Spring's all-open, `[[kotlin-plugins]]`),
+reads the Java roots' declarations, and its test compile is the main compile's friend; Groovy's joint
+sweep runs the member's processors (Lombok). Java and the language call each other both ways in each
+fixture; located errors, failing tests (exit 4), `jk run` of `MainKt`. `jk format` formats Kotlin
+with ktfmt beside Java (`FormatPlans.formatSpec`, new; `TestJavaFormatKotlin`). Micronaut is carried
+by the plugin bridge (BOM, `-parameters`; untested end to end). Six language templates passed in a
+private home, including `kotlin/spring-boot/hello`, but the two Scala ones only by reaching Maven Central
+past the offline gate (jk's `ScalaCompile.prepare` built its own repositories; fixed in the wave C
+integration, after which they need the network once, below). Old classes made public: `KotlincSpec`,
+`GroovycSpec`. Against the Java-only jk on a 150-file member per language (two rounds, load 2–51):
+jkd wins Kotlin's cold build, interface edit, peak and resident memory, and Scala's and Groovy's
+edits in the quieter round; it loses Scala's resident memory a minute after (663–669 against
+170–201 MiB), Kotlin's body edit by 0.1 s in one round, and the first `jk format --check` on jk's
+tree by 3.8–4.9 s (its two Kotlin files now go through ktfmt, as under the Java-only jk; the fetch of
+ktfmt into the test's private store is not separated from its run); Scala's and Groovy's cold walls and
+Groovy's edits are not settled between the rounds. Not done: kapt (KSP since branch `jvmfacts`,
+below), Dokka, scaladoc, groovydoc, exact graph facts for Scala, Kotlin and Groovy in one member (refused), Spock and Kotest (untested), scalafmt (untested), Quarkus,
+Helidon, JavaFX, Grails, Spring Boot's and Micronaut's AOT steps, third-party `[plugins]` and
+plugin-declared verbs (still refused or warned by `Unsupported`).
+
+**Kotlin and Groovy facts, KSP, the langs worker (branch `jvmfacts`, worker D1, 2026-11-28;
+`e2e/BENCH.md` "Branch `jvmfacts`").** Kotlin and Groovy have exact graph facts: the member's javac
+compile reads the classes their compile wrote (ASM; `PH/LangFacts.java`, as the old graph's
+`JvmFacts` read class files) and reports one fragment per source beside Java's, with `GraphFacts`'
+ids, so uses bind Java↔Kotlin↔Groovy both ways: calls, field and property reads and writes (a
+Kotlin property's accessors are declared at its name, so a rename takes them along), types,
+imports, supertypes, overrides (bridges included), annotations; a span is the name's token on the
+instruction's line, and an instruction no token spells (a null check, a string template) gives no
+fact. Groovy's dynamic calls are graded inferred on a known receiver (ambiguous over overloads),
+else a name mention, and answers resting on one are not complete. jkd tracks a source of a pack's
+`unextracted` suffix by its digest (`internal/graphsvc/compiledonly.go`) and counts it unread only
+while no report holds facts for its content; Scala stays unread. Proven by `TestJavaGraphKotlinExact`
+and `TestJavaGraphGroovyExact` (usages complete, renames across the boundary kept by their rebuild,
+a safe delete refused). Not read: inline-function calls, operator conventions, delegated
+properties, Groovy's dynamic property access, locals; an edited Kotlin or Groovy file is unread
+until it is compiled again (no syntactic tier), which since wave D's integration the fresh-facts
+step does for a question that touches it, as for a Java file (`TestJavaFreshFactsKotlin`). KSP runs ahead of a Kotlin compile with processors (a `java:ksp`
+action, jk's round through `PlannerKsp.command`, new); kapt is not built (jk had none) and the round
+says so. Closures planned while the pack is offline resolve under an offline session (they had
+asked for listings the gate refused): all 13 templates pass offline from a seeded store. The langs
+worker releases its Scala compilers 25 s after its trim and asks to be retired
+(`WorkerReport.Retire`, new in the worker contract): Scala's tree a minute after 679 → 368 MiB,
+still over the Java-only jk's 178. `jk format` without its tools offline says so; its findings on
+jk's tree match the Java-only jk's. The background test compile runs two actions at once (was one):
+test sources exact 55 s after the first question on jk's tree, was 81 s (load 4–7). Not met: 45 s,
+10 s for the question's members (not ordered by the question), and the tree's peak (+367 MiB over a
+cold build, +241 with one action: jkd holds the graph beside it).
+
+**Next**
+
+1. Java: the agent bench's tiers 1 and 2 for both systems (`e2e/BENCH.md`, "Agent benches": tier 0
+   scripted and the graph-retrieval questions run; the model tiers need a quiet machine and the
+   corpus' packages in jkd's store); `jk run` for Java is done; jkd's peak during a wide rebuild is
+   60–80 MiB without a graph in memory, 454–479 MiB with one, and near 1 GiB while thousands of
+   files turn exact at once ("Refactoring" below); a graph question on a `build -S` tree starts a
+   test compile that takes the tree to 1.9–2.3 GiB (after wave C; 3.2 GiB after wave A), and jkd
+   holds 143–530 MiB with a graph against a 200 MiB target.
+2. Run the phase 0 gate (schemas against a Java engine self-host build) or retire it formally now
+   that the Java side speaks the pack contract instead.
+3. Profile the ~2 s exact pass after a widely imported package changes; pass the member's pinned
+   toolchain to the exact pass.
+4. An instance move and extract interface on the refactoring engine (rename, delete, a static move
+   and pull up exist); the
+   wide rename's first build (about 30 s compiling every member's tests) is where jkd loses to the
+   Java-only jk's rename.
+5. Measure the phase 1 latency bars on macOS and Windows hosts (the suites run there since branch
+   `ports`; `scripts/remote-check.sh <host>` repeats it).
+6. The JVM languages' gaps (branches `langs` and `jvmfacts` above): Scala's facts; a Kotlin and
+   Groovy syntactic tier for the edited, unbuilt file; inline calls; the frameworks the bridge still refuses (Quarkus'
+   augmentation, Helidon's binding on JDK 27, JavaFX's module path for tests and `jk run`); the
+   `langs` worker's collector and heap measured on a larger member.
+7. The Java host onto `pack/1` (`server/pack-host`): answer `"contract": "pack/1"` in its
+   descriptor and `worker/hello`; stop sending `packageSystems`, `softPin`, member/read's
+   `packages` and `worker/execute`'s `durationMs`, `peakRssBytes` and `errors`; the junit worker
+   applies `worker/execute`'s `activate` (PATH, `JAVA_HOME`) to the test JVM before `env`; count
+   in-flight executions atomically (review K2); optionally write test results as `jk:jsonl` and
+   drop its `test/collect` formats.
+
+**The daemon as a user service** (branch `release`; `docs/design/daemon-service.md`). Done: `jk
+daemon install-service` / `uninstall-service` write and load a systemd `--user` unit, a launchd
+LaunchAgent or a Task Scheduler logon task (`internal/service`: unit text and manager commands are
+pure functions, table-tested for all three on any host, run through an injectable runner) that runs
+the jkd a spawn would, in the foreground with no idle timeout, named for the home's hash, restarted
+only after a crash. Once installed a client that finds no daemon starts the unit rather than
+spawning (`transport.DialOptions.Start`; a silent unit gets 2 s, then a spawn, safe by the
+election), `jk daemon stop` settles the unit after the drain, `restart` goes through the manager,
+`status` shows the unit's state. Tests: unit tests, `e2e/service_test.go` under the
+`JK_SERVICE_DRY_RUN` hook, and one real `systemctl --user` run here (kill -9 restarted in 2 s,
+stop stayed stopped, restart handed a spawned daemon to the unit, uninstall left nothing). Not
+done: launchd and Task Scheduler never run (whether `RestartOnFailure` restarts a process that
+exits non-zero, rather than only a failed launch, is unverified); no `Type=notify` readiness, so a
+start is "up" when the socket answers.
+
+**Release engineering** (branch `release`, worker D3, 2026-11-28; `docs/design/release.md`).
+Done, each run here:
+- **Licence files.** `LICENSE` (Apache-2.0), `NOTICE`, `SECURITY.md`, `CONTRIBUTING.md` and
+  `.gitattributes`.
+- **Third-party notices, generated** (`internal/release/notices`, `licenses`):
+  - The root `THIRD_PARTY_NOTICES.md` covers every module the shipped commands link on all six
+    platforms, the Go distribution, and every vendored dashboard asset. CI fails while it is stale.
+  - The Java pack's notices cover its 123 distinct third-party jars (`packs/java/cmd/jk-pack-notices`, run by
+    `assemble.sh`). 46 artifacts state no licence a tool can read; they are named in
+    `packs/java/licenses.toml`, each checked against its POM on Maven Central.
+  - An unknown licence fails both generators.
+- **`jk-dist`** (`internal/release/dist`) builds the release from one host: static
+  `CGO_ENABLED=0 -trimpath` binaries for linux, darwin and windows on amd64 and arm64, and
+  deterministic archives with each pack's `dist.toml` files.
+  - `scripts/release/build.sh` builds the release twice, from two paths, and compares the bytes.
+    All six platforms took 1 min 53 s at load 34 and gave the same `SHA256SUMS`, after
+    `cmd/jk/wrapper/jk.bat` was made `-text`.
+  - It also signs (the ed25519 `SHA256SUMS.sig`/`LATEST`, mandatory), verifies a site, writes the
+    Homebrew formula and Scoop manifest, and stamps the release keys into the binaries
+    (`release.BuiltinKeys`). It refuses a build whose installers name other keys.
+- **Signing evidence.** Sigstore keyless bundles and SLSA provenance (GitHub attestations) come from
+  the release workflow. A daily workflow re-verifies every published release.
+- **Installers.** `install.ps1` now runs under PowerShell 7 on any OS and is tested
+  (`TestReleasePipeline`: this platform's `.tar.gz` and the Windows `.zip`, refusals of an
+  untrusted key, no key, and a tampered archive).
+- **How packs ship and are found.** The Java pack ships inside each archive (about 125 MiB each).
+  jkd finds the packs beside its own `bin/`, which is how a Homebrew or Scoop layout is served
+  (`TestReleaseShipsJavaPack`: installed, then `jk test` with no `JK_PACKS`, then a package
+  manager's layout). `jk self update` refuses a package-managed jk (`--into-home`).
+- **CI** (`.github/workflows`, actions pinned by commit, `actionlint` clean):
+  - checks and e2e on three OSes;
+  - Java pack, slow, network and self-host jobs;
+  - the performance gate: `e2e/perfgate` over the suite's `metric` lines, against
+    `e2e/perf-budgets.toml`, which carries the Java-only jk's figures.
+- **The dashboard offline.** Every CDN asset is vendored with its licence, and the CSP names no
+  other origin (`web/static/vendor`; a browser session made no request off loopback).
+  - **Cost: jkd is 21.7 MB larger.**
+- **The e2e suite runs its tests in parallel**, in two bounded pools: a general one, and a JVM one
+  of 3. `go test`'s own `-parallel` is lifted so queued JVM tests do not hold back the rest.
+  `TestRepository`, `TestCodeGraphOnRepository` and `TestReleaseShipsJavaPack` moved behind
+  `-tags slow`.
+  - The default `go test ./e2e` passes in 345 s at a mean load of 48 (24 cores, shared). Before:
+    10.5 min, past Go's 10-minute default timeout.
+
+Not done:
+- **Nothing ran on GitHub, macOS or Windows.**
+- **The CI Java job is not ready to run.** It needs a bootstrap jk to build the pack host; that is
+  the owner's decision, and the job is gated on repository variables.
+- **Not reproduced: the jars themselves.** The release reproduces the binaries and the archives.
+- **No downgrade protection** (added at wave D's integration: a stale or replayed `LATEST` is
+  refused; `SECURITY.md`).
+- **No notarization or Authenticode signing.**
+- **Owner steps remain.** The key, the site, the tap and bucket repositories, and the first tag are
+  the owner's (release.md, "What needs the owner").
+
+---
+
+**Platforms (branch `ports`, 2026-11-28).** jk and jkd ran on macOS 27.2 arm64 (an M4) and on
+Windows 11 amd64 (native) for the first time, through `scripts/remote-check.sh <host>`: build, vet,
+`go test -short ./...`, `go test ./e2e`, the Java pack's tests and its e2e tests with the host's
+JDK, and `TestPortsBench` (`e2e/BENCH.md`, "Branch `ports`"). The short suite and the e2e suite
+without the pack pass on both. Fixed on the way: children see their directory as named (`PWD`
+for go list and every step: macOS's `/var/tmp` is a link, and go list's paths fell outside the
+member); macOS counts file-backed pages as available (a busy 16 GiB Mac offered every worker one
+slot); on Windows an elevated session's daemon directory is its own (owned by Administrators,
+the token's default owner), files open sharing delete and rename with POSIX semantics
+(`internal/osfile`: the graph's spill and frozen files, the journal, cacheprog's entries), the
+graph maps its snapshot as on Unix, `SyncTree` flushes through a writable handle, the plan cache
+reads `file:///C:/…` and escaped package URLs (it kept no resolve answer there), jkd reports its
+working set; BSP's inverseSources matches through links; the graph's platform passes list with an
+architecture their GOOS has (plan9 and solaris have no arm64, so on Apple Silicon the files only
+they build stayed syntactic); install.sh finds an OpenSSL that checks ed25519 (macOS's LibreSSL
+cannot). Found open on Windows and fixed by reading at wave D's integration, **not run on Windows
+since**: the pack host's `user.home` (it took the account's there; now `USERPROFILE`), install.ps1's
+openssl (now probed on PATH and beside Git for Windows), gopack's `TestExtractUsesGraphCacheProg`
+(the pass now looks for its GOCACHEPROG helper first) and the cgo spike (left out of the
+repository graph test without a C compiler). Still open: `TestJavaOfflineEveryVerb` needs packages the remote seed lacks; jkd's
+self-RSS on macOS is still the runtime's figure. Not run: Windows on arm64, macOS on amd64, the
+Java-only jk beside it on those hosts, the self-host tree there.
+
+**A repository with no `jk.toml`; tools, trust and forge logins (branch `zero`, worker D5,
+2026-11-28).** Done, each through the real binaries: a directory with a `go.mod` and no `jk.toml`
+is a project and one with a `go.work` a workspace of the modules it uses, found from the root or
+any member (`TestZeroConfigGoWork`). The core parses no native file: a descriptor's native file of
+role `workspace` is asked of its pack through the new pack method `workspace/members` (the Go
+pack answers from the go.work's `use` lines; the file is stamped into the workspace's
+fingerprint, so an edit reloads it). A module the go.work does not use stands alone, and the go
+command's own refusal to build it there is what jk reports. A root with no `jk.toml` gets its
+output tree, results file included, under `<home>/out/<name>-<hash>` (`workspace.OutputDir`):
+`jk build`, `test`, `run`, `results`, `code` and `mcp` write nothing into the tree, and `jk agents`
+only the files it reports (`TestZeroConfigGoModule`). `jkx` and `jk tool run|install|list|uninstall|dir`
+resolve a Maven coordinate through `tool/resolve` (client and pack method), which the Java pack
+answers with jk's own `ToolResolver` (`TestJavaToolRun`, with `JK_E2E_NETWORK=1`; a warm `jkx` is
+0.30 s). `jk trust add|remove|list` keeps the Java engine's allowlist file and gates a URL tool
+(`internal/trust`, the old test cases). `jk auth login --with-token|logout|status|token` keeps forge
+tokens by host in the Java engine's layout and finds them in its order (`TestForgeAuth`); the e2e
+harness sets `JK_FORGE_CLI=0` so no test asks `gh` for the user's real token. Not done: `package.json`
+and `Cargo.toml` workspaces (the mechanism takes them; no pack declares them); a Java project
+without a `jk.toml`; URL, script, catalog and git tools; `trust plugin` and `trust import`; the OAuth
+device flow and keychains; and nothing in jkd uses a forge token yet (git dependencies are absent).
+
+Branch `fresh` (worker D2; `e2e/BENCH.md` "Fresh facts on ask", shared machine, load 16–52):
+- *Edits keep the compiler facts they did not invalidate.* An edited file's syntactic declarations
+  take the ids its stale exact facts gave them (same parent, kind, name, and signature or the only
+  one left; `internal/graph/kept.go`), so other files' exact uses stay bound; the edited file's own
+  facts stay syntactic. jk's tree, body edit, `--no-fresh`: 885 of 886 sites (was 43 of 881).
+- *Fresh on ask.* Every graph question (graph/*, `jk code`, the MCP graph tools) first builds the
+  members a build gave facts whose files changed since and that the question touches (files that
+  spell the question's name, or its file), compile only (tests skipped, or compiled and not run
+  when a changed file is a test source), within 2 s (`internal/front/fresh.go`): inside it the
+  answer is exact and says what was built; past it the earlier facts answer and the compile goes
+  on; a failed compile's errors come with the answer and the same content is not built again.
+  `fresh=false` (`--no-fresh`) skips it; nothing stale costs a map lookup. The scope is read by a
+  text match of the bare name, not from the member graph.
+- *Refactorings* skip their own first build when their scope is fresh (`graphsvc.View.FreshFor`:
+  nothing changed, every declared report written, no pass pending or failed, and every
+  never-compiled file one no build compiles); the wide rename 31.8 s at load 46 (55.0 s), proven.
+  Members of tests alone (an empty report) now count their files as uncompiled, so the background
+  test compile covers them.
+- *Unread files.* Every walked text file no extractor claims counts in each answer's coverage
+  (`coverage.unextracted`) and is named by kind in its completeness line; it does not withhold
+  complete from an answer about code (no type checker reads it either); binary files are not
+  counted.
+- *Usages* count sites verified (bound or declared) beside unverified (matched by name only).
+- *Not met:* jkd under 200 MiB with a graph (514–584 MiB in the first question and test compile
+  window, 297–382 MiB while answering); the batched on-disk merge of a large refresh is not built.
+
+**Wave D integrated (branch `integ`, worker I5, 2026-11-28).** `ports`, `release`, `zero`,
+`surface`, `fresh` and `jvmfacts` merged into `integ`, `wip/pack-zero` into `wip/pack-host`. What
+the merge itself changed, each with a test:
+- *Unread counting with compiled-only sources* (`fresh` against `jvmfacts`): the no-extractor count
+  leaves out the files a pack compiles; those count after the reports, by whether their facts are
+  for their content. An edited Kotlin or Groovy file a build had reported is changed since its
+  build (`fileRec.Reported`), so the fresh-facts step compiles it and a refactoring builds first
+  (`TestUnextractedSourceTakesReportedFacts`, e2e `TestJavaFreshFactsKotlin`: 0.48 s at load 5).
+  An edit that lands before the graph took the build's facts (milliseconds after a build) leaves
+  the file never compiled for the graph, in either language, and the step does not run: not fixed.
+- *The MCP route* (`surface` against `fresh`): `skill` runs read-only tools and is read-only;
+  `call` runs the ones that write; `status`, `project` and `history` are marked read-only; `deps`
+  left the default list. Default list 2,984 bytes, the whole list 14,856 (ceiling raised to 15,300).
+- *Outputs under the home* (`zero` against `release` and `ports`): the tree notes its root, the
+  retention pass removes the trees of repositories that are gone or chose a `jk.toml`, `jk cache
+  usage` names the part, and the key resolves links and folds case on Windows.
+- *Zero configuration and the agent texts* (`zero` against `surface`, `fresh`): a Go-only
+  repository with no `jk.toml`, on a daemon with the Java pack, is told no JVM word and no `target/`,
+  gets only the files `jk agents` reports, and counts its text files unread
+  (`TestZeroConfigGoModuleNoHarnessWords`). `go.mod` itself counts as a file no extractor reads.
+- *Security* (`release`'s SECURITY.md): `jk self update` refuses a stale or replayed `LATEST`;
+  `JK_GPG_PASSPHRASE` reaches only the publish action (the job's environment), not jkd, hosts or
+  workers, and the remote-cache token stays with jkd; `JKD_PPROF` needs the HTTP token. Still open
+  and listed there: MCP path confinement, `POST /api/jobs` taking any verb, `Bash(jk *)`.
+- *Windows* (`ports`' three failures, fixed by reading, not run there): install.ps1's openssl probe,
+  the GOCACHEPROG helper checked before the exact pass, the cgo spike out of the repository graph
+  test without a C compiler; and the pack host's `user.home` (`USERPROFILE`), which the plugin forks
+  and the KSP JVM now take. Test JVMs get no `user.home` of jk's (the account's, as under the old jk).
+- *A half-copied pack* (the cause of the six Java e2e failures D4 saw on `main`: its worktree had no
+  `plugins/`): `javatest.Assembled` fails a test on a pack with `lib/` but no `plugins/` or `bin/`;
+  `assemble.sh` stamps `lib/SOURCE` with the pack host's commit, which the Java tests log.
+- *The pack host's guards*: D1's and D5's Java failed jk's guards (8 errors); fixed, and
+  `jk test -m server/pack-host -X` passes (81 tests) on a private home.
+
+**The repository cutover** (2026-11-29, `docs/design/cutover.md`). This tree is the new
+`JumpKickOSS/jk` as cut, not yet pushed: module `jumpkick.build/jk`, the Java the pack needs in
+`packs/java/jvm` (43 modules of `wip/pack-host` at `3bdf502438`), built by the released Java jk
+0.60.0 pinned by SHA-256 (`packs/java/build-home.sh`; no installed jk, no other checkout). From a
+clean clone with the old trees and the owner's homes hidden: the pack assembles, `checks.sh`, the
+e2e and pack suites with the network, `TestSelfHostJavaTree` (cold 35.1 s, jkd at most 70 MiB, tree
+2,056 MiB) and the pack host's own 81 tests pass (Appendix A there). Not passing: jk's house-rule
+guards of `clients/cli` and `server/engine`, which scan parts of the old repository that were not
+carried (the VS Code and IntelliJ clients, `e2e/cli`, `e2e/engine`) and count against its baselines;
+they need arms that stand down and a re-baseline the owner decides. The engine tests that fork the
+graph plugin lost it (`plugins/graph` stayed behind). Found on the clean machine and open: jkd does
+not read a client's `JAVA_HOME` for the pack host's JDK (the daemon runs with a minimal
+environment, `internal/transport/spawn.go`, and its toolchain service reads its own), so a JDK
+reaches it only on `PATH` or in a discovery directory; and the JFR start-up lines of the suite
+reads probe reach `jk build`'s output on a `jk new` project.
+
+## 9. Risks
+
+| Risk | Guard |
+|---|---|
+| Java regresses while the core moves | Scoreboard and agent bench at every gate; each cutover is one subsystem |
+| The pack contract fits Java only | Go pack (phase 3) and Node pack (phase 5) land before the 1.0 freeze; three packs at three depths |
+| Go daemon is not actually lighter | Measured in phase 0, before anything depends on it |
+| The Java host is still a large resident JVM | It starts on demand and exits when idle; its heap no longer holds the journal, cache index, HTTP or graph |
+| Pure-Go tree-sitter is immature | Spike in phase 0; cgo or wasm as fallbacks; the syntactic tier is behind one interface |
+| TypeScript 7 cannot be embedded | Node worker fallback; decided by the spike |
+| `GOCACHEPROG` status. It was experimental in Go 1.24; stable in 1.25 is *(unverified)* | Confirm against the release notes at the start of phase 3 |
+| 1.0 slips while Maven-shop adoption work waits | Inner-loop Java work continues in the Java pack throughout; only core-touching work must take the neutral form |
+| Second-system effect | The target design is frozen at phase 0 and changed only by a measured finding |
+
+---
+
+## 10. Open, with defaults (none blocks phase 0)
+
+1. **Names.** `jkd` for the daemon, "pack" / "pack host" / "worker" for the rest. Default: adopt.
+2. **One binary or two.** Default: one multi-call binary for `jk`, `jkx`, `jkd`.
+3. **The IntelliJ and VS Code clients.** Default: both move to the client contract (VS Code over
+   HTTP + SSE, generated types) in phase 1.
+4. **Dojo.** Its records should take the phase 0 neutral header before Stage 1 stores anything.
+5. **Board.** JK-H9F30 needs its non-goals rewritten and a child epic per phase. Not filed yet.
+
+---
+
+## Sources checked today
+
+- TypeScript 7.0 without a programmatic API, 7.1 beta restoring it: [TypeScript 7.0 announcement](https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/), [InfoQ on 7.1 beta](https://infoq.com/news/2026/11/typescript-7-1-beta)
+- Pure-Go tree-sitter runtime: [gotreesitter](https://pkg.go.dev/github.com/odvcencio/gotreesitter)
+- `GOCACHEPROG`: [cmd/go cacheprog](https://pkg.go.dev/cmd/go/internal/cacheprog), [Go 1.24 release notes](https://go.dev/doc/go1.24)
+- AsyncAPI Go generators and custom transports: [go-asyncapi](https://bdragon300.github.io/go-asyncapi/features), [asyncapi-codegen](https://github.com/lerenn/asyncapi-codegen)

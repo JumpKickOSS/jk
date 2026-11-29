@@ -1,0 +1,799 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://jumpkick.build/protocol/client-graph.schema.json",
+  "title": "Client contract: code graph",
+  "description": "graph/usages, graph/find, graph/outline, graph/impact and graph/status (client → jkd, requests): questions about the code graph jkd keeps per workspace. Every answer is refreshed first (only the files that changed are read again). A directory in no workspace is request-failed; a jkd with no graph service answers unsupported.",
+  "$defs": {
+    "GraphSymbol": {
+      "description": "A node as an answer names it: a symbol (SCIP-shaped id), an anchor (kind:key) or a file (file:path).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "label": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "description": "A declaration's kind, or anchor / file; absent for a symbol no workspace file declares."
+        },
+        "file": {
+          "type": "string",
+          "description": "Workspace-relative, forward slashes."
+        },
+        "line": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "id",
+        "label"
+      ],
+      "additionalProperties": false
+    },
+    "GraphSite": {
+      "description": "One use at a location.",
+      "type": "object",
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "line": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "col": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "target": {
+          "type": "string",
+          "description": "The id of what is used."
+        },
+        "holder": {
+          "type": "string",
+          "description": "The id of the declaration the use is in."
+        },
+        "rel": {
+          "type": "string",
+          "description": "The relation: call, read, write, type, reference, import, uses, defines, …"
+        },
+        "grade": {
+          "type": "string",
+          "enum": [
+            "bound",
+            "declared",
+            "inferred",
+            "ambiguous"
+          ]
+        }
+      },
+      "required": [
+        "file",
+        "target",
+        "rel",
+        "grade"
+      ],
+      "additionalProperties": false
+    },
+    "GraphCoverage": {
+      "description": "How the files an answer depends on were read.",
+      "type": "object",
+      "properties": {
+        "files": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "syntactic": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Read by a parser only."
+        },
+        "partial": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Not read to the end, or the type checker reported problems."
+        },
+        "unread": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Could hold the answer's edges, but nothing read them (the walk left them out); counted in files."
+        },
+        "unextracted": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Text files of the tree no graph extractor reads: no answer searched them. Not counted in files."
+        }
+      },
+      "required": [
+        "files"
+      ],
+      "additionalProperties": false
+    },
+    "GraphTally": {
+      "description": "The edges an answer rests on, by grade.",
+      "type": "object",
+      "properties": {
+        "bound": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "declared": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "inferred": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "ambiguous": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "GraphPass": {
+      "description": "An exact pass that has not landed yet: until it does, the files it will read answer from syntactic facts.",
+      "type": "object",
+      "properties": {
+        "member": {
+          "type": "string"
+        },
+        "running": {
+          "type": "boolean",
+          "description": "Started (else queued behind another member's pass)."
+        },
+        "elapsedMs": {
+          "$ref": "common.schema.json#/$defs/Millis"
+        },
+        "expectedMs": {
+          "$ref": "common.schema.json#/$defs/Millis",
+          "description": "How long it should take, from the member's last pass of the same kind; absent with no earlier pass to estimate from."
+        },
+        "first": {
+          "type": "boolean",
+          "description": "No exact pass of this member ever landed."
+        }
+      },
+      "required": [
+        "member"
+      ],
+      "additionalProperties": false
+    },
+    "GraphUsagesParams": {
+      "description": "graph/usages (client → jkd, request): every use of a symbol or anchor.",
+      "type": "object",
+      "properties": {
+        "fresh": {
+          "type": "boolean",
+          "description": "False answers from the facts as they are. Absent or true, jkd first compiles the members whose files changed since their build and that the question touches (no tests run), within a short budget; past it the answer is the earlier facts' and the compile goes on; a failed compile's errors come with the answer."
+        },
+        "env": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "The asker's environment (jk sends its own). The exact passes this question starts or needs run in it, as far as each pack's descriptor asks (graph.env, else planEnv); without one, the environment of the workspace's last question or build that sent one, else jkd's minimal one."
+        },
+        "dir": {
+          "type": "string",
+          "description": "Any directory inside the workspace.",
+          "minLength": 1
+        },
+        "query": {
+          "type": "string",
+          "description": "A name (Type.method, pkg.Type), a symbol id, an anchor (env:NAME, config:key, route:GET /x), or file:<path> for a file's anchors.",
+          "minLength": 1
+        },
+        "budget": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Token budget of text (default 2,000, clamped to 100..32,000)."
+        }
+      },
+      "required": [
+        "dir",
+        "query"
+      ],
+      "additionalProperties": false
+    },
+    "GraphUsagesResult": {
+      "description": "The answer to graph/usages.",
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string"
+        },
+        "targets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GraphSymbol"
+          }
+        },
+        "sites": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GraphSite"
+          },
+          "description": "Every use, by file and position."
+        },
+        "closest": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GraphSymbol"
+          },
+          "description": "Near names, when the query named nothing."
+        },
+        "tally": {
+          "$ref": "#/$defs/GraphTally"
+        },
+        "verified": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Sites where a use is bound or declared."
+        },
+        "unverified": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Sites matched by name only (inferred or ambiguous): they may be uses of another declaration of the name."
+        },
+        "coverage": {
+          "$ref": "#/$defs/GraphCoverage"
+        },
+        "complete": {
+          "type": "boolean",
+          "description": "True only when every edge counted is bound or declared and every file that could hold one was read whole by a type checker. Never true over syntactic facts alone."
+        },
+        "text": {
+          "type": "string",
+          "description": "The answer rendered as the MCP tools give it, cut to the budget, with an honest count of what was left out."
+        },
+        "note": {
+          "type": "string",
+          "description": "Said after the answer, in one line first: which tier answered, a pending exact pass's progress and when to ask again; then failed passes and problems a pass reported."
+        },
+        "tier": {
+          "type": "string",
+          "enum": [
+            "exact",
+            "mixed",
+            "syntactic"
+          ],
+          "description": "What the answer rests on: exact (type-checked facts for the current content of every member with an exact tier), mixed (some files answer from syntactic facts: changed since the last exact pass, or a pass failed), syntactic (no exact facts: none landed yet, or no pack offers them)."
+        },
+        "passes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GraphPass"
+          },
+          "description": "The exact passes pending, with their progress."
+        },
+        "askAgainMs": {
+          "$ref": "common.schema.json#/$defs/Millis",
+          "description": "When asking again should give the type-checked answer; absent when no pass is pending or one has no estimate."
+        }
+      },
+      "required": [
+        "query",
+        "tally",
+        "coverage",
+        "complete",
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "GraphFindParams": {
+      "description": "graph/find (client → jkd, request): declarations (and, with no kinds, anchors) whose name matches.",
+      "type": "object",
+      "properties": {
+        "fresh": {
+          "type": "boolean",
+          "description": "False answers from the facts as they are. Absent or true, jkd first compiles the members whose files changed since their build and that the question touches (no tests run), within a short budget; past it the answer is the earlier facts' and the compile goes on; a failed compile's errors come with the answer."
+        },
+        "env": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "The asker's environment (jk sends its own). The exact passes this question starts or needs run in it, as far as each pack's descriptor asks (graph.env, else planEnv); without one, the environment of the workspace's last question or build that sent one, else jkd's minimal one."
+        },
+        "dir": {
+          "type": "string",
+          "description": "Any directory inside the workspace.",
+          "minLength": 1
+        },
+        "pattern": {
+          "type": "string",
+          "description": "A whole-name glob: * any run, ? one character, case ignored.",
+          "minLength": 1
+        },
+        "kinds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "budget": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Token budget of text (default 2,000, clamped to 100..32,000)."
+        }
+      },
+      "required": [
+        "dir",
+        "pattern"
+      ],
+      "additionalProperties": false
+    },
+    "GraphFindResult": {
+      "description": "The answer to graph/find.",
+      "type": "object",
+      "properties": {
+        "pattern": {
+          "type": "string"
+        },
+        "decls": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GraphSymbol"
+          }
+        },
+        "anchors": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GraphSymbol"
+          }
+        },
+        "coverage": {
+          "$ref": "#/$defs/GraphCoverage"
+        },
+        "complete": {
+          "type": "boolean",
+          "description": "True only when every edge counted is bound or declared and every file that could hold one was read whole by a type checker. Never true over syntactic facts alone."
+        },
+        "text": {
+          "type": "string",
+          "description": "The answer rendered as the MCP tools give it, cut to the budget, with an honest count of what was left out."
+        },
+        "note": {
+          "type": "string",
+          "description": "Said after the answer, in one line first: which tier answered, a pending exact pass's progress and when to ask again; then failed passes and problems a pass reported."
+        },
+        "tier": {
+          "type": "string",
+          "enum": [
+            "exact",
+            "mixed",
+            "syntactic"
+          ],
+          "description": "What the answer rests on: exact (type-checked facts for the current content of every member with an exact tier), mixed (some files answer from syntactic facts: changed since the last exact pass, or a pass failed), syntactic (no exact facts: none landed yet, or no pack offers them)."
+        },
+        "passes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GraphPass"
+          },
+          "description": "The exact passes pending, with their progress."
+        },
+        "askAgainMs": {
+          "$ref": "common.schema.json#/$defs/Millis",
+          "description": "When asking again should give the type-checked answer; absent when no pass is pending or one has no estimate."
+        }
+      },
+      "required": [
+        "pattern",
+        "coverage",
+        "complete",
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "GraphOutlineParams": {
+      "description": "graph/outline (client → jkd, request): a file's declarations, nested, and the anchors it names.",
+      "type": "object",
+      "properties": {
+        "fresh": {
+          "type": "boolean",
+          "description": "False answers from the facts as they are. Absent or true, jkd first compiles the members whose files changed since their build and that the question touches (no tests run), within a short budget; past it the answer is the earlier facts' and the compile goes on; a failed compile's errors come with the answer."
+        },
+        "env": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "The asker's environment (jk sends its own). The exact passes this question starts or needs run in it, as far as each pack's descriptor asks (graph.env, else planEnv); without one, the environment of the workspace's last question or build that sent one, else jkd's minimal one."
+        },
+        "dir": {
+          "type": "string",
+          "description": "Any directory inside the workspace.",
+          "minLength": 1
+        },
+        "file": {
+          "type": "string",
+          "description": "Workspace-relative or absolute.",
+          "minLength": 1
+        },
+        "budget": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Token budget of text (default 2,000, clamped to 100..32,000)."
+        }
+      },
+      "required": [
+        "dir",
+        "file"
+      ],
+      "additionalProperties": false
+    },
+    "GraphOutlineRow": {
+      "description": "One declaration of an outline.",
+      "type": "object",
+      "properties": {
+        "symbol": {
+          "$ref": "#/$defs/GraphSymbol"
+        },
+        "depth": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "symbol"
+      ],
+      "additionalProperties": false
+    },
+    "GraphOutlineResult": {
+      "description": "The answer to graph/outline.",
+      "type": "object",
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "found": {
+          "type": "boolean",
+          "description": "The file is in the graph."
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GraphOutlineRow"
+          }
+        },
+        "anchors": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GraphSymbol"
+          }
+        },
+        "coverage": {
+          "$ref": "#/$defs/GraphCoverage"
+        },
+        "complete": {
+          "type": "boolean",
+          "description": "True only when every edge counted is bound or declared and every file that could hold one was read whole by a type checker. Never true over syntactic facts alone."
+        },
+        "text": {
+          "type": "string",
+          "description": "The answer rendered as the MCP tools give it, cut to the budget, with an honest count of what was left out."
+        },
+        "note": {
+          "type": "string",
+          "description": "Said after the answer, in one line first: which tier answered, a pending exact pass's progress and when to ask again; then failed passes and problems a pass reported."
+        },
+        "tier": {
+          "type": "string",
+          "enum": [
+            "exact",
+            "mixed",
+            "syntactic"
+          ],
+          "description": "What the answer rests on: exact (type-checked facts for the current content of every member with an exact tier), mixed (some files answer from syntactic facts: changed since the last exact pass, or a pass failed), syntactic (no exact facts: none landed yet, or no pack offers them)."
+        },
+        "passes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GraphPass"
+          },
+          "description": "The exact passes pending, with their progress."
+        },
+        "askAgainMs": {
+          "$ref": "common.schema.json#/$defs/Millis",
+          "description": "When asking again should give the type-checked answer; absent when no pass is pending or one has no estimate."
+        }
+      },
+      "required": [
+        "file",
+        "found",
+        "coverage",
+        "complete",
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "GraphImpactParams": {
+      "description": "graph/impact (client → jkd, request): everything that depends, transitively, on the symbols or files named.",
+      "type": "object",
+      "properties": {
+        "fresh": {
+          "type": "boolean",
+          "description": "False answers from the facts as they are. Absent or true, jkd first compiles the members whose files changed since their build and that the question touches (no tests run), within a short budget; past it the answer is the earlier facts' and the compile goes on; a failed compile's errors come with the answer."
+        },
+        "env": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "The asker's environment (jk sends its own). The exact passes this question starts or needs run in it, as far as each pack's descriptor asks (graph.env, else planEnv); without one, the environment of the workspace's last question or build that sent one, else jkd's minimal one."
+        },
+        "dir": {
+          "type": "string",
+          "description": "Any directory inside the workspace.",
+          "minLength": 1
+        },
+        "query": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1
+        },
+        "maxHops": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Default 8."
+        },
+        "budget": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Token budget of text (default 2,000, clamped to 100..32,000)."
+        }
+      },
+      "required": [
+        "dir",
+        "query"
+      ],
+      "additionalProperties": false
+    },
+    "GraphDependent": {
+      "description": "One node a change reaches.",
+      "type": "object",
+      "properties": {
+        "symbol": {
+          "$ref": "#/$defs/GraphSymbol"
+        },
+        "hops": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "grade": {
+          "type": "string",
+          "enum": [
+            "bound",
+            "declared",
+            "inferred",
+            "ambiguous"
+          ]
+        },
+        "via": {
+          "type": "string",
+          "description": "The id of the next hop toward the change."
+        }
+      },
+      "required": [
+        "symbol",
+        "hops",
+        "grade"
+      ],
+      "additionalProperties": false
+    },
+    "GraphImpactResult": {
+      "description": "The answer to graph/impact.",
+      "type": "object",
+      "properties": {
+        "seeds": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GraphSymbol"
+          }
+        },
+        "dependents": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GraphDependent"
+          }
+        },
+        "cut": {
+          "type": "boolean",
+          "description": "The walk stopped at maxHops with more beyond."
+        },
+        "tally": {
+          "$ref": "#/$defs/GraphTally"
+        },
+        "coverage": {
+          "$ref": "#/$defs/GraphCoverage"
+        },
+        "complete": {
+          "type": "boolean",
+          "description": "True only when every edge counted is bound or declared and every file that could hold one was read whole by a type checker. Never true over syntactic facts alone."
+        },
+        "text": {
+          "type": "string",
+          "description": "The answer rendered as the MCP tools give it, cut to the budget, with an honest count of what was left out."
+        },
+        "note": {
+          "type": "string",
+          "description": "Said after the answer, in one line first: which tier answered, a pending exact pass's progress and when to ask again; then failed passes and problems a pass reported."
+        },
+        "tier": {
+          "type": "string",
+          "enum": [
+            "exact",
+            "mixed",
+            "syntactic"
+          ],
+          "description": "What the answer rests on: exact (type-checked facts for the current content of every member with an exact tier), mixed (some files answer from syntactic facts: changed since the last exact pass, or a pass failed), syntactic (no exact facts: none landed yet, or no pack offers them)."
+        },
+        "passes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GraphPass"
+          },
+          "description": "The exact passes pending, with their progress."
+        },
+        "askAgainMs": {
+          "$ref": "common.schema.json#/$defs/Millis",
+          "description": "When asking again should give the type-checked answer; absent when no pass is pending or one has no estimate."
+        }
+      },
+      "required": [
+        "tally",
+        "coverage",
+        "complete",
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "GraphStatusParams": {
+      "description": "graph/status (client → jkd, request): the workspace's graph: whether it exists, its size and tiers, its last index and refresh.",
+      "type": "object",
+      "properties": {
+        "env": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "The asker's environment (jk sends its own). The exact passes this question starts or needs run in it, as far as each pack's descriptor asks (graph.env, else planEnv); without one, the environment of the workspace's last question or build that sent one, else jkd's minimal one."
+        },
+        "dir": {
+          "type": "string",
+          "description": "Any directory inside the workspace.",
+          "minLength": 1
+        },
+        "refresh": {
+          "type": "boolean",
+          "description": "Bring the graph up to date first, indexing it when there is none."
+        }
+      },
+      "required": [
+        "dir"
+      ],
+      "additionalProperties": false
+    },
+    "GraphMemberStatus": {
+      "description": "One member's exact tier.",
+      "type": "object",
+      "properties": {
+        "member": {
+          "type": "string"
+        },
+        "packs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "exact": {
+          "type": "boolean",
+          "description": "The member's pack supplied exact facts on the last refresh."
+        },
+        "note": {
+          "type": "string"
+        },
+        "pass": {
+          "$ref": "#/$defs/GraphPass",
+          "description": "The member's pending exact pass."
+        }
+      },
+      "required": [
+        "member",
+        "exact"
+      ],
+      "additionalProperties": false
+    },
+    "GraphStatusResult": {
+      "description": "The answer to graph/status.",
+      "type": "object",
+      "properties": {
+        "workspace": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "none",
+            "ready"
+          ]
+        },
+        "files": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "exactFiles": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "syntacticFiles": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "partialFiles": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "nodes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "edges": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "members": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GraphMemberStatus"
+          }
+        },
+        "indexedAt": {
+          "$ref": "common.schema.json#/$defs/EpochMillis"
+        },
+        "refreshedAt": {
+          "$ref": "common.schema.json#/$defs/EpochMillis"
+        },
+        "indexMs": {
+          "$ref": "common.schema.json#/$defs/Millis"
+        },
+        "refreshMs": {
+          "$ref": "common.schema.json#/$defs/Millis"
+        },
+        "snapshotPath": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string",
+          "description": "Said after the answer: a refresh's caveat, a member whose exact facts failed or are stale."
+        },
+        "tier": {
+          "type": "string",
+          "enum": [
+            "exact",
+            "mixed",
+            "syntactic"
+          ],
+          "description": "What a question would be answered from now; absent before the first index."
+        }
+      },
+      "required": [
+        "workspace",
+        "state"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

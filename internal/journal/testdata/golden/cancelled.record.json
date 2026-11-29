@@ -1,0 +1,97 @@
+{
+  "workspace": "/contract/ws",
+  "dir": "/contract/ws",
+  "buildNumber": 1,
+  "job": 13,
+  "origin": "c9",
+  "verb": "test",
+  "trigger": "cli",
+  "version": "9.9.9",
+  "commit": "abc1234",
+  "shape": "default",
+  "state": "finished",
+  "status": "cancelled",
+  "exitCode": 130,
+  "errors": 1,
+  "begunAt": 1767225600000,
+  "startedAt": 1767225600100,
+  "finishedAt": 1767225620110,
+  "durationMs": 80010,
+  "queuedMs": 100,
+  "suspendedMs": 60000,
+  "etaMs": 30000,
+  "members": [
+    {
+      "member": "lib",
+      "name": "lib",
+      "status": "cancelled",
+      "startMs": 3,
+      "durationMs": 20004,
+      "steps": [
+        {
+          "step": "compile",
+          "kind": "java:compile",
+          "stage": "compile",
+          "status": "cached",
+          "cacheHit": true,
+          "startMs": 2,
+          "endMs": 4,
+          "durationMs": 2
+        },
+        {
+          "step": "test",
+          "kind": "java:test",
+          "stage": "test",
+          "status": "cancelled",
+          "startMs": 5,
+          "endMs": 20006,
+          "durationMs": 20001,
+          "suspended": true
+        }
+      ]
+    },
+    {
+      "member": "web",
+      "name": "web",
+      "status": "cancelled",
+      "startMs": 6,
+      "durationMs": 20003,
+      "steps": [
+        {
+          "step": "compile",
+          "kind": "java:compile",
+          "stage": "compile",
+          "status": "succeeded",
+          "startMs": 7,
+          "endMs": 900,
+          "durationMs": 893
+        },
+        {
+          "step": "test",
+          "kind": "java:test",
+          "stage": "test",
+          "status": "cancelled",
+          "startMs": 901,
+          "endMs": 20008,
+          "durationMs": 19107,
+          "suspended": true
+        }
+      ]
+    }
+  ],
+  "diagnostics": [
+    {
+      "member": "lib",
+      "step": "test",
+      "diagnostic": {
+        "severity": "error",
+        "message": "`test` was in flight for 20.0s when the run was cancelled",
+        "code": "cancelled",
+        "stack": "Running lib.ParserTest\nRunning lib.LexerTest"
+      }
+    }
+  ],
+  "events": 18,
+  "lastSeq": 18,
+  "outputLines": 1
+}

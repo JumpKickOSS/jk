@@ -1,0 +1,348 @@
+package daemon
+
+import (
+	"context"
+	"errors"
+	"net"
+	"os"
+	"runtime"
+	"testing"
+	"time"
+
+	"jumpkick.build/jk/internal/rpc"
+	"jumpkick.build/jk/internal/transport"
+	"jumpkick.build/jk/protocol"
+)
+
+func TestSuspendResume(t *testing.T) {
+	h := startDaemon(t, nil)
+	owner, watcher := h.dial(), h.dial()
+	job := call[protocol.JobOutcome](t, owner, "job/submit", selftest("s", SelftestArgs{Steps: 1, Block: true}, true)).Job
+	attached := make(chan protocol.JobOutcome, 1)
+	go func() {
+		attached <- call[protocol.JobOutcome](t, watcher, "job/attach", protocol.AttachParams{Job: job})
+	}()
+	watcher.waitEvent(t, job, ofType(protocol.EvStepStarted))
+
+	tests := []struct {
+		method  string
+		job     int64
+		applied bool
+		note    string
+		event   string
+	}{
+		{"job/suspend", 99, false, "", ""},
+		{"job/resume", job, false, "not suspended", ""},
+		{"job/suspend", job, true, "", protocol.EvJobSuspended},
+		{"job/suspend", job, false, "already suspended", ""},
+		{"job/resume", job, true, "", protocol.EvJobResumed},
+	}
+	for _, tt := range tests {
+		got := call[protocol.ControlResult](t, watcher, tt.method, protocol.ControlParams{Job: tt.job})
+		if got.Applied != tt.applied || got.Note != tt.note || got.Job != tt.job {
+			t.Fatalf("%s %d: %+v", tt.method, tt.job, got)
+		}
+		if tt.event != "" {
+			// The answer came after this connection's stream wrote the event.
+			evs := watcher.events(job)
+			if last := evs[len(evs)-1]; last.Header().Type != tt.event {
+				t.Fatalf("%s answered before its event; last is %s", tt.method, last.Header().Type)
+			}
+		}
+	}
+	if !func() bool { j := h.d.job(job); return j != nil && !j.Suspended() }() {
+		t.Fatal("job still suspended")
+	}
+	call[protocol.CancelResult](t, owner, "job/cancel", protocol.CancelParams{Job: job})
+	if out := <-attached; out.Status != protocol.JobCancelled {
+		t.Fatalf("outcome %+v", out)
+	}
+	checkStream(t, watcher.events(job), "s")
+}
+
+func TestSuspendHoldsCooperativeRunner(t *testing.T) {
+	h := startDaemon(t, nil)
+	c := h.dial()
+	job := call[protocol.JobOutcome](t, c, "job/submit", selftest("s", SelftestArgs{Steps: 3, StepMs: 50}, true)).Job
+	call[protocol.ControlResult](t, c, "job/suspend", protocol.ControlParams{Job: job})
+	time.Sleep(300 * time.Millisecond) // three 50 ms steps would have finished by now
+	if _, done := h.d.job(job).Outcome(); done {
+		t.Fatal("suspended job finished")
+	}
+	call[protocol.ControlResult](t, c, "job/resume", protocol.ControlParams{Job: job})
+	out := call[protocol.JobOutcome](t, c, "job/attach", protocol.AttachParams{Job: job, FromSeq: 1 << 40})
+	if out.Status != protocol.JobSucceeded {
+		t.Fatalf("outcome %+v", out)
+	}
+}
+
+func TestEnvAsk(t *testing.T) {
+	h := startDaemon(t, nil)
+	c := h.dial()
+	c.env = map[string]string{"DB_URL": "secret-value"}
+	out := call[protocol.JobOutcome](t, c, "job/submit", selftest("e", SelftestArgs{Steps: 1, AskEnv: []string{"DB_URL", "UNSET_ONE"}}, false))
+	if out.Status != protocol.JobSucceeded {
+		t.Fatalf("outcome %+v", out)
+	}
+	var lines []string
+	for _, e := range c.events(out.Job) {
+		if o, ok := e.(*protocol.Output); ok {
+			lines = append(lines, o.Line)
+		}
+	}
+	want := []string{"DB_URL is set", "UNSET_ONE is unset"}
+	if len(lines) != 2 || lines[0] != want[0] || lines[1] != want[1] {
+		t.Fatalf("output %q, want %q", lines, want)
+	}
+
+	// A client without the capability is not asked.
+	plain := h.dial(func(o *transport.DialOptions) { o.Capabilities = nil })
+	out = call[protocol.JobOutcome](t, plain, "job/submit", selftest("e2", SelftestArgs{Steps: 1, AskEnv: []string{"X"}}, false))
+	for _, e := range plain.events(out.Job) {
+		if o, ok := e.(*protocol.Output); ok && o.Stream != "stderr" {
+			t.Fatalf("asked a client without envAsk: %q", o.Line)
+		}
+	}
+}
+
+func TestStatus(t *testing.T) {
+	h := startDaemon(t, func(c *Config) { c.BuildID = "b1"; c.LogPath = "/nonexistent/jkd.log" })
+	c := h.dial()
+	job := call[protocol.JobOutcome](t, c, "job/submit", selftest("st", SelftestArgs{Steps: 1, Block: true}, true)).Job
+	st := call[protocol.StatusResult](t, c, "daemon/status", nil)
+	if st.Version != testVersion || st.PID != os.Getpid() || st.Draining || st.BuildID != "b1" || st.Identity.ID == "" {
+		t.Fatalf("status %+v", st)
+	}
+	if st.ActiveRequests != 1 {
+		t.Fatalf("active requests %d, want 1 (this one)", st.ActiveRequests)
+	}
+	if len(st.Jobs) != 1 || st.Jobs[0].Job != job || st.Jobs[0].State != protocol.JobLive || st.Jobs[0].Verb != VerbSelftest {
+		t.Fatalf("jobs %+v", st.Jobs)
+	}
+	if st.Memory.RSSBytes <= 0 || st.Host.Cores <= 0 || st.Log == nil || st.Log.Path == "" {
+		t.Fatalf("vitals %+v %+v %+v", st.Memory, st.Host, st.Log)
+	}
+	call[protocol.ControlResult](t, c, "job/suspend", protocol.ControlParams{Job: job})
+	st = call[protocol.StatusResult](t, c, "daemon/status", nil)
+	if st.Jobs[0].State != protocol.JobSuspendedState {
+		t.Fatalf("state %s", st.Jobs[0].State)
+	}
+}
+
+func TestDrainLetsJobsFinishAndFreesTheHome(t *testing.T) {
+	h := startDaemon(t, nil)
+	c := h.dial()
+	job := call[protocol.JobOutcome](t, c, "job/submit", selftest("d", SelftestArgs{Steps: 1, StepMs: 300}, true)).Job
+	res := call[protocol.ShutdownResult](t, c, "daemon/shutdown", protocol.ShutdownParams{Mode: ModeDrain})
+	if !res.Draining || res.Jobs != 1 {
+		t.Fatalf("shutdown %+v", res)
+	}
+	// New jobs are refused on an existing connection.
+	err := c.conn.Call(context.Background(), "job/submit", selftest("late", SelftestArgs{}, false), nil)
+	if !rpc.IsCode(err, rpc.CodeShuttingDown) {
+		t.Fatalf("submit while draining: %v", err)
+	}
+	// The election is already free: a successor binds while the predecessor drains.
+	succ, err := transport.Listen(transport.ListenOptions{Home: h.home})
+	if err != nil {
+		t.Fatalf("successor listen while draining: %v", err)
+	}
+	// The predecessor still serves the connections it has.
+	st := call[protocol.StatusResult](t, c, "daemon/status", nil)
+	if !st.Draining {
+		t.Fatal("status does not say draining")
+	}
+	out := call[protocol.JobOutcome](t, c, "job/attach", protocol.AttachParams{Job: job, FromSeq: 1 << 40})
+	if out.Status != protocol.JobSucceeded {
+		t.Fatalf("drained job outcome %+v", out)
+	}
+	h.waitDone(5 * time.Second)
+	// The predecessor's exit did not remove the successor's files.
+	if _, err := os.Stat(transport.Paths(h.home).PID); err != nil {
+		t.Fatalf("successor pid file gone: %v", err)
+	}
+	succ.Close()
+}
+
+func TestShutdownWaitAndForce(t *testing.T) {
+	tests := []struct {
+		name   string
+		params protocol.ShutdownParams
+		want   protocol.JobStatus
+	}{
+		{"now cancels running jobs", protocol.ShutdownParams{Mode: ModeNow}, protocol.JobCancelled},
+		{"drain deadline forces", protocol.ShutdownParams{Mode: ModeDrain, DeadlineMs: 100, Wait: true}, protocol.JobCancelled},
+		{"drain and wait", protocol.ShutdownParams{Mode: ModeDrain, Wait: true}, protocol.JobSucceeded},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := startDaemon(t, nil)
+			c := h.dial()
+			args := SelftestArgs{Steps: 1, Block: true}
+			if tt.want == protocol.JobSucceeded {
+				args = SelftestArgs{Steps: 1, StepMs: 200}
+			}
+			watch := h.dial()
+			job := call[protocol.JobOutcome](t, c, "job/submit", selftest("f", args, true)).Job
+			attached := make(chan protocol.JobOutcome, 1)
+			go func() {
+				var o protocol.JobOutcome
+				_ = watch.conn.Call(context.Background(), "job/attach", protocol.AttachParams{Job: job}, &o)
+				attached <- o
+			}()
+			watch.waitEvent(t, job, ofType(protocol.EvStepStarted))
+			res := call[protocol.ShutdownResult](t, c, "daemon/shutdown", tt.params)
+			if !res.Draining {
+				t.Fatalf("shutdown %+v", res)
+			}
+			if tt.params.Wait && res.Jobs != 0 {
+				t.Fatalf("waited shutdown reports %d jobs", res.Jobs)
+			}
+			if out := <-attached; out.Status != tt.want {
+				t.Fatalf("job outcome %+v, want %s", out, tt.want)
+			}
+			h.waitDone(5 * time.Second)
+		})
+	}
+}
+
+func TestBadShutdownMode(t *testing.T) {
+	h := startDaemon(t, nil)
+	c := h.dial()
+	err := c.conn.Call(context.Background(), "daemon/shutdown", protocol.ShutdownParams{Mode: "later"}, nil)
+	if !rpc.IsCode(err, rpc.CodeInvalidParams) {
+		t.Fatalf("err = %v", err)
+	}
+	if h.d.Draining() {
+		t.Fatal("a bad request began a stop")
+	}
+}
+
+func TestIdleExit(t *testing.T) {
+	h := startDaemon(t, func(c *Config) { c.IdleTimeout = 150 * time.Millisecond })
+	c := h.dial()
+	// A connected client keeps it alive past the timeout, and so does a running job.
+	job := call[protocol.JobOutcome](t, c, "job/submit", selftest("i", SelftestArgs{Steps: 1, StepMs: 400}, true)).Job
+	c.conn.Close()
+	time.Sleep(300 * time.Millisecond)
+	select {
+	case <-h.d.Stopping():
+		t.Fatal("stopped while a job ran")
+	default:
+	}
+	if _, done := h.d.job(job).Outcome(); done {
+		t.Fatal("job finished too early for this test")
+	}
+	h.waitDone(3 * time.Second)
+}
+
+func TestIdleTimerRearms(t *testing.T) {
+	h := startDaemon(t, func(c *Config) { c.IdleTimeout = 200 * time.Millisecond })
+	for range 3 {
+		c := h.dial()
+		time.Sleep(250 * time.Millisecond)
+		select {
+		case <-h.d.Stopping():
+			t.Fatal("stopped while a client was connected")
+		default:
+		}
+		c.conn.Close()
+		time.Sleep(50 * time.Millisecond)
+	}
+	h.waitDone(3 * time.Second)
+}
+
+func TestServeContextForces(t *testing.T) {
+	home := t.TempDir()
+	ln, err := transport.Listen(transport.ListenOptions{Home: home})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, _ := New(Config{Listener: ln, Version: testVersion})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- d.Serve(ctx) }()
+	<-d.Ready()
+	h := &harness{t: t, home: home, d: d}
+	c := h.dial()
+	job := call[protocol.JobOutcome](t, c, "job/submit", selftest("x", SelftestArgs{Steps: 1, Block: true}, true)).Job
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Serve did not return")
+	}
+	if out, _ := d.job(job).Outcome(); out.Status != protocol.JobCancelled {
+		t.Fatalf("outcome %+v", out)
+	}
+}
+
+func TestTCPTransport(t *testing.T) {
+	home := t.TempDir()
+	h := startDaemonOn(t, home, "tcp", nil)
+	c := h.dial(func(o *transport.DialOptions) { o.Transport = "tcp" })
+	out := call[protocol.JobOutcome](t, c, "job/submit", selftest("t", SelftestArgs{Steps: 2}, false))
+	if out.Status != protocol.JobSucceeded {
+		t.Fatalf("outcome %+v", out)
+	}
+	checkStream(t, c.events(out.Job), "t")
+
+	// A client holding the wrong token learns nothing and is told no daemon answers there.
+	p := transport.Paths(home)
+	good, _ := os.ReadFile(p.Token)
+	if err := os.WriteFile(p.Token, []byte("wrong\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_, _, err := transport.Dial(ctx, transport.DialOptions{Home: home, Version: testVersion, Transport: "tcp"})
+	if !errors.Is(err, transport.ErrNoDaemon) {
+		t.Fatalf("wrong token: %v", err)
+	}
+	_ = os.WriteFile(p.Token, good, 0o600)
+}
+
+func TestMainElection(t *testing.T) {
+	home := t.TempDir()
+	h := startDaemon(t, nil)
+	_ = h
+	ln, err := transport.Listen(transport.ListenOptions{Home: home})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	err = Main(context.Background(), Options{Home: home, Version: testVersion})
+	if !errors.Is(err, ErrAlreadyRunning) {
+		t.Fatalf("Main with the home taken: %v", err)
+	}
+	if _, err := os.Stat(transport.Paths(home).Log); !os.IsNotExist(err) {
+		t.Fatalf("a losing Main touched the log: %v", err)
+	}
+}
+
+// A connection that never says hello is closed after the hello deadline, so it cannot hold the
+// daemon past its idle exit (review C15).
+func TestSilentConnectionDoesNotBlockIdleExit(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("raw dial is a Unix socket here")
+	}
+	h := startDaemon(t, func(c *Config) {
+		c.IdleTimeout = 100 * time.Millisecond
+		c.HelloTimeout = 200 * time.Millisecond
+	})
+	nc, err := transport.Connect(context.Background(), h.home, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer nc.Close()
+	_ = nc.SetReadDeadline(time.Now().Add(5 * time.Second))
+	if _, err := nc.Read(make([]byte, 1)); err == nil {
+		t.Fatal("the daemon wrote to a connection that said nothing")
+	} else if ne, ok := err.(net.Error); ok && ne.Timeout() {
+		t.Fatal("the silent connection was never closed")
+	}
+	h.waitDone(3 * time.Second)
+}

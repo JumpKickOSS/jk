@@ -1,0 +1,18 @@
+{"job":13,"seq":1,"type":"job-started","origin":"c9","verb":"test","dir":"/contract/ws","buildNumber":1,"etaMs":30000}
+{"job":13,"seq":2,"t":2,"type":"plan","weight":100,"members":[{"member":"lib","name":"lib","weight":50,"steps":[{"step":"compile","kind":"java:compile","stage":"compile"},{"step":"test","kind":"java:test","stage":"test"}]},{"member":"web","name":"web","weight":50,"steps":[{"step":"compile","kind":"java:compile","stage":"compile"},{"step":"test","kind":"java:test","stage":"test"}]}]}
+{"job":13,"seq":3,"t":3,"type":"member-started","member":"lib"}
+{"job":13,"seq":4,"t":4,"type":"step-finished","member":"lib","step":"compile","status":"cached","durationMs":2}
+{"job":13,"seq":5,"t":5,"type":"step-started","member":"lib","step":"test","kind":"java:test"}
+{"job":13,"seq":6,"t":6,"type":"member-started","member":"web"}
+{"job":13,"seq":7,"t":7,"type":"step-started","member":"web","step":"compile","kind":"java:compile"}
+{"job":13,"seq":8,"t":900,"type":"step-finished","member":"web","step":"compile","status":"succeeded","durationMs":893}
+{"job":13,"seq":9,"t":901,"type":"step-started","member":"web","step":"test","kind":"java:test"}
+{"job":13,"seq":10,"t":5000,"type":"job-suspended"}
+{"job":13,"seq":11,"t":5001,"type":"job-resumed","suspendedMs":60000}
+{"job":13,"seq":12,"t":8000,"type":"output","member":"web","step":"test","stream":"stdout","line":"starting database container"}
+{"job":13,"seq":13,"t":20005,"type":"diagnostic","member":"lib","step":"test","diagnostic":{"severity":"error","message":"`test` was in flight for 20.0s when the run was cancelled","code":"cancelled","stack":"Running lib.ParserTest\nRunning lib.LexerTest"}}
+{"job":13,"seq":14,"t":20006,"type":"step-finished","member":"lib","step":"test","status":"cancelled","durationMs":20001}
+{"job":13,"seq":15,"t":20007,"type":"member-finished","member":"lib","status":"cancelled","durationMs":20004}
+{"job":13,"seq":16,"t":20008,"type":"step-finished","member":"web","step":"test","status":"cancelled","durationMs":19107}
+{"job":13,"seq":17,"t":20009,"type":"member-finished","member":"web","status":"cancelled","durationMs":20003}
+{"job":13,"seq":18,"t":20010,"type":"job-finished","outcome":{"job":13,"status":"cancelled","buildNumber":1,"durationMs":80010}}

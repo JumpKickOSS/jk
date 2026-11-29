@@ -1,0 +1,93 @@
+# The code graph
+
+jkd keeps a graph of the workspace: declarations, references between them, files, and anchors.
+`jk code` asks it from a shell; the MCP tools ask the same graph ([mcp.md](mcp.md)).
+
+## Questions
+
+| Shell | MCP | Answers |
+|---|---|---|
+| `jk code usages X` (`-t` transitive, `-L` max hops) | `usages(address=X)` | Every use of a symbol or anchor, and whether that list is complete |
+| `jk code find 'Glob*'` (`-t` kind, `-p` visibility, `-E` extends, `-I` implements, `-A` annotated) | `find`\* | Declarations whose name matches a glob |
+| `jk code read X` (`--view content\|structure\|headline`, `--budget`) | `read`\* | A symbol's source instead of the whole file, ending with the file's `sha` |
+| `jk code query "…"` (`--budget`) | `query`\* | A question answered from the graph in a token budget |
+| `jk code outline <file>` | | A file's declarations and the anchors it names |
+| `jk code impact X` (`--hops`) | | What depends, transitively, on symbols or files |
+| `jk code status` (`--refresh`) | | The graph: files, tiers, last index and refresh |
+
+\* off the default MCP tool list; `skill(tool=…)` is its card and says how to run it.
+
+Addresses: `Type.method` (`pkg.Type.method` when two packages declare it), `Type.field`, `Type`,
+`a.pkg`, a symbol id, `file:<path>` for the anchors a file names, or an anchor such as `env:NAME`
+or `config:key`.
+
+## Tiers
+
+Every fact has a tier:
+
+- **syntactic**: from a parser. It exists for broken code and with no toolchain. Go is parsed with
+  `go/parser`; Java, TypeScript, TSX and JavaScript with a pure-Go tree-sitter
+  (`internal/graph/extract/syntactic`).
+- **exact**: from the language's own type checker, when the code compiles. For a file it replaces
+  the syntactic facts. Go's come from `go/packages`; Java's from the compile the build already
+  runs.
+
+Each answer says its tier: `exact`, `syntactic` or `mixed`, from the files it rests on. An answer
+never waits more than about a second for the exact tier; it says which passes are still running
+and when to ask again.
+
+Each edge also has a grade: `bound` (a compiler bound it), `declared` (read from syntax),
+`inferred` (a name matched) or `ambiguous` (a name matched several candidates). Inferred and
+ambiguous lines are marked.
+
+## Completeness
+
+An answer's second line says whether it is complete. It says `Complete` only when a type checker
+read every file that could hold a use and every edge counted is bound or declared. Otherwise it
+says why not: files not read (and why), files with only syntactic facts, files not read whole (a
+parse stopped early, or the type checker reported problems), name-matched lines. A complete answer
+is final: there is no need to grep to check it.
+
+Answers about anchors are never complete: anchors match by literal name.
+
+## Anchors
+
+An anchor is a name that code and files share but no compiler checks. Today the graph extracts
+environment variables and configuration keys (`internal/graph/extract/envconfig`). After a hand
+edit renames or removes one, the next passing build lists the places that still use the old name
+(at most five files, then `+N more`). A use a compiler bound is never listed; prose files are kept
+in the record but not listed. A file's `usages` lead with its stale anchors.
+
+## Refactoring
+
+Edits proven by a rebuild, or undone: `jk code rename`, `delete`, `move` (a static member),
+`pull-up`. MCP `rename`, `delete`\*, `move`\*, `pull_up`\*. `rename` edits every use the compiler
+bound, runs the edited members' tests, and lists uses no compiler saw as `c1, c2, …` to apply with
+`--also` / `also=`. Each MCP edit takes `base_sha` and ends with `new_sha` ([mcp.md](mcp.md)).
+
+Per language: Java has rename, delete, move and pull up (`e2e/refactor_test.go`
+`TestJavaRefactor`, `e2e/codecli_test.go` `TestJavaMove`, `TestJavaPullUp`). Go has rename
+(`TestGoRefactor`, `TestGoRefactorSHAChain`); delete for Go is not tested end to end; Go's rules
+declare no moves (`internal/gopack/pack.go`, `RefactorRules`), so move is not available for Go.
+
+## What is missing
+
+- **Extract interface** is a `jk code` verb and an MCP tool card, but jkd's engine does not serve
+  it (`internal/refactor/engine.go`, `Available`): it answers that it is not available. No
+  instance move, type move or package rename.
+- **Kotlin, Groovy and Scala** have no exact facts and no syntactic extractor in
+  `internal/graph/extract/syntactic` (Go, Java, TS, TSX, JS only). Counting files with no
+  extractor as unread in every answer is still open (`docs/roadmap.md`, "Honest coverage").
+- **Anchors**: only `env` and `config` are extracted. Routes, tables, columns, ports, JSON and
+  bean properties are not (`docs/plan.md`, Phase 4). A field's or type's anchors are not shown
+  in its usages.
+- Affected tests for Java from exact facts and test-read records are not done; `build/affected`
+  answers from the graph's impact.
+- Coverage is not by module: one Go file with type errors anywhere makes every Go answer not
+  complete.
+- Interface calls more than one level up are not followed for Go.
+- After a one-file body edit, the edited file is syntactic until the next build, and exact uses in
+  other files can drop out of the answer (`e2e/BENCH.md`, "Graph creation": 43 of 881 sites).
+- On jk's own tree no answer ever says complete (606 files no build compiles).
+- No ranked text search, no SCIP import or export, no LSP served outward (phase 2).
+- jkd holds 143–530 MiB with a graph loaded, against a 200 MiB target.

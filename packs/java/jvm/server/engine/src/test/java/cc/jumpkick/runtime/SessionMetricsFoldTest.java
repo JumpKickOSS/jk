@@ -1,0 +1,112 @@
+// SPDX-License-Identifier: Apache-2.0
+package cc.jumpkick.runtime;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import cc.jumpkick.builds.ProjectBuilds;
+import cc.jumpkick.config.Session;
+import cc.jumpkick.config.SessionContext;
+import cc.jumpkick.host.JkDirs;
+import cc.jumpkick.run.TaskNames;
+import cc.jumpkick.runtime.base.BuildMetrics;
+import cc.jumpkick.runtime.base.StepTimings;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * Every priced step reads the session's harvested metrics through one of three views — the step
+ * stats, the per-unit rates and the per-class test walls. Each view is folded once per aggregate
+ * window and shared, so pricing a dirty monorepo costs one fold per view rather than one per step
+ * per module.
+ */
+class SessionMetricsFoldTest {
+
+    private Session previousSession;
+
+    @BeforeEach
+    void isolate() {
+        previousSession = SessionContext.current();
+    }
+
+    @AfterEach
+    void restore() {
+        SessionContext.install(previousSession);
+        BuildMetrics.clearSessionAggregatesMemo();
+        BuildMetrics.clearMemo();
+    }
+
+    /** A project's ledger as the harvest leaves it; the returned checkout is where its session runs. */
+    private static Path harvest(Path state) throws Exception {
+        Path work = Files.createDirectories(state.resolve("ws"));
+        Files.writeString(work.resolve("jk.toml"), "name = \"demo\"\n");
+        Path home = ProjectBuilds.projectHome(state.resolve("builds"), null, work);
+        Files.createDirectories(home);
+        StoreSeed.project(home, """
+                [mean]
+                invocation.build.wall-ms = 4200
+                task.compile-java.wall-ms = 800
+                [count]
+                invocation.build.wall-ms = 9
+                task.compile-java.wall-ms = 9
+
+                [test-class."/ws/app"]
+                com.example.AppTest = 900
+                com.example.SlowTest = 5000
+
+                [test-class."/ws/lib"]
+                com.example.LibTest = 300
+                """);
+        StoreSeed.host(state.resolve("builds"), """
+                [mean]
+                task.compile-java.wall-ms = 750
+                """);
+        return work;
+    }
+
+    @Test
+    void each_view_is_folded_once_per_aggregate_window(@TempDir Path state) throws Exception {
+        Path work = harvest(state);
+        System.setProperty("jk.env.JK_STATE_DIR", state.toString());
+        SessionContext.install(Session.defaults().withWorkingDir(work));
+        BuildMetrics.clearSessionAggregatesMemo();
+        BuildMetrics.clearMemo();
+        BuildMetrics.resetSessionFoldCount();
+
+        for (int i = 0; i < 5; i++) {
+            assertThat(BuildMetrics.current().step("", "compile-java")).isPresent();
+            assertThat(StepTimings.load(JkDirs.cache())
+                            .perUnit(StepTimings.HOST_METHOD_MS_DIR, "task.compile-java.wall-ms"))
+                    .hasValue(750.0);
+            assertThat(EffortWeights.loadClassWalls("/ws/app", TaskNames.RUN_TESTS))
+                    .containsEntry("com.example.AppTest", 900L)
+                    .containsEntry("com.example.SlowTest", 5000L)
+                    .doesNotContainKey("com.example.LibTest");
+        }
+        assertThat(BuildMetrics.sessionFoldCount())
+                .as("fifteen loads across three views fold three times")
+                .isEqualTo(3);
+
+        // A new window is a new fold, once, for the views that are asked for.
+        BuildMetrics.clearSessionAggregatesMemo();
+        BuildMetrics.current();
+        BuildMetrics.current();
+        assertThat(BuildMetrics.sessionFoldCount()).isEqualTo(4);
+    }
+
+    @Test
+    void the_class_wall_index_answers_a_module_it_never_saw_with_nothing(@TempDir Path state) throws Exception {
+        Path work = harvest(state);
+        System.setProperty("jk.env.JK_STATE_DIR", state.toString());
+        SessionContext.install(Session.defaults().withWorkingDir(work));
+        BuildMetrics.clearSessionAggregatesMemo();
+
+        assertThat(EffortWeights.loadClassWalls("/ws/nowhere", TaskNames.RUN_TESTS))
+                .isEmpty();
+        assertThat(EffortWeights.loadClassWalls("/ws/lib", TaskNames.RUN_TESTS))
+                .containsOnlyKeys("com.example.LibTest");
+    }
+}

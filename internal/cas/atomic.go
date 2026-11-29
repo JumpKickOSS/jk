@@ -1,0 +1,61 @@
+package cas
+
+import (
+	"os"
+	"path/filepath"
+)
+
+// WriteFileAtomic writes data to path through a uniquely named sibling that is renamed over
+// path, so no concurrent reader, in this process or another, ever sees a partial file. The file
+// is created with perm. There is no fsync: a power loss may leave the rename durable and the data
+// not, which a caller must recover from by recomputing (a torn record reads as a miss). A file
+// that is believed once it exists is written with WriteFileDurable.
+func WriteFileAtomic(path string, data []byte, perm os.FileMode) error {
+	return writeFileAtomic(path, data, perm, false)
+}
+
+// WriteFileDurable is WriteFileAtomic for a commit point: the data is synced before the rename
+// and the directory after it, so after a power loss path holds either the old bytes or the new.
+// About 2 ms a call; not for files written by the thousand.
+func WriteFileDurable(path string, data []byte, perm os.FileMode) error {
+	return writeFileAtomic(path, data, perm, true)
+}
+
+// ReadFile reads a file that WriteFileAtomic replaces: where a read can meet a replace in
+// progress (Windows refuses the open for that moment), it is retried for a bounded time, and the
+// read never blocks the next replace.
+func ReadFile(path string) ([]byte, error) { return readFile(path) }
+
+func writeFileAtomic(path string, data []byte, perm os.FileMode, durable bool) error {
+	dir := filepath.Dir(path)
+	f, tmp, err := createStaging(dir, "w")
+	if err != nil {
+		return err
+	}
+	_, werr := f.Write(data)
+	if durable && werr == nil {
+		werr = f.Sync()
+	}
+	if cerr := f.Close(); werr == nil {
+		werr = cerr
+	}
+	if werr == nil {
+		werr = os.Chmod(tmp, perm)
+	}
+	if werr == nil {
+		werr = replaceFile(tmp, path)
+	}
+	if werr != nil {
+		os.Remove(tmp)
+		return werr
+	}
+	if durable {
+		return syncDir(dir)
+	}
+	return nil
+}
+
+// IsStagingName reports whether a file name is one this package stages writes under. Sweeps
+// that walk trees the store or WriteFileAtomic write into skip such names, or take them as
+// leaked temps once they are older than MinAgeForSweep.
+func IsStagingName(name string) bool { return isStaging(name) }

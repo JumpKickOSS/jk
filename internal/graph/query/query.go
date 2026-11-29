@@ -1,0 +1,1546 @@
+// Package query answers the code tools' questions over a [graph.Graph]:
+// usages of a symbol or anchor, finding declarations by name, a file's
+// outline and anchors, and the transitive impact of a change. Every answer is
+// a structured result (rows, a [graph.Tally] of the edges it rests on, the
+// [graph.Coverage] of the files it depends on, and an honest Complete flag)
+// with a Text rendering under a token budget, in the Java implementation's
+// answer format wherever that format is language-neutral.
+//
+// Complete is true only when every edge the answer counts is bound or
+// declared AND every file that could hold such an edge was read whole by a
+// type checker (an exact-tier fragment, not partial). A graph built from
+// syntactic facts alone therefore never claims completeness, however clean
+// its grades look.
+package query
+
+import (
+	"cmp"
+	"fmt"
+	"path"
+	"slices"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+
+	"jumpkick.build/jk/internal/graph"
+)
+
+// DefaultBudget is the token budget an answer gets when the caller names
+// none (the Java tools' default).
+const DefaultBudget = 2000
+
+// FileKindCode is the file kind ([graph.File.Kind]) of source code: the
+// files any symbol's use may be in, so the files a usages answer depends on.
+const FileKindCode = "code"
+
+// gaps is what an answer's completeness line names besides its counts: a sample of the files
+// only a parser read, a sample of the files nothing read, and what kind of answer it is.
+type gaps struct {
+	syntactic []string
+	unread    []graph.UnreadFile
+	// anchors: the answer is about anchors, which are matched by their literal names in the
+	// files an extractor reads; scripts, computed names and unread kinds of files never are.
+	anchors bool
+	// dispatch: the answer is about a method, and calls through an interface or supertype reach
+	// it only in type-checked facts.
+	dispatch bool
+	// noext counts the files no extractor reads by extension (the name when it has none).
+	noext map[string]int
+}
+
+// addUnextracted counts every file of the tree no extractor reads ([graph.UnreadFile.NoExtractor]):
+// no answer searched them, and each says so.
+func (gp *gaps) addUnextracted(c *graph.Coverage, g *graph.Graph) {
+	for _, u := range g.Unread() {
+		if !u.NoExtractor {
+			continue
+		}
+		c.Unextracted++
+		if gp.noext == nil {
+			gp.noext = map[string]int{}
+		}
+		kind := path.Ext(u.Path)
+		if kind == "" {
+			kind = path.Base(u.Path) // Makefile, Dockerfile
+		}
+		gp.noext[kind]++
+	}
+}
+
+// unextractedLine says how many files no extractor reads, by their commonest extensions.
+func (gp *gaps) unextractedLine(c graph.Coverage) string {
+	if c.Unextracted == 0 {
+		return ""
+	}
+	exts := make([]string, 0, len(gp.noext))
+	for e := range gp.noext {
+		exts = append(exts, e)
+	}
+	slices.SortFunc(exts, func(a, b string) int { return cmp.Or(cmp.Compare(gp.noext[b], gp.noext[a]), strings.Compare(a, b)) })
+	var parts []string
+	for i, e := range exts {
+		if i == 4 {
+			parts = append(parts, "…")
+			break
+		}
+		parts = append(parts, fmt.Sprintf("%d %s", gp.noext[e], e))
+	}
+	return fmt.Sprintf("%s no graph extractor reads %s not searched (%s)", count(c.Unextracted, "file"),
+		map[bool]string{true: "was", false: "were"}[c.Unextracted == 1], strings.Join(parts, ", "))
+}
+
+const sample = 5
+
+func (gp *gaps) count(c *graph.Coverage, path string, tier graph.Tier, partial bool) {
+	c.Files++
+	if tier != graph.Exact {
+		c.Syntactic++
+		if len(gp.syntactic) < sample {
+			gp.syntactic = append(gp.syntactic, path)
+		}
+	}
+	if partial {
+		c.Partial++
+	}
+}
+
+// addUnread counts the files the walk skipped that could hold a use: every one when exts is nil,
+// else those with one of exts as their extension or that say they can use a symbol of one of
+// schemes, and every directory the walk did not look inside (any file may be there).
+func (gp *gaps) addUnread(c *graph.Coverage, g *graph.Graph, exts map[string]bool, schemes []string) {
+	for _, u := range g.Unread() {
+		if u.NoExtractor {
+			continue
+		}
+		if exts != nil && !strings.HasSuffix(u.Path, "/") && !exts[path.Ext(u.Path)] &&
+			!slices.ContainsFunc(u.Schemes, func(s string) bool { return slices.Contains(schemes, s) }) {
+			continue
+		}
+		c.Files++
+		c.Unread++
+		if len(gp.unread) < sample {
+			gp.unread = append(gp.unread, u)
+		}
+	}
+}
+
+// codeCoverage is the coverage of every code file in g that could hold a use of a symbol of one
+// of schemes (every code file when schemes is empty): a file whose declarations are all of other
+// schemes is another language's and cannot name the symbol; a file that declares nothing counts.
+// Files the walk skipped count as unread: all of them with no schemes, else those sharing an
+// extension with a file counted.
+func codeCoverage(g *graph.Graph, schemes ...string) (graph.Coverage, gaps) {
+	var c graph.Coverage
+	var gp gaps
+	if len(schemes) == 0 {
+		g.IDPrefix("file:", func(n graph.Node) bool {
+			if n.Kind == FileKindCode {
+				gp.count(&c, n.File, n.Tier, n.Partial)
+			}
+			return true
+		})
+		gp.addUnread(&c, g, nil, nil)
+		gp.addUnextracted(&c, g)
+		return c, gp
+	}
+	exts := map[string]bool{}
+	for _, f := range codeFilesOf(g) {
+		if len(f.schemes) > 0 && !slices.ContainsFunc(f.schemes, func(s string) bool { return slices.Contains(schemes, s) }) {
+			continue
+		}
+		gp.count(&c, f.path, f.tier, f.partial)
+		exts[path.Ext(f.path)] = true
+	}
+	gp.addUnread(&c, g, exts, schemes)
+	gp.addUnextracted(&c, g)
+	return c, gp
+}
+
+// CodeCoverage is the coverage of every code file in g, the files the walk skipped included, and
+// the sentence that says whether an answer over edges graded t is complete ("Complete: …" or "Not
+// complete: …"); what ends "every file that could …" ("use it").
+func CodeCoverage(g *graph.Graph, t graph.Tally, what string) (graph.Coverage, string) {
+	c, gp := codeCoverage(g)
+	return c, completeness(t, c, gp, what)
+}
+
+// Warm computes what the first usages question on g would otherwise compute (every code file's
+// schemes, ~20 ms on a 50k-node graph), so a service can do it as soon as it has a new graph.
+func Warm(g *graph.Graph) { codeFilesOf(g) }
+
+// codeFile is a code file node with its schemes.
+type codeFile struct {
+	path    string
+	tier    graph.Tier
+	partial bool
+	schemes []string
+}
+
+// codeFilesOf is every code file of g with its schemes, in id order, computed once per graph (it
+// reads every file's edges: ~20 ms on a 50k-node graph). A mapped graph's pages are let go every
+// 512 files as it goes, so the scan does not hold the whole file resident at once.
+func codeFilesOf(g *graph.Graph) []codeFile {
+	return g.Memo("query.codeFiles", func() any {
+		var out []codeFile
+		n := 0
+		g.IDPrefix("file:", func(nd graph.Node) bool {
+			if nd.Kind == FileKindCode {
+				out = append(out, codeFile{path: nd.File, tier: nd.Tier, partial: nd.Partial, schemes: fileSchemes(g, nd.File)})
+			}
+			if n++; n%512 == 0 {
+				g.DropResident()
+			}
+			return true
+		})
+		return out
+	}).([]codeFile)
+}
+
+// fileSchemes are the symbol schemes of the declarations in the file at p, else of the symbols it
+// references; none when it names no symbol at all.
+func fileSchemes(g *graph.Graph, p string) []string {
+	var out, refs []string
+	add := func(list []string, sc string) []string {
+		if slices.Contains(list, sc) {
+			return list
+		}
+		return append(list, strings.Clone(sc)) // sc is the graph's, valid only in the call
+	}
+	g.FileTargets(p, func(to, rel string) bool {
+		if graph.TypeOf(to) != graph.SymbolNode {
+			return true
+		}
+		sc, _, ok := strings.Cut(to, " ")
+		switch {
+		case !ok:
+		case rel != graph.RelContains:
+			if sc != "local" {
+				refs = add(refs, sc)
+			}
+		default:
+			out = add(out, sc)
+		}
+		return true
+	})
+	if len(out) == 0 {
+		return refs
+	}
+	return out
+}
+
+// schemesOf are the symbol schemes of nodes (none for anchors and files).
+func schemesOf(ns []graph.Node) []string {
+	var out []string
+	for _, n := range ns {
+		if n.Type != graph.SymbolNode {
+			continue
+		}
+		if sc, _, ok := strings.Cut(n.ID, " "); ok && !slices.Contains(out, sc) {
+			out = append(out, sc)
+		}
+	}
+	return out
+}
+
+// coverageOf is the coverage of the code files among paths. Other files
+// (configuration, documents) have no type checker: their facts are read from
+// definition syntax, declared at best, and do not count against coverage. A
+// path the walk skipped counts as unread.
+func coverageOf(g *graph.Graph, paths []string) (graph.Coverage, gaps) {
+	var c graph.Coverage
+	var gp gaps
+	paths = compact(paths)
+	for _, p := range paths {
+		n, ok := g.Node(graph.FileID(p))
+		if !ok || n.Kind != FileKindCode {
+			continue
+		}
+		gp.count(&c, p, n.Tier, n.Partial)
+	}
+	for _, u := range g.Unread() {
+		if _, ok := slices.BinarySearch(paths, u.Path); ok && !u.NoExtractor {
+			c.Files++
+			c.Unread++
+			gp.unread = append(gp.unread, u)
+		}
+	}
+	return c, gp
+}
+
+func compact(s []string) []string {
+	s = slices.Clone(s)
+	slices.Sort(s)
+	return slices.Compact(s)
+}
+
+// completeness is the answer's second line.
+func completeness(t graph.Tally, c graph.Coverage, gp gaps, what string) string {
+	if t.CompleteOver(c) && !gp.anchors {
+		s := "Complete: a type checker read every file that could " + what + ", and every edge counted is bound or declared."
+		if l := gp.unextractedLine(c); l != "" {
+			s += " " + strings.ToUpper(l[:1]) + l[1:] + "."
+		}
+		return s
+	}
+	var why []string
+	if gp.anchors {
+		why = append(why, "anchors match by literal name; scripts and computed names are not searched")
+	}
+	if c.Unread > 0 {
+		s := fmt.Sprintf("%s that could %s %s not read at all", count(c.Unread, "file"), what, map[bool]string{true: "was", false: "were"}[c.Unread == 1])
+		if len(gp.unread) > 0 {
+			var parts []string
+			for _, u := range gp.unread {
+				parts = append(parts, u.Path+" ("+u.Reason+")")
+			}
+			s += ": " + strings.Join(parts, ", ")
+			if c.Unread > len(gp.unread) {
+				s += ", …"
+			}
+		}
+		why = append(why, s)
+	}
+	if c.Syntactic > 0 {
+		s := fmt.Sprintf("%d of %d files have only syntactic facts (no type checker read them), so a use there may be missed or matched by name", c.Syntactic, c.Files)
+		if len(gp.syntactic) > 0 {
+			s += ": " + strings.Join(gp.syntactic, ", ")
+			if c.Syntactic > len(gp.syntactic) {
+				s += ", …"
+			}
+		}
+		why = append(why, s)
+		if gp.dispatch {
+			why = append(why, "interface calls need type-checked facts")
+		}
+	}
+	if c.Partial > 0 {
+		why = append(why, fmt.Sprintf("%s %s not read whole (a parse stopped early, or the type checker reported problems there)", count(c.Partial, "file"), map[bool]string{true: "was", false: "were"}[c.Partial == 1]))
+	}
+	if !t.Grounded() {
+		why = append(why, "lines marked (inferred) or (ambiguous) were matched by name")
+	}
+	if l := gp.unextractedLine(c); l != "" {
+		why = append(why, l)
+	}
+	return "Not complete: " + strings.Join(why, "; ") + "."
+}
+
+func plural(n int) string {
+	if n == 1 {
+		return ""
+	}
+	return "s"
+}
+
+func count(n int, noun string) string { return fmt.Sprintf("%d %s%s", n, noun, plural(n)) }
+
+// mark is the grade mark an answer prints after a lead.
+func mark(g graph.Grade) string {
+	switch g {
+	case graph.Inferred:
+		return " (inferred)"
+	case graph.Ambiguous:
+		return " (ambiguous)"
+	}
+	return ""
+}
+
+func weaker(a, b graph.Grade) graph.Grade {
+	if a == 0 {
+		return b
+	}
+	if b.Stronger(a) {
+		return a
+	}
+	return b
+}
+
+// location is "path:line" for a node (a declaration's name, a file).
+func location(n graph.Node) string {
+	if n.File == "" {
+		return library(n)
+	}
+	if n.Type == graph.FileNode || n.Span.Line() == 0 {
+		return n.File
+	}
+	return n.File + ":" + strconv.Itoa(n.Span.Line())
+}
+
+// library is where a symbol no workspace file declares comes from, as its id's package fields
+// name it ("maven org.jspecify:jspecify 1.0.0", "jdk java.base"); "" when they name nothing.
+func library(n graph.Node) string {
+	s, err := graph.ParseSymbol(n.ID)
+	if err != nil || s.IsLocal() || s.Manager == "" && s.Package == "" {
+		return ""
+	}
+	return strings.TrimSpace(strings.Join([]string{s.Manager, s.Package, s.Version}, " "))
+}
+
+// extentRange is "path:from-to" (or "path:from") for a declaration.
+func extentRange(n graph.Node) string {
+	from, to := n.Span.Line(), n.Extent.End.Line
+	if n.Extent.Known() {
+		from = min(from, n.Extent.Line())
+		if from == 0 {
+			from = n.Extent.Line()
+		}
+	}
+	if from == 0 {
+		return n.File
+	}
+	if to > from {
+		return fmt.Sprintf("%s:%d-%d", n.File, from, to)
+	}
+	return fmt.Sprintf("%s:%d", n.File, from)
+}
+
+// IsLocal reports whether id is a local symbol's node (a variable or parameter inside a body).
+func IsLocal(id string) bool { return isLocal(id) }
+
+func isLocal(id string) bool {
+	_, _, ok := graph.ParseLocalNodeID(id)
+	return ok
+}
+
+// Resolve is the nodes a question names: a node id as is (a symbol, a
+// "file:" path, an anchor), or a name — "member", "Owner.member",
+// "Owner#member", a qualified name — matched against declarations' display
+// labels and qualified names; overloads all match. Local symbols match only
+// by id. Closest is a few names near it when nothing matches.
+func Resolve(g *graph.Graph, q string) (nodes, closest []graph.Node) {
+	q = strings.TrimSpace(q)
+	if n, ok := g.Node(q); ok {
+		return []graph.Node{n}, nil
+	}
+	want, sig, hasSig := splitSignature(strings.ReplaceAll(q, "#", "."))
+	leaf := want
+	owner := ""
+	if i := strings.LastIndexByte(want, '.'); i >= 0 {
+		leaf, owner = want[i+1:], want[:i]
+	}
+	// "Type.Type(…)" names Type's constructors, as Java and C# spell them.
+	cands, _ := g.Find(leaf, 0)
+	if o := owner[strings.LastIndexByte(owner, '.')+1:]; o != "" && o == leaf {
+		// A constructor is declared under its class's name, its id's member is "<init>".
+		want = owner + ".<init>"
+		more, _ := g.Find("<init>", 0)
+		cands = append(cands, more...)
+	}
+	var overloads []graph.Node
+	for _, n := range cands {
+		if n.Type != graph.SymbolNode || isLocal(n.ID) || !n.Declared() {
+			continue
+		}
+		label := n.Label()
+		if i := strings.IndexByte(label, '('); i >= 0 {
+			label = label[:i]
+		}
+		qual := ""
+		s, err := graph.ParseSymbol(n.ID)
+		if err == nil {
+			qual = s.Qualified()
+		}
+		if label == want || n.Name == want && leaf == want || qual == want || strings.HasSuffix(qual, "."+want) || strings.HasSuffix(qual, "/"+want) {
+			if hasSig {
+				overloads = append(overloads, n)
+				if err != nil || len(s.Descriptors) == 0 || !signatureMatches(s.Descriptors[len(s.Descriptors)-1].Disambiguator, sig) {
+					continue
+				}
+			}
+			nodes = append(nodes, n)
+		}
+	}
+	if len(nodes) == 0 && !hasSig && (owner != "" || strings.Contains(q, ".")) {
+		// No declaration in the workspace: a library symbol the exact tier names (a node without a
+		// declaration), matched by its qualified name or Owner.member.
+		for _, n := range cands {
+			if n.Type != graph.SymbolNode || isLocal(n.ID) || n.Declared() {
+				continue
+			}
+			s, err := graph.ParseSymbol(n.ID)
+			if err != nil {
+				continue
+			}
+			label := n.Label()
+			if i := strings.IndexByte(label, '('); i >= 0 {
+				label = label[:i]
+			}
+			if qual := s.Qualified(); label == want || qual == want || strings.HasSuffix(qual, "."+want) || strings.HasSuffix(qual, "/"+want) {
+				nodes = append(nodes, n)
+			}
+		}
+	}
+	if hasSig && len(nodes) == 0 && len(overloads) > 0 {
+		// A signature no overload has: the overloads there are, as the closest names.
+		slices.SortFunc(overloads, func(a, b graph.Node) int { return strings.Compare(a.ID, b.ID) })
+		return nil, overloads[:min(len(overloads), 8)]
+	}
+	slices.SortFunc(nodes, func(a, b graph.Node) int { return strings.Compare(a.ID, b.ID) })
+	if len(nodes) == 0 && leaf != "" {
+		near, _ := g.Prefix(leaf[:min(3, len(leaf))], 40)
+		for _, n := range near {
+			if n.Declared() && n.Type == graph.SymbolNode && !isLocal(n.ID) && len(closest) < 5 {
+				closest = append(closest, n)
+			}
+		}
+	}
+	return nodes, closest
+}
+
+// splitSignature splits "Owner.m(int, String)" into "Owner.m" and "int,String"; has reports
+// whether q gave parameter types. "m()" names every overload of m, as a bare "m" does.
+func splitSignature(q string) (name, sig string, has bool) {
+	i := strings.IndexByte(q, '(')
+	if i < 0 || !strings.HasSuffix(q, ")") {
+		return q, "", false
+	}
+	sig = strings.Join(strings.Fields(q[i+1:len(q)-1]), "")
+	return q[:i], sig, sig != ""
+}
+
+// signatureMatches reports whether a method's disambiguator fits the parameter list a question
+// gave: the same disambiguator, or the same parameter types one by one, each written in full or
+// by its last names ("String" fits "java.lang.String", "Map.Entry" fits "java.util.Map.Entry").
+// A source-order disambiguator ("+1", the syntactic tier's) never fits a type list.
+func signatureMatches(dis, sig string) bool {
+	if dis == sig {
+		return true
+	}
+	if dis == "" || strings.HasPrefix(dis, "+") {
+		return false
+	}
+	have, want := strings.Split(dis, ","), strings.Split(sig, ",")
+	if len(have) != len(want) {
+		return false
+	}
+	for i := range have {
+		h, w := have[i], want[i]
+		if h != w && !strings.HasSuffix(h, "."+w) && !strings.HasSuffix(w, "."+h) {
+			return false
+		}
+	}
+	return true
+}
+
+func notFound(q string, closest []graph.Node) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "No node matching '%s' found.", q)
+	if len(closest) > 0 {
+		b.WriteString("\nClosest names:")
+		for _, n := range closest {
+			fmt.Fprintf(&b, "\n  %s  %s", n.Label(), location(n))
+		}
+	}
+	return b.String()
+}
+
+func budgetOr(b int) int {
+	if b <= 0 {
+		return DefaultBudget
+	}
+	return b
+}
+
+// Usage is the uses of one target by one holder in one file.
+type Usage struct {
+	Holder graph.Node // the declaration (or file) the uses are in
+	Target graph.Node
+	File   string
+	Lines  []int
+	Grade  graph.Grade // the weakest grade among them
+	Rel    string      // the relation, when every use has the same one
+	// Through is set on a use of an interface (or supertype) method that a target implements
+	// (overrides): a call there may dispatch to the target.
+	Through bool
+}
+
+// UsagesResult is the answer to "who uses this?".
+type UsagesResult struct {
+	Query   string
+	Targets []graph.Node
+	// Through are the interface or supertype methods the targets implement (one level of
+	// overrides edges): their uses are calls that may dispatch to a target.
+	Through []graph.Node
+	Sites   []graph.Edge // every use, by file and span; uses of Through included
+	Rows    []Usage      // direct grounded rows, direct leads, then rows through an interface
+	Tally   graph.Tally
+	// Verified counts the sites (places in files) where some edge to a target is bound or
+	// declared; Unverified those matched by name only (inferred or ambiguous), which may be uses
+	// of another declaration of the name.
+	Verified, Unverified int
+	Coverage             graph.Coverage
+	Complete             bool
+	Closest              []graph.Node
+	gaps                 gaps
+}
+
+// Usages is every use of the symbol or anchor q names (every declaration of that name when q is
+// a bare name): every edge arriving at it but containment, and every use of an interface or
+// supertype method it implements (calls that may dispatch to it).
+func Usages(g *graph.Graph, q string) UsagesResult {
+	r := UsagesResult{Query: q}
+	annotation := strings.HasPrefix(strings.TrimSpace(q), "@")
+	if annotation {
+		r.Targets, r.Closest = Resolve(g, strings.TrimPrefix(strings.TrimSpace(q), "@"))
+	} else {
+		r.Targets, r.Closest = Resolve(g, q)
+	}
+	isTarget := map[string]bool{}
+	for _, t := range r.Targets {
+		isTarget[t.ID] = true
+		for _, u := range g.Occurrences(t.ID) {
+			// A method that overrides the target is an implementation, not a use (find
+			// implements= and the through rows answer for those).
+			if u.Rel != graph.RelOverrides {
+				r.Sites = append(r.Sites, u)
+			}
+		}
+	}
+	via := map[string]bool{}
+	for _, t := range r.Targets {
+		for _, e := range g.Outgoing(t.ID, graph.RelOverrides) {
+			if isTarget[e.To] || via[e.To] {
+				continue
+			}
+			if n, ok := g.Node(e.To); ok {
+				via[e.To] = true
+				r.Through = append(r.Through, n)
+				for _, u := range g.Occurrences(e.To) {
+					// Another type implementing the same method is not a use.
+					if u.Rel != graph.RelOverrides && u.Rel != graph.RelImplements {
+						r.Sites = append(r.Sites, u)
+					}
+				}
+			}
+		}
+	}
+	if annotation {
+		r.Sites = annotationSites(r.Sites)
+	}
+	slices.SortFunc(r.Sites, func(a, b graph.Edge) int {
+		return cmp.Or(strings.Compare(a.File, b.File), cmp.Compare(a.Span.Line(), b.Span.Line()), strings.Compare(a.From, b.From))
+	})
+	type key struct {
+		from, to, file string
+		lead           bool
+	}
+	at := map[key]int{}
+	type place struct {
+		file string
+		span graph.Span
+	}
+	verified := map[place]bool{}
+	for _, e := range r.Sites {
+		pl := place{e.File, e.Span}
+		verified[pl] = verified[pl] || !e.Grade.Marked()
+	}
+	for _, v := range verified {
+		if v {
+			r.Verified++
+		} else {
+			r.Unverified++
+		}
+	}
+	for _, e := range r.Sites {
+		r.Tally.Add(e.Grade)
+		k := key{e.From, e.To, e.File, e.Grade.Marked()}
+		i, ok := at[k]
+		if !ok {
+			holder, _ := g.Node(e.From)
+			target, _ := g.Node(e.To)
+			i = len(r.Rows)
+			at[k] = i
+			r.Rows = append(r.Rows, Usage{Holder: holder, Target: target, File: e.File, Rel: e.Rel, Through: via[e.To]})
+		}
+		u := &r.Rows[i]
+		if l := e.Span.Line(); l > 0 && !slices.Contains(u.Lines, l) {
+			u.Lines = append(u.Lines, l)
+		}
+		u.Grade = weaker(u.Grade, e.Grade)
+		if u.Rel != e.Rel {
+			u.Rel = ""
+		}
+	}
+	slices.SortStableFunc(r.Rows, func(a, b Usage) int {
+		return cmp.Or(cmpBool(a.Through, b.Through), cmpBool(a.Grade.Marked(), b.Grade.Marked()), strings.Compare(a.Target.Label(), b.Target.Label()),
+			strings.Compare(a.Holder.Label(), b.Holder.Label()), strings.Compare(a.File, b.File))
+	})
+	anchor := len(r.Targets) == 1 && r.Targets[0].Type == graph.AnchorNode
+	if anchor {
+		var files []string
+		for _, e := range r.Sites {
+			files = append(files, e.File)
+		}
+		r.Coverage, r.gaps = coverageOf(g, files)
+		r.gaps.anchors = true
+		r.gaps.addUnextracted(&r.Coverage, g)
+	} else {
+		r.Coverage, r.gaps = codeCoverage(g, schemesOf(r.Targets)...)
+		r.gaps.dispatch = slices.ContainsFunc(r.Targets, func(n graph.Node) bool { return n.Kind == graph.KindMethod })
+	}
+	// Anchors are matched by literal names: no answer about one is complete.
+	r.Complete = len(r.Targets) > 0 && !anchor && r.Tally.CompleteOver(r.Coverage)
+	return r
+}
+
+// annotationSites are the uses of an annotation type as an annotation ("@Q" asks for them): the
+// sites an exact tier marks so (context "annotation"); a tier that does not mark them gives every
+// use but imports and doc links.
+func annotationSites(sites []graph.Edge) []graph.Edge {
+	marked := slices.ContainsFunc(sites, func(e graph.Edge) bool { return e.Context == ContextAnnotation })
+	out := sites[:0]
+	for _, e := range sites {
+		if marked && e.Context == ContextAnnotation || !marked && e.Rel != graph.RelImport && e.Context != "doc" {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// ContextAnnotation is the context of a reference that is a use of an annotation type as one.
+const ContextAnnotation = "annotation"
+
+// Annotated reports whether declaration id carries an annotation of one of the types in set: an
+// edge from it marked as an annotation's use (both tiers mark them), before its name in its own
+// file. That is what stands on the declaration: not an annotation on one of its parameters or
+// locals, which javac and the parser attribute to the enclosing declaration too, nor a use of the
+// annotation type in its body (m.getAnnotation(Guard.class)).
+func Annotated(g *graph.Graph, id string, set map[string]bool) bool {
+	d, ok := g.Node(id)
+	if !ok || d.File == "" || !d.Span.Known() {
+		return false
+	}
+	for _, rel := range []string{graph.RelReference, graph.RelRead, graph.RelTypeRef} {
+		for _, e := range g.Outgoing(id, rel) {
+			if set[e.To] && e.Context == ContextAnnotation && e.File == d.File && e.Span.Less(d.Span) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// sameOwner reports whether every node has the same parent (overloads of one method, say).
+func sameOwner(ns []graph.Node) bool {
+	for _, n := range ns[1:] {
+		if n.Parent != ns[0].Parent {
+			return false
+		}
+	}
+	return true
+}
+
+func cmpBool(a, b bool) int {
+	switch {
+	case a == b:
+		return 0
+	case !a:
+		return -1
+	}
+	return 1
+}
+
+// Text renders the answer under a budget of tokens (0: [DefaultBudget]).
+func (r UsagesResult) Text(budget int) string {
+	if len(r.Targets) == 0 {
+		return notFound(r.Query, r.Closest)
+	}
+	if len(r.Targets) == 1 && r.Targets[0].Type == graph.AnchorNode {
+		return r.anchorText(budget)
+	}
+	files := map[string]bool{}
+	type place struct {
+		file string
+		span graph.Span
+	}
+	places := map[place]bool{}
+	holders := map[string]bool{} // the declarations the uses are in, imports aside
+	tests := 0
+	for _, e := range r.Sites {
+		files[e.File] = true
+		places[place{e.File, e.Span}] = true
+		if e.From != "" && e.Rel != graph.RelImport && graph.TypeOf(e.From) == graph.SymbolNode && !holders[e.From] {
+			holders[e.From] = true
+			if TestPath(e.File) {
+				tests++
+			}
+		}
+	}
+	subject := r.Targets[0].Label()
+	several := len(r.Targets) > 1 && !sameOwner(r.Targets)
+	if len(r.Targets) > 1 {
+		if i := strings.IndexByte(subject, '('); i >= 0 {
+			subject = subject[:i] + "()"
+		}
+		if several {
+			subject = fmt.Sprintf("%s (%d declarations of that name, each use names its own)", r.Query, len(r.Targets))
+		} else {
+			subject += fmt.Sprintf(" (%d overloads)", len(r.Targets))
+		}
+	}
+	if lib := library(r.Targets[0]); lib != "" && !r.Targets[0].Declared() {
+		subject += " (" + lib + ")"
+	}
+	// A site is a place in a file: one name matched to several overloads is one site. The
+	// holders are what the old engine counted (one per declaration that uses it), by path into
+	// main and test sources.
+	head := fmt.Sprintf("Usages of %s: %s in %s", subject, count(len(places), "site"), count(len(files), "file"))
+	switch {
+	case r.Unverified > 0:
+		head += fmt.Sprintf(" (%d verified, %d unverified: matched by name only)", r.Verified, r.Unverified)
+	case len(places) > 0:
+		head += " (all verified)"
+	}
+	if len(holders) > 0 {
+		head += fmt.Sprintf("; %s: %d in main sources, %d in tests", count(len(holders), "holder"), len(holders)-tests, tests)
+	}
+	lines := []string{head + ".",
+		completeness(r.Tally, r.Coverage, r.gaps, "use it")}
+	if len(r.Sites) == 0 {
+		lines = append(lines, "Nothing uses it.")
+		return strings.Join(lines, "\n")
+	}
+	leads, through := false, ""
+	for _, u := range r.Rows {
+		if u.Through && through != u.Target.ID {
+			through = u.Target.ID
+			lines = append(lines, "through "+u.Target.Label()+" (an interface or supertype method it implements; such a call may dispatch here):")
+		} else if !u.Through && u.Grade.Marked() && !leads {
+			leads = true
+			lines = append(lines, "inferred:")
+		}
+		row := "  " + u.Holder.Label() + "  " + u.File + ":" + joinLines(u.Lines) + mark(u.Grade)
+		if several && !u.Through {
+			row += "  -> " + u.Target.Label()
+		}
+		lines = append(lines, row)
+	}
+	return graph.CutLines(lines, budgetOr(budget), "Raise the budget, or narrow the question.")
+}
+
+func (r UsagesResult) anchorText(budget int) string {
+	t := r.Targets[0]
+	defs, uses, declared, inferred := 0, 0, 0, 0
+	var defined, used, dropped []string
+	for _, u := range r.Rows {
+		row := "  " + u.Holder.Label() + "  " + u.File + ":" + joinLines(u.Lines) + mark(u.Grade)
+		switch u.Rel {
+		case graph.RelDefines:
+			defs++
+			defined = append(defined, row)
+		case graph.RelDrops:
+			dropped = append(dropped, row)
+		default:
+			uses++
+			if u.Grade.Grounded() {
+				declared++
+			} else {
+				inferred++
+			}
+			used = append(used, row)
+		}
+	}
+	head := t.ID
+	if t.Name != "" && t.Name != strings.TrimPrefix(t.ID, graph.AnchorKindOf(t.ID)+":") {
+		head += " (" + t.Name + ")"
+	}
+	lines := []string{fmt.Sprintf("%s: %s, %s (%d declared, %d inferred).", head, count(defs, "definition"), count(uses, "use"), declared, inferred),
+		completeness(r.Tally, r.Coverage, r.gaps, "name it")}
+	if defs == 0 {
+		lines = append(lines, "No file defines it.")
+	} else {
+		lines = append(append(lines, "defined:"), defined...)
+	}
+	if uses == 0 {
+		lines = append(lines, "Nothing uses it.")
+	} else {
+		lines = append(append(lines, "used:"), used...)
+	}
+	if len(dropped) > 0 {
+		lines = append(append(lines, "dropped or renamed away:"), dropped...)
+	}
+	if inferred > 0 {
+		lines = append(lines, "An inferred use was matched by text and nothing checked it; declared ones are read from annotations and definition files.")
+	}
+	return graph.CutLines(lines, budgetOr(budget), "Raise the budget, or narrow the question.")
+}
+
+func joinLines(ls []int) string {
+	parts := make([]string, len(ls))
+	for i, l := range ls {
+		parts[i] = strconv.Itoa(l)
+	}
+	return strings.Join(parts, ",")
+}
+
+// FindResult is the answer to "which declarations match?".
+type FindResult struct {
+	Pattern  string
+	Kinds    []graph.DeclKind
+	Anchors  []graph.Node
+	Decls    []graph.Node // by file, line, id
+	Tally    graph.Tally  // the grades of the declarations' containment
+	Coverage graph.Coverage
+	Complete bool
+	defs     map[string][2]int // anchor id -> definitions, uses
+	firstDef map[string]string
+	gaps     gaps
+}
+
+// Find is every declaration whose name matches pattern (a whole-name glob:
+// '*' any run, '?' one character, case ignored) and, when kinds are given,
+// whose kind is one of them; with no kinds, also the anchors whose display
+// name matches. Local symbols and files are left out.
+func Find(g *graph.Graph, pattern string, kinds ...graph.DeclKind) FindResult {
+	return find(g, pattern, nil, kinds)
+}
+
+// FindAmong is Find over the given candidates only (nodes some index already narrowed the
+// question to, such as [Referrers]), in the same order and with the same filters.
+func FindAmong(g *graph.Graph, pattern string, cands []graph.Node, kinds ...graph.DeclKind) FindResult {
+	if cands == nil {
+		cands = []graph.Node{}
+	}
+	return find(g, pattern, cands, kinds)
+}
+
+// Referrers is every node with an edge of one of rels (any when none) to a node of set: by id,
+// or, for a key "name:<lower-case name>", to any node of that name. A superset of the
+// declarations such a filter keeps, found from the targets' incoming edges instead of a scan of
+// every node; the caller applies its filter to them.
+func Referrers(g *graph.Graph, set map[string]bool, rels ...string) []graph.Node {
+	targets := map[string]bool{}
+	for k := range set {
+		if name, ok := strings.CutPrefix(k, "name:"); ok {
+			ns, _ := g.Find(name, 0)
+			for _, n := range ns {
+				targets[n.ID] = true
+			}
+			continue
+		}
+		targets[k] = true
+	}
+	seen := map[string]bool{}
+	var out []graph.Node
+	for id := range targets {
+		for _, e := range g.Incoming(id, rels...) {
+			if seen[e.From] {
+				continue
+			}
+			seen[e.From] = true
+			if n, ok := g.Node(e.From); ok {
+				out = append(out, n)
+			}
+		}
+	}
+	slices.SortFunc(out, func(a, b graph.Node) int { return strings.Compare(a.ID, b.ID) })
+	return out
+}
+
+func find(g *graph.Graph, pattern string, given []graph.Node, kinds []graph.DeclKind) FindResult {
+	r := FindResult{Pattern: pattern, Kinds: kinds, defs: map[string][2]int{}, firstDef: map[string]string{}}
+	glob := strings.ToLower(pattern)
+	keep := func(n graph.Node) bool {
+		if !globMatch(glob, graph.Fold(n.Name)) || isLocal(n.ID) {
+			return false
+		}
+		switch n.Type {
+		case graph.SymbolNode:
+			return n.Declared() && (len(kinds) == 0 || slices.Contains(kinds, n.Kind))
+		case graph.AnchorNode:
+			return len(kinds) == 0
+		}
+		return false
+	}
+	var cands []graph.Node
+	literal := glob
+	if i := strings.IndexAny(glob, "*?"); i >= 0 {
+		literal = glob[:i]
+	}
+	switch {
+	case given != nil:
+		cands = given
+	case literal == glob:
+		cands, _ = g.Find(pattern, 0)
+	case literal != "":
+		cands, _ = g.Prefix(literal, 0)
+	default:
+		g.Nodes(func(n graph.Node) bool {
+			if keep(n) {
+				cands = append(cands, n)
+			}
+			return true
+		})
+	}
+	for _, n := range cands {
+		if !keep(n) {
+			continue
+		}
+		if n.Type == graph.AnchorNode {
+			r.Anchors = append(r.Anchors, n)
+			d, u := 0, 0
+			for _, e := range g.Incoming(n.ID) {
+				if e.Rel == graph.RelDefines {
+					if d == 0 {
+						r.firstDef[n.ID] = e.File + ":" + strconv.Itoa(e.Span.Line())
+					}
+					d++
+				} else {
+					u++
+				}
+			}
+			r.defs[n.ID] = [2]int{d, u}
+			continue
+		}
+		r.Decls = append(r.Decls, n)
+		for _, e := range g.Incoming(n.ID, graph.RelContains) {
+			if e.File == n.File && e.Span == n.Span {
+				r.Tally.Add(e.Grade)
+				break
+			}
+		}
+	}
+	slices.SortFunc(r.Anchors, func(a, b graph.Node) int { return strings.Compare(a.ID, b.ID) })
+	slices.SortFunc(r.Decls, func(a, b graph.Node) int {
+		return cmp.Or(strings.Compare(a.File, b.File), cmp.Compare(a.Span.Line(), b.Span.Line()), strings.Compare(a.ID, b.ID))
+	})
+	r.Coverage, r.gaps = codeCoverage(g)
+	r.Complete = r.Tally.CompleteOver(r.Coverage)
+	return r
+}
+
+// globMatch matches a whole name against a glob of '*' and '?' ('?' is one character): the
+// usual backtracking to the last '*', linear for these globs and allocation-free.
+func globMatch(glob, name string) bool {
+	if glob == "*" {
+		return true
+	}
+	if !strings.ContainsAny(glob, "*?") {
+		return glob == name
+	}
+	gi, ni := 0, 0
+	star, mark := -1, 0
+	for ni < len(name) {
+		if gi < len(glob) {
+			switch c := glob[gi]; {
+			case c == '*':
+				star, mark = gi, ni
+				gi++
+				continue
+			case c == '?':
+				_, w := utf8.DecodeRuneInString(name[ni:])
+				gi, ni = gi+1, ni+w
+				continue
+			case c == name[ni]:
+				gi, ni = gi+1, ni+1
+				continue
+			}
+		}
+		if star < 0 {
+			return false
+		}
+		// Let the last '*' take one more character of the name.
+		_, w := utf8.DecodeRuneInString(name[mark:])
+		mark += w
+		gi, ni = star+1, mark
+	}
+	for gi < len(glob) && glob[gi] == '*' {
+		gi++
+	}
+	return gi == len(glob)
+}
+
+// Text renders the matches under a budget of tokens.
+func (r FindResult) Text(budget int) string {
+	n := len(r.Anchors) + len(r.Decls)
+	head := count(n, "match")
+	if n != 1 {
+		head = fmt.Sprintf("%d matches", n)
+	}
+	// With no match, "0 matches" is as sure as the coverage: say how far it reaches.
+	lines := []string{head, completeness(r.Tally, r.Coverage, r.gaps, "declare it")}
+	for _, a := range r.Anchors {
+		du := r.defs[a.ID]
+		row := graph.AnchorKindOf(a.ID) + "  " + a.ID
+		if key := strings.TrimPrefix(a.ID, graph.AnchorKindOf(a.ID)+":"); a.Name != "" && a.Name != key {
+			row += " (" + a.Name + ")"
+		}
+		row += "  " + count(du[0], "definition") + ", " + count(du[1], "use")
+		if f := r.firstDef[a.ID]; f != "" {
+			row += "  " + f
+		}
+		lines = append(lines, row)
+	}
+	for _, d := range r.Decls {
+		kind := string(d.Kind)
+		if d.Subkind != "" {
+			kind = d.Subkind
+		}
+		if d.Visibility != "" {
+			kind += " " + d.Visibility
+		}
+		lines = append(lines, kind+"  "+d.Label()+"  "+extentRange(d))
+	}
+	return graph.CutLines(lines, budgetOr(budget), "Narrow with a longer name or a kind.")
+}
+
+// OutlineRow is one declaration of a file's outline.
+type OutlineRow struct {
+	Node  graph.Node
+	Depth int // 0 at the top of the file
+}
+
+// OutlineResult is a file's declarations, nested.
+type OutlineResult struct {
+	Path     string
+	Found    bool // the file is in the graph
+	Rows     []OutlineRow
+	Tally    graph.Tally
+	Coverage graph.Coverage
+	Complete bool
+	gaps     gaps
+}
+
+// FileOutline is the declarations of the file at path in source order, each
+// with its nesting depth. Local symbols are left out.
+func FileOutline(g *graph.Graph, p string) OutlineResult {
+	r := OutlineResult{Path: p}
+	if _, ok := g.Node(graph.FileID(p)); !ok {
+		return r
+	}
+	r.Found = true
+	decls := g.FileDecls(p)
+	in := map[string]graph.Node{}
+	for _, d := range decls {
+		in[d.ID] = d
+	}
+	depth := func(n graph.Node) int {
+		d := 0
+		for seen := 0; n.Parent != "" && seen < 64; seen++ {
+			parent, ok := in[n.Parent]
+			if !ok {
+				break
+			}
+			d++
+			n = parent
+		}
+		return d
+	}
+	for _, e := range g.FileEdges(p) {
+		if e.Rel == graph.RelContains {
+			if _, ok := in[e.To]; ok {
+				r.Tally.Add(e.Grade)
+			}
+		}
+	}
+	for _, d := range decls {
+		if isLocal(d.ID) {
+			continue
+		}
+		r.Rows = append(r.Rows, OutlineRow{Node: d, Depth: depth(d)})
+	}
+	r.Coverage, r.gaps = coverageOf(g, []string{p})
+	r.Complete = r.Tally.CompleteOver(r.Coverage)
+	return r
+}
+
+// Text renders the outline under a budget of tokens: numbered declaration
+// headers, nested by indentation, the top-level ones with their range.
+func (r OutlineResult) Text(budget int) string {
+	if !r.Found {
+		return fmt.Sprintf("No file %s in the graph.", r.Path)
+	}
+	if len(r.Rows) == 0 {
+		return r.Path + " has no declarations."
+	}
+	lines := []string{fmt.Sprintf("%s  (%s)", r.Path, count(len(r.Rows), "declaration")),
+		completeness(r.Tally, r.Coverage, r.gaps, "hold one")}
+	width := len(strconv.Itoa(r.Rows[len(r.Rows)-1].Node.Span.Line()))
+	for _, row := range r.Rows {
+		n := row.Node
+		head := n.Signature
+		if head == "" {
+			kind := string(n.Kind)
+			if n.Subkind != "" {
+				kind = n.Subkind
+			}
+			head = strings.TrimSpace(n.Visibility + " " + kind + " " + n.Name)
+		}
+		line := fmt.Sprintf("%*d| %s%s", width, n.Span.Line(), strings.Repeat("  ", row.Depth), head)
+		if row.Depth == 0 {
+			line += "  " + extentRange(n)
+		}
+		lines = append(lines, line)
+	}
+	return graph.CutLines(lines, budgetOr(budget), "Raise the budget, or ask for one declaration.")
+}
+
+// AnchorRow is one anchor a file names, with the other places that name it.
+type AnchorRow struct {
+	Anchor  graph.Node
+	Line    int  // the first line of the file that names it
+	Defined bool // the file defines it
+	Others  []graph.Edge
+}
+
+// AnchorsResult is the anchors a file names.
+type AnchorsResult struct {
+	Path     string
+	Found    bool
+	Rows     []AnchorRow // by first line
+	Tally    graph.Tally // the grades of the file's anchor edges and of the other places
+	Coverage graph.Coverage
+	Complete bool
+	gaps     gaps
+}
+
+// FileAnchors is every anchor the file at path defines or uses, each with the
+// other places (in other files) that name it.
+func FileAnchors(g *graph.Graph, p string) AnchorsResult {
+	r := AnchorsResult{Path: p}
+	if _, ok := g.Node(graph.FileID(p)); !ok {
+		return r
+	}
+	r.Found = true
+	at := map[string]int{}
+	files := []string{p}
+	for _, e := range g.FileAnchors(p) {
+		r.Tally.Add(e.Grade)
+		i, ok := at[e.To]
+		if !ok {
+			n, _ := g.Node(e.To)
+			i = len(r.Rows)
+			at[e.To] = i
+			r.Rows = append(r.Rows, AnchorRow{Anchor: n, Line: e.Span.Line()})
+		}
+		if e.Rel == graph.RelDefines {
+			r.Rows[i].Defined = true
+		}
+	}
+	for i := range r.Rows {
+		row := &r.Rows[i]
+		for _, e := range g.Incoming(row.Anchor.ID) {
+			if e.File != p {
+				row.Others = append(row.Others, e)
+				r.Tally.Add(e.Grade)
+				files = append(files, e.File)
+			}
+		}
+		slices.SortStableFunc(row.Others, func(a, b graph.Edge) int { return cmpBool(a.Grade.Marked(), b.Grade.Marked()) })
+	}
+	slices.SortStableFunc(r.Rows, func(a, b AnchorRow) int { return cmp.Compare(a.Line, b.Line) })
+	r.Coverage, r.gaps = coverageOf(g, files)
+	r.gaps.anchors = true
+	r.Complete = false // anchors are matched by literal names (gaps.anchors)
+	return r
+}
+
+// Text renders the anchors under a budget of tokens.
+func (r AnchorsResult) Text(budget int) string {
+	if !r.Found {
+		return fmt.Sprintf("No file %s in the graph.", r.Path)
+	}
+	if len(r.Rows) == 0 {
+		return fmt.Sprintf("No anchor in %s: no route, SQL table or column, config key or environment variable is named there.", r.Path)
+	}
+	lines := []string{fmt.Sprintf("%s: %s, each with the other places that name it:", r.Path, count(len(r.Rows), "anchor"))}
+	for _, row := range r.Rows {
+		id := graph.AnchorKindOf(row.Anchor.ID) + ":" + row.Anchor.Name
+		if row.Anchor.Name == "" {
+			id = row.Anchor.ID
+		}
+		s := fmt.Sprintf("  L%d %s", row.Line, id)
+		if row.Defined {
+			s += " (defined here)"
+		}
+		var places []string
+		seen := map[string]bool{}
+		for _, e := range row.Others {
+			pl := e.File + ":" + strconv.Itoa(e.Span.Line()) + mark(e.Grade)
+			if !seen[pl] {
+				seen[pl] = true
+				places = append(places, pl)
+			}
+		}
+		switch {
+		case len(places) == 0:
+			s += ": no other place names it"
+		case len(places) > 6:
+			s += ": " + strings.Join(places[:6], ", ") + fmt.Sprintf(", +%d more", len(places)-6)
+		default:
+			s += ": " + strings.Join(places, ", ")
+		}
+		lines = append(lines, s)
+	}
+	return graph.CutLines(lines, budgetOr(budget), "Raise the budget, or ask for one anchor's usages.")
+}
+
+// TestPath reports whether the file at p is a test source by its path, as most build layouts
+// name them: a directory test, tests, testFixtures, it or __tests__ on the way, or a base name
+// ending _test, Test, Tests, IT, .test or .spec before its extension.
+func TestPath(p string) bool {
+	dir, base := path.Split(p)
+	for _, seg := range strings.Split(dir, "/") {
+		switch seg {
+		case "test", "tests", "testFixtures", "testfixtures", "it", "__tests__":
+			return true
+		}
+	}
+	stem := strings.TrimSuffix(base, path.Ext(base))
+	for _, suf := range []string{"_test", "Test", "Tests", "IT", ".test", ".spec"} {
+		if strings.HasSuffix(stem, suf) && len(stem) > len(suf) {
+			return true
+		}
+	}
+	return false
+}
+
+// Dependent is one node a change reaches.
+type Dependent struct {
+	Node  graph.Node
+	Hops  int
+	Grade graph.Grade // the best grade of any path to it: a path is as sure as its weakest edge
+	Via   string      // the node it reaches the change through (the next hop toward it)
+	// Through is set when Via is an interface or supertype method a changed method implements:
+	// the dependent calls that, and the call may dispatch to the change.
+	Through string
+}
+
+// ImpactResult is everything that depends, transitively, on a change.
+type ImpactResult struct {
+	Query      []string
+	Seeds      []graph.Node // what changed: the symbols, the files and every declaration in them
+	Dependents []Dependent  // by hops, grade, label
+	MaxHops    int
+	Cut        bool // the walk stopped at MaxHops with more beyond
+	Tally      graph.Tally
+	Coverage   graph.Coverage
+	Complete   bool
+	gaps       gaps
+	Closest    []graph.Node
+	through    map[string]string // interface methods dependents go through: id -> label
+	// Calls says the walk followed calls only ([Callers]).
+	Calls bool
+}
+
+// impactRels are the relations a dependency follows: every one but
+// containment and an anchor's definition.
+func impactRel(rel string) bool { return rel != graph.RelContains && rel != graph.RelDefines }
+
+// Impact is every node that reaches, over use edges (not containment), any
+// of the symbols or files qs names, within maxHops (0: 8): its distance, its
+// grade (the best path's weakest edge) and the node it goes through. A file
+// stands for itself and every declaration in it; a type for itself and its
+// members.
+func Impact(g *graph.Graph, maxHops int, qs ...string) ImpactResult {
+	return impact(g, maxHops, impactRel, qs)
+}
+
+// Callers is a method's transitive usages as the old engine's usages answered them: every
+// declaration that calls one of the methods qs names, or calls one that does, within maxHops
+// (0: 8), a call through an interface or supertype method it implements included. Other uses
+// (a type use, a method reference read as a value) are not followed: they are [Impact]'s.
+func Callers(g *graph.Graph, maxHops int, qs ...string) ImpactResult {
+	r := impact(g, maxHops, func(rel string) bool { return rel == graph.RelCall }, qs)
+	r.Calls = true
+	return r
+}
+
+func impact(g *graph.Graph, maxHops int, follow func(rel string) bool, qs []string) ImpactResult {
+	if maxHops <= 0 {
+		maxHops = 8
+	}
+	r := ImpactResult{Query: qs, MaxHops: maxHops}
+	seed := map[string]bool{}
+	var addTree func(n graph.Node)
+	addTree = func(n graph.Node) {
+		if seed[n.ID] {
+			return
+		}
+		seed[n.ID] = true
+		r.Seeds = append(r.Seeds, n)
+		for _, m := range g.Members(n.ID) {
+			addTree(m)
+		}
+	}
+	for _, q := range qs {
+		if p, ok := graph.PathOfFileID(q); ok || strings.Contains(q, "/") && !strings.Contains(q, " ") {
+			if !ok {
+				p = q
+			}
+			if fn, found := g.Node(graph.FileID(p)); found {
+				addTree(fn)
+				for _, d := range g.FileDecls(p) {
+					addTree(d)
+				}
+				continue
+			}
+		}
+		nodes, closest := Resolve(g, q)
+		r.Closest = append(r.Closest, closest...)
+		for _, n := range nodes {
+			addTree(n)
+		}
+	}
+	// One breadth-first walk per grade, admitting edges of that grade or
+	// surer: the first walk to reach a node gives its grade and distance.
+	best := map[string]*Dependent{}
+	dispatch := map[string]bool{}
+	for _, limit := range []graph.Grade{graph.Bound, graph.Declared, graph.Inferred, graph.Ambiguous} {
+		dist := map[string]int{}
+		via := map[string]string{}
+		var frontier []string
+		for id := range seed {
+			dist[id] = 0
+			frontier = append(frontier, id)
+		}
+		slices.Sort(frontier)
+		for hop := 1; len(frontier) > 0; hop++ {
+			var next []string
+			// A method's callers through an interface or supertype method it implements depend
+			// on it too: the interface method stands beside it at its distance (not itself a
+			// dependent), and its uses are the next hop.
+			var through []string
+			for _, id := range frontier {
+				for _, e := range g.Outgoing(id, graph.RelOverrides) {
+					if limit.Stronger(e.Grade) {
+						continue
+					}
+					if _, seen := dist[e.To]; !seen {
+						dist[e.To], via[e.To] = dist[id], id
+						dispatch[e.To] = true
+						through = append(through, e.To)
+					}
+				}
+			}
+			for _, id := range append(frontier, through...) {
+				for _, e := range g.Incoming(id) {
+					if !follow(e.Rel) || limit.Stronger(e.Grade) {
+						continue
+					}
+					if dispatch[id] && (e.Rel == graph.RelOverrides || e.Rel == graph.RelImplements) {
+						continue // another implementation of the interface method does not depend on this one
+					}
+					if _, seen := dist[e.From]; seen {
+						continue
+					}
+					if hop > maxHops {
+						r.Cut = true
+						continue
+					}
+					dist[e.From] = hop
+					via[e.From] = id
+					next = append(next, e.From)
+				}
+			}
+			frontier = next
+		}
+		for id, d := range dist {
+			if d == 0 || best[id] != nil || dispatch[id] {
+				continue
+			}
+			n, _ := g.Node(id)
+			dep := &Dependent{Node: n, Hops: d, Grade: limit, Via: via[id]}
+			if dispatch[dep.Via] {
+				dep.Through = dep.Via
+				if r.through == nil {
+					r.through = map[string]string{}
+				}
+				if n, ok := g.Node(dep.Via); ok {
+					r.through[dep.Via] = n.Label()
+				}
+			}
+			best[id] = dep
+		}
+	}
+	files := map[string]bool{}
+	for _, d := range best {
+		r.Dependents = append(r.Dependents, *d)
+		r.Tally.Add(d.Grade)
+		if d.Node.File != "" {
+			files[d.Node.File] = true
+		}
+	}
+	slices.SortFunc(r.Dependents, func(a, b Dependent) int {
+		return cmp.Or(cmp.Compare(a.Hops, b.Hops), cmp.Compare(a.Grade, b.Grade), strings.Compare(a.Node.Label(), b.Node.Label()),
+			strings.Compare(a.Node.ID, b.Node.ID))
+	})
+	r.Coverage, r.gaps = codeCoverage(g)
+	for _, s := range r.Seeds {
+		r.gaps.anchors = r.gaps.anchors || s.Type == graph.AnchorNode
+		r.gaps.dispatch = r.gaps.dispatch || s.Kind == graph.KindMethod
+	}
+	r.Complete = len(r.Seeds) > 0 && !r.Cut && !r.gaps.anchors && r.Tally.CompleteOver(r.Coverage)
+	return r
+}
+
+// Text renders the dependents by hop under a budget of tokens.
+func (r ImpactResult) Text(budget int) string {
+	if len(r.Seeds) == 0 {
+		return notFound(strings.Join(r.Query, ", "), r.Closest)
+	}
+	files := map[string]bool{}
+	deepest := 0
+	for _, d := range r.Dependents {
+		files[d.Node.File] = true
+		deepest = max(deepest, d.Hops)
+	}
+	subject := r.Seeds[0].Label()
+	if len(r.Query) > 1 {
+		subject = strings.Join(r.Query, ", ")
+	}
+	head := fmt.Sprintf("Everything that reaches %s: %s in %s", subject, count(len(r.Dependents), "dependent"), count(len(files), "file"))
+	if r.Calls {
+		tests := 0
+		for _, d := range r.Dependents {
+			if TestPath(d.Node.File) {
+				tests++
+			}
+		}
+		head = fmt.Sprintf("Every caller that reaches %s: %d in %s (%d in main sources, %d in tests)", subject, len(r.Dependents),
+			count(len(files), "file"), len(r.Dependents)-tests, tests)
+	}
+	if r.Cut {
+		head += fmt.Sprintf(", stopped at %d hops: more lie beyond, raise max_hops for them.", r.MaxHops)
+	} else if r.Complete {
+		head += fmt.Sprintf(", every one: the chain ends after %s.", count(deepest, "hop"))
+	} else {
+		head += fmt.Sprintf(", as far as the facts reach: the chain ends after %s.", count(deepest, "hop"))
+	}
+	what := "depend on it"
+	if r.Calls {
+		what = "call it"
+	}
+	lines := []string{head, completeness(r.Tally, r.Coverage, r.gaps, what)}
+	if len(r.Dependents) == 0 {
+		return strings.Join(append(lines, "Nothing depends on it."), "\n")
+	}
+	labels := map[string]string{}
+	for _, s := range r.Seeds {
+		labels[s.ID] = s.Label()
+	}
+	for _, d := range r.Dependents {
+		labels[d.Node.ID] = d.Node.Label()
+	}
+	hop := 0
+	for _, d := range r.Dependents {
+		if d.Hops != hop {
+			hop = d.Hops
+			if hop == 1 && r.Calls {
+				lines = append(lines, "  hop 1 (calls it directly):")
+			} else if hop == 1 {
+				lines = append(lines, "  hop 1 (uses it directly):")
+			} else {
+				lines = append(lines, fmt.Sprintf("  hop %d:", hop))
+			}
+		}
+		row := "  " + d.Node.Label() + "  " + location(d.Node)
+		if d.Through != "" {
+			row += "  -> " + r.through[d.Through] + " (through the interface)"
+		} else if v, ok := labels[d.Via]; ok && d.Hops > 1 {
+			row += "  -> " + v
+		}
+		lines = append(lines, row+mark(d.Grade))
+	}
+	return graph.CutLines(lines, budgetOr(budget), "Raise the budget, or lower max_hops.")
+}

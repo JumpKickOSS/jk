@@ -1,0 +1,211 @@
+package pack
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"jumpkick.build/jk/internal/action"
+	"jumpkick.build/jk/internal/cas"
+	"jumpkick.build/jk/internal/pack/internal/toypack"
+	"jumpkick.build/jk/internal/proc"
+	"jumpkick.build/jk/internal/sched"
+	"jumpkick.build/jk/protocol"
+)
+
+type ioRWC = io.ReadWriteCloser
+
+func TestMain(m *testing.M) {
+	if os.Getenv("JK_TOY_ROLE") != "" {
+		toypack.Main()
+	}
+	os.Exit(m.Run())
+}
+
+// ws is a workspace with the toy pack registered out of process (a re-executed test binary).
+type ws struct {
+	t     *testing.T
+	root  string
+	log   string
+	m     *Manager
+	cache *action.Cache
+	s     *sched.Scheduler
+	seen  int // log lines already counted
+	extra []string
+
+	mu     sync.Mutex
+	events []protocol.JobEvent
+}
+
+type wsOpt func(*ws, *Config)
+
+func withConfig(f func(*Config)) wsOpt {
+	return func(_ *ws, c *Config) { f(c) }
+}
+
+func withEnv(kv ...string) wsOpt {
+	return func(w *ws, _ *Config) { w.extra = append(w.extra, kv...) }
+}
+
+func newWS(t *testing.T, packs []string, opts ...wsOpt) *ws {
+	t.Helper()
+	root := t.TempDir()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := cas.Open(filepath.Join(root, ".cache", "cas"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache, err := action.New(filepath.Join(root, ".cache", "actions"), store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := &ws{t: t, root: root, log: filepath.Join(root, "exec.log"), cache: cache, s: sched.New(sched.Config{Slots: 4})}
+	cfg := Config{
+		JkdVersion: "9.9.9", WorkspaceRoot: filepath.Join(root, "ws"), MemoryBudget: 2 << 30,
+		Cache: cache, ReapEvery: 20 * time.Millisecond,
+		Logf: func(f string, a ...any) { t.Logf("pack: "+f, a...) },
+		// A roomy host, not this one: how many slots a worker is offered must not depend on what
+		// else the machine running the tests holds (a busy 16 GiB Mac offered one).
+		HostMemory: func() proc.HostMemory { return proc.HostMemory{Total: 64 << 30, Available: 48 << 30} },
+	}
+	for _, o := range opts {
+		o(w, &cfg)
+	}
+	cfg.Env = func() []string {
+		return append(os.Environ(), append([]string{"JK_TOY_LOG=" + w.log, "JK_TOY_EXE=" + exe}, w.extra...)...)
+	}
+	w.m = New(cfg)
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = w.m.Shutdown(ctx)
+	})
+	for _, p := range packs {
+		w.register(p, 0)
+	}
+	return w
+}
+
+// register writes <root>/packs/<name>/pack.json for the toy host and registers it.
+func (w *ws) register(name string, idleMs int64) {
+	w.t.Helper()
+	exe, _ := os.Executable()
+	dir := filepath.Join(w.root, "packs", name)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		w.t.Fatal(err)
+	}
+	d := map[string]any{"pack": name, "host": map[string]any{
+		"argv": []string{exe, "-toy.pack=${pack}"}, "env": map[string]string{"JK_TOY_ROLE": "host", "JK_TOY_PACK": name},
+		"memory": map[string]any{"defaultBytes": 32 << 20}, "idleMs": idleMs,
+	}}
+	b, _ := json.Marshal(d)
+	if err := os.WriteFile(filepath.Join(dir, DescriptorFile), b, 0o644); err != nil {
+		w.t.Fatal(err)
+	}
+	desc, err := ReadDescriptor(filepath.Join(dir, DescriptorFile))
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	if err := w.m.Register(desc); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+// member writes the member's files and returns it.
+func (w *ws) member(id, pack, table string, files map[string]string) Member {
+	w.t.Helper()
+	dir := filepath.Join(w.root, "ws", filepath.FromSlash(id))
+	for rel, body := range files {
+		w.write(id, rel, body)
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		w.t.Fatal(err)
+	}
+	return Member{ID: id, Dir: dir, Pack: pack, Tables: json.RawMessage(`{"` + pack + `":` + table + `}`)}
+}
+
+func (w *ws) write(member, rel, body string) {
+	w.t.Helper()
+	p := filepath.Join(w.root, "ws", filepath.FromSlash(member), filepath.FromSlash(rel))
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		w.t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+func (w *ws) out(member, rel string) string {
+	w.t.Helper()
+	b, err := os.ReadFile(filepath.Join(w.root, "ws", "target", filepath.FromSlash(member), filepath.FromSlash(rel)))
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return string(b)
+}
+
+func (w *ws) plan(members ...Member) *Plan {
+	w.t.Helper()
+	p, err := w.m.Plan(context.Background(), PlanRequest{Verb: "build", Members: members})
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return p
+}
+
+func (w *ws) Event(e protocol.JobEvent) {
+	w.mu.Lock()
+	w.events = append(w.events, e)
+	w.mu.Unlock()
+}
+
+func (w *ws) run(ctx context.Context, p *Plan) *sched.Result {
+	w.t.Helper()
+	r, err := w.m.Run(ctx, w.s, "job", p, RunOptions{Sink: w}, nil, sched.KeepGoing)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return r
+}
+
+// executed returns the executions logged since the last call, sorted as logged.
+func (w *ws) executed() []string {
+	b, _ := os.ReadFile(w.log)
+	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+	if len(lines) == 1 && lines[0] == "" {
+		lines = nil
+	}
+	fresh := lines[w.seen:]
+	w.seen = len(lines)
+	return fresh
+}
+
+func statuses(r *sched.Result) map[string]string {
+	out := map[string]string{}
+	for id, n := range r.Nodes {
+		out[id] = n.Status.String()
+	}
+	return out
+}
+
+// labels are the label texts step has said so far.
+func (w *ws) labels(step string) []string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	var out []string
+	for _, e := range w.events {
+		if l, ok := e.(*protocol.StepLabel); ok && l.Step == step {
+			out = append(out, l.Text)
+		}
+	}
+	return out
+}

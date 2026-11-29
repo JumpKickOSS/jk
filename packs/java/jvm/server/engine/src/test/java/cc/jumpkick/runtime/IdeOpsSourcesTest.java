@@ -1,0 +1,100 @@
+// SPDX-License-Identifier: Apache-2.0
+package cc.jumpkick.runtime;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import cc.jumpkick.config.JkBuildParser;
+import cc.jumpkick.lock.Lockfile;
+import cc.jumpkick.model.JkBuild;
+import cc.jumpkick.model.Scope;
+import cc.jumpkick.runtime.base.IdeOps;
+import cc.jumpkick.runtime.base.ProvidedJars;
+import cc.jumpkick.testing.FakeJdk;
+import cc.jumpkick.wire.protocol.IdeWireModel;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * The model of modules a host read itself ({@link IdeOps#ideModel(Path, JkBuild, boolean, Map,
+ * IdeOps.Sources, Path, ProvidedJars)}): the locks, jars, JDK and siblings it hands in are what
+ * the model lists, and nothing is read from jk's own store, locks or JDK registry.
+ */
+class IdeOpsSourcesTest {
+
+    private static final String HEX = "a".repeat(64);
+
+    @Test
+    void the_hosts_locks_jars_jdk_and_siblings_are_the_model(@TempDir Path tmp) throws Exception {
+        Path jdk = FakeJdk.create(tmp.resolve("somewhere/temurin-25.0.1"), "25.0.1");
+        Path ws = tmp.resolve("ws");
+        Path lib = Files.createDirectories(ws.resolve("lib"));
+        Path app = Files.createDirectories(ws.resolve("app"));
+        Files.writeString(lib.resolve("jk.toml"), "group = \"g\"\nname = \"lib\"\nversion = \"1\"\njava = 21\n");
+        Files.writeString(app.resolve("jk.toml"), "group = \"g\"\nname = \"app\"\nversion = \"1\"\n");
+        Map<Path, JkBuild> modules = new LinkedHashMap<>();
+        modules.put(lib, JkBuildParser.parse(lib.resolve("jk.toml")));
+        modules.put(app, JkBuildParser.parse(app.resolve("jk.toml")));
+        Path jar = Files.writeString(
+                Files.createDirectories(tmp.resolve("pkgs")).resolve("commons-lang3-3.21.0.jar"), "jar");
+        Lockfile.Artifact row = new Lockfile.Artifact(
+                "org.apache.commons:commons-lang3",
+                "3.21.0",
+                "central",
+                "sha256:" + HEX,
+                null,
+                List.of(Scope.MAIN),
+                List.of(),
+                null,
+                null,
+                null);
+        Lockfile lock = new Lockfile(1, "test", "pubgrub-v1", List.of(row));
+
+        IdeOps.Sources sources = new IdeOps.Sources() {
+            @Override
+            public @Nullable Lockfile lock(Path dir, JkBuild module) {
+                return dir.equals(lib) ? lock : null;
+            }
+
+            @Override
+            public @Nullable Path jar(Lockfile.Artifact pkg) {
+                return HEX.equals(pkg.checksumHex()) ? jar : null;
+            }
+
+            @Override
+            public @Nullable Path sources(Lockfile.Artifact pkg) {
+                return null;
+            }
+
+            @Override
+            public Path javaHome(Path dir, JkBuild module) {
+                return jdk;
+            }
+
+            @Override
+            public List<String[]> siblings(Path dir, JkBuild module, Map<Path, JkBuild> all) {
+                return dir.equals(app)
+                        ? List.<String[]>of(new String[] {"lib", IdeWireModel.SCOPE_COMPILE})
+                        : List.of();
+            }
+        };
+        Path pointers = tmp.resolve("pointers");
+        IdeWireModel m = IdeOps.ideModel(ws, modules.get(lib), true, modules, sources, pointers, ProvidedJars.NONE);
+
+        assertThat(m.error()).isNull();
+        assertThat(m.names()).containsExactly("lib", "app");
+        assertThat(m.workspace()).isTrue();
+        assertThat(m.libJars()).containsExactly(jar.toString());
+        assertThat(m.libEntries()).containsExactly("0|org.apache.commons:commons-lang3:3.21.0|MAIN");
+        assertThat(m.siblingRefs()).containsExactly("1|lib|COMPILE");
+        assertThat(m.sdkLevels()).containsExactly("21", "25");
+        // The SDK is a stable pointer under the directory given, aimed at the host's JDK.
+        assertThat(m.sdkHomes().getFirst()).startsWith(pointers.toString());
+        assertThat(Path.of(m.sdkHomes().getFirst()).toRealPath()).isEqualTo(jdk.toRealPath());
+    }
+}

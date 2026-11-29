@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://jumpkick.build/protocol/export.schema.json",
+  "title": "Exporting a project to another build tool's files (project/export)",
+  "$defs": {
+    "ExportParams": {
+      "description": "project/export (client → jkd with dir; jkd → pack with members and the pack's lock section).",
+      "type": "object",
+      "properties": {
+        "dir": {
+          "type": "string",
+          "description": "Where the client stands; jkd → pack, the directory whose manifest is exported."
+        },
+        "format": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The pack's name for the target format."
+        },
+        "options": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "The format's own settings."
+        },
+        "overwrite": {
+          "type": "boolean"
+        },
+        "dryRun": {
+          "type": "boolean"
+        },
+        "offline": {
+          "type": "boolean"
+        },
+        "members": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "lock": {
+          "description": "The pack's lock section (jkd → pack)."
+        }
+      },
+      "required": [
+        "format"
+      ],
+      "additionalProperties": false
+    },
+    "ExportResult": {
+      "type": "object",
+      "properties": {
+        "pack": {
+          "type": "string"
+        },
+        "format": {
+          "type": "string"
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "$ref": "deps.schema.json#/$defs/FileEdit"
+          },
+          "description": "pack → jkd: each file's whole text."
+        },
+        "wrote": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "formats": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/Diagnostic"
+          }
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

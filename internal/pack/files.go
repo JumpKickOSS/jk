@@ -1,0 +1,268 @@
+package pack
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"jumpkick.build/jk/internal/cas"
+	"jumpkick.build/jk/internal/fstamp"
+)
+
+// Digests here are lower-case SHA-256 hex. A file's digest is the hash of its bytes; a
+// directory's is the hash of its regular files' lines "<relative path>\x00<file digest>\n",
+// sorted by path, so it names the tree's content and layout and nothing else (no mtimes, no
+// modes, no empty directories).
+
+func pdigest(h string) string { return "sha256:" + h }
+
+// treeDigest hashes the files (relative paths and digests) of a tree.
+func treeDigest(files map[string]string) string {
+	rels := sortedKeys(files)
+	h := sha256.New()
+	for _, r := range rels {
+		fmt.Fprintf(h, "%s\x00%s\n", r, files[r])
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+type stampedDigest struct {
+	stamp  fstamp.Stamp
+	digest string
+}
+
+// digests remembers file digests by path while the file's stamp (size, modification and change
+// times, identity) holds, so a no-op build re-reads no input or output it already hashed: a check
+// costs one stat per file.
+var digests sync.Map // string -> stampedDigest
+
+// maxRemembered bounds the memo: past it every remembered digest is forgotten at once (the next
+// check of each file re-reads it), so the memo cannot grow with every path ever hashed over a
+// daemon's life. Each entry costs about 200 bytes; jk's own tree with its outputs is ~60,000.
+var maxRemembered int64 = 1 << 18
+
+var remembered atomic.Int64
+
+func remember(p string, sd stampedDigest) {
+	if _, loaded := digests.Swap(p, sd); loaded {
+		return
+	}
+	if remembered.Add(1) > maxRemembered {
+		digests.Clear()
+		remembered.Store(0)
+	}
+}
+
+func forget(p string) {
+	if _, loaded := digests.LoadAndDelete(p); loaded {
+		remembered.Add(-1)
+	}
+}
+
+// racyWindow is how close to the hash a file's last write may be and still be remembered: a file
+// written in the same tick as it was hashed could change again without its stamp moving (git's
+// racy-clean rule), so such a digest is used once and not kept.
+var racyWindow = fstamp.DefaultRacyWindow
+
+// sumFile is the digest of the regular file p, whose stat is fi.
+func sumFile(p string, fi fs.FileInfo) (string, error) {
+	st := fstamp.Of(p, fi)
+	if v, ok := digests.Load(p); ok && v.(stampedDigest).stamp == st {
+		return v.(stampedDigest).digest, nil
+	}
+	d, _, err := cas.SumFile(p)
+	if err != nil {
+		return "", err
+	}
+	if !st.Racy(time.Now(), racyWindow) {
+		remember(p, stampedDigest{stamp: st, digest: d.String()})
+	} else {
+		forget(p)
+	}
+	return d.String(), nil
+}
+
+// digestPath digests a file or directory. For a directory files holds every regular file under
+// it, absolute; for a file, the file.
+func digestPath(p string) (digest string, files []string, err error) {
+	digest, files, _, err = digestTree(p)
+	return digest, files, err
+}
+
+// digestTree is digestPath, and the tree's symbolic links ("<relative path>\x00<target>", sorted).
+// A link under a directory is not followed: it is the line "<relative path>\x00link:<target>" in
+// the tree's digest, so a tree of regular files digests as it always did and a link's target is
+// part of the content.
+func digestTree(p string) (digest string, files []string, links []string, err error) {
+	fi, err := os.Stat(p)
+	if err != nil {
+		return "", nil, nil, err
+	}
+	if !fi.IsDir() {
+		d, err := sumFile(p, fi)
+		if err != nil {
+			return "", nil, nil, err
+		}
+		return d, []string{p}, nil, nil
+	}
+	sums := map[string]string{}
+	err = filepath.WalkDir(p, func(f string, de fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if de.Type()&fs.ModeSymlink != 0 {
+			t, err := os.Readlink(f)
+			if err != nil {
+				return err
+			}
+			rel, _ := filepath.Rel(p, f)
+			sums[filepath.ToSlash(rel)] = "link:" + filepath.ToSlash(t)
+			links = append(links, filepath.ToSlash(rel)+"\x00"+filepath.ToSlash(t))
+			return nil
+		}
+		if !de.Type().IsRegular() {
+			return nil
+		}
+		info, err := de.Info()
+		if err != nil {
+			return err
+		}
+		d, err := sumFile(f, info)
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(p, f)
+		sums[filepath.ToSlash(rel)] = d
+		files = append(files, f)
+		return nil
+	})
+	if err != nil {
+		return "", nil, nil, err
+	}
+	sort.Strings(files)
+	sort.Strings(links)
+	return treeDigest(sums), files, links, nil
+}
+
+// entryDigest is the key token of one glob match, and the content digest to hand a worker ("" for
+// a link to a directory). A link is "link:<target>", followed by "@<digest>" when it resolves to a
+// regular file (so an edit through the link moves the key); a link to a directory is not
+// followed: what it names is its own member's or action's input.
+func entryDigest(p string) (token, digest string, err error) {
+	fi, err := os.Lstat(p)
+	if err != nil {
+		return "", "", err
+	}
+	if fi.Mode()&fs.ModeSymlink == 0 {
+		d, _, err := digestPath(p)
+		return d, d, err
+	}
+	t, err := os.Readlink(p)
+	if err != nil {
+		return "", "", err
+	}
+	token = "link:" + filepath.ToSlash(t)
+	if ti, err := os.Stat(p); err == nil && ti.Mode().IsRegular() {
+		d, err := sumFile(p, ti)
+		if err != nil {
+			return "", "", err
+		}
+		return token + "@" + d, d, nil
+	}
+	return token, "", nil
+}
+
+// globFiles returns the regular files and symbolic links under root matching pattern (relative,
+// /-separated, with path.Match segments and ** for any number of segments), as sorted relative
+// paths. A match of an exclude pattern is dropped, and a directory one names (the pattern, or the
+// pattern without a trailing "/**") is not walked; nor is any directory in skip (absolute paths:
+// the plan's in-tree outputs).
+func globFiles(root, pattern string, exclude []string, skip map[string]bool) ([]string, error) {
+	segs := strings.Split(pattern, "/")
+	var ex [][]string
+	for _, e := range exclude {
+		ex = append(ex, strings.Split(e, "/"))
+	}
+	excluded := func(rel string, dir bool) bool {
+		name := strings.Split(rel, "/")
+		for _, e := range ex {
+			if matchSegs(e, name) {
+				return true
+			}
+			if dir && len(e) > 1 && e[len(e)-1] == "**" && matchSegs(e[:len(e)-1], name) {
+				return true
+			}
+		}
+		return false
+	}
+	// Walk from the longest prefix without a meta character.
+	fixed := 0
+	for fixed < len(segs)-1 && !strings.ContainsAny(segs[fixed], "*?[") {
+		fixed++
+	}
+	base := path.Join(segs[:fixed]...)
+	start := filepath.Join(root, filepath.FromSlash(base))
+	var out []string
+	err := filepath.WalkDir(start, func(f string, de fs.DirEntry, err error) error {
+		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) && f == start {
+				return filepath.SkipAll
+			}
+			return err
+		}
+		rel, _ := filepath.Rel(root, f)
+		rel = filepath.ToSlash(rel)
+		if de.IsDir() {
+			if f != start && (skip[f] || excluded(rel, true)) {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !de.Type().IsRegular() && de.Type()&fs.ModeSymlink == 0 {
+			return nil
+		}
+		if skip[f] || excluded(rel, false) {
+			return nil
+		}
+		if matchSegs(segs, strings.Split(rel, "/")) {
+			out = append(out, rel)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
+func matchSegs(pat, name []string) bool {
+	for len(pat) > 0 {
+		if pat[0] == "**" {
+			for i := 0; i <= len(name); i++ {
+				if matchSegs(pat[1:], name[i:]) {
+					return true
+				}
+			}
+			return false
+		}
+		if len(name) == 0 {
+			return false
+		}
+		if ok, _ := path.Match(pat[0], name[0]); !ok {
+			return false
+		}
+		pat, name = pat[1:], name[1:]
+	}
+	return len(name) == 0
+}

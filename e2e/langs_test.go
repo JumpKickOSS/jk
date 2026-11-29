@@ -1,0 +1,294 @@
+package e2e
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+
+	"jumpkick.build/jk/packs/java/javatest"
+)
+
+// The JVM languages beside Java (Kotlin, Scala, Groovy) through the real jk and jkd: a member with
+// their sources either builds and runs its tests, or fails naming what is not built. It never exits
+// 0 with no test run (the false green the templates showed after wave B).
+
+// langEnv is javaEnv with private stores holding copies of the whole real Maven repository and the
+// store's central records (reflinked where the file system can, never linked): the compilers'
+// closures are hundreds of packages, which the fixture seed does not list. Offline unless
+// JK_E2E_NETWORK=1.
+func langEnv(t *testing.T) *env {
+	t.Helper()
+	return javaEnvWith(t, func(dir string) javatest.Stores {
+		s := javatest.Seed(t, dir, nil)
+		real := javatest.RealPaths()
+		for _, c := range [][2]string{{real.M2, s.M2}, {filepath.Join(real.Store, "repos", "central"), filepath.Join(s.Store, "repos", "central")}} {
+			if _, err := os.Stat(c[0]); err != nil {
+				continue
+			}
+			if err := os.MkdirAll(c[1], 0o755); err != nil {
+				t.Fatal(err)
+			}
+			switch runtime.GOOS {
+			case "linux": // GNU cp: reflinks where the file system can
+				if out, err := exec.Command("cp", "-a", "--reflink=auto", c[0]+"/.", c[1]+"/").CombinedOutput(); err != nil {
+					t.Fatalf("seeding %s: %v %s", c[1], err, out)
+				}
+			case "darwin": // BSD cp: -c clones on APFS
+				if out, err := exec.Command("cp", "-c", "-R", c[0]+"/.", c[1]+"/").CombinedOutput(); err != nil {
+					t.Fatalf("seeding %s: %v %s", c[1], err, out)
+				}
+			default:
+				copyTree(t, c[0], c[1])
+			}
+		}
+		return s
+	})
+}
+
+// errorsOf are the messages of a run's error diagnostics.
+func errorsOf(t *testing.T, stdout string) []string {
+	t.Helper()
+	var out []string
+	for _, ev := range events(t, stdout) {
+		if ev["type"] != "diagnostic" {
+			continue
+		}
+		d, _ := ev["diagnostic"].(map[string]any)
+		if d["severity"] == "error" {
+			out = append(out, fmt.Sprint(d["message"]))
+		}
+	}
+	return out
+}
+
+// TestJavaOtherLanguagesNeverFalseGreen: jk test on a Kotlin, a Scala and a Groovy member, each
+// with a main source and a test. Each run must pass with its test case run, or exit non-zero with
+// an error naming the language as not built.
+func TestJavaOtherLanguagesNeverFalseGreen(t *testing.T) {
+	e := langEnv(t)
+	for _, c := range []struct{ fixture, language string }{
+		{"langkotlin", "Kotlin"},
+		{"langscala", "Scala"},
+		{"langgroovy", "Groovy"},
+	} {
+		t.Run(c.language, func(t *testing.T) {
+			dir := fixture(t, c.fixture)
+			r := e.jk(dir, "-O", "jsonl", "test")
+			n := passedCases(t, r.stdout)
+			errs := errorsOf(t, r.stdout)
+			switch {
+			case r.code == 0 && n > 0:
+				t.Logf("%s: pass, %d cases, %v", c.language, n, r.wall)
+			case r.code == 0:
+				t.Errorf("%s: exit 0 with no test run (a false green):\n%s", c.language, tail(r.stdout, 30))
+			default:
+				named := false
+				for _, m := range errs {
+					named = named || strings.Contains(m, "not built: "+c.language)
+				}
+				if !named {
+					t.Errorf("%s: exit %d without an error naming %s as not built: %q\n%s", c.language, r.code, c.language, errs, tail(r.stdout+r.stderr, 30))
+				} else {
+					t.Logf("%s: refused (exit %d): %q", c.language, r.code, errs)
+				}
+			}
+		})
+	}
+}
+
+// labelsOf are the step labels of a run.
+func labelsOf(t *testing.T, stdout string) []string {
+	t.Helper()
+	var out []string
+	for _, ev := range events(t, stdout) {
+		if ev["type"] == "step-label" {
+			out = append(out, fmt.Sprint(ev["text"]))
+		}
+	}
+	return out
+}
+
+// TestJavaKotlinMixed: a member whose Kotlin calls its Java and whose Java calls its Kotlin, with
+// Kotlin and Java tests (one reads an internal function: the test compile is the main compile's
+// friend). jk test passes all three cases; a second build is a no-op; a body edit to one Kotlin
+// file compiles that file alone (Kotlin's incremental compile in the action's state); a Kotlin
+// compile error exits 1 located at its line; a failing Kotlin test exits 4; jk run starts MainKt.
+func TestJavaKotlinMixed(t *testing.T) {
+	e := langEnv(t)
+	dir := fixture(t, "langmixed")
+	r := e.jk(dir, "-O", "jsonl", "test")
+	if r.code != 0 {
+		t.Fatalf("jk test: %s", tail(r.stdout+r.stderr, 40))
+	}
+	if n := passedCases(t, r.stdout); n != 3 {
+		t.Errorf("jk test passed %d cases, want 3:\n%s", n, tail(r.stdout, 30))
+	}
+	t.Logf("first test %v", r.wall)
+
+	r = e.jk(dir, "-O", "jsonl", "build")
+	if r.code != 0 {
+		t.Fatalf("second build: %s", r)
+	}
+	if o := outcomeOf(t, r.stdout); o["noop"] == nil {
+		t.Errorf("second build: outcome %v, want a no-op (%v)", o, stepStatuses(t, r.stdout))
+	}
+	t.Logf("no-op %v", r.wall)
+
+	shapes := filepath.Join(dir, "src/main/kotlin/com/example/Shapes.kt")
+	orig, _ := os.ReadFile(shapes)
+	write(t, shapes, strings.Replace(string(orig), "Math.PI * c.r * c.r", "Math.PI * (c.r * c.r)", 1))
+	r = e.jk(dir, "-O", "jsonl", "build")
+	if r.code != 0 {
+		t.Fatalf("body edit: %s", tail(r.stdout, 30))
+	}
+	st := stepStatuses(t, r.stdout)
+	if st[". mixed:java:compile-kotlin"] != "succeeded" {
+		t.Errorf("body edit: compile-kotlin is %q (%v)", st[". mixed:java:compile-kotlin"], st)
+	}
+	incremental := false
+	for _, l := range labelsOf(t, r.stdout) {
+		incremental = incremental || strings.Contains(l, "compiled 1 of 3 files (incremental)")
+	}
+	if !incremental {
+		t.Errorf("body edit did not compile one Kotlin file incrementally: %q", labelsOf(t, r.stdout))
+	}
+	t.Logf("body edit %v", r.wall)
+
+	write(t, shapes, strings.Replace(string(orig), "JavaUtil.round2(", "JavaUtil.round3(", 1))
+	r = e.jk(dir, "-O", "jsonl", "build")
+	if r.code != 1 {
+		t.Fatalf("Kotlin compile error: want exit 1: %s", tail(r.stdout, 30))
+	}
+	located := false
+	for _, ev := range events(t, r.stdout) {
+		d, _ := ev["diagnostic"].(map[string]any)
+		loc, _ := d["location"].(map[string]any)
+		if ev["type"] == "diagnostic" && d["severity"] == "error" && loc != nil &&
+			strings.HasSuffix(fmt.Sprint(loc["file"]), "Shapes.kt") && loc["line"] == float64(5) {
+			located = true
+		}
+	}
+	if !located {
+		t.Errorf("no error located at Shapes.kt:5:\n%s", tail(r.stdout, 30))
+	}
+
+	write(t, shapes, string(orig))
+	test := filepath.Join(dir, "src/test/kotlin/com/example/ShapesTest.kt")
+	tb, _ := os.ReadFile(test)
+	write(t, test, strings.Replace(string(tb), "assertEquals(42, secret())", "assertEquals(43, secret())", 1))
+	r = e.jk(dir, "test")
+	if r.code != 4 {
+		t.Fatalf("failing Kotlin test: want exit 4: %s", r)
+	}
+	write(t, test, string(tb))
+
+	r = e.jk(dir, "run", "--", "2")
+	if r.code != 0 || !strings.Contains(r.stdout, "circle 2.0 has area 12.57") {
+		t.Errorf("jk run: %s", r)
+	}
+}
+
+// TestJavaGroovyAndScalaMixed: a Groovy and a Scala member, each with Java that calls the
+// language's class, which calls the Java back; their Java test passes, a second build is a no-op,
+// and a compile error in the language's file exits 1, located in that file.
+func TestJavaGroovyAndScalaMixed(t *testing.T) {
+	e := langEnv(t)
+	for _, c := range []struct {
+		fixture, file, broken string
+		cases                 int
+	}{
+		// The Groovy member's Groovy also reads a Lombok class's getters: the joint sweep runs
+		// the processor found on the classpath.
+		{"langgroovymix", "src/main/groovy/com/example/Greeter.groovy", "JavaUtil.shout(\"hello, ${name}\" +)", 2},
+		{"langscalamix", "src/main/scala/com/example/Greeter.scala", "JavaUtil.shout(s\"hello, $name\", 1)", 1},
+	} {
+		t.Run(c.fixture, func(t *testing.T) {
+			if c.fixture == "langscalamix" {
+				needsCentral(t, "Scala 3.10.0's resolve lists scala3-interfaces' versions, a listing none of this machine's stores holds")
+			}
+			dir := fixture(t, c.fixture)
+			r := e.jk(dir, "-O", "jsonl", "test")
+			if r.code != 0 {
+				t.Fatalf("jk test: %s", tail(r.stdout+r.stderr, 40))
+			}
+			if n := passedCases(t, r.stdout); n != c.cases {
+				t.Errorf("jk test passed %d cases, want %d", n, c.cases)
+			}
+			t.Logf("first test %v", r.wall)
+			r = e.jk(dir, "-O", "jsonl", "build")
+			if o := outcomeOf(t, r.stdout); r.code != 0 || o["noop"] == nil {
+				t.Errorf("second build: exit %d, outcome %v (%v)", r.code, o, stepStatuses(t, r.stdout))
+			}
+			src := filepath.Join(dir, c.file)
+			b, _ := os.ReadFile(src)
+			text := string(b)
+			i := strings.Index(text, "JavaUtil.shout(")
+			j := strings.Index(text[i:], "\n")
+			write(t, src, text[:i]+c.broken+text[i+j:])
+			r = e.jk(dir, "-O", "jsonl", "build")
+			if r.code != 1 {
+				t.Fatalf("compile error: want exit 1: %s", tail(r.stdout, 30))
+			}
+			located := false
+			for _, ev := range events(t, r.stdout) {
+				d, _ := ev["diagnostic"].(map[string]any)
+				loc, _ := d["location"].(map[string]any)
+				located = located || (ev["type"] == "diagnostic" && d["severity"] == "error" && loc != nil &&
+					strings.HasSuffix(fmt.Sprint(loc["file"]), filepath.Base(c.file)) && loc["line"] != nil)
+			}
+			if !located {
+				t.Errorf("no error located in %s: %q", filepath.Base(c.file), errorsOf(t, r.stdout))
+			}
+		})
+	}
+}
+
+// TestJavaFormatKotlin: jk format --check names a Kotlin file ktfmt would change and fails; jk
+// format rewrites it; --check then passes. The Java file beside it is formatted as before.
+func TestJavaFormatKotlin(t *testing.T) {
+	needsCentral(t, "google-java-format 1.34.1 and ktfmt are in none of this machine's stores")
+	e := langEnv(t)
+	dir := fixture(t, "langmixed")
+	src := filepath.Join(dir, "src/main/kotlin/com/example/Extra.kt")
+	write(t, src, "package com.example\n\nfun   twice( x :Int ):Int=x*2\n")
+	r := e.jk(dir, "-O", "jsonl", "format", "--check")
+	if r.code == 0 {
+		t.Fatalf("format --check passed an unformatted Kotlin file: %s", tail(r.stdout, 20))
+	}
+	named := false
+	for _, ev := range events(t, r.stdout) {
+		d, _ := ev["diagnostic"].(map[string]any)
+		loc, _ := d["location"].(map[string]any)
+		named = named || (loc != nil && strings.HasSuffix(fmt.Sprint(loc["file"]), "Extra.kt"))
+	}
+	if !named {
+		t.Errorf("format --check did not name Extra.kt:\n%s", tail(r.stdout, 20))
+	}
+	t.Logf("format --check %v: %q", r.wall, labelsOf(t, r.stdout))
+	r = e.jk(dir, "format")
+	if r.code != 0 {
+		t.Fatalf("jk format: %s", r)
+	}
+	b, _ := os.ReadFile(src)
+	if !strings.Contains(string(b), "fun twice(x: Int): Int = x * 2") {
+		t.Errorf("jk format left Extra.kt as:\n%s", b)
+	}
+	if r = e.jk(dir, "format", "--check"); r.code != 0 {
+		t.Errorf("format --check after jk format: %s", r)
+	}
+}
+
+// needsCentral skips a test whose tools are in no store this machine holds (so its seeded copy
+// lacks them too) unless the network is allowed (JK_E2E_NETWORK=1): offline, the pack refuses the
+// fetch, as it should, and the test would fail for the seed, not for the code. Before the offline
+// gate covered these tools they passed by reaching Maven Central.
+func needsCentral(t *testing.T, why string) {
+	t.Helper()
+	if os.Getenv("JK_E2E_NETWORK") != "1" {
+		t.Skip("needs Maven Central (JK_E2E_NETWORK=1): " + why)
+	}
+}

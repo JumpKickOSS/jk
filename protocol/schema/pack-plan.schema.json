@@ -1,0 +1,736 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://jumpkick.build/protocol/pack-plan.schema.json",
+  "title": "Pack contract: planning actions",
+  "description": "plan/actions (jkd → pack, request): the pack turns members and a request into actions. jkd joins every pack's actions into one DAG across languages, keys them, consults the cache, schedules, leases memory and runs them on workers or as plain processes. The pack never runs anything here.",
+  "$defs": {
+    "PlanParams": {
+      "type": "object",
+      "properties": {
+        "token": {
+          "type": "string"
+        },
+        "verb": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*$"
+        },
+        "members": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PlanMember"
+          },
+          "minItems": 1
+        },
+        "request": {
+          "$ref": "client-job.schema.json#/$defs/BuildRequest",
+          "description": "The job's build request; the pack reads the neutral fields it needs and its own section of packs."
+        },
+        "toolchains": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BoundToolchain"
+          }
+        },
+        "platform": {
+          "$ref": "common.schema.json#/$defs/Platform",
+          "description": "The host."
+        },
+        "upstream": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/UpstreamOutput"
+          },
+          "description": "Outputs of other packs' actions this pack's members depend on (a Go member's generated code used by a Java member)."
+        },
+        "env": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "The job's environment (the submitting client's), as far as the descriptor's planEnv asks for it."
+        }
+      },
+      "required": [
+        "verb",
+        "members",
+        "platform"
+      ],
+      "additionalProperties": false
+    },
+    "PlanMember": {
+      "type": "object",
+      "properties": {
+        "member": {
+          "$ref": "common.schema.json#/$defs/Member"
+        },
+        "dir": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "member",
+        "dir"
+      ],
+      "additionalProperties": false
+    },
+    "BoundToolchain": {
+      "type": "object",
+      "properties": {
+        "member": {
+          "$ref": "common.schema.json#/$defs/Member"
+        },
+        "toolchain": {
+          "$ref": "common.schema.json#/$defs/Toolchain"
+        },
+        "home": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "member",
+        "toolchain",
+        "home"
+      ],
+      "additionalProperties": false
+    },
+    "UpstreamOutput": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "minLength": 1
+        },
+        "output": {
+          "type": "string",
+          "minLength": 1
+        },
+        "member": {
+          "$ref": "common.schema.json#/$defs/Member"
+        },
+        "kind": {
+          "type": "string",
+          "description": "What the output is, in an open vocabulary both packs know (library, sources, headers)."
+        }
+      },
+      "required": [
+        "action",
+        "output",
+        "member"
+      ],
+      "additionalProperties": false
+    },
+    "PlanResult": {
+      "type": "object",
+      "properties": {
+        "actions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Action"
+          }
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/Diagnostic"
+          }
+        },
+        "reads": {
+          "$ref": "pack-describe.schema.json#/$defs/PlanReads",
+          "description": "What the answer read beyond its request (files, directory trees), for jkd's plan cache; or why it must not be reused."
+        },
+        "appliedTests": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "suites",
+              "allSuites",
+              "includeTags",
+              "excludeTags",
+              "containers",
+              "cases"
+            ]
+          },
+          "description": "The parts of request.tests the pack's plan honoured. jkd fails a job whose selection names a part a pack with test actions did not list, rather than run every test."
+        }
+      },
+      "additionalProperties": false
+    },
+    "Action": {
+      "description": "One unit of work with declared inputs and outputs. Its cache key is computed by jkd from: kind, toolchain token, target platform, the digests of its inputs with their roles (an action-output input marked interface uses that output's interface digest), and key material.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Unique within the plan; stable across plans of the same tree (the journal and the estimate learn by it)."
+        },
+        "member": {
+          "$ref": "common.schema.json#/$defs/Member"
+        },
+        "kind": {
+          "$ref": "common.schema.json#/$defs/StepKind"
+        },
+        "label": {
+          "type": "string"
+        },
+        "stage": {
+          "type": "string"
+        },
+        "inputs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Input"
+          }
+        },
+        "outputs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/OutputDecl"
+          }
+        },
+        "deps": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Actions that must finish first beyond those its inputs already name."
+        },
+        "toolchain": {
+          "$ref": "common.schema.json#/$defs/Toolchain"
+        },
+        "jobEnv": {
+          "type": "boolean",
+          "description": "Hand the worker execution the job's environment (worker/execute jobEnv) for the processes it starts. Not keyed: the pack keys what the execution reads and reports a run that read more as uncacheable."
+        },
+        "toolchainSoft": {
+          "type": "boolean",
+          "description": "Any install of the toolchain's kind the key material admits may build the action and take its hits (a compile the pack vouches for across patch releases). By default the key holds the exact identity, and on a worker with a toolchain of its own the worker's too."
+        },
+        "tools": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/Toolchain"
+          },
+          "description": "Further toolchains the action runs (node beside a JDK). Each is keyed by its exact identity, and each, the action's toolchain first, contributes its kind's activation to the action's processes."
+        },
+        "target": {
+          "$ref": "common.schema.json#/$defs/Platform",
+          "description": "The platform the outputs are for, when they are platform-specific; part of the key."
+        },
+        "key": {
+          "$ref": "#/$defs/KeyMaterial"
+        },
+        "run": {
+          "$ref": "#/$defs/Run"
+        },
+        "cacheable": {
+          "type": "boolean",
+          "description": "False for actions whose outputs must not be replayed (publish, run). Default true."
+        },
+        "cost": {
+          "$ref": "#/$defs/Cost"
+        },
+        "reports": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Report"
+          },
+          "description": "Report outputs collected after the action ends, success or failure (see Report)."
+        },
+        "tests": {
+          "$ref": "#/$defs/TestReporting"
+        },
+        "state": {
+          "type": "boolean",
+          "description": "A directory kept for this member and action across runs (an incremental compiler's analysis): never keyed, cached or restored, untouched by a cache hit; handed to the worker as stateDir and to an exec as ${state}. The action must build correctly from an empty one."
+        },
+        "program": {
+          "$ref": "#/$defs/Program",
+          "description": "Marks an action whose output is a program jk run can start (planned for the verb run)."
+        }
+      },
+      "required": [
+        "id",
+        "member",
+        "kind",
+        "key",
+        "run"
+      ],
+      "additionalProperties": false
+    },
+    "Program": {
+      "description": "How to start what an action built.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Tells a member's programs apart: what jk run -m <member>/<name> selects (a Go main package's directory, . for the member's own)."
+        },
+        "output": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The action's output holding the program."
+        },
+        "argv": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "description": "Starts it; ${output:<name>} and ${toolchain} expand. Default: the output alone."
+        }
+      },
+      "required": [
+        "name",
+        "output"
+      ],
+      "additionalProperties": false
+    },
+    "Input": {
+      "description": "One input, with its role in the action (source, classpath, processor, resource, config, …; open). Exactly one source: a path or glob in the member or the workspace, another action's output, a resolved package, an environment variable, or a literal digest.",
+      "type": "object",
+      "properties": {
+        "role": {
+          "type": "string",
+          "minLength": 1
+        },
+        "name": {
+          "type": "string",
+          "description": "A name the worker can find this input by."
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "description": "A file or directory, relative to base."
+        },
+        "glob": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Files (and symbolic links) matching, relative to base: path.Match segments, ** for any number of segments."
+        },
+        "base": {
+          "type": "string",
+          "enum": [
+            "member",
+            "workspace"
+          ],
+          "description": "What path or glob is relative to: the member (default) or the workspace root. A workspace input is keyed by its workspace-relative path (//pnpm-lock.yaml)."
+        },
+        "exclude": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "With glob: matches to drop, in the glob's syntax and base; a directory a pattern matches (or a pattern ending in /** names) is not walked. A glob never walks into a declared in-tree output."
+        },
+        "action": {
+          "type": "string",
+          "minLength": 1
+        },
+        "output": {
+          "type": "string",
+          "minLength": 1,
+          "description": "With action: which output."
+        },
+        "interface": {
+          "type": "boolean",
+          "description": "With action: depend on the output's interface digest only, so a change that keeps the interface does not invalidate this action."
+        },
+        "state": {
+          "type": "boolean",
+          "description": "With action and no output: that action's state directory, as an unkeyed hint (absent while it has none); the pack checks what it reads there against its keyed inputs."
+        },
+        "package": {
+          "$ref": "common.schema.json#/$defs/PackageRef"
+        },
+        "version": {
+          "type": "string",
+          "description": "With package."
+        },
+        "env": {
+          "type": "string",
+          "minLength": 1,
+          "description": "An environment variable whose value is an input."
+        },
+        "digest": {
+          "$ref": "common.schema.json#/$defs/Digest"
+        }
+      },
+      "required": [
+        "role"
+      ],
+      "oneOf": [
+        {
+          "required": [
+            "path"
+          ]
+        },
+        {
+          "required": [
+            "glob"
+          ]
+        },
+        {
+          "required": [
+            "action",
+            "output"
+          ]
+        },
+        {
+          "required": [
+            "action",
+            "state"
+          ],
+          "not": {
+            "required": [
+              "output"
+            ]
+          }
+        },
+        {
+          "required": [
+            "package",
+            "version"
+          ]
+        },
+        {
+          "required": [
+            "env"
+          ]
+        },
+        {
+          "required": [
+            "digest"
+          ],
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "path"
+                ]
+              },
+              {
+                "required": [
+                  "glob"
+                ]
+              },
+              {
+                "required": [
+                  "action"
+                ]
+              },
+              {
+                "required": [
+                  "package"
+                ]
+              },
+              {
+                "required": [
+                  "env"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "dependentRequired": {
+        "output": [
+          "action"
+        ],
+        "interface": [
+          "action"
+        ],
+        "version": [
+          "package"
+        ],
+        "exclude": [
+          "glob"
+        ]
+      },
+      "additionalProperties": false
+    },
+    "OutputDecl": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Relative to base."
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "file",
+            "dir"
+          ]
+        },
+        "base": {
+          "type": "string",
+          "enum": [
+            "out",
+            "member",
+            "workspace"
+          ],
+          "description": "What path is relative to: the member's output directory (out, the default), or, for a pack at intercept, delegate or observe depth, the member's directory or the workspace root (a tree the ecosystem insists on: node_modules, dist, obj). No two outputs of a plan are, or lie under, the same path."
+        },
+        "store": {
+          "type": "string",
+          "enum": [
+            "files",
+            "packed",
+            "digest"
+          ],
+          "description": "How the cache keeps it. files (default): a blob per file; a tree holding a symbolic link is stored packed. packed: the tree as one archive blob, links and executable bits kept. digest: only its digest; a hit needs it still on disk, and jkd never clears it before a run, so the tool updates it in place."
+        },
+        "optional": {
+          "type": "boolean"
+        },
+        "interface": {
+          "$ref": "#/$defs/InterfaceDecl"
+        }
+      },
+      "required": [
+        "name",
+        "path",
+        "kind"
+      ],
+      "additionalProperties": false,
+      "description": "One declared output. jkd clears it before the action runs (unless store is digest), restores it on a hit unless it is already current, and otherwise leaves it alone: an in-tree output is the action's to own, and no other action, glob or clean step touches it."
+    },
+    "InterfaceDecl": {
+      "description": "This output has an interface digest: dependents that ask for it are keyed on the interface, not the bytes (Java ABI, .NET reference assemblies; Go needs none). Either the output itself is the interface artefact (self), or another output of the same action is (output), or the worker reports the digest in its result (reported).",
+      "type": "object",
+      "properties": {
+        "from": {
+          "type": "string",
+          "enum": [
+            "self",
+            "output",
+            "reported"
+          ]
+        },
+        "output": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "from"
+      ],
+      "if": {
+        "properties": {
+          "from": {
+            "const": "output"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "output"
+        ]
+      },
+      "additionalProperties": false
+    },
+    "KeyMaterial": {
+      "description": "What besides inputs and toolchain decides the outputs: flags, options, the pack's own key version. Values are compared as given; digests stand for large values.",
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The pack's key scheme; bump it to invalidate every action of the pack."
+        },
+        "material": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/KeyItem"
+          }
+        }
+      },
+      "required": [
+        "version"
+      ],
+      "additionalProperties": false
+    },
+    "KeyItem": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "value": {
+          "type": "string"
+        },
+        "digest": {
+          "$ref": "common.schema.json#/$defs/Digest"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "oneOf": [
+        {
+          "required": [
+            "value"
+          ]
+        },
+        {
+          "required": [
+            "digest"
+          ]
+        }
+      ],
+      "additionalProperties": false
+    },
+    "Run": {
+      "description": "How to execute: on a worker of one of the pack's pools, with the pack's own spec, or as a plain process.",
+      "type": "object",
+      "properties": {
+        "worker": {
+          "type": "object",
+          "properties": {
+            "pool": {
+              "type": "string",
+              "minLength": 1
+            },
+            "spec": {
+              "type": "object"
+            }
+          },
+          "required": [
+            "pool",
+            "spec"
+          ],
+          "additionalProperties": false
+        },
+        "exec": {
+          "$ref": "#/$defs/Exec"
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "worker"
+          ]
+        },
+        {
+          "required": [
+            "exec"
+          ]
+        }
+      ],
+      "additionalProperties": false
+    },
+    "Exec": {
+      "type": "object",
+      "properties": {
+        "argv": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "description": "jkd substitutes ${toolchain} (the home of the action's toolchain), ${pack} (the pack's directory: the directory of its pack.json, or for a pack hosted inside jkd the directory holding jkd's executable, where its helpers ship), ${memoryBytes} and ${memoryMiB} (the process's lease), ${output:<name>} (the absolute path the output must be written to) and ${input:<name>} (the paths of the inputs with that name, else that role). An argument that is exactly ${input:<name>} becomes one argument per path; inside a longer argument the paths are joined with the OS path-list separator. Env values take the same substitutions; jkd also sets JK_MEMORY_BUDGET_BYTES."
+        },
+        "env": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "cwd": {
+          "type": "string",
+          "description": "Relative to the member; default the member."
+        },
+        "memoryBytes": {
+          "$ref": "common.schema.json#/$defs/Bytes"
+        },
+        "stdout": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+          "description": "The name of a declared file output the process's standard output is written to, line by line, instead of reaching the client."
+        },
+        "stderr": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+          "description": "The same for standard error. Naming the same output as stdout interleaves both streams into it in the order the lines arrive."
+        }
+      },
+      "required": [
+        "argv"
+      ],
+      "additionalProperties": false,
+      "description": "Run the action as a plain process. A stream written to a declared output (stdout, stderr) goes only to that file; the other streams reach the client as output lines."
+    },
+    "Cost": {
+      "type": "object",
+      "properties": {
+        "weight": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Progress units."
+        },
+        "memoryBytes": {
+          "$ref": "common.schema.json#/$defs/Bytes",
+          "description": "The lease to take when no history says better."
+        },
+        "threads": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "childBytes": {
+          "$ref": "common.schema.json#/$defs/Bytes",
+          "description": "With a worker run: what the processes the execution starts hold together, leased for the execution apart from the worker, which is sized from its pool alone."
+        }
+      },
+      "additionalProperties": false
+    },
+    "TestReporting": {
+      "description": "The action runs tests. neutral: its worker streams test-case/test-container events. native: its reports (Action.reports) carry the test results, translated by test/collect.",
+      "type": "object",
+      "properties": {
+        "results": {
+          "type": "string",
+          "enum": [
+            "neutral",
+            "native"
+          ]
+        }
+      },
+      "required": [
+        "results"
+      ],
+      "additionalProperties": false
+    },
+    "Report": {
+      "description": "A declared output holding a report. jkd reads it after the action ends, passed or failed, and again on a cache hit: format jk:jsonl itself (one worker-event payload per line without exec, live while an exec runs), jk:graph in the graph service (one exact graph fragment per line, paths relative to the member), any other through the pack's test/collect, grouped by format.",
+      "type": "object",
+      "properties": {
+        "output": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+          "description": "The declared output (a file or a directory of files)."
+        },
+        "format": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The report format, in the pack's spelling (junit-xml, go-test-json, go-vet-json)."
+        }
+      },
+      "required": [
+        "output",
+        "format"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

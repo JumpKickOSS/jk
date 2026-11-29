@@ -1,0 +1,7 @@
+/bin/
+/target/
+*.test
+*.out
+/jk
+/jkd
+/jk-gocacheprog

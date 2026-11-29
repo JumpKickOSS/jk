@@ -1,0 +1,7 @@
+# What a release archive carries of the Java pack (internal/release/dist): the descriptor, the
+# describe answer, the agent texts, the host's jars and the plugin bundles assemble.sh lays down,
+# and the notices jk-pack-notices writes from them. The pack's Go command is built per platform
+# into bin/. A glob that matches nothing fails the release build: run assemble.sh first.
+files = ["pack.json", "describe.json", "agents/**", "lib/*.jar", "plugins/**"]
+notices = "THIRD_PARTY_NOTICES.md"
+go-commands = ["./cmd/jk-manifest-rewrite"]

@@ -1,0 +1,15 @@
+# LF in the object store and the working tree, on every OS (Git for Windows defaults to
+# core.autocrlf=true, which would break the shell scripts and the golden files).
+* text=auto eol=lf
+
+*.ps1 text eol=lf
+# Batch files are committed with CRLF and never converted: cmd.exe needs CRLF, and jk embeds
+# cmd/jk/wrapper/jk.bat, whose bytes must not depend on a checkout's settings (a release build
+# is reproducible from its commit).
+*.bat -text
+*.cmd -text
+
+*.jar binary
+*.png binary
+*.webp binary
+*.woff2 binary

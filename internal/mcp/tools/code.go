@@ -1,0 +1,968 @@
+package tools
+
+import (
+	"bufio"
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+
+	"jumpkick.build/jk/internal/graph"
+	"jumpkick.build/jk/internal/graph/query"
+	"jumpkick.build/jk/internal/graphask"
+	"jumpkick.build/jk/internal/mcp"
+)
+
+// Graph answer budgets, in tokens.
+const (
+	defaultTokenBudget = query.DefaultBudget
+	minTokenBudget     = 100
+	// maxTokenBudget is the most an agent may ask for: one answer past it
+	// would fill much of its context. A larger ask is clamped, and the answer
+	// is cut there and says how to narrow.
+	maxTokenBudget = 32_000
+	defaultMaxHops = 8
+)
+
+func tokenBudget(c *mcp.Call) int {
+	return c.Count("token_budget", defaultTokenBudget, minTokenBudget, maxTokenBudget)
+}
+
+func required(c *mcp.Call, key string) (string, error) {
+	v := strings.TrimSpace(c.Str(key))
+	if v == "" {
+		return "", mcp.InvalidParams("requires arguments.%s", key)
+	}
+	return v, nil
+}
+
+// view is the checkout's graph, or the answer that says why there is none.
+func (s *Set) view(ctx context.Context, c *mcp.Call) (GraphView, *mcp.Result, error) {
+	dir, err := c.RequiredDir()
+	if err != nil {
+		return GraphView{}, nil, err
+	}
+	if s.b.Graphs == nil {
+		r := mcp.ErrorText(unavailable("the code graph") + "\n")
+		return GraphView{}, &r, nil
+	}
+	v, err := s.b.Graphs.Graph(graphask.With(ctx, askOf(c)), dir)
+	if err != nil {
+		var inv *InvalidError
+		if errors.As(err, &inv) {
+			return GraphView{}, nil, mcp.InvalidParams("%s", inv.Msg)
+		}
+		r := mcp.ErrorText("graph unavailable: " + err.Error() + "\n")
+		return GraphView{}, &r, nil
+	}
+	if v.Graph == nil {
+		r := mcp.ErrorText("graph unavailable\n")
+		return GraphView{}, &r, nil
+	}
+	return v, nil, nil
+}
+
+// freshDescription is the graph tools' fresh argument.
+const freshDescription = "false: skip compiling stale edits."
+
+// askOf is what a graph tool's call asks of its facts (graphask): fresh=false answers from them
+// as they are; the address, name or path it names is its scope.
+func askOf(c *mcp.Call) graphask.Ask {
+	a := graphask.Ask{Off: !c.FlagOr("fresh", true)}
+	addr := strings.TrimSpace(c.Str("address"))
+	if addr == "" {
+		addr = strings.TrimSpace(c.Str("name"))
+	}
+	if p, ok := strings.CutPrefix(addr, "file:"); ok {
+		a.Files = []string{lineSuffix.ReplaceAllString(p, "")}
+	} else if p, _, _ := strings.Cut(addr, "#"); strings.Contains(p, "/") && path.Ext(p) != "" {
+		a.Files = []string{p}
+	} else if n := graphask.Name(addr); n != "" && !strings.Contains(addr, ",") {
+		a.Names = []string{n}
+	}
+	return a
+}
+
+// withNote is text with the view's note after it; with c, the note says the tier of an answer
+// over that coverage.
+func withNote(text string, v GraphView, c *graph.Coverage) mcp.Result {
+	note := v.Note
+	if c != nil && v.For != nil {
+		note = v.For(*c)
+	}
+	if note != "" {
+		text += "\n\n[i] " + note
+	}
+	return mcp.Text(text)
+}
+
+// --- usages ---
+
+const usagesDescription = "Who calls Type.method or uses a field, type or anchor, at file:line, and if that is complete. transitive=true: all that reach it. Call it before any search."
+
+const addressDescription = "Type.method, Type.field, Type, a symbol id, file:<path> (the anchors it names), or an anchor, whose answer adds the uses no compiler checks (scripts, SQL, YAML, front end): route:GET /x/{}, table:t, column:t.c, env:NAME, config:key; route:* lists a kind's."
+
+func (s *Set) usagesTool() mcp.Tool {
+	spec := mcp.Spec{Name: "usages", Description: usagesDescription, ReadOnly: true,
+		Input: mcp.ObjectOf([]mcp.Prop{
+			mcp.P("address", mcp.String(addressDescription)),
+			mcp.P("transitive", mcp.Boolean()),
+			mcp.P("max_hops", mcp.Integer()),
+			mcp.P("token_budget", mcp.Integer()),
+			mcp.P("fresh", mcp.Boolean(freshDescription)),
+			mcp.P("dir", mcp.String()),
+		}, "address")}
+	return &tool{spec, func(ctx context.Context, c *mcp.Call) (mcp.Result, error) {
+		address, err := required(c, "address")
+		if err != nil {
+			return mcp.Result{}, err
+		}
+		v, stop, err := s.view(ctx, c)
+		if stop != nil || err != nil {
+			return deref(stop), err
+		}
+		text, cov := usagesText(v.Graph, address, c.Flag("transitive"), c.Count("max_hops", defaultMaxHops, 1, 50), tokenBudget(c))
+		if p, ok := strings.CutPrefix(address, "file:"); ok && v.Stale != nil {
+			if lead := v.Stale(lineSuffix.ReplaceAllString(p, "")); lead != "" {
+				text = withNewline(lead) + text
+			}
+		}
+		return withNote(text, v, cov), nil
+	}}
+}
+
+// lineSuffix is a trailing ":<line>" on a file address.
+var lineSuffix = regexp.MustCompile(`:\d+$`)
+
+// usagesText answers usages for address: a file's anchors, a kind's anchors,
+// everything that reaches it, or its uses; with the coverage it rests on (nil for a kind's
+// anchors).
+func usagesText(g *graph.Graph, address string, transitive bool, maxHops, budget int) (string, *graph.Coverage) {
+	if p, ok := strings.CutPrefix(address, "file:"); ok {
+		r := query.FileAnchors(g, lineSuffix.ReplaceAllString(p, ""))
+		return r.Text(budget), &r.Coverage
+	}
+	if kind, glob, ok := strings.Cut(address, ":"); ok && graph.AnchorKinds[kind] && strings.ContainsAny(glob, "*?") {
+		return anchorsOfKind(g, kind, glob, budget), nil
+	}
+	if id, ok := graph.ParseAnchor(address); ok && g.Has(id) {
+		address = id
+	}
+	if transitive {
+		// A method's transitive usages are its callers, and theirs (the old engine's answer);
+		// anything else's are everything that depends on it.
+		r := query.Impact(g, maxHops, address)
+		if nodes, _ := query.Resolve(g, address); len(nodes) > 0 && !slices.ContainsFunc(nodes, func(n graph.Node) bool {
+			return n.Kind != graph.KindMethod && n.Kind != graph.KindConstructor
+		}) {
+			r = query.Callers(g, maxHops, address)
+		}
+		return r.Text(budget), &r.Coverage
+	}
+	r := query.Usages(g, address)
+	return r.Text(budget), &r.Coverage
+}
+
+// anchorsOfKind lists the anchors of kind whose key matches glob, with
+// their counts and first definition.
+func anchorsOfKind(g *graph.Graph, kind, glob string, budget int) string {
+	re := globRE(strings.TrimSpace(glob))
+	type row struct {
+		id, line string
+	}
+	var rows []row
+	var t graph.Tally
+	g.IDPrefix(kind+":", func(n graph.Node) bool {
+		key := strings.TrimPrefix(n.ID, kind+":")
+		if !re.MatchString(key) && !re.MatchString(n.Name) {
+			return true
+		}
+		defs, uses, first := 0, 0, ""
+		for _, e := range g.Incoming(n.ID) {
+			t.Add(e.Grade)
+			if e.Rel == graph.RelDefines {
+				if defs == 0 && e.File != "" {
+					first = "  " + e.File + ":" + strconv.Itoa(e.Span.Line())
+				}
+				defs++
+			} else if e.Rel != graph.RelDrops {
+				uses++
+			}
+		}
+		rows = append(rows, row{n.ID, fmt.Sprintf("%s  %s, %s%s", n.ID, plural(defs, "definition"), plural(uses, "use"), first)})
+		return true
+	})
+	lines := []string{fmt.Sprintf("%s matching %s.", plural(len(rows), kind+" anchor"), glob)}
+	if len(rows) == 0 {
+		return lines[0]
+	}
+	if !t.Grounded() {
+		lines = append(lines, "Some counts include uses matched by name (inferred); usages(address=<anchor>) grades each.")
+	}
+	for _, r := range rows {
+		lines = append(lines, "  "+r.line)
+	}
+	return graph.CutLines(lines, budget, "Narrow the glob.")
+}
+
+func plural(n int, noun string) string {
+	if n == 1 {
+		return "1 " + noun
+	}
+	return strconv.Itoa(n) + " " + noun + "s"
+}
+
+// globRE is a whole-text glob of '*' and '?', case ignored.
+func globRE(glob string) *regexp.Regexp {
+	var b strings.Builder
+	b.WriteString("(?i)^")
+	for _, r := range glob {
+		switch r {
+		case '*':
+			b.WriteString(".*")
+		case '?':
+			b.WriteString(".")
+		default:
+			b.WriteString(regexp.QuoteMeta(string(r)))
+		}
+	}
+	b.WriteString("$")
+	return regexp.MustCompile(b.String())
+}
+
+func deref(r *mcp.Result) mcp.Result {
+	if r == nil {
+		return mcp.Result{}
+	}
+	return *r
+}
+
+// --- find ---
+
+func (s *Set) findTool() mcp.Tool {
+	spec := mcp.Spec{Name: "find", ReadOnly: true,
+		Description: "Declarations by kind, visibility, extends, implements, annotated, name glob; each a comma list.",
+		Input: mcp.ObjectOf([]mcp.Prop{
+			mcp.P("name", mcp.String()),
+			mcp.P("kind", mcp.String()),
+			mcp.P("visibility", mcp.String()),
+			mcp.P("extends", mcp.String()),
+			mcp.P("implements", mcp.String()),
+			mcp.P("annotated", mcp.String()),
+			mcp.P("token_budget", mcp.Integer()),
+			mcp.P("fresh", mcp.Boolean(freshDescription)),
+			mcp.P("dir", mcp.String()),
+		})}
+	return &tool{spec, func(ctx context.Context, c *mcp.Call) (mcp.Result, error) {
+		v, stop, err := s.view(ctx, c)
+		if stop != nil || err != nil {
+			return deref(stop), err
+		}
+		g := v.Graph
+		names := c.List("name")
+		if len(names) == 0 {
+			names = []string{"*"}
+		}
+		kinds, vis := c.List("kind"), c.List("visibility")
+		ext, impl := supertypeSet(g, c.List("extends")), supertypeSet(g, c.List("implements"))
+		var ann map[string]bool
+		if as := c.List("annotated"); len(as) > 0 {
+			for i, a := range as {
+				as[i] = strings.TrimPrefix(a, "@")
+			}
+			ann = supertypeSet(g, as)
+		}
+		// A filter on supertypes or annotations narrows the declarations to the targets' incoming
+		// edges: no scan of every node (jk's tree: 340,000) for "find implements=X".
+		var among []graph.Node
+		switch {
+		case impl != nil:
+			among = query.Referrers(g, impl, graph.RelImplements)
+		case ext != nil:
+			among = query.Referrers(g, ext, graph.RelInherits)
+		case ann != nil:
+			among = query.Referrers(g, ann, graph.RelReference, graph.RelRead, graph.RelTypeRef)
+		}
+		var merged query.FindResult
+		seen := map[string]bool{}
+		for i, n := range names {
+			var r query.FindResult
+			if impl != nil || ext != nil || ann != nil {
+				r = query.FindAmong(g, n, among)
+			} else {
+				r = query.Find(g, n)
+			}
+			if i == 0 {
+				merged = r
+				merged.Decls, merged.Anchors = nil, nil
+			}
+			for _, a := range r.Anchors {
+				if len(kinds)+len(vis)+len(ext)+len(impl)+len(ann) == 0 && !seen[a.ID] {
+					seen[a.ID] = true
+					merged.Anchors = append(merged.Anchors, a)
+				}
+			}
+			for _, d := range r.Decls {
+				if seen[d.ID] || !keepDecl(g, d, kinds, vis, ext, impl) || ann != nil && !query.Annotated(g, d.ID, ann) {
+					continue
+				}
+				seen[d.ID] = true
+				merged.Decls = append(merged.Decls, d)
+			}
+			for gr := range r.Tally {
+				merged.Tally[gr] = max(merged.Tally[gr], r.Tally[gr])
+			}
+		}
+		merged.Pattern = strings.Join(names, ",")
+		slices.SortFunc(merged.Decls, func(a, b graph.Node) int {
+			return cmp.Or(strings.Compare(a.File, b.File), cmp.Compare(a.Span.Line(), b.Span.Line()), strings.Compare(a.ID, b.ID))
+		})
+		return withNote(merged.Text(tokenBudget(c)), v, &merged.Coverage), nil
+	}}
+}
+
+// supertypeSet is the ids the names resolve to; nil when none are given.
+func supertypeSet(g *graph.Graph, names []string) map[string]bool {
+	if len(names) == 0 {
+		return nil
+	}
+	out := map[string]bool{}
+	for _, n := range names {
+		nodes, _ := query.Resolve(g, n)
+		for _, x := range nodes {
+			out[x.ID] = true
+		}
+		out["name:"+strings.ToLower(n)] = true
+	}
+	return out
+}
+
+func keepDecl(g *graph.Graph, d graph.Node, kinds, vis []string, ext, impl map[string]bool) bool {
+	if len(kinds) > 0 && !slices.ContainsFunc(kinds, func(k string) bool {
+		return strings.EqualFold(k, string(d.Kind)) || strings.EqualFold(k, d.Subkind)
+	}) {
+		return false
+	}
+	if len(vis) > 0 && !slices.ContainsFunc(vis, func(v string) bool { return strings.EqualFold(v, d.Visibility) }) {
+		return false
+	}
+	match := func(set map[string]bool, rel string) bool {
+		for _, e := range g.Outgoing(d.ID, rel) {
+			if set[e.To] {
+				return true
+			}
+			if n, ok := g.Node(e.To); ok && set["name:"+strings.ToLower(n.Name)] {
+				return true
+			}
+		}
+		return false
+	}
+	if ext != nil && !match(ext, graph.RelInherits) {
+		return false
+	}
+	if impl != nil && !match(impl, graph.RelImplements) {
+		return false
+	}
+	return true
+}
+
+// --- read ---
+
+// readMaxLines bounds the source one content view reads per symbol.
+const readMaxLines = 400
+
+var lineRange = regexp.MustCompile(`#line=(\d+)(?:,(\d+))?$`)
+
+func (s *Set) readTool() mcp.Tool {
+	spec := mcp.Spec{Name: "read", ReadOnly: true,
+		Description: "A symbol's source instead of whole files: Type, Type.member, Type.*, a path; #line=N,M. The budget picks content, structure or headline.",
+		Input: mcp.ObjectOf([]mcp.Prop{
+			mcp.P("address", mcp.String()),
+			mcp.P("view", mcp.OneOf("content", "structure", "headline")),
+			mcp.P("token_budget", mcp.Integer()),
+			mcp.P("fresh", mcp.Boolean(freshDescription)),
+			mcp.P("dir", mcp.String()),
+		}, "address")}
+	return &tool{spec, func(ctx context.Context, c *mcp.Call) (mcp.Result, error) {
+		address, err := required(c, "address")
+		if err != nil {
+			return mcp.Result{}, err
+		}
+		view := c.Str("view")
+		if view != "" && view != "content" && view != "structure" && view != "headline" {
+			return mcp.Result{}, mcp.InvalidParams("view is content, structure or headline")
+		}
+		v, stop, err := s.view(ctx, c)
+		if stop != nil || err != nil {
+			return deref(stop), err
+		}
+		text := readText(v, address, view, tokenBudget(c))
+		if line := shaLine("sha", v.Root, readFiles(v, address)); line != "" && !strings.HasPrefix(text, "No node matching") {
+			text += "\n" + line
+		}
+		return withNote(text, v, nil), nil
+	}}
+}
+
+// readFiles is the files a read of address shows, for the sha line its answer ends with.
+func readFiles(v GraphView, address string) []string {
+	if m := lineRange.FindStringSubmatch(address); m != nil {
+		address = strings.TrimSuffix(address, m[0])
+	}
+	if file := strings.TrimPrefix(address, "file:"); v.Graph.Has(graph.FileID(file)) {
+		return []string{file}
+	}
+	nodes, _ := query.Resolve(v.Graph, strings.TrimSuffix(address, ".*"))
+	var out []string
+	for _, n := range nodes {
+		if n.File != "" && !slices.Contains(out, n.File) {
+			out = append(out, n.File)
+		}
+	}
+	return out
+}
+
+// readText answers read: a file's lines or outline, a type's members, or
+// each named symbol's source, in the richest view the budget fits.
+func readText(v GraphView, address, view string, budget int) string {
+	g := v.Graph
+	from, to := 0, 0
+	if m := lineRange.FindStringSubmatch(address); m != nil {
+		address = strings.TrimSuffix(address, m[0])
+		from, _ = strconv.Atoi(m[1])
+		to = from
+		if m[2] != "" {
+			to, _ = strconv.Atoi(m[2])
+		}
+	}
+	file := strings.TrimPrefix(address, "file:")
+	if g.Has(graph.FileID(file)) {
+		if from > 0 {
+			lines, err := sourceLines(v.Root, file, from, to)
+			if err != nil {
+				return err.Error()
+			}
+			return graph.CutLines(append([]string{fmt.Sprintf("%s:%d-%d", file, from, to)}, lines...), budget, "Ask for fewer lines.")
+		}
+		out := query.FileOutline(g, file)
+		if view == "content" {
+			lines, err := sourceLines(v.Root, file, 1, 0)
+			if err == nil {
+				return graph.CutLines(append([]string{file}, lines...), budget, "Ask for one declaration, or #line=N,M.")
+			}
+		}
+		return out.Text(budget)
+	}
+	if owner, ok := strings.CutSuffix(address, ".*"); ok {
+		nodes, closest := query.Resolve(g, owner)
+		if len(nodes) == 0 {
+			return notFound(owner, closest)
+		}
+		var lines []string
+		for _, n := range nodes {
+			lines = append(lines, headline(n))
+			for _, m := range bySource(g.Members(n.ID)) {
+				if m.Declared() {
+					lines = append(lines, "  "+headline(m))
+				}
+			}
+		}
+		return graph.CutLines(lines, budget, "Ask for one member.")
+	}
+	nodes, closest := query.Resolve(g, address)
+	if len(nodes) == 0 {
+		return notFound(address, closest)
+	}
+	views := []string{"content", "structure", "headline"}
+	if view != "" {
+		views = []string{view}
+	}
+	var text string
+	for _, vw := range views {
+		var parts []string
+		for _, n := range nodes {
+			parts = append(parts, renderNode(v, n, vw))
+		}
+		text = strings.Join(parts, "\n\n")
+		if len(text) <= graph.BudgetBytes(budget) {
+			return text
+		}
+	}
+	return graph.CutLines(strings.Split(text, "\n"), budget, "Raise the budget, or ask for one member.")
+}
+
+func notFound(q string, closest []graph.Node) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "No node matching '%s' found.", q)
+	if len(closest) > 0 {
+		b.WriteString("\nClosest names:")
+		for _, n := range closest {
+			fmt.Fprintf(&b, "\n  %s  %s:%d", n.Label(), n.File, n.Span.Line())
+		}
+	}
+	return b.String()
+}
+
+// headline is a declaration's signature (or kind and name) and where it is.
+func headline(n graph.Node) string {
+	head := n.Signature
+	if head == "" {
+		kind := string(n.Kind)
+		if n.Subkind != "" {
+			kind = n.Subkind
+		}
+		head = strings.TrimSpace(n.Visibility + " " + kind + " " + n.Label())
+	}
+	if n.File == "" {
+		return head
+	}
+	return fmt.Sprintf("%s  %s:%d", head, n.File, n.Span.Line())
+}
+
+func renderNode(v GraphView, n graph.Node, view string) string {
+	switch view {
+	case "headline":
+		return headline(n)
+	case "structure":
+		return strings.Join(structure(v.Graph, n), "\n")
+	}
+	from, to := extent(v.Graph, n)
+	if n.File == "" || from == 0 {
+		return headline(n)
+	}
+	lines, err := sourceLines(v.Root, n.File, from, to)
+	if err != nil {
+		return headline(n) + "\n" + err.Error()
+	}
+	return strings.Join(append([]string{fmt.Sprintf("%s  %s:%d-%d", n.Label(), n.File, from, from+len(lines)-1)}, lines...), "\n")
+}
+
+// structure is a declaration's outline as the old engine's structure view gives it: every
+// declaration inside it, nested, in source order, each at its line number; the outer one with its
+// file and range. Locals are left out, and so are members the compiler made (a record's
+// accessors, a default constructor: declared at their owner's name).
+func structure(g *graph.Graph, n graph.Node) []string {
+	type row struct {
+		n     graph.Node
+		depth int
+	}
+	var rows []row
+	seen := map[string]bool{}
+	var walk func(m graph.Node, depth int)
+	walk = func(m graph.Node, depth int) {
+		if seen[m.ID] || depth > 64 {
+			return
+		}
+		seen[m.ID] = true
+		rows = append(rows, row{m, depth})
+		kids := slices.DeleteFunc(g.Members(m.ID), func(k graph.Node) bool {
+			return !k.Declared() || query.IsLocal(k.ID) || k.File == m.File && k.Span == m.Span
+		})
+		for _, k := range bySource(kids) {
+			walk(k, depth+1)
+		}
+	}
+	walk(n, 0)
+	width := 1
+	for _, r := range rows {
+		width = max(width, len(strconv.Itoa(r.n.Span.Line())))
+	}
+	lines := make([]string, 0, len(rows))
+	for _, r := range rows {
+		m := r.n
+		head := m.Signature
+		if head == "" {
+			kind := string(m.Kind)
+			if m.Subkind != "" {
+				kind = m.Subkind
+			}
+			head = strings.TrimSpace(m.Visibility + " " + kind + " " + m.Name)
+		}
+		line := fmt.Sprintf("%*d| %s%s", width, m.Span.Line(), strings.Repeat("  ", r.depth), head)
+		if r.depth == 0 && m.File != "" {
+			from, to := extent(g, m)
+			line += fmt.Sprintf("  %s:%d-%d", m.File, from, to)
+		}
+		lines = append(lines, line)
+	}
+	return lines
+}
+
+// bySource sorts declarations in source order (file, then position), in place.
+func bySource(ns []graph.Node) []graph.Node {
+	slices.SortFunc(ns, func(a, b graph.Node) int {
+		return cmp.Or(strings.Compare(a.File, b.File), cmp.Compare(a.Span.Line(), b.Span.Line()),
+			cmp.Compare(a.Span.Start.Col, b.Span.Start.Col), strings.Compare(a.ID, b.ID))
+	})
+	return ns
+}
+
+// extent is the lines a declaration spans: its extent when the extractor
+// gave one, else to the line before the next declaration in its file that is
+// not inside it.
+func extent(g *graph.Graph, n graph.Node) (int, int) {
+	from := n.Span.Line()
+	if n.Extent.Known() {
+		if l := n.Extent.Line(); l > 0 && (from == 0 || l < from) {
+			from = l
+		}
+		return from, max(n.Extent.End.Line, from)
+	}
+	to := from + readMaxLines - 1
+	for _, d := range g.FileDecls(n.File) {
+		if l := d.Span.Line(); l > from && d.Parent != n.ID && !isInside(g, d, n.ID) {
+			to = min(to, l-1)
+			break
+		}
+	}
+	return from, to
+}
+
+func isInside(g *graph.Graph, d graph.Node, owner string) bool {
+	for i := 0; d.Parent != "" && i < 64; i++ {
+		if d.Parent == owner {
+			return true
+		}
+		p, ok := g.Node(d.Parent)
+		if !ok {
+			return false
+		}
+		d = p
+	}
+	return false
+}
+
+// sourceLines is lines from..to (to 0: the end) of the file at the
+// workspace-relative path, numbered "N| text", at most readMaxLines.
+func sourceLines(root, rel string, from, to int) ([]string, error) {
+	if root == "" {
+		return nil, errors.New("the graph names no workspace root to read sources from")
+	}
+	clean := filepath.Clean(filepath.FromSlash(rel))
+	if filepath.IsAbs(clean) || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
+		return nil, fmt.Errorf("%s is outside the workspace", rel)
+	}
+	f, err := os.Open(filepath.Join(root, clean))
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	if to == 0 {
+		to = from + readMaxLines - 1
+	}
+	to = min(to, from+readMaxLines-1)
+	width := len(strconv.Itoa(to))
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 64<<10), 4<<20)
+	var out []string
+	for i := 1; sc.Scan() && i <= to; i++ {
+		if i >= from {
+			out = append(out, fmt.Sprintf("%*d| %s", width, i, sc.Text()))
+		}
+	}
+	return out, sc.Err()
+}
+
+// --- query ---
+
+// identifier is a word of a question that may name a symbol: letters,
+// digits, '_', '.', '#', at least three long, with a letter.
+var identifier = regexp.MustCompile(`[A-Za-z_][A-Za-z0-9_]*(?:[.#][A-Za-z_][A-Za-z0-9_]*)*(?:\(\))?`)
+
+// stopWords are question words never taken for a symbol.
+var stopWords = map[string]bool{"the": true, "and": true, "who": true, "what": true, "where": true, "which": true,
+	"how": true, "does": true, "are": true, "for": true, "with": true, "from": true, "into": true, "that": true,
+	"this": true, "when": true, "why": true, "calls": true, "call": true, "uses": true, "use": true, "used": true,
+	"all": true, "any": true, "its": true, "they": true, "them": true, "not": true, "can": true, "is": true}
+
+func (s *Set) queryTool() mcp.Tool {
+	spec := mcp.Spec{Name: "query", ReadOnly: true,
+		Description: "Answer a question about the code in a token budget: the symbols it names and how they connect, each at file:line, instead of grep and reads.",
+		Input: mcp.ObjectOf([]mcp.Prop{
+			mcp.P("question", mcp.String()),
+			mcp.P("token_budget", mcp.Integer()),
+			mcp.P("fresh", mcp.Boolean(freshDescription)),
+			mcp.P("dir", mcp.String()),
+		}, "question")}
+	return &tool{spec, func(ctx context.Context, c *mcp.Call) (mcp.Result, error) {
+		question, err := required(c, "question")
+		if err != nil {
+			return mcp.Result{}, err
+		}
+		v, stop, err := s.view(ctx, c)
+		if stop != nil || err != nil {
+			return deref(stop), err
+		}
+		text, cov := queryText(v.Graph, question, tokenBudget(c))
+		return withNote(text, v, cov), nil
+	}}
+}
+
+// queryText is the symbols a question names (seeds) and the symbols they
+// connect to, then the connections, nearest the question first.
+func queryText(g *graph.Graph, question string, budget int) (string, *graph.Coverage) {
+	var seeds []graph.Node
+	seen := map[string]bool{}
+	for _, w := range identifier.FindAllString(question, -1) {
+		if len(w) < 3 || stopWords[strings.ToLower(w)] {
+			continue
+		}
+		nodes, _ := query.Resolve(g, w)
+		if len(nodes) > 8 {
+			nodes = nodes[:8]
+		}
+		for _, n := range nodes {
+			if !seen[n.ID] {
+				seen[n.ID] = true
+				seeds = append(seeds, n)
+			}
+		}
+	}
+	if len(seeds) == 0 {
+		return "No symbol in the question matches a declaration. Name a type or member (Type.member), or use find(name=<glob>).", nil
+	}
+	var t graph.Tally
+	nodeLines := []string{}
+	for _, n := range seeds {
+		nodeLines = append(nodeLines, headline(n))
+	}
+	var edgeLines []string
+	var neighbours []graph.Node
+	addEdge := func(e graph.Edge, from, to graph.Node) {
+		t.Add(e.Grade)
+		line := fmt.Sprintf("%s -%s-> %s", from.Label(), e.Rel, to.Label())
+		if e.File != "" {
+			line += fmt.Sprintf("  %s:%d", e.File, e.Span.Line())
+		}
+		if e.Grade.Marked() {
+			line += " (" + e.Grade.String() + ")"
+		}
+		edgeLines = append(edgeLines, line)
+	}
+	for _, n := range seeds {
+		for _, e := range g.Outgoing(n.ID) {
+			if e.Rel == graph.RelContains {
+				continue
+			}
+			to, ok := g.Node(e.To)
+			if !ok {
+				continue
+			}
+			addEdge(e, n, to)
+			if !seen[to.ID] && to.Declared() {
+				seen[to.ID] = true
+				neighbours = append(neighbours, to)
+			}
+		}
+		for _, e := range g.Incoming(n.ID) {
+			if e.Rel == graph.RelContains {
+				continue
+			}
+			from, ok := g.Node(e.From)
+			if !ok {
+				continue
+			}
+			addEdge(e, from, n)
+			if !seen[from.ID] && from.Declared() {
+				seen[from.ID] = true
+				neighbours = append(neighbours, from)
+			}
+		}
+	}
+	for _, n := range neighbours {
+		nodeLines = append(nodeLines, headline(n))
+	}
+	head := fmt.Sprintf("%s the question names, %s they connect to, %s.", plural(len(seeds), "symbol"),
+		plural(len(neighbours), "symbol"), plural(len(edgeLines), "connection"))
+	cov, complete := query.CodeCoverage(g, t, "connect to them")
+	head += " " + complete
+	nodeLines = append([]string{head}, nodeLines...)
+	return graph.CutAnswer(nodeLines, edgeLines, len(seeds)+1, budget), &cov
+}
+
+// --- refactoring ---
+
+func (s *Set) refactorTool(spec mcp.Spec, op string, fields func(c *mcp.Call) (RefactorRequest, error)) mcp.Tool {
+	return &tool{spec, func(ctx context.Context, c *mcp.Call) (mcp.Result, error) {
+		req, err := fields(c)
+		if err != nil {
+			return mcp.Result{}, err
+		}
+		dir, err := c.RequiredDir()
+		if err != nil {
+			return mcp.Result{}, err
+		}
+		req.Op, req.Dir, req.Session, req.Goal = op, dir, c.Label(), c.Str(goalArg)
+		if c.Has("base_sha") {
+			if s.b.Graphs == nil {
+				return mcp.Result{}, mcp.InvalidParams("base_sha needs the code graph, which this jk daemon lacks")
+			}
+			v, err := s.b.Graphs.Graph(ctx, dir)
+			if err != nil {
+				return failed(err)
+			}
+			refused, err := s.checkBaseSHA(c, v, req.Address)
+			if err != nil {
+				return mcp.Result{}, err
+			}
+			if refused != "" {
+				return mcp.ErrorText(refused), nil
+			}
+		}
+		if s.refac.Available(op) {
+			res, err := s.refac.Refactor(ctx, req)
+			if err == nil {
+				text := withNewline(res.Text)
+				if line := shaLine("new_sha", res.Root, res.Files); line != "" && !res.IsError {
+					text += line + "\n"
+				}
+				return mcp.Result{Text: text, IsError: res.IsError}, nil
+			}
+			if !errors.Is(err, ErrRefactorUnavailable) {
+				return failed(err)
+			}
+		}
+		return s.notAvailable(ctx, c, spec.Name, req), nil
+	}}
+}
+
+// notAvailable answers a refactoring this daemon cannot make yet: nothing
+// was edited, and, where the graph knows them, the uses to edit by hand, so
+// the answer still saves the agent its search.
+func (s *Set) notAvailable(ctx context.Context, c *mcp.Call, name string, req RefactorRequest) mcp.Result {
+	text := name + " is not available yet in this jk: nothing was edited."
+	if name == "extract_interface" || s.b.Graphs == nil {
+		return mcp.ErrorText(text + " Make the edit by hand.\n")
+	}
+	v, err := s.b.Graphs.Graph(ctx, req.Dir)
+	if err != nil || v.Graph == nil {
+		return mcp.ErrorText(text + " Make the edit by hand.\n")
+	}
+	uses, _ := usagesText(v.Graph, req.Address, false, defaultMaxHops, defaultTokenBudget)
+	return mcp.ErrorText(text + " Edit these by hand:\n\n" + uses + "\n")
+}
+
+const renameDescription = "Rename Type.method, a property (Type.field+get/set), Type or a.pkg to `to` (qualified: moves it); edits, proves, tests: done unless it says otherwise."
+
+func (s *Set) renameTool() mcp.Tool {
+	spec := mcp.Spec{Name: "rename", Description: renameDescription,
+		Input: withGoal([]mcp.Prop{
+			mcp.P("address", mcp.String()),
+			mcp.P("to", mcp.String()),
+			mcp.P("also", mcp.String("Apply uses it listed but did not edit: c1,c3 / c2-c5 / declared / inferred / all; a judgment one (SQL column, message key) only by its id.")),
+			mcp.P("check", mcp.Boolean()),
+			mcp.P("base_sha", mcp.String()),
+			mcp.P("dir", mcp.String()),
+		}, "address", "to")}
+	return s.refactorTool(spec, "rename", func(c *mcp.Call) (RefactorRequest, error) {
+		address, err := required(c, "address")
+		if err != nil {
+			return RefactorRequest{}, err
+		}
+		to, err := required(c, "to")
+		if err != nil {
+			return RefactorRequest{}, err
+		}
+		if also := c.Str("also"); also != "" && !alsoRE.MatchString(strings.ReplaceAll(also, " ", "")) {
+			return RefactorRequest{}, mcp.InvalidParams("also takes ids (c1,c3), ranges (c2-c5), declared, inferred or all")
+		}
+		return RefactorRequest{Address: address, To: to, Also: c.Str("also"), Check: c.FlagOr("check", true)}, nil
+	})
+}
+
+// alsoRE is rename's also: ids, ranges, or a class of uses.
+var alsoRE = regexp.MustCompile(`^(?:all|declared|inferred|(?:[a-z]\d+(?:-[a-z]?\d+)?)(?:,[a-z]\d+(?:-[a-z]?\d+)?)*)$`)
+
+func (s *Set) deleteTool() mcp.Tool {
+	spec := mcp.Spec{Name: "delete",
+		Description: "Delete Type.method (every overload), Type.field or Type if nothing uses it, then compile; else writes nothing and lists each use at file:line.",
+		Input: mcp.ObjectOf([]mcp.Prop{
+			mcp.P("address", mcp.String()),
+			mcp.P("kind", mcp.OneOf("method", "field", "type")),
+			mcp.P("base_sha", mcp.String(baseSHADescription)),
+			mcp.P("dir", mcp.String()),
+		}, "address")}
+	return s.refactorTool(spec, "delete", func(c *mcp.Call) (RefactorRequest, error) {
+		address, err := required(c, "address")
+		if err != nil {
+			return RefactorRequest{}, err
+		}
+		kind := c.Str("kind")
+		if kind != "" && kind != "method" && kind != "field" && kind != "type" {
+			return RefactorRequest{}, mcp.InvalidParams("kind is method, field or type")
+		}
+		return RefactorRequest{Address: address, Kind: kind}, nil
+	})
+}
+
+func (s *Set) moveTool() mcp.Tool {
+	spec := mcp.Spec{Name: "move",
+		Description: "Move Type.method or static Type.field to the type `to`; an instance method through a field or parameter of `to`. Edits every use and import, proves it, or writes nothing and lists the routes or hazards.",
+		Input: mcp.ObjectOf([]mcp.Prop{
+			mcp.P("address", mcp.String()),
+			mcp.P("to", mcp.String()),
+			mcp.P("via", mcp.String("An instance method's route, as the last move listed: f1, p1")),
+			mcp.P("base_sha", mcp.String(baseSHADescription)),
+			mcp.P("dir", mcp.String()),
+		}, "address", "to")}
+	return s.refactorTool(spec, "move", func(c *mcp.Call) (RefactorRequest, error) {
+		address, err := required(c, "address")
+		if err != nil {
+			return RefactorRequest{}, err
+		}
+		to, err := required(c, "to")
+		if err != nil {
+			return RefactorRequest{}, err
+		}
+		return RefactorRequest{Address: address, To: to, Via: c.Str("via")}, nil
+	})
+}
+
+func (s *Set) pullUpTool() mcp.Tool {
+	spec := mcp.Spec{Name: "pull_up",
+		Description: "Pull instance Type.method (every overload) or Type.field up to the type Type extends; proves it, or writes nothing and lists the hazards.",
+		Input: mcp.ObjectOf([]mcp.Prop{
+			mcp.P("address", mcp.String()),
+			mcp.P("to", mcp.String("The type Type extends; the default.")),
+			mcp.P("base_sha", mcp.String(baseSHADescription)),
+			mcp.P("dir", mcp.String()),
+		}, "address")}
+	return s.refactorTool(spec, "pull-up", func(c *mcp.Call) (RefactorRequest, error) {
+		address, err := required(c, "address")
+		if err != nil {
+			return RefactorRequest{}, err
+		}
+		return RefactorRequest{Address: address, To: strings.TrimSpace(c.Str("to"))}, nil
+	})
+}
+
+func (s *Set) extractInterfaceTool() mcp.Tool {
+	spec := mcp.Spec{Name: "extract_interface",
+		Description: "Create interface `to` from public methods of type `address`, which implements it; switches each variable, parameter, field and return type that uses only them, proves it compiles, and lists every other use with its reason, at file:line.",
+		Input: mcp.ObjectOf([]mcp.Prop{
+			mcp.P("address", mcp.String()),
+			mcp.P("to", mcp.String()),
+			mcp.P("methods", mcp.String("a,b: every overload of each; default every public one that overrides nothing")),
+			mcp.P("switch", mcp.Boolean()),
+			mcp.P("base_sha", mcp.String(baseSHADescription)),
+			mcp.P("dir", mcp.String()),
+		}, "address", "to")}
+	return s.refactorTool(spec, "extract-interface", func(c *mcp.Call) (RefactorRequest, error) {
+		address, err := required(c, "address")
+		if err != nil {
+			return RefactorRequest{}, err
+		}
+		to, err := required(c, "to")
+		if err != nil {
+			return RefactorRequest{}, err
+		}
+		return RefactorRequest{Address: address, To: to, Methods: c.Str("methods"), Switch: c.FlagOr("switch", true)}, nil
+	})
+}

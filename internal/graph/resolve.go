@@ -1,0 +1,545 @@
+package graph
+
+import (
+	"slices"
+	"strings"
+)
+
+// MaxAmbiguous is the most candidates a mention links to as ambiguous; with
+// more it links to none.
+const MaxAmbiguous = 8
+
+// resolve re-resolves what the changes since the last call reach: type-level
+// mentions first, then (once every supertype is known) member mentions. A
+// file whose resolved edges change, or that names as a source a symbol whose
+// declared state moved, is marked changed for the overlay.
+func (l *Linker) resolve() {
+	if len(l.dirty) == 0 && len(l.changed) == 0 {
+		return
+	}
+	quals := map[uint32]string{} // symbol -> qualified name, for narrow
+	phase1 := map[uint32]struct{}{}
+	for p := range l.dirty {
+		phase1[p] = struct{}{}
+	}
+	for k := range l.changed {
+		if k>>56 == depMember {
+			continue
+		}
+		l.dependents.each(k, func(p uint32) {
+			phase1[p] = struct{}{}
+			if k>>56 == depDeclared {
+				l.changedAt[p] = l.epoch
+			}
+		})
+	}
+	for _, p := range l.sortedPaths(phase1) {
+		fs := l.files[p]
+		if fs == nil {
+			continue
+		}
+		ff := l.rd.factsOf(fs)
+		old := l.rd.resOf(fs.types)
+		l.dropSupers(old.supers)
+		var edges []cedge
+		deps := make([]uint64, 0, len(ff.mentions))
+		var supers [][2]uint32
+		near := nearSet{quals: quals}
+		for i := range ff.mentions {
+			m := &ff.mentions[i]
+			if m.kind == mMember {
+				continue
+			}
+			e, k := l.resolveMention(ff, m, &near)
+			edges = append(edges, e...)
+			deps = append(deps, k...)
+			for _, x := range e {
+				if (x.rel == l.relInherits || x.rel == l.relImplements) && x.from != 0 {
+					if l.supers.bump(uint64(x.from), x.to, +1) {
+						l.flip(dep(depMember, 0), x.from, x.to, +1)
+					}
+					supers = append(supers, [2]uint32{x.from, x.to})
+				}
+			}
+		}
+		slices.Sort(deps)
+		deps = slices.Compact(deps)
+		l.setDeps(p, old.deps, deps)
+		if !slices.Equal(old.edges, edges) {
+			l.edgeRefs(old.edges, -1)
+			l.edgeRefs(edges, +1)
+			l.changedAt[p] = l.epoch
+		}
+		if !slices.Equal(old.edges, edges) || !slices.Equal(old.deps, deps) || !slices.Equal(old.supers, supers) {
+			nfs := *fs
+			l.ebuf = encodeRes(&fileRes{edges: edges, deps: deps, supers: supers}, l.ebuf)
+			nfs.types, nfs.nTypes = l.blobs.put(l.ebuf), int32(len(edges))
+			l.files[p] = &nfs
+			l.rd.prime(&nfs, ff)
+		}
+		l.settle()
+	}
+	phase2 := phase1
+	if _, ok := l.changed[dep(depMember, 0)]; ok {
+		l.dependents.each(dep(depMember, 0), func(p uint32) { phase2[p] = struct{}{} })
+	}
+	for _, p := range l.sortedPaths(phase2) {
+		fs := l.files[p]
+		if fs == nil {
+			continue
+		}
+		ff := l.rd.factsOf(fs)
+		old := l.rd.resOf(fs.members)
+		var edges []cedge
+		var deps []uint64
+		near := nearSet{quals: quals}
+		for i := range ff.mentions {
+			m := &ff.mentions[i]
+			if m.kind != mMember {
+				continue
+			}
+			e, k := l.resolveMention(ff, m, &near)
+			edges = append(edges, e...)
+			deps = append(deps, k...)
+		}
+		slices.Sort(deps)
+		deps = slices.Compact(deps)
+		l.setDeps(p, old.deps, deps)
+		if !slices.Equal(old.edges, edges) {
+			l.edgeRefs(old.edges, -1)
+			l.edgeRefs(edges, +1)
+			l.changedAt[p] = l.epoch
+		}
+		if !slices.Equal(old.edges, edges) || !slices.Equal(old.deps, deps) {
+			nfs := *fs
+			l.ebuf = encodeRes(&fileRes{edges: edges, deps: deps}, l.ebuf)
+			nfs.members, nfs.nMembers = l.blobs.put(l.ebuf), int32(len(edges))
+			l.files[p] = &nfs
+			l.rd.prime(&nfs, ff)
+		}
+	}
+	l.dirty = resetMap(l.dirty)
+	l.changed = resetMap(l.changed)
+	l.pending = resetMap(l.pending)
+	l.kindCheck = resetMap(l.kindCheck)
+	l.collectBlobs()
+}
+
+// resetMap empties m; a map that grew large is replaced, since a cleared map
+// keeps its peak size (the first full link puts every key in these).
+func resetMap[K comparable, V any](m map[K]V) map[K]V {
+	if len(m) > 1024 {
+		return map[K]V{}
+	}
+	clear(m)
+	return m
+}
+
+func (l *Linker) sortedPaths(set map[uint32]struct{}) []uint32 {
+	out := make([]uint32, 0, len(set))
+	for p := range set {
+		out = append(out, p)
+	}
+	sortByString(out, l.strs)
+	return out
+}
+
+// resolveMention is a mention's edges and the lookup keys its answer depends on. near caches the
+// file's own and imported namespaces ([Linker.narrow]).
+func (l *Linker) resolveMention(fs *fileFacts, m *cmention, near *nearSet) ([]cedge, []uint64) {
+	from := uint32(0)
+	if l.declared(m.from) {
+		from = m.from
+	}
+	t := l.strs
+	grade := m.tier.DefaultGrade()
+	var targets []uint32
+	var deps []uint64
+	switch m.kind.kind() {
+	case MentionName:
+		deps = []uint64{dep(depName, m.key)}
+		targets = l.filter(l.byName.ids(m.key, nil), m, from)
+		grade = Inferred
+		if len(targets) > 1 {
+			var plausible bool
+			targets, plausible = l.narrow(fs, m, targets, near)
+			if len(targets) > 1 {
+				if m.unique && (!plausible || len(targets) > MaxUniqueAmbiguous) {
+					targets = nil
+				}
+				grade = Ambiguous
+			}
+		}
+	case MentionQualified:
+		deps = []uint64{dep(depQual, m.key)}
+		targets = l.filter(l.qualified(m.key, t.str(m.text)), m, from)
+		if len(targets) > 1 {
+			grade = Ambiguous
+		}
+	case MentionMember:
+		deps = []uint64{dep(depQual, m.key), dep(depMember, 0)}
+		if owner, _, ok := strings.Cut(t.str(m.text), "#"); ok {
+			targets = l.member(m, owner)
+		}
+		if len(targets) > 1 {
+			grade = Ambiguous
+		}
+	case MentionFile:
+		if m.leaf != 0 {
+			deps = []uint64{dep(depFile, uint64(m.leaf))}
+			if l.files[m.leaf] != nil {
+				targets = []uint32{t.id(FileID(t.str(m.leaf)))}
+			}
+		}
+	case MentionModule:
+		for _, suffix := range append([]string{""}, l.lists[m.suffixes]...) {
+			p := t.id(t.str(m.text) + suffix)
+			deps = append(deps, dep(depFile, uint64(p)))
+			if l.files[p] != nil {
+				targets = []uint32{t.id(FileID(t.str(p)))}
+				break
+			}
+		}
+	case MentionAnchor:
+		return l.resolveAnchor(m, from)
+	}
+	if len(targets) > MaxAmbiguous {
+		targets = nil
+	}
+	out := make([]cedge, 0, len(targets))
+	for _, x := range targets {
+		if x == from {
+			continue
+		}
+		out = append(out, cedge{from: from, to: x, rel: m.rel, ctx: m.ctx, span: m.span, grade: grade})
+	}
+	return out, deps
+}
+
+// MaxUniqueAmbiguous is the most candidates a Unique name mention links to (as ambiguous) once
+// [Linker.narrow] kept only candidates of the file's own or imported namespaces; with more, or
+// when no candidate is in one, it links to none.
+const MaxUniqueAmbiguous = 4
+
+// nearSet is a file's namespaces, each with a trailing ".": the qualified names of the module
+// declarations it holds (a package clause) and of what it imports. Computed once per file and
+// resolve pass.
+type nearSet struct {
+	done  bool
+	list  []string
+	quals map[uint32]string // shared by a resolve pass: candidates' qualified names
+}
+
+// qualOf is symbol s's qualified name, memoized in near.quals.
+func (l *Linker) qualOf(s uint32, near *nearSet) string {
+	if q, ok := near.quals[s]; ok {
+		return q
+	}
+	q := ""
+	if sym, err := ParseSymbol(l.strs.str(s)); err == nil {
+		q = sym.Qualified()
+	}
+	if near.quals != nil {
+		near.quals[s] = q
+	}
+	return q
+}
+
+// nearOf fills near for fs.
+func (l *Linker) nearOf(fs *fileFacts, near *nearSet) []string {
+	if near.done {
+		return near.list
+	}
+	near.done = true
+	t := l.strs
+	add := func(q string) {
+		if q != "" && !slices.Contains(near.list, q+".") {
+			near.list = append(near.list, q+".")
+		}
+	}
+	for i := range fs.decls {
+		d := &fs.decls[i]
+		if DeclKind(t.str(d.kind)) == KindModule {
+			if s, err := ParseSymbol(t.str(d.sym)); err == nil {
+				add(s.Qualified())
+			}
+		}
+	}
+	for i := range fs.mentions {
+		m := &fs.mentions[i]
+		if m.kind == mQualified && t.str(m.rel) == RelImport {
+			add(t.str(m.text))
+		}
+	}
+	return near.list
+}
+
+// narrow is the best of a name mention's several candidates: for a call, those that can be
+// called (methods, functions, constructors) when any can; then those declared in the file's own
+// namespace or one it imports, when any is (plausible). A value's type is mostly declared in a
+// package its file names, though not always (a method on a value a call returned), so this ranks
+// and never claims: the edges stay inferred or ambiguous.
+func (l *Linker) narrow(fs *fileFacts, m *cmention, cands []uint32, near *nearSet) (_ []uint32, plausible bool) {
+	t := l.strs
+	if t.str(m.rel) == RelCall {
+		var callable []uint32
+		for _, s := range cands {
+			switch DeclKind(t.str(l.declKind.at(s))) {
+			case KindMethod, KindFunction, KindConstructor:
+				callable = append(callable, s)
+			}
+		}
+		if len(callable) > 0 {
+			cands = callable
+		}
+		if len(cands) == 1 {
+			return cands, true
+		}
+	}
+	ns := l.nearOf(fs, near)
+	if len(ns) == 0 {
+		return cands, false
+	}
+	var in []uint32
+	for _, s := range cands {
+		q := l.qualOf(s, near)
+		if q == "" {
+			continue
+		}
+		for _, n := range ns {
+			if strings.HasPrefix(q, n) {
+				in = append(in, s)
+				break
+			}
+		}
+	}
+	if len(in) == 0 {
+		return cands, false
+	}
+	return in, true
+}
+
+// qualified is the declared symbols whose qualified name is q.
+func (l *Linker) qualified(h uint64, q string) []uint32 {
+	cands := l.byQual.ids(h, nil)
+	if len(cands) == 0 {
+		return nil
+	}
+	out := cands[:0]
+	for _, s := range cands {
+		if sym, err := ParseSymbol(l.strs.str(s)); err == nil && sym.Qualified() == q {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// filter is the candidate symbols m may link to, sorted.
+func (l *Linker) filter(cands []uint32, m *cmention, from uint32) []uint32 {
+	scheme := ""
+	var kinds []string
+	if m != nil {
+		scheme = l.strs.str(m.scheme)
+		kinds = l.lists[m.kinds]
+	}
+	out := cands[:0]
+	for _, s := range cands {
+		if scheme != "" && !strings.HasPrefix(l.strs.str(s), scheme+" ") {
+			continue
+		}
+		if len(kinds) > 0 && !slices.Contains(kinds, l.strs.str(l.declKind.at(s))) {
+			continue
+		}
+		if s == from {
+			continue
+		}
+		out = append(out, s)
+	}
+	sortByString(out, l.strs)
+	return out
+}
+
+// member finds the member on the type owner names, else on the nearest
+// supertype declaring it. With a disambiguator only that overload counts; when
+// no type declares it a call falls back to the name, an override does not.
+func (l *Linker) member(m *cmention, owner string) []uint32 {
+	types := l.filter(l.qualified(m.key, owner), &cmention{scheme: m.scheme}, 0)
+	if len(types) != 1 {
+		return nil
+	}
+	walk := func(dis string) []uint32 {
+		frontier := types
+		seen := map[uint32]bool{types[0]: true}
+		for hop := 0; hop < 6 && len(frontier) > 0; hop++ {
+			var next []uint32
+			for _, ty := range frontier {
+				var hits []uint32
+				l.children.each(pair(ty, m.leaf), func(s uint32) {
+					if dis == "" || disambiguatorOf(l.strs.str(s)) == dis {
+						hits = append(hits, s)
+					}
+				})
+				if len(hits) > 0 {
+					sortByString(hits, l.strs)
+					return hits
+				}
+				ups := l.supers.ids(uint64(ty), nil)
+				sortByString(ups, l.strs)
+				for _, up := range ups {
+					if !seen[up] {
+						seen[up] = true
+						next = append(next, up)
+					}
+				}
+			}
+			frontier = next
+		}
+		return nil
+	}
+	dis := l.strs.str(m.dis)
+	hits := walk(dis)
+	if hits == nil && dis != "" && l.strs.str(m.rel) != RelOverrides {
+		hits = walk("")
+	}
+	return hits
+}
+
+func disambiguatorOf(sym string) string {
+	s, err := ParseSymbol(sym)
+	if err != nil || len(s.Descriptors) == 0 {
+		return ""
+	}
+	return s.Descriptors[len(s.Descriptors)-1].Disambiguator
+}
+
+// anchorsOfKind is the anchor ids some file names, of one kind, sorted.
+func (l *Linker) anchorsOfKind(kind string) []uint32 {
+	k, ok := l.strs.lookup(kind)
+	if !ok {
+		return nil
+	}
+	ids := l.byKind.ids(uint64(k), nil)
+	sortByString(ids, l.strs)
+	return ids
+}
+
+// resolveAnchor links an anchor mention to the anchors some file names.
+func (l *Linker) resolveAnchor(m *cmention, from uint32) ([]cedge, []uint64) {
+	t := l.strs
+	kind, text := t.str(m.anchor), t.str(m.text)
+	var targets []uint32
+	var deps []uint64
+	grade := Inferred
+	ctx := t.str(m.ctx)
+	switch kind {
+	case AnchorConfig:
+		if strings.HasSuffix(text, ".*") {
+			deps = []uint64{dep(depAnchorKind, uint64(t.id(kind)))}
+			prefix := MustAnchorID(kind, strings.TrimSuffix(text, "*"))
+			for _, id := range l.anchorsOfKind(kind) {
+				if strings.HasPrefix(t.str(id), prefix) {
+					targets = append(targets, id)
+				}
+			}
+			if len(targets) > 25 {
+				targets = targets[:25]
+			}
+			if ctx == "" {
+				ctx = text
+			}
+		} else {
+			id := t.id(MustAnchorID(kind, text))
+			deps = []uint64{dep(depAnchor, uint64(id))}
+			if l.anchorCount.at(id) > 0 {
+				targets = []uint32{id}
+			}
+			if ctx == "" && strings.TrimSpace(text) != AnchorDisplay(kind, text) {
+				ctx = text
+			}
+		}
+	case AnchorRoute:
+		return l.resolveRoute(m, from)
+	case AnchorColumn:
+		col, tables, ok := strings.Cut(text, "@")
+		var cands []string
+		if !ok {
+			cands = []string{MustAnchorID(kind, text)}
+		} else {
+			for _, tb := range strings.Split(tables, ",") {
+				if tb != "" {
+					cands = append(cands, MustAnchorID(kind, tb+"."+col))
+				}
+			}
+		}
+		slices.Sort(cands)
+		for _, c := range slices.Compact(cands) {
+			id := t.id(c)
+			deps = append(deps, dep(depAnchor, uint64(id)))
+			if l.anchorCount.at(id) > 0 {
+				targets = append(targets, id)
+			}
+		}
+		if len(targets) > 1 {
+			grade = Ambiguous
+		}
+	default:
+		s, err := AnchorID(kind, text)
+		if err != nil {
+			return nil, nil
+		}
+		id := t.id(s)
+		deps = []uint64{dep(depAnchor, uint64(id))}
+		if l.anchorCount.at(id) > 0 {
+			targets = []uint32{id}
+		}
+	}
+	out := make([]cedge, 0, len(targets))
+	c := t.id(ctx)
+	for _, x := range targets {
+		out = append(out, cedge{from: from, to: x, rel: m.rel, ctx: c, span: m.span, grade: grade})
+	}
+	return out, deps
+}
+
+// resolveRoute links a request to the route anchors it fits, those with the
+// most literal segments only, and only routes with a literal segment ("/{}"
+// fits every one-segment path, which says nothing). Declared for a Literal
+// request naming a route's own method and template; inferred otherwise.
+func (l *Linker) resolveRoute(m *cmention, from uint32) ([]cedge, []uint64) {
+	t := l.strs
+	text := t.str(m.text)
+	key := AnchorKey(AnchorRoute, text)
+	method, p, _ := strings.Cut(key, " ")
+	segs := routeSegments(p)
+	best := 0
+	var hits []route
+	for _, id := range l.anchorsOfKind(AnchorRoute) {
+		r := parseRoute(t.str(id))
+		if r.literals == 0 || !r.fits(method, segs) {
+			continue
+		}
+		if r.literals > best {
+			best, hits = r.literals, hits[:0]
+		}
+		if r.literals == best {
+			hits = append(hits, r)
+		}
+	}
+	written := strings.TrimSpace(text)
+	if _, after, ok := strings.Cut(written, " "); ok {
+		written = strings.TrimSpace(after)
+	}
+	var out []cedge
+	for _, r := range hits {
+		grade := Inferred
+		if m.literal && strings.HasSuffix(r.id, " "+p) && (r.method == method || r.method == "*") {
+			grade = Declared
+		}
+		ctx := t.str(m.ctx)
+		if ctx == "" && written != strings.SplitN(r.id, " ", 2)[1] {
+			ctx = written
+		}
+		out = append(out, cedge{from: from, to: t.id(r.id), rel: m.rel, ctx: t.id(ctx), span: m.span, grade: grade})
+	}
+	return out, []uint64{dep(depAnchorKind, uint64(t.id(AnchorRoute)))}
+}

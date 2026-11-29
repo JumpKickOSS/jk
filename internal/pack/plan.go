@@ -1,0 +1,572 @@
+package pack
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"slices"
+	"sort"
+	"strings"
+
+	"jumpkick.build/jk/internal/sched"
+	"jumpkick.build/jk/protocol"
+)
+
+// Member is one workspace member to plan, as workspace discovery found it.
+type Member struct {
+	// ID is the member's workspace-relative directory with forward slashes; "." for the root.
+	ID string
+	// Dir is its absolute directory.
+	Dir string
+	// Pack is the pack that owns it.
+	Pack string
+	// Tables are the jk.toml tables the pack reads (parsed by jkd), as one JSON object.
+	Tables json.RawMessage
+	// RootTables are the same tables of the workspace root's jk.toml, for inheritance.
+	RootTables json.RawMessage
+	// NativeFiles are the member's native files the pack recognises, relative to Dir.
+	NativeFiles []string
+	// Name, Version and Description are the member's core manifest fields (member/read).
+	Name, Version, Description string
+	// Workspace is every member of the workspace (member/read), for packs that name siblings.
+	Workspace []protocol.WorkspaceMember
+}
+
+// ToolchainBinder pins a member's toolchain requests to installed toolchains, typically by asking
+// the pack (toolchain/select through h.Call) and installing what it names.
+type ToolchainBinder interface {
+	Bind(ctx context.Context, h *Host, member string, reqs []protocol.ToolchainRequest) ([]protocol.BoundToolchain, error)
+}
+
+// PlanRequest is one plan across members of any packs.
+type PlanRequest struct {
+	Verb    string
+	Members []Member
+	Request *protocol.BuildRequest
+	// ResolveMode is deps/resolve's mode: frozen (default), lock or update; Update names the
+	// packages an update moves. ResolveModes overrides it per pack.
+	ResolveMode  string
+	ResolveModes map[string]string
+	Update       []string
+	// Locks are each pack's stored lock section, handed back to it unread.
+	Locks map[string]json.RawMessage
+	// ReadOnly stops after member/read: the plan holds the members as their packs read them.
+	ReadOnly bool
+	// ResolveOnly stops after deps/resolve: the plan holds the members, their resolution's lock
+	// sections and diagnostics, and no action (the lock verb).
+	ResolveOnly bool
+	// NoCache answers nothing from the plan cache: every host is asked (and the answers kept).
+	NoCache bool
+	// Bind, when set, binds each member's toolchain requests; a ResolveOnly plan binds them only
+	// with BindResolved.
+	Bind         ToolchainBinder
+	BindResolved bool
+	// OnEvent, when set, hears the pack/event notifications of the plan's streaming requests.
+	OnEvent func(pack string, ev protocol.PackEventParams)
+	// Offline is the job's --offline (as is Request.Offline): deps/resolve is told not to reach the network.
+	Offline bool
+	// Env is the job's environment; each pack's plan/actions gets the part its descriptor's
+	// planEnv names.
+	Env map[string]string
+}
+
+// Plan is the joined action graph of every member's pack.
+type Plan struct {
+	Graph   *sched.Graph
+	Actions map[string]*PlannedAction
+	Members map[string]PlannedMember
+	// Locks and Changes are what each resolving pack answered: its new lock section, for jkd to
+	// store, and what moved.
+	Locks       map[string]json.RawMessage
+	Changes     map[string][]protocol.LockChange
+	Diagnostics []PackDiagnostic
+	// Reused and Asked count the planning answers taken from the plan cache and those a host gave.
+	Reused, Asked int
+	// AppliedTests is, per pack, the parts of the request's test selection its plan honoured.
+	AppliedTests map[string][]string
+	// Packages is, per pack, what its deps/resolve answered (a ResolveOnly plan), in its order.
+	Packages map[string][]protocol.ResolvedPackage
+	// session holds the calls the plan answered from the plan cache, for Prime.
+	session *planSession
+}
+
+// PlannedMember is a member and what its pack read of it.
+type PlannedMember struct {
+	Member
+	Read      protocol.MemberReadResult
+	Toolchain []protocol.BoundToolchain
+}
+
+// PlannedAction is a validated action as the graph carries it in Node.Data.
+type PlannedAction struct {
+	protocol.Action
+	Pack string
+	// Dir is the member's directory; OutDir its output directory; Root the workspace root.
+	Dir, OutDir, Root string
+	packages          map[string]protocol.ResolvedPackage
+	// skip holds the absolute paths of the plan's in-tree outputs, which no glob walks.
+	skip map[string]bool
+}
+
+// PackDiagnostic is a diagnostic a pack reported while reading, resolving or planning.
+type PackDiagnostic struct {
+	Pack string
+	// Phase is where it was reported: PhaseRead (member/read), PhaseResolve (deps/resolve) or
+	// PhasePlan (plan/actions).
+	Phase string
+	protocol.Diagnostic
+}
+
+// Phases of a plan, as PackDiagnostic.Phase names them.
+const (
+	PhaseRead    = "read"
+	PhaseResolve = "resolve"
+	PhasePlan    = "plan"
+)
+
+// PlanError is a plan refused for the pack diagnostics of error severity it holds, or for
+// actions that do not validate.
+type PlanError struct {
+	Problems    []string
+	Diagnostics []PackDiagnostic
+	// Missing are members a planned member depends on (by its pack's member/read) that the
+	// request did not include; a caller may plan again with them added.
+	Missing []string
+}
+
+func (e *PlanError) Error() string {
+	var parts []string
+	for _, d := range e.Diagnostics {
+		if d.Severity == protocol.SeverityError {
+			parts = append(parts, d.Pack+": "+d.Message)
+		}
+	}
+	parts = append(parts, e.Problems...)
+	return "plan: " + strings.Join(parts, "; ")
+}
+
+// Plan reads every member through its pack, resolves where a pack owns resolution, asks each
+// pack to plan its members, validates the actions, and joins them into one graph. Packs whose
+// members depend on another pack's members plan after them and are told those members' outputs
+// (PlanParams.upstream).
+func (m *Manager) Plan(ctx context.Context, req PlanRequest) (*Plan, error) {
+	ctx = WithJobEnv(ctx, req.Env)
+	ps := &planSession{bypass: m.cfg.NoPlanCache || req.NoCache, deferred: map[string][]deferredCall{}}
+	plan, err := m.plan(ctx, req, ps)
+	var stale *errStaleCache
+	if errors.As(err, &stale) {
+		ps = &planSession{bypass: true, deferred: map[string][]deferredCall{}}
+		plan, err = m.plan(ctx, req, ps)
+	}
+	if plan != nil {
+		plan.session = ps
+	}
+	return plan, err
+}
+
+// Prime replays to pack's host what the plan answered for it from the plan cache (its member
+// reads, its resolution), so a method the plan did not make (ide/model, deps/tree) finds the
+// host holding what a live plan would have left it. A replayed answer that differs from the
+// cached one is ErrStalePlan: plan again with NoCache.
+func (m *Manager) Prime(plan *Plan, pack string) error {
+	if plan == nil || plan.session == nil {
+		return nil
+	}
+	err := m.callAfterReplay(plan.session, pack, func() error { return nil })
+	var stale *errStaleCache
+	if errors.As(err, &stale) {
+		return fmt.Errorf("%w: %v", ErrStalePlan, err)
+	}
+	return err
+}
+
+// ErrStalePlan is a plan whose cached answers a host no longer gives (Prime).
+var ErrStalePlan = errors.New("the plan's cached answers are stale")
+
+func (m *Manager) plan(ctx context.Context, req PlanRequest, ps *planSession) (*Plan, error) {
+	if len(req.Members) == 0 {
+		return nil, errors.New("plan: no members")
+	}
+	if !filepath.IsAbs(m.cfg.OutputRoot) {
+		return nil, errors.New("plan: the manager has no absolute output root (Config.OutputRoot or WorkspaceRoot)")
+	}
+	plan := &Plan{
+		Actions: map[string]*PlannedAction{}, Members: map[string]PlannedMember{},
+		Locks: map[string]json.RawMessage{}, Changes: map[string][]protocol.LockChange{},
+	}
+	byPack := map[string][]string{}
+	hosts := map[string]*Host{}
+	descs := map[string]protocol.Descriptor{}
+	idents := map[string]string{} // pack -> identity, for the plan cache
+	for _, mem := range req.Members {
+		if mem.ID == "" || strings.Contains(mem.ID, `\`) || !filepath.IsAbs(mem.Dir) {
+			return nil, fmt.Errorf("plan: member %q: want a workspace-relative id and an absolute dir", mem.ID)
+		}
+		if _, dup := plan.Members[mem.ID]; dup {
+			return nil, fmt.Errorf("plan: member %s listed twice", mem.ID)
+		}
+		h, err := m.Host(mem.Pack)
+		if err != nil {
+			return nil, fmt.Errorf("plan: member %s: %w", mem.ID, err)
+		}
+		if _, ok := descs[mem.Pack]; !ok {
+			d, err := h.planDescriptor(ctx)
+			if err != nil {
+				return nil, err
+			}
+			hosts[mem.Pack], descs[mem.Pack] = h, d
+			if h.planCacheDecl(d) != nil {
+				idents[mem.Pack] = m.packIdentity(h, d)
+				m.memo.mu.Lock()
+				m.memo.idents[mem.Pack] = idents[mem.Pack]
+				m.memo.mu.Unlock()
+			}
+		}
+		plan.Members[mem.ID] = PlannedMember{Member: mem}
+		byPack[mem.Pack] = append(byPack[mem.Pack], mem.ID)
+	}
+	packs := sortedKeys(byPack)
+	var problems []string
+	diag := func(pack, phase string, ds []protocol.Diagnostic) {
+		for _, d := range ds {
+			plan.Diagnostics = append(plan.Diagnostics, PackDiagnostic{Pack: pack, Phase: phase, Diagnostic: d})
+		}
+	}
+	tally := func(reused bool) {
+		if reused {
+			plan.Reused++
+		} else {
+			plan.Asked++
+		}
+	}
+
+	// member/read
+	for _, mem := range req.Members {
+		h := hosts[mem.Pack]
+		params := protocol.MemberReadParams{
+			Member: mem.ID, Dir: mem.Dir, Name: mem.Name, Version: mem.Version, Description: mem.Description,
+			Tables: mem.Tables, RootTables: mem.RootTables, NativeFiles: mem.NativeFiles, Workspace: mem.Workspace,
+		}
+		var r protocol.MemberReadResult
+		reused, err := m.planCall(ps, h, descs[mem.Pack], idents[mem.Pack], "member/read", []string{mem.Dir}, params, &r,
+			true, func() bool { return true }, func() (err error) { r, err = h.ReadMember(ctx, params); return err },
+			func() *protocol.PlanReads { return r.Reads })
+		if err != nil {
+			return nil, err
+		}
+		tally(reused)
+		diag(mem.Pack, PhaseRead, r.Diagnostics)
+		pm := plan.Members[mem.ID]
+		pm.Read = r
+		plan.Members[mem.ID] = pm
+	}
+	if req.ReadOnly {
+		if hasErrors(plan.Diagnostics) {
+			return nil, &PlanError{Diagnostics: plan.Diagnostics}
+		}
+		return plan, nil
+	}
+	var missing []string
+	for _, id := range sortedKeys(plan.Members) {
+		for _, d := range plan.Members[id].Read.DependsOn {
+			if _, ok := plan.Members[d]; !ok {
+				problems = append(problems, fmt.Sprintf("member %s depends on %s, which is not in the plan", id, d))
+				if !slices.Contains(missing, d) {
+					missing = append(missing, d)
+				}
+			}
+		}
+	}
+
+	// deps/resolve
+	resolved := map[string]map[string]protocol.ResolvedPackage{}
+	frozen := map[string]bool{} // packs whose lock is the truth: their plans may be cached
+	for _, p := range packs {
+		resolved[p] = map[string]protocol.ResolvedPackage{}
+		if descs[p].Resolution == "none" {
+			frozen[p] = true
+			continue
+		}
+		mode := req.ResolveMode
+		if m := req.ResolveModes[p]; m != "" {
+			mode = m
+		}
+		if mode == "" {
+			mode = protocol.ResolveFrozen
+		}
+		params := protocol.ResolveParams{
+			Mode: mode, Members: byPack[p], Update: req.Update, Lock: req.Locks[p], Offline: m.cfg.Offline || req.Offline || req.Request != nil && req.Request.Offline,
+		}
+		var r protocol.ResolveResult
+		// A resolution may be reused when it moved nothing: frozen, or a lock-mode answer that kept
+		// the lock it was given (a pack whose lock lives in a file it declares answers no section).
+		moved := func() bool {
+			return len(r.Changes) > 0 || len(r.Lock) > 0 && !sameAnswer(r.Lock, params.Lock)
+		}
+		reused, err := m.planCall(ps, hosts[p], descs[p], idents[p], "deps/resolve", memberDirs(plan.Members, byPack[p]), params, &r,
+			mode != protocol.ResolveUpdate, func() bool { return mode != protocol.ResolveUpdate && !moved() },
+			func() (err error) { r, err = hosts[p].Resolve(ctx, params, packEvents(req.OnEvent, p)); return err },
+			func() *protocol.PlanReads { return r.Reads })
+		if err != nil {
+			return nil, err
+		}
+		tally(reused)
+		frozen[p] = mode != protocol.ResolveUpdate && !moved()
+		diag(p, PhaseResolve, r.Diagnostics)
+		if len(r.Lock) > 0 {
+			plan.Locks[p] = r.Lock
+		}
+		if len(r.Changes) > 0 {
+			plan.Changes[p] = r.Changes
+		}
+		if req.ResolveOnly {
+			if plan.Packages == nil {
+				plan.Packages = map[string][]protocol.ResolvedPackage{}
+			}
+			plan.Packages[p] = r.Packages
+		}
+		for _, pkg := range r.Packages {
+			resolved[p][pkg.Package+"@"+pkg.Version] = pkg
+			resolved[p][pkg.Package] = pkg
+		}
+	}
+
+	if req.ResolveOnly {
+		if hasErrors(plan.Diagnostics) || len(problems) > 0 {
+			return nil, &PlanError{Problems: problems, Diagnostics: plan.Diagnostics, Missing: missing}
+		}
+		// A resolution that asks for them (the IDE model) binds the toolchains too.
+		if req.Bind != nil && req.BindResolved {
+			for _, mem := range req.Members {
+				pm := plan.Members[mem.ID]
+				if len(pm.Read.Toolchains) == 0 {
+					continue
+				}
+				b, err := req.Bind.Bind(ctx, hosts[mem.Pack], mem.ID, pm.Read.Toolchains)
+				if err != nil {
+					return nil, fmt.Errorf("plan: member %s: toolchain: %w", mem.ID, err)
+				}
+				pm.Toolchain = b
+				plan.Members[mem.ID] = pm
+			}
+		}
+		return plan, nil
+	}
+
+	// toolchains
+	var bound []protocol.BoundToolchain
+	if req.Bind != nil {
+		for _, mem := range req.Members {
+			pm := plan.Members[mem.ID]
+			if len(pm.Read.Toolchains) == 0 {
+				continue
+			}
+			b, err := req.Bind.Bind(ctx, hosts[mem.Pack], mem.ID, pm.Read.Toolchains)
+			if err != nil {
+				return nil, fmt.Errorf("plan: member %s: toolchain: %w", mem.ID, err)
+			}
+			pm.Toolchain = b
+			plan.Members[mem.ID] = pm
+			bound = append(bound, b...)
+		}
+	}
+	if hasErrors(plan.Diagnostics) || len(problems) > 0 {
+		return nil, &PlanError{Problems: problems, Diagnostics: plan.Diagnostics, Missing: missing}
+	}
+
+	// plan/actions, in rounds: a pack plans the members whose other-pack dependencies are planned.
+	planned := map[string]bool{}
+	byMember := map[string][]*PlannedAction{}
+	for len(planned) < len(plan.Members) {
+		progress := false
+		for _, p := range packs {
+			cand := map[string]bool{}
+			for _, id := range byPack[p] {
+				if !planned[id] {
+					cand[id] = true
+				}
+			}
+			for changed := true; changed; {
+				changed = false
+				for id := range cand {
+					for _, d := range plan.Members[id].Read.DependsOn {
+						if !planned[d] && !cand[d] {
+							delete(cand, id)
+							changed = true
+							break
+						}
+					}
+				}
+			}
+			if len(cand) == 0 {
+				continue
+			}
+			progress = true
+			ids := sortedKeys(cand)
+			params := protocol.PlanParams{Verb: req.Verb, Request: req.Request, Platform: m.cfg.Platform,
+				Env: planEnv(descs[p].PlanEnv, req.Env)}
+			upSeen := map[string]bool{}
+			for _, id := range ids {
+				params.Members = append(params.Members, protocol.PlanInput{Member: id, Dir: plan.Members[id].Dir})
+				for _, b := range bound {
+					if b.Member == id {
+						params.Toolchains = append(params.Toolchains, b)
+					}
+				}
+				for _, d := range plan.Members[id].Read.DependsOn {
+					if plan.Members[d].Pack == p || upSeen[d] {
+						continue
+					}
+					upSeen[d] = true
+					for _, a := range byMember[d] {
+						for _, o := range a.Outputs {
+							params.Upstream = append(params.Upstream, protocol.UpstreamOutput{Action: a.ID, Output: o.Name, Member: d})
+						}
+					}
+				}
+			}
+			var r protocol.PlanResult
+			reused, err := m.planCall(ps, hosts[p], descs[p], idents[p], "plan/actions", memberDirs(plan.Members, ids), params, &r,
+				frozen[p], func() bool { return frozen[p] }, func() (err error) { r, err = hosts[p].PlanActions(ctx, params, packEvents(req.OnEvent, p)); return err },
+				func() *protocol.PlanReads { return r.Reads })
+			if err != nil {
+				return nil, err
+			}
+			tally(reused)
+			if plan.AppliedTests == nil {
+				plan.AppliedTests = map[string][]string{}
+			}
+			plan.AppliedTests[p] = append(plan.AppliedTests[p], r.AppliedTests...)
+			diag(p, PhasePlan, r.Diagnostics)
+			v := validator{pack: p, desc: descs[p], members: cand, known: plan.Actions, packages: resolved[p]}
+			fresh := v.check(r.Actions)
+			problems = append(problems, v.problems...)
+			for _, a := range fresh {
+				mem := plan.Members[a.Member]
+				pa := &PlannedAction{Action: a, Pack: p, Dir: mem.Dir, OutDir: m.outDir(a.Member), Root: m.cfg.WorkspaceRoot, packages: resolved[p]}
+				plan.Actions[a.ID] = pa
+				byMember[a.Member] = append(byMember[a.Member], pa)
+			}
+			for _, id := range ids {
+				planned[id] = true
+			}
+		}
+		if !progress {
+			var left []string
+			for _, id := range sortedKeys(plan.Members) {
+				if !planned[id] {
+					left = append(left, id)
+				}
+			}
+			problems = append(problems, "members depend on each other across packs in a cycle: "+strings.Join(left, ", "))
+			break
+		}
+	}
+	problems = append(problems, checkOverlaps(byMember)...)
+	inTree, treeProblems := checkTreeOutputs(plan.Actions, m.cfg.OutputRoot)
+	problems = append(problems, treeProblems...)
+	for _, pa := range plan.Actions {
+		pa.skip = inTree
+	}
+	if hasErrors(plan.Diagnostics) || len(problems) > 0 {
+		return nil, &PlanError{Problems: problems, Diagnostics: plan.Diagnostics}
+	}
+
+	ids := sortedKeys(plan.Actions)
+	nodes := make([]*sched.Node, 0, len(ids))
+	for _, id := range ids {
+		pa := plan.Actions[id]
+		nodes = append(nodes, node(pa, descs[pa.Pack]))
+	}
+	g, err := sched.NewGraph(nodes...)
+	if err != nil {
+		return nil, fmt.Errorf("plan: %w", err)
+	}
+	plan.Graph = g
+	return plan, nil
+}
+
+func (m *Manager) outDir(member string) string {
+	return filepath.Join(m.cfg.OutputRoot, filepath.FromSlash(member))
+}
+
+func packEvents(f func(string, protocol.PackEventParams), pack string) func(protocol.PackEventParams) {
+	if f == nil {
+		return nil
+	}
+	return func(ev protocol.PackEventParams) { f(pack, ev) }
+}
+
+func hasErrors(ds []PackDiagnostic) bool {
+	for _, d := range ds {
+		if d.Severity == protocol.SeverityError {
+			return true
+		}
+	}
+	return false
+}
+
+// node turns a planned action into a scheduler node: its deps are its declared deps plus the
+// actions its inputs name.
+func node(pa *PlannedAction, d protocol.Descriptor) *sched.Node {
+	deps := append([]string{}, pa.Deps...)
+	for _, in := range pa.Inputs {
+		if in.Action != "" {
+			deps = append(deps, in.Action)
+		}
+	}
+	sort.Strings(deps)
+	deps = compact(deps)
+	stage := pa.Stage
+	if stage == "" {
+		for _, k := range d.StepKinds {
+			if k.Kind == pa.Kind {
+				stage = k.Stage
+			}
+		}
+	}
+	n := &sched.Node{ID: pa.ID, Kind: pa.Kind, Stage: sched.Stage(stage), Deps: deps, Data: pa}
+	if c := pa.Cost; c != nil {
+		n.Weight = c.Weight
+		n.Needs = sched.Needs{Memory: c.MemoryBytes + c.ChildBytes, Slots: c.Threads}
+	}
+	return n
+}
+
+func compact(s []string) []string {
+	out := s[:0]
+	for i, v := range s {
+		if i == 0 || v != s[i-1] {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+// SelectEnv is the part of env that patterns (a descriptor's planEnv or graph.env: names, NAME*
+// prefixes, "*") name; nil when none.
+func SelectEnv(patterns []string, env map[string]string) map[string]string {
+	return planEnv(patterns, env)
+}
+
+// planEnv is SelectEnv.
+func planEnv(patterns []string, env map[string]string) map[string]string {
+	if len(patterns) == 0 || len(env) == 0 {
+		return nil
+	}
+	out := map[string]string{}
+	for k, v := range env {
+		for _, p := range patterns {
+			if p == "*" || p == k || strings.HasSuffix(p, "*") && strings.HasPrefix(k, strings.TrimSuffix(p, "*")) {
+				out[k] = v
+				break
+			}
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}

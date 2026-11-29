@@ -1,0 +1,182 @@
+package front
+
+import (
+	"context"
+	"log/slog"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"jumpkick.build/jk/internal/mcp/tools"
+	"jumpkick.build/jk/protocol"
+)
+
+// fakeJobs is a job registry whose jobs run until settled or cancelled.
+type fakeJobs struct {
+	mu        sync.Mutex
+	next      int64
+	live      map[int64]tools.JobSpec
+	cancelled []int64
+	submitted []tools.JobSpec
+}
+
+func (f *fakeJobs) JobKinds() []string { return []string{"build"} }
+func (f *fakeJobs) Submit(_ context.Context, s tools.JobSpec) (int64, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.next++
+	f.live[f.next] = s
+	f.submitted = append(f.submitted, s)
+	return f.next, nil
+}
+func (f *fakeJobs) Wait(context.Context, int64) error              { return nil }
+func (f *fakeJobs) Progress(int64) (tools.JobProgress, bool)       { return tools.JobProgress{}, false }
+func (f *fakeJobs) CancelDir(context.Context, string) (int, error) { return 0, nil }
+func (f *fakeJobs) Cancel(_ context.Context, id int64) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.cancelled = append(f.cancelled, id)
+	delete(f.live, id)
+	return true, nil
+}
+func (f *fakeJobs) Live() []tools.JobRow {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []tools.JobRow
+	for id := range f.live {
+		out = append(out, tools.JobRow{Job: id})
+	}
+	return out
+}
+func (f *fakeJobs) settle(id int64) { f.mu.Lock(); delete(f.live, id); f.mu.Unlock() }
+
+func waitFor(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(2 * time.Millisecond) {
+		if cond() {
+			return
+		}
+	}
+	t.Fatalf("timed out waiting for %s", what)
+}
+
+// The background compile starts once jkd is idle, yields to any other job (cancelled at once),
+// starts again when jkd is idle again, and asks for the test stage skipped.
+func TestTestCompilesYield(t *testing.T) {
+	jobs := &fakeJobs{live: map[int64]tools.JobSpec{}}
+	tc := newTestCompiles(jobs, nil, func() []string { return []string{"x:test"} }, slog.New(slog.DiscardHandler))
+	tc.poll, tc.idleFor = time.Millisecond, 5*time.Millisecond
+	user, _ := jobs.Submit(context.Background(), tools.JobSpec{Kind: "build"}) // a build is running
+	line := tc.ensure("/ws", map[string][]string{"impl": {"impl/src/test/A.x", "impl/src/test/B.x"}})
+	if !strings.Contains(line, "started compiling the tests of 1 member") || !strings.Contains(line, "2 files") {
+		t.Errorf("first line: %s", line)
+	}
+	time.Sleep(30 * time.Millisecond)
+	if n := len(jobs.submitted); n != 1 {
+		t.Fatalf("it started while a build ran: %d submits", n)
+	}
+	jobs.settle(user)
+	waitFor(t, "the background compile", func() bool { jobs.mu.Lock(); defer jobs.mu.Unlock(); return len(jobs.submitted) == 2 })
+	if s := jobs.submitted[1]; s.Kind != "build" || len(s.Members) != 1 || s.Members[0] != "impl" || len(s.SkipKinds) != 1 || s.SkipKinds[0] != "x:test" || s.Workers != testCompileWorkers {
+		t.Errorf("its job: %+v", s)
+	}
+	if line := tc.ensure("/ws", map[string][]string{"impl": {"a", "b"}}); !strings.Contains(line, "is compiling") {
+		t.Errorf("while it runs: %s", line)
+	}
+	// A build arrives: the background compile is cancelled, then started again once idle.
+	user2, _ := jobs.Submit(context.Background(), tools.JobSpec{Kind: "build"})
+	waitFor(t, "the cancel", func() bool {
+		jobs.mu.Lock()
+		defer jobs.mu.Unlock()
+		return len(jobs.cancelled) == 1 && jobs.cancelled[0] == 2
+	})
+	jobs.settle(user2)
+	waitFor(t, "the restart", func() bool { jobs.mu.Lock(); defer jobs.mu.Unlock(); return len(jobs.submitted) == 4 })
+	jobs.settle(4)
+	waitFor(t, "the end", func() bool {
+		tc.mu.Lock()
+		defer tc.mu.Unlock()
+		return !tc.runs["/ws"].ended.IsZero()
+	})
+	if r := tc.runs["/ws"]; r.yields != 1 {
+		t.Errorf("yields %d", r.yields)
+	}
+	// The same files again soon: not tried again, and the answer says how to make them exact.
+	if line := tc.ensure("/ws", map[string][]string{"impl": {"a", "b"}}); !strings.Contains(line, "jk build without -S") {
+		t.Errorf("after it: %s", line)
+	}
+}
+
+// passingJournal says every job passed.
+type passingJournal struct{ tools.Journal }
+
+func (passingJournal) FindJob(_ context.Context, id int64) (tools.Run, bool, error) {
+	return tools.Run{Job: id, BuildNumber: id, Status: "succeeded"}, true, nil
+}
+
+// Files a passing background compile left without facts are compiled by no build: they start no
+// other compile, and the answer adds nothing about them.
+func TestTestCompilesStopForFilesNoBuildCompiles(t *testing.T) {
+	jobs := &fakeJobs{live: map[int64]tools.JobSpec{}}
+	tc := newTestCompiles(jobs, passingJournal{}, func() []string { return []string{"x:test"} }, slog.New(slog.DiscardHandler))
+	tc.poll, tc.idleFor = time.Millisecond, time.Millisecond
+	tc.ensure("/ws", map[string][]string{"a": {"a/T.x", "a/package-info.x"}, "b": {"b/T.x"}})
+	waitFor(t, "the compile", func() bool { jobs.mu.Lock(); defer jobs.mu.Unlock(); return len(jobs.submitted) == 1 })
+	jobs.settle(1)
+	waitFor(t, "the end", func() bool { tc.mu.Lock(); defer tc.mu.Unlock(); return !tc.runs["/ws"].ended.IsZero() })
+	if line := tc.ensure("/ws", map[string][]string{"a": {"a/package-info.x"}}); line != "" {
+		t.Errorf("a file no build compiles: %q", line)
+	}
+	time.Sleep(10 * time.Millisecond)
+	if n := len(jobs.submitted); n != 1 {
+		t.Errorf("submits %d, want 1", n)
+	}
+	// A new file is another matter.
+	if line := tc.ensure("/ws", map[string][]string{"a": {"a/package-info.x", "a/New.x"}}); !strings.Contains(line, "started compiling") {
+		t.Errorf("a new file: %q", line)
+	}
+}
+
+// A build an agent asks for while the background compile of the same members runs is a job of
+// its own: it runs the tests the background compile skips (a dedup by members alone would hand
+// it the compile's verdict, with no test run), and it cancels the background compile. A publish
+// is the same: never merged into it, and the background compile yields to it.
+func TestBackgroundCompileIsNotTheAgentsBuild(t *testing.T) {
+	bg := &protocol.BuildRequest{Members: []string{"impl"}, SkipKinds: []string{"java:test"}}
+	if sameRequest(bg, &protocol.BuildRequest{Members: []string{"impl"}}) {
+		t.Errorf("an agent's build of impl is the background compile of impl's tests")
+	}
+	if sameRequest(&protocol.BuildRequest{Publish: &protocol.PublishRequest{DryRun: true}}, &protocol.BuildRequest{Publish: &protocol.PublishRequest{}}) {
+		t.Errorf("a publish dry run is the same job as an upload")
+	}
+	if !sameRequest(bg, &protocol.BuildRequest{Members: []string{"impl"}, SkipKinds: []string{"java:test"}}) {
+		t.Errorf("the same request is not the same")
+	}
+	jobs := &fakeJobs{live: map[int64]tools.JobSpec{}}
+	tc := newTestCompiles(jobs, nil, func() []string { return []string{"x:test"} }, slog.New(slog.DiscardHandler))
+	tc.poll, tc.idleFor = time.Millisecond, 5*time.Millisecond
+	tc.ensure("/ws", map[string][]string{"impl": {"impl/src/test/A.x"}})
+	waitFor(t, "the background compile", func() bool { jobs.mu.Lock(); defer jobs.mu.Unlock(); return len(jobs.submitted) == 1 })
+	pub, _ := jobs.Submit(context.Background(), tools.JobSpec{Kind: "publish", Publish: &tools.PublishSpec{}})
+	waitFor(t, "the background compile to yield", func() bool {
+		jobs.mu.Lock()
+		defer jobs.mu.Unlock()
+		return len(jobs.cancelled) == 1
+	})
+	jobs.mu.Lock()
+	cancelled, publishLive := jobs.cancelled[0], jobs.live[pub].Kind == "publish"
+	jobs.mu.Unlock()
+	if cancelled != 1 || !publishLive {
+		t.Errorf("cancelled %d (want the background compile, 1); publish still live: %v", cancelled, publishLive)
+	}
+	time.Sleep(30 * time.Millisecond) // the publish runs: the background compile waits
+	jobs.mu.Lock()
+	n := len(jobs.submitted)
+	jobs.mu.Unlock()
+	if n != 2 {
+		t.Errorf("the background compile started again beside the publish: %d submits", n)
+	}
+	jobs.settle(pub)
+	waitFor(t, "the restart after the publish", func() bool { jobs.mu.Lock(); defer jobs.mu.Unlock(); return len(jobs.submitted) == 3 })
+}

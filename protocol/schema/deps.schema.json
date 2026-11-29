@@ -1,0 +1,265 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://jumpkick.build/protocol/deps.schema.json",
+  "title": "deps/*: dependency queries and edits (client → jkd → pack)",
+  "$defs": {
+    "DepsParams": {
+      "description": "deps/tree, deps/why, deps/outdated (client → jkd with dir; jkd → pack with members and the pack's lock section).",
+      "type": "object",
+      "properties": {
+        "dir": {
+          "type": "string",
+          "description": "The project (client → jkd)."
+        },
+        "members": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "package": {
+          "type": "string",
+          "description": "deps/why: the package asked about, or a name the pack matches."
+        },
+        "lock": {
+          "description": "The pack's lock section (jkd → pack)."
+        },
+        "offline": {
+          "type": "boolean"
+        },
+        "token": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "DepsResult": {
+      "type": "object",
+      "properties": {
+        "members": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MemberDeps"
+          }
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/Diagnostic"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "MemberDeps": {
+      "type": "object",
+      "properties": {
+        "member": {
+          "type": "string"
+        },
+        "pack": {
+          "type": "string"
+        },
+        "tree": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DepNode"
+          }
+        },
+        "paths": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DepPath"
+          }
+        },
+        "updates": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DepUpdate"
+          }
+        }
+      },
+      "required": [
+        "member"
+      ],
+      "additionalProperties": false
+    },
+    "DepNode": {
+      "type": "object",
+      "properties": {
+        "package": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "requested": {
+          "type": "string",
+          "description": "The selector the parent asked for, when another version was picked."
+        },
+        "scope": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        },
+        "deps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DepNode"
+          }
+        }
+      },
+      "required": [
+        "package"
+      ],
+      "additionalProperties": false
+    },
+    "DepPath": {
+      "type": "object",
+      "properties": {
+        "chain": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "scope": {
+          "type": "string"
+        },
+        "rule": {
+          "type": "string",
+          "description": "Why the package has its version: the pack's sentence."
+        }
+      },
+      "required": [
+        "chain"
+      ],
+      "additionalProperties": false
+    },
+    "DepUpdate": {
+      "type": "object",
+      "properties": {
+        "package": {
+          "type": "string"
+        },
+        "current": {
+          "type": "string"
+        },
+        "latest": {
+          "type": "string"
+        },
+        "compatible": {
+          "type": "string"
+        },
+        "scope": {
+          "type": "string"
+        },
+        "direct": {
+          "type": "boolean"
+        },
+        "selector": {
+          "type": "string",
+          "description": "What the member declares; an exact version is a pin."
+        }
+      },
+      "required": [
+        "package",
+        "current"
+      ],
+      "additionalProperties": false
+    },
+    "DepsEditParams": {
+      "description": "deps/edit: dependencies to declare or remove in a member's manifest; the pack answers the new text of each file, jkd writes it.",
+      "type": "object",
+      "properties": {
+        "dir": {
+          "type": "string"
+        },
+        "member": {
+          "type": "string"
+        },
+        "add": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DepChange"
+          }
+        },
+        "remove": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "dryRun": {
+          "type": "boolean"
+        },
+        "offline": {
+          "type": "boolean"
+        },
+        "token": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "DepChange": {
+      "type": "object",
+      "properties": {
+        "package": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "scope": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "package"
+      ],
+      "additionalProperties": false
+    },
+    "DepsEditResult": {
+      "type": "object",
+      "properties": {
+        "edits": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FileEdit"
+          }
+        },
+        "declared": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/Diagnostic"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "FileEdit": {
+      "type": "object",
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "file",
+        "text"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

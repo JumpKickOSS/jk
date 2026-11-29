@@ -1,0 +1,105 @@
+# JumpKick: the workbench for coding agents and JumpKick Java, in Go
+
+This repository holds JumpKick's client (`jk`, `jkx`) and daemon (`jkd`) in Go, the protocol
+contracts every language pack speaks, and the packs: the Go pack built in, and the Java pack in
+`packs/java`, whose JVM side is Java source in `packs/java/jvm`. The order of work is
+`docs/roadmap.md`; the design is `docs/plan.md` (its Status section is the truth about what
+exists); read both before changing anything.
+
+The Java-only jk this replaces is frozen as `JumpKickOSS/jk-java`, checked out at
+`~/src/oss/jk-java`. It is a **read-only reference**: read it to learn what a behaviour is and why
+(its tests and comments record a year of fixes), bench against its installed engine, never edit it
+and never build the pack from it. The Java the pack needs (43 of its modules, cut on 2026-11-29 from
+branch `wip/pack-host`, `docs/design/cutover.md`) now lives here, in `packs/java/jvm`, and changes
+here.
+
+## Rules
+
+1. **Clean design.** Read the Java source to learn what the behaviour is and why (its tests and
+   comments record a year of fixes). Then write idiomatic Go to the target design in
+   `docs/plan.md`. Do not transliterate classes.
+2. **No language words in the core.** Nothing under `internal/` or `cmd/` names Java, the JVM,
+   Maven, a classpath or a JDK, except as one value of a neutral field in a test fixture. A
+   toolchain is `toolchain:<kind>:<identity>`. A step kind is an open namespaced string
+   (`java:compile`). A test is a container path and a case. In `jk.toml` the top level holds only
+   what every language has; a pack's settings live under its own table, named for the pack
+   (`[java]`, `[java.test]`, `[workspace.java]`), and the core keeps no list of a pack's keys
+   (`docs/manifest.md`).
+3. **Formats are free to change** (pre-1.0, no versioning). Nothing here reads an old on-disk or
+   wire format for compatibility. Where a Java format was already neutral and good, keep it and
+   say so.
+4. **Dependencies.** Standard library first. Already in `go.mod`: `golang.org/x/sys`,
+   `golang.org/x/term`, `github.com/santhosh-tekuri/jsonschema/v6`. No cgo. Do not add a
+   dependency or edit `go.mod`/`go.sum`; if one is needed, say so in your report.
+5. **Platforms.** Linux, macOS and Windows. Platform code goes in `_unix.go` / `_windows.go`
+   files behind one interface. `GOOS=windows go vet ./<pkg>/...` and `GOOS=darwin` must pass.
+6. **Tests.** Every package has table-driven tests. Behaviour ported from Java carries the cases
+   its Java tests cover. Tests use `t.TempDir()`, never a real home directory, and no network.
+7. **Scratch space** is `/var/tmp`, never `/tmp`.
+8. **Git.** Never add agent attribution to commits. Stage explicit paths.
+9. **Homes and credentials.** Every `jk`, `jkd`, pack host, worker or JVM you start runs with
+   `JK_HOME` (and `HOME`, `user.home`, `GRADLE_USER_HOME`, the store and Maven repository) set to a
+   private directory under `/var/tmp`. Never let one write the owner's `~/.jk`, `~/.jk/store`,
+   `~/.m2`, `~/.gradle`, `~/.gitconfig` or `~/.config/gh`; the e2e helpers refuse it, do not weaken
+   them. Set `JK_FORGE_CLI=0` (otherwise `gh auth token` hands the real token to a child). Never
+   run an auth or login command, never print or copy a credential, and never commit a key, token
+   or a path under someone's home.
+10. **Building the Java pack.** `JK_PACK_BUILD_HOME=/var/tmp/<yours>/buildhome packs/java/assemble.sh`:
+    it builds `packs/java/jvm` with the released Java jk that `packs/java/jvm/.jk/ci/` pins
+    (version and SHA-256), downloaded into that private home (`packs/java/build-home.sh`). On a
+    shared machine pass `JK_PACK_SEED_M2=<a seeded Maven repository>` to stay off Maven Central's
+    quota. Copy `packs/java/lib`, `plugins/`, `bin/` and `describe.json` (git-ignored) into a new
+    worktree, or the Java tests skip. A full-tree build or self-host test takes
+    `flock /var/tmp/jkd-selfhost.lock` around `go test`, never around a daemon left running.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `protocol/` | The three contracts: Go types and the method registry (package `protocol`, stdlib only); `schema/` JSON Schema 2020-12 (embedded, package `protocol/schema`); `validate/`; `graphwire/` (graph fragments on the wire); `conformance/` recorded `.jsonl` transcripts; `asyncapi.json` (generated) |
+| `cmd/jk` | The client: every verb (build, test, run, history, results, details, flaky, slowest, status, daemon, doctor, config, env, completion, mcp, web, decide, code), rendering in the three output modes, the stdio MCP relay (`internal/mcpbridge`) |
+| `cmd/jkd` | The daemon process: pipeline services, then `internal/front` (`--no-http`, `--http-addr`) |
+| `cmd/jk-gocacheprog` | The `GOCACHEPROG` helper sharing jkd's CAS |
+| `internal/rpc` | Newline-delimited JSON-RPC 2.0: framing, multiplexed connection, cancellation |
+| `internal/transport` | `Listen` / `Dial` over a Unix socket (loopback TCP + token on Windows), daemon paths (socket, tokens, log), discovery and spawn, `WriteOwnerOnly` (0600; a protected DACL on Windows) |
+| `internal/daemon` | The daemon: sessions, job registry, event fan-out, drain, the history and graph families, the in-process face the fronts use (`local.go`) |
+| `internal/front` | What jkd serves beside its socket: the HTTP API and dashboard (`internal/httpapi`, `web/`), MCP at `/mcp` (`internal/mcp`), their backends over daemon, pipeline, journal and graph; the graph service and the anchors push |
+| `internal/httpapi` | REST routes, SSE streams, security gates, static serving (`ROUTES.md`) |
+| `internal/mcp`, `internal/mcp/tools` | The MCP server (protocol, sessions, HTTP and stdio transports) and the one neutral tool list |
+| `web/` | The dashboard's files (embedded), with their `node --test` suites |
+| `internal/pipeline` | The build pipeline: workspace → members → plan through the packs → one scheduler → events, journal, outcome; project/info; status figures; toolchain listing; the graph service's Source |
+| `internal/pack` | The daemon's side of the pack and worker contracts: hosts, plan to action graph, execution through the cache |
+| `internal/gopack` | The Go pack (intercept depth); `gograph` its exact graph extractor on `go/packages` |
+| `internal/journal` | Build records, results file, details transcript, histories, the agent report (`AgentVerdict`, `AgentProblems`) |
+| `internal/cas`, `internal/action` | Content-addressed store; action records, keys, action cache |
+| `internal/sched`, `internal/proc` | Action DAG scheduler; process launch, leases, containment, admission |
+| `internal/toolchain` | Toolchain store: discover, pin, download, verify, install |
+| `internal/workspace` | `jk.toml` (format: `docs/manifest.md`), workspace and member discovery, configuration layers |
+| `internal/graph` | Code graph: ids, spans, nodes, edges, grades, fragments, linker, snapshot; `query` (usages, find, outline, impact), `extract/syntactic` (tree-sitter), `extract/envconfig` (env and config anchors) |
+| `internal/graphsvc` | The graph per workspace in jkd: walk, CAS-cached fragments, exact passes through the packs, snapshot, incremental refresh |
+| `internal/graphapi` | The `graph/*` client methods over a graph (query results in wire form) |
+| `internal/anchors` | What a hand edit left under an old name: the stale record and the lines a passing verdict ends with |
+| `internal/term`, `internal/tui`, `internal/cli/args`, `internal/cli/output` | Terminal layer; rendering of job events; argument parsing and dispatch; output-mode selection |
+| `packs/` | Out-of-process language packs as jkd loads them (`--packs`, `$JK_PACKS`, `<home>/packs`): `packs/java` (descriptor, `assemble.sh` and `build-home.sh`, contract tests; `manifest` and `cmd/jk-manifest-rewrite`, the rewriter from jk's flat `jk.toml`) |
+| `packs/java/jvm` | The Java pack's JVM source: 43 modules of the Java-only jk at their old relative paths (`server/pack-host` is the host and workers), root `jk.toml` and `jk-lock.toml`, guards and baselines; built by the pinned Java jk 0.60.0, no `.go` file in it |
+| `e2e` | Go tests driving the real `jk`, `jkd`, `jk-gocacheprog` binaries (fixtures, this repository; `BENCH.md`) |
+| `docs/spikes/` | Measured answers to the open questions in the plan |
+
+## Checks
+
+```
+gofmt -l .            # prints nothing
+go vet ./...
+go test ./...
+GOOS=windows go vet ./... && GOOS=darwin go vet ./...
+```
+
+Also in `go.mod`: `github.com/pelletier/go-toml/v2`, `golang.org/x/tools` (`go/packages` for the
+Go pack's exact facts), `github.com/odvcencio/gotreesitter` (import grammar packages one by one; see
+`docs/spikes/tree-sitter.md`), `github.com/ulikunitz/xz` (`.tar.xz` toolchain archives, registered
+in `internal/toolchain`).
+
+`protocol/` is shared. Change it only where your own contract needs it, keep the change small,
+regenerate `protocol/asyncapi.json` (`go run ./protocol/cmd/asyncapi`), and leave
+`go test ./protocol/...` green. Read `protocol/README.md` first: its numbered design decisions bind
+every package.

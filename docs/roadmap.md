@@ -1,0 +1,234 @@
+# Go-forward plan
+
+Decided by the owner on 2026-11-28. This file is the order of work from here; `docs/plan.md` stays
+the design and its Status section stays the truth about what exists. Where the two disagree on
+direction, this file wins and `plan.md` is to be brought into line.
+
+## Decisions
+
+1. **The Go implementation is the product.** No new development happens in the Java-only jk. It
+   stays as a reference to learn from and to bench against in the short term, then it is archived.
+2. **Repositories.** `JumpKickOSS/jk` becomes `JumpKickOSS/jk-java`. A fresh `JumpKickOSS/jk`
+   starts from a shallow copy of this tree: all the Go code, and the Java the Java pack needs to
+   run (today that Java lives on branch `wip/pack-host` of the old repository). A clean cut: no
+   history carried over. Locally `~/src/oss/jk` becomes `~/src/oss/jk-java` with its origin
+   repointed.
+3. **Languages, in this order** (the owner's list, 2026-11-28; it replaces the earlier order):
+
+   | Phase | Languages |
+   |---|---|
+   | 1 | Java/Kotlin/Groovy, Go |
+   | 2 | TypeScript/JavaScript, SQL |
+   | 3 | Python |
+   | 4 | Scala (if cheap), then C# |
+   | 5 | Rust |
+   | 6 | Swift |
+   | 7 | PHP, Ruby |
+   | 8 | C/C++ |
+   | after 8 | other .NET languages (VB.NET, F# and the like), only if cheap |
+
+   No long tail of rarely used languages beyond this list: breadth of that kind is why other tools
+   stay shallow. **1.0.0 is cut at the end of phase 3** (confirmed by the owner).
+
+   Languages that ride on a runtime jk already hosts are taken only because they come nearly free:
+   Groovy (moved into phase 1 beside Kotlin on 2026-11-28: the work is already under way) and
+   Scala (phase 4, ahead of C#, if it proves cheap) on the JVM; after phase 8,
+   other .NET languages on the C# pack's host if they are cheap to add. None of them may delay the
+   language whose phase they share.
+4. **Releases.** A first public release with Java/Kotlin and Go. TypeScript/JavaScript, and
+   possibly SQL, follow fast: most Java and Go projects have a front-end member and a database.
+5. **SQL is Go-native and serves every language.** No JVM is needed to understand a schema. The
+   generic agent tools from Smaq (`~/src/oss/smaq`, the owner's, Apache-2.0) are reimplemented in
+   Go inside JumpKick; Smaq continues as its own product (a typed data-access toolchain for Java
+   and Kotlin) with that part pruned out. JumpKick does not become an ORM replacement. A hook by
+   which Smaq and other database tools extend the advice given to agents is a distant backlog item.
+6. **An outline tier for files, not languages.** The file types every repository has get outlines
+   and anchors: YAML, Dockerfiles and compose, shell, Markdown, protobuf, Terraform, and where they
+   justify it Kubernetes manifests and Helm, CI workflows (GitHub Actions, GitLab CI) and forge
+   files (CODEOWNERS, issue and PR templates). A file with no extractor is counted as unread in
+   every answer.
+
+## Two products, one engine
+
+Decided by the owner, 2026-11-28. The names are working names; he may rename later.
+
+- **JumpKick** (written **JumpKick Workbench** where it must be told apart): the workbench for
+  coding agents and the people who direct them. The daemon, the code graph, MCP and LSP, the
+  verify loop, and a harness for every ecosystem. It does things each ecosystem's way: `go test`
+  for Go, Cargo for Rust, the package manager's scripts for JavaScript. It should need no
+  `jk.toml` in a repository that has `go.mod`, `Cargo.toml` or `package.json`.
+- **JumpKick Java**: the build tool for the JVM (action cache, incremental compiles, test
+  selection, toolchains, packaging, publish), intimately integrated with the workbench. For Java
+  it plays the part Cargo plays for Rust: the native tool the workbench's harness drives, and the
+  one that gives the workbench full depth.
+
+Split: identity, documentation, first-run experience. Not split: the repository, the daemon, the
+protocol, the cache, the release train. Three rules keep the benefits of the combined product:
+one daemon (the Java build and the graph share a process, a cache and a memory budget); one
+contract (the Java build reaches the core only through the pack contract, no private channel);
+one release train (same version, tested together).
+
+**One binary.** `jk` serves both. The neutral verbs (build, test, run, code, agents, mcp, and the
+rest of the workbench's) are always there; the Java-only verbs (dependency editing, publish,
+install, native image, JDK management and the like) appear only in a JumpKick Java project, as
+the harness declares them.
+
+**Maven and Gradle projects.** The first public release drives Java only through JumpKick Java.
+Driving an unmodified Maven or Gradle build at shallow depth (the old "attach mode"), with
+JumpKick Java as the upgrade to full depth, is the first thing after that release.
+
+Vocabulary: **workbench** (the agent-facing product), **harness** (the piece that knows one
+ecosystem and drives its native tool; today's "pack" in the code), **native tool** (Cargo, `go`,
+npm, `dotnet`, and for the JVM, JumpKick Java).
+
+## What "deep" means, the same for every 1.0 language
+
+A language is done when all of these hold, each with a test through the real `jk` and `jkd` and a
+number where one applies:
+
+1. Build and test run through jk with caching and test selection (at the depth the plan gives the
+   language: jk's own for Java/Kotlin, intercept for Go, to be decided for TypeScript and Python).
+2. Exact graph facts come from the language's own compiler or type checker, in the same run the
+   build already does where that is possible. Answers state their tier and completeness.
+3. Rename is proven by re-checking; other refactorings as the language allows.
+4. Anchors are extracted on the code side (environment, configuration, routes, SQL).
+5. The agent bench has rows for it.
+
+### Rich languages get rich support; no lowest common denominator
+
+Decided by the owner, 2026-11-28. The ladder is the shape every language aims at, not a bar that
+caps the others.
+
+- **Meet each ecosystem where it is.** Use its tooling and its culture. Where a language and its
+  common tools cannot surface the facts a feature needs (Python, JavaScript and other dynamic
+  languages will hit this), jk gives the best support it can and says what it could not know. That
+  is accepted.
+- **Never nerf a rich language to match a poor one.** Java, Kotlin, Go and TypeScript keep every
+  feature their compilers can support, whatever Python can or cannot do.
+- **One toolset, bucketed.** Like operations keep the same or a similar spelling in every language
+  (the verbs, the MCP tools, the answer shapes). A pack declares what it supports; a tool that a
+  language cannot back is absent or answers at a stated lower tier, never silently weaker. Some
+  limits will simply be accepted.
+- **Play to each language's strengths.** Dynamic runtimes offer things compiled ones do not: a
+  REPL or a live process to ask, cheap start-up and cheap single-test runs, scripting to fill
+  holes, runtime introspection of what a name really is. Where those give an agent a better loop
+  than static facts would, the pack uses them (for example: confirm a doubtful reference by
+  running the one test that covers it; ask a live interpreter for a symbol's origin), and the
+  answer says the fact came from a run.
+
+Python has no compiler; its exact tier is a type checker's, and dynamic code grades lower. The
+tiers already say so.
+
+## Order of work
+
+### A. Phase 1 and the first public release: Java/Kotlin and Go
+
+Acceptance is the fork ticket's list, now a release list:
+- **Scoreboard** (`e2e/BENCH.md`): no row lost to the Java-only jk beyond noise, or the loss
+  accepted. Graph creation as fast or faster. Open today: `format --check`, the wide rename's wall,
+  jkd's memory with a graph loaded.
+- **Parity** (`docs/parity.md`): no absent row a Java user meets in the templates and examples.
+- **Kotlin and Groovy exact graph facts** (the Java-only jk had them; jkd compiles both but
+  answers syntactically), with references bound across Java, Kotlin and Groovy.
+- **Honest coverage**: files without an extractor counted as unread.
+- **Runs on macOS and Windows**: the checks and the self-host build, not only `go vet`.
+- **Release engineering**: LICENSE and NOTICE; CI on three platforms with the scoreboard as perf
+  gates; a release pipeline (static binaries, signing, provenance, install scripts, Homebrew and
+  Scoop); `jk self update` against a real release; a user-level service install; a SECURITY.md.
+- **Agent surface**: a model-callable route to off-list tools; agent hosts beyond the current
+  seven (Codex first); the dashboard's CDN assets vendored; user documentation.
+- **Proof**: the agent bench on jkd (tiers 0 and 1), with the standard-LSP arm and the Gortex arm
+  where ready.
+- **Repository cutover** (decision 2), before the release.
+
+### B. Phase 2, the fast follow: TypeScript/JavaScript and SQL, with the outline tier
+
+- **TypeScript/JavaScript pack.** The Node pack host is the second runtime host; it proves the
+  runtime-hosts design carries over (`docs/design/runtime-hosts.md`). Decide with measurements
+  between hosting the compiler API and asking a language server.
+- **SQL, Go-native.**
+  - Syntactic tier: find DDL, migration and query files through the graph and read tables,
+    columns, keys and indexes from syntax, per dialect.
+  - Exact tier: either interpret the DDL and migrations in order (static), or connect to a local
+    database or container and read the true schema. PostgreSQL first, then the engines Smaq covers.
+  - Agent tools: the schema in a few hundred tokens, where a table or column is used, what a
+    migration breaks; tables and columns as anchors linked to the code that names them in any
+    language, reported stale after a build.
+  - **PostgreSQL's own parser (libpg_query) is the gold standard**, and PostgreSQL matters enough
+    that the owner will take a cgo cost for it if there is no good alternative (2026-11-28). The
+    order: try a pure-Go route first (libpg_query compiled to WebAssembly and run in-process, or a
+    pure-Go parser), and race it against native libpg_query on Smaq's corpus for fidelity, speed,
+    memory and binary size. If the pure-Go route loses too badly, weigh the native one and
+    **isolate its pain**: keep `jk` and `jkd` themselves pure Go and cross-compilable, and put the
+    native parser behind a boundary, for example a small per-platform helper binary that jkd runs
+    as a managed tool process, or a per-platform shared library loaded at run time; built in CI on
+    each platform, optional at install, with the syntactic tier as the fallback when it is absent.
+  - Other dialects: pure-Go parsers or what Smaq learned; no Python runtime (which rules out
+    sqlglot itself, though not its ideas). Smaq's design and tests are the reference; its code is
+    Java and is not ported line by line.
+- **Outline tier** for the file types in decision 6, with a parse byte budget.
+- **Ranked text search** over names, paths, signatures and doc comments.
+- **Interoperation**: SCIP import and export; the daemon speaks LSP outward.
+
+### C. Phase 3: Python, then 1.0
+
+- **Python** pack to the ladder, under the rule above for dynamic languages.
+- 1.0 is cut when phases 1 to 3 pass the ladder.
+
+### D. Phases 4 to 8, after 1.0
+
+Scala if cheap (it already compiles and tests through the Java pack; the ladder's remaining rungs are exact facts and proven refactoring), then C# (phase 4), Rust (5), Swift (6), PHP and Ruby (7), C/C++ (8), then other .NET languages if cheap. Each can get exact facts first
+through a SCIP index or the language-server oracle, and a pack when its phase comes. Also after
+1.0: cross-workspace linking, a graph UI, the database-tool extension hook.
+
+## Rules that stay
+
+- Judge by the scoreboard, old against new while the old exists, then against our own last release.
+- Stay narrow where others are shallow: compiler truth, proof by rebuild, the build loop.
+- Every child process in tests gets a private home; nothing under the real home is written.
+- Nothing is pushed, renamed or released without the owner's go-ahead.
+
+## State against the first-release list (after wave D, integrated, 2026-11-29)
+
+Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `docs/plan.md` Status,
+`docs/parity.md`.
+
+- **Scoreboard: partly.** On a quiet machine, two runs each, jkd wins the cold build, no-op, body
+  edit, test suite, guard, install, idle restarts, every graph row but one, and Kotlin. It loses
+  `format --check` (0.7–3.0 s first, 0.2 s again), the ABI edit in one run of two (0.7 s), idle CPU
+  (4 s), the wide rename on a just-built tree (13.5 s; it wins at 15.6 s once the graph's facts are
+  fresh), the test suite's peak (6.2–6.4 GiB against the 6.0 target), test sources exact (~55 s
+  after a build), jkd's memory with a graph (162–569 MiB against 200), and the Scala and Groovy cold
+  builds with Scala's resident memory. Graph creation is faster at every step but test sources.
+- **Parity: partly.** 28 absent and 148 partial of 276 rows. Not checked row by row against what
+  a Java user meets in the templates and examples (git and path dependencies, precise affected
+  tests, URL/script/git tools are among the absent).
+- **Kotlin and Groovy exact facts: done.** References bind across Java, Kotlin and Groovy
+  (`TestJavaGraphKotlinExact`, `TestJavaGraphGroovyExact`); an edited Kotlin file is compiled by
+  the fresh-facts step (`TestJavaFreshFactsKotlin`). Not read: inline calls, operator conventions,
+  Groovy's dynamic property access; Scala stays unread.
+- **Honest coverage: done.** A text file no extractor reads counts unread in every answer, and a
+  compiled-only source until its facts are for its content (`TestZeroConfigGoModuleNoHarnessWords`,
+  `TestUnextractedSourceTakesReportedFacts`). `go.mod` itself counts as unread.
+- **macOS and Windows: partly.** The checks and the e2e suite passed on both hosts on branch
+  `ports`, except three Windows failures and the pack host's home leak, all fixed by reading at the
+  integration and **not run on Windows since**. The self-host build has run on neither.
+- **Release engineering: partly.** Done and run here: LICENSE, NOTICE, SECURITY.md (three gaps
+  closed at the integration: downgrade protection, the signing passphrase, pprof), generated
+  third-party notices, reproducible `jk-dist` archives, signing with ed25519, install scripts
+  (install.ps1 under PowerShell 7 on Linux), the user-level service (systemd run; launchd and Task
+  Scheduler not), the perf gate with budgets from quiet runs. Not done: CI has never run on GitHub;
+  Sigstore and SLSA never produced; Homebrew and Scoop manifests generated, not published; `jk self
+  update` only against a local site; no notarization or Authenticode; the release key and site.
+- **Agent surface: done, unverified in real hosts.** Off-list tools through `skill` (read-only) and
+  `call` (writes); Codex and seven more hosts wired (14), `-g`, doctor, safe-edit tokens; the
+  dashboard's assets vendored; 12 pages of `docs/user/`. No model or real host has been run against
+  the new route or the new hosts' files.
+- **Proof: partly.** Agent bench tier 0 on jkd: 2 of 2, level with the Java-only jk. Tier 1, the
+  standard-LSP arm and the Gortex arm: not run in this wave.
+- **Repository cutover: partly.** The tree is cut (this repository: module `jumpkick.build/jk`,
+  the pack's Java in `packs/java/jvm`, built by a pinned Java jk 0.60.0) and proven from a clean
+  clone with the old trees hidden: the checks, the e2e and pack suites, the self-host build and the
+  pack host's own tests pass (`docs/design/cutover.md`, Appendix A). The house-rule guards of
+  `clients/cli` and `server/engine` do not (they scan parts of the old repository). Nothing moved,
+  renamed or pushed: steps 5–13 wait for the owner.

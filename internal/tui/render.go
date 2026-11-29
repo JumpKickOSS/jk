@@ -1,0 +1,477 @@
+package tui
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+
+	"jumpkick.build/jk/internal/cli/output"
+	"jumpkick.build/jk/internal/rpc"
+	"jumpkick.build/jk/internal/term"
+	"jumpkick.build/jk/protocol"
+)
+
+// Exit codes a job's settle returns (the earlier client's Exit).
+const (
+	ExitOK          = 0
+	ExitFailure     = 1
+	ExitConfig      = 2
+	ExitTestsFailed = 4
+	ExitUsage       = 64
+	ExitSoftware    = 70
+	ExitInterrupted = 130
+)
+
+// Renderer turns one job's event stream into output. Event and Finish may be called from
+// different goroutines; implementations lock.
+type Renderer interface {
+	// Event renders one job event.
+	Event(e protocol.JobEvent)
+	// Finish settles the run with its outcome, or with err when the submit failed before one
+	// arrived, and returns the process exit code.
+	Finish(outcome *protocol.JobOutcome, err error) int
+}
+
+// Options configure a job's renderer.
+type Options struct {
+	// Title is the plan name on the chip ("Build", "Test", "Run").
+	Title string
+	// Verb is the job's verb, which picks the settle line's words (build, test, run).
+	Verb     string
+	Decision output.Decision
+	// Console carries the human streams (and the live region's frames, through Raw).
+	Console *Console
+	// Printer writes the machine stream when the decision is machine output.
+	Printer *output.Printer
+	// Verbose and Quiet are -v and -q.
+	Verbose, Quiet bool
+	// Now is the clock; time.Now when nil.
+	Now func() time.Time
+	// Size is the terminal's size for the live region; term.CurrentSize when nil.
+	Size func() term.Window
+	// Status reports to the terminal (OSC 9;4 or 7501) from the live region; nil sends nothing.
+	Status *TerminalStatus
+	// NoTicker turns off the renderer's own animator or heartbeat goroutine; tests call Tick.
+	NoTicker bool
+	// Interrupted reports whether the user pressed Ctrl-C (the cancel was theirs).
+	Interrupted func() bool
+	// WindowTitle is the terminal title's base a live region keeps while it paints ("JumpKick -
+	// Building shop..."); "" sets none. The caller has applied --no-osc.
+	WindowTitle string
+	// PeekOpen opens the process-output window (Ctrl-O) from the start (build-output = true).
+	PeekOpen bool
+	// Notify sends the desktop notification when the run settles; nil sends none.
+	Notify *Notifier
+}
+
+// Suspender is a renderer that gives the terminal back while the process is stopped (Ctrl-Z) and
+// takes it again on fg.
+type Suspender interface {
+	Suspend()
+	Resume()
+}
+
+// NewRenderer picks the renderer the decision calls for: machine for -O jsonl, the live region
+// on a live ANSI terminal, else append-only lines (with the plain progress cadence on a terminal
+// under --no-ansi).
+func NewRenderer(o Options) Renderer {
+	if o.Now == nil {
+		o.Now = time.Now
+	}
+	if o.Size == nil {
+		o.Size = term.CurrentSize
+	}
+	if o.Title == "" {
+		o.Title = capitalize(o.Verb)
+	}
+	d := o.Decision
+	if d.Machine {
+		return newMachine(o)
+	}
+	animate := d.Out.Terminal && !d.NoProgress && !o.Quiet && !o.Verbose
+	if animate && d.Out.Live && d.Out.ANSI {
+		return newLive(o)
+	}
+	return newAppend(o, animate && !d.Out.ANSI)
+}
+
+// Ticker is a renderer with a clock of its own (an animator, a heartbeat).
+type Ticker interface {
+	// Tick advances the renderer's clock-driven output once.
+	Tick()
+}
+
+// startTicker calls tick every period until stop is closed.
+func startTicker(period time.Duration, tick func()) (stop func()) {
+	done := make(chan struct{})
+	var once sync.Once
+	go func() {
+		t := time.NewTicker(period)
+		defer t.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-t.C:
+				tick()
+			}
+		}
+	}()
+	return func() { once.Do(func() { close(done) }) }
+}
+
+// ---- settle ----
+
+// settlement is how a run ends on screen: the wedge and the exit code.
+type settlement struct {
+	wedge Wedge
+	code  int
+}
+
+// errorText is what a failed submit says: the daemon's message, or the transport's.
+func errorText(err error) string {
+	var re *rpc.Error
+	if errors.As(err, &re) {
+		return re.Message
+	}
+	return err.Error()
+}
+
+// errorExit is the exit code of a request that failed with err.
+func errorExit(err error) int {
+	if errors.Is(err, context.Canceled) {
+		return ExitInterrupted
+	}
+	var re *rpc.Error
+	if errors.As(err, &re) {
+		return codeExit(re.Code)
+	}
+	return ExitSoftware
+}
+
+func codeExit(c rpc.Code) int {
+	switch c {
+	case rpc.CodeRequestFailed, rpc.CodeDeadline, rpc.CodeQueueWait, rpc.CodeMemoryBudget, rpc.CodeDisk,
+		rpc.CodeAlreadyRunning:
+		return ExitFailure
+	case rpc.CodeVersionSkew, rpc.CodeAuth, rpc.CodeInvalidParams:
+		return ExitConfig
+	case rpc.CodeRequestCancelled:
+		return ExitInterrupted
+	}
+	return ExitSoftware
+}
+
+// took is the run's duration suffix.
+func (r *Run) took(t Theme) string {
+	d := r.elapsed()
+	if r.outcome != nil && r.outcome.DurationMs > 0 {
+		d = time.Duration(r.outcome.DurationMs) * time.Millisecond
+	}
+	return t.Took(d, r.suspendedMs)
+}
+
+// standalone reports whether the run is one project, not a workspace: it planned only the root.
+func (r *Run) standalone() bool {
+	return len(r.order) == 1 && r.order[0] == protocol.RootMember
+}
+
+// settle decides the closing wedge for the outcome (or the submit error).
+func (r *Run) settle(t Theme, verb string, err error, byUser bool) settlement {
+	if r.outcome == nil {
+		if err == nil {
+			err = errors.New("the daemon closed the job without an outcome")
+		}
+		if errors.Is(err, context.Canceled) {
+			return settlement{CancelledWedge(t, r.Title, "job", true, r.took(t)), ExitInterrupted}
+		}
+		return settlement{FailedTo(t, r.Title, errorText(err)), errorExit(err)}
+	}
+	o := r.outcome
+	s := r.settleOutcome(t, verb, byUser)
+	if o.ExitCode != 0 {
+		// The daemon decides the exit status when it says one.
+		s.code = o.ExitCode
+	}
+	return s
+}
+
+func (r *Run) settleOutcome(t Theme, verb string, byUser bool) settlement {
+	o := r.outcome
+	switch o.Status {
+	case protocol.JobCancelled:
+		return settlement{CancelledWedge(t, r.Title, "job", byUser, r.took(t)), ExitFailure}
+	case protocol.JobSucceeded, protocol.JobDetached:
+		if verb == "run" {
+			return settlement{WorkWedge(r.Title, r.successTail(t, verb)), ExitOK}
+		}
+		return settlement{OKWedge(r.Title, r.successTail(t, verb)), ExitOK}
+	}
+	failed := r.failedMembers()
+	if len(failed) == 0 && o.Error != nil {
+		return settlement{FailedTo(t, r.Title, o.Error.Message), codeExit(rpc.Code(o.Error.Code))}
+	}
+	subject := verb
+	switch {
+	case len(failed) == 1:
+		subject = r.memberName(failed[0])
+	case len(failed) > 1:
+		subject = plural(len(failed), "member")
+	}
+	if n := len(r.stoppedMembers()); n > 0 {
+		subject += "; " + fmt.Sprint(n) + " stopped"
+	}
+	tail := subject + " " + r.took(t)
+	if verb == "test" {
+		tail = subject + " — failed " + r.took(t)
+	}
+	code := ExitFailure
+	if r.testFailures > 0 && r.toolFailures == 0 {
+		code = ExitTestsFailed
+	}
+	return settlement{FailedTo(t, r.Title, tail), code}
+}
+
+func (r *Run) failedMembers() []string {
+	var out []string
+	for _, id := range r.finishOrder() {
+		if r.members[id].status == "failed" {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+func (r *Run) stoppedMembers() []string {
+	var out []string
+	for _, id := range r.finishOrder() {
+		if r.members[id].status == "cancelled" {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+// finishOrder is the finished members, in plan order then any the plan did not name.
+func (r *Run) finishOrder() []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, id := range r.order {
+		seen[id] = true
+		if m := r.members[id]; m != nil && m.finished {
+			out = append(out, id)
+		}
+	}
+	for id, m := range r.members {
+		if !seen[id] && m.finished {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+// successTail is the green wedge's message.
+func (r *Run) successTail(t Theme, verb string) string {
+	ok := t.Paint("Build successful", t.success())
+	upToDate := "Build up to date"
+	count := func(n int) string {
+		return t.Paint(fmt.Sprint(n), t.focused()) + " member" + map[bool]string{true: "", false: "s"}[n == 1]
+	}
+	built, checked := 0, 0
+	for _, id := range r.finishOrder() {
+		m := r.members[id]
+		if m.status != "succeeded" && m.status != "skipped" {
+			continue
+		}
+		if m.didWork {
+			built++
+		} else {
+			checked++
+		}
+	}
+	noop := r.outcome != nil && r.outcome.Noop != "" || built == 0
+	switch verb {
+	case "test":
+		return r.testTail(t, count)
+	case "selftest":
+		return t.Paint("Selftest passed", t.success()) + " " + r.took(t)
+	}
+	if r.standalone() {
+		if noop {
+			return ok + ". " + upToDate + " " + r.took(t)
+		}
+		return ok + ". Built project " + r.took(t)
+	}
+	var frag string
+	switch {
+	case noop && (r.planned == 0 || checked == 0):
+		frag = upToDate
+	case noop:
+		frag = upToDate + " (" + count(checked) + " checked)"
+	default:
+		frag = "Built " + count(built)
+		if checked > 0 {
+			frag += fmt.Sprintf(", %d up to date", checked)
+		}
+	}
+	return ok + ". " + frag + " " + r.took(t)
+}
+
+// testTail is the test verb's success message (the earlier client's workspaceTestSuccessTail).
+func (r *Run) testTail(t Theme, count func(int) string) string {
+	n, served, ran, skipped := 0, 0, 0, 0
+	for _, id := range r.finishOrder() {
+		m := r.members[id]
+		if !m.hasTests {
+			continue
+		}
+		n++
+		if m.testsServed {
+			served++
+		}
+		ran += m.testsTotal
+		skipped += m.testsSkipped
+	}
+	if n == 0 {
+		return "No tests to run"
+	}
+	skips := ""
+	if skipped > 0 {
+		skips = "; " + plural(skipped, "test") + " skipped"
+	}
+	if served == 0 && skipped > 0 && skipped >= ran {
+		return "No test ran" + skips + " " + r.took(t)
+	}
+	lead := "Tests passed"
+	if n > 1 {
+		lead = "Tests passed for " + count(n)
+	}
+	switch {
+	case served == 0:
+	case served >= n:
+		all := "served from cache"
+		if n > 1 {
+			all = "all " + all
+		}
+		lead += ". Build up to date (" + all + ")"
+	default:
+		lead += ", " + t.Paint(fmt.Sprint(served), t.focused()) + " served from cache"
+	}
+	return lead + skips + " " + r.took(t)
+}
+
+// countBracket is "[01 of 16]": the numerator zero-padded to the total's width, the brackets
+// dark gray.
+func countBracket(t Theme, n, total int) string {
+	w := len(fmt.Sprint(total))
+	return t.Paint("[", t.darkGray()) + fmt.Sprintf("%0*d of %d", w, n, total) + t.Paint("]", t.darkGray())
+}
+
+// completionLine is a finished member's line: "✓ [01 of 16] name took 16ms", "✘ … — failed",
+// "⊛ … — stopped".
+func (r *Run) completionLine(t Theme, m *memberState, index int) string {
+	total := max(r.planned, index)
+	name := r.memberName(m.member)
+	var b strings.Builder
+	switch m.status {
+	case "succeeded", "skipped":
+		b.WriteString(t.Paint(GlyphCheck, t.success()) + " " + countBracket(t, index, total) + " ")
+		b.WriteString(t.Paint(name, t.success().CrossedOut()) + " ")
+		if m.hasTests && m.testsServed && !m.didWork {
+			none := "no tests run"
+			if m.testsTotal > 0 {
+				none += fmt.Sprintf(" (%d replayed)", m.testsTotal)
+			}
+			b.WriteString(t.Paint(none, t.midGray()) + " ")
+		}
+		wait := m.waitMs
+		if wait < 1000 {
+			wait = 0
+		}
+		b.WriteString(t.TookWaiting(time.Duration(m.durationMs)*time.Millisecond, wait))
+	case "cancelled":
+		b.WriteString(t.Paint(GlyphCancelled, t.midGray()) + " " + countBracket(t, index, total) + " ")
+		b.WriteString(t.Paint(name, t.coordName()) + " " + t.Paint("— stopped", t.midGray()))
+	default:
+		b.WriteString(t.Paint(GlyphCross, t.errorStyle()) + " " + countBracket(t, index, total) + " ")
+		b.WriteString(t.Paint(name, t.coordName()) + " " + t.Paint("— failed", t.errorStyle()))
+	}
+	return b.String()
+}
+
+// blocks keeps each member's printable block: diagnostics (and, when asked, process output) in
+// arrival order, its failed tests grouped at the end.
+type blocks struct {
+	texts     map[int]protocol.Diagnostic
+	lines     map[string][]string
+	testFails map[string][]protocol.Diagnostic
+}
+
+func newBlocks() *blocks {
+	return &blocks{texts: map[int]protocol.Diagnostic{}, lines: map[string][]string{}, testFails: map[string][]protocol.Diagnostic{}}
+}
+
+// diagnostic records d under member, filling a repeat's text from its first telling.
+func (b *blocks) diagnostic(t Theme, name, member, step string, d protocol.Diagnostic) {
+	if d.TextID > 0 {
+		b.texts[d.TextID] = d
+	}
+	if d.SameAs > 0 {
+		if first, ok := b.texts[d.SameAs]; ok {
+			if d.Message == "" {
+				d.Message = first.Message
+			}
+			if d.Stack == "" {
+				d.Stack = first.Stack
+			}
+		}
+	}
+	if d.Code == "test-failure" || d.Test != nil {
+		b.addTestFail(member, d)
+		return
+	}
+	b.lines[member] = append(b.lines[member], RenderDiagnostic(t, name, step, d)...)
+}
+
+// testCase records a failed or aborted case as a test failure of member: a pack may report a
+// failure only as its case (the Go pack does), or as a diagnostic too (one block entry per test).
+func (b *blocks) testCase(member string, r protocol.TestResult) {
+	if r.Outcome != protocol.TestFailed && r.Outcome != protocol.TestAborted {
+		return
+	}
+	msg := r.Message
+	if msg == "" {
+		msg = string(r.Outcome)
+	}
+	test := r.Test
+	b.addTestFail(member, protocol.Diagnostic{Severity: protocol.SeverityError, Code: "test-failure", Message: msg,
+		Exception: r.Exception, Location: r.Location, Stack: r.Stack, Test: &test})
+}
+
+// addTestFail adds d to member's failed tests unless that test is there already.
+func (b *blocks) addTestFail(member string, d protocol.Diagnostic) {
+	if d.Test != nil {
+		key := testKey(*d.Test)
+		for _, f := range b.testFails[member] {
+			if f.Test != nil && testKey(*f.Test) == key {
+				return
+			}
+		}
+	}
+	b.testFails[member] = append(b.testFails[member], d)
+}
+
+func testKey(id protocol.TestID) string { return strings.Join(id.Container, "\x00") + "\x01" + id.Case }
+
+func (b *blocks) output(member, line string) { b.lines[member] = append(b.lines[member], line) }
+
+// take returns and forgets member's block.
+func (b *blocks) take(t Theme, name, member string) []string {
+	out := append(b.lines[member], RenderTestFailures(t, name, b.testFails[member])...)
+	delete(b.lines, member)
+	delete(b.testFails, member)
+	return out
+}

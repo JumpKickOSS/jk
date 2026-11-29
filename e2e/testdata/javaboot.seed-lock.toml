@@ -1,0 +1,271 @@
+version = 1
+generated-by = "jk 0.60.1-SNAPSHOT"
+generated-by-build = "bd107eb723ed"
+generated-by-build-time = "2026-11-24T23:01:37Z"
+resolution-algorithm = "pubgrub-v1"
+jk-min = "0.52.0"
+manifests-sha256 = "04e003229e87bf307f0b37039ed7fd59df159e9be9666052855356dca8f70bff"
+project-id = "a07884547e2a6acc5c90a61613e8cc29"
+
+[jdk]
+suggested-vendor = "temurin"
+suggested-version = "25.0.4.1"
+
+[[artifact]]
+name     = "commons-logging:commons-logging:jar:"
+version  = "1.3.6"
+source   = "central+https://repo.maven.apache.org/maven2/"
+checksum = "sha256:f8ead8943401081dea0aa824b5b1ba40a0e4ed297a572a0f02258150a0b62357"
+pinned-by = "org.springframework.boot:spring-boot-dependencies:4.1.2"
+scopes   = ["main"]
+licenses = ["Apache-2.0"]
+
+[[artifact]]
+name     = "io.micrometer:micrometer-commons:jar:"
+version  = "1.17.2"
+source   = "central+https://repo.maven.apache.org/maven2/"
+checksum = "sha256:af8c85e879025ce30c381e6810e14c4f52b4150894e36c815860d14763271348"
+pinned-by = "org.springframework.boot:spring-boot-dependencies:4.1.2"
+scopes   = ["main"]
+licenses = ["Apache-2.0"]
+deps = [
+  "org.jspecify:jspecify:jar:@1.0.1",
+]
+
+[[artifact]]
+name     = "io.micrometer:micrometer-observation:jar:"
+version  = "1.17.2"
+source   = "central+https://repo.maven.apache.org/maven2/"
+checksum = "sha256:d3ff53cfa0532dc1af0de349073f9aeb985e01f4b88c1d904350178805859695"
+pinned-by = "org.springframework.boot:spring-boot-dependencies:4.1.2"
+scopes   = ["main"]
+licenses = ["Apache-2.0"]
+deps = [
+  "io.micrometer:micrometer-commons:jar:@1.17.2",
+  "org.jspecify:jspecify:jar:@1.0.1",
+]
+
+[[artifact]]
+name     = "org.apiguardian:apiguardian-api:jar:"
+version  = "1.1.2"
+source   = "central+https://repo.maven.apache.org/maven2/"
+checksum = "sha256:b509448ac506d607319f182537f0b35d71007582ec741832a1f111e5b5b70b38"
+scopes   = ["test"]
+licenses = ["Apache-2.0"]
+
+[[artifact]]
+name     = "org.jspecify:jspecify:jar:"
+version  = "1.0.1"
+source   = "central+https://repo.maven.apache.org/maven2/"
+checksum = "sha256:070d75f261fe4c5b8202508366715f7f2d4660f88c8ef7e6d3575e48c9683b66"
+pinned-by = "org.springframework.boot:spring-boot-dependencies:4.1.2"
+scopes   = ["main", "test"]
+licenses = ["Apache-2.0"]
+
+[[artifact]]
+name     = "org.junit.jupiter:junit-jupiter-api:jar:"
+version  = "6.0.3"
+source   = "central+https://repo.maven.apache.org/maven2/"
+checksum = "sha256:d655d7e6f0c7ae07f10a2f3bbaaebb6d30e9b26204a068ad9e9b3950aa28792c"
+pinned-by = "org.springframework.boot:spring-boot-dependencies:4.1.2"
+scopes   = ["test"]
+licenses = ["EPL-2.0"]
+deps = [
+  "org.apiguardian:apiguardian-api:jar:@1.1.2",
+  "org.jspecify:jspecify:jar:@1.0.1",
+  "org.junit.platform:junit-platform-commons:jar:@6.0.3",
+  "org.opentest4j:opentest4j:jar:@1.3.0",
+]
+
+[[artifact]]
+name     = "org.junit.jupiter:junit-jupiter-engine:jar:"
+version  = "6.0.3"
+source   = "central+https://repo.maven.apache.org/maven2/"
+checksum = "sha256:1e2fab61ad27ea08fc7c70dd9677cf8c6d1ae5434d42dcfdd633b12c7e7c04d0"
+pinned-by = "org.springframework.boot:spring-boot-dependencies:4.1.2"
+scopes   = ["test"]
+licenses = ["EPL-2.0"]
+deps = [
+  "org.apiguardian:apiguardian-api:jar:@1.1.2",
+  "org.jspecify:jspecify:jar:@1.0.1",
+  "org.junit.jupiter:junit-jupiter-api:jar:@6.0.3",
+  "org.junit.platform:junit-platform-engine:jar:@6.0.3",
+]
+
+[[artifact]]
+name     = "org.junit.jupiter:junit-jupiter-params:jar:"
+version  = "6.0.3"
+source   = "central+https://repo.maven.apache.org/maven2/"
+checksum = "sha256:cf2947e2302b9f8c8a059259a277881c1cadae8fbc2514c16a925cfeb7beb2e5"
+pinned-by = "org.springframework.boot:spring-boot-dependencies:4.1.2"
+scopes   = ["test"]
+licenses = ["EPL-2.0"]
+deps = [
+  "org.apiguardian:apiguardian-api:jar:@1.1.2",
+  "org.jspecify:jspecify:jar:@1.0.1",
+  "org.junit.jupiter:junit-jupiter-api:jar:@6.0.3",
+]
+
+[[artifact]]
+name     = "org.junit.jupiter:junit-jupiter:jar:"
+version  = "6.0.3"
+source   = "central+https://repo.maven.apache.org/maven2/"
+checksum = "sha256:784b65815f479a0c99a9d3a573b142e2a525efb6025d97f751b19e72f90aeda3"
+pinned-by = "org.springframework.boot:spring-boot-dependencies:4.1.2"
+scopes   = ["test"]
+licenses = ["EPL-2.0"]
+deps = [
+  "org.junit.jupiter:junit-jupiter-api:jar:@6.0.3",
+  "org.junit.jupiter:junit-jupiter-engine:jar:@6.0.3",
+  "org.junit.jupiter:junit-jupiter-params:jar:@6.0.3",
+]
+
+[[artifact]]
+name     = "org.junit.platform:junit-platform-commons:jar:"
+version  = "6.0.3"
+source   = "central+https://repo.maven.apache.org/maven2/"
+checksum = "sha256:39f262d09c3d52719fe0b77f080e90a3695e285d779a41b232e17963ae5da200"
+pinned-by = "org.springframework.boot:spring-boot-dependencies:4.1.2"
+scopes   = ["test"]
+licenses = ["EPL-2.0"]
+deps = [
+  "org.apiguardian:apiguardian-api:jar:@1.1.2",
+  "org.jspecify:jspecify:jar:@1.0.1",
+]
+
+[[artifact]]
+name     = "org.junit.platform:junit-platform-engine:jar:"
+version  = "6.0.3"
+source   = "central+https://repo.maven.apache.org/maven2/"
+checksum = "sha256:491e9e4f745f161b8a8e4186a1a7c6a450ea12c70930c9aedae427215301d947"
+pinned-by = "org.springframework.boot:spring-boot-dependencies:4.1.2"
+scopes   = ["test"]
+licenses = ["EPL-2.0"]
+deps = [
+  "org.apiguardian:apiguardian-api:jar:@1.1.2",
+  "org.jspecify:jspecify:jar:@1.0.1",
+  "org.junit.platform:junit-platform-commons:jar:@6.0.3",
+  "org.opentest4j:opentest4j:jar:@1.3.0",
+]
+
+[[artifact]]
+name     = "org.junit.platform:junit-platform-launcher:jar:"
+version  = "6.0.3"
+source   = "central+https://repo.maven.apache.org/maven2/"
+checksum = "sha256:315608372e4dc44bca0ccb3ae8a07ecc206b3367033fa05748a03ccd563f1301"
+pinned-by = "org.springframework.boot:spring-boot-dependencies:4.1.2"
+scopes   = ["test"]
+licenses = ["EPL-2.0"]
+deps = [
+  "org.apiguardian:apiguardian-api:jar:@1.1.2",
+  "org.jspecify:jspecify:jar:@1.0.1",
+  "org.junit.platform:junit-platform-engine:jar:@6.0.3",
+]
+
+[[artifact]]
+name     = "org.opentest4j:opentest4j:jar:"
+version  = "1.3.0"
+source   = "central+https://repo.maven.apache.org/maven2/"
+checksum = "sha256:48e2df636cab6563ced64dcdff8abb2355627cb236ef0bf37598682ddf742f1b"
+scopes   = ["test"]
+licenses = ["Apache-2.0"]
+
+[[artifact]]
+name     = "org.springframework.boot:spring-boot:jar:"
+version  = "4.1.2"
+source   = "central+https://repo.maven.apache.org/maven2/"
+checksum = "sha256:1fbf6443a301eb9a098bd024149c0edc6578b073f75da8c98bc1af84c43a8f59"
+pinned-by = "org.springframework.boot:spring-boot-dependencies:4.1.2"
+scopes   = ["main"]
+licenses = ["Apache-2.0"]
+deps = [
+  "org.springframework:spring-context:jar:@7.0.10",
+  "org.springframework:spring-core:jar:@7.0.10",
+]
+
+[[artifact]]
+name     = "org.springframework:spring-aop:jar:"
+version  = "7.0.10"
+source   = "central+https://repo.maven.apache.org/maven2/"
+checksum = "sha256:babf50a645f4f788e1267078cf891e472f657cabf65518055cf5214220574e3f"
+pinned-by = "org.springframework.boot:spring-boot-dependencies:4.1.2"
+scopes   = ["main"]
+licenses = ["Apache-2.0"]
+deps = [
+  "org.springframework:spring-beans:jar:@7.0.10",
+  "org.springframework:spring-core:jar:@7.0.10",
+]
+
+[[artifact]]
+name     = "org.springframework:spring-beans:jar:"
+version  = "7.0.10"
+source   = "central+https://repo.maven.apache.org/maven2/"
+checksum = "sha256:bd67c6fc887afa30cbcb489ff4f82bf19f818e79ab1cf1bef98dff8a289108ec"
+pinned-by = "org.springframework.boot:spring-boot-dependencies:4.1.2"
+scopes   = ["main"]
+licenses = ["Apache-2.0"]
+deps = [
+  "org.springframework:spring-core:jar:@7.0.10",
+]
+
+[[artifact]]
+name     = "org.springframework:spring-context:jar:"
+version  = "7.0.10"
+source   = "central+https://repo.maven.apache.org/maven2/"
+checksum = "sha256:f0065166b6a5101a871ab8702d6c4011cf39faed370a64e7ef14a3ad2bf2a99a"
+pinned-by = "org.springframework.boot:spring-boot-dependencies:4.1.2"
+scopes   = ["main"]
+licenses = ["Apache-2.0"]
+deps = [
+  "io.micrometer:micrometer-observation:jar:@1.17.2",
+  "org.springframework:spring-aop:jar:@7.0.10",
+  "org.springframework:spring-beans:jar:@7.0.10",
+  "org.springframework:spring-core:jar:@7.0.10",
+  "org.springframework:spring-expression:jar:@7.0.10",
+]
+
+[[artifact]]
+name     = "org.springframework:spring-core:jar:"
+version  = "7.0.10"
+source   = "central+https://repo.maven.apache.org/maven2/"
+checksum = "sha256:a236f31a7c07e3a1a8e7839ec5c0d47b5cc75709132db50416d5dad320341f12"
+pinned-by = "org.springframework.boot:spring-boot-dependencies:4.1.2"
+scopes   = ["main"]
+licenses = ["Apache-2.0"]
+deps = [
+  "commons-logging:commons-logging:jar:@1.3.6",
+  "org.jspecify:jspecify:jar:@1.0.1",
+]
+
+[[artifact]]
+name     = "org.springframework:spring-expression:jar:"
+version  = "7.0.10"
+source   = "central+https://repo.maven.apache.org/maven2/"
+checksum = "sha256:12067b66548f7613fa8938ca6051a6d1dd8c397bf478e0bb1adb9936358ec81d"
+pinned-by = "org.springframework.boot:spring-boot-dependencies:4.1.2"
+scopes   = ["main"]
+licenses = ["Apache-2.0"]
+deps = [
+  "org.springframework:spring-core:jar:@7.0.10",
+]
+
+[[plugin]]
+coordinate = "cc.jumpkick:jk-spring-boot"
+version    = "0.60.1-SNAPSHOT"
+
+[[tool]]
+coordinate = "org.springframework.boot:spring-boot-jarmode-tools"
+version    = "4.1.2"
+checksum   = "sha256:a0d9e74c09c81f2c8e096bc856f327605a34df2209e5cf6884351170c6aa3547"
+
+[[tool]]
+coordinate = "org.springframework.boot:spring-boot-loader"
+version    = "4.1.2"
+checksum   = "sha256:fa8195ba5c3e0f28e3db48492ad95881dd3204c5178098c9a006253c1b6766e9"
+
+[[module]]
+path    = "."
+group   = "com.example.sb"
+name    = "sb"
+version = "1.0.0"
+java    = 25

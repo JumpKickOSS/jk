@@ -1,0 +1,356 @@
+// Package front is what jkd serves beside its socket: the HTTP API and the web dashboard
+// (internal/httpapi, web/), and the MCP server (internal/mcp, internal/mcp/tools) mounted at /mcp
+// behind the same token gate. It adapts the daemon's in-process API (internal/daemon), the build
+// pipeline's services (journal, toolchains, projects) and the graph service to the backend
+// interfaces those packages define, and it publishes every job event and the dashboard's own
+// frames to the dashboard stream.
+//
+// # Where things are
+//
+//	<home>/daemon/jkd.http-token   the bearer token: 32 random bytes, base64url, owner-only (0600 on
+//	                               POSIX; a protected DACL granting the user alone on Windows),
+//	                               stable across restarts; delete it and restart to rotate
+//	<home>/daemon/jkd.http-port    the port last bound, tried first on the next start so a
+//	                               bookmarked dashboard URL keeps working
+//
+// daemon/status reports both endpoints: http {url, tokenPath} (the dashboard; a browser signs in
+// with the token in the URL fragment, `<url>#t=<token>`) and mcp {url, tokenPath} (`<url>mcp`).
+// `jk mcp` reads them to relay its stdio to /mcp.
+//
+// # Configuration
+//
+// The [daemon] table of <home>/config.toml:
+//
+//	[daemon]
+//	http = false        # serve no HTTP (and so no dashboard and no MCP over HTTP)
+//	http-port = 7777    # bind this port (default: the last port, else any free one)
+//	http-host = "127.0.0.1"   # loopback names only; anything else is refused
+//
+// jkd's --no-http and --http-addr host:port override the file; JK_HTTP=0 and JK_HTTP_ADDR do the
+// same through the environment.
+package front
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/pelletier/go-toml/v2"
+
+	"jumpkick.build/jk/internal/anchors"
+	"jumpkick.build/jk/internal/cas"
+	"jumpkick.build/jk/internal/daemon"
+	"jumpkick.build/jk/internal/graphsvc"
+	"jumpkick.build/jk/internal/httpapi"
+	"jumpkick.build/jk/internal/mcp"
+	"jumpkick.build/jk/internal/mcp/tools"
+	"jumpkick.build/jk/internal/transport"
+	"jumpkick.build/jk/protocol"
+	"jumpkick.build/jk/web"
+)
+
+// Settings are what the front serves and where.
+type Settings struct {
+	// Disabled serves nothing beside the socket.
+	Disabled bool
+	// Addr is host:port; "" is 127.0.0.1 and the last port bound, else any free port.
+	Addr string
+}
+
+// ReadSettings reads the [daemon] table of <home>/config.toml, then JK_HTTP / JK_HTTP_ADDR. A
+// file that does not parse is reported and ignored.
+func ReadSettings(home string, getenv func(string) string) (Settings, error) {
+	var s Settings
+	var problem error
+	if b, err := os.ReadFile(filepath.Join(home, "config.toml")); err == nil {
+		var doc struct {
+			Daemon struct {
+				HTTP     *bool  `toml:"http"`
+				HTTPPort int    `toml:"http-port"`
+				HTTPHost string `toml:"http-host"`
+			} `toml:"daemon"`
+		}
+		if err := toml.Unmarshal(b, &doc); err != nil {
+			problem = fmt.Errorf("config.toml: %v", err)
+		} else {
+			if doc.Daemon.HTTP != nil && !*doc.Daemon.HTTP {
+				s.Disabled = true
+			}
+			if doc.Daemon.HTTPPort > 0 || doc.Daemon.HTTPHost != "" {
+				port := ""
+				if doc.Daemon.HTTPPort > 0 {
+					port = strconv.Itoa(doc.Daemon.HTTPPort)
+				}
+				s.Addr = net.JoinHostPort(doc.Daemon.HTTPHost, port)
+			}
+		}
+	}
+	if getenv != nil {
+		switch strings.ToLower(strings.TrimSpace(getenv("JK_HTTP"))) {
+		case "0", "false", "no", "off":
+			s.Disabled = true
+		case "1", "true", "yes", "on":
+			s.Disabled = false
+		}
+		if a := strings.TrimSpace(getenv("JK_HTTP_ADDR")); a != "" {
+			s.Addr = a
+		}
+	}
+	return s, problem
+}
+
+// Config configures a Front.
+type Config struct {
+	Home     string
+	Daemon   *daemon.Daemon
+	Settings Settings
+	Logger   *slog.Logger
+
+	// Services the backends read; any may be nil (its routes and tools answer "not available").
+	Pipeline Pipeline
+	// GraphSource, when set, starts the code graph service (internal/graphsvc) over it: graph
+	// questions on the socket (graph/*), the MCP graph tools, and the anchors a passing build
+	// names (internal/anchors). Its state lives under StateDir/graph and StateDir/anchors;
+	// GraphStore, when set, holds its fragment blobs.
+	GraphSource graphsvc.Source
+	GraphStore  *cas.Store
+	// GraphParse is the graph service's parse helper command (graphsvc.Config.ParseCommand).
+	GraphParse []string
+	StateDir   string
+	// StatusEvery is how often a dashboard that is watching gets a status frame (default 2s).
+	StatusEvery time.Duration
+}
+
+// Front is the running HTTP surface and MCP server.
+type Front struct {
+	cfg   Config
+	log   *slog.Logger
+	srv   *httpapi.Server
+	mcp   *mcp.Server
+	jobs  *jobTracker
+	queue *tools.DecisionQueue
+
+	graphs *graphs
+	push   *anchorPush
+	agents *agentsService
+	apps   *apps // the run tool's apps, stopped with the front
+
+	url       string // the dashboard URL, "" when not serving
+	tokenPath string
+	err       string // why it is not serving
+
+	stop     chan struct{}
+	stopOnce sync.Once
+	done     sync.WaitGroup
+}
+
+var _ daemon.Front = (*Front)(nil)
+
+// Start starts the front: it mints or reads the token, binds the listener and serves. A failure to
+// bind is not fatal: the front reports it in daemon/status and serves nothing.
+func Start(cfg Config) (*Front, error) {
+	if cfg.Daemon == nil {
+		return nil, errors.New("front: no daemon")
+	}
+	log := cfg.Logger
+	if log == nil {
+		log = slog.New(slog.DiscardHandler)
+	}
+	if cfg.StatusEvery <= 0 {
+		cfg.StatusEvery = 2 * time.Second
+	}
+	f := &Front{cfg: cfg, log: log, jobs: newJobTracker(), stop: make(chan struct{})}
+	if cfg.GraphSource != nil {
+		as := anchors.NewService(cfg.StateDir)
+		svc := graphsvc.New(graphsvc.Config{StateDir: cfg.StateDir, Store: cfg.GraphStore, Logger: log, OnRefresh: as.OnRefresh,
+			ParseCommand: cfg.GraphParse}, cfg.GraphSource)
+		f.graphs = &graphs{svc: svc, stale: func(_ context.Context, root, file string) string { return as.ForFile(root, file) }}
+		f.push = newAnchorPush(as, svc)
+		if sk, ok := cfg.Pipeline.(interface{ StageKinds(string) []string }); ok && cfg.Pipeline != nil {
+			m := &mcpBackends{f: f}
+			f.graphs.tests = newTestCompiles(m, m, func() []string { return sk.StageKinds("test") }, log)
+			f.graphs.fresh = newFreshener(m, m, func() []string { return sk.StageKinds("test") }, log)
+		}
+		cfg.Daemon.SetGraph(f.graphs.reader())
+	}
+	f.queue = tools.NewDecisionQueue(tools.DecisionOptions{
+		Link: func(id string) string { return f.url + "#/decisions/" + id },
+	})
+	// One tool set for MCP and for the agents' texts, so AGENTS.md and the skill name what /mcp
+	// serves.
+	f.agents = &agentsService{f: f}
+	set := tools.New(f.mcpBackends())
+	f.agents.set = set
+	cfg.Daemon.SetAgents(f.agents)
+	cfg.Daemon.Observe(f.observe)
+	if cfg.Settings.Disabled {
+		f.err = "disabled ([daemon] http = false, --no-http or JK_HTTP=0)"
+		return f, nil
+	}
+	paths := transport.Paths(cfg.Home)
+	f.tokenPath = paths.HTTPToken
+	token, err := httpapi.LoadOrMintToken(paths.HTTPToken, transport.WriteOwnerOnly)
+	if err != nil {
+		f.err = err.Error()
+		return f, nil
+	}
+	ln, err := f.listen(paths)
+	if err != nil {
+		f.err = err.Error()
+		log.Warn("http not served", "err", err)
+		return f, nil
+	}
+	d := cfg.Daemon
+	b := &httpBackends{f: f}
+	srv, err := httpapi.New(httpapi.Options{
+		Token: token, Version: d.Version(), StartedAt: time.UnixMilli(d.Started()),
+		Identity: map[string]any{"id": d.Identity().ID, "label": d.Identity().Label, "version": d.Version()},
+		Status:   b, Jobs: b, Projects: b, Ide: httpIde(f), History: b, Config: b, Toolchains: b, Decisions: b, Snapshotter: b,
+		Web:  web.Static(),
+		Logf: func(format string, args ...any) { log.Warn(fmt.Sprintf(format, args...), "surface", "http") },
+	})
+	if err != nil {
+		ln.Close()
+		f.err = err.Error()
+		return f, nil
+	}
+	f.srv = srv
+	ms, err := mcp.NewServer(mcp.Options{Name: "jkd", Version: d.Version(), Catalog: set})
+	if err != nil {
+		ln.Close()
+		f.err = err.Error()
+		return f, nil
+	}
+	f.mcp = ms
+	srv.Mount("/mcp", ms)
+	f.done.Add(2)
+	go func() {
+		defer f.done.Done()
+		if err := srv.Serve(ln); err != nil && !errors.Is(err, net.ErrClosed) && err.Error() != "http: Server closed" {
+			log.Warn("http serve", "err", err)
+		}
+	}()
+	go func() {
+		defer f.done.Done()
+		f.statusLoop()
+	}()
+	log.Info("http serving", "url", f.url)
+	return f, nil
+}
+
+// listen binds the configured address, else 127.0.0.1 on the port last bound, else any port.
+func (f *Front) listen(paths transport.DaemonPaths) (net.Listener, error) {
+	portFile := filepath.Join(paths.Dir, "jkd.http-port")
+	addr := f.cfg.Settings.Addr
+	var ln net.Listener
+	var err error
+	if addr != "" {
+		if _, _, serr := net.SplitHostPort(addr); serr != nil {
+			addr = net.JoinHostPort(addr, "0")
+		}
+		ln, err = httpapi.Listen(addr, false)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		if b, rerr := os.ReadFile(portFile); rerr == nil {
+			if p, perr := strconv.Atoi(strings.TrimSpace(string(b))); perr == nil && p > 0 && p < 65536 {
+				ln, _ = httpapi.Listen("127.0.0.1:"+strconv.Itoa(p), false)
+			}
+		}
+		if ln == nil {
+			if ln, err = httpapi.Listen("127.0.0.1:0", false); err != nil {
+				return nil, err
+			}
+		}
+	}
+	port := ln.Addr().(*net.TCPAddr).Port
+	_ = os.WriteFile(portFile, []byte(strconv.Itoa(port)+"\n"), 0o600)
+	host, _, _ := net.SplitHostPort(ln.Addr().String())
+	f.url = "http://" + net.JoinHostPort(host, strconv.Itoa(port)) + "/"
+	return ln, nil
+}
+
+// Status adds the endpoints to daemon/status.
+func (f *Front) Status(r *protocol.StatusResult) {
+	if f.url == "" {
+		why := f.err
+		if why == "" {
+			why = "not served"
+		}
+		r.HTTP = &protocol.Endpoint{Error: why}
+		r.MCP = &protocol.Endpoint{Error: why}
+		return
+	}
+	r.HTTP = &protocol.Endpoint{URL: f.url, TokenPath: f.tokenPath}
+	r.MCP = &protocol.Endpoint{URL: f.url + "mcp", TokenPath: f.tokenPath}
+}
+
+// URL is the dashboard's URL ("" when not serving).
+func (f *Front) URL() string { return f.url }
+
+// Close stops serving: event streams end, requests in flight get until ctx ends.
+func (f *Front) Close(ctx context.Context) error {
+	f.stopOnce.Do(func() { close(f.stop) })
+	var err error
+	if f.mcp != nil {
+		f.mcp.Close()
+	}
+	if f.srv != nil {
+		err = f.srv.Shutdown(ctx)
+		if err != nil {
+			_ = f.srv.Close()
+		}
+	}
+	f.done.Wait()
+	if f.apps != nil {
+		f.apps.stopAll()
+	}
+	if f.graphs != nil {
+		_ = f.graphs.svc.Close()
+	}
+	return err
+}
+
+// observe hears every job event (under the job's lock: it must not block): the dashboard stream
+// gets it, and the job tracker folds it into the progress an MCP call reports.
+func (f *Front) observe(j *daemon.Job, eventType string, raw json.RawMessage) {
+	f.jobs.fold(j.ID, j.Verb, eventType, raw)
+	if eventType == "job-finished" && f.push != nil && slices.Contains(buildVerbs, j.Verb) && settledOK(raw) {
+		go f.afterJob(j.ID, j.Request.Env)
+	}
+	if eventType == "job-finished" && f.agents != nil && slices.Contains(buildVerbs, j.Verb) && j.Dir != "" {
+		go f.agents.refresh(j.Dir)
+	}
+	if f.srv != nil {
+		f.srv.Publish(eventType, raw)
+	}
+}
+
+// statusLoop publishes a status frame while a dashboard watches.
+func (f *Front) statusLoop() {
+	t := time.NewTicker(f.cfg.StatusEvery)
+	defer t.Stop()
+	for {
+		select {
+		case <-f.stop:
+			return
+		case <-t.C:
+			if f.srv != nil && f.srv.Watching() {
+				if b, err := json.Marshal(f.cfg.Daemon.Status()); err == nil {
+					f.srv.Publish("status", b)
+				}
+			}
+		}
+	}
+}

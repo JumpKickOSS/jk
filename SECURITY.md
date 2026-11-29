@@ -1,0 +1,136 @@
+# Security policy
+
+## Reporting a vulnerability
+
+Report it privately: open a GitHub security advisory at
+<https://github.com/JumpKickOSS/jk/security/advisories/new>. Do not open a public issue, pull request
+or discussion. Include the version (`jk --version -v`), the platform, and how to reproduce it. We
+aim to acknowledge a report within three working days and to say then when a fix can be expected.
+
+Supported versions: the latest release only, until 1.0.
+
+## What jk is, and the assumption of this document
+
+`jk` is a client; `jkd` is a daemon it starts, one per jk home (`$JK_HOME`, default `~/.jk`),
+running as you, on your machine. The daemon builds and tests your projects, keeps a code graph of
+them, and serves the same operations to the CLI, to a browser dashboard, and to coding agents over
+MCP. Language packs (the Java pack's JVM host and workers, the Go pack inside jkd) do the
+language's work as child processes of the daemon.
+
+An agent drives jk through MCP with arguments that content it read can steer (a README, a source
+comment, a test fixture, a dependency's files: prompt injection). Treat the agent as potentially
+adversarial. The boundaries below are what stands between such an agent and your machine; where
+there is no boundary, this document says so.
+
+## Two channels, and how much they are trusted
+
+- The **operator channel** is you: the `jk` CLI, over the daemon's socket. It is not confined. It
+  carries your full environment into the jobs it starts, and every daemon method is open to it.
+- The **agent channel** is MCP (`jk mcp`, the stdio relay, or `/mcp` over HTTP), plus the HTTP API
+  the dashboard uses. It is restricted in a few places, not confined:
+  - MCP's `build` tool cannot start `run`, `publish` or `uninstall` jobs (`internal/front/mcp.go`).
+  - Jobs started from MCP or HTTP get the daemon's minimal environment, not a client's
+    (`internal/pipeline/doc.go`).
+  - `config set` and presets are refused, and `disk` cannot `nuke`.
+  - Toolchain uninstall asks a person through the decision queue, when the agent host supports
+    asking (an MCP host without elicitation is taken at its word).
+
+  **Not done: path confinement.** A tool's `dir` argument may name any directory you can read, and
+  the `run` tool's `log` argument any file. The HTTP route `POST /api/jobs` takes any verb from
+  anyone holding the HTTP token.
+
+## Decisions that grant authority
+
+Each of these hands out capability. None is a vulnerability; each is a choice whose risk is
+yours once made.
+
+| You do this | It grants | Note |
+|---|---|---|
+| Run the daemon (any jk command does) | Every process running as you can open its socket (`<home>/daemon/jkd.sock`, mode 0600 in a 0700 directory) and use every method | No peer-credential check, and no authentication beyond the socket's mode. On Windows (or `JK_DAEMON_TRANSPORT=tcp`) the transport is loopback TCP with an HMAC handshake over a token file only you can read |
+| Leave the HTTP front on (the default) | Anything holding `<home>/daemon/jkd.http-token` can use the REST API, the dashboard and MCP at `/mcp` | It binds `127.0.0.1` only, and a non-loopback address is refused. Host checks (DNS rebinding) and Origin checks (cross-site pages) run before the token is read. No CORS headers are ever sent. Turn it off with `--no-http`, `JK_HTTP=0` or `[daemon] http = false` |
+| `jk web` | Prints a URL carrying the token in its fragment; `jk web -O jsonl --with-token` prints the token | The dashboard keeps it in the browser's storage for that origin |
+| `jk agents` (or `JK_AGENTS=all`) | Writes MCP and permission entries into the agent hosts' config files: `.mcp.json`, `.claude/settings.json` (`mcp__jk` and `Bash(jk *)`), Cursor, VS Code, Gemini (`"trust": true`), opencode, and AGENTS.md/CLAUDE.md | `Bash(jk *)` lets the agent run **any** jk verb without asking you, including `publish`, `release`, `self update`, `repo login` and `decide --accept` (which answers the decision queue itself). Narrow it in the host's settings if that is not what you want |
+| `jk repo login` | Stores a registry or publishing credential in `<home>/creds/` (owner-only; refused when group or others can read it) | Sent only to the origin it is bound to. The CLI writes the file, so the secret never crosses the socket |
+| `JK_GPG_PASSPHRASE`, `JK_CACHE_REMOTE_TOKEN` in your environment | Publishing signatures and remote-cache writes | The passphrase goes only to the publish action, in the environment of the job that asked for it; no process jkd keeps running holds it, the daemon included. The remote-cache token stays in the daemon's environment (its remote cache reads it) and reaches no pack host or worker (`internal/minenv`: `Of`, `ForChildren`). Every other `JK_*` variable still reaches them. A publish from MCP carries no environment, so it signs nothing |
+| `JK_CACHE_REMOTE` / `[cache] remote` (user settings only, never a project's) | Reads of action outputs from that service; uploads only under CI or `remote-write`, never for a pull request | You trust the service to hand back correct outputs |
+| `JKD_PPROF=host:port` | Go profiling on loopback, including heap contents (your source) and the command line, to a request carrying the HTTP token (`Authorization: Bearer`, or `?token=`) | Opt-in diagnostics. Any local user can reach a loopback port, so the token is required |
+| `JKD_HEAP_PEAKS=<dir>` | Heap profiles written to that directory, readable by others (0755 directory, default file mode) | Opt-in diagnostics |
+| `JK_DAEMON_EXE`, `--packs`, `JK_PACKS`, `<home>/packs` | Which executables the client starts as the daemon, and which pack hosts the daemon starts | Whoever can write these paths runs code as you |
+| `JK_RELEASES_URL`, `JK_RELEASE_KEYS`, `[release] trusted-keys` | Where `jk self update` and the installers fetch from, and which ed25519 keys they trust | The signatures are always checked, whatever the URL. A key you add is trusted as much as the built-in ones |
+| `jk daemon install-service` | A user-level systemd unit, LaunchAgent or logon task that starts jkd with the environment of the shell that installed it | Remove it with `jk daemon uninstall-service` |
+| Open a repository you do not trust | Its build scripts, annotation processors, plugins, tests and generators run as you when you or an agent build or test it, and its text reaches the agent | This is what the boundaries above exist for, and they do not sandbox builds |
+
+## What the daemon reads, writes and sends
+
+**Reads.**
+- Your workspace: `jk.toml`, `jk-lock.toml`, `.env`, sources, and what the packs plan from (for
+  the Java pack: `pom.xml`, Git's `HEAD` and refs).
+- `<home>/config.toml` and `<home>/creds/`.
+- JDKs and other toolchains where they are usually installed (`$JAVA_HOME`, `~/.jdks`,
+  `/usr/lib/jvm`, …).
+- Through the Java pack: the Maven local repository and `settings.xml`.
+
+**Writes.**
+- Under the home:
+  - `cache/` (the content-addressed store, action records, packages);
+  - `toolchains/`, `journal/`, `graph/`, `anchors/`, `packs/`, `creds/`;
+  - `daemon/` (socket, tokens, log, all owner-only);
+  - `versions/` and `bin/` (self update).
+- In the workspace:
+  - `target/` (build outputs, `target/jk-results.md`) and `jk-lock.toml`;
+  - source edits from the refactoring tools, with undo records under the home;
+  - `jk.toml` from the dependency verbs;
+  - `.idea`, `.vscode` and `.bsp` from `jk ide`;
+  - project files from `new`, `import` and `export`;
+  - agent host files from `jk agents`.
+
+**Sends.** Nothing that is not asked for: no telemetry, no analytics, no crash reports.
+- **Toolchain downloads**: go.dev for Go; the Java pack's JDK feed. Each archive is checked against
+  a sha256 from the catalog, or from a checksum file with an optional ed25519 signature. Plain-HTTP
+  checksums without a signature are refused, and so are plain-HTTP archives nothing vouches for.
+- **Package downloads** from Maven Central and the repositories a project names. They are checked
+  against the digests the resolution recorded. sha1 is accepted where that is all a repository
+  publishes. A lock is trusted on first use.
+- **Publishing**, when you publish: Maven Central's Portal or the repository you name, with your
+  stored credential.
+- **The remote cache**, when configured.
+- **Release checks**, when you run `jk self update`.
+- **OSV advisory queries**, when you run `jk audit`.
+
+`--offline` (`JK_OFFLINE`) stops jkd's own package and toolchain downloads. It is not a network
+sandbox for the code a build runs.
+
+## Releases
+
+A release (`docs/design/release.md`) is signed three ways:
+- `LATEST` and `SHA256SUMS` with the project's ed25519 release key. Mandatory: the client and both
+  installers refuse anything that does not verify against a key they trust, and install nothing
+  when a check fails.
+- Each archive with a Sigstore keyless signature from this repository's release workflow.
+- SLSA build provenance.
+
+Every action in the workflows is pinned by commit. The release binaries are built without cgo, and
+reproducibly: two builds of a commit from two paths are compared byte for byte before anything is
+signed.
+
+Downgrade protection: resolving the latest release refuses a signed `LATEST` that names a version
+older than the installed one, or that was issued before the newest `LATEST` this home accepted
+(`<home>/versions/latest-issued`), so a stale mirror or a replayed index cannot install an older
+jk. A version asked for by name (`jk self update 0.9.0`) may be older: that is your choice.
+
+**Not done:**
+- macOS notarization and Windows Authenticode signing of the executables;
+- reading credentials from the OS keychain.
+
+## Hardening checklist
+
+- Run jk as an account that owns only what it should build.
+- Keep `<home>` (`~/.jk`) private; it holds the tokens and the credentials.
+- `--no-http` if you use neither the dashboard nor MCP over HTTP (`jk mcp` over stdio needs the
+  HTTP front today).
+- Narrow `Bash(jk *)` in your agent host's settings to the verbs you want it to run unasked.
+- Do not set `JKD_PPROF` or `JKD_HEAP_PEAKS` outside a debugging session.
+- Keep `JK_GPG_PASSPHRASE` and `JK_CACHE_REMOTE_TOKEN` out of the shell an agent's jk inherits; set
+  them for the one command that needs them.
+- Treat a repository you did not write as code you are about to run, because building it does run
+  it.

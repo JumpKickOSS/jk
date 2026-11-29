@@ -1,0 +1,60 @@
+package pipeline
+
+import (
+	"context"
+	"maps"
+	"path/filepath"
+	"slices"
+	"testing"
+
+	"jumpkick.build/jk/protocol"
+)
+
+// A pack's exact pass is handed the part of the asker's environment its descriptor's graph.env
+// names, else its planEnv's, and nothing else; an asker without one stands for jkd's minimal
+// environment (Config.Env).
+func TestGraphSourceHandsEachPackTheEnvironmentItAsks(t *testing.T) {
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{"jk.toml": "name = \"ws\"\n"})
+	exact := func(name string, planEnv, graphEnv []string) InProcessPack {
+		ip := fakeInProcess(name)
+		ip.Descriptor.PlanEnv = planEnv
+		ip.Descriptor.Methods = []string{"graph/extract"}
+		ip.Descriptor.Graph = &protocol.GraphSupport{Exact: true, Env: graphEnv}
+		return ip
+	}
+	minimal := []string{"PATH=/bin", "HOME=/h", "GOPATH=/min"}
+	p, err := New(Config{Home: filepath.Join(root, ".home"), HelperDir: t.TempDir(), Env: func() []string { return minimal },
+		InProcess: []InProcessPack{
+			exact("narrow", []string{"*"}, []string{"GO*", "HOME"}),
+			exact("planned", []string{"ACME_*"}, nil),
+			exact("nothing", nil, nil),
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close(context.Background())
+	w, err := p.GraphSource().Workspace(context.Background(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(w.ExactPacks, []string{"narrow", "planned", "nothing"}) || w.PackEnv == nil {
+		t.Fatalf("exact packs %v, PackEnv set %v", w.ExactPacks, w.PackEnv != nil)
+	}
+	asker := map[string]string{"GOFLAGS": "-tags=x", "HOME": "/u", "TERM": "xterm", "ACME_MODE": "fast", "SECRET": "s3"}
+	for _, c := range []struct {
+		pack string
+		env  map[string]string
+		want map[string]string
+	}{
+		{"narrow", asker, map[string]string{"GOFLAGS": "-tags=x", "HOME": "/u"}},
+		{"narrow", nil, map[string]string{"GOPATH": "/min", "HOME": "/h"}},
+		{"planned", asker, map[string]string{"ACME_MODE": "fast"}},
+		{"planned", nil, nil},
+		{"nothing", asker, nil},
+	} {
+		if got := w.PackEnv(c.pack, c.env); !maps.Equal(got, c.want) {
+			t.Errorf("%s handed %v from %v, want %v", c.pack, got, c.env, c.want)
+		}
+	}
+}

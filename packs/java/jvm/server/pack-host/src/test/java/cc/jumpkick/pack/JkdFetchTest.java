@@ -1,0 +1,156 @@
+// SPDX-License-Identifier: Apache-2.0
+package cc.jumpkick.pack;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import cc.jumpkick.config.Session;
+import cc.jumpkick.config.SessionContext;
+import cc.jumpkick.credential.RepoCredential;
+import cc.jumpkick.host.Hashing;
+import cc.jumpkick.http.CentralMirror;
+import cc.jumpkick.http.OfflineException;
+import cc.jumpkick.repo.RepoTransport;
+import java.io.IOException;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+class JkdFetchTest {
+
+    private static final URI LIST =
+            URI.create("https://repo.maven.apache.org/maven2/org/junit/jupiter/junit-jupiter-api/maven-metadata.xml");
+
+    /** A jkd that answers each fetch/get with {@code body} written to a file, or refuses (HTTP 429). */
+    private static final class FakeJkd implements JkdFetch.Caller {
+        final List<String> asked = new ArrayList<>();
+        final Path dir;
+        String body = "<metadata>fresh</metadata>";
+        boolean refuse;
+        /** Refuse only Maven Central's own host (its rate limit), not its mirror. */
+        boolean refuseCentralOnly;
+
+        FakeJkd(Path dir) {
+            this.dir = dir;
+        }
+
+        @Override
+        public Map<String, Object> fetch(String url, String realm) throws IOException {
+            asked.add(url);
+            if (refuse && (!refuseCentralOnly || url.contains("repo.maven.apache.org"))) {
+                throw new IOException(url + ": HTTP 429");
+            }
+            Path f = Files.createTempFile(dir, "fetch", ".body");
+            Files.writeString(f, body);
+            return J.obj("path", f.toString());
+        }
+    }
+
+    private static String text(Optional<byte[]> b) {
+        return new String(b.orElseThrow(), StandardCharsets.UTF_8);
+    }
+
+    @Test
+    void aVersionListIsKeptForADayAndAStaleOneAnswersARefusal(@TempDir Path tmp) throws Exception {
+        Path metadata = tmp.resolve("store/metadata");
+        FakeJkd jkd = new FakeJkd(Files.createDirectories(tmp.resolve("cache")));
+        JkdFetch fetch = new JkdFetch(jkd, "central", RepoTransport.class.cast(null), metadata, noMirror(tmp));
+
+        // The first ask goes to jkd and is kept under jk's key; the second is answered from disk.
+        assertThat(text(fetch.fetch(LIST, new RepoCredential.Anonymous()))).isEqualTo("<metadata>fresh</metadata>");
+        Path body = metadata.resolve(Hashing.sha256Hex(LIST.toString()));
+        assertThat(body).hasContent("<metadata>fresh</metadata>");
+        assertThat(text(fetch.fetch(LIST, new RepoCredential.Anonymous()))).isEqualTo("<metadata>fresh</metadata>");
+        assertThat(jkd.asked).hasSize(1);
+
+        // A day later the list is asked again; a refusal (Central's rate limit) answers the stale copy.
+        Files.setLastModifiedTime(body, FileTime.from(Instant.now().minus(Duration.ofHours(25))));
+        jkd.refuse = true;
+        assertThat(text(fetch.fetch(LIST, new RepoCredential.Anonymous()))).isEqualTo("<metadata>fresh</metadata>");
+        assertThat(jkd.asked).hasSize(2);
+
+        // Without a copy the refusal is the answer.
+        Files.delete(body);
+        assertThatThrownBy(() -> fetch.fetch(LIST, new RepoCredential.Anonymous()))
+                .hasMessageContaining("HTTP 429");
+
+        // A jar is never cached here, and a loopback repository's list never is.
+        jkd.refuse = false;
+        URI jar = URI.create("https://repo.maven.apache.org/maven2/g/a/1/a-1.jar");
+        fetch.fetch(jar, new RepoCredential.Anonymous());
+        fetch.fetch(jar, new RepoCredential.Anonymous());
+        URI loop = URI.create("http://127.0.0.1:9/maven/g/a/maven-metadata.xml");
+        fetch.fetch(loop, new RepoCredential.Anonymous());
+        fetch.fetch(loop, new RepoCredential.Anonymous());
+        assertThat(jkd.asked).hasSize(7);
+    }
+
+    private static CentralMirror noMirror(Path tmp) {
+        return CentralMirror.isolated(tmp.resolve("mirror-off"), false);
+    }
+
+    @Test
+    void anOfflineSessionAsksJkdNothingAndAnswersFromTheCache(@TempDir Path tmp) throws Exception {
+        Path metadata = tmp.resolve("store/metadata");
+        FakeJkd jkd = new FakeJkd(Files.createDirectories(tmp.resolve("cache")));
+        JkdFetch fetch = new JkdFetch(jkd, "central", RepoTransport.class.cast(null), metadata, noMirror(tmp));
+        Session s = SessionContext.current();
+        Session offline = s.withConfig(s.config().withOffline(true));
+        URI jar = URI.create("https://repo.maven.apache.org/maven2/g/a/1/a-1.jar");
+
+        // Nothing held: jk's offline refusal, and jkd is never asked.
+        assertThatThrownBy(() -> SessionContext.where(offline, () -> fetch.fetch(LIST, new RepoCredential.Anonymous())))
+                .isInstanceOf(OfflineException.class);
+        assertThatThrownBy(() -> SessionContext.where(offline, () -> fetch.fetch(jar, new RepoCredential.Anonymous())))
+                .isInstanceOf(OfflineException.class);
+        assertThat(jkd.asked).isEmpty();
+
+        // A version list held, even a stale one, answers offline, as jk's metadata cache does.
+        Path body = metadata.resolve(Hashing.sha256Hex(LIST.toString()));
+        Files.createDirectories(body.getParent());
+        Files.writeString(body, "<metadata>held</metadata>");
+        Files.setLastModifiedTime(body, FileTime.from(Instant.now().minus(Duration.ofDays(30))));
+        assertThat(text(SessionContext.where(offline, () -> fetch.fetch(LIST, new RepoCredential.Anonymous()))))
+                .isEqualTo("<metadata>held</metadata>");
+        assertThat(jkd.asked).isEmpty();
+    }
+
+    @Test
+    void centralsRateLimitSendsTheRequestToItsMirrorAndKeepsLaterOnesThere(@TempDir Path tmp) throws Exception {
+        FakeJkd jkd = new FakeJkd(Files.createDirectories(tmp.resolve("cache")));
+        CentralMirror mirror = CentralMirror.isolated(tmp.resolve("mirror"), true);
+        JkdFetch fetch = new JkdFetch(jkd, "central", RepoTransport.class.cast(null), tmp.resolve("metadata"), mirror);
+        jkd.refuse = true;
+        jkd.refuseCentralOnly = true;
+
+        // Central's 429 opens the window and the very request is answered by the mirror.
+        assertThat(text(fetch.fetch(LIST, new RepoCredential.Anonymous()))).isEqualTo("<metadata>fresh</metadata>");
+        assertThat(mirror.active()).isTrue();
+        assertThat(jkd.asked)
+                .containsExactly(
+                        LIST.toString(),
+                        CentralMirror.MIRROR_BASE + "/org/junit/jupiter/junit-jupiter-api/maven-metadata.xml");
+
+        // While it is open, Central is not asked again.
+        URI pom = URI.create("https://repo.maven.apache.org/maven2/g/a/1/a-1.pom");
+        fetch.fetch(pom, new RepoCredential.Anonymous());
+        assertThat(jkd.asked.getLast()).isEqualTo(CentralMirror.MIRROR_BASE + "/g/a/1/a-1.pom");
+        assertThat(jkd.asked).hasSize(3);
+
+        // Another repository's refusal is its own answer.
+        URI other = URI.create("https://repo.example/maven/g/a/1/a-1.pom");
+        jkd.refuseCentralOnly = false;
+        assertThatThrownBy(() -> fetch.fetch(other, new RepoCredential.Anonymous()))
+                .hasMessageContaining("HTTP 429");
+    }
+}

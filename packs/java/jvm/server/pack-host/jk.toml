@@ -1,0 +1,41 @@
+name = "jk-pack-host"
+description = "The Java language pack for jkd: the pack contract on stdio, and the workers that compile, test and package"
+
+# The pack's runtime layout: target/lib/ holds every runtime jar, which jkd's packs/java/assemble.sh
+# copies beside pack.json; the host and the workers start from that directory.
+[application]
+main = "cc.jumpkick.pack.PackHostMain"
+lib-dir = "lib"
+# Publishing signs with BouncyCastle (jk-publisher's GpgSigner); Sigstore keyless signing is not
+# offered, so jk-sigstore's client (sigstore-java with gRPC, protobuf, Google's HTTP and OAuth
+# clients: about 37 MB) stays out of the pack's lib directory.
+lib-exclude = [
+  "dev.sigstore:*", "io.grpc:*", "com.google.protobuf:*", "com.google.api.grpc:*", "com.google.http-client:*",
+  "com.google.oauth-client:*", "io.opencensus:*", "io.perfmark:*", "org.apache.httpcomponents:*",
+  "org.apache.httpcomponents.client5:*", "org.apache.httpcomponents.core5:*", "com.google.guava:*",
+  "com.google.code.gson:*", "com.google.j2objc:*", "org.codehaus.mojo:*", "com.google.code.findbugs:*",
+  "com.google.errorprone:*", "com.google.android:*",
+]
+
+[dependencies]
+jk-host.workspace = true
+jk-core.workspace = true
+jk-io.workspace = true
+jk-resolver.workspace = true
+jk-toolchain-jdk.workspace = true
+jk-engine.workspace = true
+jk-java-compiler.workspace = true
+jk-test-runner.workspace = true
+jk-formatter.workspace = true
+jk-publisher.workspace = true
+jk-auditor.workspace = true
+jk-ide.workspace = true
+# The BSP answers jk's own server gives (cc.jumpkick.cli.bsp.BspAnswers), for jkd's BSP server.
+jk-cli.workspace = true
+# Kotlin and Groovy graph facts read their compiled classes (LangFacts).
+asm = "9.11.1"
+asm-tree = "9.11.1"
+
+[test-dependencies]
+assertj-core = "3.27.7"
+junit-jupiter = "6.1.3"

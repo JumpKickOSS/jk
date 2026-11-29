@@ -1,0 +1,377 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://jumpkick.build/protocol/pack-toolchain.schema.json",
+  "title": "Pack contract: toolchain rules",
+  "description": "jkd owns one toolchain store and installer for every language; the pack supplies the rules. toolchain/discover says where installs of a kind live on this machine; toolchain/inspect identifies installs; toolchain/select turns a member's request into a pin, either an install that satisfies it or a download jkd performs and verifies; toolchain/catalog serves a kind's downloadable builds in jkd's catalog format when the pack translates an upstream feed.",
+  "$defs": {
+    "DiscoverParams": {
+      "description": "toolchain/discover (jkd → pack, request).",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "common.schema.json#/$defs/ToolchainKind"
+        },
+        "platform": {
+          "$ref": "common.schema.json#/$defs/Platform"
+        }
+      },
+      "required": [
+        "kind",
+        "platform"
+      ],
+      "additionalProperties": false
+    },
+    "DiscoverResult": {
+      "type": "object",
+      "properties": {
+        "globs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Directories that may hold installs; ~ and environment references are expanded by jkd."
+        },
+        "envVars": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Variables naming an install (JAVA_HOME, GOROOT)."
+        },
+        "onPath": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Executables whose location on PATH identifies an install."
+        }
+      },
+      "additionalProperties": false
+    },
+    "CatalogParams": {
+      "description": "toolchain/catalog (jkd → pack, request), for a kind whose catalog says fromPack.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "common.schema.json#/$defs/ToolchainKind"
+        },
+        "platform": {
+          "$ref": "common.schema.json#/$defs/Platform",
+          "description": "The platform jkd installs for; the pack may answer every platform it knows or only this one."
+        }
+      },
+      "required": [
+        "kind",
+        "platform"
+      ],
+      "additionalProperties": false
+    },
+    "CatalogResult": {
+      "description": "toolchain/catalog's answer: catalog entries (pack-describe's ToolchainCatalogEntry).",
+      "type": "object",
+      "properties": {
+        "entries": {
+          "type": "array",
+          "items": {
+            "$ref": "pack-describe.schema.json#/$defs/ToolchainCatalogEntry"
+          }
+        },
+        "ttlMs": {
+          "$ref": "common.schema.json#/$defs/Millis",
+          "description": "How long this answer is fresh, overriding the descriptor's."
+        }
+      },
+      "additionalProperties": false
+    },
+    "InspectParams": {
+      "description": "toolchain/inspect (jkd → pack, request).",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "common.schema.json#/$defs/ToolchainKind"
+        },
+        "homes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "additionalProperties": false
+    },
+    "InspectResult": {
+      "type": "object",
+      "properties": {
+        "installs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Install"
+          },
+          "description": "One per home that is an install of the kind; homes that are not are left out."
+        }
+      },
+      "additionalProperties": false
+    },
+    "Install": {
+      "type": "object",
+      "properties": {
+        "home": {
+          "type": "string",
+          "minLength": 1
+        },
+        "toolchain": {
+          "$ref": "common.schema.json#/$defs/Toolchain"
+        },
+        "version": {
+          "type": "string"
+        },
+        "vendor": {
+          "type": "string"
+        },
+        "platform": {
+          "$ref": "common.schema.json#/$defs/Platform"
+        },
+        "features": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Pack-defined abilities (native-image, jmods)."
+        }
+      },
+      "required": [
+        "home",
+        "toolchain",
+        "version"
+      ],
+      "additionalProperties": false
+    },
+    "SelectParams": {
+      "description": "toolchain/select (jkd → pack, request).",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "common.schema.json#/$defs/ToolchainKind"
+        },
+        "request": {
+          "type": "string",
+          "description": "What the member asked for, in the pack's spelling (\"25\", \"temurin-25\", \">=1.24\"). Empty: the pack's default."
+        },
+        "pin": {
+          "$ref": "#/$defs/ToolchainPin",
+          "description": "The lock's current pin for the kind, kept when it still satisfies the request (an exact pin always binds)."
+        },
+        "installed": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Install"
+          }
+        },
+        "platform": {
+          "$ref": "common.schema.json#/$defs/Platform"
+        },
+        "offline": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "kind",
+        "platform",
+        "offline"
+      ],
+      "additionalProperties": false
+    },
+    "SelectResult": {
+      "type": "object",
+      "properties": {
+        "toolchain": {
+          "$ref": "common.schema.json#/$defs/Toolchain",
+          "description": "The pin."
+        },
+        "home": {
+          "type": "string",
+          "description": "An installed home that satisfies it; absent when download is set."
+        },
+        "download": {
+          "$ref": "#/$defs/Download"
+        },
+        "exact": {
+          "type": "boolean",
+          "description": "The pin binds: only this identity builds (an exact request, or an exact pin kept). Absent: any toolchain satisfying the request's level may build."
+        }
+      },
+      "required": [
+        "toolchain"
+      ],
+      "oneOf": [
+        {
+          "required": [
+            "home"
+          ]
+        },
+        {
+          "required": [
+            "download"
+          ]
+        }
+      ],
+      "additionalProperties": false
+    },
+    "Download": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string",
+          "minLength": 1
+        },
+        "digest": {
+          "$ref": "common.schema.json#/$defs/Digest",
+          "description": "The archive's digest; jkd verifies sha256 digests."
+        },
+        "checksumUrl": {
+          "type": "string",
+          "minLength": 1,
+          "description": "A file holding the archive's sha256: a bare digest, or sha256sum lines (\"<hex>  <file name>\")."
+        },
+        "signature": {
+          "$ref": "#/$defs/Signature"
+        },
+        "sizeBytes": {
+          "$ref": "common.schema.json#/$defs/Bytes"
+        },
+        "archive": {
+          "type": "string",
+          "enum": [
+            "tar.gz",
+            "tar.xz",
+            "tar",
+            "zip",
+            "none"
+          ],
+          "description": "The archive format; none is a single file installed as fileName."
+        },
+        "stripComponents": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "homeSubdir": {
+          "type": "string",
+          "description": "Where the home is inside the unpacked tree (Contents/Home on macOS JDKs)."
+        },
+        "platform": {
+          "$ref": "common.schema.json#/$defs/Platform",
+          "description": "What the archive runs on; default the select's platform."
+        },
+        "fileName": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[^/\\\\:]+$",
+          "description": "The installed file of an archive none; default the URL's last segment."
+        }
+      },
+      "required": [
+        "url",
+        "archive"
+      ],
+      "description": "A toolchain archive jkd fetches and verifies before unpacking: against digest, or against the digest the file at checksumUrl lists for the URL's last segment (its signature, when given, checked first). One of digest and checksumUrl is required.",
+      "anyOf": [
+        {
+          "required": [
+            "digest"
+          ]
+        },
+        {
+          "required": [
+            "checksumUrl"
+          ]
+        }
+      ],
+      "dependentRequired": {
+        "signature": [
+          "checksumUrl"
+        ]
+      },
+      "additionalProperties": false
+    },
+    "Signature": {
+      "description": "An Ed25519 signature over the bytes of the checksum file, checked against the public key given here before the checksum is believed.",
+      "type": "object",
+      "properties": {
+        "alg": {
+          "type": "string",
+          "enum": [
+            "ed25519"
+          ]
+        },
+        "url": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The signature: 64 raw bytes, or base64."
+        },
+        "publicKey": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The base64 Ed25519 public key."
+        }
+      },
+      "required": [
+        "alg",
+        "url",
+        "publicKey"
+      ],
+      "additionalProperties": false
+    },
+    "ToolchainPin": {
+      "description": "One toolchain of the lock: a generic [[toolchain]] row keyed by kind. The identity is what builds; the per-platform digests let another machine verify its own download of the same identity; request and exact record what was asked, so a later lock can tell whether the pin still answers it.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "common.schema.json#/$defs/ToolchainKind"
+        },
+        "identity": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[^.\\s/\\\\:*?\"<>|][^\\s/\\\\:*?\"<>|]*$",
+          "description": "The tail of the token toolchain:<kind>:<identity>."
+        },
+        "vendor": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "request": {
+          "type": "string",
+          "description": "The request the pin answered, as written."
+        },
+        "exact": {
+          "type": "boolean",
+          "description": "The pin binds: the identity, and nothing else, builds. Absent: a preference."
+        },
+        "sha256": {
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^[a-z0-9]+-[a-z0-9]+(-[a-z0-9]+)*$"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "description": "Archive digests (lower-case hex) by platform key, os-arch[-variant][-libc] (linux-amd64-gnu)."
+        }
+      },
+      "required": [
+        "kind",
+        "identity",
+        "version"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

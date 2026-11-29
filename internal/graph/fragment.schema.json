@@ -1,0 +1,135 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://jumpkick.build/protocol/graph-fragment.schema.json",
+  "title": "Graph fragment",
+  "description": "The facts one extractor found in one file, or in one compilation unit of several files: declarations, references whose target it named, mentions only the whole graph can resolve, and anchors. A pure function of the listed files' contents and the extractor's version; stored in the content-addressed cache and sent over the pack protocol as is. Written canonically by jkd (files by path, every list sorted, duplicates removed, symbols in order of first use), so equal facts are equal bytes. Symbol ids are SCIP-shaped (see internal/graph/symbol.go); positions are 1-based lines and 1-based UTF-8 byte columns.",
+  "type": "object",
+  "properties": {
+    "unit": { "type": "string", "minLength": 1, "description": "What the fragment covers: a workspace-relative path for a per-file fragment, a pack-chosen key for a unit." },
+    "tier": { "enum": ["syntactic", "exact"], "description": "syntactic: a parser or scanner (works on broken code). exact: the language's type checker; for a file it supersedes the syntactic facts of the same symbols and occurrences." },
+    "extractor": { "type": "string", "minLength": 1 },
+    "version": { "type": "string" },
+    "files": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/File" } },
+    "symbols": { "type": "array", "items": { "$ref": "#/$defs/Symbol" }, "description": "Every symbol id the facts name, each once; facts refer to them by index." },
+    "decls": { "type": "array", "items": { "$ref": "#/$defs/Decl" } },
+    "refs": { "type": "array", "items": { "$ref": "#/$defs/Ref" } },
+    "mentions": { "type": "array", "items": { "$ref": "#/$defs/Mention" } },
+    "anchors": { "type": "array", "items": { "$ref": "#/$defs/Anchor" } }
+  },
+  "required": ["unit", "tier", "extractor", "version", "files"],
+  "additionalProperties": false,
+  "$defs": {
+    "File": {
+      "type": "object",
+      "properties": {
+        "path": { "type": "string", "minLength": 1, "pattern": "^[^/\\\\]", "description": "Slash-separated, workspace-relative." },
+        "digest": { "type": "string", "pattern": "^[a-z0-9]+:[0-9a-zA-Z._-]+$", "description": "The content digest the facts were read from (sha256:<hex>). An exact fragment whose digest differs from the syntactic fragment's is stale and not used." },
+        "kind": { "type": "string", "description": "An open word for the file: code, document, config, env, …" },
+        "partial": { "type": "boolean", "description": "The extractor stopped before it read the whole file (a parse deadline or work limit): the facts are a subset, and no answer over the file may call itself complete." }
+      },
+      "required": ["path"],
+      "additionalProperties": false
+    },
+    "Symbol": {
+      "type": "string",
+      "description": "SCIP symbol text: '<scheme> <manager> <package> <version> <descriptor>+' (a space inside a package field doubled, an empty field '.'), or 'local <id>'. Scheme matches [a-z][a-z0-9+._-]*. Descriptors: name/ namespace, name# type, name. term, name: meta, name! macro, name(disambiguator). method, [name] type parameter, (name) parameter; a name outside [A-Za-z0-9_+$-] is in backticks with backticks doubled.",
+      "pattern": "^(local [A-Za-z0-9_+$-]+|[a-z][a-z0-9+._-]* (?:[^ ]|  )+ (?:[^ ]|  )+ (?:[^ ]|  )+ .+)$"
+    },
+    "Index": { "type": "integer", "minimum": 0 },
+    "Span": {
+      "description": "[line] (line only), [line, col, endCol] (one line), or [line, col, endLine, endCol]. Lines and columns 1-based, columns in UTF-8 bytes, end exclusive. Column 0 means unknown.",
+      "type": "array",
+      "items": { "type": "integer", "minimum": 0 },
+      "oneOf": [
+        { "minItems": 1, "maxItems": 1 },
+        { "minItems": 3, "maxItems": 3 },
+        { "minItems": 4, "maxItems": 4 }
+      ]
+    },
+    "Grade": {
+      "enum": ["bound", "declared", "inferred", "ambiguous"],
+      "description": "bound: a compiler or generator bound it. declared: read from syntax or a definition file. inferred: a name or string matched. ambiguous: a name matched several candidates. An answer may call itself complete only over bound and declared edges."
+    },
+    "Rel": {
+      "type": "string",
+      "minLength": 1,
+      "description": "An open relation vocabulary. Shared words: contains, reference, call, read, write, import, type, inherits, implements, overrides, exports, defines, uses, drops."
+    },
+    "AnchorKind": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9.-]*$",
+      "not": { "const": "file" },
+      "description": "Open. Keyed kinds: config, env, route, table, column, port, json, bean."
+    },
+    "Decl": {
+      "type": "object",
+      "properties": {
+        "sym": { "$ref": "#/$defs/Index" },
+        "kind": { "type": "string", "minLength": 1, "description": "A shared kind (module, type, interface, enum, function, method, constructor, field, property, constant, variable, parameter, macro) or a pack's own." },
+        "sub": { "type": "string", "description": "The pack's finer word: record, trait, struct, annotation, …" },
+        "name": { "type": "string" },
+        "vis": { "type": "string", "description": "public, protected, internal, package, private, or a pack's own." },
+        "file": { "$ref": "#/$defs/Index" },
+        "span": { "$ref": "#/$defs/Span", "description": "The declared name." },
+        "extent": { "$ref": "#/$defs/Span", "description": "The whole declaration." },
+        "parent": { "$ref": "#/$defs/Index" },
+        "sig": { "type": "string" },
+        "doc": { "type": "string" },
+        "tags": { "type": "array", "items": { "type": "string" } }
+      },
+      "required": ["sym", "kind", "name"],
+      "additionalProperties": false
+    },
+    "Ref": {
+      "type": "object",
+      "properties": {
+        "from": { "$ref": "#/$defs/Index", "description": "The enclosing declaration; absent for the file itself." },
+        "to": { "$ref": "#/$defs/Index" },
+        "rel": { "$ref": "#/$defs/Rel" },
+        "file": { "$ref": "#/$defs/Index" },
+        "span": { "$ref": "#/$defs/Span" },
+        "grade": { "$ref": "#/$defs/Grade", "description": "Absent: the tier's default (bound for exact, declared for syntactic)." },
+        "ctx": { "type": "string" }
+      },
+      "required": ["to", "rel"],
+      "additionalProperties": false
+    },
+    "Mention": {
+      "type": "object",
+      "properties": {
+        "from": { "$ref": "#/$defs/Index" },
+        "kind": { "enum": ["name", "qualified", "member", "file", "module", "anchor"] },
+        "anchor": { "$ref": "#/$defs/AnchorKind" },
+        "text": { "type": "string", "minLength": 1 },
+        "rel": { "$ref": "#/$defs/Rel" },
+        "file": { "$ref": "#/$defs/Index" },
+        "span": { "$ref": "#/$defs/Span" },
+        "ctx": { "type": "string" },
+        "scheme": { "type": "string" },
+        "kinds": { "type": "array", "items": { "type": "string" } },
+        "dis": { "type": "string", "description": "member: the overload's disambiguator." },
+        "suffixes": { "type": "array", "items": { "type": "string" }, "description": "module: suffixes tried after the bare path." },
+        "unique": { "type": "boolean", "description": "name: link only a unique match." },
+        "literal": { "type": "boolean", "description": "anchor route: a request naming a route's own method and template is declared." }
+      },
+      "required": ["kind", "text"],
+      "if": { "properties": { "kind": { "const": "anchor" } } },
+      "then": { "required": ["anchor"] },
+      "additionalProperties": false
+    },
+    "Anchor": {
+      "type": "object",
+      "properties": {
+        "from": { "$ref": "#/$defs/Index" },
+        "kind": { "$ref": "#/$defs/AnchorKind" },
+        "name": { "type": "string", "minLength": 1, "description": "As written; the anchor id is '<kind>:<key>', the key folded per kind." },
+        "rel": { "$ref": "#/$defs/Rel" },
+        "grade": { "$ref": "#/$defs/Grade" },
+        "file": { "$ref": "#/$defs/Index" },
+        "span": { "$ref": "#/$defs/Span" }
+      },
+      "required": ["kind", "name", "rel", "grade"],
+      "additionalProperties": false
+    }
+  }
+}

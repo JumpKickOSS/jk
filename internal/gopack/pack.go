@@ -1,0 +1,767 @@
+package gopack
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"jumpkick.build/jk/internal/gopack/gograph"
+	"jumpkick.build/jk/internal/gopack/golist"
+	"jumpkick.build/jk/internal/gopack/testjson"
+	"jumpkick.build/jk/internal/graph"
+	"jumpkick.build/jk/internal/rpc"
+	"jumpkick.build/jk/packsdk"
+	"jumpkick.build/jk/protocol"
+)
+
+// PackName is the pack's name in descriptors, sections and step kinds.
+const PackName = "go"
+
+// Options configure the pack.
+type Options struct {
+	// Version is the pack's version (jkd's own; the pack ships inside it).
+	Version string
+	// Runner runs the go command for reads (go list, go env); nil runs the real binary.
+	Runner golist.Runner
+	// Dir is the directory the pack's helpers ship in (jk-gocacheprog): ${pack} in its exec
+	// actions. pack/describe's cache offer is used when the helper is there.
+	Dir string
+	// CacheProg is the GOCACHEPROG command line actions run go with, e.g.
+	// `${pack}/jk-gocacheprog -dir <cache>/gocacheprog -cas <cas>` (an exec env value: jkd
+	// substitutes ${pack}). Empty: made at pack/describe from its cache offer and Dir, when
+	// both are there; else the go command keeps its own cache.
+	CacheProg string
+	// GraphCacheProg is the GOCACHEPROG command line the exact graph pass (graph/extract) runs go
+	// list with, placeholders expanded (it runs inside the pack, not as an exec action): the
+	// build's own, so the export data the pass needs is what builds compiled. Empty: made with
+	// CacheProg.
+	GraphCacheProg string
+	// Index supplies the go.dev download index for toolchain/select; nil fetches it over HTTPS
+	// (cached in CacheDir) when a download is needed and the build is not offline.
+	Index ReleaseIndex
+	// CacheDir holds the pack's own small caches (the download index); empty takes pack/describe's
+	// cache offer, else keeps none.
+	CacheDir string
+	// Installs, when set, replaces FindInstalls for plans that arrive without a bound toolchain.
+	Installs func() []protocol.Install
+}
+
+// Pack is the Go language pack's host. It is safe for concurrent requests.
+type Pack struct {
+	opts Options
+
+	mu       sync.Mutex
+	root     string // workspace root from pack/describe
+	offline  bool
+	platform protocol.Platform
+	members  map[string]*memberState
+	lists    listCache
+	goenvs   goEnvCache
+	graphs   map[string]*memberGraph // exact extractors by member
+	planBins map[string]string       // the go binary each member's last plan builds with
+	shutdown chan struct{}
+	once     sync.Once
+}
+
+type memberState struct {
+	dir    string
+	mod    *ModFile
+	config Config
+}
+
+// Config is the [go] table of a member's jk.toml: small, because go.mod is the truth.
+type Config struct {
+	// Toolchain overrides the go.mod's request: "1.27" (at least), "=1.27.3" (exactly). It is
+	// written [go] version, the key jkd also reads as the member's toolchain request.
+	Toolchain string `json:"version,omitempty"`
+	// Targets are extra platforms main packages are built for ("linux/arm64"); the host's
+	// platform is always built.
+	Targets []string `json:"targets,omitempty"`
+	// Cgo sets CGO_ENABLED for builds; unset keeps the go command's default (off when cross
+	// compiling).
+	Cgo *bool `json:"cgo,omitempty"`
+	// Tags are build tags for every action.
+	Tags []string `json:"tags,omitempty"`
+	// Vet runs go vet; default true.
+	Vet *bool `json:"vet,omitempty"`
+	// Trimpath builds with -trimpath (reproducible binaries across machines).
+	Trimpath bool `json:"trimpath,omitempty"`
+}
+
+// RequestSection is the pack's section of BuildRequest.packs.
+type RequestSection struct {
+	Race      bool     `json:"race,omitempty"`
+	Short     bool     `json:"short,omitempty"`
+	TestFlags []string `json:"testFlags,omitempty"`
+}
+
+// ProjectSection is the pack's section of ProjectInfo.packs for a member.
+type ProjectSection struct {
+	Module    string   `json:"module,omitempty"`
+	Go        string   `json:"go,omitempty"`
+	Toolchain string   `json:"toolchain,omitempty"`
+	Work      bool     `json:"work,omitempty"`
+	Use       []string `json:"use,omitempty"`
+}
+
+// New returns a pack host.
+func New(opts Options) *Pack {
+	if opts.Version == "" {
+		opts.Version = "0.0.0-dev"
+	}
+	if opts.Runner == nil {
+		opts.Runner = golist.ExecRunner{}
+	}
+	return &Pack{
+		opts:     opts,
+		members:  map[string]*memberState{},
+		shutdown: make(chan struct{}),
+		platform: protocol.Platform{OS: runtime.GOOS, Arch: runtime.GOARCH},
+	}
+}
+
+// Serve speaks the pack contract on rwc until the peer closes it, ctx ends, or jkd sends
+// pack/shutdown. Its shape is what the daemon's in-process host registration takes, so the Go
+// pack runs inside jkd through the same framing (packsdk's) as an out-of-process host.
+func (p *Pack) Serve(ctx context.Context, rwc io.ReadWriteCloser) error {
+	return packsdk.ServeHost(ctx, rwc, p.Host())
+}
+
+// Serve runs a new pack with opts on rwc (see Pack.Serve).
+func Serve(ctx context.Context, rwc io.ReadWriteCloser, opts Options) error {
+	return New(opts).Serve(ctx, rwc)
+}
+
+// Host is the pack's handlers, for packsdk.
+func (p *Pack) Host() packsdk.Host {
+	return packsdk.Host{
+		Describe:   p.describe,
+		ReadMember: p.memberRead,
+		Members:    workspaceMembers,
+		Plan: func(ctx context.Context, _ *packsdk.Progress, in protocol.PlanParams) (protocol.PlanResult, error) {
+			return p.plan(ctx, in)
+		},
+		Resolve: func(ctx context.Context, _ *packsdk.Progress, in protocol.ResolveParams) (protocol.ResolveResult, error) {
+			return p.resolve(ctx, in)
+		},
+		Collect: p.collect,
+		Extract: func(ctx context.Context, _ *packsdk.Progress, in protocol.ExtractParams) (protocol.ExtractResult, error) {
+			frags, diags, err := p.ExtractFragments(ctx, in)
+			if err != nil {
+				return protocol.ExtractResult{}, err
+			}
+			out := protocol.ExtractResult{Diagnostics: diags}
+			for _, f := range frags {
+				b, err := json.Marshal(f)
+				if err != nil {
+					return protocol.ExtractResult{}, err
+				}
+				out.Fragments = append(out.Fragments, b)
+			}
+			return out, nil
+		},
+		Discover: func(ctx context.Context, in protocol.DiscoverParams) (protocol.DiscoverResult, error) {
+			if err := checkKind(in.Kind); err != nil {
+				return protocol.DiscoverResult{}, err
+			}
+			return DiscoverRules(in.Platform), nil
+		},
+		Inspect: func(ctx context.Context, in protocol.InspectParams) (protocol.InspectResult, error) {
+			if err := checkKind(in.Kind); err != nil {
+				return protocol.InspectResult{}, err
+			}
+			var out protocol.InspectResult
+			for _, h := range in.Homes {
+				if inst, ok := InspectHome(h); ok {
+					out.Installs = append(out.Installs, inst)
+				}
+			}
+			return out, nil
+		},
+		Select: func(ctx context.Context, in protocol.SelectParams) (protocol.SelectResult, error) {
+			if err := checkKind(in.Kind); err != nil {
+				return protocol.SelectResult{}, err
+			}
+			res, err := Select(ctx, in, p.index())
+			if err != nil {
+				return res, packsdk.Errorf(packsdk.CodeRequestFailed, "%v", err)
+			}
+			return res, nil
+		},
+		Shutdown: func(context.Context) error {
+			p.once.Do(func() { close(p.shutdown) })
+			return nil
+		},
+	}
+}
+
+func checkKind(kind string) error {
+	if kind != Kind {
+		return rpc.Errorf(rpc.CodeInvalidParams, "toolchain kind %q is not the Go pack's (%q)", kind, Kind)
+	}
+	return nil
+}
+
+func (p *Pack) index() ReleaseIndex {
+	if p.opts.Index != nil {
+		return p.opts.Index
+	}
+	h := &HTTPIndex{MaxAge: 6 * time.Hour, Client: &http.Client{Timeout: 30 * time.Second}}
+	p.mu.Lock()
+	dir := p.opts.CacheDir
+	p.mu.Unlock()
+	if dir != "" {
+		h.CacheFile = filepath.Join(dir, "go-dl-index.json")
+	}
+	return h
+}
+
+// cacheProg is the GOCACHEPROG line of exec actions ("" for none).
+func (p *Pack) cacheProg() string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.opts.CacheProg
+}
+
+// ---- describe ----
+
+// StepKinds are the kinds the pack's plans use.
+var StepKinds = []protocol.StepKindDecl{
+	{Kind: "go:build", Label: "build", Stage: "compile"},
+	{Kind: "go:vet", Label: "vet", Stage: "check"},
+	{Kind: "go:link", Label: "link", Stage: "package"},
+	{Kind: "go:test", Label: "test", Stage: "test"},
+}
+
+// Descriptor is what pack/describe answers.
+func (p *Pack) Descriptor() protocol.Descriptor {
+	return protocol.Descriptor{
+		Contract: protocol.ContractVersion,
+		Pack:     PackName,
+		Version:  p.opts.Version,
+		Depth:    protocol.DepthIntercept,
+		Manifest: protocol.ManifestUse{
+			Toolchain: Kind,
+			Keys:      []string{"version", "targets", "cgo", "tags", "vet", "trimpath"},
+		},
+		NativeFiles: []protocol.NativeFile{
+			{Pattern: "go.mod", Role: "truth"},
+			{Pattern: "go.work", Role: "workspace"},
+			{Pattern: "go.sum", Role: "lock"},
+		},
+		Toolchains: []protocol.ToolchainKindDecl{KindDecl(p.describedPlatform())},
+		Resolution: "lock-adapter",
+		// The go command reads whatever it likes of its environment (GOFLAGS, CC, the go env -w
+		// file's location, PATH for the C compiler): go list and go env must see the job's.
+		PlanEnv:   []string{"*"},
+		StepKinds: StepKinds,
+		Methods:   []string{"toolchain/discover", "toolchain/inspect", "toolchain/select", "deps/resolve", "test/collect", "graph/extract", "workspace/members"},
+		// The go command reads no vendor or testdata directory as a member's own source. The
+		// exact pass runs go list and the type checker in the asker's environment, as far as it
+		// changes the facts or where the go command finds modules: not "*" (planEnv's), since
+		// the core keys the facts on what it hands over and every shell differs in TERM or PWD.
+		Graph: &protocol.GraphSupport{Exact: true, Languages: []string{"go"}, SkipDirs: []string{"testdata", "vendor"},
+			Env: GraphEnv, Refactor: RefactorRules},
+	}
+}
+
+// RefactorRules are Go's for jkd's refactorings: an identifier, not a keyword or a predeclared
+// name a rename would shadow; no companions (no accessors by convention), and no file is named
+// after what it declares.
+var RefactorRules = &protocol.RefactorRules{
+	Schemes:    []string{"go"},
+	Identifier: `[\p{L}_][\p{L}\p{Nd}_]*`,
+	Reserved: []string{"break", "case", "chan", "const", "continue", "default", "defer", "else", "fallthrough", "for",
+		"func", "go", "goto", "if", "import", "interface", "map", "package", "range", "return", "select", "struct",
+		"switch", "type", "var", "_"},
+	Entry:    []string{"main", "init", "Test*", "Benchmark*", "Example*", "Fuzz*"},
+	Comments: []string{"//"},
+}
+
+// describedPlatform is the platform pack/describe named; zero before it (KindDecl then uses the
+// host's).
+func (p *Pack) describedPlatform() protocol.Platform {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.platform
+}
+
+func (p *Pack) describe(ctx context.Context, in protocol.DescribeParams) (protocol.Descriptor, error) {
+	p.mu.Lock()
+	p.root = in.WorkspaceRoot
+	p.offline = in.Offline
+	if c := in.Cache; c != nil {
+		if p.opts.CacheDir == "" {
+			p.opts.CacheDir = c.Dir
+		}
+		if p.opts.CacheProg == "" && c.CAS != "" && p.opts.Dir != "" && isFile(filepath.Join(p.opts.Dir, exeName(CacheHelper))) {
+			p.opts.CacheProg = cacheProgLine("${pack}", p.opts.Dir, filepath.Join(c.Dir, "gocacheprog"), c.CAS)
+			p.opts.GraphCacheProg = cacheProgLine(p.opts.Dir, "", filepath.Join(c.Dir, "gocacheprog"), c.CAS)
+		}
+	}
+	if p.opts.GraphCacheProg == "" && !strings.Contains(p.opts.CacheProg, "${pack}") {
+		p.opts.GraphCacheProg = p.opts.CacheProg
+	}
+	if in.Platform.OS != "" {
+		p.platform = in.Platform
+	}
+	p.mu.Unlock()
+	return p.Descriptor(), nil
+}
+
+// ---- members ----
+
+func (p *Pack) memberRead(ctx context.Context, in protocol.MemberReadParams) (protocol.MemberReadResult, error) {
+	// The root's [go] table first, then the member's: a key the member writes wins.
+	var cfg Config
+	for _, src := range []struct {
+		what string
+		raw  json.RawMessage
+	}{{"the workspace root's tables", in.RootTables}, {"tables", in.Tables}} {
+		if len(src.raw) == 0 {
+			continue
+		}
+		var tables map[string]json.RawMessage
+		if err := json.Unmarshal(src.raw, &tables); err != nil {
+			return protocol.MemberReadResult{}, rpc.Errorf(rpc.CodeInvalidParams, "%s: %v", src.what, err)
+		}
+		if raw, ok := tables["go"]; ok {
+			dec := json.NewDecoder(strings.NewReader(string(raw)))
+			dec.DisallowUnknownFields()
+			if err := dec.Decode(&cfg); err != nil {
+				return protocol.MemberReadResult{}, rpc.Errorf(rpc.CodeInvalidParams, "[go] table: %v", err)
+			}
+		}
+	}
+	res, st, err := p.readMember(in.Member, in.Dir, cfg)
+	if err != nil {
+		return res, err
+	}
+	p.mu.Lock()
+	p.members[in.Member] = st
+	p.mu.Unlock()
+	return res, nil
+}
+
+// workspaceMembers answers workspace/members for a go.work: its use directives, as the go command
+// reads them (relative to the file's directory), those inside it.
+func workspaceMembers(_ context.Context, in protocol.WorkspaceMembersParams) (protocol.WorkspaceMembersResult, error) {
+	var out protocol.WorkspaceMembersResult
+	if in.File != "go.work" {
+		return out, rpc.Errorf(rpc.CodeInvalidParams, "workspace/members: %s is not a Go workspace file", in.File)
+	}
+	data, err := os.ReadFile(filepath.Join(in.Dir, in.File))
+	if err != nil {
+		return out, rpc.Errorf(rpc.CodeRequestFailed, "%v", err)
+	}
+	wf, err := ParseModFile("go.work", data)
+	if err != nil {
+		out.Diagnostics = append(out.Diagnostics, protocol.Diagnostic{Severity: protocol.SeverityError, Message: err.Error(), Code: "go:work"})
+		return out, nil
+	}
+	for _, u := range wf.Use {
+		if filepath.IsAbs(u) {
+			continue
+		}
+		rel := filepath.ToSlash(filepath.Clean(filepath.FromSlash(u)))
+		if rel == ".." || strings.HasPrefix(rel, "../") || slices.Contains(out.Members, rel) {
+			continue
+		}
+		out.Members = append(out.Members, rel)
+	}
+	return out, nil
+}
+
+// readMember reads a member's go.mod (or go.work) into the neutral facts.
+func (p *Pack) readMember(member, dir string, cfg Config) (protocol.MemberReadResult, *memberState, error) {
+	st := &memberState{dir: dir, config: cfg}
+	var res protocol.MemberReadResult
+	modData, modErr := os.ReadFile(filepath.Join(dir, "go.mod"))
+	if modErr != nil {
+		workData, err := os.ReadFile(filepath.Join(dir, "go.work"))
+		if err != nil {
+			return res, nil, rpc.Errorf(rpc.CodeRequestFailed, "%s: no go.mod or go.work", dir)
+		}
+		wf, err := ParseModFile("go.work", workData)
+		if err != nil {
+			return res, nil, rpc.Errorf(rpc.CodeRequestFailed, "%v", err)
+		}
+		st.mod = wf
+		res.Name = filepath.Base(dir)
+		for _, u := range wf.Use {
+			if m := p.memberOf(member, u); m != "" && m != member {
+				res.DependsOn = append(res.DependsOn, m)
+			}
+		}
+		res.Section = mustJSON(ProjectSection{Go: wf.Go, Toolchain: wf.Toolchain, Work: true, Use: wf.Use})
+	} else {
+		mf, err := ParseModFile("go.mod", modData)
+		if err != nil {
+			return res, nil, rpc.Errorf(rpc.CodeRequestFailed, "%v", err)
+		}
+		st.mod = mf
+		res.Name = mf.Module
+		for _, r := range mf.Require {
+			role := "direct"
+			if r.Indirect {
+				role = "indirect"
+			}
+			res.Packages = append(res.Packages, protocol.PackageRequest{Package: "go:" + r.Path, Selector: r.Version, Roles: []string{role}})
+		}
+		for _, r := range mf.Replace {
+			if r.IsLocal() {
+				if m := p.memberOf(member, r.New); m != "" && m != member && !slices.Contains(res.DependsOn, m) {
+					res.DependsOn = append(res.DependsOn, m)
+				}
+			}
+		}
+		res.Section = mustJSON(ProjectSection{Module: mf.Module, Go: mf.Go, Toolchain: mf.Toolchain})
+	}
+	req, level, err := MemberRequest(st.mod, cfg.Toolchain)
+	if err != nil {
+		res.Diagnostics = append(res.Diagnostics, protocol.Diagnostic{Severity: protocol.SeverityError, Message: err.Error(), Code: "go:toolchain"})
+	} else {
+		res.Toolchains = []protocol.ToolchainRequest{{Kind: Kind, Request: req.String(), Level: level}}
+	}
+	for _, t := range cfg.Targets {
+		if _, ok := parseTarget(t); !ok {
+			res.Diagnostics = append(res.Diagnostics, protocol.Diagnostic{Severity: protocol.SeverityError, Message: fmt.Sprintf("[go] targets: %q is not os/arch", t), Code: "go:config", ManifestKey: "go.targets"})
+		}
+	}
+	return res, st, nil
+}
+
+// memberOf maps a directory written relative to a member (a go.work use, a replace target) to a
+// workspace member name, when it lies inside the workspace.
+func (p *Pack) memberOf(member, rel string) string {
+	p.mu.Lock()
+	root := p.root
+	p.mu.Unlock()
+	if root == "" || filepath.IsAbs(rel) {
+		return ""
+	}
+	joined := filepath.ToSlash(filepath.Clean(filepath.Join(filepath.FromSlash(member), filepath.FromSlash(rel))))
+	if joined == ".." || strings.HasPrefix(joined, "../") {
+		return ""
+	}
+	return joined
+}
+
+func mustJSON(v any) json.RawMessage {
+	b, err := json.Marshal(v)
+	if err != nil {
+		panic(err)
+	}
+	return b
+}
+
+func parseTarget(s string) (protocol.Platform, bool) {
+	os_, arch, ok := strings.Cut(s, "/")
+	if !ok || os_ == "" || arch == "" || strings.Contains(arch, "/") {
+		return protocol.Platform{}, false
+	}
+	return protocol.Platform{OS: os_, Arch: arch}, true
+}
+
+// ---- dependencies (lock adapter: go.mod and go.sum stay the truth) ----
+
+func (p *Pack) resolve(ctx context.Context, in protocol.ResolveParams) (protocol.ResolveResult, error) {
+	p.mu.Lock()
+	names := in.Members
+	if len(names) == 0 {
+		for m := range p.members {
+			names = append(names, m)
+		}
+	}
+	states := map[string]*memberState{}
+	for _, m := range names {
+		states[m] = p.members[m]
+	}
+	p.mu.Unlock()
+	slices.Sort(names)
+	byPkg := map[string]*protocol.ResolvedPackage{}
+	var res protocol.ResolveResult
+	for _, m := range names {
+		st := states[m]
+		if st == nil || st.mod == nil {
+			res.Diagnostics = append(res.Diagnostics, protocol.Diagnostic{Severity: protocol.SeverityWarning, Message: "member " + m + " was not read"})
+			continue
+		}
+		for _, r := range st.mod.Require {
+			key := r.Path + "@" + r.Version
+			rp := byPkg[key]
+			if rp == nil {
+				rp = &protocol.ResolvedPackage{Package: "go:" + r.Path, Version: r.Version, Source: "go.sum"}
+				byPkg[key] = rp
+			}
+			rp.Members = append(rp.Members, m)
+		}
+	}
+	keys := make([]string, 0, len(byPkg))
+	for k := range byPkg {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	for _, k := range keys {
+		res.Packages = append(res.Packages, *byPkg[k])
+	}
+	return res, nil
+}
+
+// ---- test/collect ----
+
+// Report formats test/collect reads.
+const (
+	FormatTestJSON  = "go-test-json"
+	FormatBuildJSON = "go-build-json"
+	FormatVetJSON   = "go-vet-json"
+)
+
+func (p *Pack) collect(ctx context.Context, in protocol.CollectParams) (protocol.CollectResult, error) {
+	var out protocol.CollectResult
+	format := in.Format
+	if format == "" {
+		format = FormatTestJSON
+	}
+	for _, path := range in.Reports {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return out, rpc.Errorf(rpc.CodeRequestFailed, "report %s: %v", path, err)
+		}
+		switch format {
+		case FormatTestJSON:
+			r, err := testjson.Parse(strings.NewReader(string(data)))
+			if err != nil {
+				return out, rpc.Errorf(rpc.CodeRequestFailed, "report %s: %v", path, err)
+			}
+			out.Cases = append(out.Cases, r.Cases...)
+			out.Containers = append(out.Containers, r.Containers...)
+			out.Diagnostics = append(out.Diagnostics, r.Diagnostics...)
+			if len(r.Unparsed) > 0 {
+				out.Diagnostics = append(out.Diagnostics, testjson.ParseCompilerOutput(strings.Join(r.Unparsed, "\n"))...)
+			}
+		case FormatBuildJSON:
+			d, err := testjson.ParseBuildJSON(strings.NewReader(string(data)))
+			if err != nil {
+				return out, rpc.Errorf(rpc.CodeRequestFailed, "report %s: %v", path, err)
+			}
+			out.Diagnostics = append(out.Diagnostics, d...)
+		case FormatVetJSON:
+			out.Diagnostics = append(out.Diagnostics, testjson.ParseVetJSON(data)...)
+		default:
+			return out, rpc.Errorf(rpc.CodeInvalidParams, "unknown report format %q", format)
+		}
+	}
+	return out, nil
+}
+
+// ---- graph/extract ----
+
+// GraphEnv are the variables of the asker's environment the exact pass runs in (the descriptor's
+// graph.env): the go command's own settings and what locates them (readsGoEnv: GO*, CGO_*, the C
+// toolchain, PATH, the home and config directories of the go env -w file), what a C compiler
+// reads when cgo is on (cgoEnvInputs), and the proxy settings a module download obeys.
+var GraphEnv = append([]string{"GO*", "CGO_*", "CC", "CXX", "AR", "FC", "PKG_CONFIG",
+	"PATH", "HOME", "XDG_CONFIG_HOME", "APPDATA", "USERPROFILE", "home",
+	"HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy"}, cgoEnvInputs...)
+
+// ExtractFragments is graph/extract with typed fragments: what jkd calls when the pack runs in
+// its process, skipping the JSON round-trip of every fragment (the wire method encodes the same
+// answer). The go command runs in the asker's environment (in.Env, as far as GraphEnv names),
+// as a plan's go list runs in the job's. The facts come from one [gograph.Member] per member, kept while the go binary, its
+// environment and the member's directory stay the same, so a pass after an edit re-checks only
+// the packages whose inputs changed. The exact pass runs go list with the build's GOCACHEPROG
+// (Options.GraphCacheProg), so the export data it needs is what the last jk build compiled.
+// The caller must not modify the fragments: an unchanged nested module answers with the same
+// ones again.
+func (p *Pack) ExtractFragments(ctx context.Context, in protocol.ExtractParams) ([]*graph.Fragment, []protocol.Diagnostic, error) {
+	if in.Tier != "exact" {
+		return nil, nil, rpc.Errorf(rpc.CodeUnsupported, "the Go pack extracts the exact tier only (jkd's syntactic tier covers Go)")
+	}
+	p.mu.Lock()
+	root := p.root
+	member := in.Member
+	if member == "" {
+		member = "."
+	}
+	var dir string
+	if st := p.members[member]; st != nil {
+		dir = st.dir
+	}
+	offline := p.offline
+	p.mu.Unlock()
+	if root == "" {
+		return nil, nil, rpc.Errorf(rpc.CodeRequestFailed, "graph/extract before pack/describe named a workspace root")
+	}
+	if dir == "" {
+		dir = filepath.Join(root, filepath.FromSlash(member))
+	}
+	env := append(environ(in.Env), golist.GoEnv(offline)...)
+	p.mu.Lock()
+	graphProg := p.opts.GraphCacheProg
+	p.mu.Unlock()
+	if graphProg != "" {
+		// A helper that does not start fails the pass, naming it, before the go command runs: how
+		// go list reports it differs by platform (on Windows a listing came back without the
+		// error, and the pass answered as if the cache were there; branch ports).
+		if err := cacheProgStarts(graphProg); err != nil {
+			return nil, nil, rpc.Errorf(rpc.CodeRequestFailed, "%v", err)
+		}
+		env = append(env, "GOCACHEPROG="+graphProg)
+	}
+	m := p.graphMember(member, p.goBinFor(member), env, root, dir)
+	r, err := m.Extract(ctx, in.Files)
+	if err != nil {
+		return nil, nil, rpc.Errorf(rpc.CodeRequestFailed, "%v", err)
+	}
+	return r.Fragments, r.Diagnostics, nil
+}
+
+// graphMember is the member's extractor, made anew when the go binary, the environment, the
+// workspace root or the member's directory changed since the last call.
+func (p *Pack) graphMember(member, goBin string, env []string, root, dir string) *gograph.Member {
+	key := strings.Join(append([]string{goBin, root, dir}, env...), "\x00")
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if g := p.graphs[member]; g != nil && g.key == key {
+		return g.m
+	}
+	if p.graphs == nil {
+		p.graphs = map[string]*memberGraph{}
+	}
+	g := &memberGraph{key: key, m: &gograph.Member{GoBin: goBin, Env: env, Root: root, Dir: dir}}
+	p.graphs[member] = g
+	return g.m
+}
+
+// memberGraph is one member's exact extractor and the inputs it was made for.
+type memberGraph struct {
+	key string
+	m   *gograph.Member
+}
+
+// goBinFor is the go binary for a member's reads: the one its last plan builds with (the bound
+// toolchain), so the exact graph pass's go list hits the export data the build compiled (a
+// different go version keys every compile differently); before any plan, an install satisfying
+// the member's go.mod, else the newest install found.
+func (p *Pack) goBinFor(member string) string {
+	p.mu.Lock()
+	bin := p.planBins[member]
+	st := p.members[member]
+	p.mu.Unlock()
+	if bin != "" {
+		return bin
+	}
+	req := Request{}
+	if st != nil && st.mod != nil {
+		if r, _, err := MemberRequest(st.mod, st.config.Toolchain); err == nil {
+			req = r
+		}
+	}
+	if in := p.defaultInstall(req); in != nil {
+		return goExe(in.Home)
+	}
+	if in := p.defaultInstall(Request{}); in != nil {
+		return goExe(in.Home)
+	}
+	return "go"
+}
+
+func (p *Pack) defaultInstall(req Request) *protocol.Install {
+	var installs []protocol.Install
+	if p.opts.Installs != nil {
+		installs = p.opts.Installs()
+	} else {
+		installs = FindInstalls(nil)
+	}
+	for i := range installs {
+		if req.Satisfied(installs[i].Version) {
+			return &installs[i]
+		}
+	}
+	return nil
+}
+
+func goExe(home string) string {
+	name := "go"
+	if runtime.GOOS == "windows" {
+		name = "go.exe"
+	}
+	return filepath.Join(home, "bin", name)
+}
+
+// CacheHelper is the GOCACHEPROG helper that ships with the pack: it keeps the go command's
+// ActionID index in the pack's cache directory and its blobs in jkd's CAS.
+const CacheHelper = "jk-gocacheprog"
+
+// cacheProgLine is the GOCACHEPROG command line for the helper in dir (written dir, which may be
+// the placeholder ${pack}; real is what it stands for), quoting each field the way the go command
+// splits the variable when it, or what it stands for, holds a space or a quote.
+func cacheProgLine(dir, real, index, cas string) string {
+	return quoteField(filepath.Join(dir, exeName(CacheHelper)), real) + " -dir " + quoteField(index, "") + " -cas " + quoteField(cas, "")
+}
+
+// cacheProgStarts reports whether the program of GOCACHEPROG command line line can be found:
+// its first field, as the go command splits it (spaces, single or double quotes), is a file or a
+// program on PATH.
+func cacheProgStarts(line string) error {
+	prog := progField(line)
+	if prog == "" {
+		return fmt.Errorf("GOCACHEPROG %q names no program", line)
+	}
+	if _, err := exec.LookPath(prog); err != nil {
+		return fmt.Errorf("the GOCACHEPROG helper %s does not start: %v", prog, err)
+	}
+	return nil
+}
+
+// progField is line's first field as the go command's quoted.Split reads it: up to the first
+// space, or the text inside a leading pair of single or double quotes.
+func progField(line string) string {
+	line = strings.TrimLeft(line, " \t\n\r")
+	if line == "" {
+		return ""
+	}
+	if q := line[0]; q == '"' || q == '\'' {
+		if end := strings.IndexByte(line[1:], q); end >= 0 {
+			return line[1 : 1+end]
+		}
+		return ""
+	}
+	if i := strings.IndexAny(line, " \t\n\r"); i >= 0 {
+		return line[:i]
+	}
+	return line
+}
+
+func quoteField(s, sub string) string {
+	if !strings.ContainsAny(s+sub, " \t'\"") {
+		return s
+	}
+	if !strings.ContainsRune(s+sub, '"') {
+		return `"` + s + `"`
+	}
+	return "'" + s + "'"
+}
+
+func exeName(n string) string {
+	if runtime.GOOS == "windows" {
+		return n + ".exe"
+	}
+	return n
+}
+
+func isFile(p string) bool {
+	fi, err := os.Stat(p)
+	return err == nil && !fi.IsDir()
+}

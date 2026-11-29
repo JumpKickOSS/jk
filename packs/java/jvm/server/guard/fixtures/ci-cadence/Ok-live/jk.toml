@@ -1,0 +1,16 @@
+group = "cc.jumpkick"
+name = "jk"
+version = "1.4.0"
+java = 25
+
+[test]
+guard-suites = ["test", "integration", "e2e"]
+
+[test.suites.integration]
+tags = ["integration"]
+exclude-tags = ["live"]
+
+# On demand only: explicit suites need no CI step.
+[test.suites.live]
+tags = ["live"]
+explicit = true

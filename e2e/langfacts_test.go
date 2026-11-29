@@ -1,0 +1,218 @@
+package e2e
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// keepTree copies a fixture's tree as the test left it, and the logs of its jk home, to
+// $JK_E2E_KEEP/<name> (debugging).
+func keepTree(t *testing.T, e *env, dir, name string) {
+	t.Helper()
+	k := os.Getenv("JK_E2E_KEEP")
+	if k == "" {
+		return
+	}
+	dst := filepath.Join(k, name)
+	os.RemoveAll(dst)
+	if out, err := exec.Command("cp", "-a", dir, dst).CombinedOutput(); err != nil {
+		t.Logf("keeping %s: %v %s", dir, err, out)
+	}
+	filepath.WalkDir(e.home, func(p string, d os.DirEntry, err error) error {
+		if err == nil && !d.IsDir() && strings.HasSuffix(p, ".log") {
+			if b, err := os.ReadFile(p); err == nil {
+				os.WriteFile(filepath.Join(dst, strings.ReplaceAll(strings.TrimPrefix(p, e.home+"/"), "/", "_")), b, 0o644)
+			}
+		}
+		return nil
+	})
+}
+
+// Kotlin's exact facts come from the compile the build runs, as Java's do, and bind across the
+// language boundary in both directions: a Java method only Kotlin calls, a Kotlin method only
+// Java calls, a Java interface a Kotlin class implements, a Kotlin property Java reads. Each
+// answer is complete (no Kotlin file is unread once built), and a rename across the boundary is
+// proven by the rebuild.
+func TestJavaGraphKotlinExact(t *testing.T) {
+	e := langEnv(t)
+	dir := fixture(t, "langfacts")
+	defer keepTree(t, e, dir, "langfacts")
+	if r := e.jk(dir, "build"); r.code != 0 {
+		t.Fatalf("build: %s", tail(r.stdout+r.stderr, 30))
+	}
+	usages := func(addr string, want ...string) string {
+		t.Helper()
+		r := e.jk(dir, "code", "usages", addr)
+		out := r.stdout + r.stderr
+		t.Logf("jk code usages %s (exit %d):\n%s", addr, r.code, out)
+		for _, w := range want {
+			if !strings.Contains(out, w) {
+				t.Errorf("usages of %s do not name %q", addr, w)
+			}
+		}
+		if !strings.Contains(out, "Complete:") {
+			t.Errorf("usages of %s are not complete", addr)
+		}
+		return out
+	}
+	usages("JavaUtil.round2", "Shapes.kt:5")                          // Kotlin calls Java
+	usages("Registry.register", "Report.java:11", "ShapesTest.kt:10") // Java and Kotlin call Kotlin
+	usages("Shape.area", "Shapes.kt:18")                              // Kotlin calls a Java interface's method
+	usages("Circle.area", "through Shape.area", "Shapes.kt:18")       // and overrides it
+	usages("Circle", "Report.java:11", "ShapesTest.kt:10")
+	usages("Registry.getCount", "Report.java:12")
+
+	// A safe delete of a Java method only Kotlin calls must not go through.
+	r := e.jk(dir, "code", "delete", "JavaUtil.round2")
+	t.Logf("jk code delete JavaUtil.round2 (exit %d):\n%s%s", r.code, r.stdout, r.stderr)
+	if j := readFile(t, filepath.Join(dir, "src/main/java/com/example/JavaUtil.java")); r.code == 0 || !strings.Contains(j, "round2(") {
+		t.Errorf("a safe delete of a method Kotlin calls went through (exit %d)", r.code)
+	}
+	// A Kotlin method renamed: its declaration, the Java call and the Kotlin test's call.
+	r = e.jk(dir, "code", "rename", "Registry.register", "enroll")
+	t.Logf("jk code rename Registry.register enroll (exit %d):\n%s%s", r.code, r.stdout, r.stderr)
+	if r.code != 0 {
+		t.Errorf("the rename of a Kotlin method failed (exit %d)", r.code)
+	}
+	for f, want := range map[string]string{
+		"src/main/kotlin/com/example/Shapes.kt":     "fun enroll(c: Circle)",
+		"src/main/java/com/example/Report.java":     "reg.enroll(new Circle(r))",
+		"src/test/kotlin/com/example/ShapesTest.kt": "reg.enroll(Circle(1.0))",
+	} {
+		if b := readFile(t, filepath.Join(dir, f)); !strings.Contains(b, want) {
+			t.Errorf("after the rename %s does not hold %q:\n%s", f, want, b)
+		}
+	}
+	// A Java method renamed: its Kotlin caller follows.
+	r = e.jk(dir, "code", "rename", "JavaUtil.round2", "round4")
+	t.Logf("jk code rename JavaUtil.round2 round4 (exit %d):\n%s%s", r.code, r.stdout, r.stderr)
+	if b := readFile(t, filepath.Join(dir, "src/main/kotlin/com/example/Shapes.kt")); r.code != 0 || !strings.Contains(b, "JavaUtil.round4(") {
+		t.Errorf("the rename of a Java method Kotlin calls (exit %d):\n%s", r.code, b)
+	}
+	// A Kotlin property renamed: its declaration, Kotlin's uses by name and Java's accessor calls.
+	r = e.jk(dir, "code", "rename", "Registry.count", "amount")
+	t.Logf("jk code rename Registry.count amount (exit %d):\n%s%s", r.code, r.stdout, r.stderr)
+	for f, want := range map[string]string{
+		"src/main/kotlin/com/example/Shapes.kt":     "var amount: Int = 0",
+		"src/main/java/com/example/Report.java":     "reg.getAmount()",
+		"src/test/kotlin/com/example/ShapesTest.kt": "reg.amount)",
+	} {
+		if b := readFile(t, filepath.Join(dir, f)); r.code != 0 || !strings.Contains(b, want) {
+			t.Errorf("after the property rename (exit %d) %s does not hold %q:\n%s", r.code, f, want, b)
+		}
+	}
+	if b := e.jk(dir, "build"); b.code != 0 {
+		t.Errorf("the member does not build after the renames (exit %d):\n%s", b.code, tail(b.stdout+b.stderr, 20))
+	}
+}
+
+// Groovy's facts: a statically compiled call is bound; a dynamic one is a name the compiler did
+// not bind, graded lower, and the answer says so. Java calls Groovy, Groovy calls Java.
+func TestJavaGraphGroovyExact(t *testing.T) {
+	e := langEnv(t)
+	dir := fixture(t, "langfactsgroovy")
+	defer keepTree(t, e, dir, "langfactsgroovy")
+	if r := e.jk(dir, "build"); r.code != 0 {
+		t.Fatalf("build: %s", tail(r.stdout+r.stderr, 30))
+	}
+	r := e.jk(dir, "code", "usages", "Greeter.greet")
+	out := r.stdout + r.stderr
+	t.Logf("jk code usages Greeter.greet (exit %d):\n%s", r.code, out)
+	if !strings.Contains(out, "Report.java:7") || !strings.Contains(out, "Complete:") {
+		t.Errorf("usages of a Groovy method Java calls: want Report.java:7, complete")
+	}
+	r = e.jk(dir, "code", "usages", "Point.getX")
+	out = r.stdout + r.stderr
+	t.Logf("jk code usages Point.getX (exit %d):\n%s", r.code, out)
+	if !strings.Contains(out, "Norm.groovy:8") || !strings.Contains(out, "Complete:") {
+		t.Errorf("usages of a Java method statically compiled Groovy calls: want Norm.groovy:8, complete")
+	}
+	r = e.jk(dir, "code", "usages", "JavaUtil.shout")
+	out = r.stdout + r.stderr
+	t.Logf("jk code usages JavaUtil.shout (exit %d):\n%s", r.code, out)
+	if !strings.Contains(out, "Greeter.groovy:5 (inferred)") || !strings.Contains(out, "Norm.groovy:12") {
+		t.Errorf("usages of a Java method Groovy calls: want Greeter.groovy:5 (inferred, dynamic) and Norm.groovy:12 (static)")
+	}
+	if strings.Contains(out, "Complete:") {
+		t.Errorf("an answer resting on a dynamic Groovy call says complete")
+	}
+	// A Groovy method renamed: its declaration and the Java call, proven by the rebuild.
+	r = e.jk(dir, "code", "rename", "Greeter.greet", "welcome")
+	t.Logf("jk code rename Greeter.greet welcome (exit %d):\n%s%s", r.code, r.stdout, r.stderr)
+	for f, want := range map[string]string{
+		"src/main/groovy/com/example/Greeter.groovy": "String welcome(String name)",
+		"src/main/java/com/example/Report.java":      "new Greeter().welcome(name)",
+	} {
+		if b := readFile(t, filepath.Join(dir, f)); r.code != 0 || !strings.Contains(b, want) {
+			t.Errorf("after the Groovy rename (exit %d) %s does not hold %q:\n%s", r.code, f, want, b)
+		}
+	}
+}
+
+// jk format offline with its formatters' jars not in the store fails saying so in words, not as
+// the repository's exception (google-java-format 1.34.1, which the pack's formatter uses beside
+// palantir, is in no store on this machine).
+func TestJavaFormatOfflineSaysWhy(t *testing.T) {
+	e := langEnv(t)
+	dir := fixture(t, "langmixed")
+	r := e.jk(dir, "--offline", "format", "--check")
+	out := r.stdout + r.stderr
+	t.Logf("jk --offline format --check (exit %d):\n%s", r.code, tail(out, 20))
+	if r.code == 0 {
+		t.Skip("the formatters' jars are all in this machine's stores: nothing to say")
+	}
+	if !strings.Contains(out, "formatters' jars are not in the store and this run is offline") || strings.Contains(out, "ArtifactNotFoundException") {
+		t.Errorf("an offline format without its tools does not say why in words")
+	}
+}
+
+// The fresh-facts step serves Kotlin as it serves Java: an edited Kotlin file, unread until it is
+// built, is compiled by the question that touches it (no tests run), and the answer is exact
+// again at the edited lines. The step's budget is 2 s; a Kotlin compile may take longer, and
+// then the next question waits on the same build. The question before the edit lets the graph
+// take the build's facts first: an edit that lands before it has (milliseconds after the build)
+// leaves the file never compiled for the graph, in either language, and the step does not run.
+func TestJavaFreshFactsKotlin(t *testing.T) {
+	e := langEnv(t)
+	dir := fixture(t, "langfacts")
+	if r := e.jk(dir, "build"); r.code != 0 {
+		t.Fatalf("build: %s", tail(r.stdout+r.stderr, 30))
+	}
+	if r := e.jk(dir, "code", "usages", "JavaUtil.round2"); !strings.Contains(r.stdout, "Shapes.kt:5") || !strings.Contains(r.stdout, "Complete:") {
+		t.Fatalf("after the build: want the Kotlin call at Shapes.kt:5, complete:\n%s", r)
+	}
+	shapes := filepath.Join(dir, "src/main/kotlin/com/example/Shapes.kt")
+	write(t, shapes, strings.Replace(readFile(t, shapes), "package com.example\n", "package com.example\n\n// an edit above every line\n", 1))
+	if r := e.jk(dir, "code", "usages", "JavaUtil.round2", "--no-fresh"); strings.Contains(r.stdout, "Complete:") {
+		t.Errorf("--no-fresh after a Kotlin edit says complete:\n%s", r.stdout)
+	}
+	var out string
+	for i, start := 0, time.Now(); i < 10; i++ {
+		ask := time.Now()
+		r := e.jk(dir, "code", "usages", "JavaUtil.round2")
+		out = r.stdout + r.stderr
+		t.Logf("ask %d after %v (%v):\n%s", i+1, time.Since(start).Round(time.Millisecond), time.Since(ask).Round(time.Millisecond), out)
+		if !strings.Contains(out, "jkd is compiling") {
+			break
+		}
+		time.Sleep(time.Second)
+	}
+	if !strings.Contains(out, "Shapes.kt:7") || !strings.Contains(out, "Complete:") {
+		t.Errorf("after the fresh-facts step: want the Kotlin call at its new line Shapes.kt:7, complete")
+	}
+	if !strings.Contains(out, "jkd compiled") {
+		t.Errorf("the answer does not say the step compiled the member")
+	}
+	// A rename right after another Kotlin edit: the facts are not fresh, so it builds first, and
+	// the Kotlin call at its moved line follows the Java method.
+	write(t, shapes, strings.Replace(readFile(t, shapes), "// an edit above every line\n", "// an edit above every line\n// and one more\n", 1))
+	r := e.jk(dir, "code", "rename", "JavaUtil.round2", "round3")
+	t.Logf("jk code rename JavaUtil.round2 round3 (exit %d):\n%s%s", r.code, r.stdout, r.stderr)
+	if b := readFile(t, shapes); r.code != 0 || !strings.Contains(b, "JavaUtil.round3(") || strings.Contains(b, "round2") {
+		t.Errorf("the rename after a Kotlin edit (exit %d):\n%s", r.code, b)
+	}
+}

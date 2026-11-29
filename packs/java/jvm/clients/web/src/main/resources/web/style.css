@@ -1,0 +1,3161 @@
+/* SPDX-License-Identifier: Apache-2.0
+ * jk engine dashboard. Surface/state tokens adopted from the jk.dc design exploration, which in
+ * turn derives from docs/tui-style.md (Jk Dark) — dashboard and terminal read as one product:
+ * color means state, never decoration. Dark-only, deliberately (the TUI is Jk Dark; so is this).
+ * Mono type is JetBrainsMono Nerd Font Mono when installed locally (the TUI wants it anyway),
+ * falling back to Google's JetBrains Mono webfont, then the system mono stack. */
+
+:root {
+  --bg: #090c11;          /* near-black canvas so the neon accents pop (mission-control feel) */
+  --s1: #161d25;
+  --s2: #1c2630;
+  --s3: #232f3a;
+  /* Hover tips: 60% darker than --s2 so they lift off panels/canvas. */
+  --tip-bg: #0b0f13;
+  --bd: #2a3742;
+  --bd2: #1e2830;
+  --tx: #cfd8dc;
+  --bright: #eceff1;
+  --mu: #90a4ae;
+  --dim: #5c6d78;
+  --ok: #00ff87;         /* WSLUI neon green */
+  --okc: #00b368;        /* deep neon green (badge/fill companion) */
+  --err: #ff3366;        /* WSLUI neon red */
+  --run: #3d9bff;        /* neon electric blue (running) */
+  --runc: #124a8c;       /* deep neon blue */
+  --warn: #ffb800;       /* WSLUI neon amber */
+  --cg: #00d4e0;         /* neon cyan (secondary) */
+  --cn: #00f0ff;         /* WSLUI neon cyan (accent) */
+  --indigo: #3f51b5;     /* Material indigo — transitive-only deps on the module graph */
+  --path: #969dd4;
+  --console-bg: #0b1116;
+
+  /* RGB triplets, one per state/identity hue above. Kept in lock-step with the hex tokens so a
+   * single colour can drive a fill, a border, and a glow at different alphas — rgba(var(--x-rgb), a).
+   * (CSS can't derive these from the hex at runtime, so they're maintained by hand.) */
+  --console-bg-rgb: 11, 17, 22;
+  --run-rgb: 61, 155, 255;
+  --runc-rgb: 18, 74, 140;
+  --ok-rgb: 0, 255, 135;
+  --okc-rgb: 0, 179, 104;
+  --err-rgb: 255, 51, 102;
+  --warn-rgb: 255, 184, 0;
+  --cg-rgb: 0, 212, 224;
+  --cn-rgb: 0, 240, 255;   /* the neon accent (bright cyan) — drives chrome glows/outlines */
+  /* Keyboard focus: soft cyan halo (matches text fields / checkboxes — not a solid neon border). */
+  --focus-ring: 0 0 0 3px rgba(var(--cn-rgb), 0.18);
+  --indigo-rgb: 63, 81, 181;
+  --bright-rgb: 236, 239, 241;
+  --mu-rgb: 144, 164, 174;
+  --dim-rgb: 92, 109, 120;   /* muted terminal (cancelled) — pairs with --dim */
+
+  /* Named chrome/state values — one home for the palette (color means state, never decoration). */
+  --header-bg: #0a0d11;             /* sticky nav: a touch darker than the page */
+  --header-h: 64px;                 /* the sticky header bar */
+  --statusbar-h: 34px;              /* the fixed footer status bar; pages keep this much room below */
+  --header-bd: #1c2833;
+  --run-line: #5ab0ff;              /* running step-node border — brighter than --run on --runc fill */
+  --run-fg: #d6ecff;                /* running step-node text */
+  --on-fill: #1d2026;               /* near-black text on bright success/err/warn fills (not on deep --runc) */
+  --prog-a: #4d8bff;                /* neon progress gradient: electric blue … */
+  --prog-b: #c04dff;                /* … → neon violet */
+  /* Live step detail (CLI colorDetail / SyntaxHighlight roles) */
+  --det-mid: #a0a0a0;               /* mid-gray prose body (JkDark MID_GRAY) */
+  --det-type: #ffa657;              /* Java type / class (GH_TYPE) */
+  --det-fn: #d2a8ff;                /* method name (GH_FUNCTION) */
+  --det-num: var(--warn);           /* counts / sizes — CLI warning yellow */
+  --modal-scrim: rgba(4, 8, 11, 0.66);
+  --modal-shadow: 0 30px 80px -20px rgba(0, 0, 0, 0.7);
+
+  /* Radius scale (each value already in use across the sheet — now named). */
+  --r-sm: 6px;
+  --r-md: 8px;
+  --r-lg: 10px;
+  --r-xl: 14px;
+  --r-pill: 999px;
+
+  /* Motion: shared durations + easings so hover/entrance timing is consistent and easy to damp in
+   * the reduced-motion block (see bottom of file). */
+  --dur-fast: 0.12s;
+  --dur: 0.2s;
+  --dur-slow: 0.5s;
+  --ease: ease-out;
+  --ease-smooth: cubic-bezier(0.4, 0, 0.2, 1);
+
+  /* The one type family for the whole dashboard: JetBrains Mono (Nerd Font locally, Google webfont
+   * otherwise, system mono last). The terminal is Jk Dark in JetBrains Mono; the web reads the same. */
+  --mono: "JetBrainsMono Nerd Font Mono", "JetBrains Mono Nerd Font Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+
+
+[v-cloak] { display: none; }
+
+/* Text-selection highlight: the browser default is a glaring solid block on this dark
+ * theme — pin it to the theme's bright tone (--bright #eceff1) at 20% opacity so
+ * selected text stays readable without the white flash. */
+::selection { background: rgba(var(--bright-rgb), 0.2); }
+
+/* Scrollbars match the dark mission-control chrome (page + nested panes: log, config, modals).
+ * Firefox: scrollbar-color / scrollbar-width. Chromium/WebKit: ::-webkit-scrollbar*. */
+* {
+  box-sizing: border-box;
+  scrollbar-width: thin;
+  scrollbar-color: var(--s3) var(--s1);
+}
+*::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+*::-webkit-scrollbar-track {
+  background: var(--s1);
+  border-radius: var(--r-sm);
+}
+*::-webkit-scrollbar-thumb {
+  background: var(--s3);
+  border: 2px solid var(--s1);
+  border-radius: var(--r-sm);
+}
+*::-webkit-scrollbar-thumb:hover {
+  background: var(--bd);
+}
+*::-webkit-scrollbar-corner {
+  background: var(--s1);
+}
+
+body {
+  margin: 0;
+  /* A near-invisible mission-control grid over the page background — texture, not a state colour,
+   * so it stays clear of "colour means state". 2.5%-alpha neutral lines on a 44px grid; content
+   * surfaces (cards/tiles) are opaque and sit on top, so it only shows in the gutters. */
+  background-color: var(--bg);
+  background-image:
+    linear-gradient(rgba(var(--cn-rgb), 0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(var(--cn-rgb), 0.03) 1px, transparent 1px);
+  background-size: 44px 44px;
+  color: var(--tx);
+  font: 13.5px/1.5 var(--mono);
+  -webkit-font-smoothing: antialiased;
+  /* room for the fixed footer status bar (see .statusbar) */
+  padding-bottom: var(--statusbar-h);
+}
+
+.spacer { flex: 1; }
+.dim { color: var(--dim); }
+.small { font-size: 11.5px; }
+.warn { color: var(--warn); }
+.accent { color: var(--cg); }
+.error { color: var(--err); }
+.empty { color: var(--mu); }
+
+/* ---- header (mission-control bar; shown on every view) ---- */
+
+header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  height: var(--header-h);
+  padding: 0 20px;
+  background: var(--header-bg);
+  border-bottom: 1px solid rgba(var(--cn-rgb), 0.18);
+  box-shadow: 0 8px 24px -14px rgba(0, 0, 0, 0.9);
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  /* logo hangs below the bar — do not clip */
+  overflow: visible;
+}
+
+/* Pixel karateka mark (jumpkick-logo.webp, 179×120, cropped tight to the sprite — no padding).
+ * Floats over the bar and spills below (overflow: visible). */
+.logo {
+  height: 83px;
+  width: auto;
+  max-height: none;
+  display: block;
+  flex: none;
+  align-self: flex-start;
+  margin-top: 10px; /* slight top inset; most of the sprite hangs under the header */
+  /* transform only paints the sprite; layout still uses the full box — pull brand left */
+  margin-right: -10px;
+  position: relative;
+  z-index: 20;
+  object-fit: contain;
+  pointer-events: none;
+  transform: translateX(-4px);
+  filter: drop-shadow(0 0 14px rgba(var(--cn-rgb), 0.35));
+}
+
+/* brand: JumpKick + version pill, over a "Build Engine" subtitle */
+.brand { display: flex; flex-direction: column; gap: 3px; line-height: 1.1; }
+.brand-top { display: flex; align-items: center; gap: 8px; }
+.brand-name {
+  font: 700 17px var(--mono);
+  color: var(--bright);
+  text-shadow: 0 0 12px rgba(var(--cn-rgb), 0.25);
+}
+.ver-pill {
+  font: 600 10.5px/1 var(--mono);
+  color: var(--cn);
+  background: rgba(var(--cn-rgb), 0.10);
+  border: 1px solid rgba(var(--cn-rgb), 0.45);
+  border-radius: var(--r-pill);
+  padding: 3px 8px;
+  box-shadow: 0 0 10px rgba(var(--cn-rgb), 0.18);
+}
+.brand-sub {
+  font: 600 9.5px var(--mono);
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+/* The engine switcher keeps the subtitle's look: one line, no box until hovered. */
+select.engine-switch {
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--r-pill);
+  padding: 0 2px;
+  margin-left: -3px;
+  cursor: pointer;
+}
+select.engine-switch:hover,
+select.engine-switch:focus-visible { border-color: rgba(var(--cn-rgb), 0.45); color: var(--tx); }
+select.engine-switch option { text-transform: none; color: var(--tx); background: var(--bg); }
+
+/* faint vertical divider between header groups */
+.hdiv { width: 1px; align-self: stretch; margin: 15px 2px; background: rgba(var(--cn-rgb), 0.14); flex: none; }
+
+/* Shared floating tooltip chrome — soft Jk Dark panel like retention/io.
+ * Native HTML title= is OS chrome and CANNOT be styled; tip.js shows this layer instead. */
+.jk-tip {
+  font: 11px/1.4 var(--mono);
+  color: var(--tx);
+  background: var(--tip-bg);
+  border: 1px solid var(--bd);
+  border-radius: var(--r-sm);
+  padding: 6px 9px;
+  box-shadow: 0 10px 28px -8px rgba(0, 0, 0, 0.55);
+  max-width: 22rem;
+  white-space: normal;
+  z-index: 40;
+}
+.jk-tip .muted { color: var(--mu); }
+.jk-tip .dim { color: var(--dim); }
+
+/* Single global hover tip (appended to body by tip.js). */
+.jk-tip-float {
+  position: fixed;
+  z-index: 200; /* above modals' content chrome; tips are hover affordances */
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease);
+  max-width: min(22rem, calc(100vw - 16px));
+}
+.jk-tip-float.jk-tip-visible {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .jk-tip-float { transition: none; }
+}
+
+nav { display: flex; gap: 4px; }
+
+nav button {
+  background: none;
+  border: 1px solid transparent;
+  border-radius: var(--r-md);
+  color: var(--mu);
+  padding: 7px 14px;
+  font: 600 12.5px var(--mono);
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease);
+}
+nav button:hover:not(.active) { background: rgba(var(--cn-rgb), 0.15); border-color: rgba(var(--cn-rgb), 0.45); color: var(--cn); box-shadow: 0 0 14px rgba(var(--cn-rgb), 0.22); }
+nav button.active {
+  color: var(--cn);
+  background: rgba(var(--cn-rgb), 0.12);
+  border-color: rgba(var(--cn-rgb), 0.4);
+  box-shadow: 0 0 12px rgba(var(--cn-rgb), 0.15);
+}
+
+.hdr-actions { display: flex; gap: 8px; }
+
+/* The Update pill: a newer JumpKick is downloaded (selfupdate.js). Amber, like the CLI's ↑ Update
+ * wedge, so it reads as "do this" rather than as status. */
+.update-pill {
+  display: inline-flex;
+  align-items: center;
+  align-self: center;
+  height: 30px;
+  border: 1px solid rgba(var(--warn-rgb), 0.6);
+  border-radius: var(--r-pill);
+  background: rgba(var(--warn-rgb), 0.10);
+  box-shadow: 0 0 12px rgba(var(--warn-rgb), 0.18);
+  overflow: hidden;
+}
+.update-pill button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--warn);
+  font: 600 12px var(--mono);
+  cursor: pointer;
+}
+.update-now { padding: 0 10px 0 11px; }
+.update-now:hover:not(:disabled) { background: rgba(var(--warn-rgb), 0.18); }
+.update-now:disabled { cursor: progress; }
+.update-ver { color: var(--mu); font-weight: 500; }
+.update-later { padding: 0 9px; border-left: 1px solid rgba(var(--warn-rgb), 0.35) !important; color: var(--mu) !important; }
+.update-later:hover { color: var(--warn) !important; background: rgba(var(--warn-rgb), 0.18); }
+.update-pill .ico { width: 14px; height: 14px; }
+.update-pill.busy .ico { animation: update-spin 1.1s linear infinite; }
+@keyframes update-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .update-pill.busy .ico { animation: none; } }
+@media (max-width: 1100px) {
+  .update-label, .update-ver { display: none; }
+  .update-now { padding: 0 9px; }
+}
+
+.icon-btn {
+  width: 34px;
+  height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--r-md);
+  border: 1px solid var(--bd);
+  background: var(--s1);
+  color: var(--mu);
+  cursor: pointer;
+  transition: color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease),
+    background var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
+}
+.icon-btn:hover {
+  color: var(--cn);
+  border-color: rgba(var(--cn-rgb), 0.6);
+  background: rgba(var(--cn-rgb), 0.16);
+  box-shadow: 0 0 14px rgba(var(--cn-rgb), 0.3);
+}
+.icon-btn .ico { width: 17px; height: 17px; }
+
+/* Header Help/Settings — a deliberate special case vs every other button: borderless at rest, and
+ * on hover ONLY the border appears (its highlight). The icon keeps its colour — no cyan fill/glow,
+ * and no light-sweep shimmer. Scoped to .hdr-actions so the modal Close (also .icon-btn) is
+ * unaffected. */
+.hdr-actions .icon-btn { border-color: transparent; }
+.hdr-actions .icon-btn:hover {
+  color: var(--mu);
+  border-color: var(--mu);
+  background: var(--s1);
+  box-shadow: none;
+}
+.hdr-actions .icon-btn::before { display: none; }
+
+/* narrow screens: shed the dividers before the bar crowds */
+@media (max-width: 760px) {
+  .hdiv,
+  .brand-sub {
+    display: none;
+  }
+}
+
+@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+
+.spin {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  border: 2px solid rgba(128, 160, 190, 0.35);
+  border-top-color: var(--run);
+  animation: sp 0.7s linear infinite;
+  flex: none;
+}
+
+.spin.small { width: 10px; height: 10px; border-width: 2px; }
+
+@keyframes sp { to { transform: rotate(360deg); } }
+
+/* ---- icons ----
+ * <jk-icon> renders an inline SVG (see app.js) sized to the surrounding text (1em) and painted with
+ * currentColor, so it inherits the state/utility colour of its context. Baseline-nudged for inline
+ * runs of text; flex parents (buttons, step-nodes, badges) centre it via align-items instead. */
+.ico {
+  width: 1em;
+  height: 1em;
+  flex: none;
+  display: inline-block;
+  vertical-align: -0.125em;
+}
+.chain-nav .ico { width: 14px; height: 14px; }
+
+/* ---- layout ---- */
+
+main { max-width: 66rem; margin: 0 auto; padding: 18px 20px 3rem; }
+/* The logo hangs 29px below the header and reaches x≈140px. Where a page's column starts under it
+ * (a 66rem column below 66rem + 2 × 124px of viewport; the files viewer's 96rem one below 96rem +
+ * 2 × 124px), the page's first row starts below the sprite instead of beside it. */
+@media (max-width: 1304px) { main { padding-top: 40px; } }
+@media (max-width: 1784px) { main.code-view { padding-top: 40px; } }
+
+.feed-head { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+.feed-head h2,
+.detail-head h2 {
+  font: 700 15px var(--mono);
+  color: var(--bright);
+  margin: 0;
+}
+
+.retention {
+  font-size: 11px;
+  color: var(--mu);
+  border: 1px solid var(--bd);
+  border-radius: var(--r-sm);
+  padding: 2px 8px;
+}
+
+.rebuild {
+  background: var(--okc);
+  border: none;
+  border-radius: var(--r-md);
+  color: #fff;
+  padding: 7px 13px;
+  font: 600 12.5px var(--mono);
+  cursor: pointer;
+}
+
+.rebuild {
+  background: var(--s2);
+  color: var(--mu);
+  border: 1px solid var(--bd);
+  padding: 3px 9px;
+  font-size: 11px;
+}
+
+.rebuild:hover { color: var(--tx); }
+
+/* Icon-only card actions (rebuild / delete on a finished card): a Material Icon sized to the
+ * small card type, the .rebuild surface tightened to a square and centred in the baseline row.
+ * The delete button flags danger — red glyph + border — on hover. */
+.rebuild.icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  align-self: center;
+  padding: 4px 6px;
+}
+.rebuild.icon .ico { width: 16px; height: 16px; }
+.rebuild.icon.danger:hover { color: var(--err); border-color: rgba(var(--err-rgb), 0.5); }
+
+/* ---- activity cards ---- */
+
+.card {
+  --glow-rgb: var(--mu-rgb);
+  background: linear-gradient(135deg, var(--s1), var(--s2));
+  border: 1px solid var(--bd2);
+  border-radius: var(--r-lg);
+  /* extra left padding so the content clears the left-edge inward glow */
+  padding: 14px 16px 14px 22px;
+  margin-bottom: 10px;
+  /* the state "tip": an inward glow bleeding from the left edge (not an opaque bar), keyed to state */
+  box-shadow: inset 8px 0 18px -8px rgba(var(--glow-rgb), 0.7);
+  transition: border-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
+}
+
+/* --glow-rgb carries the card's build state — it drives both the left inward glow and the hover
+ * halo, so "colour still means state" (success green, failed red, …). */
+.card.running { --glow-rgb: var(--run-rgb); }
+.card.queued { --glow-rgb: var(--dim-rgb); }
+.card.success { --glow-rgb: var(--ok-rgb); }
+.card.failed { --glow-rgb: var(--err-rgb); }
+.card.cancelled { --glow-rgb: var(--dim-rgb); }
+.card.finished { --glow-rgb: var(--warn-rgb); }
+
+/* Hover = a neon state-coloured OUTLINE + glow, NO motion (lights up like WSLUI's cards); the left
+ * inward glow intensifies too. z-index lifts the card so its millis I/O tooltip paints above the
+ * card stacked below it. */
+.card:hover {
+  position: relative;
+  z-index: 1;
+  border-color: rgba(var(--glow-rgb), 0.55);
+  box-shadow: inset 8px 0 18px -8px rgba(var(--glow-rgb), 0.9),
+              0 0 20px rgba(var(--glow-rgb), 0.16),
+              inset 0 0 22px rgba(var(--glow-rgb), 0.05);
+}
+
+.card-head { display: flex; align-items: baseline; gap: 10px; }
+
+/* An outcome badge: dark text on its state's color lightened 20% toward white, outlined in a halo
+   a quarter of the way from that fill to white so the text reads even on the running blue. A
+   variant sets only --badge-base. */
+.badge {
+  --badge-base: var(--runc);
+  --badge-bg: color-mix(in srgb, var(--badge-base) 80%, #fff);
+  --badge-halo: color-mix(in srgb, var(--badge-bg) 75%, #fff);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font: 600 12px/1 var(--mono);
+  border-radius: var(--r-sm);
+  padding: 3px 9px;
+  color: #000;
+  background: var(--badge-bg);
+  text-shadow:
+    1px 0 var(--badge-halo), -1px 0 var(--badge-halo), 0 1px var(--badge-halo), 0 -1px var(--badge-halo),
+    1px 1px var(--badge-halo), -1px -1px var(--badge-halo), 1px -1px var(--badge-halo), -1px 1px var(--badge-halo);
+  white-space: nowrap;
+}
+
+.badge.success { --badge-base: var(--okc); }
+.badge.failed { --badge-base: var(--err); }
+.badge.cancelled { --badge-base: var(--dim); }
+.badge.finished { --badge-base: var(--warn); }
+
+.coord { font-size: 12.5px; font-weight: 500; }
+.coord .cg { color: var(--cg); }
+.coord .cn { color: var(--cn); font-weight: 700; }
+.coord .csep { color: var(--tx); }
+
+/* An outcome badge or coordinate that opens the project page. */
+.to-project { cursor: pointer; }
+.to-project:hover { filter: brightness(1.12); }
+.to-project:focus-visible { border-radius: var(--r-sm); }
+.badge.to-project:focus-visible { border-radius: var(--r-sm); }
+
+.kind { color: var(--mu); font-size: 12px; }
+.summary { color: var(--mu); font-size: 12px; }
+/* Duration on the card head. When the run moved bytes, `.has-io` marks it as the hover target for
+ * the I/O tooltip (dotted underline = affordance; colour still means state, never decoration). */
+.millis {
+  position: relative;
+  color: var(--mu);
+  font-size: 12px;
+  font-family: var(--mono);
+}
+/* Running count-up: dim whenever a seeded ETA is showing; yellow when there is no seed. */
+.millis.elapsed-dim { color: var(--dim); }
+.millis.elapsed-warn { color: var(--warn); }
+.millis.has-io {
+  cursor: help;
+  border-bottom: 1px dotted var(--dim);
+}
+.ago { color: var(--dim); font-size: 11.5px; }
+.ago[data-tip],
+.when-tip[data-tip] { cursor: help; }
+/* ETA dual-clock: italic/dim "ETA" label + mid-gray ~remaining / 0s / +overrun. */
+.eta {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  color: var(--dim);
+  font-size: 11.5px;
+  font-family: var(--mono);
+}
+.eta-label {
+  color: var(--dim);
+  font-style: italic;
+  font-weight: 400;
+}
+.eta-cd { color: var(--det-mid); }
+
+/* Per-run byte counters as a hover tooltip on `.millis`: one row per scope, `scope  N ↑ / N ↓`.
+ * Deliberately colourless (mono + muted) — colour on a card means state, and a byte count is not a
+ * state. Both numbers are right-aligned in a fixed column with tabular figures so the two rows'
+ * digits (and their arrows) line up. Anchored under the duration, right-aligned to it.
+ * Shares .jk-tip shell. */
+.millis .io {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  padding: 7px 9px;
+  background: var(--tip-bg);
+  border: 1px solid var(--bd);
+  border-radius: var(--r-sm);
+  box-shadow: 0 10px 28px -8px rgba(0, 0, 0, 0.55);
+  white-space: nowrap;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity var(--dur-fast) var(--ease), visibility var(--dur-fast) var(--ease);
+}
+.millis.has-io:hover .io,
+.millis.has-io:focus-within .io {
+  opacity: 1;
+  visibility: visible;
+}
+.io-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font: 11px/1.4 var(--mono);
+  color: var(--mu);
+  font-variant-numeric: tabular-nums;
+}
+.io-row .ico { width: 0.85em; height: 0.85em; color: var(--dim); }
+.io-scope { color: var(--dim); margin-right: 3px; }
+.io-sep { color: var(--dim); }
+.io-n { min-width: 4.6em; text-align: right; }
+.dir { color: var(--path); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* step chain — the design's DAG strip */
+
+/* Running-card progress bar: same indigo→magenta gradient as the CLI progress bars
+ * (Theme PROGRESS_GRADIENT: PRIMARY #3F51B5 → BRIGHT_MAGENTA #E040FB). The width transition
+ * glides smoothly as the engine's weight numerator/denominator advance (app.js progress()).
+ * Bold white % lives inside the fill and updates with the same progress() binding. */
+.cardbar {
+  height: 18px;
+  margin: 10px 0 2px;
+  border-radius: 6px;
+  background: var(--s2);
+  overflow: hidden;
+}
+.cardbar-fill {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  height: 100%;
+  min-width: 0;
+  border-radius: 6px;
+  background: linear-gradient(90deg, var(--prog-a), var(--prog-b));
+  transition: width var(--dur-slow) var(--ease-smooth);
+  overflow: hidden;
+}
+.cardbar-pct {
+  color: #fff;
+  font: 700 11px/1 var(--mono);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  /* Keep digits readable on both ends of the indigo→magenta gradient. */
+  text-shadow: 0 0 6px rgba(0, 0, 0, 0.45), 0 1px 1px rgba(0, 0, 0, 0.35);
+  padding: 0 6px;
+}
+
+/* The step strip never wraps: it's one horizontal chain that scrolls under ◂ / ▸ nav buttons.
+ * overflow:hidden (not auto/scroll) means no scrollbar — the buttons are the only way to page,
+ * and the track is moved programmatically via scrollLeft (see app.js StepChain). */
+.step-chain-wrap { position: relative; margin-top: 11px; }
+.step-chain {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  overflow: hidden;
+}
+
+/* Edge nav buttons — shown only when steps are hidden on that side. */
+.chain-nav {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 3;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--bd);
+  border-radius: var(--r-sm);
+  background: var(--s2);
+  color: var(--mu);
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+}
+.chain-nav { transition: color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
+.chain-nav:hover { color: var(--cn); border-color: rgba(var(--cn-rgb), 0.6); background: rgba(var(--cn-rgb), 0.16); box-shadow: 0 0 14px rgba(var(--cn-rgb), 0.3); }
+.chain-nav.left { left: 0; }
+.chain-nav.right { right: 0; }
+
+/* A soft fade under each active nav button so a partially-hidden step reads as "cut off". */
+.chain-fade {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 40px;
+  z-index: 2;
+  pointer-events: none;
+}
+.chain-fade.left { left: 0; background: linear-gradient(to right, var(--s1), transparent); }
+.chain-fade.right { right: 0; background: linear-gradient(to left, var(--s1), transparent); }
+
+.step-node {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--node-outline, var(--bd));
+  background: var(--s2);
+  font: 600 11px/1 var(--mono);
+  color: var(--mu);
+  white-space: nowrap;
+  --node-outline: var(--bd); /* shared by open-node chevron + .phase-steps border */
+}
+
+.step-node.running {
+  --node-outline: var(--run-line);
+  color: var(--run-fg);
+  background: var(--runc);
+}
+.step-node.success {
+  --node-outline: rgba(var(--ok-rgb), 0.4);
+  color: var(--ok);
+  background: rgba(var(--okc-rgb), 0.14);
+}
+.step-node.failed {
+  --node-outline: rgba(var(--err-rgb), 0.5);
+  color: var(--err);
+  background: rgba(var(--err-rgb), 0.12);
+}
+/* Skipped: same green + check as success; dashed outline is the only difference. */
+.step-node.skipped {
+  --node-outline: rgba(var(--ok-rgb), 0.4);
+  color: var(--ok);
+  background: rgba(var(--okc-rgb), 0.14);
+  border-style: dashed;
+}
+.step-node.cancelled { opacity: 0.55; }
+.step-glyph.ok { color: var(--ok); }
+.step-glyph.err { color: var(--err); }
+
+.step-edge { height: 2px; width: 18px; background: var(--bd); flex: none; }
+.step-edge.success { background: rgba(var(--ok-rgb), 0.45); }
+
+/* ---- phase-chain: coarse phases with click-to-expand step detail ----
+ * Phase nodes reuse .step-node styling but are <button> toggles; the open phase's steps render as a
+ * secondary sub-chain beneath. Single-open accordion; the failed phase auto-opens.
+ * Live tick/label text sits after the phase strip (CLI tree-row "· detail" segment). */
+.phase-live-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  min-width: 0;
+  margin-top: 11px; /* same as bare .step-chain-wrap */
+}
+.module .phase-live-row { margin-top: 6px; }
+/* Chain sizes to its phase nodes — do not grow, or the detail is shoved to the right edge. */
+.phase-live-row .step-chain-wrap {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-top: 0; /* spacing lives on the row */
+}
+.phase-node { cursor: pointer; position: relative; }
+/* Open = same state border hue (green/red/blue/…), just a hair thicker — no white/mu override. */
+.phase-node.open {
+  --open-outline-w: 2px; /* thicker border; chevron is offset by this so it clears the outline */
+  border-width: var(--open-outline-w);
+  padding: 4px 9px; /* hold outer size steady vs the default 5px 10px + 1px border */
+  z-index: 1; /* paint the connector above .phase-steps top border */
+}
+/* Speech-bubble connector under the open node: outer triangle = node outline, inner = panel fill
+ * (same 20% console bg as .phase-steps). Tip points up toward the open node.
+ * top is past the bottom border (padding-box 100% + outline + 1px) so the tip clears the stroke. */
+.phase-node.open::before,
+.phase-node.open::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: calc(100% + var(--open-outline-w) + 1px);
+  transform: translateX(-50%);
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+  pointer-events: none;
+}
+.phase-node.open::before {
+  /* outline stroke — same --node-outline as the open chip + .phase-steps border */
+  width: 16px;
+  height: 10px;
+  background: var(--node-outline, var(--bd));
+}
+.phase-node.open::after {
+  /* fill sits 1px inside the outline so the slanted edges + tip read as a 1px stroke */
+  width: 14px;
+  height: 8.5px;
+  top: calc(100% + var(--open-outline-w) + 2.25px);
+  background: rgba(var(--console-bg-rgb), 0.2);
+}
+/* Room for the hanging chevron inside overflow:hidden .step-chain (horizontal page only).
+ * 13px = outline offset (2) + 1px tip gap + triangle height (10); -1px margin pulls .phase-steps
+ * up so the base covers the panel's top border without double-alpha stacking in the main gap. */
+.phase-chain-outer.has-open .step-chain { padding-bottom: 13px; }
+.phase-chain-outer.has-open .phase-steps { margin-top: -1px; }
+/* Live detail immediately after the running (blue) phase — left of free space, CLI "· detail". */
+.phase-detail {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+  font: 500 11.5px/1.2 var(--mono);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: left;
+}
+.phase-detail-sep { color: var(--dim); flex: none; }
+.phase-detail-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  text-align: left;
+}
+.det-mid { color: var(--det-mid); }
+.det-type { color: var(--det-type); }
+.det-fn { color: var(--det-fn); }
+.det-num { color: var(--det-num); }
+/* CLI Theme.focused() — bold bright white (failure counts / thrown-at line). */
+.det-focus { color: var(--bright); font-weight: 700; }
+.det-path { color: var(--path); }
+.det-coord { color: var(--cn); }
+.det-jdk { color: var(--cn); }           /* ensure-jdk product name — CLI Theme.cyan */
+.det-bar-fill { color: var(--run); }     /* ▰ — CLI Theme.blue */
+.det-bar-empty { color: var(--dim); }    /* ▱ — CLI Theme.darkGray */
+.det-dim { color: var(--dim); }
+.phase-steps {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 0;
+  margin-top: 8px;
+  padding: 8px 10px;
+  background: rgba(var(--console-bg-rgb), 0.2);
+  /* Outline matches the open phase node (state class set in the template). */
+  border: 1px solid var(--node-outline, var(--bd));
+  border-radius: var(--r-md);
+  --node-outline: var(--bd);
+}
+.phase-steps.running { --node-outline: var(--run-line); }
+.phase-steps.success { --node-outline: rgba(var(--ok-rgb), 0.4); }
+.phase-steps.failed { --node-outline: rgba(var(--err-rgb), 0.5); }
+.phase-steps.skipped {
+  --node-outline: rgba(var(--ok-rgb), 0.4);
+  border-style: dashed;
+}
+.step-edge.skipped { background: rgba(var(--ok-rgb), 0.45); }
+
+/* console tail (in-flight output + engine log) */
+
+/* the run's downloads (CLI parity: the Download block of the work tree) */
+
+.downloads { font: 11.5px/1.7 var(--mono); color: var(--tx); margin-top: 9px; }
+.downloads-sep { color: var(--dim); }
+.downloads-row { display: flex; align-items: center; gap: 8px; padding-left: 14px; }
+.downloads-bar { flex: 0 0 80px; height: 5px; border-radius: 3px; background: var(--bd); overflow: hidden; }
+.downloads-fill { display: block; height: 100%; background: var(--run); }
+.downloads-pct { flex: 0 0 3.2em; text-align: right; color: var(--mu); }
+.downloads-label { color: var(--mu); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.downloads-more { padding-left: 14px; color: var(--dim); }
+
+.console {
+  font: 11.5px/1.8 var(--mono);
+  color: var(--mu);
+  background: var(--console-bg);
+  border: 1px solid var(--bd2);
+  border-radius: var(--r-md);
+  padding: 9px 12px;
+  margin-top: 11px;
+  overflow-x: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.console-dir { color: var(--cn); }
+.console-phase { color: var(--mu); }
+.console-sep { color: var(--dim); }
+
+.log-tail { max-height: 260px; overflow-y: auto; margin: 0; }
+
+/* per-module sections (multi-module workspace): a bullet+name+duration row, then that module's chain */
+
+.module { margin-top: 12px; }
+.module-row { display: flex; align-items: center; gap: 8px; }
+.mname { color: var(--path); font-size: 12px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* the module's step-chain sits just beneath its row, slightly tightened */
+.module .step-chain-wrap { margin-top: 6px; }
+
+.dot { width: 8px; height: 8px; border-radius: 50%; flex: none; align-self: center; }
+.dot.running { background: var(--run); }
+.dot.success { background: var(--ok); }
+/* Pure cache check — same green family, slightly muted */
+.dot.checked { background: rgba(var(--ok-rgb), 0.55); }
+.dot.failed { background: var(--err); }
+.dot.cancelled { background: var(--dim); }
+/* Skipped: success green, dashed ring (not a solid blob). */
+.dot.skipped {
+  background: transparent;
+  border: 1px dashed var(--ok);
+  box-sizing: border-box;
+}
+
+/* ---- projects view ----
+ * One row per project: {orb}{coords} left · {ECharts spark} centre · {pill #NNN}{reliability} right.
+ * Same surface + state-coloured left border as an activity card, so the two tabs read as one system. */
+
+.project {
+  --glow-rgb: var(--mu-rgb);
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  background: linear-gradient(135deg, var(--s1), var(--s2));
+  border: 1px solid var(--bd2);
+  border-radius: var(--r-lg);
+  /* extra left padding so the orb/coords clear the left-edge inward glow */
+  padding: 14px 18px 14px 24px;
+  margin-bottom: 10px;
+  box-shadow: inset 8px 0 18px -8px rgba(var(--glow-rgb), 0.7);
+}
+.project.running { --glow-rgb: var(--run-rgb); }
+.project.success { --glow-rgb: var(--ok-rgb); }
+.project.failed { --glow-rgb: var(--err-rgb); }
+.project.cancelled { --glow-rgb: var(--dim-rgb); }
+.project.issue { --glow-rgb: var(--warn-rgb); }
+
+/* left group: the state orb + the coord (name at 16px) over a muted meta line */
+.proj-id { display: flex; align-items: center; gap: 12px; flex: 0 0 auto; min-width: 210px; max-width: 34%; }
+
+.orb {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--dim);
+}
+.orb.running { background: var(--run); box-shadow: 0 0 8px 0 rgba(var(--run-rgb), 0.75); }
+.orb.success { background: var(--ok); box-shadow: 0 0 8px 0 rgba(var(--ok-rgb), 0.45); }
+.orb.failed { background: var(--err); box-shadow: 0 0 8px 0 rgba(var(--err-rgb), 0.5); }
+.orb.cancelled { background: var(--dim); box-shadow: 0 0 8px 0 rgba(var(--dim-rgb), 0.45); }
+.orb.issue { background: var(--warn); box-shadow: 0 0 8px 0 rgba(var(--warn-rgb), 0.5); }
+
+/* ---- pulsing status ring ----
+ * The "live" signal: a running dot emits a soft ring that expands and fades, forever. Only the
+ * active state pulses — terminal states (success/failed/cancelled) keep their static glow above.
+ * The footer's live dot gets a calmer, slower ring (steady heartbeat, not urgency). The
+ * dot stays solid; the ring is the motion. Damped by the reduced-motion block (leaves a static
+ * ring, which still reads as "active"). */
+@keyframes pulseRing {
+  0%   { transform: scale(0.7); opacity: 0.6; }
+  100% { transform: scale(1.9); opacity: 0; }
+}
+.orb.running, .dot.running, .conn.live .live-dot { position: relative; }
+.orb.running::after, .dot.running::after, .conn.live .live-dot::after {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
+  border: 2px solid var(--run);
+  animation: pulseRing 1.8s var(--ease) infinite;
+  pointer-events: none;
+}
+.conn.live .live-dot::after { border-color: var(--ok); animation-duration: 2.4s; }
+
+.proj-label { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.proj-meta { display: flex; align-items: baseline; gap: 7px; color: var(--dim); font-size: 11.5px; white-space: nowrap; }
+.proj-meta .dir { color: var(--path); overflow: hidden; text-overflow: ellipsis; max-width: 240px; }
+.proj-sep { color: var(--bd); }
+
+/* centre: the ECharts spark takes the slack between the two fixed side groups */
+.proj-chart { flex: 1 1 auto; min-width: 90px; }
+.build-bars { width: 100%; height: 46px; }
+
+/* right group: the outcome pill (#buildNumber) and the reliability readout */
+.proj-stats { display: flex; align-items: center; gap: 16px; flex: 0 0 auto; }
+.badge.running { --badge-base: var(--runc); }
+.badge.queued { --badge-base: var(--dim); }
+.badge.issue { --badge-base: var(--warn); }
+
+.reliability {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  line-height: 1.1;
+  min-width: 64px;
+  font-weight: 700;
+  font-size: 18px;
+  color: var(--mu);
+}
+.reliability.ok { color: var(--ok); }
+.reliability.warn { color: var(--warn); }
+.reliability.err { color: var(--err); }
+.rel-lbl { font-size: 9.5px; font-weight: 500; letter-spacing: 0.04em; text-transform: uppercase; color: var(--dim); }
+
+/* a project row is a link to its detail page */
+/* A project row links to its detail page — neon state outline + glow on hover, NO motion (matches
+ * the activity card). */
+.project { cursor: pointer; transition: border-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease); }
+.project:hover {
+  border-color: rgba(var(--glow-rgb), 0.55);
+  box-shadow: inset 8px 0 18px -8px rgba(var(--glow-rgb), 0.9),
+              0 0 20px rgba(var(--glow-rgb), 0.16),
+              inset 0 0 22px rgba(var(--glow-rgb), 0.05);
+}
+
+/* ---- project detail ---- */
+
+.detail-head { display: flex; align-items: center; flex-wrap: wrap; gap: 14px; margin-bottom: 4px; }
+/* The checkout picker under the project header: one button per live worktree of the id. */
+.agent-notes { margin: 2px 0 12px; padding: 8px 12px; border: 1px solid var(--bd); border-radius: 6px; background: var(--s1); font-size: 12.5px; }
+.agent-notes-head { display: flex; align-items: center; justify-content: space-between; }
+.agent-notes .agent-files { margin: 4px 0; color: var(--mu); }
+.agent-notes .agent-call-ended { margin: 4px 0; color: var(--warn); }
+.agent-notes ol { margin: 4px 0 0; padding-left: 18px; }
+.agent-notes-head button.ghost {
+  display: inline-flex;
+  padding: 2px;
+  background: none;
+  color: var(--mu);
+  border: 1px solid transparent;
+  border-radius: var(--r-md);
+  cursor: pointer;
+}
+.agent-notes-head button.ghost:hover { color: var(--cn); border-color: var(--bd); }
+.agent-notes-head .ico { width: 14px; height: 14px; }
+.checkouts { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 2px 0 10px; }
+/* The run page's Follow newest shares the picker's compact ghost chrome. */
+.checkouts button.ghost,
+.focused-run .panel-head button.ghost {
+  background: var(--s1);
+  color: var(--mu);
+  border: 1px solid var(--bd);
+  border-radius: var(--r-md);
+  padding: 4px 9px;
+  font: 600 11.5px var(--mono);
+  cursor: pointer;
+}
+.checkouts button.ghost:hover,
+.focused-run .panel-head button.ghost:hover { color: var(--cn); }
+.checkouts button.ghost.active { color: var(--cn); border-color: rgba(var(--cn-rgb), 0.45); }
+.focused-run .checkout { font-size: 11px; }
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: none;
+  border: none;
+  color: var(--mu);
+  cursor: pointer;
+  font: 600 12.5px var(--mono);
+  padding: 2px 0;
+}
+.back:hover { color: var(--cn); }
+/* Labelless variant (files pane): no gap to collapse, and a bigger glyph so it stays a target. */
+.back.chevron-only { gap: 0; padding: 2px 4px; }
+.back.chevron-only .ico { width: 18px; height: 18px; }
+.detail-actions { display: flex; gap: 8px; align-self: center; align-items: center; }
+.detail-actions button:not(.browse) {
+  background: var(--okc);
+  border: none;
+  border-radius: var(--r-md);
+  color: #fff;
+  padding: 7px 13px;
+  font: 600 12.5px var(--mono);
+  cursor: pointer;
+}
+.detail-actions button.ghost { background: var(--s1); color: var(--mu); border: 1px solid var(--bd); }
+.detail-actions button.ghost:hover:not(:disabled) { color: var(--cn); }
+.detail-actions button.ghost.active {
+  color: var(--cn);
+  border-color: rgba(var(--cn-rgb), 0.45);
+  box-shadow: 0 0 12px rgba(var(--cn-rgb), 0.12);
+}
+.detail-actions button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+
+/* Project-page dependency graph — lazy panel under Dependencies. */
+.dep-graph-panel { margin: 14px 0; grid-column: 1 / -1; }
+.dep-graph-body { min-height: 2.5rem; }
+.dep-graph-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 18px;
+  margin: 0 0 10px;
+}
+.dep-graph-scopes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  align-items: center;
+}
+.dep-graph-scopes label.check {
+  font-size: 11.5px;
+  gap: 7px;
+}
+.dep-transitive {
+  margin-left: auto;
+  padding-left: 12px;
+  border-left: 1px solid var(--bd);
+}
+.dep-graph-status { margin: 0 0 8px; }
+.dep-graph-status.err { color: var(--err); }
+.dep-graph-canvas {
+  width: 100%;
+  height: min(560px, 60vh);
+  min-height: 320px;
+  border-radius: var(--r-md);
+  background: var(--console-bg);
+  border: 1px solid var(--bd2);
+}
+.dep-graph-hint { margin: 8px 0 0; font-size: 11px; }
+.dep-graph-hint .swatch {
+  display: inline-block;
+  width: 0.65em;
+  height: 0.65em;
+  border-radius: 2px;
+  margin: 0 0.2em 0 0.55em;
+  vertical-align: 0.05em;
+  border: 1px solid transparent;
+}
+.dep-graph-hint .swatch.declared {
+  background: rgba(var(--cn-rgb), 0.35);
+  border-color: var(--cn);
+}
+.dep-graph-hint .swatch.transitive {
+  background: rgba(var(--indigo-rgb), 0.4);
+  border-color: var(--indigo);
+}
+/* Project blurb: oversized darkGray (CLI Theme.darkGray → --dim) quotes around body text. */
+.proj-desc {
+  color: var(--tx);
+  margin: 2px 0 16px;
+  max-width: 74ch;
+  line-height: 1.45;
+}
+.proj-desc-q {
+  font: 700 1.85em/0.75 var(--mono);
+  color: var(--dim); /* darkGray() */
+  vertical-align: -0.12em;
+  user-select: none;
+}
+.proj-desc-body {
+  color: var(--mu); /* mid-gray (CLI GRAY) */
+  font-style: italic;
+}
+
+/* min/max and last-built carry longer strings than a single KPI number */
+.kpi-sm { font: 700 13.5px/1.3 var(--mono); color: var(--bright); overflow-wrap: anywhere; }
+
+/* build-history table — reuses table.stats; left-align the text columns and shrink the pill */
+table.stats.history td, table.stats.history th { text-align: left; padding: 4px 16px 4px 0; }
+table.stats.history td .badge { font-size: 11.5px; padding: 2px 7px; }
+table.stats.history td.ok { color: var(--ok); }
+
+/* ---- status view ---- */
+
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin-bottom: 14px; }
+
+.tile {
+  background: linear-gradient(135deg, var(--s1), var(--s2));
+  border: 1px solid var(--bd2);
+  border-radius: var(--r-lg);
+  padding: 12px 15px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  transition: border-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
+}
+/* Tiles are neutral readouts — a faint neon (cyan) outline on hover, no motion. */
+.tile:hover { border-color: rgba(var(--cn-rgb), 0.35); box-shadow: 0 0 16px rgba(var(--cn-rgb), 0.10); }
+
+.lbl {
+  font: 600 10.5px/1 var(--mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+
+.kpi { font: 700 17px/1.2 var(--mono); color: var(--bright); overflow-wrap: anywhere; }
+.tile-link { font: 600 11px/1.2 var(--mono); color: var(--cn); text-decoration: none; }
+.tile-link:hover { text-decoration: underline; }
+.kpi.ok { color: var(--ok); }
+
+.panels { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin-bottom: 14px; }
+@media (max-width: 860px) { .panels { grid-template-columns: 1fr; } }
+
+.panel {
+  background: var(--s1);
+  border: 1px solid var(--bd2);
+  border-radius: var(--r-lg);
+  padding: 14px 16px;
+  min-width: 0;
+}
+
+.panel-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 11px; }
+.panel-head .mono { font-size: 11px; }
+.worker-budget .panel-head { margin-bottom: 0; }
+.backpressure .panel-head { margin-bottom: 4px; }
+.backpressure .panel-head:last-child { margin-bottom: 0; }
+
+.meter {
+  display: block;
+  position: relative;
+  height: 10px;
+  border-radius: 5px;
+  background: var(--s3);
+  overflow: hidden;
+}
+
+.meter-fill { position: absolute; top: 0; left: 0; height: 100%; border-radius: 5px; }
+.meter-fill.committed { background: var(--runc); opacity: 0.55; }
+.meter-fill.used { background: var(--cg); }
+
+.panel dl { display: grid; grid-template-columns: max-content 1fr; gap: 7px 18px; margin: 0; font-size: 12.5px; }
+.panel dt { color: var(--mu); }
+.panel dd { margin: 0; overflow-wrap: anywhere; }
+
+/* A panel that spans the whole .panels grid (the build-stats step table, the engine log). */
+.panel.wide { grid-column: 1 / -1; }
+
+/* The Cache panel's utilization meter sits above its breakdown list. */
+.panel .meter + dl { margin-top: 11px; }
+
+/* Configuration table: scroll like the engine log when the effective config is long.
+ * Header row sticks to the top of the scroll pane so Key / Default / Override stay in view. */
+.config-scroll {
+  max-height: 260px;
+  overflow-y: auto;
+  margin: 0;
+  border: 1px solid var(--bd2);
+  border-radius: var(--r-md);
+  background: var(--console-bg);
+  padding: 0 10px 6px;
+}
+table.stats.config-table { font-size: 12px; }
+table.stats.config-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--console-bg);
+  /* Match tbody border-top so rows don't show through the sticky edge */
+  box-shadow: 0 1px 0 var(--bd2);
+  padding-top: 8px;
+}
+table.stats.config-table th.left,
+table.stats.config-table td.left { text-align: left; padding-left: 0; padding-right: 14px; }
+table.stats.config-table th:last-child,
+table.stats.config-table td:last-child { padding-right: 0; }
+table.stats.config-table tr.overridden td:last-child { color: var(--cn); font-weight: 500; }
+
+/* ---- the Status view's build-stats table (running aggregates) ---- */
+table.stats { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+table.stats th {
+  text-align: right;
+  font-weight: 500;
+  color: var(--mu);
+  padding: 2px 0 6px 14px;
+}
+table.stats th:first-child, table.stats td:first-child { text-align: left; padding-left: 0; }
+table.stats td { text-align: right; padding: 3px 0 3px 14px; border-top: 1px solid var(--bd2); }
+table.stats td.err { color: var(--err); }
+
+/* ---- per-module roll-ups (multi-module cards) ---- */
+
+/* Successful modules collapse into a "success details" accordion (open while running); failed
+   modules live in a peer "failure details" accordion that stays open. */
+.module-group { margin-top: 12px; }
+
+.module-group > summary {
+  cursor: pointer;
+  font: 600 10.5px/1 var(--mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--dim);
+  user-select: none;
+}
+
+.module-group.fail > summary { color: var(--err); }
+/* the first module row sits snug under the summary; the shared .module top-margin spaces the rest */
+.module-group[open] > .module:first-of-type { margin-top: 8px; }
+
+/* ---- failure output (never collapsed; nested under its failed module) ---- */
+
+.diag { margin-top: 6px; }
+.diag .console { margin-top: 0; }
+.diag-line { padding: 1px 0; }
+.console-err { color: var(--err); }
+
+/* Failure report (test + compiler — CLI parity, flat, no thick outer rail). */
+.fail-report {
+  margin: 4px 0 10px;
+  font: 400 12px/1.45 var(--mono);
+  color: var(--tx);
+  white-space: pre-wrap;
+}
+.fail-report + .fail-report { margin-top: 14px; }
+.fail-head { line-height: 1.4; }
+.fail-blank { height: 0.55em; }
+.fail-line { white-space: pre-wrap; }
+.fail-mid { color: var(--mu); }
+.fail-dim { color: var(--dim); }
+.fail-desc { color: var(--bright); font-style: italic; }
+.fail-failed { color: var(--err); font-weight: 700; }
+.fail-kv { color: var(--bright); }
+.fail-path {
+  color: var(--path);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  padding-left: 4ch;
+}
+/* Real <a> deep link into #project/<id>/files/…?line= — keep path chrome, not browser blue. */
+a.fail-path {
+  display: block;
+  color: var(--path);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.fail-path.link { cursor: pointer; }
+a.fail-path:hover { color: var(--bright, var(--path)); }
+.fail-thrown { padding-left: 4ch; }
+.fail-stack { color: var(--dim); padding-left: 2ch; }
+.fail-src {
+  display: flex;
+  white-space: pre;
+  background: var(--console-bg);
+  font: 400 12px/1.45 var(--mono);
+}
+.fail-gutter {
+  flex: none;
+  min-width: 4ch; /* sizes to the padded number; 4ch floor keeps short snippets aligned */
+  white-space: pre;
+  text-align: right;
+  color: var(--dim);
+  user-select: none;
+}
+.fail-gutter-err { color: var(--err); }
+.fail-gutter-rail {
+  flex: none;
+  color: var(--dim);
+  padding: 0 0.35em 0 0;
+  user-select: none;
+}
+.fail-src-code {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--tx);
+}
+/* 0.3-alpha error wash over the dark row so it mixes with --console-bg (CLI ERROR_LINE_BG). */
+.fail-src-err .fail-src-code {
+  background: rgba(var(--err-rgb), 0.3);
+}
+
+/* ---- workspace picker (Browse…) ---- */
+
+.modal-bg {
+  position: fixed;
+  inset: 0;
+  background: var(--modal-scrim);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 78px;
+  z-index: 60;
+}
+
+.modal {
+  position: relative;
+  width: 560px;
+  max-width: 92vw;
+  /* The content decides the height: never shorter than a sensible floor, never taller than the
+   * viewport allows; only the .modal-scroll region scrolls, and only once that ceiling is hit. */
+  min-height: var(--modal-min-h);
+  max-height: min(calc(100vh - 110px), var(--modal-max-h));
+  display: flex;
+  flex-direction: column;
+  background: var(--s1);
+  border: 1px solid var(--bd);
+  border-radius: var(--r-xl);
+  box-shadow: var(--modal-shadow);
+  overflow: hidden;
+  animation: fadeSlideIn var(--dur) var(--ease) backwards;
+}
+.modal > * { flex: none; }
+.modal > .modal-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+:root { --modal-min-h: 180px; --modal-max-h: 760px; }
+/* While a dialog is open the page behind it does not scroll; modal.js routes the wheel to the dialog. */
+html:has(.modal-bg) { overflow: hidden; }
+
+/* A thin accent line across the top edge — the "framed console" cue from the wsl-ui modals. */
+.modal::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(var(--cg-rgb), 0.5), transparent);
+}
+
+.modal-head { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--bd2); }
+
+.modal-path {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--path);
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--bd2);
+  overflow-wrap: anywhere;
+}
+
+/* .modal-list is the picker's .modal-scroll region: it grows with the folder up to the dialog's ceiling. */
+
+.fs-entry {
+  padding: 8px 16px;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  color: var(--tx);
+  cursor: pointer;
+  border-bottom: 1px solid var(--bd2);
+}
+
+.fs-entry:hover { background: var(--s2); }
+.fs-entry.up { color: var(--mu); }
+.fs-entry.none { color: var(--dim); cursor: default; }
+.fs-entry.none:hover { background: none; }
+.fs-arrow { color: var(--dim); margin-right: 4px; }
+
+.modal-foot { display: flex; align-items: center; gap: 10px; padding: 12px 16px; }
+
+.jk-found { display: inline-flex; align-items: center; gap: 5px; color: var(--ok); font-size: 12.5px; }
+
+.use-folder {
+  background: var(--okc);
+  border: none;
+  border-radius: var(--r-md);
+  color: #fff;
+  padding: 7px 14px;
+  font: 600 12.5px var(--mono);
+  cursor: pointer;
+}
+
+.use-folder:disabled { opacity: 0.4; cursor: default; }
+
+/* ============================================================================
+ * motion + focus foundation
+ * Shared primitives: an entrance animation, a keyboard-focus ring, and a reduced-motion damp. The
+ * focus + reduced-motion rules take effect immediately (additive, keyboard- / OS-gated); .rise-in
+ * is applied to feed items (activity cards, project rows) with a per-item animation-delay bound
+ * from riseDelay() in app.js so the list cascades in. Uses the motion + --*-rgb tokens above.
+ * ==========================================================================*/
+
+/* Entrance: content rises + fades in on mount. Apply .rise-in; stagger with a bound animation-delay
+ * (grid items cascade by index). Kept subtle — 10px lift, one --dur-slow beat. */
+@keyframes fadeSlideIn {
+  from { opacity: 0; transform: translateY(10px); }
+  to   { opacity: 1; transform: none; }
+}
+/* fill: backwards (not both) — hold the FROM state through any stagger delay so items don't flash,
+ * but release to author styles once done, so a later :hover transform (card lift) still applies. */
+.rise-in { animation: fadeSlideIn var(--dur-slow) var(--ease) backwards; }
+
+/* Keyboard focus ring — same soft cyan halo as text inputs / checkboxes (not a solid neon border).
+ * :focus-visible so it shows for keyboard / assistive tech but not on mouse click. Elements that
+ * already paint their own focus (form fields, themed checkboxes) restate outline:none + the ring. */
+:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+/* Round the ring on dense chrome so it doesn't look square on pill-ish controls. */
+button:focus-visible,
+.project:focus-visible,
+.fs-entry:focus-visible,
+a:focus-visible {
+  border-radius: var(--r-sm);
+}
+
+/* Honour the OS "reduce motion" preference: collapse animations/transitions to a near-instant
+ * step. The dashboard runs continuous spinners + status pulses that should hold still for
+ * motion-sensitive users — a prerequisite before adding the pulse-rings / hover motion planned
+ * next. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ============================================================================
+ * interactive polish (hover / focus)
+ * Fill the hover/focus gaps and add wsl-ui's tinted-hover + one-pass light sweep — kept subtle and,
+ * where colour is involved, tied to meaning (danger = err). Transitions live here too. Damped by
+ * the reduced-motion block above (its !important wins regardless of source order).
+ * ==========================================================================*/
+
+/* small rebuild / delete icon buttons — neon hover (cyan; the delete button goes red) */
+.rebuild { transition: color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
+.rebuild:hover { color: var(--cn); border-color: rgba(var(--cn-rgb), 0.6); background: rgba(var(--cn-rgb), 0.16); box-shadow: 0 0 14px rgba(var(--cn-rgb), 0.3); }
+.rebuild.icon.danger:hover { color: var(--err); border-color: rgba(var(--err-rgb), 0.7); background: rgba(var(--err-rgb), 0.2); box-shadow: 0 0 14px rgba(var(--err-rgb), 0.3); }
+
+/* ghost buttons (back; Dependencies/Trends stay disabled; New project Cancel) */
+.detail-actions button.ghost,
+.back,
+.new-project-form button.ghost,
+.confirm-modal button.ghost {
+  background: var(--s1);
+  color: var(--mu);
+  border: 1px solid var(--bd);
+  border-radius: var(--r-md);
+  padding: 7px 13px;
+  font: 600 12.5px var(--mono);
+  cursor: pointer;
+  transition: color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease),
+    background var(--dur-fast) var(--ease);
+}
+.detail-actions button.ghost:hover:not(:disabled),
+.back:hover,
+.new-project-form button.ghost:hover,
+.confirm-modal button.ghost:hover {
+  color: var(--tx);
+  border-color: rgba(var(--cn-rgb), 0.45);
+  background: rgba(var(--cn-rgb), 0.1);
+}
+
+/* primary actions (Build, Use this folder, Create project, New project) — WSLUI-style TINTED neon
+ * button: translucent green fill + green border + green text, intensifying on hover (never a flat
+ * solid that stays "on"). Plus a one-pass light sweep; overflow:hidden clips it to the rounded
+ * button. inline-flex + gap so the leading icon sits with the label. (.browse / .action-cyan
+ * excluded — cyan.) */
+.use-folder,
+.detail-actions button:not(.ghost):not(.browse):not(.action-cyan),
+button.action-green,
+button.new-project,
+.new-project-form button.primary,
+.confirm-modal button.primary {
+  position: relative;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  background: rgba(var(--ok-rgb), 0.12);
+  color: var(--ok);
+  border: 1px solid rgba(var(--ok-rgb), 0.4);
+  border-radius: var(--r-md);
+  padding: 7px 13px;
+  font: 600 12.5px var(--mono);
+  cursor: pointer;
+  transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease),
+    box-shadow var(--dur) var(--ease);
+}
+/* Project Build + file-tab actions share a min-width so Copy/Preview/Save match Build. */
+.detail-actions button.action-green,
+.file-tab-actions button.action-cyan {
+  min-width: 6.75rem;
+}
+.use-folder:hover:not(:disabled),
+.detail-actions button:not(.ghost):not(.browse):not(.action-cyan):hover:not(:disabled),
+button.action-green:hover:not(:disabled),
+button.new-project:hover:not(:disabled),
+.new-project-form button.primary:hover:not(:disabled),
+.confirm-modal button.primary:hover:not(:disabled) {
+  background: rgba(var(--ok-rgb), 0.22);
+  border-color: rgba(var(--ok-rgb), 0.65);
+  box-shadow: 0 0 16px rgba(var(--ok-rgb), 0.22);
+}
+.use-folder::before,
+.detail-actions button:not(.ghost):not(.browse):not(.action-cyan)::before,
+button.action-green::before,
+button.new-project::before,
+.new-project-form button.primary::before,
+.confirm-modal button.primary::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: -100%;
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.14), transparent);
+  transition: left var(--dur-slow) var(--ease);
+}
+.use-folder:hover:not(:disabled)::before,
+.detail-actions button:not(.ghost):not(.browse):not(.action-cyan):hover:not(:disabled)::before,
+button.action-green:hover:not(:disabled)::before,
+button.new-project:hover:not(:disabled)::before,
+.new-project-form button.primary:hover:not(:disabled)::before,
+.confirm-modal button.primary:hover:not(:disabled)::before {
+  left: 100%;
+}
+.new-project-form button.primary:disabled,
+button.action-green:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+/* File tab bar (Copy / Preview / Save) — same rest/hover language as header nav (Console /
+ * Projects / Admin): no fill or outline at rest; cyan wash + border only on hover. */
+button.action-cyan,
+a.action-cyan,
+.file-tab-actions button.action-cyan {
+  position: relative;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  background: none;
+  color: var(--mu);
+  border: 1px solid transparent;
+  border-radius: var(--r-md);
+  padding: 7px 13px;
+  font: 600 12.5px var(--mono);
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
+}
+button.action-cyan:hover:not(:disabled),
+a.action-cyan:hover,
+.file-tab-actions button.action-cyan:hover:not(:disabled) {
+  background: rgba(var(--cn-rgb), 0.15);
+  border-color: rgba(var(--cn-rgb), 0.45);
+  color: var(--cn);
+  box-shadow: 0 0 14px rgba(var(--cn-rgb), 0.22);
+}
+/* One-pass light sweep on hover (same family as nav / primary actions). */
+button.action-cyan::before,
+.file-tab-actions button.action-cyan::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: -100%;
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.14), transparent);
+  transition: left var(--dur-slow) var(--ease);
+  pointer-events: none;
+}
+button.action-cyan:hover:not(:disabled)::before,
+.file-tab-actions button.action-cyan:hover:not(:disabled)::before {
+  left: 100%;
+}
+button.action-cyan:disabled,
+.file-tab-actions button.action-cyan:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  box-shadow: none;
+  background: none;
+  border-color: transparent;
+  color: var(--mu);
+}
+
+/* Browse — a neon-cyan icon button (accent colour at rest, brighter on hover). Used on Activity
+ * (workspace picker), the project page (codebase), and New project (parent-dir picker). */
+button.browse,
+.detail-actions button.browse {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  background: rgba(var(--cn-rgb), 0.1);
+  color: var(--cn);
+  border: 1px solid rgba(var(--cn-rgb), 0.4);
+  border-radius: var(--r-md);
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease),
+    box-shadow var(--dur-fast) var(--ease);
+}
+button.browse:hover,
+.detail-actions button.browse:hover {
+  background: rgba(var(--cn-rgb), 0.2);
+  border-color: rgba(var(--cn-rgb), 0.65);
+  box-shadow: 0 0 14px rgba(var(--cn-rgb), 0.2);
+}
+button.browse .ico { width: 17px; height: 17px; }
+
+/* ---- hover shimmer ----
+ * The one-pass light sweep the Build button has, extended to every other button so they all shimmer
+ * on hover. Each needs a positioning context + an overflow clip; .chain-nav is already
+ * position:absolute so it only needs the clip. (Primary green buttons carry their own sweep above.) */
+nav button,
+.icon-btn,
+.rebuild,
+button.browse {
+  position: relative;
+  overflow: hidden;
+}
+.chain-nav { overflow: hidden; }
+nav button::before,
+.icon-btn::before,
+.rebuild::before,
+.chain-nav::before,
+button.browse::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: -100%;
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.14), transparent);
+  transition: left var(--dur-slow) var(--ease);
+  pointer-events: none;
+}
+nav button:hover::before,
+.icon-btn:hover::before,
+.rebuild:hover::before,
+.chain-nav:hover::before,
+button.browse:hover::before {
+  left: 100%;
+}
+
+/* ============================================================================
+ * footer: global status bar (fixed, shown on every view)
+ * ==========================================================================*/
+.statusbar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: var(--statusbar-h);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 0 16px;
+  background: var(--header-bg);
+  border-top: 1px solid rgba(var(--cn-rgb), 0.18);
+  box-shadow: 0 -8px 24px -14px rgba(0, 0, 0, 0.9);
+  font: 600 11px var(--mono);
+  z-index: 10;
+}
+.sb-left { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.sb-item { display: inline-flex; align-items: center; gap: 6px; color: var(--dim); white-space: nowrap; }
+.sb-item .ico { width: 14px; height: 14px; color: var(--mu); }
+.sb-item b { color: var(--bright); font-weight: 700; }
+.sb-item a { color: inherit; text-decoration: underline dotted; }
+.sb-div { width: 1px; height: 14px; background: rgba(var(--cn-rgb), 0.14); flex: none; }
+
+/* Live indicator (moved here from the header) — dot + label, coloured by connection state; the
+ * live dot also carries the pulse-ring (see the pulsing status ring section above). */
+.conn { display: flex; align-items: center; gap: 8px; letter-spacing: 0.08em; text-transform: uppercase; }
+.live-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--dim); }
+.live-label { color: var(--mu); }
+.conn.live .live-dot { background: var(--ok); box-shadow: 0 0 8px rgba(var(--ok-rgb), 0.9); }
+.conn.live .live-label { color: var(--ok); }
+.conn.connecting .live-dot { background: var(--warn); animation: pulse 1.4s ease-in-out infinite; }
+.conn.connecting .live-label { color: var(--warn); }
+.conn.offline .live-dot,
+.conn.unauthorized .live-dot { background: var(--warn); }
+.conn.offline .live-label,
+.conn.unauthorized .live-label { color: var(--warn); }
+
+/* ---- Auth gate (missing/invalid token) ---- */
+.auth-modal-bg {
+  z-index: 100; /* above help / new-project / browser */
+  /* no click-to-dismiss — authorization is required */
+}
+.auth-modal .auth-icon {
+  color: var(--warn);
+  font-size: 1.4rem;
+  flex: none;
+}
+.auth-body {
+  padding: 14px 16px; /* even bottom — no footer row on this modal */
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--tx);
+}
+.auth-body p { margin: 0 0 12px; }
+.auth-body p:last-child { margin-bottom: 0; }
+.auth-body code {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--cg);
+}
+.auth-denied {
+  margin: 0;
+  font: inherit;
+  color: var(--warn);
+}
+
+/* Framed terminal snippet: non-selectable prompt + selectable command + copy button. */
+.auth-console {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+  padding: 10px 10px 10px 12px;
+  background: var(--console-bg);
+  border: 1px solid var(--bd);
+  border-radius: var(--r-md);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03);
+}
+.auth-console-line {
+  flex: 1;
+  margin: 0;
+  padding: 0;
+  font: 12.5px/1.45 var(--mono);
+  color: var(--bright);
+  background: transparent;
+  border: 0;
+  white-space: pre;
+  overflow-x: auto;
+}
+.auth-console-prompt {
+  color: var(--dim);
+  user-select: none;
+  -webkit-user-select: none;
+}
+.auth-body .auth-console-cmd {
+  font: inherit;
+  font-size: inherit;
+  color: var(--cn);
+  background: none;
+  padding: 0;
+}
+.auth-copy {
+  flex: none;
+  color: var(--mu);
+}
+.auth-copy:hover { color: var(--bright); }
+.auth-copy .ico { width: 1em; height: 1em; }
+
+/* ---- Help / About modal ---- */
+.modal.about { width: 460px; }
+
+/* ---- What's new (after an update; whatsnew.js) ---- */
+.modal.whats-new { width: 560px; max-width: calc(100vw - 32px); }
+.whats-new-body { padding: 4px 18px 8px; max-height: 60vh; }
+.whats-new-entry + .whats-new-entry { margin-top: 14px; }
+.whats-new-version { margin: 8px 0 6px; font-size: 12px; font-weight: 600; letter-spacing: .04em; color: var(--warn); }
+.whats-new-entry ul { margin: 0; padding-left: 18px; }
+.whats-new-entry li { margin: 0 0 8px; line-height: 1.45; color: var(--tx); }
+.whats-new-entry li strong { color: var(--bright); }
+.whats-new-entry li code { font-size: 12px; color: var(--cg); }
+.whats-new-entry li a,
+.modal.whats-new .modal-foot a { color: var(--cn); }
+
+/* New project form (the #new wizard). Primary/ghost/browse chrome lives with the shared interactive
+ * polish rules above; this block is form layout + field surfaces + custom checkbox. */
+.browser-modal-bg { z-index: 70; }
+
+/* In-page confirm (code editor Save). Same framed-console modal as Help / New project. */
+.confirm-modal-bg { z-index: 80; }
+.modal.confirm-modal { width: min(400px, 92vw); }
+.confirm-modal .modal-head .ico {
+  color: var(--cn);
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.confirm-body {
+  margin: 0;
+  padding: 16px;
+  font: 500 13px/1.5 var(--mono);
+  color: var(--tx);
+}
+.confirm-file {
+  color: var(--path);
+  font-weight: 700;
+}
+.confirm-actions {
+  justify-content: flex-end;
+  gap: 8px;
+  border-top: 1px solid var(--bd2);
+}
+.new-project-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+}
+.new-project-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font: 600 11px var(--mono);
+  color: var(--mu);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.new-project-form label > span .dim {
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 500;
+}
+.new-project-form input[type="text"],
+.new-project-form input:not([type]),
+.new-project-form input:not([type="checkbox"]),
+.new-project-form select {
+  width: 100%;
+  box-sizing: border-box;
+  background: var(--s1);
+  border: 1px solid var(--bd);
+  border-radius: var(--r-md);
+  color: var(--tx);
+  padding: 8px 10px;
+  font: 12.5px/1.4 var(--mono);
+  /* Dark list-box for native <select> / option chrome (Language, Layout, Template). */
+  color-scheme: dark;
+  accent-color: var(--cn);
+  transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
+}
+.new-project-form input:focus,
+.new-project-form select:focus {
+  outline: none;
+  border-color: var(--cn);
+  box-shadow: var(--focus-ring);
+}
+/* Option rows: dark panel so the OS popup doesn't flash white. Highlight colour is still
+ * platform-controlled, but color-scheme + these surfaces keep it on-theme on modern browsers. */
+.new-project-form select option {
+  background: var(--s2);
+  color: var(--tx);
+}
+.new-project-form select option:checked,
+.new-project-form select option:hover {
+  background: rgba(var(--cn-rgb), 0.22);
+  color: var(--bright);
+}
+.new-project-form .combo {
+  position: relative;
+}
+.new-project-form .combo-list {
+  position: absolute;
+  z-index: 20;
+  left: 0;
+  right: 0;
+  top: calc(100% + 4px);
+  margin: 0;
+  padding: 4px 0;
+  list-style: none;
+  max-height: 220px;
+  overflow: auto;
+  background: var(--s2);
+  border: 1px solid var(--bd);
+  border-radius: var(--r-md);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+.new-project-form .combo-list li {
+  padding: 7px 10px;
+  font: 12.5px/1.4 var(--mono);
+  color: var(--tx);
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 500;
+  cursor: pointer;
+}
+.new-project-form .combo-list li:hover,
+.new-project-form .combo-list li.on {
+  background: rgba(var(--cn-rgb), 0.22);
+  color: var(--bright);
+}
+.new-project-form .parent-row {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+.new-project-form .parent-row input { flex: 1; min-width: 0; }
+.new-project-form .parent-row .browse { align-self: stretch; height: auto; min-height: 36px; }
+
+/* Themed checkbox — hide the native control, paint a square that tracks :checked.
+ * Used by New Project and the dependency-graph scope filters (label.check + .check-box). */
+label.check {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  text-transform: none;
+  letter-spacing: 0;
+  font: 500 12.5px var(--mono);
+  color: var(--tx);
+  cursor: pointer;
+  user-select: none;
+}
+label.check input[type="checkbox"] {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  pointer-events: none;
+}
+label.check .check-box {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  border: 1px solid rgba(var(--cn-rgb), 0.45);
+  background: rgba(var(--cn-rgb), 0.06);
+  box-shadow: inset 0 0 0 0 rgba(var(--cn-rgb), 0);
+  transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease),
+    box-shadow var(--dur-fast) var(--ease);
+  position: relative;
+}
+label.check .check-box::after {
+  content: '';
+  position: absolute;
+  left: 4px;
+  top: 1px;
+  width: 5px;
+  height: 9px;
+  border: solid var(--cn);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg) scale(0);
+  transition: transform var(--dur-fast) var(--ease);
+}
+label.check input:checked + .check-box {
+  background: rgba(var(--cn-rgb), 0.18);
+  border-color: rgba(var(--cn-rgb), 0.7);
+  box-shadow: 0 0 10px rgba(var(--cn-rgb), 0.2);
+}
+label.check input:checked + .check-box::after {
+  transform: rotate(45deg) scale(1);
+}
+/* Hide the native (invisible) checkbox ring; paint focus on the themed box instead. */
+label.check input:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+label.check input:focus-visible + .check-box {
+  box-shadow: var(--focus-ring);
+}
+label.check:hover .check-box {
+  border-color: rgba(var(--cn-rgb), 0.65);
+  background: rgba(var(--cn-rgb), 0.12);
+}
+/* New Project labels are column-stacked by default; .check must stay a row. */
+.new-project-form label.check {
+  display: flex;
+}
+.new-project-form .form-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  margin-top: 4px;
+  justify-content: flex-end;
+}
+.new-project-form .error { color: var(--err); margin: 0; font: 500 12.5px var(--mono); }
+.about-logo {
+  width: 40px;
+  height: 40px;
+  flex: none;
+  border-radius: 8px;
+}
+.about-title { font: 700 15px var(--mono); color: var(--bright); }
+.about-sub { font: 600 11px var(--mono); color: var(--cn); }
+.about-dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 8px 18px;
+  margin: 0;
+  padding: 16px;
+  font-size: 12.5px;
+}
+.about-dl dt { color: var(--mu); }
+.about-dl dd { margin: 0; text-align: right; color: var(--bright); overflow-wrap: anywhere; }
+.about-install {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--bd2);
+}
+.about-install .action-cyan { flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; font-size: 12px; border-color: rgba(var(--cn-rgb), 0.35); color: var(--cn); }
+.about-install .action-cyan .ico { width: 15px; height: 15px; }
+
+/* ---- #project/<id>/files viewer (layout only; syntax colours come from Monaco's vs-dark) ---- */
+main.code-view { max-width: min(96rem, 100%); display: flex; flex-direction: column; min-height: 0; }
+/* Monaco needs a definite height to lay itself out (and it scrolls internally instead of growing
+ * the page), so the split is viewport-bounded: header + detail-head + page padding ≈ 13.5rem. */
+.code-split {
+  display: grid;
+  grid-template-columns: minmax(13rem, 21rem) minmax(0, 1fr);
+  gap: 0;
+  height: calc(100vh - 13.5rem);
+  min-height: 28rem;
+  border: 1px solid var(--bd);
+  border-radius: var(--r);
+  overflow: hidden;
+  background: var(--s1);
+}
+.code-tree {
+  border-right: 1px solid var(--bd);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  padding: 8px 0 0;
+  background: var(--s1);
+}
+.code-tree > p { flex: none; margin: 4px 10px; }
+/* The virtual list (tree.js): the scroller is as tall as every row, and only the rows in view are
+ * drawn, pushed down to where they belong. Rows are a fixed ROW_HEIGHT so the arithmetic holds. */
+.code-tree-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; padding-bottom: 12px; }
+.code-tree-sizer { position: relative; }
+.code-tree-slice { position: absolute; top: 0; left: 0; right: 0; will-change: transform; }
+.code-tree-foot { flex: none; margin: 0; padding: 6px 10px; border-top: 1px solid var(--bd2); }
+/* Editor column: tab strip + pane. The open-file tab sits on the strip and merges into the pane. */
+.code-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--s1);
+}
+/* Chrome-like tab strip above the editor: file tab left, Copy/Preview/Save right. */
+.file-tab-bar {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex: none;
+  gap: 10px;
+  padding: 8px 10px 0 10px;
+  background:
+    linear-gradient(180deg, rgba(var(--cn-rgb), 0.05) 0%, transparent 70%),
+    var(--s1);
+  border-bottom: 1px solid rgba(var(--cn-rgb), 0.22);
+}
+.file-tab-bar-spacer { flex: 1 1 auto; min-width: 0; }
+.file-tab-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  /* Sit slightly above the strip edge so buttons align with the tab crown. */
+  align-self: center;
+  margin-bottom: 6px;
+}
+/* Active file tab: larger mono name, cyan accent, flush with the editor surface below. */
+.file-name-pill {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(32rem, 85%);
+  margin-bottom: -1px; /* sit on the strip border so the tab “opens” into the editor */
+  padding: 9px 18px 10px;
+  font: 600 14.5px/1.2 var(--mono);
+  letter-spacing: 0.01em;
+  color: var(--cn);
+  background: var(--console-bg);
+  border: 1px solid rgba(var(--cn-rgb), 0.4);
+  border-bottom-color: var(--console-bg);
+  border-radius: 11px 11px 0 0;
+  box-shadow:
+    0 -4px 18px rgba(var(--cn-rgb), 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  overflow: hidden;
+  cursor: default;
+  user-select: none;
+}
+/* Soft top highlight — Jk neon without looking like a flat Chrome grey tab. */
+.file-name-pill::before {
+  content: '';
+  position: absolute;
+  left: 10%;
+  right: 10%;
+  top: 0;
+  height: 2px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, transparent, rgba(var(--cn-rgb), 0.75), transparent);
+  pointer-events: none;
+}
+.file-name-pill .ico {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  color: var(--cn);
+  opacity: 0.9;
+}
+.file-name-pill-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-shadow: 0 0 12px rgba(var(--cn-rgb), 0.25);
+}
+/* Filter box: the funnel sits inside the field, so the input carries the left padding. */
+.code-filter-box { position: relative; margin: 0 8px 8px; }
+.code-filter-ico {
+  position: absolute;
+  left: 7px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 12px;
+  height: 12px;
+  color: var(--dim);
+  pointer-events: none;
+}
+.code-filter-box:focus-within .code-filter-ico { color: var(--cn); }
+.code-filter {
+  display: block;
+  width: 100%;
+  background: var(--s2);
+  border: 1px solid var(--bd);
+  border-radius: var(--r-sm);
+  color: var(--tx);
+  font: 400 12px var(--mono);
+  padding: 5px 8px 5px 25px;
+}
+/* Tree rows (folders + files). One flat list of buttons; depth is inline padding-left from
+ * visibleRows(), so nesting costs no extra DOM. Folder rows toggle, file rows navigate. */
+.code-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  box-sizing: border-box;
+  height: 24px; /* tree.js ROW_HEIGHT */
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  color: var(--tx);
+  font: 400 12px/1.5 var(--mono);
+  padding: 3px 10px 3px 8px;
+  cursor: pointer;
+}
+.code-row:hover { background: var(--s2); }
+.code-row.on { background: var(--s3); color: var(--cn); }
+.code-row.dir { color: var(--bright); }
+/* The disclosure column: an .ico for folders, an equally wide spacer for files, so names line up. */
+.code-twist { flex: 0 0 12px; width: 12px; height: 12px; color: var(--mu); }
+.code-row.dir:hover .code-twist { color: var(--cn); }
+.code-glyph { flex: 0 0 13px; width: 13px; height: 13px; color: var(--mu); }
+.code-row.dir .code-glyph { color: var(--cg); }
+.code-row.on .code-glyph { color: var(--cn); }
+.code-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Build output and files that are not text stay in the tree, quieter. */
+.code-row.out .code-name, .code-row.bin .code-name { color: var(--mu); }
+.code-row.out.dir .code-glyph { color: var(--mu); }
+.code-row-more { color: var(--cn); }
+.code-row-more:disabled { color: var(--mu); cursor: default; }
+.code-row-note { color: var(--mu); cursor: default; }
+.code-row-note.error { color: var(--err); }
+.code-row-note:hover { background: none; }
+/* Same token the editor's theme override reads (consoleBackground in code.js) — the pane already
+ * shows the final canvas while Monaco is still loading.
+ * flex:1 fills .code-main under the tab strip; without it the editor stays content-height (~Monaco's
+ * first measure) and leaves a blank band when Preview closes. */
+.code-pane {
+  overflow: hidden;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  background: var(--console-bg);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+/* Live Preview: rendered pane on top, Monaco below (text); image Preview fills the pane alone.
+ * Always flex-grow the active surface(s) so Source ↔ Preview toggles don't leave a dead zone. */
+.code-pane.mode-split .code-preview {
+  flex: 1 1 50%;
+  min-height: 0;
+  position: relative;
+  border-bottom: 1px solid var(--bd);
+}
+.code-pane.mode-split .code-editor {
+  flex: 1 1 50%;
+  min-height: 0;
+}
+.code-pane.mode-editor .code-editor {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.code-pane.mode-preview-only .code-preview {
+  flex: 1 1 auto;
+  min-height: 0;
+  position: relative;
+}
+.code-preview {
+  overflow: auto;
+  padding: 16px 18px;
+  background: var(--console-bg);
+  color: var(--tx);
+  font: 13.5px/1.55 var(--sans, system-ui, sans-serif);
+}
+.code-preview-img {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  margin: 0 auto;
+  image-rendering: auto;
+  background:
+    linear-gradient(45deg, rgba(var(--cn-rgb), 0.06) 25%, transparent 25%),
+    linear-gradient(-45deg, rgba(var(--cn-rgb), 0.06) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, rgba(var(--cn-rgb), 0.06) 75%),
+    linear-gradient(-45deg, transparent 75%, rgba(var(--cn-rgb), 0.06) 75%);
+  background-size: 16px 16px;
+  background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+}
+.code-preview-body { max-width: 52rem; }
+/* Markdown images: inline so shields badges sit on one line (GitHub README style). */
+.code-preview-body img {
+  max-width: 100%;
+  height: auto;
+  display: inline;
+  vertical-align: middle;
+  margin: 0 0.2em 0 0;
+  border-radius: 0;
+  border: none;
+}
+/* Standalone / large figures still readable when alone in a paragraph. */
+.code-preview-body p > img:only-child,
+.code-preview-body p > a:only-child > img:only-child {
+  max-width: 100%;
+}
+.code-preview-body img.code-preview-img-miss {
+  outline: 1px dashed rgba(var(--err-rgb), 0.5);
+  min-height: 1.2rem;
+  min-width: 2rem;
+  background: rgba(var(--err-rgb), 0.06);
+}
+.code-preview-body h1,
+.code-preview-body h2,
+.code-preview-body h3 { color: var(--bright); margin: 1.1em 0 0.45em; font-weight: 700; }
+.code-preview-body h1 { font-size: 1.45em; }
+.code-preview-body h2 { font-size: 1.2em; }
+.code-preview-body h3 { font-size: 1.05em; }
+.code-preview-body p { margin: 0.55em 0; }
+.code-preview-body a { color: var(--cn); }
+/* Workspace file links rewritten to #project/…/files/… */
+.code-preview-body a.code-preview-inlink {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.code-preview-body code {
+  font-family: var(--mono);
+  font-size: 0.9em;
+  background: rgba(var(--cn-rgb), 0.08);
+  border-radius: 4px;
+  padding: 0.1em 0.35em;
+}
+.code-preview-body pre {
+  font-family: var(--mono);
+  font-size: 12.5px;
+  background: var(--s1);
+  border: 1px solid var(--bd);
+  border-radius: var(--r-md);
+  padding: 10px 12px;
+  overflow: auto;
+}
+.code-preview-body pre code { background: none; padding: 0; }
+.code-preview-body ul, .code-preview-body ol { margin: 0.5em 0; padding-left: 1.4em; }
+.code-preview-body blockquote {
+  margin: 0.6em 0;
+  padding: 0.2em 0 0.2em 0.9em;
+  border-left: 3px solid rgba(var(--cn-rgb), 0.45);
+  color: var(--mu);
+}
+.code-preview-body table { border-collapse: collapse; margin: 0.7em 0; }
+.code-preview-body th, .code-preview-body td {
+  border: 1px solid var(--bd);
+  padding: 4px 8px;
+  text-align: left;
+}
+.code-preview-body svg { max-width: 100%; height: auto; display: block; margin: 0.5em auto; }
+.code-preview-diagram {
+  margin: 1em 0;
+  padding: 10px;
+  overflow: auto;
+  background: rgba(var(--cn-rgb), 0.04);
+  border: 1px solid rgba(var(--cn-rgb), 0.14);
+  border-radius: var(--r-md);
+}
+.code-preview-diagram svg { max-width: 100%; height: auto; display: block; margin: 0 auto; }
+.code-preview-diagram-err {
+  margin: 1em 0;
+  padding: 10px 12px;
+  font: 12.5px var(--mono);
+  color: var(--err);
+  background: rgba(var(--err-rgb), 0.08);
+  border: 1px solid rgba(var(--err-rgb), 0.35);
+  border-radius: var(--r-md);
+  white-space: pre-wrap;
+}
+/* Sibling of .code-editor, and the only place the pane's conditional messages render: that keeps
+ * the editor host a static node Vue never swaps out from under a live editor.
+ * Do not use :empty / height:100% here: Vue leaves whitespace text nodes so :not(:empty) was always
+ * true and stole the whole pane from Monaco. Fill only for explicit full-pane states (:has). */
+.code-msgs {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.code-msgs:not(:has(*)) { display: none; }
+/* Full-pane empty / loading / error / plain fallback — take remaining height so prompts centre. */
+.code-msgs:has(.code-empty),
+.code-msgs:has(> .empty),
+.code-msgs:has(> .error),
+.code-msgs:has(.code-pre) {
+  flex: 1 1 auto;
+}
+.code-msgs > .code-pre { flex: 0 0 auto; }
+/* No file open: centred glyph + prompt, instead of one dim line stranded in the top-left. */
+.code-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  padding: 24px;
+  text-align: center;
+}
+.code-empty .ico { width: 34px; height: 34px; color: var(--dim); stroke-width: 1.5; }
+.code-empty p { margin: 0; }
+.code-empty-head { font: 600 13px var(--mono); color: var(--mu); }
+.code-empty-sub { font: 400 11.5px var(--mono); color: var(--dim); }
+/* Flex-fill the pane (not height:100% — that collapses to Monaco's first measure in a flex column). */
+.code-editor {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  height: auto;
+  padding: 8px;
+}
+/* Neutral ?line= jump (ordinary deep link). Soft wash + cyan gutter rail. */
+.code-line-hl { background: rgba(255, 255, 255, 0.08); }
+.code-line-hl-gutter { border-left: 2px solid var(--cn); }
+/* Fail-report / OSC-8 jump: ?line=N&err=true — matches .fail-src-err / CLI ERROR_LINE_BG. */
+.code-line-err { background: rgba(var(--err-rgb), 0.3); }
+.code-line-err-gutter {
+  background: rgba(var(--err-rgb), 0.3);
+  border-left: 2px solid var(--err);
+}
+/* ?col=C: mark the diagnostic token. err=true is a red squiggle; otherwise cyan underline. */
+.code-col-err {
+  background: rgba(var(--err-rgb), 0.45);
+  border-bottom: 2px solid var(--err);
+  text-decoration: underline wavy var(--err);
+  text-underline-offset: 2px;
+}
+.code-col-hl {
+  background: rgba(var(--cn-rgb), 0.28);
+  border-bottom: 2px solid var(--cn);
+}
+/* Plain-text fallback: file over the highlight budget, or Monaco failed to load. */
+.code-pane .code-pre {
+  margin: 0;
+  padding: 1em;
+  min-height: 100%;
+  font: 400 12.5px/1.5 var(--mono);
+}
+.code-plain { padding-left: 0 !important; }
+.code-plain-row { display: flex; white-space: pre; }
+/* Plain-text fallback for ?line= (when Monaco is skipped). */
+.code-line-on { background: rgba(255, 255, 255, 0.08); }
+.code-line-err-plain { background: rgba(var(--err-rgb), 0.3); }
+.code-pick { display: flex; flex-direction: column; gap: 4px; max-width: 36rem; }
+.code-pick-row {
+  text-align: left;
+  background: var(--s1);
+  border: 1px solid var(--bd);
+  border-radius: var(--r-sm);
+  color: var(--tx);
+  padding: 8px 12px;
+  cursor: pointer;
+}
+.code-pick-row:hover { border-color: var(--cn); }
+
+/* Who asked — trigger · session on a card, a session group header, and the project page's run. */
+.origin {
+  font-size: 11px;
+  color: var(--mu);
+  border: 1px solid var(--bd);
+  border-radius: var(--r-sm);
+  padding: 1px 7px;
+  white-space: nowrap;
+}
+.origin-mcp { border-color: rgba(var(--cn-rgb), 0.45); color: var(--cn); }
+.origin-bsp { border-color: rgba(var(--cn-rgb), 0.25); }
+.focused-run { margin-bottom: 14px; }
+.focused-run .card-head { margin-top: 4px; }
+/* The per-iteration strip: one line of chips, counts first; click opens the rows behind them. */
+.run-delta { margin: 6px 0 4px; }
+.run-delta-strip {
+  display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 6px;
+  font: inherit; font-size: 12px; color: var(--mu);
+  background: none; border: 1px solid var(--bd); border-radius: var(--r-sm);
+  padding: 3px 9px; cursor: pointer; text-align: left;
+}
+.run-delta-strip:hover, .run-delta.open .run-delta-strip { border-color: var(--cn); }
+.run-delta-since { font-variant-numeric: tabular-nums; }
+.run-delta-sep { opacity: 0.5; }
+.run-delta-chip { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.run-delta-chip.good { color: var(--ok); }
+.run-delta-chip.bad { color: var(--err); }
+.run-delta-rows { list-style: none; margin: 6px 0 0 8px; padding: 0; font-size: 11.5px; color: var(--mu); }
+.run-delta-rows li { padding: 1px 0; white-space: pre-wrap; word-break: break-all; }
+/* The Coverage block: a headline strip with the report link; click opens the per-module table. */
+.run-coverage { margin: 6px 0 4px; }
+.run-coverage-strip { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; }
+.run-coverage-head {
+  display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 8px;
+  font: inherit; font-size: 12px; color: var(--mu);
+  background: none; border: 1px solid var(--bd); border-radius: var(--r-sm);
+  padding: 3px 9px; cursor: pointer; text-align: left;
+}
+.run-coverage-head:hover, .run-coverage.open .run-coverage-head { border-color: var(--cn); }
+.run-coverage-headline { font-variant-numeric: tabular-nums; color: var(--tx); }
+.run-coverage-since { font-variant-numeric: tabular-nums; }
+.run-coverage-link { font-size: 12px; }
+.run-coverage-table { margin-top: 6px; font-size: 12px; }
+.run-coverage-table td.good { color: var(--ok); }
+.run-coverage-table td.bad { color: var(--err); }
+.run-coverage-row.all td { border-top: 1px solid var(--bd); }
+table.stats.history tr.pinnable { cursor: pointer; }
+table.stats.history tr.pinnable:hover td { background: rgba(var(--cn-rgb), 0.06); }
+table.stats.history tr.pinned td { background: rgba(var(--cn-rgb), 0.12); }
+
+/* ---- New project wizard (#new): stepper + fields on the left, live preview on the right ---- */
+.wizard { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 960px) { .wizard { grid-template-columns: 1fr; } }
+.wizard-main {
+  background: var(--s1);
+  border: 1px solid var(--bd2);
+  border-radius: var(--r-xl);
+  padding: 16px 18px;
+}
+.wizard-agent { display: inline-flex; align-items: center; gap: 6px; color: var(--warn); font: 600 12px var(--mono); }
+.wizard-stepper { display: flex; gap: 6px; list-style: none; margin: 0 0 6px; padding: 0; flex-wrap: wrap; }
+.wizard-stepper button {
+  display: inline-flex; align-items: center; gap: 8px;
+  background: none; border: 1px solid transparent; border-radius: var(--r-md);
+  padding: 5px 10px 5px 6px; color: var(--dim); font: 600 12px var(--mono); cursor: pointer;
+}
+.wizard-stepper .wz-n {
+  display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%;
+  border: 1px solid var(--bd); font-size: 11px;
+}
+.wizard-stepper .wz-n .ico { width: 12px; height: 12px; }
+.wizard-stepper li.done button { color: var(--mu); }
+.wizard-stepper li.done .wz-n { border-color: rgba(var(--okc-rgb), 0.6); color: var(--ok); }
+.wizard-stepper li.bad .wz-n { border-color: rgba(var(--err-rgb), 0.6); color: var(--err); }
+.wizard-stepper li.on button { color: var(--cn); border-color: rgba(var(--cn-rgb), 0.35); background: rgba(var(--cn-rgb), 0.06); }
+.wizard-stepper li.on .wz-n { border-color: var(--cn); }
+.wizard-stepper button:hover { color: var(--tx); }
+.wizard-notice { display: flex; gap: 8px; align-items: center; margin: 0; color: var(--warn); font: 500 12.5px var(--mono); }
+.wizard-step { display: flex; flex-direction: column; gap: 14px; }
+.wz-field { display: flex; flex-direction: column; gap: 6px; }
+.new-project-form .wz-field > label:not(.check) { gap: 2px; }
+.wz-field.bad input, .wz-field.bad select { border-color: rgba(var(--err-rgb), 0.6); }
+.wz-problem { color: var(--err); font: 500 11.5px var(--mono); margin: 0; }
+.wz-seg, .wz-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.wz-seg button, .wz-chips button {
+  background: var(--s1); border: 1px solid var(--bd); border-radius: var(--r-md);
+  padding: 5px 11px; color: var(--mu); font: 500 12.5px var(--mono); cursor: pointer;
+  transition: color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
+}
+.wz-chips button { border-radius: var(--r-pill); }
+.wz-seg button:hover, .wz-chips button:hover { color: var(--tx); border-color: rgba(var(--cn-rgb), 0.35); }
+.wz-seg button.on, .wz-chips button.on { color: var(--cn); border-color: rgba(var(--cn-rgb), 0.5); background: rgba(var(--cn-rgb), 0.07); }
+.wz-chips button.on::before { content: '✓ '; }
+.wz-id { color: var(--cn); margin-right: 8px; }
+.wz-fold {
+  align-self: flex-start; background: none; border: 1px dashed var(--bd); border-radius: var(--r-md);
+  padding: 6px 10px; color: var(--mu); font: 500 12px var(--mono); cursor: pointer; text-align: left;
+}
+.wz-fold:hover { color: var(--tx); border-color: rgba(var(--cn-rgb), 0.35); }
+.wz-summary { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0; font: 12.5px var(--mono); }
+.wz-summary dt { color: var(--mu); }
+.wz-summary dd { margin: 0; color: var(--bright); overflow-wrap: anywhere; }
+.wz-cmd-head { display: flex; align-items: center; gap: 8px; font: 600 11px var(--mono); color: var(--mu); text-transform: uppercase; letter-spacing: 0.04em; }
+.wz-cmd, .wz-manifest {
+  margin: 0; background: var(--console-bg); border: 1px solid var(--bd2); border-radius: var(--r-md);
+  padding: 10px 12px; font: 12px/1.55 var(--mono); color: var(--tx); white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.wz-cmd { color: var(--ok); user-select: all; }
+.wizard-actions { border-top: 1px solid var(--bd2); padding-top: 12px !important; margin-top: 8px !important; }
+.wizard-preview {
+  position: sticky; top: calc(var(--header-h) + 8px);
+  background: var(--s1); border: 1px solid var(--bd2); border-radius: var(--r-xl);
+  padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; overflow: auto;
+  /* stuck under the header, it ends 16px above the status bar */
+  max-height: calc(100vh - var(--header-h) - 8px - var(--statusbar-h) - 16px);
+}
+/* Beside the form, the page fills the viewport between the header and the status bar and the
+ * preview fills its column: it sizes as if empty (contain: size), so the form alone sets the row,
+ * and stretches to the row, scrolling inside. The page does not scroll unless the form outgrows the
+ * viewport, so the status bar never sits over the preview, in a full-page screenshot included. */
+@media (min-width: 961px) {
+  main.wizard-page {
+    display: flex; flex-direction: column; box-sizing: border-box;
+    min-height: calc(100vh - var(--header-h) - var(--statusbar-h));
+  }
+  .wizard-page .wizard { flex: 1; }
+  .wizard-preview { position: static; align-self: stretch; contain: size; max-height: none; }
+}
+.wz-pv-head { display: flex; align-items: baseline; gap: 10px; }
+.wz-path { color: var(--path); overflow-wrap: anywhere; }
+.wz-tree { list-style: none; margin: 0; padding: 8px 10px; background: var(--console-bg); border: 1px solid var(--bd2); border-radius: var(--r-md); font: 12px/1.6 var(--mono); }
+.wz-tree li { display: flex; align-items: center; gap: 6px; color: var(--tx); white-space: nowrap; }
+.wz-tree li.dir { color: var(--path); }
+.wz-tree .ico { width: 13px; height: 13px; color: var(--dim); flex: none; }
+.wz-tree li.dir .ico { color: var(--path); }
+.new-project-form .wz-field > label > .dim { text-transform: none; letter-spacing: 0; font-weight: 500; }
+
+/* ===========================================================================
+ * The console (#console): Needs you, the sessions rail, the selected episode's timeline with its
+ * one-line live builds, and the right rail. Colour means state: blue working, green done, red
+ * failed, amber needs you, cyan identity.
+ * ==========================================================================*/
+main.console-page { max-width: min(92rem, 100%); }
+/* The wide console column starts under the logo sprite until the viewport clears it. */
+@media (max-width: 1720px) { main.console-page { padding-top: 40px; } }
+.engine-card a { color: var(--cn); text-decoration: none; }
+.console-grid { display: grid; grid-template-columns: 17.5rem minmax(0, 1fr) 17.5rem; gap: 14px; align-items: start; }
+@media (max-width: 1100px) { .console-grid { grid-template-columns: 1fr; } }
+.rail-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 9px; }
+.rail-sessions { display: grid; gap: 9px; }
+/* Narrow: the sessions rail becomes a strip along the top (DOM order is newest first, so newest sits
+ * left), scrolling sideways. The logo shrinks to live inside the 64px bar (it hangs ~3px), so it no
+ * longer reaches the first card and every page's first row starts at the normal inset. */
+@media (max-width: 1100px) {
+  .logo { height: 58px; margin-top: 5px; margin-right: 0; transform: none; }
+  main, main.code-view, main.console-page { padding-top: 18px; }
+  .rail-sessions { display: flex; align-items: stretch; overflow-x: auto; overscroll-behavior-x: contain; padding-bottom: 8px; scroll-snap-type: x proximity; }
+  .rail-sessions > .rail-head, .rail-sessions > .empty { flex: none; margin: 0; align-self: center; }
+  .rail-sessions .sess-card { flex: none; width: 16rem; scroll-snap-align: start; }
+}
+/* The right rail drops under the timeline as two cards per row, then one per row when narrow. */
+@media (max-width: 1100px) { .rail-right { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; } }
+@media (max-width: 640px) { .rail-right { grid-template-columns: minmax(0, 1fr); } }
+.rail-right { display: grid; gap: 12px; }
+.rail-right .panel { padding: 12px 14px; }
+
+.needs-you {
+  border: 1px solid rgba(var(--warn-rgb), 0.45);
+  background: linear-gradient(90deg, rgba(var(--warn-rgb), 0.08), rgba(var(--warn-rgb), 0.02));
+  border-radius: var(--r-xl);
+  padding: 10px 16px;
+  margin-bottom: 14px;
+  display: grid;
+  gap: 8px;
+}
+.needs-row { display: flex; align-items: center; gap: 14px; }
+.dot-warn { width: 8px; height: 8px; border-radius: 50%; background: var(--warn); box-shadow: 0 0 8px var(--warn); flex: none; }
+.needs-body { min-width: 0; flex: 1; }
+.needs-q { color: var(--bright); }
+.needs-meta { color: var(--mu); font-size: 12px; overflow-wrap: anywhere; }
+.needs-open { text-decoration: none; flex: none; color: var(--warn); border-color: rgba(var(--warn-rgb), 0.5) !important; }
+
+.sess-card {
+  display: grid;
+  gap: 2px;
+  text-align: left;
+  width: 100%;
+  border: 1px solid var(--bd2);
+  border-radius: var(--r-lg);
+  padding: 9px 11px;
+  background: var(--s2);
+  color: var(--tx);
+  font: 12.5px/1.45 var(--mono);
+  cursor: pointer;
+  transition: border-color var(--dur-fast) var(--ease);
+}
+.sess-card:hover { border-color: rgba(var(--cn-rgb), 0.3); }
+.sess-card.sel { border-color: rgba(var(--cn-rgb), 0.45); box-shadow: inset 3px 0 0 var(--cn); }
+.sess-card.ended { opacity: 0.6; }
+.sess-top { display: flex; align-items: center; gap: 8px; }
+.sess-host { color: var(--cg); }
+.sess-title { color: var(--bright); margin-top: 3px; overflow-wrap: anywhere; }
+.sess-src, .ep-src { font: italic 11px var(--sans, system-ui, sans-serif); color: var(--dim); }
+.sess-meta { color: var(--mu); font-size: 11.5px; }
+.sess-mods { color: var(--cg); font-size: 11.5px; overflow-wrap: anywhere; }
+.sess-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--dim); flex: none; display: inline-block; }
+.sess-dot.working { background: var(--run); box-shadow: 0 0 8px var(--run); }
+.sess-dot.waiting { background: var(--warn); box-shadow: 0 0 8px var(--warn); }
+.sess-dot.idle { background: var(--okc); }
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border-radius: var(--r-sm);
+  padding: 0 7px;
+  font: 11.5px/20px var(--mono);
+  white-space: nowrap;
+  border: 1px solid var(--bd);
+  background: rgba(var(--mu-rgb), 0.1);
+  color: var(--mu);
+}
+.chip-working, .chip-run { background: rgba(var(--runc-rgb), 0.5); color: var(--run-fg); border-color: var(--run-line); }
+.chip-waiting, .chip-warn { background: rgba(var(--warn-rgb), 0.12); color: var(--warn); border-color: rgba(var(--warn-rgb), 0.45); }
+.chip-ok { background: rgba(var(--okc-rgb), 0.18); color: var(--ok); border-color: rgba(var(--okc-rgb), 0.4); }
+.chip-err { background: rgba(var(--err-rgb), 0.14); color: var(--err); border-color: rgba(var(--err-rgb), 0.4); }
+button.run-chip { cursor: pointer; }
+button.run-chip:hover { filter: brightness(1.2); }
+
+.episode { min-height: 12rem; }
+.ep-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.ep-title { font-size: 15px; color: var(--bright); }
+.ep-stats { display: flex; gap: 16px; flex-wrap: wrap; margin: 9px 0 10px; color: var(--mu); font-size: 12px; }
+.ep-stats b { color: var(--bright); font-weight: 600; }
+.ep-saved { display: flex; gap: 6px 16px; flex-wrap: wrap; align-items: baseline; margin: 10px 0 4px; padding-top: 8px; border-top: 1px solid var(--bd2); color: var(--mu); font-size: 12px; }
+.ep-saved b { color: var(--bright); font-weight: 600; }
+.arc { display: flex; gap: 4px; margin: 0 0 12px; }
+.arc span { height: 6px; flex: 1; border-radius: 3px; background: var(--dim); }
+.arc span.ok { background: var(--okc); }
+.arc span.err { background: var(--err); }
+.arc span.run { background: var(--run); }
+
+.tl { list-style: none; margin: 0; padding: 0; position: relative; }
+.tl::before { content: ''; position: absolute; left: 59px; top: 6px; bottom: 6px; width: 1px; background: var(--bd); }
+.tl li { display: grid; grid-template-columns: 44px 22px minmax(0, 1fr) auto; gap: 8px; align-items: start; padding: 5px 0; }
+.tl-tm { color: var(--dim); text-align: right; font-variant-numeric: tabular-nums; font-size: 11.5px; line-height: 22px; }
+.tl-ic {
+  width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 11px;
+  background: var(--s1); border: 1px solid var(--bd); color: var(--mu); position: relative; z-index: 1;
+}
+.tl-body { min-width: 0; line-height: 22px; }
+.tl-kind { color: var(--tx); margin-right: 6px; }
+.tl-title { color: var(--tx); overflow-wrap: anywhere; }
+.tl-sub { color: var(--mu); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
+.tl-r { color: var(--mu); font-size: 12px; line-height: 22px; font-variant-numeric: tabular-nums; }
+.tl-graph .tl-ic { border-color: var(--cg); color: var(--cg); }
+.tl-edit .tl-ic { border-color: var(--path); color: var(--path); }
+.tl-edit .tl-sub { color: var(--path); }
+.tl-file {
+  all: unset; color: var(--path); cursor: pointer; text-decoration: underline dotted; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+  text-underline-offset: 2px; transition: text-decoration-color var(--dur) var(--ease);
+}
+.tl-file:hover { text-decoration-style: solid; text-decoration-color: currentColor; }
+.tl-file:focus-visible { outline: 1px solid var(--cg); outline-offset: 1px; border-radius: 2px; }
+.tl-file-gone { color: var(--mu); text-decoration: line-through; }
+.tl-mark { color: var(--mu); }
+.tl-deps .tl-ic, .tl-rename .tl-ic { border-color: var(--warn); color: var(--warn); }
+.tl-run .tl-ic { border-color: var(--run); color: var(--run); }
+.tl-run.tl-ok .tl-ic { border-color: var(--okc); color: var(--ok); }
+.tl-run.tl-err .tl-ic, .tl-err .tl-ic { border-color: var(--err); color: var(--err); }
+.tl .timeline-delta { font-size: 11px; color: var(--mu); margin-left: 6px; }
+.tl .timeline-delta.good { color: var(--ok); }
+.tl .timeline-delta.bad { color: var(--err); }
+
+/* The live build: one line, one bar with its ETA, one strip of module cells. */
+.live-build {
+  border: 1px solid rgba(var(--run-rgb), 0.4);
+  border-radius: var(--r-lg);
+  padding: 8px 11px;
+  background: rgba(var(--runc-rgb), 0.12);
+  margin-top: 6px;
+  cursor: pointer;
+  position: relative;
+}
+/* Cancel sits mostly inside the box's top-right corner, poking a little up and out. Its bottom edge
+ * (top + 26px tall = 20px) stays above the bar's top (8px padding + the bar's 14px margin here),
+ * so it never covers the ticking clock at the bar's right end. */
+.live-build > .live-cancel { position: absolute; top: -6px; right: -5px; z-index: 1; }
+.live-build > .bhead { margin-top: 14px; }
+.live-line { display: flex; align-items: center; gap: 10px; color: var(--tx); font-size: 12px; }
+/* One row whatever the width: too long a line loses its left end behind a leading …, so the test
+   class and method on the right always show. The rtl box puts the ellipsis on the left; the text
+   inside is an isolated ltr run, so its punctuation, `()` and `·`, keeps its order. */
+.live-doing {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  direction: rtl;
+  text-align: left;
+  color: var(--tx);
+}
+.live-doing-text { direction: ltr; unicode-bidi: isolate; }
+.live-line > :not(.live-doing) { flex-shrink: 0; }
+.live-doing .live-mod { color: var(--tx); }
+.live-build .cardbar { margin: 4px 0 6px; }
+.cardbar + .live-line { margin: 6px 0 2px; }
+.cells { display: grid; grid-template-columns: repeat(auto-fill, minmax(14px, 1fr)); gap: 3px; }
+.cells i { height: 14px; border-radius: 3px; background: rgba(var(--okc-rgb), 0.55); }
+.cells i.running { background: var(--run); box-shadow: 0 0 6px rgba(var(--run-rgb), 0.7); animation: breathe 2.4s ease-in-out infinite; }
+/* The running squares breathe (client-side only: no server ticks drive it). */
+@keyframes breathe {
+  0%, 100% { opacity: 1; box-shadow: 0 0 8px rgba(var(--run-rgb), 0.85); }
+  50% { opacity: 0.45; box-shadow: 0 0 2px rgba(var(--run-rgb), 0.3); }
+}
+@media (prefers-reduced-motion: reduce) { .cells i.running { animation: none; } }
+.cells i.waiting { background: var(--s3); }
+.cells i.failed { background: var(--err); }
+.cells i.cancelled { background: var(--dim); }
+.run-cells { grid-template-columns: repeat(auto-fill, minmax(18px, 18px)); margin: 10px 0 6px; }
+.run-cells i { height: 18px; }
+
+.earlier-head { margin-top: 16px; }
+details.earlier { border-top: 1px solid var(--bd2); padding: 6px 0; }
+details.earlier summary { display: flex; align-items: center; gap: 8px; cursor: pointer; list-style: none; }
+details.earlier summary::-webkit-details-marker { display: none; }
+details.earlier .tl { margin-top: 6px; }
+.ep-name { color: var(--tx); }
+
+.kv { display: grid; grid-template-columns: auto 1fr; gap: 5px 12px; margin: 0; font-size: 12.5px; }
+.kv dt { color: var(--mu); }
+.kv dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.kv dd.warn { color: var(--warn); }
+.kv dd.crit { color: var(--err); }
+.kv dd.nowrap { white-space: nowrap; }
+.kv .ok { color: var(--ok); }
+.kv .err { color: var(--err); }
+.meter.warn .meter-fill.used { background: var(--warn); }
+.meter.crit .meter-fill.used { background: var(--err); }
+
+/* The project page's tabs and its Sessions tab. */
+.tabs { display: flex; gap: 4px; margin: 4px 0 14px; border-bottom: 1px solid var(--bd2); }
+.tabs a { color: var(--mu); text-decoration: none; padding: 6px 12px; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.tabs a.active { color: var(--cn); border-bottom-color: var(--cn); }
+.tabs a:hover { color: var(--tx); }
+.proj-session { margin-bottom: 12px; }
+/* The Flaky tests tab: one cell per recent run, oldest first. */
+.flaky-panel .panel-head { gap: 8px; }
+.flaky-cells { display: inline-flex; gap: 2px; vertical-align: middle; }
+.flaky-cell { width: 8px; height: 14px; border-radius: 2px; background: var(--bd2); }
+.flaky-cell.pass { background: var(--okc); }
+.flaky-cell.rerun { background: var(--warn); }
+.flaky-cell.fail { background: var(--err); }
+.flaky-cell.released { width: 2px; background: var(--mu); }
+.flaky-issue { margin-left: 8px; color: var(--cn); }
+.proj-session .sess-host { text-decoration: none; }
+.ep-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.ep-list li { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12.5px; }
+.run-episode { color: var(--mu); font-size: 12px; }
+.run-episode a { color: var(--cn); text-decoration: none; }
+.module-slow .module-row .chip { margin-left: 6px; }
+
+/* ---- decisions: the header bell and the dialog over the page (decisions.js) ----
+ * Amber is "needs you", as on the Needs-you banner. The dialog is a fixed size whatever the
+ * decision says: long detail scrolls inside its body, the answers stay put at the foot. */
+.bell { position: relative; }
+.bell-btn { position: relative; }
+.hdr-actions .bell-btn.waiting,
+.hdr-actions .bell-btn.waiting:hover { color: var(--warn); }
+.bell-count {
+  position: absolute;
+  top: 2px;
+  right: 1px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: var(--r-pill);
+  background: var(--warn);
+  color: var(--on-fill);
+  font: 700 10px/16px var(--mono);
+  text-align: center;
+  box-shadow: 0 0 8px rgba(var(--warn-rgb), 0.6);
+}
+.bell-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  width: 360px;
+  max-height: 420px;
+  overflow-y: auto;
+  background: var(--s1);
+  border: 1px solid var(--bd);
+  border-radius: var(--r-lg);
+  box-shadow: var(--modal-shadow);
+  z-index: 50;
+  animation: fadeSlideIn var(--dur) var(--ease) backwards;
+}
+.bell-head { display: flex; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--bd2); }
+.bell-empty { margin: 0; padding: 16px 14px; color: var(--mu); font-size: 12.5px; }
+.bell-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--bd2);
+  text-decoration: none;
+  color: var(--tx);
+}
+.bell-row:last-child { border-bottom: none; }
+.bell-row:hover { background: rgba(var(--warn-rgb), 0.07); }
+.bell-row .dot-warn { margin-top: 6px; }
+.bell-head + .bell-row { border-top: none; }
+.bell-row + .bell-head { border-top: 1px solid var(--bd2); }
+/* "Just now": recent notices; one you hadn't seen when the bell opened keeps a cyan dot. */
+.dot-notice { width: 6px; height: 6px; margin: 7px 1px 0; border-radius: 50%; background: var(--bd); flex: none; }
+.bell-notice:hover { background: rgba(var(--cn-rgb), 0.06); }
+.bell-notice.unseen .dot-notice { background: var(--cn); box-shadow: 0 0 6px var(--cn); }
+.bell-row .needs-body { display: grid; gap: 2px; }
+/* Something that arrives while someone uses the tab wiggles the bell once. */
+@keyframes bellRing {
+  0%, 100% { transform: rotate(0); }
+  10%, 30%, 50% { transform: rotate(14deg); }
+  20%, 40%, 60% { transform: rotate(-14deg); }
+  70% { transform: rotate(0); }
+}
+.bell-btn.pulse .ico { animation: bellRing 1.2s var(--ease) 1; transform-origin: 50% 10%; }
+/* Reduced motion: no wiggle, the bell lights up for the same moment instead. */
+@media (prefers-reduced-motion: reduce) {
+  .bell-btn.pulse .ico { animation: none; }
+  .hdr-actions .bell-btn.pulse { color: var(--warn); background: rgba(var(--warn-rgb), 0.16); }
+}
+/* The preview card: what just arrived, one line and a link, for a few seconds under the bell. */
+.bell-preview {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  width: 320px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  background: var(--s1);
+  border: 1px solid var(--bd);
+  border-left: 3px solid var(--warn);
+  border-radius: var(--r-lg);
+  box-shadow: var(--modal-shadow);
+  z-index: 49;
+  animation: fadeSlideIn var(--dur) var(--ease) backwards;
+}
+.bell-preview-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--tx);
+  font-size: 12.5px;
+}
+.bell-preview-link { flex: none; color: var(--cn); font-size: 12px; font-weight: 600; text-decoration: none; }
+.bell-preview-link:hover { text-decoration: underline; }
+.bell-ask {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  padding: 12px 14px;
+  border-top: 1px solid var(--bd2);
+  background: rgba(var(--cn-rgb), 0.04);
+}
+.bell-ask p { margin: 0; color: var(--mu); font-size: 12px; line-height: 1.45; }
+.bell-ask .action-cyan { padding: 5px 10px; font-size: 12px; border-color: rgba(var(--cn-rgb), 0.35); color: var(--cn); }
+
+/* A dialog that opened by itself: its answers fill over GUARD_MS and take no input until full. */
+@keyframes guardFill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+.decision-choices button.arming { position: relative; overflow: hidden; cursor: progress; }
+.decision-choices button.arming::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: currentColor;
+  opacity: 0.14;
+  transform-origin: left center;
+  animation: guardFill 600ms linear forwards;
+  pointer-events: none;
+}
+.decision-modal-bg { z-index: 75; }
+.modal.decision-modal {
+  width: 600px;
+  --modal-min-h: 260px;
+}
+.decision-modal:focus,
+.decision-modal:focus-visible { outline: none; box-shadow: var(--modal-shadow); }
+.decision-body { padding: 20px 22px 16px; }
+.decision-q { margin: 0 0 6px; font: 700 15px/1.4 var(--mono); color: var(--bright); overflow-wrap: anywhere; }
+.decision-who { margin: 0 0 16px; color: var(--mu); font-size: 12px; overflow-wrap: anywhere; }
+.decision-who code { color: var(--path); }
+.decision-detail {
+  list-style: none;
+  margin: 0;
+  padding: 10px 12px;
+  display: grid;
+  gap: 4px;
+  background: var(--console-bg);
+  border: 1px solid var(--bd2);
+  border-radius: var(--r-md);
+}
+.decision-detail code { font-size: 12px; color: var(--tx); white-space: pre-wrap; overflow-wrap: anywhere; }
+.decision-fields { display: grid; gap: 12px; margin-top: 16px; }
+.decision-field { display: grid; gap: 5px; font: 600 11.5px var(--mono); color: var(--mu); }
+.decision-multi { display: flex; flex-wrap: wrap; gap: 6px; }
+.host-note { margin: 0 0 10px; color: var(--mu); font-size: 12px; overflow-wrap: anywhere; }
+.host-note code { color: var(--tx); }
+.decision-changes { list-style: none; margin: 0 0 16px; padding: 0; display: grid; gap: 8px; }
+.decision-changes label {
+  display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: start; cursor: pointer;
+  padding: 10px 12px; border: 1px solid var(--bd2); border-radius: 6px;
+}
+.decision-changes input { margin-top: 2px; }
+.decision-change { display: grid; gap: 3px; min-width: 0; }
+.decision-change-what { font: 600 12.5px/1.4 var(--mono); color: var(--bright); overflow-wrap: anywhere; }
+.decision-change-why { font-size: 12px; line-height: 1.45; color: var(--mu); overflow-wrap: anywhere; }
+.decision-foot { flex: none; display: grid; gap: 10px; padding: 14px 22px 18px; border-top: 1px solid var(--bd2); }
+.decision-foot p { margin: 0; }
+.decision-settled { color: var(--mu); }
+.decision-choices { display: flex; gap: 10px; }
+.decision-choices.row { justify-content: flex-end; }
+.decision-choices.row button { flex: 1; }
+.decision-choices.column { flex-direction: column; }
+.decision-choices button {
+  padding: 10px 14px;
+  border-radius: var(--r-md);
+  font: 600 13px var(--mono);
+  text-align: center;
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease),
+    box-shadow var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+.decision-choices.column button { text-align: left; }
+.decision-choices button.accepts {
+  background: rgba(var(--warn-rgb), 0.1);
+  color: var(--warn);
+  border: 1px solid rgba(var(--warn-rgb), 0.45);
+}
+.decision-choices button.accepts:hover:not(:disabled) {
+  background: rgba(var(--warn-rgb), 0.2);
+  border-color: rgba(var(--warn-rgb), 0.7);
+  box-shadow: 0 0 14px rgba(var(--warn-rgb), 0.22);
+}
+.decision-choices button.declines {
+  background: var(--s2);
+  color: var(--tx);
+  border: 1px solid var(--bd);
+}
+.decision-choices button.declines:hover:not(:disabled) {
+  border-color: rgba(var(--cn-rgb), 0.45);
+  background: rgba(var(--cn-rgb), 0.1);
+  color: var(--bright);
+}
+.decision-choices button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+/* The Activity page: one list, newest first, each row opening in place (activity.js). */
+main.activity-page { max-width: min(64rem, 100%); }
+.activity-head { display: flex; flex-direction: column; gap: 4px; margin-bottom: 14px; }
+.activity-head h1 { margin: 0; font-size: 18px; }
+.activity-filters { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 14px; }
+.activity-filters label { display: grid; gap: 4px; color: var(--mu); font-size: 11.5px; }
+.activity-filters select {
+  min-width: 10rem;
+  max-width: 18rem;
+  background: var(--s1);
+  border: 1px solid var(--bd);
+  border-radius: var(--r-md);
+  color: var(--tx);
+  padding: 6px 8px;
+  font: 12.5px/1.4 var(--mono);
+  color-scheme: dark;
+  accent-color: var(--cn);
+}
+.activity-filters select:focus { outline: none; border-color: var(--cn); box-shadow: var(--focus-ring); }
+.activity-filters select option { background: var(--s2); color: var(--tx); }
+.activity-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.activity-row { background: var(--s1); border: 1px solid var(--bd); border-radius: var(--r-lg); padding: 8px 12px; }
+.activity-row.open { border-color: rgba(var(--cn-rgb), 0.45); }
+.activity-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.activity-title { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--tx); }
+.activity-meta { margin-top: 3px; padding-left: 2px; }
+.act-kind { flex: none; }
+.act-decision .act-kind, .act-setup .act-kind { color: var(--warn); border-color: rgba(var(--warn-rgb), 0.45); }
+.act-change .act-kind { color: var(--cn); border-color: rgba(var(--cn-rgb), 0.4); }
+.act-outcome.out-accepted { color: var(--ok); }
+.act-outcome.out-declined, .act-outcome.out-expired { color: var(--mu); }
+.act-outcome.out-waiting { color: var(--warn); }
+.activity-detail { display: grid; gap: 8px; margin-top: 8px; }
+.activity-lines { margin: 0; padding-left: 18px; color: var(--mu); font-size: 12.5px; }
+.activity-diff { margin: 0; padding: 8px 10px; max-height: 24rem; overflow: auto; background: var(--s2); border-radius: var(--r-lg); font-size: 12px; }
+.activity-diff .diff-line { display: block; white-space: pre; }
+.activity-diff .diff-add { color: var(--ok); }
+.activity-diff .diff-del { color: var(--err); }
+.activity-diff .diff-hunk { color: var(--cn); }
+.activity-diff .diff-file { color: var(--mu); }
+.activity-links { display: flex; gap: 14px; align-items: center; }
+.activity-links a { color: var(--cn); text-decoration: none; }
+.activity-links a:hover { text-decoration: underline; }
+.activity-more { display: flex; justify-content: center; padding: 14px 0; }
+.bell-foot { display: block; padding: 9px 14px; border-top: 1px solid var(--bd2); color: var(--cn); font-size: 12px; text-decoration: none; }
+.bell-foot:hover { background: rgba(var(--cn-rgb), 0.06); }
+
+/* ---- read-only file viewer (fileviewer.js): an edited file over the console ---- */
+.modal.file-viewer { width: min(1100px, 94vw); }
+.modal.file-viewer-full { height: min(calc(100vh - 110px), 820px); max-height: none; }
+.file-viewer-path { font-family: var(--mono); font-size: 12.5px; color: var(--path); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
+.file-viewer-ro { font-size: 11px; }
+.file-viewer-code { text-decoration: none; }
+.file-viewer-msg { padding: 12px 16px; margin: 0; }
+.modal > .file-viewer-editor { flex: 1 1 auto; min-height: 0; }
+.modal > .file-viewer-plain { flex: 1 1 auto; min-height: 0; margin: 0; overflow: auto; }
+
+/* ---- The live build's top bar and fixed worker rows (buildhead.js), laid out as the terminal ---- */
+/* --halo outlines the white chip label and percentage in 30% black so they read over any fill:
+ * the stroke paints first (paint-order), so only its outer half shows around each glyph. */
+.bhead { --chev: 8px; --halo: 2px rgba(0, 0, 0, 0.3); display: flex; align-items: center; height: 20px; margin: 8px 0 4px; font-family: var(--mono); font-size: 11.5px; }
+.bchip {
+  display: inline-flex; align-items: center; gap: 7px; flex: none; height: 100%;
+  padding: 0 calc(var(--chev) + 8px) 0 9px;
+  background: var(--run); color: #fff; font-weight: 700;
+  border-radius: 6px 0 0 6px;
+  clip-path: polygon(0 0, calc(100% - var(--chev)) 0, 100% 50%, calc(100% - var(--chev)) 100%, 0 100%);
+}
+.bhead-success .bchip { background: var(--okc); }
+.bhead-failed .bchip { background: var(--err); }
+.bhead-cancelled .bchip, .bhead-finished .bchip { background: var(--dim); }
+.bchip-label, .bpct { -webkit-text-stroke: var(--halo); paint-order: stroke fill; }
+.bglyph { width: 13px; height: 13px; stroke-width: 3; flex: none; }
+.bspin { width: 11px; height: 11px; border: 2px solid rgba(255, 255, 255, 0.35); border-top-color: #fff; }
+/* The track starts one chevron-width under the chip's tip, so the two diagonals run parallel, 1px apart. */
+.btrack {
+  position: relative; flex: 1 1 auto; min-width: 0; height: 100%;
+  margin-left: calc(1px - var(--chev));
+  background: var(--s2); border-radius: 0 6px 6px 0; overflow: hidden;
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%, var(--chev) 50%);
+}
+.bfill {
+  position: absolute; left: 0; top: 0; bottom: 0; border-radius: 0 6px 6px 0;
+  background: linear-gradient(90deg, var(--prog-a), var(--prog-b));
+  transition: width var(--dur-slow) var(--ease-smooth);
+}
+.bhead-failed .bfill { background: var(--err); }
+.bhead-cancelled .bfill, .bhead-finished .bfill { background: var(--dim); }
+.bpct {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  color: #fff; font-weight: 700; font-size: 11px; white-space: nowrap;
+}
+.bclock { flex: none; display: inline-flex; align-items: baseline; gap: 5px; margin-left: 10px; color: var(--dim); white-space: nowrap; }
+/* On hold for memory: the bar turns gray and stands still, the spinner becomes a breathing square.
+   A hold is a wait jk recovers from by itself, so nothing here reads as failed or frozen. */
+.bhead-held .bfill { background: linear-gradient(90deg, #6e6e6e, #bebebe); }
+.bhead-held .bchip { background: var(--dim); }
+.bspin.bhold { border: none; border-radius: 1px; background: #fff; animation: pulse 1.6s ease-in-out infinite; }
+.hold-cd { color: var(--txt, inherit); }
+.hold-line { color: var(--dim); padding-left: 2px; }
+.bsep, .bel { color: var(--dim); }
+
+.lanes { display: flex; flex-direction: column; gap: 1px; margin: 4px 0 6px; font-family: var(--mono); font-size: 12px; }
+.lane { display: flex; align-items: baseline; gap: 6px; height: 18px; line-height: 18px; white-space: nowrap; overflow: hidden; }
+.lane > * { flex: none; }
+.lane-dot { color: var(--run); }
+.lane-mod { color: var(--cg); font-weight: 700; }
+.lane-sep { color: var(--dim); }
+.lane-op { color: var(--run); font-weight: 700; }
+/* Only the last segment gives way: the detail takes the leftover width and ends in an ellipsis. */
+.lane > .lane-detail { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--det-mid); }
+.lane-idle .lane-dot { color: var(--dim); }
+.lane-idle-text { color: var(--dim); font-style: italic; }
+
+/* The Machine page (machine.js): one row per WSL distro. */
+.machine-table { width: 100%; border-collapse: collapse; margin-top: 1rem; }
+.machine-table th, .machine-table td { text-align: left; padding: 0.4rem 0.6rem; border-bottom: 1px solid var(--bd); vertical-align: top; }
+.machine-error { color: var(--err); }

@@ -1,0 +1,301 @@
+package pipeline
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"jumpkick.build/jk/internal/pack"
+	"jumpkick.build/jk/internal/toolchain"
+	"jumpkick.build/jk/internal/workspace"
+	"jumpkick.build/jk/protocol"
+)
+
+// registerToolchains gives the toolchain service each pack's toolchain kinds, as the packs
+// describe them.
+func (p *Pipeline) registerToolchains() {
+	for _, d := range p.descs {
+		for _, k := range d.Toolchains {
+			td, err := toolchain.FromProtocol(k)
+			if err != nil {
+				p.log.Warn("toolchain kind not registered", "pack", d.Pack, "kind", k.Kind, "err", err)
+				continue
+			}
+			if err := p.tools.Register(td); err != nil {
+				p.log.Warn("toolchain kind not registered", "pack", d.Pack, "kind", k.Kind, "err", err)
+			}
+		}
+	}
+}
+
+// binder binds a member's toolchain requests for one job: an installed toolchain the pack's
+// toolchain/select picks among the installs jkd knows (discovered on this machine, or in jk's
+// store), else the download it names, installed into the store unless the job is offline.
+type binder struct {
+	p        *Pipeline
+	offline  bool
+	requests map[string]map[string]string // member -> kind -> jk.toml request, which wins
+	on       func(string)                 // a line about an install in progress
+	// pins are the lock's toolchain pins: a pin that still satisfies a member's request is kept
+	// (toolchain.Request.Pin), and an exact one binds.
+	pins []workspace.ToolchainPin
+}
+
+// pinFor is the lock's pin of kind for member: one naming the member, else one for every member.
+func (b *binder) pinFor(kind, member string) *toolchain.Pin {
+	var any *toolchain.Pin
+	for _, p := range b.pins {
+		if p.Kind != kind {
+			continue
+		}
+		pin := toolchain.Pin(p.Protocol())
+		if slices.Contains(p.Members, member) {
+			return &pin
+		}
+		if len(p.Members) == 0 && any == nil {
+			any = &pin
+		}
+	}
+	return any
+}
+
+// Bind implements pack.ToolchainBinder.
+func (b *binder) Bind(ctx context.Context, h *pack.Host, member string, reqs []protocol.ToolchainRequest) ([]protocol.BoundToolchain, error) {
+	var out []protocol.BoundToolchain
+	for _, r := range reqs {
+		if over := b.requests[member][r.Kind]; over != "" {
+			r.Request = over
+		}
+		bt, err := b.bind(ctx, h, r, b.pinFor(r.Kind, member))
+		if err != nil {
+			return nil, err
+		}
+		bt.Member = member
+		out = append(out, bt)
+	}
+	return out, nil
+}
+
+func (b *binder) bind(ctx context.Context, h *pack.Host, r protocol.ToolchainRequest, pin *toolchain.Pin) (protocol.BoundToolchain, error) {
+	p := b.p
+	pinned := ""
+	if pin != nil {
+		pinned = pin.Token() + fmt.Sprint(pin.Exact)
+	}
+	key := strings.Join([]string{h.Name(), r.Kind, r.Request, fmt.Sprint(b.offline), pinned}, "\x00")
+	p.mu.Lock()
+	memo, ok := p.bindings[key]
+	p.mu.Unlock()
+	if ok && dirExists(memo.Home) {
+		return memo, nil
+	}
+	desc, err := h.Describe(ctx)
+	if err != nil {
+		return protocol.BoundToolchain{}, err
+	}
+	if _, known := p.tools.Descriptor(r.Kind); known && !slices.Contains(desc.Methods, "toolchain/select") {
+		bt, err := b.selectHere(ctx, h, desc, r, pin)
+		if err != nil {
+			return bt, err
+		}
+		p.mu.Lock()
+		p.bindings[key] = bt
+		p.homes[bt.Toolchain] = bt.Home
+		p.mu.Unlock()
+		return bt, nil
+	}
+	installed, err := b.installed(ctx, h, r.Kind)
+	if err != nil {
+		return protocol.BoundToolchain{}, err
+	}
+	var sel protocol.SelectResult
+	if err := h.Call(ctx, "toolchain/select", protocol.SelectParams{
+		Kind: r.Kind, Request: r.Request, Installed: installed, Platform: p.tools.Platform(), Offline: b.offline,
+	}, &sel); err != nil {
+		return protocol.BoundToolchain{}, err
+	}
+	bt := protocol.BoundToolchain{Toolchain: sel.Toolchain, Home: sel.Home}
+	if sel.Home == "" {
+		if sel.Download == nil {
+			return bt, fmt.Errorf("%s answered toolchain/select with neither a home nor a download", h.Name())
+		}
+		if b.offline {
+			return bt, fmt.Errorf("%s needs a download (%s) and the build is offline", sel.Toolchain, sel.Download.URL)
+		}
+		kind, identity, err := toolchain.ParseToken(sel.Toolchain)
+		if err != nil {
+			return bt, err
+		}
+		plat := p.tools.Platform()
+		if sel.Download.Platform != nil {
+			plat = *sel.Download.Platform
+		}
+		e, err := toolchain.EntryFromDownload(identity, "", versionOf(identity), plat, *sel.Download)
+		if err != nil {
+			return bt, err
+		}
+		if b.on != nil {
+			b.on("installing " + sel.Toolchain)
+		}
+		inst, err := p.tools.Install(ctx, kind, e, toolchain.InstallOptions{})
+		if err != nil {
+			return bt, err
+		}
+		bt.Home = inst.Home
+	}
+	p.mu.Lock()
+	p.bindings[key] = bt
+	p.homes[bt.Toolchain] = bt.Home
+	p.mu.Unlock()
+	return bt, nil
+}
+
+// selectHere binds a request with jkd's own toolchain service, for a pack that describes the kind
+// as data and serves no toolchain/select: an install that satisfies the request, else a catalog
+// entry (the pack's toolchain/catalog when the kind's catalog says fromPack) downloaded, verified
+// and installed into jk's store unless the job is offline.
+func (b *binder) selectHere(ctx context.Context, h *pack.Host, desc protocol.Descriptor, r protocol.ToolchainRequest, pin *toolchain.Pin) (protocol.BoundToolchain, error) {
+	p := b.p
+	req := toolchain.Request{Kind: r.Kind, Requirement: r.Request, Offline: b.offline, Pin: pin}
+	if slices.Contains(desc.Methods, "toolchain/catalog") {
+		req.Index = func(ctx context.Context) (protocol.CatalogResult, error) {
+			var res protocol.CatalogResult
+			err := h.Call(ctx, "toolchain/catalog", protocol.CatalogParams{Kind: r.Kind, Platform: p.tools.Platform()}, &res)
+			return res, err
+		}
+	}
+	sel, err := p.tools.Select(ctx, req)
+	if err != nil {
+		return protocol.BoundToolchain{}, err
+	}
+	if sel.Installed != nil {
+		p.tools.Touch(*sel.Installed)
+		return protocol.BoundToolchain{Toolchain: sel.Installed.Token(), Home: sel.Installed.Home}, nil
+	}
+	if sel.Download == nil {
+		return protocol.BoundToolchain{}, fmt.Errorf("no %s satisfies %q", r.Kind, r.Request)
+	}
+	if b.on != nil {
+		b.on("installing " + sel.Pin.Token())
+	}
+	inst, err := p.tools.Install(ctx, r.Kind, *sel.Download, toolchain.InstallOptions{})
+	if err != nil {
+		return protocol.BoundToolchain{}, err
+	}
+	return protocol.BoundToolchain{Toolchain: inst.Token(), Home: inst.Home}, nil
+}
+
+// installed lists the installs of kind jkd knows: the toolchain service's (discovery under the
+// pack's descriptor, and the store) when the kind is registered, else the pack's own discovery
+// rules read through toolchain/discover and toolchain/inspect.
+func (b *binder) installed(ctx context.Context, h *pack.Host, kind string) ([]protocol.Install, error) {
+	p := b.p
+	var out []protocol.Install
+	if _, ok := p.tools.Descriptor(kind); ok {
+		xs, err := p.tools.Available(ctx, kind, true)
+		if err == nil {
+			for _, x := range xs {
+				out = append(out, x.Protocol())
+			}
+			return out, nil
+		}
+		p.log.Warn("toolchain discovery", "kind", kind, "err", err)
+	}
+	var disc protocol.DiscoverResult
+	if err := h.Call(ctx, "toolchain/discover", protocol.DiscoverParams{Kind: kind, Platform: p.tools.Platform()}, &disc); err != nil {
+		return nil, err
+	}
+	var homes []string
+	add := func(dir string) {
+		if dir != "" && dirExists(dir) && !slices.Contains(homes, dir) {
+			homes = append(homes, dir)
+		}
+	}
+	for _, g := range disc.Globs {
+		if strings.HasPrefix(g, "~") {
+			if hd, err := os.UserHomeDir(); err == nil {
+				g = hd + g[1:]
+			}
+		}
+		ms, _ := filepath.Glob(g)
+		for _, m := range ms {
+			add(m)
+		}
+	}
+	for _, e := range disc.EnvVars {
+		add(os.Getenv(e))
+	}
+	for _, name := range disc.OnPath {
+		for _, d := range filepath.SplitList(os.Getenv("PATH")) {
+			if exe := filepath.Join(d, exeName(name)); isFile(exe) {
+				if r, err := filepath.EvalSymlinks(exe); err == nil {
+					exe = r
+				}
+				add(filepath.Dir(filepath.Dir(exe)))
+				break
+			}
+		}
+	}
+	for _, m := range p.tools.Managed(kind) {
+		add(m.Home)
+	}
+	if len(homes) == 0 {
+		return nil, nil
+	}
+	var insp protocol.InspectResult
+	if err := h.Call(ctx, "toolchain/inspect", protocol.InspectParams{Kind: kind, Homes: homes}, &insp); err != nil {
+		return nil, err
+	}
+	return insp.Installs, nil
+}
+
+// resolveToolchain is the pack manager's ToolchainResolver: the home of a toolchain bound for a
+// job (a full token), or of any install of a kind (a bare kind).
+func (p *Pipeline) resolveToolchain(ctx context.Context, token string) (string, error) {
+	p.mu.Lock()
+	home, ok := p.homes[token]
+	if !ok && !strings.HasPrefix(token, toolchain.TokenPrefix) {
+		for tok, h := range p.homes {
+			if k, _, err := toolchain.ParseToken(tok); err == nil && k == token {
+				home, ok = h, true
+				break
+			}
+		}
+	}
+	p.mu.Unlock()
+	if ok {
+		return home, nil
+	}
+	if kind, identity, err := toolchain.ParseToken(token); err == nil {
+		if inst, ok := p.tools.Lookup(kind, identity); ok {
+			return inst.Home, nil
+		}
+		if xs, err := p.tools.Available(ctx, kind, true); err == nil {
+			for _, x := range xs {
+				if x.Token() == token {
+					return x.Home, nil
+				}
+			}
+		}
+	}
+	return "", fmt.Errorf("toolchain %s is not bound to an install", token)
+}
+
+func dirExists(p string) bool {
+	fi, err := os.Stat(p)
+	return err == nil && fi.IsDir()
+}
+
+// versionOf reads the version from an identity: its first segment that starts with a digit,
+// up to the next "-" (1.27.3-linux-amd64, temurin-25.0.4).
+func versionOf(identity string) string {
+	for _, part := range strings.Split(identity, "-") {
+		if part != "" && part[0] >= '0' && part[0] <= '9' {
+			return part
+		}
+	}
+	return identity
+}

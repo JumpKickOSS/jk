@@ -1,0 +1,384 @@
+package pack
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"sort"
+	"strconv"
+	"strings"
+
+	"jumpkick.build/jk/protocol"
+)
+
+// DescriptorFile is the name of a pack's on-disk descriptor inside its install directory.
+const DescriptorFile = "pack.json"
+
+// Descriptor is a pack's on-disk descriptor: what jkd needs to know before the host runs.
+//
+//	{
+//	  "pack": "acme",
+//	  "describe": "describe.json",
+//	  "host": {
+//	    "argv": ["${toolchain}/bin/acme-run", "--heap=${memoryMiB}m", "${pack}/lib/host.img"],
+//	    "env": {"ACME_PACK_LOG": "warn"},
+//	    "toolchain": "acme",
+//	    "toolchainRequest": "3",
+//	    "memory": {"defaultBytes": 536870912},
+//	    "idleMs": 600000
+//	  }
+//	}
+//
+// argv and env values may use ${pack} (the directory holding the file), ${toolchain} (the home of
+// an install of the named toolchain kind, which the host itself runs on: the best install that
+// satisfies toolchainRequest, when given), ${memoryBytes} and ${memoryMiB} (the host's memory
+// lease), and the platform's ${exe} (".exe" on Windows, else nothing), ${os} and ${arch} (Go's
+// spellings) and ${pathListSep} (";" on Windows, else ":"). JK_MEMORY_BUDGET_BYTES is set in its
+// environment, and the toolchain's activation (its kind's PATH entries and variables) applied.
+//
+// host.platforms overrides argv and env per platform: a key is "<os>" or "<os>-<arch>", the more
+// specific one wins, and an override's env adds to (and replaces keys of) host.env:
+//
+//	"platforms": {"windows": {"argv": ["${toolchain}/bin/acme-run.exe", "${pack}/lib/host.img"]}}
+//
+// describe names a file beside pack.json holding the host's pack/describe answer, written by the
+// pack's own build from the host itself (so it cannot drift from it). jkd reads it before any host
+// runs: its id (the name of its jk.toml table), that table's toolchain kind, the native files that
+// make a directory its member, and the toolchain kinds, among them the one the host needs to start (the bootstrap). Without it the pack
+// claims nothing until its host has run once. A live answer that disagrees is logged.
+type Descriptor struct {
+	Pack     string     `json:"pack"`
+	Describe string     `json:"describe,omitempty"`
+	Host     HostLaunch `json:"host"`
+	// PlanCache declares what the pack's planning answers depend on (protocol.PlanCacheDecl), for
+	// a host whose describe answer does not say; the live answer's declaration wins.
+	PlanCache *protocol.PlanCacheDecl `json:"planCache,omitempty"`
+	// Agents names a directory beside pack.json with what the pack adds to coding agents' wiring
+	// (internal/agents.LoadPack: its AGENTS.md lines, the programs the hook turns back, skill
+	// pages). Read by nothing that builds.
+	Agents string `json:"agents,omitempty"`
+	// Identity names the paths under the pack's directory (files or directories, "/"-separated)
+	// whose files identify the pack for the plan cache: what its launch reads (its jars,
+	// binaries, describe file). Empty: every file of the directory, up to a bound, which a pack
+	// whose directory also holds its sources passes.
+	Identity []string `json:"identity,omitempty"`
+
+	// Verbs is the client verbs this pack's harness serves that the client lists only in a project
+	// of this pack (jk --help), and Product the name they are listed under ("<Product>
+	// commands:"). Read by the client alone, from the file.
+	Verbs   []string `json:"verbs,omitempty"`
+	Product string   `json:"product,omitempty"`
+	// Dir is the pack's install directory, ${pack}. Set by ReadDescriptor; not in the file.
+	Dir string `json:"-"`
+	// Static is the describe file's descriptor (nil without one). Set by ReadDescriptor.
+	Static *protocol.Descriptor `json:"-"`
+}
+
+// HostLaunch says how to start a pack host process.
+type HostLaunch struct {
+	Argv      []string          `json:"argv"`
+	Env       map[string]string `json:"env,omitempty"`
+	Toolchain string            `json:"toolchain,omitempty"`
+	// ToolchainRequest is what the host's runtime must satisfy, in the kind's request syntax
+	// ("25": a JDK 25 or later under a floor level rule). Empty: any install of the kind.
+	ToolchainRequest string              `json:"toolchainRequest,omitempty"`
+	Memory           protocol.MemorySpec `json:"memory"`
+	IdleMs           int64               `json:"idleMs,omitempty"`
+	// Platforms override Argv and Env on one platform ("<os>" or "<os>-<arch>").
+	Platforms map[string]LaunchOverride `json:"platforms,omitempty"`
+}
+
+// LaunchOverride replaces a host's argv (when given) and adds to its env on one platform.
+type LaunchOverride struct {
+	Argv []string          `json:"argv,omitempty"`
+	Env  map[string]string `json:"env,omitempty"`
+}
+
+// For is the launch on platform p: the "<os>-<arch>" override, else the "<os>" one, applied.
+func (h HostLaunch) For(p protocol.Platform) HostLaunch {
+	o, ok := h.Platforms[p.OS+"-"+p.Arch]
+	if !ok {
+		o, ok = h.Platforms[p.OS]
+	}
+	if !ok {
+		return h
+	}
+	if len(o.Argv) > 0 {
+		h.Argv = o.Argv
+	}
+	if len(o.Env) > 0 {
+		env := map[string]string{}
+		for k, v := range h.Env {
+			env[k] = v
+		}
+		for k, v := range o.Env {
+			env[k] = v
+		}
+		h.Env = env
+	}
+	return h
+}
+
+// Serve runs a pack host or a worker in this process: it speaks the contract on rwc until rwc
+// closes or ctx ends. An in-process peer goes through the same framing and the same code paths as
+// a process, so nothing else in this package can tell them apart. Serve should return soon after
+// rwc is closed.
+type Serve func(ctx context.Context, rwc io.ReadWriteCloser) error
+
+// InProcess registers a pack whose host (and optionally workers) run inside jkd.
+type InProcess struct {
+	Pack string
+	Host Serve
+	// Workers serve pools by name. A pool the host's descriptor names that is absent here is
+	// started from the descriptor's argv.
+	Workers map[string]Serve
+	// IdleMs: an idle in-process host is shut down after this long (default: kept until drain).
+	IdleMs int64
+	// Dir is the pack's directory, ${pack} in its exec actions and worker launches: where its
+	// helpers ship. Default: the directory holding the running executable.
+	Dir string
+}
+
+var packName = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
+
+// ReadDescriptor reads one pack.json. Unknown fields are refused: the file is jk's own format.
+func ReadDescriptor(path string) (Descriptor, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return Descriptor{}, err
+	}
+	var d Descriptor
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&d); err != nil {
+		return Descriptor{}, fmt.Errorf("pack descriptor %s: %w", path, err)
+	}
+	abs, err := filepath.Abs(filepath.Dir(path))
+	if err != nil {
+		return Descriptor{}, err
+	}
+	d.Dir = abs
+	if err := d.Validate(); err != nil {
+		return Descriptor{}, fmt.Errorf("pack descriptor %s: %w", path, err)
+	}
+	if d.Describe != "" {
+		st, err := readStatic(filepath.Join(abs, filepath.FromSlash(d.Describe)))
+		if err != nil {
+			return Descriptor{}, fmt.Errorf("pack descriptor %s: describe: %w", path, err)
+		}
+		if st.Pack != d.Pack {
+			return Descriptor{}, fmt.Errorf("pack descriptor %s: %s describes pack %q", path, d.Describe, st.Pack)
+		}
+		if err := validateDescriptor(d.Pack, *st); err != nil {
+			return Descriptor{}, fmt.Errorf("pack descriptor %s: %s: %w", path, d.Describe, err)
+		}
+		d.Static = st
+	}
+	return d, nil
+}
+
+// readStatic reads a describe file: one pack/describe result.
+func readStatic(path string) (*protocol.Descriptor, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var st protocol.Descriptor
+	if err := json.Unmarshal(data, &st); err != nil {
+		return nil, err
+	}
+	return &st, nil
+}
+
+// LoadDir reads <dir>/*/pack.json, sorted by pack name. A missing dir holds no packs.
+func LoadDir(dir string) ([]Descriptor, error) {
+	paths, err := filepath.Glob(filepath.Join(dir, "*", DescriptorFile))
+	if err != nil {
+		return nil, err
+	}
+	var out []Descriptor
+	var errs []error
+	for _, p := range paths {
+		d, err := ReadDescriptor(p)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		out = append(out, d)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Pack < out[j].Pack })
+	return out, errors.Join(errs...)
+}
+
+// Validate checks the descriptor's shape.
+func (d Descriptor) Validate() error {
+	if !packName.MatchString(d.Pack) {
+		return fmt.Errorf("pack %q: want a lower-case word", d.Pack)
+	}
+	if len(d.Host.Argv) == 0 || d.Host.Argv[0] == "" {
+		return errors.New("host.argv is empty")
+	}
+	if d.Host.Memory.DefaultBytes < 0 || d.Host.IdleMs < 0 {
+		return errors.New("host memory and idleMs must not be negative")
+	}
+	for _, rel := range d.Identity {
+		c := path.Clean(rel)
+		if rel == "" || path.IsAbs(rel) || filepath.IsAbs(rel) || c == ".." || strings.HasPrefix(c, "../") {
+			return fmt.Errorf("identity %q: want a path inside the pack's directory", rel)
+		}
+	}
+	for _, s := range append(append([]string{}, d.Host.Argv...), mapValues(d.Host.Env)...) {
+		if err := checkVars(s, launchVars); err != nil {
+			return err
+		}
+	}
+	for k, o := range d.Host.Platforms {
+		goos, arch, _ := strings.Cut(k, "-")
+		if !packName.MatchString(goos) || (arch != "" && !packName.MatchString(arch)) {
+			return fmt.Errorf("host.platforms: key %q: want <os> or <os>-<arch>", k)
+		}
+		for _, s := range append(append([]string{}, o.Argv...), mapValues(o.Env)...) {
+			if err := checkVars(s, launchVars); err != nil {
+				return fmt.Errorf("host.platforms.%s: %w", k, err)
+			}
+		}
+	}
+	if strings.Contains(strings.Join(d.Host.Argv, " "), "${toolchain}") && d.Host.Toolchain == "" {
+		return errors.New("host.argv uses ${toolchain} but host.toolchain names no kind")
+	}
+	if d.Host.ToolchainRequest != "" && d.Host.Toolchain == "" {
+		return errors.New("host.toolchainRequest without host.toolchain")
+	}
+	if d.Describe != "" && !validRel(d.Describe) {
+		return fmt.Errorf("describe %q: want a path inside the pack's directory", d.Describe)
+	}
+	return nil
+}
+
+func validRel(p string) bool {
+	if p == "" || filepath.IsAbs(p) || strings.HasPrefix(p, "/") || strings.Contains(p, `\`) {
+		return false
+	}
+	for _, seg := range strings.Split(p, "/") {
+		if seg == "" || seg == "." || seg == ".." {
+			return false
+		}
+	}
+	return true
+}
+
+var launchVars = map[string]bool{"pack": true, "toolchain": true, "memoryBytes": true, "memoryMiB": true,
+	"exe": true, "os": true, "arch": true, "pathListSep": true}
+
+var varRef = regexp.MustCompile(`\$\{([^}]*)\}`)
+
+func checkVars(s string, known map[string]bool) error {
+	for _, m := range varRef.FindAllStringSubmatch(s, -1) {
+		if !known[m[1]] {
+			return fmt.Errorf("%q: unknown substitution ${%s}", s, m[1])
+		}
+	}
+	return nil
+}
+
+// launchVals are the substitutions of a host or worker launch.
+type launchVals struct {
+	pack, toolchain string
+	memoryBytes     int64
+	platform        protocol.Platform // the zero value is this process's
+}
+
+// platformVar is one of the platform's substitutions (${exe}, ${os}, ${arch}, ${pathListSep}).
+func platformVar(p protocol.Platform, name string) (string, bool) {
+	if p.OS == "" {
+		p = protocol.Platform{OS: runtime.GOOS, Arch: runtime.GOARCH}
+	}
+	switch name {
+	case "exe":
+		if p.OS == "windows" {
+			return ".exe", true
+		}
+		return "", true
+	case "os":
+		return p.OS, true
+	case "arch":
+		return p.Arch, true
+	case "pathListSep":
+		if p.OS == "windows" {
+			return ";", true
+		}
+		return ":", true
+	}
+	return "", false
+}
+
+func (v launchVals) expand(s string) string {
+	return varRef.ReplaceAllStringFunc(s, func(m string) string {
+		if pv, ok := platformVar(v.platform, m[2:len(m)-1]); ok {
+			return pv
+		}
+		switch m[2 : len(m)-1] {
+		case "pack":
+			return v.pack
+		case "toolchain":
+			return v.toolchain
+		case "memoryBytes":
+			return strconv.FormatInt(v.memoryBytes, 10)
+		case "memoryMiB":
+			return strconv.FormatInt(v.memoryBytes>>20, 10)
+		}
+		return m
+	})
+}
+
+func (v launchVals) argv(in []string) []string {
+	out := make([]string, len(in))
+	for i, a := range in {
+		out[i] = v.expand(a)
+	}
+	return out
+}
+
+// environ is base plus env (expanded) plus the memory budget, later entries winning.
+func (v launchVals) environ(base []string, env map[string]string) []string {
+	out := make([]string, 0, len(base)+len(env)+1)
+	drop := map[string]bool{protocol.MemoryBudgetEnv: true}
+	for k := range env {
+		drop[k] = true
+	}
+	for _, kv := range base {
+		k, _, _ := strings.Cut(kv, "=")
+		if !drop[k] {
+			out = append(out, kv)
+		}
+	}
+	for _, k := range sortedKeys(env) {
+		out = append(out, k+"="+v.expand(env[k]))
+	}
+	return append(out, protocol.MemoryBudgetEnv+"="+strconv.FormatInt(v.memoryBytes, 10))
+}
+
+func mapValues(m map[string]string) []string {
+	out := make([]string, 0, len(m))
+	for _, k := range sortedKeys(m) {
+		out = append(out, m[k])
+	}
+	return out
+}
+
+func sortedKeys[V any](m map[string]V) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}

@@ -1,0 +1,7 @@
+{"contract":"client","scenario":"ping","note":"Liveness, both directions; lifted from WireContract.PING (ping/pong becomes a request with an empty result)."}
+{"from":"client","msg":{"jsonrpc":"2.0","id":1,"method":"hello","params":{"version":"9.9.9","purpose":"connect"}}}
+{"from":"jkd","msg":{"jsonrpc":"2.0","id":1,"result":{"version":"9.9.9","pid":4242,"startedAt":1767225600000,"draining":false}},"vary":["/result/pid","/result/startedAt"]}
+{"from":"client","msg":{"jsonrpc":"2.0","id":2,"method":"ping"}}
+{"from":"jkd","msg":{"jsonrpc":"2.0","id":2,"result":{}}}
+{"from":"jkd","msg":{"jsonrpc":"2.0","id":1,"method":"ping","params":{}}}
+{"from":"client","msg":{"jsonrpc":"2.0","id":1,"result":{}}}

@@ -1,0 +1,684 @@
+package journal
+
+import (
+	"bufio"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"jumpkick.build/jk/internal/cas"
+	"jumpkick.build/jk/internal/osfile"
+	"jumpkick.build/jk/protocol"
+)
+
+// File names inside the journal. See the package documentation for the layout.
+const (
+	workspacesDir = "workspaces"
+	workspaceFile = "workspace.json"
+	seqFile       = "seq"
+	// lockFile serialises a workspace's shared files (build numbers, histories, recovery)
+	// between daemons: a successor and its draining predecessor may write them at once.
+	lockFile    = "lock"
+	runsDir     = "runs"
+	RecordFile  = "record.json"
+	SummaryFile = "summary.json"
+	DetailsFile = "details.jsonl"
+	ResultsFile = "jk-results.md"
+	// ProblemsFile is the run's every problem with its source lines (AgentProblems): what
+	// `jk results -A` prints.
+	ProblemsFile    = "problems.txt"
+	TestsFile       = "tests.jsonl"
+	testHistoryFile = "test-history.jsonl"
+	stepHistoryFile = "step-history.jsonl"
+)
+
+// Defaults for Options.
+const (
+	DefaultMaxRuns         = 50
+	DefaultMaxAge          = 90 * 24 * time.Hour
+	DefaultResultsMaxBytes = 48 << 10
+	DefaultMaxDetailsBytes = 64 << 20
+	DefaultFlushInterval   = 250 * time.Millisecond
+)
+
+// Options tune a Journal. Zero values take the defaults.
+type Options struct {
+	MaxRuns int           // finished runs kept per workspace; no-op runs go first
+	MaxAge  time.Duration // finished runs older than this go
+	// ResultsMaxBytes is the results file's byte budget.
+	ResultsMaxBytes int
+	// MaxDetailsBytes caps one run's details.jsonl; past it, output lines are dropped and
+	// counted (every other event is still written).
+	MaxDetailsBytes int64
+	// FlushInterval is how long a details line may sit in memory before it reaches the file.
+	FlushInterval time.Duration
+	// Now is the wall clock; tests set it.
+	Now func() time.Time
+	// OwnerAlive says whether the daemon that left a running record is still alive (a draining
+	// predecessor). Such a run is left to it: read as running, re-read on every query, and
+	// recovered only once its owner is gone. Nil: every running record another journal left
+	// belongs to a dead daemon.
+	OwnerAlive func(Owner) bool
+	// ProcessStart is this process's start instant (Unix ms), recorded in each running record's
+	// owner for OwnerAlive. Zero: not recorded.
+	ProcessStart int64
+	// TestHistoryRuns is how many runs of each test case the history keeps (default 100).
+	TestHistoryRuns int
+	// StepHistoryRuns is how many runs the step history keeps per workspace (default 60).
+	StepHistoryRuns int
+}
+
+// Journal is the store of build records under one state directory. It is safe for concurrent
+// use; one daemon owns a state directory at a time.
+type Journal struct {
+	root     string
+	opts     Options
+	instance Owner
+
+	mu         sync.Mutex
+	workspaces map[string]*wsState // by key
+	live       map[*Recorder]struct{}
+}
+
+type wsState struct {
+	key  string
+	dir  string
+	mu   sync.Mutex // guards the workspace's shared files and build-number allocation
+	runs map[int64]*Summary
+}
+
+// lock takes the workspace's shared-file lock: ws.mu in this process and the workspace's lock
+// file across daemons. A lock file that cannot be taken (a read-only journal) leaves ws.mu alone
+// guarding, as before.
+func (j *Journal) lock(ws *wsState) func() {
+	ws.mu.Lock()
+	unlock, err := cas.LockFile(filepath.Join(j.wsDir(ws.key), lockFile))
+	if err != nil {
+		return ws.mu.Unlock
+	}
+	return func() { unlock(); ws.mu.Unlock() }
+}
+
+// Open opens (creating) the journal under root, loads its index and recovers the records of jobs
+// whose daemon died mid-way: each is rebuilt from its details transcript and marked incomplete.
+func Open(root string, opts Options) (*Journal, error) {
+	if opts.MaxRuns <= 0 {
+		opts.MaxRuns = DefaultMaxRuns
+	}
+	if opts.MaxAge <= 0 {
+		opts.MaxAge = DefaultMaxAge
+	}
+	if opts.ResultsMaxBytes <= 0 {
+		opts.ResultsMaxBytes = DefaultResultsMaxBytes
+	}
+	if opts.MaxDetailsBytes <= 0 {
+		opts.MaxDetailsBytes = DefaultMaxDetailsBytes
+	}
+	if opts.FlushInterval <= 0 {
+		opts.FlushInterval = DefaultFlushInterval
+	}
+	if opts.Now == nil {
+		opts.Now = time.Now
+	}
+	if opts.TestHistoryRuns <= 0 {
+		opts.TestHistoryRuns = 100
+	}
+	if opts.StepHistoryRuns <= 0 {
+		opts.StepHistoryRuns = 60
+	}
+	if err := os.MkdirAll(filepath.Join(root, workspacesDir), 0o700); err != nil {
+		return nil, fmt.Errorf("journal: %w", err)
+	}
+	var id [8]byte
+	_, _ = rand.Read(id[:])
+	j := &Journal{
+		root:       root,
+		opts:       opts,
+		instance:   Owner{Instance: hex.EncodeToString(id[:]), PID: os.Getpid(), StartMs: opts.ProcessStart},
+		workspaces: map[string]*wsState{},
+		live:       map[*Recorder]struct{}{},
+	}
+	if err := j.load(); err != nil {
+		return nil, err
+	}
+	return j, nil
+}
+
+// Root is the journal's directory.
+func (j *Journal) Root() string { return j.root }
+
+func (j *Journal) nowMs() int64 { return j.opts.Now().UnixMilli() }
+
+// WorkspaceKey is the directory name a workspace's runs are kept under: its leaf, made safe, and
+// a digest of its cleaned path, so two checkouts with the same leaf never share history.
+func WorkspaceKey(dir string) string {
+	clean := cleanDir(dir)
+	sum := sha256.Sum256([]byte(clean))
+	leaf := filepath.Base(filepath.FromSlash(clean))
+	var b strings.Builder
+	for _, r := range leaf {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '-', r == '_', r == '.':
+			b.WriteRune(r)
+		default:
+			b.WriteByte('_')
+		}
+		if b.Len() >= 40 {
+			break
+		}
+	}
+	name := strings.Trim(b.String(), ".")
+	if name == "" {
+		name = "ws"
+	}
+	return name + "-" + hex.EncodeToString(sum[:6])
+}
+
+// cleanDir is a workspace path as runs are keyed by: cleaned, forward slashes.
+func cleanDir(dir string) string {
+	if dir == "" {
+		return ""
+	}
+	return filepath.ToSlash(filepath.Clean(dir))
+}
+
+func (j *Journal) wsDir(key string) string { return filepath.Join(j.root, workspacesDir, key) }
+
+func (j *Journal) runDir(key string, n int64) string {
+	return filepath.Join(j.wsDir(key), runsDir, strconv.FormatInt(n, 10))
+}
+
+// workspace returns the state for dir, creating its directory when create is set.
+func (j *Journal) workspace(dir string, create bool) (*wsState, error) {
+	dir = cleanDir(dir)
+	key := WorkspaceKey(dir)
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if ws, ok := j.workspaces[key]; ok {
+		return ws, nil
+	}
+	if !create {
+		return nil, nil
+	}
+	if err := os.MkdirAll(filepath.Join(j.wsDir(key), runsDir), 0o700); err != nil {
+		return nil, err
+	}
+	b, _ := json.Marshal(struct {
+		Dir string `json:"dir"`
+	}{dir})
+	if err := cas.WriteFileAtomic(filepath.Join(j.wsDir(key), workspaceFile), append(b, '\n'), 0o600); err != nil {
+		return nil, err
+	}
+	ws := &wsState{key: key, dir: dir, runs: map[int64]*Summary{}}
+	j.workspaces[key] = ws
+	return ws, nil
+}
+
+// load reads every workspace's run heads and recovers running records left by a dead daemon.
+func (j *Journal) load() error {
+	entries, err := os.ReadDir(filepath.Join(j.root, workspacesDir))
+	if err != nil {
+		return fmt.Errorf("journal: %w", err)
+	}
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		key := e.Name()
+		var id struct {
+			Dir string `json:"dir"`
+		}
+		if b, err := os.ReadFile(filepath.Join(j.wsDir(key), workspaceFile)); err != nil || json.Unmarshal(b, &id) != nil || id.Dir == "" {
+			continue
+		}
+		ws := &wsState{key: key, dir: id.Dir, runs: map[int64]*Summary{}}
+		j.workspaces[key] = ws
+		runs, _ := os.ReadDir(filepath.Join(j.wsDir(key), runsDir))
+		for _, r := range runs {
+			n, err := strconv.ParseInt(r.Name(), 10, 64)
+			if err != nil || n <= 0 || !r.IsDir() {
+				continue
+			}
+			s, err := j.readSummary(key, n)
+			if err != nil {
+				continue // a directory reserved and never written: nothing to show
+			}
+			if s.State == StateRunning {
+				if rs := j.settleForeign(ws, n); rs != nil {
+					s = rs
+				}
+			}
+			ws.runs[n] = s
+		}
+	}
+	return nil
+}
+
+// ownerAlive reports whether the daemon named by a running record's owner still records it.
+// This journal's own runs count as alive: Begin writes the record before it registers the
+// recorder, and Close settles it.
+func (j *Journal) ownerAlive(o *Owner) bool {
+	switch {
+	case o == nil:
+		return false
+	case o.Instance == j.instance.Instance:
+		return true
+	case j.opts.OwnerAlive == nil:
+		return false
+	}
+	return j.opts.OwnerAlive(*o)
+}
+
+// isLive reports whether one of this journal's recorders holds run n of ws.
+func (j *Journal) isLive(ws *wsState, n int64) bool {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	for r := range j.live {
+		if r.ws == ws && r.rec.BuildNumber == n {
+			return true
+		}
+	}
+	return false
+}
+
+// settleForeign re-reads run n of ws, which another daemon left running: the run as it is now
+// (another daemon may have finished it since), or recovered as incomplete when its daemon is
+// gone. Nil when the run cannot be read.
+func (j *Journal) settleForeign(ws *wsState, n int64) *Summary {
+	s, err := j.readSummary(ws.key, n)
+	if err != nil || s.State != StateRunning {
+		return s
+	}
+	rec, err := j.readRecord(ws.key, n)
+	if err != nil || j.ownerAlive(rec.Owner) {
+		return s
+	}
+	unlock := j.lock(ws)
+	defer unlock()
+	// Another successor may have recovered it while this one waited for the lock.
+	if rec, err = j.readRecord(ws.key, n); err != nil || rec.State != StateRunning {
+		if s2, err := j.readSummary(ws.key, n); err == nil {
+			return s2
+		}
+		return s
+	}
+	if rs, err := j.recover(ws, rec); err == nil {
+		return rs
+	}
+	return s
+}
+
+// refreshForeign re-reads every run this journal shows as running but does not record: the
+// runs of a predecessor still draining when this daemon started, which it may have finished,
+// or died leaving, since.
+func (j *Journal) refreshForeign() {
+	type ref struct {
+		ws *wsState
+		n  int64
+	}
+	var refs []ref
+	j.mu.Lock()
+	mine := map[*wsState]map[int64]bool{}
+	for r := range j.live {
+		if mine[r.ws] == nil {
+			mine[r.ws] = map[int64]bool{}
+		}
+		mine[r.ws][r.rec.BuildNumber] = true
+	}
+	for _, ws := range j.workspaces {
+		for n, s := range ws.runs {
+			if s.State == StateRunning && !mine[ws][n] {
+				refs = append(refs, ref{ws, n})
+			}
+		}
+	}
+	j.mu.Unlock()
+	for _, r := range refs {
+		if s := j.settleForeign(r.ws, r.n); s != nil && s.State != StateRunning {
+			j.mu.Lock()
+			if cur, ok := r.ws.runs[r.n]; ok && cur.State == StateRunning {
+				r.ws.runs[r.n] = s
+			}
+			j.mu.Unlock()
+		}
+	}
+}
+
+func (j *Journal) fill(key string, s *Summary) {
+	dir := j.runDir(key, s.BuildNumber)
+	s.RunDir = dir
+	s.DetailsPath = filepath.Join(dir, DetailsFile)
+	s.ResultsPath = filepath.Join(dir, ResultsFile)
+}
+
+func (j *Journal) readSummary(key string, n int64) (*Summary, error) {
+	var s Summary
+	b, err := os.ReadFile(filepath.Join(j.runDir(key, n), SummaryFile))
+	if err == nil {
+		err = json.Unmarshal(b, &s)
+	}
+	if err != nil {
+		rec, rerr := j.readRecord(key, n)
+		if rerr != nil {
+			return nil, rerr
+		}
+		s = rec.summary()
+	}
+	s.BuildNumber = n
+	j.fill(key, &s)
+	return &s, nil
+}
+
+func (j *Journal) readRecord(key string, n int64) (*Record, error) {
+	b, err := os.ReadFile(filepath.Join(j.runDir(key, n), RecordFile))
+	if err != nil {
+		return nil, err
+	}
+	var r Record
+	if err := json.Unmarshal(b, &r); err != nil {
+		return nil, fmt.Errorf("journal: %s: %w", filepath.Join(key, strconv.FormatInt(n, 10)), err)
+	}
+	r.BuildNumber = n
+	return &r, nil
+}
+
+// writeRecord commits a record and its summary. The record is the commit point: it is written
+// last, so a reader that sees it finished sees every other file of the run.
+func (j *Journal) writeRecord(key string, rec *Record) error {
+	dir := j.runDir(key, rec.BuildNumber)
+	s := rec.summary()
+	sb, err := json.Marshal(&s)
+	if err != nil {
+		return err
+	}
+	rb, err := json.Marshal(rec)
+	if err != nil {
+		return err
+	}
+	if err := cas.WriteFileAtomic(filepath.Join(dir, SummaryFile), append(sb, '\n'), 0o600); err != nil {
+		return err
+	}
+	// The commit point: a settled record is synced (after the daemon has answered the client);
+	// a running one is not, since a torn one fails to parse and recovery starts from nothing.
+	if rec.State == StateRunning {
+		return cas.WriteFileAtomic(filepath.Join(dir, RecordFile), append(rb, '\n'), 0o600)
+	}
+	return cas.WriteFileDurable(filepath.Join(dir, RecordFile), append(rb, '\n'), 0o600)
+}
+
+func (j *Journal) setSummary(ws *wsState, rec *Record) {
+	s := rec.summary()
+	j.fill(ws.key, &s)
+	j.mu.Lock()
+	ws.runs[rec.BuildNumber] = &s
+	j.mu.Unlock()
+}
+
+// recover rebuilds a running record whose daemon is gone from its details transcript, renders
+// its results file and marks it incomplete. The caller holds the workspace lock.
+func (j *Journal) recover(ws *wsState, stub *Record) (*Summary, error) {
+	dir := j.runDir(ws.key, stub.BuildNumber)
+	rec := &Record{
+		Workspace: stub.Workspace, Dir: stub.Dir, BuildNumber: stub.BuildNumber, Job: stub.Job,
+		Origin: stub.Origin, Verb: stub.Verb, Trigger: stub.Trigger, Session: stub.Session,
+		Client: stub.Client, Version: stub.Version, Commit: stub.Commit, Shape: stub.Shape,
+		BegunAt: stub.BegunAt, Request: stub.Request, Args: stub.Args, State: StateRunning,
+	}
+	acc := newAccumulator(rec)
+	last := rec.BegunAt
+	if f, err := osfile.Open(filepath.Join(dir, DetailsFile)); err == nil {
+		sc := bufio.NewScanner(f)
+		sc.Buffer(make([]byte, 64<<10), 16<<20)
+		for sc.Scan() {
+			e, err := protocol.DecodeJobEvent(sc.Bytes())
+			if err != nil {
+				continue // a torn last line
+			}
+			now := rec.BegunAt
+			if rec.StartedAt > 0 {
+				now = rec.StartedAt + e.Header().T
+			}
+			last = max(last, now)
+			acc.apply(e, now)
+		}
+		f.Close()
+	}
+	if fi, err := os.Stat(filepath.Join(dir, DetailsFile)); err == nil {
+		last = max(last, fi.ModTime().UnixMilli())
+	}
+	if rec.FinishedAt == 0 {
+		rec.FinishedAt = last
+		if rec.StartedAt > 0 && last > rec.StartedAt {
+			rec.DurationMs = last - rec.StartedAt
+		}
+	}
+	finished := rec.Status != "" // job-finished reached the transcript before the crash
+	if finished {
+		acc.finish(StateFinished, "")
+	} else {
+		acc.finish(StateIncomplete, "the daemon stopped before the job finished")
+	}
+	j.finalizeFiles(ws, rec, acc.report(), "", true)
+	if err := j.writeRecord(ws.key, rec); err != nil {
+		return nil, err
+	}
+	s := rec.summary()
+	j.fill(ws.key, &s)
+	return &s, nil
+}
+
+// Begin reserves the next build number of meta's workspace, writes the run's running record and
+// opens its details transcript. The daemon calls it at submit, before the job's first event, so
+// job-started can carry the build number and details path; it then tees every event of the job
+// into the recorder's Consume.
+func (j *Journal) Begin(meta Meta) (*Recorder, error) {
+	if meta.Workspace == "" {
+		return nil, errors.New("journal: begin: no workspace")
+	}
+	ws, err := j.workspace(meta.Workspace, true)
+	if err != nil {
+		return nil, fmt.Errorf("journal: %w", err)
+	}
+	unlock := j.lock(ws)
+	n, err := j.reserve(ws)
+	unlock()
+	if err != nil {
+		return nil, fmt.Errorf("journal: %w", err)
+	}
+	owner := j.instance
+	rec := &Record{
+		Workspace: cleanDir(meta.Workspace), Dir: meta.Dir, BuildNumber: n, Origin: meta.Origin,
+		Verb: meta.Verb, Trigger: meta.Trigger, Session: meta.Session, Client: meta.Client,
+		Version: meta.Version, Commit: meta.Commit, Shape: meta.Shape, State: StateRunning,
+		BegunAt: j.nowMs(), Request: meta.Request, Args: meta.Args, Owner: &owner,
+	}
+	if rec.Dir == "" {
+		rec.Dir = rec.Workspace
+	}
+	if rec.Shape == "" {
+		rec.Shape = shapeOf(meta.Request)
+	}
+	dir := j.runDir(ws.key, n)
+	details, err := osfile.OpenFile(filepath.Join(dir, DetailsFile), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return nil, fmt.Errorf("journal: %w", err)
+	}
+	if err := j.writeRecord(ws.key, rec); err != nil {
+		details.Close()
+		return nil, fmt.Errorf("journal: %w", err)
+	}
+	j.setSummary(ws, rec)
+	latest := meta.LatestResults
+	switch latest {
+	case "":
+		latest = filepath.Join(filepath.FromSlash(rec.Workspace), "target", ResultsFile)
+	case "-":
+		latest = ""
+	}
+	r := &Recorder{j: j, ws: ws, rec: rec, acc: newAccumulator(rec), dir: dir, details: details, latest: latest}
+	j.mu.Lock()
+	j.live[r] = struct{}{}
+	j.mu.Unlock()
+	return r, nil
+}
+
+// reserve allocates the workspace's next build number by creating its run directory: Mkdir is
+// exclusive, so a number is never handed out twice, and the seq file keeps numbers rising after
+// retention deleted the newest directories' predecessors.
+func (j *Journal) reserve(ws *wsState) (int64, error) {
+	runs := filepath.Join(j.wsDir(ws.key), runsDir)
+	var n int64
+	if b, err := os.ReadFile(filepath.Join(j.wsDir(ws.key), seqFile)); err == nil {
+		n, _ = strconv.ParseInt(strings.TrimSpace(string(b)), 10, 64)
+	}
+	if entries, err := os.ReadDir(runs); err == nil {
+		for _, e := range entries {
+			if v, err := strconv.ParseInt(e.Name(), 10, 64); err == nil && v > n {
+				n = v
+			}
+		}
+	}
+	for {
+		n++
+		err := os.Mkdir(filepath.Join(runs, strconv.FormatInt(n, 10)), 0o700)
+		if err == nil {
+			break
+		}
+		if !errors.Is(err, fs.ErrExist) {
+			return 0, err
+		}
+	}
+	return n, cas.WriteFileAtomic(filepath.Join(j.wsDir(ws.key), seqFile), []byte(strconv.FormatInt(n, 10)+"\n"), 0o600)
+}
+
+// Prune applies retention to every workspace: runs past the count, then runs past the age, never
+// one still being recorded.
+func (j *Journal) Prune() (removed int, err error) {
+	j.mu.Lock()
+	all := make([]*wsState, 0, len(j.workspaces))
+	for _, ws := range j.workspaces {
+		all = append(all, ws)
+	}
+	j.mu.Unlock()
+	for _, ws := range all {
+		n, perr := j.pruneWorkspace(ws)
+		removed += n
+		if err == nil {
+			err = perr
+		}
+	}
+	return removed, err
+}
+
+func (j *Journal) pruneWorkspace(ws *wsState) (int, error) {
+	now := j.nowMs()
+	j.mu.Lock()
+	live := map[int64]bool{}
+	for r := range j.live {
+		if r.ws == ws {
+			live[r.rec.BuildNumber] = true
+		}
+	}
+	var done []*Summary
+	for n, s := range ws.runs {
+		if !live[n] && s.State != StateRunning {
+			done = append(done, s)
+		}
+	}
+	j.mu.Unlock()
+	// Newest first.
+	sort.Slice(done, func(a, b int) bool { return done[a].BuildNumber > done[b].BuildNumber })
+	victims := map[int64]bool{}
+	for _, s := range done {
+		at := s.FinishedAt
+		if at == 0 {
+			at = s.BegunAt
+		}
+		if now-at > j.opts.MaxAge.Milliseconds() {
+			victims[s.BuildNumber] = true
+		}
+	}
+	keep := 0
+	for _, s := range done {
+		if !victims[s.BuildNumber] {
+			keep++
+		}
+	}
+	// Over the count: no-op runs go first, oldest first; then the oldest of the rest.
+	for _, noopFirst := range []bool{true, false} {
+		for i := len(done) - 1; i >= 0 && keep > j.opts.MaxRuns; i-- {
+			s := done[i]
+			if victims[s.BuildNumber] || (noopFirst && s.Noop == "") {
+				continue
+			}
+			victims[s.BuildNumber] = true
+			keep--
+		}
+	}
+	var firstErr error
+	removed := 0
+	for n := range victims {
+		if err := os.RemoveAll(j.runDir(ws.key, n)); err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		removed++
+		j.mu.Lock()
+		delete(ws.runs, n)
+		j.mu.Unlock()
+	}
+	return removed, firstErr
+}
+
+// shapeOf fingerprints what shaped a request's work, for the step history: two runs of one shape
+// do comparable work per step. Members are left out: the history is keyed by member already.
+func shapeOf(req *protocol.BuildRequest) string {
+	if req == nil {
+		return "default"
+	}
+	var parts []string
+	if req.Profile != "" {
+		parts = append(parts, "profile="+req.Profile)
+	}
+	if req.Force {
+		parts = append(parts, "forced")
+	}
+	if req.SkipTests {
+		parts = append(parts, "no-tests")
+	}
+	if req.TestOnly {
+		parts = append(parts, "test-only")
+	}
+	if t := req.Tests; t != nil {
+		if len(t.Containers)+len(t.Cases)+len(t.IncludeTags)+len(t.ExcludeTags) > 0 {
+			parts = append(parts, "filtered")
+		}
+		if t.AllSuites {
+			parts = append(parts, "suites=all")
+		} else if len(t.Suites) > 0 {
+			s := append([]string(nil), t.Suites...)
+			sort.Strings(s)
+			parts = append(parts, "suites="+strings.Join(s, ","))
+		}
+		if t.Coverage {
+			parts = append(parts, "coverage")
+		}
+	}
+	if len(parts) == 0 {
+		return "default"
+	}
+	return strings.Join(parts, " ")
+}

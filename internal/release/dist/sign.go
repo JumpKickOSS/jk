@@ -1,0 +1,187 @@
+package dist
+
+import (
+	"context"
+	"crypto/ed25519"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"jumpkick.build/jk/internal/release"
+)
+
+// ParsePrivateKey reads a release signing key: base64 of the 32-byte ed25519 seed or of the
+// 64-byte private key (seed then public key), surrounding space ignored.
+func ParsePrivateKey(s string) (ed25519.PrivateKey, error) {
+	b, err := base64.StdEncoding.DecodeString(strings.TrimSpace(s))
+	if err != nil {
+		return nil, errors.New("the signing key is not base64")
+	}
+	switch len(b) {
+	case ed25519.SeedSize:
+		return ed25519.NewKeyFromSeed(b), nil
+	case ed25519.PrivateKeySize:
+		k := ed25519.PrivateKey(b)
+		if !k.Public().(ed25519.PublicKey).Equal(ed25519.NewKeyFromSeed(b[:32]).Public()) {
+			return nil, errors.New("the signing key's public half does not match its seed")
+		}
+		return k, nil
+	}
+	return nil, fmt.Errorf("the signing key is %d bytes; want a 32-byte seed or a 64-byte key", len(b))
+}
+
+// PublicKey is the base64 public key clients trust for priv.
+func PublicKey(priv ed25519.PrivateKey) string {
+	return base64.StdEncoding.EncodeToString(priv.Public().(ed25519.PublicKey))
+}
+
+// Sign signs version's SHA256SUMS in site (SHA256SUMS.sig) and, when latest is set, writes
+// latest/LATEST naming version, issued now, and its signature. A version whose SHA256SUMS
+// already has a signature that verifies under priv is left as it is (signing is idempotent).
+func Sign(site, version string, priv ed25519.PrivateKey, latest bool, now time.Time) error {
+	vdir := filepath.Join(site, version)
+	sums, err := os.ReadFile(filepath.Join(vdir, "SHA256SUMS"))
+	if err != nil {
+		return err
+	}
+	if _, err := release.ParseSums(sums); err != nil {
+		return err
+	}
+	keys := release.Keys{priv.Public().(ed25519.PublicKey)}
+	if old, err := os.ReadFile(filepath.Join(vdir, "SHA256SUMS.sig")); err != nil || keys.Verify(sums, old) != nil {
+		if err := os.WriteFile(filepath.Join(vdir, "SHA256SUMS.sig"), release.Sign(priv, sums), 0o644); err != nil {
+			return err
+		}
+	}
+	if !latest {
+		return nil
+	}
+	ldir := filepath.Join(site, "latest")
+	if err := os.MkdirAll(ldir, 0o755); err != nil {
+		return err
+	}
+	l := []byte(fmt.Sprintf("version %s\nissued %d\n", version, now.Unix()))
+	if _, err := release.ParseLatest(l); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(ldir, "LATEST"), l, 0o644); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(ldir, "LATEST.sig"), release.Sign(priv, l), 0o644)
+}
+
+// Fetcher reads one file of a release site by its path under the base.
+type Fetcher func(ctx context.Context, rel string) ([]byte, error)
+
+// SiteFetcher reads base, an http(s) URL or a directory.
+func SiteFetcher(base string, client *http.Client) Fetcher {
+	base = strings.TrimRight(base, "/")
+	if !strings.HasPrefix(base, "http://") && !strings.HasPrefix(base, "https://") {
+		return func(_ context.Context, rel string) ([]byte, error) {
+			return os.ReadFile(filepath.Join(base, filepath.FromSlash(rel)))
+		}
+	}
+	if client == nil {
+		client = &http.Client{Timeout: 10 * time.Minute}
+	}
+	return func(ctx context.Context, rel string) ([]byte, error) {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/"+rel, nil)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			return nil, err
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			return nil, fmt.Errorf("%s: %s", rel, resp.Status)
+		}
+		return io.ReadAll(io.LimitReader(resp.Body, 2<<30))
+	}
+}
+
+// Checked is what Verify found good.
+type Checked struct {
+	Version  string
+	Latest   bool // the version was LATEST's
+	Archives []string
+}
+
+// Verify checks a published release the way every client does, and more: LATEST's signature
+// (when version is ""), SHA256SUMS's signature, every archive it lists against its digest, and
+// that every platform of platforms has an archive. Any failure is an error naming it.
+func Verify(ctx context.Context, get Fetcher, version string, keys release.Keys, platforms [][2]string) (Checked, error) {
+	var c Checked
+	if len(keys) == 0 {
+		return c, errors.New("no release key to verify against")
+	}
+	if version == "" {
+		l, err := get(ctx, "latest/LATEST")
+		if err != nil {
+			return c, err
+		}
+		sig, err := get(ctx, "latest/LATEST.sig")
+		if err != nil {
+			return c, err
+		}
+		if err := keys.Verify(l, sig); err != nil {
+			return c, fmt.Errorf("latest/LATEST: %w", err)
+		}
+		pl, err := release.ParseLatest(l)
+		if err != nil {
+			return c, err
+		}
+		if pl.Issued.After(time.Now().Add(time.Hour)) {
+			return c, fmt.Errorf("latest/LATEST is issued in the future (%s)", pl.Issued.UTC().Format(time.RFC3339))
+		}
+		version, c.Latest = pl.Version, true
+	}
+	c.Version = version
+	sums, err := get(ctx, version+"/SHA256SUMS")
+	if err != nil {
+		return c, err
+	}
+	sig, err := get(ctx, version+"/SHA256SUMS.sig")
+	if err != nil {
+		return c, err
+	}
+	if err := keys.Verify(sums, sig); err != nil {
+		return c, fmt.Errorf("%s/SHA256SUMS: %w", version, err)
+	}
+	table, err := release.ParseSums(sums)
+	if err != nil {
+		return c, err
+	}
+	for _, p := range platforms {
+		if _, ok := table[release.ArchiveName(version, p[0], p[1])]; !ok {
+			return c, fmt.Errorf("%s/SHA256SUMS has no archive for %s/%s", version, p[0], p[1])
+		}
+	}
+	var names []string
+	for n := range table {
+		names = append(names, n)
+	}
+	slices.Sort(names)
+	for _, n := range names {
+		b, err := get(ctx, version+"/"+n)
+		if err != nil {
+			return c, err
+		}
+		h := sha256.Sum256(b)
+		if got := hex.EncodeToString(h[:]); got != table[n] {
+			return c, fmt.Errorf("%s/%s: sha256 %s, SHA256SUMS says %s", version, n, got, table[n])
+		}
+		c.Archives = append(c.Archives, n)
+	}
+	return c, nil
+}

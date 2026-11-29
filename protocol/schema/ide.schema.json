@@ -1,0 +1,192 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://jumpkick.build/protocol/ide.schema.json",
+  "title": "ide/model and deps/sync: IDE models and the dependency sync (client → jkd → pack)",
+  "$defs": {
+    "IdeModelParams": {
+      "description": "ide/model (client → jkd with dir; jkd → pack with root, members, lock, files and toolchains).",
+      "type": "object",
+      "properties": {
+        "dir": {
+          "type": "string",
+          "description": "Where the client stands (client → jkd)."
+        },
+        "write": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "sources": {
+          "type": "boolean",
+          "description": "Each library's sources too."
+        },
+        "offline": {
+          "type": "boolean"
+        },
+        "configDir": {
+          "type": "string",
+          "description": "Where a pack registers IDE-wide settings (tests)."
+        },
+        "root": {
+          "type": "string",
+          "description": "The workspace root (jkd → pack)."
+        },
+        "members": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "lock": {
+          "description": "The pack's lock section (jkd → pack)."
+        },
+        "files": {
+          "type": "object",
+          "description": "Package file digest → where jkd laid it down (jkd → pack).",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "toolchains": {
+          "type": "array",
+          "items": {
+            "$ref": "pack-plan.schema.json#/$defs/BoundToolchain"
+          }
+        },
+        "bsp": {
+          "type": "boolean",
+          "description": "The Build Server Protocol answers too."
+        },
+        "name": {
+          "type": "string",
+          "description": "The workspace root manifest's name (jkd → pack)."
+        },
+        "dryRun": {
+          "type": "boolean",
+          "description": "Write nothing; list the files Write would write."
+        },
+        "view": {
+          "type": "string",
+          "description": "Another shape of the model, in the pack's words."
+        }
+      },
+      "additionalProperties": false
+    },
+    "IdeModelResult": {
+      "type": "object",
+      "properties": {
+        "models": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/IdeModel"
+          }
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/Diagnostic"
+          }
+        },
+        "sync": {
+          "$ref": "#/$defs/SyncCounts"
+        }
+      },
+      "additionalProperties": false
+    },
+    "IdeModel": {
+      "type": "object",
+      "properties": {
+        "pack": {
+          "type": "string"
+        },
+        "format": {
+          "type": "string",
+          "description": "The model's shape, the pack's word."
+        },
+        "model": {
+          "description": "The pack's document."
+        },
+        "wrote": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "bsp": {
+          "type": "object",
+          "description": "The pack's BSP answers: initialize, buildTargets, languages, items, modules, sourceRoots."
+        }
+      },
+      "required": [
+        "model"
+      ],
+      "additionalProperties": false
+    },
+    "SyncParams": {
+      "description": "deps/sync.",
+      "type": "object",
+      "properties": {
+        "dir": {
+          "type": "string"
+        },
+        "sources": {
+          "type": "boolean"
+        },
+        "offline": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "SyncResult": {
+      "type": "object",
+      "properties": {
+        "counts": {
+          "$ref": "#/$defs/SyncCounts"
+        },
+        "lockWritten": {
+          "type": "boolean"
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/Diagnostic"
+          }
+        }
+      },
+      "required": [
+        "counts"
+      ],
+      "additionalProperties": false
+    },
+    "SyncCounts": {
+      "type": "object",
+      "properties": {
+        "fetched": {
+          "type": "integer"
+        },
+        "upToDate": {
+          "type": "integer"
+        },
+        "missing": {
+          "type": "integer"
+        },
+        "bytes": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "fetched",
+        "upToDate"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

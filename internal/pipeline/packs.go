@@ -1,0 +1,408 @@
+package pipeline
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha1"
+	"crypto/sha256"
+	"crypto/sha512"
+	"encoding/base64"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"hash"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+
+	"jumpkick.build/jk/internal/cas"
+	"jumpkick.build/jk/internal/creds"
+	"jumpkick.build/jk/internal/pack"
+	"jumpkick.build/jk/internal/toolchain"
+	"jumpkick.build/jk/protocol"
+)
+
+// PacksEnv lists extra pack directories (a path list), searched before <home>/packs: how a
+// development tree's packs/ reaches a jkd that a client spawned.
+const PacksEnv = "JK_PACKS"
+
+// PackDirs is where a pipeline looks for out-of-process packs: the directories of JK_PACKS (a
+// path list, from getenv) first, then <home>/packs. A pack found twice is taken from the first.
+func PackDirs(home string, getenv func(string) string) []string {
+	var out []string
+	for _, d := range filepath.SplitList(getenv(PacksEnv)) {
+		if d != "" {
+			out = append(out, filepath.Clean(d)) // C:/x/packs and C:\x\packs are one directory
+		}
+	}
+	return append(out, filepath.Join(home, "packs"))
+}
+
+// loadPacks reads <dir>/<pack>/pack.json under each of the configured directories. A pack's
+// describe file (written by the pack's build from its host) supplies its claims and toolchain
+// kinds before any host runs; a pack without one is still registered, but claims no member until
+// it is rebuilt with one. A pack found in two directories is taken from the first (a development
+// tree's JK_PACKS over the installed ones); one with the id of a pack hosted in jkd is an error:
+// jkd would otherwise build with a pack the user did not mean.
+func (p *Pipeline) loadPacks() error {
+	seen := map[string]bool{}
+	builtin := map[string]bool{}
+	for _, ip := range p.cfg.InProcess {
+		builtin[ip.Descriptor.Pack] = true
+	}
+	for _, dir := range p.cfg.Packs {
+		ds, err := pack.LoadDir(dir)
+		if err != nil {
+			p.log.Warn("pack descriptors", "dir", dir, "err", err)
+		}
+		for _, d := range ds {
+			if builtin[d.Pack] {
+				return fmt.Errorf("the pack in %s is named %q, as the pack built into jkd is; rename it or remove it from %s", d.Dir, d.Pack, dir)
+			}
+			if seen[d.Pack] {
+				p.log.Info("pack shadowed by an earlier directory", "pack", d.Pack, "dir", d.Dir)
+				continue
+			}
+			seen[d.Pack] = true
+			p.disk = append(p.disk, d)
+			if d.Static == nil {
+				p.log.Warn("pack has no describe file: it claims no member", "pack", d.Pack, "dir", d.Dir)
+				continue
+			}
+			p.descs = append(p.descs, *d.Static)
+			p.log.Info("pack loaded", "pack", d.Pack, "dir", d.Dir, "version", d.Static.Version)
+		}
+	}
+	return nil
+}
+
+// resolver is the pack managers' ToolchainResolver: the pipeline's bindings and discovery, and the
+// installs pack hosts start on (HostToolchainResolver).
+type resolver struct{ p *Pipeline }
+
+func (r resolver) Resolve(ctx context.Context, token string) (string, error) {
+	return r.p.resolveToolchain(ctx, token)
+}
+
+// Identify names the install at home (its token), from the toolchain service's inspection of it
+// (cached by the home's stamps).
+func (r resolver) Identify(ctx context.Context, kind, home string) (string, error) {
+	inst, err := r.p.tools.Inspect(ctx, kind, home)
+	if err != nil {
+		return "", err
+	}
+	return inst.Token(), nil
+}
+
+// Activation is what an install of kind at home contributes to a process environment: the kind's
+// descriptor's activate (PATH entries below the home, variables), so an action's processes run on
+// the toolchains it names rather than whatever is first on jkd's PATH.
+func (r resolver) Activation(_ context.Context, kind, home string) (protocol.EnvActivation, error) {
+	e := r.p.tools.Activation(toolchain.Installed{Kind: kind, Home: home})
+	return protocol.EnvActivation{Path: e.PathPrepend, Set: e.Set, Unset: e.Unset}, nil
+}
+
+// ResolveHost picks the install a pack host runs on: the best install of kind on this machine or
+// in jk's store that satisfies request, chosen by the toolchain service from the kind's descriptor
+// (the pack's describe file). It never downloads: the catalog of a kind may be served by the very
+// host that needs it.
+func (r resolver) ResolveHost(ctx context.Context, kind, request string) (string, error) {
+	p := r.p
+	if _, ok := p.tools.Descriptor(kind); !ok {
+		return p.resolveToolchain(ctx, kind)
+	}
+	key := "host\x00" + kind + "\x00" + request
+	p.mu.Lock()
+	home, ok := p.homes[key]
+	p.mu.Unlock()
+	if ok && dirExists(home) {
+		return home, nil
+	}
+	sel, err := p.tools.Select(ctx, toolchain.Request{Kind: kind, Requirement: request, Offline: true})
+	if err != nil || sel.Installed == nil {
+		want := kind
+		if request != "" {
+			want += " " + request
+		}
+		if err == nil {
+			err = errors.New("nothing installed")
+		}
+		return "", fmt.Errorf("no %s is installed to run the pack host on (%v); install one, or point the kind's discovery at it", want, err)
+	}
+	p.mu.Lock()
+	p.homes[key] = sel.Installed.Home
+	p.mu.Unlock()
+	return sel.Installed.Home, nil
+}
+
+// packageFetcher lays resolved package files down for actions: from the CAS when it holds the
+// file, else fetched (a file: URL read, an https URL downloaded with the toolchain service's
+// retries and, when the file names a realm or its origin has a login, a credential from jkd's
+// store) into the CAS and materialised under <home>/cache/packages/<sha256>/<name>, a path that
+// keeps the file's name. A digest of another algorithm (sha512, sha1, an npm integrity string) is
+// verified on the download; the file's sha256 is then remembered under
+// <home>/cache/packages/.digests, so the next build finds it in the CAS without a fetch.
+type packageFetcher struct {
+	p       *Pipeline
+	offline bool
+	creds   creds.Store
+	asker   *credsAsker // the pack's lookup after the store misses (nil: the store alone)
+	locks   sync.Map    // digest -> *sync.Mutex
+}
+
+func (f *packageFetcher) Fetch(ctx context.Context, pkg protocol.ResolvedPackage, file protocol.PackageFile) (string, error) {
+	want, err := parseFileDigest(file.Digest)
+	if err != nil {
+		return "", fmt.Errorf("%s: file %s: %w", pkg.Package, file.Name, err)
+	}
+	name := filepath.Base(filepath.FromSlash(file.Name))
+	if name == "." || name == string(filepath.Separator) || name == "" {
+		name = "file"
+	}
+	mu, _ := f.locks.LoadOrStore(want.key(), &sync.Mutex{})
+	mu.(*sync.Mutex).Lock()
+	defer mu.(*sync.Mutex).Unlock()
+	store := f.p.store
+	d, known := want.sha256, want.alg == "sha256"
+	if !known {
+		d, known = f.indexed(want)
+	}
+	if known {
+		dst := f.dst(d, name)
+		if fi, err := os.Stat(dst); err == nil && fi.Mode().IsRegular() {
+			// Hashed once per daemon run: a file a crash tore keeps its name, and the pack reads it
+			// unhashed. A file that does not match is laid down again.
+			if f.p.packageChecked(dst) {
+				return dst, nil
+			}
+			if got, _, err := cas.SumFile(dst); err == nil && got == d {
+				f.p.packageUsed(dst)
+				return dst, nil
+			}
+			_ = os.Chmod(dst, 0o600)
+			if err := os.Remove(dst); err != nil {
+				return "", fmt.Errorf("%s: %s: torn and not removable: %w", pkg.Package, file.Name, err)
+			}
+		}
+	}
+	if !known || !store.Has(d) {
+		got, err := f.fetch(ctx, pkg, file, want)
+		if err != nil {
+			return "", err
+		}
+		d = got
+	}
+	dst := f.dst(d, name)
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return "", err
+	}
+	opts := cas.MaterializeOptions{Mode: cas.CloneLinkOrCopy, Verify: true}
+	_, err = store.Materialize(d, dst, opts)
+	if errors.Is(err, cas.ErrCorrupt) {
+		// The stored blob itself was torn: fetch it once more.
+		_ = store.Delete(d)
+		if d, err = f.fetch(ctx, pkg, file, want); err == nil {
+			_, err = store.Materialize(d, dst, opts)
+		}
+	}
+	if err != nil {
+		return "", fmt.Errorf("%s: %s: %w", pkg.Package, file.Name, err)
+	}
+	f.p.packageUsed(dst)
+	return dst, nil
+}
+
+func (f *packageFetcher) dst(d cas.Digest, name string) string {
+	h := d.String()
+	return filepath.Join(f.p.cfg.Home, "cache", "packages", h[:2], h, name)
+}
+
+// fileDigest is a package file's declared digest: its algorithm and raw bytes, and for sha256
+// the CAS digest itself.
+type fileDigest struct {
+	alg    string // sha1, sha256, sha384, sha512
+	sum    []byte
+	sha256 cas.Digest
+}
+
+func (d fileDigest) key() string { return d.alg + "-" + hex.EncodeToString(d.sum) }
+
+func (d fileDigest) hash() hash.Hash {
+	switch d.alg {
+	case "sha1":
+		return sha1.New()
+	case "sha384":
+		return sha512.New384()
+	case "sha512":
+		return sha512.New()
+	}
+	return sha256.New()
+}
+
+// parseFileDigest reads "<alg>:<hex>" (sha256, sha384, sha512, sha1) or a Subresource Integrity
+// string "<alg>-<base64>" (npm's integrity; the first of several space-separated ones).
+func parseFileDigest(s string) (fileDigest, error) {
+	sizes := map[string]int{"sha1": 20, "sha256": 32, "sha384": 48, "sha512": 64}
+	var d fileDigest
+	if alg, h, ok := strings.Cut(s, ":"); ok {
+		b, err := hex.DecodeString(h)
+		if err != nil || sizes[alg] == 0 || len(b) != sizes[alg] || strings.ToLower(h) != h {
+			return d, fmt.Errorf("digest %q is not <sha1|sha256|sha384|sha512>:<lower-case hex>", s)
+		}
+		d.alg, d.sum = alg, b
+	} else {
+		first, _, _ := strings.Cut(strings.TrimSpace(s), " ")
+		alg, b64, ok := strings.Cut(first, "-")
+		b, err := base64.StdEncoding.DecodeString(b64)
+		if !ok || err != nil || sizes[alg] == 0 || len(b) != sizes[alg] {
+			return d, fmt.Errorf("digest %q is neither <alg>:<hex> nor an integrity string <alg>-<base64>", s)
+		}
+		d.alg, d.sum = alg, b
+	}
+	if d.alg == "sha256" {
+		var err error
+		if d.sha256, err = cas.ParseDigest(hex.EncodeToString(d.sum)); err != nil {
+			return d, err
+		}
+	}
+	return d, nil
+}
+
+// indexed is the sha256 a file of another digest was found to have, when the CAS still holds it.
+func (f *packageFetcher) indexed(want fileDigest) (cas.Digest, bool) {
+	b, err := os.ReadFile(filepath.Join(f.p.cfg.Home, "cache", "packages", ".digests", want.key()))
+	if err != nil {
+		return cas.Digest{}, false
+	}
+	d, err := cas.ParseDigest(strings.TrimSpace(string(b)))
+	if err != nil || !f.p.store.Has(d) {
+		return cas.Digest{}, false
+	}
+	return d, true
+}
+
+func (f *packageFetcher) index(want fileDigest, d cas.Digest) {
+	dir := filepath.Join(f.p.cfg.Home, "cache", "packages", ".digests")
+	if os.MkdirAll(dir, 0o755) == nil {
+		_ = os.WriteFile(filepath.Join(dir, want.key()), []byte(d.String()+"\n"), 0o644)
+	}
+}
+
+// fetch puts the file's bytes into the CAS, verified against its declared digest, and returns
+// their sha256.
+func (f *packageFetcher) fetch(ctx context.Context, pkg protocol.ResolvedPackage, file protocol.PackageFile, want fileDigest) (cas.Digest, error) {
+	if file.URL == "" {
+		return cas.Digest{}, fmt.Errorf("%s: file %s has no URL and is not in jk's store", pkg.Package, file.Name)
+	}
+	u, err := url.Parse(file.URL)
+	if err != nil {
+		return cas.Digest{}, fmt.Errorf("%s: file %s: %w", pkg.Package, file.Name, err)
+	}
+	switch u.Scheme {
+	case "file":
+		path := filepath.FromSlash(u.Path)
+		if runtime.GOOS == "windows" {
+			path = strings.TrimPrefix(path, `\`)
+		}
+		return f.putVerified(path, want, pkg, file)
+	case "http", "https":
+		if f.offline {
+			return cas.Digest{}, fmt.Errorf("%s: %s is not in jk's store and the build is offline", pkg.Package, file.Name)
+		}
+		// A mirror first (the digest vouches for its bytes; no login goes there), then the URL.
+		var mirrorErr error
+		for _, m := range file.Mirrors {
+			mu, err := url.Parse(m)
+			if err != nil || (mu.Scheme != "https" && mu.Scheme != "http") || mu.Host == "" {
+				continue
+			}
+			d, err := f.download(ctx, pkg, protocol.PackageFile{Name: file.Name, URL: m, Digest: file.Digest, SizeBytes: file.SizeBytes}, want)
+			if err == nil {
+				return d, nil
+			}
+			if ctx.Err() != nil {
+				return cas.Digest{}, ctx.Err()
+			}
+			mirrorErr = err
+			f.p.log.Info("package mirror did not answer; asking the registry", "package", pkg.Package, "file", file.Name, "err", err)
+		}
+		d, err := f.download(ctx, pkg, file, want)
+		if err != nil && mirrorErr != nil {
+			err = fmt.Errorf("%w (its mirror: %v)", err, mirrorErr)
+		}
+		return d, err
+	default:
+		return cas.Digest{}, fmt.Errorf("%s: file %s: unsupported URL scheme %q", pkg.Package, file.Name, u.Scheme)
+	}
+}
+
+// download fetches file.URL (http or https) under the login jkd holds for its realm or origin,
+// verified against want.
+func (f *packageFetcher) download(ctx context.Context, pkg protocol.ResolvedPackage, file protocol.PackageFile, want fileDigest) (cas.Digest, error) {
+	{
+		var header http.Header
+		cred, ok, cerr := f.creds.Lookup(file.Realm, file.URL)
+		if cerr != nil {
+			f.p.log.Warn("package credential not used", "realm", file.Realm, "err", cerr)
+		}
+		if !ok && file.Realm != "" {
+			cred, ok = f.asker.ask(ctx, file.Realm, file.URL)
+		}
+		if ok {
+			header = http.Header{"Authorization": {cred.Authorization()}}
+		}
+		partDir := filepath.Join(f.p.cfg.Home, "cache", "packages", ".part")
+		if err := os.MkdirAll(partDir, 0o755); err != nil {
+			return cas.Digest{}, err
+		}
+		part := filepath.Join(partDir, want.key())
+		defer os.Remove(part)
+		defer os.Remove(part + ".meta")
+		if _, err := f.p.tools.DownloadWith(ctx, file.URL, part, file.SizeBytes, header); err != nil {
+			switch {
+			case file.Realm != "" && !ok:
+				return cas.Digest{}, fmt.Errorf("%s: %w (realm %s: no login in %s for it; write one there, see internal/creds)", pkg.Package, err, file.Realm, f.creds.Dir)
+			case ok:
+				return cas.Digest{}, fmt.Errorf("%s: %w (sent the %s login jkd holds for it)", pkg.Package, err, cred.Scheme())
+			}
+			return cas.Digest{}, fmt.Errorf("%s: %w", pkg.Package, err)
+		}
+		return f.putVerified(part, want, pkg, file)
+	}
+}
+
+// putVerified stores the file at path, checked against want, and returns its sha256.
+func (f *packageFetcher) putVerified(path string, want fileDigest, pkg protocol.ResolvedPackage, file protocol.PackageFile) (cas.Digest, error) {
+	fh, err := os.Open(path)
+	if err != nil {
+		return cas.Digest{}, fmt.Errorf("%s: %w", pkg.Package, err)
+	}
+	defer fh.Close()
+	if want.alg == "sha256" {
+		if _, err := f.p.store.PutVerified(fh, want.sha256); err != nil {
+			var mm *cas.MismatchError
+			if errors.As(err, &mm) {
+				return cas.Digest{}, fmt.Errorf("%s: %s does not have the digest the resolution recorded (%s): %w", pkg.Package, file.URL, file.Digest, err)
+			}
+			return cas.Digest{}, fmt.Errorf("%s: %w", pkg.Package, err)
+		}
+		return want.sha256, nil
+	}
+	h := want.hash()
+	info, err := f.p.store.Put(io.TeeReader(fh, h))
+	if err != nil {
+		return cas.Digest{}, fmt.Errorf("%s: %w", pkg.Package, err)
+	}
+	if got := h.Sum(nil); !bytes.Equal(got, want.sum) {
+		// The blob is content-addressed, so it harms nothing, but nothing names it: leave it to
+		// the CAS sweep rather than delete what another file might share.
+		return cas.Digest{}, fmt.Errorf("%s: %s does not have the digest the resolution recorded (%s; got %s:%s)", pkg.Package, file.URL, file.Digest, want.alg, hex.EncodeToString(got))
+	}
+	f.index(want, info.Digest)
+	return info.Digest, nil
+}

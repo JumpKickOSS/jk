@@ -1,0 +1,146 @@
+package javapack_test
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"jumpkick.build/jk/internal/pack"
+	"jumpkick.build/jk/protocol"
+)
+
+// TestJavaSaysWhatItDoesNotBuild proves no module is built as plain Java in silence: a language
+// other than Java (by key or by sources), a generator or a framework battery leaves the module
+// unbuilt with a warning naming the table; an extra artifact or check builds the module and warns
+// that the artifact is missing.
+func TestJavaSaysWhatItDoesNotBuild(t *testing.T) {
+	d, home := setup(t)
+	cases := []struct {
+		name string
+		// key is a line added to [java]; table is a [java.<name>] table appended; file a source.
+		key, table, file string
+		built            bool
+		says             string
+		// fails: the diagnostic is an error (a language's sources no compile ran), not a warning.
+		fails bool
+		// offline: the case holds offline only (with JK_PACK_JAVA_NETWORK=1 the compiler resolves).
+		offline bool
+		// plans is an action kind of the member's the plan must hold (the artifact is built).
+		plans string
+	}{
+		// Kotlin, Scala and Groovy are compiled (branch langs; e2e TestJavaOtherLanguages*): a
+		// pin without sources compiles nothing more, as under jk. With sources the language's compile
+		// is planned (the seeded store holds the default compilers since the wave C merge; a member
+		// whose compiler cannot be had is an error, e2e TestJavaOtherLanguagesNeverFalseGreen).
+		{name: "kotlin key", key: `kotlin = "2.2.0"`, built: true},
+		{name: "kotlin sources", file: "src/main/kotlin/demo/Main.kt", built: true, plans: ":java:compile-kotlin"},
+		{name: "scala", key: `scala = "3.7.3"`, built: true},
+		{name: "groovy", key: `groovy = "5.0.2"`, built: true},
+		{name: "groovy sources", file: "src/test/groovy/demo/ThingSpec.groovy", built: true, plans: ":java:compile-test-groovy"},
+		{name: "multi-release", table: "[java.multi-release]\n17 = \"src/main/java17\"", says: "not built: multi-release"},
+		// protobuf, antlr, openapi and the other source generators run through the plugin bridge
+		// (e2e TestJavaPlugin*); a battery the bridge does not carry is still refused.
+		// Micronaut is carried by the bridge (its BOM, -parameters) since branch langs.
+		{name: "helidon", table: "[java.helidon]\nversion = \"27.0.1\"", says: "not built: the [helidon] battery"},
+		{name: "javafx", table: "[java.javafx]\nversion = \"25\"", says: "not built: the [javafx] battery"},
+		// Spring Boot's jar is carried; its AOT step reads the compiled classes, which the bridge
+		// does not run yet: built, and said.
+		{name: "spring boot aot", table: "[java.spring-boot]\nversion = \"3.5.6\"\naot = true", built: true, says: "built without [spring-boot] step spring-aot contributes classes"},
+		{name: "quarkus", table: "[java.quarkus]\nversion = \"3.26.0\"", says: "not built: the [quarkus] battery"},
+		{name: "native image", table: "[java.native]\nenabled = \"always\"\n\n[java.application]\nmain = \"com.example.Greeter\"", built: true, says: "built without native: the native image is built by `jk native` only"},
+		{name: "javadoc", key: "javadoc = true", built: true, plans: ":java:javadoc"},
+		{name: "war", table: "[java.war]\nwebapp = \"src/main/webapp\"", built: true, plans: ":java:war"},
+		{name: "oci image", table: "[java.image]\nbase = \"eclipse-temurin:25-jre\"", built: true, says: "built without image"},
+		{name: "node", key: "node = 24", built: true, says: "built without node"},
+		{name: "jlink", table: "[java.jlink]\nmodules = [\"java.base\"]", built: true, plans: ":java:jlink"},
+		{name: "plain java", built: true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if c.offline && os.Getenv("JK_PACK_JAVA_NETWORK") == "1" {
+				t.Skip("the compiler resolves with the network")
+			}
+			dir := fixture(t)
+			if c.name == "spring boot aot" && os.Getenv("JK_PACK_JAVA_NETWORK") != "1" {
+				// Boot's BOM, the JUnit it pins and its loader are not in the seed (the owner's
+				// ~/.m2 holds the loader without its POM); offline this case only passed by
+				// reaching Maven Central, which offline no longer does.
+				t.Skip("JK_PACK_JAVA_NETWORK=1: Spring Boot's BOM and loader are not seeded")
+			}
+			toml := fixtureToml
+			if c.key != "" {
+				toml = strings.Replace(toml, "group = \"com.example\"\n", "group = \"com.example\"\n"+c.key+"\n", 1)
+			}
+			if c.table != "" {
+				toml += "\n" + c.table + "\n"
+			}
+			write(t, filepath.Join(dir, "jk.toml"), toml)
+			if c.file != "" {
+				write(t, filepath.Join(dir, c.file), "package demo\n")
+			}
+			b := newBuilder(t, d, home, dir)
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			defer cancel()
+			plan, err := b.m.Plan(ctx, pack.PlanRequest{Verb: "build", Members: []pack.Member{b.member}, ResolveMode: protocol.ResolveLock})
+			var pe *pack.PlanError
+			if errors.As(err, &pe) && !c.built {
+				// A battery's table jk's model refuses outright (no plugin is installed in the
+				// pack): the read fails, naming the battery as not built.
+				for _, dg := range pe.Diagnostics {
+					if dg.Code == "java:unsupported" && strings.Contains(dg.Message, c.says) {
+						return
+					}
+				}
+				t.Fatalf("plan error %v, want a java:unsupported diagnostic with %q", pe.Diagnostics, c.says)
+			}
+			if err != nil {
+				t.Fatalf("plan: %v", err)
+			}
+			actions, planned := 0, false
+			for _, a := range plan.Actions {
+				if a.Member == "." {
+					actions++
+					planned = planned || (c.plans != "" && strings.HasSuffix(a.ID, c.plans))
+				}
+			}
+			if c.plans != "" && !planned {
+				t.Errorf("no %s action planned", c.plans)
+			}
+			if c.built != (actions > 0) {
+				var ids []string
+				for _, a := range plan.Actions {
+					ids = append(ids, a.ID)
+				}
+				t.Errorf("planned %d actions, want built=%v: %v", actions, c.built, ids)
+			}
+			var said []string
+			for _, dg := range plan.Diagnostics {
+				if dg.Code == "java:unsupported" {
+					said = append(said, dg.Message)
+					if strings.Contains(dg.Message, c.says) && c.fails != (dg.Severity == "error") {
+						t.Errorf("%q has severity %s, want error=%v", dg.Message, dg.Severity, c.fails)
+					}
+				}
+			}
+			if c.says == "" {
+				if len(said) > 0 {
+					t.Errorf("warned %q for a plain Java module", said)
+				}
+				return
+			}
+			found := false
+			for _, s := range said {
+				if strings.Contains(s, c.says) {
+					found = true
+				}
+			}
+			if !found {
+				t.Errorf("warnings %q, want one with %q", said, c.says)
+			}
+		})
+	}
+}

@@ -1,0 +1,360 @@
+// SPDX-License-Identifier: Apache-2.0
+package cc.jumpkick.pack;
+
+import cc.jumpkick.config.EnvValues;
+import cc.jumpkick.config.Session;
+import cc.jumpkick.config.SessionContext;
+import cc.jumpkick.host.Os;
+import cc.jumpkick.host.ProcessEnv;
+import cc.jumpkick.host.time.Clock;
+import cc.jumpkick.jsonl.MiniJson;
+import cc.jumpkick.run.ContextPropagator;
+import cc.jumpkick.run.JkThreads;
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicLong;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * Newline-delimited JSON-RPC 2.0 on a pair of streams, as the pack and worker contracts frame it:
+ * one object per line, no batches. Requests run on their own threads, so a {@code $/cancel} or a
+ * second request is read while the first works; writes are serialized.
+ */
+final class Rpc {
+
+    /** JSON-RPC and jk error codes (protocol/README.md, Errors). */
+    static final int METHOD_NOT_FOUND = -32601;
+
+    static final int INVALID_PARAMS = -32602;
+    static final int INTERNAL = -32603;
+    static final int CANCELLED = -32800;
+    static final int REQUEST_FAILED = -32000;
+
+    /** A request's failure as a JSON-RPC error object. */
+    static final class Failure extends RuntimeException {
+        final int code;
+        final @Nullable Object data;
+
+        Failure(int code, String message) {
+            this(code, message, null);
+        }
+
+        Failure(int code, String message, @Nullable Object data) {
+            super(message);
+            this.code = code;
+            this.data = data;
+        }
+    }
+
+    /** Serves one method. Returns the result object (a Map, never null for a request). */
+    interface Handler {
+        Object handle(Map<String, Object> params, Call call) throws Exception;
+    }
+
+    /** The context of one request: its id, notifications back, cancellation. */
+    static final class Call {
+        final Object id;
+        volatile boolean cancelled;
+        volatile @Nullable Thread thread;
+        /**
+         * False for a request whose thread a cancel must not interrupt: a compile reads jars through
+         * channels an interrupt closes, and javac's jar cache, shared by every later compile in this
+         * JVM, would keep them closed (each next compile: "bad class file … ClosedChannelException").
+         */
+        volatile boolean interruptible = true;
+
+        Call(Object id) {
+            this.id = id;
+        }
+    }
+
+    private final BufferedReader in;
+    private final OutputStream out;
+    private final PrintStream log;
+    private final Map<String, Handler> methods = new ConcurrentHashMap<>();
+    private final Map<String, Call> inflight = new ConcurrentHashMap<>();
+    private final ExecutorService pool = JkThreads.platform();
+    private volatile boolean stopping;
+
+    Rpc(InputStream in, OutputStream out, PrintStream log) {
+        this.in = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8), 1 << 16);
+        this.out = out;
+        this.log = log;
+    }
+
+    /**
+     * {@code user.home} as jkd's processes take it: {@code HOME} when it is set, and on Windows
+     * {@code USERPROFILE} (else {@code HOME}). The JVM reads the password database on Unix and the
+     * account's profile on Windows instead, so a jkd run with a private home, as every test is,
+     * would still have its host read the account's {@code ~/.m2/settings.xml} and git config.
+     * Called first in each main; the plugin forks and KSP take the result on their command line.
+     */
+    static void homeFromEnvironment() {
+        String home = homeOf(ProcessEnv::get, Os.isWindows());
+        if (home != null) System.setProperty("user.home", home);
+    }
+
+    /** The home {@link #homeFromEnvironment} sets from {@code env}, or null to keep the JVM's. */
+    static @Nullable String homeOf(java.util.function.Function<String, @Nullable String> env, boolean windows) {
+        for (String key : windows ? new String[] {"USERPROFILE", "HOME"} : new String[] {"HOME"}) {
+            String home = env.apply(key);
+            if (home != null && !home.isBlank() && Path.of(home).isAbsolute()) return home;
+        }
+        return null;
+    }
+
+    void on(String method, Handler h) {
+        methods.put(method, h);
+    }
+
+    /** After the current response is written, stop reading and return from {@link #serve}. */
+    void stopAfterReply() {
+        stopping = true;
+    }
+
+    /** Reads requests until end of input (or a shutdown), then waits for running calls. */
+    void serve() throws IOException {
+        String line;
+        while (!stopping && (line = in.readLine()) != null) {
+            if (line.isBlank()) continue;
+            Object msg;
+            try {
+                msg = MiniJson.parse(line);
+            } catch (RuntimeException e) {
+                writeError(null, -32700, "parse error: " + e.getMessage(), null);
+                continue;
+            }
+            if (!(msg instanceof Map<?, ?> m)) {
+                writeError(null, -32600, "not an object", null);
+                continue;
+            }
+            Object method = m.get("method");
+            Object id = m.get("id");
+            if (!(method instanceof String name)) {
+                answered(id, m); // a response to a request of this side's (call)
+                continue;
+            }
+            Map<String, Object> params = asMap(m.get("params"));
+            if (id == null) {
+                notification(name, params);
+                continue;
+            }
+            Handler h = methods.get(name);
+            if (h == null) {
+                writeError(id, METHOD_NOT_FOUND, "method not found: " + name, null);
+                continue;
+            }
+            Call call = new Call(id);
+            inflight.put(String.valueOf(id), call);
+            boolean inline = name.endsWith("/shutdown") || name.endsWith("/describe") || name.equals("worker/hello");
+            if (inline) {
+                run(name, h, params, call);
+            } else {
+                Future<?> unused = pool.submit(() -> run(name, h, params, call));
+            }
+        }
+        // The peer is gone: this side's requests get no answer.
+        for (var answer : pending.values()) answer.completeExceptionally(new IOException("the connection closed"));
+        // Let the calls still running answer before the caller exits.
+        long deadline = Clock.SYSTEM.nanos() + 30_000_000_000L;
+        while (!inflight.isEmpty() && Clock.SYSTEM.nanos() < deadline) {
+            try {
+                Thread.sleep(10);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+        }
+    }
+
+    /** {@code JK_PACK_TIMINGS=1}: each method's wall time on stderr (jkd's log). */
+    static final boolean TIMINGS =
+            EnvValues.parseBool(ProcessEnv.get("JK_PACK_TIMINGS")).orElse(false);
+
+    /**
+     * The request a thread works for: its {@code token} (a host request's, pack/event's and
+     * fetch/get's) or its {@code exec} (a worker execution's). Carried onto pool threads, so a
+     * fetch/get the request's solve sends names it and jkd applies that request's offline setting.
+     */
+    private static final ScopedValue<String> REQUEST = ScopedValue.newInstance();
+
+    static {
+        ContextPropagator.carry(REQUEST);
+    }
+
+    /** The token or execution id of the request this thread works for, or null. */
+    static @Nullable String requestToken() {
+        return ContextPropagator.get(REQUEST);
+    }
+
+    /**
+     * Whether {@code params} ask for no network: their {@code offline} field or their build
+     * request's (the job's setting, which jkd passes on every planning request and execution).
+     * This process's {@link Resolutions#OFFLINE_ENV} is not a request's: it makes resolution read
+     * the store alone (Resolutions) and keeps every other request on this machine (JkdFetch,
+     * JkdHttp refuse what leaves it); see
+     * {@link Resolutions#OFFLINE_ENV}.
+     */
+    static boolean offline(Map<String, Object> params) {
+        return J.bool(params, "offline") || J.bool(J.map(params, "request"), "offline");
+    }
+
+    /**
+     * {@code body} as the request {@code params} asks for it: under a session that is offline when
+     * the request is ({@link #offline}), so jk's own offline gates hold for it alone (the HTTP
+     * client refuses, a version list is what the store holds) and the next request is online
+     * again; and with its token bound ({@link #requestToken}).
+     */
+    static <T> T scoped(Map<String, Object> params, Callable<T> body) throws Exception {
+        String token = J.str(params, "token");
+        if (token == null) token = J.str(params, "exec");
+        Callable<T> inner = body;
+        if (offline(params)) {
+            Session s = SessionContext.current();
+            Session off = s.withConfig(s.config().withOffline(true));
+            inner = () -> SessionContext.where(off, body);
+        }
+        if (token == null) return inner.call();
+        Callable<T> bound = inner;
+        return ScopedValue.where(REQUEST, token).<T, Exception>call(bound::call);
+    }
+
+    private void run(String name, Handler h, Map<String, Object> params, Call call) {
+        call.thread = Thread.currentThread();
+        long t0 = Clock.SYSTEM.nanos();
+        try {
+            writeResult(call.id, scoped(params, () -> h.handle(params, call)));
+            long ms = (Clock.SYSTEM.nanos() - t0) / 1_000_000;
+            if (TIMINGS) log.println("pack-host: " + name + " took " + ms + " ms");
+        } catch (Failure f) {
+            writeError(call.id, f.code, f.getMessage(), f.data);
+        } catch (Throwable t) {
+            if (call.cancelled) {
+                writeError(call.id, CANCELLED, "cancelled", null);
+            } else {
+                t.printStackTrace(log);
+                writeError(call.id, REQUEST_FAILED, name + ": " + t, null);
+            }
+        } finally {
+            call.thread = null;
+            inflight.remove(String.valueOf(call.id));
+        }
+    }
+
+    private void notification(String name, Map<String, Object> params) {
+        if (name.equals("$/cancel")) {
+            Call c = inflight.get(String.valueOf(params.get("id")));
+            if (c != null) {
+                c.cancelled = true;
+                Thread t = c.thread;
+                if (t != null && c.interruptible) t.interrupt();
+            }
+        }
+        // Unknown notifications are ignored, as the contract asks of readers.
+    }
+
+    /** This side's requests waiting on their answers, by id. */
+    private final Map<String, CompletableFuture<Map<?, ?>>> pending = new ConcurrentHashMap<>();
+
+    private final AtomicLong nextId = new AtomicLong();
+
+    /**
+     * Sends a request to the peer and waits for its answer (the pack contract's pack → jkd
+     * methods, such as fetch/get). The reading loop delivers the response, so this must not be
+     * called from it; handlers run on their own threads.
+     *
+     * @throws Failure the peer's error, by its code and message
+     */
+    Map<String, Object> call(String method, Map<String, Object> params) throws InterruptedException {
+        long id = nextId.incrementAndGet();
+        var answer = new CompletableFuture<Map<?, ?>>();
+        pending.put(String.valueOf(id), answer);
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("jsonrpc", "2.0");
+        m.put("id", id);
+        m.put("method", method);
+        m.put("params", params);
+        write(m);
+        Map<?, ?> r;
+        try {
+            r = answer.get();
+        } catch (ExecutionException e) {
+            throw new Failure(REQUEST_FAILED, method + ": " + e.getCause());
+        } finally {
+            pending.remove(String.valueOf(id));
+        }
+        if (r.get("error") instanceof Map<?, ?> err) {
+            Object code = err.get("code");
+            throw new Failure(
+                    code instanceof Number n ? n.intValue() : REQUEST_FAILED, String.valueOf(err.get("message")));
+        }
+        return asMap(r.get("result"));
+    }
+
+    private void answered(@Nullable Object id, Map<?, ?> response) {
+        if (id == null) return;
+        String key = id instanceof Number n ? String.valueOf(n.longValue()) : String.valueOf(id);
+        var answer = pending.get(key);
+        if (answer != null) answer.complete(response);
+    }
+
+    /** Sends a notification to the peer. */
+    void notify(String method, Map<String, Object> params) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("jsonrpc", "2.0");
+        m.put("method", method);
+        m.put("params", params);
+        write(m);
+    }
+
+    private void writeResult(Object id, Object result) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("jsonrpc", "2.0");
+        m.put("id", id);
+        m.put("result", result);
+        write(m);
+    }
+
+    private void writeError(@Nullable Object id, int code, String message, @Nullable Object data) {
+        Map<String, Object> err = new LinkedHashMap<>();
+        err.put("code", code);
+        err.put("message", message == null ? "error" : message);
+        if (data != null) err.put("data", data);
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("jsonrpc", "2.0");
+        m.put("id", id);
+        m.put("error", err);
+        write(m);
+    }
+
+    private void write(Map<String, Object> m) {
+        byte[] bytes = (MiniJson.write(m) + "\n").getBytes(StandardCharsets.UTF_8);
+        synchronized (out) {
+            try {
+                out.write(bytes);
+                out.flush();
+            } catch (IOException e) {
+                log.println("rpc: write failed: " + e);
+            }
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    static Map<String, Object> asMap(@Nullable Object o) {
+        return o instanceof Map<?, ?> ? (Map<String, Object>) o : new LinkedHashMap<>();
+    }
+}

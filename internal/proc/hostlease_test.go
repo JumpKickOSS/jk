@@ -1,0 +1,357 @@
+package proc
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// world is the set of processes the fake liveness check reads, shared by every daemon of a test.
+type world struct {
+	mu      sync.Mutex
+	alive   map[int]bool
+	stopped []Owner
+	logs    []string
+}
+
+func newWorld() *world { return &world{alive: map[int]bool{}} }
+
+func (w *world) isAlive(o Owner) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.alive[o.PID]
+}
+
+func (w *world) stop(ws []Owner) int {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	n := 0
+	for _, o := range ws {
+		if w.alive[o.PID] {
+			w.alive[o.PID] = false
+			w.stopped = append(w.stopped, o)
+			n++
+		}
+	}
+	return n
+}
+
+func (w *world) log(s string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.logs = append(w.logs, s)
+}
+
+func (w *world) set(pid int, alive bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.alive[pid] = alive
+}
+
+func (w *world) share(dir string, pid int) *HostLeases {
+	w.set(pid, true)
+	return NewHostLeases(HostLeasesConfig{Dir: dir, Self: Owner{PID: pid, StartMillis: int64(pid) * 1000}, Alive: w.isAlive, Stop: w.stop, Log: w.log})
+}
+
+// daemon is one process's ledger sharing dir, on the real clock: the shared file is real I/O.
+// It waits, at the test's end, until its line is recorded, so no write races the temp dir's removal.
+func (w *world) daemon(t *testing.T, dir string, pid int, budget int64, slots int) *Leases {
+	l := NewLeases(LeaseConfig{
+		Capacity: func() int64 { return budget },
+		Slots:    func() int { return slots },
+		Host:     w.share(dir, pid),
+		Log:      w.log,
+	})
+	t.Cleanup(func() { awaitRecorded(t, l) })
+	return l
+}
+
+func awaitRecorded(t *testing.T, ls ...*Leases) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for _, l := range ls {
+		for !l.recorded() {
+			if time.Now().After(deadline) {
+				t.Fatal("a line was never recorded")
+			}
+			time.Sleep(time.Millisecond)
+		}
+	}
+}
+
+func fileText(t *testing.T, dir string) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(dir, HostLeaseFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func TestHostLineRoundTrip(t *testing.T) {
+	tests := []struct {
+		text string
+		ok   bool
+	}{
+		{"42 1700000000000 4294967296 8 1073741824 2 1", true},
+		{"42 1700000000000 4294967296 8 1073741824 2 1 43:1700000000100 44:0", true},
+		{"42 1700000000000 4294967296 8", false},      // too few fields
+		{"x 1700000000000 4294967296 8 1 2 1", false}, // not a number
+		{"42 1700000000000 -1 8 1 2 1", false},        // negative budget
+		{"0 1700000000000 1 8 1 2 1", false},          // no pid
+		{"42 1700000000000 1 8 1 2 1 43", false},      // worker without a start
+		{"42 1700000000000 1 8 1 2 1 :5", false},      // worker without a pid
+	}
+	for _, tt := range tests {
+		o, l, ok := parseHostLine(tt.text)
+		if ok != tt.ok {
+			t.Errorf("parse(%q) ok=%v", tt.text, ok)
+			continue
+		}
+		if ok && renderHostLine(o, l) != tt.text {
+			t.Errorf("round trip %q -> %q", tt.text, renderHostLine(o, l))
+		}
+	}
+}
+
+func TestADrainingDaemonAndItsSuccessorShareOneBudget(t *testing.T) {
+	dir, w := t.TempDir(), newWorld()
+	old := w.daemon(t, dir, 1001, 4*GiB, 8)
+	next := w.daemon(t, dir, 1002, 4*GiB, 8)
+	held := mustAcquire(t, old, Demand{Bytes: 3 * GiB, Owner: "old build"})
+	awaitRecorded(t, old)
+	waiting := acquireAsync(next, Demand{Bytes: 2 * GiB, Owner: "new build"})
+	awaitQueued(t, next, 1)
+	if s := next.Snapshot(); s.Charged != 3*GiB || !strings.Contains(s.Waiting, "other processes 3.0 GiB") {
+		t.Fatalf("successor sees %+v", s)
+	}
+	pending(t, waiting)
+	held.Release()
+	granted(t, waiting).Release()
+}
+
+func TestTheSlotCapCountsTheOtherDaemon(t *testing.T) {
+	dir, w := t.TempDir(), newWorld()
+	a := w.daemon(t, dir, 1001, 8*GiB, 1)
+	b := w.daemon(t, dir, 1002, 8*GiB, 1)
+	held := mustAcquire(t, a, Demand{Bytes: MiB, Slot: true, Owner: "a"})
+	awaitRecorded(t, a)
+	// A resident takes no slot, so the other daemon's slot does not hold it up.
+	mustAcquire(t, b, Demand{Bytes: MiB, Slot: true, Owner: "helper", Resident: newResident(true)}).Release()
+	waiting := acquireAsync(b, Demand{Bytes: MiB, Slot: true, Owner: "b"})
+	awaitQueued(t, b, 1)
+	if s := b.Snapshot(); !strings.Contains(s.Waiting, "needs a slot (1/1 running)") {
+		t.Errorf("waiting %q", s.Waiting)
+	}
+	held.Release()
+	granted(t, waiting).Release()
+}
+
+func TestACrashedDaemonsLeasesAreReclaimedAndItsWorkersStopped(t *testing.T) {
+	dir, w := t.TempDir(), newWorld()
+	w.set(999, false) // the crashed daemon
+	w.set(5000, true) // a worker it left running
+	w.set(5001, false)
+	crashed := "999 999000 4294967296 8 3221225472 1 0 5000:5000000 5001:5001000\n"
+	if err := os.WriteFile(filepath.Join(dir, HostLeaseFile), []byte(crashed), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	l := w.daemon(t, dir, 1002, 4*GiB, 8)
+	g := mustAcquire(t, l, Demand{Bytes: 4 * GiB, Owner: "whole budget"})
+	g.Release()
+	awaitRecorded(t, l)
+	if text := fileText(t, dir); strings.Contains(text, "999 ") {
+		t.Errorf("the dead line stayed: %q", text)
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if len(w.stopped) != 1 || w.stopped[0].PID != 5000 {
+		t.Errorf("stopped %+v", w.stopped)
+	}
+	found := false
+	for _, s := range w.logs {
+		if strings.Contains(s, "reclaimed 3.0 GiB of worker leases held by process 999, which is gone; stopped 1 worker it left running") {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("logs %q", w.logs)
+	}
+	if c := l.cfg.Host.Counts(); c.Reclaims != 1 {
+		t.Errorf("counts %+v", c)
+	}
+}
+
+func TestALineThatDoesNotParseIsDropped(t *testing.T) {
+	dir, w := t.TempDir(), newWorld()
+	os.WriteFile(filepath.Join(dir, HostLeaseFile), []byte("garbage here\n"), 0o600)
+	h := w.share(dir, 1001)
+	h.Publish(1, HostLine{Budget: GiB, SlotCap: 2})
+	if text := fileText(t, dir); strings.Contains(text, "garbage") || !strings.HasPrefix(text, "1001 1001000 1073741824 2 ") {
+		t.Fatalf("file %q", text)
+	}
+}
+
+func TestTheFirstDaemonsBudgetAndSlotCapAreEveryones(t *testing.T) {
+	dir, w := t.TempDir(), newWorld()
+	first := w.daemon(t, dir, 1001, 4*GiB, 4)
+	awaitRecorded(t, first)
+	second := w.daemon(t, dir, 1002, 8*GiB, 16)
+	second.cfg.Host.Fresh()
+	if b, s := second.CapacityBytes(), second.SlotCap(); b != 4*GiB || s != 4 {
+		t.Fatalf("second leases against %s and %d slots", FormatBytes(b), s)
+	}
+	if b := first.CapacityBytes(); b != 4*GiB {
+		t.Fatalf("first leases against %s", FormatBytes(b))
+	}
+	notes := strings.Join(w.logs, "\n")
+	if !strings.Contains(notes, "the 4.0 GiB budget process 1001 recorded, not this process's 8.0 GiB") ||
+		!strings.Contains(notes, "at most 4 slotted workers") {
+		t.Errorf("notes %q", notes)
+	}
+	// Once the first is gone, the second's own limits hold.
+	w.set(1001, false)
+	second.cfg.Host.Fresh()
+	if b := second.CapacityBytes(); b != 8*GiB {
+		t.Errorf("after the first left: %s", FormatBytes(b))
+	}
+}
+
+func TestALeaseWaitingInOneDaemonIsCountedByTheOthers(t *testing.T) {
+	dir, w := t.TempDir(), newWorld()
+	a := w.daemon(t, dir, 1001, GiB, 8)
+	b := w.daemon(t, dir, 1002, GiB, 8)
+	held := mustAcquire(t, a, Demand{Bytes: GiB, Owner: "a"})
+	waiting := acquireAsync(a, Demand{Bytes: GiB, Owner: "a2"})
+	awaitQueued(t, a, 1)
+	awaitRecorded(t, a)
+	if r := b.cfg.Host.Fresh(); r.Waiting != 1 || r.Bytes != GiB {
+		t.Fatalf("b reads %+v", r)
+	}
+	held.Release()
+	granted(t, waiting).Release()
+}
+
+func TestAWatchedWorkerIsNamedOnItsDaemonsLine(t *testing.T) {
+	dir, w := t.TempDir(), newWorld()
+	l := w.daemon(t, dir, 1001, GiB, 8)
+	g := mustAcquire(t, l, Demand{Bytes: MiB, Owner: "w"})
+	g.Watch(selfPID())
+	awaitRecorded(t, l)
+	me := OwnerOf(selfPID())
+	want := " " + strconv.Itoa(me.PID) + ":"
+	if text := fileText(t, dir); !strings.Contains(text, want) {
+		t.Fatalf("file %q lacks %q", text, want)
+	}
+	g.Release()
+	awaitRecorded(t, l)
+	if text := fileText(t, dir); strings.Contains(text, want) {
+		t.Fatalf("released worker still named: %q", text)
+	}
+}
+
+// Two daemons racing for the last room: each grant is confirmed under the file lock, so it is
+// granted once.
+func TestTwoDaemonsRacingForTheLastRoomGrantItOnce(t *testing.T) {
+	for round := 0; round < 20; round++ {
+		dir, w := t.TempDir(), newWorld()
+		a := w.daemon(t, dir, 1001, 4*GiB, 8)
+		b := w.daemon(t, dir, 1002, 4*GiB, 8)
+		ctx, cancel := context.WithCancel(context.Background())
+		results := make(chan *Grant, 2)
+		for _, l := range []*Leases{a, b} {
+			go func() {
+				g, err := l.Acquire(ctx, Demand{Bytes: 3 * GiB, Owner: "racer"})
+				if err != nil {
+					results <- nil
+					return
+				}
+				results <- g
+			}()
+		}
+		first := <-results
+		if first == nil {
+			t.Fatal("neither racer was granted")
+		}
+		select {
+		case second := <-results:
+			if second != nil {
+				t.Fatalf("round %d: both racers were granted 3 GiB of a 4 GiB budget", round)
+			}
+		case <-time.After(50 * time.Millisecond):
+		}
+		cancel()
+		first.Release()
+	}
+}
+
+// A release the shared file could not take is recorded once it can: left unrecorded, every other
+// daemon would keep counting it.
+func TestAReleaseTheFileCouldNotTakeIsRecordedOnceItCan(t *testing.T) {
+	dir, w := t.TempDir(), newWorld()
+	a := w.daemon(t, dir, 1001, 4*GiB, 8)
+	b := w.daemon(t, dir, 1002, 4*GiB, 8)
+	g := mustAcquire(t, a, Demand{Bytes: 3 * GiB, Owner: "a"})
+	awaitRecorded(t, a)
+	file := filepath.Join(dir, HostLeaseFile)
+	text := fileText(t, dir)
+	os.Remove(file)
+	os.Mkdir(file, 0o700) // a directory in its place: every read and write fails
+	g.Release()
+	time.Sleep(120 * time.Millisecond) // a couple of failed offers
+	os.Remove(file)
+	os.WriteFile(file, []byte(text), 0o600)
+	deadline := time.Now().Add(5 * time.Second)
+	for b.cfg.Host.Fresh().Bytes != 0 {
+		if time.Now().After(deadline) {
+			t.Fatalf("the release never reached the file: %q", fileText(t, dir))
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !strings.Contains(strings.Join(w.logs, "\n"), "unreadable") {
+		t.Errorf("no note of the unreadable file: %q", w.logs)
+	}
+}
+
+func TestOwnerAliveTellsAReusedPidApart(t *testing.T) {
+	me := OwnerOf(selfPID())
+	if me.StartMillis == 0 {
+		t.Skip("this OS does not report start instants")
+	}
+	tests := []struct {
+		name  string
+		o     Owner
+		alive bool
+	}{
+		{"this process", me, true},
+		{"start unknown", Owner{PID: me.PID}, true},
+		{"started a minute earlier: another process had the pid", Owner{PID: me.PID, StartMillis: me.StartMillis - 60_000}, false},
+		{"no such pid", Owner{PID: 1 << 30}, false},
+		{"pid zero", Owner{}, false},
+	}
+	for _, tt := range tests {
+		if got := tt.o.Alive(); got != tt.alive {
+			t.Errorf("%s: Alive = %v", tt.name, got)
+		}
+	}
+	if StopOwner(me) {
+		t.Error("StopOwner signalled this process")
+	}
+}
+
+func TestRetryPause(t *testing.T) {
+	tests := []struct {
+		failures int
+		want     time.Duration
+	}{{1, 50 * time.Millisecond}, {2, 100 * time.Millisecond}, {4, 400 * time.Millisecond}, {7, 3200 * time.Millisecond}, {8, 5 * time.Second}, {30, 5 * time.Second}}
+	for _, tt := range tests {
+		if got := RetryPause(tt.failures); got != tt.want {
+			t.Errorf("RetryPause(%d) = %v", tt.failures, got)
+		}
+	}
+}

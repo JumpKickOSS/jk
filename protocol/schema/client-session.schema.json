@@ -1,0 +1,474 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://jumpkick.build/protocol/client-session.schema.json",
+  "title": "Client contract: session",
+  "description": "The connection's own requests: hello (first, once), ping (either direction), daemon/status, daemon/shutdown. Authentication on loopback TCP happens below this contract, in the transport.",
+  "$defs": {
+    "HelloParams": {
+      "description": "hello (client → jkd, request, first on every connection).",
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The client's jk version. jk and jkd ship together; a different daemon version is answered with version-skew unless purpose is probe."
+        },
+        "purpose": {
+          "type": "string",
+          "enum": [
+            "connect",
+            "probe"
+          ],
+          "description": "connect: a session that will submit or watch work. probe: only asking who is there (no session is opened, a version mismatch is not an error)."
+        },
+        "client": {
+          "$ref": "#/$defs/ClientInfo"
+        },
+        "capabilities": {
+          "$ref": "#/$defs/ClientCapabilities"
+        }
+      },
+      "required": [
+        "version",
+        "purpose"
+      ],
+      "additionalProperties": false
+    },
+    "ClientInfo": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "jk, jkx, web, vscode, intellij, mcp, …"
+        },
+        "pid": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "session": {
+          "type": "string",
+          "description": "Who is asking: the terminal tab, the agent, the IDE window. Journaled with each job."
+        },
+        "sessionLeader": {
+          "type": "string",
+          "description": "<pid>@<start millis> of the process whose exit ends this session."
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "additionalProperties": false
+    },
+    "ClientCapabilities": {
+      "description": "What the client can do for the daemon. Absent means no.",
+      "type": "object",
+      "properties": {
+        "envAsk": {
+          "type": "boolean",
+          "description": "The client answers env/ask from its own environment."
+        },
+        "eventTypes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Only these job event types are wanted; absent means all."
+        }
+      },
+      "additionalProperties": false
+    },
+    "HelloResult": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "pid": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "startedAt": {
+          "$ref": "common.schema.json#/$defs/EpochMillis"
+        },
+        "draining": {
+          "type": "boolean",
+          "description": "The daemon refuses new jobs and will exit when the running ones finish."
+        },
+        "buildId": {
+          "type": "string",
+          "description": "The daemon binary's content identity; empty for releases."
+        },
+        "packs": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/PackName"
+          },
+          "description": "Packs this daemon can start."
+        }
+      },
+      "required": [
+        "version",
+        "pid",
+        "startedAt",
+        "draining"
+      ],
+      "additionalProperties": false
+    },
+    "PingParams": {
+      "description": "ping (either direction, request): liveness. The result is an empty object.",
+      "type": "object",
+      "additionalProperties": false
+    },
+    "PingResult": {
+      "type": "object",
+      "additionalProperties": false
+    },
+    "StatusParams": {
+      "description": "daemon/status (client → jkd, request).",
+      "type": "object",
+      "additionalProperties": false
+    },
+    "StatusResult": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "string"
+        },
+        "pid": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "startedAt": {
+          "$ref": "common.schema.json#/$defs/EpochMillis"
+        },
+        "buildId": {
+          "type": "string"
+        },
+        "identity": {
+          "$ref": "#/$defs/DaemonIdentity"
+        },
+        "draining": {
+          "type": "boolean"
+        },
+        "drainDeadline": {
+          "$ref": "common.schema.json#/$defs/EpochMillis",
+          "description": "When a draining daemon stops waiting and cancels what is left."
+        },
+        "activeRequests": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "jobs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/JobSummary"
+          }
+        },
+        "memory": {
+          "$ref": "#/$defs/DaemonMemory"
+        },
+        "host": {
+          "$ref": "#/$defs/HostVitals"
+        },
+        "log": {
+          "$ref": "#/$defs/LogState"
+        },
+        "http": {
+          "$ref": "#/$defs/Endpoint"
+        },
+        "mcp": {
+          "$ref": "#/$defs/Endpoint"
+        },
+        "packs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PackHostState"
+          }
+        },
+        "workers": {
+          "$ref": "#/$defs/WorkerCounts"
+        }
+      },
+      "required": [
+        "version",
+        "pid",
+        "startedAt",
+        "identity",
+        "draining",
+        "activeRequests",
+        "memory",
+        "host"
+      ],
+      "additionalProperties": false
+    },
+    "DaemonIdentity": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "label": {
+          "type": "string"
+        },
+        "commit": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false
+    },
+    "JobState": {
+      "type": "string",
+      "enum": [
+        "queued",
+        "live",
+        "suspended",
+        "finishing",
+        "finished"
+      ],
+      "description": "finished: settled (only where a settled job is still described, e.g. GET /api/jobs/{id}; daemon/status lists live jobs)."
+    },
+    "JobSummary": {
+      "type": "object",
+      "properties": {
+        "job": {
+          "$ref": "common.schema.json#/$defs/JobId"
+        },
+        "verb": {
+          "type": "string"
+        },
+        "dir": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/JobState"
+        },
+        "since": {
+          "$ref": "common.schema.json#/$defs/EpochMillis"
+        },
+        "workers": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "lastEventAt": {
+          "$ref": "common.schema.json#/$defs/EpochMillis"
+        },
+        "ahead": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Jobs ahead of a queued one."
+        }
+      },
+      "required": [
+        "job",
+        "verb",
+        "dir",
+        "state",
+        "since"
+      ],
+      "additionalProperties": false
+    },
+    "DaemonMemory": {
+      "description": "The daemon's own memory and the budget it admits work against (hosts and workers included).",
+      "type": "object",
+      "properties": {
+        "rssBytes": {
+          "$ref": "common.schema.json#/$defs/Bytes"
+        },
+        "heapBytes": {
+          "$ref": "common.schema.json#/$defs/Bytes",
+          "description": "The Go heap in use."
+        },
+        "budgetBytes": {
+          "$ref": "common.schema.json#/$defs/Bytes",
+          "description": "The memory jkd admits hosts and workers against."
+        },
+        "leasedBytes": {
+          "$ref": "common.schema.json#/$defs/Bytes",
+          "description": "How much of the budget is leased now."
+        },
+        "containment": {
+          "type": "string",
+          "description": "How hosts, workers and processes are held to the budget on this host: cgroup (with its limit), score-only (and why) or none."
+        },
+        "queuedJobs": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Jobs waiting for the daemon's own memory."
+        }
+      },
+      "required": [
+        "rssBytes",
+        "budgetBytes",
+        "leasedBytes"
+      ],
+      "additionalProperties": false
+    },
+    "HostVitals": {
+      "type": "object",
+      "properties": {
+        "cores": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "totalMemoryBytes": {
+          "$ref": "common.schema.json#/$defs/Bytes"
+        },
+        "availableMemoryBytes": {
+          "$ref": "common.schema.json#/$defs/Bytes"
+        },
+        "cpuLoad": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "loadAverage": {
+          "type": "number",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "cores",
+        "totalMemoryBytes",
+        "availableMemoryBytes"
+      ],
+      "additionalProperties": false
+    },
+    "LogState": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "bytes": {
+          "$ref": "common.schema.json#/$defs/Bytes"
+        },
+        "rolledAt": {
+          "$ref": "common.schema.json#/$defs/EpochMillis"
+        }
+      },
+      "required": [
+        "bytes"
+      ],
+      "additionalProperties": false
+    },
+    "Endpoint": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string"
+        },
+        "tokenPath": {
+          "type": "string",
+          "description": "The owner-only file holding the bearer token the endpoint requires (Authorization: Bearer <token>)."
+        },
+        "error": {
+          "type": "string",
+          "description": "Why the endpoint is not serving."
+        }
+      },
+      "additionalProperties": false
+    },
+    "PackHostState": {
+      "type": "object",
+      "properties": {
+        "pack": {
+          "$ref": "common.schema.json#/$defs/PackName"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "starting",
+            "ready",
+            "busy",
+            "stopping"
+          ]
+        },
+        "pid": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "startedAt": {
+          "$ref": "common.schema.json#/$defs/EpochMillis"
+        },
+        "rssBytes": {
+          "$ref": "common.schema.json#/$defs/Bytes"
+        }
+      },
+      "required": [
+        "pack",
+        "state"
+      ],
+      "additionalProperties": false
+    },
+    "WorkerCounts": {
+      "type": "object",
+      "properties": {
+        "busy": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "idle": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "rssBytes": {
+          "$ref": "common.schema.json#/$defs/Bytes"
+        }
+      },
+      "required": [
+        "busy",
+        "idle"
+      ],
+      "additionalProperties": false
+    },
+    "ShutdownParams": {
+      "description": "daemon/shutdown (client → jkd, request). drain: refuse new jobs, finish the running ones, exit. now: cancel everything and exit.",
+      "type": "object",
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "drain",
+            "now"
+          ]
+        },
+        "deadlineMs": {
+          "$ref": "common.schema.json#/$defs/Millis",
+          "description": "drain only: cancel what is still running after this long."
+        },
+        "wait": {
+          "type": "boolean",
+          "description": "Answer only once the daemon has drained, rather than at once."
+        }
+      },
+      "required": [
+        "mode"
+      ],
+      "additionalProperties": false
+    },
+    "ShutdownResult": {
+      "type": "object",
+      "properties": {
+        "draining": {
+          "type": "boolean"
+        },
+        "jobs": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Jobs still running when the answer was sent."
+        }
+      },
+      "required": [
+        "draining",
+        "jobs"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

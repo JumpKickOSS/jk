@@ -1,0 +1,229 @@
+package javapack_test
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+
+	"jumpkick.build/jk/internal/pack"
+	"jumpkick.build/jk/protocol"
+)
+
+const readsTest = `package com.example;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import org.junit.jupiter.api.Test;
+
+class ReadsTest {
+    @Test
+    void matchesTheGoldenFile() throws Exception {
+        assertEquals("Hello, World!", Files.readString(Path.of("src/test/data/golden.txt")).strip());
+    }
+
+    @Test
+    void isNotToldToFail() {
+        assertNotEquals("boom", System.getenv("JKD_PACK_TEST_STYLE"));
+    }
+}
+`
+
+// TestTestResultsKeyWhatTheTestsRead: a test result is replayed only while what the tests read
+// holds: a data file they open by path (outside the classpath) and a variable of the caller's
+// environment they look up. The first run finds the reads and stores nothing (its key did not hold
+// them); from the second on they are keyed, by content and by value or unset.
+func TestTestResultsKeyWhatTheTestsRead(t *testing.T) {
+	d, home := setup(t)
+	dir := fixture(t)
+	write(t, filepath.Join(dir, "src/test/java/com/example/ReadsTest.java"), readsTest)
+	golden := filepath.Join(dir, "src/test/data/golden.txt")
+	write(t, golden, "Hello, World!\n")
+	b := newBuilder(t, d, home, dir)
+	caller := map[string]string{}
+	b.lookup = func(k string) (string, bool) {
+		if v, ok := caller[k]; ok {
+			return v, true
+		}
+		if k == "JKD_PACK_TEST_STYLE" {
+			return "", false
+		}
+		return os.LookupEnv(k)
+	}
+
+	did, _ := b.build()
+	expect(t, "first build", did, map[string]string{"test": "ran"})
+	did, _ = b.build()
+	expect(t, "second build (the reads are keyed now)", did, map[string]string{"test": "ran"})
+	did, _ = b.build()
+	expect(t, "unchanged", did, map[string]string{"test": "cached"})
+
+	write(t, golden, "Hello, Moon!\n")
+	did, _ = b.build()
+	expect(t, "golden file edited", did, map[string]string{"compile-test": "cached", "test": "failed"})
+	write(t, golden, "Hello, World!\n")
+	did, _ = b.build()
+	expect(t, "golden file restored", did, map[string]string{"test": "cached"})
+
+	caller["JKD_PACK_TEST_STYLE"] = "boom"
+	did, _ = b.build()
+	expect(t, "a variable the tests read set by the caller", did, map[string]string{"test": "failed"})
+	delete(caller, "JKD_PACK_TEST_STYLE")
+	did, _ = b.build()
+	expect(t, "the variable unset again", did, map[string]string{"test": "cached"})
+}
+
+const jdkTest = `package com.example;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import org.junit.jupiter.api.Test;
+
+class JdkTest {
+    @Test
+    void saysWhereItRan() throws Exception {
+        Files.writeString(Path.of("ran-on.txt"), System.getProperty("java.home"));
+    }
+}
+`
+
+// binder binds every jdk request of a member to one install.
+type binder struct{ token, home string }
+
+func (b binder) Bind(_ context.Context, _ *pack.Host, member string, reqs []protocol.ToolchainRequest) ([]protocol.BoundToolchain, error) {
+	var out []protocol.BoundToolchain
+	for _, r := range reqs {
+		if r.Kind == "jdk" {
+			out = append(out, protocol.BoundToolchain{Member: member, Toolchain: b.token, Home: b.home})
+		}
+	}
+	return out, nil
+}
+
+// jdkUnder finds an install under ~/.jdks whose directory name starts with prefix and whose
+// release file says major.
+func jdkUnder(prefix string, major int) string {
+	u, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	cands, _ := filepath.Glob(filepath.Join(u, ".jdks", prefix+"*"))
+	for _, h := range cands {
+		if jdkMajor(h) == major {
+			if r, err := filepath.EvalSymlinks(h); err == nil {
+				return r
+			}
+		}
+	}
+	return ""
+}
+
+// TestTestsRunOnTheJDKTheirKeyNames: the test action names exactly the JDK its test JVM runs on.
+// A member bound to a JDK older than the pack's (a language level, compiled with --release) runs
+// its tests on the pack's JDK, as under jk's engine; one bound to another install of the pack's
+// level runs them on that install.
+func TestTestsRunOnTheJDKTheirKeyNames(t *testing.T) {
+	d, home := setup(t)
+	host, _ := filepath.EvalSymlinks(home)
+	cases := []struct {
+		name, prefix string
+		major        int
+		want         func(bound string) string
+	}{
+		{"an older JDK is a language level", "temurin-", 21, func(string) string { return host }},
+		{"another install of the pack's level", "graalvm-", jdkMajor(home), func(bound string) string { return bound }},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			bound := jdkUnder(c.prefix, c.major)
+			if bound == "" {
+				t.Skipf("no %s%d under ~/.jdks", c.prefix, c.major)
+			}
+			dir := fixture(t)
+			level := strconv.Itoa(c.major)
+			write(t, filepath.Join(dir, "jk.toml"), strings.Replace(fixtureToml, "version = 25", "version = "+level, 1))
+			write(t, filepath.Join(dir, "src/test/java/com/example/JdkTest.java"), jdkTest)
+			b := newBuilder(t, d, home, dir)
+			b.member.Tables = json.RawMessage(strings.Replace(string(tables), `"version":25`, `"version":`+level, 1))
+			b.bind = binder{token: "toolchain:jdk:" + filepath.Base(bound), home: bound}
+			plan, err := b.m.Plan(context.Background(), pack.PlanRequest{Verb: "build", Members: []pack.Member{b.member}, ResolveMode: protocol.ResolveLock, Bind: b.bind})
+			if err != nil {
+				t.Fatal(err)
+			}
+			a := plan.Actions["app:java:test"]
+			if a == nil {
+				t.Fatal("no app:java:test action")
+			}
+			did, _ := b.build()
+			if did["test"] != "ran" {
+				t.Fatalf("tests: %v; cases %+v", did, b.cases())
+			}
+			ran, err := os.ReadFile(filepath.Join(dir, "ran-on.txt"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, _ := filepath.EvalSymlinks(string(ran))
+			if want := c.want(bound); got != want {
+				t.Errorf("the tests ran on %s, want %s", got, want)
+			}
+			if a.ToolchainSoft || !strings.HasPrefix(a.Toolchain, "toolchain:jdk:") {
+				t.Errorf("the test action names %s (exact %v), want the JDK it runs on exactly", a.Toolchain, !a.ToolchainSoft)
+			}
+			if c.want(bound) == bound && a.Toolchain != "toolchain:jdk:"+filepath.Base(bound) {
+				t.Errorf("the test action names %s, want the bound %s", a.Toolchain, filepath.Base(bound))
+			}
+		})
+	}
+}
+
+const stdinTest = `package com.example;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+
+import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.Test;
+
+class StdinTest {
+    @Test
+    void stdinIsAtEndOfInput() throws Exception {
+        AtomicInteger got = new AtomicInteger(-2);
+        Thread reader = new Thread(() -> {
+            try {
+                got.set(System.in.read());
+            } catch (java.io.IOException e) {
+                got.set(-3);
+            }
+        });
+        reader.setDaemon(true);
+        reader.start();
+        reader.join(5000);
+        assertFalse(reader.isAlive(), "still waiting on the test JVM's stdin");
+        assertEquals(-1, got.get());
+    }
+}
+`
+
+// TestTestJVMStdinIsAtEnd: a test JVM's stdin is at end-of-input (as under jk's launcher), so a
+// test or a program it hands its stdin to never waits for input.
+func TestTestJVMStdinIsAtEnd(t *testing.T) {
+	d, home := setup(t)
+	dir := fixture(t)
+	write(t, filepath.Join(dir, "src/test/java/com/example/StdinTest.java"), stdinTest)
+	b := newBuilder(t, d, home, dir)
+	did, _ := b.build()
+	if did["test"] != "ran" {
+		for _, c := range b.cases() {
+			if c.Outcome != protocol.TestPassed {
+				t.Errorf("%v %s: %s", c.Test, c.Outcome, firstLine(c.Message))
+			}
+		}
+		t.Fatalf("tests: %v", did)
+	}
+}

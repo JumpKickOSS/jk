@@ -1,0 +1,2824 @@
+# jk against plain go, on this repository
+
+Measured 2026-11-26 by `TestBenchRepository` (`TMPDIR=/var/tmp/... JK_E2E_BENCH=1 go test -run
+TestBenchRepository -v ./e2e`). AMD Ryzen 9 7900X (24 threads), Linux 7.3, btrfs on NVMe, Go 1.27.3.
+The tree measured is a copy of this repository's working tree (about 40 packages with tests, 1,963
+test cases), made by the test in a temporary directory. `jk`, `jkd` and `jk-gocacheprog` are built
+from the same tree; every run uses `GOPROXY=off GOTOOLCHAIN=local`, dependencies already in the
+module cache. Plain go and jk each get their own empty `GOCACHE` (and jk its own empty jk home), so
+"cold" is cold for both. Warm is the median of 5 runs. The one-file edit appends a comment to
+`internal/cas/digest.go` (a package most of the repository imports).
+
+`jk build` runs, for the one Go member, `go build ./...`, `go vet ./...`, `go build -o` for each
+of the 4 main packages and `go test` per package (about 40 test actions), under one scheduler. The
+plain go baseline is the sequential equivalent: `go build ./... && go vet ./... && go test ./...`.
+
+| Command | cold | warm no-op (median, min–max) | one-file edit |
+|---|---|---|---|
+| `go build && go vet && go test ./...` | 33.88 s | 1.013 s (1.012–1.025) | 3.86 s |
+| `jk build` | 39.02 s | 1.041 s (1.035–1.166) | 1.93 s |
+| `go test ./internal/cas` | 0.10 s* | 0.095 s (0.095–0.096) | 0.17 s |
+| `jk test -m internal/cas` | 0.13 s* | 0.126 s (0.125–0.131) | 0.35 s |
+
+\* Run after the row above it, so the package was already compiled: "first run", not cold.
+
+## Reading
+
+- **Warm no-op overhead of jk over raw go: +28 ms on the whole build (1.041 s against 1.013 s,
+  +3 %) and +31 ms on one package's tests (0.126 s against 0.095 s, +33 %).** It is the client
+  start and its round trip to the resident `jkd`, a stat of every file the workspace fingerprint
+  and the cached `go list` answer stamp (about 400 files), one `go` process per action (the action
+  cache answers build, vet and link; test actions always run `go test`, whose own cache, kept in
+  jk's CAS through `GOCACHEPROG`, answers `(cached)`), and reading each test report back.
+- The first working version measured +140 ms on the one-package case: the Go pack ran `go list
+  -deps -test ./...` (0.12 s here) on every plan. The pack now caches the answer per member and
+  reuses it while a stat fingerprint holds (go.mod, go.sum, every listed file of every local
+  package, every package directory and its ancestors up to the module root). An edit invalidates
+  it, which is most of jk's extra cost on the one-package edit (0.35 s against 0.17 s).
+- **Cold, jk is 5.1 s (15 %) slower** on the whole build. Every compile result goes through
+  `GOCACHEPROG` into the CAS (internal/gopack/BENCH.md measured that at 3 to 12 % on its own), and
+  each of the ~40 test actions is its own `go test` process, where `go test ./...` shares one.
+- **After a one-file edit, jk is about twice as fast (1.93 s against 3.86 s).** This is the
+  scheduler, not the cache: jk runs build, vet, the links and the affected tests at the same time,
+  where the baseline chain runs `go build`, then `go vet`, then `go test` one after another. Links
+  of main packages that do not import the edited package stay action-cache hits.
+- `jk build` of this repository from cold, end to end, including every test: 38.9 s in
+  `TestRepository` (39.0 s here).
+
+## Not measured
+
+macOS and Windows; a remote cache; the TCP transport; machines with fewer cores, where
+running ~40 test processes side by side helps less.
+
+# The code graph, on this repository
+
+## Before (2026-11-26, `41a5898`)
+
+Measured by the old `TestCodeGraphOnRepository`, one run, other agents building at the same time
+(±20 %). `jk code …` against a fresh `jkd`, empty jk home, empty `GOCACHE`; 636 tracked files.
+Every question went through `Settled` under a 60 s timeout.
+
+| What | Time |
+|---|---|
+| `jk code status --refresh` from nothing: syntactic index (1.4 s inside the daemon) plus every exact pass (host, then linux/darwin/windows/freebsd/solaris/plan9 for the files only they build, a build-tag pass, the nested testdata modules), cold `GOCACHE` | 70.7 s |
+| `jk code usages Store.PutBytes` after that (client start, refresh with nothing changed, query, render) | 30 ms |
+| `jk code usages` right after a one-file edit (refresh, the member's exact pass again, query) | 4.1 s |
+| `jk code status` after `jkd` was stopped (new daemon, table and snapshot loaded, no walk) | 29 ms |
+| first `jk code usages` after that restart (refresh rebuilds the linker from cached fragments and re-runs the member's exact pass) | 2.9 s |
+| `jkd` RSS with the graph loaded (55.5k nodes, 285k edges) | 381 MiB |
+
+## After (2026-11-27)
+
+Measured by `TestBenchCodeGraph` (`TMPDIR=/var/tmp/... JK_E2E_BENCH=1 go test -run TestBenchCodeGraph
+-v ./e2e`), through the real `jk`, `jkd` and `jk-gocacheprog` built from this tree, on a copy of the
+working tree (682 tracked files), each arm with a fresh jk home and an empty `GOCACHE`. Same machine
+(Ryzen 9 7900X, 31 GiB, Fedora 45, btrfs on NVMe, go1.27.3); another agent was building at the same
+time: load average 14 at the start of the run, ~10 during the after-build arm, so figures are good to
+about ±25 %. Two runs of the cold arm (the first earlier the same night at load 1–4) agree within
+that; the table gives the second, and the first where it differs. jkd's soft memory limit was 1,946
+MiB (auto: a sixteenth of 31 GiB), which no phase reached.
+
+| What | Before | After |
+|---|---|---|
+| First `jk code usages Store.PutBytes` on a never-indexed tree (client wall) | 60 s, then syntactic, 1 use | **2.37 s** (2.23 s first run), tier `syntactic`, **24 of 24** uses, `complete false`, note "exact pass running 250ms (no earlier pass to estimate from): ask again shortly for the type-checked answer" |
+| …of which the syntactic index inside jkd | 1.4 s | 2.11 s (682 files parsed) |
+| First exact pass, cold `GOCACHE` and empty `GOCACHEPROG` cache (landed after the answer / its wall in the log) | 70.7 s (and blocked the question) | **17.2 s / 17.5 s** (19.4 / 19.6 s first run); in the pack 16.8 s, applying 0.63 s |
+| Same question once the pass landed | 30 ms | **13 ms**, tier `exact`, 24 uses, `complete true` |
+| Query latency, client wall, median of 7 (`usages`, `find Put*`, `impact --hops 2`) | — | 10.8 / 10.9 / 10.9 ms |
+| One-file edit in `internal/cas` (a new caller), next answer | 4.1 s (waited for the pass) | **266 ms** then 36 ms, tier `mixed`, the new caller found (25 uses); exact **2.0–2.2 s** later (pass wall 1.99–2.02 s, of it 1.94–1.97 s in the pack) |
+| Edit of a leaf main package (`cmd/jk-gocacheprog`), next answer | — | 42 ms, tier `mixed`; exact 0.77 s later (pass 0.56 s) |
+| First exact pass right after a cold `jk build` (the build's `GOCACHEPROG` cache warm) | not measured | 13.2 s before the pass used the build's go binary; **6.9 s landed / 7.2 s wall** after (below) |
+| Restart: `jk code status` (daemon start, table + snapshot) | 29 ms | 27 ms |
+| Restart: first `jk code usages` | 2.9 s | **31 ms**, tier `exact`; second 12 ms |
+| Restart: first edit (linker rebuilt from cached fragments) | — | answer 734 ms, tier `mixed`; exact 2.4 s later |
+| `jkd` RSS idle, nothing indexed | 10.8 MiB (older figure) | 24 MiB |
+| …peak during the first index and exact pass (sampled every 50 ms) | — | 926 MiB (947 first run; 875–896 MiB in the after-build arm) |
+| …settled, 3 s after the pass | 381 MiB (graph loaded) | **203 MiB** (206 first run) |
+| …after a restart and two questions (snapshot only, no linker) | — | 75 MiB |
+| …after an edit and its pass (linker rebuilt) | — | 178 MiB |
+| …after the idle linker drop (2 min without a question) | — | 115 MiB |
+
+## Reading
+
+- **No question waits for the exact tier any more.** `internal/front` answers through
+  `graphsvc.Answer`: a refresh (milliseconds once indexed), then at most a one-second look at a pending
+  pass, none when the pass is expected to take longer. Every answer says its tier and, while a pass
+  runs, its progress and when to ask again, in `jk code` text, `-O jsonl` (`tier`, `passes`,
+  `askAgainMs`, `note`), the `graph/*` results and the MCP tools' last line. Recall on the first
+  answer is the syntactic tier's (24 of 24 here), graded and never called complete.
+- **The pass after an edit is not waited for when it is slow.** The estimate for a daemon's later
+  passes is now the last later pass (`LaterWall`), not the first (cold) one; with no later pass yet
+  the answer takes the short look. An edit to `internal/cas` (imported by most packages) changes its
+  export data, so go list recompiles dependents' export data and the extractor re-checks them: ~2 s,
+  more than the 0.4–0.7 s graphsvc/BENCH.md measured in-process for narrower edits. A leaf edit is
+  0.56 s. Not profiled further.
+- **After `jk build`**, the exact pass now runs go list with the build's `GOCACHEPROG` and, after this
+  run showed 13.2 s, with the go binary the member's last plan was bound to (it had used the newest
+  installed go, a different version, so no compile matched). That gave 7.2 s. The rest was not
+  profiled; the likely share is the nested modules (testdata fixtures and spikes, one with cgo) that
+  `jk build` never compiles, so their export data is cold (graphsvc/BENCH.md: the cgo one took 12.5 s
+  cold). The in-process figure of 1.08 s was measured after `go build ./...` and `go test -run XXX ./...`
+  of the main module only.
+- **Restart: the old 2.9 s is gone.** The first question after a restart loads the table and snapshot
+  and answers exact in 31 ms; nothing re-runs because nothing changed. The old figure came from
+  `Settled` waiting on a pass the reloaded state still marked pending (graphsvc/BENCH.md section 5);
+  it was not re-measured on the old code here.
+- **Memory**: the peak is the first index plus the first exact pass, both in jkd's process (~0.9
+  GiB); it returns to ~200 MiB within seconds, ~75 MiB on a restart that loads only the snapshot,
+  and ~115 MiB once an idle workspace drops its linker. The idle-unload step (15 min) was not waited
+  for.
+- **Typed fragments**: the in-process Go pack now hands fragments to the graph service without the
+  JSON round-trip; "take" (identify unchanged fragments by their binary digest) is 43–58 ms per pass
+  over ~560 fragments. The before figure for that step (JSON encode + decode) was ~0.3 s in-process.
+
+## Honest answers (2026-11-27, branch `fix-surfaces`)
+
+`TestCodeGraphOnRepository`, two runs each of the old code (`65ffd2b`) and the new, on a host shared
+with other agents: first answer 2.6 / 3.4 s old, 3.2 / 4.5 s new; exact pass landed 26.9 / 27.1 s
+after it old, 22.1 / 19.0 s new; after a one-file edit 267 / 274 ms old, 301 / 280 ms new; first
+query after a restart 52 / 40 ms old, 133 / 33 ms new; RSS 77 MiB both. The spread is the host's:
+the new walk and its unread scan take 3.5 ms and 0.07 ms on this tree (710 files). The answer is
+still exact and complete here, now because the Go pack skips `testdata` (the go command never builds
+it): before that, the fixture module with deliberate type errors made every Go answer "not read
+whole". What changed in what an answer may claim: files the walk skips that an extractor would read
+(gitignored, over 4 MiB, inside a gitignored directory of a member with an exact tier, a file whose
+extract failed) count as unread; a file the type checker reported problems in is partial; calls
+through an interface method count for `usages` and `impact`; anchors are never complete; the tier is
+each answer's own. MCP `tools/list` as jkd wires it: 3,157 → 1,898 bytes (pinned 3,037 → 1,826),
+every tool 11,837 → 7,221, instructions 666 → 637.
+
+# Java through jkd, against the installed Java jk
+
+Measured 2026-11-27 by `TestBenchJava` (`TMPDIR=/var/tmp/... JK_E2E_BENCH=1 go test -run
+TestBenchJava -v ./e2e`), two runs, same machine as above (other agents building on it; figures
+about ±20 %). The module is generated by the test: 300 classes in 10 packages (each class calls the
+one before it and commons-lang3), 10 JUnit 6 test classes, `[java] version = 25` (the installed Java jk builds a copy in its flat format, `java = 25`). `jk`, `jkd` are built from
+this tree; jkd loads `packs/java` (assembled from `wip/pack-host`) through `JK_PACKS`, with an empty
+private jk home; dependencies resolved offline from the local jk store and `~/.m2` (since 2026-11-27 the tests use private copies of the fixtures' packages instead, `packs/java/javatest`; not re-measured). The Java pack's
+host and workers run on Temurin 25.0.4.1, found by jkd's own toolchain discovery from the pack's
+describe file. `jk build` here is compile, test compile, tests and jar.
+
+The comparison (since 2026-11-27 only with `JK_E2E_BENCH_INSTALLED_JK=1`: it is the one child process that runs with the owner's own jk home) is the same generated module, in its own copy, built by the installed Java `jk`
+(0.60.1-SNAPSHOT) with its normal home and its resident engine, which was already running and was
+neither stopped nor reinstalled. So its "first build" is a new project on a warm engine; jkd has both
+numbers.
+
+| | run 1 | run 2 |
+|---|---|---|
+| jkd cold: daemon, JVM pack host and workers start, resolve, compile 300 classes, tests, jar | 3.00 s | 3.58 s |
+| jkd new project, daemon and Java host already warm | 0.45 s | 0.50 s |
+| installed jk new project, engine already warm | 2.20 s | 1.71 s |
+| jkd warm no-op (median of 5) | 23 ms | 24 ms |
+| installed jk warm no-op (median of 5) | 90 ms | 79 ms |
+| jkd one-file body edit, incremental: "compiled 1 of 300 files" (median of 3) | 512 ms | 508 ms |
+| jkd one-file body edit, full compile: action state removed first, "compiled 300 of 300" (median of 3) | 1.05 s | 0.79 s |
+| installed jk one-file body edit (median of 3) | 1.32 s | 1.25 s |
+
+| Process | RSS |
+|---|---|
+| jkd right after the cold build | 30 MiB |
+| jkd at the end (after the code graph service indexed the two 300-class workspaces) | 370–425 MiB |
+| Java pack host | 152–206 MiB |
+| Java `javac` workers (two warm: compile and test compile ran side by side) | 470 + 255 MiB |
+
+## Reading
+
+- **Cold, jkd is slower than the warm Java engine: 3.0–3.6 s against 1.7–2.2 s.** jkd's cold number
+  pays for starting itself, the JVM pack host (describe, resolve) and two JVM workers; the Java
+  engine was already up. Once jkd's daemon and host are warm, a new project builds in 0.45–0.50 s,
+  about four times faster than the warm Java engine's new-project build.
+- **Warm no-op: 23 ms against 80–90 ms.** The warm JVM host still answers member/read, a frozen
+  deps/resolve (the lock's inputs match, so it parses the stored lock and solves nothing) and
+  plan/actions; no worker runs, and every action key hits.
+- **One-file edit: 0.51 s with incremental state against 0.79–1.05 s without it, and 1.25–1.32 s for
+  the installed jk.** `Action.state` keeps Zinc's analysis and classes per member and action, so the
+  edit recompiles one file of 300. The rest of the 0.5 s is the test JVM (the class's content
+  changed, so the tests run again) and the jar; the split was not measured.
+- jkd's own RSS grows from 30 MiB to ~330 MiB in the seconds after the first build, when the graph
+  service indexes the workspace (two `graph: indexed` passes in the daemon log; attributed by timing,
+  not profiled). The Java processes are the bulk otherwise: host plus two warm compilers ~0.9 GiB,
+  where the Java jk keeps all of that in one engine heap.
+
+Not measured: a multi-module workspace's walls (the e2e tests run one: lib, service with Lombok,
+app); Windows and macOS; a cold Java engine (not stopped, by rule).
+
+# jk's own Java tree through jkd, against the installed Java jk
+
+Measured 2026-11-27 on jk's Java tree (branch `wip/pack-host`, 65 workspace members, about 6,000
+main source files, ErrorProne and NullAway on 60 members, Lombok on 12), one run each, same
+machine (30 GiB, other work on it; figures about ±15 %). `jk build -S`: every member compiled and
+packaged (jars, the engine's and the CLI's fat jars, pack-host's lib dir), no tests.
+
+How (repeatable; scripts kept in `/var/tmp/jkd-selfhost`, see below): a scratch copy of the tree
+(`rsync` without `.git` and `target/`), the Go `jk`/`jkd` from this repository, `packs/java`
+assembled from the worktree, and a private jk home at `/var/tmp/jkd-selfhost/home` whose store and
+Maven repository are copies of the owner's (`cp --reflink`; nothing the owner's processes read was
+written). The Java pack reads the tree's own `jk-lock.toml`, so nothing was resolved; one jar the
+owner's stores did not hold (`com.android.tools.build:apksig:9.4.1`, Google's repository) was
+fetched once. "Cold" for jkd: daemon stopped, action records, `target/` and incremental state
+removed, package files kept (so the JVM host and every worker start inside the wall). The Java jk
+column is the installed jk (0.60.1-SNAPSHOT) with its normal home and its resident engine, already
+running, on the same scratch tree: its first build is a new project on a warm engine with a warm
+action cache (not a cold Java engine, which the rules forbid stopping).
+
+| | jkd | installed jk |
+|---|---|---|
+| first build (see above for what "cold" means on each side) | 53.4 s | 43.4 s |
+| warm no-op | 0.56–0.65 s | 0.61–1.08 s |
+| one-file body edit in a leaf (`plugins/javafx`) | 0.76 s | 0.90 s |
+| one-file body edit in `shared/host` (every member depends on it) | 1.03 s | 1.44 s |
+| new public method in `shared/host` (an ABI edit: 53 members recompile) | 29.8 s | 38.5 s |
+| a no-op on the real worktree right after building it | 0.59 s | not measured |
+
+| Process (peak RSS while building) | cold build | body edit | ABI edit |
+|---|---|---|---|
+| jkd | 51 MiB | 284 MiB | 978 MiB |
+| Java pack host | 413 MiB | 417 MiB | 418 MiB |
+| one `javac` worker | 1.2 GiB | 1.2 GiB | 1.2 GiB |
+| all `javac` workers together | 12.2 GiB | 12.2 GiB | 15.2 GiB |
+
+`TestSelfHostJavaTree` (`JK_E2E_SELFHOST=1 JK_E2E_NETWORK=1 go test -run TestSelfHostJavaTree -v
+./e2e`) repeats the cold build, a no-op and a body edit in `shared/host` on a fresh copy and fresh
+stores seeded from the tree's lock (`javatest.SeedLock`): 54 s, 1.8 s, 2.6 s. Since the manifest
+format change (2026-11-27) the copy first goes through `packs/java/cmd/jk-manifest-rewrite` and the
+pack host reads it through its translation to jk's flat text: 57–58 s, 1.6 s, 2.3–2.8 s (two runs;
+without the host's member/read memo the no-op was 2.05 s). The table above was measured on the
+flat-format worktree, which jkd no longer reads. Its no-op runs right
+after the cold build, so every output is inside the two-second window in which jkd does not trust a
+file's stamp for its digest (it hashes them again), and the graph service is still indexing the new
+tree.
+
+Scripts: `/var/tmp/jkd-selfhost/jk.sh <dir> <args>` (the Go jk with only the private home),
+`bench.sh` (the jkd column and the RSS samples), `javabench.sh` (the installed jk column).
+
+## Reading
+
+- **Warm work is level with or faster than the Java engine:** no-op 0.6 s against 0.6–1.1 s,
+  body edits 0.76 s and 1.03 s against 0.90 s and 1.44 s, the ABI edit 29.8 s against 38.5 s.
+  Interface digests keep a body edit in `shared/host` to one compile; the ABI edit re-runs 53
+  compiles, each incremental from its Zinc state.
+- **The no-op came down from 5.8 s to 0.6 s** by three caches: the pack host keeps each member's
+  rows from the workspace lock, and jk's sibling closures, while the lock and every manifest keep
+  their size and mtime, and memoizes the digests of `~/.m2` jars; jkd remembers a file's digest under
+  its size and mtime (inputs and outputs of the cache check) and the parse of `jk-lock.toml` under
+  its stamp (it is jk's 280 KB lock, which jkd's TOML reader took 0.3 s to refuse each run). What is
+  left: the host's member/read of 65 members (~160 ms, serial), the cache check's stats, the plan.
+  After every build the graph service walks the whole tree again (about 0.3 s of CPU, off the wall).
+- **Cold is slower: 53 s against 43 s,** and costs memory: jkd starts one JVM `javac` worker per
+  parallel compile (concurrency 1 each), each about 1.2 GiB resident with ErrorProne loaded, so a
+  wide build holds 12–15 GiB in compiler JVMs where the Java engine compiles in one. The Java side
+  also had a warm action cache for some of the tree.
+- **jkd's own RSS reached 978 MiB during the ABI edit** (284 MiB on a body edit); not profiled. The
+  graph service indexing the tree and the CAS writes of 53 compiles' outputs are the suspects.
+
+# The Java pack's compiler JVMs: one shared worker instead of one per compile
+
+Measured 2026-11-27 with `TestSelfHostJavaTree` (`JK_E2E_SELFHOST=1 JK_E2E_NETWORK=1 go test -run
+TestSelfHostJavaTree -v ./e2e`, under `flock -o /var/tmp/jkd-selfhost.lock`), which now also makes an
+ABI edit (a new public method in `shared/host`: 53 members recompile) and samples the resident
+memory of jkd's process tree four times a second from `/proc`, by class: jkd, the pack host, the
+`javac` workers summed, and the tree. Each build gets its own sampler; a peak is the largest
+instant. Two rounds, alternating before and after, same machine (24 threads, 30 GiB, other
+agents' work running beside it, load 9–17). "Before" is this repository's HEAD (`bfd8001`) with the
+pack jars as assembled then, run from a `git archive` copy with only the new test file; "after" is
+the working tree with the pack assembled from `wip/pack-host`. Both build the same tree.
+
+| | before (2 runs) | after (2 runs) |
+|---|---|---|
+| cold build wall | 57.5 s, 56.2 s | 38.7 s, 38.9 s |
+| warm no-op wall | 1.60 s, 1.58 s | 1.46 s, 1.50 s |
+| body edit in `shared/host` wall | 2.16 s, 2.29 s | 1.80 s, 1.80 s |
+| ABI edit in `shared/host` (53 compiles) wall | 34.5 s, 34.4 s | 17.9 s, 17.3 s |
+| `javac` JVMs at once | 19, 20 | 1, 1 |
+| peak RSS, cold: jkd / host / `javac` summed / whole tree | 52 / 482 / 11,226 / 11,761 MiB; 53 / 446 / 11,656 / 12,155 MiB | 56 / 298 / 1,918 / 2,183 MiB; 57 / 328 / 2,012 / 2,274 MiB |
+| peak RSS, no-op | 175 / 483 / 11,219 / 11,930 MiB; 174 / 447 / 11,658 / 12,365 MiB | 533 / 240 / 1,293 / 1,970 MiB; 614 / 239 / 1,197 / 1,918 MiB |
+| peak RSS, body edit | 268 / 483 / 11,242 / 12,035 MiB; 255 / 447 / 11,687 / 12,412 MiB | 787 / 247 / 1,168 / 2,201 MiB; 852 / 236 / 1,088 / 2,177 MiB |
+| peak RSS, ABI edit | 857 / 490 / 13,048 / 14,176 MiB; 860 / 454 / 13,502 / 14,626 MiB | 1,459 / 258 / 2,665 / 4,006 MiB; 1,487 / 248 / 2,208 / 3,844 MiB |
+
+The no-op and edit rows of "before" carry the cold build's 19–20 idle workers (they linger ten
+minutes); "after" carries one, trimmed five seconds after its last compile.
+
+What changed: jkd's worker pool (`internal/proc/pool.go`) gives a worker slots, as many runs at
+once as it accepted in `worker/hello`; a run joins the busiest worker with a free slot (or one
+still starting) before a new one starts. jkd offers a new worker up to the pool's `concurrency`,
+no more than its run slots (24 here), fewer when the pool's budget (`JK_WORKER_MEMORY`), the host's
+free memory less a reserve, or half the lease ledger allow, and sizes it at `defaultBytes` plus
+`perSlotBytes` per slot past the first (`internal/pack/sizing.go`). The Java pack's `javac` worker
+accepts up to a compile per core and starts as jk's resident compiler does: G1 with a periodic
+collection and `MaxHeapFreeRatio=30`, heap 70 % of its budget (`-XX:MaxRAM=${memoryBytes}`), 8 MiB
+stacks, `ExitOnOutOfMemoryError`, `MALLOC_ARENA_MAX=4`. The pack host keeps a 48 MiB young
+generation and two malloc arenas. Measured inside: the shared worker, 24 compiles at once, held at
+most 640 MiB live after a collection and 1.95 GiB committed (GC log), so its declared size is
+1 GiB + 192 MiB a slot (5.3 GiB at 24) rather than the 9.6 GiB first tried; the host held 30–136
+MiB live, but SerialGC kept up to 471 MiB committed, and native memory tracking accounted for only
+about 225 MiB of its 424 MiB resident: the rest was glibc malloc arenas, which `MALLOC_ARENA_MAX=2`
+took away (host 414–444 → 189–328 MiB).
+
+## Reading
+
+- **The compiler JVMs went from 11–13.5 GiB to 1.9–2.7 GiB, the whole tree from 12–14.6 GiB to
+  1.9–4.0 GiB, and the walls went down too:** cold 57 → 39 s, ABI edit 34 → 18 s, body edit and
+  no-op a little. One JVM shares the JIT-compiled javac and Error Prone, the file managers' jar
+  indexes and `ct.sym`; twenty JVMs each warmed their own.
+- **jkd's own peak went up:** 175 → 530–610 MiB on the no-op and 860 MiB → 1.46–1.49 GiB on the ABI
+  edit. Not profiled. The builds now end sooner, so the graph service's indexing after the cold
+  build overlaps the next ones ("graph: indexed" landed 9 s into the ABI edit in one run); that is
+  the suspect, not proven. Also in this change: a captured line no longer allocates its 64 MiB
+  bound up front (`proc.readLines`, found by profiling jkd: 46 such buffers of 2.9 GB of heap with
+  a worker per compile).
+- Tried and not kept: 16 slots (a second JVM started past 16 compiles in flight; 24 is one JVM,
+  2.4 GiB against 2.3 + 0.4); a 9.6 GiB declared size (no lower RSS than 5.3 GiB, only a larger
+  lease and fewer slots on a small host). `MALLOC_ARENA_MAX=4` on the compiler worker made no
+  difference that two noisy runs could show; it is kept for the idle worker's sake (unproven).
+  Editing `describe.json` changes nothing once the host runs: jkd takes the live describe.
+- Not measured: a host short of memory (the free-memory and budget rules are unit-tested only),
+  `JK_WORKER_MEMORY` end to end, macOS and Windows, the test JVMs (unchanged: the `junit` pool still
+  runs one execution per process).
+# jkd's own memory (2026-11-27, branch `mem-daemon`)
+
+Measured with heap profiles of the daemon (`JKD_HEAP_PEAKS=<dir>`: a profile at every new heap
+high; `JKD_PPROF=127.0.0.1:<port>`: `net/http/pprof`; both opt-in, `cmd/jkd/debug.go`) and its RSS
+from `/proc/<pid>/status` every 100 ms (50 ms for the graph rows), through the real `jk` and `jkd`,
+private homes under `/var/tmp`. Same machine as above, shared: load 3–22 during these runs, so walls
+are good to about ±20 %; memory figures repeat within ~10 %. "After" is this branch built with
+worker A's `internal/proc/lines.go` fix (below) through `go build -overlay`, as the merged tree
+has it.
+
+**jk's Java tree** (`wip/pack-host` at `5c41f23766`, rewritten to the new manifest format, 7,455
+files the graph claims; `jk build -S`; each build followed by 20 s in which the post-build work
+runs; the daemon's peak is over the build and those 20 s; "settled" is the RSS 20 s after). One
+run each.
+
+| | before: wall | before: jkd peak / settled | after: wall | after: jkd peak / settled |
+|---|---|---|---|---|
+| cold build | 57.3 s | 199 MiB during the build, then **861 MiB** while the graph indexed (33.5 s) / 567 MiB | **50.5 s** | **64 MiB** (73 MiB after) / 73 MiB |
+| no-op | 0.66 s | 761 MiB (the index still running) | **0.23 s** | 81 MiB |
+| one-line body edit (`shared/host`) | 0.95 s | **1,121 MiB** / 572 MiB | **0.53 s** | **87 MiB** / 87 MiB |
+| ABI edit (53 members recompile) | 23.4 s | **1,117 MiB** / 573 MiB | 22.4 s | **92 MiB** / 92 MiB |
+| first graph question on the tree (`jk code usages Hashing`) | — | — | 10.2 s, syntactic | 1,543–1,610 MiB / 619 MiB |
+| ABI edit with that graph in memory | — | — | 21.4 s | 1,925 MiB / 721 MiB |
+
+**This repository's graph** (the `TestBenchCodeGraph` cold arm by script: a copy of the tree, a
+fresh home, an empty `GOCACHE`; `jk code usages Store.PutBytes` on the never-indexed tree, then
+asked again until the answer is exact). Two runs of each, alternated.
+
+| | before (`main`, `bfd8001`) | after |
+|---|---|---|
+| first answer (syntactic, 24 uses) | 2.25 / 2.36 s | 2.27 / 2.36 s |
+| exact answer after it (cold exact pass) | 19.8 / 19.8 s | 19.5 / 19.3 s |
+| peak while indexing (before the first answer) | 774 / 760 MiB | 666 / 673 MiB |
+| peak during the exact pass | **933 / 953 MiB** | **417 / 413 MiB** |
+| settled, 30 s after the pass | 200 / 203 MiB | 184 / 178 MiB |
+
+## Where the memory was
+
+- **64 MiB of heap per child process stream** (2.88 GB of a 3.7 GiB heap during the Java tree's
+  build, 46 buffers): `internal/pack/endpoint.go` passes `rpc.DefaultMaxLine` (64 MiB) as
+  `proc.Spec.MaxLine` and `proc.readLines` allocated a `bufio.Reader` of that size. Mostly never
+  touched, so RSS showed only part of it, but the heap sat above the soft limit (1.9 GiB) and the
+  collector ran without pause: the 33.5 s index and the 0.66 s no-op were that. Fixed by worker A
+  (64 KiB reader, a line buffer that grows only to the line); measured here through the overlay.
+- **The post-build graph refresh** (the stale-anchor push, `internal/front/anchors.go`): the first
+  passing build indexed the whole workspace in the background and every later one refreshed it, so
+  jk's tree kept its linker (~250 MB live), graph (~140 MB) and the snapshot write's second copy
+  (~130 MB) live, with the heap at twice that under GOGC 100. Now through `graphsvc.Background`:
+  only a workspace whose linker is in memory (asked about within `LinkerIdle`) or of at most 2,000
+  files. A large tree nobody asks about is never indexed by builds. The rest of the table's
+  "after" is the build pipeline itself: 64–92 MiB.
+- **A first index held every file's facts** (408 MB of fragments for 7,455 Java files) until it
+  linked them: results now stream into the linker in path order through a bounded window.
+- **The exact pass kept every dependency tree** of six platform passes (the source loader parses
+  imports from source, shared across platforms, bodies included; 163 MB): bodies and sources are
+  dropped and each package check parses its own files and lets them go (−120 MB). The pass runs at
+  GOGC 25 (−90 MB at its peak; its wall did not change).
+
+## What did not help, or was not taken
+
+- A low soft memory limit: `GOMEMLIMIT=320MiB` took this repository's graph peak from 742 to 452 MiB
+  but the first answer from 3.2 to 4.3 s (one run under load). Not taken; the default stays.
+- The index peak is tree-sitter's: a parse holds about 240× its source on Go (up to 2,500× on the
+  largest files), 90× on Java, so the peak is the bytes parsed at once times that. In-process, three
+  runs each: 128 KiB in flight at GOGC 50 (today) 2.05–2.15 s and 647–729 MiB; GOGC 25 2.29 s, 583–635
+  MiB; 64 KiB 2.8 s, 477–501 MiB; both 3.1 s, 396–427 MiB. Every step costs the first answer, so none
+  was taken. A fresh parser per parse instead of pooled ones: no better (693–785 MiB).
+- Fewer type checks at once in the exact pass (8 or 4 instead of 24): 569–579 against 599 MiB; not
+  taken.
+
+## Not met, not measured
+
+The targets of 300 MiB while indexing this repository (666–673 MiB) and 100 MiB settled after its
+exact pass (178–184 MiB; ~115 MiB after the two-minute linker drop) are not met; nor is anything
+for a large tree someone asks about (1.5–1.9 GiB on jk's). macOS and Windows were not measured. The
+"after" Java column ran with worker A's line-reader fix; this branch without it was not measured
+separately.
+
+# The graph's memory (2026-11-27, branch `graph-disk`)
+
+In-process, through the graph service as jkd runs it (`TestMemoryPhases`,
+`internal/graphsvc/mem_bench_test.go`: a phase at a time, peak RSS sampled every 20 ms, peak heap
+from `runtime/metrics`, settled figures 2.5 s after the phase; `TestParsePeak` for the parsers
+alone), copies of the trees under `/var/tmp`, private state, 24 cores shared with other agents
+(walls good to ±20 %; memory repeats within ~10 %). "Before" is
+`graph-disk`'s base (`8cb2da3`, `main`), same harness, same host. The exact tier is the Go pack's
+in-process extractor with a warm `GOCACHE`; jk's Java tree has no exact tier here.
+
+Base and final binaries alternated, two runs each (load 5–17).
+
+**This repository** (650 Go files, 4.7 MB):
+
+| | before | after |
+|---|---|---|
+| first question (index, syntactic answer): wall | 2.85–3.30 s | **1.15–1.23 s** |
+| first question: peak RSS / heap | 682–734 / 634–791 MiB | **247–258** / 226–250 MiB |
+| exact pass: wall / peak RSS | 2.08–2.74 s / 459–462 MiB | 1.90–2.02 s / 424 MiB |
+| settled, linker held | 175–178 MiB | 137–139 MiB |
+| settled, linker dropped (graph usable) | 134–136 MiB | **89 MiB** (anon 73) |
+| an edit with the linker held (and its exact pass): wall / peak RSS | 0.96–1.24 s / 417–524 MiB | 0.89–0.94 s / 315–318 MiB |
+| relink with no linker in memory: wall / peak RSS | 1.73–2.11 s / 486–511 MiB (a question, with its exact pass) | 0.39–0.40 s / 169–221 MiB (`Background`, no exact pass), then 89–90 MiB |
+
+**jk's Java tree** (`wip/pack-host` at `816ed1e719`, 7,133 Java files of 50 MB, 340,013 nodes and
+1.58 M edges; no exact tier):
+
+| | before | after |
+|---|---|---|
+| first question: wall | 12.6–16.0 s | **11.3–11.4 s** |
+| first question: peak RSS / heap | 1,421–1,503 / 1,173–1,183 MiB | 913–948 / 791–828 MiB |
+| settled, linker held | 588–589 MiB | 406–409 MiB |
+| settled, linker dropped (graph usable) | 237–239 MiB | **69–70 MiB** (anon 54) |
+| an edit with the linker held: wall / peak RSS (and while its snapshot is written) | 0.51 s / 1,132–1,165 (1,853–1,863) MiB | 0.43–0.44 s / 631–653 (822–824) MiB |
+| relink with no linker in memory: wall / peak RSS | 6.2 s / 1,922–1,947 MiB (a question) | 3.4 s / 591–596 MiB (`Background`, bound lifted), then 71–74 MiB |
+
+## What changed, by what it saved
+
+- **Go's syntactic tier parses with `go/parser`** (`internal/graph/extract/syntactic/golang.go`, over
+  `go/ast`): the 650 files parse in 128–167 ms with a 17–20 MiB heap peak against tree-sitter's
+  1.53–1.65 s and 870–963 MiB (three runs each). The facts are tree-sitter's but for fixes (573 doc
+  comments, a file tree-sitter misparsed, calls of generic functions graded as calls); a file
+  with a syntax error is partial. Java and TypeScript stay on tree-sitter.
+- **A base is built from the linker's string ids** (`internal/graph/gbuild.go`): no node and edge
+  specs of strings (286 MB on the Java tree) and no string maps; the snapshots of both trees are
+  byte for byte the old builder's.
+- **Snapshots are mapped** (`graph.MapSnapshotFile`, Unix; Windows reads them, since a mapped file
+  there cannot be replaced): after each write the service maps the snapshot and puts it in place
+  of the heap graph and of the linker's base (`Linker.AdoptBase`); strings leave a mapped graph as
+  copies (a test faults without them), and full scans read through `Graph.FileTargets`, which
+  copies nothing. Java tree, linker dropped: live heap 175 → 30 MiB.
+- **An overlaid graph's snapshot is merged as written** (`internal/graph/snapmerge.go`): the
+  overlay is merged into the mapped base section by section, holding an integer per base string,
+  node and edge, instead of building the whole graph again (the 146 MB second copy); byte for byte
+  the materialised graph's snapshot at every step of `TestOverlayMatchesScratch`.
+- **The linker's string table** keeps its bytes in 1 MiB chunks behind an open-addressing table of
+  ids: 51 against 87 MB on the Java tree, and no million small objects; dropping a linker now
+  leaves no fragmented heap (Java tree, linker dropped: RSS 132 → 71 MiB at equal live heap).
+- **A linker rebuilt from the cache takes the snapshot as its base** (`Linker.AssumeBase`) when the
+  graph in memory is the snapshot of exactly the cached fragments, instead of building one.
+- **The stale-anchor refresh** (`graphsvc.Background`) with no linker in memory relinks from the
+  cache over the snapshot and drops the linker once the result is on disk, unless a question came
+  meanwhile.
+
+## Not met, not measured
+
+- **The 2,000-file bound on the stale-anchor refresh stays.** Lifted, the self-host test
+  (`TestSelfHostJavaTree`) had jkd at 554 MiB on the no-op, 596 MiB on the body edit and 922 MiB on
+  the ABI edit (the first build's refresh indexed the whole tree, later ones relinked it), and the
+  no-op and body edit took 1.86 and 1.81 s. Restored, the same test on this branch and on its base
+  (`8cb2da3`), one run each: cold build 39.9 / 39.1 s, no-op 1.43 / 1.42 s, body edit 1.33 / 1.34 s,
+  ABI edit 16.0 / 16.3 s; jkd 61–82 / 60–83 MiB; the process tree 2,188–2,437 / 2,201–2,807 MiB.
+- **Peak while indexing jk's Java tree: 913–948 MiB** (target 300). Tree-sitter's Java parse alone
+  peaks at 579–648 MiB on 24 cores (191 MiB on one core, 24 s); a 300 MiB soft limit holds it at
+  274–298 MiB for 5.3–6.3 s against 5.0–5.5 s (parse only), but the linker it streams into is
+  ~310 MB live at the end (fact records 197, strings 51, indices 33), so the limit was not taken.
+  Encoding the linker's per-file facts compactly (or keeping them on disk) is the next lever.
+- **Settled with the linker held** is the linker: 137–139 MiB here, 406–409 MiB on the Java tree;
+  under 100 only after `Config.LinkerIdle` (2 minutes) drops it.
+- **This repository's exact pass still peaks at 424 MiB** (target 300): its other-platform passes
+  parse every dependency's source, bodies included, before stripping them (100 MB of the 317 MB
+  heap at the peak); export data from the build for those platforms was not tried.
+- Through the real binaries (`jk code`), macOS and Windows: not measured.
+
+## Cache keys and environments (review C1, C3, C5–C8; 2026-11-27)
+
+What the stricter keys cost, measured A/B against `main` (65ffd2b) on the shared 24-core host
+under load from other agents (load average ~29), each variant with a private `JK_HOME`.
+
+`TestSelfHostJavaTree`, two runs each, under the self-host lock:
+
+| Phase | `main` | this change |
+|---|---|---|
+| cold build | 50.8 s, 44.5 s | 55.3 s, 40.7 s |
+| warm no-op (first after the cold build) | 1.27 s, 1.09 s (1.22 s in a third run) | 1.42 s, 1.41 s (1.41 s) |
+| eight further no-ops | 1.10–1.21 s | 1.04–1.08 s |
+| body edit in shared/host | 1.65 s, 1.34 s | 1.32 s, 1.35 s |
+| ABI edit (53 compiles) | 17.2 s, 16.8 s | 19.2 s, 16.5 s |
+| peak RSS, whole tree | 2.22–2.63 GiB | 2.15–2.68 GiB |
+| peak RSS, jkd | 60–81 MiB | 60–83 MiB |
+
+The first no-op after a cold build is ~0.2 s slower: the racy rule now counts the change time, so
+files the build wrote (or the test copied) within two seconds of hashing them are hashed again
+once rather than trusted by an mtime. Later no-ops are no slower; a CPU profile of eight no-ops
+shows no time in the new stamp, re-check or worker-identity code (`Executor.Check` 1.25 s of
+samples against 1.44 s on `main`). Cold and ABI walls moved both ways between runs; nothing here
+separates them from the host's load.
+
+The `tiny` fixture (three interleaved rounds of 20, medians): `jk build -S` no-op 7.9–11.7 ms on
+`main`, 8.8–10.4 ms here; `jk build` no-op (one `go test` always runs) 63–97 ms and 64–75 ms; jkd
+RSS 49–72 MiB and 73–75 MiB after the rounds. Not measured: Windows, where a stamp opens each file
+for its index and change time (one `CreateFile` per input and output file per check) and the cost
+on a large tree may be real; macOS.
+# A daemon that survives crashes (2026-11-27, branch `fix-daemon`)
+
+`TestSelfHostJavaTree` under `flock -o /var/tmp/jkd-selfhost.lock`, alternating `main` (`65ffd2b`,
+from `git archive`, same pack jars) and the branch, seven runs; other agents' builds and tests ran
+beside them (two held the lock between runs), so walls are noisy.
+
+| | `main` (passing runs) | branch (passing runs) |
+|---|---|---|
+| cold build | 58.5 s, 50.1 s | 56.2 s, 39.7 s, 39.6 s |
+| warm no-op | 2.44 s, 1.61 s | 1.22 s, 1.10 s, 1.11 s |
+| body edit in `shared/host` | 1.71 s, 1.88 s | 1.66 s, 1.39 s, 1.34 s |
+| ABI edit (53 compiles) | 32.8 s, 21.3 s | 21.1 s, 16.9 s, 16.3 s |
+| peak RSS, whole tree, worst build | 2.32 GiB, 2.30 GiB | 2.88 GiB, 2.48 GiB, 2.31 GiB |
+| peak RSS, jkd, worst build | 80 MiB, 79 MiB | 80 MiB, 80 MiB, 80 MiB |
+
+## Reading
+
+- **No wall or memory regression shows**; the branch's walls are as fast or faster, which the noise
+  does not let me credit to the change. jkd stays at 59–80 MiB; the tree's 2.88 GiB peak was one
+  ABI edit with the `javac` worker at 2.56 GiB, inside the range measured before.
+- **Not clean:** one branch run of four failed: its second build was not a no-op (a step of
+  `server/engine` ran). It did not recur in three more runs, and the test now lists the steps that
+  ran when it happens; the cause is not known. One `main` run of three failed its cold build
+  (exit 1, no output), also not explained.
+- What is on in these runs that was not: containment (score-only on this host), the lease file
+  shared by the home's daemons, heap admission, the child registry and parent-death signal, the
+  idle retention pass (it did not run inside these tests: each build follows the last within 10 s),
+  the private user home in the harness.
+- Measured apart, on a private home after building this repository (1,937 blobs, 2,399 Go cache
+  entries): the retention pass took 68–327 ms and about 4 MiB. `kill -9` of jkd during `jk build -F`
+  there left none of its 55 child processes running after 2 s; `main` left `go` and
+  `jk-gocacheprog` running, and its client printed `rpc: connection closed: peer closed`.
+# jk's own tests through jkd (2026-11-27, branch `fix-javapack`)
+
+`TestSelfHostJavaTests` on a rewritten copy of jk's tree (`wip/pack-host`), private home and stores,
+24-core host shared with other agents. `JK_E2E_SELFHOST_TESTS=whole`: `jk build -S`, then one
+`jk test --continue` of the whole tree, counted per member from its events; then the same twice more.
+`=all` runs `jk test --continue -m <member>` one member at a time instead (each also runs its
+prerequisites' suites).
+
+The first `jk test` of the whole tree on the final pack (before the stdin fix), 18 min 28 s:
+
+| member | tests | passed | failed | skipped | why |
+|---|---|---|---|---|---|
+| shared/host | 462 | 449 | 0 | 13 |  |
+| shared/plugin-sdk | 98 | 97 | 0 | 1 |  |
+| shared/jk-api | 272 | 272 | 0 | 0 |  |
+| shared/core | 2587 | 2583 | 1 | 3 | `SelfHostingTomlTest` parses the copy's rewritten root manifest |
+| shared/client-io | 926 | 918 | 0 | 8 |  |
+| shared/dynamic-surface | 48 | 48 | 0 | 0 |  |
+| shared/guard-api | 202 | 184 | 0 | 18 |  |
+| shared/code-graph | 122 | 122 | 0 | 0 |  |
+| shared/sigstore | 4 | 4 | 0 | 0 |  |
+| server/io | 359 | 359 | 0 | 0 |  |
+| server/resolver | 623 | 623 | 0 | 0 |  |
+| shared/toolchain-jdk | 601 | 596 | 0 | 5 |  |
+| server/toolchain | 536 | 536 | 0 | 0 |  |
+| shared/wire | 323 | 323 | 0 | 0 |  |
+| shared/ide | 23 | 23 | 0 | 0 |  |
+| server/guard | 358 | 358 | 0 | 0 |  |
+| server/test-orchestrator | 45 | 45 | 0 | 0 |  |
+| server/engine | 5190 | 5085 | 92 | 13 | 67 no POM beside a worker jar; 17 `git` in the checkout (jk's hermetic fence); 4 jk's `target/test-classes` layout; 2 the rewritten root manifest; 2 not examined |
+| server/pack-host | 44 | 44 | 0 | 0 |  |
+| server/guard/packs/spring | 0 | 0 | 0 | 0 | no tests |
+| server/guard/packs/quarkus | 0 | 0 | 0 | 0 | no tests |
+| server/guard/packs/helidon | 0 | 0 | 0 | 0 | no tests |
+| server/guard/packs/android | 0 | 0 | 0 | 0 | no tests |
+| server/guard/packs/library | 0 | 0 | 0 | 0 | no tests |
+| server/guard/packs/monorepo | 0 | 0 | 0 | 0 | no tests |
+| clients/cli | 3682 | 3661 | 1 | 20 | `TerminalHandoffTest`: the test JVM's stdin was an open pipe (fixed after this run: the pack's own test passes; not rerun on the tree) |
+| clients/cli-terminal | 105 | 103 | 0 | 2 |  |
+| clients/web | 41 | 40 | 0 | 1 |  |
+| clients/intellij | 0 | 0 | 0 | 0 | not built (`[java.intellij]`) |
+| clients/maven-spy | 7 | 7 | 0 | 0 |  |
+| e2e/cli | 25 | 25 | 0 | 0 |  |
+| plugins/test-runner | 134 | 131 | 0 | 3 |  |
+| plugins/java-compiler | 121 | 121 | 0 | 0 |  |
+| plugins/kotlin-compiler | 19 | 19 | 0 | 0 |  |
+| plugins/groovy-compiler | 15 | 15 | 0 | 0 |  |
+| plugins/auditor | 36 | 36 | 0 | 0 |  |
+| plugins/publisher | 83 | 83 | 0 | 0 |  |
+| plugins/image-builder | 92 | 92 | 0 | 0 |  |
+| plugins/minified | 24 | 24 | 0 | 0 |  |
+| plugins/formatter | 125 | 123 | 0 | 2 |  |
+| plugins/spring-boot | 33 | 33 | 0 | 0 |  |
+| plugins/quarkus | 59 | 59 | 0 | 0 |  |
+| plugins/grails | 1 | 1 | 0 | 0 |  |
+| plugins/protobuf | 21 | 21 | 0 | 0 |  |
+| plugins/generator | 47 | 47 | 0 | 0 |  |
+| plugins/openapi | 11 | 11 | 0 | 0 |  |
+| plugins/localizer | 3 | 3 | 0 | 0 |  |
+| plugins/antlr | 8 | 8 | 0 | 0 |  |
+| plugins/taglib | 5 | 5 | 0 | 0 |  |
+| plugins/jenkins-test | 3 | 3 | 0 | 0 |  |
+| plugins/avro | 10 | 10 | 0 | 0 |  |
+| plugins/schema-registry | 0 | 0 | 0 | 0 | no tests |
+| plugins/json-schema | 4 | 4 | 0 | 0 |  |
+| plugins/asyncapi | 8 | 8 | 0 | 0 |  |
+| plugins/jaxb | 4 | 4 | 0 | 0 |  |
+| plugins/jooq | 15 | 15 | 0 | 0 |  |
+| plugins/lint | 37 | 37 | 0 | 0 |  |
+| plugins/android | 144 | 144 | 0 | 0 |  |
+| plugins/micronaut | 21 | 21 | 0 | 0 |  |
+| plugins/hibernate | 6 | 6 | 0 | 0 |  |
+| plugins/intellij | 11 | 11 | 0 | 0 |  |
+| plugins/javafx | 0 | 0 | 0 | 0 | no tests |
+| plugins/helidon | 11 | 11 | 0 | 0 |  |
+| plugins/graph | 238 | 238 | 0 | 0 |  |
+| e2e/engine | 47 | 47 | 0 | 0 |  |
+| **all 65** | 18079 | 17896 | 94 | 89 | |
+
+## Test JVMs and memory
+
+Each `java:test` action is one fresh `junit` worker (`-Xmx128m`, about 70–170 MiB resident: it reads
+the run's JFR recording) forking one test JVM on the member's JDK (or the pack's, for a member below
+it) with three quarters of the worker's 512 MiB budget as its heap (384 MiB) unless the suite's own
+`jvm-args` set one; neither JVM is reused. A test action takes a quarter of the run slots (6 of 24
+here), so at most four suites run at once: before that, `jk test -m server/engine` ran its 17
+prerequisites' suites together, up to 15 workers and 17 test JVMs, and the tree peaked at 7.0–7.4 GiB.
+The whole-tree runs: the first 18 min 28 s, peak 4.46 GiB for the whole process tree (jkd 143 MiB,
+pack host 300 MiB, the `javac` worker 3.66 GiB while test compiles overlap the first suites, `junit`
+workers 348 MiB in at most 4, test JVMs and what they start 2.1 GiB in at most 10, the largest
+799 MiB); the second and third 18 min 15 s and 17 min 54 s, peak 2.92 and 2.97 GiB (no compiles).
+jkd's own resident size grew over the three runs, 143 → 209 → 239 MiB (not profiled; outside this
+branch's area). The self-host build test is unchanged by this branch: cold 40 s at 2.28 GiB, the
+53-member ABI edit 16.6 s at 2.46 GiB, jkd 60–80 MiB.
+
+## Reading
+
+- What a suite reads keys its result (`packs/java/DESIGN.md`), so a suite stores nothing on its first
+  run (it finds its reads) and caches from its second. Over the three whole-tree runs
+  the second ran 40 suites and replayed 16, the third ran 15 and replayed 41. What keeps a suite
+  running is what it does: the worker reported 28 suites finding new reads (keyed from the next run),
+  5 listing the environment's names, 4 starting programs (`server/engine` among them: jk's
+  `CheckoutUntouched` runs `git` after every class, so its 18 minutes recur on every run), one reaching
+  Maven Central, and `plugins/test-runner`, whose classes are the probe's own.
+- The engine's suite runs in one test JVM, serially, for about 18 minutes: jk's own launcher splits a
+  suite over several JVMs (`JUnitLauncher` workers), which the pack does not.
+- Before the pack handed suites jk's launcher's sandbox flags, `shared/core` failed 5 `HermeticReads`
+  tests (`@TempDir` landed inside the sandbox's own `test-homes`); before it named jk's worker jars
+  (`-Djk.<worker>.plugin.jar`), the engine failed 182; before tests ran on the pack's JDK for members
+  below it, `plugins/java-compiler` failed 60 on JDK 17.
+
+# Big trees: how an in-tree output like node_modules is kept (2026-11-27, branch `contracts`)
+
+Review K5 asked whether a large tree should be stored file by file or as one packed object.
+`JK_BENCH_TREE=3000 go test ./internal/pack -run TestBenchBigTree -v` generates a pnpm-shaped
+`node_modules` (3,000 packages: 30,000 small files, 72.5 MiB, 9,300 symbolic links) and drives the
+real collect, store and restore path of an action whose output is that tree at the workspace
+root. Two runs on the shared 24-core host (other agents' builds running), ms:
+
+| What | files (+ link list) | packed (one tar blob) |
+|---|---|---|
+| store, empty CAS | 1,382 / 2,194 | 756 / 868 |
+| store again, blobs present (a rerun after a small install change) | 157 / 192 | 755 / 941 |
+| CAS after | 30,001 blobs, 73.8 MiB | 1 blob, 105.4 MiB |
+| restore into an empty tree (another checkout, a deleted `node_modules`) | 1,408 / 1,786 | 1,306 / 1,649 |
+| digest walk of the tree, memo warm (what a hit or a `digest` output costs on a no-op) | 214 / 237 | same |
+| digest walk, cold | 516 / 604 | same |
+| removing the tree first (a stale restore) | 1,037 / 1,179 | same |
+
+## Reading
+
+- Packing is not measurably better where it matters: restoring is 7–8% faster, storing a warm
+  tree is four to five times slower (the archive is rebuilt and rehashed each time, where per-file
+  blobs are only hashed), it is 43% larger (tar's 512-byte headers on 30,000 small files), and it
+  shares nothing between two installs that differ in one package. So `store: files` is the
+  default, a tree with links gets a small list of them beside its file blobs (made after the
+  files on restore), and `packed` is there for a pack that wants one CAS object per tree.
+- The floor is the filesystem: ~1.4–1.8 s to create 30,000 files and 9,300 links either way, and
+  ~1 s to remove them. A pack whose tool updates its tree in place cheaper than that should use
+  `store: digest` (nothing stored; a hit costs the ~0.2 s warm walk).
+- Not measured: a real `pnpm install` against these numbers, macOS (APFS clones) and Windows.
+# jk's own tests through jkd: POMs, split suites, the caller's environment (2026-11-27, branch `java-tests`)
+
+`TestSelfHostJavaTests` with `JK_E2E_SELFHOST_TESTS=whole` as above (private home and stores; the
+host shared with other agents' work). Before is the section above (18 min 28 s, 4.46 GiB); `main`
+at `8cb2da3` gave `server/engine` 104 failures in 20 min 17 s on its own (`=server/engine`).
+
+| whole-tree `jk test` | wall | peak RSS, whole tree | jkd | `junit` workers | test JVMs and what they start |
+|---|---|---|---|---|---|
+| before, run 1 / 2 / 3 | 18:28 / 18:15 / 17:54 | 4.46 / 2.92 / 2.97 GiB | 143 / 209 / 239 MiB | 348 MiB in ≤ 4 | 2.1 GiB in ≤ 10 |
+| one run slot per test JVM, run 1 / 2 / 3 | 4:33 / 4:09 / 4:15 | 10.4 / 9.0 / 8.1 GiB | 144 / 242 / 257 MiB | 2.1–2.7 GiB in ≤ 26 | 6.9–7.9 GiB in ≤ 37 |
+| **two run slots per test JVM** (the branch), run 1 / 2 / 3 | **4:29 / 4:15 / 3:55** | **7.3 / 7.4 / 7.8 GiB** | 156 / 205 / 247 MiB | 1.2–1.3 GiB in ≤ 13 | 5.1–6.1 GiB in ≤ 27 |
+
+`TestSelfHostJavaTree` on the branch (after the per-workspace memo of POMs and vendored siblings):
+cold 50.1–51.5 s, no-op 1.43–1.45 s, body edit 1.34–1.40 s, ABI edit 16.9–17.8 s, peak 2.17–3.04 GiB
+(the `javac` worker), jkd 60–85 MiB; `main` on the same host the same hour: cold 39.7–39.9 s, no-op
+1.42–1.44 s, body edit 1.32–1.36 s, ABI edit 16.5–16.7 s, peak 2.15–2.73 GiB. The cold build is
+about 10 s slower and that is not explained: the POMs take 0.6 s of the first plan in all, and the
+vendored-sibling lookup that took 10.8 s per plan is now done once over the members already read.
+
+The `javac` worker is 3.0 GiB of the first run's peak (test compiles overlap the first suites), as
+before (3.66 GiB). The build test is unchanged by this branch: `build -S` 2.19–2.45 GiB, jkd 61–63 MiB.
+Runs 2 and 3 ran 40 and 15–16 suites and replayed 16 and 40–41, as before.
+
+The first whole-tree run on the branch, by member (18,089 cases, 17,932 passed, 60 failed, 97 skipped;
+before 18,079, 17,896, 94, 89):
+
+| member | tests | passed | failed | skipped | why |
+|---|---|---|---|---|---|
+| shared/host | 462 | 449 | 0 | 13 |  |
+| shared/plugin-sdk | 98 | 93 | 4 | 1 | 4 `Picked up JAVA_TOOL_OPTIONS` (also on `main`) |
+| shared/jk-api | 272 | 272 | 0 | 0 |  |
+| shared/core | 2587 | 2574 | 10 | 3 | 9 `Picked up JAVA_TOOL_OPTIONS`; 1 `SelfHostingTomlTest`, the rewritten root manifest (all 10 also fail on `main`) |
+| shared/client-io | 926 | 918 | 0 | 8 |  |
+| shared/dynamic-surface | 48 | 48 | 0 | 0 |  |
+| shared/guard-api | 202 | 184 | 0 | 18 |  |
+| shared/code-graph | 122 | 122 | 0 | 0 |  |
+| shared/sigstore | 4 | 4 | 0 | 0 |  |
+| server/io | 359 | 359 | 0 | 0 |  |
+| server/resolver | 623 | 623 | 0 | 0 |  |
+| shared/toolchain-jdk | 601 | 596 | 0 | 5 |  |
+| server/toolchain | 536 | 536 | 0 | 0 |  |
+| shared/wire | 323 | 323 | 0 | 0 |  |
+| shared/ide | 23 | 23 | 0 | 0 |  |
+| server/guard | 358 | 357 | 1 | 0 | 1 `Picked up JAVA_TOOL_OPTIONS` (also on `main`) |
+| server/test-orchestrator | 45 | 45 | 0 | 0 |  |
+| server/engine | 5190 | 5141 | 36 | 13 | 17 `git` in the checkout: jk resolves the copy's identity through `[workspace] modules`, which the rewritten root spells `members`, and HermeticReads fences it; 8 `Picked up JAVA_TOOL_OPTIONS` in a child JVM's output; 5 Unix sockets past 102 bytes under the private `user.home`; 4 jk's `target/test-classes` layout; 2 the rewritten root manifest |
+| server/pack-host | 54 | 54 | 0 | 0 |  |
+| server/guard/packs/spring | 0 | 0 | 0 | 0 | no tests |
+| server/guard/packs/quarkus | 0 | 0 | 0 | 0 | no tests |
+| server/guard/packs/helidon | 0 | 0 | 0 | 0 | no tests |
+| server/guard/packs/android | 0 | 0 | 0 | 0 | no tests |
+| server/guard/packs/library | 0 | 0 | 0 | 0 | no tests |
+| server/guard/packs/monorepo | 0 | 0 | 0 | 0 | no tests |
+| clients/cli | 3682 | 3645 | 9 | 28 | 9 `EngineSpawnSilentPeerTest`: Unix sockets past 102 bytes under the private `user.home` (`ShortTempDirs`); not rerun on `main` |
+| clients/cli-terminal | 105 | 103 | 0 | 2 |  |
+| clients/web | 41 | 40 | 0 | 1 |  |
+| clients/intellij | 0 | 0 | 0 | 0 | not built (`[java.intellij]`) |
+| clients/maven-spy | 7 | 7 | 0 | 0 |  |
+| e2e/cli | 25 | 25 | 0 | 0 |  |
+| plugins/test-runner | 134 | 131 | 0 | 3 |  |
+| plugins/java-compiler | 121 | 121 | 0 | 0 |  |
+| plugins/kotlin-compiler | 19 | 19 | 0 | 0 |  |
+| plugins/groovy-compiler | 15 | 15 | 0 | 0 |  |
+| plugins/auditor | 36 | 36 | 0 | 0 |  |
+| plugins/publisher | 83 | 83 | 0 | 0 |  |
+| plugins/image-builder | 92 | 92 | 0 | 0 |  |
+| plugins/minified | 24 | 24 | 0 | 0 |  |
+| plugins/formatter | 125 | 123 | 0 | 2 |  |
+| plugins/spring-boot | 33 | 33 | 0 | 0 |  |
+| plugins/quarkus | 59 | 59 | 0 | 0 |  |
+| plugins/grails | 1 | 1 | 0 | 0 |  |
+| plugins/protobuf | 21 | 21 | 0 | 0 |  |
+| plugins/generator | 47 | 47 | 0 | 0 |  |
+| plugins/openapi | 11 | 11 | 0 | 0 |  |
+| plugins/localizer | 3 | 3 | 0 | 0 |  |
+| plugins/antlr | 8 | 8 | 0 | 0 |  |
+| plugins/taglib | 5 | 5 | 0 | 0 |  |
+| plugins/jenkins-test | 3 | 3 | 0 | 0 |  |
+| plugins/avro | 10 | 10 | 0 | 0 |  |
+| plugins/schema-registry | 0 | 0 | 0 | 0 | no tests |
+| plugins/json-schema | 4 | 4 | 0 | 0 |  |
+| plugins/asyncapi | 8 | 8 | 0 | 0 |  |
+| plugins/jaxb | 4 | 4 | 0 | 0 |  |
+| plugins/jooq | 15 | 15 | 0 | 0 |  |
+| plugins/lint | 37 | 37 | 0 | 0 |  |
+| plugins/android | 144 | 144 | 0 | 0 |  |
+| plugins/micronaut | 21 | 21 | 0 | 0 |  |
+| plugins/hibernate | 6 | 6 | 0 | 0 |  |
+| plugins/intellij | 11 | 11 | 0 | 0 |  |
+| plugins/javafx | 0 | 0 | 0 | 0 | no tests |
+| plugins/helidon | 11 | 11 | 0 | 0 |  |
+| plugins/graph | 238 | 238 | 0 | 0 |  |
+| e2e/engine | 47 | 47 | 0 | 0 |  |
+
+## Reading
+
+- **The wall is the engine's suite.** It runs split by class over 6 JVMs (`TestRunner --pull`, jk's
+  `PullWorkerPool` protocol: one queue, the slowest recorded class first), 4–6 minutes where one JVM
+  took 18–20; everything else runs beside it.
+- **The memory went up.** Admission against the host is a lease per test action (each JVM's heap
+  plus jk's overhead, 544 MiB at the default 384 MiB heap, plus 192 MiB for the driver), against
+  jkd's budget of about 27 GB on this 30 GB host, which does not bind: with one run slot per test JVM
+  (memory alone limiting) 33 test JVMs and 21 drivers ran at once and the tree peaked at 10.4 GiB.
+  A test JVM now takes two run slots (`TestJvms.SLOTS_PER_JVM`), so at most 12 run at once on 24
+  cores: 7.3–7.8 GiB, for the same wall. Not tried: three slots, or a `JK_WORKER_MEMORY=junit=…`
+  budget, which `offerFor` would apply to the drivers' leases.
+- **What was the pack's, and fixed:** 64 engine cases found no POM beside a sibling's worker jar
+  (jk's `PackageSteps.writeSidecarPom`; the pack now writes `InstallPlans.renderedPomBytes` beside
+  every jk workspace member's jar); with the POM there, 48 more could not resolve its parents and
+  BOMs (`javatest.SeedLock` now copies each seeded POM's parent and import chain, as jk's store holds
+  them); then 10 found no `PluginMain` in a worker jar (jk vendors a worker module's sibling classes
+  into its jar, `PackagingKeys.packagedContributions`; the pack's jar action now does too). The
+  engine went 104 → 46 → 36. `shared/host` and `shared/client-io` lost 4 socket-length failures to a
+  shorter temp root for the test's homes (`e2e`: `shortTempDir`).
+- **What is not the pack's** (the 60 left): 22 are `Picked up JAVA_TOOL_OPTIONS: -Duser.home=…` in a
+  child JVM's output, and 14 are Unix sockets that do not fit the JDK's 102 bytes under the
+  private home: both follow from the harness giving every child a private `user.home` through
+  `JAVA_TOOL_OPTIONS` (the JVM takes `user.home` from the password database, not `HOME`), which
+  jk's own runs do not have; `shared/core`, `shared/plugin-sdk` and `server/guard` fail the same 15
+  on `main`. 17 engine cases run `git` in the copy because jk's `WorkspaceScan` reads
+  `[workspace] modules` and the rewritten root says `members` (jkd refuses `modules`), so
+  `ProjectIdentity` falls back to git and `HermeticReads` fences it; 3 parse the rewritten root
+  manifest; 4 expect jk's `<module>/target/test-classes` layout. Each would pass on jk's own tree and
+  home; none was bent to pass here.
+- **jkd's memory over three runs:** heap profiles after each run (`JKD_PPROF`, `heap?gc=1`) showed the
+  live heap 66 → 83 → 115 MB, the growth in the settled jobs: each kept its whole event log and its
+  journal recorder's accumulator, every case of its run. A settled recorder now drops its
+  accumulator, and settled jobs are forgotten past 32 MiB of events (`daemon.Config.RetainBytes`)
+  as well as past 64: live heap 55 → 78 → 81 MB. RSS still rose 156 → 205 → 247 MiB: what the
+  runtime has not returned after the run's own peak (not measured further); about 21–25 MB of the
+  last run's prepared actions (`Executor.prepare`) stays live, not growing, its holder not found.
+- Several cold `build -S` runs failed `clients/maven-spy:java:compile`: `maven-core-3.10.0.jar` is
+  a lock row on neither store of this machine, so every cold run in a fresh home fetches it, and
+  after a day of such runs Maven Central answered HTTP 429 (wait 18 minutes). Network, not the pack.
+
+# The graph's memory, part two (2026-11-27, branch `graph-lean`)
+
+Same harnesses as part one (`TestMemoryPhases` in-process; peak anon RSS now logged beside the
+total, since a mapped snapshot's or frozen linker's pages count in RSS but are page cache), plus
+`TestBenchGraphMemory` (`e2e/graphmem_test.go`: `jk code usages` through the real `jk` and `jkd`
+against a private home, jkd's RSS sampled four times a second) and `TestSelfHostJavaTree` with
+`JK_E2E_SELFHOST_GRAPH=1` (a graph question after the cold build, then the linker's two-minute idle
+drop, each later build's figure including the 15 s after it). "Before" is `wave-x` (`03d46bc`),
+same host. The host was shared and loaded (another agent's e2e loops and a 14-core busy loop for
+part of the time: load 16–80): walls are good to ±25 %; memory under load runs high (the collector
+lags), so before/after pairs were run back to back.
+
+**jk's Java tree, in-process** (7,136 Java files, 340,306 nodes, 1.58 M edges; no exact tier):
+
+| | before | after |
+|---|---|---|
+| first question (index): wall / peak RSS | 10.8–11.2 s / 888–964 MiB | 11.0–13.7 s / 626–658 MiB (anon 606–642) |
+| settled, linker held | 407–413 MiB (live heap 311 MB) | **70–81 MiB** (anon 54–65, live 27–29 MB) |
+| an edit with the linker held: wall / settled | 0.51–0.54 s / 410–413 MiB | 0.41–0.64 s / 95–107 MiB |
+| settled, linker dropped | 71–72 MiB | 65–68 MiB |
+| background refresh, no linker in memory: wall / peak | 3.7–7.2 s / 607–624 MiB | **0.46–0.66 s / 118–188 MiB** (anon 62–85) |
+| the snapshot write after it: peak | 803–852 MiB | 300 MiB (anon 132) |
+
+Snapshots byte for byte equal to before's (whole-tree `cmp`, both trees).
+
+**Through `jk code`** (`TestBenchGraphMemory`, jkd's peaks, one run each):
+
+| jk's Java tree | before | after |
+|---|---|---|
+| first question (index) | 15.1 s, 897 MiB | 12.0 s, 627 MiB |
+| the 10 s after it (base build, snapshot write, first freeze) | 1,040 MiB | 692 MiB |
+| an edit and its question / the 10 s after | 0.83 s, 615 / 750 MiB | 0.55 s, 253 / 266 MiB |
+| the idle drop window | 425 MiB | 128 MiB |
+| after the drop: an edit and its question / the 10 s after | 3.84 s, 732 / 754 MiB | **0.49 s, 84** / 265 MiB |
+
+| this repository (exact tier, a fresh home: cold build cache) | before | after |
+|---|---|---|
+| first question | 1.33 s, 218 MiB | 1.26 s, 188 MiB |
+| the 10 s after it (the exact pass starts) | 155 MiB | 115 MiB |
+| an edit and its question / the 10 s after | 0.36 s, 120 / 131 MiB | 0.33 s, 88 / 277 MiB |
+| the idle drop window (exact passes finish) | 407 MiB | 330 MiB |
+| after the drop: an edit and its question | 1.58 s, 193 MiB | **0.10 s, 72 MiB** |
+
+On a cold cache the other-platform listings now compile their dependencies for five platforms: the
+first run's go processes reached a 2.0–5.1 GiB process tree here (all five at once before the
+listings were bounded to two; 3.0 GiB before this branch, whose source passes compiled nothing).
+
+**Self-host with a graph** (`JK_E2E_SELFHOST_GRAPH=1`, jkd's peaks; before skipped the refresh of
+a tree over 2,000 files whose linker was dropped, so its later rows hold no refresh):
+
+| | before | after (two runs) |
+|---|---|---|
+| first graph question | 18.1 s, 891 MiB | 11.8–12.9 s, 628–692 MiB |
+| warm no-op (+15 s) | 126 MiB | 129–132 MiB |
+| body edit (+15 s) | 137 MiB | 322–341 MiB |
+| ABI edit (+15 s) | 142 MiB | 345–374 MiB |
+
+Without a graph (the plain self-host test) jkd stays at 63–87 MiB and the tree at 2,220–2,432 MiB
+(2,188–2,437 in part one): no first index runs unasked on a tree that large.
+
+## What changed, by what it saved
+
+- **Facts as packed blobs, spilled** (`internal/graph/facts.go`): a file's facts are three
+  varint blobs (fragments' facts; type-level and member resolution) in an unnamed file read back
+  with pread; signatures and doc comments left the string table for the blobs. Java tree, linker
+  held: live heap 311 → 115 MB.
+- **Frozen linker** (`internal/graph/frozen.go`): the string table, per-id tables and indices as
+  sorted arrays in a mapped file, the heap holding later ids, written pages and index differences;
+  a linker thaws from the last frozen files and puts again only the units whose blobs changed.
+  Held linker 115 → 27 MB live; a cold refresh no longer relinks the tree. A freeze writes ~160 MB
+  on the Java tree, streamed.
+- **Export data for Go's other platforms** (`internal/gopack/gograph/member.go`): facts equal on
+  all 682 files here (`TestExportMatchesSource`); the pass's peak 414 → 326–342 MiB in-process. The
+  platform passes now type-check after the host pass, not beside it.
+- **Mapped pages let go as read** by the merged snapshot write and the warm scan: 408 → 300 MiB
+  after a background refresh.
+
+## What did not help, or was not taken
+
+- **Tree-sitter's Java parse** peaks at 580–690 MiB parse-only however the parse slots (6–24), the
+  bytes in flight (32–128 KiB), GOGC (25–100), the arena drain (256 KiB–1 MiB) or a soft limit are
+  set (1.7–1.8 GiB under a 14-core busy loop): ~370 MB live at a collection is per-parser GLR
+  scratch and node arenas, and the rest garbage made faster than a collection marks.
+- **A soft memory limit during the index read** (`Config.IndexMemoryLimit`): 384 MiB held the read
+  at 426–428 MiB anon but the first answer took 14.2–19.2 s against 12.0–12.4 (448 MiB: 13.2–13.6
+  s, 470 anon), and the base build, snapshot write and freeze after the answer peak at ~560–600 MiB
+  anon either way. Off by default.
+
+## Not met, not measured
+
+- The refresh after a build on jk's tree with a graph: jkd 129–374 MiB (target 100). The refresh
+  itself is ~120–190 MiB; a full snapshot rewrite follows every change (the merge's arrays are
+  sized by the base graph). An incremental snapshot format would be the next lever.
+- Indexing jk's Java tree: ~630 MiB in-process (target 400); first answer 0–10 % slower than
+  before here (+7–8 % in the back-to-back pairs; faster through `jk code`).
+- A held linker on this repository: ~97 MiB (target 60); with no linker the process holds 65–88.
+- This repository's exact pass: 326–342 MiB in-process, 277–330 MiB in jkd (target 200).
+- macOS and Windows (Windows reads frozen files and snapshots instead of mapping them): not run.
+# Runtime hosts: the Java jk engine against jkd on jk's tree (2026-11-27/28, branch `java-lean`)
+
+For `docs/design/runtime-hosts.md`. `TestRuntimeHostsOldJk` and `TestRuntimeHostsJkd`
+(`e2e/runtimehosts_bench_test.go`, prototype, Linux):
+
+```
+JK_E2E_RTBENCH=old JK_E2E_SELFHOST=1 go test ./e2e -run TestRuntimeHostsOldJk -v -timeout 3h
+JK_E2E_RTBENCH=jkd JK_E2E_SELFHOST=1 JK_E2E_NETWORK=1 go test ./e2e -run TestRuntimeHostsJkd -v -timeout 3h
+```
+
+Each copies `wip/pack-host` (`379a36c117`), makes it a git repository of its own, and runs: cold
+build, no-op, a body edit and an ABI edit in `shared/host` (`build -S`), the whole default test
+suite (`test --continue`; the old jk with `-b`, no guard scripts), `jk format --check` (old jk
+only), the resident tree 1 and 15 minutes after the last command, then a no-op and a body edit.
+Each takes `/var/tmp/jkd-selfhost.lock` (close-on-exec) for its commands and drops it for the
+idle wait. The old jk is the installed 0.60.1-SNAPSHOT client with a private `JK_HOME` (bin and
+lib copied; store, `~/.m2` and the JDKs reflinked; no action cache or state), its own engine on a
+private port, `HOME`/`user.home` private; its copy builds no CLI native image (`[native] enabled
+= true` instead of `"always"`: it took minutes and 4 GiB, and jkd builds none) and lists no
+`clients/intellij`. Columns: wall, CPU of the daemon's process tree (live processes and reaped
+children, from `/proc/<pid>/stat`), the clients' CPU, the tree's peak RSS at one instant, the
+processes then, and per class the peak sum (count, largest) and CPU of the processes the sampler
+saw (short-lived ones mostly unattributed). Load averages are in each block (24 threads).
+
+```
+== old jk, run 1 (22:39)
+load before: 27.59 32.12 35.68 8/2767 2835240
+| cold build | 72.0 s | 380 s | 0.4 s | 3792 MiB | 4 | compiler (pull) 3199 MiB; engine 710 MiB; JkKtsHostKt 398 MiB; plugin or test JVM (one-shot) 397 MiB; java 269 MiB; javac 93 MiB; ProbeJunitMain 78 MiB; systemd-inhibit 5 MiB; cat 2 MiB; . 0 MiB || CPU by class: compiler (pull) 272 s; engine 81 s; JkKtsHostKt 12 s; plugin or
+| warm no-op | 0.7 s | 3 s | 0.0 s | 2998 MiB | 3 | compiler (pull) 2062 MiB; engine 544 MiB; JkKtsHostKt 398 MiB || CPU by class: engine 2 s |
+| body edit | 1.8 s | 9 s | 0.1 s | 2168 MiB | 4 | compiler (pull) 1178 MiB; engine 582 MiB; JkKtsHostKt 398 MiB; git 8 MiB || CPU by class: engine 9 s |
+| ABI edit | 11.2 s | 62 s | 0.2 s | 3525 MiB | 5 | compiler (pull) 2508 MiB; engine 616 MiB; JkKtsHostKt 398 MiB; systemd-inhibit 5 MiB; cat 2 MiB || CPU by class: compiler (pull) 47 s; engine 15 s |
+| whole test suite | 204.2 s | 1853 s | 0.9 s | 11000 MiB | 20 | compiler (pull) 5068 MiB; test JVM (pull) 4762 MiB in up to 17 (largest 1321); plugin or test JVM (one-shot) 1062 MiB in up to 6 (largest 808); engine 726 MiB; JkKtsHostKt 398 MiB; ProjectIdentityTest$WriterMain 241 MiB in up to 4 (largest 60); InstallLockHolderMai
+| format check | 10.2 s | 125 s | 0.1 s | 3584 MiB | 6 | warm plugin (serve) 1187 MiB; compiler (pull) 1094 MiB; engine 523 MiB; JkKtsHostKt 398 MiB; plugin or test JVM (one-shot) 348 MiB; java 240 MiB || CPU by class: warm plugin (serve) 115 s; plugin or test JVM (one-shot) 4 s; engine 3 s; java 2 s |
+load after: 24.03 31.57 34.72 6/3019 3099152
+idle +1 min: tree 2995 MiB in 4 processes (warm plugin (serve) 1178, compiler (pull) 1082, JkKtsHostKt 398, engine 335 MiB)
+idle +15 min: tree 332 MiB in 1 processes (engine 332 MiB)
+idle CPU from +1 to +15 min: 13.2 s
+load before the commands after idle: 16.93 18.11 24.09 7/2807 3850905
+| no-op after 15 min idle | 2.4 s | 8 s | 0.0 s | 633 MiB | 11 | engine 450 MiB; git 119 MiB in up to 4 (largest 37); JkKtsHostKt 80 MiB; git-lfs 76 MiB in up to 4 (largest 19); systemd-inhibit 5 MiB; cat 2 MiB || CPU by class: engine 5 s; git 2 s |
+| body edit after idle | 4.3 s | 18 s | 0.2 s | 885 MiB | 9 | engine 450 MiB; compiler (pull) 253 MiB; JkKtsHostKt 81 MiB; git 78 MiB in up to 3 (largest 37); git-lfs 38 MiB in up to 2 (largest 19); . 0 MiB || CPU by class: engine 12 s; compiler (pull) 4 s; git 2 s |
+== old jk, run 2 (23:21)
+load before: 18.09 15.37 19.83 5/2618 599497
+| cold build | 69.9 s | 378 s | 0.4 s | 3190 MiB | 5 | compiler (pull) 2605 MiB; engine 652 MiB; JkKtsHostKt 392 MiB; plugin or test JVM (one-shot) 391 MiB; java 283 MiB; javac 94 MiB; ProbeJunitMain 62 MiB; EmptyMain 35 MiB; systemd-inhibit 5 MiB; cat 2 MiB || CPU by class: compiler (pull) 271 s; engine 80 s; JkKtsHostKt 12 s; 
+| warm no-op | 0.8 s | 2 s | 0.0 s | 2519 MiB | 3 | compiler (pull) 1721 MiB; engine 418 MiB; JkKtsHostKt 393 MiB || CPU by class: engine 2 s |
+| body edit | 5.9 s | 12 s | 0.2 s | 1938 MiB | 7 | compiler (pull) 1060 MiB; engine 451 MiB; JkKtsHostKt 393 MiB; git 34 MiB in up to 4 (largest 8) || CPU by class: engine 10 s |
+| ABI edit | 21.1 s | 78 s | 0.2 s | 2775 MiB | 5 | compiler (pull) 1977 MiB; engine 468 MiB; JkKtsHostKt 394 MiB; systemd-inhibit 5 MiB; cat 2 MiB || CPU by class: compiler (pull) 62 s; engine 15 s |
+| whole test suite | 205.4 s | 1834 s | 0.9 s | 10690 MiB | 22 | compiler (pull) 5939 MiB in up to 2 (largest 5939); test JVM (pull) 4165 MiB in up to 16 (largest 1619); plugin or test JVM (one-shot) 1011 MiB in up to 7 (largest 755); engine 753 MiB; JkKtsHostKt 394 MiB; ProjectIdentityTest$WriterMain 219 MiB in up to 4 (largest
+| format check | 9.8 s | 120 s | 0.1 s | 3625 MiB | 6 | warm plugin (serve) 1196 MiB; compiler (pull) 1121 MiB; engine 477 MiB; JkKtsHostKt 394 MiB; plugin or test JVM (one-shot) 348 MiB; java 242 MiB; systemd-inhibit 5 MiB; cat 2 MiB || CPU by class: warm plugin (serve) 111 s; plugin or test JVM (one-shot) 4 s; engine 3 s; java
+load after: 17.37 22.49 22.16 9/2970 866399
+idle +1 min: tree 3021 MiB in 4 processes (warm plugin (serve) 1179, compiler (pull) 1106, JkKtsHostKt 394, engine 341 MiB)
+idle +15 min: tree 337 MiB in 1 processes (engine 337 MiB)
+idle CPU from +1 to +15 min: 12.5 s
+load before the commands after idle: 19.43 18.07 20.15 7/2879 1631658
+| no-op after 15 min idle | 2.1 s | 7 s | 0.0 s | 606 MiB | 10 | engine 451 MiB; git 106 MiB in up to 4 (largest 34); JkKtsHostKt 79 MiB; git-lfs 58 MiB in up to 3 (largest 19); systemd-inhibit 5 MiB; cat 2 MiB || CPU by class: engine 5 s; git 1 s |
+| body edit after idle | 3.5 s | 17 s | 0.2 s | 877 MiB | 7 | engine 453 MiB; compiler (pull) 253 MiB; JkKtsHostKt 80 MiB; git 62 MiB in up to 2 (largest 37); git-lfs 38 MiB in up to 2 (largest 19) || CPU by class: engine 11 s; compiler (pull) 3 s; git 1 s |
+== jkd, run 1 (23:02; copy without a git repository)
+load before: 19.72 18.64 24.14 20/2955 3866793
+| cold build | 78.9 s | 357 s | 0.1 s | 2381 MiB | 3 | worker javac 2140 MiB; PackHostMain 235 MiB; jkd 66 MiB || CPU by class: worker javac 301 s; PackHostMain 52 s; jkd 4 s |
+| warm no-op | 1.1 s | 2 s | 0.0 s | 2403 MiB | 3 | worker javac 2140 MiB; PackHostMain 196 MiB; jkd 66 MiB || CPU by class: jkd 1 s |
+| body edit | 0.7 s | 1 s | 0.0 s | 2430 MiB | 3 | worker javac 2145 MiB; PackHostMain 216 MiB; jkd 67 MiB || CPU by class:  |
+| ABI edit | 19.6 s | 101 s | 0.1 s | 2445 MiB | 3 | worker javac 2160 MiB; PackHostMain 216 MiB; jkd 68 MiB || CPU by class: worker javac 99 s; jkd 1 s |
+tests: 18089 cases, 63 failed (exit 4)
+| whole test suite | 112.4 s | 1451 s | 1.5 s | 7722 MiB | 27 | test JVM (pull) 4405 MiB in up to 12 (largest 612); plugin or test JVM (one-shot) 3140 MiB in up to 11 (largest 581); worker javac 3047 MiB; worker junit 1499 MiB in up to 14 (largest 177); java 481 MiB in up to 3 (largest 351); compiler (pull) 454 MiB in up to 2 (l
+load after: 39.63 31.11 28.07 5/3007 4052035
+idle +1 min: tree 1500 MiB in 5 processes (worker javac 873, PackHostMain 212, worker junit 172, worker junit 163, jkd 78 MiB)
+idle +15 min: tree 78 MiB in 1 processes (jkd 78 MiB)
+idle CPU from +1 to +15 min: 10.2 s
+load before the commands after idle: 15.93 14.85 19.80 39/2826 585415
+| no-op after 15 min idle | 9.8 s | 46 s | 0.0 s | 316 MiB | 2 | PackHostMain 234 MiB; jkd 100 MiB || CPU by class: PackHostMain 46 s |
+| body edit after idle | 1.6 s | 5 s | 0.0 s | 505 MiB | 3 | worker javac 242 MiB; PackHostMain 202 MiB; jkd 101 MiB || CPU by class: worker javac 4 s |
+== jkd, run 2 (23:41)
+load before: 16.81 17.56 19.94 6/2738 1646883
+| cold build | 48.0 s | 328 s | 0.1 s | 2453 MiB | 3 | worker javac 2206 MiB; PackHostMain 296 MiB; jkd 65 MiB || CPU by class: worker javac 278 s; PackHostMain 47 s; jkd 3 s |
+| warm no-op | 0.4 s | 1 s | 0.0 s | 2493 MiB | 3 | worker javac 2206 MiB; PackHostMain 219 MiB; jkd 66 MiB || CPU by class:  |
+| body edit | 0.8 s | 2 s | 0.0 s | 2511 MiB | 3 | worker javac 2210 MiB; PackHostMain 231 MiB; jkd 70 MiB; git 8 MiB || CPU by class:  |
+| ABI edit | 16.8 s | 104 s | 0.0 s | 2580 MiB | 3 | worker javac 2313 MiB; PackHostMain 240 MiB; jkd 68 MiB || CPU by class: worker javac 102 s; jkd 1 s |
+tests: 18091 cases, 64 failed (exit 4)
+| whole test suite | 114.5 s | 1670 s | 1.4 s | 6497 MiB | 27 | test JVM (pull) 4426 MiB in up to 12 (largest 611); worker javac 3021 MiB; plugin or test JVM (one-shot) 2900 MiB in up to 10 (largest 586); worker junit 1324 MiB in up to 12 (largest 179); compiler (pull) 406 MiB in up to 2 (largest 243); java 357 MiB in up to 2 (l
+load after: 24.09 21.93 21.18 4/2845 1872275
+idle +1 min: tree 1483 MiB in 5 processes (worker javac 854, PackHostMain 212, worker junit 178, worker junit 158, jkd 77 MiB)
+idle +15 min: tree 77 MiB in 1 processes (jkd 77 MiB)
+idle CPU from +1 to +15 min: 9.3 s
+load before the commands after idle: 0.42 2.62 10.34 1/2375 2101099
+| no-op after 15 min idle | 7.1 s | 38 s | 0.0 s | 316 MiB | 2 | PackHostMain 218 MiB; jkd 98 MiB || CPU by class: PackHostMain 38 s |
+| body edit after idle | 1.5 s | 4 s | 0.0 s | 576 MiB | 3 | worker javac 247 MiB; PackHostMain 226 MiB; jkd 102 MiB || CPU by class: worker javac 3 s |
+```
+
+A first pair ran while another agent held 14 threads busy (load 50–73): old jk cold 123.5 s,
+tests 341 s at 10.3 GiB, no-op after idle 11.0 s; jkd cold 73.0 s, ABI edit 35.6 s, tests 395 s
+at 7.3 GiB (its copy still held the worktree's `.git` file, below), no-op after idle 14.1 s. Not
+used in the design's table.
+
+The javac prototype (`packs/java/proto/JavacWarm.java`; `shared/host` and `shared/jk-api`, 207
+files, Lombok on the processor path, `--release 25`, G1 `-Xmx2g`, JDK 25.0.4.1; two sessions in
+the idle windows above):
+
+| | session 1 | session 2 |
+|---|---|---|
+| fresh JVM, one compile, wall | 2.61, 2.70, 2.78 s | 2.63, 2.78, 2.88, 2.67, 2.76, 2.97 s |
+| fresh JVM with `-XX:AOTCache` (40 MB, from one `-XX:AOTCacheOutput` run) | 1.97, 1.97, 2.00 s | 2.07, 1.87, 2.12, 1.99, 1.99, 1.90 s |
+| one JVM, rounds 1–6 | 3.26, 1.65, 1.85, 1.36, 1.26, 1.45 s | 2.69, 1.37, 1.36, 1.39, 0.95, 1.03 s |
+| one JVM, 4 compiles at once, rounds 1–4 | 5.16, 2.35, 2.20, 1.98 s; 0.81–1.05 GiB | 4.06, 1.84, 1.69, 1.59 s; 0.79–0.89 GiB |
+
+## Reading
+
+- **The old system peaks higher everywhere:** builds 3.2–3.8 GiB against 2.4–2.6, tests
+  10.7–11.0 GiB against 6.5–7.7, a minute idle 3.0 GiB against 1.5, after 15 minutes 330 MiB
+  (the engine never exits) against 77–78 MiB. Its compiler JVM (`-Xmx12288m`) grows to 5–6 GiB
+  during the test run; its formatter (1.2 GiB) and `.kts` host (0.4 GiB) stay ten minutes.
+- **It is faster after an idle spell:** the first no-op 2.1–2.4 s against 7.1–9.8 s. jkd's pack
+  host has idled out (10 minutes) and the plan phase is all of it (run 1: 9,682 of 9,790 ms,
+  38–46 CPU-seconds in the restarted host).
+- **It spends less CPU on the ABI edit:** 62–78 s against 101–104 s (the `javac` worker, which also
+  writes the jars); walls 11–21 s against 17–20 s. Not profiled.
+- **jkd runs the tests in 112–115 s against 204–205 s,** with less CPU (1,451–1,670 s against
+  1,834–1,853 s). jkd's `junit` drivers are 1.3–1.5 GiB of its test peak (12–14 JVMs).
+- **The whole-suite wall in "POMs, split suites, the caller's environment" (4.5 minutes) was
+  inflated by a harness bug:** `copySource` copied the worktree's `.git` file, so jk's tests that
+  run git after every class (`CheckoutUntouched`) ran it against the real `wip/pack-host`
+  checkout. The copy now leaves the file out (and the measurement harness committed twice onto
+  `wip/pack-host` through it before that was found; reset). With the copy's own repository the
+  suite takes 115 s.
+- The cold builds vary (jkd 48 and 79 s; old 70 and 72 s): jkd's run 1 spent 16 s planning on a
+  cold host, then compiled along `server/engine` (23 s) and `clients/cli` (19 s).
+- Not measured: two workspaces, macOS and Windows, a host short of memory, the AOT cache on the pack
+  host itself, the old engine with its AOT caches already recorded (each home was fresh).
+
+## Runtime hosts: collectors and flags per role (2026-11-28, branch `java-lean`)
+
+`TestRuntimeHostsGC` (prototype, `e2e/runtimehosts_bench_test.go`): a wrapper JDK (the real JDK's
+files linked; `bin/java` and `bin/javac` scripts, the wrapper's `bin` first on the children's PATH
+and no other JDK on it, since jkd discovers JDKs by `javac` on PATH through links) whose `java`
+replaces the collector and heap-shape flags of the pack host (`JK_RTB_HOST`) and the `javac`
+worker (`JK_RTB_JAVAC`) and runs every other JVM as asked. Each run: a fresh copy and stores, cold
+`build -S`, no-op, body edit, ABI edit, then the resident tree 60 s later. Columns: cell, command,
+wall, CPU of jkd's tree, client CPU, the tree's peak, processes, the plan phase, per class peak.
+Load under 5 throughout. The first try of c4 failed on my flag (Shenandoah's uncommit delay is
+experimental); c4 and c8 ran after the other cells.
+
+Cells (the flags given; the wrapper drops the descriptor's `-XX:+Use*GC`, G1 periodic, free
+ratio, `-Xmn`, `ShrinkHeapInSteps` and native-trim flags first; a later `-Xmx` wins):
+
+- cell c0-today: host `-XX:+UseSerialGC -Xmn48m -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=30 -XX:TrimNativeHeapInterval=5000`; javac `-XX:+UseG1GC -XX:G1PeriodicGCInterval=30000 -XX:-G1PeriodicGCInvokesConcurrent -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=30 -XX:TrimNativeHeapInterval=10000`
+- cell c1-coh: host `-XX:+UseSerialGC -Xmn48m -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=30 -XX:TrimNativeHeapInterval=5000 -XX:+UseCompactObjectHeaders`; javac `-XX:+UseG1GC -XX:G1PeriodicGCInterval=30000 -XX:-G1PeriodicGCInvokesConcurrent -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=30 -XX:TrimNativeHeapInterval=10000 -XX:+UseCompactObjectHeaders`
+- cell c2-serial192_parallel: host `-XX:+UseSerialGC -XX:+UseCompactObjectHeaders -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=30 -XX:TrimNativeHeapInterval=5000 -Xmx192m`; javac `-XX:+UseParallelGC -XX:+UseCompactObjectHeaders -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=30 -XX:TrimNativeHeapInterval=10000`
+- cell c3-serial128_zgc: host `-XX:+UseSerialGC -XX:+UseCompactObjectHeaders -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=30 -XX:TrimNativeHeapInterval=5000 -Xmx128m`; javac `-XX:+UseZGC -XX:+UseCompactObjectHeaders -XX:ZUncommitDelay=30 -XX:TrimNativeHeapInterval=10000`
+- cell c5-g1_serial: host `-XX:+UseG1GC -XX:+UseCompactObjectHeaders -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=30 -XX:G1PeriodicGCInterval=30000 -XX:TrimNativeHeapInterval=5000`; javac `-XX:+UseSerialGC -XX:+UseCompactObjectHeaders -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=30 -XX:TrimNativeHeapInterval=10000`
+- cell c6-parallel_oldcompiler: host `-XX:+UseParallelGC -XX:+UseCompactObjectHeaders -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=30 -XX:TrimNativeHeapInterval=5000`; javac `-XX:+UseG1GC -XX:G1PeriodicGCInterval=30000 -XX:-G1PeriodicGCInvokesConcurrent -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=30 -XX:MaxRAMPercentage=68 -Xmx12288m`
+- cell c7-c1only_g1threads: host `-XX:+UseSerialGC -Xmn48m -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=30 -XX:TrimNativeHeapInterval=5000 -XX:+UseCompactObjectHeaders -XX:TieredStopAtLevel=1`; javac `-XX:+UseG1GC -XX:G1PeriodicGCInterval=30000 -XX:-G1PeriodicGCInvokesConcurrent -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=30 -XX:TrimNativeHeapInterval=10000 -XX:+UseCompactObjectHeaders -XX:ParallelGCThreads=8 -XX:ConcGCThreads=2`
+- cell c4-oldengine_shenandoah: host `-XX:+UseSerialGC -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=25 -XX:-ShrinkHeapInSteps -XX:TrimNativeHeapInterval=30000 -XX:+UseCompactObjectHeaders -XX:CICompilerCount=4 -XX:MaxMetaspaceSize=256m -Xss512k -Xms8m -Xmx486m`; javac `-XX:+UnlockExperimentalVMOptions -XX:+UseShenandoahGC -XX:+UseCompactObjectHeaders -XX:ShenandoahUncommitDelay=30000 -XX:TrimNativeHeapInterval=10000`
+- cell c8-proposed: host `-XX:+UseSerialGC -XX:+UseCompactObjectHeaders -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=30 -XX:TrimNativeHeapInterval=5000 -Xmx192m`; javac `-XX:+UseG1GC -XX:G1PeriodicGCInterval=30000 -XX:-G1PeriodicGCInvokesConcurrent -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=30 -XX:TrimNativeHeapInterval=10000 -XX:+UseCompactObjectHeaders -XX:ParallelGCThreads=8 -XX:ConcGCThreads=2`
+
+```
+| c0-today | cold build | 38.2 s | 277 s | 0.1 s | 2281 MiB | 3 | plan: 131 actions in 8304 ms | worker javac 2056 MiB; PackHostMain 300 MiB; jkd 65 MiB; git 8 MiB |
+| c0-today | warm no-op | 0.4 s | 1 s | 0.0 s | 1409 MiB | 3 | plan: 131 actions in 260 ms | worker javac 1166 MiB; PackHostMain 209 MiB; jkd 65 MiB |
+| c0-today | body edit | 0.7 s | 2 s | 0.0 s | 1338 MiB | 3 | plan: 131 actions in 254 ms | worker javac 1053 MiB; PackHostMain 219 MiB; jkd 68 MiB |
+| c0-today | ABI edit | 16.9 s | 100 s | 0.0 s | 2421 MiB | 3 | plan: 131 actions in 250 ms | worker javac 2160 MiB; PackHostMain 231 MiB; jkd 67 MiB |
+| c0-today | settled +60 s | jkd 49, PackHostMain 196, worker javac 418 MiB |
+| c1-coh | cold build | 39.2 s | 295 s | 0.1 s | 2286 MiB | 3 | plan: 131 actions in 8369 ms | worker javac 2054 MiB; PackHostMain 291 MiB; jkd 65 MiB |
+| c1-coh | warm no-op | 0.4 s | 1 s | 0.0 s | 1340 MiB | 3 | plan: 131 actions in 260 ms | worker javac 1059 MiB; PackHostMain 214 MiB; jkd 65 MiB |
+| c1-coh | body edit | 0.7 s | 2 s | 0.0 s | 1379 MiB | 3 | plan: 131 actions in 250 ms | worker javac 1088 MiB; PackHostMain 225 MiB; jkd 68 MiB |
+| c1-coh | ABI edit | 15.9 s | 104 s | 0.0 s | 2305 MiB | 3 | plan: 131 actions in 249 ms | worker javac 2037 MiB; PackHostMain 225 MiB; jkd 67 MiB |
+| c1-coh | settled +60 s | jkd 50, PackHostMain 198, worker javac 481 MiB |
+| c2-serial192_parallel | cold build | 38.1 s | 274 s | 0.1 s | 1579 MiB | 3 | plan: 131 actions in 9150 ms | worker javac 1355 MiB; PackHostMain 247 MiB; jkd 64 MiB |
+| c2-serial192_parallel | warm no-op | 0.4 s | 1 s | 0.0 s | 1608 MiB | 3 | plan: 131 actions in 272 ms | worker javac 1355 MiB; PackHostMain 189 MiB; jkd 64 MiB |
+| c2-serial192_parallel | body edit | 0.6 s | 1 s | 0.0 s | 1630 MiB | 3 | plan: 131 actions in 258 ms | worker javac 1364 MiB; PackHostMain 198 MiB; jkd 66 MiB |
+| c2-serial192_parallel | ABI edit | 14.5 s | 87 s | 0.0 s | 1912 MiB | 3 | plan: 131 actions in 255 ms | worker javac 1667 MiB; PackHostMain 208 MiB; jkd 70 MiB |
+| c2-serial192_parallel | settled +60 s | worker javac 1366, jkd 48, PackHostMain 177 MiB |
+| c3-serial128_zgc | cold build | 40.6 s | 290 s | 0.1 s | 4157 MiB | 3 | plan: 131 actions in 9206 ms | worker javac 3939 MiB; PackHostMain 248 MiB; jkd 65 MiB |
+| c3-serial128_zgc | warm no-op | 0.4 s | 1 s | 0.0 s | 3960 MiB | 3 | plan: 131 actions in 271 ms | worker javac 3701 MiB; PackHostMain 195 MiB; jkd 65 MiB |
+| c3-serial128_zgc | body edit | 0.7 s | 2 s | 0.0 s | 3981 MiB | 3 | plan: 131 actions in 261 ms | worker javac 3711 MiB; PackHostMain 205 MiB; jkd 65 MiB |
+| c3-serial128_zgc | ABI edit | 16.0 s | 95 s | 0.0 s | 4580 MiB | 3 | plan: 131 actions in 261 ms | worker javac 4327 MiB; PackHostMain 218 MiB; jkd 71 MiB |
+| c3-serial128_zgc | settled +60 s | jkd 49, worker javac 2403, PackHostMain 178 MiB |
+| c5-g1_serial | cold build | 43.7 s | 274 s | 0.1 s | 1721 MiB | 3 | plan: 131 actions in 7741 ms | worker javac 1267 MiB; PackHostMain 462 MiB; jkd 64 MiB; git 8 MiB |
+| c5-g1_serial | warm no-op | 0.4 s | 1 s | 0.0 s | 1580 MiB | 3 | plan: 131 actions in 243 ms | worker javac 1151 MiB; PackHostMain 365 MiB; jkd 64 MiB |
+| c5-g1_serial | body edit | 0.6 s | 1 s | 0.0 s | 1602 MiB | 3 | plan: 131 actions in 236 ms | worker javac 1160 MiB; PackHostMain 379 MiB; jkd 64 MiB |
+| c5-g1_serial | ABI edit | 18.0 s | 82 s | 0.0 s | 1888 MiB | 3 | plan: 131 actions in 238 ms | worker javac 1482 MiB; PackHostMain 383 MiB; jkd 71 MiB |
+| c5-g1_serial | settled +60 s | PackHostMain 180, jkd 49, worker javac 523 MiB |
+| c6-parallel_oldcompiler | cold build | 38.5 s | 275 s | 0.1 s | 3052 MiB | 3 | plan: 131 actions in 8539 ms | worker javac 2750 MiB; PackHostMain 351 MiB; jkd 64 MiB; git 8 MiB |
+| c6-parallel_oldcompiler | warm no-op | 0.4 s | 1 s | 0.0 s | 1873 MiB | 3 | plan: 131 actions in 253 ms | worker javac 1535 MiB; PackHostMain 274 MiB; jkd 64 MiB |
+| c6-parallel_oldcompiler | body edit | 0.6 s | 1 s | 0.0 s | 1905 MiB | 3 | plan: 131 actions in 243 ms | worker javac 1552 MiB; PackHostMain 286 MiB; jkd 66 MiB |
+| c6-parallel_oldcompiler | ABI edit | 15.2 s | 87 s | 0.0 s | 2787 MiB | 3 | plan: 131 actions in 243 ms | worker javac 2447 MiB; PackHostMain 302 MiB; jkd 71 MiB |
+| c6-parallel_oldcompiler | settled +60 s | jkd 48, worker javac 677, PackHostMain 268 MiB |
+| c7-c1only_g1threads | cold build | 43.5 s | 284 s | 0.1 s | 2157 MiB | 3 | plan: 131 actions in 13618 ms | worker javac 1962 MiB; PackHostMain 149 MiB; jkd 64 MiB |
+| c7-c1only_g1threads | warm no-op | 0.4 s | 1 s | 0.0 s | 1454 MiB | 3 | plan: 131 actions in 310 ms | worker javac 1242 MiB; PackHostMain 155 MiB; jkd 66 MiB |
+| c7-c1only_g1threads | body edit | 0.7 s | 2 s | 0.0 s | 1368 MiB | 3 | plan: 131 actions in 300 ms | worker javac 1141 MiB; PackHostMain 163 MiB; jkd 66 MiB |
+| c7-c1only_g1threads | ABI edit | 15.3 s | 85 s | 0.0 s | 2531 MiB | 3 | plan: 131 actions in 299 ms | worker javac 2300 MiB; PackHostMain 184 MiB; jkd 68 MiB |
+| c7-c1only_g1threads | settled +60 s | jkd 49, PackHostMain 164, worker javac 456 MiB |
+| c0-today | cold build | 41.6 s | 286 s | 0.1 s | 2344 MiB | 3 | plan: 131 actions in 8961 ms | worker javac 2086 MiB; PackHostMain 275 MiB; jkd 64 MiB |
+| c0-today | warm no-op | 0.4 s | 1 s | 0.0 s | 1618 MiB | 3 | plan: 131 actions in 259 ms | worker javac 1339 MiB; PackHostMain 216 MiB; jkd 64 MiB |
+| c0-today | body edit | 0.6 s | 2 s | 0.0 s | 1664 MiB | 3 | plan: 131 actions in 250 ms | worker javac 1373 MiB; PackHostMain 225 MiB; jkd 65 MiB |
+| c0-today | ABI edit | 15.9 s | 97 s | 0.0 s | 2317 MiB | 3 | plan: 131 actions in 254 ms | worker javac 2043 MiB; PackHostMain 235 MiB; jkd 71 MiB |
+| c0-today | settled +60 s | jkd 49, PackHostMain 204, worker javac 427 MiB |
+| c1-coh | cold build | 38.4 s | 273 s | 0.1 s | 2012 MiB | 3 | plan: 131 actions in 8405 ms | worker javac 1777 MiB; PackHostMain 300 MiB; jkd 65 MiB |
+| c1-coh | warm no-op | 0.4 s | 1 s | 0.0 s | 1369 MiB | 3 | plan: 131 actions in 256 ms | worker javac 1118 MiB; PackHostMain 219 MiB; jkd 65 MiB |
+| c1-coh | body edit | 0.6 s | 2 s | 0.0 s | 1290 MiB | 3 | plan: 131 actions in 252 ms | worker javac 991 MiB; PackHostMain 235 MiB; jkd 67 MiB |
+| c1-coh | ABI edit | 16.5 s | 104 s | 0.0 s | 1993 MiB | 3 | plan: 131 actions in 244 ms | worker javac 1726 MiB; PackHostMain 241 MiB; jkd 66 MiB |
+| c1-coh | settled +60 s | PackHostMain 200, jkd 48, worker javac 428 MiB |
+| c2-serial192_parallel | cold build | 38.1 s | 278 s | 0.1 s | 1577 MiB | 3 | plan: 131 actions in 8966 ms | worker javac 1368 MiB; PackHostMain 263 MiB; jkd 64 MiB |
+| c2-serial192_parallel | warm no-op | 0.4 s | 1 s | 0.0 s | 1534 MiB | 3 | plan: 131 actions in 270 ms | worker javac 1285 MiB; PackHostMain 185 MiB; jkd 64 MiB |
+| c2-serial192_parallel | body edit | 0.7 s | 2 s | 0.0 s | 1549 MiB | 3 | plan: 131 actions in 263 ms | worker javac 1290 MiB; PackHostMain 193 MiB; jkd 65 MiB |
+| c2-serial192_parallel | ABI edit | 14.5 s | 85 s | 0.0 s | 1977 MiB | 3 | plan: 131 actions in 263 ms | worker javac 1734 MiB; PackHostMain 206 MiB; jkd 69 MiB |
+| c2-serial192_parallel | settled +60 s | jkd 49, PackHostMain 175, worker javac 1438 MiB |
+| c3-serial128_zgc | cold build | 39.5 s | 285 s | 0.1 s | 4811 MiB | 3 | plan: 131 actions in 8920 ms | worker javac 4598 MiB; PackHostMain 234 MiB; jkd 64 MiB |
+| c3-serial128_zgc | warm no-op | 0.4 s | 1 s | 0.0 s | 4568 MiB | 3 | plan: 131 actions in 270 ms | worker javac 4312 MiB; PackHostMain 193 MiB; jkd 64 MiB |
+| c3-serial128_zgc | body edit | 0.7 s | 2 s | 0.0 s | 4619 MiB | 3 | plan: 131 actions in 257 ms | worker javac 4374 MiB; PackHostMain 204 MiB; jkd 66 MiB |
+| c3-serial128_zgc | ABI edit | 16.2 s | 94 s | 0.0 s | 5476 MiB | 3 | plan: 131 actions in 259 ms | worker javac 5219 MiB; PackHostMain 205 MiB; jkd 71 MiB |
+| c3-serial128_zgc | settled +60 s | worker javac 2678, jkd 49, PackHostMain 181 MiB |
+| c5-g1_serial | cold build | 45.2 s | 272 s | 0.1 s | 1639 MiB | 3 | plan: 131 actions in 9353 ms | worker javac 1247 MiB; PackHostMain 436 MiB; jkd 65 MiB |
+| c5-g1_serial | warm no-op | 0.4 s | 1 s | 0.0 s | 1518 MiB | 3 | plan: 131 actions in 241 ms | worker javac 1100 MiB; PackHostMain 354 MiB; jkd 65 MiB |
+| c5-g1_serial | body edit | 0.6 s | 1 s | 0.0 s | 1533 MiB | 3 | plan: 131 actions in 238 ms | worker javac 1104 MiB; PackHostMain 365 MiB; jkd 63 MiB |
+| c5-g1_serial | ABI edit | 17.7 s | 79 s | 0.0 s | 1853 MiB | 3 | plan: 131 actions in 238 ms | worker javac 1416 MiB; PackHostMain 371 MiB; jkd 67 MiB |
+| c5-g1_serial | settled +60 s | worker javac 517, jkd 48, PackHostMain 183 MiB |
+| c6-parallel_oldcompiler | cold build | 38.6 s | 282 s | 0.1 s | 2727 MiB | 3 | plan: 131 actions in 8257 ms | worker javac 2423 MiB; PackHostMain 346 MiB; jkd 63 MiB; git 8 MiB |
+| c6-parallel_oldcompiler | warm no-op | 0.4 s | 1 s | 0.0 s | 2761 MiB | 3 | plan: 131 actions in 257 ms | worker javac 2423 MiB; PackHostMain 275 MiB; jkd 63 MiB |
+| c6-parallel_oldcompiler | body edit | 0.6 s | 1 s | 0.0 s | 2779 MiB | 3 | plan: 131 actions in 240 ms | worker javac 2424 MiB; PackHostMain 289 MiB; jkd 66 MiB |
+| c6-parallel_oldcompiler | ABI edit | 15.0 s | 88 s | 0.0 s | 2957 MiB | 3 | plan: 131 actions in 241 ms | worker javac 2618 MiB; PackHostMain 302 MiB; jkd 70 MiB |
+| c6-parallel_oldcompiler | settled +60 s | PackHostMain 264, jkd 49, worker javac 712 MiB |
+| c7-c1only_g1threads | cold build | 44.8 s | 296 s | 0.1 s | 2338 MiB | 3 | plan: 131 actions in 13655 ms | worker javac 2142 MiB; PackHostMain 150 MiB; jkd 65 MiB |
+| c7-c1only_g1threads | warm no-op | 0.4 s | 1 s | 0.0 s | 1347 MiB | 3 | plan: 131 actions in 306 ms | worker javac 1127 MiB; PackHostMain 155 MiB; jkd 65 MiB |
+| c7-c1only_g1threads | body edit | 0.7 s | 2 s | 0.0 s | 1368 MiB | 3 | plan: 131 actions in 300 ms | worker javac 1142 MiB; PackHostMain 162 MiB; jkd 65 MiB |
+| c7-c1only_g1threads | ABI edit | 15.9 s | 93 s | 0.0 s | 1827 MiB | 3 | plan: 131 actions in 303 ms | worker javac 1593 MiB; PackHostMain 183 MiB; jkd 70 MiB |
+| c7-c1only_g1threads | settled +60 s | PackHostMain 163, worker javac 435, jkd 49 MiB |
+| c4-oldengine_shenandoah | cold build | 45.0 s | 332 s | 0.1 s | 4579 MiB | 3 | plan: 131 actions in 11796 ms | worker javac 4351 MiB; PackHostMain 445 MiB; jkd 64 MiB |
+| c4-oldengine_shenandoah | warm no-op | 0.4 s | 1 s | 0.0 s | 4519 MiB | 3 | plan: 131 actions in 274 ms | worker javac 4259 MiB; PackHostMain 195 MiB; jkd 64 MiB |
+| c4-oldengine_shenandoah | body edit | 0.7 s | 1 s | 0.0 s | 4533 MiB | 3 | plan: 131 actions in 263 ms | worker javac 4263 MiB; PackHostMain 205 MiB; jkd 65 MiB |
+| c4-oldengine_shenandoah | ABI edit | 16.1 s | 74 s | 0.0 s | 4693 MiB | 3 | plan: 131 actions in 268 ms | worker javac 4412 MiB; PackHostMain 216 MiB; jkd 68 MiB |
+| c4-oldengine_shenandoah | settled +60 s | PackHostMain 189, jkd 49, worker javac 695 MiB |
+| c8-proposed | cold build | 41.6 s | 245 s | 0.1 s | 2240 MiB | 3 | plan: 131 actions in 9915 ms | worker javac 2023 MiB; PackHostMain 210 MiB; jkd 64 MiB |
+| c8-proposed | warm no-op | 0.4 s | 1 s | 0.0 s | 1454 MiB | 3 | plan: 131 actions in 286 ms | worker javac 1203 MiB; PackHostMain 187 MiB; jkd 64 MiB |
+| c8-proposed | body edit | 0.7 s | 2 s | 0.0 s | 1470 MiB | 3 | plan: 131 actions in 265 ms | worker javac 1210 MiB; PackHostMain 194 MiB; jkd 66 MiB |
+| c8-proposed | ABI edit | 16.8 s | 83 s | 0.0 s | 1995 MiB | 3 | plan: 131 actions in 257 ms | worker javac 1736 MiB; PackHostMain 203 MiB; jkd 68 MiB |
+| c8-proposed | settled +60 s | worker javac 441, PackHostMain 177, jkd 48 MiB |
+| c4-oldengine_shenandoah | cold build | 45.3 s | 286 s | 0.1 s | 4480 MiB | 3 | plan: 131 actions in 12256 ms | worker javac 4243 MiB; PackHostMain 463 MiB; jkd 65 MiB |
+| c4-oldengine_shenandoah | warm no-op | 0.4 s | 1 s | 0.0 s | 4337 MiB | 3 | plan: 131 actions in 294 ms | worker javac 4077 MiB; PackHostMain 200 MiB; jkd 64 MiB |
+| c4-oldengine_shenandoah | body edit | 0.7 s | 2 s | 0.0 s | 4361 MiB | 3 | plan: 131 actions in 265 ms | worker javac 4089 MiB; PackHostMain 208 MiB; jkd 66 MiB |
+| c4-oldengine_shenandoah | ABI edit | 16.0 s | 73 s | 0.0 s | 4565 MiB | 3 | plan: 131 actions in 265 ms | worker javac 4281 MiB; PackHostMain 219 MiB; jkd 67 MiB |
+| c4-oldengine_shenandoah | settled +60 s | PackHostMain 189, worker javac 649, jkd 48 MiB |
+| c8-proposed | cold build | 38.8 s | 274 s | 0.1 s | 2242 MiB | 3 | plan: 131 actions in 9224 ms | worker javac 2031 MiB; PackHostMain 250 MiB; jkd 65 MiB |
+| c8-proposed | warm no-op | 0.4 s | 1 s | 0.0 s | 2260 MiB | 3 | plan: 131 actions in 264 ms | worker javac 2010 MiB; PackHostMain 186 MiB; jkd 66 MiB |
+| c8-proposed | body edit | 0.6 s | 1 s | 0.0 s | 2261 MiB | 3 | plan: 131 actions in 255 ms | worker javac 2010 MiB; PackHostMain 197 MiB; jkd 65 MiB |
+| c8-proposed | ABI edit | 15.6 s | 85 s | 0.0 s | 2440 MiB | 3 | plan: 131 actions in 259 ms | worker javac 2191 MiB; PackHostMain 209 MiB; jkd 71 MiB |
+| c8-proposed | settled +60 s | worker javac 432, jkd 50, PackHostMain 178 MiB |
+```
+
+Read in `docs/design/runtime-hosts.md` 5.7. In short: the compiler on G1 with compact headers
+and 8/2 GC threads spends 13–15 % less CPU on the ABI edit than today at the same wall and shrinks
+as far; Parallel is fastest but never gives its 1.4 GiB back; Serial peaks lowest but is 10–15 %
+slower; ZGC and Shenandoah double the peak. The host plans the 65-member tree in a 128 or 192 MiB
+Serial heap within 5 % of today's 512 MiB.
+
+# Runtime hosts: the orchestrator's confirmation run (2026-11-28, load under 4 before each)
+
+One run each of `TestRuntimeHostsOldJk` and `TestRuntimeHostsJkd` on a quiet machine, branch `java-lean` at its merge.
+
+| | Java-only jk | jkd |
+|---|---|---|
+| cold build: wall; CPU; tree peak | 58.6 s; 283 s; 4,063 MiB | 38.7 s; 279 s; 2,158 MiB |
+| warm no-op | 0.6 s | 0.4 s |
+| body edit | 1.5 s (3 modules) | 0.7 s |
+| ABI edit: wall; CPU; tree peak | 10.0 s; 54 s; 4,147 MiB (55 modules) | 16.2 s; 104 s; 2,260 MiB |
+| whole test suite: wall; CPU; tree peak; processes | 166.6 s; 1,680 s; 10,152 MiB; 21 | 98.3 s; 1,559 s; 6,724 MiB; 22 |
+| format check | 8.8 s, tree 3,503 MiB | no format lane |
+| resident +1 min | 2,939 MiB in 4 | 1,465 MiB in 5 |
+| resident +15 min | 320 MiB (engine) | 76 MiB (jkd) |
+| no-op after 15 idle minutes | 1.9 s | 7.3 s (41 CPU-s in the restarted pack host) |
+| body edit after that | 2.7 s | 1.4 s |
+
+The ABI edit is the one clear loss on a quiet machine: 1.6 times the wall and twice the CPU, all in the `javac` worker (103 s). Not explained yet.
+
+# The plan cache, shared pools (2026-11-28, branch `plan-cache`, worker Z2)
+
+`TestSelfHostJavaTree` now waits for the pack host to idle out (`JK_PACK_HOST_IDLE_MS=15000`) and
+measures the no-op after it. Same tree (`wip/pack-host`), same hour, the machine shared with three
+other workers; the load average beside each run. `JK_PLAN_CACHE=0` is the same branch without the
+cache.
+
+| run | load | cold | warm no-op (plan) | no-op after the idle-out (plan) | body edit | ABI edit (53) | jkd peak |
+|---|---|---|---|---|---|---|---|
+| cache off | 4.7–8.1 | 43.4 s | 0.60 s (454 ms) | **7.04 s** (6,927 ms; host restarted) | 0.54 s | 16.6 s | 63–72 MiB |
+| cache on, before two fixes | 5–9.5 | 40.0–54.6 s | 0.63–0.81 s (497–609 ms) | 0.22–0.33 s (126–217 ms) | 0.47–0.57 s | 15.6–16.0 s | 84–121 MiB |
+| cache on | 5.3–7.1 | 40.5 s | 0.46 s (328 ms) | **0.20 s** (21 ms), no JVM started | 0.36 s | 15.5 s | 55–74 MiB |
+
+The two fixes: the Java declaration first named the root's `plugins/` as a tree, so each of the
+67 entries stamped every directory of 33 plugin modules (40 MiB more in jkd, half a second per
+check); and entries stored by the cold build, right after the copy was written, were racy and
+re-read on every check until they are now stamped afresh once verified. The first warm no-op
+after a cold build still pays that one re-read (328 ms of plan). Single runs on a loaded machine:
+the orchestrator's quiet re-measure decides the warm no-op against its 0.4 s bar (not shown met
+here). The cache holds 0.9 MB for the tree (67 planning answers, 64 collect answers).
+
+Two workspaces built one after the other (`TestTwoJavaWorkspacesShareWorkers`, the three-member
+fixture twice with one source changed, load 13–18, one run each): pools per workspace
+(`JK_POOLS_PER_WORKSPACE=1`) 5 processes (jkd, two hosts, two `javac`), 767 MiB resident after;
+shared pools 4 processes (one `javac`), 536 MiB. Hosts stay one per workspace.
+
+# Runtime hosts: branch `hosts` (2026-11-28, worker Z1)
+
+`TestRuntimeHostsJkd` / `TestRuntimeHostsOldJk` with the switches added here: `JK_RTB_JFR=<dir>`
+(JFR of every JVM around the ABI edit), `JK_RTB_UNTIL=cold|abi|tests|format`, `JK_RTB_VERIFY=1`
+(every class file against a rebuild with no state and no action cache), `JK_RTB_SKIP_TESTS=1`,
+`JK_RTB_OLD_JSONL=1`; `JK_PACK_*` reach the pack (`JK_PACK_TIMINGS=1`: host method times). Shared
+machine, four workers; load (1-minute) beside each row. One run per row unless a range.
+
+**The ABI edit (shared/host, 53 compiles).** JFR of both compilers: jkd 1,679 samples against
+622, Error Prone 784 against 299, Lombok 204 against 35; the Java jk's timeline: 204 of 3,285
+files compiled, jkd's labels 840 of 3,349 (jk-engine 97 against 400, shared/core 6 against 184).
+Cause: jkd handed Zinc no producer analyses (`JavaCompileJob.classpathAnalyses` empty), the old
+engine does (`ProducerAnalyses`). After (producer-state inputs, analyses checked against the copy):
+
+| | load | wall | CPU | files |
+|---|---|---|---|---|
+| jkd before | 2–6 | 16.2 s | 94 s | 840 |
+| Java jk | 4–6 | 9.5 / 10.7 s | 55 / 53 s | 204 |
+| jkd after | 4–5 | 8.9 / 9.1 / 8.3 s | 46 / 43 / 39 s | 205 |
+| jkd after, with the 5.7 GC flags | 18–21 | 8.7 s | 45 s | — |
+
+Verify: 6,701 class files, 0 differ from a rebuild with no state and no action cache (38.8 s).
+
+**Cold plan** (`JK_PACK_TIMINGS=1`, load 5–8): 8.3–8.8 s = toolchain/catalog 0.7, 65 × member/read
+1.5–1.7, deps/resolve 3.5–3.9, plan/actions 2.0–2.1 s. JEP 514 AOT cache (41 MB, one training
+run): 7.5–7.9 s. Resolve and plan over members in parallel: slower (resolve 5.3 s, host at its
+512 MiB heap). The workspace lock parsed once instead of 2–3 times a member: no change (3.9 s).
+None adopted. Host at a 192 MiB heap (adopted): cold plan 9.5–10.4 s at load 18–21, RSS 262–297 MiB.
+
+**Whole test suite** (one driver on threads, `cost.childBytes`):
+
+| | load | wall | peak tree | processes at peak | `junit` drivers |
+|---|---|---|---|---|---|
+| before (main's pack) | 22 | 107.7 s | 6,967 MiB | 25 | 1,301 MiB in 12 |
+| after | 5→22 | 117.7 s | 6,752 MiB | 16 | 224 MiB in 1 |
+| after, split | 15 | 96.7 s | 6,234 MiB | 15 | 228 MiB in 1 |
+| after, one tools process | 1→16 | 93.4 s | 6,567 MiB | 14 | (in `javac`) |
+
+**`jk format --check`** (after the ABI edit, fresh stores): Java jk 8.7 s, 108 CPU-s, tree 3,984
+MiB with a 1,178 MiB formatter (load 3); jkd 11.2 s, 94 CPU-s, tree 2,468 MiB, the `javac` worker
+2.05 → 2.19 GiB (load 1–7). Again with stamps: 0.4 s both. The same 53 files and the same error.
+
+**Self-host test** (`TestSelfHostJavaTree`, load 12–15): cold 39.8 s, tree 2,416 MiB (jkd 64 MiB,
+host 297 MiB, javac 2,144 MiB); no-op 0.6 s; body edit 0.56 s; ABI edit 8.3 s, tree 2,184 MiB.
+
+Not measured: quiet-machine repeats of any of this, the first no-op after an idle-out, resident
+after a minute.
+
+# Java exact graph facts (branch `java-facts`, 2026-11-28)
+
+The compile's `jk:graph` report against no facts (`JK_GRAPH_FACTS=0` writes every report empty;
+the compile is otherwise the same). `TestJavaFactsCost` (`JK_E2E_FACTSBENCH=1`) runs both on
+jk's tree in fresh homes under the self-host lock. These are single runs on a machine shared
+with three other workers, load in the last column, so read them as indications. jkd's own
+anonymous and file-backed peaks are in the class column from the third run on.
+
+| facts | step | wall | tree CPU | tree peak | by class | load |
+|---|---|---|---|---|---|---|
+| on | cold build | 41.4 s | 306 s | 2413 MiB | javac 2165, host 285, jkd 63 MiB; javac CPU 254 s | 5.3 |
+| off | cold build | 39.1 s | 284 s | 2521 MiB | javac 2248, host 316, jkd 64 MiB; javac CPU 232 s | 6.8 |
+| on | first graph question (index) | 10.7 s | 44 s | — | jkd 582 MiB, 43 CPU-s | 6.4 |
+| off | first graph question (index) | 10.6 s | 64 s | — | jkd 643 MiB, 63 CPU-s | 7.8 |
+| on | ABI edit (53 compiles) | 19.1 s | 140 s | 2953 MiB | jkd **1016 MiB** | 5.3 |
+| off | ABI edit | 18.4 s | 138 s | 2385 MiB | jkd 385 MiB | 6.8 |
+| on (run 3) | ABI edit | 17.6 s | 109 s | 3292 MiB | jkd 1020 MiB: anon 774, file 253 | 8.6 |
+| off (run 3) | ABI edit | 18.8 s | 112 s | 2145 MiB | jkd 394 MiB: anon 179, file 199 | 18.3 |
+
+- **Build cost.** Cold build +6 % wall and +8 % CPU, all of it in the javac worker (+22 s of
+  232). ABI edit +4 % wall in the first pair and −6 % in the second (noise at these loads). The
+  target was under 5 % wall: the cold build is just over it, and a quiet-machine run is needed.
+- **The reports.** 64 reports, 97–98 MiB, covering 3,351 sources.
+- **The index.** It takes the same wall with the facts. jkd peaks 61–68 MiB lower and spends a
+  third less CPU: 3,351 compiled sources are not parsed by tree-sitter, and 4,116 files still
+  are (test sources, which `build -S` does not compile; bench fixtures in no member; non-Java
+  files). Settled 10 s after the question: jkd 112 MiB against 92.
+- **Loss: jkd during the ABI edit's build.** With a graph in memory, jkd's peak rises from
+  ~390 MiB to ~1 GiB.
+  - Cause: the refresh after the body edit before it marks 213 of the 360 files that use
+    `Hashing` changed. A probe showed this, with only `Hashing.java` read and one report line
+    decoded. The large overlay starts a background compaction, which is a whole base build.
+  - Ruled out: report reading (now streamed, one line decoded), declared-state flips (probed),
+    and the fixture and linker unit reproductions (neither shows it). Not fixed.
+- Without a graph question no graph is built, and jkd stays at 63–65 MiB through the builds,
+  as before.
+
+## Parity: the Java-only jk's MCP graph tools against jkd's, on jk's tree
+
+Run with `TestGraphParityJava` (`JK_E2E_PARITY=1`). Each system built a fresh copy (`build -S`),
+then answered the same questions over its own `jk mcp`. The old jk ran on a private home and
+port. One run each, load 5–8.
+
+| question | old: wall | old: answer | jkd: wall | jkd: answer |
+|---|---|---|---|---|
+| first question (indexes) | 35.7 s | (compiles the tests first) | 10.5 s | (index from reports + tree-sitter) |
+| usages `Hashing.sha256Hex` (3 overloads) | 2.65 s | 230 uses in main, 442 in tests; not complete (dynamic Groovy) | 0.57 s | 2,034 sites in 360 files; not complete (3,792 files syntactic) |
+| usages `Hashing.sha256Hex(Path)` | 1.83 s | the parameter list is ignored: the same answer as all overloads | 0.33 s | that overload only: 682 sites in 260 files |
+| usages `CodeGraphTool.call` (an implementation) | 2.03 s | 2 uses (through `McpTool.call`) | 0.34 s | 2 sites in 2 files, through `McpTool.call` |
+| usages `McpTool.call` (interface method) | 1.96 s | 2 uses | 0.33 s | 34 in this run, of which 32 were the implementations; fixed after the run (an override is not a use): 2 |
+| usages `@Guard` | 1.80 s | 8 in main, 70 in tests, 5 doc links | 0.33 s | 78 in 19 files |
+| find `annotated=Guard` | 1.63 s | 67 declarations | 1.51 s | 73 declarations (the 6 extra not identified: lists truncated) |
+| find `implements=McpTool` | 1.64 s | 36 | 1.27 s | 36 |
+| read `ZincJavaCompiler` structure | 1.66 s | 96 lines, source order with line numbers | 0.33 s | 64 lines, a different order and selection |
+| usages `ZincJavaCompiler.compileJava` transitive | 1.73 s | 97 methods (8 main, 89 tests), the chain ends at 5 hops | 0.33 s | 140 dependents in 31 files, stopped at 8 hops (follows type and field uses too, not only calls) |
+| usages `org.jspecify.annotations.Nullable` (a library) | 1.77 s | refused: no such method, field or type | 0.50 s | 14,595 sites in 2,094 files, artifact named (`jar jspecify-1.0.1.jar`: the jar has no pom.properties) |
+
+**Memory while answering.**
+- Old: tree peak 7,339 MiB and 314 CPU-s. Of that, the compiler worker took 6,472 MiB (the
+  engine compiles stale code and tests before it answers), the warm plugin 937 MiB and the
+  engine 577 MiB.
+- jkd: tree peak 2,850 MiB and 50 CPU-s. jkd itself peaked at 629 MiB; the rest is the javac
+  worker resident from the build (2,046 MiB).
+
+**Differences, explained or open.**
+- *Completeness.* Neither system calls any answer complete. The old one stops at 8 dynamic
+  Groovy sources; jkd stops at the 3,792 files with only syntactic facts.
+- *Loss: test sources.* The old engine compiles the tests before it answers, so its test uses
+  are exact. jkd's are exact only after a build that compiles tests (`jk build` without `-S`,
+  or `jk test`). Under `-S` they are name-matched, and their member mentions link ambiguous to
+  every overload.
+- *Counts.* Superseded below: jkd now counts sites and holders split main/tests.
+- *jkd ahead.* It picks one overload, finds library symbols with their artifact, and answers
+  4–8× faster per question and 3.4× faster on the first one.
+- *Outline and transitive usages.* Fixed below.
+
+**Re-run after branch `refactor-answers` (2026-11-28).** The same test, one run at the default
+budget (load 9.0 before, 12.0 between, 11.3 after) and one with `JK_E2E_PARITY_BUDGET=32000`
+(whole lists, compared item by item). Walls from the first run:
+
+| question | old: wall | old: answer | jkd: wall | jkd: answer |
+|---|---|---|---|---|
+| usages `Hashing.sha256Hex` | 2.07 s | 230 holders in main, 442 in tests | 0.66 s | 858 sites in 360 files; 682 holders: 233 main, 449 tests |
+| usages `Hashing.sha256Hex(Path)` | 1.79 s | (all overloads) | 0.35 s | 682 sites in 260 files; 531 holders: 87 main, 444 tests |
+| usages `@Guard` | 2.08 s | 8 in main, 70 in tests, 5 doc links | 0.43 s | 67 sites in 17 files; 67 holders: 50 main, 17 tests |
+| find `annotated=Guard` | 1.77 s | 67 | 1.92 s | **67, the same declarations** |
+| read `ZincJavaCompiler` structure | 1.66 s | 99 lines, source order | 0.38 s | 108 lines, source order, the same lines and 9 more |
+| usages `compileJava` transitive | 1.70 s | 100 methods (9 main, 91 tests), 5 hops | 0.39 s | 102 callers (10 main, 92 tests), 6 hops; **the same 101 holder names** |
+
+What changed and why (each with a test that failed before):
+- *The 6 extra `annotated=Guard`* were GuardExtension's five methods (main sources, exact) and
+  `GuardApiTest.the_prd_examples_are_readable_guards` (syntactic): each reads `Guard.class` or
+  declares a `Guard` variable in its body. `query.Annotated` counted any use of an annotation
+  type that was not marked, and an annotation on a parameter or local counted for its method.
+  Now only an edge marked as an annotation, before the declaration's name, counts; the
+  tree-sitter Java walker marks annotation uses as javac's facts do
+  (`TestAnnotatedOnlyOnTheDeclaration`, `TestJavaAnnotationContext`).
+- *`@Guard` usages, 67 against 78.* The same fix drops those 6 holders' 11 body sites from
+  jkd's answer. The old answer's 78 counts them: its "uses of @Guard" include
+  `getAnnotation(Guard.class)`. jkd's 67 are the annotations themselves, the same set its and
+  the old `find annotated` give; that is the better answer to "@Guard". Its main/tests split
+  differs (50/17 against 8/70): the old engine counts `src/guard` sources as tests; jkd splits
+  by path (`query.TestPath`: a `test`/`tests`/`testFixtures`/`it` directory or a `*Test` name).
+- *Sites against holders.* jkd counted edges: a name a syntactic file matched to three
+  overloads was three uses (2,034 for `sha256Hex`). It now counts places, and the declarations
+  holding them split main/tests (`TestUsagesCountsPlacesAndHolders`): 682 holders against 672.
+  The 10 more are the uncompiled tests' ambiguous matches; those tests are syntactic under `-S`.
+- *Structure view.* It listed direct members in id order with a path each. Now every
+  declaration inside the type, nested, in source order at its line, the file and range once
+  (`code.go` `structure`; `TestGraphTools`). The 9 more lines are declarations the old view
+  misses: `sharedStamper` (a `volatile` field), three compact record constructors and five
+  fields of nested classes. One header is cut by the pack's signature: `@Nullable` between
+  modifiers drops `private final` (`URLClassLoader loader`, line 973), not fixed.
+- *Transitive usages.* `Impact` follows every use (type uses, method references read as
+  values). A method's transitive usages now follow calls only (`query.Callers`,
+  `TestCallersFollowCallsOnly`), as the old engine's; `jk code impact` keeps every relation.
+  The holder sets are equal; jkd's 6th hop is one chain the old engine stops at 5.
+
+## Branch java-reach: test selection, repositories through jkd, dependency verbs (2026-11-28)
+
+`TestSelfHostJavaTree` on the copy of `wip/pack-reach`, one run under `/var/tmp/jkd-selfhost.lock`,
+load average about 9 at the start and up to about 39 while other workers' tests ran beside it (one
+noisy run, no evidence of a change either way): cold 40.6 s, peak 2248 MiB for the process tree (jkd
+63 MiB, host 289 MiB, javac 1988 MiB); no-op 0.68 s; body edit 0.62 s; ABI edit of `shared/host`
+(53 compiles) 18.7 s at 2343 MiB. The default suite's plan and keys are what they were (a selection
+adds key material only when one is asked for); jk's tree resolves from its own lock, so routing the
+solve through jkd's `fetch/get` does not touch it.
+
+# After wave Z, integrated (2026-11-28, branch `integ`, worker I1)
+
+`plan-cache`, `hosts`, `java-facts` and `java-reach` merged on `integ`; `wip/pack-graph` and
+`wip/pack-reach` merged into `wip/pack-host` and the pack assembled from it. The machine had no
+other worker: load before each run beside it. One run of each, the same session, beside the
+orchestrator's confirmation run above (`java-lean`).
+
+| | Java-only jk (load 0.2) | jkd `integ` (load 3.6) | jkd `java-lean`, quiet (above) |
+|---|---|---|---|
+| cold build: wall; CPU; tree peak | 61.9 s; 334 s; 4,863 MiB | 42.9 s; 313 s; 2,420 MiB | 38.7 s; 279 s; 2,158 MiB |
+| warm no-op | 0.6 s | 0.2 s | 0.4 s |
+| body edit | 1.6 s (3 modules) | 0.4 s | 0.7 s |
+| ABI edit: wall; CPU; tree peak | 9.9 s; 56 s; 5,102 MiB | 9.5 s; 49 s; 2,806 MiB | 16.2 s; 104 s; 2,260 MiB |
+| whole test suite: wall; CPU; tree peak; processes | 167.2 s; 1,683 s; 12,359 MiB; 17 | 98.2 s; 1,510 s; 6,759 MiB; 20 | 98.3 s; 1,559 s; 6,724 MiB; 22 |
+| `format --check`: wall; CPU; tree peak | 8.9 s; 112 s; 3,651 MiB (a 1.2 GiB formatter JVM) | 10.6 s; 104 s; 2,892 MiB (no formatter JVM) | no format lane |
+| resident +1 min | 3,074 MiB in 4 | 1,376 MiB in 4 | 1,465 MiB in 5 |
+| resident +15 min | 326 MiB (engine) | 89 MiB (jkd) | 76 MiB (jkd) |
+| no-op after 15 idle minutes | 1.9 s | **0.2 s**, no JVM started (plan cache) | 7.3 s |
+| body edit after that | 2.9 s | 1.2 s | 1.4 s |
+
+Tests: jkd 18,099 cases, 63 failed (the same known failures of the rewritten copy as before, 63–64);
+the old jk failed 3 modules, as in its earlier runs. Format: both flag the same 54 files and the
+same error (`MiniJsonTest.java`: the formatter's "unclosed string literal"); jkd reports each file
+as an error, the old jk as "unformatted" and counts one error. Losses in this pair: `format --check`
+1.7 s slower (CPU and memory lower), and 3 more processes at the test peak (20 against 17). jkd's
+cold build and ABI-edit peaks rose over `java-lean` (2,158 → 2,420, 2,260 → 2,806 MiB): the
+graph facts, below. jkd's own peak 73–80 MiB on builds, 154 MiB during the format check (not looked
+into).
+
+**Self-host test** (`TestSelfHostJavaTree`, under the lock), the graph facts on (default) and off
+(`JK_GRAPH_FACTS=0`, every report empty), one run each:
+
+| | load | cold; tree peak (javac) | warm no-op | no-op after the idle-out | body edit | ABI edit; tree peak | jkd |
+|---|---|---|---|---|---|---|---|
+| facts on | 2.1 | 43.3 s; 2,739 MiB (2,466) | 0.49 s | 0.14 s, host not running | 0.40 s | 9.5 s; 1,518 MiB | 56–75 MiB |
+| facts off | 3.5 | 38.9 s; 2,293 MiB (2,013) | 0.46 s | 0.13 s | 0.37 s | 8.6 s; 1,603 MiB | 63–79 MiB |
+
+So the facts cost the cold build about 4.4 s (11 %) and 450 MiB of `javac` peak in this pair (Z3
+measured +6 % wall on a busy machine). Not profiled. The 2.4 GiB whole-tree mark holds only with
+the facts off.
+
+**Client start** (`--version`, 30 runs after 3, spawned from Python, so both include its fork and
+exec): Go `jk` 1.7–2.1 ms (median 1.8), the old native client 3.9–4.7 ms (median 4.5). This
+contradicts the scoreboard's 0.8–1.1 against 2.4–3.1 ms (another harness); not resolved.
+
+**By hand on jk's tree** (`TestSelfHostVerbs`, opt-in `JK_E2E_SELFHOST_VERBS=1`, private home,
+after `build -S`, load 0.6): `jk format --check` exit 1 in 10.9 s (the 54 files and the error);
+`jk deps -m shared/host` printed the resolved tree in 11 ms; `jk test -m shared/host -S
+cc.jumpkick.host.AtomicWritesTest` passed in 3.6 s (one member, its results not cached on the first
+run: "the tests read 3 input(s) their key did not hold yet"); `jk code usages
+'Hashing.sha256Hex(Path)'` answered in 10.3 s (the first question indexes) with 509 lines of callers (not checked one by
+one), tier mixed: 3,289 files "changed since their last build or did not compile" answer from
+syntactic facts (the first named is a `package-info.java`; most are presumably the test sources
+`build -S` does not compile, since shared/host, whose tests had just compiled, is not among the
+members listed; not checked).
+
+**Classes against a rebuild** (`JK_RTB_VERIFY=1 JK_RTB_UNTIL=abi`, load 5.7, graph facts and the
+plan cache on, producers' state hints in every compile): after cold, no-op, body and ABI edits,
+6,721 class files, 0 differ from a full rebuild with no state and no action cache (40.4 s). ABI
+edit 9.4 s, 47 CPU-s.
+
+# Lean 2: the Java side's measured losses (2026-11-28, branch `lean2`, worker A1)
+
+Shared machine (three other workers), load average beside each figure; single runs unless a range.
+The Java is `wip/pack-host` at `d0b84f991c`.
+
+**Cold plan, the host alone.** `TestSelfHostPlanCapture` (opt-in) records a cold build's host
+streams (`JK_E2E_PLAN_WRAP`: a script that `tee`s the host's stdin and stdout); a replay (a scratch
+script, not kept: start the host with the recorded argv and environment, send the recorded requests
+one at a time as jkd does, answer the host's own requests from the recording) times each method.
+Same capture, alternating runs:
+
+| jars | load | describe; 65 reads; resolve; catalog; plan | total | host CPU |
+|---|---|---|---|---|
+| `main`'s | 10 | 0.1; 1.7–2.0; 4.5–5.0; 0.1; 2.0–2.3 s | 9.0 s | 40 s |
+| this branch | 15 | 0.1; 0.86–0.98; 0.74–0.97; 0.1–0.2; 0.31–0.49 s | 2.2–3.1 s | 9.5–10.9 s |
+| this branch, JEP 514 AOT cache (37 MB, one training run) | 15 | 0.08; 0.71–0.77; 0.68–0.80; 0.05; 0.32–0.36 s | 1.9–2.2 s | 7.8–8.3 s |
+| warm, the same host asked again | 15 | —; 0.04–0.06; 0.02; 0.01–0.02; 0.14–0.20 s | 0.22 s (was 0.32) | — |
+
+Found by JFR (allocation and 1 ms execution samples), in this order of size: (1) `JkBuildParser`
+parsed a manifest read through a bound `ManifestOverlay` every time (its memo was for disk reads),
+and the host binds one on every call: 65 member reads parsed the workspace's 65 manifests each.
+(2) `RequestScope` remembered nothing under an overlay, and no host call was a job request, so
+`WorkspaceClasspath`'s index and units were rebuilt per member per classpath. (3) jk's 33 plugin
+descriptors were registered per member directory. (4) A warm plan re-read every manifest with tomlj
+(`Unsupported`). Every reply but the pack's code digest is byte-equal to `main`'s. The host stays at
+`-Xmx192m` (206–264 MB resident). Still in the cold plan: SHA-256 of the Maven repository's jars the
+lock names (530 MB here, about a third of the resolve; the host re-hashes on every start), and
+C2 compiling (9 of its 10 CPU-s are JIT). The AOT cache is not adopted: 0.3–0.9 s for a training
+step and a cache file per JDK and jar set nobody manages yet.
+
+Through jkd, a test plan of the whole tree (254 actions) on a restarted host: 3.5 s at load 14–19
+(`TestSelfHostJavaTests`, runs 2–3); 1.5–1.7 s on a warm host (load 11–15).
+
+**Graph facts.** `GraphFacts.write` held each member's report whole (a UTF-16 builder, its string,
+its bytes): 1.8 of the 3.0 GB the facts allocated in a cold build, and the `javac` peak's extra
+when large members ended together. Now streamed. Cold build, facts on against off
+(`TestSelfHostPlanCapture`, load 9–29): `javac` peak 1,998 / 2,060 / 2,090 MiB on, 2,003 / 2,133 /
+1,976 off; walls 64.2 / 49.8 / 43.1 s on, 41.7 / 69.9 / 41.5 off. The memory cost is gone (was
++450 MiB); the wall cost is not separable from this noise (the facts are about 5 % of the
+compiler's CPU samples); every report byte-equal to the old writer's.
+
+**Whole test suite** (`TestSelfHostJavaTests` whole, run 1; processes = jkd, host, compiler, driver
+and every other process in the tree):
+
+| | load | wall | tree peak | processes at the peak | most at once | compiler at the peak |
+|---|---|---|---|---|---|---|
+| before the early trim | 7–15 | 101 s | 7,011 MiB | 28 | 28 | 1,839 MiB |
+| early trim | 1–14 | 90 s | 6,715 MiB | 15 | 26 | 2,698 MiB |
+| early trim | 19 | 93 s | 6,627 MiB | 15 | 25 | 3,349 MiB |
+| early trim | 9–15 | 103 s | 6,622 MiB | 15 | 25 | 2,641 MiB |
+| early trim, one tools process (`JK_PACK_JAVA_ONE_TOOLS=1`) | 11–15 | 91 s | 6,519 MiB | 15 | 21 | 1,977 MiB |
+
+The early trim: when a run has nothing left for a pool, its idle workers get `worker/trim` at
+once, not after 5 s idle; the compiler then sits at about 0.9 GiB beside the suites instead of
+1.9 GiB. The peak moved to the start, where test compiles overlap the first suites (the compiler
+at 2.6–3.3 GiB). The 6.0 GiB target is **not met** (6.5–6.7 GiB); the pack starts at most 12 test
+JVMs at once (2 run slots each), and the rest at the peak are what the suites start themselves.
+One tools process is within the noise of split; split stays the default.
+
+**Test plans cached.** Plans holding `java:test` are now kept (`PlanReads.listings`, the host's
+test reads). On jk's tree two more things kept them from being reused, both found with
+`JK_PLAN_CACHE_DEBUG=1`: the class walls the plan read (rewritten after every run; the plan now
+reads only the split, a count) and member/read's package order, which differed between host
+processes, so every replay to a restarted host failed and re-planned without the cache. After
+both fixes (load 10–16, host idle-out 15 s between runs): runs 2 and 3 reuse 66 of 67 answers and
+ask the host only `plan/actions` (3.4 s with the host restart), because a suite's read record
+changed between them (`suite-reads/test-inputs-…` of one member: an input that did move, the
+suite's reads not yet settled). **Target "`jk test` with nothing changed starts no planner" not met
+on jk's tree**; met on the fixture (`TestJavaTestPlanCached`). Run 1 of that session: 90 s, 6,487
+MiB.
+
+**Format.** `jk format --check` (`TestSelfHostVerbs`, load 9–14): 11.2 s; was 10.6 s (load 3.6) and
+the Java-only jk 8.9 s. Not profiled further: both run jk's `CodeFormatter` on 8 threads (its cap).
+**Not closed.**
+
+## Branch refactor: the wide-recompile memory, tests exact under -S, rename and delete (2026-11-28, worker A2)
+
+Shared machine (three other workers), one run per row unless a range is given, load beside each.
+Java of `wip/pack-refactor`.
+
+**jkd with a graph in memory during an ABI-edit build** (`TestJavaFactsCost`, mode on; jkd's
+own peak RSS, anonymous and file-backed apart):
+
+| | jkd peak | anon | file | load |
+|---|---|---|---|---|
+| before (`integ`) | 934–993 MiB | 724–798 | 209 | 8.5 |
+| no background compaction | 600–602 MiB | 396 | 311–328 | 11–15 |
+| + GOGC 25 in post-build refreshes and snapshot writes, old base's pages dropped | 454–479 MiB | 240–260 | 225–320 | 16–36 |
+
+Cause: a graph question or the anchors refresh of the previous build ran after the bench had
+edited `Hashing.java` and before its compile wrote the new report, so that one refresh parsed it
+with tree-sitter (its `sha256Hex(+1)`-style ids stood in for the exact ones). The next build's
+refresh brought the exact ids back, and the 213 test and fixture files that call `sha256Hex` by
+name (ambiguous to every overload) changed targets: an overlay past base/32, which started a
+background compaction (a second whole graph in the heap) beside the snapshot merge that every
+change already writes and the linker adopts. Profiled with `JKD_HEAP_PEAKS` and a per-mapping
+smaps sampler. **Target 200 MiB not met**: what is left is the overlay (39 MB index for 213 files),
+the merge's arrays, and file-backed pages of the old and new snapshots and the frozen linker.
+
+**Tests exact without slowing `build -S`** (`TestJavaTestsExactCost`):
+
+| | figure | load |
+|---|---|---|
+| first question after a cold `build -S` | 10.7 s, starts the background compile (59 members) | 8.5–10.2 |
+| `build -S` asked while it runs | 0.2–0.3 s; the compile yields (cancelled) and starts again when idle | 10.2–14.6 |
+| background compile, first round | 31–42 s with one yield, 31–34 s alone; passed | 7–22 |
+| files left without exact facts | 297 that no build compiles (package-info, JS, resources templates, guard fixtures): logged, not retried | — |
+| jkd peak during it | 979–1,005 MiB (3,400 test files turn exact in one refresh) | 7–14 |
+
+Found on the way: a cancelled build left every next compile in the same worker failing with
+`bad class file … ClosedChannelException` (an interrupt closed the channels of javac's cached
+jars; 4,899 errors in the next `server/engine` build). The worker no longer interrupts a
+compile on cancel. `package-info.java` now gets its package as an exact fragment.
+
+**Not met:** jkd's peak near 1 GiB while 3,400 files flip tier at once. A synchronous compaction
+threshold at the base's size was tried and made it 1,557 MiB (answers read the huge overlay until
+the snapshot replaced it); the overlay's out-edge index is now built only for queries (the merge
+reads none). After those 297 files the tier stays `mixed` (guard sources and templates).
+
+**Rename on jk's tree** (`TestJavaRenameOnTree`, through `jk mcp`, after a cold `build -S`):
+
+| rename | wall | CPU | tree peak | jkd | load |
+|---|---|---|---|---|---|
+| `Hashing.sha256Hex(Path)` → `sha256HexOf`: 362 edits in 153 files, guard uses listed as candidates | 55.1 s (the first test compile is ~30 s of it) | 370 s | 4,524 MiB | 870 MiB | 7.0 |
+| `ZincJavaCompiler.compileJava` (2 overloads) → `compileJavaSources`: 43 edits in 17 files | 5.4–6.4 s | 13–19 s | 1.9–2.8 GiB | 561–806 MiB | 6.6–7.6 |
+
+Each passed its proof. The Java-only jk's rename was not run on the same tree: no comparison.
+
+# Agent benches: tier 0 and graph retrieval on both systems (2026-11-28, branch `agents`, worker A3)
+
+The earlier repository's two agent-facing benches, made runnable against jkd and against the
+Java-only jk, each on a private home, with one command each. The earlier repository is read, never
+written. Nothing here called a model.
+
+**What tier 0 is.** In the earlier bench every tier drives a real coding agent, tier 0 included
+(`bench/agent-loop/smoke-test`: two tasks on a 166-line Java fixture, `smoke/tasks.toml`). So "tier 0
+with no model calls" is that tier with the agent replaced by the scripted oracle the bench's own
+harness has (`harness --driver scripted`): the same fixture, tasks, preflight (jk's AGENTS.md
+section; an MCP `tools/list` that offers `usages`) and grading (recall and precision of the answer's
+`Type.method` lines), with the one call each task's prescription names made over `jk mcp` and its
+answer taken as written. It measures the tools and the wiring, not an agent.
+
+```
+JK_E2E_AGENTBENCH=1 TMPDIR=/var/tmp/x go test ./e2e -run TestAgentBenchTier0 -v       # tier 0, scripted, both systems
+JK_E2E_AGENTBENCH=1 TMPDIR=/var/tmp/x go test ./e2e -run TestGraphRetrievalBench -v   # graph-retrieval questions over MCP
+  # JK_GR_REPOS=commons-cli,commons-lang picks corpus repositories; JK_E2E_NETWORK=1 lets jkd fetch what its seeded store lacks
+e2e/agentbench/run --system jkd  --preflight      # the earlier harness's prepare + preflight on jkd, no model
+e2e/agentbench/run --system java --preflight
+```
+
+The Java-only arm copies the installed client and engine (`~/.jk/bin`, `lib`, its plugins' part of
+the store and its short-name catalog, about 470 MB) and a JDK 25 into a private home with its own
+HTTP port, and stops only that home's engine. The jkd arm is the e2e harness's (this tree's jk, jkd
+and Java pack).
+
+**Tier 0, scripted, three runs** (load 31, 28 and 24 at their starts; walls are single noisy runs):
+
+| arm | task | outcome | prepare (build -S, jk agents) | preflight | the call | verify |
+|---|---|---|---|---|---|---|
+| Java-only jk | smoke-callers | green: recall 1.00, precision 1.00, 861 bytes | 7.9 / 6.0 / 10.9 s (engine start) | 0.10 / 0.09 / 0.11 s | usages 0.42 / 0.42 / 0.64 s | |
+| Java-only jk | smoke-rename | green: renamed, built | 0.5 / 0.4 / 1.3 s | 0.03 s | rename 1.1 / 0.9 / 5.1 s | 0.07 / 0.07 / 0.34 s |
+| jkd | smoke-callers | green: recall 1.00, precision 1.00, 423 bytes | 1.8 / 1.3 / 4.3 s (daemon start) | 0.01 s | usages 0.00–0.01 s | |
+| jkd | smoke-rename | **red: rename is not on tools/list** | 0.6 / 0.5 / 1.1 s | 0.01 s | | |
+
+Both name exactly `Billing.charge`, `Ledger.transfer` and `Refunds.refund` and not the decoy
+`Journal.post`. **Loss: the rename task**, until the refactoring engine (worker A2) serves `rename`.
+`tools/list` on the wire: the Java-only jk's default list is 6 tools in 3,167 bytes, extended 41 in
+19,671; jkd's 5 in 2,390 and 23 in 8,852 (fewer tools: no rename, run or the other absent ones).
+
+**The harness's own preflight** (`e2e/agentbench/run --preflight`, load about 30): the Java-only jk
+passes both smoke tasks (72 edges); jkd passes smoke-callers (255 edges) and failed smoke-rename's
+baseline twice, on Maven Central answering HTTP 429 to a metadata fetch
+(`org/opentest4j/opentest4j/maven-metadata.xml`) that the Java-only jk did not make (its store copy
+answered). Not investigated: whether jkd's resolution should have had that answer cached (plan
+Status: "the metadata TTL cache for a repository routed through jkd" is not done).
+
+**Graph retrieval** (`TestGraphRetrievalBench`; the earlier bench's questions and truth, its corpus
+under `~/.cache/jk-bench/graph-retrieval`, its `grade()` ported; its `jk-tool` arm's calls made over
+MCP on both systems because the Go CLI has no `code find -I` or `code read`): commons-cli, 37
+questions, load 43:
+
+| arm | kind | questions | recall | precision | tokens (median) | wall (median) |
+|---|---|---|---|---|---|---|
+| Java-only jk | (build -S 9.9 s; first question 3.1 s, the index) | | | | | |
+| Java-only jk | callers | 20 | 1.00 | 0.47 | 429 | 0.03 s |
+| Java-only jk | implementers | 4 | 1.00 | 0.88 | 141 | 0.02 s |
+| Java-only jk | overrides | 3 | 1.00 | 0.48 | 214 | 0.02 s |
+| Java-only jk | definition | 10 | 1.00 | 0.93 | 44 | 0.04 s |
+| jkd | not built: Central answered 429 for `commons-parent-105.pom.sha1` (5 of the lock's packages are not on this machine for the seeded store) | | | | | |
+
+gs-multi-module: the Java-only jk answered its 4 definition questions (recall 1.00, precision 1.00,
+32 tokens); **jkd cannot build it**: the Java pack refuses the `[spring-boot]` table (§2 of
+`docs/parity.md`). commons-lang: 10 packages missing locally, not run. So the graph-retrieval
+comparison is **not made yet**; the command is ready for a machine where Central answers or the
+corpus' packages are in the store.
+
+**Tiers 1 and 2** call models and were not run. The commands, each on a private home (the base is
+`$JKD_AGENTBENCH_BASE/<system>`, default `/var/tmp/jkd-agentbench/<system>`; the corpus is the
+earlier bench's, set up once with its `bench/graph-retrieval/bench setup`):
+
+```
+# tier 1, the screen: night-plan's TIER1, every agent, one run per cell, on each system
+T1="--task petclinic-callers-addpet --task cl-impact-ispackage --task petclinic-rename-telephone \
+  --task petclinic-delete-dead-code --task petclinic-move-phone-format --task petclinic-pullup-display-name \
+  --task petclinic-extract-interface-contact --task commons-lang-delete-dead-code --task commons-lang-move-clip \
+  --task commons-lang-pullup-same-sides --task commons-lang-extract-interface-elapsed \
+  --task cl-library-text-interfaces --task petclinic-depdiff-data-commons"
+e2e/agentbench/run --system java screen-ff --series 50 $T1
+e2e/agentbench/run --system jkd  screen-ff --series 51 --baseline 50 $T1
+# tier 2, the collection: every other task of tasks.toml, the no-graph arm three times
+e2e/agentbench/run --system jkd  change-tasks --list                     # the task names
+e2e/agentbench/run --system java screen-ff --series 52 --task <each remaining task> …
+e2e/agentbench/run --system jkd  screen-ff --series 53 --baseline 52 --task <each remaining task> …
+e2e/agentbench/run --system jkd  screen-ff --series 54 --arm codex=jk-nograph --runs 3 --task …
+# tier 0 with a real agent, one agent, minutes
+e2e/agentbench/run --system jkd  smoke-test --driver codex --arm jk
+e2e/agentbench/run --system java smoke-test --driver codex --arm jk
+```
+
+On jkd the launcher rewrites each sandbox's manifests to jkd's format (folded into the baseline
+commit), runs `jk code status --refresh` for the harness's `jk graph build`, drops only the
+preflight's `target/graph/graph.bin` check (the edge count is still checked) and reports jkd's
+build id; every other line of the harness is the earlier repository's. Expect the rename and
+refactoring tasks to fail on jkd until A2's engine is wired, and the Spring tasks (petclinic) not to
+build until the Java pack builds `[spring-boot]`.
+
+## Branch ship: what a Java member ships (2026-11-28, worker A4)
+
+At first a library's `jk build` also wrote its `-sources` jar, as jk's build does, so jk's tree
+planned 193 actions where `main` plans 131 (62 sources jars; the jk-workspace members' POMs were
+already the jar's). The first three runs below are that shape; the A/B after them moved the sources
+jar to `package`, `install` and `publish`. `TestSelfHostJavaTree` under `/var/tmp/jkd-selfhost.lock`, the Java of
+`wip/pack-ship`, beside `main` with `wip/pack-host` run in between; three single runs on a shared
+machine, load beside each:
+
+| | `ship`, load 30–38 | `main`, load 25 → 9 | `ship`, load 9 → 5 |
+|---|---|---|---|
+| cold: wall; tree peak (javac) | 86.6 s; 2,316 MiB (2,018) | 47.5 s; 2,273 MiB (1,983) | 42.6 s; 2,751 MiB (2,462) |
+| warm no-op | 0.67 s | 0.61 s | 0.55 s |
+| no-op after the idle-out | 0.16 s | 0.18 s | 0.14 s |
+| body edit | 0.51 s | 0.39 s | 0.43 s |
+| ABI edit: wall; tree peak | 11.6 s; 1,498 MiB | 9.9 s; 1,578 MiB | 10.7 s; 1,770 MiB |
+| jkd | 69–82 MiB | 64–77 MiB | 63–80 MiB |
+
+Noise covers any difference: the quietest `ship` run is the fastest cold build of the three, and
+its 2,751 MiB peak sits inside the facts-on range already recorded above (2,739 MiB); the first
+`ship` run doubled its wall at load 30–38. Not measured: the 62 sources jars' own CPU, and a quiet
+A/B. An earlier `ship` run, before `jk native` became the only way to a native image, linked the
+CLI's native image (`enabled = "always"`) inside the cold build: 79.7 s, a 4,281 MiB tree peak
+(native-image 2,925 MiB); that run is why no build plans one now.
+
+The new e2e tests (load 11–23): `TestJavaShip` (install, a refused and a signed publish of 45 files
+to a loopback repository through jkd's `fetch/put`, a Central dry run) 4.8–7.1 s; `jk publish`
+itself 0.45–0.50 s. `TestJavaAppOutputs` (fat jar, lib dir and archive, jlink image trained and
+started, jlink archive, all replayed by the second build, `jk run` with jvm-args) 8.4–9.5 s.
+`TestJavaNativeImage` (opt-in): `jk native` of a hello-world main 15.9 and 20.4 s with GraalVM 25.
+
+**The sources jars' cost, A/B** (load 5–14, one run each, the same session): the 62 sources jars on
+the shared `javac` worker beside the compiles took the cold build's tree peak from 2,308 MiB
+(javac 2,037; sources switched off by a temporary knob, 45.8 s) to 2,844 MiB (javac 2,561; 43.3 s),
+in line with the 2,751 MiB run above. With the sources jar planned only under `package`, `install`
+and `publish` (132 actions: `main`'s 131 and pack-host's lib-dir archive), the final run: cold
+46.0 s, tree peak 2,386 MiB (javac 2,097), warm no-op 0.53 s, no-op after the idle-out 0.22 s, body
+edit 0.41 s, ABI edit 10.2 s at 1,934 MiB, jkd 62–78 MiB (load 5–7). Why a sources jar costs the
+compiler JVM that much was not looked into (G1 growing the heap for the zip buffers is a guess).
+
+## After wave A, integrated (2026-11-28, worker I2, branch `integ`)
+
+`lean2`, `refactor` (with `refactor-answers`), `agents` and `ship` merged into `integ`; the Java of
+`wip/pack-refactor` and `wip/pack-ship` merged into `wip/pack-host`. No other worker ran; the load
+is given beside each run (the owner's own work came and went: 0.1–12). Single runs unless a range
+is given: the orchestrator re-measures quietly.
+
+**The two systems, one session** (`TestRuntimeHostsOldJk` at load 0.6, then `TestRuntimeHostsJkd`
+at load 0.6; jk's tree, `build -S` for the builds):
+
+| | Java-only jk | jkd `integ` | verdict |
+|---|---|---|---|
+| cold build: wall; CPU; tree peak | 62.3 s; 344 s; 3,017 MiB | 36.1 s; 262 s; 2,270 MiB | wins |
+| warm no-op | 0.6 s | 0.2 s | wins |
+| body edit in shared/host | 1.5 s | 0.5 s | wins |
+| ABI edit: wall; CPU; tree peak | 9.6 s; 54 s; 3,298 MiB | 10.2 s; 57 s; 1,641 MiB | **loses 0.6 s and 3 CPU-s** (one run each), wins memory |
+| whole test suite: wall; CPU; peak; processes | 169.2 s; 1,726 s; 12,047 MiB; 25 | 97.5 s; 1,547 s; 6,044 MiB; 15 | wins; under the 6.0 GiB target (5.9 GiB, one run) |
+| `format --check` | 9.1 s; 111 CPU-s; 3,605 MiB | 10.6 s; 98 CPU-s; 3,010 MiB | **loses 1.5 s**, wins CPU and memory |
+| resident 1 / 15 min after the last command | 3,028 MiB in 4 / 328 MiB | 1,432 MiB in 4 / 94 MiB | wins |
+| first no-op after 15 idle minutes | 1.9 s | 0.1 s, no JVM | wins |
+| body edit after that | 2.8 s | 1.2 s | wins |
+
+**The self-host test** (`TestSelfHostJavaTree` under the lock, the final jars, load 10 → 7): cold
+36.4 s at a 2,390 MiB tree peak (javac 2,141, jkd 77), warm no-op 0.57 s, no-op after the idle-out
+0.15 s with no JVM, body edit 0.40 s, ABI edit 10.3 s; jkd 67–81 MiB throughout.
+
+**The sources jars back in `jk build`.** Branch `ship` had moved a library's `-sources` jar out of
+`jk build` for +536 MiB of cold peak (2,308 → 2,844 MiB). On the merged tree, three A/B pairs of the
+self-host test (a temporary `JK_PACK_SOURCES_IN_BUILD` knob, load 3–5, 193 actions against 132):
+with the 62 jars 2,485 / 2,279 / 2,341 MiB (javac 2,239 / 2,040 / 2,101), without 2,314 / 2,330 /
+2,314 MiB (javac 2,069 / 2,051 / 2,024); cold walls 35.7–36.2 s against 36.2–37.6 s. The median
+cost is 27 MiB, within the 100 MiB bar, so the jar is in every build again, as jk's, and the knob
+is gone. The javac worker's G1 log shows no larger heap with them (1,490 against 1,600 MiB
+committed at most). Why `ship` measured 536 MiB was not established; its branch did not have
+`lean2`'s streamed graph facts writer (1.8 GB of report held in the compiler), a plausible cause,
+unverified.
+
+**A graph in memory** (`JK_E2E_SELFHOST_GRAPH=1`, load 0.9): the first graph question 10.6 s with
+jkd at 590 MiB; then the background test compile it starts (59 members' tests) ran during the 130 s
+wait: with every slot the javac worker reached **3,901 MiB and the tree 4,271 MiB**; with the
+compile capped at 4 actions (`testCompileWorkers`, this branch) 2,820 and 3,204 MiB. Still above the
+2.4 GiB of a cold build: **a cost** of asking a graph question on a `build -S` tree. After it, with
+the graph held: warm no-op 0.17 s (jkd 168 MiB), no-op after the idle-out 0.16 s (141 MiB), body
+edit 0.41 s (250 MiB), ABI edit 10.0 s (254 MiB). The uncapped run before: body edit 0.82 s
+(317 MiB), ABI edit 12.2 s (358 MiB).
+
+**Rename, both systems on the same tree** (`TestJavaRenameOnTree` with `JK_E2E_RENAMEBENCH=1`,
+`TestJavaRenameOldJk` with `JK_E2E_RENAMEBENCH=old`; each a cold `build -S` of its own copy, then
+the MCP `rename` with `check=false`, the edits counted by git, then `build -S`; load 3.0–7.4):
+
+| | Java-only jk | jkd |
+|---|---|---|
+| `Hashing.sha256Hex(Path)` → `sha256HexOf`: wall; CPU; tree peak | 36.6 s; 290 s; 6,495 MiB | 53.0 s; 361 s; 4,063 MiB (javac 3,761, jkd 872) |
+| its edits | 154 files, 356 lines: 359 calls, 2 doc links, 4 comment mentions | 153 files, 352 lines: 1 declaration, 361 uses |
+| verified | **no**: it missed `clients/cli/src/fixtures/.../EngineTestSupport.java:63`, and `build -S` after it fails there | yes: built, the compiler finds the new name at every planned site and the old one nowhere; `build -S` after passes |
+| `Hashing.fileHex(MessageDigest, Path)` (private) → `digestFileHex` | refused after the first rename ("5 sources edited since the last build"); alone on a fresh copy: 37.3 s; 311 s; 7,118 MiB | 6.2 s; 15 s; 1,826 MiB |
+| its edits | 2 files, 5 lines: the 3 uses, plus `jk-guards.toml`'s `Hashing#fileHex(**)` and a `{@link #fileHex}`, which name every overload (the public `fileHex(String, Path)` keeps its name) | 1 file, 3 lines: the declaration and its 2 calls; proven |
+
+jkd is slower on the wide rename (**loses 16.4 s**: about 30 s is the build that compiles every
+member's tests first, uncapped, which is also why javac reaches 3.8 GiB) and faster on the small
+one; it uses less memory on both, and its answer is proven where the Java-only jk's left the tree
+failing to compile. The old one's comment and doc-link edits are things jkd does not do (no text
+or prose candidates).
+
+**`jk install` and `jk publish --dry-run` of jk's tree** (after the cold build, same runs): `jk
+install -S` 0.6 s at a 1,532 MiB tree peak through jkd (into the private Maven repository) against
+3.3–3.4 s at 2,858–3,884 MiB through the Java-only jk (which also writes its launcher into the jk
+home's `bin`). `jk publish --dry-run -S` compares nothing yet: jkd refuses in 0.3 s because the
+tree's `[publish] key-file` (`target/central-release-key.asc`) is not there; the Java-only jk
+exits 2 in under 0.1 s with no output (not looked into).
+
+**Graph questions** (`TestGraphParityJava`, under the lock, load 4.3 → 6.9): the first question,
+index included, 35.5 s on the Java-only jk and 10.5 s on jkd; memory while answering 6,655 MiB
+against 3,633 (jkd itself 811). Per question (wall, old against jkd): usages of an overloaded
+method 2.16 / 0.54 s, one overload 1.77 / 0.35, an implementation through its interface 2.01 /
+0.34, an interface method 1.97 / 0.34, an annotation's uses 1.79 / 0.35, declarations annotated
+1.63 / **1.96**, a type's implementations 1.65 / **5.59**, an outline 1.67 / **4.13**, impact 1.62 /
+**3.12**, a library symbol 1.88 / **5.59** (the old jk does not answer it; jkd does). jkd **loses the
+last five**; the background test compile its first answer started was running beside them (not
+separated).
+
+**Agent bench tier 0** (`TestAgentBenchTier0`, scripted, load 4.6): all four green. Callers:
+recall and precision 1.00 on both, 861 bytes and 0.46 s against 471 bytes and 0.01 s. Rename (red
+on jkd before this merge): renamed and built on both, 0.90 s against 0.18 s. `tools/list`: default
+6 tools in 3,167 bytes against 6 in 3,066 (rename now listed); extended 41 in 19,671 against 26 in
+10,419 (publish, rename and delete added).
+
+**Checks on `integ`:** `gofmt -l .` empty; `go vet ./...` on linux, windows and darwin; `go test
+-race -short ./...`; `go test ./e2e ./packs/java/...` plain, with `JK_E2E_NETWORK=1
+JK_PACK_JAVA_NETWORK=1` and with `JK_PACK_JAVA_ONE_TOOLS=1` (no test skipped for want of packages:
+see `javatest.Seed` and `JkdFetch` below); `TestJavaNativeImage` with GraalVM 25 (jk native 14.0 s);
+`jk test -m server/pack-host -X` through the installed jk on a private home with jk's guards (69
+tests).
+
+**Why Java e2e tests were skipping.** With jkd's transport the pack's `MavenRepo` has no HTTP client,
+so jk's one-day version-list cache (`<store>/metadata`, `MavenMetadataCache`) was never used: every
+first lock asked Maven Central for each package's `maven-metadata.xml`, and Central's rate limit
+(HTTP 429) made `firstJavaBuild` skip the test, or fail it under `JK_E2E_NETWORK=1`. `JkdFetch` now
+keeps that cache in jk's layout (a day fresh, a stale copy on a refusal, never for a loopback
+repository; `JkdFetchTest`), and `javatest.Seed` copies the real store's cache stamped fresh, as
+jk's `TestStoreSeed` does.
+
+# Lean 3: graph answers, the background compile, the rename's scope, overlaps (2026-11-28, branch `lean3`, worker B4)
+
+Shared machine (three other workers; load 4–28, beside each figure); single runs unless a range is
+given. jkd alone on jk's tree (the `wip/pack-host` tree), `TestGraphParityJava` with
+`JK_E2E_PARITY=jkd` (new: jkd alone, the questions twice, during and after the background test
+compile; `JKD_PPROF` and `JK_E2E_PARITY_OUT` keep a CPU profile per round and jkd's log;
+`JK_E2E_PARITY_FIRST=1` profiles the first question instead).
+
+**Graph questions** (wall per question; before = `integ` at load 3–9, after = `lean3` at load 7–9):
+
+| | before: during / after the compile | after: during / after |
+|---|---|---|
+| usages (5 questions) | 0.34–0.46 / 0.33–0.35 s | 0.10–0.36 / 0.09–0.11 s |
+| declarations annotated | 2.38 / 1.70 s | 0.11 / 0.10 s |
+| a type's implementations | 7.34 / 1.27 s | 0.10 / 0.10 s |
+| outline of a large file | 6.12 / 0.33 s | 0.10 / 0.10 s |
+| impact | 3.79 / 0.34 s | 0.11 / 0.10 s |
+| a library symbol's uses | 6.76 / 0.54 s | 0.29 / 0.33 s |
+| first question (index) | 10.3–10.8 s | 8.0–10.1 s |
+
+The Java-only jk: 1.6–2.2 s per question, 35.5 s first (BENCH "After wave A"). What the profiles
+showed and what changed: every question's refresh walked the tree through `path.Match` for each
+`.gitignore` rule with `**` backtracking (11.6 → 0.7 µs a path, compiled segments) and the
+extractor registry's globs (compiled suffix and literal matchers); `find` scanned 340,000 nodes with
+a memoised glob for `implements=`/`annotated=` (now from the target's incoming edges, the same
+filters after: `query.Referrers`, `FindAmong`; the glob is linear and allocation-free). During the
+compile the slow answers were questions queued behind the refresh that applies the compile's
+reports: that refresh is 4.2–6.2 s (report lines 1.6–3.5 s, the base rebuild 2.4–2.9 s), and a
+question arriving during it still waits for it (not fixed). The first index: report lines 3.3 →
+1.2 s (decoded and stored on every core, linked in order: `pipeOrdered`); the parse (~4 s for 4,110
+files) and the base build (2.8 s) remain, so the 5 s target is not met. Did not help: the parse's
+byte bound at 512 KiB (7.9 against 8.0 s, +120 MiB), a read window of 16 per core (3–8 % faster,
++50–100 MiB in-process).
+
+**Memory with a graph** (the same runs; the compile's window now sampled 20 s past its end, so its
+refresh is in it): jkd 720–760 MiB in the minute after the first index (base build, snapshot,
+freeze) and 640 MiB while 3,181 test files turn exact in one refresh (the overlay is over the
+linker's ratio, so it rebuilds the base in the heap: 334 MiB heap at the peak). The target of 200
+MiB is **not met**; the incremental snapshot format it needs is not built. The background test
+compile at 1 action instead of 4: tree 2,364 MiB (javac 1,825) against 3,598 (javac 3,090), 64 s
+against 30 s, 175 against 218 CPU-s; 2 actions 2,660 MiB in 42 s. Taken: within a cold build's
+2.4 GiB.
+
+**Rename** (`TestJavaRenameOnTree`, under the lock): with the Java pack's new `usesSpellName`
+rule, the exact build and the check build cover the members whose files spell the old or new name:
+`Hashing.sha256Hex(Path)` 24 of 65 members, 58.4 s at load 9 (81.3 s at load 28; 53.0 s unscoped at
+load 3–7 before), still proven, `build -S` after passes. **Not faster**: its timeline is 8 s of
+first index, 33 s for the 24 members' tests (the largest members' test compiles are the critical
+path, all in scope), 17 s for the check build and proof. The private `Hashing.fileHex` rename: 4
+members, 1.5–2.1 s (6.2 s before). Delete keeps building every member (a lambda passed to a method
+implements an interface its file never names).
+
+**ABI edit** (`TestRuntimeHostsJkd`, `JK_RTB_UNTIL=abi`, load 8–15): 10.2–12.3 s, unchanged. Its
+critical path (from the run's step events): shared/host 0.5 s → jk-api → core → client-io →
+io → resolver → toolchain → server/engine 3.4 s → pack-host 0.4 s → `lib-dir-archive` **1.0 s**,
+a zip that deflates 53 MB of already-compressed jars again. Storing them would take ~0.1 s and make
+the archive 8 % larger (an owner's call, not made); a parallel gzip (Zinc's, tried and reverted)
+does not apply: it is a zip. The javac worker's profile: ErrorProne and NullAway 30 % of samples,
+Zinc 5 %, the graph facts 4 %.
+
+**Overlaps**: `TestOverlapsAcrossSessions` (two MCP sessions on the anchors fixture): b's verdict
+after editing the Dockerfile that reads `APP_PORT` ends `W claude-code be39 is also editing
+env:APP_PORT`, said once; both editing `.env` names the file.
+
+## Branch `verbs`: the verbs around a build (2026-11-28)
+
+Nothing on this branch runs inside a build except the remote tier (off unless configured) and the
+workspace entry noting the packs' member edges, so the measure is "no regression". One run of each
+branch in one session, `TestSelfHostJavaTree` under the lock; the machine shared with four workers.
+
+| | `main` (5a7fe28), load 17 → 7 | `verbs`, load 12 | `verbs`, load 6.6 |
+|---|---|---|---|
+| cold build `-S`: wall; tree peak; jkd peak | 38.3 s; 2,702 MiB; 78 MiB | 43.4 s; 2,612 MiB; 81 MiB | 37.8 s; 2,472 MiB; 81 MiB |
+| warm no-op | 0.56 s | 0.71 s | 0.57 s |
+| no-op after the host idled out | 0.15 s | 0.16 s | 0.15 s |
+| body edit | 0.43 s | 0.45 s | 0.41 s |
+| ABI edit (53 compiles): wall; tree peak | 10.9 s; 1,456 MiB | 12.7 s; 1,365 MiB | 10.3 s; 1,619 MiB |
+
+Level: the 43 s and 12.7 s ran at a higher load, and the quieter run matches `main`. jkd's peak is
+81–83 MiB against 78–82 on `main`, inside the 60–80 MiB band's noise, not shown to differ.
+
+The client: 13.19 MB on `main`, 13.99 MB here (+0.8 MB: the release archive, zip and ed25519 code
+of `jk self update`); `jk --version` 2.4–2.7 ms on both (30 runs each, load 8: indistinguishable).
+jkd: 42.25 → 42.72 MB. The shell hook (`jk hook-env -s bash` at every prompt): 3.5 ms with no
+daemon, 4.0 ms against a running daemon in a Go workspace (20 runs, load 11), the same as
+`jk version`; a Java workspace (a toolchain selection per request) was not measured.
+
+## The plugin bridge (branch `plugins`, worker B1, 2026-11-28)
+
+jk's build plugins through the Java pack's bridge (`docs/plan.md` Status, "The plugin bridge"). One
+run of each, a shared machine (load 7–11 beside each figure); single noisy runs, to be re-measured.
+
+**ANTLR fixture** (`e2e/testdata/javaantlr`; the Java-only jk on a flat-format copy, private home,
+its engine stopped before the cold run): cold build 3.40 s (Java-only jk, engine started) against
+1.97 s twice (jkd: jkd, host and worker started, the plugin described by a fork, its tool closure
+pinned and fetched, the step 0.6 s, the compile 1.1 s); no-op 0.094 s against 0.023 s; a grammar
+edit 1.28 and 0.73 s against 0.58 and 0.58 s (`TestJavaPluginAntlr` logs jkd's walls). jkd wins
+each, as the generic build does; the plugin step itself is a JVM fork on both systems.
+
+**Spring Boot fixture** (`TestJavaPluginSpringBoot`): the first build plans for 78 s, inside jk's
+resolver (`ArtifactMaterializer` waiting on downloads: the private store the test seeds from jk's
+lock lacks a file jk's resolver asks a remote for first), with and without a network; not the
+bridge (the packager step takes 1.5 s), not measured against the Java-only jk.
+
+**What the bridge costs a build without plugins** (the host reads the manifests of 12 plugin jars at
+start, and each planned member asks jk's registry for active plugins): `TestSelfHostJavaTree`, an
+A/B in one session under the lock, `main`'s pack on `wip/pack-host` first, then this branch on
+`wip/pack-plugins` (load 5.7 → 23.5 → 19.3: other workers' runs between, so noisy):
+
+| | `main` | `plugins` |
+|---|---|---|
+| cold build: wall; tree peak; jkd; host | 50.5 s; 2,326 MiB; 79 MiB; 251 MiB | 47.8 s; 2,287 MiB; 79 MiB; 261 MiB |
+| warm no-op | 0.85 s | 0.60 s |
+| no-op after the host idled out | 0.64 s | 0.15 s |
+| body edit | 1.18 s | 0.58 s |
+| ABI edit (53 compiles): wall; tree peak | 18.1 s; 1,442 MiB | 11.8 s; 1,368 MiB |
+
+No regression to see beyond the noise (the host's peak +10 MiB, one run). An earlier run of this
+branch alone at load 6–15: cold 37.3 s, tree peak 2,506 MiB (javac 2,268), jkd 80 MiB, no-op 0.57 s,
+body edit 0.48 s, ABI edit 10.2 s.
+
+## Branch quality: guard, audit, deny, coverage, debug, format styles, SBOM (2026-11-28, worker B3)
+
+**`jk guard` on jk's tree, both systems** (`TestRuntimeHostsJkd` / `TestRuntimeHostsOldJk` with
+`JK_RTB_UNTIL=guard`: a cold `build -S`, then `guard` twice; the copy of `wip/pack-quality`; the old
+jk runs `guard --continue`, since without it it stops after `jk-engine`'s red suite and never runs
+the workspace and tree lanes; single runs on a shared machine):
+
+| | Java-only jk (load 10–12) | jkd (load 4.9) |
+|---|---|---|
+| `guard`: wall; CPU; tree peak | 45.8 s; 272 s; 4,843 MiB | 26.6 s; 303 s; 2,543 MiB |
+| `guard` again: wall; tree peak | 7.7 s; 3,546 MiB | 4.1 s; 2,065 MiB |
+| red | 16 rules, 63 sites | 14 rules, 60 sites |
+
+jkd's run includes the format pass `[format] enforce` asks for (the old jk's `GuardFormat` does
+the same; without it jkd's tree lane read unformatted code and counted 13 more `no-fqcn` files).
+Every declared rule is red at the same sites in both. The difference is `server/engine`'s
+`src/guard` suite (`key-contract-recorded` 2 sites, `test-env-forwarded` 1), which jkd does not run.
+**Loss: CPU** (303 against 272 CPU-s, one run each at different loads; not looked into). An
+earlier jkd run at load 7 took 20.0 s, 238 CPU-s, 2,471 MiB.
+
+Fixture e2e walls (load 5–15): `TestJavaAuditDeny` 2.0 s, `TestJavaGuard` 2.0 s,
+`TestJavaDebugTestJVM` 3.1 s, `TestJavaTestSelection` 5.0 s, `TestJavaCoverage` 4.2 s and
+`TestJavaFormatStyles` 5.8 s (both need `JK_E2E_NETWORK=1`: JaCoCo's CLI and the formatters'
+jars are not in the machine's Maven repository). `jk publish` to the loopback repository now sends
+75 files (45 before: the SBOM pair and the provenance envelope, each signed and checksummed).
+Not measured: the format lane's wall loss (10.6 against 9.1 s) was not profiled on this branch.
+
+**Self-host test** (`TestSelfHostJavaTree` under the lock, `wip/pack-quality`, load 16 → 9, one
+run): cold 37.5 s at a 2,381 MiB tree peak (javac 2,138, jkd 79), warm no-op 0.57 s, no-op after
+the idle-out 0.21 s with no JVM, body edit 0.40 s, ABI edit 10.2 s at 1,711 MiB; jkd 67–83 MiB.
+Inside the ranges recorded after wave A: the quality lanes plan nothing in `jk build`.
+
+## Branch lifecycle: jk new, import and repository logins (2026-11-28, worker B5)
+
+`jk new -t app` on a small private home (`/var/tmp`, offline), one series each, load about 8 (a
+shared machine; to be re-measured quiet):
+
+| | Java-only jk (its engine warm, private home) | jkd `lifecycle` |
+|---|---|---|
+| `jk new -t app`, warm | 0.81, 0.44, 0.44 s | 0.25, 0.27, 0.29 s |
+| `jk new -t app`, no daemon running | not measured | 0.81 s (jkd, the pack host's start and the render) |
+
+The template is jk's (`NewProjectOps` in the pack host); jkd adds the rewrite of the flat `jk.toml`
+by the pack's Go rewriter (a process per project, not timed apart) and the agent wiring. `jk
+import` of a one-module POM and the `jk test` of the result take 2.5–3.1 s in `TestJavaImport`
+(everything cold: jkd, the host, the compiler and the test JVM); the Java jk's import was not
+timed. Nothing here runs in a build: the cold build, no-op, edits and resident memory are the
+self-host test's, below.
+
+`TestSelfHostJavaTree` on this branch (pack from `jk-wt/pack-life`, under the lock, load 11–17,
+one run): cold build 40.2 s, tree peak 2,306 MiB (jkd 78, host 255, javac 2,060); warm no-op 0.62 s
+(plan cache); no-op after the host idled out 0.15 s; body edit 0.53 s; ABI edit 10.9 s, 1,404 MiB;
+jkd 65–81 MiB throughout. Level with "After wave A, integrated" within this load's noise; the
+branch changes nothing a build runs (the pipeline's manager construction moved into a function).
+
+# After wave B, integrated (2026-11-28, worker I3, branch `integ`)
+
+`lean3`, `verbs`, `plugins`, `quality` and `lifecycle` merged into `integ`; the Java of
+`wip/pack-plugins`, `wip/pack-quality` and `wip/pack-life` into `wip/pack-host` (B4's Java was
+already there). No other worker ran. Every run below is one run, back to back in one session
+(`/var/tmp/i3/bin/measure.sh`); the load is the 1-minute average when each started, raised by the
+run before it (the owner's work was idle). The orchestrator re-measures quietly.
+
+**The two systems, one session** (`TestRuntimeHostsOldJk` at load 2.4, then `TestRuntimeHostsJkd`
+at load 0.6; jk's tree, `build -S` for the builds):
+
+| | Java-only jk | jkd `integ` | verdict |
+|---|---|---|---|
+| cold build: wall; CPU; tree peak | 58.3 s; 340 s; 3,461 MiB | 36.7 s; 263 s; 2,332 MiB | wins |
+| warm no-op | 0.6 s | 0.3 s | wins |
+| body edit in shared/host | 1.6 s | 0.5 s | wins |
+| ABI edit: wall; CPU; tree peak | 10.3 s; 54 s; 4,053 MiB | 9.9 s; 50 s; 1,571 MiB | wins by 0.4 s (one run each; it lost by 0.6 s after wave A) |
+| whole test suite: wall; CPU; peak; processes | 166.8 s; 1,673 s; 11,020 MiB; 21 | 96.2 s; 1,536 s; 7,018 MiB; 15 | wins; **but the peak is 974 MiB above wave A's 6,044 and over the 6.0 GiB target** (one run, not profiled) |
+| `format --check`: wall; CPU; peak | 9.0 s; 113 s; 3,576 MiB | 9.8 s; 105 s; 2,879 MiB | **loses 0.8 s**, wins CPU and memory |
+| resident 1 / 15 min after | 3,027 MiB in 4 / 329 MiB | 1,404 MiB in 4 / 94 MiB | wins |
+| first no-op / body edit after 15 idle minutes | 1.9 / 2.8 s | 0.2 / 1.2 s | wins |
+
+**`jk guard` on jk's tree, both systems** (`JK_RTB_UNTIL=guard`: a cold `build -S`, then `guard`
+twice; old at load 0.3, jkd at load 7.2 just after it):
+
+| | Java-only jk | jkd |
+|---|---|---|
+| `guard`: wall; CPU; tree peak | 38.7 s; 278 s; 4,839 MiB | 21.3 s; 266 s; 2,538 MiB |
+| `guard` again: wall; CPU; tree peak | 4.7 s; 21 s; 3,515 MiB | 4.4 s; **52 s**; 2,415 MiB |
+
+B3 saw jkd spend 31 CPU-s more on the first run (at uneven loads); here the first run costs 12
+CPU-s less, and the **second costs 31 CPU-s more** (not profiled; jkd's includes the format pass
+`[format] enforce` asks for). The sites are B3's: the same red rules and sites for every declared
+rule, minus `server/engine`'s `src/guard` suite, which jkd does not run.
+
+**Graph questions** (`TestGraphParityJava`, `JK_E2E_PARITY=1`, under the lock, load 10.6 → 5.4):
+first question, index included, 35.6 s on the Java-only jk and 8.1 s on jkd; memory while answering
+7,346 MiB against 1,755 (jkd 766). Per question, old / jkd: usages of an overloaded method 2.12 /
+0.31 s, one overload 1.83 / 0.11, through an interface 2.04 / 0.10, an interface method 1.98 / 0.10,
+an annotation's uses 1.78 / 0.10, declarations annotated 1.62 / 0.11, a type's implementations
+1.62 / 0.10, an outline 1.66 / 0.10, impact 1.60 / 0.11, a library symbol 1.90 / 0.28 (the old jk does
+not answer it). jkd wins all ten; the four it lost after wave A are B4's.
+
+**A graph in memory** (`TestSelfHostJavaTree`, `JK_E2E_SELFHOST_GRAPH=1`, under the lock, load
+6.8 → 1.1): cold build 37.1 s at 2,318 MiB; the first graph question 8.1 s (jkd 635 MiB); the
+background test compile it starts, one action at a time since B4, peaks the tree at **2,283 MiB**
+(javac 1,983, jkd 686) against 3,204 MiB after wave A: within a cold build's 2.4 GiB. With the graph
+held: warm no-op 0.15 s (jkd 171 MiB), no-op after the idle-out 0.16 s (131 MiB), body edit 0.38 s
+(257 MiB), ABI edit 9.9 s (371 MiB). jkd's 635–686 MiB with a graph is still over the 200 MiB target
+(B4: the linker rebuilds the base in the heap).
+
+**Rename, both systems on the same tree** (`TestJavaRenameOldJk` at load 4.9, `TestJavaRenameOnTree`
+at load 5.9):
+
+| | Java-only jk | jkd |
+|---|---|---|
+| `Hashing.sha256Hex(Path)` → `sha256HexOf`: wall; CPU; tree peak | 37.0 s; 296 s; 7,679 MiB | 53.7 s; 396 s; 4,366 MiB (javac 3,958, jkd 891) |
+| verified | **no**: `EngineTestSupport.java:63` missed again, `build -S` after fails | yes; `build -S` after passes (1.8 s) |
+| `Hashing.fileHex(MessageDigest, Path)` (private) | refused ("5 sources edited since the last build") after 20.8 s, 5,176 MiB | 1.3 s; 4 s; 1,843 MiB, 3 lines |
+
+jkd **loses 16.7 s** on the wide rename (the tests' compiles of the 24 members that spell the name
+set the pace, B4) and wins the private one; its answer is proven where the old one breaks the tree.
+`jk install -S`: 0.6 s, 1,537 MiB against 3.5 s, 2,863 MiB.
+
+**Agent bench tier 0** (`TestAgentBenchTier0`, scripted, load 5.1): all four green. Callers: recall
+and precision 1.00 on both, 471 bytes and 0.01 s (jkd) against 861 bytes and 0.39 s. Rename: renamed
+and built on both, 0.17 s against 1.42 s. `tools/list`: default 6 tools in 3,083 bytes against 3,167;
+extended 34 tools in 14,496 bytes against 41 in 19,671.
+
+**Every template `jk new` offers** (`TestJavaNewEveryTemplate`, `JK_E2E_TEMPLATES_SEED=all`, a
+private home seeded with copies of the real Maven repository; Maven Central answered HTTP 429 to
+every request that afternoon): `java/spring-boot/hello` passes (1 case) but takes **5 min 0 s**,
+nearly all of it resolving Boot's BOM (B1 measured 78 s; not compared with the Java-only jk);
+`java/app`, `java/library`, `java/spring-boot/webmvc` and `kotlin/spring-boot/webmvc` fail resolving
+because a version listing (`maven-metadata.xml`) is asked of Central although the test runs with the
+pack's offline setting; `kotlin/spring-boot/hello`, `kotlin/app`, `kotlin/library`, `scala/*` and
+`groovy/app` exit 0 with **no test run** (the pack compiles no Kotlin, Scala or Groovy: a false green,
+where it should refuse).
+
+**Checks on `integ`** (final tree): `gofmt -l .` empty; `go vet ./...` on linux, windows and darwin;
+`go test -race -short ./...`; `go test ./e2e ./packs/java/...` plain (93 passed, the 24 skips all
+opt-in benches or network-gated) and with `JK_PACK_JAVA_ONE_TOOLS=1`: pass; with `JK_E2E_NETWORK=1
+JK_PACK_JAVA_NETWORK=1`: two failures, `TestJavaNew` and `TestJavaCoverage`, both HTTP 429 from
+Maven Central (`jspecify-1.0.1.pom.sha1`, JaCoCo's `maven-metadata.xml`), so `jk test -T` and a
+template built with `[java.nullness]` are unverified on the merged tree. `TestSelfHostJavaTree` under
+the lock (load 5.0): cold 37.3 s at 2,156 MiB (javac 1,906, jkd 77), no-op 0.57 s, after the
+idle-out 0.15 s, body edit 0.40 s, ABI edit 10.0 s; jkd 68–80 MiB. `jk test -m server/pack-host -X`
+with jk's guards on a private home: 73 tests; `shared/plugin-sdk`: 99; eleven plugin modules: 591;
+`server/engine`'s `KeyContractTest`: 11.
+
+# The graph on disk: segments, deltas, a parse helper, a budget (2026-11-28, branch `graph-disk2`, worker C1)
+
+Shared machine (four workers; the 1-minute load beside each figure, 1–63 over the session); one
+run per cell unless a range is given, so walls are good to ±25 % at best. jkd's RSS sampled five
+times a second from `/proc/<jkd>/status` (RSS and its anonymous part; the rest is mapped snapshot,
+delta and frozen-linker pages, page cache). "main" is `a8a771f` (wave B), run in a detached worktree
+where a cell says so.
+
+**What changed.** The overlay of changed files is a segment graph in the snapshot's own layout (a
+few words per edge) instead of maps of strings; a change is persisted as a delta file of the files
+changed since the base snapshot (`graph.WriteDeltaFile`, kilobytes for an edit) and the snapshot is
+rewritten only when merged; a base from nothing, and an overlay past an eighth of its base, is
+built on disk in file-batch segments merged k ways (`graph.Linker.BuildOnDisk`, `writeUnion`),
+never as a graph in the heap; a bulk read's parsing runs in a helper process (`jkd graph-parse`);
+at most two workspaces' graphs are loaded, an idle one unloaded after 2 minutes (was 15), mapped
+pages let go 15 s after the last question; a rename's scoped build starts before the graph has
+indexed.
+
+**Equality.** `TestAnswersEqualOnTree` (graphsvc): after the first index (built on disk), three
+edits (a delta), a restart (snapshot and delta read back), a change of every 40th file (a delta)
+and of every 4th (a base rebuilt on disk), the service's graph against the graph linked at once in
+the heap from the same fragments: snapshot bytes equal, and 3,370–3,410 questions per stage equal
+(Node, Outgoing, Incoming, Members, Implementations, Reach, ShortestPath, Find, Prefix, IDPrefix,
+FileEdges, FileDecls; query's Usages, Impact, Callers, Resolve, Find, FileOutline, FileAnchors). Run
+on this repository's tree and on jk's Java tree (`JK_GRAPHSVC_EQUAL=<copy>`, the run before the
+last stage was split in two): both pass. `TestDiskBuildMatchesHeap` (graph): a disk build's file is
+byte for byte the heap build's at every batch size; `TestOverlayMatchesScratch` gained delta and
+disk-build modes.
+
+**jkd on jk's tree, `TestGraphParityJava` with `JK_E2E_PARITY=jkd`** (cold `build -S`, the first
+question, the questions during the background test compile, its exact refresh of 3,184 files,
+the questions after). The test's own sampler gives jkd's peak RSS per window (on this branch it
+counts the parse helper, a child of jkd, as jkd: "498 MiB in 2, largest 415" is the helper); this
+branch's jkd alone is from the 5 Hz sampler (RSS / anonymous):
+
+| | main (load 6–8) | `graph-disk2` (load 10–30) |
+|---|---|---|
+| first question: wall; jkd peak | 9.7 s; 626 MiB | 9.6 s; jkd 273 / 248 MiB (helper 394 MiB for ~2 s) |
+| the 15 s after it (base renamed into place, freeze) | in the windows below | 299–334 / 122–156 MiB, then RSS 180 when the pages go |
+| questions during the background compile: jkd peak | 582 MiB | 338 MiB |
+| the compile and its exact refresh of 3,184 files (+20 s) | 672 MiB | 346 MiB (the refresh itself: 311 / 155) |
+| at rest while the compile runs | — | 180–204 / 157–181 MiB |
+| questions after: jkd peak | 393 MiB | **407 MiB** (pages faulted back in: a loss of 14) |
+| questions during / after: walls | 0.11–0.34 / 0.13–0.82 s | 0.10–0.38 / 0.10–0.42 s |
+
+**Self-host with a graph** (`TestSelfHostJavaTree`, `JK_E2E_SELFHOST_GRAPH=1`, load 8 → 1.5; wave
+B's figures from "After wave B, integrated" in brackets): first graph question 9.8 s, jkd 340 MiB
+(8.1 s, 635); the linker's idle drop window with the background compile and its refresh: jkd 335
+MiB (686); warm no-op 0.11 s, jkd 140 MiB (0.15 s, 171); no-op after the host idled out 0.11 s, 130
+MiB (0.16 s, 131); body edit 0.42 s, 225 MiB (0.38 s, 257); ABI edit 10.8 s, 110 MiB (9.9 s, 371).
+Without a graph (plain, load 16.9): cold 42.4 s, tree 2,684 MiB (javac 2,444), jkd 65–82 MiB.
+
+**Cold on disk** (`TestBenchGraphCold`, new: jk's tree through `jk code`, syntactic only, no build;
+after the first index and the 2-minute unload every file of the private home and of the tree is
+evicted from the page cache with `posix_fadvise(DONTNEED)`, which needs no root; then each
+question once cold, then once warm; this branch at load 7.6 → 1.0, main at load 22–24 just before):
+
+| | main | `graph-disk2` |
+|---|---|---|
+| first index: wall; jkd peak | 10.4 s; 643 MiB | 12.6 s; 438 MiB (helper 439) |
+| idle window (150 s) | 97 MiB, graph kept (15-minute unload) | 114 MiB, then unloaded |
+| cold: usages Hashing (the first after the idle window) | 319 ms (graph still loaded) | 374 ms, jkd 62 MiB (snapshot mapped again) |
+| cold: usages Hashing.sha256Hex / find *Tool / outline / impact / usages McpTool.call | 175 / 260 / 104 / 507 / 145 ms | 180 / 252 / 99 / 393 / 95 ms |
+| warm: usages Hashing and the same five | 129 / 152 / 203 / 97 / 601 / 131 ms | 109 / 131 / 170 / 87 / 384 / 90 ms |
+
+An earlier run of this branch at load 8–17 gave 1.5–2× those walls (find 568 ms and impact 762 ms
+cold, impact 1,033 ms warm); a back-to-back in-process profile of 20 usages+impact questions (main
+3.0 s, this branch 3.8 s at load 22) showed the same functions in the same shares, the identical
+directory walk 25 % slower too: load, not the change. Every cold question of the quiet run is under
+0.5 s; the first index is 2.2 s slower than main's in that pair (at a lower load: a loss).
+
+**Wide rename** (`TestJavaRenameOnTree`, back to back): `Hashing.sha256Hex(Path)` → `sha256HexOf`
+50.0 s, 422 CPU-s, jkd 566 MiB at load 7.7, against main's 72.7 s, 454 CPU-s, jkd 883 MiB at load
+10 rising to 20; proven, `build -S` after passes (1.8 s). The private `fileHex` rename 1.4 s (2.0).
+Its timeline from jkd's log: the scoped build of the 24 members starts at once (the bare names'
+text scan found all 24), the index runs beside it (15.1 s, slowed by javac); the build 28.9 s,
+applying its reports (3,386 lines; the base rebuilt on disk) 5.7 s, the check build 14.1 s, the
+proof 0.8 s.
+
+## Not met
+
+- jkd under 200 MiB: not met during a first index (273 MiB with build reports, 438 without), at
+  rest while the background test compile runs (anon 157–181 MiB, 180–204 RSS), on a body edit's
+  refresh with a graph (225 MiB), or right after questions (mapped pages faulted in: 407 MiB, until
+  the 15 s quiet drop). Met on the exact refresh's anon (155; its RSS 311), on the ABI edit (110)
+  and the no-ops (130–140).
+- Within 20 MiB of the no-graph baseline with a graph idle: only after the 2-minute unload (jkd 62
+  MiB right after one); before it a loaded graph holds 50–100 MiB more.
+- The first question under 5 s: 9.6–12.6 s (the parse left jkd; linking and the disk build remain).
+- The wide rename under 35 s: 50.0 s; its two javac builds alone are 43 s (the Java pack's).
+- The live heap at rest was not profiled cleanly (a heap profile is as of the last collection);
+  macOS and Windows were not run (Windows reads deltas and snapshots into memory instead of mapping
+  them; vet passes for both).
+
+## Branch `solid`: offline, Central's refusals, logins, templates, the test peak, guard and format, one program (2026-11-28, worker C3)
+
+Shared machine: four workers ran beside this one; loads are the 1-minute average when each run
+began (13–62). Walls at these loads are no evidence; CPU-seconds and peaks are compared only between
+runs in this session.
+
+**Offline is offline.** `TestJavaNewEveryTemplate` (seeded stores, `JK_PACK_JAVA_OFFLINE`) routes
+every child through a recording proxy and fails on any request: with the wave B pack it caught
+`repo.maven.apache.org`, `dl.google.com` and `jumpkick.build`; with this branch's, none. The four
+Java templates `jk new` lists pass their tests (`java/app` 3.4 s, `java/library` 1.9 s,
+`java/spring-boot/hello` 2.5 s, `java/spring-boot/webmvc` 4 cases 9.0 s), also inside a network
+namespace with no network (`unshare -n`). The Kotlin, Scala and Groovy rows (C2's) are now failures,
+not false greens.
+
+**Online, Central refusing this machine.** `TestJavaNew` with the network: 8.4 s pass (was a failure
+after 85 s of 429s: a jar asked of Central, which said "wait 30 min"); `TestJavaCoverage`: pass (was a
+429 on JaCoCo's version list). Spring Boot hello's first `jk test` from an empty store, both systems
+warm, scripted (`/var/tmp/c3/sbbench.sh`): jkd 7.1 and 8.3 s, the Java-only jk 8.5 and 7.8 s (load
+14). The 5 min after wave B was the 429 path, not resolution.
+
+**The test-suite peak** (`TestRuntimeHostsJkd`, `JK_RTB_UNTIL=tests`, one fixed source snapshot,
+wave A = jkd `5a7fe28` + pack `20e85210fe`, alternating):
+
+| run | load | wall | peak |
+|---|---|---|---|
+| this branch 1 | 15 | 177.7 s | 5,949 MiB |
+| wave A 1 | 42 | 189.3 s | 5,957 MiB |
+| this branch 2 | 48 | 198.7 s | 5,906 MiB |
+| wave A 2 | 42 | 108.1 s | 6,196 MiB |
+
+No wave B change is shown to have raised it: in this alternating pair both are 5.9–6.2 GiB, and the
+7,018 MiB after wave B was one run. Two later runs on this branch peaked at 6,718 and 6,522 MiB
+(below), so the spread on identical code is about 0.8 GiB and the target is not met. The javac worker is 2.7–3.5 GiB of
+it (test compiles overlapping the first suites), the pull test JVMs up to 11 at 3.2–3.5 GiB.
+
+**`jk guard` again** (`JK_RTB_UNTIL=guard`, load 62, before this branch's guard changes): 23.7 s,
+65 CPU-s, all in the javac worker. JFR: 16–25 % of samples rescanning the root manifest
+(`LibraryCatalog.workspaceModulePaths` → `WorkspaceScan.modulesListed`, which skipped its stamp memo
+under the pack's manifest overlay), 18 % source metrics of the tree lane (red on jk's tree, so
+judged again by both systems), and every green lane judged again where jk's engine replays its
+verdict (`PlannerGuards`, `GuardVerdicts`).
+
+**`jk format --check`** (after a cold build, load ~45): 13.4 s, 127 CPU-s; again 0.9 s (jk's stamps).
+JFR: the time is jk's formatter (palantir, jk's text passes), the same work as the Java-only jk's,
+plus 118 young collections and 0.9 s of pauses in the compiler worker's compact heap (1.7 GiB
+committed, `MaxHeapFreeRatio=30`) where the Java-only jk forks a fresh JVM with default sizing.
+
+**`jk guard`, after this branch's two guard changes** (same bench, fixed source snapshot):
+
+| | load | guard | guard again |
+|---|---|---|---|
+| before (wave B code) | 42 | 44.7 s, 288 CPU-s | 23.7 s, 65 CPU-s |
+| the overlay memo and one jk request per run | 25 | 23.6 s, 274 CPU-s | 4.0 s, 29 CPU-s |
+| plus jk's green-lane verdicts | 18 | 24.0 s, 265 CPU-s | **1.9 s, 17 CPU-s** |
+
+The Java-only jk's second run was 4.7 s and 21 CPU-s (wave B session, load 0.3): jkd now wins it.
+Red lanes are judged again on every run, as under jk; `TestJavaGuard` checks a kept verdict never
+answers for a new site.
+
+**`jk format --check`** (no test suite before it): 9.6 s, 98 CPU-s at load 6.6; with
+`-XX:GCTimeRatio=24` on the javac worker 10.1 s, 102 CPU-s at load 14.5 and a higher cold peak (2,764
+MiB): not adopted. Against the Java-only jk's 9.0 s (load ~1, wave B session) this is level within
+the load's noise or a few tenths behind; not closed, not re-measured on a quiet machine.
+
+**Planner and tools host as one program** (`servedBy: "host"`, `JK_PACK_JAVA_ONE_HOST=1` with the
+compiler's launch for the host, `/var/tmp/c3/packs-merged`), alternating with the split default:
+
+| | split 1 | merged 1 | split 2 | merged 2 |
+|---|---|---|---|---|
+| load | 29 | 17 | 10 | 11 |
+| cold build: wall; tree peak | 50.6 s; 2,316 MiB | 48.7 s; 2,089 MiB | 43.2 s; 2,387 MiB | 44.2 s; 2,201 MiB |
+| warm no-op / body edit | 0.3 / 0.5 s | 0.4 / 0.6 s | — | 0.3 / 0.6 s |
+| ABI edit: wall; CPU | 13.6 s; 61 s | 25.6 s; 76 s | 11.3 s; 60 s | 11.4 s; 55 s |
+| test suite: wall; peak | 147.7 s; 6,718 MiB | 114.2 s; 5,977 MiB | 110.1 s; 6,522 MiB | 102.5 s; 6,130 MiB |
+
+Merged saves the second JVM (190–230 MiB at the cold peak, 390–740 MiB at the test peak in these
+two pairs) at level walls, but for one ABI edit twice as slow (not explained; the other pair is
+level). Recommendation in `docs/design/runtime-hosts.md` 5.5.
+
+**The test-suite peak, all six runs of this session on current code**: 5,949, 5,906, 6,718,
+6,522 MiB split; 5,977, 6,130 merged; wave A 5,957 and 6,196. The 6.0 GiB target is met in some runs
+and missed in others by up to 0.7 GiB on identical code, so it is not met. Learned test heaps were
+not tried.
+
+**Self-host test** (`TestSelfHostJavaTree` under the lock, the final jars, source snapshot of
+`wip/pack-host`): cold 64.8 s, tree peak 2,665 MiB (javac 2,428, jkd 75); warm no-op 0.55 s; after the
+host idled out 0.21 s; body edit 0.52 s; ABI edit 12.3 s; jkd 65–83 MiB. The cold peak is over the
+2.4 GiB of the last integration; cold peaks in this session's bench runs ranged 2,089–2,764 MiB with
+no compile change on the branch, so it is noise or load until a quiet re-measure says otherwise.
+
+## Branch `langs`: Kotlin, Scala and Groovy (2026-11-28, worker C2)
+
+What was measured: `TestBenchLangsOldJk` against `TestBenchLangsJkd` (`e2e/langs_bench_test.go`,
+`JK_E2E_LANGBENCH=old|jkd`), one generated member per language: 150 classes in the language, each
+calling the one before (an interface edit reaches every later file), 11 Java classes that the
+language calls and that call it, 10 test classes in the language (JUnit Jupiter). `jk build` each
+step (compile, test, jar); the old jk on a private home (copies of the client, engine, store, Maven
+repository and JDKs), jkd from a cold daemon per language. Two rounds on a shared machine; the load
+average is beside each figure and swings 2 to 51, so a single figure is no evidence and only a
+difference that holds in both rounds is called a win or a loss. Walls in seconds; peak and resident
+are the whole process tree.
+
+| Kotlin | old jk (round 1 / 2) | jkd (round 1 / 2) | verdict |
+|---|---|---|---|
+| load | 37–45 / 12–13 | 45–51 / 27–28 | |
+| cold build: wall; tree CPU; peak | 32.1, 95 s, 2,076 MiB / 17.8, 71 s, 2,021 MiB | 17.6, 61 s, 1,067 MiB / 16.0, 62 s, 1,055 MiB | wins (wall by 1.8–14.5 s, memory by half) |
+| no-op | 0.79 / 0.08 | 0.25 / 0.09 | level (0.01 s slower in round 2) |
+| body edit (one file) | 6.07, 14 s / 1.66, 11 s | 2.83, 9 s / 1.78, 6 s | not settled: wins round 1 by 3.2 s, **loses round 2 by 0.1 s**; CPU and memory win |
+| interface edit | 14.08, 15 s / 1.69, 12 s | 2.30, 8 s / 1.33, 6 s | wins |
+| peak during edits | 1,744–1,953 MiB | 1,079–1,165 MiB | wins |
+| resident 1 min after | 1,227 / 1,217 MiB in 3 | 815 / 801 MiB in 5 | wins |
+
+| Scala | old jk (round 1 / 2) | jkd (round 1 / 2) | verdict |
+|---|---|---|---|
+| load | 31–41 / 31–35 | 49–51 / 13 | |
+| cold build | 20.1, 97 s, 1,446 MiB / 17.5, 69 s, 1,175 MiB | 23.7, 59 s, 891 MiB / 9.3, 50 s, 890 MiB | **wall not settled** (jkd 3.6 s slower at load 50, 8.2 s faster at 13); CPU and memory win |
+| no-op | 0.51 / 0.18 | 0.23 / 0.08 | wins |
+| body edit | 8.55 / 6.27 | 2.23 / 1.05 | wins |
+| interface edit | 14.57 / 7.78 | 2.89 / 1.16 | wins |
+| resident 1 min after | 201 / 170 MiB (the engine alone) | 663 / 669 MiB in 5 | **loses ~480 MiB**: the `langs` worker (305–309 MiB), `javac`, `junit` and the host stay for their idle times, where the old compiler worker had exited |
+
+| Groovy | old jk (round 1 / 2) | jkd (round 1 / 2) | verdict |
+|---|---|---|---|
+| load | 42–44 / 26–44 | 34–41 / 7 | |
+| cold build | 10.4, 36 s, 1,347 MiB / 15.2, 36 s, 1,079 MiB | 15.0, 32 s, 809 MiB / 4.4, 29 s, 953 MiB | **wall not settled** (4.6 s slower at load 34, 10.8 s faster at 7); memory wins |
+| no-op | 0.17 / 0.19 | **1.05** / 0.07 | not settled (one slow run at load 41) |
+| body edit | 3.79 / 6.16 | **6.73** / 1.25 | not settled |
+| interface edit | 3.92 / 4.78 | **4.74** / 1.19 | not settled |
+| resident 1 min after | 760 / 764 MiB | 639 / 661 MiB | wins |
+
+Round 1 of jkd's Groovy ran right after the fix it needed (the compiler's context class loader) at
+load 34–41; its three losses did not hold in round 2 at load 7. Groovy, like jk's, compiles every
+file on every change (no incremental state). The orchestrator's quiet re-measure decides the
+three unsettled rows.
+
+How jkd runs them (`PH/Langs.java`): jk's own `KotlinCompiler` and `GroovyCompiler` plugins, in
+process on a `langs` worker pool (G1 with the `javac` worker's flags, 1.5 GiB, one compile per JVM,
+a JVM per compile at once, 10 minutes idle), each compiler closure in a child-first class loader
+kept for the next compile; Scala as jk's joint Zinc compile there. The collector and heap were not
+varied: the `langs` worker peaked at 274–596 MiB on these members, under its 1.5 GiB lease. A
+larger member or a Kotlin compiler plugin may need more; not measured.
+
+Templates (`TestJavaNewEveryTemplate`, `JK_E2E_TEMPLATES_SEED=all`, Central at HTTP 429, load
+13–40): `groovy/app` (2.5 s), `kotlin/app` (4.7 s), `kotlin/library` (1.9 s), `scala/app` (4.5 s),
+`scala/library` (3.3 s) and `kotlin/spring-boot/hello` (4 min 42 s, nearly all resolving Boot's
+BOM) pass with their test run; `kotlin/spring-boot/webmvc`, `java/micronaut/hello` and
+`kotlin/micronaut/hello` stop on a version listing asked of Central under the offline setting
+(HTTP 429), as `java/app` did after wave B. The run's "FAIL" was its temporary directory's cleanup
+(`directory not empty`), not a template.
+
+`TestSelfHostJavaTree`, one A/B pair under the lock (load 16–27, a language bench running beside
+it): baseline (main and `wip/pack-host`) against `langs` (and `wip/pack-langs`): cold 48.3 s at
+2,412 MiB (javac 2,175) against 40.9 s at 2,435 MiB (javac 2,197); no-op 0.56 against 0.58 s;
+after the idle-out 0.17 against 0.23 s; body edit 0.47 against 0.47 s; ABI edit 11.1 against
+10.8 s; jkd 65–85 MiB in both. A Java-only member plans one more walk of each source root (the
+languages a compile's roots hold); no difference beyond noise was seen.
+
+`jk format --check` on jk's tree (`TestSelfHostVerbs`, two A/B pairs under the lock, load 4–8):
+jk's own source walk holds two Kotlin files outside the `.g8` templates
+(`server/engine/src/main/resources/cc/jumpkick/runtime/JkKtsHost.kt`, `bench/jar-size/…/Main.kt`),
+which branch `langs` now formats with ktfmt, as the Java-only jk does. First run: baseline 9.87 and
+9.35 s, `langs` 14.76 and 13.16 s: **loses 3.8–4.9 s**. The test's private store is seeded from the
+tree's lock, which names no formatter, so that first run also fetches ktfmt and the Kotlin compiler
+closure it runs on from Central (the owner's store, which the Java-only jk was measured with, holds
+them); this harness does not separate the fetch from ktfmt's own cold run (on a 7-file fixture
+with ktfmt seeded the whole `format --check`, worker start included, took 1.8 s). Second run (the
+formatter's stamps warm): 0.60 against 0.76 s.
+
+## IDE model, sync and BSP (branch `ide`, worker C4, 2026-11-28)
+
+jk's own tree (`TestSelfHostJavaTree` with `JK_E2E_SELFHOST_IDE=1`, the tree of
+`~/src/oss/jk-wt/pack-ide`; one run each, the load beside each):
+
+| | Java-only jk (private home, engine warm) | jkd `ide` |
+|---|---|---|
+| `jk ide --print-model`, first | 2.25 s (load 14) | 2.27 s, tree 1,681 MiB, jkd 91 MiB (load 10–15); 3.73 s in a second run (load ~15) |
+| the same again | 1.39 s | 0.21–0.25 s |
+| modules / libraries in the model | 65 / 787 | 65 / 354 |
+
+The libraries jkd's model lacks: 418 are the IntelliJ battery's provided jars of the one plugin
+module (`ProvidedJars.NONE`: a loss), 15 the old model gives to 61–65 modules from its one
+workspace lock that jkd's per-member resolution gives to none (as lombok on `javatrio`, where the
+IntelliJ plugin's own `JkProjectGraph` is otherwise the same: `TestJavaIdeIntellijGraph`). Every
+library jkd lists, the old one lists. The old engine held 311 MiB resident after its model. Not
+measured: `jk ide` writing the files on the tree, sources fetched (both runs without them), BSP on
+the tree.
+
+The branch's build figures against `main` at the same load (4–6, one run each): cold `build -S`
+37.6 s, tree 2,213 MiB against 36.7 s, 2,254 MiB; no-op 0.58 s both; body edit 0.44 s against
+0.41 s; ABI edit 10.5 s against 12.7 s; jkd 65–83 MiB throughout. At load 40 the same cold build
+peaked at 3,074 MiB (46.3 s): load, not the branch.
+
+# After wave C, integrated (2026-11-28, worker I4, branch `integ`)
+
+`graph-disk2`, `solid`, `langs`, `ide` and `rest` merged into `integ`; `wip/pack-langs`,
+`wip/pack-ide` and `wip/pack-rest` into `wip/pack-host`. One run of each cell, back to back in one
+session (each cell names its test and switches); the 1-minute load beside each, raised by the run before
+it. Another worker's agent (`jkd-G1`) was active on the machine the whole time (load 0.4–52), so
+walls are ±25 % at best; the orchestrator re-measures quietly. Every jk process of both systems ran
+on private homes (`packs/java/build-home.sh`, the harness's own).
+
+**The two systems, one session** (`TestRuntimeHostsOldJk` at load 4.4, then `TestRuntimeHostsJkd`
+at load 3.2 after the seed fix below; jk's tree, `build -S`):
+
+| | Java-only jk | jkd `integ` | verdict |
+|---|---|---|---|
+| cold build: wall; CPU; tree peak | 59.3 s; 351 s; 3,755 MiB | 39.1 s; 247 s; 2,184 MiB | wins |
+| warm no-op / body edit | 0.7 / 1.6 s | 0.3 / 0.6 s | wins |
+| ABI edit: wall; CPU; tree peak | 10.2 s; 54 s; 3,857 MiB | 12.5 s; 61 s; 1,501 MiB | **loses 2.3 s, 7 CPU-s** (one run; the same edit took 10.2–10.5 s in this session's other jkd runs) |
+| whole test suite: wall; CPU; peak; processes | 145.9 s; 1,631 s; 9,227 MiB; 21 | 104.4 s; 1,561 s; 6,347 MiB; 18 | wins; the peak is 6,347 MiB, **over the 6.0 GiB target** (load rose to 25 during it) |
+| `format --check` | 9.2 s; 114 s; 3,579 MiB; 1 error | 14.8 s first (tools fetched), 0.5 s again; 36 files | **loses the first run; findings differ** (below) |
+| resident 1 / 15 min after | 3,048 / 324 MiB | 1,446 / 92 MiB | wins |
+| first no-op / body edit after 15 idle minutes | 2.0 / 2.8 s | 0.1 / 1.3 s | wins |
+| `guard` / again (both: 19 rules, 101 sites) | 35.8 s, 250 CPU-s / 4.6 s, 24 CPU-s | 7.6 s, 128 CPU-s / 1.2 s, 11 CPU-s | wins (old at load 0.6, jkd 5.3) |
+| rename `Hashing.sha256Hex(Path)` | 39.8 s, 297 CPU-s, 6,626 MiB, **leaves the tree uncompilable** | 55.0 s, 440 CPU-s, 4,242 MiB, proven, `build -S` after passes | **loses 15.2 s**, wins correctness and memory |
+| rename a private overload | refused after 23.9 s | 1.5 s, proven | wins |
+| `jk install -S` | 3.7 s, 4,685 MiB | 0.7 s, 1,579 MiB | wins |
+| graph: first question; tree while answering | 36.5 s; 7,430 MiB | 9.0 s; 2,645 MiB | wins |
+| graph: all ten question types | 1.6–2.1 s | 0.11–0.31 s | wins |
+| agent bench tier 0 (scripted) | 2 of 2 green | 2 of 2 green; callers 471 against 861 bytes | level |
+
+The first jkd run of the session skipped: `apksig` 9.4.1 (Google's Maven) lives only in the jk
+store's `repos/google` tree, which `javatest.SeedLock` did not read, so every self-host bench skipped
+as "1 package not on this machine"; fixed (`SeedLock` reads `repos/*`), then run again.
+
+**`format --check` is no longer comparable as before.** Offline from the seeded stores it fails on
+jkd: the formatter's jars (google-java-format, palantir, ktfmt) are in no store the seed copies, and
+since wave C's offline gate jkd does not fetch them. Wave A's and B's 9.8–10.6 s were runs that
+reached Maven Central past the gate. With the network (`JK_RTB_UNTIL=format`, load 15, another
+worker busy): the first `format --check` 14.8 s, 100 CPU-s, 3,217 MiB (the formatters fetched into
+the fresh store), the second 0.5 s. Both systems exit 1 on this tree, but differently: the old jk
+with 1 error, jkd with 36 files "not formatted" (which is right was not checked). The old jk's
+9.2 s is a run with its tools already in its store; jkd's warm 0.5 s replays unchanged files.
+
+**Graph creation, old against new** (`TestGraphCreation`, new: the same sequence on each system's
+copy of jk's tree; the question is usages of `Hashing.sha256Hex`, which tests use too):
+
+| | Java-only jk (load 6.8) | jkd (load 6.5) |
+|---|---|---|
+| cold build `-S` | 54.7 s | 36.8 s |
+| full rebuild `-r` before any graph (2 runs) | 27.4 / 28.5 s | 29.7 / 28.9 s |
+| (a) first question on the built tree, the graph made | 36.4 s | 9.0 s |
+| full rebuild `-r` with the graph kept current (2 runs) | 31.9 / 30.3 s (+3.2 s: the old jk refreshes its graph after every build) | 29.5 / 29.7 s (level) |
+| the question after each of those rebuilds | 1.6 / 1.6 s | 0.3 / 0.3 s |
+| (c) first answer after a one-file body edit | not logged (it never said complete) | 0.5 s, **but 43 of 881 sites**: the edited file is syntactic until the next build, and other files' exact uses of its methods drop out of the answer (also on wave B's `main`, by the javagraph fixture: 10 sites → 5); the old jk compiles the module before it answers |
+| (c) first answer after the ABI edit (a method added) | not logged | 0.45 s, names the new method |
+| (d) test sources exact | with the first answer (its `build -S` compiles them; not verified) | 78 s after the first question (`TestJavaTestsExactCost`: the background test compile, then its refresh), so about 87 s after the build: **a loss** |
+| tree peak; daemon CPU over the whole sequence | 8,443 MiB; 2,330 s | 2,791 MiB; 1,418 s |
+
+Neither system ever says complete on jk's tree, so the "until complete" waits ran their 3 minutes:
+the old jk names 8 dynamic Groovy sources that can see `Hashing` and a module with no compiled
+classes; jkd ends with 606 files no build compiles (fixtures, templates, the agent bench's sources),
+which only a parser read. The graph's cost inside a cold build is jkd's facts (`TestJavaFactsCost`,
+facts on/off, two runs each, load 2.7–5.2): on 35.9 / 36.1 s, 259 / 260 CPU-s, 2,469 / 2,457 MiB;
+off 34.5 / 34.2 s, 251 / 249 CPU-s, 2,342 / 2,352 MiB. So **+1.4–1.9 s, +8–11 CPU-s and ~120 MiB on
+a cold build**, which buy a first question 2.3–2.5 s faster (8.8–9.0 s against 11.3 s) and a
+question after the ABI edit 0.5 s faster. The old jk's cold build carries no graph; it pays 36 s at
+its first question instead.
+
+**jkd's memory with a graph** (C1's target: under 200 MiB). `TestGraphParityJava` with
+`JK_E2E_PARITY=jkd` (load 7.3): first index 8.9 s, jkd and its parse helper 530 MiB (largest 448);
+during the background test compile 348 MiB; the compile and its exact refresh 391 MiB; after 386 MiB.
+`TestSelfHostJavaTree` with `JK_E2E_SELFHOST_GRAPH=1` (load 3.3): jkd 396 MiB at the first question
+(the helper 456 MiB beside it), 287 MiB in the linker's idle window, 143 MiB on a warm no-op, 281
+MiB on the no-op after the host idled out, 220 MiB on a body edit, 243 MiB on the ABI edit. **Not
+met** in any window but the warm no-op. Without a graph jkd stays at 76–85 MiB; the cold build's
+tree peak was 2,184–2,469 MiB across this session's runs (the bar: about 2.4 GiB).
+
+**Languages** (`TestBenchLangs*`, a generated 150-file member per language, one round; jkd's Scala
+online, since its compiler's resolve needs a version listing no store here holds, at load 52):
+
+| | Java-only jk | jkd | |
+|---|---|---|---|
+| Kotlin: cold / body / interface edit | 13.1 / 1.4 / 1.6 s | 9.3 / 1.0 / 0.9 s | wins |
+| Kotlin: peak; resident 1 min after | 2,111; 1,219 MiB | 1,131; 812 MiB | wins |
+| Scala: cold / body / interface edit | 9.2 / 3.4 / 3.7 s | 8.9 / 0.9 / 0.9 s | wins |
+| Scala: resident 1 min after | 178 MiB | 689 MiB (the `langs` JVM idles 10 min) | **loses 511 MiB** |
+| Groovy: cold / body / interface edit | 4.7 / 1.9 / 1.9 s | 4.4 / 1.3 / 1.3 s | wins |
+| Groovy: peak; resident 1 min after | 1,370; 731 MiB | 1,093; 637 MiB | wins |
+
+**Templates** (`TestJavaNewEveryTemplate`, offline from copies of this machine's stores, every
+request to a recording proxy; load 1.2): 10 of the 13 `jk new` lists pass with no request sent;
+`kotlin/micronaut/hello` fails its test (its beans come from kapt or KSP, which the pack does not
+run; the plan warns now); `scala/app` and `scala/library` cannot resolve Scala 3.10.0 offline. Before
+the integration's fixes the same run sent 489 requests (all from the Scala templates: jk's
+`ScalaCompile.prepare` built its own repositories) and `kotlin/spring-boot/webmvc` asked for a
+default Kotlin (members did not inherit `kotlin` from the root).
+
+**Offline, every verb** (`TestJavaOfflineEveryVerb`, new: 26 verbs of waves B and C with
+`--offline` in a Java and Kotlin member behind the recording proxy): none sent a request. `audit`
+and `image` refuse offline, saying so; `format --check` fails offline with a raw worker error
+(`ArtifactNotFoundException` for the formatter), which says nothing about being offline: a loss of
+clarity, not of safety.
+
+## Branch `ports`: macOS and Windows (2026-11-28, worker D6)
+
+The first runs off Linux. `scripts/remote-check.sh <ssh host>` (`-J` for a jump host) builds, vets
+and tests the tree on the host in one scratch directory, `jkd-ports-scratch` (`/var/tmp` on Unix,
+`%LOCALAPPDATA%\Temp` on Windows), with private homes, removed at the end. Its `bench` stage is
+`TestPortsBench` (`JK_E2E_PORTSBENCH=1`): a copy of this repository built by `jk build` (which runs
+its tests) with a fresh home and an empty GOCACHE, again with nothing changed, again after a
+one-line edit; a graph question before and after the exact pass; the `javatrio` fixture cold and
+warm; jkd's resident set sampled every 50 ms (`ps` on macOS, the working set on Windows). One run
+each, on machines in use by their owner: single runs, not evidence of a difference.
+
+Hosts: **a Mac mini**, Apple M4 (10 cores), 16 GiB, macOS 27.2 (Darwin 27.2.0 arm64), Go 1.27.4,
+Temurin 25.0.5; **a mini PC**, Intel i7-12700H (14 cores, 20 threads), 32 GiB, Windows 11 Pro
+10.0.26300 (native, not WSL), Go 1.27.3 (sent by the script), Microsoft JDK 25.0.4.
+
+| | macOS arm64 (load 13–18) | Windows 11 (CPU 0–11%) |
+|---|---|---|
+| this repository, cold `jk build` (tests included) | 2 min 51 s, jkd peak 68 MiB | not measured: a test fails under jk there (below) |
+| the same, nothing changed | 39.3 s, jkd peak 191 MiB | — |
+| the same, one-line edit in `internal/cas` | 2 min 10 s, jkd peak 129 MiB | — |
+| jkd idle after the builds | 191 MiB | — |
+| first `code usages Store.PutBytes`, never-indexed tree | 337 ms, syntactic, 30 uses | — |
+| exact pass lands after it; jkd peak | 56 s; 487 MiB | — |
+| `code usages` after the pass (median of 7) | 12.2 ms | — |
+| jkd settled with the graph | 476 MiB | — |
+| `javatrio` cold build (pack host and javac JVMs start) | 2.70 s, jkd peak 31 MiB | 5.55 s, jkd peak 28 MiB |
+| `javatrio` warm build | 80 ms | 620 ms |
+| jkd idle with the Java pack | 35 MiB | 29 MiB |
+
+What this shows, and what it does not:
+- jkd's own memory on both is the Linux figure's size (30–35 MiB idle with the Java pack, under
+  70 MiB through a cold build). With the graph it is 476–487 MiB on the Mac: the open loss the
+  Linux scoreboard has (143–530 MiB against a 200 MiB target), not a platform one.
+- The warm build of this repository is not a no-op on any platform (39 s here, 66 s on the Linux
+  host at load 41 in this session): some of its steps are not cached. Not looked into here.
+- The Windows `javatrio` warm build takes 620 ms against the Mac's 80 ms; before the plan cache read
+  Windows `file:///C:/…` package URLs (this branch) every resolve answer was asked again there.
+  The rest of the gap is not explained.
+- Not measured on Windows: this repository's build, because `TestExtractUsesGraphCacheProg` fails
+  there (below), and the graph, because the tree's cgo spike has no C compiler on that host.
+- No Java-only jk comparison on these hosts: the owner's installed jk there was not touched.
+
+## Branch `release`: the e2e suite's wall, the release build, the self-host under the gate (2026-11-28, worker D3)
+
+All on the shared 24-core machine with four other workers busy; the load average is beside each
+figure, and none of these runs is quiet-machine evidence.
+
+**`go test ./e2e`, the default run.**
+
+| | wall | load | result |
+|---|---|---|---|
+| before (serial; the task's figure) | 10.5 min, past Go's 10-minute default timeout | — | — |
+| before, this branch's first run (serial; the pack copy lacked `plugins/` and `bin/`, so about 10 Java tests failed in seconds) | 474 s | 12–18 | 11 failed |
+| parallel, two pools (general 6, JVM 3), `-parallel` still go test's 24 | 340 s | 13–37 | 2 failed (a flag collision, since fixed) |
+| the same with `-parallel` lifted, at a load of 52 | 584 s | 18–73 | 2 failed (`TestCodeGraphOnRepository` starved: no exact tier in 5 min) |
+| **after**: lifted `-parallel`, the three slow tests behind `-tags slow` | **345 s** | mean 48 (38–52) | **all pass**, 34 skipped (env-gated benches) |
+| after, the final commit, beside `go test ./packs/java/...` in the same command | 214 s (both: 219 s) | 22–45 | all pass |
+
+- **Peak memory.** The default run's process tree peaked at 3,953 MiB, with up to 15 JVMs (3 tests
+  at a time). The samples summed the RSS of every process whose environment or command line named
+  the run's `TMPDIR`, every 2 s.
+- **The slow tests**, alone, at load 39–49:
+  - `TestReleaseShipsJavaPack`: 45 s.
+  - `TestCodeGraphOnRepository`: 199 s.
+  - `TestRepository`: 253 s, passing (cold `jk build` of the repository 2 min 56 s, warm 1 min 14 s,
+    load 15–44). Before the graphsvc test change it failed in 171–189 s (plan Status, "Release
+    engineering").
+- **Not measured:**
+  - a serial run of the final suite on a quiet machine;
+  - the suite on macOS or Windows.
+
+**The release build** (`scripts/release/build.sh`): six platforms built twice, from two paths:
+- **Time.** 1 min 53 s at load 34: 64 s for the first build, 47 s for the second (warm Go build cache).
+- **Result.** The same `SHA256SUMS` both times.
+- **Archive size.** About 125 MiB each, of which the Java pack's jars are 110 MiB.
+- **Installed size.** 350 MiB (the pack is copied twice).
+
+**The self-host build** (`TestSelfHostJavaTree` under `/var/tmp/jkd-selfhost.lock`, `JK_E2E_METRICS`
+on, load 44–54):
+
+| step | wall | tree peak | jkd peak |
+|---|---|---|---|
+| cold build | 87.9 s | 2,464 MiB | 83 MiB |
+| warm no-op | 1.0 s | 1,797 MiB | 84 MiB |
+| body edit | 0.93 s | 1,005 MiB | 82 MiB |
+| ABI edit (53 compiles) | 20.4 s | 1,773 MiB | 84 MiB |
+
+- **Memory.** The tree peak (2,464 MiB) is at the 2.4 GiB bar (2,458 MiB) and jkd at 83 MiB. Both
+  are at the top of their ranges, at load 54.
+- **Walls.** All are 2× the quiet-machine figures above, except the no-op.
+- **The gate** (`go run ./e2e/perfgate`) on these figures:
+  - fails `selfhost.cold.wall` (87.9 s against 60 s) and `selfhost.abi-edit.wall` (20.4 s against
+    20 s);
+  - shows the no-op as a loss to the Java-only jk's 0.7 s;
+  - passes with `-scale 2`.
+
+  That is the gate doing its job on a machine this loaded. The budgets are not raised.
+
+## The agent surface's fixed bytes (branch `surface`, worker D4, 2026-11-28)
+
+What an agent pays on every turn, measured by the golden test (`internal/mcp/tools/testdata/sizes.txt`,
+`TestCardsGolden`) and the agents test (`TestSectionWithShippedPacks`), before (main `38fff3d`) and
+after this branch. Bytes, not timings: the load average does not matter here.
+
+| What | Before | After | Ceiling, headroom kept |
+|---|---:|---:|---|
+| default `tools/list` (6 tools) | 3,139 | 3,208 | 3,600, 200 |
+| default `tools/list`, pinned | 3,019 | 3,088 | 3,600, 200 |
+| every tool's cards (30 tools) | 13,711 | 14,424 | 15,000, 400 (new) |
+| as jkd wires it (26 tools) | 11,521 | 11,751 | — |
+| instructions, as jkd wires it | 998 | 958 | 1,000, 40 |
+| instructions, pinned | 960 | 924 | 1,000, 40 |
+| skill card | 243 | 285 | any card 1,024, 32 |
+| rename card | 684 | 711 | 760, 48 |
+| AGENTS.md section, Java project | 1,346 | 1,419 | 1,600, 64 |
+| skill `code` topic | 1,938 | 1,962 | 2,000, 32 |
+
+The default list grew 69 bytes (skill's `tool` and `args`, 42; rename's `base_sha`, 27) and the
+instructions shrank 40, so the fixed context is 29 bytes larger. In return every off-list tool is
+reachable from any host. A Java project's AGENTS.md section grew 73 bytes: the dependency row moved
+out of the neutral table into the Java harness's lines, with a pointer to its packaging page; a
+project without the Java harness no longer reads the dependency row. Every ceiling now keeps a
+literal headroom (`internal/mcp/mcptest.Ceiling`): the text must stay that many bytes under it.
+Not measured: whether the added bytes cost or save turns (no model tier was run).
+
+## Fresh facts on ask, unread files, verified counts (2026-11-28, branch `fresh`, worker D2)
+
+Shared machine (five other workers), the 1-minute load beside each figure; one run per cell, so
+walls are good to ±25 % at best. `TestJavaFreshOnTree` (new, `JK_E2E_FRESHBENCH=1`, under the
+lock): jk's tree, `build -S`, the first question and the background test compile, a body edit of
+`Hashing.java` that moves every line down one, `usages Hashing.sha256Hex` with `--no-fresh` and
+fresh, then the wide rename. jkd's resident peak from the test's 4 Hz sampler. Six runs while the
+branch moved; the last (`fresh-bench6`, load 43–47) unless a cell says otherwise.
+
+| | before (wave C, `integ`) | `fresh` |
+|---|---|---|
+| after the body edit, no build: sites | 43 of 881 | `--no-fresh` 885 of 886, 877 bound (3 missing, 2 extra against the built answer; earlier runs 965 of 966) |
+| after the body edit: the fresh answer | — | 886 sites, 880 bound, in 3.4 s at load 43 (1.3–1.6 s at load 16–39 in runs 2–4); the compile of `shared/host` 0.4–1.6 s; "jkd compiled member shared/host for this answer (build #3, 1.6s; no tests run)" |
+| nothing stale: usages wall | 0.11–0.31 s | 0.16–0.53 s fresh, 0.15–0.32 s `--no-fresh` (no compile, a map lookup; the spread is load) |
+| background test compile covers | 59 + 20 members, 2 runs | 62 members, one run (members of tests alone, whose report is written empty, are now uncompiled) |
+| wide rename `Hashing.sha256Hex(Path)` | 55.0 s (first build + check build) | 31.8 s at load 46, proven, `build -S` after passes; its first build skipped (facts fresh); timeline: plan and edits 0.2 s, check build 29.1 s, refresh 1.7 s, proof |
+| jkd peak: first question and test compile window | 348–530 MiB | 514–584 MiB (largest single process; runs 1–6, load 45–52) |
+| jkd while answering after the edit | 386 MiB | 297–382 MiB |
+
+The "1 missing, 1 extra" of the fresh answer is very likely the comparison's own line shift (it
+moves every built site in `Hashing.java` down one line, including any above the inserted comment);
+not checked site by site. With the first build (runs 1–2, before `FreshFor` knew files no build
+compiles) the rename was 21.7–22.9 s at load 16; run 3, the same code, 55.4 s at load 25: the
+rename's wall is the check build's, and at these loads a single run says little. Run 4 skipped the
+first build and **failed its proof build**: `e2e/engine`'s test source calls `sha256Hex`, and its
+member (tests alone) was neither built nor uncompiled, so its facts counted as fresh; fixed (an
+empty written report makes the member's code files uncompiled; `TestEmptyReportMemberIsUncompiled`)
+and run 6 passed.
+
+**Not met: jkd under 200 MiB.** No change here lowers it. One attempt measured and reverted: the
+report refresh of 3,388 lines under the exact pass's GOGC and memory limit (jkd 584 MiB against 548
+the run before, loads 52 and 46: no evidence it helps). The target needs the batched on-disk merge
+of a large refresh; not built.
+
+## Branch `jvmfacts`: Kotlin and Groovy facts, the JVM side's losses (2026-11-28, worker D1)
+
+A machine shared with three other workers: the 1-minute load is beside each figure (20–71), so
+these are indications; single runs.
+
+**Kotlin and Groovy exact facts** (`PH/LangFacts.java`): the member's javac compile reads the
+classes the Kotlin or Groovy compile wrote and reports their facts beside Java's.
+`TestJavaGraphKotlinExact` and `TestJavaGraphGroovyExact` (load 12–50): every answer complete and
+exact; renames across the boundary proven by rebuild (a Kotlin method used from Java and a Kotlin
+test, a Kotlin property with its accessor `getCount` used from Java, a Java method Kotlin calls, a
+Groovy method Java calls); a dynamic Groovy call is listed `(inferred)` and the answer says not
+complete. Cost not measured on a large Kotlin member: 3–22 ms for the fixtures' sources (one to
+three files). The Kotlin bench's member (150 files, load 25–43): cold 17.1 s, body edit 1.64 s,
+interface edit 1.77 s, the javac worker 231–282 MiB (it reads the Kotlin classes now); no
+facts-off run beside it, so the facts' share is **unmeasured**.
+
+**Scala's worker a minute after** (`TestBenchLangsJkd`, scala, network for Scala's first resolve):
+
+| | before (load 44–47) | after (load 37–39) | Java-only jk |
+|---|---|---|---|
+| tree resident 1 min after | 679 MiB: langs 311, host 146, javac 88, junit 67, jkd 65 | **368 MiB**: host 147, javac 88, junit 66, jkd 66 (langs retired) | 178 MiB (C2's figure) |
+| body / interface edit | 1.92 / 1.80 s | 1.20 / 1.33 s | 3.4 / 3.7 s |
+
+The langs worker drops its Scala compilers 25 s after its trim and, holding no Kotlin or Groovy
+compiler, asks to be retired (`WorkerReport.Retire`). Still **190 MiB over the old figure**: the
+host, javac and junit workers and jkd stay for their idle times. Kotlin (load 27–43): 831 MiB a
+minute after (langs 400; Kotlin's compiler is kept warm, as jk kept it), against the old 1,219.
+
+**Test sources exact sooner** (`TestJavaTestsExactCost`, `JK_E2E_TESTSEXACT_ALONE=1`, jk's tree, one
+run each under the self-host lock, `JK_TEST_COMPILE_WORKERS` the background compile's actions):
+
+| actions | load | cold build peak | compile wall | exact after the first question | tree peak while compiling |
+|---|---|---|---|---|---|
+| 1 (default) | 39–49 | 2,341 MiB | 173 s | 195 s | 2,290 MiB (javac 1,782, jkd 609) |
+| 2 | 41–45 | 2,207 MiB | 77 s | 105 s | 2,759 MiB (javac 2,280, jkd 539): **+552 over the cold build** |
+| 4 | 39–43 | 2,287 MiB | 67 s | 98 s | 3,220 MiB (javac 2,735, jkd 553): **+933** |
+
+Again on a quiet machine (load 4–7, one run each, under the lock):
+
+| actions | cold build peak | compile wall | exact after the first question (9.4–9.5 s) | tree peak while compiling |
+|---|---|---|---|---|
+| 1 (before) | 2,502 MiB | 63 s | 81 s | 2,743 MiB (javac 2,157, jkd 585): +241 over the cold build |
+| 2 (now) | 2,488 MiB | 38 s | 55 s | 2,855 MiB (javac 2,414, jkd 533): +367 |
+| 3 | 2,528 MiB | 32 s | 50 s | 3,157 MiB (javac 2,572, jkd 650): +629 |
+
+Even one action exceeds the cold build's peak once jkd holds a graph (530–650 MiB). Two actions are
+the knee (25 s sooner for about 112 MiB): the default is now 2. **Not met**: everything exact within
+45 s (55 s from the question), the question's members within 10 s (the compile is not ordered by
+the question's scope; not built), the tree's peak at or under a cold build's (+367 MiB).
+
+**`format --check`**: the Java-only jk (its client and engine copied into a private home) on the
+same tree copy reports the same 37 unformatted files (30 agent-bench fixtures under
+`bench/agent-loop/tasks`, 3 `clients/vscode/jdtls`, 4 of this branch's Java before formatting) and
+the same parse error (`MiniJsonTest.java`); its summary line counts only the error. First runs at
+load 30–45: the old 15.8 s with its tools in its store, jkd 21.4 s fetching them into a fresh one.
+The self-host format runs now seed the formatters' closure (`javatest.FormatterPackages`) as the
+old jk's store holds its own; google-java-format 1.34.1 (the pack's; the old jk runs 1.28.0) is in
+no store on this machine, so its jar is still fetched once. `TestSelfHostVerbs` so seeded, under the
+lock at load 3: first `format --check` **10.7 s** (that one jar fetched), again 0.44 s, 34 files
+(this branch's four formatted): against the old jk's 9.2 s with its tools in its store, **still 1.5 s
+slower**, the fetch not separated.
+
+`TestSelfHostJavaTree` after the branch (under the lock, load 3): cold 37.0 s, tree peak 2,334 MiB
+(javac 2,092, host 233, jkd 72–80); no-op 0.59 s; after the host's idle-out 0.16 s; body edit 0.45 s;
+ABI edit (53 compiles) 10.3 s, 1,480 MiB; jkd 69–84 MiB throughout. Within the 2.4 GiB bar.
+
+**Templates** (`TestJavaNewEveryTemplate`, offline, every request to a recording proxy, load 23):
+13 of 13 pass with no request sent (was 10): `kotlin/micronaut/hello` through KSP, `scala/app`
+and `scala/library` with their closures planned offline.
+
+# After wave D, integrated (2026-11-28/29, worker I5, branch `integ`)
+
+`ports`, `release`, `zero`, `surface`, `fresh` and `jvmfacts` merged into `integ`; `wip/pack-zero`
+into `wip/pack-host`, the pack assembled from `wip/pack-host` 3bdf502438. **The machine was quiet:
+no other worker ran**; the 1-minute load is beside each cell (under 1 at the start of each
+runtime-host run, up to 10 inside a step from the step's own JVMs). Every jk process of both systems
+ran on private homes. These are the numbers the release quotes; the runtime-host pair ran twice,
+alternating (old, jkd, old, jkd).
+
+**The two systems** (`TestRuntimeHostsOldJk` / `TestRuntimeHostsJkd`, jk's tree, `build -S`; run 1 /
+run 2; load before each run 7.5 (left by the self-host check), 1.0, 0.7, 0.6):
+
+| | Java-only jk | jkd `integ` | verdict |
+|---|---|---|---|
+| cold build: wall; CPU; tree peak | 58.6 / 61.7 s; 339 / 339 s; 3,748 / 3,867 MiB | 36.7 / 38.8 s; 265 / 274 s; 2,461 / 2,591 MiB | wins |
+| warm no-op / body edit | 0.6–0.7 / 1.6 s | 0.3 / 0.5 s | wins |
+| ABI edit: wall; CPU; tree peak | 9.8 / 10.1 s; 51 / 56 s; 3,954 / 3,689 MiB | 10.5 / 10.1 s; 57 / 50 s; 1,974 / 1,494 MiB | **loses 0.7 s in run 1, level in run 2**; wins memory |
+| whole test suite: wall; CPU; peak | 153.7 / 162.1 s; 1,624 / 1,681 s; 11,908 / 10,209 MiB | 96.5 / 96.8 s; 1,539 / 1,547 s; 6,418 / 6,215 MiB | wins; the peak is **over the 6.0 GiB target** |
+| `format --check`, first | 9.0 / 9.0 s (8.9 s in the format run) | 11.3 / 12.0 s (9.7 s in the format run, load 24 before it) | **loses 0.7–3.0 s** |
+| `format --check` again (`JK_RTB_UNTIL=format`) | 0.4 s | 0.6 s | **loses 0.2 s** |
+| findings | exit 1, "1 error" | exit 1, 39 diagnostics | not re-checked here; D1 found the files the same |
+| resident 1 / 15 min after | 3,062 / 327, 3,030 / 330 MiB | 1,408 / 96, 1,399 / 95 MiB | wins |
+| idle CPU from +1 to +15 min | 10.1 / 9.8 s | 13.8 / 13.8 s | **loses 4 CPU-s** |
+| first no-op / body edit after 15 idle minutes | 1.9 / 2.9, 1.8 / 2.7 s | 0.2 / 1.2, 0.2 / 1.2 s | wins |
+| `guard` / again (`JK_RTB_UNTIL=guard`; both 19 rules, 114 sites) | 36.6 s, 253 CPU-s / 4.7 s, 21 CPU-s | 20.2 s, 244 CPU-s / 1.7 s, 18 CPU-s | wins |
+| rename `Hashing.sha256Hex(Path)` on a just-built tree (`TestJavaRenameOldJk` / `TestJavaRenameOnTree`) | 37.6 s, 295 CPU-s, 6,750 MiB, **leaves the tree uncompilable** (the test's rebuild fails) | 51.1 s, 451 CPU-s, 4,391 MiB, proven | **loses 13.5 s**, wins correctness and memory |
+| the same rename with the graph's facts fresh (`TestJavaFreshOnTree`) | — | 15.6 s, 91 CPU-s, 2,606 MiB, proven (load 7.9) | wins |
+| rename `Hashing.fileHex(MessageDigest, Path)` | refused after 20.7 s ("5 sources edited since the last build") | 1.1 s, proven | wins |
+| `jk install -S` | 3.3 s, 3,059 MiB | 0.6 s, 1,580 MiB | wins |
+| agent bench tier 0 (`TestAgentBenchTier0`, load 5.9) | 2 of 2; default list 6 tools, 3,167 bytes; callers 861 bytes | 2 of 2; default list 6 tools, 2,972 bytes; callers 578 bytes | level; jkd's callers answer grew from 471 bytes (wave C) with D2's verified counts |
+
+The self-host check before them (`TestSelfHostJavaTree`, under the lock, load 11.8 from the e2e run
+before it): cold 36.5 s, tree peak 2,364 MiB, jkd 80 MiB; no-op 0.58 s; body edit 0.42 s; ABI edit
+10.4 s, 1,732 MiB. The bar holds: 2,325–2,591 MiB across this session's cold builds, jkd 79–87 MiB.
+
+**Graph creation, old against new** (`TestGraphCreation`, load 6–10 for the old jk, 3.5–5 for jkd):
+
+| | Java-only jk | jkd |
+|---|---|---|
+| cold build `-S` | 56.7 s | 37.4 s |
+| rebuild `-r` before any graph (2) | 27.6 / 29.5 s | 30.6 / 28.6 s (level within noise) |
+| first question on the built tree | 36.9 s | 9.4 s |
+| rebuild `-r` with the graph current (2) / the question after | 31.4 / 28.5 s / 1.6 s | 29.8 / 29.6 s / 0.4 s |
+| first answer after a one-file body edit | 10.2 s (it never says complete) | 0.99 s, 882 sites, 880 verified: **the wave C loss (43 of 881) is closed** by the fresh-facts step |
+| first answer after the ABI edit | 8.4 s | 1.3 s, names the new method |
+| test sources exact | with its first answer (not verified) | the answer's verified count reached 880 of 882 45 s after the first question (about 55 s after the build; was 87 s); `TestJavaTestsExactCost`: 59 s (load 8–10) | **loses** |
+| tree peak; daemon CPU over the sequence | 6,784 MiB; 2,308 s | 2,973 MiB; 1,459 s |
+
+Neither system says complete on jk's tree within 3 minutes (the old jk: 8 dynamic Groovy sources;
+jkd: 461 of 7,240 files only a parser read, fixtures and templates no build compiles). The graph's
+cost inside a cold build (`TestJavaFactsCost`, one run each, load 0.5–5): facts on 37.0 s, 262
+CPU-s, 2,579 MiB; off 36.1 s, 264 CPU-s, 2,210 MiB. So +0.9 s and **+369 MiB of tree peak** (wave C:
+~120 MiB; one run, not explained), for a first question of 9.4 s against 11.7 s.
+
+**Graph parity** (`TestGraphParityJava`, `JK_E2E_PARITY=1`, load 7): first question 35.2 s against
+9.6 s; the ten question types 1.6–2.1 s against 0.13–0.34 s; the old jk's tree peaked at 7,682 MiB
+answering.
+
+**jkd's memory with a graph** (`TestSelfHostJavaTree` with `JK_E2E_SELFHOST_GRAPH=1`, load 0.7–1.9):
+569 MiB at the first question (was 396 with the parse helper beside it), 388 MiB peak in the
+linker's idle window (194 after), 162 MiB on a warm no-op (143), 179 MiB on a body edit (220), 250
+MiB on the ABI edit (243). **Not met** (the target is 200 MiB) at the first question, the idle window
+and the ABI edit; the first question's figure is jkd alone and grew.
+
+**Fresh facts on jk's tree** (`TestJavaFreshOnTree`, load 7.9): a body edit asked with `--no-fresh`
+1.06 s (885 sites, 877 bound, mixed); asked fresh 0.98 s (886 sites, 880 bound); nothing stale
+0.16 s.
+
+**Languages** (`TestBenchLangs*`, a 150-file member per language, load 0.4–3.9):
+
+| | Java-only jk | jkd | |
+|---|---|---|---|
+| Kotlin: cold / no-op / body / interface edit | 13.4 / 1.19 / 1.36 / 1.54 s | 9.97 / 0.11 / 1.07 / 0.92 s | wins |
+| Kotlin: peak; resident 1 min after | 2,043; 1,200 MiB | 1,222; 843 MiB | wins |
+| Scala: cold / no-op / body / interface edit | 7.73 / 0.08 / 2.77 / 3.16 s | 10.47 / 0.09 / 0.89 / 0.88 s | **loses the cold build by 2.7 s**; wins the edits |
+| Scala: resident 1 min after | 175 MiB | 382 MiB | **loses 207 MiB** (was 511) |
+| Groovy: cold / no-op / body / interface edit | 4.25 / 0.10 / 1.70 / 1.73 s | 5.23 / 0.11 / 1.30 / 1.09 s | **loses the cold build by 1.0 s**; wins the edits |
+| Groovy: resident 1 min after | 745 MiB | 650 MiB | wins |
+
+**The e2e suite** (`scripts/ci/e2e.sh`, `./e2e ./packs/java/...`, every test of every branch): 196 s
+wall, load 21 → 17 over it (its own JVMs), passing; `scripts/ci/checks.sh` 173 s at load 0.6.
+`TestShellHookPowerShell` skips here: this machine's pwsh is a .NET tool shim that needs
+`DOTNET_ROOT`, which the harness's private environment drops.
+
+Still losing after wave D: the ABI edit (0.7 s in one run of two), `format --check` (first run
+0.7–3.0 s, second 0.2 s), idle CPU (4 s over 14 minutes), the wide rename on a just-built tree
+(13.5 s; it wins once the graph's facts are fresh), the test suite's peak over 6.0 GiB, test
+sources exact (about 55 s after a build), jkd's memory with a graph, and the Scala and Groovy cold
+builds (2.7 and 1.0 s) with Scala's resident memory.
+
+## The repository cutover, from a clean clone (2026-11-29)
+
+The cut tree (`docs/design/cutover.md`) cloned fresh, with the old trees and the owner's `~/.jk`,
+`~/.m2`, `~/.gradle`, `~/.jdks` hidden (bwrap, empty tmpfs), the pack built by the pinned Java jk
+0.60.0 from an empty store and Maven repository. One run each on the shared machine; the load
+(1 min) beside each. Not evidence of a change against `main` either way.
+
+- `assemble.sh`, everything downloaded (the release, Temurin 25.0.5.1, every package): 1 min 16 s
+  wall, `Built 28 modules - took 52.0s` (load 2.7 → 5.0).
+- `TestSelfHostJavaTree` on `packs/java/jvm` (43 members), under the lock: cold 35.0 s, tree peak
+  2,024 MiB (javac 1,795, host 225, jkd 72), no-op 0.35 s, after the idle-out 0.17 s, body edit
+  0.39 s, ABI edit 10.4 s, jkd 62–76 MiB (load 17.3 → 8.2). The pass before: cold 35.1 s, tree
+  2,056 MiB, jkd at most 70 MiB (load 16 → 8).
+- `go test ./e2e ./packs/java/...` offline 3 min (202 passed, 47 skipped), with the network 3 min
+  18 s (210 passed, 39 skipped), load 17–20.
+- `jk test -m server/pack-host -X --redo` with 0.60.0: 81 tests pass; the run fails on house-rule
+  guards of `jk-cli` and `jk-engine` that scan parts of the old repository.

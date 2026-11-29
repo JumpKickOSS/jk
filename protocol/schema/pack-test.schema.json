@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://jumpkick.build/protocol/pack-test.schema.json",
+  "title": "Pack contract: reports",
+  "description": "test/collect (jkd → pack, request): translate the reports an action declared (Action.reports: compiler messages, lint findings, test results) into the neutral model: diagnostics, and test results as container path + case. jkd calls it after the action ends, success or failure, once per report format, and again on a cache hit with the restored reports. A worker that speaks the worker contract streams the neutral model itself.",
+  "$defs": {
+    "CollectParams": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "minLength": 1
+        },
+        "member": {
+          "$ref": "common.schema.json#/$defs/Member"
+        },
+        "format": {
+          "type": "string",
+          "description": "The reports' format, as Action.reports named it.",
+          "minLength": 1
+        },
+        "reports": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1,
+          "description": "Absolute paths of the report files or directories."
+        }
+      },
+      "required": [
+        "action",
+        "member",
+        "reports"
+      ],
+      "additionalProperties": false
+    },
+    "CollectResult": {
+      "type": "object",
+      "properties": {
+        "cases": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/TestResult"
+          }
+        },
+        "containers": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/TestContainerResult"
+          }
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/Diagnostic"
+          }
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

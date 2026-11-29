@@ -1,0 +1,188 @@
+package pack
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"jumpkick.build/jk/internal/rpc"
+	"jumpkick.build/jk/protocol"
+)
+
+// resolvingHost is an in-process pack host that resolves: its deps/resolve records the params it
+// was sent and, when jkd said it serves fetch/get, fetches one document through jkd.
+type resolvingHost struct {
+	mu       sync.Mutex
+	describe protocol.DescribeParams
+	resolves []protocol.ResolveParams
+	fetched  protocol.FetchResult
+	fetchErr error
+}
+
+func (h *resolvingHost) serve(ctx context.Context, rwc ioRWC) error {
+	mux := rpc.NewMux()
+	var conn *rpc.Conn
+	ready := make(chan struct{}) // conn is set
+	mux.Register("pack/describe", rpc.Typed(func(_ context.Context, p protocol.DescribeParams) (protocol.Descriptor, error) {
+		h.mu.Lock()
+		h.describe = p
+		h.mu.Unlock()
+		return protocol.Descriptor{Contract: protocol.ContractVersion, Pack: "reg", Version: "1", Depth: protocol.DepthOwn,
+			Resolution: "own", StepKinds: []protocol.StepKindDecl{{Kind: "reg:x", Label: "x"}}}, nil
+	}))
+	mux.Register("member/read", rpc.Typed(func(_ context.Context, p protocol.MemberReadParams) (protocol.MemberReadResult, error) {
+		return protocol.MemberReadResult{Name: filepath.Base(p.Dir)}, nil
+	}))
+	mux.Register("deps/resolve", rpc.Typed(func(ctx context.Context, p protocol.ResolveParams) (protocol.ResolveResult, error) {
+		h.mu.Lock()
+		h.resolves = append(h.resolves, p)
+		fetch := h.describe.Fetch
+		h.mu.Unlock()
+		if fetch {
+			<-ready
+			var r protocol.FetchResult
+			err := conn.Call(ctx, "fetch/get", protocol.FetchParams{URL: "https://registry.example/index.json", Realm: "corp", Token: p.Token}, &r)
+			h.mu.Lock()
+			h.fetchErr = err
+			if err == nil {
+				h.fetched = r
+			}
+			h.mu.Unlock()
+		}
+		return protocol.ResolveResult{}, nil
+	}))
+	mux.Register("plan/actions", rpc.Typed(func(_ context.Context, _ protocol.PlanParams) (protocol.PlanResult, error) {
+		return protocol.PlanResult{}, nil
+	}))
+	mux.Register("pack/shutdown", rpc.Typed(func(_ context.Context, _ json.RawMessage) (struct{}, error) {
+		return struct{}{}, nil
+	}))
+	conn = rpc.NewConn(rwc, rwc, rpc.Options{Handler: mux})
+	close(ready)
+	select {
+	case <-conn.Done():
+	case <-ctx.Done():
+	}
+	return nil
+}
+
+// TestOfflineAndFetchReachTheResolvingPack proves a job's --offline reaches deps/resolve (it was
+// only ever the manager's), and that a pack's fetch/get is served by Config.Fetch with the
+// pack's cache directory, after pack/describe said jkd serves it.
+func TestOfflineAndFetchReachTheResolvingPack(t *testing.T) {
+	var asked []protocol.FetchParams
+	var mu sync.Mutex
+	caches := filepath.Join(t.TempDir(), "packs")
+	w := newWS(t, nil, func(_ *ws, c *Config) {
+		c.PackCaches = caches
+		c.Fetch = func(_ context.Context, dir string, p protocol.FetchParams) (protocol.FetchResult, error) {
+			mu.Lock()
+			asked = append(asked, p)
+			mu.Unlock()
+			f, err := os.CreateTemp(dir, "f-*")
+			if err != nil {
+				return protocol.FetchResult{}, err
+			}
+			defer f.Close()
+			_, _ = f.WriteString("{}")
+			return protocol.FetchResult{Path: f.Name(), SizeBytes: 2}, nil
+		}
+	})
+	h := &resolvingHost{}
+	if err := w.m.RegisterInProcess(InProcess{Pack: "reg", Host: h.serve}); err != nil {
+		t.Fatal(err)
+	}
+	m := w.member("app", "reg", `{}`, map[string]string{"a.txt": "x"})
+	var offlineErr error
+	for _, offline := range []bool{false, true} {
+		if _, err := w.m.Plan(context.Background(), PlanRequest{Verb: "build", Members: []Member{m}, ResolveMode: protocol.ResolveLock,
+			Request: &protocol.BuildRequest{Offline: offline}}); err != nil {
+			t.Fatal(err)
+		}
+		h.mu.Lock()
+		if offline {
+			offlineErr = h.fetchErr
+		} else if h.fetchErr != nil {
+			t.Errorf("online fetch/get: %v", h.fetchErr)
+		}
+		h.mu.Unlock()
+	}
+	// The offline resolve's fetch/get (it names the request's token) is refused before anything
+	// reaches Config.Fetch: an offline job sends nothing to a registry.
+	if offlineErr == nil || !strings.Contains(offlineErr.Error(), "offline") {
+		t.Errorf("fetch/get of an offline resolve: %v, want a refusal naming offline", offlineErr)
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.resolves) != 2 || h.resolves[0].Offline || !h.resolves[1].Offline {
+		t.Fatalf("deps/resolve offline: %+v, want false then true", h.resolves)
+	}
+	if !h.describe.Fetch {
+		t.Fatalf("pack/describe did not say jkd serves fetch/get: %+v", h.describe)
+	}
+	want := filepath.Join(caches, "reg", "fetch")
+	if filepath.Dir(h.fetched.Path) != want || h.fetched.SizeBytes != 2 {
+		t.Fatalf("fetch/get answered %+v, want a file in %s", h.fetched, want)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(asked) != 1 || asked[0].Realm != "corp" || asked[0].URL != "https://registry.example/index.json" {
+		t.Fatalf("Config.Fetch asked %+v", asked)
+	}
+}
+
+// TestHostAwaitingFetchIsNotShed proves a host whose deps/resolve waits on jkd's fetch/get counts
+// as busy, so memory pressure never stops it mid-solve (ShedFor stops idle hosts only; the
+// lease ledger's Yield asks idle ones). (Two workspaces' hosts share the pack's fetch directory;
+// each answer is its own os.CreateTemp file there, so they cannot collide.)
+func TestHostAwaitingFetchIsNotShed(t *testing.T) {
+	caches := filepath.Join(t.TempDir(), "packs")
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	w := newWS(t, nil, func(_ *ws, c *Config) {
+		c.PackCaches = caches
+		c.Fetch = func(_ context.Context, dir string, p protocol.FetchParams) (protocol.FetchResult, error) {
+			close(entered)
+			<-release
+			f, err := os.CreateTemp(dir, "f-*")
+			if err != nil {
+				return protocol.FetchResult{}, err
+			}
+			defer f.Close()
+			return protocol.FetchResult{Path: f.Name()}, nil
+		}
+	})
+	h := &resolvingHost{}
+	if err := w.m.RegisterInProcess(InProcess{Pack: "reg", Host: h.serve}); err != nil {
+		t.Fatal(err)
+	}
+	m := w.member("app", "reg", `{}`, map[string]string{"a.txt": "x"})
+	done := make(chan error, 1)
+	go func() {
+		_, err := w.m.Plan(context.Background(), PlanRequest{Verb: "build", Members: []Member{m}, ResolveMode: protocol.ResolveLock})
+		done <- err
+	}()
+	<-entered
+	host := w.m.hosts["reg"]
+	far := w.m.cfg.Clock.Now().Add(time.Hour)
+	if host.stopIdle(far, 0) {
+		t.Fatal("a host waiting on fetch/get was stopped as idle")
+	}
+	if (hostResident{host}).Idle() {
+		t.Fatal("a host waiting on fetch/get reads as idle to the lease ledger")
+	}
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.fetchErr != nil {
+		t.Fatalf("fetch/get: %v", h.fetchErr)
+	}
+}

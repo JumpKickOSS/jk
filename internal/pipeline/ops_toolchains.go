@@ -1,0 +1,505 @@
+package pipeline
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"jumpkick.build/jk/internal/rpc"
+	"jumpkick.build/jk/internal/toolchain"
+	"jumpkick.build/jk/internal/workspace"
+	"jumpkick.build/jk/protocol"
+)
+
+// ToolchainOp answers the toolchains/* family over the toolchain service: list what jkd knows (and
+// a project's pins), install a request (the satisfying install, else the catalog's download,
+// verified, into jk's store), uninstall store installs, verify them, and pin a project's lock.
+// A kind whose catalog its pack serves (toolchain/catalog) is asked through the pack host of the
+// project's workspace, or of a workspace of jkd's own when the call names none.
+func (p *Pipeline) ToolchainOp(ctx context.Context, method string, in protocol.ToolchainsParams) (protocol.ToolchainsResult, error) {
+	switch method {
+	case "toolchains/list":
+		return p.toolchainList(ctx, in)
+	case "toolchains/install":
+		return p.toolchainInstall(ctx, in)
+	case "toolchains/uninstall":
+		return p.toolchainUninstall(ctx, in)
+	case "toolchains/verify":
+		return p.toolchainVerify(ctx, in)
+	case "toolchains/pin":
+		return p.toolchainPin(ctx, in)
+	}
+	return protocol.ToolchainsResult{}, rpc.Errorf(rpc.CodeMethodNotFound, "method not found: %s", method)
+}
+
+func installRow(i toolchain.Installed) protocol.ToolchainInstall {
+	return protocol.ToolchainInstall{Toolchain: i.Token(), Kind: i.Kind, Identity: i.Identity, Version: i.Version.String(),
+		Vendor: i.Vendor, Home: i.Home, Managed: i.Managed, Source: i.Source}
+}
+
+func pinRow(pin workspace.ToolchainPin) protocol.ToolchainPinRow {
+	return protocol.ToolchainPinRow{Kind: pin.Kind, Toolchain: pin.Toolchain, Version: pin.Version, Vendor: pin.Vendor,
+		Request: pin.Request, Exact: pin.Exact, Members: pin.Members}
+}
+
+// knownKind checks kind against the kinds the packs declare.
+func (p *Pipeline) knownKind(kind string) error {
+	kinds := p.tools.Kinds()
+	if kind == "" {
+		return rpc.Errorf(rpc.CodeInvalidParams, "name a toolchain kind (%s)", strings.Join(kinds, ", "))
+	}
+	if _, ok := p.tools.Descriptor(kind); !ok {
+		return rpc.Errorf(rpc.CodeInvalidParams, "unknown toolchain kind %q (the packs declare: %s)", kind, strings.Join(kinds, ", "))
+	}
+	return nil
+}
+
+func (p *Pipeline) toolchainList(ctx context.Context, in protocol.ToolchainsParams) (protocol.ToolchainsResult, error) {
+	res := protocol.ToolchainsResult{Kinds: p.tools.Kinds()}
+	rows, err := p.toolchainRows(ctx, in.Kind, in.Discover)
+	if err != nil {
+		return res, rpc.Errorf(rpc.CodeInvalidParams, "%v", err)
+	}
+	res.Installs = rows
+	if in.Activate && in.Dir != "" {
+		env, notes, err := p.activation(ctx, in.Dir)
+		if err != nil {
+			return res, err
+		}
+		res.Env, res.Notes = env, append(res.Notes, notes...)
+	}
+	if in.Dir != "" {
+		if l, _, err := p.projectLock(in.Dir); err == nil && l != nil {
+			for _, pin := range l.Toolchains {
+				if in.Kind == "" || pin.Kind == in.Kind {
+					res.Pins = append(res.Pins, pinRow(pin))
+				}
+			}
+		}
+	}
+	return res, nil
+}
+
+// toolchainRows is Toolchains as protocol rows.
+func (p *Pipeline) toolchainRows(ctx context.Context, kind string, discover bool) ([]protocol.ToolchainInstall, error) {
+	kinds := p.tools.Kinds()
+	if kind != "" {
+		if err := p.knownKind(kind); err != nil {
+			return nil, err
+		}
+		kinds = []string{kind}
+	}
+	var out []protocol.ToolchainInstall
+	for _, k := range kinds {
+		insts, err := p.tools.Available(ctx, k, discover)
+		if err != nil {
+			return out, err
+		}
+		for _, i := range insts {
+			out = append(out, installRow(i))
+		}
+	}
+	return out, nil
+}
+
+// request is the call's toolchain request, with the project's pin for the kind.
+func (p *Pipeline) request(ctx context.Context, in protocol.ToolchainsParams) (toolchain.Request, error) {
+	if err := p.knownKind(in.Kind); err != nil {
+		return toolchain.Request{}, err
+	}
+	req := toolchain.Request{Kind: in.Kind, Requirement: in.Request, Exact: in.Exact, Offline: in.Offline}
+	if idx, err := p.kindIndex(ctx, in.Dir, in.Kind); err != nil {
+		return req, err
+	} else {
+		req.Index = idx
+	}
+	return req, nil
+}
+
+// kindIndex is the pack's toolchain/catalog for kind, when the kind's catalog says fromPack: asked
+// of the pack host of dir's workspace, else of jkd's own.
+func (p *Pipeline) kindIndex(ctx context.Context, dir, kind string) (toolchain.PackIndex, error) {
+	d, ok := p.tools.Descriptor(kind)
+	if !ok || !d.Catalog.FromPack {
+		return nil, nil
+	}
+	owner := ""
+	for _, desc := range p.descs {
+		for _, k := range desc.Toolchains {
+			if k.Kind == kind && slices.Contains(desc.Methods, "toolchain/catalog") {
+				owner = desc.Pack
+			}
+		}
+	}
+	if owner == "" {
+		return nil, nil
+	}
+	var e *wsEntry
+	if dir != "" {
+		if we, _, err := p.workspace(dir); err == nil {
+			e = we
+		}
+	}
+	if e == nil {
+		var err error
+		if e, err = p.machineEntry(); err != nil {
+			return nil, err
+		}
+	}
+	plat := p.tools.Platform()
+	return func(ctx context.Context) (protocol.CatalogResult, error) {
+		h, err := e.mgr.Host(owner)
+		if err != nil {
+			return protocol.CatalogResult{}, err
+		}
+		var res protocol.CatalogResult
+		err = h.Call(ctx, "toolchain/catalog", protocol.CatalogParams{Kind: kind, Platform: plat}, &res)
+		return res, err
+	}, nil
+}
+
+// machineRoot is the root of jkd's own workspace, which hosts the packs a call outside any project
+// needs (a toolchain catalog).
+func (p *Pipeline) machineRoot() string { return filepath.Join(p.cfg.Home, "daemon", "machine") }
+
+// machineEntry is jkd's own workspace entry: a pack manager with no members, closed and shed with
+// the others.
+func (p *Pipeline) machineEntry() (*wsEntry, error) {
+	root := p.machineRoot()
+	p.mu.Lock()
+	e := p.workspaces[root]
+	if e == nil {
+		e = &wsEntry{root: root}
+		p.workspaces[root] = e
+	}
+	p.mu.Unlock()
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.mgr == nil {
+		mgr, inproc, err := p.newManager(root)
+		if err != nil {
+			return nil, err
+		}
+		e.mgr, e.inproc = mgr, inproc
+	}
+	return e, nil
+}
+
+func (p *Pipeline) toolchainInstall(ctx context.Context, in protocol.ToolchainsParams) (protocol.ToolchainsResult, error) {
+	var res protocol.ToolchainsResult
+	req, err := p.request(ctx, in)
+	if err != nil {
+		return res, err
+	}
+	before := map[string]bool{}
+	for _, m := range p.tools.Managed(in.Kind) {
+		before[m.Identity] = true
+	}
+	inst, _, err := p.tools.Ensure(ctx, req, toolchain.InstallOptions{})
+	if err != nil {
+		return res, toolchainErr(err)
+	}
+	res.Installs = []protocol.ToolchainInstall{installRow(inst)}
+	if inst.Managed && !before[inst.Identity] {
+		res.Changed = true
+		res.Notes = append(res.Notes, "installed "+inst.Token()+" into "+inst.Home)
+	} else {
+		res.Notes = append(res.Notes, inst.Token()+" is installed already ("+inst.Source+")")
+	}
+	return res, nil
+}
+
+// toolchainErr gives the toolchain service's refusals the invalid-params code: they are about the
+// request, not jkd.
+func toolchainErr(err error) error {
+	for _, e := range []error{toolchain.ErrNotFound, toolchain.ErrOffline, toolchain.ErrNotManaged, toolchain.ErrUnknownKind} {
+		if errors.Is(err, e) {
+			return rpc.Errorf(rpc.CodeInvalidParams, "%v", err)
+		}
+	}
+	return err
+}
+
+// matching is the store installs of kind that spec names: an identity, a token, or a version
+// prefix (25 names every 25.x).
+func (p *Pipeline) matching(kind, spec string) []toolchain.Installed {
+	spec = strings.TrimPrefix(spec, toolchain.Token(kind, ""))
+	var out []toolchain.Installed
+	for _, m := range p.tools.Managed(kind) {
+		v := m.Version.String()
+		if spec == "" || m.Identity == spec || v == spec || strings.HasPrefix(v, spec+".") ||
+			strings.HasSuffix(m.Identity, "-"+spec) || strings.Contains(m.Identity, "-"+spec+".") {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+func (p *Pipeline) toolchainUninstall(ctx context.Context, in protocol.ToolchainsParams) (protocol.ToolchainsResult, error) {
+	var res protocol.ToolchainsResult
+	if err := p.knownKind(in.Kind); err != nil {
+		return res, err
+	}
+	if in.Request == "" {
+		return res, rpc.Errorf(rpc.CodeInvalidParams, "name the install to remove (an identity or a version; `jk toolchain list %s`)", in.Kind)
+	}
+	ms := p.matching(in.Kind, in.Request)
+	if len(ms) == 0 {
+		return res, rpc.Errorf(rpc.CodeInvalidParams, "no %s install in jk's store matches %q (only installs jk made are removed)", in.Kind, in.Request)
+	}
+	for _, m := range ms {
+		if err := p.tools.Uninstall(ctx, m.Kind, m.Identity); err != nil {
+			return res, toolchainErr(err)
+		}
+		p.forgetHome(m.Home)
+		res.Installs = append(res.Installs, installRow(m))
+		res.Notes = append(res.Notes, "removed "+m.Token())
+		res.Changed = true
+	}
+	return res, nil
+}
+
+// forgetHome drops the binder's memo of a home that is gone.
+func (p *Pipeline) forgetHome(home string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for k, b := range p.bindings {
+		if b.Home == home {
+			delete(p.bindings, k)
+		}
+	}
+	for k, h := range p.homes {
+		if h == home {
+			delete(p.homes, k)
+		}
+	}
+}
+
+// toolchainVerify checks every store install of the kind (every kind): its home is there and its
+// probe still reports the version it was installed at; and each of the project's pins against the
+// install it names.
+func (p *Pipeline) toolchainVerify(ctx context.Context, in protocol.ToolchainsParams) (protocol.ToolchainsResult, error) {
+	var res protocol.ToolchainsResult
+	kinds := p.tools.Kinds()
+	if in.Kind != "" {
+		if err := p.knownKind(in.Kind); err != nil {
+			return res, err
+		}
+		kinds = []string{in.Kind}
+	}
+	for _, k := range kinds {
+		for _, m := range p.tools.Managed(k) {
+			if in.Request != "" && len(p.matching(k, in.Request)) > 0 && !slices.ContainsFunc(p.matching(k, in.Request), func(x toolchain.Installed) bool { return x.Identity == m.Identity }) {
+				continue
+			}
+			row := installRow(m)
+			row.Verified = true
+			got, err := p.tools.Inspect(ctx, k, m.Home)
+			switch {
+			case err != nil:
+				row.Problem = "does not run: " + err.Error()
+			case got.Version.String() != m.Version.String():
+				row.Problem = fmt.Sprintf("reports version %s, installed as %s", got.Version, m.Version)
+			}
+			res.Installs = append(res.Installs, row)
+		}
+	}
+	if in.Dir != "" {
+		if l, _, err := p.projectLock(in.Dir); err == nil && l != nil {
+			for _, pin := range l.Toolchains {
+				if in.Kind != "" && pin.Kind != in.Kind {
+					continue
+				}
+				row := pinRow(pin)
+				res.Pins = append(res.Pins, row)
+				if _, err := p.tools.VerifyPin(ctx, toolchain.Pin(pin.Protocol())); err != nil {
+					res.Notes = append(res.Notes, "pin "+pin.Toolchain+": "+err.Error())
+				}
+			}
+		}
+	}
+	return res, nil
+}
+
+// projectLock reads the lock of dir's workspace.
+func (p *Pipeline) projectLock(dir string) (*workspace.Lock, string, error) {
+	_, loc, err := p.workspace(dir)
+	if err != nil {
+		return nil, "", err
+	}
+	file := filepath.Join(loc.Root, workspace.LockName)
+	l, err := readLockCached(file)
+	if err != nil {
+		if isNotExist(err) {
+			return nil, file, nil
+		}
+		return nil, file, err
+	}
+	return l, file, nil
+}
+
+// toolchainPin writes the kind's pin into the project's lock: the install (or catalog build) that
+// satisfies the request now, soft unless Exact, for Members (every member when none). Remove drops
+// the kind's pins for those members instead. The binder keeps a soft pin while it still satisfies
+// a member's request, and an exact one binds (toolchains.go).
+func (p *Pipeline) toolchainPin(ctx context.Context, in protocol.ToolchainsParams) (protocol.ToolchainsResult, error) {
+	var res protocol.ToolchainsResult
+	if in.Dir == "" {
+		return res, rpc.Errorf(rpc.CodeInvalidParams, "toolchains/pin: dir is required")
+	}
+	if err := p.knownKind(in.Kind); err != nil {
+		return res, err
+	}
+	e, loc, err := p.workspace(in.Dir)
+	if err != nil {
+		return res, err
+	}
+	if !e.run.TryLock() {
+		return res, rpc.Errorf(rpc.CodeInvalidRequest, "a job is running on %s: pin after it", loc.Root)
+	}
+	defer e.run.Unlock()
+	file := filepath.Join(loc.Root, workspace.LockName)
+	l, err := readLockCached(file)
+	switch {
+	case err != nil && isNotExist(err):
+		l = &workspace.Lock{}
+	case err != nil:
+		return res, rpc.Errorf(rpc.CodeInvalidRequest, "%s is not a lock jkd writes (%v)", workspace.LockName, err)
+	case l == nil:
+		l = &workspace.Lock{}
+	}
+	members := slices.Clone(in.Members)
+	slices.Sort(members)
+	keep := l.Toolchains[:0:0]
+	for _, pin := range l.Toolchains {
+		if pin.Kind == in.Kind && slices.Equal(sortedIDs(pin.Members), members) {
+			res.Changed = true // replaced (or removed)
+			continue
+		}
+		keep = append(keep, pin)
+	}
+	if in.Remove {
+		l.Toolchains = keep
+		if res.Changed {
+			if err := workspace.WriteLock(file, l); err != nil {
+				return res, err
+			}
+			res.Notes = append(res.Notes, "removed the "+in.Kind+" pin from "+workspace.LockName)
+		} else {
+			res.Notes = append(res.Notes, "no "+in.Kind+" pin to remove")
+		}
+		return res, nil
+	}
+	if in.Request == "" {
+		return res, rpc.Errorf(rpc.CodeInvalidParams, "name what to pin (a version, a range or an identity)")
+	}
+	req, err := p.request(ctx, in)
+	if err != nil {
+		return res, err
+	}
+	sel, err := p.tools.Select(ctx, req)
+	if err != nil {
+		return res, toolchainErr(err)
+	}
+	row := workspace.ToolchainPin{Kind: in.Kind, Toolchain: sel.Pin.Token(), Vendor: sel.Pin.Vendor, Version: sel.Pin.Version,
+		Request: in.Request, Exact: in.Exact, Members: members}
+	for plat, sum := range sel.Pin.SHA256 {
+		dl := workspace.ToolchainDownload{Platform: strings.ReplaceAll(plat, "-", "/"), Digest: "sha256:" + sum}
+		if sel.Download != nil && plat == toolchain.PlatformKey(p.tools.Platform()) {
+			dl.URL = sel.Download.URL
+		}
+		if dl.URL == "" {
+			// A row needs platform, url and digest (the lock reader refuses one without): a
+			// digest the catalog knows for an install that was found, not downloaded, has no URL
+			// here, and a lock that jkd cannot read back would leave the pin unwritten.
+			continue
+		}
+		row.Downloads = append(row.Downloads, dl)
+	}
+	slices.SortFunc(row.Downloads, func(a, b workspace.ToolchainDownload) int { return strings.Compare(a.Platform, b.Platform) })
+	l.Toolchains = append(keep, row)
+	if err := workspace.WriteLock(file, l); err != nil {
+		return res, err
+	}
+	res.Changed = true
+	res.Pins = []protocol.ToolchainPinRow{pinRow(row)}
+	how := "a preference"
+	if in.Exact {
+		how = "exact: only it builds"
+	}
+	res.Notes = append(res.Notes, fmt.Sprintf("pinned %s in %s (%s; %s)", row.Toolchain, workspace.LockName, how, sel.Reason))
+	if sel.Download != nil {
+		res.Notes = append(res.Notes, "not installed yet: the next build installs it (or `jk toolchain install "+in.Kind+" "+sel.Pin.Identity+"`)")
+	}
+	return res, nil
+}
+
+func sortedIDs(m []string) []string {
+	m = slices.Clone(m)
+	slices.Sort(m)
+	return m
+}
+
+func isNotExist(err error) bool { return errors.Is(err, fs.ErrNotExist) }
+
+// activation is the environment the project's toolchains give a shell: for each toolchain
+// request of its members (the member holding dir first), the install the toolchain service
+// selects without downloading (the lock's pin for the member honoured), activated under its
+// kind's descriptor. A request no install satisfies is a note.
+func (p *Pipeline) activation(ctx context.Context, dir string) (*protocol.ToolchainEnv, []string, error) {
+	e, loc, err := p.workspace(dir)
+	if err != nil {
+		return nil, nil, err
+	}
+	e.mu.Lock()
+	w := e.w
+	e.mu.Unlock()
+	var pins []workspace.ToolchainPin
+	if l, err := readLockCached(filepath.Join(loc.Root, workspace.LockName)); err == nil && l != nil {
+		pins = l.Toolchains
+	}
+	b := &binder{pins: pins}
+	members := w.Members()
+	here := w.MemberAt(dir)
+	slices.SortStableFunc(members, func(a, c *workspace.Member) int {
+		switch {
+		case a.ID == here && c.ID != here:
+			return -1
+		case c.ID == here && a.ID != here:
+			return 1
+		}
+		return 0
+	})
+	var envs []toolchain.Env
+	var notes []string
+	out := &protocol.ToolchainEnv{}
+	seen := map[string]bool{}
+	for _, m := range members {
+		for _, t := range m.Toolchains {
+			if _, ok := p.tools.Descriptor(t.Kind); !ok {
+				continue
+			}
+			key := t.Kind + "\x00" + t.Request
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			sel, err := p.tools.Select(ctx, toolchain.Request{Kind: t.Kind, Requirement: t.Request, Offline: true, Pin: b.pinFor(t.Kind, m.ID)})
+			if err != nil || sel.Installed == nil {
+				notes = append(notes, fmt.Sprintf("no installed %s satisfies %s (member %s): jk toolchain install %s %s", t.Kind, t.Request, m.ID, t.Kind, t.Request))
+				continue
+			}
+			envs = append(envs, p.tools.Activation(*sel.Installed))
+			if !slices.Contains(out.Toolchains, sel.Installed.Token()) {
+				out.Toolchains = append(out.Toolchains, sel.Installed.Token())
+			}
+		}
+	}
+	merged := toolchain.MergeEnv(envs...)
+	out.Path, out.Set, out.Unset = merged.PathPrepend, merged.Set, merged.Unset
+	return out, notes, nil
+}

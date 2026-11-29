@@ -1,0 +1,498 @@
+package action
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"jumpkick.build/jk/internal/cas"
+)
+
+// Policy is the retention of the action cache: records plus the CAS blobs they name, in two
+// tiers that fail differently when they go.
+//
+// Action records name blobs; losing one costs a re-run. They go after ActionWindow without use,
+// and then, least recently used first, until records plus blobs fit ActionBudget.
+//
+// Memo records name no blob (a green test stamp, a verdict): the record is the result. They are a
+// few hundred bytes each, so evicting one for space buys a rounding error and costs a whole run:
+// they are never taken for bytes, only after MemoWindow or past MemoMaxEntries.
+//
+// Every window runs unconditionally, so a cache that never nears its budget still sheds work
+// nobody will ask for again, and only then does a budget act. Nothing younger than Grace is
+// taken: another process sharing the cache holds none of this one's locks and may be
+// mid-restore, so every budget is soft.
+type Policy struct {
+	ActionWindow   time.Duration // <= 0: no window
+	ActionBudget   int64         // bytes of records, pointers and blobs; <= 0: no budget
+	MemoWindow     time.Duration // <= 0: no window
+	MemoMaxEntries int           // <= 0: no cap
+	// Heavy, when set, holds heavy outputs (a large binary, an image) to their own short window
+	// and budget: expensive to keep and rarely asked for again after a day.
+	Heavy *HeavyPolicy
+	// Grace protects anything written or used this recently. Defaults to cas.MinAgeForSweep.
+	Grace time.Duration
+	// Live names the blobs other users of the store still hold (an index of its own, files laid
+	// down from it): each is called with retain before the sweep, and a blob it retains is never
+	// swept. The store is shared, so a user missing here loses every blob past the grace. A blob
+	// only live sets hold does not count against ActionBudget: bounding it is that user's work.
+	Live   []func(ctx context.Context, retain func(cas.Digest)) error
+	DryRun bool
+}
+
+// HeavyPolicy is the heavy pass of a Policy.
+type HeavyPolicy struct {
+	// Bytes: a record naming a blob of this size or more is heavy.
+	Bytes int64
+	// IsHeavy marks further records heavy whatever their size (a pack's word for a fat
+	// archive); nil marks none.
+	IsHeavy func(task, kind string) bool
+	// Window after the last use; zero takes every heavy record past the grace.
+	Window time.Duration
+	// Budget for heavy blobs together, least recently used going first; <= 0: no budget.
+	Budget int64
+}
+
+// DefaultPolicy is the reference engine's policy: actions 30 days, memos 90 days and 20,000 records,
+// heavy outputs (32 MiB or more) 12 hours and 2 GiB, no byte budget (the daemon sets one from
+// configuration).
+func DefaultPolicy() Policy {
+	return Policy{
+		ActionWindow:   30 * 24 * time.Hour,
+		MemoWindow:     90 * 24 * time.Hour,
+		MemoMaxEntries: 20_000,
+		Heavy:          &HeavyPolicy{Bytes: 32 << 20, Window: 12 * time.Hour, Budget: 2 << 30},
+		Grace:          cas.MinAgeForSweep,
+	}
+}
+
+// PruneReport is what one Prune did (or, for a dry run, would do).
+type PruneReport struct {
+	DeletedRecords int   // records evicted by a window, cap or budget
+	DeletedBlobs   int   // blobs unlinked with their last record
+	FreedBytes     int64 // record plus blob bytes evicted
+	SweptBlobs     int   // blobs no record named
+	SweptBytes     int64
+	JunkRecords    int   // records that no longer parse, past the grace
+	SweptTemps     int   // staging files a killed writer left
+	FinalBytes     int64 // records, pointers and blobs left; may exceed the budget under the grace
+}
+
+type pruneBlob struct {
+	size  int64 // -1: not in the cache's store (an extra store's, or swept)
+	mtime time.Time
+	refs  int // records and live sets naming it; a live set's ref is never dropped
+	held  int // of refs, live sets
+}
+
+type pruneEntry struct {
+	path       string
+	key        Key
+	variant    bool
+	task, kind string
+	bytes      int64
+	mtime      time.Time
+	blobs      []cas.Digest
+	superseded bool
+	deleted    bool
+}
+
+func (e *pruneEntry) memo() bool { return len(e.blobs) == 0 }
+
+// Prune applies p: first the sweep (blobs no record names, leaked temps, records that no longer
+// parse), then each tier's window, the memo cap, the heavy pass and the action budget. A blob is
+// unlinked only with the last record that names it, and both a record and a blob are stat'ed
+// again just before they go, so one another process used or stored since the scan stays.
+func (c *Cache) Prune(ctx context.Context, p Policy) (PruneReport, error) {
+	if p.Grace <= 0 {
+		p.Grace = cas.MinAgeForSweep
+	}
+	var rep PruneReport
+	now := c.now()
+	store := c.local.store
+
+	blobs := map[cas.Digest]*pruneBlob{}
+	var used int64
+	err := store.Walk(func(i cas.Info) error {
+		blobs[i.Digest] = &pruneBlob{size: i.Size, mtime: i.ModTime}
+		used += i.Size
+		return ctx.Err()
+	})
+	if err != nil {
+		return rep, err
+	}
+	retain := func(d cas.Digest) {
+		b, ok := blobs[d]
+		if !ok {
+			b = &pruneBlob{size: -1}
+			blobs[d] = b
+		}
+		b.refs++
+	}
+
+	for _, live := range p.Live {
+		err := live(ctx, func(d cas.Digest) {
+			retain(d)
+			blobs[d].held++
+		})
+		if err != nil {
+			return rep, err
+		}
+	}
+
+	pointers, pointerBytes := readPointers(c.local.tasksDir)
+	used += pointerBytes
+
+	var entries []*pruneEntry
+	err = filepath.WalkDir(c.local.keysDir, func(path string, de fs.DirEntry, err error) error {
+		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
+			return err
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if de.IsDir() {
+			return nil
+		}
+		fi, err := de.Info()
+		if err != nil {
+			return nil // vanished
+		}
+		old := now.Sub(fi.ModTime()) >= p.Grace
+		if cas.IsStagingName(de.Name()) {
+			if old {
+				if !p.DryRun {
+					os.Remove(path)
+				}
+				rep.SweptTemps++
+			}
+			return nil
+		}
+		used += fi.Size()
+		keyText, _, variant := strings.Cut(de.Name(), variantSep)
+		key, kerr := ParseKey(keyText)
+		data, rerr := os.ReadFile(path)
+		if rerr != nil {
+			if errors.Is(rerr, fs.ErrNotExist) {
+				return nil
+			}
+			// Without the record we cannot tell which blobs it roots; guessing none would let
+			// another entry's eviction unlink them.
+			return rerr
+		}
+		var r *Record
+		if kerr == nil {
+			r, _ = Parse(data, key)
+		}
+		if r == nil {
+			// Not a record this cache reads: a miss for every reader, and gone once past the
+			// grace. Until then the blobs it seems to name stay rooted.
+			for _, d := range outputDigests(data) {
+				retain(d)
+			}
+			if old {
+				if !p.DryRun {
+					os.Remove(path)
+				}
+				rep.JunkRecords++
+				used -= fi.Size()
+			}
+			return nil
+		}
+		e := &pruneEntry{
+			path: path, key: key, variant: variant, task: r.Task, kind: r.Kind,
+			bytes: fi.Size(), mtime: fi.ModTime(),
+		}
+		for d := range r.Blobs() {
+			e.blobs = append(e.blobs, d)
+			retain(d)
+		}
+		if cur, ok := pointers[r.Task]; ok && !variant {
+			e.superseded = cur != key.String()
+		}
+		entries = append(entries, e)
+		return nil
+	})
+	if err != nil {
+		return rep, err
+	}
+
+	// What only live sets hold is theirs to bound, not the action budget's.
+	for _, b := range blobs {
+		if b.held > 0 && b.refs == b.held && b.size > 0 {
+			used -= b.size
+		}
+	}
+
+	// The sweep: blobs no record names, past the grace and not written since the scan began.
+	for d, b := range blobs {
+		if b.refs > 0 || b.size < 0 || b.mtime.After(now) || now.Sub(b.mtime) < p.Grace {
+			continue
+		}
+		if fi, err := os.Lstat(store.Path(d)); err != nil || now.Sub(fi.ModTime()) < p.Grace {
+			continue
+		}
+		if !p.DryRun {
+			if err := store.Delete(d); err != nil {
+				return rep, err
+			}
+		}
+		rep.SweptBlobs++
+		rep.SweptBytes += b.size
+		used -= b.size
+		b.size = -1
+	}
+	n, _, err := store.SweepTemps(p.DryRun)
+	if err != nil {
+		return rep, err
+	}
+	rep.SweptTemps += n
+
+	ev := &evictor{c: c, p: p, now: now, blobs: blobs, rep: &rep}
+	var actions, memos []*pruneEntry
+	for _, e := range entries {
+		if e.memo() {
+			memos = append(memos, e)
+		} else {
+			actions = append(actions, e)
+		}
+	}
+	// Oldest last use first, and nothing else: a record's mtime is its last use (every hit marks
+	// it), while a blob's is its first store, so blob mtimes are not consulted.
+	byUse := func(a, b *pruneEntry) int { return a.mtime.Compare(b.mtime) }
+	slices.SortStableFunc(actions, byUse)
+	slices.SortStableFunc(memos, byUse)
+
+	used -= ev.expire(actions, p.ActionWindow)
+	used -= ev.expire(memos, p.MemoWindow)
+	if p.MemoMaxEntries > 0 {
+		alive := 0
+		for _, e := range memos {
+			if !e.deleted {
+				alive++
+			}
+		}
+		for _, e := range memos {
+			if alive <= p.MemoMaxEntries {
+				break
+			}
+			if e.deleted {
+				continue
+			}
+			used -= ev.evict(e)
+			if e.deleted {
+				alive--
+			}
+		}
+	}
+	if h := p.Heavy; h != nil {
+		var heavy []*pruneEntry
+		for _, e := range actions {
+			if !e.deleted && ev.heavy(e, h) {
+				heavy = append(heavy, e)
+			}
+		}
+		used -= ev.expireHeavy(heavy, h)
+	}
+	if p.ActionBudget > 0 {
+		for _, e := range actions {
+			if used <= p.ActionBudget {
+				break
+			}
+			used -= ev.evict(e)
+		}
+	}
+	rep.FinalBytes = used
+	return rep, nil
+}
+
+type evictor struct {
+	c     *Cache
+	p     Policy
+	now   time.Time
+	blobs map[cas.Digest]*pruneBlob
+	rep   *PruneReport
+}
+
+func (ev *evictor) expire(entries []*pruneEntry, window time.Duration) int64 {
+	if window <= 0 {
+		return 0
+	}
+	var freed int64
+	for _, e := range entries {
+		if ev.now.Sub(e.mtime) >= window {
+			freed += ev.evict(e)
+		}
+	}
+	return freed
+}
+
+func (ev *evictor) heavy(e *pruneEntry, h *HeavyPolicy) bool {
+	if h.IsHeavy != nil && h.IsHeavy(e.task, e.kind) {
+		return true
+	}
+	for _, d := range e.blobs {
+		if b := ev.blobs[d]; h.Bytes > 0 && b.size >= h.Bytes {
+			return true
+		}
+	}
+	return false
+}
+
+func (ev *evictor) blobBytes(e *pruneEntry) int64 {
+	var n int64
+	for _, d := range e.blobs {
+		n += max(ev.blobs[d].size, 0)
+	}
+	return n
+}
+
+func (ev *evictor) expireHeavy(heavy []*pruneEntry, h *HeavyPolicy) int64 {
+	var freed int64
+	for _, e := range heavy {
+		if h.Window > 0 && ev.now.Sub(e.mtime) < h.Window {
+			continue
+		}
+		freed += ev.evict(e)
+	}
+	if h.Budget <= 0 {
+		return freed
+	}
+	var held int64
+	for _, e := range heavy {
+		if !e.deleted {
+			held += ev.blobBytes(e)
+		}
+	}
+	for _, e := range heavy {
+		if held <= h.Budget {
+			break
+		}
+		if e.deleted {
+			continue
+		}
+		n := ev.blobBytes(e)
+		freed += ev.evict(e)
+		if e.deleted {
+			held -= n
+		}
+	}
+	return freed
+}
+
+// evict takes one record and the blobs only it named, after re-reading both; it returns the
+// bytes freed, 0 when the grace protects the record or a concurrent store won.
+func (ev *evictor) evict(e *pruneEntry) int64 {
+	if e.deleted {
+		return 0
+	}
+	if testHookBeforeEvict != nil {
+		testHookBeforeEvict(e.path)
+	}
+	if fi, err := os.Stat(e.path); err == nil && ev.now.Sub(fi.ModTime()) < ev.p.Grace {
+		return 0
+	}
+	if ev.now.Sub(e.mtime) < ev.p.Grace {
+		return 0
+	}
+	pointer := ev.c.local.TaskPath(e.task)
+	named := false
+	if !e.variant {
+		if data, err := os.ReadFile(pointer); err == nil {
+			named = strings.TrimSpace(string(data)) == e.key.String()
+		}
+	}
+	// The scan saw a record no pointer named; a store that has since aimed the pointer at it
+	// republished it.
+	if e.superseded && named {
+		return 0
+	}
+	if !ev.p.DryRun {
+		if err := os.Remove(e.path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return 0
+		}
+		if named {
+			os.Remove(pointer)
+		}
+	}
+	e.deleted = true
+	ev.rep.DeletedRecords++
+	freed := e.bytes
+	store := ev.c.local.store
+	for _, d := range e.blobs {
+		b := ev.blobs[d]
+		b.refs--
+		if b.refs > 0 || b.size < 0 {
+			continue
+		}
+		// Read again: another process that stored a record over this blob since the scan
+		// refreshed it, and its new record names it.
+		if fi, err := os.Lstat(store.Path(d)); err == nil && ev.now.Sub(fi.ModTime()) < ev.p.Grace {
+			continue
+		}
+		if !ev.p.DryRun {
+			store.Delete(d)
+		}
+		ev.rep.DeletedBlobs++
+		freed += b.size
+		b.size = -1
+	}
+	ev.rep.FreedBytes += freed
+	return freed
+}
+
+// testHookBeforeEvict, when set, runs before each eviction re-reads its record.
+var testHookBeforeEvict func(recordPath string)
+
+// readPointers maps each task (by its pointer file name) to the key it names.
+func readPointers(dir string) (map[string]string, int64) {
+	out := map[string]string{}
+	var total int64
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return out, 0
+	}
+	byFile := map[string]string{}
+	for _, e := range entries {
+		if e.IsDir() || cas.IsStagingName(e.Name()) {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(dir, e.Name()))
+		if err != nil {
+			continue
+		}
+		total += int64(len(data))
+		byFile[e.Name()] = strings.TrimSpace(string(data))
+	}
+	// Records name tasks unescaped; index by the escaped file name too.
+	for file, key := range byFile {
+		out[unescapeTask(file)] = key
+	}
+	return out, total
+}
+
+func unescapeTask(name string) string { return unescapeField(name) }
+
+// outputDigests finds the digests on OUTPUT lines of a file that does not parse.
+func outputDigests(data []byte) []cas.Digest {
+	var out []cas.Digest
+	for _, line := range bytes.Split(data, []byte{'\n'}) {
+		rest, ok := bytes.CutPrefix(line, []byte("OUTPUT "))
+		if !ok || len(rest) < 64 {
+			continue
+		}
+		if d, err := cas.ParseDigest(string(rest[:64])); err == nil {
+			out = append(out, d)
+		}
+	}
+	return out
+}

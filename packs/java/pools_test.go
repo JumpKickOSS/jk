@@ -1,0 +1,47 @@
+package javapack_test
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"jumpkick.build/jk/protocol"
+)
+
+// TestJavaPoolsFollowTheRuntimeHostRules holds every worker pool the Java pack declares to the
+// rules of docs/design/runtime-hosts.md: jkd owns its memory (a declared size, which the lease
+// ledger charges), it is leased per compile or test action and idles out (no pool stays resident
+// past ten minutes), and a pool of one compile per JVM (langs: Kotlin, Groovy and Scala's
+// compilers, each in its own class loader) is never sized by slots.
+func TestJavaPoolsFollowTheRuntimeHostRules(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("describe.json"))
+	if err != nil {
+		t.Skip("no describe.json: run packs/java/assemble.sh")
+	}
+	var d protocol.Descriptor
+	if err := json.Unmarshal(b, &d); err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, w := range d.Workers {
+		seen[w.Pool] = true
+		if w.Memory.DefaultBytes <= 0 {
+			t.Errorf("pool %s declares no memory", w.Pool)
+		}
+		if w.IdleMs <= 0 || w.IdleMs > 10*60*1000 {
+			t.Errorf("pool %s idles out after %d ms, want (0, 10 min]", w.Pool, w.IdleMs)
+		}
+		if w.Reuse == "" {
+			t.Errorf("pool %s declares no reuse", w.Pool)
+		}
+		if w.Concurrency == 1 && w.Memory.PerSlotBytes != 0 {
+			t.Errorf("pool %s runs one action per JVM but is sized by slots", w.Pool)
+		}
+	}
+	for _, want := range []string{"javac", "langs", "junit"} {
+		if !seen[want] {
+			t.Errorf("no %s pool in the descriptor: %v", want, seen)
+		}
+	}
+}

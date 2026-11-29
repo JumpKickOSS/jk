@@ -1,0 +1,836 @@
+package pack
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"hash"
+	"io/fs"
+	"maps"
+	"net/url"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"jumpkick.build/jk/internal/cas"
+	"jumpkick.build/jk/internal/fstamp"
+	"jumpkick.build/jk/protocol"
+)
+
+// The plan cache keeps a pack's planning answers (member/read, deps/resolve in frozen mode,
+// plan/actions) and its test/collect answers, so that a build whose inputs did not move is planned
+// without the pack's host: a no-op after the host idled out starts no runtime process.
+//
+// An answer is reused only for the same request (its JSON, the streaming token aside) to a pack
+// of the same identity (jkd's version, the platform, offline, the descriptor the host last gave,
+// the stamps of every file in the pack's directory) in the same workspace, and only while every
+// file and tree it depends on is as it was: those the descriptor's planCache names, resolved
+// against each member the request names, and those the answer reports (Reads). A file is checked
+// by its stamp, and by its content when the stamp moved or was too close to the write to vouch for
+// it; a tree by the stamp of every directory below it (an entry added or removed moves its
+// directory's stamp), and by the directory's listing when that stamp was racy. A pack that
+// declares no planCache is never cached, nor is an answer that says it is uncacheable, a
+// deps/resolve that moved the lock, a plan/actions made while its pack's resolution moved, one
+// holding a step kind the descriptor names uncached, or one holding an input given by digest
+// (content the plan read) without reporting its reads.
+// test/collect answers are keyed by the content of the reports they read.
+
+const (
+	// planMemoMax bounds the entries kept per manager; past it the least recently used go.
+	planMemoMax = 4096
+	// treeMaxDirs bounds the directories one tree may stamp; a larger tree is not cached.
+	treeMaxDirs = 50000
+	// packDirMaxFiles bounds the files of a pack's directory stamped for its identity.
+	packDirMaxFiles = 5000
+)
+
+// PlanCacheStats counts the plan cache's answers since the manager started.
+type PlanCacheStats struct {
+	Hits, Misses, Stored int64
+	// Entries and Bytes are what the cache holds now.
+	Entries int
+	Bytes   int64
+}
+
+type planMemo struct {
+	mu      sync.Mutex
+	entries map[string]*memoEntry
+	stats   PlanCacheStats
+	idents  map[string]string // pack -> its identity as the last plan took it (test/collect's keys)
+}
+
+type memoEntry struct {
+	result []byte
+	stamps *stampSet
+	used   time.Time
+}
+
+func newPlanMemo() *planMemo {
+	return &planMemo{entries: map[string]*memoEntry{}, idents: map[string]string{}}
+}
+
+// get returns the stored answer under key when its stamps still hold; a stale entry is dropped.
+func (pm *planMemo) get(key string, now time.Time) ([]byte, bool) {
+	pm.mu.Lock()
+	e := pm.entries[key]
+	pm.mu.Unlock()
+	if e == nil {
+		pm.count(func(s *PlanCacheStats) { s.Misses++ })
+		return nil, false
+	}
+	var ok bool
+	var fresh *stampSet
+	if e.stamps != nil {
+		ok, fresh = e.stamps.check()
+	}
+	if e.stamps != nil && !ok {
+		if planCacheDebug {
+			debugCache("%s: an input moved: %s", key[:min(len(key), 24)], e.stamps.moved())
+		}
+		pm.mu.Lock()
+		if pm.entries[key] == e {
+			delete(pm.entries, key)
+		}
+		pm.mu.Unlock()
+		pm.count(func(s *PlanCacheStats) { s.Misses++ })
+		return nil, false
+	}
+	pm.mu.Lock()
+	e.used = now
+	if fresh != nil {
+		e.stamps = fresh
+	}
+	pm.stats.Hits++
+	pm.mu.Unlock()
+	return e.result, true
+}
+
+func (pm *planMemo) put(key string, result []byte, st *stampSet, now time.Time) {
+	pm.mu.Lock()
+	defer pm.mu.Unlock()
+	pm.entries[key] = &memoEntry{result: result, stamps: st, used: now}
+	pm.stats.Stored++
+	if len(pm.entries) <= planMemoMax {
+		return
+	}
+	keys := make([]string, 0, len(pm.entries))
+	for k := range pm.entries {
+		keys = append(keys, k)
+	}
+	sort.Slice(keys, func(i, j int) bool { return pm.entries[keys[i]].used.Before(pm.entries[keys[j]].used) })
+	for _, k := range keys[:len(keys)-planMemoMax*3/4] {
+		delete(pm.entries, k)
+	}
+}
+
+func (pm *planMemo) count(f func(*PlanCacheStats)) {
+	pm.mu.Lock()
+	f(&pm.stats)
+	pm.mu.Unlock()
+}
+
+// PlanCacheStats reports the plan cache's counters.
+func (m *Manager) PlanCacheStats() PlanCacheStats {
+	m.memo.mu.Lock()
+	defer m.memo.mu.Unlock()
+	st := m.memo.stats
+	st.Entries = len(m.memo.entries)
+	for _, e := range m.memo.entries {
+		st.Bytes += int64(len(e.result))
+	}
+	return st
+}
+
+// planCacheDecl is what the pack declares for the plan cache: the live descriptor's, else its
+// on-disk descriptor's (pack.json may declare it for a host that does not say yet).
+func (h *Host) planCacheDecl(d protocol.Descriptor) *protocol.PlanCacheDecl {
+	if d.PlanCache != nil {
+		return d.PlanCache
+	}
+	if h.disk != nil {
+		return h.disk.PlanCache
+	}
+	return nil
+}
+
+// planDescriptor is the descriptor a plan works from. A pack whose answers may be cached is
+// planned from the descriptor its host last gave, without starting it again; any other pack's
+// host is started (as Describe does).
+func (h *Host) planDescriptor(ctx context.Context) (protocol.Descriptor, error) {
+	h.mu.Lock()
+	d := h.known
+	h.mu.Unlock()
+	if d != nil && h.planCacheDecl(*d) != nil {
+		return *d, nil
+	}
+	return h.Describe(ctx)
+}
+
+// packIdentity digests what the pack's answers depend on besides the request and the declared
+// inputs: jkd, the platform, the workspace, the descriptor, and the files of the pack's directory
+// (its jars or binaries, rebuilt in place under the same version). "" when it cannot be taken.
+func (m *Manager) packIdentity(h *Host, d protocol.Descriptor) string {
+	hs := sha256.New()
+	desc, _ := json.Marshal(d)
+	launch := []byte(nil)
+	if h.disk != nil {
+		launch, _ = json.Marshal(h.disk.Host)
+	}
+	h.mu.Lock()
+	runtimeHome := h.runtime
+	h.mu.Unlock()
+	launch = append(launch, runtimeHome...)
+	for _, s := range [][]byte{[]byte(m.cfg.JkdVersion), []byte(m.cfg.Platform.OS + "/" + m.cfg.Platform.Arch),
+		[]byte(m.cfg.WorkspaceRoot), []byte(boolWord(m.cfg.Offline)), []byte(h.name), desc, launch} {
+		hs.Write(s)
+		hs.Write([]byte{0})
+	}
+	if h.inproc == nil && h.disk != nil && h.disk.Dir != "" {
+		n := 0
+		var buf [48]byte
+		roots := []string{h.disk.Dir}
+		if len(h.disk.Identity) > 0 {
+			roots = roots[:0]
+			for _, rel := range h.disk.Identity {
+				roots = append(roots, filepath.Join(h.disk.Dir, filepath.FromSlash(rel)))
+			}
+		}
+		var err error
+		for _, root := range roots {
+			if _, serr := os.Lstat(root); serr != nil {
+				hs.Write([]byte(root + "\x00absent\x00")) // its absence is part of the identity
+				continue
+			}
+			if err = stampPackTree(hs, h.disk.Dir, root, &n, buf[:]); err != nil {
+				break
+			}
+		}
+		if err != nil {
+			return ""
+		}
+	}
+	return hex.EncodeToString(hs.Sum(nil))
+}
+
+// stampPackTree writes the stamp of every file under root (a pack directory's identity path) into
+// hs, skipping hidden directories below the pack's own; n counts files against packDirMaxFiles.
+func stampPackTree(hs hash.Hash, packDir, root string, n *int, buf []byte) error {
+	return filepath.WalkDir(root, func(p string, e fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if e.IsDir() {
+			if p != packDir && strings.HasPrefix(e.Name(), ".") {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if *n++; *n > packDirMaxFiles {
+			return errTooMany
+		}
+		st, _, err := fstamp.Stat(p)
+		if err != nil {
+			return err
+		}
+		hs.Write([]byte(p))
+		hs.Write(st.Append(buf[:0]))
+		return nil
+	})
+}
+
+var errTooMany = errors.New("too many entries")
+
+func boolWord(b bool) string {
+	if b {
+		return "true"
+	}
+	return "false"
+}
+
+// memoKey is the key of one planning request: method, pack identity, the request's JSON.
+func memoKey(method, ident string, params any) (string, bool) {
+	b, err := json.Marshal(params)
+	if err != nil || ident == "" {
+		return "", false
+	}
+	hs := sha256.New()
+	hs.Write([]byte(method))
+	hs.Write([]byte{0})
+	hs.Write([]byte(ident))
+	hs.Write([]byte{0})
+	hs.Write(b)
+	return hex.EncodeToString(hs.Sum(nil)), true
+}
+
+// planSession is the plan cache's state for one Manager.Plan: the live calls each pack's answers
+// stood in for, replayed to its host before it is asked anything else, so that a host that keeps
+// what earlier requests told it (the members read, the resolution) answers as a host asked from
+// the start would.
+type planSession struct {
+	bypass   bool // answer nothing from the cache (a replay disagreed with it)
+	deferred map[string][]deferredCall
+}
+
+type deferredCall struct {
+	method string
+	cached []byte
+	live   func() ([]byte, error)
+}
+
+// errStaleCache is a replayed request whose live answer differs from the one the cache gave.
+type errStaleCache struct{ pack, method string }
+
+func (e *errStaleCache) Error() string {
+	return "pack " + e.pack + ": the cached " + e.method + " answer differs from the host's"
+}
+
+// planCall is one planning request through the plan cache. dirs are the directories of the
+// members the request names (the declared member-relative inputs resolve against each). call asks
+// the host and fills result; reads returns what the answer reported it read. lookup says whether
+// a stored answer may be used for this request, keep (after a live call) whether its answer may
+// be stored. It reports whether the answer came from the cache.
+func (m *Manager) planCall(ps *planSession, h *Host, d protocol.Descriptor, ident, method string, dirs []string,
+	params, result any, lookup bool, keep func() bool, call func() error, reads func() *protocol.PlanReads) (bool, error) {
+	decl := h.planCacheDecl(d)
+	key, ok := memoKey(method, ident, params)
+	if decl == nil || !ok {
+		return false, m.callAfterReplay(ps, h.name, call)
+	}
+	now := m.cfg.Clock.Now()
+	if lookup && !ps.bypass {
+		if b, ok := m.memo.get(key, now); ok && json.Unmarshal(b, result) == nil {
+			ps.deferred[h.name] = append(ps.deferred[h.name], deferredCall{method: method, cached: b, live: func() ([]byte, error) {
+				if err := call(); err != nil {
+					return nil, err
+				}
+				return json.Marshal(result)
+			}})
+			return true, nil
+		}
+	}
+	if m.cfg.NoPlanCache {
+		return false, m.callAfterReplay(ps, h.name, call)
+	}
+	st := newStampSet(time.Now(), m.cfg.OutputRoot)
+	declared := st.addDecl(decl, dirs, m.cfg.WorkspaceRoot, m.cfg.Home)
+	if err := m.callAfterReplay(ps, h.name, call); err != nil {
+		return false, err
+	}
+	r := reads()
+	notKept := func(why string) (bool, error) {
+		if planCacheDebug {
+			debugCache("%s not kept: %s", method, why)
+		}
+		return false, nil
+	}
+	switch {
+	case r != nil && r.Uncacheable != "":
+		return notKept("uncacheable: " + r.Uncacheable)
+	case !keep():
+		return notKept("the answer moved something")
+	case !declared:
+		return notKept("a declared input could not be stamped")
+	case !st.holds():
+		return notKept("an input moved while the pack read it: " + st.moved()) // not reusable
+	}
+	if r != nil && !st.addReported(r) {
+		return notKept("a reported read could not be stamped, or was written during the plan")
+	}
+	if res, ok := result.(*protocol.ResolveResult); ok && !st.addPackageFiles(res) {
+		return notKept("a package copy could not be stamped")
+	}
+	if pr, ok := result.(*protocol.PlanResult); ok {
+		for _, a := range pr.Actions {
+			if slices.Contains(decl.UncachedKinds, a.Kind) {
+				return notKept("it holds " + a.Kind)
+			}
+			// An input given by digest is content the plan read: without reads naming what it
+			// read, nothing would see that content change.
+			for _, in := range a.Inputs {
+				if in.Digest != "" && r == nil {
+					return notKept(a.ID + " has an input by digest and the answer reports no reads")
+				}
+			}
+		}
+	}
+	b, err := json.Marshal(result)
+	if err != nil {
+		return false, nil
+	}
+	m.memo.put(key, b, st, now)
+	return false, nil
+}
+
+// callAfterReplay replays to the host what the cache answered for it in this plan, then calls.
+// A replayed answer that differs from the cached one fails with *errStaleCache.
+func (m *Manager) callAfterReplay(ps *planSession, pack string, call func() error) error {
+	calls := ps.deferred[pack]
+	delete(ps.deferred, pack)
+	for _, c := range calls {
+		live, err := c.live()
+		if err != nil {
+			return err
+		}
+		if !sameAnswer(c.cached, live) {
+			m.logf("pack %s: %s from the plan cache differs from the host's answer; planning again without the cache", pack, c.method)
+			return &errStaleCache{pack: pack, method: c.method}
+		}
+	}
+	return call()
+}
+
+func sameAnswer(a, b []byte) bool {
+	var x, y any
+	if json.Unmarshal(a, &x) != nil || json.Unmarshal(b, &y) != nil {
+		return false
+	}
+	return reflect.DeepEqual(x, y)
+}
+
+// collectCall is test/collect through the plan cache: for a pack that declares planCache its answer
+// is a function of the report bytes, so it is kept under their digests.
+func (m *Manager) collectCall(ctx context.Context, h *Host, p protocol.CollectParams, r *protocol.CollectResult) error {
+	call := func() error { return h.Call(ctx, "test/collect", p, r) }
+	d, err := h.descriptor(ctx)
+	if err != nil || h.planCacheDecl(d) == nil || m.cfg.NoPlanCache {
+		return call()
+	}
+	type keyed struct {
+		protocol.CollectParams
+		Digests []string `json:"digests"`
+	}
+	k := keyed{CollectParams: p}
+	for _, f := range p.Reports {
+		dg, err := reportDigest(f)
+		if err != nil {
+			return call()
+		}
+		k.Digests = append(k.Digests, dg)
+	}
+	m.memo.mu.Lock()
+	ident := m.memo.idents[h.name]
+	m.memo.mu.Unlock()
+	key, ok := memoKey("test/collect", ident, k)
+	if !ok {
+		return call()
+	}
+	now := m.cfg.Clock.Now()
+	if b, ok := m.memo.get(key, now); ok && json.Unmarshal(b, r) == nil {
+		return nil
+	}
+	if err := call(); err != nil {
+		return err
+	}
+	if b, err := json.Marshal(r); err == nil {
+		m.memo.put(key, b, nil, now)
+	}
+	return nil
+}
+
+// reportDigest digests a report: a file's content, or a directory's files (names and content).
+func reportDigest(p string) (string, error) {
+	fi, err := os.Stat(p)
+	if err != nil {
+		return "", err
+	}
+	if !fi.IsDir() {
+		dg, _, err := cas.SumFile(p)
+		return dg.String(), err
+	}
+	hs := sha256.New()
+	n := 0
+	err = filepath.WalkDir(p, func(q string, e fs.DirEntry, err error) error {
+		if err != nil || e.IsDir() {
+			return err
+		}
+		if n++; n > packDirMaxFiles {
+			return errTooMany
+		}
+		dg, _, err := cas.SumFile(q)
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(p, q)
+		hs.Write([]byte(filepath.ToSlash(rel)))
+		hs.Write([]byte{0})
+		hs.Write(dg[:])
+		return nil
+	})
+	return hex.EncodeToString(hs.Sum(nil)), err
+}
+
+// stampSet is what one cached answer depends on: files by stamp and content, directories by
+// stamp and listing.
+type stampSet struct {
+	taken time.Time
+	skip  string // the output root: never part of a tree
+	files map[string]fileStamp
+	dirs  map[string]dirStamp
+	stats map[string]fstamp.Stamp // files stamped by stat alone (package copies)
+	// listed are the directories stamped as a listing alone: a tree over one still walks below it.
+	listed map[string]bool
+}
+
+type fileStamp struct {
+	exists bool
+	stamp  fstamp.Stamp
+	digest cas.Digest
+}
+
+type dirStamp struct {
+	exists  bool
+	stamp   fstamp.Stamp
+	listing cas.Digest // of the sorted entry names and kinds, read when the stamp was racy
+	listed  bool
+}
+
+func newStampSet(taken time.Time, skip string) *stampSet {
+	return &stampSet{taken: taken, skip: skip, files: map[string]fileStamp{}, dirs: map[string]dirStamp{}, stats: map[string]fstamp.Stamp{}, listed: map[string]bool{}}
+}
+
+// addDecl stamps the declared files and trees for every directory; false when one cannot be.
+func (s *stampSet) addDecl(decl *protocol.PlanCacheDecl, dirs []string, root, home string) bool {
+	resolve := func(pp protocol.PlanPath) []string {
+		rel := filepath.FromSlash(pp.Path)
+		switch pp.Base {
+		case protocol.PlanBaseWorkspace, protocol.PlanBaseHome:
+			base := root
+			if pp.Base == protocol.PlanBaseHome {
+				base = home
+			}
+			if base == "" {
+				return nil
+			}
+			return []string{filepath.Join(base, rel)}
+		}
+		out := make([]string, 0, len(dirs))
+		for _, d := range dirs {
+			out = append(out, filepath.Join(d, rel))
+		}
+		return out
+	}
+	for _, f := range decl.Files {
+		for _, p := range resolve(f) {
+			if !s.addFile(p) {
+				return false
+			}
+		}
+	}
+	for _, t := range decl.Trees {
+		for _, p := range resolve(t) {
+			if !s.addTree(p) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// addReported stamps what an answer said it read, after the answer: a file written since the
+// request was sent (or too close to it to tell) makes the answer unfit to keep.
+func (s *stampSet) addReported(r *protocol.PlanReads) bool {
+	fresh := func(st fstamp.Stamp) bool { return !st.Changed().Before(s.taken.Add(-racyWindow)) }
+	for _, p := range r.Files {
+		if !filepath.IsAbs(p) || !s.addFile(p) {
+			return false
+		}
+		if f := s.files[filepath.Clean(p)]; f.exists && fresh(f.stamp) {
+			return false
+		}
+	}
+	// Only the directories the reported trees add are judged fresh here: the declared ones were
+	// stamped before the call, and holds() has already vouched for them (a fresh declared tree,
+	// a cold build's just-written sources, must not keep every answer that reports reads out).
+	before := make(map[string]bool, len(s.dirs))
+	for d := range s.dirs {
+		before[d] = true
+	}
+	for _, p := range r.Trees {
+		if !filepath.IsAbs(p) || !s.addTree(p) {
+			return false
+		}
+	}
+	for _, p := range r.Listings {
+		if !filepath.IsAbs(p) || !s.addListing(p) {
+			return false
+		}
+	}
+	for p, d := range s.dirs {
+		if !before[p] && d.exists && fresh(d.stamp) {
+			return false
+		}
+	}
+	return true
+}
+
+// addPackageFiles stamps the copies on this machine a resolution names (file: URLs) by their
+// stat: the answer points the fetch at them, so one that went away makes it stale.
+func (s *stampSet) addPackageFiles(r *protocol.ResolveResult) bool {
+	for _, pkg := range r.Packages {
+		for _, f := range pkg.Files {
+			p, ok := fileURLPath(f.URL)
+			if !ok {
+				continue
+			}
+			if !filepath.IsAbs(p) {
+				return false
+			}
+			if _, seen := s.stats[p]; seen {
+				continue
+			}
+			st, _, err := fstamp.Stat(p)
+			if err != nil {
+				return false
+			}
+			s.stats[p] = st
+		}
+	}
+	return true
+}
+
+// fileURLPath is the local path a file: URL names (file:///C:/a%20b/x.jar is C:\a b\x.jar on
+// Windows); ok is false for another scheme.
+func fileURLPath(raw string) (string, bool) {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "file" {
+		return "", false
+	}
+	p := u.Path
+	if len(p) > 2 && p[0] == '/' && p[2] == ':' { // /C:/... is a Windows drive path
+		p = p[1:]
+	}
+	return filepath.Clean(filepath.FromSlash(p)), true
+}
+
+func (s *stampSet) addFile(p string) bool {
+	p = filepath.Clean(p)
+	if _, ok := s.files[p]; ok {
+		return true
+	}
+	st, fi, err := fstamp.Stat(p)
+	if errors.Is(err, fs.ErrNotExist) {
+		s.files[p] = fileStamp{}
+		return true
+	}
+	if err != nil || fi.IsDir() {
+		return false
+	}
+	dg, _, err := cas.SumFile(p)
+	if err != nil {
+		return false
+	}
+	s.files[p] = fileStamp{exists: true, stamp: st, digest: dg}
+	return true
+}
+
+// addListing stamps one directory's entries, not the directories below it.
+func (s *stampSet) addListing(dir string) bool {
+	dir = filepath.Clean(dir)
+	if _, ok := s.dirs[dir]; ok {
+		return true
+	}
+	st, fi, err := fstamp.Stat(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		s.dirs[dir] = dirStamp{}
+		return true
+	}
+	if err != nil || !fi.IsDir() {
+		return false
+	}
+	ds := dirStamp{exists: true, stamp: st}
+	if st.Racy(s.taken, racyWindow) {
+		ents, err := os.ReadDir(dir)
+		if err != nil {
+			return false
+		}
+		ds.listing, ds.listed = listingDigest(ents), true
+	}
+	s.dirs[dir] = ds
+	s.listed[dir] = true
+	return true
+}
+
+// addTree stamps root and every directory below it (but the output root and .git).
+func (s *stampSet) addTree(root string) bool {
+	root = filepath.Clean(root)
+	n := 0
+	var walk func(dir string) bool
+	walk = func(dir string) bool {
+		if _, ok := s.dirs[dir]; ok && !s.listed[dir] {
+			return true
+		}
+		delete(s.listed, dir)
+		if n++; n > treeMaxDirs {
+			return false
+		}
+		st, fi, err := fstamp.Stat(dir)
+		if errors.Is(err, fs.ErrNotExist) {
+			s.dirs[dir] = dirStamp{}
+			return true
+		}
+		if err != nil || !fi.IsDir() {
+			return false
+		}
+		ents, err := os.ReadDir(dir)
+		if err != nil {
+			return false
+		}
+		ds := dirStamp{exists: true, stamp: st}
+		if st.Racy(s.taken, racyWindow) {
+			ds.listing, ds.listed = listingDigest(ents), true
+		}
+		s.dirs[dir] = ds
+		for _, e := range ents {
+			if !e.IsDir() || e.Name() == ".git" {
+				continue
+			}
+			sub := filepath.Join(dir, e.Name())
+			if s.skip != "" && sub == s.skip {
+				continue
+			}
+			if !walk(sub) {
+				return false
+			}
+		}
+		return true
+	}
+	return walk(root)
+}
+
+func listingDigest(ents []os.DirEntry) cas.Digest {
+	var b []byte
+	for _, e := range ents {
+		b = append(b, e.Name()...)
+		if e.IsDir() {
+			b = append(b, '/')
+		}
+		b = append(b, 0)
+	}
+	return cas.Sum(b)
+}
+
+// planCacheDebug (JK_PLAN_CACHE_DEBUG=1): jkd's log says why an answer was not kept, and which
+// input of a kept one moved.
+var planCacheDebug = os.Getenv("JK_PLAN_CACHE_DEBUG") == "1"
+
+func debugCache(f string, a ...any) {
+	fmt.Fprintf(os.Stderr, "plan cache: "+f+"\n", a...)
+}
+
+// moved names the first stamped input that is no longer as it was, for the debug log.
+func (s *stampSet) moved() string {
+	for p, want := range s.stats {
+		if st, _, err := fstamp.Stat(p); err != nil || st != want {
+			return "package copy " + p
+		}
+	}
+	for p, f := range s.files {
+		st, _, err := fstamp.Stat(p)
+		if errors.Is(err, fs.ErrNotExist) != !f.exists {
+			return "file " + p + " appeared or went"
+		}
+		if err == nil && f.exists && st != f.stamp {
+			if dg, _, err := cas.SumFile(p); err != nil || dg != f.digest {
+				return "file " + p
+			}
+		}
+	}
+	for p, d := range s.dirs {
+		st, _, err := fstamp.Stat(p)
+		if errors.Is(err, fs.ErrNotExist) != !d.exists {
+			return "directory " + p + " appeared or went"
+		}
+		if err == nil && d.exists && st != d.stamp {
+			return "directory " + p
+		}
+	}
+	return "nothing found moved (racy entries re-read)"
+}
+
+// holds reports whether every stamped file and directory is as it was.
+func (s *stampSet) holds() bool {
+	ok, _ := s.check()
+	return ok
+}
+
+// check is holds, and when it had to read a racy entry's content or listing to vouch for it and
+// that entry has since left the racy window, a fresh set stamped from what it just verified, so
+// the next check is one stat per entry again. The fresh set is nil when nothing was re-read.
+func (s *stampSet) check() (bool, *stampSet) {
+	now := time.Now()
+	var fresh *stampSet
+	renew := func() *stampSet {
+		if fresh == nil {
+			fresh = &stampSet{taken: now, skip: s.skip, files: maps.Clone(s.files), dirs: maps.Clone(s.dirs), stats: s.stats}
+		}
+		return fresh
+	}
+	for p, want := range s.stats {
+		if st, _, err := fstamp.Stat(p); err != nil || st != want {
+			return false, nil
+		}
+	}
+	for p, f := range s.files {
+		st, fi, err := fstamp.Stat(p)
+		if errors.Is(err, fs.ErrNotExist) {
+			if f.exists {
+				return false, nil
+			}
+			continue
+		}
+		if err != nil || !f.exists || fi.IsDir() {
+			return false, nil
+		}
+		if st == f.stamp && !st.Racy(s.taken, racyWindow) {
+			continue
+		}
+		dg, _, err := cas.SumFile(p)
+		if err != nil || dg != f.digest {
+			return false, nil
+		}
+		if !st.Racy(now, racyWindow) {
+			renew().files[p] = fileStamp{exists: true, stamp: st, digest: dg}
+		}
+	}
+	for p, d := range s.dirs {
+		st, fi, err := fstamp.Stat(p)
+		if errors.Is(err, fs.ErrNotExist) {
+			if d.exists {
+				return false, nil
+			}
+			continue
+		}
+		if err != nil || !d.exists || !fi.IsDir() || st != d.stamp {
+			return false, nil
+		}
+		if d.listed {
+			ents, err := os.ReadDir(p)
+			if err != nil || listingDigest(ents) != d.listing {
+				return false, nil
+			}
+			if !st.Racy(now, racyWindow) {
+				renew().dirs[p] = dirStamp{exists: true, stamp: st}
+			}
+		}
+	}
+	return true, fresh
+}
+
+// memberDirs are the directories of the named members, in the request's order.
+func memberDirs(members map[string]PlannedMember, ids []string) []string {
+	out := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if pm, ok := members[id]; ok && !slices.Contains(out, pm.Dir) {
+			out = append(out, pm.Dir)
+		}
+	}
+	return out
+}

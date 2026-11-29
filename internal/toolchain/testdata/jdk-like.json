@@ -1,0 +1,27 @@
+{
+  "kind": "jdk",
+  "label": "JDK",
+  "level": {"components": 1, "compat": "floor"},
+  "channels": ["lts"],
+  "vendors": {
+    "aliases": {"Eclipse Adoptium": "temurin", "Amazon.com Inc.": "corretto", "BellSoft": "liberica"},
+    "preferred": ["temurin", "liberica", "corretto"]
+  },
+  "discover": {
+    "env": ["JAVA_HOME"],
+    "dirs": ["~/.jdks/*", "$SDKMAN_DIR/candidates/java/*"],
+    "onPath": [{"name": "java", "up": 1}],
+    "homeSubdirs": ["Contents/Home"]
+  },
+  "inspect": {
+    "markers": ["bin/java{exe}"],
+    "versionFile": {
+      "path": "release",
+      "version": "^JAVA_RUNTIME_VERSION=\"([^\"]+)\"",
+      "vendor": "^IMPLEMENTOR=\"([^\"]+)\""
+    },
+    "features": [{"name": "native-image", "marker": "bin/native-image{exe}"}]
+  },
+  "activate": {"path": ["bin"], "env": {"JAVA_HOME": "{home}"}},
+  "catalog": {"url": "{{base}}/jdk-index.json"}
+}

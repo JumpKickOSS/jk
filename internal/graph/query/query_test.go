@@ -1,0 +1,575 @@
+package query
+
+import (
+	"strings"
+	"testing"
+
+	"jumpkick.build/jk/internal/graph"
+)
+
+// A workspace in a made-up language "lang":
+//
+//	a/Shop.x      type Shop (inherits Base), total(+1), total(+2), field items
+//	a/Base.x      type Base, run()
+//	a/Cart.x      type Cart, checkout() calling Shop#total twice and run; reads env TOKEN
+//	a/Job.x       type Job, go() calling Cart#checkout
+//	README.md     prose naming Shop (a document)
+//	app.env       defines TOKEN
+const (
+	sShop     = "lang . . . a/Shop#"
+	sTotal1   = "lang . . . a/Shop#total(+1)."
+	sTotal2   = "lang . . . a/Shop#total(+2)."
+	sItems    = "lang . . . a/Shop#items."
+	sBase     = "lang . . . a/Base#"
+	sRun      = "lang . . . a/Base#run()."
+	sCart     = "lang . . . a/Cart#"
+	sCheckout = "lang . . . a/Cart#checkout()."
+	sJob      = "lang . . . a/Job#"
+	sGo       = "lang . . . a/Job#go()."
+)
+
+func frag(p string, tier graph.Tier, kind string) *graph.Fragment {
+	return &graph.Fragment{Unit: p, Tier: tier, Extractor: "t", Version: "1",
+		Files: []graph.File{{Path: p, Digest: "sha256:" + strings.ReplaceAll(p, "/", "_"), Kind: kind}}}
+}
+
+func fixture(exactAll bool) []*graph.Fragment {
+	syn := graph.Syntactic
+	if exactAll {
+		syn = graph.Exact
+	}
+	shop := frag("a/Shop.x", graph.Exact, "code")
+	shop.Decls = []graph.Decl{
+		{Symbol: sShop, Kind: graph.KindType, Subkind: "class", Name: "Shop", Visibility: "public", Span: graph.SpanOn(1, 7, 11),
+			Extent: graph.Span{Start: graph.Pos{Line: 1, Col: 1}, End: graph.Pos{Line: 12, Col: 2}}, Signature: "public class Shop extends Base"},
+		{Symbol: sTotal1, Kind: graph.KindMethod, Name: "total", Parent: sShop, Span: graph.SpanOn(3, 7, 12), Signature: "int total()"},
+		{Symbol: sTotal2, Kind: graph.KindMethod, Name: "total", Parent: sShop, Span: graph.SpanOn(6, 7, 12), Signature: "int total(int)"},
+		{Symbol: sItems, Kind: graph.KindField, Name: "items", Parent: sShop, Span: graph.SpanOn(9, 7, 12)},
+	}
+	shop.Refs = []graph.Ref{{From: sShop, To: sBase, Rel: graph.RelInherits, Span: graph.SpanOn(1, 20, 24)}}
+	base := frag("a/Base.x", graph.Exact, "code")
+	base.Decls = []graph.Decl{
+		{Symbol: sBase, Kind: graph.KindType, Name: "Base", Span: graph.SpanOn(1, 7, 11)},
+		{Symbol: sRun, Kind: graph.KindMethod, Name: "run", Parent: sBase, Span: graph.SpanOn(2, 7, 10)},
+	}
+	cart := frag("a/Cart.x", syn, "code")
+	cart.Decls = []graph.Decl{
+		{Symbol: sCart, Kind: graph.KindType, Name: "Cart", Span: graph.SpanOn(1, 7, 11)},
+		{Symbol: sCheckout, Kind: graph.KindMethod, Name: "checkout", Parent: sCart, Span: graph.SpanOn(2, 7, 15)},
+		{Symbol: "local 0", Kind: graph.KindVariable, Name: "n", Parent: sCheckout, Span: graph.SpanOn(3, 5, 6)},
+	}
+	cart.Mentions = []graph.Mention{
+		{From: sCheckout, Kind: graph.MentionMember, Text: "a.Shop#total", Disambiguator: "+1", Span: graph.SpanOn(4, 10, 15)},
+		{From: sCheckout, Kind: graph.MentionMember, Text: "a.Shop#total", Disambiguator: "+1", Span: graph.SpanOn(5, 10, 15)},
+		{From: sCheckout, Kind: graph.MentionMember, Text: "a.Shop#run", Span: graph.SpanOn(6, 10, 13)},
+		{From: sCheckout, Kind: graph.MentionAnchor, AnchorKind: graph.AnchorEnv, Text: "TOKEN", Span: graph.SpanOn(7, 3, 8)},
+	}
+	job := frag("a/Job.x", syn, "code")
+	job.Decls = []graph.Decl{
+		{Symbol: sJob, Kind: graph.KindType, Name: "Job", Span: graph.SpanOn(1, 7, 10)},
+		{Symbol: sGo, Kind: graph.KindMethod, Name: "go", Parent: sJob, Span: graph.SpanOn(2, 7, 9)},
+	}
+	job.Mentions = []graph.Mention{{From: sGo, Kind: graph.MentionMember, Text: "a.Cart#checkout", Span: graph.SpanOn(3, 5, 13)}}
+	readme := frag("README.md", graph.Syntactic, "document")
+	readme.Mentions = []graph.Mention{{Kind: graph.MentionName, Text: "Shop", Unique: true, Span: graph.SpanOn(3, 1, 5)}}
+	env := frag("app.env", graph.Syntactic, "env")
+	env.Anchors = []graph.AnchorFact{{Kind: graph.AnchorEnv, Name: "TOKEN", Rel: graph.RelDefines, Grade: graph.Declared, Span: graph.LineSpan(1)}}
+	return []*graph.Fragment{shop, base, cart, job, readme, env}
+}
+
+func build(t *testing.T, frags ...*graph.Fragment) *graph.Graph {
+	t.Helper()
+	l := graph.NewLinker("q")
+	for _, f := range frags {
+		if err := l.Put(f); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return l.Graph()
+}
+
+func check(t *testing.T, what, got, want string) {
+	t.Helper()
+	if got != want {
+		t.Errorf("%s:\n%s\nwant:\n%s", what, got, want)
+	}
+}
+
+func TestUsages(t *testing.T) {
+	g := build(t, fixture(false)...)
+	r := Usages(g, "Shop.total")
+	if len(r.Targets) != 2 || r.Complete || r.Tally[graph.Declared] != 2 {
+		t.Fatalf("targets %v complete %v tally %v", r.Targets, r.Complete, r.Tally)
+	}
+	check(t, "usages of an overloaded method", r.Text(0), `Usages of Shop.total() (2 overloads): 2 sites in 1 file (all verified); 1 holder: 1 in main sources, 0 in tests.
+Not complete: 2 of 4 files have only syntactic facts (no type checker read them), so a use there may be missed or matched by name: a/Cart.x, a/Job.x; interface calls need type-checked facts.
+  Cart.checkout()  a/Cart.x:4,5`)
+	check(t, "usages of a type", Usages(g, sShop).Text(0), `Usages of Shop: 1 site in 1 file (0 verified, 1 unverified: matched by name only).
+Not complete: 2 of 4 files have only syntactic facts (no type checker read them), so a use there may be missed or matched by name: a/Cart.x, a/Job.x; lines marked (inferred) or (ambiguous) were matched by name.
+inferred:
+  README.md  README.md:3 (inferred)`)
+	check(t, "unused", Usages(g, "Shop#items").Text(0), `Usages of Shop.items: 0 sites in 0 files.
+Not complete: 2 of 4 files have only syntactic facts (no type checker read them), so a use there may be missed or matched by name: a/Cart.x, a/Job.x.
+Nothing uses it.`)
+	check(t, "unknown", Usages(g, "Shop.totl").Text(0), `No node matching 'Shop.totl' found.
+Closest names:
+  Shop.total(+1)  a/Shop.x:3
+  Shop.total(+2)  a/Shop.x:6`)
+	check(t, "anchor", Usages(g, "env:TOKEN").Text(0), `env:TOKEN: 1 definition, 1 use (0 declared, 1 inferred).
+Not complete: anchors match by literal name; scripts and computed names are not searched; 1 of 1 files have only syntactic facts (no type checker read them), so a use there may be missed or matched by name: a/Cart.x; lines marked (inferred) or (ambiguous) were matched by name.
+defined:
+  app.env  app.env:1
+used:
+  Cart.checkout()  a/Cart.x:7 (inferred)
+An inferred use was matched by text and nothing checked it; declared ones are read from annotations and definition files.`)
+}
+
+// Complete needs grounded edges AND an exact tier for every code file AND
+// no partial file: grades alone are not enough.
+func TestUsagesCompleteness(t *testing.T) {
+	g := build(t, fixture(true)...)
+	r := Usages(g, "Shop.total")
+	if !r.Complete || !strings.Contains(r.Text(0), "\nComplete: a type checker read every file") {
+		t.Errorf("all exact: %v\n%s", r.Complete, r.Text(0))
+	}
+	if Usages(g, sShop).Complete {
+		t.Error("an inferred prose use counted as complete")
+	}
+	frags := fixture(true)
+	frags[2].Tier = graph.Syntactic // the grades stay declared: a member mention resolves declared in the syntactic tier
+	r = Usages(build(t, frags...), "Shop.total")
+	if r.Tally.Grounded() != true || r.Complete {
+		t.Errorf("grounded grades over a syntactic file must not be complete: %v %v", r.Tally, r.Complete)
+	}
+	frags = fixture(true)
+	frags[1].Files[0].Partial = true
+	frags[1].Tier = graph.Syntactic
+	r = Usages(build(t, frags...), "Shop.total")
+	if r.Complete || !strings.Contains(r.Text(0), "1 file was not read whole") {
+		t.Errorf("a partial file: %v\n%s", r.Complete, r.Text(0))
+	}
+}
+
+func TestFind(t *testing.T) {
+	g := build(t, fixture(false)...)
+	check(t, "glob over types", Find(g, "*", graph.KindType).Text(0), `4 matches
+Not complete: 2 of 4 files have only syntactic facts (no type checker read them), so a use there may be missed or matched by name: a/Cart.x, a/Job.x.
+type  Base  a/Base.x:1
+type  Cart  a/Cart.x:1
+type  Job  a/Job.x:1
+class public  Shop  a/Shop.x:1-12`)
+	check(t, "exact name, with anchors", Find(g, "token").Text(0), `1 match
+Not complete: 2 of 4 files have only syntactic facts (no type checker read them), so a use there may be missed or matched by name: a/Cart.x, a/Job.x.
+env  env:TOKEN  1 definition, 1 use  app.env:1`)
+	if r := Find(g, "n"); len(r.Decls) != 0 {
+		t.Errorf("a local matched: %v", r.Decls)
+	}
+	if r := Find(g, "TOT?L"); len(r.Decls) != 2 {
+		t.Errorf("'?' and case: %v", r.Decls)
+	}
+	check(t, "none", Find(g, "zzz").Text(0), "0 matches\n"+`Not complete: 2 of 4 files have only syntactic facts (no type checker read them), so a use there may be missed or matched by name: a/Cart.x, a/Job.x.`)
+}
+
+func TestFileOutline(t *testing.T) {
+	g := build(t, fixture(false)...)
+	check(t, "outline", FileOutline(g, "a/Shop.x").Text(0), `a/Shop.x  (4 declarations)
+Complete: a type checker read every file that could hold one, and every edge counted is bound or declared.
+1| public class Shop extends Base  a/Shop.x:1-12
+3|   int total()
+6|   int total(int)
+9|   field items`)
+	check(t, "syntactic file, local left out", FileOutline(g, "a/Cart.x").Text(0), `a/Cart.x  (2 declarations)
+Not complete: 1 of 1 files have only syntactic facts (no type checker read them), so a use there may be missed or matched by name: a/Cart.x.
+1| type Cart  a/Cart.x:1
+2|   method checkout`)
+	check(t, "missing", FileOutline(g, "nope.x").Text(0), "No file nope.x in the graph.")
+	check(t, "no decls", FileOutline(g, "app.env").Text(0), "app.env has no declarations.")
+}
+
+func TestFileAnchors(t *testing.T) {
+	g := build(t, fixture(false)...)
+	check(t, "definitions", FileAnchors(g, "app.env").Text(0), `app.env: 1 anchor, each with the other places that name it:
+  L1 env:TOKEN (defined here): a/Cart.x:7 (inferred)`)
+	check(t, "uses", FileAnchors(g, "a/Cart.x").Text(0), `a/Cart.x: 1 anchor, each with the other places that name it:
+  L7 env:TOKEN: app.env:1`)
+	check(t, "none", FileAnchors(g, "a/Shop.x").Text(0), "No anchor in a/Shop.x: no route, SQL table or column, config key or environment variable is named there.")
+}
+
+func TestImpact(t *testing.T) {
+	g := build(t, fixture(false)...)
+	r := Impact(g, 0, "Shop.total")
+	check(t, "impact", r.Text(0), `Everything that reaches Shop.total(+1): 2 dependents in 2 files, as far as the facts reach: the chain ends after 2 hops.
+Not complete: 2 of 4 files have only syntactic facts (no type checker read them), so a use there may be missed or matched by name: a/Cart.x, a/Job.x; interface calls need type-checked facts.
+  hop 1 (uses it directly):
+  Cart.checkout()  a/Cart.x:2
+  hop 2:
+  Job.go()  a/Job.x:2  -> Cart.checkout()`)
+	check(t, "impact of a file", Impact(g, 0, "a/Base.x").Text(0), `Everything that reaches a/Base.x: 4 dependents in 4 files, as far as the facts reach: the chain ends after 2 hops.
+Not complete: 2 of 4 files have only syntactic facts (no type checker read them), so a use there may be missed or matched by name: a/Cart.x, a/Job.x; interface calls need type-checked facts; lines marked (inferred) or (ambiguous) were matched by name.
+  hop 1 (uses it directly):
+  Shop  a/Shop.x:1
+  Cart.checkout()  a/Cart.x:2
+  hop 2:
+  Job.go()  a/Job.x:2  -> Cart.checkout()
+  README.md  README.md  -> Shop (inferred)`)
+	cut := Impact(g, 1, "a/Shop.x")
+	if !cut.Cut || cut.Complete {
+		t.Errorf("a walk stopped by max hops is cut and not complete: %+v", cut)
+	}
+	if !strings.Contains(cut.Text(0), "stopped at 1 hops") {
+		t.Error(cut.Text(0))
+	}
+	var sawReadme bool
+	for _, d := range Impact(g, 0, "Shop").Dependents {
+		if d.Node.File == "README.md" && d.Grade == graph.Inferred {
+			sawReadme = true
+		}
+	}
+	if !sawReadme {
+		t.Error("the prose use of Shop is an inferred dependent")
+	}
+}
+
+func TestBudget(t *testing.T) {
+	g := build(t, fixture(false)...)
+	out := Find(g, "*", graph.KindMethod, graph.KindType, graph.KindField).Text(30)
+	if !strings.HasPrefix(out, "[!] TRUNCATED: showing") || !strings.Contains(out, "Narrow with a longer name or a kind.") {
+		t.Errorf("a cut answer must say so:\n%s", out)
+	}
+}
+
+// Answers over an overlaid graph (a base with changed files laid over it)
+// are the answers over the same graph built from scratch.
+func TestAnswersOnOverlay(t *testing.T) {
+	l := graph.NewLinker("q")
+	for _, f := range fixture(false) {
+		if err := l.Put(f); err != nil {
+			t.Fatal(err)
+		}
+	}
+	l.Graph()
+	edited := fixture(false)[2]
+	edited.Mentions = edited.Mentions[1:] // one total call fewer
+	edited.Decls = append(edited.Decls, graph.Decl{Symbol: sCart + "total().", Kind: graph.KindMethod, Name: "total", Parent: sCart, Span: graph.SpanOn(9, 7, 12)})
+	if err := l.Put(edited); err != nil {
+		t.Fatal(err)
+	}
+	over := l.Graph()
+	if ok, _ := over.Overlaid(); !ok {
+		t.Fatal("expected an overlaid graph")
+	}
+	scratch := l.Compact()
+	for _, q := range []func(g *graph.Graph) string{
+		func(g *graph.Graph) string { return Usages(g, "Shop.total").Text(0) },
+		func(g *graph.Graph) string { return Usages(g, "total").Text(0) },
+		func(g *graph.Graph) string { return Find(g, "t*").Text(0) },
+		func(g *graph.Graph) string { return FileOutline(g, "a/Cart.x").Text(0) },
+		func(g *graph.Graph) string { return FileAnchors(g, "app.env").Text(0) },
+		func(g *graph.Graph) string { return Impact(g, 0, "a/Shop.x").Text(0) },
+	} {
+		if a, b := q(over), q(scratch); a != b {
+			t.Errorf("overlay answer:\n%s\nscratch:\n%s", a, b)
+		}
+	}
+}
+
+// Another language's file (its declarations of another scheme) cannot hold a use, so its
+// syntactic tier does not stand in the way of a complete answer; a same-scheme syntactic file, and
+// a file that names no symbol at all, still do.
+func TestUsagesCoverageBySchemes(t *testing.T) {
+	other := frag("web/app.js", graph.Syntactic, "code")
+	other.Decls = []graph.Decl{{Symbol: "js npm web 1 app/main().", Kind: graph.KindFunction, Name: "main", Span: graph.SpanOn(1, 10, 14)}}
+	r := Usages(build(t, append(fixture(true), other)...), "Shop.total")
+	if !r.Complete || r.Coverage.Files != 4 {
+		t.Errorf("another scheme's syntactic file: complete %v, coverage %+v\n%s", r.Complete, r.Coverage, r.Text(0))
+	}
+	bare := frag("web/empty.js", graph.Syntactic, "code")
+	r = Usages(build(t, append(fixture(true), bare)...), "Shop.total")
+	if r.Complete || r.Coverage.Syntactic != 1 {
+		t.Errorf("a file naming nothing counts: complete %v, coverage %+v", r.Complete, r.Coverage)
+	}
+}
+
+// A parameter list in the question picks overloads by the types an exact tier disambiguates them
+// with, written in full or by their last names; "Type.Type(…)" names constructors; a list no
+// overload has finds none and offers the overloads there are.
+func TestResolveBySignature(t *testing.T) {
+	const (
+		sArea   = "java . . . a/Area#"
+		sOf1    = "java . . . a/Area#of(Shape)."
+		sOf2    = "java . . . a/Area#of(`Shape,Shape`)."
+		sOfList = "java . . . a/Area#of(List)."
+		sCtor   = "java . . . a/Area#`<init>`(`int,java.util.Map.Entry`)."
+	)
+	f := frag("a/Area.java", graph.Exact, "code")
+	f.Decls = []graph.Decl{
+		{Symbol: sArea, Kind: graph.KindType, Name: "Area", Span: graph.SpanOn(1, 7, 11)},
+		{Symbol: sOf1, Kind: graph.KindMethod, Name: "of", Parent: sArea, Span: graph.SpanOn(2, 7, 9)},
+		{Symbol: sOf2, Kind: graph.KindMethod, Name: "of", Parent: sArea, Span: graph.SpanOn(3, 7, 9)},
+		{Symbol: sOfList, Kind: graph.KindMethod, Name: "of", Parent: sArea, Span: graph.SpanOn(4, 7, 9)},
+		{Symbol: sCtor, Kind: graph.KindConstructor, Name: "Area", Parent: sArea, Span: graph.SpanOn(5, 7, 11)},
+	}
+	g := build(t, f)
+	for _, c := range []struct {
+		q    string
+		want []string
+	}{
+		{"Area.of", []string{sOfList, sOf1, sOf2}},
+		{"Area.of()", []string{sOfList, sOf1, sOf2}},
+		{"Area.of(Shape)", []string{sOf1}},
+		{"Area#of(Shape, Shape)", []string{sOf2}},
+		{"a.Area.of(java.util.List)", []string{sOfList}},
+		{"Area.Area(int, Map.Entry)", []string{sCtor}},
+		{"Area.Area(int,java.util.Map.Entry)", []string{sCtor}},
+		{"Area.of(int)", nil},
+	} {
+		nodes, closest := Resolve(g, c.q)
+		var got []string
+		for _, n := range nodes {
+			got = append(got, n.ID)
+		}
+		if strings.Join(got, "|") != strings.Join(c.want, "|") {
+			t.Errorf("Resolve(%q) = %q, want %q", c.q, got, c.want)
+		}
+		if c.want == nil && len(closest) != 3 {
+			t.Errorf("Resolve(%q): closest %d names, want the 3 overloads", c.q, len(closest))
+		}
+	}
+}
+
+// "@Tag" asks for the uses of an annotation type as an annotation (not its import); Annotated
+// finds the declarations carrying it; a library symbol (no workspace declaration) is found by
+// its qualified name and its answer names the artifact.
+func TestAnnotationsAndLibraries(t *testing.T) {
+	const (
+		sTag = "java . . . a/Tag#"
+		sC   = "java . . . a/C#"
+		sLib = "java maven org.x:lib 1.2 org/x/Lib#"
+		sGet = "java maven org.x:lib 1.2 org/x/Lib#get()."
+	)
+	tag := frag("a/Tag.java", graph.Exact, "code")
+	tag.Decls = []graph.Decl{{Symbol: sTag, Kind: graph.KindInterface, Subkind: "annotation", Name: "Tag", Span: graph.SpanOn(1, 12, 15)}}
+	c := frag("a/C.java", graph.Exact, "code")
+	c.Decls = []graph.Decl{{Symbol: sC, Kind: graph.KindType, Subkind: "class", Name: "C", Span: graph.SpanOn(4, 7, 8)}}
+	c.Refs = []graph.Ref{
+		{To: sTag, Rel: graph.RelImport, Span: graph.SpanOn(2, 8, 11)},
+		{From: sC, To: sTag, Rel: graph.RelReference, Context: ContextAnnotation, Span: graph.SpanOn(3, 2, 5)},
+		{From: sC, To: sLib, Rel: graph.RelTypeRef, Span: graph.SpanOn(5, 3, 6)},
+		{From: sC, To: sGet, Rel: graph.RelCall, Span: graph.SpanOn(6, 3, 6)},
+	}
+	g := build(t, tag, c)
+	if r := Usages(g, "Tag"); len(r.Sites) != 2 {
+		t.Errorf("usages of Tag: %d sites, want the import and the annotation", len(r.Sites))
+	}
+	r := Usages(g, "@Tag")
+	if len(r.Sites) != 1 || r.Sites[0].From != sC {
+		t.Errorf("usages of @Tag: %+v, want C's annotation only", r.Sites)
+	}
+	if !Annotated(g, sC, map[string]bool{sTag: true}) || Annotated(g, sTag, map[string]bool{sTag: true}) {
+		t.Error("Annotated: C carries @Tag, Tag does not")
+	}
+	r = Usages(g, "org.x.Lib.get")
+	if len(r.Targets) != 1 || r.Targets[0].ID != sGet || len(r.Sites) != 1 {
+		t.Fatalf("usages of a library method: targets %v sites %d", r.Targets, len(r.Sites))
+	}
+	if txt := r.Text(0); !strings.Contains(txt, "(maven org.x:lib 1.2)") {
+		t.Errorf("the answer does not name the artifact:\n%s", txt)
+	}
+}
+
+// An implementation of an interface method is not one of its uses: usages lists the calls, and
+// a use of the implementation lists the interface's calls through it.
+func TestImplementationIsNotAUse(t *testing.T) {
+	const (
+		sI   = "java . . . a/I#"
+		sIM  = "java . . . a/I#m()."
+		sC   = "java . . . a/C#"
+		sCM  = "java . . . a/C#m()."
+		sU   = "java . . . a/U#"
+		sUGo = "java . . . a/U#go()."
+	)
+	f := frag("a/All.java", graph.Exact, "code")
+	f.Decls = []graph.Decl{
+		{Symbol: sI, Kind: graph.KindInterface, Name: "I", Span: graph.SpanOn(1, 1, 2)},
+		{Symbol: sIM, Kind: graph.KindMethod, Name: "m", Parent: sI, Span: graph.SpanOn(2, 1, 2)},
+		{Symbol: sC, Kind: graph.KindType, Name: "C", Span: graph.SpanOn(3, 1, 2)},
+		{Symbol: sCM, Kind: graph.KindMethod, Name: "m", Parent: sC, Span: graph.SpanOn(4, 1, 2)},
+		{Symbol: sU, Kind: graph.KindType, Name: "U", Span: graph.SpanOn(5, 1, 2)},
+		{Symbol: sUGo, Kind: graph.KindMethod, Name: "go", Parent: sU, Span: graph.SpanOn(6, 1, 3)},
+	}
+	f.Refs = []graph.Ref{
+		{From: sCM, To: sIM, Rel: graph.RelOverrides, Span: graph.SpanOn(4, 1, 2)},
+		{From: sUGo, To: sIM, Rel: graph.RelCall, Span: graph.SpanOn(7, 5, 6)},
+	}
+	g := build(t, f)
+	if r := Usages(g, "I.m"); len(r.Sites) != 1 || r.Sites[0].From != sUGo {
+		t.Errorf("usages of I.m: %+v, want only U.go's call", r.Sites)
+	}
+	if r := Usages(g, "C.m"); len(r.Rows) != 1 || !r.Rows[0].Through || r.Rows[0].Holder.ID != sUGo {
+		t.Errorf("usages of C.m: %+v, want U.go's call through I.m", r.Rows)
+	}
+}
+
+// A declaration is annotated by what stands on it, before its name: not by a use of the
+// annotation type inside its body (getAnnotation(Guard.class), Guard g = …), nor by an annotation
+// on one of its parameters or locals. These were the 6 extra answers of find annotated=Guard on
+// jk's tree (GuardExtension's five methods, exact; GuardApiTest's, syntactic).
+func TestAnnotatedOnlyOnTheDeclaration(t *testing.T) {
+	const (
+		sTag  = "java . . . a/Tag#"
+		sOn   = "java . . . a/C#on()."
+		sBody = "java . . . a/C#body()."
+		sPar  = "java . . . a/C#param(int)."
+		sSyn  = "java . . . a/T#syn()."
+		sSynB = "java . . . a/T#synBody()."
+	)
+	tag := frag("a/Tag.java", graph.Exact, "code")
+	tag.Decls = []graph.Decl{{Symbol: sTag, Kind: graph.KindInterface, Subkind: "annotation", Name: "Tag", Span: graph.SpanOn(1, 12, 15)}}
+	c := frag("a/C.java", graph.Exact, "code")
+	c.Decls = []graph.Decl{
+		{Symbol: sOn, Kind: graph.KindMethod, Name: "on", Span: graph.SpanOn(3, 8, 10)},
+		{Symbol: sBody, Kind: graph.KindMethod, Name: "body", Span: graph.SpanOn(5, 8, 12)},
+		{Symbol: sPar, Kind: graph.KindMethod, Name: "param", Span: graph.SpanOn(8, 8, 13)},
+	}
+	c.Refs = []graph.Ref{
+		{From: sOn, To: sTag, Rel: graph.RelReference, Context: ContextAnnotation, Span: graph.SpanOn(2, 2, 5)},
+		// Tag t = m.getAnnotation(Tag.class): type uses, no annotation context.
+		{From: sBody, To: sTag, Rel: graph.RelTypeRef, Span: graph.SpanOn(6, 3, 6)},
+		{From: sBody, To: sTag, Rel: graph.RelTypeRef, Span: graph.SpanOn(6, 30, 33)},
+		// void param(@Tag int x): an annotation on the parameter, after the method's name.
+		{From: sPar, To: sTag, Rel: graph.RelReference, Context: ContextAnnotation, Span: graph.SpanOn(8, 15, 18)},
+	}
+	// A syntactic file whose extractor marks annotations: one on syn, a type use in synBody.
+	tf := frag("a/T.java", graph.Syntactic, "code")
+	tf.Decls = []graph.Decl{
+		{Symbol: sSyn, Kind: graph.KindMethod, Name: "syn", Span: graph.SpanOn(3, 8, 11)},
+		{Symbol: sSynB, Kind: graph.KindMethod, Name: "synBody", Span: graph.SpanOn(5, 8, 15)},
+	}
+	tf.Refs = []graph.Ref{
+		{From: sSyn, To: sTag, Rel: graph.RelTypeRef, Context: ContextAnnotation, Span: graph.SpanOn(2, 2, 5)},
+		{From: sSynB, To: sTag, Rel: graph.RelTypeRef, Span: graph.SpanOn(6, 20, 23)},
+	}
+	g := build(t, tag, c, tf)
+	set := map[string]bool{sTag: true}
+	for id, want := range map[string]bool{sOn: true, sBody: false, sPar: false, sSyn: true, sSynB: false} {
+		if got := Annotated(g, id, set); got != want {
+			t.Errorf("Annotated(%s) = %v, want %v", id, got, want)
+		}
+	}
+	// Found from the annotation's incoming edges, the same declarations as a scan of every node.
+	keep := func(ds []graph.Node) []string {
+		var out []string
+		for _, d := range ds {
+			if Annotated(g, d.ID, set) {
+				out = append(out, d.ID)
+			}
+		}
+		return out
+	}
+	scan := keep(Find(g, "*").Decls)
+	among := keep(FindAmong(g, "*", Referrers(g, set, graph.RelReference, graph.RelRead, graph.RelTypeRef)).Decls)
+	if strings.Join(scan, ",") != strings.Join(among, ",") || len(scan) != 2 {
+		t.Errorf("annotated: from the edges %v, by a scan %v", among, scan)
+	}
+}
+
+// Referrers finds a supertype's subtypes from its incoming edges, by id and by name.
+func TestReferrersBySupertype(t *testing.T) {
+	g := build(t, fixture(true)...)
+	for _, set := range []map[string]bool{{sBase: true}, {"name:base": true}} {
+		r := FindAmong(g, "*", Referrers(g, set, graph.RelInherits))
+		if len(r.Decls) != 1 || r.Decls[0].ID != sShop {
+			t.Errorf("%v: %v, want [%s]", set, r.Decls, sShop)
+		}
+		if r := FindAmong(g, "C*", Referrers(g, set, graph.RelInherits)); len(r.Decls) != 0 {
+			t.Errorf("%v named C*: %v, want none", set, r.Decls)
+		}
+	}
+	if r := FindAmong(g, "*", nil); len(r.Decls) != 0 {
+		t.Errorf("no candidates: %v", r.Decls)
+	}
+}
+
+// A method's transitive usages follow calls only, as the old engine's did: what calls it, what
+// calls those, and so on. A method that only names it (a method reference read as a value, a
+// type use of its owner) is a dependent for impact, not a caller. Holders are split into main
+// and test sources by path.
+func TestCallersFollowCallsOnly(t *testing.T) {
+	const (
+		sT  = "lang . . . a/T#"
+		sM  = "lang . . . a/T#m()."
+		sA  = "lang . . . a/A#a()."
+		sB  = "lang . . . a/B#b()."
+		sC  = "lang . . . a/C#c()."
+		sTT = "lang . . . a/TTest#t()."
+	)
+	mk := func(p string, decls []graph.Decl, refs ...graph.Ref) *graph.Fragment {
+		f := frag(p, graph.Exact, "code")
+		f.Decls, f.Refs = decls, refs
+		return f
+	}
+	g := build(t,
+		mk("a/T.x", []graph.Decl{{Symbol: sT, Kind: graph.KindType, Name: "T", Span: graph.SpanOn(1, 7, 8)},
+			{Symbol: sM, Kind: graph.KindMethod, Name: "m", Parent: sT, Span: graph.SpanOn(2, 7, 8)}}),
+		mk("a/A.x", []graph.Decl{{Symbol: sA, Kind: graph.KindMethod, Name: "a", Span: graph.SpanOn(2, 7, 8)}},
+			graph.Ref{From: sA, To: sM, Rel: graph.RelCall, Span: graph.SpanOn(3, 5, 6)}),
+		mk("a/B.x", []graph.Decl{{Symbol: sB, Kind: graph.KindMethod, Name: "b", Span: graph.SpanOn(2, 7, 8)}},
+			graph.Ref{From: sB, To: sM, Rel: graph.RelRead, Span: graph.SpanOn(3, 5, 6)},
+			graph.Ref{From: sB, To: sT, Rel: graph.RelTypeRef, Span: graph.SpanOn(4, 5, 6)}),
+		mk("a/C.x", []graph.Decl{{Symbol: sC, Kind: graph.KindMethod, Name: "c", Span: graph.SpanOn(2, 7, 8)}},
+			graph.Ref{From: sC, To: sA, Rel: graph.RelCall, Span: graph.SpanOn(3, 5, 6)},
+			graph.Ref{From: sC, To: sB, Rel: graph.RelCall, Span: graph.SpanOn(4, 5, 6)}),
+		mk("src/test/a/TTest.x", []graph.Decl{{Symbol: sTT, Kind: graph.KindMethod, Name: "t", Span: graph.SpanOn(2, 7, 8)}},
+			graph.Ref{From: sTT, To: sC, Rel: graph.RelCall, Span: graph.SpanOn(3, 5, 6)}),
+	)
+	check(t, "callers", Callers(g, 0, "T.m").Text(0), `Every caller that reaches T.m(): 3 in 3 files (2 in main sources, 1 in tests), every one: the chain ends after 3 hops.
+Complete: a type checker read every file that could call it, and every edge counted is bound or declared.
+  hop 1 (calls it directly):
+  A.a()  a/A.x:2
+  hop 2:
+  C.c()  a/C.x:2  -> A.a()
+  hop 3:
+  TTest.t()  src/test/a/TTest.x:2  -> C.c()`)
+	if n := len(Impact(g, 0, "T.m").Dependents); n != 4 {
+		t.Errorf("impact follows every use: %d dependents, want a, b, c and t", n)
+	}
+}
+
+// A name matched to several overloads is one site, not one per overload: a syntactic file's
+// Shop.total(…) links ambiguous to both. The holders split by path into main and tests.
+func TestUsagesCountsPlacesAndHolders(t *testing.T) {
+	frags := fixture(false)
+	tf := frag("src/test/a/ShopTest.x", graph.Syntactic, "code")
+	const sT = "lang . . . a/ShopTest#t()."
+	tf.Decls = []graph.Decl{{Symbol: sT, Kind: graph.KindMethod, Name: "t", Span: graph.SpanOn(2, 7, 8)}}
+	tf.Mentions = []graph.Mention{{From: sT, Kind: graph.MentionMember, Text: "a.Shop#total", Span: graph.SpanOn(3, 10, 15)}}
+	g := build(t, append(frags, tf)...)
+	r := Usages(g, "Shop.total")
+	if len(r.Sites) != 4 {
+		t.Fatalf("%d edges, want the two calls in Cart and the test's one call linked to both overloads", len(r.Sites))
+	}
+	if head, _, _ := strings.Cut(r.Text(0), "\n"); head != "Usages of Shop.total() (2 overloads): 3 sites in 2 files (2 verified, 1 unverified: matched by name only); 2 holders: 1 in main sources, 1 in tests." {
+		t.Errorf("head: %s", head)
+	}
+	// The test's member mention matched two overloads by name: unverified.
+	if r.Verified != 2 || r.Unverified != 1 {
+		t.Errorf("verified %d, unverified %d; want 2 and 1", r.Verified, r.Unverified)
+	}
+}
+
+// A Go package is named by its import path's last segments: calc.Add is
+// example.com/tiny/calc.Add, as Go code spells the call.
+func TestResolveByPackageSegment(t *testing.T) {
+	const sAdd = "go gomod example.com/tiny v0 `example.com/tiny/calc`/Add()."
+	f := frag("calc/calc.go", graph.Exact, "code")
+	f.Decls = []graph.Decl{{Symbol: sAdd, Kind: graph.KindFunction, Name: "Add", Span: graph.SpanOn(5, 6, 9)}}
+	g := build(t, f)
+	for _, q := range []string{"calc.Add", "tiny/calc.Add", "example.com/tiny/calc.Add", "Add"} {
+		if nodes, _ := Resolve(g, q); len(nodes) != 1 || nodes[0].ID != sAdd {
+			t.Errorf("Resolve(%q) = %v", q, nodes)
+		}
+	}
+	if nodes, _ := Resolve(g, "alc.Add"); len(nodes) != 0 {
+		t.Errorf("a partial segment matched: %v", nodes)
+	}
+}

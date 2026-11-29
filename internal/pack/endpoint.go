@@ -1,0 +1,298 @@
+package pack
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"strings"
+	"sync"
+	"time"
+
+	"jumpkick.build/jk/internal/proc"
+	"jumpkick.build/jk/internal/rpc"
+)
+
+// peerSpec is a pack host or worker to start: a process (argv) or an in-process Serve.
+type peerSpec struct {
+	label   string
+	serve   Serve
+	argv    []string
+	env     []string
+	dir     string
+	memory  int64
+	onStart func(pid int)
+	onLine  func(line string) // stderr lines, besides the tail
+	tap     Tap
+	// register adds the methods jkd serves this peer (fetch/get, fetch/put) to its mux.
+	register func(*rpc.Mux)
+}
+
+// endpoint is a started peer with its JSON-RPC connection. Process and in-process peers look the
+// same from here on.
+type endpoint struct {
+	label string
+	conn  *rpc.Conn
+	pid   int
+	p     *proc.Process
+	stop  func()
+	done  chan struct{} // closed once the peer is gone and how it ended is known
+
+	mu     sync.Mutex
+	ended  string // how it ended, once done
+	tail   []string
+	closed bool // we closed it on purpose
+}
+
+const tailLines = 20
+
+func (e *endpoint) addLine(line string) {
+	e.mu.Lock()
+	e.tail = append(e.tail, line)
+	if len(e.tail) > tailLines {
+		e.tail = e.tail[len(e.tail)-tailLines:]
+	}
+	e.mu.Unlock()
+}
+
+// startEndpoint starts spec and serves handler on its connection.
+func startEndpoint(spec peerSpec, handler rpc.Handler, logf func(string, ...any)) (*endpoint, error) {
+	e := &endpoint{label: spec.label, done: make(chan struct{})}
+	opts := rpc.Options{Handler: handler, OnProtocolError: func(line []byte, err error) {
+		logf("%s: not a protocol line (%v): %.200s", spec.label, err, line)
+	}}
+	if spec.serve != nil {
+		a, b := net.Pipe()
+		ctx, cancel := context.WithCancel(context.Background())
+		opts.Closer = a
+		var r io.Reader = a
+		var w io.Writer = a
+		if spec.tap != nil {
+			r = &tapReader{r: a, f: func(l []byte) { spec.tap(spec.label, false, l) }}
+			w = tapWriter{w: a, f: func(l []byte) { spec.tap(spec.label, true, l) }}
+		}
+		e.conn = rpc.NewConn(r, w, opts)
+		e.stop = func() { _ = e.conn.Close(); cancel() }
+		go func() {
+			err := runServe(ctx, spec.serve, b)
+			_ = b.Close()
+			cancel()
+			_ = e.conn.Close()
+			e.finish(describeServe(err))
+		}()
+		return e, nil
+	}
+
+	stdinR, stdinW, err := os.Pipe()
+	if err != nil {
+		return nil, err
+	}
+	outR, outW := io.Pipe()
+	ctx, cancel := context.WithCancel(context.Background())
+	p, err := proc.Start(ctx, proc.Spec{
+		Argv:        spec.argv,
+		Env:         spec.env,
+		Dir:         spec.dir,
+		Label:       spec.label,
+		MemoryBytes: spec.memory,
+		Stdin:       stdinR,
+		Stdout: func(line string) {
+			if spec.tap != nil {
+				spec.tap(spec.label, false, []byte(line))
+			}
+			_, _ = io.WriteString(outW, line+"\n")
+		},
+		Stderr: func(line string) {
+			e.addLine(line)
+			if spec.onLine != nil {
+				spec.onLine(line)
+			}
+		},
+		MaxLine:   rpc.DefaultMaxLine,
+		StopGrace: 2 * time.Second,
+		OnStart:   spec.onStart,
+	})
+	_ = stdinR.Close()
+	if err != nil {
+		cancel()
+		_ = stdinW.Close()
+		return nil, fmt.Errorf("start %s: %w", spec.label, err)
+	}
+	e.p, e.pid = p, p.PID()
+	opts.Closer = closers{stdinW, outR}
+	var w io.Writer = stdinW
+	if spec.tap != nil {
+		w = tapWriter{w: stdinW, f: func(l []byte) { spec.tap(spec.label, true, l) }}
+	}
+	e.conn = rpc.NewConn(outR, w, opts)
+	e.stop = func() {
+		_ = e.conn.Close()
+		p.Stop(2 * time.Second)
+		cancel()
+	}
+	go func() {
+		exit, werr := p.Wait()
+		_ = outW.Close()
+		_ = e.conn.Close()
+		cancel()
+		e.finish(describeExit(exit, werr))
+	}()
+	return e, nil
+}
+
+func runServe(ctx context.Context, serve Serve, rwc io.ReadWriteCloser) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("panic: %v", r)
+		}
+	}()
+	return serve(ctx, rwc)
+}
+
+func (e *endpoint) finish(how string) {
+	e.mu.Lock()
+	e.ended = how
+	e.mu.Unlock()
+	close(e.done)
+}
+
+// alive reports whether the peer still runs and its connection is open.
+func (e *endpoint) alive() bool {
+	select {
+	case <-e.done:
+		return false
+	case <-e.conn.Done():
+		return false
+	default:
+		return true
+	}
+}
+
+func (e *endpoint) wasClosed() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.closed
+}
+
+// close stops the peer at once.
+func (e *endpoint) close() {
+	e.mu.Lock()
+	e.closed = true
+	e.mu.Unlock()
+	e.stop()
+}
+
+// shutdown asks the peer to finish (method, answered), then stops it; at most grace in all.
+func (e *endpoint) shutdown(method string, grace time.Duration) {
+	if e.alive() {
+		ctx, cancel := context.WithTimeout(context.Background(), grace)
+		err := e.conn.Call(ctx, method, nil, nil)
+		e.mu.Lock()
+		e.closed = true
+		e.mu.Unlock()
+		// The answer is the peer's last word: end-of-input on its stdin lets a reader blocked
+		// there return, so it can exit on its own within the grace.
+		_ = e.conn.Close()
+		if err == nil {
+			select {
+			case <-e.done:
+			case <-ctx.Done():
+			}
+		}
+		cancel()
+	}
+	e.close()
+	<-e.done
+}
+
+// gone describes how the peer ended, waiting briefly for the exit to be known, with the last
+// lines it wrote to stderr.
+func (e *endpoint) gone() string {
+	select {
+	case <-e.done:
+	case <-time.After(3 * time.Second):
+		return "stopped answering"
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	s := e.ended
+	if len(e.tail) > 0 {
+		n := len(e.tail)
+		if n > 5 {
+			n = 5
+		}
+		s += "; last stderr: " + strings.Join(e.tail[len(e.tail)-n:], " | ")
+	}
+	return s
+}
+
+func describeExit(x *proc.Exit, err error) string {
+	switch {
+	case err != nil:
+		return "failed: " + err.Error()
+	case x == nil:
+		return "exited"
+	case x.Signal != "":
+		return "was " + x.Signal
+	default:
+		return fmt.Sprintf("exited with code %d", x.Code)
+	}
+}
+
+func describeServe(err error) string {
+	if err == nil || errors.Is(err, io.EOF) || errors.Is(err, net.ErrClosed) || errors.Is(err, io.ErrClosedPipe) ||
+		errors.Is(err, rpc.ErrClosed) || errors.Is(err, context.Canceled) {
+		return "returned"
+	}
+	return "returned an error: " + err.Error()
+}
+
+type closers []io.Closer
+
+func (c closers) Close() error {
+	var errs []error
+	for _, x := range c {
+		errs = append(errs, x.Close())
+	}
+	return errors.Join(errs...)
+}
+
+// Tap sees every line on a pack host's or worker's connection: peer is its label ("pack host
+// acme", "worker acme/compile"), fromJkd says which way the line went. The line has no line end
+// and must not be kept past the call.
+type Tap func(peer string, fromJkd bool, line []byte)
+
+// tapWriter hands each written line to f (rpc writes one whole line per Write).
+type tapWriter struct {
+	w io.Writer
+	f func([]byte)
+}
+
+func (t tapWriter) Write(p []byte) (int, error) {
+	t.f(bytes.TrimRight(p, "\r\n"))
+	return t.w.Write(p)
+}
+
+// tapReader hands each line read through it to f.
+type tapReader struct {
+	r   io.Reader
+	f   func([]byte)
+	buf []byte
+}
+
+func (t *tapReader) Read(p []byte) (int, error) {
+	n, err := t.r.Read(p)
+	t.buf = append(t.buf, p[:n]...)
+	for {
+		i := bytes.IndexByte(t.buf, '\n')
+		if i < 0 {
+			break
+		}
+		t.f(bytes.TrimRight(t.buf[:i], "\r"))
+		t.buf = t.buf[i+1:]
+	}
+	return n, err
+}

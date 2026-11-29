@@ -1,0 +1,64 @@
+package pack
+
+import (
+	"context"
+	"slices"
+
+	"jumpkick.build/jk/protocol"
+)
+
+type packKey struct{}
+type jobEnvKey struct{}
+
+// WithPack marks ctx as serving a request of the named pack (a fetch/get it sent, a package file
+// of an action it planned), so the credential path can ask that pack (creds/lookup).
+func WithPack(ctx context.Context, pack string) context.Context {
+	return context.WithValue(ctx, packKey{}, pack)
+}
+
+// PackOf is the pack WithPack named, or "".
+func PackOf(ctx context.Context) string {
+	s, _ := ctx.Value(packKey{}).(string)
+	return s
+}
+
+// WithJobEnv carries the job's environment (the caller's shell) on ctx: the planning requests a
+// plan sends remember it by their token, so a fetch/get one of them sends can be answered with
+// the job's logins named by variables.
+func WithJobEnv(ctx context.Context, env map[string]string) context.Context {
+	if env == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, jobEnvKey{}, env)
+}
+
+// JobEnvOf is the environment WithJobEnv carried, or nil.
+func JobEnvOf(ctx context.Context) map[string]string {
+	e, _ := ctx.Value(jobEnvKey{}).(map[string]string)
+	return e
+}
+
+// LookupCreds asks pack's host for the login a request to p.URL under p.Realm needs
+// (creds/lookup), when its descriptor lists the method; an empty Scheme is none. The host is
+// started if it is not running.
+func (m *Manager) LookupCreds(ctx context.Context, pack string, p protocol.CredsLookupParams) (protocol.CredsLookupResult, error) {
+	h, err := m.Host(pack)
+	if err != nil {
+		return protocol.CredsLookupResult{}, err
+	}
+	h.mu.Lock()
+	known := h.known
+	h.mu.Unlock()
+	var desc protocol.Descriptor
+	if known != nil {
+		desc = *known
+	} else if desc, err = h.Describe(ctx); err != nil {
+		return protocol.CredsLookupResult{}, err
+	}
+	if !slices.Contains(desc.Methods, "creds/lookup") {
+		return protocol.CredsLookupResult{}, nil
+	}
+	var r protocol.CredsLookupResult
+	err = h.Call(ctx, "creds/lookup", p, &r)
+	return r, err
+}

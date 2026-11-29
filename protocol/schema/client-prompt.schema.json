@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://jumpkick.build/protocol/client-prompt.schema.json",
+  "title": "Client contract: the daemon asks the client",
+  "description": "env/ask (jkd → client, request), sent only to a client whose hello said envAsk, on the connection that submitted the job: a process of the job looked up environment variables the request did not carry. The client answers from its own environment. Values travel in the answer alone and are never logged.",
+  "$defs": {
+    "EnvAskParams": {
+      "type": "object",
+      "properties": {
+        "job": { "$ref": "common.schema.json#/$defs/JobId" },
+        "names": { "type": "array", "items": { "type": "string", "minLength": 1 }, "minItems": 1, "description": "The variables wanted, by name." },
+        "what": { "type": "string", "enum": ["names", "all"], "description": "Instead of names: names asks which variables are set (no values); all asks for every variable with its value." }
+      },
+      "required": ["job"],
+      "oneOf": [{ "required": ["names"] }, { "required": ["what"] }],
+      "additionalProperties": false
+    },
+    "EnvAskResult": {
+      "description": "A variable asked for and not in vars is unset.",
+      "type": "object",
+      "properties": {
+        "vars": { "type": "object", "additionalProperties": { "type": "string" } },
+        "names": { "type": "array", "items": { "type": "string" }, "description": "The answer to what: names." }
+      },
+      "additionalProperties": false
+    }
+  }
+}

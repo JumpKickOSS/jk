@@ -1,0 +1,1787 @@
+package graphsvc
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"maps"
+	"os"
+	"path/filepath"
+	"runtime"
+	"runtime/debug"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"jumpkick.build/jk/internal/cas"
+	"jumpkick.build/jk/internal/graph"
+	"jumpkick.build/jk/internal/graph/extract/envconfig"
+	"jumpkick.build/jk/internal/graph/extract/syntactic"
+	"jumpkick.build/jk/internal/graph/query"
+)
+
+// fileRec is one tracked file in the table.
+type fileRec struct {
+	Path string `json:"path"`
+	Size int64  `json:"size"`
+	// Mod is the file's stat stamp folded to one number (size, modification and change times,
+	// identity; fstamp) when recorded; 0 re-hashes on the next refresh (the file was recorded
+	// within racyWindow of being written).
+	Mod    int64     `json:"mod"`
+	Digest string    `json:"digest"`
+	Syn    []fragRef `json:"syn,omitempty"`
+	Exact  []fragRef `json:"exact,omitempty"`
+	// Partial: a syntactic parse stopped early (a deadline under load, say): its fragment is not
+	// in the key index, and a later refresh parses the file again (partialRetry).
+	Partial bool `json:"partial,omitempty"`
+	// Reported: a build report gave this file exact facts once. Kept when an edit drops them, so
+	// a source only a compile reads (compiledonly.go) counts as changed since its build, which the
+	// fresh-facts step compiles, rather than as never compiled.
+	Reported bool `json:"reported,omitempty"`
+}
+
+// partialRetry is how long a refresh waits before parsing a partially read file again.
+const partialRetry = 30 * time.Second
+
+// fragRef is one fragment of a file: the linker unit and the blob holding it.
+type fragRef struct {
+	Unit string `json:"unit"`
+	// Key is a syntactic fragment's cache key (extractor, version, path, digest).
+	Key string `json:"key,omitempty"`
+	// Pack and Digest: an exact fragment's pack and the content digest it was read from.
+	Pack   string `json:"pack,omitempty"`
+	Digest string `json:"digest,omitempty"`
+	// Blob is the fragment's binary form's digest; "" when the extractor failed on this content.
+	Blob string `json:"blob,omitempty"`
+	// Skipped: the extractor did not read this content, which has exact facts from a build
+	// report that supersede its own (reports.go).
+	Skipped bool `json:"skipped,omitempty"`
+}
+
+// memberRec is a member with an exact tier and its last exact pass.
+type memberRec struct {
+	Dir       string        `json:"dir"`
+	Packs     []string      `json:"packs"`
+	Pending   bool          `json:"pending,omitempty"`
+	ExactAt   time.Time     `json:"exactAt,omitzero"`
+	ExactWall time.Duration `json:"exactWall,omitempty"`
+	// FirstWall is the last pass that was the first of its daemon (the pack's extractor then has
+	// nothing cached, so it reads every package): the estimate for the next first pass.
+	FirstWall time.Duration `json:"firstWall,omitempty"`
+	// LaterWall is the last pass that was not the first of its daemon (the extractor re-checks
+	// only what changed): the estimate for the next such pass; 0 before there was one.
+	LaterWall   time.Duration `json:"laterWall,omitempty"`
+	Err         string        `json:"err,omitempty"`
+	Diagnostics int           `json:"diagnostics,omitempty"`
+	FirstDiag   string        `json:"firstDiag,omitempty"`
+	// Env is, per pack, the identity (envKey) of the environment its exact facts of this member
+	// were read in; a pack absent has none recorded (env.go).
+	Env map[string]string `json:"env,omitempty"`
+}
+
+// table is the persisted state beside a snapshot (table.json).
+type table struct {
+	Root     string `json:"root"`
+	Gen      uint64 `json:"gen"`
+	Snapshot string `json:"snapshot,omitempty"`
+	// Delta, when set, is the overlay of the files changed since Snapshot (graph.WriteDeltaFile):
+	// the graph is the snapshot with it laid over.
+	Delta     string        `json:"delta,omitempty"`
+	IndexedAt time.Time     `json:"indexedAt,omitzero"`
+	IndexWall time.Duration `json:"indexWall,omitempty"`
+	Files     []*fileRec    `json:"files"`
+	Members   []*memberRec  `json:"members,omitempty"`
+	Reports   []*reportRec  `json:"reports,omitempty"`
+}
+
+// bulkRead is the number of files a refresh reads above which it is a bulk read (a first index,
+// a checkout switch): the collector runs at GOGC 50 meanwhile and the freed memory goes back to
+// the operating system after it.
+const bulkRead = 256
+
+var (
+	gcMu    sync.Mutex
+	gcDepth int
+	gcOld   int
+	gcCur   int
+)
+
+// GOGC while a large refresh or an exact pass runs. A bulk read's live memory is mostly the
+// parses in flight, so a smaller heap goal cuts its peak by about a third for a few percent of
+// CPU; 25 there would cut another ~15 % but slows the first answer of a new workspace by ~11 %.
+// An exact pass runs after the answer, so it takes the lower setting: 25 cut its peak on this
+// repository from 600 to 415 MiB with no measurable change in its wall (BENCH.md).
+const (
+	bulkGOGC  = 50
+	exactGOGC = 25
+)
+
+// lowGC sets GOGC to at most percent until the returned func is called; nested and concurrent
+// uses keep the lowest asked for while any runs and restore the setting once the last one ends.
+func lowGC(percent int) func() {
+	gcMu.Lock()
+	defer gcMu.Unlock()
+	if gcDepth == 0 {
+		gcOld = debug.SetGCPercent(percent)
+		gcCur = percent
+		if gcOld >= 0 && gcOld < percent {
+			debug.SetGCPercent(gcOld)
+			gcCur = gcOld
+		}
+	} else if percent < gcCur {
+		debug.SetGCPercent(percent)
+		gcCur = percent
+	}
+	gcDepth++
+	return func() {
+		gcMu.Lock()
+		defer gcMu.Unlock()
+		if gcDepth--; gcDepth == 0 {
+			debug.SetGCPercent(gcOld)
+		}
+	}
+}
+
+// lowMemory lowers the process's soft memory limit to at most limit until the returned func is
+// called (nested and concurrent uses keep the lowest; the setting is restored once the last one
+// ends); 0 changes nothing. A bulk read's peak is tree-sitter's working set and the garbage it
+// makes faster than a collection at GOGC alone keeps up with (jk's Java tree: ~600 MiB whatever
+// GOGC, slots or bytes in flight); under a soft limit the collector runs as the heap nears it.
+func lowMemory(limit int64) func() {
+	if limit <= 0 {
+		return func() {}
+	}
+	memMu.Lock()
+	defer memMu.Unlock()
+	if memDepth == 0 {
+		memOld = debug.SetMemoryLimit(-1)
+		memCur = min(memOld, limit)
+		debug.SetMemoryLimit(memCur)
+	} else if limit < memCur {
+		memCur = limit
+		debug.SetMemoryLimit(limit)
+	}
+	memDepth++
+	return func() {
+		memMu.Lock()
+		defer memMu.Unlock()
+		if memDepth--; memDepth == 0 {
+			debug.SetMemoryLimit(memOld)
+		}
+	}
+}
+
+var (
+	memMu          sync.Mutex
+	memDepth       int
+	memOld, memCur int64
+)
+
+// racyWindow: a file recorded this soon after its modification time is hashed again next time,
+// since an edit within the same timestamp tick would not move its stat.
+const racyWindow = 2 * time.Second
+
+// wsState is one workspace's graph and the state that keeps it current. mu serializes
+// refreshes and exact-pass applications; the graph it publishes is immutable.
+type wsState struct {
+	svc  *Service
+	root string
+	dir  string
+
+	mu      sync.Mutex
+	loaded  bool
+	ws      Workspace
+	regKey  string
+	reg     *graph.Registry
+	regOpts syntactic.Options // what reg was registered with (a parse helper registers the same)
+	files   map[string]*fileRec
+	members map[string]*memberRec
+	linker  *graph.Linker
+	graph   *graph.Graph
+	units   map[string]string // linker unit -> blob, for the loader
+
+	indexedAt, refreshedAt time.Time
+	indexWall, refreshWall time.Duration
+	gen                    uint64
+	extracted, hits        int64
+
+	working bool                 // the exact worker runs
+	running map[string]bool      // members it is extracting now
+	started map[string]time.Time // when each running member's pass started
+	passes  map[string]int       // exact passes landed per member in this process
+	idle    chan struct{}        // closed while the worker is not running
+	used    time.Time            // the last question (idle unload)
+	dropped time.Time            // when its mapped pages last left the resident set (dropQuiet)
+	// walked is how many files the last walk found (-1 before one); size counts them once.
+	walked int
+	// unread is what the last walk left out that an extractor would read, and the walked files no
+	// extractor reads (graph.Graph.Unread).
+	unread []graph.UnreadFile
+	// sniffed: whether each walked file no extractor reads is binary, by its stat (noExtractorOf).
+	sniffed map[string]sniffed
+	// partialAt is when each partially read file was last parsed.
+	partialAt map[string]time.Time
+	// ahead: the linker holds changes the published graph does not (a refresh was cancelled
+	// after applying some files); untold are the files they touched, for the next OnRefresh.
+	ahead  bool
+	untold map[string]bool
+	// rawSeen are, per member and pack ("<dir>\x00<pack>"), the digests of the raw fragments
+	// of the last exact answer applied, with the files each covers (decodeNew).
+	rawSeen map[string]map[[32]byte][]string
+	// env is the environment exact passes run in: the last one an asker gave (WithEnv), kept
+	// in memory only (it may hold secrets); nil before any, which is Workspace.PackEnv's default.
+	env map[string]string
+	// reports are the build reports of exact facts read so far, by action and path (reports.go).
+	reports map[string]*reportRec
+	// coldLinker: the linker was built for a background refresh, not a question; it is dropped
+	// once the state is on disk unless a question came since (dropColdLinker).
+	coldLinker bool
+
+	thaws int // linkers thawed (tests)
+
+	pmu        sync.Mutex // persistence, and the fields below
+	persisted  uint64
+	snapshot   string
+	snapshotAt time.Time
+	baseSum    uint32       // the checksum of snapshot, which a delta over it names
+	delta      string       // the delta over snapshot persisted with it, if any
+	merges     int          // overlays merged into a new snapshot on disk (tests)
+	inFlight   atomic.Int32 // persisting goroutines running (tests)
+}
+
+func newState(s *Service, root string) *wsState {
+	idle := make(chan struct{})
+	close(idle)
+	return &wsState{svc: s, root: root, dir: s.stateDirOf(root), files: map[string]*fileRec{},
+		members: map[string]*memberRec{}, units: map[string]string{}, running: map[string]bool{},
+		started: map[string]time.Time{}, passes: map[string]int{}, rawSeen: map[string]map[[32]byte][]string{}, idle: idle, walked: -1}
+}
+
+func synUnit(extractor, path string) string { return "syn:" + extractor + ":" + path }
+func exactUnit(pack, path string) string    { return "exact:" + pack + ":" + path }
+
+// load reads the table and snapshot of an earlier process, if any.
+func (st *wsState) load() {
+	st.loaded = true
+	b, err := os.ReadFile(filepath.Join(st.dir, "table.json"))
+	if err != nil {
+		return
+	}
+	var t table
+	if err := json.Unmarshal(b, &t); err != nil || t.Root != st.root {
+		st.svc.log.Warn("graph: ignoring unreadable table", "root", st.root, "err", err)
+		return
+	}
+	var g *graph.Graph
+	snap := ""
+	if t.Snapshot != "" {
+		snap = filepath.Join(st.dir, t.Snapshot)
+		if g, err = graph.MapSnapshotFile(snap); err != nil {
+			st.svc.log.Warn("graph: snapshot unreadable; relinking from the cache", "path", snap, "err", err)
+			g, snap = nil, ""
+		}
+	}
+	var sum uint32
+	if g != nil {
+		sum, _ = g.BaseSum()
+	}
+	delta := ""
+	if g != nil && t.Delta != "" {
+		delta = filepath.Join(st.dir, t.Delta)
+		d, err := graph.MapDeltaFile(delta, g)
+		if err != nil {
+			// The graph is relinked from the cached fragments the table names; the snapshot stays
+			// the base later deltas are written over.
+			st.svc.log.Warn("graph: delta unreadable; relinking from the cache", "path", delta, "err", err)
+			d, delta = nil, ""
+		}
+		g = d
+	}
+	for _, rec := range t.Files {
+		st.files[rec.Path] = rec
+		for _, r := range append(slices.Clip(rec.Syn), rec.Exact...) {
+			if r.Blob != "" {
+				st.units[r.Unit] = r.Blob
+			}
+		}
+	}
+	for _, m := range t.Members {
+		st.members[m.Dir] = m
+	}
+	st.reports = map[string]*reportRec{}
+	for _, r := range t.Reports {
+		st.reports[r.Action+"\x00"+r.Path] = r
+	}
+	st.graph = g
+	st.warmLater()
+	st.gen = t.Gen
+	st.indexedAt, st.indexWall = t.IndexedAt, t.IndexWall
+	st.pmu.Lock()
+	st.persisted = t.Gen
+	if snap != "" {
+		st.snapshot, st.baseSum, st.delta = snap, sum, delta
+		if info, err := os.Stat(snap); err == nil {
+			st.snapshotAt = info.ModTime()
+		}
+	}
+	st.pmu.Unlock()
+}
+
+// hasGraph reports whether the workspace has a graph, in memory or on disk. Caller holds st.mu.
+func (st *wsState) hasGraph() bool {
+	if st.graph != nil {
+		return true
+	}
+	_, err := os.Stat(filepath.Join(st.dir, "table.json"))
+	return err == nil
+}
+
+// onDisk reports whether the table and snapshot on disk are the current state. Caller holds st.mu.
+func (st *wsState) onDisk() bool {
+	st.pmu.Lock()
+	defer st.pmu.Unlock()
+	return st.persisted >= st.gen
+}
+
+// unload drops the graph, linker and file table; the next call loads them from disk again.
+// Caller holds st.mu; the state is on disk (onDisk).
+func (st *wsState) unload() {
+	st.loaded = false
+	st.files = map[string]*fileRec{}
+	st.members = map[string]*memberRec{}
+	st.units = map[string]string{}
+	st.linker, st.graph = nil, nil
+	st.reg, st.regKey = nil, ""
+	st.ahead, st.untold = false, nil
+	clear(st.rawSeen)
+}
+
+// size is the workspace's file count as far as it is known without loading its graph: the
+// tracked files when loaded, else what the last walk found, else a walk now (stats only, no
+// reads). Caller holds st.mu.
+func (st *wsState) size() int {
+	if st.loaded && len(st.files) > 0 {
+		return len(st.files)
+	}
+	if st.walked < 0 {
+		all, _, err := walk(st.root, st.svc.walkOpts(st.ws))
+		if err != nil {
+			return 0 // the refresh will say what is wrong
+		}
+		st.walked = len(all)
+	}
+	return st.walked
+}
+
+// syncRegistry (re)builds the extractor registry when the options the workspace implies change.
+func (st *wsState) syncRegistry(w Workspace, all map[string]entry) error {
+	var o syntactic.Options
+	if w.Syntax != nil {
+		o = *w.Syntax
+	} else {
+		paths := make([]string, 0, len(all))
+		for p := range all {
+			paths = append(paths, p)
+		}
+		slices.Sort(paths)
+		o = syntactic.Discover(paths, func(p string) ([]byte, error) {
+			return os.ReadFile(filepath.Join(st.root, filepath.FromSlash(p)))
+		})
+	}
+	r := &graph.Registry{}
+	if err := syntactic.Register(r, o); err != nil {
+		return err
+	}
+	if err := envconfig.Register(r); err != nil {
+		return err
+	}
+	if err := registerCompiledOnly(r, w); err != nil {
+		return err
+	}
+	if st.svc.register != nil {
+		if err := st.svc.register(r); err != nil {
+			return err
+		}
+	}
+	if fp := r.Fingerprint(); fp != st.regKey || st.reg == nil {
+		st.reg, st.regKey, st.regOpts = r, fp, o
+	}
+	return nil
+}
+
+// keysCurrent reports whether rec's syntactic fragments are those of extractors xs for digest.
+func keysCurrent(rec *fileRec, xs []graph.Extractor, digest string) bool {
+	if rec == nil || len(rec.Syn) != len(xs) {
+		return false
+	}
+	for i, x := range xs {
+		if rec.Syn[i].Key != graph.CacheKey(x, rec.Path, digest) {
+			return false
+		}
+	}
+	return true
+}
+
+// job is one file a refresh reads. prev is a copy of the file's record when the job was made:
+// readers compare against it while the refresh goes on applying results to the records.
+type job struct {
+	// exact is the content digest exact facts from a build report hold for the file ("" none):
+	// its code extractors skip that content.
+	exact string
+	path  string
+	e     entry
+	prev  *fileRec
+	force bool // extract even if the digest and keys are current (its blobs were lost)
+}
+
+// snapshotRec is what a reader needs of rec: its path, digest and syntactic refs (nil for nil).
+func snapshotRec(rec *fileRec) *fileRec {
+	if rec == nil {
+		return nil
+	}
+	return &fileRec{Path: rec.Path, Digest: rec.Digest, Syn: slices.Clone(rec.Syn)}
+}
+
+// result is what reading one file produced.
+type result struct {
+	job
+	gone            bool // vanished, unreadable or grown past MaxFileBytes since the walk
+	changed         bool // digest or extractor versions moved: refs and frags replace the file's
+	digest          string
+	refs            []fragRef
+	frags           []*graph.Fragment // parallel to refs; nil where the extractor failed
+	extracted, hits int64
+}
+
+// refresh brings the graph up to date with the files on disk. Caller holds st.mu.
+func (st *wsState) refresh(ctx context.Context, w Workspace) error {
+	start := time.Now()
+	st.ws = w
+	if env := envOf(ctx); env != nil {
+		st.env = env
+	}
+	if !st.loaded {
+		st.load()
+	}
+	// first: no graph was ever published for this workspace (a first index, or one a cancelled
+	// first index left half applied).
+	first := st.graph == nil && (len(st.files) == 0 || st.indexedAt.IsZero())
+	opts := st.svc.walkOpts(w)
+	all, left, err := walk(st.root, opts)
+	if err != nil {
+		return fmt.Errorf("graph: walk %s: %w", st.root, err)
+	}
+	walked := time.Since(start)
+	var reportsWall, linkWall time.Duration
+	reportLines := 0
+	st.walked = len(all)
+	if err := st.syncRegistry(w, all); err != nil {
+		return err
+	}
+	// What the walk left out that an extractor would read: answers count it as unread. Inside
+	// an ignored directory that is looked for only where an answer could be complete (a member
+	// with an exact tier).
+	st.unread = unreadOf(st.root, left, st.readsCode, func(dir string) bool {
+		m, ok := memberAt(w.Members, dir)
+		return ok && (len(exactPacksOf(w, m)) > 0 || st.reportMembers()[cleanDir(m.Dir)])
+	}, opts)
+	// A file no extractor claims, that is not binary and not one a pack compiles (those count
+	// after the reports, unextractedOf), is unread for want of an extractor.
+	claimed := func(p string) bool { return len(st.reg.For(p)) > 0 }
+	named := map[string]bool{}
+	for _, u := range unextractedOf(w, all, func(string) bool { return false }) {
+		named[u.Path] = true
+	}
+	if st.sniffed == nil {
+		st.sniffed = map[string]sniffed{}
+	}
+	st.unread = append(st.unread, noExtractorOf(st.root, all, claimed, named, st.sniffed)...)
+
+	var deleted []string
+	for p := range st.files {
+		if _, ok := all[p]; !ok || len(st.reg.For(p)) == 0 {
+			deleted = append(deleted, p)
+		}
+	}
+	slices.Sort(deleted)
+	// Exact facts from build reports: the files they cover are not parsed for code (reports.go).
+	pending, exactFor := st.scanReports(w)
+	st.lostExact()
+	reportPacks := map[string]bool{}
+	for _, r := range st.reports {
+		reportPacks[r.Pack] = true
+	}
+	now := st.svc.cfg.Now()
+	var jobs []job
+	for p, e := range all {
+		xs := st.reg.For(p)
+		if len(xs) == 0 {
+			continue
+		}
+		rec := st.files[p]
+		retry := rec != nil && rec.Partial && now.Sub(st.partialAt[p]) >= partialRetry
+		if retry || rec == nil || rec.Size != e.size || rec.Mod != e.mod || rec.Mod == 0 || !keysCurrent(rec, xs, rec.Digest) {
+			exact := exactFor[p]
+			if exact == "" && rec != nil {
+				for _, r := range rec.Exact {
+					if reportPacks[r.Pack] {
+						exact = r.Digest
+					}
+				}
+			}
+			jobs = append(jobs, job{path: p, e: e, prev: snapshotRec(rec), force: retry, exact: exact})
+		}
+	}
+	slices.SortFunc(jobs, func(a, b job) int { return strings.Compare(a.path, b.path) })
+	bulk := len(jobs) >= bulkRead
+	if bulk {
+		defer lowGC(bulkGOGC)()
+		defer lowMemory(st.svc.indexMemoryLimit())()
+	}
+
+	// Results are applied as they arrive, in path order, so a first index holds the fragments of
+	// a window of files rather than of every file. The linker is built from the cache (after a
+	// snapshot load) before the first change it must take.
+	changed := len(deleted) > 0 || st.graph == nil || st.ahead
+	var missing []string
+	needLinker := func() {
+		if st.linker == nil {
+			missing = append(missing, st.ensureLinker()...)
+		}
+	}
+	if changed {
+		needLinker()
+	}
+	touched := st.untold
+	if touched == nil {
+		touched = map[string]bool{}
+		st.untold = touched
+	}
+	for _, p := range deleted {
+		st.removeFile(p)
+		touched[p] = true
+		st.ahead = true
+	}
+	apply := func(r result) {
+		st.extracted += r.extracted
+		st.hits += r.hits
+		if r.gone || r.changed {
+			needLinker()
+			changed, st.ahead = true, true
+		}
+		if r.gone {
+			st.removeFile(r.path)
+			touched[r.path] = true
+			return
+		}
+		rec := st.files[r.path]
+		if rec == nil {
+			rec = &fileRec{Path: r.path}
+			st.files[r.path] = rec
+		}
+		rec.Size, rec.Mod = r.e.size, r.e.mod
+		if now.Sub(time.Unix(0, r.e.write)) < racyWindow {
+			rec.Mod = 0
+		}
+		if !r.changed {
+			return
+		}
+		rec.Partial = slices.ContainsFunc(r.frags, func(f *graph.Fragment) bool { return f != nil && len(f.Files) > 0 && f.Files[0].Partial })
+		if rec.Partial {
+			if st.partialAt == nil {
+				st.partialAt = map[string]time.Time{}
+			}
+			st.partialAt[r.path] = now
+		} else {
+			delete(st.partialAt, r.path)
+		}
+		st.replaceSyntactic(rec, r)
+		// A partial parse read again (the same content) changes facts, not the file: no exact
+		// pass is queued for it and OnRefresh does not name it.
+		if !r.force || r.prev == nil || r.prev.Digest != r.digest {
+			touched[r.path] = true
+		}
+	}
+	err = st.stream(ctx, jobs, apply)
+	if err == nil && len(missing) > 0 {
+		// Blobs the cache lost: extract those files again now (unless this refresh already did).
+		redo := make([]job, 0, len(missing))
+		for _, p := range missing {
+			if e, ok := all[p]; ok && !touched[p] {
+				redo = append(redo, job{path: p, e: e, force: true})
+			}
+		}
+		err = st.stream(ctx, redo, apply)
+	}
+	if bulk {
+		syntactic.ReleaseMemory()
+	}
+	if err != nil {
+		return err // what was applied stays applied (st.ahead): the next refresh publishes it
+	}
+	if len(pending) > 0 {
+		t0 := time.Now()
+		for _, p := range pending {
+			reportLines += len(p.lines)
+		}
+		needLinker()
+		if st.applyReports(pending) {
+			changed, st.ahead = true, true
+		}
+		reportsWall = time.Since(t0)
+	}
+	// After the reports: a compiled source no extractor reads is unread unless its compile's
+	// facts are for its current content.
+	st.unread = append(st.unread, unextractedOf(w, all, st.readFor)...)
+	st.unread = append(st.unread, st.failedFiles()...)
+	slices.SortFunc(st.unread, func(a, b graph.UnreadFile) int { return strings.Compare(a.Path, b.Path) })
+
+	if st.syncMembers(w, touched) {
+		changed = true
+	}
+	if st.syncEnv(w) {
+		changed = true
+	}
+	if changed {
+		before := st.graph
+		t0 := time.Now()
+		g, err := st.linked()
+		if err != nil {
+			return err
+		}
+		linkWall = time.Since(t0)
+		st.graph = g
+		st.ahead, st.untold = false, nil
+		if ov, _ := g.Overlaid(); !ov || st.dir == "" {
+			// An overlaid graph is warmed once its snapshot stands in for it (persistLater):
+			// warming it too would read the whole base and build the overlay's index while the
+			// snapshot merge reads them again.
+			st.warmLater()
+		}
+		st.persistLater()
+		if hook := st.svc.cfg.OnRefresh; hook != nil && (len(touched) > 0 || first) {
+			paths := make([]string, 0, len(touched))
+			for p := range touched {
+				paths = append(paths, p)
+			}
+			slices.Sort(paths)
+			if first {
+				before = nil
+			}
+			hook(st.root, before, st.graph, paths)
+		}
+	}
+	st.refreshedAt, st.refreshWall = now, time.Since(start)
+	if bulk || changed {
+		// A change rebuilds part of the graph and writes a snapshot: give the garbage back
+		// (debounced), or a resident graph's heap settles at twice its live size.
+		st.svc.freeMemory(false)
+	}
+	if first {
+		st.indexedAt, st.indexWall = now, st.refreshWall
+		st.svc.log.Info("graph: indexed", "root", st.root, "files", len(st.files), "parsed", st.extracted, "cached", st.hits, "wall", st.refreshWall,
+			"walk", walked, "reports", len(pending), "reportLines", reportLines, "applyReports", reportsWall, "link", linkWall)
+	} else if changed {
+		lvl := slog.LevelDebug
+		if st.refreshWall > slowRefresh {
+			lvl = slog.LevelInfo
+		}
+		st.svc.log.Log(ctx, lvl, "graph: refreshed", "root", st.root, "changed", len(touched), "wall", st.refreshWall,
+			"walk", walked, "files", len(jobs), "reports", len(pending), "reportLines", reportLines, "applyReports", reportsWall, "link", linkWall)
+	}
+	return nil
+}
+
+// slowRefresh is the refresh wall above which its phases are logged at info.
+const slowRefresh = 250 * time.Millisecond
+
+// readWindow bounds the results a refresh holds that it has not applied yet: the parses in
+// flight and those waiting for an earlier file to be applied first.
+func readWindow() int { return max(64, readWindowPerProc*runtime.GOMAXPROCS(0)) }
+
+// readWindowPerProc is readWindow per GOMAXPROCS (a variable for the in-process benches).
+var readWindowPerProc = 4
+
+// stream hashes jobs' files on GOMAXPROCS goroutines, extracts those that changed (from the
+// fragment cache when it has them), and hands each result to apply on the calling goroutine, in
+// job order, as soon as it and every earlier one are ready. At most readWindow results are read
+// and not yet applied, so the memory of a large refresh is that of the window, not of the tree.
+// On cancellation it returns ctx's error; the results applied before it stay applied.
+func (st *wsState) stream(ctx context.Context, jobs []job, apply func(result)) error {
+	reg := st.reg
+	read := func(j job) result { return st.readOne(reg, j) }
+	if h := st.startParser(ctx, jobs); h != nil {
+		defer h.stop()
+		index := make(map[string]int, len(jobs))
+		for i, j := range jobs {
+			index[j.path] = i
+		}
+		read = func(j job) result {
+			h.wait(index[j.path])
+			return st.readOne(reg, j)
+		}
+	}
+	return streamOrdered(ctx, jobs, readWindow(), read, apply)
+}
+
+// streamOrdered runs read over jobs on GOMAXPROCS goroutines with at most window results read and
+// not yet applied, and calls apply with each on the calling goroutine in job order.
+func streamOrdered[J, R any](ctx context.Context, jobs []J, window int, read func(J) R, apply func(R)) error {
+	if len(jobs) == 0 {
+		return ctx.Err()
+	}
+	out := make([]R, len(jobs))
+	ready := make([]chan struct{}, len(jobs))
+	for i := range ready {
+		ready[i] = make(chan struct{})
+	}
+	slots := make(chan struct{}, max(window, 1))
+	stop := make(chan struct{})
+	var next atomic.Int64
+	var wg sync.WaitGroup
+	for range min(runtime.GOMAXPROCS(0), len(jobs)) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				// A window slot is taken before an index, so the lowest index not yet applied is
+				// always held by a reader that will finish it.
+				select {
+				case slots <- struct{}{}:
+				case <-stop:
+					return
+				}
+				i := int(next.Add(1)) - 1
+				if i >= len(jobs) {
+					return
+				}
+				out[i] = read(jobs[i])
+				close(ready[i])
+			}
+		}()
+	}
+	defer wg.Wait()
+	defer close(stop)
+	for i := range jobs {
+		select {
+		case <-ready[i]:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		r := out[i]
+		var zero R
+		out[i] = zero
+		apply(r)
+		<-slots
+	}
+	return ctx.Err()
+}
+
+func (st *wsState) readOne(reg *graph.Registry, j job) result {
+	r := result{job: j}
+	src, err := os.ReadFile(filepath.Join(st.root, filepath.FromSlash(j.path)))
+	if err != nil || len(src) > MaxFileBytes {
+		r.gone = true
+		return r
+	}
+	r.digest = graph.Digest(src)
+	xs := reg.For(j.path)
+	if !j.force && j.prev != nil && j.prev.Digest == r.digest && keysCurrent(j.prev, xs, r.digest) {
+		return r
+	}
+	r.changed = true
+	for _, x := range xs {
+		key := graph.CacheKey(x, j.path, r.digest)
+		ref := fragRef{Unit: synUnit(x.Name(), j.path), Key: key}
+		if j.exact != "" && j.exact == r.digest && skipForExact(x) {
+			ref.Skipped = true
+			r.refs, r.frags = append(r.refs, ref), append(r.frags, nil)
+			continue
+		}
+		if blob, ok := st.svc.keys.get(key); ok {
+			if f, err := decode(st.svc.blobs, blob); err == nil {
+				ref.Blob = blob
+				r.refs, r.frags = append(r.refs, ref), append(r.frags, f)
+				r.hits++
+				continue
+			}
+		}
+		f, err := x.Extract(j.path, src)
+		r.extracted++
+		if err == nil {
+			err = f.Validate()
+		}
+		if err != nil {
+			st.svc.log.Warn("graph: extractor failed", "extractor", x.Name(), "path", j.path, "err", err)
+			r.refs, r.frags = append(r.refs, ref), append(r.frags, nil)
+			continue
+		}
+		if blob, err := encode(st.svc.blobs, f); err == nil {
+			ref.Blob = blob
+			// A parse that stopped early is not this content's answer for good: it stays out of
+			// the key index, so a later parse can read the file whole.
+			if len(f.Files) == 0 || !f.Files[0].Partial {
+				if err := st.svc.keys.put(key, blob); err != nil {
+					st.svc.log.Warn("graph: fragment key index", "err", err)
+				}
+			}
+		} else {
+			st.svc.log.Warn("graph: storing a fragment", "path", j.path, "err", err)
+		}
+		r.refs, r.frags = append(r.refs, ref), append(r.frags, f)
+	}
+	return r
+}
+
+// replaceSyntactic puts a changed file's new syntactic fragments and drops units it no longer
+// has. Its exact facts stay: read from the old content, the linker leaves them out.
+func (st *wsState) replaceSyntactic(rec *fileRec, r result) {
+	keep := map[string]bool{}
+	for _, ref := range r.refs {
+		keep[ref.Unit] = true
+	}
+	for _, old := range rec.Syn {
+		if !keep[old.Unit] {
+			st.linker.Remove(old.Unit, graph.Syntactic)
+			delete(st.units, old.Unit)
+		}
+	}
+	for i, ref := range r.refs {
+		f := r.frags[i]
+		if f == nil {
+			st.linker.Remove(ref.Unit, graph.Syntactic)
+			delete(st.units, ref.Unit)
+			continue
+		}
+		f.Unit = ref.Unit
+		if ref.Blob != "" {
+			st.units[ref.Unit] = ref.Blob
+		} else {
+			delete(st.units, ref.Unit)
+		}
+		if err := st.linker.Put(f); err != nil {
+			st.svc.log.Warn("graph: linking a fragment", "unit", ref.Unit, "err", err)
+		}
+	}
+	rec.Syn = r.refs
+	rec.Digest = r.digest
+	// With no syntactic fragment for the new content, the linker cannot tell the exact facts
+	// read from the old content are stale: drop them (the member's next pass reads it again).
+	if !slices.ContainsFunc(r.frags, func(f *graph.Fragment) bool { return f != nil }) {
+		kept := rec.Exact[:0]
+		for _, ref := range rec.Exact {
+			if ref.Digest == r.digest {
+				kept = append(kept, ref)
+				continue
+			}
+			st.linker.Remove(ref.Unit, graph.Exact)
+			delete(st.units, ref.Unit)
+		}
+		rec.Exact = kept
+	}
+}
+
+// failedFiles are the tracked files no extractor could read in their current content and with
+// no exact facts for it: they have no facts at all, so answers count them as unread.
+func (st *wsState) failedFiles() []graph.UnreadFile {
+	var out []graph.UnreadFile
+	for p, rec := range st.files {
+		if len(rec.Syn) == 0 || slices.ContainsFunc(rec.Syn, func(r fragRef) bool { return r.Blob != "" }) {
+			continue
+		}
+		if slices.ContainsFunc(rec.Exact, func(r fragRef) bool { return r.Digest == rec.Digest }) {
+			continue
+		}
+		out = append(out, graph.UnreadFile{Path: p, Reason: "its extractor failed"})
+	}
+	return out
+}
+
+// removeFile drops a file and its facts.
+func (st *wsState) removeFile(p string) {
+	rec := st.files[p]
+	if rec == nil {
+		return
+	}
+	for _, r := range rec.Syn {
+		st.linker.Remove(r.Unit, graph.Syntactic)
+		delete(st.units, r.Unit)
+	}
+	for _, r := range rec.Exact {
+		st.linker.Remove(r.Unit, graph.Exact)
+		delete(st.units, r.Unit)
+	}
+	delete(st.files, p)
+}
+
+// ensureLinker builds the linker from the cached fragments of every tracked file when this
+// process has none yet (after a snapshot load). It returns the files whose syntactic blobs could
+// not be read (their refs are dropped, so they are extracted again); a lost exact blob drops
+// that ref and queues its member's exact pass.
+func (st *wsState) ensureLinker() []string {
+	if st.linker != nil {
+		return nil
+	}
+	start := time.Now()
+	if len(st.files) >= bulkRead {
+		defer lowGC(bulkGOGC)()
+	}
+	if l := st.thaw(); l != nil {
+		st.linker = l
+		return nil
+	}
+	l := graph.NewLinker(st.root)
+	l.SetLoader(st.loadUnit)
+	st.spill(l)
+	st.linker = l
+	var missing []string
+	lostExact := false
+	paths := make([]string, 0, len(st.files))
+	for p := range st.files {
+		paths = append(paths, p)
+	}
+	slices.Sort(paths)
+	put := func(ref fragRef) bool {
+		f, err := decode(st.svc.blobs, ref.Blob)
+		if err == nil {
+			f.Unit = ref.Unit
+			err = l.Put(f)
+		}
+		if err != nil {
+			delete(st.units, ref.Unit)
+			return false
+		}
+		return true
+	}
+	for _, p := range paths {
+		rec := st.files[p]
+		for _, ref := range rec.Syn {
+			if ref.Blob != "" && !put(ref) {
+				rec.Syn = nil
+				missing = append(missing, p)
+				break
+			}
+		}
+		kept := rec.Exact[:0]
+		for _, ref := range rec.Exact {
+			if put(ref) {
+				kept = append(kept, ref)
+			} else {
+				lostExact = true
+				if m := st.members[memberOf(st.ws.Members, p)]; m != nil {
+					m.Pending = true
+				}
+			}
+		}
+		rec.Exact = kept
+	}
+	// The graph in memory is the snapshot of exactly these fragments when nothing was lost and
+	// nothing applied since it was written: it is the linker's base, not built again.
+	assumed := len(missing) == 0 && !lostExact && !st.ahead && st.onDisk() && l.AssumeBase(st.graph)
+	st.svc.log.Debug("graph: linker rebuilt from the cache", "root", st.root, "files", len(paths), "base from the snapshot", assumed, "wall", time.Since(start))
+	return missing
+}
+
+// spill puts the linker's facts in a file under the workspace's state directory (the heap keeps
+// their indices; graph.Linker.SpillTo), and tells it the service merges and adopts its graphs. Files a crashed process left (where an open file cannot
+// be unnamed) are removed first; one a live linker holds cannot be.
+func (st *wsState) spill(l *graph.Linker) {
+	// Every graph a refresh publishes is written as a snapshot merged into its mapped base, and
+	// the linker adopts that as its base (persistLater): a compaction would build the same base a
+	// second time, in the heap. A body edit of a file 213 others name by name made one and took
+	// jkd from 230 MiB to 0.9–1.1 GiB during the next build.
+	l.MergedByOwner(st.dir != "")
+	if err := os.MkdirAll(st.dir, 0o700); err != nil {
+		st.svc.log.Warn("graph: linker facts stay in memory", "root", st.root, "err", err)
+		return
+	}
+	for _, pat := range []string{"spill-*.facts", "base-*.bin", ".segment-*.bin", ".base-*.tmp"} {
+		old, _ := filepath.Glob(filepath.Join(st.dir, pat))
+		for _, p := range old {
+			os.Remove(p)
+		}
+	}
+	// A base built from nothing (a first index, or a linker that could not take the snapshot
+	// as its base) is built in segments on disk and merged there, not in the heap.
+	l.BuildOnDisk(st.dir)
+	if err := l.SpillTo(st.dir); err != nil {
+		st.svc.log.Warn("graph: linker facts stay in memory", "root", st.root, "err", err)
+	}
+}
+
+// frozenName is the name of the frozen linker of snapshot generation gen (graph.Linker.Freeze).
+func frozenName(gen uint64) string { return fmt.Sprintf("linker-%d", gen) }
+
+// freeze writes the linker's tables, indices and facts to the state directory as those of the
+// snapshot of generation gen, with the blob of every unit it holds (<name>.units), and makes it
+// read them from there: its heap keeps only what changes after, and a later linker thaws from
+// them instead of linking every cached fragment again (thaw). Only a linker never frozen, or
+// with many files linked again since, is frozen: a freeze writes the whole linker (~160 MB for
+// jk's Java tree) and holds about as much heap while it does. The linker must have adopted that
+// snapshot as its base. Other generations' files are removed. Caller holds st.mu.
+func (st *wsState) freeze(gen uint64) {
+	l := st.linker
+	if l == nil {
+		return
+	}
+	if frozen, since := l.Frozen(); frozen && since < max(256, l.Files()/8) {
+		return
+	}
+	start := time.Now()
+	name := frozenName(gen)
+	units, err := json.Marshal(st.units)
+	if err == nil {
+		err = l.Freeze(st.dir, name)
+	}
+	if err == nil {
+		if err = cas.WriteFileAtomic(filepath.Join(st.dir, name+".units"), units, 0o600); err != nil {
+			os.Remove(filepath.Join(st.dir, name+".frozen"))
+		}
+	}
+	if err != nil {
+		st.svc.log.Debug("graph: linker not frozen", "root", st.root, "err", err)
+		return
+	}
+	for _, pat := range []string{"linker-*.frozen", "linker-*.facts", "linker-*.units"} {
+		olds, _ := filepath.Glob(filepath.Join(st.dir, pat))
+		for _, o := range olds {
+			if strings.TrimSuffix(filepath.Base(o), filepath.Ext(o)) != name {
+				os.Remove(o)
+			}
+		}
+	}
+	st.svc.log.Debug("graph: linker frozen", "root", st.root, "files", l.Files(), "wall", time.Since(start))
+	st.svc.freeMemory(false)
+}
+
+// thaw is the last frozen linker, brought to the fragments of the graph in memory: the units
+// whose blobs changed since it was frozen are put again (read from the cache), those gone are
+// removed. nil when there is none, when the graph in memory is not the snapshot on disk of
+// exactly the tracked fragments, or when a blob is lost (the slow way extracts its files
+// again). Caller holds st.mu.
+func (st *wsState) thaw() *graph.Linker {
+	if st.ahead || !st.onDisk() || st.graph == nil {
+		return nil
+	}
+	frozen, _ := filepath.Glob(filepath.Join(st.dir, "linker-*.frozen"))
+	if len(frozen) != 1 {
+		return nil // none, or a crash between two freezes: the slow way, which freezes anew
+	}
+	name := strings.TrimSuffix(filepath.Base(frozen[0]), ".frozen")
+	b, err := os.ReadFile(filepath.Join(st.dir, name+".units"))
+	var then map[string]string
+	if err == nil {
+		err = json.Unmarshal(b, &then)
+	}
+	if err != nil {
+		return nil
+	}
+	start := time.Now()
+	// A thawed linker reads a fragment back only to merge a file again; a lost one would fail
+	// that later, so a lost blob means the slow way.
+	for _, blob := range st.units {
+		if !st.svc.blobs.has(blob) {
+			return nil
+		}
+	}
+	l, err := graph.ThawLinker(st.dir, name, st.loadUnit)
+	if err != nil {
+		st.svc.log.Warn("graph: frozen linker unreadable; relinking from the cache", "root", st.root, "err", err)
+		return nil
+	}
+	l.SetKey(st.root)
+	st.spill(l)
+	tier := func(unit string) graph.Tier {
+		if strings.HasPrefix(unit, "exact:") {
+			return graph.Exact
+		}
+		return graph.Syntactic
+	}
+	gone := make([]string, 0)
+	for unit := range then {
+		if _, ok := st.units[unit]; !ok {
+			gone = append(gone, unit)
+		}
+	}
+	slices.Sort(gone)
+	for _, unit := range gone {
+		if err := l.RemoveUnit(unit, tier(unit)); err != nil {
+			return nil
+		}
+	}
+	changed := make([]string, 0)
+	for unit, blob := range st.units {
+		if then[unit] != blob {
+			changed = append(changed, unit)
+		}
+	}
+	slices.Sort(changed)
+	for _, unit := range changed {
+		f, err := st.loadUnit(unit, tier(unit))
+		if err != nil || l.Put(f) != nil {
+			return nil
+		}
+	}
+	if l.Fragments() != len(st.units) || !l.AssumeBase(st.graph) {
+		return nil
+	}
+	st.thaws++
+	st.svc.log.Debug("graph: linker thawed", "root", st.root, "files", l.Files(), "replayed", len(gone)+len(changed), "wall", time.Since(start))
+	return l
+}
+
+// dropLinker drops the linker (its frozen files, if any, stay for the next to thaw). Caller
+// holds st.mu.
+func (st *wsState) dropLinker() { st.linker = nil }
+
+// linked is the linker's graph now, with the unread files. A linker that could not read its
+// own facts back is dropped (the next refresh rebuilds one from the cache) and its graph not
+// taken.
+func (st *wsState) linked() (*graph.Graph, error) {
+	g := st.linker.Graph()
+	if err := st.linker.Err(); err != nil {
+		st.svc.log.Error("graph: linker dropped", "root", st.root, "err", err)
+		st.linker, st.ahead = nil, true
+		return nil, err
+	}
+	return g.WithUnread(st.unread), nil
+}
+
+// loadUnit is the linker's Loader: a fragment it was given earlier, read back from its blob.
+func (st *wsState) loadUnit(unit string, tier graph.Tier) (*graph.Fragment, error) {
+	blob, ok := st.units[unit]
+	if !ok {
+		return nil, fmt.Errorf("graph: no blob for unit %s", unit)
+	}
+	f, err := decode(st.svc.blobs, blob)
+	if err != nil {
+		return nil, err
+	}
+	f.Unit = unit
+	return f, nil
+}
+
+// syncMembers reconciles the members with an exact tier with w: new members, and members whose
+// exact packs changed, are queued; a member a touched file belongs to is queued; exact facts of a
+// pack no longer exact for the file's member are dropped. It reports whether facts changed.
+func (st *wsState) syncMembers(w Workspace, touched map[string]bool) bool {
+	want := map[string][]string{}
+	for _, m := range w.Members {
+		if packs := exactPacksOf(w, m); len(packs) > 0 {
+			want[cleanDir(m.Dir)] = packs
+		}
+	}
+	reshaped := false
+	for dir, packs := range want {
+		m := st.members[dir]
+		switch {
+		case m == nil:
+			st.members[dir] = &memberRec{Dir: dir, Packs: packs, Pending: true}
+			reshaped = true
+		case !slices.Equal(m.Packs, packs):
+			m.Packs, m.Pending = packs, true
+			reshaped = true
+		}
+	}
+	for dir := range st.members {
+		if want[dir] == nil {
+			delete(st.members, dir)
+			reshaped = true
+		}
+	}
+	for p := range touched {
+		if m := st.members[memberOf(w.Members, p)]; m != nil {
+			m.Pending = true
+		}
+	}
+	if !reshaped {
+		return false
+	}
+	// Drop exact facts a file's member no longer has a pack for.
+	changed := false
+	for p, rec := range st.files {
+		if len(rec.Exact) == 0 {
+			continue
+		}
+		var packs []string
+		if m := st.members[memberOf(w.Members, p)]; m != nil {
+			packs = m.Packs
+		}
+		kept := rec.Exact[:0]
+		for _, ref := range rec.Exact {
+			if slices.Contains(packs, ref.Pack) || st.fromReport(ref.Pack, p) {
+				kept = append(kept, ref)
+				continue
+			}
+			st.ensureLinker()
+			st.linker.Remove(ref.Unit, graph.Exact)
+			delete(st.units, ref.Unit)
+			changed = true
+		}
+		rec.Exact = kept
+	}
+	return changed
+}
+
+// warmLater computes the current graph's query indices on another goroutine (query.Warm), so
+// the first question on it does not pay for them. Caller holds st.mu.
+func (st *wsState) warmLater() {
+	if g := st.graph; g != nil {
+		st.svc.goBackground(func() {
+			query.Warm(g)
+			g.DropResident()
+		})
+	}
+}
+
+// persistLater writes the table and snapshot of the current state on another goroutine; a write
+// overtaken by a newer one is skipped. Caller holds st.mu.
+func (st *wsState) persistLater() {
+	if st.graph == nil {
+		return
+	}
+	st.gen++
+	gen := st.gen
+	t := table{Root: st.root, Gen: gen, IndexedAt: st.indexedAt, IndexWall: st.indexWall}
+	paths := make([]string, 0, len(st.files))
+	for p := range st.files {
+		paths = append(paths, p)
+	}
+	slices.Sort(paths)
+	for _, p := range paths {
+		t.Files = append(t.Files, st.files[p])
+	}
+	rkeys := make([]string, 0, len(st.reports))
+	for k := range st.reports {
+		rkeys = append(rkeys, k)
+	}
+	slices.Sort(rkeys)
+	for _, k := range rkeys {
+		r := *st.reports[k]
+		r.Lines = maps.Clone(r.Lines)
+		t.Reports = append(t.Reports, &r)
+	}
+	dirs := make([]string, 0, len(st.members))
+	for d := range st.members {
+		dirs = append(dirs, d)
+	}
+	slices.Sort(dirs)
+	for _, d := range dirs {
+		m := *st.members[d]
+		m.Pending = m.Pending || st.running[d]
+		m.Env = maps.Clone(m.Env)
+		t.Members = append(t.Members, &m)
+	}
+	// Marshalled now, under st.mu (the file records change with the next refresh); the names of
+	// the files it commits are put in front when it is written (commit).
+	data, err := json.Marshal(t)
+	if err != nil {
+		st.svc.log.Warn("graph: table", "err", err)
+		return
+	}
+	g := st.graph
+	st.inFlight.Add(1)
+	if !st.svc.goBackground(func() {
+		defer st.inFlight.Add(-1)
+		defer st.svc.freeMemory(false) // the write's garbage, the heap copy a mapped file replaced
+		// Off the answer's path, so the collector may run more often: a merge's garbage would
+		// otherwise double jkd's heap while a build runs beside it.
+		defer lowGC(exactGOGC)()
+		snap, delta, ok := st.write(gen, g, data)
+		if !ok {
+			return
+		}
+		if delta != "" {
+			// The delta first (a large one too: once mapped, its heap copy goes), then, when
+			// it has grown past a fraction of its base, the merge into a new base, from the
+			// mapped files.
+			if mapped := st.adoptDelta(g, gen, delta); mapped != nil && st.mergeDue(mapped) {
+				st.mergeLater(gen, mapped, data)
+			}
+			return
+		}
+		st.adoptSnapshot(g, gen, snap)
+	}) {
+		st.inFlight.Add(-1)
+	}
+}
+
+// adoptDelta maps the delta just written of g and makes it the graph (and the linker's overlay)
+// in place of g's heap copy, unless something newer took its place meanwhile.
+func (st *wsState) adoptDelta(g *graph.Graph, gen uint64, path string) *graph.Graph {
+	base, _ := g.Base()
+	mapped, err := graph.MapDeltaFile(path, base)
+	if err != nil {
+		st.svc.log.Warn("graph: mapping the delta", "path", path, "err", err)
+		return nil
+	}
+	mapped = mapped.StandIn(g)
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if st.linker != nil && st.linker.AdoptDelta(mapped, g) {
+		st.freeze(gen) // when never frozen, or many files linked since
+	}
+	if st.graph == g {
+		st.graph = mapped
+		st.warmLater()
+	}
+	st.dropColdLinker()
+	return mapped
+}
+
+// adoptSnapshot maps the snapshot just written of g: in the page cache rather than the heap, for
+// queries and as the linker's base, unless something newer took its place meanwhile.
+func (st *wsState) adoptSnapshot(g *graph.Graph, gen uint64, snap string) {
+	mapped, err := graph.MapSnapshotFile(snap)
+	if err != nil {
+		st.svc.log.Warn("graph: mapping the snapshot", "path", snap, "err", err)
+		return
+	}
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if st.linker != nil && st.linker.AdoptBase(mapped, g) {
+		st.freeze(gen)
+	}
+	if st.graph == g || st.graph != nil && st.graph.StandsFor(g) {
+		st.graph = mapped.StandIn(g)
+		st.warmLater()
+	}
+	// The merge read the whole of the old base: its pages would stay in jkd's resident set
+	// until a collection unmaps it (150 MiB on jk's tree). A query still on it faults back in
+	// what it reads.
+	g.DropResident()
+	st.dropColdLinker()
+}
+
+// mergeRatio: an overlay with more edges than its base's 1/mergeRatio (and at least mergeMin)
+// is merged into a new base snapshot on disk; below it every change writes only the delta.
+var (
+	mergeRatio = 8
+	mergeMin   = 1 << 16
+)
+
+// mergeDue reports whether g's overlay is large enough to merge into its base.
+func (st *wsState) mergeDue(g *graph.Graph) bool {
+	_, edges := g.Overlay()
+	base, _ := g.Base()
+	_, baseEdges := base.Size()
+	return edges > max(mergeMin, baseEdges/mergeRatio)
+}
+
+// mergeLater writes g (generation gen, already persisted as a delta) as a new base snapshot,
+// merging its overlay into its mapped base section by section at the lowest CPU priority, then
+// commits the table naming it with no delta and adopts it: unless a newer generation was
+// persisted meanwhile (it decides for itself). Caller holds no lock; it runs on the persisting
+// goroutine.
+func (st *wsState) mergeLater(gen uint64, g *graph.Graph, t []byte) {
+	lowPriority(func() {
+		st.pmu.Lock()
+		if st.persisted != gen {
+			st.pmu.Unlock()
+			return
+		}
+		name := fmt.Sprintf("snapshot-%d.bin", gen)
+		snap := filepath.Join(st.dir, name)
+		if err := graph.WriteSnapshotFile(snap, g); err != nil {
+			st.pmu.Unlock()
+			st.svc.log.Warn("graph: merging the delta", "err", err)
+			return
+		}
+		if !st.commit(snap, "", t) {
+			st.pmu.Unlock()
+			return
+		}
+		st.merges++
+		st.pmu.Unlock()
+		st.adoptSnapshot(g, gen, snap)
+	})
+}
+
+// dropColdLinker drops a linker a background refresh built once the state is on disk, unless
+// the workspace was asked about within Config.LinkerIdle since. Caller holds st.mu.
+func (st *wsState) dropColdLinker() {
+	if !st.coldLinker || st.linker == nil {
+		return
+	}
+	idle := st.svc.linkerIdle()
+	if idle < 0 || time.Since(st.used) < idle {
+		st.coldLinker = false // asked about: an ordinary linker now
+		return
+	}
+	if st.working || !st.onDisk() {
+		return // the snapshot write that follows calls again
+	}
+	st.dropLinker()
+	st.coldLinker = false
+	st.svc.freeMemory(false)
+}
+
+// write persists g as generation gen, unless a newer one was written: as a delta over the
+// snapshot on disk when g is an overlay of it, else as a whole
+// snapshot (an overlay merged into its mapped base as it is written); then the table, the commit
+// point. It returns the snapshot's path, the delta's ("" for none) and whether it wrote. Caller
+// holds no lock.
+func (st *wsState) write(gen uint64, g *graph.Graph, t []byte) (snap, delta string, ok bool) {
+	st.pmu.Lock()
+	defer st.pmu.Unlock()
+	if gen <= st.persisted {
+		return "", "", false
+	}
+	if err := os.MkdirAll(st.dir, 0o700); err != nil {
+		st.svc.log.Warn("graph: state directory", "err", err)
+		return "", "", false
+	}
+	if sum, has := g.BaseSum(); has && st.snapshot != "" && sum == st.baseSum {
+		if files, _ := g.Overlay(); files > 0 {
+			name := fmt.Sprintf("delta-%d.bin", gen)
+			delta = filepath.Join(st.dir, name)
+			if err := graph.WriteDeltaFile(delta, g); err == nil {
+				if !st.commit(st.snapshot, delta, t) {
+					return "", "", false
+				}
+				st.persisted = gen
+				return st.snapshot, delta, true
+			} else {
+				st.svc.log.Warn("graph: delta", "err", err)
+			}
+		}
+	}
+	name := fmt.Sprintf("snapshot-%d.bin", gen)
+	snap = filepath.Join(st.dir, name)
+	// A base the linker built on disk is already this snapshot: it is renamed, not written again.
+	if f := g.SnapshotFile(); f == "" || filepath.Dir(f) != filepath.Clean(st.dir) || os.Rename(f, snap) != nil {
+		if err := graph.WriteSnapshotFile(snap, g); err != nil {
+			st.svc.log.Warn("graph: snapshot", "err", err)
+			return "", "", false
+		}
+	}
+	if !st.commit(snap, "", t) {
+		return "", "", false
+	}
+	st.persisted = gen
+	return snap, "", true
+}
+
+// commit writes the table t (JSON, naming neither) naming snapshot snap and delta (none when ""),
+// then removes every other snapshot and delta: until the table is renamed into place, the
+// previous one and the files it names stand. Caller holds st.pmu.
+func (st *wsState) commit(snap, delta string, t []byte) bool {
+	names := map[string]string{"snapshot": filepath.Base(snap)}
+	if delta != "" {
+		names["delta"] = filepath.Base(delta)
+	}
+	head, err := json.Marshal(names)
+	if err == nil && (len(t) < 2 || t[0] != '{') {
+		err = errors.New("not an object")
+	}
+	if err == nil {
+		data := append(head[:len(head)-1:len(head)-1], ',')
+		if len(t) == 2 {
+			data = head
+		} else {
+			data = append(data, t[1:]...)
+		}
+		err = cas.WriteFileAtomic(filepath.Join(st.dir, "table.json"), data, 0o600)
+	}
+	if err != nil {
+		st.svc.log.Warn("graph: table", "err", err)
+		if snap != st.snapshot {
+			os.Remove(snap)
+		}
+		if delta != "" {
+			os.Remove(delta)
+		}
+		return false
+	}
+	for _, pat := range []string{"snapshot-*.bin", "delta-*.bin"} {
+		olds, _ := filepath.Glob(filepath.Join(st.dir, pat))
+		for _, o := range olds {
+			if o != snap && o != delta {
+				os.Remove(o)
+			}
+		}
+	}
+	if snap != st.snapshot {
+		st.snapshot = snap
+		st.baseSum, _ = graph.SnapshotSum(snap)
+	}
+	st.delta, st.snapshotAt = delta, st.svc.cfg.Now()
+	return true
+}
+
+// progress is member d's pending pass, if any. Caller holds st.mu.
+func (st *wsState) progress(d string, now time.Time) (PassProgress, bool) {
+	m := st.members[d]
+	if m == nil || !m.Pending && !st.running[d] {
+		return PassProgress{}, false
+	}
+	p := PassProgress{Member: d, First: m.ExactAt.IsZero()}
+	if t, ok := st.started[d]; ok && st.running[d] {
+		p.Running, p.Started, p.Elapsed = true, t, now.Sub(t)
+	}
+	// A daemon's first pass reads every package; later ones only what changed, so a slow cold
+	// first pass is no estimate for them (no estimate: Answer takes a short look).
+	if st.passes[d] == 0 {
+		p.Expected = cmp.Or(m.FirstWall, m.ExactWall)
+	} else {
+		p.Expected = m.LaterWall
+	}
+	return p, true
+}
+
+// view is the current graph with the exact tier's state. Caller holds st.mu.
+func (st *wsState) view() View {
+	if st.graph != nil && !slices.EqualFunc(st.graph.Unread(), st.unread, func(a, b graph.UnreadFile) bool {
+		return a.Path == b.Path && a.Reason == b.Reason && slices.Equal(a.Schemes, b.Schemes)
+	}) {
+		st.graph = st.graph.WithUnread(st.unread) // what the walk skipped changed, no file did
+	}
+	v := View{Graph: st.graph, Root: st.root, Members: st.ws.Members, Refactor: st.ws.Refactor}
+	if v.Graph == nil {
+		v.Graph = graph.NewLinker(st.root).Graph().WithUnread(st.unread)
+	}
+	dirs := make([]string, 0, len(st.members))
+	for d := range st.members {
+		dirs = append(dirs, d)
+	}
+	slices.Sort(dirs)
+	now := time.Now()
+	var notes []string
+	for _, d := range dirs {
+		m := st.members[d]
+		if p, ok := st.progress(d, now); ok {
+			v.Pending = append(v.Pending, d)
+			v.Passes = append(v.Passes, p)
+		}
+		if m.Err != "" {
+			if v.Failed == nil {
+				v.Failed = map[string]string{}
+			}
+			v.Failed[d] = m.Err
+			notes = append(notes, fmt.Sprintf("the exact pass of member %s failed (%s); its files answer from syntactic facts", d, m.Err))
+		} else if m.Diagnostics > 0 {
+			notes = append(notes, fmt.Sprintf("the exact pass of member %s reported %d problem%s (first: %s); facts the checker could not bind are missing", d, m.Diagnostics, plural(m.Diagnostics), m.FirstDiag))
+		}
+	}
+	built, stale, never := st.reportState()
+	v.Uncompiled = never
+	for d, ps := range stale {
+		if len(never[d]) == len(ps) {
+			continue // every one never compiled
+		}
+		for _, p := range ps {
+			if _, no := slices.BinarySearch(never[d], p); !no {
+				if v.Changed == nil {
+					v.Changed = map[string][]string{}
+				}
+				v.Changed[d] = append(v.Changed[d], p)
+			}
+		}
+	}
+	for _, ps := range v.Changed {
+		slices.Sort(ps)
+	}
+	for _, r := range st.reports {
+		if !built[r.Dir] && !slices.Contains(v.Unbuilt, r.Dir) {
+			v.Unbuilt = append(v.Unbuilt, r.Dir)
+		}
+		{
+			if v.reports == nil {
+				v.reports = map[string][]string{}
+			}
+			v.reports[r.Dir] = append(v.reports[r.Dir], r.Path)
+		}
+	}
+	slices.Sort(v.Unbuilt)
+	if len(stale) > 0 {
+		notes = append(notes, staleNote(stale))
+	}
+	v.Exact = (len(dirs) > 0 || len(built) > 0) && len(v.Pending) == 0 && len(v.Failed) == 0 && len(stale) == 0
+	switch {
+	case v.Exact:
+		v.Tier = "exact"
+	case st.anyExact():
+		v.Tier = "mixed"
+	default:
+		v.Tier = "syntactic"
+	}
+	v.AskAgain = askAgain(v.Passes)
+	v.exactTier, v.notes = len(dirs) > 0 || len(built) > 0, notes
+	v.Note = strings.Join(append([]string{tierLine(v, v.exactTier, false)}, notes...), "; ")
+	return v
+}
+
+// askAgain is when asking again should find every pending pass landed: the longest expected time
+// left, rounded up to a whole second; 0 when no pass is pending or some pass has no estimate (or
+// is overdue).
+func askAgain(passes []PassProgress) time.Duration {
+	var most time.Duration
+	for _, p := range passes {
+		r := p.Remaining()
+		if r <= 0 {
+			return 0
+		}
+		most = max(most, r)
+	}
+	if most <= 0 {
+		return 0
+	}
+	return (most + time.Second - 1).Truncate(time.Second)
+}
+
+// tierLine is the answer's tier in one sentence, with how far a pending exact pass is and when to
+// ask again. exactTier: some member has a pack that offers the exact tier. own: every exact
+// pass has landed, so what keeps the answer from exact is in its own files.
+func tierLine(v View, exactTier, own bool) string {
+	var s string
+	switch {
+	case v.Tier == "exact":
+		return "tier exact: type-checked facts"
+	case own && v.Tier == "syntactic":
+		return "tier syntactic: no type checker read the files this answer rests on, so its edges are graded declared, inferred or ambiguous, never bound"
+	case own:
+		return "tier mixed: some files this answer rests on have only syntactic facts, were skipped, or were not read whole"
+	case !exactTier:
+		return "tier syntactic: no pack offers type-checked facts here, so edges are graded declared, inferred or ambiguous, never bound"
+	case v.Tier == "mixed":
+		s = "tier mixed: files changed since the last exact pass answer from syntactic facts, and other files' exact facts may predate the change"
+	default:
+		s = "tier syntactic: no type-checked pass has landed yet, so edges are graded declared, inferred or ambiguous, never bound"
+	}
+	if len(v.Passes) == 0 {
+		return s
+	}
+	var parts []string
+	for _, p := range v.Passes {
+		if len(v.Passes) == 1 && p.Member == "." {
+			parts = append(parts, p.String())
+		} else {
+			parts = append(parts, "member "+p.Member+" "+p.String())
+		}
+	}
+	s += "; exact pass " + strings.Join(parts, ", ")
+	if v.AskAgain > 0 {
+		return s + fmt.Sprintf(": ask again in ~%d s for the type-checked answer", int(v.AskAgain/time.Second))
+	}
+	return s + ": ask again shortly for the type-checked answer"
+}
+
+// anyExact reports whether some file has exact facts for its current content. Caller holds st.mu.
+func (st *wsState) anyExact() bool {
+	for _, rec := range st.files {
+		for _, ref := range rec.Exact {
+			if ref.Digest == rec.Digest {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func plural(n int) string {
+	if n == 1 {
+		return ""
+	}
+	return "s"
+}
+
+// status is Status from the state in memory. Caller holds st.mu.
+func (st *wsState) status(w Workspace) Status {
+	s := Status{Root: st.root, Indexed: st.graph != nil || len(st.files) > 0, Files: len(st.files),
+		IndexedAt: st.indexedAt, IndexWall: st.indexWall, RefreshedAt: st.refreshedAt, RefreshWall: st.refreshWall,
+		Extracted: st.extracted, CacheHits: st.hits}
+	if st.graph != nil {
+		s.Nodes, s.Edges = st.graph.Size()
+	}
+	byDir := map[string]*MemberStatus{}
+	for _, m := range w.Members {
+		d := cleanDir(m.Dir)
+		if byDir[d] != nil {
+			continue
+		}
+		ms := &MemberStatus{Dir: d, Tiers: []string{"syntactic"}, ExactPacks: exactPacksOf(w, m)}
+		for _, r := range st.reports {
+			if r.Dir == d && len(r.Lines) > 0 && !slices.Contains(ms.ExactPacks, r.Pack) {
+				ms.ExactPacks = append(ms.ExactPacks, r.Pack) // its exact facts come with its builds
+			}
+		}
+		if len(ms.ExactPacks) > 0 {
+			ms.Tiers = append(ms.Tiers, "exact")
+		}
+		if r := st.members[d]; r != nil {
+			ms.Pending = r.Pending || st.running[d]
+			ms.ExactAt, ms.ExactWall, ms.ExactErr, ms.Diagnostics = r.ExactAt, r.ExactWall, r.Err, r.Diagnostics
+			if p, ok := st.progress(d, time.Now()); ok {
+				ms.Pass, ms.Progress = p, "exact pass "+p.String()
+			}
+		}
+		byDir[d] = ms
+	}
+	for p, rec := range st.files {
+		ms := byDir[memberOf(w.Members, p)]
+		if ms == nil {
+			continue
+		}
+		ms.Files++
+		for _, ref := range rec.Exact {
+			if ref.Digest == rec.Digest {
+				ms.ExactFiles++
+				break
+			}
+		}
+	}
+	for _, ms := range byDir {
+		s.Members = append(s.Members, *ms)
+	}
+	slices.SortFunc(s.Members, func(a, b MemberStatus) int { return strings.Compare(a.Dir, b.Dir) })
+	st.pmu.Lock()
+	s.Snapshot, s.SnapshotAt = st.snapshot, st.snapshotAt
+	st.pmu.Unlock()
+	return s
+}
+
+// pipeOrdered runs produce on its own goroutine; each work it emits runs on one of GOMAXPROCS
+// goroutines, and apply gets the results on the calling goroutine in the order emitted. At most
+// window works are emitted and not yet applied (emit blocks). It returns produce's error after
+// every emitted work was applied.
+func pipeOrdered[R any](window int, produce func(emit func(func() R)) error, apply func(R)) error {
+	type slot struct {
+		work func() R
+		r    R
+		done chan struct{}
+	}
+	order := make(chan *slot, max(window, 1))
+	work := make(chan *slot, max(window, 1))
+	var wg sync.WaitGroup
+	for range runtime.GOMAXPROCS(0) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for s := range work {
+				s.r = s.work()
+				close(s.done)
+			}
+		}()
+	}
+	var perr error
+	go func() {
+		defer close(order)
+		defer close(work)
+		perr = produce(func(w func() R) {
+			s := &slot{work: w, done: make(chan struct{})}
+			order <- s // the window: blocks while window works wait to be applied
+			work <- s
+		})
+	}()
+	for s := range order {
+		<-s.done
+		apply(s.r)
+	}
+	wg.Wait()
+	return perr
+}

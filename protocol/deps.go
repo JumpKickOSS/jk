@@ -1,0 +1,125 @@
+package protocol
+
+import "encoding/json"
+
+// ---- dependency queries and edits (client → jkd → pack) ----
+//
+// The deps/* family answers what a user asks of a project's dependencies, in any language: the
+// resolved tree, why a package is there at the version it has, what could move, and edits to
+// the manifest. The same params and result travel on both contracts: a client names a project
+// directory (Dir) and members; jkd asks each member's pack with the members it owns and the
+// pack's lock section (Lock), and joins the answers. A package is the pack's own spelling
+// (maven:org.slf4j:slf4j-api, npm:react), as in ResolvedPackage; a scope is the pack's word for
+// the role a dependency plays (main, test, processor, dev, peer), rendered as given.
+
+// DepsParams: deps/tree, deps/why and deps/outdated.
+type DepsParams struct {
+	// Dir is the project (client → jkd); Members narrows it (empty: the member Dir names, else
+	// every member). jkd sends the pack only Members, each one of the pack's.
+	Dir     string   `json:"dir,omitempty"`
+	Members []string `json:"members,omitempty"`
+	// Package is what deps/why asks about: a package id, or a name the pack matches (a Maven
+	// group:artifact, an artifact alone, an npm name).
+	Package string `json:"package,omitempty"`
+	// Lock is the pack's lock section (jkd → pack), as deps/resolve gets it.
+	Lock json.RawMessage `json:"lock,omitempty"`
+	// Offline: deps/outdated answers from what is on this machine.
+	Offline bool   `json:"offline,omitempty"`
+	Token   string `json:"token,omitempty"`
+}
+
+// DepsResult is each member's answer.
+type DepsResult struct {
+	Members     []MemberDeps `json:"members,omitempty"`
+	Diagnostics []Diagnostic `json:"diagnostics,omitempty"`
+}
+
+// MemberDeps is one member's answer to a deps/* query; the field of the query asked is set.
+type MemberDeps struct {
+	Member string `json:"member"`
+	Pack   string `json:"pack,omitempty"`
+	// Tree (deps/tree): the member's direct dependencies, each with what it brings, as resolved.
+	Tree []DepNode `json:"tree,omitempty"`
+	// Paths (deps/why): every way the member reaches the package asked about.
+	Paths []DepPath `json:"paths,omitempty"`
+	// Updates (deps/outdated): the packages that have a newer version than the one resolved.
+	Updates []DepUpdate `json:"updates,omitempty"`
+}
+
+// DepNode is a package in a resolved tree.
+type DepNode struct {
+	Package string `json:"package"`
+	Version string `json:"version,omitempty"`
+	// Requested is the selector the parent asked for, when the resolution picked another version.
+	Requested string `json:"requested,omitempty"`
+	Scope     string `json:"scope,omitempty"`
+	// Note is the pack's word on this node: "seen above" (its dependencies are listed once),
+	// "managed", "omitted: conflict".
+	Note string    `json:"note,omitempty"`
+	Deps []DepNode `json:"deps,omitempty"`
+}
+
+// DepPath is one way a member reaches a package.
+type DepPath struct {
+	// Chain is package@version from the member's direct dependency to the package asked about.
+	Chain []string `json:"chain"`
+	Scope string   `json:"scope,omitempty"`
+	// Rule is why the package has the version it has: the pack's sentence (the highest version
+	// any path asks for, a platform's pin, the lock's preference, a member's constraint).
+	Rule string `json:"rule,omitempty"`
+}
+
+// DepUpdate is a package with a newer version.
+type DepUpdate struct {
+	Package string `json:"package"`
+	Current string `json:"current"`
+	// Latest is the newest version the repositories list; Compatible the newest the member's
+	// selector or the package's compatibility rule (the same major) admits.
+	Latest     string `json:"latest,omitempty"`
+	Compatible string `json:"compatible,omitempty"`
+	Scope      string `json:"scope,omitempty"`
+	// Direct says the member declares the package itself; Selector is what it declares (an exact
+	// version is a pin, which jk update moves; a range or "latest" floats on a relock).
+	Direct   bool   `json:"direct,omitempty"`
+	Selector string `json:"selector,omitempty"`
+}
+
+// DepsEditParams: deps/edit. Add and Remove change a member's manifest; the pack answers the new
+// text of each file it edits (keeping comments and layout), and jkd writes them.
+type DepsEditParams struct {
+	Dir    string `json:"dir,omitempty"`
+	Member string `json:"member,omitempty"`
+	// Add are dependencies to declare (or whose version to change); Remove, by package or name.
+	Add    []DepChange `json:"add,omitempty"`
+	Remove []string    `json:"remove,omitempty"`
+	// DryRun answers the edits without writing them (client → jkd).
+	DryRun bool `json:"dryRun,omitempty"`
+	// Offline: a version the pack must look up (an Add without one) comes from this machine.
+	Offline bool   `json:"offline,omitempty"`
+	Token   string `json:"token,omitempty"`
+}
+
+// DepChange is one dependency to declare.
+type DepChange struct {
+	// Package is the package or a name the pack resolves (a Maven group:artifact, an alias).
+	Package string `json:"package"`
+	// Version is the selector to write; empty asks the pack for the newest release.
+	Version string `json:"version,omitempty"`
+	// Scope is the role (main by default; the pack's words, test, processor, ...).
+	Scope string `json:"scope,omitempty"`
+}
+
+// DepsEditResult is the edits and what they declare.
+type DepsEditResult struct {
+	Edits []FileEdit `json:"edits,omitempty"`
+	// Declared says, one line each, what the manifest now declares that it did not ("commons-lang3
+	// = 3.21.0 in [java.dependencies]"), and what it no longer does.
+	Declared    []string     `json:"declared,omitempty"`
+	Diagnostics []Diagnostic `json:"diagnostics,omitempty"`
+}
+
+// FileEdit is the whole new text of a file.
+type FileEdit struct {
+	File string `json:"file"`
+	Text string `json:"text"`
+}

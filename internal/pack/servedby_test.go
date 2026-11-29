@@ -1,0 +1,104 @@
+package pack
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"sync"
+	"sync/atomic"
+	"testing"
+
+	"jumpkick.build/jk/internal/rpc"
+	"jumpkick.build/jk/protocol"
+)
+
+// servingHost is an in-process pack host whose descriptor says it serves its pool itself
+// (WorkerLaunch.servedBy "host"): worker/hello and worker/execute arrive on its own connection.
+type servingHost struct {
+	hellos, executes atomic.Int32
+	mu               sync.Mutex
+	execs            []string
+}
+
+func (h *servingHost) serve(ctx context.Context, rwc ioRWC) error {
+	mux := rpc.NewMux()
+	var conn *rpc.Conn
+	ready := make(chan struct{})
+	mux.Register("pack/describe", rpc.Typed(func(_ context.Context, _ protocol.DescribeParams) (protocol.Descriptor, error) {
+		return protocol.Descriptor{Contract: protocol.ContractVersion, Pack: "one", Version: "1", Depth: protocol.DepthOwn, Resolution: "none",
+			StepKinds: []protocol.StepKindDecl{{Kind: "one:make", Label: "make", Stage: "compile"}},
+			Workers: []protocol.WorkerLaunch{{Pool: "tools", Argv: []string{"unused"}, ServedBy: "host", Reuse: "warm",
+				Concurrency: 4, Memory: protocol.MemorySpec{DefaultBytes: 1 << 20}}}}, nil
+	}))
+	mux.Register("member/read", rpc.Typed(func(_ context.Context, p protocol.MemberReadParams) (protocol.MemberReadResult, error) {
+		return protocol.MemberReadResult{Name: filepath.Base(p.Dir)}, nil
+	}))
+	mux.Register("plan/actions", rpc.Typed(func(_ context.Context, p protocol.PlanParams) (protocol.PlanResult, error) {
+		var out protocol.PlanResult
+		for _, m := range p.Members {
+			out.Actions = append(out.Actions, protocol.Action{
+				ID: m.Member + ":one:make", Member: m.Member, Kind: "one:make",
+				Inputs:  []protocol.Input{{Role: "source", Glob: "src/**"}},
+				Outputs: []protocol.OutputDecl{{Name: "out", Path: "out.txt", Kind: "file"}},
+				Key:     protocol.KeyMaterial{Version: "1"},
+				Run:     protocol.Run{Worker: &protocol.WorkerRun{Pool: "tools"}},
+			})
+		}
+		return out, nil
+	}))
+	mux.Register("worker/hello", rpc.Typed(func(_ context.Context, p protocol.WorkerHelloParams) (protocol.WorkerHelloResult, error) {
+		h.hellos.Add(1)
+		return protocol.WorkerHelloResult{Contract: protocol.ContractVersion, PID: os.Getpid(), Concurrency: p.Concurrency}, nil
+	}))
+	mux.Register("worker/execute", rpc.Typed(func(ctx context.Context, p protocol.ExecuteParams) (protocol.ExecuteResult, error) {
+		h.executes.Add(1)
+		h.mu.Lock()
+		h.execs = append(h.execs, p.Exec)
+		h.mu.Unlock()
+		<-ready
+		_ = conn.Notify(ctx, protocol.MethodWorkerEvent, protocol.WorkerEvent{Exec: p.Exec, Type: "label", Text: "made on the host"})
+		if err := os.WriteFile(p.Outputs[0].Path, []byte("made\n"), 0o644); err != nil {
+			return protocol.ExecuteResult{}, err
+		}
+		return protocol.ExecuteResult{Exec: p.Exec, Status: "succeeded"}, nil
+	}))
+	mux.Register("pack/shutdown", rpc.Typed(func(_ context.Context, _ json.RawMessage) (struct{}, error) {
+		return struct{}{}, nil
+	}))
+	conn = rpc.NewConn(rwc, rwc, rpc.Options{Handler: mux})
+	close(ready)
+	select {
+	case <-conn.Done():
+	case <-ctx.Done():
+	}
+	return nil
+}
+
+// TestHostServesItsPool: a pool whose launch says servedBy "host" starts no worker process: jkd
+// says worker/hello and sends worker/execute on the host's own connection, routes the execution's
+// worker/event to the step, and keeps the one worker warm for the next execution (one hello).
+func TestHostServesItsPool(t *testing.T) {
+	w := newWS(t, nil)
+	h := &servingHost{}
+	if err := w.m.RegisterInProcess(InProcess{Pack: "one", Host: h.serve}); err != nil {
+		t.Fatal(err)
+	}
+	a := w.member("a", "one", `{}`, map[string]string{"src/x.txt": "x"})
+	b := w.member("b", "one", `{}`, map[string]string{"src/y.txt": "y"})
+	if r := w.run(context.Background(), w.plan(a, b)); !r.Success {
+		t.Fatalf("run: %+v", r.Nodes)
+	}
+	if got := h.executes.Load(); got != 2 {
+		t.Fatalf("the host ran %d executions, want 2", got)
+	}
+	if got := h.hellos.Load(); got != 1 {
+		t.Errorf("worker/hello sent %d times, want once (one warm worker on the host)", got)
+	}
+	if l := w.labels("a:one:make"); len(l) == 0 || l[len(l)-1] != "made on the host" {
+		t.Errorf("the execution's worker/event did not reach the step: %v", l)
+	}
+	if idle, busy := w.m.Workers(); idle+busy != 1 {
+		t.Errorf("workers %d idle %d busy, want the one the host serves", idle, busy)
+	}
+}

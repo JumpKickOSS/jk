@@ -1,0 +1,441 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://jumpkick.build/protocol/common.schema.json",
+  "title": "Shared definitions",
+  "description": "Values every contract uses: identifiers, toolchain tokens, step kinds, locations, diagnostics and the neutral test model.",
+  "$defs": {
+    "PackName": {
+      "description": "A language pack's name: lower-case, the key of its per-pack sections (\"java\", \"go\", \"node\").",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*$"
+    },
+    "PackSections": {
+      "description": "Per-pack sections: one object per pack, keyed by pack name. The core never reads inside them; each pack publishes the schema of its own section in its descriptor.",
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/PackName"
+      },
+      "additionalProperties": {
+        "type": "object"
+      }
+    },
+    "Toolchain": {
+      "description": "A toolchain token, toolchain:<kind>:<identity>. The kind is the pack's (jdk, go, node, dotnet); the identity is whatever pins it exactly (vendor-version, a content digest).",
+      "type": "string",
+      "pattern": "^toolchain:[a-z][a-z0-9-]*:[^\\s:][^\\s]*$"
+    },
+    "ToolchainKind": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*$"
+    },
+    "StepKind": {
+      "description": "An open, namespaced step or action kind: <namespace>:<name>[:<more>], e.g. java:compile, go:test, node:install, core:fetch. Clients render kinds they have never heard of.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*(:[a-z0-9][a-z0-9._-]*)+$"
+    },
+    "Member": {
+      "description": "A workspace member, by its directory relative to the workspace root with forward slashes and no trailing slash; \".\" is the root (or the only project). Never empty, so an omitted member is never confused with the root.",
+      "type": "string",
+      "pattern": "^(\\.|[^/.][^\\\\]*[^/\\\\]|[^/.\\\\])$"
+    },
+    "JobId": {
+      "description": "A job's id, unique for the daemon's lifetime and the handle every client cancels, suspends or attaches by.",
+      "type": "integer",
+      "minimum": 1
+    },
+    "Digest": {
+      "description": "A content digest, <algorithm>:<lower-case hex>.",
+      "type": "string",
+      "pattern": "^[a-z0-9]+:[0-9a-f]{16,}$"
+    },
+    "Millis": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "EpochMillis": {
+      "description": "Unix time in milliseconds.",
+      "type": "integer"
+    },
+    "Bytes": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "Platform": {
+      "description": "A target platform. os and arch use Go's GOOS/GOARCH spellings; variant and libc only when they matter.",
+      "type": "object",
+      "properties": {
+        "os": {
+          "type": "string",
+          "minLength": 1
+        },
+        "arch": {
+          "type": "string",
+          "minLength": 1
+        },
+        "variant": {
+          "type": "string"
+        },
+        "libc": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "os",
+        "arch"
+      ],
+      "additionalProperties": false
+    },
+    "Location": {
+      "description": "A place in a file. Lines and columns are 1-based; a column counts UTF-8 bytes.",
+      "type": "object",
+      "properties": {
+        "file": {
+          "type": "string",
+          "minLength": 1
+        },
+        "line": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "col": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "endLine": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "endCol": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "file"
+      ],
+      "additionalProperties": false
+    },
+    "Severity": {
+      "description": "error fails the step; warning is shown; notice is something left out of what the step built that the user must act on, shown on every verdict; info is detail. A reader treats a severity it does not know as warning.",
+      "type": "string",
+      "enum": [
+        "error",
+        "warning",
+        "notice",
+        "info"
+      ]
+    },
+    "Snippet": {
+      "type": "object",
+      "properties": {
+        "start": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Line number of the first line."
+        },
+        "lines": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "start"
+      ],
+      "additionalProperties": false
+    },
+    "Finding": {
+      "description": "A quality lane's structured result in a diagnostic's data: an advisory against a package, a policy violation, a guard rule's site, a member's coverage.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["advisory", "policy", "rule", "coverage"]
+        },
+        "id": {
+          "type": "string",
+          "description": "The advisory's or the rule's id."
+        },
+        "package": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "severity": {
+          "type": "string",
+          "description": "An advisory's: critical, high, medium, low or unknown."
+        },
+        "summary": {
+          "type": "string"
+        },
+        "fixedIn": {
+          "type": "string"
+        },
+        "aliases": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "ignored": {
+          "type": "boolean",
+          "description": "An unexpired ignore entry covers the advisory."
+        },
+        "reason": {
+          "type": "string"
+        },
+        "until": {
+          "type": "string"
+        },
+        "ignoreExpired": {
+          "type": "boolean"
+        },
+        "baselined": {
+          "type": "boolean",
+          "description": "The rule's baseline accepts the site."
+        },
+        "covered": {
+          "type": "integer"
+        },
+        "missed": {
+          "type": "integer"
+        },
+        "branchesCovered": {
+          "type": "integer"
+        },
+        "branchesMissed": {
+          "type": "integer"
+        },
+        "report": {
+          "type": "string",
+          "description": "Where a report file was written."
+        }
+      },
+      "required": ["kind"],
+      "additionalProperties": false
+    },
+    "Diagnostic": {
+      "description": "One diagnostic: a compiler message, a failed test, a resolve conflict. Neutral; a pack puts what only it understands in data.",
+      "type": "object",
+      "properties": {
+        "severity": {
+          "$ref": "#/$defs/Severity"
+        },
+        "message": {
+          "type": "string"
+        },
+        "code": {
+          "type": "string",
+          "description": "jk's own code for the diagnostic (compile, test-failure, resolve-conflict, …)."
+        },
+        "key": {
+          "type": "string",
+          "description": "The tool's own key for it (a javac key, a go vet analyzer)."
+        },
+        "location": {
+          "$ref": "#/$defs/Location"
+        },
+        "manifestKey": {
+          "type": "string",
+          "minLength": 1,
+          "description": "A dotted key of the member's jk.toml the diagnostic is about (go.targets, java.release); jkd turns it into a location (file, line, column) before the diagnostic reaches a client. Packs set it instead of a location when they read a table jkd parsed."
+        },
+        "test": {
+          "$ref": "#/$defs/TestId"
+        },
+        "exception": {
+          "type": "string",
+          "description": "The thrown type of a failed test, in the language's own spelling."
+        },
+        "stack": {
+          "type": "string"
+        },
+        "snippet": {
+          "$ref": "#/$defs/Snippet"
+        },
+        "worker": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Which worker produced it, when several ran the step."
+        },
+        "textId": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Stream-local id of this diagnostic's text, for later repeats."
+        },
+        "sameAs": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "This diagnostic's text is that of textId N, sent earlier; message and stack may be omitted."
+        },
+        "replayedFrom": {
+          "$ref": "#/$defs/EpochMillis",
+          "description": "Set when a cache hit replayed this diagnostic from its action's reports: when the run that produced it ran."
+        },
+        "data": {
+          "type": "object",
+          "description": "Pack-specific detail (an unsatisfiable resolve's conflict, a fix-it)."
+        }
+      },
+      "required": [
+        "severity",
+        "message"
+      ],
+      "additionalProperties": false
+    },
+    "TestId": {
+      "description": "A test: a container path and, for a single case, the case. The pack decides what the levels mean (Java: class, nested class; Go: package; JS: file, describe blocks).",
+      "type": "object",
+      "properties": {
+        "container": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1
+        },
+        "case": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "container"
+      ],
+      "additionalProperties": false
+    },
+    "TestOutcome": {
+      "type": "string",
+      "enum": [
+        "passed",
+        "failed",
+        "skipped",
+        "aborted"
+      ]
+    },
+    "TestResult": {
+      "description": "One test case's result in the neutral model.",
+      "type": "object",
+      "properties": {
+        "test": {
+          "$ref": "#/$defs/TestId"
+        },
+        "outcome": {
+          "$ref": "#/$defs/TestOutcome"
+        },
+        "durationMs": {
+          "$ref": "#/$defs/Millis"
+        },
+        "message": {
+          "type": "string"
+        },
+        "exception": {
+          "type": "string"
+        },
+        "location": {
+          "$ref": "#/$defs/Location"
+        },
+        "stack": {
+          "type": "string"
+        },
+        "output": {
+          "type": "string",
+          "description": "The case's captured output, when the pack captures it per case."
+        },
+        "attempt": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Which attempt this is, when the case was retried."
+        },
+        "replayedFrom": {
+          "$ref": "#/$defs/EpochMillis",
+          "description": "The outcome was replayed from a record made then, not run."
+        }
+      },
+      "required": [
+        "test",
+        "outcome"
+      ],
+      "additionalProperties": false
+    },
+    "SlowCase": {
+      "type": "object",
+      "properties": {
+        "case": {
+          "type": "string",
+          "minLength": 1
+        },
+        "durationMs": {
+          "$ref": "#/$defs/Millis"
+        }
+      },
+      "required": [
+        "case",
+        "durationMs"
+      ],
+      "additionalProperties": false
+    },
+    "TestContainerResult": {
+      "description": "A finished test container (a Java class, a Go package): its counts and its slowest cases.",
+      "type": "object",
+      "properties": {
+        "container": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1
+        },
+        "tests": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "failed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "skipped": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "durationMs": {
+          "$ref": "#/$defs/Millis"
+        },
+        "tier": {
+          "type": "string",
+          "description": "The suite or tier the container ran in."
+        },
+        "slow": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SlowCase"
+          }
+        },
+        "passedOnRerun": {
+          "type": "boolean",
+          "description": "Passed after an earlier run under the same inputs recorded it failed."
+        },
+        "replayedFrom": {
+          "$ref": "#/$defs/EpochMillis"
+        }
+      },
+      "required": [
+        "container",
+        "tests",
+        "failed",
+        "skipped",
+        "durationMs"
+      ],
+      "additionalProperties": false
+    },
+    "PackageRef": {
+      "description": "A package in an ecosystem: <system>:<name>, e.g. maven:org.slf4j:slf4j-api, npm:react, go:golang.org/x/sys.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*:.+$"
+    }
+  }
+}

@@ -1,0 +1,59 @@
+# Packaging and publishing
+
+The Java harness plans these with the old jk's own packaging code, run on its `javac` worker
+(`packs/java/DESIGN.md`). Each verb takes `-m` members and `-p` profile.
+
+## What a build makes
+
+| Output | When | Test |
+|---|---|---|
+| The jar (and, outside a jk workspace, its POM) | Every build | `TestJavaShip` |
+| The `-sources` jar | A library, in every build | `TestJavaShip` |
+| The javadoc jar | `[java] javadoc = true`, or under `jk publish` | `TestJavaShip` |
+| The fat jar (`-all.jar`) | `[java.application] assembly` | `TestJavaAppOutputs` |
+| The lib-dir layout and its `.zip` | `[java.application] lib-dir` | `TestJavaAppOutputs` |
+| A jlink runtime image and its archive | `[java.jlink]` (linked, trained, started) | `TestJavaAppOutputs` |
+| A war | `[java.war]` | `TestJavaWar` |
+
+Each is a cached action: a second build replays them.
+
+## Verbs
+
+| Verb | What | Test |
+|---|---|---|
+| `jk install` (`-S` skips tests) | Build, test, and install into the Maven local repository (`JK_M2_LOCAL`, `settings.xml`, else `~/.m2/repository`) under jk's slot policy: a release with other bytes, or one another tool wrote, is refused; a jk-written snapshot is replaced. MCP `build(kind=install)` | `TestJavaShip` |
+| `jk publish` (`-R <name\|url\|central>`, `-s` allow snapshot, `-U` dry run, `-S`) | Build, test and publish to a Maven repository, or Central (a bundle, then the Central Portal upload; `[java.publish] hold = true` stops at validated). Signed with GPG over `[publish] key-file`, the passphrase from `JK_GPG_PASSPHRASE`. An SBOM pair and signed SLSA provenance ride beside the jar. MCP `publish()`\* is a dry run unless `upload=true` | `TestJavaShip`, `TestJavaCentralPortal` |
+| `jk docs` (alias `jk javadoc`) | The API documentation archive of every library, no tests | `TestJavaDocsVerb` |
+| `jk assemble` (`--fat`, `--minified`) | One bundled archive of every runtime dependency; `--minified` also shrinks it (R8) | `TestJavaAssemble`, `TestJavaMinified` |
+| `jk native` | A native executable with GraalVM `native-image` (the member's JDK if it is a GraalVM, else `GRAALVM_HOME`). Never in a default build. Minutes and gigabytes | `TestJavaNativeImage` (opt-in) |
+| `jk image` (`-T` main, `-U` registry, `-W` tag, `-Z` tarball, `-X` docker executable) | A container image with Jib: pushed, loaded into a local engine, or written as an archive | `TestJavaImage` (loopback registry) |
+| `jk release` (`--major\|--minor\|--patch`, `--publish ci\|local\|none`, `--no-push`, `--dry-run`, `--undo`) | Build, test and install the declared version, tag it, move `jk.toml` to the next version in its own commit after relocking, push, and publish when this machine publishes. `--undo` takes back a release cut here and not pushed | `TestJavaRelease` (throwaway git repositories, a loopback repository, a fake Portal) |
+
+\* off the default MCP list.
+
+Where `jk publish` sends: `--repository`, else `[java.publish] repository`: `central`, a URL, or a
+`[java.repositories]` entry's `publish-url`, else its `url`. A snapshot needs `--allow-snapshot`.
+`[publish] skip = true` plans nothing. Central needs signing and a key. Logins come from `jk repo
+login` ([dependencies.md](dependencies.md)); the worker never sees them.
+
+`jk verify` rebuilds a scratch copy with every action redone and compares the packaged outputs by
+digest (`TestJavaVerify`).
+
+## What is missing
+
+- **Sigstore**: no keyless signing. `jk image --sigstore` is a flag, but Sigstore is listed as not
+  done (`docs/plan.md`) and the harness leaves out jk-sigstore's client; not verified what the flag
+  does.
+- `jk install --destination jk` and launcher shims are not done.
+- Native image: no heap retries; running with the reachability metadata flags is not done.
+- Images: no Dockerfile images, no AOT training, no digest pin of the base image, no registry logins
+  held by jkd.
+- `jk release` does not infer a local publish and does not check a remote claim. It and the Portal
+  upload were tested only against fakes.
+- `jk verify` may refresh your cache records with the rebuild's.
+- Framework batteries other than Spring Boot's jar and Micronaut are refused. Spring Boot's
+  `aot = true` step is warned and not run.
+- Publishing was tested only against loopback repositories and a fake Central Portal, never a
+  real one.
+- `packs/java/DESIGN.md` says no SBOM or provenance files are written; `e2e/ship_test.go` tests
+  that they are. The design note is out of date.

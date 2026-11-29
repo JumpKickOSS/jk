@@ -1,0 +1,386 @@
+// SPDX-License-Identifier: Apache-2.0
+package cc.jumpkick.pack;
+
+import cc.jumpkick.config.JkBuildParseException;
+import cc.jumpkick.config.JkBuildParser;
+import cc.jumpkick.jsonl.MiniJson;
+import cc.jumpkick.layout.SourceLayout;
+import cc.jumpkick.model.Dependency;
+import cc.jumpkick.model.JkBuild;
+import cc.jumpkick.model.Project;
+import cc.jumpkick.model.Scope;
+import cc.jumpkick.runtime.TestStampInputs;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Supplier;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * member/read through jk's own manifest model, adapted to jkd's workspace. jkd owns the workspace
+ * (its root's {@code [workspace] members}) and the core keys ({@code name}, {@code version},
+ * {@code description}); this pack owns the {@code [java]} table. Each member's own {@code jk.toml}
+ * is read as jk's flat text ({@link ManifestTranslation}) with {@link JkBuildParser#parseLocal}
+ * (never through jk's own workspace locator, whose root format is not jkd's), with the core fields
+ * jkd sent and the keys the member inherits from the workspace root's {@code [java]} table
+ * ({@code group}, {@code version}, the {@code kotlin}, {@code groovy} and {@code scala} versions) written in front of it.
+ *
+ * <p>A dependency written {@code lib.workspace = true} whose key names a sibling (by the member
+ * names jkd lists in {@code workspace}) is a member edge: its id goes in {@code dependsOn}, and
+ * the sibling's classes and its non-optional dependencies reach this member as jk's workspaces
+ * define (see {@link Resolutions} and {@link Planner}).
+ */
+final class Members {
+
+    /** A member as read: its manifest model, directory, siblings it depends on. */
+    record Member(
+            String id,
+            Path dir,
+            JkBuild build,
+            boolean simpleLayout,
+            String name,
+            String version,
+            List<String> mainSiblings,
+            List<String> testSiblings,
+            @Nullable String rootGroup,
+            @Nullable Path javaRoot) {
+        Project project() {
+            return build.project();
+        }
+
+        int release() {
+            int r = project().javaRelease();
+            return r > 0 ? r : Runtime.version().feature();
+        }
+
+        String group() {
+            String g = project().group();
+            return g == null ? "" : g;
+        }
+
+        /**
+         * True when the member belongs to a jk (Java) workspace: a root with a jk-format lock
+         * ({@link JavaWorkspace}). Then {@link #build} is jk's own effective model of the
+         * member (root inheritance, workspace dependencies, managed pins), and its siblings,
+         * classpaths and lock are read the way jk's engine reads them.
+         */
+        boolean javaWorkspace() {
+            return javaRoot != null;
+        }
+    }
+
+    private final Map<String, Member> byId = new ConcurrentHashMap<>();
+
+    /**
+     * A member/read answered while the manifests had the stamp {@code stamp}: asked again with the
+     * same parameters under the same stamp, it is answered from here. Reading a member through the
+     * manifest overlay parses its manifest and the workspace's again on every request (jk's model
+     * keeps no memo while an overlay is bound), so a no-op build would otherwise pay that for every
+     * member.
+     */
+    private record Answer(Map<String, Object> params, String stamp, Member member, Map<String, Object> result) {}
+
+    private final Map<String, Answer> answers = new ConcurrentHashMap<>();
+    private final Supplier<String> stamp;
+
+    /** {@code stamp}: what every member's reading depends on, as a cheap stamp ({@link Manifests#stamp}). */
+    Members(Supplier<String> stamp) {
+        this.stamp = stamp;
+    }
+
+    private final Map<String, Map<String, Object>> paramsById = new ConcurrentHashMap<>();
+
+    @Nullable
+    Member get(String id) {
+        return byId.get(id);
+    }
+
+    /** Every member read so far, by id. */
+    Map<String, Member> all() {
+        return Map.copyOf(byId);
+    }
+
+    /** The member, read again from its last member/read when this host has not read it (it restarted). */
+    Member require(String id, Path dir) {
+        Member m = byId.get(id);
+        if (m != null && m.dir().equals(dir)) return m;
+        Map<String, Object> p = paramsById.get(id);
+        if (p == null) p = J.obj("member", id, "dir", dir.toString());
+        Map<String, Object> r = read(p);
+        m = byId.get(id);
+        if (m == null)
+            throw new Rpc.Failure(Rpc.REQUEST_FAILED, "member " + id + ": " + MiniJson.write(r.get("diagnostics")));
+        return m;
+    }
+
+    /**
+     * The members {@code id} reaches over sibling edges, nearest first, itself excluded: over main
+     * edges only, or main and test edges of {@code id} itself (then main edges below it).
+     */
+    List<Member> closure(String id, boolean withTests) {
+        Set<String> seen = new LinkedHashSet<>();
+        List<String> queue = new ArrayList<>();
+        Member self = byId.get(id);
+        if (self == null) return List.of();
+        queue.addAll(self.mainSiblings());
+        if (withTests) queue.addAll(self.testSiblings());
+        while (!queue.isEmpty()) {
+            String next = queue.removeFirst();
+            if (next.equals(id) || !seen.add(next)) continue;
+            Member s = byId.get(next);
+            if (s != null) queue.addAll(s.mainSiblings());
+        }
+        List<Member> out = new ArrayList<>();
+        for (String s : seen) {
+            Member m = byId.get(s);
+            if (m != null) out.add(m);
+        }
+        return out;
+    }
+
+    Map<String, Object> read(Map<String, Object> p) {
+        String id = J.str(p, "member", ".");
+        // Compared as maps (decoded JSON: equal maps, equal requests), not written out again.
+        Map<String, Object> params = p;
+        String st = stamp.get();
+        Answer a = answers.get(id);
+        if (a != null && !st.isEmpty() && a.params().equals(params) && a.stamp().equals(st)) {
+            paramsById.put(id, p);
+            byId.put(id, a.member());
+            return a.result();
+        }
+        Map<String, Object> result = readNow(id, p);
+        Member m = byId.get(id);
+        if (m != null && J.maps(result, "diagnostics").isEmpty()) answers.put(id, new Answer(params, st, m, result));
+        else answers.remove(id);
+        return result;
+    }
+
+    private Map<String, Object> readNow(String id, Map<String, Object> p) {
+        Path dir = Path.of(J.str(p, "dir", ".")).toAbsolutePath().normalize();
+        Path toml = dir.resolve("jk.toml");
+        paramsById.put(id, p);
+        String fallbackName = String.valueOf(dir.getFileName());
+        if (!Files.isRegularFile(toml)) {
+            return J.obj(
+                    "name", J.str(p, "name", fallbackName),
+                    "diagnostics",
+                            J.list(J.obj(
+                                    "severity",
+                                    "error",
+                                    "message",
+                                    "no jk.toml in " + dir,
+                                    "location",
+                                    J.obj("file", toml.toString()))));
+        }
+        Map<String, Object> pack = J.map(J.map(p, "tables"), ManifestTranslation.PACK);
+        Map<String, Object> rootPack = J.map(J.map(p, "rootTables"), ManifestTranslation.PACK);
+        Path javaRoot = JavaWorkspace.rootOf(dir);
+        JkBuild build;
+        JkBuild local;
+        try {
+            String text = Manifests.flatText(toml, javaRoot != null);
+            local = JkBuildParser.parseLocal(text, toml);
+            if (javaRoot != null) {
+                // jk's own model: inheritance from the root, workspace dependencies and managed
+                // pins, as jk's engine reads the member. Sibling edges still come from the member's
+                // own text (local), where a sibling is still a workspace reference.
+                build = JkBuildParser.parse(toml);
+            } else {
+                StringBuilder prefix = new StringBuilder();
+                String version = J.str(p, "version");
+                if (absent(local.project().version()) && version != null) {
+                    prefix.append("version = ").append(tomlScalar(version)).append('\n');
+                }
+                if (!pack.containsKey("group")
+                        && absent(local.project().group())
+                        && rootPack.get("group") instanceof String g) {
+                    prefix.append("group = ").append(tomlScalar(g)).append('\n');
+                }
+                if (!pack.containsKey("version")
+                        && (rootPack.get("version") instanceof Number || rootPack.get("version") instanceof String)) {
+                    prefix.append("java = ")
+                            .append(tomlScalar(rootPack.get("version")))
+                            .append('\n');
+                }
+                // The compiler versions of the other languages are inherited too, as jk's members
+                // inherit them from the root (a Kotlin workspace pins kotlin once, at the root).
+                for (String lang : List.of("kotlin", "groovy", "scala")) {
+                    if (!pack.containsKey(lang) && rootPack.get(lang) instanceof String v) {
+                        prefix.append(lang).append(" = ").append(tomlScalar(v)).append('\n');
+                    }
+                }
+                build = prefix.isEmpty() ? local : JkBuildParser.parseLocal(prefix + text, toml);
+            }
+        } catch (JkBuildParseException | IOException | IllegalStateException e) {
+            // A battery's table jk's model refuses for want of the plugin (none is installed in
+            // the pack): say that the pack does not build it, not that a plugin is missing.
+            Unsupported.Finding battery = Unsupported.refusedTable(String.valueOf(e.getMessage()));
+            return J.obj(
+                    "name", J.str(p, "name", fallbackName),
+                    "diagnostics",
+                            J.list(J.obj(
+                                    "severity",
+                                    "error",
+                                    "code",
+                                    battery == null ? null : "java:unsupported",
+                                    "message",
+                                    battery == null
+                                            ? String.valueOf(e.getMessage())
+                                            : "not built: " + battery.message(),
+                                    "location",
+                                    J.obj("file", toml.toString()))));
+        }
+        Map<String, String> siblingByName = new LinkedHashMap<>();
+        for (Map<String, Object> w : J.maps(p, "workspace")) {
+            String wid = J.str(w, "member", "");
+            String wname = J.str(w, "name");
+            if (wname != null && !wid.equals(id) && J.strs(w, "packs").contains("java")) siblingByName.put(wname, wid);
+        }
+        List<Object> packages = new ArrayList<>();
+        List<Object> diags = new ArrayList<>();
+        Set<String> mainSiblings = new LinkedHashSet<>();
+        Set<String> testSiblings = new LinkedHashSet<>();
+        // In scope order: the model's map is an immutable copy, whose order differs from one JVM to
+        // the next, and jkd replays a cached answer to a restarted host and compares the two.
+        List<Map.Entry<Scope, List<Dependency>>> scopes =
+                new ArrayList<>(local.dependencies().byScope().entrySet());
+        scopes.sort(Map.Entry.comparingByKey());
+        for (Map.Entry<Scope, List<Dependency>> e : scopes) {
+            boolean test = e.getKey().tomlSection().startsWith("test");
+            for (Dependency d : e.getValue()) {
+                if (d.isWorkspace()) {
+                    String sibling = siblingByName.get(d.library());
+                    if (sibling != null) {
+                        (test ? testSiblings : mainSiblings).add(sibling);
+                        continue;
+                    }
+                    // In a jk workspace a key no member answers to is a [workspace.dependencies]
+                    // catalog entry, which jk's model (build) already turned into a coordinate.
+                    if (javaRoot != null) continue;
+                    diags.add(J.obj(
+                            "severity", "error",
+                            "message",
+                                    d.library() + ".workspace = true names no Java member of this workspace"
+                                            + (siblingByName.isEmpty()
+                                                    ? ""
+                                                    : " (members: " + String.join(", ", siblingByName.keySet()) + ")"),
+                            "manifestKey", e.getKey().tomlSection() + "." + d.library()));
+                    continue;
+                }
+                if (d.isGit() || d.isPath() || d.isFile()) {
+                    diags.add(J.obj(
+                            "severity", "warning",
+                            "message",
+                                    d.library()
+                                            + ": only Maven coordinates and workspace members are supported by this pack yet",
+                            "manifestKey", e.getKey().tomlSection() + "." + d.library()));
+                    continue;
+                }
+                String selector = d.version() == null ? null : d.version().raw();
+                packages.add(J.obj(
+                        "package",
+                        "maven:" + d.module(),
+                        "selector",
+                        selector,
+                        "roles",
+                        J.list(e.getKey().tomlSection())));
+            }
+        }
+        testSiblings.removeAll(mainSiblings);
+        // The first-party worker jars a jk member's tests fork (jk's [build] test-plugin-jars):
+        // siblings this member's tests need built, though nothing compiles against them.
+        Set<String> workerSiblings = new LinkedHashSet<>();
+        if (javaRoot != null) {
+            Map<String, String> workers;
+            try {
+                workers = TestStampInputs.testStampWorkerJars(dir, build);
+            } catch (IOException unreadable) {
+                workers = Map.of(); // the suite then names no worker jar, as before
+            }
+            for (String jar : workers.values()) {
+                Path j = Path.of(jar).toAbsolutePath().normalize();
+                for (Map<String, Object> w : J.maps(p, "workspace")) {
+                    String wid = J.str(w, "member", "");
+                    String wdir = J.str(w, "dir");
+                    if (wid.equals(id) || wdir == null || !J.strs(w, "packs").contains("java")) continue;
+                    if (j.startsWith(Path.of(wdir).toAbsolutePath().normalize())) workerSiblings.add(wid);
+                }
+            }
+            workerSiblings.removeAll(mainSiblings);
+            workerSiblings.removeAll(testSiblings);
+        }
+        String name = J.str(p, "name");
+        if (blank(name))
+            name = blank(build.project().name())
+                    ? fallbackName
+                    : build.project().name();
+        String version =
+                absent(build.project().version()) ? "0.0.0" : build.project().version();
+        String rootGroup = rootPack.get("group") instanceof String g ? g : null;
+        Member m = new Member(
+                id,
+                dir,
+                build,
+                SourceLayout.isSimpleLayout(build.project(), dir),
+                name,
+                version,
+                List.copyOf(mainSiblings),
+                List.copyOf(testSiblings),
+                rootGroup,
+                javaRoot);
+        byId.put(id, m);
+        List<Object> dependsOn = new ArrayList<>(mainSiblings);
+        dependsOn.addAll(testSiblings);
+        dependsOn.addAll(workerSiblings);
+        String release = Integer.toString(m.release());
+        return J.obj(
+                "name", m.name(),
+                "version", m.version(),
+                "dependsOn", dependsOn,
+                "toolchains", J.list(J.obj("kind", JdkToolchain.KIND, "request", release, "level", release)),
+                "packages", packages,
+                "section",
+                        J.obj(
+                                "group", m.project().group(),
+                                "release", m.release(),
+                                "layout", m.simpleLayout() ? "simple" : "traditional"),
+                "diagnostics", diags);
+    }
+
+    private static boolean blank(@Nullable String s) {
+        return s == null || s.isBlank();
+    }
+
+    /** Not written: blank, or the model's placeholder for a field the workspace root supplies. */
+    private static boolean absent(@Nullable String s) {
+        return blank(s) || Project.VERSION_FROM_WORKSPACE.equals(s);
+    }
+
+    /** A TOML scalar for a value jkd sent as JSON: a string quoted, a number or boolean as written. */
+    static String tomlScalar(@Nullable Object v) {
+        if (v instanceof Number || v instanceof Boolean) return String.valueOf(v);
+        String s = String.valueOf(v);
+        StringBuilder b = new StringBuilder("\"");
+        for (char c : s.toCharArray()) {
+            switch (c) {
+                case '"' -> b.append("\\\"");
+                case '\\' -> b.append("\\\\");
+                case '\n' -> b.append("\\n");
+                case '\t' -> b.append("\\t");
+                default -> {
+                    if (c < 0x20) b.append(String.format("\\u%04x", (int) c));
+                    else b.append(c);
+                }
+            }
+        }
+        return b.append('"').toString();
+    }
+}

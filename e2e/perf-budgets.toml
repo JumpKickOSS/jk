@@ -1,0 +1,81 @@
+# Performance budgets: what CI's perf job holds the e2e metrics to (go run ./e2e/perfgate).
+#
+# Each [[budget]] names a metric the e2e suite records (the metric helper in harness_test.go,
+# written to $JK_E2E_METRICS) and its ceiling `max` in `unit`. A measurement above max fails the
+# gate; a budget with `required = true` fails it when no measurement came (a skipped self-host is
+# then a red gate, not a quiet one). `reference` is the Java-only jk's figure on the same step
+# (e2e/BENCH.md, "After wave C, integrated", 2026-11-28, the owner's machine): a measurement above
+# it is printed as a LOSS, which is reported but does not fail the gate. `max` is jkd's own figure
+# there with room for a CI machine; raise one only by hand, saying why in the commit.
+#
+# The figures were taken on a 24-core, 30 GB machine. On a smaller runner set JK_PERF_SCALE (the
+# walls' max and reference are multiplied by it; memory is not scaled).
+
+# jk's own Java tree through jkd (TestSelfHostJavaTree, JK_E2E_SELFHOST).
+[[budget]]
+metric = "selfhost.cold.wall"
+max = 48.0
+reference = 58.6
+unit = "s"
+required = true
+
+[[budget]]
+metric = "selfhost.cold.tree-peak"
+max = 2900
+reference = 3748
+unit = "MiB"
+required = true
+
+[[budget]]
+metric = "selfhost.cold.jkd-peak"
+max = 110
+unit = "MiB"
+required = true
+
+[[budget]]
+metric = "selfhost.noop.wall"
+max = 1.0
+reference = 0.6
+unit = "s"
+required = true
+
+[[budget]]
+metric = "selfhost.noop.jkd-peak"
+max = 110
+unit = "MiB"
+
+[[budget]]
+metric = "selfhost.body-edit.wall"
+max = 1.5
+reference = 1.6
+unit = "s"
+required = true
+
+[[budget]]
+metric = "selfhost.abi-edit.wall"
+max = 14.0
+reference = 9.8
+unit = "s"
+required = true
+
+[[budget]]
+metric = "selfhost.abi-edit.tree-peak"
+max = 2500
+reference = 3689
+unit = "MiB"
+
+# The default suite's small builds (every CI run measures these).
+[[budget]]
+metric = "go.tiny.first-build.wall"
+max = 30.0
+unit = "s"
+
+[[budget]]
+metric = "go.tiny.second-build.wall"
+max = 3.0
+unit = "s"
+
+[[budget]]
+metric = "java.single-module.first-build.wall"
+max = 60.0
+unit = "s"

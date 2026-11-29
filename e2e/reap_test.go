@@ -1,0 +1,414 @@
+package e2e
+
+// Reaping: every jkd a test causes is stopped, however the test binary ends.
+//
+// jk spawns jkd detached, in a session of its own (internal/transport), and a daemon idles for
+// hours before it exits on its own, so nothing ties one to the test that caused it except its home.
+// The harness therefore tracks homes, not processes. Each run of the test binary lists the homes
+// its tests made (and the daemons seen serving them) in a registry file under
+// <tmp>/jk-e2e-reap, and stops each home's daemon:
+//
+//   - in the test's t.Cleanup (stopDaemon), as before, with a kill when the daemon does not stop;
+//   - at the end of TestMain, for whatever a cleanup missed;
+//   - on SIGINT or SIGTERM, before the binary exits;
+//   - from a reaper: a copy of the test binary, in a session of its own and deaf to signals, that
+//     waits for its parent to close a pipe. It sees end-of-file however the parent ends, including
+//     SIGKILL and the -timeout panic, neither of which runs a cleanup;
+//   - at the start of the next run, for the registry of any earlier run whose process is gone
+//     (a reaper that was killed with it).
+//
+// A process is signalled only when it is known to serve one of those homes: it answered daemon
+// hello on the home's endpoint, or the harness recorded it from the home's PID file (with its
+// start instant, so a reused pid is not mistaken for it), or its command line names the home. A
+// home outside the temporary directory, or not named jkhome, is never acted on.
+
+import (
+	"bufio"
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"syscall"
+	"time"
+
+	"jumpkick.build/jk/internal/proc"
+	"jumpkick.build/jk/internal/transport"
+	"jumpkick.build/jk/protocol"
+)
+
+// reaperEnv, when set, makes the test binary the reaper of the registry file it names.
+const reaperEnv = "JK_E2E_REAPER"
+
+// stopGrace is how long a daemon gets to stop after daemon/shutdown (and again after SIGTERM)
+// before it is killed.
+const stopGrace = 15 * time.Second
+
+// reg is this run's registry; nil in a reaper.
+var reg *registry
+
+// stopping is set once the run reaps its daemons on a signal: a test's jk run would spawn another.
+var stopping atomic.Bool
+
+// respawnWait is how long a reap waits before looking again for a daemon spawned meanwhile by a
+// jk still running (one started just before the reap, or orphaned with its test binary).
+const respawnWait = 2 * time.Second
+
+// registry is one run's file of jk homes and the daemons seen serving them. Its first line names
+// the run's process ("run <pid> <start-ms>"); then "home <path>" and "daemon <pid> <start-ms>
+// <path>" lines follow, appended as tests make homes and run jk.
+type registry struct {
+	path string
+	mu   sync.Mutex
+	f    *os.File
+	seen map[string][]proc.Owner // home -> daemons recorded for it
+	pipe *os.File                // the reaper's stdin; closing it (or dying) starts the reaper
+}
+
+func registryDir() string { return filepath.Join(os.TempDir(), "jk-e2e-reap") }
+
+// startReaping sweeps the registries of dead runs, opens this run's, starts its reaper and stops
+// the daemons on SIGINT and SIGTERM. stop reaps what is left and ends the reaper.
+func startReaping(onSignal func()) (stop func(), err error) {
+	dir := registryDir()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	sweep(dir)
+	f, path, err := createRegistry(dir)
+	if err != nil {
+		return nil, err
+	}
+	r := &registry{path: path, f: f, seen: map[string][]proc.Owner{}}
+	if err := r.startReaper(); err != nil {
+		f.Close()
+		os.Remove(r.path)
+		return nil, fmt.Errorf("e2e: starting the daemon reaper: %w", err)
+	}
+	reg = r
+
+	nolog := func(string, ...any) {}
+	var once sync.Once
+	finish := func(again bool) {
+		once.Do(func() {
+			stopping.Store(true)
+			reapFile(r.path, r.seenCopy(), nolog)
+			if again { // tests are still running: one may have been spawning a daemon
+				time.Sleep(respawnWait)
+				reapFile(r.path, r.seenCopy(), nolog)
+			}
+			r.mu.Lock()
+			r.f.Close()
+			r.mu.Unlock()
+			os.Remove(r.path)
+			r.pipe.Close() // the reaper reads end-of-file, finds no registry and exits
+		})
+	}
+	sigs := make(chan os.Signal, 2)
+	signal.Notify(sigs, os.Interrupt, syscall.SIGTERM)
+	go func() {
+		s := <-sigs
+		fmt.Fprintf(os.Stderr, "e2e: %v: stopping the tests' daemons (again to skip)\n", s)
+		go func() { <-sigs; os.Exit(1) }() // the reaper finishes the job
+		finish(true)
+		if onSignal != nil {
+			onSignal()
+		}
+		os.Exit(1)
+	}()
+	stop = func() { finish(false) }
+	return stop, nil
+}
+
+// createRegistry makes this run's registry in dir, its run line already written. It is written
+// under a name a sweep does not look at and only then linked to its run-*.homes name: a run that
+// starts beside this one (another test binary, or this package's own child test binaries, which
+// start several at once) sweeps the directory, and a registry it read before its run line was
+// written would name no live run and be swept as a dead one's, leaving this run's reaper nothing
+// to reap.
+func createRegistry(dir string) (*os.File, string, error) {
+	f, err := os.CreateTemp(dir, "new-*")
+	if err != nil {
+		return nil, "", err
+	}
+	tmp := f.Name()
+	defer os.Remove(tmp)
+	me := proc.CurrentOwner()
+	_, err = fmt.Fprintf(f, "run %d %d\n", me.PID, me.StartMillis)
+	if cerr := f.Close(); err == nil { // closed before the link and the remove (Windows)
+		err = cerr
+	}
+	if err != nil {
+		return nil, "", err
+	}
+	// The temporary name is unique, so the run name made from it is too; a link never replaces
+	// an existing file.
+	path := filepath.Join(dir, "run-"+strings.TrimPrefix(filepath.Base(tmp), "new-")+".homes")
+	if err := os.Link(tmp, path); err != nil {
+		return nil, "", err
+	}
+	if f, err = os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0); err != nil {
+		os.Remove(path)
+		return nil, "", err
+	}
+	return f, path, nil
+}
+
+// startReaper starts this binary as the registry's reaper, holding the write end of its stdin.
+func (r *registry) startReaper() error {
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	pr, pw, err := os.Pipe()
+	if err != nil {
+		return err
+	}
+	defer pr.Close()
+	cmd := exec.Command(self, "-test.run", "^$")
+	cmd.Env = append(os.Environ(), reaperEnv+"="+r.path)
+	cmd.Stdin = pr // stdout and stderr stay closed: go test waits for its binary's to close
+	detachReaper(cmd)
+	if err := cmd.Start(); err != nil {
+		pw.Close()
+		return err
+	}
+	_ = cmd.Process.Release()
+	r.pipe = pw
+	return nil
+}
+
+// reaperMain is the reaper: it waits for its parent to go, then stops the daemons of every home
+// the parent's registry lists.
+func reaperMain(path string) int {
+	ignoreStopSignals()
+	_, _ = io.Copy(io.Discard, os.Stdin)
+	if _, err := os.Stat(path); err != nil {
+		return 0 // the parent ended normally and reaped its own
+	}
+	reapFile(path, nil, func(string, ...any) {})
+	time.Sleep(respawnWait)
+	reapFile(path, nil, func(string, ...any) {})
+	os.Remove(path)
+	return 0
+}
+
+// sweep reaps the registries in dir whose run is gone: a run killed along with its reaper.
+func sweep(dir string) {
+	files, _ := filepath.Glob(filepath.Join(dir, "run-*.homes"))
+	for _, f := range files {
+		run, _, _ := readRegistry(f)
+		if run.PID > 0 && run.Alive() {
+			continue // a live run (maybe another checkout's) reaps its own
+		}
+		reapFile(f, nil, func(string, ...any) {})
+		os.Remove(f)
+	}
+	// A registry its run never linked (the run died in between) is an hour old before it is
+	// taken for debris.
+	partial, _ := filepath.Glob(filepath.Join(dir, "new-*"))
+	for _, f := range partial {
+		if fi, err := os.Stat(f); err == nil && time.Since(fi.ModTime()) > time.Hour {
+			os.Remove(f)
+		}
+	}
+}
+
+// addHome records a home before anything can start a daemon for it.
+func (r *registry) addHome(home string) {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, ok := r.seen[home]; ok {
+		return
+	}
+	r.seen[home] = nil
+	fmt.Fprintf(r.f, "home %s\n", home)
+}
+
+// noteDaemon records the process the home's PID file names, once per process.
+func (r *registry) noteDaemon(home string) {
+	if r == nil {
+		return
+	}
+	pid := transport.ReadPID(transport.Paths(home))
+	if pid <= 0 {
+		return
+	}
+	o := proc.OwnerOf(pid)
+	if o.StartMillis <= 0 || !o.Alive() {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, s := range r.seen[home] {
+		if s == o {
+			return
+		}
+	}
+	r.seen[home] = append(r.seen[home], o)
+	fmt.Fprintf(r.f, "daemon %d %d %s\n", o.PID, o.StartMillis, home)
+}
+
+func (r *registry) seenCopy() map[string][]proc.Owner {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	m := make(map[string][]proc.Owner, len(r.seen))
+	for h, ds := range r.seen {
+		m[h] = append([]proc.Owner(nil), ds...)
+	}
+	return m
+}
+
+func (r *registry) daemonsOf(home string) []proc.Owner {
+	if r == nil {
+		return nil
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]proc.Owner(nil), r.seen[home]...)
+}
+
+// readRegistry parses a registry file: its run, and each home with the daemons recorded for it.
+func readRegistry(path string) (run proc.Owner, homes map[string][]proc.Owner, err error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return run, nil, err
+	}
+	defer f.Close()
+	homes = map[string][]proc.Owner{}
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 64<<10), 1<<20)
+	for sc.Scan() {
+		kind, rest, _ := strings.Cut(sc.Text(), " ")
+		switch kind {
+		case "run":
+			a, b, _ := strings.Cut(rest, " ")
+			run.PID, _ = strconv.Atoi(a)
+			run.StartMillis, _ = strconv.ParseInt(b, 10, 64)
+		case "home":
+			if _, ok := homes[rest]; !ok {
+				homes[rest] = nil
+			}
+		case "daemon":
+			f := strings.SplitN(rest, " ", 3)
+			if len(f) != 3 {
+				continue
+			}
+			pid, _ := strconv.Atoi(f[0])
+			start, _ := strconv.ParseInt(f[1], 10, 64)
+			if pid > 0 && start > 0 {
+				homes[f[2]] = append(homes[f[2]], proc.Owner{PID: pid, StartMillis: start})
+			}
+		}
+	}
+	return run, homes, sc.Err()
+}
+
+// reapFile stops the daemon of every home a registry lists, all at once, merging extra (this
+// process's own records) in.
+func reapFile(path string, extra map[string][]proc.Owner, logf func(string, ...any)) {
+	_, homes, _ := readRegistry(path)
+	if homes == nil {
+		homes = map[string][]proc.Owner{}
+	}
+	for h, ds := range extra {
+		homes[h] = append(homes[h], ds...)
+	}
+	var wg sync.WaitGroup
+	for h, recorded := range homes {
+		wg.Add(1)
+		go func() { defer wg.Done(); reapHome(h, recorded, logf) }()
+	}
+	wg.Wait()
+}
+
+// scratchHome reports whether home is one the harness made: a jkhome directory under the
+// temporary directory (TMPDIR, or GOTMPDIR where t.TempDir puts it), never the default home.
+func scratchHome(home string) bool {
+	if !filepath.IsAbs(home) || filepath.Base(home) != "jkhome" {
+		return false
+	}
+	home = filepath.Clean(home)
+	if real, err := os.UserHomeDir(); err == nil && home == filepath.Join(real, ".jk") {
+		return false
+	}
+	for _, root := range []string{os.TempDir(), os.Getenv("GOTMPDIR")} {
+		if root == "" {
+			continue
+		}
+		if rel, err := filepath.Rel(filepath.Clean(root), home); err == nil && rel != "." && !strings.HasPrefix(rel, "..") {
+			return true
+		}
+	}
+	return false
+}
+
+// reapHome stops the daemon serving home: daemon/shutdown when it answers, then SIGTERM (where
+// there is one), then a kill of it and its process group, waiting stopGrace after each. recorded
+// are processes seen serving the home earlier. It returns when none of them runs or it gave up.
+func reapHome(home string, recorded []proc.Owner, logf func(string, ...any)) {
+	if !scratchHome(home) {
+		return
+	}
+	p := transport.Paths(home)
+	cands := append([]proc.Owner(nil), recorded...)
+	ctx, cancel := context.WithTimeout(context.Background(), stopGrace)
+	defer cancel()
+	asked := false
+	if conn, hr, err := transport.Dial(ctx, transport.DialOptions{Home: home, Purpose: protocol.PurposeProbe, Version: "e2e"}); err == nil {
+		if hr != nil && hr.PID > 0 {
+			cands = append(cands, proc.OwnerOf(hr.PID)) // it answered on this home's endpoint
+		}
+		var res protocol.ShutdownResult
+		asked = conn.Call(ctx, "daemon/shutdown", protocol.ShutdownParams{Mode: "now", Wait: true}, &res) == nil
+		conn.Close()
+	}
+	if pid := transport.ReadPID(p); pid > 0 && servesHome(pid, home) {
+		cands = append(cands, proc.OwnerOf(pid))
+	}
+	running := func() []proc.Owner {
+		var live []proc.Owner
+		for _, o := range cands {
+			if o.StartMillis > 0 && o.Alive() {
+				live = append(live, o)
+			}
+		}
+		return live
+	}
+	gone := func(d time.Duration) bool {
+		for deadline := time.Now().Add(d); ; time.Sleep(50 * time.Millisecond) {
+			if len(running()) == 0 {
+				return true
+			}
+			if time.Now().After(deadline) {
+				return false
+			}
+		}
+	}
+	if !asked && len(running()) == 0 || asked && gone(stopGrace) {
+		return
+	}
+	for _, o := range running() {
+		logf("jkd (pid %d) for %s still running after daemon/shutdown (asked: %v); SIGTERM", o.PID, home, asked)
+		terminate(o)
+	}
+	if gone(stopGrace) {
+		return
+	}
+	for _, o := range running() {
+		logf("jkd (pid %d) for %s ignored SIGTERM; killing it", o.PID, home)
+		proc.StopOwner(o)
+	}
+	if !gone(5 * time.Second) {
+		logf("jkd for %s survived a kill", home)
+	}
+}

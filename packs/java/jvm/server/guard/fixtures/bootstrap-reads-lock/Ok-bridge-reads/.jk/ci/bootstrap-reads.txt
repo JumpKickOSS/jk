@@ -1,0 +1,8 @@
+# The top-level jk-lock.toml keys the jk CI builds this tree with reads.
+source = 3be235a7d633e41e3d5398ec8d07b1d7fa63f1bd
+artifact
+generated-by
+jdk
+resolution-algorithm
+version
+node

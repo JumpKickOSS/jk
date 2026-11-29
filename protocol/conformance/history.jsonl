@@ -1,0 +1,25 @@
+{"contract":"client","scenario":"history","note":"The journal's queries: list a workspace's runs, read one record, the last result, a page of the details transcript, flaky and slowest tests, slowest steps, and an unknown run answered unknown-job."}
+{"from":"client","msg":{"jsonrpc":"2.0","id":1,"method":"hello","params":{"version":"9.9.9","purpose":"connect"}}}
+{"from":"jkd","msg":{"jsonrpc":"2.0","id":1,"result":{"version":"9.9.9","pid":4242,"startedAt":1767225600000,"draining":false}},"vary":["/result/pid","/result/startedAt"]}
+{"from":"client","msg":{"jsonrpc":"2.0","id":2,"method":"history/list","params":{"dir":"/contract/ws/app","limit":1}}}
+{"from":"jkd","msg":{"jsonrpc":"2.0","id":2,"result":{"runs":[{"workspace":"/contract/ws","dir":"/contract/ws/app","buildNumber":2,"job":8,"origin":"c1","verb":"test","trigger":"cli","state":"finished","status":"failed","exitCode":4,"begunAt":1767225700000,"startedAt":1767225700010,"finishedAt":1767225702000,"durationMs":1990,"errors":1,"members":1,"failedMembers":1,"tests":{"total":1,"passed":0,"failed":1,"durationMs":41},"detailsPath":"/contract/state/runs/2/details.jsonl","resultsPath":"/contract/state/runs/2/results.md"}],"next":"1767225700000/ws-0123456789ab/2"}},"vary":["/result/runs/0/detailsPath","/result/runs/0/resultsPath"]}
+{"from":"client","msg":{"jsonrpc":"2.0","id":3,"method":"history/list","params":{"dir":"/contract/ws","limit":1,"cursor":"1767225700000/ws-0123456789ab/2"}}}
+{"from":"jkd","msg":{"jsonrpc":"2.0","id":3,"result":{"runs":[{"workspace":"/contract/ws","buildNumber":1,"job":7,"verb":"test","state":"finished","status":"succeeded","begunAt":1767225600000,"durationMs":2000,"members":1,"tests":{"total":1,"passed":1,"durationMs":40}}]}}}
+{"from":"client","msg":{"jsonrpc":"2.0","id":4,"method":"history/get","params":{"dir":"/contract/ws","build":2}}}
+{"from":"jkd","msg":{"jsonrpc":"2.0","id":4,"result":{"workspace":"/contract/ws","dir":"/contract/ws/app","buildNumber":2,"job":8,"origin":"c1","verb":"test","trigger":"cli","state":"finished","status":"failed","exitCode":4,"errors":1,"begunAt":1767225700000,"startedAt":1767225700010,"finishedAt":1767225702000,"durationMs":1990,"members":[{"member":"app","status":"failed","steps":[{"step":"test","kind":"java:test","status":"failed","startMs":10,"endMs":1990,"durationMs":1980,"tests":true}]}],"diagnostics":[{"member":"app","step":"test","diagnostic":{"severity":"error","message":"expected 4 but was 5","code":"test-failure","test":{"container":["app.MainTest"],"case":"fails()"}}}],"tests":{"total":1,"passed":0,"failed":1,"durationMs":41},"events":9,"lastSeq":9}}}
+{"from":"client","msg":{"jsonrpc":"2.0","id":5,"method":"history/get","params":{"job":7}}}
+{"from":"jkd","msg":{"jsonrpc":"2.0","id":5,"result":{"workspace":"/contract/ws","buildNumber":1,"job":7,"verb":"test","state":"finished","status":"succeeded","begunAt":1767225600000,"durationMs":2000}}}
+{"from":"client","msg":{"jsonrpc":"2.0","id":6,"method":"history/last","params":{"dir":"/contract/ws/app","status":"succeeded"}}}
+{"from":"jkd","msg":{"jsonrpc":"2.0","id":6,"result":{"run":{"workspace":"/contract/ws","buildNumber":1,"job":7,"verb":"test","state":"finished","status":"succeeded","begunAt":1767225600000,"durationMs":2000,"members":1,"tests":{"total":1,"passed":1,"durationMs":40}}}}}
+{"from":"client","msg":{"jsonrpc":"2.0","id":7,"method":"history/last","params":{"dir":"/contract/ws","verb":"publish"}}}
+{"from":"jkd","msg":{"jsonrpc":"2.0","id":7,"result":{}}}
+{"from":"client","msg":{"jsonrpc":"2.0","id":8,"method":"history/details","params":{"dir":"/contract/ws","build":2,"tail":1}}}
+{"from":"jkd","msg":{"jsonrpc":"2.0","id":8,"result":{"path":"/contract/state/runs/2/details.jsonl","types":["diagnostic","step-finished"],"count":2,"events":[{"job":8,"seq":8,"t":1980,"type":"step-finished","member":"app","step":"test","status":"failed","durationMs":1980}],"truncated":true,"next":1}}}
+{"from":"client","msg":{"jsonrpc":"2.0","id":9,"method":"tests/flaky","params":{"dir":"/contract/ws"}}}
+{"from":"jkd","msg":{"jsonrpc":"2.0","id":9,"result":{"tests":[{"member":"app","test":{"container":["app.MainTest"],"case":"fails()"},"history":"PFPR","runs":4,"reruns":1,"flips":2,"lastBuild":4}]}}}
+{"from":"client","msg":{"jsonrpc":"2.0","id":10,"method":"tests/slowest","params":{"dir":"/contract/ws","limit":1}}}
+{"from":"jkd","msg":{"jsonrpc":"2.0","id":10,"result":{"tests":[{"member":"app","test":{"container":["app.MainTest"],"case":"slow()"},"medianMs":1200,"lastMs":1300,"samples":4,"lastBuild":4}]}}}
+{"from":"client","msg":{"jsonrpc":"2.0","id":11,"method":"steps/slowest","params":{"dir":"/contract/ws","limit":1}}}
+{"from":"jkd","msg":{"jsonrpc":"2.0","id":11,"result":{"steps":[{"member":"app","step":"compile","kind":"java:compile","medianMs":4100,"lastMs":4000,"samples":4}]}}}
+{"from":"client","msg":{"jsonrpc":"2.0","id":12,"method":"history/get","params":{"dir":"/contract/ws","build":99}}}
+{"from":"jkd","msg":{"jsonrpc":"2.0","id":12,"error":{"code":-32009,"message":"build 99 of /contract/ws is not in the journal (never recorded, or pruned)"}},"vary":["/error/message"]}

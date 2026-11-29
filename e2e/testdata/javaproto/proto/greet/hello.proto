@@ -1,0 +1,11 @@
+syntax = "proto3";
+
+package greet;
+
+option java_package = "greet.proto";
+option java_multiple_files = true;
+
+message Hello {
+  string name = 1;
+  int32 times = 2;
+}

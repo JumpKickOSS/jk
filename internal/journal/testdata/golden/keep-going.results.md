@@ -1,0 +1,31 @@
+# jk results — FAIL
+
+**FAIL** · build · #1 · 811ms · **exit 1** · jid 14
+checkout: /contract/ws · trigger: cli · commit: abc1234 · jk 9.9.9
+tokens ≈ <n>
+
+- `a` `compile` failed
+
+Members: 3 (**1 failed**, 1 skipped)
+
+## Files
+
+- This report: `<tmp>/ws/target/jk-results.md`
+- Step log (JSONL, job events): `<tmp>/journal/workspaces/ws-38a91ec85ebb/runs/1/details.jsonl`
+
+## Failed steps
+
+| Member | Step | Status | Time |
+|---|---|---|---|
+| a | `compile` | FAILED | 297ms |
+
+_3 steps skipped._
+
+## Members
+
+| Member | Outcome | Time |
+|---|---|---|
+| a | FAIL | 299ms |
+| b | SKIPPED | 0ms |
+| c | OK | 799ms |
+

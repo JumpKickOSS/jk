@@ -1,0 +1,17 @@
+{
+  "kind": "go",
+  "label": "Go",
+  "level": {"components": 2, "compat": "floor"},
+  "identity": "{version}",
+  "discover": {
+    "env": ["GOROOT"],
+    "dirs": ["{{root}}/usr/local/go", "~/sdk/go*"],
+    "onPath": [{"name": "go"}]
+  },
+  "inspect": {
+    "markers": ["bin/go{exe}"],
+    "versionFile": {"path": "VERSION", "version": "^go(\\S+)"}
+  },
+  "activate": {"path": ["bin"], "env": {"GOROOT": "{home}"}, "unset": ["GOTOOLCHAIN"]},
+  "catalog": {"url": "{{base}}/go-index.json"}
+}

@@ -1,0 +1,122 @@
+package graphapi
+
+import (
+	"context"
+	"errors"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"testing"
+
+	"jumpkick.build/jk/internal/graph"
+	"jumpkick.build/jk/internal/graph/extract/envconfig"
+	"jumpkick.build/jk/internal/graph/extract/syntactic"
+	"jumpkick.build/jk/internal/rpc"
+	"jumpkick.build/jk/protocol"
+)
+
+var files = map[string]string{
+	"store/store.go": "package store\n\n// Store keeps blobs.\ntype Store struct{}\n\n// Put stores b.\nfunc (s *Store) Put(b []byte) error { return nil }\n\n// Open opens a store.\nfunc Open() *Store { return &Store{} }\n",
+	"app/main.go":    "package main\n\nimport \"example.com/m/store\"\n\nfunc main() {\n\ts := store.Open()\n\t_ = s.Put(nil)\n}\n",
+	".env":           "APP_PORT=8080\n",
+	"run.sh":         "#!/bin/sh\nexec app --port \"$APP_PORT\"\n",
+}
+
+func testGraph(t *testing.T) *graph.Graph {
+	t.Helper()
+	var reg graph.Registry
+	if err := envconfig.Register(&reg); err != nil {
+		t.Fatal(err)
+	}
+	if err := syntactic.Register(&reg, syntactic.Options{GoModules: []syntactic.GoModule{{Root: ".", Path: "example.com/m"}}}); err != nil {
+		t.Fatal(err)
+	}
+	l := graph.NewLinker("t")
+	paths := make([]string, 0, len(files))
+	for p := range files {
+		paths = append(paths, p)
+	}
+	slices.Sort(paths)
+	for _, p := range paths {
+		for _, x := range reg.For(p) {
+			f, err := x.Extract(p, []byte(files[p]))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := l.Put(f); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	return l.Compact()
+}
+
+func TestReader(t *testing.T) {
+	g := testGraph(t)
+	r := Reader{
+		Graph: func(_ context.Context, dir string, _ map[string]string) (View, error) {
+			if dir != wsRoot {
+				return View{}, errors.New("not a workspace")
+			}
+			return View{Graph: g, Root: wsRoot, Note: "tier syntactic: …", Tier: protocol.GraphAnswerTier{Tier: "syntactic", Passes: []protocol.GraphPass{{Member: ".", Running: true}}}}, nil
+		},
+		Stale: func(_ context.Context, root, file string) string { return "STALE " + file },
+	}
+	ctx := context.Background()
+
+	u, err := r.GraphUsages(ctx, protocol.GraphUsagesParams{Dir: wsRoot, Query: "Open"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(u.Targets) == 0 || u.Targets[0].Label == "" || len(u.Sites) == 0 || u.Sites[0].File != "app/main.go" || u.Complete || u.Text == "" || u.Note == "" || u.Tier != "syntactic" || len(u.Passes) != 1 {
+		t.Errorf("usages %+v", u)
+	}
+	if len(u.Sites) > 0 && (u.Sites[0].Grade == "" || u.Sites[0].Rel == "") {
+		t.Errorf("site %+v", u.Sites[0])
+	}
+
+	a, err := r.GraphUsages(ctx, protocol.GraphUsagesParams{Dir: wsRoot, Query: "env:APP_PORT"})
+	if err != nil || len(a.Sites) == 0 {
+		t.Errorf("anchor usages %+v %v", a, err)
+	}
+	fa, err := r.GraphUsages(ctx, protocol.GraphUsagesParams{Dir: wsRoot, Query: "file:" + filepath.Join(wsRoot, ".env")})
+	if err != nil || !strings.HasPrefix(fa.Text, "STALE .env\n") || len(fa.Sites) == 0 || fa.Sites[0].File != "run.sh" {
+		t.Errorf("file usages %+v %v", fa, err)
+	}
+
+	f, err := r.GraphFind(ctx, protocol.GraphFindParams{Dir: wsRoot, Pattern: "Put*"})
+	if err != nil || len(f.Decls) != 1 || f.Decls[0].File != "store/store.go" {
+		t.Errorf("find %+v %v", f, err)
+	}
+
+	o, err := r.GraphOutline(ctx, protocol.GraphOutlineParams{Dir: wsRoot, File: filepath.Join(wsRoot, "store", "store.go")})
+	if err != nil || !o.Found || o.File != "store/store.go" || len(o.Rows) < 2 {
+		t.Errorf("outline %+v %v", o, err)
+	}
+	if o, _ := r.GraphOutline(ctx, protocol.GraphOutlineParams{Dir: wsRoot, File: "nope.go"}); o.Found {
+		t.Errorf("outline of a missing file %+v", o)
+	}
+
+	im, err := r.GraphImpact(ctx, protocol.GraphImpactParams{Dir: wsRoot, Query: []string{"Store.Put"}})
+	if err != nil || len(im.Seeds) == 0 || im.Text == "" {
+		t.Errorf("impact %+v %v", im, err)
+	}
+
+	_, err = r.GraphFind(ctx, protocol.GraphFindParams{Dir: "/elsewhere", Pattern: "x"})
+	var re *rpc.Error
+	if !errors.As(err, &re) || re.Code != rpc.CodeRequestFailed {
+		t.Errorf("outside a workspace: %v", err)
+	}
+	if _, err := (Reader{}).GraphStatus(ctx, protocol.GraphStatusParams{Dir: wsRoot}); !errors.As(err, &re) || re.Code != rpc.CodeUnsupported {
+		t.Errorf("no status: %v", err)
+	}
+}
+
+// wsRoot is an absolute workspace root on this OS (C:\w on Windows, where /w has no volume).
+var wsRoot = func() string {
+	if runtime.GOOS == "windows" {
+		return `C:\w`
+	}
+	return "/w"
+}()

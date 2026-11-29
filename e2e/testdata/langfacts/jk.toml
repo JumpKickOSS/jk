@@ -1,0 +1,10 @@
+name = "facts"
+version = "0.1.0"
+
+[java]
+group = "com.example"
+version = 25
+kotlin = "2.4.21"
+
+[java.test-dependencies]
+junit-jupiter = "6.1.3"

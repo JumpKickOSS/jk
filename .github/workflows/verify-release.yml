@@ -1,0 +1,60 @@
+# Re-verifies published releases from the outside, as a user would: the ed25519 signatures the
+# clients check, every archive against SHA256SUMS, each Sigstore bundle pinned to this
+# repository's release workflow, and the SLSA provenance. After every release (called by
+# release.yml) and daily for LATEST and every version on the GitHub releases page, so a site
+# that changed under a published version is caught.
+name: verify-release
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: false
+  schedule:
+    - cron: "41 6 * * *"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "A version (default: LATEST and every GitHub release)"
+        type: string
+        required: false
+
+permissions:
+  contents: read
+  attestations: read
+
+env:
+  GOTOOLCHAIN: local
+  GOFLAGS: -mod=readonly
+
+jobs:
+  verify:
+    # Until the first release is published there is nothing to verify (vars.JK_RELEASE_KEYS unset).
+    if: vars.JK_RELEASE_KEYS != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Verify
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+          JK_RELEASE_KEYS: ${{ vars.JK_RELEASE_KEYS }}
+          JK_RELEASES_URL: ${{ vars.JK_RELEASES_URL || 'https://jumpkick.build/releases' }}
+          JK_RELEASE_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -n "$VERSION" ]; then
+            scripts/release/verify.sh "$VERSION"
+            exit 0
+          fi
+          scripts/release/verify.sh # LATEST
+          gh release list --repo "$JK_RELEASE_REPO" --limit 200 --json tagName --jq '.[].tagName' |
+            while read -r tag; do scripts/release/verify.sh "${tag#v}"; done

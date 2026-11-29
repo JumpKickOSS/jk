@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: Apache-2.0
+package cc.jumpkick.engine.verbs;
+
+import cc.jumpkick.config.Session;
+import cc.jumpkick.engine.jobs.JobKind;
+import cc.jumpkick.engine.jobs.JobOutcome;
+import cc.jumpkick.engine.runtime.ModuleGraphOps;
+import cc.jumpkick.host.Errors;
+import cc.jumpkick.wire.protocol.EngineProtocol;
+import cc.jumpkick.wire.protocol.ModuleGraphAck;
+import cc.jumpkick.wire.protocol.ModuleGraphRequest;
+import java.io.BufferedWriter;
+import java.nio.file.Path;
+import org.jspecify.annotations.Nullable;
+
+public final class ModuleGraphVerb implements HostedVerb {
+
+    private final VerbHost host;
+
+    public ModuleGraphVerb(VerbHost host) {
+        this.host = host;
+    }
+
+    @Override
+    public String wireType() {
+        return EngineProtocol.MODULE_GRAPH_REQUEST;
+    }
+
+    @Override
+    public JobKind jobKind() {
+        return JobKind.plan("module-graph");
+    }
+
+    @Override
+    public VerbShape shape() {
+        return new VerbShape.SyncRead();
+    }
+
+    @Override
+    public String threadPrefix() {
+        return "jk-engine-modgraph-";
+    }
+
+    @Override
+    public JobOutcome run(String requestLine, Session.CancelToken cancelToken, @Nullable BufferedWriter writer) {
+        try {
+            ModuleGraphAck ack;
+            try {
+                ModuleGraphRequest req = ModuleGraphRequest.decode(requestLine);
+                String dir = req.dir();
+                if (dir == null || dir.isBlank()) {
+                    // A resident server has no meaningful cwd to fall back to.
+                    throw new IllegalArgumentException("module-graph request names no dir");
+                }
+                ack = ModuleGraphOps.render(Path.of(dir), req.format(), req.modules(), req.affectedSince());
+            } catch (Exception e) {
+                ack = ModuleGraphAck.error(Errors.text(e));
+            }
+            host.sendQuiet(writer, ack.encode());
+        } catch (Exception e) {
+            host.sendQuiet(writer, host.requestFailedLine(null, e));
+        }
+        return JobOutcome.declined();
+    }
+}

@@ -1,0 +1,16 @@
+{"contract":"client","scenario":"suspend","note":"Lifted from WireContract.SUSPEND_UNKNOWN_JID, then Ctrl-Z and fg on a live job from a second client that knows its id."}
+{"from":"client","msg":{"jsonrpc":"2.0","id":1,"method":"hello","params":{"version":"9.9.9","purpose":"connect"}}}
+{"from":"jkd","msg":{"jsonrpc":"2.0","id":1,"result":{"version":"9.9.9","pid":4242,"startedAt":1767225600000,"draining":false}},"vary":["/result/pid","/result/startedAt"]}
+{"from":"client","msg":{"jsonrpc":"2.0","id":2,"method":"job/suspend","params":{"job":99}}}
+{"from":"jkd","msg":{"jsonrpc":"2.0","id":2,"result":{"job":99,"applied":false}}}
+{"from":"client","msg":{"jsonrpc":"2.0","id":3,"method":"job/attach","params":{"job":7,"fromSeq":5}}}
+{"from":"jkd","msg":{"jsonrpc":"2.0","method":"job/event","params":{"job":7,"seq":5,"type":"step-started","member":"app","step":"test","kind":"java:test","ticks":100}}}
+{"from":"client","msg":{"jsonrpc":"2.0","id":4,"method":"job/suspend","params":{"job":7}}}
+{"from":"jkd","msg":{"jsonrpc":"2.0","method":"job/event","params":{"job":7,"seq":6,"type":"job-suspended"}}}
+{"from":"jkd","msg":{"jsonrpc":"2.0","id":4,"result":{"job":7,"applied":true}}}
+{"from":"client","msg":{"jsonrpc":"2.0","id":5,"method":"job/resume","params":{"job":7}}}
+{"from":"jkd","msg":{"jsonrpc":"2.0","method":"job/event","params":{"job":7,"seq":7,"type":"job-resumed","suspendedMs":3000}},"vary":["/params/suspendedMs"]}
+{"from":"jkd","msg":{"jsonrpc":"2.0","id":5,"result":{"job":7,"applied":true}}}
+{"from":"jkd","msg":{"jsonrpc":"2.0","method":"job/event","params":{"job":7,"seq":8,"type":"step-finished","member":"app","step":"test","status":"succeeded","durationMs":5200}},"vary":["/params/durationMs"]}
+{"from":"jkd","msg":{"jsonrpc":"2.0","method":"job/event","params":{"job":7,"seq":9,"type":"job-finished","outcome":{"job":7,"status":"succeeded","exitCode":0,"durationMs":9000}}},"vary":["/params/outcome/durationMs"]}
+{"from":"jkd","msg":{"jsonrpc":"2.0","id":3,"result":{"job":7,"status":"succeeded","exitCode":0,"durationMs":9000}},"vary":["/result/durationMs"]}

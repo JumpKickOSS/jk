@@ -1,0 +1,342 @@
+package main
+
+import (
+	"context"
+	"io"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"jumpkick.build/jk/cmd/jk/internal/clientcfg"
+	"jumpkick.build/jk/cmd/jk/internal/nerdfont"
+	"jumpkick.build/jk/internal/cli/args"
+	"jumpkick.build/jk/internal/cli/output"
+	"jumpkick.build/jk/internal/service"
+	"jumpkick.build/jk/internal/term"
+	"jumpkick.build/jk/internal/tui"
+	"jumpkick.build/jk/protocol"
+)
+
+// client is one invocation of jk and everything it touches outside itself, so tests can stand in
+// for each piece.
+type client struct {
+	stdout, stderr io.Writer
+	// lockUpdate is the packages jk update moves (empty: every one); nil for every other verb.
+	lockUpdate []string
+	// stdin is what jk mcp relays from; os.Stdin when nil.
+	stdin      io.Reader
+	env        output.Env
+	environ    func() []string
+	terminal   output.Terminal
+	dial       Dialer
+	getwd      func() (string, error)
+	interrupts <-chan os.Signal
+	windows    bool
+	// keys is the controlling terminal a live region reads Ctrl-O from; nil reads nothing.
+	keys func() term.Session
+	// now and size are the clock and the terminal size; time.Now and term.CurrentSize when nil.
+	now  func() time.Time
+	size func() term.Window
+	// exit ends the process on an interrupt nobody handles; os.Exit when nil.
+	exit func(int)
+	// status is the terminal status reporter once a live region began.
+	status *tui.TerminalStatus
+
+	// stops delivers Ctrl-Z for the life of one job and stops delivering when it is drained by
+	// the returned channel's owner; nil (tests, Windows) means no job control.
+	stops func() (<-chan os.Signal, func())
+	// pipes turns a broken-pipe signal into a write error for the life of one job, until the
+	// returned func gives the signal its default action back; nil (tests, Windows) does nothing.
+	pipes func() (stop func())
+	// stopSelf stands in for stopping the process on Ctrl-Z (tests).
+	stopSelf func() bool
+	// detectNerd answers nerd-font auto; nil means the real detection.
+	detectNerd func() output.NerdCaps
+	// homeDir overrides the jk home (tests); "" means $JK_HOME, else ~/.jk.
+	homeDir string
+	// services stands in for the host's service manager (tests); nil is the host's.
+	services func() (*service.Manager, error)
+
+	nerdOnce sync.Once
+	nerdCaps output.NerdCaps
+
+	hubOnce   sync.Once
+	mu        sync.Mutex
+	onSignal  func(os.Signal)
+	signalled bool
+
+	// skipTests makes every job skip its tests (jk watch build).
+	skipTests bool
+	// program is what the last run job built, for jk run to start.
+	program *protocol.RunCommand
+	// startProgram stands in for starting it (tests); nil execs it.
+	startProgram func(argv []string) int
+	// runHook stands in for running an installed hook command for jk doctor (tests); nil execs it.
+	runHook func(ctx context.Context, argv []string, stdin []byte) ([]byte, error)
+	// runUpdated stands in for running the jk an update installed (tests); nil execs it.
+	runUpdated func(ctx context.Context, exe string, argv []string) ([]byte, error)
+
+	// journal stands in for the daemon's journal reads (tests); nil dials the daemon.
+	journal journalAPI
+
+	// The file layers read for the running command (configFor).
+	cfg       clientcfg.Files
+	cfgKey    string
+	cfgLoaded bool
+}
+
+// The global options every command accepts (the earlier client's GlobalOptions, in its help
+// order, without the flags that name a language's runtime: those belong to a pack's section of the
+// request).
+func globalOpts() []args.Opt {
+	return []args.Opt{
+		args.Flag("Redo every action, bypassing the action cache", "-F", "--force"),
+		args.Flag("Redo every action (as -F: fetched packages are verified by digest, never fetched again)", "-r", "--redo").Alias("--rebuild"),
+		args.Value("<FORMAT>", "Output format: text (default) or jsonl", "-O", "--output"),
+		args.Flag("Terse run report; no progress", "-a", "--agent"),
+		args.Flag("Suppress informational output", "-q", "--quiet"),
+		args.Flag("Print additional diagnostic output", "-v", "--verbose"),
+		args.Flag("Disable all progress bars and spinners", "-x", "--no-progress"),
+		args.Flag("Accepted and ignored: jkd writes no timeline profile", "-M", "--no-timeline").Hide(),
+		args.Flag("Disable all ANSI/color/Unicode; ASCII-only output", "-u", "--no-ansi"),
+		args.Flag("Disable OSC (title, taskbar, notifications)", "-B", "--no-osc"),
+		args.Flag("Always notify when a build finishes", "-Y", "--notify"),
+		args.Flag("Never send desktop notifications for this run", "-z", "--no-notify"),
+		args.Value("<WHEN>", "When to colorize output: auto, always, never", "-k", "--color").Validate(func(v string) string {
+			if _, ok := output.ParseColor(v); !ok {
+				return "invalid --color value '" + v + "': expected auto, always or never"
+			}
+			return ""
+		}),
+		args.Value("<FILE>", "Use this jk.toml for configuration", "-D", "--config-file"),
+		args.Flag("Skip jk.toml discovery; use defaults", "-H", "--no-config"),
+		args.Value("<DIR>", "Change to this directory before running", "-C", "--dir"),
+		args.Value("<N>", "Member/worker concurrency (0=max, 1=serial)", "-j", "--jobs").Validate(func(v string) string {
+			if n, err := strconv.Atoi(strings.TrimSpace(v)); err != nil || n < 0 {
+				return "option -j/--jobs takes a whole number (0 = all cores), not '" + v + "'"
+			}
+			return ""
+		}),
+		args.Flag("Disable network access for this run", "-o", "--offline"),
+		args.Flag("Assume yes for all confirmation prompts", "-y", "--yes").Hide(),
+		args.Flag("Print version information and exit", "-V", "--version"),
+		args.Flag("Show this help message and exit", "-h", "--help"),
+	}
+}
+
+// machineFormats are the -O values of a command that prints JSON lines.
+var machineFormats = []string{"text", "jsonl"}
+
+// app is the command tree.
+func (c *client) app() *args.App {
+	a := &args.App{
+		Name:    "jk",
+		Product: "JumpKick",
+		Tagline: "JumpKick - the workbench for coding agents and the people who direct them",
+		Version: version,
+		Globals: globalOpts(),
+		Out:     c.stdout,
+		Err:     c.stderr,
+		VerbAliases: map[string][]string{
+			"engine":  {"daemon"}, // the earlier client's name for it
+			"package": {"build"},
+			"inspect": {"tasks", "inspect"}, // the earlier client's spelling
+		},
+	}
+	a.VersionLines = c.versionLines
+	a.Commands = c.commands()
+	a.Groups = []args.Group{
+		{Heading: "Build commands:", Names: []string{"build", "test", "run", "format", "install", "publish", "native", "docs", "assemble", "image", "release", "verify", "watch"}},
+		{Heading: "Report commands:", Names: []string{"history", "results", "details", "flaky", "slowest", "stats"}},
+		{Heading: "Code commands:", Names: []string{"code"}},
+		{Heading: "Workspace commands:", Names: []string{"cache", "cancel", "clean", "explain", "jobs", "selective", "storage", "tasks", "toolchain", "wrapper", "ide", "vscode", "sync", "bsp"}},
+		{Heading: "System commands:", Names: []string{"status", "daemon", "ping", "config", "env", "doctor", "completion", "mcp", "web", "decide", "self", "version"}},
+	}
+	a.ShortGroups = []args.Group{
+		{Heading: "Build commands:", Names: []string{"build", "test", "run", "format"}},
+		{Heading: "System commands:", Names: []string{"status", "daemon", "doctor", "version"}},
+	}
+	a.Prepare = func(_ context.Context, globals *args.Invocation) {
+		// Help and usage errors are painted before any file is read: --help and --version stay
+		// as fast as the binary starts.
+		d := c.decideWith(globals, false, clientcfg.Files{}, false)
+		a.OutPaint = tui.HelpPainter(tui.ThemeFor(d.Out, d.Nerd))
+		a.ErrPaint = tui.HelpPainter(tui.ThemeFor(d.Err, d.Nerd))
+		// A harness's verbs are listed only in its project; the files are read only when a help
+		// screen asks.
+		dir, _ := globals.Value("dir")
+		if dir == "" {
+			dir, _ = c.getwd()
+		}
+		if abs, err := filepath.Abs(dir); err == nil {
+			dir = abs
+		}
+		a.Listed = c.listedVerbs(dir)
+	}
+	return a
+}
+
+// run is the whole invocation: the exit code of argv.
+func (c *client) run(ctx context.Context, argv []string) int {
+	c.startHub()
+	a := c.app()
+	a.Unknown = func(ctx context.Context, name string, rest []string) (int, bool) {
+		if code, ok := c.aliasVerb(ctx, argv, name); ok {
+			return code, true
+		}
+		return c.kindVerb(ctx, argv, name, rest)
+	}
+	return a.Run(ctx, argv)
+}
+
+// decide is the output decision for a parse, over the configuration files; machine says whether
+// the command prints JSON lines.
+func (c *client) decide(inv *args.Invocation, machine bool) output.Decision {
+	return c.decideWith(inv, machine, c.configFor(inv), true)
+}
+
+// decideWith decides over files; nerd says whether nerd-font auto is detected (help and usage
+// errors paint no private-use glyph, so the front door skips the detection).
+func (c *client) decideWith(inv *args.Invocation, machine bool, files clientcfg.Files, nerd bool) output.Decision {
+	layer, nerdFont := fileLayer(files)
+	in := output.Inputs{
+		Env:           c.env,
+		Term:          c.terminal,
+		Files:         layer,
+		NerdFont:      nerdFont,
+		Flags:         output.FlagsOf(inv.IsSet, inv.Value),
+		MachineOutput: machine,
+	}
+	if nerd {
+		in.DetectNerd = c.nerd
+	}
+	return output.Decide(in)
+}
+
+// console is the human streams for decision d.
+func (c *client) console(d output.Decision) *tui.Console {
+	out := c.stdout
+	if d.Machine {
+		// Every stdout line of a machine command parses; its human lines go to stderr.
+		out = c.stderr
+	}
+	con := tui.NewConsole(out, c.stderr, tui.ThemeFor(d.Out, d.Nerd), tui.ThemeFor(d.Err, d.Nerd))
+	if d.Agent {
+		con.Bare()
+	}
+	return con
+}
+
+// nerd answers nerd-font auto: the test's stand-in, else the full detection, once per process.
+func (c *client) nerd() output.NerdCaps {
+	if c.detectNerd != nil {
+		return c.detectNerd()
+	}
+	c.nerdOnce.Do(func() { c.nerdCaps = nerdfont.Detect(nerdfont.Sources{Env: c.env, Home: c.jkHome()}).Caps })
+	return c.nerdCaps
+}
+
+// ---- interrupts ----
+
+// startHub routes the process's cancel signals: to the running job when one listens, else the
+// process ends with 130 after restoring the terminal.
+func (c *client) startHub() {
+	c.hubOnce.Do(func() {
+		if c.interrupts == nil {
+			return
+		}
+		go func() {
+			for s := range c.interrupts {
+				c.mu.Lock()
+				h := c.onSignal
+				c.signalled = true
+				c.mu.Unlock()
+				if h != nil {
+					h(s)
+					continue
+				}
+				term.Shutdown()
+				if c.exit != nil {
+					c.exit(tui.ExitInterrupted)
+				} else {
+					os.Exit(tui.ExitInterrupted)
+				}
+			}
+		}()
+	})
+}
+
+// handleSignals makes h the receiver of interrupts until the returned func is called.
+func (c *client) handleSignals(h func(os.Signal)) (restore func()) {
+	c.mu.Lock()
+	prev := c.onSignal
+	c.onSignal = h
+	c.mu.Unlock()
+	return func() {
+		c.mu.Lock()
+		c.onSignal = prev
+		c.mu.Unlock()
+	}
+}
+
+// handleStop routes Ctrl-Z (SIGTSTP) while a job runs: suspend asks the daemon to stop the job
+// and gives the terminal back; then the process stops itself, and on fg resume takes the terminal
+// again and resumes the job (the earlier client's GlobalSuspend). The returned func uninstalls it.
+// Where there is no stop signal (Windows) it does nothing.
+func (c *client) handleStop(suspend, resume func()) (restore func()) {
+	if c.stops == nil {
+		return func() {}
+	}
+	ch, stop := c.stops()
+	if ch == nil {
+		return func() {}
+	}
+	done := make(chan struct{})
+	go func() {
+		for {
+			select {
+			case <-done:
+				return
+			case <-ch:
+				suspend()
+				stopped := c.stopProcess()
+				resume()
+				if !stopped {
+					_, _ = io.WriteString(c.stderr, "jk: could not stop; the build continues\n")
+				}
+			}
+		}
+	}()
+	return func() {
+		stop()
+		close(done)
+	}
+}
+
+// stopProcess hands the shell its terminal, stops the process until fg, and takes the terminal
+// back; false when the process could not stop itself.
+func (c *client) stopProcess() bool {
+	if c.stopSelf != nil {
+		return c.stopSelf()
+	}
+	term.SuspendForStop()
+	defer term.ResumeAfterStop()
+	return term.StopSelf()
+}
+
+func (c *client) clock() func() time.Time {
+	if c.now != nil {
+		return c.now
+	}
+	return time.Now
+}
+
+func (c *client) termSize() func() term.Window {
+	if c.size != nil {
+		return c.size
+	}
+	return term.CurrentSize
+}

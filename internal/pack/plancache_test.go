@@ -1,0 +1,570 @@
+package pack
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"jumpkick.build/jk/protocol"
+)
+
+// planCacheWS is a toy workspace whose pack declares decl for the plan cache, with its host's
+// method calls logged.
+func planCacheWS(t *testing.T, decl string, opts ...wsOpt) (*ws, string) {
+	return planCacheWSIdle(t, decl, 0, opts...)
+}
+
+// planCacheWSIdle is planCacheWS with the toy host idling out after idleMs (set before the
+// manager's reaper can read it).
+func planCacheWSIdle(t *testing.T, decl string, idleMs int64, opts ...wsOpt) (*ws, string) {
+	t.Helper()
+	// Files the tests write are a moment old; let the cache keep what it read of them.
+	defer func(w time.Duration) { racyWindow = w }(racyWindow)
+	racyWindow = 0
+	calls := filepath.Join(t.TempDir(), "calls.log")
+	env := []string{"JK_TOY_CALLS=" + calls}
+	if decl != "" {
+		env = append(env, "JK_TOY_PLANCACHE="+decl)
+	}
+	w := newWS(t, nil, append([]wsOpt{withEnv(env...)}, opts...)...)
+	w.register("toy", idleMs)
+	return w, calls
+}
+
+func hostCalls(t *testing.T, path string) []string {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Remove(path)
+	return strings.Fields(string(b))
+}
+
+func (w *ws) planReq(req PlanRequest) *Plan {
+	w.t.Helper()
+	if req.Verb == "" {
+		req.Verb = "build"
+	}
+	p, err := w.m.Plan(context.Background(), req)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return p
+}
+
+// A no-op after the host idled out is planned from the cache, with test/collect answers replayed
+// from it too: the host is not started again, and every action is a hit.
+func TestPlanCacheNoHostAfterIdleOut(t *testing.T) {
+	defer func(w time.Duration) { racyWindow = w }(racyWindow)
+	racyWindow = 0
+	// Both set before the manager's reaper reads them (it runs from New on).
+	w, calls := planCacheWSIdle(t, `{"files":[{"path":"jk.toml"},{"path":"jk-lock.toml","base":"workspace"}]}`, 200,
+		func(_ *ws, c *Config) { c.HostIdle = 0 })
+	lib := w.member("lib", "toy", `{"tests":"pass a\npass b"}`, map[string]string{"src/a.txt": "pub fn a\n", "jk.toml": "[toy]\n"})
+	p := w.plan(lib)
+	if p.Asked == 0 || p.Reused != 0 {
+		t.Fatalf("first plan: asked %d reused %d", p.Asked, p.Reused)
+	}
+	if r := w.run(context.Background(), p); !r.Success {
+		t.Fatalf("run: %+v", r.Nodes)
+	}
+	w.executed()
+	starts := w.m.Status()[0].Starts
+	deadline := time.Now().Add(10 * time.Second)
+	for w.m.Status()[0].Running {
+		if time.Now().After(deadline) {
+			t.Fatal("the idle host never exited")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	hostCalls(t, calls)
+
+	p = w.plan(lib)
+	if p.Asked != 0 || p.Reused == 0 {
+		t.Fatalf("no-op plan: asked %d reused %d", p.Asked, p.Reused)
+	}
+	w.events = nil
+	if r := w.run(context.Background(), p); !r.Success {
+		t.Fatalf("run: %+v", r.Nodes)
+	}
+	if got := w.executed(); len(got) != 0 {
+		t.Fatalf("a no-op ran %v", got)
+	}
+	if got := hostCalls(t, calls); len(got) != 0 {
+		t.Fatalf("host calls on a no-op: %v", got)
+	}
+	if st := w.m.Status()[0]; st.Running || st.Starts != starts {
+		t.Fatalf("the host was started for a no-op: %+v (starts before %d)", st, starts)
+	}
+	cases := 0
+	for _, e := range w.events {
+		if tr, ok := e.(*protocol.TestCase); ok && tr.Result.ReplayedFrom > 0 {
+			cases++
+		}
+	}
+	if cases != 2 {
+		t.Fatalf("replayed test cases from the cached collect: %d, want 2", cases)
+	}
+}
+
+// Every input a plan depends on invalidates it; edits it does not depend on leave it reused.
+func TestPlanCacheInvalidation(t *testing.T) {
+	type env struct {
+		w    *ws
+		lib  Member
+		req  PlanRequest
+		read string // the file the plan reads and reports
+	}
+	cases := []struct {
+		name   string
+		decl   string
+		change func(t *testing.T, e *env)
+		replan bool
+		// want, when set, checks the plan after the change.
+		want func(t *testing.T, p *Plan)
+	}{
+		{name: "nothing", decl: `{}`, change: func(*testing.T, *env) {}},
+		{name: "a declared member file", decl: `{"files":[{"path":"jk.toml"}]}`, replan: true,
+			change: func(_ *testing.T, e *env) { e.w.write("lib", "jk.toml", "[toy]\nx = 2\n") }},
+		{name: "a declared member file appears", decl: `{"files":[{"path":"extra.toml"}]}`, replan: true,
+			change: func(_ *testing.T, e *env) { e.w.write("lib", "extra.toml", "x\n") }},
+		{name: "the lock at the root", decl: `{"files":[{"path":"jk-lock.toml","base":"workspace"}]}`, replan: true,
+			change: func(_ *testing.T, e *env) { e.w.write(".", "jk-lock.toml", "# v2\n") }},
+		{name: "an undeclared file", decl: `{"files":[{"path":"jk.toml"}]}`,
+			change: func(_ *testing.T, e *env) { e.w.write("lib", "notes.txt", "x\n") }},
+		{name: "the manifest tables in the request", decl: `{}`, replan: true,
+			change: func(_ *testing.T, e *env) { e.req.Members[0].Tables = json.RawMessage(`{"toy":{"package":true}}`) }},
+		{name: "a plan environment variable", decl: `{}`, replan: true,
+			change: func(_ *testing.T, e *env) { e.req.Env = map[string]string{"TOY_FLAVOUR": "sour"} },
+			want: func(t *testing.T, p *Plan) {
+				if l := p.Actions["lib:toy:compile"].Label; !strings.Contains(l, "TOY_FLAVOUR=sour") {
+					t.Fatalf("label %q", l)
+				}
+			}},
+		{name: "a variable the plan does not read", decl: `{}`,
+			change: func(_ *testing.T, e *env) { e.req.Env = map[string]string{"TOY_FLAVOUR": "sweet", "TERM": "dumb"} }},
+		{name: "a reported read", decl: `{}`, replan: true,
+			change: func(_ *testing.T, e *env) { _ = os.WriteFile(e.read, []byte("blue\n"), 0o644) },
+			want: func(t *testing.T, p *Plan) {
+				if l := p.Actions["lib:toy:compile"].Label; !strings.Contains(l, "blue") {
+					t.Fatalf("label %q", l)
+				}
+			}},
+		{name: "a new source file in a declared tree", decl: `{"trees":[{"path":"src"}]}`, replan: true,
+			change: func(_ *testing.T, e *env) { e.w.write("lib", "src/deep/b.txt", "pub fn b\n") }},
+		{name: "a source file listed by the plan", decl: `{"trees":[{"path":"src"}]}`, replan: true,
+			change: func(_ *testing.T, e *env) { e.w.write("lib", "src/c.txt", "pub fn c\n") },
+			want: func(t *testing.T, p *Plan) {
+				if _, ok := p.Actions["lib:toy:file:c.txt"]; !ok {
+					t.Fatalf("the new file is not planned: %v", sortedKeys(p.Actions))
+				}
+			}},
+		{name: "a source edit in a declared tree", decl: `{"trees":[{"path":"src"}]}`,
+			change: func(_ *testing.T, e *env) { e.w.write("lib", "src/a.txt", "pub fn a2\n") }},
+		{name: "a source file removed from a declared tree", decl: `{"trees":[{"path":"src"}]}`, replan: true,
+			change: func(t *testing.T, e *env) {
+				if err := os.Remove(filepath.Join(e.lib.Dir, "src", "a.txt")); err != nil {
+					t.Fatal(err)
+				}
+			}},
+		{name: "the pack's files", decl: `{}`, replan: true,
+			change: func(_ *testing.T, e *env) {
+				_ = os.WriteFile(filepath.Join(e.w.root, "packs", "toy", "lib.jar"), []byte("v2"), 0o644)
+			}},
+		{name: "the bound toolchain", decl: `{}`, replan: true,
+			change: func(_ *testing.T, e *env) { e.req.Bind = fakeBind{"toolchain:toy:v2"} },
+			want: func(t *testing.T, p *Plan) {
+				if l := p.Actions["lib:toy:compile"].Label; !strings.Contains(l, "toolchain:toy:v2") {
+					t.Fatalf("label %q", l)
+				}
+			}},
+		{name: "the request's test selection", decl: `{}`, replan: true,
+			change: func(_ *testing.T, e *env) {
+				e.req.Request = &protocol.BuildRequest{Tests: &protocol.TestSelection{Cases: []string{"a"}}}
+			}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			defer func(w time.Duration) { racyWindow = w }(racyWindow)
+			racyWindow = 0
+			read := filepath.Join(t.TempDir(), "colour.txt")
+			if err := os.WriteFile(read, []byte("red\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			w, calls := planCacheWS(t, c.decl, withEnv("JK_TOY_READS="+read, "JK_TOY_PLANENV=TOY_FLAVOUR"))
+			w.write(".", "jk-lock.toml", "# v1\n")
+			lib := w.member("lib", "toy", `{"listed":true,"toolchain":"toy"}`, map[string]string{"src/a.txt": "pub fn a\n", "src/b.txt": "pub fn b\n", "jk.toml": "[toy]\n"})
+			e := &env{w: w, lib: lib, read: read,
+				req: PlanRequest{Members: []Member{lib}, Env: map[string]string{"TOY_FLAVOUR": "sweet"}, Bind: fakeBind{"toolchain:toy:v1"}}}
+			first := w.planReq(e.req)
+			if first.Asked != 2 {
+				t.Fatalf("first plan asked the host %d times, want 2", first.Asked)
+			}
+			again := w.planReq(e.req)
+			if again.Asked != 0 || !reflect.DeepEqual(sortedKeys(again.Actions), sortedKeys(first.Actions)) {
+				t.Fatalf("an unchanged plan: asked %d, actions %v", again.Asked, sortedKeys(again.Actions))
+			}
+			hostCalls(t, calls)
+			e.req.Members = []Member{lib}
+			c.change(t, e)
+			p := w.planReq(e.req)
+			if got := p.Asked > 0; got != c.replan {
+				t.Fatalf("after the change the host was asked %d times (calls %v); want a new plan: %v", p.Asked, hostCalls(t, calls), c.replan)
+			}
+			if c.want != nil {
+				c.want(t, p)
+			}
+			if c.replan {
+				if p2 := w.planReq(e.req); p2.Asked != 0 {
+					t.Fatalf("the new plan was not cached: asked %d", p2.Asked)
+				}
+			}
+		})
+	}
+}
+
+type fakeBind struct{ token string }
+
+func (f fakeBind) Bind(_ context.Context, _ *Host, member string, _ []protocol.ToolchainRequest) ([]protocol.BoundToolchain, error) {
+	return []protocol.BoundToolchain{{Member: member, Toolchain: f.token, Home: "/opt/toy"}}, nil
+}
+
+// A pack that declares nothing is planned by its host every time; an answer that says it is
+// uncacheable is not kept.
+func TestPlanCacheOptOut(t *testing.T) {
+	for _, c := range []struct {
+		name, decl string
+		env        []string
+	}{
+		{name: "no declaration"},
+		{name: "uncacheable answer", decl: `{}`, env: []string{"JK_TOY_PLAN_UNCACHEABLE=read the network"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w, _ := planCacheWS(t, c.decl, withEnv(c.env...))
+			lib := w.member("lib", "toy", `{}`, map[string]string{"src/a.txt": "x\n"})
+			w.plan(lib)
+			p := w.plan(lib)
+			want := 2
+			if c.decl != "" {
+				want = 1 // member/read is still cached; the plan is not
+			}
+			if p.Asked != want {
+				t.Fatalf("second plan asked the host %d times, want %d", p.Asked, want)
+			}
+		})
+	}
+}
+
+// A reported read written while the pack planned (or too close to tell) is not trusted.
+func TestPlanCacheRefusesAReadWrittenDuringThePlan(t *testing.T) {
+	read := filepath.Join(t.TempDir(), "colour.txt")
+	if err := os.WriteFile(read, []byte("red\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	w, _ := planCacheWS(t, `{}`, withEnv("JK_TOY_READS="+read))
+	// The default window: the file was written just now.
+	lib := w.member("lib", "toy", `{}`, map[string]string{"src/a.txt": "x\n"})
+	w.plan(lib)
+	if p := w.plan(lib); p.Asked != 1 {
+		t.Fatalf("a plan over a just-written read was reused (asked %d)", p.Asked)
+	}
+}
+
+// A racy directory stamp is checked by its listing: a file added in the same clock tick is seen.
+func TestStampSetRacyTreeIsListed(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "src", "a"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	st := newStampSet(time.Now(), "")
+	if !st.addTree(filepath.Join(root, "src")) {
+		t.Fatal("tree not stamped")
+	}
+	if len(st.dirs) != 2 || !st.holds() {
+		t.Fatalf("dirs %d holds %v", len(st.dirs), st.holds())
+	}
+	// Put the directory's times back after the add, as a same-tick write would leave them.
+	d := filepath.Join(root, "src", "a")
+	fi, _ := os.Stat(d)
+	if err := os.WriteFile(filepath.Join(d, "new.txt"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(d, fi.ModTime(), fi.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	if st.holds() {
+		t.Fatal("a file added under a racy directory stamp was not seen")
+	}
+}
+
+// A host asked something after the cache answered earlier requests is first told them (member/read
+// before plan/actions), as a host planning from the start would be; a replay whose answer differs
+// from the cached one plans everything again without the cache.
+func TestPlanCacheReplaysToARestartedHost(t *testing.T) {
+	defer func(w time.Duration) { racyWindow = w }(racyWindow)
+	racyWindow = 0
+	read := filepath.Join(t.TempDir(), "colour.txt")
+	if err := os.WriteFile(read, []byte("red\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	w, calls := planCacheWS(t, `{}`, withEnv("JK_TOY_READS="+read))
+	lib := w.member("lib", "toy", `{}`, map[string]string{"src/a.txt": "x\n"})
+	w.plan(lib)
+	w.m.hosts["toy"].Stop(context.Background())
+	hostCalls(t, calls)
+
+	_ = os.WriteFile(read, []byte("blue\n"), 0o644) // only the plan read it
+	p := w.plan(lib)
+	if got := hostCalls(t, calls); !reflect.DeepEqual(got, []string{"member/read", "plan/actions"}) {
+		t.Fatalf("calls to the restarted host = %v, want the cached member/read replayed first", got)
+	}
+	if p.Reused != 1 || p.Asked != 1 || !strings.Contains(p.Actions["lib:toy:compile"].Label, "blue") {
+		t.Fatalf("reused %d asked %d label %q", p.Reused, p.Asked, p.Actions["lib:toy:compile"].Label)
+	}
+
+	// A cached answer the host no longer gives (here: tampered with) is caught by the replay.
+	w.m.memo.mu.Lock()
+	for _, e := range w.m.memo.entries {
+		if strings.Contains(string(e.result), `"name":"lib"`) {
+			e.result = []byte(strings.Replace(string(e.result), `"version":"1"`, `"version":"0"`, 1))
+		}
+	}
+	w.m.memo.mu.Unlock()
+	_ = os.WriteFile(read, []byte("green\n"), 0o644)
+	p = w.plan(lib)
+	if got := hostCalls(t, calls); !reflect.DeepEqual(got, []string{"member/read", "member/read", "plan/actions"}) {
+		t.Fatalf("calls = %v, want the replay, then a plan without the cache", got)
+	}
+	if v := p.Members["lib"].Read.Version; v != "1" {
+		t.Fatalf("the stale cached answer was used: version %q", v)
+	}
+}
+
+// An input given by digest is content the plan read: a plan holding one is kept only when it
+// reports its reads.
+func TestPlanCacheDigestInputsNeedReads(t *testing.T) {
+	pc := &protocol.PlanResult{Actions: []protocol.Action{{ID: "a", Kind: "toy:compile",
+		Inputs: []protocol.Input{{Role: "source", Name: "outside:x", Digest: "sha256:00"}}}}}
+	for _, c := range []struct {
+		name  string
+		reads *protocol.PlanReads
+		kinds []string
+		kept  bool
+	}{
+		{name: "no reads", kept: false},
+		{name: "reads reported", reads: &protocol.PlanReads{}, kept: true},
+		{name: "uncached kind", reads: &protocol.PlanReads{}, kinds: []string{"toy:compile"}, kept: false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			m := New(Config{WorkspaceRoot: t.TempDir()})
+			defer m.Shutdown(context.Background())
+			h := &Host{m: m, name: "toy", disk: &Descriptor{PlanCache: &protocol.PlanCacheDecl{UncachedKinds: c.kinds}}}
+			var r protocol.PlanResult
+			_, err := m.planCall(&planSession{deferred: map[string][]deferredCall{}}, h, protocol.Descriptor{}, "id", "plan/actions", nil, struct{}{}, &r,
+				true, func() bool { return true }, func() error { r = *pc; r.Reads = c.reads; return nil },
+				func() *protocol.PlanReads { return r.Reads })
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := m.PlanCacheStats().Stored == 1; got != c.kept {
+				t.Fatalf("kept %v, want %v", got, c.kept)
+			}
+		})
+	}
+}
+
+// Stamps taken too close to the files' writes are re-read on every check until a check finds them
+// out of the window; then they are stamped afresh and checked by stat alone.
+func TestStampSetRenewsRacyStamps(t *testing.T) {
+	defer func(w time.Duration) { racyWindow = w }(racyWindow)
+	racyWindow = 200 * time.Millisecond
+	root := t.TempDir()
+	f := filepath.Join(root, "jk.toml")
+	if err := os.WriteFile(f, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	st := newStampSet(time.Now(), "")
+	if !st.addFile(f) || !st.addTree(root) {
+		t.Fatal("not stamped")
+	}
+	if !st.dirs[root].listed {
+		t.Fatal("a just-written directory is not listed")
+	}
+	if ok, fresh := st.check(); !ok || fresh != nil {
+		t.Fatalf("inside the window: ok %v, renewed %v", ok, fresh != nil)
+	}
+	time.Sleep(300 * time.Millisecond)
+	ok, fresh := st.check()
+	if !ok || fresh == nil {
+		t.Fatalf("past the window: ok %v, renewed %v", ok, fresh != nil)
+	}
+	if fresh.dirs[root].listed || fresh.files[f].stamp.Racy(fresh.taken, racyWindow) {
+		t.Fatal("the renewed set still re-reads")
+	}
+	if err := os.WriteFile(filepath.Join(root, "new"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if fresh.holds() {
+		t.Fatal("the renewed set misses a new file")
+	}
+}
+
+// The job's --offline reaches deps/resolve (it was never set before: the manager's own Offline
+// is not).
+func TestOfflineReachesResolve(t *testing.T) {
+	w, calls := planCacheWS(t, "", withEnv("JK_TOY_RESOLVE=1"))
+	lib := w.member("lib", "toy", `{}`, map[string]string{"src/a.txt": "x\n"})
+	w.planReq(PlanRequest{Members: []Member{lib}, Offline: true})
+	if got := strings.Join(hostCalls(t, calls), " "); !strings.Contains(got, "deps/resolve:frozen:offline=true") {
+		t.Fatalf("calls %q", got)
+	}
+}
+
+// A resolution is reused when it moved nothing (frozen, or a lock answer keeping its lock); one in
+// update mode never is, nor the plan made with it.
+func TestPlanCacheResolveModes(t *testing.T) {
+	for _, c := range []struct {
+		mode   string
+		reused bool
+	}{
+		{protocol.ResolveFrozen, true},
+		{protocol.ResolveLock, true}, // the toy answers no lock and no changes: nothing moved
+		{protocol.ResolveUpdate, false},
+	} {
+		t.Run(c.mode, func(t *testing.T) {
+			w, calls := planCacheWS(t, `{}`, withEnv("JK_TOY_RESOLVE=1"))
+			lib := w.member("lib", "toy", `{}`, map[string]string{"src/a.txt": "x\n"})
+			req := PlanRequest{Members: []Member{lib}, ResolveMode: c.mode}
+			w.planReq(req)
+			hostCalls(t, calls)
+			p := w.planReq(req)
+			got := hostCalls(t, calls)
+			if (p.Asked == 0) != c.reused {
+				t.Fatalf("second plan asked %d (%v), want reused: %v", p.Asked, got, c.reused)
+			}
+			if !c.reused && !slices.Contains(got, "plan/actions") {
+				t.Fatalf("the plan after an update was reused: %v", got)
+			}
+		})
+	}
+}
+
+// A reported listing stamps one directory's entries: an entry added or removed is seen, a file
+// changed or added below a subdirectory is not its business; an absent directory that appears is
+// seen; and a tree over a directory first stamped as a listing still walks below it.
+func TestStampSetListings(t *testing.T) {
+	defer func(w time.Duration) { racyWindow = w }(racyWindow)
+	racyWindow = 0
+	root := t.TempDir()
+	dir := filepath.Join(root, "bin")
+	sub := filepath.Join(dir, "sub")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "tool"), []byte("1"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// With no racy window, a change and the stamp must fall on different clock readings: Windows'
+	// file times and time.Now tick apart (by up to a scheduler tick), so step past them.
+	time.Sleep(20 * time.Millisecond)
+	listed := func() *stampSet {
+		st := newStampSet(time.Now(), "")
+		if !st.addReported(&protocol.PlanReads{Listings: []string{dir, filepath.Join(root, "absent")}}) {
+			t.Fatal("listing not stamped")
+		}
+		return st
+	}
+	st := listed()
+	if len(st.dirs) != 2 || !st.holds() {
+		t.Fatalf("dirs %d holds %v", len(st.dirs), st.holds())
+	}
+	if err := os.WriteFile(filepath.Join(sub, "below.txt"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !st.holds() {
+		t.Fatal("a file added below a listed directory's subdirectory broke the listing")
+	}
+	bump := func(p string) { // another tick than the stamp's, whatever the file system's granularity
+		earlier := time.Now().Add(-time.Hour)
+		if err := os.Chtimes(p, earlier, earlier); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "tool2"), []byte("2"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	bump(dir)
+	if st.holds() {
+		t.Fatal("an entry added to a listed directory was not seen")
+	}
+	st = listed()
+	if err := os.Mkdir(filepath.Join(root, "absent"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if st.holds() {
+		t.Fatal("a listed directory that appeared was not seen")
+	}
+
+	st = newStampSet(time.Now(), "")
+	if !st.addListing(dir) || !st.addTree(dir) {
+		t.Fatal("not stamped")
+	}
+	if _, ok := st.dirs[sub]; !ok {
+		t.Fatal("a tree over a listed directory did not walk below it")
+	}
+}
+
+// A plan answered from the cache leaves a restarted host knowing nothing; Prime replays the
+// cached member reads to it before jkd asks it a method the plan did not make (ide/model,
+// deps/tree), and a replay the host no longer agrees with is ErrStalePlan.
+func TestPlanCachePrimeReplaysToTheHost(t *testing.T) {
+	defer func(w time.Duration) { racyWindow = w }(racyWindow)
+	racyWindow = 0
+	w, calls := planCacheWS(t, `{"files":[{"path":"jk.toml"}]}`)
+	lib := w.member("lib", "toy", `{}`, map[string]string{"src/a.txt": "x\n", "jk.toml": "[toy]\n"})
+	w.planReq(PlanRequest{Verb: "lock", Members: []Member{lib}, ResolveOnly: true})
+	w.m.hosts["toy"].Stop(context.Background())
+	hostCalls(t, calls)
+
+	p := w.planReq(PlanRequest{Verb: "lock", Members: []Member{lib}, ResolveOnly: true})
+	if got := hostCalls(t, calls); len(got) != 0 || p.Asked != 0 {
+		t.Fatalf("a cached plan asked the host %v (asked %d)", got, p.Asked)
+	}
+	if err := w.m.Prime(p, "toy"); err != nil {
+		t.Fatal(err)
+	}
+	if got := hostCalls(t, calls); !reflect.DeepEqual(got, []string{"member/read"}) {
+		t.Fatalf("Prime sent %v, want the cached member/read", got)
+	}
+	if err := w.m.Prime(p, "toy"); err != nil || len(hostCalls(t, calls)) != 0 {
+		t.Fatalf("a second Prime replayed again (%v)", err)
+	}
+
+	// A cached answer the host no longer gives is caught.
+	w.m.hosts["toy"].Stop(context.Background())
+	w.m.memo.mu.Lock()
+	for _, e := range w.m.memo.entries {
+		e.result = []byte(strings.Replace(string(e.result), `"version":"1"`, `"version":"0"`, 1))
+	}
+	w.m.memo.mu.Unlock()
+	p = w.planReq(PlanRequest{Verb: "lock", Members: []Member{lib}, ResolveOnly: true})
+	if err := w.m.Prime(p, "toy"); !errors.Is(err, ErrStalePlan) {
+		t.Fatalf("Prime over a stale cache: %v, want ErrStalePlan", err)
+	}
+	hostCalls(t, calls)
+	p = w.planReq(PlanRequest{Verb: "lock", Members: []Member{lib}, ResolveOnly: true, NoCache: true})
+	if got := hostCalls(t, calls); !reflect.DeepEqual(got, []string{"member/read"}) || p.Reused != 0 {
+		t.Fatalf("NoCache: calls %v, reused %d", got, p.Reused)
+	}
+}

@@ -1,0 +1,498 @@
+package pipeline
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha1"
+	"crypto/sha256"
+	"crypto/sha512"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"io"
+	"jumpkick.build/jk/internal/creds"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+
+	"jumpkick.build/jk/internal/gopack"
+	"jumpkick.build/jk/internal/pack"
+	"jumpkick.build/jk/internal/toolchain"
+	"jumpkick.build/jk/internal/workspace"
+	"jumpkick.build/jk/protocol"
+)
+
+func TestPackDirs(t *testing.T) {
+	sep := string(os.PathListSeparator)
+	tests := []struct {
+		env  string
+		want []string
+	}{
+		{"", []string{"/h/packs"}},
+		{"/dev/packs", []string{"/dev/packs", "/h/packs"}},
+		{"/a" + sep + sep + "/b", []string{"/a", "/b", "/h/packs"}},
+	}
+	for _, tt := range tests {
+		got := PackDirs("/h", func(k string) string {
+			if k == PacksEnv {
+				return tt.env
+			}
+			return ""
+		})
+		for i := range tt.want {
+			tt.want[i] = filepath.FromSlash(tt.want[i])
+		}
+		if !slices.Equal(got, tt.want) {
+			t.Errorf("PackDirs with %q = %v, want %v", tt.env, got, tt.want)
+		}
+	}
+}
+
+// staticDescriptor is a pack's describe file: its table's toolchain kind, and a toolchain kind discovered by data.
+func staticDescriptor(t *testing.T, kindHome string) protocol.Descriptor {
+	t.Helper()
+	return protocol.Descriptor{
+		Pack: "acme", Version: "1.0.0", Depth: protocol.DepthOwn, Resolution: "own",
+		Manifest: protocol.ManifestUse{Toolchain: "acmert", Keys: []string{"deps"}},
+		Toolchains: []protocol.ToolchainKindDecl{{
+			Kind: "acmert", Level: protocol.ToolchainLevel{Components: 1}, Identity: "{version}",
+			Discover: protocol.ToolchainDiscovery{Dirs: []string{filepath.ToSlash(kindHome) + "/*"}},
+			Inspect: protocol.ToolchainInspection{Markers: []string{"bin/acme"},
+				VersionFile: &protocol.ToolchainVersionFile{Path: "VERSION", Version: `^([0-9.]+)`}},
+		}},
+		Methods: []string{"deps/resolve"},
+	}
+}
+
+// A pack directory's descriptors become claims and toolchain kinds before any host runs; the host's
+// own runtime is chosen by request from the kind's discovery.
+func TestLoadPacksAndHostToolchain(t *testing.T) {
+	root := t.TempDir()
+	runtimes := filepath.Join(root, "runtimes")
+	for _, v := range []string{"2.1.0", "3.4.0", "3.9.1"} {
+		writeFiles(t, filepath.Join(runtimes, "acme-"+v), map[string]string{"bin/acme": "#!/bin/sh\n", "VERSION": v + "\n"})
+	}
+	packs := filepath.Join(root, "packs")
+	d := staticDescriptor(t, runtimes)
+	b, _ := json.Marshal(d)
+	writeFiles(t, filepath.Join(packs, "acme"), map[string]string{
+		"pack.json":     `{"pack":"acme","describe":"describe.json","host":{"argv":["${toolchain}/bin/acme"],"toolchain":"acmert","toolchainRequest":"3","memory":{"defaultBytes":1048576}}}`,
+		"describe.json": string(b),
+	})
+	writeFiles(t, filepath.Join(packs, "nodesc"), map[string]string{
+		"pack.json": `{"pack":"nodesc","host":{"argv":["x"],"memory":{"defaultBytes":1048576}}}`,
+	})
+	p, err := New(Config{Home: filepath.Join(root, "home"), Packs: []string{packs}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close(context.Background())
+	if got := p.Packs(); !slices.Equal(got, []string{"acme"}) {
+		t.Errorf("packs with claims %v", got)
+	}
+	if len(p.disk) != 2 {
+		t.Errorf("registered packs %d, want 2 (one without a describe file)", len(p.disk))
+	}
+	if !p.claims.IsPack("acme") {
+		t.Errorf("[acme] is not the acme pack's table")
+	}
+	if _, ok := p.tools.Descriptor("acmert"); !ok {
+		t.Fatal("the pack's toolchain kind is not registered")
+	}
+	home, err := resolver{p}.ResolveHost(context.Background(), "acmert", "3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if filepath.Base(home) != "acme-3.9.1" {
+		t.Errorf("host runtime %s, want the newest on the requested level (acme-3.9.1)", home)
+	}
+	if _, err := (resolver{p}).ResolveHost(context.Background(), "acmert", "4"); err == nil || !strings.Contains(err.Error(), "acmert 4") {
+		t.Errorf("no satisfying runtime: %v", err)
+	}
+}
+
+func digestOf(b []byte) string {
+	s := sha256.Sum256(b)
+	return "sha256:" + hex.EncodeToString(s[:])
+}
+
+// Package files come from the CAS by digest, a file: URL, or an https download retried through a
+// 429; a wrong digest and an offline download are refused.
+func TestPackageFetcher(t *testing.T) {
+	root := t.TempDir()
+	p, err := New(Config{Home: filepath.Join(root, "home"), Packs: []string{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close(context.Background())
+	p.tools, err = toolchain.New(toolchain.Config{Root: filepath.Join(root, "home", "toolchains"),
+		Retry: toolchain.RetryPolicy{Attempts: 3, Base: 1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	local := filepath.Join(root, "repo", "a-1.0.jar")
+	writeFiles(t, filepath.Join(root, "repo"), map[string]string{"a-1.0.jar": "jar a"})
+	remote := []byte("jar b")
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if hits.Add(1) == 1 {
+			w.Header().Set("Retry-After", "0")
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		_, _ = w.Write(remote)
+	}))
+	defer srv.Close()
+
+	ctx := context.Background()
+	f := &packageFetcher{p: p}
+	pkg := protocol.ResolvedPackage{Package: "maven:x:a", Version: "1.0"}
+	fileURL := (&url.URL{Scheme: "file", Path: filepath.ToSlash(local)}).String()
+	if !strings.HasPrefix(fileURL, "file:///") {
+		fileURL = "file:///" + strings.TrimPrefix(fileURL, "file://")
+	}
+	got, err := f.Fetch(ctx, pkg, protocol.PackageFile{Name: "a-1.0.jar", URL: fileURL, Digest: digestOf([]byte("jar a"))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if filepath.Base(got) != "a-1.0.jar" || readFile(t, got) != "jar a" {
+		t.Errorf("file: fetch laid down %s", got)
+	}
+	// A package file torn by a crash keeps its name: the next daemon run checks it once and lays
+	// it down again (review C11).
+	_ = os.Chmod(got, 0o644)
+	if err := os.WriteFile(got, []byte("ja"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	p.pkgChecked.Clear() // the next daemon run
+	f2 := &packageFetcher{p: p}
+	if got, err = f2.Fetch(ctx, pkg, protocol.PackageFile{Name: "a-1.0.jar", URL: fileURL, Digest: digestOf([]byte("jar a"))}); err != nil || readFile(t, got) != "jar a" {
+		t.Fatalf("torn package file served: %q, %v", readFile(t, got), err)
+	}
+	// Now in the CAS: the URL is not needed again.
+	os.Remove(local)
+	if _, err := f.Fetch(ctx, pkg, protocol.PackageFile{Name: "a-1.0.jar", URL: fileURL, Digest: digestOf([]byte("jar a"))}); err != nil {
+		t.Errorf("CAS hit: %v", err)
+	}
+
+	got, err = f.Fetch(ctx, pkg, protocol.PackageFile{Name: "b-1.0.jar", URL: srv.URL + "/b-1.0.jar", Digest: digestOf(remote), Realm: "corp"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if readFile(t, got) != "jar b" || hits.Load() != 2 {
+		t.Errorf("https fetch: %q after %d requests", readFile(t, got), hits.Load())
+	}
+
+	if _, err := f.Fetch(ctx, pkg, protocol.PackageFile{Name: "c.jar", URL: srv.URL + "/c.jar", Digest: digestOf([]byte("other"))}); err == nil {
+		t.Error("a download with the wrong digest was accepted")
+	}
+	off := &packageFetcher{p: p, offline: true}
+	if _, err := off.Fetch(ctx, pkg, protocol.PackageFile{Name: "d.jar", URL: srv.URL + "/d.jar", Digest: digestOf([]byte("d"))}); err == nil || !strings.Contains(err.Error(), "offline") {
+		t.Errorf("offline download: %v", err)
+	}
+	if _, err := f.Fetch(ctx, pkg, protocol.PackageFile{Name: "e.jar", Digest: "md5:abc"}); err == nil {
+		t.Error("a non-sha256 digest was accepted")
+	}
+}
+
+// TestPackageFetcherMirrors: a file's mirrors are asked first, the digest vouching for their bytes
+// (a mirror answering other bytes, or none, is passed over for the registry's URL), and the realm's
+// login goes to the registry only.
+func TestPackageFetcherMirrors(t *testing.T) {
+	root := t.TempDir()
+	p, err := New(Config{Home: filepath.Join(root, "home"), Packs: []string{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close(context.Background())
+	p.tools, err = toolchain.New(toolchain.Config{Root: filepath.Join(root, "home", "toolchains"),
+		Retry: toolchain.RetryPolicy{Attempts: 1, Base: 1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	asked := map[string][]string{} // server -> paths
+	serve := func(name string, body func(path string) (int, string)) *httptest.Server {
+		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			asked[name] = append(asked[name], r.URL.Path+" auth="+r.Header.Get("Authorization"))
+			mu.Unlock()
+			code, b := body(r.URL.Path)
+			w.WriteHeader(code)
+			_, _ = io.WriteString(w, b)
+		}))
+	}
+	registry := serve("registry", func(path string) (int, string) { return 200, "jar " + path })
+	defer registry.Close()
+	mirror := serve("mirror", func(path string) (int, string) {
+		switch path {
+		case "/lagging.jar":
+			return 404, ""
+		case "/torn.jar":
+			return 200, "other bytes"
+		}
+		return 200, "jar " + path
+	})
+	defer mirror.Close()
+	credDir := filepath.Join(p.cfg.Home, "creds")
+	if err := os.MkdirAll(filepath.Join(credDir, "repo"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(credDir, "repo", "corp"), []byte("basic "+registry.URL+"\nalice\nsecret-pw\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f := &packageFetcher{p: p, creds: creds.Store{Dir: credDir}}
+	pkg := protocol.ResolvedPackage{Package: "maven:x:a", Version: "1.0"}
+	for _, name := range []string{"good.jar", "lagging.jar", "torn.jar"} {
+		got, err := f.Fetch(context.Background(), pkg, protocol.PackageFile{Name: name, URL: registry.URL + "/" + name,
+			Digest: digestOf([]byte("jar /" + name)), Realm: "corp", Mirrors: []string{mirror.URL + "/" + name}})
+		if err != nil || readFile(t, got) != "jar /"+name {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if want := []string{"/good.jar auth=", "/lagging.jar auth=", "/torn.jar auth="}; !slices.Equal(asked["mirror"], want) {
+		t.Errorf("mirror asked %v, want %v (and no login)", asked["mirror"], want)
+	}
+	if len(asked["registry"]) != 2 || !strings.HasPrefix(asked["registry"][0], "/lagging.jar auth=Basic ") || !strings.HasPrefix(asked["registry"][1], "/torn.jar auth=Basic ") {
+		t.Errorf("registry asked %v, want the lagging and the torn file, with the realm's login", asked["registry"])
+	}
+}
+
+func readFile(t *testing.T, p string) string {
+	t.Helper()
+	b, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// The lock decides each pack's resolve mode, and a plan's sections are written back only when they
+// changed.
+func TestLockState(t *testing.T) {
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{"go.mod": "module example.com/x\n\ngo 1.25\n", "x.go": "package x\n"})
+	claims, err := workspace.ClaimsFromDescriptors(nil, gopack.New(gopack.Options{}).Descriptor())
+	if err != nil {
+		t.Fatal(err)
+	}
+	load := func() *workspace.Workspace {
+		w, err := workspace.Load(root, workspace.LoadOptions{Claims: claims})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return w
+	}
+	w := load()
+	ls, locks, modes := readLockState(w, false)
+	if modes["go"] != protocol.ResolveLock || len(locks) != 0 {
+		t.Fatalf("no lock: modes %v locks %v", modes, locks)
+	}
+	plan := &pack.Plan{Locks: map[string]json.RawMessage{"go": json.RawMessage(`{"members":{".":"rows"}}`)}}
+	if wrote, err := ls.write(plan); err != nil || !wrote {
+		t.Fatalf("first write: %v %v", wrote, err)
+	}
+	ls, locks, modes = readLockState(load(), false)
+	if modes["go"] != protocol.ResolveFrozen || string(locks["go"]) == "" {
+		t.Fatalf("fresh lock: modes %v locks %s", modes, locks["go"])
+	}
+	same := &pack.Plan{Locks: map[string]json.RawMessage{"go": json.RawMessage(`{ "members" : { ".": "rows" } }`)}}
+	if wrote, err := ls.write(same); err != nil || wrote {
+		t.Errorf("an unchanged section was rewritten: %v %v", wrote, err)
+	}
+	if _, _, modes = readLockState(load(), true); modes["go"] != protocol.ResolveUpdate {
+		t.Errorf("freshen: %v", modes)
+	}
+	writeFiles(t, root, map[string]string{"go.mod": "module example.com/x\n\ngo 1.26\n"})
+	if _, _, modes = readLockState(load(), false); modes["go"] != protocol.ResolveLock {
+		t.Errorf("moved inputs: %v", modes)
+	}
+}
+
+// fakeInProcess is an in-process pack that serves nothing (the pipeline only registers it).
+func fakeInProcess(name string) InProcessPack {
+	return InProcessPack{
+		Descriptor: protocol.Descriptor{Pack: name, Version: "1", Depth: protocol.DepthIntercept, Resolution: "none"},
+		New:        func() InProcessHost { return serveNothing{} },
+	}
+}
+
+type serveNothing struct{}
+
+func (serveNothing) Serve(ctx context.Context, rwc io.ReadWriteCloser) error {
+	<-ctx.Done()
+	return nil
+}
+
+// A pack on disk with the id of a pack hosted in jkd is refused, naming both; two on-disk packs
+// with one id are the earlier directory's (review N1).
+func TestPackIDCollisions(t *testing.T) {
+	root := t.TempDir()
+	first, second := filepath.Join(root, "first"), filepath.Join(root, "second")
+	for _, d := range []string{first, second} {
+		writeFiles(t, filepath.Join(d, "acme"), map[string]string{
+			"pack.json": `{"pack":"acme","host":{"argv":["x"],"memory":{"defaultBytes":1048576}}}`,
+		})
+	}
+	_, err := New(Config{Home: filepath.Join(root, "home"), Packs: []string{first}, InProcess: []InProcessPack{fakeInProcess("acme")}})
+	if err == nil || !strings.Contains(err.Error(), `named "acme"`) || !strings.Contains(err.Error(), filepath.Join(first, "acme")) {
+		t.Fatalf("an on-disk pack named as a built-in one: %v", err)
+	}
+	p, err := New(Config{Home: filepath.Join(root, "home2"), Packs: []string{first, second}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close(context.Background())
+	if len(p.disk) != 1 || p.disk[0].Dir != filepath.Join(first, "acme") {
+		t.Fatalf("two on-disk packs named acme: registered %+v", p.disk)
+	}
+}
+
+// The error for a directory in no workspace names the files the loaded packs recognise, not a
+// file the core knows of (N6).
+func TestRecognisedNamesThePacksFiles(t *testing.T) {
+	p := &Pipeline{descs: []protocol.Descriptor{
+		{Pack: "b", NativeFiles: []protocol.NativeFile{{Pattern: "b.lock", Role: "lock"}, {Pattern: "b.json", Role: "truth"}}},
+		{Pack: "a", NativeFiles: []protocol.NativeFile{{Pattern: "a.mod", Role: "marker"}}},
+	}}
+	if got := p.recognised(); got != ", such as a.mod, b.json" {
+		t.Errorf("recognised() = %q", got)
+	}
+	if got := (&Pipeline{}).recognised(); got != "" {
+		t.Errorf("no packs: %q", got)
+	}
+}
+
+// Review K6: a package file may name a sha512, sha1 or npm integrity digest, which the download
+// is verified against (and a second build finds by its sha256 without fetching); a download from
+// a feed that needs a login gets the one jkd's store holds for its realm or origin, sent to that
+// origin only, and the secret appears in no error and no log line.
+func TestPackageFetcherDigestsAndCredentials(t *testing.T) {
+	root := t.TempDir()
+	home := filepath.Join(root, "home")
+	var logs bytes.Buffer
+	p, err := New(Config{Home: home, Packs: []string{}, Logger: slog.New(slog.NewTextHandler(&logs, nil))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close(context.Background())
+	p.tools, err = toolchain.New(toolchain.Config{Root: filepath.Join(home, "toolchains"), Retry: toolchain.RetryPolicy{Attempts: 1, Base: 1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const secret = "tok-s3cr3t-value"
+	body := []byte("tarball bytes")
+	var hits atomic.Int32
+	var mu sync.Mutex
+	seen := map[string]string{} // path -> Authorization
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		mu.Lock()
+		seen[r.URL.Path] = r.Header.Get("Authorization")
+		mu.Unlock()
+		if strings.HasPrefix(r.URL.Path, "/private/") && r.Header.Get("Authorization") != "Bearer "+secret {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		mu.Lock()
+		b := body
+		mu.Unlock()
+		_, _ = w.Write(b)
+	}))
+	defer srv.Close()
+	setBody := func(b []byte) {
+		mu.Lock()
+		body = b
+		mu.Unlock()
+	}
+	ctx := context.Background()
+	pkg := protocol.ResolvedPackage{Package: "npm:left-pad", Version: "1.3.0"}
+	s512 := sha512.Sum512(body)
+	s1 := sha1.Sum(body)
+	f := &packageFetcher{p: p, creds: creds.Store{Dir: filepath.Join(home, "creds")}}
+
+	for _, c := range []struct{ name, digest string }{
+		{"hex512.tgz", "sha512:" + hex.EncodeToString(s512[:])},
+		{"sri.tgz", "sha512-" + base64.StdEncoding.EncodeToString(s512[:])},
+		{"sha1.tgz", "sha1:" + hex.EncodeToString(s1[:])},
+	} {
+		got, err := f.Fetch(ctx, pkg, protocol.PackageFile{Name: c.name, URL: srv.URL + "/pub/" + c.name, Digest: c.digest})
+		if err != nil {
+			t.Fatalf("%s: %v", c.digest, err)
+		}
+		if readFile(t, got) != string(body) {
+			t.Fatalf("%s: laid down %q", c.digest, readFile(t, got))
+		}
+		before := hits.Load()
+		p.pkgChecked.Clear() // another daemon run
+		if _, err := f.Fetch(ctx, pkg, protocol.PackageFile{Name: c.name, URL: srv.URL + "/gone", Digest: c.digest}); err != nil || hits.Load() != before {
+			t.Fatalf("%s: second fetch: %v after %d more requests (want the CAS)", c.digest, err, hits.Load()-before)
+		}
+	}
+	bad := sha512.Sum512([]byte("other"))
+	if _, err := f.Fetch(ctx, pkg, protocol.PackageFile{Name: "x.tgz", URL: srv.URL + "/pub/x.tgz", Digest: "sha512-" + base64.StdEncoding.EncodeToString(bad[:])}); err == nil || !strings.Contains(err.Error(), "does not have the digest") {
+		t.Errorf("a sha512 mismatch: %v", err)
+	}
+
+	// Authenticated: no login first (401, naming the realm), then a host login bound to the
+	// test server's origin.
+	pbody := []byte("private tarball") // not in the CAS yet
+	ps := sha512.Sum512(pbody)
+	file := protocol.PackageFile{Name: "p.tgz", URL: srv.URL + "/private/p.tgz", Digest: "sha512-" + base64.StdEncoding.EncodeToString(ps[:]), Realm: "corp"}
+	setBody(pbody)
+	if _, err := f.Fetch(ctx, pkg, file); err == nil || !strings.Contains(err.Error(), "realm corp") {
+		t.Fatalf("no login: %v", err)
+	}
+	u, _ := url.Parse(srv.URL)
+	hostFile := filepath.Join(home, "creds", "host", strings.ReplaceAll(u.Host, ":", "_"))
+	writeFiles(t, filepath.Dir(hostFile), map[string]string{filepath.Base(hostFile): "bearer " + srv.URL + "\n" + secret + "\n"})
+	if err := os.Chmod(hostFile, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS != "windows" {
+		if _, err := f.Fetch(ctx, pkg, file); err == nil {
+			t.Fatal("a login other users can read was used")
+		}
+		if !strings.Contains(logs.String(), "readable by other users") {
+			t.Errorf("the refused login was not logged: %s", logs.String())
+		}
+	}
+	if err := os.Chmod(hostFile, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := f.Fetch(ctx, pkg, file)
+	if err != nil {
+		t.Fatalf("with a login: %v", err)
+	}
+	if readFile(t, got) != string(pbody) {
+		t.Fatalf("laid down %q", readFile(t, got))
+	}
+	mu.Lock()
+	if seen["/pub/hex512.tgz"] != "" || seen["/private/p.tgz"] != "Bearer "+secret {
+		t.Errorf("Authorization sent: public %q, private %q", seen["/pub/hex512.tgz"], seen["/private/p.tgz"])
+	}
+	mu.Unlock()
+	// A login bound to another origin is not sent there.
+	writeFiles(t, filepath.Dir(hostFile), map[string]string{filepath.Base(hostFile): "bearer https://elsewhere.example\n" + secret + "\n"})
+	_ = os.Chmod(hostFile, 0o600)
+	other := sha512.Sum512([]byte("third"))
+	setBody([]byte("third"))
+	if _, err := f.Fetch(ctx, pkg, protocol.PackageFile{Name: "q.tgz", URL: srv.URL + "/private/q.tgz", Digest: "sha512-" + base64.StdEncoding.EncodeToString(other[:])}); err == nil {
+		t.Error("a login bound to another origin was sent")
+	}
+	if strings.Contains(logs.String(), secret) {
+		t.Errorf("the secret reached the log:\n%s", logs.String())
+	}
+}

@@ -1,0 +1,449 @@
+package graph
+
+import (
+	"bufio"
+	"cmp"
+	"container/heap"
+	"encoding/binary"
+	"hash/crc32"
+	"io"
+	"slices"
+)
+
+// writeUnion writes the snapshot of the graph that segs make together: segments over nothing
+// (Linker.segment with no base), each holding the edges of its own files and a version of every
+// node they name, so a node may be in several (the same version in each, and endpoint-only
+// copies). The sections are merged as they are written, k ways, never building the graph: the
+// heap holds a few integers per string, node and edge of the segments. It writes byte for byte
+// what WriteSnapshot of the graph built at once from the same facts writes; stale is the
+// linker's stale list.
+func writeUnion(w io.Writer, key string, segs []*Graph, stale []StaleUnit, drop func()) error {
+	u := &union{segs: segs}
+	u.mergeNodes()
+	u.mergeStrings(stale)
+	return u.write(w, key, stale, drop)
+}
+
+type union struct {
+	segs []*Graph
+	// nodes: per segment node, its global index; per global node, the segment and node chosen.
+	nodeMap  [][]uint32
+	pickSeg  []uint16
+	pickNode []uint32
+	// strings: per segment string, its global index (none: unused); the stale list's strings
+	// no segment has, sorted; the global count and blob length.
+	strMap  [][]uint32
+	extra   []string
+	extraIx map[string]uint32
+	nstr    int
+	blobLen int
+}
+
+// cursor heap: the k-way merges below order the segments' next items by a key.
+type kway struct {
+	cur  []int
+	less func(a, b int) bool // segment a's current item before segment b's
+	ids  []int               // segments with items left, a heap
+}
+
+func (k *kway) Len() int           { return len(k.ids) }
+func (k *kway) Less(i, j int) bool { return k.less(k.ids[i], k.ids[j]) }
+func (k *kway) Swap(i, j int)      { k.ids[i], k.ids[j] = k.ids[j], k.ids[i] }
+func (k *kway) Push(x any)         { k.ids = append(k.ids, x.(int)) }
+func (k *kway) Pop() any {
+	x := k.ids[len(k.ids)-1]
+	k.ids = k.ids[:len(k.ids)-1]
+	return x
+}
+
+// run merges: n(s) items per segment s, less ordering two segments' current items; visit is
+// called with each segment whose current item is next, in order.
+func run(nseg int, n func(s int) int, less func(sa, ia, sb, ib int) bool, visit func(s, i int)) {
+	k := &kway{cur: make([]int, nseg)}
+	k.less = func(a, b int) bool {
+		if less(a, k.cur[a], b, k.cur[b]) {
+			return true
+		}
+		if less(b, k.cur[b], a, k.cur[a]) {
+			return false
+		}
+		return a < b
+	}
+	for s := range nseg {
+		if n(s) > 0 {
+			k.ids = append(k.ids, s)
+		}
+	}
+	heap.Init(k)
+	for len(k.ids) > 0 {
+		s := k.ids[0]
+		visit(s, k.cur[s])
+		k.cur[s]++
+		if k.cur[s] < n(s) {
+			heap.Fix(k, 0)
+		} else {
+			heap.Pop(k)
+		}
+	}
+}
+
+func (u *union) mergeNodes() {
+	segs := u.segs
+	u.nodeMap = make([][]uint32, len(segs))
+	for s, g := range segs {
+		u.nodeMap[s] = make([]uint32, len(g.nodes))
+	}
+	last := ""
+	have := false
+	run(len(segs), func(s int) int { return len(segs[s].nodes) },
+		func(sa, ia, sb, ib int) bool {
+			return segs[sa].str(segs[sa].nodes[ia].ID) < segs[sb].str(segs[sb].nodes[ib].ID)
+		},
+		func(s, i int) {
+			g := segs[s]
+			id := g.str(g.nodes[i].ID)
+			if !have || id != last {
+				u.pickSeg = append(u.pickSeg, uint16(s))
+				u.pickNode = append(u.pickNode, uint32(i))
+				last, have = id, true
+			} else if k := len(u.pickSeg) - 1; segs[u.pickSeg[k]].nodes[u.pickNode[k]].Flags&flagVersion == 0 && g.nodes[i].Flags&flagVersion != 0 {
+				u.pickSeg[k], u.pickNode[k] = uint16(s), uint32(i) // a version over an endpoint's copy
+			}
+			u.nodeMap[s][i] = uint32(len(u.pickSeg) - 1)
+		})
+}
+
+func (u *union) mergeStrings(stale []StaleUnit) {
+	segs := u.segs
+	used := make([][]bool, len(segs))
+	for s, g := range segs {
+		used[s] = make([]bool, len(g.offs)-1)
+		used[s][0] = true
+		for i := range g.edges {
+			used[s][g.edges[i].Rel], used[s][g.edges[i].Ctx] = true, true
+		}
+	}
+	for k := range u.pickSeg {
+		s := u.pickSeg[k]
+		r := &segs[s].nodes[u.pickNode[k]]
+		for _, f := range [...]uint32{r.ID, r.Name, r.Fold, r.Kind, r.Subkind, r.Vis, r.Sig, r.Doc} {
+			used[s][f] = true
+		}
+	}
+	// The stale list's strings: a segment's where one has it, else extra.
+	fresh := map[string]bool{}
+	for _, st := range stale {
+		for _, x := range [...]string{st.Unit, st.Path} {
+			found := false
+			for s, g := range segs {
+				if i, ok := g.strIndex(x); ok {
+					used[s][i], found = true, true
+					break
+				}
+			}
+			if !found {
+				fresh[x] = true
+			}
+		}
+	}
+	for x := range fresh {
+		u.extra = append(u.extra, x)
+	}
+	slices.Sort(u.extra)
+	u.extraIx = make(map[string]uint32, len(u.extra))
+	u.strMap = make([][]uint32, len(segs))
+	for s, g := range segs {
+		u.strMap[s] = make([]uint32, len(g.offs)-1)
+		for i := range u.strMap[s] {
+			u.strMap[s][i] = none
+		}
+	}
+	// The extra strings are a segment of their own, past the others.
+	ne := len(segs)
+	str := func(s, i int) string {
+		if s == ne {
+			return u.extra[i]
+		}
+		return segs[s].str(uint32(i))
+	}
+	n := func(s int) int {
+		if s == ne {
+			return len(u.extra)
+		}
+		return len(segs[s].offs) - 1
+	}
+	k, last, have := 0, "", false
+	run(ne+1, n, func(sa, ia, sb, ib int) bool { return str(sa, ia) < str(sb, ib) }, func(s, i int) {
+		if s < ne && !used[s][i] {
+			return
+		}
+		x := str(s, i)
+		if !have || x != last {
+			k++
+			u.blobLen += len(x)
+			last, have = x, true
+		}
+		if s == ne {
+			u.extraIx[x] = uint32(k - 1)
+		} else {
+			u.strMap[s][i] = uint32(k - 1)
+		}
+	})
+	u.nstr = k
+}
+
+// strIndex is s's index in g's sorted string table.
+func (g *Graph) strIndex(s string) (uint32, bool) {
+	n := len(g.offs) - 1
+	lo, hi := 0, n
+	for lo < hi {
+		m := int(uint(lo+hi) >> 1)
+		if g.str(uint32(m)) < s {
+			lo = m + 1
+		} else {
+			hi = m
+		}
+	}
+	return uint32(lo), lo < n && g.str(uint32(lo)) == s
+}
+
+// edgeKey is segment s's edge e in global indices, in the graph's edge order.
+func (u *union) edgeKey(s int, e uint32) ([9]uint32, uint32) {
+	r := &u.segs[s].edges[e]
+	nm, sm := u.nodeMap[s], u.strMap[s]
+	file := none
+	if r.File != none {
+		file = nm[r.File]
+	}
+	return [9]uint32{nm[r.From], nm[r.To], sm[r.Rel], file, r.Span[0], r.Span[1], r.Span[2], r.Span[3], sm[r.Ctx]}, r.Grade
+}
+
+func (u *union) write(w io.Writer, key string, stale []StaleUnit, drop func()) error {
+	segs := u.segs
+	h := crc32.New(castagnoli)
+	bw := bufio.NewWriterSize(io.MultiWriter(w, h), 1<<16)
+	sw := snapWriter{w: bw}
+	sw.raw([]byte(snapshotMagic))
+	sw.u32(snapshotLayout)
+	sw.u32(uint32(len(key)))
+	sw.raw([]byte(key))
+	sw.pad(len(key))
+	// Strings, in order: their offsets, then their bytes.
+	ne := len(segs)
+	strs := func(yield func(string)) {
+		last, have := "", false
+		n := func(s int) int {
+			if s == ne {
+				return len(u.extra)
+			}
+			return len(segs[s].offs) - 1
+		}
+		str := func(s, i int) string {
+			if s == ne {
+				return u.extra[i]
+			}
+			return segs[s].str(uint32(i))
+		}
+		run(ne+1, n, func(sa, ia, sb, ib int) bool { return str(sa, ia) < str(sb, ib) }, func(s, i int) {
+			if s < ne && u.strMap[s][i] == none {
+				return
+			}
+			if x := str(s, i); !have || x != last {
+				yield(x)
+				last, have = x, true
+			}
+		})
+	}
+	sw.u32(uint32(u.nstr))
+	off := uint32(0)
+	sw.u32(0)
+	strs(func(s string) { off += uint32(len(s)); sw.u32(off) })
+	sw.u32(uint32(u.blobLen))
+	strs(func(s string) { sw.raw([]byte(s)) })
+	sw.pad(u.blobLen)
+	if drop != nil {
+		drop()
+	}
+	// Nodes.
+	n := len(u.pickSeg)
+	sw.u32(uint32(n))
+	recs := make([]nodeRec, 0, 1024)
+	for k := range n {
+		s, j := int(u.pickSeg[k]), u.pickNode[k]
+		r := segs[s].nodes[j]
+		sm, nm := u.strMap[s], u.nodeMap[s]
+		r.ID, r.Name, r.Fold, r.Kind = sm[r.ID], sm[r.Name], sm[r.Fold], sm[r.Kind]
+		r.Subkind, r.Vis, r.Sig, r.Doc = sm[r.Subkind], sm[r.Vis], sm[r.Sig], sm[r.Doc]
+		if r.File != none {
+			r.File = nm[r.File]
+		}
+		if r.Parent != none {
+			r.Parent = nm[r.Parent]
+		}
+		r.Flags &^= flagsOv
+		recs = append(recs, r)
+		if len(recs) == cap(recs) {
+			sw.words(recWords(recs, nodeWords))
+			recs = recs[:0]
+		}
+	}
+	sw.words(recWords(recs, nodeWords))
+	// Edges, merged in the graph's order; equal ones (none across segments: their files
+	// differ) keep the strongest grade.
+	edgeMap := make([][]uint32, len(segs))
+	for s, g := range segs {
+		edgeMap[s] = make([]uint32, len(g.edges))
+	}
+	outOff := make([]uint32, n+1)
+	inOff := make([]uint32, n+1)
+	fileOff := make([]uint32, n+1)
+	// Every edge is in one segment (its file's), each deduplicated already: the count is known
+	// before they are merged. A merge that finds two equal is not a union of such segments.
+	total := 0
+	for _, g := range segs {
+		total += len(g.edges)
+	}
+	sw.u32(uint32(total))
+	erecs := make([]edgeRec, 0, 2048)
+	k := 0
+	var lastKey [9]uint32
+	equal := false
+	run(len(segs), func(s int) int { return len(segs[s].edges) },
+		func(sa, ia, sb, ib int) bool {
+			ka, ga := u.edgeKey(sa, uint32(ia))
+			kb, gb := u.edgeKey(sb, uint32(ib))
+			if c := slices.Compare(ka[:], kb[:]); c != 0 {
+				return c < 0
+			}
+			return ga < gb
+		},
+		func(s, i int) {
+			key, g := u.edgeKey(s, uint32(i))
+			if k > 0 && key == lastKey {
+				equal = true
+			}
+			lastKey = key
+			edgeMap[s][i] = uint32(k)
+			k++
+			outOff[key[0]+1]++
+			inOff[key[1]+1]++
+			if key[3] != none {
+				fileOff[key[3]+1]++
+			}
+			erecs = append(erecs, edgeRec{From: key[0], To: key[1], Rel: key[2], File: key[3], Ctx: key[8], Grade: g, Span: [4]uint32{key[4], key[5], key[6], key[7]}})
+			if len(erecs) == cap(erecs) {
+				sw.words(recWords(erecs, edgeWords))
+				erecs = erecs[:0]
+			}
+		})
+	sw.words(recWords(erecs, edgeWords))
+	if equal {
+		return errMerge
+	}
+	if drop != nil {
+		drop()
+	}
+	for i := range n {
+		outOff[i+1] += outOff[i]
+		inOff[i+1] += inOff[i]
+		fileOff[i+1] += fileOff[i]
+	}
+	sw.words(outOff)
+	sw.words(inOff)
+	// inIdx and fileIdx: per global node, the edges of every segment holding it, by site.
+	type site struct {
+		file uint32
+		span pspan
+		e    uint32
+	}
+	var list []site
+	buf := make([]uint32, 0, 4096)
+	perNode := func(lists func(g *Graph, j uint32) []uint32) {
+		cur := make([]int, len(segs))
+		for k := range n {
+			list = list[:0]
+			for s, g := range segs {
+				for cur[s] < len(g.nodes) && u.nodeMap[s][cur[s]] < uint32(k) {
+					cur[s]++
+				}
+				if cur[s] < len(g.nodes) && u.nodeMap[s][cur[s]] == uint32(k) {
+					for _, e := range lists(g, uint32(cur[s])) {
+						r := &g.edges[e]
+						f := none
+						if r.File != none {
+							f = u.nodeMap[s][r.File]
+						}
+						list = append(list, site{f, r.Span, edgeMap[s][e]})
+					}
+				}
+			}
+			slices.SortFunc(list, func(a, b site) int {
+				return cmp.Or(cmp.Compare(a.file, b.file), slices.Compare(a.span[:], b.span[:]), cmp.Compare(a.e, b.e))
+			})
+			list = slices.CompactFunc(list, func(a, b site) bool { return a.e == b.e })
+			for _, x := range list {
+				buf = append(buf, x.e)
+			}
+			buf = flushWords(&sw, buf)
+		}
+		sw.words(buf)
+		buf = buf[:0]
+	}
+	perNode(func(g *Graph, j uint32) []uint32 { return g.inIdx[g.inOff[j]:g.inOff[j+1]] })
+	sw.words(fileOff)
+	sw.u32(fileOff[n])
+	perNode(func(g *Graph, j uint32) []uint32 { return g.fileIdx[g.fileOff[j]:g.fileOff[j+1]] })
+	if drop != nil {
+		drop()
+	}
+	// byName: the segments' orders merged, each node once (from the segment it was taken from).
+	names := make([][]uint32, len(segs))
+	for s, g := range segs {
+		for _, j := range g.byName {
+			if k := u.nodeMap[s][j]; int(u.pickSeg[k]) == s && u.pickNode[k] == j {
+				names[s] = append(names[s], j)
+			}
+		}
+	}
+	nameKey := func(s, i int) (uint32, uint32) {
+		j := names[s][i]
+		return u.strMap[s][segs[s].nodes[j].Fold], u.nodeMap[s][j]
+	}
+	run(len(segs), func(s int) int { return len(names[s]) },
+		func(sa, ia, sb, ib int) bool {
+			fa, na := nameKey(sa, ia)
+			fb, nb := nameKey(sb, ib)
+			return cmp.Or(cmp.Compare(fa, fb), cmp.Compare(na, nb)) < 0
+		},
+		func(s, i int) {
+			_, k := nameKey(s, i)
+			buf = flushWords(&sw, append(buf, k))
+		})
+	sw.words(buf)
+	sw.u32(uint32(2 * len(stale)))
+	sid := func(x string) uint32 {
+		if i, ok := u.extraIx[x]; ok {
+			return i
+		}
+		for s, g := range segs {
+			if i, ok := g.strIndex(x); ok && u.strMap[s][i] != none {
+				return u.strMap[s][i]
+			}
+		}
+		return 0
+	}
+	for _, st := range stale {
+		sw.u32(sid(st.Unit))
+		sw.u32(sid(st.Path))
+	}
+	if sw.err != nil {
+		return sw.err
+	}
+	if err := bw.Flush(); err != nil {
+		return err
+	}
+	var sum [4]byte
+	binary.LittleEndian.PutUint32(sum[:], h.Sum32())
+	_, err := w.Write(sum[:])
+	return err
+}

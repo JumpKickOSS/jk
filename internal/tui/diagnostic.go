@@ -1,0 +1,238 @@
+package tui
+
+import (
+	"strconv"
+	"strings"
+
+	"jumpkick.build/jk/protocol"
+)
+
+// The report rails (the earlier client's DiagnosticReport).
+const (
+	rail   = "┃"
+	footer = "┗━"
+)
+
+// DiagTitle is the pill title of a diagnostic: the step title-cased ("parse-build" is "Parse
+// Build"), else the code, else "Build".
+func DiagTitle(step, code string) string {
+	key := strings.TrimSpace(step)
+	if i := strings.IndexByte(key, '/'); i > 0 {
+		key = key[:i]
+	}
+	if key == "" || key == "composite" || key == "workspace" {
+		if code != "" && code != "workspace" {
+			return titleCase(strings.NewReplacer("-", " ", "_", " ").Replace(code))
+		}
+		return "Build"
+	}
+	return titleCase(strings.NewReplacer("-", " ", "_", " ").Replace(key))
+}
+
+// locus is "file:line:col", as far as the location goes.
+func locus(l *protocol.Location) string {
+	if l == nil || l.File == "" {
+		return ""
+	}
+	s := l.File
+	if l.Line > 0 {
+		s += ":" + strconv.Itoa(l.Line)
+		if l.Col > 0 {
+			s += ":" + strconv.Itoa(l.Col)
+		}
+	}
+	return s
+}
+
+func severityWord(s protocol.Severity) string {
+	switch s {
+	case protocol.SeverityError:
+		return "error"
+	case protocol.SeverityNotice:
+		return "notice"
+	case protocol.SeverityInfo:
+		return "info"
+	}
+	return "warning"
+}
+
+// RenderDiagnostic renders one diagnostic of member's step: a located one in the compiler's own
+// shape (path:line:col: severity: message, the source line, a caret), anything else as one
+// "severity: Title in member: message" line in plain mode, or under ANSI as a coloured pill over a
+// railed body.
+func RenderDiagnostic(t Theme, member, step string, d protocol.Diagnostic) []string {
+	sev := severityWord(d.Severity)
+	title := DiagTitle(step, d.Code)
+	isErr := d.Severity == protocol.SeverityError
+	msgLines := strings.Split(strings.TrimRight(d.Message, "\n"), "\n")
+	src := snippetAt(d)
+	if !t.ANSI {
+		var out []string
+		if loc := locus(d.Location); loc != "" {
+			out = append(out, loc+": "+sev+": "+msgLines[0])
+			for _, l := range msgLines[1:] {
+				out = append(out, l)
+			}
+			if src != "" {
+				out = append(out, src)
+				if d.Location.Col > 0 {
+					out = append(out, strings.Repeat(" ", d.Location.Col-1)+"^")
+				}
+			}
+			return plainLines(out)
+		}
+		head := sev + ": " + title
+		if member != "" {
+			head += " in " + member
+		}
+		first := strings.TrimSpace(msgLines[0])
+		first = strings.TrimPrefix(first, "jk: ")
+		for _, leader := range []string{"error: ", "warning: "} {
+			first = strings.TrimPrefix(first, leader)
+		}
+		out = append(out, head+": "+first)
+		for _, l := range msgLines[1:] {
+			if strings.TrimSpace(l) != "" {
+				out = append(out, "  "+strings.TrimRight(l, " \t"))
+			}
+		}
+		return plainLines(out)
+	}
+	railStyle := t.warning()
+	if isErr {
+		railStyle = t.errorStyle()
+	}
+	railed := func(content string) string { return " " + t.Paint(rail, railStyle) + " " + content }
+	out := []string{diagHeader(t, title, isErr, member)}
+	if loc := locus(d.Location); loc != "" {
+		out = append(out, railed(t.Paint(loc, t.path())))
+	}
+	for _, l := range msgLines {
+		out = append(out, railed(t.Paint(l, t.midGray())))
+	}
+	if src != "" {
+		gutter := strconv.Itoa(d.Location.Line) + "│ "
+		out = append(out, railed(t.Paint(gutter, t.darkGray())+src))
+		if d.Location.Col > 0 {
+			out = append(out, railed(strings.Repeat(" ", len(gutter)-2+d.Location.Col)+t.Paint("^", railStyle)))
+		}
+	}
+	return append(out, " "+t.Paint(footer, railStyle))
+}
+
+// diagHeader is the pill and "Failure in member" / "Warning in member".
+func diagHeader(t Theme, title string, isErr bool, member string) string {
+	word := "Warning"
+	chipRGB, ink := rgbNormalYellow, t.fg(rgbBlack)
+	if isErr {
+		word, chipRGB, ink = "Failure", rgbNormalRed, t.fg(rgbWhite)
+	}
+	body := t.on(ink, chipRGB)
+	var pill string
+	if t.Pill {
+		pill = t.Paint(PillLeftNerd, t.fg(chipRGB)) + t.Paint(title, body) + t.Paint(PillRightNerd, t.fg(chipRGB))
+	} else {
+		pill = t.Paint(" "+title+" ", body)
+	}
+	s := pill + " " + t.Paint(word, t.midGray())
+	if member != "" {
+		s += t.Paint(" in ", t.midGray()) + t.Paint(member, t.coordName())
+	}
+	return s
+}
+
+// snippetAt is the source line the diagnostic points at, from its snippet.
+func snippetAt(d protocol.Diagnostic) string {
+	if d.Snippet == nil || d.Location == nil || d.Location.Line <= 0 {
+		return ""
+	}
+	i := d.Location.Line - d.Snippet.Start
+	if i < 0 || i >= len(d.Snippet.Lines) {
+		return ""
+	}
+	return d.Snippet.Lines[i]
+}
+
+func plainLines(lines []string) []string {
+	for i, l := range lines {
+		lines[i] = PlainASCII(l)
+	}
+	return lines
+}
+
+// RenderTestFailures renders one member's failed tests as one block (the earlier client's TestFailureHighlight
+// shape): "Test Failure in member › N tests failed", then per test its name, message, location
+// and exception, on a red rail.
+func RenderTestFailures(t Theme, member string, fails []protocol.Diagnostic) []string {
+	if len(fails) == 0 {
+		return nil
+	}
+	railStyle := t.errorStyle()
+	r := func(content string) string {
+		if !t.ANSI {
+			if content == "" {
+				return " |"
+			}
+			return " | " + content
+		}
+		if content == "" {
+			return " " + t.Paint(rail, railStyle)
+		}
+		return " " + t.Paint(rail, railStyle) + " " + content
+	}
+	count := plural(len(fails), "test") + " failed"
+	head := t.Paint("Test Failure", t.errorStyle().Bold())
+	if member != "" {
+		head += t.Paint(" in ", t.midGray()) + t.Paint(member, t.coordName())
+	}
+	head += " " + t.Paint("›", t.darkGray()) + " " + t.Paint(count, t.midGray())
+	out := []string{head}
+	for _, d := range fails {
+		out = append(out, r(""))
+		out = append(out, r(t.Paint("FAILED", t.errorStyle().Bold())+" "+t.Paint(testName(d.Test), t.brightWhite())))
+		out = append(out, r(""))
+		for _, l := range strings.Split(strings.TrimRight(d.Message, "\n"), "\n") {
+			out = append(out, r(t.Paint(l, t.midGray())))
+		}
+		if loc := locus(d.Location); loc != "" {
+			out = append(out, r(""))
+			out = append(out, r("    "+t.Paint(loc, t.path())))
+			if ex := simpleName(d.Exception); ex != "" && d.Location.Line > 0 {
+				out = append(out, r("    "+t.Paint(ex, t.errorStyle())+t.Paint(" thrown at line "+strconv.Itoa(d.Location.Line), t.midGray())))
+			}
+		} else if ex := simpleName(d.Exception); ex != "" {
+			out = append(out, r("    "+t.Paint(ex, t.errorStyle())))
+		}
+	}
+	if !t.ANSI {
+		out = append(out, " +--")
+		return plainLines(out)
+	}
+	return append(out, " "+t.Paint(footer, railStyle))
+}
+
+// testName is "Container.case" with the container's last segment only.
+func testName(id *protocol.TestID) string {
+	if id == nil {
+		return "?"
+	}
+	c := ""
+	if n := len(id.Container); n > 0 {
+		c = simpleName(id.Container[n-1])
+	}
+	switch {
+	case c == "":
+		return id.Case
+	case id.Case == "":
+		return c
+	}
+	return c + "." + id.Case
+}
+
+// simpleName is the part after the last '.' or '/'.
+func simpleName(s string) string {
+	if i := strings.LastIndexAny(s, "./"); i >= 0 {
+		return s[i+1:]
+	}
+	return s
+}

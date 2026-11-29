@@ -1,0 +1,883 @@
+{
+  "tools": [
+    {
+      "name": "skill",
+      "description": "How to use jk: the loop and the verdict. topic= one page. tool= any tool's card, listed or not, which says how to run it.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "topic": {
+            "type": "string"
+          },
+          "tool": {
+            "type": "string"
+          },
+          "args": {
+            "type": "object"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "call",
+      "description": "Run a tool that writes, by name: tool=, args= (skill(tool=) shows its card).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tool": {
+            "type": "string"
+          },
+          "args": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "tool"
+        ]
+      }
+    },
+    {
+      "name": "status",
+      "description": "Daemon vitals (pid, version, memory, active jobs, MCP connections).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "cancel",
+      "description": "Cancel an in-flight job by jid, or every live job for a dir. Grace then force workers.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "jid": {
+            "type": "integer",
+            "description": "Job id from build"
+          },
+          "dir": {
+            "type": "string",
+            "description": "Cancel every live job for this checkout"
+          }
+        }
+      }
+    },
+    {
+      "name": "bind",
+      "description": "Set or switch the project dir later calls default to.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "dir": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "dir"
+        ]
+      }
+    },
+    {
+      "name": "project",
+      "description": "Project card (name, version, members, toolchains, last run). dir optional after bind.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "dir": {
+            "type": "string",
+            "description": "Project root (jk.toml): absolute, ~/…, or home-relative"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "history",
+      "description": "Recent runs as summaries (id, success, failed members, diagnostic count). Filters: dir, success, kind, limit, next. details and diagnostics read one run in depth.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "description": "Max rows (default 10, max 200)"
+          },
+          "next": {
+            "type": "integer",
+            "description": "Skip this many matching rows (from prior next)"
+          },
+          "dir": {
+            "type": "string",
+            "description": "Filter to this checkout (default: bound dir)"
+          },
+          "kind": {
+            "type": "string",
+            "description": "build | test | lock | …"
+          },
+          "success": {
+            "type": "boolean",
+            "description": "Only successful or only failed runs"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "flaky",
+      "description": "Flaky tests with their recent history (runs, reruns, pass/fail flips); show narrows to one test.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "list | show (default list)"
+          },
+          "test": {
+            "type": "string",
+            "description": "show: the test container, qualified or its short name"
+          },
+          "dir": {
+            "type": "string",
+            "description": "The project (default: bound dir)"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "slowest",
+      "description": "The slowest tests (or steps=true: build steps) by the median of their recent runs, with the last run's time.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "steps": {
+            "type": "boolean",
+            "description": "Rank build steps, not tests"
+          },
+          "containers": {
+            "type": "boolean",
+            "description": "Rank test containers, not cases"
+          },
+          "member": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Max rows (default 10, max 100)"
+          },
+          "dir": {
+            "type": "string"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "diagnostics",
+      "description": "Every problem with source lines; file= for one file.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "dir": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "details",
+      "description": "Budgeted tail of a run's details.jsonl transcript (default: last-fail, diagnostic + step-finished, 80 events). Same facts as CLI `jk results -d`. Resource: jk://runs/latest/details.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "last-fail (default) or history id"
+          },
+          "tail": {
+            "type": "integer",
+            "description": "Max events (default 80, max 400)"
+          },
+          "types": {
+            "type": "array",
+            "description": "Event types (default diagnostic, step-finished)",
+            "items": {
+              "type": "string"
+            }
+          },
+          "next": {
+            "type": "integer",
+            "description": "Cursor from a prior truncated call"
+          },
+          "dir": {
+            "type": "string",
+            "description": "Checkout filter (default: bound dir)"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "build",
+      "description": "Build and wait; the reply is the verdict. kind=test (default)|build|compile|check|vet|lint|package|dist; jid=N waits; id=<id> rereads.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "goal": {
+            "type": "string",
+            "description": "the task this call serves, under eight words; repeat it word for word until the task changes"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "dir": {
+            "type": "string"
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tests": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "suites": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "jid": {
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "decision": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "goal"
+        ]
+      }
+    },
+    {
+      "name": "run",
+      "description": "Run the app: action=start builds, starts and waits for its port (READY, or FAIL with why); action=logs tails its stdout, stderr and log=<path> or [run] log (request=<text>|/regex/ keeps one request's lines); action=stop.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "start",
+              "logs",
+              "stop"
+            ]
+          },
+          "dir": {
+            "type": "string",
+            "description": "Project root (default: bound dir)"
+          },
+          "port": {
+            "type": "integer",
+            "description": "start: port to wait for (default: [dev] ready, else the one the app logs)"
+          },
+          "args": {
+            "type": "array",
+            "description": "start: program arguments",
+            "items": {
+              "type": "string"
+            }
+          },
+          "request": {
+            "type": "string",
+            "description": "logs: only lines with this text, or matching /regex/"
+          },
+          "lines": {
+            "type": "integer",
+            "description": "logs: at most this many (default 60, max 400)"
+          },
+          "log": {
+            "type": "string",
+            "description": "logs: a file the app writes, tailed after stdout and stderr"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      }
+    },
+    {
+      "name": "publish",
+      "description": "Dry-run the publish (tests, signed files); upload=true sends them to the project's repository under jkd's stored login.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "goal": {
+            "type": "string",
+            "description": "the task this call serves, under eight words; repeat it word for word until the task changes"
+          },
+          "dir": {
+            "type": "string"
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "upload": {
+            "type": "boolean",
+            "description": "Send to the project's repository (default: a dry run that sends nothing)"
+          },
+          "skip_tests": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "goal"
+        ]
+      }
+    },
+    {
+      "name": "why",
+      "description": "Why a package is in the build at its version: the path to it and the rule that picked it.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "package": {
+            "type": "string"
+          },
+          "dir": {
+            "type": "string"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "outdated",
+      "description": "Dependencies with a newer version (current / compatible on its major / latest), read-only; all=true lists every row checked.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "dir": {
+            "type": "string"
+          },
+          "all": {
+            "type": "boolean",
+            "description": "Every row, up to date included"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "update",
+      "description": "Move pinned dependencies to their newest version on the same major (major=true: past it), then relock; previews unless apply=true.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "goal": {
+            "type": "string",
+            "description": "the task this call serves, under eight words; repeat it word for word until the task changes"
+          },
+          "dir": {
+            "type": "string"
+          },
+          "deps": {
+            "type": "array",
+            "description": "Only these packages (default: every pinned one)",
+            "items": {
+              "type": "string"
+            }
+          },
+          "major": {
+            "type": "boolean",
+            "description": "Move past the major version"
+          },
+          "apply": {
+            "type": "boolean",
+            "description": "Write and relock (default: preview)"
+          }
+        },
+        "required": [
+          "goal"
+        ]
+      }
+    },
+    {
+      "name": "graph",
+      "description": "Each member's dependencies as resolved, one per line; transitive=true adds what each brings.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "dir": {
+            "type": "string"
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "transitive": {
+            "type": "boolean"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "deps",
+      "description": "Add, remove, or pin packages (name[@version]) in jk.toml, then relock; action=lock only relocks. preview=true does not write.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "goal": {
+            "type": "string",
+            "description": "the task this call serves, under eight words; repeat it word for word until the task changes"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "add",
+              "remove",
+              "pin",
+              "lock"
+            ]
+          },
+          "packages": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "scope": {
+            "type": "string"
+          },
+          "dir": {
+            "type": "string"
+          },
+          "preview": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "goal"
+        ]
+      }
+    },
+    {
+      "name": "workspace",
+      "description": "Preview/apply workspace member add/remove. Distinct from deps.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "add_member | remove_member"
+          },
+          "path": {
+            "type": "string"
+          },
+          "apply": {
+            "type": "boolean"
+          },
+          "dir": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "config",
+      "description": "get / set machine config, or apply_preset=ci.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "get | set | apply_preset"
+          },
+          "key": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          },
+          "preset": {
+            "type": "string",
+            "description": "ci"
+          }
+        }
+      }
+    },
+    {
+      "name": "toolchain",
+      "description": "List, install, uninstall or pin toolchains (kind=go, node, …); which tells the project's. uninstall requires confirm=true.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "list",
+              "install",
+              "uninstall",
+              "which",
+              "pin"
+            ]
+          },
+          "kind": {
+            "type": "string"
+          },
+          "spec": {
+            "type": "string",
+            "description": "a version or selector: 26, lts, latest; uninstall takes the exact one"
+          },
+          "dir": {
+            "type": "string",
+            "description": "Project root (default: bound dir)"
+          },
+          "confirm": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    {
+      "name": "usages",
+      "description": "Who calls Type.method or uses a field, type or anchor, at file:line, and if that is complete. transitive=true: all that reach it. Call it before any search.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "address": {
+            "type": "string",
+            "description": "Type.method, Type.field, Type, a symbol id, file:<path> (the anchors it names), or an anchor, whose answer adds the uses no compiler checks (scripts, SQL, YAML, front end): route:GET /x/{}, table:t, column:t.c, env:NAME, config:key; route:* lists a kind's."
+          },
+          "transitive": {
+            "type": "boolean"
+          },
+          "max_hops": {
+            "type": "integer"
+          },
+          "token_budget": {
+            "type": "integer"
+          },
+          "fresh": {
+            "type": "boolean",
+            "description": "false: skip compiling stale edits."
+          },
+          "dir": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "address"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "rename",
+      "description": "Rename Type.method, a property (Type.field+get/set), Type or a.pkg to `to` (qualified: moves it); edits, proves, tests: done unless it says otherwise.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "goal": {
+            "type": "string",
+            "description": "the task this call serves, under eight words; repeat it word for word until the task changes"
+          },
+          "address": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "also": {
+            "type": "string",
+            "description": "Apply uses it listed but did not edit: c1,c3 / c2-c5 / declared / inferred / all; a judgment one (SQL column, message key) only by its id."
+          },
+          "check": {
+            "type": "boolean"
+          },
+          "base_sha": {
+            "type": "string"
+          },
+          "dir": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "goal",
+          "address",
+          "to"
+        ]
+      }
+    },
+    {
+      "name": "query",
+      "description": "Answer a question about the code in a token budget: the symbols it names and how they connect, each at file:line, instead of grep and reads.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "question": {
+            "type": "string"
+          },
+          "token_budget": {
+            "type": "integer"
+          },
+          "fresh": {
+            "type": "boolean",
+            "description": "false: skip compiling stale edits."
+          },
+          "dir": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "question"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "read",
+      "description": "A symbol's source instead of whole files: Type, Type.member, Type.*, a path; #line=N,M. The budget picks content, structure or headline.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "view": {
+            "type": "string",
+            "enum": [
+              "content",
+              "structure",
+              "headline"
+            ]
+          },
+          "token_budget": {
+            "type": "integer"
+          },
+          "fresh": {
+            "type": "boolean",
+            "description": "false: skip compiling stale edits."
+          },
+          "dir": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "address"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "find",
+      "description": "Declarations by kind, visibility, extends, implements, annotated, name glob; each a comma list.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "visibility": {
+            "type": "string"
+          },
+          "extends": {
+            "type": "string"
+          },
+          "implements": {
+            "type": "string"
+          },
+          "annotated": {
+            "type": "string"
+          },
+          "token_budget": {
+            "type": "integer"
+          },
+          "fresh": {
+            "type": "boolean",
+            "description": "false: skip compiling stale edits."
+          },
+          "dir": {
+            "type": "string"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "delete",
+      "description": "Delete Type.method (every overload), Type.field or Type if nothing uses it, then compile; else writes nothing and lists each use at file:line.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "method",
+              "field",
+              "type"
+            ]
+          },
+          "base_sha": {
+            "type": "string",
+            "description": "path@sha list from read (a bare sha: the address's file); refuses if one changed since"
+          },
+          "dir": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "address"
+        ]
+      }
+    },
+    {
+      "name": "move",
+      "description": "Move Type.method or static Type.field to the type `to`; an instance method through a field or parameter of `to`. Edits every use and import, proves it, or writes nothing and lists the routes or hazards.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "via": {
+            "type": "string",
+            "description": "An instance method's route, as the last move listed: f1, p1"
+          },
+          "base_sha": {
+            "type": "string",
+            "description": "path@sha list from read (a bare sha: the address's file); refuses if one changed since"
+          },
+          "dir": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "address",
+          "to"
+        ]
+      }
+    },
+    {
+      "name": "pull_up",
+      "description": "Pull instance Type.method (every overload) or Type.field up to the type Type extends; proves it, or writes nothing and lists the hazards.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string",
+            "description": "The type Type extends; the default."
+          },
+          "base_sha": {
+            "type": "string",
+            "description": "path@sha list from read (a bare sha: the address's file); refuses if one changed since"
+          },
+          "dir": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "address"
+        ]
+      }
+    },
+    {
+      "name": "extract_interface",
+      "description": "Create interface `to` from public methods of type `address`, which implements it; switches each variable, parameter, field and return type that uses only them, proves it compiles, and lists every other use with its reason, at file:line.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "methods": {
+            "type": "string",
+            "description": "a,b: every overload of each; default every public one that overrides nothing"
+          },
+          "switch": {
+            "type": "boolean"
+          },
+          "base_sha": {
+            "type": "string",
+            "description": "path@sha list from read (a bare sha: the address's file); refuses if one changed since"
+          },
+          "dir": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "address",
+          "to"
+        ]
+      }
+    }
+  ]
+}

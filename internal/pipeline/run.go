@@ -1,0 +1,412 @@
+package pipeline
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"jumpkick.build/jk/internal/creds"
+	"jumpkick.build/jk/internal/daemon"
+	"jumpkick.build/jk/internal/pack"
+	"jumpkick.build/jk/internal/proc"
+	"jumpkick.build/jk/internal/rpc"
+	"jumpkick.build/jk/internal/sched"
+	"jumpkick.build/jk/internal/workspace"
+	"jumpkick.build/jk/protocol"
+)
+
+// Run implements daemon.JobRunner for the build-shaped verbs: load the workspace, select members,
+// plan through their packs, run the plan on the shared scheduler, and settle the outcome.
+func (p *Pipeline) Run(ctx context.Context, job *daemon.Job, emit func(protocol.JobEvent)) (protocol.JobOutcome, error) {
+	if !isPlannable(job.Verb) {
+		return protocol.JobOutcome{}, rpc.Errorf(rpc.CodeUnsupported, "jkd cannot %s yet (it runs %s)", job.Verb, strings.Join(plannable, ", "))
+	}
+	req := protocol.BuildRequest{}
+	if job.Request.Build != nil {
+		req = *job.Request.Build
+	}
+	if check, ok := p.formatsFirst(job, &req); ok {
+		// The guard lanes read the tree as the formatter leaves it: [format] enforce formats first
+		// (under CI it only checks), as the rules' sizes and spellings are of formatted code.
+		freq := req
+		freq.Check, freq.Guard, freq.Members = check, nil, nil
+		// Only a check stops the guard: a file the formatter cannot read is reported by the pass and
+		// judged by the rules as it is, as under jk's engine.
+		out, err := p.runVerb(ctx, job, "format", freq, emit)
+		if err != nil || (check && out.Status != protocol.JobSucceeded) || out.Status == protocol.JobCancelled {
+			return out, err
+		}
+	}
+	return p.runVerb(ctx, job, job.Verb, req, emit)
+}
+
+// runVerb plans and runs verb for job's workspace with req.
+func (p *Pipeline) runVerb(ctx context.Context, job *daemon.Job, verb string, req protocol.BuildRequest, emit func(protocol.JobEvent)) (protocol.JobOutcome, error) {
+	e, loc, err := p.workspace(job.Dir)
+	if err != nil {
+		return configFailure(emit, err), nil
+	}
+	if p.admit != nil {
+		// Waits only while jkd's own memory is near its limit (after a collection shows it is):
+		// a job started then would push the daemon past it.
+		v := p.admit.Admit(ctx, proc.Job{ID: job.ID, Kind: verb, Dir: job.Dir}, func(ahead int, waited time.Duration) {
+			emit(&protocol.Note{Text: fmt.Sprintf("waiting for jkd's memory (%d ahead, %s)", ahead, waited.Round(time.Second))})
+		}, nil)
+		if v != proc.Admitted {
+			if err := ctx.Err(); err != nil {
+				return protocol.JobOutcome{}, err
+			}
+			return protocol.JobOutcome{}, rpc.Errorf(rpc.CodeQueueWait, "not admitted: %s", v)
+		}
+		defer p.admit.Release(job.ID)
+	}
+	// The machine's memory, not only jkd's: while pressure is critical or the host is under its
+	// reserve, idle hosts and workers are shed and the job waits (at most proc.MachineGate's
+	// MaxWait, then it starts saying so).
+	if _, err := p.machine.Wait(ctx, p.shedIdle, func(s string) { emit(&protocol.Note{Text: s}) }); err != nil {
+		return protocol.JobOutcome{}, err
+	}
+	e.run.Lock()
+	defer e.run.Unlock()
+	w, mgr := e.current()
+
+	if req.Profile != "" {
+		if w.Manifest == nil {
+			return configFailure(emit, fmt.Errorf("profile %q: the workspace root has no %s to declare it", req.Profile, workspace.ManifestName)), nil
+		}
+		if _, err := w.Manifest.Profile(req.Profile); err != nil {
+			return configFailure(emit, err), nil
+		}
+	}
+	if req.Tests != nil && req.Tests.Quarantined {
+		t := *req.Tests
+		if err := selectQuarantined(w.Root, &t); err != nil {
+			return configFailure(emit, err), nil
+		}
+		req.Tests = &t
+	}
+	if req.Tests != nil && len(req.Tests.OnlyMembers) > 0 {
+		// A client names the members whose tests run as -m does (paths or names): the packs get ids.
+		t := *req.Tests
+		var only []string
+		for _, spec := range t.OnlyMembers {
+			if w.Member(spec) != nil {
+				only = append(only, spec)
+				continue
+			}
+			got, err := w.Select(spec)
+			if err != nil {
+				return configFailure(emit, err), nil
+			}
+			only = append(only, got...)
+		}
+		t.OnlyMembers = only
+		req.Tests = &t
+	}
+	ids, restrict, err := selectMembers(w, loc, req.Members)
+	if err != nil {
+		return configFailure(emit, err), nil
+	}
+	if len(restrict) > 0 {
+		t := protocol.TestSelection{}
+		if req.Tests != nil {
+			t = *req.Tests
+		}
+		t.Containers = append(slices.Clone(t.Containers), restrict...)
+		req.Tests = &t
+	}
+	members, requests, err := packMembers(w, ids, emit)
+	if err != nil {
+		return configFailure(emit, err), nil
+	}
+	if len(members) == 0 {
+		return configFailure(emit, errors.New("nothing to build: no selected member belongs to a pack")), nil
+	}
+
+	env := newJobEnv(job.Request.Env, p.cfg.Env())
+	r := newRun(p, job, w, emit)
+	planStart := time.Now()
+	bind := &binder{p: p, offline: req.Offline, requests: requests, on: func(s string) { emit(&protocol.Note{Text: s}) }}
+	ls, locks, modes := readLockState(w, req.FreshenLock || len(req.Update) > 0)
+	if ls.lock != nil {
+		bind.pins = ls.lock.Toolchains
+	}
+	var plan *pack.Plan
+	for round := 0; ; round++ {
+		plan, err = mgr.Plan(ctx, pack.PlanRequest{Verb: verb, Members: members, Request: &req, Bind: bind,
+			Locks: locks, ResolveModes: modes, Update: req.Update, Env: env.vars, Offline: req.Offline, ResolveOnly: verb == "lock"})
+		var pe *pack.PlanError
+		if err == nil || round > 8 || !errors.As(err, &pe) || len(pe.Missing) == 0 {
+			break
+		}
+		// A pack found member dependencies the workspace did not declare (a go.mod replace of a
+		// sibling): plan again with them.
+		ids = w.Graph().Closure(append(ids, pe.Missing...))
+		var err2 error
+		if members, bind.requests, err2 = packMembers(w, ids, func(protocol.JobEvent) {}); err2 != nil {
+			return configFailure(emit, err2), nil
+		}
+	}
+	if err != nil {
+		if ctx.Err() != nil {
+			return protocol.JobOutcome{Status: protocol.JobCancelled}, nil
+		}
+		var pe *pack.PlanError
+		if errors.As(err, &pe) {
+			for _, d := range pe.Diagnostics {
+				r.diagnostic("", "", d.Diagnostic)
+			}
+			for _, prob := range pe.Problems {
+				r.diagnostic("", "", protocol.Diagnostic{Severity: protocol.SeverityError, Message: prob, Code: "core:plan"})
+			}
+			emit(&protocol.Phase{Phase: "plan", Status: "failed", Label: plural(r.errors, "error")})
+			out := protocol.JobOutcome{Status: protocol.JobFailed, Errors: r.errors}
+			for _, d := range pe.Diagnostics {
+				if d.Phase == pack.PhaseResolve && d.Severity == protocol.SeverityError {
+					out.ExitCode = protocol.ExitResolve
+				}
+			}
+			return out, nil
+		}
+		return protocol.JobOutcome{}, err
+	}
+	for _, d := range plan.Diagnostics {
+		r.diagnostic("", "", d.Diagnostic)
+	}
+	if msg := unappliedSelection(plan, req.Tests); msg != "" {
+		r.diagnostic("", "", protocol.Diagnostic{Severity: protocol.SeverityError, Message: msg, Code: "core:test-selection"})
+		emit(&protocol.Phase{Phase: "plan", Status: "failed", Label: msg})
+		return protocol.JobOutcome{Status: protocol.JobFailed, ExitCode: protocol.ExitConfig, Errors: r.errors}, nil
+	}
+	wroteLock := false
+	if wrote, err := ls.write(plan); err != nil {
+		r.diagnostic("", "", protocol.Diagnostic{Severity: protocol.SeverityWarning, Message: "the lock was not written: " + err.Error(), Code: "core:lock"})
+	} else if wrote {
+		wroteLock = true
+		emit(&protocol.Note{Text: "wrote " + workspace.LockName})
+	}
+	e.noteReports(plan)
+	e.noteDependsOn(plan)
+	if st := mgr.PlanCacheStats(); st.Entries > 0 {
+		p.log.Info("plan cache", "reused", plan.Reused, "asked", plan.Asked, "entries", st.Entries, "bytes", st.Bytes)
+	}
+	if verb == "lock" {
+		// jk lock: the members resolved and the lock written, nothing built.
+		emit(&protocol.Phase{Phase: "plan", Status: "finished", Label: fmt.Sprintf("resolved %d members in %d ms", len(plan.Members), since(planStart))})
+		if !wroteLock && ls.foreign == nil {
+			emit(&protocol.Note{Text: workspace.LockName + " is up to date"})
+		}
+		return protocol.JobOutcome{Status: protocol.JobSucceeded}, nil
+	}
+	label := fmt.Sprintf("%d actions in %d ms", len(plan.Actions), since(planStart))
+	if plan.Reused > 0 && plan.Asked == 0 {
+		label += ", from the plan cache"
+	}
+	emit(&protocol.Phase{Phase: "plan", Status: "finished", Label: label})
+	r.start(plan)
+
+	procs := newProcGroup()
+	job.SetControl(procs.control)
+	defer job.SetControl(nil)
+	x := mgr.Executor(plan, pack.RunOptions{Sink: pack.EventSinkFunc(r.packEvent), LookupEnv: env.lookup, Env: env.environ(), Force: req.Force, Offline: req.Offline,
+		Packages: &packageFetcher{p: p, offline: req.Offline, creds: creds.Store{Dir: filepath.Join(p.cfg.Home, "creds")}, asker: newCredsAsker(mgr)}, OnProcess: procs.add,
+		Quarantined: r.quarantineHolds(w.Root), RerunTests: req.RerunTests})
+	mode := sched.FailFast
+	if req.KeepGoing {
+		mode = sched.KeepGoing
+	}
+	r.x = x
+	res, err := p.sched.Run(ctx, sched.Job{
+		ID: "job-" + strconv.FormatInt(job.ID, 10), Graph: plan.Graph, Mode: mode, MaxParallel: req.Workers,
+		Runner: sched.RunnerFunc(func(ctx context.Context, n *sched.Node, step *sched.Step) error {
+			// Suspension is cooperative: a suspended job starts nothing new.
+			if err := job.WaitRunnable(ctx); err != nil {
+				return err
+			}
+			return x.Run(ctx, n, step)
+		}),
+		Cache: x, Sink: sched.SinkFunc(r.schedEvent),
+	})
+	if err != nil {
+		return protocol.JobOutcome{}, err
+	}
+	r.quarantineFlaky(w, p.journal, x.Reruns(), time.Now())
+	out := r.outcome(ctx, res)
+	if verb == "run" && out.Status == protocol.JobSucceeded {
+		cmd, err := program(plan, restrict, x.Outputs, func(token string) string {
+			h, _ := p.resolveToolchain(ctx, token)
+			return h
+		})
+		if err != nil {
+			r.diagnostic("", "", protocol.Diagnostic{Severity: protocol.SeverityError, Message: err.Error(), Code: "core:run"})
+			return protocol.JobOutcome{Status: protocol.JobFailed, ExitCode: protocol.ExitConfig, Errors: r.errors,
+				BuildNumber: out.BuildNumber, DurationMs: out.DurationMs, DetailsPath: out.DetailsPath, ResultsPath: out.ResultsPath}, nil
+		}
+		out.Run = cmd
+	}
+	return out, nil
+}
+
+// packMembers turns member ids into the pack manager's members, and collects the toolchain
+// requests their jk.toml writes.
+func packMembers(w *workspace.Workspace, ids []string, emit func(protocol.JobEvent)) ([]pack.Member, map[string]map[string]string, error) {
+	var members []pack.Member
+	requests := map[string]map[string]string{}
+	for _, id := range ids {
+		m := w.Member(id)
+		if m == nil {
+			continue
+		}
+		if m.Primary == "" {
+			emit(&protocol.Note{Text: fmt.Sprintf("member %s: no pack claims it; skipped", id)})
+			continue
+		}
+		mr, err := w.MemberRead(id, m.Primary)
+		if err != nil {
+			return nil, nil, err
+		}
+		members = append(members, pack.Member{ID: id, Dir: m.Dir, Pack: m.Primary, Tables: mr.Tables, RootTables: mr.RootTables, NativeFiles: mr.NativeFiles,
+			Name: mr.Name, Version: mr.Version, Description: mr.Description, Workspace: mr.Workspace})
+		for _, t := range m.Toolchains {
+			if requests[id] == nil {
+				requests[id] = map[string]string{}
+			}
+			requests[id][t.Kind] = t.Request
+		}
+	}
+	return members, requests, nil
+}
+
+// configFailure is a job refused for its project input: the error as a located diagnostic, exit 2.
+func configFailure(emit func(protocol.JobEvent), err error) protocol.JobOutcome {
+	d := protocol.Diagnostic{Severity: protocol.SeverityError, Message: err.Error(), Code: "core:config"}
+	var we *workspace.Error
+	if errors.As(err, &we) {
+		d.Message = we.Msg
+		if we.Pos.File != "" {
+			d.Location = &protocol.Location{File: we.Pos.File, Line: we.Pos.Line, Col: we.Pos.Col}
+		}
+	}
+	var re *rpc.Error
+	if errors.As(err, &re) {
+		return protocol.JobOutcome{Status: protocol.JobFailed, Error: &protocol.ErrorObject{Code: int64(re.Code), Message: re.Message}}
+	}
+	emit(&protocol.DiagnosticEvent{Diagnostic: d})
+	return protocol.JobOutcome{Status: protocol.JobFailed, ExitCode: protocol.ExitConfig, Errors: 1}
+}
+
+// selectMembers resolves -m selectors. With none, a job started inside a member builds that
+// member, anywhere else every member. A token that names no member but a directory inside one
+// selects that member and restricts its tests to that directory ("./<dir>/..." container
+// selectors), so `jk test -m internal/cas` in a single-module repository tests one package. The
+// result holds every selected member's dependencies, in dependency order.
+func selectMembers(w *workspace.Workspace, loc workspace.Location, specs []string) ([]string, []string, error) {
+	var picked, restrict []string
+	switch {
+	case len(specs) == 0 && loc.Member != "" && loc.Member != "." && loc.Start != w.Root:
+		picked = []string{loc.Member}
+	case len(specs) == 0:
+		picked = w.IDs()
+	default:
+		for _, spec := range specs {
+			ids, err := w.Select(spec)
+			if err == nil {
+				picked = append(picked, ids...)
+				continue
+			}
+			id, sub, ok := dirInMember(w, loc.Start, spec)
+			if !ok {
+				return nil, nil, err
+			}
+			picked = append(picked, id)
+			restrict = append(restrict, "./"+sub+"/...")
+		}
+	}
+	return w.Graph().Closure(picked), restrict, nil
+}
+
+// dirInMember reads spec as a directory (relative to start, else to the root) inside a member.
+func dirInMember(w *workspace.Workspace, start, spec string) (string, string, bool) {
+	for _, base := range []string{start, w.Root} {
+		d := filepath.Join(base, filepath.FromSlash(spec))
+		if !dirExists(d) {
+			continue
+		}
+		id := w.MemberAt(d)
+		if id == "" {
+			continue
+		}
+		rel, err := filepath.Rel(w.Member(id).Dir, d)
+		if err != nil || rel == "." {
+			continue
+		}
+		return id, filepath.ToSlash(rel), true
+	}
+	return "", "", false
+}
+
+func plural(n int, what string) string {
+	if n == 1 {
+		return "1 " + what
+	}
+	return strconv.Itoa(n) + " " + what + "s"
+}
+
+// selectionParts names the parts of a test selection that are set, as PlanResult.appliedTests
+// names them.
+func selectionParts(t *protocol.TestSelection) []string {
+	if t == nil {
+		return nil
+	}
+	var out []string
+	add := func(set bool, name string) {
+		if set {
+			out = append(out, name)
+		}
+	}
+	add(len(t.Suites) > 0, protocol.TestSelectionSuites)
+	add(t.AllSuites, protocol.TestSelectionAllSuites)
+	add(len(t.IncludeTags) > 0, protocol.TestSelectionIncludeTags)
+	add(len(t.ExcludeTags) > 0, protocol.TestSelectionExcludeTags)
+	add(len(t.Containers) > 0, protocol.TestSelectionContainers)
+	add(len(t.Cases) > 0, protocol.TestSelectionCases)
+	return out
+}
+
+// unappliedSelection is why a job whose test selection a pack planning tests did not honour must
+// not run ("" when every such pack applied every part): running every test instead of the ones
+// asked for would answer a different question than the one put.
+func unappliedSelection(plan *pack.Plan, sel *protocol.TestSelection) string {
+	parts := selectionParts(sel)
+	if len(parts) == 0 {
+		return ""
+	}
+	testing := map[string]bool{}
+	for _, a := range plan.Actions {
+		if a.Tests != nil {
+			testing[a.Pack] = true
+		}
+	}
+	var lines []string
+	for _, pk := range slices.Sorted(maps.Keys(testing)) {
+		var missing []string
+		for _, part := range parts {
+			if !slices.Contains(plan.AppliedTests[pk], part) {
+				missing = append(missing, part)
+			}
+		}
+		if len(missing) > 0 {
+			lines = append(lines, fmt.Sprintf("pack %s does not apply the test selection's %s", pk, strings.Join(missing, ", ")))
+		}
+	}
+	if len(lines) == 0 {
+		return ""
+	}
+	return strings.Join(lines, "; ") + ": nothing was run, since every test would run instead of the ones asked for"
+}

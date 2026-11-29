@@ -1,0 +1,562 @@
+// SPDX-License-Identifier: Apache-2.0
+package cc.jumpkick.resolver;
+
+import cc.jumpkick.model.Coordinate;
+import cc.jumpkick.model.Dependency;
+import cc.jumpkick.model.JkBuild;
+import cc.jumpkick.model.Scope;
+import cc.jumpkick.model.VersionSelector;
+import cc.jumpkick.repo.EffectivePom;
+import cc.jumpkick.repo.EffectivePomBuilder;
+import cc.jumpkick.repo.MavenRepo;
+import cc.jumpkick.repo.Pom;
+import cc.jumpkick.repo.RepoGroup;
+import cc.jumpkick.version.Versions;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * The versions a project's {@code [managed-dependencies]} entries and platform BOMs manage, with
+ * the entry or BOM each one came from, and the two ways they touch declared roots: an exact user
+ * pin on a managed module wins over the table, and a version-less {@code platform-managed} root
+ * takes the managed version. {@link #versions()} is the constraint map the solvers and the row
+ * assembler consult; it stays mutable because the language-runtime inject adds to it after
+ * collection and the declared test-framework pins ({@link TestEngines#declaredTriggerPins}) after
+ * {@link #apply}.
+ *
+ * <p>The managed table folds first, so a BOM that manages one of its modules at another version
+ * gives way: the project's own entry is its say. Two BOMs that manage one module at different
+ * versions resolve as every other disagreement does: the higher version wins. Either way the losing say is
+ * kept as an override the lock reports.
+ */
+public final class PlatformConstraints {
+
+    private final Map<String, String> versions = new LinkedHashMap<>();
+    private final Map<String, String> provenance = new LinkedHashMap<>();
+
+    /** {@link #versions} as collected, before the solve's edits; see {@link #collectedVersion}. */
+    private final Map<String, String> collected = new LinkedHashMap<>();
+
+    /** Per module, the other BOMs whose say the winning entry overrode. */
+    private final Map<String, ManagementOverride> overrides = new LinkedHashMap<>();
+
+    /** Module → the exclusions the first BOM managing it writes; see {@link #bomExclusionsByModule}. */
+    private final Map<String, List<String>> bomExclusions = new LinkedHashMap<>();
+
+    /** The modules a {@code [managed-dependencies]} entry pins; their provenance is {@code jk.toml:<handle>}. */
+    private final Set<String> managedByManifest = new HashSet<>();
+
+    /** Per managed module, the patterns its entries exclude, each with the {@code jk.toml:<handle>} that wrote it. */
+    private final Map<String, Map<String, Set<String>>> managedExclusions = new LinkedHashMap<>();
+
+    /**
+     * A module the project's managed table and a BOM, or two BOMs, manage at different versions.
+     *
+     * @param module the managed {@code group:artifact}
+     * @param kept the version the lock uses: the project's own entry's, else the highest a BOM says
+     * @param keptBy the winning BOM as {@code group:artifact:version}, or the {@code
+     *     jk.toml:<handle>} of the managed entry
+     * @param overridden every other BOM with the version it asked for, in the order met
+     */
+    record ManagementOverride(
+            String module, String kept, String keptBy, boolean keptByManifest, List<OtherSay> overridden) {}
+
+    /** What another BOM asked for on a module whose version the winning entry keeps. */
+    record OtherSay(String bom, String asked) {}
+
+    /**
+     * The lines the lock reports, one per (winner, other BOM) pair: a pair that meets on one module
+     * names the module, its kept version and the other BOM's say; a pair that meets on several
+     * counts them and lists them, the first {@value #LISTED_MODULES} in full.
+     */
+    static final class OverrideLines {
+        private static final int LISTED_MODULES = 3;
+
+        private record Pair(String winner, boolean byManifest, String later) {}
+
+        private record Meeting(String module, String kept, String keptBy, String asked) {}
+
+        private final Map<Pair, List<Meeting>> byPair = new LinkedHashMap<>();
+
+        void add(ManagementOverride o) {
+            for (OtherSay say : o.overridden()) {
+                Pair pair = new Pair(
+                        o.keptByManifest() ? "[managed-dependencies]" : o.keptBy(), o.keptByManifest(), say.bom());
+                byPair.computeIfAbsent(pair, k -> new ArrayList<>())
+                        .add(new Meeting(o.module(), o.kept(), o.keptBy(), say.asked()));
+            }
+        }
+
+        List<String> render() {
+            List<String> out = new ArrayList<>(byPair.size());
+            byPair.forEach((pair, meetings) -> out.add(render(pair, meetings)));
+            return out;
+        }
+
+        private static String render(Pair pair, List<Meeting> meetings) {
+            String rule = pair.byManifest() ? "" : "; the highest version wins";
+            if (meetings.size() == 1) {
+                Meeting m = meetings.getFirst();
+                String keeper =
+                        pair.byManifest() ? " from [managed-dependencies] (" + m.keptBy() + ")" : " from " + m.keptBy();
+                return m.module() + " " + m.kept() + keeper + " wins over " + m.asked() + " from " + pair.later()
+                        + rule;
+            }
+            StringBuilder out = new StringBuilder();
+            if (pair.byManifest()) {
+                out.append("the project's [managed-dependencies] entries win over ")
+                        .append(pair.later())
+                        .append(" on ")
+                        .append(meetings.size())
+                        .append(" modules: ");
+            } else {
+                out.append(pair.winner())
+                        .append(" wins over ")
+                        .append(pair.later())
+                        .append(" on ")
+                        .append(meetings.size())
+                        .append(" modules: ");
+            }
+            List<Meeting> ordered = new ArrayList<>(meetings);
+            ordered.sort(Comparator.comparing(Meeting::module));
+            List<String> listed = new ArrayList<>();
+            for (Meeting m : ordered.subList(0, Math.min(LISTED_MODULES, ordered.size()))) {
+                String handle = pair.byManifest() ? " (" + m.keptBy() + ")" : "";
+                listed.add(m.module() + " " + m.kept() + handle + " over " + m.asked());
+            }
+            out.append(String.join(", ", listed));
+            if (meetings.size() > LISTED_MODULES) {
+                out.append(" and ").append(meetings.size() - LISTED_MODULES).append(" more");
+            }
+            return out.append(rule).toString();
+        }
+    }
+
+    private PlatformConstraints() {}
+
+    /**
+     * What one BOM says, read off its effective POM once and shared by every table that imports it:
+     * the version it manages each module at and the exclusions it writes on a module.
+     */
+    record BomTable(Map<String, String> versions, Map<String, List<String>> exclusions) {
+        BomTable {
+            // In the BOM's declaration order: the fold reports two BOMs' disagreements in it.
+            versions = Collections.unmodifiableMap(new LinkedHashMap<>(versions));
+            exclusions = Collections.unmodifiableMap(new LinkedHashMap<>(exclusions));
+        }
+
+        static BomTable of(EffectivePom bomPom) {
+            return new BomTable(managedVersionsByModule(bomPom), bomExclusionsByModule(bomPom));
+        }
+    }
+
+    /**
+     * The {@link BomTable} of each BOM a lock has read, keyed by {@code group:artifact:version}. One
+     * lock collects a platform table for the merged manifest and again for every workspace member,
+     * and the members of a reactor import the same few BOMs, so the tables are derived once and each
+     * collection copies from them; a member's own table stays its own because {@link #apply} and
+     * the runtime inject edit it.
+     */
+    static final class BomTables {
+        private final Map<String, BomTable> byGav = new ConcurrentHashMap<>();
+
+        BomTable of(String gav, EffectivePom bomPom) {
+            return byGav.computeIfAbsent(gav, k -> BomTable.of(bomPom));
+        }
+    }
+
+    /**
+     * Fold every {@code [managed-dependencies]} entry, then load every {@code [platform-dependencies]}
+     * BOM in declaration order and fold its managed versions in; a module an earlier entry manages
+     * at another version keeps the project's own entry, else the highest. {@code tables} is the
+     * lock's memo of what each BOM says; a caller that collects once may hand a fresh one.
+     */
+    static PlatformConstraints collect(
+            JkBuild project, RepoGroup repos, EffectivePomBuilder pomBuilder, BomTables tables)
+            throws IOException, InterruptedException {
+        PlatformConstraints c = new PlatformConstraints();
+        c.fold(project, repos, pomBuilder, tables);
+        c.collected.putAll(c.versions);
+        return c;
+    }
+
+    /** {@code group:artifact -> version} for every managed module. */
+    Map<String, String> versions() {
+        return versions;
+    }
+
+    /**
+     * What {@code project}'s {@code [managed-dependencies]} entries and {@code [platform-dependencies]}
+     * BOMs manage, {@code group:artifact -> version}, read for an edit that asks whether a platform
+     * already owns a coordinate.
+     */
+    public static Map<String, String> managedVersions(JkBuild project, RepoGroup repos)
+            throws IOException, InterruptedException {
+        PlatformConstraints table = collect(project, repos, new EffectivePomBuilder(repos), new BomTables());
+        return Map.copyOf(table.versions());
+    }
+
+    /**
+     * The {@code exclude} lists of the {@code [managed-dependencies]} entries, per {@code
+     * group:artifact}: each pattern with the {@code jk.toml:<handle>} that declared it. They apply
+     * to every edge onto the module, as Maven's dependencyManagement exclusions do.
+     */
+    Map<String, Map<String, Set<String>>> managedExclusions() {
+        return managedExclusions;
+    }
+
+    /**
+     * The {@code group:artifact} patterns the first BOM managing {@code module} excludes under it;
+     * empty when none does. They reach a declared root the BOM manages that excludes nothing itself.
+     */
+    List<String> bomExclusions(String module) {
+        return bomExclusions.getOrDefault(module, List.of());
+    }
+
+    /**
+     * What pinned {@code ga} at exactly {@code version}: a BOM as {@code group:artifact:version}, a
+     * {@code [managed-dependencies]} entry as {@code jk.toml:<handle>}, or {@code null} when nothing did.
+     */
+    @Nullable
+    String pinnedBy(String ga, String version) {
+        String constrained = versions.get(ga);
+        return constrained != null && constrained.equals(version) ? provenance.get(ga) : null;
+    }
+
+    /**
+     * Per module the table still pins at the version it collected, {@code group:artifact →} the BOM
+     * ({@code group:artifact:version}) or {@code [managed-dependencies]} entry ({@code
+     * jk.toml:<handle>}) the pin came from. A module an exact root stripped, or whose version a
+     * later edit replaced, is left out: no entry or BOM speaks for it.
+     */
+    Map<String, String> pinOrigins() {
+        Map<String, String> out = new LinkedHashMap<>();
+        provenance.forEach((ga, by) -> {
+            String version = versions.get(ga);
+            if (version != null && version.equals(collected.get(ga))) out.put(ga, by);
+        });
+        return out;
+    }
+
+    /**
+     * The version the table managed {@code ga} at as collected from the manifest's entries and BOMs,
+     * whatever the solve did to it since: an exact root strips the table's say on its module from
+     * {@link #versions()}, and this still answers what the table said. {@code null} when no entry
+     * or BOM of the table manages {@code ga}.
+     */
+    @Nullable
+    String collectedVersion(String ga) {
+        return collected.get(ga);
+    }
+
+    /**
+     * Take {@code module}'s version and provenance as {@code from}'s table has them, where this
+     * table does not manage it and {@code from} does. A workspace's shared table adopts a
+     * versionless root's module this way from the table that folds every member's BOM. The BOM's
+     * exclusions stay with {@code from}: they prune the rows of the members that hold the BOM, which
+     * read them through rows of their own ({@link MemberPartitions}), not the workspace's plain row.
+     */
+    void adopt(String module, PlatformConstraints from) {
+        String version = from.versions.get(module);
+        if (version == null || versions.containsKey(module)) return;
+        versions.put(module, version);
+        collected.put(module, version);
+        provenance.put(module, Objects.requireNonNull(from.provenance.get(module)));
+    }
+
+    /**
+     * Apply the constraints to the declared roots: drop the table's say on modules the user pinned
+     * exactly (except the injected runtimes, which carry the BOM's own version), then give every
+     * {@code platform-managed} root its managed version — or, on a module an exact root of another
+     * table pins, that pin's version: a written version is a user root, and a user root beats the
+     * BOM for the coordinate in every table, as it does when a workspace merge sets one member's
+     * {@code managed} row beside another member's pin.
+     */
+    LockRoots.Roots apply(LockRoots.Roots roots, Set<String> injectedRuntimes) {
+        Map<String, String> pinned = exactPins(roots);
+        stripBomForExactRoots(roots.main(), versions, provenance, injectedRuntimes, managedByManifest);
+        stripBomForExactRoots(roots.test(), versions, provenance, injectedRuntimes, managedByManifest);
+        stripBomForExactRoots(roots.processor(), versions, provenance, injectedRuntimes, managedByManifest);
+        overrides.keySet().retainAll(versions.keySet());
+        return new LockRoots.Roots(
+                materializePlatformManaged(roots.main(), pinned),
+                materializePlatformManaged(roots.test(), pinned),
+                materializePlatformManaged(roots.processor(), pinned),
+                roots.fileDeps());
+    }
+
+    /** {@code module -> version} for every root with a written exact version, the first per module. */
+    private static Map<String, String> exactPins(LockRoots.Roots roots) {
+        Map<String, String> pinned = new LinkedHashMap<>();
+        for (List<Dependency> declared : List.of(roots.main(), roots.test(), roots.processor())) {
+            for (Dependency d : declared) {
+                if (!d.isPlatformManaged() && d.version() instanceof VersionSelector.Exact exact) {
+                    pinned.putIfAbsent(d.module(), exact.version());
+                }
+            }
+        }
+        return pinned;
+    }
+
+    private void fold(JkBuild project, RepoGroup repos, EffectivePomBuilder pomBuilder, BomTables tables)
+            throws IOException, InterruptedException {
+        foldManaged(project, repos);
+        for (Dependency platformDep : project.dependencies().of(Scope.PLATFORM)) {
+            // Resolve caret/tilde/latest/snapshot against repo metadata, then load *that* BOM's
+            // catalog. Exact pins skip metadata. Open ranges are still rejected.
+            String bomVersion =
+                    PlatformBomVersions.resolve(repos, platformDep.group(), platformDep.name(), platformDep.version());
+            Coordinate bomCoord = Coordinate.of(platformDep.group(), platformDep.name(), bomVersion);
+            EffectivePom bomPom = load(platformDep, bomCoord, pomBuilder);
+            String bomLabel = bomCoord.toGav();
+            BomTable table = tables.of(bomLabel, bomPom);
+            for (Map.Entry<String, String> m : table.versions().entrySet()) {
+                String existing = versions.get(m.getKey());
+                if (existing == null) {
+                    versions.put(m.getKey(), m.getValue());
+                    provenance.put(m.getKey(), bomLabel);
+                } else if (!existing.equals(m.getValue())) {
+                    laterBomDisagrees(m.getKey(), existing, bomLabel, m.getValue());
+                }
+            }
+            table.exclusions().forEach(bomExclusions::putIfAbsent);
+            // Quarkus (and other) BOMs pin maven-resolver-api/impl via dependencyManagement but
+            // often omit named-locks. Bare edges are exact under a platform (EffectivePom fill),
+            // but keep the family in the platform map for preferredVersion / pinned-by when an
+            // edge arrives without a fill.
+            alignMavenResolverFamily(versions, provenance, bomPom, bomLabel);
+        }
+    }
+
+    /**
+     * The BOM's effective POM. A BOM the manifest declares that no repository has is the missing
+     * POM itself; one a plugin's table implied is refused naming the table, since the user wrote
+     * a version, not the coordinate the lock went looking for.
+     */
+    private static EffectivePom load(Dependency platformDep, Coordinate bomCoord, EffectivePomBuilder pomBuilder)
+            throws IOException, InterruptedException {
+        try {
+            return pomBuilder.build(bomCoord);
+        } catch (MavenRepo.ArtifactNotFoundException e) {
+            String table = platformDep.impliedBy();
+            if (table == null) throw e;
+            throw new IllegalStateException(
+                    "platform BOM " + bomCoord.toGav() + " is in no declared repository (" + e.getMessage()
+                            + "); set `[" + table + "] version` to a published release",
+                    e);
+        }
+    }
+
+    /**
+     * Every {@code [managed-dependencies]} entry becomes the module's version, provenance {@code
+     * jk.toml:<handle>}, and its {@code exclude} list joins the module's managed exclusions. A
+     * floating selector is resolved against the repositories' metadata as a BOM's is; the first
+     * entry on a module wins the version.
+     */
+    private void foldManaged(JkBuild project, RepoGroup repos) throws IOException, InterruptedException {
+        for (Dependency managed : project.dependencies().of(Scope.MANAGED)) {
+            String version = PlatformBomVersions.resolve(repos, managed.group(), managed.name(), managed.version());
+            if (versions.putIfAbsent(managed.module(), version) == null) {
+                provenance.put(managed.module(), "jk.toml:" + managed.library());
+                managedByManifest.add(managed.module());
+            }
+            if (managed.exclusions().isEmpty()) continue;
+            Map<String, Set<String>> patterns =
+                    managedExclusions.computeIfAbsent(managed.module(), k -> new LinkedHashMap<>());
+            for (String pattern : managed.exclusions()) {
+                patterns.computeIfAbsent(pattern, k -> new LinkedHashSet<>()).add("jk.toml:" + managed.library());
+            }
+        }
+    }
+
+    /**
+     * A later BOM manages {@code module} at {@code asked} where an earlier entry said {@code kept}: the
+     * project's own managed entry stands, and between BOMs the higher version wins. The losing say
+     * is kept for {@link #renderedOverrides}.
+     */
+    private void laterBomDisagrees(String module, String kept, String bomLabel, String asked) {
+        String keptBy = Objects.requireNonNull(provenance.get(module));
+        boolean byManifest = managedByManifest.contains(module);
+        if (byManifest || Versions.compare(kept, asked) >= 0) {
+            overrides
+                    .computeIfAbsent(
+                            module, k -> new ManagementOverride(module, kept, keptBy, byManifest, new ArrayList<>()))
+                    .overridden()
+                    .add(new OtherSay(bomLabel, asked));
+            return;
+        }
+        ManagementOverride prior = overrides.remove(module);
+        List<OtherSay> losers = new ArrayList<>(prior == null ? List.of() : prior.overridden());
+        losers.add(new OtherSay(keptBy, kept));
+        versions.put(module, asked);
+        provenance.put(module, bomLabel);
+        overrides.put(module, new ManagementOverride(module, asked, bomLabel, false, losers));
+    }
+
+    /**
+     * One line per (winner, other BOM) pair, in the order the pairs were met, folding every module
+     * the pair disagrees on. A module the project pins exactly is not here: the pin beats every BOM.
+     */
+    List<String> renderedOverrides() {
+        OverrideLines lines = new OverrideLines();
+        overrides.values().forEach(lines::add);
+        return lines.render();
+    }
+
+    /**
+     * The {@code <exclusions>} a BOM's {@code dependencyManagement} writes on a module, as
+     * {@code group:artifact} patterns ({@code *} where the BOM wrote one). Maven applies them to a
+     * dependency the BOM manages that declares no exclusions of its own; so does the lock.
+     */
+    private static Map<String, List<String>> bomExclusionsByModule(EffectivePom bomPom) {
+        Map<String, List<String>> out = new LinkedHashMap<>();
+        for (Pom.Dep m : bomPom.managedDependencies()) {
+            if (m.exclusions().isEmpty()) continue;
+            List<String> patterns = new ArrayList<>(m.exclusions().size());
+            for (Pom.Dep.Exclusion x : m.exclusions()) patterns.add(x.groupId() + ":" + x.artifactId());
+            out.putIfAbsent(m.module(), List.copyOf(patterns));
+        }
+        return out;
+    }
+
+    /**
+     * One version per {@code group:artifact} from a BOM's managed entries. Maven manages per
+     * classifier, and a BOM's own plain entry can sit beside classified variants an import
+     * carries at another version; the platform map is per module, so the plain entry is the
+     * module's version and a classified entry only speaks for a module that has no plain one.
+     */
+    private static Map<String, String> managedVersionsByModule(EffectivePom bomPom) {
+        Map<String, String> plain = new LinkedHashMap<>();
+        Map<String, String> classifiedOnly = new LinkedHashMap<>();
+        for (Pom.Dep m : bomPom.managedDependencies()) {
+            if (m.version() == null || m.version().isBlank()) continue;
+            boolean classified = m.classifier() != null && !m.classifier().isBlank();
+            (classified ? classifiedOnly : plain).putIfAbsent(m.module(), m.version());
+        }
+        for (Map.Entry<String, String> e : classifiedOnly.entrySet()) plain.putIfAbsent(e.getKey(), e.getValue());
+        return plain;
+    }
+
+    /**
+     * Artifacts that must share one {@code maven-resolver} line. When a platform BOM manages any
+     * core resolver jar (or declares {@code maven-resolver.version}), pin the rest of the family
+     * to that line if still unconstrained.
+     */
+    private static final List<String> MAVEN_RESOLVER_FAMILY = List.of(
+            "maven-resolver-api",
+            "maven-resolver-spi",
+            "maven-resolver-util",
+            "maven-resolver-impl",
+            "maven-resolver-named-locks",
+            "maven-resolver-connector-basic",
+            "maven-resolver-transport-wagon",
+            "maven-resolver-transport-http",
+            "maven-resolver-transport-file");
+
+    /**
+     * Fill maven-resolver family gaps in {@code bomConstraints} so named-locks cannot float to a major line that
+     * breaks {@code NamedLockFactory.getLock(String)}. Public: the plugin tool-closure path aligns the same facts.
+     */
+    public static void alignMavenResolverFamily(
+            Map<String, String> bomConstraints,
+            Map<String, String> constraintProvenance,
+            EffectivePom bomPom,
+            String bomLabel) {
+        String line = bomPom.properties().get("maven-resolver.version");
+        if (line == null || line.isBlank()) {
+            // Prefer the BOM's own managed api/impl pin over a line already present from an
+            // earlier BOM (those are already in bomConstraints; we only fill gaps).
+            for (Pom.Dep m : bomPom.managedDependencies()) {
+                if (m.version() == null || m.version().isBlank() || m.module() == null) continue;
+                if ("org.apache.maven.resolver:maven-resolver-api".equals(m.module())
+                        || "org.apache.maven.resolver:maven-resolver-impl".equals(m.module())) {
+                    line = m.version();
+                    if (m.module().endsWith(":maven-resolver-api")) break;
+                }
+            }
+        }
+        if (line == null || line.isBlank()) return;
+        String provenance = bomLabel + " (maven-resolver family)";
+        for (String art : MAVEN_RESOLVER_FAMILY) {
+            String mod = "org.apache.maven.resolver:" + art;
+            if (bomConstraints.putIfAbsent(mod, line) == null) {
+                constraintProvenance.put(mod, provenance);
+            }
+        }
+    }
+
+    private static void stripBomForExactRoots(
+            List<Dependency> declared,
+            Map<String, String> bomConstraints,
+            Map<String, String> constraintProvenance,
+            Set<String> injectedRuntimes,
+            Set<String> managedByManifest) {
+        for (Dependency d : declared) {
+            if (d.isPlatformManaged()) continue;
+            if (!(d.version() instanceof VersionSelector.Exact exact)) continue;
+            // A root that agrees with the project's own managed entry has nothing to override: the
+            // entry keeps governing every edge onto the module at that version, as a POM's
+            // dependencyManagement does.
+            if (managedByManifest.contains(d.module()) && exact.version().equals(bomConstraints.get(d.module())))
+                continue;
+            // An INJECTED runtime root is jk's own bookkeeping, not a user override — it
+            // already carries the BOM's managed version, and stripping the BOM here would
+            // flip every other edge of the GA to raw POM fills (grails-core declares a
+            // groovy NEWER than grails-bom manages → unsat).
+            if (injectedRuntimes.contains(d.module())) continue;
+            if (bomConstraints.containsKey(d.module())) {
+                bomConstraints.remove(d.module());
+                constraintProvenance.remove(d.module());
+            }
+        }
+    }
+
+    /**
+     * Every {@code platform-managed} root at its managed version — the table's, or the version an
+     * exact root of another table {@code pinned} the module at — and every root a BOM manages
+     * without exclusions of its own under the BOM's managed exclusions — a root's own {@code exclude}
+     * list always wins outright, as under Maven.
+     */
+    private List<Dependency> materializePlatformManaged(List<Dependency> declared, Map<String, String> pinned) {
+        List<Dependency> roots = new ArrayList<>(declared.size());
+        for (Dependency d : declared) {
+            Dependency root = d;
+            if (d.isPlatformManaged()) {
+                String managed = versions.getOrDefault(d.module(), pinned.get(d.module()));
+                // The launcher jk injects rides a managed Jupiter; a BOM that manages Jupiter but not
+                // the launcher still names the line it runs on.
+                if (managed == null && d.module().equals(JupiterLine.LAUNCHER)) {
+                    managed = JupiterLine.launcherForManaged(versions);
+                    if (managed == null) managed = JupiterLine.launcherForManaged(pinned);
+                }
+                if (managed == null) {
+                    throw new IllegalStateException("`" + d.module()
+                            + "` has no version and no platform BOM manages it; add a `version` or a BOM that does");
+                }
+                root = Dependency.of(d.library(), d.module(), VersionSelector.parse("=" + managed))
+                        .withOptional(d.optional())
+                        .withKind(d.kind())
+                        .withClassifier(d.classifier())
+                        .withFeatures(d.requestedFeatures(), d.defaultFeatures())
+                        .withExclusions(d.exclusions());
+            }
+            List<String> managed = bomExclusions.get(d.module());
+            if (managed != null && root.exclusions().isEmpty() && !root.isWorkspace() && !root.isGit()) {
+                root = root.withExclusions(managed);
+            }
+            roots.add(root);
+        }
+        return roots;
+    }
+}

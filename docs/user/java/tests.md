@@ -1,0 +1,64 @@
+# Tests
+
+`jk test` (MCP `build()`) builds and runs the default suite: every tag a `[test.suites.*]` claims
+is left out. Each suite runs in JVMs of its own on the member's JDK, with jk's test runner and its
+sandbox (private homes under the jk home, `[test] env`, `[java.test] jvm-args` and system
+properties).
+
+## Selecting tests
+
+| Shell | MCP | What |
+|---|---|---|
+| `-S C` / `-S C#m` (repeatable, comma-separated) | `build(tests=["C"])` / `["C#m"]` | A container (package, class, file), or one case of it |
+| `--case m` | | Cases of this name in every selected container |
+| `-s integration` | `build(suites=["integration"])` | A named suite instead of the default |
+| `-A`, `--all-suites` | | Every suite |
+| `-I tag` / `-E tag` | `include_tags` / `exclude_tags` | Only, or leave out, tests with a tag |
+| `-m a,b` | `members` | Only these members |
+| `-X`, `--exclusive` | | Only the `-m` members' tests run; the members they need are only built |
+| `--rerun` | | Run the tests again when nothing changed; builds stay cached |
+| `--quarantined` | | Only the tests held in quarantine |
+
+Note that `-S` means *select* on `jk test` and *skip tests* on `jk build`, `install` and
+`publish`.
+
+The selection reaches the harness in the plan request. An unknown class, suite or profile is a plan
+error. If a selection is set that the harness does not report applying, the job fails and says so
+instead of running every test (`PlanResult.appliedTests`).
+
+## Caching
+
+A green suite replays while what it read holds. Its key covers the files the tests were found to
+read, by content, and the environment variables they read, by name. An edit to a fixture reruns
+them. When a red test action runs again under the same key, what passed is left out and replayed.
+
+## Coverage and debugging
+
+- `jk test -T`: run under jk's JaCoCo agent and write the report.
+- `jk test -U [host:]port`: start the test JVM for a debugger (default `localhost:5005`, waiting;
+  `,suspend=n` starts at once; `0` picks a free port).
+
+## Slow and flaky tests
+
+`jk slowest` ranks tests by their median recent wall (`--steps` for build steps).
+
+`jk flaky list|show|issue|release`. A test container that failed and then passed under the same
+action key is marked `passedOnRerun`, and the run warns. With `[test] quarantine` (by default two
+re-run passes in twenty runs since the last release), it is added to `.jk/test/quarantine.toml`.
+A test action whose failures are all in quarantined containers succeeds, is not cached, and says
+`quarantined flaky test failed, not your change`. `jk flaky issue` tracks one under an issue;
+`jk flaky release C` ends its quarantine. Tested end to end by `TestJavaQuarantine`.
+
+## What is missing
+
+- `-X` and `--rerun` are unit-tested only, not run on a fixture.
+- The per-class test cache's cross-key half is not done (only the same-key half).
+- Affected tests for Java from exact facts and test-read records are not done.
+- `src/guard` suites do not run; there is no `jk test -g`. No coverage rollup.
+- Declared test suites in jkd's format for IDEs, and BSP run and debug, are not done.
+- Spock and Kotest are untested.
+- `JK_WORKER_MEMORY=junit=…` caps the test JVMs together; jkd's sizing is unit-tested, the cap was
+  not tried on a real tree.
+- On jk's own tree a whole-tree `jk test` ran 18,089 cases with 60 failures, none traced to the
+  harness itself (test-environment differences); a later run had 63–64 failures, not classified
+  again (`docs/plan.md`, "The Java pack").

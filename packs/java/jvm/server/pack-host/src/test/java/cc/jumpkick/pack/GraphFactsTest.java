@@ -1,0 +1,151 @@
+// SPDX-License-Identifier: Apache-2.0
+package cc.jumpkick.pack;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import cc.jumpkick.java.compiler.JavaCompileJob;
+import cc.jumpkick.java.compiler.ZincJavaCompiler;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.stream.Collectors;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+class GraphFactsTest {
+
+    @TempDir
+    Path dir;
+
+    private Path source(String rel, String text) throws IOException {
+        Path p = dir.resolve("m").resolve(rel);
+        Files.createDirectories(p.getParent());
+        Files.writeString(p, text);
+        return p;
+    }
+
+    private List<String> compile(List<Path> sources, Path state) throws IOException {
+        GraphFacts.install();
+        Path classes = state.resolve("classes");
+        GraphFacts.Collected c = GraphFacts.begin(classes, dir.resolve("m"), List.of());
+        try {
+            JavaCompileJob job = new JavaCompileJob(
+                    sources,
+                    List.of(),
+                    classes,
+                    state.resolve("zinc"),
+                    state.resolve("generated"),
+                    25,
+                    List.of(),
+                    List.of());
+            ZincJavaCompiler.Result r = ZincJavaCompiler.compileJava(job);
+            assertThat(r.success()).as("%s", r.diagnostics()).isTrue();
+            Path out = dir.resolve("out/compile-graph.jsonl");
+            GraphFacts.write(c, sources, state.resolve(GraphFacts.STATE_FILE), out);
+            return Files.readAllLines(out, StandardCharsets.UTF_8);
+        } finally {
+            GraphFacts.end(classes);
+        }
+    }
+
+    /**
+     * One fragment per source, at the name's own span: overloads apart by their erased parameter
+     * types, the constructor `new` and `this(…)` call, calls through the interface, the
+     * implementation's overrides edge (an anonymous class's too, as a local), the supertype and the
+     * annotation, a Javadoc link held by what it documents, a field write.
+     */
+    @Test
+    void factsOfACompileAreTheGraphsExactTier() throws IOException {
+        List<Path> sources = new ArrayList<>();
+        sources.add(source("src/s/Shape.java", "package s;\n\npublic interface Shape {\n    double area();\n}\n"));
+        sources.add(source("src/s/Tag.java", "package s;\n\npublic @interface Tag {}\n"));
+        sources.add(source("src/s/Area.java", """
+                package s;
+
+                import java.util.List;
+
+                /** Sums: see {@link #of(Shape)}. */
+                public final class Area {
+                    static double of(Shape s) { return s.area(); }
+                    static double of(List<? extends Shape> all) { return 0; }
+                    static double of(Shape... all) { return of(List.of(all)); }
+                }
+                """));
+        sources.add(source("src/s/Sq.java", """
+                package s;
+
+                @Tag
+                public class Sq implements Shape {
+                    int n;
+                    Sq(int n) { this.n = n; }
+                    Sq() { this(1); }
+                    @Override public double area() { n++; return Area.of(new Sq(2)) + new Shape() { public double area() { return 1; } }.area(); }
+                }
+                """));
+        List<String> lines = compile(sources, dir.resolve("state"));
+        assertThat(lines).hasSize(4);
+        String sq = lines.stream()
+                .filter(l -> l.startsWith("{\"unit\":\"src/s/Sq.java\""))
+                .findFirst()
+                .orElseThrow();
+        String area = lines.stream()
+                .filter(l -> l.startsWith("{\"unit\":\"src/s/Area.java\""))
+                .findFirst()
+                .orElseThrow();
+        assertThat(GraphFacts.head(sq)).isNotNull();
+        assertThat(area)
+                .contains("\"java . . . s/Area#of(Shape).\"")
+                .contains("\"java . . . s/Area#of(List).\"")
+                .contains("\"java . . . s/Area#of(`Shape[]`).\"")
+                .contains("\"rel\":\"reference\",\"span\":[5,23,25],\"ctx\":\"doc\"");
+        assertThat(sq)
+                .contains("\"java . . . s/Sq#`<init>`(int).\"")
+                .contains("\"java . . . s/Sq#`<init>`().\"")
+                .contains("\"java . . . s/Shape#area().\"")
+                .contains("\"rel\":\"implements\"")
+                .contains("\"rel\":\"overrides\"")
+                .contains("\"rel\":\"write\"")
+                .contains("\"ctx\":\"annotation\"")
+                .contains("\"sub\":\"class\"")
+                // the anonymous class's method is a local of the file, and overrides Shape.area too
+                .containsPattern("\"local [0-9]+\"");
+        assertThat(sq.split("\"rel\":\"overrides\"", -1)).hasSize(3);
+        // this(1) calls the int constructor; new Sq(2) too.
+        assertThat(sq.split("\"rel\":\"call\"", -1).length - 1).isGreaterThanOrEqualTo(4);
+    }
+
+    /** A source that names nothing (a package-info.java) still has its fragment: its package. */
+    @Test
+    void aPackageInfoHasItsPackage() throws IOException {
+        List<Path> sources = new ArrayList<>();
+        sources.add(source("src/p/package-info.java", "/** The p package. */\npackage p;\n"));
+        sources.add(source("src/p/A.java", "package p;\n\nclass A {}\n"));
+        List<String> lines = compile(sources, dir.resolve("state"));
+        assertThat(lines).hasSize(2);
+        assertThat(lines.stream()
+                        .filter(l -> l.startsWith("{\"unit\":\"src/p/package-info.java\""))
+                        .findFirst())
+                .hasValueSatisfying(
+                        l -> assertThat(l).contains("\"kind\":\"module\",\"sub\":\"package\",\"name\":\"p\""));
+    }
+
+    /** An incremental compile keeps the facts of the sources it did not compile again. */
+    @Test
+    void anIncrementalCompileKeepsTheFactsOfWhatItSkipped() throws IOException {
+        Path a = source("src/a/A.java", "package a;\n\npublic class A {\n    public void run() {}\n}\n");
+        Path b = source("src/a/B.java", "package a;\n\nclass B {\n    void go() { new A().run(); }\n}\n");
+        Path state = dir.resolve("state");
+        List<String> first = compile(List.of(a, b), state);
+        Files.writeString(b, Files.readString(b) + "// edited\n");
+        List<String> second = compile(List.of(a, b), state);
+        assertThat(second).hasSize(2);
+        assertThat(second.get(0)).isEqualTo(first.get(0)); // A: not compiled again, its facts kept
+        assertThat(second.get(1)).isNotEqualTo(first.get(1));
+        assertThat(GraphFacts.covers(state.resolve(GraphFacts.STATE_FILE))).isTrue();
+        assertThat(second.stream().map(l -> GraphFacts.head(l)[0]).collect(Collectors.toList()))
+                .containsExactly("src/a/A.java", "src/a/B.java");
+    }
+}

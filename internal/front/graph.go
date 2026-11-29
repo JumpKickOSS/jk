@@ -1,0 +1,205 @@
+package front
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"jumpkick.build/jk/internal/graph"
+	"jumpkick.build/jk/internal/graphapi"
+	"jumpkick.build/jk/internal/graphsvc"
+	"jumpkick.build/jk/internal/mcp/tools"
+	"jumpkick.build/jk/internal/rpc"
+	"jumpkick.build/jk/protocol"
+)
+
+// refreshWait is how long graph/status with refresh waits for the exact passes: a first index
+// type-checks the workspace for every platform it has files for (seconds on a warm build cache,
+// tens of seconds on a cold one). Questions never wait for it: they go through Answer.
+const refreshWait = 5 * time.Minute
+
+// graphs adapts the graph service to the daemon's GraphReader (graphapi) and to the MCP tools'
+// Graphs backend.
+type graphs struct {
+	svc   *graphsvc.Service
+	stale func(ctx context.Context, root, file string) string
+	// tests compiles in the background the tests a question found without exact facts; nil:
+	// none (no pipeline).
+	tests *testCompiles
+	// fresh compiles, before a question is answered, the members whose files changed since
+	// their build and that the question's scope touches; nil: none (no pipeline).
+	fresh *freshener
+}
+
+// view is the workspace's graph after a refresh, for a question: it waits for a pending exact
+// pass only within the service's answer budget, and says which tier answered (graphsvc.Answer).
+func (g *graphs) view(ctx context.Context, dir string, env map[string]string) (graphsvc.View, error) {
+	v, err := g.svc.Answer(graphsvc.WithEnv(ctx, env), dir)
+	if err != nil {
+		return v, rpc.Errorf(rpc.CodeRequestFailed, "%v", err)
+	}
+	v, line := g.fresh.bring(ctx, v, func() (graphsvc.View, error) { return g.svc.Answer(graphsvc.WithEnv(ctx, env), dir) })
+	v.AddNote(line)
+	v.AddNote(g.tests.ensure(v.Root, v.Uncompiled))
+	return v, nil
+}
+
+// settled is the graph after every pending exact pass landed, waiting at most refreshWait (then
+// the latest graph, its pass named in the note).
+func (g *graphs) settled(ctx context.Context, dir string, env map[string]string) (graphsvc.View, error) {
+	wctx, cancel := context.WithTimeout(graphsvc.WithEnv(ctx, env), refreshWait)
+	defer cancel()
+	v, err := g.svc.Settled(wctx, dir)
+	if err != nil && v.Graph != nil && errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
+		return v, nil
+	}
+	if err != nil {
+		return v, rpc.Errorf(rpc.CodeRequestFailed, "%v", err)
+	}
+	return v, nil
+}
+
+// answerTier is the view's tier in wire form.
+func answerTier(v graphsvc.View) protocol.GraphAnswerTier {
+	t := protocol.GraphAnswerTier{Tier: v.Tier, AskAgainMs: v.AskAgain.Milliseconds()}
+	for _, p := range v.Passes {
+		t.Passes = append(t.Passes, wirePass(p))
+	}
+	return t
+}
+
+func wirePass(p graphsvc.PassProgress) protocol.GraphPass {
+	return protocol.GraphPass{Member: p.Member, Running: p.Running, ElapsedMs: p.Elapsed.Milliseconds(),
+		ExpectedMs: p.Expected.Milliseconds(), First: p.First}
+}
+
+func (g *graphs) reader() graphapi.Reader {
+	return graphapi.Reader{
+		Graph: func(ctx context.Context, dir string, env map[string]string) (graphapi.View, error) {
+			v, err := g.view(ctx, dir, env)
+			return graphapi.View{Graph: v.Graph, Root: v.Root, Note: v.Note, Tier: answerTier(v),
+				For: func(c graph.Coverage) (string, protocol.GraphAnswerTier) {
+					a := v.For(c)
+					return a.Note, answerTier(a)
+				}}, err
+		},
+		Status: g.status,
+		Stale:  g.stale,
+	}
+}
+
+// Graph is tools.Graphs. An MCP question carries no environment: it is answered in the
+// workspace's last asker's (graphsvc.WithEnv).
+func (g *graphs) Graph(ctx context.Context, dir string) (tools.GraphView, error) {
+	v, err := g.view(ctx, dir, nil)
+	if err != nil {
+		var re *rpc.Error
+		if errors.As(err, &re) {
+			return tools.GraphView{}, errors.New(re.Message)
+		}
+		return tools.GraphView{}, err
+	}
+	return tools.GraphView{Graph: v.Graph, Root: v.Root, Note: v.Note, Tier: v.Tier,
+		For:   func(c graph.Coverage) string { return v.For(c).Note },
+		Stale: func(file string) string { return g.stale(ctx, v.Root, file) }}, nil
+}
+
+func ms(t time.Time) int64 {
+	if t.IsZero() {
+		return 0
+	}
+	return t.UnixMilli()
+}
+
+// status answers graph/status.
+func (g *graphs) status(ctx context.Context, dir string, env map[string]string, refresh bool) (protocol.GraphStatusResult, error) {
+	if refresh {
+		if _, err := g.settled(ctx, dir, env); err != nil {
+			return protocol.GraphStatusResult{}, err
+		}
+	}
+	st, err := g.svc.Status(ctx, dir)
+	if err != nil {
+		return protocol.GraphStatusResult{}, rpc.Errorf(rpc.CodeRequestFailed, "%v", err)
+	}
+	out := protocol.GraphStatusResult{Workspace: st.Root, State: "none"}
+	if !st.Indexed {
+		return out, nil
+	}
+	out.State = "ready"
+	out.Files, out.Nodes, out.Edges = st.Files, st.Nodes, st.Edges
+	out.IndexedAt, out.IndexMs = ms(st.IndexedAt), st.IndexWall.Milliseconds()
+	out.RefreshedAt, out.RefreshMs = ms(st.RefreshedAt), st.RefreshWall.Milliseconds()
+	out.SnapshotPath = st.Snapshot
+	var notes []string
+	for _, m := range st.Members {
+		ms := protocol.GraphMemberStatus{Member: m.Dir, Packs: slices.Clone(m.ExactPacks), Exact: len(m.ExactPacks) > 0 && m.ExactErr == "" && !m.Pending && m.ExactFiles > 0}
+		out.ExactFiles += m.ExactFiles
+		switch {
+		case m.ExactErr != "":
+			ms.Note = "exact pass failed: " + firstLineOf(m.ExactErr)
+		case m.Pending:
+			ms.Note = firstNonEmpty(m.Progress, "exact pass pending")
+			p := wirePass(m.Pass)
+			p.Member = m.Dir
+			ms.Pass = &p
+		case len(m.ExactPacks) == 0:
+			ms.Note = "no pack offers exact facts"
+		default:
+			ms.Note = fmt.Sprintf("%d of %d files exact", m.ExactFiles, m.Files)
+		}
+		out.Members = append(out.Members, ms)
+	}
+	out.SyntacticFiles = max(0, out.Files-out.ExactFiles)
+	out.Tier = statusTier(st)
+	if st.Extracted > 0 || st.CacheHits > 0 {
+		notes = append(notes, fmt.Sprintf("this daemon parsed %d files and read %d from the cache", st.Extracted, st.CacheHits))
+	}
+	out.Note = strings.Join(notes, "; ")
+	return out, nil
+}
+
+func firstLineOf(s string) string {
+	if i := strings.IndexByte(s, '\n'); i >= 0 {
+		return s[:i]
+	}
+	return s
+}
+
+// statusTier is the tier a question would be answered from now: exact when every member with an
+// exact tier has exact facts for its current content, syntactic when no file has any, else
+// mixed.
+func statusTier(st graphsvc.Status) string {
+	exactTier, all := false, true
+	any := false
+	for _, m := range st.Members {
+		if len(m.ExactPacks) == 0 {
+			continue
+		}
+		exactTier = true
+		any = any || m.ExactFiles > 0
+		if m.Pending || m.ExactErr != "" || m.ExactAt.IsZero() {
+			all = false
+		}
+	}
+	switch {
+	case exactTier && all:
+		return "exact"
+	case any:
+		return "mixed"
+	default:
+		return "syntactic"
+	}
+}
+
+func firstNonEmpty(s ...string) string {
+	for _, x := range s {
+		if x != "" {
+			return x
+		}
+	}
+	return ""
+}

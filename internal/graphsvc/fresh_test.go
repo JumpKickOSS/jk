@@ -1,0 +1,149 @@
+package graphsvc
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"jumpkick.build/jk/internal/graph"
+	"jumpkick.build/jk/internal/graph/query"
+	"jumpkick.build/jk/protocol/graphwire"
+)
+
+// writeIntReport is writeReport with B calling A.run(int), whose exact id (by signature) is not
+// the syntactic tier's (by source order: run(+1)).
+func writeIntReport(t *testing.T, path, a, b string) {
+	t.Helper()
+	var out strings.Builder
+	for _, f := range []*graph.Fragment{
+		{Unit: "src/A.java", Tier: graph.Exact, Extractor: "javac", Version: "1",
+			Files: []graph.File{{Path: "src/A.java", Digest: graph.Digest([]byte(a)), Kind: "code"}},
+			Decls: []graph.Decl{
+				{Symbol: jA, Kind: graph.KindType, Name: "A", Span: graph.SpanOn(2, 7, 8)},
+				{Symbol: jRun, Kind: graph.KindMethod, Name: "run", Parent: jA, Signature: "void run()", Span: graph.SpanOn(3, 8, 11)},
+				{Symbol: jRunI, Kind: graph.KindMethod, Name: "run", Parent: jA, Signature: "void run(int n)", Span: graph.SpanOn(4, 8, 11)},
+			}},
+		{Unit: "src/B.java", Tier: graph.Exact, Extractor: "javac", Version: "1",
+			Files: []graph.File{{Path: "src/B.java", Digest: graph.Digest([]byte(b)), Kind: "code"}},
+			Decls: []graph.Decl{
+				{Symbol: jB, Kind: graph.KindType, Name: "B", Span: graph.SpanOn(2, 7, 8)},
+				{Symbol: jGo, Kind: graph.KindMethod, Name: "go", Parent: jB, Span: graph.SpanOn(3, 8, 10)},
+			},
+			Refs: []graph.Ref{{From: jGo, To: jRunI, Rel: graph.RelCall, Span: graph.SpanOn(3, 23, 26)}}},
+	} {
+		raw, err := graphwire.Encode(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out.Write(raw)
+		out.WriteByte('\n')
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(out.String()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// After a body edit of the file that declares a method, and before a build, the unchanged
+// caller's compiler fact stays in the answer (bound), the edited file's own facts are syntactic,
+// and the view lists the file as changed since its build: a build of its member would change the
+// facts (FreshFor). Before any build the member is unbuilt; after the build, fresh.
+func TestEditKeepsOtherFilesExactUses(t *testing.T) {
+	const srcBI = "package p;\nclass B {\n  void go() { new A().run(1); }\n}\n"
+	root, state := t.TempDir(), t.TempDir()
+	writeFile(t, root, "m/src/A.java", srcA)
+	writeFile(t, root, "m/src/B.java", srcBI)
+	report := filepath.Join(root, "target", "m", "compile-graph.jsonl")
+	src := &reportSource{root: root, report: report, listed: true}
+	s := newService(t, state, src, nil)
+	ctx := context.Background()
+	view := func() View {
+		t.Helper()
+		v, err := s.Graph(ctx, root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	if v := view(); !slices.Equal(v.Unbuilt, []string{"m"}) || v.FreshFor([]string{"m"}, nil) || !v.FreshFor([]string{"other"}, nil) {
+		t.Errorf("before a build: unbuilt %v, fresh %v", v.Unbuilt, v.FreshFor([]string{"m"}, nil))
+	}
+	// Sources the compile gives no facts: a fixture, and a test source (as under -S).
+	writeFile(t, root, "m/src/Fixture.java", "package p;\nclass Fixture {}\n")
+	writeFile(t, root, "m/src/test/ATest.java", "package p;\nclass ATest {}\n")
+	old := time.Now().Add(-time.Hour)
+	for _, p := range []string{"m/src/Fixture.java", "m/src/test/ATest.java", "m/src/A.java", "m/src/B.java"} {
+		if err := os.Chtimes(filepath.Join(root, p), old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeIntReport(t, report, srcA, srcBI)
+	v := view()
+	if !slices.Equal(v.Uncompiled["m"], []string{"m/src/Fixture.java", "m/src/test/ATest.java"}) {
+		t.Fatalf("uncompiled %v", v.Uncompiled)
+	}
+	// The test source may be one a build with the tests compiles: not fresh, unless a passing
+	// compile of the tests left it without facts.
+	if v.FreshFor(nil, nil) || !v.FreshFor(nil, func(p string) bool { return p == "m/src/test/ATest.java" }) {
+		t.Errorf("fresh with an uncompiled test source %v, with it known as never compiled %v", v.FreshFor(nil, nil), v.FreshFor(nil, func(p string) bool { return p == "m/src/test/ATest.java" }))
+	}
+	if err := os.Remove(filepath.Join(root, "m/src/test/ATest.java")); err != nil {
+		t.Fatal(err)
+	}
+	v = view()
+	if len(v.Unbuilt) != 0 || len(v.Changed) != 0 || !v.FreshFor(nil, nil) {
+		t.Errorf("after the build: unbuilt %v, changed %v, fresh %v", v.Unbuilt, v.Changed, v.FreshFor(nil, nil))
+	}
+	sites := func(v View) []string {
+		var out []string
+		for _, e := range query.Usages(v.Graph, "A.run(int)").Sites {
+			out = append(out, e.File+" "+e.Grade.String())
+		}
+		return out
+	}
+	if got := sites(v); !slices.Equal(got, []string{"m/src/B.java bound"}) {
+		t.Fatalf("built: %v", got)
+	}
+
+	// A body edit of A that moves its lines.
+	writeFile(t, root, "m/src/A.java", "// a comment\n"+srcA)
+	v = view()
+	if !slices.Equal(v.Changed["m"], []string{"m/src/A.java"}) || v.FreshFor([]string{"m"}, nil) || v.Tier != "mixed" {
+		t.Errorf("after the edit: changed %v, fresh %v, tier %s", v.Changed, v.FreshFor([]string{"m"}, nil), v.Tier)
+	}
+	if got := sites(v); !slices.Equal(got, []string{"m/src/B.java bound"}) {
+		t.Errorf("after the edit, before a build: %v, want B's call kept as a compiler fact", got)
+	}
+	if n, ok := v.Graph.Node(jRunI); !ok || n.Span.Line() != 5 || n.Tier != graph.Syntactic {
+		t.Errorf("A.run(int) after the edit: %+v %v, want its syntactic declaration on line 5", n, ok)
+	}
+}
+
+// A member whose compile had no sources (tests alone, under skip-tests) writes an empty report:
+// its test sources are never-compiled files, listed for the background compile, and its facts
+// are not fresh until a build with the tests compiled covers them.
+func TestEmptyReportMemberIsUncompiled(t *testing.T) {
+	root, state := t.TempDir(), t.TempDir()
+	writeFile(t, root, "m/src/test/ATest.java", "package p;\nclass ATest { void t() { A.run(); } }\n")
+	report := filepath.Join(root, "target", "m", "compile-graph.jsonl")
+	if err := os.MkdirAll(filepath.Dir(report), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(report, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s := newService(t, state, &reportSource{root: root, report: report, listed: true}, nil)
+	v, err := s.Graph(context.Background(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(v.Uncompiled["m"], []string{"m/src/test/ATest.java"}) || v.FreshFor(nil, nil) {
+		t.Errorf("uncompiled %v, fresh %v", v.Uncompiled, v.FreshFor(nil, nil))
+	}
+}

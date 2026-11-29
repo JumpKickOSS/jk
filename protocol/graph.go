@@ -1,0 +1,262 @@
+package protocol
+
+// The graph family of the client contract (schema/client-graph.schema.json): questions about the
+// code graph jkd keeps per workspace (internal/graph, internal/graphsvc). Each answer is
+// structured (symbols, sites, coverage, an honest complete flag) and carries the same text
+// rendering the MCP tools give, cut to the caller's token budget. Package protocol does not
+// import the graph model; these are its wire form.
+
+// GraphSymbol is a node of the graph as an answer names it: a symbol, an anchor or a file.
+type GraphSymbol struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+	// Kind is a declaration's kind (function, type, method, …), or the node type for anchors
+	// ("anchor") and files ("file"); absent for a symbol no workspace file declares.
+	Kind string `json:"kind,omitempty"`
+	File string `json:"file,omitempty"`
+	Line int    `json:"line,omitempty"`
+}
+
+// GraphSite is one use, at a location.
+type GraphSite struct {
+	File   string `json:"file"`
+	Line   int    `json:"line,omitempty"`
+	Col    int    `json:"col,omitempty"`
+	Target string `json:"target"`           // the id of the symbol or anchor used
+	Holder string `json:"holder,omitempty"` // the id of the declaration the use is in
+	Rel    string `json:"rel"`
+	Grade  string `json:"grade"` // bound, declared, inferred, ambiguous
+}
+
+// GraphCoverage is how the files an answer depends on were read.
+type GraphCoverage struct {
+	Files     int `json:"files"`
+	Syntactic int `json:"syntactic,omitempty"` // read by a parser only, no type checker
+	Partial   int `json:"partial,omitempty"`   // not read to the end, or the type checker reported problems
+	// Unread files could hold an answer's edges but nothing read them: the graph's walk left them
+	// out (a .gitignore names them, they are over the size bound). Counted in Files.
+	Unread int `json:"unread,omitempty"`
+	// Unextracted text files of the tree no graph extractor reads: no answer searched them. Not
+	// counted in Files.
+	Unextracted int `json:"unextracted,omitempty"`
+}
+
+// GraphTally counts the edges an answer rests on by grade.
+type GraphTally struct {
+	Bound     int `json:"bound,omitempty"`
+	Declared  int `json:"declared,omitempty"`
+	Inferred  int `json:"inferred,omitempty"`
+	Ambiguous int `json:"ambiguous,omitempty"`
+}
+
+// GraphPass is an exact pass that has not landed yet: until it does, the files it will read
+// answer from syntactic facts.
+type GraphPass struct {
+	Member string `json:"member"`
+	// Running: started (else queued behind another member's pass).
+	Running   bool  `json:"running,omitempty"`
+	ElapsedMs int64 `json:"elapsedMs,omitempty"`
+	// ExpectedMs is how long it should take, from the member's last pass of the same kind;
+	// absent when there is no earlier pass to estimate from.
+	ExpectedMs int64 `json:"expectedMs,omitempty"`
+	// First: no exact pass of this member ever landed.
+	First bool `json:"first,omitempty"`
+}
+
+// GraphAnswerTier is what every graph question's answer says about the facts it rests on.
+type GraphAnswerTier struct {
+	// Tier: exact (type-checked facts for the current content of every member with an exact
+	// tier), mixed (some files answer from syntactic facts: changed since the last exact pass, or
+	// a pass failed) or syntactic (no exact facts: none landed yet, or no pack offers them).
+	Tier string `json:"tier,omitempty"`
+	// Passes are the exact passes pending, with their progress.
+	Passes []GraphPass `json:"passes,omitempty"`
+	// AskAgainMs is when asking again should give the type-checked answer (every pending pass
+	// expected to have landed); absent when no pass is pending or one has no estimate.
+	AskAgainMs int64 `json:"askAgainMs,omitempty"`
+}
+
+// GraphUsagesParams: graph/usages (client → jkd).
+type GraphUsagesParams struct {
+	Dir    string `json:"dir"`
+	Query  string `json:"query"`
+	Budget int    `json:"budget,omitempty"`
+	// Env is the asker's environment (jk sends its own): the exact passes this question starts
+	// or needs run in it, as far as each pack asks. Without one, the environment of the
+	// workspace's last question or build that sent one, else jkd's minimal one.
+	Env map[string]string `json:"env,omitempty"`
+	// Fresh false answers from the facts as they are. Absent or true, jkd first compiles the
+	// members whose files changed since their build and that the question touches (no tests
+	// run), waiting a short budget: inside it the answer is exact and says what was built, past
+	// it the answer is the earlier facts' and the compile goes on; a failed compile's errors come
+	// with the answer.
+	Fresh *bool `json:"fresh,omitempty"`
+}
+
+// GraphUsagesResult answers graph/usages.
+type GraphUsagesResult struct {
+	Query   string        `json:"query"`
+	Targets []GraphSymbol `json:"targets,omitempty"`
+	Sites   []GraphSite   `json:"sites,omitempty"`
+	Closest []GraphSymbol `json:"closest,omitempty"`
+	Tally   GraphTally    `json:"tally"`
+	// Verified counts the sites where a use is bound or declared; Unverified those matched by
+	// name only (inferred or ambiguous).
+	Verified   int           `json:"verified"`
+	Unverified int           `json:"unverified"`
+	Coverage   GraphCoverage `json:"coverage"`
+	Complete   bool          `json:"complete"`
+	Text       string        `json:"text"`
+	Note       string        `json:"note,omitempty"`
+	GraphAnswerTier
+}
+
+// GraphFindParams: graph/find (client → jkd).
+type GraphFindParams struct {
+	Dir     string   `json:"dir"`
+	Pattern string   `json:"pattern"`
+	Kinds   []string `json:"kinds,omitempty"`
+	Budget  int      `json:"budget,omitempty"`
+	// Env is the asker's environment (jk sends its own): the exact passes this question starts
+	// or needs run in it, as far as each pack asks. Without one, the environment of the
+	// workspace's last question or build that sent one, else jkd's minimal one.
+	Env map[string]string `json:"env,omitempty"`
+	// Fresh false answers from the facts as they are. Absent or true, jkd first compiles the
+	// members whose files changed since their build and that the question touches (no tests
+	// run), waiting a short budget: inside it the answer is exact and says what was built, past
+	// it the answer is the earlier facts' and the compile goes on; a failed compile's errors come
+	// with the answer.
+	Fresh *bool `json:"fresh,omitempty"`
+}
+
+// GraphFindResult answers graph/find.
+type GraphFindResult struct {
+	Pattern  string        `json:"pattern"`
+	Decls    []GraphSymbol `json:"decls,omitempty"`
+	Anchors  []GraphSymbol `json:"anchors,omitempty"`
+	Coverage GraphCoverage `json:"coverage"`
+	Complete bool          `json:"complete"`
+	Text     string        `json:"text"`
+	Note     string        `json:"note,omitempty"`
+	GraphAnswerTier
+}
+
+// GraphOutlineParams: graph/outline (client → jkd); File is workspace-relative or absolute.
+type GraphOutlineParams struct {
+	Dir    string `json:"dir"`
+	File   string `json:"file"`
+	Budget int    `json:"budget,omitempty"`
+	// Env is the asker's environment (jk sends its own): the exact passes this question starts
+	// or needs run in it, as far as each pack asks. Without one, the environment of the
+	// workspace's last question or build that sent one, else jkd's minimal one.
+	Env map[string]string `json:"env,omitempty"`
+	// Fresh false answers from the facts as they are. Absent or true, jkd first compiles the
+	// members whose files changed since their build and that the question touches (no tests
+	// run), waiting a short budget: inside it the answer is exact and says what was built, past
+	// it the answer is the earlier facts' and the compile goes on; a failed compile's errors come
+	// with the answer.
+	Fresh *bool `json:"fresh,omitempty"`
+}
+
+// GraphOutlineRow is one declaration of a file's outline.
+type GraphOutlineRow struct {
+	Symbol GraphSymbol `json:"symbol"`
+	Depth  int         `json:"depth,omitempty"`
+}
+
+// GraphOutlineResult answers graph/outline.
+type GraphOutlineResult struct {
+	File     string            `json:"file"`
+	Found    bool              `json:"found"`
+	Rows     []GraphOutlineRow `json:"rows,omitempty"`
+	Anchors  []GraphSymbol     `json:"anchors,omitempty"`
+	Coverage GraphCoverage     `json:"coverage"`
+	Complete bool              `json:"complete"`
+	Text     string            `json:"text"`
+	Note     string            `json:"note,omitempty"`
+	GraphAnswerTier
+}
+
+// GraphImpactParams: graph/impact (client → jkd).
+type GraphImpactParams struct {
+	Dir     string   `json:"dir"`
+	Query   []string `json:"query"`
+	MaxHops int      `json:"maxHops,omitempty"`
+	Budget  int      `json:"budget,omitempty"`
+	// Env is the asker's environment (jk sends its own): the exact passes this question starts
+	// or needs run in it, as far as each pack asks. Without one, the environment of the
+	// workspace's last question or build that sent one, else jkd's minimal one.
+	Env map[string]string `json:"env,omitempty"`
+	// Fresh false answers from the facts as they are. Absent or true, jkd first compiles the
+	// members whose files changed since their build and that the question touches (no tests
+	// run), waiting a short budget: inside it the answer is exact and says what was built, past
+	// it the answer is the earlier facts' and the compile goes on; a failed compile's errors come
+	// with the answer.
+	Fresh *bool `json:"fresh,omitempty"`
+}
+
+// GraphDependent is one node a change reaches.
+type GraphDependent struct {
+	Symbol GraphSymbol `json:"symbol"`
+	Hops   int         `json:"hops"`
+	Grade  string      `json:"grade"`
+	Via    string      `json:"via,omitempty"`
+}
+
+// GraphImpactResult answers graph/impact.
+type GraphImpactResult struct {
+	Seeds      []GraphSymbol    `json:"seeds,omitempty"`
+	Dependents []GraphDependent `json:"dependents,omitempty"`
+	Cut        bool             `json:"cut,omitempty"`
+	Tally      GraphTally       `json:"tally"`
+	Coverage   GraphCoverage    `json:"coverage"`
+	Complete   bool             `json:"complete"`
+	Text       string           `json:"text"`
+	Note       string           `json:"note,omitempty"`
+	GraphAnswerTier
+}
+
+// GraphStatusParams: graph/status (client → jkd).
+type GraphStatusParams struct {
+	Dir string `json:"dir"`
+	// Refresh brings the graph up to date first (indexing it when there is none).
+	Refresh bool `json:"refresh,omitempty"`
+	// Env is the asker's environment (jk sends its own): the exact passes this question starts
+	// or needs run in it, as far as each pack asks. Without one, the environment of the
+	// workspace's last question or build that sent one, else jkd's minimal one.
+	Env map[string]string `json:"env,omitempty"`
+}
+
+// GraphMemberStatus is one member's exact tier.
+type GraphMemberStatus struct {
+	Member string   `json:"member"`
+	Packs  []string `json:"packs,omitempty"`
+	// Exact is true when the member's pack supplied exact facts on the last refresh.
+	Exact bool   `json:"exact"`
+	Note  string `json:"note,omitempty"`
+	// Pass is the member's pending exact pass, if any.
+	Pass *GraphPass `json:"pass,omitempty"`
+}
+
+// GraphStatusResult answers graph/status.
+type GraphStatusResult struct {
+	Workspace string `json:"workspace"`
+	// State: none (never indexed), ready.
+	State          string              `json:"state"`
+	Files          int                 `json:"files,omitempty"`
+	ExactFiles     int                 `json:"exactFiles,omitempty"`
+	SyntacticFiles int                 `json:"syntacticFiles,omitempty"`
+	PartialFiles   int                 `json:"partialFiles,omitempty"`
+	Nodes          int                 `json:"nodes,omitempty"`
+	Edges          int                 `json:"edges,omitempty"`
+	Members        []GraphMemberStatus `json:"members,omitempty"`
+	IndexedAt      int64               `json:"indexedAt,omitempty"`
+	RefreshedAt    int64               `json:"refreshedAt,omitempty"`
+	IndexMs        int64               `json:"indexMs,omitempty"`
+	RefreshMs      int64               `json:"refreshMs,omitempty"`
+	SnapshotPath   string              `json:"snapshotPath,omitempty"`
+	Note           string              `json:"note,omitempty"`
+	// Tier is what a question would be answered from now (see GraphAnswerTier); absent before
+	// the first index.
+	Tier string `json:"tier,omitempty"`
+}

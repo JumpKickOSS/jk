@@ -1,0 +1,14 @@
+{"contract":"client","scenario":"cancel","note":"Lifted from WireContract.CANCEL_UNKNOWN_JID and CANCEL_IDLE_DIR (cancel is idempotent: unknown is cancelled false, not an error), then Ctrl-C on a running submit, which is $/cancel of the submit request."}
+{"from":"client","msg":{"jsonrpc":"2.0","id":1,"method":"hello","params":{"version":"9.9.9","purpose":"connect"}}}
+{"from":"jkd","msg":{"jsonrpc":"2.0","id":1,"result":{"version":"9.9.9","pid":4242,"startedAt":1767225600000,"draining":false}},"vary":["/result/pid","/result/startedAt"]}
+{"from":"client","msg":{"jsonrpc":"2.0","id":2,"method":"job/cancel","params":{"job":99}}}
+{"from":"jkd","msg":{"jsonrpc":"2.0","id":2,"result":{"cancelled":false,"note":"unknown or already finished job"}}}
+{"from":"client","msg":{"jsonrpc":"2.0","id":3,"method":"job/cancel","params":{"dir":"/contract/app"}}}
+{"from":"jkd","msg":{"jsonrpc":"2.0","id":3,"result":{"cancelled":false,"note":"no running jobs for dir"}}}
+{"from":"client","msg":{"jsonrpc":"2.0","id":4,"method":"job/submit","params":{"origin":"c4","verb":"test","dir":"/contract/app","build":{}}}}
+{"from":"jkd","msg":{"jsonrpc":"2.0","method":"job/event","params":{"job":8,"seq":1,"type":"job-started","origin":"c4","verb":"test","dir":"/contract/app","buildNumber":28}},"vary":["/params/buildNumber"]}
+{"from":"jkd","msg":{"jsonrpc":"2.0","method":"job/event","params":{"job":8,"seq":2,"type":"step-started","member":".","step":"test","kind":"java:test","ticks":10}}}
+{"from":"client","msg":{"jsonrpc":"2.0","method":"$/cancel","params":{"id":4}},"note":"the user pressed Ctrl-C"}
+{"from":"jkd","msg":{"jsonrpc":"2.0","method":"job/event","params":{"job":8,"seq":3,"type":"step-finished","member":".","step":"test","status":"cancelled","durationMs":420}},"vary":["/params/durationMs"]}
+{"from":"jkd","msg":{"jsonrpc":"2.0","method":"job/event","params":{"job":8,"seq":4,"type":"job-finished","outcome":{"job":8,"status":"cancelled","exitCode":130,"buildNumber":28,"durationMs":431}}},"vary":["/params/outcome/buildNumber","/params/outcome/durationMs"]}
+{"from":"jkd","msg":{"jsonrpc":"2.0","id":4,"error":{"code":-32800,"message":"request cancelled"}}}

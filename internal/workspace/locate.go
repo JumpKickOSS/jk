@@ -1,0 +1,320 @@
+package workspace
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+)
+
+// CeilingEnv is the variable that stops every upward search, as Git's GIT_CEILING_DIRECTORIES:
+// absolute paths separated by the platform's list separator (":", ";" on Windows).
+const CeilingEnv = "JK_CEILING_DIRECTORIES"
+
+// Ceilings parses a JK_CEILING_DIRECTORIES value. Relative and empty entries are ignored; each
+// entry also counts by its real path, so a ceiling spelled through a symbolic link stops a search
+// that climbs through the target's spelling.
+func Ceilings(value string) []string {
+	var out []string
+	for _, e := range filepath.SplitList(value) {
+		e = strings.TrimSpace(e)
+		if e == "" || !filepath.IsAbs(e) {
+			continue
+		}
+		c := filepath.Clean(e)
+		if !slices.Contains(out, c) {
+			out = append(out, c)
+		}
+		if real, err := filepath.EvalSymlinks(c); err == nil && !slices.Contains(out, real) {
+			out = append(out, real)
+		}
+	}
+	return out
+}
+
+// above is the directory an upward search examines after dir: its parent, or "" at the
+// filesystem root or when the parent is a ceiling.
+func above(dir string, ceilings []string) string {
+	parent := filepath.Dir(dir)
+	if parent == dir || slices.Contains(ceilings, parent) {
+		return ""
+	}
+	return parent
+}
+
+// Location is where a directory sits: in a member of a workspace, in a workspace root outside
+// every member, in a group root, or nowhere.
+type Location struct {
+	// Start is the directory searched from, absolute and clean.
+	Start string
+	// Root is the workspace root (or standalone project) that holds Start; "" when none does.
+	Root string
+	// Member is the id of the member that holds Start; "" when Start is in Root but in no
+	// member, or when there is no Root.
+	Member string
+	// Group is the group root that lists Root, or that holds Start when Root is ""; "" when none.
+	Group string
+}
+
+// LocateOptions tune Locate and Open.
+type LocateOptions struct {
+	Load LoadOptions
+	// Ceilings stop the upward search (Ceilings(os.Getenv(CeilingEnv))).
+	Ceilings []string
+}
+
+// Open finds the workspace that holds start and loads it. The Workspace is nil when Start is in
+// no workspace or project (Location.Group may still be set).
+func Open(start string, opts LocateOptions) (*Workspace, Location, error) {
+	loc := Location{}
+	abs, err := filepath.Abs(start)
+	if err != nil {
+		return nil, loc, err
+	}
+	loc.Start = abs
+	claims := opts.Load.Claims
+	if claims == nil {
+		if claims, err = NewClaims(nil); err != nil {
+			return nil, loc, err
+		}
+		opts.Load.Claims = claims
+	}
+	// One climb records the nearest project, the nearest workspace root, the nearest native
+	// workspace root (a directory with no jk.toml whose native workspace file names members,
+	// go.work) and every group root.
+	var project, wsRoot, nativeRoot string
+	var groups []string
+	lister := newDirLister()
+	ask := opts.Load.NativeMembers != nil
+	for dir := abs; dir != ""; dir = above(dir, opts.Ceilings) {
+		names := lister.names(dir)
+		hasManifest := slices.Contains(names, ManifestName)
+		kind := ""
+		if hasManifest {
+			kind = manifestKind(filepath.Join(dir, ManifestName))
+		}
+		switch kind {
+		case "group":
+			groups = append(groups, dir)
+			continue
+		case "workspace":
+			if wsRoot == "" {
+				wsRoot = dir
+			}
+		}
+		if project == "" && wsRoot == "" && nativeRoot == "" && (hasManifest || hasMarker(claims, names)) {
+			project = dir
+		}
+		settingsOnly := func() bool {
+			m, err := os.ReadFile(filepath.Join(dir, ManifestName))
+			if err != nil {
+				return false
+			}
+			man, err := ParseManifest(filepath.Join(dir, ManifestName), m, claims)
+			return err == nil && man.SettingsOnly()
+		}
+		if nativeRoot == "" && wsRoot == "" && nativeWorkspace(claims, names, ask, settingsOnly).File != "" {
+			nativeRoot = dir
+		}
+	}
+	// The root that holds Start in one of its members wins: a jk.toml workspace, else a native
+	// one, else the nearest project standing alone (a project below a root that does not list
+	// it), else the root itself (Start in it, in no member).
+	var ws *Workspace
+	var outside []*Workspace // roots that hold Start in no member, nearest kind first
+	for _, root := range []string{wsRoot, nativeRoot} {
+		if root == "" {
+			continue
+		}
+		w, err := Load(root, opts.Load)
+		if err != nil {
+			return nil, loc, err
+		}
+		if id := w.memberAt(abs); id != "" {
+			ws, loc.Root, loc.Member = w, root, id
+			break
+		}
+		outside = append(outside, w)
+	}
+	switch {
+	case ws != nil:
+	case project != "" && project != nativeRoot:
+		w, err := Load(project, opts.Load)
+		if err != nil {
+			return nil, loc, err
+		}
+		ws, loc.Root, loc.Member = w, project, "."
+	case len(outside) > 0:
+		ws, loc.Root = outside[0], outside[0].Root
+	}
+	// The group: the nearest group root above Root (or above Start) decides; a root it does not
+	// list is standalone.
+	for _, g := range groups {
+		if loc.Root == "" {
+			loc.Group = g
+			break
+		}
+		if !within(loc.Root, g) || g == loc.Root {
+			continue
+		}
+		grp, err := LoadGroup(g, opts.Load)
+		if err != nil {
+			return nil, loc, err
+		}
+		if grp.Lists(loc.Root) {
+			loc.Group = g
+		}
+		break
+	}
+	return ws, loc, nil
+}
+
+// Locate is Open without keeping the workspace.
+func Locate(start string, opts LocateOptions) (Location, error) {
+	_, loc, err := Open(start, opts)
+	return loc, err
+}
+
+// MemberAt is the id of the deepest member whose directory holds dir (absolute), or "".
+func (w *Workspace) MemberAt(dir string) string { return w.memberAt(dir) }
+
+// memberAt is the id of the deepest member whose directory holds dir, or "".
+func (w *Workspace) memberAt(dir string) string {
+	best, bestLen := "", -1
+	for _, m := range w.members {
+		if within(dir, m.Dir) && len(m.Dir) > bestLen {
+			best, bestLen = m.ID, len(m.Dir)
+		}
+	}
+	return best
+}
+
+// within reports whether dir is base or below it.
+func within(dir, base string) bool {
+	rel, err := filepath.Rel(base, dir)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
+}
+
+func hasMarker(c *Claims, names []string) bool {
+	for _, m := range c.matchNative(names) {
+		if m.Role == RoleMarker || m.Role == RoleTruth {
+			return true
+		}
+	}
+	return false
+}
+
+// manifestKind is "group", "workspace" or "project" for a manifest, by its top-level tables
+// alone; a file that does not parse is a "project", and its error surfaces when it loads.
+func manifestKind(file string) string {
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return "project"
+	}
+	doc, err := parseDocument(file, data)
+	if err != nil {
+		return "project"
+	}
+	if _, ok := doc.root["workspaces"]; ok {
+		return "group"
+	}
+	if _, ok := doc.root["workspace"].(map[string]any); ok {
+		return "workspace"
+	}
+	return "project"
+}
+
+// OutputDirName is the output tree's name below a root that has a jk.toml.
+const OutputDirName = "target"
+
+// OutputDir is where a workspace's outputs go: <root>/target when the root has a jk.toml (the
+// project chose jk), else a directory of its own under home (<home>/out/<name>-<hash of the
+// root's path>), so a repository known only by its native files (a go.mod, a go.work) gets
+// nothing written into it. An empty home keeps <root>/target.
+func OutputDir(home, root string) string {
+	if _, err := os.Stat(filepath.Join(root, ManifestName)); err == nil || home == "" {
+		return filepath.Join(root, OutputDirName)
+	}
+	key := outputKey(root)
+	sum := sha256.Sum256([]byte(key))
+	return filepath.Join(home, "out", filepath.Base(key)+"-"+hex.EncodeToString(sum[:6]))
+}
+
+// outputKey is the root as OutputDir hashes it: links resolved, so a root reached through a link
+// (macOS's /var is one) and by its own path share one output tree, and on Windows, whose paths
+// ignore case, folded to lower case.
+func outputKey(root string) string {
+	key := filepath.Clean(root)
+	if r, err := filepath.EvalSymlinks(key); err == nil {
+		key = r
+	}
+	if runtime.GOOS == "windows" {
+		key = strings.ToLower(key)
+	}
+	return key
+}
+
+// OutputRootFile, in an output tree under the home, names the root it belongs to, so the cache's
+// retention can tell a tree whose repository is gone (OrphanOutputDirs).
+const OutputRootFile = ".root"
+
+// NoteOutputDir writes OutputRootFile into root's output tree when that tree is under home (a
+// root with no jk.toml), once.
+func NoteOutputDir(home, root string) error {
+	out := OutputDir(home, root)
+	if home == "" || filepath.Dir(out) != filepath.Join(home, "out") {
+		return nil
+	}
+	f := filepath.Join(out, OutputRootFile)
+	if _, err := os.Stat(f); err == nil {
+		return nil
+	}
+	if err := os.MkdirAll(out, 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(f, []byte(filepath.Clean(root)+"\n"), 0o644)
+}
+
+// OrphanOutputDirs is every output tree under <home>/out whose OutputRootFile names a root that
+// no longer exists, or that has a jk.toml now (its outputs went to <root>/target). A tree without
+// the file is kept: nothing says whose it is.
+func OrphanOutputDirs(home string) []string {
+	ents, err := os.ReadDir(filepath.Join(home, "out"))
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, e := range ents {
+		if !e.IsDir() {
+			continue
+		}
+		dir := filepath.Join(home, "out", e.Name())
+		b, err := os.ReadFile(filepath.Join(dir, OutputRootFile))
+		if err != nil {
+			continue
+		}
+		root := strings.TrimSpace(string(b))
+		if root == "" || !filepath.IsAbs(root) {
+			continue
+		}
+		fi, err := os.Stat(root)
+		gone := err != nil && os.IsNotExist(err)
+		if err == nil && !fi.IsDir() {
+			gone = true
+		}
+		if !gone && err == nil {
+			if _, merr := os.Stat(filepath.Join(root, ManifestName)); merr == nil {
+				gone = true
+			} else if OutputDir(home, root) != dir {
+				gone = true // the root's tree is another one now (moved, or the key changed)
+			}
+		}
+		if gone {
+			out = append(out, dir)
+		}
+	}
+	return out
+}

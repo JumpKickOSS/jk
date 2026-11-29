@@ -1,0 +1,110 @@
+## host closure
+| module | main files | main lines | main bytes | main .java files/lines | test files | test lines | test bytes | fixtures+guard files/lines |
+|---|---|---|---|---|---|---|---|---|
+| server/pack-host | 48 | 18730 | 865649 | 48/18730 | 16 | 1433 | 63712 | 0/0 |
+| shared/host | 85 | 11856 | 511127 | 85/11856 | 73 | 8548 | 373076 | 26/3046 |
+| shared/plugin-sdk | 55 | 5296 | 220176 | 55/5296 | 31 | 2731 | 117652 | 2/424 |
+| shared/jk-api | 123 | 14888 | 611742 | 122/14887 | 39 | 5219 | 232159 | 0/0 |
+| shared/core | 327 | 59881 | 2751388 | 312/59096 | 305 | 47804 | 2099784 | 16/1804 |
+| shared/client-io | 165 | 26012 | 1155774 | 163/25751 | 139 | 21799 | 970970 | 8/928 |
+| shared/dynamic-surface | 7 | 1078 | 49611 | 7/1078 | 5 | 793 | 37120 | 0/0 |
+| shared/guard-api | 64 | 4414 | 174770 | 63/4413 | 32 | 3867 | 170075 | 0/0 |
+| shared/sigstore | 4 | 184 | 7496 | 4/184 | 1 | 95 | 4412 | 1/112 |
+| shared/toolchain-jdk | 140 | 16530 | 712984 | 140/16530 | 95 | 12758 | 575540 | 0/0 |
+| shared/wire | 211 | 16213 | 664789 | 211/16213 | 59 | 6488 | 310258 | 4/342 |
+| shared/ide | 19 | 1789 | 76835 | 19/1789 | 32 | 1373 | 58391 | 0/0 |
+| server/io | 34 | 8372 | 395171 | 34/8372 | 67 | 12138 | 545684 | 2/38 |
+| server/resolver | 51 | 13201 | 614077 | 51/13201 | 109 | 20649 | 966358 | 2/36 |
+| server/toolchain | 106 | 22840 | 1078853 | 104/21594 | 126 | 24748 | 1177322 | 0/0 |
+| server/guard | 120 | 17275 | 776173 | 113/17172 | 78 | 15650 | 717438 | 6/3212 |
+| server/test-orchestrator | 20 | 3055 | 138221 | 20/3055 | 8 | 887 | 37856 | 0/0 |
+| server/engine | 1069 | 219100 | 9820146 | 1019/215809 | 1254 | 207369 | 9378866 | 9/1308 |
+| clients/cli | 475 | 89524 | 3845833 | 463/88235 | 391 | 46193 | 2056537 | 31/2713 |
+| clients/cli-terminal | 35 | 4796 | 171116 | 33/4673 | 22 | 2172 | 88740 | 0/0 |
+| clients/web | 60 | 22140 | 1278643 | 0/0 | 36 | 8261 | 348830 | 0/0 |
+| plugins/test-runner | 26 | 4267 | 185852 | 25/4266 | 37 | 2677 | 110471 | 0/0 |
+| plugins/java-compiler | 30 | 6781 | 303017 | 29/6780 | 30 | 5476 | 255283 | 1/62 |
+| plugins/formatter | 11 | 2246 | 99072 | 10/2245 | 23 | 3208 | 128771 | 0/0 |
+| plugins/publisher | 11 | 2229 | 102930 | 10/2228 | 15 | 2772 | 131692 | 0/0 |
+| plugins/auditor | 9 | 1417 | 55482 | 7/1123 | 10 | 4711 | 409036 | 0/0 |
+TOTAL fixtures: files=94 lines=9346 bytes=399506 java=94/9346
+TOTAL guard: files=14 lines=4679 bytes=243754 java=14/4679
+TOTAL main: files=3305 lines=594114 bytes=26666927 java=3147/564576
+TOTAL module-root: files=285 lines=4182 bytes=128967 java=94/1363
+TOTAL test: files=3033 lines=469819 bytes=21366033 java=2901/450919
+
+## plugins
+| module | main files | main lines | main bytes | main .java files/lines | test files | test lines | test bytes | fixtures+guard files/lines |
+|---|---|---|---|---|---|---|---|---|
+| plugins/protobuf | 6 | 356 | 16037 | 5/355 | 2 | 586 | 28385 | 0/0 |
+| plugins/antlr | 4 | 215 | 9887 | 3/214 | 2 | 242 | 9401 | 0/0 |
+| plugins/avro | 4 | 365 | 16660 | 3/364 | 6 | 294 | 11739 | 0/0 |
+| plugins/openapi | 3 | 169 | 7526 | 2/168 | 1 | 270 | 12605 | 0/0 |
+| plugins/jooq | 4 | 468 | 21867 | 3/467 | 6 | 424 | 18020 | 0/0 |
+| plugins/jaxb | 3 | 90 | 3683 | 2/89 | 5 | 222 | 8978 | 0/0 |
+| plugins/json-schema | 4 | 175 | 6952 | 3/174 | 5 | 169 | 6368 | 0/0 |
+| plugins/asyncapi | 5 | 452 | 21036 | 4/451 | 4 | 261 | 9571 | 0/0 |
+| plugins/generator | 9 | 1005 | 42548 | 8/1004 | 6 | 1022 | 47742 | 0/0 |
+| plugins/localizer | 4 | 204 | 9088 | 3/203 | 1 | 79 | 3342 | 0/0 |
+| plugins/taglib | 4 | 323 | 12983 | 3/322 | 2 | 212 | 8768 | 0/0 |
+| plugins/spring-boot | 60 | 1991 | 81061 | 15/1130 | 5 | 1062 | 55919 | 0/0 |
+| plugins/micronaut | 19 | 527 | 19916 | 6/338 | 4 | 320 | 13886 | 0/0 |
+| plugins/minified | 5 | 673 | 32723 | 4/672 | 3 | 504 | 23505 | 0/0 |
+| plugins/image-builder | 13 | 3696 | 175209 | 12/3695 | 22 | 3642 | 155471 | 0/0 |
+| plugins/kotlin-compiler | 5 | 552 | 24458 | 4/551 | 4 | 532 | 24256 | 0/0 |
+| plugins/groovy-compiler | 4 | 336 | 14567 | 3/335 | 2 | 486 | 21478 | 0/0 |
+TOTAL main: files=156 lines=11597 bytes=516201 java=83/10532
+TOTAL module-root: files=31 lines=1265 bytes=67141 java=0/0
+TOTAL test: files=80 lines=10327 bytes=459434 java=67/10177
+
+## all 43
+| module | main files | main lines | main bytes | main .java files/lines | test files | test lines | test bytes | fixtures+guard files/lines |
+|---|---|---|---|---|---|---|---|---|
+| server/pack-host | 48 | 18730 | 865649 | 48/18730 | 16 | 1433 | 63712 | 0/0 |
+| shared/host | 85 | 11856 | 511127 | 85/11856 | 73 | 8548 | 373076 | 26/3046 |
+| shared/plugin-sdk | 55 | 5296 | 220176 | 55/5296 | 31 | 2731 | 117652 | 2/424 |
+| shared/jk-api | 123 | 14888 | 611742 | 122/14887 | 39 | 5219 | 232159 | 0/0 |
+| shared/core | 327 | 59881 | 2751388 | 312/59096 | 305 | 47804 | 2099784 | 16/1804 |
+| shared/client-io | 165 | 26012 | 1155774 | 163/25751 | 139 | 21799 | 970970 | 8/928 |
+| shared/dynamic-surface | 7 | 1078 | 49611 | 7/1078 | 5 | 793 | 37120 | 0/0 |
+| shared/guard-api | 64 | 4414 | 174770 | 63/4413 | 32 | 3867 | 170075 | 0/0 |
+| shared/sigstore | 4 | 184 | 7496 | 4/184 | 1 | 95 | 4412 | 1/112 |
+| shared/toolchain-jdk | 140 | 16530 | 712984 | 140/16530 | 95 | 12758 | 575540 | 0/0 |
+| shared/wire | 211 | 16213 | 664789 | 211/16213 | 59 | 6488 | 310258 | 4/342 |
+| shared/ide | 19 | 1789 | 76835 | 19/1789 | 32 | 1373 | 58391 | 0/0 |
+| server/io | 34 | 8372 | 395171 | 34/8372 | 67 | 12138 | 545684 | 2/38 |
+| server/resolver | 51 | 13201 | 614077 | 51/13201 | 109 | 20649 | 966358 | 2/36 |
+| server/toolchain | 106 | 22840 | 1078853 | 104/21594 | 126 | 24748 | 1177322 | 0/0 |
+| server/guard | 120 | 17275 | 776173 | 113/17172 | 78 | 15650 | 717438 | 6/3212 |
+| server/test-orchestrator | 20 | 3055 | 138221 | 20/3055 | 8 | 887 | 37856 | 0/0 |
+| server/engine | 1069 | 219100 | 9820146 | 1019/215809 | 1254 | 207369 | 9378866 | 9/1308 |
+| clients/cli | 475 | 89524 | 3845833 | 463/88235 | 391 | 46193 | 2056537 | 31/2713 |
+| clients/cli-terminal | 35 | 4796 | 171116 | 33/4673 | 22 | 2172 | 88740 | 0/0 |
+| clients/web | 60 | 22140 | 1278643 | 0/0 | 36 | 8261 | 348830 | 0/0 |
+| plugins/test-runner | 26 | 4267 | 185852 | 25/4266 | 37 | 2677 | 110471 | 0/0 |
+| plugins/java-compiler | 30 | 6781 | 303017 | 29/6780 | 30 | 5476 | 255283 | 1/62 |
+| plugins/formatter | 11 | 2246 | 99072 | 10/2245 | 23 | 3208 | 128771 | 0/0 |
+| plugins/publisher | 11 | 2229 | 102930 | 10/2228 | 15 | 2772 | 131692 | 0/0 |
+| plugins/auditor | 9 | 1417 | 55482 | 7/1123 | 10 | 4711 | 409036 | 0/0 |
+| plugins/protobuf | 6 | 356 | 16037 | 5/355 | 2 | 586 | 28385 | 0/0 |
+| plugins/antlr | 4 | 215 | 9887 | 3/214 | 2 | 242 | 9401 | 0/0 |
+| plugins/avro | 4 | 365 | 16660 | 3/364 | 6 | 294 | 11739 | 0/0 |
+| plugins/openapi | 3 | 169 | 7526 | 2/168 | 1 | 270 | 12605 | 0/0 |
+| plugins/jooq | 4 | 468 | 21867 | 3/467 | 6 | 424 | 18020 | 0/0 |
+| plugins/jaxb | 3 | 90 | 3683 | 2/89 | 5 | 222 | 8978 | 0/0 |
+| plugins/json-schema | 4 | 175 | 6952 | 3/174 | 5 | 169 | 6368 | 0/0 |
+| plugins/asyncapi | 5 | 452 | 21036 | 4/451 | 4 | 261 | 9571 | 0/0 |
+| plugins/generator | 9 | 1005 | 42548 | 8/1004 | 6 | 1022 | 47742 | 0/0 |
+| plugins/localizer | 4 | 204 | 9088 | 3/203 | 1 | 79 | 3342 | 0/0 |
+| plugins/taglib | 4 | 323 | 12983 | 3/322 | 2 | 212 | 8768 | 0/0 |
+| plugins/spring-boot | 60 | 1991 | 81061 | 15/1130 | 5 | 1062 | 55919 | 0/0 |
+| plugins/micronaut | 19 | 527 | 19916 | 6/338 | 4 | 320 | 13886 | 0/0 |
+| plugins/minified | 5 | 673 | 32723 | 4/672 | 3 | 504 | 23505 | 0/0 |
+| plugins/image-builder | 13 | 3696 | 175209 | 12/3695 | 22 | 3642 | 155471 | 0/0 |
+| plugins/kotlin-compiler | 5 | 552 | 24458 | 4/551 | 4 | 532 | 24256 | 0/0 |
+| plugins/groovy-compiler | 4 | 336 | 14567 | 3/335 | 2 | 486 | 21478 | 0/0 |
+TOTAL fixtures: files=94 lines=9346 bytes=399506 java=94/9346
+TOTAL guard: files=14 lines=4679 bytes=243754 java=14/4679
+TOTAL main: files=3461 lines=605711 bytes=27183128 java=3230/575108
+TOTAL module-root: files=316 lines=5447 bytes=196108 java=94/1363
+TOTAL test: files=3113 lines=480146 bytes=21825467 java=2968/461096

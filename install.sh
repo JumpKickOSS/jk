@@ -1,0 +1,169 @@
+#!/bin/sh
+# jk installer: the Go jk, jkd and the packs, into $JK_HOME (default ~/.jk).
+#
+#   curl -fsSL https://jumpkick.build/install.sh | sh
+#
+# Environment:
+#   JK_HOME          where jk lives (default $HOME/.jk); the binaries go to $JK_HOME/bin
+#   JK_VERSION       a version to install (default: the latest)
+#   JK_RELEASES_URL  the release site (default https://jumpkick.build/releases)
+#   JK_RELEASE_KEYS  trusted ed25519 public keys, base64, comma separated, beside the ones
+#                    built in below
+#   JK_INSTALL_PLATFORM  <os>/<arch> to install another platform's build (darwin/arm64 into a
+#                    folder shared with a Mac, say); default this machine's
+#
+# The release layout is docs/design/release.md's. LATEST and SHA256SUMS are signed (ed25519);
+# both signatures are checked with openssl before anything they name is used, and the archive is
+# checked against SHA256SUMS. Nothing is installed when a check fails.
+#
+# Everything runs from main, called on the last line: a download cut short does nothing.
+
+# The release keys built in: none yet (no release has been signed). Until one is, an install
+# needs JK_RELEASE_KEYS.
+BUILTIN_KEYS=""
+
+main() {
+  set -eu
+  home="${JK_HOME:-$HOME/.jk}"
+  base="${JK_RELEASES_URL:-https://jumpkick.build/releases}"
+  base="${base%/}"
+  keys="$(printf '%s' "${JK_RELEASE_KEYS:-} $BUILTIN_KEYS" | tr ',' ' ')"
+
+  need() { command -v "$1" >/dev/null 2>&1 || die "$1 is needed and not on PATH"; }
+  die() { printf 'jk install: %s\n' "$*" >&2; exit 1; }
+  say() { printf 'jk install: %s\n' "$*" >&2; }
+
+  if command -v curl >/dev/null 2>&1; then
+    fetch() { curl -fsSL --proto '=https,http' -o "$2" "$1"; }
+  elif command -v wget >/dev/null 2>&1; then
+    fetch() { wget -q -O "$2" "$1"; }
+  else
+    die "curl or wget is needed"
+  fi
+  need tar
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256() { sha256sum "$1" | cut -d' ' -f1; }
+  else
+    need shasum
+    sha256() { shasum -a 256 "$1" | cut -d' ' -f1; }
+  fi
+  [ -n "$(printf '%s' "$keys" | tr -d ' ')" ] || die "no release key is trusted: set JK_RELEASE_KEYS"
+
+  if [ -n "${JK_INSTALL_PLATFORM:-}" ]; then
+    os="${JK_INSTALL_PLATFORM%%/*}"
+    arch="${JK_INSTALL_PLATFORM#*/}"
+    case "$os/$arch" in
+      linux/amd64 | linux/arm64 | darwin/amd64 | darwin/arm64) ;;
+      *) die "JK_INSTALL_PLATFORM=$JK_INSTALL_PLATFORM: want linux or darwin / amd64 or arm64 (Windows: install.ps1)" ;;
+    esac
+  else
+    case "$(uname -s)" in
+      Linux) os=linux ;;
+      Darwin) os=darwin ;;
+      *) die "this installer is for Linux and macOS; on Windows use install.ps1" ;;
+    esac
+    case "$(uname -m)" in
+      x86_64 | amd64) arch=amd64 ;;
+      aarch64 | arm64) arch=arm64 ;;
+      *) die "no build for $(uname -m)" ;;
+    esac
+  fi
+
+  tmp="$(mktemp -d "${TMPDIR:-/var/tmp}/jk-install.XXXXXX")"
+  trap 'rm -rf "$tmp"' EXIT INT TERM
+
+  # checks OPENSSL FILE SIGFILE KEY: OPENSSL verifies the base64 signature in SIGFILE over FILE
+  # by the base64 ed25519 public key KEY.
+  checks() {
+    base64 -d <"$3" >"$tmp/sig.bin" 2>/dev/null || return 1
+    # An ed25519 public key in DER: the SubjectPublicKeyInfo prefix, then the 32 raw bytes.
+    printf '\060\052\060\005\006\003\053\145\160\003\041\000' >"$tmp/pub.der"
+    printf '%s' "$4" | base64 -d >>"$tmp/pub.der" 2>/dev/null || return 1
+    "$1" pkeyutl -verify -pubin -keyform DER -inkey "$tmp/pub.der" -rawin \
+      -in "$2" -sigfile "$tmp/sig.bin" >/dev/null 2>&1
+  }
+  # An openssl that verifies ed25519 (OpenSSL 3): the one on PATH, else Homebrew's or MacPorts'.
+  # macOS's own /usr/bin/openssl is LibreSSL, which cannot. Each is tried on RFC 8032's second
+  # test vector (the message "r").
+  printf 'r' >"$tmp/probe"
+  printf '%s' 'kqAJqfDUyrhyDoILX2QlQKKye1QWUD+Ps3YiI+vbadoIWsHkPhWZbkWPNhPQ8R2MOHsurrQwKu6wDSkWErsMAA==' >"$tmp/probe.sig"
+  ossl=""
+  for o in "$(command -v openssl 2>/dev/null || true)" /opt/homebrew/bin/openssl \
+      /opt/homebrew/opt/openssl@3/bin/openssl /usr/local/opt/openssl@3/bin/openssl \
+      /usr/local/bin/openssl /opt/local/bin/openssl; do
+    if [ -n "$o" ] && [ -x "$o" ] && checks "$o" "$tmp/probe" "$tmp/probe.sig" 'PUAXw+hDiVqStwqnTRt+vJyYLM8uxJaMwM1V8Sr0Zgw='; then
+      ossl="$o"
+      break
+    fi
+  done
+  [ -n "$ossl" ] || die "no openssl here verifies ed25519 signatures (macOS's /usr/bin/openssl is LibreSSL, which cannot): install OpenSSL 3 (on macOS: brew install openssl@3) and run this again"
+
+  # verify FILE SIG: the base64 signature SIG over FILE, by any trusted key.
+  verify() {
+    base64 -d <"$2" >/dev/null 2>&1 || die "$2 is not base64"
+    for k in $keys; do
+      if checks "$ossl" "$1" "$2" "$k"; then
+        return 0
+      fi
+    done
+    die "$(basename "$1"): the signature matches no trusted release key"
+  }
+
+  version="${JK_VERSION:-}"
+  if [ -z "$version" ]; then
+    fetch "$base/latest/LATEST" "$tmp/LATEST" || die "cannot read $base/latest/LATEST"
+    fetch "$base/latest/LATEST.sig" "$tmp/LATEST.sig" || die "cannot read LATEST.sig"
+    verify "$tmp/LATEST" "$tmp/LATEST.sig"
+    version="$(sed -n 's/^version \([0-9][0-9A-Za-z.+-]*\)$/\1/p' "$tmp/LATEST")"
+    [ -n "$version" ] || die "LATEST names no version"
+  fi
+  version="${version#v}"
+  name="jk-$version-$os-$arch.tar.gz"
+  say "installing jk $version ($os/$arch) into $home"
+
+  fetch "$base/$version/SHA256SUMS" "$tmp/SHA256SUMS" || die "release $version is not published"
+  fetch "$base/$version/SHA256SUMS.sig" "$tmp/SHA256SUMS.sig" || die "release $version has no signature"
+  verify "$tmp/SHA256SUMS" "$tmp/SHA256SUMS.sig"
+  want="$(awk -v n="$name" '$2 == n { print $1 }' "$tmp/SHA256SUMS")"
+  [ -n "$want" ] || die "release $version has no build for $os/$arch"
+  fetch "$base/$version/$name" "$tmp/$name" || die "cannot download $name"
+  [ "$(sha256 "$tmp/$name")" = "$want" ] || die "$name does not match SHA256SUMS"
+
+  dest="$home/versions/$version"
+  mkdir -p "$home/versions" "$home/bin"
+  rm -rf "$dest.part"
+  mkdir -p "$dest.part"
+  tar -xzf "$tmp/$name" -C "$dest.part"
+  [ -x "$dest.part/bin/jk" ] || die "$name holds no bin/jk"
+  rm -rf "$dest"
+  mv "$dest.part" "$dest"
+
+  # Copies, the running ones renamed aside: a jk in use keeps its file.
+  for f in "$dest"/bin/*; do
+    b="$(basename "$f")"
+    cp "$f" "$home/bin/$b.new"
+    chmod 755 "$home/bin/$b.new"
+    [ -e "$home/bin/$b" ] && mv -f "$home/bin/$b" "$home/bin/$b.old"
+    mv -f "$home/bin/$b.new" "$home/bin/$b"
+  done
+  if [ -d "$dest/packs" ]; then
+    rm -rf "$home/packs.new"
+    cp -R "$dest/packs" "$home/packs.new"
+    rm -rf "$home/packs"
+    mv "$home/packs.new" "$home/packs"
+  fi
+  cur=""
+  [ -f "$home/versions/current" ] && cur="$(cat "$home/versions/current")"
+  if [ -n "$cur" ] && [ "$cur" != "$version" ]; then
+    printf '%s\n' "$cur" >"$home/versions/previous"
+  fi
+  printf '%s\n' "$version" >"$home/versions/current"
+
+  say "installed $("$home/bin/jk" --version 2>/dev/null || echo "jk $version")"
+  case ":${PATH:-}:" in
+    *":$home/bin:"*) ;;
+    *) say "add jk to your PATH: export PATH=\"$home/bin:\$PATH\"" ;;
+  esac
+}
+
+main "$@"

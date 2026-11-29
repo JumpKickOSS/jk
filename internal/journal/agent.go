@@ -1,0 +1,744 @@
+package journal
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+
+	"jumpkick.build/jk/protocol"
+)
+
+// The agent report: what an agent reads after a build (the MCP build tool's verdict, `jk results
+// -A`, the diagnostics tool). Same inputs as the results file — the settled Record and its
+// TestReport — never parsed back out of the markdown. One headline, then one problem per line,
+// capped, with the continuation past the cap. Ported from the Java engine's JkResultsAgent, keeping
+// its wording where it named no language (agents and the agent bench are tuned to it):
+//
+//	OK build tiny · 1.2s
+//	FAIL build tiny · 1 error · 0.8s
+//	E calc/calc.go:3:33 undefined: undefinedThing
+//	  3|	func Add(a, b int) int { return a + undefinedThing }
+//	FAIL test tiny · 1 of 5 failed, 1 skipped · 0.4s
+//	T example.com/tiny/calc.TestBroken
+//	  broken on purpose
+//	  at calc/fail_test.go:5
+//	+3 more: jk results -A | diagnostics(file=calc/x.go)
+//
+// Lines: E an error at a source line or of a step, T a failed test, W a notice the run went
+// without something, FIX an action the diagnostic itself names. A quoted source row is two
+// spaces, the line number, "|", a tab, then the line verbatim: an agent drops everything through
+// the first tab and has an Edit old_string, indentation included.
+
+// Caps of the agent report, as the Java engine had them.
+const (
+	AgentMaxProblems = 5   // problems on the headline report
+	AgentMaxAll      = 200 // problems on the all-problems report
+	agentMaxFrames   = 3   // stack frames under one test failure
+	agentMaxSnippet  = 3   // source rows in a window: the line and one on each side
+	agentMaxQuote    = 400 // a source line longer than this is not quoted
+	agentMaxSource   = 2 << 20
+	agentMaxOne      = 240 // one problem line's message, in characters
+	agentUpToDate    = "up to date"
+)
+
+// agentNext is what the line past the cap points at.
+type agentNext int
+
+const (
+	nextAll      agentNext = iota // the headline report: the all-problems report
+	nextMarkdown                  // the all-problems report: the results file
+	nextFile                      // one file's problems: the same call with a higher limit
+)
+
+type agentOptions struct {
+	next  agentNext
+	full  bool   // always quote the window, not just the line
+	file  string // only problems in files containing this
+	limit int
+}
+
+// AgentVerdict is the headline report of a settled run: "OK …" or "FAIL …" (or "CANCELLED …"),
+// and on a run that did not pass one block per problem, at most AgentMaxProblems, with
+// "+N more: jk results -A | diagnostics" past the cap. tr may be nil.
+func AgentVerdict(rec *Record, tr *TestReport) string {
+	if rec == nil {
+		return ""
+	}
+	v := newAgentView(rec, tr)
+	var sb strings.Builder
+	reason, decided := v.reason()
+	if reason == "" && v.ok() {
+		reason = v.quarantinedReason()
+	}
+	if decided >= 0 {
+		// The error the headline names is not repeated as a problem line.
+		v.loci = append(v.loci[:decided:decided], v.loci[decided+1:]...)
+	}
+	sb.WriteString(v.headline())
+	if reason != "" {
+		sb.WriteString(" — " + v.one(reason))
+	}
+	sb.WriteByte('\n')
+	for _, w := range v.notices(reason) {
+		sb.WriteString("W " + w + "\n")
+	}
+	if !v.ok() {
+		sb.WriteString(v.body(agentOptions{next: nextAll, limit: AgentMaxProblems}))
+	}
+	return sb.String()
+}
+
+// AgentProblems is every problem of a run, up to limit (AgentMaxAll when <= 0), each with up to
+// three source lines: what `jk results -A` and the diagnostics tool print. With file, only that
+// file's problems. "0 diagnostics\n" when there is none.
+func AgentProblems(rec *Record, tr *TestReport, file string, limit int) string {
+	if rec == nil {
+		return "0 diagnostics\n"
+	}
+	opt := agentOptions{next: nextMarkdown, full: true, limit: AgentMaxAll}
+	if file != "" {
+		opt = agentOptions{next: nextFile, full: true, file: file, limit: AgentMaxAll}
+	}
+	if limit > 0 {
+		opt.limit = limit
+	}
+	body := newAgentView(rec, tr).body(opt)
+	if strings.TrimSpace(body) == "" {
+		return "0 diagnostics\n"
+	}
+	return body
+}
+
+// agentView is one record as the agent report reads it.
+type agentView struct {
+	*view
+	loci []locus
+}
+
+// locus is an error diagnostic with its location made workspace-relative.
+type locus struct {
+	d       DiagRecord
+	file    string
+	line    int
+	col     int
+	message string // the first real line
+	test    bool
+}
+
+func newAgentView(rec *Record, tr *TestReport) *agentView {
+	if tr == nil {
+		tr = &TestReport{}
+	}
+	v := &agentView{view: newView(rec, tr)}
+	seen := map[string]bool{}
+	for _, d := range rec.Diagnostics {
+		if !isError(d) || v.collateral(d) {
+			continue
+		}
+		// One problem reported by two steps (the compiler and a vet over the same package) is
+		// one problem to fix.
+		if loc := d.Diagnostic.Location; loc != nil && loc.Line > 0 {
+			k := fmt.Sprintf("%s\x00%d\x00%d\x00%s", loc.File, loc.Line, loc.Col, d.Diagnostic.Message)
+			if seen[k] {
+				continue
+			}
+			seen[k] = true
+		}
+		l := locus{d: d, message: firstRealLine(d.Diagnostic.Message), test: isTestDiag(d)}
+		if loc := d.Diagnostic.Location; loc != nil {
+			l.file = v.rel(loc.File)
+			l.line, l.col = loc.Line, loc.Col
+		}
+		v.loci = append(v.loci, l)
+	}
+	return v
+}
+
+func (v *agentView) ok() bool { return v.succeeded && !v.cancelled && !v.incomplete }
+
+func (v *agentView) headline() string {
+	r := v.r
+	var sb strings.Builder
+	sb.WriteString(v.outcome())
+	sb.WriteString(" " + firstNonBlank(strings.TrimSpace(r.Verb), "build"))
+	if name := v.name(); name != "" {
+		sb.WriteString(" " + name)
+	}
+	if c := v.counts(); c != "" {
+		sb.WriteString(" · " + c)
+	}
+	if r.Noop != "" {
+		sb.WriteString(" · " + agentUpToDate)
+	}
+	if r.DurationMs > 0 {
+		sb.WriteString(" · " + fmtDuration(max(0, r.DurationMs-r.SuspendedMs)))
+	}
+	if r.SuspendedMs > 0 {
+		sb.WriteString(" · suspended " + fmtDuration(r.SuspendedMs))
+	}
+	return sb.String()
+}
+
+// name is the single failed member's name, else the workspace's leaf.
+func (v *agentView) name() string {
+	var failed []MemberRecord
+	for _, m := range v.r.Members {
+		if isFailedStatus(m.Status) && !v.stoppedMember(m) {
+			failed = append(failed, m)
+		}
+	}
+	if len(failed) == 1 && len(v.r.Members) > 1 {
+		if n := firstNonBlank(failed[0].Name, failed[0].Member); n != "" && n != "." {
+			return leaf(n)
+		}
+	}
+	return leaf(v.checkout())
+}
+
+// counts: "N of M failed[, K skipped]", else "N errors", else "M tests" on a test run.
+func (v *agentView) counts() string {
+	total, failed, skipped := 0, 0, 0
+	if t := v.r.Tests; t != nil && t.Total > 0 {
+		total, failed, skipped = t.Total, t.Failed+t.Aborted, t.Skipped
+	}
+	if total == 0 {
+		for _, l := range v.loci {
+			if l.test {
+				failed++
+				total++
+			}
+		}
+	}
+	errors := 0
+	for _, l := range v.loci {
+		if !l.test {
+			errors++
+		}
+	}
+	skips := ""
+	if skipped > 0 {
+		skips = ", " + strconv.Itoa(skipped) + " skipped"
+	}
+	switch {
+	case total > 0 && failed > 0:
+		return fmt.Sprintf("%d of %d failed%s", failed, total, skips)
+	case errors > 0:
+		return plural(errors, "error")
+	case total > 0 && v.r.Verb == "test":
+		return plural(total, "test") + skips
+	}
+	return ""
+}
+
+// reason is the headline's " — why": the run-level error that decided a run with nothing else to
+// show (no failed step, test or located error), or the run's own error; decided is that error's
+// index in loci (-1 when it is not one of them).
+func (v *agentView) reason() (reason string, decided int) {
+	if v.ok() || v.cancelled {
+		return "", -1
+	}
+	for _, m := range v.r.Members {
+		for _, s := range m.Steps {
+			if isFailedStatus(s.Status) {
+				return "", -1
+			}
+		}
+	}
+	for _, l := range v.loci {
+		if l.test || l.line > 0 {
+			return "", -1
+		}
+	}
+	if t := v.r.Tests; t != nil && t.Failed > 0 {
+		return "", -1
+	}
+	for i, l := range v.loci {
+		if l.d.Step == "" && strings.TrimSpace(l.message) != "" {
+			return l.message, i
+		}
+	}
+	if e := v.r.Error; e != nil && e.Message != "" {
+		return firstRealLine(e.Message), -1
+	}
+	if v.r.Warning != "" {
+		return firstLine(v.r.Warning), -1
+	}
+	return "", -1
+}
+
+// notices are the run's notes that say it went without something, on every verdict.
+func (v *agentView) notices(reason string) []string {
+	var out []string
+	for _, d := range v.r.Diagnostics {
+		if d.Diagnostic.Code != "notice" && d.Diagnostic.Code != "inputs-changed" && d.Diagnostic.Code != quarantineAddedCode {
+			continue
+		}
+		line := strings.TrimSpace(firstLine(d.Diagnostic.Message))
+		for _, p := range []string{"jk: warning: ", "jk: notice: "} {
+			line = strings.TrimPrefix(line, p)
+		}
+		if line != "" && line != reason {
+			out = append(out, v.one(line))
+		}
+	}
+	return out
+}
+
+// body is the problem blocks: located errors (folded when the same message repeats in one
+// directory), failed tests, failed steps; capped, with the continuation.
+func (v *agentView) body(opt agentOptions) string {
+	var blocks, files []string
+	v.compileBlocks(opt, &blocks, &files)
+	v.testBlocks(opt, &blocks, &files)
+	v.stepBlocks(opt, &blocks, &files)
+	if len(blocks) == 0 {
+		return ""
+	}
+	var sb strings.Builder
+	shown := min(opt.limit, len(blocks))
+	for _, b := range blocks[:shown] {
+		sb.WriteString(b)
+	}
+	if hidden := len(blocks) - shown; hidden > 0 {
+		file := ""
+		for _, f := range files[shown:] {
+			if f != "" {
+				file = f
+				break
+			}
+		}
+		fmt.Fprintf(&sb, "+%d more: %s\n", hidden, nextLine(opt, file))
+	}
+	return sb.String()
+}
+
+func nextLine(opt agentOptions, file string) string {
+	switch opt.next {
+	case nextMarkdown:
+		return "jk results"
+	case nextFile:
+		return fmt.Sprintf("diagnostics(file=%s, limit=%d)", opt.file, AgentMaxAll)
+	}
+	if file != "" {
+		return "jk results -A | diagnostics(file=" + file + ")"
+	}
+	return "jk results -A | diagnostics"
+}
+
+func (v *agentView) compileBlocks(opt agentOptions, blocks, files *[]string) {
+	var src []locus
+	for _, l := range v.loci {
+		if l.test || l.line <= 0 || l.file == "" || !matchesFile(l.file, opt.file) {
+			continue
+		}
+		src = append(src, l)
+	}
+	used := make([]bool, len(src))
+	for i, head := range src {
+		if used[i] {
+			continue
+		}
+		used[i] = true
+		var more []locus
+		for j := i + 1; j < len(src); j++ {
+			o := src[j]
+			if used[j] || o.message != head.message || filepath.ToSlash(filepath.Dir(o.file)) != filepath.ToSlash(filepath.Dir(head.file)) {
+				continue
+			}
+			used[j] = true
+			more = append(more, o)
+		}
+		var sb strings.Builder
+		fmt.Fprintf(&sb, "E %s:%d", head.file, head.line)
+		if head.col > 0 {
+			fmt.Fprintf(&sb, ":%d", head.col)
+		}
+		if head.message != "" {
+			sb.WriteString(" " + v.one(head.message))
+		}
+		sb.WriteByte('\n')
+		appendRows(&sb, v.rows(head.d.Diagnostic, head.file, head.line, opt.full))
+		if len(more) > 0 {
+			fmt.Fprintf(&sb, "  +%d more at %s\n", len(more), sites(head, more))
+		}
+		*blocks = append(*blocks, sb.String())
+		*files = append(*files, head.file)
+	}
+}
+
+func (v *agentView) testBlocks(opt agentOptions, blocks, files *[]string) {
+	seen := map[string]bool{}
+	for _, l := range v.loci {
+		if !l.test || l.d.Diagnostic.Test == nil {
+			continue
+		}
+		id := joinTest(*l.d.Diagnostic.Test)
+		if id == "" || (!matchesFile(l.file, opt.file) && !matchesFile(id, opt.file)) {
+			continue
+		}
+		seen[l.d.Member+"\x00"+id] = true
+		dg := l.d.Diagnostic
+		*blocks = append(*blocks, v.testBlock(id, l.message, dg.Exception, dg.Stack, l.file, l.line, v.rows(dg, l.file, l.line, opt.full)))
+		*files = append(*files, l.file)
+	}
+	for _, c := range v.tr.Cases {
+		res := c.Result
+		if res.Outcome != protocol.TestFailed && res.Outcome != protocol.TestAborted {
+			continue
+		}
+		id := joinTest(res.Test)
+		if id == "" || seen[c.Member+"\x00"+id] {
+			continue
+		}
+		file, line := "", 0
+		if res.Location != nil {
+			file, line = v.rel(res.Location.File), res.Location.Line
+		}
+		if !matchesFile(file, opt.file) && !matchesFile(id, opt.file) {
+			continue
+		}
+		seen[c.Member+"\x00"+id] = true
+		msg := firstRealLine(res.Message)
+		if msg == "" {
+			msg = firstRealLine(res.Output)
+		}
+		var rows []agentRow
+		if line > 0 {
+			rows = v.rows(protocol.Diagnostic{}, file, line, opt.full)
+		}
+		*blocks = append(*blocks, v.testBlock(id, msg, res.Exception, res.Stack, file, line, rows))
+		*files = append(*files, file)
+	}
+}
+
+func (v *agentView) testBlock(id, message, exception, stack, file string, line int, rows []agentRow) string {
+	var sb strings.Builder
+	sb.WriteString("T " + id + "\n")
+	detail := v.one(message)
+	if detail == "" {
+		detail = strings.TrimSpace(exception)
+	}
+	if detail != "" {
+		sb.WriteString("  " + detail + "\n")
+	}
+	if line > 0 && file != "" {
+		fmt.Fprintf(&sb, "  at %s:%d\n", file, line)
+		appendRows(&sb, rows)
+	} else if stack != "" {
+		frames := 0
+		for _, raw := range strings.Split(stack, "\n") {
+			s := strings.TrimSpace(raw)
+			if frames >= agentMaxFrames || s == "" {
+				continue
+			}
+			if f, ok := frameLocus(s); ok {
+				sb.WriteString("  at " + v.rel(f) + "\n")
+				frames++
+			}
+		}
+	}
+	return sb.String()
+}
+
+// frameLocus finds "path/file.ext:line" in a stack line: the part a person would open.
+func frameLocus(s string) (string, bool) {
+	s = strings.TrimPrefix(s, "at ")
+	for _, f := range strings.FieldsFunc(s, func(r rune) bool { return r == ' ' || r == '\t' || r == '(' || r == ')' }) {
+		i := strings.LastIndexByte(f, ':')
+		if i <= 0 {
+			continue
+		}
+		if _, err := strconv.Atoi(f[i+1:]); err != nil {
+			continue
+		}
+		if j := strings.LastIndexByte(f[:i], '.'); j > 0 && !strings.ContainsAny(f[j:i], "/\\") {
+			return f, true
+		}
+	}
+	return "", false
+}
+
+func (v *agentView) stepBlocks(opt agentOptions, blocks, files *[]string) {
+	if opt.file != "" {
+		return
+	}
+	covered := map[string]bool{}
+	for _, l := range v.loci {
+		if l.d.Step != "" {
+			covered[l.d.Member+"\x00"+l.d.Step] = true
+		}
+	}
+	for _, l := range v.loci {
+		if l.test || l.line > 0 {
+			continue
+		}
+		step := firstNonBlank(l.d.Step, "error")
+		who := step
+		if m := v.memberLabel(l.d.Member); m != "" && l.d.Step != "" && len(v.r.Members) > 1 {
+			who = m + " " + step
+		}
+		var sb strings.Builder
+		sb.WriteString("E " + who + ": " + firstNonBlank(v.one(l.message), "failed") + "\n")
+		if second := secondLine(l.d.Diagnostic.Message, l.message); second != "" {
+			sb.WriteString("  " + v.one(second) + "\n")
+		}
+		*blocks = append(*blocks, sb.String())
+		*files = append(*files, "")
+		covered[l.d.Member+"\x00"+step] = true
+	}
+	for _, m := range v.r.Members {
+		for _, s := range m.Steps {
+			if !isFailedStatus(s.Status) || v.stoppedStep(s) || covered[m.Member+"\x00"+s.Step] || (s.Tests && v.hasFailedCases(m.Member)) {
+				continue
+			}
+			who := s.Step
+			if l := v.memberLabel(m.Member); l != "" && len(v.r.Members) > 1 {
+				who = l + " " + s.Step
+			}
+			*blocks = append(*blocks, "E "+who+": failed\n")
+			*files = append(*files, "")
+		}
+	}
+}
+
+func (v *agentView) hasFailedCases(member string) bool {
+	for _, c := range v.tr.Cases {
+		if c.Member == member && (c.Result.Outcome == protocol.TestFailed || c.Result.Outcome == protocol.TestAborted) {
+			return true
+		}
+	}
+	for _, l := range v.loci {
+		if l.test && l.d.Member == member {
+			return true
+		}
+	}
+	return false
+}
+
+// agentRow is one quoted source row.
+type agentRow struct {
+	n    int
+	text string
+}
+
+func appendRows(sb *strings.Builder, rows []agentRow) {
+	for _, r := range rows {
+		fmt.Fprintf(sb, "  %d|\t%s\n", r.n, r.text)
+	}
+}
+
+// rows is the offending line, or the window around it when full or when the line alone occurs
+// more than once in its file (it would not be a unique Edit target). Rows come from the
+// diagnostic's snippet, else from the file on disk.
+func (v *agentView) rows(d protocol.Diagnostic, file string, line int, full bool) []agentRow {
+	if line <= 0 {
+		return nil
+	}
+	disk := v.readSource(file)
+	src := map[int]string{}
+	if s := d.Snippet; s != nil && len(s.Lines) > 0 {
+		n := s.Start
+		if n <= 0 {
+			n = line
+		}
+		for _, l := range s.Lines {
+			src[n] = strings.TrimSuffix(l, "\r")
+			n++
+		}
+	} else if disk != "" {
+		lines := strings.Split(disk, "\n")
+		for n := max(1, line-1); n < max(1, line-1)+agentMaxSnippet && n <= len(lines); n++ {
+			src[n] = strings.TrimSuffix(lines[n-1], "\r")
+		}
+	}
+	hit, ok := src[line]
+	if ok && len(hit) > agentMaxQuote {
+		return nil
+	}
+	wide := full || (ok && strings.TrimSpace(hit) != "" && disk != "" && strings.Count(disk, hit) > 1)
+	if !wide {
+		if !ok || strings.TrimSpace(hit) == "" {
+			return nil
+		}
+		return []agentRow{{line, hit}}
+	}
+	var out []agentRow
+	from := max(1, line-1)
+	for n := from; n < from+agentMaxSnippet; n++ {
+		text, ok := src[n]
+		if !ok || len(text) > agentMaxQuote {
+			if n < line {
+				out = out[:0]
+				continue
+			}
+			break
+		}
+		out = append(out, agentRow{n, text})
+	}
+	return out
+}
+
+// readSource is the workspace file a problem points at, when it is small enough to quote from.
+func (v *agentView) readSource(file string) string {
+	if file == "" || v.r.Workspace == "" {
+		return ""
+	}
+	p := file
+	if !filepath.IsAbs(p) {
+		p = filepath.Join(v.r.Workspace, filepath.FromSlash(file))
+	}
+	fi, err := os.Stat(p)
+	if err != nil || !fi.Mode().IsRegular() || fi.Size() > agentMaxSource {
+		return ""
+	}
+	b, err := os.ReadFile(p)
+	if err != nil {
+		return ""
+	}
+	return string(b)
+}
+
+// sites is every folded site as "a.go:12,40; other/b.go:7": a file in the head's directory by its
+// leaf, any other by its workspace-relative path.
+func sites(head locus, more []locus) string {
+	type fileLines struct {
+		file  string
+		lines []string
+	}
+	var order []*fileLines
+	idx := map[string]*fileLines{}
+	for _, m := range more[:min(len(more), AgentMaxAll)] {
+		fl := idx[m.file]
+		if fl == nil {
+			fl = &fileLines{file: m.file}
+			idx[m.file] = fl
+			order = append(order, fl)
+		}
+		fl.lines = append(fl.lines, strconv.Itoa(m.line))
+	}
+	dir := filepath.ToSlash(filepath.Dir(head.file))
+	var parts []string
+	for _, fl := range order {
+		name := fl.file
+		if filepath.ToSlash(filepath.Dir(name)) == dir {
+			name = leaf(name)
+		}
+		parts = append(parts, name+":"+strings.Join(fl.lines, ","))
+	}
+	s := strings.Join(parts, "; ")
+	if len(more) > AgentMaxAll {
+		s += "; …"
+	}
+	return s
+}
+
+// rel is a location as the report shows it: workspace-relative, forward slashes; an absolute
+// path outside the workspace by its leaf.
+func (v *agentView) rel(file string) string {
+	if file == "" {
+		return ""
+	}
+	f := strings.ReplaceAll(displayFile(file, v.r.Workspace), "\\", "/")
+	if strings.HasPrefix(f, "/") || (len(f) > 2 && f[1] == ':' && f[2] == '/') {
+		return leaf(f)
+	}
+	return f
+}
+
+// one is s on one line: whitespace runs collapsed, the workspace path taken out, cut at 240
+// characters.
+func (v *agentView) one(s string) string {
+	t := strings.Join(strings.Fields(s), " ")
+	if ws := v.r.Workspace; ws != "" {
+		d := strings.ReplaceAll(ws, "\\", "/")
+		t = strings.ReplaceAll(t, strings.TrimSuffix(d, "/")+"/", "")
+		t = strings.ReplaceAll(t, ws, "")
+	}
+	if r := []rune(t); len(r) > agentMaxOne {
+		t = strings.TrimSpace(string(r[:agentMaxOne])) + "…"
+	}
+	return t
+}
+
+func matchesFile(file, filter string) bool {
+	if filter == "" {
+		return true
+	}
+	return file != "" && strings.Contains(file, strings.ReplaceAll(filter, "\\", "/"))
+}
+
+// firstRealLine is the first non-blank line, or, when it is a banner ending in ":" with more
+// below, the line after it, which names the failure.
+func firstRealLine(message string) string {
+	first := ""
+	for _, raw := range strings.Split(message, "\n") {
+		s := strings.TrimSpace(raw)
+		if s == "" {
+			continue
+		}
+		if first == "" {
+			first = s
+			if !strings.HasSuffix(s, ":") {
+				return s
+			}
+			continue
+		}
+		return s
+	}
+	return first
+}
+
+// secondLine is the line after the cause, when the message has one that says what to do.
+func secondLine(message, cause string) string {
+	passed := false
+	for _, raw := range strings.Split(message, "\n") {
+		s := strings.TrimSpace(raw)
+		if s == "" || strings.HasPrefix(s, "at ") {
+			continue
+		}
+		if !passed {
+			passed = true
+			if s == cause || strings.HasSuffix(s, ":") {
+				continue
+			}
+			return ""
+		}
+		if s == cause {
+			continue
+		}
+		return s
+	}
+	return ""
+}
+
+func firstNonBlank(v ...string) string {
+	for _, s := range v {
+		if strings.TrimSpace(s) != "" {
+			return s
+		}
+	}
+	return ""
+}
+
+// quarantineAddedCode is the warning a run that quarantined a flaky test carries.
+const quarantineAddedCode = "core:test-quarantined"
+
+// quarantinedReason is why a passing run had failed tests in quarantined containers, "" when it
+// had none: the headline says it.
+func (v *agentView) quarantinedReason() string {
+	var names []string
+	for _, d := range v.r.Diagnostics {
+		if d.Diagnostic.Code == quarantinedCode {
+			if _, n, ok := strings.Cut(d.Diagnostic.Message, ": "); ok && !slices.Contains(names, n) {
+				names = append(names, n)
+			}
+		}
+	}
+	if len(names) == 0 {
+		return ""
+	}
+	return "quarantined flaky test failed, not your change: " + strings.Join(names, ", ")
+}

@@ -1,0 +1,538 @@
+package gopack
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"maps"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"jumpkick.build/jk/internal/gopack/golist"
+	"jumpkick.build/jk/protocol"
+)
+
+var record = flag.Bool("record", false, "re-record testdata/planmod-golist.json with the real go command")
+
+// TestRecordGoList re-records the go list output the plan tests replay. Standard-library packages
+// are dropped (the planner keys them through the toolchain) and paths become $MOD.
+func TestRecordGoList(t *testing.T) {
+	if !*record {
+		t.Skip("run with -record to re-record")
+	}
+	mod, _ := filepath.Abs("testdata/planmod")
+	out, err := golist.ExecRunner{}.Run(context.Background(), "go", mod, []string{"GOTOOLCHAIN=local", "GOPROXY=off", "GOFLAGS=-mod=mod"}, golist.ListArgs()...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkgs, err := golist.ParseList(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetIndent("", "\t")
+	for _, p := range pkgs {
+		if p.Standard {
+			continue
+		}
+		if p.IsTestMain() {
+			p.GoFiles, p.CompiledGoFiles = nil, nil // generated, in the build cache
+		}
+		p.Target = "" // the install path, under the recording machine's GOPATH
+		var deps []string
+		for _, d := range p.Deps {
+			if strings.Contains(strings.SplitN(d, "/", 2)[0], ".") {
+				deps = append(deps, d)
+			}
+		}
+		p.Deps = deps
+		if err := enc.Encode(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := strings.ReplaceAll(buf.String(), mod, "$MOD")
+	if err := os.WriteFile("testdata/planmod-golist.json", []byte(s), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// replayRunner answers go list with the recorded output, rooted at the fixture's real path.
+type replayRunner struct {
+	data  []byte
+	calls [][]string
+	env   map[string]string // go env -json's answer: defaultGoEnv with these set
+	envs  [][]string        // the environment of each call
+}
+
+// defaultGoEnv is a go env -json answer: cgo off, nothing set, a GOGCCFLAGS naming a temporary
+// directory (it changes on every real call).
+var defaultGoEnv = map[string]string{"CGO_ENABLED": "0", "GOFLAGS": "", "GOOS": "linux", "GOARCH": "amd64",
+	"GOAMD64": "v1", "GOEXPERIMENT": "", "CC": "gcc", "GOENV": "off", "GOVERSION": "go1.27.3"}
+
+var gccFlagsCall atomic.Int32
+
+func (r *replayRunner) goenv() string {
+	m := maps.Clone(defaultGoEnv)
+	maps.Copy(m, r.env)
+	m["GOGCCFLAGS"] = fmt.Sprintf("-ffile-prefix-map=/tmp/go-build%d=/tmp/go-build", gccFlagsCall.Add(1))
+	b, _ := json.Marshal(m)
+	return string(b)
+}
+
+func (r *replayRunner) Run(ctx context.Context, goBin, dir string, env []string, args ...string) ([]byte, error) {
+	r.calls = append(r.calls, args)
+	r.envs = append(r.envs, env)
+	if len(args) > 0 && args[0] == "env" {
+		return []byte(r.goenv()), nil
+	}
+	if len(args) == 0 || args[0] != "list" {
+		return nil, fmt.Errorf("unexpected go %v", args)
+	}
+	return r.data, nil
+}
+
+func newReplay(t *testing.T) (*replayRunner, string) {
+	t.Helper()
+	mod, _ := filepath.Abs("testdata/planmod")
+	data, err := os.ReadFile("testdata/planmod-golist.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	enc, _ := json.Marshal(mod)
+	data = bytes.ReplaceAll(data, []byte("$MOD"), enc[1:len(enc)-1])
+	return &replayRunner{data: data}, mod
+}
+
+func fakeInstalls() []protocol.Install {
+	return []protocol.Install{{Home: "/sdk/go1.27.3", Toolchain: Token("1.27.3", linuxAmd64), Version: "1.27.3"}}
+}
+
+func planFixture(t *testing.T, verb string, req *protocol.BuildRequest, tables string) (protocol.PlanResult, *replayRunner) {
+	t.Helper()
+	return planFixtureEnv(t, verb, req, tables, nil, nil)
+}
+
+// planFixtureEnv plans with a job environment and a go env -json answer (over defaultGoEnv).
+func planFixtureEnv(t *testing.T, verb string, req *protocol.BuildRequest, tables string, jobEnv, goenv map[string]string) (protocol.PlanResult, *replayRunner) {
+	t.Helper()
+	r, mod := newReplay(t)
+	r.env = goenv
+	p := New(Options{Runner: r, CacheProg: "${pack}/jk-gocacheprog -dir /c", Installs: fakeInstalls})
+	ctx := context.Background()
+	if _, err := p.describe(ctx, protocol.DescribeParams{JkdVersion: "1", WorkspaceRoot: filepath.Dir(mod), Platform: linuxAmd64}); err != nil {
+		t.Fatal(err)
+	}
+	mr := protocol.MemberReadParams{Member: "planmod", Dir: mod}
+	if tables != "" {
+		mr.Tables = json.RawMessage(tables)
+	}
+	if _, err := p.memberRead(ctx, mr); err != nil {
+		t.Fatal(err)
+	}
+	res, err := p.plan(ctx, protocol.PlanParams{Verb: verb, Members: []protocol.PlanInput{{Member: "planmod", Dir: mod}}, Request: req, Platform: linuxAmd64, Env: jobEnv,
+		Toolchains: []protocol.BoundToolchain{{Member: "planmod", Toolchain: Token("1.27.3", linuxAmd64), Home: "/sdk/go1.27.3"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res, r
+}
+
+func actionByID(res protocol.PlanResult, id string) *protocol.Action {
+	for i := range res.Actions {
+		if res.Actions[i].ID == id {
+			return &res.Actions[i]
+		}
+	}
+	return nil
+}
+
+func ids(res protocol.PlanResult) []string {
+	var out []string
+	for _, a := range res.Actions {
+		out = append(out, a.ID)
+	}
+	return out
+}
+
+func inputPaths(a *protocol.Action, role string) []string {
+	var out []string
+	for _, in := range a.Inputs {
+		if in.Role == role {
+			out = append(out, in.Path+in.Glob+in.Env)
+		}
+	}
+	return out
+}
+
+func TestPlanVerbs(t *testing.T) {
+	tests := []struct {
+		verb string
+		req  *protocol.BuildRequest
+		want []string
+	}{
+		{"build", nil, []string{"planmod:go:build", "planmod:go:vet", "planmod:go:link:cmd/app", "planmod:go:test:lib"}},
+		{"build", &protocol.BuildRequest{SkipTests: true}, []string{"planmod:go:build", "planmod:go:vet", "planmod:go:link:cmd/app"}},
+		{"build", &protocol.BuildRequest{SkipKinds: []string{"go:vet", "go:link"}}, []string{"planmod:go:build", "planmod:go:test:lib"}},
+		{"test", nil, []string{"planmod:go:build", "planmod:go:test:lib"}},
+		{"check", nil, []string{"planmod:go:vet"}},
+		{"compile", nil, []string{"planmod:go:build"}},
+		{"publish", nil, nil},
+	}
+	for _, tt := range tests {
+		t.Run(fmt.Sprintf("%s %+v", tt.verb, tt.req), func(t *testing.T) {
+			res, _ := planFixture(t, tt.verb, tt.req, "")
+			if got := ids(res); !slices.Equal(got, tt.want) {
+				t.Errorf("actions %v, want %v", got, tt.want)
+			}
+			for _, d := range res.Diagnostics {
+				t.Errorf("diagnostic %+v", d)
+			}
+		})
+	}
+}
+
+func TestPlanActions(t *testing.T) {
+	res, r := planFixture(t, "build", nil, `{"go":{"targets":["linux/arm64","windows/amd64"],"tags":["netgo"]}}`)
+	if len(r.calls) != 2 || !slices.Equal(r.calls[0], []string{"env", "-json"}) || !slices.Equal(r.calls[1], golist.ListArgs()) {
+		t.Errorf("go calls %v", r.calls)
+	}
+	tok := Token("1.27.3", linuxAmd64)
+
+	build := actionByID(res, "planmod:go:build")
+	if build == nil {
+		t.Fatalf("no build in %v", ids(res))
+	}
+	if got := inputPaths(build, "source"); !slices.Equal(got, []string{"cmd/app/main.go", "internal/strs/strs.go", "lib/lib.go"}) {
+		t.Errorf("build sources %v", got)
+	}
+	if got := inputPaths(build, "embed"); !slices.Equal(got, []string{"lib/greeting.txt"}) {
+		t.Errorf("build embeds %v", got)
+	}
+	if got := inputPaths(build, "module"); !slices.Equal(got, []string{"go.mod"}) {
+		t.Errorf("module inputs %v", got)
+	}
+	if got := inputPaths(build, "env"); !slices.Equal(got, []string{"GOAMD64"}) {
+		t.Errorf("env inputs %v", got)
+	}
+	wantArgv := []string{"${toolchain}/bin/go", "build", "-json", "-tags=netgo", "./..."}
+	if !slices.Equal(build.Run.Exec.Argv, wantArgv) || build.Run.Exec.Stdout != "log" || build.Run.Exec.Stderr != "log" {
+		t.Errorf("build exec %+v", build.Run.Exec)
+	}
+	if len(build.Reports) != 1 || build.Reports[0] != (protocol.Report{Output: "log", Format: FormatBuildJSON}) {
+		t.Errorf("build reports %+v", build.Reports)
+	}
+	if e := build.Run.Exec.Env; e["GOTOOLCHAIN"] != "local" || e["GOCACHEPROG"] != "${pack}/jk-gocacheprog -dir /c" {
+		t.Errorf("build env %v", e)
+	}
+	if build.Toolchain != tok || build.Target != nil || build.Key.Version != KeyVersion || len(build.Key.Material) != 2 || build.Key.Material[0].Name != "tags" || build.Key.Material[1].Name != "goenv" {
+		t.Errorf("build %+v", build)
+	}
+
+	// Links: one per target; the host's id has no platform suffix.
+	for _, tt := range []struct {
+		id, out string
+		target  protocol.Platform
+		cgo     string
+	}{
+		{"planmod:go:link:cmd/app", "go/bin/linux-amd64/app", linuxAmd64, "0"}, // go env's effective value
+		{"planmod:go:link:cmd/app:linux-arm64", "go/bin/linux-arm64/app", protocol.Platform{OS: "linux", Arch: "arm64"}, "0"},
+		{"planmod:go:link:cmd/app:windows-amd64", "go/bin/windows-amd64/app.exe", protocol.Platform{OS: "windows", Arch: "amd64"}, "0"},
+	} {
+		a := actionByID(res, tt.id)
+		if a == nil {
+			t.Errorf("no %s in %v", tt.id, ids(res))
+			continue
+		}
+		if a.Target == nil || *a.Target != tt.target || a.Outputs[0].Path != tt.out || a.Outputs[0].Name != "bin" {
+			t.Errorf("%s: target %+v outputs %+v", tt.id, a.Target, a.Outputs)
+		}
+		if e := a.Run.Exec.Env; e["GOOS"] != tt.target.OS || e["GOARCH"] != tt.target.Arch || e["CGO_ENABLED"] != tt.cgo {
+			t.Errorf("%s env %v", tt.id, e)
+		}
+		if !slices.Contains(a.Run.Exec.Argv, "${output:bin}") || a.Run.Exec.Argv[len(a.Run.Exec.Argv)-1] != "./cmd/app" {
+			t.Errorf("%s argv %q", tt.id, a.Run.Exec.Argv)
+		}
+		if !slices.Equal(a.Deps, []string{"planmod:go:build"}) {
+			t.Errorf("%s deps %v", tt.id, a.Deps)
+		}
+		// The app's closure: its own file, lib, and lib's internal dependency.
+		if got := inputPaths(a, "source"); !slices.Equal(got, []string{"cmd/app/main.go", "internal/strs/strs.go", "lib/lib.go"}) {
+			t.Errorf("%s sources %v", tt.id, got)
+		}
+	}
+	if a := actionByID(res, "planmod:go:link:cmd/app:linux-arm64"); !slices.Contains(inputPaths(a, "env"), "GOARM64") {
+		t.Errorf("arm64 link keys on %v", inputPaths(a, "env"))
+	}
+
+	test := actionByID(res, "planmod:go:test:lib")
+	if test == nil {
+		t.Fatal("no test action")
+	}
+	if got := inputPaths(test, "test-source"); !slices.Equal(got, []string{"lib/lib_test.go", "lib/x_test.go"}) {
+		t.Errorf("test sources %v", got)
+	}
+	if got := inputPaths(test, "source"); !slices.Equal(got, []string{"internal/strs/strs.go", "lib/lib.go"}) {
+		t.Errorf("test closure %v", got)
+	}
+	if got := inputPaths(test, "test-data"); !slices.Equal(got, []string{"lib/testdata/**"}) {
+		t.Errorf("test data %v", got)
+	}
+	if test.Cacheable == nil || *test.Cacheable || test.Tests == nil || test.Tests.Results != "native" || len(test.Reports) != 1 || test.Reports[0] != (protocol.Report{Output: "report", Format: FormatTestJSON}) {
+		t.Errorf("test reporting %+v cacheable %v", test.Tests, test.Cacheable)
+	}
+	if argv := test.Run.Exec.Argv; argv[len(argv)-1] != "./lib" || !slices.Contains(argv, "-json") {
+		t.Errorf("test argv %q", argv)
+	}
+	vet := actionByID(res, "planmod:go:vet")
+	if got := inputPaths(vet, "test-source"); len(got) != 2 {
+		t.Errorf("vet test sources %v", got)
+	}
+	// Links and tests key the exact toolchain (a patch release relinks); the build's log and vet's
+	// findings may come from any install of the level (review C6).
+	for _, a := range res.Actions {
+		wantSoft := a.Kind == "go:build" || a.Kind == "go:vet"
+		if a.ToolchainSoft != wantSoft {
+			t.Errorf("%s: toolchainSoft %v, want %v", a.ID, a.ToolchainSoft, wantSoft)
+		}
+	}
+}
+
+func TestPlanTestSelection(t *testing.T) {
+	req := &protocol.BuildRequest{Tests: &protocol.TestSelection{Cases: []string{"TestSub/a"}}, Packs: protocol.PackSections{"go": json.RawMessage(`{"race":true,"short":true}`)}}
+	res, _ := planFixture(t, "test", req, "")
+	a := actionByID(res, "planmod:go:test:lib")
+	if a == nil {
+		t.Fatal(ids(res))
+	}
+	argv := strings.Join(a.Run.Exec.Argv, " ")
+	if !strings.Contains(argv, "-race -short -run ^TestSub$/^a$ ./lib") {
+		t.Errorf("argv %s", argv)
+	}
+	var names []string
+	for _, k := range a.Key.Material {
+		names = append(names, k.Name)
+	}
+	if !slices.Equal(names, []string{"goenv", "race", "short", "run"}) {
+		t.Errorf("key material %v", names)
+	}
+	// A container selector that names another package plans no test for lib, and a narrowed test
+	// run plans no module-wide build either (go test compiles what the selected packages need).
+	res, _ = planFixture(t, "test", &protocol.BuildRequest{Tests: &protocol.TestSelection{Containers: []string{"example.com/other"}}}, "")
+	if got := ids(res); len(got) != 0 {
+		t.Errorf("actions %v", got)
+	}
+	// A directory selector picks lib by its member-relative directory.
+	res, _ = planFixture(t, "test", &protocol.BuildRequest{Tests: &protocol.TestSelection{Containers: []string{"./lib/..."}}}, "")
+	if got := ids(res); !slices.Equal(got, []string{"planmod:go:test:lib"}) {
+		t.Errorf("actions %v", got)
+	}
+}
+
+func TestRunPattern(t *testing.T) {
+	tests := map[string]string{
+		"TestA":           "^TestA$",
+		"TestA/sub":       "^TestA$/^sub$",
+		"TestA,TestB":     "^(TestA|TestB)$",
+		"TestA/x,TestB/y": "^(TestA|TestB)$",
+		"Test.Dots(1)":    `^Test\.Dots\(1\)$`,
+	}
+	for in, want := range tests {
+		if got := runPattern(strings.Split(in, ",")); got != want {
+			t.Errorf("%s: %s, want %s", in, got, want)
+		}
+	}
+}
+
+func TestPlanUnboundToolchainAndReports(t *testing.T) {
+	r, mod := newReplay(t)
+	p := New(Options{Runner: r, Installs: fakeInstalls})
+	res, err := p.plan(context.Background(), protocol.PlanParams{Verb: "build", Members: []protocol.PlanInput{{Member: "planmod", Dir: mod}}, Platform: linuxAmd64})
+	if err != nil {
+		t.Fatal(err)
+	}
+	test := actionByID(res, "planmod:go:test:lib")
+	if test == nil || test.Tests == nil || test.Tests.Results != "native" || len(test.Reports) != 1 || test.Reports[0].Format != FormatTestJSON ||
+		test.Run.Exec.Argv[0] != "${toolchain}/bin/go" || test.Run.Exec.Stdout != "report" {
+		t.Errorf("test action %+v", test)
+	}
+	if _, ok := test.Run.Exec.Env["GOCACHEPROG"]; ok {
+		t.Errorf("GOCACHEPROG set without a CacheProg: %v", test.Run.Exec.Env)
+	}
+	if test.Toolchain != Token("1.27.3", linuxAmd64) {
+		t.Errorf("unbound member planned with %s", test.Toolchain)
+	}
+}
+
+func TestPlanNoToolchain(t *testing.T) {
+	r, mod := newReplay(t)
+	p := New(Options{Runner: r, Installs: func() []protocol.Install { return nil }})
+	res, err := p.plan(context.Background(), protocol.PlanParams{Verb: "build", Members: []protocol.PlanInput{{Member: "planmod", Dir: mod}}, Platform: linuxAmd64})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Actions) != 0 || len(res.Diagnostics) != 1 || res.Diagnostics[0].Code != "go:toolchain" {
+		t.Errorf("%+v", res)
+	}
+}
+
+// A real go list over a module made in a temporary directory: the plan the pack makes from the
+// real go command matches the one from the recording.
+func TestPlanRealGoList(t *testing.T) {
+	goBin, err := exec.LookPath("go")
+	if err != nil {
+		t.Skip("no go binary")
+	}
+	dir := t.TempDir()
+	copyTree(t, "testdata/planmod", filepath.Join(dir, "real", "m"))
+	// The member is reached through a symbolic link, as every path under macOS's /var/tmp and
+	// /tmp is (/private/var/tmp): go list must report the directories under the name it was given.
+	mod := filepath.Join(dir, "m")
+	if err := os.Symlink(filepath.Join(dir, "real", "m"), mod); err != nil {
+		mod = filepath.Join(dir, "real", "m")
+	}
+	t.Setenv("GOFLAGS", "-mod=mod")
+	t.Setenv("GOPROXY", "off")
+	t.Setenv("GOWORK", "off")
+	t.Setenv("GOCACHE", filepath.Join(dir, "gocache"))
+	home := filepath.Dir(filepath.Dir(goBin))
+	if r, err := filepath.EvalSymlinks(goBin); err == nil {
+		home = filepath.Dir(filepath.Dir(r))
+	}
+	inst, ok := InspectHome(home)
+	if !ok {
+		t.Skipf("cannot identify %s", home)
+	}
+	p := New(Options{Installs: func() []protocol.Install { return []protocol.Install{inst} }})
+	res, err := p.plan(context.Background(), protocol.PlanParams{Verb: "build", Members: []protocol.PlanInput{{Member: "m", Dir: mod}},
+		Platform: protocol.Platform{OS: inst.Platform.OS, Arch: inst.Platform.Arch}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"m:go:build", "m:go:vet", "m:go:link:cmd/app", "m:go:test:lib"}
+	if got := ids(res); !slices.Equal(got, want) {
+		t.Fatalf("actions %v, want %v (diagnostics %+v)", got, want, res.Diagnostics)
+	}
+	if got := inputPaths(actionByID(res, "m:go:test:lib"), "source"); !slices.Equal(got, []string{"internal/strs/strs.go", "lib/lib.go"}) {
+		t.Errorf("test closure %v", got)
+	}
+}
+
+func copyTree(t *testing.T, src, dst string) {
+	t.Helper()
+	err := filepath.Walk(src, func(p string, fi os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(src, p)
+		target := filepath.Join(dst, rel)
+		if fi.IsDir() {
+			return os.MkdirAll(target, 0o755)
+		}
+		data, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(target, data, 0o644)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMatchesDir(t *testing.T) {
+	tests := []struct {
+		rel  string
+		sels []string
+		want bool
+	}{
+		{"internal/cas", []string{"./internal/cas"}, true},
+		{"internal/cas", []string{"./internal/cas/..."}, true},
+		{"internal/cas/sub", []string{"./internal/cas/..."}, true},
+		{"internal/castle", []string{"./internal/cas/..."}, false},
+		{"internal/cas", []string{"internal/cas"}, false},
+		{"lib", []string{"./internal/..."}, false},
+	}
+	for _, tt := range tests {
+		if got := matchesDir(tt.rel, tt.sels); got != tt.want {
+			t.Errorf("matchesDir(%q, %q) = %v, want %v", tt.rel, tt.sels, got, tt.want)
+		}
+	}
+}
+
+// The key holds the effective go environment, which go env -json resolves in the job's environment:
+// a go env -w setting or a compiler found on PATH changes it as an exported variable does, the
+// values reach the go process explicitly, and GOGCCFLAGS (a fresh temporary directory on every
+// call) does not move it. go list runs in the job's environment (review C7, C3).
+func TestPlanKeysTheEffectiveGoEnv(t *testing.T) {
+	keyOf := func(res protocol.PlanResult, id string) (string, map[string]string) {
+		t.Helper()
+		a := actionByID(res, id)
+		if a == nil {
+			t.Fatalf("no %s in %v", id, ids(res))
+		}
+		for _, k := range a.Key.Material {
+			if k.Name == "goenv" {
+				return k.Digest, a.Run.Exec.Env
+			}
+		}
+		t.Fatalf("%s keys no go env: %+v", id, a.Key.Material)
+		return "", nil
+	}
+	const link = "planmod:go:link:cmd/app"
+	base, _ := planFixtureEnv(t, "build", nil, "", nil, nil)
+	again, _ := planFixtureEnv(t, "build", nil, "", nil, nil)
+	cgo, _ := planFixtureEnv(t, "build", nil, "", nil, map[string]string{"CGO_ENABLED": "1", "CC": "/nonexistent/cc"})
+	k0, _ := keyOf(base, link)
+	k1, _ := keyOf(again, link)
+	k2, env := keyOf(cgo, link)
+	if k0 != k1 {
+		t.Errorf("GOGCCFLAGS moved the key: %s, %s", k0, k1)
+	}
+	if k0 == k2 {
+		t.Errorf("cgo on (a go env -w setting or a C compiler on PATH) kept the link key %s", k0)
+	}
+	if env["CGO_ENABLED"] != "1" || env["CC"] != "/nonexistent/cc" {
+		t.Errorf("the link is not handed the effective values: %v", env)
+	}
+	if _, ok := env["GOGCCFLAGS"]; ok {
+		t.Errorf("GOGCCFLAGS handed to the process: %v", env)
+	}
+	if a := actionByID(cgo, link); !slices.Contains(inputPaths(a, "env"), "CPATH") {
+		t.Errorf("with cgo on, the C compiler's environment is not keyed: %v", inputPaths(a, "env"))
+	}
+
+	_, r := planFixtureEnv(t, "build", nil, "", map[string]string{"GOFLAGS": "-tags=foo", "PATH": "/usr/bin"}, nil)
+	for i, args := range r.calls {
+		if !slices.Contains(r.envs[i], "GOFLAGS=-tags=foo") {
+			t.Errorf("go %v ran without the job's GOFLAGS: %v", args, r.envs[i])
+		}
+	}
+}
+
+// Files of a local replace outside the member are digested once while their stamps hold, and
+// again when one moves (review P2).
+func TestTreeDigestRemembersByStamp(t *testing.T) {
+	dir := t.TempDir()
+	f := filepath.Join(dir, "r.go")
+	if err := os.WriteFile(f, []byte("package r // 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a := treeDigest(dir, []string{f})
+	if err := os.WriteFile(f, []byte("package r // 2\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if b := treeDigest(dir, []string{f}); a == b {
+		t.Fatal("an edit kept the digest")
+	}
+	if c, d := treeDigest(dir, []string{f}), treeDigest(dir, []string{f}); c != d {
+		t.Fatal("an unchanged tree changed digest")
+	}
+}

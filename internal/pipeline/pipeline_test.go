@@ -1,0 +1,196 @@
+package pipeline
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+	"time"
+
+	"jumpkick.build/jk/internal/gopack"
+	"jumpkick.build/jk/internal/sched"
+	"jumpkick.build/jk/internal/workspace"
+	"jumpkick.build/jk/protocol"
+)
+
+func TestVersionOf(t *testing.T) {
+	for in, want := range map[string]string{
+		"1.27.3-linux-amd64": "1.27.3",
+		"temurin-25.0.4":     "25.0.4",
+		"nightly":            "nightly",
+	} {
+		if got := versionOf(in); got != want {
+			t.Errorf("versionOf(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestPriceModelMedian(t *testing.T) {
+	pm := priceModel{walls: map[string][]int64{".\x00go:build": {300, 100, 200}}}
+	n := &sched.Node{ID: ".:go:build"}
+	if d, ok := pm.Price(n); ok {
+		t.Errorf("a node without a planned action priced %v", d)
+	}
+	pm.walls[".:go:build"] = pm.walls[".\x00go:build"]
+	if d, ok := pm.Price(n); !ok || d != 200*time.Millisecond {
+		t.Errorf("price %v %v, want the median 200ms", d, ok)
+	}
+}
+
+// writeFiles lays files out under root.
+func writeFiles(t *testing.T, root string, files map[string]string) {
+	t.Helper()
+	for rel, body := range files {
+		p := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestSelectMembers(t *testing.T) {
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{
+		"jk.toml":           "name = \"ws\"\n[workspace]\nmembers = [\"lib\", \"app\", \"tools\"]\n[uses]\n",
+		"lib/go.mod":        "module example.com/lib\n\ngo 1.25\n",
+		"lib/inner/x.go":    "package inner\n",
+		"app/go.mod":        "module example.com/app\n\ngo 1.25\n",
+		"app/jk.toml":       "[uses]\nlib = \"library\"\n",
+		"tools/go.mod":      "module example.com/tools\n\ngo 1.25\n",
+		"tools/cmd/t/t.go":  "package main\n",
+		"lib/inner/deep/.k": "",
+	})
+	claims, err := workspace.ClaimsFromDescriptors(nil, gopack.New(gopack.Options{}).Descriptor())
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, err := workspace.Load(root, workspace.LoadOptions{Claims: claims})
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := func(rel string) workspace.Location {
+		d := filepath.Join(root, filepath.FromSlash(rel))
+		return workspace.Location{Start: d, Root: root, Member: w.MemberAt(d)}
+	}
+	tests := []struct {
+		name     string
+		loc      workspace.Location
+		specs    []string
+		want     []string
+		restrict []string
+		err      bool
+	}{
+		{"root: every member", at("."), nil, []string{"lib", "app", "tools"}, nil, false},
+		{"in a member: it and what it uses", at("app"), nil, []string{"lib", "app"}, nil, false},
+		{"selector", at("."), []string{"tools"}, []string{"tools"}, nil, false},
+		{"selector adds dependencies", at("."), []string{"app"}, []string{"lib", "app"}, nil, false},
+		{"a directory in a member", at("."), []string{"lib/inner"}, []string{"lib"}, []string{"./inner/..."}, false},
+		{"a directory relative to the start", at("tools"), []string{"cmd/t"}, []string{"tools"}, []string{"./cmd/t/..."}, false},
+		{"nothing matches", at("."), []string{"nope"}, nil, nil, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, restrict, err := selectMembers(w, tt.loc, tt.specs)
+			if (err != nil) != tt.err {
+				t.Fatalf("err %v", err)
+			}
+			if tt.err {
+				return
+			}
+			slices.Sort(got)
+			want := slices.Sorted(slices.Values(tt.want))
+			if !slices.Equal(got, want) || !slices.Equal(restrict, tt.restrict) {
+				t.Errorf("got %v %v, want %v %v", got, restrict, want, tt.restrict)
+			}
+		})
+	}
+}
+
+func TestOutcomeExitCodes(t *testing.T) {
+	steps := map[string]stepRef{"a:test": {test: true}, "a:build": {}}
+	tests := []struct {
+		name      string
+		res       sched.Result
+		testFails map[string]int
+		ran, hits int
+		cancelled bool
+		want      protocol.JobOutcome
+	}{
+		{"succeeded", sched.Result{Success: true}, nil, 1, 1, false, protocol.JobOutcome{Status: protocol.JobSucceeded}},
+		{"all cached", sched.Result{Success: true}, nil, 0, 2, false, protocol.JobOutcome{Status: protocol.JobSucceeded, Noop: "up to date"}},
+		{"tests failed", sched.Result{Failed: []string{"a:test"}}, map[string]int{"a:test": 2}, 1, 0, false,
+			protocol.JobOutcome{Status: protocol.JobFailed, ExitCode: protocol.ExitTestsFailed}},
+		{"test step failed without failing tests", sched.Result{Failed: []string{"a:test"}}, nil, 1, 0, false,
+			protocol.JobOutcome{Status: protocol.JobFailed, ExitCode: protocol.ExitFailed}},
+		{"build failed", sched.Result{Failed: []string{"a:build", "a:test"}}, map[string]int{"a:test": 1}, 1, 0, false,
+			protocol.JobOutcome{Status: protocol.JobFailed, ExitCode: protocol.ExitFailed}},
+		{"cancelled", sched.Result{Cancelled: true}, nil, 0, 0, true, protocol.JobOutcome{Status: protocol.JobCancelled}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := &run{steps: steps, testFails: tt.testFails, ran: tt.ran, hits: tt.hits}
+			if r.testFails == nil {
+				r.testFails = map[string]int{}
+			}
+			ctx := context.Background()
+			if tt.cancelled {
+				c, cancel := context.WithCancel(ctx)
+				cancel()
+				ctx = c
+			}
+			if got := r.outcome(ctx, &tt.res); got != tt.want {
+				t.Errorf("outcome %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestConfigFailureLocatesWorkspaceErrors(t *testing.T) {
+	var got []protocol.JobEvent
+	o := configFailure(func(e protocol.JobEvent) { got = append(got, e) },
+		&workspace.Error{Pos: workspace.Pos{File: "/w/jk.toml", Line: 3, Col: 1}, Msg: "unknown key"})
+	if o.ExitCode != protocol.ExitConfig || o.Status != protocol.JobFailed || len(got) != 1 {
+		t.Fatalf("%+v %v", o, got)
+	}
+	d := got[0].(*protocol.DiagnosticEvent).Diagnostic
+	if d.Location == nil || d.Location.File != "/w/jk.toml" || d.Location.Line != 3 || d.Message != "unknown key" {
+		t.Errorf("diagnostic %+v", d)
+	}
+	o = configFailure(func(protocol.JobEvent) {}, errors.New("plain"))
+	if o.ExitCode != protocol.ExitConfig {
+		t.Errorf("plain error %+v", o)
+	}
+}
+
+// The pipeline opens its stores under the home, takes the packs it is given and finds no
+// workspace where there is none.
+func TestNewAndNoWorkspace(t *testing.T) {
+	home := t.TempDir()
+	p, err := New(Config{Home: home, HelperDir: t.TempDir(), InProcess: []InProcessPack{fakeInProcess("built")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close(context.Background())
+	if !slices.Equal(p.Packs(), []string{"built"}) {
+		t.Errorf("packs %v", p.Packs())
+	}
+	for _, d := range []string{"cache/cas", "cache/actions", "toolchains", "journal"} {
+		if _, err := os.Stat(filepath.Join(home, filepath.FromSlash(d))); err != nil {
+			t.Errorf("%s: %v", d, err)
+		}
+	}
+	t.Setenv("JK_CEILING_DIRECTORIES", filepath.Dir(home))
+	if _, _, err := p.workspace(home); err == nil {
+		t.Error("a directory in no workspace was loaded")
+	}
+	var st protocol.StatusResult
+	p.Status(&st)
+	if st.Memory.BudgetBytes <= 0 || st.Workers == nil {
+		t.Errorf("status %+v", st)
+	}
+}

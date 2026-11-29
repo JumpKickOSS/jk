@@ -1,0 +1,217 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://jumpkick.build/protocol/client-project.schema.json",
+  "title": "Client contract: project information",
+  "description": "project/info (client → jkd, request): the parsed project or workspace at dir, as neutral fields plus one section per pack. A manifest that does not parse is answered with request-failed, its diagnostics in error.data.diagnostics.",
+  "$defs": {
+    "ProjectInfoParams": {
+      "type": "object",
+      "properties": {
+        "dir": {
+          "type": "string",
+          "minLength": 1
+        },
+        "member": {
+          "$ref": "common.schema.json#/$defs/Member",
+          "description": "Only this member; absent means the whole workspace."
+        }
+      },
+      "required": [
+        "dir"
+      ],
+      "additionalProperties": false
+    },
+    "ProjectInfo": {
+      "type": "object",
+      "properties": {
+        "dir": {
+          "type": "string"
+        },
+        "workspaceRoot": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "members": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MemberInfo"
+          }
+        },
+        "toolchains": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MemberToolchain"
+          }
+        },
+        "outputs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Output"
+          }
+        },
+        "envRefs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Environment variables the manifest refers to."
+        },
+        "envReads": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Environment variables the last test run read; #names or #all when it listed or dumped the environment."
+        },
+        "publish": {
+          "$ref": "#/$defs/Publish"
+        },
+        "release": {
+          "$ref": "#/$defs/Release"
+        },
+        "packs": {
+          "$ref": "common.schema.json#/$defs/PackSections"
+        }
+      },
+      "required": [
+        "dir",
+        "workspaceRoot",
+        "name"
+      ],
+      "additionalProperties": false
+    },
+    "MemberInfo": {
+      "type": "object",
+      "properties": {
+        "member": {
+          "$ref": "common.schema.json#/$defs/Member"
+        },
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "packs": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/PackName"
+          },
+          "description": "The packs that own part of this member."
+        },
+        "dependsOn": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/Member"
+          },
+          "description": "The members it depends on, any language."
+        },
+        "pathDeps": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Projects outside the workspace it depends on by path."
+        }
+      },
+      "required": [
+        "member",
+        "name"
+      ],
+      "additionalProperties": false
+    },
+    "MemberToolchain": {
+      "type": "object",
+      "properties": {
+        "member": {
+          "$ref": "common.schema.json#/$defs/Member"
+        },
+        "toolchain": {
+          "$ref": "common.schema.json#/$defs/Toolchain"
+        },
+        "level": {
+          "type": "string",
+          "description": "The language level the member targets, in the pack's spelling (a Java release, a Go version)."
+        }
+      },
+      "required": [
+        "member",
+        "toolchain"
+      ],
+      "additionalProperties": false
+    },
+    "Output": {
+      "type": "object",
+      "properties": {
+        "member": {
+          "$ref": "common.schema.json#/$defs/Member"
+        },
+        "kind": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Open: library, binary, image, sources, docs, test-results, classes …"
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "pack": {
+          "$ref": "common.schema.json#/$defs/PackName"
+        }
+      },
+      "required": [
+        "member",
+        "kind",
+        "path"
+      ],
+      "additionalProperties": false
+    },
+    "Publish": {
+      "type": "object",
+      "properties": {
+        "repository": {
+          "type": "string"
+        },
+        "signingKey": {
+          "type": "string"
+        },
+        "imageRegistry": {
+          "type": "string"
+        },
+        "skipped": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/Member"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "Release": {
+      "type": "object",
+      "properties": {
+        "line": {
+          "type": "string"
+        },
+        "tag": {
+          "type": "string"
+        },
+        "publish": {
+          "type": "string"
+        },
+        "files": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

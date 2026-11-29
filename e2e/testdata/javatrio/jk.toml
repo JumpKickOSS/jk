@@ -1,0 +1,9 @@
+name = "trio"
+version = "1.0.0"
+
+[java]
+group = "com.example.trio"
+version = 25
+
+[workspace]
+members = ["lib", "service", "app"]

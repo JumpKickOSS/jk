@@ -1,0 +1,1409 @@
+package pack
+
+import (
+	"bufio"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io/fs"
+	"maps"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"jumpkick.build/jk/internal/action"
+	"jumpkick.build/jk/internal/proc"
+	"jumpkick.build/jk/internal/sched"
+	"jumpkick.build/jk/protocol"
+)
+
+// EventSink receives the client-contract events of running actions: step-label, output,
+// diagnostic, test-case and test-container, each naming its member and step (the action id).
+// Headers are left for the daemon to stamp. Step starts, finishes, cache hits and progress come
+// from the scheduler's own events. It may be called from several goroutines at once.
+type EventSink interface {
+	Event(protocol.JobEvent)
+}
+
+// EventSinkFunc adapts a function to EventSink.
+type EventSinkFunc func(protocol.JobEvent)
+
+// Event calls f.
+func (f EventSinkFunc) Event(e protocol.JobEvent) { f(e) }
+
+// PackageFetcher lays a resolved package's file down on disk for an execution and says where.
+type PackageFetcher interface {
+	Fetch(ctx context.Context, pkg protocol.ResolvedPackage, file protocol.PackageFile) (path string, err error)
+}
+
+// RunOptions configure one execution of a plan.
+type RunOptions struct {
+	Sink EventSink
+	// LookupEnv reads the environment variables actions take as inputs (the submitting client's
+	// environment); os.LookupEnv by default. It must agree with Env.
+	LookupEnv func(name string) (string, bool)
+	// Env is the job's environment ("NAME=value"), the base of every exec action's process: the
+	// submitting client's. Every variable an action takes as an input is removed from it and only
+	// the keyed value put back, so a variable keyed as unset is unset in the process. Nil takes
+	// the manager's base environment (Config.Env), the one hosts and workers get.
+	Env      []string
+	Packages PackageFetcher
+	// Force runs every action, storing the results, without consulting the cache.
+	Force bool
+	// Offline is the job's setting: every execution is told (ExecuteParams.Offline), and jkd
+	// refuses the fetch/get and fetch/put an offline execution sends.
+	Offline bool
+	// RerunTests runs every test action (one that reports tests) as Force does; the others keep
+	// their cache.
+	RerunTests bool
+	// OnProcess, when set, hears every exec action's process as it starts (the leader of its
+	// process group or job) and returns what to call when it ended: the job's suspend stops and
+	// continues them. Processes of shared workers are not reported (other jobs use them).
+	OnProcess func(pid int) (ended func())
+	// Quarantined, when set, says whether a member's outermost test container is in quarantine:
+	// a test action whose failures are all in such containers succeeds with a warning
+	// (core:test-quarantined-failed), and its result is not stored, so the next run runs it again.
+	Quarantined func(member, container string) bool
+}
+
+// TestRerun is an outermost test container that passed on a re-run under an unchanged key.
+type TestRerun struct {
+	Member, Container string
+}
+
+// OutputInfo is one output of a finished action as dependents see it.
+type OutputInfo struct {
+	Path string
+	Kind string
+	// Content is the output's digest (lower-case SHA-256 hex; see files.go), or "absent" for an
+	// optional output that was not written.
+	Content string
+	// Interface is its interface digest, when it declares one.
+	Interface string
+}
+
+const absent = "absent"
+
+// Executor runs one plan's actions: it is both the sched.Cache and the sched.Runner of the job.
+// Keys are computed when an action is ready, because they include its upstream outputs'
+// digests.
+type Executor struct {
+	m    *Manager
+	plan *Plan
+	opts RunOptions
+
+	mu       sync.Mutex
+	results  map[string]map[string]OutputInfo
+	prepared map[string]*prepared
+	restored map[string]bool
+	workerID map[string]string // "<kind>\x00<home>" -> token, for this run
+	reset    map[string]bool   // actions whose state a forced run has reset
+	// left counts the actions of each worker pool ("<pack>/<pool>") this run has not finished, and
+	// process names the worker process each pool ran on ("<pack>/<process>", once one ran): when
+	// a pool has nothing left, its idle workers give memory back now rather than after the idle
+	// wait (a compiler idle beside a test run's JVMs).
+	left    map[string]int
+	process map[string]string
+	// reruns are the test containers that passed on a re-run under an unchanged key, and
+	// quarantinedFailed the quarantined ones whose failures this run did not fail on.
+	reruns            []TestRerun
+	quarantinedFailed []string
+}
+
+// Executor returns the executor of one run of plan.
+func (m *Manager) Executor(plan *Plan, opts RunOptions) *Executor {
+	if opts.Sink == nil {
+		opts.Sink = EventSinkFunc(func(protocol.JobEvent) {})
+	}
+	if opts.LookupEnv == nil {
+		opts.LookupEnv = os.LookupEnv
+	}
+	left := map[string]int{}
+	if plan != nil {
+		for _, pa := range plan.Actions {
+			if pa.Run.Worker != nil {
+				left[pa.Pack+"/"+pa.Run.Worker.Pool]++
+			}
+		}
+	}
+	return &Executor{m: m, plan: plan, opts: opts, results: map[string]map[string]OutputInfo{},
+		prepared: map[string]*prepared{}, restored: map[string]bool{}, workerID: map[string]string{}, reset: map[string]bool{},
+		left: left, process: map[string]string{}}
+}
+
+// finished notes that pa will not run on its pool again in this run (it ran, or the cache had
+// it). The pool's last one trims the idle workers of the process it ran on, unless another pool
+// sharing that process still has work in this run.
+func (x *Executor) finished(pa *PlannedAction) {
+	if pa.Run.Worker == nil {
+		return
+	}
+	pool := pa.Pack + "/" + pa.Run.Worker.Pool
+	x.mu.Lock()
+	x.left[pool]--
+	key, ran := x.process[pool]
+	idle := x.left[pool] <= 0 && ran
+	for other, k := range x.process {
+		if k == key && other != pool && x.left[other] > 0 {
+			idle = false
+		}
+	}
+	x.mu.Unlock()
+	if idle {
+		x.m.trimProcess(key)
+	}
+}
+
+// Run executes plan on s: a convenience over sched.Scheduler.Run with this package's Executor as
+// runner and cache.
+func (m *Manager) Run(ctx context.Context, s *sched.Scheduler, id string, plan *Plan, opts RunOptions, sink sched.EventSink, mode sched.Mode) (*sched.Result, error) {
+	x := m.Executor(plan, opts)
+	return s.Run(ctx, sched.Job{ID: id, Graph: plan.Graph, Runner: x, Cache: x, Sink: sink, Mode: mode})
+}
+
+// Outputs returns what a finished action produced (nil before it finished).
+func (x *Executor) Outputs(id string) map[string]OutputInfo {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	return x.results[id]
+}
+
+// Key is the action key an action was looked up or stored under ("" before it was computed, or
+// for an action that is not cacheable and never keyed).
+func (x *Executor) Key(id string) string {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	if p := x.prepared[id]; p != nil {
+		return p.spec.Key.String()
+	}
+	return ""
+}
+
+// Restored reports whether a cache hit laid the action's outputs down from the CAS (false: they
+// were already current on disk, or the action ran).
+func (x *Executor) Restored(id string) bool {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	return x.restored[id]
+}
+
+func (x *Executor) setResults(id string, outs map[string]OutputInfo) {
+	x.mu.Lock()
+	x.results[id] = outs
+	x.mu.Unlock()
+}
+
+func cacheable(pa *PlannedAction) bool { return pa.Cacheable == nil || *pa.Cacheable }
+
+// Check implements sched.Cache: compute the key, look it up, restore the outputs.
+func (x *Executor) Check(ctx context.Context, n *sched.Node) (bool, error) {
+	pa := n.Data.(*PlannedAction)
+	c := x.m.cfg.Cache
+	if c == nil || !cacheable(pa) || x.opts.Force || (x.opts.RerunTests && pa.Tests != nil) {
+		return false, nil
+	}
+	p, err := x.prepare(ctx, pa)
+	if err != nil {
+		return false, err
+	}
+	r, ok := c.Restorable(ctx, p.spec.Key, action.Want{Toolchains: p.spec.Toolchains})
+	if !ok {
+		return false, nil
+	}
+	outs := map[string]OutputInfo{}
+	for _, o := range pa.Outputs {
+		info := OutputInfo{Path: pa.outputPath(o), Kind: o.Kind,
+			Content: r.Derived["content:"+o.Name], Interface: r.Derived["interface:"+o.Name]}
+		if info.Content == "" || (o.Interface != nil && info.Interface == "") {
+			return false, nil // a record this scheme did not write
+		}
+		outs[o.Name] = info
+	}
+	restored, ok, err := x.restore(ctx, pa, r, outs)
+	if err != nil || !ok {
+		return false, err
+	}
+	_ = c.PointAt(r)
+	x.setResults(pa.ID, outs)
+	x.mu.Lock()
+	x.restored[pa.ID] = restored
+	x.mu.Unlock()
+	if len(pa.Reports) > 0 {
+		// The reports came back with the outputs: their diagnostics and results replay.
+		var from int64
+		if !r.Created.IsZero() {
+			from = r.Created.UnixMilli()
+		}
+		ev := &stepEvents{sink: x.opts.Sink, ref: protocol.StepRef{Member: pa.Member, Step: pa.ID}}
+		var seen *seenOuters
+		if pa.Tests != nil {
+			seen = &seenOuters{next: x.opts.Sink, names: map[string]bool{}}
+			ev.sink = seen
+		}
+		x.collectReports(ctx, pa, outs, ev, from, nil)
+		if seen != nil {
+			// A green run that left settled containers out was stored without them: they are in
+			// the key's ledger.
+			l := readLedger(x.m.cfg.StateRoot, p.spec.Key.String())
+			var missing []string
+			for name := range l.Passed {
+				if !seen.names[name] {
+					missing = append(missing, name)
+				}
+			}
+			replayLedger(x.opts.Sink, ev.ref, l, missing)
+		}
+	}
+	x.finished(pa)
+	return true, nil
+}
+
+// Run implements sched.Runner: execute on a worker or as a process, collect and store outputs.
+func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) error {
+	pa := n.Data.(*PlannedAction)
+	defer x.finished(pa)
+	p, err := x.prepare(ctx, pa)
+	if err != nil {
+		return err
+	}
+	if err := x.materializePackages(ctx, pa, p); err != nil {
+		return err
+	}
+	if p.activate, err = x.activation(ctx, pa); err != nil {
+		return err
+	}
+	outs := map[string]OutputInfo{}
+	var mats []protocol.MaterialOutput
+	for _, o := range pa.Outputs {
+		abs := pa.outputPath(o)
+		outs[o.Name] = OutputInfo{Path: abs, Kind: o.Kind}
+		mats = append(mats, protocol.MaterialOutput{Name: o.Name, Path: abs, Kind: o.Kind})
+		if err := pa.contained(o); err != nil {
+			return err
+		}
+		if o.Store != protocol.StoreDigest {
+			_ = os.RemoveAll(abs) // the tool that owns a digest-only output updates it in place
+		}
+		dir := filepath.Dir(abs)
+		if o.Kind == "dir" {
+			dir = abs
+		}
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return err
+		}
+	}
+	ev := &stepEvents{sink: x.opts.Sink, step: step, ref: protocol.StepRef{Member: pa.Member, Step: pa.ID}}
+	var watch *testWatch
+	var prev ledger
+	key := ""
+	if pa.Tests != nil {
+		if cacheable(pa) {
+			key = p.spec.Key.String()
+		}
+		prev = readLedger(x.m.cfg.StateRoot, key)
+		watch = newTestWatch(x.opts.Sink, prev)
+		ev.sink = watch
+		if !x.opts.Force && !x.opts.RerunTests && pa.Run.Worker != nil {
+			p.settled = slices.Sorted(maps.Keys(prev.Passed))
+		}
+	}
+	start := time.Now()
+	var produced []protocol.ProducedOutput
+	if pa.Run.Worker != nil {
+		produced, err = x.runWorker(ctx, pa, p, mats, step, ev)
+	} else {
+		err = x.runExec(ctx, pa, p, outs, step, ev)
+	}
+	if ctx.Err() == nil {
+		x.collectReports(ctx, pa, outs, ev, 0, p.tail) // a failed action's reports matter most
+	}
+	quarantined := false
+	if watch != nil && ctx.Err() == nil {
+		replayLedger(ev.sink, ev.ref, prev, p.leftOut)
+		x.settleTests(pa, watch, prev, key, err, p.leftOut)
+		if err != nil && x.opts.Quarantined != nil {
+			if names, ok := watch.quarantineVerdict(func(c string) bool { return x.opts.Quarantined(pa.Member, c) }); ok {
+				if _, cerr := collect(pa, outs, produced); cerr == nil {
+					x.opts.Sink.Event(&protocol.DiagnosticEvent{Member: pa.Member, Step: pa.ID, Diagnostic: protocol.Diagnostic{
+						Severity: protocol.SeverityWarning, Code: CodeQuarantinedFailed,
+						Message: "quarantined flaky test failed, not your change: " + joinNames(names)}})
+					x.mu.Lock()
+					x.quarantinedFailed = append(x.quarantinedFailed, names...)
+					x.mu.Unlock()
+					err, quarantined = nil, true
+				}
+			}
+		}
+	}
+	if err != nil {
+		return err
+	}
+	st, err := collect(pa, outs, produced)
+	if err != nil {
+		return err
+	}
+	x.setResults(pa.ID, outs)
+	if quarantined {
+		x.m.logf("action %s: not cached: its quarantined tests failed", pa.ID)
+		return nil
+	}
+	if p.uncacheable != "" {
+		x.m.logf("action %s: not cached: %s", pa.ID, p.uncacheable)
+	}
+	if c := x.m.cfg.Cache; c != nil && cacheable(pa) && p.uncacheable == "" {
+		if moved := p.inputsMoved(pa); moved != "" {
+			// The run may have read the new content: its outputs are not the old key's.
+			x.m.logf("action %s: not cached: %s", pa.ID, moved)
+			x.opts.Sink.Event(&protocol.DiagnosticEvent{Member: pa.Member, Step: pa.ID, Diagnostic: protocol.Diagnostic{
+				Severity: protocol.SeverityWarning, Code: "core:input-changed",
+				Message: moved + " while " + pa.ID + " ran; its result is not cached, and the next build runs it again"}})
+			return nil
+		}
+		spec := p.spec
+		spec.Wall = time.Since(start).Milliseconds()
+		spec.Derived = map[string]string{}
+		for name, o := range outs {
+			spec.Derived["content:"+name] = o.Content
+			if o.Interface != "" {
+				spec.Derived["interface:"+name] = o.Interface
+			}
+		}
+		if err := x.store(ctx, pa, spec, outs, st); err != nil {
+			x.m.logf("action %s: not cached: %v", pa.ID, err)
+		}
+	}
+	return nil
+}
+
+func emptyDir(p string) bool {
+	es, err := os.ReadDir(p)
+	return err == nil && len(es) == 0
+}
+
+// prepared is an action's key and materialised inputs for one run.
+type prepared struct {
+	spec    action.Spec
+	inputs  []protocol.MaterialInput
+	env     map[string]string   // env inputs: name to value
+	envIn   []string            // every env input's name, set or unset
+	unset   []string            // env inputs keyed as unset
+	byName  map[string][]string // input name or role to paths, for ${input:...}
+	pkgs    []pkgInput
+	tcToken string
+	// checks are the path inputs as keyed (absolute path to digest, or a glob match's token) and
+	// globs the glob inputs' matches, re-checked after a run before its outputs are stored.
+	checks map[string]inputCheck
+	globs  []globCheck
+	// activate is what the action's toolchains contribute to its processes' environment.
+	activate *protocol.EnvActivation
+	// tail followed the exec's jk:jsonl reports while it ran (they are not read again after).
+	tail *reportTail
+	// uncacheable is why the run's result is not stored, as its worker said (ExecuteResult).
+	uncacheable string
+	// settled are the test containers the worker may leave out (passed under this key before);
+	// leftOut those it did.
+	settled, leftOut []string
+}
+
+// inputCheck is one file input as its key holds it.
+type inputCheck struct {
+	token string
+	match bool // a glob match: entryDigest's token (a link is not followed)
+}
+
+// globCheck is one glob input as its key holds it: the matches, joined.
+type globCheck struct {
+	dir, pattern string
+	exclude      []string
+	matched      string
+}
+
+// inputsMoved re-checks the action's file inputs against what its key holds: a file or tree whose
+// digest moved, or a glob that matches other files, is named (an edit made while the action
+// waited or ran). "" when nothing moved. Each check is a stat while the digest memo holds.
+func (p *prepared) inputsMoved(pa *PlannedAction) string {
+	for _, abs := range sortedKeys(p.checks) {
+		c := p.checks[abs]
+		var d string
+		var err error
+		if c.match {
+			d, _, err = entryDigest(abs)
+		} else {
+			d, _, err = digestPath(abs)
+		}
+		if err != nil || d != c.token {
+			rel, rerr := filepath.Rel(pa.Dir, abs)
+			if rerr != nil || strings.HasPrefix(rel, "..") {
+				if rel, rerr = filepath.Rel(pa.Root, abs); rerr != nil {
+					rel = abs
+				}
+			}
+			return filepath.ToSlash(rel) + " changed"
+		}
+	}
+	for _, g := range p.globs {
+		rels, err := globFiles(g.dir, g.pattern, g.exclude, pa.skip)
+		if err != nil || strings.Join(rels, "\x00") != g.matched {
+			return "the files matching " + g.pattern + " changed"
+		}
+	}
+	return ""
+}
+
+type pkgInput struct {
+	role, name string
+	pkg        protocol.ResolvedPackage
+	file       protocol.PackageFile
+}
+
+// prepare computes the action's key (protocol README, Actions): kind, the pack's key version
+// as producer, the task (action id), the toolchain (its exact identity unless toolchainSoft, then
+// only its kind: any install the pack's key material admits may build and take hits; for a worker
+// action, the worker's own install too),
+// the target when declared, every input digest under its role (an interface input under its
+// upstream output's interface digest), environment inputs by digest, and the key material.
+func (x *Executor) prepare(ctx context.Context, pa *PlannedAction) (*prepared, error) {
+	x.mu.Lock()
+	if p := x.prepared[pa.ID]; p != nil {
+		x.mu.Unlock()
+		return p, nil
+	}
+	x.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	p := &prepared{env: map[string]string{}, byName: map[string][]string{}, tcToken: pa.Toolchain,
+		checks: map[string]inputCheck{}}
+	kb := action.NewKey(pa.Kind).Task(pa.ID).Producer(pa.Key.Version)
+	var soft []action.Toolchain
+	if pa.Toolchain != "" {
+		tc, err := action.ParseToolchain(pa.Toolchain)
+		if err != nil {
+			return nil, err
+		}
+		if !pa.ToolchainSoft {
+			kb.Toolchain(tc)
+		} else {
+			kb.InputToken("toolchain", tc.Kind, "soft")
+			soft = []action.Toolchain{tc}
+		}
+	}
+	for _, t := range pa.Tools {
+		tc, err := action.ParseToolchain(t)
+		if err != nil {
+			return nil, err
+		}
+		kb.InputToken("tool", tc.Kind, tc.String())
+	}
+	if pa.Run.Worker != nil && !pa.ToolchainSoft {
+		kind, token, err := x.workerIdentity(ctx, pa)
+		if err != nil {
+			return nil, err
+		}
+		if kind != "" {
+			kb.InputToken("worker-toolchain", kind, token)
+		}
+	}
+	if t := pa.Target; t != nil {
+		kb.Target(platformString(*t))
+	}
+	seen := map[string]string{}
+	add := func(role, name, token string) error {
+		k := role + "\x00" + name
+		if prev, ok := seen[k]; ok {
+			if prev != token {
+				return fmt.Errorf("%s: input %s %s named twice with different content", pa.ID, role, name)
+			}
+			return nil
+		}
+		seen[k] = token
+		kb.InputToken(role, name, token)
+		return nil
+	}
+	mat := func(in protocol.Input, path, digest string) {
+		mi := protocol.MaterialInput{Role: in.Role, Path: path, Name: in.Name}
+		if digest != "" {
+			mi.Digest = pdigest(digest)
+		}
+		p.inputs = append(p.inputs, mi)
+		if in.Name != "" {
+			p.byName[in.Name] = append(p.byName[in.Name], path)
+		}
+		if in.Name != in.Role {
+			p.byName["\x00"+in.Role] = append(p.byName["\x00"+in.Role], path)
+		}
+	}
+	for _, in := range pa.Inputs {
+		if in.Base == protocol.BaseWorkspace && pa.Root == "" {
+			return nil, fmt.Errorf("%s: an input relative to the workspace root, and jkd has none", pa.ID)
+		}
+		switch {
+		case in.Path != "":
+			dir, prefix := pa.inputBase(in.Base)
+			abs := filepath.Join(dir, filepath.FromSlash(in.Path))
+			d, _, err := digestPath(abs)
+			if err != nil {
+				return nil, fmt.Errorf("%s: input %s%s: %w", pa.ID, prefix, in.Path, err)
+			}
+			if err := add(in.Role, prefix+in.Path, d); err != nil {
+				return nil, err
+			}
+			p.checks[abs] = inputCheck{token: d}
+			mat(in, abs, d)
+		case in.Glob != "":
+			dir, prefix := pa.inputBase(in.Base)
+			rels, err := globFiles(dir, in.Glob, in.Exclude, pa.skip)
+			if err != nil {
+				return nil, fmt.Errorf("%s: input %s%s: %w", pa.ID, prefix, in.Glob, err)
+			}
+			p.globs = append(p.globs, globCheck{dir: dir, pattern: in.Glob, exclude: in.Exclude, matched: strings.Join(rels, "\x00")})
+			for _, rel := range rels {
+				abs := filepath.Join(dir, filepath.FromSlash(rel))
+				tok, d, err := entryDigest(abs)
+				if err != nil {
+					return nil, err
+				}
+				if err := add(in.Role, prefix+rel, tok); err != nil {
+					return nil, err
+				}
+				p.checks[abs] = inputCheck{token: tok, match: true}
+				mat(in, abs, d)
+			}
+		case in.Action != "" && in.State:
+			// A hint, never keyed: the producer's state directory as it is now, when it has one.
+			dir, err := x.m.stateDirOf(in.Action)
+			if err != nil {
+				return nil, err
+			}
+			if dir != "" {
+				mat(in, dir, "")
+			}
+		case in.Action != "":
+			x.mu.Lock()
+			o, ok := x.results[in.Action][in.Output]
+			x.mu.Unlock()
+			if !ok {
+				return nil, fmt.Errorf("%s: input %s/%s has not been produced", pa.ID, in.Action, in.Output)
+			}
+			token := o.Content
+			if in.Interface {
+				token = "interface:" + o.Interface
+			}
+			if err := add(in.Role, in.Action+"/"+in.Output, token); err != nil {
+				return nil, err
+			}
+			if o.Content != absent {
+				mat(in, o.Path, o.Content)
+			}
+		case in.Package != "":
+			key := in.Package
+			if in.Version != "" {
+				key += "@" + in.Version
+			}
+			pkg := pa.packages[key]
+			for _, f := range pkg.Files {
+				name := pkg.Package + "@" + pkg.Version + "/" + f.Name
+				if err := add(in.Role, name, f.Digest); err != nil {
+					return nil, err
+				}
+				p.pkgs = append(p.pkgs, pkgInput{role: in.Role, name: in.Name, pkg: pkg, file: f})
+			}
+		case in.Env != "":
+			p.envIn = append(p.envIn, in.Env)
+			if v, ok := x.opts.LookupEnv(in.Env); ok {
+				kb.Env(in.Env, v)
+				p.env[in.Env] = v
+			} else {
+				kb.EnvUnset(in.Env)
+				p.unset = append(p.unset, in.Env)
+			}
+		case in.Digest != "":
+			name := in.Name
+			if name == "" {
+				name = "digest"
+			}
+			if err := add(in.Role, name, in.Digest); err != nil {
+				return nil, err
+			}
+		}
+	}
+	for _, k := range pa.Key.Material {
+		if k.Value != nil {
+			kb.Value(k.Name, *k.Value)
+		} else {
+			kb.InputToken("key", k.Name, k.Digest)
+		}
+	}
+	spec, err := kb.Build()
+	if err != nil {
+		return nil, fmt.Errorf("%s: key: %w", pa.ID, err)
+	}
+	// A soft toolchain is not keyed, but the record names it, so a reader prefers the record its
+	// own toolchain made (action.Want.Toolchains).
+	spec.Toolchains = soft
+	p.spec = spec
+	x.mu.Lock()
+	if q := x.prepared[pa.ID]; q != nil {
+		p = q
+	} else {
+		x.prepared[pa.ID] = p
+	}
+	x.mu.Unlock()
+	return p, nil
+}
+
+func (x *Executor) materializePackages(ctx context.Context, pa *PlannedAction, p *prepared) error {
+	if len(p.pkgs) == 0 {
+		return nil
+	}
+	if x.opts.Packages == nil {
+		return fmt.Errorf("%s: takes packages, and no package fetcher is configured", pa.ID)
+	}
+	// A login the fetch needs and jkd's store lacks is the planning pack's to look up.
+	ctx = WithJobEnv(WithPack(ctx, pa.Pack), environMap(x.jobEnv()))
+	for _, pi := range p.pkgs {
+		path, err := x.opts.Packages.Fetch(ctx, pi.pkg, pi.file)
+		if err != nil {
+			return fmt.Errorf("%s: package %s: %w", pa.ID, pi.pkg.Package, err)
+		}
+		mi := protocol.MaterialInput{Role: pi.role, Path: path, Name: pi.name, Digest: pi.file.Digest}
+		x.mu.Lock()
+		p.inputs = append(p.inputs, mi)
+		if pi.name != "" {
+			p.byName[pi.name] = append(p.byName[pi.name], path)
+		}
+		p.byName["\x00"+pi.role] = append(p.byName["\x00"+pi.role], path)
+		x.mu.Unlock()
+	}
+	x.mu.Lock()
+	p.pkgs = nil
+	x.mu.Unlock()
+	return nil
+}
+
+func platformString(t protocol.Platform) string {
+	s := action.Platform(t.OS, t.Arch)
+	if t.Variant != "" {
+		s += "-" + t.Variant
+	}
+	if t.Libc != "" {
+		s += "-" + t.Libc
+	}
+	return s
+}
+
+// stepEvents turns worker events and process output into client events of one step.
+type stepEvents struct {
+	sink   EventSink
+	step   *sched.Step
+	ref    protocol.StepRef
+	mu     sync.Mutex
+	errors []string
+	tail   []string
+}
+
+func (s *stepEvents) worker(ev protocol.WorkerEvent) {
+	switch ev.Type {
+	case protocol.WevProgress:
+		var done int64
+		if ev.Done != nil {
+			done = *ev.Done
+		}
+		s.step.Progress(done, ev.Total)
+	case protocol.WevLabel:
+		s.sink.Event(&protocol.StepLabel{StepRef: s.ref, Text: ev.Text})
+	case protocol.WevOutput:
+		line := ""
+		if ev.Line != nil {
+			line = *ev.Line
+		}
+		s.output(ev.Stream, line)
+	case protocol.WevDiagnostic:
+		if ev.Diagnostic != nil {
+			if ev.Diagnostic.Severity == protocol.SeverityError {
+				s.mu.Lock()
+				s.errors = append(s.errors, ev.Diagnostic.Message)
+				s.mu.Unlock()
+			}
+			s.sink.Event(&protocol.DiagnosticEvent{Member: s.ref.Member, Step: s.ref.Step, Diagnostic: *ev.Diagnostic})
+		}
+	case protocol.WevTestCase:
+		if ev.Case != nil {
+			s.sink.Event(&protocol.TestCase{StepRef: s.ref, Result: *ev.Case})
+		}
+	case protocol.WevTestContainer:
+		if ev.Container != nil {
+			s.sink.Event(&protocol.TestContainer{StepRef: s.ref, Result: *ev.Container})
+		}
+	}
+}
+
+func (s *stepEvents) output(stream, line string) {
+	s.mu.Lock()
+	s.tail = append(s.tail, line)
+	if len(s.tail) > 5 {
+		s.tail = s.tail[1:]
+	}
+	s.mu.Unlock()
+	s.sink.Event(&protocol.Output{Member: s.ref.Member, Step: s.ref.Step, Stream: stream, Line: line})
+}
+
+// why is the action's failure as one line: its first error diagnostic, else its last output.
+func (s *stepEvents) why() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.errors) > 0 {
+		return s.errors[0]
+	}
+	if len(s.tail) > 0 {
+		return "last output: " + strings.Join(s.tail, " | ")
+	}
+	return ""
+}
+
+func holdFor(step *sched.Step) func(proc.Wait) {
+	return func(w proc.Wait) {
+		if w.Reason == proc.HoldNone {
+			step.Hold(sched.Hold{})
+			return
+		}
+		r := sched.HoldMemory
+		if w.Reason == proc.HoldSlot {
+			r = sched.HoldSlots
+		}
+		step.Hold(sched.Hold{Reason: r, Detail: w.Line})
+	}
+}
+
+func (x *Executor) runWorker(ctx context.Context, pa *PlannedAction, p *prepared, mats []protocol.MaterialOutput, step *sched.Step, ev *stepEvents) ([]protocol.ProducedOutput, error) {
+	h, err := x.m.Host(pa.Pack)
+	if err != nil {
+		return nil, err
+	}
+	desc, err := h.descriptor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var launch *protocol.WorkerLaunch
+	for i := range desc.Workers {
+		if desc.Workers[i].Pool == pa.Run.Worker.Pool {
+			launch = &desc.Workers[i]
+		}
+	}
+	if launch == nil {
+		return nil, fmt.Errorf("%s: pack %s has no worker pool %s", pa.ID, pa.Pack, pa.Run.Worker.Pool)
+	}
+	home := ""
+	if launch.Toolchain != "" && (h.inproc == nil || h.inproc.Workers[launch.Pool] == nil) {
+		if home, err = x.m.workerToolchain(ctx, launch, pa.Toolchain); err != nil {
+			return nil, fmt.Errorf("%s: %w", pa.ID, err)
+		}
+	}
+	size := launch.Memory.DefaultBytes
+	if pa.Cost != nil && pa.Cost.MemoryBytes > size {
+		size = pa.Cost.MemoryBytes
+	}
+	if launch.Memory.MaxBytes > 0 && size > launch.Memory.MaxBytes {
+		size = launch.Memory.MaxBytes
+	}
+	if size < launch.Memory.MinBytes {
+		size = launch.Memory.MinBytes
+	}
+	process := launch.Pool
+	if launch.Process != "" {
+		process = launch.Process
+	}
+	x.mu.Lock()
+	x.process[pa.Pack+"/"+pa.Run.Worker.Pool] = h.name + "/" + process
+	x.mu.Unlock()
+	lease, err := x.m.workerFor(ctx, h, *launch, home, size, holdFor(step))
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", pa.ID, err)
+	}
+	w := lease.Worker()
+	if pa.Cost != nil && pa.Cost.ChildBytes > 0 && x.m.cfg.Leases != nil {
+		// The processes the execution starts: leased apart from the worker, charged out of its tree.
+		cg, err := x.m.cfg.Leases.Acquire(ctx, proc.Demand{
+			Bytes: pa.Cost.ChildBytes, Owner: pa.ID + " (the processes it starts)", Parent: w.grant, OnWait: holdFor(step),
+		})
+		if err != nil {
+			lease.Done(true)
+			return nil, fmt.Errorf("%s: memory lease: %w", pa.ID, err)
+		}
+		defer cg.Release()
+		x.m.logf("%s: leased %s for the processes it starts", pa.ID, proc.FormatBytes(pa.Cost.ChildBytes))
+	}
+	grow, releaseGrown := x.grower(pa, w, step)
+	defer releaseGrown()
+	stateDir, err := x.stateDir(pa)
+	if err != nil {
+		lease.Done(true)
+		return nil, err
+	}
+	params := protocol.ExecuteParams{
+		Action: pa.ID, Kind: pa.Kind, Member: pa.Member, Spec: pa.Run.Worker.Spec,
+		Inputs: p.inputs, Outputs: mats, Cwd: pa.Dir, StateDir: stateDir, Env: p.env, Unset: p.unset, Activate: p.activate, Offline: x.m.cfg.Offline || x.opts.Offline,
+	}
+	if pa.JobEnv {
+		params.JobEnv = environMap(x.jobEnv())
+	}
+	params.Settled = p.settled
+	keepAfter := func(res protocol.ExecuteResult) bool {
+		return res.Status != "cancelled" && !res.Retire && launch.Reuse == "warm"
+	}
+	var res protocol.ExecuteResult
+	if w.Slots() > 1 {
+		res, err = x.executeShared(ctx, w, lease, params, ev, launch.Reuse == "warm", grow)
+	} else {
+		res, err = w.execute(ctx, params, ev.worker, grow)
+		if err != nil {
+			w.kill()
+			lease.Done(false)
+		} else {
+			lease.Done(keepAfter(res))
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	p.uncacheable = res.Uncacheable
+	for _, c := range res.LeftOut {
+		if slices.Contains(p.settled, c) && !slices.Contains(p.leftOut, c) {
+			p.leftOut = append(p.leftOut, c)
+		}
+	}
+	switch res.Status {
+	case "succeeded":
+		return res.Outputs, nil
+	case "cancelled":
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, fmt.Errorf("%s: the worker cancelled it", pa.ID)
+	default:
+		msg := pa.ID + " failed"
+		if res.ExitCode != nil {
+			msg += " (exit " + strconv.Itoa(*res.ExitCode) + ")"
+		}
+		if why := ev.why(); why != "" {
+			msg += ": " + why
+		}
+		return nil, errors.New(msg)
+	}
+}
+
+// executeShared runs one execution on a worker that runs several at once, and gives the slot back.
+// The worker's other executions go on whatever becomes of this one: a cancelled step sends
+// $/cancel and ends at once, and the worker stays warm (it answers the cancelled execution, or
+// finishes it, on its own time; a pack whose executions share state across a cancel guards it in
+// the worker). Only a worker that went away is killed.
+func (x *Executor) executeShared(ctx context.Context, w *worker, lease *proc.Lease[*worker], params protocol.ExecuteParams, ev *stepEvents, warm bool, grow leaseGrower) (protocol.ExecuteResult, error) {
+	res, err := w.execute(ctx, params, ev.worker, grow)
+	var we *WorkerError
+	switch {
+	case errors.As(err, &we):
+		w.kill()
+		lease.Done(false)
+	case err != nil:
+		lease.Done(warm && w.Alive())
+	default:
+		lease.Done(warm && !res.Retire)
+	}
+	return res, err
+}
+
+// growWait bounds how long a worker/lease waits for room before it is refused: the execution
+// asking holds its other leases meanwhile.
+var growWait = 2 * time.Minute
+
+// grower answers worker/lease for one execution of pa on w: each grant is a lease under the
+// worker's, charged and waited for like the processes the action declared (cost.childBytes), and
+// held until release, which the caller defers to the execution's end. A demand past the whole
+// budget, or one that waits longer than growWait, is refused; without a ledger every one is granted.
+func (x *Executor) grower(pa *PlannedAction, w *worker, step *sched.Step) (leaseGrower, func()) {
+	var mu sync.Mutex
+	var held []*proc.Grant
+	grow := func(ctx context.Context, p protocol.WorkerLeaseParams) protocol.WorkerLeaseResult {
+		l := x.m.cfg.Leases
+		if l == nil {
+			return protocol.WorkerLeaseResult{Granted: true}
+		}
+		if p.Bytes < 1 {
+			return protocol.WorkerLeaseResult{Refused: "asked for no bytes"}
+		}
+		if c := l.CapacityBytes(); p.Bytes > c {
+			return protocol.WorkerLeaseResult{Refused: fmt.Sprintf("%s is more than the whole budget (%s)", proc.FormatBytes(p.Bytes), proc.FormatBytes(c))}
+		}
+		why := p.Why
+		if why == "" {
+			why = "more for the processes it starts"
+		}
+		wctx, cancel := context.WithTimeout(ctx, growWait)
+		defer cancel()
+		g, err := l.Acquire(wctx, proc.Demand{Bytes: p.Bytes, Owner: pa.ID + " (" + why + ")", Parent: w.grant, OnWait: holdFor(step)})
+		if err != nil {
+			return protocol.WorkerLeaseResult{Refused: err.Error()}
+		}
+		mu.Lock()
+		held = append(held, g)
+		mu.Unlock()
+		x.m.logf("%s: leased %s more: %s", pa.ID, proc.FormatBytes(p.Bytes), why)
+		return protocol.WorkerLeaseResult{Granted: true}
+	}
+	release := func() {
+		mu.Lock()
+		defer mu.Unlock()
+		for _, g := range held {
+			g.Release()
+		}
+		held = nil
+	}
+	return grow, release
+}
+
+func (x *Executor) runExec(ctx context.Context, pa *PlannedAction, p *prepared, outs map[string]OutputInfo, step *sched.Step, ev *stepEvents) error {
+	e := pa.Run.Exec
+	mem := e.MemoryBytes
+	if mem <= 0 {
+		mem = proc.FlatLeaseBytes
+	}
+	home := ""
+	if strings.Contains(strings.Join(append(append([]string{}, e.Argv...), mapValues(e.Env)...), " "), "${toolchain}") {
+		var err error
+		if home, err = x.m.resolveToolchain(ctx, pa.Toolchain); err != nil {
+			return fmt.Errorf("%s: toolchain %s: %w", pa.ID, pa.Toolchain, err)
+		}
+	}
+	packDir := ""
+	if h, err := x.m.Host(pa.Pack); err == nil {
+		packDir = h.dir()
+	}
+	stateDir, err := x.stateDir(pa)
+	if err != nil {
+		return err
+	}
+	sub := func(s string) string {
+		return execRef.ReplaceAllStringFunc(s, func(m string) string {
+			g := execRef.FindStringSubmatch(m)
+			if pv, ok := platformVar(x.m.cfg.Platform, g[1]); ok && g[2] == "" {
+				return pv
+			}
+			switch g[1] {
+			case "toolchain":
+				return home
+			case "pack":
+				return packDir
+			case "memoryBytes":
+				return strconv.FormatInt(mem, 10)
+			case "memoryMiB":
+				return strconv.FormatInt(mem>>20, 10)
+			case "state":
+				return stateDir
+			case "output":
+				return outs[g[2]].Path
+			case "input":
+				return strings.Join(p.inputPaths(g[2]), string(os.PathListSeparator))
+			}
+			return m
+		})
+	}
+	var argv []string
+	for _, a := range e.Argv {
+		if g := execRef.FindStringSubmatch(a); g != nil && g[0] == a && g[1] == "input" {
+			argv = append(argv, p.inputPaths(g[2])...)
+			continue
+		}
+		argv = append(argv, sub(a))
+	}
+	env := map[string]string{}
+	for k, v := range e.Env {
+		env[k] = sub(v)
+	}
+	for k, v := range p.env {
+		env[k] = v
+	}
+	vals := launchVals{memoryBytes: mem, platform: x.m.cfg.Platform}
+	dir := pa.Dir
+	if e.Cwd != "" {
+		dir = filepath.Join(pa.Dir, filepath.FromSlash(e.Cwd))
+	}
+	g, err := x.m.cfg.Leases.Acquire(ctx, proc.Demand{Bytes: mem, Slot: true, Owner: pa.ID, OnWait: holdFor(step)})
+	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return fmt.Errorf("%s: memory lease: %w", pa.ID, err)
+	}
+	defer g.Release()
+	stdout := func(l string) { ev.output("stdout", l) }
+	stderr := func(l string) { ev.output("stderr", l) }
+	captures := map[string]*capture{}
+	for _, c := range []struct {
+		name string
+		to   *func(string)
+	}{{e.Stdout, &stdout}, {e.Stderr, &stderr}} {
+		if c.name == "" {
+			continue
+		}
+		cp := captures[c.name]
+		if cp == nil {
+			f, err := os.Create(outs[c.name].Path)
+			if err != nil {
+				return fmt.Errorf("%s: %w", pa.ID, err)
+			}
+			cp = &capture{f: f}
+			captures[c.name] = cp
+		}
+		*c.to = cp.line
+	}
+	p.tail = tailReports(pa, outs, ev.worker)
+	var ended func()
+	exit, err := proc.Run(ctx, proc.Spec{
+		Argv: argv, Env: vals.environ(applyActivation(withoutNames(x.jobEnv(), p.envIn), p.activate), env), Dir: dir, Label: pa.ID, MemoryBytes: mem,
+		Stdout: stdout, Stderr: stderr,
+		OnStart: func(pid int) {
+			g.Watch(pid)
+			// The kernel's victim before jkd and the session, in the shared workers group: an exec
+			// action's own memory is not sized, so it gets no cap of its own.
+			x.m.cfg.Containment.Contain(pid, 0, pa.ID)
+			if x.opts.OnProcess != nil {
+				ended = x.opts.OnProcess(pid)
+			}
+		},
+	})
+	if ended != nil {
+		ended()
+	}
+	p.tail.finish()
+	for _, c := range captures {
+		if cerr := c.close(); cerr != nil && err == nil {
+			err = cerr
+		}
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if err != nil {
+		return fmt.Errorf("%s: %w", pa.ID, err)
+	}
+	if !exit.Success() {
+		return &actionFailed{msg: pa.ID + " " + describeExit(exit, nil), ev: ev}
+	}
+	return nil
+}
+
+// jobEnv is the base environment of the job's exec actions.
+func (x *Executor) jobEnv() []string {
+	if x.opts.Env != nil {
+		return x.opts.Env
+	}
+	return x.m.baseEnv()
+}
+
+// withoutNames is environ without the variables named (case-insensitively on Windows, where
+// names are).
+func withoutNames(environ, names []string) []string {
+	if len(names) == 0 {
+		return environ
+	}
+	drop := map[string]bool{}
+	for _, n := range names {
+		drop[envName(n)] = true
+	}
+	out := make([]string, 0, len(environ))
+	for _, kv := range environ {
+		k, _, _ := strings.Cut(kv, "=")
+		if !drop[envName(k)] {
+			out = append(out, kv)
+		}
+	}
+	return out
+}
+
+func envName(n string) string {
+	if runtime.GOOS == "windows" {
+		return strings.ToUpper(n)
+	}
+	return n
+}
+
+// capture writes a captured stream's lines to its declared output.
+type capture struct {
+	mu  sync.Mutex
+	f   *os.File
+	w   *bufio.Writer
+	err error
+}
+
+func (c *capture) line(l string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.w == nil {
+		c.w = bufio.NewWriterSize(c.f, 64<<10)
+	}
+	if c.err == nil {
+		_, c.err = c.w.WriteString(l + "\n")
+	}
+}
+
+func (c *capture) close() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.w != nil && c.err == nil {
+		c.err = c.w.Flush()
+	}
+	if err := c.f.Close(); c.err == nil {
+		c.err = err
+	}
+	return c.err
+}
+
+// actionFailed is a process that ended unsuccessfully. Its message names the action's first
+// error diagnostic (from its output or its reports, which are collected after it ends), else its
+// last output lines.
+type actionFailed struct {
+	msg string
+	ev  *stepEvents
+}
+
+func (e *actionFailed) Error() string {
+	if why := e.ev.why(); why != "" {
+		return e.msg + ": " + why
+	}
+	return e.msg
+}
+
+// stateDir is pa's state directory for this run. A forced run (RunOptions.Force: jk's --force and
+// --redo) redoes work from nothing, as the Java jk's --rebuild does: the first time it runs an
+// action it removes the state a previous run left (an incremental compiler's analysis would
+// otherwise find itself up to date and compile nothing).
+func (x *Executor) stateDir(pa *PlannedAction) (string, error) {
+	if x.opts.Force && pa.State {
+		x.mu.Lock()
+		first := !x.reset[pa.ID]
+		x.reset[pa.ID] = true
+		x.mu.Unlock()
+		if first {
+			dir, err := x.m.stateDirOf(pa.ID)
+			if err != nil {
+				return "", err
+			}
+			if dir != "" {
+				if err := os.RemoveAll(dir); err != nil {
+					return "", fmt.Errorf("%s: resetting its state: %w", pa.ID, err)
+				}
+			}
+		}
+	}
+	return x.m.stateDir(pa)
+}
+
+// stateDir is the persistent directory of an action that asks for state ("" otherwise), created on
+// first use: <StateRoot>/<the action id made a file name>. It survives runs and cache hits; jkd
+// never keys, stores or restores it.
+func (m *Manager) stateDir(pa *PlannedAction) (string, error) {
+	if !pa.State {
+		return "", nil
+	}
+	if m.cfg.StateRoot == "" {
+		return "", fmt.Errorf("%s: asks for state, and the manager has no state root", pa.ID)
+	}
+	dir := filepath.Join(m.cfg.StateRoot, stateName(pa.ID))
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", fmt.Errorf("%s: state: %w", pa.ID, err)
+	}
+	return dir, nil
+}
+
+// stateDirOf is the state directory of action id as it is on disk, "" when there is none yet
+// (the action never ran here, or the manager keeps no state).
+func (m *Manager) stateDirOf(id string) (string, error) {
+	if m.cfg.StateRoot == "" {
+		return "", nil
+	}
+	dir := filepath.Join(m.cfg.StateRoot, stateName(id))
+	fi, err := os.Stat(dir)
+	switch {
+	case err == nil && fi.IsDir():
+		return dir, nil
+	case err == nil || errors.Is(err, fs.ErrNotExist):
+		return "", nil
+	default:
+		return "", fmt.Errorf("state of %s: %w", id, err)
+	}
+}
+
+// stateName turns an action id into one portable path segment, distinct for distinct ids.
+func stateName(id string) string {
+	b := []byte(id)
+	for i, c := range b {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '.' || c == '-' || c == '_') {
+			b[i] = '_'
+		}
+	}
+	sum := sha256.Sum256([]byte(id))
+	return string(b) + "-" + hex.EncodeToString(sum[:4])
+}
+
+func (p *prepared) inputPaths(name string) []string {
+	if ps, ok := p.byName[name]; ok {
+		return ps
+	}
+	return p.byName["\x00"+name]
+}
+
+// collectReports hands an action's declared reports to its pack (test/collect, once per format)
+// and forwards the neutral results: test cases and containers, and diagnostics. It runs after the
+// action ends, success or failure, and on a cache hit with the restored reports (replayedFrom is
+// then the record's creation, stamped on the results). Best effort: a pack that cannot read them
+// is logged.
+func (x *Executor) collectReports(ctx context.Context, pa *PlannedAction, outs map[string]OutputInfo, ev *stepEvents, replayedFrom int64, tail *reportTail) {
+	if len(pa.Reports) == 0 {
+		return
+	}
+	byFormat := map[string][]string{}
+	var formats []string
+	for _, r := range pa.Reports {
+		o, ok := outs[r.Output]
+		if !ok || o.Content == absent {
+			continue
+		}
+		if _, err := os.Stat(o.Path); err != nil {
+			continue
+		}
+		if r.Format == protocol.ReportGraph {
+			continue // read by the graph service (GraphReports), not a test or diagnostic report
+		}
+		if r.Format == protocol.ReportJSONL {
+			if !tail.followed(o.Path) {
+				readJSONLReport(o.Path, replayedFrom, ev.worker)
+			}
+			continue
+		}
+		if _, seen := byFormat[r.Format]; !seen {
+			formats = append(formats, r.Format)
+		}
+		byFormat[r.Format] = append(byFormat[r.Format], o.Path)
+	}
+	if len(formats) == 0 {
+		return
+	}
+	h, err := x.m.Host(pa.Pack)
+	if err != nil {
+		return
+	}
+	for _, f := range formats {
+		var r protocol.CollectResult
+		if err := x.m.collectCall(ctx, h, protocol.CollectParams{Action: pa.ID, Member: pa.Member, Format: f, Reports: byFormat[f]}, &r); err != nil {
+			x.m.logf("action %s: test/collect %s: %v", pa.ID, f, err)
+			continue
+		}
+		for _, d := range r.Diagnostics {
+			if replayedFrom > 0 && d.ReplayedFrom == 0 {
+				d.ReplayedFrom = replayedFrom
+			}
+			if d.Severity == protocol.SeverityError {
+				ev.mu.Lock()
+				ev.errors = append(ev.errors, d.Message)
+				ev.mu.Unlock()
+			}
+			ev.sink.Event(&protocol.DiagnosticEvent{Member: pa.Member, Step: pa.ID, Diagnostic: d})
+		}
+		for _, c := range r.Cases {
+			if replayedFrom > 0 && c.ReplayedFrom == 0 {
+				c.ReplayedFrom = replayedFrom
+			}
+			ev.sink.Event(&protocol.TestCase{StepRef: ev.ref, Result: c})
+		}
+		for _, c := range r.Containers {
+			if replayedFrom > 0 && c.ReplayedFrom == 0 {
+				c.ReplayedFrom = replayedFrom
+			}
+			ev.sink.Event(&protocol.TestContainer{StepRef: ev.ref, Result: c})
+		}
+	}
+}
+
+// workerIdentity is what the key of an exact worker action holds of the install its worker runs
+// on: the pool's toolchain kind and the install's token (its home's path when the resolver cannot
+// name it). A pool without a toolchain, or one hosted in process, gives "".
+func (x *Executor) workerIdentity(ctx context.Context, pa *PlannedAction) (kind, token string, err error) {
+	h, err := x.m.Host(pa.Pack)
+	if err != nil {
+		return "", "", err
+	}
+	desc, err := h.descriptor(ctx)
+	if err != nil {
+		return "", "", err
+	}
+	for i := range desc.Workers {
+		launch := &desc.Workers[i]
+		if launch.Pool != pa.Run.Worker.Pool || launch.Toolchain == "" || (h.inproc != nil && h.inproc.Workers[launch.Pool] != nil) {
+			continue
+		}
+		home, err := x.m.workerToolchain(ctx, launch, pa.Toolchain)
+		if err != nil {
+			return "", "", fmt.Errorf("%s: %w", pa.ID, err)
+		}
+		id, ok := x.m.cfg.Toolchains.(ToolchainIdentifier)
+		if !ok {
+			return launch.Toolchain, "home:" + home, nil
+		}
+		memo := launch.Toolchain + "\x00" + home
+		x.mu.Lock()
+		tok, seen := x.workerID[memo]
+		x.mu.Unlock()
+		if !seen {
+			if tok, err = id.Identify(ctx, launch.Toolchain, home); err != nil {
+				return "", "", fmt.Errorf("%s: worker toolchain at %s: %w", pa.ID, home, err)
+			}
+			x.mu.Lock()
+			x.workerID[memo] = tok
+			x.mu.Unlock()
+		}
+		return launch.Toolchain, tok, nil
+	}
+	return "", "", nil
+}
+
+// workerToolchain is the install a worker of launch runs on for an action naming toolchain: one
+// satisfying the pool's own request when it has one (resolved as a host's is), else the action's
+// toolchain when it is of the pool's kind, else any install of the kind.
+func (m *Manager) workerToolchain(ctx context.Context, launch *protocol.WorkerLaunch, toolchain string) (string, error) {
+	if launch.ToolchainRequest != "" {
+		if r, ok := m.cfg.Toolchains.(HostToolchainResolver); ok {
+			home, err := r.ResolveHost(ctx, launch.Toolchain, launch.ToolchainRequest)
+			if err != nil {
+				return "", fmt.Errorf("worker pool %s: toolchain %s %s: %w", launch.Pool, launch.Toolchain, launch.ToolchainRequest, err)
+			}
+			return home, nil
+		}
+	}
+	token := launch.Toolchain
+	if tc, err := action.ParseToolchain(toolchain); err == nil && tc.Kind == launch.Toolchain {
+		token = toolchain
+	}
+	home, err := m.resolveToolchain(ctx, token)
+	if err != nil {
+		return "", fmt.Errorf("toolchain %s: %w", token, err)
+	}
+	return home, nil
+}
+
+// environMap is environ ("NAME=value") as a map; a name given twice keeps its last value.
+func environMap(environ []string) map[string]string {
+	out := make(map[string]string, len(environ))
+	for _, kv := range environ {
+		if k, v, ok := strings.Cut(kv, "="); ok && k != "" {
+			out[k] = v
+		}
+	}
+	return out
+}

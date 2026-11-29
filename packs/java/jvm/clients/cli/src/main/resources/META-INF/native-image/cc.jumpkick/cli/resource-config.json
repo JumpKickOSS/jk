@@ -1,0 +1,33 @@
+{
+  "resources": {
+    "includes": [
+      {
+        "pattern": "activate/.*\\.sh"
+      },
+      {
+        "pattern": "activate/.*\\.fish"
+      },
+      {
+        "pattern": "activate/.*\\.ps1"
+      },
+      {
+        "pattern": "META-INF/jk-.*-sha256\\.txt"
+      },
+      {
+        "pattern": "cc/jumpkick/command/toolchain/wrapper/.*"
+      },
+      {
+        "pattern": "cc/jumpkick/desktop/jumpkick\\.(png|ico)"
+      },
+      {
+        "pattern": "cc/jumpkick/docs/.*"
+      },
+      {
+        "pattern": "cc/jumpkick/model/jk-version\\.properties"
+      },
+      {
+        "pattern": "cc/jumpkick/runtime/JkKtsHost\\.kt"
+      }
+    ]
+  }
+}

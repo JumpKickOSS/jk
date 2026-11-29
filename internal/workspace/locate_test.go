@@ -1,0 +1,91 @@
+package workspace
+
+import (
+	"path/filepath"
+	"testing"
+)
+
+func TestOpen(t *testing.T) {
+	top := t.TempDir()
+	writeTree(t, top, map[string]string{
+		"jk.toml":                    "[workspaces]\nmembers = [\"repo\", \"solo\"]\n",
+		"repo/jk.toml":               "name = \"repo\"\n[workspace]\nmembers = [\"libs/*\", \"app\"]\n[java]\nversion = 25\n",
+		"repo/libs/core/jk.toml":     "name = \"core\"\n",
+		"repo/libs/core/src/main/x/": "",
+		"repo/app/go.mod":            "module app\n",
+		"repo/app/internal/pkg/":     "",
+		"repo/stray/jk.toml":         "name = \"stray\"\n",
+		"repo/stray/src/":            "",
+		"repo/docs/":                 "",
+		"solo/package.json":          "{}",
+		"solo/src/":                  "",
+		"unlisted/jk.toml":           "name = \"unlisted\"\n",
+		"examples/":                  "",
+	})
+	opts := LocateOptions{Load: LoadOptions{Claims: testClaims(t)}}
+	cases := []struct {
+		start               string
+		root, member, group string
+		wantWorkspace       bool
+	}{
+		{"repo/libs/core/src/main/x", "repo", "libs/core", ".", true},
+		{"repo/app/internal/pkg", "repo", "app", ".", true},
+		{"repo", "repo", "", ".", true},
+		{"repo/docs", "repo", "", ".", true},
+		{"repo/stray/src", "repo/stray", ".", "", true},
+		{"solo/src", "solo", ".", ".", true},
+		{"unlisted", "unlisted", ".", "", true},
+		{"examples", "", "", ".", false},
+		{".", "", "", ".", false},
+	}
+	for _, c := range cases {
+		t.Run(c.start, func(t *testing.T) {
+			w, loc, err := Open(filepath.Join(top, c.start), opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rel := func(p string) string {
+				if p == "" {
+					return ""
+				}
+				r, _ := filepath.Rel(top, p)
+				return filepath.ToSlash(r)
+			}
+			if rel(loc.Root) != c.root || loc.Member != c.member || rel(loc.Group) != c.group || (w != nil) != c.wantWorkspace {
+				t.Fatalf("got root %q member %q group %q ws %v; want %q %q %q %v", rel(loc.Root), loc.Member, rel(loc.Group), w != nil, c.root, c.member, c.group, c.wantWorkspace)
+			}
+		})
+	}
+}
+
+func TestOpenCeiling(t *testing.T) {
+	top := t.TempDir()
+	writeTree(t, top, map[string]string{
+		"jk.toml":              "name = \"ws\"\n[workspace]\nmembers = [\"scratch/demo\"]\n[java]\nversion = 25\n",
+		"scratch/demo/jk.toml": "name = \"demo\"\n",
+	})
+	start := filepath.Join(top, "scratch", "demo")
+	opts := LocateOptions{Load: LoadOptions{Claims: testClaims(t)}}
+	loc, err := Locate(start, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loc.Root != top || loc.Member != "scratch/demo" {
+		t.Fatalf("without a ceiling: %+v", loc)
+	}
+	opts.Ceilings = Ceilings("relative/ignored" + string(filepath.ListSeparator) + filepath.Join(top, "scratch"))
+	if loc, err = Locate(start, opts); err != nil {
+		t.Fatal(err)
+	}
+	if loc.Root != start || loc.Member != "." {
+		t.Fatalf("under a ceiling the project stands alone: %+v", loc)
+	}
+}
+
+func TestCeilings(t *testing.T) {
+	abs := t.TempDir()
+	got := Ceilings(" " + string(filepath.ListSeparator) + "rel" + string(filepath.ListSeparator) + abs)
+	if len(got) == 0 || got[0] != abs {
+		t.Fatalf("got %v", got)
+	}
+}

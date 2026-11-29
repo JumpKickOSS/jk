@@ -1,0 +1,113 @@
+== usages {"address":"Shop.total"} (isError false)
+Usages of Shop.total() (2 overloads): 2 sites in 1 file (all verified); 1 holder: 1 in main sources, 0 in tests.
+Not complete: 1 of 3 files have only syntactic facts (no type checker read them), so a use there may be missed or matched by name: a/Cart.x; interface calls need type-checked facts.
+  Cart.checkout()  a/Cart.x:4,5
+== usages {"address":"Shop.total","transitive":true} (isError false)
+Every caller that reaches Shop.total(+1): 1 in 1 file (1 in main sources, 0 in tests), as far as the facts reach: the chain ends after 1 hop.
+Not complete: 1 of 3 files have only syntactic facts (no type checker read them), so a use there may be missed or matched by name: a/Cart.x; interface calls need type-checked facts.
+  hop 1 (calls it directly):
+  Cart.checkout()  a/Cart.x:2
+== usages {"address":"env:TOKEN"} (isError false)
+env:TOKEN: 1 definition, 1 use (0 declared, 1 inferred).
+Not complete: anchors match by literal name; scripts and computed names are not searched; 1 of 1 files have only syntactic facts (no type checker read them), so a use there may be missed or matched by name: a/Cart.x; lines marked (inferred) or (ambiguous) were matched by name.
+defined:
+  app.env  app.env:1
+used:
+  Cart.checkout()  a/Cart.x:7 (inferred)
+An inferred use was matched by text and nothing checked it; declared ones are read from annotations and definition files.
+== usages {"address":"env:*"} (isError false)
+1 env anchor matching *.
+Some counts include uses matched by name (inferred); usages(address=<anchor>) grades each.
+  env:TOKEN  1 definition, 1 use  app.env:1
+== usages {"address":"file:a/Cart.x:7"} (isError false)
+a/Cart.x: 1 anchor, each with the other places that name it:
+  L7 env:TOKEN: app.env:1
+== usages {"address":"Nope.nothing"} (isError false)
+No node matching 'Nope.nothing' found.
+== usages {"address":"Shop","token_budget":1} (isError false)
+Usages of Shop: 0 sites in 0 files.
+Not complete: 1 of 3 files have only syntactic facts (no type checker read them), so a use there may be missed or matched by name: a/Cart.x.
+Nothing uses it.
+== find {"kind":"method","name":"*"} (isError false)
+4 matches
+Not complete: 1 of 3 files have only syntactic facts (no type checker read them), so a use there may be missed or matched by name: a/Cart.x.
+method  Base.run()  a/Base.x:2
+method  Cart.checkout()  a/Cart.x:2
+method  Shop.total(+1)  a/Shop.x:3
+method  Shop.total(+2)  a/Shop.x:6
+== find {"extends":"Base"} (isError false)
+1 match
+Not complete: 1 of 3 files have only syntactic facts (no type checker read them), so a use there may be missed or matched by name: a/Cart.x.
+class public  Shop  a/Shop.x:1-12
+== find {"name":"s*","visibility":"public"} (isError false)
+1 match
+Not complete: 1 of 3 files have only syntactic facts (no type checker read them), so a use there may be missed or matched by name: a/Cart.x.
+class public  Shop  a/Shop.x:1-12
+== read {"address":"Shop.total"} (isError false)
+Shop.total(+1)  a/Shop.x:3-3
+3|   int total() { return 0; }
+
+Shop.total(+2)  a/Shop.x:6-8
+6|   int total(int n) { return n; }
+7| 
+8| 
+sha a/Shop.x@fd8e35404c9f
+== read {"address":"Shop","view":"structure"} (isError false)
+1| public class Shop extends Base  a/Shop.x:1-12
+3|   int total()
+6|   int total(int)
+9|   field items
+sha a/Shop.x@fd8e35404c9f
+== read {"address":"Shop.*"} (isError false)
+public class Shop extends Base  a/Shop.x:1
+  int total()  a/Shop.x:3
+  int total(int)  a/Shop.x:6
+  field Shop.items  a/Shop.x:9
+sha a/Shop.x@fd8e35404c9f
+== read {"address":"a/Cart.x#line=2,4"} (isError false)
+a/Cart.x:2-4
+2|   void checkout() {
+3|     var n = 1;
+4|     shop.total();
+sha a/Cart.x@0cd1ac5867ba
+== read {"address":"a/Cart.x"} (isError false)
+a/Cart.x  (2 declarations)
+Not complete: 1 of 1 files have only syntactic facts (no type checker read them), so a use there may be missed or matched by name: a/Cart.x.
+1| class Cart  a/Cart.x:1
+2|   method checkout
+sha a/Cart.x@0cd1ac5867ba
+== read {"address":"Shop","token_budget":100,"view":"content"} (isError false)
+Shop  a/Shop.x:1-12
+ 1| public class Shop extends Base {
+ 2|   // the total
+ 3|   int total() { return 0; }
+ 4| 
+ 5| 
+ 6|   int total(int n) { return n; }
+ 7| 
+ 8| 
+ 9|   List items;
+10| 
+11| 
+12| }
+sha a/Shop.x@fd8e35404c9f
+== query {"question":"who calls Shop.total and what does Cart use?"} (isError false)
+3 symbols the question names, 1 symbol they connect to, 2 connections. Not complete: 1 of 3 files have only syntactic facts (no type checker read them), so a use there may be missed or matched by name: a/Cart.x.
+int total()  a/Shop.x:3
+int total(int)  a/Shop.x:6
+class Cart  a/Cart.x:1
+method Cart.checkout()  a/Cart.x:2
+Cart.checkout() -call-> Shop.total(+1)  a/Cart.x:4
+Cart.checkout() -call-> Shop.total(+1)  a/Cart.x:5
+== query {"question":"what is the meaning of it all"} (isError false)
+No symbol in the question matches a declaration. Name a type or member (Type.member), or use find(name=<glob>).
+== rename {"address":"Shop.total","goal":"g","to":"sum"} (isError true)
+rename is not available yet in this jk: nothing was edited. Edit these by hand:
+
+Usages of Shop.total() (2 overloads): 2 sites in 1 file (all verified); 1 holder: 1 in main sources, 0 in tests.
+Not complete: 1 of 3 files have only syntactic facts (no type checker read them), so a use there may be missed or matched by name: a/Cart.x; interface calls need type-checked facts.
+  Cart.checkout()  a/Cart.x:4,5
+
+== extract_interface {"address":"Shop","to":"Totals"} (isError true)
+extract_interface is not available yet in this jk: nothing was edited. Make the edit by hand.
+

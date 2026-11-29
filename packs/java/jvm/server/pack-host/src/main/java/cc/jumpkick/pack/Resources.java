@@ -1,0 +1,103 @@
+// SPDX-License-Identifier: Apache-2.0
+package cc.jumpkick.pack;
+
+import cc.jumpkick.jsonl.MiniJson;
+import cc.jumpkick.layout.ResourceFilter;
+import cc.jumpkick.model.BuildBlock;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * The resources a compile copies below its classes, as jk lays them out: the layout's resource
+ * root, {@code [resources] dirs}, and {@code [resources] filtered} roots expanded with jk's own
+ * {@link ResourceFilter} (the values {@code ResourceFilter.values} names: {@code project.version}
+ * and the rest, then {@code [resources.properties]}); for the main classes also a plugin's
+ * {@code jk-plugin.toml} at the module root, which jk copies to the root of the classes. The test
+ * classes take {@code test-dirs} and {@code test-filtered}.
+ *
+ * @param roots module-relative roots, in copy order
+ * @param filtered which of {@code roots} are expanded
+ * @param rootFiles module-root files copied to the root of the classes
+ */
+record Resources(
+        List<String> roots,
+        List<String> filtered,
+        List<String> rootFiles,
+        Map<String, String> values,
+        List<String> delimiters) {
+
+    /** A plugin's manifest at the module root; jk's jar carries it at its root. */
+    static final String PLUGIN_MANIFEST = "jk-plugin.toml";
+
+    static Resources main(Members.Member m, Planner.Layout l) {
+        BuildBlock.Resources r = m.build().build().resources();
+        List<String> rootFiles =
+                Files.isRegularFile(m.dir().resolve(PLUGIN_MANIFEST)) ? List.of(PLUGIN_MANIFEST) : List.of();
+        return of(m, l.mainResources(), r.dirs(), r.filtered(), rootFiles);
+    }
+
+    static Resources test(Members.Member m, Planner.Layout l) {
+        BuildBlock.Resources r = m.build().build().resources();
+        return of(m, l.testResources(), r.testDirs(), r.testFiltered(), List.of());
+    }
+
+    private static Resources of(
+            Members.Member m, String layoutRoot, List<String> dirs, List<String> filtered, List<String> rootFiles) {
+        List<String> roots = new ArrayList<>();
+        if (!filtered.contains(layoutRoot)) roots.add(layoutRoot);
+        for (String d : dirs) if (!filtered.contains(d) && !roots.contains(d)) roots.add(clean(d));
+        List<String> f = new ArrayList<>();
+        for (String d : filtered) {
+            roots.add(clean(d));
+            f.add(clean(d));
+        }
+        Map<String, String> values = f.isEmpty() ? Map.of() : new LinkedHashMap<>(ResourceFilter.values(m.build()));
+        return new Resources(
+                roots,
+                f,
+                rootFiles,
+                values,
+                f.isEmpty() ? List.of() : m.build().build().resources().delimiters());
+    }
+
+    private static String clean(String rel) {
+        String r = rel.replace('\\', '/');
+        while (r.endsWith("/")) r = r.substring(0, r.length() - 1);
+        return r;
+    }
+
+    void addInputs(List<Object> ins) {
+        for (String root : roots) ins.add(J.obj("role", "resource", "glob", root + "/**"));
+        for (String f : rootFiles) ins.add(J.obj("role", "resource", "glob", f));
+    }
+
+    /** The worker spec's resource fields, added to {@code spec}. */
+    Map<String, Object> into(Map<String, Object> spec) {
+        spec.put("resourceRoots", new ArrayList<Object>(roots));
+        if (!filtered.isEmpty()) {
+            spec.put("filteredRoots", new ArrayList<Object>(filtered));
+            spec.put("filterValues", new LinkedHashMap<String, Object>(values));
+            spec.put("filterDelimiters", new ArrayList<Object>(delimiters));
+        }
+        if (!rootFiles.isEmpty()) spec.put("rootFiles", new ArrayList<Object>(rootFiles));
+        return spec;
+    }
+
+    /** What the compile's key reads of the layout: the expansion values change the output, the roots where it lands. */
+    String keyText() {
+        return MiniJson.write(J.obj(
+                "roots",
+                new ArrayList<Object>(roots),
+                "filtered",
+                new ArrayList<Object>(filtered),
+                "rootFiles",
+                new ArrayList<Object>(rootFiles),
+                "values",
+                new LinkedHashMap<String, Object>(values),
+                "delimiters",
+                new ArrayList<Object>(delimiters)));
+    }
+}

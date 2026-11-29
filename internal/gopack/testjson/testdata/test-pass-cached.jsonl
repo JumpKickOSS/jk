@@ -1,0 +1,19 @@
+{"Time":"2026-11-26T21:46:51.020729129-05:00","Action":"start","Package":"example.com/fx/notests"}
+{"Time":"2026-11-26T21:46:51.020801086-05:00","Action":"output","Package":"example.com/fx/notests","Output":"?   \texample.com/fx/notests\t[no test files]\n"}
+{"Time":"2026-11-26T21:46:51.020809151-05:00","Action":"skip","Package":"example.com/fx/notests","Elapsed":0}
+{"Time":"2026-11-26T21:46:51.034371909-05:00","Action":"start","Package":"example.com/fx/benchok"}
+{"Time":"2026-11-26T21:46:51.03439875-05:00","Action":"run","Package":"example.com/fx/benchok","Test":"TestMul"}
+{"Time":"2026-11-26T21:46:51.034402587-05:00","Action":"output","Package":"example.com/fx/benchok","Test":"TestMul","Output":"=== RUN   TestMul\n","OutputType":"frame"}
+{"Time":"2026-11-26T21:46:51.034407316-05:00","Action":"output","Package":"example.com/fx/benchok","Test":"TestMul","Output":"--- PASS: TestMul (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-11-26T21:46:51.034410272-05:00","Action":"pass","Package":"example.com/fx/benchok","Test":"TestMul","Elapsed":0}
+{"Time":"2026-11-26T21:46:51.034412887-05:00","Action":"run","Package":"example.com/fx/benchok","Test":"FuzzMul"}
+{"Time":"2026-11-26T21:46:51.03441462-05:00","Action":"output","Package":"example.com/fx/benchok","Test":"FuzzMul","Output":"=== RUN   FuzzMul\n","OutputType":"frame"}
+{"Time":"2026-11-26T21:46:51.034416814-05:00","Action":"run","Package":"example.com/fx/benchok","Test":"FuzzMul/seed#0"}
+{"Time":"2026-11-26T21:46:51.034418738-05:00","Action":"output","Package":"example.com/fx/benchok","Test":"FuzzMul/seed#0","Output":"=== RUN   FuzzMul/seed#0\n","OutputType":"frame"}
+{"Time":"2026-11-26T21:46:51.034421904-05:00","Action":"output","Package":"example.com/fx/benchok","Test":"FuzzMul/seed#0","Output":"--- PASS: FuzzMul/seed#0 (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-11-26T21:46:51.034424198-05:00","Action":"pass","Package":"example.com/fx/benchok","Test":"FuzzMul/seed#0","Elapsed":0}
+{"Time":"2026-11-26T21:46:51.034426643-05:00","Action":"output","Package":"example.com/fx/benchok","Test":"FuzzMul","Output":"--- PASS: FuzzMul (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-11-26T21:46:51.034428937-05:00","Action":"pass","Package":"example.com/fx/benchok","Test":"FuzzMul","Elapsed":0}
+{"Time":"2026-11-26T21:46:51.034430861-05:00","Action":"output","Package":"example.com/fx/benchok","Output":"PASS\n","OutputType":"frame"}
+{"Time":"2026-11-26T21:46:51.034433246-05:00","Action":"output","Package":"example.com/fx/benchok","Output":"ok  \texample.com/fx/benchok\t(cached)\n"}
+{"Time":"2026-11-26T21:46:51.034436742-05:00","Action":"pass","Package":"example.com/fx/benchok","Elapsed":0}

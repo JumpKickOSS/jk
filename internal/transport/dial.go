@@ -1,0 +1,243 @@
+package transport
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"os"
+	"strings"
+	"time"
+
+	"jumpkick.build/jk/internal/rpc"
+	"jumpkick.build/jk/protocol"
+)
+
+// ErrNoDaemon is returned by Dial when no daemon serves the home and Spawn is not set.
+var ErrNoDaemon = errors.New("transport: no jkd is running for this home")
+
+// DialOptions configure Dial.
+type DialOptions struct {
+	Home    string // the jk home; "" means DefaultHome
+	Purpose string // protocol.PurposeConnect (default) or protocol.PurposeProbe
+	// Spawn starts a daemon when none answers, and on version skew (connect only) drains the old
+	// one and starts a successor.
+	Spawn bool
+	// Handler serves the daemon's calls to the client (env/ask) and its notifications (job/event).
+	// A daemon "ping" is answered by the transport whatever Handler does.
+	Handler rpc.Handler
+	// Version is this client's version, sent in hello. Required for a connect.
+	Version string
+
+	// Optional.
+	Client       *protocol.ClientInfo         // sent in hello
+	Capabilities *protocol.ClientCapabilities // sent in hello
+	Exe          string                       // the jkd to spawn; else $JK_DAEMON_EXE, else jkd beside os.Executable
+	SpawnArgs    []string                     // extra arguments for a spawned jkd
+	Transport    string                       // "unix" or "tcp"; else $JK_DAEMON_TRANSPORT, else the platform's
+	ReadyTimeout time.Duration                // how long a spawned daemon may take to accept; default 15s
+	HelloTimeout time.Duration                // how long hello may take; default 10s
+
+	// Start, when set, is tried before a spawn when no daemon answers: it starts the daemon some
+	// other way (the service manager of an installed unit) and says how long Dial waits for the
+	// endpoint before it spawns one after all; 0 or an error spawns at once. A takeover (version
+	// skew, a draining daemon) always spawns: the old daemon still runs in the manager's unit
+	// while it drains.
+	Start func(ctx context.Context) (time.Duration, error)
+}
+
+const (
+	defaultReadyTimeout = 15 * time.Second
+	defaultHelloTimeout = 10 * time.Second
+	maxTakeovers        = 2
+)
+
+// errNoAnswer: nothing serves the endpoint (no socket, refused, no endpoint file, a stale endpoint).
+var errNoAnswer = errors.New("no daemon answers")
+
+// Dial connects to the home's daemon, authenticates, and performs hello. See the package
+// documentation for spawn and takeover.
+func Dial(ctx context.Context, o DialOptions) (*rpc.Conn, *protocol.HelloResult, error) {
+	if o.Purpose == "" {
+		o.Purpose = protocol.PurposeConnect
+	}
+	if o.Purpose != protocol.PurposeConnect && o.Purpose != protocol.PurposeProbe {
+		return nil, nil, fmt.Errorf("transport: unknown hello purpose %q", o.Purpose)
+	}
+	if o.Purpose == protocol.PurposeConnect && o.Version == "" {
+		return nil, nil, errors.New("transport: a connect needs the client's version")
+	}
+	if o.ReadyTimeout <= 0 {
+		o.ReadyTimeout = defaultReadyTimeout
+	}
+	if o.HelloTimeout <= 0 {
+		o.HelloTimeout = defaultHelloTimeout
+	}
+	p := Paths(o.Home)
+	kind := resolveTransport(o.Transport)
+	takeovers, spawned := 0, false
+	for {
+		conn, hr, err := connectHello(ctx, o, p, kind)
+		switch {
+		case err == nil && hr.Draining && o.Spawn && o.Purpose == protocol.PurposeConnect && takeovers < maxTakeovers:
+			// Caught a daemon in the moment it began to drain: it no longer listens, start a successor.
+			conn.Close()
+			takeovers++
+			if err := spawnAndWait(ctx, o, p, kind); err != nil {
+				return nil, nil, err
+			}
+			continue
+		case err == nil:
+			return conn, hr, nil
+		case errors.Is(err, errNoAnswer):
+			if !o.Spawn || spawned {
+				if spawned {
+					return nil, nil, fmt.Errorf("transport: spawned jkd stopped answering: %w", err)
+				}
+				return nil, nil, fmt.Errorf("%w (%s)", ErrNoDaemon, p.Home)
+			}
+			spawned = true
+			if err := startAndWait(ctx, o, p, kind); err != nil {
+				return nil, nil, err
+			}
+		case rpc.IsCode(err, rpc.CodeVersionSkew):
+			if !o.Spawn || takeovers >= maxTakeovers {
+				if conn != nil {
+					conn.Close()
+				}
+				return nil, nil, err
+			}
+			takeovers++
+			if err := askToDrain(ctx, conn, o); err != nil {
+				return nil, nil, fmt.Errorf("transport: asking the jkd of another version to drain: %w", err)
+			}
+			if err := spawnAndWait(ctx, o, p, kind); err != nil {
+				return nil, nil, err
+			}
+		default:
+			if conn != nil {
+				conn.Close()
+			}
+			return nil, nil, err
+		}
+	}
+}
+
+// connectHello opens a connection and says hello. On version skew the open conn is returned with
+// the error, for the takeover.
+func connectHello(ctx context.Context, o DialOptions, p DaemonPaths, kind string) (*rpc.Conn, *protocol.HelloResult, error) {
+	nc, err := rawConnect(ctx, p, kind)
+	if err != nil {
+		return nil, nil, err
+	}
+	conn := rpc.NewConn(nc, nc, rpc.Options{Handler: clientHandler(o.Handler), Closer: nc})
+	params := protocol.HelloParams{Version: o.Version, Purpose: o.Purpose, Client: o.Client, Capabilities: o.Capabilities}
+	hctx, cancel := context.WithTimeout(ctx, o.HelloTimeout)
+	defer cancel()
+	var hr protocol.HelloResult
+	if err := conn.Call(hctx, "hello", params, &hr); err != nil {
+		if rpc.IsCode(err, rpc.CodeVersionSkew) {
+			return conn, nil, err
+		}
+		conn.Close()
+		if errors.Is(err, rpc.ErrClosed) {
+			// Accepted and closed at once: a daemon that is exiting.
+			return nil, nil, fmt.Errorf("%w: %w", errNoAnswer, err)
+		}
+		return nil, nil, fmt.Errorf("transport: hello: %w", err)
+	}
+	return conn, &hr, nil
+}
+
+// rawConnect opens and (on TCP) authenticates a connection, or returns errNoAnswer.
+// Connect opens a raw connection to the daemon of home over transport ("" for the platform's:
+// a Unix socket, loopback TCP with the token handshake on Windows), before any hello: for tests
+// and tools that speak the protocol themselves. It starts no daemon.
+func Connect(ctx context.Context, home, transport string) (net.Conn, error) {
+	return rawConnect(ctx, Paths(home), resolveTransport(transport))
+}
+
+func rawConnect(ctx context.Context, p DaemonPaths, kind string) (net.Conn, error) {
+	var d net.Dialer
+	if kind == transportUnix {
+		c, err := d.DialContext(ctx, "unix", p.Socket)
+		if err != nil {
+			if isRefused(err) {
+				return nil, fmt.Errorf("%w: %w", errNoAnswer, err)
+			}
+			return nil, fmt.Errorf("transport: connect %s: %w", p.Socket, err)
+		}
+		return c, nil
+	}
+	addrB, err := os.ReadFile(p.Endpoint)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", errNoAnswer, err)
+	}
+	// An endpoint and token another user wrote would let them answer this client (and its
+	// env/ask questions).
+	for _, f := range []string{p.Dir, p.Endpoint, p.Token} {
+		if err := ownedByMe(f); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, fmt.Errorf("transport: %w", err)
+		}
+	}
+	tokB, err := os.ReadFile(p.Token)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", errNoAnswer, err)
+	}
+	addr, token := strings.TrimSpace(string(addrB)), strings.TrimSpace(string(tokB))
+	if !isLoopback(addr) {
+		return nil, fmt.Errorf("transport: endpoint %q is not a loopback address", addr)
+	}
+	c, err := d.DialContext(ctx, "tcp", addr)
+	if err != nil {
+		if isRefused(err) {
+			return nil, fmt.Errorf("%w: %w", errNoAnswer, err)
+		}
+		return nil, fmt.Errorf("transport: connect %s: %w", addr, err)
+	}
+	if err := clientHandshake(c, token, AuthTimeout); err != nil {
+		c.Close()
+		if errors.Is(err, errNotDaemon) {
+			return nil, fmt.Errorf("%w: %w", errNoAnswer, err)
+		}
+		return nil, fmt.Errorf("transport: handshake: %w", err)
+	}
+	return c, nil
+}
+
+func isLoopback(addr string) bool {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return false
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+// askToDrain says hello again as a probe (always answered) and asks the daemon to drain. The
+// daemon releases its endpoint before it answers.
+func askToDrain(ctx context.Context, conn *rpc.Conn, o DialOptions) error {
+	defer conn.Close()
+	cctx, cancel := context.WithTimeout(ctx, o.HelloTimeout)
+	defer cancel()
+	if err := conn.Call(cctx, "hello", protocol.HelloParams{Version: o.Version, Purpose: protocol.PurposeProbe, Client: o.Client}, nil); err != nil {
+		return err
+	}
+	return conn.Call(cctx, "daemon/shutdown", protocol.ShutdownParams{Mode: "drain"}, nil)
+}
+
+// clientHandler answers the daemon's ping and passes everything else to h.
+func clientHandler(h rpc.Handler) rpc.Handler {
+	return rpc.HandlerFunc(func(ctx context.Context, req *rpc.Request) (any, error) {
+		if req.Method == "ping" && !req.IsNotification() {
+			return protocol.PingResult{}, nil
+		}
+		if h == nil {
+			if req.IsNotification() {
+				return nil, nil
+			}
+			return nil, rpc.Errorf(rpc.CodeMethodNotFound, "method not found: %s", req.Method)
+		}
+		return h.Handle(ctx, req)
+	})
+}

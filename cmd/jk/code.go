@@ -1,0 +1,409 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"jumpkick.build/jk/internal/cli/args"
+	"jumpkick.build/jk/internal/cli/output"
+	"jumpkick.build/jk/internal/tui"
+	"jumpkick.build/jk/protocol"
+)
+
+// `jk code`: questions about the code graph the daemon keeps per workspace (the graph family of
+// the client contract). A person reads the answer as the MCP tools render it; -O jsonl prints its
+// rows (one object per site, declaration, row or dependent) and then the answer's summary, whose
+// `complete` says whether the answer may be taken as all there is.
+
+func (c *client) codeCommand() *args.Command {
+	budget := args.Value("<N>", "Token budget of the answer (default 2000)", "--budget")
+	noFresh := args.Flag("Answer from the facts as they are: do not first compile what an edit left stale", "--no-fresh")
+	usages := &args.Command{
+		Name: "usages", Help: "Every use of a symbol or anchor (Type.method, env:NAME, file:<path>)", OutputFormats: machineFormats,
+		Params: []args.Param{{Name: "name", Help: "A name, a symbol id, an anchor or file:<path>", Arity: args.One}},
+		Options: []args.Opt{budget, noFresh,
+			args.Flag("Follow callers' callers, nearest first", "-t", "--transitive"),
+			args.Value("<N>", "Hops a transitive answer follows (default 8, at most 50)", "-L", "--max-hops")},
+		Run: c.cmdCodeUsages,
+	}
+	find := &args.Command{
+		Name: "find", Help: "Declarations and anchors whose name matches a glob", OutputFormats: machineFormats,
+		Params: []args.Param{{Name: "pattern", Help: "A whole-name glob: * any run, ? one character", Arity: args.One}},
+		Options: []args.Opt{
+			args.Value("<KINDS>", "Only these declaration kinds (comma-separated: function, type, method, …)", "-t", "--kind").SplitOn(","),
+			args.Value("<VIS>", "Only declarations of this visibility (public, protected, package, private)", "-p", "--visibility"),
+			args.Value("<TYPE>", "Only types that extend this one", "-E", "--extends"),
+			args.Value("<TYPE>", "Only types that implement this one", "-I", "--implements"),
+			args.Value("<ANNOTATION>", "Only declarations annotated with this", "-A", "--annotated"),
+			budget, noFresh,
+		},
+		Run: c.cmdCodeFind,
+	}
+	read := &args.Command{
+		Name: "read", Help: "A symbol's source, or a file's structure", OutputFormats: machineFormats,
+		Params:  []args.Param{{Name: "address", Help: "Type, Type.member or a file path", Arity: args.One}},
+		Options: []args.Opt{args.Value("<VIEW>", "content (default), structure or headline", "--view"), budget, noFresh},
+		Run: func(ctx context.Context, inv *args.Invocation) int {
+			return c.cmdCodeTool(ctx, inv, "Read", "read", map[string]any{"address": inv.Positionals()[0], "view": value(inv, "view"), "token_budget": intValue(inv, "budget", 0), "fresh": !inv.IsSet("no-fresh")})
+		},
+	}
+	query := &args.Command{
+		Name: "query", Help: "A question about the code, answered from the graph within a budget", OutputFormats: machineFormats,
+		Params:  []args.Param{{Name: "question", Help: "The question", Arity: args.OneOrMore}},
+		Options: []args.Opt{budget, noFresh},
+		Run: func(ctx context.Context, inv *args.Invocation) int {
+			return c.cmdCodeTool(ctx, inv, "Query", "query", map[string]any{"question": strings.Join(inv.Positionals(), " "), "token_budget": intValue(inv, "budget", 0), "fresh": !inv.IsSet("no-fresh")})
+		},
+	}
+	rename := &args.Command{
+		Name: "rename", Help: "Rename (or, qualified, move) Type.method, Type.field, Type or a package; proven by a rebuild", OutputFormats: machineFormats,
+		Params: []args.Param{{Name: "address", Help: "What to rename", Arity: args.One}, {Name: "to", Help: "Its new name", Arity: args.One}},
+		Options: []args.Opt{
+			args.Value("<IDS>", "Apply uses it listed but did not edit: c1,c3 / c2-c5 / declared / inferred / all", "--also"),
+			args.Flag("Do not run the edited members' tests after", "--no-check")},
+		Run: func(ctx context.Context, inv *args.Invocation) int {
+			p := inv.Positionals()
+			return c.cmdCodeTool(ctx, inv, "Rename", "rename", map[string]any{"address": p[0], "to": p[1], "also": value(inv, "also"), "check": !inv.IsSet("no-check")})
+		},
+	}
+	del := &args.Command{
+		Name: "delete", Help: "Delete Type.method, Type.field or Type when nothing uses it; proven by a rebuild", OutputFormats: machineFormats,
+		Params:  []args.Param{{Name: "address", Help: "What to delete", Arity: args.One}},
+		Options: []args.Opt{args.Value("<KIND>", "method, field or type", "--kind")},
+		Run: func(ctx context.Context, inv *args.Invocation) int {
+			return c.cmdCodeTool(ctx, inv, "Delete", "delete", map[string]any{"address": inv.Positionals()[0], "kind": value(inv, "kind")})
+		},
+	}
+	move := &args.Command{
+		Name: "move", Help: "Move a static Type.method or Type.field to another type; proven by a rebuild", OutputFormats: machineFormats,
+		Params:  []args.Param{{Name: "address", Help: "What to move", Arity: args.One}, {Name: "to", Help: "The type it moves to", Arity: args.One}},
+		Options: []args.Opt{args.Value("<ROUTE>", "An instance method's route, as the last move listed: f1, p1", "--via")},
+		Run: func(ctx context.Context, inv *args.Invocation) int {
+			p := inv.Positionals()
+			return c.cmdCodeTool(ctx, inv, "Move", "move", map[string]any{"address": p[0], "to": p[1], "via": value(inv, "via")})
+		},
+	}
+	pullUp := &args.Command{
+		Name: "pull-up", Help: "Pull an instance Type.method or Type.field up to the type Type extends", OutputFormats: machineFormats,
+		Params:  []args.Param{{Name: "address", Help: "What to pull up", Arity: args.One}},
+		Options: []args.Opt{args.Value("<TYPE>", "The type it goes to (default: the one Type extends)", "--to")},
+		Run: func(ctx context.Context, inv *args.Invocation) int {
+			return c.cmdCodeTool(ctx, inv, "Pull up", "pull_up", map[string]any{"address": inv.Positionals()[0], "to": value(inv, "to")})
+		},
+	}
+	extract := &args.Command{
+		Name: "extract-interface", Help: "Create an interface from a type's public methods and switch the uses that need only them", OutputFormats: machineFormats,
+		Params: []args.Param{{Name: "address", Help: "The type", Arity: args.One}, {Name: "to", Help: "The new interface", Arity: args.One}},
+		Options: []args.Opt{
+			args.Value("<METHODS>", "a,b: every overload of each (default every public one that overrides nothing)", "--methods"),
+			args.Flag("Only create the interface; switch no use", "--no-switch")},
+		Run: func(ctx context.Context, inv *args.Invocation) int {
+			p := inv.Positionals()
+			return c.cmdCodeTool(ctx, inv, "Extract interface", "extract_interface", map[string]any{"address": p[0], "to": p[1], "methods": value(inv, "methods"), "switch": !inv.IsSet("no-switch")})
+		},
+	}
+	outline := &args.Command{
+		Name: "outline", Help: "A file's declarations and the anchors it names", OutputFormats: machineFormats,
+		Params:  []args.Param{{Name: "file", Help: "The file", Arity: args.One}},
+		Options: []args.Opt{budget, noFresh}, Run: c.cmdCodeOutline,
+	}
+	impact := &args.Command{
+		Name: "impact", Help: "What depends, transitively, on symbols or files", OutputFormats: machineFormats,
+		Params: []args.Param{{Name: "name", Help: "Symbols or file:<path>", Arity: args.OneOrMore}},
+		Options: []args.Opt{
+			args.Value("<N>", "Hops to follow (default 8)", "--hops"),
+			budget, noFresh,
+		},
+		Run: c.cmdCodeImpact,
+	}
+	status := &args.Command{
+		Name: "status", Help: "The workspace's graph: files, tiers, last index and refresh", OutputFormats: machineFormats,
+		Options: []args.Opt{args.Flag("Bring the graph up to date first (index it when there is none)", "--refresh")},
+		Run:     c.cmdCodeStatus,
+	}
+	return &args.Command{
+		Name: "code", Help: "Ask the code graph (usages, find, read, query, outline, impact, status) and refactor (rename, delete, move, pull-up, extract-interface)",
+		Subcommands: []*args.Command{usages, find, read, query, outline, impact, status, rename, del, move, pullUp, extract},
+	}
+}
+
+// codeCall runs one graph request against the daemon.
+func (c *client) codeCall(ctx context.Context, inv *args.Invocation, title, method string, params func(dir string) any, result any) (output.Decision, *tui.Console, int, bool) {
+	d := c.decide(inv, true)
+	con := c.console(d)
+	dir, err := c.jobDir(inv)
+	if err != nil {
+		return d, con, c.fail(con, title, err.Error()), false
+	}
+	conn, _, err := c.dial(ctx, DialRequest{Purpose: protocol.PurposeConnect, Spawn: true})
+	if err != nil {
+		return d, con, c.fail(con, title, errText(err)), false
+	}
+	defer conn.Close()
+	if err := conn.Call(ctx, method, params(dir), result); err != nil {
+		return d, con, c.fail(con, title, journalError(method, err)), false
+	}
+	return d, con, 0, true
+}
+
+// printAnswer is the person's view: the rendered answer, then the note.
+func (c *client) printAnswer(con *tui.Console, text, note string) {
+	lines := strings.Split(strings.TrimRight(text, "\n"), "\n")
+	if note != "" {
+		lines = append(lines, con.OutTheme().Dim(note))
+	}
+	con.Out(lines...)
+}
+
+// value is a flag's value, trimmed ("" when it is not given).
+func value(inv *args.Invocation, name string) string {
+	v, _ := inv.Value(name)
+	return strings.TrimSpace(v)
+}
+
+// cmdCodeTool asks one of jkd's MCP tools (a refactoring, read, query, or a question with flags
+// only the tool takes) and prints its answer: its text, or with -O jsonl its structured answer.
+// A tool jkd does not serve says so and fails.
+func (c *client) cmdCodeTool(ctx context.Context, inv *args.Invocation, title, tool string, arguments map[string]any) int {
+	d := c.decide(inv, true)
+	con := c.console(d)
+	defer con.Close()
+	dir, err := c.jobDir(inv)
+	if err != nil {
+		return c.fail(con, title, err.Error())
+	}
+	for k, v := range arguments {
+		if v == "" || v == 0 {
+			delete(arguments, k)
+		}
+	}
+	project := workspaceRoot(dir)
+	if project == dir && !fileExists(filepath.Join(dir, "jk.toml")) {
+		if r := c.daemonWorkspaceRoot(ctx, dir); r != "" {
+			project = r
+		}
+	}
+	arguments["dir"] = project
+	ans, err := c.callTool(ctx, project, tool, arguments)
+	if err != nil {
+		if strings.Contains(err.Error(), "nknown tool") {
+			return c.fail(con, title, "this jkd does not serve "+tool+" (no backend for it here)")
+		}
+		return c.fail(con, title, err.Error())
+	}
+	if d.Machine {
+		p := output.NewPrinter(c.stdout)
+		var obj map[string]any
+		if len(ans.Structured) > 0 && json.Unmarshal(ans.Structured, &obj) == nil {
+			_ = p.EmitObject("code-"+strings.ReplaceAll(tool, "_", "-"), obj)
+		} else {
+			_ = p.EmitObject("code-"+strings.ReplaceAll(tool, "_", "-"), map[string]any{"text": ans.Text, "isError": ans.IsError})
+		}
+	} else if ans.IsError {
+		con.Err(strings.Split(strings.TrimRight(ans.Text, "\n"), "\n")...)
+	} else {
+		c.printAnswer(con, ans.Text, "")
+	}
+	if ans.IsError {
+		return tui.ExitFailure
+	}
+	return tui.ExitOK
+}
+
+func (c *client) cmdCodeUsages(ctx context.Context, inv *args.Invocation) int {
+	if inv.IsSet("transitive") || inv.IsSet("max-hops") {
+		return c.cmdCodeTool(ctx, inv, "Usages", "usages", map[string]any{"address": inv.Positionals()[0], "transitive": inv.IsSet("transitive"),
+			"max_hops": intValue(inv, "max-hops", 0), "token_budget": intValue(inv, "budget", 0), "fresh": !inv.IsSet("no-fresh")})
+	}
+	var r protocol.GraphUsagesResult
+	d, con, code, ok := c.codeCall(ctx, inv, "Usages", "graph/usages", func(dir string) any {
+		return protocol.GraphUsagesParams{Dir: dir, Env: envMap(c.environ()), Query: inv.Positionals()[0], Budget: intValue(inv, "budget", 0), Fresh: freshParam(inv)}
+	}, &r)
+	defer con.Close()
+	if !ok {
+		return code
+	}
+	if d.Machine {
+		p := output.NewPrinter(c.stdout)
+		for _, s := range r.Sites {
+			_ = p.EmitObject("graph-site", s)
+		}
+		_ = p.EmitObject("graph-usages", struct {
+			Query    string                 `json:"query"`
+			Targets  []protocol.GraphSymbol `json:"targets,omitempty"`
+			Sites    int                    `json:"sites"`
+			Tally    protocol.GraphTally    `json:"tally"`
+			Coverage protocol.GraphCoverage `json:"coverage"`
+			Complete bool                   `json:"complete"`
+			Note     string                 `json:"note,omitempty"`
+			protocol.GraphAnswerTier
+		}{r.Query, r.Targets, len(r.Sites), r.Tally, r.Coverage, r.Complete, r.Note, r.GraphAnswerTier})
+		return tui.ExitOK
+	}
+	c.printAnswer(con, r.Text, r.Note)
+	return tui.ExitOK
+}
+
+func (c *client) cmdCodeFind(ctx context.Context, inv *args.Invocation) int {
+	if v, e, i, a := value(inv, "visibility"), value(inv, "extends"), value(inv, "implements"), value(inv, "annotated"); v+e+i+a != "" {
+		return c.cmdCodeTool(ctx, inv, "Find", "find", map[string]any{"name": inv.Positionals()[0], "kind": strings.Join(inv.Values("kind"), ","),
+			"visibility": v, "extends": e, "implements": i, "annotated": a, "token_budget": intValue(inv, "budget", 0)})
+	}
+	var r protocol.GraphFindResult
+	d, con, code, ok := c.codeCall(ctx, inv, "Find", "graph/find", func(dir string) any {
+		return protocol.GraphFindParams{Dir: dir, Env: envMap(c.environ()), Pattern: inv.Positionals()[0], Kinds: inv.Values("kind"), Budget: intValue(inv, "budget", 0), Fresh: freshParam(inv)}
+	}, &r)
+	defer con.Close()
+	if !ok {
+		return code
+	}
+	if d.Machine {
+		p := output.NewPrinter(c.stdout)
+		for _, s := range r.Decls {
+			_ = p.EmitObject("graph-decl", s)
+		}
+		for _, s := range r.Anchors {
+			_ = p.EmitObject("graph-anchor", s)
+		}
+		_ = p.EmitObject("graph-find", withTier(map[string]any{"pattern": r.Pattern, "decls": len(r.Decls), "anchors": len(r.Anchors), "coverage": r.Coverage, "complete": r.Complete}, r.Note, r.GraphAnswerTier))
+		return tui.ExitOK
+	}
+	c.printAnswer(con, r.Text, r.Note)
+	return tui.ExitOK
+}
+
+func (c *client) cmdCodeOutline(ctx context.Context, inv *args.Invocation) int {
+	var r protocol.GraphOutlineResult
+	d, con, code, ok := c.codeCall(ctx, inv, "Outline", "graph/outline", func(dir string) any {
+		f := inv.Positionals()[0]
+		if !filepath.IsAbs(f) {
+			f = filepath.Join(dir, f)
+		}
+		return protocol.GraphOutlineParams{Dir: dir, Env: envMap(c.environ()), File: f, Budget: intValue(inv, "budget", 0), Fresh: freshParam(inv)}
+	}, &r)
+	defer con.Close()
+	if !ok {
+		return code
+	}
+	if d.Machine {
+		p := output.NewPrinter(c.stdout)
+		for _, row := range r.Rows {
+			_ = p.EmitObject("graph-outline-row", row)
+		}
+		for _, a := range r.Anchors {
+			_ = p.EmitObject("graph-anchor", a)
+		}
+		_ = p.EmitObject("graph-outline", withTier(map[string]any{"file": r.File, "found": r.Found, "rows": len(r.Rows), "coverage": r.Coverage, "complete": r.Complete}, r.Note, r.GraphAnswerTier))
+		return tui.ExitOK
+	}
+	if !r.Found {
+		return c.fail(con, "Outline", "no such file in the graph: "+r.File)
+	}
+	c.printAnswer(con, r.Text, r.Note)
+	return tui.ExitOK
+}
+
+func (c *client) cmdCodeImpact(ctx context.Context, inv *args.Invocation) int {
+	var r protocol.GraphImpactResult
+	d, con, code, ok := c.codeCall(ctx, inv, "Impact", "graph/impact", func(dir string) any {
+		return protocol.GraphImpactParams{Dir: dir, Env: envMap(c.environ()), Query: inv.Positionals(), MaxHops: intValue(inv, "hops", 0), Budget: intValue(inv, "budget", 0), Fresh: freshParam(inv)}
+	}, &r)
+	defer con.Close()
+	if !ok {
+		return code
+	}
+	if d.Machine {
+		p := output.NewPrinter(c.stdout)
+		for _, dep := range r.Dependents {
+			_ = p.EmitObject("graph-dependent", dep)
+		}
+		_ = p.EmitObject("graph-impact", withTier(map[string]any{"seeds": r.Seeds, "dependents": len(r.Dependents), "cut": r.Cut, "tally": r.Tally, "coverage": r.Coverage, "complete": r.Complete}, r.Note, r.GraphAnswerTier))
+		return tui.ExitOK
+	}
+	c.printAnswer(con, r.Text, r.Note)
+	return tui.ExitOK
+}
+
+func (c *client) cmdCodeStatus(ctx context.Context, inv *args.Invocation) int {
+	var r protocol.GraphStatusResult
+	d, con, code, ok := c.codeCall(ctx, inv, "Graph", "graph/status", func(dir string) any {
+		return protocol.GraphStatusParams{Dir: dir, Env: envMap(c.environ()), Refresh: inv.IsSet("refresh")}
+	}, &r)
+	defer con.Close()
+	if !ok {
+		return code
+	}
+	if d.Machine {
+		_ = output.NewPrinter(c.stdout).EmitObject("graph-status", r)
+		return tui.ExitOK
+	}
+	t := con.OutTheme()
+	lines := []string{tui.MenuWedge("Graph", r.Workspace).Line(t, 0)}
+	row := func(k, v string) { lines = append(lines, "  "+padRight(k, 10)+v) }
+	if r.State == "none" {
+		row("State", "not indexed yet (jk code status --refresh indexes it; any graph question does)")
+	} else {
+		row("Files", strconv.Itoa(r.Files)+" ("+strconv.Itoa(r.ExactFiles)+" with exact facts, "+strconv.Itoa(r.SyntacticFiles)+" syntactic only, "+strconv.Itoa(r.PartialFiles)+" partial)")
+		row("Graph", strconv.Itoa(r.Nodes)+" nodes, "+strconv.Itoa(r.Edges)+" edges")
+		if r.Tier != "" {
+			row("Tier", r.Tier)
+		}
+		if r.IndexMs > 0 {
+			row("Indexed", historyDuration(r.IndexMs)+" "+ago(r.IndexedAt, c.clock()().UnixMilli()))
+		}
+		if r.RefreshedAt > 0 {
+			row("Refreshed", historyDuration(r.RefreshMs)+" "+ago(r.RefreshedAt, c.clock()().UnixMilli()))
+		}
+		for _, m := range r.Members {
+			v := "syntactic only"
+			if m.Exact {
+				v = "exact"
+			}
+			if m.Note != "" {
+				v += " (" + m.Note + ")"
+			}
+			row("Member", firstNonEmpty(m.Member, ".")+": "+v)
+		}
+	}
+	if r.Note != "" {
+		lines = append(lines, t.Dim(r.Note))
+	}
+	con.Out(lines...)
+	return tui.ExitOK
+}
+
+// withTier adds an answer's note and tier to its -O jsonl summary.
+func withTier(m map[string]any, note string, t protocol.GraphAnswerTier) map[string]any {
+	if note != "" {
+		m["note"] = note
+	}
+	if t.Tier != "" {
+		m["tier"] = t.Tier
+	}
+	if len(t.Passes) > 0 {
+		m["passes"] = t.Passes
+	}
+	if t.AskAgainMs > 0 {
+		m["askAgainMs"] = t.AskAgainMs
+	}
+	return m
+}
+
+func padRight(s string, n int) string {
+	if len(s) >= n {
+		return s + " "
+	}
+	return s + strings.Repeat(" ", n-len(s))
+}
+
+// freshParam is --no-fresh as a graph question's fresh parameter (nil: the default, fresh).
+func freshParam(inv *args.Invocation) *bool {
+	if !inv.IsSet("no-fresh") {
+		return nil
+	}
+	f := false
+	return &f
+}

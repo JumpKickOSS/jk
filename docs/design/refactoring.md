@@ -1,0 +1,143 @@
+# Refactoring on exact facts: design (rename first)
+
+2026-11-28, worker Z3. This is the design for task item 4 ("rename, verified"), written from how
+the Java-only jk does its five refactorings (`plugins/graph`, MCP tools in
+`server/engine/.../mcp/tools/CodeGraphTool.java:84-213`, `McpRenameCheck`). Paths below:
+`G/` = `~/src/oss/jk-java/plugins/graph/src/main/java/cc/jumpkick/graph/` (the frozen Java-only jk; `plugins/graph`
+is not in `packs/java/jvm`).
+
+**Built (2026-11-28, worker A2, branch `refactor`): rename and safe delete**, in
+`internal/refactor`, for Java and Go, behind the MCP `rename` and `delete` tools. How it differs
+from the design below:
+- The pack's rules are descriptor data (`graph.refactor`, `protocol.RefactorRules`: identifier,
+  reserved words, companions, the kinds a file is named after, entry names, inert annotations,
+  comment prefixes), not a `refactor/rules` method: the core needs no pack round trip.
+- Before planning, the engine runs a build of the workspace with the test stage's step kinds
+  skipped (`skipKinds`, now honoured by the Java planner): tests compiled, not run, so their
+  facts are exact, as the old engine compiled tests first. The same build verifies after the edit.
+- The proof is on the settled graph (`Plan.prove`): every renamed id has exactly the planned sites
+  (columns moved by the edits before them on their line, a moved file under its new path), the
+  old id none; a renamed type's members keep their use counts. A local (an anonymous class's
+  method) keeps its id and is compared under it.
+- A file of a built member without exact facts for its content refuses the plan; a file no build
+  compiles (guard sources, templates) is a candidate. Text candidates (`RenameText`), prose
+  (`RenameMentions`), package renames and type moves are not built and are refused with that said.
+- `check` runs the edited members' tests; there is no guard run.
+- Move, pull up and extract interface are not built (the tools answer that they are not
+  available, with the uses to edit by hand).
+
+## What the old engine does
+
+**Tool shapes.** Every tool takes `dir`; there is no dry run.
+- `rename(address, to, also, check=true)`. `address` is `Type.method`, `Type.method(int,String)`
+  for one overload, `Type.field`, `Type` or `a.pkg`. A qualified `to` on a type moves it.
+  - The answer gives counts by kind, then each edited file with its lines.
+  - Uses it did not edit are listed as candidates `c1…` (graded must, bound, declared,
+    inferred), and hazards as `h1…`. `also=c1,c3|declared|all` applies candidates later.
+  - Asking the same rename again says "Already renamed".
+- `delete(address, kind)`: refuses while anything uses the symbol, and lists the uses.
+- `move(address, to, via)`, `pull_up(address, to)`, and
+  `extract_interface(address, to, methods, switch=true)`.
+
+**Rename pipeline** (`G/RenameOp`, `GraphRename`, `SymbolRename`, `PackageMove`).
+1. Compile what is stale, tests included. A source edited since the last build refuses
+   the rename.
+2. Resolve the target from class-file facts. A method's family is every override up and down
+   the hierarchy that shares the descriptor (`GraphRename.family`, :795): renaming an
+   interface method renames every implementation, and the reverse. It refuses a clash in a
+   related class, `@Override` of a method outside the workspace, and Object's methods.
+3. Edit positions come first from javac's `.refs` spans (`ReferenceIndex.rename`). These are
+   used only while the file's digest matches and every span still spells the old name.
+   - If not, a token search is accepted only where its counts equal the class-file call counts.
+   - Anything left is a candidate, not an edit.
+   - Javadoc `j` spans are edited too. Comments and documents that can only mean the symbol are
+     rewritten; the rest are listed (`RenameMentions`).
+4. Fields bring their accessors (`getX`/`isX`/`setX`, the record accessor), each with its own
+   family.
+   - Strings, templates, config keys, SQL and JPQL become candidates (`RenameText`).
+   - JPA columns, JSON names and the serialized form are hazards.
+5. Types rename their file when it is named after them. Packages move their directories and
+   rewrite package lines, imports and `module-info`. They refuse package-private access across
+   the new line.
+6. **Verify** (`RenameStore`, `RenameProof`, `RenameCheck`).
+   - Undo is written before any file is touched: blobs plus a `restore/delete/unmove` manifest
+     under `target/graph/rename/undo`.
+   - Then the files are written, along with a proof file listing the modules touched and the
+     old symbol's references at their expected new lines.
+   - Those modules are compiled, main and tests. The proof holds when javac gives the new
+     symbol exactly the old one's references and the old symbol none. A failed compile or a
+     failed proof applies the undo.
+   - `McpRenameCheck` then runs the edited modules' tests and guard, and lists candidates
+     nobody applied, so the answer never says done while a use must still change.
+
+**The other four.** Each checks hazards first and writes nothing when one applies.
+- Safe delete (`SafeDelete`) looks for uses, overrides either way, anchors, framework
+  annotations, `main` and reflection strings. It removes the declaration with its annotations
+  and Javadoc.
+- Move (`MoveMember`, `MoveHazards`, `MoveImports`) cuts and reindents the member, requalifies
+  its uses and fixes imports.
+- Instance move routes through a field or parameter of the target type.
+- Pull up requires a superclass and adds `@Override` to sibling subclasses.
+- Extract interface writes the interface and adds `implements` and `@Override`. It retypes a
+  variable only when every use calls an interface method.
+
+## Design for jkd
+
+The neutral core (Go, `internal/refactor`, new) owns the plan, the edits, undo, the proof and
+the answer. The pack owns what only the language knows.
+
+**Facts it needs, all present now.**
+- Exact spans of every name: the `jk:graph` report for Java, `gograph` for Go.
+- Symbol ids with overload disambiguators.
+- `overrides` edges, transitively for Java.
+- `write`/`read`/`call` relations.
+- A file digest per fragment: a rename refuses a file whose current digest is not the one
+  its exact facts were read from ("edited since the last build", as the old engine says).
+
+**Plan.** `Plan(address, to) → Edits`.
+1. Resolve with `query.Resolve` (signatures pick an overload).
+2. The family is the closure over `overrides` edges, both directions, within the workspace. A
+   member of the family outside it (a library method) refuses the rename.
+3. The edits are every occurrence edge to a family member whose span spells the old name,
+   replaced at its byte span, plus the declarations' name spans.
+4. Clash checks run on the graph: another declaration of the new name under the same parent,
+   or in a supertype or subtype of the family's owners.
+5. Mentions graded inferred or ambiguous become candidates `c1…`, never edits.
+6. Anchors and strings: the old engine's `RenameText` rules are Java's. They move to the pack
+   as a `refactor/candidates` hook later; rename ships without them, and says so in the answer.
+
+**What the pack supplies** (a new pack method `refactor/rules`, Java and Go answer from their
+packs):
+- Companion renames: accessors and record components for Java, nothing for Go.
+- A file rename when the file is named after a type.
+- Package moves (directories, package lines, imports).
+- Whether a name is legal.
+None of this is in the core: the core never names a getter.
+
+**Apply and verify.**
+1. Undo: under `<state>/refactor/undo/`, write blobs of every file touched plus a manifest.
+   Apply the edits with one atomic rename per file.
+2. Recompile the members whose files changed and their dependents, through the ordinary job
+   pipeline (`job/submit` with those members, kind `build`, tests compiled). This is what the
+   build already does, so the action cache keeps it cheap.
+3. Proof: after the build, the next `jk:graph` reports (Java) or the exact pass (Go) give the
+   new symbol's occurrences. They must be exactly the planned spans. If the build fails or the
+   proof differs, the undo is applied and the answer says why.
+4. With `check` set, the edited members' tests run (the build tool's `test` kind with
+   `members`), as `McpRenameCheck` does. There is no guard lane in jkd yet.
+
+**MCP surface.** `rename(address, to, also, check, dir)`, the old tool's name and shape. The
+card is already in `internal/mcp/tools/code.go:695`; it is hidden behind `NoRefactor` until a
+backend exists (`internal/mcp/tools/backends.go`). The answer follows the old text: counts,
+edited files with lines, candidates, then "Checked by JumpKick: build passed, N tests passed".
+
+**Locals.** The Java report declares locals as `local <n>` symbols with spans, and the Go pass
+does the same. A local rename needs only that file and its member's compile.
+
+**Order of work.** First rename of a method, field, type or local, for Java and Go. Then
+safe delete, which is the same family and uses with a refusal instead of edits. Then move and
+pull up, which need the pack's rules for a body's extent and imports. Extract interface comes
+last.
+
+**Not decided.** Renames inside generated sources (the facts skip files outside the
+workspace). Rename across a library boundary is refused, as the old engine does.

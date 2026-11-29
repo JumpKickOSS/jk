@@ -1,0 +1,320 @@
+package graph
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+)
+
+// Grade says how an edge is known. Grades are ordered strongest first.
+type Grade uint8
+
+const (
+	// Bound: a compiler or generator bound the reference to the symbol.
+	Bound Grade = iota + 1
+	// Declared: read from the syntax of the code or of a definition file (a
+	// parser's tree, an annotation's literal, a config file's key).
+	Declared
+	// Inferred: a name or string matched; a lead, not a fact.
+	Inferred
+	// Ambiguous: a name matched more than one candidate; one edge per candidate.
+	Ambiguous
+)
+
+var gradeNames = [...]string{"", "bound", "declared", "inferred", "ambiguous"}
+
+func (g Grade) String() string {
+	if int(g) < len(gradeNames) && g != 0 {
+		return gradeNames[g]
+	}
+	return fmt.Sprintf("Grade(%d)", uint8(g))
+}
+
+// Valid reports whether g is one of the four grades.
+func (g Grade) Valid() bool { return g >= Bound && g <= Ambiguous }
+
+// Grounded reports whether an answer may count the edge toward completeness:
+// bound and declared edges are; inferred and ambiguous ones are leads.
+func (g Grade) Grounded() bool { return g == Bound || g == Declared }
+
+// Marked reports whether an answer marks the edge ("(inferred)").
+func (g Grade) Marked() bool { return g == Inferred || g == Ambiguous }
+
+// Stronger reports whether g is surer than h.
+func (g Grade) Stronger(h Grade) bool { return g != 0 && (h == 0 || g < h) }
+
+// ParseGrade reads a grade's name.
+func ParseGrade(s string) (Grade, error) {
+	for i, n := range gradeNames {
+		if i > 0 && n == s {
+			return Grade(i), nil
+		}
+	}
+	return 0, fmt.Errorf("unknown grade %q", s)
+}
+
+func (g Grade) MarshalJSON() ([]byte, error) {
+	if !g.Valid() {
+		return nil, fmt.Errorf("cannot encode %v", g)
+	}
+	return json.Marshal(g.String())
+}
+
+func (g *Grade) UnmarshalJSON(b []byte) error {
+	var s string
+	if err := json.Unmarshal(b, &s); err != nil {
+		return err
+	}
+	v, err := ParseGrade(s)
+	*g = v
+	return err
+}
+
+// Tally counts edges by grade.
+type Tally [Ambiguous + 1]int
+
+// Add counts one edge.
+func (t *Tally) Add(g Grade) {
+	if g.Valid() {
+		t[g]++
+	}
+}
+
+// Total is the number of edges counted.
+func (t Tally) Total() int { return t[Bound] + t[Declared] + t[Inferred] + t[Ambiguous] }
+
+// Complete reports whether the grades allow an answer over these edges to say
+// it is complete: it counted at least one edge and every one is bound or
+// declared. That is necessary, not sufficient: use [Tally.CompleteOver], which
+// also requires every source that could hold such an edge to have been read
+// by a type checker.
+func (t Tally) Complete() bool { return t.Total() > 0 && t.Grounded() }
+
+// Grounded reports whether no edge counted is inferred or ambiguous (true for
+// an empty tally).
+func (t Tally) Grounded() bool { return t[Inferred] == 0 && t[Ambiguous] == 0 }
+
+// Coverage is what an answer knows about the sources it read: how many of the
+// files that could hold an edge it counts had no exact-tier facts (only a
+// parser read them), how many an extractor did not finish or a type checker
+// reported problems in ([File.Partial]), and how many nothing read at all
+// because the walk skipped them ([Graph.Unread]; counted in Files too). Unextracted counts the
+// files of the tree no extractor reads at all (no graph extractor claims their kind:
+// [UnreadFile.NoExtractor]): not in Files and not against [Coverage.Exact], since no type
+// checker reads them either, but every answer says how many were not searched.
+type Coverage struct {
+	Files, Syntactic, Partial, Unread int
+	Unextracted                       int
+}
+
+// Exact reports whether every involved file had exact-tier facts and was read
+// to its end.
+func (c Coverage) Exact() bool { return c.Syntactic == 0 && c.Partial == 0 && c.Unread == 0 }
+
+// Tier is the tier an answer over this coverage rests on: "exact" when every
+// file it depends on has exact facts read whole, "syntactic" when none has, else
+// "mixed"; "" when it depends on no file.
+func (c Coverage) Tier() string {
+	switch {
+	case c.Files == 0:
+		return ""
+	case c.Exact():
+		return "exact"
+	case c.Syntactic+c.Unread >= c.Files:
+		return "syntactic"
+	}
+	return "mixed"
+}
+
+// CompleteOver reports whether an answer over these edges may call itself
+// complete: every edge counted is bound or declared AND every file that could
+// hold one was read whole by a type checker. With no edge at all, "nothing
+// uses it" is complete under the same coverage.
+func (t Tally) CompleteOver(c Coverage) bool { return t.Grounded() && c.Exact() }
+
+// TallyOf counts edges by grade.
+func TallyOf(edges []Edge) Tally {
+	var t Tally
+	for _, e := range edges {
+		t.Add(e.Grade)
+	}
+	return t
+}
+
+// Tier is the kind of source a fragment came from.
+type Tier uint8
+
+const (
+	// Syntactic facts come from a parser or scanner: they exist for broken code
+	// and with no toolchain installed.
+	Syntactic Tier = iota + 1
+	// Exact facts come from the language's own type checker: they exist when the
+	// code compiles. For a file they supersede the syntactic facts of the same
+	// symbols and occurrences.
+	Exact
+)
+
+func (t Tier) String() string {
+	switch t {
+	case Syntactic:
+		return "syntactic"
+	case Exact:
+		return "exact"
+	}
+	return fmt.Sprintf("Tier(%d)", uint8(t))
+}
+
+// DefaultGrade is the grade of a reference whose target the extractor named
+// itself: bound for the exact tier, declared for the syntactic one.
+func (t Tier) DefaultGrade() Grade {
+	if t == Exact {
+		return Bound
+	}
+	return Declared
+}
+
+// ParseTier reads a tier's name.
+func ParseTier(s string) (Tier, error) {
+	switch s {
+	case "syntactic":
+		return Syntactic, nil
+	case "exact":
+		return Exact, nil
+	}
+	return 0, fmt.Errorf("unknown tier %q", s)
+}
+
+func (t Tier) MarshalJSON() ([]byte, error) {
+	if t != Syntactic && t != Exact {
+		return nil, fmt.Errorf("cannot encode %v", t)
+	}
+	return json.Marshal(t.String())
+}
+
+func (t *Tier) UnmarshalJSON(b []byte) error {
+	var s string
+	if err := json.Unmarshal(b, &s); err != nil {
+		return err
+	}
+	v, err := ParseTier(s)
+	*t = v
+	return err
+}
+
+// DeclKind is a declaration's kind: an open vocabulary over this shared set.
+// A pack that has a finer word ("record", "trait", "struct", "annotation")
+// puts it in [Decl.Subkind] and picks the nearest shared kind here, so a
+// question about "types" finds every language's types.
+type DeclKind string
+
+const (
+	KindModule      DeclKind = "module"    // a package, crate, assembly, namespace
+	KindType        DeclKind = "type"      // a class, struct, record, alias
+	KindInterface   DeclKind = "interface" // an interface, trait, protocol
+	KindEnum        DeclKind = "enum"
+	KindFunction    DeclKind = "function"
+	KindMethod      DeclKind = "method"
+	KindConstructor DeclKind = "constructor"
+	KindField       DeclKind = "field"
+	KindProperty    DeclKind = "property"
+	KindConstant    DeclKind = "constant" // incl. an enum member
+	KindVariable    DeclKind = "variable"
+	KindParameter   DeclKind = "parameter"
+	KindMacro       DeclKind = "macro"
+)
+
+// SharedKinds lists the shared declaration kinds.
+var SharedKinds = []DeclKind{
+	KindModule, KindType, KindInterface, KindEnum, KindFunction, KindMethod, KindConstructor,
+	KindField, KindProperty, KindConstant, KindVariable, KindParameter, KindMacro,
+}
+
+// IsTypeLike reports whether k declares a type.
+func (k DeclKind) IsTypeLike() bool { return k == KindType || k == KindInterface || k == KindEnum }
+
+// IsCallable reports whether k can be called.
+func (k DeclKind) IsCallable() bool {
+	return k == KindFunction || k == KindMethod || k == KindConstructor || k == KindMacro
+}
+
+// Visibilities, most visible first; an open vocabulary like [DeclKind].
+// "package" is visible to its own package or module only; "internal" to its
+// assembly, module or compilation unit set.
+const (
+	VisPublic    = "public"
+	VisProtected = "protected"
+	VisInternal  = "internal"
+	VisPackage   = "package"
+	VisPrivate   = "private"
+)
+
+// Relations an edge may carry: an open vocabulary, these the shared words.
+// An occurrence's role is its relation.
+const (
+	RelContains   = "contains"   // a file or declaration to a declaration inside it
+	RelReference  = "reference"  // any other use of a name
+	RelCall       = "call"       // a call or construction
+	RelRead       = "read"       // a field, property or variable read
+	RelWrite      = "write"      // a field, property or variable assignment
+	RelImport     = "import"     // an import, include or use of a module or symbol
+	RelTypeRef    = "type"       // a name used as a type (a declaration's type, a cast)
+	RelInherits   = "inherits"   // a type to its supertype class
+	RelImplements = "implements" // a type to an interface it implements
+	RelOverrides  = "overrides"  // a method to the supertype method it overrides
+	RelExports    = "exports"    // a module re-exporting a symbol
+	RelDefines    = "defines"    // a file or symbol to an anchor it defines
+	RelUses       = "uses"       // a file or symbol to an anchor it uses
+	RelDrops      = "drops"      // a file to an anchor it removes or renames away
+)
+
+// NodeType is the kind of a graph node.
+type NodeType uint8
+
+const (
+	// SymbolNode is a declared or referenced symbol; its id is a [Symbol]'s text.
+	SymbolNode NodeType = iota + 1
+	// FileNode is a workspace file; its id is "file:" + its slash-separated
+	// workspace-relative path.
+	FileNode
+	// AnchorNode is a surface code and files name without a compiler checking
+	// them (a config key, an env variable, a route); its id is "<kind>:<key>".
+	AnchorNode
+)
+
+func (t NodeType) String() string {
+	switch t {
+	case SymbolNode:
+		return "symbol"
+	case FileNode:
+		return "file"
+	case AnchorNode:
+		return "anchor"
+	}
+	return fmt.Sprintf("NodeType(%d)", uint8(t))
+}
+
+// FileID is the node id of the file at a workspace-relative path.
+func FileID(path string) string { return "file:" + path }
+
+// TypeOf classifies a node id: a symbol's text has a space before any ':'
+// (its scheme cannot hold either), an anchor or file id has a ':' first.
+func TypeOf(id string) NodeType {
+	for i := 0; i < len(id); i++ {
+		switch id[i] {
+		case ' ':
+			return SymbolNode
+		case ':':
+			if id[:i] == "file" {
+				return FileNode
+			}
+			if validAnchorKind(id[:i]) {
+				return AnchorNode
+			}
+			return 0
+		}
+	}
+	return 0
+}
+
+// PathOfFileID is the path of a file node id, and false for any other id.
+func PathOfFileID(id string) (string, bool) { return strings.CutPrefix(id, "file:") }

@@ -1,0 +1,319 @@
+package e2e
+
+import (
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/base64"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+
+	"jumpkick.build/jk/internal/release"
+	"jumpkick.build/jk/internal/release/dist"
+	"jumpkick.build/jk/protocol"
+)
+
+// pwsh is PowerShell 7 with what it needs to start (a .NET installed beside a dotnet tool), or a
+// skip.
+func pwsh(t *testing.T) (string, []string) {
+	t.Helper()
+	p, err := exec.LookPath("pwsh")
+	if err != nil {
+		t.Skip("no pwsh on PATH")
+	}
+	var env []string
+	if os.Getenv("DOTNET_ROOT") == "" {
+		// A `dotnet tool install` pwsh lives in <dotnet>/tools and needs DOTNET_ROOT=<dotnet>.
+		if root := filepath.Dir(filepath.Dir(p)); fileExists(filepath.Join(root, exe("dotnet"))) {
+			env = append(env, "DOTNET_ROOT="+root)
+		}
+	} else {
+		env = append(env, "DOTNET_ROOT="+os.Getenv("DOTNET_ROOT"))
+	}
+	env = append(env, "POWERSHELL_TELEMETRY_OPTOUT=1", "POWERSHELL_UPDATECHECK=Off")
+	return p, env
+}
+
+func fileExists(p string) bool {
+	_, err := os.Stat(p)
+	return err == nil
+}
+
+// fakePack is a pack directory with a dist.toml, as a release ships one.
+func fakePack(t *testing.T) string {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "fake")
+	for f, body := range map[string]string{
+		"dist.toml":              "files = [\"pack.json\", \"lib/*.txt\"]\nnotices = \"NOTICES.md\"\n",
+		"pack.json":              `{"pack":"fake"}`,
+		"lib/a.txt":              "a",
+		"NOTICES.md":             "# none\n",
+		"build-only/not-shipped": "x",
+	} {
+		p := filepath.Join(dir, filepath.FromSlash(f))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		write(t, p, body)
+	}
+	return dir
+}
+
+// TestReleasePipeline makes a release the way CI does (jk-dist build, sign, manifests, verify),
+// serves it from a local file server, and installs it with install.sh and with install.ps1
+// (PowerShell 7, both the .tar.gz of this platform and the Windows .zip), then refuses a release
+// whose signature does not match.
+func TestReleasePipeline(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("install.sh is for Linux and macOS; install.ps1 runs under pwsh here")
+	}
+	for _, tool := range []string{"sh", "openssl", "tar", "git"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skip("no " + tool)
+		}
+	}
+	root, err := repoRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	key := base64.StdEncoding.EncodeToString(pub)
+	site := t.TempDir()
+	host := [2]string{runtime.GOOS, runtime.GOARCH}
+	plats := [][2]string{host}
+	if host != [2]string{"windows", "amd64"} {
+		plats = append(plats, [2]string{"windows", "amd64"})
+	}
+	ctx := context.Background()
+	t0 := time.Now()
+	arts, err := dist.Build(ctx, dist.Options{Root: root, Version: "2.0.0", Out: site, Platforms: plats,
+		Packs: []string{fakePack(t)}, AllowDirty: true, Epoch: time.Unix(1795000000, 0)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("built %d artifacts for %v in %v", len(arts), plats, time.Since(t0).Round(time.Millisecond))
+	if err := dist.Sign(site, "2.0.0", priv, true, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if c, err := dist.Verify(ctx, dist.SiteFetcher(site, nil), "", release.Keys{pub}, plats); err != nil || c.Version != "2.0.0" {
+		t.Fatalf("verify: %+v %v", c, err)
+	}
+	srv := httptest.NewServer(http.FileServer(http.Dir(site)))
+	defer srv.Close()
+	good := []string{"JK_RELEASES_URL=" + srv.URL, "JK_RELEASE_KEYS=" + key}
+
+	installed := func(e *env, exeName string, run bool) {
+		t.Helper()
+		v := filepath.Join(e.home, "versions", "2.0.0")
+		for _, f := range []string{"bin/" + exeName, "LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md", "packs/fake/pack.json",
+			"packs/fake/lib/a.txt", "packs/fake/NOTICES.md"} {
+			if !fileExists(filepath.Join(v, filepath.FromSlash(f))) {
+				t.Errorf("the release has no %s", f)
+			}
+		}
+		if fileExists(filepath.Join(v, "packs", "fake", "build-only")) || fileExists(filepath.Join(v, "packs", "fake", "dist.toml")) {
+			t.Error("the release ships a pack file its dist.toml does not name")
+		}
+		if !fileExists(filepath.Join(e.home, "packs", "fake", "pack.json")) || !fileExists(filepath.Join(e.home, "bin", exeName)) {
+			t.Error("the home has no bin or packs")
+		}
+		if st := release.State(e.home); st.Current != "2.0.0" {
+			t.Errorf("state %+v", st)
+		}
+		if run {
+			if r := e.run(t.TempDir(), nil, filepath.Join(e.home, "bin", exeName), "--version"); r.code != 0 || strings.TrimSpace(r.stdout) != "jk 2.0.0" {
+				t.Errorf("installed jk --version: %s", r)
+			}
+		}
+	}
+
+	// install.sh, through LATEST.
+	sh := newEnv(t)
+	if r := sh.run(t.TempDir(), good, "sh", filepath.Join(root, "install.sh")); r.code != 0 {
+		t.Fatalf("install.sh: %s", r)
+	}
+	installed(sh, "jk", true)
+
+	// The keys a release build stamps in are trusted with no JK_RELEASE_KEYS; without them, none is.
+	stamped := filepath.Join(t.TempDir(), exe("jk"))
+	cmd := exec.Command("go", "build", "-trimpath", "-ldflags", dist.LDFlags("2.0.0", []string{key}), "-o", stamped, "./cmd/jk")
+	cmd.Dir = root
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("building a stamped jk: %v\n%s", err, out)
+	}
+	urlOnly := []string{"JK_RELEASES_URL=" + srv.URL}
+	if r := sh.run(t.TempDir(), urlOnly, stamped, "self", "update", "--check"); r.code != 0 || !strings.Contains(r.stdout, "2.0.0 is the latest") {
+		t.Errorf("a jk with the release key built in: %s", r)
+	}
+	if r := sh.run(t.TempDir(), urlOnly, filepath.Join(sh.home, "bin", "jk"), "self", "update", "--check"); r.code == 0 || !strings.Contains(r.stderr+r.stdout, "no release key is trusted") {
+		t.Errorf("a jk with no key built in: %s", r)
+	}
+
+	ps, psEnv := func() (string, []string) {
+		if p, err := exec.LookPath("pwsh"); err == nil && p != "" {
+			return pwsh(t)
+		}
+		return "", nil
+	}()
+	if ps != "" {
+		script := filepath.Join(root, "install.ps1")
+		// install.ps1 for this platform's .tar.gz (pwsh on Linux and macOS), through LATEST.
+		e := newEnv(t)
+		if r := e.run(t.TempDir(), append(psEnv, good...), ps, "-NoProfile", "-NonInteractive", "-File", script); r.code != 0 {
+			t.Fatalf("install.ps1: %s", r)
+		}
+		installed(e, "jk", true)
+		// The Windows .zip: everything but running jk.exe, which this host cannot.
+		w := newEnv(t)
+		if r := w.run(t.TempDir(), append(psEnv, append(good, "JK_VERSION=2.0.0", "JK_INSTALL_PLATFORM=windows/amd64")...),
+			ps, "-NoProfile", "-NonInteractive", "-File", script); r.code != 0 {
+			t.Fatalf("install.ps1 windows/amd64: %s", r)
+		}
+		installed(w, "jk.exe", false)
+		// A second install of the same version keeps the first's file aside and the state.
+		if r := w.run(t.TempDir(), append(psEnv, append(good, "JK_INSTALL_PLATFORM=windows/amd64")...),
+			ps, "-NoProfile", "-NonInteractive", "-File", script); r.code != 0 {
+			t.Fatalf("install.ps1 again: %s", r)
+		}
+		if !fileExists(filepath.Join(w.home, "bin", "jk.exe.old")) {
+			t.Error("the second install did not move the first jk.exe aside")
+		}
+		// Refusals: an untrusted key, a tampered SHA256SUMS, no key at all.
+		other, _, _ := ed25519.GenerateKey(rand.Reader)
+		bad := []string{"JK_RELEASES_URL=" + srv.URL, "JK_RELEASE_KEYS=" + base64.StdEncoding.EncodeToString(other)}
+		x := newEnv(t)
+		if r := x.run(t.TempDir(), append(psEnv, bad...), ps, "-NoProfile", "-NonInteractive", "-File", script); r.code == 0 ||
+			!strings.Contains(r.stderr+r.stdout, "matches no trusted release key") {
+			t.Errorf("install.ps1 with an untrusted key: %s", r)
+		}
+		if r := x.run(t.TempDir(), append(psEnv, "JK_RELEASES_URL="+srv.URL), ps, "-NoProfile", "-NonInteractive", "-File", script); r.code == 0 ||
+			!strings.Contains(r.stderr+r.stdout, "no release key is trusted") {
+			t.Errorf("install.ps1 with no key: %s", r)
+		}
+		if fileExists(filepath.Join(x.home, "bin")) {
+			t.Error("a refused install.ps1 wrote the home's bin")
+		}
+	} else {
+		t.Log("no pwsh: install.ps1 not run")
+	}
+
+	// A tampered archive is refused by both installers, and by verify.
+	name := release.ArchiveName("2.0.0", host[0], host[1])
+	f, err := os.OpenFile(filepath.Join(site, "2.0.0", name), os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = f.Write([]byte("x"))
+	f.Close()
+	if _, err := dist.Verify(ctx, dist.SiteFetcher(srv.URL, nil), "", release.Keys{pub}, plats); err == nil || !strings.Contains(err.Error(), "SHA256SUMS says") {
+		t.Errorf("verify of a tampered archive: %v", err)
+	}
+	y := newEnv(t)
+	if r := y.run(t.TempDir(), good, "sh", filepath.Join(root, "install.sh")); r.code == 0 || !strings.Contains(r.stderr, "does not match SHA256SUMS") {
+		t.Errorf("install.sh of a tampered archive: %s", r)
+	}
+	if ps != "" {
+		if r := y.run(t.TempDir(), append(psEnv, good...), ps, "-NoProfile", "-NonInteractive", "-File", filepath.Join(root, "install.ps1")); r.code == 0 ||
+			!strings.Contains(r.stderr+r.stdout, "does not match SHA256SUMS") {
+			t.Errorf("install.ps1 of a tampered archive: %s", r)
+		}
+	}
+	if fileExists(filepath.Join(y.home, "versions", "2.0.0")) {
+		t.Error("a refused install unpacked the release")
+	}
+}
+
+// withoutVar is vars without any KEY=… entry.
+func withoutVar(vars []string, key string) []string {
+	var out []string
+	for _, kv := range vars {
+		if !strings.HasPrefix(kv, key+"=") {
+			out = append(out, kv)
+		}
+	}
+	return out
+}
+
+// TestReleaseShipsJavaPack builds this platform's release with the assembled Java pack in it,
+// installs it with install.sh, and builds and tests a Java project with nothing but what the
+// release put in the home (no JK_PACKS); then lays the same archive out as a package manager
+// does (libexec/bin and libexec/packs, the executables linked from elsewhere, a home with no
+// packs) and builds again.
+func TestReleaseShipsJavaPack(t *testing.T) {
+	slowTest(t)
+	if runtime.GOOS == "windows" {
+		t.Skip("install.sh is for Linux and macOS")
+	}
+	e := javaEnv(t) // skips when the pack is not assembled
+	e.vars = withoutVar(e.vars, "JK_PACKS")
+	root, _ := repoRoot()
+	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	site := t.TempDir()
+	host := [2]string{runtime.GOOS, runtime.GOARCH}
+	t0 := time.Now()
+	arts, err := dist.Build(context.Background(), dist.Options{Root: root, Version: "2.1.0", Out: site,
+		Platforms: [][2]string{host}, Packs: []string{filepath.Join(root, "packs", "java")}, AllowDirty: true, Epoch: time.Unix(1795000000, 0)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("built %s (%d MiB) in %v", arts[0].Name, arts[0].Size>>20, time.Since(t0).Round(time.Millisecond))
+	if err := dist.Sign(site, "2.1.0", priv, true, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.FileServer(http.Dir(site)))
+	defer srv.Close()
+	env := []string{"JK_RELEASES_URL=" + srv.URL, "JK_RELEASE_KEYS=" + base64.StdEncoding.EncodeToString(pub),
+		"JK_DAEMON_EXE=" + filepath.Join(e.home, "bin", "jkd")}
+	if r := e.run(t.TempDir(), env, "sh", filepath.Join(root, "install.sh")); r.code != 0 {
+		t.Fatalf("install.sh: %s", r)
+	}
+	for _, f := range []string{"packs/java/pack.json", "packs/java/describe.json", "packs/java/lib/jk-pack-host.jar",
+		"packs/java/bin/jk-manifest-rewrite", "packs/java/THIRD_PARTY_NOTICES.md"} {
+		if !fileExists(filepath.Join(e.home, filepath.FromSlash(f))) {
+			t.Errorf("the installed home has no %s", f)
+		}
+	}
+	jk := filepath.Join(e.home, "bin", "jk")
+	dir := fixture(t, "javaapp")
+	r := e.run(dir, env, jk, "test")
+	if r.code == protocol.ExitResolve && os.Getenv("JK_E2E_NETWORK") != "1" {
+		t.Skipf("the fixture's packages are not in the local stores:\n%s", r)
+	}
+	if r.code != 0 {
+		t.Fatalf("jk test with the installed release: %s", r)
+	}
+	if r := e.run(dir, env, jk, "daemon", "stop"); r.code != 0 {
+		t.Fatalf("daemon stop: %s", r)
+	}
+
+	// A package manager's layout: the archive in libexec, the executables linked into a prefix,
+	// the home without packs.
+	libexec := filepath.Join(t.TempDir(), "libexec")
+	prefix := filepath.Join(t.TempDir(), "bin")
+	if err := os.MkdirAll(libexec, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("tar", "-xzf", filepath.Join(site, "2.1.0", arts[0].Name), "-C", libexec).CombinedOutput(); err != nil {
+		t.Fatalf("tar: %v\n%s", err, out)
+	}
+	_ = os.MkdirAll(prefix, 0o755)
+	for _, c := range release.Executables {
+		if err := os.Symlink(filepath.Join(libexec, "bin", c), filepath.Join(prefix, c)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.RemoveAll(filepath.Join(e.home, "packs")); err != nil {
+		t.Fatal(err)
+	}
+	brew := []string{"JK_DAEMON_EXE=" + filepath.Join(prefix, "jkd")}
+	if r := e.run(fixture(t, "javaapp"), brew, filepath.Join(prefix, "jk"), "build", "-S"); r.code != 0 {
+		t.Fatalf("jk build from the package manager's layout: %s", r)
+	}
+}

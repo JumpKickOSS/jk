@@ -1,0 +1,281 @@
+// SPDX-License-Identifier: Apache-2.0
+package cc.jumpkick.pack;
+
+import cc.jumpkick.host.ChildEnv;
+import cc.jumpkick.host.Classpaths;
+import cc.jumpkick.host.Os;
+import cc.jumpkick.host.PathUtil;
+import cc.jumpkick.jdk.JdkFingerprint;
+import cc.jumpkick.jsonl.Jsonl;
+import cc.jumpkick.plugin.protocol.PluginProtocol;
+import cc.jumpkick.plugin.protocol.SpecWriter;
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
+import java.util.jar.JarFile;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * One fork of a jk plugin worker on a spec file, as jk's engine forks it ({@code PluginLaunch}):
+ * {@code java -cp <the plugin's jars> <its Main-Class> <spec>}, the plugin named by its protocol
+ * prefix. Its protocol lines (the prefix, then a JSON object) are its replies; every other line is
+ * the plugin's own output, kept as a tail for a failure's message. And the {@code plugin-step}
+ * op of the {@code javac} worker, which runs one declared step ({@link Plugins}).
+ */
+final class PluginFork {
+
+    private PluginFork() {}
+
+    /** The worker op that runs a plugin step. */
+    static final String OP = "plugin-step";
+
+    /** The worker op that runs a plugin's packager in place of the plain jar. */
+    static final String OP_PACKAGE = "plugin-package";
+
+    /** How a fork ended: its exit, its protocol replies other than labels, its error, its output tail. */
+    record Result(int exit, List<String> replies, @Nullable String error, List<String> tail) {
+        String failure() {
+            String why = error != null ? error : "exit " + exit;
+            return tail.isEmpty() ? why : why + "\n" + String.join("\n", tail);
+        }
+    }
+
+    static final int TAIL = 40;
+
+    /** Fork plugin {@code id}'s worker on {@code spec}; labels and diagnostics go to their sinks as they come. */
+    static Result run(
+            String id,
+            String prefix,
+            Path spec,
+            String javaHome,
+            @Nullable Consumer<String> onLabel,
+            @Nullable Consumer<String> onDiagnostic)
+            throws IOException, InterruptedException {
+        List<Path> cp = Plugins.classpath(id);
+        List<String> cmd = new ArrayList<>();
+        cmd.add(JdkFingerprint.java(Path.of(javaHome)).toString());
+        cmd.add("-Xmx" + (Plugins.STEP_HEAP_BYTES >> 20) + "m");
+        // JVM warnings go to stderr, never into the protocol stream.
+        cmd.add("-Xlog:disable");
+        cmd.add("-Xlog:all=warning:stderr");
+        // The worker's user.home (HOME, Rpc.homeFromEnvironment): a JVM would read the account's
+        // from the password database, and with it a private HOME's ~/.m2 and git config would not be.
+        cmd.add("-Duser.home=" + System.getProperty("user.home"));
+        if (!prefix.isBlank()) cmd.add("-Djk.plugin.prefix=" + prefix);
+        cmd.add("-cp");
+        cmd.add(Classpaths.join(cp));
+        cmd.add(mainClass(cp.getFirst()));
+        cmd.add(spec.toAbsolutePath().toString());
+        ProcessBuilder pb = new ProcessBuilder(cmd).redirectErrorStream(true);
+        pb.redirectInput(ProcessBuilder.Redirect.from(nullFile()));
+        Process p = ChildEnv.start(pb);
+        List<String> replies = new ArrayList<>();
+        Deque<String> tail = new ArrayDeque<>();
+        String error = null;
+        try (BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = r.readLine()) != null) {
+                int at = prefix.isEmpty() ? -1 : line.indexOf(prefix);
+                if (at < 0) {
+                    if (tail.size() >= TAIL) tail.removeFirst();
+                    tail.addLast(line);
+                    continue;
+                }
+                String json = line.substring(at + prefix.length());
+                String t = String.valueOf(Jsonl.str(json, "t"));
+                switch (t) {
+                    case "label" -> {
+                        if (onLabel != null) onLabel.accept(String.valueOf(Jsonl.str(json, "text")));
+                    }
+                    case "error" -> error = Jsonl.str(json, "message");
+                    case "diagnostic" -> {
+                        if (onDiagnostic != null) onDiagnostic.accept(json);
+                        else replies.add(json);
+                    }
+                    default -> replies.add(json);
+                }
+            }
+        } finally {
+            if (p.isAlive() && !p.waitFor(30, TimeUnit.SECONDS)) p.destroyForcibly();
+        }
+        int exit = p.waitFor();
+        return new Result(exit, replies, error, List.copyOf(tail));
+    }
+
+    private static File nullFile() {
+        return new File(Os.isWindows() ? "NUL" : "/dev/null");
+    }
+
+    /** The jar's own {@code Main-Class} (jk's plugin host, {@code PluginMain}, for every first-party plugin). */
+    static String mainClass(Path jar) throws IOException {
+        try (JarFile j = new JarFile(jar.toFile())) {
+            var m = j.getManifest();
+            String main = m == null ? null : m.getMainAttributes().getValue("Main-Class");
+            return main == null || main.isBlank() ? "cc.jumpkick.plugin.process.PluginMain" : main.strip();
+        }
+    }
+
+    // ---- the worker op -------------------------------------------------------------------------
+
+    /**
+     * Runs one declared plugin step: the spec the plan wrote (op, config, project facts), then the
+     * paths of this execution (the module, the step's scratch, the JDK, the classpaths, the tools,
+     * the chained steps' and the siblings' directories), and the job's network policy; then the
+     * plugin's fork on it. The step's scratch is the directory its declared outputs lie in.
+     */
+    static PackWorkerMain.Outcome step(PackWorkerMain.Exec x, Map<String, Object> spec) throws Exception {
+        String id = J.str(spec, "plugin", "");
+        String stepName = J.str(spec, "step", "");
+        List<String> outputs = J.strs(spec, "outputs");
+        if (outputs.isEmpty()) return failed(x, "plugin step " + stepName + " declares no output");
+        Path first = x.output(Plugins.outputName(outputs.getFirst()));
+        Path scratch = first;
+        for (int i = 0; i < Path.of(outputs.getFirst()).getNameCount(); i++) scratch = scratch.getParent();
+        for (String out : outputs) {
+            Path dir = x.output(Plugins.outputName(out));
+            PathUtil.deleteRecursively(dir);
+            Files.createDirectories(dir);
+        }
+        Path moduleDir = Path.of(J.str(spec, "moduleDir", J.str(x.params, "cwd", ".")));
+        SpecWriter w = new SpecWriter()
+                .layout(scratch.resolve(".classes"), moduleDir, scratch)
+                .javaHome(Path.of(J.str(spec, "javaHome", System.getProperty("java.home"))))
+                .classpath(x.inputs("runtime-classpath"), PluginProtocol.ROLE_RUNTIME)
+                .classpath(x.inputs("compile-classpath"), PluginProtocol.ROLE_COMPILE)
+                .offline(J.bool(x.params, "offline") || Resolutions.offlineByEnv());
+        for (Map.Entry<String, Object> e : J.map(spec, "extras").entrySet()) {
+            w.extra(e.getKey(), Path.of(String.valueOf(e.getValue())));
+        }
+        for (Map.Entry<String, Object> e : J.map(spec, "chained").entrySet()) {
+            List<Path> outs = x.inputs("step:" + e.getKey());
+            if (outs.isEmpty()) continue;
+            // The other step's scratch: the directory its first output lies in.
+            @SuppressWarnings("unchecked")
+            List<Object> names = (List<Object>) e.getValue();
+            Path other = outs.getFirst();
+            int depth = names.isEmpty()
+                    ? 1
+                    : Path.of(String.valueOf(names.getFirst())).getNameCount();
+            for (int i = 0; i < depth; i++) other = other.getParent();
+            w.stepOutput(e.getKey(), other);
+        }
+        for (Map.Entry<String, Object> e : J.map(spec, "siblingFiles").entrySet()) {
+            @SuppressWarnings("unchecked")
+            List<Object> dirs = (List<Object>) e.getValue();
+            for (Object d : dirs) w.siblingFiles(e.getKey(), Path.of(String.valueOf(d)));
+        }
+        List<String> lines = new ArrayList<>(J.strs(spec, "head"));
+        lines.addAll(w.lines());
+        Path specFile =
+                Files.createTempFile(scratch.getParent() == null ? scratch : scratch.getParent(), ".step-", ".jsonl");
+        Files.write(specFile, lines, StandardCharsets.UTF_8);
+        Result r;
+        try {
+            r = run(
+                    id,
+                    J.str(spec, "prefix", ""),
+                    specFile,
+                    System.getProperty("java.home"),
+                    label -> x.event("label", J.obj("text", label)),
+                    diag -> x.event("diagnostic", J.obj("diagnostic", diagnostic(diag))));
+        } finally {
+            Files.deleteIfExists(specFile);
+        }
+        if (r.error() != null || r.exit() != 0)
+            return failed(x, "plugin " + id + " step " + stepName + ": " + r.failure());
+        List<Object> outs = new ArrayList<>();
+        for (String out : outputs) outs.add(J.obj("name", Plugins.outputName(out)));
+        return new PackWorkerMain.Outcome("succeeded", 0, outs, 0);
+    }
+
+    /**
+     * Runs a plugin's packager (jk's {@code package} op): the module's classes and its runtime
+     * entries (each with the coordinate the plan gave it), the packager's tools, the artifact path;
+     * the plugin writes the module's main artifact there.
+     */
+    static PackWorkerMain.Outcome packageArtifact(PackWorkerMain.Exec x, Map<String, Object> spec) throws Exception {
+        String id = J.str(spec, "plugin", "");
+        Path jar = x.output("jar");
+        Files.createDirectories(jar.getParent());
+        Files.deleteIfExists(jar);
+        List<Path> classes = x.inputs("classes");
+        if (classes.isEmpty()) return failed(x, "plugin " + id + " packager: no classes input");
+        Path moduleDir = Path.of(J.str(spec, "moduleDir", J.str(x.params, "cwd", ".")));
+        Path scratch = Files.createTempDirectory(jar.getParent(), ".package-");
+        try {
+            SpecWriter w = new SpecWriter()
+                    .layout(classes.getFirst(), moduleDir, scratch)
+                    .javaHome(Path.of(J.str(spec, "javaHome", System.getProperty("java.home"))))
+                    .artifact(jar)
+                    .offline(J.bool(x.params, "offline") || Resolutions.offlineByEnv());
+            Map<String, Path> named = x.named(Plugins.ROLE_ENTRY);
+            for (Map<String, Object> e : J.maps(spec, "entries")) {
+                Path p = named.get(J.str(e, "name", ""));
+                if (p == null) continue;
+                String version = J.str(e, "version", "");
+                w.entry(
+                        J.str(e, "file", p.getFileName().toString()),
+                        p,
+                        version.endsWith("-SNAPSHOT"),
+                        null,
+                        J.str(e, "group", ""),
+                        J.str(e, "artifact", ""),
+                        version);
+            }
+            for (Map.Entry<String, Object> e : J.map(spec, "extras").entrySet()) {
+                w.extra(e.getKey(), Path.of(String.valueOf(e.getValue())));
+            }
+            List<String> lines = new ArrayList<>(J.strs(spec, "head"));
+            lines.addAll(w.lines());
+            Path specFile = scratch.resolve("spec.jsonl");
+            Files.write(specFile, lines, StandardCharsets.UTF_8);
+            Result r = run(
+                    id,
+                    J.str(spec, "prefix", ""),
+                    specFile,
+                    System.getProperty("java.home"),
+                    label -> x.event("label", J.obj("text", label)),
+                    diag -> x.event("diagnostic", J.obj("diagnostic", diagnostic(diag))));
+            if (r.error() != null || r.exit() != 0) return failed(x, "plugin " + id + " packager: " + r.failure());
+        } finally {
+            PathUtil.deleteRecursively(scratch);
+        }
+        if (!Files.isRegularFile(jar)) return failed(x, "plugin " + id + " packager wrote no " + jar.getFileName());
+        String pom = J.str(spec, "pom");
+        if (pom != null) {
+            // The POM jk's packaging writes beside a jk workspace member's jar (as the plain jar op).
+            Path pomFile = x.output("pom");
+            Files.createDirectories(pomFile.getParent());
+            Files.writeString(pomFile, pom, StandardCharsets.UTF_8);
+            return new PackWorkerMain.Outcome("succeeded", 0, J.list(J.obj("name", "jar"), J.obj("name", "pom")), 0);
+        }
+        return new PackWorkerMain.Outcome("succeeded", 0, J.list(J.obj("name", "jar")), 0);
+    }
+
+    /** A plugin's diagnostic reply as the pack contract's diagnostic. */
+    static Map<String, Object> diagnostic(String json) {
+        String file = Jsonl.str(json, "file");
+        Map<String, Object> d = J.obj(
+                "severity", String.valueOf(Jsonl.str(json, "severity")).toLowerCase(Locale.ROOT),
+                "message", String.valueOf(Jsonl.str(json, "message")));
+        if (file != null && !file.isBlank()) d.put("location", J.obj("file", file));
+        return d;
+    }
+
+    private static PackWorkerMain.Outcome failed(PackWorkerMain.Exec x, String message) {
+        x.event("diagnostic", J.obj("diagnostic", J.obj("severity", "error", "message", message)));
+        return new PackWorkerMain.Outcome("failed", 1, List.of(), 1);
+    }
+}

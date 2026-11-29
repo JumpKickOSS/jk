@@ -1,0 +1,5 @@
+[!] TRUNCATED: showing 2 of 303 lines (~100-token budget). Raise the token budget to 3373 to get all 303. Raise the budget, or narrow the question.
+
+Usages of Base.run(): 301 sites in 2 files (all verified); 301 holders: 301 in main sources, 0 in tests.
+Not complete: 2 of 4 files have only syntactic facts (no type checker read them), so a use there may be missed or matched by name: a/Cart.x, a/Many.x; interface calls need type-checked facts.
+... (truncated: 301 more lines. Raise the budget, or narrow the question.)

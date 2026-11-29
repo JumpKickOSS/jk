@@ -1,0 +1,547 @@
+package pipeline
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"jumpkick.build/jk/internal/action"
+	"jumpkick.build/jk/internal/cas"
+	"jumpkick.build/jk/internal/creds"
+	"jumpkick.build/jk/internal/graphsvc"
+	"jumpkick.build/jk/internal/journal"
+	"jumpkick.build/jk/internal/minenv"
+	"jumpkick.build/jk/internal/pack"
+	"jumpkick.build/jk/internal/proc"
+	"jumpkick.build/jk/internal/rpc"
+	"jumpkick.build/jk/internal/sched"
+	"jumpkick.build/jk/internal/toolchain"
+	"jumpkick.build/jk/internal/workspace"
+	"jumpkick.build/jk/protocol"
+)
+
+// Config configures a Pipeline. Home is required.
+type Config struct {
+	// Home is the jk home; the pipeline's state lives under it (see the package documentation).
+	Home string
+	// Version is jkd's version, told to packs and recorded with every run.
+	Version string
+	// HelperDir holds the helpers that ship with jkd: ${pack} for the packs hosted in process
+	// that name no Dir. Default: the directory of the running executable.
+	HelperDir string
+	// MemoryBudget is the bytes workers and processes may lease; default from the host's memory.
+	MemoryBudget int64
+	// Slots is how many actions run at once across every job; default runtime.NumCPU().
+	Slots int
+	// Logger receives the pipeline's log; nil discards it.
+	Logger *slog.Logger
+	// Env is the base environment of the processes the pipeline starts outside any one job (pack
+	// hosts, workers shared across jobs) and the environment of a job whose submit carried none;
+	// minenv.ForChildren(os.Environ()) by default (no signing passphrase, no remote-cache token). A job's own processes (exec actions) run in the
+	// environment its client sent.
+	Env func() []string
+	// InProcess are the packs hosted inside jkd, registered in every workspace before the packs on
+	// disk; an on-disk pack with one's id is refused (New fails, naming both).
+	InProcess []InProcessPack
+	// Containment holds hosts, workers and processes to the budget (proc.InstallContainment);
+	// nil contains nothing.
+	Containment *proc.Containment
+	// HeapLimit is the most the daemon's own memory should reach, which jobs are admitted against
+	// (proc.Admission over the runtime's soft limit); zero admits every job at once.
+	HeapLimit int64
+	// Pressure is the host's memory pressure (proc.LivePressure by default): idle hosts and workers
+	// are shed under it, jobs wait at the machine gate while it is critical, and leases are
+	// overbooked only while it is normal.
+	Pressure proc.PressureSource
+	// Memory reads the host's memory for the machine gate and overbooking; proc.LiveMemory by
+	// default.
+	Memory proc.MemoryReader
+	// Packs are the directories holding out-of-process packs (<dir>/<pack>/pack.json), earlier
+	// first; default PackDirs(Home, os.Getenv). A Go-only workspace never starts any of their
+	// hosts: they start on a member's first use.
+	Packs []string
+}
+
+// Pipeline runs build-shaped jobs for the daemon: it is the daemon's JobRunner, ProjectReader and
+// JobJournal. It is safe for concurrent jobs.
+type Pipeline struct {
+	cfg   Config
+	log   *slog.Logger
+	sched *sched.Scheduler
+
+	leases      *proc.Leases
+	admit       *proc.Admission // nil: every job is admitted at once
+	machine     *proc.MachineGate
+	pools       *pack.Pools // worker pools shared by every workspace's manager
+	pressure    proc.PressureSource
+	stopSampler context.CancelFunc
+	store       *cas.Store
+	cache       *action.Cache
+	tools       *toolchain.Service
+	journal     *journal.Journal
+	claims      *workspace.Claims
+	descs       []protocol.Descriptor
+	disk        []pack.Descriptor // out-of-process packs, registered in every workspace's manager
+
+	mu         sync.Mutex
+	workspaces map[string]*wsEntry // by root
+	dirRoots   map[string]string   // job directory -> workspace root, checked by fingerprint
+	closed     bool
+	bindings   map[string]protocol.BoundToolchain // binder memo: pack, kind, request, offline
+	homes      map[string]string                  // toolchain token -> home
+
+	pkgChecked sync.Map    // laid-down package file -> time.Time its use was last marked
+	maint      maintenance // the cache's retention passes (maintain.go)
+}
+
+// wsEntry is one workspace root the daemon has seen: the parsed workspace (reloaded when its
+// fingerprint changes), its pack manager, and the lock that serialises jobs on it.
+type wsEntry struct {
+	root string
+	run  sync.Mutex // one job at a time per workspace: they share the output tree
+
+	mu     sync.Mutex
+	w      *workspace.Workspace
+	mgr    *pack.Manager
+	inproc map[string]InProcessHost // this workspace's in-process hosts, by pack
+	// reports are the graph-fact reports (protocol.ReportGraph) of every action the workspace's
+	// plans have declared, by action id: the graph service reads them (graphsvc.Report).
+	reports map[string]graphsvc.Report
+	// dependsOn is the member edges the packs reported in their last plans (member/read's
+	// dependsOn: a go.mod replace of a sibling), beside the manifests' [uses]: build/affected
+	// widens a change over both.
+	dependsOn map[string][]string
+}
+
+// New opens the pipeline's stores under cfg.Home.
+func New(cfg Config) (*Pipeline, error) {
+	if cfg.Home == "" {
+		return nil, errors.New("pipeline: no home")
+	}
+	if cfg.Version == "" {
+		cfg.Version = "0.0.0-dev"
+	}
+	if cfg.HelperDir == "" {
+		if exe, err := os.Executable(); err == nil {
+			cfg.HelperDir = filepath.Dir(exe)
+		}
+	}
+	if cfg.Slots <= 0 {
+		cfg.Slots = runtime.NumCPU()
+	}
+	if cfg.Env == nil {
+		minimal := minenv.ForChildren(os.Environ())
+		cfg.Env = func() []string { return minimal }
+	}
+	if cfg.Packs == nil {
+		cfg.Packs = PackDirs(cfg.Home, os.Getenv)
+	}
+	if cfg.MemoryBudget <= 0 {
+		cfg.MemoryBudget = proc.WorkersBudget(proc.ReadHostMemory().Total, -1)
+		if cfg.MemoryBudget <= 0 {
+			cfg.MemoryBudget = 4 * proc.GiB
+		}
+	}
+	log := cfg.Logger
+	if log == nil {
+		log = slog.New(slog.DiscardHandler)
+	}
+	p := &Pipeline{cfg: cfg, log: log, workspaces: map[string]*wsEntry{}, dirRoots: map[string]string{},
+		bindings: map[string]protocol.BoundToolchain{}, homes: map[string]string{}}
+	if cfg.Containment == nil {
+		cfg.Containment = proc.NoContainment()
+		p.cfg.Containment = cfg.Containment
+	}
+	budget, slots := cfg.MemoryBudget, cfg.Slots
+	// The ledger is shared with every daemon of this home through a file beside its socket: a
+	// predecessor still draining and its successor lease from one budget, and the workers of a
+	// daemon that died are stopped by the next to read the file.
+	_ = os.MkdirAll(filepath.Join(cfg.Home, "daemon"), 0o700) // jkd's transport made it already
+	host := proc.NewHostLeases(proc.HostLeasesConfig{Dir: filepath.Join(cfg.Home, "daemon"),
+		Log: func(s string) { log.Info(s) }})
+	if cfg.Pressure == nil {
+		cfg.Pressure = proc.LivePressure{}
+	}
+	if cfg.Memory == nil {
+		cfg.Memory = proc.LiveMemory{}
+	}
+	p.pressure = &proc.CachedPressure{Source: cfg.Pressure}
+	p.pools = pack.NewPools()
+	p.machine = &proc.MachineGate{Pressure: p.pressure, Memory: cfg.Memory}
+	// Leases are charged at the larger of the lease and a worker's resident set (sampled every
+	// 2 s), and may go past the budget only while the host has room and pressure is normal.
+	p.leases = proc.NewLeases(proc.LeaseConfig{
+		Capacity: func() int64 { return budget }, Slots: func() int { return slots },
+		Host: host, Log: func(s string) { log.Info(s) },
+		Overbook: &proc.HostOverbook{Memory: cfg.Memory, Pressure: p.pressure}, RSS: proc.LiveRSS{},
+	})
+	sctx, stop := context.WithCancel(context.Background())
+	p.stopSampler = stop
+	go p.leases.RunSampler(sctx, 2*time.Second)
+	if cfg.HeapLimit > 0 {
+		p.admit = proc.NewAdmission(proc.AdmissionConfig{Heap: proc.RuntimeHeap{Limit: cfg.HeapLimit},
+			Timing: proc.DefaultAdmissionTiming})
+	}
+	p.sched = sched.New(sched.Config{Slots: slots})
+	var err error
+	if p.store, err = cas.Open(filepath.Join(cfg.Home, "cache", "cas")); err != nil {
+		return nil, fmt.Errorf("pipeline: %w", err)
+	}
+	if p.tools, err = toolchain.New(toolchain.Config{Root: filepath.Join(cfg.Home, "toolchains")}); err != nil {
+		return nil, fmt.Errorf("pipeline: %w", err)
+	}
+	if p.journal, err = journal.Open(filepath.Join(cfg.Home, "journal"), journalOptions()); err != nil {
+		return nil, fmt.Errorf("pipeline: %w", err)
+	}
+	for _, ip := range cfg.InProcess {
+		p.descs = append(p.descs, ip.Descriptor)
+	}
+	if err := p.loadPacks(); err != nil {
+		return nil, fmt.Errorf("pipeline: %w", err)
+	}
+	// The action cache, and its remote tier when the user configured one (remote.go): every
+	// pack's step kinds are known by now, so its records may be uploaded.
+	cacheOpts := append([]action.Option{action.WithLogger(func(f string, a ...any) { log.Info(fmt.Sprintf(f, a...)) })},
+		remoteOptions(cfg.Home, cfg.Version, p.descs, log)...)
+	if p.cache, err = action.New(filepath.Join(cfg.Home, "cache", "actions"), p.store, cacheOpts...); err != nil {
+		return nil, fmt.Errorf("pipeline: %w", err)
+	}
+	if p.claims, err = workspace.ClaimsFromDescriptors(nil, p.descs...); err != nil {
+		return nil, fmt.Errorf("pipeline: %w", err)
+	}
+	p.registerToolchains()
+	return p, nil
+}
+
+// journalOptions ties running records to this process: a successor daemon leaves the runs of a
+// predecessor still draining alone until that process (pid and start instant) is gone.
+func journalOptions() journal.Options {
+	return journal.Options{
+		ProcessStart: proc.CurrentOwner().StartMillis,
+		OwnerAlive: func(o journal.Owner) bool {
+			return proc.Owner{PID: o.PID, StartMillis: o.StartMs}.Alive()
+		},
+	}
+}
+
+// Packs names the packs this pipeline serves.
+// PackAgents is each loaded pack's agents directory (pack.json "agents"), absolute, by pack; a
+// pack that names none is absent.
+func (p *Pipeline) PackAgents() map[string]string {
+	out := map[string]string{}
+	for _, d := range p.disk {
+		if d.Agents != "" {
+			out[d.Pack] = filepath.Join(d.Dir, filepath.FromSlash(d.Agents))
+		}
+	}
+	return out
+}
+
+func (p *Pipeline) Packs() []string {
+	var out []string
+	for _, d := range p.descs {
+		out = append(out, d.Pack)
+	}
+	return out
+}
+
+// StageKinds are the step kinds the loaded packs declare for stage (their descriptors'
+// stepKinds): a build that skips the test stage's compiles the tests without running them.
+func (p *Pipeline) StageKinds(stage string) []string {
+	var out []string
+	for _, d := range p.descs {
+		for _, k := range d.StepKinds {
+			if k.Stage == stage && !slices.Contains(out, k.Kind) {
+				out = append(out, k.Kind)
+			}
+		}
+	}
+	return out
+}
+
+// Journal is the pipeline's journal (for the daemon's history queries).
+func (p *Pipeline) Journal() *journal.Journal { return p.journal }
+
+// Close shuts every pack host and worker down (the drain's last step).
+func (p *Pipeline) Close(ctx context.Context) error {
+	p.stopSampler()
+	// Uploads still queued for the remote tier get what is left of the close's time.
+	_ = p.cache.FlushUploads(ctx)
+	p.mu.Lock()
+	p.closed = true
+	ws := make([]*wsEntry, 0, len(p.workspaces))
+	for _, e := range p.workspaces {
+		ws = append(ws, e)
+	}
+	p.mu.Unlock()
+	var errs []error
+	for _, e := range ws {
+		e.mu.Lock()
+		m := e.mgr
+		e.mu.Unlock()
+		if m != nil {
+			errs = append(errs, m.Shutdown(ctx))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// ---- workspaces ----
+
+// workspace returns the loaded workspace of dir and the location of dir in it. A directory seen
+// before is answered from the cache while its workspace's fingerprint holds (one stat per stamped
+// file); otherwise the workspace is found and loaded again.
+func (p *Pipeline) workspace(dir string) (*wsEntry, workspace.Location, error) {
+	dir = filepath.Clean(dir)
+	p.mu.Lock()
+	if p.closed {
+		p.mu.Unlock()
+		return nil, workspace.Location{}, rpc.Errorf(rpc.CodeShuttingDown, "jkd is stopping")
+	}
+	var e *wsEntry
+	if root, ok := p.dirRoots[dir]; ok {
+		e = p.workspaces[root]
+	}
+	p.mu.Unlock()
+	if e != nil {
+		e.mu.Lock()
+		w := e.w
+		e.mu.Unlock()
+		if w != nil {
+			if changed, err := w.Fingerprint().Changed(); err == nil && !changed {
+				return e, workspace.Location{Start: dir, Root: e.root, Member: w.MemberAt(dir)}, nil
+			}
+		}
+	}
+	w, loc, err := workspace.Open(dir, workspace.LocateOptions{Load: workspace.LoadOptions{Claims: p.claims, NativeMembers: p.nativeMembers},
+		Ceilings: workspace.Ceilings(os.Getenv("JK_CEILING_DIRECTORIES"))})
+	if err != nil {
+		return nil, loc, err
+	}
+	if w == nil || loc.Root == "" {
+		return nil, loc, &noWorkspaceError{&workspace.Error{Msg: fmt.Sprintf("%s is in no jk workspace or project (no %s, and no file a pack recognises%s)", dir, workspace.ManifestName, p.recognised())}}
+	}
+	p.mu.Lock()
+	e = p.workspaces[loc.Root]
+	if e == nil {
+		e = &wsEntry{root: loc.Root}
+		p.workspaces[loc.Root] = e
+	}
+	p.dirRoots[dir] = loc.Root
+	p.mu.Unlock()
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.w = w
+	if e.mgr == nil {
+		mgr, inproc, err := p.newManager(loc.Root)
+		if err != nil {
+			return nil, loc, err
+		}
+		e.mgr, e.inproc = mgr, inproc
+	}
+	return e, loc, nil
+}
+
+// nativeMembers answers the workspace loader's question for a directory with no jk.toml and a
+// native workspace file (go.work): the members the file names, by the pack that recognises it,
+// asked through the manager of the workspace rooted there.
+func (p *Pipeline) nativeMembers(packID, dir, file string) ([]string, error) {
+	mgr, err := p.managerAt(dir)
+	if err != nil {
+		return nil, err
+	}
+	h, err := mgr.Host(packID)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	r, err := h.WorkspaceMembers(ctx, protocol.WorkspaceMembersParams{Dir: dir, File: file})
+	if err != nil {
+		return nil, err
+	}
+	var bad []string
+	for _, d := range r.Diagnostics {
+		if d.Severity == protocol.SeverityError {
+			bad = append(bad, d.Message)
+		}
+	}
+	if len(bad) > 0 {
+		return nil, errors.New(strings.Join(bad, "; "))
+	}
+	return r.Members, nil
+}
+
+// managerAt is the pack manager of the workspace entry rooted at root, made (with the entry)
+// when there is none yet.
+func (p *Pipeline) managerAt(root string) (*pack.Manager, error) {
+	p.mu.Lock()
+	if p.closed {
+		p.mu.Unlock()
+		return nil, rpc.Errorf(rpc.CodeShuttingDown, "jkd is stopping")
+	}
+	e := p.workspaces[root]
+	if e == nil {
+		e = &wsEntry{root: root}
+		p.workspaces[root] = e
+	}
+	p.mu.Unlock()
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.mgr == nil {
+		if err := p.attachManager(e); err != nil {
+			return nil, err
+		}
+	}
+	return e.mgr, nil
+}
+
+// attachManager gives e (locked by the caller) its pack manager: the packs on disk and in process,
+// rooted at e.root.
+func (p *Pipeline) attachManager(e *wsEntry) error {
+	mgr, inproc, err := p.newManager(e.root)
+	if err != nil {
+		return err
+	}
+	e.mgr, e.inproc = mgr, inproc
+	return nil
+}
+
+// newManager is a pack manager for the workspace at root, with every pack registered: the ones
+// hosted in process (their hosts returned by pack) and the ones on disk.
+func (p *Pipeline) newManager(root string) (*pack.Manager, map[string]InProcessHost, error) {
+	if err := workspace.NoteOutputDir(p.cfg.Home, root); err != nil {
+		p.log.Warn("cannot note the output tree's root", "workspace", root, "err", err)
+	}
+	registry := newRegistryFetch(creds.Store{Dir: filepath.Join(p.cfg.Home, "creds")}, p.log)
+	mgr := pack.New(pack.Config{
+		JkdVersion: p.cfg.Version, WorkspaceRoot: root, OutputRoot: p.outputDir(root), MemoryBudget: p.cfg.MemoryBudget,
+		Leases: p.leases, Containment: p.cfg.Containment, Cache: p.cache, Toolchains: resolver{p},
+		PackCaches: filepath.Join(p.cfg.Home, "cache", "packs"), CAS: p.store.Root(), Home: p.cfg.Home,
+		Pressure: p.pressure, Pools: p.sharedPools(),
+		Fetch: registry.fetch, Put: registry.put,
+		Env: p.cfg.Env, HostIdleOverride: hostIdleOverride(), NoPlanCache: os.Getenv(PlanCacheEnv) == "0",
+		Logf: func(f string, a ...any) { p.log.Info(fmt.Sprintf(f, a...), "workspace", root) },
+	})
+	registry.asker = newCredsAsker(mgr)
+	inproc := map[string]InProcessHost{}
+	for _, ip := range p.cfg.InProcess {
+		dir := ip.Dir
+		if dir == "" {
+			dir = p.cfg.HelperDir
+		}
+		h := ip.New()
+		if err := mgr.RegisterInProcess(pack.InProcess{Pack: ip.Descriptor.Pack, Host: h.Serve, Dir: dir}); err != nil {
+			return nil, nil, err
+		}
+		inproc[ip.Descriptor.Pack] = h
+	}
+	for _, d := range p.disk {
+		if err := mgr.Register(d); err != nil {
+			p.log.Warn("pack not registered", "pack", d.Pack, "err", err)
+		}
+	}
+	return mgr, inproc, nil
+}
+
+// shedIdle asks every idle host and worker of every workspace to exit, as critical pressure
+// would; it says how many went.
+func (p *Pipeline) shedIdle() int {
+	p.mu.Lock()
+	ws := make([]*wsEntry, 0, len(p.workspaces))
+	for _, e := range p.workspaces {
+		ws = append(ws, e)
+	}
+	p.mu.Unlock()
+	n := 0
+	for _, e := range ws {
+		if _, mgr := e.current(); mgr != nil {
+			n += mgr.ShedFor(proc.PressureCritical)
+		}
+	}
+	return n
+}
+
+// PoolsPerWorkspaceEnv=1 gives every workspace worker pools of its own (as before pools were the
+// daemon's), to measure what sharing them saves.
+const PoolsPerWorkspaceEnv = "JK_POOLS_PER_WORKSPACE"
+
+func (p *Pipeline) sharedPools() *pack.Pools {
+	if os.Getenv(PoolsPerWorkspaceEnv) == "1" {
+		return nil
+	}
+	return p.pools
+}
+
+func (e *wsEntry) current() (*workspace.Workspace, *pack.Manager) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.w, e.mgr
+}
+
+// ---- helpers ----
+
+// HostIdleEnv overrides how long an idle pack host stays up, in milliseconds, whatever its
+// descriptor says: for measuring and testing what an idle-out costs.
+const HostIdleEnv = "JK_PACK_HOST_IDLE_MS"
+
+// PlanCacheEnv set to 0 turns the plan cache off: every planning answer comes from the pack host.
+const PlanCacheEnv = "JK_PLAN_CACHE"
+
+func hostIdleOverride() time.Duration {
+	n, err := strconv.ParseInt(os.Getenv(HostIdleEnv), 10, 64)
+	if err != nil || n <= 0 {
+		return 0
+	}
+	return time.Duration(n) * time.Millisecond
+}
+
+func exeName(n string) string {
+	if runtime.GOOS == "windows" {
+		return n + ".exe"
+	}
+	return n
+}
+
+func isFile(p string) bool {
+	fi, err := os.Stat(p)
+	return err == nil && !fi.IsDir()
+}
+
+// plannable verbs are planned through the packs: the one list of job kinds jkd runs (the MCP
+// build tool and the front take theirs from Verbs).
+var plannable = []string{"build", "test", "run", "compile", "check", "vet", "lint", "package", "dist", "format", "lock", "install", "publish", "uninstall", "native", "docs", "assemble", "image", "guard", "audit", "deny"}
+
+// Verbs are the job kinds the pipeline plans and runs.
+func Verbs() []string { return slices.Clone(plannable) }
+
+func isPlannable(verb string) bool { return slices.Contains(plannable, verb) }
+
+func since(t time.Time) int64 { return time.Since(t).Milliseconds() }
+
+// recognised is ", such as <a>, <b>" naming the files the loaded packs mark a member by (their
+// truth and marker native files), for an error; "" when none.
+func (p *Pipeline) recognised() string {
+	var names []string
+	for _, d := range p.descs {
+		for _, f := range d.NativeFiles {
+			if (f.Role == "truth" || f.Role == "marker") && !slices.Contains(names, f.Pattern) {
+				names = append(names, f.Pattern)
+			}
+		}
+	}
+	if len(names) == 0 {
+		return ""
+	}
+	slices.Sort(names)
+	return ", such as " + strings.Join(names, ", ")
+}

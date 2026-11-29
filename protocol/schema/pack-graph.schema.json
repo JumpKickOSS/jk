@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://jumpkick.build/protocol/pack-graph.schema.json",
+  "title": "Pack contract: graph facts and refactoring verification",
+  "description": "graph/extract (jkd → pack, request) returns graph fact fragments for files, per tier. A fragment is internal/graph's model (graph-fragment.schema.json); symbol ids are its SCIP-shaped ids. (refactor/verify, the semantic check after an edit, was declared here and left the contract unimplemented; it comes back with the refactoring engine.)",
+  "$defs": {
+    "ExtractParams": {
+      "type": "object",
+      "properties": {
+        "token": {
+          "type": "string"
+        },
+        "tier": {
+          "type": "string",
+          "enum": [
+            "syntactic",
+            "exact"
+          ],
+          "description": "syntactic: a parser that works on broken code; exact: the language's type checker."
+        },
+        "member": {
+          "$ref": "common.schema.json#/$defs/Member"
+        },
+        "env": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "The asker's environment (the client that asked the question, or the build after which the graph refreshes), as far as the descriptor's graph.env (else planEnv) asks for it. Exact facts are cached per pack under this environment: a pass under another one replaces them."
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1,
+          "description": "Workspace-relative, slash-separated paths of the files to extract."
+        }
+      },
+      "required": [
+        "tier",
+        "files"
+      ],
+      "additionalProperties": false
+    },
+    "ExtractResult": {
+      "type": "object",
+      "properties": {
+        "fragments": {
+          "type": "array",
+          "items": {
+            "$ref": "graph-fragment.schema.json"
+          },
+          "description": "One fragment per file (syntactic) or per compilation unit (exact), each covering only files the request named."
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/Diagnostic"
+          }
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

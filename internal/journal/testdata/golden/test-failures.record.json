@@ -1,0 +1,92 @@
+{
+  "workspace": "/contract/ws",
+  "dir": "/contract/ws",
+  "buildNumber": 1,
+  "job": 12,
+  "origin": "m1",
+  "verb": "test",
+  "trigger": "mcp",
+  "session": "claude-code 3f9a",
+  "version": "9.9.9",
+  "commit": "abc1234",
+  "shape": "default",
+  "state": "finished",
+  "status": "failed",
+  "exitCode": 4,
+  "errors": 1,
+  "begunAt": 1767225600000,
+  "startedAt": 1767225600100,
+  "finishedAt": 1767225601720,
+  "durationMs": 1620,
+  "queuedMs": 100,
+  "members": [
+    {
+      "member": ".",
+      "name": "calc",
+      "packs": [
+        "go"
+      ],
+      "status": "failed",
+      "startMs": 3,
+      "durationMs": 1608,
+      "steps": [
+        {
+          "step": "build",
+          "kind": "go:build",
+          "stage": "compile",
+          "label": "cache hit 1a2b3c4d",
+          "status": "cached",
+          "cacheHit": true,
+          "startMs": 3,
+          "endMs": 4,
+          "durationMs": 1
+        },
+        {
+          "step": "test",
+          "kind": "go:test",
+          "stage": "test",
+          "status": "failed",
+          "startMs": 5,
+          "endMs": 1610,
+          "durationMs": 1605,
+          "tests": true
+        }
+      ]
+    }
+  ],
+  "diagnostics": [
+    {
+      "member": ".",
+      "step": "test",
+      "diagnostic": {
+        "severity": "error",
+        "message": "division by zero: got 0, want panic",
+        "code": "test-failure",
+        "location": {
+          "file": "/contract/ws/calc_test.go",
+          "line": 41
+        },
+        "test": {
+          "container": [
+            "example.com/calc",
+            "TestDiv"
+          ],
+          "case": "by_zero"
+        }
+      }
+    }
+  ],
+  "tests": {
+    "total": 8,
+    "passed": 6,
+    "failed": 1,
+    "skipped": 1,
+    "replayed": 3,
+    "passedOnRerun": 1,
+    "containers": 2,
+    "durationMs": 1522
+  },
+  "events": 19,
+  "lastSeq": 19,
+  "outputLines": 1
+}

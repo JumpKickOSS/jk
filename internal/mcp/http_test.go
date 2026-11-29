@@ -1,0 +1,327 @@
+package mcp_test
+
+import (
+	"encoding/json"
+	"net/http"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"jumpkick.build/jk/internal/mcp"
+	"jumpkick.build/jk/internal/mcp/mcptest"
+)
+
+const initBody = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"curl"}}}`
+
+func TestHTTPSessionLifecycle(t *testing.T) {
+	s := newServer(t, newHarness(), mcp.Options{})
+	_, h := mcptest.NewHTTP(t, s)
+	status, hdr, body := h.Post(initBody, nil)
+	id := hdr.Get(mcp.SessionHeader)
+	if status != 200 || len(id) != 32 {
+		t.Fatalf("initialize: %d %q %s", status, id, body)
+	}
+	// A notification is accepted with no body.
+	if status, _, body := h.Post(`{"jsonrpc":"2.0","method":"notifications/initialized"}`, map[string]string{mcp.SessionHeader: id}); status != 202 || body != "" {
+		t.Errorf("notification: %d %q", status, body)
+	}
+	// An unknown session is a 404 and every request is answered why.
+	status, _, body = h.Post(`{"jsonrpc":"2.0","id":7,"method":"ping"}`, map[string]string{mcp.SessionHeader: "feedface"})
+	if status != 404 || !strings.Contains(body, `"id":7`) || !strings.Contains(body, `"code":-32001`) || !strings.Contains(body, "send initialize") {
+		t.Errorf("unknown session: %d %s", status, body)
+	}
+	if status, _, _ := h.Do(http.MethodGet, map[string]string{"Accept": "text/event-stream", mcp.SessionHeader: "feedface"}); status != 404 {
+		t.Errorf("GET stream on unknown session: %d", status)
+	}
+	if status, _, _ := h.Do(http.MethodDelete, map[string]string{mcp.SessionHeader: id}); status != 204 {
+		t.Errorf("DELETE: %d", status)
+	}
+	if status, _, _ := h.Do(http.MethodDelete, map[string]string{mcp.SessionHeader: id}); status != 404 {
+		t.Errorf("second DELETE: %d", status)
+	}
+	if status, _, _ := h.Post(`{"jsonrpc":"2.0","id":2,"method":"ping"}`, map[string]string{mcp.SessionHeader: id}); status != 404 {
+		t.Errorf("ended session still answered: %d", status)
+	}
+	if status, hdr, _ := h.Do(http.MethodPut, nil); status != 405 || hdr.Get("Allow") == "" {
+		t.Errorf("PUT: %d", status)
+	}
+	if status, _, body := h.Do(http.MethodGet, nil); status != 200 || !strings.Contains(body, `"type":"mcp-discovery"`) || !strings.Contains(body, `"protocolVersion":"2025-11-25"`) {
+		t.Errorf("discovery: %d %s", status, body)
+	}
+}
+
+func TestHTTPRefusals(t *testing.T) {
+	s := newServer(t, newHarness(), mcp.Options{})
+	_, h := mcptest.NewHTTP(t, s)
+	if status, _, body := h.Post(initBody, map[string]string{mcp.ProtocolHeader: "2023-01-01"}); status != 400 || !strings.Contains(body, "unsupported MCP-Protocol-Version: 2023-01-01") {
+		t.Errorf("revision: %d %s", status, body)
+	}
+	// A pinned client with no session must initialize first.
+	if status, _, body := h.Post(`{"jsonrpc":"2.0","id":3,"method":"tools/list"}`, map[string]string{mcp.ProjectHeader: "/p"}); status != 400 || !strings.Contains(body, "send initialize first") {
+		t.Errorf("pinned without session: %d %s", status, body)
+	}
+	big := `{"jsonrpc":"2.0","id":1,"method":"ping","params":{"pad":"` + strings.Repeat("x", 70<<10) + `"}}`
+	if status, _, _ := h.Post(big, nil); status != 413 {
+		t.Errorf("body cap: %d", status)
+	}
+}
+
+func TestHTTPMalformedBodies(t *testing.T) {
+	s := newServer(t, newHarness(), mcp.Options{})
+	_, h := mcptest.NewHTTP(t, s)
+	cases := []struct {
+		name, body string
+		headers    map[string]string
+		status     int
+		want       string
+	}{
+		{"empty", "", nil, 200, `"code":-32700`},
+		{"not json", "{nope", nil, 200, `"code":-32700`},
+		{"a string", `"hi"`, nil, 200, `"code":-32600`},
+		{"no method", `{"jsonrpc":"2.0","id":4}`, nil, 200, `"code":-32600`},
+		{"empty batch", `[]`, nil, 200, `{"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"invalid request: empty batch"}}`},
+		{"batch entries", `[1,{"jsonrpc":"2.0","id":5,"method":"ping"}]`, nil, 200, `[{"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"invalid request: expected object"}},{"jsonrpc":"2.0","id":5,"result":{}}]`},
+		{"notifications batch", `[{"jsonrpc":"2.0","method":"notifications/initialized"}]`, nil, 202, ``},
+		{"batch after 2025-06-18", `[{"jsonrpc":"2.0","id":5,"method":"ping"}]`, map[string]string{mcp.ProtocolHeader: "2025-06-18"}, 200, `no JSON-RPC batches`},
+		{"big id echoed whole", `{"jsonrpc":"2.0","id":12345678901234567890,"method":"ping"}`, nil, 200, `"id":12345678901234567890`},
+		{"string id", `{"jsonrpc":"2.0","id":"a-1","method":"ping"}`, nil, 200, `"id":"a-1"`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			status, _, body := h.Post(tc.body, tc.headers)
+			if status != tc.status {
+				t.Errorf("status %d, want %d (%s)", status, tc.status, body)
+			}
+			if tc.want == "" && body != "" || !strings.Contains(body, tc.want) {
+				t.Errorf("body %s\nwant %s", body, tc.want)
+			}
+		})
+	}
+}
+
+func TestHTTPPinnedSession(t *testing.T) {
+	s := newServer(t, newHarness(), mcp.Options{})
+	c, h := mcptest.NewHTTP(t, s)
+	h.Project = "/proj"
+	if res := c.Initialize(nil).ResultMap(); res["instructions"] != "pinned playbook" {
+		t.Fatalf("instructions %v", res["instructions"])
+	}
+	if list := string(c.Request("tools/list", nil).Raw); strings.Contains(list, `"dir"`) {
+		t.Errorf("pinned card lists dir: %s", list)
+	}
+	if r := c.Tool("echo", nil); !strings.Contains(r.Text, "dir=/abs/proj") {
+		t.Errorf("pinned dir: %q", r.Text)
+	}
+	// An explicit dir still wins for the call, and does not move the pin.
+	if r := c.Tool("echo", map[string]any{"dir": "other"}); !strings.Contains(r.Text, "dir=/abs/other") {
+		t.Errorf("explicit dir: %q", r.Text)
+	}
+	if r := c.Tool("echo", nil); !strings.Contains(r.Text, "dir=/abs/proj") {
+		t.Errorf("pin moved: %q", r.Text)
+	}
+}
+
+func TestHTTPBindsAreTheSessionsOwn(t *testing.T) {
+	s := newServer(t, newHarness(), mcp.Options{})
+	a, _ := mcptest.NewHTTP(t, s)
+	b, _ := mcptest.NewHTTP(t, s)
+	a.Initialize(nil)
+	b.Initialize(nil)
+	a.Tool("echo", map[string]any{"dir": "a"})
+	b.Tool("echo", map[string]any{"dir": "b"})
+	if r := a.Tool("echo", nil); !strings.Contains(r.Text, "dir=/abs/a") {
+		t.Errorf("a: %q", r.Text)
+	}
+	if r := b.Tool("echo", nil); !strings.Contains(r.Text, "dir=/abs/b") {
+		t.Errorf("b: %q", r.Text)
+	}
+	// An anonymous call has no bind to fall back on.
+	anon, h := mcptest.NewHTTP(t, s)
+	h.SetSession("")
+	if r := anon.Tool("echo", nil); !strings.Contains(r.Text, "dir= ") {
+		t.Errorf("anonymous: %q", r.Text)
+	}
+}
+
+func TestHTTPCancelIsTheSessionsOwn(t *testing.T) {
+	hn := newHarness()
+	s := newServer(t, hn, mcp.Options{})
+	a, _ := mcptest.NewHTTP(t, s)
+	b, _ := mcptest.NewHTTP(t, s)
+	a.Initialize(nil)
+	b.Initialize(nil)
+	p := a.GoTool("slow", map[string]any{"hook": true}, "same")
+	<-hn.started
+	// b sends a cancel with the same token: it reaches nothing of a's.
+	b.Notify("notifications/cancelled", map[string]any{"_meta": map[string]any{"progressToken": "same"}})
+	select {
+	case <-p.Done():
+		t.Fatal("another session's cancel ended the call")
+	case <-time.After(50 * time.Millisecond):
+	}
+	a.Notify("notifications/cancelled", map[string]any{"_meta": map[string]any{"progressToken": "same"}})
+	if r := mcptest.ToolResultOf(p.Wait(t)); r.Text != "cancelled by hook" {
+		t.Fatalf("own cancel: %+v", r)
+	}
+}
+
+func TestHTTPFullTableRefusesWithRetryAfter(t *testing.T) {
+	s := newServer(t, newHarness(), mcp.Options{MaxSessions: 1})
+	_, h := mcptest.NewHTTP(t, s)
+	if status, _, _ := h.Post(initBody, nil); status != 200 {
+		t.Fatal(status)
+	}
+	status, hdr, body := h.Post(initBody, nil)
+	if status != 503 || hdr.Get("Retry-After") == "" || !strings.Contains(body, "MCP session limit") {
+		t.Fatalf("full: %d %v %s", status, hdr, body)
+	}
+	if c := s.Counts(); c.Max != 1 || c.Loaded != 1 {
+		t.Errorf("counts %+v", c)
+	}
+}
+
+// memStore is a SessionStore in memory.
+type memStore struct {
+	mu sync.Mutex
+	m  map[string]mcp.StoredSession
+}
+
+func (s *memStore) Save(st mcp.StoredSession) { s.mu.Lock(); s.m[st.ID] = st; s.mu.Unlock() }
+func (s *memStore) Load(id string) (mcp.StoredSession, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st, ok := s.m[id]
+	return st, ok
+}
+func (s *memStore) Delete(id string)     { s.mu.Lock(); delete(s.m, id); s.mu.Unlock() }
+func (s *memStore) Holds(id string) bool { _, ok := s.Load(id); return ok }
+
+func TestHTTPStoredSessionOutlivesTheServer(t *testing.T) {
+	store := &memStore{m: map[string]mcp.StoredSession{}}
+	s1 := newServer(t, newHarness(), mcp.Options{Store: store})
+	c1, h1 := mcptest.NewHTTP(t, s1)
+	c1.Initialize(nil)
+	c1.Tool("echo", map[string]any{"dir": "kept"})
+	id := h1.Session()
+
+	// A new server of the same version answers the session, bind and all.
+	s2 := newServer(t, newHarness(), mcp.Options{Store: store})
+	c2, h2 := mcptest.NewHTTP(t, s2)
+	h2.SetSession(id)
+	if r := c2.Tool("echo", nil); !strings.Contains(r.Text, "dir=/abs/kept") {
+		t.Fatalf("reloaded session: %+v", r)
+	}
+	// Another version does not: its client listed other tools.
+	s3 := newServer(t, newHarness(), mcp.Options{Store: store, Version: "2.0"})
+	_, h3 := mcptest.NewHTTP(t, s3)
+	if status, _, _ := h3.Post(`{"jsonrpc":"2.0","id":1,"method":"ping"}`, map[string]string{mcp.SessionHeader: id}); status != 404 {
+		t.Errorf("other version answered a stored session: %d", status)
+	}
+}
+
+func TestHTTPIdleSessionsUnloadWithAStore(t *testing.T) {
+	store := &memStore{m: map[string]mcp.StoredSession{}}
+	now := time.Unix(1_000_000, 0)
+	var mu sync.Mutex
+	clock := func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
+	s := newServer(t, newHarness(), mcp.Options{Store: store, MaxSessions: 1, Now: clock})
+	c, h := mcptest.NewHTTP(t, s)
+	c.Initialize(nil)
+	first := h.Session()
+	mu.Lock()
+	now = now.Add(time.Minute)
+	mu.Unlock()
+	// The idle first session is set aside for a second.
+	if status, _, _ := h.Post(initBody, nil); status != 200 {
+		t.Fatalf("second initialize: %d", status)
+	}
+	// And comes back on its next request.
+	h.SetSession(first)
+	if m := c.Request("ping", nil); m.Error != nil {
+		t.Fatalf("unloaded session did not come back: %s", m.Raw)
+	}
+}
+
+func TestHTTPSessionExpiry(t *testing.T) {
+	now := time.Unix(1_000_000, 0)
+	var mu sync.Mutex
+	clock := func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
+	s := newServer(t, newHarness(), mcp.Options{SessionExpiry: time.Hour, Now: clock})
+	c, h := mcptest.NewHTTP(t, s)
+	c.Initialize(nil)
+	mu.Lock()
+	now = now.Add(2 * time.Hour)
+	mu.Unlock()
+	if status, _, _ := h.Post(`{"jsonrpc":"2.0","id":1,"method":"ping"}`, map[string]string{mcp.SessionHeader: h.Session()}); status != 404 {
+		t.Errorf("expired session answered: %d", status)
+	}
+}
+
+func TestHTTPProgressTurnsTheResponseIntoAStream(t *testing.T) {
+	hn := newHarness()
+	s := newServer(t, hn, mcp.Options{})
+	c, h := mcptest.NewHTTP(t, s)
+	c.Initialize(nil)
+	// Without progress or questions the answer is plain JSON.
+	status, hdr, body := h.Post(`{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"echo","arguments":{"dir":"x"}}}`,
+		map[string]string{mcp.SessionHeader: h.Session(), "Accept": "application/json, text/event-stream"})
+	if status != 200 || !strings.HasPrefix(hdr.Get("Content-Type"), "application/json") {
+		t.Fatalf("plain call: %d %s %s", status, hdr.Get("Content-Type"), body)
+	}
+	// With progress it is an event stream whose last event is the response.
+	go func() {
+		<-hn.started
+		time.Sleep(30 * time.Millisecond)
+		close(hn.release)
+	}()
+	status, hdr, body = h.Post(`{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"slow","_meta":{"progressToken":"p"}}}`,
+		map[string]string{mcp.SessionHeader: h.Session(), "Accept": "application/json, text/event-stream"})
+	if status != 200 || !strings.HasPrefix(hdr.Get("Content-Type"), "text/event-stream") {
+		t.Fatalf("stream: %d %s", status, hdr.Get("Content-Type"))
+	}
+	events := strings.Split(strings.TrimSpace(body), "\n\n")
+	if len(events) < 2 || !strings.Contains(events[0], "notifications/progress") {
+		t.Fatalf("events: %q", body)
+	}
+	last := strings.TrimPrefix(strings.SplitN(events[len(events)-1], "\n", 2)[1], "data: ")
+	var resp struct {
+		ID json.Number `json:"id"`
+	}
+	if err := json.Unmarshal([]byte(last), &resp); err != nil || resp.ID != "10" {
+		t.Fatalf("last event %q: %v", last, err)
+	}
+}
+
+func TestHTTPEventStreamCarriesListChanged(t *testing.T) {
+	s := newServer(t, newHarness(), mcp.Options{})
+	_, h := mcptest.NewHTTP(t, s)
+	req, _ := http.NewRequest(http.MethodGet, h.URL, nil)
+	req.Header.Set("Accept", "text/event-stream")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	got := make(chan string, 1)
+	go func() {
+		buf := make([]byte, 4096)
+		n, _ := resp.Body.Read(buf)
+		got <- string(buf[:n])
+	}()
+	// The stream registers before its headers go out; give the notify a moment.
+	deadline := time.After(5 * time.Second)
+	for {
+		s.NotifyToolsChanged()
+		select {
+		case text := <-got:
+			if !strings.Contains(text, "notifications/tools/list_changed") {
+				t.Fatalf("stream: %q", text)
+			}
+			return
+		case <-deadline:
+			t.Fatal("no list_changed on the stream")
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+}

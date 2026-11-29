@@ -1,0 +1,1116 @@
+// SPDX-License-Identifier: Apache-2.0
+package cc.jumpkick.command.pipeline;
+
+import cc.jumpkick.cache.EngineInstall;
+import cc.jumpkick.cache.JkStores;
+import cc.jumpkick.cache.ShelfManifest;
+import cc.jumpkick.cli.api.BuildOptions;
+import cc.jumpkick.cli.api.CliOutput;
+import cc.jumpkick.cli.api.GlobalOptions;
+import cc.jumpkick.cli.api.PathDisplay;
+import cc.jumpkick.cli.engine.EngineClient;
+import cc.jumpkick.cli.engine.EnginePrewarm;
+import cc.jumpkick.cli.engine.EngineRequests;
+import cc.jumpkick.cli.engine.InstallLock;
+import cc.jumpkick.cli.engine.JobCancelledException;
+import cc.jumpkick.cli.engine.WireStream;
+import cc.jumpkick.cli.run.AggregateContext;
+import cc.jumpkick.cli.run.BuildPlanConsole;
+import cc.jumpkick.cli.run.CliSessionTranscript;
+import cc.jumpkick.cli.run.ConsoleSpec;
+import cc.jumpkick.cli.theme.Theme;
+import cc.jumpkick.cli.tui.CommandWedge;
+import cc.jumpkick.cli.tui.Coords;
+import cc.jumpkick.cli.tui.Glyphs;
+import cc.jumpkick.cli.tui.JkManager;
+import cc.jumpkick.command.CwdModuleScope;
+import cc.jumpkick.command.ToolTargets;
+import cc.jumpkick.command.VariantSelection;
+import cc.jumpkick.config.Session;
+import cc.jumpkick.config.SessionContext;
+import cc.jumpkick.host.AtomicWrites;
+import cc.jumpkick.host.Hashing;
+import cc.jumpkick.host.JkDirs;
+import cc.jumpkick.host.WorkingDirectory;
+import cc.jumpkick.host.time.Clock;
+import cc.jumpkick.jdk.JavaHomes;
+import cc.jumpkick.layout.BuildLayout;
+import cc.jumpkick.lock.ManifestPaths;
+import cc.jumpkick.model.Coordinate;
+import cc.jumpkick.model.InstallDestination;
+import cc.jumpkick.model.JkVersion;
+import cc.jumpkick.model.RepositorySpec;
+import cc.jumpkick.model.command.Exit;
+import cc.jumpkick.plugin.manifest.PluginModule;
+import cc.jumpkick.repo.M2Dirs;
+import cc.jumpkick.repo.MavenLayout;
+import cc.jumpkick.repo.RepoArtifactStore;
+import cc.jumpkick.run.BuildPlanResult;
+import cc.jumpkick.tool.AppLauncher;
+import cc.jumpkick.tool.JarManifest;
+import cc.jumpkick.tool.LauncherName;
+import cc.jumpkick.tool.ToolEnv;
+import cc.jumpkick.tool.ToolLauncher;
+import cc.jumpkick.tool.ToolProvenance;
+import cc.jumpkick.util.AppInstallConfig;
+import cc.jumpkick.util.GitUrl;
+import cc.jumpkick.wire.EnginePaths;
+import cc.jumpkick.wire.protocol.ExecPlan;
+import cc.jumpkick.wire.protocol.ProjectInfo;
+import cc.jumpkick.wire.runtime.ModuleOutcome;
+import cc.jumpkick.wire.runtime.WorkspaceRequest;
+import cc.jumpkick.wire.runtime.WorkspaceResult;
+import cc.jumpkick.wire.runtime.WorkspaceSpec;
+import cc.jumpkick.wire.runtime.WorkspaceTarget;
+import java.io.File;
+import java.io.IOException;
+import java.net.URI;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.PosixFilePermission;
+import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * App-install plan used by {@code jk tool install} / {@code jk install}: current project, Maven
+ * coordinate, or git URL (optional {@code @}/{@code #} ref; {@code gh:owner/repo} shorthands).
+ * Installs the thin jar and POM into {@code repos/jk-local} ({@code --destination m2}, {@code [install]
+ * destination = "m2"} or {@code [m2] integration = "share"} puts them in the Maven local repository
+ * instead); applications also get a launcher under {@code ~/.jk/bin}. Plugin workers are always {@code repos/jk-local} jars — launch
+ * reconstructs the classpath from the POM. jk's own modules declare {@code [install] product-lib} (the engine jar
+ * into jk's product library) and {@code [install] product-bin} (the native client over the PATH
+ * entry), so installing the product tree with jk is one {@code jk install}.
+ */
+public final class InstallCommand {
+
+    @Nullable
+    String source;
+
+    @Nullable
+    public String groupFlag;
+
+    @Nullable
+    public String nameFlag;
+
+    @Nullable
+    public String verFlag;
+
+    @Nullable
+    public String binName;
+
+    @Nullable
+    public String mainClass;
+
+    @Nullable
+    public Path cacheDirOverride;
+
+    @Nullable
+    public Path stateDirOverride;
+
+    @Nullable
+    public Path binDirOverride;
+    /** From {@code jk install --lib-dir} (hidden, via ToolInstallCommand); engine default is the product lib. */
+    @Nullable
+    public Path libDirOverride;
+
+    @Nullable
+    public Path m2DirOverride;
+
+    /** From {@code jk install --destination}; null defers to {@code jk.toml}, then {@code config.toml}. */
+    @Nullable
+    public InstallDestination destinationOverride;
+
+    /** The verb that runs this pass, named in what a handover tells the next client to run. */
+    public String verb = "install";
+
+    /** From {@code jk install --jdks-dir}: the JDK root the pre-flight and the engine resolve under. */
+    @Nullable
+    public Path jdksDir;
+
+    @Nullable
+    public URI repoUrl;
+
+    final BuildOptions buildOpts;
+    final GlobalOptions global;
+
+    /**
+     * The delegate the tool commands drive: {@code jk install <coord>} hands its options here.
+     * The options are the two things every mode reads, so they arrive by constructor rather than
+     * by field assignment that a caller could forget.
+     */
+    public InstallCommand(GlobalOptions global, BuildOptions buildOpts) {
+        this.global = global;
+        this.buildOpts = buildOpts;
+    }
+
+    // --- mode 1: current project -----------------------------------------
+
+    private int installCurrentProject() throws IOException {
+        Path projectDir = global.workingDir();
+        Path manifest = ManifestPaths.manifestIn(projectDir);
+        if (!Files.exists(manifest)) {
+            CommandWedge.printFail("Install", "no jk.toml in " + PathDisplay.styledRaw(projectDir));
+            return Exit.CONFIG;
+        }
+        return runProjectInstallBuildPlan(projectDir);
+    }
+
+    // --- mode 2: local file ----------------------------------------------
+
+    /**
+     * Store a local file in {@code repos/jk-local} under its Maven coordinate
+     * (the {@code mvn install} equivalent for pre-built artifacts). The coordinate is auto-detected
+     * from {@code META-INF/maven/.../pom.properties} for {@code .jar} files; {@code --group}, {@code
+     * --name}, and {@code --ver} override or supply missing fields.
+     */
+    /** Package-private: `jk tool install <file> -U/-W/--ver` delegates here. */
+    public int installFromFile(Path filePath) throws IOException {
+        if (!Files.exists(filePath)) {
+            CommandWedge.printFail("Install", PathDisplay.styled(filePath) + ": no such file");
+            return Exit.CONFIG;
+        }
+
+        boolean isJar =
+                filePath.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".jar");
+        Optional<Coordinate> detected = Optional.empty();
+        if (isJar) {
+            try {
+                detected = JarManifest.coordinateFrom(filePath);
+            } catch (IOException ignored) {
+            }
+        }
+
+        String group = coalesce(groupFlag, detected.map(Coordinate::group).orElse(null));
+        String artifact = coalesce(nameFlag, detected.map(Coordinate::artifact).orElse(null));
+        String version = coalesce(verFlag, detected.map(Coordinate::version).orElse(null));
+
+        if (group == null || artifact == null || version == null) {
+            if (!isJar) {
+                CommandWedge.printFail("Install", "--group, --name, and --ver are required for non-JAR files");
+            } else {
+                StringBuilder msg = new StringBuilder("could not detect");
+                if (group == null) msg.append(" group");
+                if (artifact == null) msg.append(" name");
+                if (version == null) msg.append(" version");
+                msg.append(" from JAR metadata");
+                if (group == null) msg.append("; supply --group");
+                if (artifact == null) msg.append("; supply --name");
+                if (version == null) msg.append("; supply --ver");
+                CommandWedge.printFail("Install", msg.toString());
+            }
+            return Exit.USAGE;
+        }
+
+        Path cache = cacheDir();
+        Files.createDirectories(cache);
+        Coordinate coord = Coordinate.of(group, artifact, version);
+        // File-install writes directly to repos/jk-local/ (the JAR is already on disk, no project
+        // metadata for a POM, so ~/.m2 write is not appropriate here). Route to the store root:
+        // resolvers read repos/jk-local and the classpath CAS from the store.
+        RepoArtifactStore.writeToLocalStore(JkStores.store(), MavenLayout.artifactPath(coord), filePath);
+
+        if (!global.outputIsJson()) {
+            CliOutput.out("Installed " + Coords.gav(coord) + " to the local store");
+        }
+        return 0;
+    }
+
+    private static @Nullable String coalesce(@Nullable String flag, @Nullable String detected) {
+        return (flag != null && !flag.isBlank()) ? flag : detected;
+    }
+
+    // --- mode 3: Maven coord ---------------------------------------------
+
+    /**
+     * Resolve+fetch a published tool (engine-hosted {@code tool-resolve-request}), then write the
+     * launcher client-side.
+     */
+    private int installFromMaven(String coord) throws IOException, InterruptedException {
+        ToolTargets.Resolved resolved;
+        try {
+            resolved = ToolTargets.resolve(coord);
+        } catch (ToolTargets.TargetException e) {
+            CommandWedge.printFail("Install", e.getMessage());
+            return Exit.USAGE;
+        }
+        String bin = binName != null && !binName.isBlank() ? binName : resolved.defaultBin();
+        Integer invalidBin = rejectInvalidLauncherName(bin);
+        if (invalidBin != null) return invalidBin;
+        Path cacheDir = cacheDir();
+        Path envsRoot = JkDirs.toolEnvsDir(stateDir());
+        Path binDir = binDir();
+        Files.createDirectories(cacheDir);
+        BuildPlanConsole.Mode mode = BuildPlanConsole.modeFor(global);
+
+        ToolEnv env;
+        EngineRequests.ToolResolveOutcome outcome;
+        try {
+            outcome = EngineClient.runToolResolve(
+                    EnginePaths.current(),
+                    new EngineRequests.ToolResolveRequest(
+                            resolved.coordSpec(), List.of(), bin, mainClass, repoUrl, cacheDir),
+                    steps -> BuildPlanConsole.chooseConsoleListener("install-maven", steps, mode));
+        } catch (IOException e) {
+            CommandWedge.printFail("Install", e.getMessage());
+            return Exit.SOFTWARE;
+        }
+        if (!outcome.result().success() || outcome.mainClass() == null || outcome.coord() == null) {
+            return failureExit(outcome.result(), "jk install", cacheDir);
+        }
+        env = new ToolEnv(bin, Coordinate.parse(outcome.coord()), outcome.mainClass(), outcome.classpath());
+
+        Path launcher = ToolLauncher.install(
+                envsRoot,
+                binDir,
+                JavaHomes.runningJavaHome(),
+                env,
+                new ToolProvenance("gav", coord, env.primary().toGav()),
+                List.of());
+        announceInstall(Coords.gav(env.primary()), launcher, binDir);
+        return 0;
+    }
+
+    // --- mode 4: git URL -------------------------------------------------
+
+    /** Package-private: {@code jk tool install <git-url>} delegates here. */
+    public int installFromGit(String input) throws IOException, InterruptedException {
+        UrlAndRef split = splitUrlRef(input);
+        String expanded = GitUrl.expand(split.url());
+        String canonical = GitUrl.canonicalize(split.url());
+        String refStr = split.ref() != null ? split.ref() : "main";
+        Path cacheDir = cacheDir();
+        Files.createDirectories(cacheDir);
+        boolean refresh = SessionContext.current().config().forceOr(false);
+        BuildPlanConsole.Mode mode = BuildPlanConsole.modeFor(global);
+
+        BuildPlanResult fetchResult;
+        Path checkout;
+        String sha;
+        // Engine-hosted clone: checkout path + sha ride the terminal plan-finish.
+        EngineRequests.GitFetchOutcome outcome;
+        try {
+            outcome = EngineClient.runGitFetch(
+                    EnginePaths.current(),
+                    new EngineRequests.GitFetchRequest(expanded, canonical, refStr, cacheDir, refresh),
+                    steps -> BuildPlanConsole.chooseConsoleListener("install-git-fetch", steps, mode));
+        } catch (IOException e) {
+            CommandWedge.printFail("Install", e.getMessage());
+            return Exit.SOFTWARE;
+        }
+        fetchResult = outcome.result();
+        checkout = outcome.checkout();
+        sha = outcome.sha();
+
+        if (!fetchResult.success() || checkout == null || sha == null) {
+            for (BuildPlanResult.Diagnostic d : fetchResult.errors()) {
+                if ("no-jk-toml".equals(d.code())) return Exit.SOFTWARE;
+            }
+            return failureExit(fetchResult, "jk install", cacheDir);
+        }
+        if (!global.outputIsJson()) {
+            CliOutput.out(
+                    "Fetched " + expanded + " @ " + refStr + " (" + sha.substring(0, Math.min(7, sha.length())) + ")");
+        }
+
+        // After fetch, hand off to the same project-install plan used by
+        // mode 1, but with the checkout dir instead of the user's CWD.
+        return runProjectInstallBuildPlan(checkout);
+    }
+
+    // --- shared project-install plan ---------------------------------
+
+    /** Package-private: {@code jk tool install <project-dir>} delegates here. */
+    public int runProjectInstallBuildPlan(Path projectDir) throws IOException {
+        if (binName != null && !binName.isBlank()) {
+            Integer invalidBin = rejectInvalidLauncherName(binName);
+            if (invalidBin != null) return invalidBin;
+        }
+        Path cacheDir = cacheDir();
+        Path binDir = binDir();
+
+        // Validate up front: a non-native application needs a main class for its
+        // launcher. (Done here, not in a step, so we fail before building.) Spring Boot
+        // projects are exempt — the boot jar carries Start-Class in its manifest (resolved
+        // by scan at package time) and the launcher runs it with -jar. Thin client: the
+        // parsed summary comes from the engine, never a client-side parse.
+        ProjectInfo proj = projectInfo(projectDir);
+        if (proj.error() != null) {
+            CommandWedge.printFail("Install", proj.error());
+            return Exit.CONFIG;
+        }
+        CwdModuleScope.Resolved cwdScope = CwdModuleScope.resolve(projectDir, null, proj);
+        if (!proj.workspaceRoot()
+                && !cwdScope.workspaceMember()
+                && proj.application()
+                && "DISABLED".equals(proj.nativeMode())
+                && proj.mainClass().isEmpty()
+                && !proj.springBoot()) {
+            CommandWedge.printFail(
+                    "Install",
+                    "application project at " + PathDisplay.styledRaw(projectDir)
+                            + " has no `main` class set in [application]");
+            return Exit.USAGE;
+        }
+        // The install's transcript is its run's details.jsonl, one file across its passes, so `jk
+        // results` reads this install and not the run before it. A caller that keeps its own keeps it.
+        if (CliSessionTranscript.active() == null) {
+            transcript = CliSessionTranscript.openAcrossJobs(projectDir, "install", List.of(verb.split(" ")));
+        }
+        int exit = Exit.SOFTWARE;
+        // A standalone project installs as a workspace of one: the same passes, the same shelf.
+        try {
+            exit = runWorkspaceInstall(cwdScope.workspaceRoot(), cwdScope);
+            return exit;
+        } finally {
+            InstallLock.Hold held = installHold;
+            installHold = null;
+            if (held != null) held.close();
+            CliSessionTranscript.finish(transcript, exit, global.verbose);
+            transcript = null;
+        }
+    }
+
+    /** The transcript this install keeps while it runs, or null when it keeps none. */
+    private @Nullable CliSessionTranscript transcript;
+
+    /**
+     * Set once a pass has replaced the engine: the pass that follows re-shelves under the new
+     * engine and is the last. A pass is run by the engine the home names when it starts; when it
+     * materializes another engine, that engine runs one more {@link WorkspaceTarget#RESHELVE} pass
+     * — shelf stamp / copy only, against jars the first pass already left on disk.
+     */
+    private boolean reshelving;
+
+    /**
+     * The PATH client a pass put in place ({@code [install] product-bin}), or null when none was.
+     * A client of another version than the engine it installed hands the re-shelving pass to
+     * this one and names it.
+     */
+    private @Nullable Path installedClient;
+
+    /**
+     * The host install lock, held exclusively from the copy step that swaps jk's own engine or
+     * client through the takeover and the re-shelving pass, so no other session's run spans the swap;
+     * null until a pass installs a product. Released when the install returns.
+     */
+    private InstallLock.@Nullable Hold installHold;
+
+    private int runWorkspaceInstall(Path wsRoot, CwdModuleScope.Resolved cwdScope) throws IOException {
+        Optional<String> engineBefore = EngineHandoff.liveSha();
+        Path cacheDir = cacheDir();
+        ProjectInfo root = projectInfo(wsRoot);
+        if (root.error() != null) {
+            CommandWedge.printFail("Install", root.error());
+            return Exit.CONFIG;
+        }
+        List<Path> moduleDirs = new ArrayList<>();
+        if (!root.workspaceRoot()) moduleDirs.add(WorkingDirectory.resolve(wsRoot));
+        for (String rel : root.moduleDirs()) {
+            Path d = Path.of(rel).isAbsolute() ? Path.of(rel) : wsRoot.resolve(rel);
+            moduleDirs.add(WorkingDirectory.resolve(d));
+        }
+        // One projectInfo request per module: the Graal scan, the product-lib stale check and the
+        // copy step after the build all read the same parsed-manifest summary, and every call is a full
+        // engine round-trip — three sweeps over a 30-module workspace is ~90 requests for nothing.
+        Map<Path, ProjectInfo> infoByDir = new LinkedHashMap<>();
+        for (Path mod : moduleDirs) infoByDir.put(mod, projectInfo(mod));
+        List<String> tokens = cwdScope.scoped() ? List.of(cwdScope.modulesSpec()) : List.of();
+        Set<Path> selected = cwdScope.scoped() ? Set.of(cwdScope.workingDir()) : Set.of();
+        if (!reshelving) {
+            // Before the build: an engine the install would refuse after it is a run for nothing.
+            try {
+                new EngineInstall(JkDirs.productLib())
+                        .requirePass(null, InstallOrder.engineVersion(infoByDir.entrySet()), global.force);
+            } catch (IOException refused) {
+                CommandWedge.printFail("Install", refused.getMessage());
+                return Exit.FAILURE;
+            }
+        }
+        AlwaysNativeGraal.Graal graal = AlwaysNativeGraal.Graal.NONE;
+        if (!reshelving) {
+            List<Path> alwaysNative = moduleDirs.stream()
+                    .filter(mod -> AlwaysNativeGraal.alwaysNative(infoByDir.get(mod)))
+                    .toList();
+            Optional<AlwaysNativeGraal.Graal> resolved = AlwaysNativeGraal.reached(
+                    alwaysNative,
+                    infoByDir::get,
+                    new GraalResolver(jdksDir, global.yes, BuildPlanConsole.modeFor(global))::resolve);
+            if (resolved.isEmpty()) return 1;
+            graal = resolved.get();
+        }
+        // A workspace request carries its own client env, as jk build's does: the engine is a
+        // daemon, so a member's [test] env name set in this shell rides the request or not at all.
+        VariantSelection.installEnv(wsRoot);
+        Session session = SessionContext.current();
+        // Re-shelve skips tests and lock freshen: jars are already on disk from the first pass.
+        WorkspaceRequest req = new WorkspaceRequest(
+                        wsRoot,
+                        cacheDir,
+                        jdksDir,
+                        session.requestedTestWorkers(),
+                        session.profile(),
+                        reshelving || buildOpts.skipTests,
+                        global.verbose,
+                        0,
+                        selected.isEmpty() ? null : selected,
+                        true,
+                        !reshelving)
+                .withVariant(session.variant(), session.clientEnv())
+                .withKeepGoing(session.keepGoing())
+                .withModules(tokens)
+                .withSpec(
+                        reshelving
+                                ? WorkspaceSpec.reshelve(selected, m2DirOverride, destinationOverride)
+                                : graal.onto(
+                                        WorkspaceSpec.install(selected, Map.of(), m2DirOverride, destinationOverride)));
+        // The shared workspace renderer, exactly as build/test/native drive it, on the same mode
+        // axis they choose on: a live region for a terminal, the append-only block for
+        // -O jsonl / --verbose. A hand-rolled listener here is what made a failed workspace
+        // install print nothing at all on either stream; the headless listener on a terminal is
+        // what made a succeeding one look like a log instead of a build.
+        boolean json = global.outputIsJson();
+        BuildPlanConsole.Mode mode = BuildPlanConsole.modeFor(global);
+        boolean live = mode == BuildPlanConsole.Mode.AUTO || mode == BuildPlanConsole.Mode.QUIET;
+        var pass = new WorkspacePass(wsRoot, req, moduleDirs, infoByDir, cacheDir);
+        int exit = live ? installWorkspaceLive(pass, mode) : installWorkspaceHeadless(pass, json);
+        if (exit != 0) return exit;
+        Optional<String> engineAfter = EngineHandoff.liveSha();
+        if (!reshelving && EngineHandoff.replaced(engineBefore, engineAfter)) {
+            // An engine serves only clients of its own version. When the pass materialized an
+            // engine of another version than this client's, no request from here can reach it, so
+            // the re-shelving pass is the tree's own client's to run: the install is complete as
+            // far as this client can take it, and says what runs the rest.
+            String handover =
+                    EngineHandoff.handoverNotice(JkVersion.VERSION, EngineHandoff.liveVersion(), installedClient, verb);
+            if (handover != null) {
+                if (!json) CommandWedge.printOk("Install", handover);
+                return Exit.SUCCESS;
+            }
+            reshelving = true;
+            if (!json) {
+                CommandWedge.printOk(
+                        "Install", "engine changed during install; re-shelving workers under the new engine");
+            }
+            // The pointer names another jar now; the next request probes again and takes the
+            // resident engine over, so the second pass runs on the engine this tree built. That
+            // handoff is asserted, not assumed: the pass re-shelves under whichever engine serves
+            // it, and a shelf packaged by the displaced engine would need yet another install.
+            int refused = EngineHandoff.refusal(engineAfter);
+            if (refused != Exit.SUCCESS) return refused;
+            // The install's verdict is the pass that built and tested; the re-shelve only restamps.
+            WireStream.LastJob built = WireStream.lastJob();
+            int reshelved = runWorkspaceInstall(wsRoot, cwdScope);
+            if (reshelved == Exit.SUCCESS) WireStream.reportJob(built);
+            return reshelved;
+        }
+        if (!reshelving) ReleaseLine.print(root, global);
+        String notice = EngineHandoff.shelfBehindNotice(reshelving, engineBefore, engineAfter);
+        if (notice != null && !json) {
+            Theme t = Theme.active();
+            CliOutput.err(Theme.colorize(Glyphs.BANG, t.warning()) + " " + notice);
+        }
+        return 0;
+    }
+
+    /** One pass of a workspace install: the request the engine runs and what the copy step needs after it. */
+    private record WorkspacePass(
+            Path wsRoot,
+            WorkspaceRequest req,
+            List<Path> moduleDirs,
+            Map<Path, ProjectInfo> infoByDir,
+            Path cacheDir) {}
+
+    /** What the copy step put in place: the module count for the wedge, the lines naming where each went. */
+    private record Applied(int modules, List<ModuleOutcome.Installed> outcomes, List<String> lines) {}
+
+    /**
+     * Workspace install in a live region, exactly as {@code jk build} renders a workspace: the
+     * wedge, the bar calibrated to the whole graph with its countdown, the modules building right
+     * now, a completion tail. The copy step that makes this an install runs after the engine
+     * settles and before the region does, so its lines land above the one success wedge.
+     */
+    private int installWorkspaceLive(WorkspacePass pass, BuildPlanConsole.Mode mode) throws IOException {
+        boolean animate = mode == BuildPlanConsole.Mode.AUTO && BuildPlanConsole.isInteractiveTerminal();
+        // Start the engine before the region opens, as build does: its wedge must not paint under it.
+        EnginePrewarm.ensure();
+        long start = Clock.SYSTEM.nanos();
+        JkManager view = JkManager.plan(CliOutput.stdout(), "Install", animate);
+        view.setPlanCoord(BuildRun.projectGaLabel(pass.wsRoot()));
+        view.setWindowTitle("JumpKick - Installing " + BuildRun.projectGavLabel(pass.wsRoot()) + "...");
+        AggregateContext agg = new AggregateContext(view);
+        var run = new WorkspaceRunView(new WorkspaceRunView.Chrome("Install", true), pass.wsRoot(), transcript, false);
+        WorkspaceResult result;
+        try {
+            result = EngineClient.buildWorkspace(EnginePaths.current(), pass.req(), run.live(view, agg));
+        } catch (JobCancelledException e) {
+            run.finishEvent(false, BuildTails.elapsedMsSince(start));
+            view.finishBuildPlanCancelled(List.of());
+            return Exit.FAILURE;
+        } catch (IOException e) {
+            run.finishEvent(false, BuildTails.elapsedMsSince(start), e.getMessage());
+            view.finishBuildPlanFailure(String.valueOf(e.getMessage()));
+            return Exit.SOFTWARE;
+        }
+        long elapsed = BuildTails.elapsedMsSince(start);
+        int modules = 0;
+        List<ModuleOutcome.Installed> outcomes = List.of();
+        if (result.success() && !result.cancelled() && result.errors().isEmpty()) {
+            Applied applied;
+            try {
+                applied = applyWorkspaceInstall(pass, result);
+            } catch (IOException e) {
+                run.finishEvent(false, elapsed, "make install failed: " + e.getMessage());
+                view.finishBuildPlanFailure("make install failed: " + e.getMessage(), run.deferredOutput());
+                return Exit.FAILURE;
+            }
+            modules = applied.modules();
+            outcomes = applied.outcomes();
+            for (String line : applied.lines()) run.defer(line);
+        }
+        int installed = modules;
+        List<ModuleOutcome.Installed> placed = outcomes;
+        var tails = new WorkspaceRunView.Tails(
+                (r, planned) -> installTail(installed, placed, repositoryRoots(m2DirOverride), start),
+                r -> BuildTails.failureTail(WorkspaceRunView.failedSubject(r, "install"), start));
+        return run.settleLive(view, agg, result, elapsed, tails, settled -> {});
+    }
+
+    /**
+     * Workspace install without a region ({@code -O jsonl} / {@code --verbose}): the
+     * append-only block per module {@code jk build} prints in those modes, then the copy step's
+     * lines and one wedge.
+     */
+    private int installWorkspaceHeadless(WorkspacePass pass, boolean json) throws IOException {
+        var run = new WorkspaceRunView(new WorkspaceRunView.Chrome("Install", true), pass.wsRoot(), transcript, json);
+        long start = Clock.SYSTEM.nanos();
+        WorkspaceResult result;
+        try {
+            result = EngineClient.buildWorkspace(EnginePaths.current(), pass.req(), run.headless());
+        } catch (JobCancelledException e) {
+            return cancelled(run, start, json);
+        } catch (IOException e) {
+            run.finishEvent(false, BuildTails.elapsedMsSince(start), e.getMessage());
+            CommandWedge.printFail("Install", e.getMessage());
+            return Exit.SOFTWARE;
+        }
+        long elapsed = BuildTails.elapsedMsSince(start);
+        // A cancel is not a failure: it names no module and deserves no error list.
+        if (result.cancelled()) return cancelled(run, start, json);
+        if (!result.success()) {
+            run.finishEvent(false, elapsed, result.errors());
+            if (!json) {
+                // Graph/lock errors never reach a module listener, so they have no module to blame
+                // and nothing else prints them.
+                for (String err : result.errors()) CliOutput.err(ConsoleSpec.errorLine("composite", err));
+                CommandWedge.printFail(
+                        "Install", BuildTails.failureTail(WorkspaceRunView.failedSubject(result, "install"), start));
+            }
+            return result.exitCode() == 0 ? Exit.FAILURE : result.exitCode();
+        }
+        run.finishEvent(true, elapsed);
+        Applied applied;
+        try {
+            applied = applyWorkspaceInstall(pass, result);
+        } catch (IOException e) {
+            CommandWedge.printFail("Install", "make install failed: " + e.getMessage());
+            return Exit.FAILURE;
+        }
+        if (json) return 0;
+        for (String line : applied.lines()) CliOutput.out(line);
+        CommandWedge.printOk(
+                "Install", installTail(applied.modules(), applied.outcomes(), repositoryRoots(m2DirOverride), start));
+        return 0;
+    }
+
+    /**
+     * The copy step — the client half of a workspace install, after the engine's half succeeded.
+     * Modules the engine built, plus any whose declared product-lib destination this process owns
+     * and finds stale. The second half is the point: a module the forecast skipped as clean has
+     * correct BUILD outputs, which says nothing about whether the artifact reached jk's product
+     * layout — and that destination is the client's to answer for, because the engine daemon's
+     * product layout is not necessarily the caller's.
+     */
+    private Applied applyWorkspaceInstall(WorkspacePass pass, WorkspaceResult result) throws IOException {
+        Path binDir = binDir();
+        Map<Path, ProjectInfo> infoByDir = pass.infoByDir();
+        Set<Path> installed = new LinkedHashSet<>();
+        for (var m : result.modules()) {
+            if (m.success()) installed.add(m.dir());
+        }
+        for (Path mod : pass.moduleDirs()) {
+            if (installed.contains(mod)) continue;
+            ProjectInfo info = infoByDir.get(mod);
+            if (productLibStale(info) || productBinStale(info)) installed.add(mod);
+        }
+        int modules = 0;
+        List<String> lines = new ArrayList<>();
+        List<ModuleOutcome.Installed> outcomes = new ArrayList<>();
+        for (var m : result.modules()) {
+            if (m.success() && m.installed() != null) outcomes.add(m.installed());
+        }
+        List<Map.Entry<Path, ProjectInfo>> ordered = InstallOrder.ordered(installed, infoByDir, this::projectInfo);
+        EngineInstall.Pass jk = new EngineInstall(JkDirs.productLib())
+                .pass(InstallOrder.clientVersion(ordered), InstallOrder.engineVersion(ordered), global.force);
+        // A pass cut short still records the client it put in place.
+        try {
+            for (Map.Entry<Path, ProjectInfo> entry : ordered) {
+                Path mod = entry.getKey();
+                ProjectInfo info = entry.getValue();
+                // A coordinator root builds as a unit but publishes nothing, and [publish] skip keeps a
+                // module out: announcing either would claim an install the plan never carried a
+                // `cache-install` step for.
+                if (info.coordinatorOnly() || info.publishSkip()) continue;
+                Path launcher = null;
+                boolean productLib = !info.productLib().isBlank();
+                boolean productBin = !info.productBin().isBlank();
+                if ((productLib || productBin) && installHold == null) {
+                    installHold = InstallLock.exclusive("jk " + verb + " (installing jk)");
+                }
+                if (productLib || productBin || (!isPluginWorker(info, mod) && info.application())) {
+                    launcher = applyInstallPlan(mod, info, pass.cacheDir(), jk);
+                }
+                if (productBin && launcher != null) installedClient = launcher;
+                String coord = Coords.gav(Coordinate.of(info.group(), info.name(), info.version()));
+                lines.addAll(installedLines(coord, launcher, binDir, info.productLib(), info.productBin()));
+                modules++;
+            }
+        } finally {
+            jk.finish();
+        }
+        pinShelf(pass, result).ifPresent(lines::add);
+        return new Applied(modules, outcomes, lines);
+    }
+
+    /**
+     * Pin the shelf to the engine the home names now: the thin jar and POM of every module this
+     * pass shelved, by coordinate and the sha256 the engine reported for them, into {@link
+     * ShelfManifest} beside the engine pointer. Written after the copy step, so the engine named is
+     * the one this pass materialized (or left in place); the engine adopts it at its next fork, or
+     * at startup when the pass replaced it.
+     */
+    private static Optional<String> pinShelf(WorkspacePass pass, WorkspaceResult result) throws IOException {
+        return ShelfPinning.record(
+                EngineHandoff.liveSha(),
+                EngineInstall.current().shelfFile(),
+                pass.wsRoot(),
+                ShelfPinning.shelved(result, ShelfPinning.engineRuns(pass.infoByDir())));
+    }
+
+    /** The directory each install target writes under, for the settle line. */
+    static Map<InstallDestination, Path> repositoryRoots(@Nullable Path m2Dir) {
+        return Map.of(
+                InstallDestination.M2, M2Dirs.repository(m2Dir),
+                InstallDestination.JK, JkDirs.store().resolve("repos").resolve(RepositorySpec.JK_LOCAL));
+    }
+
+    /**
+     * The success wedge of a workspace install, in {@link BuildTails#settle}'s shape: what this pass
+     * put in place and where. A single installed module names its coordinate and destination
+     * ({@code Install successful. Installed g:a:1.0-SNAPSHOT → ~/.m2/repository}); several name the
+     * count, and the destination when they share one; a pass that put nothing new in place is
+     * {@link BuildTails#UP_TO_DATE}.
+     */
+    static String installTail(
+            int modules, List<ModuleOutcome.Installed> outcomes, Map<InstallDestination, Path> roots, long start) {
+        String ok = Theme.paint("Install successful", Theme.active().success());
+        String took = " " + BuildTails.elapsedSince(start);
+        if (modules == 0) return BuildTails.settle(ok, BuildTails.UP_TO_DATE) + took;
+        Set<InstallDestination> destinations = new LinkedHashSet<>();
+        for (ModuleOutcome.Installed o : outcomes) destinations.add(o.destination());
+        String where = destinations.size() == 1
+                ? " → "
+                        + home(Objects.requireNonNull(
+                                roots.get(destinations.iterator().next())))
+                : "";
+        if (modules == 1 && outcomes.size() == 1) {
+            ModuleOutcome.Installed o = outcomes.getFirst();
+            String gav = Coords.gav(Coordinate.parse(o.coordinate()));
+            String fragment =
+                    switch (o.change()) {
+                        case NEW -> "Installed " + gav;
+                        case REPLACED -> "Replaced " + gav;
+                        case UNCHANGED -> BuildTails.upToDate(gav + " already installed");
+                    };
+            return BuildTails.settle(ok, fragment) + where + took;
+        }
+        return BuildTails.settle(ok, "Installed " + BuildTails.modules(modules)) + where + took;
+    }
+
+    /** {@code path} with the user's home shown as {@code ~}, painted as a path. */
+    private static String home(Path path) {
+        Path home = WorkingDirectory.resolve(System.getProperty("user.home", ""));
+        Path abs = WorkingDirectory.resolve(path);
+        String shown = abs.startsWith(home)
+                ? "~/" + home.relativize(abs).toString().replace(File.separatorChar, '/')
+                : abs.toString();
+        return PathDisplay.styledRaw(shown);
+    }
+
+    private static int cancelled(WorkspaceRunView run, long startNanos, boolean json) {
+        run.finishEvent(false, BuildTails.elapsedMsSince(startNanos));
+        if (!json) CommandWedge.printFail("Install", "job was cancelled");
+        return Exit.FAILURE;
+    }
+
+    /**
+     * The artifact a product-lib install materializes: the jar the exec plan links, which for an
+     * assembly module is the {@code -all.jar}. {@code null} when the plan links nothing, which is
+     * a plan with no packaged output to install.
+     */
+    private static @Nullable Path productLibSource(ExecPlan plan) {
+        for (String src : plan.linkSrcs()) {
+            if (src.endsWith(".jar")) return Path.of(src);
+        }
+        return plan.linkSrcs().isEmpty() ? null : Path.of(plan.linkSrcs().get(0));
+    }
+
+    /**
+     * Whether {@code info}'s declared product-lib destination is missing or holds other bytes than
+     * the artifact this tree built. False for every module that declares none.
+     */
+    public static boolean productLibStale(@Nullable ProjectInfo info) {
+        if (info == null || info.error() != null || info.productLib().isBlank()) return false;
+        String builtPath = info.assembly() ? info.assemblyJarPath() : info.mainJarPath();
+        if (builtPath == null || builtPath.isBlank()) return false;
+        Path built = Path.of(builtPath);
+        if (!Files.isRegularFile(built)) return false; // nothing built to install
+        try {
+            String builtSha = Hashing.sha256Hex(built);
+            return new EngineInstall(JkDirs.productLib())
+                    .engineSha(info.version())
+                    .filter(sha -> sha.equalsIgnoreCase(builtSha))
+                    .isEmpty();
+        } catch (IOException | RuntimeException unreadable) {
+            return true; // cannot prove it current — install
+        }
+    }
+
+    /**
+     * Whether {@code info}'s declared PATH client is missing or holds other bytes than the native
+     * binary this tree built. False for every module that declares none.
+     */
+    public static boolean productBinStale(@Nullable ProjectInfo info) {
+        if (info == null || info.error() != null || info.productBin().isBlank()) return false;
+        return productBinStale(info, JkDirs.binDir());
+    }
+
+    public static boolean productBinStale(ProjectInfo info, Path binDir) {
+        // The JVM launcher beside the client is part of the install: a home without it is stale
+        // whether or not a native client was built, since the launcher needs no GraalVM.
+        if (!Files.isRegularFile(binDir.resolve(AppLauncher.launcherFileName(info.productBin() + "-jvm")))) return true;
+        String builtPath = info.nativeBinPath();
+        if (builtPath == null || builtPath.isBlank()) return false;
+        Path built = Path.of(builtPath);
+        if (!Files.isRegularFile(built)) return false; // nothing built to install
+        Path live = binDir.resolve(BuildLayout.nativeExecutableFileName(info.productBin()));
+        if (!Files.isRegularFile(live)) return true;
+        try {
+            return !Hashing.sha256Hex(live).equalsIgnoreCase(Hashing.sha256Hex(built));
+        } catch (IOException | RuntimeException unreadable) {
+            return true; // cannot prove it current — install
+        }
+    }
+
+    private static boolean isPluginWorker(ProjectInfo proj, Path projectDir) {
+        return PluginModule.isWorker(projectDir) || "cc.jumpkick.plugin.process.PluginMain".equals(proj.mainClass());
+    }
+
+    /** The engine's parsed-project summary. */
+    private ProjectInfo projectInfo(Path projectDir) throws IOException {
+        return EngineClient.projectInfo(EnginePaths.current(), projectDir);
+    }
+
+    /**
+     * The {@code make install} step for applications, thin-client style: the engine computes the
+     * plan (link set + launcher script or a direct native-binary link); this process applies it —
+     * copy each pair, write the launcher, mark executables. Returns the launcher path. A module
+     * that declares {@code [install] product-lib} is materialized into jk's own product library
+     * instead of linked into {@code ~/.jk/bin}; jk's own client and engine go through {@code jk}, which
+     * records them as one install. {@code info} is the module's summary the pass already holds.
+     */
+    private @Nullable Path applyInstallPlan(Path projectDir, ProjectInfo info, Path cacheDir, EngineInstall.Pass jk)
+            throws IOException {
+        String productLib = info.productLib();
+        String productBin = info.productBin();
+        ExecPlan plan = EngineClient.execPlan(
+                EnginePaths.current(),
+                projectDir,
+                cacheDir,
+                "install",
+                mainClass,
+                binName,
+                binDirOverride,
+                libDirOverride);
+        if (plan.error() != null) {
+            throw new IOException(plan.error());
+        }
+        if (plan.linkSrcs().isEmpty()
+                && plan.launcherScript().isEmpty()
+                && plan.binPath().isEmpty()) {
+            return null;
+        }
+        // Declared product-lib install: route through EngineInstall so a new jar is published
+        // beside any mapped predecessor, a downgrade is refused, and the pointer toml is written
+        // coherently — none of which the generic copy + AppInstallConfig.write below provides.
+        // The manifest declares product-lib intent; a destination path cannot establish it.
+        if (!productLib.isBlank()) {
+            Path src = productLibSource(plan);
+            if (src == null) return null;
+            String version = engineInstallVersion(info, src);
+            InstallOrder.refuseOlderPathClient(binDir(), version, InstallOrder.PathClientVersion.ASK);
+            jk.engine(version, JkStores.storeCas(), src);
+            return null; // a jar the client launches — no launcher/bin to link
+        }
+        if (!productBin.isBlank()) {
+            // The JVM launcher first: on a machine that linked no native client it is the whole
+            // install and the path reported; beside a native client it is written and the native
+            // swap is what is reported, as before.
+            Path jvmLauncher = null;
+            if (!plan.launcherScript().isEmpty()) {
+                jvmLauncher = writeLauncher(Path.of(plan.launcherPath()), plan.launcherScript());
+            }
+            if (plan.linkSrcs().isEmpty()) {
+                if (jvmLauncher != null) {
+                    CliOutput.err("no native client built; wrote JVM launcher " + jvmLauncher.getFileName() + ", "
+                            + productBin + " is unchanged");
+                }
+                return jvmLauncher;
+            }
+            // Ingested into the CAS and copied from that immutable blob, as `jk self update` installs
+            // a release: a link into target/ would alias whatever the next build writes there.
+            return jk.placeNative(
+                    Path.of(plan.linkSrcs().get(0)), binDir(), JkStores.storeCas(), checkoutCommit(projectDir));
+        }
+        // The jars land first and the launcher last: a launcher on PATH never names a jar that is
+        // not there yet.
+        for (int i = 0; i < plan.linkSrcs().size(); i++) {
+            copyInto(Path.of(plan.linkSrcs().get(i)), Path.of(plan.linkDests().get(i)));
+        }
+        writeAppInstallConfig(projectDir, info, plan);
+        if (!plan.launcherScript().isEmpty()) {
+            return writeLauncher(Path.of(plan.launcherPath()), plan.launcherScript());
+        }
+        // Native binary linked directly into bin — no script, just the exec bit.
+        Path bin = Path.of(plan.binPath());
+        markExecutable(bin);
+        return bin;
+    }
+
+    /**
+     * The commit {@code dir}'s checkout is at, as the engine jar's own stamp names it (the commit
+     * alone, whatever is edited on top); null outside a git checkout or without git.
+     */
+    static @Nullable String checkoutCommit(Path dir) {
+        String sha = new ReleaseCommand.Git(dir).output("rev-parse", "--verify", "HEAD");
+        return sha == null || sha.isBlank() ? null : sha.strip();
+    }
+
+    private static @Nullable Integer rejectInvalidLauncherName(String name) {
+        var error = LauncherName.validationError(name);
+        if (error.isEmpty()) return null;
+        CommandWedge.printFail("Install", error.get());
+        return Exit.USAGE;
+    }
+
+    /**
+     * Persist {@code <home>/config/<bin>/config.toml} for fat/minified installs (jar under
+     * {@code productLib/<bin>/}). Honors {@code [application].config} templates and {@code
+     * jk-config.*} system properties. The engine is not this path — it writes {@code jk-engine.toml}
+     * beside the jar via {@link EngineInstall}.
+     */
+    private static void writeAppInstallConfig(Path projectDir, ProjectInfo info, ExecPlan plan) throws IOException {
+        if (plan.linkDests().isEmpty()) return;
+        Path dest = Path.of(plan.linkDests().get(0));
+        Path parent = dest.getParent();
+        if (parent == null) return;
+        // Only fat/minified installs (jar at productLib/<bin>/<jar>) carry a config entry keyed by
+        // <bin>. A native binary lands directly in the PATH bin dir, so its parent is that bin dir —
+        // treating it as the app name wrote a junk config/bin/config.toml.
+        Path grand = parent.getParent();
+        Path productLib = WorkingDirectory.resolve(JkDirs.current().productLibDir());
+        if (grand == null || !WorkingDirectory.resolve(grand).equals(productLib)) return;
+        String bin = parent.getFileName().toString();
+        if (bin.isBlank()) return;
+        Map<String, String> keys = new LinkedHashMap<>(AppInstallConfig.jkConfigProperties());
+        putInstalledJarKeys(keys, dest);
+        keys.putIfAbsent("name", bin);
+        if (info.version() != null && !info.version().isBlank()) keys.putIfAbsent("version", info.version());
+        String templateRel = info.applicationConfig() != null ? info.applicationConfig() : "";
+        if (!templateRel.isBlank()) {
+            Path templateFile = projectDir.resolve(templateRel);
+            if (Files.isRegularFile(templateFile)) {
+                AppInstallConfig.writeTemplate(JkDirs.current(), bin, Files.readString(templateFile), keys);
+                return;
+            }
+        }
+        AppInstallConfig.write(JkDirs.current(), bin, keys);
+    }
+
+    /** Record the installed jar basename for a {@code jk install} app. */
+    static void putInstalledJarKeys(Map<String, String> keys, Path installedJar) {
+        keys.put("jar", installedJar.getFileName().toString());
+    }
+
+    /**
+     * Copy {@code src} over {@code dest} through a staged sibling and one rename, so no reader
+     * sees a partial jar and a Windows target still mapped by a running app is retried rather than
+     * truncated. A copy, never a link: {@code src} is a {@code target/} artifact the next build
+     * rewrites in place, and an installed tool must be a stable snapshot of it.
+     */
+    private static void copyInto(Path src, Path dest) throws IOException {
+        Path staged = AtomicWrites.staging(dest);
+        boolean moved = false;
+        try {
+            Files.copy(src, staged, StandardCopyOption.REPLACE_EXISTING);
+            AtomicWrites.moveInto(staged, dest);
+            moved = true;
+        } finally {
+            if (!moved) Files.deleteIfExists(staged);
+        }
+    }
+
+    /** Write {@code script} as {@code launcher}, executable from the moment the name appears. */
+    private static Path writeLauncher(Path launcher, String script) throws IOException {
+        Path staged = AtomicWrites.staging(launcher);
+        boolean moved = false;
+        try {
+            Files.writeString(staged, script);
+            markExecutable(staged);
+            AtomicWrites.moveInto(staged, launcher);
+            moved = true;
+        } finally {
+            if (!moved) Files.deleteIfExists(staged);
+        }
+        return launcher;
+    }
+
+    private static void markExecutable(Path file) {
+        try {
+            Set<PosixFilePermission> perms = EnumSet.copyOf(Files.getPosixFilePermissions(file));
+            perms.add(PosixFilePermission.OWNER_EXECUTE);
+            perms.add(PosixFilePermission.GROUP_EXECUTE);
+            perms.add(PosixFilePermission.OTHERS_EXECUTE);
+            Files.setPosixFilePermissions(file, perms);
+        } catch (UnsupportedOperationException | IOException ignored) {
+            // Non-POSIX filesystem.
+        }
+    }
+
+    // --- helpers ---------------------------------------------------------
+
+    /**
+     * Maps a failed install plan to exit code 1. Kept as a named helper so the various call sites
+     * read uniformly; the listener already printed the "✗ Error" diagnostic so we don't repeat
+     * ourselves.
+     */
+    private static int failureExit(BuildPlanResult result, String label, Path cache) {
+        return 1;
+    }
+
+    /** Engine version for a self-host install: the project version, else parsed from the jar name. */
+    private static String engineInstallVersion(ProjectInfo info, Path engineJar) {
+        if (info.version() != null && !info.version().isBlank()) return info.version();
+        return EngineInstall.versionFromJarName(engineJar.getFileName().toString())
+                .orElseThrow(() ->
+                        new IllegalStateException("cannot determine engine version for " + engineJar.getFileName()));
+    }
+
+    private Path cacheDir() {
+        return cacheDirOverride != null ? cacheDirOverride : JkDirs.cache();
+    }
+
+    private Path stateDir() {
+        return stateDirOverride != null ? stateDirOverride : JkDirs.state();
+    }
+
+    private Path binDir() {
+        return binDirOverride != null ? binDirOverride : JkDirs.binDir();
+    }
+
+    private void announceInstall(String coord, Path launcher, Path binDir) {
+        if (global.outputIsJson()) return;
+        CliOutput.out("Installed " + coord + " → " + launcher);
+        CliOutput.out("Add to PATH if needed:");
+        CliOutput.out("  export PATH=\"" + binDir + ":$PATH\"");
+    }
+
+    /**
+     * The lines that say where an install went. A product-lib install went into jk's own product
+     * layout, not the local cache — "to the local cache" would name the one place that artifact
+     * did not go. A product-bin install replaced the PATH client, and its path is the answer to
+     * "which jk am I running now". An application names its launcher; a library is cache-only.
+     */
+    private static List<String> installedLines(
+            String coord, @Nullable Path launcher, Path binDir, String productLib, String productBin) {
+        if (!productLib.isBlank()) {
+            return List.of("Installed " + coord + " → "
+                    + PathDisplay.styledRaw(JkDirs.productLib().resolve(productLib)));
+        }
+        if (!productBin.isBlank()) {
+            return List.of("Installed " + coord + " → "
+                    + (launcher == null ? "(no native binary built)" : PathDisplay.styledRaw(launcher)));
+        }
+        if (launcher == null) return List.of();
+        return List.of(
+                "Installed " + coord + " → " + launcher,
+                "Add to PATH if needed:",
+                "  export PATH=\"" + binDir + ":$PATH\"");
+    }
+
+    /**
+     * True when {@code source} resolves to an existing regular file on disk. Checked after git-URL
+     * detection so {@code file://...} URIs are handled by the git path. Uses filesystem existence as
+     * the discriminator: Maven coords ({@code g:a:v}) and bare names never match an actual file.
+     */
+    private static boolean looksLikeFilePath(String source) {
+        try {
+            return Files.isRegularFile(Path.of(source));
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private static boolean looksLikeGitUrl(String input) {
+        return input.startsWith("git@")
+                || input.startsWith("http://")
+                || input.startsWith("https://")
+                || input.startsWith("ssh://")
+                || input.startsWith("git://")
+                || input.startsWith("file://")
+                || input.startsWith("gh:")
+                || input.startsWith("gl:")
+                || input.startsWith("bb:")
+                || input.startsWith("sr:");
+    }
+
+    /** {@code <url>} or {@code <url>@<ref>} or {@code <url>#<ref>}. */
+    public record UrlAndRef(String url, @Nullable String ref) {}
+
+    public static UrlAndRef splitUrlRef(String input) {
+        int hash = input.lastIndexOf('#');
+        if (hash >= 0) {
+            return new UrlAndRef(input.substring(0, hash), input.substring(hash + 1));
+        }
+        // For `@`, only treat as ref-separator when the suffix doesn't look
+        // like part of a URL (no `/`, `:`, or another `@`). This avoids
+        // misreading `git@github.com:foo/bar` as a ref-suffix.
+        int at = input.lastIndexOf('@');
+        if (at > 0) {
+            String suffix = input.substring(at + 1);
+            if (!suffix.isEmpty() && suffix.indexOf('/') < 0 && suffix.indexOf(':') < 0 && suffix.indexOf('@') < 0) {
+                return new UrlAndRef(input.substring(0, at), suffix);
+            }
+        }
+        return new UrlAndRef(input, null);
+    }
+}

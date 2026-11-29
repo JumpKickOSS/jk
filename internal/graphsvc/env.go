@@ -1,0 +1,131 @@
+package graphsvc
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"maps"
+	"slices"
+
+	"jumpkick.build/jk/internal/graph"
+)
+
+// The asker's environment
+//
+// A pack's exact facts depend on the environment its tools run in (build tags and flags, where
+// dependencies are found and fetched from, a settings file the home directory locates), so an
+// exact pass runs in the environment of whoever the facts are for, as a build runs in its
+// client's. A question
+// carries its asker's environment on its context ([WithEnv]: jk code sends the client's, a
+// refresh after a build carries the build's); the workspace keeps the last one it was given and
+// runs every pass in it, so a question without one (MCP, HTTP) takes the facts of the last asker
+// that sent one, and before any did, jkd's minimal environment (what Workspace.PackEnv makes of
+// nil). Only the part a pack's descriptor asks for reaches the pack (Workspace.PackEnv).
+//
+// That part's digest is the identity of the pack's exact facts of a member (memberRec.Env,
+// persisted: digests, never values). A question whose environment gives another digest drops
+// the member's facts from that pack and queues a pass in its environment, so until it lands
+// the question is answered from syntactic facts, never from facts read under someone else's
+// settings; a pass that lands after the target environment changed is discarded. Two askers
+// with different settings alternating on one workspace therefore re-check it each time: one set
+// of facts per workspace, the latest asker's. A question without an environment changes nothing:
+// after a restart it is answered from the facts on disk, whatever environment they were read in.
+
+// envCtxKey carries the asker's environment on a context.
+type envCtxKey struct{}
+
+// WithEnv is ctx carrying the asker's environment (as NAME → value): the exact passes the
+// question needs run in it, as far as each pack asks. nil leaves ctx as it is (no environment:
+// the workspace's last).
+func WithEnv(ctx context.Context, env map[string]string) context.Context {
+	if env == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, envCtxKey{}, maps.Clone(env))
+}
+
+// envOf is the environment WithEnv put on ctx; nil when none.
+func envOf(ctx context.Context) map[string]string {
+	env, _ := ctx.Value(envCtxKey{}).(map[string]string)
+	return env
+}
+
+// envKey is the identity of an environment a pack was handed: sha256 over its sorted
+// NAME=value lines.
+func envKey(env map[string]string) string {
+	names := slices.Sorted(maps.Keys(env))
+	h := sha256.New()
+	for _, k := range names {
+		h.Write([]byte(k + "=" + env[k] + "\x00"))
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// packEnv is the part of env (nil: the workspace's default) pack is handed.
+func packEnv(w Workspace, pack string, env map[string]string) map[string]string {
+	if w.PackEnv == nil {
+		return nil
+	}
+	return w.PackEnv(pack, env)
+}
+
+// passEnv is the environment pack's next pass runs in and its identity. Caller holds st.mu.
+func (st *wsState) passEnv(pack string) (map[string]string, string) {
+	e := packEnv(st.ws, pack, st.env)
+	return e, envKey(e)
+}
+
+// syncEnv drops, for every member, the exact facts a pack read in an environment other than
+// the one its next pass runs in, and queues the pass; it does nothing before an asker gave an
+// environment (st.env nil). It reports whether facts changed. Caller holds st.mu.
+func (st *wsState) syncEnv(w Workspace) bool {
+	if st.env == nil {
+		return false
+	}
+	changed := false
+	for dir, m := range st.members {
+		for _, pack := range m.Packs {
+			_, want := st.passEnv(pack)
+			if have, ok := m.Env[pack]; ok && have == want {
+				continue
+			}
+			delete(m.Env, pack)
+			delete(st.rawSeen, dir+"\x00"+pack)
+			if st.dropExact(w, dir, pack) {
+				changed = true
+			}
+			m.Pending = true
+		}
+	}
+	return changed
+}
+
+// hasExact reports whether some file of member dir has exact facts from pack. Caller holds st.mu.
+func (st *wsState) hasExact(w Workspace, dir, pack string) bool {
+	for p, rec := range st.files {
+		if slices.ContainsFunc(rec.Exact, func(r fragRef) bool { return r.Pack == pack }) && memberOf(w.Members, p) == dir {
+			return true
+		}
+	}
+	return false
+}
+
+// dropExact removes the exact facts pack gave the files of member dir. Caller holds st.mu.
+func (st *wsState) dropExact(w Workspace, dir, pack string) bool {
+	changed := false
+	for p, rec := range st.files {
+		if len(rec.Exact) == 0 || memberOf(w.Members, p) != dir {
+			continue
+		}
+		i := slices.IndexFunc(rec.Exact, func(r fragRef) bool { return r.Pack == pack })
+		if i < 0 {
+			continue
+		}
+		st.ensureLinker()
+		st.linker.Remove(rec.Exact[i].Unit, graph.Exact)
+		delete(st.units, rec.Exact[i].Unit)
+		rec.Exact = slices.Delete(rec.Exact, i, i+1)
+		changed = true
+	}
+	return changed
+}

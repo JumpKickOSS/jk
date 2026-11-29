@@ -1,0 +1,1168 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: Apache-2.0 — the jk engine dashboard shell (docs/contributors/webclient.md) -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>JumpKick - JVM Buildtool</title>
+  <link rel="icon" href="jk-logo.svg" type="image/svg+xml">
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#0a0d11">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+  <!-- Iconography is inline SVG via <jk-icon> (icons.js). Brand: jumpkick-logo.webp in the header;
+       the jk-logo.svg mark as favicon and in the About dialog. -->
+  <!-- Vue ships in the jar (vendor/), so the shell starts with no network: the published file,
+       byte for byte (docs/contributors/webclient.md). -->
+  <script src="vendor/vue-3.5.39/vue.global.prod.js" defer></script>
+  <!-- Apache ECharts: Projects tab build-history sparks + Project-page module dependency graph
+       (lazy-loaded). Version-pinned + SRI; update the hash whenever the pin moves. -->
+  <script src="https://unpkg.com/echarts@5.5.1/dist/echarts.min.js"
+          integrity="sha384-Mx5lkUEQPM1pOJCwFtUICyX45KNojXbkWdYhkKUKsbv391mavbfoAmONbzkgYPzR"
+          crossorigin="anonymous" defer></script>
+  <!-- Monaco (vs-dark) is the #project/<id>/files viewer; monaco.js lazy-loads it from the same
+       CDN on first open. It must load after these UMD globals — its AMD loader claims
+       window.define (docs/contributors/webclient.md). -->
+  <!-- The SPA's one entry point. Everything else is reached from it by static `import`, so the
+       browser orders the module graph and there is no load order to get wrong here. -->
+  <script src="app.js" type="module"></script>
+</head>
+<body>
+  <div id="app" v-cloak>
+    <header>
+      <img class="logo" src="jumpkick-logo.webp" alt="JumpKick" width="179" height="120">
+      <div class="brand">
+        <div class="brand-top">
+          <span class="brand-name">JumpKick</span>
+          <span v-if="versionPill()" class="ver-pill">{{ versionPill() }}</span>
+        </div>
+        <select v-if="engines.length > 1" class="brand-sub engine-switch" aria-label="Engine"
+                :value="shownEngineId()" @change="switchEngine($event.target.value)">
+          <option v-for="e in engines" :key="e.id" :value="e.id" :disabled="!e.paired">{{ e.label }}{{ e.paired ? '' : ' (not paired)' }}</option>
+        </select>
+        <div v-else class="brand-sub" :data-tip="status && status.identity ? 'JK_HOME ' + status.identity.jkHome : null">{{ status && status.identity && status.identity.label ? status.identity.label : 'Build Engine' }}</div>
+      </div>
+
+      <span class="spacer"></span>
+
+      <nav>
+        <button :class="{ active: view === 'console' }" @click="setView('console')">Console</button>
+        <button :class="{ active: view === 'projects' }" @click="setView('projects')">Projects</button>
+        <button :class="{ active: view === 'activity' }" @click="setView('activity')">Activity</button>
+        <button v-if="machineAvailable" :class="{ active: view === 'machine' }" @click="setView('machine')">Machine</button>
+        <button :class="{ active: view === 'status' }" @click="setView('status')">Admin</button>
+      </nav>
+
+      <span class="hdiv"></span>
+
+      <div class="hdr-actions">
+        <!-- Update Now: a newer JumpKick is downloaded and ready to swap in (selfupdate.js). -->
+        <div v-if="updatePill" class="update-pill" :class="{ busy: updatePill.busy }">
+          <button type="button" class="update-now" :disabled="updatePill.busy" @click="installUpdate()"
+                  :aria-label="updatePill.label + ' to JumpKick ' + updatePill.version" :data-tip="updatePill.tip">
+            <jk-icon :name="updatePill.busy ? 'refresh' : 'arrow-up'"></jk-icon>
+            <span class="update-label">{{ updatePill.label }}</span>
+            <span class="update-ver">{{ updatePill.version }}</span>
+          </button>
+          <button v-if="!updatePill.busy" type="button" class="update-later" @click="snoozeUpdate()"
+                  aria-label="Not now" data-tip="Not now"><jk-icon name="x"></jk-icon></button>
+        </div>
+        <!-- The bell: what you haven't seen, and the decisions waiting on you (notices.js, decisions.js). -->
+        <div class="bell">
+          <button class="icon-btn bell-btn" :class="{ waiting: bell.amber, pulse: bellPulse }" @click="toggleBell()"
+                  aria-haspopup="true" :aria-expanded="bellOpen" :aria-label="bell.label"
+                  :data-tip="bellOpen ? null : 'Notifications'">
+            <jk-icon name="bell"></jk-icon>
+            <span v-if="bell.count" class="bell-count">{{ bell.count }}</span>
+          </button>
+          <div v-if="bellOpen" class="bell-menu" role="menu" aria-label="Notifications">
+            <p v-if="!needsYou.length && !bellJustNow.length" class="bell-empty">Nothing new, and nothing waits on you.</p>
+            <template v-if="needsYou.length">
+              <div class="bell-head"><span class="lbl">waiting on you</span><span class="spacer"></span><span class="dim small">{{ needsYou.length }}</span></div>
+              <a v-for="d in needsYou" :key="d.id" class="bell-row" role="menuitem" :href="d.href" @click="bellOpen = false">
+                <span class="dot-warn" aria-hidden="true"></span>
+                <span class="needs-body">
+                  <span class="needs-q">{{ d.question }}</span>
+                  <span class="needs-meta">{{ d.askedBy }}<template v-if="d.openedAt"> · asked {{ ago(d.openedAt) }}</template></span>
+                </span>
+              </a>
+            </template>
+            <template v-if="bellJustNow.length">
+              <div class="bell-head"><span class="lbl">just now</span></div>
+              <a v-for="n in bellJustNow" :key="n.id" class="bell-row bell-notice" role="menuitem" :href="n.href"
+                 :class="{ unseen: n.at > bellSeenFrom }" @click="bellOpen = false">
+                <span class="dot-notice" aria-hidden="true"></span>
+                <span class="needs-body">
+                  <span class="needs-q">{{ n.text }}</span>
+                  <span class="needs-meta">{{ ago(n.at) }}</span>
+                </span>
+              </a>
+            </template>
+            <a class="bell-foot" role="menuitem" href="#activity" @click="bellOpen = false">See all activity</a>
+            <!-- The one ask for notification permission: on a click, never on load, gone once answered. -->
+            <div v-if="notifyAsk" class="bell-ask">
+              <p>{{ notifyAsk }}</p>
+              <button type="button" class="action-cyan" @click="askNotifications()">Turn on notifications</button>
+            </div>
+          </div>
+          <!-- In-app delivery: one line under the bell for a moment; it never takes focus (notify.js). -->
+          <div v-if="preview && !bellOpen" class="bell-preview" role="status" aria-live="polite"
+               :data-preview="preview.id" @mouseenter="holdPreview()" @mouseleave="releasePreview()">
+            <span class="bell-preview-text">{{ preview.text }}</span>
+            <a class="bell-preview-link" :href="preview.href" @click="dismissPreview()">{{ preview.action }}</a>
+          </div>
+        </div>
+        <button class="icon-btn" @click="help = true" aria-label="Help" data-tip="About &amp; help"><jk-icon name="help"></jk-icon></button>
+        <button class="icon-btn" @click="setView('status')" aria-label="Settings" data-tip="Engine settings &amp; vitals"><jk-icon name="settings"></jk-icon></button>
+      </div>
+    </header>
+
+    <!-- Activity: what happened on this machine, newest first (activity.js). Opening it clears the
+         bell's count; history lives here, not in the bell. -->
+    <main v-if="view === 'machine'" class="activity-page machine-page">
+      <div class="activity-head">
+        <h1>Machine</h1>
+        <span class="dim small">JumpKick for Windows <span v-if="machine && machine.host">{{ machine.host.version }}</span> and your WSL distros. Install puts the matching JumpKick release into a distro and pairs its engine with this one; Remove takes it out of that distro and leaves Windows' own alone.</span>
+      </div>
+      <p v-if="machineError" class="machine-error" role="alert">{{ machineError.name }}: {{ machineError.text }}</p>
+      <p v-if="!machineAvailable" class="dim">This engine has no Machine page: it is JumpKick for Windows' own.</p>
+      <table v-if="machine" class="machine-table">
+        <thead><tr><th>Distro</th><th>JumpKick</th><th>Engine</th><th>Last operation</th><th></th></tr></thead>
+        <tbody>
+          <tr v-for="row in machine.environments" :key="row.name">
+            <td>{{ row.name }}<span v-if="row.default" class="dim small"> (default)</span></td>
+            <td>{{ machineState(row) }}</td>
+            <td>{{ machinePairing(row) }}</td>
+            <td class="small">{{ machineOperation(row) }}</td>
+            <td>
+              <button v-if="machineRowAction(row) === 'install'" type="button" @click="machineAction(row.name, 'install')">Install</button>
+              <button v-if="machineRowAction(row) === 'remove'" type="button" @click="machineAction(row.name, 'remove')">Remove</button>
+              <span v-if="machineRowBusy(row)" class="dim small">working…</span>
+            </td>
+          </tr>
+          <tr v-if="!machine.environments.length"><td colspan="5" class="dim">No WSL distros.</td></tr>
+        </tbody>
+      </table>
+    </main>
+
+    <main v-if="view === 'activity'" class="activity-page">
+      <div class="activity-head">
+        <h1>Activity</h1>
+        <span class="dim small">Notifications, decisions and who answered them, changes JumpKick made outside your projects, setup and installs.</span>
+      </div>
+      <div class="activity-filters" role="group" aria-label="Filters">
+        <label>Kind
+          <select :value="activityFilter.kind || ''" @change="setActivityFilter('kind', $event.target.value)">
+            <option value="">All</option>
+            <option v-for="k in (activityFacets && activityFacets.kinds) || ['notification', 'decision', 'change', 'setup', 'install']" :key="k" :value="k">{{ activityKindLabel(k) }}</option>
+          </select>
+        </label>
+        <label>Project
+          <select :value="activityFilter.project || ''" @change="setActivityFilter('project', $event.target.value)">
+            <option value="">All</option>
+            <option v-for="p in (activityFacets && activityFacets.projects) || []" :key="p" :value="p">{{ p }}</option>
+          </select>
+        </label>
+        <label>Agent session
+          <select :value="activityFilter.session || ''" @change="setActivityFilter('session', $event.target.value)">
+            <option value="">All</option>
+            <option v-for="s in (activityFacets && activityFacets.sessions) || []" :key="s.id" :value="s.id">{{ s.label }}</option>
+          </select>
+        </label>
+        <label>Surface
+          <select :value="activityFilter.surface || ''" @change="setActivityFilter('surface', $event.target.value)">
+            <option value="">All</option>
+            <option v-for="s in (activityFacets && activityFacets.surfaces) || []" :key="s" :value="s">{{ surfaceLabel(s) }}</option>
+          </select>
+        </label>
+      </div>
+      <p v-if="activityError" class="error small">{{ activityError }}</p>
+      <p v-else-if="!activityLoading && !activity.length" class="empty small">Nothing yet. Decisions, notifications and the changes JumpKick makes outside your projects show here as they happen.</p>
+      <ol class="activity-list">
+        <li v-for="r in activityRows()" :key="r.id" class="activity-row" :class="['act-' + r.kind, { open: activityOpen === r.id }]" :data-entry="r.id">
+          <button type="button" class="activity-line" :aria-expanded="activityOpen === r.id" @click="toggleActivity(r.id)">
+            <span class="chip act-kind">{{ activityKindLabel(r.kind) }}</span>
+            <span class="activity-title">{{ r.title }}</span>
+            <span v-if="r.outcome" class="chip act-outcome" :class="'out-' + r.outcome">{{ r.outcome }}</span>
+            <span class="spacer"></span>
+            <span class="dim small" :data-tip="fmtDateTime(r.at)">{{ ago(r.at) }}</span>
+          </button>
+          <div class="activity-meta small dim">{{ r.meta }}</div>
+          <div v-if="activityOpen === r.id" class="activity-detail">
+            <ul v-if="r.detail.length" class="activity-lines"><li v-for="(l, i) in r.detail" :key="i">{{ l }}</li></ul>
+            <pre v-if="r.diff" class="activity-diff"><span v-for="(l, i) in diffLines(r.diff)" :key="i" class="diff-line" :class="l.cls">{{ l.text }}</span></pre>
+            <div class="activity-links small">
+              <a v-if="r.href && r.href !== r.self" :href="r.href">{{ r.kind === 'decision' || r.kind === 'setup' ? 'Open the decision' : 'Open' }}</a>
+              <a v-if="r.project" :href="r.project">Open the project</a>
+              <span class="dim">{{ fmtDateTime(r.at) }}</span>
+            </div>
+          </div>
+        </li>
+      </ol>
+      <div class="activity-more">
+        <button v-if="activityNext" type="button" class="action-cyan" :disabled="activityLoading" @click="moreActivity()">{{ activityLoading ? 'Loading…' : 'Show older' }}</button>
+        <span v-else-if="activity.length" class="dim small">That is everything JumpKick keeps.</span>
+      </div>
+    </main>
+
+    <!-- The console: what each session is doing, what it changed, and whether it needs you
+         (console.js models, consoleview.js reads). A build is one action in an episode; its
+         module detail is the run page, one click down. -->
+    <main v-if="view === 'console'" class="console-page">
+      <!-- Needs you: the decisions that block an agent, oldest first (needs.js). Absent when empty. -->
+      <section v-if="needsYou.length" class="needs-you" role="region" aria-label="Needs you">
+        <div v-for="d in needsYou" :key="d.id" class="needs-row">
+          <span class="dot-warn" aria-hidden="true"></span>
+          <div class="needs-body">
+            <div class="needs-q">{{ d.question }}</div>
+            <div class="needs-meta">{{ d.askedBy }}<template v-if="d.openedAt"> · asked {{ ago(d.openedAt) }}</template><template v-if="d.deadline"> · expires {{ fmtDateTime(d.deadline) }}</template> · the agent is waiting</div>
+          </div>
+          <a class="action-cyan needs-open" :href="d.href">Review</a>
+        </div>
+      </section>
+
+      <div class="console-grid">
+        <!-- Sessions rail: one card per live or recently idle session; your shell is one too. -->
+        <aside class="rail-sessions" aria-label="Sessions">
+          <div class="rail-head"><span class="lbl">sessions</span><span class="spacer"></span><span class="dim small">{{ sessionRail.length || '' }}</span></div>
+          <p v-if="sessionsLoaded && !sessionRail.length" class="empty small">No sessions yet. An agent's first call to JumpKick, or your own <code>jk build</code>, opens one.</p>
+          <button v-for="s in sessionRail" :key="s.id" type="button" class="sess-card" :class="[s.state, { sel: s.id === selectedSessionId }]"
+                  :aria-pressed="s.id === selectedSessionId" @click="selectSession(s.id)">
+            <span class="sess-top"><span class="sess-dot" :class="s.state"></span><span class="sess-host">{{ s.host }}</span>
+              <span class="spacer"></span><span class="chip" :class="'chip-' + s.state">{{ railStateLabel(s.state) }}</span></span>
+            <span class="sess-title">{{ s.title }}</span>
+            <span class="sess-src">{{ s.source }}</span>
+            <span v-if="s.modules" class="sess-mods">{{ s.modules }}</span>
+            <span class="sess-meta"><template v-if="s.project">{{ s.project }} · </template><template v-if="s.episodeNumber">episode {{ s.episodeNumber }} · </template>{{ ago(s.startedAt) }}</span>
+          </button>
+        </aside>
+
+        <!-- The selected session's current episode: header, attempts arc, action timeline. -->
+        <section class="panel episode" aria-label="Current episode">
+          <p v-if="!consoleEpisode && consolePane === 'loading'" class="empty small">Loading…</p>
+          <p v-else-if="!consoleEpisode && consolePane === 'failed'" class="empty small">This session's timeline could not be loaded. It loads again when the engine answers.</p>
+          <p v-else-if="!consoleEpisode && consolePane === 'no-episode'" class="empty small">No episode yet. This session's next command or tool call starts one, and it shows here as it happens.</p>
+          <p v-else-if="!consoleEpisode" class="empty small">When a session acts, its current episode shows here: the goal, each action it took, and every build as one line.</p>
+          <template v-if="consoleEpisode">
+            <div class="ep-head">
+              <span class="badge" :class="outcomeClass(consoleEpisode.header.outcome)">{{ consoleEpisode.header.outcome }}</span>
+              <span class="ep-title">{{ consoleEpisode.header.title }}</span>
+              <span class="ep-src">{{ consoleEpisode.header.source }}</span>
+              <span class="spacer"></span>
+              <span v-if="selectedSessionRow" class="origin">{{ hostOf(selectedSessionRow) }}</span>
+            </div>
+            <div class="ep-stats">
+              <span>episode <b>{{ consoleEpisode.header.number }}</b> of {{ consoleEpisode.header.of }}</span>
+              <span v-if="consoleEpisode.header.project">{{ consoleEpisode.header.project }}</span>
+              <span><b>{{ duration(consoleEpisode.header.wallMillis) }}</b> wall</span>
+              <span data-tip="JumpKick's own time on this episode's actions and runs"><b>{{ duration(consoleEpisode.header.jkMillis) }}</b> in JumpKick</span>
+              <span><b>{{ consoleEpisode.header.files }}</b> files</span>
+            </div>
+            <div v-if="consoleEpisode.header.arc.length" class="arc" role="img" :aria-label="consoleEpisode.header.arc.length + ' attempts'">
+              <span v-for="a in consoleEpisode.header.arc" :key="a.key" :class="a.state"></span>
+            </div>
+            <ol class="tl">
+              <li v-for="i in consoleEpisode.timeline" :key="i.key" :class="['tl-' + i.family, 'tl-' + (i.state || 'none')]">
+                <span class="tl-tm">{{ fmtClock24(i.at) }}</span>
+                <span class="tl-ic"><jk-icon :name="timelineIcon(i)"></jk-icon></span>
+                <div class="tl-body">
+                  <template v-if="i.family === 'run'">
+                    <span class="tl-kind">{{ i.kind }}</span>
+                    <button type="button" class="chip run-chip" :class="'chip-' + i.state" @click="openRun(i)"
+                            :data-tip="'Open the run' + (i.buildNumber ? ' #' + i.buildNumber : '')"><template v-if="i.buildNumber">#{{ i.buildNumber }} · </template>{{ i.chip }}</button>
+                    <span v-if="i.delta" class="run-delta-chip timeline-delta" :class="i.delta.cls" :data-tip="i.delta.tip">{{ i.delta.text }}</span>
+                    <div v-if="i.sub" class="tl-sub">{{ i.sub }}</div>
+                    <!-- The live build, laid out as the terminal: the bar, then what is running, then the module cells. -->
+                    <div v-if="i.state === 'run' && i.card" class="live-build" role="link" tabindex="0" @click="openRun(i)" @keydown.enter.prevent="openRun(i)">
+                      <build-head :label="headLabel(i.card)" :pct="progress(i.card)" state="running" :eta="hasEta(i.card) ? etaCountdown(i.card) : ''" :hold="holdFace(i.card)" :clock="elapsed(i.card)"></build-head>
+                      <div v-if="held(i.card)" class="lanes hold-line">JumpKick is waiting for system memory to become available…</div>
+                      <worker-lanes v-else :lanes="workerLanes(i.card)"></worker-lanes>
+                      <button v-if="i.card.id != null" type="button" class="rebuild icon danger live-cancel" @click.stop="cancelCard(i.card)" aria-label="Cancel" data-tip="Cancel this run"><jk-icon name="ban"></jk-icon></button>
+                      <div class="cells" aria-label="Modules">
+                        <i v-for="c in moduleCells(i.card)" :key="c.key" :class="c.state" :data-tip="c.tip"></i></div>
+                    </div>
+                  </template>
+                  <template v-else>
+                    <span class="tl-title" :data-tip="i.family === 'edit' ? i.tip : undefined">{{ i.title }}</span>
+                    <div v-if="i.family === 'edit' && i.files" class="tl-sub tl-files"><template v-for="(f, k) in i.files" :key="f.path"><template v-if="k"> · </template><button v-if="f.viewable && i.projectId" type="button" class="tl-file" @click="openEditedFile(i, f, $event)" :data-tip="'View ' + f.path + ' read-only'">{{ f.path }}</button><span v-else :class="f.mark === 'gone' ? 'tl-file-gone' : 'tl-file-off'" :data-tip="f.mark === 'gone' ? 'This edit deleted the file' : 'The run names no project to read it from'">{{ f.path }}</span><span v-if="f.mark" class="tl-mark"> ({{ f.mark }})</span></template><template v-if="i.more"> · +{{ i.more }} more</template></div>
+                    <div v-else-if="i.sub" class="tl-sub" :data-tip="i.tip || undefined">{{ i.sub }}</div>
+                  </template>
+                </div>
+                <span class="tl-r">{{ i.millis != null ? duration(i.millis) : i.state === 'run' && i.card ? elapsed(i.card) : '' }}</span>
+              </li>
+            </ol>
+            <div v-if="consoleEpisode.header.saved" class="ep-saved" aria-label="What this episode saved">
+              <span class="lbl">saved</span>
+              <span v-for="t in receiptTiles(consoleEpisode.header.saved)" :key="t.key" :data-tip="t.tip"><b>{{ t.value }}</b> {{ t.label }}<template v-if="t.note"> ({{ t.note }})</template></span>
+              <span v-if="!receiptTiles(consoleEpisode.header.saved).length" class="dim">nothing yet</span>
+            </div>
+            <template v-if="consoleEpisode.earlier.length">
+              <div class="rail-head earlier-head"><span class="lbl">earlier episodes in this session</span></div>
+              <details v-for="e in consoleEpisode.earlier" :key="e.id" class="earlier">
+                <summary><span class="badge" :class="outcomeClass(e.outcome)">{{ e.outcome }}</span> <span class="ep-name">{{ e.title }}</span>
+                  <span class="ep-src">{{ e.source }}</span><span class="spacer"></span><span class="dim">{{ e.runs }} runs · {{ duration(e.wallMillis) }}</span></summary>
+                <ol class="tl">
+                  <li v-for="i in earlierTimeline(e.id)" :key="i.key" :class="['tl-' + i.family, 'tl-' + (i.state || 'none')]">
+                    <span class="tl-tm">{{ fmtClock24(i.at) }}</span>
+                    <span class="tl-ic"><jk-icon :name="timelineIcon(i)"></jk-icon></span>
+                    <div class="tl-body"><template v-if="i.family === 'run'"><span class="tl-kind">{{ i.kind }}</span>
+                        <button type="button" class="chip run-chip" :class="'chip-' + i.state" @click="openRun(i)"><template v-if="i.buildNumber">#{{ i.buildNumber }} · </template>{{ i.chip }}</button></template>
+                      <span v-else class="tl-title">{{ i.title }}</span>
+                      <div v-if="i.family === 'edit' && i.files" class="tl-sub tl-files"><template v-for="(f, k) in i.files" :key="f.path"><template v-if="k"> · </template><button v-if="f.viewable && i.projectId" type="button" class="tl-file" @click="openEditedFile(i, f, $event)" :data-tip="'View ' + f.path + ' read-only'">{{ f.path }}</button><span v-else :class="f.mark === 'gone' ? 'tl-file-gone' : 'tl-file-off'" :data-tip="f.mark === 'gone' ? 'This edit deleted the file' : 'The run names no project to read it from'">{{ f.path }}</span><span v-if="f.mark" class="tl-mark"> ({{ f.mark }})</span></template><template v-if="i.more"> · +{{ i.more }} more</template></div>
+                      <div v-else-if="i.sub" class="tl-sub">{{ i.sub }}</div></div>
+                    <span class="tl-r">{{ i.millis != null ? duration(i.millis) : '' }}</span>
+                  </li>
+                </ol>
+                <div v-if="e.saved && receiptTiles(e.saved).length" class="ep-saved" aria-label="What this episode saved">
+                  <span class="lbl">saved</span>
+                  <span v-for="t in receiptTiles(e.saved)" :key="t.key" :data-tip="t.tip"><b>{{ t.value }}</b> {{ t.label }}<template v-if="t.note"> ({{ t.note }})</template></span>
+                </div>
+              </details>
+            </template>
+          </template>
+        </section>
+
+        <!-- Right rail: what the session changed, how jk served it, and the engine's vitals. -->
+        <aside class="rail-right">
+          <section v-if="sessionChanges" class="panel">
+            <div class="rail-head"><span class="lbl">this session changed</span></div>
+            <dl class="kv">
+              <dt>files</dt><dd :data-tip="sessionChanges.files.paths.join('\n') || undefined">{{ sessionChanges.files.count }}</dd>
+              <dt>migrations</dt><dd><template v-if="sessionChanges.migrations.length"><span v-for="m in sessionChanges.migrations" :key="m.path" :class="{ ok: m.change === 'new' }" :data-tip="m.path">{{ m.name }} {{ m.change }} </span></template><span v-else class="dim">none</span></dd>
+              <dt>dependencies</dt><dd :data-tip="sessionChanges.deps.join('\n') || undefined"><template v-if="sessionChanges.deps.length">{{ sessionChanges.deps.length }} change{{ sessionChanges.deps.length === 1 ? '' : 's' }}</template><span v-else class="dim">none</span></dd>
+              <dt>guards</dt><dd><span v-if="sessionChanges.guard" class="chip" :class="sessionChanges.guard === 'clean' ? 'chip-ok' : 'chip-err'">{{ sessionChanges.guard }}</span><span v-else class="dim">not run</span></dd>
+              <dt>tests</dt><dd class="nowrap"><span v-if="sessionChanges.tests.fixed" class="ok">{{ sessionChanges.tests.fixed }} fixed</span><template v-if="sessionChanges.tests.fixed && sessionChanges.tests.broke"> · </template><span v-if="sessionChanges.tests.broke" class="err">{{ sessionChanges.tests.broke }} broken</span><span v-if="!sessionChanges.tests.fixed && !sessionChanges.tests.broke" class="dim">none flipped</span></dd>
+            </dl>
+          </section>
+          <section v-if="sessionService" class="panel">
+            <div class="rail-head"><span class="lbl">how JumpKick served the agent</span></div>
+            <dl class="kv">
+              <dt>tool calls</dt><dd>{{ sessionService.calls }}</dd>
+              <dt>runs</dt><dd>{{ sessionService.runs }}</dd>
+              <dt>JumpKick wall</dt><dd>{{ duration(sessionService.wallMillis) }}</dd>
+              <dt data-tip="Tasks the cache or an up-to-date check skipped, across this session's runs">tasks cached</dt><dd>{{ sessionService.cachedPct == null ? '—' : sessionService.cachedPct + '%' }}</dd>
+            </dl>
+          </section>
+          <!-- Apps an agent started with MCP app: where each answers and the session that started it. -->
+          <section v-if="runningApps().length" class="panel">
+            <div class="rail-head"><span class="lbl">apps running</span></div>
+            <dl class="kv">
+              <template v-for="a in runningApps()" :key="a.key">
+                <dt :data-tip="a.dir">{{ a.name }}</dt>
+                <dd><a v-if="a.url" :href="a.url" target="_blank" rel="noopener">{{ a.address }}</a><span v-else class="dim">{{ a.address }}</span> <span class="dim" data-tip="Started by this session; stopped when it ends">· {{ a.startedBy }}</span></dd>
+              </template>
+            </dl>
+          </section>
+          <!-- Engine vitals: the host's CPU and RAM, the cache, the builds running (detail on Admin). -->
+          <section class="panel engine-card">
+            <div class="rail-head"><span class="lbl">engine</span><span class="spacer"></span><a href="#status" class="small" @click.prevent="setView('status')">Admin</a></div>
+            <dl class="kv">
+              <dt>CPU</dt><dd :class="sysMeterLevel(cpuPercent())" :data-tip="cpuSysTip() || undefined">{{ sysMeterPct(cpuPercent()) }}</dd>
+              <dt>RAM</dt><dd :class="sysMeterLevel(ramPercent())" :data-tip="ramSysTip() || undefined">{{ sysMeterPct(ramPercent()) }}</dd>
+              <dt>cache</dt><dd>{{ actionCacheBytes() != null ? gib(actionCacheBytes()) : '—' }}</dd>
+              <dt>builds running</dt><dd>{{ buildsRunning() }}</dd>
+            </dl>
+          </section>
+        </aside>
+      </div>
+    </main>
+
+    <main v-if="view === 'projects'">
+      <div class="feed-head">
+        <h2>Projects</h2>
+        <span class="retention">Every workspace JumpKick has built on this host</span>
+        <span class="spacer"></span>
+        <button type="button" class="new-project" @click="openNewProject()"><jk-icon name="plus"></jk-icon>New project</button>
+      </div>
+      <!-- What jk saved across every project: GET /api/stats, the rows `jk stats` prints. -->
+      <section v-if="savingsAll" class="panel wide savings-panel">
+        <div class="panel-head"><span class="lbl">saved, every project</span><span class="spacer"></span><span class="mono dim">last {{ savingsDays }} days · <code>jk stats</code></span></div>
+        <div class="tiles">
+          <div v-for="t in savingsTiles(savingsAll)" :key="t.key" class="tile" :data-tip="t.tip"><span class="lbl">{{ t.label }}</span><span class="kpi">{{ t.value }}</span><span v-if="t.note" class="kpi-sm dim">{{ t.note }}</span><a v-if="t.href" class="tile-link" :href="t.href" target="_blank" rel="noopener">how it is estimated</a></div>
+        </div>
+      </section>
+      <p v-if="projectsList.length === 0" class="empty">
+        No projects yet. <a href="#" @click.prevent="openNewProject()">Create one</a>, or run <code>jk build</code> in a workspace.
+      </p>
+
+      <!-- One row per project: {orb} {coords} left · {30-build spark bars + trend} centre · {status
+           pill #buildNumber} {reliability} right. State (orb + left border + pill) is the latest
+           build's outcome, upgraded to 'running' when a build is in flight right now. -->
+      <article v-for="(p, i) in projectsList" :key="p.key" class="project rise-in" :class="p.state"
+               @click="openProject(p.projectId, p.dir)" :style="{ animationDelay: riseDelay(i) }">
+
+        <div class="proj-id">
+          <span class="orb" :class="p.state" :data-tip="p.state"></span>
+          <div class="proj-label">
+            <span class="coord">
+              <template v-if="p.group"><span class="cg">{{ p.group }}</span><span class="csep">:</span></template>
+              <span class="cn">{{ p.name }}</span>
+            </span>
+            <div class="proj-meta">
+              <span class="dir" :data-tip="p.dir">{{ shortDir(p.dir) }}</span>
+              <span class="proj-sep">·</span>
+              <span>{{ p.total }} build{{ p.total === 1 ? '' : 's' }}</span>
+              <template v-if="p.avgMillis"><span class="proj-sep">·</span><span>avg {{ duration(p.avgMillis) }}</span></template>
+              <template v-if="p.lastFinishedAt"><span class="proj-sep">·</span><span class="when-tip"
+                :data-tip="fmtDateTime(p.lastFinishedAt) || undefined">{{ ago(p.lastFinishedAt) }}</span></template>
+            </div>
+          </div>
+        </div>
+
+        <div class="proj-chart">
+          <build-bars :builds="p.recent"></build-bars>
+        </div>
+
+        <div class="proj-stats">
+          <span class="badge" :class="p.state"><jk-icon :name="stateIcon(p.state)"></jk-icon>#{{ p.total }}</span>
+          <span class="reliability" :class="p.reliabilityClass" data-tip="pass rate for these builds">
+            {{ p.reliability }}<span class="rel-lbl">reliability</span>
+          </span>
+        </div>
+      </article>
+    </main>
+
+    <main v-if="view === 'project'" class="project-detail" :class="{ 'code-view': filesOpen }">
+      <div class="detail-head">
+        <!-- Chevron only: files pane → project page; project page → projects list. -->
+        <button v-if="filesOpen" class="ghost back chevron-only" @click="closeCode()"
+                aria-label="Back to project" data-tip="Back to project"><jk-icon name="chevron-left"></jk-icon></button>
+        <button v-else class="ghost back chevron-only" @click="setView('projects')"
+                aria-label="Back to projects" data-tip="Back to projects"><jk-icon name="chevron-left"></jk-icon></button>
+        <h2>{{ projectTitle() }}</h2>
+        <span class="spacer"></span>
+        <div class="detail-actions">
+          <button
+            v-if="!filesOpen"
+            class="ghost"
+            :class="{ active: projectGraphOpen }"
+            :disabled="!projectDir()"
+            @click="toggleProjectGraph"
+            :data-tip="projectGraphOpen ? 'Hide module dependency graph' : 'Show module dependency graph'"
+          >Dependencies</button>
+          <button v-if="!filesOpen" class="ghost" data-tip="Coming soon" disabled>Trends</button>
+          <!-- Not on the files pane itself — you are already browsing the codebase there. -->
+          <button
+            v-if="!filesOpen"
+            type="button"
+            class="browse"
+            :disabled="!selectedProjectId"
+            @click="browseCodebase"
+            aria-label="View/edit this codebase"
+            data-tip="View/edit this codebase"
+          ><jk-icon name="code"></jk-icon></button>
+          <button v-if="projectDetail" class="action-green" :disabled="!projectDetail.dir" @click="buildProject(projectDetail.dir)"
+                  :data-tip="projectDetail.dir ? 'Build this project now' : 'Pick a checkout to build'"><jk-icon name="bolt"></jk-icon>Build</button>
+        </div>
+      </div>
+      <template v-if="filesOpen">
+        <code-view ref="codeView" :project-id="selectedProjectId" :dir="projectDir()" :path="codePath" :line="codeLine"
+                   :col="codeCol"
+                   :line-err="codeLineErr"
+                   :msg="codeMsg"
+                   :key="selectedProjectId + '|' + (projectDir() || '')" @navigate="onCodeNavigate" @saved="onCodeSaved"></code-view>
+      </template>
+      <template v-else>
+      <!-- Several worktrees build under this id: name the one to follow and edit, or watch them all. -->
+      <div v-if="projectCheckouts().length > 1" class="checkouts">
+        <span class="lbl">checkouts</span>
+        <button type="button" class="ghost small" :class="{ active: !selectedProjectDir }" @click="pickCheckout(null)">all</button>
+        <button v-for="c in projectCheckouts()" :key="c.dir" type="button" class="ghost small mono"
+                :class="{ active: selectedProjectDir === c.dir }" :data-tip="c.dir" @click="pickCheckout(c.dir)">{{ shortDir(c.dir) }}</button>
+      </div>
+      <!-- What the wizard's create wired for coding agents, and the steps left to the user. -->
+      <section v-if="createdAgents && createdAgents.projectId === selectedProjectId" class="agent-notes">
+        <div class="agent-notes-head">
+          <span class="lbl">agent notes</span>
+          <button type="button" class="ghost small" @click="createdAgents = null" aria-label="Dismiss agent notes"
+                  data-tip="Dismiss"><jk-icon name="x"></jk-icon></button>
+        </div>
+        <p v-if="createdAgents.callEnded" class="agent-call-ended">The agent that opened the wizard had stopped waiting, so it was not told about this project; give it the project's path.</p>
+        <p v-if="createdAgents.files.length" class="agent-files mono">Wrote {{ createdAgents.files.join(', ') }}</p>
+        <ol v-if="createdAgents.notes.length"><li v-for="n in createdAgents.notes" :key="n">{{ n }}</li></ol>
+      </section>
+      <p v-if="projectDetail && projectDetail.description" class="proj-desc">
+        <span class="proj-desc-q" aria-hidden="true">"</span><span class="proj-desc-body">{{ projectDetail.description }}</span><span class="proj-desc-q" aria-hidden="true">"</span>
+      </p>
+      <p v-else-if="projectDetail" class="proj-desc dim small">No description; add a top-level <code>description</code> key in jk.toml.</p>
+      <p v-if="buildError" class="error">{{ buildError }}</p>
+
+      <nav class="tabs" aria-label="Project">
+        <a :href="projectTabHash('runs')" :class="{ active: projectTab !== 'sessions' && projectTab !== 'flaky' }">Runs</a>
+        <a :href="projectTabHash('sessions')" :class="{ active: projectTab === 'sessions' }">Sessions</a>
+        <a :href="projectTabHash('flaky')" :class="{ active: projectTab === 'flaky' }">Flaky tests</a>
+      </nav>
+
+      <!-- Sessions: every session and episode that touched this project, newest first. -->
+      <template v-if="projectTab === 'sessions'">
+        <p v-if="!projectSessionRows" class="empty small">Loading sessions…</p>
+        <p v-else-if="!projectSessionRows.length" class="empty small">No session has worked on this project yet.</p>
+        <section v-for="s in projectSessionRows || []" :key="s.id" class="panel wide proj-session">
+          <div class="panel-head"><span class="sess-dot" :class="s.state === 'live' ? 'working' : s.state"></span>
+            <a class="sess-host" :href="consoleHash(s.id)">{{ s.host }}</a><span class="dim small">{{ s.state }}</span>
+            <span class="spacer"></span><span class="dim small" :data-tip="fmtDateTime(s.lastActiveAt) || undefined">{{ ago(s.lastActiveAt) }}</span></div>
+          <ul class="ep-list">
+            <li v-for="e in s.episodes" :key="e.id"><span class="badge" :class="outcomeClass(e.outcome)">{{ e.outcome }}</span>
+              <span class="ep-name">{{ e.title }}</span><span class="ep-src">{{ e.source }}</span><span class="spacer"></span>
+              <span class="dim">{{ e.runs }} runs · {{ e.actions }} actions · {{ duration(e.wallMillis) }} · {{ fmtDateTime(e.startedAt) }}</span></li>
+          </ul>
+        </section>
+      </template>
+
+      <!-- Flaky tests: the checkout's quarantined classes and the others that passed on a re-run lately (flaky.js). -->
+      <template v-else-if="projectTab === 'flaky'">
+        <p v-if="!projectDir()" class="empty small">Pick a checkout to see its flaky tests.</p>
+        <p v-else-if="!projectFlaky" class="empty small">Loading flaky tests…</p>
+        <template v-else>
+          <p v-if="projectFlaky.error" class="error">{{ projectFlaky.error }}</p>
+          <p v-if="!projectFlaky.rows.length" class="empty small">No test class here has passed on a re-run lately, and none is quarantined.</p>
+          <section v-else class="panel wide flaky-panel">
+            <div class="panel-head"><span class="lbl">flaky tests</span><span class="dim small">{{ projectFlaky.quarantined }} in {{ projectFlaky.file }}</span>
+              <span class="spacer"></span><span class="mono dim">{{ projectFlaky.policy }}</span></div>
+            <table class="stats history flaky-table">
+              <thead><tr><th>Class</th><th>Module</th><th>Last runs</th><th>Re-run passes</th><th>Quarantine</th></tr></thead>
+              <tbody>
+                <tr v-for="r in projectFlaky.rows" :key="r.key">
+                  <td class="mono" :data-tip="r.name">{{ r.simple }}</td>
+                  <td class="mono dim">{{ r.module }}</td>
+                  <td><span class="flaky-cells"><span v-for="(c, i) in r.cells" :key="i" class="flaky-cell" :class="c.kind" :data-tip="c.tip"></span></span></td>
+                  <td class="mono">{{ r.flakes }} of {{ r.runs }}</td>
+                  <td>
+                    <template v-if="r.quarantined">
+                      <span class="badge finished" :data-tip="r.reason || undefined">since {{ r.since || '?' }}</span>
+                      <a v-if="r.issueHref" class="flaky-issue" :href="r.issueHref" target="_blank" rel="noopener noreferrer">{{ r.issue }}</a>
+                      <span v-else-if="r.issue" class="dim small">{{ r.issue }}</span>
+                    </template>
+                    <span v-else class="dim">—</span>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </section>
+        </template>
+      </template>
+
+      <template v-else>
+      <template v-if="projectDetail && !projectDetail.empty">
+        <div class="tiles">
+          <div class="tile"><span class="lbl">reliability</span><span class="kpi" :class="projectDetail.reliabilityClass">{{ projectDetail.reliability }}</span></div>
+          <div class="tile" data-tip="Estimated time the cache saved over the last 30 builds. ~ means few cold builds to compare."><span class="lbl">cache saved</span><span class="kpi">{{ projectDetail.cacheSaved }}<span class="kpi-sm" :class="{ warn: projectDetail.cacheLowConfidence }" v-if="projectDetail.cacheSavedPct"> {{ projectDetail.cacheSavedPct }}</span></span></div>
+          <div class="tile"><span class="lbl">avg build</span><span class="kpi">{{ duration(projectDetail.avgMillis) }}</span></div>
+          <div class="tile"><span class="lbl">min / max</span><span class="kpi kpi-sm">{{ duration(projectDetail.minMillis) }} / {{ duration(projectDetail.maxMillis) }}</span></div>
+          <div class="tile"><span class="lbl">last built</span><span class="kpi kpi-sm when-tip"
+                :data-tip="fmtDateTime(projectDetail.lastFinishedAt) || undefined">{{ agoLong(projectDetail.lastFinishedAt) }}</span></div>
+        </div>
+      </template>
+
+      <!-- What jk saved on this project: its GET /api/stats row. -->
+      <section v-if="savingsProject" class="panel wide savings-panel">
+        <div class="panel-head"><span class="lbl">saved on this project</span><span class="spacer"></span><span class="mono dim">last {{ savingsDays }} days · <code>jk stats</code></span></div>
+        <div class="tiles">
+          <div v-for="t in savingsTiles(savingsProject)" :key="t.key" class="tile" :data-tip="t.tip"><span class="lbl">{{ t.label }}</span><span class="kpi">{{ t.value }}</span><span v-if="t.note" class="kpi-sm dim">{{ t.note }}</span><a v-if="t.href" class="tile-link" :href="t.href" target="_blank" rel="noopener">how it is estimated</a></div>
+        </div>
+      </section>
+
+      <!-- above build history; closed by default; fetch + echarts only when open. -->
+      <section v-if="projectGraphOpen && projectDir()" class="panel wide dep-graph-panel">
+        <div class="panel-head">
+          <span class="lbl">dependency graph</span>
+          <span class="spacer"></span>
+          <span class="mono dim">like jk tree · on demand</span>
+        </div>
+        <module-dep-graph :dir="projectDir()" :key="projectDir()"></module-dep-graph>
+      </section>
+
+      <!-- The run page: the newest run by default (a live one first), or the one a history row or a
+           console timeline pinned (#project/<id>/run/<n>). It names its episode and attempt; only
+           the failed and the slow modules open (strip.js moduleFocus). -->
+      <section v-if="projectRun" class="panel wide focused-run" :class="projectRun.outcome">
+        <div class="panel-head">
+          <span class="lbl">{{ projectRun.following ? 'following newest run' : 'pinned run' }}</span>
+          <span v-if="runAttempt" class="run-episode">attempt {{ runAttempt.attempt }} of <a :href="consoleHash(runAttempt.sessionId)">“{{ runAttempt.title }}”</a> <span class="ep-src">{{ runAttempt.source }}</span></span>
+          <span class="spacer"></span>
+          <button v-if="!projectRun.following" type="button" class="ghost small" @click="unpinRun()" data-tip="Back to following the newest run">Follow newest</button>
+        </div>
+        <div class="card-head">
+          <span v-if="projectRun.outcome === 'running'" class="spin"></span>
+          <span v-else class="badge" :class="projectRun.outcome"><jk-icon :name="stateIcon(projectRun.outcome)"></jk-icon>{{ activityBadge(projectRun.card) }}</span>
+          <span v-if="projectRun.buildNumber" class="mono">#{{ projectRun.buildNumber }}</span>
+          <span v-if="projectCheckouts().length > 1 && !selectedProjectDir && projectRun.card.dir" class="mono dim checkout" :data-tip="projectRun.card.dir">{{ shortDir(projectRun.card.dir) }}</span>
+          <span class="kind">{{ kindLabel(projectRun.card) }}</span>
+          <span v-if="projectRun.card.modules.length > 1" class="summary">{{ summary(projectRun.card) }}</span>
+          <span v-if="projectRun.card.trigger" class="origin" :class="'origin-' + projectRun.card.trigger">{{ originLabel(projectRun.card) }}</span>
+          <span class="spacer"></span>
+          <button v-if="isLive(projectRun.card) && projectRun.card.id != null" class="rebuild icon danger"
+                  @click="cancelCard(projectRun.card)" aria-label="Cancel" data-tip="Cancel this run"><jk-icon name="ban"></jk-icon></button>
+          <button v-if="!isLive(projectRun.card) && projectRun.card.historyId" class="rebuild icon danger"
+                  @click="deleteRun(projectRun.card)" aria-label="Delete" data-tip="Delete this run from history"><jk-icon name="trash"></jk-icon></button>
+          <span class="millis" :class="{ 'has-io': ioLines(projectRun.card).length }" :tabindex="ioLines(projectRun.card).length ? 0 : null"
+                :aria-label="ioLines(projectRun.card).length ? ioSummary(projectRun.card) : null">{{ projectRun.outcome === 'running' ? elapsed(projectRun.card) : duration(projectRun.card.millis) }}
+            <span v-if="ioLines(projectRun.card).length" class="io" role="tooltip">
+              <span v-for="l in ioLines(projectRun.card)" :key="l.scope" class="io-row">
+                <span class="io-scope">{{ l.label }}</span>
+                <span class="io-n">{{ bytes(l.up) }}</span><jk-icon name="arrow-up"></jk-icon>
+                <span class="io-sep">/</span>
+                <span class="io-n">{{ bytes(l.down) }}</span><jk-icon name="arrow-down"></jk-icon>
+              </span>
+            </span></span>
+          <span v-if="projectRun.card.suspendedMs > 0" class="chip chip-warn" data-tip="The machine slept or jk was stopped while this ran; the time is not counted">suspended {{ duration(projectRun.card.suspendedMs) }}</span>
+          <span v-if="projectRun.outcome !== 'running'" class="ago" :data-tip="fmtDateTime(projectRun.card.finishedAt) || undefined">{{ ago(projectRun.card.finishedAt) }}</span>
+        </div>
+        <!-- Laid out as the terminal: the chip and bar, then the fixed worker rows; the module cells close the pane. -->
+        <build-head :label="headLabel(projectRun.card)" :pct="progress(projectRun.card)" :state="projectRun.outcome === 'running' ? 'running' : projectRun.outcome" :eta="projectRun.outcome === 'running' && hasEta(projectRun.card) ? etaCountdown(projectRun.card) : ''" :hold="holdFace(projectRun.card)" :clock="projectRun.outcome === 'running' ? elapsed(projectRun.card) : duration(projectRun.card.millis)"></build-head>
+        <template v-if="projectRun.outcome === 'running'">
+          <div v-if="held(projectRun.card)" class="lanes hold-line">JumpKick is waiting for system memory to become available…</div>
+          <worker-lanes v-else :lanes="workerLanes(projectRun.card)"></worker-lanes>
+          <!-- The run's downloads while bytes move, as the terminal's Download block. -->
+          <div v-if="projectRun.card.downloads" class="downloads">
+            <div class="downloads-head">Download <span class="downloads-sep">›</span> {{ downloadsHead(projectRun.card.downloads) }}</div>
+            <div v-for="r in projectRun.card.downloads.rows" :key="r.label" class="downloads-row">
+              <span class="downloads-bar"><span class="downloads-fill" :style="{ width: (downloadPct(r) ?? 0) + '%' }"></span></span>
+              <span class="downloads-pct">{{ downloadPct(r) == null ? '' : downloadPct(r) + '%' }}</span>
+              <span class="downloads-label">{{ r.label }}</span>
+            </div>
+            <div v-if="downloadsMore(projectRun.card.downloads) > 0" class="downloads-more">… {{ downloadsMore(projectRun.card.downloads) }} more in flight</div>
+          </div>
+        </template>
+        <!-- Since the previous run from the same origin: files, diagnostics, tests, wall (delta.js). -->
+        <run-delta v-if="projectRun.card.delta" :delta="projectRun.card.delta" :millis="projectRun.card.millis"></run-delta>
+        <!-- Coverage: the record's per-module rows as the results file prints them, and the HTML report (coverage.js). -->
+        <run-coverage v-if="projectRun.card.coverage && projectRun.card.coverage.length" :coverage="projectRun.card.coverage" :previous="projectRun.previousCoverage" :history-id="projectRun.card.historyId"></run-coverage>
+        <div v-if="projectRun.outcome !== 'running' && projectRun.card.modules.length > 1" class="cells run-cells" aria-label="Modules">
+          <i v-for="c in moduleCells(projectRun.card)" :key="c.key" :class="c.state" :data-tip="c.tip"></i></div>
+        <div v-for="f in runModules.expanded" :key="f.module.dir" class="module" :class="'module-' + f.reason">
+          <div v-if="projectRun.card.modules.length > 1" class="module-row">
+            <span class="dot" :class="f.module.state"></span><span class="mname" :data-tip="f.module.dir">{{ moduleLabel(f.module) }}</span>
+            <span v-if="f.reason === 'slow'" class="chip chip-warn">slow</span><span class="spacer"></span><span class="millis">{{ duration(f.module.millis) }}</span></div>
+          <phase-chain v-if="f.module.steps.length" :steps="f.module.steps" :module="f.module.coord || projectRun.card.coord || ''"></phase-chain>
+          <div v-if="f.module.diagnostics.length" class="diag"><div class="console">
+            <template v-for="(d, i) in f.module.diagnostics" :key="i">
+              <div v-if="isTestFailure(d)" class="fail-report">
+                <fail-report v-for="rep in tfReports(f.module, d)" :key="'ptf'+i" :rep="rep" :project-id="projectRun.card.projectId" :checkout-dir="projectRun.card.dir" :module-dir="f.module.dir"></fail-report>
+              </div>
+              <div v-else-if="isCompiler(d)" class="fail-report">
+                <fail-report v-for="(rep, ri) in cfReports(f.module, d)" :key="'pcf'+i+'-'+ri" :rep="rep" :project-id="projectRun.card.projectId" :checkout-dir="projectRun.card.dir" :module-dir="f.module.dir"></fail-report>
+              </div>
+              <div v-else class="diag-line"><span class="console-err">✘&nbsp;</span><template v-if="diagPhase(f.module, d)"><span class="console-phase">{{ diagPhase(f.module, d) }}</span><span class="console-sep">&nbsp;›&nbsp;</span></template><span class="console-dir">{{ d.step }}</span><span class="console-sep">&nbsp;›&nbsp;</span><span>{{ d.message }}</span></div>
+            </template>
+          </div></div>
+        </div>
+        <!-- Every other module, folded: its phase chain is the tool for "why is this build slow". -->
+        <details v-if="runModules.rest.length" class="module-group" :open="projectRun.card.modules.length === 1 && projectRun.outcome === 'running'">
+          <summary>{{ projectRun.card.modules.length === 1 ? 'phases' : runModules.rest.length + ' other module' + (runModules.rest.length === 1 ? '' : 's') }}</summary>
+          <div v-for="m in runModules.rest" :key="m.dir" class="module">
+            <div v-if="projectRun.card.modules.length > 1" class="module-row">
+              <span class="dot" :class="m.state"></span><span class="mname" :data-tip="m.dir">{{ moduleLabel(m) }}</span>
+              <span class="spacer"></span><span class="millis">{{ duration(m.millis) }}</span></div>
+            <phase-chain v-if="m.steps.length" :steps="m.steps" :module="m.coord || projectRun.card.coord || ''"></phase-chain>
+          </div>
+        </details>
+        <div v-if="projectRun.outcome === 'running' && projectRun.card.output.length" class="console">
+          <div v-for="(o, i) in projectRun.card.output" :key="i">
+            <span class="console-dir">{{ lastSegment(o.dir) }}</span> <span class="console-sep">›</span> {{ o.line }}
+          </div>
+        </div>
+        <div v-if="projectRun.outcome === 'running' && projectRun.card.modules.length > 1" class="cells run-cells" aria-label="Modules">
+          <i v-for="c in moduleCells(projectRun.card)" :key="c.key" :class="c.state" :data-tip="c.tip"></i></div>
+      </section>
+
+      <template v-if="projectDetail && !projectDetail.empty">
+        <div class="panels">
+          <div class="panel wide">
+            <div class="panel-head"><span class="lbl">build history</span><span class="spacer"></span><span class="mono dim">{{ projectDetail.total }} builds total · click a row to pin it</span></div>
+            <table class="stats history">
+              <thead><tr><th>Build</th><th v-if="projectCheckouts().length > 1 && !selectedProjectDir">Checkout</th><th>Trigger</th><th>Commit</th><th>Tests</th><th>Cache</th><th>Duration</th><th>When</th></tr></thead>
+              <tbody>
+                <tr v-for="r in projectDetail.rows" :key="r.id" class="pinnable" :class="{ pinned: pinnedRun && r.buildNumber === pinnedRun }"
+                    tabindex="0" @click="pinRun(r.buildNumber)" @keydown.enter.prevent="pinRun(r.buildNumber)">
+                  <td><span class="badge" :class="r.outcome"><jk-icon :name="stateIcon(r.outcome)"></jk-icon><template v-if="r.buildNumber">#{{ r.buildNumber }}</template></span></td>
+                  <td v-if="projectCheckouts().length > 1 && !selectedProjectDir" class="mono" :data-tip="r.dir">{{ r.dir ? shortDir(r.dir) : '—' }}</td>
+                  <td>{{ originLabel(r) }}</td>
+                  <td class="mono">{{ r.commit || '—' }}</td>
+                  <td><template v-if="r.tests">{{ r.tests.succeeded }} / {{ r.tests.total }}</template><template v-else>—</template></td>
+                  <td :class="{ ok: r.savedPct >= 50 }"><template v-if="r.saved">{{ r.saved }} <span class="dim">({{ r.savedPct }}%)</span></template><template v-else>—</template></td>
+                  <td>{{ duration(r.millis) }}</td>
+                  <td class="when-tip" :data-tip="fmtDateTime(r.finishedAt) || undefined">{{ ago(r.finishedAt) }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </template>
+      <p v-else-if="projectDetail && projectDetail.empty" class="empty">No build history for this project yet.</p>
+      </template>
+      </template>
+    </main>
+
+
+    <!-- New project: the engine's form as a stepper (jk's step, the template's, review) with a live
+         preview beside it. Every field is rendered by kind from the form; nothing is per template. -->
+    <main v-if="view === 'new'" class="wizard-page">
+      <div class="feed-head">
+        <h2>New project</h2>
+        <span class="retention" v-if="wizard.template">{{ wizard.template }}</span>
+        <span class="spacer"></span>
+        <span v-if="wizard.elicitation" class="wizard-agent" data-tip="An agent opened this wizard and is waiting for it">
+          <jk-icon name="bolt"></jk-icon>an agent is waiting</span>
+      </div>
+      <p v-if="wizard.loading" class="empty">Loading the form…</p>
+      <p v-else-if="!wizard.form" class="error">{{ wizard.error || 'The new-project form is unavailable.' }}</p>
+      <div v-else class="wizard">
+        <section class="wizard-main new-project-form">
+          <ol class="wizard-stepper" aria-label="Steps">
+            <li v-for="(s, i) in wizardSteps" :key="s.id"
+                :class="{ on: i === wizard.step, done: i < wizard.step, bad: i < wizard.step && stepProblems(i).length }">
+              <button type="button" @click="wizardGo(i)" :aria-current="i === wizard.step ? 'step' : null">
+                <span class="wz-n"><jk-icon v-if="i < wizard.step" name="check"></jk-icon><template v-else>{{ i + 1 }}</template></span>
+                <span class="wz-t">{{ s.title }}</span>
+              </button>
+            </li>
+          </ol>
+          <p v-if="wizard.notice" class="wizard-notice"><jk-icon name="alert"></jk-icon>{{ wizard.notice }}</p>
+
+          <div v-if="wizard.step < wizardSteps.length - 1" class="wizard-step" :data-step="wizardSteps[wizard.step].id">
+            <p v-if="!wizardFields.plain.length && !wizardFields.advanced.length" class="dim small">
+              This template asks nothing more; its defaults apply.</p>
+            <template v-for="group in [wizardFields.plain, wizard.advancedOpen ? wizardFields.advanced : []]">
+            <div v-for="f in group" :key="f.key" class="wz-field" :class="{ bad: fieldProblem(f) }"
+                 :data-field="f.key" :data-kind="f.kind">
+              <label :for="'wz-' + f.key"><span>{{ f.label }}</span>
+                <span v-if="f.help" class="dim">{{ f.help }}</span></label>
+              <input v-if="f.kind === 'text'" :id="'wz-' + f.key" :value="fieldText(f)" spellcheck="false" autocomplete="off"
+                     :placeholder="f.pattern ? f.pattern : ''" @input="setWizardAnswer(f.key, $event.target.value)">
+              <div v-else-if="f.kind === 'path'" class="parent-row">
+                <input :id="'wz-' + f.key" :value="fieldText(f)" spellcheck="false" autocomplete="off"
+                       @change="setWizardAnswer(f.key, $event.target.value)">
+                <button type="button" class="browse" @click="openPathBrowser(f.key)" aria-label="Browse"
+                        data-tip="Browse for a directory"><jk-icon name="folder-open"></jk-icon></button>
+              </div>
+              <label v-else-if="f.kind === 'bool'" class="check wz-switch">
+                <input :id="'wz-' + f.key" type="checkbox" :checked="wizardValue(f) === true"
+                       @change="setWizardAnswer(f.key, $event.target.checked)">
+                <span class="check-box" aria-hidden="true"></span><span>{{ wizardValue(f) ? 'yes' : 'no' }}</span>
+              </label>
+              <div v-else-if="f.kind === 'choice' && f.options.length <= 6" class="wz-seg" role="radiogroup" :id="'wz-' + f.key">
+                <button v-for="o in f.options" :key="optionId(o)" type="button" role="radio"
+                        :aria-checked="isPicked(f, optionId(o))" :class="{ on: isPicked(f, optionId(o)) }"
+                        :data-tip="o.help || null" @click="setWizardAnswer(f.key, optionId(o))">{{ optionLabel(o) }}</button>
+              </div>
+              <select v-else-if="f.kind === 'choice'" :id="'wz-' + f.key" :value="wizardValue(f)"
+                      @change="setWizardAnswer(f.key, $event.target.value)">
+                <option v-for="o in f.options" :key="optionId(o)" :value="optionId(o)">{{ optionLabel(o) }}</option>
+              </select>
+              <div v-else-if="f.kind === 'multi'" class="wz-chips" :id="'wz-' + f.key">
+                <button v-for="o in f.options" :key="optionId(o)" type="button" :aria-pressed="isPicked(f, optionId(o))"
+                        :class="{ on: isPicked(f, optionId(o)) }" :data-tip="o.help || null"
+                        @click="toggleMulti(f, optionId(o))">{{ optionLabel(o) }}</button>
+              </div>
+              <div v-else-if="f.kind === 'search'" class="combo">
+                <input :id="'wz-' + f.key" spellcheck="false" autocomplete="off"
+                       :value="wizard.openSearch === f.key ? (wizard.query[f.key] || '') : searchLabel(f)"
+                       :placeholder="searchLabel(f)" @focus="wizard.openSearch = f.key; $event.target.select()"
+                       @blur="onSearchBlur()" @input="onSearchInput(f, $event.target.value)" @keydown="onSearchKey(f, $event)">
+                <ul v-if="wizard.openSearch === f.key" class="combo-list">
+                  <li v-for="r in searchRows(f)" :key="r.id" :class="{ on: r.id === wizardValue(f) }"
+                      @mousedown.prevent="pickSearch(f, r.id)"><span class="wz-id">{{ r.id }}</span>
+                    <span v-if="r.description" class="dim"> {{ r.description }}</span></li>
+                  <li v-if="!searchRows(f).length" class="dim">No match; Enter uses what you typed (a path, URL or name)</li>
+                </ul>
+              </div>
+              <span v-if="fieldProblem(f)" class="wz-problem">{{ fieldProblem(f) }}</span>
+            </div>
+            </template>
+            <button v-if="wizardFields.advanced.length" type="button" class="wz-fold" @click="wizard.advancedOpen = !wizard.advancedOpen"
+                    :aria-expanded="wizard.advancedOpen">
+              {{ wizard.advancedOpen ? '▾' : '▸' }} Advanced
+              <span class="dim">{{ wizardFields.advanced.map((f) => f.key + ': ' + wizardValueLabel(f, wizardValue(f))).join(' · ') }}</span>
+            </button>
+          </div>
+
+          <div v-else class="wizard-step wizard-review" data-step="review">
+            <dl class="wz-summary">
+              <template v-for="r in wizardSummary" :key="r.key"><dt>{{ r.label }}</dt><dd :data-field="r.key">{{ r.value }}</dd></template>
+            </dl>
+            <div class="wz-cmd-head"><span>Same as</span><span class="spacer"></span>
+              <button type="button" class="action-cyan" @click="copyCommand()" :disabled="!wizardCommand">
+                <jk-icon :name="wizard.copied ? 'check' : 'copy'"></jk-icon>{{ wizard.copied ? 'Copied' : 'Copy' }}</button></div>
+            <pre class="wz-cmd" data-command>{{ wizardCommand || 'Answer every required field first.' }}</pre>
+          </div>
+
+          <p v-if="wizard.error" class="error">{{ wizard.error }}</p>
+          <div class="form-actions wizard-actions">
+            <button type="button" class="ghost" @click="cancelWizard()">Cancel</button>
+            <span class="spacer"></span>
+            <button v-if="wizard.step > 0" type="button" class="ghost" @click="wizardGo(wizard.step - 1)">Back</button>
+            <button v-if="wizard.step < wizardSteps.length - 1" type="button" class="primary"
+                    @click="wizardGo(wizard.step + 1)">Next</button>
+            <button v-else type="button" class="primary" @click="createProject()"
+                    :disabled="wizard.busy || wizardSettled.problems.length > 0">
+              <jk-icon name="plus"></jk-icon>{{ wizard.busy ? 'Creating…' : 'Create project' }}</button>
+          </div>
+        </section>
+
+        <aside class="wizard-preview" aria-live="polite">
+          <div class="wz-pv-head"><span class="lbl">Preview</span>
+            <span v-if="wizard.previewBusy" class="dim small">updating…</span>
+            <span v-else-if="wizard.preview" class="dim small">{{ wizard.preview.files.length }} files</span></div>
+          <p v-if="wizard.previewError" class="wz-problem">{{ wizard.previewError }}</p>
+          <p v-else-if="!wizard.preview && !wizard.previewBusy" class="dim small">The tree appears once every required field is answered.</p>
+          <template v-if="wizard.preview">
+            <div class="wz-path dim small">{{ wizard.preview.path }}</div>
+            <ul class="wz-tree">
+              <li v-for="(r, i) in wizardTree" :key="i" :class="{ dir: r.dir }" :style="{ paddingLeft: (r.depth * 14) + 'px' }">
+                <jk-icon :name="r.dir ? 'folder' : 'file'"></jk-icon>{{ r.name }}</li>
+            </ul>
+            <div class="wz-pv-head"><span class="lbl">jk.toml</span></div>
+            <pre class="wz-manifest">{{ wizard.preview.manifest }}</pre>
+          </template>
+        </aside>
+      </div>
+    </main>
+
+    <main v-if="view === 'status'">
+      <div class="feed-head">
+        <h2>System administration</h2>
+      </div>
+      <p v-if="!status" class="empty">No status yet; the engine has not answered.</p>
+      <template v-if="status">
+        <!-- Host vitals, live over SSE: the console's Engine card shows the same two. -->
+        <p v-for="n in hostNotes" :key="n.id" class="host-note" :data-host-note="n.id">{{ n.detail }}<template v-if="n.fix"> · <code>{{ n.fix }}</code></template></p>
+        <div class="panels">
+          <div class="panel">
+            <div class="panel-head"><span class="lbl">host cpu</span><span class="spacer"></span>
+              <span class="mono dim" :data-tip="cpuSysTip() || undefined">{{ sysMeterPct(cpuPercent()) }}<template v-if="loadAverageText() != null"> · {{ loadAverageText() }} load</template></span></div>
+            <span class="meter" :class="sysMeterLevel(cpuPercent())" role="meter" :aria-valuenow="cpuPercent() ?? undefined" aria-valuemin="0" aria-valuemax="100" aria-label="Host CPU">
+              <span class="meter-fill used" :style="{ width: (cpuPercent() ?? 0) + '%' }"></span></span>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><span class="lbl">host ram</span><span class="spacer"></span>
+              <span class="mono dim" :data-tip="ramSysTip() || undefined">{{ sysMeterPct(ramPercent()) }}<template v-if="ramUsedBytes() != null"> · {{ gib(ramUsedBytes()) }} used</template></span></div>
+            <span class="meter" :class="sysMeterLevel(ramPercent())" role="meter" :aria-valuenow="ramPercent() ?? undefined" aria-valuemin="0" aria-valuemax="100" aria-label="Host RAM">
+              <span class="meter-fill used" :style="{ width: (ramPercent() ?? 0) + '%' }"></span></span>
+          </div>
+        </div>
+
+        <div class="tiles">
+          <div class="tile"><span class="lbl">version</span><span class="kpi">{{ status.version }}</span></div>
+          <div class="tile"><span class="lbl">pid</span><span class="kpi">{{ status.pid }}</span></div>
+          <div class="tile"><span class="lbl">uptime</span><span class="kpi">{{ uptime() }}</span></div>
+          <div class="tile"><span class="lbl" data-tip="Open CLI, dashboard and MCP connections">connections</span><span class="kpi">{{ status.activeRequests }}</span></div>
+          <div class="tile"><span class="lbl" data-tip="Build, test and lock jobs running now">builds running</span><span class="kpi" :class="{ ok: status.activeBuildPlans > 0 }">{{ status.activeBuildPlans }}</span></div>
+          <div v-if="status.mcpMaxSessions > 0" class="tile" data-tip="Open MCP sessions, of [mcp] max-sessions"><span class="lbl">mcp sessions</span><span class="kpi">{{ status.mcpLoadedConnections }}<span class="kpi-sm"> / {{ status.mcpMaxSessions }} · {{ status.mcpActiveConnections }} active</span></span></div>
+        </div>
+
+        <div class="panels">
+          <div class="panel">
+            <div class="panel-head"><span class="lbl">heap</span><span class="spacer"></span>
+              <span class="mono dim">{{ mib(status.heapUsedBytes) }} used / {{ mib(status.heapCommittedBytes) }} committed / {{ mib(status.heapMaxBytes) }} max</span></div>
+            <span class="meter tall">
+              <span class="meter-fill committed" :style="{ width: heapCommittedPercent() + '%' }"></span>
+              <span class="meter-fill used" :style="{ width: heapUsedPercent() + '%' }"></span>
+            </span>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><span class="lbl">process rss</span><span class="spacer"></span>
+              <span class="mono dim">{{ mib(status.rssBytes) }}</span></div>
+            <div class="dim small">Compiles and tests run in separately-sized worker JVMs</div>
+          </div>
+        </div>
+
+        <div class="panels" v-if="workerBudgetLine()">
+          <div class="panel wide worker-budget">
+            <div class="panel-head">
+              <span class="lbl">workers</span>
+              <span class="spacer"></span>
+              <span class="mono">{{ workerBudgetLine() }}</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Backpressure since the engine started, live over SSE; shown once something held work back. -->
+        <div class="panels" v-if="backpressureLine() || idleDroppedLine()">
+          <div class="panel wide backpressure">
+            <div v-if="backpressureLine()" class="panel-head">
+              <span class="lbl" data-tip="What held work back since the engine started">backpressure</span>
+              <span class="spacer"></span>
+              <span class="mono">{{ backpressureLine() }}</span>
+            </div>
+            <div v-if="idleDroppedLine()" class="panel-head">
+              <span class="lbl" data-tip="Connections closed for sending nothing within the idle bound">dropped</span>
+              <span class="spacer"></span>
+              <span class="mono">{{ idleDroppedLine() }}</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Running build stats (docs/metrics.md): KPI tiles here; the tasks table is last. -->
+        <template v-if="metrics && metrics.length">
+          <div class="tiles">
+            <div class="tile"><span class="lbl">builds recorded</span><span class="kpi">{{ metricsTotals().runs }}</span></div>
+            <div class="tile"><span class="lbl">success rate</span><span class="kpi" :class="{ ok: metricsTotals().bad === 0 }">{{ successRate() }}</span></div>
+            <div v-for="r in metricsGlobal()" :key="r.kind" class="tile">
+              <span class="lbl">avg {{ r.kind }}</span><span class="kpi">{{ duration(r.okAvgMillis) }}</span>
+            </div>
+            <div class="tile"><span class="lbl">time building</span><span class="kpi">{{ duration(metricsTotals().totalMillis) }}</span></div>
+          </div>
+        </template>
+        <p v-else class="dim small">No build metrics yet.</p>
+
+        <!-- Action cache + artifact store share a row. -->
+        <div class="panels">
+          <div class="panel">
+            <div class="panel-head"><span class="lbl" data-tip="Action outputs used to speed up future builds">action cache</span><span class="spacer"></span>
+              <span v-if="cache" class="mono dim">{{ gib(actionCacheBytes()) }} of {{ actionMaxBytes() != null ? gib(actionMaxBytes()) : '—' }} ·
+                <span class="when-tip" :data-tip="fmtDateTime(cache.lastPrunedMillis) || undefined">pruned {{ prunedAgo() }}</span></span></div>
+            <template v-if="cache">
+              <span class="meter" data-tip="vs [cache] max-cache-size-gb">
+                <span class="meter-fill used" :style="{ width: actionCacheUtilizationPercent() + '%' }"></span>
+              </span>
+              <dl>
+                <dt>cache CAS</dt><dd>{{ count(cache.cacheCasCount != null ? cache.cacheCasCount : 0) }} · {{ gib(cache.cacheCasBytes != null ? cache.cacheCasBytes : 0) }}</dd>
+                <dt>action index</dt><dd>{{ count(cache.actionsCount) }} · {{ gib(cache.actionsBytes) }}</dd>
+                <dt>incremental</dt><dd :data-tip="'Incremental compile state vs [cache] incremental-max-size-gb (' + mib(cache.incrementalMaxBytes, 1) + ')'">{{ count(cache.incrementalCount) }} · {{ mib(cache.incrementalBytes, 1) }} · {{ incrementalUsedPct() }}% used</dd>
+                <dt>format stamps</dt><dd :data-tip="'Count of empty stamp files vs cap (' + formatStampsMaxLabel() + ')'">{{ count(cache.formatStampsCount) }} · {{ formatStampsUsedPct() }}% used</dd>
+                <dt>derived</dt><dd data-tip="Small caches that expire on their own: hash memos, format indexes, extracted trees">{{ count(cache.derivedCount) }} · {{ mib(cache.derivedBytes, 1) }} apparent</dd>
+              </dl>
+              <dl v-if="cache.hitRates" class="hit-rates">
+                <template v-for="t in ['action', 'heavy', 'memo']" :key="t">
+                  <dt :data-tip="hitRateTip(t)">{{ t }} hit rate</dt>
+                  <dd>{{ hitRateLabel(cache.hitRates[t]) }}</dd>
+                </template>
+              </dl>
+            </template>
+            <div v-else class="dim small">Action cache loading…</div>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><span class="lbl" data-tip="Long-lived artifact repository data">artifact store</span><span class="spacer"></span>
+              <span v-if="cache" class="mono dim">{{ gib(artifactStorageBytes()) }}</span></div>
+            <template v-if="cache">
+              <dl>
+                <dt>JumpKick-owned (repos / workers)</dt><dd>{{ count(cache.workerJarsCount) }} · {{ gib(cache.workerJarsBytes) }}</dd>
+                <dt>Maven local (not budgeted)</dt><dd>{{ count(cache.mavenLocalCount || 0) }} · {{ gib(cache.mavenLocalBytes || 0) }}</dd>
+              </dl>
+            </template>
+            <div v-else class="dim small">Artifact store loading…</div>
+          </div>
+        </div>
+
+        <!-- Effective config.toml: key · default · override. Scrolls when long (like engine log). -->
+        <div class="panels">
+          <div class="panel wide">
+            <div class="panel-head">
+              <span class="lbl">configuration</span>
+              <span class="spacer"></span>
+              <span class="mono dim">{{ configPath || '~/.jk/config.toml' }}</span>
+            </div>
+            <div v-if="configParseError" class="mono small error">{{ configParseError }}</div>
+            <div v-if="configRows && configRows.length" class="config-scroll">
+              <table class="stats config-table">
+                <thead>
+                  <tr>
+                    <th class="left">Key</th>
+                    <th class="left">Default</th>
+                    <th class="left">Override</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="r in configRows" :key="r.key" :class="{ overridden: r.overridden }">
+                    <td class="mono left">{{ r.key }}</td>
+                    <td class="mono left dim">{{ r.default }}</td>
+                    <td class="mono left" :class="{ accent: r.overridden }">{{ r.overridden ? r.value : '' }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div v-else class="dim small">Configuration loading…</div>
+          </div>
+        </div>
+
+        <!-- Tasks table; engine log is always the final row. -->
+        <div v-if="metrics && metrics.length" class="panels">
+          <div class="panel wide">
+            <div class="panel-head"><span class="lbl">tasks (by total time)</span><span class="spacer"></span><span class="mono dim">run means</span></div>
+            <table class="stats">
+              <thead><tr><th>Task</th><th>Runs</th><th>Avg</th><th>Min</th><th>Max</th><th>Total</th><th>Failed</th></tr></thead>
+              <tbody>
+                <tr v-for="r in metricsSteps()" :key="r.task">
+                  <td class="mono">{{ r.task }}</td>
+                  <td>{{ r.okCount }}</td>
+                  <td>{{ duration(r.okAvgMillis) }}</td>
+                  <td>{{ duration(r.okMinMillis) }}</td>
+                  <td>{{ duration(r.okMaxMillis) }}</td>
+                  <td>{{ duration(r.okTotalMillis) }}</td>
+                  <td :class="{ err: r.failCount > 0 }">{{ r.failCount > 0 ? r.failCount : '' }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="panels">
+          <div class="panel wide">
+            <div class="panel-head"><span class="lbl">engine log</span><span class="spacer"></span><span class="mono dim">state/engine/&lt;key&gt;.log</span></div>
+            <pre class="console log-tail">{{ engineLog || '(log empty)' }}</pre>
+          </div>
+        </div>
+      </template>
+    </main>
+
+    <!-- Global status bar: shown on every view. Left = builds running and the running total saved
+         (every project, and the open one); right = connection. The
+         cache, store and heap are on Admin; CPU and RAM on the console's Engine card and Admin. -->
+    <footer class="statusbar">
+      <div class="sb-left">
+        <span class="sb-item"><jk-icon name="activity"></jk-icon>Builds Running&nbsp;<b>{{ buildsRunning() }}</b></span>
+        <span v-if="savingsTotalAll" class="sb-item" :data-tip="tokensSaved(savingsTotalAll).tip"><jk-icon name="bolt"></jk-icon>Saved&nbsp;<b>{{ tokensSaved(savingsTotalAll).tokens }} tokens · {{ tokensSaved(savingsTotalAll).usd }}</b>&nbsp;<a :href="tokensSaved(savingsTotalAll).method" target="_blank" rel="noopener">est.</a></span>
+        <span v-if="savingsTotalProject" class="sb-item" :data-tip="tokensSaved(savingsTotalProject).tip">This project&nbsp;<b>{{ tokensSaved(savingsTotalProject).tokens }} · {{ tokensSaved(savingsTotalProject).usd }}</b>&nbsp;<a :href="tokensSaved(savingsTotalProject).method" target="_blank" rel="noopener">est.</a></span>
+      </div>
+      <span class="spacer"></span>
+      <div class="conn" :class="connection" :data-tip="connectionLabel()">
+        <span class="live-dot"></span>
+        <span class="live-label">{{ connection === 'live' ? 'Live' : connection === 'connecting' ? 'Connecting' : connection === 'unauthorized' ? 'Unauthorized' : 'Offline' }}</span>
+      </div>
+    </footer>
+
+    <!-- Directory picker: a path field of the new-project wizard. -->
+    <div v-if="browser" class="modal-bg browser-modal-bg" @click.self="closeBrowser()">
+      <div class="modal">
+        <div class="modal-head">
+          <span class="lbl">choose a parent directory</span>
+          <span class="spacer"></span>
+          <button class="rebuild" @click="closeBrowser()">Close</button>
+        </div>
+        <div class="modal-path">{{ browser.dir }}</div>
+        <div class="modal-list modal-scroll">
+          <div v-if="browser.parent" class="fs-entry up" @click="browseTo(browser.parent)"><span class="fs-arrow"><jk-icon name="arrow-up"></jk-icon></span> ..</div>
+          <div v-for="d in browser.dirs" :key="d" class="fs-entry" @click="browseTo(joinPath(browser.dir, d))">
+            <span class="fs-arrow"><jk-icon name="folder"></jk-icon></span> {{ d }}
+          </div>
+          <div v-if="browser.dirs.length === 0" class="fs-entry none">No subfolders</div>
+          <div v-if="browser.truncated" class="fs-entry none">… list truncated</div>
+        </div>
+        <div class="modal-foot">
+          <span class="dim small">The new project goes in this folder</span>
+          <span class="spacer"></span>
+          <button class="use-folder" @click="chooseBrowsed()">Use this folder</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- An edited file, read-only over the page: a path of the console's `edited N files` line (fileviewer.js). -->
+    <file-viewer v-if="fileView" :key="fileView.projectId + '|' + (fileView.dir || '') + '|' + fileView.path"
+                 :project-id="fileView.projectId" :dir="fileView.dir" :path="fileView.path" :mark="fileView.mark"
+                 @close="closeFileView()"></file-viewer>
+
+    <!-- One decision over the page: a bell entry, a Needs-you row or a notification's link (decisions.js). -->
+    <decision-dialog v-if="decisionId && !authModal" :id="decisionId" :key="decisionId" :event="decisionEvent" :now="now"
+                     :guarded="decisionAuto === decisionId" @close="closeDecision()"></decision-dialog>
+
+    <!-- What's new: the last update's highlights, from the bell's "JumpKick was updated" (whatsnew.js). -->
+    <div v-if="whatsNew && !authModal" class="modal-bg" @click.self="closeWhatsNew()">
+      <div class="modal whats-new" role="dialog" aria-modal="true" aria-labelledby="whats-new-title">
+        <div class="modal-head">
+          <img class="about-logo" src="jk-logo.svg" alt="" width="40" height="40">
+          <div>
+            <div id="whats-new-title" class="about-title">What's new in JumpKick</div>
+            <div class="about-sub">{{ whatsNew.headline || whatsNew.version || '' }}</div>
+          </div>
+          <span class="spacer"></span>
+          <button class="icon-btn" @click="closeWhatsNew()" aria-label="Close" data-tip="Close"><jk-icon name="x"></jk-icon></button>
+        </div>
+        <div class="modal-scroll whats-new-body">
+          <div v-if="whatsNew.loading" class="dim">Loading…</div>
+          <div v-else-if="whatsNew.error" class="dim">The engine did not answer. Try again in a moment.</div>
+          <div v-else-if="!whatsNew.entries || !whatsNew.entries.length" class="dim">No highlights came with this release.</div>
+          <section v-for="entry in (whatsNew.entries || [])" :key="entry.version" class="whats-new-entry">
+            <h3 class="whats-new-version">{{ entry.version }}</h3>
+            <ul>
+              <li v-for="(b, i) in entry.bullets" :key="i" v-html="whatsNewHtml(b)"></li>
+            </ul>
+          </section>
+        </div>
+        <div class="modal-foot">
+          <a v-if="whatsNew.releaseUrl" class="small" :href="whatsNew.releaseUrl" target="_blank" rel="noopener">Every change in {{ whatsNew.version }} on GitHub</a>
+          <span class="spacer"></span>
+          <button type="button" class="action-cyan" @click="closeWhatsNew()">Got it</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Help / About (header ? button) -->
+    <div v-if="help" class="modal-bg" @click.self="help = false">
+      <div class="modal about">
+        <div class="modal-head">
+          <img class="about-logo" src="jk-logo.svg" alt="" width="40" height="40">
+          <div>
+            <div class="about-title">JumpKick Build Engine</div>
+            <div class="about-sub">{{ versionPill() }}</div>
+          </div>
+          <span class="spacer"></span>
+          <button class="icon-btn" @click="help = false" aria-label="Close" data-tip="Close"><jk-icon name="x"></jk-icon></button>
+        </div>
+        <dl class="about-dl modal-scroll">
+          <dt>Engine URL</dt><dd class="mono">{{ status ? status.httpUrl : '—' }}</dd>
+          <dt>PID</dt><dd class="mono">{{ status ? status.pid : '—' }}</dd>
+          <dt>Cores</dt><dd class="mono">{{ status ? status.cores : '—' }}</dd>
+          <dt>Load</dt><dd class="mono">{{ loadPercent() }}</dd>
+          <dt>Load avg (1m)</dt><dd class="mono">{{ loadAverageText() != null ? loadAverageText() : '—' }}</dd>
+          <dt>System RAM</dt><dd class="mono">{{ status ? gib(status.totalMemoryBytes) : '—' }}</dd>
+          <dt>Available RAM</dt><dd class="mono">{{ status ? gib(status.availableMemoryBytes) : '—' }}</dd>
+          <dt>Dashboard docs</dt><dd class="mono">docs/contributors/webclient.md</dd>
+        </dl>
+        <!-- Offered once the browser says the dashboard may install; gone once it is (pwa.js). -->
+        <div v-if="installable" class="about-install">
+          <span class="dim small">Run the dashboard in its own window, with notifications under the JumpKick name.</span>
+          <button type="button" class="action-cyan" @click="installApp()"><jk-icon name="download"></jk-icon>Install JumpKick</button>
+        </div>
+        <div class="modal-foot">
+          <span class="dim small">Sessions, episodes and builds stream over SSE. Run <code>jk build</code> in any workspace, or let an agent call JumpKick, to see it on the console.</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Another engine answers on this address than the one this tab showed: fail closed, name both. -->
+    <div v-if="otherEngine" class="modal-bg auth-modal-bg" role="presentation">
+      <div class="modal about auth-modal" role="alertdialog" aria-modal="true" aria-labelledby="other-title" aria-describedby="other-desc">
+        <div class="modal-head">
+          <jk-icon name="alert" class="auth-icon"></jk-icon>
+          <div>
+            <h2 id="other-title" class="about-title auth-denied">Another engine answers here</h2>
+          </div>
+        </div>
+        <div id="other-desc" class="auth-body modal-scroll">
+          <p>This tab showed <b>{{ otherEngine.was }}</b>. This address now answers <b>{{ otherEngine.now }}</b>.</p>
+          <p>Run <code>jk web</code> on the machine you meant, and open the URL it prints.</p>
+          <button type="button" class="action-cyan" @click="showThisEngine()">Show {{ otherEngine.now }}</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Blocking auth gate: missing/invalid token — not dismissible (docs/contributors/webclient.md). -->
+    <div v-if="authModal" class="modal-bg auth-modal-bg" role="presentation">
+      <div class="modal about auth-modal" role="alertdialog" aria-modal="true" aria-labelledby="auth-title" aria-describedby="auth-desc">
+        <div class="modal-head">
+          <jk-icon name="alert" class="auth-icon"></jk-icon>
+          <div>
+            <h2 id="auth-title" class="about-title auth-denied">Access Denied</h2>
+          </div>
+        </div>
+        <div id="auth-desc" class="auth-body modal-scroll">
+          <p>Run <code>jk web</code> from your command-line and follow the instructions.</p>
+          <div class="auth-console" role="group" aria-label="Command to run">
+            <pre class="auth-console-line"><span class="auth-console-prompt" aria-hidden="true">&gt; </span><code class="auth-console-cmd">jk web</code></pre>
+            <button type="button" class="icon-btn auth-copy"
+                    @click="copyJkWeb()"
+                    :aria-label="authCopied ? 'Copied' : 'Copy jk web'"
+                    :data-tip="authCopied ? 'Copied' : 'Copy jk web'">
+              <jk-icon :name="authCopied ? 'check' : 'copy'"></jk-icon>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

@@ -1,0 +1,81 @@
+// SPDX-License-Identifier: Apache-2.0
+package cc.jumpkick.pack;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import cc.jumpkick.runtime.TaskDecl;
+import java.util.List;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.Test;
+
+class PluginsTest {
+
+    private static TaskDecl step(
+            List<String> inputs,
+            List<String> outputs,
+            List<String> sources,
+            List<String> classes,
+            List<String> testClasspath,
+            @Nullable String transforms) {
+        return new TaskDecl(
+                "s",
+                List.of(),
+                inputs,
+                outputs,
+                classes,
+                List.of(),
+                sources,
+                List.of(),
+                testClasspath,
+                List.of(),
+                transforms,
+                null,
+                false,
+                null);
+    }
+
+    @Test
+    void aSourceGeneratorIsRun() {
+        TaskDecl gen = step(
+                List.of("config", "project:src/main/antlr4", "sibling:src", "step:other", "compile-classpath"),
+                List.of("generated/antlr"),
+                List.of("generated/antlr"),
+                List.of(),
+                List.of(),
+                null);
+        assertThat(Plugins.unsupported(gen)).isNull();
+    }
+
+    @Test
+    void whatTheBridgeDoesNotRunIsNamed() {
+        assertThat(Plugins.unsupported(step(
+                        List.of("classes", "config"),
+                        List.of("classes"),
+                        List.of(),
+                        List.of("classes"),
+                        List.of(),
+                        null)))
+                .contains("contributes classes");
+        assertThat(Plugins.unsupported(
+                        step(List.of("runtime-entries"), List.of("out"), List.of("out"), List.of(), List.of(), null)))
+                .contains("reads runtime-entries");
+        assertThat(Plugins.unsupported(
+                        step(List.of("config"), List.of("cp"), List.of(), List.of(), List.of("cp"), null)))
+                .contains("contributes to the tests");
+        // A contribution must be one of the step's outputs: the compile reads it as an action output.
+        assertThat(Plugins.unsupported(step(List.of("config"), List.of("a"), List.of("b"), List.of(), List.of(), null)))
+                .contains("none of its outputs");
+    }
+
+    @Test
+    void anOutputIsNamedForItsPath() {
+        assertThat(Plugins.outputName("generated/antlr")).isEqualTo("generated-antlr");
+        assertThat(Plugins.outputName("gen")).isEqualTo("gen");
+    }
+
+    @Test
+    void theCarriedPluginsAreTheSourceGeneratorsAndBoot() {
+        assertThat(Plugins.CARRIED).contains("antlr", "protobuf", "openapi", "spring-boot");
+        assertThat(Plugins.CARRIED).doesNotContain("quarkus", "android", "intellij", "lint");
+    }
+}

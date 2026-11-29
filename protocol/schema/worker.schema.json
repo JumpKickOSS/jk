@@ -1,0 +1,717 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://jumpkick.build/protocol/worker.schema.json",
+  "title": "Worker contract",
+  "description": "jkd ↔ worker over the worker's stdio. jkd launches any argv a pack's descriptor names, with a byte memory budget, says worker/hello, then sends worker/execute requests (several at once up to the worker's concurrency). Each execution streams worker/event notifications carrying its exec token and ends with its response. $/cancel cancels one execution. A warm worker serves many executions; it reports its memory with worker/report.",
+  "$defs": {
+    "WorkerLaunch": {
+      "description": "How to start a worker of one pool. In argv and env values jkd substitutes ${toolchain} (the home of the action's toolchain), ${pack} (the pack's install directory), ${memoryBytes} and ${memoryMiB} (the budget, for runtimes that must be told at exec time, such as a JVM's heap flag). jkd also sets JK_MEMORY_BUDGET_BYTES in the environment.",
+      "type": "object",
+      "properties": {
+        "pool": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*$"
+        },
+        "process": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*$",
+          "description": "A worker process several pools share: their executions run in one process, out of its one set of slots. Pools naming it must launch it alike; one that does not gets a process of its own."
+        },
+        "servedBy": {
+          "enum": ["host"],
+          "description": "The pack's host process serves this pool itself: worker/hello and worker/execute go to it over its own connection, and argv and env are not used. jkd still leases the pool's memory per slot."
+        },
+        "argv": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1
+        },
+        "env": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "toolchain": {
+          "$ref": "common.schema.json#/$defs/ToolchainKind",
+          "description": "The toolchain kind ${toolchain} refers to; workers of the pool are keyed by the toolchain identity too."
+        },
+        "toolchainRequest": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The level the worker process itself needs of its toolchain kind. Set, the worker runs on an install satisfying it (as a pack host does), whatever toolchain the action names; unset, on the action's toolchain."
+        },
+        "memory": {
+          "$ref": "#/$defs/MemorySpec"
+        },
+        "concurrency": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The most executions one worker may run at once. jkd offers a new worker at most this many, fewer when the run slots, the pool's memory budget or the host's free memory allow fewer, and sizes it for what it offers (MemorySpec.perSlotBytes)."
+        },
+        "reuse": {
+          "type": "string",
+          "enum": [
+            "warm",
+            "single"
+          ],
+          "description": "warm: kept between executions and reused. single: one execution, then exit."
+        },
+        "idleMs": {
+          "$ref": "common.schema.json#/$defs/Millis",
+          "description": "A warm worker idle this long is shut down."
+        }
+      },
+      "required": [
+        "pool",
+        "argv",
+        "memory",
+        "concurrency",
+        "reuse"
+      ],
+      "additionalProperties": false
+    },
+    "MemorySpec": {
+      "type": "object",
+      "properties": {
+        "defaultBytes": {
+          "$ref": "common.schema.json#/$defs/Bytes"
+        },
+        "minBytes": {
+          "$ref": "common.schema.json#/$defs/Bytes"
+        },
+        "maxBytes": {
+          "$ref": "common.schema.json#/$defs/Bytes"
+        },
+        "perSlotBytes": {
+          "$ref": "common.schema.json#/$defs/Bytes",
+          "description": "What each execution a worker runs at once past the first adds to its budget: a worker offered n slots is sized at defaultBytes + (n-1) * perSlotBytes (then held to maxBytes). Unset, a worker's budget does not grow with its slots."
+        }
+      },
+      "required": [
+        "defaultBytes"
+      ],
+      "additionalProperties": false
+    },
+    "HelloParams": {
+      "description": "worker/hello (jkd → worker, request, first on the pipe).",
+      "type": "object",
+      "properties": {
+        "contract": {
+          "type": "string",
+          "pattern": "^pack/[1-9][0-9]*$",
+          "description": "The contract version jkd speaks (pack/1)."
+        },
+        "jkdVersion": {
+          "type": "string",
+          "minLength": 1
+        },
+        "pool": {
+          "type": "string"
+        },
+        "memoryBudgetBytes": {
+          "$ref": "common.schema.json#/$defs/Bytes"
+        },
+        "concurrency": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "offline": {
+          "type": "boolean",
+          "description": "The job's network policy. A worker never infers it from its own environment."
+        },
+        "fetch": {
+          "type": "boolean",
+          "description": "jkd answers fetch/get on this connection (as pack/describe's fetch): the worker asks jkd for what it reads from the network."
+        }
+      },
+      "required": [
+        "jkdVersion",
+        "pool",
+        "memoryBudgetBytes",
+        "concurrency",
+        "offline"
+      ],
+      "additionalProperties": false
+    },
+    "HelloResult": {
+      "type": "object",
+      "properties": {
+        "contract": {
+          "type": "string",
+          "pattern": "^pack/[1-9][0-9]*$",
+          "description": "The contract version the worker speaks; omitted, pack/1. jkd refuses another major."
+        },
+        "pid": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "runtime": {
+          "type": "string",
+          "description": "What the worker runs on, for logs (temurin-25.0.4, go1.27.3, node-24.1)."
+        },
+        "concurrency": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "What it will actually run at once (at most what was offered)."
+        }
+      },
+      "required": [
+        "pid",
+        "concurrency"
+      ],
+      "additionalProperties": false
+    },
+    "ExecuteParams": {
+      "description": "worker/execute (jkd → worker, request): run one action. Inputs and outputs are materialised paths; spec is the pack's own payload from the action's plan, unread by jkd.",
+      "type": "object",
+      "properties": {
+        "exec": {
+          "type": "string",
+          "minLength": 1,
+          "description": "jkd's token for this execution; every worker/event of it carries it."
+        },
+        "action": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "$ref": "common.schema.json#/$defs/StepKind"
+        },
+        "member": {
+          "$ref": "common.schema.json#/$defs/Member"
+        },
+        "spec": {
+          "type": "object"
+        },
+        "inputs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MaterialInput"
+          }
+        },
+        "outputs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MaterialOutput"
+          }
+        },
+        "cwd": {
+          "type": "string"
+        },
+        "stateDir": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The action's persistent directory, when it asked for state (Action.state)."
+        },
+        "env": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "The action's environment inputs that are set, with their keyed values."
+        },
+        "unset": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "The action's environment inputs keyed as unset: processes the execution starts must not see them."
+        },
+        "jobEnv": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "The job's whole environment, for an action that asked for it (Action.jobEnv): the base of the processes the execution starts, below env and without unset."
+        },
+        "activate": {
+          "$ref": "#/$defs/EnvActivation",
+          "description": "What the action's toolchains (toolchain, then tools) contribute to a process the worker starts for it; env and unset win over it."
+        },
+        "offline": {
+          "type": "boolean"
+        },
+        "settled": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The outermost test containers that passed under this action's key in an earlier run that was red: a test action may leave them out and name them in leftOut."
+        }
+      },
+      "required": [
+        "exec",
+        "action",
+        "kind",
+        "member",
+        "offline"
+      ],
+      "additionalProperties": false
+    },
+    "EnvActivation": {
+      "description": "An environment change: directories put in front of PATH (absolute, first wins), variables set, variables removed.",
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "set": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "unset": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "MaterialInput": {
+      "type": "object",
+      "properties": {
+        "role": {
+          "type": "string",
+          "minLength": 1
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "digest": {
+          "$ref": "common.schema.json#/$defs/Digest"
+        },
+        "name": {
+          "type": "string",
+          "description": "The input's name in the plan, when it had one."
+        }
+      },
+      "required": [
+        "role",
+        "path"
+      ],
+      "additionalProperties": false
+    },
+    "MaterialOutput": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "file",
+            "dir"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "path",
+        "kind"
+      ],
+      "additionalProperties": false
+    },
+    "ExecuteResult": {
+      "type": "object",
+      "properties": {
+        "exec": {
+          "type": "string",
+          "minLength": 1
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "succeeded",
+            "failed",
+            "cancelled"
+          ]
+        },
+        "exitCode": {
+          "type": "integer"
+        },
+        "durationMs": {
+          "$ref": "common.schema.json#/$defs/Millis",
+          "description": "Deprecated: read by nothing (jkd times the step itself; memory comes in worker/report; errors are the diagnostics). Leaves the contract at pack/2.",
+          "deprecated": true
+        },
+        "peakRssBytes": {
+          "$ref": "common.schema.json#/$defs/Bytes",
+          "description": "Deprecated: read by nothing (jkd times the step itself; memory comes in worker/report; errors are the diagnostics). Leaves the contract at pack/2.",
+          "deprecated": true
+        },
+        "outputs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ProducedOutput"
+          }
+        },
+        "errors": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Deprecated: read by nothing (jkd times the step itself; memory comes in worker/report; errors are the diagnostics). Leaves the contract at pack/2.",
+          "deprecated": true
+        },
+        "retire": {
+          "type": "boolean",
+          "description": "The worker will exit after this; do not send it more."
+        },
+        "uncacheable": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Why this execution's result must not be stored: it was found to read what the action's key does not hold (jkd then stores nothing; the result still counts)."
+        },
+        "leftOut": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The settled test containers the execution did not run; jkd replays what they reported under this key before."
+        }
+      },
+      "required": [
+        "exec",
+        "status"
+      ],
+      "additionalProperties": false
+    },
+    "ProducedOutput": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "digest": {
+          "$ref": "common.schema.json#/$defs/Digest",
+          "description": "When the worker already hashed it; jkd hashes what it is not told."
+        },
+        "sizeBytes": {
+          "$ref": "common.schema.json#/$defs/Bytes"
+        },
+        "absent": {
+          "type": "boolean",
+          "description": "An optional output the action did not produce."
+        },
+        "interfaceDigest": {
+          "$ref": "common.schema.json#/$defs/Digest",
+          "description": "The output's interface digest, for an output whose interface the plan declared reported."
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "additionalProperties": false
+    },
+    "WorkerEvent": {
+      "description": "worker/event (worker → jkd, notification).",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/EvProgress"
+        },
+        {
+          "$ref": "#/$defs/EvLabel"
+        },
+        {
+          "$ref": "#/$defs/EvOutput"
+        },
+        {
+          "$ref": "#/$defs/EvDiagnostic"
+        },
+        {
+          "$ref": "#/$defs/EvTestCase"
+        },
+        {
+          "$ref": "#/$defs/EvTestContainer"
+        }
+      ]
+    },
+    "EvBase": {
+      "type": "object",
+      "properties": {
+        "exec": {
+          "type": "string",
+          "minLength": 1
+        },
+        "type": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "exec",
+        "type"
+      ]
+    },
+    "EvProgress": {
+      "$ref": "#/$defs/EvBase",
+      "properties": {
+        "type": {
+          "const": "progress"
+        },
+        "done": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "total": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "done"
+      ],
+      "unevaluatedProperties": false
+    },
+    "EvLabel": {
+      "$ref": "#/$defs/EvBase",
+      "properties": {
+        "type": {
+          "const": "label"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "unevaluatedProperties": false
+    },
+    "EvOutput": {
+      "$ref": "#/$defs/EvBase",
+      "properties": {
+        "type": {
+          "const": "output"
+        },
+        "stream": {
+          "type": "string",
+          "enum": [
+            "stdout",
+            "stderr"
+          ]
+        },
+        "line": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "line"
+      ],
+      "unevaluatedProperties": false
+    },
+    "EvDiagnostic": {
+      "$ref": "#/$defs/EvBase",
+      "properties": {
+        "type": {
+          "const": "diagnostic"
+        },
+        "diagnostic": {
+          "$ref": "common.schema.json#/$defs/Diagnostic"
+        }
+      },
+      "required": [
+        "diagnostic"
+      ],
+      "unevaluatedProperties": false
+    },
+    "EvTestCase": {
+      "$ref": "#/$defs/EvBase",
+      "properties": {
+        "type": {
+          "const": "test-case"
+        },
+        "result": {
+          "$ref": "common.schema.json#/$defs/TestResult"
+        }
+      },
+      "required": [
+        "result"
+      ],
+      "unevaluatedProperties": false
+    },
+    "EvTestContainer": {
+      "$ref": "#/$defs/EvBase",
+      "properties": {
+        "type": {
+          "const": "test-container"
+        },
+        "result": {
+          "$ref": "common.schema.json#/$defs/TestContainerResult"
+        }
+      },
+      "required": [
+        "result"
+      ],
+      "unevaluatedProperties": false
+    },
+    "Report": {
+      "description": "worker/report (worker → jkd, notification), about once a second while busy and after each major collection; also the result of worker/trim. RSS is required; heap figures are for garbage-collected runtimes.",
+      "type": "object",
+      "properties": {
+        "rssBytes": {
+          "$ref": "common.schema.json#/$defs/Bytes"
+        },
+        "heapUsedBytes": {
+          "$ref": "common.schema.json#/$defs/Bytes",
+          "description": "Live heap after the last collection."
+        },
+        "heapCommittedBytes": {
+          "$ref": "common.schema.json#/$defs/Bytes"
+        },
+        "heapLimitBytes": {
+          "$ref": "common.schema.json#/$defs/Bytes"
+        },
+        "gcFraction": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Share of wall time spent collecting, recently."
+        },
+        "inflight": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "retire": {
+          "type": "boolean",
+          "description": "Sent with nothing in flight: the worker keeps nothing a next execution would reuse, and jkd ends it while it stays idle."
+        }
+      },
+      "required": [
+        "rssBytes",
+        "inflight"
+      ],
+      "additionalProperties": false
+    },
+    "LeaseParams": {
+      "description": "worker/lease (worker → jkd, request): an execution whose processes need more memory than jkd leased for them (cost.childBytes) asks for bytes more, for a reason (a test JVM that ran out of its heap, to run again on a larger one). jkd leases them under the execution's lease, waiting for room as for any lease, and holds them until the execution ends; or refuses.",
+      "type": "object",
+      "properties": {
+        "exec": {
+          "type": "string"
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "why": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "exec",
+        "bytes"
+      ],
+      "additionalProperties": false
+    },
+    "LeaseResult": {
+      "type": "object",
+      "properties": {
+        "granted": {
+          "type": "boolean"
+        },
+        "refused": {
+          "type": "string",
+          "description": "Why not: over the budget, waited too long, the execution is gone."
+        }
+      },
+      "required": [
+        "granted"
+      ],
+      "additionalProperties": false
+    },
+    "TrimParams": {
+      "description": "worker/trim (jkd → worker, request): nothing is in flight; give memory back. Answered with a Report.",
+      "type": "object",
+      "additionalProperties": false
+    },
+    "ShutdownParams": {
+      "description": "worker/shutdown (jkd → worker, request): finish what is in flight, answer, exit.",
+      "type": "object",
+      "additionalProperties": false
+    },
+    "ShutdownResult": {
+      "type": "object",
+      "additionalProperties": false
+    },
+    "ReportLine": {
+      "description": "One line of a jk:jsonl report (Report.format jk:jsonl): a worker/event payload of type test-case, test-container or diagnostic, without its exec token. jkd reads such a report itself, live while an exec runs; a reader skips a line of a type it does not know.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/ReportDiagnostic"
+        },
+        {
+          "$ref": "#/$defs/ReportTestCase"
+        },
+        {
+          "$ref": "#/$defs/ReportTestContainer"
+        }
+      ]
+    },
+    "ReportDiagnostic": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "diagnostic"
+        },
+        "diagnostic": {
+          "$ref": "common.schema.json#/$defs/Diagnostic"
+        }
+      },
+      "required": [
+        "type",
+        "diagnostic"
+      ],
+      "additionalProperties": false
+    },
+    "ReportTestCase": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "test-case"
+        },
+        "result": {
+          "$ref": "common.schema.json#/$defs/TestResult"
+        }
+      },
+      "required": [
+        "type",
+        "result"
+      ],
+      "additionalProperties": false
+    },
+    "ReportTestContainer": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "test-container"
+        },
+        "result": {
+          "$ref": "common.schema.json#/$defs/TestContainerResult"
+        }
+      },
+      "required": [
+        "type",
+        "result"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

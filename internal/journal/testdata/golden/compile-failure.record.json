@@ -1,0 +1,148 @@
+{
+  "workspace": "/contract/ws",
+  "dir": "/contract/ws",
+  "buildNumber": 1,
+  "job": 11,
+  "origin": "c1",
+  "verb": "build",
+  "trigger": "cli",
+  "version": "9.9.9",
+  "commit": "abc1234",
+  "shape": "default",
+  "state": "finished",
+  "status": "failed",
+  "exitCode": 1,
+  "errors": 3,
+  "warnings": 1,
+  "begunAt": 1767225600000,
+  "startedAt": 1767225600100,
+  "finishedAt": 1767225600620,
+  "durationMs": 520,
+  "queuedMs": 100,
+  "etaMs": 3000,
+  "members": [
+    {
+      "member": "core",
+      "name": "core",
+      "packs": [
+        "java"
+      ],
+      "status": "failed",
+      "startMs": 6,
+      "durationMs": 415,
+      "steps": [
+        {
+          "step": "compile",
+          "kind": "java:compile",
+          "stage": "compile",
+          "status": "failed",
+          "startMs": 7,
+          "endMs": 420,
+          "durationMs": 413,
+          "predictedMs": 380,
+          "rung": "history"
+        },
+        {
+          "step": "test",
+          "kind": "java:test",
+          "stage": "test",
+          "status": "skipped",
+          "startMs": 421,
+          "endMs": 421
+        }
+      ]
+    },
+    {
+      "member": "app",
+      "name": "app",
+      "packs": [
+        "go"
+      ],
+      "status": "failed",
+      "startMs": 6,
+      "durationMs": 505,
+      "steps": [
+        {
+          "step": "build",
+          "kind": "go:build",
+          "stage": "compile",
+          "status": "failed",
+          "startMs": 8,
+          "endMs": 510,
+          "durationMs": 502
+        }
+      ]
+    }
+  ],
+  "diagnostics": [
+    {
+      "member": "core",
+      "step": "compile",
+      "diagnostic": {
+        "severity": "error",
+        "message": "cannot find symbol\n  symbol:   method missing()\n  location: class Foo",
+        "code": "compile",
+        "key": "compiler.err.cant.resolve.location",
+        "location": {
+          "file": "/contract/ws/core/src/main/java/core/Foo.java",
+          "line": 12,
+          "col": 5
+        },
+        "snippet": {
+          "start": 11,
+          "lines": [
+            "  void run() {",
+            "    missing();",
+            "    ^"
+          ]
+        },
+        "textId": 1
+      }
+    },
+    {
+      "member": "core",
+      "step": "compile",
+      "diagnostic": {
+        "severity": "error",
+        "message": "cannot find symbol\n  symbol:   method missing()\n  location: class Foo",
+        "code": "compile",
+        "location": {
+          "file": "/contract/ws/core/src/main/java/core/Bar.java",
+          "line": 3,
+          "col": 9
+        },
+        "sameAs": 1
+      }
+    },
+    {
+      "member": "core",
+      "step": "compile",
+      "diagnostic": {
+        "severity": "warning",
+        "message": "[deprecation] Thread.stop() has been deprecated",
+        "code": "compile",
+        "location": {
+          "file": "core/src/main/java/core/Util.java",
+          "line": 7
+        }
+      }
+    },
+    {
+      "member": "app",
+      "step": "build",
+      "diagnostic": {
+        "severity": "error",
+        "message": "undefined: Foo",
+        "code": "compile",
+        "location": {
+          "file": "app/main.go",
+          "line": 3,
+          "col": 2
+        }
+      }
+    }
+  ],
+  "events": 17,
+  "lastSeq": 17,
+  "outputLines": 1
+}

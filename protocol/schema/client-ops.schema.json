@@ -1,0 +1,611 @@
+{
+  "$defs": {
+    "AffectedMember": {
+      "additionalProperties": false,
+      "properties": {
+        "changed": {
+          "type": "boolean"
+        },
+        "member": {
+          "type": "string"
+        },
+        "via": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "member"
+      ],
+      "type": "object"
+    },
+    "AffectedParams": {
+      "additionalProperties": false,
+      "properties": {
+        "dir": {
+          "type": "string"
+        },
+        "files": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "since": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "dir"
+      ],
+      "type": "object"
+    },
+    "AffectedResult": {
+      "additionalProperties": false,
+      "properties": {
+        "everything": {
+          "type": "boolean"
+        },
+        "files": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "members": {
+          "items": {
+            "$ref": "#/$defs/AffectedMember"
+          },
+          "type": "array"
+        },
+        "note": {
+          "type": "string"
+        },
+        "root": {
+          "type": "string"
+        },
+        "tests": {
+          "items": {
+            "$ref": "#/$defs/AffectedTest"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "root"
+      ],
+      "type": "object"
+    },
+    "AffectedTest": {
+      "additionalProperties": false,
+      "properties": {
+        "container": {
+          "type": "string"
+        },
+        "file": {
+          "type": "string"
+        },
+        "hops": {
+          "type": "integer"
+        },
+        "member": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "container",
+        "hops"
+      ],
+      "type": "object"
+    },
+    "CleanParams": {
+      "additionalProperties": false,
+      "properties": {
+        "dir": {
+          "type": "string"
+        },
+        "dryRun": {
+          "type": "boolean"
+        },
+        "members": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "dir"
+      ],
+      "type": "object"
+    },
+    "CleanResult": {
+      "additionalProperties": false,
+      "properties": {
+        "bytes": {
+          "type": "integer"
+        },
+        "note": {
+          "type": "string"
+        },
+        "removed": {
+          "items": {
+            "$ref": "#/$defs/CleanedPath"
+          },
+          "type": "array"
+        },
+        "root": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "root",
+        "bytes"
+      ],
+      "type": "object"
+    },
+    "CleanedPath": {
+      "additionalProperties": false,
+      "properties": {
+        "bytes": {
+          "type": "integer"
+        },
+        "files": {
+          "type": "integer"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "bytes",
+        "files"
+      ],
+      "type": "object"
+    },
+    "ExplainParams": {
+      "additionalProperties": false,
+      "properties": {
+        "all": {
+          "type": "boolean"
+        },
+        "build": {
+          "type": "integer"
+        },
+        "dir": {
+          "type": "string"
+        },
+        "member": {
+          "type": "string"
+        },
+        "step": {
+          "type": "string"
+        },
+        "outputs": {
+          "type": "boolean",
+          "description": "Every step with its stage and its record's outputs by digest."
+        }
+      },
+      "required": [
+        "dir"
+      ],
+      "type": "object"
+    },
+    "ExplainResult": {
+      "additionalProperties": false,
+      "properties": {
+        "build": {
+          "type": "integer"
+        },
+        "counts": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "type": "object"
+        },
+        "note": {
+          "type": "string"
+        },
+        "steps": {
+          "items": {
+            "$ref": "#/$defs/ExplainedRun"
+          },
+          "type": "array"
+        },
+        "verb": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "build"
+      ],
+      "type": "object"
+    },
+    "ExplainedRun": {
+      "additionalProperties": false,
+      "properties": {
+        "changes": {
+          "items": {
+            "$ref": "#/$defs/KeyChange"
+          },
+          "type": "array"
+        },
+        "durationMs": {
+          "type": "integer"
+        },
+        "key": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "member": {
+          "type": "string"
+        },
+        "more": {
+          "type": "integer"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "since": {
+          "type": "integer"
+        },
+        "status": {
+          "type": "string"
+        },
+        "step": {
+          "type": "string"
+        },
+        "stage": {
+          "type": "string"
+        },
+        "outputs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/StepOutput"
+          }
+        }
+      },
+      "required": [
+        "member",
+        "step",
+        "status",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "KeyChange": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "now": {
+          "type": "string"
+        },
+        "was": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "StepOutput": {
+      "type": "object",
+      "description": "One output of a step's record: a blob's digest and size, or a marker's value.",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "digest": {
+          "type": "string"
+        },
+        "size": {
+          "type": "integer"
+        },
+        "marker": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "additionalProperties": false
+    },
+    "StorageCleanParams": {
+      "additionalProperties": false,
+      "properties": {
+        "dryRun": {
+          "type": "boolean"
+        },
+        "olderThanDays": {
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "StorageCleanResult": {
+      "additionalProperties": false,
+      "properties": {
+        "after": {
+          "type": "integer"
+        },
+        "before": {
+          "type": "integer"
+        },
+        "freed": {
+          "type": "integer"
+        },
+        "notes": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "before",
+        "after",
+        "freed"
+      ],
+      "type": "object"
+    },
+    "StorageParams": {
+      "additionalProperties": false,
+      "properties": {
+        "parts": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "StoragePart": {
+      "additionalProperties": false,
+      "properties": {
+        "bytes": {
+          "type": "integer"
+        },
+        "cleanable": {
+          "type": "boolean"
+        },
+        "files": {
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "what": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "path",
+        "bytes",
+        "files"
+      ],
+      "type": "object"
+    },
+    "StorageResult": {
+      "additionalProperties": false,
+      "properties": {
+        "budgetBytes": {
+          "type": "integer"
+        },
+        "bytes": {
+          "type": "integer"
+        },
+        "home": {
+          "type": "string"
+        },
+        "lastPrunedAt": {
+          "type": "integer"
+        },
+        "parts": {
+          "items": {
+            "$ref": "#/$defs/StoragePart"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "home",
+        "parts",
+        "bytes"
+      ],
+      "type": "object"
+    },
+    "ToolchainEnv": {
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "set": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "toolchains": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "unset": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "ToolchainInstall": {
+      "additionalProperties": false,
+      "properties": {
+        "home": {
+          "type": "string"
+        },
+        "identity": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "managed": {
+          "type": "boolean"
+        },
+        "problem": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "toolchain": {
+          "type": "string"
+        },
+        "vendor": {
+          "type": "string"
+        },
+        "verified": {
+          "type": "boolean"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "toolchain",
+        "kind",
+        "identity",
+        "version",
+        "home",
+        "managed"
+      ],
+      "type": "object"
+    },
+    "ToolchainPinRow": {
+      "additionalProperties": false,
+      "properties": {
+        "exact": {
+          "type": "boolean"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "members": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "request": {
+          "type": "string"
+        },
+        "toolchain": {
+          "type": "string"
+        },
+        "vendor": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "toolchain"
+      ],
+      "type": "object"
+    },
+    "ToolchainsParams": {
+      "additionalProperties": false,
+      "properties": {
+        "activate": {
+          "type": "boolean"
+        },
+        "dir": {
+          "type": "string"
+        },
+        "discover": {
+          "type": "boolean"
+        },
+        "exact": {
+          "type": "boolean"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "members": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "offline": {
+          "type": "boolean"
+        },
+        "remove": {
+          "type": "boolean"
+        },
+        "request": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "ToolchainsResult": {
+      "additionalProperties": false,
+      "properties": {
+        "changed": {
+          "type": "boolean"
+        },
+        "env": {
+          "$ref": "#/$defs/ToolchainEnv"
+        },
+        "installs": {
+          "items": {
+            "$ref": "#/$defs/ToolchainInstall"
+          },
+          "type": "array"
+        },
+        "kinds": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "notes": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "pins": {
+          "items": {
+            "$ref": "#/$defs/ToolchainPinRow"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    }
+  },
+  "$id": "https://jumpkick.build/protocol/client-ops.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "workspace/clean, storage/*, toolchains/*, build/explain, build/affected: housekeeping around a build (client \u2192 jkd)"
+}

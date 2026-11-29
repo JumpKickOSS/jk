@@ -1,0 +1,7 @@
+{"contract":"client","scenario":"handshake","note":"hello first on a connection; lifted from WireContract.HELLO. Then a connect from a different jk version is refused with version-skew, and a probe from it is answered."}
+{"from":"client","msg":{"jsonrpc":"2.0","id":1,"method":"hello","params":{"version":"9.9.9","purpose":"connect","client":{"name":"jk","pid":31337},"capabilities":{"envAsk":true}}},"vary":["/params/client/pid"]}
+{"from":"jkd","msg":{"jsonrpc":"2.0","id":1,"result":{"version":"9.9.9","pid":4242,"startedAt":1767225600000,"draining":false,"buildId":"0a1b2c3d","packs":["java"]}},"vary":["/result/pid","/result/startedAt","/result/buildId","/result/packs"]}
+{"from":"client","msg":{"jsonrpc":"2.0","id":2,"method":"hello","params":{"version":"9.9.8","purpose":"connect","client":{"name":"jk"}}}}
+{"from":"jkd","msg":{"jsonrpc":"2.0","id":2,"error":{"code":-32001,"message":"jk 9.9.8 cannot use jkd 9.9.9","data":{"daemonVersion":"9.9.9"}}},"vary":["/error/message"]}
+{"from":"client","msg":{"jsonrpc":"2.0","id":3,"method":"hello","params":{"version":"9.9.8","purpose":"probe"}}}
+{"from":"jkd","msg":{"jsonrpc":"2.0","id":3,"result":{"version":"9.9.9","pid":4242,"startedAt":1767225600000,"draining":false}},"vary":["/result/pid","/result/startedAt"]}

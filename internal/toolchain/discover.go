@@ -1,0 +1,492 @@
+package toolchain
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"jumpkick.build/jk/internal/fstamp"
+)
+
+// discoveryCache remembers what inspecting a home found, keyed by the home's real path and
+// invalidated when the home, its version file or its probe executable changes (its fstamp stat stamp).
+type discoveryCache struct {
+	mu      sync.Mutex
+	loaded  bool
+	entries map[string]cachedInspect
+}
+
+type cachedInspect struct {
+	Stamp    string   `json:"stamp"`
+	Miss     bool     `json:"miss,omitempty"` // not an install of the kind
+	Vendor   string   `json:"vendor,omitempty"`
+	Version  string   `json:"version,omitempty"`
+	Features []string `json:"features,omitempty"`
+}
+
+func (s *Service) cacheFor(kind string) *discoveryCache {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c := s.disc[kind]
+	if c == nil {
+		c = &discoveryCache{entries: map[string]cachedInspect{}}
+		s.disc[kind] = c
+	}
+	return c
+}
+
+func (s *Service) discoveryCachePath(kind string) string {
+	return filepath.Join(s.store.stateDir(), "discover-"+kind+".json")
+}
+
+// Discover finds installs of kind already on this machine outside the store: the homes the
+// descriptor's variables name, its directory patterns match and its executables on PATH imply.
+// Each candidate is inspected (markers, version file, else the probe command); results are cached
+// on disk until the home changes.
+func (s *Service) Discover(ctx context.Context, kind string) ([]Installed, error) {
+	d, err := s.descriptor(kind)
+	if err != nil {
+		return nil, err
+	}
+	type cand struct{ path, source string }
+	var cands []cand
+	for _, v := range d.Discover.Env {
+		if p := s.getenv(v); p != "" {
+			cands = append(cands, cand{p, "env:" + v})
+		}
+	}
+	for _, pat := range d.Discover.Dirs {
+		matches, _ := filepath.Glob(s.expand(pat))
+		sort.Strings(matches)
+		for _, m := range matches {
+			cands = append(cands, cand{m, "dir:" + pat})
+		}
+	}
+	for _, pp := range d.Discover.OnPath {
+		exe := s.lookPath(exeName(pp.Name+"{exe}", s.platform.OS))
+		if exe == "" {
+			continue
+		}
+		real, err := filepath.EvalSymlinks(exe)
+		if err != nil {
+			continue
+		}
+		up := pp.Up
+		if up == 0 {
+			up = 1
+		}
+		home := filepath.Dir(real)
+		for range up {
+			home = filepath.Dir(home)
+		}
+		cands = append(cands, cand{home, "path:" + pp.Name})
+	}
+
+	cache := s.cacheFor(kind)
+	s.loadDiscoveryCache(kind, cache)
+	seen := map[string]bool{}
+	storeRoot, _ := filepath.EvalSymlinks(s.store.root)
+	var out []Installed
+	dirty := false
+	for _, c := range cands {
+		if err := ctx.Err(); err != nil {
+			return out, err
+		}
+		tries := []string{c.path}
+		for _, sub := range d.Discover.HomeSubdirs {
+			tries = append(tries, filepath.Join(c.path, filepath.FromSlash(sub)))
+		}
+		for _, home := range tries {
+			real, err := filepath.EvalSymlinks(home)
+			if err != nil {
+				continue
+			}
+			if seen[real] {
+				break
+			}
+			if storeRoot != "" && within(storeRoot, real) {
+				seen[real] = true
+				break // the store's own installs are listed by Managed
+			}
+			inst, changed, ok := s.inspectCached(ctx, d, real, cache)
+			dirty = dirty || changed
+			if !ok {
+				continue
+			}
+			seen[real] = true
+			inst.Home = home
+			inst.Root = home
+			inst.Source = c.source
+			out = append(out, inst)
+			break
+		}
+	}
+	if dirty {
+		s.saveDiscoveryCache(kind, cache)
+	}
+	return out, nil
+}
+
+// Available is every install of kind: the store's, then the discovered ones.
+func (s *Service) Available(ctx context.Context, kind string, discover bool) ([]Installed, error) {
+	out := s.Managed(kind)
+	if !discover {
+		return out, nil
+	}
+	found, err := s.Discover(ctx, kind)
+	return append(out, found...), err
+}
+
+// Inspect identifies the install at home, or says it is not one.
+func (s *Service) Inspect(ctx context.Context, kind, home string) (Installed, error) {
+	d, err := s.descriptor(kind)
+	if err != nil {
+		return Installed{}, err
+	}
+	real, err := filepath.EvalSymlinks(home)
+	if err != nil {
+		return Installed{}, err
+	}
+	cache := s.cacheFor(kind)
+	s.loadDiscoveryCache(kind, cache)
+	inst, changed, ok := s.inspectCached(ctx, d, real, cache)
+	if changed {
+		s.saveDiscoveryCache(kind, cache)
+	}
+	if !ok {
+		return Installed{}, fmt.Errorf("toolchain: %s is not a %s install", home, kind)
+	}
+	inst.Home, inst.Root, inst.Source = home, home, "explicit"
+	return inst, nil
+}
+
+func within(root, p string) bool {
+	rel, err := filepath.Rel(root, p)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
+}
+
+// expand resolves "~" and environment references in a pattern.
+func (s *Service) expand(p string) string {
+	if p == "~" || strings.HasPrefix(p, "~/") {
+		p = s.homeDir + p[1:]
+	}
+	return filepath.FromSlash(os.Expand(p, s.getenv))
+}
+
+// lookPath finds name on the PATH the service's environment holds. It only ever returns an
+// absolute path.
+func (s *Service) lookPath(name string) string {
+	for _, dir := range filepath.SplitList(s.getenv("PATH")) {
+		if dir == "" || !filepath.IsAbs(dir) {
+			continue // a relative PATH entry is the current directory's say, not the machine's
+		}
+		p := filepath.Join(dir, name)
+		if fi, err := os.Stat(p); err == nil && fi.Mode().IsRegular() && (runtime.GOOS == "windows" || fi.Mode()&0o111 != 0) {
+			return p
+		}
+	}
+	return ""
+}
+
+// stamp fingerprints what an inspection read.
+func (s *Service) stamp(d Descriptor, home string) string {
+	var b strings.Builder
+	rules, _ := json.Marshal(d.Inspect) // a changed descriptor invalidates what it found
+	fmt.Fprintf(&b, "%x;", sha256.Sum256(rules))
+	add := func(p string) {
+		st, _, err := fstamp.Stat(p)
+		if err != nil {
+			b.WriteString("-;")
+			return
+		}
+		fmt.Fprintf(&b, "%x;", st.Append(nil))
+	}
+	add(home)
+	if f := d.Inspect.VersionFile; f != nil {
+		add(filepath.Join(home, filepath.FromSlash(f.Path)))
+	}
+	if p := d.Inspect.Probe; p != nil {
+		add(filepath.Join(home, filepath.FromSlash(exeName(p.Argv[0], s.platform.OS))))
+	}
+	for _, m := range d.Inspect.Markers {
+		add(filepath.Join(home, filepath.FromSlash(exeName(m, s.platform.OS))))
+	}
+	for _, f := range d.Inspect.Features {
+		add(filepath.Join(home, filepath.FromSlash(exeName(f.Marker, s.platform.OS))))
+	}
+	return b.String()
+}
+
+func (s *Service) inspectCached(ctx context.Context, d Descriptor, home string, c *discoveryCache) (Installed, bool, bool) {
+	st := s.stamp(d, home)
+	c.mu.Lock()
+	ent, hit := c.entries[home]
+	c.mu.Unlock()
+	changed := false
+	if !hit || ent.Stamp != st {
+		ent = cachedInspect{Stamp: st}
+		vendor, version, features, err := s.inspect(ctx, d, home)
+		if err != nil {
+			if ctx.Err() != nil {
+				return Installed{}, false, false // do not cache a cancelled probe
+			}
+			ent.Miss = true
+		} else {
+			ent.Vendor, ent.Version, ent.Features = vendor, version, features
+		}
+		c.mu.Lock()
+		c.entries[home] = ent
+		c.mu.Unlock()
+		changed = true
+	}
+	if ent.Miss {
+		return Installed{}, changed, false
+	}
+	v, err := ParseVersion(ent.Version)
+	if err != nil {
+		return Installed{}, changed, false
+	}
+	id := d.IdentityOf(ent.Vendor, v.String(), s.platform)
+	if ValidIdentity(id) != nil {
+		return Installed{}, changed, false
+	}
+	return Installed{Kind: d.Kind, Identity: id, Vendor: ent.Vendor, Version: v, Platform: s.platform,
+		Features: ent.Features}, changed, true
+}
+
+// inspect reads a home: markers, then the version file, then the probe.
+func (s *Service) inspect(ctx context.Context, d Descriptor, home string) (vendor, version string, features []string, err error) {
+	fi, err := os.Stat(home)
+	if err != nil || !fi.IsDir() {
+		return "", "", nil, errors.New("not a directory")
+	}
+	for _, m := range d.Inspect.Markers {
+		if _, err := os.Stat(filepath.Join(home, filepath.FromSlash(exeName(m, s.platform.OS)))); err != nil {
+			return "", "", nil, fmt.Errorf("no %s", m)
+		}
+	}
+	if f := d.Inspect.VersionFile; f != nil {
+		if b, err := readLimited(filepath.Join(home, filepath.FromSlash(f.Path)), 1<<20); err == nil {
+			vendor, version = findVersion(f.Version, f.Vendor, f.JSON, b)
+		}
+	}
+	if version == "" && d.Inspect.Probe != nil {
+		out, err := s.runProbe(ctx, d.Inspect.Probe, home)
+		if err != nil {
+			return "", "", nil, err
+		}
+		p := d.Inspect.Probe
+		vendor, version = findVersion(p.Version, p.Vendor, p.JSON, out)
+	}
+	if version == "" {
+		return "", "", nil, errors.New("no version")
+	}
+	if _, err := ParseVersion(version); err != nil {
+		return "", "", nil, err
+	}
+	for _, f := range d.Inspect.Features {
+		if _, err := os.Stat(filepath.Join(home, filepath.FromSlash(exeName(f.Marker, s.platform.OS)))); err == nil {
+			features = append(features, f.Name)
+		}
+	}
+	return d.vendorID(vendor), version, features, nil
+}
+
+func readLimited(p string, n int64) ([]byte, error) {
+	f, err := os.Open(p)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return io.ReadAll(io.LimitReader(f, n))
+}
+
+// runProbe runs the probe's executable, which must be a regular file below home, with only the
+// variables the descriptor names, a timeout, and its output capped.
+func (s *Service) runProbe(ctx context.Context, p *Probe, home string) ([]byte, error) {
+	exe := filepath.Join(home, filepath.FromSlash(exeName(p.Argv[0], s.platform.OS)))
+	fi, err := os.Stat(exe)
+	if err != nil || !fi.Mode().IsRegular() {
+		return nil, fmt.Errorf("probe %s is not a file", exe)
+	}
+	to := s.probeTO
+	if p.TimeoutMs > 0 {
+		to = time.Duration(p.TimeoutMs) * time.Millisecond
+	}
+	ctx, cancel := context.WithTimeout(ctx, to)
+	defer cancel()
+	args := make([]string, len(p.Argv)-1)
+	for i, a := range p.Argv[1:] {
+		args[i] = strings.ReplaceAll(a, "{home}", home)
+	}
+	cmd := exec.CommandContext(ctx, exe, args...)
+	cmd.Dir = home
+	cmd.Env = probeEnv(p.Env, home)
+	cmd.WaitDelay = time.Second
+	var stdout, stderr capped
+	stdout.max, stderr.max = 256<<10, 256<<10
+	switch p.Stream {
+	case "stdout":
+		cmd.Stdout = &stdout
+	case "stderr":
+		cmd.Stderr = &stderr
+	default:
+		cmd.Stdout = &stdout
+		cmd.Stderr = &stdout
+	}
+	if err := cmd.Run(); err != nil && ctx.Err() != nil {
+		return nil, fmt.Errorf("probe %s: %w", exe, ctx.Err())
+	}
+	// A non-zero exit still may have printed the version (some tools exit 1 on -version).
+	if p.Stream == "stderr" {
+		return stderr.Bytes(), nil
+	}
+	return stdout.Bytes(), nil
+}
+
+func probeEnv(extra map[string]string, home string) []string {
+	var env []string
+	if runtime.GOOS == "windows" {
+		for _, k := range []string{"SystemRoot", "TEMP", "TMP"} {
+			if v := os.Getenv(k); v != "" {
+				env = append(env, k+"="+v)
+			}
+		}
+	}
+	keys := make([]string, 0, len(extra))
+	for k := range extra {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		env = append(env, k+"="+strings.ReplaceAll(extra[k], "{home}", home))
+	}
+	return env
+}
+
+type capped struct {
+	bytes.Buffer
+	max int
+	mu  sync.Mutex
+}
+
+func (c *capped) Write(p []byte) (int, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if room := c.max - c.Len(); room > 0 {
+		if len(p) > room {
+			c.Buffer.Write(p[:room])
+		} else {
+			c.Buffer.Write(p)
+		}
+	}
+	return len(p), nil
+}
+
+func (c *capped) Bytes() []byte {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return bytes.Clone(c.Buffer.Bytes())
+}
+
+// findVersion extracts vendor and version from text: by the expressions, or by the JSON paths
+// when js is set.
+func findVersion(versionRE, vendorRE string, js *JSONPaths, b []byte) (vendor, version string) {
+	if js != nil {
+		// The document may follow a banner line; read the first JSON object in the text.
+		i := bytes.IndexByte(b, '{')
+		if i < 0 {
+			return "", ""
+		}
+		var doc any
+		if json.NewDecoder(bytes.NewReader(b[i:])).Decode(&doc) != nil {
+			return "", ""
+		}
+		return jsonPath(doc, js.Vendor), jsonPath(doc, js.Version)
+	}
+	return firstMatch(vendorRE, b), firstMatch(versionRE, b)
+}
+
+func firstMatch(expr string, b []byte) string {
+	if expr == "" {
+		return ""
+	}
+	re, err := regexp.Compile("(?m)" + expr)
+	if err != nil {
+		return ""
+	}
+	m := re.FindSubmatch(b)
+	switch {
+	case m == nil:
+		return ""
+	case len(m) > 1:
+		return strings.TrimSpace(string(m[1]))
+	default:
+		return strings.TrimSpace(string(m[0]))
+	}
+}
+
+func jsonPath(doc any, p string) string {
+	if p == "" {
+		return ""
+	}
+	cur := doc
+	for seg := range strings.SplitSeq(p, ".") {
+		m, ok := cur.(map[string]any)
+		if !ok {
+			return ""
+		}
+		cur = m[seg]
+	}
+	switch v := cur.(type) {
+	case string:
+		return v
+	case float64:
+		return fmt.Sprint(v)
+	}
+	return ""
+}
+
+func (s *Service) loadDiscoveryCache(kind string, c *discoveryCache) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.loaded {
+		return
+	}
+	c.loaded = true
+	b, err := os.ReadFile(s.discoveryCachePath(kind))
+	if err != nil {
+		return
+	}
+	var m map[string]cachedInspect
+	if json.Unmarshal(b, &m) == nil {
+		for k, v := range m {
+			if _, ok := c.entries[k]; !ok {
+				c.entries[k] = v
+			}
+		}
+	}
+}
+
+func (s *Service) saveDiscoveryCache(kind string, c *discoveryCache) {
+	c.mu.Lock()
+	snapshot := make(map[string]cachedInspect, len(c.entries))
+	for k, v := range c.entries {
+		snapshot[k] = v
+	}
+	c.mu.Unlock()
+	s.writeJSON(s.discoveryCachePath(kind), snapshot)
+}

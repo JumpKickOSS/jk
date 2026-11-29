@@ -1,0 +1,100 @@
+{
+  "workspace": "/contract/ws",
+  "dir": "/contract/ws",
+  "buildNumber": 1,
+  "job": 14,
+  "origin": "c2",
+  "verb": "build",
+  "trigger": "cli",
+  "version": "9.9.9",
+  "commit": "abc1234",
+  "shape": "default",
+  "state": "finished",
+  "status": "failed",
+  "exitCode": 1,
+  "begunAt": 1767225600000,
+  "startedAt": 1767225600100,
+  "finishedAt": 1767225600911,
+  "durationMs": 811,
+  "queuedMs": 100,
+  "heldMs": 300,
+  "request": {
+    "keepGoing": true
+  },
+  "members": [
+    {
+      "member": "a",
+      "name": "a",
+      "status": "failed",
+      "startMs": 2,
+      "durationMs": 299,
+      "steps": [
+        {
+          "step": "compile",
+          "kind": "java:compile",
+          "stage": "compile",
+          "status": "failed",
+          "startMs": 3,
+          "endMs": 300,
+          "durationMs": 297
+        },
+        {
+          "step": "jar",
+          "kind": "java:jar",
+          "stage": "package",
+          "status": "skipped",
+          "startMs": 301,
+          "endMs": 301
+        }
+      ]
+    },
+    {
+      "member": "b",
+      "name": "b",
+      "status": "skipped",
+      "steps": [
+        {
+          "step": "compile",
+          "kind": "java:compile",
+          "stage": "compile",
+          "status": "skipped",
+          "startMs": 302,
+          "endMs": 302
+        },
+        {
+          "step": "jar",
+          "kind": "java:jar",
+          "stage": "package",
+          "status": "skipped",
+          "startMs": 302,
+          "endMs": 302
+        }
+      ]
+    },
+    {
+      "member": "c",
+      "name": "c",
+      "status": "succeeded",
+      "startMs": 2,
+      "durationMs": 799,
+      "steps": [
+        {
+          "step": "build",
+          "kind": "go:build",
+          "stage": "compile",
+          "label": "3 packages",
+          "status": "succeeded",
+          "startMs": 3,
+          "endMs": 800,
+          "durationMs": 797,
+          "holdMs": 300
+        }
+      ]
+    }
+  ],
+  "notes": [
+    "kept going past a failure: 1 member skipped"
+  ],
+  "events": 18,
+  "lastSeq": 18
+}

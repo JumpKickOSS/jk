@@ -1,0 +1,624 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://jumpkick.build/protocol/pack-resolve.schema.json",
+  "title": "Pack contract: members and dependencies",
+  "description": "member/read gives the pack a member's manifest tables and native files and gets back the member's neutral facts. deps/resolve solves (own) or reads the native lock (lock-adapter) and returns resolved packages plus the pack's section of jk's lock, which jkd stores without reading. workspace/members lists the members a native workspace file names, for a workspace with no jk.toml.",
+  "$defs": {
+    "MemberReadParams": {
+      "description": "member/read (jkd → pack, request).",
+      "type": "object",
+      "properties": {
+        "member": {
+          "$ref": "common.schema.json#/$defs/Member"
+        },
+        "dir": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Absolute directory of the member."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The member's name as its jk.toml writes it (a core key, never among tables)."
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The member's version: its jk.toml's, else the workspace root's."
+        },
+        "description": {
+          "type": "string",
+          "description": "The member's description (not inherited)."
+        },
+        "tables": {
+          "type": "object",
+          "description": "The member's jk.toml subtrees for this pack, parsed by jkd, keyed by dotted name: the pack's own table and its subtrees under core tables (java, workspace.java, profiles.ci.java), and the neutral halves of what packs run (test, publish)."
+        },
+        "rootTables": {
+          "type": "object",
+          "description": "The same tables of the workspace root's jk.toml, when the member is not the root, so the pack can apply inheritance (a member's own key wins)."
+        },
+        "nativeFiles": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The native files present, relative to dir."
+        },
+        "workspace": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/WorkspaceMember"
+          },
+          "description": "Every member of the workspace, this one included, so the pack can turn a manifest's reference to a sibling into a member id (dependsOn)."
+        }
+      },
+      "required": [
+        "member",
+        "dir"
+      ],
+      "additionalProperties": false
+    },
+    "WorkspaceMember": {
+      "description": "One member of the workspace as jkd knows it.",
+      "type": "object",
+      "properties": {
+        "member": {
+          "$ref": "common.schema.json#/$defs/Member"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "dir": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Absolute directory."
+        },
+        "packs": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/PackName"
+          },
+          "description": "The packs with a part in the member, the one that plans it first."
+        }
+      },
+      "required": [
+        "member",
+        "dir"
+      ],
+      "additionalProperties": false
+    },
+    "WorkspaceMembersParams": {
+      "description": "workspace/members (jkd → pack, request): the members a native workspace file names, for a workspace with no jk.toml.",
+      "type": "object",
+      "properties": {
+        "dir": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Absolute directory holding the file."
+        },
+        "file": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The native workspace file's name in dir (a nativeFile of role workspace)."
+        }
+      },
+      "required": [
+        "dir",
+        "file"
+      ],
+      "additionalProperties": false
+    },
+    "WorkspaceMembersResult": {
+      "description": "workspace/members result.",
+      "type": "object",
+      "properties": {
+        "members": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Member directories relative to dir, '/'-separated, '.' for dir itself, in the file's order; a directory outside dir is left out (the native tool still reads it)."
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/Diagnostic"
+          },
+          "description": "What the pack found wrong with the file; an error makes the directory no workspace."
+        }
+      },
+      "additionalProperties": false
+    },
+    "ToolResolveParams": {
+      "description": "tool/resolve (client → jkd, and jkd → pack, request): a tool by what the user wrote (jkx <spec>, jk tool run <spec>), resolved to a program; jkd asks each pack that serves the method until one claims the spec.",
+      "type": "object",
+      "properties": {
+        "spec": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The tool as written: a package coordinate, a name, a URL."
+        },
+        "with": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Extra packages on the tool's path, as written."
+        },
+        "main": {
+          "type": "string",
+          "description": "Overrides the tool's entry point."
+        },
+        "dir": {
+          "type": "string",
+          "description": "The client's working directory."
+        },
+        "offline": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "spec"
+      ],
+      "additionalProperties": false
+    },
+    "ToolResolveResult": {
+      "description": "tool/resolve result: the program the spec names. A pack that does not know the spec answers with no argv and no error.",
+      "type": "object",
+      "properties": {
+        "pack": {
+          "$ref": "common.schema.json#/$defs/PackName",
+          "description": "The pack that resolved it (set by jkd)."
+        },
+        "name": {
+          "type": "string",
+          "description": "The tool's launcher name."
+        },
+        "identity": {
+          "type": "string",
+          "description": "The exact package resolved, in the pack's package id form."
+        },
+        "argv": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Starts the tool: absolute paths; the user's arguments go after it."
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/Diagnostic"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "MemberReadResult": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "dependsOn": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/Member"
+          },
+          "description": "Workspace members this member depends on."
+        },
+        "toolchains": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ToolchainRequest"
+          }
+        },
+        "packages": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PackageRequest"
+          },
+          "description": "Deprecated (read by nothing: deps/resolve answers what a member uses; leaves the contract at pack/2).",
+          "deprecated": true
+        },
+        "section": {
+          "type": "object",
+          "description": "The pack's section of ProjectInfo for this member, matching its projectSchema."
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/Diagnostic"
+          }
+        },
+        "reads": {
+          "$ref": "pack-describe.schema.json#/$defs/PlanReads",
+          "description": "What the answer read beyond its request (files, directory trees), for jkd's plan cache; or why it must not be reused."
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "additionalProperties": false
+    },
+    "ToolchainRequest": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "common.schema.json#/$defs/ToolchainKind"
+        },
+        "request": {
+          "type": "string"
+        },
+        "level": {
+          "type": "string",
+          "description": "The language level the member targets."
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "additionalProperties": false
+    },
+    "PackageRequest": {
+      "type": "object",
+      "properties": {
+        "package": {
+          "$ref": "common.schema.json#/$defs/PackageRef"
+        },
+        "selector": {
+          "type": "string",
+          "description": "The version selector as written."
+        },
+        "roles": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Where it is used, in the pack's vocabulary (compile, runtime, test, dev)."
+        }
+      },
+      "required": [
+        "package"
+      ],
+      "additionalProperties": false
+    },
+    "ResolveParams": {
+      "description": "deps/resolve (jkd → pack, request). May stream pack/event with token.",
+      "type": "object",
+      "properties": {
+        "token": {
+          "type": "string"
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "frozen",
+            "lock",
+            "update"
+          ],
+          "description": "frozen: the lock is the truth; a member it does not cover, or whose manifest it no longer satisfies, is an error diagnostic (exit 6), never a new resolution. lock: keep what the lock holds where it still satisfies the manifests, resolve the rest, answer the new section (no lock: a fresh resolution). update: resolve again, moving update (or everything) to the newest admitted versions."
+        },
+        "members": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/Member"
+          }
+        },
+        "update": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/PackageRef"
+          }
+        },
+        "lock": {
+          "type": "object",
+          "description": "The pack's current section of jk's lock, as it last returned it."
+        },
+        "offline": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "mode",
+        "offline"
+      ],
+      "additionalProperties": false
+    },
+    "ResolveResult": {
+      "type": "object",
+      "properties": {
+        "packages": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ResolvedPackage"
+          }
+        },
+        "lock": {
+          "type": "object",
+          "description": "The pack's new section of jk's lock (absent for a lock adapter, whose lock is native)."
+        },
+        "changes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LockChange"
+          }
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/Diagnostic"
+          }
+        },
+        "reads": {
+          "$ref": "pack-describe.schema.json#/$defs/PlanReads",
+          "description": "What the answer read beyond its request (files, directory trees), for jkd's plan cache; or why it must not be reused."
+        }
+      },
+      "additionalProperties": false
+    },
+    "ResolvedPackage": {
+      "type": "object",
+      "properties": {
+        "package": {
+          "$ref": "common.schema.json#/$defs/PackageRef"
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source": {
+          "type": "string",
+          "description": "The repository it comes from."
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PackageFile"
+          }
+        },
+        "deps": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/PackageRef"
+          }
+        },
+        "members": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/Member"
+          },
+          "description": "The members that use it."
+        }
+      },
+      "required": [
+        "package",
+        "version"
+      ],
+      "additionalProperties": false
+    },
+    "PackageFile": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "url": {
+          "type": "string"
+        },
+        "digest": {
+          "description": "What the file must hash to: <algorithm>:<lower-case hex> with sha256, sha384, sha512 or sha1, or a Subresource Integrity string (sha512-<base64>, as npm's integrity).",
+          "type": "string",
+          "pattern": "^([a-z0-9]+:[0-9a-f]{16,}|(sha1|sha256|sha384|sha512)-[A-Za-z0-9+/]{16,}={0,2})$"
+        },
+        "sizeBytes": {
+          "$ref": "common.schema.json#/$defs/Bytes"
+        },
+        "realm": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The credentials realm a download from url needs (a repository id). jkd looks the credential up in its store by realm, else by the url's origin, sends it only to an origin it was stored for, and never puts it in a key, a log or the journal."
+        },
+        "mirrors": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Other http(s) URLs serving the same bytes, asked first in order (a public registry's mirror): the digest vouches for what they answer, the realm's login is not sent to them, and url is asked when none answers."
+        }
+      },
+      "required": [
+        "name",
+        "digest"
+      ],
+      "additionalProperties": false,
+      "description": "One file of a resolved package. jkd fetches it, by digest first (a file its CAS holds is never fetched again), else from url: a repository's https URL, or a file: URL of a copy already on this machine. realm names the credentials a download needs (a repository id); a pack never handles a secret."
+    },
+    "LockChange": {
+      "type": "object",
+      "properties": {
+        "package": {
+          "$ref": "common.schema.json#/$defs/PackageRef"
+        },
+        "change": {
+          "type": "string",
+          "enum": [
+            "added",
+            "removed",
+            "upgraded",
+            "downgraded"
+          ]
+        },
+        "from": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "package",
+        "change"
+      ],
+      "additionalProperties": false
+    },
+    "FetchParams": {
+      "description": "fetch/get (pack → jkd, request): a document the resolution reads, fetched by jkd under its credentials (by realm), proxies and the job's offline setting; the pack never handles a secret.",
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string",
+          "minLength": 1
+        },
+        "realm": {
+          "type": "string",
+          "description": "The credentials a fetch needs, as PackageFile.realm (a repository id)."
+        },
+        "token": {
+          "type": "string",
+          "description": "The request the fetch serves (a host request's token, a worker execution's id): jkd refuses the fetch when that request is offline."
+        },
+        "method": {
+          "enum": ["GET", "POST"],
+          "description": "GET (the default), or POST for a registry's query API that takes a body (an advisory database's batch query)."
+        },
+        "bodyPath": {
+          "type": "string",
+          "description": "POST: a file the sender owns holding the request body; jkd reads it and leaves it."
+        },
+        "contentType": {
+          "type": "string",
+          "description": "POST: the body's media type."
+        }
+      },
+      "required": [
+        "url"
+      ],
+      "additionalProperties": false
+    },
+    "FetchResult": {
+      "description": "Where jkd put the body: a file under the pack's cache directory, the pack's from then on. notFound: the registry has no such document (HTTP 404, 410).",
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "sizeBytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "notFound": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "PutParams": {
+      "description": "fetch/put (pack or worker \u2192 jkd, request): upload the file at path to url, under jkd's credentials (by realm, as fetch/get), proxies and the job's offline setting (a publish); the sender never handles a secret.",
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string",
+          "minLength": 1
+        },
+        "realm": {
+          "type": "string",
+          "description": "The credentials the upload needs, as PackageFile.realm (a repository id)."
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The file whose bytes are the body."
+        },
+        "contentType": {
+          "type": "string"
+        },
+        "method": {
+          "enum": [
+            "PUT",
+            "POST"
+          ],
+          "description": "PUT (the default) or POST, a registry API's call; a POST is sent once."
+        },
+        "auth": {
+          "enum": [
+            "bearer"
+          ],
+          "description": "Send the login as a bearer token: a token as stored, a username and password as the base64 of user:password."
+        }
+      },
+      "required": [
+        "url",
+        "path"
+      ],
+      "additionalProperties": false
+    },
+    "PutResult": {
+      "description": "The registry's HTTP status for the upload, for the sender to judge; 401 and 403, and a failure to reach the registry, are errors instead.",
+      "type": "object",
+      "properties": {
+        "status": {
+          "type": "integer"
+        },
+        "body": {
+          "type": "string",
+          "description": "A POST's answer, up to 64 KiB."
+        }
+      },
+      "required": [
+        "status"
+      ],
+      "additionalProperties": false
+    },
+    "CredsLookupParams": {
+      "description": "creds/lookup (jkd → pack, request; optional: the descriptor lists it): the login a request to url under realm needs, when jkd's own store holds none, from what the pack's ecosystem keeps logins in (its tool's settings, environment variables by its naming, an OS keychain record). The pack answers only for an origin it may send that login to.",
+      "type": "object",
+      "properties": {
+        "realm": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string",
+          "minLength": 1
+        },
+        "env": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "The job's environment when jkd knows the job (the caller's shell), for logins named by variables."
+        }
+      },
+      "required": [
+        "url"
+      ],
+      "additionalProperties": false
+    },
+    "CredsLookupResult": {
+      "description": "The login, or no scheme for none. jkd sends it only to url's origin, for that request, and keeps it in no key, log, event or file.",
+      "type": "object",
+      "properties": {
+        "scheme": {
+          "enum": ["", "basic", "bearer"]
+        },
+        "username": {
+          "type": "string"
+        },
+        "secret": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

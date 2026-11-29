@@ -1,0 +1,670 @@
+// SPDX-License-Identifier: Apache-2.0
+package cc.jumpkick.pack;
+
+import cc.jumpkick.compile.JavadocTool;
+import cc.jumpkick.host.Hashing;
+import cc.jumpkick.host.Os;
+import cc.jumpkick.host.ProcessEnv;
+import cc.jumpkick.host.ReleasePlatform;
+import cc.jumpkick.layout.BuildLayout;
+import cc.jumpkick.model.JavadocMode;
+import cc.jumpkick.model.JkBuild;
+import cc.jumpkick.model.Jlink;
+import cc.jumpkick.model.LibDir;
+import cc.jumpkick.model.PomMetadata;
+import cc.jumpkick.model.RepositorySpec;
+import cc.jumpkick.model.SourcesMode;
+import cc.jumpkick.repo.M2Dirs;
+import cc.jumpkick.runtime.InstallPlans;
+import cc.jumpkick.runtime.PackagingKeys;
+import cc.jumpkick.runtime.PlannerTails;
+import java.io.IOException;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * What a member ships beside its jar, planned as actions the {@code javac} worker runs with jk's
+ * own builders ({@link ShipOps}): the {@code -sources} and {@code -javadoc} jars of a library, the
+ * POM of a member outside a jk workspace, the distribution archives of the lib-dir layout and the
+ * jlink runtime image, the image itself, a native image when the manifest asks for one in every
+ * build, and the two verbs that send it away: {@code jk install} (into the Maven local repository)
+ * and {@code jk publish} (to a Maven repository through jkd, which holds the login, or as the
+ * Central Portal's bundle).
+ *
+ * <p>Each artifact is cached on its inputs and what the builder reads ({@code key}); an install
+ * or a publish writes outside the build and is never cached.
+ */
+final class Shipping {
+
+    static final String KIND_PACKAGE = "java:package";
+    static final String KIND_INSTALL = "java:install";
+    static final String KIND_PUBLISH = "java:publish";
+    /** Where Maven Central's Portal is; {@code JK_CENTRAL_PORTAL_URL} moves it (a test's fake Portal). */
+    static final URI CENTRAL_PORTAL = URI.create("https://central.sonatype.com/");
+
+    static final String PORTAL_ENV = "JK_CENTRAL_PORTAL_URL";
+
+    /** What a native image's builder process holds (jk's CLI: 2,925 MiB resident), leased by jkd. */
+    static final long NATIVE_CHILD_BYTES = 4L << 30;
+
+    /** What jdeps, jlink and the image's training start hold at most at once, leased by jkd. */
+    static final long JLINK_CHILD_BYTES = 1L << 30;
+
+    private Shipping() {}
+
+    /** What the verb asks of shipping: the docs pair, an install, a publish, the native image. */
+    record Ask(boolean docs, boolean install, boolean publish, boolean nativeImage) {
+        static Ask of(String verb) {
+            return switch (verb) {
+                case "install" -> new Ask(false, true, false, false);
+                case "publish" -> new Ask(true, false, true, false);
+                case "native" -> new Ask(false, false, false, true);
+                // jk javadoc: the docs pair of every library, as jk publish makes it, no tests.
+                case "docs" -> new Ask(true, false, false, false);
+                default -> new Ask(false, false, false, false);
+            };
+        }
+    }
+
+    /** Whether a member's shipping actions read its runtime classpath (the jlink and native images). */
+    static boolean readsRuntime(JkBuild b, String verb) {
+        return b.build().jlink() != null || (verb.equals("native") && b.nativeMode() != JkBuild.NativeMode.DISABLED);
+    }
+
+    /** The parts of one member's plan the shipping actions read. */
+    record Context(
+            Members.Member m,
+            Resolutions.Resolved r,
+            String toolchain,
+            Planner.Jdk jdk,
+            String code,
+            String compile,
+            String jar,
+            boolean jarHasPom,
+            List<Object> runtimeDeps,
+            String mainClass,
+            List<String> siblingCoordinates,
+            List<Object> testGates) {}
+
+    /**
+     * The shipping actions of {@code c.m()} for {@code verb}, after its jar (and fat jar, lib dir)
+     * are planned. {@code diags} takes what is refused (a publish with nowhere to go).
+     */
+    static List<Object> actions(Context c, String verb, Map<String, Object> request, List<Object> diags)
+            throws IOException {
+        Members.Member m = c.m();
+        JkBuild b = m.build();
+        Ask ask = Ask.of(verb);
+        String prefix = Planner.prefix(m);
+        BuildLayout layout = BuildLayout.of(m.dir(), b);
+        // Named as the planner names the jar (the member's version as written; jk's layout would
+        // qualify a development version).
+        String stem = m.name() + "-" + m.version();
+        String jlinkArchive = stem + "-" + ReleasePlatform.current() + (Os.isWindows() ? ".zip" : ".tar.gz");
+        List<Object> out = new ArrayList<>();
+
+        // The POM: jk's sidecar beside the jar (planned by the jar in a jk workspace), else rendered
+        // here from the member's model and its lock: pins, the runtime closure as managed versions,
+        // BOMs as imports (PublishablePom).
+        String pomAction = c.jar();
+        if (!c.jarHasPom()) {
+            pomAction = prefix + "java:pom";
+            String pom = pom(m, c.r(), c.siblingCoordinates());
+            out.add(J.obj(
+                    "id", pomAction,
+                    "member", m.id(),
+                    "kind", KIND_PACKAGE,
+                    "label", "pom",
+                    "stage", "package",
+                    "inputs", J.list(),
+                    "outputs", J.list(J.obj("name", "pom", "path", stem + ".pom", "kind", "file")),
+                    "key", key(c.code(), "op", "pom", "pom", Hashing.sha256Hex(pom)),
+                    "run", worker(J.obj("op", "write", "text", pom))));
+        }
+
+        // The library pair (PackagingKeys.libraryArtifacts): a module with main sources and no
+        // [application]; `sources = "always"` forces it. javadoc when the manifest opts in, or
+        // when the verb asks for docs (publish) and the manifest left it to the verb.
+        boolean library = PackagingKeys.libraryArtifacts(b, m.dir());
+        JavadocMode docMode = b.project().javadocMode();
+        // The sources jar of a library comes with every build, as jk's (PackagingKeys); `sources =
+        // "always"` forces it for an application too. On jk's tree its 62 jars on the shared javac
+        // worker cost the cold build 27 MiB at the median of three A/B runs (e2e/BENCH.md, "After
+        // wave A, integrated").
+        boolean sources = library || b.project().sourcesMode() == SourcesMode.ALWAYS;
+        boolean javadoc = library && (docMode.enabled() || (ask.docs() && docMode.whenAsked()));
+        if (ask.publish() && !library && b.project().sourcesMode() != SourcesMode.ALWAYS) sources = false;
+        String sourcesAction = null;
+        String javadocAction = null;
+        List<Path> roots = PlannerTails.sourceJarRoots(b, m.dir(), m.simpleLayout());
+        if (sources) {
+            sourcesAction = prefix + "java:sources";
+            List<Object> ins = new ArrayList<>();
+            List<String> rel = new ArrayList<>();
+            for (Path root : roots) {
+                String r = relative(m.dir(), root);
+                if (r == null) continue; // outside the member: jkd takes inputs under it only
+                rel.add(r);
+                ins.add(J.obj("role", "source", "glob", r.isEmpty() ? "**" : r + "/**"));
+            }
+            out.add(J.obj(
+                    "id",
+                    sourcesAction,
+                    "member",
+                    m.id(),
+                    "kind",
+                    KIND_PACKAGE,
+                    "label",
+                    "sources jar",
+                    "stage",
+                    "package",
+                    "inputs",
+                    ins,
+                    "outputs",
+                    J.list(J.obj("name", "jar", "path", stem + "-sources.jar", "kind", "file")),
+                    "key",
+                    key(c.code(), "op", "sources", "roots", String.join(",", rel)),
+                    "run",
+                    worker(J.obj("op", "sources", "roots", absolute(roots)))));
+        }
+        if (javadoc) {
+            javadocAction = prefix + "java:javadoc";
+            List<Object> ins = new ArrayList<>();
+            ins.add(J.obj("role", "source", "glob", Planner.Layout.of(m).mainSources()));
+            ins.add(J.obj("role", "classes", "action", c.compile(), "output", "classes"));
+            Planner.addPackages(ins, c.r().compileMain(), "classpath");
+            List<String> options =
+                    JavadocTool.options(docMode, m.release(), b.javac().args());
+            out.add(J.obj(
+                    "id",
+                    javadocAction,
+                    "member",
+                    m.id(),
+                    "kind",
+                    KIND_PACKAGE,
+                    "label",
+                    "javadoc",
+                    "stage",
+                    "package",
+                    "inputs",
+                    ins,
+                    "outputs",
+                    J.list(J.obj("name", "jar", "path", stem + "-javadoc.jar", "kind", "file")),
+                    "toolchain",
+                    c.jdk().toolchain(),
+                    "toolchainExact",
+                    true,
+                    "key",
+                    key(c.code(), "op", "javadoc", "options", String.join("\u0000", options)),
+                    "run",
+                    worker(J.obj(
+                            "op",
+                            "javadoc",
+                            "javaHome",
+                            c.jdk().home(),
+                            "roots",
+                            absolute(roots),
+                            "options",
+                            options,
+                            "strict",
+                            docMode == JavadocMode.STRICT))));
+        }
+
+        JkBuild.Application app = b.application();
+        // The lib-dir layout's archive (jk's PlannerArchive): the runnable jar and its lib/ under
+        // <artifact>-<version>/, a zip at jk's fixed time.
+        if (app != null && app.libDir() != null) {
+            out.add(J.obj(
+                    "id", prefix + "java:lib-dir-archive",
+                    "member", m.id(),
+                    "kind", KIND_PACKAGE,
+                    "label", "lib-dir archive",
+                    "stage", "package",
+                    "inputs",
+                            J.list(
+                                    J.obj("role", "jar", "action", prefix + "java:lib-dir", "output", "jar"),
+                                    J.obj("role", "lib", "action", prefix + "java:lib-dir", "output", "lib")),
+                    "outputs", J.list(J.obj("name", "archive", "path", stem + ".zip", "kind", "file")),
+                    "key",
+                            key(
+                                    c.code(),
+                                    "op",
+                                    "lib-dir-archive",
+                                    "dir",
+                                    app.libDir().dir()),
+                    "run",
+                            worker(J.obj(
+                                    "op",
+                                    "lib-dir-archive",
+                                    "top",
+                                    stem,
+                                    "jarName",
+                                    m.name() + ".jar",
+                                    "dir",
+                                    app.libDir().dir()))));
+        }
+
+        // The jlink runtime image (jk's JlinkImage: the linked JDK modules jdeps finds, the app
+        // and its libs, bin/start, an AOT cache trained by starting it) and its archive. It holds
+        // the JDK itself, so it is keyed on the exact install.
+        Jlink jlink = b.build().jlink();
+        if (jlink != null) {
+            String image = layout.jlinkImage().getFileName().toString();
+            List<Object> ins = new ArrayList<>();
+            ins.add(J.obj("role", "jar", "action", c.jar(), "output", "jar"));
+            ins.addAll(c.runtimeDeps());
+            out.add(J.obj(
+                    "id",
+                    prefix + "java:jlink",
+                    "member",
+                    m.id(),
+                    "kind",
+                    KIND_PACKAGE,
+                    "label",
+                    "jlink image",
+                    "stage",
+                    "package",
+                    "inputs",
+                    ins,
+                    "outputs",
+                    J.list(J.obj("name", "image", "path", image, "kind", "dir")),
+                    "toolchain",
+                    c.jdk().toolchain(),
+                    "toolchainExact",
+                    true,
+                    "key",
+                    key(c.code(), "op", "jlink", "main", c.mainClass(), "config", String.valueOf(jlink)),
+                    "jobEnv",
+                    true,
+                    // jdeps, jlink and the image's training start are processes of their own: jkd
+                    // leases them for the execution (worker/lease's ledger), apart from the worker.
+                    "cost",
+                    J.obj("childBytes", JLINK_CHILD_BYTES),
+                    "run",
+                    worker(J.obj(
+                            "op", "jlink",
+                            "javaHome", c.jdk().home(),
+                            "release", m.release(),
+                            "appName", layout.artifact(),
+                            "mainClass", c.mainClass(),
+                            "modules", jlink.modules(),
+                            "stripDebug", jlink.stripDebug(),
+                            "aotCache", jlink.aotCache().name(),
+                            "jvmArgs", jlink.jvmArgs(),
+                            "args", jlink.args(),
+                            "startTimeoutSeconds", jlink.startTimeoutSeconds(),
+                            "testStart", jlink.testStart(),
+                            "trainingEnv", new LinkedHashMap<String, Object>(jlink.trainingEnv())))));
+            out.add(J.obj(
+                    "id", prefix + "java:jlink-archive",
+                    "member", m.id(),
+                    "kind", KIND_PACKAGE,
+                    "label", "jlink archive",
+                    "stage", "package",
+                    "inputs", J.list(J.obj("role", "image", "action", prefix + "java:jlink", "output", "image")),
+                    "outputs", J.list(J.obj("name", "archive", "path", jlinkArchive, "kind", "file")),
+                    "key", key(c.code(), "op", "jlink-archive"),
+                    "run", worker(J.obj("op", "jlink-archive", "top", stem))));
+        }
+
+        // A native image only for `jk native`, for a member with a [java.native] table (or
+        // `[java.application] native-image`): it takes minutes and gigabytes, so no other verb plans
+        // one, even where jk's `enabled = "always"` put it in every build.
+        if (ask.nativeImage()
+                && b.nativeMode() != JkBuild.NativeMode.DISABLED
+                && !c.mainClass().isEmpty()) {
+            JkBuild.NativeConfig nc = b.nativeConfigOpt().orElse(null);
+            String exe = layout.nativeBinary().getFileName().toString();
+            List<Object> ins = new ArrayList<>();
+            ins.add(J.obj("role", "jar", "action", c.jar(), "output", "jar"));
+            ins.addAll(c.runtimeDeps());
+            // GraalVM's reachability metadata for the runtime packages, ahead of [native] args.
+            Reachability.Planned reach = Reachability.plan(
+                    c,
+                    nc == null ? List.of() : nc.args(),
+                    J.bool(request, "offline") || Resolutions.offlineByEnv(),
+                    diags);
+            List<String> args = reach.args();
+            String main = nc != null && nc.mainClass() != null ? nc.mainClass() : c.mainClass();
+            out.add(J.obj(
+                    "id",
+                    prefix + "java:native",
+                    "member",
+                    m.id(),
+                    "kind",
+                    KIND_PACKAGE,
+                    "label",
+                    "native image",
+                    "stage",
+                    "package",
+                    "inputs",
+                    ins,
+                    "outputs",
+                    J.list(J.obj("name", "binary", "path", exe, "kind", "file")),
+                    "toolchain",
+                    c.jdk().toolchain(),
+                    "toolchainExact",
+                    true,
+                    "key",
+                    key(
+                            c.code(),
+                            "op",
+                            "native",
+                            "main",
+                            main,
+                            "args",
+                            String.join("\u0000", args),
+                            "metadata",
+                            reach.digest()),
+                    "jobEnv",
+                    true,
+                    // native-image is a process of its own (2.9 GiB resident linking jk's CLI): jkd
+                    // leases it for the execution as cost.childBytes, apart from the worker.
+                    "cost",
+                    J.obj(
+                            "childBytes",
+                            NATIVE_CHILD_BYTES,
+                            "threads",
+                            Math.max(1, Runtime.getRuntime().availableProcessors() / 2)),
+                    "run",
+                    worker(J.obj("op", "native", "javaHome", c.jdk().home(), "mainClass", main, "args", args))));
+        }
+
+        if (!ask.install() && !ask.publish()) return out;
+        List<Object> ship = new ArrayList<>();
+        ship.add(J.obj("role", "jar", "action", c.jar(), "output", "jar"));
+        ship.add(J.obj("role", "pom", "action", pomAction, "output", "pom"));
+        if (sourcesAction != null) ship.add(J.obj("role", "sources", "action", sourcesAction, "output", "jar"));
+        if (javadocAction != null) ship.add(J.obj("role", "javadoc", "action", javadocAction, "output", "jar"));
+        ship.addAll(c.testGates());
+        PomMetadata meta = b.pomMetadata();
+        if (meta.skip()) {
+            diags.add(J.obj(
+                    "severity", "info",
+                    "code", "java:publish-skip",
+                    "message",
+                            m.name() + ": [publish] skip = true; not " + (ask.install() ? "installed" : "published")));
+            return out;
+        }
+        Map<String, Object> coord = J.obj("group", m.group(), "name", m.name(), "version", m.version());
+        if (ask.install()) {
+            Path m2 = M2Dirs.localRepository();
+            out.add(J.obj(
+                    "id",
+                    prefix + "java:install",
+                    "member",
+                    m.id(),
+                    "kind",
+                    KIND_INSTALL,
+                    "label",
+                    "install " + m.group() + ":" + m.name() + ":" + m.version(),
+                    "stage",
+                    "publish",
+                    "inputs",
+                    ship,
+                    "outputs",
+                    J.list(),
+                    "key",
+                    key(c.code(), "op", "install", "m2", m2.toString()),
+                    "cacheable",
+                    false,
+                    "run",
+                    worker(J.obj("op", "install", "coordinate", coord, "m2", m2.toString()))));
+        }
+        if (ask.publish()) {
+            Map<String, Object> pub = J.map(request, "publish");
+            Target t = target(m, meta, J.str(pub, "repository"), J.bool(pub, "dryRun"));
+            if (t.refusal() != null) {
+                diags.add(J.obj(
+                        "severity",
+                        "error",
+                        "code",
+                        "java:publish",
+                        "message",
+                        m.name() + ": " + t.refusal(),
+                        "location",
+                        J.obj("file", m.dir().resolve("jk.toml").toString())));
+                return out;
+            }
+            if (m.version().endsWith("-SNAPSHOT") && !J.bool(pub, "allowSnapshot")) {
+                diags.add(J.obj(
+                        "severity",
+                        "error",
+                        "code",
+                        "java:publish",
+                        "message",
+                        m.name() + ": " + m.version() + " is a snapshot; pass --allow-snapshot to publish it",
+                        "location",
+                        J.obj("file", m.dir().resolve("jk.toml").toString())));
+                return out;
+            }
+            // The SBOM and provenance beside the jar (ShipEvidence), as jk's Publisher.
+            Map<String, Object> provenance = ShipEvidence.plan(c, meta.sbom(), meta.provenance(), out, ship, stem);
+            List<Object> outs = new ArrayList<>();
+            if (t.central())
+                outs.add(J.obj("name", "bundle", "path", "publish/" + stem + "-bundle.zip", "kind", "file"));
+            out.add(J.obj(
+                    "id",
+                    prefix + "java:publish",
+                    "member",
+                    m.id(),
+                    "kind",
+                    KIND_PUBLISH,
+                    "label",
+                    "publish " + m.group() + ":" + m.name() + ":" + m.version()
+                            + (t.url() == null ? "" : " to " + (t.central() ? "central" : t.url())),
+                    "stage",
+                    "publish",
+                    "inputs",
+                    ship,
+                    "outputs",
+                    outs,
+                    "key",
+                    key(c.code(), "op", "publish"),
+                    "cacheable",
+                    false,
+                    // The signing key's passphrase is the caller's JK_GPG_PASSPHRASE, as under jk.
+                    "jobEnv",
+                    true,
+                    "run",
+                    worker(J.obj(
+                            "op",
+                            "publish",
+                            "coordinate",
+                            coord,
+                            "url",
+                            t.url() == null ? null : t.url().toString(),
+                            "realm",
+                            t.realm(),
+                            "central",
+                            t.central(),
+                            "dryRun",
+                            J.bool(pub, "dryRun"),
+                            "sign",
+                            meta.sign(),
+                            "keyFile",
+                            t.keyFile() == null ? null : t.keyFile().toString(),
+                            "hold",
+                            meta.hold(),
+                            "provenance",
+                            provenance))));
+        }
+        return out;
+    }
+
+    /**
+     * The runtime packages the lib directory ships: {@code deps} less what {@code [java.application]
+     * lib-exclude} names (an artifact, {@code group:artifact} or {@code group:*}, as jk's {@code
+     * LibDirLayout}); siblings' jars always ship.
+     */
+    static List<Object> libDirDeps(List<Object> deps, LibDir cfg) {
+        if (cfg.exclude().isEmpty()) return deps;
+        List<Object> out = new ArrayList<>();
+        for (Object o : deps) {
+            if (o instanceof Map<?, ?> d && d.get("package") instanceof String id && id.startsWith("maven:")) {
+                String[] ga = id.substring("maven:".length()).split(":");
+                if (ga.length >= 2 && cfg.excludes(ga[0], ga[1])) continue;
+            }
+            out.add(o);
+        }
+        return out;
+    }
+
+    /**
+     * The POM of a member outside a jk workspace: jk's install POM over the lock in hand, with the
+     * siblings it depends on as dependencies at their versions (jk's own model drops a sibling
+     * edge from the dependency list, since jk's workspaces resolve it from the root).
+     */
+    static String pom(Members.Member m, Resolutions.Resolved r, List<String> siblingCoordinates) {
+        Set<String> siblings = new LinkedHashSet<>();
+        for (String gav : siblingCoordinates) siblings.add(gav.substring(0, gav.lastIndexOf(':')));
+        String xml = new String(InstallPlans.renderedPomBytes(m.build(), r.lock(), siblings), StandardCharsets.UTF_8);
+        return withSiblings(xml, siblingCoordinates);
+    }
+
+    /** {@code xml} with a compile dependency on each {@code group:name:version} in {@code coords}. */
+    static String withSiblings(String xml, List<String> coords) {
+        if (coords.isEmpty()) return xml;
+        StringBuilder deps = new StringBuilder();
+        for (String gav : coords) {
+            String[] p = gav.split(":", 3);
+            deps.append("    <dependency>\n")
+                    .append("      <groupId>")
+                    .append(escape(p[0]))
+                    .append("</groupId>\n")
+                    .append("      <artifactId>")
+                    .append(escape(p[1]))
+                    .append("</artifactId>\n")
+                    .append("      <version>")
+                    .append(escape(p[2]))
+                    .append("</version>\n")
+                    .append("    </dependency>\n");
+        }
+        int at = xml.indexOf("  <dependencies>\n");
+        if (at >= 0) {
+            int insert = at + "  <dependencies>\n".length();
+            return xml.substring(0, insert) + deps + xml.substring(insert);
+        }
+        int end = xml.lastIndexOf("</project>");
+        return xml.substring(0, end) + "  <dependencies>\n" + deps + "  </dependencies>\n" + xml.substring(end);
+    }
+
+    private static String escape(String s) {
+        return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+    }
+
+    /** Where a publish goes, the login's realm, and the signing key; or why it cannot go. */
+    record Target(
+            @Nullable URI url,
+            @Nullable String realm,
+            boolean central,
+            @Nullable Path keyFile,
+            @Nullable String refusal) {
+        static Target refused(String why) {
+            return new Target(null, null, false, null, why);
+        }
+    }
+
+    /**
+     * jk's publish target ({@code PublishTarget.resolve}): {@code --repository}, else {@code
+     * [java.publish] repository}: {@code central} (the Portal), a URL, or a {@code
+     * [java.repositories]} entry's {@code publish-url}, else its {@code url}. The realm jkd finds the
+     * login by is the repository's name ({@code central} for the Portal). A dry run may name no
+     * repository; Central needs every file signed.
+     */
+    static Target target(Members.Member m, PomMetadata meta, @Nullable String override, boolean dryRun) {
+        String repository = override != null && !override.isBlank() ? override : meta.repository();
+        String source = override != null && !override.isBlank() ? "--repository" : "[java.publish] repository";
+        // The member's repositories as jk's model read them ([java.repositories], with root
+        // inheritance in a jk workspace).
+        List<RepositorySpec> repos = m.build().repositories();
+        boolean central = false;
+        URI url = null;
+        String realm = null;
+        if (repository != null && !repository.isBlank()) {
+            if (repository.equals("central")) {
+                central = true;
+                String portal = ProcessEnv.get(PORTAL_ENV);
+                url = portal == null || portal.isBlank() ? CENTRAL_PORTAL : URI.create(portal);
+                realm = "central";
+            } else if (repository.contains("://")) {
+                url = URI.create(repository);
+                for (RepositorySpec r : repos) {
+                    if (under(repository, r.url().toString())
+                            || (r.publishUrl() != null
+                                    && under(repository, r.publishUrl().toString()))) realm = r.name();
+                }
+            } else {
+                RepositorySpec named = null;
+                for (RepositorySpec r : repos) {
+                    if (r.name().equals(repository)) named = r;
+                }
+                if (named == null) {
+                    return Target.refused(source + " `" + repository
+                            + "` is not `central`, a URL or declared under [java.repositories]");
+                }
+                url = named.publishTarget();
+                realm = named.name();
+            }
+        } else if (!dryRun) {
+            return Target.refused("no repository to publish to; set [java.publish] repository in jk.toml"
+                    + " or pass --repository <name|url>");
+        }
+        Path keyFile = null;
+        if (meta.sign() && meta.keyFile() != null && !meta.keyFile().isEmpty()) {
+            String configured = meta.keyFile();
+            Path home = Path.of(System.getProperty("user.home", "."));
+            keyFile = configured.startsWith("~/")
+                    ? home.resolve(configured.substring(2))
+                    : m.dir().resolve(configured).normalize();
+            if (!Files.isRegularFile(keyFile)) {
+                return Target.refused("[publish] key-file " + configured + " is not a file");
+            }
+        }
+        if (central) {
+            if (!meta.sign()) {
+                return Target.refused("Maven Central needs every file signed; remove `sign = false` from [publish]"
+                        + " and set key-file");
+            }
+            if (keyFile == null) {
+                return Target.refused("Maven Central needs every file signed: set [publish] key-file to an armored"
+                        + " secret key (its passphrase in JK_GPG_PASSPHRASE)");
+            }
+        }
+        return new Target(url, realm, central, keyFile, null);
+    }
+
+    private static boolean under(String target, String base) {
+        return target.equals(base) || target.startsWith(base.endsWith("/") ? base : base + "/");
+    }
+
+    private static @Nullable String relative(Path dir, Path root) {
+        Path abs = root.isAbsolute() ? root.normalize() : dir.resolve(root).normalize();
+        Path base = dir.toAbsolutePath().normalize();
+        if (!abs.startsWith(base)) return null;
+        return base.relativize(abs).toString().replace('\\', '/');
+    }
+
+    private static List<Object> absolute(List<Path> roots) {
+        List<Object> out = new ArrayList<>();
+        for (Path p : roots) out.add(p.toAbsolutePath().normalize().toString());
+        return out;
+    }
+
+    private static Map<String, Object> worker(Map<String, Object> spec) {
+        return J.obj("worker", J.obj("pool", PackWorkerMain.POOL_JAVAC, "spec", spec));
+    }
+
+    private static Map<String, Object> key(String code, @Nullable String... nameValues) {
+        return Planner.key(code, nameValues);
+    }
+}

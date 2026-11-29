@@ -1,0 +1,227 @@
+#!/usr/bin/env python3
+"""The earlier repository's agent bench (bench/agent-loop), run against jkd or against the Java-only jk,
+each on a private home, with one command. The earlier repository is read, never written.
+
+    e2e/agentbench/run --system jkd  smoke-test --driver codex --arm jk          # tier 0, a model per run
+    e2e/agentbench/run --system java smoke-test --driver codex --arm jk
+    e2e/agentbench/run --system jkd  screen-ff --series 50 --task petclinic-callers-addpet …   # tier 1
+    e2e/agentbench/run --system jkd  change-tasks --task commons-lang-rename-indexof --arm jk  # tier 2 cells
+    e2e/agentbench/run --system jkd  --preflight                                  # no model: prepare + preflight
+
+--system jkd builds this tree's jk, jkd and the manifest rewriter into the private base, puts them first on
+PATH, points JK_PACKS at packs/, and adapts the harness where it reads the Java-only jk's internals:
+every jk command the harness runs in a sandbox first rewrites the sandbox's manifests to jkd's format (the
+rewriter is idempotent; the rewrite is folded into the baseline commit), `jk graph build` is
+`jk code status --refresh` (which prints the same "N edges"), the preflight's target/graph/graph.bin check
+is dropped (jkd's graph lives in its home; the edge count is still checked), and the build id and version
+are jkd's. --system java copies the installed client and engine (~/.jk bin and lib, its plugins' part of
+the store, a JDK 25) into the private base. Every other line of the harness, its arms, drivers, prompts and
+grading, is the earlier repository's.
+
+--preflight prepares each smoke task's sandbox and runs the harness's preflight, then stops: it calls no
+model and checks the adaptation. The tier-0 measurement without a model is TestAgentBenchTier0
+(JK_E2E_AGENTBENCH=1 go test ./e2e -run TestAgentBenchTier0 -v).
+
+Private base: $JKD_AGENTBENCH_BASE/<system> (default /var/tmp/jkd-agentbench/<system>): JK_HOME,
+AGENT_LOOP_HOME (rows, sandboxes, the prepared cache). The corpus of tiers 1 and 2 is
+$GRAPH_RETRIEVAL_HOME (default $JK_BENCH_HOME/graph-retrieval), set up once by the earlier repository's
+`bench/graph-retrieval/bench setup`; the harness copies from it and never writes it.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import importlib.machinery
+import importlib.util
+import os
+import shutil
+import socket
+import subprocess
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+TREE = HERE.parents[1]
+OLD = Path(os.environ.get("JK_AGENTBENCH_REPO", Path.home() / "src/oss/jk-java")).expanduser()
+LOOP = OLD / "bench" / "agent-loop"
+
+
+def free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def owner_paths() -> list[Path]:
+    return [Path.home() / ".jk", Path.home() / ".m2"]
+
+
+def check_private(env: dict) -> None:
+    """No variable may hand the owner's jk home, store or Maven repository to a jk."""
+    owners = [str(p) for p in owner_paths()]
+    home = env.get("JK_HOME", "")
+    if not home or any(home == o or home.startswith(o + "/") for o in owners):
+        raise SystemExit(f"refusing to run: JK_HOME={home!r} is not private")
+    for k, v in env.items():
+        if k in ("JK_HOME", "JK_STORE_DIR", "JK_M2_LOCAL", "JK_JDKS_DIR") and any(v == o or v.startswith(o + "/") for o in owners):
+            raise SystemExit(f"refusing to run: {k}={v!r} names the owner's home")
+
+
+def cp(src: Path, dst: Path) -> None:
+    if dst.exists():
+        return
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["cp", "-a", "--reflink=auto", str(src), str(dst)], check=True)
+
+
+def setup_java(base: Path) -> dict:
+    owner = Path.home() / ".jk"
+    if not (owner / "bin" / "jk").exists():
+        raise SystemExit("no installed Java jk (~/.jk/bin/jk)")
+    home = base / "jkhome"
+    cp(owner / "bin", home / "bin")
+    cp(owner / "lib", home / "lib")
+    for part in ("repos/jumpkick", "repos/jk-local", "repos/central", "metadata", "jk-layout", "sha256", "libs.global.toml"):
+        if (owner / "store" / part).exists():
+            cp(owner / "store" / part, home / "store" / part)
+    for jdk in sorted((Path.home() / ".jdks").glob("temurin-25*")):
+        if jdk.is_dir() and not jdk.is_symlink():
+            cp(jdk, base / "jdks" / jdk.name)
+    return {"JK_HOME": str(home), "JK_STORE_DIR": str(home / "store"), "JK_M2_LOCAL": str(base / "m2"),
+            "JK_JDKS_DIR": str(base / "jdks"), "JK_HTTP_PORT": str(free_port()),
+            "PATH": str(home / "bin") + os.pathsep + os.environ.get("PATH", "")}
+
+
+def setup_jkd(base: Path) -> dict:
+    bindir = base / "bin"
+    bindir.mkdir(parents=True, exist_ok=True)
+    env = dict(os.environ, CGO_ENABLED="0")
+    for pkg, name in (("./cmd/jk", "jk"), ("./cmd/jkd", "jkd"), ("./packs/java/cmd/jk-manifest-rewrite", "jk-manifest-rewrite")):
+        subprocess.run(["go", "build", "-o", str(bindir / name), pkg], cwd=TREE, check=True, env=env)
+    if not (TREE / "packs" / "java" / "lib").is_dir():
+        raise SystemExit("packs/java/lib is missing: run packs/java/assemble.sh (or copy it) first")
+    home = base / "jkhome"
+    home.mkdir(parents=True, exist_ok=True)
+    return {"JK_HOME": str(home), "JK_PACKS": str(TREE / "packs"),
+            "PATH": str(bindir) + os.pathsep + os.environ.get("PATH", "")}
+
+
+def load(script: str):
+    name = script.replace("-", "_")
+    loader = importlib.machinery.SourceFileLoader(name, str(LOOP / script))
+    spec = importlib.util.spec_from_loader(name, loader)
+    module = importlib.util.module_from_spec(spec)
+    sys.path.insert(0, str(LOOP))
+    loader.exec_module(module)
+    return module
+
+
+def adapt_jkd(ct, base: Path) -> None:
+    """Point the harness's internals at jkd (see the module doc)."""
+    rewrite = base / "bin" / "jk-manifest-rewrite"
+    real_sh = ct.sh
+
+    def sh(cmd, cwd, timeout=1800):
+        cwd = Path(cwd)
+        if cmd and Path(cmd[0]).name == "jk" and (cwd / "jk.toml").exists():
+            p = subprocess.run([str(rewrite), str(cwd)], capture_output=True, text=True)
+            if p.returncode != 0:
+                raise RuntimeError(f"jk-manifest-rewrite {cwd}: {p.stdout}{p.stderr}")
+            if (cwd / ".git").exists() and subprocess.run(["git", "status", "--porcelain"], cwd=cwd, capture_output=True,
+                                                          text=True).stdout.strip():
+                subprocess.run(["git", "add", "-A"], cwd=cwd, check=True)
+                subprocess.run(["git", "-c", "user.name=bench", "-c", "user.email=bench@localhost", "commit", "-q",
+                                "--amend", "--no-edit"], cwd=cwd, check=True)
+            words = [w for w in cmd[1:] if not w.startswith("-")]
+            if words[:2] == ["graph", "build"]:
+                cmd = ["jk", "-u", "-x", "code", "status", "--refresh"]
+        return real_sh(cmd, cwd, timeout)
+
+    ct.sh = sh
+    real_preflight = ct.preflight
+
+    def preflight(spec, tool, sandbox, server, edges):
+        try:
+            real_preflight(spec, tool, sandbox, server, edges)
+        except RuntimeError as e:
+            msg = str(e)
+            if not msg.startswith("preflight: "):
+                raise
+            rest = [p for p in msg[len("preflight: "):].split("; ") if p != "no graph at target/graph/graph.bin"]
+            if rest:
+                raise RuntimeError("preflight: " + "; ".join(rest)) from None
+
+    ct.preflight = preflight
+
+    def build_id() -> str:
+        h = hashlib.sha1()
+        for n in ("jk", "jkd"):
+            st = (base / "bin" / n).stat()
+            h.update(f"{n}:{st.st_size}:{st.st_mtime_ns}".encode())
+        return "jkd-" + h.hexdigest()[:12]
+
+    ct.jk_build_id = build_id
+    ct.jk_version = lambda home=None: subprocess.run(["jk", "--version"], capture_output=True, text=True).stdout.strip() or None
+
+
+def preflight_only(system: str, smoke, ct) -> int:
+    """Each smoke task's sandbox prepared as the harness prepares it, then its preflight; no agent."""
+    failed = 0
+    run_root = Path(os.environ["AGENT_LOOP_HOME"]) / "preflight"
+    shutil.rmtree(run_root, ignore_errors=True)
+    ct.materialise = smoke.materialise
+    for name, task in smoke.smoke_tasks().items():
+        if task.get("opt-in"):
+            continue
+        sandbox = run_root / name / "sandbox"
+        try:
+            smoke.materialise(task, "jk", sandbox)
+            code, out, wall = ct.sh(["jk", "-u", "-x", "-a", "build", "-S"], sandbox, 900)
+            if code != 0:
+                raise RuntimeError(f"baseline build exit {code}: {out[-300:]}")
+            gcode, gout, gwall = ct.sh(["jk", "-u", "-x", "graph", "build"], sandbox, 900)
+            ct.write_agents_md(sandbox)
+            _, servers = ct.mcp_servers("jk", [], False, sandbox)
+            ct.preflight(ct.ARMS["jk"], "jk", sandbox, servers["jk"], ct.graph_edges(gout))
+            print(f"PASS {system} {name}: baseline {wall:.1f} s, graph {gwall:.1f} s ({ct.graph_edges(gout)} edges)")
+        except Exception as e:  # noqa: BLE001 - the finding is the line
+            failed += 1
+            print(f"FAIL {system} {name}: {e}")
+    return 1 if failed else 0
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--system", choices=["jkd", "java"], required=True)
+    ap.add_argument("--preflight", action="store_true")
+    ap.add_argument("script", nargs="?", choices=["smoke-test", "screen-ff", "change-tasks"])
+    ap.add_argument("args", nargs=argparse.REMAINDER)
+    ns = ap.parse_args()
+    if not LOOP.is_dir():
+        raise SystemExit(f"no agent bench at {LOOP} (JK_AGENTBENCH_REPO)")
+    base = Path(os.environ.get("JKD_AGENTBENCH_BASE", "/var/tmp/jkd-agentbench")) / ns.system
+    base.mkdir(parents=True, exist_ok=True)
+    env = setup_jkd(base) if ns.system == "jkd" else setup_java(base)
+    env.update({"AGENT_LOOP_HOME": str(base / "agent-loop"), "JK_SELF_UPDATE": "never", "JK_NONINTERACTIVE": "1"})
+    check_private(env)
+    os.environ.update(env)
+    script = "smoke-test" if ns.preflight else ns.script
+    if not script:
+        ap.error("name a script, or --preflight")
+    sys.argv = [str(LOOP / script), *ns.args]
+    module = load(script)
+    ct = module if script == "change-tasks" else module.ct
+    if ns.system == "jkd":
+        adapt_jkd(ct, base)
+    try:
+        if ns.preflight:
+            return preflight_only(ns.system, module, ct)
+        return module.main() or 0
+    finally:
+        # The private home's daemon or engine only, through its own stop command.
+        stop = ["jk", "daemon", "stop", "--now"] if ns.system == "jkd" else ["jk", "engine", "stop", "--now"]
+        subprocess.run(stop, cwd=base, capture_output=True, timeout=120)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

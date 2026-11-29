@@ -1,0 +1,43 @@
+// Package gopack is the Go language pack at intercept depth: go.mod stays the truth, go build run
+// by hand keeps working, and jk sits in the extension points the go command offers. It runs inside
+// jkd but speaks the pack contract (protocol/README.md) like any out-of-process host:
+// [Pack.Serve] has the shape of the daemon's in-process host registration and goes through the same
+// JSON-RPC framing.
+//
+// # Methods served
+//
+//	pack/describe       depth intercept; recognises go.mod (truth), go.work (workspace) and go.sum (lock);
+//	                    reads the [go] table (Config); toolchain kind "go"; resolution
+//	                    lock-adapter; step kinds go:build, go:vet, go:link, go:test; exact graph
+//	toolchain/discover  where Go installs live (~/sdk/go*, GOTOOLCHAIN downloads, system dirs,
+//	                    GOROOT, go on PATH)
+//	toolchain/inspect   home/VERSION and home/pkg/tool/<os>_<arch>: toolchain:go:<ver>-<os>-<arch>
+//	toolchain/select    an installed toolchain that satisfies, else a go.dev/dl archive (URL,
+//	                    sha256 and size from the official JSON index) for jkd's installer
+//	member/read         go.mod: module path as name, the go and toolchain lines as the request
+//	                    (a minimum, GOTOOLCHAIN=auto semantics; [go] version overrides), requires
+//	                    as declared packages (go:<path>), local replaces and go.work uses as
+//	                    member dependencies
+//	workspace/members   a go.work's use directives inside its directory: with no jk.toml there,
+//	                    the go.work is the workspace and its modules the members
+//	deps/resolve        the requirements as resolved packages (go.sum stays the lock; no section)
+//	plan/actions        a few exec actions per module, from go list -json -deps -test (plan.go
+//	                    says why so few)
+//	test/collect        go test -json reports into the neutral model (package testjson);
+//	                    go-vet-json and go-build-json reports into diagnostics
+//	graph/extract       exact tier, go/types over export data (package gograph), one fragment
+//	                    per package, cut to the files asked for
+//	pack/shutdown       answers, then the connection closes
+//
+// # Sub-packages
+//
+//	golist     go list -json: Runner (injectable), Package, List
+//	testjson   test2json / BuildEvent / vet JSON into protocol test results and diagnostics
+//	cacheprog  GOCACHEPROG over internal/cas, as a library (Server.Serve on any reader and writer)
+//	gograph    the exact-tier extractor
+//
+// cmd/jk-gocacheprog is the binary GOCACHEPROG names (Options.CacheProg, with ${pack} for the
+// directory it ships in). Actions write the go command's JSON streams to a declared report output
+// (Exec.stdout/stderr) and declare it in Action.reports, so jkd hands it to test/collect after the
+// action ends, success or failure, and again on a cache hit.
+package gopack

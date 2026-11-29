@@ -1,0 +1,80 @@
+== build {"goal":"make it pass"} (isError false)
+OK test <dir> · 2 tests · 900ms
+
+== build {"kind":"build"} (isError false)
+FAIL build <dir> · 1 error · 900ms
+E src/app/main.x:3:8 undefined: handler
+  3|	use handler
+
+== build {"kind":"check","wait":false} (isError false)
+RUNNING check jid=44
+build(jid=44)
+
+== build {"kind":"check","timeout_s":1} (isError false)
+TIMEOUT check jid=44
+build(jid=44)
+
+== build {"kind":"update"} (isError true)
+kind=update is not a job this jkd runs; build takes test, build, compile, check, vet, lint, package, dist
+
+== diagnostics null (isError false)
+E src/app/main.x:3:8 undefined: handler (run 2, at most 200)
+
+== deps {"goal":"add logging","packages":["maven:g:a"]} (isError false)
+added maven:g:a 1.0
+OK lock <dir> · 2 tests · 900ms
+
+== deps {"packages":["g:a"]} (isError false)
+added maven:g:a 1.0
+OK lock <dir> · 2 tests · 900ms
+
+== history {"limit":1} (isError false)
+1 runs, more with next
+{
+  "schema": 1,
+  "type": "history",
+  "truncated": true,
+  "next": 1,
+  "hint": "history next=1",
+  "records": [
+    {
+      "id": "4",
+      "buildNumber": 4,
+      "kind": "lock",
+      "jid": 46,
+      "success": true,
+      "status": "succeeded",
+      "exitCode": 0,
+      "millis": 900,
+      "dir": "<dir>",
+      "failedMembers": [],
+      "diagnosticCount": 0,
+      "counts": null
+    }
+  ],
+  "count": 1
+}
+== skill {"topic":"move"} (isError false)
+`move` is an MCP tool: call(tool="move", args={…}) runs it. Its page, topic code:
+
+# Code
+
+One call answers a question about a symbol, from JumpKick's code graph. Facts come from a parser (always) and from the language's own type checker (when the code compiles); an answer says it is complete only when a type checker read every file that could hold a use and bound or declared every use it counts; else it says why not. Address: `Type.method` (`pkg.Type.method` when two packages declare it), `Type.field`, `Type`, `a.pkg`, a symbol id; `file:<path>` for the anchors a file names; or an anchor, for uses no compiler checks: `route:GET /x/{}`, `table:t`, `column:t.c`, `env:NAME`, `config:key`.
+
+| | Shell | MCP |
+|---|---|---|
+| who calls or uses it (`transitive`: all that reach it) | `jk code usages X` | `usages(address=X)` |
+| rename a method, a field with get/set, a type | | `rename(address=X, to=new)` |
+| delete what nothing uses | | `delete(address=X)`* |
+| move a static method or field to another type | `jk code move X T` | `move(address=X, to=T)`* |
+| pull a member up to the class it extends | `jk code pull-up X` | `pull_up(address=X)`* |
+| one symbol's source, not the file, and its `sha` | | `read`* |
+| declarations by kind and name | `jk code find X` | `find`* |
+| what a file declares | `jk code outline <file>` | |
+| what an edit to X could break | `jk code impact X` | |
+
+\* off the default tool list: `skill(tool=name)` shows how to run it. Each edit above compiles or undoes itself, refuses if a `base_sha` file changed, and ends `new_sha` (the next edit's `base_sha`). With no refactoring engine for the language, it edits nothing and lists the uses.
+
+`rename` edits every use the compiler bound and lists the uses no compiler saw with ids (c1, c2, …). Apply those the task wants with `also=c1,c3` on the next call; leave the rest. It runs the edited members' tests and says when the task is done. A complete answer is final: do not grep or open files to check it. Files an answer names as not read, check by hand.
+Topics: code, dependencies, tests, workspaces, lockfile, engine; no topic gives the core.
+

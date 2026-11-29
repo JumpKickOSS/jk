@@ -1,0 +1,605 @@
+package refactor
+
+import (
+	"fmt"
+	"os"
+	"path"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"jumpkick.build/jk/internal/graph"
+	"jumpkick.build/jk/internal/graph/query"
+	"jumpkick.build/jk/protocol"
+)
+
+// Edit replaces the name at Span (one line, byte columns) in the workspace file Path.
+type Edit struct {
+	Path string
+	Span graph.Span
+	Old  string
+	New  string
+}
+
+// Move renames a workspace file (a type's file named after it).
+type Move struct{ From, To string }
+
+// Candidate is a use the plan did not edit: a name match the type checker did not confirm (a
+// file no build compiles), listed for the caller to apply with also.
+type Candidate struct {
+	ID     string      `json:"id"`
+	Path   string      `json:"path"`
+	Span   graph.Span  `json:"span"`
+	Grade  graph.Grade `json:"grade"`
+	Symbol string      `json:"symbol"`
+	Line   string      `json:"line"` // the line as it read, to apply it only while it still does
+	Old    string      `json:"old"`
+	New    string      `json:"new"`
+}
+
+// site is an occurrence the proof expects at the new name: a renamed span, or one that does not
+// spell the name (this(…), super(…)) and stays where it is.
+type site struct {
+	path string
+	pos  graph.Pos
+}
+
+// Plan is a rename computed from exact facts, before anything is written.
+type Plan struct {
+	Address, To string
+	// What it renames: Primary first (the declaration the address named), then the rest of its
+	// family and companions, each old id with its new one.
+	Primary string
+	Renames []Rename
+	Edits   map[string][]Edit // by workspace path
+	Moves   []Move
+	// Candidates are name matches no type checker confirmed, numbered c1….
+	Candidates []Candidate
+	// expect is, by old symbol id, the sites the proof expects for its new id (in the files'
+	// edited text, a moved file under its new path); count, by old id of a member of a renamed
+	// type, how many exact occurrences it had.
+	expect map[string][]site
+	count  map[string]int
+	decls  int
+}
+
+// Rename is one symbol a plan renames.
+type Rename struct {
+	Old, New string // symbol ids
+	Name, To string
+	Kind     graph.DeclKind
+	Why      string // "" for the address's own; "overload", "override", "accessor", "constructor"
+}
+
+// refusal is a plan's refusal: nothing is written and the answer says why.
+type refusal struct{ msg string }
+
+func (r *refusal) Error() string { return r.msg }
+
+func refuse(format string, a ...any) error { return &refusal{fmt.Sprintf(format, a...)} }
+
+// files reads workspace files, once each.
+type files struct {
+	root  string
+	lines map[string][]string
+}
+
+func newFiles(root string) *files { return &files{root: root, lines: map[string][]string{}} }
+
+func (f *files) line(p string, n int) (string, bool) {
+	ls, ok := f.lines[p]
+	if !ok {
+		b, err := os.ReadFile(filepath.Join(f.root, filepath.FromSlash(p)))
+		if err == nil {
+			ls = strings.Split(string(b), "\n")
+		}
+		f.lines[p] = ls
+	}
+	if n < 1 || n > len(ls) {
+		return "", false
+	}
+	return ls[n-1], true
+}
+
+// text is what span s covers in file p, when it is on one line with byte columns.
+func (f *files) text(p string, s graph.Span) (string, bool) {
+	if s.Start.Line == 0 || s.Start.Line != s.End.Line || s.Start.Col < 1 || s.End.Col < s.Start.Col {
+		return "", false
+	}
+	l, ok := f.line(p, s.Start.Line)
+	if !ok || s.End.Col-1 > len(l) {
+		return "", false
+	}
+	return l[s.Start.Col-1 : s.End.Col-1], true
+}
+
+// rulesFor is the rules of id's scheme; nil when no pack gave any.
+func rulesFor(rules map[string]*protocol.RefactorRules, id string) *protocol.RefactorRules {
+	scheme, _, _ := strings.Cut(id, " ")
+	for _, r := range rules {
+		if r != nil && slices.Contains(r.Schemes, scheme) {
+			return r
+		}
+	}
+	return nil
+}
+
+// checkName refuses a new name the language does not allow.
+func checkName(r *protocol.RefactorRules, to string) error {
+	if to == "" || strings.ContainsAny(to, " \t\n") {
+		return refuse("%q is not a name.", to)
+	}
+	if r == nil {
+		return nil
+	}
+	if r.Identifier != "" {
+		re, err := regexp.Compile(`^(?:` + r.Identifier + `)$`)
+		if err == nil && !re.MatchString(to) {
+			return refuse("%q is not a name in this language.", to)
+		}
+	}
+	if slices.Contains(r.Reserved, to) {
+		return refuse("%q is a reserved word.", to)
+	}
+	return nil
+}
+
+// isTypeKind reports whether k declares a type.
+func isTypeKind(k graph.DeclKind) bool {
+	return k == graph.KindType || k == graph.KindInterface || k == graph.KindEnum
+}
+
+// renameID is id with its descriptor at index i (of the symbol whose descriptors id starts with)
+// named to: the renamed symbol itself, or a member of a renamed type.
+func renameID(id string, prefix []graph.Descriptor, to string) (string, bool) {
+	s, err := graph.ParseSymbol(id)
+	if err != nil || len(prefix) == 0 || len(s.Descriptors) < len(prefix) {
+		return "", false
+	}
+	for i, d := range prefix {
+		if s.Descriptors[i] != d {
+			return "", false
+		}
+	}
+	s.Descriptors[len(prefix)-1].Name = to
+	return s.String(), true
+}
+
+func descriptors(id string) []graph.Descriptor {
+	s, err := graph.ParseSymbol(id)
+	if err != nil {
+		return nil
+	}
+	return s.Descriptors
+}
+
+// companionName is a companion template applied to name.
+func companionName(tmpl, name string) string {
+	upper := name
+	if r, n := utf8.DecodeRuneInString(name); n > 0 {
+		upper = string(unicode.ToUpper(r)) + name[n:]
+	}
+	return strings.NewReplacer("{name}", name, "{Name}", upper).Replace(tmpl)
+}
+
+// planRename computes the rename of address to to from g's exact facts and the files under root.
+// built reports whether the member holding a file has exact facts (a build compiles it), so a
+// file there without them is one the rename cannot see into.
+func planRename(g *graph.Graph, root string, rules map[string]*protocol.RefactorRules, address, to string, built func(p string) bool) (*Plan, error) {
+	address = strings.TrimSpace(strings.ReplaceAll(address, "#", "."))
+	to = strings.TrimSpace(to)
+	nodes, closest := query.Resolve(g, address)
+	nodes = slices.DeleteFunc(nodes, func(n graph.Node) bool { return !n.Declared() || n.Type != graph.SymbolNode })
+	if len(nodes) == 0 {
+		msg := "Nothing was edited: no declaration in this workspace is " + address + "."
+		if len(closest) > 0 {
+			var names []string
+			for _, n := range closest {
+				names = append(names, n.Label())
+			}
+			msg += " Close: " + strings.Join(names, ", ") + "."
+		}
+		return nil, refuse("%s", msg)
+	}
+	// A type and its constructors answer to the type's name: the type is what is renamed.
+	if i := slices.IndexFunc(nodes, func(n graph.Node) bool { return isTypeKind(n.Kind) }); i >= 0 {
+		types := slices.DeleteFunc(slices.Clone(nodes), func(n graph.Node) bool { return !isTypeKind(n.Kind) })
+		if len(types) > 1 {
+			return nil, refuse("Nothing was edited: %s names %d types; give the qualified name: %s.", address, len(types), labels(types))
+		}
+		nodes = types
+	}
+	kind := nodes[0].Kind
+	for _, n := range nodes[1:] {
+		if n.Kind != kind || n.Name != nodes[0].Name {
+			return nil, refuse("Nothing was edited: %s names declarations of different kinds: %s.", address, labels(nodes))
+		}
+	}
+	name := nodes[0].Name
+	switch kind {
+	case graph.KindModule:
+		return nil, refuse("Nothing was edited: renaming a package is not in jkd yet (its directories, package lines and imports move together); rename %s by hand.", address)
+	case graph.KindConstructor:
+		return nil, refuse("Nothing was edited: a constructor is named after its type; rename the type.")
+	}
+	if strings.Contains(to, ".") {
+		if isTypeKind(kind) {
+			return nil, refuse("Nothing was edited: moving %s to another package is not in jkd yet; give a simple name to rename it in place.", address)
+		}
+		return nil, refuse("Nothing was edited: a qualified new name moves the member; use move(address=%q, to=%q).", address, to[:strings.LastIndexByte(to, '.')])
+	}
+	r := rulesFor(rules, nodes[0].ID)
+	if err := checkName(r, to); err != nil {
+		return nil, refuse("Nothing was edited: %s", err.Error())
+	}
+	if to == name {
+		return nil, refuse("Nothing was edited: %s is already named %s.", address, to)
+	}
+
+	p := &Plan{Address: address, To: to, Primary: nodes[0].ID, Edits: map[string][]Edit{}, expect: map[string][]site{}, count: map[string]int{}}
+	seen := map[string]bool{}
+	add := func(n graph.Node, newName, why string) {
+		if seen[n.ID] {
+			return
+		}
+		seen[n.ID] = true
+		desc := descriptors(n.ID)
+		if why == "constructor" {
+			desc = descriptors(nodes[0].ID) // the type's name is in its constructors' ids
+		}
+		newID, ok := renameID(n.ID, desc, newName)
+		if !ok {
+			newID = n.ID // a local (an anonymous class's member): its id is its number, not its name
+		}
+		p.Renames = append(p.Renames, Rename{Old: n.ID, New: newID, Name: n.Name, To: newName, Kind: n.Kind, Why: why})
+	}
+	for i, n := range nodes {
+		why := ""
+		if i > 0 {
+			why = "overload"
+		}
+		add(n, to, why)
+	}
+	// Companions: a field's accessors, each renamed with its own family.
+	if kind == graph.KindField && r != nil {
+		parent, _ := g.Node(nodes[0].Parent)
+		for _, c := range r.Companions {
+			if c.Of != string(kind) || c.ParentSubkind != "" && c.ParentSubkind != parent.Subkind {
+				continue
+			}
+			want, now := companionName(c.Name, name), companionName(c.Name, to)
+			for _, m := range g.Members(nodes[0].Parent) {
+				if string(m.Kind) == c.Kind && m.Name == want && !seen[m.ID] && m.ID != nodes[0].ID {
+					add(m, now, "accessor")
+				}
+			}
+		}
+	}
+	// Families: every override up and down, within the workspace.
+	for i := 0; i < len(p.Renames); i++ {
+		rn := p.Renames[i]
+		if rn.Kind != graph.KindMethod {
+			continue
+		}
+		for _, e := range append(g.Outgoing(rn.Old, graph.RelOverrides), g.Incoming(rn.Old, graph.RelOverrides)...) {
+			other := e.To
+			if other == rn.Old {
+				other = e.From
+			}
+			n, ok := g.Node(other)
+			if !ok || !n.Declared() {
+				return nil, refuse("Nothing was edited: %s overrides %s, which is outside the workspace; renaming it would stop it overriding.", labelOf(g, rn.Old), other)
+			}
+			add(n, rn.To, "override")
+		}
+	}
+	// A type's constructors take its name.
+	if isTypeKind(kind) {
+		for _, m := range g.Members(nodes[0].ID) {
+			if m.Kind == graph.KindConstructor {
+				add(m, to, "constructor")
+			}
+		}
+	}
+	if err := p.clashes(g); err != nil {
+		return nil, err
+	}
+
+	fs := newFiles(root)
+	if err := p.sites(g, fs, nodes[0], built); err != nil {
+		return nil, err
+	}
+	if err := p.importClash(g); err != nil {
+		return nil, err
+	}
+	// A type whose file is named after it takes the file with it.
+	if isTypeKind(kind) && r != nil && slices.Contains(r.FileNamedAfter, string(graph.KindType)) {
+		n := nodes[0]
+		parent, ok := g.Node(n.Parent)
+		outermost := !ok || !isTypeKind(parent.Kind)
+		base := path.Base(n.File)
+		if ext := path.Ext(base); outermost && strings.TrimSuffix(base, ext) == name {
+			dst := path.Join(path.Dir(n.File), to+ext)
+			if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(dst))); err == nil {
+				return nil, refuse("Nothing was edited: %s already exists.", dst)
+			}
+			p.Moves = append(p.Moves, Move{From: n.File, To: dst})
+		}
+	}
+	p.expectMoved()
+	return p, nil
+}
+
+func labels(ns []graph.Node) string {
+	var out []string
+	for _, n := range ns {
+		out = append(out, n.Label())
+	}
+	return strings.Join(out, ", ")
+}
+
+func labelOf(g *graph.Graph, id string) string {
+	if n, ok := g.Node(id); ok {
+		return n.Label()
+	}
+	return id
+}
+
+// clashes refuses a new name a sibling or a related type already declares.
+func (p *Plan) clashes(g *graph.Graph) error {
+	for _, rn := range p.Renames {
+		if rn.Why == "constructor" {
+			continue
+		}
+		n, _ := g.Node(rn.Old)
+		owners := []string{n.Parent}
+		if rn.Kind == graph.KindMethod {
+			// Related types: what the owner extends or implements, and what extends it.
+			for _, e := range g.Supertypes(n.Parent) {
+				owners = append(owners, e.To)
+			}
+			for _, e := range g.Implementations(n.Parent) {
+				owners = append(owners, e.From)
+			}
+		}
+		dis := disambiguator(rn.Old)
+		for _, o := range owners {
+			for _, m := range g.Members(o) {
+				if m.Name != rn.To || m.ID == rn.Old || slices.ContainsFunc(p.Renames, func(x Rename) bool { return x.Old == m.ID }) {
+					continue
+				}
+				if sameNamespace(rn.Kind, m.Kind) && (rn.Kind != graph.KindMethod || disambiguator(m.ID) == dis) {
+					return refuse("Nothing was edited: %s already declares %s (%s).", labelOf(g, o), rn.To, m.Label())
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// sameNamespace reports whether declarations of kinds a and b would clash under one name.
+func sameNamespace(a, b graph.DeclKind) bool {
+	class := func(k graph.DeclKind) string {
+		switch {
+		case k == graph.KindMethod || k == graph.KindFunction:
+			return "method"
+		case isTypeKind(k):
+			return "type"
+		case k == graph.KindField || k == graph.KindConstant || k == graph.KindProperty || k == graph.KindVariable:
+			return "field"
+		}
+		return string(k)
+	}
+	return class(a) == class(b)
+}
+
+func disambiguator(id string) string {
+	d := descriptors(id)
+	if len(d) == 0 {
+		return ""
+	}
+	return d[len(d)-1].Disambiguator
+}
+
+// sites lays out the edits: every declaration's name and every exact occurrence that spells the
+// old name; exact occurrences that do not (this(…), super(…)) stay and are expected by the proof;
+// name matches no type checker confirmed are candidates, or refuse the rename when the file is one
+// a build compiles and should have exact facts.
+func (p *Plan) sites(g *graph.Graph, fs *files, primary graph.Node, built func(p string) bool) error {
+	type key struct {
+		path string
+		span graph.Span
+	}
+	done := map[key]bool{}
+	var blind []string
+	for _, rn := range p.Renames {
+		n, _ := g.Node(rn.Old)
+		oldText := rn.Name
+		if rn.Kind == graph.KindConstructor {
+			oldText = primary.Name
+		}
+		mine := map[key]bool{}
+		edit := func(path string, s graph.Span, decl bool) error {
+			k := key{path, s}
+			if !mine[k] {
+				mine[k] = true
+				p.expect[rn.Old] = append(p.expect[rn.Old], site{path, s.Start})
+			}
+			if done[k] {
+				return nil // one edit per site: a constructor call is also a use of its type there
+			}
+			done[k] = true
+			text, ok := fs.text(path, s)
+			if !ok || text != oldText {
+				return nil
+			}
+			if !exactFile(g, path) {
+				blind = append(blind, path)
+				return nil
+			}
+			p.Edits[path] = append(p.Edits[path], Edit{Path: path, Span: s, Old: oldText, New: rn.To})
+			if decl {
+				p.decls++
+			}
+			return nil
+		}
+		if n.File != "" && n.Span.Start.Known() {
+			if err := edit(n.File, n.Span, true); err != nil {
+				return err
+			}
+		}
+		for _, e := range g.Occurrences(rn.Old) {
+			if e.File == "" || !e.Span.Start.Known() || e.Rel == graph.RelOverrides {
+				continue
+			}
+			if e.Grade == graph.Bound || exactFile(g, e.File) {
+				if err := edit(e.File, e.Span, false); err != nil {
+					return err
+				}
+				continue
+			}
+			k := key{e.File, e.Span}
+			if done[k] {
+				continue
+			}
+			done[k] = true
+			if built(e.File) {
+				blind = append(blind, e.File)
+				continue
+			}
+			text, _ := fs.text(e.File, e.Span)
+			line, _ := fs.line(e.File, e.Span.Start.Line)
+			if text != oldText {
+				continue
+			}
+			p.Candidates = append(p.Candidates, Candidate{Path: e.File, Span: e.Span, Grade: e.Grade, Symbol: rn.Old, Line: line, Old: oldText, New: rn.To})
+		}
+	}
+	// A renamed type's members get new ids; their uses do not change, and the proof counts them.
+	if isTypeKind(primary.Kind) {
+		var walk func(id string)
+		walk = func(id string) {
+			for _, m := range g.Members(id) {
+				if m.Kind == graph.KindConstructor {
+					continue
+				}
+				c := 0
+				for _, e := range g.Occurrences(m.ID) {
+					if e.Grade == graph.Bound {
+						c++
+					}
+				}
+				p.count[m.ID] = c
+				walk(m.ID)
+			}
+		}
+		walk(primary.ID)
+	}
+	if len(blind) > 0 {
+		slices.Sort(blind)
+		blind = slices.Compact(blind)
+		return refuse("Nothing was edited: %d file%s that may use %s %s no exact facts for %s content (%s): it did not compile, or changed since the build. Fix or build it, then ask again.",
+			len(blind), plural(len(blind)), p.Address, map[bool]string{true: "has", false: "have"}[len(blind) == 1], map[bool]string{true: "its", false: "their"}[len(blind) == 1], strings.Join(firstN(blind, 5), ", "))
+	}
+	slices.SortFunc(p.Candidates, func(a, b Candidate) int {
+		if c := strings.Compare(a.Path, b.Path); c != 0 {
+			return c
+		}
+		if a.Span.Start.Less(b.Span.Start) {
+			return -1
+		}
+		if b.Span.Start.Less(a.Span.Start) {
+			return 1
+		}
+		return 0
+	})
+	for i := range p.Candidates {
+		p.Candidates[i].ID = fmt.Sprintf("c%d", i+1)
+	}
+	for path := range p.Edits {
+		es := p.Edits[path]
+		slices.SortFunc(es, func(a, b Edit) int {
+			if a.Span.Start.Less(b.Span.Start) {
+				return -1
+			}
+			if b.Span.Start.Less(a.Span.Start) {
+				return 1
+			}
+			return 0
+		})
+		p.Edits[path] = es
+	}
+	return nil
+}
+
+// importClash refuses a type rename to a simple name an edited file already imports for another
+// type: the file would then name two types alike.
+func (p *Plan) importClash(g *graph.Graph) error {
+	if len(p.Renames) == 0 || !isTypeKind(p.Renames[0].Kind) {
+		return nil
+	}
+	for path := range p.Edits {
+		for _, e := range g.FileEdges(path) {
+			if e.Rel != graph.RelImport || e.To == p.Renames[0].Old {
+				continue
+			}
+			if n, ok := g.Node(e.To); ok && n.Name == p.To && isTypeKind(n.Kind) {
+				return refuse("Nothing was edited: %s imports another %s (%s); renaming would make it name two types alike.", path, p.To, n.Label())
+			}
+		}
+	}
+	return nil
+}
+
+// exactFile reports whether workspace file p has exact facts for its current content.
+func exactFile(g *graph.Graph, p string) bool {
+	n, ok := g.Node(graph.FileID(p))
+	return ok && n.Tier == graph.Exact
+}
+
+// expectMoved moves the proof's expected sites to their columns after the edits on their line,
+// and to a moved file's new path.
+func (p *Plan) expectMoved() {
+	moved := map[string]string{}
+	for _, m := range p.Moves {
+		moved[m.From] = m.To
+	}
+	for id, ss := range p.expect {
+		out := make([]site, len(ss))
+		for i, s := range ss {
+			out[i] = site{path: s.path, pos: shift(p.Edits[s.path], s.pos)}
+			if to, ok := moved[s.path]; ok {
+				out[i].path = to
+			}
+		}
+		p.expect[id] = out
+	}
+}
+
+// shift is pos after the edits es (sorted) on its line.
+func shift(es []Edit, pos graph.Pos) graph.Pos {
+	out := pos
+	for _, e := range es {
+		if e.Span.Start.Line == pos.Line && e.Span.Start.Col < pos.Col {
+			out.Col += len(e.New) - len(e.Old)
+		}
+	}
+	return out
+}
+
+func plural(n int) string {
+	if n == 1 {
+		return ""
+	}
+	return "s"
+}
+
+func firstN(s []string, n int) []string {
+	if len(s) > n {
+		return append(slices.Clone(s[:n]), "…")
+	}
+	return s
+}

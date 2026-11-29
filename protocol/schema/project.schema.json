@@ -1,0 +1,272 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://jumpkick.build/protocol/project.schema.json",
+  "title": "project/*: starting and importing projects (client → jkd → pack)",
+  "$defs": {
+    "TemplatesParams": {
+      "type": "object",
+      "description": "project/templates.",
+      "properties": {
+        "dir": {
+          "type": "string",
+          "description": "Where the client stands."
+        },
+        "lang": {
+          "type": "string",
+          "description": "Only this language's templates (the pack's word)."
+        }
+      },
+      "additionalProperties": false
+    },
+    "TemplatesResult": {
+      "type": "object",
+      "properties": {
+        "templates": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TemplateInfo"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "TemplateInfo": {
+      "type": "object",
+      "properties": {
+        "pack": {
+          "type": "string",
+          "description": "The pack that renders it (set by jkd)."
+        },
+        "id": {
+          "type": "string",
+          "description": "What project/new's template takes."
+        },
+        "name": {
+          "type": "string"
+        },
+        "language": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "layouts": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "source": {
+          "type": "string",
+          "description": "Where the pack found it: shipped, catalog, local, plugin."
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false
+    },
+    "NewProjectParams": {
+      "type": "object",
+      "description": "project/new.",
+      "properties": {
+        "dir": {
+          "type": "string",
+          "description": "Where the client stands: a relative template path is read against it."
+        },
+        "target": {
+          "type": "string",
+          "description": "The new project's directory, absolute."
+        },
+        "name": {
+          "type": "string"
+        },
+        "template": {
+          "type": "string",
+          "description": "The pack's template: an id, a path or a URL."
+        },
+        "lang": {
+          "type": "string"
+        },
+        "layout": {
+          "type": "string"
+        },
+        "params": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Answers to the template's questions."
+        },
+        "noMember": {
+          "type": "boolean"
+        },
+        "standalone": {
+          "type": "boolean"
+        },
+        "dryRun": {
+          "type": "boolean"
+        },
+        "offline": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "target"
+      ],
+      "additionalProperties": false
+    },
+    "NewProjectResult": {
+      "type": "object",
+      "properties": {
+        "dir": {
+          "type": "string"
+        },
+        "pack": {
+          "type": "string"
+        },
+        "template": {
+          "type": "string"
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "manifest": {
+          "type": "string",
+          "description": "A dry run's jk.toml."
+        },
+        "workspace": {
+          "type": "string",
+          "description": "The root whose members list the project."
+        },
+        "member": {
+          "type": "string"
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "dir"
+      ],
+      "additionalProperties": false
+    },
+    "TemplateLintParams": {
+      "type": "object",
+      "description": "project/lint.",
+      "properties": {
+        "dir": {
+          "type": "string"
+        },
+        "paths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "TemplateLintResult": {
+      "type": "object",
+      "properties": {
+        "checked": {
+          "type": "integer"
+        },
+        "failures": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "checked"
+      ],
+      "additionalProperties": false
+    },
+    "ImportParams": {
+      "type": "object",
+      "description": "project/import.",
+      "properties": {
+        "dir": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string",
+          "description": "The other tool's build file, absolute."
+        },
+        "out": {
+          "type": "string"
+        },
+        "report": {
+          "type": "string"
+        },
+        "profiles": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "overwrite": {
+          "type": "boolean"
+        },
+        "dryRun": {
+          "type": "boolean"
+        },
+        "offline": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "ImportResult": {
+      "type": "object",
+      "properties": {
+        "pack": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "exit": {
+          "type": "integer"
+        },
+        "error": {
+          "type": "string"
+        },
+        "wrote": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "issues": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "report": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "exit"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

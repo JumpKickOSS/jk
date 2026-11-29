@@ -1,0 +1,214 @@
+{
+ "type": "ide-model-ack",
+ "error": null,
+ "wsRoot": "@ROOT@",
+ "rootName": "trio",
+ "workspace": true,
+ "moduleDirs": [
+  "@ROOT@/lib",
+  "@ROOT@/service",
+  "@ROOT@/app"
+ ],
+ "names": [
+  "lib",
+  "service",
+  "app"
+ ],
+ "javaReleases": [
+  "25",
+  "25",
+  "25"
+ ],
+ "mainClasses": [
+  "",
+  "",
+  "trio.app.Main"
+ ],
+ "classesDirs": [
+  "@ROOT@/lib/target/classes",
+  "@ROOT@/service/target/classes",
+  "@ROOT@/app/target/classes"
+ ],
+ "testClassesDirs": [
+  "@ROOT@/lib/target/test-classes",
+  "@ROOT@/service/target/test-classes",
+  "@ROOT@/app/target/test-classes"
+ ],
+ "jdtClassesDirs": [
+  "@ROOT@/lib/target/jdt/classes/main",
+  "@ROOT@/service/target/jdt/classes/main",
+  "@ROOT@/app/target/jdt/classes/main"
+ ],
+ "jdtTestClassesDirs": [
+  "@ROOT@/lib/target/jdt/classes/test",
+  "@ROOT@/service/target/jdt/classes/test",
+  "@ROOT@/app/target/jdt/classes/test"
+ ],
+ "genSrcDirs": [
+  "@ROOT@/lib/target/generated-sources/annotations",
+  "@ROOT@/service/target/generated-sources/annotations",
+  "@ROOT@/app/target/generated-sources/annotations"
+ ],
+ "genTestSrcDirs": [
+  "@ROOT@/lib/target/generated-test-sources/test-annotations",
+  "@ROOT@/service/target/generated-test-sources/test-annotations",
+  "@ROOT@/app/target/generated-test-sources/test-annotations"
+ ],
+ "libNames": [
+  "org.apache.commons:commons-lang3:jar::3.21.0",
+  "org.apiguardian:apiguardian-api:jar::1.1.2",
+  "org.jspecify:jspecify:jar::1.0.0",
+  "org.junit.jupiter:junit-jupiter-api:jar::6.1.3",
+  "org.junit.jupiter:junit-jupiter-engine:jar::6.1.3",
+  "org.junit.jupiter:junit-jupiter-params:jar::6.1.3",
+  "org.junit.jupiter:junit-jupiter:jar::6.1.3",
+  "org.junit.platform:junit-platform-commons:jar::6.1.3",
+  "org.junit.platform:junit-platform-engine:jar::6.1.3",
+  "org.junit.platform:junit-platform-launcher:jar::6.1.3",
+  "org.opentest4j:opentest4j:jar::1.3.0",
+  "org.projectlombok:lombok:jar::1.18.48"
+ ],
+ "libFiles": [
+  "org_apache_commons_commons-lang3_jar__3_21_0",
+  "org_apiguardian_apiguardian-api_jar__1_1_2",
+  "org_jspecify_jspecify_jar__1_0_0",
+  "org_junit_jupiter_junit-jupiter-api_jar__6_1_3",
+  "org_junit_jupiter_junit-jupiter-engine_jar__6_1_3",
+  "org_junit_jupiter_junit-jupiter-params_jar__6_1_3",
+  "org_junit_jupiter_junit-jupiter_jar__6_1_3",
+  "org_junit_platform_junit-platform-commons_jar__6_1_3",
+  "org_junit_platform_junit-platform-engine_jar__6_1_3",
+  "org_junit_platform_junit-platform-launcher_jar__6_1_3",
+  "org_opentest4j_opentest4j_jar__1_3_0",
+  "org_projectlombok_lombok_jar__1_18_48"
+ ],
+ "libJars": [
+  "@STORE@/repos/central/org/apache/commons/commons-lang3/3.21.0/commons-lang3-3.21.0.jar",
+  "@STORE@/repos/central/org/apiguardian/apiguardian-api/1.1.2/apiguardian-api-1.1.2.jar",
+  "@STORE@/repos/central/org/jspecify/jspecify/1.0.0/jspecify-1.0.0.jar",
+  "@STORE@/repos/central/org/junit/jupiter/junit-jupiter-api/6.1.3/junit-jupiter-api-6.1.3.jar",
+  "@STORE@/repos/central/org/junit/jupiter/junit-jupiter-engine/6.1.3/junit-jupiter-engine-6.1.3.jar",
+  "@STORE@/repos/central/org/junit/jupiter/junit-jupiter-params/6.1.3/junit-jupiter-params-6.1.3.jar",
+  "@STORE@/repos/central/org/junit/jupiter/junit-jupiter/6.1.3/junit-jupiter-6.1.3.jar",
+  "@STORE@/repos/central/org/junit/platform/junit-platform-commons/6.1.3/junit-platform-commons-6.1.3.jar",
+  "@STORE@/repos/central/org/junit/platform/junit-platform-engine/6.1.3/junit-platform-engine-6.1.3.jar",
+  "@STORE@/repos/central/org/junit/platform/junit-platform-launcher/6.1.3/junit-platform-launcher-6.1.3.jar",
+  "@STORE@/repos/central/org/opentest4j/opentest4j/1.3.0/opentest4j-1.3.0.jar",
+  "@STORE@/repos/central/org/projectlombok/lombok/1.18.48/lombok-1.18.48.jar"
+ ],
+ "libSources": [
+  "",
+  "",
+  "",
+  "",
+  "",
+  "",
+  "",
+  "",
+  "",
+  "",
+  "",
+  ""
+ ],
+ "siblingRefs": [
+  "1|lib|COMPILE",
+  "2|service|COMPILE",
+  "2|lib|COMPILE"
+ ],
+ "libEntries": [
+  "0|org.apache.commons:commons-lang3:jar::3.21.0|MAIN",
+  "0|org.apiguardian:apiguardian-api:jar::1.1.2|TEST",
+  "0|org.jspecify:jspecify:jar::1.0.0|TEST",
+  "0|org.junit.jupiter:junit-jupiter-api:jar::6.1.3|TEST",
+  "0|org.junit.jupiter:junit-jupiter-engine:jar::6.1.3|TEST",
+  "0|org.junit.jupiter:junit-jupiter-params:jar::6.1.3|TEST",
+  "0|org.junit.jupiter:junit-jupiter:jar::6.1.3|TEST",
+  "0|org.junit.platform:junit-platform-commons:jar::6.1.3|TEST",
+  "0|org.junit.platform:junit-platform-engine:jar::6.1.3|TEST",
+  "0|org.junit.platform:junit-platform-launcher:jar::6.1.3|TEST",
+  "0|org.opentest4j:opentest4j:jar::1.3.0|TEST",
+  "0|org.projectlombok:lombok:jar::1.18.48|PROVIDED",
+  "1|org.apache.commons:commons-lang3:jar::3.21.0|MAIN",
+  "1|org.apiguardian:apiguardian-api:jar::1.1.2|TEST",
+  "1|org.jspecify:jspecify:jar::1.0.0|TEST",
+  "1|org.junit.jupiter:junit-jupiter-api:jar::6.1.3|TEST",
+  "1|org.junit.jupiter:junit-jupiter-engine:jar::6.1.3|TEST",
+  "1|org.junit.jupiter:junit-jupiter-params:jar::6.1.3|TEST",
+  "1|org.junit.jupiter:junit-jupiter:jar::6.1.3|TEST",
+  "1|org.junit.platform:junit-platform-commons:jar::6.1.3|TEST",
+  "1|org.junit.platform:junit-platform-engine:jar::6.1.3|TEST",
+  "1|org.junit.platform:junit-platform-launcher:jar::6.1.3|TEST",
+  "1|org.opentest4j:opentest4j:jar::1.3.0|TEST",
+  "1|org.projectlombok:lombok:jar::1.18.48|PROVIDED",
+  "2|org.apache.commons:commons-lang3:jar::3.21.0|MAIN",
+  "2|org.apiguardian:apiguardian-api:jar::1.1.2|TEST",
+  "2|org.jspecify:jspecify:jar::1.0.0|TEST",
+  "2|org.junit.jupiter:junit-jupiter-api:jar::6.1.3|TEST",
+  "2|org.junit.jupiter:junit-jupiter-engine:jar::6.1.3|TEST",
+  "2|org.junit.jupiter:junit-jupiter-params:jar::6.1.3|TEST",
+  "2|org.junit.jupiter:junit-jupiter:jar::6.1.3|TEST",
+  "2|org.junit.platform:junit-platform-commons:jar::6.1.3|TEST",
+  "2|org.junit.platform:junit-platform-engine:jar::6.1.3|TEST",
+  "2|org.junit.platform:junit-platform-launcher:jar::6.1.3|TEST",
+  "2|org.opentest4j:opentest4j:jar::1.3.0|TEST",
+  "2|org.projectlombok:lombok:jar::1.18.48|PROVIDED"
+ ],
+ "processorJars": [],
+ "sdkStableNames": [
+  "temurin-25",
+  "temurin-25",
+  "temurin-25"
+ ],
+ "sdkNames": [
+  "jk-temurin-25",
+  "jk-temurin-25",
+  "jk-temurin-25"
+ ],
+ "sdkLevels": [
+  "25",
+  "25",
+  "25"
+ ],
+ "sdkHomes": [
+  "@JDKS@/temurin-25",
+  "@JDKS@/temurin-25",
+  "@JDKS@/temurin-25"
+ ],
+ "sdkVersions": [
+  "25.0.4.1",
+  "25.0.4.1",
+  "25.0.4.1"
+ ],
+ "defSdkStableName": "temurin-25",
+ "defSdkName": "jk-temurin-25",
+ "defSdkLevel": 25,
+ "defSdkHome": "@JDKS@/temurin-25",
+ "defSdkVersion": "25.0.4.1",
+ "sdkEntries": [
+  "jk-temurin-25|@JDKS@/temurin-25|25.0.4.1"
+ ],
+ "languages": [
+  "java",
+  "java",
+  "java"
+ ],
+ "scalaVersions": [
+  "",
+  "",
+  ""
+ ],
+ "scalaJars": [],
+ "runJvmArgs": [],
+ "testJvmArgs": [
+  "0||-Duser.language=en",
+  "0||-Duser.country=US",
+  "0||-Duser.timezone=UTC",
+  "1||-Duser.language=en",
+  "1||-Duser.country=US",
+  "1||-Duser.timezone=UTC",
+  "2||-Duser.language=en",
+  "2||-Duser.country=US",
+  "2||-Duser.timezone=UTC"
+ ],
+ "testEnv": []
+}

@@ -1,0 +1,17 @@
+{"job":11,"seq":1,"type":"job-started","origin":"c1","verb":"build","dir":"/contract/ws","buildNumber":1,"etaMs":3000}
+{"job":11,"seq":2,"t":5,"type":"plan","weight":100,"members":[{"member":"core","name":"core","packs":["java"],"weight":50,"steps":[{"step":"compile","kind":"java:compile","stage":"compile"},{"step":"test","kind":"java:test","stage":"test"}]},{"member":"app","name":"app","packs":["go"],"weight":50,"steps":[{"step":"build","kind":"go:build","stage":"compile"}]}]}
+{"job":11,"seq":3,"t":6,"type":"member-started","member":"core"}
+{"job":11,"seq":4,"t":6,"type":"member-started","member":"app"}
+{"job":11,"seq":5,"t":7,"type":"step-started","member":"core","step":"compile","kind":"java:compile","ticks":10}
+{"job":11,"seq":6,"t":8,"type":"step-started","member":"app","step":"build","kind":"go:build"}
+{"job":11,"seq":7,"t":400,"type":"diagnostic","member":"core","step":"compile","diagnostic":{"severity":"error","message":"cannot find symbol\n  symbol:   method missing()\n  location: class Foo","code":"compile","key":"compiler.err.cant.resolve.location","location":{"file":"/contract/ws/core/src/main/java/core/Foo.java","line":12,"col":5},"snippet":{"start":11,"lines":["  void run() {","    missing();","    ^"]},"textId":1}}
+{"job":11,"seq":8,"t":401,"type":"diagnostic","member":"core","step":"compile","diagnostic":{"severity":"error","message":"","code":"compile","location":{"file":"/contract/ws/core/src/main/java/core/Bar.java","line":3,"col":9},"sameAs":1}}
+{"job":11,"seq":9,"t":402,"type":"diagnostic","member":"core","step":"compile","diagnostic":{"severity":"warning","message":"[deprecation] Thread.stop() has been deprecated","code":"compile","location":{"file":"core/src/main/java/core/Util.java","line":7}}}
+{"job":11,"seq":10,"t":420,"type":"step-finished","member":"core","step":"compile","status":"failed","durationMs":413,"predictedMs":380,"rung":"history"}
+{"job":11,"seq":11,"t":421,"type":"step-finished","member":"core","step":"test","status":"skipped","durationMs":0}
+{"job":11,"seq":12,"t":421,"type":"member-finished","member":"core","status":"failed","durationMs":415}
+{"job":11,"seq":13,"t":500,"type":"output","member":"app","step":"build","stream":"stderr","line":"# example.com/app"}
+{"job":11,"seq":14,"t":501,"type":"diagnostic","member":"app","step":"build","diagnostic":{"severity":"error","message":"undefined: Foo","code":"compile","location":{"file":"app/main.go","line":3,"col":2}}}
+{"job":11,"seq":15,"t":510,"type":"step-finished","member":"app","step":"build","status":"failed","durationMs":502}
+{"job":11,"seq":16,"t":511,"type":"member-finished","member":"app","status":"failed","durationMs":505}
+{"job":11,"seq":17,"t":520,"type":"job-finished","outcome":{"job":11,"status":"failed","buildNumber":1,"durationMs":520,"errors":3}}

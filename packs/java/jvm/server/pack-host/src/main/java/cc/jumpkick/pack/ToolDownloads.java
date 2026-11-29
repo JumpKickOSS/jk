@@ -1,0 +1,72 @@
+// SPDX-License-Identifier: Apache-2.0
+package cc.jumpkick.pack;
+
+import cc.jumpkick.compat.ToolDistribution;
+import cc.jumpkick.compat.ToolProvisioning;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.Locale;
+import java.util.Map;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * A build tool's distribution (the Gradle an import evaluates a build with) fetched through jkd
+ * ({@code fetch/get}) instead of by the pack: jkd's proxies, logins and offline setting apply, as
+ * for every package a solve reads. The archive lands in {@code scratch} under its own name, with
+ * the publisher's checksum sidecar beside it when the distribution pins no digest, and jk's
+ * installer then installs it from that {@code file:} URI, verified as a download would be.
+ */
+final class ToolDownloads implements ToolProvisioning.Fetcher {
+
+    private final JkdFetch.@Nullable Caller jkd;
+    private final Path scratch;
+
+    ToolDownloads(JkdFetch.@Nullable Caller jkd, Path scratch) {
+        this.jkd = jkd;
+        this.scratch = scratch;
+    }
+
+    @Override
+    public ToolDistribution local(ToolDistribution d) throws IOException, InterruptedException {
+        String scheme = d.downloadUri().getScheme() == null
+                ? ""
+                : d.downloadUri().getScheme().toLowerCase(Locale.ROOT);
+        if (jkd == null || !(scheme.equals("http") || scheme.equals("https"))) return d;
+        String url = d.downloadUri().toString();
+        String path = d.downloadUri().getPath();
+        String name = path == null || path.isEmpty()
+                ? d.version() + "." + d.archiveType()
+                : path.substring(path.lastIndexOf('/') + 1);
+        Files.createDirectories(scratch);
+        Path archive = scratch.resolve(name);
+        Path body = fetched(url);
+        if (body == null)
+            throw new IOException(d.tool().displayName() + " " + d.version() + ": " + url + " is not there (HTTP 404)");
+        Files.move(body, archive, StandardCopyOption.REPLACE_EXISTING);
+        if ((d.sha256() == null || d.sha256().isBlank())
+                && (d.sha512() == null || d.sha512().isBlank())) {
+            for (var sidecar : d.tool().publishedChecksums()) {
+                String sideUrl = sidecar.beside(d.downloadUri()).toString();
+                Path side = fetched(sideUrl);
+                if (side == null) continue;
+                String sideName = sideUrl.substring(sideUrl.lastIndexOf('/') + 1);
+                Files.move(side, scratch.resolve(sideName), StandardCopyOption.REPLACE_EXISTING);
+                break;
+            }
+        }
+        return new ToolDistribution(d.tool(), d.version(), archive.toUri(), d.archiveType(), d.sha256(), d.sha512());
+    }
+
+    /** The file jkd wrote for {@code url}, or null when the server has no such document. */
+    private @Nullable Path fetched(String url) throws IOException, InterruptedException {
+        JkdFetch.Caller through = jkd;
+        if (through == null) throw new IOException("fetch/get " + url + ": jkd does not fetch for this pack");
+        Map<String, Object> r = through.fetch(url, null);
+        if (J.bool(r, "notFound")) return null;
+        String p = J.str(r, "path");
+        if (p == null) throw new IOException("fetch/get " + url + ": jkd answered no file");
+        return Path.of(p);
+    }
+}

@@ -1,0 +1,149 @@
+// SPDX-License-Identifier: Apache-2.0
+package cc.jumpkick.giter8;
+
+import cc.jumpkick.config.StampedMemo;
+import cc.jumpkick.host.JkDirs;
+import cc.jumpkick.host.OwnerOnlyFiles;
+import cc.jumpkick.host.PathUtil;
+import cc.jumpkick.plugin.manifest.PluginDescriptor;
+import cc.jumpkick.plugin.manifest.PluginTableRegistry;
+import java.io.IOException;
+import java.net.URI;
+import java.nio.file.FileSystem;
+import java.nio.file.FileSystems;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * Giter8 trees bundled in a plugin jar at {@code templates/<lang>/<framework>/<name>.g8/}.
+ */
+public final class PluginTemplates {
+
+    private PluginTemplates() {}
+
+    /**
+     * Per-jar scan memo, keyed by path with the (size, mtime) stamp in the value: mounting every
+     * plugin jar as a zip filesystem and parsing each {@code .jk-template.toml} on every picker /
+     * resolve call is engine-request-path work that only changes when a jar does.
+     */
+    private static final StampedMemo<Path, StampedMemo.FileStamp, List<TemplateSpec>> SCAN_CACHE = StampedMemo.create();
+
+    /** Every plugin-bundled template as a picker row ({@code root} unset until materialize). */
+    public static List<TemplateSpec> list() {
+        List<TemplateSpec> out = new ArrayList<>();
+        for (PluginDescriptor d : PluginTableRegistry.manifests()) {
+            Path jar = PluginTableRegistry.archive(d.id());
+            if (jar == null || !Files.isRegularFile(jar)) continue;
+            out.addAll(scanJarCached(d.id(), jar));
+        }
+        out.sort(Comparator.comparing(TemplateSpec::id));
+        return List.copyOf(out);
+    }
+
+    private static List<TemplateSpec> scanJarCached(String pluginId, Path jar) {
+        // One readAttributes via FileStamp (size and mtime together), not size-then-mtime.
+        StampedMemo.FileStamp stamp = StampedMemo.FileStamp.of(jar);
+        if (stamp == null) return scanJar(pluginId, jar); // unstatable — scan without memoizing
+        List<TemplateSpec> hit = SCAN_CACHE.get(jar.toAbsolutePath().normalize(), stamp, () -> scanJar(pluginId, jar));
+        return hit == null ? List.of() : hit;
+    }
+
+    static List<TemplateSpec> scanJar(String pluginId, Path jar) {
+        List<TemplateSpec> out = new ArrayList<>();
+        try (FileSystem fs = zipfs(jar)) {
+            Path templates = fs.getPath("templates");
+            if (!Files.isDirectory(templates)) return List.of();
+            TemplateLayout.scan(templates, (lang, framework, tmpl) -> {
+                TemplateSpec spec = specFromRoot(TemplateSpec.SOURCE_PLUGIN, pluginId, lang, framework, tmpl);
+                if (spec != null) out.add(spec);
+            });
+        } catch (IOException e) {
+            return List.of();
+        }
+        return out;
+    }
+
+    /** The picker row for the template tree {@code tmpl} a jar holds; {@code root} stays unset. */
+    static @Nullable TemplateSpec specFromRoot(
+            String source, @Nullable String pluginId, String lang, String framework, Path tmpl) {
+        if (!Files.isDirectory(tmpl)) return null;
+        String name = JkTemplateToml.nameFromDir(tmpl.getFileName().toString());
+        if (name == null) return null;
+        Optional<JkTemplateToml.Meta> loaded = JkTemplateToml.loadOrRefuse(tmpl);
+        if (loaded.isEmpty()) return null;
+        JkTemplateToml.Meta meta = loaded.get();
+        if (JkTemplateToml.matching(meta, lang, framework, name).isEmpty()) return null;
+        return new TemplateSpec(
+                TemplateSpec.idOf(lang, framework, name),
+                name,
+                lang,
+                framework,
+                meta.description(),
+                meta.layouts(),
+                source,
+                pluginId,
+                null);
+    }
+
+    /**
+     * Extract the jar's {@code templates/} tree for one template ({@link TemplateLayout}) to a temp
+     * dir. Caller owns cleanup.
+     */
+    public static Path materialize(String pluginId, String lang, String framework, String name) throws IOException {
+        Path jar = jarOf(pluginId);
+        if (jar == null) {
+            throw new IOException("plugin is not an installed jar: " + pluginId);
+        }
+        String l = lang.strip().toLowerCase(Locale.ROOT);
+        String fw = framework.strip().toLowerCase(Locale.ROOT);
+        String n = name.strip().toLowerCase(Locale.ROOT);
+        String prefix = "templates/" + TemplateLayout.relativeDir(l, fw, n);
+        try (FileSystem fs = zipfs(jar)) {
+            Path src = fs.getPath(prefix);
+            if (!Files.isDirectory(src)) {
+                throw missing(pluginId, l, fw, n);
+            }
+            Path tmp = JkDirs.tmp();
+            OwnerOnlyFiles.createDirectories(tmp);
+            Path dest = Files.createTempDirectory(tmp, "jk-g8-");
+            try {
+                // Cross-provider copy (zipfs -> default): PathUtil resolves by string, so the
+                // jar-internal separators land correctly on the host filesystem.
+                PathUtil.copyTree(src, dest);
+            } catch (IOException e) {
+                PathUtil.deleteRecursively(dest); // best-effort cleanup of a failed extract
+                throw new IOException("failed to extract " + prefix + " from " + jar + ": " + e.getMessage(), e);
+            }
+            return dest;
+        }
+    }
+
+    public static IOException missing(String pluginId, String lang, String framework, String name) {
+        return new IOException("plugin template not found: "
+                + pluginId
+                + " lang="
+                + lang
+                + " framework="
+                + framework
+                + " name="
+                + name);
+    }
+
+    private static @Nullable Path jarOf(String pluginId) {
+        PluginDescriptor d = PluginTableRegistry.byIdOrTable(pluginId);
+        if (d == null) return null;
+        return PluginTableRegistry.archive(d.id());
+    }
+
+    private static FileSystem zipfs(Path jar) throws IOException {
+        URI uri = URI.create("jar:" + jar.toAbsolutePath().toUri());
+        return FileSystems.newFileSystem(uri, Map.of());
+    }
+}

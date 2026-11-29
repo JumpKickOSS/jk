@@ -1,0 +1,278 @@
+package journal
+
+import (
+	"bufio"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"jumpkick.build/jk/internal/cas"
+	"jumpkick.build/jk/internal/osfile"
+	"jumpkick.build/jk/protocol"
+)
+
+// Recorder records one job. The daemon tees every event of the job into Consume, in order, and
+// calls Close when the job is gone. Consuming job-finished settles the record synchronously:
+// when Consume returns, record.json, the results file and the histories are written, so the
+// daemon may answer the submit with paths that already hold the run.
+//
+// A Recorder is safe for concurrent use, but events must arrive in the job's order.
+type Recorder struct {
+	j      *Journal
+	ws     *wsState
+	rec    *Record
+	acc    *accumulator
+	dir    string
+	latest string
+
+	mu           sync.Mutex
+	details      *os.File
+	buf          []byte
+	written      int64
+	flushPending bool
+	timer        *time.Timer
+	settled      bool
+	err          error
+}
+
+// BuildNumber is the run's number in its workspace.
+func (r *Recorder) BuildNumber() int64 { return r.rec.BuildNumber }
+
+// RunDir is the run's directory.
+func (r *Recorder) RunDir() string { return r.dir }
+
+// DetailsPath is the run's details transcript.
+func (r *Recorder) DetailsPath() string { return filepath.Join(r.dir, DetailsFile) }
+
+// ResultsPath is the run's own copy of the results file.
+func (r *Recorder) ResultsPath() string { return filepath.Join(r.dir, ResultsFile) }
+
+// LatestResultsPath is the latest copy of the results file ("" when none is written, as for a
+// run cancelled before any step came to a result).
+func (r *Recorder) LatestResultsPath() string { return r.latest }
+
+// Err is the first error the recorder hit writing the run. Recording is best-effort: an error
+// never reaches the job, but the daemon may log it.
+func (r *Recorder) Err() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.err
+}
+
+func (r *Recorder) fail(err error) {
+	if err != nil && r.err == nil {
+		r.err = err
+	}
+}
+
+// Consume records one event of the job.
+func (r *Recorder) Consume(e protocol.JobEvent) {
+	if e == nil {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.settled {
+		return
+	}
+	now := r.j.nowMs()
+	r.writeDetails(e)
+	r.acc.apply(e, now)
+	if _, ok := e.(*protocol.JobFinished); ok {
+		r.settle(StateFinished, "")
+	}
+}
+
+// Close ends recording. A job whose job-finished never arrived (the daemon dropped it, or is
+// shutting down) is settled incomplete. Close is idempotent.
+func (r *Recorder) Close() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !r.settled {
+		r.settle(StateIncomplete, "the job ended without a finish")
+	}
+	return r.err
+}
+
+// writeDetails appends one event to the transcript buffer. Past MaxDetailsBytes, output lines are
+// dropped and counted; structural events are always kept.
+func (r *Recorder) writeDetails(e protocol.JobEvent) {
+	line, err := json.Marshal(e)
+	if err != nil {
+		r.fail(err)
+		return
+	}
+	if _, isOutput := e.(*protocol.Output); isOutput && r.written+int64(len(r.buf))+int64(len(line)) > r.j.opts.MaxDetailsBytes {
+		r.rec.OutputDropped++
+		return
+	}
+	r.buf = append(r.buf, line...)
+	r.buf = append(r.buf, '\n')
+	if len(r.buf) >= 64<<10 {
+		r.flushLocked()
+		return
+	}
+	if !r.flushPending {
+		r.flushPending = true
+		r.timer = time.AfterFunc(r.j.opts.FlushInterval, func() {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			r.flushLocked()
+		})
+	}
+}
+
+func (r *Recorder) flushLocked() {
+	r.flushPending = false
+	if r.timer != nil {
+		r.timer.Stop()
+		r.timer = nil
+	}
+	if len(r.buf) == 0 || r.details == nil {
+		return
+	}
+	n, err := r.details.Write(r.buf)
+	r.written += int64(n)
+	r.fail(err)
+	r.buf = r.buf[:0]
+}
+
+// settle writes the run's files in commit order: transcript, tests, results, histories, and the
+// record last.
+func (r *Recorder) settle(state RunState, reason string) {
+	r.settled = true
+	r.flushLocked()
+	if r.details != nil {
+		r.fail(r.details.Close())
+		r.details = nil
+	}
+	if state == StateIncomplete && r.rec.FinishedAt == 0 {
+		r.rec.FinishedAt = r.j.nowMs()
+		if r.rec.StartedAt > 0 {
+			r.rec.DurationMs = r.rec.FinishedAt - r.rec.StartedAt
+		}
+	}
+	r.acc.finish(state, reason)
+	if r.rec.Status == protocol.JobCancelled && !r.acc.acted {
+		// Cancelled before any step came to a result (its client went away at once): the latest
+		// results file keeps the report of the run that did something. The run's own copy is
+		// still written.
+		r.latest = ""
+	}
+	r.fail(r.j.finalizeFiles(r.ws, r.rec, r.acc.report(), r.latest, false))
+	r.fail(r.j.writeRecord(r.ws.key, r.rec))
+	r.j.setSummary(r.ws, r.rec)
+	r.j.mu.Lock()
+	delete(r.j.live, r)
+	r.j.mu.Unlock()
+	_, err := r.j.pruneWorkspace(r.ws)
+	r.fail(err)
+	// Everything is on disk: the cases and containers go with the accumulator, which a daemon
+	// that keeps the settled job for late attachers would otherwise hold for every run.
+	r.acc = nil
+	r.buf = nil
+}
+
+// finalizeFiles writes a settled run's tests, results file and history rows. latest, when set,
+// gets a copy of the results file. held says the caller holds the workspace lock (j.lock).
+func (j *Journal) finalizeFiles(ws *wsState, rec *Record, tr *TestReport, latest string, held bool) error {
+	dir := j.runDir(ws.key, rec.BuildNumber)
+	var errs []error
+	if len(tr.Cases)+len(tr.Containers) > 0 {
+		errs = append(errs, writeTests(filepath.Join(dir, TestsFile), tr))
+	}
+	md := Render(rec, tr, RenderOptions{
+		DetailsPath: filepath.Join(dir, DetailsFile),
+		ResultsPath: latestOr(latest, filepath.Join(dir, ResultsFile)),
+		MaxBytes:    j.opts.ResultsMaxBytes,
+	})
+	body := append([]byte(bom), md...)
+	errs = append(errs, cas.WriteFileAtomic(filepath.Join(dir, ResultsFile), body, 0o600))
+	errs = append(errs, cas.WriteFileAtomic(filepath.Join(dir, ProblemsFile), []byte(AgentProblems(rec, tr, "", 0)), 0o600))
+	if latest != "" {
+		if err := os.MkdirAll(filepath.Dir(latest), 0o755); err != nil {
+			errs = append(errs, err)
+		} else {
+			errs = append(errs, cas.WriteFileAtomic(latest, body, 0o644))
+		}
+	}
+	if !held {
+		defer j.lock(ws)()
+	}
+	errs = append(errs, j.appendTestHistory(ws, rec, tr))
+	if rec.State == StateFinished {
+		errs = append(errs, j.appendStepHistory(ws, rec))
+	}
+	return errors.Join(errs...)
+}
+
+func latestOr(latest, own string) string {
+	if latest != "" {
+		return latest
+	}
+	return own
+}
+
+// bom leads both copies of the results file: PowerShell 5.1 reads a file without one in the
+// ANSI codepage, so "—" would read back as mojibake. Files jk parses again carry none.
+const bom = "\uFEFF"
+
+func writeTests(path string, tr *TestReport) error {
+	var out []byte
+	for i := range tr.Containers {
+		b, err := json.Marshal(struct {
+			Kind string `json:"kind"`
+			ContainerRecord
+		}{"container", tr.Containers[i]})
+		if err != nil {
+			return err
+		}
+		out = append(append(out, b...), '\n')
+	}
+	for i := range tr.Cases {
+		b, err := json.Marshal(struct {
+			Kind string `json:"kind"`
+			CaseRecord
+		}{"case", tr.Cases[i]})
+		if err != nil {
+			return err
+		}
+		out = append(append(out, b...), '\n')
+	}
+	return cas.WriteFileAtomic(path, out, 0o600)
+}
+
+func readTests(path string) (*TestReport, error) {
+	f, err := osfile.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	tr := &TestReport{}
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 64<<10), 16<<20)
+	for sc.Scan() {
+		var k struct {
+			Kind string `json:"kind"`
+		}
+		if json.Unmarshal(sc.Bytes(), &k) != nil {
+			continue
+		}
+		switch k.Kind {
+		case "case":
+			var c CaseRecord
+			if json.Unmarshal(sc.Bytes(), &c) == nil {
+				tr.Cases = append(tr.Cases, c)
+			}
+		case "container":
+			var c ContainerRecord
+			if json.Unmarshal(sc.Bytes(), &c) == nil {
+				tr.Containers = append(tr.Containers, c)
+			}
+		}
+	}
+	return tr, sc.Err()
+}

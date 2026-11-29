@@ -1,0 +1,206 @@
+package gopack
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"sort"
+	"strings"
+	"sync"
+
+	"jumpkick.build/jk/internal/fstamp"
+	"jumpkick.build/jk/internal/gopack/golist"
+)
+
+// The effective go environment (review C7)
+//
+// What the go command builds depends on settings that come from three places: the process's
+// environment, the go env -w file ($GOENV, default <user config dir>/go/env), and defaults it
+// derives (CGO_ENABLED is 1 only when a C compiler is found on PATH). Keying a few variables of the
+// client's environment misses the other two: static and dynamic binaries swapped places under one
+// link key. So every plan resolves go env -json once, in the job's environment, keys the effective
+// values that change what is built (keyedGoEnv) as one key item, and hands them to every go
+// process explicitly, so the file and the defaults cannot differ between plan and run.
+
+// unkeyedGoEnv are the go env values that do not change what is compiled or linked: where caches
+// and downloads live, how modules are fetched and verified (go.sum pins what is fetched),
+// read-only facts of the toolchain already in the key (its root, tool directory and version), the
+// module's own paths, and GOGCCFLAGS (derived from the others, and it names a fresh temporary
+// directory on every call).
+var unkeyedGoEnv = map[string]bool{
+	"GOCACHE": true, "GOCACHEPROG": true, "GOENV": true, "GOMODCACHE": true, "GOPATH": true, "GOBIN": true,
+	"GOPROXY": true, "GONOPROXY": true, "GONOSUMDB": true, "GOPRIVATE": true, "GOSUMDB": true,
+	"GOINSECURE": true, "GOVCS": true, "GOAUTH": true, "GOTMPDIR": true, "GOTELEMETRY": true,
+	"GOTELEMETRYDIR": true, "GOROOT": true, "GOTOOLDIR": true, "GOVERSION": true, "GOMOD": true,
+	"GOWORK": true, "GOGCCFLAGS": true, "GOTOOLCHAIN": true, "GOPACKAGESDRIVER": true,
+}
+
+// cgoEnvInputs are what a C compiler reads from the environment beyond the go command's own
+// settings: keyed as env inputs when cgo is on.
+var cgoEnvInputs = []string{"CPATH", "C_INCLUDE_PATH", "CPLUS_INCLUDE_PATH", "LIBRARY_PATH",
+	"PKG_CONFIG_PATH", "PKG_CONFIG_LIBDIR", "SDKROOT", "MACOSX_DEPLOYMENT_TARGET"}
+
+// goEnv is one resolution of go env -json.
+type goEnv struct {
+	keyed  map[string]string // the values that change the build
+	digest string            // sha256 hex over keyed, sorted
+	// listKey also covers what changes go list's answer without changing the build: where the
+	// module cache and the workspace file are.
+	listKey string
+	cc      string // the C compiler found on PATH ("" when cgo is off or none is found)
+	ccTag   string // the compiler's stamp, folded: an upgrade in place changes it
+}
+
+// passed are the keyed values a go process is handed explicitly: all but the ones the go command
+// derives and will not take from the environment.
+func (e *goEnv) passed() map[string]string {
+	out := make(map[string]string, len(e.keyed))
+	for k, v := range e.keyed {
+		switch k {
+		case "GOEXE", "GOHOSTOS", "GOHOSTARCH":
+			continue
+		}
+		out[k] = v
+	}
+	return out
+}
+
+// cgo reports whether cgo is effectively on.
+func (e *goEnv) cgo() bool { return e.keyed["CGO_ENABLED"] == "1" }
+
+// goEnvCache remembers go env -json per go binary and the variables it reads, while the go env -w
+// file, the go binary and the C compiler keep their stamps.
+type goEnvCache struct {
+	mu      sync.Mutex
+	entries map[string]goEnvEntry
+}
+
+type goEnvEntry struct {
+	env    *goEnv
+	stamps string // the stamps of the files it depends on
+	files  []string
+}
+
+// readsGoEnv reports whether go env's answer can depend on a variable: the go command's own
+// settings, the C toolchain's, and what locates the go env -w file and the compilers.
+func readsGoEnv(name string) bool {
+	switch name {
+	case "PATH", "HOME", "XDG_CONFIG_HOME", "APPDATA", "USERPROFILE", "home",
+		"CC", "CXX", "AR", "FC", "PKG_CONFIG":
+		return true
+	}
+	return strings.HasPrefix(name, "GO") || strings.HasPrefix(name, "CGO_")
+}
+
+// resolve runs go env -json under env (the job's environment as NAME=value lines plus the
+// pack's own settings), or answers from the cache.
+func (c *goEnvCache) resolve(ctx context.Context, r golist.Runner, goBin, dir string, env []string) (*goEnv, error) {
+	var parts []string
+	for _, kv := range env {
+		if k, _, _ := strings.Cut(kv, "="); readsGoEnv(k) {
+			parts = append(parts, kv)
+		}
+	}
+	sort.Strings(parts)
+	key := goBin + "\x00" + strings.Join(parts, "\x00")
+	c.mu.Lock()
+	e, ok := c.entries[key]
+	c.mu.Unlock()
+	if ok && stampFiles(e.files) == e.stamps {
+		return e.env, nil
+	}
+	out, err := r.Run(ctx, goBin, dir, env, "env", "-json")
+	if err != nil {
+		return nil, err
+	}
+	all := map[string]string{}
+	if err := json.Unmarshal(out, &all); err != nil {
+		return nil, fmt.Errorf("go env -json: %w", err)
+	}
+	ge := &goEnv{keyed: map[string]string{}}
+	for k, v := range all {
+		if !unkeyedGoEnv[k] {
+			ge.keyed[k] = v
+		}
+	}
+	files := []string{goBin}
+	if f := all["GOENV"]; f != "" && f != "off" {
+		files = append(files, f)
+	}
+	if ge.cgo() {
+		ge.cc = lookPathIn(firstField(all["CC"]), env)
+		if ge.cc != "" {
+			files = append(files, ge.cc)
+			if st, _, err := fstamp.Stat(ge.cc); err == nil {
+				ge.ccTag = fmt.Sprint(st.Fold())
+			}
+		}
+	}
+	h := sha256.New()
+	for _, k := range sortedKeys(ge.keyed) {
+		fmt.Fprintf(h, "%s=%s\n", k, ge.keyed[k])
+	}
+	ge.digest = hex.EncodeToString(h.Sum(nil))
+	fmt.Fprintf(h, "GOMODCACHE=%s\nGOPATH=%s\nGOWORK=%s\n", all["GOMODCACHE"], all["GOPATH"], all["GOWORK"])
+	ge.listKey = hex.EncodeToString(h.Sum(nil))
+	e = goEnvEntry{env: ge, files: files, stamps: stampFiles(files)}
+	c.mu.Lock()
+	if c.entries == nil {
+		c.entries = map[string]goEnvEntry{}
+	}
+	if len(c.entries) > 64 {
+		clear(c.entries) // one entry per distinct environment: bounded
+	}
+	c.entries[key] = e
+	c.mu.Unlock()
+	return ge, nil
+}
+
+func stampFiles(files []string) string { return stamp(files) }
+
+func firstField(s string) string {
+	if f := strings.Fields(s); len(f) > 0 {
+		return f[0]
+	}
+	return ""
+}
+
+// lookPathIn finds an executable as the go command would: a path as is, a bare name on env's PATH.
+func lookPathIn(name string, env []string) string {
+	if name == "" {
+		return ""
+	}
+	if filepath.IsAbs(name) || strings.ContainsRune(name, filepath.Separator) {
+		return name
+	}
+	path := ""
+	for _, kv := range env {
+		if v, ok := strings.CutPrefix(kv, "PATH="); ok {
+			path = v
+		}
+	}
+	for _, d := range filepath.SplitList(path) {
+		if d == "" {
+			continue
+		}
+		p := filepath.Join(d, name)
+		if lp, err := exec.LookPath(p); err == nil {
+			return lp
+		}
+	}
+	return ""
+}
+
+func sortedKeys[V any](m map[string]V) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	slices.Sort(out)
+	return out
+}

@@ -1,0 +1,195 @@
+// Command perfgate holds the e2e suite's metrics to e2e/perf-budgets.toml: it reads the JSON
+// lines the suite wrote to $JK_E2E_METRICS and prints one row per budget (the measurement, the
+// budget, the Java-only jk's reference, the load it was taken at), and exits 1 when a measurement
+// is over its budget or a required one is missing.
+//
+//	go run ./e2e/perfgate [-budgets e2e/perf-budgets.toml] [-scale 1] [-required=false] METRICS.jsonl...
+//
+// JK_PERF_SCALE (or -scale) multiplies the walls' budgets and references, for a runner slower
+// than the machine the budgets were set on. A metric measured more than once is judged by its
+// smallest value (noise only ever adds).
+package main
+
+import (
+	"bufio"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"strconv"
+	"strings"
+
+	toml "github.com/pelletier/go-toml/v2"
+)
+
+type budget struct {
+	Metric    string  `toml:"metric"`
+	Max       float64 `toml:"max"`
+	Reference float64 `toml:"reference"`
+	Unit      string  `toml:"unit"`
+	Required  bool    `toml:"required"`
+}
+
+type measurement struct {
+	Metric string  `json:"metric"`
+	Value  float64 `json:"value"`
+	Unit   string  `json:"unit"`
+	Test   string  `json:"test"`
+	Load   float64 `json:"load"`
+}
+
+// verdict is one budget's row.
+type verdict struct {
+	b     budget
+	m     *measurement
+	fail  string // why the gate fails on this row ("" when it does not)
+	loss  bool   // above the Java-only jk's reference
+	limit float64
+	ref   float64
+}
+
+func readBudgets(r io.Reader) ([]budget, error) {
+	var f struct {
+		Budget []budget `toml:"budget"`
+	}
+	if err := toml.NewDecoder(r).Decode(&f); err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	for _, b := range f.Budget {
+		if b.Metric == "" || b.Max <= 0 || b.Unit == "" {
+			return nil, fmt.Errorf("budget %q: metric, max and unit are required", b.Metric)
+		}
+		if seen[b.Metric] {
+			return nil, fmt.Errorf("budget %q twice", b.Metric)
+		}
+		seen[b.Metric] = true
+	}
+	return f.Budget, nil
+}
+
+func readMetrics(r io.Reader) ([]measurement, error) {
+	var out []measurement
+	sc := bufio.NewScanner(r)
+	for n := 1; sc.Scan(); n++ {
+		l := strings.TrimSpace(sc.Text())
+		if l == "" {
+			continue
+		}
+		var m measurement
+		if err := json.Unmarshal([]byte(l), &m); err != nil {
+			return nil, fmt.Errorf("line %d: %v", n, err)
+		}
+		out = append(out, m)
+	}
+	return out, sc.Err()
+}
+
+// judge holds every measurement to its budget.
+func judge(bs []budget, ms []measurement, scale float64, required bool) []verdict {
+	best := map[string]*measurement{}
+	for i := range ms {
+		m := &ms[i]
+		if b, ok := best[m.Metric]; !ok || m.Value < b.Value {
+			best[m.Metric] = m
+		}
+	}
+	var out []verdict
+	for _, b := range bs {
+		v := verdict{b: b, m: best[b.Metric], limit: b.Max, ref: b.Reference}
+		if b.Unit == "s" {
+			v.limit *= scale
+			v.ref *= scale
+		}
+		switch {
+		case v.m == nil && b.Required && required:
+			v.fail = "not measured"
+		case v.m == nil:
+		case v.m.Unit != b.Unit:
+			v.fail = fmt.Sprintf("measured in %s, budgeted in %s", v.m.Unit, b.Unit)
+		case v.m.Value > v.limit:
+			v.fail = fmt.Sprintf("over budget by %.1f%%", 100*(v.m.Value-v.limit)/v.limit)
+		}
+		v.loss = v.m != nil && v.ref > 0 && v.m.Value > v.ref
+		out = append(out, v)
+	}
+	return out
+}
+
+func render(w io.Writer, vs []verdict) (failed int) {
+	fmt.Fprintln(w, "| metric | measured | budget | Java-only jk | load | verdict |")
+	fmt.Fprintln(w, "|---|---|---|---|---|---|")
+	num := func(x float64, unit string) string {
+		if x == 0 {
+			return "—"
+		}
+		return strconv.FormatFloat(x, 'f', -1, 64) + " " + unit
+	}
+	for _, v := range vs {
+		measured, load, what := "—", "—", "ok"
+		if v.m != nil {
+			measured = num(round(v.m.Value), v.b.Unit)
+			load = strconv.FormatFloat(round(v.m.Load), 'f', 1, 64)
+		} else {
+			what = "not measured"
+		}
+		if v.loss {
+			what = "LOSS to the Java-only jk"
+		}
+		if v.fail != "" {
+			what = "FAIL: " + v.fail
+			failed++
+		}
+		fmt.Fprintf(w, "| %s | %s | %s | %s | %s | %s |\n", v.b.Metric, measured, num(round(v.limit), v.b.Unit), num(round(v.ref), v.b.Unit), load, what)
+	}
+	return failed
+}
+
+func round(x float64) float64 {
+	f, _ := strconv.ParseFloat(strconv.FormatFloat(x, 'f', 2, 64), 64)
+	return f
+}
+
+func main() {
+	budgets := flag.String("budgets", "e2e/perf-budgets.toml", "the budgets file")
+	scale := flag.Float64("scale", 0, "multiply the walls' budgets (default $JK_PERF_SCALE, else 1)")
+	required := flag.Bool("required", true, "fail on a required metric that was not measured (false: judge what was measured)")
+	flag.Parse()
+	if *scale == 0 {
+		*scale = 1
+		if s, err := strconv.ParseFloat(os.Getenv("JK_PERF_SCALE"), 64); err == nil && s > 0 {
+			*scale = s
+		}
+	}
+	f, err := os.Open(*budgets)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "perfgate:", err)
+		os.Exit(2)
+	}
+	bs, err := readBudgets(f)
+	f.Close()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "perfgate:", *budgets+":", err)
+		os.Exit(2)
+	}
+	var ms []measurement
+	for _, p := range flag.Args() {
+		f, err := os.Open(p)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "perfgate:", err)
+			os.Exit(2)
+		}
+		m, err := readMetrics(f)
+		f.Close()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "perfgate:", p+":", err)
+			os.Exit(2)
+		}
+		ms = append(ms, m...)
+	}
+	if n := render(os.Stdout, judge(bs, ms, *scale, *required)); n > 0 {
+		fmt.Fprintf(os.Stderr, "perfgate: %d budget(s) failed\n", n)
+		os.Exit(1)
+	}
+}

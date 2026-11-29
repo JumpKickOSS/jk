@@ -1,0 +1,365 @@
+package pipeline
+
+import (
+	"context"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"jumpkick.build/jk/internal/daemon"
+	"jumpkick.build/jk/internal/pack"
+	"jumpkick.build/jk/internal/sched"
+	"jumpkick.build/jk/internal/workspace"
+	"jumpkick.build/jk/protocol"
+)
+
+// run turns one job's scheduler and pack events into client-contract events, and keeps what the
+// outcome needs. The scheduler's sink is called from one goroutine; pack events come from the
+// runners' goroutines, so the shared state is under mu.
+type run struct {
+	p    *Pipeline
+	job  *daemon.Job
+	w    *workspace.Workspace
+	emit func(protocol.JobEvent)
+	x    *pack.Executor
+
+	plan     *pack.Plan
+	progress *sched.Progress
+	prices   priceModel
+	total    int64
+	started  time.Time
+
+	mu         sync.Mutex
+	steps      map[string]stepRef // action id -> member and step name
+	memberLeft map[string]int
+	memberSeen map[string]time.Time
+	memberBad  map[string]string // member -> failed / cancelled
+	membersOut int
+	errors     int
+	errorSteps map[string]bool // actions an error diagnostic was reported for
+	testFails  map[string]int  // action -> failed test cases
+	testCases  int
+	hits, ran  int
+	lastProg   time.Time
+}
+
+type stepRef struct {
+	member, step, kind string
+	test               bool
+}
+
+func newRun(p *Pipeline, job *daemon.Job, w *workspace.Workspace, emit func(protocol.JobEvent)) *run {
+	return &run{p: p, job: job, w: w, emit: emit, steps: map[string]stepRef{}, memberLeft: map[string]int{},
+		memberSeen: map[string]time.Time{}, memberBad: map[string]string{}, errorSteps: map[string]bool{},
+		testFails: map[string]int{}, started: time.Now()}
+}
+
+// start emits the plan and the first estimate.
+func (r *run) start(plan *pack.Plan) {
+	r.plan = plan
+	r.progress = sched.NewProgress(plan.Graph, nil)
+	r.prices = r.p.prices(r.w.Root)
+	byMember := map[string][]protocol.PlanStep{}
+	weights := map[string]int64{}
+	ids := make([]string, 0, len(plan.Actions))
+	for id := range plan.Actions {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	for _, id := range ids {
+		a := plan.Actions[id]
+		step := strings.TrimPrefix(id, a.Member+":")
+		r.steps[id] = stepRef{member: a.Member, step: step, kind: a.Kind, test: a.Tests != nil}
+		byMember[a.Member] = append(byMember[a.Member], protocol.PlanStep{Step: step, Kind: a.Kind, Label: a.Label, Stage: a.Stage})
+		w := int64(1)
+		if a.Cost != nil && a.Cost.Weight > 0 {
+			w = a.Cost.Weight
+		}
+		weights[a.Member] += w
+		r.total += w
+		r.memberLeft[a.Member]++
+	}
+	ev := &protocol.Plan{Weight: r.total}
+	for _, id := range sortedMembers(plan) {
+		pm := plan.Members[id]
+		name := pm.Read.Name
+		if m := r.w.Member(id); m != nil && m.Name != "" {
+			name = m.Label()
+		}
+		if name == "" {
+			name = id
+		}
+		ev.Members = append(ev.Members, protocol.PlanMember{Member: id, Name: name, Packs: []string{pm.Pack},
+			Weight: weights[id], Steps: byMember[id]})
+	}
+	r.emit(ev)
+	if left, ok := r.progress.Remaining(r.prices, r.p.cfg.Slots, time.Now()); ok {
+		r.emit(&protocol.Eta{RemainingMs: left.Milliseconds()})
+	}
+}
+
+func sortedMembers(plan *pack.Plan) []string {
+	out := make([]string, 0, len(plan.Members))
+	for id := range plan.Members {
+		out = append(out, id)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// schedEvent translates the scheduler's events.
+func (r *run) schedEvent(e sched.Event) {
+	r.progress.Event(e)
+	if e.Node == nil {
+		return
+	}
+	r.mu.Lock()
+	ref := r.steps[e.Node.ID]
+	r.mu.Unlock()
+	sr := protocol.StepRef{Member: ref.member, Step: ref.step}
+	switch e.Kind {
+	case sched.Held:
+		if e.Hold.Reason != sched.HoldNone {
+			r.memberStarted(ref.member)
+			r.emit(&protocol.StepWaiting{StepRef: sr, For: strings.TrimSpace(string(e.Hold.Reason) + ": " + e.Hold.Detail)})
+		}
+	case sched.Started:
+		r.memberStarted(ref.member)
+		r.emit(&protocol.StepStarted{StepRef: sr, Kind: ref.kind})
+	case sched.Progressed:
+		r.emit(&protocol.StepProgress{StepRef: sr, Done: e.Done, Total: e.Total})
+	case sched.CacheHit:
+		r.memberStarted(ref.member)
+		r.mu.Lock()
+		r.hits++
+		r.mu.Unlock()
+		r.emit(&protocol.StepFinished{StepRef: sr, Status: "cached", Key: r.x.Key(e.Node.ID), Restored: r.x.Restored(e.Node.ID),
+			DurationMs: e.Elapsed.Milliseconds(), WaitMs: e.Waited.Milliseconds()})
+		r.settled(ref.member, "")
+	case sched.Finished:
+		r.mu.Lock()
+		r.ran++
+		r.mu.Unlock()
+		r.emit(&protocol.StepFinished{StepRef: sr, Status: "succeeded", Key: r.x.Key(e.Node.ID),
+			DurationMs: e.Elapsed.Milliseconds(), WaitMs: e.Waited.Milliseconds(), PredictedMs: r.predicted(e.Node)})
+		r.settled(ref.member, "")
+	case sched.Failed:
+		r.mu.Lock()
+		r.ran++
+		reported := r.errorSteps[e.Node.ID] || r.testFails[e.Node.ID] > 0
+		r.mu.Unlock()
+		msg := ""
+		if e.Err != nil {
+			msg = e.Err.Error()
+		}
+		if !reported && msg != "" {
+			r.diagnostic(ref.member, ref.step, protocol.Diagnostic{Severity: protocol.SeverityError, Message: msg, Code: "core:step"})
+		}
+		r.emit(&protocol.StepFinished{StepRef: sr, Status: "failed", Key: r.x.Key(e.Node.ID),
+			DurationMs: e.Elapsed.Milliseconds(), WaitMs: e.Waited.Milliseconds(), Label: firstLine(msg)})
+		r.settled(ref.member, "failed")
+	case sched.Cancelled:
+		r.memberStarted(ref.member)
+		r.emit(&protocol.StepFinished{StepRef: sr, Status: "cancelled", DurationMs: e.Elapsed.Milliseconds(), Label: e.Cause})
+		r.settled(ref.member, "cancelled")
+	case sched.Skipped:
+		r.memberStarted(ref.member)
+		r.emit(&protocol.StepFinished{StepRef: sr, Status: "skipped", Label: e.Cause})
+		r.settled(ref.member, "skipped")
+	default:
+		return
+	}
+	r.reportProgress(e.Kind == sched.Progressed)
+}
+
+func (r *run) predicted(n *sched.Node) int64 {
+	if d, ok := r.prices.known(n); ok {
+		return d.Milliseconds()
+	}
+	return 0
+}
+
+func (r *run) memberStarted(member string) {
+	r.mu.Lock()
+	_, seen := r.memberSeen[member]
+	if !seen {
+		r.memberSeen[member] = time.Now()
+	}
+	r.mu.Unlock()
+	if !seen {
+		r.emit(&protocol.MemberStarted{Member: member})
+	}
+}
+
+// settled counts one of a member's actions as ended; the last one finishes the member.
+func (r *run) settled(member, bad string) {
+	r.mu.Lock()
+	switch {
+	case bad == "failed":
+		r.memberBad[member] = "failed"
+	case bad == "cancelled" && r.memberBad[member] == "":
+		r.memberBad[member] = "cancelled"
+	case bad == "skipped" && r.memberBad[member] == "":
+		r.memberBad[member] = "skipped"
+	}
+	r.memberLeft[member]--
+	done := r.memberLeft[member] == 0
+	status := r.memberBad[member]
+	t0 := r.memberSeen[member]
+	if done {
+		r.membersOut++
+	}
+	r.mu.Unlock()
+	if !done {
+		return
+	}
+	if status == "" {
+		status = "succeeded"
+	}
+	r.emit(&protocol.MemberFinished{Member: member, Status: status, DurationMs: time.Since(t0).Milliseconds()})
+}
+
+// reportProgress emits the job's progress: after every step that ends, and at most every 250 ms
+// for progress within steps.
+func (r *run) reportProgress(tick bool) {
+	now := time.Now()
+	r.mu.Lock()
+	if tick && now.Sub(r.lastProg) < 250*time.Millisecond {
+		r.mu.Unlock()
+		return
+	}
+	r.lastProg = now
+	done, total := r.membersOut, len(r.plan.Members)
+	r.mu.Unlock()
+	ev := &protocol.Progress{
+		Done: int64(r.progress.Fraction() * float64(r.total)), Total: r.total, Phase: string(r.progress.Phase()),
+		MembersDone: done, MembersTotal: total,
+	}
+	if left, ok := r.progress.Remaining(r.prices, r.p.cfg.Slots, now); ok {
+		ms := left.Milliseconds()
+		ev.RemainingMs = &ms
+	}
+	r.emit(ev)
+}
+
+// packEvent forwards what running actions report, naming the step as the plan event did.
+func (r *run) packEvent(e protocol.JobEvent) {
+	switch ev := e.(type) {
+	case *protocol.StepLabel:
+		ev.StepRef = r.ref(ev.StepRef)
+	case *protocol.Output:
+		ref := r.ref(protocol.StepRef{Member: ev.Member, Step: ev.Step})
+		ev.Member, ev.Step = ref.Member, ref.Step
+	case *protocol.DiagnosticEvent:
+		ref := r.ref(protocol.StepRef{Member: ev.Member, Step: ev.Step})
+		r.mu.Lock()
+		if ev.Diagnostic.Severity == protocol.SeverityError {
+			r.errorSteps[ev.Step] = true
+		}
+		r.mu.Unlock()
+		r.diagnostic(ref.Member, ref.Step, ev.Diagnostic)
+		return
+	case *protocol.TestCase:
+		r.mu.Lock()
+		r.testCases++
+		if ev.Result.Outcome == protocol.TestFailed || ev.Result.Outcome == protocol.TestAborted {
+			r.testFails[ev.Step]++
+		}
+		r.mu.Unlock()
+		ev.StepRef = r.ref(ev.StepRef)
+		r.locate(ev.StepRef.Member, ev.Result.Location)
+	case *protocol.TestContainer:
+		ev.StepRef = r.ref(ev.StepRef)
+	}
+	r.emit(e)
+}
+
+// ref maps an action id to the member and step the plan event named.
+func (r *run) ref(s protocol.StepRef) protocol.StepRef {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if ref, ok := r.steps[s.Step]; ok {
+		return protocol.StepRef{Member: ref.member, Step: ref.step}
+	}
+	return s
+}
+
+// diagnostic emits a diagnostic with its location made workspace-relative and a manifest key
+// turned into a location.
+func (r *run) diagnostic(member, step string, d protocol.Diagnostic) {
+	if d.ManifestKey != "" && d.Location == nil {
+		if m := r.w.Member(member); m != nil && m.Manifest != nil {
+			pos := m.Manifest.At(strings.Split(d.ManifestKey, ".")...)
+			if pos.File != "" {
+				d.Location = &protocol.Location{File: pos.File, Line: pos.Line, Col: pos.Col}
+			}
+		}
+	}
+	r.locate(member, d.Location)
+	r.mu.Lock()
+	if d.Severity == protocol.SeverityError {
+		r.errors++
+	}
+	r.mu.Unlock()
+	r.emit(&protocol.DiagnosticEvent{Member: member, Step: step, Diagnostic: d})
+}
+
+// locate makes a location's file relative to the workspace root, with forward slashes; a relative
+// file is read against the member's directory first.
+func (r *run) locate(member string, l *protocol.Location) {
+	if l == nil || l.File == "" {
+		return
+	}
+	f := filepath.FromSlash(l.File)
+	if !filepath.IsAbs(f) {
+		base := r.w.Root
+		if m := r.w.Member(member); m != nil {
+			base = m.Dir
+		}
+		f = filepath.Join(base, f)
+	}
+	if rel, err := filepath.Rel(r.w.Root, f); err == nil && !strings.HasPrefix(rel, "..") {
+		l.File = filepath.ToSlash(rel)
+	} else {
+		l.File = filepath.ToSlash(f)
+	}
+}
+
+// outcome settles the job from the scheduler's result.
+func (r *run) outcome(ctx context.Context, res *sched.Result) protocol.JobOutcome {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := protocol.JobOutcome{Errors: r.errors}
+	switch {
+	case res.Cancelled || ctx.Err() != nil:
+		out.Status = protocol.JobCancelled
+	case res.Success:
+		out.Status = protocol.JobSucceeded
+		if r.ran == 0 && r.hits > 0 {
+			out.Noop = "up to date"
+		}
+	default:
+		out.Status = protocol.JobFailed
+		out.ExitCode = protocol.ExitFailed
+		onlyTests := len(res.Failed) > 0
+		for _, id := range res.Failed {
+			if !r.steps[id].test || r.testFails[id] == 0 {
+				onlyTests = false
+			}
+		}
+		if onlyTests {
+			out.ExitCode = protocol.ExitTestsFailed
+		}
+	}
+	return out
+}
+
+func firstLine(s string) string {
+	s, _, _ = strings.Cut(s, "\n")
+	if len(s) > 200 {
+		s = s[:200] + "…"
+	}
+	return s
+}

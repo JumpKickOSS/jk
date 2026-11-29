@@ -1,0 +1,445 @@
+//go:build linux
+
+package e2e
+
+import (
+	"crypto/sha256"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"jumpkick.build/jk/internal/transport"
+	"jumpkick.build/jk/packs/java/javatest"
+	"jumpkick.build/jk/packs/java/manifest"
+)
+
+// TestJavaFactsCost measures what the exact graph facts the compile emits (report jk:graph) cost
+// the build, and what they save the graph: jk's tree built through jkd, the same sequence with
+// the facts on and off (JK_GRAPH_FACTS=0: every report empty, the compile as before), each in a
+// fresh home. Run it under the self-host lock (flock -o /var/tmp/jkd-selfhost.lock go test …). Per step the wall, the daemon tree's CPU and its peak by
+// class (the rtSampler of the runtime-hosts bench). After the cold build, the first graph question
+// (the index: with the facts the code parse of every compiled file is skipped), then the jkd
+// process settled; after the ABI edit, the refresh a question makes.
+//
+// Opt-in: JK_E2E_FACTSBENCH=1 (JK_E2E_FACTSBENCH_MODES, default "on,off", in that order; the tree
+// as for TestSelfHostJavaTree). Figures go to the log as table rows (e2e/BENCH.md).
+func TestJavaFactsCost(t *testing.T) {
+	if os.Getenv("JK_E2E_FACTSBENCH") != "1" {
+		t.Skip("measurement: set JK_E2E_FACTSBENCH=1")
+	}
+	src := rtSource(t)
+	modes := strings.Split(cmpOr(os.Getenv("JK_E2E_FACTSBENCH_MODES"), "on,off"), ",")
+	t.Logf("| facts | step | wall | daemon tree CPU | peak RSS, tree | by class: peak sum (count, largest) | load |")
+	for i, mode := range modes {
+		t.Run(fmt.Sprintf("%d-%s", i, mode), func(t *testing.T) { factsCostRun(t, src, mode) })
+	}
+}
+
+func cmpOr(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
+}
+
+func factsCostRun(t *testing.T, src, mode string) {
+	e := javaEnvWith(t, func(dir string) javatest.Stores {
+		s, missing := javatest.SeedLock(t, dir, filepath.Join(src, "jk-lock.toml"))
+		if len(missing) > 0 && os.Getenv("JK_E2E_NETWORK") != "1" {
+			t.Skipf("%d packages the tree's lock names are not on this machine", len(missing))
+		}
+		return s
+	})
+	if mode == "off" {
+		e.vars = append(e.vars, "JK_GRAPH_FACTS=0")
+	}
+	tree := filepath.Join(t.TempDir(), "jk")
+	copySource(t, src, tree)
+	if _, err := manifest.RewriteWorkspace(tree, true); err != nil {
+		t.Fatal(err)
+	}
+	root := func() int { return transport.ReadPID(transport.Paths(e.home)) }
+	classify := func(pid, root int, argv []string) string {
+		if pid == root {
+			return "jkd"
+		}
+		return javaMain(argv)
+	}
+	step := func(name string, args ...string) result {
+		t.Helper()
+		load := loadAvg()
+		s := newRTSampler(root, classify)
+		stop := make(chan struct{})
+		anonFile := make(chan [2]int64, 1)
+		go func() { // jkd's own peak, anonymous (heap, stacks) apart from file-backed (mapped snapshots)
+			var most [2]int64
+			tick := time.NewTicker(100 * time.Millisecond)
+			defer tick.Stop()
+			for {
+				a, f := rssSplit(root())
+				most[0], most[1] = max(most[0], a), max(most[1], f)
+				select {
+				case <-stop:
+					anonFile <- most
+					return
+				case <-tick.C:
+				}
+			}
+		}()
+		r := e.jk(tree, args...)
+		peak, cpu, _, classes := s.done()
+		close(stop)
+		af := <-anonFile
+		t.Logf("| %s | %s | %.1f s | %.0f s | %d MiB | %s; jkd anon %d, file %d MiB | %s |", mode, name, r.wall.Seconds(), cpu.Seconds(), peak>>20, classes, af[0]>>20, af[1]>>20, strings.Fields(load)[0])
+		return r
+	}
+	build := []string{"-O", "jsonl", "build", "-S"}
+	if r := step("cold build", build...); r.code != 0 {
+		t.Fatalf("cold build: %s", errorLines(r.stdout+r.stderr))
+	}
+	var size int64
+	var reports int
+	_ = filepath.Walk(filepath.Join(tree, "target"), func(p string, fi os.FileInfo, err error) error {
+		if err == nil && !fi.IsDir() && strings.HasSuffix(p, "-graph.jsonl") {
+			size += fi.Size()
+			reports++
+		}
+		return nil
+	})
+	t.Logf("%s: %d graph reports, %d MiB", mode, reports, size>>20)
+	r := step("first graph question (index)", "code", "usages", "Hashing.sha256Hex")
+	if r.code != 0 {
+		t.Fatalf("code usages: %s", r)
+	}
+	t.Logf("%s: %s", mode, firstLines(r.stdout, 4))
+	time.Sleep(10 * time.Second)
+	t.Logf("%s: jkd settled 10 s after the question: %d MiB", mode, rssOf(root())>>20)
+	if r := step("warm no-op", build...); r.code != 0 {
+		t.Fatalf("no-op: %s", tail(r.stdout, 20))
+	}
+	hashing := filepath.Join(tree, rtHashing)
+	b, err := os.ReadFile(hashing)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, hashing, strings.Replace(string(b), "return ", "return  ", 1))
+	if r := step("body edit", build...); r.code != 0 {
+		t.Fatalf("body edit: %s", tail(r.stdout, 20))
+	} else {
+		t.Logf("%s: body edit steps run: %s", mode, ranSteps(t, r.stdout))
+	}
+	// The edited source's facts: every report line for it, with the digest it was read from.
+	if now, err := os.ReadFile(hashing); err == nil {
+		sum := sha256.Sum256(now)
+		t.Logf("%s: Hashing.java is sha256:%x", mode, sum)
+	}
+	_ = filepath.Walk(filepath.Join(tree, "target"), func(p string, fi os.FileInfo, err error) error {
+		if err == nil && !fi.IsDir() && strings.HasSuffix(p, "-graph.jsonl") {
+			b, _ := os.ReadFile(p)
+			for _, l := range strings.Split(string(b), "\n") {
+				if strings.Contains(l, "host/Hashing.java\"") {
+					i := max(0, strings.Index(l, `"digest":"`))
+					t.Logf("%s: report %s holds Hashing.java at %.80s", mode, strings.TrimPrefix(p, tree), l[i:])
+				}
+			}
+		}
+		return nil
+	})
+	reportLines := func() map[string]bool {
+		out := map[string]bool{}
+		_ = filepath.Walk(filepath.Join(tree, "target"), func(p string, fi os.FileInfo, err error) error {
+			if err == nil && !fi.IsDir() && strings.HasSuffix(p, "-graph.jsonl") {
+				b, _ := os.ReadFile(p)
+				for _, l := range strings.Split(string(b), "\n") {
+					out[l] = true
+				}
+			}
+			return nil
+		})
+		return out
+	}
+	before := reportLines()
+	i := strings.LastIndex(string(b), "}")
+	write(t, hashing, string(b[:i])+"    public static int jkdSelfHostProbe() {\n        return 1;\n    }\n}\n")
+	if r := step("ABI edit", build...); r.code != 0 {
+		t.Fatalf("ABI edit: %s", tail(r.stdout, 20))
+	}
+	changedLines := 0
+	for l := range reportLines() {
+		if !before[l] {
+			changedLines++
+		}
+	}
+	t.Logf("%s: the ABI edit changed %d report lines of %d", mode, changedLines, len(before))
+	if b, err := os.ReadFile(transport.Paths(e.home).Log); err == nil {
+		for _, l := range strings.Split(string(b), "\n") {
+			if strings.Contains(l, "fact reports read") || strings.Contains(l, "graph: refreshed") {
+				t.Logf("%s: jkd log: %s", mode, l)
+			}
+		}
+	}
+	r = step("graph question after the ABI edit", "code", "usages", "Hashing.sha256Hex")
+	if r.code != 0 {
+		t.Fatalf("code usages: %s", r)
+	}
+	t.Logf("%s: %s", mode, firstLines(r.stdout, 4))
+	if keep := os.Getenv("JK_E2E_FACTSBENCH_LOG"); keep != "" {
+		if b, err := os.ReadFile(transport.Paths(e.home).Log); err == nil {
+			_ = os.WriteFile(keep+"-"+mode+".log", b, 0o644)
+		}
+	}
+	stopAndWait(t, e)
+}
+
+func firstLines(s string, n int) string {
+	lines := strings.Split(strings.TrimSpace(s), "\n")
+	if len(lines) > n {
+		lines = append(lines[:n], "…", lines[len(lines)-1])
+	}
+	return strings.Join(lines, " / ")
+}
+
+// rssOf is a process's resident size in bytes (Linux; 0 elsewhere or when gone).
+func rssOf(pid int) int64 {
+	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/status", pid))
+	if err != nil {
+		return 0
+	}
+	for _, l := range strings.Split(string(b), "\n") {
+		if strings.HasPrefix(l, "VmRSS:") {
+			var kb int64
+			fmt.Sscan(strings.TrimSpace(strings.TrimPrefix(l, "VmRSS:")), &kb)
+			return kb << 10
+		}
+	}
+	return 0
+}
+
+// errorLines are the lines of -O jsonl output that carry an error, else its tail.
+func errorLines(out string) string {
+	var keep []string
+	for _, l := range strings.Split(out, "\n") {
+		if strings.Contains(l, `"severity":"error"`) || strings.Contains(l, `"status":"failed"`) {
+			keep = append(keep, l)
+		}
+	}
+	if len(keep) == 0 {
+		return tail(out, 30)
+	}
+	return strings.Join(keep, "\n")
+}
+
+// rssSplit is a process's anonymous and file-backed resident sizes in bytes (Linux).
+func rssSplit(pid int) (anon, file int64) {
+	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/status", pid))
+	if err != nil {
+		return 0, 0
+	}
+	for _, l := range strings.Split(string(b), "\n") {
+		var kb int64
+		switch {
+		case strings.HasPrefix(l, "RssAnon:"):
+			fmt.Sscan(strings.TrimSpace(strings.TrimPrefix(l, "RssAnon:")), &kb)
+			anon = kb << 10
+		case strings.HasPrefix(l, "RssFile:"):
+			fmt.Sscan(strings.TrimSpace(strings.TrimPrefix(l, "RssFile:")), &kb)
+			file = kb << 10
+		}
+	}
+	return anon, file
+}
+
+// ranSteps is the steps a -O jsonl build ran (not cached), with their status.
+func ranSteps(t *testing.T, out string) string {
+	var ran []string
+	for k, v := range stepStatuses(t, out) {
+		if v != "cached" {
+			ran = append(ran, k+"="+v)
+		}
+	}
+	slices.Sort(ran)
+	return strings.Join(ran, ", ")
+}
+
+// TestJavaTestsExactCost measures the background test compile on jk's tree: after a cold
+// build -S, the first graph question (which starts it), a build -S asked for while it runs (it
+// must not wait for it), and how long until the graph is exact, with jkd's and the tree's peaks.
+// Opt-in: JK_E2E_TESTSEXACT=1 (the tree as for TestSelfHostJavaTree); run it under the self-host
+// lock (flock -o /var/tmp/jkd-selfhost.lock go test …).
+func TestJavaTestsExactCost(t *testing.T) {
+	if os.Getenv("JK_E2E_TESTSEXACT") != "1" {
+		t.Skip("measurement: set JK_E2E_TESTSEXACT=1")
+	}
+	src := rtSource(t)
+	e := javaEnvWith(t, func(dir string) javatest.Stores {
+		s, missing := javatest.SeedLock(t, dir, filepath.Join(src, "jk-lock.toml"))
+		if len(missing) > 0 && os.Getenv("JK_E2E_NETWORK") != "1" {
+			t.Skipf("%d packages the tree's lock names are not on this machine", len(missing))
+		}
+		return s
+	})
+	tree := filepath.Join(t.TempDir(), "jk")
+	copySource(t, src, tree)
+	if _, err := manifest.RewriteWorkspace(tree, true); err != nil {
+		t.Fatal(err)
+	}
+	root := func() int { return transport.ReadPID(transport.Paths(e.home)) }
+	classify := func(pid, root int, argv []string) string {
+		if pid == root {
+			return "jkd"
+		}
+		return javaMain(argv)
+	}
+	if w := os.Getenv("JK_TEST_COMPILE_WORKERS"); w != "" {
+		e.vars = append(e.vars, "JK_TEST_COMPILE_WORKERS="+w) // the background compile's actions at once
+	}
+	cs := newRTSampler(root, classify)
+	if r := e.jk(tree, "-O", "jsonl", "build", "-S"); r.code != 0 {
+		t.Fatalf("cold build: %s", errorLines(r.stdout+r.stderr))
+	}
+	if peak, cpu, _, classes := cs.done(); true {
+		t.Logf("cold build -S: tree peak %d MiB, CPU %.0f s (%s); load %s", peak>>20, cpu.Seconds(), classes, strings.Fields(loadAvg())[0])
+	}
+	if os.Getenv("JK_E2E_TESTSEXACT_CANCEL") == "1" {
+		// A user's build with tests cancelled 15 s in (as the background compile is when a build
+		// arrives), then built again: does the restart compile?
+		cmd := exec.Command(filepath.Join(bin, exe("jk")), "build", "-m", "server/engine")
+		cmd.Dir, cmd.Env = tree, e.vars
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(15 * time.Second)
+		_ = cmd.Process.Signal(os.Interrupt)
+		_ = cmd.Wait()
+		r := e.jk(tree, "-O", "jsonl", "build", "-m", "server/engine")
+		t.Logf("after a cancelled build, build -m server/engine: exit %d, %.1f s: %s", r.code, r.wall.Seconds(), firstLines(errorLines(r.stdout+r.stderr), 6))
+		stopAndWait(t, e)
+		return
+	}
+	if probe := os.Getenv("JK_E2E_TESTSEXACT_PROBE"); probe != "" {
+		// A comparison: the same members built by the CLI before any question (tests run).
+		r := e.jk(tree, append([]string{"-O", "jsonl"}, strings.Fields(probe)...)...)
+		t.Logf("probe %q: exit %d, %.1f s: %s", probe, r.code, r.wall.Seconds(), firstLines(errorLines(r.stdout+r.stderr), 6))
+	}
+	s := newRTSampler(root, classify)
+	start := time.Now()
+	ask := func() (map[string]any, result) {
+		r := e.jk(tree, "-O", "jsonl", "code", "usages", "Hashing.sha256Hex(Path)")
+		return summaryOf(t, r, "graph-usages"), r
+	}
+	sum, r := ask()
+	t.Logf("first question: %.1f s (load %s); note: %s", r.wall.Seconds(), strings.Fields(loadAvg())[0], firstLines(fmt.Sprint(sum["note"]), 3))
+	if os.Getenv("JK_E2E_TESTSEXACT_ALONE") != "1" {
+		time.Sleep(15 * time.Second)
+		b := e.jk(tree, "-O", "jsonl", "build", "-S")
+		t.Logf("build -S beside the background compile: %.1f s, exit %d (load %s)", b.wall.Seconds(), b.code, strings.Fields(loadAvg())[0])
+	}
+	for time.Since(start) < 15*time.Minute {
+		time.Sleep(5 * time.Second)
+		sum, r = ask()
+		if !strings.Contains(fmt.Sprint(sum["note"]), "compiling the tests") {
+			break
+		}
+	}
+	peak, cpu, _, classes := s.done()
+	t.Logf("exact after %.0f s: tier %v complete %v; daemon tree CPU %.0f s, peak %d MiB (%s); load %s", time.Since(start).Seconds(), sum["tier"], sum["complete"], cpu.Seconds(), peak>>20, classes, strings.Fields(loadAvg())[0])
+	t.Logf("last answer: %s; note: %s", firstLines(r.stdout, 2), firstLines(fmt.Sprint(sum["note"]), 4))
+	if h := e.jk(tree, "history", "-n", "8"); h.code == 0 {
+		t.Logf("history:\n%s", h.stdout)
+	}
+	if h := e.jk(tree, "results"); h.code == 0 {
+		t.Logf("last results:\n%s", firstLines(h.stdout, 40))
+	}
+	if b, err := os.ReadFile(transport.Paths(e.home).Log); err == nil {
+		for _, l := range strings.Split(string(b), "\n") {
+			if strings.Contains(l, "background test compile") || strings.Contains(l, "no build compiles") {
+				t.Logf("jkd log: %s", l)
+			}
+		}
+	}
+	stopAndWait(t, e)
+}
+
+// TestJavaRenameOnTree renames a method used across jk's tree through jkd's MCP rename tool and
+// logs what it did and cost: after a cold build -S, Hashing.sha256Hex(Path) (about 260 files use
+// it) to sha256HexOf. Opt-in: JK_E2E_RENAMEBENCH=1 (the tree as for TestSelfHostJavaTree); run it
+// under the self-host lock.
+func TestJavaRenameOnTree(t *testing.T) {
+	if os.Getenv("JK_E2E_RENAMEBENCH") != "1" {
+		t.Skip("measurement: set JK_E2E_RENAMEBENCH=1")
+	}
+	src := rtSource(t)
+	e := javaEnvWith(t, func(dir string) javatest.Stores {
+		s, missing := javatest.SeedLock(t, dir, filepath.Join(src, "jk-lock.toml"))
+		if len(missing) > 0 && os.Getenv("JK_E2E_NETWORK") != "1" {
+			t.Skipf("%d packages the tree's lock names are not on this machine", len(missing))
+		}
+		return s
+	})
+	tree := filepath.Join(t.TempDir(), "jk")
+	copySource(t, src, tree)
+	if _, err := manifest.RewriteWorkspace(tree, true); err != nil {
+		t.Fatal(err)
+	}
+	rtGitInit(t, tree, e.vars) // the edits each rename makes, counted by git
+	coldStart := time.Now()
+	if r := e.jk(tree, "-O", "jsonl", "build", "-S"); r.code != 0 {
+		t.Fatalf("cold build: %s", errorLines(r.stdout+r.stderr))
+	}
+	t.Logf("cold build -S: %v (load %s)", time.Since(coldStart).Round(100*time.Millisecond), strings.Fields(loadAvg())[0])
+	root := func() int { return transport.ReadPID(transport.Paths(e.home)) }
+	classify := func(pid, root int, argv []string) string {
+		if pid == root {
+			return "jkd"
+		}
+		return javaMain(argv)
+	}
+	for _, args := range shipSteps {
+		s := newRTSampler(root, classify)
+		load := strings.Fields(loadAvg())[0]
+		start := time.Now()
+		r := e.jk(tree, args...)
+		wall := time.Since(start)
+		peak, cpu, _, classes := s.done()
+		t.Logf("| jkd: jk %s | %.1f s | %.0f CPU-s | %d MiB | %s | load %s | exit %d |", strings.Join(args, " "), wall.Seconds(), cpu.Seconds(), peak>>20, classes, load, r.code)
+		t.Logf("output: %s", tail(r.stdout+r.stderr, 6))
+	}
+	gitShortstat(t, tree, e.vars)
+	c := e.mcp(tree)
+	c.call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{},
+		"clientInfo": map[string]any{"name": "e2e", "version": "1"}})
+	c.notify("notifications/initialized")
+	for _, step := range renameSteps {
+		s := newRTSampler(root, classify)
+		load := strings.Fields(loadAvg())[0]
+		start := time.Now()
+		out, isErr := c.tool("rename", map[string]any{"address": step.address, "to": step.to, "dir": tree, "check": false})
+		wall := time.Since(start)
+		peak, cpu, _, classes := s.done()
+		t.Logf("| jkd: rename %s → %s | %.1f s | %.0f CPU-s | %d MiB | %s | load %s | error %v | %s |", step.address, step.to, wall.Seconds(), cpu.Seconds(), peak>>20, classes, load, isErr, gitShortstat(t, tree, e.vars))
+		t.Logf("answer: %s", firstLines(out, 8))
+		for i, l := range strings.Split(strings.TrimSpace(out), "\n") {
+			if i >= 8 && (strings.Contains(l, "Checked by") || strings.HasPrefix(l, "Not done")) {
+				t.Logf("answer: %s", l)
+			}
+		}
+	}
+	// Whether the tree still compiles after both, as the Java-only jk's run checks it.
+	after := time.Now()
+	r := e.jk(tree, "-O", "jsonl", "build", "-S")
+	t.Logf("build -S after both renames: %v, exit %d", time.Since(after).Round(100*time.Millisecond), r.code)
+	if r.code != 0 {
+		t.Errorf("the tree does not build after the renames: %s", errorLines(r.stdout+r.stderr))
+	}
+	stopAndWait(t, e)
+	if out := os.Getenv("JK_E2E_RENAME_LOG"); out != "" { // jkd's log, for what each rename built
+		if b, err := os.ReadFile(transport.Paths(e.home).Log); err == nil {
+			_ = os.WriteFile(out, b, 0o644)
+		}
+	}
+}

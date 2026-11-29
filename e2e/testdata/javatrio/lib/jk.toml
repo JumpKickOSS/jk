@@ -1,0 +1,7 @@
+name = "lib"
+
+[java.dependencies]
+commons-lang3 = "3.21.0"
+
+[java.test-dependencies]
+junit-jupiter = "6.1.3"

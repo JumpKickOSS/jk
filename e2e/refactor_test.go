@@ -1,0 +1,282 @@
+package e2e
+
+import (
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+)
+
+// The rename and delete tools on the Java fixture, through jk mcp: each case builds a fresh copy,
+// calls the tool, and checks what jkd wrote and said. Cases from the old engine's GraphRenameTest,
+// RenameFieldTest, RenameTypeTest and SafeDeleteTest, as far as the fixture's code allows.
+func TestJavaRefactor(t *testing.T) {
+	e := javaEnv(t)
+	start := func(t *testing.T) (string, *mcpClient) {
+		t.Helper()
+		dir := fixture(t, "javagraph")
+		if r := firstJavaBuild(t, e, dir, "build"); r.code != 0 {
+			t.Fatalf("build: %s", r)
+		}
+		c := e.mcpFor(t, dir)
+		c.call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{},
+			"clientInfo": map[string]any{"name": "e2e", "version": "1"}})
+		c.notify("notifications/initialized")
+		return dir, c
+	}
+	read := func(t *testing.T, dir, p string) string {
+		t.Helper()
+		b, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(p)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	const square = "impl/src/main/java/shapes/impl/Square.java"
+	const gallery = "impl/src/main/java/shapes/impl/Gallery.java"
+	const circle = "impl/src/main/java/shapes/impl/Circle.java"
+	const shape = "api/src/main/java/shapes/api/Shape.java"
+
+	t.Run("an interface method, its implementations and every call through it", func(t *testing.T) {
+		dir, c := start(t)
+		out, isErr := c.tool("rename", map[string]any{"address": "Shape.area", "to": "surface", "dir": dir, "check": false})
+		if isErr || !strings.Contains(out, "Renamed Shape.area to surface") || !strings.Contains(out, "Checked by JumpKick") {
+			t.Fatalf("rename: %v\n%s", isErr, out)
+		}
+		for _, p := range []string{shape, square, circle, gallery} {
+			if s := read(t, dir, p); strings.Contains(s, "area()") || !strings.Contains(s, "surface()") {
+				t.Errorf("%s still names area() or lacks surface():\n%s", p, s)
+			}
+		}
+		// The same call again changes nothing and says so.
+		out, _ = c.tool("rename", map[string]any{"address": "Shape.area", "to": "surface", "dir": dir, "check": false})
+		if !strings.Contains(out, "Already renamed") {
+			t.Errorf("again: %s", out)
+		}
+	})
+
+	t.Run("a type, its constructors, its file and every use", func(t *testing.T) {
+		dir, c := start(t)
+		out, isErr := c.tool("rename", map[string]any{"address": "Square", "to": "Box", "dir": dir, "check": true})
+		if isErr || !strings.Contains(out, "Moved "+square) {
+			t.Fatalf("rename: %v\n%s", isErr, out)
+		}
+		if _, err := os.Stat(filepath.Join(dir, square)); err == nil {
+			t.Error("Square.java is still there")
+		}
+		box := read(t, dir, "impl/src/main/java/shapes/impl/Box.java")
+		for _, want := range []string{"public class Box implements Shape", "public Box(double side)", "public Box()", "return new Box(side * 2)", "this(1)"} {
+			if !strings.Contains(box, want) {
+				t.Errorf("Box.java lacks %q:\n%s", want, box)
+			}
+		}
+		if g := read(t, dir, gallery); strings.Contains(g, "Square") || !strings.Contains(g, "new Box(3)") {
+			t.Errorf("Gallery.java:\n%s", g)
+		}
+		if !strings.Contains(out, "passed") {
+			t.Errorf("check: no test line:\n%s", out)
+		}
+	})
+
+	t.Run("a field and every read and write", func(t *testing.T) {
+		dir, c := start(t)
+		out, isErr := c.tool("rename", map[string]any{"address": "Square.side", "to": "edge", "dir": dir, "check": false})
+		if isErr {
+			t.Fatalf("rename: %s", out)
+		}
+		s := read(t, dir, square)
+		for _, want := range []string{"private final double edge;", "this.edge = side;", "return edge * edge;", "new Square(edge * 2)"} {
+			if !strings.Contains(s, want) {
+				t.Errorf("Square.java lacks %q:\n%s", want, s)
+			}
+		}
+	})
+
+	t.Run("a record component and its accessor", func(t *testing.T) {
+		dir, c := start(t)
+		out, isErr := c.tool("rename", map[string]any{"address": "Circle.radius", "to": "r", "dir": dir, "check": false})
+		if isErr {
+			t.Fatalf("rename: %s", out)
+		}
+		if s := read(t, dir, circle); !strings.Contains(s, "record Circle(double r)") || !strings.Contains(s, "r * r") {
+			t.Errorf("Circle.java:\n%s", s)
+		}
+	})
+
+	t.Run("refusals write nothing", func(t *testing.T) {
+		dir, c := start(t)
+		before := read(t, dir, square)
+		for _, tc := range []struct{ address, to, want string }{
+			{"Square.grow", "area", "already declares area"},
+			{"Square.grow", "class", "reserved word"},
+			{"Square.grow", "a.b.grow", "use move("},
+			{"Square.nothing", "x", "no declaration"},
+			{"Square.side", "resized", "already declares resized"},
+		} {
+			out, isErr := c.tool("rename", map[string]any{"address": tc.address, "to": tc.to, "dir": dir})
+			if !isErr || !strings.Contains(out, tc.want) || !strings.Contains(out, "Nothing was edited") {
+				t.Errorf("rename %s to %s: %v\n%s", tc.address, tc.to, isErr, out)
+			}
+		}
+		if read(t, dir, square) != before {
+			t.Error("a refusal edited Square.java")
+		}
+	})
+
+	t.Run("a rename that does not compile is undone whole", func(t *testing.T) {
+		dir, c := start(t)
+		before := read(t, dir, square)
+		// Square grow() returning Square cannot be Object's int hashCode().
+		out, isErr := c.tool("rename", map[string]any{"address": "Square.grow", "to": "hashCode", "dir": dir})
+		if !isErr || !strings.Contains(out, "build failed") {
+			t.Fatalf("rename: %v\n%s", isErr, out)
+		}
+		if read(t, dir, square) != before {
+			t.Error("Square.java was not restored")
+		}
+	})
+
+	t.Run("a rename a local would shadow is undone by the proof", func(t *testing.T) {
+		dir, c := start(t)
+		p := "impl/src/main/java/shapes/impl/Counter.java"
+		write(t, filepath.Join(dir, p), "package shapes.impl;\n\nclass Counter {\n    int total;\n\n    int add(int count) {\n        return total + count;\n    }\n}\n")
+		before := read(t, dir, p)
+		out, isErr := c.tool("rename", map[string]any{"address": "Counter.total", "to": "count", "dir": dir})
+		if !isErr || !strings.Contains(out, "not the planned ones") {
+			t.Fatalf("rename: %v\n%s", isErr, out)
+		}
+		if read(t, dir, p) != before {
+			t.Error("Counter.java was not restored")
+		}
+	})
+
+	t.Run("delete refuses while anything uses it and removes it when nothing does", func(t *testing.T) {
+		dir, c := start(t)
+		out, isErr := c.tool("delete", map[string]any{"address": "Square.area", "dir": dir})
+		if !isErr || !strings.Contains(out, "overrides") {
+			t.Errorf("delete an override: %v\n%s", isErr, out)
+		}
+		out, isErr = c.tool("delete", map[string]any{"address": "Area.of", "dir": dir})
+		if !isErr || !strings.Contains(out, "Gallery.java:") {
+			t.Errorf("delete a used method: %v\n%s", isErr, out)
+		}
+		out, isErr = c.tool("delete", map[string]any{"address": "Square.grow", "dir": dir})
+		if isErr || !strings.Contains(out, "Deleted Square.grow") {
+			t.Fatalf("delete an unused method: %v\n%s", isErr, out)
+		}
+		if s := read(t, dir, square); strings.Contains(s, "grow") || strings.Contains(s, "resized++") {
+			t.Errorf("Square.java:\n%s", s)
+		}
+		out, isErr = c.tool("delete", map[string]any{"address": "GalleryTest.main", "dir": dir})
+		if !isErr || !strings.Contains(out, "a runtime or tool calls") {
+			t.Errorf("delete main: %v\n%s", isErr, out)
+		}
+	})
+
+	t.Run("delete takes a type's file when the type is all it declares", func(t *testing.T) {
+		dir, c := start(t)
+		p := "impl/src/main/java/shapes/impl/Unused.java"
+		write(t, filepath.Join(dir, p), "package shapes.impl;\n\n/** Nothing uses this. */\nfinal class Unused {\n    int x;\n}\n")
+		out, isErr := c.tool("delete", map[string]any{"address": "Unused", "dir": dir})
+		if isErr || !strings.Contains(out, p+" removed") {
+			t.Fatalf("delete: %v\n%s", isErr, out)
+		}
+		if _, err := os.Stat(filepath.Join(dir, p)); err == nil {
+			t.Error("Unused.java is still there")
+		}
+	})
+}
+
+// The rename tool on a Go module: a function used across packages, and an interface method with
+// its implementation and the call through it, from the Go pack's exact facts.
+func TestGoRefactor(t *testing.T) {
+	if testing.Short() {
+		t.Skip("-short")
+	}
+	e := newEnv(t)
+	dir := fixture(t, "tiny")
+	write(t, filepath.Join(dir, "calc", "shape.go"), "package calc\n\n// Shape has an area.\ntype Shape interface{ Area() int }\n\n// Sq is a square.\ntype Sq struct{ S int }\n\n// Area is the square's.\nfunc (q Sq) Area() int { return q.S * q.S }\n\n// Total is s's area.\nfunc Total(s Shape) int { return s.Area() }\n")
+	if r := e.jk(dir, "build"); r.code != 0 {
+		t.Fatalf("build: %s", r)
+	}
+	c := e.mcp(dir)
+	c.call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{},
+		"clientInfo": map[string]any{"name": "e2e", "version": "1"}})
+	c.notify("notifications/initialized")
+	read := func(p string) string {
+		b, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(p)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	out, isErr := c.tool("rename", map[string]any{"address": "calc.Add", "to": "Plus", "dir": dir, "check": true})
+	if isErr || !strings.Contains(out, "Checked by JumpKick") {
+		t.Fatalf("rename Add: %v\n%s", isErr, out)
+	}
+	if s := read("cmd/tiny/main.go"); !strings.Contains(s, "calc.Plus(1, 2)") {
+		t.Errorf("main.go:\n%s", s)
+	}
+	if s := read("calc/calc.go"); !strings.Contains(s, "func Plus(a, b int)") {
+		t.Errorf("calc.go:\n%s", s)
+	}
+	out, isErr = c.tool("rename", map[string]any{"address": "Shape.Area", "to": "Size", "dir": dir})
+	if isErr {
+		t.Fatalf("rename Shape.Area: %s", out)
+	}
+	if s := read("calc/shape.go"); strings.Contains(s, "Area()") || !strings.Contains(s, "func (q Sq) Size() int") || !strings.Contains(s, "s.Size()") {
+		t.Errorf("shape.go:\n%s", s)
+	}
+	out, isErr = c.tool("rename", map[string]any{"address": "calc.Mul", "to": "func", "dir": dir})
+	if !isErr || !strings.Contains(out, "reserved word") {
+		t.Errorf("rename to a keyword: %v\n%s", isErr, out)
+	}
+}
+
+// Safe-edit tokens on a real rename: read ends with the file's sha; a rename given a sha the
+// file no longer has refuses and edits nothing; one given the current sha renames and ends with
+// new_sha, which the next rename takes as its base with no read between.
+func TestGoRefactorSHAChain(t *testing.T) {
+	if testing.Short() {
+		t.Skip("-short")
+	}
+	e := newEnv(t)
+	dir := fixture(t, "tiny")
+	if r := e.jk(dir, "build"); r.code != 0 {
+		t.Fatalf("build: %s", r)
+	}
+	c := e.mcp(dir)
+	c.call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{},
+		"clientInfo": map[string]any{"name": "e2e", "version": "1"}})
+	c.notify("notifications/initialized")
+	shaOf := regexp.MustCompile(`calc/calc\.go@([0-9a-f]{12})`)
+	out, isErr := c.tool("skill", map[string]any{"tool": "read", "args": map[string]any{"address": "calc.Add", "dir": dir}})
+	m := shaOf.FindStringSubmatch(out)
+	if isErr || m == nil || !strings.Contains(out, "\nsha calc/calc.go@") {
+		t.Fatalf("read: %q", out)
+	}
+	calc := filepath.Join(dir, "calc", "calc.go")
+	before, err := os.ReadFile(calc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, calc, string(before)+"\n// touched\n")
+	out, isErr = c.tool("rename", map[string]any{"goal": "rename Add", "address": "calc.Add", "to": "Plus", "base_sha": "calc/calc.go@" + m[1]})
+	if after, _ := os.ReadFile(calc); !isErr || !strings.HasPrefix(out, "base_sha mismatch: calc/calc.go is now @") || strings.Contains(string(after), "Plus") {
+		t.Fatalf("stale base_sha: %v %q", isErr, out)
+	}
+	write(t, calc, string(before))
+	t0 := time.Now()
+	out, isErr = c.tool("rename", map[string]any{"goal": "rename Add", "address": "calc.Add", "to": "Plus", "base_sha": "calc/calc.go@" + m[1]})
+	t.Logf("rename with base_sha in %v: %q", time.Since(t0).Round(time.Millisecond), out)
+	m = shaOf.FindStringSubmatch(out)
+	if isErr || m == nil || !strings.Contains(out, "\nnew_sha ") || !strings.Contains(out, "cmd/tiny/main.go@") {
+		t.Fatalf("rename: %v %q", isErr, out)
+	}
+	out, isErr = c.tool("rename", map[string]any{"goal": "rename Plus", "address": "calc.Plus", "to": "Sum", "base_sha": "calc/calc.go@" + m[1]})
+	if b, _ := os.ReadFile(calc); isErr || !strings.Contains(string(b), "func Sum(a, b int)") {
+		t.Fatalf("chained rename: %v %q", isErr, out)
+	}
+}

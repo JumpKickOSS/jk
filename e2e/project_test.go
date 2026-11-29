@@ -1,0 +1,244 @@
+package e2e
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// TestJavaNew makes projects from the Java pack's templates through the real jk and jkd: a project
+// of its own (jkd's format, the seeded .gitignore, AGENTS.md wired), a dry run that writes
+// nothing, a member of a jkd-format workspace (listed in the root's members, the root's identity
+// left to the root), the template list and lint; with JK_E2E_NETWORK=1 the new project builds
+// and its tests pass.
+func TestJavaNew(t *testing.T) {
+	e := javaEnv(t)
+	top := t.TempDir()
+	// A repository's top: the climb for a project to join stops here.
+	if err := os.Mkdir(filepath.Join(top, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	r := e.jk(top, "new", "-t", "library", "-U", "com.acme", "demo")
+	if r.code != 0 {
+		t.Fatalf("jk new: %s", r)
+	}
+	demo := filepath.Join(top, "demo")
+	manifest := read(t, filepath.Join(demo, "jk.toml"))
+	for _, want := range []string{"name = \"demo\"", "[java]", "group = \"com.acme\"", "[java.nullness]", "[test.suites.network]", "[format]"} {
+		if !strings.Contains(manifest, want) {
+			t.Errorf("jk.toml has no %q:\n%s", want, manifest)
+		}
+	}
+	if top := topLevel(manifest); strings.Contains(top, "group") || strings.Contains(top, "java") || strings.Contains(manifest, "\n[nullness]") {
+		t.Errorf("jk.toml is in jk's flat format:\n%s", manifest)
+	}
+	for _, f := range []string{".gitignore", "AGENTS.md", "src/main/java/com/acme/Greeter.java", "src/test/java/com/acme/GreeterTest.java"} {
+		if _, err := os.Stat(filepath.Join(demo, f)); err != nil {
+			t.Errorf("jk new wrote no %s: %v\n%s", f, err, r)
+		}
+	}
+	if !strings.Contains(r.stdout, "New Project") || !strings.Contains(r.stdout, "AGENTS.md") {
+		t.Errorf("jk new's report: %s", r)
+	}
+	if r := e.jk(top, "new", "demo"); r.code == 0 {
+		t.Errorf("jk new over an existing project succeeded: %s", r)
+	}
+
+	// No group given: as jk new, a project of its own takes it from the git user's email.
+	writeAll(t, filepath.Join(e.user, ".gitconfig"), "[user]\n\tname = Made Up\n\temail = made-up@users.noreply.github.com\n")
+	// The pack's processes read the private HOME, not the account's (the JVM's user.home is the
+	// password database's unless the host sets it).
+	if r := e.jk(top, "new", "-t", "library", "guessed"); r.code != 0 || !strings.Contains(read(t, filepath.Join(top, "guessed", "jk.toml")), "group = \"io.github.madeup\"") {
+		t.Errorf("jk new without --group: %s\n%s", r, read(t, filepath.Join(top, "guessed", "jk.toml")))
+	}
+
+	r = e.jk(top, "new", "--dry-run", "-t", "app", "preview")
+	if r.code != 0 || !strings.Contains(r.stdout, "would write jk.toml") || !strings.Contains(r.stdout, "[java]") {
+		t.Fatalf("jk new --dry-run: %s", r)
+	}
+	if _, err := os.Stat(filepath.Join(top, "preview")); err == nil {
+		t.Fatal("jk new --dry-run wrote the project")
+	}
+
+	// A member of a workspace in jkd's format: the root's group, version and Java level are the
+	// member's by inheritance, so the member's manifest leaves them out, as jk's does.
+	ws := filepath.Join(top, "ws")
+	writeAll(t, filepath.Join(ws, "jk.toml"), "name = \"ws\"\nversion = \"1.2.0\"\n\n[java]\nversion = 25\ngroup = \"com.acme\"\n\n[workspace]\nmembers = []\n")
+	r = e.jk(ws, "new", "-t", "library", "core")
+	if r.code != 0 || !strings.Contains(r.stdout, "New Member") {
+		t.Fatalf("jk new (member): %s", r)
+	}
+	if root := read(t, filepath.Join(ws, "jk.toml")); !strings.Contains(root, "members = [\"core\"]") {
+		t.Fatalf("the root does not list the member:\n%s", root)
+	}
+	member := read(t, filepath.Join(ws, "core", "jk.toml"))
+	if !strings.Contains(member, "name = \"core\"") || strings.Contains(member, "group") || strings.Contains(member, "version = ") {
+		t.Errorf("the member's manifest keeps what the root gives it:\n%s", member)
+	}
+	if _, err := os.Stat(filepath.Join(ws, "core", "AGENTS.md")); err == nil {
+		t.Error("a member was wired for agents (its workspace root is)")
+	}
+	if r := e.jk(ws, "new", "-N", "-t", "library", "alone"); r.code != 0 || strings.Contains(read(t, filepath.Join(ws, "jk.toml")), "alone") {
+		t.Errorf("jk new -N listed the project in the workspace: %s", r)
+	}
+
+	r = e.jk(top, "template", "list")
+	if r.code != 0 || !strings.Contains(r.stdout, "app") || !strings.Contains(r.stdout, "library") {
+		t.Fatalf("jk template list: %s", r)
+	}
+	bad := filepath.Join(top, "templates", "broken.g8")
+	writeAll(t, filepath.Join(bad, ".jk-template.toml"), "language = \"java\"\nname = \"broken\"\n\n[[ask]]\nkey = \"x\"\nkind = \"nonsense\"\n")
+	writeAll(t, filepath.Join(bad, "src", "main", "g8", "jk.toml"), "name = \"$name$\"\n")
+	if r := e.jk(top, "template", "lint", "templates"); r.code == 0 {
+		t.Errorf("jk template lint passed a broken template: %s", r)
+	}
+
+	// The MCP tool new: the same templates and the same project.
+	c := e.mcp(top)
+	c.call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{},
+		"clientInfo": map[string]any{"name": "e2e", "version": "1"}})
+	c.notify("notifications/initialized")
+	if text, isErr := c.tool("new", map[string]any{"action": "templates", "dir": top}); isErr || !strings.Contains(text, "library (java)") {
+		t.Fatalf("new(action=templates): %v %s", isErr, text)
+	}
+	text, isErr := c.tool("new", map[string]any{"name": "viamcp", "template": "library", "dir": top, "group": "com.acme"})
+	if isErr || !strings.Contains(text, "created "+filepath.Join(top, "viamcp")) || !strings.Contains(text, "bind {dir:") {
+		t.Fatalf("new: %v %s", isErr, text)
+	}
+	for _, f := range []string{"jk.toml", "AGENTS.md", "src/main/java/com/acme/Greeter.java"} {
+		if _, err := os.Stat(filepath.Join(top, "viamcp", f)); err != nil {
+			t.Errorf("new (MCP) wrote no %s: %v", f, err)
+		}
+	}
+
+	if os.Getenv("JK_E2E_NETWORK") != "1" {
+		// Offline, the tools [java.nullness] brings (Error Prone, NullAway) are not in the seeded
+		// stores: the project builds and tests with JSpecify alone in their place.
+		t.Log("JK_E2E_NETWORK unset: the new project is built with JSpecify in place of its [java.nullness] table")
+		m := read(t, filepath.Join(demo, "jk.toml"))
+		write(t, filepath.Join(demo, "jk.toml"), strings.Replace(m, "[java.nullness]\n", "[java.dependencies]\njspecify = \"1.0.0\"\n", 1))
+	}
+	r = firstJavaBuild(t, e, demo, "-O", "jsonl", "test")
+	if r.code != 0 {
+		t.Fatalf("jk test in the new project: %s", r)
+	}
+	if n := passedCases(t, r.stdout); n == 0 {
+		t.Fatalf("jk test in the new project ran no passing test:\n%s", r)
+	}
+}
+
+// passedCases counts the passing test cases of -O jsonl output.
+func passedCases(t *testing.T, out string) int {
+	t.Helper()
+	n := 0
+	for _, ev := range events(t, out) {
+		if res, ok := ev["result"].(map[string]any); ok && ev["type"] == "test-case" && res["outcome"] == "passed" {
+			n++
+		}
+	}
+	return n
+}
+
+// TestJavaImport imports a Maven build through the real jk and jkd: jk.toml in jkd's format,
+// refused over an existing one without --overwrite, a dry run that writes nothing, and the
+// imported project builds and its tests pass.
+func TestJavaImport(t *testing.T) {
+	e := javaEnv(t)
+	dir := t.TempDir()
+	writeAll(t, filepath.Join(dir, "pom.xml"), `<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>com.acme</groupId>
+  <artifactId>legacy</artifactId>
+  <version>1.4.0</version>
+  <properties>
+    <maven.compiler.release>25</maven.compiler.release>
+  </properties>
+  <dependencies>
+    <dependency>
+      <groupId>org.apache.commons</groupId>
+      <artifactId>commons-lang3</artifactId>
+      <version>3.21.0</version>
+    </dependency>
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <version>6.1.3</version>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+</project>
+`)
+	writeAll(t, filepath.Join(dir, "src/main/java/com/acme/Legacy.java"), "package com.acme;\n\npublic final class Legacy {\n    public static String shout(String s) {\n        return org.apache.commons.lang3.StringUtils.upperCase(s);\n    }\n}\n")
+	writeAll(t, filepath.Join(dir, "src/test/java/com/acme/LegacyTest.java"), "package com.acme;\n\nimport static org.junit.jupiter.api.Assertions.assertEquals;\n\nimport org.junit.jupiter.api.Test;\n\nclass LegacyTest {\n    @Test\n    void shouts() {\n        assertEquals(\"HI\", Legacy.shout(\"hi\"));\n    }\n}\n")
+
+	c := e.mcp(dir)
+	c.call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{},
+		"clientInfo": map[string]any{"name": "e2e", "version": "1"}})
+	c.notify("notifications/initialized")
+	if text, isErr := c.tool("import", map[string]any{"dir": dir, "preview": true}); isErr || !strings.Contains(text, "would write "+filepath.Join(dir, "jk.toml")) {
+		t.Fatalf("import(preview) over MCP: %v %s", isErr, text)
+	}
+	r := e.jk(dir, "import", "--dry-run")
+	if r.code != 0 || !strings.Contains(r.stdout, "would write") {
+		t.Fatalf("jk import --dry-run: %s", r)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "jk.toml")); err == nil {
+		t.Fatal("jk import --dry-run wrote jk.toml")
+	}
+	r = e.jk(dir, "import")
+	if r.code != 0 {
+		t.Fatalf("jk import: %s", r)
+	}
+	manifest := read(t, filepath.Join(dir, "jk.toml"))
+	for _, want := range []string{"name     = \"legacy\"", "version  = \"1.4.0\"", "[java]", "group    = \"com.acme\"", "version  = 25", "[java.dependencies]", "commons-lang3", "[java.test-dependencies]", "junit-jupiter"} {
+		if !strings.Contains(manifest, want) {
+			t.Errorf("the imported jk.toml has no %q:\n%s", want, manifest)
+		}
+	}
+	if top := topLevel(manifest); strings.Contains("\n"+manifest, "\n[dependencies]") || strings.Contains(top, "java") || strings.Contains(top, "group") {
+		t.Errorf("the imported jk.toml is in jk's flat format:\n%s", manifest)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "AGENTS.md")); err != nil {
+		t.Errorf("jk import did not wire agents: %v", err)
+	}
+	if r := e.jk(dir, "import"); r.code == 0 {
+		t.Fatalf("jk import over an existing jk.toml succeeded: %s", r)
+	}
+	r = firstJavaBuild(t, e, dir, "-O", "jsonl", "test")
+	if r.code != 0 {
+		t.Fatalf("jk test of the imported project: %s", r)
+	}
+	passed := passedCases(t, r.stdout)
+	if passed != 1 {
+		t.Fatalf("jk test of the imported project ran %d passing tests, want 1:\n%s", passed, r)
+	}
+}
+
+// topLevel is a manifest's text before its first table.
+func topLevel(toml string) string {
+	if i := strings.Index("\n"+toml, "\n["); i >= 0 {
+		return toml[:max(i-1, 0)]
+	}
+	return toml
+}
+
+// writeAll is write, making the parent directories.
+func writeAll(t *testing.T, path, text string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write(t, path, text)
+}
+
+func read(t *testing.T, path string) string {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}

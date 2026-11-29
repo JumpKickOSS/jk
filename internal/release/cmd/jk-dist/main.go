@@ -1,0 +1,304 @@
+// Command jk-dist makes and checks jk releases (package internal/release/dist):
+//
+//	jk-dist build     -version V -out SITE [-pack DIR]... [-platform OS/ARCH]... [-keys K1,K2] [-allow-dirty]
+//	jk-dist sign      -site SITE -version V [-latest] [-key-env NAME | -key-file FILE]
+//	jk-dist verify    -site URL|DIR [-version V] [-keys K1,K2] [-platform OS/ARCH]...
+//	jk-dist manifests -site SITE -version V [-base URL] -out DIR
+//	jk-dist notices   [-check] [-out FILE]
+//	jk-dist keygen    -out FILE
+//
+// Run from the repository root (go run ./internal/release/cmd/jk-dist …). The signing key is
+// base64 of an ed25519 seed, read from $JK_RELEASE_SIGNING_KEY by default; keygen writes one
+// (mode 0600) and prints the public key the clients and installers must trust.
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/base64"
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"jumpkick.build/jk/internal/release"
+	"jumpkick.build/jk/internal/release/dist"
+	"jumpkick.build/jk/internal/release/notices"
+)
+
+type list []string
+
+func (l *list) String() string     { return strings.Join(*l, ",") }
+func (l *list) Set(s string) error { *l = append(*l, s); return nil }
+
+func platforms(l list) ([][2]string, error) {
+	if len(l) == 0 {
+		return dist.Platforms, nil
+	}
+	var out [][2]string
+	for _, p := range l {
+		goos, goarch, ok := strings.Cut(p, "/")
+		if !ok {
+			return nil, fmt.Errorf("-platform %q: want OS/ARCH", p)
+		}
+		out = append(out, [2]string{goos, goarch})
+	}
+	return out, nil
+}
+
+func main() {
+	if len(os.Args) < 2 {
+		fmt.Fprintln(os.Stderr, "usage: jk-dist build|sign|verify|manifests|notices|keygen [flags]")
+		os.Exit(2)
+	}
+	ctx := context.Background()
+	var err error
+	switch os.Args[1] {
+	case "build":
+		err = cmdBuild(ctx, os.Args[2:])
+	case "sign":
+		err = cmdSign(os.Args[2:])
+	case "verify":
+		err = cmdVerify(ctx, os.Args[2:])
+	case "manifests":
+		err = cmdManifests(os.Args[2:])
+	case "notices":
+		err = cmdNotices(os.Args[2:])
+	case "keygen":
+		err = cmdKeygen(os.Args[2:])
+	default:
+		err = fmt.Errorf("unknown command %q", os.Args[1])
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "jk-dist:", err)
+		os.Exit(1)
+	}
+}
+
+func cmdBuild(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("build", flag.ExitOnError)
+	version := fs.String("version", "", "the version, without a leading v")
+	out := fs.String("out", "", "the site directory")
+	dirty := fs.Bool("allow-dirty", false, "build from a tree with uncommitted changes")
+	keys := fs.String("keys", os.Getenv("JK_RELEASE_KEYS"), "release public keys (base64, comma separated) to build into the binaries; the installers must name them too")
+	var packs, plats list
+	fs.Var(&packs, "pack", "a pack directory to ship (repeatable)")
+	fs.Var(&plats, "platform", "OS/ARCH to build (repeatable; default every release platform)")
+	_ = fs.Parse(args)
+	if *version == "" || *out == "" {
+		return errors.New("build needs -version and -out")
+	}
+	ps, err := platforms(plats)
+	if err != nil {
+		return err
+	}
+	root, err := os.Getwd()
+	if err != nil {
+		return err
+	}
+	start := time.Now()
+	arts, err := dist.Build(ctx, dist.Options{Root: root, Version: *version, Out: *out, Platforms: ps, Packs: packs,
+		AllowDirty: *dirty, Keys: strings.FieldsFunc(*keys, func(r rune) bool { return r == ',' || r == ' ' }), Log: func(f string, a ...any) { fmt.Fprintf(os.Stderr, f+"\n", a...) }})
+	if err != nil {
+		return err
+	}
+	for _, a := range arts {
+		fmt.Printf("%s  %s  %d\n", a.SHA256, a.Name, a.Size)
+	}
+	fmt.Fprintf(os.Stderr, "built %d files in %s\n", len(arts), time.Since(start).Round(time.Second))
+	return nil
+}
+
+func signingKey(env, file string) (ed25519.PrivateKey, error) {
+	if file != "" {
+		b, err := os.ReadFile(file)
+		if err != nil {
+			return nil, err
+		}
+		return dist.ParsePrivateKey(string(b))
+	}
+	s := os.Getenv(env)
+	if s == "" {
+		return nil, fmt.Errorf("$%s is empty: no signing key", env)
+	}
+	return dist.ParsePrivateKey(s)
+}
+
+func cmdSign(args []string) error {
+	fs := flag.NewFlagSet("sign", flag.ExitOnError)
+	site := fs.String("site", "", "the site directory")
+	version := fs.String("version", "", "the version to sign")
+	latest := fs.Bool("latest", false, "also point latest/LATEST at the version")
+	keyEnv := fs.String("key-env", "JK_RELEASE_SIGNING_KEY", "the environment variable holding the key")
+	keyFile := fs.String("key-file", "", "a file holding the key, instead of the environment")
+	_ = fs.Parse(args)
+	if *site == "" || *version == "" {
+		return errors.New("sign needs -site and -version")
+	}
+	k, err := signingKey(*keyEnv, *keyFile)
+	if err != nil {
+		return err
+	}
+	if err := dist.Sign(*site, *version, k, *latest, time.Now()); err != nil {
+		return err
+	}
+	fmt.Printf("signed %s with %s\n", *version, dist.PublicKey(k))
+	return nil
+}
+
+func cmdVerify(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("verify", flag.ExitOnError)
+	site := fs.String("site", release.DefaultBase, "the site, a URL or a directory")
+	version := fs.String("version", "", "the version to check (default LATEST's)")
+	keys := fs.String("keys", os.Getenv("JK_RELEASE_KEYS"), "trusted public keys, base64, comma separated")
+	var plats list
+	fs.Var(&plats, "platform", "OS/ARCH that must have an archive (repeatable; default every release platform)")
+	_ = fs.Parse(args)
+	ks, err := release.ParseKeys(*keys)
+	if err != nil {
+		return err
+	}
+	ps, err := platforms(plats)
+	if err != nil {
+		return err
+	}
+	c, err := dist.Verify(ctx, dist.SiteFetcher(*site, nil), *version, ks, ps)
+	if err != nil {
+		return err
+	}
+	what := c.Version
+	if c.Latest {
+		what += " (LATEST)"
+	}
+	fmt.Printf("verified %s: SHA256SUMS signed, %d archives match\n", what, len(c.Archives))
+	return nil
+}
+
+func cmdManifests(args []string) error {
+	fs := flag.NewFlagSet("manifests", flag.ExitOnError)
+	site := fs.String("site", "", "the site directory holding <version>/SHA256SUMS")
+	version := fs.String("version", "", "the version")
+	base := fs.String("base", release.DefaultBase, "the public URL of the site")
+	out := fs.String("out", "", "where jk.rb and jk.json are written")
+	_ = fs.Parse(args)
+	if *site == "" || *version == "" || *out == "" {
+		return errors.New("manifests needs -site, -version and -out")
+	}
+	b, err := os.ReadFile(filepath.Join(*site, *version, "SHA256SUMS"))
+	if err != nil {
+		return err
+	}
+	sums, err := release.ParseSums(b)
+	if err != nil {
+		return err
+	}
+	rb, err := dist.Homebrew(*base, *version, sums)
+	if err != nil {
+		return err
+	}
+	js, err := dist.Scoop(*base, *version, sums)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(*out, 0o755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(*out, "jk.rb"), []byte(rb), 0o644); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(*out, "jk.json"), []byte(js), 0o644)
+}
+
+// NoticesFile is the repository's third-party notices, the file every archive carries.
+const NoticesFile = "THIRD_PARTY_NOTICES.md"
+
+func cmdNotices(args []string) error {
+	fs := flag.NewFlagSet("notices", flag.ExitOnError)
+	check := fs.Bool("check", false, "fail when the file is not what it would be regenerated as")
+	out := fs.String("out", NoticesFile, "the file")
+	_ = fs.Parse(args)
+	root, err := os.Getwd()
+	if err != nil {
+		return err
+	}
+	b, err := RootNotices(root)
+	if err != nil {
+		return err
+	}
+	if *check {
+		old, _ := os.ReadFile(*out)
+		if !bytes.Equal(old, b) {
+			return fmt.Errorf("%s is out of date: run go run ./internal/release/cmd/jk-dist notices", *out)
+		}
+		return nil
+	}
+	return os.WriteFile(*out, b, 0o644)
+}
+
+// Commands are the repository's shipped Go commands.
+var Commands = []string{"./cmd/jk", "./cmd/jkd", "./cmd/jk-gocacheprog"}
+
+// RootNotices renders the repository's notices: every Go module a shipped binary links (the
+// client, the daemon and the packs' Go commands) and every vendored dashboard asset. A pack's
+// other components are in the pack's own notices file, beside it in the archive.
+func RootNotices(root string) ([]byte, error) {
+	pkgs := append([]string{}, Commands...)
+	specs, _ := filepath.Glob(filepath.Join(root, "packs", "*", "dist.toml"))
+	for _, s := range specs {
+		dir := filepath.Dir(s)
+		spec, err := dist.ReadPackSpec(dir)
+		if err != nil {
+			return nil, err
+		}
+		rel, _ := filepath.Rel(root, dir)
+		for _, c := range spec.GoCommands {
+			pkgs = append(pkgs, "./"+filepath.ToSlash(filepath.Join(rel, c)))
+		}
+	}
+	mods, err := notices.GoModules(root, pkgs)
+	if err != nil {
+		return nil, err
+	}
+	web, err := notices.Vendored(filepath.Join(root, "web", "static", "vendor"), "web/static/vendor (see its README.md)")
+	if err != nil {
+		return nil, err
+	}
+	if err := notices.Check(append(append([]notices.Component{}, mods...), web...)); err != nil {
+		return nil, err
+	}
+	return notices.Render("Third-party notices",
+		"jk, jkd and jk-gocacheprog are Apache-2.0 (LICENSE, NOTICE). They include the components below, each under its own "+
+			"licence, reproduced here. Generated by `go run ./internal/release/cmd/jk-dist notices` from the module graph of the shipped "+
+			"commands on every release platform and from `web/static/vendor`; do not edit by hand. Each pack shipped in `packs/` carries "+
+			"its own notices file for what it adds.",
+		[]notices.Section{
+			{Title: "Go modules linked into the binaries", Components: mods},
+			{Title: "Dashboard assets embedded in jkd", Intro: "Served by jkd's dashboard from its own binary (no CDN).", Components: web},
+		}), nil
+}
+
+func cmdKeygen(args []string) error {
+	fs := flag.NewFlagSet("keygen", flag.ExitOnError)
+	out := fs.String("out", "", "the file the private key (base64 seed) is written to, mode 0600")
+	_ = fs.Parse(args)
+	if *out == "" {
+		return errors.New("keygen needs -out")
+	}
+	if _, err := os.Stat(*out); err == nil {
+		return fmt.Errorf("%s exists: a signing key is never overwritten", *out)
+	}
+	_, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(*out, []byte(base64.StdEncoding.EncodeToString(priv.Seed())+"\n"), 0o600); err != nil {
+		return err
+	}
+	fmt.Println(dist.PublicKey(priv))
+	return nil
+}

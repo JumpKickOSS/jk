@@ -1,0 +1,564 @@
+package tui
+
+import (
+	"path"
+	"strconv"
+	"strings"
+	"time"
+
+	"jumpkick.build/jk/protocol"
+)
+
+type rowState uint8
+
+const (
+	rowActive rowState = iota
+	rowDone
+	rowFailed
+)
+
+// row is one step of one member in the live tree.
+type row struct {
+	member, step string
+	stage, kind  string
+	state        rowState
+	message      string
+	waiting      string
+	brief        string
+	seq          int64
+	// remainingTests is the plain "running N tests" count, -1 when the step has none.
+	remainingTests int
+	// override is the plain status a label set ("running 80 tests", "compiling 12 sources").
+	override string
+}
+
+// memberState is what the run knows of one member.
+type memberState struct {
+	member, name string
+	steps        map[string]protocol.PlanStep
+	status       string
+	durationMs   int64
+	waitMs       int64
+	finished     bool
+	didWork      bool
+	hasTests     bool
+	testsServed  bool
+	testsTotal   int
+	testsSkipped int
+	testsFailed  int
+	// block is the member's output to print as one piece: its diagnostics, in arrival order.
+	block []string
+	// output is its process output, kept for a plain pipe and a failed tool step.
+	output []string
+}
+
+// phaseNode is a coarse job phase (lock, sync, …) shown before any member runs.
+type phaseNode struct {
+	name, label, status string
+}
+
+// Run is the state of one job, fed by its events. Renderers read it; nothing here writes output.
+type Run struct {
+	Title string // the plan name on the chip: "Build", "Test", …
+	now   func() time.Time
+	start time.Time
+
+	job         int64
+	dir         string
+	buildNumber int64
+	queued      *protocol.JobQueued
+
+	members map[string]*memberState
+	order   []string // members in plan order
+	planned int
+
+	rows   []*row
+	rowIdx map[string]*row
+	seq    int64
+
+	phases     []*phaseNode
+	phaseIdx   map[string]*phaseNode
+	phaseLabel string
+
+	done, total int64
+	haveTotal   bool
+
+	remainingMs int64
+	remainingAt time.Time
+	haveETA     bool
+	belowMs     int64 // the likely range around the estimate; -1 when unknown
+	aboveMs     int64
+
+	holdSince time.Time
+	heldTotal time.Duration
+
+	suspendedMs int64
+	downloads   *protocol.Downloads
+
+	completions    []string
+	completedCount int
+	notes          []string
+	jobLevel       []string // job-level diagnostics and output, in order
+	testFailures   int
+	toolFailures   int
+
+	outcome *protocol.JobOutcome
+	// slowest ranks the containers and cases that ran.
+	slowest Slowest
+	// estimateMs is the largest whole-run estimate the run was told (for the notification policy).
+	estimateMs int64
+}
+
+// NewRun starts the state of a job titled title, timed by now.
+func NewRun(title string, now func() time.Time) *Run {
+	if now == nil {
+		now = time.Now
+	}
+	return &Run{
+		Title: title, now: now, start: now(),
+		members: map[string]*memberState{}, rowIdx: map[string]*row{}, phaseIdx: map[string]*phaseNode{},
+		belowMs: -1, aboveMs: -1,
+	}
+}
+
+// elapsed is the wall time since the run began.
+func (r *Run) elapsed() time.Duration { return r.now().Sub(r.start) }
+
+// held is how long the current hold has lasted, or -1 when not on hold.
+func (r *Run) held() time.Duration {
+	if r.holdSince.IsZero() {
+		return -1
+	}
+	return max(0, r.now().Sub(r.holdSince))
+}
+
+// remaining is the estimate of the work left, counted down since it was told; -1 when none.
+func (r *Run) remaining() int64 {
+	if !r.haveETA {
+		return -1
+	}
+	since := r.now().Sub(r.remainingAt).Milliseconds()
+	if !r.holdSince.IsZero() {
+		since = r.holdSince.Sub(r.remainingAt).Milliseconds()
+	}
+	return max(0, r.remainingMs-max(0, since))
+}
+
+// etaText is the countdown for remainingMs: a bare point when the likely range is narrow or
+// little is left, "~a–b" when it is wide, "~a (rough)" past ±50%, "~a" with no range.
+func (r *Run) etaText(remainingMs int64, dash string) string {
+	point := ClockMillis(remainingMs)
+	if r.belowMs < 0 {
+		return "~" + point
+	}
+	if remainingMs < 10_000 || float64(r.belowMs+r.aboveMs) <= 0.4*float64(remainingMs) {
+		return point
+	}
+	if float64(r.belowMs+r.aboveMs) > 2*0.5*float64(remainingMs) {
+		return "~" + point + " (rough)"
+	}
+	return "~" + ClockMillis(max(0, remainingMs-r.belowMs)) + dash + ClockMillis(remainingMs+r.aboveMs)
+}
+
+// workspace is the subject of the run's own lines: the root member's name, else the directory's
+// base name.
+func (r *Run) workspace() string {
+	if m, ok := r.members[protocol.RootMember]; ok && m.name != "" {
+		return m.name
+	}
+	if r.dir == "" {
+		return ""
+	}
+	return path.Base(strings.ReplaceAll(r.dir, "\\", "/"))
+}
+
+// memberName is how a member is named on screen: its manifest name, else its path.
+func (r *Run) memberName(member string) string {
+	if m, ok := r.members[member]; ok && m.name != "" {
+		return m.name
+	}
+	if member == "" {
+		return r.workspace()
+	}
+	return member
+}
+
+func (r *Run) member(id string) *memberState {
+	m, ok := r.members[id]
+	if !ok {
+		m = &memberState{member: id, steps: map[string]protocol.PlanStep{}}
+		r.members[id] = m
+	}
+	return m
+}
+
+func (r *Run) row(member, step string) *row {
+	key := member + "\x00" + step
+	if w, ok := r.rowIdx[key]; ok {
+		return w
+	}
+	w := &row{member: member, step: step, remainingTests: -1}
+	if ps, ok := r.member(member).steps[step]; ok {
+		w.stage, w.kind = ps.Stage, ps.Kind
+	}
+	r.rowIdx[key] = w
+	r.rows = append(r.rows, w)
+	return w
+}
+
+// newestActive is the newest active row (the step that just started owns the status).
+func (r *Run) newestActive() *row {
+	var last *row
+	for _, w := range r.rows {
+		if w.state == rowActive {
+			last = w
+		}
+	}
+	return last
+}
+
+// phaseKey is what names a row's phase: its stage, else its kind's name after the pack, else
+// its step.
+func (w *row) phaseKey() string {
+	if w.stage != "" {
+		return w.stage
+	}
+	if i := strings.LastIndexByte(w.kind, ':'); i >= 0 && i < len(w.kind)-1 {
+		return w.kind[i+1:]
+	}
+	if w.kind != "" {
+		return w.kind
+	}
+	return w.step
+}
+
+// Apply folds one event into the run. It reports what changed for the plain cadence.
+func (r *Run) Apply(e protocol.JobEvent) change {
+	switch ev := e.(type) {
+	case *protocol.JobQueued:
+		r.queued = ev
+	case *protocol.JobStarted:
+		r.queued = nil
+		r.job, r.dir, r.buildNumber = ev.Job, ev.Dir, ev.BuildNumber
+		if ev.EtaMs != nil {
+			r.setRemaining(*ev.EtaMs)
+			return changeETAKnown
+		}
+		return changeStarted
+	case *protocol.Phase:
+		n, ok := r.phaseIdx[ev.Phase]
+		if !ok {
+			n = &phaseNode{name: ev.Phase}
+			r.phaseIdx[ev.Phase] = n
+			r.phases = append(r.phases, n)
+		}
+		n.status, n.label = ev.Status, ev.Label
+		if ev.Status == "started" {
+			r.phaseLabel = ev.Label
+		} else if r.phaseLabel == ev.Label {
+			r.phaseLabel = ""
+		}
+	case *protocol.Plan:
+		r.order = r.order[:0]
+		for _, pm := range ev.Members {
+			m := r.member(pm.Member)
+			m.name = pm.Name
+			for _, s := range pm.Steps {
+				m.steps[s.Step] = s
+			}
+			r.order = append(r.order, pm.Member)
+		}
+		r.planned = len(ev.Members)
+		return changePlan
+	case *protocol.MemberStarted:
+		r.member(ev.Member)
+	case *protocol.StepStarted:
+		w := r.row(ev.Member, ev.Step)
+		if w.kind == "" {
+			w.kind = ev.Kind
+		}
+		w.state, w.message, w.waiting = rowActive, "", ""
+		return changeStep
+	case *protocol.StepLabel:
+		w := r.row(ev.Member, ev.Step)
+		w.message = ev.Text
+		if n, ok := runningTestsCount(ev.Text); ok {
+			w.remainingTests = n
+			w.override = runningTests(n)
+			return changeStep
+		}
+		if s, ok := compileSourcesStatus(ev.Text); ok {
+			w.override = s
+			return changeStep
+		}
+	case *protocol.StepWaiting:
+		r.row(ev.Member, ev.Step).waiting = ev.For
+	case *protocol.StepProgress:
+		// The aggregate bar is the daemon's; a step's own count only keeps a plain "running N
+		// tests" fresh for the next line that prints it.
+		w := r.row(ev.Member, ev.Step)
+		if w.remainingTests >= 0 && ev.Total > 0 {
+			w.remainingTests = int(max(0, ev.Total-ev.Done))
+			w.override = runningTests(w.remainingTests)
+		}
+	case *protocol.StepFinished:
+		w := r.row(ev.Member, ev.Step)
+		m := r.member(ev.Member)
+		r.seq++
+		w.seq, w.message, w.waiting = r.seq, "", ""
+		switch ev.Status {
+		case "failed":
+			w.state = rowFailed
+			if !isTestStep(w) {
+				r.toolFailures++
+			}
+		case "cancelled":
+			w.state = rowFailed
+		default:
+			w.state = rowDone
+		}
+		if ev.Status == "succeeded" {
+			m.didWork = true
+		}
+		if isTestStep(w) {
+			m.hasTests = true
+			if ev.Status == "cached" {
+				m.testsServed = true
+			}
+		}
+	case *protocol.MemberFinished:
+		m := r.member(ev.Member)
+		m.finished, m.status, m.durationMs = true, ev.Status, ev.DurationMs
+		ok := ev.Status == "succeeded" || ev.Status == "skipped"
+		for _, w := range r.rows {
+			if w.member == ev.Member && w.state == rowActive {
+				r.seq++
+				w.seq, w.message = r.seq, ""
+				if ok {
+					w.state = rowDone
+				} else {
+					w.state = rowFailed
+				}
+			}
+		}
+		if ok {
+			return changeBuilt
+		}
+		return changeMemberFailed
+	case *protocol.Output:
+		if ev.Member == "" && ev.Step == "" {
+			r.jobLevel = append(r.jobLevel, ev.Line)
+		} else {
+			m := r.member(ev.Member)
+			m.output = append(m.output, ev.Line)
+		}
+	case *protocol.DiagnosticEvent:
+		d := ev.Diagnostic
+		if d.Severity == protocol.SeverityError && ev.Member != "" {
+			w := r.row(ev.Member, ev.Step)
+			if w.brief == "" {
+				w.brief = firstLine(d.Message)
+			}
+		}
+		if d.Code == "test-failure" || d.Test != nil {
+			r.testFailures++
+		}
+	case *protocol.TestCase:
+		if ev.Result.Outcome == protocol.TestFailed || ev.Result.Outcome == protocol.TestAborted {
+			r.testFailures++
+		}
+	case *protocol.TestContainer:
+		m := r.member(ev.Member)
+		m.hasTests = true
+		m.testsTotal += ev.Result.Tests
+		m.testsSkipped += ev.Result.Skipped
+		m.testsFailed += ev.Result.Failed
+		r.slowest.Add(r.memberName(ev.Member), ev.Result)
+	case *protocol.Progress:
+		r.done, r.total, r.haveTotal = ev.Done, ev.Total, ev.Total > 0
+		if ev.MembersTotal > 0 && r.planned == 0 {
+			r.planned = ev.MembersTotal
+		}
+		if ev.RemainingMs != nil {
+			r.setRemaining(*ev.RemainingMs)
+		}
+		return changeProgress
+	case *protocol.Eta:
+		first := !r.haveETA
+		r.setRemaining(ev.RemainingMs)
+		if ev.LowMs != nil && ev.HighMs != nil {
+			r.belowMs = max(0, ev.RemainingMs-*ev.LowMs)
+			r.aboveMs = max(0, *ev.HighMs-ev.RemainingMs)
+		}
+		if first {
+			return changeETAKnown
+		}
+	case *protocol.HoldStarted:
+		if r.holdSince.IsZero() {
+			r.holdSince = r.now()
+		}
+		return changeHold
+	case *protocol.HoldEnded:
+		if !r.holdSince.IsZero() {
+			// Shift the countdown's anchor so the hold does not eat the estimate.
+			r.remainingAt = r.remainingAt.Add(r.now().Sub(r.holdSince))
+			r.heldTotal += r.now().Sub(r.holdSince)
+		}
+		r.holdSince = time.Time{}
+		return changeResume
+	case *protocol.ClockGap:
+		r.suspendedMs += ev.GapMs
+		return changeSuspended
+	case *protocol.Downloads:
+		r.downloads = ev
+		return changeDownloads
+	case *protocol.Note:
+		r.notes = append(r.notes, ev.Text)
+	case *protocol.JobFinished:
+		o := ev.Outcome
+		r.outcome = &o
+	}
+	return changeNone
+}
+
+func (r *Run) setRemaining(ms int64) {
+	r.remainingMs, r.remainingAt, r.haveETA = ms, r.now(), true
+	r.estimateMs = max(r.estimateMs, ms+r.elapsed().Milliseconds())
+}
+
+// change is what an event did that the plain cadence speaks about.
+type change uint8
+
+const (
+	changeNone change = iota
+	changeStarted
+	changePlan
+	changeStep
+	changeBuilt
+	changeMemberFailed
+	changeProgress
+	changeETAKnown
+	changeHold
+	changeResume
+	changeSuspended
+	changeDownloads
+)
+
+// isTestStep reports whether a row runs tests: its stage or kind says test.
+func isTestStep(w *row) bool {
+	k := w.phaseKey()
+	return k == "test" || k == "tests" || strings.HasSuffix(w.kind, ":test")
+}
+
+func firstLine(s string) string {
+	if i := strings.IndexByte(s, '\n'); i >= 0 {
+		return s[:i]
+	}
+	return s
+}
+
+// The plain status vocabulary (the earlier client's PlainPhase).
+const (
+	statusPrepare      = "prepare"
+	statusStart        = "start"
+	statusBuilt        = "built"
+	statusDone         = "done"
+	statusStarting     = "starting..."
+	statusRunningTests = "running tests"
+)
+
+// phaseStatus is the plain status for a stage or step key: compile is "compiling", test is
+// "running tests"; unknown work is "prepare".
+func phaseStatus(key string) string {
+	switch strings.ToLower(strings.TrimSpace(key)) {
+	case "resolve", "resolving", "graph", "fetch":
+		return "resolving"
+	case "generate", "generating":
+		return "generating"
+	case "compile", "compiling", "build":
+		return "compiling"
+	case "test", "tests", "testing":
+		return statusRunningTests
+	case "package", "packaging":
+		return "packaging"
+	case "train", "training":
+		return "training"
+	case "native":
+		return "native compiling"
+	case "image":
+		return "building image"
+	case "publish", "publishing":
+		return "publishing"
+	case "checking":
+		return "checking"
+	case "lock", "locking":
+		return "locking"
+	}
+	return statusPrepare
+}
+
+func runningTests(n int) string { return "running " + strconv.Itoa(max(0, n)) + " tests" }
+
+// runningTestsCount reads "running 80 tests" (after any "subject :: ").
+func runningTestsCount(label string) (int, bool) {
+	body := strings.ToLower(stripLabel("", label))
+	f := strings.Fields(body)
+	if len(f) != 3 || f[0] != "running" || f[2] != "tests" {
+		return 0, false
+	}
+	n, err := strconv.Atoi(f[1])
+	return n, err == nil
+}
+
+// compileSourcesStatus reads "compiling 12 sources" or "compiling 12 Go sources".
+func compileSourcesStatus(label string) (string, bool) {
+	body := stripLabel("", label)
+	if isCompileSources(body) {
+		return body, true
+	}
+	return "", false
+}
+
+func isCompileSources(s string) bool {
+	f := strings.Fields(strings.ToLower(s))
+	if len(f) < 3 || f[0] != "compiling" || f[len(f)-1] != "sources" {
+		return false
+	}
+	_, err := strconv.Atoi(f[1])
+	return err == nil
+}
+
+func isRunningTests(s string) bool {
+	if s == statusRunningTests {
+		return true
+	}
+	_, ok := runningTestsCount(s)
+	return ok
+}
+
+// sameFamily reports whether two statuses are one phase (a count ticking down stays one).
+func sameFamily(a, b string) bool {
+	return a == b || (isRunningTests(a) && isRunningTests(b)) || (isCompileSources(a) && isCompileSources(b))
+}
+
+// stepWaitPhrase is what a waiting step waits for, in words.
+func stepWaitPhrase(reason string) string {
+	switch reason {
+	case "":
+		return ""
+	case "slot":
+		return "a free slot"
+	case "memory":
+		return "memory"
+	case "thread":
+		return "a free daemon thread"
+	}
+	return reason
+}
+
+func waitingDetail(reason string) string {
+	if w := stepWaitPhrase(reason); w != "" {
+		return "Waiting for " + w + GlyphEllipsis
+	}
+	return ""
+}

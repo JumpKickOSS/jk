@@ -1,0 +1,221 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"jumpkick.build/jk/internal/service"
+)
+
+// fakeManager is a systemd manager writing units into a temp directory, with a runner that
+// records every command and answers is-active with state.
+type fakeManager struct {
+	mu    sync.Mutex
+	ran   []string
+	state string
+	dir   string
+}
+
+func (f *fakeManager) run(_ context.Context, name string, args ...string) ([]byte, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	line := strings.Join(append([]string{name}, args...), " ")
+	f.ran = append(f.ran, line)
+	if strings.Contains(line, " is-active ") {
+		return []byte(f.state + "\n"), nil
+	}
+	return nil, nil
+}
+
+func (f *fakeManager) commands() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	s := strings.Join(f.ran, "\n")
+	f.ran = nil
+	return s
+}
+
+func (f *fakeManager) manager() (*service.Manager, error) {
+	return service.New(service.Systemd, f.dir, f.run, func(string) string { return "" })
+}
+
+func withFakeManager(t *testing.T, h *harness) *fakeManager {
+	t.Helper()
+	f := &fakeManager{state: "inactive", dir: t.TempDir()}
+	h.c.services = f.manager
+	jkd := filepath.Join(t.TempDir(), "jk tools", "jkd")
+	if err := os.MkdirAll(filepath.Dir(jkd), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(jkd, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("JK_DAEMON_EXE", jkd)
+	return f
+}
+
+func TestInstallService(t *testing.T) {
+	h := newHarness(t, nil)
+	f := withFakeManager(t, h)
+	h.c.environ = func() []string {
+		return []string{"PATH=/bin", "JK_PACKS=/packs", "SECRET=x", "JK_HOME=/elsewhere", service.EnvDryRun + "=/d"}
+	}
+	if code := h.run("daemon", "install-service"); code != 0 {
+		t.Fatalf("exit %d: %s %s", code, h.out.String(), h.err.String())
+	}
+	name := "jkd-" + service.ID(h.c.homeDir) + ".service"
+	if got := f.commands(); got != "systemctl --user daemon-reload\nsystemctl --user enable --now "+name {
+		t.Fatalf("commands:\n%s", got)
+	}
+	unit, err := os.ReadFile(filepath.Join(f.dir, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	jkd := os.Getenv("JK_DAEMON_EXE")
+	for _, want := range []string{
+		`ExecStart="` + jkd + `" "--home" "` + h.c.homeDir + `" "--foreground" "--idle-timeout" "0"`,
+		`Environment="JK_HOME=` + h.c.homeDir + `"`,
+		`Environment="JK_PACKS=/packs"`,
+		"Restart=on-failure",
+	} {
+		if !strings.Contains(string(unit), want) {
+			t.Errorf("unit lacks %q:\n%s", want, unit)
+		}
+	}
+	for _, not := range []string{"SECRET", "/elsewhere", service.EnvDryRun} {
+		if strings.Contains(string(unit), not) {
+			t.Errorf("unit holds %q:\n%s", not, unit)
+		}
+	}
+	if !strings.Contains(h.out.String(), "Installed "+name) {
+		t.Errorf("output %q", h.out.String())
+	}
+
+	// Status names the unit and its state, running or not, in text and jsonl.
+	h.out.b.Reset()
+	h.run("daemon", "status")
+	if !strings.Contains(h.out.String(), "Service....: "+name+" (systemd, inactive)") {
+		t.Errorf("status when stopped:\n%s", h.out.String())
+	}
+	f.state = "active"
+	h.d.running = true
+	h.out.b.Reset()
+	h.run("daemon", "status", "-O", "jsonl")
+	var row struct {
+		Running bool
+		Service *struct{ Manager, Name, State string }
+	}
+	if err := json.Unmarshal([]byte(strings.TrimSpace(h.out.String())), &row); err != nil || !row.Running || row.Service == nil ||
+		row.Service.Name != name || row.Service.State != "active" {
+		t.Errorf("jsonl status %q", h.out.String())
+	}
+	f.commands()
+
+	// Uninstall stops and removes it; a second one says there is none.
+	h.out.b.Reset()
+	if code := h.run("daemon", "uninstall-service"); code != 0 {
+		t.Fatalf("uninstall exit %d", code)
+	}
+	if got := f.commands(); got != "systemctl --user disable --now "+name+"\nsystemctl --user daemon-reload" {
+		t.Fatalf("uninstall commands:\n%s", got)
+	}
+	if _, err := os.Stat(filepath.Join(f.dir, name)); !os.IsNotExist(err) {
+		t.Fatalf("unit file left: %v", err)
+	}
+	h.out.b.Reset()
+	h.run("daemon", "uninstall-service")
+	if !strings.Contains(h.out.String(), "No service is installed") || f.commands() != "" {
+		t.Errorf("second uninstall %q", h.out.String())
+	}
+}
+
+// With a unit installed, stop and restart go through the manager.
+func TestServiceRoutesStopAndRestart(t *testing.T) {
+	cases := []struct {
+		name      string
+		argv      []string
+		running   bool
+		drainJobs int
+		want      string // the manager commands after the run (the unit name is <unit>)
+	}{
+		{"stop", []string{"daemon", "stop"}, true, 0, "systemctl --user stop <unit>"},
+		{"stop now", []string{"daemon", "stop", "-n"}, true, 3, "systemctl --user stop <unit>"},
+		// A crash a moment ago leaves a restart pending: stop cancels it.
+		{"stop not running", []string{"daemon", "stop"}, false, 0, "systemctl --user stop <unit>"},
+		// Still draining: no stop signal to cut its drain short; its clean exit is not restarted.
+		{"stop draining", []string{"daemon", "stop"}, true, 2, ""},
+		{"restart", []string{"daemon", "restart"}, true, 0, "systemctl --user restart <unit>"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			h := newHarness(t, nil)
+			f := withFakeManager(t, h)
+			if code := h.run("daemon", "install-service"); code != 0 {
+				t.Fatalf("install %d", code)
+			}
+			f.commands()
+			h.d.running, h.d.drainJobs = c.running, c.drainJobs
+			if code := h.run(c.argv...); code != 0 {
+				t.Fatalf("exit %d: %s %s", code, h.out.String(), h.err.String())
+			}
+			want := strings.ReplaceAll(c.want, "<unit>", "jkd-"+service.ID(h.c.homeDir)+".service")
+			if got := f.commands(); got != want {
+				t.Fatalf("commands %q, want %q", got, want)
+			}
+		})
+	}
+	// Without a unit nothing reaches a manager.
+	h := newHarness(t, nil)
+	f := withFakeManager(t, h)
+	h.d.running = true
+	h.run("daemon", "restart")
+	h.run("daemon", "stop")
+	if got := f.commands(); got != "" {
+		t.Fatalf("no unit, yet %q", got)
+	}
+}
+
+// startUnit: a dial that finds no daemon starts an installed unit, unless the unit's process
+// still runs (draining), or none is installed.
+func TestStartUnit(t *testing.T) {
+	t.Setenv(service.EnvDryRun, "")
+	home := t.TempDir()
+	f := &fakeManager{dir: t.TempDir()}
+	m, _ := f.manager()
+	start := startUnit(m, home)
+	if wait, err := start(context.Background()); wait != 0 || err != nil || f.commands() != "" {
+		t.Fatalf("not installed: %v %v", wait, err)
+	}
+	if err := os.WriteFile(m.Unit(home).File, []byte("[Unit]\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	name := m.Unit(home).Name
+	for _, c := range []struct {
+		state string
+		wait  time.Duration
+		want  string
+	}{
+		{"inactive", unitStartWait, "systemctl --user is-active " + name + "\nsystemctl --user start " + name},
+		{"failed", unitStartWait, "systemctl --user is-active " + name + "\nsystemctl --user start " + name},
+		// Running and silent: just started by another client, or draining; a short wait, then a spawn.
+		{"active", unitActiveWait, "systemctl --user is-active " + name},
+	} {
+		f.state = c.state
+		wait, err := start(context.Background())
+		if wait != c.wait || err != nil {
+			t.Errorf("%s: %v %v", c.state, wait, err)
+		}
+		if got := f.commands(); got != c.want {
+			t.Errorf("%s: ran %q, want %q", c.state, got, c.want)
+		}
+	}
+	if wait, _ := startUnit(nil, home)(context.Background()); wait != 0 {
+		t.Error("no manager started something")
+	}
+}

@@ -1,0 +1,582 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"runtime/debug"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	"jumpkick.build/jk/internal/cli/args"
+	"jumpkick.build/jk/internal/cli/output"
+	"jumpkick.build/jk/internal/rpc"
+	"jumpkick.build/jk/internal/term"
+	"jumpkick.build/jk/internal/tui"
+	"jumpkick.build/jk/protocol"
+)
+
+// Daemon is a connection to jkd: what the client needs of an *rpc.Conn.
+type Daemon interface {
+	Call(ctx context.Context, method string, params, result any) error
+	Notify(ctx context.Context, method string, params any) error
+	Close() error
+}
+
+// DialRequest is how to reach the daemon.
+type DialRequest struct {
+	// Purpose is protocol.PurposeConnect or protocol.PurposeProbe.
+	Purpose string
+	// Spawn starts a daemon when none answers.
+	Spawn bool
+	// Handler serves the daemon's calls (env/ask) and notifications (job/event).
+	Handler rpc.Handler
+}
+
+// Dialer connects to the daemon and says hello.
+type Dialer func(ctx context.Context, r DialRequest) (Daemon, *protocol.HelloResult, error)
+
+// ErrNotRunning is a dial without spawn that found no daemon.
+var ErrNotRunning = errors.New("no daemon is running")
+
+// commit is the VCS revision the binary was built from, as jkd spells its build id: twelve hex
+// digits, "+dirty" when the tree had changes; "" when not recorded.
+func commit() string {
+	bi, ok := debug.ReadBuildInfo()
+	if !ok {
+		return ""
+	}
+	rev, dirty := "", false
+	for _, s := range bi.Settings {
+		switch s.Key {
+		case "vcs.revision":
+			rev = s.Value
+		case "vcs.modified":
+			dirty = s.Value == "true"
+		}
+	}
+	if len(rev) > 12 {
+		rev = rev[:12]
+	}
+	if rev != "" && dirty {
+		rev += "+dirty"
+	}
+	return rev
+}
+
+// describe is "1.2.3 · commit abcdef012345".
+func describe(v, stamp string) string {
+	if stamp == "" {
+		stamp = "unknown"
+	} else if len(stamp) > 12 && !strings.Contains(stamp, "+") {
+		stamp = stamp[:12]
+	}
+	return v + " · commit " + stamp
+}
+
+// versionLines follow "jk <version>" under -V -v: the client's build and the running daemon's.
+func (c *client) versionLines() []string {
+	lines := []string{"  client  " + describe(version, commit())}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	d, hello, err := c.dial(ctx, DialRequest{Purpose: protocol.PurposeProbe})
+	if err != nil {
+		return append(lines, "  daemon  not running")
+	}
+	defer d.Close()
+	line := "  daemon  " + describe(hello.Version, hello.BuildID) + " · pid " + strconv.Itoa(hello.PID)
+	if hello.BuildID != "" && commit() != "" && hello.BuildID != commit() {
+		line += " (not the client's build)"
+	}
+	return append(lines, line)
+}
+
+func (c *client) commands() []*args.Command {
+	daemonStatus := &args.Command{
+		Name: "status", Help: "Show whether the daemon runs, its jobs, memory and endpoints",
+		OutputFormats: machineFormats, Run: c.cmdStatus,
+	}
+	daemonStart := &args.Command{Name: "start", Help: "Start the daemon for this jk home", Run: c.cmdStart}
+	daemonStop := &args.Command{
+		Name: "stop", Help: "Stop the daemon once its running jobs finish",
+		Options: []args.Opt{args.Flag("Stop now, cancelling running jobs", "-n", "--now")},
+		Run:     c.cmdStop,
+	}
+	daemonRestart := &args.Command{Name: "restart", Help: "Stop the daemon, then start a new one", Run: c.cmdRestart}
+	cmds := []*args.Command{
+		{Name: "version", Help: "Print version information", Run: func(ctx context.Context, inv *args.Invocation) int {
+			fmt.Fprintln(c.stdout, "jk "+version)
+			if inv.IsSet("verbose") {
+				for _, l := range c.versionLines() {
+					fmt.Fprintln(c.stdout, l)
+				}
+			}
+			return 0
+		}},
+		{Name: "status", Help: "Show the daemon's status", OutputFormats: machineFormats, Run: c.cmdStatus},
+		{
+			Name: "daemon", Help: "Manage the jkd daemon",
+			Subcommands: append([]*args.Command{daemonStart, daemonStop, daemonRestart, daemonStatus}, c.serviceCommands()...),
+			Default:     daemonStatus,
+		},
+		{Name: "ping", Help: "Check that the daemon answers, and how fast", Run: c.cmdPing},
+		c.jobCommand("build", "Build", "Build the workspace or the members given"),
+		c.jobCommand("test", "Test", "Build and run the tests"),
+		c.jobCommand("run", "Run", "Build, then run the program"),
+		toolCommand(c),
+		c.jobCommand("format", "Format", "Format the sources (--check: report what is not formatted)"),
+		c.jobCommand("install", "Install", "Build and install the members' artifacts into the local package repository"),
+		c.jobCommand("publish", "Publish", "Build and publish the members' artifacts to a package repository"),
+		c.jobCommand("native", "Native", "Build the members' native executables (slow: minutes and gigabytes)"),
+		c.jobCommand("docs", "Docs", "Build the API documentation archive of every library (no tests)"),
+		c.jobCommand("assemble", "Assemble", "Build the bundled archive: every runtime dependency in one (--fat), or shrunk (--minified)"),
+		c.jobCommand("image", "Image", "Build the members' container images: pushed, loaded, or written as an archive (--tarball)"),
+		c.releaseCommand(),
+		c.verifyCommand(),
+		c.jobCommand("guard", "Guard", "Run the house-rule guards; explain or freeze a rule"),
+		c.jobCommand("audit", "Audit", "Check the locked dependencies against known vulnerabilities"),
+		c.jobCommand("deny", "Deny", "Check the locked dependencies against the source and licence policy"),
+		func() *args.Command {
+			cmd := c.jobCommand("selftest", "Selftest", "Run the daemon's built-in self test")
+			cmd.Hidden = true
+			return cmd
+		}(),
+	}
+	cmds = append(cmds, c.journalCommands()...)
+	cmds = append(cmds, c.webCommands()...)
+	cmds = append(cmds, c.codeCommand())
+	cmds = append(cmds, c.depsCommands()...)
+	cmds = append(cmds, c.agentCommands()...)
+	cmds = append(cmds, c.opsCommands()...)
+	cmds = append(cmds, c.toolchainCommand())
+	cmds = append(cmds, c.watchCommand())
+	cmds = append(cmds, c.selfCommand())
+	cmds = append(cmds, c.shellCommands()...)
+	cmds = append(cmds, c.statsCommand())
+	cmds = append(cmds, c.tasksCommand())
+	cmds = append(cmds, c.wrapperCommand())
+	cmds = append(cmds, c.projectCommands()...)
+	cmds = append(cmds, c.exportCommand())
+	cmds = append(cmds, c.repoCommands()...)
+	cmds = append(cmds, c.authCommands()...)
+	cmds = append(cmds, c.trustCommands()...)
+	cmds = append(cmds, c.ideCommands()...)
+	return append(cmds, c.toolCommands()...)
+}
+
+// ---- status ----
+
+func (c *client) cmdStatus(ctx context.Context, inv *args.Invocation) int {
+	d := c.decide(inv, true)
+	con := c.console(d)
+	defer con.Close()
+	conn, hello, err := c.dial(ctx, DialRequest{Purpose: protocol.PurposeProbe})
+	if err != nil {
+		unit := c.unitStatus(ctx)
+		if d.Machine {
+			fields := []output.Field{output.F("running", false)}
+			if unit != nil {
+				fields = append(fields, output.F("service", unit))
+			}
+			_ = output.NewPrinter(c.stdout).Emit("daemon-status", fields...)
+			return tui.ExitFailure
+		}
+		t := con.OutTheme()
+		msg := "Daemon is not running"
+		if !errors.Is(err, ErrNotRunning) {
+			msg = "Daemon is not answering: " + err.Error()
+		}
+		lines := []string{tui.Chip(t, tui.IconStop, tui.Work, "Daemon", msg)}
+		if unit != nil {
+			lines = append(lines, tui.DetailRow(t, "Service", unit.text()))
+		}
+		con.Out(lines...)
+		return tui.ExitFailure
+	}
+	defer conn.Close()
+	var s protocol.StatusResult
+	if err := conn.Call(ctx, "daemon/status", protocol.StatusParams{}, &s); err != nil {
+		con.Err(tui.Chip(con.ErrTheme(), tui.IconCross, tui.Fail, "Daemon", errText(err)))
+		return tui.ExitSoftware
+	}
+	unit := c.unitStatus(ctx)
+	if d.Machine {
+		_ = output.NewPrinter(c.stdout).EmitObject("daemon-status", statusRow{Running: true, Service: unit, StatusResult: s})
+		return tui.ExitOK
+	}
+	c.printStatus(con, hello, &s, unit)
+	return tui.ExitOK
+}
+
+// statusRow is the daemon-status line: running, then the daemon's own fields.
+type statusRow struct {
+	Running bool           `json:"running"`
+	Service *serviceStatus `json:"service,omitempty"`
+	protocol.StatusResult
+}
+
+func (c *client) printStatus(con *tui.Console, hello *protocol.HelloResult, s *protocol.StatusResult, unit *serviceStatus) {
+	t := con.OutTheme()
+	now := c.clock()()
+	pid := t.Bright(strconv.Itoa(s.PID))
+	head := "Daemon is running (pid " + pid + ")"
+	icon := tui.IconPlay
+	variant := tui.OK
+	if s.Draining {
+		icon, variant = tui.IconStop, tui.Work
+		head = "Daemon is stopping (pid " + pid + ")"
+		if s.DrainDeadline > 0 {
+			head += ", by " + time.UnixMilli(s.DrainDeadline).Format("15:04:05")
+		}
+	}
+	lines := []string{tui.Chip(t, icon, variant, "Daemon", head)}
+	row := func(label, value string) { lines = append(lines, tui.DetailRow(t, label, value)) }
+	row("Version", describe(s.Version, s.Identity.Commit))
+	client := describe(version, commit())
+	if s.Identity.Commit != "" && commit() != "" && s.Identity.Commit != commit() {
+		client += " (not the daemon's build)"
+	}
+	row("Client", client)
+	if s.Identity.Label != "" {
+		row("Daemon", s.Identity.Label+" (id "+s.Identity.ID+")")
+	}
+	row("Uptime", tui.Uptime(now.UnixMilli()-s.StartedAt))
+	if unit != nil {
+		row("Service", unit.text())
+	}
+	live, queued := 0, 0
+	for _, j := range s.Jobs {
+		if j.State == protocol.JobQueuedState {
+			queued++
+		} else {
+			live++
+		}
+	}
+	row("Live Jobs", strconv.Itoa(live))
+	for _, j := range s.Jobs {
+		if j.State != protocol.JobQueuedState {
+			lines = append(lines, jobLine(t, j, now))
+		}
+	}
+	if queued > 0 {
+		row("Queued", strconv.Itoa(queued)+" (waiting for daemon memory)")
+		for _, j := range s.Jobs {
+			if j.State == protocol.JobQueuedState {
+				lines = append(lines, jobLine(t, j, now))
+			}
+		}
+	}
+	if s.Log != nil {
+		logv := tui.Size(s.Log.Bytes)
+		if s.Log.Path != "" {
+			logv = s.Log.Path + " (" + logv + ")"
+		}
+		row("Log", logv)
+	}
+	mem := memSize(s.Memory.RSSBytes) + " resident"
+	if s.Memory.BudgetBytes > 0 {
+		mem += ", " + memSize(s.Memory.LeasedBytes) + " of " + memSize(s.Memory.BudgetBytes) + " budget leased"
+	}
+	row("Memory", mem)
+	if s.Host.Cores > 0 {
+		row("Host", fmt.Sprintf("%d cores, %s of %s free", s.Host.Cores, tui.GiB(s.Host.AvailableMemoryBytes), tui.GiB(s.Host.TotalMemoryBytes)))
+	}
+	if s.Workers != nil {
+		row("Workers", fmt.Sprintf("%d busy, %d idle", s.Workers.Busy, s.Workers.Idle))
+	}
+	for _, p := range s.Packs {
+		v := p.State
+		if p.PID > 0 {
+			v += " (pid " + strconv.Itoa(p.PID) + ")"
+		}
+		row("Pack "+p.Pack, v)
+	}
+	row("Web UI", endpoint(s.HTTP))
+	if s.MCP != nil {
+		row("MCP", endpoint(s.MCP))
+	}
+	con.Out(lines...)
+}
+
+func endpoint(e *protocol.Endpoint) string {
+	switch {
+	case e == nil:
+		return "not served"
+	case e.URL != "" && e.Error != "":
+		return e.URL + "  (" + e.Error + ")"
+	case e.URL != "":
+		return e.URL
+	}
+	return e.Error
+}
+
+// memSize is a memory figure: whole mebibytes below a gibibyte, one decimal above.
+func memSize(b int64) string {
+	if b < 1<<30 {
+		return strconv.FormatInt(max(0, b)>>20, 10) + " MiB"
+	}
+	return tui.GiB(b)
+}
+
+func jobLine(t tui.Theme, j protocol.JobSummary, now time.Time) string {
+	s := "   " + t.Dim("#"+strconv.FormatInt(j.Job, 10)) + " " + t.Bright(j.Verb) + " " + j.Dir + " " +
+		t.Dim(string(j.State)+" "+tui.OmitZero(now.UnixMilli()-j.Since))
+	if j.Ahead > 0 {
+		s += t.Dim(fmt.Sprintf(", %d ahead", j.Ahead))
+	}
+	return s
+}
+
+func errText(err error) string {
+	var re *rpc.Error
+	if errors.As(err, &re) {
+		return re.Message
+	}
+	return err.Error()
+}
+
+// ---- start, stop, restart ----
+
+func (c *client) cmdStart(ctx context.Context, inv *args.Invocation) int {
+	con := c.console(c.decide(inv, false))
+	defer con.Close()
+	already := false
+	if d, _, err := c.dial(ctx, DialRequest{Purpose: protocol.PurposeConnect}); err == nil {
+		already = true
+		d.Close()
+	}
+	d, hello, err := c.dial(ctx, DialRequest{Purpose: protocol.PurposeConnect, Spawn: true})
+	if err != nil {
+		con.Err(tui.Chip(con.ErrTheme(), tui.IconCross, tui.Fail, "Daemon", err.Error()))
+		return tui.ExitSoftware
+	}
+	defer d.Close()
+	t := con.OutTheme()
+	pid := t.Bright(strconv.Itoa(hello.PID))
+	msg := "JumpKick daemon started (pid " + pid + ")"
+	if already {
+		msg = "Daemon already running (pid " + pid + ")"
+	}
+	if _, u, ok := c.installedUnit(); ok {
+		msg += ", service " + u.Name
+	}
+	con.Out(tui.Chip(t, tui.IconCheck, tui.OK, "Daemon", msg))
+	return tui.ExitOK
+}
+
+// stopOutcome is how a stop ended.
+type stopOutcome struct {
+	msg string
+	ok  bool
+	// shown means the drain view already printed the settle line.
+	shown bool
+	// stopped means the daemon is gone (not merely draining).
+	stopped bool
+	// abandoned means Ctrl-C left the daemon draining.
+	abandoned bool
+	// notRunning means no daemon answered.
+	notRunning bool
+}
+
+// stop asks the daemon to stop: drain (finish running jobs) or now. With watch set and jobs still
+// running it shows the live drain view until the daemon exits or Ctrl-X stops it now.
+func (c *client) stop(ctx context.Context, now bool, con *tui.Console, watch bool) stopOutcome {
+	d, hello, err := c.dial(ctx, DialRequest{Purpose: protocol.PurposeProbe})
+	if err != nil {
+		if errors.Is(err, ErrNotRunning) {
+			return stopOutcome{msg: "not running", ok: true, notRunning: true}
+		}
+		return stopOutcome{msg: "Daemon is not answering: " + err.Error()}
+	}
+	defer d.Close()
+	mode := "drain"
+	if now {
+		mode = "now"
+	}
+	var res protocol.ShutdownResult
+	if err := d.Call(ctx, "daemon/shutdown", protocol.ShutdownParams{Mode: mode}, &res); err != nil {
+		return stopOutcome{msg: errText(err)}
+	}
+	if res.Jobs > 0 && !now {
+		if watch {
+			return c.drainOnTTY(ctx, d, hello, res.Jobs, con)
+		}
+		var deadline time.Time
+		var s protocol.StatusResult
+		if d.Call(ctx, "daemon/status", protocol.StatusParams{}, &s) == nil && s.DrainDeadline > 0 {
+			deadline = time.UnixMilli(s.DrainDeadline)
+		}
+		return stopOutcome{msg: tui.DrainingMessage(res.Jobs, deadline), ok: true}
+	}
+	return stopOutcome{msg: stoppedText(c.clock()().UnixMilli() - hello.StartedAt), ok: true, stopped: true}
+}
+
+func stoppedText(ranMs int64) string { return "Daemon stopped. Ran for " + tui.Uptime(ranMs) + "." }
+
+// drainPoll is how often the drain view asks the daemon how many jobs remain.
+const drainPoll = 200 * time.Millisecond
+
+// drainOnTTY watches a draining daemon on its probe connection (which it keeps serving until it
+// exits): the job count from daemon/status, the exit when the connection goes. Ctrl-X stops it
+// now; Ctrl-C leaves it draining.
+func (c *client) drainOnTTY(ctx context.Context, d Daemon, hello *protocol.HelloResult, jobs int, con *tui.Console) stopOutcome {
+	view := tui.NewDrainView(con, jobs, c.clock(), c.termSize())
+	var force, abandoned atomic.Bool
+	stopKeys := make(chan struct{})
+	defer close(stopKeys)
+	if c.keys != nil {
+		if s := c.keys(); s != nil && s.Live() {
+			guard := s.Enter(term.ModePlanKeys)
+			go func() {
+				defer guard.Close()
+				s.Drain(40 * time.Millisecond)
+				for {
+					select {
+					case <-stopKeys:
+						return
+					default:
+					}
+					k, ok := s.ReadKey(100 * time.Millisecond)
+					if !ok {
+						if !s.Live() {
+							return
+						}
+						continue
+					}
+					if k == term.CtrlX {
+						force.Store(true)
+						return
+					}
+				}
+			}()
+		}
+	}
+	watchCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	restore := c.handleSignals(func(os.Signal) {
+		abandoned.Store(true)
+		cancel()
+	})
+	defer restore()
+	forced := false
+	tick := time.NewTicker(drainPoll / 2)
+	defer tick.Stop()
+	for n := 0; ; n++ {
+		select {
+		case <-watchCtx.Done():
+		case <-tick.C:
+		}
+		if abandoned.Load() || ctx.Err() != nil {
+			view.Abandon()
+			return stopOutcome{ok: true, shown: true, abandoned: true}
+		}
+		view.Tick()
+		if force.Load() && !forced {
+			forced = true
+			fctx, fcancel := context.WithTimeout(ctx, 5*time.Second)
+			_ = d.Call(fctx, "daemon/shutdown", protocol.ShutdownParams{Mode: "now"}, &protocol.ShutdownResult{})
+			fcancel()
+		}
+		if n%2 != 0 {
+			continue
+		}
+		sctx, scancel := context.WithTimeout(ctx, 2*time.Second)
+		var s protocol.StatusResult
+		err := d.Call(sctx, "daemon/status", protocol.StatusParams{}, &s)
+		scancel()
+		if err != nil {
+			break // the connection went with the daemon
+		}
+		live := 0
+		for _, j := range s.Jobs {
+			if j.State != protocol.JobQueuedState {
+				live++
+			}
+		}
+		view.SetJobs(live)
+	}
+	t := con.OutTheme()
+	view.Settle(tui.Chip(t, tui.IconStop, tui.Work, "Daemon", stoppedText(c.clock()().UnixMilli()-hello.StartedAt)))
+	return stopOutcome{ok: true, shown: true, stopped: true}
+}
+
+func (c *client) cmdStop(ctx context.Context, inv *args.Invocation) int {
+	d := c.decide(inv, false)
+	con := c.console(d)
+	defer con.Close()
+	watch := d.Out.Live && !d.NoProgress && !c.boolSetting(inv, "quiet")
+	r := c.stop(ctx, inv.IsSet("now"), con, watch)
+	c.stopUnit(ctx, con, r)
+	switch {
+	case !r.ok:
+		con.Err(tui.Chip(con.ErrTheme(), tui.IconCross, tui.Fail, "Daemon", r.msg))
+		return tui.ExitFailure
+	case r.abandoned:
+		return tui.ExitInterrupted
+	case r.shown:
+	case r.stopped:
+		con.Out(tui.Chip(con.OutTheme(), tui.IconStop, tui.Work, "Daemon", r.msg))
+	default:
+		con.Out(tui.Chip(con.OutTheme(), tui.IconCheck, tui.OK, "Daemon", r.msg))
+	}
+	return tui.ExitOK
+}
+
+func (c *client) cmdRestart(ctx context.Context, inv *args.Invocation) int {
+	con := c.console(c.decide(inv, false))
+	defer con.Close()
+	if r := c.stop(ctx, false, con, false); !r.ok {
+		con.Err(tui.Chip(con.ErrTheme(), tui.IconCross, tui.Fail, "Daemon", r.msg))
+		return tui.ExitFailure
+	}
+	// An installed unit restarts through its manager: the old daemon (draining now, the
+	// election released) gets the stop signal and its grace, and the manager starts the new one.
+	if _, err := c.restartUnit(ctx); err != nil {
+		con.Err(tui.Chip(con.ErrTheme(), tui.IconCross, tui.Fail, "Daemon", err.Error()))
+		return tui.ExitSoftware
+	}
+	d, hello, err := c.dial(ctx, DialRequest{Purpose: protocol.PurposeConnect, Spawn: true})
+	if err != nil {
+		con.Err(tui.Chip(con.ErrTheme(), tui.IconCross, tui.Fail, "Daemon", err.Error()))
+		return tui.ExitSoftware
+	}
+	defer d.Close()
+	t := con.OutTheme()
+	con.Out(tui.Chip(t, tui.IconCheck, tui.OK, "Daemon", "Daemon restarted (pid "+t.Bright(strconv.Itoa(hello.PID))+")"))
+	return tui.ExitOK
+}
+
+// ---- ping ----
+
+func (c *client) cmdPing(ctx context.Context, inv *args.Invocation) int {
+	con := c.console(c.decide(inv, false))
+	defer con.Close()
+	d, hello, err := c.dial(ctx, DialRequest{Purpose: protocol.PurposeConnect, Spawn: true})
+	if err != nil {
+		con.Err(tui.Chip(con.ErrTheme(), tui.IconCross, tui.Fail, "Ping", err.Error()))
+		return tui.ExitSoftware
+	}
+	defer d.Close()
+	now := c.clock()
+	start := now()
+	if err := d.Call(ctx, "ping", protocol.PingParams{}, &protocol.PingResult{}); err != nil {
+		con.Err(tui.Chip(con.ErrTheme(), tui.IconCross, tui.Fail, "Ping", errText(err)))
+		return tui.ExitSoftware
+	}
+	rtt := now().Sub(start)
+	t := con.OutTheme()
+	msg := "Daemon answered (pid " + t.Bright(strconv.Itoa(hello.PID)) + ") in " + t.Bright(roundTrip(rtt))
+	con.Out(tui.Chip(t, tui.IconCheck, tui.OK, "Ping", msg))
+	return tui.ExitOK
+}
+
+// roundTrip is a short duration with a precision that fits it: 0.08ms, 1.23ms, 31ms.
+func roundTrip(d time.Duration) string {
+	if d < 10*time.Millisecond {
+		return strconv.FormatFloat(float64(d.Microseconds())/1000, 'f', 2, 64) + "ms"
+	}
+	return strconv.FormatInt(d.Milliseconds(), 10) + "ms"
+}

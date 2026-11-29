@@ -1,0 +1,588 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://jumpkick.build/protocol/client-job.schema.json",
+  "title": "Client contract: jobs",
+  "description": "The job model. job/submit starts a job and, unless detached, stays open until it settles: every job/event of the job reaches the caller before the response, which is the outcome. Cancelling the submit ($/cancel) cancels the job. Any connection may cancel, suspend, resume or attach to a job by its id.",
+  "$defs": {
+    "Verb": {
+      "description": "What the job does. Open: build, test, run, lock, update, format, guard, … A daemon answers a verb it does not know with invalid-params.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*$"
+    },
+    "SubmitParams": {
+      "description": "job/submit (client → jkd, request).",
+      "type": "object",
+      "properties": {
+        "origin": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Chosen by the caller, unique among its own submits in flight; echoed on the job's first event so the caller can tell its jobs apart."
+        },
+        "verb": {
+          "$ref": "#/$defs/Verb"
+        },
+        "dir": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Absolute directory the command ran in."
+        },
+        "build": {
+          "$ref": "#/$defs/BuildRequest"
+        },
+        "args": {
+          "type": "object",
+          "description": "Arguments of a verb this contract does not model yet; the daemon reads them by verb."
+        },
+        "env": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Environment variables sent up front (the daemon does not inherit the caller's environment). Others are asked for with env/ask."
+        },
+        "trigger": {
+          "type": "string",
+          "description": "Who started it: cli, web, ci, mcp, ide. The requester's own answer, journaled as given."
+        },
+        "detach": {
+          "type": "boolean",
+          "description": "Answer at once with status detached rather than at the end. Events still flow to this connection until it closes."
+        }
+      },
+      "required": [
+        "origin",
+        "verb",
+        "dir"
+      ],
+      "additionalProperties": false
+    },
+    "BuildRequest": {
+      "description": "The settings of a build-shaped verb (build, test, run, package, publish). Neutral fields only; a language's own settings go in its section of packs.",
+      "type": "object",
+      "properties": {
+        "members": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/Member"
+          },
+          "description": "Members to build; empty or absent means every member under dir."
+        },
+        "offline": {
+          "type": "boolean"
+        },
+        "force": {
+          "type": "boolean",
+          "description": "Run every step, ignoring the action cache."
+        },
+        "keepGoing": {
+          "type": "boolean",
+          "description": "Build the members that do not depend on a failed one."
+        },
+        "verbose": {
+          "type": "boolean"
+        },
+        "workers": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Worker processes; 0 is automatic."
+        },
+        "maxMemberConcurrency": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "skipTests": {
+          "type": "boolean"
+        },
+        "check": {
+          "type": "boolean",
+          "description": "Verify instead of rewrite: a verb that would rewrite sources (format) reports what it would change and fails."
+        },
+        "testOnly": {
+          "type": "boolean",
+          "description": "Run tests against what is already built; build nothing that is stale."
+        },
+        "rerunTests": {
+          "type": "boolean",
+          "description": "Run every test action again, as force does, while every other action keeps its cache."
+        },
+        "tests": {
+          "$ref": "#/$defs/TestSelection"
+        },
+        "skipKinds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*(:[a-z0-9*][a-z0-9._*-]*)+$"
+          },
+          "description": "Step kinds not to run, with * as a wildcard: node:* skips every node step."
+        },
+        "dirtyHint": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Files the caller knows changed, so the daemon can skip a scan."
+        },
+        "freshenLock": {
+          "type": "boolean",
+          "description": "Re-resolve floating selectors before building."
+        },
+        "ephemeralActions": {
+          "type": "boolean",
+          "description": "Do not record this run's actions in the shared cache."
+        },
+        "profile": {
+          "type": "string",
+          "description": "A named build profile from the manifest."
+        },
+        "targetDir": {
+          "type": "string",
+          "description": "Where the workspace's outputs go, instead of the default."
+        },
+        "cacheDir": {
+          "type": "string"
+        },
+        "progress": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "steps",
+            "bar",
+            "none"
+          ],
+          "description": "How the requester will draw progress; the daemon samples events to suit."
+        },
+        "packs": {
+          "$ref": "common.schema.json#/$defs/PackSections"
+        },
+        "update": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The packages a freshened lock moves (each pack's spelling, or a name it matches); empty moves every package. Implies freshenLock."
+        },
+        "publish": {
+          "$ref": "#/$defs/PublishRequest"
+        },
+        "audit": {
+          "$ref": "#/$defs/AuditRequest"
+        },
+        "guard": {
+          "$ref": "#/$defs/GuardRequest"
+        },
+        "format": {
+          "$ref": "#/$defs/FormatRequest"
+        },
+        "assemble": {
+          "$ref": "#/$defs/AssembleRequest"
+        },
+        "image": {
+          "$ref": "#/$defs/ImageRequest"
+        }
+      },
+      "additionalProperties": false
+    },
+    "AuditRequest": {
+      "description": "How jk audit judges the locked packages' advisories (the audit verb only).",
+      "type": "object",
+      "properties": {
+        "severity": {
+          "type": "string",
+          "description": "The lowest severity that fails the job: critical, high, medium or low (default low); unknown always fails."
+        },
+        "vex": {
+          "type": "string",
+          "description": "A file to write an OpenVEX document of the findings to."
+        },
+        "source": {
+          "type": "string",
+          "description": "The advisory database's base URL; empty: the pack's default."
+        },
+        "today": {
+          "type": "string",
+          "description": "The date (YYYY-MM-DD) ignore entries are judged on; empty: the daemon's today."
+        }
+      },
+      "additionalProperties": false
+    },
+    "AssembleRequest": {
+      "description": "jk assemble's one-off bundle over the manifest's (the assemble verb only).",
+      "type": "object",
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": ["fat", "minified"]
+        }
+      },
+      "additionalProperties": false
+    },
+    "ImageRequest": {
+      "description": "jk image's overrides of the manifest's image settings (the image verb only).",
+      "type": "object",
+      "properties": {
+        "main": {
+          "type": "string",
+          "description": "The entry point."
+        },
+        "registry": {
+          "type": "string",
+          "description": "Push to this registry."
+        },
+        "tag": {
+          "type": "string"
+        },
+        "archive": {
+          "type": "boolean",
+          "description": "Write the image as an archive instead of pushing or loading it."
+        },
+        "tarball": {
+          "type": "string",
+          "description": "Where the archive goes (absolute); empty: beside the member's other outputs."
+        },
+        "engine": {
+          "type": "string",
+          "description": "The local container engine to load into when neither registry nor tarball is set."
+        },
+        "sign": {
+          "type": "boolean",
+          "description": "Sign the pushed image."
+        }
+      },
+      "additionalProperties": false
+    },
+    "FormatRequest": {
+      "description": "jk format's style over the manifest's [format] style (the format verb only).",
+      "type": "object",
+      "properties": {
+        "style": {
+          "type": "string",
+          "description": "A preset (standard) or a style a pack names for its languages."
+        }
+      },
+      "additionalProperties": false
+    },
+    "GuardRequest": {
+      "description": "What jk guard does beyond running every rule (the guard verb only).",
+      "type": "object",
+      "properties": {
+        "explain": {
+          "type": "boolean",
+          "description": "Print the rule's card, or the catalogue when rule is empty; run nothing."
+        },
+        "schema": {
+          "type": "string",
+          "description": "Print this rule kind's keys and an example; run nothing."
+        },
+        "freeze": {
+          "type": "boolean",
+          "description": "Accept the rule's current violations into the baseline."
+        },
+        "rule": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string",
+          "description": "Why the frozen sites are accepted."
+        },
+        "retire": {
+          "type": "boolean",
+          "description": "Drop a removed rule's baseline entries."
+        },
+        "acceptScope": {
+          "type": "boolean",
+          "description": "Accept a rule whose population shrank."
+        }
+      },
+      "additionalProperties": false
+    },
+    "PublishRequest": {
+      "description": "Where and how jk publish sends the members' artifacts (the publish verb only).",
+      "type": "object",
+      "properties": {
+        "repository": {
+          "type": "string",
+          "description": "A repository the member declares, a URL, or a name its pack knows (central); empty: the manifest's."
+        },
+        "allowSnapshot": {
+          "type": "boolean"
+        },
+        "dryRun": {
+          "type": "boolean",
+          "description": "Build and say what would be sent; send nothing."
+        }
+      },
+      "additionalProperties": false
+    },
+    "TestSelection": {
+      "type": "object",
+      "properties": {
+        "suites": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "allSuites": {
+          "type": "boolean"
+        },
+        "includeTags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "excludeTags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "containers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Run only these containers (a class, a package), by the pack's own spelling or a glob."
+        },
+        "cases": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Run only cases matching these patterns."
+        },
+        "onlyMembers": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/Member"
+          },
+          "description": "Test only these members (the rest still build)."
+        },
+        "parallel": {
+          "type": "boolean",
+          "description": "Run test containers in parallel (the default when absent)."
+        },
+        "failures": {
+          "type": "string",
+          "enum": [
+            "fail",
+            "report"
+          ],
+          "description": "fail: a failing test fails the build. report: record it and succeed. Absent: each member's own setting."
+        },
+        "coverage": {
+          "type": "boolean"
+        },
+        "guard": {
+          "type": "boolean",
+          "description": "Run the guard lane over the tree too."
+        },
+        "quarantined": {
+          "type": "boolean",
+          "description": "Only the test containers the workspace holds in quarantine (.jk/test/quarantine.toml): jkd turns them into containers (and onlyMembers where every entry names its member) before planning, so a pack never sees this field."
+        },
+        "debug": {
+          "type": "string",
+          "description": "Attach a debugger to the process under test, in the pack's own spelling (a port, host:port)."
+        }
+      },
+      "additionalProperties": false
+    },
+    "JobStatus": {
+      "type": "string",
+      "enum": [
+        "succeeded",
+        "failed",
+        "cancelled",
+        "detached"
+      ]
+    },
+    "JobOutcome": {
+      "description": "The result of job/submit and job/attach: how the job settled. Sent only after the daemon has stopped touching the project tree (journal and results files written).",
+      "type": "object",
+      "properties": {
+        "job": {
+          "$ref": "common.schema.json#/$defs/JobId"
+        },
+        "status": {
+          "$ref": "#/$defs/JobStatus"
+        },
+        "exitCode": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255,
+          "description": "The process exit status the client should end with, decided by the daemon: 0 succeeded (or nothing to do), 1 failed, 2 bad project or configuration input (a broken jk.toml, an unknown member), 4 the build ran and its tests did not all pass (nothing else failed), 6 dependency resolution failed, 70 an internal error, 130 cancelled. A client exits with it unchanged."
+        },
+        "buildNumber": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "durationMs": {
+          "$ref": "common.schema.json#/$defs/Millis"
+        },
+        "errors": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Error diagnostics the job reported."
+        },
+        "noop": {
+          "type": "string",
+          "description": "The tree was proved up to date; the one-line verdict."
+        },
+        "warning": {
+          "type": "string",
+          "description": "A note about the request as a whole, decided only by its outcome; shown once after the result."
+        },
+        "detailsPath": {
+          "type": "string",
+          "description": "The run's details file."
+        },
+        "resultsPath": {
+          "type": "string",
+          "description": "The run's human-readable results file."
+        },
+        "error": {
+          "$ref": "envelope.schema.json#/$defs/Error",
+          "description": "Why the job failed before it could run (a refused admission, a broken manifest)."
+        },
+        "run": {
+          "$ref": "#/$defs/RunCommand",
+          "description": "The program a succeeded run job built: the client starts it in its own working directory with the terminal attached and the user's arguments appended, and exits with its status."
+        }
+      },
+      "required": [
+        "job",
+        "status",
+        "exitCode"
+      ],
+      "additionalProperties": false
+    },
+    "RunCommand": {
+      "description": "A built program as the client starts it.",
+      "type": "object",
+      "properties": {
+        "member": {
+          "type": "string"
+        },
+        "program": {
+          "type": "string",
+          "description": "The name the pack gave it (Program.name)."
+        },
+        "argv": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "description": "Absolute: placeholders expanded, the program's path first."
+        }
+      },
+      "required": [
+        "member",
+        "program",
+        "argv"
+      ],
+      "additionalProperties": false
+    },
+    "AttachParams": {
+      "description": "job/attach (client → jkd, request): stream an existing job's events to this connection and answer with its outcome. Events from fromSeq on are replayed first.",
+      "type": "object",
+      "properties": {
+        "job": {
+          "$ref": "common.schema.json#/$defs/JobId"
+        },
+        "fromSeq": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "job"
+      ],
+      "additionalProperties": false
+    },
+    "CancelParams": {
+      "description": "job/cancel (client → jkd, request): by job, or every live job under dir (bare jk cancel, Ctrl-C with no job id).",
+      "type": "object",
+      "properties": {
+        "job": {
+          "$ref": "common.schema.json#/$defs/JobId"
+        },
+        "dir": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "job"
+          ]
+        },
+        {
+          "required": [
+            "dir"
+          ]
+        }
+      ],
+      "additionalProperties": false
+    },
+    "CancelResult": {
+      "description": "Cancelling is idempotent: an unknown or finished job is cancelled: false with a note, not an error.",
+      "type": "object",
+      "properties": {
+        "jobs": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/JobId"
+          },
+          "description": "The jobs cancelled."
+        },
+        "cancelled": {
+          "type": "boolean"
+        },
+        "note": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "cancelled"
+      ],
+      "additionalProperties": false
+    },
+    "ControlParams": {
+      "description": "job/suspend and job/resume (client → jkd, request): Ctrl-Z and fg. A suspended job's processes are stopped and its countdown stands still.",
+      "type": "object",
+      "properties": {
+        "job": {
+          "$ref": "common.schema.json#/$defs/JobId"
+        }
+      },
+      "required": [
+        "job"
+      ],
+      "additionalProperties": false
+    },
+    "ControlResult": {
+      "type": "object",
+      "properties": {
+        "job": {
+          "$ref": "common.schema.json#/$defs/JobId"
+        },
+        "applied": {
+          "type": "boolean",
+          "description": "False for an unknown or finished job, or one already in that state."
+        },
+        "note": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "job",
+        "applied"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

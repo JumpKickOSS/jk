@@ -1,0 +1,86 @@
+# Built-in Quarkus build plugin — declarative layer.
+# Worker code (augment + fast-jar packager) lands in the jar; BOM is pure data.
+# Giter8 trees: src/main/resources/templates/<lang>/<framework>/<name>.g8/.
+
+[plugin]
+id        = "quarkus"
+table     = "quarkus"
+version   = "1.0.0"
+jk-compat = ">=0.10"
+
+[code]
+worker          = "jk-quarkus"
+protocol-prefix = "##JKQ:"
+
+[packaging]
+packager       = "quarkus-fast-jar"
+# The augment writes a complete runnable tree; an image ships that rather than a classpath
+# assembled from the lock. All jars, relative paths, fixed working directory — which is also the
+# only shape a CDS/AOT cache can be trained against.
+app-dir        = "quarkus-app"
+app-jar        = "quarkus-run.jar"
+# Quarkus computes its own native-image invocation — the entry point is a generated --features
+# class, not [application] main. Asked for a native build without running native-image, it writes
+# this directory: the runner jar, its lib/, and native-image.args. jk runs that list verbatim.
+native-image-sources = "native-sources"
+exec-mode      = "jar"
+self-contained = true
+classes-run    = false
+main-scan      = true
+
+[schema]
+version = { type = "string", required = true, example = "3.38.0", hint = "io.quarkus.platform:quarkus-bom version, 2.0 or later — a release such as 3.38.0 (exact), ^3 for the newest 3.x, or latest" }
+# fast-jar (default): quarkus-run.jar + lib/ layout. uber-jar: single fat runner jar.
+package = { type = "string", example = "fast-jar", hint = "fast-jar (default) or uber-jar" }
+
+# Platform BOM so starters are versionless under [dependencies].
+[[contribute.platform-dependency]]
+coordinate = "io.quarkus.platform:quarkus-bom:${config.version}"
+
+# Single augment tool classpath: bootstrap-core + maven-resolver roots, resolved as ONE graph
+# under quarkus-bootstrap-bom (same idea as Maven plugin deps under a BOM). No freestyle dual
+# trees, no hard-coded smallrye pins — versions track ${config.version}.
+[[contribute.step-dependency]]
+artifact   = "quarkus-bootstrap"
+coordinate = "io.quarkus:quarkus-bootstrap-core:^${config.version}"
+with       = ["io.quarkus:quarkus-bootstrap-maven-resolver:^${config.version}"]
+transitive = true
+managed-by = "io.quarkus:quarkus-bootstrap-bom:^${config.version}"
+
+# Platform properties for the augment's config expansion + alignment checks. `!properties` is a
+# packaging type: the engine fetches the artifact through jk's own repo stack into the CAS —
+# never through the user's ~/.m2/settings.xml — and hands the augment its path.
+[[contribute.step-dependency]]
+artifact   = "quarkus-platform-properties"
+coordinate = "io.quarkus.platform:quarkus-bom-quarkus-platform-properties:^${config.version}!properties"
+
+# The extensions' build-time closure — each runtime extension's `-deployment` artifact and its
+# dependencies, with every POM Quarkus's resolver reads — is Quarkus's to decide (descriptors,
+# conditional dependencies, capabilities). `jk lock` asks the worker for it (QuarkusPlugin
+# .lockClosure) and pins every file; `jk sync` stages them, so the augment and the test model read
+# them from the store and an offline build has them. One closure per model, each read by its own
+# step, so a test-only extension does not move the augment's key.
+[[contribute.lock-closure]]
+name     = "deployment"
+for-step = "quarkus-augment"
+entries  = "runtime"
+
+[[contribute.lock-closure]]
+name     = "test-deployment"
+for-step = "quarkus-test-model"
+entries  = "test-runtime"
+
+# An extension's conditional dependencies, which its runtime jar declares rather than its POM: each
+# joins the lock (and so ships) when every artifact its own descriptor's dependency-condition names
+# is in the closure, as Quarkus's bootstrap resolver adds them. quarkus-rest beside quarkus-kotlin
+# brings quarkus-rest-kotlin; quarkus-kotlin beside quarkus-vertx brings quarkus-vertx-kotlin.
+[contribute.resolution.conditional-dependencies]
+descriptor   = "META-INF/quarkus-extension.properties"
+dependencies = "conditional-dependencies"
+condition    = "dependency-condition"
+
+# Quarkus REST / CDI reflect on parameter names.
+[[contribute.compiler-args]]
+javac  = ["-parameters"]
+kotlin = ["-java-parameters"]
+

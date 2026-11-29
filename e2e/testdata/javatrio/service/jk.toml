@@ -1,0 +1,10 @@
+name = "service"
+
+[java.dependencies]
+lib.workspace = true
+
+[java.provided-dependencies]
+lombok = "1.18.48"
+
+[java.test-dependencies]
+junit-jupiter = "6.1.3"

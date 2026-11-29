@@ -1,0 +1,80 @@
+// Command jk is the JumpKick client: one front door for every language. Invoked as jkx it is
+// exactly "jk tool run …".
+//
+// It parses the command line, decides what each output stream may carry (output.Decide), and
+// either answers by itself (--version, --help) or talks to the jkd daemon over the client
+// contract and renders what the daemon streams back (internal/tui).
+//
+// What the client keeps for itself:
+//
+//   - Configuration: the [config] table of <jk home>/config.toml and of the project's jk.toml
+//     (internal/clientcfg), read only when a command runs, laid under the environment and the
+//     flags, and shown with provenance by `jk config`. Nerd Font auto-detection is
+//     internal/nerdfont.
+//   - Build-shaped verbs (build, test, run): the job's events rendered live, the window title,
+//     the desktop notification, Ctrl-Z as job/suspend and job/resume around stopping the process.
+//   - Daemon control (start, stop with its live drain view, restart, status, ping), and the
+//     daemon as a user service (install-service, uninstall-service: cmd/jk/service.go).
+//   - Journal reads (history, results, details, flaky, slowest) over the planned history/*,
+//     details, flaky and slowest methods; results reads the run's file from disk.
+//   - Local reports: env (.env layering), doctor (terminal, configuration, home, daemon),
+//     completion (internal/completion), and mcp, the stdio relay to the daemon's HTTP /mcp
+//     endpoint (internal/mcpbridge).
+package main
+
+import (
+	"context"
+	"os"
+	"os/signal"
+	"runtime"
+
+	"jumpkick.build/jk/internal/cli/args"
+	"jumpkick.build/jk/internal/cli/output"
+	"jumpkick.build/jk/internal/term"
+)
+
+// version is set at link time (-ldflags "-X main.version=…").
+var version = "0.0.0-dev"
+
+func main() {
+	term.Bootstrap()
+	defer term.RestoreOnPanic()
+	argv := args.RewriteForProgramName(os.Args[1:], args.BaseName(os.Args[0]))
+	c := newClient()
+	code := c.run(context.Background(), argv)
+	term.Shutdown()
+	os.Exit(code)
+}
+
+// newClient is the client wired to the process: its streams, environment, terminal and daemon.
+func newClient() *client {
+	sigs := make(chan os.Signal, 2)
+	signal.Notify(sigs, term.CancelSignals()...)
+	return &client{
+		stdout:     os.Stdout,
+		stderr:     os.Stderr,
+		env:        output.OSEnv(),
+		environ:    os.Environ,
+		terminal:   output.System(),
+		dial:       dialDaemon,
+		getwd:      os.Getwd,
+		interrupts: sigs,
+		windows:    runtime.GOOS == "windows",
+		keys:       term.Controlling,
+		stops:      stopSignals,
+		pipes:      catchBrokenPipe,
+	}
+}
+
+// stopSignals is a channel of Ctrl-Z (SIGTSTP) for the process, or nil where there is none. Once
+// notified the signal no longer stops jk by itself: the job's handler suspends and stops it, until
+// the returned func gives the signal its default action back.
+func stopSignals() (<-chan os.Signal, func()) {
+	sig, ok := term.StopSignal()
+	if !ok {
+		return nil, nil
+	}
+	ch := make(chan os.Signal, 1)
+	signal.Notify(ch, sig)
+	return ch, func() { signal.Stop(ch) }
+}

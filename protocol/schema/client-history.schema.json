@@ -1,0 +1,1206 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://jumpkick.build/protocol/client-history.schema.json",
+  "title": "Client contract: history",
+  "description": "history/list, history/get, history/details, history/last, tests/flaky, tests/slowest and steps/slowest (client → jkd, requests): the journal's queries. A workspace is named by any directory inside it. A run unknown to the journal (never recorded, or pruned) is answered unknown-job; a jkd that keeps no history answers unsupported.",
+  "$defs": {
+    "RunState": {
+      "description": "Where a record is in its life: running (job admitted, not settled), finished, or incomplete (the daemon recording it is gone; its outcome is unknown).",
+      "type": "string",
+      "enum": [
+        "running",
+        "finished",
+        "incomplete"
+      ]
+    },
+    "HistoryListParams": {
+      "description": "history/list (client → jkd, request): runs newest first, a page at a time, filtered. Every filter field is optional and filters combine.",
+      "type": "object",
+      "properties": {
+        "dir": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Only runs of the workspace that contains this directory (any directory inside it). Absent: every workspace the journal holds."
+        },
+        "under": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Only runs of workspaces at or under this directory. Combines with dir by both applying."
+        },
+        "verb": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Only runs of this verb."
+        },
+        "status": {
+          "$ref": "client-job.schema.json#/$defs/JobStatus",
+          "description": "Only runs that settled with this status."
+        },
+        "state": {
+          "$ref": "#/$defs/RunState",
+          "description": "Only runs in this state."
+        },
+        "trigger": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Only runs started by this trigger (cli, mcp, web, ide, …)."
+        },
+        "session": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Only runs of this requesting session."
+        },
+        "origin": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Only runs submitted with this origin."
+        },
+        "since": {
+          "$ref": "common.schema.json#/$defs/EpochMillis",
+          "description": "Only runs begun at or after this instant."
+        },
+        "until": {
+          "$ref": "common.schema.json#/$defs/EpochMillis",
+          "description": "Only runs begun before this instant."
+        },
+        "failed": {
+          "type": "boolean",
+          "description": "Only runs that did not succeed (failed, cancelled or incomplete); running runs are left out."
+        },
+        "skipNoop": {
+          "type": "boolean",
+          "description": "Leave out runs that did no work (the tree was proved up to date)."
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Runs wanted in this page; default 20."
+        },
+        "cursor": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The next of the previous page; absent for the first page."
+        }
+      },
+      "additionalProperties": false
+    },
+    "RunSummary": {
+      "description": "One run in a listing: the head of its record.",
+      "type": "object",
+      "properties": {
+        "workspace": {
+          "type": "string",
+          "description": "The workspace root, absolute, forward slashes."
+        },
+        "dir": {
+          "type": "string",
+          "description": "Where the job was asked for (a member directory, a worktree); absent when it is the workspace root."
+        },
+        "buildNumber": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The run's number within its workspace, from 1."
+        },
+        "job": {
+          "$ref": "common.schema.json#/$defs/JobId",
+          "description": "The daemon job id; ids restart with the daemon, so several runs may carry the same one."
+        },
+        "origin": {
+          "type": "string"
+        },
+        "verb": {
+          "type": "string"
+        },
+        "trigger": {
+          "type": "string"
+        },
+        "session": {
+          "type": "string"
+        },
+        "commit": {
+          "type": "string",
+          "description": "The checkout's commit, when the daemon read one."
+        },
+        "state": {
+          "$ref": "#/$defs/RunState"
+        },
+        "status": {
+          "$ref": "client-job.schema.json#/$defs/JobStatus"
+        },
+        "exitCode": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255,
+          "description": "Derived: 0 succeeded, 1 failed, 4 failed on red tests alone, 130 cancelled."
+        },
+        "noop": {
+          "type": "string",
+          "description": "The tree was proved up to date; the one-line verdict."
+        },
+        "begunAt": {
+          "$ref": "common.schema.json#/$defs/EpochMillis",
+          "description": "When recording began (submit)."
+        },
+        "startedAt": {
+          "$ref": "common.schema.json#/$defs/EpochMillis",
+          "description": "When the job was admitted."
+        },
+        "finishedAt": {
+          "$ref": "common.schema.json#/$defs/EpochMillis",
+          "description": "When the job settled."
+        },
+        "durationMs": {
+          "$ref": "common.schema.json#/$defs/Millis"
+        },
+        "suspendedMs": {
+          "$ref": "common.schema.json#/$defs/Millis",
+          "description": "Of durationMs, the time the job stood suspended."
+        },
+        "errors": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Error diagnostics the job reported."
+        },
+        "warnings": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Warning diagnostics the job reported."
+        },
+        "members": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Members the run touched."
+        },
+        "failedMembers": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Members that failed."
+        },
+        "tests": {
+          "$ref": "#/$defs/TestTotals"
+        },
+        "detailsPath": {
+          "type": "string",
+          "description": "The run's details transcript file, when it is on this machine."
+        },
+        "resultsPath": {
+          "type": "string",
+          "description": "The run's own copy of the results file."
+        }
+      },
+      "required": [
+        "workspace",
+        "buildNumber",
+        "verb",
+        "state",
+        "begunAt"
+      ],
+      "additionalProperties": false
+    },
+    "HistoryListResult": {
+      "description": "The result of history/list.",
+      "type": "object",
+      "properties": {
+        "runs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RunSummary"
+          },
+          "description": "Newest first; omitted when the page is empty."
+        },
+        "next": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Pass as cursor for the following page; absent on the last page."
+        }
+      },
+      "additionalProperties": false
+    },
+    "TestTotals": {
+      "description": "A job's test counts.",
+      "type": "object",
+      "properties": {
+        "total": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "passed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "failed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "skipped": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "aborted": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "replayed": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Tests whose outcome was replayed from an earlier run under the same inputs rather than run; counted inside the others."
+        },
+        "passedOnRerun": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "containers": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "durationMs": {
+          "$ref": "common.schema.json#/$defs/Millis"
+        }
+      },
+      "required": [
+        "total",
+        "passed"
+      ],
+      "additionalProperties": false
+    },
+    "HistoryGetParams": {
+      "description": "history/get (client → jkd, request): one run's record, by dir and build number, or by daemon job id.",
+      "type": "object",
+      "properties": {
+        "dir": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Any directory inside the run's workspace; with build."
+        },
+        "build": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The run's build number within its workspace; with dir."
+        },
+        "job": {
+          "$ref": "common.schema.json#/$defs/JobId",
+          "description": "Alternatively, the daemon job id (the newest run of it)."
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "dir",
+            "build"
+          ]
+        },
+        {
+          "required": [
+            "job"
+          ]
+        }
+      ],
+      "additionalProperties": false
+    },
+    "HistoryDetailsParams": {
+      "description": "history/details (client → jkd, request): a page of a run's details transcript (its job events), paged from the newest end.",
+      "type": "object",
+      "properties": {
+        "dir": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Any directory inside the run's workspace; with build."
+        },
+        "build": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The run's build number within its workspace; with dir."
+        },
+        "job": {
+          "$ref": "common.schema.json#/$defs/JobId",
+          "description": "Alternatively, the daemon job id (the newest run of it)."
+        },
+        "types": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Event types wanted; absent: diagnostic and step-finished; \"*\": every type."
+        },
+        "tail": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Events wanted, from the newest end; default 80, at most 400."
+        },
+        "next": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Cursor: matching events already consumed from the newest end (the result's next)."
+        },
+        "maxBytes": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Budget for the events returned; default 24000. The newest event is always returned."
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "dir",
+            "build"
+          ]
+        },
+        {
+          "required": [
+            "job"
+          ]
+        }
+      ],
+      "additionalProperties": false
+    },
+    "HistoryDetailsResult": {
+      "description": "One page of a run's details transcript.",
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "The transcript file read."
+        },
+        "types": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "The event types that were matched."
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "How many events matched in all."
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "description": "Oldest first within the page: job events exactly as recorded (client-events JobEvent), kept raw so an event type this reader does not know survives. Omitted when none matched."
+        },
+        "truncated": {
+          "type": "boolean",
+          "description": "Older matching events remain; pass next to read them."
+        },
+        "next": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The cursor for the older events; present only when truncated."
+        }
+      },
+      "required": [
+        "path",
+        "types",
+        "count"
+      ],
+      "additionalProperties": false
+    },
+    "HistoryLastParams": {
+      "description": "history/last (client → jkd, request): the newest settled run of the workspace that matches the filter (running runs are skipped): the last result.",
+      "type": "object",
+      "properties": {
+        "dir": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Any directory inside the workspace."
+        },
+        "verb": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Only runs of this verb."
+        },
+        "status": {
+          "$ref": "client-job.schema.json#/$defs/JobStatus",
+          "description": "Only runs that settled with this status."
+        },
+        "state": {
+          "$ref": "#/$defs/RunState",
+          "description": "Only runs in this state."
+        },
+        "trigger": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Only runs started by this trigger (cli, mcp, web, ide, …)."
+        },
+        "session": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Only runs of this requesting session."
+        },
+        "origin": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Only runs submitted with this origin."
+        },
+        "since": {
+          "$ref": "common.schema.json#/$defs/EpochMillis",
+          "description": "Only runs begun at or after this instant."
+        },
+        "until": {
+          "$ref": "common.schema.json#/$defs/EpochMillis",
+          "description": "Only runs begun before this instant."
+        },
+        "failed": {
+          "type": "boolean",
+          "description": "Only runs that did not succeed (failed, cancelled or incomplete); running runs are left out."
+        },
+        "skipNoop": {
+          "type": "boolean",
+          "description": "Leave out runs that did no work (the tree was proved up to date)."
+        }
+      },
+      "required": [
+        "dir"
+      ],
+      "additionalProperties": false
+    },
+    "HistoryLastResult": {
+      "description": "The result of history/last. Its record is history/get away.",
+      "type": "object",
+      "properties": {
+        "run": {
+          "$ref": "#/$defs/RunSummary",
+          "description": "Absent when the workspace has no settled run matching the filter."
+        }
+      },
+      "additionalProperties": false
+    },
+    "RunOwner": {
+      "description": "The daemon instance writing a running record.",
+      "type": "object",
+      "properties": {
+        "instance": {
+          "type": "string"
+        },
+        "pid": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "startMs": {
+          "description": "The daemon process's start instant (Unix ms), when the OS said.",
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "instance",
+        "pid"
+      ],
+      "additionalProperties": false
+    },
+    "PhaseRecord": {
+      "description": "One coarse phase of the job at its latest status; startMs and endMs are milliseconds since the job started.",
+      "type": "object",
+      "properties": {
+        "phase": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "startMs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "endMs": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "phase",
+        "status"
+      ],
+      "additionalProperties": false
+    },
+    "StepRecord": {
+      "description": "One step's timings and outcome.",
+      "type": "object",
+      "properties": {
+        "step": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "stage": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "description": "succeeded, failed, cached, skipped, cancelled, running or interrupted; absent: never started."
+        },
+        "cacheHit": {
+          "type": "boolean"
+        },
+        "startMs": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Milliseconds since the job started."
+        },
+        "endMs": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Milliseconds since the job started."
+        },
+        "durationMs": {
+          "$ref": "common.schema.json#/$defs/Millis",
+          "description": "The wall."
+        },
+        "waitMs": {
+          "$ref": "common.schema.json#/$defs/Millis",
+          "description": "The part of the wall blocked on a shared resource."
+        },
+        "holdMs": {
+          "$ref": "common.schema.json#/$defs/Millis",
+          "description": "The part of the wall the build spent on hold for memory."
+        },
+        "predictedMs": {
+          "$ref": "common.schema.json#/$defs/Millis"
+        },
+        "rung": {
+          "type": "string"
+        },
+        "waiting": {
+          "type": "string"
+        },
+        "suspended": {
+          "type": "boolean",
+          "description": "A suspension or clock gap ran across the step: its wall is not what it costs."
+        },
+        "tests": {
+          "type": "boolean",
+          "description": "The step reported test results."
+        }
+      },
+      "required": [
+        "step"
+      ],
+      "additionalProperties": false
+    },
+    "MemberRecord": {
+      "description": "One member's part of the job.",
+      "type": "object",
+      "properties": {
+        "member": {
+          "$ref": "common.schema.json#/$defs/Member"
+        },
+        "name": {
+          "type": "string"
+        },
+        "packs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "status": {
+          "type": "string",
+          "description": "succeeded, failed, cancelled or skipped; absent: never settled."
+        },
+        "startMs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "durationMs": {
+          "$ref": "common.schema.json#/$defs/Millis"
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/StepRecord"
+          },
+          "description": "In plan order."
+        }
+      },
+      "required": [
+        "member"
+      ],
+      "additionalProperties": false
+    },
+    "DiagRecord": {
+      "description": "One diagnostic and the step that reported it.",
+      "type": "object",
+      "properties": {
+        "member": {
+          "type": "string"
+        },
+        "step": {
+          "type": "string"
+        },
+        "diagnostic": {
+          "$ref": "common.schema.json#/$defs/Diagnostic"
+        }
+      },
+      "required": [
+        "diagnostic"
+      ],
+      "additionalProperties": false
+    },
+    "RunRecord": {
+      "description": "The result of history/get: one run's durable record as the journal writes it (record.json). Instants are Unix milliseconds; startMs/endMs inside phases and steps are milliseconds since the job started.",
+      "type": "object",
+      "properties": {
+        "workspace": {
+          "type": "string",
+          "description": "The workspace root, absolute, forward slashes."
+        },
+        "dir": {
+          "type": "string"
+        },
+        "buildNumber": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "job": {
+          "$ref": "common.schema.json#/$defs/JobId"
+        },
+        "origin": {
+          "type": "string"
+        },
+        "verb": {
+          "type": "string"
+        },
+        "trigger": {
+          "type": "string"
+        },
+        "session": {
+          "type": "string"
+        },
+        "client": {
+          "type": "string",
+          "description": "The requesting client's name."
+        },
+        "version": {
+          "type": "string",
+          "description": "jk's version."
+        },
+        "commit": {
+          "type": "string"
+        },
+        "shape": {
+          "type": "string",
+          "description": "Fingerprint of what shaped the request (profile, forced, test filter), for the step history."
+        },
+        "state": {
+          "$ref": "#/$defs/RunState"
+        },
+        "incompleteReason": {
+          "type": "string",
+          "description": "Why an incomplete record has no outcome."
+        },
+        "status": {
+          "$ref": "client-job.schema.json#/$defs/JobStatus"
+        },
+        "exitCode": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "errors": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "warnings": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "noop": {
+          "type": "string"
+        },
+        "warning": {
+          "type": "string"
+        },
+        "error": {
+          "$ref": "envelope.schema.json#/$defs/Error"
+        },
+        "begunAt": {
+          "$ref": "common.schema.json#/$defs/EpochMillis",
+          "description": "When recording began (submit)."
+        },
+        "startedAt": {
+          "$ref": "common.schema.json#/$defs/EpochMillis",
+          "description": "When the job was admitted."
+        },
+        "finishedAt": {
+          "$ref": "common.schema.json#/$defs/EpochMillis",
+          "description": "When the job settled."
+        },
+        "durationMs": {
+          "$ref": "common.schema.json#/$defs/Millis"
+        },
+        "queuedMs": {
+          "$ref": "common.schema.json#/$defs/Millis"
+        },
+        "suspendedMs": {
+          "$ref": "common.schema.json#/$defs/Millis"
+        },
+        "heldMs": {
+          "$ref": "common.schema.json#/$defs/Millis"
+        },
+        "etaMs": {
+          "$ref": "common.schema.json#/$defs/Millis",
+          "description": "The estimate the job started with."
+        },
+        "request": {
+          "$ref": "client-job.schema.json#/$defs/BuildRequest"
+        },
+        "args": {
+          "description": "The submit's verb-specific arguments, as sent."
+        },
+        "phases": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PhaseRecord"
+          }
+        },
+        "members": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MemberRecord"
+          }
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DiagRecord"
+          }
+        },
+        "diagnosticsDropped": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Diagnostics past the record's cap; the details transcript has them all."
+        },
+        "tests": {
+          "$ref": "#/$defs/TestTotals"
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "events": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "lastSeq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "outputLines": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "outputDropped": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "owner": {
+          "$ref": "#/$defs/RunOwner"
+        }
+      },
+      "required": [
+        "workspace",
+        "buildNumber",
+        "verb",
+        "state",
+        "begunAt"
+      ],
+      "additionalProperties": false
+    },
+    "TestsFlakyParams": {
+      "description": "tests/flaky (client → jkd, request): the workspace's tests whose recent runs disagree with each other.",
+      "type": "object",
+      "properties": {
+        "dir": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Any directory inside the workspace."
+        },
+        "window": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Runs of each test looked at, newest; default 20."
+        },
+        "member": {
+          "$ref": "common.schema.json#/$defs/Member",
+          "description": "Only this member."
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Default 50."
+        }
+      },
+      "required": [
+        "dir"
+      ],
+      "additionalProperties": false
+    },
+    "FlakyTest": {
+      "description": "A test listed when it passed on a rerun at least once, or flipped twice or more (pass, fail, pass): one flip is a break or a fix, not flakiness.",
+      "type": "object",
+      "properties": {
+        "member": {
+          "$ref": "common.schema.json#/$defs/Member"
+        },
+        "test": {
+          "$ref": "common.schema.json#/$defs/TestId"
+        },
+        "history": {
+          "type": "string",
+          "description": "Outcome marks of the runs looked at, oldest first: P passed, F failed, S skipped, A aborted, R failed then passed on a rerun."
+        },
+        "runs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "reruns": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Runs in which it failed and then passed on a later attempt."
+        },
+        "flips": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Changes between passing and failing across runs (skips ignored)."
+        },
+        "lastBuild": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "member",
+        "test",
+        "history",
+        "runs",
+        "reruns",
+        "flips",
+        "lastBuild"
+      ],
+      "additionalProperties": false
+    },
+    "TestsFlakyResult": {
+      "description": "The result of tests/flaky.",
+      "type": "object",
+      "properties": {
+        "tests": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FlakyTest"
+          },
+          "description": "Most reruns first, then most flips, then newest; omitted when none."
+        },
+        "quarantine": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/QuarantinedTest"
+          },
+          "description": "The workspace's quarantine file, each entry with its history."
+        },
+        "policy": {
+          "$ref": "#/$defs/QuarantinePolicy",
+          "description": "When jkd quarantines a test on its own."
+        },
+        "quarantineError": {
+          "type": "string",
+          "description": "Why the quarantine file could not be read; its failures then fail the run."
+        }
+      },
+      "additionalProperties": false
+    },
+    "QuarantinedTest": {
+      "description": "One entry of a workspace's quarantine (.jk/test/quarantine.toml).",
+      "type": "object",
+      "properties": {
+        "container": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The outermost test container, as its pack names it."
+        },
+        "member": {
+          "$ref": "common.schema.json#/$defs/Member",
+          "description": "The member it is held in; absent: every member."
+        },
+        "reason": {
+          "type": "string"
+        },
+        "since": {
+          "type": "string",
+          "description": "The date it was quarantined."
+        },
+        "issue": {
+          "type": "string",
+          "description": "The issue it is tracked under: its id."
+        },
+        "issueUrl": {
+          "type": "string",
+          "description": "The issue's URL."
+        },
+        "history": {
+          "type": "string",
+          "description": "Its marks in the member it ran in, oldest first (FlakyTest.history; | a release)."
+        },
+        "rerunPasses": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Re-run passes in the policy's window since the last release."
+        },
+        "runs": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The runs counted."
+        }
+      },
+      "required": [
+        "container"
+      ],
+      "additionalProperties": false
+    },
+    "QuarantinePolicy": {
+      "description": "When jkd quarantines a container on its own: flakes re-run passes in its last runs runs; flakes 0 is never.",
+      "type": "object",
+      "properties": {
+        "flakes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "runs": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "flakes",
+        "runs"
+      ],
+      "additionalProperties": false
+    },
+    "TestsQuarantineParams": {
+      "description": "tests/quarantine (client → jkd, request): track a quarantined test under an issue, or release it.",
+      "type": "object",
+      "properties": {
+        "dir": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Any directory inside the workspace."
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "issue",
+            "release"
+          ]
+        },
+        "test": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The container, qualified or its short name."
+        },
+        "issue": {
+          "type": "string",
+          "description": "issue: the issue's id."
+        },
+        "issueUrl": {
+          "type": "string",
+          "description": "issue: the issue's URL."
+        }
+      },
+      "required": [
+        "dir",
+        "action",
+        "test"
+      ],
+      "additionalProperties": false
+    },
+    "TestsQuarantineResult": {
+      "description": "Answers tests/quarantine: the entries as written (issue) or deleted (release); none when no entry holds the container.",
+      "type": "object",
+      "properties": {
+        "entries": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/QuarantinedTest"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "TestsSlowestParams": {
+      "description": "tests/slowest (client → jkd, request): the workspace's slowest tests by the median of their recent walls.",
+      "type": "object",
+      "properties": {
+        "dir": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Any directory inside the workspace."
+        },
+        "member": {
+          "$ref": "common.schema.json#/$defs/Member",
+          "description": "Only this member."
+        },
+        "minMs": {
+          "$ref": "common.schema.json#/$defs/Millis",
+          "description": "Leave out tests whose median wall is below this; default 1000."
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Default 10."
+        },
+        "containers": {
+          "type": "boolean",
+          "description": "Rank test containers instead of cases."
+        }
+      },
+      "required": [
+        "dir"
+      ],
+      "additionalProperties": false
+    },
+    "SlowTest": {
+      "description": "A test ranked by the median of its recent walls.",
+      "type": "object",
+      "properties": {
+        "member": {
+          "$ref": "common.schema.json#/$defs/Member"
+        },
+        "test": {
+          "$ref": "common.schema.json#/$defs/TestId"
+        },
+        "medianMs": {
+          "$ref": "common.schema.json#/$defs/Millis"
+        },
+        "lastMs": {
+          "$ref": "common.schema.json#/$defs/Millis"
+        },
+        "samples": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "lastBuild": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "member",
+        "test",
+        "medianMs",
+        "lastMs",
+        "samples",
+        "lastBuild"
+      ],
+      "additionalProperties": false
+    },
+    "TestsSlowestResult": {
+      "description": "The result of tests/slowest.",
+      "type": "object",
+      "properties": {
+        "tests": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SlowTest"
+          },
+          "description": "Slowest first; omitted when none."
+        }
+      },
+      "additionalProperties": false
+    },
+    "StepsSlowestParams": {
+      "description": "steps/slowest (client → jkd, request): the workspace's slowest steps by the median of their recent walls that did work (not cache hits, not suspended).",
+      "type": "object",
+      "properties": {
+        "dir": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Any directory inside the workspace."
+        },
+        "member": {
+          "$ref": "common.schema.json#/$defs/Member",
+          "description": "Only this member."
+        },
+        "minMs": {
+          "$ref": "common.schema.json#/$defs/Millis",
+          "description": "Leave out steps whose median wall is below this; default 0."
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Default 10."
+        }
+      },
+      "required": [
+        "dir"
+      ],
+      "additionalProperties": false
+    },
+    "SlowStep": {
+      "description": "A step ranked by the median of its recent walls.",
+      "type": "object",
+      "properties": {
+        "member": {
+          "$ref": "common.schema.json#/$defs/Member"
+        },
+        "step": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "medianMs": {
+          "$ref": "common.schema.json#/$defs/Millis"
+        },
+        "lastMs": {
+          "$ref": "common.schema.json#/$defs/Millis"
+        },
+        "samples": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "member",
+        "step",
+        "medianMs",
+        "lastMs",
+        "samples"
+      ],
+      "additionalProperties": false
+    },
+    "StepsSlowestResult": {
+      "description": "The result of steps/slowest.",
+      "type": "object",
+      "properties": {
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SlowStep"
+          },
+          "description": "Slowest first; omitted when none."
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

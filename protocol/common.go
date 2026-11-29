@@ -1,0 +1,144 @@
+package protocol
+
+import "encoding/json"
+
+// PackSections are per-pack sections keyed by pack name. The core never reads inside them.
+type PackSections map[string]json.RawMessage
+
+// Platform is a target platform in Go's GOOS/GOARCH spellings.
+type Platform struct {
+	OS      string `json:"os"`
+	Arch    string `json:"arch"`
+	Variant string `json:"variant,omitempty"`
+	Libc    string `json:"libc,omitempty"`
+}
+
+// Location is a place in a file; lines and columns are 1-based, columns count UTF-8 bytes.
+type Location struct {
+	File    string `json:"file"`
+	Line    int    `json:"line,omitempty"`
+	Col     int    `json:"col,omitempty"`
+	EndLine int    `json:"endLine,omitempty"`
+	EndCol  int    `json:"endCol,omitempty"`
+}
+
+// Severity of a diagnostic. A reader treats one it does not know as SeverityWarning.
+type Severity string
+
+// Severities.
+const (
+	SeverityError   Severity = "error"
+	SeverityWarning Severity = "warning"
+	SeverityNotice  Severity = "notice"
+	SeverityInfo    Severity = "info"
+)
+
+// Snippet is source lines around a diagnostic.
+type Snippet struct {
+	Start int      `json:"start"`
+	Lines []string `json:"lines,omitempty"`
+}
+
+// Diagnostic is one compiler message, failed test or resolve conflict, in neutral form.
+type Diagnostic struct {
+	Severity Severity  `json:"severity"`
+	Message  string    `json:"message"`
+	Code     string    `json:"code,omitempty"`
+	Key      string    `json:"key,omitempty"`
+	Location *Location `json:"location,omitempty"`
+	// ManifestKey is a dotted key of the member's jk.toml the diagnostic is about; jkd turns it
+	// into Location before a client sees it.
+	ManifestKey string   `json:"manifestKey,omitempty"`
+	Test        *TestID  `json:"test,omitempty"`
+	Exception   string   `json:"exception,omitempty"`
+	Stack       string   `json:"stack,omitempty"`
+	Snippet     *Snippet `json:"snippet,omitempty"`
+	Worker      int      `json:"worker,omitempty"`
+	TextID      int      `json:"textId,omitempty"`
+	SameAs      int      `json:"sameAs,omitempty"`
+	// ReplayedFrom is set on a diagnostic a cache hit replayed from its action's reports: when
+	// the run that produced it ran (Unix ms), as on a replayed test result.
+	ReplayedFrom int64           `json:"replayedFrom,omitempty"`
+	Data         json.RawMessage `json:"data,omitempty"`
+}
+
+// Finding is the structured result a quality lane (audit, deny, guard, coverage) puts in a
+// Diagnostic's Data: what was judged and how. Kind is "advisory" (a package's known
+// vulnerability), "policy" (a package against the workspace's source and licence policy), "rule" (a
+// site a guard rule reports) or "coverage" (a member's counters). The fields a kind has no use for
+// are empty.
+type Finding struct {
+	Kind     string   `json:"kind"`
+	ID       string   `json:"id,omitempty"`
+	Package  string   `json:"package,omitempty"`
+	Version  string   `json:"version,omitempty"`
+	Severity string   `json:"severity,omitempty"`
+	Summary  string   `json:"summary,omitempty"`
+	FixedIn  string   `json:"fixedIn,omitempty"`
+	Aliases  []string `json:"aliases,omitempty"`
+	// Ignored: an unexpired ignore entry (Reason, Until) covers the advisory; IgnoreExpired: one
+	// did, and its date has passed.
+	Ignored       bool   `json:"ignored,omitempty"`
+	Reason        string `json:"reason,omitempty"`
+	Until         string `json:"until,omitempty"`
+	IgnoreExpired bool   `json:"ignoreExpired,omitempty"`
+	// Baselined: the rule's baseline accepts the site (reported, never failing).
+	Baselined bool `json:"baselined,omitempty"`
+	// Covered and Missed count lines, BranchesCovered and BranchesMissed branches.
+	Covered         int64  `json:"covered,omitempty"`
+	Missed          int64  `json:"missed,omitempty"`
+	BranchesCovered int64  `json:"branchesCovered,omitempty"`
+	BranchesMissed  int64  `json:"branchesMissed,omitempty"`
+	Report          string `json:"report,omitempty"`
+}
+
+// TestID names a test: a container path (the pack decides what each level means) and, for a
+// single case, the case.
+type TestID struct {
+	Container []string `json:"container"`
+	Case      string   `json:"case,omitempty"`
+}
+
+// TestOutcome of one case.
+type TestOutcome string
+
+// Test outcomes.
+const (
+	TestPassed  TestOutcome = "passed"
+	TestFailed  TestOutcome = "failed"
+	TestSkipped TestOutcome = "skipped"
+	TestAborted TestOutcome = "aborted"
+)
+
+// TestResult is one case's result.
+type TestResult struct {
+	Test         TestID      `json:"test"`
+	Outcome      TestOutcome `json:"outcome"`
+	DurationMs   int64       `json:"durationMs,omitempty"`
+	Message      string      `json:"message,omitempty"`
+	Exception    string      `json:"exception,omitempty"`
+	Location     *Location   `json:"location,omitempty"`
+	Stack        string      `json:"stack,omitempty"`
+	Output       string      `json:"output,omitempty"`
+	Attempt      int         `json:"attempt,omitempty"`
+	ReplayedFrom int64       `json:"replayedFrom,omitempty"`
+}
+
+// SlowCase is one of a container's slowest cases.
+type SlowCase struct {
+	Case       string `json:"case"`
+	DurationMs int64  `json:"durationMs"`
+}
+
+// TestContainerResult is a finished container's counts.
+type TestContainerResult struct {
+	Container     []string   `json:"container"`
+	Tests         int        `json:"tests"`
+	Failed        int        `json:"failed"`
+	Skipped       int        `json:"skipped"`
+	DurationMs    int64      `json:"durationMs"`
+	Tier          string     `json:"tier,omitempty"`
+	Slow          []SlowCase `json:"slow,omitempty"`
+	PassedOnRerun bool       `json:"passedOnRerun,omitempty"`
+	ReplayedFrom  int64      `json:"replayedFrom,omitempty"`
+}

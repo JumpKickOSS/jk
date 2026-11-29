@@ -1,0 +1,219 @@
+package pipeline
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"jumpkick.build/jk/internal/cas"
+	"jumpkick.build/jk/internal/pack"
+	"jumpkick.build/jk/internal/workspace"
+	"jumpkick.build/jk/protocol"
+)
+
+// Deps answers deps/tree, deps/why and deps/outdated for a project: its members are read and
+// resolved as a build would resolve them (the lock as it stands, in the mode a build would use;
+// nothing is written), then each member's pack is asked about the members it owns, with its lock
+// section. A pack that does not answer the method is said so in a diagnostic.
+func (p *Pipeline) Deps(ctx context.Context, method string, in protocol.DepsParams) (protocol.DepsResult, error) {
+	var out protocol.DepsResult
+	e, loc, err := p.workspace(in.Dir)
+	if err != nil {
+		return out, err
+	}
+	w, mgr := e.current()
+	asked, members, err := depsMembers(w, loc, in.Members)
+	if err != nil {
+		return out, err
+	}
+	_, locks, modes := readLockState(w, false)
+	req := pack.PlanRequest{Verb: "deps", Members: members, Locks: locks, ResolveModes: modes,
+		ResolveOnly: true, Request: &protocol.BuildRequest{Offline: in.Offline}}
+	plan, err := planWidening(ctx, mgr, w, &req)
+	// The hosts are asked next: one the plan cache answered for must hold what it read.
+	if err == nil {
+		if err = primeAll(mgr, plan); errors.Is(err, pack.ErrStalePlan) {
+			req.NoCache = true
+			plan, err = mgr.Plan(ctx, req)
+		}
+	}
+	var pe *pack.PlanError
+	if errors.As(err, &pe) {
+		for _, d := range pe.Diagnostics {
+			out.Diagnostics = append(out.Diagnostics, d.Diagnostic)
+		}
+		for _, prob := range pe.Problems {
+			out.Diagnostics = append(out.Diagnostics, protocol.Diagnostic{Severity: protocol.SeverityError, Message: prob, Code: "core:plan"})
+		}
+		return out, nil
+	}
+	if err != nil {
+		return out, err
+	}
+	for _, d := range plan.Diagnostics {
+		if d.Severity == protocol.SeverityError {
+			out.Diagnostics = append(out.Diagnostics, d.Diagnostic)
+		}
+	}
+	byPack := map[string][]string{}
+	var packs []string
+	for _, m := range members {
+		if !slices.Contains(asked, m.ID) {
+			continue
+		}
+		if _, ok := byPack[m.Pack]; !ok {
+			packs = append(packs, m.Pack)
+		}
+		byPack[m.Pack] = append(byPack[m.Pack], m.ID)
+	}
+	slices.Sort(packs)
+	for _, pk := range packs {
+		h, err := mgr.Host(pk)
+		if err != nil {
+			return out, err
+		}
+		desc, err := h.Describe(ctx)
+		if err != nil {
+			return out, err
+		}
+		if !slices.Contains(desc.Methods, method) {
+			out.Diagnostics = append(out.Diagnostics, protocol.Diagnostic{Severity: protocol.SeverityWarning, Code: "core:unsupported",
+				Message: fmt.Sprintf("the %s pack does not answer %s (members %s)", pk, method, strings.Join(byPack[pk], ", "))})
+			continue
+		}
+		lock := plan.Locks[pk]
+		if len(lock) == 0 {
+			lock = locks[pk]
+		}
+		var r protocol.DepsResult
+		if err := h.Call(ctx, method, protocol.DepsParams{Members: byPack[pk], Package: in.Package, Lock: lock, Offline: in.Offline}, &r); err != nil {
+			out.Diagnostics = append(out.Diagnostics, protocol.Diagnostic{Severity: protocol.SeverityError, Code: "core:deps", Message: err.Error()})
+			continue
+		}
+		for _, m := range r.Members {
+			if m.Pack == "" {
+				m.Pack = pk
+			}
+			out.Members = append(out.Members, m)
+		}
+		out.Diagnostics = append(out.Diagnostics, r.Diagnostics...)
+	}
+	return out, nil
+}
+
+// DepsEdit answers deps/edit: the member's pack (after the workspace's members are read) answers
+// the new text of each manifest it edits, and jkd writes it, atomically and keeping the file's
+// mode, unless the request is a dry run. Only a member's own manifest may be written.
+func (p *Pipeline) DepsEdit(ctx context.Context, in protocol.DepsEditParams) (protocol.DepsEditResult, error) {
+	var out protocol.DepsEditResult
+	e, loc, err := p.workspace(in.Dir)
+	if err != nil {
+		return out, err
+	}
+	w, mgr := e.current()
+	id := in.Member
+	if id == "" {
+		id = loc.Member
+	}
+	if id == "" && len(w.IDs()) == 1 {
+		id = w.IDs()[0]
+	}
+	if id == "" {
+		return out, fmt.Errorf("deps/edit: name the member to edit (-m); %s is in no one member", in.Dir)
+	}
+	if ids, err := w.Select(id); err == nil && len(ids) == 1 {
+		id = ids[0]
+	}
+	m := w.Member(id)
+	if m == nil {
+		return out, fmt.Errorf("deps/edit: no member %s", id)
+	}
+	if m.Primary == "" {
+		return out, fmt.Errorf("deps/edit: member %s belongs to no pack", id)
+	}
+	_, members, err := depsMembers(w, loc, []string{id})
+	if err != nil {
+		return out, err
+	}
+	if _, err := mgr.Plan(ctx, pack.PlanRequest{Verb: "deps", Members: members, ReadOnly: true}); err != nil {
+		var pe *pack.PlanError
+		if errors.As(err, &pe) {
+			for _, d := range pe.Diagnostics {
+				out.Diagnostics = append(out.Diagnostics, d.Diagnostic)
+			}
+			return out, nil
+		}
+		return out, err
+	}
+	h, err := mgr.Host(m.Primary)
+	if err != nil {
+		return out, err
+	}
+	desc, err := h.Describe(ctx)
+	if err != nil {
+		return out, err
+	}
+	if !slices.Contains(desc.Methods, "deps/edit") {
+		return out, fmt.Errorf("the %s pack does not edit dependencies", m.Primary)
+	}
+	params := in
+	params.Dir, params.Member, params.DryRun = "", id, false
+	if err := h.Call(ctx, "deps/edit", params, &out); err != nil {
+		return out, err
+	}
+	manifests := map[string]bool{}
+	for _, mid := range w.IDs() {
+		manifests[filepath.Join(w.Member(mid).Dir, workspace.ManifestName)] = true
+	}
+	for _, ed := range out.Edits {
+		if !manifests[filepath.Clean(ed.File)] {
+			return out, fmt.Errorf("the %s pack answered an edit of %s, which is no member's %s", m.Primary, ed.File, workspace.ManifestName)
+		}
+	}
+	if in.DryRun {
+		return out, nil
+	}
+	for _, ed := range out.Edits {
+		mode := os.FileMode(0o644)
+		if fi, err := os.Stat(ed.File); err == nil {
+			mode = fi.Mode().Perm()
+		}
+		if err := cas.WriteFileAtomic(ed.File, []byte(ed.Text), mode); err != nil {
+			return out, err
+		}
+	}
+	return out, nil
+}
+
+// depsMembers are the members a deps request asks about (its selectors; with none, the member the
+// directory is in, else every member) and every member a pack must read to answer: those and
+// their dependencies, as pack members.
+func depsMembers(w *workspace.Workspace, loc workspace.Location, specs []string) ([]string, []pack.Member, error) {
+	var asked []string
+	switch {
+	case len(specs) == 0 && loc.Member != "" && loc.Member != "." && loc.Start != w.Root:
+		asked = []string{loc.Member}
+	case len(specs) == 0:
+		asked = w.IDs()
+	default:
+		for _, s := range specs {
+			ids, err := w.Select(s)
+			if err != nil {
+				return nil, nil, err
+			}
+			asked = append(asked, ids...)
+		}
+	}
+	members, _, err := packMembers(w, w.Graph().Closure(asked), func(protocol.JobEvent) {})
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(members) == 0 {
+		return nil, nil, errors.New("no selected member belongs to a pack")
+	}
+	return asked, members, nil
+}

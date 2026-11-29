@@ -1,0 +1,9 @@
+name = "proc"
+version = "1.0.0"
+
+[java]
+group = "com.example.proc"
+version = 25
+
+[workspace]
+members = ["gen", "app"]

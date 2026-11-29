@@ -1,0 +1,527 @@
+// Package e2e drives the real jk, jkd and jk-gocacheprog binaries as processes against real Go
+// workspaces, each test with a private jk home, plain or -O jsonl output and no network.
+package e2e
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"jumpkick.build/jk/internal/workspace"
+	"jumpkick.build/jk/packs/java/javatest"
+)
+
+// bin is where TestMain built the binaries ("" when go is missing).
+var bin string
+
+// binEnv, when set, names a directory already holding the binaries; TestMain builds none.
+const binEnv = "JK_E2E_BIN"
+
+func TestMain(m *testing.M) {
+	if path := os.Getenv(reaperEnv); path != "" {
+		os.Exit(reaperMain(path))
+	}
+	// The slot pools (parallel) bound how many tests run at once; go test's own -parallel would
+	// count the tests waiting for a slot as running, and a queue of JVM tests would hold back the
+	// others. Unless -parallel was given, it is lifted.
+	flag.Parse()
+	given := false
+	flag.Visit(func(f *flag.Flag) { given = given || f.Name == "test.parallel" })
+	if !given {
+		_ = flag.Set("test.parallel", "1024")
+	}
+	os.Exit(func() int {
+		if _, err := exec.LookPath("go"); err != nil {
+			fmt.Println("e2e: no go binary on PATH; every test skips")
+			return m.Run()
+		}
+		// Every daemon a test causes is stopped, however this binary ends (reap_test.go).
+		var built string
+		stop, err := startReaping(func() {
+			if built != "" {
+				os.RemoveAll(built)
+			}
+		})
+		if err != nil {
+			fmt.Println(err)
+			return 1
+		}
+		defer stop()
+		if d := os.Getenv(binEnv); d != "" {
+			bin = d // a child test binary of this package's own tests: the parent built them
+			return m.Run()
+		}
+		dir, err := os.MkdirTemp("", "jk-e2e-bin-")
+		if err != nil {
+			fmt.Println(err)
+			return 1
+		}
+		built = dir
+		defer os.RemoveAll(dir)
+		root, err := repoRoot()
+		if err != nil {
+			fmt.Println(err)
+			return 1
+		}
+		for _, c := range []string{"jk", "jkd", "jk-gocacheprog"} {
+			out := filepath.Join(dir, c)
+			if runtime.GOOS == "windows" {
+				out += ".exe"
+			}
+			cmd := exec.Command("go", "build", "-o", out, "./cmd/"+c)
+			cmd.Dir = root
+			if b, err := cmd.CombinedOutput(); err != nil {
+				fmt.Printf("e2e: building %s: %v\n%s", c, err, b)
+				return 1
+			}
+		}
+		bin = dir
+		return m.Run()
+	}())
+}
+
+func repoRoot() (string, error) {
+	wd, err := os.Getwd()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Dir(wd), nil
+}
+
+// selfHostTree is the Java tree the self-host tests and benches build: src (JK_E2E_SELFHOST) when
+// it names a directory, else, for "" or "1", this repository's packs/java/jvm (the Java the pack
+// is built from).
+func selfHostTree(t *testing.T, src string) string {
+	t.Helper()
+	if src != "" && src != "1" {
+		return src
+	}
+	root, err := repoRoot()
+	if err != nil {
+		t.Skip(err)
+	}
+	return filepath.Join(root, "packs", "java", "jvm")
+}
+
+// env is one test's world: a jk home, a Go build cache, and the environment every process gets.
+type env struct {
+	t    *testing.T
+	home string
+	user string // the children's HOME, USERPROFILE and user.home
+	vars []string
+	// timeout bounds one jk run (10 minutes when zero).
+	timeout time.Duration
+	// stdin is the next runs' standard input (none when empty).
+	stdin string
+}
+
+// privateUserEnv points every variable a tool derives a user directory from at user.
+func privateUserEnv(t *testing.T, user string) []string {
+	t.Helper()
+	vars := []string{"HOME=" + user, "USERPROFILE=" + user,
+		"JAVA_TOOL_OPTIONS=-Duser.home=" + user}
+	for k, rel := range map[string]string{"XDG_CONFIG_HOME": ".config", "XDG_CACHE_HOME": ".cache",
+		"XDG_DATA_HOME": ".local/share", "XDG_STATE_HOME": ".local/state",
+		"APPDATA": "AppData/Roaming", "LOCALAPPDATA": "AppData/Local"} {
+		vars = append(vars, k+"="+filepath.Join(user, filepath.FromSlash(rel)))
+	}
+	if err := os.MkdirAll(user, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return vars
+}
+
+// goEnv is one `go env` value of the test process (the real one).
+func goEnv(key string) string {
+	out, err := exec.Command("go", "env", key).Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func newEnv(t *testing.T) *env {
+	t.Helper()
+	if bin == "" {
+		t.Skip("no go binary on PATH")
+	}
+	parallel(t, generalSlots)
+	tmp := shortTempDir(t)
+	e := &env{t: t, home: filepath.Join(tmp, "jkhome"), user: filepath.Join(tmp, "user")}
+	// Registered before anything can start a daemon for it: whatever ends this test, the home's
+	// daemon is stopped (in this cleanup, else at the end of TestMain, else by the reaper).
+	reg.addHome(e.home)
+	t.Cleanup(e.stopDaemon)
+	// The user's home is never a child's: whatever a tool derives from it (a Maven settings file,
+	// a toolchain glob under ~, a config or cache directory) lands in the test's own. The JVM
+	// takes user.home from the password database, not HOME, hence the JAVA_TOOL_OPTIONS.
+	keep := map[string]bool{"PATH": true, "SYSTEMROOT": true, "TMPDIR": true, "TEMP": true, "TMP": true,
+		// Windows' own variables, which name no user's directory: where programs are installed
+		// (an installer finds Git's openssl.exe there), how a program name becomes a file
+		// (PATHEXT), the shell, the drive and the processor.
+		"PROGRAMFILES": true, "PROGRAMFILES(X86)": true, "PROGRAMW6432": true, "PROGRAMDATA": true,
+		"SYSTEMDRIVE": true, "WINDIR": true, "COMSPEC": true, "PATHEXT": true, "OS": true,
+		"PROCESSOR_ARCHITECTURE": true, "NUMBER_OF_PROCESSORS": true,
+		"GOMODCACHE": true, "GOPATH": true, "GOROOT": true, "XDG_RUNTIME_DIR": true,
+		// jkd's opt-in diagnostics (cmd/jkd/debug.go), for profiling a daemon a test spawns.
+		"JKD_PPROF": true, "JKD_HEAP_PEAKS": true, "JKD_GRAPH_PARSE_BYTES": true,
+		// The Java pack's one-tools-process launch, to run the Java tests in that shape too.
+		"JK_PACK_JAVA_ONE_TOOLS": true,
+		// The Java graph facts off (every report empty), to measure what they cost.
+		"JK_GRAPH_FACTS": true,
+		// The Java pack's diagnostics: host method times, JVM flags for the compiler (JFR, GC logs).
+		"JK_PACK_TIMINGS": true, "JK_PACK_JAVAC_JVM_ARGS": true, "JK_PLAN_CACHE_DEBUG": true}
+	for _, kv := range os.Environ() {
+		k, _, _ := strings.Cut(kv, "=")
+		if keep[k] || (runtime.GOOS == "windows" && keep[strings.ToUpper(k)]) { // Windows' names ignore case
+			e.vars = append(e.vars, kv)
+		}
+	}
+	// Nothing a test starts may name the owner's jk home, store or Maven repository: PATH entries
+	// inside them are dropped (run checks every child's environment).
+	e.vars = javatest.Stores{}.Env(e.vars)
+	e.vars = append(e.vars, privateUserEnv(t, e.user)...)
+	if !slices.ContainsFunc(e.vars, func(kv string) bool { return strings.HasPrefix(kv, "GOMODCACHE=") }) {
+		// The module cache is read, never written (GOPROXY=off); it moved with HOME otherwise.
+		if mc := goEnv("GOMODCACHE"); mc != "" {
+			e.vars = append(e.vars, "GOMODCACHE="+mc)
+		}
+	}
+	e.vars = append(e.vars,
+		"JK_HOME="+e.home,
+		"JK_DAEMON_EXE="+filepath.Join(bin, exe("jkd")),
+		"GOCACHE="+filepath.Join(tmp, "gocache"),
+		"GOPROXY=off", "GOTOOLCHAIN=local", "GOWORK=off", "GOFLAGS=", "GONOSUMDB=", "GOSUMDB=off",
+		"NO_COLOR=1",
+		// A forge's own CLI (gh, glab) reads the user's real login from a keychain: never asked.
+		"JK_FORGE_CLI=0",
+	)
+	return e
+}
+
+// Tests run in parallel: each top-level test that makes an env (a private home, its own daemon,
+// its own build cache) runs beside the others from its first newEnv or javaEnv call on, holding
+// one slot of a pool until it ends. A test that starts JVMs takes a slot of the smaller JVM pool
+// instead (a pack host and a compile worker are about 1.5 GiB together), so the run's memory stays
+// bounded on a shared machine. JK_E2E_PARALLEL and JK_E2E_JAVA_PARALLEL size the pools
+// (default: a quarter of the CPUs, at least 2 and at most 8; and 3); JK_E2E_SERIAL=1 runs every
+// test alone, as before. A subtest is never made parallel here (a table's rows often share their
+// parent's directory in order), and a test that set the process environment (t.Setenv) stays
+// serial: Go refuses both.
+var (
+	generalSlots = make(chan struct{}, slotCount("JK_E2E_PARALLEL", min(8, max(2, runtime.NumCPU()/4))))
+	jvmSlots     = make(chan struct{}, slotCount("JK_E2E_JAVA_PARALLEL", 3))
+	parallelized sync.Map // *testing.T already made parallel (or left serial)
+)
+
+func slotCount(key string, def int) int {
+	if n, err := strconv.Atoi(os.Getenv(key)); err == nil && n > 0 {
+		return n
+	}
+	return def
+}
+
+// parallel makes t a parallel test holding a slot of pool, once per test; later calls (a second
+// env, javaEnv's newEnv) do nothing.
+func parallel(t *testing.T, pool chan struct{}) {
+	t.Helper()
+	if _, done := parallelized.LoadOrStore(t, true); done {
+		return
+	}
+	if os.Getenv("JK_E2E_SERIAL") == "1" || strings.Contains(t.Name(), "/") {
+		return
+	}
+	if !tryParallel(t) {
+		return
+	}
+	pool <- struct{}{}
+	t.Cleanup(func() { <-pool }) // registered first, so it runs after the env's own cleanups
+}
+
+// tryParallel is t.Parallel, false when Go refuses it (the test called t.Setenv or t.Chdir:
+// Parallel panics before it changes anything).
+func tryParallel(t *testing.T) (ok bool) {
+	defer func() {
+		if recover() != nil {
+			ok = false
+		}
+	}()
+	t.Parallel()
+	return true
+}
+
+// metricsEnv names a file the performance gate reads (e2e/perfgate): each metric call appends one
+// JSON line to it. Unset, metrics go only to the log.
+const metricsEnv = "JK_E2E_METRICS"
+
+var metricsMu sync.Mutex
+
+// metric records one measurement: name (dotted, stable: e2e/perf-budgets.toml names it), its
+// value in unit, the test, and the machine's one-minute load average when it was taken (a
+// measurement on a loaded machine is no evidence; the gate shows the load beside it).
+func metric(t *testing.T, name string, value float64, unit string) {
+	t.Helper()
+	load := 0.0
+	if b, err := os.ReadFile("/proc/loadavg"); err == nil {
+		fmt.Sscan(string(b), &load)
+	}
+	t.Logf("metric %s = %.3f %s (load %.1f)", name, value, unit, load)
+	path := os.Getenv(metricsEnv)
+	if path == "" {
+		return
+	}
+	line, _ := json.Marshal(map[string]any{"metric": name, "value": value, "unit": unit, "test": t.Name(), "load": load,
+		"os": runtime.GOOS, "arch": runtime.GOARCH})
+	metricsMu.Lock()
+	defer metricsMu.Unlock()
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Errorf("%s: %v", metricsEnv, err)
+		return
+	}
+	defer f.Close()
+	_, _ = f.Write(append(line, '\n'))
+}
+
+// slowTest skips t unless the suite was built with -tags slow. A slow test is one that takes
+// minutes on its own (it builds and tests this whole repository, or graphs it, or ships a release
+// with the Java pack in it): the default run stays a few minutes, and CI runs the slow ones too
+// (go test -tags slow ./e2e), so nothing loses coverage.
+func slowTest(t *testing.T) {
+	t.Helper()
+	if !slowTests {
+		t.Skip("slow: go test -tags slow ./e2e runs it")
+	}
+}
+
+// shortTempDir is a fresh directory directly under the temp root, removed after the test: the
+// homes the children get live there, and t.TempDir's name (the test's, two levels deep) pushed
+// the Unix sockets a jk suite binds under its sandbox past the 102 bytes the JDK allows, where
+// jk's own ~/.jk keeps them short.
+func shortTempDir(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "e")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	return dir
+}
+
+func exe(n string) string {
+	if runtime.GOOS == "windows" {
+		return n + ".exe"
+	}
+	return n
+}
+
+// result is one jk run.
+type result struct {
+	code           int
+	stdout, stderr string
+	wall           time.Duration
+}
+
+func (r result) String() string {
+	return fmt.Sprintf("exit %d after %v\n--- stdout\n%s--- stderr\n%s", r.code, r.wall.Round(time.Millisecond), r.stdout, r.stderr)
+}
+
+// jk runs jk in dir with args.
+func (e *env) jk(dir string, args ...string) result {
+	e.t.Helper()
+	return e.run(dir, nil, filepath.Join(bin, exe("jk")), args...)
+}
+
+func (e *env) run(dir string, extra []string, name string, args ...string) result {
+	e.t.Helper()
+	limit := e.timeout
+	if limit == 0 {
+		limit = 10 * time.Minute
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Dir = dir
+	cmd.Env = append(append([]string{}, e.vars...), extra...)
+	if err := e.checkEnv(cmd.Env); err != nil {
+		e.t.Fatalf("%s %v: %v", name, args, err)
+	}
+	if stopping.Load() {
+		e.t.Fatalf("%s %v: the test binary is stopping its daemons", name, args)
+	}
+	var out, errb bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errb
+	if e.stdin != "" {
+		cmd.Stdin = strings.NewReader(e.stdin)
+	}
+	t0 := time.Now()
+	unlock := dieWithTest(cmd)
+	err := cmd.Run()
+	unlock()
+	reg.noteDaemon(e.home)
+	r := result{stdout: out.String(), stderr: errb.String(), wall: time.Since(t0)}
+	if ee, ok := err.(*exec.ExitError); ok {
+		r.code = ee.ExitCode()
+	} else if err != nil {
+		e.t.Fatalf("%s %v: %v", name, args, err)
+	}
+	return r
+}
+
+// checkEnv refuses a child environment that names the owner's jk home, store or Maven
+// repository, or whose JK_HOME is not this test's private home.
+func (e *env) checkEnv(vars []string) error {
+	if err := javatest.Check(vars); err != nil {
+		return err
+	}
+	if err := checkUserHome(vars, e.user); err != nil {
+		return err
+	}
+	home := ""
+	for _, kv := range vars {
+		if v, ok := strings.CutPrefix(kv, "JK_HOME="); ok {
+			home = v
+		}
+	}
+	if home != e.home {
+		return fmt.Errorf("a child process would get JK_HOME=%q, not the test's %s", home, e.home)
+	}
+	return nil
+}
+
+// checkUserHome refuses a child environment whose HOME, USERPROFILE or user.home is not user, or
+// that names the real user's home anywhere a tool would derive a directory from.
+func checkUserHome(vars []string, user string) error {
+	real, _ := os.UserHomeDir()
+	got := map[string]string{}
+	for _, kv := range vars {
+		k, v, _ := strings.Cut(kv, "=")
+		if runtime.GOOS == "windows" {
+			k = strings.ToUpper(k)
+		}
+		got[k] = v // the last one wins, as in exec
+	}
+	for _, k := range []string{"HOME", "USERPROFILE"} {
+		if got[k] != user {
+			return fmt.Errorf("a child process would get %s=%q, not the test's %s", k, got[k], user)
+		}
+	}
+	if !strings.Contains(got["JAVA_TOOL_OPTIONS"], "-Duser.home="+user) {
+		return fmt.Errorf("a child JVM would take user.home from the password database (JAVA_TOOL_OPTIONS=%q)", got["JAVA_TOOL_OPTIONS"])
+	}
+	for _, k := range []string{"XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "APPDATA", "LOCALAPPDATA", "MAVEN_OPTS", "GRADLE_USER_HOME", "M2_HOME"} {
+		if v := got[k]; v != "" && real != "" && javatest.Mentions(v, real) {
+			return fmt.Errorf("a child process would get %s=%q in the real home", k, v)
+		}
+	}
+	return nil
+}
+
+// stopDaemon asks the home's jkd (if any) to stop now and waits for the process to exit: it
+// releases its PID file first (a successor may start) and goes on writing under the home while
+// it stops its hosts, which would race the test's cleanup. One that does not stop is killed.
+func (e *env) stopDaemon() {
+	reg.noteDaemon(e.home)
+	reapHome(e.home, reg.daemonsOf(e.home), e.t.Logf)
+}
+
+// copyTree copies a directory tree.
+func copyTree(t *testing.T, src, dst string) {
+	t.Helper()
+	err := filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(src, p)
+		to := filepath.Join(dst, rel)
+		if d.IsDir() {
+			return os.MkdirAll(to, 0o755)
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(to, b, 0o644)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func fixture(t *testing.T, name string) string {
+	t.Helper()
+	dst := filepath.Join(t.TempDir(), name)
+	copyTree(t, filepath.Join("testdata", name), dst)
+	return dst
+}
+
+func write(t *testing.T, path, text string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// events reads -O jsonl output: one object per line, as the client prints them.
+func events(t *testing.T, out string) []map[string]any {
+	t.Helper()
+	var evs []map[string]any
+	sc := bufio.NewScanner(strings.NewReader(out))
+	sc.Buffer(make([]byte, 1<<20), 64<<20)
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" {
+			continue
+		}
+		var m map[string]any
+		if err := json.Unmarshal([]byte(line), &m); err != nil {
+			t.Fatalf("not JSON: %s", line)
+		}
+		evs = append(evs, m)
+	}
+	return evs
+}
+
+// stepStatuses maps "member step" to the step-finished status of a -O jsonl run.
+func stepStatuses(t *testing.T, out string) map[string]string {
+	t.Helper()
+	got := map[string]string{}
+	for _, e := range events(t, out) {
+		if e["type"] == "step-finished" {
+			got[fmt.Sprint(e["member"], " ", e["step"])] = fmt.Sprint(e["status"])
+		}
+	}
+	return got
+}
+
+func outcomeOf(t *testing.T, out string) map[string]any {
+	t.Helper()
+	for _, e := range events(t, out) {
+		if e["type"] == "job-finished" {
+			o, _ := e["outcome"].(map[string]any)
+			return o
+		}
+	}
+	t.Fatalf("no job-finished in\n%s", out)
+	return nil
+}
+
+// out is the output tree of the workspace rooted at root, as jkd lays it out for this env's home:
+// <root>/target with a jk.toml, else under the home (a repository with only native files).
+func (e *env) out(root string, rel ...string) string {
+	return filepath.Join(append([]string{workspace.OutputDir(e.home, root)}, rel...)...)
+}

@@ -1,0 +1,237 @@
+# Writing a language pack
+
+A pack teaches jkd one ecosystem. jkd owns the scheduler, the cache, the toolchain store, package
+downloads, credentials, events and the journal; the pack says what a member is, what its
+toolchains are and which actions build, test and run it. The contracts are in
+`protocol/README.md` (read its design notes first) and `protocol/schema/`; this page is the
+walk-through. Worked examples in this repository:
+
+| Example | What it shows |
+|---|---|
+| `e2e/delegatepack` | A pack at **delegate** depth shaped like Node: a root lock file, an install into `node_modules` at the workspace root (files and links), builds writing `dist` in the member, tests reporting `jk:jsonl`, two toolchains per action. Driven through the real binaries by `e2e/delegate_test.go` |
+| `internal/pack/internal/toypack` | A host and a worker with every worker feature (interfaces, state, reports, cancel, concurrency) |
+| `internal/gopack` | The Go pack (intercept depth), hosted inside jkd through the same contract |
+| `packs/java` + jk's `server/pack-host` | The Java pack (own depth), a JVM host and workers (hand-rolled RPC, not packsdk) |
+
+## 1. The files jkd loads
+
+A pack is a directory jkd finds under `--packs`, `$JK_PACKS` or `<jk home>/packs`:
+
+```
+<dir>/<pack>/pack.json       how to start the host
+<dir>/<pack>/describe.json   the host's pack/describe answer, written by the pack's build
+<dir>/<pack>/…               the host and its helpers (${pack} in argv)
+```
+
+```json
+{"pack": "node", "describe": "describe.json",
+ "host": {"argv": ["${pack}/bin/node-pack${exe}", "host"],
+          "toolchain": "node", "toolchainRequest": "20",
+          "memory": {"defaultBytes": 268435456}, "idleMs": 600000,
+          "platforms": {"windows": {"env": {"NODE_PACK_SHELL": "cmd"}}}}}
+```
+
+`describe.json` lets jkd claim members and register toolchain kinds before any host runs; build it
+from the host itself (`node-pack --describe`) so it cannot drift. Substitutions in argv and env:
+`${pack}`, `${toolchain}` (the home the host runs on, chosen by `toolchain` and
+`toolchainRequest`), `${memoryBytes}`, `${memoryMiB}`, and the platform's `${exe}` (`.exe` on
+Windows), `${os}`, `${arch}` (Go spellings) and `${pathListSep}`. `platforms` overrides argv and
+env per `<os>` or `<os>-<arch>`. The host gets jkd's minimal environment (never a user's shell),
+its toolchain's activation, and `JK_MEMORY_BUDGET_BYTES`.
+
+## 2. The host
+
+In Go, use `packsdk` (`jumpkick.build/jk/packsdk`): it does the framing, `$/cancel` (a handler's
+context ends), the contract version, the optional-methods list and shutdown.
+
+```go
+func main() {
+	packsdk.RunHost(packsdk.Host{
+		Describe:   describe,   // required
+		ReadMember: readMember, // required
+		Plan:       plan,       // required
+		Resolve:    resolve,    // optional: deps/resolve
+		Collect:    collect,    // optional: test/collect, for the pack's own report formats
+	})
+}
+```
+
+In another language, speak newline-delimited JSON-RPC 2.0 on stdio (one object per line, no
+batches; logs to stderr), follow the omit-don't-null rule, and generate types from
+`protocol/schema` (the schemas are closed, so a writer cannot drift). Answer `pack/describe`
+with `"contract": "pack/1"`: jkd refuses another major and takes a missing one as `pack/1`. Within
+a major only optional fields, methods and event types are added; ignore what you do not know.
+
+### Depth
+
+Pick the depth that says what your actions must do; jkd enforces it.
+
+| Depth | Outputs may live | Use it for |
+|---|---|---|
+| `own` | only under jkd's output directory (`target/<member>/`) | jkd lays everything out: Java, C# SDK-style projects with a generated `.csproj` |
+| `intercept` | also in the source tree | the native tool stays the truth and jkd hooks its cache: Go, Rust |
+| `delegate` | also in the source tree | the ecosystem tool does the work where it insists: npm/pnpm's `node_modules`, `dotnet build`'s `obj/` |
+| `observe` | anywhere, `store: digest` only | jkd runs the tool and records results, storing nothing |
+
+### member/read
+
+jkd hands you the member's core fields, its `jk.toml` tables for your pack (`[node]`,
+`[workspace.node]`, the neutral `[test]` and `[publish]` halves), the root's same tables, your
+native files that are present, and every member of the workspace. Answer its name, version,
+member dependencies (`dependsOn`, member ids), toolchain requests (`{kind, request}` — several
+kinds are fine: node and a JDK) and your own `section` (what `project/info` shows). A problem is a
+diagnostic, which may name a manifest key instead of a location.
+
+### The plan cache
+
+Declare `planCache` in the descriptor (or in `pack.json` for a host that cannot say yet) and jkd
+reuses your `member/read`, `deps/resolve` and `plan/actions` answers without starting your host,
+for as long as everything they depend on holds: the request's JSON, your identity (descriptor,
+version, every file of the pack's directory, the runtime the host started on), the plan
+environment (`planEnv`), the bound toolchains, and the inputs you name:
+- `files`: paths whose content matters (`{"path": "package.json"}`; `"base": "workspace"` for the
+  root's, `"home"` for the jk home's), stamped absent when missing;
+- `trees`: directories whose listing matters (a file added or removed anywhere below); a content
+  edit inside one does not re-plan;
+- `uncachedKinds`: step kinds whose keys come from state you cannot name (a plan holding one is
+  never reused).
+
+Each answer may also report `reads` (absolute `files` and `trees`, or `uncacheable` with a
+reason). A resolution is reused only when it moved nothing (frozen, or a lock answer equal to the
+lock it was given); a plan only when its pack's resolution moved nothing; a plan holding an input
+given by `digest` only when it reports its reads. When an answer must come from your host after
+earlier ones came from the cache, jkd first replays those requests to it, so a host that keeps
+what it was told answers as one asked from the start would; a replayed answer that differs from
+the cached one makes jkd plan again without the cache. Declaring `planCache` also promises that
+`test/collect` answers from the report bytes alone (jkd reuses it for the same bytes). Leave it out
+if you cannot name your inputs: nothing is then reused. `JK_PLAN_CACHE=0` turns the cache off.
+
+### Test selection
+
+`request.tests` carries `jk test`'s selection (`suites`, `allSuites`, `includeTags`,
+`excludeTags`, `containers`, `cases`). Answer `appliedTests` in `plan/actions` with the parts your
+plan honoured. A job whose selection sets a part that a pack planning test actions did not list
+fails, naming the pack and the parts, rather than run every test.
+
+### Toolchains are data
+
+Describe each kind completely in the descriptor (`ToolchainKindDecl`): the level rule, identity
+template, discovery (env vars, directory globs, executables on PATH), inspection (marker files, a
+version file, else a probe), **activation** (PATH entries below the home, variables such as
+`DOTNET_ROOT={home}`) and a catalog (inline, an index URL, or `toolchain/catalog` from the pack).
+jkd selects, downloads, verifies and installs from that alone. Planning receives the bound
+toolchains (`PlanParams.toolchains`); an action names one as `toolchain` and others in `tools`,
+each keyed by exact identity unless `toolchainSoft`, and jkd activates all of them in the action's
+processes. That is what makes `npm` (a `#!/usr/bin/env node` script) run on the pinned node.
+
+## 3. Actions
+
+`plan/actions` answers actions; it never runs anything. Each has an id unique in the plan, a
+member, a declared kind (`node:install`), inputs, outputs, key material (`key.version` plus named
+values or digests: bump the version whenever the pack's own logic changes what an action
+produces), and how it runs: `exec` (any argv) or `worker` (a pool of yours and an opaque spec).
+
+**Inputs** come from exactly one source. Paths and globs are member-relative by default; with
+`"base": "workspace"` they are relative to the workspace root: the root `pnpm-lock.yaml`,
+`tsconfig.base.json`, `Directory.Build.props`, `Directory.Packages.props`, `global.json`,
+`nuget.config`. A glob takes `exclude` patterns (`"exclude": ["**/*.d.ts"]`) and never walks into
+an output of the plan that lies in the tree, so `**/*.ts` does not read `node_modules`. A match
+that is a symbolic link is keyed by its target (and the file it names), never followed into a
+directory. Other sources: another action's output (optionally only its interface digest), a
+resolved package, an environment variable (keyed by value, or as unset), a literal digest.
+
+**Outputs** are relative to the member's output directory by default. A pack at intercept,
+delegate or observe depth may put one in the tree with `"base": "member"` or `"workspace"`.
+jkd owns a declared output: it clears it before the run, restores it on a hit unless it is
+already current, refuses a path that resolves outside its base, and touches it at no other
+time. No two in-tree outputs of a plan may overlap, so declare the root `node_modules` once, on
+the member that installs it. Choose how the cache keeps each output:
+
+| `store` | Kept | Use it for |
+|---|---|---|
+| `files` (default) | a blob per file; links in a small list beside them | most outputs, and `node_modules`: restores in parallel, shares blobs across versions |
+| `packed` | the tree as one tar blob | a tree you want as one object (fewer CAS entries); not faster to restore here (`e2e/BENCH.md`, "Big trees") |
+| `digest` | only the digest | a tool that owns its incrementality (`tsc -b`, `dotnet build`, vitest's cache): a hit when the output is still what the record says, else the tool runs; jkd never clears it |
+
+**Reports.** For test results and diagnostics, write the neutral `jk:jsonl` format (one
+`ReportLine` per line: a `worker/event` payload of type `test-case`, `test-container` or
+`diagnostic`, without `exec`; `packsdk.ReportWriter` writes it) to a file output and declare it
+`{"output": "report", "format": "jk:jsonl"}`. jkd reads it itself, live while an exec runs, and
+replays it on a cache hit. A tool's own format (JUnit XML, TRX) needs `test/collect` instead.
+Test identity: the container path holds every parent, the case is the leaf.
+
+**State.** `"state": true` gives an action a directory kept across runs (`${state}`, or
+`stateDir` for a worker), never keyed or restored: an incremental compiler's analysis.
+
+## 4. Workers
+
+A worker pool (`WorkerLaunch` in the descriptor) is a process jkd keeps warm and sends many
+executions; use one when starting the tool costs more than the work (a compiler daemon, Roslyn's
+shared metadata). `concurrency` is the most executions one process may run at once; jkd offers
+fewer when memory is short, sizes the process by `memory` (`${memoryBytes}`), sends `$/cancel` for
+a cancelled execution and keeps the worker for its others, and `worker/trim` when it idles. In Go:
+
+```go
+packsdk.RunWorker(packsdk.Worker{
+	Execute: func(ctx context.Context, x *packsdk.Execution) (protocol.ExecuteResult, error) {
+		cmd := exec.CommandContext(ctx, tool, args...)
+		cmd.Env = x.Environ(nil) // activation, keyed env, keyed-unset removed
+		x.Label("compiling")
+		…
+		return protocol.ExecuteResult{Status: "succeeded"}, nil
+	},
+	Report: func() protocol.WorkerReport { return protocol.WorkerReport{RSSBytes: rss()} },
+})
+```
+
+A worker that started processes applies `activate`, then `env`, then removes `unset`. If a run
+read something its key does not hold, answer `uncacheable` with why.
+
+## 5. Packages and credentials
+
+A pack that resolves (`resolution: own`) or reads a native lock (`lock-adapter`) answers
+`deps/resolve` with packages whose files name a digest (`sha256:`/`sha512:`/`sha1:` hex, or an
+integrity string like npm's `sha512-…`), a URL and, for a private feed, a `realm` (the repository
+id). jkd fetches, verifies and lays them down; the pack never sees a secret. Logins live in
+`<jk home>/creds/repo/<realm>` or `<jk home>/creds/host/<host>`, owner-only, first line
+`bearer|basic <origin>...` then the token (or username and password): `internal/creds`. A pack at
+delegate depth whose tool downloads for itself (npm, pnpm) declares `resolution: none` or reads
+the lock and lets the tool fetch: jkd then hands it no credential.
+
+## 6. One pack per member
+
+Only a member's primary pack plans it. A member with another ecosystem inside it (an ASP.NET
+project's `ClientApp/package.json`) makes that directory a member of its own (members may nest)
+with its own pack, and the outer member depends on it and takes its outputs as inputs.
+
+## 7. Testing a pack
+
+`internal/pack/packtest` drives a pack as jkd does and checks every line on the wire against the
+schemas: describe, unknown methods, member/read, resolve, plan (validated, stable across two
+plans), and with `Build: true` two builds, the second all hits.
+
+```go
+packtest.Run(t, packtest.Peer{Pack: "node", Descriptor: &desc}, packtest.Options{
+	Members: []pack.Member{{ID: ".", Dir: dir, Pack: "node"}}, Build: true,
+})
+```
+
+Then an e2e test through the real `jk` and `jkd` (see `e2e/delegate_test.go`): build, no-op (all
+cached, nothing restored), delete an in-tree output (restored), edit a root input (the right
+actions run again).
+
+## Checklists
+
+**A Node pack (delegate).** Native files `package.json` (truth), `pnpm-lock.yaml` /
+`package-lock.json` (lock), `pnpm-workspace.yaml` (workspace). Kinds `node` (and `pnpm` if it is
+pinned as a toolchain) with activation. One install action on the root member: inputs the root
+lock and every `package.json` (base workspace), output `node_modules` (base workspace; `files`).
+Per member: type-check and bundle with `dist` (base member; `digest` when `tsc -b` owns it),
+tests writing `jk:jsonl`. Exclude `node_modules` and `dist` from source globs.
+
+**A C# pack (own).** Native files `*.csproj` (truth), `Directory.Build.props`,
+`Directory.Packages.props`, `global.json`, `nuget.config` (root inputs, base workspace). Kind
+`dotnet` with activation `DOTNET_ROOT={home}` and `bin` on PATH. Resolution own (NuGet, digests
+`sha512-…` from `contentHash`, realms for authenticated feeds). Outputs under `target/` only; a
+compiler worker pool with `concurrency` above one; a reference assembly as the compile's interface
+(`interface: reported`).

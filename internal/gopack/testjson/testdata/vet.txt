@@ -1,0 +1,23 @@
+{}
+{
+	"example.com/fx/vetbad": {
+		"printf": [
+			{
+				"posn": "$MOD/vetbad/vetbad.go:6:14",
+				"end": "$MOD/vetbad/vetbad.go:6:16",
+				"message": "fmt.Printf format %d has arg \"not a number\" of wrong type string"
+			}
+		]
+	}
+}
+{}
+{}
+{}
+{}
+{}
+# example.com/fx/brokentest
+# [example.com/fx/brokentest]
+vet: brokentest/ok_test.go:6:17: cannot use OK() (value of type int) as string value in variable declaration
+# example.com/fx/broken
+# [example.com/fx/broken]
+vet: broken/broken.go:4:9: undefined: undefinedThing

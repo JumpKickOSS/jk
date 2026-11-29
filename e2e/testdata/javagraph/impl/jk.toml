@@ -1,0 +1,7 @@
+name = "impl"
+
+[java.dependencies]
+api.workspace = true
+
+[java.test]
+fixtures = true

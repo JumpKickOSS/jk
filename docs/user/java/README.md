@@ -1,0 +1,89 @@
+# JumpKick Java
+
+JumpKick Java is the build tool for the JVM: Java, Kotlin, Groovy and Scala. It compiles
+incrementally, caches every action, selects tests, manages toolchains, locks dependencies, and
+packages and publishes. For Java it is the native tool the workbench's harness drives, the way
+Cargo is for Rust. It runs inside the same daemon as the workbench, so a Java build and the code
+graph share one process, one cache and one memory budget.
+
+In the code it is the Java *pack*: `packs/java` here (`pack.json`, `describe.json`, `lib/`), and a
+JVM host with worker pools whose Java code is the old jk's own compiler, test runner and packaging,
+in the old repository's module `server/pack-host` (branch `wip/pack-host`). See
+`packs/java/README.md` and `packs/java/DESIGN.md`.
+
+## A project
+
+A directory is a JumpKick Java project when its `jk.toml` writes a `[java]` table:
+
+```toml
+name = "app"
+version = "0.1.0"
+
+[java]
+version = 25
+group = "com.example"
+
+[java.dependencies]
+commons-lang3 = "3.21.0"
+
+[java.test-dependencies]
+junit-jupiter = "6.1.3"
+```
+
+There, `jk --help` adds a "JumpKick Java commands" section: install, publish, native, docs,
+assemble, image, release, audit, deny, deps, why, outdated, add, remove, update, lock, export,
+repo, ide, vscode, sync, bsp (`packs/java/pack.json` `verbs`; `cmd/jk/harness.go`).
+
+`jk new` (alias `create`) and `jk init` make a project from a template (`jk template list`).
+`jk import` writes `jk.toml` from a Maven or Gradle build.
+
+## The everyday verbs
+
+| Verb | What |
+|---|---|
+| `jk build` (`-S` skips tests) | Compile, test and package the workspace or `-m` members |
+| `jk test` | Build and run the tests ([tests.md](tests.md)) |
+| `jk run` | Build, then start `[java.application] main` on the member's JDK |
+| `jk format [--check]` | Format Java and Kotlin (ktfmt) with jk's formatter; `--style` picks a style |
+| `jk guard` | The house rules in `jk-guards.toml`, over the compiled classes |
+| `jk audit`, `jk deny` | The locked dependencies against advisories (OSV), and against the licence and source policy in `[java.deny]` |
+| `jk ide`, `jk vscode`, `jk sync`, `jk bsp` | IDE project files, a synced lock with every jar on disk, a Build Server Protocol server |
+| `jk export maven\|gradle\|bom` | Write the project in another build tool's format |
+
+Dependencies: [dependencies.md](dependencies.md). Packaging: [packaging.md](packaging.md). The
+manifest: [manifest.md](manifest.md).
+
+## Toolchains
+
+The harness's JVM host runs on JDK 25 or newer, which jkd finds on the machine or in its store.
+`[java] version = N` is the language level (`--release N`); the newest JDK compiles for older
+levels. Tests run on the member's JDK. `jk toolchain list|install|ensure|home|pin|uninstall|verify`
+manages installs; `jk jdk …` is the same with the kind filled in.
+
+## How it performs
+
+On the old jk's own Java tree (65 members, about 6,000 sources), `jk build -S` compiles and packages
+64 members; the next run is a no-op in 0.6–1.6 s (`e2e/BENCH.md`; `TestSelfHostJavaTree`). One
+shared `javac` JVM holds about 2–2.7 GiB where a JVM per compile held 10–15 GiB. Kotlin, Scala and
+Groovy members beat the Java-only jk on cold builds and edits in `TestBenchLangs*`, except Scala's
+resident memory.
+
+## What is missing
+
+- **Not installable yet.** The harness is built by `packs/java/assemble.sh` from the old repository
+  and does not ship in any release.
+- The member `clients/intellij` of jk's tree does not build: `[java.intellij]` is not supported.
+- Not carried by the plugin bridge (refused or warned): Quarkus, Helidon, JavaFX, Grails,
+  Hibernate, Android, IntelliJ, lint, schema-registry, third-party `[plugins]` and plugin
+  commands. Carried but untested here: avro, openapi, jooq, jaxb, json-schema, asyncapi and
+  others. Tested: antlr, protobuf, Spring Boot.
+- No KSP or kapt (so `kotlin/micronaut/hello` fails its test), no Dokka, scaladoc or groovydoc,
+  no Kotlin and Groovy in one member. Spock, Kotest and scalafmt are untested.
+- No exact graph facts for Kotlin, Groovy or Scala.
+- Lint (PMD, SpotBugs), guard `src/guard` suites and the output lane, and a coverage rollup are not
+  done. `jk dev` is absent.
+- `format --check` offline fails with a raw worker error when the formatter's jars are not in the
+  store.
+- No `jkx` / `jk tool`, `jk trust`, `jk auth`, `jshell`, `mvn`/`gradle` passthrough, git or path
+  dependencies, or multi-release jars.
+- Driving an unmodified Maven or Gradle build (the old "attach mode") is not done.

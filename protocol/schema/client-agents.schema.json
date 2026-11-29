@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://jumpkick.build/protocol/client-agents.schema.json",
+  "title": "agents/*: wiring coding agents to a project, and the skill (client → jkd)",
+  "$defs": {
+    "AgentsSetupParams": {
+      "type": "object",
+      "properties": {
+        "dir": {"type": "string", "description": "Where the client stands; the setup is at its workspace root."},
+        "mode": {"type": "string", "enum": ["detect", "all", "none"]},
+        "present": {"type": "array", "items": {"type": "string"}, "description": "The agents the client found on its machine."},
+        "remove": {"type": "boolean"},
+        "global": {"type": "boolean", "description": "Wire the user-level files under home instead of a project."},
+        "home": {"type": "string", "description": "The user's home directory, for global."}
+      },
+      "required": ["dir"],
+      "additionalProperties": false
+    },
+    "AgentsSetupResult": {
+      "type": "object",
+      "properties": {
+        "root": {"type": "string"},
+        "changes": {"type": "array", "items": {"$ref": "#/$defs/AgentsFileChange"}},
+        "wired": {"type": "array", "items": {"type": "string"}},
+        "notes": {"type": "array", "items": {"type": "string"}}
+      },
+      "required": ["root"],
+      "additionalProperties": false
+    },
+    "AgentsFileChange": {
+      "type": "object",
+      "properties": {
+        "file": {"type": "string", "description": "Relative to the root, slash-separated."},
+        "change": {"type": "string", "enum": ["created", "inserted", "updated", "removed", "deleted"]}
+      },
+      "required": ["file", "change"],
+      "additionalProperties": false
+    },
+    "AgentsSkillParams": {
+      "type": "object",
+      "properties": {
+        "dir": {"type": "string"},
+        "topic": {"type": "string", "description": "Empty: the core page."}
+      },
+      "additionalProperties": false
+    },
+    "AgentsSkillResult": {
+      "type": "object",
+      "properties": {
+        "text": {"type": "string", "description": "The page; empty for a topic there is none of."},
+        "topics": {"type": "array", "items": {"type": "string"}}
+      },
+      "required": ["topics"],
+      "additionalProperties": false
+    }
+  }
+}

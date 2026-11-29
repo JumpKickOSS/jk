@@ -1,0 +1,183 @@
+package graphsvc
+
+import (
+	"context"
+	"encoding/json"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"jumpkick.build/jk/internal/cas"
+)
+
+// SweepReport is what one Sweep deleted.
+type SweepReport struct {
+	// Keys are fragment cache keys no tracked file names any more; Blobs fragment blobs no
+	// table refers to, Bytes their size.
+	Keys, Blobs int
+	Bytes       int64
+}
+
+// Sweep deletes the fragment cache keys and fragment blobs that no workspace still uses: a
+// syntactic key is live while some workspace's table holds a file whose content digest and
+// extractor versions make it (the table records exactly those keys), a blob while a table (or a
+// workspace in memory) refers to it. Workspaces this service knows only from disk count through
+// their table.json. Entries written within Config.SweepGrace are spared (a refresh that has not
+// written its table yet). In the daemon's CAS only blobs this service stored are candidates (it
+// marks each under StateDir/graph/owned); other blobs are never touched.
+//
+// Every workspace's lock is held while the live set is read and the dead entries deleted, so a
+// refresh cannot start using an entry the sweep is deleting.
+func (s *Service) Sweep(ctx context.Context) (SweepReport, error) {
+	var rep SweepReport
+	grace := s.cfg.SweepGrace
+	if grace == 0 {
+		grace = defaultSweepGrace
+	}
+	cutoff := time.Now().Add(-grace)
+
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return rep, ErrClosed
+	}
+	states := make([]*wsState, 0, len(s.ws))
+	for _, st := range s.ws {
+		states = append(states, st)
+	}
+	s.mu.Unlock()
+	slices.SortFunc(states, func(a, b *wsState) int { return strings.Compare(a.root, b.root) })
+	for _, st := range states {
+		st.mu.Lock()
+		defer st.mu.Unlock()
+	}
+
+	liveKeys, liveBlobs := map[string]bool{}, map[string]bool{}
+	add := func(files []*fileRec) {
+		for _, rec := range files {
+			for _, r := range rec.Syn {
+				if r.Key != "" {
+					liveKeys[r.Key] = true
+				}
+				if r.Blob != "" {
+					liveBlobs[r.Blob] = true
+				}
+			}
+			for _, r := range rec.Exact {
+				if r.Blob != "" {
+					liveBlobs[r.Blob] = true
+				}
+			}
+		}
+	}
+	for _, st := range states {
+		if !st.loaded {
+			continue
+		}
+		files := make([]*fileRec, 0, len(st.files))
+		for _, rec := range st.files {
+			files = append(files, rec)
+		}
+		add(files)
+		for _, b := range st.units {
+			liveBlobs[b] = true
+		}
+	}
+	// Tables on disk: other workspaces, and the persisted state of those in memory (a table
+	// being written names nothing the memory does not).
+	base := filepath.Join(s.cfg.StateDir, "graph")
+	tables, _ := filepath.Glob(filepath.Join(base, "*", "table.json"))
+	for _, p := range tables {
+		if err := ctx.Err(); err != nil {
+			return rep, err
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			continue
+		}
+		var t table
+		if err := json.Unmarshal(b, &t); err != nil {
+			// An unreadable table protects nothing it names; it is ignored by load as well.
+			continue
+		}
+		add(t.Files)
+	}
+
+	old := func(info fs.FileInfo) bool { return info.ModTime().Before(cutoff) }
+	// The key index.
+	keysDir := s.keys.dir
+	_ = filepath.WalkDir(keysDir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || ctx.Err() != nil {
+			return nil
+		}
+		rel, err := filepath.Rel(keysDir, p)
+		if err != nil {
+			return nil
+		}
+		key := "sha256:" + strings.ReplaceAll(filepath.ToSlash(rel), "/", "")
+		if liveKeys[key] {
+			return nil
+		}
+		if info, err := d.Info(); err == nil && old(info) && os.Remove(p) == nil {
+			rep.Keys++
+		}
+		return nil
+	})
+	// The blobs.
+	switch b := s.blobs.(type) {
+	case dirBlobs:
+		_ = filepath.WalkDir(b.dir, func(p string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() || ctx.Err() != nil {
+				return nil
+			}
+			rel, err := filepath.Rel(b.dir, p)
+			if err != nil {
+				return nil
+			}
+			h := strings.ReplaceAll(filepath.ToSlash(rel), "/", "")
+			if !cas.IsDigest(h) || liveBlobs[h] {
+				return nil
+			}
+			if info, err := d.Info(); err == nil && old(info) && os.Remove(p) == nil {
+				rep.Blobs++
+				rep.Bytes += info.Size()
+			}
+			return nil
+		})
+	case casBlobs:
+		_ = filepath.WalkDir(b.owned, func(p string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() || ctx.Err() != nil {
+				return nil
+			}
+			rel, err := filepath.Rel(b.owned, p)
+			if err != nil {
+				return nil
+			}
+			h := strings.ReplaceAll(filepath.ToSlash(rel), "/", "")
+			if !cas.IsDigest(h) || liveBlobs[h] {
+				return nil
+			}
+			info, err := d.Info()
+			if err != nil || !old(info) {
+				return nil
+			}
+			dg, err := cas.ParseDigest(h)
+			if err != nil {
+				return nil
+			}
+			var size int64
+			if bi, err := b.s.Stat(dg); err == nil {
+				size = bi.Size
+			}
+			if b.s.Delete(dg) == nil && os.Remove(p) == nil {
+				rep.Blobs++
+				rep.Bytes += size
+			}
+			return nil
+		})
+	}
+	return rep, ctx.Err()
+}
