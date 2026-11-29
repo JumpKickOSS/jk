@@ -229,6 +229,7 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
 - **Repository cutover: partly.** The tree is cut (this repository: module `jumpkick.build/jk`,
   the pack's Java in `packs/java/jvm`, built by a pinned Java jk 0.60.0) and proven from a clean
   clone with the old trees hidden: the checks, the e2e and pack suites, the self-host build and the
-  pack host's own tests pass (`docs/design/cutover.md`, Appendix A). The house-rule guards of
-  `clients/cli` and `server/engine` do not (they scan parts of the old repository). Nothing moved,
+  pack host's own tests pass (`docs/design/cutover.md`, Appendix A). The house rules about what
+  stayed behind are gone and the pack host's guards pass; `jk guard` over the tree is still red on
+  113 older sites in code that came over, mostly `server/pack-host` (§7 there). Nothing moved,
   renamed or pushed: steps 5–13 wait for the owner.

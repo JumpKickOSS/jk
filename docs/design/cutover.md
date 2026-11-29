@@ -246,6 +246,29 @@ Java tree (`packs/java/jvm`):
   the manifests alone (798 lines), because a test JVM's `PluginTableRegistry` reads all 24
   first-party manifests from the workspace and fails closed on a partial set.
 - `.gitignore` (`target/`) and `.jk/ci/ci-bootstrap.sha256`.
+- The house rules (after the proof, the owner's decision of 2026-11-29: rules about what stayed
+  behind go, rules about what came over stay). Removed with their fixtures and baseline sections
+  (`jk guard freeze -Z`): `ide-client-wiring`, `cli-e2e-fast-starts-nothing`; in `ParityRules`
+  the docs, workflow, scoreboard, registry and `shellcheck` rules (`test-tier-docs`,
+  `engine-config-docs`, `guard-kinds-doc`, `guard-schemas-doc`, `node-pin-parity`, `ci-cadence`,
+  `workflow-tee-pipefail`, `security-docs`, `speed-claims-are-generated`,
+  `public-copy-names-no-host`, `curated-integration`, `stage-docs`, `doc-links-resolve`,
+  `guard-letters-registry`, `charter-parity`, `shellcheck`); `WorkflowRules`; in `jk-guards.toml`
+  `guard-registry-doc`, `published-installer-sh`/`-ps1`, `ship-layout-installer-jk`,
+  `script-walks-never-follow-links`. Trimmed to the code that is here: `cli-test-isolated-state`
+  and `cli-test-shared-store-trees` scan `clients/cli` only, `spike-cache-temp-dir` scans
+  `server/engine` without its `e2e/engine` exemption, `TestEnvRules.COMPUTED` and
+  `repository-locks.txt` lose their absent entries, `ci-cadence`'s checks of the bootstrap pin
+  moved into `bootstrap-pin-reads-tree`; allow entries, scopes and globs naming absent paths
+  pruned; `wire-prefix-pairs` allows the ten sites whose other end stayed behind (the
+  manifest-only plugins, `GraphRunner`'s `##JKGRAPH:`). `.jk/ci/bootstrap-reads.txt` (the keys
+  0.60.0 reads, which `bootstrap-reads-lock` holds the lock to) carried over. Left for the owner:
+  `jk guard` over the tree is red on 113 sites of 18 rules, all in code that came over and none
+  in any baseline: 110 in `server/pack-host` (`manifest-names` 45, `method-size` 14, `json-concat`
+  13, `repository-names` 7, `named-exit-codes` 5, `target-dir` 5, `file-size` 4, `no-fqcn` 4, and
+  13 of nine more rules), `ZincJavaCompiler` over the file-size cap, and the two `wire-prefix-pairs`
+  sites that pack-host's third copies of `##JKIM:` and `##JKT:` make. They predate the cut (the
+  guard-tree lane never ran while the model lane was red); fix them or freeze them with reasons.
 - Privacy: the owner's user name, name and employer domain in test data replaced by neutral ones
   (`/home/dev`, `C:\Users\dev`, `Ada Lovelace`, `ada@example.com`, `widgetco.com`, `TODO(ada)` in
   `KindSchemas` and its tests); `KeyContract`'s `ARTIFACT` digest re-recorded for that edit
@@ -298,7 +321,7 @@ pass and the runs that found the failures section 7 fixed came before it):
 | 5 | `go test -count=1 -v -timeout 40m ./e2e ./packs/java/...`, offline | pass: 202 passed (with subtests), 47 skipped | 3 min | 19.8 → 19.5 |
 | 6 | the same with `JK_E2E_NETWORK=1 JK_PACK_JAVA_NETWORK=1` | pass: 210 passed, 39 skipped (opt-in benches, slow tests, the IntelliJ IDEA test, native image, PowerShell's .NET shim, protobuf's and Spring Boot's packages, two JDK-version subtests, `TestJavaOfflineEveryVerb`) | 3 min 18 s | 19.5 → 17.3 |
 | 7 | `TestSelfHostJavaTree` on `packs/java/jvm` | pass: cold 35.0 s, tree peak 2,024 MiB (javac 1,795, host 225, jkd 72); no-op 0.35 s; after the host's idle-out 0.17 s; body edit 0.39 s; ABI edit (42 compiles) 10.4 s; jkd 62–76 MiB throughout | 62 s | 17.3 → 8.2 |
-| 8 | `jk test -m server/pack-host -X --redo` with the pinned 0.60.0 | the pack host: 81 tests in 16 classes pass, with its guards. The run fails on the guards of `jk-cli` (`ide-client-wiring`, `cli-test-isolated-state`, `cli-test-shared-store-trees`, `cli-e2e-fast-starts-nothing`) and `jk-engine` (`spike-cache-temp-dir`; three `jk-guards.toml` entries naming files under `clients/intellij`, `e2e/cli`, `e2e/engine`), which scan parts of the old repository and count against its baselines | 59 s | 8.2 → 7.7 |
+| 8 | `jk test -m server/pack-host -X --redo` with the pinned 0.60.0 | the pack host: 81 tests in 16 classes pass, with its guards. The run fails on the guards of `jk-cli` (`ide-client-wiring`, `cli-test-isolated-state`, `cli-test-shared-store-trees`, `cli-e2e-fast-starts-nothing`) and `jk-engine` (`spike-cache-temp-dir`; three `jk-guards.toml` entries naming files under `clients/intellij`, `e2e/cli`, `e2e/engine`), which scan parts of the old repository and count against its baselines. Since fixed (§7, the house rules): the same command passes, guards clean | 59 s | 8.2 → 7.7 |
 | 9 | a Go module with no `jk.toml`; a `jk new -t library` project | pass: Go build 3.4 s, test 0.05 s, `jk code usages Hello` exact, no JVM started; Java build 5.1 s, test from the cache, `jk code usages Greeter` exact | 10 s | 7.7 → 6.8 |
 
 The previous pass (02:20–02:34) differed only in step 5, which failed on four Kotlin tests offline
