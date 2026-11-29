@@ -1481,11 +1481,22 @@ Not done:
 - **The CI Java job is not ready to run.** It needs a bootstrap jk to build the pack host; that is
   the owner's decision, and the job is gated on repository variables.
 - **Not reproduced: the jars themselves.** The release reproduces the binaries and the archives.
-- **No downgrade protection** (added at wave D's integration: a stale or replayed `LATEST` is
-  refused; `SECURITY.md`).
-- **No notarization or Authenticode signing.**
-- **Owner steps remain.** The key, the site, the tap and bucket repositories, and the first tag are
-  the owner's (release.md, "What needs the owner").
+- **No notarization** (decided: not now). Authenticode is wired (below).
+- **Owner steps remain.** The key, the secrets, the site upload and the tag are the runbook's
+  (release.md, "Releasing 0.70.0"); no tap or bucket repositories.
+
+**Release 0.70.0 prepared (branch `release070`, worker P2, 2026-11-29).** Version 0.70.0 wired: the
+binaries take it from the tag, the Java pack's descriptor says it (`PackHostMain.VERSION`) and a
+release build refuses a shipped pack that describes another version (`dist.CheckPackVersion`);
+`CHANGELOG.md` has its notes, which the GitHub release uses, and a build without them is refused.
+`release.yml`: the release key leaves the unprotected build job for the approved publish job;
+Authenticode as jk-java did it (Azure Artifact Signing over OIDC in `artifact-signing`), with
+`jk-dist windows-exes` and `swap-signed` proving each signed file is the build plus a signature,
+skipped loudly without its secrets; a draft GitHub release until `upload-site.sh` has put the
+version on `gs://jumpkick/releases` and `hosting.sh` the installers on Firebase. Both installers
+now refuse a replayed `LATEST`. `scripts/release/dry-run.sh` ran the whole flow here with a
+throwaway key: 0.69.9 to 0.70.0, rollback, the refusals (`docs/design/release.md`, Status). Not run:
+the workflows on GitHub, cosign, a real Authenticode signature.
 
 ---
 

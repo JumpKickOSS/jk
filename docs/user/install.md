@@ -39,7 +39,9 @@ Each version is unpacked to `$JK_HOME/versions/<v>`; `versions/current` and `ver
 record which is active. A running `jk` keeps its file: the old binary is renamed aside. If
 `$JK_HOME/bin` is not on `PATH`, the installer prints the line to add.
 
-Today no key is built in, so every install needs `JK_RELEASE_KEYS`.
+A release builds its key into both installers and into `jk`; `JK_RELEASE_KEYS` adds others. Until
+0.70.0 is published, the installers in this repository have no key built in and need
+`JK_RELEASE_KEYS`.
 
 ## `jk self`
 
@@ -75,11 +77,9 @@ for bash, zsh, fish and pwsh.
 
 ## What is missing
 
-- No published release, no release key, no release pipeline, no static-binary CI on three
-  platforms (`docs/roadmap.md`, A: "Release engineering").
-- No Homebrew or Scoop packages. No user-level service install. No LICENSE, NOTICE or SECURITY.md
-  in the release sense yet.
-- The release layout allows `packs/` in an archive, but the Java pack does not ship with the
-  client yet (`docs/design/release.md`).
-- `install.ps1` has never been run or even parsed by PowerShell; the Windows paths were never run.
+- 0.70.0, the first release, is prepared but not published (`CHANGELOG.md`;
+  `docs/design/release.md`, the runbook). The Java pack ships inside every archive (about 130 MB).
+- No Homebrew tap or Scoop bucket yet: the release carries `jk.rb` and `jk.json`.
+- The macOS binaries are not notarized; the user service is systemd only.
+- `install.ps1` runs under PowerShell 7 (tested on Linux); Windows PowerShell 5.1 has not run it.
 - `jk activate` does not write an rc-file block.

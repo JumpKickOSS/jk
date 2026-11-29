@@ -109,6 +109,11 @@ A release (`docs/design/release.md`) is signed three ways:
 - Each archive with a Sigstore keyless signature from this repository's release workflow.
 - SLSA build provenance.
 
+The Windows executables are Authenticode-signed (Azure Artifact Signing) when the release
+workflow's `artifact-signing` environment holds its identity; a release made without it says so in
+its notes. The release key's private half signs only in the publish job, which needs a person's
+approval (the `release` environment).
+
 Every action in the workflows is pinned by commit. The release binaries are built without cgo, and
 reproducibly: two builds of a commit from two paths are compared byte for byte before anything is
 signed.
@@ -116,10 +121,11 @@ signed.
 Downgrade protection: resolving the latest release refuses a signed `LATEST` that names a version
 older than the installed one, or that was issued before the newest `LATEST` this home accepted
 (`<home>/versions/latest-issued`), so a stale mirror or a replayed index cannot install an older
-jk. A version asked for by name (`jk self update 0.9.0`) may be older: that is your choice.
+jk. Both installers refuse a `LATEST` issued before the one the home accepted too. A version asked
+for by name (`jk self update 0.9.0`) may be older: that is your choice.
 
 **Not done:**
-- macOS notarization and Windows Authenticode signing of the executables;
+- macOS notarization of the executables;
 - reading credentials from the OS keychain.
 
 ## Hardening checklist

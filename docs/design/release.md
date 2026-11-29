@@ -1,13 +1,18 @@
 # Releases of the Go jk: build, sign, publish, install, update
 
-Status (2026-11-28, branch `release`): built, signed, verified and installed end to end against
-local file servers, nothing published. `scripts/release/build.sh` builds all six platforms twice,
-from two paths, and gets the same bytes. `sign.sh`, `verify.sh` and `publish.sh` (with a stub `gh`
-and a local upload command) ran here. `install.sh` and `install.ps1` install from those sites
-(`e2e/install_test.go`, `e2e/self_test.go`, `internal/release/...`). `install.ps1` runs under
-PowerShell 7 on Linux for both archive kinds; Windows PowerShell 5.1 has not run it. No release
-key exists, no site has been uploaded to, and no workflow has run on GitHub: the YAML passes
-`actionlint`, and every script it calls ran here.
+Status (2026-11-29, branch `release070`, version 0.70.0): ready to release, nothing published.
+`scripts/release/dry-run.sh` ran the whole flow here against a local file server, with a throwaway
+key made by `jk-dist keygen -out … -pub …` (nothing printed): `build.sh` built all six platforms
+twice, from two paths, to the same bytes (98 s at load 31); the Windows executables went out and
+back with a stand-in signature (`swap-signed`); `sign.sh`, `publish.sh` with a stub `gh` (a draft),
+`upload-site.sh` into a local site and `hosting.sh` staging ran; `install.sh` and `install.ps1`
+installed 0.70.0 into clean homes (install.ps1 under PowerShell 7 on Linux, both archive kinds);
+`jk self update` took a fake 0.69.9 to 0.70.0, rolled back and updated again; a replayed `LATEST`,
+a `SHA256SUMS` changed under its signature, a tampered archive and a `LATEST` signed by another key
+were refused by the clients and both installers. Not run: any workflow on GitHub (the YAML passes
+`actionlint`, every script it calls ran here), cosign and the SLSA attestation (no cosign here; CI
+makes them), a real Authenticode signature, Windows PowerShell 5.1. No real key exists; no site has
+been uploaded to. The steps that need the owner's accounts are the runbook at the end.
 
 ## The site
 
@@ -40,8 +45,10 @@ What a pack ships is the pack's own `dist.toml` (globs, its notices file, the Go
 platform into its `bin/`). A glob that matches nothing fails the build, so a release never ships
 half a pack.
 
-The Java pack makes each archive about 125 MiB: its jars are 60 MiB in `lib/` and 50 MiB in
-`plugins/`, and they are already compressed. An installed home is about 350 MiB, because
+The Java pack makes each archive about 125 MiB (128–134 MB for 0.70.0; 24 MB without it): its jars
+are 60 MiB in `lib/` and 50 MiB in `plugins/`, and they are already compressed. A shipped pack must
+describe itself as the release's version (`dist.CheckPackVersion`: the Java pack's
+`PackHostMain.VERSION`), or the build fails. An installed home is about 350 MiB, because
 `versions/<v>/packs` and `<home>/packs` are both copies. The dashboard's vendored assets add
 21.7 MB to `jkd`.
 
@@ -69,19 +76,23 @@ The second is how a package manager's install, which owns its files, reaches its
 
 ## Building: `jk-dist` and `scripts/release`
 
-`go run ./internal/release/cmd/jk-dist` has six subcommands:
+`go run ./internal/release/cmd/jk-dist` has eight subcommands:
 - `build`: cross-compiles and packs.
 - `sign`: writes the ed25519 files.
 - `verify`: checks a site as a client does, plus every archive and every platform.
 - `manifests`: writes the Homebrew formula and the Scoop manifest.
 - `notices`: regenerates `THIRD_PARTY_NOTICES.md` (`-check` in CI).
-- `keygen`: makes a key pair.
+- `keygen`: makes a key pair (`-out` the private file, `-pub` the public one; then nothing is printed).
+- `windows-exes` and `swap-signed`: the Windows executables out of the archives for Authenticode, and
+  the signed ones back in (below).
 
 The release workflow runs the scripts in `scripts/release`:
 - `build.sh VERSION SITE`
 - `sign.sh VERSION SITE --latest`
 - `publish.sh VERSION SITE`
 - `verify.sh [VERSION]`
+- `notes.sh VERSION` (the `CHANGELOG.md` section), and for the orchestrator `upload-site.sh VERSION DIR`,
+  `hosting.sh STAGE JAVA_REPO [--deploy]` and `dry-run.sh SCRATCH [JAVA_REPO]`
 
 **Reproducible from the commit.** A build:
 - refuses a dirty tree;
@@ -112,8 +123,17 @@ took 1 min 53 s at load 34.
    The built-in keys are stamped into the binaries at build time. `jk-dist build -keys`, defaulting
    to `$JK_RELEASE_KEYS`, sets `release.BuiltinKeys` with `-X`. The build fails unless `install.sh`'s
    `BUILTIN_KEYS` and `install.ps1`'s `$BuiltinKeys` name the same keys, so the installers and the
-   binaries can never trust different keys. `sign.sh` refuses to run without
-   `JK_RELEASE_SIGNING_KEY`. Signing is idempotent: a valid signature is kept.
+   binaries can never trust different keys. `build.sh` takes the keys from `install.sh`'s
+   `BUILTIN_KEYS` unless `JK_RELEASE_KEYS` is set, and refuses to build with none. `sign.sh` refuses
+   to run without `JK_RELEASE_SIGNING_KEY` (the `release` environment's secret, readable only by the
+   approved publish job) or `JK_RELEASE_SIGNING_KEY_FILE`, and fails when the key's public half is
+   not one the installers build in. Signing is idempotent: a valid signature is kept. The key is
+   made by `jk-dist keygen -out FILE -pub FILE`, which prints nothing.
+
+   A signed `LATEST` can still be an old one. The client and both installers record the newest
+   `issued` they accepted (`<home>/versions/latest-issued`) and refuse an earlier one; the client
+   also refuses a `LATEST` naming a version older than the installed one. A version asked for by
+   name is the user's choice.
 2. **Sigstore keyless, as evidence.** `cosign sign-blob --bundle` signs each archive and
    `SHA256SUMS` with the release workflow's OIDC identity, so a third party can check where a file
    came from without trusting the release key. This is mandatory on CI (`CI=true`) and skipped
@@ -186,37 +206,173 @@ A client refuses a daemon of another version, and the next command starts the ne
 The daemon can also run as a user service (`jk daemon install-service`,
 `docs/design/daemon-service.md`).
 
-## What needs the owner
+## Authenticode (Windows)
 
-1. **The release key.** Create it with `jk-dist keygen -out <file>`, on a machine you trust, and
-   keep the private file offline. Then:
-   - store its base64 seed as the secret `JK_RELEASE_SIGNING_KEY` in the release environment;
-   - put the public key in the repository variable `JK_RELEASE_KEYS`, in `BUILTIN_KEYS` in
-     `install.sh` and in `$BuiltinKeys` in `install.ps1` (commit those two).
-   - Decide on a second key held offline, for rotation. Both installers and the client accept
-     several keys.
-2. **The repository** (roadmap decision 2): the fresh `JumpKickOSS/jk`. The `release` environment
-   needs required reviewers, and the Java pack's source variables must be set (CI section). Until
-   the pack host's Java moves into this repository, it builds from a second checkout with a
-   bootstrap jk. Which jk that is, and its installer URL, is your decision: the Java-only jk's
-   installer serves `jumpkick.build/install.sh` today.
-3. **The site.** Decide where `jumpkick.build/releases` is hosted, and store an upload command as the
-   secret `JK_SITE_UPLOAD_COMMAND`. It is run as `sh -c "$cmd" upload <dir> <path>`, for example a
-   `gsutil rsync` or an `rclone copy`.
-   - The Java-only jk's Firebase hosting serves `/install.sh` and `/install.ps1` today. Switching
-     them to this repository's installers moves every new install to the Go jk.
-   - The old engine's release layout (`latest/LATEST` with an RSA signature inside it) is not kept.
-     Old clients will not update into the Go jk.
-4. **A Homebrew tap and a Scoop bucket** (repositories) to put `jk.rb` and `jk.json` in. Pushing to
-   them is not automated.
-5. **The first tag**, `v<version>`, pushed after the above. The workflow stops at the `release`
-   environment for your approval before anything is uploaded.
+The way JumpKickOSS/jk-java signed `jk.exe`, carried over: Azure Artifact Signing (account
+`jumpkick`, certificate profile `public-trust`, endpoint `https://wus2.codesigning.azure.net/`),
+SHA-256, timestamped by `http://timestamp.acs.microsoft.com`, so a signature outlives the three-day
+certificate. The identity is reachable only from GitHub Actions: GitHub OIDC to the Entra app
+`jk-artifact-signing` (no client secret), whose federated credential's subject is
+`repo:JumpKickOSS/jk:environment:artifact-signing` and whose service principal holds Artifact Signing
+Certificate Profile Signer on `public-trust` (jk-java's `docs/contributors/releases.md`).
+
+`release.yml`'s `authenticode` job runs on `windows-2022` in the `artifact-signing` environment with
+`id-token: write`, and checks out nothing: it signs the eight executables the build job took out
+of the Windows archives (`jk-dist windows-exes`: `jk.exe`, `jkd.exe`, `jk-gocacheprog.exe` and the
+Java pack's `jk-manifest-rewrite.exe`, for amd64 and arm64), reads each back with
+`Get-AuthenticodeSignature` (Valid, signer CN Bryan Sant, a timestamp; anything else fails the
+release) and runs the signed `jk.exe --version`. The publish job puts them back with
+`jk-dist swap-signed`, which rebuilds each zip with every other entry as it was and refuses a signed
+file that differs from the build's anywhere but the PE CheckSum and the Certificate Table entry,
+with the signature appended: the signed executables are the reproducible build plus a signature.
+Then `SHA256SUMS` is rewritten and the manifests regenerated, before the ed25519 signature.
+
+Without `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID` in that environment, the job
+emits a warning and a summary line and the release ships the executables unsigned, with a line in
+its notes that says so. With them and a failing signature, the release stops.
+
+**The trust policy does not need to change** for this repository: the subject names
+`JumpKickOSS/jk`, which after the rename is this repository, and GitHub's OIDC `sub` claim is
+`repo:<owner>/<name>:environment:<env>` by default. The old repository, now `jk-java`, presents
+`repo:JumpKickOSS/jk-java:…` and can no longer sign. Two things are unverified from here: that the
+organization has not switched to the ID-based subject template, and that the credential's subject is
+exactly that string (checked in step 6 of the runbook).
+
+Tested here: `TestSignedFrom` and `TestSwapSigned` (synthetic PE files signed as signtool lays a
+signature out), and `scripts/release/dry-run.sh` over the real Go-built Windows executables with a
+stand-in signature. A real Artifact Signing run has not happened.
+
+## The site at jumpkick.build
+
+`jumpkick.build` is Firebase Hosting (project `jkbuild`). Its `firebase.json` (in jk-java) redirects
+`/releases` and `/releases/:path*` with a 302 to `https://storage.googleapis.com/jumpkick/releases/…`,
+so the release site is the bucket `gs://jumpkick`, folder `releases/`, and Hosting serves only the
+home page and the two installers. The clients, `install.sh` (curl `-L`) and `install.ps1` follow the
+redirect; the signatures make the bucket's host irrelevant to trust.
+
+What goes where for 0.70.0:
+
+| Object | From | Cache-Control |
+|---|---|---|
+| `gs://jumpkick/releases/0.70.0/` (6 archives, `SHA256SUMS`, `.sig`, `*.sigstore.json`, `jk.rb`, `jk.json`) | the GitHub release | `public, max-age=31536000, immutable`, never overwritten (`cp -n`) |
+| `gs://jumpkick/releases/latest/LATEST.sig`, then `LATEST` | the GitHub release | `no-cache, max-age=0` |
+| Hosting `/install.sh`, `/install.ps1` | this repository at the tag | `no-cache` (firebase.json's headers) |
+
+`scripts/release/upload-site.sh` writes the bucket (as `CLOUDSDK_CORE_ACCOUNT`, the owner's account),
+and moves the pointer only after `jk-dist verify` over HTTPS finds every file of the version served as
+signed. `scripts/release/hosting.sh` stages jk-java's `hosting/public` and `firebase.json` (by
+`git archive`, writing nothing there) with this repository's installers, and with `--deploy` runs
+`firebase-tools@15.30.2 deploy --only hosting --project jkbuild` once the served `LATEST` verifies
+with the built-in key. A Firebase deploy replaces the whole site, so the home page is deployed again
+as jk-java has it.
+
+**What the old layout leaves behind** (nothing is deleted):
+- `releases/latest/LATEST` is replaced: it held the Java jk's pointer with an RSA signature inside
+  it. Old Java clients now read a pointer they cannot verify and stop updating (accepted by the owner).
+  `releases/latest/VERSION`, which only the old clients wrote, stays and is read by nothing.
+- `releases/0.x/` of the Java jk stay. `releases/0.60.0/` must stay: `packs/java/build-home.sh`
+  downloads the pinned Java jk from it to build the Java pack. The Go `jk self update 0.60.0` is
+  refused (its `SHA256SUMS.sig` is RSA).
+- `repo/`, `updates/` and the Hosting redirects to them (`/repo`, `/updates.json`, `/prices.toml`,
+  `/rates.json`, `/libraries.toml`, `/jdks.json`) stay for the old clients and whatever reads them.
+
+## Which download carries the Java pack
+
+Measured in the dry run (0.70.0, linux/amd64): the archive with the pack is 129.7 MB; without it,
+24.0 MB. The pack's jars are 109 MiB (60 in `lib/`, 50 in `plugins/`, already compressed); an
+installed home is 351 MB. **0.70.0 ships the pack in every archive**: one signed download, nothing
+fetched later, an offline install works, and Homebrew and Scoop own every file they install. A
+Go-only user downloads 106 MB they do not use, and the site stores six copies of the jars (about
+640 MB per release). Fetching the pack on first use in a Java workspace needs a signed pack archive
+and a verified download path in jkd; that is a follow-up, not this release.
+
+## Releasing 0.70.0 (the runbook)
+
+In order. **O** is the orchestrator, **owner** the owner. Nothing in this list prints a private key:
+every key moves file to file, by redirection or `scp`. Hosts: `bocabox` (here), `daybreak-wsl`,
+`starscream`, `bocamacmini` (gcloud and firebase are logged in there).
+
+1. **O**, bocabox: merge this branch to `main`; CI (`ci.yml`) green on the merge.
+2. **O**, bocabox: optional rehearsal, `scripts/release/dry-run.sh /var/tmp/release-dry ~/src/oss/jk-java`
+   (about 5 min; prints `DRYRUN PASSED`; removes nothing outside its scratch).
+3. **O**, bocabox, the key, unseen:
+   ```
+   umask 077; mkdir -p ~/secrets/jk-release-ed25519
+   go run ./internal/release/cmd/jk-dist keygen -out ~/secrets/jk-release-ed25519/release.key \
+       -pub ~/secrets/jk-release-ed25519/release.pub          # prints nothing
+   ```
+   (`~/secrets/jk-keys/` holds the Java jk's keys; this one is new and separate.)
+4. **O**, the copies:
+   ```
+   for h in daybreak-wsl starscream; do
+     ssh "$h" 'umask 077; mkdir -p ~/secrets/jk-release-ed25519'
+     scp -q -p ~/secrets/jk-release-ed25519/release.key ~/secrets/jk-release-ed25519/release.pub "$h:secrets/jk-release-ed25519/"
+     ssh "$h" 'sha256sum < ~/secrets/jk-release-ed25519/release.key' | cmp -s - <(sha256sum < ~/secrets/jk-release-ed25519/release.key) && echo "$h: same"
+   done
+   ```
+   The owner named daybreak; its Linux side is `daybreak-wsl`. The fleet notes allow signing keys on
+   bocabox and daybreak-wsl only: starscream is the owner's explicit choice (a backup), and holds the
+   file only.
+5. **O**, GitHub (`gh` under the owner's account), the `release` environment and its secret:
+   ```
+   id=$(gh api user --jq .id)
+   printf '{"reviewers":[{"type":"User","id":%s}],"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}' "$id" |
+     gh api -X PUT repos/JumpKickOSS/jk/environments/release --input -
+   gh api -X POST repos/JumpKickOSS/jk/environments/release/deployment-branch-policies -f name='v*' -f type=tag
+   gh secret set JK_RELEASE_SIGNING_KEY --env release --repo JumpKickOSS/jk < ~/secrets/jk-release-ed25519/release.key
+   ```
+   No repository variable is needed (`JK_RELEASE_KEYS` defaults to the installers' key) and
+   `JK_SITE_UPLOAD_COMMAND` stays unset (the site is uploaded in step 11).
+6. **O**, the `artifact-signing` environment (owner's `az` login on the machine that has it):
+   ```
+   printf '{"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}' |
+     gh api -X PUT repos/JumpKickOSS/jk/environments/artifact-signing --input -
+   gh api -X POST repos/JumpKickOSS/jk/environments/artifact-signing/deployment-branch-policies -f name='v*' -f type=tag
+   app=$(az ad app list --display-name jk-artifact-signing --query '[0].appId' -o tsv)
+   az ad app federated-credential list --id "$app" --query '[].subject' -o tsv   # want repo:JumpKickOSS/jk:environment:artifact-signing
+   printf %s "$app" | gh secret set AZURE_CLIENT_ID --env artifact-signing --repo JumpKickOSS/jk
+   az account show --query tenantId -o tsv | gh secret set AZURE_TENANT_ID --env artifact-signing --repo JumpKickOSS/jk
+   az account show --query id -o tsv | gh secret set AZURE_SUBSCRIPTION_ID --env artifact-signing --repo JumpKickOSS/jk
+   ```
+   (Identifiers, not secrets; kept as environment secrets so only the signing job reads them.) If the
+   subject differs, add a federated credential with this one (`az ad app federated-credential create`).
+   Skipping this step releases unsigned Windows executables, said in the notes.
+7. **O**, bocabox, the public key into both installers, committed:
+   ```
+   pub=$(cat ~/secrets/jk-release-ed25519/release.pub)
+   sed -i "s|^BUILTIN_KEYS=\"\"|BUILTIN_KEYS=\"$pub\"|" install.sh
+   sed -i "s|^\$BuiltinKeys = ''.*|\$BuiltinKeys = '$pub'|" install.ps1
+   git add install.sh install.ps1 && git commit -m "The release key"
+   ```
+   Fix the two comments above those lines ("none yet"). `scripts/ci/checks.sh` green, then push `main`.
+8. **O**, the tag on that commit: `git tag -a v0.70.0 -m "jk 0.70.0" && git push origin v0.70.0`.
+   `release.yml` runs: build (about 30 min with the checks), authenticode (check its summary says
+   nothing was skipped), then waits for approval.
+9. **owner**: approve the `release` deployment of the run in the Actions page. The publish job signs,
+   attests, verifies and makes a **draft** GitHub release.
+10. **O**, bocamacmini (or bocabox): `gh release download v0.70.0 --repo JumpKickOSS/jk -D /var/tmp/jk-0.70.0`.
+11. **O**, bocamacmini, the owner's Google account, a dry pass then the upload:
+    ```
+    JK_UPLOAD_DRY_RUN=1 scripts/release/upload-site.sh 0.70.0 /var/tmp/jk-0.70.0
+    CLOUDSDK_CORE_ACCOUNT=<owner's account> scripts/release/upload-site.sh 0.70.0 /var/tmp/jk-0.70.0
+    ```
+12. **O**, bocamacmini, the owner's Firebase login: `scripts/release/hosting.sh /var/tmp/jk-hosting ~/src/oss/jk-java --deploy`
+    (a jk-java checkout there, or copy one; it refuses unless the served `LATEST` verifies).
+13. **O**: `gh release edit v0.70.0 --repo JumpKickOSS/jk --draft=false --latest`, then
+    `gh workflow run verify-release.yml --repo JumpKickOSS/jk -f version=0.70.0` and watch it pass
+    (ed25519, every archive, Sigstore bundles, SLSA provenance).
+14. **O**, the post-release check from clean homes, on each OS:
+    - Linux (bocabox): `H=$(mktemp -d /var/tmp/jk-clean.XXXX); curl -fsSL https://jumpkick.build/install.sh | HOME=$H JK_HOME=$H/.jk sh && HOME=$H $H/.jk/bin/jk --version` says `jk 0.70.0`; `jk self update --check` says it is the latest.
+    - macOS (bocamacmini): the same, with OpenSSL 3 on PATH (`brew install openssl@3`).
+    - Windows (bocaminipc): `$env:JK_HOME="$env:TEMP\jk-clean"; irm https://jumpkick.build/install.ps1 | iex`, then
+      `jk --version` and `Get-AuthenticodeSignature $env:JK_HOME\bin\jk.exe` (Valid).
+    - Evidence from anywhere: `scripts/release/verify.sh 0.70.0` with cosign and gh.
+15. **O**: remove the clean homes; record the release in `docs/plan.md` Status.
 
 Not done:
 - the earlier client's `setup-terminal`, `setup-wsl`, `setup-windows` and `desktop`;
 - auto-update;
-- downgrade protection (an older signed version is installed when asked for by name; `LATEST`'s
-  `issued` is not compared);
 - notarization of the macOS binaries (Gatekeeper quarantines a binary downloaded by a browser, but
-  not one fetched by `curl` or `brew`);
-- Authenticode signing of the Windows executables.
+  not one fetched by `curl` or `brew`; decided: not now);
+- a Homebrew tap and a Scoop bucket to publish `jk.rb` and `jk.json`;
+- the site's home page still lives in jk-java's `hosting/public`.

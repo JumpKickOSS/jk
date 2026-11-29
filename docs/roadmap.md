@@ -221,10 +221,16 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
 - **Release engineering: partly.** Done and run here: LICENSE, NOTICE, SECURITY.md (three gaps
   closed at the integration: downgrade protection, the signing passphrase, pprof), generated
   third-party notices, reproducible `jk-dist` archives, signing with ed25519, install scripts
-  (install.ps1 under PowerShell 7 on Linux and 5.1 on Windows 11), the user-level service (systemd, launchd and Task
-  Scheduler run; Task Scheduler does not restart a crashed jkd), the perf gate with budgets from quiet runs. Not done: CI has never run on GitHub;
-  Sigstore and SLSA never produced; Homebrew and Scoop manifests generated, not published; `jk self
-  update` only against a local site; no notarization or Authenticode; the release key and site.
+  (install.ps1 under PowerShell 7 on Linux and 5.1 on Windows 11), the user-level service (systemd,
+  launchd and Task Scheduler run; Task Scheduler does not restart a crashed jkd), the perf gate
+  with budgets from quiet runs. **0.70.0 prepared** (branch
+  `release070`): version wired, `CHANGELOG.md`, Authenticode wired as jk-java's, the site's upload
+  and hosting scripts, the runbook (`docs/design/release.md`), the whole flow run here with a
+  throwaway key (`scripts/release/dry-run.sh`). Not done: CI has never run on GitHub; Sigstore, SLSA
+  and a real Authenticode signature never produced; Homebrew and Scoop manifests generated, not
+  published; `jk self update` only against a local site; no notarization (decided: not now); the
+  release key, the secrets, the upload and the tag (the runbook's steps for the orchestrator and
+  the owner).
 - **Agent surface: done, unverified in real hosts.** Off-list tools through `skill` (read-only) and
   `call` (writes); Codex and seven more hosts wired (14), `-g`, doctor, safe-edit tokens; the
   dashboard's assets vendored; 12 pages of `docs/user/`. No model or real host has been run against
