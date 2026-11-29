@@ -416,7 +416,7 @@ same on both sides (`MCPO/CodeGraphTool.java:36,309,312`; `internal/mcp/tools/co
 | skill | the skill page and topics | — | `SkillTool.java:18,45`; 11 topics in `OLD/shared/core/src/main/resources/cc/jumpkick/docs/skill/` | `internal/mcp/tools/skill/*.md`, `packs/java/agents/skill/*.md`; `jk skill` | partial: 8 topics (code, dependencies, tests, workspaces, lockfile, engine; the Java pack's layout, jdk and a dependencies part); imports, plugins and guards not ported (the features are absent); a page drops lines naming unserved tools |
 | status | daemon vitals | — | `StatusTool.java:15` | `build.go:444` | same |
 | cancel | cancel a job | — | `CancelTool.java:18` | `build.go:405` | same |
-| bind | default directory | — | `BindTool.java:24` | `project.go:12` | same |
+| bind | default directory | — | `BindTool.java:24` | `project.go:12` | same, held to the session's workspace (its pin or first bind) and `[agent] roots`, as every `dir` is (`internal/mcp/confine.go`, `TestConfine*`); the Java engine took any directory |
 | project | project card | — | `ProjectTool.java:17` | `project.go:37` | same |
 | workspace | add or remove members | — | `WorkspaceTool.java:20` | `project.go:97` | same |
 | config | machine config | — | `ConfigTool.java:17` | `project.go:138` | partial: read only (`doc.go:63`) |
@@ -431,7 +431,7 @@ same on both sides (`MCPO/CodeGraphTool.java:36,309,312`; `internal/mcp/tools/co
 | manifest | set the Java version | — | `ManifestTool.java:20` | — | dropped (a Java-only tool; plan §6 "one tool list, language-neutral names") |
 | disk | cache and store usage, clean | — | `DiskTool.java:32` | `ops.go` `diskTool` | partial: usage, clean (a preview unless confirm=true); nuke is refused (it stops the daemon: `jk cache nuke`); no m2-clean |
 | new | scaffold a project and wire agents | — | `NewTool.java:31` | `internal/mcp/tools/lifecycle.go` `newTool` (create, `action=templates`, `preview`), `internal/front/lifecycle.go`; `TestJavaNew` | partial: no `action=form` and no elicitation of a template's questions |
-| publish | job kind | — | `McpTools.java:162-175` | `build.go` `publishTool` (a dry run unless `upload=true`), `internal/front/mcp.go` (build never starts one) | partial: `upload` sends to the project's repository under jkd's login, and to Central through the Portal (branch `ide-rel`) |
+| publish | job kind | — | `McpTools.java:162-175` | `build.go` `publishTool` (a dry run unless `upload=true`), `internal/front/mcp.go` (build never starts one) | partial: `upload` sends to the project's repository under jkd's login, and to Central through the Portal (branch `ide-rel`); `upload=true` (and `build(kind=install|image)`) waits on a person's decision, also from a host that cannot ask (`TestOutwardJobs*`) |
 | import | job kind | — | `McpTools.java:162-175` | `lifecycle.go` `importTool` (a tool, not a build kind), `front/lifecycle.go`; `TestJavaImport` (preview) | partial: as `jk import` |
 | install | local snapshot install | — | `InstallTool.java:21` | `build(kind=install)` (`internal/front/mcp.go` `mcpVerbs`) | partial: into the Maven local repository, as `jk install`; no `repos/jk-local` `-SNAPSHOT` destination, no `action=list` of installed tools |
 | export | Maven, Gradle, BOM files | — | `ExportTool.java:17` | `internal/mcp/tools/export.go`, `internal/front/export.go` over `project/export`; `TestJavaExport` | better: writes the files (preview, overwrite), where the old tool returned paths it never wrote |
