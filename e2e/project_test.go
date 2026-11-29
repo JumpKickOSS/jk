@@ -127,6 +127,26 @@ func TestJavaNew(t *testing.T) {
 	if n := passedCases(t, r.stdout); n == 0 {
 		t.Fatalf("jk test in the new project ran no passing test:\n%s", r)
 	}
+	noJFRNote(t, "jk test", r)
+	// jk build, as a user's first command in the new project: its test step's output (replayed or
+	// run again) carries nothing of jk's recording of what the suite read.
+	r = e.jk(demo, "build", "-F")
+	if r.code != 0 {
+		t.Fatalf("jk build in the new project: %s", r)
+	}
+	noJFRNote(t, "jk build", r)
+}
+
+// noJFRNote fails when output holds the start-up note of a JFR recording (the test JVMs record
+// what the suite reads): "[jfr,startup] Started recording 1 ...", "Use jcmd ... JFR.dump".
+func noJFRNote(t *testing.T, what string, r result) {
+	t.Helper()
+	for _, s := range []string{"jfr,startup", "Started recording", "JFR.dump"} {
+		if strings.Contains(r.stdout, s) || strings.Contains(r.stderr, s) {
+			t.Errorf("%s output holds JFR's start-up note (%q):\n%s", what, s, r)
+			return
+		}
+	}
 }
 
 // passedCases counts the passing test cases of -O jsonl output.
