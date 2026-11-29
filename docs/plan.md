@@ -1328,6 +1328,13 @@ the Java host has not moved to the new fields (it still sends the deprecated one
 contract version, and its junit worker ignores `activate`); Windows and macOS not run (the link
 tests skip on Windows).
 
+**SQL (roadmap B).** Designed with measurements, nothing built (`docs/design/sql.md`): the
+parser per dialect (PostgreSQL: libpg_query 18.1.0 as WebAssembly on wazero, tree-identical to
+native on 18,453 statements; tree-sitter as the floor; SQLite, MySQL, T-SQL, Oracle candidates
+measured), the catalog model and its mapping onto the existing `table:`/`column:` anchors, static
+and live mode, the agent tools, and the plan in eight steps. No SQL extractor exists yet: `.sql`
+files count unread.
+
 **Phase 5 — Node as a pack.** Not started; the contracts a delegate-depth pack needs are in place
 (above).
 

@@ -253,3 +253,13 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   stayed behind are gone and the 113 older sites in code that came over are fixed; `jk guard` over
   the tree is red only on 3 `target-dir` homonyms left for the owner (§7 there). Nothing moved,
   renamed or pushed: steps 5–13 wait for the owner.
+
+Section B, started:
+
+- **SQL: designed and measured, nothing built** (`docs/design/sql.md`, ticket JK-V56CZ). The
+  PostgreSQL race is decided by measurement: libpg_query 18.1.0 compiled to WebAssembly and run on
+  wazero gives native's exact tree on all 18,453 statements of Smaq's corpus plus GitLab, Mattermost,
+  pagila, Sakila and Chinook, at about 7× native's per-statement time, so jk and jkd stay pure Go
+  and the native route (designed as a helper process, prototyped for six platforms from one host)
+  is not needed. Proposed for the owner: the dependencies, where the harness lives, live mode's
+  allow rule.
