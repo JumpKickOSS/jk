@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"unicode/utf16"
@@ -281,7 +282,8 @@ func TestInstallUninstall(t *testing.T) {
 		t.Fatal(err)
 	}
 	fi, err := os.Stat(u.File)
-	if err != nil || fi.Mode().Perm() != 0o600 {
+	// Windows has no mode bits: the file's protection there is its DACL (transport.WriteOwnerOnly).
+	if err != nil || (runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600) {
 		t.Fatalf("unit file %v %v", fi, err)
 	}
 	if _, ok := m.Installed(home); !ok {
@@ -347,13 +349,14 @@ func TestDryRunHook(t *testing.T) {
 }
 
 func TestDefaultDir(t *testing.T) {
+	abs := t.TempDir() // XDG_CONFIG_HOME counts only when absolute, and /x is not on Windows
 	cases := []struct {
 		manager string
 		env     map[string]string
 		want    string
 	}{
 		{Systemd, map[string]string{"HOME": "/u"}, "/u/.config/systemd/user"},
-		{Systemd, map[string]string{"HOME": "/u", "XDG_CONFIG_HOME": "/x"}, "/x/systemd/user"},
+		{Systemd, map[string]string{"HOME": "/u", "XDG_CONFIG_HOME": abs}, filepath.ToSlash(abs) + "/systemd/user"},
 		{Launchd, map[string]string{"HOME": "/u"}, "/u/Library/LaunchAgents"},
 		{TaskScheduler, map[string]string{"LOCALAPPDATA": "/l"}, "/l/JumpKick/services"},
 	}

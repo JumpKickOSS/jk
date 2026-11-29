@@ -867,7 +867,8 @@ func TestSkillReachesOffListTools(t *testing.T) {
 			t.Errorf("through skill %s, direct %s", via.Msg.Result, direct.Msg.Result)
 		}
 		m := c.Request("resources/read", map[string]any{"uri": "jk://session"})
-		if !strings.Contains(string(m.Raw), jsonEscape(r.dir)) {
+		// The resource's text is JSON inside the JSON reply: the dir is escaped twice.
+		if !strings.Contains(string(m.Raw), jsonEscape(jsonEscape(r.dir))) {
 			t.Errorf("the delegated call did not bind the session: %s", m.Raw)
 		}
 		// A tool that writes: its card names call, skill runs nothing, call runs it.

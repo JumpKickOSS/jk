@@ -78,9 +78,11 @@ func TestInstallService(t *testing.T) {
 		t.Fatal(err)
 	}
 	jkd := os.Getenv("JK_DAEMON_EXE")
+	// systemd's quoting doubles a backslash (a Windows path, when this runs there).
+	sd := func(s string) string { return strings.ReplaceAll(s, `\`, `\\`) }
 	for _, want := range []string{
-		`ExecStart="` + jkd + `" "--home" "` + h.c.homeDir + `" "--foreground" "--idle-timeout" "0"`,
-		`Environment="JK_HOME=` + h.c.homeDir + `"`,
+		`ExecStart="` + sd(jkd) + `" "--home" "` + sd(h.c.homeDir) + `" "--foreground" "--idle-timeout" "0"`,
+		`Environment="JK_HOME=` + sd(h.c.homeDir) + `"`,
 		`Environment="JK_PACKS=/packs"`,
 		"Restart=on-failure",
 	} {

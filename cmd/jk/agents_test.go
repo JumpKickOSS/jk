@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -43,7 +44,8 @@ func TestAgentsGlobalAndPresent(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(home, ".codex"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	h := newHarness(t, map[string]string{"HOME": home})
+	// The home is USERPROFILE on Windows, HOME elsewhere (client.userHome).
+	h := newHarness(t, map[string]string{"HOME": home, "USERPROFILE": home})
 	if code := h.run("agents", "--global", "-R"); code != 0 {
 		t.Fatalf("exit %d: %s", code, h.err.String())
 	}
@@ -132,7 +134,7 @@ func TestDoctorRunsTheHooks(t *testing.T) {
 	out := h.out.String()
 	for _, want := range []string{
 		`"status":"ok","label":"hook claude","detail":"fires: ` + "`mk --version`" + ` is denied (.claude/settings.json)"`,
-		`"status":"skip","label":"hook codex","detail":"not wired in ` + root + `"`,
+		`"status":"skip","label":"hook codex","detail":"not wired in ` + strings.Trim(strconv.Quote(root), `"`) + `"`,
 		`"status":"fail","label":"hook copilot","detail":"broken: .github/hooks/jk.json runs ` + "`jk agent-hook --host copilot --deny mk`" + `: exit status 1"`,
 	} {
 		if !strings.Contains(out, want) {

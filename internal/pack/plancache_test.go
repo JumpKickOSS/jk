@@ -476,9 +476,10 @@ func TestStampSetListings(t *testing.T) {
 		t.Fatal(err)
 	}
 	// With no racy window, a change and the stamp must fall on different clock readings: Windows'
-	// file times and time.Now tick apart (by up to a scheduler tick), so step past them.
-	time.Sleep(20 * time.Millisecond)
+	// file times and time.Now tick apart (by up to a scheduler tick, the file's ahead), so every
+	// stamp steps past them.
 	listed := func() *stampSet {
+		time.Sleep(20 * time.Millisecond)
 		st := newStampSet(time.Now(), "")
 		if !st.addReported(&protocol.PlanReads{Listings: []string{dir, filepath.Join(root, "absent")}}) {
 			t.Fatal("listing not stamped")

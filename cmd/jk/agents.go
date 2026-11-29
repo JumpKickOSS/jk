@@ -57,12 +57,16 @@ func (c *client) agentCommands() []*args.Command {
 
 // userHome is the user's home directory from the environment ("" when it names none).
 func (c *client) userHome() string {
-	k := "HOME"
-	if runtime.GOOS == "windows" {
-		k = "USERPROFILE"
-	}
-	v, _ := c.env(k)
+	v, _ := c.env(homeVar())
 	return v
+}
+
+// homeVar is the variable that names the user's home: USERPROFILE on Windows, HOME elsewhere.
+func homeVar() string {
+	if runtime.GOOS == "windows" {
+		return "USERPROFILE"
+	}
+	return "HOME"
 }
 
 // present is the agents on this machine: their CLIs on PATH, Claude Code's own shell, and the
@@ -127,7 +131,7 @@ func (c *client) cmdAgents(ctx context.Context, inv *args.Invocation) int {
 			d := c.decide(inv, true)
 			con := c.console(d)
 			defer con.Close()
-			return c.fail(con, "Agents", "--global needs HOME set to your home directory")
+			return c.fail(con, "Agents", "--global needs "+homeVar()+" set to your home directory")
 		}
 	}
 	mode := ""
