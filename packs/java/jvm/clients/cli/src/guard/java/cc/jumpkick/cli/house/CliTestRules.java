@@ -14,9 +14,8 @@ import java.util.regex.Pattern;
 
 /**
  * House rules over the CLI's tests in {@code clients/cli}, the suite that talks to the wire and to
- * stubs. A workspace suite, as it was while the suite that drives a real engine ({@code e2e/cli})
- * shared it. An implausibly small scan throws, so a blind arm is {@code scanner-failed}, never
- * clean.
+ * stubs. A workspace suite. An implausibly small scan throws, so a blind arm is {@code
+ * scanner-failed}, never clean.
  */
 @GuardSuite(scope = Scope.WORKSPACE)
 final class CliTestRules {
