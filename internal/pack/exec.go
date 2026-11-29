@@ -746,13 +746,20 @@ func (s *stepEvents) worker(ev protocol.WorkerEvent) {
 }
 
 func (s *stepEvents) output(stream, line string) {
+	s.remember(line)
+	s.sink.Event(&protocol.Output{Member: s.ref.Member, Step: s.ref.Step, Stream: stream, Line: line})
+}
+
+// remember keeps line among the last five the action wrote, for why. A line captured to a report
+// is kept too (it is not sent as output): when the command fails before writing anything its
+// reports parse, such as a tool that does not start, what it said is the only reason there is.
+func (s *stepEvents) remember(line string) {
 	s.mu.Lock()
 	s.tail = append(s.tail, line)
 	if len(s.tail) > 5 {
 		s.tail = s.tail[1:]
 	}
 	s.mu.Unlock()
-	s.sink.Event(&protocol.Output{Member: s.ref.Member, Step: s.ref.Step, Stream: stream, Line: line})
 }
 
 // why is the action's failure as one line: its first error diagnostic, else its last output.
@@ -1061,7 +1068,7 @@ func (x *Executor) runExec(ctx context.Context, pa *PlannedAction, p *prepared, 
 			cp = &capture{f: f}
 			captures[c.name] = cp
 		}
-		*c.to = cp.line
+		*c.to = func(l string) { cp.line(l); ev.remember(l) }
 	}
 	p.tail = tailReports(pa, outs, ev.worker)
 	var ended func()

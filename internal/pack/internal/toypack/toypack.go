@@ -753,7 +753,7 @@ func compile(p protocol.ExecuteParams, hello protocol.WorkerHelloParams, op stri
 func lint() error {
 	failed := false
 	for _, l := range strings.Split(os.Getenv("JK_TOY_LINT"), "\n") {
-		if strings.HasPrefix(l, "err ") {
+		if strings.HasPrefix(l, "err ") || strings.HasPrefix(l, "fatal ") { // fatal: no report line parses it
 			fmt.Fprintln(os.Stderr, l)
 			failed = true
 		} else {

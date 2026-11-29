@@ -532,6 +532,18 @@ func TestExecCaptureAndReports(t *testing.T) {
 	if !found {
 		t.Errorf("diagnostics after a failure %+v", ds)
 	}
+
+	// A failing exec whose report says nothing (a tool that did not start): what it wrote to the
+	// captured streams is the reason, though none of it is sent as output.
+	lib = w.member("lib", "toy", `{"lint":"fatal the helper did not start"}`, map[string]string{"src/a.txt": "z\n"})
+	r = w.run(context.Background(), w.plan(lib))
+	n = r.Nodes["lib:toy:lint"]
+	if n.Status != sched.FailedStatus || n.Err == nil || !strings.Contains(n.Err.Error(), "last output: ") || !strings.Contains(n.Err.Error(), "fatal the helper did not start") {
+		t.Fatalf("failed lint with nothing reported: %v %v", n.Status, n.Err)
+	}
+	if _, lines := diags(); lines != 0 {
+		t.Errorf("a captured stream was sent as %d output lines", lines)
+	}
 }
 
 func TestValidateCaptureAndReports(t *testing.T) {
