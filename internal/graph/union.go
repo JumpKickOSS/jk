@@ -18,7 +18,7 @@ import (
 // what WriteSnapshot of the graph built at once from the same facts writes; stale is the
 // linker's stale list.
 func writeUnion(w io.Writer, key string, segs []*Graph, stale []StaleUnit, drop func()) error {
-	u := &union{segs: segs}
+	u := &union{segs: segs, drop: drop}
 	u.mergeNodes()
 	u.mergeStrings(stale)
 	return u.write(w, key, stale, drop)
@@ -26,6 +26,9 @@ func writeUnion(w io.Writer, key string, segs []*Graph, stale []StaleUnit, drop 
 
 type union struct {
 	segs []*Graph
+	// drop lets the segments' mapped pages go (nil: none); tick calls it every dropEvery visits.
+	drop  func()
+	ticks int
 	// nodes: per segment node, its global index; per global node, the segment and node chosen.
 	nodeMap  [][]uint32
 	pickSeg  []uint16
@@ -87,6 +90,22 @@ func run(nseg int, n func(s int) int, less func(sa, ia, sb, ib int) bool, visit 
 	}
 }
 
+// tick counts one item read from the segments; every unionDropEvery it lets their pages go, so
+// the passes before the write (each reads every segment's nodes, strings or edges) never hold
+// them all resident.
+func (u *union) tick(n int) {
+	if u.drop == nil {
+		return
+	}
+	if u.ticks += n; u.ticks >= unionDropEvery {
+		u.ticks = 0
+		u.drop()
+	}
+}
+
+// unionDropEvery is the items (nodes, strings, edges: tens of bytes each) between two drops.
+const unionDropEvery = 1 << 17
+
 func (u *union) mergeNodes() {
 	segs := u.segs
 	u.nodeMap = make([][]uint32, len(segs))
@@ -110,6 +129,7 @@ func (u *union) mergeNodes() {
 				u.pickSeg[k], u.pickNode[k] = uint16(s), uint32(i) // a version over an endpoint's copy
 			}
 			u.nodeMap[s][i] = uint32(len(u.pickSeg) - 1)
+			u.tick(1)
 		})
 }
 
@@ -122,6 +142,7 @@ func (u *union) mergeStrings(stale []StaleUnit) {
 		for i := range g.edges {
 			used[s][g.edges[i].Rel], used[s][g.edges[i].Ctx] = true, true
 		}
+		u.tick(len(g.edges))
 	}
 	for k := range u.pickSeg {
 		s := u.pickSeg[k]
@@ -129,6 +150,7 @@ func (u *union) mergeStrings(stale []StaleUnit) {
 		for _, f := range [...]uint32{r.ID, r.Name, r.Fold, r.Kind, r.Subkind, r.Vis, r.Sig, r.Doc} {
 			used[s][f] = true
 		}
+		u.tick(1)
 	}
 	// The stale list's strings: a segment's where one has it, else extra.
 	fresh := map[string]bool{}
@@ -174,6 +196,7 @@ func (u *union) mergeStrings(stale []StaleUnit) {
 	}
 	k, last, have := 0, "", false
 	run(ne+1, n, func(sa, ia, sb, ib int) bool { return str(sa, ia) < str(sb, ib) }, func(s, i int) {
+		u.tick(1)
 		if s < ne && !used[s][i] {
 			return
 		}

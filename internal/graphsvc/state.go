@@ -116,9 +116,12 @@ var (
 // CPU; 25 there would cut another ~15 % but slows the first answer of a new workspace by ~11 %.
 // An exact pass runs after the answer, so it takes the lower setting: 25 cut its peak on this
 // repository from 600 to 415 MiB with no measurable change in its wall (BENCH.md).
+// With the parse helper (Config.ParseCommand) a bulk read here decodes cached fragments and
+// links them: no parse to slow, so it takes the exact pass's setting (helperGOGC).
 const (
-	bulkGOGC  = 50
-	exactGOGC = 25
+	bulkGOGC   = 50
+	exactGOGC  = 25
+	helperGOGC = 25
 )
 
 // lowGC sets GOGC to at most percent until the returned func is called; nested and concurrent
@@ -542,7 +545,11 @@ func (st *wsState) refresh(ctx context.Context, w Workspace) error {
 	slices.SortFunc(jobs, func(a, b job) int { return strings.Compare(a.path, b.path) })
 	bulk := len(jobs) >= bulkRead
 	if bulk {
-		defer lowGC(bulkGOGC)()
+		gc := bulkGOGC
+		if len(st.svc.cfg.ParseCommand) > 0 && st.svc.register == nil {
+			gc = helperGOGC // the helper parses: what this process holds is the linker's
+		}
+		defer lowGC(gc)()
 		defer lowMemory(st.svc.indexMemoryLimit())()
 	}
 
