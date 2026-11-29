@@ -13,6 +13,8 @@
 # digests in the tree are the trust root; nothing the site says at build time is believed).
 # The store and the Maven repository start empty: the first build fetches its dependencies from
 # Maven Central and Google's Maven repository, and jk installs the JDK it needs into <dir>/jdks.
+# Linux (x86_64, aarch64), macOS (aarch64) and Windows (x86_64, under Git for Windows' sh: the
+# release's zip, unpacked with Windows' tar).
 # Two optional seeds, read only and copied with reflinks where the file system has them, save
 # that download (an agent's build on a shared machine should use them to stay off Central's quota):
 #
@@ -22,26 +24,20 @@ set -eu
 dir=${1:?usage: build-home.sh <dir> [--stop]}
 here=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$dir"
-dir=$(cd "$dir" && pwd)
+# On Windows (Git for Windows' sh) every path below is in the C:/... form, which this shell and the
+# native jk.exe and java.exe read alike.
+case "$(uname -s)" in
+MINGW*|MSYS*|CYGWIN*) win=1; dir=$(cd "$dir" && pwd -W) ;;
+*) win=0; dir=$(cd "$dir" && pwd) ;;
+esac
 case "$dir" in
 "$HOME"/.jk*|"$HOME"/.m2*|"$HOME"/.gradle*|"$HOME") echo "build-home.sh: $dir is the owner's home" >&2; exit 2 ;;
 esac
-h=$dir/jkhome
-if [ "${2:-}" = --stop ]; then
-    for f in "$h"/state/engine/*.pid; do
-        [ -f "$f" ] || continue
-        pid=$(tr -dc 0-9 < "$f")
-        [ -n "$pid" ] || continue
-        # Only a process whose environment names this home is ours to stop.
-        if tr '\0' ' ' < "/proc/$pid/environ" 2>/dev/null | grep -q "JK_HOME=$h "; then
-            kill "$pid" 2>/dev/null || true
-        elif [ ! -d /proc ] && ps -E -p "$pid" -o command= 2>/dev/null | grep -q "JK_HOME=$h "; then
-            kill "$pid" 2>/dev/null || true
-        fi
-    done
-    exit 0
+if [ "$win" = 1 ] && [ -n "${USERPROFILE:-}" ]; then
+    p=$(cygpath -m "$USERPROFILE")
+    case "$dir" in "$p"/.jk*|"$p"/.m2*|"$p"/.gradle*|"$p") echo "build-home.sh: $dir is the owner's home" >&2; exit 2 ;; esac
 fi
-
+h=$dir/jkhome
 # A port of its own: an installed jk's engine holds 8944.
 port=$(( 18944 + $(printf '%s' "$dir" | cksum | cut -d' ' -f1) % 1000 ))
 u=$dir/user
@@ -66,7 +62,38 @@ GRADLE_USER_HOME=$u/.gradle
 JAVA_TOOL_OPTIONS=-Duser.home=$u
 TMPDIR=$dir/tmp
 EOF
+    # Windows' own per-user folders, which the JVM and jk read beside USERPROFILE.
+    if [ "$win" = 1 ]; then
+        cat <<EOF
+APPDATA=$u/AppData/Roaming
+LOCALAPPDATA=$u/AppData/Local
+TEMP=$dir/tmp
+TMP=$dir/tmp
+EOF
+    fi
 }
+
+if [ "${2:-}" = --stop ]; then
+    if [ "$win" = 1 ]; then
+        # No /proc or ps -E for a native process here: the client stops the engine of this home
+        # (and no other: JK_HOME names it).
+        # shellcheck disable=SC2046
+        if [ -x "$h/bin/jk.exe" ]; then env $(env_lines) "$h/bin/jk.exe" engine stop >/dev/null 2>&1 || true; fi
+        exit 0
+    fi
+    for f in "$h"/state/engine/*.pid; do
+        [ -f "$f" ] || continue
+        pid=$(tr -dc 0-9 < "$f")
+        [ -n "$pid" ] || continue
+        # Only a process whose environment names this home is ours to stop.
+        if tr '\0' ' ' < "/proc/$pid/environ" 2>/dev/null | grep -q "JK_HOME=$h "; then
+            kill "$pid" 2>/dev/null || true
+        elif [ ! -d /proc ] && ps -E -p "$pid" -o command= 2>/dev/null | grep -q "JK_HOME=$h "; then
+            kill "$pid" 2>/dev/null || true
+        fi
+    done
+    exit 0
+fi
 
 sha256() {
     if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1
@@ -90,18 +117,29 @@ if [ ! -f "$dir/.seeded" ]; then
     pins=$ci/ci-bootstrap.sha256
     version=$(tr -d ' \r\n' < "$ci/ci-bootstrap-version")
     releases=${JK_BOOTSTRAP_RELEASES:-https://jumpkick.build/releases}
-    case "$(uname -s)" in Linux) os=linux ;; Darwin) os=macos ;; *) echo "build-home.sh: no pinned jk client for $(uname -s)" >&2; exit 1 ;; esac
+    case "$(uname -s)" in Linux) os=linux ;; Darwin) os=macos ;; MINGW*|MSYS*|CYGWIN*) os=windows ;; *) echo "build-home.sh: no pinned jk client for $(uname -s)" >&2; exit 1 ;; esac
     case "$(uname -m)" in x86_64|amd64) arch=x86_64 ;; aarch64|arm64) arch=aarch64 ;; *) echo "build-home.sh: no pinned jk client for $(uname -m)" >&2; exit 1 ;; esac
     rm -rf "$h" "$dir/m2" "$dir/jdks" "$u" "$dir/tmp" "$dir/download"
     mkdir -p "$h/bin" "$h/lib" "$dir/m2/repository" "$dir/jdks" "$u" "$dir/tmp" "$dir/download"
+    if [ "$win" = 1 ]; then mkdir -p "$u/AppData/Roaming" "$u/AppData/Local"; fi
     dl=$dir/download
-    client=jk-$os-$arch-$version.gz
     engine=jk-engine-$version.jar
-    fetch "$client"
+    if [ "$win" = 1 ]; then
+        # The Windows client is a zip holding jk.exe; Windows' own tar (bsdtar) reads zips.
+        client=jk-$os-$arch-$version.zip
+        fetch "$client"
+        "$(cygpath -u "${SYSTEMROOT:-C:/Windows}")/System32/tar.exe" -xf "$dl/$client" -C "$h/bin" jk.exe
+        cp "$h/bin/jk.exe" "$h/bin/jkx.exe"
+        jk=$h/bin/jk.exe
+    else
+        client=jk-$os-$arch-$version.gz
+        fetch "$client"
+        gunzip -c "$dl/$client" > "$h/bin/jk"
+        chmod +x "$h/bin/jk"
+        ln -f "$h/bin/jk" "$h/bin/jkx"
+        jk=$h/bin/jk
+    fi
     fetch "$engine"
-    gunzip -c "$dl/$client" > "$h/bin/jk"
-    chmod +x "$h/bin/jk"
-    ln -f "$h/bin/jk" "$h/bin/jkx"
     if [ -n "${JK_PACK_SEED_M2:-}" ]; then
         rmdir "$dir/m2/repository"
         cp -a --reflink=auto "$JK_PACK_SEED_M2" "$dir/m2/repository" 2>/dev/null || cp -a "$JK_PACK_SEED_M2" "$dir/m2/repository"
@@ -115,9 +153,9 @@ if [ ! -f "$dir/.seeded" ]; then
     fi
     # The engine jar the client would otherwise fetch on its first start, put where it looks.
     # shellcheck disable=SC2046
-    env $(env_lines) "$h/bin/jk" self materialize "$h/bin/jk" "$dl/$engine" >/dev/null
+    env $(env_lines) "$jk" self materialize "$jk" "$dl/$engine" >/dev/null
     # shellcheck disable=SC2046
-    env $(env_lines) "$h/bin/jk" --version >&2
+    env $(env_lines) "$jk" --version >&2
     : > "$dir/.seeded"
 fi
 env_lines

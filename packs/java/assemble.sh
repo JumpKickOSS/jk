@@ -21,7 +21,11 @@
 #                       required, so an agent's build never lands in the owner's ~/.jk by default;
 #                       JK_PACK_OWNER_HOME=1 builds with the default home on purpose
 set -eu
-here=$(cd "$(dirname "$0")" && pwd)
+# On Windows (Git for Windows' sh) the C:/... form: java.exe reads -cp "$here/lib/*" as given.
+case "$(uname -s)" in
+MINGW*|MSYS*|CYGWIN*) here=$(cd "$(dirname "$0")" && pwd -W) ;;
+*) here=$(cd "$(dirname "$0")" && pwd) ;;
+esac
 # run: a jk or java command under the private build home, when there is one.
 if [ -n "${JK_PACK_BUILD_HOME:-}" ]; then
     buildenv=$("$here/build-home.sh" "$JK_PACK_BUILD_HOME")
