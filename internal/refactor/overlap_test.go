@@ -77,15 +77,18 @@ func (overlapJournal) FindJob(ctx context.Context, id int64) (tools.Run, bool, e
 	return tools.Run{BuildNumber: id, Status: "succeeded"}, true, nil
 }
 
-// A rename starts building the members whose files spell the bare names before the graph has
-// answered (an index of a large tree takes seconds), then builds what the graph's scope adds.
+// A rename starts building the members whose test sources spell the bare names before the graph
+// has answered (an index of a large tree takes seconds; a plain build leaves tests uncompiled),
+// then builds what the graph's scope adds. A member whose main sources alone spell them (e) is
+// not built first.
 func TestRenameBuildsWhileIndexing(t *testing.T) {
 	root := t.TempDir()
 	files := map[string]string{
-		"a/A.java": "class A { String h = Hashing.sha256Hex(p); }",
-		"b/B.java": "class B {}",
-		"c/C.java": "class C { void sha256HexOf() {} }",
-		"d/D.java": "class D {}",
+		"a/src/test/A.java": "class A { String h = Hashing.sha256Hex(p); }",
+		"b/B.java":          "class B {}",
+		"c/CTest.java":      "class CTest { void sha256HexOf() {} }",
+		"d/D.java":          "class D {}",
+		"e/E.java":          "class E { String h = Hashing.sha256Hex(p); }",
 	}
 	var paths []string
 	for p, body := range files {
@@ -99,7 +102,7 @@ func TestRenameBuildsWhileIndexing(t *testing.T) {
 	}
 	slices.Sort(paths)
 	g := &overlapGraphs{root: root, paths: paths, release: make(chan struct{}),
-		members: []graphsvc.Member{{Dir: "a"}, {Dir: "b"}, {Dir: "c"}, {Dir: "d"}}}
+		members: []graphsvc.Member{{Dir: "a"}, {Dir: "b"}, {Dir: "c"}, {Dir: "d"}, {Dir: "e"}}}
 	jobs := &overlapJobs{g: g}
 	e := New(Config{Graphs: g, Jobs: jobs, Journal: overlapJournal{}})
 	_, _, err := e.exactView(context.Background(), tools.RefactorRequest{Op: "rename", Dir: root, Address: "Hashing.sha256Hex(Path)", To: "sha256HexOf"}, "sha256HexOf")
@@ -115,5 +118,46 @@ func TestRenameBuildsWhileIndexing(t *testing.T) {
 	// The graph gave no scope (no declaration): every member is built after.
 	if len(jobs.specs) != 2 || jobs.specs[1].Members != nil {
 		t.Fatalf("builds %+v, want a second one of every member", jobs.specs)
+	}
+}
+
+// A member's facts serve a rename's plan when nothing of it is stale and the sources no build
+// compiled yet spell none of the names; a changed, pending, failed or unbuilt member, or one whose
+// uncompiled tests spell a name, is built first.
+func TestFreshForNames(t *testing.T) {
+	root := t.TempDir()
+	for p, body := range map[string]string{
+		"m/src/test/UsesIt.java": "class UsesIt { void t() { Hashing.sha256Hex(p); } }",
+		"m/src/test/Other.java":  "class Other {}",
+	} {
+		if err := os.MkdirAll(filepath.Join(root, filepath.Dir(p)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, p), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	names := []string{"sha256Hex", "sha256HexOf"}
+	for _, c := range []struct {
+		name string
+		v    graphsvc.View
+		want bool
+	}{
+		{"fresh", graphsvc.View{}, true},
+		{"uncompiled tests spell nothing", graphsvc.View{Uncompiled: map[string][]string{"m": {"m/src/test/Other.java"}}}, true},
+		{"an uncompiled test spells a name", graphsvc.View{Uncompiled: map[string][]string{"m": {"m/src/test/Other.java", "m/src/test/UsesIt.java"}}}, false},
+		{"changed", graphsvc.View{Changed: map[string][]string{"m": {"m/A.java"}}}, false},
+		{"pending", graphsvc.View{Pending: []string{"m"}}, false},
+		{"failed", graphsvc.View{Failed: map[string]string{"m": "no"}}, false},
+		{"unbuilt", graphsvc.View{Unbuilt: []string{"m"}}, false},
+		{"another member changed", graphsvc.View{Changed: map[string][]string{"x": {"x/A.java"}}}, true},
+	} {
+		c.v.Root = root
+		if got := freshForNames(c.v, "m", names); got != c.want {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+		}
+	}
+	if freshForNames(graphsvc.View{Root: root}, "m", nil) {
+		t.Errorf("fresh with no names to look for")
 	}
 }

@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/graph"
+	"jumpkick.build/jk/internal/graph/query"
 	"jumpkick.build/jk/internal/graphsvc"
 	"jumpkick.build/jk/internal/mcp/tools"
 )
@@ -233,11 +234,13 @@ type fileLister interface {
 }
 
 // exactViewOverlapped is exactView for a rename, with the graph's index (a first one takes
-// seconds on a large tree) off the build's path: the members whose files spell the bare old or
-// new name (a walk and a text scan, no graph) start building at once while the graph is brought
-// up to date beside it; then the scope the graph gives (scopeFor: the declarations' companions'
-// names, their own members) is built too where it adds members, and the view is the graph once
-// those builds' facts landed.
+// seconds on a large tree) off the build's path: the members whose test sources spell the bare
+// old or new name (a walk and a text scan, no graph; a plain build leaves tests uncompiled)
+// start building at once while the graph is brought up to date beside it; then the scope the
+// graph gives (scopeFor: the declarations' companions' names, their own members) is built too
+// where its facts are not fresh for those names (freshForNames: on a just-built tree, a member
+// whose main sources alone spell them needs no build), and the view is the graph once those
+// builds' facts landed.
 func (e *Engine) exactViewOverlapped(ctx context.Context, r tools.RefactorRequest, to string, f fileLister) (graphsvc.View, buildScope, error) {
 	root, ms, paths, err := f.Files(ctx, r.Dir)
 	if err != nil {
@@ -246,7 +249,7 @@ func (e *Engine) exactViewOverlapped(ctx context.Context, r tools.RefactorReques
 	names := bareNames(r.Address, to)
 	var pre []string
 	if len(names) > 0 {
-		pre = members(ms, spelling(root, paths, names))
+		pre = members(ms, slices.DeleteFunc(spelling(root, paths, names), func(p string) bool { return !query.TestPath(p) }))
 	}
 	type indexed struct {
 		v   graphsvc.View
@@ -275,15 +278,47 @@ func (e *Engine) exactViewOverlapped(ctx context.Context, r tools.RefactorReques
 		return graphsvc.View{}, sc, refuse("Nothing was edited: the workspace does not build now, so its facts are not exact; fix this first:\n%s", e.failText(ctx, preRun))
 	}
 	rest := sc.members
-	if len(pre) > 0 && len(pre) < len(ms) && sc.members != nil {
-		rest = slices.DeleteFunc(slices.Clone(sc.members), func(m string) bool { return slices.Contains(pre, m) })
-		if len(rest) == 0 {
-			v, err := e.cfg.Graphs.Settled(ctx, r.Dir)
+	if len(pre) < len(ms) && sc.members != nil {
+		v, err := e.cfg.Graphs.Settled(ctx, r.Dir)
+		if err != nil {
 			return v, sc, err
+		}
+		rest = slices.DeleteFunc(slices.Clone(sc.members), func(m string) bool {
+			return slices.Contains(pre, m) || freshForNames(v, m, sc.names)
+		})
+		e.log.Info("refactor: built first", "members", len(pre), "fresh for the names", len(sc.members)-len(rest)-countIn(pre, sc.members), "to build", len(rest))
+		if len(rest) == 0 {
+			return v, sc, nil
 		}
 	}
 	v, err := e.exactViewOf(ctx, r, rest)
 	return v, sc, err
+}
+
+// countIn is how many of xs are in set.
+func countIn(xs, set []string) int {
+	n := 0
+	for _, x := range xs {
+		if slices.Contains(set, x) {
+			n++
+		}
+	}
+	return n
+}
+
+// freshForNames reports whether member d's exact facts serve a plan about names: nothing of it
+// changed since its build, no pass of it is pending or failed, it was built, and every file of
+// it no build compiled yet (tests a plain build skips) spells none of the names, so it cannot
+// use what they name. Stricter facts (View.FreshFor) are for a refactoring with no build at all;
+// here the check build after the edits compiles every member of the scope.
+func freshForNames(v graphsvc.View, d string, names []string) bool {
+	if len(v.Changed[d]) > 0 || slices.Contains(v.Pending, d) || slices.Contains(v.Unbuilt, d) {
+		return false
+	}
+	if _, failed := v.Failed[d]; failed || len(names) == 0 {
+		return false
+	}
+	return len(spelling(v.Root, v.Uncompiled[d], names)) == 0
 }
 
 // bareNames is the names a rename's text scan looks for before the graph can say more: the
