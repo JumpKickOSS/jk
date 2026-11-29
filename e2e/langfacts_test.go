@@ -159,11 +159,21 @@ func TestJavaGraphGroovyExact(t *testing.T) {
 func TestJavaFormatOfflineSaysWhy(t *testing.T) {
 	e := langEnv(t)
 	dir := fixture(t, "langmixed")
+	// The project's own packages must be there and only the formatters' missing: a machine whose
+	// stores lack them (a remote host's seed) fetches them first when the network is allowed.
+	if os.Getenv("JK_E2E_NETWORK") == "1" {
+		if r := e.jk(dir, "build"); r.code != 0 {
+			t.Fatalf("online build first: %s", r)
+		}
+	}
 	r := e.jk(dir, "--offline", "format", "--check")
 	out := r.stdout + r.stderr
 	t.Logf("jk --offline format --check (exit %d):\n%s", r.code, tail(out, 20))
 	if r.code == 0 {
 		t.Skip("the formatters' jars are all in this machine's stores: nothing to say")
+	}
+	if strings.Contains(out, "The project depends on") {
+		t.Skip("this machine's stores lack the fixture's own packages (set JK_E2E_NETWORK=1 to fetch them first)")
 	}
 	if !strings.Contains(out, "formatters' jars are not in the store and this run is offline") || strings.Contains(out, "ArtifactNotFoundException") {
 		t.Errorf("an offline format without its tools does not say why in words")
