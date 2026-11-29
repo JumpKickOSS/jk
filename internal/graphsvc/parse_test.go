@@ -1,12 +1,24 @@
 package graphsvc
 
 import (
+	"context"
 	"fmt"
+	"maps"
 	"os"
 	"testing"
 
 	"jumpkick.build/jk/internal/cas"
+	"jumpkick.build/jk/protocol"
 )
+
+// compiledOnlySource is fakeSource with a pack whose members compile sources no extractor reads.
+type compiledOnlySource struct{ *fakeSource }
+
+func (c compiledOnlySource) Workspace(ctx context.Context, dir string) (Workspace, error) {
+	w, err := c.fakeSource.Workspace(ctx, dir)
+	w.Unextracted = map[string]protocol.UnextractedSources{"jvm": {Suffixes: []string{".kt", ".scala"}}}
+	return w, err
+}
 
 // The test binary is its own parse helper when JKD_GRAPHSVC_PARSE_HELPER is set.
 func TestMain(m *testing.M) {
@@ -51,6 +63,26 @@ func TestParseHelper(t *testing.T) {
 			}
 		})
 	}
+	// A workspace whose packs compile sources no syntactic tier reads: the helper registers the
+	// same compiled-only extractor, so it parses (was refused: "another set of extractors").
+	t.Run("compiled-only sources", func(t *testing.T) {
+		root := t.TempDir()
+		withKt := maps.Clone(files)
+		for i := range 300 {
+			withKt[fmt.Sprintf("k/K%d.kt", i)] = fmt.Sprintf("package k\nfun f%d() = %d\n", i, i)
+		}
+		writeTree(t, root, withKt)
+		want := mustGraph(t, newService(t, t.TempDir(), compiledOnlySource{&fakeSource{root: root}}, nil), root).Graph
+		s := New(Config{StateDir: t.TempDir(), ParseCommand: []string{os.Args[0]}}, compiledOnlySource{&fakeSource{root: root}})
+		t.Cleanup(func() { s.Close() })
+		v := mustGraph(t, s, root)
+		if st := mustStatus(t, s, root); st.Extracted != 0 || st.Files != len(withKt) {
+			t.Errorf("with the helper: %d parsed here, %d files (want 0, %d)", st.Extracted, st.Files, len(withKt))
+		}
+		if !sameContents(v.Graph, want) {
+			t.Fatal("the graph linked from the helper's fragments differs")
+		}
+	})
 	t.Run("failing helper", func(t *testing.T) {
 		root := t.TempDir()
 		writeTree(t, root, files)

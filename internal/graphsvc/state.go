@@ -199,6 +199,7 @@ type wsState struct {
 	regKey  string
 	reg     *graph.Registry
 	regOpts syntactic.Options // what reg was registered with (a parse helper registers the same)
+	regOnly []string          // the compiled-only suffixes reg was registered with (likewise)
 	files   map[string]*fileRec
 	members map[string]*memberRec
 	linker  *graph.Linker
@@ -400,7 +401,8 @@ func (st *wsState) syncRegistry(w Workspace, all map[string]entry) error {
 	if err := envconfig.Register(r); err != nil {
 		return err
 	}
-	if err := registerCompiledOnly(r, w); err != nil {
+	sfx := compiledOnlySuffixes(w)
+	if err := registerCompiledOnly(r, sfx); err != nil {
 		return err
 	}
 	if st.svc.register != nil {
@@ -409,7 +411,7 @@ func (st *wsState) syncRegistry(w Workspace, all map[string]entry) error {
 		}
 	}
 	if fp := r.Fingerprint(); fp != st.regKey || st.reg == nil {
-		st.reg, st.regKey, st.regOpts = r, fp, o
+		st.reg, st.regKey, st.regOpts, st.regOnly = r, fp, o, sfx
 	}
 	return nil
 }

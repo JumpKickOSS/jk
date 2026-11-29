@@ -20,8 +20,8 @@ func (compiledOnly) Extract(p string, src []byte) (*graph.Fragment, error) {
 		Files: []graph.File{{Path: p, Digest: graph.Digest(src), Kind: "code"}}}, nil
 }
 
-// registerCompiledOnly registers compiledOnly for every suffix a pack names unextracted.
-func registerCompiledOnly(r *graph.Registry, w Workspace) error {
+// compiledOnlySuffixes is every suffix a pack of w names unextracted, sorted.
+func compiledOnlySuffixes(w Workspace) []string {
 	var sfx []string
 	for _, u := range w.Unextracted {
 		for _, s := range u.Suffixes {
@@ -30,10 +30,16 @@ func registerCompiledOnly(r *graph.Registry, w Workspace) error {
 			}
 		}
 	}
+	slices.Sort(sfx)
+	return sfx
+}
+
+// registerCompiledOnly registers compiledOnly for every suffix in sfx (compiledOnlySuffixes): the
+// refresh and its parse helper register the same.
+func registerCompiledOnly(r *graph.Registry, sfx []string) error {
 	if len(sfx) == 0 {
 		return nil
 	}
-	slices.Sort(sfx)
 	rules := make([]graph.Rule, 0, len(sfx))
 	for _, s := range sfx {
 		rules = append(rules, graph.Rule{Glob: "*" + s})

@@ -32,6 +32,8 @@ type parseRequest struct {
 	// Registry is the fingerprint of the extractors the asker registered: a helper whose own
 	// differs (another build of jkd) parses nothing.
 	Registry string `json:"registry"`
+	// CompiledOnly are the suffixes of the sources only a compile reads (compiledonly.go).
+	CompiledOnly []string `json:"compiledOnly,omitempty"`
 	// Store is the content-addressed store holding the blobs (Owned its markers), else Blobs a
 	// directory of them; Keys the key index.
 	Store string      `json:"store,omitempty"`
@@ -63,6 +65,9 @@ func ServeParse(in io.Reader, out io.Writer) error {
 		return err
 	}
 	if err := envconfig.Register(r); err != nil {
+		return err
+	}
+	if err := registerCompiledOnly(r, req.CompiledOnly); err != nil {
 		return err
 	}
 	if r.Fingerprint() != req.Registry {
@@ -158,7 +163,7 @@ func (st *wsState) startParser(ctx context.Context, jobs []job) *parser {
 	if len(cmdline) == 0 || len(jobs) < bulkRead || st.svc.register != nil {
 		return nil
 	}
-	req := parseRequest{Root: st.root, Syntax: st.regOpts, Registry: st.regKey, Keys: st.svc.keys.dir, Files: make([]parseFile, len(jobs))}
+	req := parseRequest{Root: st.root, Syntax: st.regOpts, Registry: st.regKey, CompiledOnly: st.regOnly, Keys: st.svc.keys.dir, Files: make([]parseFile, len(jobs))}
 	switch b := st.svc.blobs.(type) {
 	case casBlobs:
 		req.Store, req.Owned = b.s.Root(), b.owned
