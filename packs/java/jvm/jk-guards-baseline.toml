@@ -279,9 +279,6 @@ population = { files = 2306 }
 [central-through-the-group]
 population = { files = 2763 }
 
-[charter-parity]
-population = { examined = 33 }
-
 [cheapest-rejection-first]
 population = { examined = 1930 }
 
@@ -343,9 +340,6 @@ reason = "spawners that build a child's environment on purpose on 2026-10-28; ne
 "shared/dynamic-surface" = { classes = 11, sites = 637 }
 "shared/toolchain-jdk" = { classes = 216, sites = 11470 }
 "shared/wire" = { classes = 262, sites = 13450 }
-
-[ci-cadence]
-population = { examined = 4 }
 
 [cli-engine-package-cycle]
 [cli-engine-package-cycle.populations]
@@ -534,18 +528,6 @@ unit   = "shared/wire"
 value  = 92.0785999385938
 reason = "seeded at the first jk test --coverage measurement; the ratchet only moves up from here"
 
-[curated-integration]
-population = { examined = 22 }
-
-[doc-links-resolve]
-population = { examined = 691 }
-
-[docs-say-what-is]
-population = { files = 142 }
-
-[engine-config-docs]
-population = { examined = 15 }
-
 [engine-log-owner]
 [engine-log-owner.populations]
 "server/engine" = { classes = 1121, sites = 73055 }
@@ -639,26 +621,8 @@ population = { files = 6516 }
 [git-writes-are-pinned]
 population = { files = 2240 }
 
-[guard-kinds-doc]
-population = { examined = 18 }
-scope-reason = "the kinds table is now judged by a guard test, whose population unit is rows examined"
-
-[guard-letters-registry]
-population = { examined = 108 }
-
-[guard-registry-doc]
-population = { rows = 69 }
-
-[guard-schemas-doc]
-population = { examined = 84 }
-scope-reason = "the keys table is now judged by a guard test, whose population unit is rows examined"
-
 [hand-built-java-binary]
 population = { examined = 1929 }
-
-[ide-client-wiring]
-[ide-client-wiring.populations]
-"clients/cli" = { examined = 135 }
 
 [install-tests-redirect-m2]
 population = { files = 1888 }
@@ -713,10 +677,8 @@ population = { examined = 299 }
 population = { files = 2959 }
 
 [lock-list-complete]
-population = { examined = 20 }
-
-[lock-version-is-one]
-population = { files = 18 }
+population = { examined = 11 }
+scope-reason = "the cut of 2026-11-29 left its e2e/, bench/ and docs/ subjects in jk-java; the scan covers what came over"
 
 [manifest-names]
 population = { constants = 7, files = 2266, literals = 44308 }
@@ -745,7 +707,7 @@ population = { files = 2203 }
 population = { files = 4230 }
 
 [no-fqcn]
-population = { units = 6520 }
+population = { units = 6169 }
 [[no-fqcn.entries]]
 unit   = "clients/cli-terminal/src/main/java/cc/jumpkick/terminal/package-info.java"
 value  = 1
@@ -766,14 +728,6 @@ reason = "carried over from fqcn-baseline.txt on 2026-09-06; the per-file reason
 unit   = "clients/cli/src/test/java/cc/jumpkick/cli/tui/TableAppendTest.java"
 value  = 2
 reason = "carried over from fqcn-baseline.txt on 2026-09-06; the per-file reasons (collisions, unreachable-by-the-formatter, outside-the-recipe) stay readable in its ## sections until the Gradle twin retires"
-[[no-fqcn.entries]]
-unit   = "e2e/cli/src/test/java/cc/jumpkick/command/system/SelfNukeCommandTest.java"
-value  = 2
-reason = "carried over from fqcn-baseline.txt on 2026-09-06; the per-file reasons (collisions, unreachable-by-the-formatter, outside-the-recipe) stay readable in its ## sections until the Gradle twin retires"
-[[no-fqcn.entries]]
-unit   = "e2e/engine/src/test/java/cc/jumpkick/runtime/RobolectricUnitTest.java"
-value  = 1
-reason = "RobolectricUnitTest moved to e2e/engine with its test; the same collision as before"
 [[no-fqcn.entries]]
 unit   = "plugins/image-builder/src/main/java/cc/jumpkick/plugin/image/BaseJre.java"
 value  = 2
@@ -994,9 +948,6 @@ population = { files = 2306 }
 
 [no-ticket-ids]
 population = { files = 5062 }
-
-[node-pin-parity]
-population = { examined = 5 }
 
 [null-marked-packages]
 [null-marked-packages.populations]
@@ -1326,9 +1277,6 @@ population = { examined = 15 }
 [process-output-owner]
 population = { examined = 5694 }
 
-[product-name-in-docs]
-population = { files = 90 }
-
 [properties-render-owner]
 [properties-render-owner.populations]
 "clients/cli" = { classes = 676, sites = 41838 }
@@ -1357,15 +1305,6 @@ population = { files = 90 }
 "shared/plugin-sdk" = { classes = 74, sites = 2797 }
 "shared/toolchain-jdk" = { classes = 168, sites = 8506 }
 "shared/wire" = { classes = 246, sites = 12211 }
-
-[public-copy-names-no-host]
-population = { examined = 60 }
-
-[published-installer-ps1]
-population = { left = 1095, right = 1095 }
-
-[published-installer-sh]
-population = { left = 721, right = 721 }
 
 [published-poms]
 population = { poms = 38 }
@@ -1775,40 +1714,20 @@ population = { files = 10 }
 [scoped-value-carried]
 population = { files = 2215 }
 
-[script-walks-never-follow-links]
-population = { files = 1 }
-
 [sdk-version-is-the-release]
 population = { examined = 2 }
-
-[security-docs]
-population = { examined = 3 }
-
-[shellcheck]
-population = { examined = 45 }
-
-[ship-layout-installer-jk]
-population = { left = 2, right = 3 }
 
 [single-home-root]
 population = { files = 4559 }
 
 [single-truth-set]
-population = { examined = 1930 }
+population = { examined = 3221 }
 [[single-truth-set.entries]]
 unit   = "clients/cli/src/main/java/cc/jumpkick/command/toolchain/ActivateCommand.java"
 value  = 1
 reason = "readers of foreign formats (POM, giter8, JDK catalog, plugin manifests) compare against the format's own truth words; ratchet down, never exempt"
 [[single-truth-set.entries]]
 unit   = "clients/cli/src/main/java/cc/jumpkick/command/toolchain/JdkInstallWizard.java"
-value  = 1
-reason = "readers of foreign formats (POM, giter8, JDK catalog, plugin manifests) compare against the format's own truth words; ratchet down, never exempt"
-[[single-truth-set.entries]]
-unit   = "plugins/android/src/main/java/cc/jumpkick/android/DeployCommand.java"
-value  = 1
-reason = "readers of foreign formats (POM, giter8, JDK catalog, plugin manifests) compare against the format's own truth words; ratchet down, never exempt"
-[[single-truth-set.entries]]
-unit   = "plugins/quarkus/src/main/java/cc/jumpkick/quarkus/LockedClosure.java"
 value  = 1
 reason = "readers of foreign formats (POM, giter8, JDK catalog, plugin manifests) compare against the format's own truth words; ratchet down, never exempt"
 [[single-truth-set.entries]]
@@ -1835,15 +1754,11 @@ reason = "readers of foreign formats (POM, giter8, JDK catalog, plugin manifests
 [spa-no-class-key]
 population = { files = 29 }
 
-[speed-claims-are-generated]
-population = { examined = 206 }
-
 [spike-cache-temp-dir]
 [spike-cache-temp-dir.populations]
-"server/engine" = { examined = 29 }
-
-[stage-docs]
-population = { examined = 10 }
+"server/engine" = { examined = 20 }
+[spike-cache-temp-dir.scope-reasons]
+"server/engine" = "the cut of 2026-11-29 left its e2e/, bench/ and docs/ subjects in jk-java; the scan covers what came over"
 
 [steps-declare-forecast]
 [steps-declare-forecast.populations]
@@ -1878,9 +1793,6 @@ population = { files = 1920 }
 [test-suites-resolve-owner]
 [test-suites-resolve-owner.populations]
 "server/engine" = { classes = 1828, sites = 129692 }
-
-[test-tier-docs]
-population = { examined = 5 }
 
 [tests-skip-symlinks-on-windows]
 population = { files = 1920 }
@@ -1919,17 +1831,6 @@ population = { constants = 126, files = 2266, literals = 44164 }
 
 [worker-offline-from-spec]
 population = { files = 204 }
-
-[workflow-pins-permissions]
-population = { examined = 3 }
-scope-reason = "the wall-measure workflow is gone: the scoreboard's night tier measures on the reference host"
-
-[workflow-suites-under-checkout-jk]
-population = { examined = 5 }
-
-[workflow-tee-pipefail]
-population = { examined = 3 }
-scope-reason = "the wall-measure workflow is gone: the scoreboard's night tier measures on the reference host"
 
 [xml-parser-hardening]
 population = { files = 1 }

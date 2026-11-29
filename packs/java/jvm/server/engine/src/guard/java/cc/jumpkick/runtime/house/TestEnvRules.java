@@ -79,15 +79,8 @@ final class TestEnvRules {
     private static final Map<String, Set<String>> COMPUTED = Map.of(
             "clients/cli/src/test/java/cc/jumpkick/cli/api/ClientEnvForwardTest.java | e.getKey()",
             Set.copyOf(BuildEnv.MACHINE),
-            "e2e/cli/src/test/java/cc/jumpkick/command/project/TemplateCatalogE2eTest.java | var",
-            Set.of("ANDROID_HOME", "ANDROID_SDK_ROOT"),
-            "clients/intellij/src/test/java/cc/jumpkick/idea/InstalledJk.java | name",
-            Set.of("JK_HOME", "JK_STORE_DIR"),
             "server/engine/src/test/java/cc/jumpkick/runtime/TrainAotCacheE2eTest.java | env",
             Set.of("GRAALVM_HOME", "JAVA_HOME", "USERPROFILE", "HOME"),
-            // Runs as the forked generator, which the build hands the variable; the test JVM never reads it.
-            "e2e/engine/src/test/java/cc/jumpkick/runtime/GenerateSecretStubTool.java | args[1]",
-            Set.of(),
             // The store lookup masks JK_HOME and JK_STORE_DIR, the only names a store root asks for.
             "server/resolver/src/test/java/cc/jumpkick/resolver/QuarkusLockPerfTest.java | k",
             Set.of(),

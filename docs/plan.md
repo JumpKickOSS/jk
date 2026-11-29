@@ -1596,10 +1596,12 @@ the merge itself changed, each with a test:
 0.60.0 pinned by SHA-256 (`packs/java/build-home.sh`; no installed jk, no other checkout). From a
 clean clone with the old trees and the owner's homes hidden: the pack assembles, `checks.sh`, the
 e2e and pack suites with the network, `TestSelfHostJavaTree` (cold 35.1 s, jkd at most 70 MiB, tree
-2,056 MiB) and the pack host's own 81 tests pass (Appendix A there). Not passing: jk's house-rule
-guards of `clients/cli` and `server/engine`, which scan parts of the old repository that were not
-carried (the VS Code and IntelliJ clients, `e2e/cli`, `e2e/engine`) and count against its baselines;
-they need arms that stand down and a re-baseline the owner decides. The engine tests that fork the
+2,056 MiB) and the pack host's own 81 tests pass (Appendix A there). The house rules that scanned parts of the old
+repository that were not carried (the VS Code and IntelliJ clients, `e2e/cli`, `e2e/engine`, the
+docs, workflows and scripts) are removed or trimmed and re-baselined, and `jk test -m
+server/pack-host -X` passes with its guards; `jk guard` over the tree is still red on 113 sites in
+code that came over (mostly `server/pack-host`), which no baseline held before the cut either
+(cutover §7). The engine tests that fork the
 graph plugin lost it (`plugins/graph` stayed behind). Found on the clean machine and open: jkd does
 not read a client's `JAVA_HOME` for the pack host's JDK (the daemon runs with a minimal
 environment, `internal/transport/spawn.go`, and its toolchain service reads its own), so a JDK
