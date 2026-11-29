@@ -1424,10 +1424,13 @@ spawning (`transport.DialOptions.Start`; a silent unit gets 2 s, then a spawn, s
 election), `jk daemon stop` settles the unit after the drain, `restart` goes through the manager,
 `status` shows the unit's state. Tests: unit tests, `e2e/service_test.go` under the
 `JK_SERVICE_DRY_RUN` hook, and one real `systemctl --user` run here (kill -9 restarted in 2 s,
-stop stayed stopped, restart handed a spawned daemon to the unit, uninstall left nothing). Not
-done: launchd and Task Scheduler never run (whether `RestartOnFailure` restarts a process that
-exits non-zero, rather than only a failed launch, is unverified); no `Type=notify` readiness, so a
-start is "up" when the socket answers.
+stop stayed stopped, restart handed a spawned daemon to the unit, uninstall left nothing). Run for
+real on macOS and Windows 11 (branch `ports2`): launchd installs, restarts a `kill -9`ed jkd in
+2 s, stays stopped after `jk daemon stop`, uninstalls clean; Task Scheduler installs (the task's
+user now from the process token: an ssh session's `USERDOMAIN` is `WORKGROUP`), runs and
+uninstalls, but **does not restart a killed jkd** (`RestartOnFailure` covers only a failed start).
+Not done: a restart on Windows; no `Type=notify` readiness, so a start is "up" when the socket
+answers.
 
 **Release engineering** (branch `release`, worker D3, 2026-11-28; `docs/design/release.md`).
 Done, each run here:
@@ -1501,13 +1504,21 @@ reads `file:///C:/…` and escaped package URLs (it kept no resolve answer there
 working set; BSP's inverseSources matches through links; the graph's platform passes list with an
 architecture their GOOS has (plan9 and solaris have no arm64, so on Apple Silicon the files only
 they build stayed syntactic); install.sh finds an OpenSSL that checks ed25519 (macOS's LibreSSL
-cannot). Found open on Windows and fixed by reading at wave D's integration, **not run on Windows
-since**: the pack host's `user.home` (it took the account's there; now `USERPROFILE`), install.ps1's
-openssl (now probed on PATH and beside Git for Windows), gopack's `TestExtractUsesGraphCacheProg`
-(the pass now looks for its GOCACHEPROG helper first) and the cgo spike (left out of the
-repository graph test without a C compiler). Still open: `TestJavaOfflineEveryVerb` needs packages the remote seed lacks; jkd's
-self-RSS on macOS is still the runtime's figure. Not run: Windows on arm64, macOS on amd64, the
-Java-only jk beside it on those hosts, the self-host tree there.
+cannot). Found open on Windows and fixed by reading at wave D's integration, **confirmed by a run after
+the cut** (branch `ports2`): install.ps1's openssl (Git's, off PATH, found; a signature that does
+not verify no longer ends the install on PowerShell 5.1), gopack's `TestExtractUsesGraphCacheProg`
+and `TestCacheProgStarts`, the cgo spike left out (`TestCodeGraphOnRepository`, which since the cut
+misses its 20 s budget on every platform), and the pack host's `user.home`, which was not enough:
+`jk new`'s group guess walked up from a project under the profile into the account's `.gitconfig`;
+the host now keeps the account's home (`jk.account.home`) and the walk passes it by. Also fixed
+there: the Java pack builds on Windows (`build-home.sh` takes the release's zip under Git for
+Windows' sh), the third-party notices read a `licenses/` directory once on a case-insensitive file
+system and find Homebrew's Go licence, a failed exec quotes its captured output, the Java tree's
+`ShortTempDirs` stays out of the account's home, and tests that assumed Unix paths. Still open: `TestJavaOfflineEveryVerb` needs packages the remote seed lacks; jkd's
+self-RSS on macOS is still the runtime's figure. The self-host tree builds on both
+(`e2e/BENCH.md`, "Branch `ports2`"; Windows 2.9× Linux's cold build). Linux arm64: built, and
+tested under qemu-user emulation only. Not run: Windows on arm64, macOS on amd64, Linux arm64
+natively, the Java-only jk beside it on those hosts.
 
 **A repository with no `jk.toml`; tools, trust and forge logins (branch `zero`, worker D5,
 2026-11-28).** Done, each through the real binaries: a directory with a `go.mod` and no `jk.toml`
@@ -1580,10 +1591,10 @@ the merge itself changed, each with a test:
   `JK_GPG_PASSPHRASE` reaches only the publish action (the job's environment), not jkd, hosts or
   workers, and the remote-cache token stays with jkd; `JKD_PPROF` needs the HTTP token. Still open
   and listed there: MCP path confinement, `POST /api/jobs` taking any verb, `Bash(jk *)`.
-- *Windows* (`ports`' three failures, fixed by reading, not run there): install.ps1's openssl probe,
+- *Windows* (`ports`' three failures, fixed by reading, run on Windows on branch `ports2`): install.ps1's openssl probe,
   the GOCACHEPROG helper checked before the exact pass, the cgo spike out of the repository graph
   test without a C compiler; and the pack host's `user.home` (`USERPROFILE`), which the plugin forks
-  and the KSP JVM now take. Test JVMs get no `user.home` of jk's (the account's, as under the old jk).
+  and the KSP JVM now take, with the account's home kept aside for `jk new`'s group guess. Test JVMs get no `user.home` of jk's (the account's, as under the old jk).
 - *A half-copied pack* (the cause of the six Java e2e failures D4 saw on `main`: its worktree had no
   `plugins/`): `javatest.Assembled` fails a test on a pack with `lib/` but no `plugins/` or `bin/`;
   `assemble.sh` stamps `lib/SOURCE` with the pack host's commit, which the Java tests log.

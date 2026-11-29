@@ -210,14 +210,19 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
 - **Honest coverage: done.** A text file no extractor reads counts unread in every answer, and a
   compiled-only source until its facts are for its content (`TestZeroConfigGoModuleNoHarnessWords`,
   `TestUnextractedSourceTakesReportedFacts`). `go.mod` itself counts as unread.
-- **macOS and Windows: partly.** The checks and the e2e suite passed on both hosts on branch
-  `ports`, except three Windows failures and the pack host's home leak, all fixed by reading at the
-  integration and **not run on Windows since**. The self-host build has run on neither.
+- **macOS and Windows: done, with losses.** On the repository as cut (branch `ports2`), on an M4
+  Mac and a Windows 11 mini PC: `checks.sh`, the e2e suite, the Java pack assembled on each host
+  from `packs/java/jvm` by the pinned 0.60.0 (Windows through Git for Windows' sh and the release's
+  zip, now pinned), the pack's suites and the self-host build all pass (`e2e/BENCH.md`, "Branch
+  `ports2`"). The four Windows fixes made by reading are confirmed by a run; the pack host's home
+  one was incomplete (the group guess still walked into the profile) and is fixed. Losses: the
+  self-host build on Windows is 2.9× Linux's cold and 3–5× its no-ops; no peak RSS off Linux.
+  Linux arm64 builds and passes under emulation only.
 - **Release engineering: partly.** Done and run here: LICENSE, NOTICE, SECURITY.md (three gaps
   closed at the integration: downgrade protection, the signing passphrase, pprof), generated
   third-party notices, reproducible `jk-dist` archives, signing with ed25519, install scripts
-  (install.ps1 under PowerShell 7 on Linux), the user-level service (systemd run; launchd and Task
-  Scheduler not), the perf gate with budgets from quiet runs. Not done: CI has never run on GitHub;
+  (install.ps1 under PowerShell 7 on Linux and 5.1 on Windows 11), the user-level service (systemd, launchd and Task
+  Scheduler run; Task Scheduler does not restart a crashed jkd), the perf gate with budgets from quiet runs. Not done: CI has never run on GitHub;
   Sigstore and SLSA never produced; Homebrew and Scoop manifests generated, not published; `jk self
   update` only against a local site; no notarization or Authenticode; the release key and site.
 - **Agent surface: done, unverified in real hosts.** Off-list tools through `skill` (read-only) and

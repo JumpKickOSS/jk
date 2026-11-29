@@ -2822,3 +2822,57 @@ The cut tree (`docs/design/cutover.md`) cloned fresh, with the old trees and the
   18 s (210 passed, 39 skipped), load 17–20.
 - `jk test -m server/pack-host -X --redo` with 0.60.0: 81 tests pass; the run fails on house-rule
   guards of `jk-cli` and `jk-engine` that scan parts of the old repository.
+
+## Branch `ports2`: macOS and Windows after the cut, Linux arm64 (2026-11-29, worker P1)
+
+`scripts/remote-check.sh` on the repository as cut, with three new stages: `checks`
+(`scripts/ci/checks.sh`; Git for Windows' bash there), `assemble` (the Java pack built on the host
+from `packs/java/jvm` by the pinned Java jk 0.60.0 in a build home inside the scratch, everything
+downloaded) and `selfhost` (`TestSelfHostJavaTree`, online into private stores). One run each on
+machines in use by their owner: single runs, not evidence of a difference. Hosts: **a Mac mini**,
+Apple M4 (10 cores), 16 GiB, macOS 27.2, Go 1.27.4 for the first run (1.27.3 sent for the last
+`checks`); **a mini PC**, Intel i7-12700H (14 cores, 20 threads), 32 GiB, Windows 11 Pro (native),
+Go 1.27.3 (sent), Microsoft JDK 25.0.4. Load: the Mac's 1-minute load average; Windows' CPU %
+sampled at each stage's end.
+
+| stage (wall) | macOS arm64 | Windows 11 |
+|---|---|---|
+| `checks.sh` (race tests where a C compiler is; Windows has none) | 283–298 s (load 15–24), green on the last run | 227–248 s (CPU 1–5 %), green on the last run |
+| `go test ./e2e` without the pack | 107–109 s, ok (load 20–27) | 121–125 s, ok |
+| `assemble.sh`, cold (release, JDK, packages downloaded) | 49 s (load 12–16) | 92–100 s; 21 s with the build home warm |
+| `go test ./packs/java/...` | 63 s, ok | 103 s, ok |
+| Java e2e tests (`-run Java`, online) | 149–163 s, ok on the last run | 245–265 s, ok on the last run |
+
+`TestSelfHostJavaTree` (43 members), against the last Linux figures above (cutover):
+
+| | Linux (cutover) | macOS arm64, run 1 / run 2 | Windows 11 |
+|---|---|---|---|
+| cold build | 35.0 s | 39.3 s / 39.4 s | 102.6 s |
+| no-op | 0.35 s | 0.43 s / 0.42 s | 1.70 s |
+| no-op after the host idled out | 0.17 s | 0.19 s / 0.18 s | 0.93 s |
+| body edit in `shared/host` | 0.39 s | 0.55 s / 0.74 s | 1.64 s |
+| ABI edit (42 compiles) | 10.4 s | 10.4 s / 12.6 s | 30.0 s |
+
+What this shows, and what it does not:
+- The Mac is within a few tenths of the Linux host everywhere but the second ABI edit; the mini PC
+  (a budget machine) is 2.9× the Linux cold build and 3–5× its no-ops. Not looked into: whether
+  Defender's scanning of the fresh outputs or the plan cache's reads account for it.
+- Neither host reads the tree's peak RSS or the load in this test (`sampleTree` is Linux's
+  `/proc`): no memory figures here, a loss against Linux's report.
+- **Linux arm64** (no host of its own): `GOARCH=arm64` builds `jk`, `jkd`, `jk-gocacheprog`;
+  under qemu-user emulation (no binfmt, so no arm64 child can start) `go test -short` passes 63
+  packages and fails 8 only where a test starts an arm64 child (`exec format error`); `jk` and
+  `jkd` for arm64 built and tested a Go module through the daemon (with an x86 GOCACHEPROG
+  helper). Not a native run.
+- **User services, run for real** (a unit for a scratch home, in the owner's session, removed
+  after): launchd installs, `jk status` shows it active, `kill -9` brings jkd back in 2 s, `jk
+  daemon stop` stays stopped, uninstall leaves nothing (`plutil -lint` OK). Task Scheduler
+  installs (after this branch's fix), the task runs jkd, `jk status` reaches it, uninstall removes
+  it; **a forced kill is not restarted** (158 s, last result -1): `RestartOnFailure` covers a task
+  that fails to start, not a process that dies.
+- `TestCodeGraphOnRepository` (`-tags slow`) fails its 20 s budget for the first answer on every
+  platform since the cut: 24.5 s on Windows (idle), 28.3 s on Linux (load 64).
+- This branch on the Linux host, under the lock, one run (load 22 → 10): cold 37.3 s, no-op
+  0.33 s, after the idle-out 0.14 s, body edit 0.40 s, ABI edit 10.2 s, jkd 63–75 MiB; tree peak
+  2,470 MiB (javac 2,232) against the cutover's 2,024 MiB. The cold wall and the tree peak are
+  worse in this run; nothing here changes the compile's memory, but one run does not tell.
