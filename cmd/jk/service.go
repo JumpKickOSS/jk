@@ -76,10 +76,14 @@ func (c *client) serviceSpec() (service.Spec, error) {
 			environ = append(environ, kv)
 		}
 	}
-	env := c.envLookup()
-	user := env("USERNAME")
-	if d := env("USERDOMAIN"); d != "" && user != "" {
-		user = d + `\` + user
+	// The account from the process token where the manager needs one (Windows), else the
+	// environment's.
+	user := service.CurrentUser()
+	if env := c.envLookup(); user == "" && env("USERNAME") != "" {
+		user = env("USERNAME")
+		if d := env("USERDOMAIN"); d != "" {
+			user = d + `\` + user
+		}
 	}
 	return service.Spec{
 		Home: home,
