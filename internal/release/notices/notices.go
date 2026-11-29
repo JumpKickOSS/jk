@@ -88,8 +88,14 @@ func ReadTexts(dir string) ([]Text, error) {
 	if err := add(dir, ""); err != nil {
 		return nil, err
 	}
-	for _, sub := range []string{"LICENSES", "licenses"} {
-		if fi, err := os.Stat(filepath.Join(dir, sub)); err == nil && fi.IsDir() {
+	// The directories as listed, not stat'ed by name: on a case-insensitive file system (Windows,
+	// macOS) a stat of LICENSES finds licenses/, and its files were read twice under two names.
+	es, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	for _, e := range es {
+		if sub := e.Name(); e.IsDir() && (sub == "LICENSES" || sub == "licenses") {
 			if err := add(filepath.Join(dir, sub), sub+"/"); err != nil {
 				return nil, err
 			}
