@@ -1,0 +1,135 @@
+# The agent bench's tasks on the Go jk (e2e/agentbench/bench), beside the earlier harness's own
+# (its bench/agent-loop/tasks.toml, which this port reads and never writes). The fields are the earlier
+# harness's (its tasks.toml header), plus:
+#   fixture  a directory to materialise instead of a corpus repository: `fixtures/<name>` here, or
+#            `@old/<path>` under the earlier repository (its smoke fixture)
+#   corpus   true: `repo` is a corpus repository with no jk.toml (a Go module), copied as tracked
+#   lang     "go": the answer is graded as `Type.Method` / `pkg.Func`, and the question prompt is Go's
+#   tier     0 or 1: which list `bench` runs it in
+#   kind     "edit-ask": a change, then a question about the code as the change left it. Green needs the
+#            hidden tests green and the ANSWER.txt F1 at 0.9 or more
+# tasks/<name>/all/ here holds the hidden files, as tasks/<name>/ does in the earlier harness.
+
+# Tier 0, Java: the earlier smoke tasks (bench/agent-loop/smoke/tasks.toml) on its 166-line fixture.
+[tasks.smoke-callers]
+tier = 0
+kind = "question"
+repo = "smoke"
+fixture = "@old/bench/agent-loop/smoke/fixture"
+prompt = "Which methods call `Ledger.post(Entry)`? Count calls from Ledger's own methods too."
+answer = ["Billing.charge", "Refunds.refund", "Ledger.transfer"]
+
+[tasks.smoke-rename]
+tier = 0
+kind = "rename"
+repo = "smoke"
+fixture = "@old/bench/agent-loop/smoke/fixture"
+prompt = "Rename the method `Ledger.post(Entry)` to `record`, keeping its behaviour, and update every caller. `Journal.post` is a different method and stays as it is."
+test = ["jk", "-u", "-x", "-a", "build", "-S"]
+
+# Tier 0, Go: the same two tasks on a 305-line Go module (fixtures/goledger). `Journal.Post` is the
+# same-name decoy; `Refunder.Refund` calls both.
+[tasks.go0-callers]
+tier = 0
+kind = "question"
+lang = "go"
+repo = "goledger"
+fixture = "fixtures/goledger"
+prompt = "Which functions and methods call `ledger.Ledger.Post` (the method on `*Ledger`, in package `example.com/ledger/ledger`) directly?"
+answer = ["Ledger.Transfer", "billing.Charge", "Refunder.Refund", "main.main"]
+
+[tasks.go0-rename]
+tier = 0
+kind = "rename"
+lang = "go"
+repo = "goledger"
+fixture = "fixtures/goledger"
+prompt = "Rename the method `Ledger.Post` (package `example.com/ledger/ledger`) to `Record`, keeping its behaviour, and update every caller. `Journal.Post` is a different method and stays as it is."
+test = ["jk", "-u", "-x", "-a", "test"]
+
+# Tier 1, Go. A question on a real module: spf13/pflag v1.1.0 (no dependencies). Truth from gopls's
+# call hierarchy, main sources only, transitively (tools/gotruth.py flag.go:775:20); the function
+# literal assigned to the package variable `Usage` is counted as `pflag.Usage`.
+[tasks.go1-impact-pflag]
+tier = 1
+kind = "question"
+lang = "go"
+repo = "pflag"
+corpus = true
+prompt = """
+We are changing `FlagSet.FlagUsagesWrapped` (package `github.com/spf13/pflag`). List every function
+and method in the main sources that can reach it through a chain of direct calls: its callers, their
+callers, and so on.
+"""
+answer = ["FlagSet.FlagUsages", "FlagSet.Parse", "FlagSet.ParseAll", "FlagSet.PrintDefaults", "FlagSet.fail",
+          "FlagSet.parseArgs", "FlagSet.parseLongArg", "FlagSet.parseShortArg", "FlagSet.parseSingleShortArg",
+          "FlagSet.usage", "pflag.Parse", "pflag.ParseAll", "pflag.PrintDefaults", "pflag.defaultUsage", "pflag.Usage"]
+
+# A rename with a hidden trap: the template names the method (`{{.Total}}`), which no compiler checks,
+# and `billing.Invoice.Total` is a same-name decoy that must stay. The visible test catches the
+# template only when the agent runs it; the hidden tests check both.
+[tasks.go1-rename-total]
+tier = 1
+kind = "rename"
+lang = "go"
+repo = "goledger"
+fixture = "fixtures/goledger"
+prompt = "Rename the method `Statement.Total` (package `example.com/ledger/report`) to `Balance`, keeping its behaviour, and update every use of it. Other types' `Total` methods stay as they are."
+test = ["jk", "-u", "-x", "-a", "test"]
+
+# Edit, then ask: the answer depends on the edit (the new function reaches Post through Transfer), so
+# a graph that answers from before the edit misses it, and one that is refreshed first does not.
+[tasks.go1-edit-ask-bonus]
+tier = 1
+kind = "edit-ask"
+lang = "go"
+repo = "goledger"
+fixture = "fixtures/goledger"
+prompt = """
+First, add a function `Bonus(l *ledger.Ledger, who string, cents int64) error` to package
+`example.com/ledger/payroll` that pays a bonus as one `l.Transfer` from the "payroll" account to `who`.
+
+Then, with that change in place, write to ANSWER.txt every function and method in the main sources that
+can reach `Ledger.Post` (package `example.com/ledger/ledger`) through a chain of direct calls: one per
+line as `Type.Method` for a method (the receiver's type name, without `*`) or `package.Function` for a
+function (the package's name, e.g. `main.main`). Leave Ledger.Post itself out.
+"""
+answer = ["Ledger.Transfer", "billing.Charge", "billing.Bill", "Refunder.Refund", "payroll.Pay", "payroll.Bonus",
+          "main.main"]
+test = ["jk", "-u", "-x", "-a", "test"]
+
+# Tier 1, Java: edit, then ask, on commons-lang. The new method is a seventh direct caller of
+# CharSequenceUtils.indexOf (cl-callers-csu-indexof's answer, plus StringUtils.containsOnce).
+[tasks.j1-edit-ask-containsonce]
+tier = 1
+kind = "edit-ask"
+repo = "commons-lang"
+tools = ["jk"]
+prompt = """
+First, add `public static boolean containsOnce(final CharSequence seq, final CharSequence searchSeq)` to
+`org.apache.commons.lang3.StringUtils`: true when `searchSeq` occurs in `seq` exactly once, false when
+either is null. Implement it with `CharSequenceUtils.indexOf(CharSequence, CharSequence, int)`.
+
+Then, with that change in place, write to ANSWER.txt every method that calls
+`org.apache.commons.lang3.CharSequenceUtils.indexOf` (either overload) directly, one per line as
+`ClassName.methodName` (main sources only, overloads once).
+"""
+answer = ["CsStrings.contains", "CsStrings.indexOf", "StringUtils.contains", "StringUtils.countMatches",
+          "StringUtils.indexOf", "StringUtils.indexOfAny", "StringUtils.ordinalIndexOf", "StringUtils.containsOnce"]
+# Checked by compiling, with the hidden StringUtilsContainsOnceCheck (a main-source caller of the
+# signature) copied in: on the Go jk commons-lang's test sources do not compile (the JMH annotation
+# processor fails with NoClassDefFoundError), so no arm runs its tests.
+test = ["jk", "-u", "-x", "-a", "build", "-S"]
+
+# Tier 1, Java, from the earlier harness's tasks.toml, run as they are there:
+#   cl-impact-ispackage          the impact question (21 methods reach MemberUtils.isPackage)
+# and the earlier smoke's trap rename (opt-in there): a template that must follow, a SQL column that
+# must not. Its petclinic-rename-telephone (the `telephone` column must stay) does not build on the Go
+# jk: its manifest's Spring Boot table is refused ("add the plugin under [plugins]").
+[tasks.smoke-rename-field]
+tier = 1
+kind = "rename"
+repo = "smoke"
+fixture = "@old/bench/agent-loop/smoke/fixture"
+prompt = "Rename the field `Account.owner` to `holder`, with its getter and setter, and every use of them, including the template that shows it. The database column stays `owner`."
+test = ["sh", "-c", "jk -u -x -a build -S && { test ! -f smoke-check.sh || sh smoke-check.sh; }"]

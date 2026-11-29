@@ -52,8 +52,14 @@ def free_port() -> int:
         return s.getsockname()[1]
 
 
+def owner_home() -> Path:
+    """The owner's home, where the installed Java-only jk is read from (never written): HOME, or
+    $JK_AGENTBENCH_OWNER_HOME when HOME is itself a private one."""
+    return Path(os.environ.get("JK_AGENTBENCH_OWNER_HOME") or Path.home()).expanduser()
+
+
 def owner_paths() -> list[Path]:
-    return [Path.home() / ".jk", Path.home() / ".m2"]
+    return [h / d for h in {Path.home(), owner_home()} for d in (".jk", ".m2")]
 
 
 def check_private(env: dict) -> None:
@@ -75,7 +81,7 @@ def cp(src: Path, dst: Path) -> None:
 
 
 def setup_java(base: Path) -> dict:
-    owner = Path.home() / ".jk"
+    owner = owner_home() / ".jk"
     if not (owner / "bin" / "jk").exists():
         raise SystemExit("no installed Java jk (~/.jk/bin/jk)")
     home = base / "jkhome"
@@ -84,7 +90,7 @@ def setup_java(base: Path) -> dict:
     for part in ("repos/jumpkick", "repos/jk-local", "repos/central", "metadata", "jk-layout", "sha256", "libs.global.toml"):
         if (owner / "store" / part).exists():
             cp(owner / "store" / part, home / "store" / part)
-    for jdk in sorted((Path.home() / ".jdks").glob("temurin-25*")):
+    for jdk in sorted((owner_home() / ".jdks").glob("temurin-25*")):
         if jdk.is_dir() and not jdk.is_symlink():
             cp(jdk, base / "jdks" / jdk.name)
     return {"JK_HOME": str(home), "JK_STORE_DIR": str(home / "store"), "JK_M2_LOCAL": str(base / "m2"),
@@ -102,6 +108,12 @@ def setup_jkd(base: Path) -> dict:
         raise SystemExit("packs/java/lib is missing: run packs/java/assemble.sh (or copy it) first")
     home = base / "jkhome"
     home.mkdir(parents=True, exist_ok=True)
+    # The store's library registry (short names such as easymock to coordinates), as the e2e helpers
+    # seed it (packs/java/javatest): the corpus manifests name libraries by short name.
+    registry = owner_home() / ".jk" / "store" / "libs.global.toml"
+    if registry.exists() and not (home / "store" / "libs.global.toml").exists():
+        (home / "store").mkdir(parents=True, exist_ok=True)
+        shutil.copy2(registry, home / "store" / "libs.global.toml")
     return {"JK_HOME": str(home), "JK_PACKS": str(TREE / "packs"),
             "PATH": str(bindir) + os.pathsep + os.environ.get("PATH", "")}
 
@@ -123,7 +135,12 @@ def adapt_jkd(ct, base: Path) -> None:
 
     def sh(cmd, cwd, timeout=1800):
         cwd = Path(cwd)
-        if cmd and Path(cmd[0]).name == "jk" and (cwd / "jk.toml").exists():
+        if cmd and Path(cmd[0]).name == "jk":
+            words = [w for w in cmd[1:] if not w.startswith("-")]
+            if words[:2] == ["graph", "build"]:
+                cmd = ["jk", "-u", "-x", "code", "status", "--refresh"]
+        runs_jk = bool(cmd) and (Path(cmd[0]).name == "jk" or (Path(cmd[0]).name == "sh" and "jk " in " ".join(cmd[1:])))
+        if runs_jk and (cwd / "jk.toml").exists():
             p = subprocess.run([str(rewrite), str(cwd)], capture_output=True, text=True)
             if p.returncode != 0:
                 raise RuntimeError(f"jk-manifest-rewrite {cwd}: {p.stdout}{p.stderr}")
@@ -132,9 +149,6 @@ def adapt_jkd(ct, base: Path) -> None:
                 subprocess.run(["git", "add", "-A"], cwd=cwd, check=True)
                 subprocess.run(["git", "-c", "user.name=bench", "-c", "user.email=bench@localhost", "commit", "-q",
                                 "--amend", "--no-edit"], cwd=cwd, check=True)
-            words = [w for w in cmd[1:] if not w.startswith("-")]
-            if words[:2] == ["graph", "build"]:
-                cmd = ["jk", "-u", "-x", "code", "status", "--refresh"]
         return real_sh(cmd, cwd, timeout)
 
     ct.sh = sh
@@ -213,6 +227,9 @@ def main() -> int:
     ct = module if script == "change-tasks" else module.ct
     if ns.system == "jkd":
         adapt_jkd(ct, base)
+    sys.path.insert(0, str(HERE))
+    import arms  # noqa: E402 - this port's arms, tasks and measures, over the earlier harness
+    arms.install(ct, ct.agents, ns.system, base, OLD)
     try:
         if ns.preflight:
             return preflight_only(ns.system, module, ct)

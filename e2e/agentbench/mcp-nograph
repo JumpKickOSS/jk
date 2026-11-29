@@ -1,0 +1,85 @@
+#!/usr/bin/env python3
+"""A stdio MCP server minus its code-graph tools, on every route: `mcp-nograph --drop a,b -- <command...>`.
+
+The earlier harness's `wrappers/mcp-filter` drops tools by name. The Go jk also reaches tools that are
+not on its list through `call(tool=…)` and `skill(tool=…)`, and its `initialize` instructions name its
+graph tools, so a no-graph arm that only filtered names would still be sent to the graph and have it one
+call away. This one drops the named tools from `tools/list`, takes the sentences naming them out of the
+instructions, and answers "unknown tool" to a `tools/call` that names one directly or as the `tool`
+argument of a meta-tool, without reaching the server.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+import sys
+import threading
+
+
+def scrub(text: str, drop: set[str]) -> str:
+    """The server's instructions without the dropped tools: a `Tools:` list loses their names, and every
+    other sentence that names one is left out, so the agent is not sent to a tool it does not have."""
+    names = re.compile(r"\b(?:" + "|".join(re.escape(d) for d in sorted(drop)) + r")\b")
+    out = []
+    for sentence in re.split(r"(?<=[.!?])\s+", text):
+        if sentence.startswith("Tools:"):
+            kept = [t.strip() for t in sentence[len("Tools:"):].rstrip(".").split(",") if t.strip() not in drop]
+            out.append("Tools: " + ", ".join(kept) + ".")
+        elif not names.search(sentence) and 'also="' not in sentence:
+            out.append(sentence)
+    return " ".join(out)
+
+
+def main() -> int:
+    args = sys.argv[1:]
+    if "--" not in args or "--drop" not in args:
+        print("usage: mcp-nograph --drop a,b -- <command...>", file=sys.stderr)
+        return 2
+    opts, cmd = args[:args.index("--")], args[args.index("--") + 1:]
+    drop = set(opts[opts.index("--drop") + 1].split(","))
+    child = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
+    lock = threading.Lock()
+
+    def emit(msg: dict) -> None:
+        with lock:
+            sys.stdout.write(json.dumps(msg) + "\n")
+            sys.stdout.flush()
+
+    def from_server() -> None:
+        assert child.stdout
+        for line in child.stdout:
+            try:
+                msg = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            result = msg.get("result")
+            if isinstance(result, dict) and isinstance(result.get("tools"), list):
+                result["tools"] = [t for t in result["tools"] if t.get("name") not in drop]
+            if isinstance(result, dict) and isinstance(result.get("instructions"), str):
+                result["instructions"] = scrub(result["instructions"], drop)
+            emit(msg)
+
+    threading.Thread(target=from_server, daemon=True).start()
+    assert child.stdin
+    for line in sys.stdin:
+        try:
+            msg = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        params = msg.get("params") or {}
+        named = {params.get("name"), str((params.get("arguments") or {}).get("tool") or "")}
+        if msg.get("method") == "tools/call" and named & drop:
+            if "id" in msg:
+                emit({"jsonrpc": "2.0", "id": msg["id"],
+                      "error": {"code": -32602, "message": f"unknown tool: {sorted(named & drop)[0]}"}})
+            continue
+        child.stdin.write(line)
+        child.stdin.flush()
+    child.stdin.close()
+    return child.wait()
+
+
+if __name__ == "__main__":
+    sys.exit(main())
