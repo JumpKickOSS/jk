@@ -339,9 +339,19 @@ func TestJavaTestsExactCost(t *testing.T) {
 		b := e.jk(tree, "-O", "jsonl", "build", "-S")
 		t.Logf("build -S beside the background compile: %.1f s, exit %d (load %s)", b.wall.Seconds(), b.code, strings.Fields(loadAvg())[0])
 	}
+	// The question's own answer turns exact once the members it touches are compiled (they go
+	// first); everything once the background compile ends.
+	own := time.Duration(0)
+	if sum["tier"] == "exact" {
+		own = time.Since(start)
+	}
 	for time.Since(start) < 15*time.Minute {
-		time.Sleep(5 * time.Second)
+		time.Sleep(2 * time.Second)
 		sum, r = ask()
+		if own == 0 && sum["tier"] == "exact" {
+			own = time.Since(start)
+			t.Logf("the question's answer exact after %.1f s (load %s): %s", own.Seconds(), strings.Fields(loadAvg())[0], firstLines(r.stdout, 1))
+		}
 		if !strings.Contains(fmt.Sprint(sum["note"]), "compiling the tests") {
 			break
 		}
