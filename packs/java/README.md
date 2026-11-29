@@ -50,7 +50,10 @@ of JDK homes>` start it from copies instead (reflinked where the file system all
 a shared machine use them to stay off Central's quota. Every `jk` and `java` that `assemble.sh` runs gets that home (`JK_HOME`,
 `JK_STORE_DIR`, `JK_M2_LOCAL`, `JK_JDKS_DIR`, a port of its own), a private `HOME`, `user.home`
 (`JAVA_TOOL_OPTIONS`), `GRADLE_USER_HOME` and `TMPDIR`, and its private engine is stopped at the end
-(`build-home.sh <dir> --stop`, by the pid file, only a process whose environment names that home).
+(`build-home.sh <dir> --stop`, by the pid file, only a process whose environment names that home;
+on Windows, `jk engine stop` with that home). It runs on Linux (x86_64, aarch64), macOS (aarch64)
+and Windows (x86_64, under Git for Windows' `sh`: `bash packs/java/assemble.sh`; the release's
+zip, paths in the `C:/…` form, `APPDATA`, `LOCALAPPDATA`, `TEMP` and `TMP` inside the home too).
 Without it, `assemble.sh` still refuses to build unless `JK_HOME` is set (`JK_PACK_OWNER_HOME=1`
 builds with the default home on purpose). Measured at the cutover (2026-11-29): a cold assemble
 from an empty store and Maven repository, everything downloaded, 1 min 19 s (`OK build jk · 1m 15s`;
