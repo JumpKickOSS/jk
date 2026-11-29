@@ -145,7 +145,7 @@ func (s *Set) importTool() mcp.Tool {
 		mcp.P("overwrite", mcp.Boolean()),
 		mcp.P("preview", mcp.Boolean()),
 	}
-	spec := mcp.Spec{Name: "import", Description: importDescription, Input: withGoal(props)}
+	spec := mcp.Spec{Name: "import", Description: importDescription, Input: withGoal(props), Paths: []string{"source"}}
 	return &tool{spec, func(ctx context.Context, c *mcp.Call) (mcp.Result, error) {
 		if s.b.Lifecycle == nil {
 			return mcp.ErrorText(unavailable("import") + "\n"), nil

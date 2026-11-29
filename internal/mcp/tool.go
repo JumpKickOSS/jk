@@ -24,6 +24,10 @@ type Spec struct {
 	// ReadOnly is the one hint hosts act on: a read-only tool needs no
 	// permission prompt.
 	ReadOnly bool
+	// Paths are the arguments besides dir that name a file or directory,
+	// relative to the call's dir when not absolute: the server holds them to
+	// [Options.Confine] before the tool runs. Not on the card.
+	Paths []string
 }
 
 // Card is the tools/list row; a pinned session's card has no dir.

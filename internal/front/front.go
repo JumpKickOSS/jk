@@ -65,6 +65,36 @@ type Settings struct {
 	Disabled bool
 	// Addr is host:port; "" is 127.0.0.1 and the last port bound, else any free port.
 	Addr string
+	// Agent is how the agent channel (MCP, the HTTP API) is held: the [agent] table.
+	Agent AgentPolicy
+}
+
+// AgentPolicy is the [agent] table of <home>/config.toml, the operator's settings: a project's
+// jk.toml cannot loosen them, and an agent reaches the home only through the operator's own tools.
+type AgentPolicy struct {
+	// Unconfined lets MCP's path arguments name any directory (confine = false).
+	Unconfined bool
+	// Roots are directories beyond a session's workspace that every MCP session may name (roots).
+	Roots []string
+	// Unconfirmed starts outward jobs from MCP and POST /api/jobs without a person's decision
+	// (confirm-outward = false).
+	Unconfirmed bool
+	// JobVerbs is what POST /api/jobs starts (http-verbs); nil is httpapi.DefaultJobVerbs.
+	JobVerbs []string
+}
+
+// outwardVerbs are the job kinds whose effects reach beyond this machine's build outputs: an
+// upload (publish, unless a dry run), an install into a repository other builds read, removing
+// one from there, an image (pushed when the project names a registry).
+var outwardVerbs = []string{"publish", "install", "uninstall", "image"}
+
+// outward reports whether a job of verb, publish dry run or not, needs a person's decision when
+// the agent channel starts it.
+func (a AgentPolicy) outward(verb string, dryRun bool) bool {
+	if a.Unconfirmed || !slices.Contains(outwardVerbs, verb) {
+		return false
+	}
+	return verb != "publish" || !dryRun
 }
 
 // ReadSettings reads the [daemon] table of <home>/config.toml, then JK_HTTP / JK_HTTP_ADDR. A
@@ -79,10 +109,28 @@ func ReadSettings(home string, getenv func(string) string) (Settings, error) {
 				HTTPPort int    `toml:"http-port"`
 				HTTPHost string `toml:"http-host"`
 			} `toml:"daemon"`
+			Agent struct {
+				Confine        *bool    `toml:"confine"`
+				Roots          []string `toml:"roots"`
+				ConfirmOutward *bool    `toml:"confirm-outward"`
+				HTTPVerbs      []string `toml:"http-verbs"`
+			} `toml:"agent"`
 		}
 		if err := toml.Unmarshal(b, &doc); err != nil {
 			problem = fmt.Errorf("config.toml: %v", err)
 		} else {
+			a := doc.Agent
+			s.Agent.Unconfined = a.Confine != nil && !*a.Confine
+			s.Agent.Unconfirmed = a.ConfirmOutward != nil && !*a.ConfirmOutward
+			s.Agent.JobVerbs = a.HTTPVerbs
+			for _, r := range a.Roots {
+				abs, err := mcp.ResolveUserDir(r)
+				if err != nil {
+					problem = errors.Join(problem, fmt.Errorf("config.toml: [agent] roots: %q: %v", r, err))
+					continue
+				}
+				s.Agent.Roots = append(s.Agent.Roots, abs)
+			}
 			if doc.Daemon.HTTP != nil && !*doc.Daemon.HTTP {
 				s.Disabled = true
 			}
@@ -215,6 +263,7 @@ func Start(cfg Config) (*Front, error) {
 	srv, err := httpapi.New(httpapi.Options{
 		Token: token, Version: d.Version(), StartedAt: time.UnixMilli(d.Started()),
 		Identity: map[string]any{"id": d.Identity().ID, "label": d.Identity().Label, "version": d.Version()},
+		JobVerbs: cfg.Settings.Agent.JobVerbs,
 		Status:   b, Jobs: b, Projects: b, Ide: httpIde(f), History: b, Config: b, Toolchains: b, Decisions: b, Snapshotter: b,
 		Web:  web.Static(),
 		Logf: func(format string, args ...any) { log.Warn(fmt.Sprintf(format, args...), "surface", "http") },
@@ -225,7 +274,10 @@ func Start(cfg Config) (*Front, error) {
 		return f, nil
 	}
 	f.srv = srv
-	ms, err := mcp.NewServer(mcp.Options{Name: "jkd", Version: d.Version(), Catalog: set})
+	ms, err := mcp.NewServer(mcp.Options{Name: "jkd", Version: d.Version(), Catalog: set, Confine: mcp.Confinement{
+		Off: cfg.Settings.Agent.Unconfined, Roots: cfg.Settings.Agent.Roots,
+		Hint: "The operator names more roots with [agent] roots = [...] in " + filepath.Join(cfg.Home, "config.toml") + ", or turns this off there with [agent] confine = false",
+	}})
 	if err != nil {
 		ln.Close()
 		f.err = err.Error()

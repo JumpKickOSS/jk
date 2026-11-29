@@ -33,8 +33,11 @@ type Options struct {
 	// secret (id, label, version). Nil answers 404.
 	Identity any
 
-	Status      Status
-	Jobs        Jobs
+	Status Status
+	Jobs   Jobs
+	// JobVerbs are the verbs POST /api/jobs starts; nil is [DefaultJobVerbs]. Any other verb is
+	// refused (403) before the backend hears of it.
+	JobVerbs    []string
 	Projects    Projects
 	Ide         IdeModels
 	History     History
@@ -291,3 +294,10 @@ func isLoopbackHost(host string) bool {
 	ip := net.ParseIP(strings.Trim(host, "[]"))
 	return ip != nil && ip.IsLoopback()
 }
+
+// DefaultJobVerbs are the verbs POST /api/jobs starts unless the operator lists others: the build
+// and check verbs, whose effects stay in the workspace's outputs and jk's caches. Not run (it
+// starts a program), nor the verbs with effects beyond this machine's build outputs (publish,
+// install, uninstall, image).
+var DefaultJobVerbs = []string{"build", "test", "compile", "check", "vet", "lint", "format", "package", "dist", "docs",
+	"assemble", "native", "lock", "guard", "audit", "deny"}

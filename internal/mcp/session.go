@@ -33,6 +33,7 @@ type Session struct {
 
 	mu       sync.Mutex
 	dir      string
+	root     string // the workspace: the pin, else the first bind
 	lastSeen time.Time
 	calls    int
 	closed   bool
@@ -78,11 +79,22 @@ func (s *Session) Dir() string {
 	return s.dir
 }
 
-// Bind binds the session to dir ("" unbinds).
+// Root is the session's workspace: the project it was pinned to, else the first dir it bound,
+// else "". Unbinding keeps it.
+func (s *Session) Root() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.root
+}
+
+// Bind binds the session to dir ("" unbinds). The first dir bound is the session's workspace.
 func (s *Session) Bind(dir string) {
 	s.mu.Lock()
 	changed := s.dir != dir
 	s.dir = dir
+	if s.root == "" {
+		s.root = dir
+	}
 	f := s.onChange
 	s.mu.Unlock()
 	if changed && f != nil {
@@ -187,6 +199,7 @@ type StoredSession struct {
 	Client   string      `json:"client,omitempty"`
 	Project  string      `json:"project,omitempty"`
 	Dir      string      `json:"dir,omitempty"`
+	Root     string      `json:"root,omitempty"`
 	Revision Revision    `json:"revision"`
 	Modes    ElicitModes `json:"elicitation"`
 	Created  int64       `json:"createdAt"`
@@ -200,7 +213,7 @@ type StoredSession struct {
 func (s *Session) stored(version string) StoredSession {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return StoredSession{ID: s.id, Tag: s.tag, Client: s.client, Project: s.project, Dir: s.dir,
+	return StoredSession{ID: s.id, Tag: s.tag, Client: s.client, Project: s.project, Dir: s.dir, Root: s.root,
 		Revision: s.revision, Modes: s.modes, Created: s.created.UnixMilli(), LastSeen: s.lastSeen.UnixMilli(),
 		Version: version}
 }
@@ -214,7 +227,14 @@ func sessionOf(st StoredSession) *Session {
 	if tag == "" {
 		tag = st.ID
 	}
-	return &Session{id: st.ID, tag: tag, client: st.Client, project: st.Project, dir: st.Dir, revision: rev,
+	root := st.Root
+	if root == "" {
+		root = st.Project
+	}
+	if root == "" {
+		root = st.Dir
+	}
+	return &Session{id: st.ID, tag: tag, client: st.Client, project: st.Project, dir: st.Dir, root: root, revision: rev,
 		modes: st.Modes, created: time.UnixMilli(st.Created), lastSeen: time.UnixMilli(st.LastSeen), scope: newScope()}
 }
 
@@ -306,7 +326,7 @@ func (t *sessions) open(client, project string, rev Revision, modes ElicitModes)
 		if _, taken := t.live[id]; taken || t.store != nil && t.store.Holds(id) {
 			continue
 		}
-		s := &Session{id: id, client: strings.TrimSpace(client), project: project, dir: project, revision: rev,
+		s := &Session{id: id, client: strings.TrimSpace(client), project: project, dir: project, root: project, revision: rev,
 			modes: modes, created: now, lastSeen: now, scope: newScope()}
 		for digits := tagHexDigits; digits <= idHexDigits; digits++ {
 			s.tag = id[:digits]

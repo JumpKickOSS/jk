@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"jumpkick.build/jk/internal/daemon"
 	"jumpkick.build/jk/internal/httpapi"
@@ -68,11 +70,46 @@ func (b *httpBackends) Submit(_ context.Context, params json.RawMessage) (json.R
 		return nil, invalid("job/submit: dir is required")
 	}
 	p.Detach = true
+	p.Env = nil // the daemon's minimal environment, never one the request names
+	dryRun := p.Build != nil && p.Build.Publish != nil && p.Build.Publish.DryRun
+	if b.f.cfg.Settings.Agent.outward(p.Verb, dryRun) {
+		return b.f.holdOutward(p)
+	}
 	j, err := b.f.cfg.Daemon.Submit(p)
 	if err != nil {
 		return nil, rpcErr(err)
 	}
 	return json.Marshal(protocol.JobOutcome{Job: j.ID, Status: protocol.JobDetached})
+}
+
+// holdOutward is POST /api/jobs for a verb with effects beyond this machine: the job waits on a
+// decision a person answers (the dashboard, `jk decide`), and starts once it is accepted. The
+// answer names the decision.
+func (f *Front) holdOutward(p protocol.SubmitParams) (json.RawMessage, error) {
+	question := fmt.Sprintf("Run %s in %s, asked through the HTTP API?", p.Verb, p.Dir)
+	d := f.queue.Hold("outward-"+p.Verb, question, "Yes, run it", "http", p.Dir, nil)
+	go func() {
+		ctx, cancel := context.WithDeadline(context.Background(), d.Deadline.Add(time.Second))
+		defer cancel()
+		go func() {
+			select {
+			case <-f.stop:
+				cancel()
+			case <-ctx.Done():
+			}
+		}()
+		if got := f.queue.Await(ctx, d.ID); got.State != tools.DecisionAccepted {
+			return
+		}
+		if _, err := f.cfg.Daemon.Submit(p); err != nil {
+			f.log.Warn("outward job after its decision", "verb", p.Verb, "dir", p.Dir, "err", err)
+		}
+	}()
+	answer := "jk decide " + d.ID
+	if f.url != "" {
+		answer = f.url + "#/decisions/" + d.ID
+	}
+	return json.Marshal(map[string]any{"status": "needs-decision", "decision": d.ID, "question": question, "answer": answer})
 }
 
 func (b *httpBackends) Job(_ context.Context, id int64) (httpapi.JobInfo, error) {

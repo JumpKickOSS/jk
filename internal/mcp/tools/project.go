@@ -95,7 +95,7 @@ func (s *Set) card(ctx context.Context, dir string) mcp.Object {
 }
 
 func (s *Set) workspaceTool() mcp.Tool {
-	spec := mcp.Spec{Name: "workspace", Description: "Preview/apply workspace member add/remove. Distinct from deps.",
+	spec := mcp.Spec{Name: "workspace", Description: "Preview/apply workspace member add/remove. Distinct from deps.", Paths: []string{"path"},
 		Input: mcp.ObjectOf([]mcp.Prop{
 			mcp.P("action", mcp.String("add_member | remove_member")),
 			mcp.P("path", mcp.String()),

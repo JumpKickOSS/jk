@@ -426,7 +426,7 @@ func TestJournalTools(t *testing.T) {
 	if res := c.Tool("diagnostics", map[string]any{"file": "src/x.go", "limit": 5000}); res.Text != "E src/x.go:3:8 undefined: handler (at most 200)\n" {
 		t.Errorf("diagnostics file: %q", res.Text)
 	}
-	if res := c.Tool("diagnostics", map[string]any{"dir": t.TempDir()}); res.Text != "0 diagnostics\n" {
+	if res := c.Tool("diagnostics", map[string]any{"dir": filepath.Join(r.dir, "elsewhere")}); res.Text != "0 diagnostics\n" {
 		t.Errorf("no run: %q", res.Text)
 	}
 	// details: the newest events within the byte budget, then the cursor pages back.

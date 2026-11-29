@@ -113,12 +113,26 @@ func TestHTTPPinnedSession(t *testing.T) {
 	if r := c.Tool("echo", nil); !strings.Contains(r.Text, "dir=/abs/proj") {
 		t.Errorf("pinned dir: %q", r.Text)
 	}
-	// An explicit dir still wins for the call, and does not move the pin.
-	if r := c.Tool("echo", map[string]any{"dir": "other"}); !strings.Contains(r.Text, "dir=/abs/other") {
+	// An explicit dir inside the pinned workspace wins for the call, and does not move the pin.
+	if r := c.Tool("echo", map[string]any{"dir": "proj/sub"}); !strings.Contains(r.Text, "dir=/abs/proj/sub") {
 		t.Errorf("explicit dir: %q", r.Text)
 	}
 	if r := c.Tool("echo", nil); !strings.Contains(r.Text, "dir=/abs/proj") {
 		t.Errorf("pin moved: %q", r.Text)
+	}
+	// One outside it is refused, saying why and how the operator changes it.
+	if r := c.Tool("echo", map[string]any{"dir": "other"}); !r.IsError || !strings.Contains(r.Text, "refused: /abs/other is outside this session's workspace /abs/proj") {
+		t.Errorf("dir outside the pin: %+v", r)
+	}
+}
+
+func TestHTTPPinnedSessionUnconfined(t *testing.T) {
+	s := newServer(t, newHarness(), mcp.Options{Confine: mcp.Confinement{Off: true}})
+	c, h := mcptest.NewHTTP(t, s)
+	h.Project = "/proj"
+	c.Initialize(nil)
+	if r := c.Tool("echo", map[string]any{"dir": "other"}); !strings.Contains(r.Text, "dir=/abs/other") {
+		t.Errorf("confine off: %q", r.Text)
 	}
 }
 

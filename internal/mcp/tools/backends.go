@@ -147,6 +147,14 @@ type Publishes interface {
 	Publishes() bool
 }
 
+// Outward is a Jobs backend that says which jobs reach beyond this machine's build outputs: an
+// upload, an install into a repository other builds read, an image pushed to a registry. An
+// agent's call that would start one first waits on a person's decision, also from a host that
+// cannot ask (the decision queue then holds it for the dashboard or `jk decide`).
+type Outward interface {
+	Outward(spec JobSpec) bool
+}
+
 // --- journal ---
 
 // Run is one journal record's head.

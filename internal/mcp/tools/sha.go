@@ -30,7 +30,11 @@ const baseSHADescription = "path@sha list from read (a bare sha: the address's f
 
 // fileSHA is the sha of root/rel, or "" when it cannot be read.
 func fileSHA(root, rel string) string {
-	b, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
+	clean := filepath.Clean(filepath.FromSlash(rel))
+	if filepath.IsAbs(clean) || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
+		return "" // outside the workspace: not read
+	}
+	b, err := os.ReadFile(filepath.Join(root, clean))
 	if err != nil {
 		return ""
 	}

@@ -47,7 +47,7 @@ func (s *Set) exportTool() mcp.Tool {
 		mcp.P("overwrite", mcp.Boolean()),
 		mcp.P("preview", mcp.Boolean()),
 	}
-	spec := mcp.Spec{Name: "export", Description: exportDescription, Input: withGoal(props, "format")}
+	spec := mcp.Spec{Name: "export", Description: exportDescription, Input: withGoal(props, "format"), Paths: []string{"out"}}
 	return &tool{spec, func(ctx context.Context, c *mcp.Call) (mcp.Result, error) {
 		ex, ok := s.exports()
 		if !ok {

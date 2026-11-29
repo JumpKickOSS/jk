@@ -5,8 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -111,6 +113,21 @@ func (s *Server) submit(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	var verb string
+	if raw, ok := body["verb"]; ok {
+		_ = json.Unmarshal(raw, &verb)
+	}
+	allowed := s.opt.JobVerbs
+	if allowed == nil {
+		allowed = DefaultJobVerbs
+	}
+	if !slices.Contains(allowed, verb) {
+		writeError(w, http.StatusForbidden, fmt.Sprintf("verb %q is not one POST /api/jobs starts (%s); the operator lists more with [agent] http-verbs in jk's config.toml, or runs it with the jk CLI",
+			verb, strings.Join(allowed, ", ")), CodeInvalidParams, nil)
+		return
+	}
+	// A job from HTTP gets the daemon's minimal environment, never one the request names.
+	delete(body, "env")
 	body["detach"] = json.RawMessage("true")
 	if _, ok := body["trigger"]; !ok {
 		body["trigger"] = json.RawMessage(`"web"`)

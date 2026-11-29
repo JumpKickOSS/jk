@@ -72,6 +72,11 @@ func (s *Set) build(ctx context.Context, c *mcp.Call) (mcp.Result, error) {
 	if d := strings.TrimSpace(c.Str("decision")); d != "" {
 		return s.resumeDecision(ctx, c, d)
 	}
+	return s.buildJob(ctx, c)
+}
+
+// buildJob is build past a decision: the job, a wait on one, or an earlier verdict.
+func (s *Set) buildJob(ctx context.Context, c *mcp.Call) (mcp.Result, error) {
 	if s.b.Jobs == nil {
 		return mcp.ErrorText(unavailable("build") + "\n"), nil
 	}
@@ -89,7 +94,7 @@ func (s *Set) build(ctx context.Context, c *mcp.Call) (mcp.Result, error) {
 }
 
 // publishArgs are what the publish tool reads besides upload.
-var publishArgs = []string{goalArg, "dir", "members", "skip_tests", "wait", "timeout_s"}
+var publishArgs = []string{goalArg, "dir", "members", "skip_tests", "wait", "timeout_s", "decision"}
 
 // publishTool is the old tool's publish: a dry run unless upload=true, which sends the members'
 // signed files to the repository the project names, under the login jkd holds for it.
@@ -138,6 +143,19 @@ func (s *Set) runJob(ctx context.Context, c *mcp.Call, pinnedKind string) (mcp.R
 
 // runSpec starts spec and, unless wait=false, parks for it and answers its verdict.
 func (s *Set) runSpec(ctx context.Context, c *mcp.Call, spec JobSpec) (mcp.Result, error) {
+	if o, ok := s.b.Jobs.(Outward); ok && o.Outward(spec) {
+		t := s.byName[c.Name]
+		if t == nil {
+			t = s.byName["build"]
+		}
+		stop, err := s.confirmOutward(ctx, c, t, "outward-"+spec.Kind, outwardQuestion(c, spec), "Yes, run it")
+		if err != nil {
+			return mcp.Result{}, err
+		}
+		if stop != nil {
+			return *stop, nil
+		}
+	}
 	jid, err := s.b.Jobs.Submit(ctx, spec)
 	if err != nil {
 		return failed(err)
@@ -146,6 +164,27 @@ func (s *Set) runSpec(ctx context.Context, c *mcp.Call, spec JobSpec) (mcp.Resul
 		return mcp.Text(running(spec.Kind, jid)), nil
 	}
 	return mcp.Text(s.await(ctx, c, jid, spec.Kind)), nil
+}
+
+// outwardQuestion is the decision an outward job waits on: what it does, where, and for which
+// agent and goal.
+func outwardQuestion(c *mcp.Call, spec JobSpec) string {
+	what := spec.Kind
+	if spec.Kind == "publish" && spec.Publish != nil && spec.Publish.Upload {
+		what = "publish (upload)"
+	}
+	members := "every member"
+	if len(spec.Members) > 0 {
+		members = strings.Join(spec.Members, ", ")
+	}
+	q := fmt.Sprintf("Run %s of %s in %s", what, members, spec.Dir)
+	if l := c.Label(); l != "" {
+		q += ", asked by " + l
+	}
+	if g := strings.TrimSpace(c.Str(goalArg)); g != "" {
+		q += " (goal: " + g + ")"
+	}
+	return q + "?"
 }
 
 // failed turns a backend error into the call's answer: a refusal the agent
@@ -536,6 +575,14 @@ func (e statusEnvelope) MarshalJSON() ([]byte, error) { return mcp.Object(e).Mar
 
 // --- run ---
 
+// logPath is the run tool's log argument read from dir; "" stays "".
+func logPath(dir, log string) string {
+	if strings.TrimSpace(log) == "" {
+		return ""
+	}
+	return joinPath(dir, strings.TrimSpace(log))
+}
+
 const runDescription = "Run the app: action=start builds, starts and waits for its port (READY, or FAIL with why); action=logs tails its stdout, stderr and log=<path> or [run] log (request=<text>|/regex/ keeps one request's lines); action=stop."
 
 func (s *Set) runTool() mcp.Tool {
@@ -549,7 +596,7 @@ func (s *Set) runTool() mcp.Tool {
 		mcp.P("log", mcp.String("logs: a file the app writes, tailed after stdout and stderr")),
 	}
 	allowed := []string{"action", "dir", "port", "args", "timeout_s", "request", "lines", "log", goalArg}
-	spec := mcp.Spec{Name: "run", Description: runDescription, Input: mcp.ObjectOf(props, "action")}
+	spec := mcp.Spec{Name: "run", Description: runDescription, Input: mcp.ObjectOf(props, "action"), Paths: []string{"log"}}
 	return &tool{spec, func(ctx context.Context, c *mcp.Call) (mcp.Result, error) {
 		if c.Has("kind") {
 			return mcp.Result{}, mcp.InvalidParams("run starts the app; builds and tests are build(kind=…)")
@@ -574,7 +621,7 @@ func (s *Set) runTool() mcp.Tool {
 		}
 		port, _ := c.Int("port")
 		text, isErr, err := s.b.Apps.Run(ctx, AppRequest{Action: action, Dir: dir, Port: int(port), Args: c.List("args"),
-			Request: c.Str("request"), Lines: c.Count("lines", 60, 1, 400), Log: c.Str("log"),
+			Request: c.Str("request"), Lines: c.Count("lines", 60, 1, 400), Log: logPath(dir, c.Str("log")),
 			TimeoutS: c.Count("timeout_s", 0, 0, maxWaitS), Session: c.Label()})
 		if err != nil {
 			return failed(err)

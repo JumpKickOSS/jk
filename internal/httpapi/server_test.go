@@ -287,6 +287,57 @@ func TestSubmitIsDetachedAndDefaulted(t *testing.T) {
 	}
 }
 
+func TestSubmitTakesOnlyTheAllowedVerbs(t *testing.T) {
+	submits := func(f *fakeBackend) int {
+		n := 0
+		for _, c := range f.calls {
+			if c == "submit" {
+				n++
+			}
+		}
+		return n
+	}
+	_, ts, f := testServer(t, nil)
+	for _, tc := range []struct {
+		body string
+		want int
+	}{
+		{`{"verb":"build","dir":"/w"}`, 202},
+		{`{"verb":"test","dir":"/w"}`, 202},
+		{`{"verb":"publish","dir":"/w"}`, 403},
+		{`{"verb":"install","dir":"/w"}`, 403},
+		{`{"verb":"image","dir":"/w"}`, 403},
+		{`{"verb":"uninstall","dir":"/w"}`, 403},
+		{`{"verb":"run","dir":"/w"}`, 403},
+		{`{"dir":"/w"}`, 403},
+		{`{"verb":7,"dir":"/w"}`, 403},
+	} {
+		before := submits(f)
+		resp := req(t, ts, "POST", "/api/jobs", tc.body, nil)
+		body := readAll(t, resp)
+		if resp.StatusCode != tc.want {
+			t.Errorf("%s: status %d, want %d: %s", tc.body, resp.StatusCode, tc.want, body)
+		}
+		if tc.want == 403 && (submits(f) != before || !strings.Contains(body, "[agent] http-verbs")) {
+			t.Errorf("%s: reached the backend, or the refusal does not say how to allow it: %s", tc.body, body)
+		}
+	}
+	// The request names no environment for the job.
+	readAll(t, req(t, ts, "POST", "/api/jobs", `{"verb":"build","dir":"/w","env":{"GOFLAGS":"-toolexec=/x"}}`, nil))
+	if p := f.param("submit"); p["env"] != nil {
+		t.Errorf("env reached the backend: %v", p)
+	}
+	// The operator's list replaces the default.
+	_, ts2, _ := testServer(t, func(o *Options) { o.JobVerbs = []string{"test", "publish"} })
+	for verb, want := range map[string]int{"publish": 202, "test": 202, "build": 403} {
+		resp := req(t, ts2, "POST", "/api/jobs", `{"verb":"`+verb+`","dir":"/w"}`, nil)
+		readAll(t, resp)
+		if resp.StatusCode != want {
+			t.Errorf("JobVerbs %s: %d, want %d", verb, resp.StatusCode, want)
+		}
+	}
+}
+
 func TestErrorMapping(t *testing.T) {
 	cases := []struct {
 		err  error

@@ -89,6 +89,14 @@ func (m *mcpBackends) j() *journal.Journal { return m.f.cfg.Pipeline.Journal() }
 // uninstall, which only jk release --undo sends.
 var mcpVerbs = slices.DeleteFunc(pipeline.Verbs(), func(v string) bool { return v == "run" || v == "publish" || v == "uninstall" })
 
+// Outward is tools.Outward: an upload, an install, an image; [agent] confirm-outward = false turns
+// the decision off.
+func (m *mcpBackends) Outward(spec tools.JobSpec) bool {
+	return m.f.cfg.Settings.Agent.outward(spec.Kind, spec.Publish == nil || !spec.Publish.Upload)
+}
+
+var _ tools.Outward = (*mcpBackends)(nil)
+
 // Publishes is tools.Publishes: the pipeline plans publish jobs.
 func (m *mcpBackends) Publishes() bool { return slices.Contains(pipeline.Verbs(), "publish") }
 

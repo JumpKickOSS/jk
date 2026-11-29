@@ -34,6 +34,9 @@ type Options struct {
 	// ResolveDir turns a user's dir (a Jk-Project header, a dir argument) into
 	// the key the daemon uses. Default: ~ expanded, absolute, cleaned.
 	ResolveDir func(string) (string, error)
+	// Confine holds every dir argument and every argument a tool's spec names
+	// in Paths to the session's workspace and the declared roots.
+	Confine Confinement
 	// MaxBodyBytes caps a POST body (default 64 KiB).
 	MaxBodyBytes int64
 	// MaxEventStreams caps concurrent GET event streams (default 16).
@@ -435,13 +438,32 @@ func (s *Server) callTool(ctx context.Context, ex *exchange, m *message) (any, e
 // bound to it first (bind binds explicitly), a refused argument becomes a
 // result flagged isError, and the text is cut to the backstop.
 func (s *Server) dispatch(ctx context.Context, tool Tool, c *Call) (Result, error) {
-	if c.Name != "bind" && c.session != nil && c.session.Dir() == "" {
-		if d, _ := c.Args["dir"].(string); strings.TrimSpace(d) != "" {
-			abs, err := s.opt.ResolveDir(d)
-			if err != nil {
-				return ErrorText("invalid dir: " + err.Error() + "\n"), nil
-			}
+	if d, _ := c.Args["dir"].(string); strings.TrimSpace(d) != "" {
+		abs, err := s.opt.ResolveDir(d)
+		if err != nil {
+			return ErrorText("invalid dir: " + err.Error() + "\n"), nil
+		}
+		if err := s.confine(c, abs, true); err != nil {
+			return ErrorText(withNewline(err.Error())), nil
+		}
+		if c.Name != "bind" && c.session != nil && c.session.Dir() == "" {
 			c.session.Bind(abs)
+		}
+	}
+	for _, k := range tool.Spec().Paths {
+		p := strings.TrimSpace(c.Str(k))
+		if p == "" {
+			continue
+		}
+		if !filepath.IsAbs(p) {
+			base := c.Dir()
+			if base == "" {
+				return ErrorText(fmt.Sprintf("refused: %s=%s is relative and the call has no dir to read it from\n", k, p)), nil
+			}
+			p = filepath.Join(base, p)
+		}
+		if err := s.confine(c, filepath.Clean(p), false); err != nil {
+			return ErrorText(withNewline(err.Error())), nil
 		}
 	}
 	res, err := tool.Call(ctx, c)
@@ -459,6 +481,19 @@ func (s *Server) dispatch(ctx context.Context, tool Tool, c *Call) (Result, erro
 		res.Text = cutText(res.Text, s.opt.MaxTextBytes)
 	}
 	return res, nil
+}
+
+// confine is nil when abs may be used by c: inside its session's workspace or a declared root.
+// An unbound session's first dir (isDir) is let through: it becomes the workspace.
+func (s *Server) confine(c *Call, abs string, isDir bool) error {
+	root := ""
+	if c.session != nil {
+		root = c.session.Root()
+		if root == "" && isDir {
+			return nil
+		}
+	}
+	return s.opt.Confine.check(root, abs)
 }
 
 func withNewline(s string) string {

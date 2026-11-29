@@ -152,6 +152,20 @@ func (q *DecisionQueue) open(kind, question, yes, session, project, tool string,
 	return d
 }
 
+// Hold opens a decision for an operation no tool call continues (an outward job from the HTTP
+// API): a person settles it on any surface, and [DecisionQueue.Await] tells the caller.
+func (q *DecisionQueue) Hold(kind, question, yes, session, project string, detail []string) Decision {
+	d := q.open(kind, question, yes, session, project, "", nil)
+	q.mu.Lock()
+	d.Detail = detail
+	snap := *d
+	q.mu.Unlock()
+	return snap
+}
+
+// Await is decision id once it is settled or ctx ends, as it then stands.
+func (q *DecisionQueue) Await(ctx context.Context, id string) Decision { return q.await(ctx, id) }
+
 func (q *DecisionQueue) await(ctx context.Context, id string) Decision {
 	q.mu.Lock()
 	d := q.find(id)
@@ -216,6 +230,18 @@ func callArgs(c *mcp.Call) map[string]any {
 // link but not hear this call's question to the dashboard. A host that cannot
 // ask is taken at the call's word.
 func (s *Set) confirm(ctx context.Context, c *mcp.Call, t mcp.Tool, kind, question, yes string) (*mcp.Result, error) {
+	return s.decide(ctx, c, t, kind, question, yes, false)
+}
+
+// confirmOutward is confirm for an operation with effects beyond this
+// machine: a host that cannot ask is not taken at its word, the decision waits
+// in the queue for a person (NEEDS-YOU names the dashboard link or the CLI line).
+func (s *Set) confirmOutward(ctx context.Context, c *mcp.Call, t mcp.Tool, kind, question, yes string) (*mcp.Result, error) {
+	return s.decide(ctx, c, t, kind, question, yes, true)
+}
+
+// decide is confirm; strict holds a call from a host that cannot ask.
+func (s *Set) decide(ctx context.Context, c *mcp.Call, t mcp.Tool, kind, question, yes string, strict bool) (*mcp.Result, error) {
 	q := s.queue
 	if named := strings.TrimSpace(c.Str("decision")); named != "" {
 		d, ok := q.Get(named)
@@ -228,10 +254,14 @@ func (s *Set) confirm(ctx context.Context, c *mcp.Call, t mcp.Tool, kind, questi
 		}
 		return s.answered(ctx, c, d, false), nil
 	}
-	if !c.CanAsk() {
+	if !c.CanAsk() && !strict {
 		return nil, nil
 	}
 	d := q.open(kind, question, yes, c.Label(), c.Dir(), t.Spec().Name, callArgs(c))
+	if !c.CanAsk() {
+		snap, _ := q.Get(d.ID)
+		return s.needsYou(snap), nil
+	}
 	wait := time.Duration(clientWaitS(c)) * s.timing.Second
 	wctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
@@ -354,6 +384,9 @@ func (s *Set) resumeDecision(ctx context.Context, c *mcp.Call, id string) (mcp.R
 		again[k] = v
 	}
 	again["decision"] = id
+	if name == "build" {
+		return s.buildJob(ctx, c.WithArgs(again))
+	}
 	return t.Call(ctx, c.WithArgs(again))
 }
 
