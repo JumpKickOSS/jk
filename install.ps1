@@ -47,11 +47,16 @@ function Install-Jk {
         }
         # Test-Checks: $ssl verifies the signature sig (bytes) over file by the base64 key k.
         function Test-Checks($ssl, $file, [byte[]]$sig, $k) {
+            # Windows PowerShell 5.1 turns a native command's stderr into an error record, which
+            # 'Stop' makes fatal: openssl's complaint about a signature that does not verify (a
+            # wrong key, a LibreSSL probed) must be a $false here, not the end of the install.
+            $ErrorActionPreference = 'Continue'
             try { $raw = [Convert]::FromBase64String($k) } catch { return $false }
             $prefix = [byte[]](0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00)
             [IO.File]::WriteAllBytes((Join-Path $tmp 'sig.bin'), $sig)
             [IO.File]::WriteAllBytes((Join-Path $tmp 'pub.der'), [byte[]]($prefix + $raw))
-            & $ssl pkeyutl -verify -pubin -keyform DER -inkey (Join-Path $tmp 'pub.der') -rawin -in $file -sigfile (Join-Path $tmp 'sig.bin') *> $null
+            try { & $ssl pkeyutl -verify -pubin -keyform DER -inkey (Join-Path $tmp 'pub.der') -rawin -in $file -sigfile (Join-Path $tmp 'sig.bin') *> $null }
+            catch { return $false }
             return ($LASTEXITCODE -eq 0)
         }
         # An openssl that verifies ed25519 (OpenSSL 3; PowerShell has no ed25519): the ones on
