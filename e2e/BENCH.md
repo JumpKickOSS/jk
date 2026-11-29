@@ -3085,3 +3085,20 @@ Did not help (measured, reverted): a cap on the file-backed resident set (pages 
 question past 80 MiB): one question on jk's tree reads 66–130 MiB of the 169 MiB snapshot by
 itself (a glob find scans every name; a usages answer ~66 MiB), so a burst of six questions
 peaked at 131 MiB of file pages with it, 134 without.
+
+## Day-one audit (branch `audit`, worker Q3, 2026-11-29)
+
+One heavy run on the machine at a time (`/var/tmp/jkd-heavy.lock`); one run each, the 1-minute load
+beside it. The results are tables in `docs/parity-audit.md`.
+
+- `TestJavaNewEveryTemplate` (now also `jk build`, `jk run` and, recorded, `jk guard`): 13 of 13
+  offline from copies of this machine's stores, no request sent, 424 s (load 19.8 → 0.9); 13 of 13
+  from empty stores with Central, 465 s (load 5.5 → 1.3); `jk guard` fails on 11 of 13 (474 s,
+  load 35.7 → 2.0).
+- `TestJavaDayOneExamples` (49 jk-examples scenarios): 953 s (load 13.0 → 2.1).
+- `TestSelfHostJavaTree` under the lock (load 17.9 → 8.2): cold 36.3 s, tree peak 2,261 MiB
+  (javac 2,034, host 228, jkd 71); no-op 0.33 s; after the idle-out 0.20 s; body edit 0.42 s; ABI
+  edit (42 compiles) 10.2 s, 1,762 MiB; jkd 59–75 MiB. Against the cutover's 35.0 s and
+  2,024 MiB: **1.3 s and 237 MiB worse cold** in one run at a higher load (wave D's cold peaks
+  spread 2,325–2,591 MiB); the edits level.
+- `go test ./e2e ./packs/java/...`: pass, 3 min 29 s (load 2.0 → 15.5). `scripts/ci/checks.sh`: pass.
