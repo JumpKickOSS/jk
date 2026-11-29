@@ -180,7 +180,7 @@ func symbol(pattern string) string {
 }
 
 func deny(prog, host string) string {
-	reason := "This project builds with jk, not `" + prog + "`. Call MCP `build` (`build(kind=build)` builds), else `jk -a test`; " +
+	reason := "This project builds with jk, not `" + prog + "`. Call MCP `build` (`build(kind=build)` builds), else `jk test -a`; " +
 		"`deps` or `jk add <package>` / `jk remove <package>` edit dependencies. `skill` has the rest."
 	if host == Copilot {
 		var b bytes.Buffer

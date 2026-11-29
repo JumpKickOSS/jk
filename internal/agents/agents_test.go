@@ -1,6 +1,7 @@
 package agents
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -153,7 +154,7 @@ func TestInstallEveryAgentAndIdempotence(t *testing.T) {
 		t.Errorf(".mcp.json:\n%s", got)
 	}
 	settings := read(t, root, claudeSettings)
-	for _, want := range []string{`"mcp__jk"`, `"Bash(jk *)"`, `"enabledMcpjsonServers"`, `"matcher": "Bash|Grep"`, `"command": "jk agent-hook --deny mk,mkw"`} {
+	for _, want := range []string{`"mcp__jk"`, `"Bash(jk build *)"`, `"Bash(jk test)"`, `"ask": [`, `"Bash(jk publish *)"`, `"Bash(jk decide *)"`, `"enabledMcpjsonServers"`, `"matcher": "Bash|Grep"`, `"command": "jk agent-hook --deny mk,mkw"`} {
 		if !strings.Contains(settings, want) {
 			t.Errorf("settings lack %s:\n%s", want, settings)
 		}
@@ -374,4 +375,55 @@ func TestShippedPacksParts(t *testing.T) {
 	s := Section(Caps{Deps: true, Rename: true}, packs)
 	sectionCeiling.Check(t, "section with every shipped pack", len(s))
 	t.Logf("section with every shipped pack: %d bytes; hook: %s", len(s), HookCommand(Caps{}, packs))
+}
+
+func TestClaudePermissionsAreNarrow(t *testing.T) {
+	for _, v := range AskVerbs {
+		if slices.Contains(AllowedVerbs, v) {
+			t.Errorf("%s is both allowed and asked", v)
+		}
+	}
+	root := t.TempDir()
+	write(t, root, claudeSettings, `{"permissions":{"allow":["Bash(jk *)","Bash(npm test)"],"ask":["Bash(rm *)"]}}`)
+	r, err := Install(root, Options{Mode: All})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(r.Notes, AllowNote) {
+		t.Errorf("notes %v lack what the settings allow", r.Notes)
+	}
+	var doc struct {
+		Permissions struct {
+			Allow []string `json:"allow"`
+			Ask   []string `json:"ask"`
+		} `json:"permissions"`
+	}
+	if err := json.Unmarshal([]byte(read(t, root, claudeSettings)), &doc); err != nil {
+		t.Fatal(err)
+	}
+	allow, ask := doc.Permissions.Allow, doc.Permissions.Ask
+	if slices.Contains(allow, "Bash(jk *)") {
+		t.Errorf("the every-verb rule stayed: %v", allow)
+	}
+	for _, want := range []string{"Bash(npm test)", "mcp__jk", "Bash(jk build)", "Bash(jk test *)", "Bash(jk code *)", "Bash(jk results *)"} {
+		if !slices.Contains(allow, want) {
+			t.Errorf("allow lacks %s: %v", want, allow)
+		}
+	}
+	for _, v := range AskVerbs {
+		for _, rule := range []string{"Bash(jk " + v + ")", "Bash(jk " + v + " *)"} {
+			if slices.Contains(allow, rule) || !slices.Contains(ask, rule) {
+				t.Errorf("%s: allowed %v, asked %v", rule, slices.Contains(allow, rule), slices.Contains(ask, rule))
+			}
+		}
+	}
+	if !slices.Contains(ask, "Bash(rm *)") {
+		t.Errorf("the project's own ask rule went: %v", ask)
+	}
+	if _, err := Remove(root, Caps{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, root, claudeSettings); got != "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(npm test)\"\n    ],\n    \"ask\": [\n      \"Bash(rm *)\"\n    ]\n  }\n}\n" {
+		t.Errorf("after remove:\n%s", got)
+	}
 }

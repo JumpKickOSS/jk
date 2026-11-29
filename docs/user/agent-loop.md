@@ -10,7 +10,7 @@ scrape nothing else.
 | some tests / one suite | `jk test -S T` / `-s s` | `build(tests=["T"])` / `build(suites=["s"])` |
 | format, or check it | `jk format` / `--check` | `build(kind=format)` / `check=true` |
 | every problem, with lines | `jk results -A` | `diagnostics()` |
-| an agent's terse report | `jk -a test` | (always) |
+| an agent's terse report | `jk test -a` | (always) |
 
 This table is the skill's own (`internal/mcp/tools/skill/SKILL.md`, printed by `jk skill`).
 

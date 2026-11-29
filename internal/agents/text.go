@@ -79,7 +79,7 @@ func Section(caps Caps, packs []Pack) string {
 	b.WriteString("**JumpKick** (`jk`) builds, tests and indexes this project: `jk` MCP tools first, the CLI as fallback.\n")
 	b.WriteString("JumpKick rewrites this section; put project rules outside the markers.\n\n")
 	b.WriteString("| To | MCP | CLI |\n|---|---|---|\n")
-	b.WriteString("| test, fix what the verdict names, rerun | `build()` | `jk -a test` |\n")
+	b.WriteString("| test, fix what the verdict names, rerun | `build()` | `jk test -a` |\n")
 	b.WriteString("| some tests / one suite | `build(tests=[T])` / `build(suites=[s])` | `-S T` / `-s s` |\n")
 	b.WriteString("| build | `build(kind=build)` | `jk -a build` |\n")
 	b.WriteString("| every error of the last run | `diagnostics()` | `jk results -A` |\n")

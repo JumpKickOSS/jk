@@ -208,7 +208,7 @@ func jsonInt(n int) json.Number { return json.Number(fmt.Sprint(n)) }
 func hostRules(caps Caps, deny []string) string {
 	var b strings.Builder
 	b.WriteString("This project builds with JumpKick (`jk`), whose tools are on the `jk` MCP server. Test and build with\n")
-	b.WriteString("`build()` (in a shell `jk -a test`)")
+	b.WriteString("`build()` (in a shell `jk test -a`)")
 	if len(deny) > 0 {
 		b.WriteString(", never with `" + strings.Join(deny, "`, `") + "`")
 	}

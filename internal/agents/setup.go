@@ -60,7 +60,43 @@ const Server = "jk"
 // Notes a setup adds.
 const (
 	TrustNote = "Agents ignore AGENTS.md and .mcp.json until you trust this folder"
+	// AllowNote is what a host's settings let an agent run unasked.
+	AllowNote = "Claude Code may run jk's read, build, test and code verbs unasked; publish, release, install, image, self, repo, auth, decide, trust, daemon, tool and agents always ask, and every other jk verb asks as Claude Code's default does (.claude/settings.json)"
 )
+
+// AllowedVerbs are the jk verbs a host may run unasked: reading reports, building, checking,
+// testing and asking the code graph. What they change stays in the workspace, its build outputs
+// and jk's caches.
+var AllowedVerbs = []string{
+	"build", "test", "check", "compile", "vet", "lint", "format", "verify", "lock",
+	"package", "dist", "docs", "assemble", "native", "guard", "audit", "deny",
+	"results", "details", "history", "flaky", "slowest", "stats", "explain", "jobs", "selective", "tasks",
+	"code", "deps", "why", "outdated", "status", "ping", "doctor", "version", "skill",
+}
+
+// AskVerbs are the jk verbs a host asks about even where a broader rule of the user's allows jk:
+// their effects reach beyond this machine's build outputs (publish, release, install, uninstall,
+// image), or they hand out authority (self updates jk, repo and auth log in, decide answers the
+// decisions an agent's own calls wait on, trust admits code to run, daemon installs a service,
+// tool runs code by coordinate, agents rewrites these rules).
+var AskVerbs = []string{"publish", "release", "install", "uninstall", "image", "self", "repo", "auth", "decide", "trust", "daemon", "tool", "agents"}
+
+// legacyAllow is the rule older jk wrote: every jk verb unasked.
+const legacyAllow = "Bash(jk *)"
+
+// bashRules is each verb's two Claude Code rules: the bare verb and the verb with arguments.
+func bashRules(verbs []string) []any {
+	out := make([]any, 0, 2*len(verbs))
+	for _, v := range verbs {
+		out = append(out, "Bash(jk "+v+")", "Bash(jk "+v+" *)")
+	}
+	return out
+}
+
+// claudeRule reports whether v is a permission rule jk writes (or once wrote).
+func claudeRule(v any) bool {
+	return v == "mcp__jk" || v == legacyAllow || slices.Contains(bashRules(AllowedVerbs), v) || slices.Contains(bashRules(AskVerbs), v)
+}
 
 // Options is one setup.
 type Options struct {
@@ -157,6 +193,9 @@ func Wanted(root string, mode Mode, present []string) []string {
 func Install(root string, o Options) (Result, error) {
 	r := Result{root: root}
 	r.Notes = append(r.Notes, TrustNote)
+	if slices.Contains(Wanted(root, o.Mode, o.Present), Claude) {
+		r.Notes = append(r.Notes, AllowNote)
+	}
 	c, err := SyncGuide(root, Section(o.Caps, o.Packs))
 	if err != nil {
 		return r, err
@@ -274,8 +313,10 @@ func putServer(o *object, table string, server *object) error {
 	return nil
 }
 
-// claudeWire allows jk's MCP tools and its CLI, enables the project's jk server, and adds jk's
-// pre-tool hook (or brings an older jk hook entry's command up to date).
+// claudeWire allows jk's MCP tools and its read, build and test verbs, makes the outward and
+// authority verbs ask ([AskVerbs]; Claude Code's ask rules win over allow rules), enables the
+// project's jk server, and adds jk's pre-tool hook (or brings an older jk hook entry's command up
+// to date). The every-verb rule older jk wrote is taken out.
 func claudeWire(o *object, hook string) error {
 	perms, err := o.child("permissions")
 	if err != nil {
@@ -285,12 +326,23 @@ func claudeWire(o *object, hook string) error {
 	if err != nil {
 		return fmt.Errorf("permissions.%w", err)
 	}
-	for _, a := range []string{"mcp__jk", "Bash(jk *)"} {
-		if !slices.Contains(allow, any(a)) {
+	allow = slices.DeleteFunc(allow, func(v any) bool { return v == legacyAllow })
+	for _, a := range append([]any{"mcp__jk"}, bashRules(AllowedVerbs)...) {
+		if !slices.Contains(allow, a) {
 			allow = append(allow, a)
 		}
 	}
 	perms.set("allow", allow)
+	ask, err := perms.list("ask")
+	if err != nil {
+		return fmt.Errorf("permissions.%w", err)
+	}
+	for _, a := range bashRules(AskVerbs) {
+		if !slices.Contains(ask, a) {
+			ask = append(ask, a)
+		}
+	}
+	perms.set("ask", ask)
 	enabled, err := o.list("enabledMcpjsonServers")
 	if err != nil {
 		return err
@@ -313,8 +365,15 @@ func claudeUnwire(o *object) error {
 		if err != nil {
 			return fmt.Errorf("permissions.%w", err)
 		}
-		allow = slices.DeleteFunc(allow, func(v any) bool { return v == "mcp__jk" || v == "Bash(jk *)" })
+		allow = slices.DeleteFunc(allow, claudeRule)
 		setOrDrop(perms, "allow", allow)
+		ask, err := perms.list("ask")
+		if err != nil {
+			return fmt.Errorf("permissions.%w", err)
+		}
+		if ask != nil {
+			setOrDrop(perms, "ask", slices.DeleteFunc(ask, claudeRule))
+		}
 		if perms.empty() {
 			o.del("permissions")
 		}
