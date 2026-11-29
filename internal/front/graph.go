@@ -10,6 +10,7 @@ import (
 
 	"jumpkick.build/jk/internal/graph"
 	"jumpkick.build/jk/internal/graphapi"
+	"jumpkick.build/jk/internal/graphask"
 	"jumpkick.build/jk/internal/graphsvc"
 	"jumpkick.build/jk/internal/mcp/tools"
 	"jumpkick.build/jk/internal/rpc"
@@ -43,7 +44,7 @@ func (g *graphs) view(ctx context.Context, dir string, env map[string]string) (g
 	}
 	v, line := g.fresh.bring(ctx, v, func() (graphsvc.View, error) { return g.svc.Answer(graphsvc.WithEnv(ctx, env), dir) })
 	v.AddNote(line)
-	v.AddNote(g.tests.ensure(v.Root, v.Uncompiled))
+	v.AddNote(g.tests.ensure(v.Root, v.Uncompiled, func() []string { return touchedMembers(ctx, v) }))
 	return v, nil
 }
 
@@ -202,4 +203,23 @@ func firstNonEmpty(s ...string) string {
 		}
 	}
 	return ""
+}
+
+// touchedMembers is the members of the never-compiled files the question asked with ctx touches
+// (inScope: its files, or files spelling its names); nil when it names none, or when nothing is
+// uncompiled.
+func touchedMembers(ctx context.Context, v graphsvc.View) []string {
+	if len(v.Uncompiled) == 0 {
+		return nil
+	}
+	a := graphask.Of(ctx)
+	if len(a.Files) == 0 && len(a.Names) == 0 {
+		return nil
+	}
+	var out []string
+	for d := range inScope(v.Root, v.Uncompiled, a) {
+		out = append(out, d)
+	}
+	slices.Sort(out)
+	return out
 }

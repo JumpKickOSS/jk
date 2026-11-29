@@ -20,7 +20,9 @@ import (
 // compiles their tests and runs none (the test stage's step kinds skipped). Any other job that
 // arrives cancels it at once; what it compiled stays in the action cache, and it starts again
 // once jkd is idle. Its passing build refreshes the graph as every passing build does, so the
-// next question is exact. The answer that started it says so.
+// next question is exact. The answer that started it says so. The members whose files the
+// question that started it touches (they spell a name it is about) are compiled first, in a
+// build of their own, so its answer is exact in seconds; then the rest.
 type testCompiles struct {
 	jobs      tools.Jobs
 	journal   tools.Journal // nil: outcomes name the job only
@@ -37,6 +39,7 @@ type testCompiles struct {
 type testRun struct {
 	key     string // the members and file counts it was started for
 	members []string
+	first   []string // the members the question that started it touches, compiled first; nil: none
 	files   int
 	set     map[string]bool // the files, for telling after a passing run what no build compiles
 	passed  bool
@@ -130,8 +133,9 @@ func sample(set map[string]bool, n int) []string {
 }
 
 // ensure starts (or reports on) the background compile of uncompiled's members for root; the
-// line an answer adds, "" for none.
-func (t *testCompiles) ensure(root string, uncompiled map[string][]string) string {
+// line an answer adds, "" for none. touched, when not nil, says which members of those files the
+// question touches (asked only when a compile starts): it builds them first.
+func (t *testCompiles) ensure(root string, uncompiled map[string][]string, touched func() []string) string {
 	if t == nil || len(uncompiled) == 0 || len(t.testKinds()) == 0 {
 		return ""
 	}
@@ -171,6 +175,11 @@ func (t *testCompiles) ensure(root string, uncompiled map[string][]string) strin
 		return fmt.Sprintf("jkd's background compile of these tests did not make them exact (%s); a build that compiles the tests (jk build without -S) does.", r.outcome)
 	}
 	r = &testRun{key: key, members: members, files: files, set: set, started: time.Now()}
+	if touched != nil {
+		if first := touched(); len(first) < len(members) {
+			r.first = slices.Sorted(slices.Values(first))
+		}
+	}
 	t.runs[root] = r
 	go t.run(root, r)
 	return fmt.Sprintf("jkd started compiling the tests of %d member%s in the background (it yields to any build) to make %d file%s exact; ask again in a minute.",
@@ -188,12 +197,17 @@ func (t *testCompiles) run(root string, r *testRun) {
 		t.log.Info("graph: background test compile", "root", root, "members", len(r.members), "outcome", outcome, "yields", r.yields, "wall", time.Since(r.started))
 	}
 	deadline := time.Now().Add(testCompileWait)
+	first := r.first // the question's members, then every one
 	for {
 		if !t.waitIdle(0, deadline) {
 			end("jkd was never idle long enough")
 			return
 		}
-		id, err := t.jobs.Submit(ctx, tools.JobSpec{Kind: "build", Dir: root, Members: r.members, SkipKinds: t.testKinds(), Workers: testWorkers(), Session: "jkd graph", Goal: "compile the tests for exact graph facts"})
+		members, goal := r.members, "compile the tests for exact graph facts"
+		if len(first) > 0 {
+			members, goal = first, "compile the tests a graph question touches, for exact facts"
+		}
+		id, err := t.jobs.Submit(ctx, tools.JobSpec{Kind: "build", Dir: root, Members: members, SkipKinds: t.testKinds(), Workers: testWorkers(), Session: "jkd graph", Goal: goal})
 		if err != nil {
 			end("not started: " + err.Error())
 			return
@@ -202,6 +216,12 @@ func (t *testCompiles) run(root string, r *testRun) {
 		r.job = id
 		t.mu.Unlock()
 		yielded := t.watch(ctx, id)
+		if !yielded && len(first) > 0 {
+			outcome, _ := t.settled(id)
+			t.log.Info("graph: background test compile of the question's members", "root", root, "members", len(first), "outcome", outcome, "wall", time.Since(r.started))
+			first = nil
+			continue // the rest: a member that failed fails that build too, which says which
+		}
 		if !yielded {
 			outcome, passed := t.settled(id)
 			t.mu.Lock()

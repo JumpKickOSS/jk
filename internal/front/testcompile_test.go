@@ -3,6 +3,7 @@ package front
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -68,7 +69,7 @@ func TestTestCompilesYield(t *testing.T) {
 	tc := newTestCompiles(jobs, nil, func() []string { return []string{"x:test"} }, slog.New(slog.DiscardHandler))
 	tc.poll, tc.idleFor = time.Millisecond, 5*time.Millisecond
 	user, _ := jobs.Submit(context.Background(), tools.JobSpec{Kind: "build"}) // a build is running
-	line := tc.ensure("/ws", map[string][]string{"impl": {"impl/src/test/A.x", "impl/src/test/B.x"}})
+	line := tc.ensure("/ws", map[string][]string{"impl": {"impl/src/test/A.x", "impl/src/test/B.x"}}, nil)
 	if !strings.Contains(line, "started compiling the tests of 1 member") || !strings.Contains(line, "2 files") {
 		t.Errorf("first line: %s", line)
 	}
@@ -81,7 +82,7 @@ func TestTestCompilesYield(t *testing.T) {
 	if s := jobs.submitted[1]; s.Kind != "build" || len(s.Members) != 1 || s.Members[0] != "impl" || len(s.SkipKinds) != 1 || s.SkipKinds[0] != "x:test" || s.Workers != testCompileWorkers {
 		t.Errorf("its job: %+v", s)
 	}
-	if line := tc.ensure("/ws", map[string][]string{"impl": {"a", "b"}}); !strings.Contains(line, "is compiling") {
+	if line := tc.ensure("/ws", map[string][]string{"impl": {"a", "b"}}, nil); !strings.Contains(line, "is compiling") {
 		t.Errorf("while it runs: %s", line)
 	}
 	// A build arrives: the background compile is cancelled, then started again once idle.
@@ -103,7 +104,7 @@ func TestTestCompilesYield(t *testing.T) {
 		t.Errorf("yields %d", r.yields)
 	}
 	// The same files again soon: not tried again, and the answer says how to make them exact.
-	if line := tc.ensure("/ws", map[string][]string{"impl": {"a", "b"}}); !strings.Contains(line, "jk build without -S") {
+	if line := tc.ensure("/ws", map[string][]string{"impl": {"a", "b"}}, nil); !strings.Contains(line, "jk build without -S") {
 		t.Errorf("after it: %s", line)
 	}
 }
@@ -121,11 +122,11 @@ func TestTestCompilesStopForFilesNoBuildCompiles(t *testing.T) {
 	jobs := &fakeJobs{live: map[int64]tools.JobSpec{}}
 	tc := newTestCompiles(jobs, passingJournal{}, func() []string { return []string{"x:test"} }, slog.New(slog.DiscardHandler))
 	tc.poll, tc.idleFor = time.Millisecond, time.Millisecond
-	tc.ensure("/ws", map[string][]string{"a": {"a/T.x", "a/package-info.x"}, "b": {"b/T.x"}})
+	tc.ensure("/ws", map[string][]string{"a": {"a/T.x", "a/package-info.x"}, "b": {"b/T.x"}}, nil)
 	waitFor(t, "the compile", func() bool { jobs.mu.Lock(); defer jobs.mu.Unlock(); return len(jobs.submitted) == 1 })
 	jobs.settle(1)
 	waitFor(t, "the end", func() bool { tc.mu.Lock(); defer tc.mu.Unlock(); return !tc.runs["/ws"].ended.IsZero() })
-	if line := tc.ensure("/ws", map[string][]string{"a": {"a/package-info.x"}}); line != "" {
+	if line := tc.ensure("/ws", map[string][]string{"a": {"a/package-info.x"}}, nil); line != "" {
 		t.Errorf("a file no build compiles: %q", line)
 	}
 	time.Sleep(10 * time.Millisecond)
@@ -133,7 +134,7 @@ func TestTestCompilesStopForFilesNoBuildCompiles(t *testing.T) {
 		t.Errorf("submits %d, want 1", n)
 	}
 	// A new file is another matter.
-	if line := tc.ensure("/ws", map[string][]string{"a": {"a/package-info.x", "a/New.x"}}); !strings.Contains(line, "started compiling") {
+	if line := tc.ensure("/ws", map[string][]string{"a": {"a/package-info.x", "a/New.x"}}, nil); !strings.Contains(line, "started compiling") {
 		t.Errorf("a new file: %q", line)
 	}
 }
@@ -156,7 +157,7 @@ func TestBackgroundCompileIsNotTheAgentsBuild(t *testing.T) {
 	jobs := &fakeJobs{live: map[int64]tools.JobSpec{}}
 	tc := newTestCompiles(jobs, nil, func() []string { return []string{"x:test"} }, slog.New(slog.DiscardHandler))
 	tc.poll, tc.idleFor = time.Millisecond, 5*time.Millisecond
-	tc.ensure("/ws", map[string][]string{"impl": {"impl/src/test/A.x"}})
+	tc.ensure("/ws", map[string][]string{"impl": {"impl/src/test/A.x"}}, nil)
 	waitFor(t, "the background compile", func() bool { jobs.mu.Lock(); defer jobs.mu.Unlock(); return len(jobs.submitted) == 1 })
 	pub, _ := jobs.Submit(context.Background(), tools.JobSpec{Kind: "publish", Publish: &tools.PublishSpec{}})
 	waitFor(t, "the background compile to yield", func() bool {
@@ -179,4 +180,39 @@ func TestBackgroundCompileIsNotTheAgentsBuild(t *testing.T) {
 	}
 	jobs.settle(pub)
 	waitFor(t, "the restart after the publish", func() bool { jobs.mu.Lock(); defer jobs.mu.Unlock(); return len(jobs.submitted) == 3 })
+}
+
+// The members the question that started the compile touches are built first, in a build of
+// their own; then every member. A question touching every member (or naming none) builds all at once.
+func TestTestCompilesQuestionMembersFirst(t *testing.T) {
+	for _, c := range []struct {
+		touched func() []string
+		want    [][]string
+	}{
+		{func() []string { return []string{"b"} }, [][]string{{"b"}, {"a", "b", "c"}}},
+		{func() []string { return []string{"a", "b", "c"} }, [][]string{{"a", "b", "c"}}},
+		{nil, [][]string{{"a", "b", "c"}}},
+	} {
+		jobs := &fakeJobs{live: map[int64]tools.JobSpec{}}
+		tc := newTestCompiles(jobs, nil, func() []string { return []string{"x:test"} }, slog.New(slog.DiscardHandler))
+		tc.poll, tc.idleFor = time.Millisecond, 2*time.Millisecond
+		tc.ensure("/ws", map[string][]string{"a": {"a/T.x"}, "b": {"b/T.x"}, "c": {"c/T.x"}}, c.touched)
+		for i, want := range c.want {
+			waitFor(t, "a build", func() bool { jobs.mu.Lock(); defer jobs.mu.Unlock(); return len(jobs.submitted) == i+1 })
+			jobs.mu.Lock()
+			got := jobs.submitted[i]
+			jobs.mu.Unlock()
+			if !slices.Equal(got.Members, want) || !slices.Equal(got.SkipKinds, []string{"x:test"}) {
+				t.Errorf("build %d: members %v skip %v, want %v", i+1, got.Members, got.SkipKinds, want)
+			}
+			jobs.settle(int64(i + 1))
+		}
+		time.Sleep(20 * time.Millisecond)
+		jobs.mu.Lock()
+		n := len(jobs.submitted)
+		jobs.mu.Unlock()
+		if n != len(c.want) {
+			t.Errorf("%d builds, want %d", n, len(c.want))
+		}
+	}
 }
