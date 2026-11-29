@@ -128,7 +128,8 @@ took 1 min 53 s at load 34.
 
 ## CI
 
-`.github/workflows/ci.yml`, on every push and pull request, on Linux, macOS and Windows:
+`.github/workflows/ci.yml`. Every push and pull request runs only `scripts/ci/checks.sh` on Linux, so a
+push is never held up by slow runners. Once a day and on request it runs everything:
 - `scripts/ci/checks.sh`: gofmt, vet (all three GOOS on Linux), `go test -race -short ./...`, the
   notices check, shellcheck, and an `install.ps1` parse.
 - `scripts/ci/e2e.sh`: the e2e suite and the pack suites, then `e2e/perfgate` over the metrics the

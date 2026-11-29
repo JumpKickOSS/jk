@@ -27,7 +27,7 @@ scripts/ci/e2e.sh        # the end-to-end suite and the pack suites, then the pe
 scripts/ci/e2e.sh --slow # also the slow tests (go test -tags slow ./e2e)
 ```
 
-CI runs the same scripts on Linux, macOS and Windows (`.github/workflows/ci.yml`).
+CI runs `scripts/ci/checks.sh` on Linux on every push and pull request, and the rest (macOS, Windows, the end-to-end and pack suites, the slow jobs) once a day and on request (`.github/workflows/ci.yml`).
 
 - **Scratch** goes to `/var/tmp` or the project folder, never `/tmp`: it is RAM on most Linux
   machines. Use `TMPDIR=/var/tmp/<dir> go test ./e2e`.

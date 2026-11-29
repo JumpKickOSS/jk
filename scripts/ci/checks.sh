@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# The checks every push and pull request runs on Linux, macOS and Windows (CI's checks job):
+# The checks every push and pull request runs on Linux, and the daily run also on macOS and
+# Windows (CI's checks and platforms jobs):
 # format, vet (on Linux also for the other two platforms), race tests in short mode, the
 # third-party notices up to date, and the installers' syntax. Run it from the repository root;
 # it runs the same on a workstation.

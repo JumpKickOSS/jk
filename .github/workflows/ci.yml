@@ -1,5 +1,8 @@
-# Checks, the end-to-end suite and the pack suites on Linux, macOS and Windows; on a schedule
-# also the slow tests, the network-gated ones, the self-host build and the performance gate.
+# Light and fast on every push and pull request: one job on Linux (format, vet for all three
+# platforms, race tests in short mode, notices, installers). Everything slower runs once a day and
+# on request, and never blocks a push: the checks on macOS and Windows, the end-to-end suite on all
+# three, the Java pack's suites, the slow and network-gated tests, the self-host build and the
+# performance gate. Run any of it on a workstation with the scripts in scripts/ci.
 # Every action is pinned by commit (its release tag in the comment). The scripts the jobs run are
 # in scripts/ci and run the same on a workstation.
 name: ci
@@ -9,7 +12,7 @@ on:
     branches: [main]
   pull_request:
   schedule:
-    - cron: "23 5 * * *" # daily: the slow, network and self-host jobs
+    - cron: "23 5 * * *" # daily: everything but the push-time checks
   workflow_dispatch:
     inputs:
       selfhost:
@@ -22,7 +25,7 @@ permissions:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
 
 env:
   GOTOOLCHAIN: local
@@ -30,11 +33,29 @@ env:
 
 jobs:
   checks:
+    name: checks (linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Checks
+        shell: bash
+        run: scripts/ci/checks.sh
+
+  # The same checks on the slower runners: daily and on request only.
+  platforms:
     name: checks (${{ matrix.os }})
+    needs: checks
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -51,6 +72,7 @@ jobs:
   e2e:
     name: e2e (${{ matrix.os }})
     needs: checks
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:
@@ -73,6 +95,7 @@ jobs:
   java:
     name: java pack (ubuntu)
     needs: checks
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
