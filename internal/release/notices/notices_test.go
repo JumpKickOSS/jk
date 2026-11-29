@@ -46,3 +46,42 @@ func TestReadTexts(t *testing.T) {
 		})
 	}
 }
+
+// The Go distribution's licence beside GOROOT when a package manager moved it there (Homebrew's
+// libexec), and GOROOT's own when it has one.
+func TestGoTexts(t *testing.T) {
+	bsd := "Copyright 2009 The Go Authors.\n\nRedistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:\n"
+	for _, c := range []struct {
+		name  string
+		files map[string]string
+		want  []string
+	}{
+		{"in GOROOT", map[string]string{"libexec/LICENSE": bsd, "libexec/PATENTS": "p", "LICENSE": bsd}, []string{"LICENSE", "PATENTS"}},
+		{"beside GOROOT", map[string]string{"libexec/PATENTS": "p", "LICENSE": bsd}, []string{"LICENSE", "PATENTS"}},
+		{"nowhere", map[string]string{"libexec/PATENTS": "p"}, []string{"PATENTS"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			for f, body := range c.files {
+				p := filepath.Join(dir, filepath.FromSlash(f))
+				if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			ts, err := goTexts(filepath.Join(dir, "libexec"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, x := range ts {
+				got = append(got, x.Name)
+			}
+			if !slices.Equal(got, c.want) {
+				t.Errorf("texts %v, want %v", got, c.want)
+			}
+		})
+	}
+}

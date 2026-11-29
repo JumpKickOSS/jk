@@ -191,7 +191,7 @@ func GoModules(root string, pkgs []string) ([]Component, error) {
 	if err != nil {
 		return nil, err
 	}
-	ts, err := ReadTexts(goroot)
+	ts, err := goTexts(goroot)
 	if err != nil {
 		return nil, err
 	}
@@ -199,6 +199,21 @@ func GoModules(root string, pkgs []string) ([]Component, error) {
 		License: LicenseOf(ts), Source: "https://go.dev", Texts: ts})
 	Sort(out)
 	return out, nil
+}
+
+// goTexts is the licence and notice files of the Go distribution at goroot. A package manager may
+// move its LICENSE out of GOROOT (Homebrew keeps GOROOT in <prefix>/libexec and the licence in
+// <prefix>): when goroot's own files name no licence, those of the directory above are added.
+func goTexts(goroot string) ([]Text, error) {
+	ts, err := ReadTexts(goroot)
+	if err != nil || LicenseOf(ts) != "" {
+		return ts, err
+	}
+	up, err := ReadTexts(filepath.Dir(goroot))
+	if err != nil || LicenseOf(up) == "" {
+		return ts, nil
+	}
+	return append(up, ts...), nil
 }
 
 func goDist(root string) (goroot, version string, err error) {
