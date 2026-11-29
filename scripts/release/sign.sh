@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # Signs release VERSION in SITE. The ed25519 signatures the clients check are mandatory:
 # SHA256SUMS.sig, and with --latest latest/LATEST and LATEST.sig, from the key in
-# $JK_RELEASE_SIGNING_KEY (base64 seed; a GitHub Actions secret). Then, as evidence a third party
+# $JK_RELEASE_SIGNING_KEY (base64 seed; a secret of the release environment) or in the file
+# $JK_RELEASE_SIGNING_KEY_FILE names (jk-dist keygen -out). Neither is ever printed. The key must
+# be one the installers build in (install.sh's BUILTIN_KEYS), or nothing a client trusts would
+# verify the release; JK_RELEASE_KEYS names others to accept. Then, as evidence a third party
 # can check without trusting that key, a Sigstore keyless signature bundle per archive and for
 # SHA256SUMS (<file>.sigstore.json), made by cosign with the workflow's OIDC identity; on a CI
 # runner (CI=true) that part is mandatory too, elsewhere it is skipped when cosign is absent.
@@ -15,8 +18,24 @@ version="${version#v}"
 latest=()
 [ "${3:-}" = --latest ] && latest=(-latest)
 
-[ -n "${JK_RELEASE_SIGNING_KEY:-}" ] || { echo "sign.sh: JK_RELEASE_SIGNING_KEY is empty: no release is published unsigned" >&2; exit 1; }
-go run ./internal/release/cmd/jk-dist sign -site "$site" -version "$version" "${latest[@]}"
+key=()
+if [ -n "${JK_RELEASE_SIGNING_KEY_FILE:-}" ]; then
+  key=(-key-file "$JK_RELEASE_SIGNING_KEY_FILE")
+elif [ -z "${JK_RELEASE_SIGNING_KEY:-}" ]; then
+  echo "sign.sh: JK_RELEASE_SIGNING_KEY is empty and JK_RELEASE_SIGNING_KEY_FILE unset: no release is published unsigned" >&2
+  exit 1
+fi
+trusted="${JK_RELEASE_KEYS:-$(sed -n 's/^BUILTIN_KEYS="\(.*\)"$/\1/p' install.sh)}"
+signed="$(go run ./internal/release/cmd/jk-dist sign -site "$site" -version "$version" "${latest[@]}" "${key[@]}")"
+echo "sign.sh: $signed"
+pub="${signed##* }"
+case ",${trusted// /,}," in
+  *",$pub,"*) ;;
+  *)
+    echo "sign.sh: the signing key's public half $pub is not a key the installers build in ($trusted): no client would trust this release" >&2
+    exit 1
+    ;;
+esac
 
 if ! command -v cosign >/dev/null 2>&1; then
   if [ "${CI:-}" = true ]; then

@@ -30,8 +30,6 @@ env:
 
 jobs:
   verify:
-    # Until the first release is published there is nothing to verify (vars.JK_RELEASE_KEYS unset).
-    if: vars.JK_RELEASE_KEYS != ''
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -51,10 +49,18 @@ jobs:
           JK_RELEASE_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
+          # The keys the installers build in, unless the variable names others; until install.sh
+          # names one, no release has been signed and there is nothing to verify.
+          export JK_RELEASE_KEYS="${JK_RELEASE_KEYS:-$(sed -n 's/^BUILTIN_KEYS="\(.*\)"$/\1/p' install.sh)}"
+          if [ -z "$JK_RELEASE_KEYS" ]; then
+            echo "::notice::install.sh builds in no release key yet: nothing to verify"
+            exit 0
+          fi
           if [ -n "$VERSION" ]; then
             scripts/release/verify.sh "$VERSION"
             exit 0
           fi
           scripts/release/verify.sh # LATEST
-          gh release list --repo "$JK_RELEASE_REPO" --limit 200 --json tagName --jq '.[].tagName' |
+          gh release list --repo "$JK_RELEASE_REPO" --exclude-drafts --limit 200 --json tagName --jq '.[].tagName' |
             while read -r tag; do scripts/release/verify.sh "${tag#v}"; done

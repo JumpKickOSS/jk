@@ -1,14 +1,22 @@
-# A release: on a tag v<version>, build every platform's archive from the tagged commit (twice,
-# from two paths, and compare: scripts/release/build.sh), sign SHA256SUMS and LATEST with the
-# release key (mandatory: the clients check these), add Sigstore keyless signatures and SLSA
-# build provenance as evidence, publish to the release site and a GitHub release after a
-# person approves the `release` environment, then verify what was published.
+# A release: on a tag v<version>, in four jobs (docs/design/release.md, "Releasing 0.70.0" is the
+# runbook):
 #
-# What the owner sets up first (docs/design/release.md, "What needs the owner"): the secret
-# JK_RELEASE_SIGNING_KEY (jk-dist keygen), its public key built into install.sh, install.ps1 and
-# the client; the `release` environment with required reviewers; the site's upload credentials
-# (secrets JK_SITE_UPLOAD_*, used by scripts/release/publish.sh); the Java pack's source
-# variables (ci.yml, job java).
+# 1. build: every platform's archive from the tagged commit, twice from two paths and compared
+#    (scripts/release/build.sh), with the Java pack assembled from packs/java/jvm in every archive
+#    and the release key that install.sh names built into the binaries. No secret.
+# 2. authenticode: the Windows executables (jk.exe, jkd.exe, jk-gocacheprog.exe and the Java
+#    pack's jk-manifest-rewrite.exe, both architectures) signed with Azure Artifact Signing, the way
+#    JumpKickOSS/jk-java signed jk.exe: GitHub OIDC to Azure in the `artifact-signing` environment
+#    (secrets AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID). Without those secrets it
+#    says so loudly and the release ships them unsigned, with a line in the notes.
+# 3. publish: in the `release` environment, so it starts only when a required reviewer approves,
+#    and the only job that can read JK_RELEASE_SIGNING_KEY: the signed executables put back
+#    (jk-dist swap-signed, which proves each is the build's with only a signature added), the
+#    ed25519 signatures the clients check (mandatory), Sigstore keyless bundles and SLSA build
+#    provenance as evidence, a check as a client, then the GitHub release: a draft until the site
+#    serves the version (the site is uploaded by hand, scripts/release/upload-site.sh), unless
+#    JK_SITE_UPLOAD_COMMAND lets this job upload it.
+# 4. verify: verify-release.yml against the site, when publish uploaded it.
 name: release
 
 on:
@@ -32,8 +40,6 @@ jobs:
     timeout-minutes: 90
     permissions:
       contents: read
-      id-token: write # Sigstore keyless signing and the provenance attestation
-      attestations: write
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
@@ -65,62 +71,228 @@ jobs:
         shell: bash
         env:
           VERSION: ${{ steps.version.outputs.version }}
-          # Built into the binaries (release.BuiltinKeys); install.sh and install.ps1 must name
-          # the same keys, or the build fails.
+          # Unset, the keys install.sh's BUILTIN_KEYS names; install.ps1 must name the same, and a
+          # build with none is refused.
           JK_RELEASE_KEYS: ${{ vars.JK_RELEASE_KEYS }}
         run: scripts/release/build.sh "$VERSION" "$RUNNER_TEMP/site"
+      - name: The Windows executables, for Authenticode
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: go run ./internal/release/cmd/jk-dist windows-exes -site "$RUNNER_TEMP/site" -version "$VERSION" -out "$RUNNER_TEMP/windows-exes"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-site
+          path: ${{ runner.temp }}/site
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-unsigned
+          path: ${{ runner.temp }}/windows-exes
+          if-no-files-found: error
+          retention-days: 7
+
+  # No checkout: nothing from the repository runs where the signing identity is, only the pinned
+  # Azure actions on the build's executables.
+  authenticode:
+    needs: build
+    runs-on: windows-2022
+    timeout-minutes: 30
+    environment: artifact-signing # tags v* only; its federated credential is this repository's
+    permissions:
+      contents: read
+      id-token: write # the OIDC exchange with Azure, nothing else
+    outputs:
+      signed: ${{ steps.ids.outputs.signed }}
+    steps:
+      - id: ids
+        name: The signing identity
+        shell: bash
+        env:
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+        run: |
+          set -euo pipefail
+          missing=()
+          for id in AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID; do
+            [[ -n "${!id}" ]] || missing+=("$id")
+          done
+          if [[ ${#missing[@]} -gt 0 ]]; then
+            msg="Authenticode skipped: ${missing[*]} not set in the artifact-signing environment; the Windows executables of this release ship unsigned (docs/design/release.md, Authenticode)"
+            echo "::warning title=Windows executables not signed::$msg"
+            echo "### $msg" >>"$GITHUB_STEP_SUMMARY"
+            echo "signed=false" >>"$GITHUB_OUTPUT"
+          else
+            echo "signed=true" >>"$GITHUB_OUTPUT"
+          fi
+      - if: steps.ids.outputs.signed == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-unsigned
+          path: ${{ runner.temp }}/exes
+      - id: files
+        if: steps.ids.outputs.signed == 'true'
+        name: Files to sign
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/exes"
+          mapfile -t files < <(find . -type f -iname '*.exe' | LC_ALL=C sort)
+          [[ ${#files[@]} -ge 8 ]] || { echo "::error::${#files[@]} executables, want at least 8 (four per Windows architecture)"; exit 1; }
+          printf 'to sign: %s\n' "${files[@]}"
+          {
+            echo "files<<EOF_FILES"
+            for f in "${files[@]}"; do cygpath -w "$PWD/${f#./}"; done
+            echo "EOF_FILES"
+          } >>"$GITHUB_OUTPUT"
+      - if: steps.ids.outputs.signed == 'true'
+        name: Azure login (Artifact Signing)
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      # The account, profile and endpoint JumpKickOSS/jk-java signed jk.exe with
+      # (.github/actions/release-build there). SHA-256, timestamped: the signature outlives the
+      # three-day signing certificate.
+      - if: steps.ids.outputs.signed == 'true'
+        name: Authenticode-sign the Windows executables
+        uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
+        with:
+          endpoint: https://wus2.codesigning.azure.net/
+          signing-account-name: jumpkick
+          certificate-profile-name: public-trust
+          files: ${{ steps.files.outputs.files }}
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+          exclude-environment-credential: true
+          exclude-workload-identity-credential: true
+          exclude-managed-identity-credential: true
+          exclude-shared-token-cache-credential: true
+          exclude-visual-studio-credential: true
+          exclude-visual-studio-code-credential: true
+          exclude-azure-cli-credential: false
+          exclude-azure-powershell-credential: true
+          exclude-azure-developer-cli-credential: true
+          exclude-interactive-browser-credential: true
+      # What Windows will say about each file: Valid, by the expected publisher, timestamped.
+      # Anything else fails the release before a byte is published.
+      - if: steps.ids.outputs.signed == 'true'
+        name: Verify the Authenticode signatures
+        shell: pwsh
+        env:
+          SIGNER_CN: Bryan Sant
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $files = @(Get-ChildItem -Recurse -File -Path "$env:RUNNER_TEMP/exes" -Include *.exe)
+          $bad = 0
+          foreach ($f in $files) {
+            $sig = Get-AuthenticodeSignature -LiteralPath $f.FullName
+            $subject = if ($sig.SignerCertificate) { $sig.SignerCertificate.Subject } else { '' }
+            Write-Host "$($f.FullName): status=$($sig.Status) signer=[$subject] timestamp=[$($sig.TimeStamperCertificate.Subject)]"
+            if ($sig.Status -ne 'Valid') { Write-Host "::error::$($f.Name): $($sig.Status) $($sig.StatusMessage)"; $bad++ }
+            elseif ($subject -notmatch ('(^|,\s*)CN=' + [regex]::Escape($env:SIGNER_CN) + '(,|$)')) { Write-Host "::error::$($f.Name) is signed by [$subject]"; $bad++ }
+            elseif (-not $sig.TimeStamperCertificate) { Write-Host "::error::$($f.Name) carries no timestamp"; $bad++ }
+          }
+          if ($bad -gt 0) { exit 1 }
+          $out = @(& (Join-Path $env:RUNNER_TEMP 'exes/windows-amd64/bin/jk.exe') --version)
+          if ($LASTEXITCODE -ne 0) { throw "the signed jk.exe --version exited $LASTEXITCODE" }
+          Write-Host "signed jk.exe: $($out[0])"
+      - if: steps.ids.outputs.signed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-signed
+          path: ${{ runner.temp }}/exes
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: [build, authenticode]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: release # a person approves; the release key is this environment's secret
+    permissions:
+      contents: write # the GitHub release
+      id-token: write # Sigstore keyless signing and the provenance attestation
+      attestations: write
+    outputs:
+      site: ${{ steps.publish.outputs.site }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-site
+          path: ${{ runner.temp }}/site
+      - if: needs.authenticode.outputs.signed == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-signed
+          path: ${{ runner.temp }}/windows-signed
+      - if: needs.authenticode.outputs.signed == 'true'
+        name: The signed Windows executables into the archives
+        shell: bash
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          set -euo pipefail
+          go run ./internal/release/cmd/jk-dist swap-signed -site "$RUNNER_TEMP/site" -version "$VERSION" -from "$RUNNER_TEMP/windows-signed"
+          go run ./internal/release/cmd/jk-dist manifests -site "$RUNNER_TEMP/site" -version "$VERSION" -out "$RUNNER_TEMP/site/$VERSION"
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       - name: Sign
         shell: bash
         env:
-          VERSION: ${{ steps.version.outputs.version }}
+          VERSION: ${{ needs.build.outputs.version }}
           JK_RELEASE_SIGNING_KEY: ${{ secrets.JK_RELEASE_SIGNING_KEY }}
+          JK_RELEASE_KEYS: ${{ vars.JK_RELEASE_KEYS }}
         run: scripts/release/sign.sh "$VERSION" "$RUNNER_TEMP/site" --latest
       - name: SLSA build provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |
-            ${{ runner.temp }}/site/${{ steps.version.outputs.version }}/jk-*.tar.gz
-            ${{ runner.temp }}/site/${{ steps.version.outputs.version }}/jk-*.zip
-            ${{ runner.temp }}/site/${{ steps.version.outputs.version }}/SHA256SUMS
-      - name: Verify before publishing
+            ${{ runner.temp }}/site/${{ needs.build.outputs.version }}/jk-*.tar.gz
+            ${{ runner.temp }}/site/${{ needs.build.outputs.version }}/jk-*.zip
+            ${{ runner.temp }}/site/${{ needs.build.outputs.version }}/SHA256SUMS
+      - name: Verify as a client
         shell: bash
         env:
-          VERSION: ${{ steps.version.outputs.version }}
+          VERSION: ${{ needs.build.outputs.version }}
           JK_RELEASE_KEYS: ${{ vars.JK_RELEASE_KEYS }}
-        run: go run ./internal/release/cmd/jk-dist verify -site "$RUNNER_TEMP/site" -version "$VERSION"
+        run: |
+          set -euo pipefail
+          export JK_RELEASE_KEYS="${JK_RELEASE_KEYS:-$(sed -n 's/^BUILTIN_KEYS="\(.*\)"$/\1/p' install.sh)}"
+          go run ./internal/release/cmd/jk-dist verify -site "$RUNNER_TEMP/site" -version "$VERSION"
+          go run ./internal/release/cmd/jk-dist verify -site "$RUNNER_TEMP/site"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: site
           path: ${{ runner.temp }}/site
           if-no-files-found: error
-          retention-days: 30
-
-  publish:
-    needs: build
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    environment: release # a person approves before anything leaves the build
-    permissions:
-      contents: write # the GitHub release
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: site
-          path: ${{ runner.temp }}/site
-      - name: Publish
+          retention-days: 90
+      - id: publish
+        name: Publish
         shell: bash
         env:
           VERSION: ${{ needs.build.outputs.version }}
           GH_TOKEN: ${{ github.token }}
           JK_SITE_UPLOAD_COMMAND: ${{ secrets.JK_SITE_UPLOAD_COMMAND }}
+          JK_AUTHENTICODE: ${{ needs.authenticode.outputs.signed == 'true' && 'signed' || 'unsigned' }}
         run: scripts/release/publish.sh "$VERSION" "$RUNNER_TEMP/site"
 
   verify:
     needs: [build, publish]
+    if: needs.publish.outputs.site == 'uploaded'
+    permissions:
+      contents: read
+      attestations: read
     uses: ./.github/workflows/verify-release.yml
     with:
       version: ${{ needs.build.outputs.version }}

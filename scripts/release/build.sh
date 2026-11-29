@@ -6,15 +6,32 @@
 #
 #   scripts/release/build.sh VERSION SITE [BASE_URL]
 #
-# The tree must be clean. Every archive carries the packs under packs/ that have a dist.toml; a
-# pack that is not assembled fails the build (jk-dist build: "matches no file"). The keys in
-# $JK_RELEASE_KEYS are built into the binaries; install.sh and install.ps1 must name them too.
+# The tree must be clean, and CHANGELOG.md must have a "## VERSION" section (the release notes).
+# Every archive carries the packs under packs/ that have a dist.toml; a pack that is not assembled
+# fails the build (jk-dist build: "matches no file"), and so does one that describes itself as
+# another version. The release keys are built into the binaries: $JK_RELEASE_KEYS, by default the
+# BUILTIN_KEYS that install.sh names (install.ps1 must name the same). A build with no key is
+# refused, since its jk could never verify an update; JK_RELEASE_NO_KEYS=1 makes one anyway, for
+# a test, and says so.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 version="${1:?usage: build.sh VERSION SITE [BASE_URL]}"
 site="${2:?usage: build.sh VERSION SITE [BASE_URL]}"
 base="${3:-https://jumpkick.build/releases}"
 version="${version#v}"
+
+grep -qxF "## $version" CHANGELOG.md || { echo "build.sh: CHANGELOG.md has no '## $version' section: write the release notes first" >&2; exit 1; }
+if [ -z "${JK_RELEASE_KEYS:-}" ]; then
+  JK_RELEASE_KEYS="$(sed -n 's/^BUILTIN_KEYS="\(.*\)"$/\1/p' install.sh)"
+fi
+export JK_RELEASE_KEYS
+if [ -z "$JK_RELEASE_KEYS" ]; then
+  if [ "${JK_RELEASE_NO_KEYS:-}" != 1 ]; then
+    echo "build.sh: no release key to build in (install.sh's BUILTIN_KEYS is empty, JK_RELEASE_KEYS unset): its jk could not verify an update" >&2
+    exit 1
+  fi
+  echo "build.sh: WARNING: building with no release key (JK_RELEASE_NO_KEYS=1): not a release" >&2
+fi
 
 packs=()
 for spec in packs/*/dist.toml; do
