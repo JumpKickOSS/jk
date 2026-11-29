@@ -4,6 +4,7 @@ package cc.jumpkick.pack;
 import cc.jumpkick.cache.JkStores;
 import cc.jumpkick.config.JkBuildEditor;
 import cc.jumpkick.config.JkBuildParser;
+import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.library.LibraryCatalog;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.Coordinate;
@@ -300,7 +301,7 @@ final class Deps {
 
     Map<String, Object> edit(Map<String, Object> p) throws Exception {
         Members.Member m = member(J.str(p, "member", "."));
-        Path toml = m.dir().resolve("jk.toml");
+        Path toml = m.dir().resolve(ManifestNames.MANIFEST);
         String content = Files.readString(toml, StandardCharsets.UTF_8);
         LibraryCatalog catalog = LibraryCatalog.forProject(m.dir());
         List<Object> declared = new ArrayList<>();

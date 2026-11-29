@@ -13,9 +13,12 @@ import cc.jumpkick.ide.IdeTarget;
 import cc.jumpkick.jsonl.MiniJson;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.JkBuild;
+import cc.jumpkick.model.RepositorySpec;
 import cc.jumpkick.repo.ArtifactLocator;
 import cc.jumpkick.repo.M2Dirs;
+import cc.jumpkick.repo.MavenRepo;
 import cc.jumpkick.run.JkThreads;
+import cc.jumpkick.runtime.RepoGroupBuilder;
 import cc.jumpkick.runtime.base.IdeOps;
 import cc.jumpkick.runtime.base.ProvidedJars;
 import cc.jumpkick.wire.protocol.IdeWireModel;
@@ -29,10 +32,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Future;
 import java.util.concurrent.Semaphore;
+import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -48,9 +53,6 @@ import org.jspecify.annotations.Nullable;
 final class IdeModels {
 
     static final String FORMAT = "jk-ide-wire";
-
-    /** The repository a sources jar is asked of when the jar's own URL names none. */
-    static final String CENTRAL = "https://repo.maven.apache.org/maven2/";
 
     private final Members members;
     private final Resolutions resolutions;
@@ -231,6 +233,8 @@ final class IdeModels {
 
         private final List<String> notes = new ArrayList<>();
         private int fetched;
+        /** {@link #centralBase()} once asked; null until then. */
+        private @Nullable Optional<String> central;
 
         Sources(
                 Map<String, Object> files,
@@ -245,6 +249,12 @@ final class IdeModels {
             this.byDir = byDir;
             this.resolved = resolved;
             this.fetchSources = fetchSources;
+        }
+
+        /** {@link IdeModels#centralBase}, asked once per model: building the default group reads config. */
+        private synchronized Optional<String> central() {
+            if (central == null) central = centralBase();
+            return central;
         }
 
         /** Every sources jar the model will name, looked for (and fetched) at once, a few at a time. */
@@ -333,7 +343,8 @@ final class IdeModels {
             if (kept == null) return null;
             Path absent = kept.resolveSibling(kept.getFileName() + ".absent");
             if (Files.exists(absent)) return null;
-            String url = sourcesUrl(urls.get("sha256:" + hex), pkg);
+            String url = sourcesUrl(urls.get("sha256:" + hex), pkg, this::central);
+            if (url == null) return null;
             Map<String, Object> r;
             try {
                 r = fetch.fetch(url, null);
@@ -393,15 +404,35 @@ final class IdeModels {
         return pkg.moduleArtifact() + "-" + pkg.version() + "-sources.jar";
     }
 
-    /** Beside the jar in its repository, else Maven Central's. */
-    static String sourcesUrl(@Nullable String jarUrl, Lockfile.Artifact pkg) {
+    /**
+     * Beside the jar in its repository, else in Maven Central as {@code central} gives it ({@link
+     * #centralBase}); null when the jar's URL names no repository and the default group has no
+     * Central.
+     */
+    static @Nullable String sourcesUrl(
+            @Nullable String jarUrl, Lockfile.Artifact pkg, Supplier<Optional<String>> central) {
         String base;
         if (jarUrl != null && (jarUrl.startsWith("https://") || jarUrl.startsWith("http://"))) {
             base = jarUrl.substring(0, jarUrl.lastIndexOf('/') + 1);
         } else {
-            base = CENTRAL + pkg.moduleGroup().replace('.', '/') + "/" + pkg.moduleArtifact() + "/" + pkg.version()
-                    + "/";
+            String c = central.get().orElse(null);
+            if (c == null) return null;
+            base = c + pkg.moduleGroup().replace('.', '/') + "/" + pkg.moduleArtifact() + "/" + pkg.version() + "/";
         }
         return base + sourcesName(pkg);
+    }
+
+    /**
+     * Where the default repository group ({@link RepoGroupBuilder#buildDefault}) asks Maven Central:
+     * the mirror this machine declares for it, else Central itself, ending in a slash; empty when
+     * the group holds no Central (a user's config blocked it).
+     */
+    static Optional<String> centralBase() {
+        for (MavenRepo r : RepoGroupBuilder.buildDefault(JkStores.storeCas()).repos()) {
+            if (!r.name().equals(RepositorySpec.CENTRAL)) continue;
+            String b = r.fetchBase().toString();
+            return Optional.of(b.endsWith("/") ? b : b + "/");
+        }
+        return Optional.empty();
     }
 }

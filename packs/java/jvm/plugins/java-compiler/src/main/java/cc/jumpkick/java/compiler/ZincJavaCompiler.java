@@ -10,17 +10,12 @@ import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.java.compiler.ScalaBridge.MixedScala;
 import cc.jumpkick.java.compiler.ZincSetup.ClasspathLookup;
 import cc.jumpkick.java.compiler.ZincSetup.QuietLogger;
-import com.sun.source.util.JavacTask;
 import java.io.IOException;
-import java.net.MalformedURLException;
 import java.net.URI;
-import java.net.URL;
-import java.net.URLClassLoader;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -28,11 +23,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.ServiceConfigurationError;
-import java.util.ServiceLoader;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
-import javax.annotation.processing.Processor;
 import javax.tools.ToolProvider;
 import org.jspecify.annotations.Nullable;
 import sbt.internal.inc.APIs;
@@ -479,7 +471,7 @@ public final class ZincJavaCompiler {
         Path sourceOutput = job.sourceOutput();
         List<Path> processorPath = job.processorPath();
         RecordingJavaCompiler javac = null;
-        ProcessorLoad processors = ProcessorLoad.none();
+        ProcessorLoaders.ProcessorLoad processors = ProcessorLoaders.ProcessorLoad.none();
         CompilePhases phases = CompilePhases.open(job.phasesLog());
         CollectingReporter reporter = new CollectingReporter();
         try {
@@ -492,7 +484,7 @@ public final class ZincJavaCompiler {
             ApProvenance provenance = new ApProvenance();
             // The loader is keyed on the processor path's contents alone: this module's resources
             // move the analysis digest above, but a loader is shared by every module on the path.
-            processors = processorsFor(processorPath, ZincWorkdir.processorDigest(processorPath));
+            processors = ProcessorLoaders.processorsFor(processorPath, ZincWorkdir.processorDigest(processorPath));
             phases.mark("processors");
             ConstantDeps constants = new ConstantDeps();
             javac = recordingJavac(converter, processors, provenance, constants, reporter);
@@ -967,7 +959,7 @@ public final class ZincJavaCompiler {
      */
     private static RecordingJavaCompiler recordingJavac(
             FileConverter converter,
-            ProcessorLoad processors,
+            ProcessorLoaders.ProcessorLoad processors,
             ApProvenance provenance,
             ConstantDeps constants,
             CollectingReporter reporter) {
@@ -978,232 +970,6 @@ public final class ZincJavaCompiler {
                         processors.any() ? processors.loader() : null, provenance, SOURCE_ENCODING, constants, reporter)
                 : sbt.internal.inc.javac.JavaCompiler.fork(Option.empty());
         return new RecordingJavaCompiler(javac, converter);
-    }
-
-    /**
-     * The processor path's classloader, shared by every compile that asks for that path. Holds no
-     * {@link Processor} instances: each javac round loads its own (see {@link #freshProcessors}).
-     *
-     * <p>Leased, because compiles share a worker: a compile {@link #acquire acquires} the loader for
-     * its whole run and {@link #release releases} it at the end, and a loader the cache drops (an
-     * evicted path, a path whose contents changed) is {@link #retire retired} and closes only when
-     * its last lease ends, never under a compile still loading processor classes from it.
-     */
-    static final class ProcessorLoad {
-        private static final ProcessorLoad NONE = new ProcessorLoad(false, null, null);
-
-        private final boolean any;
-        private final @Nullable URLClassLoader loader;
-        /** The pool this loader goes back to when its compile ends; null for {@link #none()}. */
-        private final @Nullable Pool pool;
-
-        private int leases;
-        private boolean retired;
-
-        ProcessorLoad(boolean any, @Nullable URLClassLoader loader, @Nullable Pool pool) {
-            this.any = any;
-            this.loader = loader;
-            this.pool = pool;
-        }
-
-        static ProcessorLoad none() {
-            return NONE;
-        }
-
-        boolean any() {
-            return any;
-        }
-
-        @Nullable
-        URLClassLoader loader() {
-            return loader;
-        }
-
-        /** Hold the loader for one compile; pair with {@link #release}. */
-        synchronized ProcessorLoad acquire() {
-            leases++;
-            return this;
-        }
-
-        /** End one compile's hold: back to its pool for the next compile, or closed if retired. */
-        void release() {
-            boolean idle;
-            synchronized (this) {
-                if (leases > 0) leases--;
-                if (retired) {
-                    if (leases == 0) close();
-                    return;
-                }
-                idle = leases == 0;
-            }
-            if (idle && pool != null) returnToPool(this);
-        }
-
-        /** The cache no longer hands this loader out: close it once nothing holds it. */
-        synchronized void retire() {
-            retired = true;
-            if (leases == 0) close();
-        }
-
-        private void close() {
-            if (loader == null) return;
-            try {
-                loader.close();
-            } catch (IOException ignored) {
-                // nothing is compiling against it any more; unload is best-effort
-            }
-        }
-    }
-
-    /**
-     * The loaders of one processor path at one digest, idle ones waiting for the next compile. Each
-     * compile holds a loader of its own: processor classes keep static state (caches, registries)
-     * that compiles of different modules running at once would otherwise share. Built under the
-     * cache's lock and read under it.
-     */
-    static final class Pool {
-        final String digest;
-        final ArrayDeque<ProcessorLoad> idle = new ArrayDeque<>();
-
-        Pool(String digest) {
-            this.digest = digest;
-        }
-
-        void retireAll() {
-            for (ProcessorLoad l : idle) l.retire();
-            idle.clear();
-        }
-    }
-
-    /** Idle loaders one pool keeps; more than this many compiles at once close their extras when done. */
-    private static final int IDLE_PER_POOL = 4;
-
-    private static synchronized void returnToPool(ProcessorLoad load) {
-        Pool pool = Objects.requireNonNull(load.pool);
-        boolean current = PROCESSOR_LOADERS.containsValue(pool);
-        if (current && pool.idle.size() < IDLE_PER_POOL) pool.idle.addFirst(load);
-        else load.retire();
-    }
-
-    /**
-     * How many distinct processor paths a worker keeps loaders for before evicting the oldest. A
-     * workspace compiling many modules at once can have that many paths in flight; an evicted one
-     * is only reloaded, never closed under a compile.
-     */
-    private static final int PROCESSOR_LOADER_CAP = 16;
-
-    /**
-     * One loader per processor path, reused by every compile in the job that asks for that path.
-     *
-     * <p>Building it per compile means each module loads the processor's classes from its jar from
-     * scratch. That is close to free on Linux and brutal on NTFS: a build was measured opening one
-     * Lombok jar 14,797 times in fifteen seconds, and every open is followed by a walk of all nine
-     * path components to canonicalise it, at roughly 92 µs an open against 4 µs on ext4.
-     *
-     * <p>Bounded and evicting, because a workspace may use several processor paths and a loader that
-     * nothing will ask for again should not be held open. Access is synchronized, and the loader
-     * handed out is leased ({@link ProcessorLoad#acquire}): compiles share the worker, and a loader
-     * dropped from the cache closes only after the last compile using it has finished.
-     */
-    private static final LinkedHashMap<List<Path>, Pool> PROCESSOR_LOADERS = new LinkedHashMap<>(8, 0.75f, true) {
-        @Override
-        protected boolean removeEldestEntry(Map.Entry<List<Path>, Pool> eldest) {
-            if (size() <= PROCESSOR_LOADER_CAP) return false;
-            eldest.getValue().retireAll();
-            return true;
-        }
-    };
-
-    /** A cached loader with the {@link ZincWorkdir#processorDigest} of the path it loaded. */
-
-    /**
-     * The loader for {@code processorPath}, built once per worker and reused while the path's
-     * contents still digest to {@code processorDigest}: a processor jar is read from the immutable
-     * dependency store, but a sibling module's classes directory is rewritten in place, and a loader
-     * over its previous classes would generate the previous code.
-     *
-     * <p>Reuse is bounded by the digest, not the job: the engine keeps a worker for a short linger
-     * after its build, and a later build's processor path is digested the same way, so a loader
-     * outlives its build only while the path still reads as what it loaded.
-     */
-    static synchronized ProcessorLoad processorsFor(List<Path> processorPath, String processorDigest) {
-        if (processorPath == null || processorPath.isEmpty()) return ProcessorLoad.none();
-        List<Path> key = List.copyOf(processorPath);
-        Pool pool = PROCESSOR_LOADERS.get(key);
-        if (pool != null && !pool.digest.equals(processorDigest)) {
-            pool.retireAll();
-            PROCESSOR_LOADERS.remove(key);
-            pool = null;
-        }
-        if (pool == null) {
-            pool = new Pool(processorDigest);
-            PROCESSOR_LOADERS.put(key, pool);
-        }
-        ProcessorLoad idle = pool.idle.pollFirst();
-        return (idle != null ? idle : loadProcessors(key, pool)).acquire();
-    }
-
-    private static ProcessorLoad loadProcessors(List<Path> processorPath, Pool pool) {
-        if (processorPath == null || processorPath.isEmpty()) return ProcessorLoad.none();
-        URL[] urls = new URL[processorPath.size()];
-        for (int i = 0; i < processorPath.size(); i++) {
-            try {
-                urls[i] = processorPath.get(i).toUri().toURL();
-            } catch (MalformedURLException e) {
-                throw new IllegalArgumentException("bad processor path entry: " + processorPath.get(i), e);
-            }
-        }
-        URLClassLoader loader = processorClassLoader(urls);
-        // Full iteration, not a hasNext() probe: hasNext validates only the FIRST services entry
-        // (it loads the provider class without instantiating), so a jar whose second entry is
-        // broken would otherwise blow up mid-Zinc-compile as a raw ServiceConfigurationError.
-        // Fail fast here instead, where compile()'s RuntimeException catch turns it into a
-        // diagnosed Result. The instances are discarded — per-cycle sets come from
-        // freshProcessors, because AbstractProcessor.init is single-shot.
-        boolean any;
-        try {
-            any = false;
-            for (Processor ignored : ServiceLoader.load(Processor.class, loader)) any = true;
-        } catch (ServiceConfigurationError e) {
-            try {
-                loader.close();
-            } catch (IOException ignored) {
-                // loader teardown is best-effort on the failure path
-            }
-            throw new IllegalStateException("broken annotation processor registration: " + e.getMessage(), e);
-        }
-        return new ProcessorLoad(any, loader, pool);
-    }
-
-    /**
-     * A new {@link Processor} instance set per Zinc cycle (each cycle is its own {@link JavacTask};
-     * within one task javac's real annotation rounds correctly reuse these instances, per the
-     * processor contract). {@link javax.annotation.processing.AbstractProcessor#init} is single-shot
-     * — it throws {@code "Cannot call init more than once."} — so a set handed to one task is never
-     * reusable by the next cycle. Do not move this inside the task. Package-private so a test can
-     * pin that two loads share nothing.
-     */
-    static List<Processor> freshProcessors(URLClassLoader loader) {
-        List<Processor> processors = new ArrayList<>();
-        try {
-            for (Processor p : ServiceLoader.load(Processor.class, loader)) processors.add(p);
-        } catch (ServiceConfigurationError e) {
-            // SCE extends Error and would sail past every catch in compile(), potentially after a
-            // cycle already wrote class files without persistAnalysis. loadProcessors fails fast
-            // for entries broken at load time; this guards ones that break mid-compile (a jar
-            // rewritten under us).
-            throw new IllegalStateException("broken annotation processor registration: " + e.getMessage(), e);
-        }
-        return processors;
-    }
-
-    /**
-     * Processor-path loader. Parent is the platform loader so {@link Processor} resolves, but
-     * {@link ServiceLoader} does not inherit {@code META-INF/services} registrations from the
-     * worker classpath — those are not on the user's {@code -processorpath}.
-     */
-    static URLClassLoader processorClassLoader(URL[] urls) {
-        return new URLClassLoader(urls, ClassLoader.getPlatformClassLoader());
     }
 
     /** The main {@code module-info.java} among {@code sources}, or null when the module declares none. */

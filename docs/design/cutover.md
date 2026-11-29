@@ -262,13 +262,22 @@ Java tree (`packs/java/jvm`):
   moved into `bootstrap-pin-reads-tree`; allow entries, scopes and globs naming absent paths
   pruned; `wire-prefix-pairs` allows the ten sites whose other end stayed behind (the
   manifest-only plugins, `GraphRunner`'s `##JKGRAPH:`). `.jk/ci/bootstrap-reads.txt` (the keys
-  0.60.0 reads, which `bootstrap-reads-lock` holds the lock to) carried over. Left for the owner:
-  `jk guard` over the tree is red on 113 sites of 18 rules, all in code that came over and none
-  in any baseline: 110 in `server/pack-host` (`manifest-names` 45, `method-size` 14, `json-concat`
-  13, `repository-names` 7, `named-exit-codes` 5, `target-dir` 5, `file-size` 4, `no-fqcn` 4, and
-  13 of nine more rules), `ZincJavaCompiler` over the file-size cap, and the two `wire-prefix-pairs`
-  sites that pack-host's third copies of `##JKIM:` and `##JKT:` make. They predate the cut (the
-  guard-tree lane never ran while the model lane was red); fix them or freeze them with reasons.
+  0.60.0 reads, which `bootstrap-reads-lock` holds the lock to) carried over. The 113 sites of
+  18 rules then still red, all in code that came over (110 in `server/pack-host`,
+  `ZincJavaCompiler` over the file cap, pack-host's third copies of `##JKIM:` and `##JKT:`), are
+  fixed in the code, none frozen or baselined: names through their owners (`ManifestNames`,
+  `RepositorySpec`, `CacheTree`, `OutputDirs`, `TaskNames`, `Exit`, …), JSON through `JsonFields`,
+  the long methods and the five files over the cap split (`Planner` into `MemberActions`,
+  `PackageActions`, `CaseLaunches`, `SiblingGraph`, `CheckVerbs`; `LangFacts`, `GraphFacts`,
+  `Langs`; `ZincJavaCompiler`'s processor loaders into `ProcessorLoaders`), one definition per
+  wire prefix. Plans and keys of the self-host build are unchanged but for the pack's `code`
+  digest and pack-host's own POM (a test dependency). `jk guard` is red on 3 sites of one rule,
+  left for the owner: `target-dir` at `Langs` (the Kotlin and KSP compile keys' `target` field,
+  the JVM target) and `Projects` (`project/new`'s `target` parameter, jkd's protocol), homonyms the
+  rule's own comment says take an `allow` entry with its reason, which this pass was not to add.
+  `packs/java/bootstrap-reads.sh` came over for `bootstrap-reads-lock`; the guards no longer
+  point at jk-java's docs or scripts. Builds leave the tree clean: four pack-host sources were
+  committed unformatted, and the lock's `manifests-sha256` was not this tree's manifests' digest.
 - Privacy: the owner's user name, name and employer domain in test data replaced by neutral ones
   (`/home/dev`, `C:\Users\dev`, `Ada Lovelace`, `ada@example.com`, `widgetco.com`, `TODO(ada)` in
   `KindSchemas` and its tests); `KeyContract`'s `ARTIFACT` digest re-recorded for that edit

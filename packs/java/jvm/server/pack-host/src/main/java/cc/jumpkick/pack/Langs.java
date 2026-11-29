@@ -2,61 +2,30 @@
 package cc.jumpkick.pack;
 
 import cc.jumpkick.cache.JkStores;
-import cc.jumpkick.compile.ClasspathProcessors;
-import cc.jumpkick.compile.GroovycRequest;
-import cc.jumpkick.compile.GroovycSpec;
-import cc.jumpkick.compile.KotlincInputs;
-import cc.jumpkick.compile.KotlincRequest;
-import cc.jumpkick.compile.KotlincSpec;
-import cc.jumpkick.compile.KspProcessors;
-import cc.jumpkick.diagnostic.CompilerLocus;
 import cc.jumpkick.groovy.GroovyResolver;
-import cc.jumpkick.host.ChildEnv;
 import cc.jumpkick.host.Hashing;
-import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.PathUtil;
-import cc.jumpkick.jdk.JdkFingerprint;
 import cc.jumpkick.jsonl.MiniJson;
 import cc.jumpkick.kotlin.KotlinResolver;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.JkBuild;
-import cc.jumpkick.plugin.Plugin;
-import cc.jumpkick.plugin.ProtocolWriter;
 import cc.jumpkick.plugin.manifest.PluginContributions;
 import cc.jumpkick.repo.RepoGroup;
-import cc.jumpkick.run.JkThreads;
-import cc.jumpkick.runtime.PlannerKsp;
 import cc.jumpkick.runtime.ScalaCompile;
 import cc.jumpkick.runtime.base.CompileSupport;
 import cc.jumpkick.runtime.base.CompileToolchain;
 import cc.jumpkick.runtime.base.GroovyToolResolver;
 import cc.jumpkick.runtime.base.KotlinBtaResolver;
 import cc.jumpkick.runtime.base.KspResolver;
-import cc.jumpkick.task.JavaSourceApi;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.PrintStream;
-import java.net.MalformedURLException;
-import java.net.URI;
-import java.net.URL;
-import java.net.URLClassLoader;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Collections;
-import java.util.Enumeration;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -147,8 +116,8 @@ final class Langs {
     /** Whether this pack carries the compiler of {@code language} ({@code kotlin}, {@code groovy}, {@code scala}). */
     static boolean compiles(String language) {
         return switch (language) {
-            case "kotlin" -> pluginJar("jk-kotlin-compiler") != null;
-            case "groovy" -> pluginJar("jk-groovy-compiler") != null;
+            case "kotlin" -> LangCompilers.pluginJar("jk-kotlin-compiler") != null;
+            case "groovy" -> LangCompilers.pluginJar("jk-groovy-compiler") != null;
             case "scala" -> true; // jk's Zinc compiler, on the pack's classpath
             default -> false;
         };
@@ -315,48 +284,17 @@ final class Langs {
         int target = mix.kotlin()
                 ? CompileSupport.kotlinJvmTarget(release, host)
                 : CompileSupport.effectiveRelease(release, host);
-        List<Object> ins = new ArrayList<>(globs(m, test, "source", ext));
-        ins.addAll(globs(m, test, ROLE_JAVA_SOURCE, ".java"));
-        ins.addAll(classpathOf(javacInputs));
-        // Groovy's joint sweep runs javac over the Java sources: with the processors jk's javac
-        // compile runs, or references to what they generate fail resolution (jk's groovyRequest).
-        if (mix.groovy() && !mix.kotlin()) ins.addAll(inputsOf(javacInputs, "processorpath"));
-        if (friend != null) ins.add(J.obj("role", "friend", "action", friend, "output", "classes"));
+        List<Object> ins = aheadInputs(m, mix, test, ext, javacInputs, friend);
         List<Object> javaRoots = new ArrayList<>();
         for (String root : roots(m, test)) {
             if (Files.isDirectory(m.dir().resolve(root)))
                 javaRoots.add(m.dir().resolve(root).toString());
         }
-        List<String> args = new ArrayList<>();
-        if (mix.kotlin()) {
-            // The in-process compiler has no Kotlin home to supply the stdlib: it rides the classpath.
-            args.add("-no-stdlib");
-            for (String a :
-                    PluginContributions.kotlinArgs(m.build(), m.dir(), r.lock().classpathModules())) {
-                if (!args.contains(a)) args.add(a);
-            }
-        } else {
-            for (String a :
-                    PluginContributions.groovyArgs(m.build(), m.dir(), r.lock().classpathModules())) {
-                if (!args.contains(a)) args.add(a);
-            }
-        }
+        List<String> args = compilerArgs(m, r, mix);
         String moduleName = m.name();
         List<Object> plugins = new ArrayList<>();
         StringBuilder pluginKey = new StringBuilder();
-        if (mix.kotlin()) {
-            for (KotlinPlugin p : kotlinPlugins(m, r, tool.version(), repos)) {
-                plugins.add(
-                        J.obj("id", p.id(), "jar", p.jar().toString(), "options", new ArrayList<Object>(p.options())));
-                pluginKey
-                        .append(p.id())
-                        .append(' ')
-                        .append(Hashing.sha256Hex(p.jar()))
-                        .append(' ')
-                        .append(String.join(",", p.options()))
-                        .append('\n');
-            }
-        }
+        if (mix.kotlin()) kotlinPluginSpecs(m, r, tool, repos, plugins, pluginKey);
         return J.obj(
                 "id",
                 id,
@@ -434,6 +372,66 @@ final class Langs {
                 // Kotlin's incremental state, and Groovy's scratch, between runs.
                 "state",
                 true);
+    }
+
+    /**
+     * What a Kotlin or Groovy compile reads: its sources, the Java beside them (for their
+     * declarations), the javac compile's classpath, for Groovy alone the javac compile's processors,
+     * and for a test compile the main classes it is the friend of.
+     */
+    private static List<Object> aheadInputs(
+            Members.Member m, Mix mix, boolean test, String ext, List<Object> javacInputs, @Nullable String friend) {
+        List<Object> ins = new ArrayList<>(globs(m, test, "source", ext));
+        ins.addAll(globs(m, test, ROLE_JAVA_SOURCE, ".java"));
+        ins.addAll(classpathOf(javacInputs));
+        // Groovy's joint sweep runs javac over the Java sources: with the processors jk's javac
+        // compile runs, or references to what they generate fail resolution (jk's groovyRequest).
+        if (mix.groovy() && !mix.kotlin()) ins.addAll(inputsOf(javacInputs, "processorpath"));
+        if (friend != null) ins.add(J.obj("role", "friend", "action", friend, "output", "classes"));
+        return ins;
+    }
+
+    /** The compiler's arguments: the carried build plugins' contributions, and Kotlin's {@code -no-stdlib}. */
+    private static List<String> compilerArgs(Members.Member m, Resolutions.Resolved r, Mix mix) {
+        List<String> args = new ArrayList<>();
+        if (mix.kotlin()) {
+            // The in-process compiler has no Kotlin home to supply the stdlib: it rides the classpath.
+            args.add("-no-stdlib");
+            for (String a :
+                    PluginContributions.kotlinArgs(m.build(), m.dir(), r.lock().classpathModules())) {
+                if (!args.contains(a)) args.add(a);
+            }
+        } else {
+            for (String a :
+                    PluginContributions.groovyArgs(m.build(), m.dir(), r.lock().classpathModules())) {
+                if (!args.contains(a)) args.add(a);
+            }
+        }
+        return args;
+    }
+
+    /**
+     * The Kotlin compiler plugins as the worker's spec names them ({@code plugins}), and as the key
+     * holds them ({@code pluginKey}: each id, its jar's digest and its options, one per line).
+     */
+    private static void kotlinPluginSpecs(
+            Members.Member m,
+            Resolutions.Resolved r,
+            Tool tool,
+            RepoGroup repos,
+            List<Object> plugins,
+            StringBuilder pluginKey)
+            throws IOException, InterruptedException {
+        for (KotlinPlugin p : kotlinPlugins(m, r, tool.version(), repos)) {
+            plugins.add(J.obj("id", p.id(), "jar", p.jar().toString(), "options", new ArrayList<Object>(p.options())));
+            pluginKey
+                    .append(p.id())
+                    .append(' ')
+                    .append(Hashing.sha256Hex(p.jar()))
+                    .append(' ')
+                    .append(String.join(",", p.options()))
+                    .append('\n');
+        }
     }
 
     static final String OP_KSP = "ksp";
@@ -546,140 +544,6 @@ final class Langs {
                                         roots))));
     }
 
-    /** The KSP round (op {@link #OP_KSP}) on this worker. */
-    static PackWorkerMain.Outcome kspRound(PackWorkerMain.Exec x, Map<String, Object> spec) throws Exception {
-        Path kotlinOut = x.output("kotlin");
-        Path javaOut = x.output("java");
-        Path classesOut = x.output("classes");
-        Path resourcesOut = x.output("resources");
-        List<Path> processorPath = x.inputs("processorpath");
-        KspProcessors.Split split = KspProcessors.split(processorPath);
-        Path work = Files.createTempDirectory("jk-ksp-");
-        try {
-            for (Path d : List.of(kotlinOut, javaOut, classesOut, resourcesOut)) {
-                PathUtil.deleteRecursively(d);
-                Files.createDirectories(d);
-            }
-            boolean kotlinSources = false;
-            for (Path p : x.inputs("source")) kotlinSources |= p.toString().endsWith(".kt");
-            if (split.ksp().isEmpty() || !kotlinSources) {
-                if (kotlinSources && !split.javac().isEmpty()) {
-                    x.event(
-                            "diagnostic",
-                            J.obj(
-                                    "diagnostic",
-                                    J.obj(
-                                            "severity",
-                                            "warning",
-                                            "code",
-                                            "java:unsupported",
-                                            "message",
-                                            "the annotation processors are not KSP processors: they run on the Java"
-                                                    + " sources only (kapt is not built), so what they would generate"
-                                                    + " from Kotlin code is missing")));
-                }
-                x.event("label", J.obj("text", "KSP: no KSP processor"));
-                return new PackWorkerMain.Outcome("succeeded", 0, List.of(), 0);
-            }
-            List<Path> ktRoots = new ArrayList<>();
-            for (String root : J.strs(spec, "roots")) {
-                Path d = x.cwd().resolve(root);
-                if (Files.isDirectory(d)) ktRoots.add(d);
-            }
-            List<Path> libs = new ArrayList<>(x.inputs("classpath"));
-            libs.removeIf(p -> !Files.exists(p));
-            libs.addAll(pathsOf(spec, "library"));
-            Path javaHome = Path.of(J.str(spec, "javaHome", System.getProperty("java.home")));
-            List<String> cmd = PlannerKsp.command(
-                    JdkFingerprint.java(Path.of(System.getProperty("java.home"))),
-                    pathsOf(spec, "closure"),
-                    J.str(spec, "moduleName", "main"),
-                    ktRoots,
-                    x.cwd(),
-                    work,
-                    J.str(spec, "kotlinVersion", ""),
-                    String.valueOf((int) J.num(spec, "jvmTarget", 21)),
-                    javaHome,
-                    libs,
-                    List.of(),
-                    processorPath);
-            // KSP's JVM takes this worker's user.home (Rpc.homeFromEnvironment), not the account's.
-            cmd = new ArrayList<>(cmd);
-            cmd.add(1, "-Duser.home=" + System.getProperty("user.home"));
-            x.event(
-                    "label",
-                    J.obj(
-                            "text",
-                            "KSP " + J.str(spec, "version", "") + ": "
-                                    + split.ksp().size() + " processor jar"
-                                    + (split.ksp().size() == 1 ? "" : "s")));
-            ProcessBuilder pb =
-                    new ProcessBuilder(cmd).directory(x.cwd().toFile()).redirectErrorStream(true);
-            Process proc = ChildEnv.start(pb);
-            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-            Future<?> drain = JkThreads.platform().submit(() -> {
-                try (var in = proc.getInputStream()) {
-                    in.transferTo(bytes);
-                } catch (IOException ignored) {
-                    // closed with the process
-                }
-            });
-            boolean done = proc.waitFor(15, TimeUnit.MINUTES);
-            if (!done) proc.destroyForcibly();
-            try {
-                drain.get(5, TimeUnit.SECONDS);
-            } catch (ExecutionException | TimeoutException ignored) {
-                // the output read so far is what there is
-            }
-            String output = bytes.toString(StandardCharsets.UTF_8);
-            for (String[] d : PlannerKsp.diagnostics(output)) {
-                x.event(
-                        "diagnostic",
-                        J.obj(
-                                "diagnostic",
-                                J.obj(
-                                        "severity",
-                                        "warn".equals(d[0]) ? "warning" : "info",
-                                        "code",
-                                        "java:ksp",
-                                        "message",
-                                        d[1])));
-            }
-            if (!done || proc.exitValue() != 0) {
-                x.event(
-                        "diagnostic",
-                        J.obj(
-                                "diagnostic",
-                                J.obj(
-                                        "severity",
-                                        "error",
-                                        "code",
-                                        "java:ksp",
-                                        "message",
-                                        (done ? "KSP exited " + proc.exitValue() : "KSP timed out after 15 minutes")
-                                                + (output.isBlank() ? "" : ":\n" + tailOf(output, 60)))));
-                return new PackWorkerMain.Outcome("failed", 1, List.of(), 1);
-            }
-            for (String[] sub : new String[][] {
-                {"kotlin", kotlinOut.toString()},
-                {"java", javaOut.toString()},
-                {"classes", classesOut.toString()},
-                {"resources", resourcesOut.toString()}
-            }) {
-                Path from = work.resolve(sub[0]);
-                if (Files.isDirectory(from)) PathUtil.copyTree(from, Path.of(sub[1]));
-            }
-            return new PackWorkerMain.Outcome("succeeded", 0, List.of(), 0);
-        } finally {
-            PathUtil.deleteRecursively(work);
-        }
-    }
-
-    private static String tailOf(String s, int lines) {
-        String[] all = s.strip().split("\n");
-        return String.join("\n", Arrays.asList(all).subList(Math.max(0, all.length - lines), all.length));
-    }
-
     /**
      * Turns a member's javac compile into a joint Java and Scala compile on {@link #POOL}: the
      * Scala sources join the compile's sources, the Scala compiler closure and library its spec, and
@@ -713,234 +577,6 @@ final class Langs {
         material.add(J.obj("name", "scala", "value", scala.digest()));
     }
 
-    // ---- the worker -------------------------------------------------------------------------
-
-    /**
-     * The jar of a compiler plugin jk ships, laid down beside the pack as the bridge's plugins are
-     * ({@code plugins/jk-kotlin-compiler/}, {@code plugins/jk-groovy-compiler/}: {@code assemble.sh}), or
-     * null without it. Never on the pack's own classpath: jk's plugin launcher finds the one plugin
-     * of a JVM by its service file, and a compiler plugin there would be a second it cannot load.
-     */
-    static @Nullable Path pluginJar(String artifact) {
-        Path root = Plugins.root();
-        if (root == null) return null;
-        // PluginBundles names a bundle by its plugin id, else (a compiler plugin has no table) its artifact.
-        Path dir = root.resolve(artifact);
-        if (!Files.isDirectory(dir)) return null;
-        try {
-            for (Path p : PathUtil.childFiles(dir)) {
-                String n = p.getFileName().toString();
-                if (n.startsWith(artifact + "-") && n.endsWith(".jar") && !n.endsWith("-sources.jar")) return p;
-            }
-        } catch (IOException e) {
-            return null;
-        }
-        return null;
-    }
-
-    /**
-     * The class loaders of the compiler closures this worker has loaded, by closure: the plugin's
-     * own classes and the compiler's load child-first, so neither meets the pack's copies of the
-     * libraries a compiler bundles; jk's plugin protocol and host classes come from the pack. Two
-     * at most (a Kotlin and a Groovy), the least recently used closed past that.
-     */
-    private static final Map<List<Path>, URLClassLoader> LOADERS = new LinkedHashMap<>(4, 0.75f, true);
-
-    /** Whether this worker holds a compiler's class loader (Kotlin's or Groovy's) for a next compile. */
-    static synchronized boolean holdsCompilers() {
-        return !LOADERS.isEmpty();
-    }
-
-    private static synchronized Plugin plugin(String artifact, String className, List<Path> closure)
-            throws IOException, ReflectiveOperationException {
-        Path jar = pluginJar(artifact);
-        if (jar == null) throw new IOException("the pack has no " + artifact + " jar");
-        List<Path> cp = new ArrayList<>();
-        cp.add(jar);
-        cp.addAll(closure);
-        URLClassLoader loader = LOADERS.get(cp);
-        if (loader == null) {
-            loader = new ChildFirst(urls(cp), Langs.class.getClassLoader());
-            LOADERS.put(cp, loader);
-            while (LOADERS.size() > 2) {
-                var eldest = LOADERS.entrySet().iterator().next();
-                LOADERS.remove(eldest.getKey());
-                eldest.getValue().close();
-            }
-        }
-        return (Plugin) loader.loadClass(className).getDeclaredConstructor().newInstance();
-    }
-
-    private static URL[] urls(List<Path> cp) throws MalformedURLException {
-        URL[] out = new URL[cp.size()];
-        for (int i = 0; i < cp.size(); i++) out[i] = cp.get(i).toUri().toURL();
-        return out;
-    }
-
-    /** Child-first but for the JDK and jk's own classes outside the compiler plugins. */
-    static final class ChildFirst extends URLClassLoader {
-        ChildFirst(URL[] urls, ClassLoader parent) {
-            super(urls, parent);
-        }
-
-        static boolean parentFirst(String name) {
-            if (name.startsWith("cc.jumpkick.kotlin.compiler.") || name.startsWith("cc.jumpkick.groovy.compiler."))
-                return false;
-            return name.startsWith("java.")
-                    || name.startsWith("javax.")
-                    || name.startsWith("jdk.")
-                    || name.startsWith("sun.")
-                    || name.startsWith("com.sun.")
-                    || name.startsWith("cc.jumpkick.")
-                    || name.startsWith("org.jspecify.");
-        }
-
-        @Override
-        protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
-            if (parentFirst(name)) return super.loadClass(name, resolve);
-            synchronized (getClassLoadingLock(name)) {
-                Class<?> c = findLoadedClass(name);
-                if (c == null) {
-                    try {
-                        c = findClass(name);
-                    } catch (ClassNotFoundException notHere) {
-                        return super.loadClass(name, resolve);
-                    }
-                }
-                if (resolve) resolveClass(c);
-                return c;
-            }
-        }
-
-        @Override
-        public @Nullable URL getResource(String name) {
-            URL u = findResource(name);
-            return u != null ? u : super.getResource(name);
-        }
-
-        @Override
-        public Enumeration<URL> getResources(String name) throws IOException {
-            // The compiler's own service files and extension points before the pack's.
-            List<URL> out = new ArrayList<>(Collections.list(findResources(name)));
-            ClassLoader parent = getParent();
-            if (parent != null) {
-                for (URL u : Collections.list(parent.getResources(name))) {
-                    if (!out.contains(u)) out.add(u);
-                }
-            }
-            return Collections.enumeration(out);
-        }
-    }
-
-    /** What a compile said, as jk's plugin protocol lines; the diagnostics in the pack's report form. */
-    private record Said(
-            int exit, @Nullable String status, List<String> diagnostics, int errors, List<String> compiled) {}
-
-    private static Said run(Plugin plugin, Path spec) throws Exception {
-        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        int exit;
-        // The compiler's own loader as the thread's context loader, as on a plugin JVM's main
-        // thread: Groovy parents its compile class loader on it, and with the pack's (no Groovy)
-        // the compile classpath would load a second Groovy that its transforms do not match.
-        Thread self = Thread.currentThread();
-        ClassLoader context = self.getContextClassLoader();
-        self.setContextClassLoader(plugin.getClass().getClassLoader());
-        try (PrintStream ps = new PrintStream(bytes, true, StandardCharsets.UTF_8)) {
-            exit = plugin.run(List.of("@" + spec), new ProtocolWriter(ps, ""));
-        } catch (StackOverflowError e) {
-            // Groovy formats some errors recursively without end; say so instead of failing the worker.
-            exit = 1;
-            bytes.writeBytes(
-                    ("{\"t\":\"diagnostic\",\"sev\":\"ERROR\",\"msg\":\"the compiler failed and its error report"
-                                    + " overflowed the stack ("
-                                    + plugin.getClass().getSimpleName() + ")\"}\n")
-                            .getBytes(StandardCharsets.UTF_8));
-        } finally {
-            self.setContextClassLoader(context);
-        }
-        String status = null;
-        List<String> diags = new ArrayList<>();
-        List<String> compiled = new ArrayList<>();
-        int errors = 0;
-        for (String line : bytes.toString(StandardCharsets.UTF_8).split("\\R")) {
-            if (line.isBlank()) continue;
-            Map<String, Object> m;
-            try {
-                m = Rpc.asMap(MiniJson.parse(line));
-            } catch (RuntimeException notJson) {
-                continue;
-            }
-            switch (J.str(m, "t", "")) {
-                case "result" -> status = J.str(m, "status");
-                case "compiled" -> compiled.addAll(J.strs(m, "files"));
-                case "diagnostic" -> {
-                    Map<String, Object> d = diagnostic(m);
-                    if (d == null) continue;
-                    if ("error".equals(d.get("severity"))) errors++;
-                    diags.add(MiniJson.write(d));
-                }
-                default -> {}
-            }
-        }
-        return new Said(exit, status, diags, errors, compiled);
-    }
-
-    /**
-     * One diagnostic line of a compiler plugin in the pack's report form, located from its fields
-     * or, for the Kotlin logger's bare text, from the text ({@link CompilerLocus}); null for the
-     * compiler's chatter (INFO lines).
-     */
-    static @Nullable Map<String, Object> diagnostic(Map<String, Object> m) {
-        String sev = J.str(m, "sev", "").toUpperCase(Locale.ROOT);
-        String severity =
-                switch (sev) {
-                    case "ERROR", "EXCEPTION" -> "error";
-                    case "WARNING", "STRONG_WARNING", "MANDATORY_WARNING" -> "warning";
-                    default -> null;
-                };
-        if (severity == null) return null;
-        String msg = J.str(m, "msg", "");
-        String file = J.str(m, "file");
-        long line = J.num(m, "line", 0);
-        long col = J.num(m, "col", 0);
-        if (file == null || file.isBlank()) {
-            CompilerLocus locus = CompilerLocus.parse(msg);
-            if (locus != null) {
-                file = locus.file().startsWith("file://")
-                        ? Path.of(URI.create(locus.file())).toString()
-                        : locus.file();
-                line = locus.line();
-                col = locus.col();
-            }
-        }
-        Map<String, Object> loc = file == null || file.isBlank()
-                ? null
-                : J.obj("file", file, "line", line > 0 ? line : null, "col", line > 0 && col > 0 ? col : null);
-        return J.obj("severity", severity, "message", msg, "location", loc);
-    }
-
-    private static List<Path> pathsOf(Map<String, Object> spec, String key) {
-        List<Path> out = new ArrayList<>();
-        for (String s : J.strs(spec, key)) out.add(Path.of(s));
-        return out;
-    }
-
-    /** The processors javac runs on the member's Java: declared, else found on the classpath, as the javac compile finds them. */
-    private static List<Path> processors(PackWorkerMain.Exec x, Map<String, Object> spec, List<Path> classpath)
-            throws IOException {
-        List<Path> declared = x.inputs("processorpath");
-        if (!declared.isEmpty() || !J.bool(spec, "discoverProcessors")) return declared;
-        return ClasspathProcessors.discover(classpath);
-    }
-
-    private static List<KotlincRequest.Plugin> kotlinPluginsOf(Map<String, Object> spec) {
-        List<KotlincRequest.Plugin> out = new ArrayList<>();
-        for (Map<String, Object> p : J.maps(spec, "plugins")) {
-            out.add(new KotlincRequest.Plugin(J.str(p, "id", ""), Path.of(J.str(p, "jar", "")), J.strs(p, "options")));
-        }
-        return out;
-    }
-
     /**
      * The sources of the languages compiled here that no syntactic tier of jkd's graph reads:
      * unread until a build reports their exact facts (Kotlin and Groovy, {@link LangFacts}; Scala's
@@ -961,217 +597,4 @@ final class Langs {
             "src/test/kotlin",
             "src/test/groovy",
             "src/test/scala");
-
-    /** The Java declarations a Kotlin state was compiled against, in its incremental directory. */
-    private static final String JAVA_API_FILE = "jk-java-api";
-
-    /** Each Java source kotlinc reads, with jk's digest of its declarations, one per line, sorted. */
-    static String javaApi(KotlincRequest req) throws IOException {
-        List<Path> javaSources = KotlincInputs.javaSources(req);
-        if (javaSources.isEmpty()) return "";
-        List<String> lines = new ArrayList<>();
-        for (Map.Entry<Path, String> e : JavaSourceApi.digests(javaSources).entrySet()) {
-            lines.add(e.getKey().toAbsolutePath() + "=" + e.getValue());
-        }
-        Collections.sort(lines);
-        return String.join("\n", lines);
-    }
-
-    private static String readOrEmpty(Path file) throws IOException {
-        return Files.isRegularFile(file) ? Files.readString(file, StandardCharsets.UTF_8) : "";
-    }
-
-    /** Where a Kotlin or Groovy compile keeps its classes between runs, in its state directory. */
-    static final String STATE_CLASSES = "classes";
-
-    /**
-     * Runs a {@link #OP_KOTLINC} or {@link #OP_GROOVYC} execution: jk's compiler plugin over the
-     * sources, its classes into the state directory (where Kotlin's incremental compile keeps them
-     * beside its caches) and then the declared output. The request's facts are the action's key
-     * material, which {@link #ahead} wrote; this builds the compiler's request from them.
-     */
-    static PackWorkerMain.Outcome compile(PackWorkerMain.Exec x, Map<String, Object> spec, boolean kotlin)
-            throws Exception {
-        List<Path> sources = new ArrayList<>(x.inputs("source"));
-        // What a KSP round ahead wrote: its Kotlin is compiled with the member's, its Java read.
-        for (Path dir : x.inputs(ROLE_KSP_KOTLIN)) {
-            if (!Files.isDirectory(dir)) continue;
-            List<Path> generated = new ArrayList<>();
-            PathUtil.forEachRegularFile(dir, (f, attrs) -> {
-                if (f.toString().endsWith(".kt")) generated.add(f);
-            });
-            generated.sort(null);
-            sources.addAll(generated);
-        }
-        Path out = x.output("classes");
-        Path report = x.optionalOutput("diagnostics");
-        Path state = x.stateDir();
-        Path scratch = null;
-        Path work;
-        if (state != null) {
-            work = state.resolve(STATE_CLASSES);
-        } else {
-            scratch = Files.createTempDirectory("jk-lang-");
-            work = scratch.resolve(STATE_CLASSES);
-        }
-        Files.createDirectories(work);
-        List<Path> classpath = new ArrayList<>(x.inputs("classpath"));
-        for (Path lib : pathsOf(spec, "library")) if (!classpath.contains(lib)) classpath.add(lib);
-        classpath.removeIf(p -> !Files.exists(p));
-        List<Path> closure = pathsOf(spec, "closure");
-        List<Path> javaRoots = new ArrayList<>(pathsOf(spec, "javaRoots"));
-        for (Path dir : x.inputs(ROLE_KSP_JAVA)) if (Files.isDirectory(dir)) javaRoots.add(dir);
-        List<String> args = new ArrayList<>(J.strs(spec, "args"));
-        int target = (int) J.num(spec, "jvmTarget", 21);
-        Said said;
-        boolean ok = false;
-        try {
-            if (sources.isEmpty()) {
-                said = new Said(0, "COMPILATION_SUCCESS", List.of(), 0, List.of());
-                PathUtil.deleteRecursively(work);
-                Files.createDirectories(work);
-            } else if (kotlin) {
-                List<Path> friends = x.inputs("friend");
-                if (!friends.isEmpty()) {
-                    StringBuilder f = new StringBuilder();
-                    for (Path p : friends) f.append(f.isEmpty() ? "" : ",").append(p.toAbsolutePath());
-                    args.add("-Xfriend-paths=" + f);
-                }
-                if (!javaRoots.isEmpty()) {
-                    StringBuilder roots = new StringBuilder();
-                    for (Path p : javaRoots)
-                        roots.append(roots.isEmpty() ? "" : ",").append(p.toAbsolutePath());
-                    args.add("-Xjava-source-roots=" + roots);
-                }
-                // The incremental state is valid only for the configuration that wrote it (jk's
-                // PlannerLang keys its working directory the same way).
-                String config = Hashing.sha256Hex(target + "|" + J.str(spec, "moduleName", "") + "|"
-                                + String.join(",", args) + "|" + J.str(spec, "javaHome", "") + "|"
-                                + MiniJson.write(new ArrayList<Object>(J.maps(spec, "plugins"))))
-                        .substring(0, 12);
-                Path ic = null;
-                if (state != null) {
-                    ic = state.resolve("ic-" + config);
-                    for (Path d : PathUtil.childDirectories(state)) {
-                        String n = d.getFileName().toString();
-                        if (n.startsWith("ic-") && !d.equals(ic)) {
-                            PathUtil.deleteRecursively(d);
-                            PathUtil.deleteRecursively(work); // classes of another configuration
-                            Files.createDirectories(work);
-                        }
-                    }
-                }
-                KotlincRequest req = new KotlincRequest(
-                        sources,
-                        classpath,
-                        work,
-                        target,
-                        closure,
-                        Path.of(J.str(spec, "javaHome", System.getProperty("java.home"))),
-                        ic,
-                        ic == null ? null : JkDirs.cache().resolve("kotlin-cp-snapshots"),
-                        args,
-                        kotlinPluginsOf(spec),
-                        J.str(spec, "moduleName"),
-                        javaRoots,
-                        List.of());
-                // Kotlin's incremental state tracks its own sources and the classpath, not a Java
-                // declaration it read from source: after such an edit it would compile nothing and
-                // leave classes linked against a signature that is gone. As jk's engine does
-                // (LangCompile.javaDeclarationsMoved), the state starts over when one moved.
-                String javaApi = javaApi(req);
-                Path apiFile = ic == null ? null : ic.resolve(JAVA_API_FILE);
-                if (apiFile != null && Files.isDirectory(ic) && !javaApi.equals(readOrEmpty(apiFile))) {
-                    PathUtil.deleteRecursively(ic);
-                    PathUtil.deleteRecursively(work);
-                    Files.createDirectories(work);
-                }
-                Path specFile = KotlincSpec.write(req);
-                try {
-                    said = run(
-                            plugin("jk-kotlin-compiler", "cc.jumpkick.kotlin.compiler.KotlinCompiler", closure),
-                            specFile);
-                } finally {
-                    Files.deleteIfExists(specFile);
-                }
-                if (apiFile != null && said.exit() == 0 && Files.isDirectory(ic)) {
-                    Files.writeString(apiFile, javaApi, StandardCharsets.UTF_8);
-                }
-            } else {
-                // A full compile into a clean tree: Groovy keeps no incremental state.
-                PathUtil.deleteRecursively(work);
-                Files.createDirectories(work);
-                Path groovyWork = (state != null ? state : scratch).resolve("joint");
-                PathUtil.deleteRecursively(groovyWork);
-                GroovycRequest req = new GroovycRequest(
-                        sources,
-                        javaRoots,
-                        classpath,
-                        processors(x, spec, classpath),
-                        work,
-                        null,
-                        target,
-                        closure,
-                        groovyWork,
-                        args,
-                        List.of());
-                Path specFile = GroovycSpec.write(req);
-                try {
-                    said = run(
-                            plugin("jk-groovy-compiler", "cc.jumpkick.groovy.compiler.GroovyCompiler", closure),
-                            specFile);
-                } finally {
-                    Files.deleteIfExists(specFile);
-                }
-            }
-            ok = true;
-        } finally {
-            if (!ok && state != null) PathUtil.deleteRecursively(state); // unknown state: the next compile is full
-        }
-        if (report != null) {
-            Files.createDirectories(report.getParent());
-            Files.write(report, said.diagnostics(), StandardCharsets.UTF_8);
-        }
-        boolean success = said.exit() == 0 && "COMPILATION_SUCCESS".equals(said.status());
-        x.event(
-                "label",
-                J.obj(
-                        "text",
-                        (kotlin ? "kotlinc " : "groovyc ") + J.str(spec, "version", "")
-                                + ": "
-                                + (sources.isEmpty()
-                                        ? "no sources"
-                                        : (kotlin
-                                                        && !said.compiled().isEmpty()
-                                                        && said.compiled().size() < sources.size()
-                                                ? "compiled " + said.compiled().size() + " of " + sources.size()
-                                                        + " files (incremental)"
-                                                : "compiled " + sources.size()
-                                                        + (sources.size() == 1 ? " file" : " files")))));
-        try {
-            if (!success) {
-                if (state != null && kotlin) PathUtil.deleteRecursively(state);
-                if (said.errors() == 0) {
-                    x.event(
-                            "diagnostic",
-                            J.obj(
-                                    "diagnostic",
-                                    J.obj(
-                                            "severity",
-                                            "error",
-                                            "message",
-                                            (kotlin ? "kotlinc" : "groovyc") + " failed (" + said.status() + ", exit "
-                                                    + said.exit()
-                                                    + ") without a diagnostic; the worker's log has its output")));
-                }
-                return new PackWorkerMain.Outcome("failed", 1, List.of(), Math.max(said.errors(), 1));
-            }
-            PathUtil.deleteRecursively(out);
-            Files.createDirectories(out);
-            PathUtil.copyTree(work, out);
-        } finally {
-            if (scratch != null) PathUtil.deleteRecursively(scratch);
-        }
-        return new PackWorkerMain.Outcome("succeeded", 0, List.of(), 0);
-    }
 }

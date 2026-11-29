@@ -4,6 +4,7 @@ package cc.jumpkick.pack;
 import cc.jumpkick.config.IoLedger;
 import cc.jumpkick.config.ManifestOverlay;
 import cc.jumpkick.config.Request;
+import cc.jumpkick.host.ManifestNames;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -58,11 +59,11 @@ final class Manifests {
             for (int i = 0, n = Path.of(id).getNameCount(); i < n && root.getParent() != null; i++)
                 root = root.getParent();
         }
-        files.put(root.resolve("jk.toml"), root);
-        files.put(dir.resolve("jk.toml"), root);
+        files.put(root.resolve(ManifestNames.MANIFEST), root);
+        files.put(dir.resolve(ManifestNames.MANIFEST), root);
         for (Map<String, Object> w : J.maps(p, "workspace")) {
             String d = J.str(w, "dir");
-            if (d != null) files.put(Path.of(d).toAbsolutePath().normalize().resolve("jk.toml"), root);
+            if (d != null) files.put(Path.of(d).toAbsolutePath().normalize().resolve(ManifestNames.MANIFEST), root);
         }
     }
 
@@ -79,7 +80,7 @@ final class Manifests {
             stamp(b, f);
             roots.add(files.get(f));
         }
-        for (Path r : roots) stamp(b, r.resolve("jk-lock.toml"));
+        for (Path r : roots) stamp(b, r.resolve(ManifestNames.LOCK));
         return b.toString();
     }
 
@@ -117,7 +118,7 @@ final class Manifests {
      */
     <T> T readingAsWorkspace(Path root, ManifestOverlay.Body<T> body) throws Exception {
         Map<Path, String> texts = texts();
-        Path toml = root.resolve("jk.toml");
+        Path toml = root.resolve(ManifestNames.MANIFEST);
         if (Files.isRegularFile(toml)) {
             texts.put(toml, ManifestTranslation.toFlat(Files.readString(toml, StandardCharsets.UTF_8), true));
         }

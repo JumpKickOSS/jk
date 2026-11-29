@@ -12,6 +12,7 @@ frozen as `JumpKickOSS/jk-java`); see `DESIGN.md` for what they reuse and what e
 | `pack.json` | The descriptor: host argv `${toolchain}/bin/java -Xmx${memoryMiB}m -cp ${pack}/lib/* cc.jumpkick.pack.PackHostMain`, run on a `jdk` toolchain satisfying `25` (`host.toolchainRequest`); `describe.json` names the `[java]` table's toolchain kind (`jdk`) and its keys |
 | `jvm/` | The Java tree the pack is built from: 43 modules at the Java-only jk's relative paths (`server/pack-host`, the engine, resolver, compilers and the plugins below), its root `jk.toml` and `jk-lock.toml`, guards and baselines; `.jk/ci/` pins the released Java jk that builds it (`ci-bootstrap-version`, `ci-bootstrap.sha256`) |
 | `build-home.sh` | Makes the private build home: downloads that pinned release, checks it against the digests in `jvm/.jk/ci/ci-bootstrap.sha256`, prints the environment it runs under |
+| `bootstrap-reads.sh` | Writes `jvm/.jk/ci/bootstrap-reads.txt`, the lock keys the pinned release reads (`LockfileReader` at the commit it was cut from, in a jk-java clone), which the `bootstrap-reads-lock` guard holds `jvm/jk-lock.toml` to |
 | `assemble.sh` | Builds `jvm/server/pack-host` with the pinned `jk` in the build home, copies its runtime jars into `lib/`, runs the host once with `--describe` into `describe.json`; builds jk's plugin workers (`JK_PACK_PLUGINS`) and lays each with its runtime closure in `plugins/<id>/` |
 | `plugins/` | jk's own build plugins (git-ignored), which the host's plugin bridge forks: a `[java.<plugin-id>]` table (`[java.antlr]`, `[java.protobuf]`, `[java.spring-boot]`, …) runs the plugin's steps as `java:plugin-step` actions and its packager as the jar (`docs/plan.md` Status, "The plugin bridge") |
 | `manifest/`, `cmd/jk-manifest-rewrite` | The one-shot rewriter from the Java implementation's flat `jk.toml` to jkd's format (`docs/manifest.md`): line-preserving, idempotent, `--check`, a whole workspace at once |
@@ -55,6 +56,17 @@ builds with the default home on purpose). Measured at the cutover (2026-11-29): 
 from an empty store and Maven repository, everything downloaded, 1 min 19 s (`OK build jk · 1m 15s`;
 load 13.9 at the start, 12.1 at the end); `jk-pack-host.jar` and `describe.json` came out
 byte-identical to the pack built from the same commit by the owner's installed 0.60.1-SNAPSHOT.
+
+**The bootstrap chain.** The pinned release is the only jk that builds `jvm/` from nothing, so the
+tree stays within what that release reads; `jk guard` holds it there. `bootstrap-pin-reads-tree`:
+`ci-bootstrap-version` is one x.y.z release, not newer than the tree's own version, and the lock's
+`jk-min` floor never exceeds it. `bootstrap-reads-lock`: every top-level key of `jvm/jk-lock.toml`
+is one the pinned release reads, as `jvm/.jk/ci/bootstrap-reads.txt` records them
+(`bootstrap-reads.sh <commit> <jk-java clone>` writes it from `LockfileReader` at the commit the
+release was cut from, or at the bridge `ci-bootstrap-reader` names). A change of the manifest or
+lock format the pinned release cannot read ships as two steps, reader first: a release that reads
+the new form and the old is cut and hosted, the pin (and `ci-bootstrap.sha256`, and
+`bootstrap-reads.txt`) moves to it; only then does the tree write the new form.
 
 `TestSelfHostJavaTree` copies the Java tree (`JK_E2E_SELFHOST=1`: `jvm/`, or a
 path), puts every manifest the workspace lists through the rewriter, seeds private stores with every package the tree's `jk-lock.toml` names

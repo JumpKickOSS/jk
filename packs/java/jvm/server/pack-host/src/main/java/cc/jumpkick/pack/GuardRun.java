@@ -32,6 +32,8 @@ import cc.jumpkick.guard.schema.Lane;
 import cc.jumpkick.host.AtomicWrites;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.JkDirs;
+import cc.jumpkick.host.ManifestNames;
+import cc.jumpkick.host.OutputDirs;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.jsonl.MiniJson;
 import cc.jumpkick.layout.BuildLayout;
@@ -92,7 +94,7 @@ final class GuardRun {
         Map<String, Object> ask = J.map(spec, "guard");
         GuardsConfig cfg;
         try {
-            cfg = JkBuildParser.guardsConfig(root.resolve("jk.toml"));
+            cfg = JkBuildParser.guardsConfig(root.resolve(ManifestNames.MANIFEST));
         } catch (RuntimeException e) {
             cfg = GuardsConfig.ABSENT;
         }
@@ -115,16 +117,7 @@ final class GuardRun {
                     "failed", 1, List.of(), load.errors().size());
         }
         List<Module> modules = modules(x, spec);
-        Map<String, FactsIndexing.Ensured> facts = new LinkedHashMap<>();
-        for (Module m : modules) {
-            if (m.classes() == null || !Files.isDirectory(m.classes())) continue;
-            // Where jk's engine keeps a module's facts index, so the rules that look an owner up in
-            // another module's index (WorkspaceFacts) find it.
-            Path dir = BuildLayout.moduleTargetDir(m.dir());
-            FactsIndexing.Ensured main = FactsIndexing.ensure(m.classes(), FactsIndexing.indexPath(dir, "main"));
-            // A member with no classes (resources only) has nothing to examine, as under jk's engine.
-            if (main.tier() != FactsIndexing.Ensured.Tier.ABSENT && main.classes() > 0) facts.put(m.rel(), main);
-        }
+        Map<String, FactsIndexing.Ensured> facts = moduleFacts(modules);
         List<Path> moduleDirs = modules.stream().map(Module::dir).toList();
 
         if (J.bool(ask, "freeze")) return freeze(x, root, ask, modules, facts, moduleDirs);
@@ -147,42 +140,10 @@ final class GuardRun {
             rules += j.rules;
             if (j.label != null) labels.add(j.label);
         }
-        // Each member's module lane, at most four at once (jk's engine bounds them the same way:
-        // each holds a text pass beside its facts).
-        Semaphore lanes = new Semaphore(4);
-        {
-            List<Future<Judged>> futures = new ArrayList<>();
-            for (Module m : modules) {
-                FactsIndexing.Ensured main = facts.get(m.rel());
-                if (main == null) continue;
-                EvalContext ectx = new EvalContext(
-                        Lane.MODULE,
-                        root,
-                        m.rel().equals(".") ? "" : m.rel(),
-                        m.dir(),
-                        List.of(m.dir()),
-                        EvalContext.lazy(() -> FactsIndexing.load(main)),
-                        () -> null,
-                        m::classpath,
-                        List::of,
-                        RuleSet.EMPTY);
-                // The run's overlay and request ride onto the pool's thread (ContextPropagator): one
-                // overlay for every lane, so RequestScope shares what the lanes derive alike.
-                futures.add(JkThreads.platform().submit(() -> {
-                    lanes.acquire();
-                    try {
-                        return lane(x, root, Lane.MODULE, "guard:module:" + m.rel(), ectx, load, baseline, verdicts);
-                    } finally {
-                        lanes.release();
-                    }
-                }));
-            }
-            for (Future<Judged> f : futures) {
-                Judged j = f.get();
-                red += j.red;
-                rules += j.rules;
-                if (j.label != null && j.red > 0) labels.add(j.label);
-            }
+        for (Judged j : moduleLanes(x, root, modules, facts, load, baseline, verdicts)) {
+            red += j.red;
+            rules += j.rules;
+            if (j.label != null && j.red > 0) labels.add(j.label);
         }
         // The workspace lane over every member's facts, then the tree lane (sources) and its bite.
         Map<String, FactsIndexing.Ensured> all = facts;
@@ -204,6 +165,80 @@ final class GuardRun {
             if (j.label != null) labels.add(j.label);
         }
         verdicts.save();
+        int noBite = missingBites(x, root, load);
+        writeSarif(x, root, load);
+        int failing = red + noBite;
+        String summary = "guards: " + rules + (rules == 1 ? " rule" : " rules") + " over " + modules.size()
+                + (modules.size() == 1 ? " member" : " members") + ", "
+                + (failing == 0 ? "clean" : failing + " red");
+        QualityOps.summary(x, "guards", summary);
+        return failing == 0
+                ? new PackWorkerMain.Outcome("succeeded", 0, List.of(), 0)
+                : new PackWorkerMain.Outcome("failed", 1, List.of(), failing);
+    }
+
+    /** Each member's facts index, where jk's engine keeps it; a member with no classes has none. */
+    private static Map<String, FactsIndexing.Ensured> moduleFacts(List<Module> modules) throws Exception {
+        Map<String, FactsIndexing.Ensured> facts = new LinkedHashMap<>();
+        for (Module m : modules) {
+            if (m.classes() == null || !Files.isDirectory(m.classes())) continue;
+            // Where jk's engine keeps a module's facts index, so the rules that look an owner up in
+            // another module's index (WorkspaceFacts) find it.
+            Path dir = BuildLayout.moduleTargetDir(m.dir());
+            FactsIndexing.Ensured main = FactsIndexing.ensure(m.classes(), FactsIndexing.indexPath(dir, "main"));
+            // A member with no classes (resources only) has nothing to examine, as under jk's engine.
+            if (main.tier() != FactsIndexing.Ensured.Tier.ABSENT && main.classes() > 0) facts.put(m.rel(), main);
+        }
+        return facts;
+    }
+
+    /**
+     * Each member's module lane over its facts, at most four at once (jk's engine bounds them the
+     * same way: each holds a text pass beside its facts); the verdicts in the members' order.
+     */
+    private static List<Judged> moduleLanes(
+            PackWorkerMain.Exec x,
+            Path root,
+            List<Module> modules,
+            Map<String, FactsIndexing.Ensured> facts,
+            LoadResult load,
+            Baseline baseline,
+            Verdicts verdicts)
+            throws Exception {
+        Semaphore lanes = new Semaphore(4);
+        List<Future<Judged>> futures = new ArrayList<>();
+        for (Module m : modules) {
+            FactsIndexing.Ensured main = facts.get(m.rel());
+            if (main == null) continue;
+            EvalContext ectx = new EvalContext(
+                    Lane.MODULE,
+                    root,
+                    m.rel().equals(".") ? "" : m.rel(),
+                    m.dir(),
+                    List.of(m.dir()),
+                    EvalContext.lazy(() -> FactsIndexing.load(main)),
+                    () -> null,
+                    m::classpath,
+                    List::of,
+                    RuleSet.EMPTY);
+            // The run's overlay and request ride onto the pool's thread (ContextPropagator): one
+            // overlay for every lane, so RequestScope shares what the lanes derive alike.
+            futures.add(JkThreads.platform().submit(() -> {
+                lanes.acquire();
+                try {
+                    return lane(x, root, Lane.MODULE, "guard:module:" + m.rel(), ectx, load, baseline, verdicts);
+                } finally {
+                    lanes.release();
+                }
+            }));
+        }
+        List<Judged> out = new ArrayList<>();
+        for (Future<Judged> f : futures) out.add(f.get());
+        return out;
+    }
+
+    /** A diagnostic for each rule with no evidence that it bites (BiteEvidence); how many. */
+    private static int missingBites(PackWorkerMain.Exec x, Path root, LoadResult load) throws IOException {
         int noBite = 0;
         for (BiteEvidence.Missing m : BiteEvidence.missing(root, load.rules())) {
             noBite++;
@@ -215,6 +250,11 @@ final class GuardRun {
                     null,
                     m.rule().id());
         }
+        return noBite;
+    }
+
+    /** The run's SARIF report beside jk's; a write that fails is a warning, not a red guard. */
+    private static void writeSarif(PackWorkerMain.Exec x, Path root, LoadResult load) {
         try {
             SarifWriter.write(root, load.rules(), BaselineFile.read(GuardsPresence.baselineFile(root)));
         } catch (IOException e) {
@@ -226,14 +266,6 @@ final class GuardRun {
                     null,
                     null);
         }
-        int failing = red + noBite;
-        String summary = "guards: " + rules + (rules == 1 ? " rule" : " rules") + " over " + modules.size()
-                + (modules.size() == 1 ? " member" : " members") + ", "
-                + (failing == 0 ? "clean" : failing + " red");
-        QualityOps.summary(x, "guards", summary);
-        return failing == 0
-                ? new PackWorkerMain.Outcome("succeeded", 0, List.of(), 0)
-                : new PackWorkerMain.Outcome("failed", 1, List.of(), failing);
     }
 
     /** What one lane ended with: its red rules, how many rules it judged, its summary. */
@@ -319,7 +351,7 @@ final class GuardRun {
                 root,
                 d -> !d.equals(root)
                         && d.getFileName() != null
-                        && (d.getFileName().toString().equals("target")
+                        && (d.getFileName().toString().equals(OutputDirs.TARGET)
                                 || d.getFileName().toString().equals(".git")),
                 (f, a) -> stats.add(root.relativize(f) + ":" + a.size() + ":"
                         + a.lastModifiedTime().toMillis()));

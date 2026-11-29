@@ -136,7 +136,7 @@ final class ProvenanceJavac implements JavaCompiler {
                             .next())
                     : fileOps.wrap(fm);
             JavacTask task = (JavacTask) javac.getTask(written, manager, diags, Arrays.asList(options), null, units);
-            if (loader != null) task.setProcessors(ZincJavaCompiler.freshProcessors(loader));
+            if (loader != null) task.setProcessors(ProcessorLoaders.freshProcessors(loader));
             if (constants != null) constants.listen(task);
             CompileCancel.listen(task);
             References refs = References.ENABLED ? new References(task, References.namesFor(task, classOut)) : null;

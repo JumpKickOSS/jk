@@ -1,7 +1,7 @@
 # JumpKick's house rules. Enforced by every `jk build` / `jk test` and by `jk guard`.
 # Exempt a site with `allow` + reason. Never edit jk-guards-baseline.toml by hand —
 # use `jk guard freeze <id> --reason "…"`. `jk guard explain <id>` prints a rule;
-# `--schema <kind>` prints a kind. Registry: docs/contributors/code-as-art.md.
+# `--schema <kind>` prints a kind. The G numbers are the rules' ids from jk-java, where they were written.
 
 # G3. jk parses XML in one place, with one hardening posture. A second factory is a second XXE
 # posture to get wrong; DomXml hands out documents, never a factory or a builder.
@@ -287,6 +287,14 @@ reason = "Maven's <target> compiler configuration key, in someone else's file"
 in     = "shared/core/src/main/java/cc/jumpkick/config/TestEnvValues.java"
 reason = "the ${target} interpolation variable name: it expands to the output directory, but the token is a variable name in jk.toml and renaming the directory must not rename it"
 
+[[guards.target-dir.allow]]
+in     = "server/pack-host/src/main/java/cc/jumpkick/pack/Langs.java"
+reason = "the target field of the Kotlin and KSP compile keys: the JVM bytecode level, not the output directory"
+
+[[guards.target-dir.allow]]
+in     = "server/pack-host/src/main/java/cc/jumpkick/pack/Projects.java"
+reason = "the target parameter of jkd's project/new request, in the harness protocol"
+
 # G16. A repository name is spelled once, in RepositorySpec: `central` is the store directory, the
 # lockfile source prefix and the repo-group entry at once, so a store written under one spelling and
 # read under another is a cache that silently never hits.
@@ -455,7 +463,7 @@ owner    = "shared/core/src/main/java/cc/jumpkick/config/RetiredKeys.java"
 fixture  = "server/guard/fixtures/retired-keys-one-list"
 hit      = 'throw new JkBuildParseException("[test] has no key include-tags; write a suite");'
 miss     = 'RetiredKeys.refuse(root);'
-instead  = "add an entry to RetiredKeys.ALL (key, release, replacement, remedy) and paste RetiredKeys.markdown() into docs/user/projects.md"
+instead  = "add an entry to RetiredKeys.ALL (key, release, replacement, remedy); RetiredKeys.markdown() renders the docs table from it"
 why      = "a retired key refused outside the one list is missing from the writers' check and the docs table"
 
 # G71. `class` is banned as a field key in the SPA only: .class literals and the test-worker
@@ -725,7 +733,7 @@ why         = "a doc that calls the product by its command name reads as a comma
 
 # G166. Until 1.0.0 the docs and public copy say what is, never what was: no was-named or
 # renamed-from note, no aside about a past release, no "used to". What's new is read whole: its
-# released entries stay as written, and scripts/release-notes.sh holds the one being written.
+# released entries stay as written.
 # "Before 1.0" states a present policy and passes. An older jk has no prose view and holds the rule
 # back.
 [guards.docs-say-what-is]
@@ -1092,8 +1100,8 @@ why     = "NullAway checks a package only where it says @NullMarked; an unmarked
 # G54. First-party plugins compile against the SDK and the host primitives, nothing else: a
 # plugin that reaches into server/ or an unclassified shared module runs engine code inside a
 # worker, and the boundary that lets plugins be published on their own is gone. Every current
-# exception is an edge allow with the product invariant that owns it (docs/contributors/plugins.md,
-# "Dependency boundary"); a plugin-to-plugin edge (grails composes spring-boot) is a same-layer edge.
+# exception is an edge allow with the product invariant that owns it; a plugin-to-plugin edge
+# (grails composes spring-boot) is a same-layer edge.
 [guards.plugin-sdk-boundary]
 kind   = "layers"
 scope  = ["plugins/*"]
@@ -1293,13 +1301,13 @@ why        = "a process started from the engine's own environment is handed the 
 # G118. A build's JDK and GraalVM install in the engine, inside the run: the ensure-jdk steps install
 # a missing pin, the build verb a GraalVM the client decided on (after its consent prompt), and the
 # download shows on the run's board with the others. The client installs a JDK only where no engine
-# can or where the install is the command itself: the engine's own JDK before an engine exists,
-# `jk jdk`, and `jk new`'s interactive choice.
+# can or where the install is the command itself: the engine's own JDK before an engine exists, and
+# `jk jdk`.
 [guards.jdk-installs-in-engine]
 kind       = "forbid"
 scope      = ["clients/*"]
 signatures = ["cc.jumpkick.jdk.JdkEnsure#ensure(**)", "cc.jumpkick.jdk.JdkEnsure#install(**)", "cc.jumpkick.jdk.JdkInstaller#<init>(**)"]
-owner      = ["cc.jumpkick.cli.engine.EngineSpawn", "cc.jumpkick.command.toolchain.JdkEnsureCommand", "cc.jumpkick.command.toolchain.JdkUpdateCommand", "cc.jumpkick.command.toolchain.JdkInstallCommand", "cc.jumpkick.command.toolchain.JdkInstallWizard", "cc.jumpkick.command.project.NewJdkChoice"]
+owner      = ["cc.jumpkick.cli.engine.EngineSpawn", "cc.jumpkick.command.toolchain.JdkEnsureCommand", "cc.jumpkick.command.toolchain.JdkUpdateCommand", "cc.jumpkick.command.toolchain.JdkInstallCommand", "cc.jumpkick.command.toolchain.JdkInstallWizard"]
 instead    = "nothing on the client: the engine's ensure-jdk step installs the pin as part of the run"
 why        = "a JDK the client installs before the request downloads outside the run: its own progress UI, and no place in the run's download display, timing or record"
 
@@ -2009,7 +2017,7 @@ owner      = [
   "cc.jumpkick.runtime.PlannerTails",
 ]
 source-set = "main"
-instead    = "plan through ModulePipeline; a goal's work past PACKAGE is a Tail that extend()s the plan (docs/contributors/lifecycle.md)"
+instead    = "plan through ModulePipeline; a goal's work past PACKAGE is a Tail that extend()s the plan (ModulePipeline's javadoc)"
 why        = "a second planner is how build verbs drifted apart in which phases they ran"
 
 
@@ -2743,6 +2751,10 @@ reason = "the output trees a forecast projects instead of reading"
 [[guards.carried-value-owners.allow]]
 in     = "server/engine/src/main/java/cc/jumpkick/test/SuiteReadLists.java"
 reason = "the read list a suite's stamp is taken with in place of the kept one, on whichever lane takes it"
+
+[[guards.carried-value-owners.allow]]
+in     = "server/pack-host/src/main/java/cc/jumpkick/pack/Rpc.java"
+reason = "the pack host's request token, so a fetch/get its solve sends from a pool thread names that request"
 
 # G133. A ScopedValue that work reads after a pool hop must be carried, or the hop reads it unbound.
 # Every one is registered with ContextPropagator.carry in its own file, or is an allow entry saying

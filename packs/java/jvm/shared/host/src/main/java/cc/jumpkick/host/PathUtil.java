@@ -596,6 +596,21 @@ public final class PathUtil {
         return copied[0];
     }
 
+    /**
+     * One file copied as {@link #copyTree} copies each of its files: a target that already has the
+     * source's size and modification time is left alone, any other is replaced and given the
+     * source's modification time, so copying an unchanged file again is a skip. For a caller that
+     * lays down a list of files rather than a tree (the resources a pack's compile was handed); the
+     * target's directory must exist. Returns whether it wrote.
+     */
+    public static boolean copyFile(Path from, Path to) throws IOException {
+        BasicFileAttributes attrs = Files.readAttributes(from, BasicFileAttributes.class);
+        if (identical(to, attrs)) return false;
+        Files.copy(from, to, StandardCopyOption.REPLACE_EXISTING);
+        Files.setLastModifiedTime(to, attrs.lastModifiedTime());
+        return true;
+    }
+
     /** Whether {@code target} already has the source's size and modification time. */
     private static boolean identical(Path target, BasicFileAttributes source) {
         try {

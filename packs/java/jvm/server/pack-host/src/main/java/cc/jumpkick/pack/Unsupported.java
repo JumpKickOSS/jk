@@ -2,6 +2,7 @@
 package cc.jumpkick.pack;
 
 import cc.jumpkick.config.EnvValues;
+import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.plugin.manifest.PluginTableRegistry;
 import java.io.IOException;
@@ -141,7 +142,8 @@ final class Unsupported {
 
     /** What {@code m} asks for that this pack does not do, in manifest order then by sources. */
     static List<Finding> findings(Members.Member m) {
-        List<Finding> out = new ArrayList<>(manifestFindings(m.dir().resolve("jk.toml"), m.javaWorkspace()));
+        List<Finding> out =
+                new ArrayList<>(manifestFindings(m.dir().resolve(ManifestNames.MANIFEST), m.javaWorkspace()));
         // A table whose plugin the bridge runs (Plugins) is built, not a finding.
         out.removeIf(f ->
                 PluginTableRegistry.builtInId(f.table()).map(Plugins::carries).orElse(false));

@@ -9,6 +9,7 @@ import cc.jumpkick.config.Session;
 import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.host.Classpaths;
 import cc.jumpkick.host.JkDirs;
+import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.jdk.JdkFingerprint;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.ToolCoordSpec;
@@ -75,7 +76,8 @@ final class Tools {
         if (env.isNativeBinary()) {
             argv.add(env.classpath().get(0).toAbsolutePath().toString());
         } else {
-            argv.add(JdkFingerprint.java(Path.of(System.getProperty("java.home"))).toString());
+            argv.add(JdkFingerprint.java(Path.of(System.getProperty("java.home")))
+                    .toString());
             argv.add("-cp");
             List<Path> cp = new ArrayList<>();
             for (Path j : env.classpath()) cp.add(j.toAbsolutePath());
@@ -86,7 +88,8 @@ final class Tools {
     }
 
     private static Map<String, Object> error(String code, @Nullable String message) {
-        return J.obj("diagnostics", J.list(J.obj("severity", "error", "code", code, "message", String.valueOf(message))));
+        return J.obj(
+                "diagnostics", J.list(J.obj("severity", "error", "code", code, "message", String.valueOf(message))));
     }
 
     /**
@@ -97,8 +100,8 @@ final class Tools {
     static RepoGroup repositories(JkdFetch.@Nullable Caller through) {
         Cas cas = JkStores.storeCas();
         if (through == null) return RepoGroupBuilder.buildDefault(cas);
-        JkBuild none =
-                JkBuildParser.parseLocal("name = \"tools\"\nversion = \"0.0.0\"\n", JkDirs.tmp().resolve("jk.toml"));
+        JkBuild none = JkBuildParser.parseLocal(
+                "name = \"tools\"\nversion = \"0.0.0\"\n", JkDirs.tmp().resolve(ManifestNames.MANIFEST));
         return RepoGroupBuilder.buildWithoutCredentials(
                 none,
                 cas,

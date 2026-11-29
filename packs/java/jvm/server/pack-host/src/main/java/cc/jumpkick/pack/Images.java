@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
+import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.image.ImageConfig;
 import cc.jumpkick.layout.BuildLayout;
 import cc.jumpkick.model.JkBuild;
+import cc.jumpkick.model.RepositorySpec;
 import cc.jumpkick.plugin.protocol.PluginProtocol;
 import cc.jumpkick.plugin.protocol.SpecWriter;
 import cc.jumpkick.runtime.PluginBuild;
@@ -44,52 +46,9 @@ final class Images {
         String engine = blank(J.str(request, "engine"));
         boolean sign = J.bool(request, "sign");
         ImageConfig config = ImagePlans.buildConfig(b, m.release(), registry, tag, engine, sign);
-        String tomlFile = m.dir().resolve("jk.toml").toString();
-        if (config.dockerFile() != null && !config.dockerFile().isBlank()) {
-            diags.add(error(
-                    m,
-                    "[java.image] docker-file: an image from a Dockerfile is not built by the Java pack yet"
-                            + " (only Jib's, from the jar and its runtime closure)",
-                    tomlFile));
-            return;
-        }
-        if (config.sigstore()) {
-            diags.add(error(
-                    m,
-                    "a signed image push (--sigstore, [java.image] sigstore) is not offered by the Java"
-                            + " pack: Sigstore's client is left out of it",
-                    tomlFile));
-            return;
-        }
-        String tooOld = config.base() == null ? null : ImageBaseJava.tooOld(config.base(), m.release());
-        if (tooOld != null) {
-            diags.add(error(m, tooOld, tomlFile));
-            return;
-        }
-        String main = blank(J.str(request, "main"));
-        if (main == null) main = blank(config.main());
-        if (main == null) main = blank(c.mainClass());
-        if (main == null) {
-            diags.add(error(
-                    m, "no main class; pass --main, or set [java.image] main or [java.application] main", tomlFile));
-            return;
-        }
-        if (b.libDir() != null) {
-            diags.add(J.obj(
-                    "severity", "warning",
-                    "code", "java:unsupported",
-                    "message",
-                            m.name() + ": the image ships the jar and its runtime jars as layers, not the"
-                                    + " [java.application] lib-dir layout"));
-        }
-        if (config.aotCache()) {
-            diags.add(J.obj(
-                    "severity", "warning",
-                    "code", "java:unsupported",
-                    "message",
-                            m.name() + ": built without [java.image] aot-cache: the AOT cache training is not run"
-                                    + " by the Java pack yet"));
-        }
+        String main = mainOrRefusal(c, config, request, diags);
+        if (main == null) return;
+        warnUnsupported(m, config, diags);
         boolean archive = J.bool(request, "archive") || blank(J.str(request, "tarball")) != null;
         String tarball = blank(J.str(request, "tarball"));
         boolean push =
@@ -97,27 +56,7 @@ final class Images {
         String mode = archive ? "tarball" : push ? "push" : "daemon";
         String ref = config.targetReference(m.name(), m.version());
 
-        SpecWriter head = new SpecWriter()
-                .op(PluginProtocol.OP_IMAGE, null, "jk-image-builder")
-                .configString("artifact", m.name())
-                .configString("version", m.version())
-                .configString("mainClass", main)
-                .configString("mode", mode);
-        if (config.base() != null) head.configString("base", config.base());
-        if (config.name() != null) head.configString("name", config.name());
-        if (config.user() != null) head.configString("user", config.user());
-        if (config.registry() != null) head.configString("registry", config.registry());
-        if (config.tag() != null) head.configString("tag", config.tag());
-        if (!push && !archive && config.dockerExecutable() != null)
-            head.configString("dockerExecutable", config.dockerExecutable());
-        if (!config.referrers()) head.configBool("referrers", false);
-        if (!config.ports().isEmpty())
-            head.configList(
-                    "ports", config.ports().stream().map(String::valueOf).toList());
-        if (!config.env().isEmpty()) head.configList("env", pairs(config.env()));
-        if (!config.labels().isEmpty()) head.configList("labels", pairs(config.labels()));
-        if (!config.platforms().isEmpty()) head.configList("platforms", config.platforms());
-        head.project(PluginBuild.facts(b, null));
+        SpecWriter head = builderHead(m, config, main, mode, push, archive);
 
         List<Bundles.Entry> entries = Bundles.runtimeEntries(c, seams.members(), "lib");
         List<Object> ins = new ArrayList<>();
@@ -194,6 +133,95 @@ final class Images {
                                         Bundles.entrySpecs(entries))))));
     }
 
+    /**
+     * The image's main class (--main, else [java.image] main, else [java.application] main), or
+     * null after adding why the Java pack does not build this image to {@code diags}.
+     */
+    private static @Nullable String mainOrRefusal(
+            Shipping.Context c, ImageConfig config, Map<String, Object> request, List<Object> diags) {
+        Members.Member m = c.m();
+        String tomlFile = m.dir().resolve(ManifestNames.MANIFEST).toString();
+        if (config.dockerFile() != null && !config.dockerFile().isBlank()) {
+            diags.add(error(
+                    m,
+                    "[java.image] docker-file: an image from a Dockerfile is not built by the Java pack yet"
+                            + " (only Jib's, from the jar and its runtime closure)",
+                    tomlFile));
+            return null;
+        }
+        if (config.sigstore()) {
+            diags.add(error(
+                    m,
+                    "a signed image push (--sigstore, [java.image] sigstore) is not offered by the Java"
+                            + " pack: Sigstore's client is left out of it",
+                    tomlFile));
+            return null;
+        }
+        String tooOld = config.base() == null ? null : ImageBaseJava.tooOld(config.base(), m.release());
+        if (tooOld != null) {
+            diags.add(error(m, tooOld, tomlFile));
+            return null;
+        }
+        String main = blank(J.str(request, "main"));
+        if (main == null) main = blank(config.main());
+        if (main == null) main = blank(c.mainClass());
+        if (main == null) {
+            diags.add(error(
+                    m, "no main class; pass --main, or set [java.image] main or [java.application] main", tomlFile));
+            return null;
+        }
+        return main;
+    }
+
+    /** Warnings for the [java.image] and [java.application] settings the image is built without. */
+    private static void warnUnsupported(Members.Member m, ImageConfig config, List<Object> diags) {
+        JkBuild b = m.build();
+        if (b.libDir() != null) {
+            diags.add(J.obj(
+                    "severity", "warning",
+                    "code", "java:unsupported",
+                    "message",
+                            m.name() + ": the image ships the jar and its runtime jars as layers, not the"
+                                    + " [java.application] lib-dir layout"));
+        }
+        if (config.aotCache()) {
+            diags.add(J.obj(
+                    "severity", "warning",
+                    "code", "java:unsupported",
+                    "message",
+                            m.name() + ": built without [java.image] aot-cache: the AOT cache training is not run"
+                                    + " by the Java pack yet"));
+        }
+    }
+
+    /** The image builder's spec head: the image's settings and the project's facts, as jk's image step writes them. */
+    private static SpecWriter builderHead(
+            Members.Member m, ImageConfig config, String main, String mode, boolean push, boolean archive) {
+        JkBuild b = m.build();
+        SpecWriter head = new SpecWriter()
+                .op(PluginProtocol.OP_IMAGE, null, "jk-image-builder")
+                .configString("artifact", m.name())
+                .configString("version", m.version())
+                .configString("mainClass", main)
+                .configString("mode", mode);
+        if (config.base() != null) head.configString("base", config.base());
+        if (config.name() != null) head.configString("name", config.name());
+        if (config.user() != null) head.configString("user", config.user());
+        if (config.registry() != null) head.configString("registry", config.registry());
+        if (config.tag() != null) head.configString("tag", config.tag());
+        if (!push && !archive && config.dockerExecutable() != null)
+            head.configString("dockerExecutable", config.dockerExecutable());
+        if (!config.referrers()) head.configBool("referrers", false);
+        if (!config.ports().isEmpty())
+            head.configList(
+                    "ports", config.ports().stream().map(String::valueOf).toList());
+        if (!config.env().isEmpty()) head.configList("env", pairs(config.env()));
+        if (!config.labels().isEmpty()) head.configList("labels", pairs(config.labels()));
+        if (!config.platforms().isEmpty()) head.configList("platforms", config.platforms());
+        head.project(PluginBuild.facts(b, null));
+        return head;
+    }
+
     private static List<String> pairs(Map<String, String> m) {
         List<String> out = new ArrayList<>();
         m.forEach((k, v) -> out.add(k + "=" + v));
@@ -222,10 +250,7 @@ final class Images {
         String r = reference.strip();
         int slash = r.indexOf('/');
         if (slash < 0) return false;
-        String host = r.substring(0, slash);
-        int colon = host.lastIndexOf(':');
-        if (colon > 0 && !host.endsWith("]")) host = host.substring(0, colon);
-        return host.equals("localhost") || host.equals("127.0.0.1") || host.equals("[::1]");
+        return RepositorySpec.loopbackAuthority(r.substring(0, slash));
     }
 
     static @Nullable Path pathOrNull(@Nullable String s) {

@@ -58,7 +58,9 @@ import org.jspecify.annotations.Nullable;
  */
 final class CaseRun {
 
-    private static final String PREFIX = "##JKT:";
+    /** The runner's own protocol prefix, as its plugin manifest declares it. */
+    private static final String PREFIX = new TestRunner().manifest().protocolPrefix();
+
     private static final Pattern SEGMENT = Pattern.compile("\\[([^:\\]]+):([^\\]]*)\\]");
 
     private final PackWorkerMain.Exec x;
@@ -151,48 +153,8 @@ final class CaseRun {
         if (exit != 0 && J.num(spec, "heapBytes", 0) > 0) {
             exit = climb(exit, jvms, cp, childEnv, tmpRoot, scratch, scan, javaHome, reads, tags);
         }
-        if (wallsFile != null && !classWalls.isEmpty()) {
-            Map<String, Long> next = new LinkedHashMap<>(walls);
-            next.putAll(classWalls);
-            if (queue != null) next.keySet().retainAll(new HashSet<>(queue));
-            try {
-                TestJvms.writeWalls(wallsFile, next);
-                String readsFile = J.str(spec, "readsFile");
-                if (readsFile != null && !readsFile.isBlank()) {
-                    TestJvms.writeSplit(
-                            TestJvms.splitFile(Path.of(readsFile)),
-                            TestJvms.splitOf(next, Runtime.getRuntime().availableProcessors()));
-                }
-            } catch (IOException unwritten) {
-                // the next plan splits as this one did
-            }
-        }
-        List<Path> keyed = new ArrayList<>();
-        for (String entry : cp) keyed.add(Path.of(entry));
-        keyed.add(javaHome);
-        keyed.add(results.getParent()); // this member's outputs, and the run's scratch among them
-        String uncacheable = reads.settle(
-                x.cwd(),
-                Path.of(J.str(spec, "workspace", x.cwd().toString())),
-                Path.of(J.str(spec, "readsFile", "")),
-                Path.of(J.str(spec, "readsWorkspace", x.cwd().toString())),
-                keyed,
-                env.keySet(),
-                J.str(spec, "reads", ""),
-                J.bool(spec, "networkAllowed"));
-        if (uncacheable != null) {
-            x.event(
-                    "diagnostic",
-                    J.obj(
-                            "diagnostic",
-                            J.obj(
-                                    "severity",
-                                    "info",
-                                    "code",
-                                    "java:test-not-cached",
-                                    "message",
-                                    "test results not cached: " + uncacheable)));
-        }
+        if (wallsFile != null && !classWalls.isEmpty()) rememberWalls(wallsFile, walls, queue);
+        String uncacheable = settleReads(reads, cp, javaHome, results, env.keySet());
         PathUtil.deleteRecursively(scratch);
         write(results);
         long failed =
@@ -215,6 +177,63 @@ final class CaseRun {
             x.event("diagnostic", J.obj("diagnostic", J.obj("severity", "error", "message", why)));
         }
         return new PackWorkerMain.Outcome("failed", exit == 0 ? 1 : exit, List.of(), (int) Math.max(failed, 1));
+    }
+
+    /**
+     * The walls this run measured over the ones it was planned with, for the next plan's split of
+     * the classes over JVMs (and the split itself beside the reads file); classes no longer queued
+     * are forgotten. Unwritten, the next plan splits as this one did.
+     */
+    private void rememberWalls(Path wallsFile, Map<String, Long> walls, @Nullable List<String> queue) {
+        Map<String, Long> next = new LinkedHashMap<>(walls);
+        next.putAll(classWalls);
+        if (queue != null) next.keySet().retainAll(new HashSet<>(queue));
+        try {
+            TestJvms.writeWalls(wallsFile, next);
+            String readsFile = J.str(spec, "readsFile");
+            if (readsFile != null && !readsFile.isBlank()) {
+                TestJvms.writeSplit(
+                        TestJvms.splitFile(Path.of(readsFile)),
+                        TestJvms.splitOf(next, Runtime.getRuntime().availableProcessors()));
+            }
+        } catch (IOException unwritten) {
+            // the next plan splits as this one did
+        }
+    }
+
+    /**
+     * What the suite read, settled against what its key already holds (the classpath, the JDK,
+     * this member's outputs): why its result may not be cached, said as a note, or null.
+     */
+    private @Nullable String settleReads(
+            TestReads reads, Set<String> cp, Path javaHome, Path results, Set<String> envNames) throws IOException {
+        List<Path> keyed = new ArrayList<>();
+        for (String entry : cp) keyed.add(Path.of(entry));
+        keyed.add(javaHome);
+        keyed.add(results.getParent()); // this member's outputs, and the run's scratch among them
+        String uncacheable = reads.settle(
+                x.cwd(),
+                Path.of(J.str(spec, "workspace", x.cwd().toString())),
+                Path.of(J.str(spec, "readsFile", "")),
+                Path.of(J.str(spec, "readsWorkspace", x.cwd().toString())),
+                keyed,
+                envNames,
+                J.str(spec, "reads", ""),
+                J.bool(spec, "networkAllowed"));
+        if (uncacheable != null) {
+            x.event(
+                    "diagnostic",
+                    J.obj(
+                            "diagnostic",
+                            J.obj(
+                                    "severity",
+                                    "info",
+                                    "code",
+                                    "java:test-not-cached",
+                                    "message",
+                                    "test results not cached: " + uncacheable)));
+        }
+        return uncacheable;
     }
 
     /** Whether a run with these runner arguments may leave whole classes out: none names a method. */

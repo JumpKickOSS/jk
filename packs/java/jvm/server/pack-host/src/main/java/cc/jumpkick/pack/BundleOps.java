@@ -6,6 +6,7 @@ import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.jsonl.Jsonl;
 import cc.jumpkick.plugin.protocol.SpecWriter;
+import cc.jumpkick.runtime.workspace.ImagePlans;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -152,7 +153,7 @@ final class BundleOps {
             Files.write(specFile, lines, StandardCharsets.UTF_8);
             PluginFork.Result r = PluginFork.run(
                     Bundles.IMAGE_BUILDER,
-                    "##JKIM:",
+                    ImagePlans.PROTOCOL_PREFIX,
                     specFile,
                     System.getProperty("java.home"),
                     label -> x.event("label", J.obj("text", label)),

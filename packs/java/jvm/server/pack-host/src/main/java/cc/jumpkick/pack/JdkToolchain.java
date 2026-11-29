@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
+import cc.jumpkick.discovery.MiseProbe;
+import cc.jumpkick.host.GraalLauncher;
 import cc.jumpkick.jdk.JdkVendor;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -28,6 +30,16 @@ final class JdkToolchain {
 
     private JdkToolchain() {}
 
+    /**
+     * mise's JDK installs under its default data directory, as {@link MiseProbe} (the owner of
+     * mise's layout) resolves it with no variable set, in the descriptor's {@code ~/} form.
+     */
+    static String miseJavaInstalls() {
+        Path dir =
+                MiseProbe.resolveDataDir(name -> null, "~").resolve("installs").resolve("java");
+        return dir.toString().replace('\\', '/') + "/*";
+    }
+
     static Map<String, Object> decl() {
         return J.obj(
                 "kind", KIND,
@@ -47,7 +59,7 @@ final class JdkToolchain {
                                                 "$SDKMAN_DIR/candidates/java/*",
                                                 "~/.sdkman/candidates/java/*",
                                                 "~/.asdf/installs/java/*",
-                                                "~/.local/share/mise/installs/java/*",
+                                                miseJavaInstalls(),
                                                 "~/.jabba/jdk/*",
                                                 "~/.cache/coursier/jvm/*",
                                                 "~/.gradle/jdks/*",
@@ -79,7 +91,12 @@ final class JdkToolchain {
                                                 "stream", "stderr",
                                                 "version", "java\\.runtime\\.version = ([0-9][0-9.]*)",
                                                 "vendor", "java\\.vendor = (.+)"),
-                                "features", J.list(J.obj("name", "native-image", "marker", "bin/native-image{exe}"))),
+                                "features",
+                                        J.list(J.obj(
+                                                "name",
+                                                GraalLauncher.NAME,
+                                                "marker",
+                                                "bin/" + GraalLauncher.NAME + "{exe}"))),
                 "activate", J.obj("path", J.list("bin"), "env", J.obj("JAVA_HOME", "{home}")),
                 "catalog", J.obj("fromPack", true, "ttlMs", JdkCatalogs.TTL_MS));
     }

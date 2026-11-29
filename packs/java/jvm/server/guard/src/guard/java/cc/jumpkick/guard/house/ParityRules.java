@@ -69,7 +69,7 @@ final class ParityRules {
                     "the release " + BOOTSTRAP_PIN
                             + " pins is the only jk that builds this tree from nothing, so it is one release version, never newer than the tree it was cut from, and the lock's jk-min floor never exceeds it: a tree requiring a newer jk than the one bootstrapping it has no hosted bootstrap (the lock schema itself is G86's)",
             instead =
-                    "reader first, writer second (docs/contributors/self-host.md, \"The bootstrap chain\"): host a release that satisfies the floor, move the pin to it, and only then let the tree require it")
+                    "reader first, writer second (packs/java/README.md, \"The bootstrap chain\"): host a release that satisfies the floor, move the pin to it, and only then let the tree require it")
     @Fixture("server/guard/fixtures/bootstrap-pin-reads-tree")
     void bootstrapPinReadsTree(Text text, Violations v) {
         String pin = textOrNull(text, BOOTSTRAP_PIN);
@@ -118,7 +118,7 @@ final class ParityRules {
 
     // ---- G112 --------------------------------------------------------------------------------
 
-    /** What the jk CI builds this tree with reads at the top of the lock, from scripts/bootstrap-reads.sh. */
+    /** What the jk CI builds this tree with reads at the top of the lock, from packs/java/bootstrap-reads.sh. */
     private static final String BOOTSTRAP_READS = ".jk/ci/bootstrap-reads.txt";
 
     private static final Pattern READS_SOURCE = Pattern.compile("(?m)^source\\s*=\\s*([0-9a-f]{40})\\s*$");
@@ -131,11 +131,10 @@ final class ParityRules {
                     + BOOTSTRAP_READER + " names while one is set, and that jk refuses a lock whose top-level"
                     + " keys it does not read; " + BOOTSTRAP_READS + " records the keys it reads. A changed reading"
                     + " of a key it knows is invisible here and needs a jk-min floor (G105)",
-            instead =
-                    "reader first, writer second (docs/contributors/self-host.md, \"The bootstrap chain\"): host a release"
-                            + " that reads the key and move the pin to it, or name a bridge commit that does in "
-                            + BOOTSTRAP_READER + "; then run scripts/bootstrap-reads.sh <commit> and only then let the"
-                            + " tree write the key")
+            instead = "reader first, writer second (packs/java/README.md, \"The bootstrap chain\"): host a release"
+                    + " that reads the key and move the pin to it, or name a bridge commit that does in "
+                    + BOOTSTRAP_READER + "; then run packs/java/bootstrap-reads.sh <commit> <jk-java clone> and"
+                    + " only then let the tree write the key")
     @Fixture("server/guard/fixtures/bootstrap-reads-lock")
     void bootstrapReadsLock(Text text, Violations v) {
         String pin = textOrNull(text, BOOTSTRAP_PIN);
@@ -150,7 +149,8 @@ final class ParityRules {
             v.add(
                     new TextSite(BOOTSTRAP_READS, 0, BOOTSTRAP_READS),
                     BOOTSTRAP_READS
-                            + " is missing: run scripts/bootstrap-reads.sh <commit> for the jk CI bootstraps with");
+                            + " is missing: run packs/java/bootstrap-reads.sh <commit> <jk-java clone> for the jk CI"
+                            + " bootstraps with");
             v.population(1);
             return;
         }
@@ -160,7 +160,7 @@ final class ParityRules {
             v.add(
                     new TextSite(BOOTSTRAP_READS, 0, BOOTSTRAP_READS),
                     BOOTSTRAP_READS + " does not record the bridge " + reader.strip() + " that " + BOOTSTRAP_READER
-                            + " names: run scripts/bootstrap-reads.sh " + reader.strip());
+                            + " names: run packs/java/bootstrap-reads.sh " + reader.strip() + " <jk-java clone>");
         Set<String> known = new HashSet<>();
         for (String line : reads.lines().toList()) {
             String key = line.strip();

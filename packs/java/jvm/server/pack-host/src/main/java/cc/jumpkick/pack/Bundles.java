@@ -4,6 +4,7 @@ package cc.jumpkick.pack;
 import cc.jumpkick.cache.JkStores;
 import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.host.Hashing;
+import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.lock.LockfileWriter;
 import cc.jumpkick.model.BuildBlock;
@@ -205,7 +206,7 @@ final class Bundles {
                     m.name() + ": minified = true, but jk's minified plugin is not laid down beside the pack"
                             + " (packs/java/plugins/minified; assemble.sh builds it)",
                     "location",
-                    J.obj("file", m.dir().resolve("jk.toml").toString())));
+                    J.obj("file", m.dir().resolve(ManifestNames.MANIFEST).toString())));
             return;
         }
         ActivePlugin a = found.get();
@@ -246,7 +247,7 @@ final class Bundles {
                     m.name() + ": the minified jar needs R8 (" + e.getMessage() + "); it is fetched from"
                             + " Google's Maven repository, so the build must be online once",
                     "location",
-                    J.obj("file", m.dir().resolve("jk.toml").toString())));
+                    J.obj("file", m.dir().resolve(ManifestNames.MANIFEST).toString())));
             return;
         }
         SpecWriter head = new SpecWriter()

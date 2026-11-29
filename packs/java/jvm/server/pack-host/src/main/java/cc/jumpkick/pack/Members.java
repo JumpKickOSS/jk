@@ -3,6 +3,7 @@ package cc.jumpkick.pack;
 
 import cc.jumpkick.config.JkBuildParseException;
 import cc.jumpkick.config.JkBuildParser;
+import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.jsonl.MiniJson;
 import cc.jumpkick.layout.SourceLayout;
 import cc.jumpkick.model.Dependency;
@@ -165,7 +166,7 @@ final class Members {
 
     private Map<String, Object> readNow(String id, Map<String, Object> p) {
         Path dir = Path.of(J.str(p, "dir", ".")).toAbsolutePath().normalize();
-        Path toml = dir.resolve("jk.toml");
+        Path toml = dir.resolve(ManifestNames.MANIFEST);
         paramsById.put(id, p);
         String fallbackName = String.valueOf(dir.getFileName());
         if (!Files.isRegularFile(toml)) {
@@ -194,29 +195,7 @@ final class Members {
                 // own text (local), where a sibling is still a workspace reference.
                 build = JkBuildParser.parse(toml);
             } else {
-                StringBuilder prefix = new StringBuilder();
-                String version = J.str(p, "version");
-                if (absent(local.project().version()) && version != null) {
-                    prefix.append("version = ").append(tomlScalar(version)).append('\n');
-                }
-                if (!pack.containsKey("group")
-                        && absent(local.project().group())
-                        && rootPack.get("group") instanceof String g) {
-                    prefix.append("group = ").append(tomlScalar(g)).append('\n');
-                }
-                if (!pack.containsKey("version")
-                        && (rootPack.get("version") instanceof Number || rootPack.get("version") instanceof String)) {
-                    prefix.append("java = ")
-                            .append(tomlScalar(rootPack.get("version")))
-                            .append('\n');
-                }
-                // The compiler versions of the other languages are inherited too, as jk's members
-                // inherit them from the root (a Kotlin workspace pins kotlin once, at the root).
-                for (String lang : List.of("kotlin", "groovy", "scala")) {
-                    if (!pack.containsKey(lang) && rootPack.get(lang) instanceof String v) {
-                        prefix.append(lang).append(" = ").append(tomlScalar(v)).append('\n');
-                    }
-                }
+                String prefix = inheritedFromRoot(local, p, pack, rootPack);
                 build = prefix.isEmpty() ? local : JkBuildParser.parseLocal(prefix + text, toml);
             }
         } catch (JkBuildParseException | IOException | IllegalStateException e) {
@@ -238,85 +217,15 @@ final class Members {
                                     "location",
                                     J.obj("file", toml.toString()))));
         }
-        Map<String, String> siblingByName = new LinkedHashMap<>();
-        for (Map<String, Object> w : J.maps(p, "workspace")) {
-            String wid = J.str(w, "member", "");
-            String wname = J.str(w, "name");
-            if (wname != null && !wid.equals(id) && J.strs(w, "packs").contains("java")) siblingByName.put(wname, wid);
-        }
-        List<Object> packages = new ArrayList<>();
-        List<Object> diags = new ArrayList<>();
-        Set<String> mainSiblings = new LinkedHashSet<>();
-        Set<String> testSiblings = new LinkedHashSet<>();
-        // In scope order: the model's map is an immutable copy, whose order differs from one JVM to
-        // the next, and jkd replays a cached answer to a restarted host and compares the two.
-        List<Map.Entry<Scope, List<Dependency>>> scopes =
-                new ArrayList<>(local.dependencies().byScope().entrySet());
-        scopes.sort(Map.Entry.comparingByKey());
-        for (Map.Entry<Scope, List<Dependency>> e : scopes) {
-            boolean test = e.getKey().tomlSection().startsWith("test");
-            for (Dependency d : e.getValue()) {
-                if (d.isWorkspace()) {
-                    String sibling = siblingByName.get(d.library());
-                    if (sibling != null) {
-                        (test ? testSiblings : mainSiblings).add(sibling);
-                        continue;
-                    }
-                    // In a jk workspace a key no member answers to is a [workspace.dependencies]
-                    // catalog entry, which jk's model (build) already turned into a coordinate.
-                    if (javaRoot != null) continue;
-                    diags.add(J.obj(
-                            "severity", "error",
-                            "message",
-                                    d.library() + ".workspace = true names no Java member of this workspace"
-                                            + (siblingByName.isEmpty()
-                                                    ? ""
-                                                    : " (members: " + String.join(", ", siblingByName.keySet()) + ")"),
-                            "manifestKey", e.getKey().tomlSection() + "." + d.library()));
-                    continue;
-                }
-                if (d.isGit() || d.isPath() || d.isFile()) {
-                    diags.add(J.obj(
-                            "severity", "warning",
-                            "message",
-                                    d.library()
-                                            + ": only Maven coordinates and workspace members are supported by this pack yet",
-                            "manifestKey", e.getKey().tomlSection() + "." + d.library()));
-                    continue;
-                }
-                String selector = d.version() == null ? null : d.version().raw();
-                packages.add(J.obj(
-                        "package",
-                        "maven:" + d.module(),
-                        "selector",
-                        selector,
-                        "roles",
-                        J.list(e.getKey().tomlSection())));
-            }
-        }
+        Edges edges = edges(id, p, local, javaRoot != null);
+        List<Object> packages = edges.packages();
+        List<Object> diags = edges.diags();
+        Set<String> mainSiblings = edges.mainSiblings();
+        Set<String> testSiblings = edges.testSiblings();
         testSiblings.removeAll(mainSiblings);
-        // The first-party worker jars a jk member's tests fork (jk's [build] test-plugin-jars):
-        // siblings this member's tests need built, though nothing compiles against them.
-        Set<String> workerSiblings = new LinkedHashSet<>();
-        if (javaRoot != null) {
-            Map<String, String> workers;
-            try {
-                workers = TestStampInputs.testStampWorkerJars(dir, build);
-            } catch (IOException unreadable) {
-                workers = Map.of(); // the suite then names no worker jar, as before
-            }
-            for (String jar : workers.values()) {
-                Path j = Path.of(jar).toAbsolutePath().normalize();
-                for (Map<String, Object> w : J.maps(p, "workspace")) {
-                    String wid = J.str(w, "member", "");
-                    String wdir = J.str(w, "dir");
-                    if (wid.equals(id) || wdir == null || !J.strs(w, "packs").contains("java")) continue;
-                    if (j.startsWith(Path.of(wdir).toAbsolutePath().normalize())) workerSiblings.add(wid);
-                }
-            }
-            workerSiblings.removeAll(mainSiblings);
-            workerSiblings.removeAll(testSiblings);
-        }
+        Set<String> workerSiblings = javaRoot == null
+                ? new LinkedHashSet<>()
+                : workerSiblings(id, p, dir, build, mainSiblings, testSiblings);
         String name = J.str(p, "name");
         if (blank(name))
             name = blank(build.project().name())
@@ -353,6 +262,138 @@ final class Members {
                                 "release", m.release(),
                                 "layout", m.simpleLayout() ? "simple" : "traditional"),
                 "diagnostics", diags);
+    }
+
+    /**
+     * The settings a member outside a jk workspace inherits from the root's {@code [java]} table,
+     * as flat TOML lines to put ahead of its own text: version and group where it writes none, the
+     * Java version and the other languages' compiler versions where its table sets none.
+     */
+    private static String inheritedFromRoot(
+            JkBuild local, Map<String, Object> p, Map<String, Object> pack, Map<String, Object> rootPack) {
+        StringBuilder prefix = new StringBuilder();
+        String version = J.str(p, "version");
+        if (absent(local.project().version()) && version != null) {
+            prefix.append("version = ").append(tomlScalar(version)).append('\n');
+        }
+        if (!pack.containsKey("group")
+                && absent(local.project().group())
+                && rootPack.get("group") instanceof String g) {
+            prefix.append("group = ").append(tomlScalar(g)).append('\n');
+        }
+        if (!pack.containsKey("version")
+                && (rootPack.get("version") instanceof Number || rootPack.get("version") instanceof String)) {
+            prefix.append("java = ").append(tomlScalar(rootPack.get("version"))).append('\n');
+        }
+        // The compiler versions of the other languages are inherited too, as jk's members
+        // inherit them from the root (a Kotlin workspace pins kotlin once, at the root).
+        for (String lang : List.of("kotlin", "groovy", "scala")) {
+            if (!pack.containsKey(lang) && rootPack.get(lang) instanceof String v) {
+                prefix.append(lang).append(" = ").append(tomlScalar(v)).append('\n');
+            }
+        }
+        return prefix.toString();
+    }
+
+    /** A member's edges as its own manifest states them: packages by role, siblings, and refusals. */
+    private record Edges(
+            List<Object> packages, List<Object> diags, Set<String> mainSiblings, Set<String> testSiblings) {}
+
+    /**
+     * The member's dependencies from its own text ({@code local}, where a sibling is still a
+     * workspace reference): Maven packages with their roles, the Java members it reaches over main
+     * and test edges, and a diagnostic for each edge the pack does not follow.
+     */
+    private static Edges edges(String id, Map<String, Object> p, JkBuild local, boolean jkWorkspace) {
+        Map<String, String> siblingByName = new LinkedHashMap<>();
+        for (Map<String, Object> w : J.maps(p, "workspace")) {
+            String wid = J.str(w, "member", "");
+            String wname = J.str(w, "name");
+            if (wname != null && !wid.equals(id) && J.strs(w, "packs").contains("java")) siblingByName.put(wname, wid);
+        }
+        List<Object> packages = new ArrayList<>();
+        List<Object> diags = new ArrayList<>();
+        Set<String> mainSiblings = new LinkedHashSet<>();
+        Set<String> testSiblings = new LinkedHashSet<>();
+        // In scope order: the model's map is an immutable copy, whose order differs from one JVM to
+        // the next, and jkd replays a cached answer to a restarted host and compares the two.
+        List<Map.Entry<Scope, List<Dependency>>> scopes =
+                new ArrayList<>(local.dependencies().byScope().entrySet());
+        scopes.sort(Map.Entry.comparingByKey());
+        for (Map.Entry<Scope, List<Dependency>> e : scopes) {
+            boolean test = e.getKey().tomlSection().startsWith("test");
+            for (Dependency d : e.getValue()) {
+                if (d.isWorkspace()) {
+                    String sibling = siblingByName.get(d.library());
+                    if (sibling != null) {
+                        (test ? testSiblings : mainSiblings).add(sibling);
+                        continue;
+                    }
+                    // In a jk workspace a key no member answers to is a [workspace.dependencies]
+                    // catalog entry, which jk's model (build) already turned into a coordinate.
+                    if (jkWorkspace) continue;
+                    diags.add(J.obj(
+                            "severity", "error",
+                            "message",
+                                    d.library() + ".workspace = true names no Java member of this workspace"
+                                            + (siblingByName.isEmpty()
+                                                    ? ""
+                                                    : " (members: " + String.join(", ", siblingByName.keySet()) + ")"),
+                            "manifestKey", e.getKey().tomlSection() + "." + d.library()));
+                    continue;
+                }
+                if (d.isGit() || d.isPath() || d.isFile()) {
+                    diags.add(J.obj(
+                            "severity", "warning",
+                            "message",
+                                    d.library()
+                                            + ": only Maven coordinates and workspace members are supported by this pack yet",
+                            "manifestKey", e.getKey().tomlSection() + "." + d.library()));
+                    continue;
+                }
+                String selector = d.version() == null ? null : d.version().raw();
+                packages.add(J.obj(
+                        "package",
+                        "maven:" + d.module(),
+                        "selector",
+                        selector,
+                        "roles",
+                        J.list(e.getKey().tomlSection())));
+            }
+        }
+        return new Edges(packages, diags, mainSiblings, testSiblings);
+    }
+
+    /**
+     * The first-party worker jars a jk member's tests fork (jk's [build] test-plugin-jars):
+     * siblings this member's tests need built, though nothing compiles against them.
+     */
+    private static Set<String> workerSiblings(
+            String id,
+            Map<String, Object> p,
+            Path dir,
+            JkBuild build,
+            Set<String> mainSiblings,
+            Set<String> testSiblings) {
+        Set<String> workerSiblings = new LinkedHashSet<>();
+        Map<String, String> workers;
+        try {
+            workers = TestStampInputs.testStampWorkerJars(dir, build);
+        } catch (IOException unreadable) {
+            workers = Map.of(); // the suite then names no worker jar, as before
+        }
+        for (String jar : workers.values()) {
+            Path j = Path.of(jar).toAbsolutePath().normalize();
+            for (Map<String, Object> w : J.maps(p, "workspace")) {
+                String wid = J.str(w, "member", "");
+                String wdir = J.str(w, "dir");
+                if (wid.equals(id) || wdir == null || !J.strs(w, "packs").contains("java")) continue;
+                if (j.startsWith(Path.of(wdir).toAbsolutePath().normalize())) workerSiblings.add(wid);
+            }
+        }
+        workerSiblings.removeAll(mainSiblings);
+        workerSiblings.removeAll(testSiblings);
+        return workerSiblings;
     }
 
     private static boolean blank(@Nullable String s) {

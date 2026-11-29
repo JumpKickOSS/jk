@@ -13,6 +13,7 @@ import cc.jumpkick.credential.RepoCredential;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.Log;
+import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.host.ProcessEnv;
 import cc.jumpkick.http.CentralMirror;
 import cc.jumpkick.lock.Lockfile;
@@ -141,7 +142,9 @@ final class Resolutions {
                             "message",
                             "the lock does not cover " + m.name() + " (frozen): resolve without --frozen to add it",
                             "location",
-                            J.obj("file", m.dir().resolve("jk.toml").toString())));
+                            J.obj(
+                                    "file",
+                                    m.dir().resolve(ManifestNames.MANIFEST).toString())));
                     continue;
                 }
                 r = resolveMember(m, prior, mode, offline, J.strs(p, "update"));
@@ -154,7 +157,7 @@ final class Resolutions {
                         "message",
                         "resolving " + m.name() + ": " + e.getMessage(),
                         "location",
-                        J.obj("file", m.dir().resolve("jk.toml").toString())));
+                        J.obj("file", m.dir().resolve(ManifestNames.MANIFEST).toString())));
                 continue;
             }
             byMember.put(id, r);
@@ -239,7 +242,7 @@ final class Resolutions {
         String group = m.rootGroup() != null ? m.rootGroup() : m.group();
         JkBuild root = JkBuildParser.parseLocal(
                 "group = " + Members.tomlScalar(group) + "\nname = \"jkd-workspace-root\"\nversion = \"0.0.0\"\n",
-                m.dir().resolve("jk.toml"));
+                m.dir().resolve(ManifestNames.MANIFEST));
         return WorkspaceMerge.applyToModule(root, m.build(), siblings);
     }
 
@@ -564,7 +567,8 @@ final class Resolutions {
             }
             if (source.contains("+")) {
                 String url = source.substring(source.indexOf('+') + 1);
-                if (url.startsWith(RepositorySpec.MAVEN_CENTRAL.url().toString())) return RepositorySpec.MAVEN_CENTRAL;
+                // A row from Central, as its canonical host or the other that serves it directly.
+                if (RepositorySpec.isCentralHost(hostOf(url))) return RepositorySpec.MAVEN_CENTRAL;
                 try {
                     return new RepositorySpec(name, URI.create(url));
                 } catch (RuntimeException e) {
@@ -573,5 +577,13 @@ final class Resolutions {
             }
         }
         return RepositorySpec.MAVEN_CENTRAL;
+    }
+
+    private static @Nullable String hostOf(String url) {
+        try {
+            return URI.create(url).getHost();
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
     }
 }

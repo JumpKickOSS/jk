@@ -6,7 +6,9 @@ import cc.jumpkick.config.RequestShell;
 import cc.jumpkick.host.JdkCompilerAccess;
 import cc.jumpkick.host.ProcessEnv;
 import cc.jumpkick.jsonl.MiniJson;
+import cc.jumpkick.model.command.Exit;
 import cc.jumpkick.plugin.manifest.PluginTableRegistry;
+import cc.jumpkick.run.TaskNames;
 import java.io.FileDescriptor;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -156,7 +158,7 @@ public final class PackHostMain {
                 "group",
                 "application",
                 "build",
-                "build-info",
+                TaskNames.BUILD_INFO,
                 "cache",
                 "deny",
                 "dependencies",
@@ -222,13 +224,13 @@ public final class PackHostMain {
         if (args.length > 0 && "--describe".equals(args[0])) {
             protocolOut.println(MiniJson.write(PackHost.descriptor()));
             protocolOut.flush();
-            System.exit(0);
+            System.exit(Exit.SUCCESS);
         }
         Rpc rpc = new Rpc(new FileInputStream(FileDescriptor.in), protocolOut, err);
         new PackHost(rpc).register();
         rpc.serve();
         protocolOut.flush();
-        System.exit(0);
+        System.exit(Exit.SUCCESS);
     }
 
     /** The methods, and what the host keeps between them (members read, resolutions). */
@@ -448,6 +450,61 @@ public final class PackHostMain {
 
         /** The descriptor: the same answer for every caller, so it can be written to a file. */
         static Map<String, Object> descriptor() {
+            List<Object> workers = workerPools();
+            return J.obj(
+                    "pack",
+                    "java",
+                    "version",
+                    VERSION,
+                    "depth",
+                    "own",
+                    "manifest",
+                    J.obj("toolchain", JdkToolchain.KIND, "keys", new ArrayList<Object>(KEYS)),
+                    "nativeFiles",
+                    J.list(
+                            J.obj("pattern", "pom.xml", "role", "import"),
+                            J.obj("pattern", "build.gradle*", "role", "import")),
+                    "toolchains",
+                    J.list(JdkToolchain.decl()),
+                    "packageSystems",
+                    J.list("maven"),
+                    "resolution",
+                    "own",
+                    // The job's whole environment reaches planning: a test JVM's [test] env
+                    // expands from it, and the variables a suite reads are keyed on it.
+                    "planEnv",
+                    J.list("*"),
+                    "stepKinds",
+                    stepKinds(),
+                    "workers",
+                    workers,
+                    // jkd plans renames from the compile's exact facts (report jk:graph) and these.
+                    "graph",
+                    graph(),
+                    // jk javadoc is the client's docs verb.
+                    "verbAliases",
+                    J.list(J.obj("name", "javadoc", "verb", "docs")),
+                    "methods",
+                    J.list(
+                            "deps/resolve",
+                            "deps/tree",
+                            "deps/why",
+                            "deps/outdated",
+                            "deps/edit",
+                            "test/collect",
+                            "toolchain/catalog",
+                            "tool/resolve",
+                            "project/templates",
+                            "project/new",
+                            "project/lint",
+                            "project/import",
+                            "creds/lookup",
+                            "ide/model",
+                            "project/export"));
+        }
+
+        /** The worker pools: the compiler, the other JVM languages', and the test driver (or one tools process). */
+        private static List<Object> workerPools() {
             List<Object> workers = new ArrayList<>();
             // The compiler worker runs javac in process: javac plugins (Error Prone, NullAway)
             // reach into jdk.compiler's internals, so it starts with jk's own grant set, and in
@@ -508,127 +565,95 @@ public final class PackHostMain {
                 tests.put("pool", PackWorkerMain.POOL_JUNIT);
                 workers.add(tests);
             } else {
-                workers.add(J.obj(
-                        "pool",
-                        PackWorkerMain.POOL_JUNIT,
-                        "argv",
-                        J.list(
-                                "${toolchain}/bin/java",
-                                "-Xlog:disable",
-                                "-Xlog:all=warning:stderr",
-                                // The heap follows the slots jkd offers (the suites driven at once).
-                                "-XX:MaxRAM=${memoryBytes}",
-                                "-XX:MaxRAMPercentage=" + TestJvms.WORKER_HEAP_PERCENT,
-                                "-XX:+UseSerialGC",
-                                "-XX:+UseCompactObjectHeaders",
-                                "-XX:MinHeapFreeRatio=10",
-                                "-XX:MaxHeapFreeRatio=30",
-                                "-XX:TrimNativeHeapInterval=5000",
-                                "-cp",
-                                "${pack}/lib/*",
-                                PackWorkerMain.class.getName(),
-                                PackWorkerMain.POOL_JUNIT),
-                        "env",
-                        J.obj("MALLOC_ARENA_MAX", "2"),
-                        "toolchain",
-                        JdkToolchain.KIND,
-                        "toolchainRequest",
-                        RUNTIME_LEVEL,
-                        "memory",
-                        // The driver alone; a test action declares its test JVMs as the processes it
-                        // starts (cost.childBytes), which jkd leases for that execution.
-                        J.obj(
-                                "defaultBytes", TestJvms.WORKER_BYTES,
-                                "minBytes", TestJvms.WORKER_BYTES,
-                                "perSlotBytes", TestJvms.WORKER_SLOT_BYTES),
-                        "concurrency",
-                        JAVAC_SLOTS,
-                        // Warm: one driver drives many suites at once, a thread each, and the next
-                        // ones after them (it holds nothing of a suite past its execution); every
-                        // suite's test JVMs are its own.
-                        "reuse",
-                        "warm",
-                        "idleMs",
-                        120_000));
+                workers.add(junitPool());
             }
+            return workers;
+        }
+
+        /** The test pool's driver JVM, apart from the compiler's. */
+        private static Map<String, Object> junitPool() {
             return J.obj(
-                    "pack",
-                    "java",
-                    "version",
-                    VERSION,
-                    "depth",
-                    "own",
-                    "manifest",
-                    J.obj("toolchain", JdkToolchain.KIND, "keys", new ArrayList<Object>(KEYS)),
-                    "nativeFiles",
+                    "pool",
+                    PackWorkerMain.POOL_JUNIT,
+                    "argv",
                     J.list(
-                            J.obj("pattern", "pom.xml", "role", "import"),
-                            J.obj("pattern", "build.gradle*", "role", "import")),
-                    "toolchains",
-                    J.list(JdkToolchain.decl()),
-                    "packageSystems",
-                    J.list("maven"),
-                    "resolution",
-                    "own",
-                    // The job's whole environment reaches planning: a test JVM's [test] env
-                    // expands from it, and the variables a suite reads are keyed on it.
-                    "planEnv",
-                    J.list("*"),
-                    "stepKinds",
-                    J.list(
-                            J.obj("kind", Plugins.KIND_STEP, "label", "plugin step", "stage", "generate"),
-                            J.obj("kind", Planner.KIND_COMPILE, "label", "compile", "stage", "compile"),
-                            J.obj("kind", Planner.KIND_TEST, "label", "test", "stage", "test"),
-                            J.obj("kind", Planner.KIND_JAR, "label", "jar", "stage", "package"),
-                            J.obj("kind", Planner.KIND_FORMAT, "label", "format", "stage", "check"),
-                            J.obj("kind", Shipping.KIND_PACKAGE, "label", "package", "stage", "package"),
-                            J.obj("kind", Shipping.KIND_INSTALL, "label", "install", "stage", "publish"),
-                            J.obj("kind", Shipping.KIND_PUBLISH, "label", "publish", "stage", "publish"),
-                            J.obj("kind", Quality.KIND_AUDIT, "label", "audit", "stage", "check"),
-                            J.obj("kind", Quality.KIND_DENY, "label", "deny", "stage", "check"),
-                            J.obj("kind", Quality.KIND_GUARD, "label", "guards", "stage", "check"),
-                            J.obj("kind", Coverage.KIND, "label", "coverage", "stage", "test")),
-                    "workers",
-                    workers,
-                    // jkd plans renames from the compile's exact facts (report jk:graph) and these.
-                    "graph",
-                    // The Kotlin, Scala and Groovy sources the pack compiles have no syntactic tier:
-                    // jkd counts each as unread in answers about Java symbols, which they can use,
-                    // unless the member's javac compile reported exact facts for its current
-                    // content (Kotlin and Groovy: LangFacts, from their classes). Scala never has.
+                            "${toolchain}/bin/java",
+                            "-Xlog:disable",
+                            "-Xlog:all=warning:stderr",
+                            // The heap follows the slots jkd offers (the suites driven at once).
+                            "-XX:MaxRAM=${memoryBytes}",
+                            "-XX:MaxRAMPercentage=" + TestJvms.WORKER_HEAP_PERCENT,
+                            "-XX:+UseSerialGC",
+                            "-XX:+UseCompactObjectHeaders",
+                            "-XX:MinHeapFreeRatio=10",
+                            "-XX:MaxHeapFreeRatio=30",
+                            "-XX:TrimNativeHeapInterval=5000",
+                            "-cp",
+                            "${pack}/lib/*",
+                            PackWorkerMain.class.getName(),
+                            PackWorkerMain.POOL_JUNIT),
+                    "env",
+                    J.obj("MALLOC_ARENA_MAX", "2"),
+                    "toolchain",
+                    JdkToolchain.KIND,
+                    "toolchainRequest",
+                    RUNTIME_LEVEL,
+                    "memory",
+                    // The driver alone; a test action declares its test JVMs as the processes it
+                    // starts (cost.childBytes), which jkd leases for that execution.
                     J.obj(
-                            "languages",
+                            "defaultBytes", TestJvms.WORKER_BYTES,
+                            "minBytes", TestJvms.WORKER_BYTES,
+                            "perSlotBytes", TestJvms.WORKER_SLOT_BYTES),
+                    "concurrency",
+                    JAVAC_SLOTS,
+                    // Warm: one driver drives many suites at once, a thread each, and the next
+                    // ones after them (it holds nothing of a suite past its execution); every
+                    // suite's test JVMs are its own.
+                    "reuse",
+                    "warm",
+                    "idleMs",
+                    120_000);
+        }
+
+        /** The kinds of step the pack's actions carry, with the label and stage jkd shows them under. */
+        private static List<Object> stepKinds() {
+            return J.list(
+                    J.obj("kind", Plugins.KIND_STEP, "label", "plugin step", "stage", "generate"),
+                    J.obj("kind", Planner.KIND_COMPILE, "label", "compile", "stage", "compile"),
+                    J.obj("kind", Planner.KIND_TEST, "label", "test", "stage", "test"),
+                    J.obj("kind", Planner.KIND_JAR, "label", "jar", "stage", "package"),
+                    J.obj("kind", Planner.KIND_FORMAT, "label", "format", "stage", "check"),
+                    J.obj("kind", Shipping.KIND_PACKAGE, "label", "package", "stage", "package"),
+                    J.obj("kind", Shipping.KIND_INSTALL, "label", "install", "stage", "publish"),
+                    J.obj("kind", Shipping.KIND_PUBLISH, "label", "publish", "stage", "publish"),
+                    J.obj("kind", Quality.KIND_AUDIT, "label", "audit", "stage", "check"),
+                    J.obj("kind", Quality.KIND_DENY, "label", "deny", "stage", "check"),
+                    J.obj("kind", Quality.KIND_GUARD, "label", "guards", "stage", "check"),
+                    J.obj("kind", Coverage.KIND, "label", "coverage", "stage", "test"));
+        }
+
+        /**
+         * What jkd's graph reads of the pack: jkd plans renames from the compile's exact facts
+         * (report jk:graph) and these. The Kotlin, Scala and Groovy sources the pack compiles have no syntactic tier:
+         * jkd counts each as unread in answers about Java symbols, which they can use,
+         * unless the member's javac compile reported exact facts for its current
+         * content (Kotlin and Groovy: LangFacts, from their classes). Scala never has.
+         */
+        private static Map<String, Object> graph() {
+            return J.obj(
+                    "languages",
+                    J.list("java"),
+                    "refactor",
+                    refactorRules(),
+                    "unextracted",
+                    J.obj(
+                            "suffixes",
+                            new ArrayList<Object>(Langs.UNEXTRACTED),
+                            "schemes",
                             J.list("java"),
-                            "refactor",
-                            refactorRules(),
-                            "unextracted",
-                            J.obj(
-                                    "suffixes",
-                                    new ArrayList<Object>(Langs.UNEXTRACTED),
-                                    "schemes",
-                                    J.list("java"),
-                                    "roots",
-                                    new ArrayList<Object>(Langs.UNEXTRACTED_ROOTS))),
-                    // jk javadoc is the client's docs verb.
-                    "verbAliases",
-                    J.list(J.obj("name", "javadoc", "verb", "docs")),
-                    "methods",
-                    J.list(
-                            "deps/resolve",
-                            "deps/tree",
-                            "deps/why",
-                            "deps/outdated",
-                            "deps/edit",
-                            "test/collect",
-                            "toolchain/catalog",
-                            "tool/resolve",
-                            "project/templates",
-                            "project/new",
-                            "project/lint",
-                            "project/import",
-                            "creds/lookup",
-                            "ide/model",
-                            "project/export"));
+                            "roots",
+                            new ArrayList<Object>(Langs.UNEXTRACTED_ROOTS)));
         }
 
         /** test/collect: the test runner's results report, already in the neutral model. */
@@ -667,7 +692,7 @@ public final class PackHostMain {
     }
 
     /** The job's environment a plan request carries ({@code env}), or null when it carries none. */
-    static @org.jspecify.annotations.Nullable Map<String, String> jobEnv(Map<String, Object> p) {
+    static @Nullable Map<String, String> jobEnv(Map<String, Object> p) {
         Map<String, Object> env = J.map(p, "env");
         if (env.isEmpty()) return null;
         Map<String, String> out = new LinkedHashMap<>();

@@ -1599,9 +1599,9 @@ e2e and pack suites with the network, `TestSelfHostJavaTree` (cold 35.1 s, jkd a
 2,056 MiB) and the pack host's own 81 tests pass (Appendix A there). The house rules that scanned parts of the old
 repository that were not carried (the VS Code and IntelliJ clients, `e2e/cli`, `e2e/engine`, the
 docs, workflows and scripts) are removed or trimmed and re-baselined, and `jk test -m
-server/pack-host -X` passes with its guards; `jk guard` over the tree is still red on 113 sites in
-code that came over (mostly `server/pack-host`), which no baseline held before the cut either
-(cutover §7). The engine tests that fork the
+server/pack-host -X` passes with its guards; the 113 sites `jk guard` then reported in code
+that came over (mostly `server/pack-host`) are fixed in the code; it is red only on 3 `target-dir`
+homonyms left for the owner (cutover §7). The engine tests that fork the
 graph plugin lost it (`plugins/graph` stayed behind). Found on the clean machine and open: jkd does
 not read a client's `JAVA_HOME` for the pack host's JDK (the daemon runs with a minimal
 environment, `internal/transport/spawn.go`, and its toolchain service reads its own), so a JDK
