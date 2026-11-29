@@ -32,7 +32,9 @@ Mine, made so the plan can proceed; each is cheap to reverse before the phase th
 On Go rather than Rust (the earlier analysis leaned Rust for the kernel): Go is now the better
 choice for a reason that analysis did not weigh. Two of the four target type checkers are Go
 libraries (`go/types`, and the TypeScript 7 compiler), so their graph extractors can run inside
-`jkd` with no helper process.
+`jkd` with no helper process. (Corrected 2026-11-29: the TypeScript 7 compiler keeps its packages
+under `internal/` and cannot be linked; it runs as a process behind its API,
+`docs/design/typescript.md`.)
 
 ---
 
@@ -216,7 +218,7 @@ start-up floor.
 |---|---|---|
 | Java | javac `TaskListener` (exists) + class-file facts (exist; move from the engine into the Java host) | Java pack |
 | Go | `go/packages` + `go/types` | inside `jkd` |
-| TypeScript | TypeScript 7 compiler. 7.0 shipped with no programmatic API; 7.1 restores one (beta October 2026, stable not confirmed). Whether its Go packages can be linked into `jkd` is *(unverified)*: spike. Fallback: a Node worker. | `jkd` or Node pack |
+| TypeScript, JavaScript | TypeScript 7 compiler through its API (`tsc --api`, 7.1, beta), asked in bulk per tsconfig project; the 6.0 JS API as the fallback for configs 7 rejects. Not linkable into `jkd` (its packages are `internal/`). Measured against a language server and a SCIP index: `docs/design/typescript.md` (proposal, 2026-11-29) | Node pack host |
 | C# | Roslyn semantic model | .NET pack |
 
 The anchor extractors (SQL, config, env, routes, Dockerfile, CI, shell) are ported to Go and move
@@ -226,7 +228,8 @@ from regex to the syntactic tier where a grammar exists.
 rungs and each rung is admitted by the bench: find and usages → rename → move and delete →
 signature change → extract and inline → hierarchy moves. Java is on rung three today.
 
-**Dynamically typed languages** (Python, plain JavaScript, PHP) get the syntactic tier and
+**Dynamically typed languages** (Python, PHP; plain JavaScript gets the TypeScript compiler's
+inference, graded `inferred`, `docs/design/typescript.md` section 6) get the syntactic tier and
 anchors, which is what SQL and front-end code get today. An exact tier needs a type checker and
 none of theirs is written in Go; that is a later decision, per language, by measurement. Answers
 never claim completeness the tier cannot give.
@@ -1345,7 +1348,13 @@ and live mode, the agent tools, and the plan in eight steps. No SQL extractor ex
 files count unread.
 
 **Phase 5 — Node as a pack.** Not started; the contracts a delegate-depth pack needs are in place
-(above).
+(above). Decided with measurements, awaiting the owner (branch `tsdecide`, 2026-11-29,
+`docs/design/typescript.md`, prototypes in `docs/spikes/typescript/`): exact facts from the
+TypeScript 7.1 API in bulk (nest, 1,841 files: 8.0–8.2 s, 2.4 GiB peak; the 6.0 JS API 11.9–12.2 s,
+2.0 GiB; the same bindings on all 146,864 references), not a language server (tsserver 12–12.5 min for
+3,000 positions) nor SCIP (no incremental, 97.0% agreement); install, build and test through the
+package manager's scripts as keyed actions; plain JavaScript compiler-inferred plus runtime answers.
+Nothing of it is built.
 
 **Phase 6 — 1.0.** Not started; the pack and worker contracts are versioned (`pack/1`) but not
 frozen.
@@ -1681,7 +1690,7 @@ Java tests had failed with exit 70 while jkd was still starting.
 | Go daemon is not actually lighter | Measured in phase 0, before anything depends on it |
 | The Java host is still a large resident JVM | It starts on demand and exits when idle; its heap no longer holds the journal, cache index, HTTP or graph |
 | Pure-Go tree-sitter is immature | Spike in phase 0; cgo or wasm as fallbacks; the syntactic tier is behind one interface |
-| TypeScript 7 cannot be embedded | Node worker fallback; decided by the spike |
+| TypeScript 7 cannot be embedded | Confirmed (2026-11-29): not linkable; its API process driven from the Node pack host, `docs/design/typescript.md` |
 | `GOCACHEPROG` status. It was experimental in Go 1.24; stable in 1.25 is *(unverified)* | Confirm against the release notes at the start of phase 3 |
 | 1.0 slips while Maven-shop adoption work waits | Inner-loop Java work continues in the Java pack throughout; only core-touching work must take the neutral form |
 | Second-system effect | The target design is frozen at phase 0 and changed only by a measured finding |

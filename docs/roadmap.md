@@ -144,8 +144,10 @@ Acceptance is the fork ticket's list, now a release list:
 ### B. Phase 2, the fast follow: TypeScript/JavaScript and SQL, with the outline tier
 
 - **TypeScript/JavaScript pack.** The Node pack host is the second runtime host; it proves the
-  runtime-hosts design carries over (`docs/design/runtime-hosts.md`). Decide with measurements
-  between hosting the compiler API and asking a language server.
+  runtime-hosts design carries over (`docs/design/runtime-hosts.md`). Decided with measurements
+  (proposal, `docs/design/typescript.md`): the compiler's API in bulk in the Node host (TypeScript
+  7.1's native API, 6.0 as the fallback); a language server only as the oracle tier for languages
+  jk hosts no compiler for.
 - **SQL, Go-native.**
   - Syntactic tier: find DDL, migration and query files through the graph and read tables,
     columns, keys and indexes from syntax, per dialect.
@@ -271,3 +273,10 @@ Section B, started:
   and the native route (designed as a helper process, prototyped for six platforms from one host)
   is not needed. Proposed for the owner: the dependencies, where the harness lives, live mode's
   allow rule.
+
+Phase B, TypeScript/JavaScript (worker Q5, branch `tsdecide`, 2026-11-29): **decided on paper,
+nothing built.** Measured on ky, nest and express (`docs/design/typescript.md` section 2): bulk facts
+from TypeScript 7.1's API take 1.3 s and 8.0–8.2 s (6.0's JS API 2.9 s and 11.9–12.2 s) and bind the
+same declarations on every reference; position-by-position language servers and a SCIP index lose
+on time, incremental cost or overloads. Open for the owner: the beta API, Node or Go as its client,
+acquiring `@types` for JavaScript, caching `node_modules` (section 9 there).

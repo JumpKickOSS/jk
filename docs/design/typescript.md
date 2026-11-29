@@ -1,0 +1,412 @@
+# TypeScript and JavaScript: where exact facts come from, the Node host, build and test depth
+
+Status: decision proposal with measurements (2026-11-29, worker Q5, branch `tsdecide`; ticket
+JK-PRY2J under epic JK-H3BGX; it also answers JK-ED02F's TypeScript question). No product code: the
+prototypes are in `docs/spikes/typescript/`. The owner accepts or changes the recommendation
+(questions in section 9).
+
+**Short answer.** Exact TypeScript and JavaScript facts come from the compiler's own API, asked in
+bulk by a Node harness host that jkd manages: **TypeScript 7's native compiler through its API**
+(`tsc --api`, a Go binary spoken to over stdio, with Microsoft's JS client in the host), and the
+**TypeScript 6.0 JS API** in the same host as the fallback for a project the native compiler
+refuses. A language server is not the graph's source: asked one position at a time, and only at
+the references, it took 9–12× the native API's whole-project time on ky (4–6× the 6.0 API's) and
+minutes on a large repository (tsserver: 12–12.5 minutes and
+4.7–5.8 GiB for 3,000 positions on nest), and it answers implementations only within the projects it
+has loaded. It is the right tool for the oracle tier (JK-ED02F): one question about code jk hosts
+no compiler for. A SCIP index agrees on 97–99.5% of references but has no incremental mode (every
+edit is a 13 s re-index on nest) and cannot tell overloads apart; it stays an import path. The
+package manager stays the truth for install, build and test; jk keys them as actions, skips a
+no-op, selects tests with the runner's own `related` mode, and restores `node_modules` from its
+cache in a fresh tree. Plain JavaScript gets the same compiler (inferred, with `@types` acquired the
+way tsserver does it), graded lower, plus what only a live runtime can answer.
+
+## 1. Where the numbers come from
+
+**Machine.** All runs below are on `bocaminipc-1`: an i7-12700H, in a container capped at 7 CPUs
+and 10 GiB, load average 0.4–1.8 at each start, three runs per cell unless stated (two for the
+installs and the tsserver nest runs). The owner's machine was out of the question: at the time it ran
+eight workers at load 141–263 with swap full, and a diagnostics pass that takes seconds here did not
+finish there in 9 minutes. The box presents 20 vCPUs over P- and E-cores; one early nest run at twice the others' wall
+was thrown out and every cell was rerun three times.
+
+**Repositories** (public, shallow clones of their default branch on 2026-11-29):
+
+| | Language | Files | Lines | Identifiers | Packages installed |
+|---|---|---|---|---|---|
+| `sindresorhus/ky` @3541888 | TypeScript, one package | 98 `.ts` | 36k | 54,921 | 16,272 files, 177 MiB (`npm install`, no lock) |
+| `nestjs/nest` @50e2c19 | TypeScript, npm workspaces, 9 packages, project references | 1,841 in the program (2,298 tracked) | 271k | 340,276 | 51,447 files, 596 MiB (`npm ci --legacy-peer-deps`, as its CI) |
+| `expressjs/express` @43fca52 | plain JavaScript (CommonJS) | 142 `.js` | 22k | 29,438 | 6,527 files, 67 MiB |
+
+A `tsconfig.jkfacts.json` per repository widens the project to tests as well as sources (ky's own
+`tsconfig.json` covers `source/` only, nest's excludes `*.spec.ts`): whole-project facts include the
+tests. Express gets a `jsconfig` with `allowJs`, `checkJs: false`, with and without type packages.
+
+**Tools** (into the scratch directory only; Node 24.22.0 copied into scratch): `typescript@6.0.3`
+(the last JS compiler), `typescript@7.1.0-beta` (the native compiler with its API; 7.0.2 is
+`latest` and has none), `typescript-language-server@6.1.0` over tsserver, the native compiler's own
+`tsc --lsp --stdio` from 7.1.0-beta, `@sourcegraph/scip-typescript@0.6.2` (on TypeScript 6.0.3).
+
+**What a "fact" is here.** For every identifier in every non-declaration file of the project: the
+declaration(s) it binds to (through aliases to the original), whether it is itself a declaration
+name; for every call, `new` and decorator whose callee has more than one signature declaration,
+the overload the checker resolved; for every class and interface, its `extends` and `implements`
+targets. Positions are line and UTF-16 column of the name. This is what `graph/extract` at tier
+`exact` must return for a file.
+
+## 2. The candidates, measured
+
+### 2.1 Whole-project facts (cold process, nothing cached)
+
+| | ky | nest | express (no types / with `@types`) |
+|---|---|---|---|
+| (a1) TS 6.0 JS API in Node: wall to facts | 2.89–2.92 s (program 0.68–0.69 s) | 11.9–12.2 s (program 2.08–2.11 s) | 1.29 s / 1.61–1.69 s |
+| (a1) peak memory (one process) | 620–653 MiB | 2.00–2.06 GiB | 473–475 / 602–608 MiB |
+| (a2) TS 7.1 native API, client in Node: wall to facts | 1.33–1.37 s (snapshot 73–77 ms) | 8.0–8.2 s (snapshot 0.27–0.30 s) | 0.65–0.71 s |
+| (a2) peak memory (Node client + native process) | 558–582 MiB (client 297–311) | 2.37–2.46 GiB (client 753–759 MiB) | 300–391 MiB |
+| (c) scip-typescript index | 3.45–3.68 s, 530–540 MiB, 4.7 MB index | 12.9–13.3 s, 1.36 GiB, 37 MB index | 2.0 s, 442 MiB |
+| (b) native `tsc --lsp`, a definition request at every reference | 36,877 requests: 10.6 s of requests, 11.9 s wall, server peak 291 MiB | 3,000 sampled in 717–743 files: 40.5–42.8 s; whole project extrapolated about 3 min; server peak 908–950 MiB | 15,542 requests: 3.6 s, 4.4–4.5 s wall, 242 MiB |
+| (b) tsserver through typescript-language-server | 36,877 requests: 15.2 s, 16.4 s wall, server peak 1,249 MiB | 3,000 sampled: 720–750 s; single requests waited 281–570 s; server peak 4.7–5.8 GiB | 15,542 requests: 7.8 s, 8.8 s wall, 1,007 MiB |
+
+Peaks are the whole process tree's resident memory sampled every 50 ms (`meas.go`), or for the
+language servers the servers' own `VmHWM` (the client is not counted). The native client's 753 MiB
+on nest is the JS client's decoded syntax trees, which it caches; a host that releases each file's
+tree after extracting it (the API has `RetainedSourceFile` and `clearSourceFileCache`) should cut
+it, not measured. The tsserver runs used nest's own TypeScript 5.9.3, as an editor would.
+
+The language server's cost is not the request (p50 0.2–0.5 ms on both servers) but opening files
+and loading projects: on nest the native server's p90 is 38–40 ms and p99 160 ms, each newly opened
+file in another of nest's tsconfig projects loads that project; tsserver's p90 is 7–803 ms and its
+worst requests wait minutes while projects load. The extrapolation for the whole of nest
+(1,841 files at the measured ~54 ms per opened file, plus 249,139 references at 0.3 ms) is about
+3 minutes against 8 s in bulk; it was not run.
+
+### 2.2 After a one-file edit
+
+Edit: a statement added to the first function body of `source/core/Ky.ts` (ky, 1 importer) and of
+`packages/core/injector/injector.ts` (nest, 30 importers); then an exported constant appended; then
+the revert. Times are per edit, ranges over the three edits and three runs.
+
+| | ky: the file's facts | nest: new program or snapshot | nest: the file's facts | nest: its 30 importers' facts | nest: the file's diagnostics |
+|---|---|---|---|---|---|
+| (a1) TS 6.0 (LanguageService, new program) | 67–137 ms | 64–223 ms | 56–141 ms | 0.66–1.03 s | 24–81 ms |
+| (a2) TS 7.1 (snapshot update) | 29–43 ms | 5–9 ms | 38–50 ms | 0.34–0.49 s | 14–19 ms |
+| (c) SCIP | full re-index, 3.5 s | full re-index, 12.9–13.3 s | | | none |
+| (b) native LSP: the next definition in the file; pull diagnostics | 2–6 ms; 12–21 ms | | 25–44 ms; 16–51 ms | | |
+| (b) tsserver: the next definition; diagnostics | 14–21 ms; push only | | 28–867 ms; push only | | |
+
+What must be re-extracted after an edit: the file itself, and, when its exports changed, the files
+that import it (the module graph from the compiler's resolution says which). A body edit changes no
+other file's bindings because the graph's ids are names, not positions.
+
+### 2.3 Fidelity
+
+TS 6.0's facts are the reference; the others are compared position by position (`compare.mjs`).
+
+| | ky | nest | express (with `@types`) |
+|---|---|---|---|
+| (a2) TS 7.1 vs 6.0: references bound to the same declarations | 23,693 of 23,693 (100%) | 146,864 of 146,864 (100%) | 9,329 of 9,547 (97.7%) |
+| (a2) the same resolved overload, where both report one | 1,158 of 1,231 (94%) | 11,068 of 11,105 (99.7%) | 522 of 529 |
+| (a2) `implements` / `extends` edges | 0 / 11 equal | 353 / 317 equal | — |
+| (c) SCIP: same declarations | 21,727 of 21,834 (99.5%) | 142,292 of 146,699 (97.0%) | 8,210 of 8,311 (98.8%) |
+| (c) SCIP: overloaded calls | names every overload (481) or none in the repository | every overload (2,660), one (12, 2 of them the resolved one), none (8,785) | — |
+| (c) SCIP: class-level `implements` | — | 249 of 353 | — |
+| (b) native LSP: answer equals the compiler's or contains it (sources / tests) | 99.2% / 99.9% of 36,877 | 99.1% / 97.1% of 3,000 | 88.2% / 96.7% of 15,542 |
+| (b) tsserver: the same | 94.8% / 98.2% | 71.9% / 47.3% (1,063 of 3,000 empty) | 91.0% / 99.8% |
+| (b) `implementation` on the 15 most implemented interfaces: classes found of the compiler's 317 | — | native 56, tsserver 30 | — |
+
+What the differences are:
+- **7.1 against 6.0** binds identically on both TypeScript repositories. Of the overload
+  differences, all 73 on ky and 25 of 37 on nest are calls into the default library, whose
+  `lib.*.d.ts` files differ between the two releases (the declaration positions differ, not
+  necessarily the choice); 8 on nest go into other packages' declarations; 4 are in the repository:
+  a call on an intersection of two application interfaces in nest's CORS spec resolves to
+  `NestNodeApplication`'s overload on 6.0 and `NestExpressApplication`'s on 7.1, which is a real
+  difference in overload resolution. Express differs on 2.3% of references (JavaScript's inference); not
+  examined one by one.
+- **SCIP** follows a policy, not a fault: `new X()` binds to the constructor, not the class (most of
+  the 3%); object literals that set a contextually typed property count as definitions of that
+  property, so a symbol's "definitions" are every such literal (decoded, the nest index lists up to
+  thousands per symbol); `local N` symbols are per document. It has one symbol for all overloads.
+  Its `isImplementation` relationships include members (2,040 on nest) but miss 104 of the 353
+  class-level edges.
+- **The language servers** answer like an editor, not a graph: the native server adds the type's or
+  constructor's declaration to a definition (a superset in 1–3%); tsserver stops at the import
+  binding in files no tsconfig covers (ky's tests, nest's specs fall into inferred projects) and
+  returns nothing while projects load. `implementation` finds only what the loaded projects contain.
+
+### 2.4 Start-up and what the user must have
+
+| | Start to first answer | Installed on the user's machine |
+|---|---|---|
+| (a1) TS 6.0 API | 0.68 s (ky) – 2.1 s (nest) to a program | Node, `typescript@6` (the project's own or one jk provisions) |
+| (a2) TS 7.1 API | 73–297 ms to a snapshot, the native process included | Node for the client and the `typescript@7.1` package (34 MiB, the native binary per platform) |
+| (c) SCIP | the whole index | Node, `@sourcegraph/scip-typescript` and its TypeScript |
+| (b) native LSP | 5 ms to initialize; first definition 85 ms (ky), 527 ms (nest) | the `typescript@7.1` package; no Node needed by the server |
+| (b) tsserver | 61–80 ms to initialize; first definition 353–366 ms (ky), 600 ms (nest) | Node, `typescript-language-server`, the project's TypeScript |
+
+### 2.5 What else was weighed
+
+- **Linking the native compiler into jkd.** `microsoft/typescript-go` (module
+  `github.com/microsoft/typescript-go`, Go 1.26) keeps its compiler under `internal/` beside `cmd/`
+  (its repository's top level, read 2026-11-29): a Go module outside it cannot import it. Vendoring a fork would add the largest
+  dependency jkd has, tie jkd's Go version to the compiler's, and make jkd the compiler's release
+  train. Rejected; the `--api` process is the supported boundary (it is what the plan's open
+  "TypeScript 7 linkability" spike asked; plan section 7).
+- **Speaking the API protocol from Go, no Node.** Possible: the native process speaks MessagePack
+  tuples over stdio, JSON payloads and a binary encoding of syntax trees. The client says "the
+  protocol is unversioned; both sides (this JS channel and the Go child process) must be built from
+  the same tree" (`dist/api/syncChannel.js`), so a Go client
+  would break with any release, and the binary tree decoder would be ours to keep in step. It would
+  save the Node client's memory (753 MiB on nest). Left as a measured experiment once Microsoft
+  versions the protocol (section 9, question 2).
+- **The 7.1 API is beta.** `typescript@latest` is 7.0.2, which has no API; 7.1.0-beta (and nightly
+  `7.1.0-dev`) restores one. The prototype met two rough edges: an `implements` entry is a
+  `TypeReference` (`typeName`), not 6.0's `ExpressionWithTypeArguments`; decoded nodes are not
+  identity-stable (compare positions, not objects). Both are handled in `facts-ts71.mjs`.
+
+## 3. Decision
+
+1. **The graph's exact tier for TypeScript and JavaScript is the compiler's API, asked in bulk,
+   per tsconfig project, by the Node harness host.** The native compiler through its API (7.1 or
+   later) is the default: 1.5–2.2× faster to whole-project facts than the 6.0 JS API, about 2× faster
+   after an edit, the same bindings on every reference measured. The 6.0 JS API is the fallback in
+   the same host for a project the native compiler refuses or when the 7.x API is absent. Checked
+   with 7.0.2, it rejects `moduleResolution` `node10` (also spelled `node`) and `classic`, `target:
+   ES5`, `baseUrl`, `downlevelIteration`, and AMD and System modules: common in older repositories,
+   so the fallback is not rare. ky and nest are accepted as they are.
+   The answer names the compiler that produced it.
+2. **Which compiler version.** The project's own `typescript` when it is 7.1 or later; otherwise a
+   TypeScript jk provisions into its store, never into the project. Facts from a newer compiler
+   than the project's are graded exact with the compiler named, since the build's own type-check
+   (the project's `tsc` through its scripts) stays the verdict. Measured, the two compilers bind the
+   same references; a config the native one rejects falls back to 6.0, and if that fails too, the
+   member answers at the syntactic tier with the reason.
+3. **Language servers are not a source of bulk facts.** They are the oracle tier (section 7).
+4. **SCIP is interoperation**: import of an index a project already has, export of jk's graph. Not
+   the exact source: no incremental index, no overloads, a definitions model that differs from the
+   compiler's.
+
+## 4. The Node harness host (`docs/design/runtime-hosts.md` 5.6, made concrete)
+
+**Topology.** One Node host per (Node runtime identity, workspace) per jkd. Not per Node version
+and workspace set: the program state is per tsconfig project and does not share across workspaces
+(unlike the JVM's loaded classes), so a daemon-scoped host would only add eviction logic, and a
+crash would cost every workspace. Inside the host: one API session (one native `tsc --api` child,
+or the 6.0 compiler in-process), one snapshot holding every tsconfig project of the workspace's
+TypeScript members (project references included, as the snapshot loads them). The native compiler
+child is the host's own process, not a separate jkd-managed worker: it lives and dies with its
+session.
+
+**Memory.** jkd leases the host by measured RSS of the host and its child, as for the Java host
+(`worker/report`). Caps from the lease: `--max-old-space-size` for the Node heap (the 6.0 compiler
+lives there: 1.3–1.5 GiB of heap on nest); `GOMEMLIMIT` for the native compiler, a Go program,
+which takes the Go runtime's soft limit. Measured needs at 1,841 files: 2.0–2.5 GiB at the peak of
+a cold whole-project extraction; after it, 1.6–1.8 GiB resident (6.0). A default lease of 4 GiB per
+host covers nest twice; a larger workspace raises it from its own report.
+
+**Threads.** No `worker_threads` for facts: they do not share a heap, so a second thread would
+load a second program. The native compiler checks on its own goroutines. Tests and bundlers run as
+the runner's own processes, which own their pools (Vitest forks, Jest workers).
+
+**Idle-out and trim.** Trim level `gc`: `global.gc()` (the host runs with `--expose-gc`), and the
+API client's source-file cache cleared. Level `drop`: dispose the snapshot (the native process
+frees its program); the next question rebuilds it, measured at 0.3 s (snapshot) plus the extraction
+of what was asked. Idle-out 10 minutes as the Java host; restart is cheap here (a snapshot in
+73–297 ms against the JVM's 7–10 s of planning), so no plan cache is needed for the graph.
+
+**Which Node.** The host is jk's code, so it runs on a Node jk provisions and pins
+(`toolchain:node:<version>`, through the toolchain store), whatever the project uses. The project's
+scripts, its tests and its install run on the project's Node (`engines`, `.nvmrc`,
+`.node-version`, `packageManager`, Volta's pin), discovered or provisioned the same way. The host
+never runs project code: no plugins (`compilerOptions.plugins` is a language-service feature, not a
+compiler one), no `runExternalCode`.
+
+**Crash isolation.** A crash, an OOM of the host or of its native child, costs that workspace's
+snapshot and in-flight extractions; jkd replays them once on a fresh host (the rule every runtime
+host follows), then reports the member at the syntactic tier with the crash in the answer.
+
+## 5. Build and test depth
+
+**The package manager and its scripts stay the truth** (plan D9). jk reads `package.json`,
+`packageManager`, the lockfile (`package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`) and
+the workspaces list (`workspaces`, `pnpm-workspace.yaml`); `workspace/members` answers members from
+it with no `jk.toml`. What jk drives, as actions with keys it owns:
+
+| Action | Tool (the user's) | Key | Outputs | What jk adds |
+|---|---|---|---|---|
+| install | `npm ci` / `pnpm install --frozen-lockfile` / `yarn install --immutable` / `bun install --frozen-lockfile` | lockfile, every member's `package.json`, the manager's version, Node's, the platform | `node_modules` trees (in-tree outputs), marker | skips a no-op without starting npm; restores the tree from the cache into a fresh worktree |
+| build | the member's `build` script (`tsc -b`, a bundler) | tracked inputs of the member and its workspace dependencies, the install key | declared in-tree outputs | skip and replay; outputs restored in a fresh tree |
+| type-check | `tsc -b --noEmit` or the script | as build | none | the same |
+| test | `test` script; Vitest, Jest, `node --test`, Mocha detected | inputs, the build's key | results | replays a passing suite; selects files with the runner's own related mode |
+
+Measured on nest through a prototype harness (`harness.sh`) against the tools run directly
+(box; load 2.5–5.6 at the starts, raised by the runs' own Vitest workers):
+
+| | Tools run directly | Through the harness's keys |
+|---|---|---|
+| install on an installed tree | `npm install`: 1.36–1.46 s | key hit: 0.01 s (the first series had no marker yet and ran `npm ci`: 1.76 s) |
+| build, cold (`tsc -b packages`, TypeScript 5.9.3) | 5.98–6.13 s, peak 0.80–0.85 GiB | 6.37–6.47 s (the build, plus 0.4 s to store 1,480 outputs) |
+| build, no-op | 0.10 s | 0.02 s |
+| build, a fresh tree (outputs removed) | 6.0 s again | restored from the cache: 0.03–0.04 s; `tsc -b` then finds it up to date (0.10 s) |
+| build after a body edit in `core/injector/injector.ts` | 1.28–1.34 s | 1.44 s (a miss: the same `tsc -b`) |
+| build after reverting the edit | 1.28–1.33 s | 0.05 s (the earlier key hits) |
+| tests, whole suite (`vitest run`, 364 files) | 20.9–23.5 s, 133–146 CPU-s, peak 1.2 GiB | first run 22.2–22.8 s |
+| tests, nothing changed | 22.0–23.2 s (Vitest reruns all) | replayed: 0.02 s |
+| tests after the body edit | 22.4–23.1 s (all 364 files) | `vitest related`: 53 files, 5.55–5.72 s, 31 CPU-s |
+
+Two series each (the first harness series had a key bug that hid edits; its build rows after the
+cold one are discarded, its other rows kept). Load 2.5–5.6 during the test rows: Vitest's own
+workers on the box's 7 CPUs. The native compiler builds the same project references in 0.92–0.96 s
+cold (TypeScript 7.0.2, `tsc -b packages`, against 6.0 s): an opt-in type-check action could use it,
+but the project's own `tsc` stays the build.
+
+Installs, the three repositories, two runs each (`install-bench.sh`):
+
+| | nest | ky | express |
+|---|---|---|---|
+| cold, empty cache | 15.9–16.0 s, tree peak 0.70–0.78 GiB | 16.2–22.9 s | 8.2–10.8 s |
+| warm cache, no `node_modules` | 11.6–11.8 s, 1.16–1.18 GiB | 7.8–8.2 s | 2.7–2.8 s |
+| no-op (`npm install` on an installed tree) | 1.24 s | 1.79–1.82 s | 0.36–0.37 s |
+| restore the tree from a cache: copy / hardlinks | 3.2–3.4 s / 2.3–2.6 s | 1.0–1.1 s / 0.8 s | 0.42–0.43 s / 0.33 s |
+| jk's key check (hash of lock and manifests) | under 10 ms | | |
+
+So the install is worth keying: a no-op costs jk a hash instead of 0.4–1.8 s of npm, and a fresh
+worktree or clone gets its tree in 3.2 s instead of 11.6 s (copy, which every platform has; reflinks
+on APFS, btrfs and XFS would be cheaper, not measured on this overlay file system). Hardlinks are
+not offered: tools write into `node_modules` (caches, patched files), and a write through a
+hardlink would corrupt the cached copy. pnpm's own store already links; for pnpm jk keys and skips
+and leaves the linking to pnpm. npm 11 runs a dependency's install script only when the
+project's `allowScripts` covers it (`npm install-scripts ls` lists 5 uncovered in nest, among them
+esbuild, nx, es5-ext and `@apollo/protobufjs`); a tree
+restored by jk is the tree npm made, so the same scripts have or have not run, and the key includes
+`allowScripts` (pnpm's `onlyBuiltDependencies`, Bun's `trustedDependencies`).
+
+**Test selection** is the runner's: `vitest related <files>`, `jest --findRelatedTests <files>`;
+for `node --test` and Mocha, jk passes the test files whose import closure (from the graph) reaches
+the changed files. Selection is never claimed for a runner jk cannot ask; the answer says the whole
+suite ran.
+
+**Not owned by jk:** the resolver, the lockfile, the bundler's graph. jk writes its own installer
+only after a scoreboard shows it winning (D9).
+
+## 6. Plain JavaScript
+
+**The tier its tooling allows: compiler-inferred, graded below exact, with runtime answers on
+top.** The same host runs the same compiler on JavaScript (`allowJs`, `checkJs: false`, the
+project's `jsconfig.json` when it has one), which binds CommonJS `require`, `module.exports`,
+classes, functions and JSDoc types. Measured on express against the TypeScript repositories:
+
+| | express, no type packages | express, `@types` acquired | ky | nest |
+|---|---|---|---|---|
+| identifier references bound to a declaration | 52.5% | 68.6% | 96.7% | 96.5% |
+| property-access names bound | 12.1% | 20.1% | 96.0% | 91.7% |
+| whole-project facts (7.1 / 6.0) | 0.65–0.71 / 1.29 s | 0.71 / 1.61–1.69 s | | |
+
+So in plain JavaScript most property accesses (`res.send`, `req.app`) have no declaration the
+compiler can name. Honest grading: a reference the compiler bound in a `.js` file is `inferred`
+(not `bound`); an unbound property access falls to the syntactic tier's name match and says so; an
+answer about a JavaScript member never claims completeness for property references.
+
+**Acquired type packages.** tsserver acquires `@types` for JavaScript projects (automatic type
+acquisition). jk does the same into its own store, never into the project, for the packages in the
+lock (`@types/node` and the test framework's at least): it took express from 52.5% to 68.6% of
+references bound and turned 3,001 unbound references into 63.
+
+**The runtime's strengths, used.**
+- **Ask the live runtime where a name comes from.** `js-origin.cjs` loads a module in Node and asks
+  the inspector for each exported function's `[[FunctionLocation]]`: express's 88 exports were all
+  located to their file and line (`json` → `node_modules/body-parser/lib/types/json.js:47`) in
+  136 ms (93 ms to load, 43 ms to ask). This answers "what is `express.json`" where static binding
+  stops at an assignment. It runs project code, so it is an explicit, permissioned action (the
+  answer says the fact came from a run), never part of a background refresh.
+- **Cheap single tests.** Express's whole Mocha suite runs in 1.84–2.01 s (1,290 tests); one file (`test/res.send.js`, 76 tests) in 0.26 s. A doubtful reference is confirmed by running the test file
+  that covers it, and the answer says so.
+
+What it does not reduce: TypeScript members keep the exact tier; a workspace that mixes `.ts` and
+`.js` grades per file.
+
+## 7. The language-server oracle tier (JK-ED02F), settled by these numbers
+
+- **When it is asked.** Only for a question the syntactic tier cannot settle in a language jk
+  hosts no compiler for (Rust, Python before its pack, C/C++ and the like), or for an unsaved or
+  uncompilable buffer: which declaration does this call bind to, did this edit leave errors. Never
+  to build a graph: position by position the native TypeScript server needed 9× the bulk API's time
+  on ky and about 3 minutes extrapolated on nest, and tsserver 12–12.5 minutes for 3,000 positions.
+- **How its answers are graded.** A tier of its own, `oracle`, between syntactic and exact. Its
+  answers are editor answers: supersets (the type beside the value) and, for implementations and
+  references, only what its loaded projects contain (56 of 317 classes); so an oracle answer is
+  never `complete`.
+- **How it is cached.** Per (server identity and version, the project's config files' digests,
+  the asking file's digest, position); invalidated by any edit in the project, since a definition
+  elsewhere may move. Cheap to ask again (p50 0.2–0.5 ms once the project is loaded).
+- **How the process is managed.** As a runtime host: started on the first question, leased by its
+  RSS (242 MiB to 5.8 GiB measured, so the lease matters), idled out after 10 minutes, shed first
+  under pressure (it holds nothing jkd cannot rebuild). Before adopting a server for a language,
+  measure its start, memory and latency as section 2 does; tsserver's minutes-long waits on a
+  multi-project workspace are what that measurement is for.
+- **TypeScript does not use the oracle**: it has the compiler host. The native `tsc --lsp` is the
+  server jkd would hand an editor if it ever proxies one, not a fact source.
+
+## 8. Implementation plan
+
+Each step ends with the checks green and a row in `e2e/BENCH.md`.
+
+1. **Node toolchain and host skeleton** (JK-7NRBK): `toolchain:node` in the store (discover, pin,
+   download, verify); a Node pack host speaking `pack/1` over stdio (`pack/describe`, hello,
+   `worker/report`, `worker/trim` at `gc` and `drop`, idle-out); its descriptor; jkd's lease on
+   host plus child. Test: a fixture host starts, reports, trims, idles out, recovers from a kill.
+2. **Members and planning from `package.json`**: `workspace/members` from `workspaces` and
+   `pnpm-workspace.yaml`; `member/read` of scripts, the lock and the tsconfig graph; zero-config
+   (no `jk.toml`). Test: ky, nest and express fixtures (reduced) list their members.
+3. **Exact facts** (JK-QT4XD): `graph/extract` tier `exact` through the 7.1 API, one fragment per
+   file, SCIP-shaped ids (`npm <package> <version> <path>/<descriptor>`, overloads disambiguated by
+   declaration order), implements and extends edges, resolved overloads; the 6.0 fallback; the
+   compiler named in every answer. Test: the prototype's comparison as a test on a reduced fixture
+   (the two compilers agree), and through jk: `graph/usages` exact on a TypeScript member.
+4. **Incremental**: changed files to a snapshot update; re-extract the file and, when its exports
+   changed, its importers. Test and measure: nest's one-file edit under 0.6 s to fresh facts.
+5. **Build and test** (JK-WJTE3): install, build, type-check and test actions keyed as section 5;
+   the tree restored from the cache in a fresh worktree; selection through the runner's related
+   mode. Test: a no-op build and test start no Node process; nest's numbers against the tools.
+6. **JavaScript**: the `inferred` grade for `.js`, acquired `@types` in jk's store, the runtime
+   origin question as a permissioned tool. Test: express answers say their tier.
+7. **Cross-language anchor**: a route or API anchor linking a TypeScript member to a Java or Go
+   member in one workspace (the epic's second acceptance item).
+8. **The oracle tier** for a long-tail language, on these rules (JK-ED02F), measured per server.
+9. **Bench rows**: scoreboard (wall, memory, resident against the project's own tools) and agent
+   bench rows.
+
+## 9. Questions for the owner
+
+1. **Beta API.** The default rests on TypeScript 7.1's API, beta today (7.0.2 is `latest`). Accept
+   it as the default with 6.0 as the fallback, or start on 6.0 and switch when 7.1 is stable?
+2. **Node in the host, or Go speaking the API directly?** Node now (Microsoft's client, the
+   supported route; costs about 0.75 GiB on nest). A Go client would drop Node from the graph's
+   path but tracks an unversioned protocol. Revisit when the protocol is versioned?
+3. **jk-provisioned TypeScript for facts** when the project's is older than 7.1: acceptable that
+   facts may come from a newer compiler than the one the build runs, named in the answer?
+4. **Acquiring `@types` for JavaScript** from the registry into jk's store (network, as tsserver
+   does): acceptable, and on by default?
+5. **Caching `node_modules`** as an install action's output (3.2 s instead of 11.6 s in a fresh
+   tree; disk per lock): wanted, or keep only the no-op skip?
+6. **Memory**: a TypeScript workspace of nest's size costs 2.0–2.5 GiB at its graph's cold
+   extraction and about 1.7 GiB while warm. Is a 4 GiB default lease per Node host acceptable on the
+   machines you target, beside the Java host?
+
+## Prototypes (`docs/spikes/typescript/`)
+
+| File | What |
+|---|---|
+| `facts-ts6.mjs` | (a1) whole-project facts and one-file edits through the 6.0 JS API (LanguageService) |
+| `facts-ts71.mjs` | (a2) the same through the 7.1 native API (`typescript/sync`, batched requests) |
+| `scip2facts.mjs` | decodes a SCIP index into the same shape |
+| `lsp-client.mjs`, `lspcmp.mjs` | (b) a minimal LSP client: definition at sampled references, implementation, references, an edit; classification against the compiler |
+| `compare.mjs` | position-by-position comparison of fact files |
+| `jsstats.mjs`, `js-origin.cjs`, `js-tests.sh` | plain-JavaScript binding rates, the live-runtime origin probe, single-test timing |
+| `harness.sh`, `install-bench.sh` | build and test through keyed actions against the tools; install timings |
+| `run-*.sh`, `diags.mjs` | the drivers used for the tables; a diagnostics summary used to fix the configs |
+| `meas.go` | wall, CPU and sampled process-tree peak RSS of a command (`go run meas.go <cmd>`; build-tagged `ignore`) |
+
+They assume a scratch root at `/var/tmp/q5` with the tools installed as section 1 says; they are
+measurement scripts, not product code.
