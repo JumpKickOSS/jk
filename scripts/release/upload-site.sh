@@ -42,17 +42,28 @@ work="$(mktemp -d "${TMPDIR:-/var/tmp}/jk-upload.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 stage="$work/site"
 mkdir -p "$stage/$version" "$stage/latest"
-if [ -f "$src/$version/SHA256SUMS" ]; then
-  cp "$src/$version/"* "$stage/$version/"
-  cp "$src/latest/LATEST" "$src/latest/LATEST.sig" "$stage/latest/"
-else
-  for f in "$src"/*; do
-    case "$(basename "$f")" in
-      LATEST | LATEST.sig) cp "$f" "$stage/latest/" ;;
-      *) cp "$f" "$stage/$version/" ;;
-    esac
-  done
-fi
+# Only the files a release is made of: what SHA256SUMS lists, its signature, the Sigstore bundles,
+# the package manifests and the pointer. Anything else in DIR is left out, and said so.
+from="$src"
+[ -f "$src/$version/SHA256SUMS" ] && from="$src/$version"
+[ -f "$from/SHA256SUMS" ] || die "$src has no SHA256SUMS of $version"
+latestdir="$from"
+[ -f "$src/latest/LATEST" ] && latestdir="$src/latest"
+cp "$latestdir/LATEST" "$latestdir/LATEST.sig" "$stage/latest/" || die "$src has no LATEST and LATEST.sig"
+for f in "$from"/*; do
+  n="$(basename "$f")"
+  case "$n" in
+    SHA256SUMS | SHA256SUMS.sig | jk.rb | jk.json | *.sigstore.json) cp "$f" "$stage/$version/" ;;
+    LATEST | LATEST.sig) ;;
+    *)
+      if awk -v n="$n" '$2 == n { found = 1 } END { exit !found }' "$from/SHA256SUMS"; then
+        cp "$f" "$stage/$version/"
+      else
+        echo "upload-site.sh: $n is not part of release $version: left out"
+      fi
+      ;;
+  esac
+done
 grep -qx "version $version" "$stage/latest/LATEST" || die "$src's LATEST does not name $version"
 distcmd verify -site "$stage" -version "$version"
 distcmd verify -site "$stage"
