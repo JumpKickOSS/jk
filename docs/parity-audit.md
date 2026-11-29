@@ -49,10 +49,9 @@ records guard and does not fail on it. The online walls share
 one store: the first template of each framework pays its fetch (spring-boot/hello's 14.4 s), the
 next reuse it. Seen on the way, none a failure:
 
-- Every Java test run prints the test JVM's JFR banner (`[info][jfr,startup] Started recording 1
-  … Use jcmd <pid> JFR.dump name=1`) into `jk build` and `jk test` output: the pack's read
-  recording (`SuiteReads.recordingFlag`) starts JFR and nothing turns its startup log off.
-  `-Xlog:jfr+startup=off` beside the flag silences it (tried on Temurin 25.0.4.1).
+- Every Java test run printed the test JVM's JFR banner into `jk build` and `jk test` output
+  in these runs; fixed on main since (branch `safety`): test JVMs record with
+  `-Xlog:jfr+startup=error` (`TestJavaNew`).
 - `jk run` of both Micronaut templates logs at DEBUG (about 990 lines before "Startup completed")
   and prints Netty's `sun.misc.Unsafe unavailable` and "Native access … not enabled" traces: the
   templates ship no logback configuration, and the launch passes no
@@ -214,7 +213,7 @@ By scenarios blocked (a template blocks nothing: all 13 pass). The row is the `d
 13. Quarkus (1), **M**; JavaFX (1), **S–M**; IntelliJ plugin battery (1), **M**; protobuf's Kotlin
     DSL (1), **S**; `jk trust plugin` and the plugin SDK pin (1; the pin is jk-examples' to move);
     `--aot-cache` (1), **S**; `jk dev` starting `compose.yaml` services (1), **M**.
-14. Small, seen on every run: the JFR startup banner in test output (`-Xlog:jfr+startup=off`, **S**);
-    `jk agents` replacing a `CLAUDE.md` symlink (**S**); Micronaut `jk run` noise (**S**).
+14. Small, seen on every run: `jk agents` replacing a `CLAUDE.md` symlink (**S**); Micronaut
+    `jk run` noise (**S**).
 15. jk-examples (not this repository): `05-recipes/plugins/jk-plugin` pins `jk-plugin-sdk 0.50.2`,
     which Central does not have; the scenarios' scripts use the Java jk's flags.
