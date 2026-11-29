@@ -22,6 +22,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -203,6 +204,42 @@ func Epoch(root string) (time.Time, error) {
 	return time.Unix(sec, 0).UTC(), nil
 }
 
+// CheckPackVersion fails unless a shipped pack's descriptor reports the release's version: the
+// describe answer the pack ships (the file its pack.json names under "describe", when it ships
+// one) is the pack built for this release, not an older build left in the tree.
+func CheckPackVersion(dir string, files []string, version string) error {
+	if !slices.Contains(files, "pack.json") {
+		return nil
+	}
+	var p struct {
+		Describe string `json:"describe"`
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "pack.json"))
+	if err != nil {
+		return err
+	}
+	if err := json.Unmarshal(b, &p); err != nil {
+		return fmt.Errorf("%s/pack.json: %w", dir, err)
+	}
+	if p.Describe == "" || !slices.Contains(files, p.Describe) {
+		return nil
+	}
+	var d struct {
+		Version string `json:"version"`
+	}
+	b, err = os.ReadFile(filepath.Join(dir, filepath.FromSlash(p.Describe)))
+	if err != nil {
+		return err
+	}
+	if err := json.Unmarshal(b, &d); err != nil {
+		return fmt.Errorf("%s/%s: %w", dir, p.Describe, err)
+	}
+	if d.Version != version {
+		return fmt.Errorf("pack %s describes itself as version %q, the release is %s: set the pack's version and build it again", dir, d.Version, version)
+	}
+	return nil
+}
+
 // LDFlags are the link flags of a release binary.
 func LDFlags(version string, keys []string) string {
 	f := "-s -w -buildid= -X main.version=" + version
@@ -308,6 +345,9 @@ func Build(ctx context.Context, o Options) ([]Artifact, error) {
 		}
 		fs, err := PackFiles(d, s)
 		if err != nil {
+			return nil, err
+		}
+		if err := CheckPackVersion(d, fs, o.Version); err != nil {
 			return nil, err
 		}
 		packs = append(packs, packIn{name: filepath.Base(filepath.Clean(d)), dir: d, spec: s, files: fs})

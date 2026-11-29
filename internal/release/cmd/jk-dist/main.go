@@ -5,11 +5,16 @@
 //	jk-dist verify    -site URL|DIR [-version V] [-keys K1,K2] [-platform OS/ARCH]...
 //	jk-dist manifests -site SITE -version V [-base URL] -out DIR
 //	jk-dist notices   [-check] [-out FILE]
-//	jk-dist keygen    -out FILE
+//	jk-dist keygen    -out FILE [-pub FILE]
+//	jk-dist windows-exes -site SITE -version V -out DIR
+//	jk-dist swap-signed  -site SITE -version V -from DIR
 //
 // Run from the repository root (go run ./internal/release/cmd/jk-dist …). The signing key is
 // base64 of an ed25519 seed, read from $JK_RELEASE_SIGNING_KEY by default; keygen writes one
-// (mode 0600) and prints the public key the clients and installers must trust.
+// (mode 0600, never printed) and the public key the clients and installers must trust: to the
+// -pub file, printing nothing, or else to stdout. windows-exes and swap-signed take the Windows
+// executables out of the archives to be Authenticode-signed and put the signed ones back
+// (dist.SwapSigned), before sign.
 package main
 
 import (
@@ -53,7 +58,7 @@ func platforms(l list) ([][2]string, error) {
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: jk-dist build|sign|verify|manifests|notices|keygen [flags]")
+		fmt.Fprintln(os.Stderr, "usage: jk-dist build|sign|verify|manifests|notices|keygen|windows-exes|swap-signed [flags]")
 		os.Exit(2)
 	}
 	ctx := context.Background()
@@ -71,6 +76,10 @@ func main() {
 		err = cmdNotices(os.Args[2:])
 	case "keygen":
 		err = cmdKeygen(os.Args[2:])
+	case "windows-exes":
+		err = cmdWindowsExes(os.Args[2:])
+	case "swap-signed":
+		err = cmdSwapSigned(os.Args[2:])
 	default:
 		err = fmt.Errorf("unknown command %q", os.Args[1])
 	}
@@ -285,20 +294,73 @@ func RootNotices(root string) ([]byte, error) {
 func cmdKeygen(args []string) error {
 	fs := flag.NewFlagSet("keygen", flag.ExitOnError)
 	out := fs.String("out", "", "the file the private key (base64 seed) is written to, mode 0600")
+	pub := fs.String("pub", "", "the file the public key is written to (then nothing is printed)")
 	_ = fs.Parse(args)
 	if *out == "" {
 		return errors.New("keygen needs -out")
 	}
-	if _, err := os.Stat(*out); err == nil {
-		return fmt.Errorf("%s exists: a signing key is never overwritten", *out)
+	for _, f := range []string{*out, *pub} {
+		if _, err := os.Stat(f); f != "" && err == nil {
+			return fmt.Errorf("%s exists: a key file is never overwritten", f)
+		}
 	}
 	_, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(*out, []byte(base64.StdEncoding.EncodeToString(priv.Seed())+"\n"), 0o600); err != nil {
+	// O_EXCL: two keygens racing for one file never both write it.
+	f, err := os.OpenFile(*out, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
 		return err
 	}
+	if _, err := f.WriteString(base64.StdEncoding.EncodeToString(priv.Seed()) + "\n"); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	if *pub != "" {
+		return os.WriteFile(*pub, []byte(dist.PublicKey(priv)+"\n"), 0o644)
+	}
 	fmt.Println(dist.PublicKey(priv))
+	return nil
+}
+
+func cmdWindowsExes(args []string) error {
+	fs := flag.NewFlagSet("windows-exes", flag.ExitOnError)
+	site := fs.String("site", "", "the site directory")
+	version := fs.String("version", "", "the version")
+	out := fs.String("out", "", "where the executables are written, as <os>-<arch>/<path in the archive>")
+	_ = fs.Parse(args)
+	if *site == "" || *version == "" || *out == "" {
+		return errors.New("windows-exes needs -site, -version and -out")
+	}
+	exes, err := dist.WindowsExecutables(*site, *version, *out)
+	if err != nil {
+		return err
+	}
+	for _, e := range exes {
+		fmt.Println(e)
+	}
+	return nil
+}
+
+func cmdSwapSigned(args []string) error {
+	fs := flag.NewFlagSet("swap-signed", flag.ExitOnError)
+	site := fs.String("site", "", "the site directory")
+	version := fs.String("version", "", "the version")
+	from := fs.String("from", "", "the signed executables, laid out as windows-exes wrote them")
+	_ = fs.Parse(args)
+	if *site == "" || *version == "" || *from == "" {
+		return errors.New("swap-signed needs -site, -version and -from")
+	}
+	swapped, err := dist.SwapSigned(*site, *version, *from)
+	if err != nil {
+		return err
+	}
+	for _, s := range swapped {
+		fmt.Println("signed " + s)
+	}
 	return nil
 }
