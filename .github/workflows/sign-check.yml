@@ -1,0 +1,105 @@
+# A rehearsal of the release's Authenticode job, without a release: on a tag v0.0.0-signtest.<n> it
+# builds jk.exe from the tagged commit, signs it in the `artifact-signing` environment exactly as
+# release.yml's authenticode job does (same pinned actions, account, profile and endpoint) and
+# checks what Windows says about it. Both files are kept as artifacts, so `jk-dist swap-signed` can
+# be tried on a real signature. Nothing is published; delete the tag afterwards.
+name: sign-check
+
+on:
+  push:
+    tags: ["v0.0.0-signtest.*"]
+
+permissions:
+  contents: read
+
+env:
+  GOTOOLCHAIN: local
+  GOFLAGS: -mod=readonly
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Build jk.exe
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p out/windows-amd64/bin
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -o out/windows-amd64/bin/jk.exe ./cmd/jk
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signtest-unsigned
+          path: out
+          if-no-files-found: error
+          retention-days: 3
+
+  # No checkout, as in release.yml: only the pinned Azure actions run where the identity is.
+  authenticode:
+    needs: build
+    runs-on: windows-2022
+    timeout-minutes: 30
+    environment: artifact-signing
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signtest-unsigned
+          path: ${{ runner.temp }}/exes
+      - name: Azure login (Artifact Signing)
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Authenticode-sign jk.exe
+        uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
+        with:
+          endpoint: https://wus2.codesigning.azure.net/
+          signing-account-name: jumpkick
+          certificate-profile-name: public-trust
+          files: ${{ runner.temp }}\exes\windows-amd64\bin\jk.exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+          exclude-environment-credential: true
+          exclude-workload-identity-credential: true
+          exclude-managed-identity-credential: true
+          exclude-shared-token-cache-credential: true
+          exclude-visual-studio-credential: true
+          exclude-visual-studio-code-credential: true
+          exclude-azure-cli-credential: false
+          exclude-azure-powershell-credential: true
+          exclude-azure-developer-cli-credential: true
+          exclude-interactive-browser-credential: true
+      - name: Verify the Authenticode signature
+        shell: pwsh
+        env:
+          SIGNER_CN: Bryan Sant
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $f = Join-Path $env:RUNNER_TEMP 'exes/windows-amd64/bin/jk.exe'
+          $sig = Get-AuthenticodeSignature -LiteralPath $f
+          $subject = if ($sig.SignerCertificate) { $sig.SignerCertificate.Subject } else { '' }
+          Write-Host "status=$($sig.Status) signer=[$subject] timestamp=[$($sig.TimeStamperCertificate.Subject)]"
+          if ($sig.Status -ne 'Valid') { throw "jk.exe: $($sig.Status) $($sig.StatusMessage)" }
+          if ($subject -notmatch ('(^|,\s*)CN=' + [regex]::Escape($env:SIGNER_CN) + '(,|$)')) { throw "jk.exe is signed by [$subject]" }
+          if (-not $sig.TimeStamperCertificate) { throw 'jk.exe carries no timestamp' }
+          $out = @(& $f --version)
+          if ($LASTEXITCODE -ne 0) { throw "the signed jk.exe --version exited $LASTEXITCODE" }
+          Write-Host "signed jk.exe: $($out[0])"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signtest-signed
+          path: ${{ runner.temp }}/exes
+          if-no-files-found: error
+          retention-days: 3
