@@ -16,6 +16,7 @@ import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.KeyedLocks;
 import cc.jumpkick.host.Log;
+import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.host.ProcessEnv;
 import cc.jumpkick.host.time.Clock;
@@ -24,6 +25,7 @@ import cc.jumpkick.java.compiler.ZincJavaCompiler;
 import cc.jumpkick.jsonl.MiniJson;
 import cc.jumpkick.layout.ResourceFilter;
 import cc.jumpkick.model.JkBuild;
+import cc.jumpkick.model.command.Exit;
 import cc.jumpkick.plugin.ProtocolWriter;
 import cc.jumpkick.repo.HttpTransport;
 import cc.jumpkick.repo.RepoGroup;
@@ -47,6 +49,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -109,7 +112,7 @@ public final class PackWorkerMain {
         serveOn(rpc, pool, false);
         rpc.serve();
         protocolOut.flush();
-        System.exit(0);
+        System.exit(Exit.SUCCESS);
     }
 
     /**
@@ -192,7 +195,7 @@ public final class PackWorkerMain {
         JkdFetch.Caller through = jkd;
         if (through == null) return RepoGroupBuilder.buildDefault(cas);
         JkBuild none = JkBuildParser.parseLocal(
-                "name = \"tools\"\nversion = \"0.0.0\"\n", JkDirs.tmp().resolve("jk.toml"));
+                "name = \"tools\"\nversion = \"0.0.0\"\n", JkDirs.tmp().resolve(ManifestNames.MANIFEST));
         return RepoGroupBuilder.buildWithoutCredentials(
                 none,
                 cas,
@@ -542,6 +545,7 @@ public final class PackWorkerMain {
         J.map(spec, "filterValues").forEach((k, v) -> values.put(k, String.valueOf(v)));
         ResourceFilter filter = filtered.isEmpty() ? null : ResourceFilter.of(J.strs(spec, "filterDelimiters"));
         Path cwd = x.cwd().normalize();
+        Set<Path> made = new HashSet<>();
         for (Path f : x.inputs("resource")) {
             Path file = f.normalize();
             Path rel = null;
@@ -559,7 +563,7 @@ public final class PackWorkerMain {
                 rel = Path.of(name);
             }
             Path to = classes.resolve(rel.toString());
-            Files.createDirectories(to.getParent());
+            if (made.add(to.getParent())) Files.createDirectories(to.getParent());
             if (filter != null && from != null && filtered.contains(from)) {
                 Set<String> unresolved = new TreeSet<>();
                 Files.write(
@@ -567,7 +571,7 @@ public final class PackWorkerMain {
                         filter.filter(
                                 String.valueOf(file.getFileName()), Files.readAllBytes(file), values, unresolved));
             } else {
-                Files.copy(file, to, StandardCopyOption.REPLACE_EXISTING);
+                PathUtil.copyFile(file, to);
             }
         }
     }
