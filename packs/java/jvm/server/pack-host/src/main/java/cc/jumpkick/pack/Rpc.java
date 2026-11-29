@@ -27,6 +27,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -109,7 +110,7 @@ final class Rpc {
     }
 
     /** The home {@link #homeFromEnvironment} sets from {@code env}, or null to keep the JVM's. */
-    static @Nullable String homeOf(java.util.function.Function<String, @Nullable String> env, boolean windows) {
+    static @Nullable String homeOf(Function<String, @Nullable String> env, boolean windows) {
         for (String key : windows ? new String[] {"USERPROFILE", "HOME"} : new String[] {"HOME"}) {
             String home = env.apply(key);
             if (home != null && !home.isBlank() && Path.of(home).isAbsolute()) return home;

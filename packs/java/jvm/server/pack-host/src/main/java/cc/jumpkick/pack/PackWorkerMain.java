@@ -139,23 +139,22 @@ public final class PackWorkerMain {
     /** Drops the Scala compilers {@link #LANGS_RELEASE_AFTER_MS} from now, if nothing ran in between. */
     private void releaseLater() {
         long at = started.get();
-        JkThreads.platform().submit(
-                () -> {
-                    try {
-                        Thread.sleep(LANGS_RELEASE_AFTER_MS);
-                    } catch (InterruptedException e) {
-                        return;
-                    }
-                    if (inflight.get() != 0 || started.get() != at || !ZincJavaCompiler.releaseScala()) return;
-                    System.gc();
-                    Log.debug("pack-host: the idle langs worker released its Scala compilers");
-                    if (!Langs.holdsCompilers() && inflight.get() == 0 && started.get() == at) {
-                        // Nothing warm is left (no Kotlin or Groovy compiler): jkd may end this JVM now.
-                        Map<String, Object> r = report();
-                        r.put("retire", true);
-                        rpc.notify("worker/report", r);
-                    }
-                });
+        JkThreads.platform().submit(() -> {
+            try {
+                Thread.sleep(LANGS_RELEASE_AFTER_MS);
+            } catch (InterruptedException e) {
+                return;
+            }
+            if (inflight.get() != 0 || started.get() != at || !ZincJavaCompiler.releaseScala()) return;
+            System.gc();
+            Log.debug("pack-host: the idle langs worker released its Scala compilers");
+            if (!Langs.holdsCompilers() && inflight.get() == 0 && started.get() == at) {
+                // Nothing warm is left (no Kotlin or Groovy compiler): jkd may end this JVM now.
+                Map<String, Object> r = report();
+                r.put("retire", true);
+                rpc.notify("worker/report", r);
+            }
+        });
     }
 
     /** jkd's fetch/get on this connection, when worker/hello says jkd serves it, else null. */

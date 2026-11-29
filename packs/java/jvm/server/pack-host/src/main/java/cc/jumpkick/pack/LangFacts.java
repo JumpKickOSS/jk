@@ -600,7 +600,9 @@ final class LangFacts {
                     Path pkg = fs.getPath("/packages", name.substring(0, slash).replace('/', '.'));
                     if (Files.isDirectory(pkg)) {
                         List<String> modules = new ArrayList<>();
-                        PathUtil.forEachChild(pkg, (mod, attrs) -> modules.add(mod.getFileName().toString()));
+                        PathUtil.forEachChild(
+                                pkg,
+                                (mod, attrs) -> modules.add(mod.getFileName().toString()));
                         for (String module : modules) {
                             Path f = fs.getPath("/modules", module, file);
                             if (Files.isRegularFile(f)) {
