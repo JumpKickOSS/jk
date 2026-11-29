@@ -287,6 +287,14 @@ reason = "Maven's <target> compiler configuration key, in someone else's file"
 in     = "shared/core/src/main/java/cc/jumpkick/config/TestEnvValues.java"
 reason = "the ${target} interpolation variable name: it expands to the output directory, but the token is a variable name in jk.toml and renaming the directory must not rename it"
 
+[[guards.target-dir.allow]]
+in     = "server/pack-host/src/main/java/cc/jumpkick/pack/Langs.java"
+reason = "the target field of the Kotlin and KSP compile keys: the JVM bytecode level, not the output directory"
+
+[[guards.target-dir.allow]]
+in     = "server/pack-host/src/main/java/cc/jumpkick/pack/Projects.java"
+reason = "the target parameter of jkd's project/new request, in the harness protocol"
+
 # G16. A repository name is spelled once, in RepositorySpec: `central` is the store directory, the
 # lockfile source prefix and the repo-group entry at once, so a store written under one spelling and
 # read under another is a cache that silently never hits.
