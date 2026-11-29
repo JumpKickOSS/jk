@@ -563,30 +563,33 @@ why        = "a SoftReference is cleared at the collector's discretion"
 	}
 }
 
-// Every template jk new offers, made in a private home and tested (jk test), each one's outcome
-// logged as a table. Opt-in (JK_E2E_TEMPLATES=1, with JK_E2E_NETWORK=1): the templates' tools
-// and frameworks come from Maven Central, or with JK_E2E_TEMPLATES_SEED=all from copies of the
-// real Maven repository and store (offline). JK_E2E_TEMPLATES_ONLY=<id,…> narrows it.
+// Every template jk new offers, made in a private home, tested (jk test), built and run (jk run,
+// a server stopped after a minute once it said it started), each one's outcome logged as a
+// table. Opt-in (JK_E2E_TEMPLATES=1, with JK_E2E_NETWORK=1): the templates' tools and frameworks
+// come from Maven Central, or with JK_E2E_TEMPLATES_SEED=all from copies of the real Maven
+// repository and store (offline), or with JK_E2E_TEMPLATES_SEED=none from empty stores (a new
+// user's first run). JK_E2E_TEMPLATES_ONLY=<id,…> narrows it.
 func TestJavaNewEveryTemplate(t *testing.T) {
 	if os.Getenv("JK_E2E_TEMPLATES") != "1" {
 		t.Skip("JK_E2E_TEMPLATES=1 builds and tests every template")
 	}
 	e := javaEnvWith(t, func(dir string) javatest.Stores {
-		s := javatest.Seed(t, dir, nil)
-		if os.Getenv("JK_E2E_TEMPLATES_SEED") == "all" {
-			// Central throttles (HTTP 429): every package of the real Maven repository and the
-			// real store's records, copied (reflinked where the file system can), never linked.
-			real := javatest.RealPaths()
-			for _, c := range [][2]string{{real.M2, s.M2}, {filepath.Join(real.Store, "repos", "central"), filepath.Join(s.Store, "repos", "central")}} {
-				if err := os.MkdirAll(c[1], 0o755); err != nil {
+		switch os.Getenv("JK_E2E_TEMPLATES_SEED") {
+		case "none":
+			// A new user's machine: empty stores, everything fetched (JK_E2E_NETWORK=1).
+			s := javatest.Stores{Home: filepath.Join(dir, "jkhome"), Store: filepath.Join(dir, "store"), M2: filepath.Join(dir, "m2")}
+			for _, d := range []string{s.Home, s.Store, s.M2} {
+				if err := os.MkdirAll(d, 0o755); err != nil {
 					t.Fatal(err)
 				}
-				if out, err := exec.Command("cp", "-a", "--reflink=auto", c[0]+"/.", c[1]+"/").CombinedOutput(); err != nil {
-					t.Fatalf("seeding %s: %v %s", c[1], err, out)
-				}
 			}
+			return s
+		case "all":
+			// Central throttles (HTTP 429): every package of the real Maven repository and the
+			// real store's records, copied (reflinked where the file system can), never linked.
+			return seedAll(t, javatest.Seed(t, dir, nil))
 		}
-		return s
+		return javatest.Seed(t, dir, nil)
 	})
 	// Offline, nothing may reach the network: every child's proxy is a server that records what
 	// it is asked and answers nothing, so a request any process sends (jkd's fetch, a JVM's own
@@ -676,13 +679,30 @@ func TestJavaNewEveryTemplate(t *testing.T) {
 			row(fmt.Sprintf("test exit %d: %s", r.code, msg))
 			continue
 		}
-		if n := passedCases(t, r.stdout); n > 0 {
-			row(fmt.Sprintf("pass (%d cases, %v)", n, r.wall.Round(time.Millisecond)))
-		} else {
+		n := passedCases(t, r.stdout)
+		if n == 0 {
 			row(fmt.Sprintf("exit 0 but no test ran (%v): not a pass", r.wall.Round(time.Millisecond)))
+			continue
 		}
+		testWall := r.wall
+		// Then what a user types next: jk build (its outputs, the jars), and jk run where the
+		// template has a program; a library has none, and says so.
+		if r := e.jk(filepath.Join(top, name), "build"); r.code != 0 {
+			row(fmt.Sprintf("test passed (%d cases); build exit %d: %s", n, r.code, firstLine(lastOutputLine(r.stderr+r.stdout))))
+			continue
+		}
+		log := dayOneLog{dir: os.Getenv("JK_E2E_DAYONE_OUT"), id: name}
+		run := dayOneRun(t, e, filepath.Join(top, name), &log)
+		if strings.Contains(id, "library") && strings.Contains(run, "nothing to run") {
+			run = "pass (a library: no program)"
+		}
+		if !strings.HasPrefix(run, "pass") {
+			row(fmt.Sprintf("test passed (%d cases); run: %s", n, run))
+			continue
+		}
+		row(fmt.Sprintf("pass (%d cases, %v); run %s", n, testWall.Round(time.Millisecond), strings.TrimPrefix(run, "pass ")))
 	}
-	t.Logf("jk new -t <id> then jk test, each template:\n| template | result |\n|---|---|\n%s", strings.Join(table, "\n"))
+	t.Logf("jk new -t <id>, then jk test, jk build and jk run, each template:\n| template | result |\n|---|---|\n%s", strings.Join(table, "\n"))
 	// Every template jk new offers builds and passes its test; one that exits 0 having run no test
 	// is a false green, and fails here as loudly as a broken one.
 	for _, b := range bad {
