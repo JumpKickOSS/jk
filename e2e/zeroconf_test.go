@@ -147,6 +147,15 @@ func TestZeroConfigGoWork(t *testing.T) {
 	if r.code == 0 || !strings.Contains(r.stdout+r.stderr, "go.work") || !strings.Contains(r.stdout+r.stderr, "example.com/tools") {
 		t.Errorf("build in the unlisted module: %s", r)
 	}
+	// vet alone, so it fails first whatever the build's timing: the go command writes its refusal
+	// as plain text into vet's JSON report, which holds no finding, and the verdict still says it.
+	c := e.mcpFor(t, filepath.Join(dir, "tools"))
+	c.call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{},
+		"clientInfo": map[string]any{"name": "e2e", "version": "1"}})
+	c.notify("notifications/initialized")
+	if text, _ := c.tool("build", map[string]any{"kind": "vet"}); !strings.HasPrefix(text, "FAIL vet") || !strings.Contains(text, "go.work") {
+		t.Errorf("vet in the unlisted module: %q\nstderr: %s", text, c.stderrText())
+	}
 	unchanged(t, dir, before, "the builds")
 
 	write(t, filepath.Join(dir, "go.work"), "go 1.25\n\nuse (\n\t./app\n\t./lib\n\t./tools\n)\n")
