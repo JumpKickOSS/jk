@@ -12,18 +12,22 @@ import (
 	"jumpkick.build/jk/internal/workspace"
 )
 
-// A jk-lock.toml jkd cannot read (another tool's format) is never overwritten; a missing one and
-// jkd's own are written.
+// A jk-lock.toml jkd cannot read (another tool's format, or another jk version's) is never
+// overwritten by a build; a missing one and jkd's own are written, and jk lock (replace) writes
+// over a foreign one, as its error says to.
 func TestLockStateLeavesForeignLockAlone(t *testing.T) {
 	plan := &pack.Plan{Locks: map[string]json.RawMessage{"java": json.RawMessage(`{"members":{"a":"x"}}`)}}
+	const foreign = "version = 1\n\n[[artifact]]\nname = \"a:b:jar:\"\n"
 	cases := []struct {
 		name    string
 		content string // "" means no file
+		replace bool
 		wrote   bool
 		errPart string
 	}{
 		{name: "missing", wrote: true},
-		{name: "foreign", content: "version = 1\n\n[[artifact]]\nname = \"a:b:jar:\"\n", errPart: "is not a lock jkd reads"},
+		{name: "foreign", content: foreign, errPart: "is not a lock jkd reads"},
+		{name: "foreign replaced by jk lock", content: foreign, replace: true, wrote: true},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -34,7 +38,7 @@ func TestLockStateLeavesForeignLockAlone(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			ls := &lockState{file: file, inputs: map[string]string{"java": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}
+			ls := &lockState{file: file, replace: c.replace, inputs: map[string]string{"java": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}
 			if l, err := workspace.ReadLock(file); err == nil {
 				ls.lock = l
 			} else {
@@ -47,10 +51,14 @@ func TestLockStateLeavesForeignLockAlone(t *testing.T) {
 			if c.errPart != "" && (err == nil || !strings.Contains(err.Error(), c.errPart)) {
 				t.Fatalf("err %v, want it to say %q", err, c.errPart)
 			}
-			if c.content != "" {
-				got, _ := os.ReadFile(file)
-				if string(got) != c.content {
-					t.Fatalf("the foreign lock changed:\n%s", got)
+			got, _ := os.ReadFile(file)
+			switch {
+			case c.content != "" && !c.replace && string(got) != c.content:
+				t.Fatalf("the foreign lock changed:\n%s", got)
+			case c.wrote:
+				l, err := workspace.ReadLock(file)
+				if err != nil || len(l.Packs["java"]) == 0 {
+					t.Fatalf("the lock written is not jkd's (%v):\n%s", err, got)
 				}
 			}
 		})

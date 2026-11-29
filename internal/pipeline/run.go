@@ -134,6 +134,7 @@ func (p *Pipeline) runVerb(ctx context.Context, job *daemon.Job, verb string, re
 	planStart := time.Now()
 	bind := &binder{p: p, offline: req.Offline, requests: requests, on: func(s string) { emit(&protocol.Note{Text: s}) }}
 	ls, locks, modes := readLockState(w, req.FreshenLock || len(req.Update) > 0)
+	ls.replace = verb == "lock" // jk lock and jk update write over another version's lock
 	if ls.lock != nil {
 		bind.pins = ls.lock.Toolchains
 	}

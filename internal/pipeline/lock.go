@@ -29,8 +29,12 @@ type lockState struct {
 	lock   *workspace.Lock // as read; nil when there is none or it does not parse
 	inputs map[string]string
 	// foreign is a lock file that exists and is not jkd's (another tool's, or another version's):
-	// it is never overwritten, so the packs resolve in lock mode each time and nothing is stored.
+	// a build never overwrites it, so the packs resolve in lock mode each time and nothing is
+	// stored, until the user asks for a lock.
 	foreign error
+	// replace is a job that asked for the lock itself (jk lock, jk update): it writes a new lock
+	// over a foreign one, as the foreign one's error tells the user to do.
+	replace bool
 }
 
 func readLockState(w *workspace.Workspace, freshen bool) (*lockState, map[string]json.RawMessage, map[string]string) {
@@ -67,10 +71,13 @@ func (ls *lockState) write(plan *pack.Plan) (bool, error) {
 	if len(plan.Locks) == 0 {
 		return false, nil
 	}
-	if ls.foreign != nil {
+	if ls.foreign != nil && !ls.replace {
 		return false, fmt.Errorf("%s is not a lock jkd reads (%v); it is left as it is", workspace.LockName, ls.foreign)
 	}
 	l := ls.lock
+	if ls.foreign != nil {
+		l = nil // replaced whole: nothing of the foreign file is kept
+	}
 	if l == nil {
 		l = &workspace.Lock{}
 	}
@@ -88,7 +95,7 @@ func (ls *lockState) write(plan *pack.Plan) (bool, error) {
 			changed = true
 		}
 	}
-	if !changed {
+	if !changed && ls.foreign == nil {
 		return false, nil
 	}
 	return true, workspace.WriteLock(ls.file, l)
