@@ -202,9 +202,15 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   members 33 s on jk's tree, target 10), jkd's memory with a graph (peak 251–275 MiB against 200,
   was 593–601: the parse helper had been refused on JVM trees; branch `graphlean`), and the Scala and Groovy cold
   builds with Scala's resident memory. Graph creation is faster at every step but test sources.
-- **Parity: partly.** 28 absent and 148 partial of 276 rows. Not checked row by row against what
-  a Java user meets in the templates and examples (git and path dependencies, precise affected
-  tests, URL/script/git tools are among the absent).
+- **Parity: partly.** 28 absent and 148 partial of 276 rows, now checked against what a Java user
+  meets (`docs/parity-audit.md`, branch `audit`): all 13 templates pass new, test, build and run
+  offline and from empty stores; of the 49 jk-examples scenarios, rewritten by the pack's manifest
+  rewrite (139 files, none refused), 16 pass every check, 6 failed only `jk guard` on the lock
+  (`jk lock` could not replace the Java jk's lock: fixed), 27 are blocked. Ranked: Node (8),
+  Android, Lint, build variants, Grails/Hibernate, `jk test -g`, mvn/gradle passthrough (2 each),
+  then nine rows at one each. Every other absent or partial row is marked "not needed for the first
+  release" in `docs/parity.md`. Three Go repositories with no `jk.toml` (one module, cgo, a
+  `go.work` of 18 modules) build, test, answer graph questions and wire agents.
 - **Kotlin and Groovy exact facts: done.** References bind across Java, Kotlin and Groovy
   (`TestJavaGraphKotlinExact`, `TestJavaGraphGroovyExact`); an edited Kotlin file is compiled by
   the fresh-facts step (`TestJavaFreshFactsKotlin`). Not read: inline calls, operator conventions,

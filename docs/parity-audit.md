@@ -1,0 +1,204 @@
+# Parity audit: what a Java, Kotlin or Groovy user meets on day one
+
+2026-11-29, branch `audit` (worker Q3, ticket JK-3T36X-parity-audit), on `main@c55d7c3` plus this
+branch. The pack was assembled from this tree (`packs/java/assemble.sh`, a private build home).
+Every jk, jkd and JVM ran on a private home under `/var/tmp`. Every run below took
+`/var/tmp/jkd-heavy.lock`, one heavy run on the machine at a time; the 1-minute load is given
+beside each. Each cell is one run, not a series.
+
+How to run it again:
+
+- Templates: `JK_E2E_TEMPLATES=1 JK_E2E_TEMPLATES_SEED=all go test ./e2e -run 'TestJavaNewEveryTemplate$'`
+  (offline: copies of this machine's stores, every child's HTTP through a proxy that refuses and
+  records), or `JK_E2E_TEMPLATES_SEED=none JK_E2E_NETWORK=1` (empty stores, Maven Central).
+- jk-examples: `JK_E2E_EXAMPLES=<checkout> JK_E2E_NETWORK=1 go test ./e2e -run 'TestJavaDayOneExamples$'`
+  (`JK_E2E_EXAMPLES_ONLY=<dir,…>`, `JK_E2E_DAYONE_OUT=<dir>` keeps every command's output). Each
+  scenario is copied, its manifests rewritten by `packs/java/bin/jk-manifest-rewrite`, then
+  `jk lock`, `jk build`, `jk test`, `jk run` (servers on port 0, interrupted after 60 s; a server
+  that printed its start line passes) and the `check` commands of its `scenario.toml`.
+
+## 1. Templates (`jk new`)
+
+13 templates are listed. Each was made with `jk new -t <id> -U com.acme`, then `jk test`,
+`jk build` and `jk run`.
+
+| template | offline, seeded (load 19.8 → 0.9) | online, empty stores (load 5.5 → 1.3) |
+|---|---|---|
+| groovy/app | pass: 1 case 1.8 s; runs | pass: 1 case 3.3 s; runs |
+| java/app | pass: 1 case 1.7 s; runs | pass: 1 case 3.4 s; runs |
+| java/library | pass: 1 case; no program (as it should) | pass: 1 case 1.1 s; no program |
+| java/micronaut/hello | pass: 2 cases 2.8 s; serves | pass: 2 cases 16.0 s; serves |
+| java/spring-boot/hello | pass: 1 case 1.6 s; serves (started in 0.8 s) | pass: 1 case 14.4 s; serves |
+| java/spring-boot/webmvc | pass: 4 cases 5.4 s; serves | pass: 4 cases 11.8 s; serves |
+| kotlin/app | pass: 1 case 3.7 s; runs | pass: 1 case 5.3 s; runs |
+| kotlin/library | pass: 1 case; no program | pass: 1 case 1.4 s; no program |
+| kotlin/micronaut/hello | pass: 1 case 7.1 s; serves | pass: 1 case 9.9 s; serves |
+| kotlin/spring-boot/hello | pass: 1 case 2.5 s; serves | pass: 1 case 3.3 s; serves |
+| kotlin/spring-boot/webmvc | pass: 4 cases 7.0 s; serves | pass: 4 cases 9.0 s; serves |
+| scala/app | pass: 1 case 2.7 s; runs | pass: 1 case 4.8 s; runs |
+| scala/library | pass: 1 case; no program | pass: 1 case 1.9 s; no program |
+
+**13 of 13 pass both ways**; offline, the recording proxy saw no request. The online walls share
+one store: the first template of each framework pays its fetch (spring-boot/hello's 14.4 s), the
+next reuse it. Seen on the way, none a failure:
+
+- Every Java test run prints the test JVM's JFR banner (`[info][jfr,startup] Started recording 1
+  … Use jcmd <pid> JFR.dump name=1`) into `jk build` and `jk test` output: the pack's read
+  recording (`SuiteReads.recordingFlag`) starts JFR and nothing turns its startup log off.
+  `-Xlog:jfr+startup=off` beside the flag silences it (tried on Temurin 25.0.4.1).
+- `jk run` of both Micronaut templates logs at DEBUG (about 990 lines before "Startup completed")
+  and prints Netty's `sun.misc.Unsafe unavailable` and "Native access … not enabled" traces: the
+  templates ship no logback configuration, and the launch passes no
+  `--sun-misc-unsafe-memory-access=allow` / `--enable-native-access=ALL-UNNAMED`. It serves.
+- `jk build` of `java/app` warns "built without image" on every build: `[java.image]` is in the
+  template, the image is `jk image`'s.
+
+## 2. jk-examples
+
+`~/src/oss/jk-examples@8e647d8`, 49 scenarios (the two `bench/` harnesses left out), copied each,
+one jkd for all of them, stores copied from this machine's and Central allowed. 953 s in all
+(load 13 → 2). "lock" is `jk lock` after the rewrite; "guard: lock" is `jk guard` stopped by the
+missing lock (below).
+
+### The manifest rewrite
+
+`jk-manifest-rewrite .` rewrote **every manifest of every scenario (139 files) and refused none**:
+the rewritten projects build wherever the pack has the feature. What it does not do:
+
+1. **The lock.** It leaves `jk-lock.toml` as the Java jk wrote it. jkd does not read that format,
+   builds unlocked with a warning ("run jk lock") and, until this branch, `jk lock` refused to
+   replace it the same way, so a migrated project could never get a lock. Pinned guard packs
+   (`[[pack]]` in `jk-guards.toml`) then fail: "pack cc.jumpkick.guards:library:0.50.2 is pinned
+   without a checksum; run jk lock". Fixed here: `jk lock` and `jk update` write over another
+   version's lock (`internal/pipeline/lock.go`, `TestLockStateLeavesForeignLockAlone`); a build
+   still never does.
+2. **Discovery.** Nothing tells a user it exists: `jk build` on a flat manifest stops at the first
+   key (`group`: not a jk.toml key … did you mean `group` under [java]?) and names no rewriter,
+   and there is no `jk` verb for it (it ships as `packs/java/bin/jk-manifest-rewrite`).
+3. Scenario scripts and checks still spell the Java jk's flags (`--aot-cache`, `-g`, `--variant`,
+   `--skip-tests`, `jk trust plugin`, `jk gradle`, `jk mvn`); the rewrite touches manifests only.
+
+### Results
+
+| scenario | lock | build | test | run | other checks | blocked by |
+|---|---|---|---|---|---|---|
+| 01-start/groovy-cli | pass | pass | 7 cases | runs (prints its usage: needs arguments) | guard pass | — |
+| 01-start/java-cli | pass | pass | no tests | runs | `jk build --aot-cache`: unknown option | `train` / AOT cache |
+| 01-start/java-library | pass | pass | 10 cases | library | `publish -S -U` pass; guard: lock | lock (fixed) |
+| 01-start/java-scala-mixed | pass | pass | 4 cases | runs | guard pass | — |
+| 01-start/java-workspace | pass | pass | 12 cases | runs (usage) | `test -s integration` 1 case; guard pass | — |
+| 01-start/kotlin-cli | pass | pass | no tests | runs | guard pass | — |
+| 01-start/kotlin-library | pass | pass (no Dokka, warned) | 1 case | library | guard: lock | lock (fixed) |
+| 02-services/grails-app | — | not built: `[grails]` | | | | Grails |
+| 02-services/ktor-petshop | pass | pass | 1 case | serves | guard: lock | lock (fixed) |
+| 02-services/micronaut-http | pass | pass (micronaut-aot not run, warned) | 1 case | serves | guard pass | — |
+| 02-services/netty-echo | pass | pass | 1 case | serves | guard pass | — |
+| 02-services/quarkus-rest | — | not built: `[quarkus]` | | | `test -g`: unknown option | Quarkus |
+| 02-services/spring-boot-jpa-enhanced | — | not built: `[hibernate]` | | | | Hibernate |
+| 02-services/spring-boot-kitchen-sink | pass | pass (spring-aot not run, warned) | no tests | serves | guard: lock | lock (fixed) |
+| 02-services/spring-boot-petshop | pass | pass | 3 cases | serves | guard: lock | lock (fixed) |
+| 03-fullstack/angular | pass | exit 0, nothing built ("built without node") | — | no program | guard pass | Node |
+| 03-fullstack/next-standalone | pass | exit 0, nothing built | — | no program | guard pass | Node |
+| 03-fullstack/sveltekit-node | pass | exit 0, nothing built | — | no program | guard pass | Node |
+| 03-fullstack/spring-boot-spa | pass | backend pass, front end not built | 2 cases | serves (no UI) | guard: lock | Node, lock |
+| 03-fullstack/two-frontends | pass | backend pass, front ends not built | 2 cases | serves (no UI) | guard: lock | Node, lock |
+| 03-fullstack/vite-react | pass | backend pass, front end not built | 2 cases | serves (no UI) | guard: lock | Node, lock |
+| 03-fullstack/vite-sidecar | pass | backend pass, front end not built | 1 case | serves | guard pass | Node |
+| 04-clients/hello-compose | — | not built: `[android]` | | | | Android |
+| 04-clients/javafx-desktop | — | not built: `[javafx]` | | | | JavaFX |
+| 04-clients/nowinandroid (after `setup.sh`) | — | not built: `[android]` | | | `run.sh`: unknown option | Android |
+| 05-recipes/build-logic/line-count | pass | pass, **silently without its `.jk/scripts` build logic** | fails: "line-count.txt is not on the classpath" | fails | guard pass | build logic (new row) |
+| 05-recipes/codegen/antlr, avro, graphql, jaxb, jooq | pass | pass | 1–3 cases each | runs | guard pass | — |
+| 05-recipes/codegen/openapi | pass | pass | 1 case | serves | guard: lock | lock (fixed) |
+| 05-recipes/codegen/protobuf | pass | Kotlin compile fails: `Unresolved reference 'event'` (the Kotlin protobuf DSL is not generated) | | | | protobuf `kotlin = true` |
+| 05-recipes/lint/all-tools, checkstyle | — | refused: "[lint]: no installed plugin reads this table; add the plugin under [plugins]" | | | | Lint |
+| 05-recipes/migrate/from-gradle, from-maven | pass | pass | 1 case each | runs | `jk gradle -q build`, `jk mvn -q verify`: unknown | mvn/gradle passthrough |
+| 05-recipes/packaging/assembly | pass | pass | 2 cases | runs | guard; `java -jar …-all.jar` pass | — |
+| 05-recipes/packaging/native-cli | pass | pass | 3 cases | runs | guard; `jk native` 24.1 s; the binary runs | — |
+| 05-recipes/packaging/profiles-vs-variants | pass | exit 0, "not built: build variants are not built by the Java pack yet" | — | no program | `run.sh`: no fat jar | build variants (new row) |
+| 05-recipes/packaging/variants | pass | exit 0, the same | — | no program | `run.sh`: `--variant` unknown | build variants |
+| 05-recipes/packaging/shrink | pass | pass | no tests | runs | guard pass | — |
+| 05-recipes/plugins/intellij-plugin | — | not built: `[intellij]` | | | the plugin zip missing | IntelliJ plugin battery |
+| 05-recipes/plugins/jk-plugin | — | hello-plugin: `jk-plugin-sdk 0.50.2` is not on Central (0.51.1 and later are): the scenario's pin | | consumer: no program | `jk trust plugin …`: no such subcommand | Plugin SPI, trust; a stale pin in jk-examples |
+| 05-recipes/supply-chain | pass | pass | 2 cases | runs | guard, audit, `publish -S -U` pass; **`jk deny` fails**: the `[nullness]` closure's `dataflow-errorprone` and `dataflow-nullaway` (GPL-2.0-with-classpath-exception) | Deny |
+| 05-recipes/test/migrations | pass | pass | 3 cases | runs | `test -s integration` (Testcontainers Postgres) pass; guard pass | — |
+| 05-recipes/test/testng | pass | pass | 6 cases | runs | guard pass | — |
+| 06-production/hotel-reservations | pass | pass (front end not built, spring-aot not run) | fails: the Playwright journeys (no front end) and ArchUnit's `no_field_injection` (test classes counted as main: `ImportOption.DoNotIncludeTests`) | fails: no Postgres on :5432 (`compose.yaml` not started) | `test -g` unknown; `test -s e2e` fails; guard: lock | Node, `dev`, lock; ArchUnit (to file) |
+| ports/netty (after `setup.sh`) | pass | **planning fails**: `codec:java:compile-test` input `transport:java:compile-test` "is not planned" (a `kind = "tests"` member dependency) | | | `run.sh` fails the same | to file (new row) |
+
+Counted: of 49 scenarios, **16 build, test and run with every check green** as rewritten; 6 more
+fail only `jk guard`, on the lock (fixed on this branch: section 4); 27 are blocked by a missing
+feature, 3 of them (java-cli, from-gradle, from-maven) only in a check. Where a program "runs (usage)" it ran and asked for its
+arguments, as it does under the Java jk.
+
+## 3. Go repositories with no `jk.toml`
+
+Three public repositories, shallow clones, a private module cache and `GOPROXY` on; plain `go`
+first (cold build cache), then jk (load 2–5, 33–36 for the last three sentry-go jk rows).
+
+| | spf13/cobra (one module) | mattn/go-sqlite3 (cgo) | getsentry/sentry-go (`go.work`, 18 modules) |
+|---|---|---|---|
+| `go build`, `go test` (all modules) | 2.5 s, 1.5 s | 25.8 s, 34.8 s | 7.5 s, 3.7 s |
+| `jk build` cold / again | 5.3 s / 0.5 s (tests run in it) | 56.3 s / 0.2 s | 32.7 s / 1.3 s, "Built 18 members" |
+| `jk test` | pass, 0.5 s (cached) | pass, 0.1 s (cached) | pass, 1.2 s, 18 members |
+| first `jk code usages` after the build | `Command.Execute`: 15 sites, 13 verified, syntactic tier | `SQLiteConn.Exec`: 213 sites, **0 verified**, syntactic | `Client.CaptureException`: 23 sites, 3 verified, syntactic |
+| asked again | exact: 14 sites, all verified, "Complete" | — | exact 10 s later: 17 sites, 6 verified, 11 matched by name only |
+| `jk agents` | wires Claude, Copilot | the same | Claude, Copilot, Cursor; **replaced the repository's `CLAUDE.md` symlink (to `AGENTS.md`) with a file** |
+
+All pass. What a user meets: the first graph answer after `jk build` is syntactic (the exact pass
+starts only at the first question, "ask again shortly"); `jk code find 'Command.Execute'` finds
+nothing where `find 'Execute*'` does (a dotted name is not a glob it matches); and `jk agents`
+turns a committed `CLAUDE.md → AGENTS.md` symlink into a regular file with jk's section, a change
+git shows as a type change.
+
+## 4. The blocking rows, ranked
+
+By scenarios blocked (a template blocks nothing: all 13 pass). The row is the `docs/parity.md` row.
+
+| rank | row | blocks | scenarios |
+|---|---|---|---|
+| 1 | Lock in jk's `jk-lock.toml` format (and `lock`) | 10 (guard only); **fixed here**, see below | java-library, kotlin-library, ktor-petshop, kitchen-sink, petshop, spring-boot-spa, two-frontends, vite-react, openapi, hotel-reservations |
+| 2 | Node (and `node / nvm`, `npx / npm`) | 8 | angular, next-standalone, sveltekit-node, spring-boot-spa, two-frontends, vite-react, vite-sidecar, hotel-reservations |
+| 3 | Android | 2 | hello-compose, nowinandroid |
+| 3 | Lint (PMD, SpotBugs) | 2 | lint/all-tools, lint/checkstyle |
+| 3 | Build variants (new row) | 2 | variants, profiles-vs-variants |
+| 3 | Grails, Hibernate, Jenkins test | 2 | grails-app, spring-boot-jpa-enhanced |
+| 3 | mvn / gradle passthrough | 2 (a check each; build, test and run pass) | migrate/from-gradle, from-maven |
+| 3 | test (`-g`, both tiers) | 2 (a check each) | quarkus-rest, hotel-reservations |
+| 9 | Quarkus | 1 | quarkus-rest |
+| 9 | JavaFX | 1 | javafx-desktop |
+| 9 | IntelliJ plugin battery | 1 | intellij-plugin |
+| 9 | Build logic in `.jk/scripts` (new row; silent) | 1 | build-logic/line-count |
+| 9 | protobuf (`kotlin = true`) | 1 | codegen/protobuf |
+| 9 | Plugin SPI / trust (`jk trust plugin`) | 1 | plugins/jk-plugin |
+| 9 | Deny (licences) | 1 | supply-chain |
+| 9 | train / AOT cache (`build --aot-cache`) | 1 (a check) | java-cli |
+| 9 | Test dependencies on a member's tests (new row) | 1 | ports/netty |
+| 9 | dev (services for `jk run`) | 1 | hotel-reservations |
+
+## 5. Tickets to file, most blocking first
+
+1. **Node in the Java pack's builds** (8 scenarios): `node = N` and a front-end member are warned
+   and skipped; the build exits 0 having built nothing of them. Node row, **L**.
+2. **`jk migrate`** (every migrating user): a verb (or `jk build`'s error) that names and runs the
+   pack's manifest rewrite, then relocks. **S**.
+3. **Android** battery (2), **L**. 4. **Lint** (PMD, SpotBugs, Checkstyle; 2), **M**; meanwhile
+   the refusal's advice ("add the plugin under [plugins]") is wrong for jkd.
+5. **Build variants** (`[variants]`, `--variant`; 2): a warning and exit 0 today, **M**.
+6. **Grails and Hibernate enhance** batteries (2), **S–M** each.
+7. **`jk test -g`** (both tiers; 2): a flag, **S**. 8. **`jk mvn` / `jk gradle`** passthrough (2), **S**.
+9. **`.jk/scripts` build logic is ignored without a word** (1): at least warn (the rule "nothing is
+   silently weaker"), then run it. **S** to warn.
+10. **`kind = "tests"` member dependency fails planning** on the netty port (1). **S–M**, unread.
+11. **`jk deny` judges the `[nullness]` tool closure** (supply-chain; the scenario passes under
+    the Java jk): compare with the Java jk's deny scope. **S**.
+12. **ArchUnit `DoNotIncludeTests` counts test classes as main** in hotel-reservations' `backend/rest`
+    under jkd. Not the location: a probe test in `java/app` loads its classes from
+    `target/test-classes/`, which ArchUnit's pattern matches; a workspace member's case is unread. **S**.
+13. Quarkus (1), **M**; JavaFX (1), **S–M**; IntelliJ plugin battery (1), **M**; protobuf's Kotlin
+    DSL (1), **S**; `jk trust plugin` and the plugin SDK pin (1; the pin is jk-examples' to move);
+    `--aot-cache` (1), **S**; `jk dev` starting `compose.yaml` services (1), **M**.
+14. Small, seen on every run: the JFR startup banner in test output (`-Xlog:jfr+startup=off`, **S**);
+    `jk agents` replacing a `CLAUDE.md` symlink (**S**); Micronaut `jk run` noise (**S**).
+15. jk-examples (not this repository): `05-recipes/plugins/jk-plugin` pins `jk-plugin-sdk 0.50.2`,
+    which Central does not have; the scenarios' scripts use the Java jk's flags.
