@@ -496,3 +496,54 @@ func TestPackageFetcherDigestsAndCredentials(t *testing.T) {
 		t.Errorf("the secret reached the log:\n%s", logs.String())
 	}
 }
+
+// A pack host's runtime named only by the job's environment (the client's, carried on the
+// context as planning carries it) is found though jkd's own environment names none; a job with
+// no such hint then takes the install an earlier job's hint found, and a different hint is
+// answered on its own.
+func TestHostToolchainFromJobHints(t *testing.T) {
+	root := t.TempDir()
+	a := filepath.Join(root, "client-a", "rt")
+	b := filepath.Join(root, "client-b", "rt")
+	writeFiles(t, a, map[string]string{"bin/acme": "#!/bin/sh\n", "VERSION": "3.2.0\n"})
+	writeFiles(t, b, map[string]string{"bin/acme": "#!/bin/sh\n", "VERSION": "3.3.0\n"})
+	d := staticDescriptor(t, filepath.Join(root, "none"))
+	d.Toolchains[0].Discover.Env = []string{"ACME_HOME"}
+	desc, _ := json.Marshal(d)
+	packs := filepath.Join(root, "packs")
+	writeFiles(t, filepath.Join(packs, "acme"), map[string]string{
+		"pack.json":     `{"pack":"acme","describe":"describe.json","host":{"argv":["${toolchain}/bin/acme"],"toolchain":"acmert","toolchainRequest":"3","memory":{"defaultBytes":1048576}}}`,
+		"describe.json": string(desc),
+	})
+	p, err := New(Config{Home: filepath.Join(root, "home"), Packs: []string{packs}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close(context.Background())
+	bg := context.Background()
+	steps := []struct {
+		name string
+		env  map[string]string
+		want string // "" an error
+	}{
+		{"no job, nothing found", nil, ""},
+		{"the client's ACME_HOME", map[string]string{"ACME_HOME": a, "PATH": "/bin"}, a},
+		{"a job without the hint takes what a hint found", map[string]string{"PATH": "/bin"}, a},
+		{"no job either", nil, a},
+		{"another client's ACME_HOME", map[string]string{"ACME_HOME": b}, b},
+		{"the first client again", map[string]string{"ACME_HOME": a}, a},
+	}
+	for _, s := range steps {
+		ctx := bg
+		if s.env != nil {
+			ctx = pack.WithJobEnv(bg, s.env)
+		}
+		home, err := resolver{p}.ResolveHost(ctx, "acmert", "3")
+		switch {
+		case s.want == "" && err == nil:
+			t.Errorf("%s: found %s", s.name, home)
+		case s.want != "" && (err != nil || home != s.want):
+			t.Errorf("%s: %s %v, want %s", s.name, home, err, s.want)
+		}
+	}
+}

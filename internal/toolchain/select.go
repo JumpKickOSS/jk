@@ -55,6 +55,9 @@ type Request struct {
 	AllowPrerelease bool
 	// NoDiscover considers only the store's own installs.
 	NoDiscover bool
+	// Hints are the asker's environment, which discovery also reads the kind's home variables
+	// from (DiscoverFor). Nil: jkd's own environment alone.
+	Hints Hints
 	// Index serves the kind's catalog when its descriptor says fromPack (the pack's
 	// toolchain/catalog). Nil: such a kind has only its inline and URL entries.
 	Index PackIndex
@@ -112,7 +115,7 @@ func (s *Service) Select(ctx context.Context, r Request) (Selection, error) {
 		}
 	}
 
-	installs, err := s.Available(ctx, r.Kind, !r.NoDiscover)
+	installs, err := s.AvailableFor(ctx, r.Kind, !r.NoDiscover, r.Hints)
 	if err != nil {
 		return Selection{}, err
 	}

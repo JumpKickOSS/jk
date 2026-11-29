@@ -115,6 +115,20 @@ type Executor struct {
 	// quarantinedFailed the quarantined ones whose failures this run did not fail on.
 	reruns            []TestRerun
 	quarantinedFailed []string
+	// envMap is the job's environment (opts.Env) as a map, made once: a worker pool's toolchain
+	// is resolved with it (WithJobEnv), so a home the client's environment names is found.
+	envOnce sync.Once
+	envMap  map[string]string
+}
+
+// withJobEnv carries the job's environment on ctx (WithJobEnv) unless ctx has one already; a run
+// without one (opts.Env nil) leaves ctx as it is.
+func (x *Executor) withJobEnv(ctx context.Context) context.Context {
+	if x.opts.Env == nil || JobEnvOf(ctx) != nil {
+		return ctx
+	}
+	x.envOnce.Do(func() { x.envMap = environMap(x.opts.Env) })
+	return WithJobEnv(ctx, x.envMap)
 }
 
 // Executor returns the executor of one run of plan.
@@ -809,7 +823,7 @@ func (x *Executor) runWorker(ctx context.Context, pa *PlannedAction, p *prepared
 	}
 	home := ""
 	if launch.Toolchain != "" && (h.inproc == nil || h.inproc.Workers[launch.Pool] == nil) {
-		if home, err = x.m.workerToolchain(ctx, launch, pa.Toolchain); err != nil {
+		if home, err = x.m.workerToolchain(x.withJobEnv(ctx), launch, pa.Toolchain); err != nil {
 			return nil, fmt.Errorf("%s: %w", pa.ID, err)
 		}
 	}
@@ -1355,7 +1369,7 @@ func (x *Executor) workerIdentity(ctx context.Context, pa *PlannedAction) (kind,
 		if launch.Pool != pa.Run.Worker.Pool || launch.Toolchain == "" || (h.inproc != nil && h.inproc.Workers[launch.Pool] != nil) {
 			continue
 		}
-		home, err := x.m.workerToolchain(ctx, launch, pa.Toolchain)
+		home, err := x.m.workerToolchain(x.withJobEnv(ctx), launch, pa.Toolchain)
 		if err != nil {
 			return "", "", fmt.Errorf("%s: %w", pa.ID, err)
 		}

@@ -85,7 +85,10 @@ func (b *binder) bind(ctx context.Context, h *pack.Host, r protocol.ToolchainReq
 	if pin != nil {
 		pinned = pin.Token() + fmt.Sprint(pin.Exact)
 	}
-	key := strings.Join([]string{h.Name(), r.Kind, r.Request, fmt.Sprint(b.offline), pinned}, "\x00")
+	// The job's environment (the client's) may name a home jkd's own does not: discovery reads
+	// the kind's home variables from it, and the binding is remembered per those values.
+	hints := jobHints(ctx)
+	key := strings.Join([]string{h.Name(), r.Kind, r.Request, fmt.Sprint(b.offline), pinned, p.tools.HintKey(r.Kind, hints)}, "\x00")
 	p.mu.Lock()
 	memo, ok := p.bindings[key]
 	p.mu.Unlock()
@@ -97,7 +100,7 @@ func (b *binder) bind(ctx context.Context, h *pack.Host, r protocol.ToolchainReq
 		return protocol.BoundToolchain{}, err
 	}
 	if _, known := p.tools.Descriptor(r.Kind); known && !slices.Contains(desc.Methods, "toolchain/select") {
-		bt, err := b.selectHere(ctx, h, desc, r, pin)
+		bt, err := b.selectHere(ctx, h, desc, r, pin, hints)
 		if err != nil {
 			return bt, err
 		}
@@ -107,7 +110,7 @@ func (b *binder) bind(ctx context.Context, h *pack.Host, r protocol.ToolchainReq
 		p.mu.Unlock()
 		return bt, nil
 	}
-	installed, err := b.installed(ctx, h, r.Kind)
+	installed, err := b.installed(ctx, h, r.Kind, hints)
 	if err != nil {
 		return protocol.BoundToolchain{}, err
 	}
@@ -157,9 +160,9 @@ func (b *binder) bind(ctx context.Context, h *pack.Host, r protocol.ToolchainReq
 // as data and serves no toolchain/select: an install that satisfies the request, else a catalog
 // entry (the pack's toolchain/catalog when the kind's catalog says fromPack) downloaded, verified
 // and installed into jk's store unless the job is offline.
-func (b *binder) selectHere(ctx context.Context, h *pack.Host, desc protocol.Descriptor, r protocol.ToolchainRequest, pin *toolchain.Pin) (protocol.BoundToolchain, error) {
+func (b *binder) selectHere(ctx context.Context, h *pack.Host, desc protocol.Descriptor, r protocol.ToolchainRequest, pin *toolchain.Pin, hints toolchain.Hints) (protocol.BoundToolchain, error) {
 	p := b.p
-	req := toolchain.Request{Kind: r.Kind, Requirement: r.Request, Offline: b.offline, Pin: pin}
+	req := toolchain.Request{Kind: r.Kind, Requirement: r.Request, Offline: b.offline, Pin: pin, Hints: hints}
 	if slices.Contains(desc.Methods, "toolchain/catalog") {
 		req.Index = func(ctx context.Context) (protocol.CatalogResult, error) {
 			var res protocol.CatalogResult
@@ -190,12 +193,13 @@ func (b *binder) selectHere(ctx context.Context, h *pack.Host, desc protocol.Des
 
 // installed lists the installs of kind jkd knows: the toolchain service's (discovery under the
 // pack's descriptor, and the store) when the kind is registered, else the pack's own discovery
-// rules read through toolchain/discover and toolchain/inspect.
-func (b *binder) installed(ctx context.Context, h *pack.Host, kind string) ([]protocol.Install, error) {
+// rules read through toolchain/discover and toolchain/inspect. A home variable is read from the
+// job's environment (hints) as well as jkd's.
+func (b *binder) installed(ctx context.Context, h *pack.Host, kind string, hints toolchain.Hints) ([]protocol.Install, error) {
 	p := b.p
 	var out []protocol.Install
 	if _, ok := p.tools.Descriptor(kind); ok {
-		xs, err := p.tools.Available(ctx, kind, true)
+		xs, err := p.tools.AvailableFor(ctx, kind, true, hints)
 		if err == nil {
 			for _, x := range xs {
 				out = append(out, x.Protocol())
@@ -226,6 +230,9 @@ func (b *binder) installed(ctx context.Context, h *pack.Host, kind string) ([]pr
 		}
 	}
 	for _, e := range disc.EnvVars {
+		if v := hints.Get(e); filepath.IsAbs(v) {
+			add(v)
+		}
 		add(os.Getenv(e))
 	}
 	for _, name := range disc.OnPath {
@@ -282,6 +289,12 @@ func (p *Pipeline) resolveToolchain(ctx context.Context, token string) (string, 
 		}
 	}
 	return "", fmt.Errorf("toolchain %s is not bound to an install", token)
+}
+
+// jobHints is the job's environment as toolchain discovery's hints: the client's that submitted
+// the job (pack.JobEnvOf, which planning carries), nil outside a job.
+func jobHints(ctx context.Context) toolchain.Hints {
+	return toolchain.Hints(pack.JobEnvOf(ctx))
 }
 
 func dirExists(p string) bool {

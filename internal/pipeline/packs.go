@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 
@@ -107,23 +108,33 @@ func (r resolver) Activation(_ context.Context, kind, home string) (protocol.Env
 	return protocol.EnvActivation{Path: e.PathPrepend, Set: e.Set, Unset: e.Unset}, nil
 }
 
-// ResolveHost picks the install a pack host runs on: the best install of kind on this machine or
-// in jk's store that satisfies request, chosen by the toolchain service from the kind's descriptor
-// (the pack's describe file). It never downloads: the catalog of a kind may be served by the very
-// host that needs it.
+// ResolveHost picks the install a pack host (or a shared worker pool) runs on: the best install of
+// kind on this machine or in jk's store that satisfies request, chosen by the toolchain service
+// from the kind's descriptor (the pack's describe file), its home variables read from the job's
+// environment too when a job asks (jobHints). It never downloads: the catalog of a kind may be
+// served by the very host that needs it. A job without hints that finds nothing (an MCP or HTTP
+// submit, in jkd's minimal environment) takes an install an earlier job's hints found for the
+// same request, which jkd has seen exist.
 func (r resolver) ResolveHost(ctx context.Context, kind, request string) (string, error) {
 	p := r.p
 	if _, ok := p.tools.Descriptor(kind); !ok {
 		return p.resolveToolchain(ctx, kind)
 	}
-	key := "host\x00" + kind + "\x00" + request
+	hints := jobHints(ctx)
+	base := "host\x00" + kind + "\x00" + request + "\x00"
+	key := base + p.tools.HintKey(kind, hints)
 	p.mu.Lock()
 	home, ok := p.homes[key]
 	p.mu.Unlock()
 	if ok && dirExists(home) {
 		return home, nil
 	}
-	sel, err := p.tools.Select(ctx, toolchain.Request{Kind: kind, Requirement: request, Offline: true})
+	sel, err := p.tools.Select(ctx, toolchain.Request{Kind: kind, Requirement: request, Offline: true, Hints: hints})
+	if (err != nil || sel.Installed == nil) && key == base {
+		if home, ok := p.hintedHost(base); ok {
+			return home, nil
+		}
+	}
 	if err != nil || sel.Installed == nil {
 		want := kind
 		if request != "" {
@@ -138,6 +149,26 @@ func (r resolver) ResolveHost(ctx context.Context, kind, request string) (string
 	p.homes[key] = sel.Installed.Home
 	p.mu.Unlock()
 	return sel.Installed.Home, nil
+}
+
+// hintedHost is the home some job's hints resolved for a host request (keys under base), the first
+// by key that still exists.
+func (p *Pipeline) hintedHost(base string) (string, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var keys []string
+	for k := range p.homes {
+		if len(k) > len(base) && strings.HasPrefix(k, base) {
+			keys = append(keys, k)
+		}
+	}
+	slices.Sort(keys)
+	for _, k := range keys {
+		if dirExists(p.homes[k]) {
+			return p.homes[k], true
+		}
+	}
+	return "", false
 }
 
 // packageFetcher lays resolved package files down for actions: from the CAS when it holds the

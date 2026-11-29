@@ -10,6 +10,13 @@
 // at an index URL the descriptor names. The lock's Pin is the protocol's ToolchainPin. A
 // toolchain is identified by the token toolchain:<kind>:<identity>.
 //
+// # Discovery and the asker's environment
+//
+// Discover looks where the descriptor says, in jkd's own environment. DiscoverFor (and a
+// Request's Hints) also reads the descriptor's home variables from the asker's environment, the
+// client's that submitted a job: jkd runs in a minimal environment, and a home only the client's
+// shell names would otherwise never be found. Only those variables are read from the hints.
+//
 // # Requests, soft by default
 //
 // A Requirement is what a member asks for: "25", "temurin-25", "1.27.3", ">=22 <25", "lts",

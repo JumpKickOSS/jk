@@ -247,3 +247,79 @@ func TestDescriptorValidation(t *testing.T) {
 		}
 	}
 }
+
+// A home the asker's environment names (the client that submitted a job) is found though jkd's
+// own environment, minimal, names none: only the descriptor's home variables are read from the
+// hints, and a hint comes before jkd's own value of the same home.
+func TestDiscoverHints(t *testing.T) {
+	root := t.TempDir()
+	odd := filepath.Join(root, "work", "tools", "my-jdk") // no pattern matches it, not on PATH
+	other := filepath.Join(root, "elsewhere", "jdk-21")
+	fakeJDK(t, odd, "25.0.2", "Eclipse Adoptium")
+	fakeJDK(t, other, "21.0.5", "Amazon.com Inc.")
+	minimal := filepath.Join(root, "bin") // jkd's PATH: no JDK on it
+	pathOnly := filepath.Join(root, "pathjdk")
+	fakeJDK(t, pathOnly, "26.0.1", "BellSoft")
+	cases := []struct {
+		name   string
+		daemon map[string]string
+		hints  Hints
+		want   []string
+	}{
+		{"no hints, a minimal environment", map[string]string{"PATH": minimal}, nil, nil},
+		{"the client's JAVA_HOME", map[string]string{"PATH": minimal}, Hints{"JAVA_HOME": odd}, []string{"temurin-25.0.2@hint:JAVA_HOME"}},
+		{"a relative hint is no home", nil, Hints{"JAVA_HOME": "work/tools/my-jdk"}, nil},
+		{"the client's PATH is not read", nil, Hints{"PATH": filepath.Join(pathOnly, "bin")}, nil},
+		{"hint and jkd's own name one home: listed once, as the hint", map[string]string{"JAVA_HOME": odd}, Hints{"JAVA_HOME": odd}, []string{"temurin-25.0.2@hint:JAVA_HOME"}},
+		{"hint and jkd's own differ: both", map[string]string{"JAVA_HOME": other}, Hints{"JAVA_HOME": odd}, []string{"corretto-21.0.5@env:JAVA_HOME", "temurin-25.0.2@hint:JAVA_HOME"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			s, _ := newSvc(t, linuxAMD, tc.daemon)
+			if err := s.Register(loadFixture(t, "jdk-like.json", "http://unused", root)); err != nil {
+				t.Fatal(err)
+			}
+			found, err := s.DiscoverFor(context.Background(), "jdk", tc.hints)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := identities(found); !slices.Equal(got, tc.want) {
+				t.Fatalf("found %v\nwant  %v", got, tc.want)
+			}
+			// Select binds the hinted install; without the hints nothing installed satisfies 25.
+			sel, err := s.Select(context.Background(), Request{Kind: "jdk", Requirement: "25", Offline: true, Hints: tc.hints})
+			hinted := slices.Contains(tc.want, "temurin-25.0.2@hint:JAVA_HOME")
+			switch {
+			case hinted && (err != nil || sel.Installed == nil || sel.Installed.Home != odd):
+				t.Fatalf("select with hints: %+v %v", sel, err)
+			case !hinted && err == nil:
+				t.Fatalf("select found a 25 with no hint naming one: %+v", sel.Installed)
+			}
+		})
+	}
+}
+
+// HintKey is what of the hints discovery reads: the kind's home variables only.
+func TestHintKey(t *testing.T) {
+	s, _ := newSvc(t, linuxAMD, nil)
+	if err := s.Register(loadFixture(t, "jdk-like.json", "http://unused", t.TempDir())); err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		hints Hints
+		want  string
+	}{
+		{nil, ""},
+		{Hints{"PATH": "/bin", "HOME": "/home/u"}, ""},
+		{Hints{"JAVA_HOME": "/opt/a", "PATH": "/bin"}, "JAVA_HOME=/opt/a\x00"},
+		{Hints{"JAVA_HOME": "/opt/b"}, "JAVA_HOME=/opt/b\x00"},
+	}
+	for _, tc := range cases {
+		if got := s.HintKey("jdk", tc.hints); got != tc.want {
+			t.Errorf("HintKey(%v) = %q, want %q", tc.hints, got, tc.want)
+		}
+	}
+	if got := s.HintKey("unknown", Hints{"JAVA_HOME": "/opt/a"}); got != "" {
+		t.Errorf("HintKey of an unknown kind = %q", got)
+	}
+}

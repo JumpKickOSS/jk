@@ -52,17 +52,67 @@ func (s *Service) discoveryCachePath(kind string) string {
 	return filepath.Join(s.store.stateDir(), "discover-"+kind+".json")
 }
 
+// Hints are variables of the asker's environment: the client's that submitted a job, which jkd,
+// running in a minimal environment of its own, does not otherwise see. Discovery reads from them
+// only the variables a kind's descriptor names as naming a home (discover.env); nothing else of
+// the asker's environment (its PATH, its HOME) steers what is found.
+type Hints map[string]string
+
+// Get is the hint's value of name: matched case-insensitively on Windows, where names are.
+func (h Hints) Get(name string) string {
+	if v, ok := h[name]; ok || runtime.GOOS != "windows" {
+		return v
+	}
+	for k, v := range h {
+		if strings.EqualFold(k, name) {
+			return v
+		}
+	}
+	return ""
+}
+
+// HintKey is what of h discovery of kind reads (the descriptor's discover.env names and their
+// values, in the descriptor's order), for a caller that remembers a choice made with hints: two
+// askers whose hints differ there may be answered differently. "" when h names none of them.
+func (s *Service) HintKey(kind string, h Hints) string {
+	if len(h) == 0 {
+		return ""
+	}
+	d, err := s.descriptor(kind)
+	if err != nil {
+		return ""
+	}
+	var b strings.Builder
+	for _, v := range d.Discover.Env {
+		if p := h.Get(v); p != "" {
+			b.WriteString(v + "=" + p + "\x00")
+		}
+	}
+	return b.String()
+}
+
 // Discover finds installs of kind already on this machine outside the store: the homes the
 // descriptor's variables name, its directory patterns match and its executables on PATH imply.
 // Each candidate is inspected (markers, version file, else the probe command); results are cached
 // on disk until the home changes.
 func (s *Service) Discover(ctx context.Context, kind string) ([]Installed, error) {
+	return s.DiscoverFor(ctx, kind, nil)
+}
+
+// DiscoverFor is Discover that also reads the descriptor's variables from hints, the asker's
+// environment: a home a hint names comes first (source "hint:<variable>"), then jkd's own.
+func (s *Service) DiscoverFor(ctx context.Context, kind string, hints Hints) ([]Installed, error) {
 	d, err := s.descriptor(kind)
 	if err != nil {
 		return nil, err
 	}
 	type cand struct{ path, source string }
 	var cands []cand
+	for _, v := range d.Discover.Env {
+		if p := hints.Get(v); p != "" && filepath.IsAbs(p) {
+			cands = append(cands, cand{p, "hint:" + v})
+		}
+	}
 	for _, v := range d.Discover.Env {
 		if p := s.getenv(v); p != "" {
 			cands = append(cands, cand{p, "env:" + v})
@@ -142,11 +192,16 @@ func (s *Service) Discover(ctx context.Context, kind string) ([]Installed, error
 
 // Available is every install of kind: the store's, then the discovered ones.
 func (s *Service) Available(ctx context.Context, kind string, discover bool) ([]Installed, error) {
+	return s.AvailableFor(ctx, kind, discover, nil)
+}
+
+// AvailableFor is Available with discovery reading hints too (DiscoverFor).
+func (s *Service) AvailableFor(ctx context.Context, kind string, discover bool, hints Hints) ([]Installed, error) {
 	out := s.Managed(kind)
 	if !discover {
 		return out, nil
 	}
-	found, err := s.Discover(ctx, kind)
+	found, err := s.DiscoverFor(ctx, kind, hints)
 	return append(out, found...), err
 }
 

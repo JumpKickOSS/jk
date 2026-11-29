@@ -49,9 +49,15 @@
 // service's discovery under the pack's descriptor and jk's store. A pack that describes the kind
 // as data and serves no toolchain/select is bound by the toolchain service itself, from the
 // kind's catalog (the pack's toolchain/catalog when it says fromPack). A download is fetched,
-// verified and installed into the store unless the job is offline. Bindings are remembered for
-// the daemon's life while their home exists. A pack host's own runtime is the best installed match
-// of its pack.json request, never downloaded.
+// verified and installed into the store unless the job is offline. Discovery reads the kind's
+// home variables (its descriptor's discover.env) from the job's environment as well as jkd's, so
+// a home the client names is found though jkd runs in its minimal environment (toolchain.Hints);
+// nothing else of the job's environment steers discovery. Bindings are remembered for the
+// daemon's life while their home exists, per the values of those variables. A pack host's or a
+// shared worker pool's runtime is the best installed match of its request, never downloaded,
+// chosen with the asking job's hints; a job without them (MCP, HTTP) that finds none takes one an
+// earlier job's hints found. A toolchain enters action keys by the identity its install was
+// inspected as, wherever its home was found.
 //
 // # Packages
 //
