@@ -99,8 +99,13 @@ func spawnAndWait(ctx context.Context, o DialOptions, p DaemonPaths, kind string
 	return waitReady(ctx, p, kind, exited, logStart, o.ReadyTimeout)
 }
 
+// startingCap is how long a spawned jkd that is still running may take to accept, past the
+// ready timeout.
+var startingCap = 2 * time.Minute
+
 // waitReady polls until the endpoint accepts or timeout passes, failing early when exited (the
-// spawned child; nil when a service manager started it) reports a non-zero exit.
+// spawned child; nil when a service manager started it) reports a non-zero exit. A spawned child
+// still running at the timeout is waited for up to startingCap.
 func waitReady(ctx context.Context, p DaemonPaths, kind string, exited <-chan error, logStart int64, timeout time.Duration) error {
 	if logStart < 0 {
 		logStart = 0
@@ -131,8 +136,12 @@ func waitReady(ctx context.Context, p DaemonPaths, kind string, exited <-chan er
 			default:
 			}
 		}
-		if time.Now().After(deadline) {
-			return fmt.Errorf("transport: jkd did not become ready within %s%s", timeout, logTail(p.Log, logStart))
+		if now := time.Now(); now.After(deadline) {
+			// A child of ours that is still running is still starting (a loaded machine can take
+			// longer than the deadline): it is waited for up to startingCap in all.
+			if exited == nil || childDone || now.After(deadline.Add(-timeout).Add(max(startingCap, timeout))) {
+				return fmt.Errorf("transport: jkd did not become ready within %s%s", time.Since(deadline.Add(-timeout)).Round(time.Second), logTail(p.Log, logStart))
+			}
 		}
 		t := time.NewTimer(wait)
 		select {
