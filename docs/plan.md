@@ -1602,8 +1602,16 @@ the merge itself changed, each with a test:
   (`TestZeroConfigGoModuleNoHarnessWords`). `go.mod` itself counts as a file no extractor reads.
 - *Security* (`release`'s SECURITY.md): `jk self update` refuses a stale or replayed `LATEST`;
   `JK_GPG_PASSPHRASE` reaches only the publish action (the job's environment), not jkd, hosts or
-  workers, and the remote-cache token stays with jkd; `JKD_PPROF` needs the HTTP token. Still open
-  and listed there: MCP path confinement, `POST /api/jobs` taking any verb, `Bash(jk *)`.
+  workers, and the remote-cache token stays with jkd; `JKD_PPROF` needs the HTTP token. The three
+  gaps it listed are closed (`safety`, 2026-11-29): MCP's `dir` and file arguments stay in the
+  session's workspace or `[agent] roots` (`internal/mcp/confine.go`, `osfile.Within`; a `jk` an
+  agent CLI started holds `-C`/`-D` the same way); outward jobs (publish upload, install,
+  uninstall, image) from MCP or `POST /api/jobs` wait on a decision, also from a host that cannot
+  ask; `POST /api/jobs` takes `httpapi.DefaultJobVerbs` or `[agent] http-verbs` and drops `env`;
+  `jk agents` writes per-verb rules and `permissions.ask` for the outward verbs instead of
+  `Bash(jk *)` (`TestAgentChannelBoundaries`, `TestConfine*`, `TestOutwardJobs*`,
+  `TestClaudePermissionsAreNarrow`). Not confined: the dashboard's own `?dir=` routes; not run in a
+  real agent host: Claude Code's matching of the per-verb rules.
 - *Windows* (`ports`' three failures, fixed by reading, run on Windows on branch `ports2`): install.ps1's openssl probe,
   the GOCACHEPROG helper checked before the exact pass, the cgo spike out of the repository graph
   test without a C compiler; and the pack host's `user.home` (`USERPROFILE`), which the plugin forks

@@ -219,7 +219,9 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   self-host build on Windows is 2.9× Linux's cold and 3–5× its no-ops; no peak RSS off Linux.
   Linux arm64 builds and passes under emulation only.
 - **Release engineering: partly.** Done and run here: LICENSE, NOTICE, SECURITY.md (three gaps
-  closed at the integration: downgrade protection, the signing passphrase, pprof), generated
+  closed at the integration: downgrade protection, the signing passphrase, pprof; three more on
+  `safety`: MCP path confinement, decisions for outward jobs with an allow-list on `POST /api/jobs`,
+  per-verb agent rules instead of `Bash(jk *)`), generated
   third-party notices, reproducible `jk-dist` archives, signing with ed25519, install scripts
   (install.ps1 under PowerShell 7 on Linux and 5.1 on Windows 11), the user-level service (systemd,
   launchd and Task Scheduler run; Task Scheduler does not restart a crashed jkd), the perf gate
