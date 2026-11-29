@@ -194,4 +194,21 @@ class PathUtilCopyTreeTest {
         assertThat(Files.getLastModifiedTime(to.resolve("jk.toml"))).isEqualTo(t1);
         assertThat(Files.getLastModifiedTime(to.resolve("jk-lock.toml"))).isEqualTo(t2);
     }
+
+    /** One file, as copyTree copies each: carried mtime, then a skip, then a rewrite once it differs. */
+    @Test
+    void copy_file_skips_an_identical_target_and_replaces_a_changed_one(@TempDir Path tmp) throws IOException {
+        Path from = Files.writeString(tmp.resolve("a.properties"), "k=v");
+        FileTime old = FileTime.fromMillis(System.currentTimeMillis() - 600_000);
+        Files.setLastModifiedTime(from, old);
+        Path to = tmp.resolve("b.properties");
+
+        assertThat(PathUtil.copyFile(from, to)).isTrue();
+        assertThat(Files.getLastModifiedTime(to)).isEqualTo(old);
+        assertThat(PathUtil.copyFile(from, to)).isFalse();
+
+        Files.writeString(from, "k=changed");
+        assertThat(PathUtil.copyFile(from, to)).isTrue();
+        assertThat(to).hasContent("k=changed");
+    }
 }
