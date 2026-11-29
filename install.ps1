@@ -96,6 +96,15 @@ function Install-Jk {
             $m = Select-String -CaseSensitive -Path (Join-Path $tmp 'LATEST') -Pattern '^version ([0-9][0-9A-Za-z.+-]*)$'
             if (-not $m) { throw 'jk install: LATEST names no version' }
             $version = $m.Matches[0].Groups[1].Value
+            # A signed LATEST can still be an old one (a stale cache, a mirror, a replay): one
+            # issued before the newest this home accepted is refused, as jk self update refuses it.
+            $im = Select-String -CaseSensitive -Path (Join-Path $tmp 'LATEST') -Pattern '^issued ([0-9]+)$'
+            if (-not $im) { throw 'jk install: LATEST has no issued line' }
+            $issued = [long]$im.Matches[0].Groups[1].Value
+            $seen = [long]0
+            $seenFile = Join-Path (Join-Path $home_ 'versions') 'latest-issued'
+            if (Test-Path $seenFile) { $seen = [long]((Get-Content -Raw $seenFile) -replace '[^0-9]', '') }
+            if ($issued -lt $seen) { throw "jk install: LATEST was issued at $issued, before the one this home already saw ($seen): a stale or replayed release index; refusing it (JK_VERSION=<version> installs a version by name)" }
         }
         $version = $version.TrimStart('v')
         $name = "jk-$version-$os-$arch$ext"
@@ -151,6 +160,7 @@ function Install-Jk {
             if ($cur -and $cur -ne $version) { Set-Content -NoNewline -Path (Join-Path $versions 'previous') -Value "$cur`n" }
         }
         Set-Content -NoNewline -Path $currentFile -Value "$version`n"
+        if ($issued -and $issued -gt $seen) { Set-Content -NoNewline -Path (Join-Path $versions 'latest-issued') -Value "$issued`n" }
         Write-Host "jk install: installed jk $version"
         $sep = [IO.Path]::PathSeparator
         if (-not (($env:PATH -split [regex]::Escape($sep)) -contains $bin)) {

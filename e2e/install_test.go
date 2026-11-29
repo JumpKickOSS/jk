@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -156,6 +157,7 @@ func TestReleasePipeline(t *testing.T) {
 		t.Errorf("a jk with no key built in: %s", r)
 	}
 
+	var psHome *env // the home install.ps1 installed into through LATEST
 	ps, psEnv := func() (string, []string) {
 		if p, err := exec.LookPath("pwsh"); err == nil && p != "" {
 			return pwsh(t)
@@ -170,6 +172,7 @@ func TestReleasePipeline(t *testing.T) {
 			t.Fatalf("install.ps1: %s", r)
 		}
 		installed(e, "jk", true)
+		psHome = e
 		// The Windows .zip: everything but running jk.exe, which this host cannot.
 		w := newEnv(t)
 		if r := w.run(t.TempDir(), append(psEnv, append(good, "JK_VERSION=2.0.0", "JK_INSTALL_PLATFORM=windows/amd64")...),
@@ -202,6 +205,27 @@ func TestReleasePipeline(t *testing.T) {
 		}
 	} else {
 		t.Log("no pwsh: install.ps1 not run")
+	}
+
+	// A replayed LATEST, validly signed but issued before the one a home accepted, is refused by
+	// both installers and by jk self update; a version asked for by name still installs.
+	if err := dist.Sign(site, "2.0.0", priv, true, time.Now().Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if r := sh.run(t.TempDir(), good, "sh", filepath.Join(root, "install.sh")); r.code == 0 || !strings.Contains(r.stderr, "stale or replayed") {
+		t.Errorf("install.sh of a replayed LATEST: %s", r)
+	}
+	if r := sh.run(t.TempDir(), good, filepath.Join(sh.home, "bin", "jk"), "self", "update"); r.code == 0 || !strings.Contains(r.stderr+r.stdout, "stale or replayed") {
+		t.Errorf("jk self update to a replayed LATEST: %s", r)
+	}
+	if r := sh.run(t.TempDir(), append(good, "JK_VERSION=2.0.0"), "sh", filepath.Join(root, "install.sh")); r.code != 0 {
+		t.Errorf("install.sh of a version by name, LATEST replayed: %s", r)
+	}
+	if psHome != nil {
+		if r := psHome.run(t.TempDir(), append(psEnv, good...), ps, "-NoProfile", "-NonInteractive", "-File", filepath.Join(root, "install.ps1")); r.code == 0 ||
+			!strings.Contains(r.stderr+r.stdout, "stale or replayed") {
+			t.Errorf("install.ps1 of a replayed LATEST: %s", r)
+		}
 	}
 
 	// A tampered archive is refused by both installers, and by verify.
@@ -256,15 +280,23 @@ func TestReleaseShipsJavaPack(t *testing.T) {
 	root, _ := repoRoot()
 	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
 	site := t.TempDir()
+	// A release ships the pack built for it (dist.CheckPackVersion): the version is the pack's.
+	var described struct {
+		Version string `json:"version"`
+	}
+	if b, err := os.ReadFile(filepath.Join(root, "packs", "java", "describe.json")); err != nil || json.Unmarshal(b, &described) != nil {
+		t.Fatalf("packs/java/describe.json: %v", err)
+	}
+	v := described.Version
 	host := [2]string{runtime.GOOS, runtime.GOARCH}
 	t0 := time.Now()
-	arts, err := dist.Build(context.Background(), dist.Options{Root: root, Version: "2.1.0", Out: site,
+	arts, err := dist.Build(context.Background(), dist.Options{Root: root, Version: v, Out: site,
 		Platforms: [][2]string{host}, Packs: []string{filepath.Join(root, "packs", "java")}, AllowDirty: true, Epoch: time.Unix(1795000000, 0)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Logf("built %s (%d MiB) in %v", arts[0].Name, arts[0].Size>>20, time.Since(t0).Round(time.Millisecond))
-	if err := dist.Sign(site, "2.1.0", priv, true, time.Now()); err != nil {
+	if err := dist.Sign(site, v, priv, true, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	srv := httptest.NewServer(http.FileServer(http.Dir(site)))
@@ -300,7 +332,7 @@ func TestReleaseShipsJavaPack(t *testing.T) {
 	if err := os.MkdirAll(libexec, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := exec.Command("tar", "-xzf", filepath.Join(site, "2.1.0", arts[0].Name), "-C", libexec).CombinedOutput(); err != nil {
+	if out, err := exec.Command("tar", "-xzf", filepath.Join(site, v, arts[0].Name), "-C", libexec).CombinedOutput(); err != nil {
 		t.Fatalf("tar: %v\n%s", err, out)
 	}
 	_ = os.MkdirAll(prefix, 0o755)

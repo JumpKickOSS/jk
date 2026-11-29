@@ -116,6 +116,13 @@ main() {
     verify "$tmp/LATEST" "$tmp/LATEST.sig"
     version="$(sed -n 's/^version \([0-9][0-9A-Za-z.+-]*\)$/\1/p' "$tmp/LATEST")"
     [ -n "$version" ] || die "LATEST names no version"
+    # A signed LATEST can still be an old one (a stale cache, a mirror, a replay): one issued
+    # before the newest this home accepted is refused, as jk self update refuses it.
+    issued="$(sed -n 's/^issued \([0-9][0-9]*\)$/\1/p' "$tmp/LATEST")"
+    [ -n "$issued" ] || die "LATEST has no issued line"
+    seen=0
+    [ -f "$home/versions/latest-issued" ] && seen="$(tr -cd 0-9 <"$home/versions/latest-issued")"
+    [ "$issued" -ge "${seen:-0}" ] || die "LATEST was issued at $issued, before the one this home already saw ($seen): a stale or replayed release index; refusing it (JK_VERSION=<version> installs a version by name)"
   fi
   version="${version#v}"
   name="jk-$version-$os-$arch.tar.gz"
@@ -158,6 +165,9 @@ main() {
     printf '%s\n' "$cur" >"$home/versions/previous"
   fi
   printf '%s\n' "$version" >"$home/versions/current"
+  if [ -n "${issued:-}" ] && [ "$issued" -gt "${seen:-0}" ]; then
+    printf '%s\n' "$issued" >"$home/versions/latest-issued"
+  fi
 
   say "installed $("$home/bin/jk" --version 2>/dev/null || echo "jk $version")"
   case ":${PATH:-}:" in
