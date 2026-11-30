@@ -404,8 +404,9 @@ func (m *Manager) workerFor(ctx context.Context, h *Host, launch protocol.Worker
 		reserved := size
 		if serve == nil {
 			// The ceiling is what it was sized at; the reservation what it last held, when that
-			// is remembered (learn.go). The ledger charges its resident set when that is more.
-			reserved = reservation(size, size, launch.Memory.MinBytes, samples, size)
+			// is remembered (learn.go), else its declared size for one slot. The ledger charges
+			// its resident set when that is more.
+			reserved = reservation(firstReservation(launch.Memory, size, raisedNow), size, launch.Memory.MinBytes, samples, size)
 			g, err := m.cfg.Leases.Acquire(ctx, proc.Demand{
 				Bytes: reserved, Ceiling: size, Owner: label, Resident: pool.Resident(w), OnWait: onWait,
 			})

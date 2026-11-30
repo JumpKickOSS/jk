@@ -937,7 +937,8 @@ func (x *Executor) runOnWorker(ctx context.Context, pa *PlannedAction, p *prepar
 	if pa.Cost != nil && pa.Cost.ChildBytes > 0 && x.m.cfg.Leases != nil {
 		// The processes the execution starts: leased apart from the worker, charged out of its
 		// tree. The ceiling is what the action declared, or what an earlier run's retries raised
-		// it to; the reservation what they last held (learn.go).
+		// it to; the reservation what they last held (learn.go), else what the action expects
+		// them to hold (cost.childReserveBytes), else the ceiling.
 		childKey = childMemoryKey(pa.Pack, pa.Run.Worker.Pool, pa.ID)
 		childScale = pa.Cost.Scale
 		samples := x.m.recall(childKey)
@@ -945,7 +946,7 @@ func (x *Executor) runOnWorker(ctx context.Context, pa *PlannedAction, p *prepar
 		if c := x.m.cfg.Leases.CapacityBytes(); c > 0 && childCeiling > c {
 			childCeiling = max(pa.Cost.ChildBytes, c)
 		}
-		reserved := reservation(childCeiling, childCeiling, 0, samples, childScale)
+		reserved := reservation(childReserve(pa.Cost, childCeiling), childCeiling, 0, samples, childScale)
 		cg, err := x.m.cfg.Leases.Acquire(ctx, proc.Demand{
 			Bytes: reserved, Ceiling: childCeiling, Owner: pa.ID + " (the processes it starts)", Parent: w.tree, OnWait: holdFor(step),
 		})
@@ -992,8 +993,9 @@ func (x *Executor) runOnWorker(ctx context.Context, pa *PlannedAction, p *prepar
 	}
 	if childKey != "" && res.Status != "cancelled" {
 		// What the processes held, and the ceiling that sufficed when the execution's own ladder
-		// asked for more (worker/lease): the next run starts there.
-		ceiling := childCeiling + grown()
+		// asked for more (worker/lease), or climbed within what it already held and says what it
+		// would need leased to start there (childCeilingBytes): the next run starts there.
+		ceiling := max(childCeiling+grown(), res.ChildCeilingBytes)
 		if res.ChildPeakBytes > 0 || ceiling > childCeiling || childRaised {
 			x.m.remember(childKey, journal.MemorySample{Peak: res.ChildPeakBytes, Ceiling: ceiling, Scale: childScale,
 				Raised: ceiling > pa.Cost.ChildBytes})
@@ -1585,4 +1587,14 @@ func environMap(environ []string) map[string]string {
 		}
 	}
 	return out
+}
+
+// childReserve is what to set aside for the processes an execution starts while nothing of them
+// is remembered: what the action expects them to hold (cost.childReserveBytes), at most ceiling;
+// else ceiling.
+func childReserve(c *protocol.Cost, ceiling int64) int64 {
+	if c != nil && c.ChildReserveBytes > 0 && c.ChildReserveBytes < ceiling {
+		return c.ChildReserveBytes
+	}
+	return ceiling
 }

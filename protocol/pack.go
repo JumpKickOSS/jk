@@ -1114,6 +1114,10 @@ type Cost struct {
 	// its pool's memory alone, so one worker can run several such executions at once; the
 	// worker's resident tree is charged less what its executions' children lease.
 	ChildBytes int64 `json:"childBytes,omitempty"`
+	// ChildReserveBytes is what jkd sets aside for those processes while it remembers nothing of
+	// them: ChildBytes is the ceiling they may grow to, this what they are expected to hold (at
+	// most ChildBytes; absent: ChildBytes). Once a run's peak is remembered, the peak decides.
+	ChildReserveBytes int64 `json:"childReserveBytes,omitempty"`
 	// Scale is a number the action's memory grows with, in the pack's own unit (source bytes for a
 	// compile, test classes for a suite): jkd predicts a run's peak from a remembered one by it.
 	Scale int64 `json:"scale,omitempty"`

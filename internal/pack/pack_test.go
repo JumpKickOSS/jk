@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -793,6 +794,50 @@ func TestChildBytesAreLeasedForTheExecutionNotTheWorker(t *testing.T) {
 	}
 	if idle, _ := w.m.Workers(); idle != 1 {
 		t.Fatalf("idle workers %d, want the warm one", idle)
+	}
+}
+
+// An execution's children are reserved what the action expects them to hold
+// (cost.childReserveBytes) while nothing of them is remembered, under the ceiling childBytes; when
+// the worker says its children's own ladder ended needing more than was leased (childCeilingBytes,
+// a climb within what it already held), jkd remembers that ceiling raised and leases it to the next
+// run (ExecuteParams.childBytes), which starts there.
+func TestChildReserveAndALadderEndRemembered(t *testing.T) {
+	hold := filepath.Join(t.TempDir(), "go")
+	got := filepath.Join(t.TempDir(), "childbytes")
+	book := &fakeBook{}
+	w := newWS(t, []string{"toy"}, withEnv("JK_TOY_HOLD="+hold, "JK_TOY_CHILDBYTES="+got), withConfig(func(c *Config) { c.Memory = book }))
+	lib := w.member("lib", "toy", `{"op":"hold","childMiB":1024,"childReserveMiB":256,"childCeilingMiB":1536}`, map[string]string{"src/a.txt": "x\n"})
+	p := w.plan(lib)
+	done := make(chan bool)
+	go func() { done <- w.run(context.Background(), p).Success }()
+	charged := func() int64 { return w.m.cfg.Leases.Snapshot().Charged }
+	deadline := time.Now().Add(10 * time.Second)
+	for charged() < 256<<20 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if c := charged(); c < 256<<20 || c >= 1<<30 {
+		t.Fatalf("while it runs the ledger charges %s, want the children's expected 256 MiB and a small worker, not their 1 GiB ceiling", proc.FormatBytes(c))
+	}
+	if err := os.WriteFile(hold, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !<-done {
+		t.Fatal("run failed")
+	}
+	if b, _ := os.ReadFile(got); string(b) != strconv.FormatInt(1<<30, 10) {
+		t.Fatalf("the first run was leased childBytes %s, want the declared 1 GiB", b)
+	}
+	s := book.Recall(childMemoryKey("toy", "toyc", "lib:toy:compile"))
+	if len(s) == 0 || s[0].Ceiling != 1536<<20 || !s[0].Raised {
+		t.Fatalf("remembered %+v, want the 1.5 GiB its ladder ended needing, raised", s)
+	}
+	w.write("lib", "src/a.txt", "y\n")
+	if r := w.run(context.Background(), w.plan(lib)); !r.Success {
+		t.Fatalf("second run: %v", statuses(r))
+	}
+	if b, _ := os.ReadFile(got); string(b) != strconv.FormatInt(1536<<20, 10) {
+		t.Fatalf("the second run was leased childBytes %s, want the remembered 1.5 GiB", b)
 	}
 }
 

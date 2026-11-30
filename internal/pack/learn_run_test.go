@@ -5,8 +5,10 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"jumpkick.build/jk/internal/journal"
+	"jumpkick.build/jk/internal/proc"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -151,7 +153,7 @@ func TestReplacingManagerInheritsRaisedCeilings(t *testing.T) {
 }
 
 // The pack host that serves pools (jk-java) learns as a worker does: with nothing remembered it
-// reserves its declared size; with a peak remembered it reserves that and the margin under the
+// reserves its declared size for one slot (its ceiling adds the others' room); with a peak remembered it reserves that and the margin under the
 // same ceiling; a ceiling a retry raised after it died of memory is where the next host starts,
 // held to its maxBytes, and the host's own outOfMemory is the one its served pools die by.
 func TestHostLeaseLearns(t *testing.T) {
@@ -160,7 +162,7 @@ func TestHostLeaseLearns(t *testing.T) {
 	oom := &protocol.OutOfMemory{ExitCodes: []int{3}}
 	spec := protocol.MemorySpec{DefaultBytes: 1 << 30, MinBytes: 512 << 20, PerSlotBytes: 192 << 20, OutOfMemory: oom}
 	mem, reserved := m.hostLease("java/jk-java", 4<<30, spec)
-	if mem.ceiling != 4<<30 || reserved != 4<<30 || mem.raised || mem.outOfMemory() != oom {
+	if mem.ceiling != 4<<30 || reserved != 1<<30 || mem.raised || mem.outOfMemory() != oom {
 		t.Fatalf("nothing remembered: ceiling %d reserved %d raised %v", mem.ceiling, reserved, mem.raised)
 	}
 	if !m.rememberPeak(mem, 1<<30) || m.rememberPeak(mem, 1<<29) {
@@ -179,5 +181,74 @@ func TestHostLeaseLearns(t *testing.T) {
 	mem, _ = m.hostLease("java/jk-java", 4<<30, spec)
 	if mem.ceiling != 6<<30 || mem.limit != 6<<30 {
 		t.Errorf("held to maxBytes: ceiling %d limit %d", mem.ceiling, mem.limit)
+	}
+}
+
+// A ceiling is not a reservation: with nothing remembered a process reserves its declared size for
+// one slot, its other slots being room to grow into; a ceiling a retry raised is reserved whole.
+func TestFirstReservation(t *testing.T) {
+	spec := protocol.MemorySpec{DefaultBytes: 1 << 30, MinBytes: 512 << 20, PerSlotBytes: 192 << 20}
+	for _, c := range []struct {
+		name    string
+		spec    protocol.MemorySpec
+		ceiling int64
+		raised  bool
+		want    int64
+	}{
+		{"slots beyond the first are room", spec, 5 << 30, false, 1 << 30},
+		{"never past the ceiling", spec, 768 << 20, false, 768 << 20},
+		{"at least minBytes", protocol.MemorySpec{DefaultBytes: 256 << 20, MinBytes: 512 << 20}, 2 << 30, false, 512 << 20},
+		{"a raised ceiling whole", spec, 8 << 30, true, 8 << 30},
+		{"nothing declared: the ceiling", protocol.MemorySpec{}, 3 << 30, false, 3 << 30},
+	} {
+		if got := firstReservation(c.spec, c.ceiling, c.raised); got != c.want {
+			t.Errorf("%s: %d MiB, want %d", c.name, got>>20, c.want>>20)
+		}
+	}
+}
+
+// JK-6H5AZ: on an 8 GiB machine (a 6 GiB budget, 8 cores), a workspace's build holds its jk-java
+// host and 3 GiB of test JVMs; a planning-only command in another workspace starts a second host,
+// which is admitted at once. Reserving the second host's ceiling, as before, it waited.
+func TestAPlanningHostIsAdmittedBesideABuildOnASmallMachine(t *testing.T) {
+	const budget = 6 << 30
+	host := func() proc.HostMemory { return proc.HostMemory{Total: 8 << 30, Available: budget} }
+	leases := proc.NewLeases(proc.LeaseConfig{
+		Capacity: func() int64 { return budget }, Slots: func() int { return 8 }, WaitAtMost: 200 * time.Millisecond,
+	})
+	spec := protocol.MemorySpec{DefaultBytes: 1 << 30, MinBytes: 512 << 20, PerSlotBytes: 192 << 20}
+	declared := hostMemory(spec, 8, budget, host())
+	if declared <= 1<<30 {
+		t.Fatalf("the host is declared at %d MiB, want its slots' room above 1 GiB", declared>>20)
+	}
+	building := New(Config{Memory: &fakeBook{}, MemoryBudget: budget, Leases: leases, HostMemory: host})
+	mem, reserved := building.hostLease("java/jk-java", declared, spec)
+	a, err := leases.Acquire(context.Background(), proc.Demand{Bytes: reserved, Ceiling: mem.ceiling, Owner: "jk-java (build)"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Release()
+	tests, err := leases.Acquire(context.Background(), proc.Demand{Bytes: 3 << 30, Ceiling: 4 << 30, Owner: "test JVMs"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tests.Release()
+
+	planning := New(Config{Memory: &fakeBook{}, MemoryBudget: budget, Leases: leases, HostMemory: host})
+	mem, reserved = planning.hostLease("java/jk-java", declared, spec)
+	if reserved != 1<<30 {
+		t.Errorf("the planning host reserves %d MiB, want its declared 1 GiB", reserved>>20)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	b, err := leases.Acquire(ctx, proc.Demand{Bytes: reserved, Ceiling: mem.ceiling, Owner: "jk-java (plan)"})
+	if err != nil {
+		t.Fatalf("the planning host was not admitted beside the build: %v", err)
+	}
+	b.Release()
+	// The ceiling as the reservation does not fit beside the build.
+	if g, err := leases.Acquire(ctx, proc.Demand{Bytes: mem.ceiling, Ceiling: mem.ceiling, Owner: "jk-java (ceiling)"}); err == nil {
+		g.Release()
+		t.Errorf("a %d MiB reservation was admitted beside %d MiB held: the test shows nothing", mem.ceiling>>20, (1<<30+3<<30)>>20)
 	}
 }

@@ -700,6 +700,10 @@
           "$ref": "common.schema.json#/$defs/Bytes",
           "description": "With a worker run: what the processes the execution starts hold together, leased for the execution apart from the worker, which is sized from its pool alone."
         },
+        "childReserveBytes": {
+          "$ref": "common.schema.json#/$defs/Bytes",
+          "description": "What jkd sets aside for those processes while it remembers nothing of them: childBytes is the ceiling they may grow to, this what they are expected to hold (at most childBytes; absent: childBytes)."
+        },
         "scale": {
           "type": "integer",
           "minimum": 0,

@@ -140,6 +140,10 @@ type memberCfg struct {
 	// ChildMiB declares the compile's cost.childBytes (the processes an execution starts). Op
 	// "hold" compiles once the file JK_TOY_HOLD names exists.
 	ChildMiB int64 `json:"childMiB"`
+	// ChildReserveMiB declares cost.childReserveBytes: what the children are expected to hold.
+	ChildReserveMiB int64 `json:"childReserveMiB"`
+	// ChildCeilingMiB is what the compile answers as childCeilingBytes (its children's ladder).
+	ChildCeilingMiB int64 `json:"childCeilingMiB"`
 	// Pool runs the compile on this pool instead of toyc.
 	Pool string `json:"pool"`
 }
@@ -401,7 +405,7 @@ func plan(pack, exe, member string, c memberCfg, up []protocol.UpstreamOutput) [
 		},
 		Toolchain: "toolchain:toy:v1", ToolchainSoft: c.Soft, Tools: c.Tools,
 		Key:    protocol.KeyMaterial{Version: "toy-1", Material: []protocol.KeyItem{{Name: "level", Value: &level}}},
-		Run:    protocol.Run{Worker: &protocol.WorkerRun{Pool: orDefault(c.Pool, "toyc"), Spec: json.RawMessage(fmt.Sprintf(`{"op":%q}`, orDefault(c.Op, "compile")))}},
+		Run:    protocol.Run{Worker: &protocol.WorkerRun{Pool: orDefault(c.Pool, "toyc"), Spec: json.RawMessage(fmt.Sprintf(`{"op":%q,"childCeilingMiB":%d}`, orDefault(c.Op, "compile"), c.ChildCeilingMiB))}},
 		Cost:   &protocol.Cost{Weight: 10},
 		JobEnv: c.JobEnv,
 	}
@@ -420,6 +424,7 @@ func plan(pack, exe, member string, c memberCfg, up []protocol.UpstreamOutput) [
 	compile.State = c.StateHint
 	if c.ChildMiB > 0 {
 		compile.Cost.ChildBytes = c.ChildMiB << 20
+		compile.Cost.ChildReserveBytes = c.ChildReserveMiB << 20
 	}
 	acts := []protocol.Action{compile}
 	if c.Tests != "" {
@@ -539,9 +544,15 @@ func ServeWorker(ctx context.Context, rwc io.ReadWriteCloser, o Options) error {
 			var spec struct {
 				Op    string `json:"op"`
 				Lines string `json:"lines"`
+				// ChildCeilingMiB is answered as childCeilingBytes: what its children's own ladder
+				// ended needing; the file JK_TOY_CHILDBYTES names gets the childBytes it was leased.
+				ChildCeilingMiB int64 `json:"childCeilingMiB"`
 			}
 			_ = json.Unmarshal(p.Spec, &spec)
-			res := protocol.ExecuteResult{Status: "succeeded"}
+			res := protocol.ExecuteResult{Status: "succeeded", ChildCeilingBytes: spec.ChildCeilingMiB << 20}
+			if f := os.Getenv("JK_TOY_CHILDBYTES"); f != "" {
+				_ = os.WriteFile(f, []byte(strconv.FormatInt(p.ChildBytes, 10)), 0o644)
+			}
 			if n, ok := strings.CutPrefix(spec.Op, "lease:"); ok { // op "lease:<bytes>"
 				spec.Op, spec.Lines = "lease", n
 			}

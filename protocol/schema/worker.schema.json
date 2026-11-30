@@ -396,6 +396,10 @@
         "childPeakBytes": {
           "$ref": "common.schema.json#/$defs/Bytes",
           "description": "The most the processes the execution started held together, resident: what jkd reserves for them next time. Absent: not measured."
+        },
+        "childCeilingBytes": {
+          "$ref": "common.schema.json#/$defs/Bytes",
+          "description": "What the processes the execution started needed leased, when the worker's own retry with more memory ended past what jkd leased them (childBytes and worker/lease grants): jkd leases that much for the next run's. Absent: no more than was leased."
         }
       },
       "required": [

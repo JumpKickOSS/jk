@@ -63,6 +63,18 @@ func reservation(declared, ceiling, floor int64, samples []journal.MemorySample,
 	return max(want, floor, 1)
 }
 
+// firstReservation is what a process declared by spec and sized at ceiling is reserved while
+// nothing of it is remembered: the size it declares for one slot (defaultBytes, at least
+// minBytes), at most ceiling. The slots it is offered beyond the first are room to grow into: a
+// ceiling, not a reservation; the ledger charges what it holds when that is more. A ceiling a
+// retry raised (raised) is reserved whole: the run before died needing more than it had.
+func firstReservation(spec protocol.MemorySpec, ceiling int64, raised bool) int64 {
+	if raised || spec.DefaultBytes <= 0 {
+		return ceiling
+	}
+	return min(ceiling, max(spec.DefaultBytes, spec.MinBytes))
+}
+
 // raisedCeiling is the ceiling a retry raised that the newest sample remembers, 0 for none.
 func raisedCeiling(samples []journal.MemorySample) int64 {
 	if len(samples) > 0 && samples[0].Raised {

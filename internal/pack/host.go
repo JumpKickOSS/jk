@@ -83,7 +83,9 @@ func (h *Host) memoryKey() string {
 // reservation it starts with: the ceiling is declared (hostMemory), or what a retry raised it to
 // after the host died of memory serving a pool, within the ledger's budget and the host's
 // maxBytes; the reservation is the largest remembered peak of the host, scaled by its ceiling as a
-// worker's is by its size, plus the margin, within minBytes and the ceiling.
+// worker's is by its size, plus the margin, within minBytes and the ceiling, and with nothing
+// remembered the host's declared size for one slot (firstReservation): a planning-only command
+// is admitted beside a running build on a small machine, and the ledger charges what it holds.
 func (m *Manager) hostLease(key string, declared int64, spec protocol.MemorySpec) (*workerMemory, int64) {
 	samples := m.recall(key)
 	mem, raisedNow := m.ceilingFor(key, declared, samples)
@@ -94,7 +96,7 @@ func (m *Manager) hostLease(key string, declared int64, spec protocol.MemorySpec
 	if limit > 0 && mem > limit {
 		mem = max(declared, limit)
 	}
-	reserved := reservation(mem, mem, spec.MinBytes, samples, mem)
+	reserved := reservation(firstReservation(spec, mem, raisedNow), mem, spec.MinBytes, samples, mem)
 	return &workerMemory{key: key, base: mem, ceiling: mem, raised: raisedNow, oom: spec.OutOfMemory, limit: limit}, reserved
 }
 

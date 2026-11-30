@@ -167,6 +167,11 @@ type ExecuteResult struct {
 	// ChildPeakBytes is the most the processes the execution started held together, resident:
 	// what jkd reserves for them next time. 0 is not measured.
 	ChildPeakBytes int64 `json:"childPeakBytes,omitempty"`
+	// ChildCeilingBytes is what the processes the execution started needed leased, when the
+	// worker's own retry with more memory ended past what jkd leased them (ExecuteParams.childBytes
+	// and what worker/lease granted): jkd leases that much for the next run's, which starts there.
+	// 0 is no more than was leased.
+	ChildCeilingBytes int64 `json:"childCeilingBytes,omitempty"`
 }
 
 // ProducedOutput is what an execution produced for one declared output.
