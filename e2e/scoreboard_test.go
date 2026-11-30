@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"jumpkick.build/jk/internal/transport"
 	"jumpkick.build/jk/packs/java/javatest"
 )
 
@@ -389,6 +390,10 @@ func scoreJK(t *testing.T, src, logs string, p realProject, limit time.Duration,
 	}
 	res.Graph = askUsages(e, dir, logs, p.usages)
 	st, _ = step("guard", "-O", "jsonl", "guard")
+	// jkd's log beside the steps', for what a row's figures came from.
+	if b, err := os.ReadFile(transport.Paths(e.home).Log); err == nil {
+		_ = os.WriteFile(filepath.Join(logs, "jk-jkd.log"), b, 0o644)
+	}
 	if _, err := os.Stat(filepath.Join(dir, "jk-guards.toml")); err != nil {
 		st.Note = joinNote(st.Note, "the project declares no guards")
 	}

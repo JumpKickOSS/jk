@@ -44,10 +44,53 @@ type binder struct {
 	// (toolchain.Request.Pin), and an exact one binds.
 	pins []workspace.ToolchainPin
 	// staged are the role requests with a Stage that nothing installed satisfied, per member: left
-	// unbound until the plan shows the member runs actions of that stage (fetchStaged).
-	staged map[string][]protocol.ToolchainRequest
+	// unbound until the plan shows the member runs actions of that stage (fetchStaged); each is
+	// fetched in the background meanwhile (prefetch).
+	staged map[string][]stagedRequest
 	// fetch holds member+"\x00"+stage of the staged requests the plan needs: bound with a download.
 	fetch map[string]bool
+}
+
+// stagedRequest is a staged role request and the host whose pack asked for it.
+type stagedRequest struct {
+	h *pack.Host
+	r protocol.ToolchainRequest
+}
+
+// prefetch downloads a staged role request nothing installed satisfies in the background, as
+// soon as a plan meets it: the job does not wait for it unless its plan runs the request's stage
+// (fetchStaged, which then waits for this download through bind's single flight), and a later job
+// that runs the stage (the tests after a build that skipped them) finds it installed or in
+// flight. It runs past the job, until the pipeline closes; once per request and install count.
+func (b *binder) prefetch(ctx context.Context, h *pack.Host, r protocol.ToolchainRequest) {
+	if b.offline {
+		return
+	}
+	p := b.p
+	bg := &binder{p: p}
+	key := bg.memoKey(ctx, h, r, nil, false)
+	p.mu.Lock()
+	at, tried := p.prefetched[key]
+	if tried && at == p.installs {
+		p.mu.Unlock()
+		return
+	}
+	p.prefetched[key] = p.installs
+	p.mu.Unlock()
+	// The job's values (its environment's hints) without its cancellation; the pipeline's.
+	c, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	stop := context.AfterFunc(p.bg, cancel)
+	go func() {
+		defer cancel()
+		defer stop()
+		if _, err := bg.bind(c, h, r, nil, false); err != nil {
+			if c.Err() == nil {
+				p.log.Info("toolchain not fetched in the background", "kind", r.Kind, "request", r.Request, "role", r.Role, "err", err)
+			}
+			return
+		}
+		p.log.Info("toolchain fetched in the background", "kind", r.Kind, "request", r.Request, "role", r.Role)
+	}()
 }
 
 // fetchStaged marks the staged role requests whose member's plan holds actions of their stage,
@@ -64,8 +107,8 @@ func (b *binder) fetchStaged(plan *pack.Plan) bool {
 	}
 	more := false
 	for member, reqs := range b.staged {
-		for _, r := range reqs {
-			k := member + "\x00" + r.Stage
+		for _, sr := range reqs {
+			k := member + "\x00" + sr.r.Stage
 			if stages[k] && !b.fetch[k] {
 				if b.fetch == nil {
 					b.fetch = map[string]bool{}
@@ -120,9 +163,10 @@ func (b *binder) Bind(ctx context.Context, h *pack.Host, member string, reqs []p
 				}
 				if deferred {
 					if b.staged == nil {
-						b.staged = map[string][]protocol.ToolchainRequest{}
+						b.staged = map[string][]stagedRequest{}
 					}
-					b.staged[member] = append(b.staged[member], r)
+					b.staged[member] = append(b.staged[member], stagedRequest{h: h, r: r})
+					b.prefetch(ctx, h, r)
 					continue
 				}
 				if b.on != nil {
@@ -193,11 +237,33 @@ func (b *binder) bind(ctx context.Context, h *pack.Host, r protocol.ToolchainReq
 	p := b.p
 	hints := jobHints(ctx)
 	key := b.memoKey(ctx, h, r, pin, offline)
-	p.mu.Lock()
-	memo, ok := p.bindings[key]
-	p.mu.Unlock()
-	if ok && dirExists(memo.Home) {
-		return memo, nil
+	for {
+		p.mu.Lock()
+		memo, ok := p.bindings[key]
+		wait, busy := p.binding[key]
+		if !busy && !(ok && dirExists(memo.Home)) {
+			done := make(chan struct{})
+			p.binding[key] = done
+			defer func() {
+				p.mu.Lock()
+				delete(p.binding, key)
+				p.mu.Unlock()
+				close(done)
+			}()
+		}
+		p.mu.Unlock()
+		if ok && dirExists(memo.Home) {
+			return memo, nil
+		}
+		if !busy {
+			break
+		}
+		// Another job binds the same request (a download): its answer is this one's.
+		select {
+		case <-wait:
+		case <-ctx.Done():
+			return protocol.BoundToolchain{}, ctx.Err()
+		}
 	}
 	desc, err := h.Describe(ctx)
 	if err != nil {

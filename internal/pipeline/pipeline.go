@@ -104,6 +104,14 @@ type Pipeline struct {
 	// at the installs count they were tried at (installs): a no-op does not ask the host again.
 	unbound  map[string]int
 	installs int
+	// binding is the binder's downloads in flight, by memo key: a second job asking for the same
+	// one waits for it (a job's tests arriving while a build fetches their toolchain in the
+	// background). bg ends with the pipeline: what a background fetch runs under.
+	binding map[string]chan struct{}
+	// prefetched is the staged requests a background fetch was started for, at the installs count.
+	prefetched map[string]int
+	bg         context.Context
+	bgCancel   context.CancelFunc
 
 	pkgChecked sync.Map    // laid-down package file -> time.Time its use was last marked
 	maint      maintenance // the cache's retention passes (maintain.go)
@@ -172,7 +180,9 @@ func New(cfg Config) (*Pipeline, error) {
 		log = slog.New(slog.DiscardHandler)
 	}
 	p := &Pipeline{cfg: cfg, log: log, workspaces: map[string]*wsEntry{}, dirRoots: map[string]string{},
-		bindings: map[string]protocol.BoundToolchain{}, homes: map[string]string{}, unbound: map[string]int{}}
+		bindings: map[string]protocol.BoundToolchain{}, homes: map[string]string{}, unbound: map[string]int{},
+		binding: map[string]chan struct{}{}, prefetched: map[string]int{}}
+	p.bg, p.bgCancel = context.WithCancel(context.Background())
 	if cfg.Containment == nil {
 		cfg.Containment = proc.NoContainment()
 		p.cfg.Containment = cfg.Containment
@@ -342,6 +352,7 @@ func (p *Pipeline) Journal() *journal.Journal { return p.journal }
 // Close shuts every pack host and worker down (the drain's last step).
 func (p *Pipeline) Close(ctx context.Context) error {
 	p.stopSampler()
+	p.bgCancel()
 	// Uploads still queued for the remote tier get what is left of the close's time.
 	_ = p.cache.FlushUploads(ctx)
 	p.mu.Lock()
