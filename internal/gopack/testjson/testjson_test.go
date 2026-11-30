@@ -285,3 +285,45 @@ not json at all
 		t.Errorf("container %+v", pc)
 	}
 }
+
+// TestSlashInASubtestName is sentry-go's stream: t.Run("pingcap/errors") under
+// TestExtractStacktrace, in a package another test fails. The subtest is a case of the test that
+// ran it, named whole; no "pingcap" test is made up, and none is a failed case.
+func TestSlashInASubtestName(t *testing.T) {
+	in := `{"Action":"start","Package":"p"}
+{"Action":"run","Package":"p","Test":"TestExtractStacktrace"}
+{"Action":"run","Package":"p","Test":"TestExtractStacktrace/pingcap/errors"}
+{"Action":"run","Package":"p","Test":"TestExtractStacktrace/go-errors/errors"}
+{"Action":"pass","Package":"p","Test":"TestExtractStacktrace/pingcap/errors","Elapsed":0}
+{"Action":"pass","Package":"p","Test":"TestExtractStacktrace/go-errors/errors","Elapsed":0}
+{"Action":"pass","Package":"p","Test":"TestExtractStacktrace","Elapsed":0.01}
+{"Action":"run","Package":"p","Test":"TestKeepAlive"}
+{"Action":"output","Package":"p","Test":"TestKeepAlive","Output":"    transport_test.go:9: unexpected TCP connection reuse\n","OutputType":"error"}
+{"Action":"fail","Package":"p","Test":"TestKeepAlive","Elapsed":0.2}
+{"Action":"fail","Package":"p","Elapsed":1.0}
+`
+	r, err := Parse(strings.NewReader(in))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"pingcap/errors", "go-errors/errors"} {
+		if c := findCase(r, []string{"p", "TestExtractStacktrace"}, name); c == nil || c.Outcome != protocol.TestPassed {
+			t.Errorf("case %s: %+v", name, c)
+		}
+	}
+	var failed []string
+	for _, c := range r.Cases {
+		if c.Outcome == protocol.TestFailed {
+			failed = append(failed, strings.Join(append(c.Test.Container, c.Test.Case), "/"))
+		}
+	}
+	if strings.Join(failed, ",") != "p/TestKeepAlive" {
+		t.Errorf("failed cases %v, want only p/TestKeepAlive", failed)
+	}
+	if c := findContainer(r, "p", "pingcap"); c != nil {
+		t.Errorf("a made-up container %+v", c)
+	}
+	if pc := findContainer(r, "p"); pc.Tests != 3 || pc.Failed != 1 {
+		t.Errorf("package container %+v", pc)
+	}
+}

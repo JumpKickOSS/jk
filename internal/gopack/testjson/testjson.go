@@ -6,7 +6,9 @@
 //
 // A test's container path is its package import path followed by its parent tests, and its case
 // is its own name: TestSub/nested/deep is {"container": ["example.com/p", "TestSub", "nested"],
-// "case": "deep"}. Joining container[1:] and the case with "/" gives back the go test -run name.
+// "case": "deep"}; a subtest whose own name holds a slash (t.Run("a/b")) keeps it whole, as the
+// test that ran: {"container": ["example.com/p", "TestSub"], "case": "a/b"}. Joining container[1:]
+// and the case with "/" gives back the go test -run name.
 // A test with subtests is reported as a container (with counts) and not as a case, unless it
 // failed on its own (all of its subtests passed): then it is also a failed case, so the failure is
 // never lost. Every package is a container ([path]) with its counts and elapsed time.
@@ -157,7 +159,14 @@ func Parse(r io.Reader) (*Result, error) {
 			t = &testState{name: ev.Test, order: n}
 			p.tests[ev.Test] = t
 			if i := strings.LastIndexByte(ev.Test, '/'); i >= 0 {
-				parent := p.tests[ev.Test[:i]]
+				// The nearest test the name extends: a subtest's own name may hold a slash
+				// (t.Run("pingcap/errors") under TestExtractStacktrace is
+				// TestExtractStacktrace/pingcap/errors), so its parent is the longest prefix
+				// that ran, not the name cut at its last slash.
+				var parent *testState
+				for j := i; j >= 0 && parent == nil; j = strings.LastIndexByte(ev.Test[:j], '/') {
+					parent = p.tests[ev.Test[:j]]
+				}
 				if parent == nil {
 					// A parent seen only through its child (never happens with go test, but a
 					// stream may be cut): make it.
@@ -247,8 +256,11 @@ type buildState struct {
 var benchLine = regexp.MustCompile(`^(Benchmark\S*?)(?:-\d+)?\s+\d+\s+[\d.]+ \S+/op`)
 
 func emit(res *Result, p *pkgState, t *testState, container []string, pc *protocol.TestContainerResult) {
+	// Its own name: what follows its parent's (which may hold a slash), else its last element.
 	leaf := t.name
-	if i := strings.LastIndexByte(leaf, '/'); i >= 0 {
+	if t.parent != nil {
+		leaf = strings.TrimPrefix(t.name, t.parent.name+"/")
+	} else if i := strings.LastIndexByte(leaf, '/'); i >= 0 {
 		leaf = leaf[i+1:]
 	}
 	outcome := outcomeOf(p, t)
