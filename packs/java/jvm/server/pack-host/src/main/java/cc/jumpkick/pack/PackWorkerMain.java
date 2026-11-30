@@ -727,8 +727,12 @@ public final class PackWorkerMain {
                 JarPackager.JarRequest.of(PackagedClasses.packagedClasses(in, x.inputs("contributes")), out);
         String main = J.str(spec, "mainClass");
         if (main != null && !main.isBlank()) req = req.withMainClass(main);
-        // Versioned classes (Versions): a JDK reads META-INF/versions/ only with this attribute.
-        if (Versions.multiRelease(in)) req = req.withAttributes(Map.of(Versions.MULTI_RELEASE, "true"));
+        // [java.manifest]'s attributes; versioned classes (Versions): a JDK reads META-INF/versions/
+        // only with Multi-Release.
+        Map<String, String> attrs = new LinkedHashMap<>();
+        J.map(spec, "attributes").forEach((k, v) -> attrs.put(k, String.valueOf(v)));
+        if (Versions.multiRelease(in)) attrs.put(Versions.MULTI_RELEASE, "true");
+        if (!attrs.isEmpty()) req = req.withAttributes(attrs);
         new JarPackager().packageJar(req);
         // jk's sidecar POM beside the jar (PackageSteps.writeSidecarPom), rendered by the planner.
         Path pom = x.optionalOutput("pom");

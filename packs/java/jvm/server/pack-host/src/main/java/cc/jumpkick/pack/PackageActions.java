@@ -59,6 +59,9 @@ final class PackageActions {
             return;
         }
         String main = Planner.mainClass(m);
+        // [java.manifest]: the thin jar carries the attributes as jk's packaging wrote them
+        // (LocalProjectBuilder: the project's manifest on every jar).
+        Map<String, Object> attrs = new LinkedHashMap<>(new TreeMap<>(a.b.manifest()));
         out.add(J.obj(
                 "id",
                 a.prefix + "java:jar",
@@ -77,9 +80,9 @@ final class PackageActions {
                 "toolchain",
                 a.toolchain,
                 "key",
-                Planner.key(a.code, "main", main, "pom", pomDigest),
+                Planner.key(a.code, "main", main, "pom", pomDigest, "attributes", MiniJson.write(attrs)),
                 "run",
-                worker(J.obj("op", "jar", "mainClass", main.isEmpty() ? null : main, "pom", pom))));
+                worker(J.obj("op", "jar", "mainClass", main.isEmpty() ? null : main, "pom", pom, "attributes", attrs))));
     }
 
     /**
