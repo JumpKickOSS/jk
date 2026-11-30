@@ -171,9 +171,8 @@ final class Planner {
                             + " for a test run yet"));
         }
         Map<Path, SiblingOutput> outputs = graph.outputs();
-        MemberActions.Seams seams =
-                new MemberActions.Seams(
-                        members, resolutions, graph, codeDigest(), outputs, picked, diags, J.maps(p, "upstream"));
+        MemberActions.Seams seams = new MemberActions.Seams(
+                members, resolutions, graph, codeDigest(), outputs, picked, diags, J.maps(p, "upstream"));
         // jk run starts a member nothing else in the plan depends on: a dependency's own main
         // (the engine under the CLI) is not the program asked for.
         Set<String> dependedOn = new TreeSet<>();
@@ -293,7 +292,12 @@ final class Planner {
             if (f.table().equals("node")) {
                 // A front end is the node pack's member, carried under static/ (assetSiblings).
                 String why = Unsupported.frontEnd(m);
-                if (why != null) diags.add(manifestDiagnostic(m, why.startsWith("not built") ? "error" : "warning", "java:unsupported", m.name() + ": " + why));
+                if (why != null)
+                    diags.add(manifestDiagnostic(
+                            m,
+                            why.startsWith("not built") ? "error" : "warning",
+                            "java:unsupported",
+                            m.name() + ": " + why));
                 continue;
             }
             if (f.table().equals("native") && "native".equals(verb)) continue; // jk native builds it

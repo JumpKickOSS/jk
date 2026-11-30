@@ -67,7 +67,11 @@ final class ManifestTranslation {
         for (String line : flat.split("\n", -1)) {
             String t = line.strip();
             if (t.startsWith("[")) inWorkspace = t.equals("[workspace]");
-            if (inWorkspace && (t.startsWith("members ") || t.startsWith("members=") || t.startsWith("exclude ") || t.startsWith("exclude="))) continue;
+            if (inWorkspace
+                    && (t.startsWith("members ")
+                            || t.startsWith("members=")
+                            || t.startsWith("exclude ")
+                            || t.startsWith("exclude="))) continue;
             b.append(line).append('\n');
         }
         return b.substring(0, Math.max(0, b.length() - 1));

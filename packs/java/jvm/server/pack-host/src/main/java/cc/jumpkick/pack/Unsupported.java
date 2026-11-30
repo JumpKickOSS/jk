@@ -6,6 +6,7 @@ import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.plugin.manifest.PluginTableRegistry;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -149,7 +150,7 @@ final class Unsupported {
     static @Nullable String frontEnd(Members.Member m) {
         if (!m.assetSiblings().isEmpty()) return null;
         for (String rel : List.of(".", "src/main/node")) {
-            if (java.nio.file.Files.isRegularFile(m.dir().resolve(rel).resolve("package.json"))) {
+            if (Files.isRegularFile(m.dir().resolve(rel).resolve("package.json"))) {
                 String where = rel.equals(".") ? "the module's package.json" : rel + "/package.json";
                 return "not built: the front end (" + where + ") is the node pack's: give it a member of its own"
                         + " (pack = \"node\" and [node] version in its jk.toml; packs/java/bin/jk-manifest-rewrite does it)"

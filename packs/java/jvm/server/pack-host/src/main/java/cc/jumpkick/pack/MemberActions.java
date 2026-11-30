@@ -252,21 +252,30 @@ final class MemberActions {
             for (Map<String, Object> u : seams.upstream()) {
                 if (!sib.equals(J.str(u, "member"))) continue;
                 if (ASSETS_ROOT.equals(J.str(u, "output"))) {
-                    ins.add(J.obj("role", ROLE_ASSETS, "name", ASSETS_ROOT, "action", J.str(u, "action"), "output", ASSETS_ROOT));
+                    ins.add(J.obj(
+                            "role",
+                            ROLE_ASSETS,
+                            "name",
+                            ASSETS_ROOT,
+                            "action",
+                            J.str(u, "action"),
+                            "output",
+                            ASSETS_ROOT));
                     found = true;
                 } else if ("server".equals(J.str(u, "output"))) {
                     server = true;
                 }
             }
             if (found) continue;
-            seams.diags().add(J.obj(
-                    "severity", "error",
-                    "code", "java:front-end",
-                    "message",
-                            m.name() + " depends on the front end " + sib + ", which "
-                                    + (server
-                                            ? "builds a server of its own, not static files a JVM member can serve"
-                                            : "builds no static files (no build script, or not planned)")));
+            seams.diags()
+                    .add(J.obj(
+                            "severity", "error",
+                            "code", "java:front-end",
+                            "message",
+                                    m.name() + " depends on the front end " + sib + ", which "
+                                            + (server
+                                                    ? "builds a server of its own, not static files a JVM member can serve"
+                                                    : "builds no static files (no build script, or not planned)")));
         }
     }
 

@@ -432,8 +432,14 @@ final class Members {
      * be a jar without its front end.
      */
     private static void frontEndDir(
-            String id, Map<String, Object> p, Path dir, Map<String, Object> pack, Set<String> assets, List<Object> diags) {
-        if (!(pack.get("node") instanceof Map<?, ?> node) || !(node.get("dir") instanceof String rel) || rel.isBlank()) return;
+            String id,
+            Map<String, Object> p,
+            Path dir,
+            Map<String, Object> pack,
+            Set<String> assets,
+            List<Object> diags) {
+        if (!(pack.get("node") instanceof Map<?, ?> node) || !(node.get("dir") instanceof String rel) || rel.isBlank())
+            return;
         Path want = dir.resolve(rel).toAbsolutePath().normalize();
         for (Map<String, Object> w : J.maps(p, "workspace")) {
             String wdir = J.str(w, "dir");
@@ -450,8 +456,10 @@ final class Members {
                 "severity", "error",
                 "code", "java:unsupported",
                 "message",
-                        "[java.node] dir = \"" + rel + "\": the front end there is built by the node pack as a member of"
-                                + " its own, and " + rel + " is none: list it in the workspace root's [workspace] members"
+                        "[java.node] dir = \"" + rel
+                                + "\": the front end there is built by the node pack as a member of"
+                                + " its own, and " + rel
+                                + " is none: list it in the workspace root's [workspace] members"
                                 + " (with \".\" for this module) and give it a jk.toml with [node] version"
                                 + " (packs/java/bin/jk-manifest-rewrite does both)",
                 "manifestKey", "java.node.dir"));
