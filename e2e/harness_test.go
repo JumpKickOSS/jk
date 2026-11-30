@@ -184,7 +184,9 @@ func newEnv(t *testing.T) *env {
 		// The Java graph facts off (every report empty), to measure what they cost.
 		"JK_GRAPH_FACTS": true,
 		// The Java pack's diagnostics: host method times, JVM flags for the compiler (JFR, GC logs).
-		"JK_PACK_TIMINGS": true, "JK_PACK_JAVAC_JVM_ARGS": true, "JK_PLAN_CACHE_DEBUG": true}
+		"JK_PACK_TIMINGS": true, "JK_PACK_JAVAC_JVM_ARGS": true, "JK_PLAN_CACHE_DEBUG": true,
+		// jkd's memory measurement settings (docs/design/leases.md).
+		"JK_MEMORY_LEARN": true, "JK_MEMORY_BUDGET": true, "JK_LEASE_TRACE": true}
 	for _, kv := range os.Environ() {
 		k, _, _ := strings.Cut(kv, "=")
 		if keep[k] || (runtime.GOOS == "windows" && keep[strings.ToUpper(k)]) { // Windows' names ignore case

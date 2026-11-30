@@ -651,8 +651,7 @@ func TestRuntimeHostsJkd(t *testing.T) {
 		return s
 	})
 	for _, kv := range os.Environ() { // the pack's own switches (JK_PACK_TIMINGS=1) reach its JVMs
-		// and jkd's memory settings (JK_MEMORY_LEARN, JK_MEMORY_BUDGET, JK_LEASE_TRACE) reach it
-		if strings.HasPrefix(kv, "JK_PACK_") || strings.HasPrefix(kv, "JK_MEMORY_") || strings.HasPrefix(kv, "JK_LEASE_") {
+		if strings.HasPrefix(kv, "JK_PACK_") {
 			e.vars = append(e.vars, kv)
 		}
 	}

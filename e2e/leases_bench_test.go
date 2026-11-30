@@ -27,7 +27,7 @@ func TestLeasesBench(t *testing.T) {
 	}
 	e := javaEnvWith(t, func(dir string) javatest.Stores { return javatest.Seed(t, dir, []string{}) })
 	for _, kv := range os.Environ() {
-		if strings.HasPrefix(kv, "JK_PACK_") || strings.HasPrefix(kv, "JK_MEMORY_") || strings.HasPrefix(kv, "JK_LEASE_") {
+		if strings.HasPrefix(kv, "JK_PACK_") {
 			e.vars = append(e.vars, kv)
 		}
 	}
