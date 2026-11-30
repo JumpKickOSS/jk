@@ -304,7 +304,10 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   Gradle tasks generate, a member's test classes; branch `testjdk`: a Gradle `Copy` of a compiled
   class into a source set's output dir imports as `[java.resources] from-classes`, which the compile
   lays down, so mockito-core's inline mock maker loads; the other modules read mockito-core's test
-  fixtures, which the pack refuses in a jkd workspace). Branch `importfix` (S12): a POM's Java 8 to 16
+  fixtures, which the pack refused in a jkd workspace: built since branch `audit2`, where every
+  module imports, builds and tests, 2,422/20/96, the failures mostly mockito-errorprone's
+  unimported `--add-exports`; hoplite-aws-kotlin resolves and builds, and hoplite's whole workspace
+  builds after a `-m` build, the scored modules 267/0/0, `docs/scoreboard.md`). Branch `importfix` (S12): a POM's Java 8 to 16
   kept with `--release`; Maven source templates as `[java.resources] source-templates`, a keyed
   generation action; no `pom.xml` without a `jk.toml` read as a module in jkd; a Boot jar's main
   found by scanning; `module-info.java` below 9, the test release and module lints; Kotlin below the

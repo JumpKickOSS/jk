@@ -116,14 +116,22 @@ Each row's cause, in one line (the numbers are the tickets below; "fix n" the fi
   `copyMockMethodDispatcher` imports as `[java.resources] from-classes` (21) and its tests run,
   2213/1/74 against Gradle's 2199/0/75; the one failure asserts the dispatcher class is not on the
   classpath (Gradle's jar excludes it and mockito tests the jar; jk tests the classes, where it
-  stays).
+  stays). Since branch `audit2` (a sibling's `fixtures = true` builds in a jkd workspace, JK-WY3W8),
+  by hand from a seeded home on BocaBox: every module imports and its 22 members build (19.9 s);
+  `jk test --continue` 2,422/20/96 in 41.4 s, 2.6 GiB peak (load 10.7): mockito-errorprone's 14
+  need Gradle's `--add-exports jdk.compiler/…` test `jvmArgs` (not imported), 4 of
+  mockito-junit-jupiter's `StrictnessTest`, OsgiTest's initialization, and mockito-core's one.
 - **hoplite**: builds as imported (fix 11: kotlinc's `-jvm-target 1.8`, the stdlib pins at 2.0.21
   with `-api-version 2.0`, the plugin's exception as a diagnostic); 241/26/0 against Gradle's
   263/4/0: 22 cases need `--add-opens java.base/java.util` (Gradle runs them on its
   `jvmToolchain(11)`, jk on 17 or later; the import says so), 4 more as Gradle's own (20). Since
   branch `testjdk`: Gradle's 263/4/0, on a JDK 17 jkd downloads with `java.base` opened (the level
   is 8) and kotest's `withEnvironment` writing jk's environment view (fix 30). hoplite-aws-kotlin does
-  not resolve (23).
+  not resolve (23). Since branch `audit2`, by hand on BocaBox: hoplite-aws-kotlin builds (a pin a
+  member holds only through a sibling is a floor in its own solve, JK-3H99T), the whole workspace
+  builds after a `-m` build (24 members; the lock a partial plan wrote is no longer read frozen,
+  which was this row's guard failure), and the four scored modules pass 267/0/0 in 26.1 s, 4.4 GiB
+  peak (load 13.9); why the 4 cases that fail Gradle and the last row here passed is unread.
 - **spock-example**: green, Gradle's 40 cases since fix 17; the graph's Groovy answer inferred only (14).
 - **cobra**, **go-sqlite3**, **helm**: green, the graph answer exact and complete on the first ask
   after `jk test` (branch `gofirst`); test walls 1.05–1.27× `go test`'s (cobra's 0.4 s on 1.5 s),
