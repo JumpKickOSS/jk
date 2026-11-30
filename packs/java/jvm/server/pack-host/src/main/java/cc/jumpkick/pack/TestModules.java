@@ -96,7 +96,10 @@ final class TestModules {
         List<String> args = new ArrayList<>();
         if (modules != null) {
             args.addAll(List.of(
-                    "--module-path", String.join(Classpaths.SEPARATOR, modules.modulePath()), "--add-modules", modules.module()));
+                    "--module-path",
+                    String.join(Classpaths.SEPARATOR, modules.modulePath()),
+                    "--add-modules",
+                    modules.module()));
         }
         args.add("-cp");
         args.add(String.join(Classpaths.SEPARATOR, modules != null ? modules.classPath() : classpath));
