@@ -1,6 +1,7 @@
 package graphsvc
 
 import (
+	"context"
 	"crypto/sha256"
 	"fmt"
 	"slices"
@@ -128,9 +129,13 @@ func (st *wsState) kick() {
 	if !pending {
 		return
 	}
-	st.working = true
+	if st.bg && st.svc.busyUnder(st.root) {
+		return // after the job (JobFinished)
+	}
+	ctx, cancel := context.WithCancel(st.svc.ctx)
+	st.working, st.loopBg, st.loopCancel = true, st.bg, cancel
 	st.idle = make(chan struct{})
-	if !st.svc.goBackground(st.exactLoop) {
+	if !st.svc.goBackground(func() { st.exactLoop(ctx) }) {
 		st.stopWorking()
 	}
 }
@@ -138,26 +143,32 @@ func (st *wsState) kick() {
 // stopWorking marks the worker idle. Caller holds st.mu.
 func (st *wsState) stopWorking() {
 	st.working = false
+	if st.loopCancel != nil {
+		st.loopCancel()
+		st.loopCancel = nil
+	}
 	clear(st.running)
 	clear(st.started)
 	close(st.idle)
 }
 
 // exactLoop runs pending members' exact passes until none is pending.
-func (st *wsState) exactLoop() {
-	ctx := st.svc.ctx
+func (st *wsState) exactLoop(ctx context.Context) {
 	for {
 		st.mu.Lock()
 		jobs := st.takePending()
 		w := st.ws
 		if len(jobs) == 0 || ctx.Err() != nil {
+			if st.yielded(ctx) {
+				st.repend(jobs)
+			}
 			st.stopWorking()
 			st.dropColdLinker() // a background refresh's pass: its result may be on disk already
 			st.mu.Unlock()
 			return
 		}
 		st.mu.Unlock()
-		for _, j := range jobs {
+		for i, j := range jobs {
 			// The Go pack type-checks in this process: a smaller heap goal while it does.
 			restoreGC := lowGC(exactGOGC)
 			start := time.Now()
@@ -199,6 +210,9 @@ func (st *wsState) exactLoop() {
 			}
 			st.mu.Lock()
 			if ctx.Err() != nil {
+				if st.yielded(ctx) {
+					st.repend(jobs[i:]) // what it compiled stays in the build cache
+				}
 				st.stopWorking()
 				st.mu.Unlock()
 				restoreGC()

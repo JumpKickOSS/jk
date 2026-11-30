@@ -443,6 +443,9 @@ type Service struct {
 	closed bool
 	ws     map[string]*wsState
 
+	busyMu sync.Mutex
+	busy   map[string]int // directories build-shaped jobs run in (yield.go)
+
 	freeMu    sync.Mutex
 	freeTimer *time.Timer // the debounced FreeOSMemory
 	closed2   bool        // under freeMu: no more timers
@@ -808,6 +811,7 @@ func (s *Service) refresh(ctx context.Context, dir string, then func(*wsState)) 
 	if err := st.refresh(ctx, w); err != nil {
 		return nil, err
 	}
+	st.bg, st.loopBg = false, false // a question's pass does not yield to jobs
 	st.kick()
 	if then != nil {
 		then(st)
@@ -855,6 +859,9 @@ func (s *Service) Background(ctx context.Context, dir string) (v View, ran bool,
 		st.coldLinker = true
 	}
 	if warm || small() {
+		if !st.working {
+			st.bg = true // a pass no question asked for: it yields to jobs (yield.go)
+		}
 		st.kick()
 	}
 	st.dropColdLinker() // not while a pass runs: its write calls again

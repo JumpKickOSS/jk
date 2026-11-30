@@ -381,6 +381,15 @@ func (f *Front) Close(ctx context.Context) error {
 // gets it, and the job tracker folds it into the progress an MCP call reports.
 func (f *Front) observe(j *daemon.Job, eventType string, raw json.RawMessage) {
 	f.jobs.fold(j.ID, j.Verb, eventType, raw)
+	if f.graphs != nil && j.Dir != "" && slices.Contains(buildVerbs, j.Verb) {
+		// A background exact pass yields to the workspace's builds (graphsvc yield.go).
+		switch eventType {
+		case "job-started":
+			f.graphs.svc.JobStarted(j.Dir)
+		case "job-finished":
+			f.graphs.svc.JobFinished(j.Dir)
+		}
+	}
 	if eventType == "job-finished" && f.push != nil && slices.Contains(buildVerbs, j.Verb) && settledOK(raw) {
 		go f.afterJob(j.ID, j.Request.Env)
 	}

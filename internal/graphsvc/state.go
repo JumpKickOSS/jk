@@ -227,13 +227,17 @@ type wsState struct {
 	gen                    uint64
 	extracted, hits        int64
 
-	working bool                 // the exact worker runs
-	running map[string]bool      // members it is extracting now
-	started map[string]time.Time // when each running member's pass started
-	passes  map[string]int       // exact passes landed per member in this process
-	idle    chan struct{}        // closed while the worker is not running
-	used    time.Time            // the last question (idle unload)
-	dropped time.Time            // when its mapped pages last left the resident set (dropQuiet)
+	working bool // the exact worker runs
+	// bg: the pending passes were asked for by a background refresh alone; loopBg: the running
+	// worker's were, and loopCancel stops it (yield.go).
+	bg, loopBg bool
+	loopCancel context.CancelFunc
+	running    map[string]bool      // members it is extracting now
+	started    map[string]time.Time // when each running member's pass started
+	passes     map[string]int       // exact passes landed per member in this process
+	idle       chan struct{}        // closed while the worker is not running
+	used       time.Time            // the last question (idle unload)
+	dropped    time.Time            // when its mapped pages last left the resident set (dropQuiet)
 	// walked is how many files the last walk found (-1 before one); size counts them once.
 	walked int
 	// unread is what the last walk left out that an extractor would read, and the walked files no
