@@ -55,7 +55,9 @@ class GradleOutputDirsTest {
                         "org/mockito/internal/creation/bytebuddy/inject/MockMethodDispatcher.class",
                         "org/mockito/internal/creation/bytebuddy/inject-MockMethodDispatcher.raw"));
 
-        List<String> rows = result.report().issues().stream().map(ImportReport.Issue::message).toList();
+        List<String> rows = result.report().issues().stream()
+                .map(ImportReport.Issue::message)
+                .toList();
         assertThat(rows)
                 .anyMatch(m -> m.contains("task copyMockMethodDispatcher (Copy) carried as [resources] from-classes"))
                 .noneMatch(m -> m.contains("copyMockMethodDispatcher (Copy) not translated"))
@@ -63,7 +65,8 @@ class GradleOutputDirsTest {
                         + " createTestResources (DefaultTask), whose code jk does not run"));
 
         JkBuild reparsed = JkBuildParser.parse(JkBuildRenderer.render(core));
-        assertThat(reparsed.build().resources().fromClasses()).isEqualTo(core.build().resources().fromClasses());
+        assertThat(reparsed.build().resources().fromClasses())
+                .isEqualTo(core.build().resources().fromClasses());
     }
 
     @Test

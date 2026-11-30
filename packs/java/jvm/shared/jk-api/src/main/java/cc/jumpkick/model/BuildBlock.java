@@ -662,12 +662,14 @@ public record BuildBlock(
 
         /** This table with {@code templates} as its source templates. */
         public Resources withSourceTemplates(List<SourceTemplate> templates) {
-            return new Resources(dirs, filtered, testDirs, testFiltered, properties, delimiters, templates, fromClasses);
+            return new Resources(
+                    dirs, filtered, testDirs, testFiltered, properties, delimiters, templates, fromClasses);
         }
 
         /** This table with {@code copies} as its class resources. */
         public Resources withFromClasses(List<ClassResource> copies) {
-            return new Resources(dirs, filtered, testDirs, testFiltered, properties, delimiters, sourceTemplates, copies);
+            return new Resources(
+                    dirs, filtered, testDirs, testFiltered, properties, delimiters, sourceTemplates, copies);
         }
 
         public boolean isEmpty() {

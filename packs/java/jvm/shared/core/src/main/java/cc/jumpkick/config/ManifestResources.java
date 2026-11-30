@@ -17,8 +17,15 @@ final class ManifestResources {
 
     static final String TABLE = "resources";
 
-    static final List<String> KEYS =
-            List.of("dirs", "filtered", "test-dirs", "test-filtered", "properties", "delimiters", "source-templates", "from-classes");
+    static final List<String> KEYS = List.of(
+            "dirs",
+            "filtered",
+            "test-dirs",
+            "test-filtered",
+            "properties",
+            "delimiters",
+            "source-templates",
+            "from-classes");
 
     private ManifestResources() {}
 
@@ -56,13 +63,15 @@ final class ManifestResources {
     private static List<BuildBlock.ClassResource> fromClasses(TomlTable table) {
         if (!table.contains("from-classes")) return List.of();
         if (!(table.get(List.of("from-classes")) instanceof TomlArray array)) {
-            throw new JkBuildParseException(FROM_CLASSES + " must be an array of { from = \"...\", to = \"...\" } tables");
+            throw new JkBuildParseException(
+                    FROM_CLASSES + " must be an array of { from = \"...\", to = \"...\" } tables");
         }
         List<BuildBlock.ClassResource> out = new ArrayList<>();
         for (int i = 0; i < array.size(); i++) {
             if (!(array.get(i) instanceof TomlTable entry)) {
-                throw new JkBuildParseException(FROM_CLASSES + " entries must be tables, e.g. { from = \"org/acme/D.class\","
-                        + " to = \"org/acme/d.raw\" }");
+                throw new JkBuildParseException(
+                        FROM_CLASSES + " entries must be tables, e.g. { from = \"org/acme/D.class\","
+                                + " to = \"org/acme/d.raw\" }");
             }
             rejectUnknownKeys(entry, List.of("from", "to"), FROM_CLASSES + " entry");
             out.add(new BuildBlock.ClassResource(belowClasses(entry, "from"), belowClasses(entry, "to")));

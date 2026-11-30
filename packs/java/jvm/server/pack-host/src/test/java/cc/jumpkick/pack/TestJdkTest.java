@@ -90,7 +90,8 @@ class TestJdkTest {
         runs.ran(members.get("a"), t17);
         runs.ran(members.get("b"), t25);
         assertThat(runs.diagnostics())
-                .extracting(d -> J.str((Map<String, Object>) d, "severity") + ": " + J.str((Map<String, Object>) d, "message"))
+                .extracting(d ->
+                        J.str((Map<String, Object>) d, "severity") + ": " + J.str((Map<String, Object>) d, "message"))
                 .containsExactly(
                         "info: tests run on temurin-17.0.21: a",
                         "info: tests run on temurin-25.0.5: b",

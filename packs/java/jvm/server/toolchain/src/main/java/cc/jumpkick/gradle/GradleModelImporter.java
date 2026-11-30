@@ -270,7 +270,7 @@ final class GradleModelImporter {
                     + " module");
         }
         reportPlugins(root, new LinkedHashSet<>(root.plugins()), importRules, rootRows);
-        reportTasks(root, rootRows, Set.of());
+        GradleOutputDirs.reportTasks(root, rootRows, Set.of());
         for (GradleModel.Repository r : root.repositories()) repository(r);
         rows.addAll("", rootRows.build());
         JkBuild rootBuild = JkBuild.builder(rootProject)
@@ -394,9 +394,8 @@ final class GradleModelImporter {
         Set<String> unreported = new LinkedHashSet<>(applied);
         unreported.remove("groovy");
         reportPlugins(p, unreported, importRules, local);
-        Set<String> carried = new LinkedHashSet<>();
-        List<BuildBlock.ClassResource> fromClasses = GradleOutputDirs.carry(p, local, carried);
-        reportTasks(p, local, carried);
+        GradleOutputDirs.Carried carried = GradleOutputDirs.carry(p, local);
+        GradleOutputDirs.reportTasks(p, local, carried.tasks());
         reportSourceSets(p, local);
 
         int toolchain = toolchainMajor(p);
@@ -423,8 +422,7 @@ final class GradleModelImporter {
         manifest.remove("Manifest-Version");
         String mainClass = p.mainClass() != null ? p.mainClass() : manifest.remove("Main-Class");
         manifest.remove("Main-Class");
-        BuildBlock build = BuildBlock.EMPTY.withFixtures(fixturesRoot(p, applied, local));
-        if (!fromClasses.isEmpty()) build = build.withResources(build.resources().withFromClasses(fromClasses));
+        BuildBlock build = carried.into(BuildBlock.EMPTY.withFixtures(fixturesRoot(p, applied, local)));
         if (applied.contains("war")) build = build.withWar(new BuildBlock.War(null, BuildBlock.War.DEFAULT_WEBAPP));
         if (p.bootBuildInfo() || applied.contains(GradleImporter.GIT_PROPERTIES_PLUGIN)) {
             build = build.withBuildInfo(BuildBlock.BuildInfo.DEFAULT);
@@ -849,15 +847,6 @@ final class GradleModelImporter {
         for (String cls : p.pluginClasses()) {
             if (MAPPED_PLUGIN_CLASSES.stream().anyMatch(cls::startsWith)) continue;
             local.warning("Gradle plugin " + cls + ": not imported");
-        }
-    }
-
-    private static void reportTasks(GradleModel.Project p, ImportReport.Builder local, Set<String> carried) {
-        for (GradleModel.Task t : p.tasks()) {
-            if (carried.contains(t.name())) continue;
-            String type = t.type().substring(t.type().lastIndexOf('.') + 1);
-            local.warning("task " + t.name() + " (" + type + (t.group().isBlank() ? "" : ", group " + t.group())
-                    + ") not translated; port it to a .jk/ build script if needed");
         }
     }
 

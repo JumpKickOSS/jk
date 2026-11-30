@@ -22,21 +22,33 @@ final class GradleOutputDirs {
 
     private GradleOutputDirs() {}
 
-    /** The {@code from-classes} entries {@code p}'s copies carry, rows in {@code local}; the tasks carried go into {@code carried}. */
-    static List<BuildBlock.ClassResource> carry(GradleModel.Project p, ImportReport.Builder local, Set<String> carried) {
+    /** What {@code p}'s output dirs carry into a build, and the tasks that did it. */
+    record Carried(List<BuildBlock.ClassResource> fromClasses, Set<String> tasks) {
+        /** {@code build} with the carried class resources. */
+        BuildBlock into(BuildBlock build) {
+            return fromClasses.isEmpty() ? build : build.withResources(build.resources().withFromClasses(fromClasses));
+        }
+    }
+
+    /** The {@code from-classes} entries {@code p}'s copies carry, and the tasks carried; rows in {@code local}. */
+    static Carried carry(GradleModel.Project p, ImportReport.Builder local) {
         List<BuildBlock.ClassResource> copies = new ArrayList<>();
+        Set<String> carried = new LinkedHashSet<>();
         for (GradleModel.SourceSet s : p.sourceSets()) {
             for (GradleModel.OutputDir out : s.outputs()) {
                 for (GradleModel.Copy c : out.copies()) {
                     int before = copies.size();
-                    String why = "main".equals(s.name()) ? fromMainClasses(p, c, copies) : "it is the " + s.name()
-                            + " classpath's, where jk carries no generated resource";
+                    String why = "main".equals(s.name())
+                            ? fromMainClasses(p, c, copies)
+                            : "it is the " + s.name() + " classpath's, where jk carries no generated resource";
                     if (why == null) {
                         carried.add(c.task());
                         local.warning("task " + c.task() + " (Copy) carried as [resources] from-classes: "
-                                + String.join(", ", copies.subList(before, copies.size()).stream()
-                                        .map(e -> e.from() + " -> " + e.to())
-                                        .toList()));
+                                + String.join(
+                                        ", ",
+                                        copies.subList(before, copies.size()).stream()
+                                                .map(e -> e.from() + " -> " + e.to())
+                                                .toList()));
                     } else {
                         local.warning(s.name() + "'s output " + out.dir() + " is filled by task " + c.task()
                                 + " (Copy), not carried: " + why + "; what it copies is not on jk's " + s.name()
@@ -51,14 +63,25 @@ final class GradleOutputDirs {
                 }
             }
         }
-        return copies;
+        return new Carried(copies, carried);
+    }
+
+    /** A row per task of {@code p} the import does not translate, those in {@code carried} excepted. */
+    static void reportTasks(GradleModel.Project p, ImportReport.Builder local, Set<String> carried) {
+        for (GradleModel.Task t : p.tasks()) {
+            if (carried.contains(t.name())) continue;
+            String type = t.type().substring(t.type().lastIndexOf('.') + 1);
+            local.warning("task " + t.name() + " (" + type + (t.group().isBlank() ? "" : ", group " + t.group())
+                    + ") not translated; port it to a .jk/ build script if needed");
+        }
     }
 
     /**
      * Adds {@code c}'s entries to {@code copies} when it copies the main classes' own files into
      * main's output; else why not.
      */
-    private static @Nullable String fromMainClasses(GradleModel.Project p, GradleModel.Copy c, List<BuildBlock.ClassResource> copies) {
+    private static @Nullable String fromMainClasses(
+            GradleModel.Project p, GradleModel.Copy c, List<BuildBlock.ClassResource> copies) {
         if (c.unreadable() != null) return "its spec has " + c.unreadable();
         if (c.from().isEmpty()) return "it copies nothing the import can see";
         String into = outputRelative(p, c.into());
@@ -89,7 +112,8 @@ final class GradleOutputDirs {
             if (!"main".equals(s.name())) continue;
             for (GradleModel.OutputDir o : s.outputs()) {
                 if (into.equals(o.dir())) return "";
-                if (into.startsWith(o.dir() + "/")) return into.substring(o.dir().length() + 1);
+                if (into.startsWith(o.dir() + "/"))
+                    return into.substring(o.dir().length() + 1);
             }
         }
         return null;

@@ -133,8 +133,7 @@ final class TestJdk {
             List<Object> out = new ArrayList<>();
             byJdk.forEach((jdk, ms) -> out.add(line("info", "tests run on " + jdk + ": " + names(ms))));
             fellBack.forEach((what, ms) -> out.add(line(
-                    "warning",
-                    names(ms) + ": no " + what + " (offline, or no JDK of that line could be downloaded)")));
+                    "warning", names(ms) + ": no " + what + " (offline, or no JDK of that line could be downloaded)")));
             opened.forEach((what, ms) -> out.add(line(
                     "info",
                     names(ms) + ": java.base opened to the tests (" + what

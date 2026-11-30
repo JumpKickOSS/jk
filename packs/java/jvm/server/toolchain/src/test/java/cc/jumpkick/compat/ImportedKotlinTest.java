@@ -98,7 +98,8 @@ class ImportedKotlinTest {
         assertThat(report.build().issues())
                 .extracting(ImportReport.Issue::message)
                 .containsExactly(
-                        "kotlin-reflect 1.9.25 raised to " + KotlinResolver.OLDEST_API_STDLIB + ", the oldest the Kotlin "
+                        "kotlin-reflect 1.9.25 raised to " + KotlinResolver.OLDEST_API_STDLIB
+                                + ", the oldest the Kotlin "
                                 + KotlinResolver.FLOOR_VERSION + " compiler targets (-api-version "
                                 + KotlinResolver.OLDEST_API + ")",
                         "kotlin-stdlib 1.9.25 raised to 2.2.0, what the build's dependency graph resolves it to (the"

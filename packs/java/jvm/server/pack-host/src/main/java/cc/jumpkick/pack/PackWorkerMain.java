@@ -723,11 +723,12 @@ public final class PackWorkerMain {
         for (Map<String, Object> c : J.maps(spec, "classResources")) {
             Path from = classes.resolve(J.str(c, "from", "")).normalize();
             Path to = classes.resolve(J.str(c, "to", "")).normalize();
-            if (!from.startsWith(classes) || !to.startsWith(classes)) throw new IOException("[resources] from-classes: "
-                    + J.str(c, "from", "") + " -> " + J.str(c, "to", "") + " leaves the classes");
+            if (!from.startsWith(classes) || !to.startsWith(classes))
+                throw new IOException("[resources] from-classes: " + J.str(c, "from", "") + " -> " + J.str(c, "to", "")
+                        + " leaves the classes");
             if (!Files.isRegularFile(from)) {
-                throw new IOException("[resources] from-classes: " + J.str(c, "from", "")
-                        + " was not compiled, so " + J.str(c, "to", "") + " cannot be made from it");
+                throw new IOException("[resources] from-classes: " + J.str(c, "from", "") + " was not compiled, so "
+                        + J.str(c, "to", "") + " cannot be made from it");
             }
             Files.createDirectories(to.getParent());
             PathUtil.copyFile(from, to);

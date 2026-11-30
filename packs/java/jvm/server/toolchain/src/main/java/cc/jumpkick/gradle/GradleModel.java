@@ -9,6 +9,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -231,12 +233,17 @@ record GradleModel(
      * A Copy task's spec, project-relative: its {@code from} paths, its regex renames in order, where
      * it lands; {@code unreadable} says what of it the import cannot follow (null when nothing).
      */
-    record Copy(String task, String into, List<String> from, List<Rename> renames, @Nullable String unreadable) {}
+    record Copy(
+            String task,
+            String into,
+            List<String> from,
+            List<Rename> renames,
+            @Nullable String unreadable) {}
 
     /** One {@code rename(pattern, replacement)}: Gradle's RegExpNameMapper, the first match replaced. */
     record Rename(String pattern, String replacement) {
         String apply(String name) {
-            java.util.regex.Matcher m = java.util.regex.Pattern.compile(pattern).matcher(name);
+            Matcher m = Pattern.compile(pattern).matcher(name);
             return m.find() ? m.replaceFirst(replacement) : name;
         }
     }
@@ -441,11 +448,7 @@ record GradleModel(
                     for (String r : Jsonl.objectArray(c, RENAMES))
                         renames.add(new Rename(str(r, PATTERN), str(r, REPLACEMENT)));
                     copies.add(new Copy(
-                            str(c, TASK),
-                            str(c, INTO),
-                            Jsonl.strArray(c, FROM),
-                            renames,
-                            Jsonl.str(c, UNREADABLE)));
+                            str(c, TASK), str(c, INTO), Jsonl.strArray(c, FROM), renames, Jsonl.str(c, UNREADABLE)));
                 }
                 List<Task> tasks = new ArrayList<>();
                 for (String t : Jsonl.objectArray(o, TASKS)) tasks.add(new Task(str(t, TASK), str(t, TYPE), ""));
