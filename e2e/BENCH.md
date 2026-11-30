@@ -3542,3 +3542,31 @@ shown to be the branch's** (nothing here runs in the compile; the peak is javac'
 JVMs and jkd's 563 MiB with its parse helper). Self-host (`TestSelfHostJavaTree`, load 13.3 →
 8.9): cold 36.4 s, tree 2,064 MiB, no-op 0.33 s, body edit 0.41 s, ABI edit 9.9 s; against the last
 (35.8 / 35.7 s, 2,273 / 2,080 MiB, 0.33 s, 0.43 / 0.40 s, 10.2 / 10.1 s): level.
+
+## Real projects scoreboard (branch `scoreboard`, worker S9, 2026-11-29/30)
+
+`docs/scoreboard.md` (`TestRealProjects`): 18 pinned open-source projects on the Go jk, their own
+tool and the Java-only jk 0.60.0, fresh homes, on `bocaminipc-1` (7 CPUs by cgroup over 20 shown,
+about 20 GiB), one run per cell; another worker ran on the same box (its heavy lock was on another
+mount, so the shared lock did not serialize us).
+
+**jkd's slots from `GOMAXPROCS` (the cgroup's 7) instead of `NumCPU` (20)**, alternating builds of
+jkd without and with it, two rounds: caddy's `jk test --continue` 85.1/90.4 s → 43.7/49.2 s, peak
+12.0/11.3 → 5.0/5.0 GiB; helm's 132.5/114.6 → 88.0/75.4 s, 13.1/12.2 → 6.9/6.8 GiB; the builds
+level. Still behind `go test ./...` (caddy 20.7–33.0 s, 2.6–3.0 GiB; helm 43.6–46.3 s, 3.9–4.1 GiB).
+
+**Self-host** (`TestSelfHostJavaTree`, under both locks), `main@e9ca266` with its own pack against
+this branch with its pack, alternating, three runs each, the box at load 3.8–5.9:
+
+| | main: cold | branch: cold | main: tree peak | branch: tree peak | main: no-op / body / ABI edit | branch: no-op / body / ABI edit |
+|---|---|---|---|---|---|---|
+| run 1 | 62.8 s | 56.4 s | 2,497 MiB | 1,491 MiB | 0.39 / 0.53 / 15.0 s | 0.41 / 0.52 / 13.6 s |
+| run 2 | 67.4 s | 71.6 s | 2,050 MiB | 1,417 MiB | 0.52 / 0.53 / 16.2 s | 0.67 / 0.75 / 18.9 s |
+| run 3 | 67.3 s | 87.8 s | 1,889 MiB | 1,416 MiB | 0.38 / 0.55 / 16.9 s | 0.45 / 0.61 / 17.9 s |
+
+The tree's peak is 25–40% lower on the branch (fewer actions at once on 7 CPUs). **Loss, likely**:
+the cold build's median is 4.3 s worse (71.6 against 67.3 s) with a wider spread, the ABI edit's
+1.7 s, the no-op's 0.07 s; the box's P- and E-cores make one run twice as slow as the next, so this
+is not settled, and BocaBox (no CPU quota: `GOMAXPROCS` = `NumCPU`) is not affected by the change.
+These numbers are not comparable to the BocaBox rows above (other hardware: main's own cold here is
+63–67 s against 35.8 s there).
