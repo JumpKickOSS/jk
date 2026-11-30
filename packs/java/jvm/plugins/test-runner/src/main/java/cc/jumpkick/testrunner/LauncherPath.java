@@ -259,12 +259,12 @@ final class LauncherPath {
 
     /**
      * A discovery of every test class under {@code scanClasspath}, Vintage's nested classes aside
-     * ({@link VintageMemberClasses}).
+     * ({@link MemberClasses}).
      */
     private static LauncherDiscoveryRequestBuilder scan(Path scanClasspath) {
         return LauncherDiscoveryRequestBuilder.request()
                 .selectors(DiscoverySelectors.selectClasspathRoots(Set.of(scanClasspath)))
-                .filters(VintageMemberClasses.FILTER);
+                .filters(MemberClasses.FILTER);
     }
 
     /** True when every test of {@code plan} sits under a class container, so selecting the classes selects the tests. */

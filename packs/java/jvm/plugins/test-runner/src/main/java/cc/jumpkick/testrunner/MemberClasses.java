@@ -7,30 +7,30 @@ import org.junit.platform.engine.support.descriptor.ClassSource;
 import org.junit.platform.launcher.PostDiscoveryFilter;
 
 /**
- * Drops a nested JUnit 3/4 class that Vintage found as a class of its own, as Surefire's default
- * {@code **}{@code /*$*} exclude does. Such a class is a helper its outer class's {@code suite()}
- * builds (a {@code TestCase} with no {@code TestCase(String)} constructor fails on its own), or a
- * member an enclosing runner already runs. Jupiter reports {@code @Nested} classes under their
- * outer class and is not touched.
+ * Drops a nested class an engine found as a class of its own, as Surefire's default {@code
+ * **}{@code /*$*} exclude does and Gradle's test detection, which hands the Platform top-level
+ * classes only. Such a class is a fixture: a JUnit 3/4 helper its outer class's {@code suite()}
+ * builds (a {@code TestCase} with no {@code TestCase(String)} constructor fails on its own), a
+ * member an enclosing runner already runs, a Jupiter example a test launches on a launcher of its
+ * own (mockito-junit-jupiter's {@code StrictnessTest$StrictStubs} fails by design), or a disabled
+ * one a Test Kit run reads (assertj's {@code *IntegrationTest$TestInstancePer*Example}). Jupiter
+ * reports {@code @Nested} classes under their outer class, which is not nested, and they run.
  */
-final class VintageMemberClasses {
+final class MemberClasses {
 
-    private VintageMemberClasses() {}
+    private MemberClasses() {}
 
     /** The Vintage engine's id, the first segment of every unique id it reports. */
-    static final String ENGINE_ID = "junit-vintage";
+    static final String VINTAGE_ID = "junit-vintage";
 
     /**
-     * Excludes every test under a Vintage class the engine reports directly whose class is nested.
-     * Judged at the test, not the class: the Platform applies a post-discovery filter to leaves
-     * and prunes the containers they empty.
+     * Excludes every test under a class an engine reports directly whose class is nested. Judged
+     * at the test, not the class: the Platform applies a post-discovery filter to leaves and prunes
+     * the containers they empty.
      */
-    static final PostDiscoveryFilter FILTER = VintageMemberClasses::apply;
+    static final PostDiscoveryFilter FILTER = MemberClasses::apply;
 
     static FilterResult apply(TestDescriptor descriptor) {
-        if (!descriptor.getUniqueId().getEngineId().map(ENGINE_ID::equals).orElse(false)) {
-            return FilterResult.included("not a Vintage test");
-        }
         TestDescriptor engineClass = descriptor;
         for (TestDescriptor parent = descriptor.getParent().orElse(null);
                 parent != null && !parent.isRoot();
@@ -39,7 +39,7 @@ final class VintageMemberClasses {
         }
         if (engineClass.getSource().orElse(null) instanceof ClassSource source
                 && source.getClassName().indexOf('$') >= 0) {
-            return FilterResult.excluded(source.getClassName() + " is nested; its outer class runs it");
+            return FilterResult.excluded(source.getClassName() + " is a nested class, which Surefire and Gradle leave out");
         }
         return FilterResult.included("under a top-level class");
     }

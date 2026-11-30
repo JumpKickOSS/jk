@@ -27,7 +27,7 @@ import org.junit.platform.launcher.core.LauncherDiscoveryRequestBuilder;
  * engine runs as one request, as before.
  *
  * <p>A batch is a top-level class file and its nested ones: Vintage reports a static member class
- * as a class of its own ({@link VintageMemberClasses} drops it, as Surefire's default exclude
+ * as a class of its own ({@link MemberClasses} drops it, as Surefire's default exclude
  * does), and a nested class is never a batch apart from its outer class.
  */
 final class ClassByClass {
@@ -43,7 +43,7 @@ final class ClassByClass {
         boolean vintage = false;
         boolean others = false;
         for (TestEngine engine : ServiceLoader.load(TestEngine.class, l)) {
-            if (VintageMemberClasses.ENGINE_ID.equals(engine.getId())) vintage = true;
+            if (MemberClasses.VINTAGE_ID.equals(engine.getId())) vintage = true;
             else others = true;
         }
         return new Engines(vintage, others);
@@ -51,14 +51,14 @@ final class ClassByClass {
 
     /** The filter that leaves the Vintage engine out of the request for the other engines. */
     static EngineFilter withoutVintage() {
-        return EngineFilter.excludeEngines(VintageMemberClasses.ENGINE_ID);
+        return EngineFilter.excludeEngines(MemberClasses.VINTAGE_ID);
     }
 
     /** A request for the Vintage engine alone over one batch's classes, member classes dropped. */
     static LauncherDiscoveryRequestBuilder vintageBatch(List<String> batch) {
         return LauncherDiscoveryRequestBuilder.request()
                 .selectors(batch.stream().map(DiscoverySelectors::selectClass).toList())
-                .filters(EngineFilter.includeEngines(VintageMemberClasses.ENGINE_ID), VintageMemberClasses.FILTER);
+                .filters(EngineFilter.includeEngines(MemberClasses.VINTAGE_ID), MemberClasses.FILTER);
     }
 
     /**
