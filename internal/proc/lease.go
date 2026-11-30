@@ -182,6 +182,7 @@ type LeaseConfig struct {
 type Snapshot struct {
 	Budget     int64
 	Charged    int64 // each held lease or its larger resident set, plus other processes
+	Reserved   int64 // the held leases' bytes alone, this process's
 	Overbooked int64 // the part of Charged above Budget
 	Queued     int
 	Slots      int // slotted leases running, other processes included
@@ -491,6 +492,7 @@ func (l *Leases) Snapshot() Snapshot {
 	s := Snapshot{
 		Budget:    budget,
 		Charged:   charged,
+		Reserved:  l.leased,
 		Queued:    len(l.queue),
 		Slots:     l.hostSlots(),
 		SlotCap:   l.SlotCap(),

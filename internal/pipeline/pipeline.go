@@ -151,6 +151,12 @@ func New(cfg Config) (*Pipeline, error) {
 	if cfg.Packs == nil {
 		cfg.Packs = PackDirs(cfg.Home, os.Getenv)
 	}
+	simulated := false
+	if v := os.Getenv(MemoryBudgetEnv); v != "" && cfg.MemoryBudget <= 0 {
+		if b, err := pack.ParseSize(v); err == nil {
+			cfg.MemoryBudget, simulated = b, true
+		}
+	}
 	if cfg.MemoryBudget <= 0 {
 		cfg.MemoryBudget = proc.WorkersBudget(proc.ReadHostMemory().Total, -1)
 		if cfg.MemoryBudget <= 0 {
@@ -185,14 +191,21 @@ func New(cfg Config) (*Pipeline, error) {
 	p.machine = &proc.MachineGate{Pressure: p.pressure, Memory: cfg.Memory}
 	// Leases are charged at the larger of the lease and a worker's resident set (sampled every
 	// 2 s), and may go past the budget only while the host has room and pressure is normal.
+	var overbook proc.OverbookSource = &proc.HostOverbook{Memory: cfg.Memory, Pressure: p.pressure}
+	if simulated {
+		overbook = nil // a smaller machine than this one has none of its free memory to lend
+	}
 	p.leases = proc.NewLeases(proc.LeaseConfig{
 		Capacity: func() int64 { return budget }, Slots: func() int { return slots },
 		Host: host, Log: func(s string) { log.Info(s) },
-		Overbook: &proc.HostOverbook{Memory: cfg.Memory, Pressure: p.pressure}, RSS: proc.LiveRSS{},
+		Overbook: overbook, RSS: proc.LiveRSS{},
 	})
 	sctx, stop := context.WithCancel(context.Background())
 	p.stopSampler = stop
 	go p.leases.RunSampler(sctx, 2*time.Second)
+	if f := os.Getenv(LeaseTraceEnv); f != "" {
+		go traceLeases(sctx, p.leases, f)
+	}
 	if cfg.HeapLimit > 0 {
 		p.admit = proc.NewAdmission(proc.AdmissionConfig{Heap: proc.RuntimeHeap{Limit: cfg.HeapLimit},
 			Timing: proc.DefaultAdmissionTiming})
@@ -272,6 +285,34 @@ func (p *Pipeline) StageKinds(stage string) []string {
 		}
 	}
 	return out
+}
+
+// MemoryBudgetEnv is a measurement setting: the workers' memory budget as on a smaller machine
+// (a size such as 16g), with no overbooking into this one's free memory.
+const MemoryBudgetEnv = "JK_MEMORY_BUDGET"
+
+// LeaseTraceEnv names a file jkd appends a line to every half second while it runs, for
+// measurements: Unix ms, then the bytes reserved, charged (reservations or the larger resident
+// sets) and budgeted, and the leases waiting.
+const LeaseTraceEnv = "JK_LEASE_TRACE"
+
+func traceLeases(ctx context.Context, l *proc.Leases, path string) {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	t := time.NewTicker(500 * time.Millisecond)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case now := <-t.C:
+			s := l.Snapshot()
+			fmt.Fprintf(f, "%d %d %d %d %d\n", now.UnixMilli(), s.Reserved, s.Charged, s.Budget, s.Queued)
+		}
+	}
 }
 
 // MemoryLearnEnv=0 remembers no memory figures: every worker and child lease reserves what was

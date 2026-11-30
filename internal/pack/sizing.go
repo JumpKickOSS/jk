@@ -37,6 +37,9 @@ func ParsePoolMemory(s string) (map[string]int64, error) {
 	return out, nil
 }
 
+// ParseSize reads a size in bytes or with a k, m, g suffix (powers of 1024).
+func ParseSize(s string) (int64, error) { return parseBytes(strings.TrimSpace(s)) }
+
 func parseBytes(s string) (int64, error) {
 	mult := int64(1)
 	if s != "" {
