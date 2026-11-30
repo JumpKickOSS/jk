@@ -61,7 +61,7 @@ func descriptor() protocol.Descriptor {
 		StepKinds:   []protocol.StepKindDecl{{Kind: "cases:test", Label: "test", Stage: "test"}},
 		Workers: []protocol.WorkerLaunch{{
 			Pool: "cases", Argv: []string{"${pack}/case-pack${exe}", "worker"},
-			Memory: protocol.MemorySpec{DefaultBytes: 64 << 20}, Concurrency: 4, Reuse: "warm", IdleMs: 60000,
+			Memory: protocol.MemorySpec{DefaultBytes: 512 << 20, PerSlotBytes: 128 << 20}, Concurrency: 4, Reuse: "warm", IdleMs: 60000,
 		}},
 	}
 }
