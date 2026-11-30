@@ -230,6 +230,25 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   answer after `jk build` now has the exact facts of what was built (cobra 14 of 14 verified, was
   syntactic for 10 s; go-sqlite3 12 verified, was 0 of 213), `jk code find` takes dotted names and
   `jk agents` keeps a symlinked `CLAUDE.md` (branch `smallbugs`).
+- **Real projects: started, most blocked** (`docs/scoreboard.md`, branch `scoreboard`, ticket
+  JK-C6CFR). Eighteen open-source projects pinned to a tag or commit (10 Maven, 3 Gradle in Java,
+  Kotlin and Groovy, 5 Go), each from a fresh home on `bocaminipc-1`, against their own tool and
+  the Java-only jk 0.60.0 (`TestRealProjects`, opt-in). **Build and test as their own tool does:**
+  commons-text, commons-collections, spring-petclinic (once its main is declared), spock-example
+  and the five Go modules (commons-lang, sentry-go and caddy fail the same tests their own tool
+  fails on this machine). **Blocked:** commons-io (Java 8 target raised to 17, then a test hang at
+  8), gson and jackson-core (Maven source templates), assertj (an aggregator POM read as a Maven
+  shadow), guava (multi-release jars, a warning and exit 0), Quarkus, mockito (build logic, a
+  member's test classes), hoplite (Kotlin raised to 2.4.10 beside 1.9.25 pins). Fixed on the
+  branch: the `[lint]` table the import wrote and the pack refused (every commons project), a
+  strict javadoc without its `<additionalDependencies>` (commons-lang), parent POM pins as
+  workspace references (gson, assertj, guava), Go subtests with a slash in their name (sentry-go's
+  phantom failures), jkd's slots from the cgroup's CPUs. Losses: the test heap ladder runs
+  commons-text's and commons-collections' suites two or three times (70 s against Maven's 28 s
+  and the Java-only jk's 18 s); Go tests on caddy and helm at 1.6–2.4× `go test`'s wall and 1.7–1.9×
+  its peak (5.0–6.9 GiB, down from 11–13 GiB with the slots fix); first graph answers syntactic on
+  Go repositories (measured before branch `smallbugs` gave the first answer after `jk build` the
+  exact facts).
 - **Kotlin and Groovy exact facts: done.** References bind across Java, Kotlin and Groovy
   (`TestJavaGraphKotlinExact`, `TestJavaGraphGroovyExact`); an edited Kotlin file is compiled by
   the fresh-facts step (`TestJavaFreshFactsKotlin`). Not read: inline calls, operator conventions,

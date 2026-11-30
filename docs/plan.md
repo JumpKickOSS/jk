@@ -790,6 +790,22 @@ not move a guard pack pin in `jk-guards.toml` (the rewriter does, once); a pack 
 ship is fetched when it is pinned, but nothing fetches it again into an empty store before the
 guard (the Java jk's `GuardPackFetch` is not wired into `GuardRun`; untested).
 
+**Real projects (branch `scoreboard`, 2026-11-29/30).** `TestRealProjects` (opt-in,
+`JK_E2E_SCOREBOARD=<work dir> JK_E2E_NETWORK=1`, a subtest per project, results as JSON;
+`TestRealProjectsTable` renders `docs/scoreboard.md`) imports, builds, tests, asks a usages
+question of and guards 18 pinned open-source projects from a fresh home, beside their own tool and
+the Java-only jk 0.60.0. Fixed with tests: `jk import` leaves out the `[lint]` table the pack's
+manifest reading refuses, and says so (`ImportedLint`, `TestJavaImportLeavesOutLint`); a strict
+javadoc that needs `<additionalDependencies>` is imported lenient (`SourceTreePlugins`,
+`PomPluginImportTest`); a member's `name.workspace = true` takes the root's
+`[workspace.java.dependencies]` pin in the member read and the resolve, and a reference's own
+`name =` names its sibling (`Members`, `Resolutions.effective`, `MembersTest`,
+`TestJavaImportParentPins`); the Go pack keeps a subtest whose name holds a slash under the test
+that ran it (`testjson`, `TestSlashInASubtestName`); jkd's slots default to `GOMAXPROCS`, the
+cgroup's CPUs. Not done: see the tickets there (Java 8 targets, Maven source templates, aggregator
+POMs, multi-release jars, a member's test classes, the test heap ladder, Kotlin pins, the Boot main
+scan, Go test peaks, Go build tags in the exact pass).
+
 **Agent wiring and MCP parity (branch `agents`, 2026-11-28).** `jk agents` (agents/setup) writes jk's
 AGENTS.md section and each agent's files as the Java jk did (Claude Code: CLAUDE.md import,
 `.mcp.json`, settings permissions and the PreToolUse hook; Cursor, VS Code, Gemini, opencode, agy;
