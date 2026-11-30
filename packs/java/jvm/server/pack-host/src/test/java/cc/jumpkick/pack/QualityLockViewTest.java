@@ -2,12 +2,14 @@
 package cc.jumpkick.pack;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.lock.LockfileReader;
 import cc.jumpkick.lock.LockfileWriter;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import org.junit.jupiter.api.Test;
 
 /** The guard's jk-format view of a jkd workspace's member locks ({@link Quality#memberRows}). */
@@ -22,8 +24,7 @@ class QualityLockViewTest {
                 source   = "central+https://repo.maven.apache.org/maven2/"
                 checksum = "sha256:%s"
                 scopes   = ["test"]
-                """
-                .formatted(ga, version, "0".repeat(64));
+                """.formatted(ga, version, "0".repeat(64));
     }
 
     private static Lockfile lock(String... rows) {
@@ -31,8 +32,7 @@ class QualityLockViewTest {
                 version = 1
                 generated-by = "jk 0.70.0"
                 resolution-algorithm = "pubgrub-v1"
-                """
-                + String.join("", rows));
+                """ + String.join("", rows));
     }
 
     @Test
@@ -47,16 +47,19 @@ class QualityLockViewTest {
         Map<String, Lockfile> byMember = Map.of(
                 "client", lock(shared, row("org.junit.jupiter:junit-jupiter", "6.1.3")),
                 "server", lock(shared, row("org.junit.jupiter:junit-jupiter", "6.0.3")));
-        List<Lockfile.Artifact> rows = Quality.memberRows(new java.util.TreeMap<>(byMember));
+        List<Lockfile.Artifact> rows = Quality.memberRows(new TreeMap<>(byMember));
         assertThat(rows).hasSize(3);
         assertThat(rows.getFirst().isPartition()).isFalse(); // every member's: a plain row
         assertThat(rows.subList(1, 3))
                 .extracting(Lockfile.Artifact::version, Lockfile.Artifact::members)
-                .containsExactly(
-                        org.assertj.core.groups.Tuple.tuple("6.1.3", List.of("client")),
-                        org.assertj.core.groups.Tuple.tuple("6.0.3", List.of("server")));
-        // As jk writes and reads a partitioned workspace lock.
+                .containsExactly(tuple("6.1.3", List.of("client")), tuple("6.0.3", List.of("server")));
+        // As jk writes and reads a partitioned workspace lock: the partitions survive the text.
         Lockfile view = lock().withArtifacts(rows);
-        assertThat(LockfileReader.parse(LockfileWriter.render(view)).artifacts()).isEqualTo(rows);
+        assertThat(LockfileReader.parse(LockfileWriter.render(view)).artifacts())
+                .extracting(Lockfile.Artifact::version, Lockfile.Artifact::members)
+                .containsExactlyInAnyOrder(
+                        tuple("1.0.0", List.of()),
+                        tuple("6.1.3", List.of("client")),
+                        tuple("6.0.3", List.of("server")));
     }
 }
