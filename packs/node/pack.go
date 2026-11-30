@@ -23,6 +23,7 @@ const (
 	KindInstall = "node:install"
 	KindBuild   = "node:build"
 	KindTest    = "node:test"
+	KindStage   = "node:stage"
 )
 
 // StepKinds are the kinds the pack's plans use.
@@ -30,6 +31,7 @@ var StepKinds = []protocol.StepKindDecl{
 	{Kind: KindInstall, Label: "install", Stage: "resolve"},
 	{Kind: KindBuild, Label: "build", Stage: "compile"},
 	{Kind: KindTest, Label: "test", Stage: "test"},
+	{Kind: KindStage, Label: "stage", Stage: "package"},
 }
 
 // PlanEnv are the variables a front end's build bakes into what it writes (the frameworks'

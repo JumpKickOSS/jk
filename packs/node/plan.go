@@ -168,16 +168,23 @@ func memberActions(m *member, tok string, plat protocol.Platform, verb string, w
 				value("script", script), value("command", m.pj.Scripts[script]), value("out", o.Dir)}},
 			Run: protocol.Run{Exec: &protocol.Exec{Argv: []string{npm, "run", script}, Env: npmEnv}},
 		}
+		var stage *protocol.Action
 		if verb == "run" {
-			if o.Entry != "" {
+			switch {
+			case o.Framework == "next" && o.Entry != "":
+				stage = nextStage(m, tok, plat, prefix, build.ID, o)
+			case o.Entry != "":
 				rel := strings.TrimPrefix(o.Entry, o.Dir+"/")
 				build.Program = &protocol.Program{Name: ".", Output: o.Name(), Argv: []string{tool(plat, "node"), "${output:" + o.Name() + "}/" + rel}}
-			} else {
+			default:
 				diags = append(diags, protocol.Diagnostic{Severity: protocol.SeverityWarning, Code: "node:run",
 					Message: fmt.Sprintf("%s builds static files (%s, %s): there is no server to start; a JVM member that depends on it serves them", m.label, o.Dir, o.Framework)})
 			}
 		}
 		acts = append(acts, build)
+		if stage != nil {
+			acts = append(acts, *stage)
+		}
 	} else if w.build && verb != "test" {
 		diags = append(diags, protocol.Diagnostic{Severity: protocol.SeverityWarning, Code: "node:build",
 			Message: fmt.Sprintf("%s: package.json has no %q script: nothing is built", m.label, script)})
@@ -198,7 +205,10 @@ func sourceInputs(m *member) []protocol.Input {
 		ex = append(ex, d+"/**")
 	}
 	if m.out.Dir != "" {
-		ex = append(ex, m.out.Dir+"/**")
+		// The output's top directory: a build writes beside its output too (ng build's
+		// dist/<app>/3rdpartylicenses.txt beside dist/<app>/browser).
+		top, _, _ := strings.Cut(m.out.Dir, "/")
+		ex = append(ex, top+"/**")
 	}
 	ex = append(ex, jkFiles...)
 	for _, n := range m.nested {
@@ -250,3 +260,30 @@ func testAction(m *member, tok string, plat protocol.Platform, prefix string, so
 }
 
 func value(name, v string) protocol.KeyItem { return protocol.KeyItem{Name: name, Value: &v} }
+
+// nextStageScript lays a Next.js standalone server out as Next's documentation says it must be
+// deployed: the standalone tree, with .next/static and public beside its server.js (the build
+// leaves them out, and without them every script and stylesheet the pages name is a 404).
+const nextStageScript = `const fs = require("fs"), p = require("path");
+const [built, out] = process.argv.slice(1);
+fs.rmSync(out, { recursive: true, force: true });
+fs.cpSync(p.join(built, "standalone"), out, { recursive: true, verbatimSymlinks: true });
+fs.cpSync(p.join(built, "static"), p.join(out, ".next", "static"), { recursive: true });
+if (fs.existsSync("public")) fs.cpSync("public", p.join(out, "public"), { recursive: true });`
+
+// nextStage is jk run's Next.js server: the build's standalone output staged under jk's output
+// directory (nextStageScript), started with the member's Node.
+func nextStage(m *member, tok string, plat protocol.Platform, prefix, build string, o Output) *protocol.Action {
+	return &protocol.Action{
+		ID: prefix + "stage", Member: m.id, Kind: KindStage, Label: "stage server", Stage: "package",
+		Toolchain: tok,
+		Inputs: []protocol.Input{
+			{Role: "built", Name: "built", Action: build, Output: o.Name()},
+			{Role: "public", Glob: "public/**"},
+		},
+		Outputs: []protocol.OutputDecl{{Name: "server", Path: "next-server", Kind: "dir"}},
+		Key:     protocol.KeyMaterial{Version: keyVersion, Material: []protocol.KeyItem{value("script", nextStageScript)}},
+		Run:     protocol.Run{Exec: &protocol.Exec{Argv: []string{tool(plat, "node"), "-e", nextStageScript, "${input:built}", "${output:server}"}}},
+		Program: &protocol.Program{Name: ".", Output: "server", Argv: []string{tool(plat, "node"), "${output:server}/server.js"}},
+	}
+}
