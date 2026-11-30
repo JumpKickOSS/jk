@@ -68,6 +68,8 @@ type hostConn struct {
 	// ends, and its ceiling, which a death of memory while it served a pool raises. Nil in process.
 	mem   *workerMemory
 	calls atomic.Int64
+	// phases moves the host's reservation with what it serves (hostphase.go); nil in process.
+	phases *hostPhases
 }
 
 // memoryKey is the memory key of pack's host process: "<pack>/<its name>", "<pack>/host"
@@ -105,6 +107,7 @@ func (h *Host) remember(c *hostConn) {
 	if c.grant == nil || c.mem == nil {
 		return
 	}
+	c.phases.remember()
 	if peak := c.grant.Peak(); h.m.rememberPeak(c.mem, peak) {
 		h.m.logf("%s: peak %s resident of a %s ceiling remembered", h.label(), proc.FormatBytes(peak), proc.FormatBytes(c.mem.ceiling))
 	}
@@ -474,6 +477,9 @@ func (h *Host) start(ctx context.Context) (*hostConn, error) {
 		return nil, err
 	}
 	c := &hostConn{endpoint: ep, grant: grant, mem: mem0}
+	if grant != nil && mem0 != nil {
+		c.phases = newHostPhases(m, grant, mem0.key, grant.Bytes(), mem0.ceiling, h.disk.Host.Memory.MinBytes)
+	}
 	c.calls.Add(1)
 	err = ep.conn.Call(ctx, "pack/describe", protocol.DescribeParams{
 		Contract:          protocol.ContractVersion,

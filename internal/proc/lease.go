@@ -259,7 +259,9 @@ type leaseWaiter struct {
 	rss, peak  int64
 	// own is the largest resident set sampled less what its granted children then held: what
 	// the process itself peaked at.
-	own     int64
+	own int64
+	// since is own since the last MarkPeak: what the process peaked at in its current phase.
+	since   int64
 	farOver bool
 	named   bool
 	// parent and children link a child lease (Demand.Parent) and the worker whose tree holds it.
@@ -349,6 +351,18 @@ func (g *Grant) Peak() int64 {
 	g.l.mu.Lock()
 	defer g.l.mu.Unlock()
 	return max(0, g.w.own)
+}
+
+// MarkPeak ends a phase of the watched process: it answers the most it held of its own (as Peak
+// counts it) since the last mark, and starts the next phase from what it holds now (memory the
+// last phase left resident is the next one's too). 0 before the first sample.
+func (g *Grant) MarkPeak() int64 {
+	g.l.mu.Lock()
+	defer g.l.mu.Unlock()
+	w := g.w
+	p := max(0, w.since)
+	w.since = max(0, w.rss-w.childHeld())
+	return p
 }
 
 // Ceiling is the lease's ceiling: the most its process may grow to.
@@ -1075,6 +1089,7 @@ func (l *Leases) Sample() {
 		w.rss = readings[i]
 		w.peak = max(w.peak, w.rss)
 		w.own = max(w.own, w.rss-w.childHeld())
+		w.since = max(w.since, w.rss-w.childHeld())
 		l.excess += w.excess()
 		over := FarOverLease(w.d.Bytes, w.rss)
 		if over != w.farOver {

@@ -39,6 +39,8 @@ type worker struct {
 	// host is the pack host that serves this pool itself (WorkerLaunch.ServedBy "host"): ep is the
 	// host's own connection, which closing or killing the worker leaves alone.
 	host *Host
+	// pool is the pool a host-served worker serves: the host's phase while it executes.
+	pool string
 	// mem is what jkd learns from this worker (learn.go); nil for one with no lease of its own.
 	// A pool the host serves shares the host's: its executions run in the host process, so a
 	// death of memory is the host's and a retry raises the host's ceiling.
@@ -229,6 +231,7 @@ func (w *worker) execute(ctx context.Context, p protocol.ExecuteParams, onEvent 
 		if c.endpoint != w.ep {
 			return protocol.ExecuteResult{}, &WorkerError{Worker: w.label, Action: p.Action, How: "was replaced by a restarted host"}
 		}
+		defer c.phases.enter(w.pool)()
 	}
 	var r protocol.ExecuteResult
 	err := w.ep.conn.Call(ctx, "worker/execute", p, &r)
@@ -465,7 +468,7 @@ func (m *Manager) hostServed(ctx context.Context, h *Host, label string, launch 
 		return nil, err
 	}
 	defer h.release()
-	w := &worker{label: label, ep: c.endpoint, host: h, mem: c.mem, tree: c.grant}
+	w := &worker{label: label, ep: c.endpoint, host: h, mem: c.mem, tree: c.grant, pool: launch.Pool}
 	if c.mem != nil {
 		// The host's own descriptor may say how it dies of memory; else its pool does.
 		c.mem.mu.Lock()
