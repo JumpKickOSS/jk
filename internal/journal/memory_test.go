@@ -15,7 +15,7 @@ func TestMemorySamples(t *testing.T) {
 	if got := j.RecallMemory("/ws", "java/javac"); len(got) != 0 {
 		t.Fatalf("empty: %v", got)
 	}
-	for i := int64(1); i <= 7; i++ {
+	for i := int64(1); i <= 12; i++ {
 		clk.Set(1_700_000_000_000 + i)
 		if err := j.RememberMemory("/ws", "java/javac", MemorySample{Peak: i << 20}); err != nil {
 			t.Fatal(err)
@@ -25,7 +25,7 @@ func TestMemorySamples(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := j.RecallMemory("/ws", "java/javac")
-	if len(got) != MemorySamplesKept || got[0].Peak != 7<<20 || got[len(got)-1].Peak != 3<<20 {
+	if len(got) != MemorySamplesKept || got[0].Peak != 12<<20 || got[len(got)-1].Peak != 3<<20 {
 		t.Fatalf("kept: %+v", got)
 	}
 	j2, err := Open(j.Root(), Options{Now: clk.Now})
@@ -38,7 +38,7 @@ func TestMemorySamples(t *testing.T) {
 	if got := j2.RecallMemory("/other", "java/javac"); len(got) != 1 || got[0].Peak != 99 {
 		t.Fatalf("another workspace: %+v", got)
 	}
-	clk.Set(1_700_000_000_000 + MemoryMaxAge.Milliseconds() + 10)
+	clk.Set(1_700_000_000_000 + MemoryMaxAge.Milliseconds() + 100)
 	if got := j2.RecallMemory("/ws", "java/javac"); len(got) != 0 {
 		t.Fatalf("past the age: %+v", got)
 	}

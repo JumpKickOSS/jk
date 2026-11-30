@@ -16,7 +16,7 @@ const memoryFile = "memory.json"
 
 // Memory retention: the samples a key keeps, and the age past which a sample is forgotten.
 const (
-	MemorySamplesKept = 5
+	MemorySamplesKept = 10
 	MemoryMaxAge      = 30 * 24 * time.Hour
 )
 
