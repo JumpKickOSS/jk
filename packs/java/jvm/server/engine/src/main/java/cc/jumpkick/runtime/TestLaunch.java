@@ -39,6 +39,7 @@ import cc.jumpkick.task.TestStamp;
 import cc.jumpkick.test.CoverageAgent;
 import cc.jumpkick.test.CoverageResults;
 import cc.jumpkick.test.ForkSpec;
+import cc.jumpkick.test.JUnitClassFilter;
 import cc.jumpkick.test.JUnitLauncher;
 import cc.jumpkick.test.SuiteFilter;
 import cc.jumpkick.test.TestLauncherFailure;
@@ -349,8 +350,9 @@ final class TestLaunch {
                 selection.includeTags(),
                 selection.excludeTags(),
                 selection.classes(),
-                build.testExcludeClasses(),
-                SuiteChoice.fastTier(suites, selection, project));
+                JUnitClassFilter.unrunClasses(build),
+                SuiteChoice.fastTier(suites, selection, project),
+                build.testScan().nestedClasses());
     }
 
     /**

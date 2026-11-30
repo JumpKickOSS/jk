@@ -20,6 +20,7 @@ import cc.jumpkick.test.AbiIndex;
 import cc.jumpkick.test.AffectedChangedPublish;
 import cc.jumpkick.test.AffectedTestRanker;
 import cc.jumpkick.test.AffectedTests;
+import cc.jumpkick.test.JUnitClassFilter;
 import cc.jumpkick.test.SuiteFilter;
 import cc.jumpkick.test.TestClassIndex;
 import java.nio.file.Files;
@@ -83,7 +84,7 @@ public final class AffectedTestRun {
         Map<String, ClassTags> tags = new HashMap<>();
         for (TestClassIndex.Entry t : scanned) tags.put(t.className(), new ClassTags(t.classTags(), t.tags()));
         Predicate<String> runs =
-                suites.withTags(tags::get).runnable(project.build().testExcludeClasses());
+                suites.withTags(tags::get).runnable(JUnitClassFilter.unrunClasses(project.build()));
         List<TestClassIndex.Entry> tests =
                 scanned.stream().filter(t -> runs.test(t.className())).toList();
         // run-tests only executes when compile-test found test sources, so an empty scan after

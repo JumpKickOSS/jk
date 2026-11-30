@@ -66,6 +66,9 @@ final class ManifestBuildTable {
 
         final List<String> testSerialTags = new ArrayList<>();
         final List<String> testExcludeClasses = new ArrayList<>();
+        final List<String> testIncludeClasses = new ArrayList<>();
+        boolean testNestedClasses;
+        boolean testOnJar;
         final List<String> testExcludeSrc = new ArrayList<>();
         final List<String> testExcludeDependencies = new ArrayList<>();
         final Map<String, DeclaredSuite> testSuites = new LinkedHashMap<>();
@@ -212,6 +215,9 @@ final class ManifestBuildTable {
             "fixtures",
             "serial-tags",
             "exclude-classes",
+            "include-classes",
+            "nested-classes",
+            "on-jar",
             "exclude-src",
             "exclude-dependencies",
             "assertions",
@@ -314,6 +320,17 @@ final class ManifestBuildTable {
                 "exclude-classes",
                 "class patterns: exclude-classes = [\"*PerformanceTest\"]",
                 s.testExcludeClasses);
+        // [test] include-classes — class patterns the default suite's classes must match (Surefire's
+        // <includes>, Gradle's test include); none: every class.
+        readStrings(
+                test,
+                "include-classes",
+                "class patterns: include-classes = [\"*Test\"]",
+                s.testIncludeClasses);
+        // [test] nested-classes — a nested class an engine reports as a class of its own runs.
+        s.testNestedClasses = Boolean.TRUE.equals(optionalBool(test, "nested-classes", "[test].nested-classes"));
+        // [test] on-jar — the tests read the module's jar in place of its classes tree.
+        s.testOnJar = Boolean.TRUE.equals(optionalBool(test, "on-jar", "[test].on-jar"));
         // [test] exclude-src — globs over a test source's path under its root; matches are not compiled.
         readStrings(test, "exclude-src", "source globs: exclude-src = [\"**/*Benchmark*\"]", s.testExcludeSrc);
         // [test] exclude-dependencies — group:artifact coordinates the test JVM's classpath leaves out.

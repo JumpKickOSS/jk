@@ -26,6 +26,27 @@ The selection reaches the harness in the plan request. An unknown class, suite o
 error. If a selection is set that the harness does not report applying, the job fails and says so
 instead of running every test (`PlanResult.appliedTests`).
 
+## Which classes are tests
+
+By default every top-level class of the test sources an engine finds tests in runs; a static
+nested class an engine reports as a class of its own does not (Surefire's default `**/*$*` exclude,
+Gradle's detection). A build that says otherwise says it in `[java.test]`, which `jk import` writes
+from Surefire's `<includes>`/`<excludes>` and Gradle's test task `include`/`exclude`:
+
+| Key | What |
+|---|---|
+| `include-classes = ["*Test"]` | Only classes these patterns name run (no key: every class) |
+| `exclude-classes = ["*PerformanceTest"]` | These classes, and their nested ones, never run |
+| `nested-classes = true` | Nested classes run as classes of their own (Surefire with `<excludes>` of the POM's own) |
+| `on-jar = true` | The tests read the member's jar in place of its classes (Gradle with `java-test-fixtures`) |
+
+A class pattern is the `-S` syntax (a dotted name is qualified, a bare one any package's, `*` any
+run of characters) or `regex:<regex>`, a Java regex over the whole binary name
+(`com.acme.Outer$1`), which is what a Surefire `%regex[...]` becomes. `include-classes` narrows
+every suite: the import adds a Failsafe suite's patterns to it. What the jar leaves out
+(`[java.jar] exclude`, globs over entry paths, Gradle's `jar { exclude(...) }`) is out of the tests'
+view only with `on-jar`.
+
 ## Test JVMs
 
 A suite's classes share test JVMs (as many as the machine's cores and the recorded walls say).

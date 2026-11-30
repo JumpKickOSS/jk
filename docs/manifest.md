@@ -105,7 +105,7 @@ with its shape: a key stays a key (`group = "g"` → `[java] group = "g"`), a ta
 | `java = { workspace = true }` | `[java] version = { workspace = true }` |
 | `group`, `jdk`, `layout`, `sources`, `javadoc`, `kotlin`, `groovy`, `scala`, `multi-release`, `node` | the same key under `[java]` |
 | every `*-dependencies` table, `[managed-dependencies]`, `[repositories]` | `[java.<name>]` |
-| `[javac]`, `[application]`, `[install]`, `[native]`, `[build]`, `[build-info]`, `[resources]`, `[jvm]`, `[jlink]`, `[image]`, `[train]`, `[nullness]`, `[manifest]`, `[war]`, `[plugins]`, `[variants]`, `[features]`, `[resolve]`, `[deny]`, `[cache]`, `[m2]`, `[forge]`, `[dokka]`, `[kotlin-plugins]` | `[java.<name>]` |
+| `[javac]`, `[application]`, `[install]`, `[native]`, `[build]`, `[build-info]`, `[resources]`, `[jar]`, `[jvm]`, `[jlink]`, `[image]`, `[train]`, `[nullness]`, `[manifest]`, `[war]`, `[plugins]`, `[variants]`, `[features]`, `[resolve]`, `[deny]`, `[cache]`, `[m2]`, `[forge]`, `[dokka]`, `[kotlin-plugins]` | `[java.<name>]` |
 | each JVM build plugin's table: `[intellij]`, `[protobuf]`, `[spring-boot]`, `[quarkus]`, … | `[java.<plugin-id>]` |
 | `[workspace] modules` | `[workspace] members` |
 | `[workspace.dependencies]` | `[workspace.java.dependencies]` |
@@ -119,7 +119,7 @@ reruns, the test processes' environment.
 
 | Core `[test]` | `[java.test]` |
 |---|---|
-| `suites`, `guard-suites`, `fast-method-budget`, `cache`, `idle-timeout`, `network`, `quarantine`, `failures`, `env`, `workers`, `serial-tags`, `tools`, `locale`, `timezone`, `coverage` | `jvm-args`, `system-properties`, `classes-per-jvm`, `assertions` (`-ea`), `exclude-dependencies` (group:artifact), `fixtures`, `extra-src`, `exclude-src`, `exclude-classes`, `failure-snapshot` |
+| `suites`, `guard-suites`, `fast-method-budget`, `cache`, `idle-timeout`, `network`, `quarantine`, `failures`, `env`, `workers`, `serial-tags`, `tools`, `locale`, `timezone`, `coverage` | `jvm-args`, `system-properties`, `classes-per-jvm`, `assertions` (`-ea`), `exclude-dependencies` (group:artifact), `fixtures`, `extra-src`, `exclude-src`, `exclude-classes`, `include-classes`, `nested-classes`, `on-jar`, `failure-snapshot` |
 | `[test.suites.<name>]`: `tags`, `exclude-tags`, `env`, `timeout`, `explicit` | `[java.test.suites.<name>]`: `classes`, `exclude-classes`, `jvm-args`, `system-properties` |
 
 Why: a suite is a tag-routed tier in any language, and jk's tier partition (the G23 check) is over

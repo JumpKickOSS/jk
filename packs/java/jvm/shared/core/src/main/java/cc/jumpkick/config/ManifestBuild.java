@@ -102,6 +102,7 @@ public final class ManifestBuild {
                 ManifestTables.WAR,
                 ManifestJlink.TABLE,
                 ManifestResources.TABLE,
+                ManifestJar.TABLE,
                 ManifestNode.TABLE,
                 TaskNames.BUILD_INFO));
         for (Scope scope : Scope.values()) out.add(scope.tomlSection()); // [dependencies] + scoped spellings
@@ -355,7 +356,9 @@ public final class ManifestBuild {
                     null,
                     null,
                     false,
-                    true);
+                    true,
+                    BuildBlock.TestScan.DEFAULT,
+                    List.of());
         }
         ManifestBuildTable.Settings s = ManifestBuildTable.read(build, test);
         return new BuildBlock(
@@ -405,7 +408,9 @@ public final class ManifestBuild {
                 null,
                 null,
                 s.moduleServices,
-                s.cacheHeavyOutputs);
+                s.cacheHeavyOutputs,
+                new BuildBlock.TestScan(s.testIncludeClasses, s.testNestedClasses, s.testOnJar),
+                List.of());
     }
 
     /** The keys {@code [resolve]} may carry; the schema names exactly these. */

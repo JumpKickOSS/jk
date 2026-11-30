@@ -88,6 +88,8 @@ final class BuildFields {
 
     boolean moduleServices;
     boolean cacheHeavyOutputs;
+    BuildBlock.TestScan testScan;
+    List<String> jarExclude;
 
     private BuildFields(BuildBlock b) {
         orderAfter = b.orderAfter();
@@ -137,6 +139,8 @@ final class BuildFields {
         jlink = b.jlink();
         moduleServices = b.moduleServices();
         cacheHeavyOutputs = b.cacheHeavyOutputs();
+        testScan = b.testScan();
+        jarExclude = b.jarExclude();
     }
 
     BuildBlock build() {
@@ -187,6 +191,8 @@ final class BuildFields {
                 nullness,
                 jlink,
                 moduleServices,
-                cacheHeavyOutputs);
+                cacheHeavyOutputs,
+                testScan,
+                jarExclude);
     }
 }

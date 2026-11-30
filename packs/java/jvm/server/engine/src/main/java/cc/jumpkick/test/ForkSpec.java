@@ -35,6 +35,8 @@ import org.jspecify.annotations.Nullable;
  *     exclude-classes})
  * @param walled whether the launch is the fast tier's, whose JVMs may not leave the host or start an
  *     engine
+ * @param nestedClasses whether a nested class an engine reports as a class of its own runs ({@code
+ *     [test] nested-classes}); by default the runner leaves it out
  */
 public record ForkSpec(
         boolean assertions,
@@ -46,11 +48,41 @@ public record ForkSpec(
         List<String> excludeTags,
         List<String> classPatterns,
         List<String> excludeClasses,
-        boolean walled) {
+        boolean walled,
+        boolean nestedClasses) {
 
     /** A launch with nothing set: assertions on, every class, no walls. */
     public static final ForkSpec DEFAULT =
             new ForkSpec(true, false, 0, false, List.of(), List.of(), List.of(), List.of(), List.of(), false);
+
+    /** The runner's argument that keeps nested classes an engine reports as classes of their own. */
+    public static final String NESTED_CLASSES_ARG = "--nested-classes";
+
+    /** A launch that leaves nested classes out, as Surefire's and Gradle's defaults do. */
+    public ForkSpec(
+            boolean assertions,
+            boolean failureSnapshot,
+            long idleTimeoutMs,
+            boolean workerHomes,
+            List<String> serialTags,
+            List<String> includeTags,
+            List<String> excludeTags,
+            List<String> classPatterns,
+            List<String> excludeClasses,
+            boolean walled) {
+        this(
+                assertions,
+                failureSnapshot,
+                idleTimeoutMs,
+                workerHomes,
+                serialTags,
+                includeTags,
+                excludeTags,
+                classPatterns,
+                excludeClasses,
+                walled,
+                false);
+    }
 
     /**
      * The plugin the test JVM's plugin host runs. The module under test rides the runner's
@@ -125,6 +157,7 @@ public record ForkSpec(
         out.addAll(methodArgs());
         out.addAll(tagArgs(extraExcludes));
         for (String member : suites.members()) out.add("--member=" + member);
+        if (nestedClasses) out.add(NESTED_CLASSES_ARG);
         return List.copyOf(out);
     }
 
@@ -172,6 +205,7 @@ public record ForkSpec(
         if (workerHomes) parts.add("worker-homes");
         if (failureSnapshot) parts.add("failure-snapshot");
         if (idleTimeoutMs > 0) parts.add("idle-timeout=" + idleTimeoutMs);
+        if (nestedClasses) parts.add(NESTED_CLASSES_ARG);
         new TreeMap<>(env()).forEach((name, value) -> parts.add("env:" + name + "=" + value));
         return String.join(" ", parts);
     }

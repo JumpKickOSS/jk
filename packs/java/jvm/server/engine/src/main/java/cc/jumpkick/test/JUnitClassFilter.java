@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.test;
 
+import cc.jumpkick.model.BuildBlock;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
@@ -9,11 +10,34 @@ import org.jspecify.annotations.Nullable;
 /**
  * Class-name filters for {@link JUnitLauncher}: exact names ({@code --affected}), {@code --class}
  * patterns, each a class pattern or {@code <class pattern>#<method>}, and {@code [test]
- * exclude-classes} and the run's suites, which narrow every selection.
+ * exclude-classes} and the run's suites, which narrow every selection. A pattern written {@code
+ * regex:<regex>} is a Java regex over the whole binary class name ({@code com.acme.Outer$Inner}),
+ * as a build's own regex patterns (Surefire's {@code %regex[…]}) need.
  */
-final class JUnitClassFilter {
+public final class JUnitClassFilter {
+
+    /** The prefix of a class pattern that is a regex over the binary class name. */
+    public static final String REGEX = "regex:";
 
     private JUnitClassFilter() {}
+
+    /**
+     * The classes no test of a module runs: {@code [test] exclude-classes}, and every class that
+     * matches none of {@code [test] include-classes} when it names any (one {@code regex:} pattern
+     * that holds every name its patterns do not).
+     */
+    public static List<String> unrunClasses(BuildBlock build) {
+        return unrunClasses(build.testExcludeClasses(), build.testScan().includeClasses());
+    }
+
+    /** {@link #unrunClasses(BuildBlock)} of the two lists. */
+    public static List<String> unrunClasses(List<String> excludeClasses, List<String> includeClasses) {
+        if (includeClasses.isEmpty()) return excludeClasses;
+        List<String> out = new ArrayList<>(excludeClasses);
+        String included = patternRegex(includeClasses);
+        out.add(REGEX + "(?!" + included.substring(1, included.length() - 1) + "$).*");
+        return List.copyOf(out);
+    }
 
     /**
      * One anchored regex over class names for {@code --class} patterns: a name with a dot is a
@@ -89,7 +113,7 @@ final class JUnitClassFilter {
     static List<String> methodArgs(List<String> patterns) {
         boolean any = false;
         for (String raw : patterns) {
-            if (raw.indexOf('#') >= 0) any = true;
+            if (raw.indexOf('#') >= 0 && !raw.trim().startsWith(REGEX)) any = true;
         }
         if (!any) return List.of();
         List<String> out = new ArrayList<>();
@@ -101,14 +125,16 @@ final class JUnitClassFilter {
         return out;
     }
 
-    /** The class half of a pattern, trimmed: everything before the first {@code #}. */
+    /** The class half of a pattern, trimmed: everything before the first {@code #}; a regex whole. */
     static String classPart(String pattern) {
+        if (pattern.trim().startsWith(REGEX)) return pattern.trim();
         int hash = pattern.indexOf('#');
         return (hash < 0 ? pattern : pattern.substring(0, hash)).trim();
     }
 
     /** The method half of a pattern, or {@code *} for a pattern that names a whole class. */
     static String methodPart(String pattern) {
+        if (pattern.trim().startsWith(REGEX)) return "*";
         int hash = pattern.indexOf('#');
         if (hash < 0) return "*";
         String method = pattern.substring(hash + 1).trim();
@@ -116,6 +142,7 @@ final class JUnitClassFilter {
     }
 
     private static String classRegex(String p) {
+        if (p.startsWith(REGEX)) return "(?:" + p.substring(REGEX.length()) + ")";
         return (p.contains(".") ? "" : "(.*\\.)?") + glob(p);
     }
 

@@ -56,6 +56,27 @@ class MemberClassesTest {
         assertThat(MemberClasses.apply(test).included()).isTrue();
     }
 
+    @Test
+    void a_build_that_runs_nested_classes_keeps_them() {
+        // guava: its Surefire <excludes> replace the default **/*$*, and Maven runs the nested
+        // TestCase classes its includes match (--nested-classes, [test] nested-classes).
+        TestDescriptor test = testUnder("junit-vintage", "com.google.common.base.FooTest$NestedTest");
+        try {
+            MemberClasses.keep(true);
+            assertThat(MemberClasses.apply(test).included()).isTrue();
+        } finally {
+            MemberClasses.keep(false);
+        }
+        assertThat(MemberClasses.apply(test).excluded()).isTrue();
+    }
+
+    @Test
+    void the_runner_reads_nested_classes_from_its_arguments() {
+        assertThat(TestRunner.Args.parse(new String[] {"--scan-classpath=x", "--nested-classes"}).nestedClasses())
+                .isTrue();
+        assertThat(TestRunner.Args.parse(new String[] {"--scan-classpath=x"}).nestedClasses()).isFalse();
+    }
+
     /** A leaf test under a class the engine {@code engineId} reports directly. */
     private static TestDescriptor testUnder(String engineId, String className) {
         EngineDescriptor engine = new EngineDescriptor(UniqueId.forEngine(engineId), engineId);

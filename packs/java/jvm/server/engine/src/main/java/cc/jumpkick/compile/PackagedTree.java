@@ -70,7 +70,16 @@ public final class PackagedTree {
         }
     }
 
-    /** {@link #root}'s files, then each {@link #layer}'s, later names replacing earlier ones. */
+    /** This tree without the entries {@code excluded} names. */
+    public PackagedTree without(Predicate<String> excluded) throws IOException {
+        TreeMap<String, Entry> kept = new TreeMap<>();
+        for (Entry e : entries()) {
+            if (!excluded.test(e.name())) kept.put(e.name(), e);
+        }
+        return new PackagedTree(root, kept);
+    }
+
+        /** {@link #root}'s files, then each {@link #layer}'s, later names replacing earlier ones. */
     public static Builder builder(Path root) throws IOException {
         TreeMap<String, Entry> start = new TreeMap<>();
         addTree(start, root, dir -> false);

@@ -54,6 +54,9 @@ public final class TestRunner implements Plugin {
             return Exit.CONFIG;
         }
 
+        // [test] nested-classes: the build runs the nested classes an engine reports as classes of
+        // their own (Surefire with <excludes> of its own); one setting for every discovery of this JVM.
+        MemberClasses.keep(parsed.nestedClasses);
         if (!parsed.listOnly) FailureSnapshots.startIfAsked();
         try (var writer = new JsonEventWriter(out)) {
             int exit;
@@ -165,7 +168,8 @@ public final class TestRunner implements Plugin {
             boolean pull,
             int workerId,
             TagFilters tags,
-            @Nullable String commands) {
+            @Nullable String commands,
+            boolean nestedClasses) {
 
         static Args parse(String[] argv) {
             Path scan = null;
@@ -178,6 +182,7 @@ public final class TestRunner implements Plugin {
             List<String> excludeTags = new ArrayList<>();
             List<SuiteMembers.Clause> members = new ArrayList<>();
             String commands = null;
+            boolean nestedClasses = false;
             for (var a : argv) {
                 if (a.startsWith("--scan-classpath=")) {
                     scan = Path.of(a.substring("--scan-classpath=".length()));
@@ -199,6 +204,8 @@ public final class TestRunner implements Plugin {
                     splitCsv(a.substring("--exclude-tags=".length()), excludeTags);
                 } else if (a.startsWith("--member=")) {
                     members.add(SuiteMembers.parse(a.substring("--member=".length())));
+                } else if (a.equals("--nested-classes")) {
+                    nestedClasses = true;
                 } else if (a.equals("--fail-fast")) {
                     // accepted but currently a no-op — wired in a follow-up
                 } else {
@@ -225,7 +232,8 @@ public final class TestRunner implements Plugin {
                     pull,
                     workerId,
                     new TagFilters(includeTags, excludeTags, members),
-                    commands);
+                    commands,
+                    nestedClasses);
         }
 
         private static void splitCsv(String csv, List<String> out) {

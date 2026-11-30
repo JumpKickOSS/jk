@@ -43,6 +43,7 @@ import cc.jumpkick.task.SourceApiIndex;
 import cc.jumpkick.task.TestStamp;
 import cc.jumpkick.task.ToolchainPolicy;
 import cc.jumpkick.task.WorkerClosure;
+import cc.jumpkick.test.JUnitClassFilter;
 import cc.jumpkick.test.StampTokens;
 import cc.jumpkick.test.SuiteEnvDelivery;
 import cc.jumpkick.test.SuiteFilter;
@@ -217,7 +218,7 @@ final class TestSteps {
                             testClasses,
                             suites,
                             effectiveSel.classes(),
-                            projectUnderTest.build().testExcludeClasses(),
+                            JUnitClassFilter.unrunClasses(projectUnderTest.build()),
                             affected,
                             launcher,
                             // A launch whose classes all passed earlier or hold no test starts no JVM.
@@ -379,7 +380,7 @@ final class TestSteps {
             Path testClasses,
             List<Path> tagClasspath,
             JkBuild project) {
-        List<String> excluded = project.build().testExcludeClasses();
+        List<String> excluded = JUnitClassFilter.unrunClasses(project.build());
         if (!sel.classes().isEmpty()) return !suites.namesCompiledClass(testClasses, sel.classes(), excluded);
         if (suites.selectsCompiledClass(testClasses, tagClasspath, excluded)) return false;
         ctx.label("no tests to run");

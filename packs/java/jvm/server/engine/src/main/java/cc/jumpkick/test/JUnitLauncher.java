@@ -583,6 +583,7 @@ public final class JUnitLauncher {
         if (classNames.isEmpty()) out.addAll(fork.methodArgs());
         out.addAll(fork.tagArgs(extraExcludes));
         for (String member : suites.members()) out.add("--member=" + member);
+        if (fork.nestedClasses()) out.add(ForkSpec.NESTED_CLASSES_ARG);
         return out;
     }
 

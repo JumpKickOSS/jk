@@ -6,6 +6,7 @@ import cc.jumpkick.cache.JkStores;
 import cc.jumpkick.compile.AssemblyPackager;
 import cc.jumpkick.compile.ClasspathProcessors;
 import cc.jumpkick.compile.JarPackager;
+import cc.jumpkick.compile.PackagedTree;
 import cc.jumpkick.config.BuildEnv;
 import cc.jumpkick.config.FormatStyles;
 import cc.jumpkick.config.JkBuildParser;
@@ -767,8 +768,11 @@ public final class PackWorkerMain {
                 : classes.get(0);
         // The classes, with what jk lays over them (a worker's vendored siblings), merged as jk's
         // packaging merges them.
-        JarPackager.JarRequest req =
-                JarPackager.JarRequest.of(PackagedClasses.packagedClasses(in, x.inputs("contributes")), out);
+        PackagedTree tree = PackagedClasses.packagedClasses(in, x.inputs("contributes"));
+        // [jar] exclude: entries the jar leaves out (the classes tree keeps them).
+        List<String> exclude = J.strs(spec, "exclude");
+        if (!exclude.isEmpty()) tree = tree.without(JarExcludes.matcher(exclude));
+        JarPackager.JarRequest req = JarPackager.JarRequest.of(tree, out);
         String main = J.str(spec, "mainClass");
         if (main != null && !main.isBlank()) req = req.withMainClass(main);
         // [java.manifest]'s attributes; versioned classes (Versions): a JDK reads META-INF/versions/

@@ -21,6 +21,7 @@ import cc.jumpkick.test.AbiIndex;
 import cc.jumpkick.test.AffectedChangedPublish;
 import cc.jumpkick.test.AffectedTestRanker;
 import cc.jumpkick.test.AffectedTests;
+import cc.jumpkick.test.JUnitClassFilter;
 import cc.jumpkick.test.SourceClassNames;
 import cc.jumpkick.test.SuiteFilter;
 import cc.jumpkick.test.TestClassIndex;
@@ -246,7 +247,7 @@ public final class AffectedTestsCompute {
         for (TestClassIndex.Entry e : compiled) tags.put(e.className(), new ClassTags(e.classTags(), e.tags()));
         Predicate<String> runs = SuiteFilter.of(moduleDir, compact, suites, declared)
                 .withTags(tags::get)
-                .runnable(build.build().testExcludeClasses());
+                .runnable(JUnitClassFilter.unrunClasses(build.build()));
         LinkedHashMap<String, TestClassIndex.Entry> byName = new LinkedHashMap<>();
         for (TestClassIndex.Entry e : compiled) {
             if (runs.test(e.className())) byName.put(e.className(), e);

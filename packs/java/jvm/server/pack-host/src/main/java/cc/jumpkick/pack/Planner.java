@@ -20,6 +20,7 @@ import cc.jumpkick.orchestrator.TestClassMatch;
 import cc.jumpkick.runtime.InstallPlans;
 import cc.jumpkick.runtime.SelfHostEngine;
 import cc.jumpkick.test.ForkSpec;
+import cc.jumpkick.test.JUnitClassFilter;
 import java.io.IOException;
 import java.io.InterruptedIOException;
 import java.io.UncheckedIOException;
@@ -639,8 +640,9 @@ final class Planner {
                 selection.includeTags(),
                 selection.excludeTags(),
                 selection.classes(),
-                build.testExcludeClasses(),
-                SuiteChoice.fastTier(suites, selection, b));
+                JUnitClassFilter.unrunClasses(build),
+                SuiteChoice.fastTier(suites, selection, b),
+                build.testScan().nestedClasses());
     }
 
     /** jk's default suite, the one {@code jk test} runs. */

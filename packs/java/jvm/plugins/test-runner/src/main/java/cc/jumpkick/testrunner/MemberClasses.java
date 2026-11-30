@@ -14,7 +14,10 @@ import org.junit.platform.launcher.PostDiscoveryFilter;
  * member an enclosing runner already runs, a Jupiter example a test launches on a launcher of its
  * own (mockito-junit-jupiter's {@code StrictnessTest$StrictStubs} fails by design), or a disabled
  * one a Test Kit run reads (assertj's {@code *IntegrationTest$TestInstancePer*Example}). Jupiter
- * reports {@code @Nested} classes under their outer class, which is not nested, and they run.
+ * reports {@code @Nested} classes under their outer class, which is not nested, and they run. A
+ * build that runs nested classes ({@code [test] nested-classes}, the runner's {@code
+ * --nested-classes}: Surefire with {@code <excludes>} of its own, which replace its default) keeps
+ * them.
  */
 final class MemberClasses {
 
@@ -22,6 +25,14 @@ final class MemberClasses {
 
     /** The Vintage engine's id, the first segment of every unique id it reports. */
     static final String VINTAGE_ID = "junit-vintage";
+
+    /** Whether this JVM's run keeps nested classes ({@link #keep}); set once, before any discovery. */
+    private static volatile boolean kept;
+
+    /** Keep ({@code true}) or drop the nested classes engines report as classes of their own. */
+    static void keep(boolean nested) {
+        kept = nested;
+    }
 
     /**
      * Excludes every test under a class an engine reports directly whose class is nested. Judged
@@ -31,6 +42,7 @@ final class MemberClasses {
     static final PostDiscoveryFilter FILTER = MemberClasses::apply;
 
     static FilterResult apply(TestDescriptor descriptor) {
+        if (kept) return FilterResult.included("the build runs nested classes");
         TestDescriptor engineClass = descriptor;
         for (TestDescriptor parent = descriptor.getParent().orElse(null);
                 parent != null && !parent.isRoot();

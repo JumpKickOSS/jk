@@ -226,7 +226,18 @@ public record BuildBlock(
          * heavy-ttl}. {@code false} keeps them where they were built. A project can only turn this
          * off; the window is the machine's. Default {@code true}.
          */
-        boolean cacheHeavyOutputs) {
+        boolean cacheHeavyOutputs,
+        /**
+         * {@code [test] include-classes}, {@code nested-classes} and {@code on-jar}: which compiled
+         * test classes the default suite looks at, and whether the tests read the module's jar in
+         * place of its classes. {@link TestScan#DEFAULT} when none is set.
+         */
+        TestScan testScan,
+        /**
+         * {@code [jar] exclude}: globs over entry names (paths under the classes root, {@code /}
+         * separated) the module's jar leaves out; the classes tree keeps them.
+         */
+        List<String> jarExclude) {
 
     /** Default {@code [test] fixtures = true} root — {@code src/fixtures/java}. */
     public static final String DEFAULT_FIXTURES = "src/fixtures/java";
@@ -278,9 +289,13 @@ public record BuildBlock(
             null,
             null,
             false,
-            true);
+            true,
+            TestScan.DEFAULT,
+            List.of());
 
     public BuildBlock {
+        testScan = testScan == null ? TestScan.DEFAULT : testScan;
+        jarExclude = jarExclude == null ? List.of() : List.copyOf(jarExclude);
         resources = resources == null ? Resources.EMPTY : resources;
         orderAfter = orderAfter == null ? List.of() : List.copyOf(orderAfter);
         testPluginJars = testPluginJars == null ? List.of() : List.copyOf(testPluginJars);
@@ -369,6 +384,41 @@ public record BuildBlock(
     /** The same block with {@code [test] exclude-classes} set. */
     public BuildBlock withTestExcludeClasses(List<String> patterns) {
         return with(f -> f.testExcludeClasses = patterns);
+    }
+
+    /** The same block with {@code [test] include-classes}, {@code nested-classes} and {@code on-jar} set. */
+    public BuildBlock withTestScan(TestScan scan) {
+        return with(f -> f.testScan = scan);
+    }
+
+    /** The same block with {@code [jar] exclude} set. */
+    public BuildBlock withJarExclude(List<String> globs) {
+        return with(f -> f.jarExclude = globs);
+    }
+
+    /**
+     * Which compiled test classes a module's tests are, beyond jk's defaults, and what they run
+     * against: as Surefire's {@code <includes>} and its default exclude of nested classes, and as
+     * Gradle's test task {@code include} patterns and its test runtime classpath, declare them.
+     *
+     * @param includeClasses class patterns ({@code --class} syntax, or {@code regex:} over the
+     *     binary name) the default suite's classes must match; empty for every class
+     * @param nestedClasses whether a nested class an engine reports as a class of its own runs (as
+     *     under Surefire with {@code <excludes>} of its own, which drop its default {@code **}{@code
+     *     /*$*}); by default jk leaves them out, as Surefire and Gradle do
+     * @param onJar whether the tests read the module's jar in place of its classes tree (Gradle's
+     *     test runtime classpath with {@code java-test-fixtures}: the project's own jar)
+     */
+    public record TestScan(List<String> includeClasses, boolean nestedClasses, boolean onJar) {
+        public static final TestScan DEFAULT = new TestScan(List.of(), false, false);
+
+        public TestScan {
+            includeClasses = includeClasses == null ? List.of() : List.copyOf(includeClasses);
+        }
+
+        public boolean isDefault() {
+            return includeClasses.isEmpty() && !nestedClasses && !onJar;
+        }
     }
 
     /** The same block with {@code [test] exclude-src} set. */

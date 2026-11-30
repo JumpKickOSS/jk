@@ -104,6 +104,59 @@ class JUnitClassFilterTest {
                 .isFalse();
     }
 
+    @Test
+    void a_regex_pattern_matches_the_whole_binary_name() {
+        // guava's Surefire excludes, as the import writes them (JK-FDN50).
+        String body = JUnitClassFilter.excludeBody(
+                List.of("regex:.*PackageSanityTests.*", "regex:.*Tester", "regex:.*[$]\\d+"));
+        Pattern all = Pattern.compile(JUnitClassFilter.filter(null, body, null));
+        assertThat(all.matcher("com.google.common.base.PackageSanityTests").matches()).isFalse();
+        assertThat(all.matcher("com.google.common.io.ByteSourceTester").matches()).isFalse();
+        assertThat(all.matcher("com.google.common.util.concurrent.GeneratedMonitorTest$1").matches())
+                .isFalse();
+        assertThat(all.matcher("com.google.common.util.concurrent.GeneratedMonitorTest").matches())
+                .isTrue();
+        assertThat(all.matcher("com.google.common.testing.NullPointerTesterTest").matches())
+                .as("Surefire's .*Tester.class leaves NullPointerTesterTest in")
+                .isTrue();
+        assertThat(all.matcher("com.google.common.base.FooTest$NestedTest").matches()).isTrue();
+    }
+
+    @Test
+    void include_classes_leave_out_every_class_they_do_not_name() {
+        List<String> unrun = JUnitClassFilter.unrunClasses(List.of("*SlowTest"), List.of("*Test", "*IT"));
+        Pattern kept = Pattern.compile(JUnitClassFilter.filter(null, JUnitClassFilter.excludeBody(unrun), null));
+        assertThat(kept.matcher("com.acme.CodecTest").matches()).isTrue();
+        assertThat(kept.matcher("com.acme.OrdersIT").matches()).isTrue();
+        assertThat(kept.matcher("com.acme.CodecSlowTest").matches()).isFalse();
+        assertThat(kept.matcher("com.acme.CodecHelper").matches()).isFalse();
+        assertThat(kept.matcher("com.acme.Outer$InnerTest").matches())
+                .as("a nested class is judged by its own name, as Surefire judges its class file")
+                .isTrue();
+        assertThat(kept.matcher("com.acme.CodecTest$Helper").matches()).isFalse();
+        assertThat(JUnitClassFilter.unrunClasses(List.of("*SlowTest"), List.of())).containsExactly("*SlowTest");
+    }
+
+    @Test
+    void a_regex_pattern_is_never_split_at_a_hash() {
+        assertThat(JUnitClassFilter.methodArgs(List.of("regex:.*[#]Test"))).isEmpty();
+        Pattern re = Pattern.compile(JUnitClassFilter.patternRegex(List.of("regex:com\\.acme\\..*Test")));
+        assertThat(re.matcher("com.acme.FooTest").matches()).isTrue();
+        assertThat(re.matcher("org.acme.FooTest").matches()).isFalse();
+    }
+
+    @Test
+    void nested_classes_reach_the_runner_and_the_stamp() {
+        ForkSpec kept = new ForkSpec(
+                true, false, 0, false, List.of(), List.of(), List.of(), List.of(), List.of(), false, true);
+        ForkSpec dropped = classes(List.of(), List.of());
+        assertThat(kept.runnerArgs(SuiteFilter.NONE, List.of())).contains(ForkSpec.NESTED_CLASSES_ARG);
+        assertThat(dropped.runnerArgs(SuiteFilter.NONE, List.of())).doesNotContain(ForkSpec.NESTED_CLASSES_ARG);
+        assertThat(kept.token()).isNotEqualTo(dropped.token());
+        assertThat(new JUnitLauncher().withFork(kept).pullWorkerArgs(1, Path.of("classes")))
+                .contains(ForkSpec.NESTED_CLASSES_ARG);
+    }
+
     /** A launch of the classes {@code patterns} name, less those {@code excluded} names. */
     private static ForkSpec classes(List<String> patterns, List<String> excluded) {
         return new ForkSpec(true, false, 0, false, List.of(), List.of(), List.of(), patterns, excluded, false);

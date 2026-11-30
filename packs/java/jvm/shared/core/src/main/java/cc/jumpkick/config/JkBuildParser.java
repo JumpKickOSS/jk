@@ -601,6 +601,8 @@ public final class JkBuildParser {
         if (node.isPresent()) build = build.withNode(node.get());
         BuildBlock.Resources resources = ManifestResources.parse(result);
         if (!resources.isEmpty()) build = build.withResources(resources);
+        List<String> jarExclude = ManifestJar.exclude(result);
+        if (!jarExclude.isEmpty()) build = build.withJarExclude(jarExclude);
         Optional<BuildBlock.War> war = ManifestTables.parseWar(result);
         if (war.isPresent()) build = build.withWar(war.get());
         Optional<Jlink> jlink = ManifestJlink.parse(result);

@@ -80,10 +80,37 @@ final class PackageActions {
                 "toolchain",
                 a.toolchain,
                 "key",
-                Planner.key(a.code, "main", main, "pom", pomDigest, "attributes", MiniJson.write(attrs)),
+                jarKey(a, main, pomDigest, attrs),
                 "run",
-                worker(J.obj(
-                        "op", "jar", "mainClass", main.isEmpty() ? null : main, "pom", pom, "attributes", attrs))));
+                worker(jarSpec(a, main, pom, attrs))));
+    }
+
+    /** The worker's jar op: the main class, the POM, the attributes, and {@code [jar] exclude} when set. */
+    private static Map<String, Object> jarSpec(
+            MemberActions a, String main, @Nullable String pom, Map<String, Object> attrs) {
+        Map<String, Object> spec =
+                J.obj("op", "jar", "mainClass", main.isEmpty() ? null : main, "pom", pom, "attributes", attrs);
+        List<String> exclude = a.b.build().jarExclude();
+        if (!exclude.isEmpty()) spec.put("exclude", new ArrayList<Object>(exclude));
+        return spec;
+    }
+
+    /** The plain jar's key: the main class, the POM, the attributes and {@code [jar] exclude} when set. */
+    private static Map<String, Object> jarKey(
+            MemberActions a, String main, String pomDigest, Map<String, Object> attrs) {
+        List<String> exclude = a.b.build().jarExclude();
+        if (exclude.isEmpty())
+            return Planner.key(a.code, "main", main, "pom", pomDigest, "attributes", MiniJson.write(attrs));
+        return Planner.key(
+                a.code,
+                "main",
+                main,
+                "pom",
+                pomDigest,
+                "attributes",
+                MiniJson.write(attrs),
+                "exclude",
+                String.join("\n", exclude));
     }
 
     /**

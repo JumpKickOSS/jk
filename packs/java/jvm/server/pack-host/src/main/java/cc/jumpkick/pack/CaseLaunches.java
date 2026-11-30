@@ -57,7 +57,11 @@ final class CaseLaunches {
         if (launches.isEmpty()) return;
         List<Object> common = new ArrayList<>();
         common.add(J.obj("role", "test-classes", "action", a.compileTest, "output", "test-classes"));
-        common.add(J.obj("role", "classpath", "action", a.compile, "output", "classes"));
+        // [test] on-jar: the tests read the module's jar, as the build's own test classpath holds it
+        // (Gradle's java-test-fixtures): what the jar leaves out ([jar] exclude) is not there.
+        if (a.b.build().testScan().onJar() && a.want.jar())
+            common.add(J.obj("role", "classpath", "action", a.prefix + "java:jar", "output", "jar"));
+        else common.add(J.obj("role", "classpath", "action", a.compile, "output", "classes"));
         if (fixtures) common.add(J.obj("role", "classpath", "action", a.compileFixtures, "output", "classes"));
         // Tests with a module descriptor of their own run on the module path (CaseRun, TestModules),
         // where a sibling is the module its jar is: they read the siblings' jars. Other tests read

@@ -472,6 +472,48 @@ class JkBuildParserProjectTest {
     }
 
     @Test
+    void parses_the_declared_test_class_selection_and_jar_excludes() {
+        var empty = JkBuildParser.parse(PROJECT).build();
+        assertThat(empty.testScan()).isEqualTo(BuildBlock.TestScan.DEFAULT);
+        assertThat(empty.jarExclude()).isEmpty();
+        var build = JkBuildParser.parse(PROJECT + """
+
+                [test]
+                include-classes = ["*Test", "regex:.*IT"]
+                exclude-classes = ["regex:.*[$]\\\\d+"]
+                nested-classes = true
+                on-jar = true
+
+                [jar]
+                exclude = ["org/acme/inject/Dispatcher.class", "org/acme/internal/"]
+                """).build();
+        assertThat(build.testScan()).isEqualTo(new BuildBlock.TestScan(List.of("*Test", "regex:.*IT"), true, true));
+        assertThat(build.testExcludeClasses()).containsExactly("regex:.*[$]\\d+");
+        assertThat(build.jarExclude()).containsExactly("org/acme/inject/Dispatcher.class", "org/acme/internal/");
+        assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
+
+                [test]
+                nested-classes = "yes"
+                """))
+                .isInstanceOf(JkBuildParseException.class)
+                .hasMessageContaining("[test].nested-classes must be true or false");
+        assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
+
+                [jar]
+                exclude = "org/acme/**"
+                """))
+                .isInstanceOf(JkBuildParseException.class)
+                .hasMessageContaining("[jar] exclude must be an array");
+        assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
+
+                [jar]
+                include = ["org/acme/**"]
+                """))
+                .isInstanceOf(JkBuildParseException.class)
+                .hasMessageContaining("[jar]");
+    }
+
+    @Test
     void parses_test_exclude_dependencies_as_group_artifact_coordinates() {
         assertThat(JkBuildParser.parse(PROJECT).build().testExcludeDependencies())
                 .isEmpty();
