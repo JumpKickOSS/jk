@@ -387,8 +387,7 @@ final class TestPlugins {
             for (Xpp3Dom config : configs) {
                 // reuseForks = false with forked JVMs (forkCount above 0): each class in a JVM of
                 // its own, which the argLine's heap (commons-io's -Xmx25M) is sized for.
-                boolean reuse = EnvValues.parseBool(
-                                PluginFacts.usable(PluginFacts.text(config.getChild("reuseForks"))))
+                boolean reuse = EnvValues.parseBool(PluginFacts.usable(PluginFacts.text(config.getChild("reuseForks"))))
                         .orElse(true);
                 String forks = PluginFacts.usable(PluginFacts.text(config.getChild("forkCount")));
                 if (!reuse && !inProcess(forks)) jvmPerClass = true;

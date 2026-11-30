@@ -34,8 +34,10 @@ import cc.jumpkick.task.JavaCompile;
 import cc.jumpkick.task.KeyOwner;
 import cc.jumpkick.task.ModuleEnvKeys;
 import java.io.IOException;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.PathMatcher;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -82,8 +84,8 @@ public final class PlannerVersions {
      */
     static List<Path> sources(ReleaseSources entry, Path moduleDir) throws IOException {
         Set<Path> out = new LinkedHashSet<>();
-        List<java.nio.file.PathMatcher> include = new ArrayList<>();
-        for (String g : entry.include()) include.add(java.nio.file.FileSystems.getDefault().getPathMatcher("glob:" + g));
+        List<PathMatcher> include = new ArrayList<>();
+        for (String g : entry.include()) include.add(FileSystems.getDefault().getPathMatcher("glob:" + g));
         for (String rel : entry.src()) {
             Path root = moduleDir.resolve(rel).normalize();
             if (!Files.isDirectory(root)) continue;

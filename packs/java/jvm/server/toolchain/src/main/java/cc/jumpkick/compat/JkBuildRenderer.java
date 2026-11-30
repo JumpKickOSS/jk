@@ -194,7 +194,9 @@ public final class JkBuildRenderer {
                     .append(quote(idle % 1000 == 0 ? idle / 1000 + "s" : idle + "ms"))
                     .append('\n');
         if (build.testJvm().classesPerJvm() > 0)
-            sb.append("classes-per-jvm = ").append(build.testJvm().classesPerJvm()).append('\n');
+            sb.append("classes-per-jvm = ")
+                    .append(build.testJvm().classesPerJvm())
+                    .append('\n');
         if (!build.testJvm().jvmArgs().isEmpty())
             sb.append("jvm-args = ").append(list(build.testJvm().jvmArgs())).append('\n');
         if (!build.testJvm().systemProperties().isEmpty()) {
@@ -320,7 +322,12 @@ public final class JkBuildRenderer {
             String src = r.src().size() == 1 ? quote(r.src().get(0)) : list(r.src());
             sb.append(r.release()).append(" = ");
             if (r.include().isEmpty()) sb.append(src);
-            else sb.append("{ src = ").append(src).append(", include = ").append(list(r.include())).append(" }");
+            else
+                sb.append("{ src = ")
+                        .append(src)
+                        .append(", include = ")
+                        .append(list(r.include()))
+                        .append(" }");
             sb.append('\n');
         }
     }

@@ -39,7 +39,9 @@ class TestWatchTest {
 
     @Test
     void noThreadOfTheClassGivesMainElseTheWholeDump() {
-        assertThat(TestWatch.relevant(DUMP, List.of("x.Y"))).startsWith("\"main\"").doesNotContain("worker");
+        assertThat(TestWatch.relevant(DUMP, List.of("x.Y")))
+                .startsWith("\"main\"")
+                .doesNotContain("worker");
         assertThat(TestWatch.relevant("(no thread dump: jcmd exited 1)", List.of("x.Y")))
                 .isEqualTo("(no thread dump: jcmd exited 1)");
     }

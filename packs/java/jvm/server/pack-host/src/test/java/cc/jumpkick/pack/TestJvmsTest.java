@@ -82,6 +82,8 @@ class TestJvmsTest {
         assertThat(p.heapBytes()).isEqualTo(-1);
         assertThat(p.childBytes()).isEqualTo(3 * TestJvms.perJvm(25L << 20));
         assertThat(TestJvms.perClass(cold, List.of(), 2, 24).jvms()).isEqualTo(2);
-        assertThat(TestJvms.perClass(TestJvms.planSplit(List.of(), 6, 0, 24), List.of(), 400, 8).jvms()).isEqualTo(6);
+        assertThat(TestJvms.perClass(TestJvms.planSplit(List.of(), 6, 0, 24), List.of(), 400, 8)
+                        .jvms())
+                .isEqualTo(6);
     }
 }

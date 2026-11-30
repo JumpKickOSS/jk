@@ -290,7 +290,9 @@ final class CaseLaunches {
                 "jvms",
                 jvms.plan().jvms(),
                 "classesPerJvm",
-                a.b.build().testJvm().classesPerJvm() > 0 ? a.b.build().testJvm().classesPerJvm() : null,
+                a.b.build().testJvm().classesPerJvm() > 0
+                        ? a.b.build().testJvm().classesPerJvm()
+                        : null,
                 // [test] idle-timeout: the silence after which a test JVM is taken for hung (TestWatch).
                 "idleTimeoutMs",
                 a.b.build().testIdleTimeoutMs() > 0 ? a.b.build().testIdleTimeoutMs() : null,

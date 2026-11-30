@@ -59,7 +59,8 @@ public record TestJvm(
                 : Collections.unmodifiableMap(new LinkedHashMap<>(systemProperties));
         locale = locale == null || locale.isBlank() ? DEFAULT_LOCALE : locale;
         timezone = timezone == null || timezone.isBlank() ? DEFAULT_TIMEZONE : timezone;
-        if (classesPerJvm < 0) throw new IllegalArgumentException("classes-per-jvm must be 0 or more: " + classesPerJvm);
+        if (classesPerJvm < 0)
+            throw new IllegalArgumentException("classes-per-jvm must be 0 or more: " + classesPerJvm);
     }
 
     /** Flags, properties, locale and zone, any number of classes per JVM. */

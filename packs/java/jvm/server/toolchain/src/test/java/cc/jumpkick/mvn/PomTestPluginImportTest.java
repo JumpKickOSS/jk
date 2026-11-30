@@ -211,9 +211,13 @@ class PomTestPluginImportTest {
         assertThat(result.jkBuild().build().testJvm().jvmArgs()).containsExactly("-Xmx25M");
         String rendered = JkBuildRenderer.render(result.jkBuild());
         assertThat(rendered).contains("classes-per-jvm = 1\n");
-        assertThat(JkBuildParser.parse(rendered).build().testJvm().classesPerJvm()).isEqualTo(1);
+        assertThat(JkBuildParser.parse(rendered).build().testJvm().classesPerJvm())
+                .isEqualTo(1);
         assertThat(TestImporters.importXml(tempDir.resolve("b"), pom.replace("FORKS", "0"))
-                        .jkBuild().build().testJvm().classesPerJvm())
+                        .jkBuild()
+                        .build()
+                        .testJvm()
+                        .classesPerJvm())
                 .isZero();
     }
 

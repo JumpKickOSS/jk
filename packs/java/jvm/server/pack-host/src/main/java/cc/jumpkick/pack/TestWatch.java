@@ -18,8 +18,10 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
@@ -74,7 +76,8 @@ final class TestWatch {
             }
         }
         if (!pulled) return DEFAULT_SUITE_MS;
-        return DEFAULT_PULL_MS * HostLoad.factor(HostLoad.loadAverage(), Runtime.getRuntime().availableProcessors());
+        return DEFAULT_PULL_MS
+                * HostLoad.factor(HostLoad.loadAverage(), Runtime.getRuntime().availableProcessors());
     }
 
     /** The JVM printed a line. */
@@ -120,8 +123,8 @@ final class TestWatch {
         Path jcmd = javaHome.resolve("bin").resolve(Os.isWindows() ? "jcmd.exe" : "jcmd");
         if (!Files.isRegularFile(jcmd)) return "(no thread dump: " + jcmd + " does not exist)";
         try {
-            Process p = ChildEnv.start(new ProcessBuilder(jcmd.toString(), Long.toString(pid), "Thread.print")
-                    .redirectErrorStream(true));
+            Process p = ChildEnv.start(
+                    new ProcessBuilder(jcmd.toString(), Long.toString(pid), "Thread.print").redirectErrorStream(true));
             p.getOutputStream().close();
             Future<byte[]> out = JkThreads.platform().submit(() -> readAll(p.getInputStream()));
             if (!p.waitFor(DUMP_MS, TimeUnit.MILLISECONDS)) {
@@ -131,7 +134,7 @@ final class TestWatch {
             String text = new String(out.get(5, TimeUnit.SECONDS), StandardCharsets.UTF_8);
             if (p.exitValue() != 0) return "(no thread dump: jcmd exited " + p.exitValue() + ": " + text.strip() + ")";
             return text;
-        } catch (IOException | java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException e) {
+        } catch (IOException | ExecutionException | TimeoutException e) {
             return "(no thread dump: " + e + ")";
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();

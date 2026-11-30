@@ -288,11 +288,13 @@ public final class ManifestTables {
             }
             Object raw = table.get(List.of(key));
             String where = "[multi-release] " + key;
-            String shape = where + " must be a source root, an array of them, or { src = …, include = [\"module-info.java\"] }";
+            String shape = where
+                    + " must be a source root, an array of them, or { src = …, include = [\"module-info.java\"] }";
             List<String> include = List.of();
             if (raw instanceof TomlTable entry) {
                 for (String k : entry.keySet()) {
-                    if (!k.equals("src") && !k.equals("include")) throw new JkBuildParseException(shape + ", not `" + k + "`");
+                    if (!k.equals("src") && !k.equals("include"))
+                        throw new JkBuildParseException(shape + ", not `" + k + "`");
                 }
                 raw = entry.get(List.of("src"));
                 if (raw == null) throw new JkBuildParseException(where + " names no source root (src)");
@@ -301,7 +303,8 @@ public final class ManifestTables {
                     include = strings(inc, where + ".include must be an array of globs under the roots");
                     for (String g : include) {
                         if (g.isBlank() || g.startsWith("/") || g.contains("..")) {
-                            throw new JkBuildParseException(where + ".include: `" + g + "` is not a glob under the roots");
+                            throw new JkBuildParseException(
+                                    where + ".include: `" + g + "` is not a glob under the roots");
                         }
                     }
                 }

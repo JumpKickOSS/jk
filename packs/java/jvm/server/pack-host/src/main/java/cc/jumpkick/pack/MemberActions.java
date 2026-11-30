@@ -13,12 +13,14 @@ import cc.jumpkick.jsonl.MiniJson;
 import cc.jumpkick.model.JavacConfig;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Profile;
+import cc.jumpkick.model.ReleaseSources;
 import cc.jumpkick.model.Scope;
 import cc.jumpkick.plugin.manifest.PluginContributions;
 import cc.jumpkick.repo.RepoGroup;
 import cc.jumpkick.run.TaskNames;
 import java.io.IOException;
 import java.io.InterruptedIOException;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -168,9 +170,9 @@ final class MemberActions {
     /** The main root's {@code module-info.java}, member-relative, when a [multi-release] entry takes it ({@link #mainSourceInput}); else null. */
     static @Nullable String versionedDescriptor(Members.Member m) {
         String root = mainRoot(Planner.Layout.of(m).mainSources());
-        for (cc.jumpkick.model.ReleaseSources e : m.build().build().multiRelease()) {
+        for (ReleaseSources e : m.build().build().multiRelease()) {
             boolean takes = e.include().isEmpty()
-                    || e.include().stream().anyMatch(g -> java.nio.file.FileSystems.getDefault()
+                    || e.include().stream().anyMatch(g -> FileSystems.getDefault()
                             .getPathMatcher("glob:" + g)
                             .matches(Path.of(MODULE_INFO)));
             if (!takes) continue;
@@ -196,7 +198,7 @@ final class MemberActions {
      */
     private List<Map<String, Object>> versions(int release, List<Object> ins) {
         List<Map<String, Object>> out = new ArrayList<>();
-        for (cc.jumpkick.model.ReleaseSources e : b.build().multiRelease()) {
+        for (ReleaseSources e : b.build().multiRelease()) {
             List<String> globs = e.include().isEmpty() ? List.of("**/*.java") : e.include();
             for (String root : e.src()) {
                 String r = root.replace('\\', '/');

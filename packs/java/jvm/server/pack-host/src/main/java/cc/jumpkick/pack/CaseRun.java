@@ -467,8 +467,7 @@ final class CaseRun {
         // Pipe readers on platform threads: a virtual thread blocked in a pipe read pins its carrier.
         Future<?> errPump =
                 JkThreads.platform().submit(() -> pump(proc.getErrorStream(), "stderr", false, null, watch));
-        Future<?> outPump =
-                JkThreads.platform().submit(() -> pump(proc.getInputStream(), "stdout", true, pull, watch));
+        Future<?> outPump = JkThreads.platform().submit(() -> pump(proc.getInputStream(), "stdout", true, pull, watch));
         int exit = waitFor(proc, watch, javaHome, pull);
         await(outPump);
         await(errPump);
@@ -725,6 +724,7 @@ final class CaseRun {
         final WorkerCommands commands;
         /** The classes this JVM runs before it is told DONE; 0 for no limit. */
         final int budget;
+
         private int served;
         volatile @Nullable String held;
         volatile boolean done;
@@ -757,8 +757,7 @@ final class CaseRun {
      * Wait for test JVM {@code proc}, killing it and its children when the execution is cancelled
      * or {@code watch} takes it for hung ({@link #hung}).
      */
-    private int waitFor(Process proc, TestWatch watch, Path javaHome, @Nullable Pull pull)
-            throws InterruptedException {
+    private int waitFor(Process proc, TestWatch watch, Path javaHome, @Nullable Pull pull) throws InterruptedException {
         try {
             while (!proc.waitFor(200, TimeUnit.MILLISECONDS)) {
                 if (call.cancelled) kill(proc);
@@ -826,7 +825,9 @@ final class CaseRun {
         synchronized (errors) {
             errors.add(message);
         }
-        x.event("diagnostic", J.obj("diagnostic", J.obj("severity", "error", "code", "java:test-hung", "message", message)));
+        x.event(
+                "diagnostic",
+                J.obj("diagnostic", J.obj("severity", "error", "code", "java:test-hung", "message", message)));
         String[] lines = dump.split("\\R");
         for (int i = 0; i < Math.min(lines.length, TestWatch.DUMP_LINES); i++) {
             x.event("output", J.obj("stream", "stderr", "line", lines[i]));
@@ -945,8 +946,7 @@ final class CaseRun {
         return tail.isEmpty() ? "" : ": " + String.join(" | ", tail);
     }
 
-    private void pump(
-            InputStream in, String stream, boolean protocol, @Nullable Pull pull, @Nullable TestWatch watch) {
+    private void pump(InputStream in, String stream, boolean protocol, @Nullable Pull pull, @Nullable TestWatch watch) {
         try (BufferedReader r = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
             String line;
             while ((line = r.readLine()) != null) {
@@ -980,7 +980,8 @@ final class CaseRun {
             return;
         }
         if (watch != null) {
-            if (kind.equals("started") && type.contains("TEST")) watch.started(J.str(e, "uniqueId", ""), J.str(e, "display"));
+            if (kind.equals("started") && type.contains("TEST"))
+                watch.started(J.str(e, "uniqueId", ""), J.str(e, "display"));
             else if (kind.equals("finished") || kind.equals("skipped")) watch.ended(J.str(e, "uniqueId", ""));
         }
         if (kind.equals("finished") && !type.contains("TEST"))

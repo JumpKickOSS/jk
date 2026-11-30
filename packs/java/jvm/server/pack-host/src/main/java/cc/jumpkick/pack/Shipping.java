@@ -266,7 +266,10 @@ final class Shipping {
                         "skip",
                         MemberActions.versionedDescriptor(m) == null
                                 ? null
-                                : J.list(m.dir().resolve(MemberActions.versionedDescriptor(m)).normalize().toString()),
+                                : J.list(m.dir()
+                                        .resolve(MemberActions.versionedDescriptor(m))
+                                        .normalize()
+                                        .toString()),
                         "options",
                         options,
                         "strict",

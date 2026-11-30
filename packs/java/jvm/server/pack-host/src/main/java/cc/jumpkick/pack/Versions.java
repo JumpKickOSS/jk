@@ -2,6 +2,7 @@
 package cc.jumpkick.pack;
 
 import cc.jumpkick.host.Classpaths;
+import cc.jumpkick.host.ModuleDescriptors;
 import cc.jumpkick.host.ModulePath;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.java.compiler.JavaCompileJob;
@@ -12,7 +13,9 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.IntFunction;
 import java.util.jar.Attributes;
 import org.jspecify.annotations.Nullable;
 
@@ -43,7 +46,7 @@ final class Versions {
      */
     static Result compile(
             List<Map<String, Object>> versions,
-            java.util.function.IntFunction<List<Path>> sources,
+            IntFunction<List<Path>> sources,
             Path classes,
             List<Path> classpath,
             List<String> args,
@@ -99,7 +102,13 @@ final class Versions {
             PathUtil.deleteRecursively(out);
             Files.createDirectories(out);
             ZincJavaCompiler.Result r = ZincJavaCompiler.compileResident(new JavaCompileJob(
-                    srcs, cp, out, scratch.resolve("state-" + release), scratch.resolve("gen-" + release), at, options,
+                    srcs,
+                    cp,
+                    out,
+                    scratch.resolve("state-" + release),
+                    scratch.resolve("gen-" + release),
+                    at,
+                    options,
                     processorPath));
             diags.addAll(r.diagnostics());
             if (!r.success()) return new Result(false, diags, compiled);
@@ -129,7 +138,9 @@ final class Versions {
     static List<Path> modularSiblings(List<Path> cp, int release, List<String> options) {
         List<Path> out = new ArrayList<>();
         for (Path entry : cp) {
-            Path versioned = Files.isRegularFile(entry.resolve("module-info.class")) ? null : versionedDescriptor(entry, release);
+            Path versioned = Files.isRegularFile(entry.resolve("module-info.class"))
+                    ? null
+                    : versionedDescriptor(entry, release);
             if (versioned == null) {
                 out.add(entry);
                 continue;
@@ -147,7 +158,8 @@ final class Versions {
 
     /** The highest {@code META-INF/versions/<n>} of {@code tree} at or below {@code release} holding a module descriptor. */
     static @Nullable Path versionedDescriptor(Path tree, int release) {
-        for (Map.Entry<Integer, Path> e : versionDirs(tree, release).descendingMap().entrySet()) {
+        for (Map.Entry<Integer, Path> e :
+                versionDirs(tree, release).descendingMap().entrySet()) {
             if (Files.isRegularFile(e.getValue().resolve("module-info.class"))) return e.getValue();
         }
         return null;
@@ -158,8 +170,8 @@ final class Versions {
      * the directory holds no packages of its own, so it is no module a finder would accept).
      */
     private static ModulePath.@Nullable Declared compiledName(Path dir) {
-        return cc.jumpkick.host.ModuleDescriptors.of(dir)
-                .map(d -> new ModulePath.Declared(d.name(), java.util.Set.of()))
+        return ModuleDescriptors.of(dir)
+                .map(d -> new ModulePath.Declared(d.name(), Set.of()))
                 .orElse(null);
     }
 

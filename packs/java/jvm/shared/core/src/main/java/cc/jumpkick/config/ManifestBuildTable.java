@@ -386,7 +386,8 @@ final class ManifestBuildTable {
         // [test] classes-per-jvm — how many test classes one test JVM runs before a fresh one takes
         // the next (1: a JVM per class, Surefire's reuseForks = false); 0 or absent for no limit.
         if (test.contains("classes-per-jvm")) {
-            String shape = "[test].classes-per-jvm must be a whole number of classes, 0 for no limit: classes-per-jvm = 1";
+            String shape =
+                    "[test].classes-per-jvm must be a whole number of classes, 0 for no limit: classes-per-jvm = 1";
             if (!(test.get("classes-per-jvm") instanceof Long n) || n < 0 || n > Integer.MAX_VALUE) {
                 throw JkBuildParseException.at(test, "classes-per-jvm", shape);
             }

@@ -307,7 +307,8 @@ final class PluginFacts {
         for (PluginExecution execution : compiler.get().getExecutions()) {
             CompileStep step = compileStep(execution);
             if (step == (test ? CompileStep.MAIN : CompileStep.TEST)) continue;
-            if (execution.getConfiguration() instanceof Xpp3Dom config && !multiReleaseOutput(config)) configs.add(config);
+            if (execution.getConfiguration() instanceof Xpp3Dom config && !multiReleaseOutput(config))
+                configs.add(config);
         }
         for (Xpp3Dom config : configs) {
             Xpp3Dom list = config.getChild(element);
@@ -322,7 +323,7 @@ final class PluginFacts {
 
     /** Whether a compiler execution writes {@code META-INF/versions/} ({@code <multiReleaseOutput>}): a [multi-release] entry. */
     static boolean multiReleaseOutput(Xpp3Dom config) {
-        return cc.jumpkick.config.EnvValues.parseBool(usable(text(config.getChild("multiReleaseOutput"))))
+        return EnvValues.parseBool(usable(text(config.getChild("multiReleaseOutput"))))
                 .orElse(false);
     }
 
@@ -622,7 +623,8 @@ final class PluginFacts {
         Path path = Path.of(declared);
         Path abs = path.isAbsolute() ? path : dir.toPath().resolve(path);
         if (!abs.normalize().startsWith(dir.toPath().normalize()) || !Files.isDirectory(abs)) return null;
-        String rel = dir.toPath().normalize().relativize(abs.normalize()).toString().replace('\\', '/');
+        String rel =
+                dir.toPath().normalize().relativize(abs.normalize()).toString().replace('\\', '/');
         return rel.isEmpty() || rel.equals("src/test/java") || rel.equals("test/src") ? null : rel;
     }
 
