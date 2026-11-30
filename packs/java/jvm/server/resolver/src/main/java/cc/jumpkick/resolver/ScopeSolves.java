@@ -203,8 +203,23 @@ final class ScopeSolves {
             Map<String, String> prefs,
             LockProgress progress)
             throws IOException, InterruptedException {
+        if (graph == LockRoots.GraphGroup.PROCESSOR) {
+            // The processor path runs published tools: no workspace coordinate is the member there,
+            // and the member's version an earlier graph decided is no preference for it.
+            Map<String, String> toolPrefs = new HashMap<>(prefs);
+            if (sharedSource != null) {
+                Set<String> members = sharedSource.workspaceModules();
+                toolPrefs.keySet().removeIf(pkg -> members.contains(ga(pkg)));
+                sharedSource.setWorkspaceSubstitution(false);
+            }
+            try {
+                return resolve(graphRoots, inherited, toolPrefs, progress);
+            } finally {
+                if (sharedSource != null) sharedSource.setWorkspaceSubstitution(true);
+            }
+        }
         Resolution resolution = resolve(graphRoots, inherited, new HashMap<>(prefs), progress);
-        if (conditionals == null || graph == LockRoots.GraphGroup.PROCESSOR) return resolution;
+        if (conditionals == null) return resolution;
         Resolution context = graph == LockRoots.GraphGroup.TEST ? main : null;
         return followConditionals(
                 conditionals, graph, graphRoots, resolution, context, inherited, new HashMap<>(prefs), progress);

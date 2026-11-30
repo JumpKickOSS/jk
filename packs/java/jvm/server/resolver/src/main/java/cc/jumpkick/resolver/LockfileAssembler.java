@@ -107,7 +107,24 @@ final class LockfileAssembler {
         mergeGraph(solved.test(), testTags, Scope.TEST, tagsByKey, modByKey);
         mergeGraph(solved.processor(), processorTags, Scope.PROCESSOR, tagsByKey, modByKey);
         withConditionalEdges(solved.joined(), modByKey);
-        modByKey.keySet().removeIf(this::builtByWorkspace);
+        // A member's coordinate is the member on the main and test classpaths, and no row; on the
+        // processor path it is the published artifact the processor graph resolved (Error Prone's
+        // Guava in Guava's own build), a row of that path alone.
+        Map<String, Resolution.ResolvedModule> processorModules = new HashMap<>();
+        for (Resolution.ResolvedModule mod : solved.processor().modules().values()) {
+            processorModules.put(mod.module() + "@" + mod.version(), mod);
+        }
+        for (var it = modByKey.entrySet().iterator(); it.hasNext(); ) {
+            var e = it.next();
+            if (!builtByWorkspace(e.getKey())) continue;
+            Resolution.ResolvedModule published = processorModules.get(e.getKey());
+            if (published == null) {
+                it.remove();
+            } else {
+                e.setValue(published);
+                tagsByKey.put(e.getKey(), EnumSet.of(Scope.PROCESSOR));
+            }
+        }
 
         ArtifactMaterializer materializer =
                 new ArtifactMaterializer((mod, tags, abort) -> toArtifact(mod, tags, fallbackSource, abort), progress);

@@ -339,6 +339,6 @@ public final class PubGrubResolver implements Resolver {
      */
     private boolean builtByWorkspace(String pkg) {
         if (!(source instanceof MavenPackageSource maven)) return false;
-        return maven.workspaceModules().contains(PackageId.parse(pkg).ga());
+        return maven.substitutedModules().contains(PackageId.parse(pkg).ga());
     }
 }

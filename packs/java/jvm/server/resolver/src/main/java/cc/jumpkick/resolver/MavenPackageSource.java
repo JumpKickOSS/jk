@@ -123,6 +123,16 @@ public final class MavenPackageSource implements PackageSource {
     private final Map<String, List<RawEdge>> rawDepsCache = new ConcurrentHashMap<>();
 
     /**
+     * {@link #rawDepsCache} for the graphs that substitute no workspace coordinate (the processor
+     * path, {@link #setWorkspaceSubstitution}): their edges onto a member's coordinate are the
+     * published artifact's.
+     */
+    private final Map<String, List<RawEdge>> toolRawDepsCache = new ConcurrentHashMap<>();
+
+    /** Whether the graph being solved has the workspace serve its members' coordinates. */
+    private volatile boolean substituting = true;
+
+    /**
      * One compile/runtime edge before inherited-exclusion filtering. {@code declaredVersion} is the
      * plain version the POM wrote, or {@code null} when it wrote a range or the edge is synthetic.
      * A {@code constraintOnly} edge is a Gradle metadata {@code dependencyConstraints} entry: it
@@ -301,6 +311,26 @@ public final class MavenPackageSource implements PackageSource {
     /** Coordinates this workspace builds, so a POM edge onto one is the member and not a row. */
     public Set<String> workspaceModules() {
         return workspaceModules.keySet();
+    }
+
+    /**
+     * Whether the graphs solved next have the workspace serve its members' coordinates: on for the
+     * main and test graphs; off for the processor path, which runs the published tool as Maven's
+     * {@code annotationProcessorPaths} does apart from the reactor. Error Prone depends on Guava,
+     * and Guava's own build compiles with it: served by the member it would hold no Guava at all
+     * (JK-NTSY3).
+     */
+    public void setWorkspaceSubstitution(boolean on) {
+        substituting = on;
+    }
+
+    /** The coordinates the graph being solved takes from the workspace: {@link #workspaceModules} or none. */
+    public Set<String> substitutedModules() {
+        return substituted().keySet();
+    }
+
+    private Map<String, String> substituted() {
+        return substituting ? workspaceModules : Map.of();
     }
 
     /**
@@ -606,7 +636,7 @@ public final class MavenPackageSource implements PackageSource {
 
     @Override
     public List<String> versions(String pkg) throws IOException, InterruptedException {
-        String memberVersion = workspaceModules.get(PackageId.parse(pkg).ga());
+        String memberVersion = substituted().get(PackageId.parse(pkg).ga());
         // One catalog entry, the member's own version: the edge onto it carries no constraint, so
         // this is what every POM that asked for the coordinate selects, in any order, every run.
         if (memberVersion != null) return List.of(memberVersion);
@@ -637,7 +667,7 @@ public final class MavenPackageSource implements PackageSource {
     @Override
     public List<String> expandedVersions(String pkg) throws IOException, InterruptedException {
         // The member's version is its whole history: widening never reads a repository for it.
-        String memberVersion = workspaceModules.get(PackageId.parse(pkg).ga());
+        String memberVersion = substituted().get(PackageId.parse(pkg).ga());
         if (memberVersion != null) return List.of(memberVersion);
         Set<String> wanted = wantedVersions(pkg);
         return cachedCandidates(expandedVersionCache, pkg, wanted, () -> {
@@ -711,7 +741,7 @@ public final class MavenPackageSource implements PackageSource {
 
     @Override
     public List<Term> dependencies(String pkg, String version) throws IOException, InterruptedException {
-        if (workspaceModules.containsKey(PackageId.parse(pkg).ga())) return List.of();
+        if (substituted().containsKey(PackageId.parse(pkg).ga())) return List.of();
         long t0 = ResolveProfile.on() ? Clock.SYSTEM.nanos() : 0L;
         Map<String, Set<String>> view = exclusions.viewFor(pkg);
         Set<String> excl = view.keySet();
@@ -766,19 +796,22 @@ public final class MavenPackageSource implements PackageSource {
 
     /** POM edges for {@code pkg@version}, cached without inherited exclusions. */
     private List<RawEdge> rawEdges(String pkg, String version) throws IOException, InterruptedException {
+        // One read of the graph's mode: the edges onto members differ with it, so each mode has a cache.
+        boolean substitute = substituting;
+        Map<String, String> members = substitute ? workspaceModules : Map.of();
+        Map<String, List<RawEdge>> cache = substitute ? rawDepsCache : toolRawDepsCache;
+        // The member stands in for this coordinate, and no repository publishes it at the
+        // member's own version. It contributes no edges, so there is no POM to read.
+        if (members.containsKey(PackageId.parse(pkg).ga())) return List.of();
         // GA@ver: jar/aar (and classifiers) share one POM; BOM warm seeds the default jar: key.
         String key = rawEdgesCacheKey(pkg, version);
-        List<RawEdge> hit = rawDepsCache.get(key);
+        List<RawEdge> hit = cache.get(key);
         if (hit != null) return hit;
         // A relocation's one edge keeps the asking package's type and classifier, so it is cached
         // per package rather than per POM.
         String packageKey = Interned.of(pkg + "@" + version);
-        hit = rawDepsCache.get(packageKey);
+        hit = cache.get(packageKey);
         if (hit != null) return hit;
-
-        // The member stands in for this coordinate, and no repository publishes it at the
-        // member's own version. It contributes no edges, so there is no POM to read.
-        if (workspaceModules.containsKey(PackageId.parse(pkg).ga())) return List.of();
 
         Coordinate coord = withVersion(pkg, version);
         EffectivePom pom;
@@ -801,7 +834,7 @@ public final class MavenPackageSource implements PackageSource {
             String toPkg = relocatedPackage(pkg, to);
             List<RawEdge> redirect =
                     List.of(new RawEdge(toPkg, constraintForManagedEdge(toPkg, to.version()), Set.of(), to.version()));
-            rawDepsCache.put(packageKey, redirect);
+            cache.put(packageKey, redirect);
             return redirect;
         }
 
@@ -839,7 +872,7 @@ public final class MavenPackageSource implements PackageSource {
             String scope = dep.scope();
             if (scope != null && !scope.isEmpty() && !FOLLOWED_SCOPES.contains(scope)) continue;
             if (dep.version() == null || dep.version().isBlank()) continue;
-            String memberVersion = workspaceModules.get(dep.module());
+            String memberVersion = members.get(dep.module());
             if (memberVersion != null) {
                 workspaceSubstitutionNotes.putIfAbsent(
                         dep.module(),
@@ -869,7 +902,7 @@ public final class MavenPackageSource implements PackageSource {
         }
         List<RawEdge> immutable = List.copyOf(out);
         grantDeclaredRepositories(pkg, pom, immutable);
-        rawDepsCache.put(key, immutable);
+        cache.put(key, immutable);
         return immutable;
     }
 
@@ -885,6 +918,7 @@ public final class MavenPackageSource implements PackageSource {
             versionCache.keySet().removeIf(k -> ga.equals(gaOf(k)));
             expandedVersionCache.keySet().removeIf(k -> ga.equals(gaOf(k)));
             rawDepsCache.keySet().removeIf(k -> k.startsWith(ga + "@") || k.startsWith(ga + ":"));
+            toolRawDepsCache.keySet().removeIf(k -> k.startsWith(ga + "@") || k.startsWith(ga + ":"));
         }
     }
 
@@ -1177,7 +1211,7 @@ public final class MavenPackageSource implements PackageSource {
             if (!dep.positive()) continue;
             String pkg = dep.pkg();
             // The workspace answers this coordinate; no repository publishes the member's version.
-            if (workspaceModules.containsKey(PackageId.parse(pkg).ga())) continue;
+            if (substituted().containsKey(PackageId.parse(pkg).ga())) continue;
             Optional<String> exact = dep.versions().asExactSingleton();
             budget--;
             prefetches.submit(() -> {
