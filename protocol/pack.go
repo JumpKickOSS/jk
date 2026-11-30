@@ -645,9 +645,16 @@ type MemberReadResult struct {
 	Toolchains []ToolchainRequest `json:"toolchains,omitempty"`
 	// Deprecated: Packages is read by nothing (deps/resolve answers what a member uses); jkd
 	// ignores it and the field leaves the contract at pack/2. Hosts should stop sending it.
-	Packages    []PackageRequest `json:"packages,omitempty"`
-	Section     json.RawMessage  `json:"section,omitempty"`
-	Diagnostics []Diagnostic     `json:"diagnostics,omitempty"`
+	Packages []PackageRequest `json:"packages,omitempty"`
+	Section  json.RawMessage  `json:"section,omitempty"`
+	// SourceRoots are the directories whose files the member's builds compile, relative to the
+	// member's directory and slash-separated (one may climb out of it: "../shared/src"). A code
+	// file of the member under none of them is one no build compiles (a resource that happens to
+	// be source text): the graph grades it from its syntactic facts for good and does not wait
+	// for exact ones. Absent: the pack does not say, and every code file of the member counts as
+	// one a build may compile.
+	SourceRoots []string     `json:"sourceRoots,omitempty"`
+	Diagnostics []Diagnostic `json:"diagnostics,omitempty"`
 	// Reads is what the answer read beyond its request, for the plan cache.
 	Reads *PlanReads `json:"reads,omitempty"`
 }

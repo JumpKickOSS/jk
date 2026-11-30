@@ -39,6 +39,10 @@ type GraphCoverage struct {
 	// Unextracted text files of the tree no graph extractor reads: no answer searched them. Not
 	// counted in Files.
 	Unextracted int `json:"unextracted,omitempty"`
+	// NoBuild files are code no build compiles (outside every source root their member's pack
+	// named: resources that are source text), read by a parser only and never to be exact.
+	// Counted in Files, not in Syntactic: they do not keep an answer from being complete.
+	NoBuild int `json:"noBuild,omitempty"`
 }
 
 // GraphTally counts the edges an answer rests on by grade.

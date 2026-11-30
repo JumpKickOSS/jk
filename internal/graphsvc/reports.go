@@ -523,8 +523,8 @@ func (st *wsState) reportState() (built map[string]bool, stale, never map[string
 	}
 	for p, rec := range st.files {
 		d := memberOf(st.ws.Members, p)
-		if !built[d] && !empty[d] || st.reg == nil {
-			continue
+		if !built[d] && !empty[d] || st.reg == nil || st.noBuild(p) {
+			continue // no build compiles a file outside its member's source roots
 		}
 		code := slices.ContainsFunc(st.reg.For(p), skipForExact)
 		// A source only a compile reads (compiledonly.go) counts once a build gave it facts: then

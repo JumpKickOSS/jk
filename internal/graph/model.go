@@ -102,9 +102,14 @@ func (t Tally) Grounded() bool { return t[Inferred] == 0 && t[Ambiguous] == 0 }
 // files of the tree no extractor reads at all (no graph extractor claims their kind:
 // [UnreadFile.NoExtractor]): not in Files and not against [Coverage.Exact], since no type
 // checker reads them either, but every answer says how many were not searched.
+//
+// NoBuild counts the code files no build compiles ([Graph.NoBuild]: outside every source root
+// their member's pack named, a resource that is source text): in Files, read by a parser only,
+// and final, so not in Syntactic or Partial and not against [Coverage.Exact].
 type Coverage struct {
 	Files, Syntactic, Partial, Unread int
 	Unextracted                       int
+	NoBuild                           int
 }
 
 // Exact reports whether every involved file had exact-tier facts and was read

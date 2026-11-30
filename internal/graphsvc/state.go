@@ -100,6 +100,8 @@ type table struct {
 	Files     []*fileRec    `json:"files"`
 	Members   []*memberRec  `json:"members,omitempty"`
 	Reports   []*reportRec  `json:"reports,omitempty"`
+	// SourceRoots are, by member directory, the source roots its pack named (nobuild.go).
+	SourceRoots map[string][]string `json:"sourceRoots,omitempty"`
 }
 
 // bulkRead is the number of files a refresh reads above which it is a bulk read (a first index,
@@ -208,9 +210,13 @@ type wsState struct {
 	regOnly []string          // the compiled-only suffixes reg was registered with (likewise)
 	files   map[string]*fileRec
 	members map[string]*memberRec
-	linker  *graph.Linker
-	graph   *graph.Graph
-	units   map[string]string // linker unit -> blob, for the loader
+	// roots are the source roots each member's pack named, workspace-relative (nobuild.go);
+	// noBuildFiles the files under none of them, nil until asked after a refresh.
+	roots        map[string][]string
+	noBuildFiles map[string]bool
+	linker       *graph.Linker
+	graph        *graph.Graph
+	units        map[string]string // linker unit -> blob, for the loader
 
 	indexedAt, refreshedAt time.Time
 	indexWall, refreshWall time.Duration
@@ -324,6 +330,7 @@ func (st *wsState) load() {
 	for _, r := range t.Reports {
 		st.reports[r.Action+"\x00"+r.Path] = r
 	}
+	st.roots, st.noBuildFiles = t.SourceRoots, nil
 	st.graph = g
 	st.warmLater()
 	st.gen = t.Gen
@@ -475,6 +482,8 @@ type result struct {
 func (st *wsState) refresh(ctx context.Context, w Workspace) error {
 	start := time.Now()
 	st.ws = w
+	st.noteRoots(w)
+	st.noBuildFiles = nil
 	if env := envOf(ctx); env != nil {
 		st.env = env
 	}
@@ -1264,7 +1273,7 @@ func (st *wsState) persistLater() {
 	}
 	st.gen++
 	gen := st.gen
-	t := table{Root: st.root, Gen: gen, IndexedAt: st.indexedAt, IndexWall: st.indexWall}
+	t := table{Root: st.root, Gen: gen, IndexedAt: st.indexedAt, IndexWall: st.indexWall, SourceRoots: maps.Clone(st.roots)}
 	paths := make([]string, 0, len(st.files))
 	for p := range st.files {
 		paths = append(paths, p)
@@ -1562,6 +1571,7 @@ func (st *wsState) view() View {
 	if v.Graph == nil {
 		v.Graph = graph.NewLinker(st.root).Graph().WithUnread(st.unread)
 	}
+	v.Graph = v.Graph.WithNoBuild(st.noBuildSet())
 	dirs := make([]string, 0, len(st.members))
 	for d := range st.members {
 		dirs = append(dirs, d)

@@ -3,6 +3,7 @@ package pipeline
 import (
 	"cmp"
 	"context"
+	"maps"
 	"slices"
 
 	"jumpkick.build/jk/internal/cas"
@@ -28,11 +29,12 @@ func (g graphSource) Workspace(ctx context.Context, dir string) (graphsvc.Worksp
 	w, mgr := e.current()
 	e.mu.Lock()
 	inproc := e.inproc
+	roots := maps.Clone(e.sourceRoots)
 	e.mu.Unlock()
 	out := graphsvc.Workspace{Root: loc.Root, Reports: e.graphReports()}
 	envNames := map[string][]string{}
 	for _, m := range w.Members() {
-		out.Members = append(out.Members, graphsvc.Member{Dir: m.ID, Packs: slices.Clone(m.Packs)})
+		out.Members = append(out.Members, graphsvc.Member{Dir: m.ID, Packs: slices.Clone(m.Packs), SourceRoots: roots[m.ID]})
 	}
 	for _, d := range g.p.descs {
 		if d.Graph != nil && len(d.Graph.SkipDirs) > 0 {
@@ -111,11 +113,18 @@ func (p *Pipeline) Store() *cas.Store { return p.store }
 
 // noteReports records the graph-fact reports a plan declares (protocol.ReportGraph), keeping
 // those of actions an earlier plan of another selection declared.
-// noteDependsOn keeps the member edges the plan's packs reported (member/read's dependsOn).
+// noteDependsOn keeps the member edges the plan's packs reported (member/read's dependsOn), and
+// the source roots they named (sourceRoots).
 func (e *wsEntry) noteDependsOn(plan *pack.Plan) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	for id, m := range plan.Members {
+		if m.Read.SourceRoots != nil {
+			if e.sourceRoots == nil {
+				e.sourceRoots = map[string][]string{}
+			}
+			e.sourceRoots[id] = slices.Clone(m.Read.SourceRoots)
+		}
 		if len(m.Read.DependsOn) == 0 {
 			continue
 		}

@@ -120,6 +120,10 @@ type wsEntry struct {
 	// dependsOn: a go.mod replace of a sibling), beside the manifests' [uses]: build/affected
 	// widens a change over both.
 	dependsOn map[string][]string
+	// sourceRoots are, by member, the source roots its pack named in its last plan (member/read's
+	// sourceRoots): the graph service grades the member's files under none of them as files no
+	// build compiles.
+	sourceRoots map[string][]string
 }
 
 // New opens the pipeline's stores under cfg.Home.

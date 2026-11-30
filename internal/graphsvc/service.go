@@ -80,6 +80,10 @@ type Member struct {
 	Dir string
 	// Packs are the names of the packs that build it.
 	Packs []string
+	// SourceRoots are the directories whose files its builds compile, member-relative
+	// (protocol.MemberReadResult.SourceRoots); nil: not said, the last ones said are kept, and
+	// before any every code file may be compiled.
+	SourceRoots []string
 }
 
 // Config configures a Service.

@@ -46,6 +46,8 @@ type gaps struct {
 	dispatch bool
 	// noext counts the files no extractor reads by extension (the name when it has none).
 	noext map[string]int
+	// noBuild is a sample of the files no build compiles.
+	noBuild []string
 }
 
 // addUnextracted counts every file of the tree no extractor reads ([graph.UnreadFile.NoExtractor]):
@@ -65,6 +67,21 @@ func (gp *gaps) addUnextracted(c *graph.Coverage, g *graph.Graph) {
 		}
 		gp.noext[kind]++
 	}
+}
+
+// noBuildLine says how many of the files counted no build compiles, with a sample: read by a
+// parser only, for good.
+func (gp *gaps) noBuildLine(c graph.Coverage) string {
+	if c.NoBuild == 0 {
+		return ""
+	}
+	s := fmt.Sprintf("%s no build compiles (outside every source folder of %s member) %s read by a parser only: %s",
+		count(c.NoBuild, "file"), map[bool]string{true: "its", false: "their"}[c.NoBuild == 1],
+		map[bool]string{true: "was", false: "were"}[c.NoBuild == 1], strings.Join(gp.noBuild, ", "))
+	if c.NoBuild > len(gp.noBuild) {
+		s += ", …"
+	}
+	return s
 }
 
 // unextractedLine says how many files no extractor reads, by their commonest extensions.
@@ -91,8 +108,17 @@ func (gp *gaps) unextractedLine(c graph.Coverage) string {
 
 const sample = 5
 
-func (gp *gaps) count(c *graph.Coverage, path string, tier graph.Tier, partial bool) {
+func (gp *gaps) count(c *graph.Coverage, g *graph.Graph, path string, tier graph.Tier, partial bool) {
 	c.Files++
+	if tier != graph.Exact && g.NoBuild(path) {
+		// No build compiles it: its parser's facts are final, and a parse that stopped early in a
+		// file no compiler reads (a fixture of broken source) is no gap either.
+		c.NoBuild++
+		if len(gp.noBuild) < sample {
+			gp.noBuild = append(gp.noBuild, path)
+		}
+		return
+	}
 	if tier != graph.Exact {
 		c.Syntactic++
 		if len(gp.syntactic) < sample {
@@ -135,7 +161,7 @@ func codeCoverage(g *graph.Graph, schemes ...string) (graph.Coverage, gaps) {
 	if len(schemes) == 0 {
 		g.IDPrefix("file:", func(n graph.Node) bool {
 			if n.Kind == FileKindCode {
-				gp.count(&c, n.File, n.Tier, n.Partial)
+				gp.count(&c, g, n.File, n.Tier, n.Partial)
 			}
 			return true
 		})
@@ -148,7 +174,7 @@ func codeCoverage(g *graph.Graph, schemes ...string) (graph.Coverage, gaps) {
 		if len(f.schemes) > 0 && !slices.ContainsFunc(f.schemes, func(s string) bool { return slices.Contains(schemes, s) }) {
 			continue
 		}
-		gp.count(&c, f.path, f.tier, f.partial)
+		gp.count(&c, g, f.path, f.tier, f.partial)
 		exts[path.Ext(f.path)] = true
 	}
 	gp.addUnread(&c, g, exts, schemes)
@@ -255,7 +281,7 @@ func coverageOf(g *graph.Graph, paths []string) (graph.Coverage, gaps) {
 		if !ok || n.Kind != FileKindCode {
 			continue
 		}
-		gp.count(&c, p, n.Tier, n.Partial)
+		gp.count(&c, g, p, n.Tier, n.Partial)
 	}
 	for _, u := range g.Unread() {
 		if _, ok := slices.BinarySearch(paths, u.Path); ok && !u.NoExtractor {
@@ -276,9 +302,14 @@ func compact(s []string) []string {
 // completeness is the answer's second line.
 func completeness(t graph.Tally, c graph.Coverage, gp gaps, what string) string {
 	if t.CompleteOver(c) && !gp.anchors {
-		s := "Complete: a type checker read every file that could " + what + ", and every edge counted is bound or declared."
-		if l := gp.unextractedLine(c); l != "" {
-			s += " " + strings.ToUpper(l[:1]) + l[1:] + "."
+		s := "Complete: a type checker read every file a build compiles that could " + what + ", and every edge counted is bound or declared."
+		if c.NoBuild == 0 {
+			s = "Complete: a type checker read every file that could " + what + ", and every edge counted is bound or declared."
+		}
+		for _, l := range []string{gp.noBuildLine(c), gp.unextractedLine(c)} {
+			if l != "" {
+				s += " " + strings.ToUpper(l[:1]) + l[1:] + "."
+			}
 		}
 		return s
 	}
@@ -318,6 +349,9 @@ func completeness(t graph.Tally, c graph.Coverage, gp gaps, what string) string 
 	}
 	if !t.Grounded() {
 		why = append(why, "lines marked (inferred) or (ambiguous) were matched by name")
+	}
+	if l := gp.noBuildLine(c); l != "" {
+		why = append(why, l)
 	}
 	if l := gp.unextractedLine(c); l != "" {
 		why = append(why, l)
@@ -645,7 +679,11 @@ func Usages(g *graph.Graph, q string) UsagesResult {
 		}
 	}
 	for _, e := range r.Sites {
-		r.Tally.Add(e.Grade)
+		if !g.NoBuild(e.File) {
+			// A site in a file no build compiles is shown, but no compiled code uses the symbol
+			// there: matched by name, it does not keep the answer from being complete.
+			r.Tally.Add(e.Grade)
+		}
 		k := key{e.From, e.To, e.File, e.Grade.Marked(), ""}
 		if e.Rel == graph.RelDefines || e.Rel == graph.RelDrops {
 			k.def = e.Rel
@@ -1552,7 +1590,9 @@ func impact(g *graph.Graph, maxHops int, follow func(rel string) bool, qs []stri
 	files := map[string]bool{}
 	for _, d := range best {
 		r.Dependents = append(r.Dependents, *d)
-		r.Tally.Add(d.Grade)
+		if d.Node.File == "" || !g.NoBuild(d.Node.File) {
+			r.Tally.Add(d.Grade) // a holder no build compiles is no compiled caller (Usages)
+		}
 		if d.Node.File != "" {
 			files[d.Node.File] = true
 		}

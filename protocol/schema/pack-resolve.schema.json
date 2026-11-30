@@ -233,6 +233,14 @@
           "type": "object",
           "description": "The pack's section of ProjectInfo for this member, matching its projectSchema."
         },
+        "sourceRoots": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Directories whose files the member's builds compile, member-relative and slash-separated. A code file of the member under none of them no build compiles: the graph grades it syntactic for good. Absent: every code file may be compiled."
+        },
         "diagnostics": {
           "type": "array",
           "items": {

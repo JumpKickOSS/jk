@@ -128,6 +128,7 @@ type Graph struct {
 	ov      *overlay // files changed since this base was built; nil for a plain graph
 	memo    *graphMemo
 	unread  []UnreadFile
+	noBuild map[string]bool
 }
 
 // UnreadFile is a file an extractor would read that the graph has no facts for, because the
@@ -157,6 +158,22 @@ func (g *Graph) WithUnread(files []UnreadFile) *Graph {
 
 // Unread is the files the graph holds no facts for because the walk skipped them.
 func (g *Graph) Unread() []UnreadFile { return g.unread }
+
+// WithNoBuild is g with the code files no build compiles (outside every source root of their
+// member, as its pack named them), sharing g's indices: their syntactic facts are all they will
+// ever have, so answers count them as [Coverage.NoBuild], not against completeness. files is
+// not copied: the caller hands it over.
+func (g *Graph) WithNoBuild(files map[string]bool) *Graph {
+	if len(files) == 0 && len(g.noBuild) == 0 {
+		return g
+	}
+	c := *g
+	c.noBuild = files
+	return &c
+}
+
+// NoBuild reports whether p (workspace-relative, slash-separated) is a code file no build compiles.
+func (g *Graph) NoBuild(p string) bool { return g.noBuild[p] }
 
 // graphMemo holds values derived from one immutable graph ([Graph.Memo]).
 type graphMemo struct {
