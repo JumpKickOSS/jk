@@ -43,7 +43,9 @@ func (c *client) jobCommand(verb, title, help string) *args.Command {
 		cmd.Options = append(cmd.Options, args.Flag("Skip tests: compile and package only", "-S", "--skip-tests"))
 	}
 	if slices.Contains(variantVerbs, verb) {
-		cmd.Options = append(cmd.Options, args.Value("<DIM>=<VALUE>", "Build this variant: a value of a dimension the manifest declares, or a bare value where it declares one (repeatable, comma-separated)", "-i", "--variant").SplitOn(","))
+		cmd.Options = append(cmd.Options,
+			args.Value("<DIM>=<VALUE>", "Build this variant: a value of a dimension the manifest declares, or a bare value where it declares one (repeatable, comma-separated)", "-i", "--variant").SplitOn(","),
+			args.Flag("Build the release build type (--variant build-type=release)", "--release"))
 	}
 	if verb == "test" {
 		cmd.Options = append(cmd.Options, testSelectionOpts()...)
@@ -140,6 +142,9 @@ func (c *client) buildRequest(inv *args.Invocation) *protocol.BuildRequest {
 		if v = strings.TrimSpace(v); v != "" {
 			r.Variants = append(r.Variants, v)
 		}
+	}
+	if inv.IsSet("release") {
+		r.Variants = append(r.Variants, "build-type=release")
 	}
 	r.Tests = testSelection(inv)
 	if v, ok := inv.Value("jobs"); ok {
