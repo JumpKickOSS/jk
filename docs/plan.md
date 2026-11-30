@@ -1763,6 +1763,26 @@ JK-25CJB, JK-8EJCM):
   leaves both out: first answer 1.6 s, the full exact tier 67 s after it on a cold build cache
   (`main` on the whole copy: 71 s), pass (load 5–13).
 
+**A fresh home** (branch `freshhome`, worker S5, 2026-11-29/30; `e2e/BENCH.md` "A fresh home").
+- *The library registry on demand.* A manifest naming a library the bundled catalog lacks
+  (`easymock = "5.6.0"`, as the Java-only jk's import writes it) was refused on a fresh home: the
+  pack never fetched jk-libraries' registry (the old engine did before every lock). Now a manifest
+  read (`member/read`) or `jk deps add` that meets an unknown name fetches `libraries.toml` through
+  jkd's `fetch/get` (the mirror settings as before, `JK_LIBRARIES_DIST_MIRROR`) into
+  `<store>/libs.global.toml` and reads again (`PH/LibraryRegistry.java`); a fresh copy (12 h) and a
+  failed source (10 min) are not asked again. `member/read` carries the job's offline, so jkd
+  refuses the fetch and the refusal names the missing file, its URL and how to get it. No
+  background refresh: a stale copy is refreshed only when a name is unknown. The Go `jk import`
+  writes full coordinates and never needed it.
+- *Files no build compiles.* `member/read` names each member's source roots (`sourceRoots`; the
+  Java pack: every language's main and test roots and `extra-src`). A code file outside them (a
+  `.java` under `src/test/resources`) is graded as one no build compiles: not stale, not awaiting
+  a compile, counted as `coverage.noBuild`, named in the answer, and no bar to complete; its
+  name-matched sites are shown, not counted. The roots persist in the graph's table. The Go pack
+  needs none: it already states what the go command never builds (`gograph.NeverBuilt`).
+- commons-lang from an empty home: build and test green, `usages CharSequenceUtils.indexOf` and
+  `usages -t MemberUtils.isPackage` complete (were "Not complete: 2 of 629 files").
+
 ## 9. Risks
 
 | Risk | Guard |

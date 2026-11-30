@@ -3485,3 +3485,50 @@ tree builds); one run each, the 1-minute load beside it.
   `scripts/ci/checks.sh`: pass at `0690b80` and at the final code.
 - `jk guard` over `packs/java/jvm` with the pinned Java jk: clean (7 checks); two `jk build -S`
   leave `git status` empty.
+
+## A fresh home: the library registry on demand, and files no build compiles (branch `freshhome`, worker S5, 2026-11-29/30)
+
+commons-lang 3.21.0 (`155db038d`) from **empty private homes** under `/var/tmp/s5` (no store, no
+Maven repository, no JDK 17: jkd downloaded it; a JDK 25 on `PATH` for the pack host, as a user has
+one), packages from Maven Central, BocaBox with other workers' runs beside these (load per row).
+Peak: the sum of the resident sets of jkd's process tree and every process naming the home,
+sampled every 0.5 s (S1's measure). One run each unless two are shown: no row is evidence of a gain.
+
+**Before** (main's pack, `eeef62a`), the bench's manifest (the Java-only jk 0.60.0's import,
+rewritten; `easymock = "5.6.0"`, `commons-text = "1.15.0"`): `jk build` refused in 0.36 s (load 2.2),
+`test-dependencies.easymock: unknown library 'easymock'; write it as "group:artifact:1.2.3"`. S1 had
+seeded the store with the Java-only jk's registry file to get past it.
+
+| commons-lang 3.21.0, this branch | wall | peak | load (1 min) | result |
+|---|---|---|---|---|
+| the bench's manifest, empty home: `jk build` (cold daemon, every package and the JDK fetched) | 106.7 s | 3.58 GiB | 12.7 | green; the registry fetched once through jkd into `<store>/libs.global.toml` (82 KB) |
+| the same home: `jk -r test`, cold daemon, run 1 / 2 | 94.8 s / 95.9 s | 3.95 / 4.10 GiB | 7.1 / 6.4 | green, 17 skipped |
+| Go `jk import pom.xml`, empty home | 1.0 s | — | 1.1 | writes full coordinates (`easymock = "org.easymock:easymock:5.6.0"`): the registry is not needed |
+| that import (without `[java.lint]`, `javadoc = false`, as the bench's harness): `jk build`, cold | 93.9 s | not measured | 1.5 | green |
+| the same: `jk -r test`, cold daemon | 90.5 s | not measured | 5.5 | green, 17 skipped |
+| `jk new hello`, then `jk test`, empty home | 0.7 s, 5.2 s | not measured | 4.9 | green; the template names only the bundled catalog's libraries |
+
+The "not measured" peaks: those runs' sampler counted only processes naming the home, not the
+test JVMs; the bench-manifest rows count jkd's whole tree. Against S1's last (`jk -r test` 90.0 /
+90.2 s, 4.0 / 4.0 GiB at load 6.6 / 4.2): 4.8–5.7 s slower at a higher load, peak level; **not
+separated from the load, so a possible loss**: nothing in this branch runs during a test.
+
+**The graph answer** (the bench's home, after `jk test`), before (S1's table) and after:
+
+| question | before | after |
+|---|---|---|
+| `usages CharSequenceUtils.indexOf` | 12 sites, all verified; "Not complete: 2 of 629 files have only syntactic facts" | **Complete**: 12 sites in 3 files, all verified, 10 holders (8 main, 2 tests); names the 2 files no build compiles |
+| `usages -t MemberUtils.isPackage` | 133 callers type-checked (89 in tests), 2 of 629 files syntactic, not complete | **Complete**: 133 callers in 14 files (44 main, 89 tests), the same 2 files named |
+
+The two files are `src/test/resources/org/apache/commons/lang3/reflect/testbed9/*.java`: the pack
+now names each member's source roots (`member/read`'s `sourceRoots`), and a code file outside them
+is graded as one no build compiles (`coverage.noBuild`): read by a parser, named, final, and no
+background compile is started for it.
+
+Tests: `e2e/TestJavaLibraryRegistryFromAnEmptyHome` (a loopback registry through
+`JK_LIBRARIES_DIST_MIRROR`, the seed's registry removed: offline refused naming the file, its URL
+and "jk is offline", nothing asked; online one GET, green; a restart and a typo ask nothing more;
+2.9 s), `e2e/TestJavaResourceSourcesNoBuildCompiles` (a `.java` under `src/test/resources`: complete,
+named, no background compile; 2.7 s), `graphsvc.TestNoBuildFiles` (roots named or not, a root
+outside the workspace, a later daemon not told the roots), `pack.TestOfflineAndFetchReachTheResolvingPack`
+(`member/read` carries the job's offline), `LibraryRegistryTest` (pack host: 88 tests green, 65 s).
