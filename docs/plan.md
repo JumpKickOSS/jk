@@ -772,9 +772,23 @@ each template too (`JK_E2E_TEMPLATES_SEED=none` from empty stores): 13 of 13 pas
 runs and checks each scenario: 16 of 49 green, 6 more failing only `jk guard`, 27 blocked
 (`docs/parity-audit.md`). `jk lock` and `jk update` replace a `jk-lock.toml` written by the Java jk
 (a build still leaves it alone and warns). Not done: `jk guard` on 11 of 13 templates (the starter
-guard packs' lock rule reads the Java jk's lock format), Node in Java builds (since built, branch
-`nodefront`, Phase 5 below), Android, Lint, build
+guard packs' lock rule reads the Java jk's lock format; done on branch `guardlock`, below), Node in
+Java builds (since built, branch `nodefront`, Phase 5 below), Android, Lint, build
 variants, `.jk/scripts` build logic (ignored without a warning), `jk test -g`, `jk mvn`/`jk gradle`.
+
+**Guard packs read jkd's lock (branch `guardlock`, JK-T2TA1, 2026-11-29).** The Java pack ships
+the six starter guard packs (`packs/java/guards`) and the templates extend them at the pack's
+version; `deps/resolve` pins every pack a guard root's `jk-guards.toml` extends in the Java
+section (`[[pack.java.guards]]`: root, pack, version, sha256, source), `jk-guards.toml` being a lock
+input; `jk guard` hands jk's engine the lock's facts in jk's format over the lock's path (members'
+rows partitioned where they differ, a `[[plugin]]` row per pin); a jk workspace that keeps the
+Java jk's lock is read with the shipped pins put in; the guard root's `jk.toml` is read as a
+workspace's; the manifest rewriter moves a migrated project's starter pins to the pack's version.
+`TestJavaNewEveryTemplate` fails on a guard failure: 13 of 13 pass; the 10 jk-examples scenarios
+that failed on guard pass it (`docs/parity-audit.md` section 6). Not done: jkd's `jk update` does
+not move a guard pack pin in `jk-guards.toml` (the rewriter does, once); a pack the pack does not
+ship is fetched when it is pinned, but nothing fetches it again into an empty store before the
+guard (the Java jk's `GuardPackFetch` is not wired into `GuardRun`; untested).
 
 **Agent wiring and MCP parity (branch `agents`, 2026-11-28).** `jk agents` (agents/setup) writes jk's
 AGENTS.md section and each agent's files as the Java jk did (Claude Code: CLAUDE.md import,

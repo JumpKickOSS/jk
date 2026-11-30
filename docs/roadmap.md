@@ -214,10 +214,13 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
 - **Parity: partly.** 30 absent and 151 partial of 279 rows, now checked against what a Java user
   meets (`docs/parity-audit.md`, branch `audit`): all 13 templates pass new, test, build and run
   offline and from empty stores; of the 49 jk-examples scenarios, rewritten by the pack's manifest
-  rewrite (139 files, none refused), 16 pass every check, 6 fail only `jk guard`
-  (the guard packs), 27 are blocked. **`jk guard` fails on 11 of the 13 templates** and 10
-  scenarios: the starter guard packs' lock rule reads `jk-lock.toml` as the Java jk's (to fix
-  first). `jk lock` could not replace the Java jk's lock: fixed. Node (8): built since branch
+  rewrite (139 files, none refused), 16 passed every check, 6 failed only `jk guard`
+  (the guard packs), 27 are blocked. `jk guard` failed on 11 of the 13 templates and 10
+  scenarios (the starter guard packs' lock rules read `jk-lock.toml` as the Java jk's): **fixed on
+  branch `guardlock`**: the pack ships the starter packs, jkd's lock pins them
+  (`[[pack.java.guards]]`) and the guard reads jkd's lock; 13 of 13 templates and the 10 scenarios
+  pass `jk guard`, so 22 of 49 scenarios pass every check (`docs/parity-audit.md` section 6).
+  `jk lock` could not replace the Java jk's lock: fixed. Node (8): built since branch
   `nodefront` (the node pack in jkd, the Java pack carrying a front end's static files under
   `static/`; npm only; losses on the Spring workspaces' no-op and front-end edit, `e2e/BENCH.md`).
   Then Android, Lint, build variants, Grails/Hibernate, `jk test -g`, mvn/gradle passthrough (2 each),

@@ -38,14 +38,14 @@ How to run it again:
 | scala/app | pass: 1 case 2.7 s; runs | pass: 1 case 4.8 s; runs |
 | scala/library | pass: 1 case; no program | pass: 1 case 1.9 s; no program |
 
-**13 of 13 pass both ways**; offline, the recording proxy saw no request. **But `jk guard` fails
+**13 of 13 pass both ways**; offline, the recording proxy saw no request. **`jk guard` failed
 on 11 of 13** (a second online run, 18:20–18:28, load 35.7 → 2.0, which adds `jk guard` to each
-row): every template but the two Micronaut ones extends a starter guard pack
+row; fixed on branch `guardlock`, where 13 of 13 pass it, section 6): every template but the two Micronaut ones extends a starter guard pack
 (`cc.jumpkick.guards:library:0.61.0-SNAPSHOT` and the like), whose lock rule (the
 `lock-artifacts` extractor, `server/guard` `Extractors.lockArtifacts`) parses `jk-lock.toml` with
 the Java jk's `LockfileReader`, and jkd's lock fails it: "worker java/javac: worker/execute: …
 IllegalArgumentException: jk-lock.toml is missing required key `version`". The template test
-records guard and does not fail on it. The online walls share
+recorded guard and did not fail on it; it now does. The online walls share
 one store: the first template of each framework pays its fetch (spring-boot/hello's 14.4 s), the
 next reuse it. Seen on the way, none a failure:
 
@@ -94,32 +94,32 @@ the rewritten projects build wherever the pack has the feature. What it does not
 |---|---|---|---|---|---|---|
 | 01-start/groovy-cli | pass | pass | 7 cases | runs (prints its usage: needs arguments) | guard pass | — |
 | 01-start/java-cli | pass | pass | no tests | runs | `jk build --aot-cache`: unknown option | `train` / AOT cache |
-| 01-start/java-library | pass | pass | 10 cases | library | `publish -S -U` pass; guard: lock | lock (fixed) |
+| 01-start/java-library | pass | pass | 10 cases | library | `publish -S -U` pass; guard: lock (passes on branch `guardlock`) | lock, guard (fixed) |
 | 01-start/java-scala-mixed | pass | pass | 4 cases | runs | guard pass | — |
 | 01-start/java-workspace | pass | pass | 12 cases | runs (usage) | `test -s integration` 1 case; guard pass | — |
 | 01-start/kotlin-cli | pass | pass | no tests | runs | guard pass | — |
-| 01-start/kotlin-library | pass | pass (no Dokka, warned) | 1 case | library | guard: lock | lock (fixed) |
+| 01-start/kotlin-library | pass | pass (no Dokka, warned) | 1 case | library | guard: lock (passes on branch `guardlock`) | lock, guard (fixed) |
 | 02-services/grails-app | — | not built: `[grails]` | | | | Grails |
-| 02-services/ktor-petshop | pass | pass | 1 case | serves | guard: lock | lock (fixed) |
+| 02-services/ktor-petshop | pass | pass | 1 case | serves | guard: lock (passes on branch `guardlock`) | lock, guard (fixed) |
 | 02-services/micronaut-http | pass | pass (micronaut-aot not run, warned) | 1 case | serves | guard pass | — |
 | 02-services/netty-echo | pass | pass | 1 case | serves | guard pass | — |
 | 02-services/quarkus-rest | — | not built: `[quarkus]` | | | `test -g`: unknown option | Quarkus |
 | 02-services/spring-boot-jpa-enhanced | — | not built: `[hibernate]` | | | | Hibernate |
-| 02-services/spring-boot-kitchen-sink | pass | pass (spring-aot not run, warned) | no tests | serves | guard: lock | lock (fixed) |
-| 02-services/spring-boot-petshop | pass | pass | 3 cases | serves | guard: lock | lock (fixed) |
+| 02-services/spring-boot-kitchen-sink | pass | pass (spring-aot not run, warned) | no tests | serves | guard: lock (passes on branch `guardlock`) | lock, guard (fixed) |
+| 02-services/spring-boot-petshop | pass | pass | 3 cases | serves | guard: lock (passes on branch `guardlock`) | lock, guard (fixed) |
 | 03-fullstack/angular | pass | exit 0, nothing built ("built without node") | — | no program | guard pass | Node |
 | 03-fullstack/next-standalone | pass | exit 0, nothing built | — | no program | guard pass | Node |
 | 03-fullstack/sveltekit-node | pass | exit 0, nothing built | — | no program | guard pass | Node |
-| 03-fullstack/spring-boot-spa | pass | backend pass, front end not built | 2 cases | serves (no UI) | guard: lock | Node, lock |
-| 03-fullstack/two-frontends | pass | backend pass, front ends not built | 2 cases | serves (no UI) | guard: lock | Node, lock |
-| 03-fullstack/vite-react | pass | backend pass, front end not built | 2 cases | serves (no UI) | guard: lock | Node, lock |
+| 03-fullstack/spring-boot-spa | pass | backend pass, front end not built | 2 cases | serves (no UI) | guard: lock (passes on branch `guardlock`) | Node, lock, guard (fixed) |
+| 03-fullstack/two-frontends | pass | backend pass, front ends not built | 2 cases | serves (no UI) | guard: lock (passes on branch `guardlock`) | Node, lock, guard (fixed) |
+| 03-fullstack/vite-react | pass | backend pass, front end not built | 2 cases | serves (no UI) | guard: lock (passes on branch `guardlock`) | Node, lock, guard (fixed) |
 | 03-fullstack/vite-sidecar | pass | backend pass, front end not built | 1 case | serves | guard pass | Node |
 | 04-clients/hello-compose | — | not built: `[android]` | | | | Android |
 | 04-clients/javafx-desktop | — | not built: `[javafx]` | | | | JavaFX |
 | 04-clients/nowinandroid (after `setup.sh`) | — | not built: `[android]` | | | `run.sh`: unknown option | Android |
 | 05-recipes/build-logic/line-count | pass | pass, **silently without its `.jk/scripts` build logic** | fails: "line-count.txt is not on the classpath" | fails | guard pass | build logic (new row) |
 | 05-recipes/codegen/antlr, avro, graphql, jaxb, jooq | pass | pass | 1–3 cases each | runs | guard pass | — |
-| 05-recipes/codegen/openapi | pass | pass | 1 case | serves | guard: lock | lock (fixed) |
+| 05-recipes/codegen/openapi | pass | pass | 1 case | serves | guard: lock (passes on branch `guardlock`) | lock, guard (fixed) |
 | 05-recipes/codegen/protobuf | pass | Kotlin compile fails: `Unresolved reference 'event'` (the Kotlin protobuf DSL is not generated) | | | | protobuf `kotlin = true` |
 | 05-recipes/lint/all-tools, checkstyle | — | refused: "[lint]: no installed plugin reads this table; add the plugin under [plugins]" | | | | Lint |
 | 05-recipes/migrate/from-gradle, from-maven | pass | pass | 1 case each | runs | `jk gradle -q build`, `jk mvn -q verify`: unknown | mvn/gradle passthrough |
@@ -133,7 +133,7 @@ the rewritten projects build wherever the pack has the feature. What it does not
 | 05-recipes/supply-chain | pass | pass | 2 cases | runs | guard, audit, `publish -S -U` pass; **`jk deny` fails**: the `[nullness]` closure's `dataflow-errorprone` and `dataflow-nullaway` (GPL-2.0-with-classpath-exception) | Deny |
 | 05-recipes/test/migrations | pass | pass | 3 cases | runs | `test -s integration` (Testcontainers Postgres) pass; guard pass | — |
 | 05-recipes/test/testng | pass | pass | 6 cases | runs | guard pass | — |
-| 06-production/hotel-reservations | pass | pass (front end not built, spring-aot not run) | fails: the Playwright journeys (no front end) and ArchUnit's `no_field_injection` (test classes counted as main: `ImportOption.DoNotIncludeTests`) | fails: no Postgres on :5432 (`compose.yaml` not started) | `test -g` unknown; `test -s e2e` fails; guard: lock | Node, `dev`, lock; ArchUnit (to file) |
+| 06-production/hotel-reservations | pass | pass (front end not built, spring-aot not run) | fails: the Playwright journeys (no front end) and ArchUnit's `no_field_injection` (test classes counted as main: `ImportOption.DoNotIncludeTests`) | fails: no Postgres on :5432 (`compose.yaml` not started) | `test -g` unknown; `test -s e2e` fails; guard: lock (passes on branch `guardlock`) | Node, `dev`, lock, guard (fixed); ArchUnit (to file) |
 | ports/netty (after `setup.sh`) | pass | **planning fails**: `codec:java:compile-test` input `transport:java:compile-test` "is not planned" (a `kind = "tests"` member dependency) | | | `run.sh` fails the same | to file (new row) |
 
 ### After branch `nodefront` (worker S7, 2026-11-29): the eight Node scenarios
@@ -163,7 +163,7 @@ test suite e2e" (the suite is not declared in the rewritten manifests; the `test
 the guard packs' pins (the guard row), `jk run` needs `compose.yaml`'s Postgres (`dev`).
 
 Counted: of 49 scenarios, **16 build, test and run with every check green** as rewritten; 6 more
-fail only `jk guard` (the guard packs, section 4); 27 are blocked by a missing feature, 3 of them
+fail only `jk guard` (the guard packs, section 4; all 6 pass on branch `guardlock`, section 6); 27 are blocked by a missing feature, 3 of them
 (java-cli, from-gradle, from-maven) only in a check. Where a program "runs (usage)" it ran and asked for its
 arguments, as it does under the Java jk.
 
@@ -193,7 +193,7 @@ By scenarios blocked (a template blocks nothing: all 13 pass). The row is the `d
 
 | rank | row | blocks | scenarios |
 |---|---|---|---|
-| 1 | Guard (guard packs: their `lock-artifacts` rule reads the Java jk's lock format; their pins are not in jkd's lock) | **21**: 11 templates' and 10 scenarios' `jk guard` (build, test and run pass) | groovy/app, java/app, java/library, both java/spring-boot, kotlin/app, kotlin/library, both kotlin/spring-boot, scala/app, scala/library; java-library, kotlin-library, ktor-petshop, kitchen-sink, petshop, spring-boot-spa, two-frontends, vite-react, openapi, hotel-reservations |
+| 1 | Guard (guard packs: their `lock-artifacts` rule reads the Java jk's lock format; their pins are not in jkd's lock). **0 after branch `guardlock`** (section 6) | **21** before it: 11 templates' and 10 scenarios' `jk guard` (build, test and run pass) | groovy/app, java/app, java/library, both java/spring-boot, kotlin/app, kotlin/library, both kotlin/spring-boot, scala/app, scala/library; java-library, kotlin-library, ktor-petshop, kitchen-sink, petshop, spring-boot-spa, two-frontends, vite-react, openapi, hotel-reservations |
 | 1a | `lock` (replacing the Java jk's `jk-lock.toml`) | 0 after this branch (was the same 10 scenarios) | — |
 | 2 | Node (and `node / nvm`, `npx / npm`) | 8, **0 after branch `nodefront`** (their front ends build; what is left of each is another row's) | angular, next-standalone, sveltekit-node, spring-boot-spa, two-frontends, vite-react, vite-sidecar, hotel-reservations |
 | 3 | Android | 2 | hello-compose, nowinandroid |
@@ -215,7 +215,7 @@ By scenarios blocked (a template blocks nothing: all 13 pass). The row is the `d
 
 ## 5. Tickets to file, most blocking first
 
-0. **`jk guard` fails on 11 of 13 templates and 10 scenarios**: the starter guard packs'
+0. **Done on branch `guardlock` (JK-T2TA1, section 6).** **`jk guard` fails on 11 of 13 templates and 10 scenarios**: the starter guard packs'
    `lock-artifacts` rule reads `jk-lock.toml` as the Java jk's lock, and jkd's lock records no
    guard pack pin. Give the guard run the pack's locked packages and pins (the pack's lock
    section) instead of the file. **S–M**, the first to fix: a new user's first `jk guard` fails.
@@ -245,3 +245,31 @@ By scenarios blocked (a template blocks nothing: all 13 pass). The row is the `d
     `jk run` noise (**S**).
 15. jk-examples (not this repository): `05-recipes/plugins/jk-plugin` pins `jk-plugin-sdk 0.50.2`,
     which Central does not have; the scenarios' scripts use the Java jk's flags.
+
+## 6. After branch `guardlock` (JK-T2TA1, 2026-11-29)
+
+`jk guard` reads jkd's lock (`packs/java/DESIGN.md`, "Guard pack pins" and "Guard"): the Java
+pack ships the six starter packs (`packs/java/guards`) and the templates extend them at the
+pack's version; `deps/resolve` pins each pack a guard root extends in the Java section
+(`[[pack.java.guards]]`); the guard engine is handed the lock's facts as jk's `jk-lock.toml` (each
+member's rows, partitioned where members differ, and a `[[plugin]]` row per pin) over the lock's
+path; `jk-guards.toml` is a lock input; the guard root's `jk.toml` is read as a workspace's, so the
+model rules walk a jkd workspace (they had failed on `[workspace] members` once past the lock); a
+jk workspace that keeps the Java jk's lock (jkd never writes it) is read with the shipped packs'
+pins put in; `jk-manifest-rewrite` moves a migrated project's starter pins (`0.50.2`, `0.20.0`) to
+the pack's version.
+
+Templates (`TestJavaNewEveryTemplate`, `JK_E2E_TEMPLATES_SEED=all`, offline, now failing on a
+guard failure and on a lock that pins no guard pack): **13 of 13 pass new, test, build, run and
+`jk guard`**, no request reached the proxy (20:15–20:23, load 11 → 25). The 11 that extend a
+starter pack ran its rules: library 5 rules, spring 7, spring and monorepo 14 over 3 members, all
+clean; the Micronaut two extend none.
+
+The 10 jk-examples scenarios that failed on guard (`TestJavaDayOneExamples`, offline but
+`openapi`): **10 of 10 pass `jk guard`**: java-library and kotlin-library 5 rules, kitchen-sink 7,
+ktor-petshop 5 over 2 members, petshop 17 over 3, spring-boot-spa and vite-react 11 over 2,
+two-frontends 11 over 3, hotel-reservations 32 over 5 (each guard 0.1–0.9 s). The 6 that failed only
+on guard pass every check. `openapi` passes with Central allowed, as section 2 ran it; offline it
+stops before the guard, at its resolve (`openapi-generator-cli` `latest` needs a version listing
+no seeded store holds). Offline, `jk guard`'s format-first step fails (the formatters' jars are not
+seeded) with an error diagnostic, yet the guard's verdict and exit stand (to file).
