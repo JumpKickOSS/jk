@@ -220,7 +220,15 @@ final class Planner {
         // jk guard, and jk test -g: the guard lanes after the members' actions.
         if (guardLanes(J.str(p, "verb", ""), want, picked.pick()) && !guarded.isEmpty()) {
             actions.addAll(Quality.guard(
-                    guarded, members.all(), workspaceRoot(p), J.map(p, "request"), codeDigest(), diags, resolutions));
+                    guarded,
+                    members.all(),
+                    members.frontEndDirs(),
+                    J.strs(p, "later"),
+                    workspaceRoot(p),
+                    J.map(p, "request"),
+                    codeDigest(),
+                    diags,
+                    resolutions));
         }
         if (want.runTests()) selectionDiagnostics(picked, diags);
         soften(actions);

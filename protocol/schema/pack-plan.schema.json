@@ -48,6 +48,13 @@
             "type": "string"
           },
           "description": "The job's environment (the submitting client's), as far as the descriptor's planEnv asks for it."
+        },
+        "later": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "This pack's members a later plan/actions call of the same plan plans (they interleave with another pack's members); an action over the whole workspace planned now sees only part of it."
         }
       },
       "required": [

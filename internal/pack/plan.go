@@ -375,93 +375,67 @@ func (m *Manager) plan(ctx context.Context, req PlanRequest, ps *planSession) (*
 		return nil, &PlanError{Problems: problems, Diagnostics: plan.Diagnostics, Missing: missing}
 	}
 
-	// plan/actions, in rounds: a pack plans the members whose other-pack dependencies are planned.
-	planned := map[string]bool{}
+	// plan/actions, in rounds (planRounds): each call plans members whose other-pack dependencies
+	// are planned, a pack's members together where the workspace lets them be.
 	byMember := map[string][]*PlannedAction{}
-	for len(planned) < len(plan.Members) {
-		progress := false
-		for _, p := range packs {
-			cand := map[string]bool{}
-			for _, id := range byPack[p] {
-				if !planned[id] {
-					cand[id] = true
+	deps := map[string][]string{}
+	for id, pm := range plan.Members {
+		deps[id] = pm.Read.DependsOn
+	}
+	calls, left := planRounds(packs, byPack, deps)
+	for _, c := range calls {
+		p, ids := c.pack, c.members
+		cand := map[string]bool{}
+		for _, id := range ids {
+			cand[id] = true
+		}
+		params := protocol.PlanParams{Verb: req.Verb, Request: req.Request, Platform: m.cfg.Platform,
+			Env: planEnv(descs[p].PlanEnv, req.Env), Later: c.later}
+		upSeen := map[string]bool{}
+		for _, id := range ids {
+			params.Members = append(params.Members, protocol.PlanInput{Member: id, Dir: plan.Members[id].Dir})
+			for _, b := range bound {
+				if b.Member == id {
+					params.Toolchains = append(params.Toolchains, b)
 				}
 			}
-			for changed := true; changed; {
-				changed = false
-				for id := range cand {
-					for _, d := range plan.Members[id].Read.DependsOn {
-						if !planned[d] && !cand[d] {
-							delete(cand, id)
-							changed = true
-							break
-						}
+			for _, d := range plan.Members[id].Read.DependsOn {
+				if plan.Members[d].Pack == p || upSeen[d] {
+					continue
+				}
+				upSeen[d] = true
+				for _, a := range byMember[d] {
+					for _, o := range a.Outputs {
+						params.Upstream = append(params.Upstream, protocol.UpstreamOutput{Action: a.ID, Output: o.Name, Member: d})
 					}
 				}
-			}
-			if len(cand) == 0 {
-				continue
-			}
-			progress = true
-			ids := sortedKeys(cand)
-			params := protocol.PlanParams{Verb: req.Verb, Request: req.Request, Platform: m.cfg.Platform,
-				Env: planEnv(descs[p].PlanEnv, req.Env)}
-			upSeen := map[string]bool{}
-			for _, id := range ids {
-				params.Members = append(params.Members, protocol.PlanInput{Member: id, Dir: plan.Members[id].Dir})
-				for _, b := range bound {
-					if b.Member == id {
-						params.Toolchains = append(params.Toolchains, b)
-					}
-				}
-				for _, d := range plan.Members[id].Read.DependsOn {
-					if plan.Members[d].Pack == p || upSeen[d] {
-						continue
-					}
-					upSeen[d] = true
-					for _, a := range byMember[d] {
-						for _, o := range a.Outputs {
-							params.Upstream = append(params.Upstream, protocol.UpstreamOutput{Action: a.ID, Output: o.Name, Member: d})
-						}
-					}
-				}
-			}
-			var r protocol.PlanResult
-			reused, err := m.planCall(ps, hosts[p], descs[p], idents[p], "plan/actions", memberDirs(plan.Members, ids), params, &r,
-				frozen[p], func() bool { return frozen[p] }, func() (err error) { r, err = hosts[p].PlanActions(ctx, params, packEvents(req.OnEvent, p)); return err },
-				func() *protocol.PlanReads { return r.Reads })
-			if err != nil {
-				return nil, err
-			}
-			tally(reused)
-			if plan.AppliedTests == nil {
-				plan.AppliedTests = map[string][]string{}
-			}
-			plan.AppliedTests[p] = append(plan.AppliedTests[p], r.AppliedTests...)
-			diag(p, PhasePlan, r.Diagnostics)
-			v := validator{pack: p, desc: descs[p], members: cand, known: plan.Actions, packages: resolved[p]}
-			fresh := v.check(r.Actions)
-			problems = append(problems, v.problems...)
-			for _, a := range fresh {
-				mem := plan.Members[a.Member]
-				pa := &PlannedAction{Action: a, Pack: p, Dir: mem.Dir, OutDir: m.outDir(a.Member), Root: m.cfg.WorkspaceRoot, packages: resolved[p]}
-				plan.Actions[a.ID] = pa
-				byMember[a.Member] = append(byMember[a.Member], pa)
-			}
-			for _, id := range ids {
-				planned[id] = true
 			}
 		}
-		if !progress {
-			var left []string
-			for _, id := range sortedKeys(plan.Members) {
-				if !planned[id] {
-					left = append(left, id)
-				}
-			}
-			problems = append(problems, "members depend on each other across packs in a cycle: "+strings.Join(left, ", "))
-			break
+		var r protocol.PlanResult
+		reused, err := m.planCall(ps, hosts[p], descs[p], idents[p], "plan/actions", memberDirs(plan.Members, ids), params, &r,
+			frozen[p], func() bool { return frozen[p] }, func() (err error) { r, err = hosts[p].PlanActions(ctx, params, packEvents(req.OnEvent, p)); return err },
+			func() *protocol.PlanReads { return r.Reads })
+		if err != nil {
+			return nil, err
 		}
+		tally(reused)
+		if plan.AppliedTests == nil {
+			plan.AppliedTests = map[string][]string{}
+		}
+		plan.AppliedTests[p] = append(plan.AppliedTests[p], r.AppliedTests...)
+		diag(p, PhasePlan, r.Diagnostics)
+		v := validator{pack: p, desc: descs[p], members: cand, known: plan.Actions, packages: resolved[p]}
+		fresh := v.check(r.Actions)
+		problems = append(problems, v.problems...)
+		for _, a := range fresh {
+			mem := plan.Members[a.Member]
+			pa := &PlannedAction{Action: a, Pack: p, Dir: mem.Dir, OutDir: m.outDir(a.Member), Root: m.cfg.WorkspaceRoot, packages: resolved[p]}
+			plan.Actions[a.ID] = pa
+			byMember[a.Member] = append(byMember[a.Member], pa)
+		}
+	}
+	if len(left) > 0 {
+		problems = append(problems, "members depend on each other across packs in a cycle: "+strings.Join(left, ", "))
 	}
 	problems = append(problems, checkOverlaps(byMember)...)
 	inTree, treeProblems := checkTreeOutputs(plan.Actions, m.cfg.OutputRoot)
@@ -485,6 +459,90 @@ func (m *Manager) plan(ctx context.Context, req PlanRequest, ps *planSession) (*
 	}
 	plan.Graph = g
 	return plan, nil
+}
+
+// planCall is one plan/actions call of a plan: a pack, the members it plans, and its members a
+// later call plans (PlanParams.Later).
+type planCall struct {
+	pack    string
+	members []string
+	later   []string
+}
+
+// planRounds orders the plan/actions calls of a plan. A call plans members whose dependencies in
+// other packs are planned by an earlier call. A pack plans all its members in one call whenever
+// the other packs' members they depend on can be planned first, so an action over a whole
+// workspace (a guard over every member) sees all of it; only members interleaved across packs (A
+// in one pack, B in another depending on A, C in the first depending on B) split a pack's members
+// over calls, and then each call names the members that come later. left is the members a cycle
+// across packs leaves unplanned, sorted.
+func planRounds(packs []string, byPack map[string][]string, deps map[string][]string) (calls []planCall, left []string) {
+	planned := map[string]bool{}
+	total := 0
+	for _, ids := range byPack {
+		total += len(ids)
+	}
+	ready := func(p string) (cand map[string]bool, waiting int) {
+		cand = map[string]bool{}
+		for _, id := range byPack[p] {
+			if !planned[id] {
+				cand[id] = true
+				waiting++
+			}
+		}
+		for changed := true; changed; {
+			changed = false
+			for id := range cand {
+				for _, d := range deps[id] {
+					if !planned[d] && !cand[d] {
+						delete(cand, id)
+						changed = true
+						break
+					}
+				}
+			}
+		}
+		return cand, waiting
+	}
+	whole := true
+	for len(planned) < total {
+		progress := false
+		for _, p := range packs {
+			cand, waiting := ready(p)
+			if len(cand) == 0 || whole && len(cand) < waiting {
+				continue
+			}
+			progress = true
+			c := planCall{pack: p, members: sortedKeys(cand)}
+			for _, id := range byPack[p] {
+				if !planned[id] && !cand[id] {
+					c.later = append(c.later, id)
+				}
+			}
+			slices.Sort(c.later)
+			for id := range cand {
+				planned[id] = true
+			}
+			calls = append(calls, c)
+		}
+		switch {
+		case progress:
+			whole = true
+		case whole:
+			whole = false // no pack can plan all it holds: plan the members that are ready
+		default:
+			for _, ids := range byPack {
+				for _, id := range ids {
+					if !planned[id] {
+						left = append(left, id)
+					}
+				}
+			}
+			slices.Sort(left)
+			return calls, left
+		}
+	}
+	return calls, nil
 }
 
 func (m *Manager) outDir(member string) string {

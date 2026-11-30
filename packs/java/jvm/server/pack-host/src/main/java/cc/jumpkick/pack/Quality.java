@@ -178,12 +178,17 @@ final class Quality {
      * that holds a {@code jk-guards.toml}, after every member's compile, run by {@link GuardRun}. Its
      * inputs are each member's classes and the classpath its compile read, by member; its spec holds
      * every manifest under the root as jk's flat text, and the lock as jk's {@code jk-lock.toml}
-     * ({@link #lockView}) where the file on disk is jkd's. Not cached: the tree lane reads sources and
-     * the model lane manifests the inputs do not name; the facts indexes live in its state.
+     * ({@link #lockView}) where the file on disk is jkd's. A front-end member under the root (the node
+     * pack's) is a module of the guard's model, as under jk's engine: its manifest and its edges, no
+     * classes. {@code later} is this pack's members jkd plans in a later call (PlanParams.later): the
+     * guard sees no part of them, and says so. Not cached: the tree lane reads sources and the model
+     * lane manifests the inputs do not name; the facts indexes live in its state.
      */
     static List<Object> guard(
             List<Planned> planned,
             Map<String, Members.Member> all,
+            List<Path> frontEnds,
+            List<String> later,
             Path workspaceRoot,
             Map<String, Object> request,
             String code,
@@ -217,6 +222,32 @@ final class Quality {
                 if (Files.isRegularFile(toml))
                     manifests.put(toml.toString(), Manifests.flatText(toml, m.javaWorkspace()));
             }
+            List<Path> frontEndsHere = new ArrayList<>();
+            for (Path dir : frontEnds) {
+                if (!dir.startsWith(root) || dir.equals(root)) continue;
+                frontEndsHere.add(dir);
+                Path toml = dir.resolve(ManifestNames.MANIFEST);
+                if (Files.isRegularFile(toml))
+                    manifests.put(
+                            toml.toString(),
+                            ManifestTranslation.toFlat(Files.readString(toml, StandardCharsets.UTF_8), false));
+            }
+            List<String> unseen = new ArrayList<>();
+            for (String id : later) {
+                Members.Member m = all.get(id);
+                if (m != null && m.dir().toAbsolutePath().normalize().startsWith(root)) unseen.add(id);
+            }
+            if (!unseen.isEmpty())
+                diags.add(J.obj(
+                        "severity",
+                        "warning",
+                        "code",
+                        "java:guard-partial",
+                        "message",
+                        "the guard over " + root + " sees part of the workspace: "
+                                + String.join(", ", unseen)
+                                + " depend on another pack's members that depend on this pack's, so jkd plans"
+                                + " them later and the workspace rules do not see them"));
             // The root read as a jk workspace's ([workspace] members as jk's modules), as
             // Manifests.readingAsWorkspace reads it: the guard's model rules walk the workspace from
             // it. Not the plan's overlay, which holds it as a member's.
@@ -251,6 +282,8 @@ final class Quality {
                     }
                 }
             }
+            for (Path dir : frontEndsHere)
+                modules.add(J.obj("rel", relative(root, dir), "dir", dir.toString()));
             out.add(J.obj(
                     "id",
                     Planner.prefix(owner) + KIND_GUARD,

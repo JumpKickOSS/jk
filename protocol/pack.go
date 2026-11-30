@@ -861,6 +861,11 @@ type PlanParams struct {
 	// Env is the job's environment (the submitting client's) as far as the descriptor's planEnv
 	// asks for it.
 	Env map[string]string `json:"env,omitempty"`
+	// Later is this pack's members that a later plan/actions call of the same plan plans: jkd
+	// plans a pack's members in one call unless they interleave with another pack's (a member
+	// here depends on another pack's member that depends on one here). An action over the whole
+	// workspace planned now sees only part of it.
+	Later []string `json:"later,omitempty"`
 }
 
 // PlanInput is a member to plan.

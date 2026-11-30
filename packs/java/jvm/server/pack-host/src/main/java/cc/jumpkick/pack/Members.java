@@ -91,6 +91,11 @@ final class Members {
     /** The directories of the workspace's front-end members (the node pack's), as member/read listed them. */
     private final Set<Path> frontEndDirs = ConcurrentHashMap.newKeySet();
 
+    /** The directories of the workspace's front-end members, sorted. */
+    List<Path> frontEndDirs() {
+        return frontEndDirs.stream().sorted().toList();
+    }
+
     /** Whether {@code p} lies in a front-end member's directory: jk's own model still sees it as a module. */
     boolean frontEnd(Path p) {
         Path n = p.toAbsolutePath().normalize();
