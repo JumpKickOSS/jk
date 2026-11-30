@@ -38,7 +38,7 @@ else
 fi
 tree=${JK_PACK_HOST_TREE:-$here/jvm}
 target="$tree/server/pack-host/target"
-plugins=${JK_PACK_PLUGINS:-protobuf antlr avro openapi jooq jaxb json-schema asyncapi generator localizer taglib spring-boot micronaut minified image-builder kotlin-compiler groovy-compiler}
+plugins=${JK_PACK_PLUGINS:-protobuf antlr avro openapi jooq jaxb json-schema asyncapi generator localizer taglib spring-boot micronaut lint minified image-builder kotlin-compiler groovy-compiler}
 [ "$plugins" = none ] && plugins=
 if [ "${JK_PACK_NO_BUILD:-}" != 1 ]; then
     if [ -z "${JK_PACK_BUILD_HOME:-}" ] && [ -z "${JK_HOME:-}" ] && [ "${JK_PACK_OWNER_HOME:-}" != 1 ]; then
