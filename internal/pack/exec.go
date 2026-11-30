@@ -273,7 +273,7 @@ func (x *Executor) Check(ctx context.Context, n *sched.Node) (bool, error) {
 					missing = append(missing, name)
 				}
 			}
-			replayLedger(x.opts.Sink, ev.ref, l, missing)
+			replayLedger(x.opts.Sink, ev.ref, x.m.cfg.StateRoot, p.spec.Key.String(), l, missing)
 		}
 	}
 	x.finished(pa)
@@ -323,7 +323,8 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 			key = p.spec.Key.String()
 		}
 		prev = readLedger(x.m.cfg.StateRoot, key)
-		watch = newTestWatch(x.opts.Sink, prev)
+		watch = newTestWatch(x.opts.Sink, prev, x.m.cfg.StateRoot, key)
+		defer watch.spill.remove()
 		ev.sink = watch
 		if !x.opts.Force && !x.opts.RerunTests && pa.Run.Worker != nil {
 			p.settled = slices.Sorted(maps.Keys(prev.Passed))
@@ -341,7 +342,7 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 	}
 	quarantined := false
 	if watch != nil && ctx.Err() == nil {
-		replayLedger(ev.sink, ev.ref, prev, p.leftOut)
+		replayLedger(ev.sink, ev.ref, x.m.cfg.StateRoot, key, prev, p.leftOut)
 		x.settleTests(pa, watch, prev, key, err, p.leftOut)
 		if err != nil && x.opts.Quarantined != nil {
 			if names, ok := watch.quarantineVerdict(func(c string) bool { return x.opts.Quarantined(pa.Member, c) }); ok {
