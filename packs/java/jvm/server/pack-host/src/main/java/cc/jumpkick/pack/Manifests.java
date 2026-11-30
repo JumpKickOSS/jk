@@ -131,7 +131,7 @@ final class Manifests {
         Map<Path, String> out = new LinkedHashMap<>();
         Map<Path, Boolean> modules = new LinkedHashMap<>();
         for (Map.Entry<Path, Path> f : files.entrySet()) {
-            boolean jk = modules.computeIfAbsent(f.getValue(), r -> JavaWorkspace.lockFile(r) != null);
+            boolean jk = modules.computeIfAbsent(f.getValue(), r -> JavaWorkspace.lockFile(r) != null && !JavaWorkspace.listsItself(r));
             String flat = flat(f.getKey(), jk);
             if (flat != null) out.put(f.getKey(), flat);
         }

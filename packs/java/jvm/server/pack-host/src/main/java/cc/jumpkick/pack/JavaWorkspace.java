@@ -21,6 +21,9 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import org.jspecify.annotations.Nullable;
+import org.tomlj.Toml;
+import org.tomlj.TomlArray;
+import org.tomlj.TomlParseResult;
 
 /**
  * A jk (Java) workspace around a member: a workspace root holding a {@code jk-lock.toml} in jk's
@@ -52,7 +55,7 @@ final class JavaWorkspace {
             if (root.isEmpty() || !Files.isRegularFile(root.get().resolve(ManifestNames.MANIFEST)))
                 return Optional.empty();
             Path r = root.get().toAbsolutePath().normalize();
-            if (lockFile(r) == null) return Optional.empty();
+            if (lockFile(r) == null || listsItself(r)) return Optional.empty();
             // Once per root, not once per member directory asked about (33 descriptors parsed for
             // each of jk's 65 members was a quarter of a cold plan).
             REGISTERED.computeIfAbsent(r, at -> {
@@ -87,6 +90,25 @@ final class JavaWorkspace {
     }
 
     /** The workspace's jk-lock.toml in jk's format, or null when there is none or it is not jk's. */
+    /**
+     * Whether the root lists itself ("." in {@code [workspace] members}): a shape only jkd has (a
+     * JVM module whose front end jk-manifest-rewrite split off), which jk's own model reads as a
+     * nested workspace. Such a workspace is read member by member, as one without a jk lock.
+     */
+    static boolean listsItself(Path root) {
+        try {
+            TomlParseResult doc = Toml.parse(Files.readString(root.resolve(ManifestNames.MANIFEST)));
+            TomlArray members = doc.getArray("workspace.members");
+            if (members == null) return false;
+            for (int i = 0; i < members.size(); i++) {
+                if (members.get(i) instanceof String s && (s.equals(".") || s.equals("./"))) return true;
+            }
+            return false;
+        } catch (IOException | RuntimeException e) {
+            return false;
+        }
+    }
+
     static @Nullable Path lockFile(Path root) {
         Path f = root.resolve(ManifestNames.LOCK);
         if (!Files.isRegularFile(f)) return null;

@@ -85,6 +85,9 @@ final class ManifestTranslation {
             if (p.get(1).equals(PACK)) return join(List.of("workspace"), p.subList(2, p.size()));
             if (modules && p.get(1).equals("members"))
                 return join(List.of("workspace", "modules"), p.subList(2, p.size()));
+            // jkd's own member list, read by the core: nothing of jk's model (a root that lists
+            // itself is parsed as the module it is).
+            if (!modules && (p.get(1).equals("members") || p.get(1).equals("exclude"))) return List.of();
         }
         if (head.equals("profiles") && p.size() >= 3 && p.get(2).equals(PACK)) {
             return join(List.of("profiles", p.get(1)), p.subList(3, p.size()));
