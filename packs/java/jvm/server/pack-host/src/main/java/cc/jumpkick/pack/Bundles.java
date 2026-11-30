@@ -81,6 +81,7 @@ final class Bundles {
                 m.testSiblings(),
                 m.assetSiblings(),
                 m.testOutputSiblings(),
+                m.fixtureSiblings(),
                 m.rootGroup(),
                 m.javaRoot());
     }

@@ -103,6 +103,15 @@ final class SiblingGraph {
                         out.add(new Planner.SiblingOutput(
                                 Planner.prefix(s) + "java:compile-test", "test-classes", false));
                 }
+                // fixtures = true: the sibling's compiled test fixtures, as jk's WorkspaceClasspath
+                // puts its fixtures directory on the test classpaths (MemberActions drops the edge to
+                // a sibling with no fixtures to compile).
+                for (String id : m.fixtureSiblings()) {
+                    Members.Member s = members.all().get(id);
+                    if (s != null)
+                        out.add(new Planner.SiblingOutput(
+                                Planner.prefix(s) + "java:compile-fixtures", "classes", false));
+                }
             }
             return out;
         }

@@ -1,0 +1,8 @@
+name = "lib"
+
+# lib's test fixtures (src/fixtures/java): compiled apart, read by lib's tests and by app's.
+[java.test]
+fixtures = true
+
+[java.test-dependencies]
+junit-jupiter = "6.1.3"

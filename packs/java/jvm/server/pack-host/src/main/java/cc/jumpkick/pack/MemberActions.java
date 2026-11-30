@@ -117,9 +117,7 @@ final class MemberActions {
         // TestSuites.compiled); none for the default suite alone.
         List<String> suiteRoots = want.tests() ? seams.picked().pick().extraSuiteRoots(m) : List.of();
         boolean testsHere = want.tests() && compilesTests(m, suiteRoots);
-        boolean fixtures = want.tests()
-                && b.build().fixtures() != null
-                && Planner.hasFiles(m.dir(), b.build().fixtures(), ".java");
+        boolean fixtures = want.tests() && hasFixtures(m);
         // A module without main sources still compiles (to an empty tree) when a sibling or its
         // own tests read its classes; it is cheap and keeps every edge uniform.
         Plugins.Packaging packaging = compileMain(args, release, out);
@@ -592,9 +590,9 @@ final class MemberActions {
     }
 
     /**
-     * {@code siblings} without the test classes of a sibling that has no tests to compile: its test
-     * compile is never planned, and what it would hold is nothing ({@code kind = "tests"} on a
-     * member without tests, or reached through one).
+     * {@code siblings} without the test classes of a sibling that has no tests to compile, or the
+     * fixtures of one with no fixtures: that compile is never planned, and what it would hold is
+     * nothing ({@code kind = "tests"} or {@code fixtures = true} on such a member).
      */
     List<Planner.SiblingOutput> withCompiledTests(List<Planner.SiblingOutput> siblings) {
         List<Planner.SiblingOutput> out = new ArrayList<>(siblings.size());
@@ -602,9 +600,19 @@ final class MemberActions {
             Members.Member s =
                     o.action().endsWith(":java:compile-test") ? ownerOf(o.action(), "java:compile-test") : null;
             if (s != null && !compilesTests(s, seams.picked().pick().extraSuiteRoots(s))) continue;
+            Members.Member f = o.action().endsWith(":java:compile-fixtures")
+                    ? ownerOf(o.action(), "java:compile-fixtures")
+                    : null;
+            if (f != null && !hasFixtures(f)) continue;
             out.add(o);
         }
         return out;
+    }
+
+    /** Whether {@code s} has test fixtures to compile ({@code [java.test] fixtures} holding Java). */
+    static boolean hasFixtures(Members.Member s) {
+        return s.build().build().fixtures() != null
+                && Planner.hasFiles(s.dir(), s.build().build().fixtures(), ".java");
     }
 
     /** The member whose action {@code action} is ({@code <prefix>kind}), or null. */

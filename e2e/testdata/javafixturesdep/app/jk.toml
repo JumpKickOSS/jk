@@ -1,0 +1,12 @@
+name = "app"
+
+[java.dependencies]
+lib.workspace = true
+api.workspace = true
+
+# fixtures = true: lib's test fixtures on app's test classpaths (Gradle's testFixtures(project(":lib")));
+# api has none, so its edge holds nothing.
+[java.test-dependencies]
+lib = { workspace = true, fixtures = true }
+api = { workspace = true, fixtures = true }
+junit-jupiter = "6.1.3"

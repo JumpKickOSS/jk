@@ -71,6 +71,7 @@ final class VariantPick {
                 m.testSiblings(),
                 m.assetSiblings(),
                 m.testOutputSiblings(),
+                m.fixtureSiblings(),
                 m.rootGroup(),
                 m.javaRoot());
     }
