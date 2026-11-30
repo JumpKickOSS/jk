@@ -5,9 +5,11 @@ import static cc.jumpkick.config.TomlTableReader.rejectUnknownKeys;
 
 import cc.jumpkick.layout.ResourceFilter;
 import cc.jumpkick.model.BuildBlock;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.tomlj.TomlArray;
 import org.tomlj.TomlTable;
 
 /** The {@code [resources]} table: extra and filtered resource roots, and the values and delimiters filtering uses. */
@@ -16,7 +18,7 @@ final class ManifestResources {
     static final String TABLE = "resources";
 
     static final List<String> KEYS =
-            List.of("dirs", "filtered", "test-dirs", "test-filtered", "properties", "delimiters");
+            List.of("dirs", "filtered", "test-dirs", "test-filtered", "properties", "delimiters", "source-templates");
 
     private ManifestResources() {}
 
@@ -40,8 +42,58 @@ final class ManifestResources {
                 dirs(table, "test-dirs"),
                 dirs(table, "test-filtered"),
                 properties,
-                delimiters(table));
+                delimiters(table),
+                sourceTemplates(table));
     }
+
+    /**
+     * {@code source-templates = [{ from = "src/main/java-templates" }, { from = "…/V.java.in", to =
+     * "pkg/V.java", replace = { "@v@" = "${project.version}" } }]}: see {@link
+     * BuildBlock.SourceTemplate}.
+     */
+    private static List<BuildBlock.SourceTemplate> sourceTemplates(TomlTable table) {
+        if (!table.contains("source-templates")) return List.of();
+        if (!(table.get(List.of("source-templates")) instanceof TomlArray array)) {
+            throw new JkBuildParseException(SOURCE_TEMPLATES + " must be an array of { from = \"...\" } tables");
+        }
+        List<BuildBlock.SourceTemplate> out = new ArrayList<>();
+        for (int i = 0; i < array.size(); i++) {
+            if (!(array.get(i) instanceof TomlTable entry)) {
+                throw new JkBuildParseException(
+                        SOURCE_TEMPLATES + " entries must be tables, e.g. { from = \"src/main/java-templates\" }");
+            }
+            rejectUnknownKeys(entry, List.of("from", "to", "replace"), SOURCE_TEMPLATES + " entry");
+            String from = entry.get(List.of("from")) instanceof String f ? f : null;
+            if (from == null || from.isBlank() || from.startsWith("/") || from.contains("..")) {
+                throw new JkBuildParseException(SOURCE_TEMPLATES + " from must be a path inside the module");
+            }
+            String to = null;
+            if (entry.contains("to")) {
+                to = entry.get(List.of("to")) instanceof String t ? t : null;
+                if (to == null || to.isBlank() || to.startsWith("/") || to.contains("..")) {
+                    throw new JkBuildParseException(SOURCE_TEMPLATES + " to must be a relative path below the generated"
+                            + " sources, such as com/acme/Version.java");
+                }
+            }
+            Map<String, String> replace = new LinkedHashMap<>();
+            if (entry.contains("replace")) {
+                if (!(entry.get(List.of("replace")) instanceof TomlTable r)) {
+                    throw new JkBuildParseException(
+                            SOURCE_TEMPLATES + " replace must be a table of \"token\" = \"value\"");
+                }
+                for (String token : r.keySet()) {
+                    if (!(r.get(List.of(token)) instanceof String v)) {
+                        throw new JkBuildParseException(SOURCE_TEMPLATES + " replace `" + token + "` must be a string");
+                    }
+                    replace.put(token, v);
+                }
+            }
+            out.add(new BuildBlock.SourceTemplate(from, to, replace));
+        }
+        return out;
+    }
+
+    private static final String SOURCE_TEMPLATES = "[resources] source-templates";
 
     /** Maven's spelling, {@code <begin>*<end>} or one token for both ends; absent, {@code ${*}} and {@code @}. */
     private static List<String> delimiters(TomlTable table) {

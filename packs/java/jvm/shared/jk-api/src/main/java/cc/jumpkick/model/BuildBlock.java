@@ -605,8 +605,9 @@ public record BuildBlock(
     /**
      * {@code [resources]}: resource roots beyond the layout's ({@code dirs}, copied as written), roots
      * whose files are expanded while copied ({@code filtered}; a layout root may be listed), the same
-     * two for the test classpath, and the values {@code ${name}} and {@code @name@} expand to.
-     * Paths are module-relative.
+     * two for the test classpath, the values {@code ${name}} and {@code @name@} expand to, and the
+     * {@code source-templates} expanded into Java sources the main compile takes. Paths are
+     * module-relative.
      */
     public record Resources(
             List<String> dirs,
@@ -614,7 +615,8 @@ public record BuildBlock(
             List<String> testDirs,
             List<String> testFiltered,
             Map<String, String> properties,
-            List<String> delimiters) {
+            List<String> delimiters,
+            List<SourceTemplate> sourceTemplates) {
 
         /** Maven's default delimiters: {@code ${name}} and {@code @name@}. */
         public static final List<String> DEFAULT_DELIMITERS = List.of("${*}", "@");
@@ -629,6 +631,23 @@ public record BuildBlock(
             testFiltered = testFiltered == null ? List.of() : List.copyOf(testFiltered);
             properties = properties == null ? Map.of() : Collections.unmodifiableMap(new TreeMap<>(properties));
             delimiters = delimiters == null ? DEFAULT_DELIMITERS : List.copyOf(delimiters);
+            sourceTemplates = sourceTemplates == null ? List.of() : List.copyOf(sourceTemplates);
+        }
+
+        /** The table without source templates. */
+        public Resources(
+                List<String> dirs,
+                List<String> filtered,
+                List<String> testDirs,
+                List<String> testFiltered,
+                Map<String, String> properties,
+                List<String> delimiters) {
+            this(dirs, filtered, testDirs, testFiltered, properties, delimiters, List.of());
+        }
+
+        /** This table with {@code templates} as its source templates. */
+        public Resources withSourceTemplates(List<SourceTemplate> templates) {
+            return new Resources(dirs, filtered, testDirs, testFiltered, properties, delimiters, templates);
         }
 
         public boolean isEmpty() {
@@ -637,7 +656,25 @@ public record BuildBlock(
                     && testDirs.isEmpty()
                     && testFiltered.isEmpty()
                     && properties.isEmpty()
-                    && delimiters.equals(DEFAULT_DELIMITERS);
+                    && delimiters.equals(DEFAULT_DELIMITERS)
+                    && sourceTemplates.isEmpty();
+        }
+    }
+
+    /**
+     * One {@code [resources] source-templates} entry: Maven's source templating (the
+     * templating-maven-plugin's {@code filter-sources}, a replacer execution writing a {@code .java}
+     * from a {@code .java.in}) as a generation step ahead of the main compile. Without {@code to},
+     * {@code from} is a directory whose every file lands at its path below the generated root; with
+     * it, {@code from} is one file and {@code to} its path there. A template's text is expanded as
+     * a filtered resource is ({@code ${name}}, {@code @name@}, the module's values and delimiters),
+     * or, when {@code replace} is given, each of its tokens is replaced literally by its value (the
+     * value itself expanded, so {@code ${project.version}} follows the manifest) and nothing else.
+     */
+    public record SourceTemplate(String from, @Nullable String to, Map<String, String> replace) {
+        public SourceTemplate {
+            Objects.requireNonNull(from, "from");
+            replace = replace == null ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(replace));
         }
     }
 

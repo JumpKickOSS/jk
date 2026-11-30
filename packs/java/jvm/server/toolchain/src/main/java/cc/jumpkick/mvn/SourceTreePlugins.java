@@ -10,6 +10,7 @@ import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -28,7 +29,8 @@ import org.jspecify.annotations.Nullable;
  * on error — {@code <doclint>none</doclint>} turns doclint off, so that plugin stays lenient. An
  * {@code add-source} root inside a generator's output directory is that generator's contribution,
  * not an extra root. {@code <resources>} / {@code <testResources>} are {@code [resources]}
- * ({@link ResourcePlugins}). Everything else under
+ * ({@link ResourcePlugins}), Maven's source templates its {@code source-templates} ({@link
+ * SourceTemplatePlugins}). Everything else under
  * {@code <build><plugins>} gets the generic row.
  */
 final class SourceTreePlugins {
@@ -75,7 +77,12 @@ final class SourceTreePlugins {
                 .filter(SourceTreePlugins::documentsEveryBuild)
                 .map(p -> failsOnDoclint(p) ? strictUnlessItNeedsMore(p, report) : JavadocMode.LENIENT)
                 .orElse(JavadocMode.PUBLISH);
-        reportUnmappedPlugins(em, consumedPlugins, report, inherited, isRoot);
+        SourceTemplatePlugins.Mapped templates =
+                SourceTemplatePlugins.map(model, baseDir, extraSrc, consumedPlugins, resources.delimiters(), report);
+        resources = templates.onto(resources);
+        Set<String> consumed = new HashSet<>(consumedPlugins);
+        consumed.addAll(templates.consumed());
+        reportUnmappedPlugins(em, consumed, report, inherited, isRoot);
         return new SourceTree(extraSrc, testExtraSrc, sources, javadoc, resources);
     }
 

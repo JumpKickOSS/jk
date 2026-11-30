@@ -1,6 +1,8 @@
 package e2e
 
 import (
+	"archive/zip"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -386,6 +388,187 @@ func TestJavaImportParentPins(t *testing.T) {
 	if r := firstJavaBuild(t, e, dir, "build", "-S"); r.code != 0 {
 		t.Fatalf("jk build of the imported workspace:\n%s\n--- jk.toml\n%s\n--- a/jk.toml\n%s", r, root, member)
 	}
+}
+
+// An aggregator POM below the root that lists members and is no module itself (assertj's
+// assertj-tests): jk import writes no jk.toml for it, and the pack must not take it, through jk's
+// model, for a Maven reactor root whose shadow manifest owns its members' resolve.
+func TestJavaImportNestedAggregator(t *testing.T) {
+	e := javaEnv(t)
+	dir := t.TempDir()
+	pom := func(path, body string) {
+		writeAll(t, filepath.Join(dir, path), `<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+`+body+`
+</project>
+`)
+	}
+	parent := `<parent><groupId>com.acme</groupId><artifactId>root</artifactId><version>1.0.0</version></parent>`
+	pom("pom.xml", `<groupId>com.acme</groupId><artifactId>root</artifactId><version>1.0.0</version>
+  <packaging>pom</packaging>
+  <modules><module>lib</module><module>tests</module></modules>
+  <properties><maven.compiler.release>25</maven.compiler.release></properties>`)
+	pom("lib/pom.xml", parent+`<artifactId>lib</artifactId>`)
+	pom("tests/pom.xml", parent+`<artifactId>tests</artifactId><packaging>pom</packaging>
+  <modules><module>it</module></modules>`)
+	pom("tests/it/pom.xml", `<parent><groupId>com.acme</groupId><artifactId>tests</artifactId><version>1.0.0</version></parent>
+  <artifactId>it</artifactId>
+  <dependencies><dependency><groupId>com.acme</groupId><artifactId>lib</artifactId><version>1.0.0</version></dependency></dependencies>`)
+	writeAll(t, filepath.Join(dir, "lib/src/main/java/com/acme/lib/Lib.java"), "package com.acme.lib;\n\npublic final class Lib {\n    public static int one() {\n        return 1;\n    }\n}\n")
+	writeAll(t, filepath.Join(dir, "tests/it/src/main/java/com/acme/it/It.java"), "package com.acme.it;\n\npublic final class It {\n    public static int two() {\n        return com.acme.lib.Lib.one() + 1;\n    }\n}\n")
+	if r := e.jk(dir, "import"); r.code != 0 {
+		t.Fatalf("jk import: %s", r)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "tests", "jk.toml")); err == nil {
+		t.Logf("the import wrote tests/jk.toml (this test covers an aggregator without one)")
+	}
+	if r := firstJavaBuild(t, e, dir, "build", "-S"); r.code != 0 {
+		t.Fatalf("jk build of the imported workspace:\n%s\n--- jk.toml\n%s", r, read(t, filepath.Join(dir, "jk.toml")))
+	}
+}
+
+// A POM that compiles for Java 8 keeps java 8 through jk import and builds with --release 8:
+// commons-io's FileSystems.newFileSystem(path, null) is ambiguous from Java 13 (a Map overload),
+// so raising the level to 17 would fail a compile Maven's passes.
+func TestJavaImportKeepsJava8(t *testing.T) {
+	e := javaEnv(t)
+	dir := t.TempDir()
+	writeAll(t, filepath.Join(dir, "pom.xml"), `<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>com.acme</groupId>
+  <artifactId>old</artifactId>
+  <version>1.0.0</version>
+  <properties>
+    <maven.compiler.source>1.8</maven.compiler.source>
+    <maven.compiler.target>1.8</maven.compiler.target>
+  </properties>
+</project>
+`)
+	writeAll(t, filepath.Join(dir, "src/main/java/com/acme/Zips.java"), `package com.acme;
+
+import java.io.IOException;
+import java.nio.file.FileSystem;
+import java.nio.file.FileSystems;
+import java.nio.file.Path;
+
+public final class Zips {
+    public static FileSystem open(Path zip) throws IOException {
+        return FileSystems.newFileSystem(zip, null);
+    }
+}
+`)
+	r := e.jk(dir, "import")
+	if r.code != 0 {
+		t.Fatalf("jk import: %s", r)
+	}
+	toml := read(t, filepath.Join(dir, "jk.toml"))
+	if !regexp.MustCompile(`(?m)^version\s*=\s*8$`).MatchString(toml) {
+		t.Fatalf("the import did not keep java 8:\n%s", toml)
+	}
+	if r := firstJavaBuild(t, e, dir, "build", "-S"); r.code != 0 {
+		t.Fatalf("jk build at java 8:\n%s\n--- jk.toml\n%s", r, toml)
+	}
+}
+
+// Maven's source templates (gson's templating-maven-plugin GsonBuildConfig, jackson-core's replacer
+// PackageVersion.java.in) are imported as [java.resources] source-templates, which the pack expands
+// ahead of the compile; the expanded version follows the manifest's.
+func TestJavaImportSourceTemplates(t *testing.T) {
+	e := javaEnv(t)
+	dir := t.TempDir()
+	writeAll(t, filepath.Join(dir, "pom.xml"), `<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>com.acme</groupId>
+  <artifactId>tpl</artifactId>
+  <version>1.2.3</version>
+  <properties>
+    <maven.compiler.release>25</maven.compiler.release>
+    <build.channel>stable</build.channel>
+  </properties>
+  <build><plugins>
+    <plugin>
+      <groupId>org.codehaus.mojo</groupId>
+      <artifactId>templating-maven-plugin</artifactId>
+      <version>3.0.0</version>
+      <executions><execution><id>t</id><goals><goal>filter-sources</goal></goals></execution></executions>
+    </plugin>
+    <plugin>
+      <groupId>com.google.code.maven-replacer-plugin</groupId>
+      <artifactId>replacer</artifactId>
+      <version>1.5.3</version>
+      <executions><execution><id>v</id><phase>generate-sources</phase><goals><goal>replace</goal></goals></execution></executions>
+      <configuration>
+        <file>${basedir}/src/main/java/com/acme/PackageVersion.java.in</file>
+        <outputFile>${project.build.directory}/generated-sources/com/acme/PackageVersion.java</outputFile>
+        <replacements>
+          <replacement><token>@package@</token><value>com.acme</value></replacement>
+          <replacement><token>@projectversion@</token><value>${project.version}</value></replacement>
+        </replacements>
+      </configuration>
+    </plugin>
+  </plugins></build>
+</project>
+`)
+	writeAll(t, filepath.Join(dir, "src/main/java-templates/com/acme/BuildConfig.java"),
+		"package com.acme;\n\npublic final class BuildConfig {\n    public static final String VERSION = \"${project.version}\";\n    public static final String CHANNEL = \"${build.channel}\";\n}\n")
+	writeAll(t, filepath.Join(dir, "src/main/java/com/acme/PackageVersion.java.in"),
+		"package @package@;\n\npublic final class PackageVersion {\n    public static final String VERSION = \"@projectversion@-pv\";\n}\n")
+	writeAll(t, filepath.Join(dir, "src/main/java/com/acme/Uses.java"),
+		"package com.acme;\n\npublic final class Uses {\n    public static String all() {\n        return BuildConfig.VERSION + BuildConfig.CHANNEL + PackageVersion.VERSION;\n    }\n}\n")
+	if r := e.jk(dir, "import"); r.code != 0 {
+		t.Fatalf("jk import: %s", r)
+	}
+	toml := read(t, filepath.Join(dir, "jk.toml"))
+	if !strings.Contains(toml, "source-templates") {
+		t.Fatalf("the import wrote no source templates:\n%s", toml)
+	}
+	jarHas := func(version, want string) {
+		t.Helper()
+		var jar string
+		// The first builds after jk import write under the home's out/ (jkd's manager keeps the
+		// output tree it chose before the import wrote jk.toml), later ones under target/.
+		for _, root := range []string{e.out(dir), filepath.Join(e.home, "out")} {
+			_ = filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
+				if err == nil && d.Name() == "tpl-"+version+".jar" {
+					jar = p
+				}
+				return nil
+			})
+		}
+		z, err := zip.OpenReader(jar)
+		if err != nil {
+			t.Fatalf("no tpl-%s.jar in %s or %s/out: %v", version, e.out(dir), e.home, err)
+		}
+		defer z.Close()
+		var all []byte
+		for _, f := range z.File {
+			if strings.HasPrefix(f.Name, "com/acme/") {
+				rc, _ := f.Open()
+				b, _ := io.ReadAll(rc)
+				_ = rc.Close()
+				all = append(all, b...)
+			}
+		}
+		// A build that is no release is the next release's snapshot: project.version expands as
+		// filtered resources expand it (SnapshotQualifier).
+		for _, s := range []string{want + "-SNAPSHOT", "stable", want + "-SNAPSHOT-pv"} {
+			if !strings.Contains(string(all), s) {
+				t.Errorf("the jar's classes hold no %q", s)
+			}
+		}
+	}
+	if r := firstJavaBuild(t, e, dir, "build"); r.code != 0 {
+		t.Fatalf("jk build:\n%s\n--- jk.toml\n%s", r, toml)
+	}
+	jarHas("1.2.3", "1.2.3")
+	write(t, filepath.Join(dir, "jk.toml"), strings.Replace(toml, `version  = "1.2.3"`, `version  = "1.2.4"`, 1))
+	if r := e.jk(dir, "build"); r.code != 0 {
+		t.Fatalf("jk build at 1.2.4:\n%s", r)
+	}
+	jarHas("1.2.4", "1.2.4")
 }
 
 // topLevel is a manifest's text before its first table.

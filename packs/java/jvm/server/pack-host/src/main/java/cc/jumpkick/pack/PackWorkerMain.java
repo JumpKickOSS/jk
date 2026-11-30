@@ -312,6 +312,7 @@ public final class PackWorkerMain {
             case "format" -> format(x, spec);
             case PluginFork.OP -> PluginFork.step(x, spec);
             case PluginFork.OP_PACKAGE -> PluginFork.packageArtifact(x, spec);
+            case SourceTemplates.OP -> SourceTemplates.run(x, spec);
             default -> {
                 // The quality lanes: audit, deny, guard (Quality).
                 if (QualityOps.OPS.contains(op)) yield QualityOps.run(x, op, spec);

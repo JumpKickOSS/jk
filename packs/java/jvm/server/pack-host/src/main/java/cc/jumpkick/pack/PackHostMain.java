@@ -640,6 +640,7 @@ public final class PackHostMain {
         private static List<Object> stepKinds() {
             return J.list(
                     J.obj("kind", Plugins.KIND_STEP, "label", "plugin step", "stage", "generate"),
+                    J.obj("kind", SourceTemplates.KIND, "label", "source templates", "stage", "generate"),
                     J.obj("kind", Planner.KIND_COMPILE, "label", "compile", "stage", "compile"),
                     J.obj("kind", Planner.KIND_TEST, "label", "test", "stage", "test"),
                     J.obj("kind", Planner.KIND_JAR, "label", "jar", "stage", "package"),

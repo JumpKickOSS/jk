@@ -163,6 +163,7 @@ final class MemberActions {
         }
         frontEnds(ins);
         Plugins.Packaging packaging = pluginSteps(args.plugged(), siblingClasspath, ins, out);
+        SourceTemplates.plan(m, prefix, code, toolchain, ins, out);
         // Kotlin, Groovy or Scala sources beside the Java (Langs): a compile ahead of javac, or a
         // joint Scala compile in its place.
         Langs.Tool scalaMain = langs(false, release, ins, null, out);
