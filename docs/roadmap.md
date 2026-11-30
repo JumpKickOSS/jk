@@ -214,7 +214,9 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   `test`, the line of the tests' level, at least 17, or of the `jdk` table's version, and jkd
   downloads it when none is installed, as the old's `SetupSteps.ensureJdk` did; offline, the
   member's JDK serves and the plan warns; the plan says which JDK ran whose tests; no JDK download
-  through jkd had worked before, the archive's top directory was never stripped):
+  through jkd had worked before, the archive's top directory was never stripped; **a loss**: a
+  fresh home's first build downloads the JDK even under `build -S`, jk's self-host cold 62.7–62.8
+  against main's 56.6–56.7 s, `e2e/BENCH.md`):
   commons-lang runs the old's 85,502 cases (was 95,954 on JDK 25), its test on a cold daemon 90.5–90.8
   against 91.0–91.3 s, JVMs' peak 2,413–2,671 against 2,851–2,877 MiB. Still losing: commons-lang's
   warm test wall by 0.3–0.5 s (89.0–89.6 against 88.4–89.0 s, four runs and three), and 180 MiB of
