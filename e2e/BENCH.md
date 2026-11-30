@@ -3307,3 +3307,12 @@ them 404), sveltekit-node's adapter-node server, vite-sidecar's API (its UI is V
 dev`); angular says it builds static files and has no server, and exits 2, as the Java-only jk
 refused (exit 64). A deleted `node_modules` reruns only `npm ci` (0.47 s on vite-sidecar's `web`), a
 deleted `dist` is restored from the cache with no script run.
+
+The self-host build (`TestSelfHostJavaTree`, under both locks) on the same box, this branch and main
+(`git archive main` with main's assembled pack) alternating, two runs each (load 2.2–6.0; the box is
+slower than BocaBox, whose numbers above are not comparable): cold 58.0 / 63.4 s against main's 71.4 /
+61.7 s; no-op 0.37 / 0.43 s against 0.41 / 0.37 s; body edit 0.53 / 0.56 s against 0.59 / 0.55 s; ABI
+edit 14.3 / 18.8 s against 16.0 / 14.9 s; cold tree peak 2,179 / **2,408** MiB against 2,146 / 2,135 MiB.
+Level within the runs' spread; the cold peak one run in two 260 MiB higher, **a loss not shown to be
+the branch's** (jk's tree has no front end; the node pack plans nothing there). An earlier run during
+another worker's load (load 145) passed with cold 112.8 s: not a measurement.
