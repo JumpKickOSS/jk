@@ -354,8 +354,7 @@ class AnnotateEvaluatorTest {
 
     @Test
     void the_library_packs_null_marked_rule_judges_only_packages_with_a_java_class(@TempDir Path dir) throws Exception {
-        String pack = Files.readString(RepoRoot.file(
-                AnnotateEvaluatorTest.class, "server/guard/packs/library/src/main/resources/jk-guards.toml"));
+        String pack = Files.readString(RepoRoot.file(AnnotateEvaluatorTest.class, "../guards/library/jk-guards.toml"));
         String id = "null-marked-packages";
 
         FactsIndex otherLanguages = index(
@@ -394,8 +393,7 @@ class AnnotateEvaluatorTest {
      */
     @Test
     void the_null_marked_rule_leaves_out_generated_and_nullness_excluded_packages(@TempDir Path dir) throws Exception {
-        String pack = Files.readString(RepoRoot.file(
-                AnnotateEvaluatorTest.class, "server/guard/packs/library/src/main/resources/jk-guards.toml"));
+        String pack = Files.readString(RepoRoot.file(AnnotateEvaluatorTest.class, "../guards/library/jk-guards.toml"));
         String id = "null-marked-packages";
         Path module = dir.resolve("m");
         Files.createDirectories(module.resolve("target/generated-sources/avro/com/acme/events"));
@@ -435,8 +433,7 @@ class AnnotateEvaluatorTest {
      */
     @Test
     void an_allowed_package_needs_no_jspecify_and_an_unallowed_one_names_the_fix(@TempDir Path dir) throws Exception {
-        String pack = Files.readString(RepoRoot.file(
-                AnnotateEvaluatorTest.class, "server/guard/packs/library/src/main/resources/jk-guards.toml"));
+        String pack = Files.readString(RepoRoot.file(AnnotateEvaluatorTest.class, "../guards/library/jk-guards.toml"));
         String id = "null-marked-packages";
         Files.createDirectories(dir.resolve("m/src/main/java/com/acme/proto"));
         FactsIndex idx = index(
