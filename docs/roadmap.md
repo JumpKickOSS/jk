@@ -268,8 +268,15 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   one faster and smaller than the Java-only jk's build on the same scenario (`docs/plan.md`
   Status). Not done, each needing
   the plugin's Java brought into `packs/java/jvm` or a bridge step form: the batteries, a root's
-  build-logic stems, third-party plugins and `jk trust plugin`, `--aot-cache`, `jk dev` services
-  (`docs/parity-audit.md` section 7). Every other absent or partial row is marked "not needed for the first
+  build-logic stems, third-party plugins and `jk trust plugin`, `jk dev` services
+  (`docs/parity-audit.md` section 7). **The whole audit again on `main@6467e2d`** (branch `audit2`,
+  worker S22, section 8): 13 of 13 templates, **36 of 49 scenarios pass every check**; after the
+  branch **38 of 49** (java-cli's `--aot-cache`, profiles-vs-variants' `jk tree
+  --no-default-features`), and netty's own check (its build without tests: 40 members, 15.9 s)
+  passes since its `tar.gz` lock rows are fetched as such. Left: the seven battery scenarios
+  (Grails, Quarkus, Hibernate, Android ×2, JavaFX, IntelliJ), hotel-reservations (the guard planned
+  per plan round, the Node pack's missing guard lane under `-g`, its `src/e2e` suite, `jk dev`),
+  and supply-chain and jk-plugin (pins in jk-examples). Every other absent or partial row is marked "not needed for the first
   release" in `docs/parity.md`. Three Go repositories with no `jk.toml` (one module, cgo, a
   `go.work` of 18 modules) build, test, answer graph questions and wire agents; the first graph
   answer after `jk build` now has the exact facts of what was built (cobra 14 of 14 verified, was

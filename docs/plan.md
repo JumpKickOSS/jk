@@ -924,6 +924,32 @@ MiB against 3.16/3.12 s and 582/582 MiB; variants (`--variant contentType=demo -
 330/332 MiB against 1.91/1.85 s and 510/446 MiB. Not done: `--aot-cache` (JK-JPRKD), a member's
 variant dependencies reaching its dependents, the root's build-logic stems.
 
+**The audit again, and the pack beyond the test runner (branch `audit2`, worker S22, JK-WY3W8,
+JK-3H99T, JK-B0JVF, JK-JPRKD, JK-0KZEK, 2026-11-30).** Every template and jk-examples scenario run
+again on `main@6467e2d` through the harness (`docs/parity-audit.md` section 8): 13 of 13 templates
+and 36 of 49 scenarios pass every check, 38 after this branch, and netty's own check (its build
+without tests) passes. `jk build -T/--aot-cache` (`BuildRequest.startupCache`) plans
+`java:aot-cache` after the jar (`PH/AotCaches`): the Java jk's `target/aot-cache` layout trained by
+`AotTraining` (record, create, a run that must map it; CDS before JDK 25), never cached, since a
+restored output's jars carry new times and the JVM refuses a cache whose jar time moved
+(`TestJavaAotCache`). `jk deps`/`tree` and `jk why` take `-e/--features` and
+`-n/--no-default-features` (`DepsParams`), read through jk's `FeatureSelection`. A lock row of a
+non-jar Maven type is fetched under its own extension (netty's `tar.gz` GraalVM natives were a
+404). `fixtures = true` on a sibling in a jkd workspace puts its compiled fixtures on the test
+compile and run (`TestJavaFixturesSibling`); mockito imports, builds its 22 members and runs every
+module's tests: 2,422/20/96 in 41 s (14 of the failures are mockito-errorprone's, whose Gradle
+`jvmArgs` the import does not carry). A pin a member holds only through a sibling is a floor in
+its own solve (`LockOrchestrator.withCarriedFloors`, jk's `carried`): hoplite-aws-kotlin, which did
+not resolve, builds. A lock section from a plan of some of a pack's members (`-m`) is no longer
+recorded as fresh, so the next whole build resolves the rest instead of refusing them frozen
+(`TestLockStatePartialPlanIsNotFrozen`, `TestJavaPartialBuildThenWhole`). The Groovy build-logic
+host's seven pinned jars are packages of the member's resolution and inputs of the script's action,
+fetched by jkd rather than while planning; `.kts` stems run (`TestJavaBuildLogicKts`). A member's
+variant dependencies already reached its dependents (`TestJavaVariantsInWorkspace`). Not done: a
+workspace root's `after-build` and `guard` stems; the Kotlin script host's Kotlin, still
+provisioned inside the worker; hotel-reservations' guard, planned once per plan round over part of
+the workspace; `jk import` binding the pack host's JDK without the client's `JAVA_HOME`.
+
 **Go against the go command (branch `gowall`, 2026-11-30).** A member plans one `go test -json`
 over `./...` (or the selected packages), as `go test ./...` runs, not one per package: `jk test`
 plans no `go build` before it (it compiles and reports packages without tests), and a compile

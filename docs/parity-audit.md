@@ -316,3 +316,98 @@ What the three unexplained failures were:
   at `<scratch>/target/test-classes`, the same files hard-linked (copied where a link fails; a
   directory link would not do, the JDK's class loader resolves it), and a failure to do so is a
   warning (`PH/CaseRun.testClassesSeen`).
+
+## 8. The whole audit again, on main (branch `audit2`, worker S22, 2026-11-30)
+
+On `main@6467e2d` (lint, build variants, `.jk/scripts`, Node front ends, guard packs, `jk test -g`,
+`jk mvn`/`jk gradle`), the pack assembled from that tree in a private build home, every run under
+`/var/tmp/jkd-heavy.lock`, private homes, Central allowed. Templates:
+`JK_E2E_TEMPLATES=1 JK_E2E_TEMPLATES_SEED=all JK_E2E_NETWORK=1 go test ./e2e -run 'TestJavaNewEveryTemplate$'`
+(456 s, load 4.4 → 0.8). Scenarios: `JK_E2E_EXAMPLES=~/src/oss/jk-examples JK_E2E_NETWORK=1
+go test ./e2e -run 'TestJavaDayOneExamples$'`, all 49 in one run (16.5 min, load 0.8 → 2.8); the
+two `setup.sh` scenarios (netty, nowinandroid) were set up first in a scratch copy, jk off `PATH`,
+and the harness found their `overlay/`. Each cell is one run.
+
+**Templates: 13 of 13** pass `jk new`, test, build, run and `jk guard` (as section 6).
+
+**Scenarios on main: 36 of 49 pass every check** (22 after section 6). "Pass" counts a program that
+asks for its arguments (groovy-cli, java-workspace, from-gradle, native-cli) or throws on none
+(from-maven's `Ledger.main` reads `args[0]`, as under the Java jk), two-frontends' plain `jk run`
+asking which of its two programs, and packaging/variants' plain `jk build` failing as its manifest
+says it must (`run.sh`, its check, passes). from-gradle and from-maven's `reimport-check.sh` lives
+outside the scenario and was not run.
+
+| scenario | on main | cause | after this branch |
+|---|---|---|---|
+| 01-start/java-cli | `jk build --aot-cache`: exit 64 (unknown option) | train / AOT cache | **pass**: `--aot-cache` trains `target/aot-cache` (0.5 s) |
+| 05-recipes/packaging/profiles-vs-variants | `run.sh` stops at `jk tree --no-default-features` (unknown option) | features in `deps/tree` | **pass**: `run.sh` and guard |
+| ports/netty | lock passes; `common:java:compile` fails fetching `svm-hosted-native-darwin-amd64-19.3.6.jar`: HTTP 404 | a `tar.gz` lock row fetched as `.jar` | **`run.sh`'s build passes**: `jk build --skip-tests`, 40 members, 15.9 s (by hand on the checkout, load ≈ 8); its suites are hours long and were not run |
+| 06-production/hotel-reservations | build and 31 test cases pass; `jk guard`: `module-layers` blind ("layer(s) with no member: frontend, rest"); `jk test -g`: "pack node does not apply the test selection's guard"; `jk test -s e2e`: unknown suite; `jk run`: no Postgres | the guard planned once per plan round (below); the Node pack has no guard lane; the `src/e2e` suite is not offered; `jk dev` | the same (tickets) |
+| 05-recipes/supply-chain | `jk deny`: `dataflow-errorprone` GPL-2.0-with-classpath-exception | jk-examples' allow list (the Java-only jk's `jk deny` fails the same, section 7) | the same |
+| 05-recipes/plugins/jk-plugin | hello-plugin: `jk-plugin-sdk 0.50.2` not on Central; consumer: "third-party build plugins are not run by the Java pack yet" | a stale pin in jk-examples; the plugin SPI | the same |
+| 02-services/grails-app, quarkus-rest, spring-boot-jpa-enhanced; 04-clients/hello-compose, javafx-desktop, nowinandroid; 05-recipes/plugins/intellij-plugin | exit 6 "not built: the [grails] / [quarkus] / [hibernate] / [android] / [javafx] / [intellij] battery … is not supported by the Java pack yet" at build, test, run and every check | the batteries | the same |
+
+Passing on main (36): groovy-cli, java-library, java-scala-mixed, java-workspace, kotlin-cli,
+kotlin-library; ktor-petshop, micronaut-http, netty-echo, spring-boot-kitchen-sink,
+spring-boot-petshop; angular, next-standalone, spring-boot-spa, sveltekit-node, two-frontends,
+vite-react, vite-sidecar; build-logic/line-count; codegen antlr, avro, graphql, jaxb, jooq, openapi,
+protobuf; lint all-tools and checkstyle; migrate from-gradle and from-maven; packaging assembly,
+native-cli, shrink, variants; test/migrations, test/testng.
+
+**After this branch: 38 of 49 pass every check, and netty's own check (`run.sh`, a build without
+tests) passes too** (java-cli and profiles-vs-variants rerun through the harness with line-count,
+11:05, load 10.2; the three pass every check). Left: hotel-reservations (four rows), supply-chain
+and jk-plugin (jk-examples' pins), and the seven battery scenarios.
+
+What the failures were, in one line each:
+
+- **java-cli.** `jk build` had no `--aot-cache`. Now `-T/--aot-cache` sends `startupCache` (a
+  neutral request field); the pack plans `java:aot-cache` after the jar (`PH/AotCaches.java`): the
+  Java jk's plain layout under `target/aot-cache` (the thin jar with a `Class-Path` onto `lib/`),
+  trained by `AotTraining.trainAotCache` as the jlink image trains its own (record, create, a run
+  that must map it; a CDS archive before JDK 25), `aot-cache.toml` and `run.sh` pinning the JVM. On
+  JDK 25 the cache survives its directory moving (relative paths) and is refused when a jar's time
+  moves ("timestamp has changed"); jkd lays a restored output down with new times, so the action is
+  never cached and trains on each `--aot-cache` build, as the Java jk did, and the worker writes it
+  where the user runs it (`TestJavaAotCache`: `run.sh` under `-XX:AOTMode=on`, twice).
+- **profiles-vs-variants.** `jk deps`/`jk tree` and `jk why` take `-e/--features` and
+  `-n/--no-default-features` (the Java jk's), carried in `DepsParams` to the pack, which reads the
+  tree under jk's `FeatureSelection` (`LockGraph.of(…, selection)`); `TestJavaDepsFeatures`.
+- **netty.** `Resolutions.pkgs` named every lock row's file `.jar` but `aar`, `zip` and `war`; a
+  `tar.gz` row (GraalVM's `svm-hosted-native-*`, scope provided) was asked for as a jar. Now a
+  jar-packaged Maven type is `.jar` and any other type its own extension, as jk's locator names it
+  (`ResolutionsTest`).
+- **hotel-reservations' guard.** jkd plans in rounds (a pack plans the members whose other-pack
+  dependencies are planned: contract, core and service, then the Node front end, then rest), and
+  `PH/Quality.guard` plans one guard action per round over the members it was given, so the
+  `layers` rule sees part of the workspace each time (26 rules over 3 members, then rest alone);
+  section 6's 32 rules over 5 counted the front end as a Java member, before branch `nodefront`.
+  The front end is no member of the guard's model either. Reproduce: copy the scenario, rewrite,
+  `jk lock`, `jk guard` (ticket).
+
+## 9. The pack beyond the test runner (branch `audit2`, worker S22, 2026-11-30)
+
+- **A sibling's test fixtures (JK-WY3W8).** `fixtures = true` on a workspace test dependency in a
+  workspace jkd reads member by member was an error ("is not built by this pack outside a jk
+  workspace"). It now puts the sibling's `java:compile-fixtures` classes on the member's test
+  compile and test run, a direct edge only, as jk's `WorkspaceClasspath` does; an edge to a sibling
+  with no fixtures holds nothing (`MemberActions.withCompiledTests`); `TestJavaFixturesSibling`.
+- **Gradle `requires` versions (JK-3H99T).** In jkd's workspace each member is solved on its own
+  manifest with its siblings' dependencies folded in (`WorkspaceMerge`), and a sibling's exact pin
+  was the member's own: hoplite-core's `kotlinx-coroutines-core 1.6.4` and `kotlin-stdlib 2.0.21`
+  bound hoplite-aws-kotlin, whose AWS SDK needs newer. jk's workspace lock reads a pin a member
+  holds only through a sibling (`WorkspaceMerge.Applied.carried`) as a floor; the pack's solve now
+  does too (`LockOrchestrator.withCarriedFloors`, `PinFloorsLockTest`), which is what Gradle's
+  per-consumer resolution and a published sibling's POM edge both give. A member's own pins stay
+  exact; the import already raises them to what Gradle resolved for that project.
+- **Variants in a workspace; root scripts; features (JK-B0JVF).** A member's variant dependencies
+  already reach its dependents: `TestJavaVariantsInWorkspace` (lib's `prod` value brings
+  commons-lang3; `jk run -m app --variant prod` prints it, `demo` needs none). Features: above.
+  Root `after-build` and `guard` stems still warn, not run (ticket).
+- **The script host (JK-0KZEK).** The Groovy host's seven jars were fetched while planning, through
+  the pack's own repositories, outside jkd's fetch, so the first plan offline failed. They are now
+  packages of the member's resolution (the digests `BuildLogicGroovyHost.PINNED_JARS` pins, from
+  jk's store or `~/.m2` when either holds those bytes, else Central) and package inputs of the
+  script's action: jkd fetches them once into its store, under its fetch and offline rules, and the
+  worker runs the host on the paths it is given. `.kts` stems run (`TestJavaBuildLogicKts`), but
+  the Kotlin script host still provisions its Kotlin inside the worker (ticket).
