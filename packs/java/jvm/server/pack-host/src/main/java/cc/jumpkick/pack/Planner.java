@@ -499,7 +499,9 @@ final class Planner {
                 prefix(m) + "java:compile",
                 jar,
                 jarHasPom,
-                Shipping.readsRuntime(m.build(), verb) || Bundles.readsRuntime(m.build(), verb)
+                Shipping.readsRuntime(m.build(), verb)
+                                || Bundles.readsRuntime(m.build(), verb)
+                                || AotCaches.asked(request)
                         ? graph.runtimeDeps(m, r, outputs)
                         : List.of(),
                 mainClass(m),

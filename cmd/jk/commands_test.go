@@ -536,6 +536,16 @@ func TestFlagsReachTheRequest(t *testing.T) {
 				t.Errorf("variants %q, want %q", b.Variants, want)
 			}
 		}},
+		{[]string{"build", "--aot-cache"}, func(t *testing.T, b *protocol.BuildRequest) {
+			if !b.StartupCache {
+				t.Error("--aot-cache does not ask for the startup cache")
+			}
+		}},
+		{[]string{"build", "-T", "-S"}, func(t *testing.T, b *protocol.BuildRequest) {
+			if !b.StartupCache || !b.SkipTests {
+				t.Errorf("-T -S: startup cache %v, skip tests %v", b.StartupCache, b.SkipTests)
+			}
+		}},
 		{[]string{"build", "--update-lock"}, func(t *testing.T, b *protocol.BuildRequest) {
 			if !b.FreshenLock {
 				t.Error("--update-lock does not freshen the lock")

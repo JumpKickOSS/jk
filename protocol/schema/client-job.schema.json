@@ -142,6 +142,10 @@
           },
           "description": "The members' build variants this request selects: each <dimension>=<value>, or a bare value where a member has one dimension, in the pack's spelling; empty builds each dimension's default."
         },
+        "startupCache": {
+          "type": "boolean",
+          "description": "Also train each program's startup cache (an ahead-of-time cache recorded from a run of the program), beside its package."
+        },
         "targetDir": {
           "type": "string",
           "description": "Where the workspace's outputs go, instead of the default."

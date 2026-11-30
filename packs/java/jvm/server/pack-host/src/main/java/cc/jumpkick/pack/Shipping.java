@@ -132,6 +132,7 @@ final class Shipping {
         String javadocAction = javadoc ? javadocJar(c, prefix, stem, roots, docMode, out) : null;
         libDirArchive(c, prefix, stem, out);
         jlink(c, prefix, stem, layout, out);
+        AotCaches.plan(c, prefix, request, diags, out);
         // A native image only for `jk native`, for a member with a [java.native] table (or
         // `[java.application] native-image`): it takes minutes and gigabytes, so no other verb plans
         // one, even where jk's `enabled = "always"` put it in every build.

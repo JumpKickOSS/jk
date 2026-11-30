@@ -318,6 +318,7 @@ public final class PackWorkerMain {
             case PluginFork.OP_PACKAGE -> PluginFork.packageArtifact(x, spec);
             case SourceTemplates.OP -> SourceTemplates.run(x, spec);
             case BuildLogic.OP -> BuildLogic.run(x, spec);
+            case AotCaches.OP -> AotCaches.run(x, spec);
             default -> {
                 // The quality lanes: audit, deny, guard (Quality).
                 if (QualityOps.OPS.contains(op)) yield QualityOps.run(x, op, spec);

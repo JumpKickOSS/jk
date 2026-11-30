@@ -220,11 +220,14 @@ type BuildRequest struct {
 	// Variants selects the members' build variants: each "<dimension>=<value>", or a bare value
 	// where a member has one dimension, in the pack's spelling; empty builds each dimension's
 	// default.
-	Variants  []string     `json:"variants,omitempty"`
-	TargetDir string       `json:"targetDir,omitempty"`
-	CacheDir  string       `json:"cacheDir,omitempty"`
-	Progress  string       `json:"progress,omitempty"`
-	Packs     PackSections `json:"packs,omitempty"`
+	Variants []string `json:"variants,omitempty"`
+	// StartupCache asks the build to also train each program's startup cache (the harness's
+	// form: an ahead-of-time cache recorded from a run of the program), beside its package.
+	StartupCache bool         `json:"startupCache,omitempty"`
+	TargetDir    string       `json:"targetDir,omitempty"`
+	CacheDir     string       `json:"cacheDir,omitempty"`
+	Progress     string       `json:"progress,omitempty"`
+	Packs        PackSections `json:"packs,omitempty"`
 	// Publish is where and how the publish verb sends the members' artifacts.
 	Publish *PublishRequest `json:"publish,omitempty"`
 	// Audit is how the audit verb judges the locked packages' advisories.

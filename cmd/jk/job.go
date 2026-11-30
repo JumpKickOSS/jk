@@ -42,6 +42,9 @@ func (c *client) jobCommand(verb, title, help string) *args.Command {
 	if verb == "build" || verb == "install" || verb == "publish" {
 		cmd.Options = append(cmd.Options, args.Flag("Skip tests: compile and package only", "-S", "--skip-tests"))
 	}
+	if verb == "build" {
+		cmd.Options = append(cmd.Options, args.Flag("Also train the program's startup cache from a run of it", "-T", "--aot-cache"))
+	}
 	if slices.Contains(variantVerbs, verb) {
 		cmd.Options = append(cmd.Options,
 			args.Value("<DIM>=<VALUE>", "Build this variant: a value of a dimension the manifest declares, or a bare value where it declares one (repeatable, comma-separated)", "-i", "--variant").SplitOn(","),
@@ -121,13 +124,14 @@ var variantVerbs = []string{"build", "test", "run", "compile", "package", "dist"
 // buildRequest is the neutral request the flags and the client configuration describe.
 func (c *client) buildRequest(inv *args.Invocation) *protocol.BuildRequest {
 	r := &protocol.BuildRequest{
-		Members:   inv.Values("members"),
-		Offline:   c.boolSetting(inv, "offline"),
-		Force:     c.boolSetting(inv, "force"),
-		Verbose:   c.boolSetting(inv, "verbose"),
-		KeepGoing: inv.IsSet("continue"),
-		SkipTests: inv.IsSet("skip-tests") || c.skipTests,
-		Check:     inv.IsSet("check"),
+		Members:      inv.Values("members"),
+		Offline:      c.boolSetting(inv, "offline"),
+		Force:        c.boolSetting(inv, "force"),
+		Verbose:      c.boolSetting(inv, "verbose"),
+		KeepGoing:    inv.IsSet("continue"),
+		SkipTests:    inv.IsSet("skip-tests") || c.skipTests,
+		StartupCache: inv.IsSet("aot-cache"),
+		Check:        inv.IsSet("check"),
 	}
 	// -r redoes the work as -F does: jkd verifies every package it fetched by digest, so neither
 	// fetches one again.
