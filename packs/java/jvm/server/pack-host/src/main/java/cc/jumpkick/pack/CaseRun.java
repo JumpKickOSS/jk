@@ -152,13 +152,13 @@ final class CaseRun {
         Map<String, Long> walls = wallsFile == null ? Map.of() : TestJvms.readWalls(wallsFile);
         // The runner's selection (jk's ForkSpec.runnerArgs: class filter, methods, tags, suites),
         // planned by the host; a spec from before it carried them names the excluded tags alone.
-        List<String> tags = spec.containsKey("runnerArgs") ? J.strs(spec, "runnerArgs") : excludeTagArgs(spec);
+        List<String> tags = spec.containsKey("runnerArgs") ? J.strs(spec, "runnerArgs") : RunnerArgs.excludeTags(spec);
         int want = (int) Math.max(1, J.num(spec, "jvms", 1));
         x.event("label", J.obj("text", "testing " + scan.getFileName()));
 
         // The classes that passed under this action's key in an earlier, red run (jkd's ledger):
         // they need not run again, and jkd replays what they reported (jk's TestClassLedger).
-        List<String> settled = leavable(tags) ? J.strs(x.params, "settled") : List.of();
+        List<String> settled = RunnerArgs.leavable(tags) ? J.strs(x.params, "settled") : List.of();
         PackWorkerMain.settleBeforeTestJvms();
         // A JVM per classes-per-jvm classes runs the suite as a pull queue, however many at once.
         boolean pulled = want > 1 || classesPerJvm(spec) > 0;
@@ -169,7 +169,7 @@ final class CaseRun {
             for (String c : queue) if (settled.contains(c)) x.leftOut.add(c);
             queue = kept;
         } else if (!settled.isEmpty()) {
-            tags = withoutClasses(tags, settled);
+            tags = RunnerArgs.withoutClasses(tags, settled);
             x.leftOut.addAll(settled);
         }
         if (queue != null && queue.isEmpty() && !x.leftOut.isEmpty()) {
@@ -266,51 +266,6 @@ final class CaseRun {
             diagnostic("info", "java:test-not-cached", "test results not cached: " + uncacheable);
         }
         return uncacheable;
-    }
-
-    /** Whether a run with these runner arguments may leave whole classes out: none names a method. */
-    static boolean leavable(List<String> runnerArgs) {
-        for (String a : runnerArgs) if (a.startsWith("--method=")) return false;
-        return true;
-    }
-
-    /**
-     * {@code runnerArgs} with {@code classes} (top-level, fully qualified) and their nested classes
-     * left out of the runner's class filter, which keeps its own pattern
-     * ({@code TestRunner.classNamePattern}: a substring unless anchored).
-     */
-    static List<String> withoutClasses(List<String> runnerArgs, List<String> classes) {
-        if (classes.isEmpty()) return runnerArgs;
-        StringBuilder names = new StringBuilder();
-        for (String c : classes) {
-            if (names.length() > 0) names.append('|');
-            names.append(Pattern.quote(c));
-        }
-        String keep = ".*";
-        List<String> out = new ArrayList<>();
-        for (String a : runnerArgs) {
-            if (a.startsWith("--filter=")) {
-                // The runner matches whole names: an anchored pattern as it is, any other as a substring.
-                String raw = a.substring("--filter=".length()).trim();
-                String f = raw;
-                if (raw.startsWith("^") || raw.endsWith("$")) {
-                    if (f.startsWith("^")) f = f.substring(1);
-                    if (f.endsWith("$")) f = f.substring(0, f.length() - 1);
-                } else {
-                    f = ".*" + raw + ".*";
-                }
-                keep = "(?:" + f + ")";
-                continue;
-            }
-            out.add(a);
-        }
-        out.add("--filter=^(?!(?:" + names + ")(?:\\$.*)?$)" + keep + "$");
-        return out;
-    }
-
-    private static List<String> excludeTagArgs(Map<String, Object> spec) {
-        List<String> exclude = J.strs(spec, "excludeTags");
-        return exclude.isEmpty() ? List.of() : List.of("--exclude-tags=" + String.join(",", exclude));
     }
 
     /**
@@ -598,7 +553,7 @@ final class CaseRun {
             SuiteHeapRun.forget(marks(scratch, 0));
             if (whole) {
                 // Only what the JVM that ran out did not finish green runs again.
-                List<String> rest = kept.isEmpty() ? tags : withoutClasses(tags, new ArrayList<>(kept));
+                List<String> rest = kept.isEmpty() ? tags : RunnerArgs.withoutClasses(tags, new ArrayList<>(kept));
                 Path argfile =
                         argfile(scratch, 0, cp, tmpRoot, reads.flags(), List.of("--scan-classpath=" + scan), rest);
                 exit = runOne(argfile, env, javaHome, null);
@@ -617,7 +572,7 @@ final class CaseRun {
      * None when the selection names methods (the class filter cannot leave classes out of it).
      */
     private Set<String> finishedClean(List<String> tags) {
-        if (!leavable(tags)) return Set.of();
+        if (!RunnerArgs.leavable(tags)) return Set.of();
         Set<String> kept = new LinkedHashSet<>(finishedClasses);
         kept.removeAll(spool().failedClasses());
         return kept;

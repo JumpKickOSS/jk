@@ -104,7 +104,8 @@ class CaseRunTest {
 
     @Test
     void settledClassesAndTheirNestedClassesAreLeftOutOfTheFilter() {
-        List<String> plain = CaseRun.withoutClasses(List.of("--include-tags=fast"), List.of("a.FooTest", "a.Bar$Test"));
+        List<String> plain =
+                RunnerArgs.withoutClasses(List.of("--include-tags=fast"), List.of("a.FooTest", "a.Bar$Test"));
         assertThat(plain).contains("--include-tags=fast");
         assertThat(runs(plain, "a.FooTest")).isFalse();
         assertThat(runs(plain, "a.FooTest$Inner")).isFalse();
@@ -112,21 +113,21 @@ class CaseRunTest {
         assertThat(runs(plain, "a.FooTests")).isTrue();
         assertThat(runs(plain, "b.OtherTest")).isTrue();
         // A selection's own filter still holds: a substring, or an anchored pattern as it is.
-        List<String> sub = CaseRun.withoutClasses(List.of("--filter=Foo"), List.of("a.FooTest"));
+        List<String> sub = RunnerArgs.withoutClasses(List.of("--filter=Foo"), List.of("a.FooTest"));
         assertThat(runs(sub, "a.FooTest")).isFalse();
         assertThat(runs(sub, "a.FooOtherTest")).isTrue();
         assertThat(runs(sub, "b.OtherTest")).isFalse();
-        List<String> anchored = CaseRun.withoutClasses(List.of("--filter=^a\\..*Test$"), List.of("a.FooTest"));
+        List<String> anchored = RunnerArgs.withoutClasses(List.of("--filter=^a\\..*Test$"), List.of("a.FooTest"));
         assertThat(runs(anchored, "a.BarTest")).isTrue();
         assertThat(runs(anchored, "a.FooTest")).isFalse();
         assertThat(runs(anchored, "b.BarTest")).isFalse();
-        assertThat(CaseRun.withoutClasses(List.of("--filter=x"), List.of())).containsExactly("--filter=x");
+        assertThat(RunnerArgs.withoutClasses(List.of("--filter=x"), List.of())).containsExactly("--filter=x");
     }
 
     @Test
     void aSelectionOfMethodsLeavesNoClassOut() {
-        assertThat(CaseRun.leavable(List.of("--method=a.FooTest#adds"))).isFalse();
-        assertThat(CaseRun.leavable(List.of("--filter=Foo", "--exclude-tags=slow")))
+        assertThat(RunnerArgs.leavable(List.of("--method=a.FooTest#adds"))).isFalse();
+        assertThat(RunnerArgs.leavable(List.of("--filter=Foo", "--exclude-tags=slow")))
                 .isTrue();
     }
 
