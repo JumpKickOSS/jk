@@ -106,7 +106,11 @@ public final class CompilerProtocol {
         Throwable root = e;
         while (root.getCause() != null && root.getCause() != root) root = root.getCause();
         StringBuilder b = new StringBuilder(e.getClass().getName()).append(": ").append(e.getMessage());
-        if (root != e) b.append("; caused by ").append(root.getClass().getName()).append(": ").append(root.getMessage());
+        if (root != e)
+            b.append("; caused by ")
+                    .append(root.getClass().getName())
+                    .append(": ")
+                    .append(root.getMessage());
         StackTraceElement[] frames = root.getStackTrace();
         if (frames.length > 0) b.append(" (at ").append(frames[0]).append(')');
         return b.toString();
