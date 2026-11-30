@@ -3986,12 +3986,17 @@ plan cache, do not move when the download lands.
 | main 2 | 41.6 s | 1,673 MiB | 0.338 s | 0.447 s | 10.38 s | 10.8–6.5 |
 | main 3 | 43.5 s | 1,741 MiB | 0.328 s | 0.441 s | 10.12 s | 4.9–4.8 |
 | main 4 | 42.5 s | 1,797 MiB | 0.324 s | 0.459 s | 10.54 s | 4.7–3.9 |
-| branch, final code | 36.1 s | 1,783 MiB | 0.327 s | 0.467 s | 10.25 s | 3.9–3.8 |
+| main 5 | 42.8 s | 1,861 MiB | 0.331 s | 0.493 s | 9.82 s | 7.3–4.4 |
+| branch, final code 1 | 36.1 s | 1,783 MiB | 0.327 s | 0.467 s | 10.25 s | 3.9–3.8 |
+| branch, final code 2 | 36.7 s | 2,068 MiB | 0.328 s | 0.432 s | 9.75 s | 4.4–3.4 |
 | branch, before the no-op fix | 37.5 s | 2,056 MiB | **0.635 s** (planned again) | 0.426 s | 10.00 s | 4.8–4.7 |
 | branch, before the background fetch | 36.6 s | 1,743 MiB | 0.328 s | 0.444 s | 10.25 s | 6.5–5.1 |
 
 The cold build is **6–7 s faster** than main's on the same box (36.1–37.5 against 41.6–44.5 s); the
-edits are level. Losses found and fixed on the way, each with a test: a staged role nothing
+edits are level. **A possible loss**: the cold build's tree peak, 1,743–2,068 MiB on the branch
+(five runs, mean about 1,880) against 1,673–1,861 on main (five, about 1,780), the ranges
+overlapping; it is the host's own (1,996 against 1,793 at the worst pair), not jkd's (72–74 MiB) nor
+a JDK download; not separated. Losses found and fixed on the way, each with a test: a staged role nothing
 installed satisfied was asked of the host on every plan (the warm no-op 2.7 s, the no-op after the
 idle-out started the host; a negative memo), and the background download landing after the cold
 build changed the next no-op's plan (0.64 s, now a self-host check: a warm no-op must come from
