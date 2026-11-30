@@ -166,6 +166,17 @@ class TestEnginesTest {
     }
 
     @Test
+    void a_junit4_the_module_declares_as_a_main_dependency_gets_vintage_too() {
+        // guava-testlib: junit:junit is a main dependency (its helpers are JUnit 4 code), and its
+        // own JUnit 4 tests need the engine as much as a test-scope junit's would.
+        JkBuild testlib = project(Map.of(
+                Scope.MAIN, List.of(dep("junit:junit", "4.13.2")),
+                Scope.TEST, List.of(dep("com.google.truth:truth", "1.4.5"))));
+        Graph alone = new Graph().edge(VINTAGE, PLATFORM_ENGINE).at(JupiterLine.PLATFORM_ENGINE, "6.1.0");
+        assertThat(keys(testlib, alone)).containsExactly(LAUNCHER, VINTAGE);
+    }
+
+    @Test
     void a_junit4_only_a_test_library_brings_in_injects_no_engine() {
         JkBuild project = project(Map.of(Scope.TEST, List.of(dep("org.testcontainers:testcontainers", "1.21.3"))));
         Graph graph = new Graph().edge(key("org.testcontainers:testcontainers"), key("junit:junit"));

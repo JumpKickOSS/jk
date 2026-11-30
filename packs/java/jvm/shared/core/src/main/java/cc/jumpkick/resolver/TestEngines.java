@@ -249,14 +249,20 @@ public final class TestEngines {
      */
     public record Row(String trigger, Dependency engine, boolean platformLine, String floor, String suggested) {
 
-        /** The declared test-scope dependency on this row's framework, or null when none. */
+        /**
+         * The module's own dependency on this row's framework, in a test scope or any other on the
+         * test classpath (guava-testlib declares {@code junit:junit} as a main dependency, its
+         * helpers being JUnit 4 code, and its own tests run on it, as under Surefire); null when
+         * none.
+         */
         @Nullable
         Dependency declaredIn(JkBuild project) {
-            for (Dependency d : project.dependencies().of(Scope.TEST)) {
-                if (d.module().equals(trigger) && !d.isFile()) return d;
-            }
-            for (Dependency d : project.dependencies().of(Scope.TEST_DEV)) {
-                if (d.module().equals(trigger) && !d.isFile()) return d;
+            List<Scope> scopes = new ArrayList<>(List.of(Scope.TEST, Scope.TEST_DEV));
+            scopes.addAll(CLASSPATH_SCOPES);
+            for (Scope scope : scopes) {
+                for (Dependency d : project.dependencies().of(scope)) {
+                    if (d.module().equals(trigger) && !d.isFile()) return d;
+                }
             }
             return null;
         }
