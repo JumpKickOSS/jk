@@ -148,6 +148,24 @@ func (r *raised) raise(key string, to int64) {
 	r.m[key] = max(r.m[key], to)
 }
 
+// InheritRaised takes the ceilings retries raised in old, a manager m replaces for the same
+// workspace, so m starts where old's retries ended even when no book remembers them (no journal,
+// or a retry still running in old).
+func (m *Manager) InheritRaised(old *Manager) {
+	if old == nil || old == m {
+		return
+	}
+	old.raised.mu.Lock()
+	from := make(map[string]int64, len(old.raised.m))
+	for k, v := range old.raised.m {
+		from[k] = v
+	}
+	old.raised.mu.Unlock()
+	for k, v := range from {
+		m.raised.raise(k, v)
+	}
+}
+
 // recall is the book's samples for key; none without a book.
 func (m *Manager) recall(key string) []journal.MemorySample {
 	if m.cfg.Memory == nil {

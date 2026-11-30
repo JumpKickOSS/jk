@@ -405,10 +405,14 @@ func (p *Pipeline) workspace(dir string) (*wsEntry, workspace.Location, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.w = w
+	var retired *pack.Manager
 	if e.mgr != nil && e.mgr.OutputRoot() != p.outputDir(loc.Root) {
 		// The root's output tree moved (a jk.toml appeared, as after jk import, or went): the
 		// manager plans under the old one, so it is replaced, and shut down once the job that may
 		// still hold it ends.
+		// The new manager reads the same remembered memory (the journal's, per root) and takes
+		// the ceilings the old one's retries raised.
+		retired = e.mgr
 		p.retireManager(e, e.mgr)
 		e.mgr, e.inproc = nil, nil
 	}
@@ -417,6 +421,7 @@ func (p *Pipeline) workspace(dir string) (*wsEntry, workspace.Location, error) {
 		if err != nil {
 			return nil, loc, err
 		}
+		mgr.InheritRaised(retired)
 		e.mgr, e.inproc = mgr, inproc
 	}
 	return e, loc, nil

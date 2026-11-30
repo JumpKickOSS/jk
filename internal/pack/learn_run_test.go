@@ -133,6 +133,23 @@ func TestCeilingFromTheBook(t *testing.T) {
 	}
 }
 
+// A manager that replaces another for the same workspace (its output tree moved) starts where
+// the other's retries ended, with no book to remember them.
+func TestReplacingManagerInheritsRaisedCeilings(t *testing.T) {
+	old := New(Config{})
+	old.raised.raise("java/jk-java", 8<<30)
+	m := New(Config{})
+	m.raised.raise("java/javac", 2<<30)
+	m.InheritRaised(old)
+	m.InheritRaised(nil)
+	if c, raised := m.ceilingFor("java/jk-java", 4<<30, nil); c != 8<<30 || !raised {
+		t.Errorf("inherited: ceiling %d raised %v", c, raised)
+	}
+	if c, _ := m.ceilingFor("java/javac", 1<<30, nil); c != 2<<30 {
+		t.Errorf("its own kept: ceiling %d", c)
+	}
+}
+
 // The pack host that serves pools (jk-java) learns as a worker does: with nothing remembered it
 // reserves its declared size; with a peak remembered it reserves that and the margin under the
 // same ceiling; a ceiling a retry raised after it died of memory is where the next host starts,
