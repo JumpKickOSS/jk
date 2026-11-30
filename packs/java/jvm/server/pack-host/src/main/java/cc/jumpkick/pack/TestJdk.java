@@ -26,8 +26,9 @@ import java.util.TreeSet;
  * {@value #ROLE}: the line of the {@code jdk} table's version when the member declares one (the
  * user's say, and the way to keep tests on a JDK already installed), else of the tests' level
  * ({@code [java.javac.test] release}, else {@code java}), never below {@link #RUNNER_FLOOR}. jkd binds
- * an installed JDK of that line, else downloads one; offline, it leaves the role out with a note
- * and the tests run on the member's JDK, said by the plan.
+ * an installed JDK of that line, else downloads one, but only for a job that runs the member's
+ * tests (the request's stage {@code test}: a build that skips them fetches nothing); offline, it
+ * leaves the role out with a note and the tests run on the member's JDK, said by the plan.
  */
 final class TestJdk {
 
@@ -68,7 +69,11 @@ final class TestJdk {
                 "request",
                 ">=" + level + " <" + (level + 1),
                 "level",
-                Integer.toString(level));
+                Integer.toString(level),
+                // jkd downloads it only for a job that runs the member's tests (a build that
+                // skips them binds an installed one, or none).
+                "stage",
+                "test");
     }
 
     /**

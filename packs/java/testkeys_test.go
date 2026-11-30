@@ -3,6 +3,7 @@ package javapack_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -168,6 +169,10 @@ func (b binder) Bind(_ context.Context, _ *pack.Host, member string, reqs []prot
 	for _, r := range reqs {
 		if r.Kind != "jdk" {
 			continue
+		}
+		if r.Role != "" && r.Stage != "test" {
+			// Only a job that runs the member's tests may download their JDK (JK-2A4BQ).
+			return nil, fmt.Errorf("role %s's request has stage %q, want test", r.Role, r.Stage)
 		}
 		switch {
 		case r.Role != "" && b.tests == "-":

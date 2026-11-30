@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/rpc"
 	"jumpkick.build/jk/protocol"
 )
@@ -81,5 +82,71 @@ func TestBinderBindsRoles(t *testing.T) {
 	}
 	if len(notes) != 1 || !strings.Contains(notes[0], "bench") || !strings.Contains(notes[0], "member's own serves") {
 		t.Errorf("notes %q: want one naming the unbound bench role", notes)
+	}
+}
+
+// A role's request with a stage binds from what is installed; one nothing installed satisfies is
+// neither downloaded nor noted until the plan holds the member's actions of that stage
+// (fetchStaged), when the next Bind tries the download: a build that runs no tests fetches no
+// tests' toolchain.
+func TestBinderFetchesAStagedRoleOnlyForItsStage(t *testing.T) {
+	root := t.TempDir()
+	runtimes := filepath.Join(root, "runtimes")
+	writeFiles(t, filepath.Join(runtimes, "acme-3.4.0"), map[string]string{"bin/acme": "#!/bin/sh\n", "VERSION": "3.4.0\n"})
+	d := staticDescriptor(t, runtimes)
+	d.Contract, d.Depth, d.Resolution = protocol.ContractVersion, protocol.DepthOwn, "none"
+	p, err := New(Config{Home: filepath.Join(root, "home"), HelperDir: t.TempDir(),
+		InProcess: []InProcessPack{{Descriptor: d, New: func() InProcessHost { return describeOnly{d} }}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close(context.Background())
+	mgr, err := p.managerAt(filepath.Join(root, "ws"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := mgr.Host("acme")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var notes []string
+	b := &binder{p: p, on: func(s string) { notes = append(notes, s) }}
+	reqs := []protocol.ToolchainRequest{
+		{Kind: "acmert", Request: "3", Level: "3"},
+		{Kind: "acmert", Request: ">=3 <3.5", Level: "3", Role: "test", Stage: "test"},
+		{Kind: "acmert", Request: ">=5 <6", Level: "5", Role: "test", Stage: "test"},
+	}
+	got, err := b.Bind(context.Background(), h, "app", reqs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[1].Role != "test" || filepath.Base(got[1].Home) != "acme-3.4.0" {
+		t.Fatalf("bound %+v, want the member's and the installed staged role", got)
+	}
+	if len(notes) != 0 {
+		t.Errorf("notes %q before the plan: a staged role nothing installed satisfies waits silently", notes)
+	}
+	plan := func(stage string) *pack.Plan {
+		a := &pack.PlannedAction{}
+		a.ID, a.Member, a.Stage = "app:x", "app", stage
+		return &pack.Plan{Actions: map[string]*pack.PlannedAction{a.ID: a}}
+	}
+	if b.fetchStaged(plan("compile")) {
+		t.Fatal("a plan with no test-stage action fetched the staged role")
+	}
+	if _, err := b.Bind(context.Background(), h, "app", reqs); err != nil || len(notes) != 0 {
+		t.Fatalf("second bind without the stage: err %v, notes %q", err, notes)
+	}
+	if !b.fetchStaged(plan("test")) {
+		t.Fatal("a plan running the member's tests did not ask for the staged role")
+	}
+	if b.fetchStaged(plan("test")) {
+		t.Fatal("the same staged role asked for twice: the job would plan forever")
+	}
+	if _, err := b.Bind(context.Background(), h, "app", reqs); err != nil {
+		t.Fatal(err)
+	}
+	if len(notes) != 1 || !strings.Contains(notes[0], ">=5 <6") {
+		t.Errorf("notes %q: the fetch is tried (and, with no catalog, noted)", notes)
 	}
 }

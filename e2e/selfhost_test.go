@@ -93,6 +93,16 @@ func TestSelfHostJavaTree(t *testing.T) {
 	}
 	t.Logf("cold build (host and workers started, nothing cached): %v; %s", r.wall, rss.done())
 	rss.record(t, "selfhost.cold", r.wall)
+	// The tree's java = 17 members' tests run on a JDK 17, which this home lacks: a build that
+	// runs no test downloads none (JK-2A4BQ; it cost 6 s of the cold build).
+	for _, line := range strings.Split(string(r.stdout), "\n") {
+		if strings.Contains(line, "installing toolchain:jdk:") {
+			t.Logf("cold build -S: %s", line)
+			if strings.Contains(line, "-17.") {
+				t.Errorf("jk build -S installed the tests' JDK 17, though it runs no test")
+			}
+		}
+	}
 	// The Java-only jk's tree lists its IntelliJ plugin (a Gradle build the pack does not do);
 	// packs/java/jvm does not carry it.
 	if slices.Contains(root.Workspace.Modules, "clients/intellij") &&

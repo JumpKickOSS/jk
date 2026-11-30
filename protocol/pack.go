@@ -680,6 +680,11 @@ type ToolchainRequest struct {
 	// role's. A role jkd cannot bind (offline, or nothing in the catalog) is left out of the
 	// bindings with a note, and the pack falls back to the member's own. Empty: the member's.
 	Role string `json:"role,omitempty"`
+	// Stage, on a role's request, is the stage of the actions the role serves (the tests' "test").
+	// jkd binds it from what is installed, and downloads one only for a member whose plan holds
+	// actions of that stage, planning the job again with it bound: a job that runs none (a build
+	// that skips the tests) never fetches it. Empty: bound as any role, a download included.
+	Stage string `json:"stage,omitempty"`
 }
 
 // PackageRequest is a declared external package (deprecated with MemberReadResult.Packages).

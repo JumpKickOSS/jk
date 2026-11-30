@@ -42,6 +42,40 @@ type binder struct {
 	// pins are the lock's toolchain pins: a pin that still satisfies a member's request is kept
 	// (toolchain.Request.Pin), and an exact one binds.
 	pins []workspace.ToolchainPin
+	// staged are the role requests with a Stage that nothing installed satisfied, per member: left
+	// unbound until the plan shows the member runs actions of that stage (fetchStaged).
+	staged map[string][]protocol.ToolchainRequest
+	// fetch holds member+"\x00"+stage of the staged requests the plan needs: bound with a download.
+	fetch map[string]bool
+}
+
+// fetchStaged marks the staged role requests whose member's plan holds actions of their stage,
+// so the next Bind downloads them; it reports whether there was any (the job plans again).
+func (b *binder) fetchStaged(plan *pack.Plan) bool {
+	if len(b.staged) == 0 || plan == nil {
+		return false
+	}
+	stages := map[string]bool{}
+	for _, a := range plan.Actions {
+		if a.Stage != "" {
+			stages[a.Member+"\x00"+a.Stage] = true
+		}
+	}
+	more := false
+	for member, reqs := range b.staged {
+		for _, r := range reqs {
+			k := member + "\x00" + r.Stage
+			if stages[k] && !b.fetch[k] {
+				if b.fetch == nil {
+					b.fetch = map[string]bool{}
+				}
+				b.fetch[k] = true
+				more = true
+			}
+		}
+	}
+	b.staged = nil
+	return more
 }
 
 // pinFor is the lock's pin of kind for member: one naming the member, else one for every member.
@@ -69,11 +103,20 @@ func (b *binder) Bind(ctx context.Context, h *pack.Host, member string, reqs []p
 		if r.Role != "" {
 			// A role's request is the pack's own: neither the member's manifest request nor the
 			// lock's pin (both the member's) applies, and one that cannot be bound leaves the
-			// role to the member's toolchain, with a note for the member.
-			bt, err := b.bind(ctx, h, r, nil)
+			// role to the member's toolchain, with a note for the member. A staged role binds
+			// from what is installed until the plan shows its stage runs (fetchStaged).
+			deferred := r.Stage != "" && !b.offline && !b.fetch[member+"\x00"+r.Stage]
+			bt, err := b.bind(ctx, h, r, nil, b.offline || deferred)
 			if err != nil {
 				if ctx.Err() != nil {
 					return nil, ctx.Err()
+				}
+				if deferred {
+					if b.staged == nil {
+						b.staged = map[string][]protocol.ToolchainRequest{}
+					}
+					b.staged[member] = append(b.staged[member], r)
+					continue
 				}
 				if b.on != nil {
 					b.on(fmt.Sprintf("member %s: %s %q for its %s not bound (%v); the member's own serves", member, r.Kind, r.Request, r.Role, err))
@@ -87,7 +130,7 @@ func (b *binder) Bind(ctx context.Context, h *pack.Host, member string, reqs []p
 		if over := b.requests[member][r.Kind]; over != "" {
 			r.Request = over
 		}
-		bt, err := b.bind(ctx, h, r, b.pinFor(r.Kind, member))
+		bt, err := b.bind(ctx, h, r, b.pinFor(r.Kind, member), b.offline)
 		if err != nil {
 			return nil, err
 		}
@@ -97,7 +140,7 @@ func (b *binder) Bind(ctx context.Context, h *pack.Host, member string, reqs []p
 	return out, nil
 }
 
-func (b *binder) bind(ctx context.Context, h *pack.Host, r protocol.ToolchainRequest, pin *toolchain.Pin) (protocol.BoundToolchain, error) {
+func (b *binder) bind(ctx context.Context, h *pack.Host, r protocol.ToolchainRequest, pin *toolchain.Pin, offline bool) (protocol.BoundToolchain, error) {
 	p := b.p
 	pinned := ""
 	if pin != nil {
@@ -106,7 +149,7 @@ func (b *binder) bind(ctx context.Context, h *pack.Host, r protocol.ToolchainReq
 	// The job's environment (the client's) may name a home jkd's own does not: discovery reads
 	// the kind's home variables from it, and the binding is remembered per those values.
 	hints := jobHints(ctx)
-	key := strings.Join([]string{h.Name(), r.Kind, r.Request, fmt.Sprint(b.offline), pinned, p.tools.HintKey(r.Kind, hints)}, "\x00")
+	key := strings.Join([]string{h.Name(), r.Kind, r.Request, fmt.Sprint(offline), pinned, p.tools.HintKey(r.Kind, hints)}, "\x00")
 	p.mu.Lock()
 	memo, ok := p.bindings[key]
 	p.mu.Unlock()
@@ -118,7 +161,7 @@ func (b *binder) bind(ctx context.Context, h *pack.Host, r protocol.ToolchainReq
 		return protocol.BoundToolchain{}, err
 	}
 	if _, known := p.tools.Descriptor(r.Kind); known && !slices.Contains(desc.Methods, "toolchain/select") {
-		bt, err := b.selectHere(ctx, h, desc, r, pin, hints)
+		bt, err := b.selectHere(ctx, h, desc, r, pin, hints, offline)
 		if err != nil {
 			return bt, err
 		}
@@ -134,7 +177,7 @@ func (b *binder) bind(ctx context.Context, h *pack.Host, r protocol.ToolchainReq
 	}
 	var sel protocol.SelectResult
 	if err := h.Call(ctx, "toolchain/select", protocol.SelectParams{
-		Kind: r.Kind, Request: r.Request, Installed: installed, Platform: p.tools.Platform(), Offline: b.offline,
+		Kind: r.Kind, Request: r.Request, Installed: installed, Platform: p.tools.Platform(), Offline: offline,
 	}, &sel); err != nil {
 		return protocol.BoundToolchain{}, err
 	}
@@ -143,7 +186,7 @@ func (b *binder) bind(ctx context.Context, h *pack.Host, r protocol.ToolchainReq
 		if sel.Download == nil {
 			return bt, fmt.Errorf("%s answered toolchain/select with neither a home nor a download", h.Name())
 		}
-		if b.offline {
+		if offline {
 			return bt, fmt.Errorf("%s needs a download (%s) and the build is offline", sel.Toolchain, sel.Download.URL)
 		}
 		kind, identity, err := toolchain.ParseToken(sel.Toolchain)
@@ -178,9 +221,9 @@ func (b *binder) bind(ctx context.Context, h *pack.Host, r protocol.ToolchainReq
 // as data and serves no toolchain/select: an install that satisfies the request, else a catalog
 // entry (the pack's toolchain/catalog when the kind's catalog says fromPack) downloaded, verified
 // and installed into jk's store unless the job is offline.
-func (b *binder) selectHere(ctx context.Context, h *pack.Host, desc protocol.Descriptor, r protocol.ToolchainRequest, pin *toolchain.Pin, hints toolchain.Hints) (protocol.BoundToolchain, error) {
+func (b *binder) selectHere(ctx context.Context, h *pack.Host, desc protocol.Descriptor, r protocol.ToolchainRequest, pin *toolchain.Pin, hints toolchain.Hints, offline bool) (protocol.BoundToolchain, error) {
 	p := b.p
-	req := toolchain.Request{Kind: r.Kind, Requirement: r.Request, Offline: b.offline, Pin: pin, Hints: hints}
+	req := toolchain.Request{Kind: r.Kind, Requirement: r.Request, Offline: offline, Pin: pin, Hints: hints}
 	if slices.Contains(desc.Methods, "toolchain/catalog") {
 		req.Index = func(ctx context.Context) (protocol.CatalogResult, error) {
 			var res protocol.CatalogResult

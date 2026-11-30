@@ -166,6 +166,11 @@ func (p *Pipeline) runVerb(ctx context.Context, job *daemon.Job, verb string, re
 	for round := 0; ; round++ {
 		plan, err = mgr.Plan(ctx, pack.PlanRequest{Verb: verb, Members: members, Request: &req, Bind: bind,
 			Locks: locks, ResolveModes: modes, Update: req.Update, Env: env.vars, Offline: req.Offline, ResolveOnly: verb == "lock"})
+		if err == nil && round <= 8 && bind.fetchStaged(plan) {
+			// The plan runs a stage whose toolchain role nothing installed satisfied (the
+			// tests' own JDK): plan again with it downloaded and bound.
+			continue
+		}
 		var pe *pack.PlanError
 		if err == nil || round > 8 || !errors.As(err, &pe) || len(pe.Missing) == 0 {
 			break

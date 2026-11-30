@@ -285,6 +285,11 @@
           "type": "string",
           "minLength": 1,
           "description": "One use of the member that wants a toolchain of the kind of its own (a pack's tests: \"test\"), bound from request alone beside the member's; absent: the member's own."
+        },
+        "stage": {
+          "type": "string",
+          "minLength": 1,
+          "description": "On a role's request, the stage of the actions the role serves (\"test\"): bound from what is installed, and downloaded only for a member whose plan holds actions of that stage."
         }
       },
       "required": [
