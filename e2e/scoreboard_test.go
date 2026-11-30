@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"encoding/xml"
 	"fmt"
@@ -388,18 +389,23 @@ func scoreJK(t *testing.T, src, logs string, p realProject, limit time.Duration,
 	if !slices.Contains(testArgs, "--continue") {
 		testArgs = append(testArgs, "--continue")
 	}
-	st, r = step("test", testArgs...)
-	st.Passed, st.Failed, st.Skipped = jkCases(r.stdout)
-	st.TestJDKs = testRuntimes(r.stdout)
+	// The test steps' events go to a file and are counted from it, line by line: guava's 1.7
+	// million cases held as text and maps took this test binary past 9 GiB.
+	events := filepath.Join(logs, "jk-test.events.jsonl")
+	e.stdoutTo = events
+	st, _ = step("test", testArgs...)
+	st.Passed, st.Failed, st.Skipped, st.TestJDKs = jkCasesFile(events)
 	if st.OK && st.Passed+st.Failed+st.Skipped == 0 {
 		st.Note = joinNote(st.Note, "exit 0, no case ran")
 	}
 	if os.Getenv("JK_E2E_SCOREBOARD_RETEST") == "1" {
 		// The same tests again on the same home: what a second run starts from (a remembered heap).
-		st, r = step("retest", append(slices.Clone(testArgs), "--rerun")...)
-		st.Passed, st.Failed, st.Skipped = jkCases(r.stdout)
-		st.TestJDKs = testRuntimes(r.stdout)
+		events = filepath.Join(logs, "jk-retest.events.jsonl")
+		e.stdoutTo = events
+		st, _ = step("retest", append(slices.Clone(testArgs), "--rerun")...)
+		st.Passed, st.Failed, st.Skipped, st.TestJDKs = jkCasesFile(events)
 	}
+	e.stdoutTo = ""
 	res.Graph = askUsages(e, dir, logs, p.usages)
 	st, _ = step("guard", "-O", "jsonl", "guard")
 	// jkd's log beside the steps', for what a row's figures came from.
@@ -549,6 +555,46 @@ func dropTable(t *testing.T, dir, name string) int {
 }
 
 // jkCases counts the test-case events of a jk -O jsonl run by outcome.
+// jkCasesFile is jkCases and testRuntimes over a file of events, read line by line.
+func jkCasesFile(path string) (passed, failed, skipped int, jdks []string) {
+	f, err := os.Open(path)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 1<<20), 64<<20)
+	for sc.Scan() {
+		line := sc.Bytes()
+		switch {
+		case bytes.Contains(line, []byte(`"type":"test-case"`)):
+			var ev struct {
+				Result struct {
+					Outcome string `json:"outcome"`
+				} `json:"result"`
+			}
+			if json.Unmarshal(line, &ev) != nil {
+				continue
+			}
+			switch ev.Result.Outcome {
+			case "passed":
+				passed++
+			case "failed", "error":
+				failed++
+			case "skipped", "ignored", "aborted":
+				skipped++
+			}
+		case bytes.Contains(line, []byte(`"type":"diagnostic"`)) && bytes.Contains(line, []byte("tests run on ")):
+			for _, id := range testRuntimes(string(line)) {
+				if !slices.Contains(jdks, id) {
+					jdks = append(jdks, id)
+				}
+			}
+		}
+	}
+	return passed, failed, skipped, jdks
+}
+
 func jkCases(out string) (passed, failed, skipped int) {
 	for _, ev := range looseEvents(out) {
 		res, ok := ev["result"].(map[string]any)

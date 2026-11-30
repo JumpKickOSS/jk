@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -127,6 +128,30 @@ type env struct {
 	timeout time.Duration
 	// stdin is the next runs' standard input (none when empty).
 	stdin string
+	// stdoutTo, when set, is the file the next runs' standard output goes to; the result keeps
+	// its last MiB (a suite's million -O jsonl lines would otherwise be held by the test).
+	stdoutTo string
+}
+
+// tailBuffer keeps the last max bytes written to it.
+type tailBuffer struct {
+	max int
+	buf []byte
+}
+
+func (b *tailBuffer) Write(p []byte) (int, error) {
+	b.buf = append(b.buf, p...)
+	if over := len(b.buf) - b.max; over > b.max {
+		b.buf = append([]byte(nil), b.buf[over:]...)
+	}
+	return len(p), nil
+}
+
+func (b *tailBuffer) String() string {
+	if len(b.buf) > b.max {
+		return string(b.buf[len(b.buf)-b.max:])
+	}
+	return string(b.buf)
 }
 
 // privateUserEnv points every variable a tool derives a user directory from at user.
@@ -367,6 +392,16 @@ func (e *env) run(dir string, extra []string, name string, args ...string) resul
 	}
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
+	var tail *tailBuffer
+	if e.stdoutTo != "" {
+		f, err := os.Create(e.stdoutTo)
+		if err != nil {
+			e.t.Fatal(err)
+		}
+		defer f.Close()
+		tail = &tailBuffer{max: 1 << 20}
+		cmd.Stdout = io.MultiWriter(f, tail)
+	}
 	if e.stdin != "" {
 		cmd.Stdin = strings.NewReader(e.stdin)
 	}
@@ -376,6 +411,9 @@ func (e *env) run(dir string, extra []string, name string, args ...string) resul
 	unlock()
 	reg.noteDaemon(e.home)
 	r := result{stdout: out.String(), stderr: errb.String(), wall: time.Since(t0)}
+	if tail != nil {
+		r.stdout = tail.String()
+	}
 	if ee, ok := err.(*exec.ExitError); ok {
 		r.code = ee.ExitCode()
 	} else if err != nil {
