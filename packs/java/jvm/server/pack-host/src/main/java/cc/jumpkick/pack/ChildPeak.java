@@ -18,7 +18,7 @@ import java.util.concurrent.atomic.AtomicLong;
 final class ChildPeak implements AutoCloseable {
 
     /** How often the live processes are read. */
-    static final long EVERY_MS = 500;
+    static final long EVERY_MS = 200;
 
     private final Map<Long, ProcessHandle> live = new ConcurrentHashMap<>();
     private final Map<Long, Long> peaks = new ConcurrentHashMap<>();

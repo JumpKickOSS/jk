@@ -56,9 +56,11 @@ class TestJvmsTest {
         // What the plan leased: the planned heap.
         assertThat(TestJvms.startHeap(384 * MIB, 1, perJvm384, 0)).isZero();
         // Where an earlier run's ladder ended (768 MiB: 768 + 160 MiB leased).
-        assertThat(TestJvms.startHeap(384 * MIB, 1, TestJvms.perJvm(768 * MIB), 0)).isEqualTo(768 * MIB);
+        assertThat(TestJvms.startHeap(384 * MIB, 1, TestJvms.perJvm(768 * MIB), 0))
+                .isEqualTo(768 * MIB);
         // Two JVMs need it twice; three doublings at most; never past the ceiling.
-        assertThat(TestJvms.startHeap(384 * MIB, 2, TestJvms.perJvm(768 * MIB), 0)).isZero();
+        assertThat(TestJvms.startHeap(384 * MIB, 2, TestJvms.perJvm(768 * MIB), 0))
+                .isZero();
         assertThat(TestJvms.startHeap(384 * MIB, 1, 64L << 30, 0)).isEqualTo(3072 * MIB);
         assertThat(TestJvms.startHeap(384 * MIB, 1, 64L << 30, 1024 * MIB)).isEqualTo(768 * MIB);
     }
