@@ -3,6 +3,7 @@ package pgwasm
 import (
 	"context"
 	"errors"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -178,4 +179,20 @@ func TestCacheDir(t *testing.T) {
 		t.Logf("run %d: %v", i, p.Stats().Compile)
 		p.Close()
 	}
+}
+
+// TestMeasureFirstParse is opt-in (JK_PGWASM_MEASURE=<cache dir>): one first parse in this
+// process, with wazero's cache in the directory; run it twice in fresh processes under
+// /usr/bin/time for the cold and the cached figures (e2e/BENCH.md).
+func TestMeasureFirstParse(t *testing.T) {
+	dir := os.Getenv("JK_PGWASM_MEASURE")
+	if dir == "" {
+		t.Skip("JK_PGWASM_MEASURE is not set")
+	}
+	start := time.Now()
+	p := New(Config{CacheDir: dir})
+	if _, err := p.Parse(context.Background(), "CREATE TABLE t (id int PRIMARY KEY)"); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("first parse %v (module load %v)", time.Since(start).Round(time.Millisecond), p.Stats().Compile.Round(time.Millisecond))
 }

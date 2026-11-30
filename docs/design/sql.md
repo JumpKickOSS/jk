@@ -380,6 +380,13 @@ rules (`Sql.uses`).
 
 Each step ends green (`scripts/ci/checks.sh`, the e2e suite) and with a number in `e2e/BENCH.md`.
 
+**Built (branch `sqlstatic`, 2026-11-29).**
+- Steps 1–3 for PostgreSQL, except step 1's tree-sitter floor: a token scanner reads `CREATE`/`ALTER`/`DROP TABLE` and `CREATE VIEW`, inferred. Its facts were not scored against native facts.
+- Keys, indexes, enums, sequences, domains and routines are in the catalog, not in the graph (no `sql:` symbols). The other node kinds of §6.2 are anchors only.
+- Step 3's layouts: Flyway, golang-migrate, Prisma and plain. Smaq's layout is covered by plain's natural order.
+- Not checked: GitLab's rebuilt schema against a live `pg_catalog`.
+- The measurements are in `e2e/BENCH.md` (branch `sqlstatic`).
+
 1. **The SQL harness skeleton and the floor.** `packs/sql` (Go, built into jkd like the Go pack),
    splitter, tree-sitter extractor for `.sql` files: tables, columns, keys as anchors, `inferred`.
    Measure: the §3 corpus as a graph fixture (tables/columns found against native facts), graph

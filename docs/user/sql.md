@@ -1,0 +1,65 @@
+# SQL schemas in the graph
+
+jkd reads a repository's `.sql` files with no configuration and no JVM. The tables and columns they
+define become graph anchors, `table:<name>` and `column:<table>.<column>`. These are the same ids the
+code side will use (see [graph.md](graph.md)). PostgreSQL is parsed by PostgreSQL's own parser
+(libpg_query 18.1, compiled to WebAssembly and run inside jkd), so the trees match the server's.
+
+```
+$ jk code usages column:orders.status
+column:orders.status: 1 definition, 0 uses (0 declared, 0 inferred).
+defined:
+  db/migration/V1__init.sql  db/migration/V1__init.sql:8
+Nothing uses it.
+dropped or renamed away:
+  db/migration/V2__rename_status.sql  db/migration/V2__rename_status.sql:1
+```
+
+## What is read
+
+- Every `*.sql` file in the workspace, statement by statement. Each table and column a statement
+  creates is a definition, a column `ALTER` or index changes it (`alters`), a `DROP` or `RENAME`
+  removes the old name (`drops`), and a foreign key's target is a use.
+- Names fold as PostgreSQL folds them. `Orders` and `orders` are one table; `"Orders"` is another.
+  The `public` schema is dropped from the id (`table:orders`), and other schemas are kept
+  (`table:billing.invoices`).
+- Migration layouts, found by their file names: Flyway (`V1__init.sql`, `V1_1__…`, `R__…`
+  repeatables after the versions, `U…` undo files), golang-migrate (`0001_x.up.sql`; `.down.sql`
+  files are undo files), Prisma (`migrations/<timestamp>_<name>/migration.sql`), and plain
+  directories of `.sql` files in natural order (`2_x.sql` before `10_y.sql`), such as a lone
+  `schema.sql` or a pg_dump `structure.sql`. An undo file defines and drops nothing; what it names,
+  it only alters.
+
+## What it says it could not read
+
+- A statement PostgreSQL's parser rejects (a syntax error, MySQL or T-SQL syntax) is still read
+  by a token scanner for its `CREATE TABLE` name and columns. Those anchors are marked
+  **inferred**, and answers flag them as matched by name.
+- A file that looks like another dialect (MySQL backticks and `ENGINE=`, T-SQL `GO` and
+  `[dbo]`, SQLite `AUTOINCREMENT`, Oracle `VARCHAR2`) is read only by that scanner. jkd has no
+  exact parser for those dialects yet.
+- Static mode (the schema built by applying a layout's files in order, `packs/sql`
+  `sqlpack.Build`) counts every statement as applied, ignored (a `GRANT`, an `INSERT`) or not
+  followed. Each statement it does not follow is named with its file and line: a `DO` block, a
+  `CREATE RULE`, a table no earlier migration creates, a view whose `SELECT *` it cannot expand,
+  a syntax error.
+
+## Cost
+
+- **With no `.sql` file, nothing runs.** The parser is only a path rule until a statement reaches
+  it. jkd's heap is the same as without the harness; the binary is 2.8 MB larger.
+- The first statement loads the parser: 0.26–0.32 s and a 115 MB peak, once per machine. Later
+  loads come from the compiled cache under `<JK_HOME>/cache/wasm` in about 30 ms. After 2 minutes
+  without a statement, the parser and its memory are released.
+- GitLab's 2.9 MB `structure.sql` (15,603 statements, 1,487 tables) parses in 1.3 s with a 152 MB
+  peak.
+
+## What is missing
+
+- No agent tool answers with the schema yet. `schema`, `migration_impact` and drift are the next
+  step. The static catalog exists in `packs/sql`, but nothing serves it.
+- Code-side uses: Go, Java and TypeScript code that names a table does not link to these anchors
+  yet. A column renamed by a migration is not yet reported stale in the code that still names it.
+- Liquibase, Alembic, sqlc's `schema:` and `jk.toml`'s `[sql]` overrides are not read.
+- Exact parsers for SQLite, MySQL, SQL Server and Oracle, and live mode (reading a running
+  database's catalog), are not built.

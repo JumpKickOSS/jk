@@ -29,7 +29,7 @@ here.
    wire format for compatibility. Where a Java format was already neutral and good, keep it and
    say so.
 4. **Dependencies.** Standard library first. Already in `go.mod`: `golang.org/x/sys`,
-   `golang.org/x/term`, `github.com/santhosh-tekuri/jsonschema/v6`. No cgo. Do not add a
+   `golang.org/x/term`, `github.com/santhosh-tekuri/jsonschema/v6`, and the ones listed under Checks. No cgo. Do not add a
    dependency or edit `go.mod`/`go.sum`; if one is needed, say so in your report.
 5. **Platforms.** Linux, macOS and Windows. Platform code goes in `_unix.go` / `_windows.go`
    files behind one interface. `GOOS=windows go vet ./<pkg>/...` and `GOOS=darwin` must pass.
@@ -97,7 +97,8 @@ GOOS=windows go vet ./... && GOOS=darwin go vet ./...
 Also in `go.mod`: `github.com/pelletier/go-toml/v2`, `golang.org/x/tools` (`go/packages` for the
 Go pack's exact facts), `github.com/odvcencio/gotreesitter` (import grammar packages one by one; see
 `docs/spikes/tree-sitter.md`), `github.com/ulikunitz/xz` (`.tar.xz` toolchain archives, registered
-in `internal/toolchain`).
+in `internal/toolchain`; the SQL harness's compressed WebAssembly module),
+`github.com/tetratelabs/wazero` (runs PostgreSQL's parser as WebAssembly in `packs/sql/pgwasm`).
 
 `protocol/` is shared. Change it only where your own contract needs it, keep the change small,
 regenerate `protocol/asyncapi.json` (`go run ./protocol/cmd/asyncapi`), and leave

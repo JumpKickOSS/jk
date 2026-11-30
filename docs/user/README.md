@@ -41,6 +41,7 @@ Workbench:
 - [install.md](install.md): install and `jk self`
 - [agent-loop.md](agent-loop.md): build, verdict, edit, build
 - [graph.md](graph.md): `jk code` and the graph tools
+- [sql.md](sql.md): SQL schemas and migrations as graph anchors
 - [mcp.md](mcp.md): the MCP server and its tools
 - [agents.md](agents.md): `jk agents` and the hook
 

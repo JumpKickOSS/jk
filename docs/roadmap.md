@@ -268,7 +268,17 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
 
 Section B, started:
 
-- **SQL: designed and measured, nothing built** (`docs/design/sql.md`, ticket JK-V56CZ). The
+- **SQL: plan steps 1–3 built for PostgreSQL, the floor a token scanner** (branch `sqlstatic`,
+  JK-C1YJ5; `docs/user/sql.md`). The harness is in `packs/sql` and built into jkd through a neutral
+  extractor hook. libpg_query 18.1.0 runs as WebAssembly on wazero: the module is committed (1.2 MB,
+  159 KB xz), and `build/build.sh --check` rebuilds it byte for byte. Tables and columns are
+  `table:`/`column:` anchors from any `.sql` file, with no configuration. Flyway, golang-migrate,
+  Prisma and plain layouts are ordered, and static mode is `sqlpack.Build`. Each statement it does
+  not follow is counted and named. GitLab's `structure.sql`: 15,603 statements, all parsed, the
+  splitter identical to libpg_query's. Cost: jkd +2.85 MB, and no heap with no SQL. Not built:
+  the tree-sitter floor (a token scanner instead), Liquibase and Alembic, the agent tools, code-side
+  uses, live mode, other dialects.
+- **SQL design** (`docs/design/sql.md`, ticket JK-V56CZ). The
   PostgreSQL race is decided by measurement: libpg_query 18.1.0 compiled to WebAssembly and run on
   wazero gives native's exact tree on all 18,453 statements of Smaq's corpus plus GitLab, Mattermost,
   pagila, Sakila and Chinook, at about 7× native's per-statement time, so jk and jkd stay pure Go

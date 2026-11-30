@@ -1340,12 +1340,24 @@ the Java host has not moved to the new fields (it still sends the deprecated one
 contract version, and its junit worker ignores `activate`); Windows and macOS not run (the link
 tests skip on Windows).
 
-**SQL (roadmap B).** Designed with measurements, nothing built (`docs/design/sql.md`): the
+**SQL (roadmap B).** Plan steps 1–3 built for PostgreSQL (branch `sqlstatic`, `docs/user/sql.md`):
+- `packs/sql`: the splitter (dollar quotes, nested comments, `BEGIN ATOMIC`, psql lines, COPY data);
+- `packs/sql/catalog`: the catalog model;
+- `packs/sql/pgwasm`: libpg_query 18.1.0 as WebAssembly on wazero, committed with its pinned and
+  reproducible build;
+- a DDL interpreter over its tree, following Smaq's statement list;
+- the Flyway, golang-migrate, Prisma and plain layouts;
+- dialect sniffing, and a token floor whose facts are inferred.
+
+The graph extractor is registered in jkd through `graphsvc.Config.Extractors`, with the parse helper
+given the same. Static mode (`sqlpack.Build`) exists, but no tool serves it. The tree-sitter floor,
+Liquibase, Alembic, the agent tools, code-side uses, live mode and other dialects are not built.
+
+Design: designed with measurements (`docs/design/sql.md`): the
 parser per dialect (PostgreSQL: libpg_query 18.1.0 as WebAssembly on wazero, tree-identical to
 native on 18,453 statements; tree-sitter as the floor; SQLite, MySQL, T-SQL, Oracle candidates
 measured), the catalog model and its mapping onto the existing `table:`/`column:` anchors, static
-and live mode, the agent tools, and the plan in eight steps. No SQL extractor exists yet: `.sql`
-files count unread.
+and live mode, the agent tools, and the plan in eight steps.
 
 **Phase 5 — Node as a pack.** Not started; the contracts a delegate-depth pack needs are in place
 (above). Decided with measurements, awaiting the owner (branch `tsdecide`, 2026-11-29,
