@@ -165,7 +165,8 @@ func seedAll(t *testing.T, s javatest.Stores) javatest.Stores {
 }
 
 // copyScenario copies a scenario without what a build leaves or a checkout holds (.git files and
-// directories, target, node_modules): git in the copy never reaches the source's repository.
+// directories, target, node_modules, and a front end's build output and caches, so a front end
+// that is not built is not found built): git in the copy never reaches the source's repository.
 func copyScenario(t *testing.T, from, to string) {
 	t.Helper()
 	err := filepath.WalkDir(from, func(p string, d fs.DirEntry, err error) error {
@@ -173,13 +174,16 @@ func copyScenario(t *testing.T, from, to string) {
 			return err
 		}
 		switch d.Name() {
-		case ".git", "target", "node_modules", "checkout":
+		case ".git", "target", "node_modules", "checkout", ".next", ".svelte-kit", ".angular":
 			if d.IsDir() {
 				return filepath.SkipDir
 			}
 			return nil
 		}
 		rel, _ := filepath.Rel(from, p)
+		if d.IsDir() && d.Name() == "dist" && fileExists(filepath.Join(filepath.Dir(p), "package.json")) {
+			return filepath.SkipDir
+		}
 		dst := filepath.Join(to, rel)
 		if d.IsDir() {
 			return os.MkdirAll(dst, 0o755)

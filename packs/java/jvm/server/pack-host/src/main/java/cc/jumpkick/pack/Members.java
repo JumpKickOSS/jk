@@ -246,6 +246,8 @@ final class Members {
         testSiblings.removeAll(mainSiblings);
         Set<String> assetSiblings = edges.assetSiblings();
         frontEndDir(id, p, dir, pack, assetSiblings, diags);
+        // A front end is no package to resolve: its files ride in the classes (assetSiblings).
+        if (!edges.frontEndNames().isEmpty()) build = withoutWorkspaceDeps(build, edges.frontEndNames());
         Set<String> workerSiblings = javaRoot == null
                 ? new LinkedHashSet<>()
                 : workerSiblings(id, p, dir, build, mainSiblings, testSiblings);
@@ -326,7 +328,8 @@ final class Members {
             List<Object> diags,
             Set<String> mainSiblings,
             Set<String> testSiblings,
-            Set<String> assetSiblings) {}
+            Set<String> assetSiblings,
+            Set<String> frontEndNames) {}
 
     /**
      * The member's dependencies from its own text ({@code local}, where a sibling is still a
@@ -345,6 +348,7 @@ final class Members {
             else if (!packs.isEmpty() && packs.getFirst().equals(FRONT_END_PACK)) frontEndByName.put(wname, wid);
         }
         Set<String> assetSiblings = new LinkedHashSet<>();
+        Set<String> frontEndNames = new LinkedHashSet<>();
         List<Object> packages = new ArrayList<>();
         List<Object> diags = new ArrayList<>();
         Set<String> mainSiblings = new LinkedHashSet<>();
@@ -367,6 +371,7 @@ final class Members {
                     String frontEnd = frontEndByName.get(d.library());
                     if (frontEnd != null) {
                         assetSiblings.add(frontEnd);
+                        frontEndNames.add(d.library());
                         continue;
                     }
                     // In a jk workspace a key no member answers to is a [workspace.dependencies]
@@ -401,7 +406,18 @@ final class Members {
                         J.list(e.getKey().tomlSection())));
             }
         }
-        return new Edges(packages, diags, mainSiblings, testSiblings, assetSiblings);
+        return new Edges(packages, diags, mainSiblings, testSiblings, assetSiblings, frontEndNames);
+    }
+
+    /** {@code b} without the workspace dependencies named {@code names}. */
+    private static JkBuild withoutWorkspaceDeps(JkBuild b, Set<String> names) {
+        Map<Scope, List<Dependency>> kept = new LinkedHashMap<>();
+        for (Map.Entry<Scope, List<Dependency>> e : b.dependencies().byScope().entrySet()) {
+            List<Dependency> ds = new ArrayList<>();
+            for (Dependency d : e.getValue()) if (!(d.isWorkspace() && names.contains(d.library()))) ds.add(d);
+            kept.put(e.getKey(), ds);
+        }
+        return b.withDependencyScopes(kept);
     }
 
     /** The pack whose members are front ends a JVM member serves (packs/node). */
