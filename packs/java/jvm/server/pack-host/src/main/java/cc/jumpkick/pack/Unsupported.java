@@ -68,7 +68,6 @@ final class Unsupported {
         notBuilt(t, "kotlin-plugins", "Kotlin compiler plugins are not run by the Java pack yet");
         notBuilt(t, "scala", "Scala is not compiled by the Java pack yet");
         notBuilt(t, "groovy", "Groovy is not compiled by the Java pack yet");
-        notBuilt(t, "variants", "build variants are not built by the Java pack yet");
         notBuilt(t, "plugins", "third-party build plugins are not run by the Java pack yet");
         built(t, "native", "the native image is built by `jk native` only (it takes minutes and gigabytes)");
         built(t, "image", "the OCI image is built by `jk image` only (it pulls a base image and pushes or writes one)");
@@ -85,7 +84,7 @@ final class Unsupported {
                 built(
                         t,
                         table,
-                        "the [lint] checks (Checkstyle, PMD, SpotBugs, detekt) are not run by the Java pack yet");
+                        "the [lint] checks (Checkstyle, PMD, SpotBugs, detekt) need jk's lint plugin, which is not laid down beside the Java pack");
             } else if (table.equals("minified")) {
                 // Built (Bundles) when jk's minified plugin lies beside the pack; else said.
                 built(
@@ -188,14 +187,11 @@ final class Unsupported {
     static final String BUILD_LOGIC = "build logic";
 
     /**
-     * jk's build-logic scripts ({@code .jk/scripts/<stem>.groovy|.kts}, or {@code [build] logic}),
-     * which this pack does not run: the member is built without them, and the warning names each
-     * script and what is missing (a module stem's generated sources or resources; a root stem's
-     * after-build or guard run). A script whose output a checkout already holds (netty's
-     * before-compile codegen, which its setup also runs) leaves a correct build.
+     * jk's build-logic scripts ({@code .jk/scripts/<stem>.groovy|.kts}, or {@code [build] logic})
+     * that this pack does not run: a module's stems run ({@link BuildLogic}); a root stem's
+     * after-build or guard run does not, and the warning names each such script.
      */
     static List<Finding> buildLogic(Path moduleDir) {
-        List<String> module = new ArrayList<>();
         List<String> root = new ArrayList<>();
         try {
             for (Path dir : BuildLogicToml.dirs(moduleDir)) {
@@ -206,8 +202,9 @@ final class Unsupported {
                             : n.endsWith(".kts") ? n.substring(0, n.length() - ".kts".length()) : null;
                     if (stem == null || !Files.isRegularFile(f)) return true;
                     String shown = BuildLogicToml.shown(dir) + "/" + n;
-                    BuildLogicStems.match(stem)
-                            .ifPresent(base -> (BuildLogicStems.MODULE.contains(base) ? module : root).add(shown));
+                    BuildLogicStems.match(stem).ifPresent(base -> {
+                        if (!BuildLogic.runs(base)) root.add(shown);
+                    });
                     return true;
                 });
             }
@@ -219,21 +216,13 @@ final class Unsupported {
                             + "), and the Java pack does not run them"));
         }
         List<Finding> out = new ArrayList<>();
-        module.sort(null);
         root.sort(null);
-        if (!module.isEmpty()) {
-            out.add(new Finding(
-                    BUILD_LOGIC,
-                    Effect.BUILT_WITHOUT,
-                    "the Java pack does not run build-logic scripts yet: " + String.join(", ", module)
-                            + " did not run, and what " + (module.size() == 1 ? "it adds" : "they add")
-                            + " (generated sources, resources, classes) is not in this build"));
-        }
         if (!root.isEmpty()) {
             out.add(new Finding(
                     BUILD_LOGIC,
                     Effect.BUILT_WITHOUT,
-                    "the Java pack does not run build-logic scripts yet: " + String.join(", ", root) + " did not run"));
+                    "the Java pack does not run a workspace root's build-logic scripts yet: " + String.join(", ", root)
+                            + " did not run"));
         }
         return out;
     }

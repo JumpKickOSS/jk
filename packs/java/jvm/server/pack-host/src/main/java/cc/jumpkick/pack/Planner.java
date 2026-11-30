@@ -2,6 +2,7 @@
 package cc.jumpkick.pack;
 
 import cc.jumpkick.cache.JkStores;
+import cc.jumpkick.config.JkBuildParseException;
 import cc.jumpkick.config.TestSelection;
 import cc.jumpkick.config.WorkspaceClasspath;
 import cc.jumpkick.host.Classpaths;
@@ -257,6 +258,17 @@ final class Planner {
         if (r == null) {
             // A host restarted between resolve and plan, or a pack without deps/resolve calls.
             r = resolutions.resolveMember(m, null, "lock", Resolutions.offlineByEnv());
+        }
+        // The request's build variants (jk build --variant), folded into the member's model; the
+        // lock holds every value's rows, the classpaths are the selected one's.
+        if (!m.build().variants().isEmpty()) {
+            try {
+                m = VariantPick.apply(m, verb, J.map(p, "request"), PackHostMain.jobEnv(p));
+            } catch (JkBuildParseException e) {
+                diags.add(manifestDiagnostic(m, "error", "java:variant", m.name() + ": " + e.getMessage()));
+                return;
+            }
+            r = resolutions.selected(m, r);
         }
         String toolchain = bound.getOrDefault(id, "");
         String home = homes.getOrDefault(id, "");

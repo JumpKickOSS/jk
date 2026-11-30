@@ -25,6 +25,7 @@ import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.PackageId;
 import cc.jumpkick.model.RepositorySpec;
 import cc.jumpkick.model.Scope;
+import cc.jumpkick.model.Variants;
 import cc.jumpkick.model.WorkspaceMerge;
 import cc.jumpkick.repo.HttpTransport;
 import cc.jumpkick.repo.M2Dirs;
@@ -168,13 +169,7 @@ final class Resolutions {
             // A member read from its jk workspace's own jk-lock.toml keeps no section in jkd's lock:
             // that file is the truth, and it is jk's, which jkd never writes.
             if (!r.fromWorkspaceLock()) lockOut.put(id, r.lockText());
-            for (List<Pkg> cp : List.of(
-                    r.compileMain(),
-                    r.compileTest(),
-                    r.testRuntime(),
-                    r.processors(),
-                    r.testProcessors(),
-                    r.runtime())) {
+            for (List<Pkg> cp : listed(m, r)) {
                 for (Pkg k : cp) {
                     Map<String, Object> rp = packages.computeIfAbsent(k.id() + "@" + k.version(), x -> {
                         Map<String, Object> o = J.obj("package", k.id(), "version", k.version(), "source", k.source());
@@ -383,9 +378,16 @@ final class Resolutions {
                     }
                     prior = prior.withArtifacts(kept);
                 }
-                lock = lo.lockConservative(eff, prior, PackHostMain.VERSION, List.of(), true, ResolveObserver.NOOP);
+                lock = lo.lockConservative(
+                        Variants.unionDependencies(eff),
+                        prior,
+                        PackHostMain.VERSION,
+                        List.of(),
+                        true,
+                        ResolveObserver.NOOP);
             } else {
-                lock = lo.lock(eff, PackHostMain.VERSION);
+                // Every variant value's dependencies at once: one lock serves each selection.
+                lock = lo.lock(Variants.unionDependencies(eff), PackHostMain.VERSION);
             }
             // The tools the member's plugin steps run (protoc, the ANTLR tool, …), pinned by
             // digest as jk lock pins them ([[tool]] rows), so a step fetches what the lock names.
@@ -413,6 +415,42 @@ final class Resolutions {
                 Log.debug("no [native] metadata-repository pin for " + m.name(), e);
             }
         }
+        return rows(cas, lock, eff, m);
+    }
+
+    /**
+     * The classpaths whose packages a resolve lists for {@code m}: its own, and for a member with
+     * build variants every value's at once (the lock's union), since a plan may select any of them.
+     */
+    private List<List<Pkg>> listed(Members.Member m, Resolved r) throws IOException {
+        List<Resolved> all = new ArrayList<>(List.of(r));
+        if (!r.fromWorkspaceLock() && !m.build().variants().isEmpty())
+            all.add(rows(JkStores.storeCas(), r.lock(), Variants.unionDependencies(effective(m)), m));
+        List<List<Pkg>> out = new ArrayList<>();
+        for (Resolved x : all) {
+            out.addAll(List.of(
+                    x.compileMain(),
+                    x.compileTest(),
+                    x.testRuntime(),
+                    x.processors(),
+                    x.testProcessors(),
+                    x.runtime()));
+        }
+        return out;
+    }
+
+    /**
+     * {@code base}'s lock with the classpaths of {@code m} as the request's variants fold it
+     * ({@link VariantPick}): the lock solved every value's dependencies, and the selected value's
+     * are its rows. A member read from a jk workspace's own lock keeps that lock's rows.
+     */
+    Resolved selected(Members.Member m, Resolved base) throws IOException {
+        if (base.fromWorkspaceLock()) return base;
+        return rows(JkStores.storeCas(), base.lock(), effective(m), m);
+    }
+
+    /** The member's classpaths of {@code lock}, for its model {@code eff}. */
+    private static Resolved rows(Cas cas, Lockfile lock, JkBuild eff, Members.Member m) throws IOException {
         List<Pkg> main =
                 pkgs(cas, eff, ClasspathResolver.moduleRows(lock, ClasspathResolver.COMPILE_MAIN, eff, m.dir()));
         List<Pkg> test =
