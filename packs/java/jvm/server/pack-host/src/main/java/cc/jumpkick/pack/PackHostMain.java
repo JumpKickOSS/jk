@@ -407,6 +407,12 @@ public final class PackHostMain {
         /** A Kotlin, Groovy or Scala compiler worker's memory: one compile, its compiler's classes and heap. */
         static final long LANGS_BYTES = 1536L << 20;
 
+        /** What each compile past the first a langs worker runs at once adds to its memory: a compile's heap. */
+        static final long LANGS_SLOT_BYTES = 512L << 20;
+
+        /** The most a langs worker grows to however many compiles it runs at once (Gradle's Kotlin daemon's order). */
+        static final long LANGS_MAX_BYTES = 3L << 30;
+
         /**
          * The Kotlin, Groovy and Scala compilers' worker ({@link Langs}): the javac worker's JVM and
          * flags, under another pool, one compile at a time.
@@ -570,7 +576,8 @@ public final class PackHostMain {
                     "warm",
                     "idleMs",
                     600_000));
-            // The compilers of the JVM languages beside Java (Langs): a JVM per compile at once,
+            // The compilers of the JVM languages beside Java (Langs): one JVM that runs the Kotlin
+            // compiles at once (a slot per core, each past the first adding a compile's heap),
             // started on a member's first Kotlin, Groovy or Scala compile.
             workers.add(J.obj(
                     "pool",
@@ -584,9 +591,19 @@ public final class PackHostMain {
                     "toolchainRequest",
                     RUNTIME_LEVEL,
                     "memory",
-                    J.obj("defaultBytes", LANGS_BYTES, "minBytes", 768L << 20, "outOfMemory", outOfMemory()),
+                    J.obj(
+                            "defaultBytes",
+                            LANGS_BYTES,
+                            "minBytes",
+                            768L << 20,
+                            "perSlotBytes",
+                            LANGS_SLOT_BYTES,
+                            "maxBytes",
+                            LANGS_MAX_BYTES,
+                            "outOfMemory",
+                            outOfMemory()),
                     "concurrency",
-                    1,
+                    JAVAC_SLOTS,
                     "reuse",
                     "warm",
                     "idleMs",

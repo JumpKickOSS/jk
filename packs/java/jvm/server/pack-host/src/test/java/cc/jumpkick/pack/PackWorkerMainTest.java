@@ -20,6 +20,8 @@ class PackWorkerMainTest {
         "javac, 4, 0, 1",
         "junit, 24, 24, 24",
         "junit, 24, 8, 8",
+        "langs, 24, 8, 8",
+        "langs, 1, 8, 1",
     })
     void acceptsWhatItIsOfferedUpToACompilePerCore(String pool, int offered, int cores, int want) {
         assertThat(PackWorkerMain.accepted(pool, offered, cores)).isEqualTo(want);

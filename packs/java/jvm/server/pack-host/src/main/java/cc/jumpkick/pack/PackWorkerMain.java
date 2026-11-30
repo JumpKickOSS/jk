@@ -243,13 +243,13 @@ public final class PackWorkerMain {
 
     /**
      * The executions this worker runs at once: what jkd offers, up to one per core this JVM sees
-     * (javac runs a compile on one thread; a suite's driver mostly waits on its test JVMs, which
-     * jkd leases apart from the driver).
+     * (javac and kotlinc run a compile on one thread; a suite's driver mostly waits on its test
+     * JVMs, which jkd leases apart from the driver).
      */
     static int accepted(String pool, int offered, int cores) {
-        // A Kotlin, Groovy or Scala compiler runs one compile per JVM, as jk's warm workers did:
-        // jkd starts another for a second compile at once.
-        if (Langs.POOL.equals(pool)) return 1;
+        // A Kotlin, Groovy or Scala compiler worker takes several compiles at once, as Gradle's
+        // one Kotlin daemon does, where jk's warm workers forked a JVM per compile at once: a
+        // compiler's classes and JIT are loaded once (oneAtATime keeps Groovy and Scala serial).
         return Math.max(1, Math.min(offered, cores));
     }
 
@@ -302,12 +302,30 @@ public final class PackWorkerMain {
                 x.childCeiling.get() > 0 ? x.childCeiling.get() : null);
     }
 
+    /**
+     * The compiles of a {@link Langs#POOL} worker that run one at a time though it takes several at
+     * once: Groovy's, and the joint Scala compile on Zinc's resident Scala compiler. Kotlin compiles
+     * (each its own Build Tools session) and KSP rounds (a process each) run side by side, as on
+     * Gradle's one Kotlin daemon.
+     */
+    private static final Object ONE_AT_A_TIME = new Object();
+
+    private interface Op {
+        Outcome run() throws Exception;
+    }
+
+    private static Outcome oneAtATime(Op op) throws Exception {
+        synchronized (ONE_AT_A_TIME) {
+            return op.run();
+        }
+    }
+
     /** One execution's op, run on this thread. */
     private Outcome run(String op, Exec x, Map<String, Object> spec, Rpc.Call call) throws Exception {
         return switch (op) {
-            case "compile" -> compile(x, spec);
+            case "compile" -> Langs.POOL.equals(pool) ? oneAtATime(() -> compile(x, spec)) : compile(x, spec);
             case Langs.OP_KOTLINC -> LangCompile.compile(x, spec, true);
-            case Langs.OP_GROOVYC -> LangCompile.compile(x, spec, false);
+            case Langs.OP_GROOVYC -> oneAtATime(() -> LangCompile.compile(x, spec, false));
             case Langs.OP_KSP -> KspRound.run(x, spec);
             case "jar" -> jar(x, spec);
             case "assemble" -> assemble(x, spec);

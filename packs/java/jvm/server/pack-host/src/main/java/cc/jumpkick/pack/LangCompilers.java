@@ -63,16 +63,56 @@ final class LangCompilers {
      * The class loaders of the compiler closures this worker has loaded, by closure: the plugin's
      * own classes and the compiler's load child-first, so neither meets the pack's copies of the
      * libraries a compiler bundles; jk's plugin protocol and host classes come from the pack. Two
-     * at most (a Kotlin and a Groovy), the least recently used closed past that.
+     * at most (a Kotlin and a Groovy), the least recently used one no compile is running on closed
+     * past that: the worker runs Kotlin compiles side by side ({@link PackWorkerMain#accepted}).
      */
     private static final Map<List<Path>, URLClassLoader> LOADERS = new LinkedHashMap<>(4, 0.75f, true);
+
+    /** The compiles running on each loader of {@link #LOADERS}. */
+    private static final Map<URLClassLoader, Integer> IN_USE = new java.util.IdentityHashMap<>();
+
+    /**
+     * Runs jk's compiler plugin {@code className} of {@code artifact} over {@code closure} on
+     * {@code spec}: the class loader is held for the compile, so another compile's eviction does
+     * not close it under this one.
+     */
+    static Said compile(String artifact, String className, List<Path> closure, Path spec) throws Exception {
+        Plugin plugin = plugin(artifact, className, closure);
+        try {
+            return run(plugin, spec);
+        } finally {
+            release(plugin);
+        }
+    }
+
+    private static synchronized void release(Plugin plugin) {
+        if (plugin.getClass().getClassLoader() instanceof URLClassLoader l) {
+            IN_USE.merge(l, -1, (a, b) -> a + b <= 0 ? null : a + b);
+            evict();
+        }
+    }
+
+    /** Closes the least recently used loaders no compile runs on while more than two are kept. */
+    private static void evict() {
+        var it = LOADERS.entrySet().iterator();
+        while (LOADERS.size() > 2 && it.hasNext()) {
+            var eldest = it.next();
+            if (IN_USE.containsKey(eldest.getValue())) continue;
+            it.remove();
+            try {
+                eldest.getValue().close();
+            } catch (IOException e) {
+                // closing a compiler's jars; nothing to undo
+            }
+        }
+    }
 
     /** Whether this worker holds a compiler's class loader (Kotlin's or Groovy's) for a next compile. */
     static synchronized boolean holdsCompilers() {
         return !LOADERS.isEmpty();
     }
 
-    static synchronized Plugin plugin(String artifact, String className, List<Path> closure)
+    private static synchronized Plugin plugin(String artifact, String className, List<Path> closure)
             throws IOException, ReflectiveOperationException {
         Path jar = pluginJar(artifact);
         if (jar == null) throw new IOException("the pack has no " + artifact + " jar");
@@ -83,12 +123,9 @@ final class LangCompilers {
         if (loader == null) {
             loader = new ChildFirst(urls(cp), LangCompilers.class.getClassLoader());
             LOADERS.put(cp, loader);
-            while (LOADERS.size() > 2) {
-                var eldest = LOADERS.entrySet().iterator().next();
-                LOADERS.remove(eldest.getKey());
-                eldest.getValue().close();
-            }
         }
+        IN_USE.merge(loader, 1, Integer::sum);
+        evict();
         return (Plugin) loader.loadClass(className).getDeclaredConstructor().newInstance();
     }
 

@@ -15,8 +15,8 @@ import (
 // TestJavaPoolsFollowTheRuntimeHostRules holds every worker pool the Java pack declares to the
 // rules of docs/design/runtime-hosts.md: jkd owns its memory (a declared size, which the lease
 // ledger charges), it is leased per compile or test action and idles out (no pool stays resident
-// past ten minutes), and a pool of one compile per JVM (langs: Kotlin, Groovy and Scala's
-// compilers, each in its own class loader) is never sized by slots.
+// past ten minutes), and a pool of one action per JVM is never sized by slots (langs, Kotlin,
+// Groovy and Scala's compilers, takes several compiles at once and is).
 func TestJavaPoolsFollowTheRuntimeHostRules(t *testing.T) {
 	b, err := os.ReadFile(filepath.Join("describe.json"))
 	if err != nil {

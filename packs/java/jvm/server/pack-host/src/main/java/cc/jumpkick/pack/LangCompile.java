@@ -222,10 +222,8 @@ final class LangCompile {
         LangCompilers.Said said;
         Path specFile = KotlincSpec.write(req);
         try {
-            said = LangCompilers.run(
-                    LangCompilers.plugin(
-                            "jk-kotlin-compiler", "cc.jumpkick.kotlin.compiler.KotlinCompiler", in.closure()),
-                    specFile);
+            said = LangCompilers.compile(
+                    "jk-kotlin-compiler", "cc.jumpkick.kotlin.compiler.KotlinCompiler", in.closure(), specFile);
         } finally {
             Files.deleteIfExists(specFile);
         }
@@ -280,10 +278,8 @@ final class LangCompile {
                 List.of());
         Path specFile = GroovycSpec.write(req);
         try {
-            return LangCompilers.run(
-                    LangCompilers.plugin(
-                            "jk-groovy-compiler", "cc.jumpkick.groovy.compiler.GroovyCompiler", in.closure()),
-                    specFile);
+            return LangCompilers.compile(
+                    "jk-groovy-compiler", "cc.jumpkick.groovy.compiler.GroovyCompiler", in.closure(), specFile);
         } finally {
             Files.deleteIfExists(specFile);
         }
