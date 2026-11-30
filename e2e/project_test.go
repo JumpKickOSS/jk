@@ -317,12 +317,12 @@ func TestJavaImport(t *testing.T) {
 	}
 }
 
-// TestJavaImportLeavesOutLint imports a POM whose build runs Checkstyle (commons-text's and
-// commons-lang's do, through commons-parent): the pack runs no lint and its manifest reading
-// refuses a [lint] table, so the import leaves the table out and says so, and the project builds
-// (it was refused as imported: docs/scoreboard.md).
-func TestJavaImportLeavesOutLint(t *testing.T) {
-	e := javaEnv(t)
+// TestJavaImportKeepsLint imports a POM whose build runs Checkstyle (commons-text's and
+// commons-lang's do, through commons-parent): the import writes [java.lint] from the plugin's
+// configuration, the pack runs it (jk's lint plugin through the bridge), and the project builds
+// with its lint. Before, the pack refused the table and the import left it out (docs/scoreboard.md).
+func TestJavaImportKeepsLint(t *testing.T) {
+	e := pluginEnv(t, "lint", nil)
 	dir := t.TempDir()
 	writeAll(t, filepath.Join(dir, "pom.xml"), `<?xml version="1.0" encoding="UTF-8"?>
 <project xmlns="http://maven.apache.org/POM/4.0.0">
@@ -353,20 +353,27 @@ func TestJavaImportLeavesOutLint(t *testing.T) {
   </build>
 </project>
 `)
-	writeAll(t, filepath.Join(dir, "checkstyle.xml"), "<?xml version=\"1.0\"?>\n<module name=\"Checker\"/>\n")
+	writeAll(t, filepath.Join(dir, "checkstyle.xml"), "<?xml version=\"1.0\"?>\n<!DOCTYPE module PUBLIC \"-//Checkstyle//DTD Checkstyle Configuration 1.3//EN\" \"https://checkstyle.org/dtds/configuration_1_3.dtd\">\n<module name=\"Checker\"/>\n")
 	writeAll(t, filepath.Join(dir, "src/main/java/com/acme/Linted.java"), "package com.acme;\n\npublic final class Linted {\n    public static String shout(String s) {\n        return org.apache.commons.lang3.StringUtils.upperCase(s);\n    }\n}\n")
 	r := e.jk(dir, "import")
 	if r.code != 0 {
 		t.Fatalf("jk import: %s", r)
 	}
-	if !strings.Contains(r.stdout+r.stderr, "[lint] not written; the Java pack does not run them yet") {
-		t.Errorf("jk import did not say it left [lint] out:\n%s", r)
+	if strings.Contains(r.stdout+r.stderr, "[lint] not written") {
+		t.Errorf("jk import left [lint] out:\n%s", r)
 	}
-	if manifest := read(t, filepath.Join(dir, "jk.toml")); strings.Contains(manifest, "[java.lint") {
-		t.Errorf("the imported jk.toml has a lint table the pack refuses:\n%s", manifest)
+	if manifest := read(t, filepath.Join(dir, "jk.toml")); !strings.Contains(manifest, "[java.lint]") || !strings.Contains(manifest, "checkstyle.xml") {
+		t.Errorf("the imported jk.toml has no lint table naming the POM's rule set:\n%s", manifest)
 	}
-	if r := firstJavaBuild(t, e, dir, "build", "-S"); r.code != 0 {
+	r = firstJavaBuild(t, e, dir, "-O", "jsonl", "build", "-S")
+	if r.code != 0 && os.Getenv("JK_E2E_NETWORK") != "1" {
+		t.Skipf("Checkstyle is not in the local stores (set JK_E2E_NETWORK=1):\n%s", r)
+	}
+	if r.code != 0 {
 		t.Fatalf("jk build of the imported project: %s", r)
+	}
+	if st := stepStatuses(t, r.stdout); st[". linted:java:plugin:lint-checkstyle"] != "succeeded" {
+		t.Errorf("the imported lint did not run: %v", st)
 	}
 }
 

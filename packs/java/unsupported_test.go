@@ -29,6 +29,8 @@ func TestJavaSaysWhatItDoesNotBuild(t *testing.T) {
 		fails bool
 		// offline: the case holds offline only (with JK_PACK_JAVA_NETWORK=1 the compiler resolves).
 		offline bool
+		// network: the case needs JK_PACK_JAVA_NETWORK=1 (what it plans is fetched, not seeded).
+		network bool
 		// plans is an action kind of the member's the plan must hold (the artifact is built).
 		plans string
 	}{
@@ -53,7 +55,9 @@ func TestJavaSaysWhatItDoesNotBuild(t *testing.T) {
 		{name: "spring boot aot", table: "[java.spring-boot]\nversion = \"3.5.6\"\naot = true", built: true, says: "built without [spring-boot] step spring-aot contributes classes"},
 		// jk's model refuses a battery table no installed plugin reads: the member is said not
 		// built for what the pack lacks, never told to add a plugin under [plugins].
-		{name: "lint", table: "[java.lint]\ncheckstyle = \"config/checkstyle.xml\"", says: "not built: the [lint] checks"},
+		// Checkstyle, PMD, SpotBugs and detekt run through the plugin bridge as checks after the
+		// compile (e2e TestJavaLint*); the tools are not seeded, so the case needs the network.
+		{name: "lint", table: "[java.lint]\ncheckstyle = \"config/checkstyle.xml\"", built: true, plans: ":java:plugin:lint-checkstyle", network: true},
 		{name: "quarkus", table: "[java.quarkus]\nversion = \"3.26.0\"", says: "not built: the [quarkus] battery"},
 		{name: "native image", table: "[java.native]\nenabled = \"always\"\n\n[java.application]\nmain = \"com.example.Greeter\"", built: true, says: "built without native: the native image is built by `jk native` only"},
 		{name: "javadoc", key: "javadoc = true", built: true, plans: ":java:javadoc"},
@@ -64,16 +68,20 @@ func TestJavaSaysWhatItDoesNotBuild(t *testing.T) {
 		// without it beside a green build.
 		{name: "node front end", key: "node = 24", file: "package.json", says: "not built: the front end"},
 		{name: "jlink", table: "[java.jlink]\nmodules = [\"java.base\"]", built: true, plans: ":java:jlink"},
-		// jk's build-logic scripts are not run: the module is built without them, and each is said
-		// with what is missing.
-		{name: "build logic", file: ".jk/scripts/after-resources.groovy", built: true, says: "built without build logic: the Java pack does not run build-logic scripts yet: .jk/scripts/after-resources.groovy did not run, and what it adds"},
-		{name: "guard script", file: ".jk/scripts/guard.groovy", built: true, says: "built without build logic: the Java pack does not run build-logic scripts yet: .jk/scripts/guard.groovy did not run"},
+		// A module's build-logic scripts run, one action each (e2e TestJavaBuildLogic); a Kotlin
+		// one plans without fetching (its host is provisioned when it runs). A workspace root's
+		// after-build and guard scripts are not run: the module is built without them, and said.
+		{name: "build logic", file: ".jk/scripts/after-resources.kts", built: true, plans: ":java:logic:after-resources"},
+		{name: "guard script", file: ".jk/scripts/guard.groovy", built: true, says: "built without build logic: the Java pack does not run a workspace root's build-logic scripts yet: .jk/scripts/guard.groovy did not run"},
 		{name: "plain java", built: true},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			if c.offline && os.Getenv("JK_PACK_JAVA_NETWORK") == "1" {
 				t.Skip("the compiler resolves with the network")
+			}
+			if c.network && os.Getenv("JK_PACK_JAVA_NETWORK") != "1" {
+				t.Skip("JK_PACK_JAVA_NETWORK=1: the case fetches what the seed lacks")
 			}
 			dir := fixture(t)
 			if c.name == "spring boot aot" && os.Getenv("JK_PACK_JAVA_NETWORK") != "1" {

@@ -1,0 +1,202 @@
+package e2e
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// The rows jk-examples' scenarios needed past the cutover (JK-N2DEW, JK-E3648, JK-TMS3R): build
+// variants, a module's build-logic scripts and the lint checks, each through the real binaries.
+
+// TestJavaVariants: [java.variants] with a mandatory dimension, as packaging/variants has it. A
+// build without a selection fails naming the dimension; each value builds its own sources and
+// dependencies from one lock (the union of the values'), and `jk run --variant` runs that one.
+func TestJavaVariants(t *testing.T) {
+	e := javaEnv(t)
+	dir := t.TempDir()
+	writeAll(t, filepath.Join(dir, "jk.toml"), `name = "vcli"
+version = "1.0.0"
+
+[java]
+group = "com.example"
+version = 25
+
+[java.application]
+main = "demo.Main"
+
+[java.variants.flavor.demo]
+extra-src = ["src-demo"]
+
+[java.variants.flavor.prod]
+extra-src = ["src-prod"]
+
+[java.variants.flavor.prod.dependencies]
+commons-lang3 = "3.21.0"
+`)
+	writeAll(t, filepath.Join(dir, "src/main/java/demo/Main.java"), "package demo;\n\npublic final class Main {\n    public static void main(String[] args) {\n        System.out.println(\"flavor: \" + Backend.name());\n    }\n}\n")
+	writeAll(t, filepath.Join(dir, "src-demo/demo/Backend.java"), "package demo;\n\nfinal class Backend {\n    static String name() {\n        return \"demo\";\n    }\n}\n")
+	writeAll(t, filepath.Join(dir, "src-prod/demo/Backend.java"), "package demo;\n\nfinal class Backend {\n    static String name() {\n        return org.apache.commons.lang3.StringUtils.capitalize(\"prod\");\n    }\n}\n")
+
+	r := firstJavaBuild(t, e, dir, "build", "-S")
+	if r.code == 0 || !strings.Contains(r.stdout+r.stderr, "flavor") {
+		t.Fatalf("a build without a selection of a dimension with no default: want a failure naming it, got %s", r)
+	}
+	for _, c := range []struct{ variant, says string }{{"flavor=demo", "flavor: demo"}, {"prod", "flavor: Prod"}} {
+		if r := e.jk(dir, "build", "-S", "--variant", c.variant); r.code != 0 {
+			t.Fatalf("jk build --variant %s: %s", c.variant, r)
+		}
+		r := e.jk(dir, "run", "--variant", c.variant)
+		if r.code != 0 || !strings.Contains(r.stdout, c.says) {
+			t.Errorf("jk run --variant %s: want %q, got %s", c.variant, c.says, r)
+		}
+	}
+	// One lock holds both values' rows: the prod value's dependency is in it.
+	if lock := read(t, filepath.Join(dir, "jk-lock.toml")); !strings.Contains(lock, "commons-lang3") {
+		t.Errorf("the lock does not hold the prod value's dependency:\n%s", lock)
+	}
+}
+
+// buildLogicFetched skips t when a build failed because a script's runtime (Groovy's jars, the
+// Kotlin scripting host) could not be fetched offline.
+func buildLogicFetched(t *testing.T, r result) {
+	t.Helper()
+	if r.code != 0 && os.Getenv("JK_E2E_NETWORK") != "1" && strings.Contains(r.stdout+r.stderr, "could not be fetched") {
+		t.Skipf("the build-logic runtime is not in the local stores (set JK_E2E_NETWORK=1):\n%s", r)
+	}
+}
+
+// TestJavaBuildLogic: a module's .jk/scripts stems run as jk's engine runs them. A
+// before-compile Groovy script generates a source the compile reads, an after-resources one a
+// resource on the classpath (build-logic/line-count's), and the program reads both. The scripts
+// are cached as actions: a no-op build runs neither, and a source edit runs the scripts again
+// (they are keyed on what they could read).
+func TestJavaBuildLogic(t *testing.T) {
+	e := javaEnv(t)
+	dir := t.TempDir()
+	writeAll(t, filepath.Join(dir, "jk.toml"), "name = \"logic\"\nversion = \"0.1.0\"\n\n[java]\ngroup = \"com.example\"\nversion = 25\n\n[java.application]\nmain = \"demo.App\"\n")
+	writeAll(t, filepath.Join(dir, "src/main/java/demo/App.java"), `package demo;
+
+public final class App {
+    public static void main(String[] args) throws Exception {
+        try (var in = App.class.getResourceAsStream("/line-count.txt")) {
+            System.out.println(Generated.GREETING + " lines=" + new String(in.readAllBytes()).strip());
+        }
+    }
+}
+`)
+	writeAll(t, filepath.Join(dir, ".jk/scripts/before-compile.groovy"), `def pkg = outDir.resolve('demo').toFile()
+pkg.mkdirs()
+new File(pkg, 'Generated.java').text = 'package demo;\nfinal class Generated {\n    static final String GREETING = "generated";\n}\n'
+`)
+	writeAll(t, filepath.Join(dir, ".jk/scripts/after-resources.groovy"), `import groovy.io.FileType
+long total = 0
+projectDir.resolve('src').toFile().eachFileRecurse(FileType.FILES) { f -> if (f.name.endsWith('.java')) f.eachLine { total++ } }
+outDir.resolve('line-count.txt').toFile().text = "$total\n"
+println "counted $total lines"
+`)
+	r := firstJavaBuild(t, e, dir, "-O", "jsonl", "build")
+	buildLogicFetched(t, r)
+	if r.code != 0 {
+		t.Fatalf("first build: %s", r)
+	}
+	if strings.Contains(r.stdout, "built without build logic") {
+		t.Errorf("the module's scripts are still said not to run:\n%s", r.stdout)
+	}
+	st := stepStatuses(t, r.stdout)
+	for _, s := range []string{". logic:java:logic:before-compile", ". logic:java:logic:after-resources"} {
+		if st[s] != "succeeded" {
+			t.Errorf("%s: %q, want succeeded (%v)", s, st[s], st)
+		}
+	}
+	r = e.jk(dir, "run")
+	if r.code != 0 || !strings.Contains(r.stdout, "generated lines=9") {
+		t.Fatalf("jk run: want the generated constant and the counted lines, got %s", r)
+	}
+	r = e.jk(dir, "-O", "jsonl", "build")
+	if r.code != 0 {
+		t.Fatalf("no-op build: %s", r)
+	}
+	for k, v := range stepStatuses(t, r.stdout) {
+		if v == "succeeded" || v == "failed" {
+			t.Errorf("a no-op build ran %s (%s)", k, v)
+		}
+	}
+	app := filepath.Join(dir, "src/main/java/demo/App.java")
+	write(t, app, read(t, app)+"// one more line\n")
+	r = e.jk(dir, "-O", "jsonl", "build")
+	if st := stepStatuses(t, r.stdout); r.code != 0 || st[". logic:java:logic:after-resources"] != "succeeded" {
+		t.Fatalf("a source edit: want the after-resources script run again, got %v\n%s", st, r)
+	}
+	if r := e.jk(dir, "run"); !strings.Contains(r.stdout, "generated lines=10") {
+		t.Errorf("jk run after the edit: %s", r)
+	}
+	// A failing script fails the build, naming the script and the script's own line.
+	writeAll(t, filepath.Join(dir, ".jk/scripts/after-resources.groovy"), "throw new IllegalStateException('no count today')\n")
+	r = e.jk(dir, "build")
+	if r.code == 0 || !strings.Contains(r.stdout+r.stderr, "after-resources.groovy") || !strings.Contains(r.stdout+r.stderr, "no count today") {
+		t.Errorf("a failing script: want a failure naming it and its message, got %s", r)
+	}
+}
+
+// TestJavaLint: [java.lint] runs Checkstyle as a check after the compile (jk's lint plugin through
+// the bridge). A finding below fail-on is a warning at its file and line, replayed from the cache
+// on the next build; one at fail-on fails the build. Checkstyle is fetched as the lock pins it, so
+// offline this needs Checkstyle's closure in the local stores.
+func TestJavaLint(t *testing.T) {
+	e := pluginEnv(t, "lint", nil)
+	dir := t.TempDir()
+	writeAll(t, filepath.Join(dir, "jk.toml"), "name = \"linted\"\nversion = \"0.1.0\"\n\n[java]\ngroup = \"com.example\"\nversion = 25\n\n[java.lint]\ncheckstyle = \"checkstyle.xml\"\n")
+	rules := func(severity string) string {
+		return `<?xml version="1.0"?>
+<!DOCTYPE module PUBLIC "-//Checkstyle//DTD Checkstyle Configuration 1.3//EN" "https://checkstyle.org/dtds/configuration_1_3.dtd">
+<module name="Checker">
+  <property name="severity" value="` + severity + `"/>
+  <module name="TreeWalker">
+    <module name="ConstantName"/>
+  </module>
+</module>
+`
+	}
+	writeAll(t, filepath.Join(dir, "checkstyle.xml"), rules("warning"))
+	writeAll(t, filepath.Join(dir, "src/main/java/demo/Lib.java"), "package demo;\n\npublic final class Lib {\n    public static final int notAConstantName = 1;\n}\n")
+	r := firstJavaBuild(t, e, dir, "-O", "jsonl", "build", "-S")
+	if r.code != 0 && os.Getenv("JK_E2E_NETWORK") != "1" {
+		t.Skipf("Checkstyle is not in the local stores (set JK_E2E_NETWORK=1):\n%s", r)
+	}
+	if r.code != 0 {
+		t.Fatalf("a warning below fail-on fails the build: %s", r)
+	}
+	if st := stepStatuses(t, r.stdout); st[". linted:java:plugin:lint-checkstyle"] != "succeeded" {
+		t.Fatalf("the lint step did not run: %v\n%s", st, r)
+	}
+	warned := func(out string) bool {
+		for _, ev := range events(t, out) {
+			if ev["type"] != "diagnostic" {
+				continue
+			}
+			if d, _ := ev["diagnostic"].(map[string]any); d != nil && strings.Contains(fmt.Sprint(d["message"]), "notAConstantName") {
+				loc, _ := d["location"].(map[string]any)
+				return d["severity"] == "warning" && loc != nil && strings.HasSuffix(fmt.Sprint(loc["file"]), "Lib.java") && fmt.Sprint(loc["line"]) == "4"
+			}
+		}
+		return false
+	}
+	if !warned(r.stdout) {
+		t.Errorf("no warning at Lib.java:4 for the constant's name:\n%s", r.stdout)
+	}
+	r = e.jk(dir, "-O", "jsonl", "build", "-S")
+	if st := stepStatuses(t, r.stdout); r.code != 0 || st[". linted:java:plugin:lint-checkstyle"] == "succeeded" {
+		t.Errorf("a no-op build ran the lint step again: %v", st)
+	}
+	if !warned(r.stdout) {
+		t.Errorf("the cached lint step did not replay its warning:\n%s", r.stdout)
+	}
+	writeAll(t, filepath.Join(dir, "checkstyle.xml"), rules("error"))
+	r = e.jk(dir, "build", "-S")
+	if r.code == 0 || !strings.Contains(r.stdout+r.stderr, "notAConstantName") {
+		t.Errorf("an error-severity finding: want a failed build naming it, got %s", r)
+	}
+}
