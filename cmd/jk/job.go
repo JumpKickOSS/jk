@@ -42,6 +42,9 @@ func (c *client) jobCommand(verb, title, help string) *args.Command {
 	if verb == "build" || verb == "install" || verb == "publish" {
 		cmd.Options = append(cmd.Options, args.Flag("Skip tests: compile and package only", "-S", "--skip-tests"))
 	}
+	if slices.Contains(variantVerbs, verb) {
+		cmd.Options = append(cmd.Options, args.Value("<DIM>=<VALUE>", "Build this variant: a value of a dimension the manifest declares, or a bare value where it declares one (repeatable, comma-separated)", "-i", "--variant").SplitOn(","))
+	}
 	if verb == "test" {
 		cmd.Options = append(cmd.Options, testSelectionOpts()...)
 	}
@@ -109,6 +112,10 @@ func (c *client) jobCommand(verb, title, help string) *args.Command {
 	return cmd
 }
 
+// variantVerbs are the verbs that build a member's artifacts, so a build variant selects what
+// they build.
+var variantVerbs = []string{"build", "test", "run", "compile", "package", "dist", "install", "publish", "assemble", "native", "image", "guard"}
+
 // buildRequest is the neutral request the flags and the client configuration describe.
 func (c *client) buildRequest(inv *args.Invocation) *protocol.BuildRequest {
 	r := &protocol.BuildRequest{
@@ -128,6 +135,11 @@ func (c *client) buildRequest(inv *args.Invocation) *protocol.BuildRequest {
 	r.FreshenLock = inv.IsSet("update-lock")
 	if v, ok := inv.Value("profile"); ok {
 		r.Profile = strings.TrimSpace(v)
+	}
+	for _, v := range inv.Values("variant") {
+		if v = strings.TrimSpace(v); v != "" {
+			r.Variants = append(r.Variants, v)
+		}
 	}
 	r.Tests = testSelection(inv)
 	if v, ok := inv.Value("jobs"); ok {

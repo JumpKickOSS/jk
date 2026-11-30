@@ -135,6 +135,13 @@
           "type": "string",
           "description": "A named build profile from the manifest."
         },
+        "variants": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The members' build variants this request selects: each <dimension>=<value>, or a bare value where a member has one dimension, in the pack's spelling; empty builds each dimension's default."
+        },
         "targetDir": {
           "type": "string",
           "description": "Where the workspace's outputs go, instead of the default."

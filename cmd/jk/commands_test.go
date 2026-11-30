@@ -526,6 +526,11 @@ func TestFlagsReachTheRequest(t *testing.T) {
 				t.Errorf("profile %q", b.Profile)
 			}
 		}},
+		{[]string{"build", "--skip-tests", "--variant", "contentType=demo", "-i", "tier=free,release"}, func(t *testing.T, b *protocol.BuildRequest) {
+			if want := []string{"contentType=demo", "tier=free", "release"}; !reflect.DeepEqual(b.Variants, want) || !b.SkipTests {
+				t.Errorf("variants %q (skip tests %v), want %q", b.Variants, b.SkipTests, want)
+			}
+		}},
 		{[]string{"build", "--update-lock"}, func(t *testing.T, b *protocol.BuildRequest) {
 			if !b.FreshenLock {
 				t.Error("--update-lock does not freshen the lock")

@@ -653,6 +653,9 @@ func shapeOf(req *protocol.BuildRequest) string {
 	if req.Profile != "" {
 		parts = append(parts, "profile="+req.Profile)
 	}
+	if len(req.Variants) > 0 {
+		parts = append(parts, "variants="+strings.Join(req.Variants, ","))
+	}
 	if req.Force {
 		parts = append(parts, "forced")
 	}

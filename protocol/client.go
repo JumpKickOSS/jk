@@ -214,13 +214,17 @@ type BuildRequest struct {
 	FreshenLock bool           `json:"freshenLock,omitempty"`
 	// Update names the packages a freshened lock moves (each pack's spelling, or a name it
 	// matches); empty moves every package. It implies FreshenLock.
-	Update           []string     `json:"update,omitempty"`
-	EphemeralActions bool         `json:"ephemeralActions,omitempty"`
-	Profile          string       `json:"profile,omitempty"`
-	TargetDir        string       `json:"targetDir,omitempty"`
-	CacheDir         string       `json:"cacheDir,omitempty"`
-	Progress         string       `json:"progress,omitempty"`
-	Packs            PackSections `json:"packs,omitempty"`
+	Update           []string `json:"update,omitempty"`
+	EphemeralActions bool     `json:"ephemeralActions,omitempty"`
+	Profile          string   `json:"profile,omitempty"`
+	// Variants selects the members' build variants: each "<dimension>=<value>", or a bare value
+	// where a member has one dimension, in the pack's spelling; empty builds each dimension's
+	// default.
+	Variants  []string     `json:"variants,omitempty"`
+	TargetDir string       `json:"targetDir,omitempty"`
+	CacheDir  string       `json:"cacheDir,omitempty"`
+	Progress  string       `json:"progress,omitempty"`
+	Packs     PackSections `json:"packs,omitempty"`
 	// Publish is where and how the publish verb sends the members' artifacts.
 	Publish *PublishRequest `json:"publish,omitempty"`
 	// Audit is how the audit verb judges the locked packages' advisories.
