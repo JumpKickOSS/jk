@@ -9,6 +9,7 @@ import cc.jumpkick.testrunner.env.EnvLookups;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringWriter;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -557,6 +558,30 @@ final class LauncherPath {
     /** Pull-mode handshake: "send me the next class". Same emit path as every other event. */
     static void emitReady(EventWriter writer, int workerId) {
         new Adapter(writer, workerId).emit(EventType.READY, new LinkedHashMap<>());
+    }
+
+    /** Say the most this JVM held resident ({@link EventType#PEAK}), when the OS says it. */
+    static void emitPeak(EventWriter writer, int workerId) {
+        long bytes = peakResident(Path.of("/proc/self/status"));
+        if (bytes <= 0) return;
+        Map<String, Object> p = new LinkedHashMap<>();
+        p.put("bytes", bytes);
+        new Adapter(writer, workerId).emit(EventType.PEAK, p);
+    }
+
+    /** The {@code VmHWM} line of a Linux {@code status} file, in bytes; 0 when it has none. */
+    static long peakResident(Path status) {
+        try {
+            for (String line : Files.readAllLines(status, StandardCharsets.UTF_8)) {
+                if (!line.startsWith("VmHWM:")) continue;
+                String[] f = line.substring("VmHWM:".length()).trim().split("\\s+");
+                long kb = Long.parseLong(f[0]);
+                return f.length > 1 && f[1].equalsIgnoreCase("kB") ? kb << 10 : kb;
+            }
+        } catch (IOException | RuntimeException none) {
+            // not Linux, or unreadable
+        }
+        return 0;
     }
 
     /**

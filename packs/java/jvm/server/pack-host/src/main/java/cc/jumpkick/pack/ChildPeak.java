@@ -53,6 +53,22 @@ final class ChildPeak implements AutoCloseable {
         }
     }
 
+    /**
+     * Process {@code pid} said it held {@code bytes} at most over its life (its own reading as it
+     * ended, which the reads every {@link #EVERY_MS} can miss): counted beside the processes alive
+     * with it.
+     */
+    synchronized void report(long pid, long bytes) {
+        if (bytes <= 0) return;
+        long own = peaks.merge(pid, bytes, Math::max);
+        long sum = own;
+        for (Map.Entry<Long, Long> e : peaks.entrySet()) {
+            if (e.getKey() != pid && live.containsKey(e.getKey())) sum += e.getValue();
+        }
+        if (!live.containsKey(pid)) peaks.remove(pid);
+        most.accumulateAndGet(sum, Math::max);
+    }
+
     private synchronized void sample() {
         long sum = 0;
         for (Map.Entry<Long, ProcessHandle> e : live.entrySet()) {

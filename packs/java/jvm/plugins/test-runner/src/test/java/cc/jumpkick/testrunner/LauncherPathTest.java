@@ -59,6 +59,24 @@ import org.junit.platform.launcher.core.LauncherFactory;
  */
 class LauncherPathTest {
 
+    /**
+     * The runner says the most its JVM held as it ends (Linux's VmHWM), so a JVM that ends
+     * between two of its parent's reads is not under-read.
+     */
+    @Test
+    void thePeakIsReadFromTheStatusFile(@TempDir Path dir) throws IOException {
+        Path status = dir.resolve("status");
+        Files.writeString(status, "Name:\tjava\nVmPeak:\t 9000000 kB\nVmHWM:\t  524288 kB\nVmRSS:\t  100 kB\n");
+        assertThat(LauncherPath.peakResident(status)).isEqualTo(512L << 20);
+        assertThat(LauncherPath.peakResident(dir.resolve("absent"))).isZero();
+        Files.writeString(status, "Name:\tjava\n");
+        assertThat(LauncherPath.peakResident(status)).isZero();
+        if (Files.isReadable(Path.of("/proc/self/status"))) {
+            assertThat(LauncherPath.peakResident(Path.of("/proc/self/status"))).isPositive();
+        }
+    }
+
+
     // --- the one tag filter --------------------------------------------------
 
     @Test

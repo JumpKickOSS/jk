@@ -58,7 +58,14 @@ public enum EventType {
      * Final summary emitted once at the end. Payload: {@code {total, successful, failed, skipped,
      * aborted, duration_ms}}.
      */
-    PLAN_FINISHED;
+    PLAN_FINISHED,
+
+    /**
+     * Emitted last, as the runner returns: the most this JVM held resident over its life, which a
+     * parent reading it from outside every so often can miss when the JVM ends between two reads.
+     * Payload: {@code {"bytes": <long>}}. Only where the OS says it ({@code VmHWM} on Linux).
+     */
+    PEAK;
 
     /** Lowercase wire form, e.g. {@code "plan_finished"}. */
     public String wire() {

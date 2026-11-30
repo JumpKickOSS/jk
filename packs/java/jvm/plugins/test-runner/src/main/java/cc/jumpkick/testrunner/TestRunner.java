@@ -56,13 +56,17 @@ public final class TestRunner implements Plugin {
 
         if (!parsed.listOnly) FailureSnapshots.startIfAsked();
         try (var writer = new JsonEventWriter(out)) {
+            int exit;
             if (parsed.listOnly) {
-                return runListOnly(parsed, writer);
+                exit = runListOnly(parsed, writer);
             } else if (parsed.pull) {
-                return runPullMode(parsed, writer);
+                exit = runPullMode(parsed, writer);
             } else {
-                return runOneShot(parsed, writer);
+                exit = runOneShot(parsed, writer);
             }
+            // The parent reads this JVM's memory every so often; a short life can fall between.
+            LauncherPath.emitPeak(writer, parsed.workerId);
+            return exit;
         } catch (LinkageError e) {
             String where = String.valueOf(e.getMessage());
             if (where.contains("junit/platform") || where.contains("junit.platform")) {
