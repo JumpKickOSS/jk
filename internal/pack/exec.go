@@ -982,7 +982,13 @@ func (x *Executor) runOnWorker(ctx context.Context, pa *PlannedAction, p *prepar
 			return nil, launch, fmt.Errorf("%s: memory lease: %w", pa.ID, err)
 		}
 		defer cg.Release()
-		x.m.logf("%s: leased %s for the processes it starts, %s reserved", pa.ID, proc.FormatBytes(childCeiling), proc.FormatBytes(reserved))
+		if cg.Clamped() {
+			// More than the budget leaves beside the worker's own lease: the processes get the
+			// room there is, and their own ladder (worker/lease, a retry) climbs from it.
+			x.m.logf("%s: %s for the processes it starts is more than the budget leaves beside its worker; leased %s", pa.ID, proc.FormatBytes(childCeiling), proc.FormatBytes(cg.Ceiling()))
+			childCeiling = cg.Ceiling()
+		}
+		x.m.logf("%s: leased %s for the processes it starts, %s reserved", pa.ID, proc.FormatBytes(childCeiling), proc.FormatBytes(cg.Bytes()))
 	}
 	grow, releaseGrown, grown := x.grower(pa, w, step)
 	defer releaseGrown()

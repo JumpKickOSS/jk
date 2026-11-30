@@ -745,3 +745,32 @@ func TestAReservationBelowItsCeiling(t *testing.T) {
 		t.Errorf("ceiling %s", FormatBytes(worker.Ceiling()))
 	}
 }
+
+// A child lease that fits only if its own parent goes (a retest's test JVMs remembered at 2.7 GiB
+// beside the 1 GiB host that drives them, under a 3 GiB budget) is clamped to the room its parent
+// leaves and granted at once: the parent holds its lease while the child runs, so waiting would
+// last until the give-up. One that fits is not clamped; room another holder takes is still waited
+// for.
+func TestAChildLeaseIsClampedToTheRoomItsParentLeaves(t *testing.T) {
+	l, _ := newLedger(3*GiB, 8)
+	host := mustAcquire(t, l, Demand{Bytes: GiB, Owner: "host"})
+	tests := mustAcquire(t, l, Demand{Bytes: 2*GiB + 700*MiB, Ceiling: 2*GiB + 700*MiB, Owner: "test JVMs", Parent: host})
+	if !tests.Clamped() || tests.Bytes() != 2*GiB {
+		t.Errorf("child lease: %s, clamped %v; want the 2 GiB its parent leaves, clamped", FormatBytes(tests.Bytes()), tests.Clamped())
+	}
+	tests.Release()
+	small := mustAcquire(t, l, Demand{Bytes: 512 * MiB, Owner: "test JVMs", Parent: host})
+	if small.Clamped() || small.Bytes() != 512*MiB {
+		t.Errorf("a child that fits: %s, clamped %v", FormatBytes(small.Bytes()), small.Clamped())
+	}
+	small.Release()
+	other := mustAcquire(t, l, Demand{Bytes: GiB + 512*MiB, Owner: "another job"})
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	if g, err := l.Acquire(ctx, Demand{Bytes: GiB, Owner: "test JVMs", Parent: host}); err == nil {
+		g.Release()
+		t.Errorf("a child granted into room another holder takes")
+	}
+	other.Release()
+	host.Release()
+}

@@ -303,6 +303,19 @@ func (w *leaseWaiter) owner() string {
 }
 
 // heap is w's ceiling, or none while it is a resident between requests.
+// ancestors is what w's ancestors (its Demand.Parent, that one's, and so on) are charged and may
+// grow to. Under the lock.
+func (w *leaseWaiter) ancestors() (bytes, heaps int64) {
+	for p := w.parent; p != nil; p = p.parent {
+		if p.released || !p.granted {
+			continue
+		}
+		bytes = satAdd(bytes, p.d.Bytes+p.excess())
+		heaps = satAdd(heaps, p.heap())
+	}
+	return bytes, heaps
+}
+
 func (w *leaseWaiter) heap() int64 {
 	if w.d.Resident != nil && w.d.Resident.Idle() {
 		return 0
@@ -323,7 +336,9 @@ func (g *Grant) Bytes() int64 {
 	return g.w.d.Bytes
 }
 
-// Clamped reports that the demand was larger than the budget and the lease is the whole budget.
+// Clamped reports that the demand was larger than the room it could ever have, and the lease is
+// that room: the whole budget, or for a child lease the budget its ancestors leave (Ceiling and
+// Bytes say what it got).
 func (g *Grant) Clamped() bool { return g.w.clamped }
 
 // Overbooked reports that the lease was granted past the budget on a host sample.
@@ -567,8 +582,23 @@ func (l *Leases) Acquire(ctx context.Context, d Demand) (*Grant, error) {
 	arrived := clock.Now()
 	l.refresh()
 	l.mu.Lock()
-	if capacity := max(1, l.CapacityBytes()); w.d.Bytes > capacity {
+	capacity := max(1, l.CapacityBytes())
+	if w.d.Bytes > capacity {
 		w.d.Bytes, w.clamped = capacity, true
+	}
+	if w.parent != nil {
+		// A child lease never waits for room its own ancestors hold: they hold it for as long as
+		// the child runs (a worker's execution waits for the processes it starts), so the line
+		// would stand still until the give-up, and asking an idle ancestor to yield would stop
+		// the very worker or host that serves the execution. It is clamped to the room they
+		// leave, as a lease past the budget is clamped to the budget.
+		bytes, heaps := w.ancestors()
+		if room := max(1, capacity-bytes); w.d.Bytes > room {
+			w.d.Bytes, w.clamped = room, true
+		}
+		if room := l.ceiling(capacity) - heaps; w.d.Ceiling > room {
+			w.d.Ceiling, w.clamped = max(w.d.Bytes, room), true
+		}
 	}
 	if err := l.refuseIfItNeverFits(w); err != nil {
 		l.mu.Unlock()
