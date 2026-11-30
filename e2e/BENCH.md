@@ -3867,3 +3867,58 @@ home sees only PATH's JDK 25. Attributed, not traced (the harness does not print
 The Java-only jk's `ensureJdk` downloads the level's JDK on a first build in the same way; main
 skipped it by running those tests on 25. The other figures are level. Earlier runs here at load
 7–9 (another worker's runs beside them): cold 79.7 and 83.5 s, ABI edit 28.1 and 26.1 s.
+
+## Branch `ladder`: a test JVM's first heap, the reservation apart from the ceiling (2026-11-30, worker S18)
+
+`docs/design/leases.md` section 8; tickets JK-PTRFF, JK-3ZXF3, JK-GJRWK, JK-6H5AZ, JK-E89A6.
+
+**What the Java-only jk starts a test JVM with**, read off its running JVMs (commons-text, this box):
+`-Xms64m -Xmx2048m -XX:SoftMaxHeapSize=512m` on a first run (`LearnedHeaps.firstHeap`: a quarter of
+the budget, at most 2 GiB), `-Xmx2112m` on the second (its learned peak × 1.3). The pack started
+at 384 MiB and climbed: commons-text 384 → 768 → 1,536 MiB, commons-collections 384 → 768.
+
+**`TestRealProjects`** (`JK_E2E_SCOREBOARD_OLD=1 JK_E2E_SCOREBOARD_RETEST=1`, new: `test` from a
+fresh home is the first run, `retest` is `test --rerun` on the same home), main (`a7bfa9e` plus the
+retest step, assembled from a `git archive`) against this branch, two rounds each, alternating
+projects, the Java-only jk 0.60.0 beside each; wall s / tree peak MiB; 1-minute load 2.4–9.6:
+
+| | main | old jk (main's rounds) | branch | old jk (branch's rounds) |
+|---|---|---|---|---|
+| commons-text, first run | 27.3, 27.5 / 1,425, 1,510 | 15.1, 14.7 / 2,914, 2,992 | **19.4, 18.7** / **3,714, 3,669** | 15.0, 15.3 / 3,049, 3,503 |
+| commons-text, second run | 24.0, 23.6 / 2,403, 2,398 | 9.6, 8.9 / 4,596, 4,538 | **14.0, 12.9** / 3,038, 3,155 | 8.5, 9.5 / 4,719, 5,279 |
+| commons-collections, first run | 74.8, 73.3 / 1,228, 1,383 | 48.2, 47.6 / 2,795, 2,590 | **47.2, 48.2** / 2,449, 2,376 | 48.1, 47.9 / 2,547, 2,572 |
+| commons-collections, second run | 28.0, 28.6 / 1,871, 1,695 | 31.5, 32.9 / 3,556, 3,561 | 26.9, 27.6 / 2,627, 2,399 | 31.8, 31.6 / 3,178, 3,394 |
+
+commons-collections is now level with the old jk on its first run (47.2–48.2 against 47.9–48.1 s;
+main 73–75) and ahead on the second, under the old's peak on both. commons-text gains 8–11 s on
+both runs but **still loses**: 18.7–19.4 against 15.0–15.3 s first, 12.9–14.0 against 8.5–9.5 s
+second, and **its first-run peak is 3,669–3,714 MiB against the old's 3,049–3,503** (a sampled run:
+one test JVM at 2,408 MiB, the one running `TextStringBuilderTest`, which filled 1.5 GiB before; the
+old jk gives it the same 2 GiB). The wall left is one case: `ExtendedMessageFormatTest#
+testBuiltInDateTimeFormat` takes 10.1–11.0 s here, where the old's whole class takes 3.8–5.4 s; it
+formats dates in every locale, the pack runs it on JDK 25 (the e2e home sees no 17) and the old jk
+on 17, and a locale-formatting loop is 1.75 times slower on 25 than on 17 on this box (1,404 against
+797 ms, 1,158 against 1,017 locales). Not measured on a 17. The second run splits in 2 JVMs, as a
+run bound by its slowest class records (`TestJvms.splitAfter`); the old's 4.
+
+**`TestJVMTree`, jk's tree** (`JK_JVMTREE_CASE=self`, one run, load 5.6 → 1.4), against this file's
+`jk-java` column (main): cold 1,816 MiB, 35.0 s (1,907, 35.3); a minute and five minutes after
+825 / 813 MiB (843 / 831); three members' tests **2,583 MiB, 10.9 s** (2,722, 11.8 s); the minute
+after 579 (606). Every `jvmtree.self.*` budget holds. The commons-lang case was not run (its suite
+sets `-Xmx1G`, which the first heap leaves alone).
+
+**`TestSelfHostJavaTree`** with the steps reordered (JK-E89A6: the edits run warm, as production's
+10-minute idle-out leaves them; the forced 15 s idle-out comes last, then a no-op and a body edit
+after it), one run, load 2.7: cold 36.2 s, 1,750 MiB; no-op 0.33 s; body edit **0.45 s** (was 1.29–1.35
+after the forced idle-out; the old jk 0.4); ABI edit **9.9 s** (12.6; the old 9.8–10.1); no-op after
+the idle-out 0.25 s; body edit after the idle-out 1.51 s, the host started again (the old jk 2.7–2.9 s
+after its own idle-out); a new budget, `selfhost.body-edit-after-idle.wall`.
+
+Tests: `packs/java` `TestJavaTestHeapLadder` (a 1.5 GiB budget's 384 MiB first heap; the class the
+JVM finished green before it ran out is not run again), `TestJavaSplitSuiteRemembersItsRung` (a JVM
+per class re-run at 768 MiB within the 1,088 MiB the split held, no lease: jkd remembers 2 × 928 MiB
+raised and the next run starts at 768), `TestJavaTestFirstHeapIsTheMachines` (500 MiB on the default
+budget's 1 GiB, no climb; the remembered peak at least 500 MiB); `internal/pack`
+`TestFirstReservation`, `TestAPlanningHostIsAdmittedBesideABuildOnASmallMachine`,
+`TestChildReserveAndALadderEndRemembered`; pack-host `TestJvmsTest`, `ChildPeakTest`,
+`CaseSpoolTest`; test runner `LauncherPathTest.thePeakIsReadFromTheStatusFile`.

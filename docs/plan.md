@@ -463,8 +463,10 @@ test JVM's recorded environment view carries the JDK map's field `m`, which kote
 (`-ea`, and the fast tier's walls on a tiered project) and, as jk's
 launcher runs them, a suite is split by class over pull JVMs (as many as its recorded class walls
 call for, at most a quarter of the cores, and no more than a run bound by its slowest class ran in;
-with no walls at most two, as jk's launcher; a suite under 30 s stays in one; branch `jvmtree`); each
-JVM is its suite's own, never reused across suites, heap 384 MiB unless the suite sets its own. The
+with no walls at most two, as jk's launcher; a suite under 5 s stays in one; branch `jvmtree`, the
+floor from 30 s on branch `ladder`); each JVM is its suite's own, never reused across suites, on the
+Java-only jk's first heap unless the suite sets its own (a quarter of jkd's budget, at most 2 GiB,
+`-Xms64m -XX:SoftMaxHeapSize=512m`; branch `ladder`, 384 MiB before). The
 suites are driven on threads of `jk-java`, the pack's one JVM, which also plans and compiles
 (`servedBy: "host"`, sized as the `javac` pool's worker; branch `jvmtree`, `e2e/BENCH.md` "The JVM
 tree": at or under the Java-only jk's JVM memory at every peak and at rest measured, commons-lang's
@@ -1133,7 +1135,7 @@ overlay's manifest scan is memoized and green lanes replay as jk's verdicts do. 
 runs the planner and the tools pools in one process (measured, not the default). Not done: the
 test-suite peak (5.9–6.7 GiB across six runs of identical code: not shown to have risen, not under
 6.0), `format --check` (9.6 s against 9.0, GC in the compiler's compact heap; a flag trial did not
-help), learned test heaps, a keychain record and the forge token not run, Kotlin/Scala/Groovy
+help), a keychain record and the forge token not run, Kotlin/Scala/Groovy
 templates (C2's). The pack tests' Spring Boot unsupported case needs the network: offline it had
 only passed by reaching Maven Central.
 
@@ -1393,11 +1395,19 @@ leased for. Tests: `internal/pack/learn_test.go` (estimator, retry policy, match
 the book's ceiling), `TestAReservationBelowItsCeiling`, `TestMemorySamples`,
 `TestJavaTestHeapLadder` (the second run starts where the first ended),
 `TestJavaCompileRunsAgainWithMoreHeap`. Measurement settings: `JK_MEMORY_LEARN=0`,
-`JK_MEMORY_BUDGET`, `JK_LEASE_TRACE`. Not done: `cost.scale` for Java compiles (a compile runs on
-the shared worker, whose figure is its own), no early retirement of a worker thrashing near its
-ceiling (`gcFraction`), a raised ceiling never relaxed before 30 days, test JVMs that exit between
-two reads are under-read, and a split suite's ladder (one JVM re-run) is remembered only when it
-leased more.
+`JK_MEMORY_BUDGET`, `JK_LEASE_TRACE`. Branch `ladder` (worker S18; leases.md section 8): a test JVM
+starts on the Java-only jk's first heap (2 GiB here) instead of 384 MiB, reserved at the old 512 MiB
+prior apart from that ceiling (`cost.childReserveBytes`); a suite in one JVM that runs out re-runs
+only what it did not finish green; where a ladder ended is remembered even when the climb fit in
+what the suite held (`childCeilingBytes`); the test runner says its own peak as it ends (Linux);
+a host or worker with nothing remembered reserves one slot's declared size, not its ceiling, so a
+planning-only command is admitted beside a build on an 8 GiB machine. commons-collections' first
+test run 47–48 s (the old jk 48, main 73–75), commons-text's 19 s (old 15, main 27; the rest is one
+locale test on JDK 25 against the old's 17). Not done: `cost.scale` for Java compiles (a compile
+runs on the shared worker, whose figure is its own), no early retirement of a worker thrashing near
+its ceiling (`gcFraction`), a raised ceiling never relaxed before 30 days, the runner's own peak on
+macOS and Windows (the 0.2 s reads there), commons-text's first-run peak (3.7 GiB against the old's
+3.0–3.5).
 
 **The graph's memory** (branch `graph-disk`; `e2e/BENCH.md`, "The graph's memory"; in-process
 figures). Done: Go's syntactic tier parses with `go/parser` (650 files: 0.13–0.17 s and a 20 MiB

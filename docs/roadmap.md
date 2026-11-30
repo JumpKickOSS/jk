@@ -228,6 +228,10 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   most, each a warning, green, and the larger ceiling is remembered. Measured (single runs): jk's
   test suite reserves 9.9–10.2 GiB at its peak where it reserved 11.4–16.7, commons-lang's 5.2
   where 10.4, walls level. The Node host (JK-7NRBK) needs only the hooks (section 5 of the note).
+  Branch `ladder` (section 8): a ceiling is no longer a first run's reservation (a host or worker
+  reserves one slot's declared size, a test action its JVMs' prior), a split suite's rung is
+  remembered, the test runner says its own peak; `TestSelfHostJavaTree` measures the edits warm
+  again (0.45 s, 9.9 s) and a body edit after the idle-out apart (1.5 s, the old jk 2.7–2.9 s).
 - **Parity: partly.** 30 absent and 151 partial of 279 rows, now checked against what a Java user
   meets (`docs/parity-audit.md`, branch `audit`): all 13 templates pass new, test, build and run
   offline and from empty stores; of the 49 jk-examples scenarios, rewritten by the pack's manifest
@@ -296,9 +300,11 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   branch: the `[lint]` table the import wrote and the pack refused (every commons project), a
   strict javadoc without its `<additionalDependencies>` (commons-lang), parent POM pins as
   workspace references (gson, assertj, guava), Go subtests with a slash in their name (sentry-go's
-  phantom failures), jkd's slots from the cgroup's CPUs. Losses: the test heap ladder runs
-  commons-text's and commons-collections' suites two or three times (70 s against Maven's 28 s
-  and the Java-only jk's 18 s). The five Go rows (branch `gowall`): tests at 0.8–1.15× `go test`'s
+  phantom failures), jkd's slots from the cgroup's CPUs. Losses: the test heap ladder ran
+  commons-text's and commons-collections' suites two or three times; branch `ladder` starts a test
+  JVM where the Java-only jk did (2 GiB here): commons-collections' first test run 47–48 s against
+  the old's 48 (was 73–75), commons-text's 19 s against 15 (was 27; one locale test on JDK 25
+  against the old's 17) and its first-run peak 3.7 GiB against 3.0–3.5. The five Go rows (branch `gowall`): tests at 0.8–1.15× `go test`'s
   wall and `jk build -S` at 1.0–1.3× `go build ./...`'s (were 0.9–2.3× and 1.05–1.8×), every
   graph answer exact and complete after 2–3 asks. Branch `gofirst`: the build compiles every
   package again (`go install` into GOBIN; `go build -o <dir>/` skipped what no main imports),

@@ -101,8 +101,8 @@ retire it (`WorkerReport.Retire`). The member's javac compile reports the Kotlin
 graph facts, read from their classes (`PH/LangFacts.java`). The other two: `javac` (warm; compiles with jk's Zinc
 compiler, incrementally across runs in the action's state directory, and writes jars) and `junit`
 (warm, many suites at once on threads of one small driver; runs jk's test runner in the suite's own JVMs on the member's own JDK,
-one, or a suite split by class over several as jk's launcher splits it, each with a 384 MiB heap
-unless the suite sets one; the test action declares them as `cost.childBytes`, which jkd leases
+one, or a suite split by class over several as jk's launcher splits it, each on the Java-only
+jk's first heap (a quarter of jkd's budget, at most 2 GiB) unless the suite sets one; the test action declares them as `cost.childBytes`, which jkd leases
 for the execution apart from the driver). `JK_PACK_JAVA_ONE_TOOLS=1` drives the suites in the
 `javac` worker's process instead (`WorkerLaunch.process`; measured, not the default). `jk format
 [--check]` plans one `java:format` action per jk workspace, run by jk's formatter on the `javac`
