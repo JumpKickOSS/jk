@@ -77,7 +77,14 @@ func TestJavaPlanCacheAfterIdleOut(t *testing.T) {
 		if cached != wantCached {
 			t.Fatalf("%s: plan %q, want from the cache: %v", what, label, wantCached)
 		}
-		if wantCached && host != nil {
+		// A cached plan needs no host to plan: with nothing to run (every step cached) no JVM
+		// starts. A step that compiles may start it: the Java pack's host is its compiler too
+		// (jk-java, servedBy "host").
+		ran := false
+		for _, s := range stepStatuses(t, r.stdout) {
+			ran = ran || s != "cached"
+		}
+		if wantCached && host != nil && !ran {
 			t.Fatalf("%s: a plan from the cache started the host (pid %d)", what, host.PID)
 		}
 		if check != nil {

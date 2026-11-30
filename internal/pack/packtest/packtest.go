@@ -313,6 +313,17 @@ func (w *wireCheck) tap(peer string, fromJkd bool, line []byte) {
 	}
 	if e.Method != "" {
 		m, ok := protocol.Lookup(st.contract, e.Method)
+		sender := from
+		if !ok && st.contract == protocol.ContractPack {
+			// A host that serves pools itself (WorkerLaunch.ServedBy "host") speaks the worker
+			// contract on its own connection: worker/hello, worker/execute, worker/report.
+			if wm, wok := protocol.Lookup(protocol.ContractWorker, e.Method); wok {
+				m, ok = wm, true
+				if !fromJkd {
+					sender = protocol.ContractWorker.Peer(protocol.PartyJkd)
+				}
+			}
+		}
 		if !ok {
 			if !strings.HasPrefix(e.Method, "packtest/") {
 				bad("method %s is not in the %s contract", e.Method, st.contract)
@@ -322,8 +333,8 @@ func (w *wireCheck) tap(peer string, fromJkd bool, line []byte) {
 			}
 			return
 		}
-		if !m.SentBy(from) {
-			bad("%s may not send %s", from, e.Method)
+		if !m.SentBy(sender) {
+			bad("%s may not send %s", sender, e.Method)
 		}
 		if len(e.Params) > 0 && m.Params != "" {
 			if err := w.v.ValidateJSON(m.Params, e.Params); err != nil {

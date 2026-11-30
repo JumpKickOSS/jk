@@ -63,8 +63,10 @@ func TestJavaClientJavaHome(t *testing.T) {
 			t.Errorf("a worker runs on another JDK than the client's JAVA_HOME: %s", line)
 		}
 	}
-	if workers == 0 {
-		t.Errorf("no pack worker is running after the build")
+	// The Java pack's host compiles itself (jk-java serves its javac pool): no worker of its own
+	// then, and the host's JDK, checked above, is the compiler's.
+	if workers == 0 && !strings.Contains(childCommands(parentOf(t, h.PID)), "cc.jumpkick.pack.PackHostMain") {
+		t.Errorf("no pack worker or host is running after the build")
 	}
 }
 
