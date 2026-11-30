@@ -231,20 +231,25 @@ final class TestPick {
             String describe) {}
 
     /**
-     * The launches of {@code m}'s tests: with no selection, its default suite alone with every tag
-     * a declared suite claims left out (as the pack always ran it); else jk's launches of the
-     * resolved suites, none when the module has none of the suites asked for.
+     * The launches of {@code m}'s tests: with no selection, its default suite alone with every class
+     * and tag a declared suite claims left out (an imported integration suite's {@code *IT}, as
+     * Surefire leaves Failsafe's classes); else jk's launches of the resolved suites, none when the
+     * module has none of the suites asked for.
      */
     List<Launch> launches(Members.Member m) {
         JkBuild b = m.build();
         if (!given) {
             ForkSpec fork = Planner.forkSpec(b, TestSelection.DEFAULT, Set.of(TestSuites.DEFAULT));
+            Map<String, DeclaredSuite> declared = b.build().runSuites();
+            SuiteFilter defaults = declared.isEmpty()
+                    ? SuiteFilter.NONE
+                    : SuiteFilter.of(m.dir(), m.simpleLayout(), List.of(TestSuites.DEFAULT), declared);
             return List.of(new Launch(
                     "",
                     Set.of(TestSuites.DEFAULT),
                     SuiteSettings.NONE,
                     fork,
-                    fork.runnerArgs(SuiteFilter.NONE, Planner.defaultSuiteExcludes(b)),
+                    fork.runnerArgs(defaults, Planner.defaultSuiteExcludes(b)),
                     TestSelection.DEFAULT,
                     ""));
         }

@@ -156,3 +156,29 @@ func TestJavaSelection(t *testing.T) {
 		}
 	}
 }
+
+// TestJavaDefaultSuiteLeavesClaimedClasses proves a plain test run leaves out the classes a
+// declared suite claims by name, as Surefire leaves Failsafe's *IT to the integration phase (JK-Z12DX:
+// gson's ShrinkingIT and OSGiManifestIT ran in the default suite though the import declared them
+// an integration suite), and that the suite asked by name runs them.
+func TestJavaDefaultSuiteLeavesClaimedClasses(t *testing.T) {
+	d, home := setup(t)
+	dir := fixture(t)
+	write(t, filepath.Join(dir, "jk.toml"), fixtureToml+`
+[java.test.suites.integration]
+classes = ["IT*", "*IT", "*ITCase"]
+`)
+	write(t, filepath.Join(dir, "src/test/java/com/example/GreeterIT.java"), strings.ReplaceAll(fixtureSlowTest, "class SlowTest", "class GreeterIT"))
+	b := newBuilder(t, d, home, dir)
+	b.verb = "test"
+	b.request = &protocol.BuildRequest{}
+	b.build()
+	if got, want := ran(b), []string{"GreeterTest#greets()=passed", "GreeterTest#greetsNobody()=passed"}; !slices.Equal(got, want) {
+		t.Errorf("default suite: ran %v, want %v", got, want)
+	}
+	b.request = &protocol.BuildRequest{Tests: &protocol.TestSelection{Suites: []string{"integration"}}}
+	b.build()
+	if got, want := ran(b), []string{"GreeterIT#slowly()=passed"}; !slices.Equal(got, want) {
+		t.Errorf("-s integration: ran %v, want %v", got, want)
+	}
+}
