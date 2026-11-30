@@ -39,7 +39,8 @@ final class MemberClasses {
         }
         if (engineClass.getSource().orElse(null) instanceof ClassSource source
                 && source.getClassName().indexOf('$') >= 0) {
-            return FilterResult.excluded(source.getClassName() + " is a nested class, which Surefire and Gradle leave out");
+            return FilterResult.excluded(
+                    source.getClassName() + " is a nested class, which Surefire and Gradle leave out");
         }
         return FilterResult.included("under a top-level class");
     }

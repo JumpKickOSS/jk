@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
+import cc.jumpkick.host.Classpaths;
 import java.lang.module.FindException;
 import java.lang.module.ModuleDescriptor;
 import java.lang.module.ModuleFinder;
@@ -86,9 +87,26 @@ final class TestModules {
         return new Launch(testModule, modulePath, rest);
     }
 
+    /**
+     * The test JVM's path options over {@code classpath} (the test classes first): {@code -cp} and
+     * the class path, after {@code --module-path} and {@code --add-modules} for a test module.
+     */
+    static List<String> launchArgs(List<String> classpath) {
+        Launch modules = classpath.isEmpty() ? null : of(Path.of(classpath.get(0)), classpath);
+        List<String> args = new ArrayList<>();
+        if (modules != null) {
+            args.addAll(List.of(
+                    "--module-path", String.join(Classpaths.SEPARATOR, modules.modulePath()), "--add-modules", modules.module()));
+        }
+        args.add("-cp");
+        args.add(String.join(Classpaths.SEPARATOR, modules != null ? modules.classPath() : classpath));
+        return args;
+    }
+
     /** The module {@code entry} is on its own, or null (a plain directory, a jar of no valid name). */
     private static @Nullable ModuleDescriptor descriptor(Path entry) {
-        boolean jar = Files.isRegularFile(entry) && entry.getFileName().toString().endsWith(".jar");
+        boolean jar =
+                Files.isRegularFile(entry) && entry.getFileName().toString().endsWith(".jar");
         if (!jar && !Files.isRegularFile(entry.resolve(DESCRIPTOR + ".class"))) return null;
         try {
             Optional<ModuleReference> ref =

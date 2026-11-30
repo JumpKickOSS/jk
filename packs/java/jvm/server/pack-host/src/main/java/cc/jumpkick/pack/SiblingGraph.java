@@ -106,7 +106,8 @@ final class SiblingGraph {
             boolean test = scopes.contains(Scope.TEST);
             if (!test && !scopes.contains(Scope.MAIN)) return out;
             for (Members.Member s : members.closure(m.id(), test)) {
-                if (jars && packaged) out.add(new Planner.SiblingOutput(Planner.prefix(s) + Planner.KIND_JAR, "jar", false));
+                if (jars && packaged)
+                    out.add(new Planner.SiblingOutput(Planner.prefix(s) + Planner.KIND_JAR, "jar", false));
                 else out.add(new Planner.SiblingOutput(Planner.prefix(s) + "java:compile", "classes", !jars));
             }
             // kind = "tests": the sibling's test classes too (MemberActions drops the edge to a

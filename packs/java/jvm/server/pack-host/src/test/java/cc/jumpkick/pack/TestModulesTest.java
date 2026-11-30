@@ -3,10 +3,12 @@ package cc.jumpkick.pack;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.File;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.jar.Attributes;
 import java.util.jar.JarEntry;
@@ -39,7 +41,8 @@ class TestModulesTest {
         // annotations left out; junit and truth automatic by their manifests; guava, which only
         // truth uses, and a plain classes tree stay on the class path.
         Path ann = automaticJar("ann.jar", "ann");
-        Path lib = moduleJar("com.google.gson", "module com.google.gson { requires static ann; exports lib; }", "lib", ann);
+        Path lib = moduleJar(
+                "com.google.gson", "module com.google.gson { requires static ann; exports lib; }", "lib", ann);
         Path junit = automaticJar("junit-4.13.2.jar", "junit");
         Path truth = automaticJar("truth-1.4.jar", "truth");
         Path guava = automaticJar("guava-33.jar", "com.google.common");
@@ -83,7 +86,11 @@ class TestModulesTest {
         Files.createDirectories(src.resolve(pkg));
         Files.writeString(src.resolve(pkg).resolve("A.java"), "package " + pkg + "; public class A {}");
         Path out = Files.createDirectories(tmp.resolve("out-" + name));
-        javac(out, List.of(modulePath), src.resolve("module-info.java"), src.resolve(pkg).resolve("A.java"));
+        javac(
+                out,
+                List.of(modulePath),
+                src.resolve("module-info.java"),
+                src.resolve(pkg).resolve("A.java"));
         Path jar = tmp.resolve(name + ".jar");
         try (JarOutputStream j = new JarOutputStream(Files.newOutputStream(jar))) {
             add(j, "module-info.class", out.resolve("module-info.class"));
@@ -114,10 +121,11 @@ class TestModulesTest {
     }
 
     private static void javac(Path out, List<Path> modulePath, Path... sources) {
-        List<String> args = new java.util.ArrayList<>(List.of("-d", out.toString()));
+        List<String> args = new ArrayList<>(List.of("-d", out.toString()));
         if (!modulePath.isEmpty()) {
             args.add("--module-path");
-            args.add(String.join(java.io.File.pathSeparator, modulePath.stream().map(Path::toString).toList()));
+            args.add(String.join(
+                    File.pathSeparator, modulePath.stream().map(Path::toString).toList()));
         }
         for (Path s : sources) args.add(s.toString());
         int exit = ToolProvider.getSystemJavaCompiler().run(null, null, null, args.toArray(String[]::new));

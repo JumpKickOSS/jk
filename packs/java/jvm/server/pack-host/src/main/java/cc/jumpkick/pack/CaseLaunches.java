@@ -63,9 +63,8 @@ final class CaseLaunches {
         // where a sibling is the module its jar is: they read the siblings' jars. Other tests read
         // the classes trees, ready before a jar is written.
         boolean modular = TestModules.declared(m.dir().resolve(a.l.testRoot()));
-        for (Planner.SiblingOutput s : a.withCompiledTests(a.seams
-                .graph()
-                .siblings(m, WorkspaceClasspath.TEST_SCOPES, true, modular, a.seams.outputs()))) {
+        for (Planner.SiblingOutput s : a.withCompiledTests(
+                a.seams.graph().siblings(m, WorkspaceClasspath.TEST_SCOPES, true, modular, a.seams.outputs()))) {
             common.add(J.obj("role", "classpath", "action", s.action(), "output", s.output()));
         }
         // What the project's tests see is its own test classpath; the launcher and engines jk adds,
