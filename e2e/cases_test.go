@@ -45,6 +45,13 @@ func TestManyTestCases(t *testing.T) {
 	}
 	write(t, filepath.Join(packDir, "describe.json"), string(desc))
 	e.vars = append(e.vars, "JK_PACKS="+filepath.Join(tmp, "packs"))
+	t.Cleanup(func() {
+		if t.Failed() {
+			if b, err := os.ReadFile(transport.Paths(e.home).Log); err == nil {
+				t.Logf("jkd's log, its end:\n%s", tail(string(b), 60))
+			}
+		}
+	})
 
 	n := 1_000_000
 	if testing.Short() {
