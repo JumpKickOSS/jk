@@ -224,7 +224,16 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   `nodefront` (the node pack in jkd, the Java pack carrying a front end's static files under
   `static/`; npm only; losses on the Spring workspaces' no-op and front-end edit, `e2e/BENCH.md`).
   Then Android, Lint, build variants, Grails/Hibernate, `jk test -g`, mvn/gradle passthrough (2 each),
-  then nine rows at one each. Every other absent or partial row is marked "not needed for the first
+  then nine rows at one each. Branch `blockedrows` (worker S8) turned `jk test -g`, `jk gradle`
+  and `jk mvn` (a pack's programs, run by name), protobuf's Kotlin DSL, `kind = "tests"` in a
+  rewritten workspace (netty plans again) and ArchUnit's test-class check (hotel-reservations);
+  traced `jk deny` in supply-chain to the scenario (the Java-only jk fails it the same way); and
+  made the rest loud: a member the pack builds nothing of (variants, Quarkus, Android, JavaFX,
+  Grails, Hibernate, IntelliJ) fails the job, Lint's refusal no longer advises a plugin jkd cannot
+  add (a `[java.lint]` table `jk import` leaves out, and says so), `.jk/scripts` build logic is
+  warned about. Not done, each needing the plugin's Java brought into `packs/java/jvm` or a bridge
+  step form: Lint, the batteries, build variants, running build logic, third-party plugins and
+  `jk trust plugin`, `--aot-cache`, `jk dev` services (`docs/parity-audit.md` section 7). Every other absent or partial row is marked "not needed for the first
   release" in `docs/parity.md`. Three Go repositories with no `jk.toml` (one module, cgo, a
   `go.work` of 18 modules) build, test, answer graph questions and wire agents; the first graph
   answer after `jk build` now has the exact facts of what was built (cobra 14 of 14 verified, was

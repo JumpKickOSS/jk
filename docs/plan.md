@@ -806,6 +806,22 @@ cgroup's CPUs. Not done: see the tickets there (Java 8 targets, Maven source tem
 POMs, multi-release jars, a member's test classes, the test heap ladder, Kotlin pins, the Boot main
 scan, Go test peaks, Go build tags in the exact pass).
 
+**Blocked rows (branch `blockedrows`, 2026-11-29).** `jk test -g` sends `tests.guard` (the
+guard's suites, then the guard lanes; a pack that does not apply it fails the job). A pack's
+describe lists `programs`; `jk <program> …` runs `jk tool run -- <program> …`, whose
+`tool/resolve` answer now carries `env`: the Java pack provisions Maven and Gradle with jk's
+resolvers through jkd's fetch (`PH/ToolPrograms.java`; the Java jk's Maven event spy and its
+`-t -X` options are not carried). A plugin step's generated `.kt` joins the Kotlin compile
+(protobuf `kotlin = true`). `kind = "tests"` holds in a workspace read member by member, and an
+edge to a sibling with no tests to compile is dropped (`TestJavaTestsKindSibling`). A member's
+test classes reach the test JVM at a `target/test-classes` path (hard links under the run's
+scratch), as ArchUnit's `DoNotIncludeTests` expects. `Unsupported`: a member planned nothing is
+an error, not a warning with exit 0; a table jk's model refuses is said not built; build logic
+is warned about. `TestJavaDayOneExamples` runs a pack program's check as written. Not done:
+Lint, build variants, running build logic, the batteries whose Java was not cut (Quarkus,
+Android, JavaFX, Grails, Hibernate, IntelliJ, Lint), third-party plugins, `--aot-cache`, `jk dev`
+(`docs/parity-audit.md` section 7).
+
 **Agent wiring and MCP parity (branch `agents`, 2026-11-28).** `jk agents` (agents/setup) writes jk's
 AGENTS.md section and each agent's files as the Java jk did (Claude Code: CLAUDE.md import,
 `.mcp.json`, settings permissions and the PreToolUse hook; Cursor, VS Code, Gemini, opencode, agy;

@@ -273,3 +273,46 @@ on guard pass every check. `openapi` passes with Central allowed, as section 2 r
 stops before the guard, at its resolve (`openapi-generator-cli` `latest` needs a version listing
 no seeded store holds). Offline, `jk guard`'s format-first step fails (the formatters' jars are not
 seeded) with an error diagnostic, yet the guard's verdict and exit stand (to file).
+
+## 7. The blocked rows worked (branch `blockedrows`, worker S8, 2026-11-29)
+
+On `main@e9ca266` plus this branch; the pack assembled from this tree in a private build home;
+every run under `/var/tmp/jkd-heavy.lock`, through `TestJavaDayOneExamples` on copies of the
+scenarios (`JK_E2E_EXAMPLES_ONLY`), private homes, Central allowed. "Before" is section 2's cell.
+
+| scenario | before | after | what changed |
+|---|---|---|---|
+| ports/netty (after `setup.sh`, as a scenario) | planning fails: `codec:java:compile-test` input `transport:java:compile-test` "is not planned" | plans (41 manifests rewritten, `jk lock` passes); `jk build` stops in `common:java:compile` fetching `svm-hosted-native-darwin-amd64` 19.3.6, Central answering this machine HTTP 429 (two runs, 00:27 and 01:43): past the fetch unverified | `kind = "tests"` (below) |
+| 05-recipes/supply-chain | `jk deny` fails | the same, and so does the Java-only jk's own `jk deny` on the same copy (exit 1, the same two rows); `jk guard` failed too on `e9ca266`, on the guard packs' lock reading (`jk-lock.toml is missing required key version`, the guard row, JK-T2TA1), since the relock; branch `guardlock` fixed that reading (section 6) | traced; jk-examples' policy |
+| 06-production/hotel-reservations | ArchUnit's `no_field_injection` fails; `jk test -g` unknown | all six ArchUnit rules pass; `jk test -g` plans `java:test`, `java:test-integration` and the guard lane, and on `e9ca266` stopped at the guard packs' pins ("pinned without a checksum", JK-T2TA1), which branch `guardlock` pins in jkd's lock (section 6; `-g` past them not rerun since the rebase); the Playwright journeys (Node) and `jk run` (no Postgres: `jk dev`) fail as before | ArchUnit done, `-g` done |
+| 05-recipes/codegen/protobuf | Kotlin compile fails: `Unresolved reference 'event'` | build, run and guard pass (no tests in the scenario) | done |
+| 05-recipes/migrate/from-gradle | `jk gradle -q build`: unknown | pass (Gradle 9.8.0 provisioned through jkd, run with the user's terminal) | done |
+| 05-recipes/migrate/from-maven | `jk mvn -q verify`: unknown | pass (Maven 3.9.16 provisioned through jkd; the first two tries met Central's HTTP 429 on its zip, the third passed) | done |
+| 02-services/quarkus-rest | "not built: `[quarkus]`", exit 0 | exit 6 at build, test, run and every check: "not built: the [quarkus] battery (jk's quarkus plugin) is not supported by the Java pack yet" | loud; Quarkus not done |
+| 05-recipes/packaging/variants | exit 0, nothing built | exit 1: "variants-cli: not built: build variants are not built by the Java pack yet"; `run.sh` still stops on `--variant` (unknown, exit 64) | loud; variants not done |
+| 05-recipes/lint/checkstyle | refused: "add the plugin under [plugins]" | exit 6: "not built: the [lint] checks (Checkstyle, PMD, SpotBugs, detekt) are not run by the Java pack yet" | loud and true; Lint not done |
+| 05-recipes/build-logic/line-count | build passes silently without its script; the test fails | the build warns "built without build logic: … .jk/scripts/after-resources.groovy did not run, and what it adds (generated sources, resources, classes) is not in this build"; the test fails as before, and says why ("build logic under .jk/ did not run"); guard passes | loud; running scripts not done |
+| 01-start/java-cli | `jk build --aot-cache`: unknown option | the same (exit 64) | not done |
+| 05-recipes/plugins/jk-plugin, 04-clients/*, grails-app, spring-boot-jpa-enhanced, intellij-plugin, all-tools, profiles-vs-variants | as section 2 | not run here; the same refusals now fail the job (`TestJavaSaysWhatItDoesNotBuild`: javafx, quarkus, helidon, multi-release, lint) | loud; not done |
+| petclinic (the agent bench's, JK-6MCJ6) | "Spring Boot table refused" | `jk import` (jkd, from the POM) writes `[java.lint]` from the POM's Checkstyle plugin, and that table, not `[spring-boot]`, is what jk's model refused ("add the plugin under [plugins]"); now "not built: the [lint] checks … are not run by the Java pack yet", exit 6. With `[java.lint]` removed, the Spring Boot table plans and the build stops on "plugin spring-boot packager: no main class for the Boot jar; set [application] main": the import writes no main | traced; blocked by Lint, then by the import's missing `[application] main` |
+
+What the three unexplained failures were:
+
+- **netty, `kind = "tests"`.** Two gaps. In a workspace jkd reads member by member (any rewritten
+  one) the pack dropped a workspace dependency's `kind = "tests"`: the member's test compile never
+  saw the sibling's test classes ("cannot find symbol"). And an edge to a sibling's
+  `java:compile-test` was drawn whatever that sibling held, so one without tests (never planned)
+  failed planning ("is not planned"). Now the sibling's test classes are an input of the test
+  compile and run, and an edge to a member with no tests to compile is left out
+  (`MemberActions.withCompiledTests`; `e2e` `TestJavaTestsKindSibling`).
+- **`jk deny` in supply-chain.** Not jkd's: the Java-only jk 0.60.1's own `jk deny`, run on the
+  same copy from a private home, exits 1 on the same two rows (`dataflow-errorprone`,
+  `dataflow-nullaway`: GPL-2.0-with-classpath-exception, the `[nullness]` tools, scope
+  `processor`). Both judge every locked row with the same `PolicyChecker`. The scenario's allow
+  list stopped holding when `[nullness]` was added (jk-examples).
+- **ArchUnit in hotel-reservations.** ArchUnit's `DoNotIncludeTests` knows test code by its path,
+  `.*/target/test-classes/.*`; jkd writes a workspace member's test classes to
+  `target/<member>/test-classes`, which only the root member's matches. The test JVM now sees them
+  at `<scratch>/target/test-classes`, the same files hard-linked (copied where a link fails; a
+  directory link would not do, the JDK's class loader resolves it), and a failure to do so is a
+  warning (`PH/CaseRun.testClassesSeen`).
