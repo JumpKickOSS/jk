@@ -876,8 +876,26 @@ journal as the old one did and takes the ceilings the old one's retries raised
 (`TestReplacingManagerInheritsRaisedCeilings`). Gradle's `forkEvery` is `[java.test] classes-per-jvm`
 (`TestJavaImportGradleBuild`). A member planned alone takes the root catalog's pins
 (`WorkspaceMergeTest`). Not done: gson's JPMS suite on the module path and its ProGuard-processed
-test class, assertj's own soft-assertion stack tests (jk's runner frame at the stack's bottom) and
-a TestNG suite that asserts opentest4j is absent; see `docs/scoreboard.md`.
+test class; see `docs/scoreboard.md`.
+
+**The test JVM's launch (branch `runnerview`, worker S20, 2026-11-30).** A test JVM's class path
+is what the build declared plus one boot class (`TestBoot`, as Surefire's booter), which starts
+jk's runner in a loader below the tests' with the rows only the launcher and engines `jk lock`
+added reach (`ClasspathResolver.testRunnerOnlyRows`, the test action's `runner-classpath`
+inputs): assertj's TestNG suite that asserts opentest4j is absent passes. Every launcher execute
+runs on one thread `main` whose stack below the JUnit Platform is the JDK's (a `LambdaMetafactory`
+class bound to `Launcher.execute`, hidden from stack traces), with the application's loader as
+the context loader while a plan executes: AssertJ's 49 soft-assertion stack tests pass. The
+Vintage engine's tests are discovered and run one top-level class at a time (`ClassByClass`, as
+Surefire's JUnit 4 provider; a class only when its bytes or a supertype's say JUnit 3 or 4), the
+other engines' in one request as before: guava-testlib (859,128 cases) and guava-tests (865,223)
+complete at their own `-Xmx1536M`, where the whole root's plan ran out of it after 96,393 and
+99,012. assertj is green (20511/0/95 against Maven's 20479/0/44); guava's row now fails in jkd,
+which holds all 1.7 million cases and is killed at 7.5–10 GiB (`docs/scoreboard.md` ticket 37).
+Losses: assertj's sampled test peak 2.9–3.0 GiB against 2.1–2.5 (ticket 42); guava's test wall 879
+s against Maven's 509 s (39). Not done: a test module on the module path (40), a member tested on
+its jar (41). Tests: `TestJavaRunnerOutOfTheTestsView`, `TestJavaVintageClassByClass`,
+`TestThreadTest`, `ClassByClassTest`, `TestRunnerOnlyRowsTest`.
 
 **Blocked rows (branch `blockedrows`, 2026-11-29).** `jk test -g` sends `tests.guard` (the
 guard's suites, then the guard lanes; a pack that does not apply it fails the job). A pack's

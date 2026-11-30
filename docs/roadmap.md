@@ -293,14 +293,19 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   their own tool fails on this machine). **Build as imported, tests short:** gson (branch
   `resolvefix`: 7 failures left, Maven's counts member by member otherwise: 6 JPMS cases that need
   the module path, which Maven's `mvn test` cannot run either, and a test class ProGuard rewrites
-  under Maven; guard and graph answer clean), assertj (20460/51/95 against 20479/0/44: AssertJ's
-  own soft-assertion stack tests read jk's runner frame, one TestNG suite asserts opentest4j
-  absent), hoplite (241/26 against Gradle's 263/4: tests Gradle runs on its JDK 11 toolchain need
+  under Maven; guard and graph answer clean), hoplite (241/26 against Gradle's 263/4: tests Gradle runs on its JDK 11 toolchain need
   `--add-opens` on 17+; **263/4 as Gradle's on branch `testjdk`**: a level of 8 to 15 runs its
   tests with `java.base` opened, as that level's JDKs allowed, and jk's recorded environment view
   carries the JDK map's field `m` kotest's `withEnvironment` writes), guava (builds as imported since `resolvefix`, Error Prone in and compiled
-  against the build JDK as Maven does; its test JVMs run out of their 1.5 GiB heap in jk's runner
-  after 195,405 cases). **Blocked:** Quarkus, mockito (resources
+  against the build JDK as Maven does; since branch `runnerview` its test JVMs complete at the
+  project's 1.5 GiB heap, guava-testlib 859,128/0/1 and guava-tests 864,696/8/519 against
+  Maven's 859,117 and 865,182 run, the 8 and the cases more being classes guava's Surefire
+  excludes, which the import does not carry; the row fails because jkd, holding all 1.7 million
+  cases, is killed at 7.5–10 GiB, and its test wall is 879 s against Maven's 509 s). **Green
+  since branch `runnerview`:** assertj (20511/0/95 against Maven's 20479/0/44: the Vintage
+  engine's tests one class at a time, the tests on a thread with no runner frame below them, a
+  class path of what the build declared; loss: the sampled peak 2.9–3.0 GiB against 2.1–2.5,
+  still below Maven's 3.6). **Blocked:** Quarkus, mockito (resources
   Gradle tasks generate, a member's test classes; branch `testjdk`: a Gradle `Copy` of a compiled
   class into a source set's output dir imports as `[java.resources] from-classes`, which the compile
   lays down, so mockito-core's inline mock maker loads; the other modules read mockito-core's test
