@@ -8,9 +8,9 @@ import (
 	"testing"
 )
 
-// A compile that needs more heap than the javac worker was first given (a processor that asks for
-// an array larger than the heap: the worker JVM's own OutOfMemoryError, ExitOnOutOfMemoryError's
-// exit 3) runs again on a worker twice the size: the build is green, says so in one warning,
+// A compile that needs more heap than the compiler was first given (a processor that asks for an
+// array larger than the heap: the JVM's own OutOfMemoryError, ExitOnOutOfMemoryError's exit 3)
+// runs again on a compiler twice the size (jk-java, which serves the javac pool, started again): the build is green, says so in one warning,
 // the second compile had more heap than the first, and the results file carries the warning. The
 // next build after a clean starts the worker at the larger size, with no retry.
 func TestJavaCompileRunsAgainWithMoreHeap(t *testing.T) {
@@ -41,8 +41,11 @@ func TestJavaCompileRunsAgainWithMoreHeap(t *testing.T) {
 			retries = append(retries, d["message"].(string))
 		}
 	}
-	if len(retries) != 1 || !strings.Contains(retries[0], "worker java/javac ran out of memory at ") ||
-		!strings.Contains(retries[0], "; ran it again at ") {
+	// The compiler is jk-java itself (the host serves the javac pool), or with
+	// JK_PACK_JAVA_ONE_HOST=0 a javac worker of its own: either is what ran out and started again.
+	ranOut := len(retries) == 1 && (strings.Contains(retries[0], "jk-java (pack java) ran out of memory at ") ||
+		strings.Contains(retries[0], "worker java/javac ran out of memory at "))
+	if !ranOut || !strings.Contains(retries[0], "; ran it again at ") {
 		t.Fatalf("memory retries: %q", retries)
 	}
 	heaps := readHeaps(t, marker)
@@ -58,7 +61,7 @@ func TestJavaCompileRunsAgainWithMoreHeap(t *testing.T) {
 		t.Errorf("the results file does not carry the retry:\n%s", results)
 	}
 
-	// The worker idles out and a clean build compiles again: it starts at the size that worked.
+	// The daemon stops and a clean build compiles again: the compiler starts at the size that worked.
 	if r := e.jk(dir, "daemon", "stop"); r.code != 0 {
 		t.Fatalf("daemon stop: %s", r)
 	}
