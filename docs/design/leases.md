@@ -178,6 +178,13 @@ but ceiling room (2 × budget), so other work is admitted beside it.
 - the processes one action starts: `<pack>/<pool>/children/<action id>`; `peak` is what the worker
   reports they held together (`ExecuteResult.childPeakBytes`), `ceiling` what was leased for them
   (`cost.childBytes` plus what `worker/lease` granted), `scale` the action's `cost.scale`;
+- a pack host that serves pools itself (`servedBy: host`; the Java pack's `jk-java` by default,
+  branch `jvmtree`): `<pack>/<host name>` (`<pack>/host` when it names none), recorded as a worker
+  is, its `ceiling` the size jkd launched it at (`hostMemory`: sized as its pools' worker) and
+  `scale` that size; the pools it serves have no lease of their own, so their executions' deaths
+  of memory are the host's (its `memory.outOfMemory` in `pack.json`, else the served pool's) and a
+  retry starts the host again on twice its size, and the processes their executions start are
+  charged out of the host's tree;
 - `raised` marks a ceiling a retry raised past the declared one.
 Samples older than 30 days are dropped. A worker shared by several workspaces' managers records
 under the workspace whose job started it.
@@ -255,6 +262,11 @@ overbooking), `JK_LEASE_TRACE` (reserved, charged and resident every 0.5 s).
 
 The retry: a compile whose processor needs more than the javac worker's heap ran out at 4.9 GiB and
 passed at 9.9 GiB with one warning, the next build starting at 9.9 GiB (`TestJavaCompileRunsAgainWithMoreHeap`).
+
+These figures were measured before the branch was rebased onto `jvmtree`, on the split shape (a
+planner, a javac worker and a junit driver, `JK_PACK_JAVA_ONE_HOST=0` today). On `jvmtree`'s one
+host the same mechanism applies to `jk-java` as section 5 says (its remembered peak, its retry);
+not measured again.
 
 Losses: the tree peak of jk's test suite is 0.3–0.4 GiB higher after in two of three pairs (more
 admitted at once); the reservation is still about twice what is resident at the test peak (fixed
