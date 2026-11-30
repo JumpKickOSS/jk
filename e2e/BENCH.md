@@ -3780,6 +3780,24 @@ run; more test JVMs admitted beside the compiler), and the reservation is still 
 resident at the test peak (the fixed driver, host and compiler figures, and test JVMs whose short
 life escaped the 0.5 s reads of the assembled pack these runs used: now 0.2 s).
 
+**The self-host test** (`TestSelfHostJavaTree`), this branch against its base (`bef9dbe`), ten runs
+in two sessions, alternating (the second session's order: branch, base, branch with
+`JK_MEMORY_LEARN=0`, base, branch, branch off), load 4.5–18.1:
+
+| self-host | base (4 runs) | branch (4) | branch, learning off (2) |
+|---|---|---|---|
+| cold build | 35.7, 35.8, 46.6 (load 18.1), 38.2 s | 35.4, 34.7, 35.5, 36.9 s | 37.7, 36.2 s |
+| cold tree peak | 2,379, 2,339 MiB | 2,073, 2,297 MiB | — |
+| no-op | 0.33–0.35 s | 0.32–0.35 s | 0.32–0.34 s |
+| body edit | 0.40, 0.42, 0.47, 0.43 s | 0.54, 0.53, 0.39, 0.39 s | 0.43, 0.69 s |
+| ABI edit (42 compiles) | 10.1, 10.2, 11.0, 12.9 s | 11.0, 11.9, 12.1, 10.2 s | 10.8, 11.9 s |
+
+Against the last section's (cold 35.7–35.8 s, ABI edit 10.1–10.2 s): the cold build level, the
+body edit level over the four. **A possible loss**: the ABI edit's median is 11.5 s on the branch
+against 10.6 s on the base, the ranges overlapping (10.2–12.1 against 10.1–12.9) and the branch
+with learning off in between; not separated from the machine's load. A self-host build learns
+nothing before its edits (a fresh home: the javac worker's first lease is the declared one in both).
+
 The retry: `TestJavaCompileRunsAgainWithMoreHeap` (a processor that asks for an array larger than
 the heap): "worker java/javac ran out of memory at 4.9 GiB running app:java:compile; ran it again
 at 9.9 GiB (retry 1 of 3)", the compiler's heap 3,540 then 7,080 MiB, the build green, the next
