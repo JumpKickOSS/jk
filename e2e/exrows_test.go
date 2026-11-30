@@ -59,6 +59,41 @@ commons-lang3 = "3.21.0"
 	}
 }
 
+// TestJavaVariantsInWorkspace: a member's variant dependencies reach the members that depend on
+// it. lib's prod value brings commons-lang3, which its prod sources call; app depends on lib, so
+// app's run (and compile) under --variant prod has commons-lang3 on its classpath, and under demo
+// does not need it.
+func TestJavaVariantsInWorkspace(t *testing.T) {
+	e := javaEnv(t)
+	dir := t.TempDir()
+	writeAll(t, filepath.Join(dir, "jk.toml"), "name = \"duo\"\nversion = \"1.0.0\"\n\n[java]\ngroup = \"com.example\"\nversion = 25\n\n[workspace]\nmembers = [\"lib\", \"app\"]\n")
+	writeAll(t, filepath.Join(dir, "lib/jk.toml"), `name = "lib"
+
+[java.variants.flavor.demo]
+extra-src = ["src-demo"]
+
+[java.variants.flavor.prod]
+extra-src = ["src-prod"]
+
+[java.variants.flavor.prod.dependencies]
+commons-lang3 = "3.21.0"
+`)
+	writeAll(t, filepath.Join(dir, "lib/src/main/java/lib/Api.java"), "package lib;\n\npublic final class Api {\n    public static String name() {\n        return Backend.name();\n    }\n}\n")
+	writeAll(t, filepath.Join(dir, "lib/src-demo/lib/Backend.java"), "package lib;\n\nfinal class Backend {\n    static String name() {\n        return \"demo\";\n    }\n}\n")
+	writeAll(t, filepath.Join(dir, "lib/src-prod/lib/Backend.java"), "package lib;\n\nfinal class Backend {\n    static String name() {\n        return org.apache.commons.lang3.StringUtils.capitalize(\"prod\");\n    }\n}\n")
+	writeAll(t, filepath.Join(dir, "app/jk.toml"), "name = \"app\"\n\n[java.dependencies]\nlib.workspace = true\n\n[java.application]\nmain = \"app.Main\"\n")
+	writeAll(t, filepath.Join(dir, "app/src/main/java/app/Main.java"), "package app;\n\npublic final class Main {\n    public static void main(String[] args) {\n        System.out.println(\"flavor: \" + lib.Api.name());\n    }\n}\n")
+	if r := firstJavaBuild(t, e, dir, "build", "-S", "--variant", "flavor=prod"); r.code != 0 {
+		t.Fatalf("jk build --variant flavor=prod: %s", r)
+	}
+	for _, c := range []struct{ variant, says string }{{"flavor=prod", "flavor: Prod"}, {"demo", "flavor: demo"}} {
+		r := e.jk(dir, "run", "-m", "app", "--variant", c.variant)
+		if r.code != 0 || !strings.Contains(r.stdout, c.says) {
+			t.Errorf("jk run -m app --variant %s: want %q, got %s", c.variant, c.says, r)
+		}
+	}
+}
+
 // buildLogicFetched skips t when a build failed because a script's runtime (Groovy's jars, the
 // Kotlin scripting host) could not be fetched offline.
 func buildLogicFetched(t *testing.T, r result) {
