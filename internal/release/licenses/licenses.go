@@ -11,7 +11,7 @@ import (
 
 // Known are the SPDX identifiers a release may ship. Anything else needs the owner's decision.
 var Known = []string{"0BSD", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "EPL-1.0", "EPL-2.0",
-	"ISC", "MIT", "MPL-2.0", "OFL-1.1", "Unicode-3.0", "Unlicense", "Zlib"}
+	"ISC", "MIT", "MPL-2.0", "OFL-1.1", "PostgreSQL", "Unicode-3.0", "Unlicense", "Zlib"}
 
 // IsKnown reports whether id is one of Known, or a choice ("A OR B") or a sum ("A AND B") of them.
 func IsKnown(id string) bool {

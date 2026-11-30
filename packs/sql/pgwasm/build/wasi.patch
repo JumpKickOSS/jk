@@ -1,0 +1,71 @@
+diff -ru a/src/pg_query.c b/src/pg_query.c
+--- a/src/pg_query.c
++++ b/src/pg_query.c
+@@ -172,6 +172,13 @@
+ 
+ 		pthread_attr_destroy(&attr);
+ 	}
++#elif defined(__wasi__)
++	{
++		/* The linker's bound of the shadow stack, which grows down towards it. */
++		extern char __stack_low;
++
++		pg_query_lowest_stackaddr = &__stack_low;
++	}
+ #elif defined(HAVE_PTHREAD) && defined(__APPLE__)
+ 	{
+ 		char	   *stack_high = (char *) pthread_get_stackaddr_np(pthread_self());
+diff -ru a/src/postgres/include/c.h b/src/postgres/include/c.h
+--- a/src/postgres/include/c.h
++++ b/src/postgres/include/c.h
+@@ -1356,6 +1356,13 @@
+ #endif							/* __MINGW64__ */
+ #endif							/* WIN32 */
+ 
++/* WebAssembly (WASI): setjmp/longjmp through exception handling; no signal mask to keep. */
++#ifdef __wasi__
++#define sigjmp_buf jmp_buf
++#define sigsetjmp(x,y) setjmp(x)
++#define siglongjmp longjmp
++#endif
++
+ /* /port compatibility functions */
+ #include "port.h"
+ 
+diff -ru a/src/postgres/include/pg_config.h b/src/postgres/include/pg_config.h
+--- a/src/postgres/include/pg_config.h
++++ b/src/postgres/include/pg_config.h
+@@ -1003,3 +1003,8 @@
+ #undef restrict
+ #define __thread __declspec( thread )
+ #endif
++
++/* WebAssembly (WASI): no syslog. */
++#ifdef __wasi__
++#undef HAVE_SYSLOG
++#endif
+diff -ru a/src/postgres/include/port.h b/src/postgres/include/port.h
+--- a/src/postgres/include/port.h
++++ b/src/postgres/include/port.h
+@@ -124,7 +124,6 @@
+ 	EPIPE: \
+ 	case ECONNRESET: \
+ 	case ECONNABORTED: \
+-	case EHOSTDOWN: \
+ 	case EHOSTUNREACH: \
+ 	case ENETDOWN: \
+ 	case ENETRESET: \
+diff -ru a/src/postgres/src_port_strerror.c b/src/postgres/src_port_strerror.c
+--- a/src/postgres/src_port_strerror.c
++++ b/src/postgres/src_port_strerror.c
+@@ -160,8 +160,10 @@
+ 			return "EFAULT";
+ 		case EFBIG:
+ 			return "EFBIG";
++#ifdef EHOSTDOWN
+ 		case EHOSTDOWN:
+ 			return "EHOSTDOWN";
++#endif
+ 		case EHOSTUNREACH:
+ 			return "EHOSTUNREACH";
+ 		case EIDRM:
