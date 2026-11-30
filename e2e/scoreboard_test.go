@@ -393,8 +393,11 @@ func scoreJK(t *testing.T, src, logs string, p realProject, limit time.Duration,
 	// million cases held as text and maps took this test binary past 9 GiB.
 	events := filepath.Join(logs, "jk-test.events.jsonl")
 	e.stdoutTo = events
-	st, _ = step("test", testArgs...)
+	st, r = step("test", testArgs...)
 	st.Passed, st.Failed, st.Skipped, st.TestJDKs = jkCasesFile(events)
+	if !st.OK {
+		st.Error = firstErrorFile(events, r)
+	}
 	if st.OK && st.Passed+st.Failed+st.Skipped == 0 {
 		st.Note = joinNote(st.Note, "exit 0, no case ran")
 	}
@@ -402,8 +405,11 @@ func scoreJK(t *testing.T, src, logs string, p realProject, limit time.Duration,
 		// The same tests again on the same home: what a second run starts from (a remembered heap).
 		events = filepath.Join(logs, "jk-retest.events.jsonl")
 		e.stdoutTo = events
-		st, _ = step("retest", append(slices.Clone(testArgs), "--rerun")...)
+		st, r = step("retest", append(slices.Clone(testArgs), "--rerun")...)
 		st.Passed, st.Failed, st.Skipped, st.TestJDKs = jkCasesFile(events)
+		if !st.OK {
+			st.Error = firstErrorFile(events, r)
+		}
 	}
 	e.stdoutTo = ""
 	res.Graph = askUsages(e, dir, logs, p.usages)
@@ -616,6 +622,33 @@ func jkCasesFile(path string) (passed, failed, skipped int, jdks []string) {
 		}
 	}
 	return passed, failed, skipped, jdks
+}
+
+// firstErrorFile is firstError over a run whose events went to a file (the result keeps only their
+// last MiB, its first line cut): the file's first error diagnostic and first failed case, read line
+// by line, else the result's own.
+func firstErrorFile(path string, r result) string {
+	f, err := os.Open(path)
+	if err != nil {
+		return firstError(r)
+	}
+	defer f.Close()
+	var diag, failed string
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 1<<20), 64<<20)
+	for sc.Scan() && (diag == "" || failed == "") {
+		line := sc.Text()
+		switch {
+		case diag == "" && strings.Contains(line, `"type":"diagnostic"`) && strings.Contains(line, `"severity":"error"`):
+			diag = line
+		case failed == "" && strings.Contains(line, `"type":"test-case"`) && strings.Contains(line, `"outcome":"failed"`):
+			failed = line
+		}
+	}
+	if diag == "" && failed == "" {
+		return firstError(r)
+	}
+	return firstError(result{stdout: diag + "\n" + failed + "\n", stderr: r.stderr})
 }
 
 func jkCases(out string) (passed, failed, skipped int) {
@@ -1413,6 +1446,14 @@ func TestScoreboardParsers(t *testing.T) {
 	}
 	if n := setJavadocLenient(t, dir); n != 1 || read(t, filepath.Join(dir, "jk.toml")) != "name = \"a\"\njavadoc  = \"lenient\"\n[x]\njavadoc = \"strict-ish\"\n" {
 		t.Errorf("setJavadocLenient: %d manifests, left %q", n, read(t, filepath.Join(dir, "jk.toml")))
+	}
+	events := filepath.Join(dir, "events.jsonl")
+	if err := os.WriteFile(events, []byte(`{"type":"test-case","result":{"test":{"container":["a.B"],"case":"ok()"},"outcome":"passed"}}`+"\n"+
+		`{"type":"test-case","result":{"test":{"container":["a.B"],"case":"c()"},"outcome":"failed","message":"boom"}}`+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := firstErrorFile(events, result{stdout: `mber":"x"}`}); got != "test a.B c() failed: boom" {
+		t.Errorf("firstErrorFile: %q", got)
 	}
 	if got := sbShort("exited 70: \tat a.B(B.java:1) |\n\tat c"); got != "exited 70: at a.B(B.java:1) | at c" {
 		t.Errorf("sbShort: %q", got)
