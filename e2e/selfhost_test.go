@@ -51,7 +51,13 @@ func TestSelfHostJavaTree(t *testing.T) {
 		return s
 	})
 	// The host idles out after 15 s (not 10 minutes) so the no-op after an idle-out is measured.
-	e.vars = append(e.vars, "JK_PACK_HOST_IDLE_MS=15000")
+	// JK_E2E_SELFHOST_KEEP_HOST=1 keeps it (its 10 minutes) and leaves that step out: the edits
+	// then run on the warm host. Where the host also compiles (the Java pack's jk-java), the
+	// 15 s idle-out takes the compiler with it, and the edits after it start a fresh JVM.
+	keepHost := os.Getenv("JK_E2E_SELFHOST_KEEP_HOST") == "1"
+	if !keepHost {
+		e.vars = append(e.vars, "JK_PACK_HOST_IDLE_MS=15000")
+	}
 	if os.Getenv("JK_PLAN_CACHE") == "0" { // the same runs without the plan cache, to compare
 		e.vars = append(e.vars, "JK_PLAN_CACHE=0")
 	}
@@ -144,16 +150,8 @@ func TestSelfHostJavaTree(t *testing.T) {
 	rss.record(t, "selfhost.noop", r.wall)
 
 	// The no-op after the host idled out: planned from jkd's plan cache, no JVM started.
-	waitHostGone(t, e)
-	rss = sampleTree(e.home)
-	r = e.jk(tree, "-O", "jsonl", "build", "-S")
-	if r.code != 0 || outcomeOf(t, r.stdout)["noop"] == nil {
-		t.Fatalf("the no-op after the idle-out is not a no-op: %s", tail(r.stdout, 20))
-	}
-	afterBuild()
-	t.Logf("no-op after the host idled out: %v, plan %q, host running %v; %s", r.wall, planLabel(t, r.stdout), javaHost(e.daemonStatus()) != nil, rss.done())
-	if os.Getenv("JK_PLAN_CACHE") != "0" && (!strings.Contains(planLabel(t, r.stdout), "from the plan cache") || javaHost(e.daemonStatus()) != nil) {
-		t.Errorf("the no-op after the idle-out was not planned from the cache without the host")
+	if !keepHost {
+		selfHostNoopAfterIdle(t, e, tree, afterBuild)
 	}
 
 	hashing := filepath.Join(tree, "shared/host/src/main/java/cc/jumpkick/host/Hashing.java")
@@ -215,6 +213,23 @@ func TestSelfHostJavaTree(t *testing.T) {
 		if b, err := os.ReadFile(transport.Paths(e.home).Log); err == nil {
 			_ = os.WriteFile(keep, b, 0o644)
 		}
+	}
+}
+
+// selfHostNoopAfterIdle waits for the pack host to idle out, then builds again: a no-op planned
+// from jkd's plan cache with no JVM started.
+func selfHostNoopAfterIdle(t *testing.T, e *env, tree string, afterBuild func()) {
+	t.Helper()
+	waitHostGone(t, e)
+	rss := sampleTree(e.home)
+	r := e.jk(tree, "-O", "jsonl", "build", "-S")
+	if r.code != 0 || outcomeOf(t, r.stdout)["noop"] == nil {
+		t.Fatalf("the no-op after the idle-out is not a no-op: %s", tail(r.stdout, 20))
+	}
+	afterBuild()
+	t.Logf("no-op after the host idled out: %v, plan %q, host running %v; %s", r.wall, planLabel(t, r.stdout), javaHost(e.daemonStatus()) != nil, rss.done())
+	if os.Getenv("JK_PLAN_CACHE") != "0" && (!strings.Contains(planLabel(t, r.stdout), "from the plan cache") || javaHost(e.daemonStatus()) != nil) {
+		t.Errorf("the no-op after the idle-out was not planned from the cache without the host")
 	}
 }
 
