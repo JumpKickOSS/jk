@@ -459,7 +459,8 @@ class LintStepTest {
 
         FakeBuildIo eight = new FakeBuildIo(tmp, "lint")
                 .config(Map.of("checkstyle", "checkstyle.xml", "checkstyle-version", "8.45.1"));
-        assertThat(LintStep.arguments(LintTool.CHECKSTYLE, eight, List.of(main), report)).endsWith(java);
+        assertThat(LintStep.arguments(LintTool.CHECKSTYLE, eight, List.of(main), report))
+                .endsWith(java);
     }
 
     /** {@code exclude} globs reach Checkstyle as {@code -x} path patterns and detekt as {@code --excludes}. */

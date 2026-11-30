@@ -34,10 +34,15 @@ class TestJvmsTest {
         assertThat(TestJvms.share(24, 3)).isEqualTo(8);
         assertThat(TestJvms.share(24, 40)).isEqualTo(6);
         assertThat(TestJvms.share(4, 9)).isEqualTo(1);
-        assertThat(TestJvms.planSplit(List.of(), 0, 99, 7, 1, 2048 * MIB).jvms()).isEqualTo(2);
-        assertThat(TestJvms.planSplit(List.of(), 5, 0, 24, 40, 2048 * MIB).jvms()).isEqualTo(5);
-        assertThat(TestJvms.planSplit(List.of(), 9, 0, 24, 40, 2048 * MIB).jvms()).as("the plan's share caps a recorded split").isEqualTo(6);
-        assertThat(TestJvms.planSplit(List.of(), 9, 0, 24, 1, 2048 * MIB).jvms()).isEqualTo(9);
+        assertThat(TestJvms.planSplit(List.of(), 0, 99, 7, 1, 2048 * MIB).jvms())
+                .isEqualTo(2);
+        assertThat(TestJvms.planSplit(List.of(), 5, 0, 24, 40, 2048 * MIB).jvms())
+                .isEqualTo(5);
+        assertThat(TestJvms.planSplit(List.of(), 9, 0, 24, 40, 2048 * MIB).jvms())
+                .as("the plan's share caps a recorded split")
+                .isEqualTo(6);
+        assertThat(TestJvms.planSplit(List.of(), 9, 0, 24, 1, 2048 * MIB).jvms())
+                .isEqualTo(9);
     }
 
     @Test
@@ -151,7 +156,8 @@ class TestJvmsTest {
         assertThat(p.heapBytes()).isEqualTo(-1);
         assertThat(p.childBytes()).isEqualTo(3 * TestJvms.perJvm(25L << 20));
         assertThat(TestJvms.perClass(cold, List.of(), 2, 24, 2048 * MIB).jvms()).isEqualTo(2);
-        assertThat(TestJvms.perClass(TestJvms.planSplit(List.of(), 6, 0, 24, 1, 2048 * MIB), List.of(), 400, 8, 2048 * MIB)
+        assertThat(TestJvms.perClass(
+                                TestJvms.planSplit(List.of(), 6, 0, 24, 1, 2048 * MIB), List.of(), 400, 8, 2048 * MIB)
                         .jvms())
                 .isEqualTo(6);
     }

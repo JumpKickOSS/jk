@@ -20,6 +20,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Enumeration;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -69,7 +70,7 @@ final class LangCompilers {
     private static final Map<List<Path>, URLClassLoader> LOADERS = new LinkedHashMap<>(4, 0.75f, true);
 
     /** The compiles running on each loader of {@link #LOADERS}. */
-    private static final Map<URLClassLoader, Integer> IN_USE = new java.util.IdentityHashMap<>();
+    private static final Map<URLClassLoader, Integer> IN_USE = new IdentityHashMap<>();
 
     /**
      * Runs jk's compiler plugin {@code className} of {@code artifact} over {@code closure} on

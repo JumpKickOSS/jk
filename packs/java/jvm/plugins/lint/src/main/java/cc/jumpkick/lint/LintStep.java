@@ -370,7 +370,8 @@ final class LintStep {
             PathUtil.forEachRegularFile(root, (file, attrs) -> {
                 if (found[0]) return;
                 String path = file.toAbsolutePath().toString().replace('\\', '/');
-                if (isJava(file) && excludes.stream().noneMatch(p -> p.matcher(path).find())) found[0] = true;
+                if (isJava(file)
+                        && excludes.stream().noneMatch(p -> p.matcher(path).find())) found[0] = true;
             });
         }
         return found[0];
@@ -396,7 +397,9 @@ final class LintStep {
             if (majorOf(config.stringOpt("checkstyle-version").orElse("")) < 9) return files;
             StringBuilder lines = new StringBuilder();
             for (String f : files) {
-                lines.append('"').append(f.replace("\\", "\\\\").replace("\"", "\\\"")).append("\"\n");
+                lines.append('"')
+                        .append(f.replace("\\", "\\\\").replace("\"", "\\\""))
+                        .append("\"\n");
             }
             Path list = report.resolveSibling("checkstyle-files.txt");
             Files.writeString(list, lines, StandardCharsets.UTF_8);
