@@ -217,7 +217,12 @@ leaves the step green and the ceiling remembered as raised. A spent ladder fails
 "… ran out of memory at 1.2, 2.4 and 4.8 GiB; giving up (the most this machine's budget leases)".
 For child processes the pack keeps its own ladder (it alone knows which child died and why) and
 jkd remembers its outcome: the next execution is leased the raised figure and told so
-(`ExecuteParams.childBytes`), so it starts on the rung that worked.
+(`ExecuteParams.childBytes`), so it starts on the rung that worked. In the Java pack a suite with
+`[java.test] classes-per-jvm` climbs as a split suite does (only the classes whose JVMs marked
+their own exhaustion run again, one JVM each), a suite that sets its own `-Xmx` never climbs (every
+per-class JVM keeps it), and a test JVM the `[test] idle-timeout` watch killed is a hang, never a
+memory death: it is reported by name and not run again on more heap, even when it had also marked
+an exhaustion before it went silent.
 
 **What a pack supplies** (the hooks, nothing else):
 1. how a ceiling becomes flags: `${memoryBytes}`/`${memoryMiB}` in its argv or env (exists);
