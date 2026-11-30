@@ -3194,3 +3194,55 @@ Bench rows that should move when the orchestrator re-runs tier 1: **cl-impact-is
 **j1-edit-ask-containsonce** on the Go jk (the facts are now type-checked and the build and test
 run are green; the j1 task's check could become `jk test`); smoke-rename-field is on the smoke
 fixture, not commons-lang, and should not move.
+
+## Branch `sqlstatic`: the SQL harness's cost (2026-11-29, worker S4)
+
+Linux amd64, 24 cores, 30 GiB, other workers running beside this one (load average 9–17 throughout).
+"main" is 4fdd472.
+
+**jkd binary** (release flags: `CGO_ENABLED=0 -trimpath -ldflags "-s -w -buildid="`):
+
+| platform | main | sqlstatic | added |
+|---|---|---|---|
+| linux/amd64 | 52,867,196 | 55,722,108 | +2,854,912 (+5.4 %) |
+| darwin/arm64 | 51,038,146 | 53,823,874 | +2,785,728 |
+| windows/amd64 | 53,520,384 | 56,449,536 | +2,929,152 |
+
+The design estimated about +2.1 MB, so this is **0.75 MB worse than the estimate**. By symbols:
+wazero 1.11 MB, `packs/sql` 0.29 MB (the 159 KB xz module included), and the rest runtime tables.
+The module is 1,211,392 bytes (159 KB xz), down from the design's 2.7 MB because only the JSON
+parse and split are exported.
+
+**First parse in a fresh process** (`TestMeasureFirstParse` under `/usr/bin/time`, three rounds,
+load 11–15):
+
+| | wall | peak RSS |
+|---|---|---|
+| cold (compiling the module) | 0.26–0.33 s | 115 MB |
+| from wazero's cache (2.6 MB on disk) | 0.02–0.04 s | 27 MB |
+
+The design measured 0.78 s / 310 MB cold and 0.30 s / 36 MB cached with its larger module.
+
+**A large schema, statement by statement** (`TestCorpus`, GitLab's `db/structure.sql`, master on
+2026-11-29, 2.9 MB). All 15,603 statements parse, the splitter equals libpg_query's, and static
+mode builds 1,487 tables and 14,914 columns with nothing refused: 1.28 s parsing (82 µs a
+statement), 2.8 s with the catalog, **peak RSS 152 MB**. pagila: 388 statements and 79 tables, none
+refused. Smaq's corpus: 503 files and 1,066 statements, of which 1 is rejected (a syntax error);
+3 statements are not followed (a DO block, CREATE TYPE … AS RANGE, since fixed, and the syntax error).
+
+**jkd idle memory** (`jk code status --refresh` on a copy of the workspace, `/proc/<pid>/status`;
+three pairs on `e2e/testdata/tiny` and one pair on `e2e/testdata/sqlschema`):
+
+| workspace | when | main RssAnon / RssFile | sqlstatic RssAnon / RssFile |
+|---|---|---|---|
+| tiny (no SQL) | 10 s after the index | 122–124 MB / 24.0–24.2 MB | 122–124 MB / 25.7–25.9 MB |
+| sqlschema | 10 s after the index | 123 MB / 24.0 MB | 122 MB / 25.9 MB |
+| sqlschema | 135 s (the parser idled out) | 54.7 MB / 24.0 MB | 54.1 MB / 25.9 MB |
+
+With no SQL, the heap costs nothing. The cost is **+1.7–1.9 MB of file-backed pages** (the larger
+binary). Once the parser has idled out, a workspace with SQL holds no more than main does.
+
+**Memory incident.** At 20:06 this worker was killed at its 12 GiB cap. The cause was the opt-in
+corpus test, not the product: it converted the 2.9 MB file to a string once per statement and kept
+a substring of each copy, about 46 GB live. Fixed (the file is converted once); the GitLab run now
+peaks at 152 MB.
