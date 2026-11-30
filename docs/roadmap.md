@@ -248,7 +248,8 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   and the Java-only jk's 18 s); Go tests on caddy and helm at 1.6–2.4× `go test`'s wall and 1.7–1.9×
   its peak (5.0–6.9 GiB, down from 11–13 GiB with the slots fix); first graph answers syntactic on
   Go repositories (measured before branch `smallbugs` gave the first answer after `jk build` the
-  exact facts).
+  exact facts). The slots fix costs the self-host cold build on that 7-CPU box a median 4.3 s
+  (71.6 against 67.3 s, three runs each, wide spread) for a 25–40% lower peak (`e2e/BENCH.md`).
 - **Kotlin and Groovy exact facts: done.** References bind across Java, Kotlin and Groovy
   (`TestJavaGraphKotlinExact`, `TestJavaGraphGroovyExact`); an edited Kotlin file is compiled by
   the fresh-facts step (`TestJavaFreshFactsKotlin`). Not read: inline calls, operator conventions,
