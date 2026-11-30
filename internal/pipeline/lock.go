@@ -35,10 +35,18 @@ type lockState struct {
 	// replace is a job that asked for the lock itself (jk lock, jk update): it writes a new lock
 	// over a foreign one, as the foreign one's error tells the user to do.
 	replace bool
+	// packMembers is each pack's members in the workspace: a section a plan of only some of them
+	// answered is not recorded as produced from the inputs as they are (write).
+	packMembers map[string][]string
 }
 
 func readLockState(w *workspace.Workspace, freshen bool) (*lockState, map[string]json.RawMessage, map[string]string) {
-	ls := &lockState{file: filepath.Join(w.Root, workspace.LockName), inputs: w.LockInputs()}
+	ls := &lockState{file: filepath.Join(w.Root, workspace.LockName), inputs: w.LockInputs(), packMembers: map[string][]string{}}
+	for _, id := range w.IDs() {
+		for _, p := range w.Member(id).Packs {
+			ls.packMembers[p] = append(ls.packMembers[p], id)
+		}
+	}
 	if l, err := readLockCached(ls.file); err == nil {
 		ls.lock = l
 	} else {
@@ -89,9 +97,21 @@ func (ls *lockState) write(plan *pack.Plan) (bool, error) {
 		if l.Inputs == nil {
 			l.Inputs = map[string]string{}
 		}
-		if !sameJSON(l.Packs[pk], sec) || l.Inputs[pk] != ls.inputs[pk] {
+		in := ls.inputs[pk]
+		if !ls.covers(pk, plan) && l.Inputs[pk] != in {
+			// A plan of some of the pack's members (jk build -m) answered for those alone: the
+			// others are absent from the section, or as an older resolve left them. Recorded as
+			// fresh, the next build of the whole workspace would read it frozen and refuse every
+			// member it lacks; unrecorded, that build resolves in lock mode and records it whole.
+			in = ""
+		}
+		if !sameJSON(l.Packs[pk], sec) || l.Inputs[pk] != in {
 			l.Packs[pk] = sec
-			l.Inputs[pk] = ls.inputs[pk]
+			if in == "" {
+				delete(l.Inputs, pk)
+			} else {
+				l.Inputs[pk] = in
+			}
 			changed = true
 		}
 	}
@@ -99,6 +119,21 @@ func (ls *lockState) write(plan *pack.Plan) (bool, error) {
 		return false, nil
 	}
 	return true, workspace.WriteLock(ls.file, l)
+}
+
+// covers reports whether plan planned every member of pack pk the workspace has (true when the
+// workspace's members are not known, as in a test's lockState).
+func (ls *lockState) covers(pk string, plan *pack.Plan) bool {
+	ids, ok := ls.packMembers[pk]
+	if !ok {
+		return true
+	}
+	for _, id := range ids {
+		if _, ok := plan.Members[id]; !ok {
+			return false
+		}
+	}
+	return true
 }
 
 func sameJSON(a, b json.RawMessage) bool {

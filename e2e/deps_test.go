@@ -114,3 +114,22 @@ func TestJavaDepsFeatures(t *testing.T) {
 		t.Fatalf("jk tree -n -e lang: %s", r)
 	}
 }
+
+// TestJavaPartialBuildThenWhole: a first build of one member (-m) writes a lock that covers that
+// member's closure; the next build of the whole workspace resolves the rest rather than reading
+// that lock frozen and refusing them ("the lock does not cover app (frozen)", hoplite after `jk
+// build -m hoplite-aws-kotlin`).
+func TestJavaPartialBuildThenWhole(t *testing.T) {
+	e := javaEnv(t)
+	dir := fixture(t, "javatrio")
+	if r := firstJavaBuild(t, e, dir, "build", "-S", "-m", "lib"); r.code != 0 {
+		t.Fatalf("jk build -S -m lib: %s", r)
+	}
+	r := e.jk(dir, "build", "-S")
+	if r.code != 0 || strings.Contains(r.stdout+r.stderr, "does not cover") {
+		t.Fatalf("jk build -S after -m lib: %s", r)
+	}
+	if r := e.jk(dir, "-O", "jsonl", "build", "-S"); r.code != 0 {
+		t.Fatalf("a third build (frozen now): %s", r)
+	}
+}

@@ -300,7 +300,8 @@ func TestLockState(t *testing.T) {
 	if modes["go"] != protocol.ResolveLock || len(locks) != 0 {
 		t.Fatalf("no lock: modes %v locks %v", modes, locks)
 	}
-	plan := &pack.Plan{Locks: map[string]json.RawMessage{"go": json.RawMessage(`{"members":{".":"rows"}}`)}}
+	planned := map[string]pack.PlannedMember{".": {}}
+	plan := &pack.Plan{Locks: map[string]json.RawMessage{"go": json.RawMessage(`{"members":{".":"rows"}}`)}, Members: planned}
 	if wrote, err := ls.write(plan); err != nil || !wrote {
 		t.Fatalf("first write: %v %v", wrote, err)
 	}
@@ -308,7 +309,7 @@ func TestLockState(t *testing.T) {
 	if modes["go"] != protocol.ResolveFrozen || string(locks["go"]) == "" {
 		t.Fatalf("fresh lock: modes %v locks %s", modes, locks["go"])
 	}
-	same := &pack.Plan{Locks: map[string]json.RawMessage{"go": json.RawMessage(`{ "members" : { ".": "rows" } }`)}}
+	same := &pack.Plan{Locks: map[string]json.RawMessage{"go": json.RawMessage(`{ "members" : { ".": "rows" } }`)}, Members: planned}
 	if wrote, err := ls.write(same); err != nil || wrote {
 		t.Errorf("an unchanged section was rewritten: %v %v", wrote, err)
 	}

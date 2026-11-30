@@ -93,3 +93,56 @@ func TestReadLockCached(t *testing.T) {
 		t.Fatalf("a rewritten lock read as before: %v", c.Inputs)
 	}
 }
+
+// A section a plan of some of a pack's members answered (jk build -m) is written without the
+// inputs digest, so the next build of the whole workspace resolves in lock mode instead of reading
+// it frozen and refusing the members it lacks (hoplite after `jk build -m hoplite-aws-kotlin`).
+// A plan of every member records the digest; a fresh whole lock keeps it through a partial plan.
+func TestLockStatePartialPlanIsNotFrozen(t *testing.T) {
+	const digest = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	sec := json.RawMessage(`{"members":{"a":"x"}}`)
+	planOf := func(ids ...string) *pack.Plan {
+		p := &pack.Plan{Locks: map[string]json.RawMessage{"java": sec}, Members: map[string]pack.PlannedMember{}}
+		for _, id := range ids {
+			p.Members[id] = pack.PlannedMember{}
+		}
+		return p
+	}
+	cases := []struct {
+		name   string
+		stored string // the lock's recorded digest before the write ("" for no lock)
+		plan   *pack.Plan
+		want   string
+	}{
+		{"partial, no lock", "", planOf("a"), ""},
+		{"whole, no lock", "", planOf("a", "b"), digest},
+		{"partial over a fresh whole lock", digest, planOf("a"), digest},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			file := filepath.Join(t.TempDir(), workspace.LockName)
+			ls := &lockState{file: file, inputs: map[string]string{"java": digest},
+				packMembers: map[string][]string{"java": {"a", "b"}}}
+			if c.stored != "" {
+				ls.lock = &workspace.Lock{Packs: map[string]json.RawMessage{"java": sec}, Inputs: map[string]string{"java": c.stored}}
+			}
+			wrote, err := ls.write(c.plan)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if c.stored != "" {
+				if wrote {
+					t.Errorf("a partial plan over a fresh whole lock rewrote it")
+				}
+				return
+			}
+			l, err := workspace.ReadLock(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := l.Inputs["java"]; got != c.want {
+				t.Errorf("recorded inputs %q, want %q", got, c.want)
+			}
+		})
+	}
+}
