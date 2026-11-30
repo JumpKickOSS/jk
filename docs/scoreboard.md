@@ -67,11 +67,11 @@ Go jk cells: import, `build -S`, `test --continue` (passed/failed/skipped, then 
 | mockito | Gradle Kotlin DSL, multi-project (Java, Kotlin and Groovy tests) | pass (report: 53 items, 30 not mapped) | pass | **fails**: cannot find symbol 419/2038/66 (gradle pass 2415/0/97) | mixed: 1749 sites, 757 verified, **not complete** | pass (none declared) | 71.4 s† / 121.2 s / — (13 / 4 / —) | 2.4 GiB† / 6.6 GiB / — |
 | hoplite | Gradle Kotlin DSL, multi-project, Kotlin | pass (report: 7 items, 0 not mapped) | pass | **fails**: EnvPropertySourceTest: Unable to make field final java.util.Map java.util.Collections$UnmodifiableMap.m accessible 241/26/0 (gradle fails 263/4/0) | mixed: 21 sites, 21 verified, **not complete** | **fails**: the lock does not cover hoplite-arrow (frozen) | 28.7 s† / 35.8 s† / — (2 / 20 / —) | 2.6 GiB† / 3.2 GiB† / — |
 | spock-example | Gradle Groovy DSL, Groovy (Spock) | pass (report: 4 items, 3 not mapped) | pass | pass 40/0/0‡ (gradle pass 40/0/0); was 45 | mixed: 3 sites, 0 verified, **not complete** | pass (none declared) | 2.9 s / 10.9 s / 5.8 s (4 / 8 / 9) | 0.7 GiB / 1.0 GiB / 1.2 GiB |
-| cobra | Go, one module | — | pass | pass 402/0/0 (go pass 424/0/0) | exact: 14 sites, 14 verified, complete (first ask after `jk test` mixed; 2 asks, 5 s) | pass (none declared) | 1.7 s / 1.5 s / — (9 / 10 / —) | 0.4 GiB / 0.4 GiB / — |
-| go-sqlite3 | Go, cgo | — | pass | pass 78/0/0 (go pass 81/0/0) | exact: 24 sites, 4 verified, complete (the other 20 under `_example/`, which no build compiles; first ask after `jk test` mixed; 2 asks, 5 s) | pass (none declared) | 34.4 s / 42.1 s / — (7 / 7 / —) | 0.5 GiB / 0.4 GiB / — |
-| sentry-go | Go, go.work of 18 modules | — | pass | **fails**: test TestKeepAlive AsyncTransport failed: unexpected TCP connection reuse 561/2/1 (go fails 618/3/1) | exact: 11 sites, 5 verified, complete (the other 6 under `_examples/`; first ask after `jk test` syntactic; 3 asks, 10 s) | pass (none declared) | 2.8 s† / 2.7 s† / — (4 / 11 / —) | 0.5 GiB† / 0.6 GiB† / — |
-| caddy | Go, one large module | — | pass | **fails**: test TestManageIdentity default_issuer_when_none_specified failed 605/59/0 (go fails 642/60/0) | exact: 59 sites, 59 verified, complete (first ask after `jk test` syntactic; 2 asks, 5 s) | pass (none declared) | 10.6 s† / 10.1 s† / — (5 / 13 / —) | 8.9 GiB† / 7.6 GiB† / — |
-| helm | Go, Kubernetes client CLI | — | pass | pass 1364/0/13 (go pass 1508/0/13) | exact: 3 sites, 3 verified, complete (first ask after `jk test` syntactic; 2 asks, 5 s) | pass (none declared) | 32.3 s / 28.6 s / — (10 / 17 / —) | 9.7 GiB / 8.5 GiB / — |
+| cobra | Go, one module | — | pass | pass 402/0/0 (go pass 424/0/0) | exact: 14 sites, 14 verified, complete (first ask after `jk test`, which waited 0.5 s for the pass; branch `gofirst`) | pass (the project declares no guards) | 1.9 s / 1.5 s / — (11 / 11 / —) | 0.3 GiB / 0.4 GiB / — |
+| go-sqlite3 | Go, cgo | — | pass | pass 78/0/0 (go pass 81/0/0) | exact: 24 sites, 4 verified, complete (first ask after `jk test`, which waited 0.8 s for the pass; branch `gofirst`) | pass (the project declares no guards) | 36.0 s / 34.1 s / — (7 / 4 / —) | 0.5 GiB / 0.4 GiB / — |
+| sentry-go | Go, go.work of 18 modules | — | pass | **fails**: test TestKeepAlive AsyncTransport failed: unexpected TCP connection reuse 561/2/1 (go fails 618/3/1) | exact: 11 sites, 5 verified, complete (first ask after `jk test`, which waited 7.1 s for the pass; branch `gofirst`) | pass (the project declares no guards) | 3.4 s† / 2.7 s† / — (3 / 4 / —) | 0.4 GiB† / 0.7 GiB† / — |
+| caddy | Go, one large module | — | pass | **fails**: test TestManageIdentity default_issuer_when_none_specified failed: 605/59/0 (go fails 642/60/0) | exact: 59 sites, 59 verified, complete (first ask after `jk test`, which waited 2.4 s for the pass; branch `gofirst`) | pass (the project declares no guards) | 10.9 s† / 10.1 s† / — (6 / 7 / —) | 8.2 GiB† / 8.0 GiB† / — |
+| helm | Go, Kubernetes client CLI | — | pass | pass 1364/0/13 (go pass 1508/0/13) | exact: 3 sites, 3 verified, complete (first ask after `jk test`, which waited 1.9 s for the pass; branch `gofirst`) | pass (the project declares no guards) | 30.9 s / 29.0 s / — (13 / 16 / —) | 7.7 GiB / 9.7 GiB / — |
 
 Each row's cause, in one line (the numbers are the tickets below; "fix n" the fixes):
 
@@ -112,9 +112,10 @@ Each row's cause, in one line (the numbers are the tickets below; "fix n" the fi
   263/4/0: 22 cases need `--add-opens java.base/java.util` (Gradle runs them on its
   `jvmToolchain(11)`, jk on 17 or later; the import says so), 4 more as Gradle's own (20).
 - **spock-example**: green, Gradle's 40 cases since fix 17; the graph's Groovy answer inferred only (14).
-- **cobra**, **go-sqlite3**, **helm**: green, the graph answer exact and complete; test walls and
-  peaks within noise of `go test`'s but helm's (+3–4 s, +1.2 GiB in two runs: ticket 12). The Go
-  rows were measured again on BocaBox (24 CPUs, branch `gowall`, below), not `bocaminipc-1`.
+- **cobra**, **go-sqlite3**, **helm**: green, the graph answer exact and complete on the first ask
+  after `jk test` (branch `gofirst`); test walls 1.05–1.27× `go test`'s (cobra's 0.4 s on 1.5 s),
+  helm's peak below `go test`'s. The Go rows were measured again on BocaBox (24 CPUs, branches
+  `gowall` and `gofirst`, below), not `bocaminipc-1`; one run each.
 - **sentry-go**: fails what `go test` fails here (`TestKeepAlive`, a connection-reuse check) after
   fix 4; the graph answer exact and complete since branch `gowall`.
 - **caddy**: fails what `go test` fails here (59 against 60, the integration tests that need fixed
@@ -264,6 +265,14 @@ then every 0.5 s): after `jk test`, main syntactic, syntactic, mixed, exact on t
 s); the branch exact on the first, which waited 1.9 s. After `jk build -S` alone, main syntactic
 on 9 asks, exact at 7.3 s; the branch exact on the first, which waited 5.0 s (the pass compiles the
 test variants for their export data: 4.3 s).
+
+**The five Go rows through `TestRealProjects`** (the table above; one run each, a fresh module
+cache through the proxy, load 3–16), jk against the go command: `jk build -S` cobra 3.0 / 2.5 s,
+go-sqlite3 22.7 / 22.0 s, sentry-go 5.0 / 4.5 s, caddy 17.5 / 15.8 s, helm 22.0 / 19.9 s (`gowall`:
+2.9–3.2, 22.3–22.6, 5.0–5.2, 17.1–17.4, 20.4–20.8 s; the build now compiles what `-o <dir>/`
+skipped); `jk test` 1.9 / 1.5 s, 36.0 / 34.1 s, 3.4 / 2.7 s, 10.9 / 10.1 s, 30.9 / 29.0 s (helm's
+peak 7.7 against 9.7 GiB); every first answer after `jk test` exact and complete, after a wait of
+0.5–7.1 s (sentry-go's 18 modules the longest), where `gowall` needed 2–3 asks (5–10 s).
 
 **Flakes.** `internal/proc` `TestNextDaemonReapsADeadDaemonsGroups` did not fail here in 115 runs
 under a CPU burner (load 15–24); read: the dead daemon's child lingers as a zombie under load until
