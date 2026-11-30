@@ -4255,3 +4255,20 @@ stream; the Go jk only, load 2.2 at the start, the other worker's runs beside it
 GiB and was killed. The test step is **35 s slower than the first run's 850.9 s**: one run each,
 on a shared box; the client-paced stream of the containers (now waited for, not buffered) may
 account for part of it, not measured apart.
+
+## Branch `testjar`: test modules, nested classes, declared engines (2026-11-30, worker S26)
+
+Tickets JK-7AMX9, JK-JEMQR, JK-QY4HQ, JK-QS0B3; `docs/scoreboard.md` fixes 36–38, tickets 43–49. BocaBox.
+
+**assertj's test step, A/B** (fresh `JK_HOME` and project copy per round, the store kept; the
+pre-`runnerview` pack against main's, same jk and jkd): peak 2.82, 3.23, 2.86 GiB before against
+3.09, 2.82, 2.95 after (loads 3–7); no loss to find here. Both peaks are the pack host plus
+assertj-core-tests' busiest JVM, which returns the 1 GiB arrays within 0.5 s on both packs
+(scoreboard ticket 43). Through the harness on this branch: 45.8 s, 3.0 GiB (load 4.9), 20511/0/36.
+
+**gson** 19.0 s, 1.3 GiB (load 6.9), 4631/2/489; **mockito-core** 33.2 s, 1.9 GiB (load 4.5),
+2213/1/74, one run each through `TestRealProjects`.
+
+**Edit-test loop**: a member whose tests declare no module plans exactly the inputs it planned
+before (siblings' classes trees), so jk's own tree (no test module) is unchanged by construction;
+not measured as a body-edit-then-test wall. The self-host run below is the build's.

@@ -321,7 +321,8 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   spock-example and the five Go modules (commons-lang, sentry-go and caddy fail the same tests
   their own tool fails on this machine). **Build as imported, tests short:** gson (branch
   `resolvefix`: 7 failures left, Maven's counts member by member otherwise: 6 JPMS cases that need
-  the module path, which Maven's `mvn test` cannot run either, and a test class ProGuard rewrites
+  the module path, which Maven's `mvn test` cannot run either (branch `testjar`: on the module path over
+  gson's jar, 1 left asserting Maven's jar path and a module version), and a test class ProGuard rewrites
   under Maven; guard and graph answer clean), hoplite (241/26 against Gradle's 263/4: tests Gradle runs on its JDK 11 toolchain need
   `--add-opens` on 17+; **263/4 as Gradle's on branch `testjdk`**: a level of 8 to 15 runs its
   tests with `java.base` opened, as that level's JDKs allowed, and jk's recorded environment view
@@ -334,7 +335,8 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   since branch `runnerview`:** assertj (20511/0/95 against Maven's 20479/0/44: the Vintage
   engine's tests one class at a time, the tests on a thread with no runner frame below them, a
   class path of what the build declared; loss: the sampled peak 2.9–3.0 GiB against 2.1–2.5,
-  still below Maven's 3.6). **Blocked:** Quarkus, mockito (resources
+  still below Maven's 3.6; not reproduced on BocaBox, branch `testjar`: the pre-`runnerview` pack 2.8–3.2 GiB
+  against main's 2.8–3.1, scoreboard ticket 43; skips 36 against Maven's 44 since nested classes are left out). **Blocked:** Quarkus, mockito (resources
   Gradle tasks generate, a member's test classes; branch `testjdk`: a Gradle `Copy` of a compiled
   class into a source set's output dir imports as `[java.resources] from-classes`, which the compile
   lays down, so mockito-core's inline mock maker loads; the other modules read mockito-core's test

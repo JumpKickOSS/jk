@@ -60,10 +60,13 @@ Java-only jk finds them in `~/.jdks` whatever `HOME` says, so neither downloads 
 does not), and a Go jk build that fails in a `[java.lint]` step is recorded **as imported** and
 built without the table, as the Java-only jk's row already was. Other workers' runs shared the
 box (pack tests early, another scoreboard's guava from about 19:00): loads 1–9, in brackets.
-**Every cell is one run.** The assertj and guava rows are branch `runnerview`'s instead (worker
+**Every cell is one run.** The guava row and assertj's reference cells are branch `runnerview`'s instead (worker
 S20, `bocaminipc-1`, 2026-11-30, the test runner merged since; assertj's Maven cells re-run there
 with Maven 3.9.11, guava's are S9's); the run above had them red on `c7ae8ff` (assertj
 20460/51/95, guava's test JVM exiting 70 after 227,767 cases), as the judgment below says.
+The gson, assertj and mockito rows' Go jk cells are branch `testjar`'s (worker S26, BocaBox,
+2026-11-30, `TestRealProjects/(gson|mockito|assertj)$`, the reference cells the earlier runs'), so
+the judgment's counts for those three are the run above's (gson 7 failed there, 2 here).
 
 Go jk cells: import, `build -S`, `test --continue` (passed/failed/skipped, then the reference's),
 the usages answer, `jk guard`. Walls and peaks are the test step's: Go jk / reference / Java-only
@@ -77,13 +80,13 @@ counts, first error).
 | commons-text | Maven, one module | pass (report: 28 items, 19 not mapped) | as imported **fails**: File length is 2,961 lines (max allowed is 2,000). [FileLength]; pass (after dropping [java.lint] from 1 manifests (failed as imported)) | pass 1832/0/6 on temurin-17.0.21 (maven pass 1833/0/5) | exact: 96 sites, 96 verified, complete | pass (the project declares no guards) | 22.5 s / 28.3 s / 17.7 s (2 / 2 / 3) | 2.5 GiB / 3.0 GiB / 2.7 GiB |
 | commons-io | Maven, one module | pass (report: 30 items, 22 not mapped) | as imported **fails**: This class has only private constructors and may be final [ClassWithOnlyPrivateConstructorsShouldBeFinal]; pass (after dropping [java.lint] from 1 manifests (failed as imported)) | pass 6274/0/26 on temurin-17.0.21 (maven pass 6274/0/26) | exact: 57 sites, 57 verified, complete | pass (the project declares no guards) | 171.5 s / 300.5 s / 3.1 s† (3 / 2 / 3) | 1.8 GiB / 0.6 GiB / 0.8 GiB† |
 | commons-collections | Maven, one module | pass (report: 28 items, 21 not mapped) | as imported **fails**: Line does not match expected header line of '/*'. [Header]; pass (after dropping [java.lint] from 1 manifests (failed as imported)) | pass 17949/0/82 on temurin-17.0.21 (maven pass 17949/0/75) | exact: 7 sites, 7 verified, complete | pass (the project declares no guards) | 90.2 s / 123.0 s / 62.5 s (2 / 2 / 1) | 1.7 GiB / 1.8 GiB / 2.2 GiB |
-| gson | Maven, multi-module (5) | pass (report: 22 items, 12 not mapped) | pass | **fails**: test com.google.gson.jpms_test.ModuleTest testOwnModule(com.google.gson.jpms_test.ModuleTest) failed: value of: getNa... 4626/7/19 on temurin-17.0.21 (maven fails 4621/0/19) | exact: 723 sites, 723 verified, complete | pass (the project declares no guards) | 15.3 s† / 9.1 s† / — (2 / 2 / —) | 1.0 GiB† / 0.5 GiB† / — |
+| gson | Maven, multi-module (5) | pass (report: 22 items, 12 not mapped) | pass | **fails**: test com.google.gson.jpms_test.ModuleTest testGsonModule(com.google.gson.jpms_test.ModuleTest) failed: value of : get... 4631/2/489 on temurin-17.0.21.1 (maven fails 4621/0/19) | exact: 723 sites, 723 verified, complete | pass (the project declares no guards) | 19.0 s† / 11.3 s† / — (7 / 5 / —) | 1.3 GiB† / 0.5 GiB† / — |
 | jackson-core | Maven, one module, Java 8 target | pass (report: 30 items, 15 not mapped) | pass | pass 1472/0/2 on temurin-17.0.21 (maven pass 1472/0/2) | exact: 1429 sites, 1429 verified, complete | pass (the project declares no guards) | 25.4 s / 29.7 s / — (2 / 2 / —) | 1.6 GiB / 2.2 GiB / — |
-| assertj | Maven, multi-module, large | pass (report: 28 items, 13 not mapped) | pass | pass 20511/0/95 on temurin-17.0.21.1, temurin-21.0.13.1, temurin-25.0.5 (maven pass 20479/0/44) | mixed: 7802 sites, 7802 verified, **not complete** | pass (the project declares no guards) | 44.0 s / 55.8 s / — (1 / 4 / —) | 2.9 GiB / 3.6 GiB / — |
+| assertj | Maven, multi-module, large | pass (report: 28 items, 13 not mapped) | pass | pass 20511/0/36 on temurin-17.0.21.1, temurin-21.0.13.1, temurin-25.0.4.1 (maven pass 20479/0/44) | mixed: 7802 sites, 7802 verified, **not complete** | pass (the project declares no guards) | 45.8 s / 55.8 s / — (5 / 4 / —) | 3.0 GiB / 3.6 GiB / — |
 | guava | Maven, multi-module, large (without guava-gwt) | pass (report: 27 items, 17 not mapped) | pass | **fails**: (no message) 859128/0/1 on temurin-25.0.5, then jkd was killed (guava-tests alone: 864696/8/519) (maven pass 1723780/0/519, S9's run) | **error**: jk: ! Usages > transport: hello: context deadline exceeded | **fails**: (no message) | 879.2 s† / 508.7 s (S9's) / — (2 / 4 / —) | 7.5 GiB† (jkd) / 4.5 GiB (S9's) / — |
 | spring-petclinic | Maven, Spring Boot application | pass (report: 13 items, 9 not mapped) | pass | pass 77/0/3 on temurin-17.0.21 (maven pass 77/0/0) | exact: 23 sites, 23 verified, complete | pass (the project declares no guards) | 15.3 s / 24.9 s / 18.6 s (3 / 4 / 5) | 0.9 GiB / 0.9 GiB / 1.8 GiB |
 | quarkus-getting-started | Maven, Quarkus application | pass (report: 5 items, 1 not mapped) | **fails**: not built: the [quarkus] battery (jk's quarkus plugin) is not supported by the Java pack yet | — (maven pass 2/0/0) | — | — | — / 9.7 s / 8.8 s (— / 6 / 7) | — / 0.6 GiB / 0.9 GiB |
-| mockito | Gradle Kotlin DSL, multi-project (Java, Kotlin and Groovy tests) | pass (report: 55 items, 30 not mapped) | pass | **fails**: test org.mockito.internal.creation.bytebuddy.InlineDelegateByteBuddyMockMakerTest testMockDispatcherIsRelocated(org.m... 2213/1/74 on temurin-17.0.21 (gradle pass 2199/0/75) | mixed: 2041 sites, 672 verified, **not complete** | pass (the project declares no guards) | 85.3 s† / 92.0 s / 4.6 s† (8 / 3 / 3) | 1.0 GiB† / 5.1 GiB / 0.9 GiB† |
+| mockito | Gradle Kotlin DSL, multi-project (Java, Kotlin and Groovy tests) | pass (report: 55 items, 30 not mapped) | pass | **fails**: test org.mockito.internal.creation.bytebuddy.InlineDelegateByteBuddyMockMakerTest testMockDispatcherIsRelocated(org.m... 2213/1/74 on temurin-17.0.21.1 (gradle pass 2199/0/75) | mixed: 2041 sites, 672 verified, **not complete** | pass (the project declares no guards) | 33.2 s† / 77.8 s / — (4 / 6 / —) | 1.9 GiB† / 4.6 GiB / — |
 | hoplite | Gradle Kotlin DSL, multi-project, Kotlin | pass (report: 7 items, 0 not mapped) | pass | **fails**: test com.sksamuel.hoplite.resolver.validator.HostnameValidatorTest SpecInstantiationException failed: 263/4/0 on temurin-17.0.21 (gradle fails 263/4/0) | mixed: 21 sites, 21 verified, **not complete** | pass (the project declares no guards) | 33.6 s† / 29.9 s† / — (3 / 7 / —) | 4.0 GiB† / 3.1 GiB† / — |
 | spock-example | Gradle Groovy DSL, Groovy (Spock) | pass (report: 5 items, 3 not mapped) | pass | pass 40/0/0 on temurin-17.0.21 (gradle pass 40/0/0) | exact: 3 sites, 0 verified, **not complete** | pass (the project declares no guards) | 4.2 s / 9.0 s / 5.8 s (6 / 6 / 5) | 0.5 GiB / 0.9 GiB / 1.2 GiB |
 | cobra | Go, one module | — | pass | pass 402/0/0 (go pass 424/0/0) | exact: 14 sites, 14 verified, complete | pass (the project declares no guards) | 4.0 s / 3.7 s / — (5 / 7 / —) | 0.4 GiB / 0.4 GiB / — |
@@ -167,7 +170,9 @@ Each row's cause as the earlier branches found it, in one line (the numbers are 
   20 and `proto` 21 (its test protos, fix 21) as Maven's; `gson` 4559 cases as Maven's, one failing
   (`EnumWithObfuscatedTest`, ProGuard over the test classes, ticket 29) and one more skipped;
   `test-jpms` 12 cases, 6 failing off the module path (tickets 28, 40: it needs gson's jar), where Maven's `mvn test` runs
-  none (its fork cannot find the gson module before `package`). The `*IT` classes no longer run in
+  none (its fork cannot find the gson module before `package`); since branch `testjar` (fix 38) on the
+  module path over gson's jar, 11/1/0, the one asserting Maven's jar path and a module version
+  (ticket 44); and gson's member reports 469 guava-testlib testers skipped (ticket 45, as on main). The `*IT` classes no longer run in
   the default suite (fix 20).
 - **jackson-core**: green (fix 7), the same 1472/0/2 as Maven, test wall 20.7 s against 29.6 s.
 - **assertj**: builds and tests as imported since the multi-release jars (fixes 13–15); since
@@ -182,7 +187,9 @@ Each row's cause as the earlier branches found it, in one line (the numbers are 
   17346/0/80 against Maven's 17314/0/29: the 51 skips more are the 25 static nested `@Disabled`
   example classes the JUnit Platform Test Kit runs (`*IntegrationTest$TestInstancePer*Example`),
   which jk's root scan runs as classes of their own and reports skipped (59 cases; Surefire's run
-  lists 8 of them); the 32 passed more are unread (ticket 32).
+  lists 8 of them); the 32 passed more are unread (ticket 32). Since branch `testjar` (fix 37) they
+  are left out as Surefire and Gradle leave them: 20511/0/36 against Maven's 20479/0/44; the peak
+  loss does not reproduce on BocaBox (ticket 43).
 - **guava** (without guava-gwt, which `mvn package` cannot build either): builds as imported,
   Error Prone in (fix 18, its processor path's own Guava) and compiled against the build JDK as
   Maven does (fix 19: `sun.misc.Unsafe`, the JDK 9 APIs, and guava-tests' `sun.security.jca`);
@@ -210,7 +217,9 @@ Each row's cause as the earlier branches found it, in one line (the numbers are 
   by hand from a seeded home on BocaBox: every module imports and its 22 members build (19.9 s);
   `jk test --continue` 2,422/20/96 in 41.4 s, 2.6 GiB peak (load 10.7): mockito-errorprone's 14
   need Gradle's `--add-exports jdk.compiler/…` test `jvmArgs` (not imported), 4 of
-  mockito-junit-jupiter's `StrictnessTest`, OsgiTest's initialization, and mockito-core's one.
+  mockito-junit-jupiter's `StrictnessTest`, OsgiTest's initialization, and mockito-core's one. Since
+  branch `testjar` (fixes 36, 37; 11 failures there on main's pack): mockito-junit-jupiter 42/0/5,
+  Gradle's 47 run with 5 skipped; mockito-core's one is ticket 48, OsgiTest ticket 49.
 - **hoplite**: builds as imported (fix 11: kotlinc's `-jvm-target 1.8`, the stdlib pins at 2.0.21
   with `-api-version 2.0`, the plugin's exception as a diagnostic); 241/26/0 against Gradle's
   263/4/0: 22 cases need `--add-opens java.base/java.util` (Gradle runs them on its
@@ -321,6 +330,15 @@ row's reference as the table says; `main@7acc78c1`'s pack as "before", A/B on th
 | 33 | The runner discovered a suite's whole test root in one request, and the Vintage engine builds every runner its discovery finds before a test runs (a JUnit 3 `suite()` builds every `TestCase` it holds): guava-testlib's plan held 1.1 million `VintageTestDescriptor`s, `Description`s and `TestIdentifier`s and 450 MB of their names (a class histogram at one minute), and the JVM ran out of its own `-Xmx1536M` after 96,393 cases (ticket 33). Surefire's JUnit 4 provider builds one class at a time. Now the Vintage engine's tests are discovered and run one top-level class (with its nested classes) at a time, its plan let go after it ran; the other engines' tests in one request as before, as Surefire's Platform provider sends them; a class is asked of Vintage only when it or a supertype says JUnit 3 or 4 in its bytes; the listing JVM lists the same way. The listener's start times are removed as each test ends (kept for the whole run before) | guava-testlib: out of heap after 96,393 → 859,128/0/1; guava-tests: out of heap after 99,012 → 864,696/8/519 (a test JVM peaks at 2.0 GB resident at the 1.5 GiB heap) | `test-runner` `ClassByClass`, `LauncherPath`, `TestClassShape.mayBeJUnit4` | `TestJavaVintageClassByClass` (eight JUnit 3 suites of 40 MiB each in a 96 MiB heap; fails on `main`), `ClassByClassTest`, `TestClassShapeTest` |
 | 34 | AssertJ's soft assertions append "at <first frame>" skipping the JDK's, `org.junit.`'s, Surefire's and IDE runners' frames; below JUnit's frames the first was `cc.jumpkick.testrunner.LauncherPath.runOneShot` (49 assertj-core cases, ticket 30). Every launcher execute now runs on one thread named `main` (as Surefire's) whose stack below the Platform is the JDK's alone: the call is a `LambdaMetafactory` class bound straight to `Launcher.execute`, a hidden class whose frame no stack trace shows. While a plan executes the thread's context loader is the application's (Spring Data proxies a non-public repository interface in it; the runner's loader failed two assertj-core-spring-boot cases on the way) | assertj-core: 49 failures → 0 | `test-runner` `TestThread` | `TestThreadTest`, `TestJavaRunnerOutOfTheTestsView` |
 | 35 | The test JVM's class path held jk's runner jar (the plugin SDK and host classes in it) and every launcher and engine row `jk lock` adds: assertj's TestNG suite asserting `org.opentest4j` is absent found the TestNG engine's (ticket 31). The tests' class path is now what the build declared plus one boot class (`TestBoot`, as Surefire's booter): it starts the runner in a loader below the tests', with jk's runner jar and the rows only the added launcher and engines reach (`ClasspathResolver.testRunnerOnlyRows`: never a row the module's own declarations or a sibling reach; the Jupiter jk adds to a module that declares no test dependency stays the tests') | assertj-core-testng-with-junit4: 1 failure → 0 | `ClasspathResolver`, `PH/Resolutions`, `PH/CaseLaunches`, `PH/CaseRun`, `PH/TestBootFiles`, `test-runner` `boot/TestBoot` | `TestRunnerOnlyRowsTest`, `TestJavaRunnerOutOfTheTestsView` |
+
+Fixes 36 to 38 (branch `testjar`, worker S26, 2026-11-30, the Go jk on BocaBox, loads 3–8; Gradle's
+own classpath and selection read from a copy of mockito with Develocity removed, `--no-scan`):
+
+| fix | what | rows it moved | where | test |
+|---|---|---|---|---|
+| 36 | `testRunnerOnlyRows` moved every root `jk lock` adds below the tests with the runner, also one the module declares itself: mockito-junit-jupiter declares `junit-jupiter-engine`, and its `StrictnessTest` starts a launcher of its own (`LauncherFactory.create()`), which found no engine. A launcher or engine the module declares stays the tests' | mockito-junit-jupiter: 7 of 11 failures | `ClasspathResolver.testRunnerOnlyRows` | `TestRunnerOnlyRowsTest` (two cases), `TestJavaDeclaredEngineIsTheTests` |
+| 37 | jk's root scan ran a static nested class an engine reports as a class of its own (only Vintage's were left out). Surefire's default `**/*$*` and Gradle's detection never do: Gradle ran `StrictnessTest` and the `@Nested` classes, never `StrictnessTest$StrictStubs` and the other examples its test launches and expects to fail. `MemberClasses` (was `VintageMemberClasses`) now leaves them out for every engine; `@Nested` classes sit under their outer class and run | mockito-junit-jupiter: 4 failures → 0, 42/0/5 as Gradle's 47 run, 5 skipped; assertj: 95 skips → 36 (Maven 44) | `test-runner` `MemberClasses` | `MemberClassesTest`, `TestJavaNestedClassesLeftOut` |
+| 38 | Tests with a `module-info.java` of their own ran on the class path against their siblings' classes trees, where gson's descriptor (fix 13: `META-INF/versions/9/`) makes no module. Such a member's test action now reads the siblings' jars (as Maven's verify and Gradle give tests jars; other members keep the classes trees, so their edit-test loop pays no jar), and the test JVM puts the test classes and the modules they require, transitively, on `--module-path` with `--add-modules <it>`, the rest on the class path, no `--add-opens` | gson test-jpms: 6 failures → 1 (11/1/0; ticket 44) | `PH/TestModules`, `PH/CaseLaunches`, `PH/SiblingGraph.siblings(…, packaged, …)`, `PH/CaseRun` | `TestModulesTest`, `TestJavaTestModuleOnItsSiblingsJars` |
 
 ## Branch `gowall` (2026-11-30): the Go rows against the go command
 
@@ -538,8 +556,8 @@ JK-PKE6F passed 3 times each beside a 24-thread burner (load 26) and beside a 4 
     but the run is 1.7 times Maven's (guava-tests alone 630 s). Unread: the runner's per-case
     work (events, the recording), the pack host's and jkd's handling of 1.7 million cases (37),
     or the class-by-class discovery (fix 33; one discovery per top-level class, as Surefire's).
-40. **gson's JPMS suite needs gson's jar, not its classes** (ticket 28, unfixed on branch
-    `runnerview`). A test module (`test-classes/module-info.class`, here
+40. **gson's JPMS suite needs gson's jar, not its classes** (ticket 28; **fixed on branch `testjar`**,
+    fix 38, but for ticket 44). A test module (`test-classes/module-info.class`, here
     `com.google.gson.jpms_test`) runs on the module path with `--add-modules <it>` and the
     modules it requires found among the tests' class path (`ModuleFinder` over it), the rest left
     on the class path, and without `--add-opens` (its `ReflectionInaccessibleTest` asserts
@@ -548,7 +566,7 @@ JK-PKE6F passed 3 times each beside a 24-thread burner (load 26) and beside a 4 
     in a jar: an exploded directory without a root descriptor is no module. So the test action of
     a member with a test descriptor must take its siblings' jars (`<prefix>java:jar` output `jar`)
     in place of their classes, the planner side of 41. `PH/CaseRun.argfile`, `PH/CaseLaunches`.
-41. **mockito-core tests its jar** (JK-JEMQR, unfixed on branch `runnerview`).
+41. **mockito-core tests its jar** (JK-JEMQR, unfixed; branch `testjar` read Gradle's classpath: ticket 48).
     `InlineDelegateByteBuddyMockMakerTest.testMockDispatcherIsRelocated` asserts
     `inject/MockMethodDispatcher.class` is absent, which is true of the jar only (`jar {
     exclude(...) }`; the class is copied as `inject-MockMethodDispatcher.raw` by
@@ -557,10 +575,46 @@ JK-PKE6F passed 3 times each beside a 24-thread burner (load 26) and beside a 4 
     unverified by a Gradle run here). The Gradle model query should report a test runtime
     classpath holding the project's own jar, the import write it (a `[java.test]` key), and the
     test action read the member's jar output in place of its classes.
-42. **assertj: the sampled test peak 2.9–3.0 GiB against 2.1–2.5 GiB on `main`** (branch
+42. **assertj: the sampled test peak 2.9–3.0 GiB against 2.1–2.5 GiB on `main`** (not reproduced on
+    BocaBox, ticket 43; branch
     `runnerview`, six runs on `bocaminipc-1`). All of it is `assertj-core-tests`' test JVM, which
     after `StandardRepresentation_array_format_Test`'s two 1 GiB arrays stays at 2.1 GiB resident
     until it ends where on `main` it gave the memory back within a second; the allocation (JFR,
     3.36 GB on both) and the isolated high-water (+5–10 %) are the same. Unread: what keeps G1 from
     uncommitting there (the tests now run on a thread of their own; the plan's context loader;
     the runner's classes in a loader of their own). Measure with `-Xlog:gc*` on both packs.
+43. **assertj's sampled peak (JK-QY4HQ) does not reproduce on BocaBox.** Fresh homes, alternating
+    the pre-`runnerview` pack and main's (three rounds each, loads 3–7): 2.82, 3.23, 2.86 GiB
+    before against 3.09, 2.82, 2.95 after; both peaks are the pack host (1.1–1.7 GB) plus
+    assertj-core-tests' busiest JVM (1.25–1.45 GB), and that JVM gives the 1 GiB arrays back within
+    half a second on both (1,413 → 405 MB). The launch line's heap flags are the same on both packs
+    (`-Xms`, `-Xmx2048m`, `-XX:SoftMaxHeapSize`). Unread: bocaminipc-1's 7-CPU cgroup (G1's
+    threads and region sizing), where S20 saw the JVM keep 2.1 GiB to its end; measure there with
+    `-Xlog:gc*` on both packs before changing a flag.
+44. **gson's `testGsonModule` asserts Maven's layout and the module version.** It wants gson's jar
+    at `gson/target/gson-*.jar` (jkd keeps it at `target/gson/gson-2.13.2.jar`), then a descriptor
+    version: jk's module compile passes no `--module-version` (Maven's compiler plugin and Gradle
+    pass the project's version); the jar's `module-info.class` has none. The version is a Java
+    pack change (the compile's key); the path is jkd's output layout.
+45. **gson's 469 skipped guava-testlib testers.** `CollectionAddAllTester` and its kind run as
+    classes of their own and report "test runners must not instantiate and run this directly"
+    (`@Ignore`): 489 skipped against Maven's 19, the same on main's pack (since `runnerview`'s
+    class-by-class Vintage discovery, unverified: S17's row had 20). A suite's members found by
+    the per-class discovery should not run outside their suite.
+46. **A rerun splits a suite over JVMs that share the working directory** (assertj-core, warm
+    home): the walls remembered split assertj-core over 6 JVMs and its two converter test classes
+    raced on one temp file in `target/` (65 failures; Maven's one fork never splits). Honour the
+    project's fork count (Surefire `forkCount`, Gradle `maxParallelForks`) or keep a split from
+    classes that write the same file.
+47. **A rerun on a warm home waits 600 s for a 7.1 GiB lease and fails** (assertj-core-tests:
+    "needs 7.1 GiB (6.7 GiB free of the 8.0 GiB worker budget)") where the first run's JVMs peaked
+    at 1.4 GB: the remembered need is out of proportion (leases, S24/S25).
+48. **mockito-core tests its jar (JK-JEMQR, open).** Gradle's own test classpath for mockito-core
+    (printed by an init script) holds `build/libs/mockito-core-*.jar` and the test-fixtures jar,
+    and no `build/classes/java/main`; mockito-junit-jupiter's holds mockito-core's jar. Needed:
+    the Gradle import reading that classpath into a `[java.test]` key (the member's tests read its
+    jar), Gradle's `jar { exclude(...) }` imported as jar excludes the jar action honours, and the
+    test action reading the member's own jar.
+49. **mockito's `OsgiTest`** needs bnd-built OSGi bundles (mockito-core's `bundle {}` manifest,
+    two extra source sets packaged as bundles) and `-DtestRuntimeBundles` from a Gradle
+    `CommandLineArgumentProvider`: no OSGi support in the pack (a battery to file).

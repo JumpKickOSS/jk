@@ -893,8 +893,11 @@ complete at their own `-Xmx1536M`, where the whole root's plan ran out of it aft
 99,012. assertj is green (20511/0/95 against Maven's 20479/0/44); guava's row now fails in jkd,
 which holds all 1.7 million cases and is killed at 7.5–10 GiB (`docs/scoreboard.md` ticket 37).
 Losses: assertj's sampled test peak 2.9–3.0 GiB against 2.1–2.5 (ticket 42); guava's test wall 879
-s against Maven's 509 s (39). Not done: a test module on the module path (40), a member tested on
-its jar (41). Tests: `TestJavaRunnerOutOfTheTestsView`, `TestJavaVintageClassByClass`,
+s against Maven's 509 s (39). Since branch `testjar` (worker S26): a test module runs on the module
+path over its siblings' jars (`TestModules`; gson's test-jpms 11/1/0), a nested class an engine
+reports alone is left out for every engine as Surefire and Gradle (`MemberClasses`), and a launcher
+or engine the module declares stays the tests' (mockito-junit-jupiter 42/0/5 as Gradle's). Not
+done: a member tested on its own jar with jar excludes (41, 48). Tests: `TestJavaRunnerOutOfTheTestsView`, `TestJavaVintageClassByClass`,
 `TestThreadTest`, `ClassByClassTest`, `TestRunnerOnlyRowsTest`.
 
 **Blocked rows (branch `blockedrows`, 2026-11-29).** `jk test -g` sends `tests.guard` (the
