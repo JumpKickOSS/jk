@@ -1464,6 +1464,20 @@ settled journal recorder now lets its cases go and settled jobs are forgotten pa
 (`daemon.Config.RetainBytes`), so the live heap goes 55 → 78 → 81 MB; resident size still rises
 156 → 205 → 247 MiB (not returned after each run's own peak; not measured further).
 
+**A run's test cases** (branch `casemem`, worker S25, 2026-11-30; JK-DJ9N1, `e2e/BENCH.md`
+"Branch `casemem`"). Done: jkd held every case of a run three times (the job's replay log, the
+journal's accumulator, the test ledger's watch), about 1 KB live and 2.6 KB resident a case, and
+guava's 1.7 million took it to 10 GiB. Now a passed or skipped case is a 16-byte entry and a line in
+the run's spill (`internal/journal/spill.go`); failed and aborted cases stay whole; tests.jsonl,
+the counts and the test history settle from the spill line by line, and every reader of tests.jsonl
+and of the history streams; the details transcript holds no passed case; the ledger spills to a
+file of its own; the job lets a passed case go once sent and keeps no slot for it; a stream writes
+in batches and wakes only when waited for; `failedCasesOnly` (job/submit, job/attach) sends a client
+no frame for a passing case, and jk's renderers ask for it (`-O jsonl` does not). Measured:
+300,000 cases 784 → 76 MiB, a million 89 MiB, 300,000 JUnit cases through the Java pack 718–741 →
+53–54 MiB, the walls level or under main's. Not done: a report read after the run is still decoded
+once and encoded three times per case on one goroutine (about 11 µs a case of jkd's CPU).
+
 **Leases that learn** (branch `leaseslearn`, worker S10, 2026-11-30; `docs/design/leases.md`,
 `e2e/BENCH.md` "Branch `leaseslearn`"). Done: a lease's ceiling (`${memoryBytes}`, the cgroup cap,
 `Demand.Ceiling`) apart from its reservation (`Demand.Bytes`): a worker reserves the largest of

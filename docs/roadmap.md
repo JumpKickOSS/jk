@@ -242,6 +242,13 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   (compiling, driving tests, both), so `jk-java` no longer holds its compile peak through the
   tests: jk's taught suite reserves 6.9 GiB at most where main reserved 9.3 (1.57 times the
   resident peak, 1.98 on main; the ticket's 1.3 not reached).
+- **jkd's memory per test case: done** (branch `casemem`, JK-DJ9N1, `e2e/BENCH.md` "Branch
+  `casemem`"). jkd held each case of a run three times (about 2.6 KB resident a case; guava's 1.7
+  million took it to 10 GiB). A passed case is now a 16-byte entry and a spilled line; the job lets
+  it go once sent; a client slower than the run slows it rather than jkd holding what it has not
+  sent; jk's renderers get no frame for a passing case. 300,000 cases: 784 → 76 MiB; a million:
+  89 MiB; 300,000 JUnit cases through the Java pack: 718–741 → 53–54 MiB; the walls level or
+  under main's (bocaminipc-1, alternating, three rounds).
 - **Parity: partly.** 30 absent and 151 partial of 279 rows, now checked against what a Java user
   meets (`docs/parity-audit.md`, branch `audit`): all 13 templates pass new, test, build and run
   offline and from empty stores; of the 49 jk-examples scenarios, rewritten by the pack's manifest

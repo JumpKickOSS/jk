@@ -4138,3 +4138,112 @@ cores over the plan's suites, never below a quarter; before, the quarter: one JV
 their peaks rise with the second JVM (**+20 to +260 MiB**), under the Java-only jk's on
 `bocaminipc-2` (commons-text 17.7 s, 2,782 MiB; commons-collections 62.5 s, 2,275 MiB, main's
 scoreboard run).
+
+## Branch `casemem`: jkd's memory and time per test case (2026-11-30, worker S25)
+
+JK-DJ9N1, JK-ABQ0W. guava's tests are 1.7 million cases; with its test JVMs at their own heap
+(branch `runnerview`) jkd itself grew to 7.5–10 GiB and was killed. Reproduced without guava:
+
+- `TestManyTestCases`: a toy pack (`e2e/casepack`) whose workers report a generated suite as fast
+  as they can, half as worker events, half in a `jk:jsonl` report jkd reads when the run ends (the
+  Java pack's test driver reports so), through the real `jk` and `jkd`; jkd's resident growth and
+  CPU, the client's CPU and the wall per case. 1,000,000 cases by default (50,000 under `-short`).
+- `TestJavaManyCasesCostJkdLittle`: a generated JUnit suite of 300,000 parameterized cases in three
+  classes, one failing, through the Java pack (its size from a test resource, so a warm-up run of
+  three cases a class has indexed the sources first: the graph's parse is not counted).
+
+Both assert jkd's growth at most 16 MiB plus 48 bytes a case; both fail on main.
+
+**What held the bytes on main** (heap profiles at the peak, `JKD_HEAP_PEAKS`, 300,000 cases, live
+heap 307 MB at the last collection, resident 785 MiB): the job's replay log, every event as
+encoded, 112 MB (373 bytes a case); the journal's accumulator, every case whole and a key string
+each, 112 MB; the test ledger's watch, every case of every container kept in case the run went red,
+54 MB (180 bytes); jkd's own 29 MB. At settle tests.jsonl, the rewritten test history and the
+ledger were each built whole in memory on top (not profiled: the last profile is the 684 MiB one),
+and the collector doubled the rest. The client stream's buffer (one message), the results file's
+renderers (bounded) and the SSE ring (bounded) held nothing per case; the graph is the Java test's
+first phase, not the cases'.
+
+**What holds them now**: a passed or skipped case is a 16-byte entry in the journal (its key's
+hash, its duration, its container, its outcome) and a line in a spill file in the run directory
+(`internal/journal/spill.go`); failed and aborted cases stay whole. When the run settles the spill
+becomes tests.jsonl (a case reported twice keeps its last report, as before), the counts come from
+the entries, the history is rewritten line by line (an existing line takes the run's mark by key
+or hash; a new one is sliced from the spill's bytes), and the readers of tests.jsonl (MCP's verdict
+and problems) and of the history (flaky, slowest, quarantine) stream. The details transcript no
+longer holds passed and skipped cases (tests.jsonl does). The test ledger spills to a file of its
+own, its lines kept by container without decoding. The job lets a passed case, and a nested
+container that failed nothing, go once every attached stream has sent it and keeps no slot for it
+(the log is compacted into a new array); an emitter waits while an attached stream lags more than
+8 MiB behind (a client slower than the run slows it, as a pipe would; one that sends nothing for
+10 s is no longer waited for); a stream writes in batches of up to 512 events in one write and is
+woken only when it waits; and a client may ask for failed cases only (`failedCasesOnly` on
+job/submit and job/attach; jk's renderers do, `-O jsonl` does not). At the peak of a million cases jkd's live heap is 19 MB, 14 of
+them the entries.
+
+**Measured on `bocaminipc-1`** (7 CPUs, 20 GiB; another worker's Java e2e shared it, so the load
+is beside each figure). `TestManyTestCases` at 300,000 cases, one member (the first version of the
+test), main and the branch alternating, three rounds each:
+
+| | main | branch |
+|---|---|---|
+| jkd peak (from 35 MiB) | 783.0, 784.2, 783.7 MiB | 75.6, 75.6, 76.0 MiB |
+| wall, µs a case | 33.5, 33.4, 34.6 | 31.4, 32.4, 32.3 |
+| jkd CPU | 18.2, 18.6, 18.7 s | 14.0, 14.6, 14.3 s |
+| client CPU | 6.8, 6.9, 7.0 s | 0.13, 0.13, 0.13 s |
+| load | 7.8–8.4, 6.4 | 7.1–8.4, 6.9 |
+
+(An earlier three rounds at load 1.0–2.1, before the client's opt-out and the batched stream:
+main 18.6–20.1 µs a case, the spill alone 19.5–20.5, **3% slower**; the batching and the opt-out
+took it under main.) At a million cases, both members (half reported in a file): jkd 35.0 →
+88.5 MiB (56 bytes a case), 18.4 µs a case, jkd CPU 30.7 s, the client's 0.43 s, load 8.3; main
+would hold about 2.6 GB (not run: it shares the box).
+
+`TestJavaManyCasesCostJkdLittle`, 300,000 JUnit cases, alternating, three rounds each:
+
+| | main | branch |
+|---|---|---|
+| jkd peak (from 31–32 MiB) | 741.3, 717.7, 722.5 MiB | 53.7, 54.2, 52.8 MiB |
+| `jk test` | 31.4, 36.9, 36.9 s | 32.2, 38.0, 36.2 s |
+| jkd CPU | 5.2, 7.3, 6.4 s | 3.0, 3.8, 3.2 s |
+| load | 2.6, 2.6, 5.8 | 2.3, 3.7, 4.9 |
+
+The wall is the test JVM's (jkd's CPU is a tenth of it): level within the load's noise.
+
+**Where jkd's time per case goes** (CPU profiles, `JKD_CPU_PROFILE`, a million cases): the worker
+connection's read loop decoding each event twice (the rpc frame, then the event's result) 7–10 s;
+the job's encoding of each event 3–5 s; the journal's and the ledger's spill lines 4.4 s (these
+replace the in-memory copies); before the batching, the stream to the client 8 s (a write and a
+re-encoding of the raw event per case) and the wakeups of the follower 5 s. Per case jkd now
+spends about 31 µs of CPU over several cores and the run 18 µs of wall; a report read after the run
+(the Java pack's) is decoded, encoded for the event and encoded twice for the spills, on one
+goroutine.
+
+**guava on `bocaminipc-1`** (`TestRealProjects/guava$`, guava-testlib and guava-tests, this branch's
+jkd with main's Java pack at `de4c329b`, which holds branch `runnerview`, assembled in scratch; the
+harness runs `jk -O jsonl test --continue`; another worker's scoreboard ran beside it, outside this
+lock, loads 1–9):
+
+| | Go jk (this branch) | Maven 3.9.11 | Java-only jk 0.60.0 |
+|---|---|---|---|
+| test step | 850.9 s, exit 4 | 482.3 s | not run: its build stops at "JDK 24 is not installed and could not be installed" (its feed has no 24) |
+| cases | 1,723,824 / 8 / 520 | 1,723,780 / 0 / 519 | — |
+| peak, every process | 5,228 MiB (the test JVMs) | 4,454 MiB | — |
+| load at the start | 2.5 | 6.8 | — |
+
+The first run of it was killed: this test binary, not jkd, at 9.3 GiB in the 10 GiB memory group
+it runs in (`dmesg`: `oom_memcg … task=e2e.test`): the harness held the client's 1.7 million
+`-O jsonl` lines as text and as a map each. The scoreboard now writes the test step's events to a
+file and counts them line by line. In the run that completed, jkd's heap reached 630 MiB: the
+job's log held guava's 518,762 nested containers (structural then); a nested container that failed
+nothing is now let go once sent, as a passed case is.
+
+Where guava-tests' 804 s went (the events' times): its test JVMs ran 711 s before the pack read
+the suite's reads (a JFR recording parsed in a child JVM) and wrote its report, 8 s; the report's
+865,000 cases and 260,000 containers then streamed for 77 s at the pace of the `-O jsonl` client
+(about 56 µs an event: it decodes, encodes and prints each), which the job now waits for rather
+than buffer; 7 s settling. guava-testlib likewise: 421 s of JVMs, 48 s of cases, 13 s. Maven's
+module times, its compile phases included: guava-testlib 105 s, guava-tests 372 s, one after the
+other. **The gap to Maven is in the test JVMs** (about 316 and 339 s more per member; where in the
+runner is JK-ABQ0W's next step, not measured here); jkd's own share is the report read (about 10 µs
+an event of its CPU) and, with `-O jsonl`, the client's pace (about 115 s over both members).
