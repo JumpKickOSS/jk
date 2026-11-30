@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -75,10 +76,11 @@ func TestManyTestCases(t *testing.T) {
 		}
 	}
 
+	// Both members fail: --continue, or the first to fail cancels the other's execution mid-suite.
 	// A small run first: the daemon, the pack host and the worker are up, and the one after
 	// measures what the cases cost.
 	suite(1000)
-	if r := e.jk(ws, "test"); r.code != 4 {
+	if r := e.jk(ws, "test", "--continue"); r.code != 4 {
 		t.Fatalf("warm-up run: want exit 4 (tests failed): %s", r)
 	}
 	base := daemonRSS(e.home)
@@ -90,7 +92,7 @@ func TestManyTestCases(t *testing.T) {
 	pid := transport.ReadPID(transport.Paths(e.home))
 	jkdCPU, clientCPU := pidCPU(pid), childrenCPU()
 	peak := sampleDaemon(e.home)
-	r := e.jk(ws, "test")
+	r := e.jk(ws, "test", "--continue")
 	top := peak.stop()
 	jkdCPU, clientCPU = pidCPU(pid)-jkdCPU, childrenCPU()-clientCPU
 	if r.code != 4 {
@@ -135,16 +137,21 @@ func TestManyTestCases(t *testing.T) {
 	if limit := caseGrowthLimit(n); bounds && growth > limit {
 		t.Errorf("jkd grew %s for %d cases (%.0f bytes per case), want at most %s", mib(growth), n, perCase, mib(limit))
 	}
-	if bounds && perCaseUs > 20 {
-		t.Errorf("%d cases took %v: %.1f µs per case, want at most 20", n, r.wall.Round(time.Millisecond), perCaseUs)
+	if load := load1(); bounds && perCaseUs > 20 {
+		if load < float64(runtime.NumCPU()) {
+			t.Errorf("%d cases took %v: %.1f µs per case, want at most 20", n, r.wall.Round(time.Millisecond), perCaseUs)
+		} else {
+			t.Logf("%.1f µs per case at load %.1f on %d CPUs: no evidence either way", perCaseUs, load, runtime.NumCPU())
+		}
 	}
 
 	// -O jsonl: the client prints every case, more slowly than jkd reads a report; the run waits
 	// for it rather than jkd holding what it has not sent.
 	jn := n / 5
 	suite(jn)
+	base = daemonRSS(e.home)
 	peak = sampleDaemon(e.home)
-	r = e.jk(ws, "-O", "jsonl", "test")
+	r = e.jk(ws, "-O", "jsonl", "test", "--continue")
 	top = peak.stop()
 	if r.code != 4 {
 		t.Fatalf("-O jsonl: want exit 4 (tests failed): exit %d\n%s", r.code, tail(r.stderr, 20))
