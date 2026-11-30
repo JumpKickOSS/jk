@@ -387,6 +387,17 @@ final class Langs {
         // Groovy's joint sweep runs javac over the Java sources: with the processors jk's javac
         // compile runs, or references to what they generate fail resolution (jk's groovyRequest).
         if (mix.groovy() && !mix.kotlin()) ins.addAll(inputsOf(javacInputs, "processorpath"));
+        // What the plugin steps ahead generated (protobuf's Kotlin DSL beside its Java): the
+        // Kotlin compiled with the member's, the Java read for its declarations, as jk's engine
+        // routes a generated tree's files by suffix.
+        if (mix.kotlin()) {
+            for (Object o : inputsOf(javacInputs, Plugins.ROLE_GENERATED_SOURCES)) {
+                @SuppressWarnings("unchecked")
+                Map<String, Object> in = new LinkedHashMap<>((Map<String, Object>) o);
+                in.put("role", ROLE_GENERATED);
+                ins.add(in);
+            }
+        }
         if (friend != null) ins.add(J.obj("role", "friend", "action", friend, "output", "classes"));
         return ins;
     }
@@ -438,6 +449,9 @@ final class Langs {
 
     /** The roles of a KSP round's outputs in the Kotlin compile after it: sources it compiles, Java it reads. */
     static final String ROLE_KSP_KOTLIN = "ksp-kotlin";
+
+    /** A Kotlin compile's input: a tree a plugin step generated, its .kt compiled, its .java read. */
+    static final String ROLE_GENERATED = "generated";
 
     static final String ROLE_KSP_JAVA = "ksp-java";
 

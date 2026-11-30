@@ -132,10 +132,15 @@ final class LangCompile {
         return new PackWorkerMain.Outcome("succeeded", 0, List.of(), 0);
     }
 
-    /** The member's sources of the language, then the Kotlin a KSP round ahead wrote (compiled with them). */
+    /**
+     * The member's sources of the language, then the Kotlin a KSP round or a plugin step ahead
+     * wrote (compiled with them).
+     */
     private static List<Path> sources(PackWorkerMain.Exec x) throws IOException {
         List<Path> sources = new ArrayList<>(x.inputs("source"));
-        for (Path dir : x.inputs(Langs.ROLE_KSP_KOTLIN)) {
+        List<Path> trees = new ArrayList<>(x.inputs(Langs.ROLE_KSP_KOTLIN));
+        trees.addAll(x.inputs(Langs.ROLE_GENERATED));
+        for (Path dir : trees) {
             if (!Files.isDirectory(dir)) continue;
             List<Path> generated = new ArrayList<>();
             PathUtil.forEachRegularFile(dir, (f, attrs) -> {
@@ -158,6 +163,7 @@ final class LangCompile {
         List<Path> javaRoots = new ArrayList<>(pathsOf(spec, "javaRoots"));
         // The Java a KSP round ahead wrote is read for its declarations.
         for (Path dir : x.inputs(Langs.ROLE_KSP_JAVA)) if (Files.isDirectory(dir)) javaRoots.add(dir);
+        for (Path dir : x.inputs(Langs.ROLE_GENERATED)) if (Files.isDirectory(dir)) javaRoots.add(dir);
         return new Request(classpath, pathsOf(spec, "closure"), javaRoots, new ArrayList<>(J.strs(spec, "args")), (int)
                 J.num(spec, "jvmTarget", 21));
     }
