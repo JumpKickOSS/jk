@@ -3932,3 +3932,35 @@ budget's 1 GiB, no climb; the remembered peak at least 500 MiB); `internal/pack`
 `TestFirstReservation`, `TestAPlanningHostIsAdmittedBesideABuildOnASmallMachine`,
 `TestChildReserveAndALadderEndRemembered`; pack-host `TestJvmsTest`, `ChildPeakTest`,
 `CaseSpoolTest`; test runner `LauncherPathTest.thePeakIsReadFromTheStatusFile`.
+
+## Lint, build variants and build logic (branch `exrows`, worker S19, 2026-11-30)
+
+**Scenarios against the Java-only jk 0.60.0**, BocaBox, the same box and stores: a fresh copy of
+the jk-examples scenario, the daemon (or the old jk's engine) stopped and its action cache
+emptied, the store warm from a warm-up build; peak is the sum of the resident sets of every
+process naming the private home (daemon, pack host, forked tools), sampled every 0.25 s. Two runs
+each, alternating tools, load 4.3–7.2:
+
+| scenario (`jk build`) | jkd: wall | jkd: peak | Java-only jk: wall | Java-only jk: peak |
+|---|---|---|---|---|
+| lint/checkstyle | 2.07, 2.06 s | 500, 481 MiB | 3.28, 3.29 s | 584, 598 MiB |
+| build-logic/line-count | 2.51, 2.13 s | 568, 355 MiB | 3.16, 3.12 s | 582, 582 MiB |
+| packaging/variants (`-S --variant contentType=demo`) | 1.30, 1.30 s | 330, 332 MiB | 1.91, 1.85 s | 510, 446 MiB |
+
+No-ops: jkd 0.03–0.44 s (one 0.44 s line-count, the next 0.045 s), the Java-only jk 0.06–0.07 s.
+
+**Self-host** (`TestSelfHostJavaTree`, under both locks), this branch with its pack against its base
+(`5777f42f`) with its own, alternating, two runs each, load 3.3–7.5. The branch's tree holds one
+more module (`plugins/lint`: 133 actions against 130, 43 compiles on the ABI edit against 42):
+
+| | base | branch |
+|---|---|---|
+| cold build | 35.9, 36.4 s | 35.6, 35.7 s |
+| cold tree peak | 1,945, 2,331 MiB | 2,126, 1,856 MiB |
+| no-op | 0.327, 0.325 s | 0.343, 0.340 s |
+| body edit | 1.30, 1.30 s | 1.32, 1.32 s |
+| ABI edit | 13.4, 12.7 s | 12.8, 12.6 s |
+
+Level with the base side by side; the no-op is 15 ms slower (three more actions planned from the
+plan cache). Against the last section, both sides' body edit (1.3 s against 0.39–0.54 s) and ABI
+edit (12.6–13.4 s against 10.2–12.1 s) are slower on base and branch alike: not this branch's.
