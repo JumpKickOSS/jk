@@ -81,6 +81,8 @@ public final class JkBuildRenderer {
         renderWar(sb, jkBuild.build().war());
         renderJlink(sb, jkBuild.build().jlink());
         renderResources(sb, jkBuild.build().resources());
+        if (!jkBuild.build().jarExclude().isEmpty())
+            sb.append("\n[jar]\nexclude = ").append(list(jkBuild.build().jarExclude())).append('\n');
         NodeTomlRenderer.renderNode(sb, jkBuild);
         NodeTomlRenderer.renderEnv(sb, jkBuild.build().env());
         renderDokka(sb, jkBuild.build().dokka());
@@ -147,6 +149,7 @@ public final class JkBuildRenderer {
         if (build.testExtraSrc().isEmpty()
                 && build.fixtures() == null
                 && build.testExcludeClasses().isEmpty()
+                && build.testScan().isDefault()
                 && build.testExcludeSrc().isEmpty()
                 && build.testExcludeDependencies().isEmpty()
                 && build.testFailures() == TestFailureMode.FAIL
@@ -173,6 +176,11 @@ public final class JkBuildRenderer {
             sb.append("exclude-classes = ")
                     .append(list(build.testExcludeClasses()))
                     .append('\n');
+        BuildBlock.TestScan scan = build.testScan();
+        if (!scan.includeClasses().isEmpty())
+            sb.append("include-classes = ").append(list(scan.includeClasses())).append('\n');
+        if (scan.nestedClasses()) sb.append("nested-classes = true\n");
+        if (scan.onJar()) sb.append("on-jar = true\n");
         if (!build.testExcludeDependencies().isEmpty())
             sb.append("exclude-dependencies = ")
                     .append(list(build.testExcludeDependencies()))

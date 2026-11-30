@@ -100,7 +100,9 @@ record GradleModel(
             /** The Confluent schema-registry plugin's configuration; null when the project does not apply it. */
             @Nullable SchemaRegistry schemaRegistry,
             /** The AsyncAPI spec files sngular's scs-multiapi plugin generates from; empty without it. */
-            List<AsyncApiSpec> asyncApiSpecs) {
+            List<AsyncApiSpec> asyncApiSpecs,
+            /** The {@code jar} task's exclude patterns (entry paths, Ant style); empty without any. */
+            List<String> jarExcludes) {
 
         boolean isRoot() {
             return dir.isEmpty();
@@ -338,6 +340,8 @@ record GradleModel(
     static final String GROUP_ID = "groupId";
     static final String JVM_ARGS = "jvmArgs";
     static final String FORK_EVERY = "forkEvery";
+    static final String READS_JAR = "readsJar";
+    static final String JAR_EXCLUDES = "jarExcludes";
     static final String MACHINE_JVM_ARGS = "machineJvmArgs";
     static final String POM_DESCRIPTION = "pomDescription";
     static final String POM_NAME = "pomName";
@@ -397,9 +401,21 @@ record GradleModel(
      * which are not imported.
      */
     record TestTask(
-            Map<String, String> systemProperties, List<String> jvmArgs, int forkEvery, List<String> machineJvmArgs) {
+            Map<String, String> systemProperties,
+            List<String> jvmArgs,
+            int forkEvery,
+            List<String> machineJvmArgs,
+            /** The task's {@code include} patterns over class files ({@code **}{@code /*Test.class}). */
+            List<String> includes,
+            /** The task's {@code exclude} patterns over class files. */
+            List<String> excludes,
+            /**
+             * Whether the task's classpath holds the project's own jar and not its main classes
+             * (the {@code java-test-fixtures} plugin's test runtime classpath).
+             */
+            boolean readsJar) {
         TestTask(Map<String, String> systemProperties, List<String> jvmArgs, int forkEvery) {
-            this(systemProperties, jvmArgs, forkEvery, List.of());
+            this(systemProperties, jvmArgs, forkEvery, List.of(), List.of(), List.of(), false);
         }
     }
 
@@ -557,13 +573,17 @@ record GradleModel(
                                         Integer.MAX_VALUE, Math.max(0, Jsonl.longValue(testJson, FORK_EVERY, 0))),
                                 Jsonl.has(testJson, MACHINE_JVM_ARGS)
                                         ? Jsonl.strArray(testJson, MACHINE_JVM_ARGS)
-                                        : List.of()),
+                                        : List.of(),
+                                Jsonl.has(testJson, INCLUDES) ? Jsonl.strArray(testJson, INCLUDES) : List.of(),
+                                Jsonl.has(testJson, EXCLUDES) ? Jsonl.strArray(testJson, EXCLUDES) : List.of(),
+                                Jsonl.bool(testJson, READS_JAR, false)),
                 Jsonl.str(p, ARCHIVES_NAME),
                 publications,
                 ruled(Jsonl.nested(p, RULED)),
                 producers(Jsonl.nested(p, PRODUCERS)),
                 schemaRegistry(Jsonl.nested(p, SCHEMA_REGISTRY)),
-                asyncApiSpecs(p));
+                asyncApiSpecs(p),
+                Jsonl.has(p, JAR_EXCLUDES) ? Jsonl.strArray(p, JAR_EXCLUDES) : List.of());
     }
 
     private static List<AsyncApiSpec> asyncApiSpecs(String project) {

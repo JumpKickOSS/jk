@@ -135,7 +135,8 @@ final class HelidonPlugins {
                     tests.integration(),
                     new TestJvm(jvm.jvmArgs(), properties),
                     tests.failures(),
-                    tests.env());
+                    tests.env(),
+                    tests.scan());
         }
 
         /** {@code libDir}, or {@code null} when it is the layout the table lays out by default. */

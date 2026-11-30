@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.compat.JkBuildRenderer;
 import cc.jumpkick.config.JkBuildParser;
+import cc.jumpkick.model.BuildBlock;
 import cc.jumpkick.model.DeclaredSuite;
 import cc.jumpkick.model.EnvDecl;
 import cc.jumpkick.model.JkBuild;
@@ -44,6 +45,11 @@ class PomTestPluginImportTest {
                 .as("the file pattern becomes the class pattern Maven's runner skips")
                 .containsExactly("*Slow*");
         assertThat(messages).noneMatch(m -> m.startsWith("maven-surefire-plugin <excludes>"));
+        assertThat(build.build().testScan())
+                .as("its own excludes replace Surefire's default **/*$* and keep its default includes;"
+                        + " Failsafe's classes stay runnable beside them")
+                .isEqualTo(new BuildBlock.TestScan(
+                        List.of("Test*", "*Test", "*Tests", "*TestCase", "IT*", "*IT", "*ITCase"), true, false));
         assertThat(build.build().testSuites())
                 .as("failsafe's default patterns are the integration suite's classes; an excluded group is a suite")
                 .containsExactly(
@@ -64,12 +70,15 @@ class PomTestPluginImportTest {
         String rendered = JkBuildRenderer.render(build);
         assertThat(rendered)
                 .contains("[test]\nexclude-classes = [\"*Slow*\"]\n"
+                        + "include-classes = [\"Test*\", \"*Test\", \"*Tests\", \"*TestCase\", \"IT*\", \"*IT\", \"*ITCase\"]\n"
+                        + "nested-classes = true\n"
                         + "jvm-args = [\"-Xmx1g\", \"-Dfile.encoding=UTF-8\"]\n"
                         + "system-properties = { \"spring.profiles.active\" = \"test\", \"java.awt.headless\" = \"true\" }\n"
                         + "\n[test.suites.integration]\nclasses = [\"IT*\", \"*IT\", \"*ITCase\"]\n"
                         + "\n[test.suites.slow]\ntags = [\"slow\"]\n");
         JkBuild reparsed = JkBuildParser.parse(rendered);
         assertThat(reparsed.build().testExcludeClasses()).containsExactly("*Slow*");
+        assertThat(reparsed.build().testScan()).isEqualTo(build.build().testScan());
         assertThat(reparsed.build().testJvm()).isEqualTo(build.build().testJvm());
         assertThat(reparsed.build().testSuites()).isEqualTo(build.build().testSuites());
     }
@@ -405,6 +414,103 @@ class PomTestPluginImportTest {
                 .doesNotContain("\n[test]\n");
     }
 
+    /**
+     * guava's Surefire selection (JK-FDN50): an include of every class file and three regex
+     * excludes, which replace Surefire's default exclude of nested classes. jk writes no include
+     * (every class), the regexes as {@code regex:} patterns over the class name, and {@code
+     * nested-classes}, so jk runs the classes Maven runs.
+     */
+    @Test
+    void guavas_regex_excludes_and_include_everything_import_as_maven_runs_them(@TempDir Path tempDir)
+            throws Exception {
+        PomImporter.Result result = TestImporters.importXml(tempDir, """
+                <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <groupId>com.google.guava</groupId>
+                  <artifactId>guava-tests</artifactId>
+                  <version>33.5.0</version>
+                  <properties><test.include>%regex[.*.class]</test.include></properties>
+                  <build><plugins>
+                    <plugin>
+                      <groupId>org.apache.maven.plugins</groupId>
+                      <artifactId>maven-surefire-plugin</artifactId>
+                      <version>3.3.1</version>
+                      <configuration>
+                        <includes><include>${test.include}</include></includes>
+                        <excludes>
+                          <exclude>%regex[.*PackageSanityTests.*.class]</exclude>
+                          <exclude>%regex[.*Tester.class]</exclude>
+                          <exclude>%regex[.*[$]\\d+.class]</exclude>
+                        </excludes>
+                      </configuration>
+                    </plugin>
+                  </plugins></build>
+                </project>
+                """);
+        JkBuild build = result.jkBuild();
+        assertThat(build.build().testExcludeClasses())
+                .containsExactly("regex:.*PackageSanityTests.*", "regex:.*Tester", "regex:.*[$]\\d+");
+        assertThat(build.build().testScan()).isEqualTo(new BuildBlock.TestScan(List.of(), true, false));
+        assertThat(TestImporters.messages(result))
+                .noneMatch(m -> m.startsWith("maven-surefire-plugin <excludes>"))
+                .noneMatch(m -> m.startsWith("maven-surefire-plugin <includes>"));
+        JkBuild reparsed = JkBuildParser.parse(JkBuildRenderer.render(build));
+        assertThat(reparsed.build().testExcludeClasses()).isEqualTo(build.build().testExcludeClasses());
+        assertThat(reparsed.build().testScan()).isEqualTo(build.build().testScan());
+    }
+
+    @Test
+    void surefire_includes_alone_keep_nested_classes_out(@TempDir Path tempDir) throws Exception {
+        PomImporter.Result result = TestImporters.importXml(tempDir, """
+                <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <groupId>com.ex</groupId>
+                  <artifactId>codec</artifactId>
+                  <version>1.0.0</version>
+                  <build><plugins>
+                    <plugin>
+                      <groupId>org.apache.maven.plugins</groupId>
+                      <artifactId>maven-surefire-plugin</artifactId>
+                      <version>3.5.2</version>
+                      <configuration><includes><include>**/*Spec.java</include></includes></configuration>
+                    </plugin>
+                  </plugins></build>
+                </project>
+                """);
+        assertThat(result.jkBuild().build().testScan())
+                .as("Surefire's default exclude of nested classes holds without excludes of the POM's own")
+                .isEqualTo(new BuildBlock.TestScan(List.of("*Spec"), false, false));
+        assertThat(result.jkBuild().build().testExcludeClasses()).isEmpty();
+    }
+
+    @Test
+    void a_pom_without_includes_or_excludes_keeps_jks_defaults(@TempDir Path tempDir) throws Exception {
+        PomImporter.Result result = TestImporters.importXml(tempDir, """
+                <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <groupId>com.ex</groupId>
+                  <artifactId>codec</artifactId>
+                  <version>1.0.0</version>
+                </project>
+                """);
+        assertThat(result.jkBuild().build().testScan()).isEqualTo(BuildBlock.TestScan.DEFAULT);
+    }
+
+    @Test
+    void surefire_regexes_map_to_class_name_regexes() {
+        assertThat(TestPlugins.regexPattern("%regex[.*Tester.class]")).isEqualTo("regex:.*Tester");
+        assertThat(TestPlugins.regexPattern("%regex[.*[Cat|Dog].*Test.*]")).isEqualTo("regex:.*[Cat|Dog].*Test.*");
+        assertThat(TestPlugins.regexPattern("%regex[com/acme/.*IT\\.class]")).isEqualTo("regex:com[.]acme[.].*IT");
+        assertThat(TestPlugins.regexPattern("%regex[.*.class]")).isEqualTo("regex:.*");
+        assertThat(TestPlugins.regexPattern("%regex[.*Slow]"))
+                .as("Surefire matches a class file's path: without a suffix or a trailing .* it matches none")
+                .isNull();
+        assertThat(TestPlugins.regexPattern("%regex[(.class]")).isNull();
+        assertThat(TestPlugins.everyClass("regex:.*")).isTrue();
+        assertThat(TestPlugins.everyClass("*")).isTrue();
+        assertThat(TestPlugins.everyClass("*Test")).isFalse();
+    }
+
     @Test
     void surefire_file_patterns_map_to_class_patterns() {
         assertThat(TestPlugins.classPattern("**/*PerformanceTest.java")).isEqualTo("*PerformanceTest");
@@ -450,19 +556,23 @@ class PomTestPluginImportTest {
                 """);
         JkBuild build = result.jkBuild();
         List<String> messages = TestImporters.messages(result);
-        assertThat(build.build().testExcludeClasses()).containsExactly("*PerformanceTest");
+        assertThat(build.build().testExcludeClasses()).containsExactly("*PerformanceTest", "regex:.*Flaky.*");
+        assertThat(build.build().testScan()).isEqualTo(new BuildBlock.TestScan(List.of("*Test"), true, false));
         assertThat(build.build().testExcludeSrc()).containsExactly("**/*Benchmark*");
         assertThat(messages)
-                .anyMatch(m -> m.startsWith("maven-surefire-plugin <excludes> %regex[.*Flaky.*]: not imported"))
-                .anyMatch(m -> m.startsWith("maven-surefire-plugin <includes> **/*Test.java: not imported"))
+                .noneMatch(m -> m.startsWith("maven-surefire-plugin <excludes>"))
+                .noneMatch(m -> m.startsWith("maven-surefire-plugin <includes>"))
                 .anyMatch(m -> m.startsWith("maven-compiler-plugin <excludes> **/package-info.java: skipped"))
                 .noneMatch(m -> m.startsWith("maven-compiler-plugin <testExcludes>"));
 
         String rendered = JkBuildRenderer.render(build);
         assertThat(rendered)
-                .contains("[test]\nexclude-src = [\"**/*Benchmark*\"]\nexclude-classes = [\"*PerformanceTest\"]\n");
+                .contains("[test]\nexclude-src = [\"**/*Benchmark*\"]\n"
+                        + "exclude-classes = [\"*PerformanceTest\", \"regex:.*Flaky.*\"]\n"
+                        + "include-classes = [\"*Test\"]\nnested-classes = true\n");
         JkBuild reparsed = JkBuildParser.parse(rendered);
-        assertThat(reparsed.build().testExcludeClasses()).containsExactly("*PerformanceTest");
+        assertThat(reparsed.build().testExcludeClasses()).containsExactly("*PerformanceTest", "regex:.*Flaky.*");
+        assertThat(reparsed.build().testScan()).isEqualTo(build.build().testScan());
         assertThat(reparsed.build().testExcludeSrc()).containsExactly("**/*Benchmark*");
     }
 

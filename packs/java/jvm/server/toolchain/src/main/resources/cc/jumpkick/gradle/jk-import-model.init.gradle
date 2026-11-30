@@ -381,6 +381,13 @@ def describeProject(Project p, Project root, List<String> probeIds) {
         if (jar != null) m.manifest = jar.manifest.attributes.collectEntries { k, v -> [k.toString(), v.toString()] }
     } catch (Throwable ignored) {
     }
+    // The jar task's exclude patterns (mockito-core's dispatcher class, which its tests assert the
+    // jar leaves out).
+    try {
+        def jar = p.tasks.findByName('jar')
+        if (jar != null && !jar.excludes.isEmpty()) m.jarExcludes = jar.excludes.collect { it.toString() }
+    } catch (Throwable ignored) {
+    }
     // The arguments each compile hands javac, argument providers (the errorprone plugin's) included.
     def compilerArgs = [:]
     for (String task : ['compileJava', 'compileTestJava']) {
@@ -415,6 +422,32 @@ def describeProject(Project p, Project root, List<String> probeIds) {
                     }
                 }
                 if (!machine.isEmpty()) m.test.machineJvmArgs = machine
+            } catch (Throwable ignored) {
+            }
+            // The task's class-file include and exclude patterns (mockito's **/*Test.class).
+            try {
+                if (!test.includes.isEmpty()) m.test.includes = test.includes.collect { it.toString() }
+                if (!test.excludes.isEmpty()) m.test.excludes = test.excludes.collect { it.toString() }
+            } catch (Throwable ignored) {
+            }
+            // The tests read the project's own jar: the test source set's runtime classpath holds no
+            // main output (java-test-fixtures sets it to the test output and testRuntimeClasspath),
+            // and testRuntimeClasspath resolves this project's main variant, which is its jar.
+            try {
+                def ss = p.extensions.findByName('sourceSets')
+                def testSs = ss?.findByName('test')
+                def mainSs = ss?.findByName('main')
+                def rc = testSs?.runtimeClasspath
+                if (mainSs != null && rc instanceof org.gradle.api.file.ConfigurableFileCollection
+                        && !rc.from.any { it.is(mainSs.output) || it.is(mainSs.output.classesDirs) }) {
+                    def trc = p.configurations.findByName('testRuntimeClasspath')
+                    def own = trc?.incoming?.resolutionResult?.allComponents?.find {
+                        it.id instanceof org.gradle.api.artifacts.component.ProjectComponentIdentifier && it.id.projectPath == p.path
+                    }
+                    if (own != null && own.variants.any { !it.displayName.toLowerCase(Locale.ROOT).contains('testfixtures') }) {
+                        m.test.readsJar = true
+                    }
+                }
             } catch (Throwable ignored) {
             }
             // forkEvery: a long before Gradle 9, a Property<Long> since; 0 is no limit.

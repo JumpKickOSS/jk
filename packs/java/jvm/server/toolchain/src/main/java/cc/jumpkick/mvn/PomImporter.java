@@ -434,6 +434,7 @@ public final class PomImporter {
         if (!testExtraSrc.isEmpty()) build = build.withTestExtraSrc(testExtraSrc);
         if (!sourceTree.resources().isEmpty()) build = build.withResources(sourceTree.resources());
         if (!tests.excludeClasses().isEmpty()) build = build.withTestExcludeClasses(tests.excludeClasses());
+        if (!tests.scan().isDefault()) build = build.withTestScan(tests.scan());
         if (!tests.excludeDependencies().isEmpty())
             build = build.withTestExcludeDependencies(tests.excludeDependencies());
         Map<String, DeclaredSuite> suites = TestPlugins.suites(tests, report);

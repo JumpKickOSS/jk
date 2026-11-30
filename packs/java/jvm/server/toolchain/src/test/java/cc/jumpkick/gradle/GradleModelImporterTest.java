@@ -8,6 +8,7 @@ import cc.jumpkick.compat.ImportReport;
 import cc.jumpkick.compat.JkBuildRenderer;
 import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.kotlin.KotlinResolver;
+import cc.jumpkick.model.BuildBlock;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.NullnessConfig;
@@ -412,6 +413,38 @@ class GradleModelImporterTest {
         assertThat(messages(result.report())).anySatisfy(m -> assertThat(m)
                 .contains("-javaagent:/home/u/.gradle/caches/jacocoagent.jar")
                 .contains("not imported"));
+    }
+
+    /**
+     * mockito-core (JK-JEMQR): the test task's include patterns are [test] include-classes, a test
+     * classpath holding the project's own jar in place of its classes is on-jar, and the jar task's
+     * excludes are [jar] exclude, so the tests see what Gradle's tests see.
+     */
+    @Test
+    void the_test_tasks_includes_its_jar_classpath_and_the_jar_excludes_are_imported() {
+        String model = THREE_MODULES.replace(
+                "\"repositories\":[{\"url\":\"https://repo.maven.apache.org",
+                "\"test\":{\"systemProperties\":{},\"jvmArgs\":[],\"includes\":[\"**/*Test.class\"],"
+                        + "\"excludes\":[\"**/*Slow*.class\"],\"readsJar\":true},"
+                        + "\"jarExcludes\":[\"org/mockito/internal/creation/bytebuddy/inject/MockMethodDispatcher.class\"],"
+                        + "\"repositories\":[{\"url\":\"https://repo.maven.apache.org");
+
+        JkBuild api = module(GradleModelImporter.importModel(model, Path.of("/tmp/shop"), RefreshVersions.NONE), "api");
+
+        assertThat(api.build().testScan()).isEqualTo(new BuildBlock.TestScan(List.of("*Test"), false, true));
+        assertThat(api.build().testExcludeClasses()).containsExactly("*Slow*");
+        assertThat(api.build().jarExclude())
+                .containsExactly("org/mockito/internal/creation/bytebuddy/inject/MockMethodDispatcher.class");
+        String rendered = JkBuildRenderer.render(api);
+        assertThat(rendered)
+                .contains("include-classes = [\"*Test\"]\non-jar = true\n")
+                .contains("\n[jar]\nexclude = [\"org/mockito/internal/creation/bytebuddy/inject/MockMethodDispatcher.class\"]\n");
+        JkBuild reparsed = JkBuildParser.parse(rendered);
+        assertThat(reparsed.build().testScan()).isEqualTo(api.build().testScan());
+        assertThat(reparsed.build().jarExclude()).isEqualTo(api.build().jarExclude());
+        JkBuild plain = module(GradleModelImporter.importModel(THREE_MODULES, Path.of("/tmp/shop"), RefreshVersions.NONE), "api");
+        assertThat(plain.build().testScan()).isEqualTo(BuildBlock.TestScan.DEFAULT);
+        assertThat(plain.build().jarExclude()).isEmpty();
     }
 
     /** The test task's forkEvery is [test] classes-per-jvm: a fresh JVM after that many classes. */

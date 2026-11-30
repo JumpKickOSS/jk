@@ -2,8 +2,10 @@
 package cc.jumpkick.gradle;
 
 import cc.jumpkick.compat.ImportReport;
+import cc.jumpkick.compat.TestClassPatterns;
 import cc.jumpkick.config.JavaRelease;
 import cc.jumpkick.host.PathUtil;
+import cc.jumpkick.model.BuildBlock;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JavacConfig;
 import cc.jumpkick.model.JkBuild;
@@ -140,6 +142,54 @@ final class GradleModuleSettings {
         Map<String, String> properties = new TreeMap<>(test.systemProperties());
         TestJvm jvm = new TestJvm(test.jvmArgs(), properties).withClassesPerJvm(test.forkEvery());
         return build.withBuild(build.build().withTestJvm(jvm));
+    }
+
+    /**
+     * The {@code test} task's class selection and classpath: its {@code include} patterns as {@code
+     * [test] include-classes}, its {@code exclude} patterns as {@code exclude-classes} (beside what
+     * the build already excludes), and a classpath holding the project's jar in place of its classes
+     * ({@code java-test-fixtures}) as {@code on-jar}. A pattern jk's class syntax cannot spell is a
+     * row; an include it cannot spell leaves every class runnable. Gradle hands the Platform
+     * top-level classes only, which is jk's default.
+     */
+    static JkBuild testScan(GradleModel.Project p, JkBuild build, ImportReport.Builder report) {
+        GradleModel.TestTask test = p.test();
+        if (test == null || test.includes().isEmpty() && test.excludes().isEmpty() && !test.readsJar()) return build;
+        List<String> include = new ArrayList<>();
+        List<String> unmapped = new ArrayList<>();
+        boolean every = false;
+        for (String pattern : test.includes()) {
+            String mapped = TestClassPatterns.ant(pattern);
+            if (mapped == null) unmapped.add(pattern);
+            else if (mapped.equals("*")) every = true;
+            else if (!include.contains(mapped)) include.add(mapped);
+        }
+        if (!unmapped.isEmpty()) {
+            report.warning("test include " + String.join(", ", unmapped)
+                    + ": not imported; JumpKick runs every test class. Filter with [test] include-classes");
+        }
+        if (every || !unmapped.isEmpty()) include.clear();
+        List<String> exclude = new ArrayList<>(build.build().testExcludeClasses());
+        List<String> unmappedExcludes = new ArrayList<>();
+        for (String pattern : test.excludes()) {
+            String mapped = TestClassPatterns.ant(pattern);
+            if (mapped == null) unmappedExcludes.add(pattern);
+            else if (!exclude.contains(mapped)) exclude.add(mapped);
+        }
+        if (!unmappedExcludes.isEmpty()) {
+            report.warning("test exclude " + String.join(", ", unmappedExcludes)
+                    + ": not imported; add the classes to [test] exclude-classes");
+        }
+        BuildBlock block = build.build()
+                .withTestScan(new BuildBlock.TestScan(include, false, test.readsJar()))
+                .withTestExcludeClasses(exclude);
+        return build.withBuild(block);
+    }
+
+    /** The {@code jar} task's excludes as {@code [jar] exclude}. */
+    static JkBuild jarExcludes(GradleModel.Project p, JkBuild build) {
+        if (p.jarExcludes().isEmpty()) return build;
+        return build.withBuild(build.build().withJarExclude(p.jarExcludes()));
     }
 
     /** The one publication's POM description; null with none or several. */

@@ -2,9 +2,11 @@
 package cc.jumpkick.mvn;
 
 import cc.jumpkick.compat.ImportReport;
+import cc.jumpkick.compat.TestClassPatterns;
 import cc.jumpkick.config.EnvValues;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.layout.TestSuites;
+import cc.jumpkick.model.BuildBlock;
 import cc.jumpkick.model.DeclaredSuite;
 import cc.jumpkick.model.EnvDecl;
 import cc.jumpkick.model.TestFailureMode;
@@ -23,6 +25,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Properties;
 import java.util.Set;
+import java.util.regex.Pattern;
+import java.util.regex.PatternSyntaxException;
 import org.apache.maven.model.Model;
 import org.apache.maven.model.Plugin;
 import org.apache.maven.model.PluginExecution;
@@ -34,10 +38,13 @@ import org.jspecify.annotations.Nullable;
  * claims it ({@code [test.suites.<tag>] tags = ["<tag>"]}; {@code integration} is jk's built-in
  * suite already), so plain {@code jk test} leaves those tests out as {@code mvn test} does and
  * {@code jk test -s <tag>} runs them; {@code <groups>} has no equivalent (jk runs whatever no suite
- * claims) and is a row. Its {@code <excludes>} are {@code [test] exclude-classes}, its {@code <classpathDependencyExcludes>} are {@code [test] exclude-dependencies},
+ * claims) and is a row. Its {@code <includes>} and {@code <excludes>} are {@code [test]
+ * include-classes} and {@code exclude-classes} (a {@code %regex[…]} as a {@code regex:} pattern over
+ * the class name), with Surefire's defaults where the POM declares one and not the other, and
+ * {@code [test] nested-classes} where its own excludes replace the default {@code **}{@code /*$*};
+ * its {@code <classpathDependencyExcludes>} are {@code [test] exclude-dependencies},
  * its {@code <argLine>} is {@code [test] jvm-args} and its system properties are {@code [test]
- * system-properties}; its {@code <includes>} and a skip flag have no {@code [test]}
- * key and are rows saying where each lands. Failsafe's {@code <includes>} (or its defaults) are the
+ * system-properties}; a skip flag has no {@code [test]} key and is a row. Failsafe's {@code <includes>} (or its defaults) are the
  * class patterns of jk's {@code integration} suite, {@code [test.suites.integration] classes}, so
  * plain {@code jk test} leaves those classes out as {@code mvn test} does, and its {@code
  * <excludes>} are that suite's {@code exclude-classes}; its JVM settings land in the same keys when
@@ -57,15 +64,29 @@ final class TestPlugins {
             @Nullable DeclaredSuite integration,
             TestJvm jvm,
             TestFailureMode failures,
-            List<EnvDecl> env) {
+            List<EnvDecl> env,
+            BuildBlock.TestScan scan) {
         static final TestSettings NONE = new TestSettings(
-                List.of(), List.of(), List.of(), List.of(), null, TestJvm.EMPTY, TestFailureMode.FAIL, List.of());
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                null,
+                TestJvm.EMPTY,
+                TestFailureMode.FAIL,
+                List.of(),
+                BuildBlock.TestScan.DEFAULT);
     }
 
     private static final String SUREFIRE = "maven-surefire-plugin";
     private static final String FAILSAFE = "maven-failsafe-plugin";
     private static final List<String> FAILSAFE_DEFAULT_INCLUDES =
             List.of("**/IT*.java", "**/*IT.java", "**/*ITCase.java");
+    /** jk's class pattern that is a regex over the binary class name ({@code JUnitClassFilter.REGEX}). */
+    static final String REGEX = "regex:";
+    /** Surefire's {@code <includes>} when the POM declares none. */
+    static final List<String> SUREFIRE_DEFAULT_INCLUDES =
+            List.of("**/Test*.java", "**/*Test.java", "**/*Tests.java", "**/*TestCase.java");
     /** JUnit tag-expression operators; a value carrying one is not a plain tag list. */
     private static final String TAG_EXPRESSION_OPERATORS = "&!()";
 
@@ -82,6 +103,14 @@ final class TestPlugins {
         if (PluginFacts.plugin(model, "jacoco-maven-plugin").isPresent()) {
             report.warning("jacoco-maven-plugin: not imported; run jk test -T for coverage");
         }
+        BuildBlock.TestScan scan = tags.scan();
+        // The module's runnable classes are Surefire's and Failsafe's: a class the integration
+        // suite claims stays runnable beside Surefire's includes.
+        if (!scan.includeClasses().isEmpty() && integration != null && !integration.classes().isEmpty()) {
+            List<String> include = new ArrayList<>(scan.includeClasses());
+            for (String c : integration.classes()) if (!include.contains(c)) include.add(c);
+            scan = new BuildBlock.TestScan(include, scan.nestedClasses(), scan.onJar());
+        }
         return new TestSettings(
                 tags.includeTags(),
                 tags.excludeTags(),
@@ -90,7 +119,8 @@ final class TestPlugins {
                 integration,
                 jvm.toTestJvm(),
                 failures(model, report),
-                tags.env());
+                tags.env(),
+                scan);
     }
 
     /**
@@ -146,7 +176,8 @@ final class TestPlugins {
     private static TestSettings mapSurefire(Plugin surefire, Model model, ImportReport.Builder report, Jvm jvm) {
         Set<String> include = new LinkedHashSet<>();
         Set<String> exclude = new LinkedHashSet<>();
-        Set<String> excludeClasses = new LinkedHashSet<>();
+        Set<String> declaredIncludes = new LinkedHashSet<>();
+        Set<String> declaredExcludes = new LinkedHashSet<>();
         Set<String> excludeDependencies = new LinkedHashSet<>();
         Map<String, String> env = new LinkedHashMap<>();
         List<Xpp3Dom> configs = runConfigurations(surefire, report);
@@ -154,21 +185,123 @@ final class TestPlugins {
             env.putAll(environmentVariables(config, model.getProjectDirectory(), report));
             tags(config, "groups", SUREFIRE, report).ifPresent(include::addAll);
             tags(config, "excludedGroups", SUREFIRE, report).ifPresent(exclude::addAll);
-            reportIncludes(config, report);
-            excludeClasses.addAll(excludes(config, report));
+            declaredIncludes.addAll(patterns(config.getChild("includes")));
+            declaredExcludes.addAll(patterns(config.getChild("excludes")));
+            reportExcludesFile(config, report);
             excludeDependencies.addAll(classpathDependencyExcludes(config, report));
         }
+        Selection selection = selection(List.copyOf(declaredIncludes), List.copyOf(declaredExcludes), report);
         jvm.take(configs, SUREFIRE, model, report);
         reportSkip(surefire, model, report);
         return new TestSettings(
                 List.copyOf(include),
                 List.copyOf(exclude),
-                List.copyOf(excludeClasses),
+                selection.excludeClasses(),
                 List.copyOf(excludeDependencies),
                 null,
                 TestJvm.EMPTY,
                 TestFailureMode.FAIL,
-                envDecls(env));
+                envDecls(env),
+                selection.scan());
+    }
+
+    /** What Surefire's includes and excludes come to: {@code [test] exclude-classes}, and the scan keys. */
+    record Selection(List<String> excludeClasses, BuildBlock.TestScan scan) {}
+
+    /**
+     * Surefire's selection as jk's keys. Surefire runs the classes its {@code <includes>} match
+     * (by default {@code Test*}, {@code *Test}, {@code *Tests}, {@code *TestCase}) less those its
+     * {@code <excludes>} match (by default every nested class, {@code **}{@code /*$*}); jk by default
+     * runs every top-level class. A POM that declares neither keeps jk's default. One that declares
+     * either gets both halves written: the includes it declares or Surefire's defaults ({@code [test]
+     * include-classes}, nothing when they match every class), the excludes it declares ({@code
+     * [test] exclude-classes}), and, since its own excludes replace the default, {@code [test]
+     * nested-classes}. An include jk cannot spell leaves every class runnable, with a row; an
+     * exclude it cannot spell is a row.
+     */
+    static Selection selection(List<String> includes, List<String> excludes, ImportReport.Builder report) {
+        if (includes.isEmpty() && excludes.isEmpty()) return new Selection(List.of(), BuildBlock.TestScan.DEFAULT);
+        List<String> excludeClasses = new ArrayList<>();
+        List<String> unmapped = new ArrayList<>();
+        for (String pattern : excludes) {
+            String mapped = selectionPattern(pattern);
+            if (mapped == null) unmapped.add(pattern);
+            else if (!excludeClasses.contains(mapped)) excludeClasses.add(mapped);
+        }
+        if (!unmapped.isEmpty()) {
+            report.warning(SUREFIRE + " <excludes> " + String.join(", ", unmapped)
+                    + ": not imported; add the classes to [test] exclude-classes");
+        }
+        List<String> includeClasses = new ArrayList<>();
+        boolean everyClass = false;
+        List<String> unmappedIncludes = new ArrayList<>();
+        for (String pattern : includes.isEmpty() ? SUREFIRE_DEFAULT_INCLUDES : includes) {
+            String mapped = selectionPattern(pattern);
+            if (mapped == null) unmappedIncludes.add(pattern);
+            else if (everyClass(mapped)) everyClass = true;
+            else if (!includeClasses.contains(mapped)) includeClasses.add(mapped);
+        }
+        if (!unmappedIncludes.isEmpty()) {
+            report.warning(SUREFIRE + " <includes> " + String.join(", ", unmappedIncludes)
+                    + ": not imported; JumpKick runs every test class. Filter with [test] include-classes");
+        }
+        if (everyClass || !unmappedIncludes.isEmpty()) includeClasses.clear();
+        return new Selection(
+                List.copyOf(excludeClasses),
+                new BuildBlock.TestScan(List.copyOf(includeClasses), !excludes.isEmpty(), false));
+    }
+
+    /** The patterns of an {@code <includes>} or {@code <excludes>} list; a comma list split, a regex whole. */
+    private static List<String> patterns(@Nullable Xpp3Dom list) {
+        List<String> out = new ArrayList<>();
+        for (String declared : children(list)) {
+            if (declared.startsWith("%regex[")) {
+                out.add(declared);
+                continue;
+            }
+            for (String pattern : declared.split(",")) {
+                if (!pattern.isBlank()) out.add(pattern.trim());
+            }
+        }
+        return out;
+    }
+
+    /** A Surefire pattern as a class pattern: Ant-style ({@link #classPattern}) or a {@code %regex[…]}. */
+    static @Nullable String selectionPattern(String pattern) {
+        return pattern.startsWith("%regex[") ? regexPattern(pattern) : classPattern(pattern);
+    }
+
+    /** Whether a class pattern matches every class name. */
+    static boolean everyClass(String pattern) {
+        return pattern.equals("*") || pattern.equals(REGEX + ".*");
+    }
+
+    /**
+     * A Surefire {@code %regex[…]} as a {@code regex:} class pattern. Surefire matches the regex
+     * against a class file's path ({@code com/acme/Foo$1.class}); jk's pattern is matched against the
+     * binary name ({@code com.acme.Foo$1}). So a trailing {@code .class} (or {@code .java}) is dropped
+     * and a {@code /} becomes a dot; a regex with neither that suffix nor a trailing {@code .*}, or
+     * one Java cannot compile, is null.
+     */
+    static @Nullable String regexPattern(String pattern) {
+        if (!pattern.startsWith("%regex[") || !pattern.endsWith("]")) return null;
+        String r = pattern.substring("%regex[".length(), pattern.length() - 1).trim();
+        boolean suffixed = false;
+        for (String suffix : List.of("\\.class", ".class", "\\.java", ".java")) {
+            if (r.endsWith(suffix)) {
+                r = r.substring(0, r.length() - suffix.length());
+                suffixed = true;
+                break;
+            }
+        }
+        if (r.isEmpty() || (!suffixed && !r.endsWith(".*"))) return null;
+        r = r.replace("\\/", "[.]").replace("/", "[.]");
+        try {
+            Pattern.compile(r);
+        } catch (PatternSyntaxException notARegex) {
+            return null;
+        }
+        return REGEX + r;
     }
 
     /**
@@ -272,43 +405,13 @@ final class TestPlugins {
         return Optional.of(tags);
     }
 
-    /** Includes have no key: jk runs every class of the suite directory and selects with {@code --class}. */
-    private static void reportIncludes(Xpp3Dom config, ImportReport.Builder report) {
-        List<String> patterns = children(config.getChild("includes"));
-        if (patterns.isEmpty()) return;
-        report.warning(SUREFIRE + " <includes> " + String.join(", ", patterns)
-                + ": not imported; JumpKick runs every test class. Filter with jk test -S '<pattern>' or tags");
-    }
-
-    /**
-     * {@code <excludes>} as {@code [test] exclude-classes} patterns; a pattern jk's class syntax
-     * cannot spell ({@code %regex[…]}, {@code ?}, a method selector) and {@code <excludesFile>}
-     * are a row.
-     */
-    private static List<String> excludes(Xpp3Dom config, ImportReport.Builder report) {
-        List<String> out = new ArrayList<>();
-        List<String> unmapped = new ArrayList<>();
-        for (String declared : children(config.getChild("excludes"))) {
-            for (String pattern : declared.split(",")) {
-                if (pattern.isBlank()) continue;
-                String mapped = classPattern(pattern.trim());
-                if (mapped == null) {
-                    unmapped.add(pattern.trim());
-                } else if (!out.contains(mapped)) {
-                    out.add(mapped);
-                }
-            }
-        }
-        if (!unmapped.isEmpty()) {
-            report.warning(SUREFIRE + " <excludes> " + String.join(", ", unmapped)
-                    + ": not imported; add the classes to [test] exclude-classes");
-        }
+    /** {@code <excludesFile>} is a row: its classes are not read. */
+    private static void reportExcludesFile(Xpp3Dom config, ImportReport.Builder report) {
         String file = PluginFacts.child(config, "excludesFile");
         if (file != null) {
             report.warning(SUREFIRE + " <excludesFile> " + file
                     + ": not imported; list its classes in [test] exclude-classes");
         }
-        return out;
     }
 
     /**
@@ -348,16 +451,7 @@ final class TestPlugins {
      * is {@code org.acme.*IT}. Null when the pattern is a regex or uses a wildcard jk has not.
      */
     static @Nullable String classPattern(String pattern) {
-        String p = pattern;
-        if (p.startsWith("%ant[") && p.endsWith("]")) p = p.substring(5, p.length() - 1);
-        if (p.startsWith("%regex[") || p.contains("?") || p.contains("[") || p.contains("{") || p.contains("#")) {
-            return null;
-        }
-        if (p.endsWith(".java")) p = p.substring(0, p.length() - ".java".length());
-        else if (p.endsWith(".class")) p = p.substring(0, p.length() - ".class".length());
-        while (p.startsWith("**/")) p = p.substring(3);
-        p = p.replace("**/", "*").replace("**", "*").replace('/', '.').replace('\\', '.');
-        return p.isEmpty() ? null : p;
+        return TestClassPatterns.ant(pattern);
     }
 
     /**
