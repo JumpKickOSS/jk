@@ -81,8 +81,7 @@ public final class JkBuildRenderer {
         renderWar(sb, jkBuild.build().war());
         renderJlink(sb, jkBuild.build().jlink());
         renderResources(sb, jkBuild.build().resources());
-        if (!jkBuild.build().jarExclude().isEmpty())
-            sb.append("\n[jar]\nexclude = ").append(list(jkBuild.build().jarExclude())).append('\n');
+        TestScanToml.renderJar(sb, jkBuild.build().jarExclude());
         NodeTomlRenderer.renderNode(sb, jkBuild);
         NodeTomlRenderer.renderEnv(sb, jkBuild.build().env());
         renderDokka(sb, jkBuild.build().dokka());
@@ -176,11 +175,7 @@ public final class JkBuildRenderer {
             sb.append("exclude-classes = ")
                     .append(list(build.testExcludeClasses()))
                     .append('\n');
-        BuildBlock.TestScan scan = build.testScan();
-        if (!scan.includeClasses().isEmpty())
-            sb.append("include-classes = ").append(list(scan.includeClasses())).append('\n');
-        if (scan.nestedClasses()) sb.append("nested-classes = true\n");
-        if (scan.onJar()) sb.append("on-jar = true\n");
+        TestScanToml.render(sb, build.testScan());
         if (!build.testExcludeDependencies().isEmpty())
             sb.append("exclude-dependencies = ")
                     .append(list(build.testExcludeDependencies()))
@@ -248,14 +243,8 @@ public final class JkBuildRenderer {
         renderDirList(sb, "filtered", resources.filtered());
         renderDirList(sb, "test-dirs", resources.testDirs());
         renderDirList(sb, "test-filtered", resources.testFiltered());
-        if (!resources.delimiters().equals(BuildBlock.Resources.DEFAULT_DELIMITERS)) {
-            sb.append("delimiters = [");
-            for (int i = 0; i < resources.delimiters().size(); i++) {
-                sb.append(i == 0 ? "" : ", ")
-                        .append(quote(resources.delimiters().get(i)));
-            }
-            sb.append("]\n");
-        }
+        if (!resources.delimiters().equals(BuildBlock.Resources.DEFAULT_DELIMITERS))
+            sb.append("delimiters = ").append(list(resources.delimiters())).append('\n');
         SourceTemplatesToml.render(sb, resources.sourceTemplates());
         SourceTemplatesToml.renderFromClasses(sb, resources.fromClasses());
         if (!resources.properties().isEmpty()) {
@@ -268,10 +257,7 @@ public final class JkBuildRenderer {
     }
 
     private static void renderDirList(StringBuilder sb, String key, List<String> dirs) {
-        if (dirs.isEmpty()) return;
-        sb.append(key).append(" = [");
-        for (int i = 0; i < dirs.size(); i++) sb.append(i == 0 ? "" : ", ").append(quote(dirs.get(i)));
-        sb.append("]\n");
+        if (!dirs.isEmpty()) sb.append(key).append(" = ").append(list(dirs)).append('\n');
     }
 
     private static void renderWar(StringBuilder sb, BuildBlock.@Nullable War war) {

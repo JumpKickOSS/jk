@@ -106,20 +106,26 @@ class JUnitClassFilterTest {
 
     @Test
     void a_regex_pattern_matches_the_whole_binary_name() {
-        // guava's Surefire excludes, as the import writes them (JK-FDN50).
+        // guava's Surefire excludes, as the import writes them.
         String body = JUnitClassFilter.excludeBody(
                 List.of("regex:.*PackageSanityTests.*", "regex:.*Tester", "regex:.*[$]\\d+"));
         Pattern all = Pattern.compile(JUnitClassFilter.filter(null, body, null));
-        assertThat(all.matcher("com.google.common.base.PackageSanityTests").matches()).isFalse();
-        assertThat(all.matcher("com.google.common.io.ByteSourceTester").matches()).isFalse();
-        assertThat(all.matcher("com.google.common.util.concurrent.GeneratedMonitorTest$1").matches())
+        assertThat(all.matcher("com.google.common.base.PackageSanityTests").matches())
                 .isFalse();
-        assertThat(all.matcher("com.google.common.util.concurrent.GeneratedMonitorTest").matches())
+        assertThat(all.matcher("com.google.common.io.ByteSourceTester").matches())
+                .isFalse();
+        assertThat(all.matcher("com.google.common.util.concurrent.GeneratedMonitorTest$1")
+                        .matches())
+                .isFalse();
+        assertThat(all.matcher("com.google.common.util.concurrent.GeneratedMonitorTest")
+                        .matches())
                 .isTrue();
-        assertThat(all.matcher("com.google.common.testing.NullPointerTesterTest").matches())
+        assertThat(all.matcher("com.google.common.testing.NullPointerTesterTest")
+                        .matches())
                 .as("Surefire's .*Tester.class leaves NullPointerTesterTest in")
                 .isTrue();
-        assertThat(all.matcher("com.google.common.base.FooTest$NestedTest").matches()).isTrue();
+        assertThat(all.matcher("com.google.common.base.FooTest$NestedTest").matches())
+                .isTrue();
     }
 
     @Test
@@ -134,7 +140,8 @@ class JUnitClassFilterTest {
                 .as("a nested class is judged by its own name, as Surefire judges its class file")
                 .isTrue();
         assertThat(kept.matcher("com.acme.CodecTest$Helper").matches()).isFalse();
-        assertThat(JUnitClassFilter.unrunClasses(List.of("*SlowTest"), List.of())).containsExactly("*SlowTest");
+        assertThat(JUnitClassFilter.unrunClasses(List.of("*SlowTest"), List.of()))
+                .containsExactly("*SlowTest");
     }
 
     @Test
@@ -147,8 +154,8 @@ class JUnitClassFilterTest {
 
     @Test
     void nested_classes_reach_the_runner_and_the_stamp() {
-        ForkSpec kept = new ForkSpec(
-                true, false, 0, false, List.of(), List.of(), List.of(), List.of(), List.of(), false, true);
+        ForkSpec kept =
+                new ForkSpec(true, false, 0, false, List.of(), List.of(), List.of(), List.of(), List.of(), false, true);
         ForkSpec dropped = classes(List.of(), List.of());
         assertThat(kept.runnerArgs(SuiteFilter.NONE, List.of())).contains(ForkSpec.NESTED_CLASSES_ARG);
         assertThat(dropped.runnerArgs(SuiteFilter.NONE, List.of())).doesNotContain(ForkSpec.NESTED_CLASSES_ARG);

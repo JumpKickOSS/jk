@@ -564,19 +564,7 @@ record GradleModel(
                 compilerArgs == null || !Jsonl.has(compilerArgs, COMPILE_TEST_JAVA)
                         ? null
                         : Jsonl.strArray(compilerArgs, COMPILE_TEST_JAVA),
-                testJson == null
-                        ? null
-                        : new TestTask(
-                                Jsonl.strMap(testJson, SYSTEM_PROPERTIES),
-                                Jsonl.strArray(testJson, JVM_ARGS),
-                                (int) Math.min(
-                                        Integer.MAX_VALUE, Math.max(0, Jsonl.longValue(testJson, FORK_EVERY, 0))),
-                                Jsonl.has(testJson, MACHINE_JVM_ARGS)
-                                        ? Jsonl.strArray(testJson, MACHINE_JVM_ARGS)
-                                        : List.of(),
-                                Jsonl.has(testJson, INCLUDES) ? Jsonl.strArray(testJson, INCLUDES) : List.of(),
-                                Jsonl.has(testJson, EXCLUDES) ? Jsonl.strArray(testJson, EXCLUDES) : List.of(),
-                                Jsonl.bool(testJson, READS_JAR, false)),
+                testTask(testJson),
                 Jsonl.str(p, ARCHIVES_NAME),
                 publications,
                 ruled(Jsonl.nested(p, RULED)),
@@ -584,6 +572,19 @@ record GradleModel(
                 schemaRegistry(Jsonl.nested(p, SCHEMA_REGISTRY)),
                 asyncApiSpecs(p),
                 Jsonl.has(p, JAR_EXCLUDES) ? Jsonl.strArray(p, JAR_EXCLUDES) : List.of());
+    }
+
+    /** The {@code test} task's settings; null without the task. */
+    private static @Nullable TestTask testTask(@Nullable String testJson) {
+        if (testJson == null) return null;
+        return new TestTask(
+                Jsonl.strMap(testJson, SYSTEM_PROPERTIES),
+                Jsonl.strArray(testJson, JVM_ARGS),
+                (int) Math.min(Integer.MAX_VALUE, Math.max(0, Jsonl.longValue(testJson, FORK_EVERY, 0))),
+                Jsonl.has(testJson, MACHINE_JVM_ARGS) ? Jsonl.strArray(testJson, MACHINE_JVM_ARGS) : List.of(),
+                Jsonl.has(testJson, INCLUDES) ? Jsonl.strArray(testJson, INCLUDES) : List.of(),
+                Jsonl.has(testJson, EXCLUDES) ? Jsonl.strArray(testJson, EXCLUDES) : List.of(),
+                Jsonl.bool(testJson, READS_JAR, false));
     }
 
     private static List<AsyncApiSpec> asyncApiSpecs(String project) {

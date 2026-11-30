@@ -314,23 +314,7 @@ final class ManifestBuildTable {
                 if (!str.isBlank()) s.testSerialTags.add(str);
             }
         }
-        // [test] exclude-classes — class patterns no suite runs, in --class syntax.
-        readStrings(
-                test,
-                "exclude-classes",
-                "class patterns: exclude-classes = [\"*PerformanceTest\"]",
-                s.testExcludeClasses);
-        // [test] include-classes — class patterns the default suite's classes must match (Surefire's
-        // <includes>, Gradle's test include); none: every class.
-        readStrings(
-                test,
-                "include-classes",
-                "class patterns: include-classes = [\"*Test\"]",
-                s.testIncludeClasses);
-        // [test] nested-classes — a nested class an engine reports as a class of its own runs.
-        s.testNestedClasses = Boolean.TRUE.equals(optionalBool(test, "nested-classes", "[test].nested-classes"));
-        // [test] on-jar — the tests read the module's jar in place of its classes tree.
-        s.testOnJar = Boolean.TRUE.equals(optionalBool(test, "on-jar", "[test].on-jar"));
+        readTestScan(test, s);
         // [test] exclude-src — globs over a test source's path under its root; matches are not compiled.
         readStrings(test, "exclude-src", "source globs: exclude-src = [\"**/*Benchmark*\"]", s.testExcludeSrc);
         // [test] exclude-dependencies — group:artifact coordinates the test JVM's classpath leaves out.
@@ -629,6 +613,23 @@ final class ManifestBuildTable {
     }
 
     /** A non-blank string array under {@code [test].<key>}, appended to {@code out} without repeats. */
+    /** {@code [test] exclude-classes}, {@code include-classes}, {@code nested-classes} and {@code on-jar}: the declared test selection. */
+    private static void readTestScan(TomlTable test, Settings s) {
+        // [test] exclude-classes — class patterns no suite runs, in --class syntax.
+        readStrings(
+                test,
+                "exclude-classes",
+                "class patterns: exclude-classes = [\"*PerformanceTest\"]",
+                s.testExcludeClasses);
+        // [test] include-classes — class patterns the default suite's classes must match (Surefire's
+        // <includes>, Gradle's test include); none: every class.
+        readStrings(test, "include-classes", "class patterns: include-classes = [\"*Test\"]", s.testIncludeClasses);
+        // [test] nested-classes — a nested class an engine reports as a class of its own runs.
+        s.testNestedClasses = Boolean.TRUE.equals(optionalBool(test, "nested-classes", "[test].nested-classes"));
+        // [test] on-jar — the tests read the module's jar in place of its classes tree.
+        s.testOnJar = Boolean.TRUE.equals(optionalBool(test, "on-jar", "[test].on-jar"));
+    }
+
     private static void readStrings(TomlTable test, String key, String expected, List<String> out) {
         if (!test.contains(key)) return;
         if (!(test.get(key) instanceof TomlArray values)) {

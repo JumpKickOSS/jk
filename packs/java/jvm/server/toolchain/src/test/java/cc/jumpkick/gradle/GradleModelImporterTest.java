@@ -416,7 +416,7 @@ class GradleModelImporterTest {
     }
 
     /**
-     * mockito-core (JK-JEMQR): the test task's include patterns are [test] include-classes, a test
+     * mockito-core: the test task's include patterns are [test] include-classes, a test
      * classpath holding the project's own jar in place of its classes is on-jar, and the jar task's
      * excludes are [jar] exclude, so the tests see what Gradle's tests see.
      */
@@ -438,11 +438,13 @@ class GradleModelImporterTest {
         String rendered = JkBuildRenderer.render(api);
         assertThat(rendered)
                 .contains("include-classes = [\"*Test\"]\non-jar = true\n")
-                .contains("\n[jar]\nexclude = [\"org/mockito/internal/creation/bytebuddy/inject/MockMethodDispatcher.class\"]\n");
+                .contains(
+                        "\n[jar]\nexclude = [\"org/mockito/internal/creation/bytebuddy/inject/MockMethodDispatcher.class\"]\n");
         JkBuild reparsed = JkBuildParser.parse(rendered);
         assertThat(reparsed.build().testScan()).isEqualTo(api.build().testScan());
         assertThat(reparsed.build().jarExclude()).isEqualTo(api.build().jarExclude());
-        JkBuild plain = module(GradleModelImporter.importModel(THREE_MODULES, Path.of("/tmp/shop"), RefreshVersions.NONE), "api");
+        JkBuild plain = module(
+                GradleModelImporter.importModel(THREE_MODULES, Path.of("/tmp/shop"), RefreshVersions.NONE), "api");
         assertThat(plain.build().testScan()).isEqualTo(BuildBlock.TestScan.DEFAULT);
         assertThat(plain.build().jarExclude()).isEmpty();
     }

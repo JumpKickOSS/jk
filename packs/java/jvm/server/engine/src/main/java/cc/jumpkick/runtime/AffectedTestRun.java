@@ -83,8 +83,7 @@ public final class AffectedTestRun {
         List<TestClassIndex.Entry> scanned = TestClassIndex.scan(testClasses, production, tagClasspath);
         Map<String, ClassTags> tags = new HashMap<>();
         for (TestClassIndex.Entry t : scanned) tags.put(t.className(), new ClassTags(t.classTags(), t.tags()));
-        Predicate<String> runs =
-                suites.withTags(tags::get).runnable(JUnitClassFilter.unrunClasses(project.build()));
+        Predicate<String> runs = suites.withTags(tags::get).runnable(JUnitClassFilter.unrunClasses(project.build()));
         List<TestClassIndex.Entry> tests =
                 scanned.stream().filter(t -> runs.test(t.className())).toList();
         // run-tests only executes when compile-test found test sources, so an empty scan after

@@ -72,9 +72,11 @@ class MemberClassesTest {
 
     @Test
     void the_runner_reads_nested_classes_from_its_arguments() {
-        assertThat(TestRunner.Args.parse(new String[] {"--scan-classpath=x", "--nested-classes"}).nestedClasses())
+        assertThat(TestRunner.Args.parse(new String[] {"--scan-classpath=x", "--nested-classes"})
+                        .nestedClasses())
                 .isTrue();
-        assertThat(TestRunner.Args.parse(new String[] {"--scan-classpath=x"}).nestedClasses()).isFalse();
+        assertThat(TestRunner.Args.parse(new String[] {"--scan-classpath=x"}).nestedClasses())
+                .isFalse();
     }
 
     /** A leaf test under a class the engine {@code engineId} reports directly. */

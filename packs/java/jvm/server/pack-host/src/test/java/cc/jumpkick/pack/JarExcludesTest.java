@@ -29,11 +29,15 @@ class JarExcludesTest {
     @Test
     void ant_wildcards_and_directories() {
         Predicate<String> out = JarExcludes.matcher(List.of("**/*.txt", "org/acme/internal/", "META-INF/maven"));
-        assertThat(out.test("notes.txt")).as("a leading **/ matches at the root").isTrue();
+        assertThat(out.test("notes.txt"))
+                .as("a leading **/ matches at the root")
+                .isTrue();
         assertThat(out.test("org/acme/notes.txt")).isTrue();
         assertThat(out.test("org/acme/internal/Hidden.class")).isTrue();
         assertThat(out.test("org/acme/internal/deep/Hidden.class")).isTrue();
-        assertThat(out.test("META-INF/maven/org.acme/pom.xml")).as("a directory named alone").isTrue();
+        assertThat(out.test("META-INF/maven/org.acme/pom.xml"))
+                .as("a directory named alone")
+                .isTrue();
         assertThat(out.test("org/acme/Visible.class")).isFalse();
     }
 

@@ -415,7 +415,7 @@ class PomTestPluginImportTest {
     }
 
     /**
-     * guava's Surefire selection (JK-FDN50): an include of every class file and three regex
+     * guava's Surefire selection: an include of every class file and three regex
      * excludes, which replace Surefire's default exclude of nested classes. jk writes no include
      * (every class), the regexes as {@code regex:} patterns over the class name, and {@code
      * nested-classes}, so jk runs the classes Maven runs.
@@ -455,7 +455,8 @@ class PomTestPluginImportTest {
                 .noneMatch(m -> m.startsWith("maven-surefire-plugin <excludes>"))
                 .noneMatch(m -> m.startsWith("maven-surefire-plugin <includes>"));
         JkBuild reparsed = JkBuildParser.parse(JkBuildRenderer.render(build));
-        assertThat(reparsed.build().testExcludeClasses()).isEqualTo(build.build().testExcludeClasses());
+        assertThat(reparsed.build().testExcludeClasses())
+                .isEqualTo(build.build().testExcludeClasses());
         assertThat(reparsed.build().testScan()).isEqualTo(build.build().testScan());
     }
 

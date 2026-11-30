@@ -106,7 +106,9 @@ final class TestPlugins {
         BuildBlock.TestScan scan = tags.scan();
         // The module's runnable classes are Surefire's and Failsafe's: a class the integration
         // suite claims stays runnable beside Surefire's includes.
-        if (!scan.includeClasses().isEmpty() && integration != null && !integration.classes().isEmpty()) {
+        if (!scan.includeClasses().isEmpty()
+                && integration != null
+                && !integration.classes().isEmpty()) {
             List<String> include = new ArrayList<>(scan.includeClasses());
             for (String c : integration.classes()) if (!include.contains(c)) include.add(c);
             scan = new BuildBlock.TestScan(include, scan.nestedClasses(), scan.onJar());

@@ -32,7 +32,8 @@ final class ManifestJar {
         if (table == null) return List.of();
         rejectUnknownKeys(table, KEYS, "[jar]");
         if (!table.contains("exclude")) return List.of();
-        if (!(table.get("exclude") instanceof TomlArray values)) throw JkBuildParseException.at(table, "exclude", SHAPE);
+        if (!(table.get("exclude") instanceof TomlArray values))
+            throw JkBuildParseException.at(table, "exclude", SHAPE);
         List<String> out = new ArrayList<>();
         for (int i = 0; i < values.size(); i++) {
             if (!(values.get(i) instanceof String glob) || glob.isBlank()) {

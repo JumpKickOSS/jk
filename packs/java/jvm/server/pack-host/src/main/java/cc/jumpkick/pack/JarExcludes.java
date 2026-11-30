@@ -24,7 +24,8 @@ final class JarExcludes {
         for (String raw : globs) {
             String glob = raw.endsWith("/") ? raw + "**" : raw;
             matchers.add(FileSystems.getDefault().getPathMatcher("glob:" + glob));
-            if (glob.startsWith("**/")) matchers.add(FileSystems.getDefault().getPathMatcher("glob:" + glob.substring(3)));
+            if (glob.startsWith("**/"))
+                matchers.add(FileSystems.getDefault().getPathMatcher("glob:" + glob.substring(3)));
             // A directory named alone excludes what lies under it, as an Ant pattern's directory does.
             if (!glob.endsWith("**")) matchers.add(FileSystems.getDefault().getPathMatcher("glob:" + glob + "/**"));
         }
