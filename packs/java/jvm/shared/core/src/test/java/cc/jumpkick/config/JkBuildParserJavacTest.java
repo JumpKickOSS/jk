@@ -80,6 +80,25 @@ class JkBuildParserJavacTest {
         assertThat(b.project().javaRelease()).isEqualTo(25);
     }
 
+    /** {@code source-target = true}: the compiles target the level against the build JDK, as Maven's {@code <source>}/{@code <target>}. */
+    @Test
+    void source_target_is_a_switch_of_the_main_table() {
+        JkBuild b = JkBuildParser.parse(JkBuildParserFixtures.PROJECT + """
+
+                [javac]
+                source-target = true
+                """);
+        assertThat(b.build().javac().sourceTarget()).isTrue();
+        assertThat(JkBuildParser.parse(JkBuildParserFixtures.PROJECT).build().javac().sourceTarget()).isFalse();
+        assertThatThrownBy(() -> JkBuildParser.parse(JkBuildParserFixtures.PROJECT + """
+
+                        [javac]
+                        source-target = "yes"
+                        """))
+                .isInstanceOf(JkBuildParseException.class)
+                .hasMessage("[javac].source-target must be true or false");
+    }
+
     @Test
     void an_unknown_key_is_refused_naming_the_known_ones() {
         assertThatThrownBy(() -> JkBuildParser.parse(JkBuildParserFixtures.PROJECT + """
@@ -88,7 +107,7 @@ class JkBuildParserJavacTest {
                         plugin = { ErrorProne = {} }
                         """))
                 .isInstanceOf(JkBuildParseException.class)
-                .hasMessage("[javac] unknown key `plugin` — expected one of: plugins, args, test");
+                .hasMessage("[javac] unknown key `plugin` — expected one of: plugins, args, test, source-target");
         assertThatThrownBy(() -> JkBuildParser.parse(JkBuildParserFixtures.PROJECT + """
 
                         [javac.plugins.ErrorProne]

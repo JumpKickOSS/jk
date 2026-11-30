@@ -18,6 +18,8 @@ public final class JavacLevel {
 
     private static final List<String> MODULE_GRAPH = List.of("--add-modules", "--add-exports", "--add-reads");
 
+    private static final List<String> LEVEL = List.of("-source", "--source", "-target", "--target", "--release");
+
     private JavacLevel() {}
 
     /**
@@ -40,12 +42,52 @@ public final class JavacLevel {
         return List.copyOf(out);
     }
 
-    /** The level options for {@code release}, given the compile's other arguments; empty for {@code 0}. */
+    /**
+     * The level options for {@code release}, given the compile's other arguments; empty for {@code
+     * 0}, and when the arguments already set the level ({@link #againstJdk}).
+     */
     public static List<String> options(int release, List<String> args) {
-        if (release <= 0) return List.of();
+        if (release <= 0 || setsLevel(args)) return List.of();
         String level = Integer.toString(release);
         if (exportsSystemModule(args)) return List.of("-source", level, "-target", level, "-Xlint:-options");
         return List.of("--release", level);
+    }
+
+    /**
+     * {@code args} compiled at {@code release} against the running JDK's whole API, {@code -source N
+     * -target N} ahead of them, as the Maven compiler plugin compiles a POM that writes {@code
+     * <source>}/{@code <target>} and no {@code <release>}: guava calls JDK 9 APIs and {@code
+     * sun.misc.Unsafe} behind runtime checks from Java 8 code, which {@code --release 8} hides.
+     */
+    public static List<String> againstJdk(int release, List<String> args) {
+        if (release <= 0 || setsLevel(args)) return args;
+        List<String> out = new ArrayList<>(List.of("-source", Integer.toString(release), "-target", Integer.toString(release), "-Xlint:-options"));
+        out.addAll(args);
+        return List.copyOf(out);
+    }
+
+    /** {@code args} without the options that set the level ({@code -source}, {@code -target}, {@code --release}, either spelling). */
+    public static List<String> withoutLevel(List<String> args) {
+        List<String> out = new ArrayList<>();
+        for (int i = 0; i < args.size(); i++) {
+            String a = args.get(i);
+            if (LEVEL.contains(a)) {
+                i++;
+            } else if (LEVEL.stream().noneMatch(flag -> flag.startsWith("--") && a.startsWith(flag + "="))) {
+                out.add(a);
+            }
+        }
+        return List.copyOf(out);
+    }
+
+
+    /** Whether {@code args} set the language level themselves ({@code -source}, {@code --source}, {@code --release}). */
+    public static boolean setsLevel(List<String> args) {
+        for (String a : args) {
+            if (a.equals("-source") || a.equals("--source") || a.equals("--release")) return true;
+            if (a.startsWith("--source=") || a.startsWith("--release=")) return true;
+        }
+        return false;
     }
 
     /**

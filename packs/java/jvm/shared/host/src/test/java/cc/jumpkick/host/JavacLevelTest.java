@@ -48,4 +48,20 @@ class JavacLevelTest {
         assertThat(JavacLevel.exportsSystemModule(List.of("--add-modules", "jdk.javadoc")))
                 .isFalse();
     }
+
+    /**
+     * Against the build JDK ({@code [javac] source-target}): {@code -source N -target N} ahead of the
+     * arguments, no {@code --release} beside them, and a versioned compile drops them for its own.
+     */
+    @Test
+    void against_the_jdk_the_arguments_set_the_level() {
+        List<String> args = JavacLevel.againstJdk(8, List.of("-parameters"));
+        assertThat(args).containsExactly("-source", "8", "-target", "8", "-Xlint:-options", "-parameters");
+        assertThat(JavacLevel.setsLevel(args)).isTrue();
+        assertThat(JavacLevel.options(8, args)).isEmpty();
+        assertThat(JavacLevel.againstJdk(8, args)).isEqualTo(args);
+        assertThat(JavacLevel.withoutLevel(args)).containsExactly("-Xlint:-options", "-parameters");
+        assertThat(JavacLevel.withoutLevel(List.of("--release=9", "-g"))).containsExactly("-g");
+        assertThat(JavacLevel.options(8, List.of("-parameters"))).containsExactly("--release", "8");
+    }
 }

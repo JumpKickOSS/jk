@@ -56,7 +56,8 @@ public final class JavadocTool {
         List<String> opts = new ArrayList<>(List.of("-quiet", "-notimestamp", "-encoding", "UTF-8"));
         if (mode != JavadocMode.STRICT) opts.add("-Xdoclint:none");
         if (release > 0) {
-            opts.add(JavacLevel.exportsSystemModule(javacArgs) ? "-source" : "--release");
+            boolean source = JavacLevel.exportsSystemModule(javacArgs) || JavacLevel.setsLevel(javacArgs);
+            opts.add(source ? "-source" : "--release");
             opts.add(Integer.toString(release));
         }
         opts.addAll(JavacLevel.moduleGraphOptions(javacArgs));

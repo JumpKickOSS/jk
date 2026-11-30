@@ -655,7 +655,7 @@ public final class ManifestBuild {
     }
 
     /** The keys {@code [javac]} may carry. */
-    public static final List<String> JAVAC_KEYS = List.of("plugins", "args", "test");
+    public static final List<String> JAVAC_KEYS = List.of("plugins", "args", "test", "source-target");
 
     /**
      * The keys {@code [javac.test]} may carry: the same shape, one level only, plus {@code release}
@@ -737,7 +737,11 @@ public final class ManifestBuild {
             }
         }
         List<String> args = stringArray(javac.get(List.of("args")), at + ".args");
-        return new JavacConfig(plugins, args, test, release);
+        Object sourceTarget = javac.get(List.of("source-target"));
+        if (sourceTarget != null && !(sourceTarget instanceof Boolean)) {
+            throw new JkBuildParseException(at + ".source-target must be true or false");
+        }
+        return new JavacConfig(plugins, args, test, release, Boolean.TRUE.equals(sourceTarget));
     }
 
     /** {@code raw} as an array of strings; absent is empty. */

@@ -22,12 +22,18 @@ import org.jspecify.annotations.Nullable;
  * {@code java} level — a JDK 17 library whose suite uses a JDK 21 API. Null on the main table
  * always (the module's level is {@code java = N}), and null on the test table when the suite is
  * compiled at the module's level.
+ *
+ * <p>{@code sourceTarget} is {@code [javac] source-target = true}: both compiles target the
+ * module's level with {@code -source N -target N} against the build JDK's whole API, as Maven
+ * compiles a POM that writes {@code <source>}/{@code <target>} and no {@code <release>}, in place
+ * of {@code --release N} (which holds the code to that release's API).
  */
 public record JavacConfig(
         Map<String, List<String>> plugins,
         List<String> args,
         @Nullable JavacConfig test,
-        @Nullable Integer release) {
+        @Nullable Integer release,
+        boolean sourceTarget) {
 
     public static final JavacConfig EMPTY = new JavacConfig(Map.of(), List.of(), null, null);
 
@@ -36,6 +42,17 @@ public record JavacConfig(
         if (plugins != null) plugins.forEach((name, options) -> ordered.put(name, List.copyOf(options)));
         plugins = Collections.unmodifiableMap(ordered);
         args = args == null ? List.of() : List.copyOf(args);
+    }
+
+    /** Compiled with {@code --release}. */
+    public JavacConfig(
+            Map<String, List<String>> plugins, List<String> args, @Nullable JavacConfig test, @Nullable Integer release) {
+        this(plugins, args, test, release, false);
+    }
+
+    /** These settings compiled against the build JDK ({@code source-target}) or not. */
+    public JavacConfig withSourceTarget(boolean on) {
+        return new JavacConfig(plugins, args, test, release, on);
     }
 
     /** The main table with a test view and no test-only release. */
@@ -70,6 +87,6 @@ public record JavacConfig(
     }
 
     public boolean isEmpty() {
-        return plugins.isEmpty() && args.isEmpty();
+        return plugins.isEmpty() && args.isEmpty() && !sourceTarget;
     }
 }

@@ -3,6 +3,7 @@ package cc.jumpkick.pack;
 
 import cc.jumpkick.compile.JavadocTool;
 import cc.jumpkick.host.Hashing;
+import cc.jumpkick.host.JavacLevel;
 import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.host.Os;
 import cc.jumpkick.host.ProcessEnv;
@@ -232,7 +233,12 @@ final class Shipping {
         ins.addAll(c.siblingClasspath());
         Planner.addPackages(ins, c.r().compileMain(), "classpath");
         List<String> options =
-                JavadocTool.options(docMode, m.release(), b.javac().args());
+                JavadocTool.options(
+                        docMode,
+                        m.release(),
+                        b.javac().sourceTarget()
+                                ? JavacLevel.againstJdk(m.release(), b.javac().args())
+                                : b.javac().args());
         out.add(J.obj(
                 "id",
                 javadocAction,

@@ -371,6 +371,7 @@ public final class PomImporter {
                 .build();
         jkBuild = withTestRelease(jkBuild, em.model());
         jkBuild = NullnessImport.map(jkBuild, report);
+        jkBuild = withSourceTarget(jkBuild, em.model(), report);
         Map<String, String> manifest = new LinkedHashMap<>(PluginFacts.manifestEntries(em.model()));
         // A [multi-release] jar carries the attribute already.
         if (!releases.isEmpty()) manifest.remove(Attributes.Name.MULTI_RELEASE.toString());
@@ -766,7 +767,11 @@ public final class PomImporter {
             // Kept: the toolchain JDK cross-compiles with --release, as Maven's newer javac does; a
             // raise would change what compiles (an API overload added later is ambiguous at 17).
             report.warning(declared.get().origin() + " " + release + " kept as java = " + release
-                    + ", below JumpKick's minimum " + PluginFacts.JAVA_FLOOR + ": compiled with --release " + release);
+                    + ", below JumpKick's minimum " + PluginFacts.JAVA_FLOOR + ": compiled with "
+                    + (PluginFacts.compilesAgainstJdk(model)
+                            ? "-source/-target " + release + " against the build JDK's API, as Maven does"
+                                    + " ([javac] source-target)"
+                            : "--release " + release));
             return release;
         }
         report.warning(declared.get().origin() + " " + release + " raised to java = " + JavaRelease.OLDEST
@@ -779,6 +784,14 @@ public final class PomImporter {
      * module's level ({@code maven.compiler.testRelease}: gson's library at 8, its tests at 11 or
      * 17), so a suite that uses a newer API than the library compiles as under Maven.
      */
+    private static JkBuild withSourceTarget(JkBuild build, Model model, ImportReport.Builder report) {
+        if (build.project().java() <= 0 || !PluginFacts.compilesAgainstJdk(model)) return build;
+        // Below the floor javaLevel's row already says how the level compiles.
+        if (build.project().java() >= PluginFacts.JAVA_FLOOR) report.warning("<source>/<target> without <release>: [javac] source-target = true, compiled with -source/-target"
+                + " against the build JDK's API as Maven does (--release would hide the JDK's newer and internal APIs)");
+        return build.withBuild(build.build().withJavac(build.build().javac().withSourceTarget(true)));
+    }
+
     private static JkBuild withTestRelease(JkBuild build, Model model) {
         int level = build.project().java();
         Optional<Integer> test = PluginFacts.testLevel(model);

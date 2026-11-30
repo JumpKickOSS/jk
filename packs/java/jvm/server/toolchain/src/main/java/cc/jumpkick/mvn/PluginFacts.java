@@ -200,6 +200,15 @@ final class PluginFacts {
     }
 
     /**
+     * Whether Maven compiles the module with {@code -source}/{@code -target} against the build JDK's
+     * API: its level comes from {@code <source>}/{@code <target>} (or {@code maven.compiler.source},
+     * {@code .target}) and nothing names a {@code release}.
+     */
+    static boolean compilesAgainstJdk(Model model) {
+        return compilerLevel(model).map(l -> !l.origin().contains("release")).orElse(false);
+    }
+
+    /**
      * The test compile's own level: {@code maven.compiler.testRelease} (or {@code testTarget},
      * {@code testSource}), else the compiler plugin's {@code <testRelease>} ({@code <testTarget>},
      * {@code <testSource>}) on the plugin or an execution. Empty when the tests compile at the

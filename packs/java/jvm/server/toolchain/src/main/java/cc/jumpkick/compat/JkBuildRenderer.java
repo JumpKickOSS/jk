@@ -363,6 +363,7 @@ public final class JkBuildRenderer {
         if (javac.isEmpty() && test == null) return;
         if (!javac.isEmpty()) {
             sb.append("\n[javac]\n");
+            if (javac.sourceTarget()) sb.append("source-target = true\n");
             if (!javac.args().isEmpty())
                 sb.append("args = ").append(list(javac.args())).append('\n');
         }

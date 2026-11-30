@@ -7,6 +7,7 @@ import cc.jumpkick.config.Session;
 import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.config.WorkspaceClasspath;
 import cc.jumpkick.host.Hashing;
+import cc.jumpkick.host.JavacLevel;
 import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.jsonl.MiniJson;
@@ -101,9 +102,16 @@ final class MemberActions {
 
     List<Object> plan() throws IOException {
         JavacConfig javac = b.javac();
-        JavacArgs args = javacArgs(javac);
         int release = m.release();
         int testRelease = javac.testRelease(release);
+        JavacArgs args = javacArgs(javac);
+        // [javac] source-target: -source/-target against the build JDK, as Maven's <source>/<target>.
+        if (javac.sourceTarget()) {
+            args = new JavacArgs(
+                    JavacLevel.againstJdk(release, args.main()),
+                    JavacLevel.againstJdk(testRelease, args.test()),
+                    args.plugged());
+        }
         List<Object> out = new ArrayList<>();
         // The suite directories beside the default suite's that the selection compiles (jk's
         // TestSuites.compiled); none for the default suite alone.

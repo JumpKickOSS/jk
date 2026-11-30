@@ -2,6 +2,7 @@
 package cc.jumpkick.pack;
 
 import cc.jumpkick.host.Classpaths;
+import cc.jumpkick.host.JavacLevel;
 import cc.jumpkick.host.ModuleDescriptors;
 import cc.jumpkick.host.ModulePath;
 import cc.jumpkick.host.PathUtil;
@@ -83,7 +84,8 @@ final class Versions {
             List<Path> cp = new ArrayList<>(lower.reversed());
             cp.add(classes);
             cp.addAll(classpath);
-            List<String> options = new ArrayList<>(args);
+            // Each entry compiles at its own --release, whatever level the main compile's args set.
+            List<String> options = new ArrayList<>(JavacLevel.withoutLevel(args));
             Path moduleInfo = moduleInfo(srcs);
             ModulePath.Declared module = moduleInfo == null ? null : ModulePath.declared(moduleInfo);
             if (module != null) {

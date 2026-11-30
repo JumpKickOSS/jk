@@ -123,13 +123,14 @@ class MavenImportRoundTripTest {
     void a_release_17_pom_writes_the_level_and_no_jdk_pin() {
         JkBuild imported = importPom(levelPom("<maven.compiler.release>17</maven.compiler.release>"));
         String rendered = JkBuildRenderer.render(imported);
-        assertThat(rendered).contains("java     = 17").doesNotContain("jdk");
+        assertThat(rendered).contains("java     = 17").doesNotContain("jdk").doesNotContain("source-target");
         assertThat(JkBuildParser.parse(rendered).project().jdk()).isNull();
     }
 
     @Test
     void a_source_8_pom_keeps_its_level_with_a_row() {
-        // commons-io: FileSystems.newFileSystem(path, null) compiles at 8 and is ambiguous from 13.
+        // A level from source/target alone (commons-io's comes from commons-parent's release, set on
+        // JDK 9 and later, and keeps --release: its newFileSystem(path, null) is ambiguous from 13).
         var result = importer.importFromBytes(levelPom(
                         "<maven.compiler.source>1.8</maven.compiler.source><maven.compiler.target>1.8</maven.compiler.target>")
                 .getBytes(StandardCharsets.UTF_8));
@@ -139,7 +140,12 @@ class MavenImportRoundTripTest {
         assertThat(result.report().issues())
                 .extracting(i -> i.message())
                 .contains(
-                        "maven.compiler.target 8 kept as java = 8, below JumpKick's minimum 17: compiled with --release 8");
+                        "maven.compiler.target 8 kept as java = 8, below JumpKick's minimum 17: compiled with"
+                                + " -source/-target 8 against the build JDK's API, as Maven does ([javac] source-target)");
+        // Maven's <source>/<target> compile against the build JDK, not --release (guava's Java 8 code
+        // calls JDK 9 APIs and sun.misc.Unsafe behind runtime checks).
+        assertThat(rendered).contains("source-target = true");
+        assertThat(JkBuildParser.parse(rendered).build().javac().sourceTarget()).isTrue();
     }
 
     @Test
