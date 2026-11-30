@@ -100,6 +100,10 @@ type Pipeline struct {
 	closed     bool
 	bindings   map[string]protocol.BoundToolchain // binder memo: pack, kind, request, offline
 	homes      map[string]string                  // toolchain token -> home
+	// unbound remembers the staged role requests nothing installed satisfied, by binder memo key,
+	// at the installs count they were tried at (installs): a no-op does not ask the host again.
+	unbound  map[string]int
+	installs int
 
 	pkgChecked sync.Map    // laid-down package file -> time.Time its use was last marked
 	maint      maintenance // the cache's retention passes (maintain.go)
@@ -168,7 +172,7 @@ func New(cfg Config) (*Pipeline, error) {
 		log = slog.New(slog.DiscardHandler)
 	}
 	p := &Pipeline{cfg: cfg, log: log, workspaces: map[string]*wsEntry{}, dirRoots: map[string]string{},
-		bindings: map[string]protocol.BoundToolchain{}, homes: map[string]string{}}
+		bindings: map[string]protocol.BoundToolchain{}, homes: map[string]string{}, unbound: map[string]int{}}
 	if cfg.Containment == nil {
 		cfg.Containment = proc.NoContainment()
 		p.cfg.Containment = cfg.Containment

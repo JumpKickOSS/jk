@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -106,7 +107,13 @@ func (b *binder) Bind(ctx context.Context, h *pack.Host, member string, reqs []p
 			// role to the member's toolchain, with a note for the member. A staged role binds
 			// from what is installed until the plan shows its stage runs (fetchStaged).
 			deferred := r.Stage != "" && !b.offline && !b.fetch[member+"\x00"+r.Stage]
-			bt, err := b.bind(ctx, h, r, nil, b.offline || deferred)
+			var bt protocol.BoundToolchain
+			var err error
+			if deferred {
+				bt, err = b.bindInstalled(ctx, h, r)
+			} else {
+				bt, err = b.bind(ctx, h, r, nil, b.offline)
+			}
 			if err != nil {
 				if ctx.Err() != nil {
 					return nil, ctx.Err()
@@ -140,16 +147,52 @@ func (b *binder) Bind(ctx context.Context, h *pack.Host, member string, reqs []p
 	return out, nil
 }
 
-func (b *binder) bind(ctx context.Context, h *pack.Host, r protocol.ToolchainRequest, pin *toolchain.Pin, offline bool) (protocol.BoundToolchain, error) {
+// errStagedUnbound: nothing installed satisfies a staged role's request (bindInstalled).
+var errStagedUnbound = errors.New("nothing installed satisfies it")
+
+// bindInstalled binds a staged role's request from what is installed, without a download: a
+// binding made with the download allowed counts (its install is on disk), and a request nothing
+// satisfied is remembered until the binder installs something, so a no-op asks no host again.
+func (b *binder) bindInstalled(ctx context.Context, h *pack.Host, r protocol.ToolchainRequest) (protocol.BoundToolchain, error) {
 	p := b.p
+	online := b.memoKey(ctx, h, r, nil, false)
+	key := b.memoKey(ctx, h, r, nil, true)
+	p.mu.Lock()
+	memo, ok := p.bindings[online]
+	at, tried := p.unbound[key]
+	installs := p.installs
+	p.mu.Unlock()
+	if ok && dirExists(memo.Home) {
+		return memo, nil
+	}
+	if tried && at == installs {
+		return protocol.BoundToolchain{}, errStagedUnbound
+	}
+	bt, err := b.bind(ctx, h, r, nil, true)
+	if err != nil && ctx.Err() == nil {
+		p.mu.Lock()
+		p.unbound[key] = installs
+		p.mu.Unlock()
+	}
+	return bt, err
+}
+
+// memoKey is the binder memo's key for r: the pack, the request, offline, the pin and the job's
+// hints for the kind.
+func (b *binder) memoKey(ctx context.Context, h *pack.Host, r protocol.ToolchainRequest, pin *toolchain.Pin, offline bool) string {
 	pinned := ""
 	if pin != nil {
 		pinned = pin.Token() + fmt.Sprint(pin.Exact)
 	}
 	// The job's environment (the client's) may name a home jkd's own does not: discovery reads
 	// the kind's home variables from it, and the binding is remembered per those values.
+	return strings.Join([]string{h.Name(), r.Kind, r.Request, fmt.Sprint(offline), pinned, b.p.tools.HintKey(r.Kind, jobHints(ctx))}, "\x00")
+}
+
+func (b *binder) bind(ctx context.Context, h *pack.Host, r protocol.ToolchainRequest, pin *toolchain.Pin, offline bool) (protocol.BoundToolchain, error) {
+	p := b.p
 	hints := jobHints(ctx)
-	key := strings.Join([]string{h.Name(), r.Kind, r.Request, fmt.Sprint(offline), pinned, p.tools.HintKey(r.Kind, hints)}, "\x00")
+	key := b.memoKey(ctx, h, r, pin, offline)
 	p.mu.Lock()
 	memo, ok := p.bindings[key]
 	p.mu.Unlock()
@@ -208,6 +251,9 @@ func (b *binder) bind(ctx context.Context, h *pack.Host, r protocol.ToolchainReq
 		if err != nil {
 			return bt, err
 		}
+		p.mu.Lock()
+		p.installs++
+		p.mu.Unlock()
 		bt.Home = inst.Home
 	}
 	p.mu.Lock()
@@ -249,6 +295,9 @@ func (b *binder) selectHere(ctx context.Context, h *pack.Host, desc protocol.Des
 	if err != nil {
 		return protocol.BoundToolchain{}, err
 	}
+	p.mu.Lock()
+	p.installs++
+	p.mu.Unlock()
 	return protocol.BoundToolchain{Toolchain: inst.Token(), Home: inst.Home}, nil
 }
 
