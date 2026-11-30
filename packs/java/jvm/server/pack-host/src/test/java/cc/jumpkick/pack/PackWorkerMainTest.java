@@ -26,6 +26,15 @@ class PackWorkerMainTest {
     }
 
     @Test
+    void procNoneLoadsNoProcessorAndTheLastProcFlagWins() {
+        assertThat(PackWorkerMain.processingOff(List.of("-Xlint:all", "-proc:none"))).isTrue();
+        assertThat(PackWorkerMain.processingOff(List.of("-proc:none", "-proc:full"))).isFalse();
+        assertThat(PackWorkerMain.processingOff(List.of("-proc:full", "-proc:none"))).isTrue();
+        assertThat(PackWorkerMain.processingOff(List.of("-proc:only"))).isFalse();
+        assertThat(PackWorkerMain.processingOff(List.of())).isFalse();
+    }
+
+    @Test
     @SuppressWarnings("unchecked")
     void theCompilerPoolRunsManyCompilesInOneJvmWithItsWarningsOffStdout() {
         Map<String, Object> javac = ((List<Map<String, Object>>)

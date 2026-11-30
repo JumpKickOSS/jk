@@ -41,6 +41,20 @@ public final class ClasspathProcessors {
         return List.copyOf(out);
     }
 
+    /**
+     * The processor path javac's own discovery runs when no {@code -processorpath} is named: the
+     * whole {@code classpath}, in its order, when any entry registers a processor, else none. A
+     * processor loads its helpers from the same classpath the module compiles against (JMH's
+     * generator from jmh-core, a Log4j plugin processor, Dagger's compiler), so the registering
+     * jars alone are not a path it runs on.
+     */
+    public static List<Path> discoveredPath(List<Path> classpath) {
+        for (Path entry : classpath) {
+            if (registersProcessor(entry)) return List.copyOf(classpath);
+        }
+        return List.of();
+    }
+
     /** True when {@code entry} (a jar or a classes directory) carries the service registration. */
     public static boolean registersProcessor(Path entry) {
         if (Files.isDirectory(entry)) return Files.isRegularFile(entry.resolve(SERVICE));

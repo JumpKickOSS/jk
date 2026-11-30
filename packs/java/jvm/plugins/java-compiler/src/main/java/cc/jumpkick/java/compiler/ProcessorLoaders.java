@@ -218,6 +218,13 @@ final class ProcessorLoaders {
                 // loader teardown is best-effort on the failure path
             }
             throw new IllegalStateException("broken annotation processor registration: " + e.getMessage(), e);
+        } catch (LinkageError e) {
+            try {
+                loader.close();
+            } catch (IOException ignored) {
+                // loader teardown is best-effort on the failure path
+            }
+            throw unlinkable(e);
         }
         return new ProcessorLoad(any, loader, pool);
     }
@@ -240,8 +247,22 @@ final class ProcessorLoaders {
             // for entries broken at load time; this guards ones that break mid-compile (a jar
             // rewritten under us).
             throw new IllegalStateException("broken annotation processor registration: " + e.getMessage(), e);
+        } catch (LinkageError e) {
+            throw unlinkable(e);
         }
         return processors;
+    }
+
+    /**
+     * A processor whose class does not link on the processor path (a class it needs is on no entry
+     * of it): named, as a compile failure, not an {@link Error} past every catch of the compile.
+     */
+    static IllegalStateException unlinkable(LinkageError e) {
+        return new IllegalStateException(
+                "an annotation processor on the processor path cannot load (" + e + "): a class it needs is"
+                        + " not on the processor path; add its dependency there, or turn processing off"
+                        + " with -proc:none",
+                e);
     }
 
     /**

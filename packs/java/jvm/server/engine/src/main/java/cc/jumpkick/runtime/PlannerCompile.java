@@ -259,7 +259,7 @@ public final class PlannerCompile {
     public static List<Path> effectiveProcessorPath(List<Path> declared, List<Path> contributed, List<Path> classpath) {
         List<Path> own = !declared.isEmpty()
                 ? declared
-                : ClasspathProcessors.discover(classpath).isEmpty() ? List.of() : classpath;
+                : ClasspathProcessors.discoveredPath(classpath);
         if (contributed.isEmpty()) return List.copyOf(own);
         List<Path> out = new ArrayList<>(own);
         for (Path jar : contributed) {

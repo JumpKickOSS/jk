@@ -35,6 +35,20 @@ class ClasspathProcessorsTest {
     }
 
     @Test
+    void the_discovered_path_is_the_whole_classpath_when_any_entry_registers(@TempDir Path tmp) throws IOException {
+        Path core = jar(tmp.resolve("jmh-core.jar"), false);
+        Path generator = jar(tmp.resolve("jmh-generator-annprocess.jar"), true);
+        Path plain = Files.createDirectories(tmp.resolve("main-classes"));
+
+        assertThat(ClasspathProcessors.discoveredPath(List.of(plain, generator, core)))
+                .as("the generator's helpers in jmh-core ride along, in classpath order")
+                .containsExactly(plain, generator, core);
+        assertThat(ClasspathProcessors.discoveredPath(List.of(plain, core)))
+                .as("no registration: no processor path")
+                .isEmpty();
+    }
+
+    @Test
     void a_rewritten_jar_is_probed_again(@TempDir Path tmp) throws IOException {
         Path jar = jar(tmp.resolve("gen.jar"), false);
         assertThat(ClasspathProcessors.registersProcessor(jar)).isFalse();

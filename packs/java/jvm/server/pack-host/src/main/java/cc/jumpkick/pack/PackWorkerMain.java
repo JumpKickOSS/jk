@@ -314,14 +314,15 @@ public final class PackWorkerMain {
             for (String lib : J.strs(scala, "library"))
                 if (!classpath.contains(Path.of(lib))) classpath.add(Path.of(lib));
         }
+        List<String> args = J.strs(spec, "args");
         List<Path> processorPath = x.inputs("processorpath");
         if (processorPath.isEmpty() && J.bool(spec, "discoverProcessors")) {
-            processorPath = ClasspathProcessors.discover(classpath);
+            processorPath = ClasspathProcessors.discoveredPath(classpath);
         }
+        if (processingOff(args)) processorPath = List.of();
         Path classes = x.output("classes", "test-classes");
         Path report = x.optionalOutput("diagnostics");
         int release = (int) J.num(spec, "release", Runtime.version().feature());
-        List<String> args = J.strs(spec, "args");
         Files.createDirectories(classes);
         List<String> diagLines = new ArrayList<>();
         Outcome failed = null;
@@ -484,6 +485,20 @@ public final class PackWorkerMain {
             roots.put(e.getValue(), state.resolve(STATE_CLASSES));
         }
         return analyses.isEmpty() ? job : job.withProducerAnalyses(analyses, roots);
+    }
+
+    /**
+     * Whether {@code args} turn annotation processing off ({@code -proc:none}, the last {@code -proc:}
+     * flag winning, as javac reads them). Then no processor is loaded at all: javac would run none,
+     * and loading one still instantiates it (commons-parent sets the flag so that a dependency's
+     * processor never runs in the build).
+     */
+    static boolean processingOff(List<String> args) {
+        boolean off = false;
+        for (String a : args) {
+            if (a.startsWith("-proc:")) off = a.equals("-proc:none");
+        }
+        return off;
     }
 
     /**

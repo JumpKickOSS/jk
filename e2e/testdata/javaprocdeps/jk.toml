@@ -1,0 +1,9 @@
+name = "procdeps"
+version = "1.0.0"
+
+[java]
+group = "com.example.procdeps"
+version = 25
+
+[workspace]
+members = ["fmt", "gen", "app"]

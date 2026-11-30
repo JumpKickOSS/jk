@@ -1,0 +1,5 @@
+name = "app"
+
+[java.test-dependencies]
+gen.workspace = true
+junit-jupiter = "6.1.3"

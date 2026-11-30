@@ -39,12 +39,12 @@ final class LangCompile {
         return out;
     }
 
-    /** The processors javac runs on the member's Java: declared, else found on the classpath, as the javac compile finds them. */
+    /** The processor path javac runs on the member's Java: declared, else the classpath when it registers one, as the javac compile finds them. */
     private static List<Path> processors(PackWorkerMain.Exec x, Map<String, Object> spec, List<Path> classpath)
             throws IOException {
         List<Path> declared = x.inputs("processorpath");
         if (!declared.isEmpty() || !J.bool(spec, "discoverProcessors")) return declared;
-        return ClasspathProcessors.discover(classpath);
+        return ClasspathProcessors.discoveredPath(classpath);
     }
 
     private static List<KotlincRequest.Plugin> kotlinPluginsOf(Map<String, Object> spec) {
