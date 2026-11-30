@@ -114,6 +114,22 @@ final class TestJvms {
         return Math.max(1, total < SPLIT_FROM_MS ? 1 : TestWorkers.autoCount(share, walls, null, 0));
     }
 
+    /**
+     * The split to record after a run over {@code ran} JVMs that took {@code elapsedMs} and measured
+     * {@code walls}: {@link #splitOf} the walls, but no more than {@code ran} when the run took no
+     * longer than its slowest class and a quarter: it was bound by that class, and another JVM
+     * would not have finished it sooner. Class walls can add up to more than the JVMs' time (on
+     * commons-lang 209 s of walls ran in 2 JVMs within 90 s), so their sum alone would fork a third
+     * JVM of a 1 GiB heap for nothing.
+     */
+    static int splitAfter(Map<String, Long> walls, int cores, int ran, long elapsedMs) {
+        int split = splitOf(walls, cores);
+        long slowest = 0;
+        for (long w : walls.values()) slowest = Math.max(slowest, w);
+        if (ran >= 1 && slowest > 0 && elapsedMs > 0 && elapsedMs <= slowest + slowest / 4) return Math.min(split, ran);
+        return split;
+    }
+
     /** Where a suite's split is kept as a count, beside its walls: what a plan reads of them. */
     static Path splitFile(Path readsFile) {
         return readsFile.resolveSibling(readsFile.getFileName() + ".split");

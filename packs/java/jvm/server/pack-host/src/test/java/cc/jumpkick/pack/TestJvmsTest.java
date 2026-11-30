@@ -32,6 +32,25 @@ class TestJvmsTest {
     }
 
     @Test
+    void aRunBoundByItsSlowestClassKeepsItsJvmCount() {
+        // commons-lang's walls as the pack recorded them: three slow classes, many fast ones.
+        Map<String, Long> walls = new LinkedHashMap<>();
+        walls.put("a.Locking", 78_000L);
+        walls.put("a.TimeZones", 62_000L);
+        walls.put("a.Parser", 50_000L);
+        for (int i = 0; i < 300; i++) walls.put("a.T" + i, 60L);
+        // The walls alone ask for three (fewer on a host short of memory: TestWorkers.clampByHeap).
+        int byWalls = TestJvms.splitOf(walls, 24);
+        assertThat(byWalls).isBetween(1, 3);
+        // Two JVMs ran it in 85 s, within its slowest class and a quarter: a third would not help.
+        assertThat(TestJvms.splitAfter(walls, 24, 2, 85_000)).isEqualTo(Math.min(byWalls, 2));
+        // Two JVMs that took 150 s were bound by their count: the walls' split stands.
+        assertThat(TestJvms.splitAfter(walls, 24, 2, 150_000)).isEqualTo(byWalls);
+        // A run in more JVMs than the walls ask for records the walls' split.
+        assertThat(TestJvms.splitAfter(walls, 24, 6, 80_000)).isEqualTo(byWalls);
+    }
+
+    @Test
     void eachJvmIsLeasedItsHeapAndJksOverheadBesideTheWorker() {
         TestJvms.Plan p = TestJvms.plan(List.of(), Map.of(), 120, 24);
         assertThat(p.heapBytes()).isEqualTo(TestJvms.DEFAULT_HEAP);

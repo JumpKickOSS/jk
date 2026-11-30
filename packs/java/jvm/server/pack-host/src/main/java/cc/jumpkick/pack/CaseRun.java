@@ -153,6 +153,7 @@ final class CaseRun {
             return new PackWorkerMain.Outcome("succeeded", 0, List.of(), 0);
         }
         int jvms = queue == null ? 1 : Math.min(want, queue.size());
+        long ranFrom = System.nanoTime();
         int exit;
         if (jvms <= 1) {
             Path argfile = argfile(scratch, 0, cp, tmpRoot, reads.flags(), List.of("--scan-classpath=" + scan), tags);
@@ -164,7 +165,8 @@ final class CaseRun {
         if (exit != 0 && J.num(spec, "heapBytes", 0) > 0) {
             exit = climb(exit, jvms, cp, childEnv, tmpRoot, scratch, scan, javaHome, reads, tags);
         }
-        if (wallsFile != null && !classWalls.isEmpty()) rememberWalls(wallsFile, walls, queue);
+        long ranMs = (System.nanoTime() - ranFrom) / 1_000_000;
+        if (wallsFile != null && !classWalls.isEmpty()) rememberWalls(wallsFile, walls, queue, jvms, ranMs);
         String uncacheable = settleReads(reads, cp, javaHome, results, env.keySet());
         PathUtil.deleteRecursively(scratch);
         write(results);
@@ -191,10 +193,12 @@ final class CaseRun {
 
     /**
      * The walls this run measured over the ones it was planned with, for the next plan's split of
-     * the classes over JVMs (and the split itself beside the reads file); classes no longer queued
+     * the classes over JVMs (and the split itself beside the reads file, {@link
+     * TestJvms#splitAfter} this run's {@code ran} JVMs and {@code ranMs}); classes no longer queued
      * are forgotten. Unwritten, the next plan splits as this one did.
      */
-    private void rememberWalls(Path wallsFile, Map<String, Long> walls, @Nullable List<String> queue) {
+    private void rememberWalls(
+            Path wallsFile, Map<String, Long> walls, @Nullable List<String> queue, int ran, long ranMs) {
         Map<String, Long> next = new LinkedHashMap<>(walls);
         next.putAll(classWalls);
         if (queue != null) next.keySet().retainAll(new HashSet<>(queue));
@@ -204,7 +208,7 @@ final class CaseRun {
             if (readsFile != null && !readsFile.isBlank()) {
                 TestJvms.writeSplit(
                         TestJvms.splitFile(Path.of(readsFile)),
-                        TestJvms.splitOf(next, Runtime.getRuntime().availableProcessors()));
+                        TestJvms.splitAfter(next, Runtime.getRuntime().availableProcessors(), ran, ranMs));
             }
         } catch (IOException unwritten) {
             // the next plan splits as this one did
