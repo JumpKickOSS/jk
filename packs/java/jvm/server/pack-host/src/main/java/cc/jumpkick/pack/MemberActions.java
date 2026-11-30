@@ -32,7 +32,8 @@ import org.jspecify.annotations.Nullable;
  * Groovy or Scala compile ahead of or in place of javac), what it packages ({@link
  * PackageActions}), the test-fixtures compile, the test compile, and its test runs ({@link
  * CaseLaunches}). {@code toolchain} is the member's JDK, which names every compile and jar
- * softly; {@code jdk} the one its tests and its program run on, named exactly.
+ * softly; {@code jdk} the one its program and plugin workers run on, {@code testJdk} the one its
+ * tests run on (the member's own), each named exactly.
  */
 final class MemberActions {
 
@@ -52,6 +53,7 @@ final class MemberActions {
     final Resolutions.Resolved r;
     final String toolchain;
     final Planner.Jdk jdk;
+    final Planner.Jdk testJdk;
     final Planner.Want want;
     final @Nullable Profile profile;
     final JkBuild b;
@@ -69,6 +71,7 @@ final class MemberActions {
             Resolutions.Resolved r,
             String toolchain,
             Planner.Jdk jdk,
+            Planner.Jdk testJdk,
             Planner.Want want,
             @Nullable Profile profile) {
         this.seams = seams;
@@ -76,6 +79,7 @@ final class MemberActions {
         this.r = r;
         this.toolchain = toolchain;
         this.jdk = jdk;
+        this.testJdk = testJdk;
         this.want = want;
         this.profile = profile;
         this.b = m.build();

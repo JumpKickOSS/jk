@@ -261,12 +261,16 @@ final class Planner {
             home = own.toString();
             toolchain = ownToolchain;
         }
-        // What the tests and jk run run on: the member's JDK, unless it is older than the one
-        // the pack compiles with. Then [java] version is a language level (compiled with
-        // --release), and the suite runs on the compiler's JDK, as under jk's engine.
+        // What jk run and the plugin workers run on: the member's JDK, unless it is older than
+        // the one the pack compiles with (its workers are built for the pack's). Then [java]
+        // version is a language level (compiled with --release).
         Jdk runs = feature(Path.of(home)) >= Runtime.version().feature()
                 ? new Jdk(toolchain, home)
                 : new Jdk(ownToolchain, own.toString());
+        // What the tests run on: the member's JDK whatever its level, as jk's engine forks them
+        // on the module's JAVA_HOME (the JDK it ensured for [java] version), so a java = 17
+        // suite sees JDK 17's locales and zones; the test runner is built for release 17.
+        Jdk tests = new Jdk(toolchain, home);
         ev.emit("label", J.obj("text", "planning " + m.name()));
         if (!buildable(m, verb, diags)) return;
         Want wantHere = want;
@@ -278,7 +282,7 @@ final class Planner {
             diags.add(manifestDiagnostic(m, "error", "java:profile", m.name() + ": " + e.getMessage()));
             return;
         }
-        List<Object> planned = new MemberActions(seams, m, r, toolchain, runs, wantHere, profile).plan();
+        List<Object> planned = new MemberActions(seams, m, r, toolchain, runs, tests, wantHere, profile).plan();
         actions.addAll(planned);
         if (guardLanes(verb, want, seams.picked().pick())) guarded.add(new Quality.Planned(m, planned));
         // What the member ships beside its jar, and jk install / jk publish (Shipping).

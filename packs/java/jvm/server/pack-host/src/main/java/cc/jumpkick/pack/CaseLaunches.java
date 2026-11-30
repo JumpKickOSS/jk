@@ -194,7 +194,7 @@ final class CaseLaunches {
                 J.list(J.obj("name", "test-results", "path", resultsDir, "kind", "dir")),
                 // The JDK the tests run on, exactly: an update re-runs them.
                 "toolchain",
-                a.jdk.toolchain(),
+                a.testJdk.toolchain(),
                 "toolchainExact",
                 true,
                 "cacheable",
@@ -293,7 +293,7 @@ final class CaseLaunches {
                 "callerEnv",
                 new ArrayList<Object>(reads.callerNames()),
                 "javaHome",
-                a.jdk.home(),
+                a.testJdk.home(),
                 "workspace",
                 (m.javaRoot() == null ? m.dir() : m.javaRoot()).toString(),
                 "reads",
@@ -338,12 +338,14 @@ final class CaseLaunches {
                 + String.join(",", new TreeSet<>(p.declared()));
     }
 
-    /** {@code [test] jvm-args}, then {@code [test] system-properties} as {@code -D} flags. */
+    /**
+     * {@code [test] locale} and {@code timezone} as {@code -Duser.*} flags (en-US and UTC unless the
+     * module says otherwise, none under {@code inherit}), then {@code [test] jvm-args}, then {@code
+     * [test] system-properties} as {@code -D} flags: jk's {@link TestJvm#flags}, so a suite walks the
+     * same default locale and zone on every host, as under jk's engine.
+     */
     static List<String> testJvmArgs(JkBuild b) {
-        TestJvm jvm = b.build().testJvm();
-        List<String> out = new ArrayList<>(jvm.jvmArgs());
-        jvm.systemProperties().forEach((k, v) -> out.add("-D" + k + "=" + v));
-        return out;
+        return new ArrayList<>(b.build().testJvm().flags());
     }
 
     /** The files under {@code dir/rel} ending in {@code suffix}; 0 when there is no such directory. */

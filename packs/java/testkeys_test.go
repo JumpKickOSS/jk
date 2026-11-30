@@ -89,6 +89,8 @@ class JdkTest {
     @Test
     void saysWhereItRan() throws Exception {
         Files.writeString(Path.of("ran-on.txt"), System.getProperty("java.home"));
+        Files.writeString(Path.of("ran-in.txt"), java.util.Locale.getDefault().toLanguageTag() + " "
+                + java.util.TimeZone.getDefault().getID());
     }
 }
 `
@@ -124,19 +126,19 @@ func jdkUnder(prefix string, major int) string {
 	return ""
 }
 
-// TestTestsRunOnTheJDKTheirKeyNames: the test action names exactly the JDK its test JVM runs on.
-// A member bound to a JDK older than the pack's (a language level, compiled with --release) runs
-// its tests on the pack's JDK, as under jk's engine; one bound to another install of the pack's
-// level runs them on that install.
+// TestTestsRunOnTheJDKTheirKeyNames: the test action names exactly the JDK its test JVM runs on,
+// the member's own: a member bound to a JDK older than the pack's (compiled with --release) runs
+// its tests on that JDK, as jk's engine forks them on the module's JAVA_HOME (commons-lang's
+// java = 17 suite walks JDK 17's locales); one bound to another install of the pack's level runs
+// them on that install. The test JVM's locale and zone are pinned (en-US, UTC) as jk's are.
 func TestTestsRunOnTheJDKTheirKeyNames(t *testing.T) {
 	d, home := setup(t)
-	host, _ := filepath.EvalSymlinks(home)
 	cases := []struct {
 		name, prefix string
 		major        int
 		want         func(bound string) string
 	}{
-		{"an older JDK is a language level", "temurin-", 21, func(string) string { return host }},
+		{"an older JDK runs its own level's tests", "temurin-", 17, func(bound string) string { return bound }},
 		{"another install of the pack's level", "graalvm-", jdkMajor(home), func(bound string) string { return bound }},
 	}
 	for _, c := range cases {
@@ -167,6 +169,9 @@ func TestTestsRunOnTheJDKTheirKeyNames(t *testing.T) {
 			ran, err := os.ReadFile(filepath.Join(dir, "ran-on.txt"))
 			if err != nil {
 				t.Fatal(err)
+			}
+			if in, err := os.ReadFile(filepath.Join(dir, "ran-in.txt")); err != nil || string(in) != "en-US UTC" {
+				t.Errorf("the tests ran in %q (%v), want en-US UTC", in, err)
 			}
 			got, _ := filepath.EvalSymlinks(string(ran))
 			if want := c.want(bound); got != want {
