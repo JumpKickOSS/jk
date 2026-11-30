@@ -36,6 +36,10 @@
           },
           "minItems": 1,
           "description": "Workspace-relative, slash-separated paths of the files to extract."
+        },
+        "quick": {
+          "type": "boolean",
+          "description": "The facts the pack can give soonest (exact tier: those of the files a build on this machine compiles), the rest left for a later call without it; the result says partial when it left files. A pack may ignore it."
         }
       },
       "required": [
@@ -59,6 +63,10 @@
           "items": {
             "$ref": "common.schema.json#/$defs/Diagnostic"
           }
+        },
+        "partial": {
+          "type": "boolean",
+          "description": "A quick call left files out; a call without quick answers them."
         }
       },
       "additionalProperties": false

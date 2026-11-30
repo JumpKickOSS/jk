@@ -21,6 +21,9 @@ type exactJob struct {
 	// env is, per pack, the environment its pass runs in, and key that environment's identity.
 	env map[string]map[string]string
 	key map[string]string
+	// quick is, per pack, that the pass asks for its quick facts first (ExtractParams.Quick):
+	// the member has none of that pack's yet and this daemon has run no pass of it.
+	quick map[string]bool
 }
 
 // packResult is one pack's answer to an exact job.
@@ -29,6 +32,8 @@ type packResult struct {
 	frags []*graph.Fragment
 	diags []protocol.Diagnostic
 	err   error
+	// partial: a quick answer that left files for a full pass (ExtractResult.Partial).
+	partial bool
 	// kept are files covered by fragments byte-identical to ones the last pass applied (not
 	// decoded again: their facts are in the linker already); seen the raw digests of every
 	// fragment of this answer with the files each covers.
@@ -147,6 +152,7 @@ func (st *wsState) exactLoop() {
 		w := st.ws
 		if len(jobs) == 0 || ctx.Err() != nil {
 			st.stopWorking()
+			st.dropColdLinker() // a background refresh's pass: its result may be on disk already
 			st.mu.Unlock()
 			return
 		}
@@ -163,17 +169,16 @@ func (st *wsState) exactLoop() {
 			for _, pack := range j.packs {
 				pr := packResult{pack: pack}
 				if len(j.files) > 0 {
-					params := protocol.ExtractParams{Tier: "exact", Member: j.dir, Files: j.files, Env: j.env[pack]}
+					params := protocol.ExtractParams{Tier: "exact", Member: j.dir, Files: j.files, Env: j.env[pack], Quick: j.quick[pack]}
 					t0 := time.Now()
 					typed := false
 					if w.ExtractFragments != nil {
-						var frags []*graph.Fragment
-						var diags []protocol.Diagnostic
-						frags, diags, typed, pr.err = w.ExtractFragments(ctx, pack, params)
+						var r Typed
+						r, typed, pr.err = w.ExtractFragments(ctx, pack, params)
 						t1 := time.Now()
 						if typed && pr.err == nil {
-							pr.diags = diags
-							pr.err = st.takeTyped(j.dir, pack, frags, &pr)
+							pr.diags, pr.partial = r.Diagnostics, r.Partial
+							pr.err = st.takeTyped(j.dir, pack, r.Fragments, &pr)
 						}
 						if typed {
 							inPack, decoding = inPack+t1.Sub(t0), decoding+time.Since(t1)
@@ -184,7 +189,7 @@ func (st *wsState) exactLoop() {
 						r, pr.err = w.Extract(ctx, pack, params)
 						t1 := time.Now()
 						if pr.err == nil {
-							pr.diags = r.Diagnostics
+							pr.diags, pr.partial = r.Diagnostics, r.Partial
 							pr.err = st.decodeNew(j.dir, pack, r, &pr)
 						}
 						inPack, decoding = inPack+t1.Sub(t0), decoding+time.Since(t1)
@@ -230,9 +235,11 @@ func (st *wsState) takePending() []exactJob {
 		}
 		files := byMember[d]
 		slices.Sort(files)
-		j := exactJob{dir: d, packs: slices.Clone(m.Packs), files: files, env: map[string]map[string]string{}, key: map[string]string{}}
+		j := exactJob{dir: d, packs: slices.Clone(m.Packs), files: files, env: map[string]map[string]string{}, key: map[string]string{},
+			quick: map[string]bool{}}
 		for _, pack := range j.packs {
 			j.env[pack], j.key[pack] = st.passEnv(pack)
+			j.quick[pack] = st.passes[d] == 0 && !st.hasExact(st.ws, d, pack)
 		}
 		jobs = append(jobs, j)
 		m.Pending = false
@@ -256,12 +263,19 @@ func (st *wsState) applyExact(j exactJob, res []packResult, wall time.Duration) 
 	if !slices.ContainsFunc(res, func(pr packResult) bool { return st.current(j, pr.pack) }) {
 		return // every answer is for an environment no longer asked for; the member is pending
 	}
-	if st.passes[j.dir] == 0 {
-		m.FirstWall = wall
+	// A quick answer that left files is the first half of a pass: the full pass follows at once
+	// (the member is pending again), and only a whole pass is a wall to estimate the next from.
+	partial := slices.ContainsFunc(res, func(pr packResult) bool { return pr.partial && pr.err == nil && st.current(j, pr.pack) })
+	if partial {
+		m.Pending = true
 	} else {
-		m.LaterWall = wall
+		if st.passes[j.dir] == 0 {
+			m.FirstWall = wall
+		} else {
+			m.LaterWall = wall
+		}
+		st.passes[j.dir]++
 	}
-	st.passes[j.dir]++
 	st.ensureLinker()
 	var errs []string
 	diags, first := 0, ""
@@ -366,7 +380,10 @@ func (st *wsState) applyExact(j exactJob, res []packResult, wall time.Duration) 
 			changed = true
 		}
 	}
-	m.ExactAt, m.ExactWall = st.svc.cfg.Now(), wall
+	m.ExactAt = st.svc.cfg.Now()
+	if !partial {
+		m.ExactWall = wall
+	}
 	m.Err, m.Diagnostics, m.FirstDiag = strings.Join(errs, "; "), diags, first
 	if len(errs) > 0 {
 		st.svc.log.Warn("graph: exact pass failed", "root", st.root, "member", j.dir, "err", m.Err)

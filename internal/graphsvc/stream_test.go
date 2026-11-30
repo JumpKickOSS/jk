@@ -167,7 +167,9 @@ func TestCancelledRefreshIsPublishedLater(t *testing.T) {
 // nobody asked about; it never counts as a question and starts no exact pass on a cold workspace.
 func TestBackground(t *testing.T) {
 	ctx := context.Background()
-	t.Run("small, cold: indexed, no exact pass", func(t *testing.T) {
+	t.Run("small, cold: indexed, the exact pass started", func(t *testing.T) {
+		// The refresh after a passing build: the first question should find the exact facts of
+		// what was built, not start their pass (go-sqlite3 answered 0 of 213 sites verified).
 		root := t.TempDir()
 		writeTree(t, root, fixture)
 		src := &fakeSource{root: root, exact: true}
@@ -180,19 +182,52 @@ func TestBackground(t *testing.T) {
 		if _, ok := findDecl(t, v.Graph, "Hello"); !ok {
 			t.Error("no Hello after a background index")
 		}
-		if st := wsOf(s, root); !st.used.IsZero() {
+		st := wsOf(s, root)
+		st.mu.Lock()
+		idle, used := st.idle, st.used
+		st.mu.Unlock()
+		if !used.IsZero() {
 			t.Error("a background refresh counted as a question")
 		}
-		time.Sleep(20 * time.Millisecond)
-		if n := src.callCount(); n != 0 {
-			t.Errorf("%d exact calls from a background refresh of a cold workspace", n)
+		<-idle // the pass the background refresh started
+		if n := src.callCount(); n != 1 {
+			t.Errorf("%d exact calls from a background refresh, want 1", n)
 		}
-		// The next question runs the pass the background refresh left pending.
+		v, err = s.Answer(ctx, root)
+		if err != nil || v.Tier != "exact" {
+			t.Fatalf("the first question after it: tier %q, err %v", v.Tier, err)
+		}
+		if n := src.callCount(); n != 1 {
+			t.Errorf("%d exact calls after the question, want 1", n)
+		}
+	})
+	t.Run("large, cold: no exact pass until asked", func(t *testing.T) {
+		root := t.TempDir()
+		writeTree(t, root, fixture)
+		src := &fakeSource{root: root, exact: true}
+		s := New(Config{StateDir: t.TempDir(), IdleUnload: -1, SweepEvery: -1}, src)
+		defer s.Close()
+		mustGraph(t, s, root) // indexed, its first pass run
 		if _, err := s.Settled(ctx, root); err != nil {
 			t.Fatal(err)
 		}
-		if n := src.callCount(); n != 1 {
-			t.Errorf("%d exact calls after a question, want 1", n)
+		waitOnDisk(t, s, root)
+		st := wsOf(s, root)
+		waitFrozen(t, st)
+		st.mu.Lock()
+		st.dropLinker()
+		st.used = time.Time{}
+		st.mu.Unlock()
+		s.cfg.BackgroundFiles = 2
+		writeFile(t, root, "b.go", "package m\n\nfunc Sun() {}\n")
+		if _, ran, err := s.Background(ctx, root); err != nil || !ran {
+			t.Fatalf("ran %v, err %v", ran, err)
+		}
+		st.mu.Lock()
+		working := st.working
+		st.mu.Unlock()
+		if working || src.callCount() != 1 {
+			t.Errorf("a background refresh of a large cold workspace started a pass (%d calls)", src.callCount())
 		}
 	})
 	t.Run("large: skipped until indexed, then refreshed by thawing", func(t *testing.T) {

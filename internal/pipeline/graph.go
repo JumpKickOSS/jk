@@ -6,7 +6,6 @@ import (
 	"slices"
 
 	"jumpkick.build/jk/internal/cas"
-	"jumpkick.build/jk/internal/graph"
 	"jumpkick.build/jk/internal/graphsvc"
 	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/protocol"
@@ -87,20 +86,20 @@ func (g graphSource) Workspace(ctx context.Context, dir string) (graphsvc.Worksp
 		if len(typed) > 0 {
 			// A pack running in this process hands its fragments over typed. Describe starts its
 			// host first, as a call over the contract would (it names the root).
-			out.ExtractFragments = func(ctx context.Context, pack string, params protocol.ExtractParams) ([]*graph.Fragment, []protocol.Diagnostic, bool, error) {
+			out.ExtractFragments = func(ctx context.Context, pack string, params protocol.ExtractParams) (graphsvc.Typed, bool, error) {
 				fx := typed[pack]
 				if fx == nil {
-					return nil, nil, false, nil
+					return graphsvc.Typed{}, false, nil
 				}
 				h, err := mgr.Host(pack)
 				if err != nil {
-					return nil, nil, true, err
+					return graphsvc.Typed{}, true, err
 				}
 				if _, err := h.Describe(ctx); err != nil {
-					return nil, nil, true, err
+					return graphsvc.Typed{}, true, err
 				}
-				frags, diags, err := fx.ExtractFragments(ctx, params)
-				return frags, diags, true, err
+				frags, diags, partial, err := fx.ExtractFragments(ctx, params)
+				return graphsvc.Typed{Fragments: frags, Diagnostics: diags, Partial: partial}, true, err
 			}
 		}
 	}

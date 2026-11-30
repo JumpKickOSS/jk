@@ -29,6 +29,14 @@ type Source interface {
 	Workspace(ctx context.Context, dir string) (Workspace, error)
 }
 
+// Typed is a pack's graph/extract answer handed over typed (Workspace.ExtractFragments):
+// protocol.ExtractResult with the fragments decoded.
+type Typed struct {
+	Fragments   []*graph.Fragment
+	Diagnostics []protocol.Diagnostic
+	Partial     bool
+}
+
 // Workspace is what the service needs to know about one workspace.
 type Workspace struct {
 	// Root is the workspace root; made absolute and clean.
@@ -42,7 +50,7 @@ type Workspace struct {
 	// ExtractFragments, when set, answers graph/extract for a pack running in this process with
 	// typed fragments, skipping the JSON round-trip; typed false (a pack out of process) sends
 	// the request to Extract instead. The service does not modify the fragments.
-	ExtractFragments func(ctx context.Context, pack string, p protocol.ExtractParams) (frags []*graph.Fragment, diags []protocol.Diagnostic, typed bool, err error)
+	ExtractFragments func(ctx context.Context, pack string, p protocol.ExtractParams) (r Typed, typed bool, err error)
 	// ExactPacks are the packs whose descriptor lists graph/extract with the exact tier.
 	ExactPacks []string
 	// Syntax configures the syntactic extractors; nil derives it from the workspace's files
@@ -806,11 +814,13 @@ func (s *Service) refresh(ctx context.Context, dir string, then func(*wsState)) 
 // after a passing build): it brings the workspace's graph up to date and returns it, ran true,
 // and does nothing (ran false, no error) for a workspace with no graph yet of more than
 // Config.BackgroundFiles files. It does not count as a question (the idle unloads keep their
-// clocks) and starts an exact pass only for a workspace whose linker is in memory; a pass it
-// leaves pending runs at the next question. Without a linker in memory it thaws the linker
-// frozen with the snapshot (else rebuilds it from the fragment cache over the snapshot: no
-// parsing, no base build) and drops it again once the result is on disk, unless a question
-// came meanwhile.
+// clocks) and starts the pending exact passes of a workspace whose linker is in memory or that
+// has at most Config.BackgroundFiles files, so the first question after a build finds the
+// facts of what was built (a member's first pass asks for them first: ExtractParams.Quick); on a
+// larger cold one a pass it leaves pending runs at the next question. Without a linker in memory
+// it thaws the linker frozen with the snapshot (else rebuilds it from the fragment cache over
+// the snapshot: no parsing, no base build) and drops it again once the result is on disk and no
+// pass runs, unless a question came meanwhile.
 func (s *Service) Background(ctx context.Context, dir string) (v View, ran bool, err error) {
 	w, st, err := s.resolve(ctx, dir)
 	if err != nil {
@@ -820,14 +830,13 @@ func (s *Service) Background(ctx context.Context, dir string) (v View, ran bool,
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	warm := st.loaded && st.linker != nil
-	if !warm && !st.hasGraph() {
-		limit := s.cfg.BackgroundFiles
-		if limit == 0 {
-			limit = DefaultBackgroundFiles
-		}
-		if limit > 0 && st.size() > limit {
-			return View{}, false, nil
-		}
+	limit := s.cfg.BackgroundFiles
+	if limit == 0 {
+		limit = DefaultBackgroundFiles
+	}
+	small := func() bool { return limit < 0 || st.size() <= limit } // after a refresh: the table's count
+	if !warm && !st.hasGraph() && !small() {
+		return View{}, false, nil
 	}
 	// A refresh after a build runs beside the next one, off any answer's path: a lower heap goal
 	// keeps the relink's garbage from doubling jkd's heap for a few percent of CPU.
@@ -837,12 +846,13 @@ func (s *Service) Background(ctx context.Context, dir string) (v View, ran bool,
 	if err != nil {
 		return View{}, false, err
 	}
-	if warm {
-		st.kick()
-	} else if st.linker != nil {
+	if !warm && st.linker != nil {
 		st.coldLinker = true
-		st.dropColdLinker()
 	}
+	if warm || small() {
+		st.kick()
+	}
+	st.dropColdLinker() // not while a pass runs: its write calls again
 	return st.view(), true, nil
 }
 

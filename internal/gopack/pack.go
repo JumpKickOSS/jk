@@ -156,11 +156,11 @@ func (p *Pack) Host() packsdk.Host {
 		},
 		Collect: p.collect,
 		Extract: func(ctx context.Context, _ *packsdk.Progress, in protocol.ExtractParams) (protocol.ExtractResult, error) {
-			frags, diags, err := p.ExtractFragments(ctx, in)
+			frags, diags, partial, err := p.ExtractFragments(ctx, in)
 			if err != nil {
 				return protocol.ExtractResult{}, err
 			}
-			out := protocol.ExtractResult{Diagnostics: diags}
+			out := protocol.ExtractResult{Diagnostics: diags, Partial: partial}
 			for _, f := range frags {
 				b, err := json.Marshal(f)
 				if err != nil {
@@ -582,11 +582,13 @@ var GraphEnv = append([]string{"GO*", "CGO_*", "CC", "CXX", "AR", "FC", "PKG_CON
 // environment and the member's directory stay the same, so a pass after an edit re-checks only
 // the packages whose inputs changed. The exact pass runs go list with the build's GOCACHEPROG
 // (Options.GraphCacheProg), so the export data it needs is what the last jk build compiled.
-// The caller must not modify the fragments: an unchanged nested module answers with the same
-// ones again.
-func (p *Pack) ExtractFragments(ctx context.Context, in protocol.ExtractParams) ([]*graph.Fragment, []protocol.Diagnostic, error) {
+// A Quick call runs the host pass alone (gograph.Member.ExtractHost): the files this platform
+// builds, from the export data the build left, partial when the other platforms' and tags'
+// passes would read more. The caller must not modify the fragments: an unchanged nested module
+// answers with the same ones again.
+func (p *Pack) ExtractFragments(ctx context.Context, in protocol.ExtractParams) (_ []*graph.Fragment, _ []protocol.Diagnostic, partial bool, _ error) {
 	if in.Tier != "exact" {
-		return nil, nil, rpc.Errorf(rpc.CodeUnsupported, "the Go pack extracts the exact tier only (jkd's syntactic tier covers Go)")
+		return nil, nil, false, rpc.Errorf(rpc.CodeUnsupported, "the Go pack extracts the exact tier only (jkd's syntactic tier covers Go)")
 	}
 	p.mu.Lock()
 	root := p.root
@@ -601,7 +603,7 @@ func (p *Pack) ExtractFragments(ctx context.Context, in protocol.ExtractParams) 
 	offline := p.offline
 	p.mu.Unlock()
 	if root == "" {
-		return nil, nil, rpc.Errorf(rpc.CodeRequestFailed, "graph/extract before pack/describe named a workspace root")
+		return nil, nil, false, rpc.Errorf(rpc.CodeRequestFailed, "graph/extract before pack/describe named a workspace root")
 	}
 	if dir == "" {
 		dir = filepath.Join(root, filepath.FromSlash(member))
@@ -615,16 +617,20 @@ func (p *Pack) ExtractFragments(ctx context.Context, in protocol.ExtractParams) 
 		// go list reports it differs by platform (on Windows a listing came back without the
 		// error, and the pass answered as if the cache were there; branch ports).
 		if err := cacheProgStarts(graphProg); err != nil {
-			return nil, nil, rpc.Errorf(rpc.CodeRequestFailed, "%v", err)
+			return nil, nil, false, rpc.Errorf(rpc.CodeRequestFailed, "%v", err)
 		}
 		env = append(env, "GOCACHEPROG="+graphProg)
 	}
 	m := p.graphMember(member, p.goBinFor(member), env, root, dir)
-	r, err := m.Extract(ctx, in.Files)
-	if err != nil {
-		return nil, nil, rpc.Errorf(rpc.CodeRequestFailed, "%v", err)
+	extract := m.Extract
+	if in.Quick {
+		extract = m.ExtractHost
 	}
-	return r.Fragments, r.Diagnostics, nil
+	r, err := extract(ctx, in.Files)
+	if err != nil {
+		return nil, nil, false, rpc.Errorf(rpc.CodeRequestFailed, "%v", err)
+	}
+	return r.Fragments, r.Diagnostics, r.Partial, nil
 }
 
 // graphMember is the member's extractor, made anew when the go binary, the environment, the

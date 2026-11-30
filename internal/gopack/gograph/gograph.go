@@ -103,6 +103,8 @@ type Extractor struct {
 type Result struct {
 	Fragments   []*graph.Fragment
 	Diagnostics []protocol.Diagnostic
+	// Partial: files were left for passes this call did not run ([Member.ExtractHost]).
+	Partial bool
 }
 
 // loadMode is what go/packages computes: matched packages parsed and type-checked from source,

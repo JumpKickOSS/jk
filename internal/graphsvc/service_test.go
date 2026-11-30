@@ -37,6 +37,12 @@ type fakeSource struct {
 	diagAt string        // and, when set, one more located in this file
 	gate   chan struct{} // when set, Extract waits for it
 	calls  []protocol.ExtractParams
+	// later are the files a Quick call leaves out (answering partial), as the Go pack leaves
+	// the files only another platform builds; a call without Quick waits for full when set,
+	// after telling fullStarted (when set).
+	later       []string
+	full        chan struct{}
+	fullStarted chan struct{}
 }
 
 func (f *fakeSource) Workspace(ctx context.Context, dir string) (Workspace, error) {
@@ -45,9 +51,9 @@ func (f *fakeSource) Workspace(ctx context.Context, dir string) (Workspace, erro
 		w.Extract = f.extract
 		w.ExactPacks = []string{"go"}
 		if f.typed {
-			w.ExtractFragments = func(ctx context.Context, pack string, p protocol.ExtractParams) ([]*graph.Fragment, []protocol.Diagnostic, bool, error) {
-				frags, diags, err := f.fragments(ctx, pack, p)
-				return frags, diags, true, err
+			w.ExtractFragments = func(ctx context.Context, pack string, p protocol.ExtractParams) (Typed, bool, error) {
+				frags, diags, partial, err := f.fragments(ctx, pack, p)
+				return Typed{Fragments: frags, Diagnostics: diags, Partial: partial}, true, err
 			}
 		}
 	}
@@ -60,36 +66,49 @@ func (f *fakeSource) extract(ctx context.Context, pack string, p protocol.Extrac
 	f.mu.Lock()
 	f.wire++
 	f.mu.Unlock()
-	frags, diags, err := f.fragments(ctx, pack, p)
+	frags, diags, partial, err := f.fragments(ctx, pack, p)
 	if err != nil {
 		return protocol.ExtractResult{}, err
 	}
-	return graphwire.Result(frags, diags)
+	r, err := graphwire.Result(frags, diags)
+	r.Partial = partial
+	return r, err
 }
 
 // fragments is the fake pack's answer. Typed, it hands over the same fragment value for a file
 // whose content did not change, as an extractor in process that keeps its answers does.
-func (f *fakeSource) fragments(ctx context.Context, pack string, p protocol.ExtractParams) ([]*graph.Fragment, []protocol.Diagnostic, error) {
+func (f *fakeSource) fragments(ctx context.Context, pack string, p protocol.ExtractParams) (_ []*graph.Fragment, _ []protocol.Diagnostic, partial bool, _ error) {
 	f.mu.Lock()
 	f.calls = append(f.calls, p)
-	fail, gate, ndiag, at := f.fail, f.gate, f.diags, f.diagAt
+	fail, gate, ndiag, at, later := f.fail, f.gate, f.diags, f.diagAt, f.later
+	if !p.Quick && f.full != nil {
+		gate = f.full
+		if f.fullStarted != nil {
+			close(f.fullStarted)
+			f.fullStarted = nil
+		}
+	}
 	f.mu.Unlock()
 	if gate != nil {
 		select {
 		case <-gate:
 		case <-ctx.Done():
-			return nil, nil, ctx.Err()
+			return nil, nil, false, ctx.Err()
 		}
 	}
 	if fail != nil {
-		return nil, nil, fail
+		return nil, nil, false, fail
 	}
 	if pack != "go" || p.Tier != "exact" {
-		return nil, nil, fmt.Errorf("unexpected %s %+v", pack, p)
+		return nil, nil, false, fmt.Errorf("unexpected %s %+v", pack, p)
 	}
 	var frags []*graph.Fragment
 	for _, path := range p.Files {
 		if !strings.HasSuffix(path, ".go") && !strings.HasSuffix(path, ".brk") {
+			continue
+		}
+		if p.Quick && slices.Contains(later, path) {
+			partial = true
 			continue
 		}
 		src, err := os.ReadFile(filepath.Join(f.root, filepath.FromSlash(path)))
@@ -129,7 +148,7 @@ func (f *fakeSource) fragments(ctx context.Context, pack string, p protocol.Extr
 	if at != "" {
 		diags = append(diags, protocol.Diagnostic{Severity: protocol.SeverityError, Message: "undefined: x", Location: &protocol.Location{File: at, Line: 3}})
 	}
-	return frags, diags, nil
+	return frags, diags, partial, nil
 }
 
 func (f *fakeSource) set(fn func(f *fakeSource)) {
@@ -1110,5 +1129,61 @@ func TestWideRelinkStartsNoCompaction(t *testing.T) {
 	st.mu.Unlock()
 	if bg != 0 || now != 0 {
 		t.Fatalf("compactions: %d in the background, %d at once; want none (and a linker)", bg, now)
+	}
+}
+
+// A member's first pass asks for the pack's quick facts (what the build compiled), answers from
+// them at once and completes with the full pass; only the full pass is a wall to estimate from,
+// and later passes are full ones.
+func TestQuickFactsFirst(t *testing.T) {
+	for _, typed := range []bool{true, false} {
+		t.Run(fmt.Sprintf("typed=%v", typed), func(t *testing.T) {
+			root, state := t.TempDir(), t.TempDir()
+			writeTree(t, root, fixture)
+			started := make(chan struct{})
+			src := &fakeSource{root: root, exact: true, typed: typed, later: []string{"b.go"},
+				full: make(chan struct{}), fullStarted: started}
+			s := New(Config{StateDir: state, IdleUnload: -1, SweepEvery: -1}, src)
+			t.Cleanup(func() { s.Close() })
+			ctx := context.Background()
+			mustGraph(t, s, root)
+			<-started // the quick answer landed and the full pass asked
+			v := mustGraph(t, s, root)
+			if fileTier(t, v.Graph, "a.go") != graph.Exact || fileTier(t, v.Graph, "b.go") != graph.Syntactic {
+				t.Errorf("after the quick answer: a.go %v, b.go %v", fileTier(t, v.Graph, "a.go"), fileTier(t, v.Graph, "b.go"))
+			}
+			if v.Tier != "mixed" || len(v.Pending) != 1 || v.Exact {
+				t.Errorf("after the quick answer: tier %q pending %v", v.Tier, v.Pending)
+			}
+			close(src.full)
+			v, err := s.Settled(ctx, root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if v.Tier != "exact" || fileTier(t, v.Graph, "b.go") != graph.Exact {
+				t.Errorf("after the full pass: tier %q, b.go %v", v.Tier, fileTier(t, v.Graph, "b.go"))
+			}
+			st := wsOf(s, root)
+			st.mu.Lock()
+			passes, m := st.passes["."], *st.members["."]
+			st.mu.Unlock()
+			if passes != 1 || m.FirstWall == 0 || m.LaterWall != 0 {
+				t.Errorf("passes %d, first wall %v, later wall %v: the quick half counted as a pass", passes, m.FirstWall, m.LaterWall)
+			}
+			writeFile(t, root, "b.go", "package m\n\nfunc Moon() {}\n")
+			if _, err := s.Settled(ctx, root); err != nil {
+				t.Fatal(err)
+			}
+			src.mu.Lock()
+			calls := slices.Clone(src.calls)
+			src.mu.Unlock()
+			var quick []bool
+			for _, c := range calls {
+				quick = append(quick, c.Quick)
+			}
+			if !slices.Equal(quick, []bool{true, false, false}) {
+				t.Errorf("quick per call %v, want [true false false]", quick)
+			}
+		})
 	}
 }

@@ -357,3 +357,53 @@ func TestTagPassReportsTypeErrors(t *testing.T) {
 		}
 	}
 }
+
+// ExtractHost answers the files this platform builds, from the host pass alone, says it left the
+// others, and is no answer a later Extract reuses: that one reads every file, as a cold one does.
+func TestExtractHostFirst(t *testing.T) {
+	goBin := needGo(t)
+	root, files := memberTree(t)
+	m := &Member{GoBin: goBin, Env: offlineEnv, Root: root, Dir: root}
+	ctx := context.Background()
+	quick, err := m.ExtractHost(ctx, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := byFile(t, quick.Fragments)
+	if !quick.Partial {
+		t.Error("a host-only answer that left files says it is whole")
+	}
+	for _, f := range []string{"disc/disc.go", "shapes/shapes.go"} {
+		if got[f] == nil {
+			t.Errorf("the host-only answer lacks %s", f)
+		}
+	}
+	for f := range got {
+		if strings.HasPrefix(f, "disc/plat_") || f == "disc/tagged.go" {
+			t.Errorf("the host-only answer has %s, which only another pass reads", f)
+		}
+	}
+	if passes := m.LastPasses(); len(passes) != 1 || passes[0].Pass != "host" {
+		t.Errorf("passes %v, want the host pass alone", passes)
+	}
+	full, err := m.Extract(ctx, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cold, err := (&Member{GoBin: goBin, Env: offlineEnv, Root: root, Dir: root}).Extract(ctx, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if full.Partial || cold.Partial {
+		t.Error("a full answer says it is partial")
+	}
+	fb, cb := byFile(t, full.Fragments), byFile(t, cold.Fragments)
+	if len(fb) != len(cb) || len(fb) <= len(got) {
+		t.Errorf("full after host-only: %d files, cold: %d, host-only: %d", len(fb), len(cb), len(got))
+	}
+	for f, b := range cb {
+		if !bytes.Equal(fb[f], b) {
+			t.Errorf("%s: the full answer after a host-only one differs from a cold one", f)
+		}
+	}
+}

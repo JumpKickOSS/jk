@@ -72,7 +72,7 @@ func TestExtractUsesGraphCacheProg(t *testing.T) {
 			if _, err := p.describe(ctx, protocol.DescribeParams{WorkspaceRoot: root, Offline: true}); err != nil {
 				t.Fatal(err)
 			}
-			frags, _, err := p.ExtractFragments(ctx, protocol.ExtractParams{Tier: "exact", Member: ".", Files: []string{"a.go"}})
+			frags, _, _, err := p.ExtractFragments(ctx, protocol.ExtractParams{Tier: "exact", Member: ".", Files: []string{"a.go"}})
 			if tc.wantErr {
 				if err == nil || !strings.Contains(err.Error(), "no-such-helper") {
 					t.Errorf("err %v, want the missing helper named", err)
@@ -121,11 +121,11 @@ func TestExtractRunsInTheAskersEnvironment(t *testing.T) {
 		t.Fatal(err)
 	}
 	in := protocol.ExtractParams{Tier: "exact", Member: ".", Files: []string{"a.go"}, Env: map[string]string{"GOFLAGS": "-no-such-flag"}}
-	if _, _, err := p.ExtractFragments(ctx, in); err == nil || !strings.Contains(err.Error(), "no-such-flag") {
+	if _, _, _, err := p.ExtractFragments(ctx, in); err == nil || !strings.Contains(err.Error(), "no-such-flag") {
 		t.Fatalf("err %v: the asker's GOFLAGS did not reach the go command", err)
 	}
 	in.Env = map[string]string{"GOFLAGS": "-mod=mod"}
-	if frags, _, err := p.ExtractFragments(ctx, in); err != nil || len(frags) != 1 {
+	if frags, _, _, err := p.ExtractFragments(ctx, in); err != nil || len(frags) != 1 {
 		t.Fatalf("fragments %d err %v", len(frags), err)
 	}
 }

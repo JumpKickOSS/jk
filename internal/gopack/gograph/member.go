@@ -212,6 +212,19 @@ type cached struct {
 // never-built fragment. An error is returned only when the host pass of the member's own module
 // fails; other failures are warnings.
 func (m *Member) Extract(ctx context.Context, files []string) (*Result, error) {
+	return m.extract(ctx, files, false)
+}
+
+// ExtractHost is Extract without the platform and tag passes: the facts of the files this
+// platform builds, which a build here has compiled (its export data is in the build cache), so
+// they come in a fraction of a cold full pass's time (cobra: 0.3 s of 9.4 s; the others compile
+// the standard library for each other platform). Result.Partial says files were left for those
+// passes; a later Extract answers them.
+func (m *Member) ExtractHost(ctx context.Context, files []string) (*Result, error) {
+	return m.extract(ctx, files, true)
+}
+
+func (m *Member) extract(ctx context.Context, files []string, hostOnly bool) (*Result, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.cache == nil {
@@ -256,9 +269,10 @@ func (m *Member) Extract(ctx context.Context, files []string) (*Result, error) {
 	}
 	slices.Sort(mods)
 	type modResult struct {
-		frags []*graph.Fragment
-		diags []protocol.Diagnostic
-		err   error
+		frags   []*graph.Fragment
+		diags   []protocol.Diagnostic
+		partial bool
+		err     error
 	}
 	results := make([]modResult, len(mods))
 	if m.mods == nil {
@@ -287,8 +301,10 @@ func (m *Member) Extract(ctx context.Context, files []string) (*Result, error) {
 				amu.Unlock()
 				return
 			}
-			r.frags, r.diags, r.err = m.module(ctx, mod, byModule[mod])
-			if r.err == nil && ok && mod != dir { // the member's own module changes with every edit: not kept
+			r.frags, r.diags, r.partial, r.err = m.module(ctx, mod, byModule[mod], hostOnly)
+			// The member's own module changes with every edit, and a partial answer is no answer
+			// to reuse: neither is kept.
+			if r.err == nil && ok && mod != dir && !r.partial {
 				amu.Lock()
 				m.mods[mod] = &modAnswer{fp: fp, frags: r.frags, diags: r.diags}
 				amu.Unlock()
@@ -310,6 +326,7 @@ func (m *Member) Extract(ctx context.Context, files []string) (*Result, error) {
 		}
 		res.Fragments = append(res.Fragments, frags...)
 		res.Diagnostics = append(res.Diagnostics, diags...)
+		res.Partial = res.Partial || results[i].partial
 	}
 	for k, c := range m.cache {
 		if !c.used {
@@ -320,8 +337,9 @@ func (m *Member) Extract(ctx context.Context, files []string) (*Result, error) {
 	return res, nil
 }
 
-// module runs the passes of one module.
-func (m *Member) module(ctx context.Context, mod string, want map[string]bool) ([]*graph.Fragment, []protocol.Diagnostic, error) {
+// module runs the passes of one module; hostOnly runs the host pass alone, partial when it left
+// files for the others.
+func (m *Member) module(ctx context.Context, mod string, want map[string]bool, hostOnly bool) (_ []*graph.Fragment, _ []protocol.Diagnostic, partial bool, _ error) {
 	remaining := make(map[string]bool, len(want))
 	for f := range want {
 		remaining[f] = true
@@ -335,6 +353,10 @@ func (m *Member) module(ctx context.Context, mod string, want map[string]bool) (
 	var warns []protocol.Diagnostic
 	hostDone := make(chan struct{})
 	frags, diags, err := m.hostPass(ctx, mod, remaining, rd, func(left map[string]bool) {
+		if hostOnly {
+			partial = true
+			return
+		}
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -344,9 +366,9 @@ func (m *Member) module(ctx context.Context, mod string, want map[string]bool) (
 	close(hostDone)
 	wg.Wait()
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, false, err
 	}
-	return append(frags, more...), append(diags, warns...), nil
+	return append(frags, more...), append(diags, warns...), partial, nil
 }
 
 // ---- listing ----

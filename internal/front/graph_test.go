@@ -24,22 +24,22 @@ func (g *gatedSource) Workspace(ctx context.Context, dir string) (graphsvc.Works
 		Extract: func(ctx context.Context, pack string, p protocol.ExtractParams) (protocol.ExtractResult, error) {
 			return protocol.ExtractResult{}, nil
 		},
-		ExtractFragments: func(ctx context.Context, pack string, p protocol.ExtractParams) ([]*graph.Fragment, []protocol.Diagnostic, bool, error) {
+		ExtractFragments: func(ctx context.Context, pack string, p protocol.ExtractParams) (graphsvc.Typed, bool, error) {
 			select {
 			case <-g.gate:
 			case <-ctx.Done():
-				return nil, nil, true, ctx.Err()
+				return graphsvc.Typed{}, true, ctx.Err()
 			}
 			src, err := os.ReadFile(filepath.Join(g.root, "a.go"))
 			if err != nil {
-				return nil, nil, true, err
+				return graphsvc.Typed{}, true, err
 			}
 			f := &graph.Fragment{Unit: "m", Tier: graph.Exact, Extractor: "fake", Version: "1",
 				Files: []graph.File{{Path: "a.go", Digest: graph.Digest(src), Kind: "code"}},
 				Decls: []graph.Decl{{Symbol: "go gomod m . `m`/Hello().", Kind: graph.KindFunction, Name: "Hello",
 					Span: graph.SpanOn(3, 6, 11), Extent: graph.SpanOn(3, 1, 11)}}}
 			f.Canonicalize()
-			return []*graph.Fragment{f}, nil, true, nil
+			return graphsvc.Typed{Fragments: []*graph.Fragment{f}}, true, nil
 		}}, nil
 }
 

@@ -1122,6 +1122,10 @@ type ExtractParams struct {
 	// graph refreshes) as far as the descriptor's GraphSupport.Env (else PlanEnv) asks for it:
 	// the pack runs its tools in it, as a plan does in the job's.
 	Env map[string]string `json:"env,omitempty"`
+	// Quick asks for the facts the pack can give soonest (exact tier: those of the files a build
+	// on this machine compiles, whose compiled state it can read), leaving the rest for a later
+	// call without it; the result says Partial when it left files. A pack may ignore it.
+	Quick bool `json:"quick,omitempty"`
 }
 
 // ExtractResult carries graph fact fragments. Each fragment is one extractor's facts for one file
@@ -1131,4 +1135,6 @@ type ExtractParams struct {
 type ExtractResult struct {
 	Fragments   []json.RawMessage `json:"fragments,omitempty"`
 	Diagnostics []Diagnostic      `json:"diagnostics,omitempty"`
+	// Partial: a Quick call left files out; a call without Quick answers them.
+	Partial bool `json:"partial,omitempty"`
 }
