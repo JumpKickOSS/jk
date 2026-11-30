@@ -129,12 +129,14 @@ reads it (112); the busiest JVM, the Java compiler, learns nothing.
   `-XX:MaxRAM=${memoryBytes}`, ExitOnOutOfMemoryError; Kotlin/Groovy/Scala 1.5 GiB; the `junit`
   driver 192 MiB + 8 MiB a slot, heap 60 %.
 - Test JVMs (`TestJvms.java`): 384 MiB heap unless the suite sets one (then the suite's, and jk
-  adds no heap flag), leased `heap + max(160 MiB, heap / 8)` each as `cost.childBytes`.
+  adds no heap flag), leased `heap + max(160 MiB, heap / 8)` each as `cost.childBytes`. (Branch
+  `ladder`: the old jk's first heap instead, section 8.)
 - The test heap ladder (`CaseRun.java:430-540`, `packs/java/heapladder_test.go`): a test JVM that
   marked its own exhaustion (OnOutOfMemoryError marker) runs again on twice the heap, up to 3
   times and RAM / 4, after asking jkd for the difference (`worker/lease`); an info diagnostic
   "ran out of heap at 384 MiB; running it again at 768 MiB". It forgets: the next build starts at
-  384 MiB and climbs again.
+  384 MiB and climbs again. (Branch `leaseslearn` made jkd remember the rung; branch `ladder`
+  section 8.)
 
 ## 4. Other tools
 
@@ -276,3 +278,46 @@ not measured again.
 Losses: the tree peak of jk's test suite is 0.3–0.4 GiB higher after in two of three pairs (more
 admitted at once); the reservation is still about twice what is resident at the test peak (fixed
 figures for the host and driver, test JVMs that exit between two reads).
+
+## 8. Branch `ladder`: the first run, the reservation apart from the ceiling, the runner's peak
+
+Status: built (2026-11-30, worker S18; tickets JK-PTRFF, JK-3ZXF3, JK-GJRWK, JK-6H5AZ, JK-E89A6).
+
+**What the old jk started a test JVM with.** Read off its running test JVMs (commons-text, this
+box: 30 GiB, 24 cores): `-Xms64m -Xmx2048m -XX:SoftMaxHeapSize=512m` on a first run, the listing
+JVM too; `-Xmx2112m` on the second (the learned peak × 1.3). The 2 GiB is `LearnedHeaps.firstHeap`:
+a quarter of the worker budget, at most 2 GiB, whole 64 MiB, at least 256 MiB, under the test
+ceiling (a quarter of RAM); the `-Xms` and soft maximum come from its `HeapPlan`. It leased the
+JVM at a 512 MiB prior (`PRIOR_BYTES`) until a peak was learned. So it never climbed where the
+pack climbed (commons-text 384 → 768 → 1,536 MiB, commons-collections 384 → 768), and it re-ran
+only the classes that ran out, never a class that passed.
+
+**What the pack does now.**
+- A suite that sets no heap starts on that first heap (`TestJvms.firstHeap`: the budget jkd gives
+  the host in `pack/describe`, else RAM less jkd's reserve), with `-Xms64m` and
+  `-XX:SoftMaxHeapSize=512m` (`TestJvms.heapFlags`). A suite's own `-Xmx` still stands and never
+  climbs.
+- The ceiling is not the reservation: the test action declares `cost.childBytes` (each JVM's heap
+  and jk's overhead: the ceiling) and `cost.childReserveBytes` (512 MiB a JVM, the old prior, at
+  most the ceiling). jkd reserves the latter until a peak is remembered, then the peak; the ledger
+  charges what is resident when that is more.
+- A suite in one JVM that runs out re-runs only the classes that JVM did not finish green
+  (`CaseRun.finishedClean`); a split suite re-runs the class that ran out, as before.
+- Where the ladder ended is remembered whether or not the climb asked jkd for more: the result's
+  `childCeilingBytes` (the suite's JVMs at the rung) is remembered as a raised ceiling, and the next
+  run starts there (JK-3ZXF3; before, a re-run that fit in what the split already held was lost).
+- The test runner reports its own peak as it ends (`peak` event, Linux `VmHWM`), counted beside the
+  JVMs alive with it (`ChildPeak.report`): a JVM that ends between two 0.2 s reads is no longer
+  under-read (JK-GJRWK; macOS and Windows keep the reads).
+- A host or worker with nothing remembered reserves its declared size for one slot
+  (`firstReservation`: `defaultBytes`, at least `minBytes`), not its ceiling; a ceiling a retry
+  raised is reserved whole. On an 8 GiB machine (6 GiB budget) a second `jk-java` for a
+  planning-only command in another workspace is admitted beside a running build
+  (`TestAPlanningHostIsAdmittedBesideABuildOnASmallMachine`; reserving its 2.3 GiB ceiling it
+  waited) (JK-6H5AZ).
+- A suite whose recorded class walls add up to 5 s or more splits as the old launcher split it
+  (`ceil(sum/max)`, at most a quarter of the cores); the floor was 30 s, which ran commons-text's 20 s
+  of walls in one JVM.
+
+Measurements: `e2e/BENCH.md`, "Branch `ladder`".
+
