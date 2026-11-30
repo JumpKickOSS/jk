@@ -4074,3 +4074,19 @@ its own.
 passed, 20 failed, 96 skipped across 21 members (mockito-core 2,213/1/74 as before; 14 failures in
 mockito-errorprone, whose tests need the `--add-exports jdk.compiler/…` Gradle passes them; 4 in
 mockito-junit-jupiter's `StrictnessTest`; OsgiTest's initialization). No Gradle reference run.
+
+**Self-host** (`TestSelfHostJavaTree`, under both locks), this branch (`e7166fc`) against its base
+(`6467e2d`), each with its own pack, alternating, two runs each, load 3.6–10.7 (both sides' cold
+builds are 7–8 s over the last section's 35.6–36.4 s on this box today):
+
+| | base | branch |
+|---|---|---|
+| cold build | 42.8, 43.4 s | 43.3, 44.0 s |
+| cold tree peak | 1,825, 2,152 MiB | 2,266, 1,925 MiB |
+| no-op | 0.341, 0.339 s | 0.333, 0.337 s |
+| body edit | 0.471, 0.455 s | 0.451, 0.446 s |
+| ABI edit | 10.1, 10.1 s | 9.9, 10.3 s |
+
+The branch's cold build **loses 0.6 s in both pairs** (1.4%; unread: the build-logic host's
+packages and the fixtures edges are planned for every member, and the tree has neither); the peaks
+overlap; the edits and the no-op are level.
