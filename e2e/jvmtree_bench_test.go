@@ -330,25 +330,52 @@ func jvmTreeJkd(t *testing.T, src, tree, cs string) *jtSystem {
 	}
 }
 
-// jvmTreeOld is the Java-only jk in the private home build-home.sh made (JK_JVMTREE_OLD), its
-// store primed with the tree's dependencies by an unmeasured `jk sync`.
+// jvmTreeOld is the Java-only jk in a fresh private home per run, copied from the template
+// build-home.sh made (JK_JVMTREE_OLD): its client, engine and store, and the AOT caches an
+// installed jk keeps (state/aot, state/engine-aot), but no action cache, test ledger, learned heaps
+// or recorded walls, as jkd's home is fresh for every run (a home kept across runs replayed the
+// test classes of the run before). Its store is primed by an unmeasured `jk sync`.
 func jvmTreeOld(t *testing.T, src, tree string) *jtSystem {
 	t.Helper()
-	dir := os.Getenv("JK_JVMTREE_OLD")
-	if dir == "" {
+	tmpl := os.Getenv("JK_JVMTREE_OLD")
+	if tmpl == "" {
 		t.Skip("set JK_JVMTREE_OLD to a directory packs/java/build-home.sh made")
 	}
 	root, err := repoRoot()
 	if err != nil {
 		t.Fatal(err)
 	}
-	lines, err := exec.Command(filepath.Join(root, "packs", "java", "build-home.sh"), dir).Output()
+	lines, err := exec.Command(filepath.Join(root, "packs", "java", "build-home.sh"), tmpl).Output()
 	if err != nil {
 		t.Fatalf("build-home.sh: %v", err)
+	}
+	base := shortTempDir(t)
+	cp := func(from, to string) {
+		if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if b, err := exec.Command("cp", "-a", "--reflink=auto", from, to).CombinedOutput(); err != nil {
+			t.Fatalf("cp %s: %v\n%s", from, err, b)
+		}
+	}
+	for _, rel := range []string{"jkhome/bin", "jkhome/lib", "jkhome/store", "jkhome/config.toml",
+		"jkhome/state/aot", "jkhome/state/engine-aot", "jkhome/state/jk-jdks.toml"} {
+		if _, err := os.Stat(filepath.Join(tmpl, rel)); err == nil {
+			cp(filepath.Join(tmpl, rel), filepath.Join(base, rel))
+		}
+	}
+	for _, d := range []string{"m2/repository", "user", "tmp"} {
+		if err := os.MkdirAll(filepath.Join(base, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
 	}
 	vars := []string{"PATH=/usr/bin:/bin", "LANG=C.UTF-8", "TERM=dumb", "NO_COLOR=1"}
 	home := ""
 	for _, l := range strings.Split(strings.TrimSpace(string(lines)), "\n") {
+		// The template's JDKs are read in place; everything else is the fresh copy's.
+		if !strings.HasPrefix(l, "JK_JDKS_DIR=") {
+			l = strings.ReplaceAll(l, tmpl, base)
+		}
 		vars = append(vars, l)
 		if v, ok := strings.CutPrefix(l, "JK_HOME="); ok {
 			home = v
@@ -357,6 +384,7 @@ func jvmTreeOld(t *testing.T, src, tree string) *jtSystem {
 	if err := javatest.Check(vars); err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = exec.Command("chmod", "-R", "u+w", base).Run() })
 	jk := filepath.Join(home, "bin", "jk")
 	copySource(t, src, tree)
 	if _, err := os.Stat(filepath.Join(tree, ".git")); err != nil {
