@@ -1,0 +1,364 @@
+package nodepack
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"jumpkick.build/jk/protocol"
+)
+
+func write(t *testing.T, dir string, files map[string]string) {
+	t.Helper()
+	for name, body := range files {
+		p := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestDetectOutput(t *testing.T) {
+	cases := []struct {
+		name  string
+		files map[string]string
+		cfg   Config
+		want  Output
+	}{
+		{"vite", map[string]string{"package.json": `{"devDependencies":{"vite":"8"}}`, "vite.config.ts": ""},
+			Config{}, Output{Dir: "dist", Static: true, Framework: "vite"}},
+		{"angular default project", map[string]string{"package.json": `{"name":"x"}`, "angular.json": `{"projects":{"shop":{"projectType":"application","architect":{"build":{"builder":"@angular/build:application","options":{}}}}}}`},
+			Config{}, Output{Dir: "dist/shop/browser", Static: true, Framework: "angular"}},
+		{"angular outputPath", map[string]string{"package.json": `{}`, "angular.json": `{"defaultProject":"a","projects":{"a":{"architect":{"build":{"builder":"@angular/build:application","options":{"outputPath":"out/a"}}}}}}`},
+			Config{}, Output{Dir: "out/a/browser", Static: true, Framework: "angular"}},
+		{"angular outputPath object", map[string]string{"package.json": `{}`, "angular.json": `{"projects":{"a":{"architect":{"build":{"options":{"outputPath":{"base":"dist/a","browser":""}}}}}}}`},
+			Config{}, Output{Dir: "dist/a", Static: true, Framework: "angular"}},
+		{"next standalone", map[string]string{"package.json": `{"dependencies":{"next":"16"}}`, "next.config.ts": `const c = { output: "standalone" };`},
+			Config{}, Output{Dir: ".next", Entry: ".next/standalone/server.js", Framework: "next"}},
+		{"next export", map[string]string{"package.json": `{}`, "next.config.mjs": `export default { output: 'export' }`},
+			Config{}, Output{Dir: "out", Static: true, Framework: "next"}},
+		{"next server", map[string]string{"package.json": `{}`, "next.config.js": `module.exports = {}`},
+			Config{}, Output{Dir: ".next", Framework: "next"}},
+		{"sveltekit adapter-node", map[string]string{"package.json": `{"devDependencies":{"@sveltejs/kit":"2","@sveltejs/adapter-node":"5"}}`},
+			Config{}, Output{Dir: "build", Entry: "build/index.js", Framework: "sveltekit"}},
+		{"sveltekit static", map[string]string{"package.json": `{"devDependencies":{"@sveltejs/kit":"2","@sveltejs/adapter-static":"3"}}`},
+			Config{}, Output{Dir: "build", Static: true, Framework: "sveltekit"}},
+		{"nuxt", map[string]string{"package.json": `{}`, "nuxt.config.ts": ""},
+			Config{}, Output{Dir: ".output", Entry: ".output/server/index.mjs", Framework: "nuxt"}},
+		{"plain", map[string]string{"package.json": `{}`}, Config{}, Output{Dir: "dist", Static: true, Framework: "plain"}},
+		{"[node] out", map[string]string{"package.json": `{}`, "vite.config.js": ""}, Config{Out: "public/app/"},
+			Output{Dir: "public/app", Static: true, Framework: "vite"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			write(t, dir, c.files)
+			pj, err := readPackageJSON(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := detectOutput(dir, pj, c.cfg); got != c.want {
+				t.Fatalf("got %+v, want %+v", got, c.want)
+			}
+		})
+	}
+}
+
+func TestVersionRequest(t *testing.T) {
+	cases := []struct {
+		name  string
+		files map[string]string
+		want  string
+		from  string
+	}{
+		{"nvmrc", map[string]string{".nvmrc": "v22.11.0\n", "package.json": `{"engines":{"node":">=20"}}`}, "22.11.0", ".nvmrc"},
+		{"nvmrc lts", map[string]string{".nvmrc": "lts/jod\n", "package.json": `{}`}, "lts", ".nvmrc"},
+		{"node-version", map[string]string{".node-version": "24\n", "package.json": `{}`}, "24", ".node-version"},
+		{"engines", map[string]string{"package.json": `{"engines":{"node":"^22.12.0 || >=24"}}`}, "22.12.0", "package.json engines.node"},
+		{"default", map[string]string{"package.json": `{}`}, DefaultMajor, ""},
+		{"unreadable nvmrc word", map[string]string{".nvmrc": "node\n", "package.json": `{"engines":{"node":">=20"}}`}, "20", "package.json engines.node"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			write(t, dir, c.files)
+			pj, _ := readPackageJSON(dir)
+			got, from := versionRequest(dir, pj)
+			if got != c.want || from != c.from {
+				t.Fatalf("got %q from %q, want %q from %q", got, from, c.want, c.from)
+			}
+		})
+	}
+}
+
+func TestDetectManager(t *testing.T) {
+	cases := []struct {
+		files map[string]string
+		cfg   Config
+		want  Manager
+	}{
+		{map[string]string{"package-lock.json": "{}"}, Config{}, Manager{"npm", "package-lock.json"}},
+		{map[string]string{"pnpm-lock.yaml": "", "package-lock.json": "{}"}, Config{}, Manager{"pnpm", "pnpm-lock.yaml"}},
+		{map[string]string{"yarn.lock": ""}, Config{}, Manager{"yarn", "yarn.lock"}},
+		{map[string]string{"bun.lock": ""}, Config{}, Manager{"bun", "bun.lock"}},
+		{map[string]string{}, Config{}, Manager{"npm", ""}},
+		{map[string]string{}, Config{PackageManager: "pnpm"}, Manager{"pnpm", ""}},
+	}
+	for _, c := range cases {
+		dir := t.TempDir()
+		write(t, dir, c.files)
+		pj := &PackageJSON{}
+		if got := detectManager(dir, pj, c.cfg); got != c.want {
+			t.Errorf("%v: got %+v, want %+v", c.files, got, c.want)
+		}
+	}
+	if got := detectManager(t.TempDir(), &PackageJSON{PackageManager: "yarn@4.1.0+sha256.x"}, Config{}); got.Name != "yarn" {
+		t.Errorf("packageManager: got %+v", got)
+	}
+}
+
+func TestParseConfig(t *testing.T) {
+	cases := []struct {
+		raw  string
+		warn int
+		err  string
+	}{
+		{`{"version":24,"out":"dist","build":"build:prod"}`, 0, ""},
+		{`{"version":24,"dev-port":5173,"steps":[]}`, 2, ""},
+		{`{"nonsense":1}`, 0, "[node] nonsense: not a key"},
+		{`{"out":"../x"}`, 0, "a path inside the member"},
+	}
+	for _, c := range cases {
+		_, warn, err := parseConfig(json.RawMessage(c.raw))
+		if c.err != "" {
+			if err == nil || !strings.Contains(err.Error(), c.err) {
+				t.Errorf("%s: err %v, want %q", c.raw, err, c.err)
+			}
+			continue
+		}
+		if err != nil || len(warn) != c.warn {
+			t.Errorf("%s: warn %v err %v, want %d warnings", c.raw, warn, err, c.warn)
+		}
+	}
+}
+
+func TestCatalog(t *testing.T) {
+	rs := []Release{
+		{Version: "v26.1.0", Files: []string{"linux-x64", "osx-arm64-tar", "win-x64-zip"}, LTS: false},
+		{Version: "v24.21.0", Files: []string{"linux-x64", "linux-arm64", "osx-arm64-tar", "win-x64-zip"}, LTS: "Krypton"},
+		{Version: "v16.20.2", Files: []string{"linux-x64"}, LTS: "Gallium"},
+	}
+	cases := []struct {
+		plat protocol.Platform
+		want []string // url suffixes
+	}{
+		{protocol.Platform{OS: "linux", Arch: "amd64"}, []string{"v26.1.0/node-v26.1.0-linux-x64.tar.xz", "v24.21.0/node-v24.21.0-linux-x64.tar.xz"}},
+		{protocol.Platform{OS: "linux", Arch: "arm64"}, []string{"v24.21.0/node-v24.21.0-linux-arm64.tar.xz"}},
+		{protocol.Platform{OS: "darwin", Arch: "arm64"}, []string{"v26.1.0/node-v26.1.0-darwin-arm64.tar.xz", "v24.21.0/node-v24.21.0-darwin-arm64.tar.xz"}},
+		{protocol.Platform{OS: "windows", Arch: "amd64"}, []string{"v26.1.0/node-v26.1.0-win-x64.zip", "v24.21.0/node-v24.21.0-win-x64.zip"}},
+		{protocol.Platform{OS: "linux", Arch: "riscv64"}, nil},
+	}
+	for _, c := range cases {
+		es := Catalog(rs, c.plat)
+		var got []string
+		for _, e := range es {
+			got = append(got, strings.TrimPrefix(e.URL, DistBase))
+			if e.ChecksumURL != DistBase+"v"+e.Version+"/SHASUMS256.txt" || e.StripComponents != 1 {
+				t.Errorf("%s: %+v", e.URL, e)
+			}
+			if lts := slices.Contains(e.Channels, "lts"); lts != (e.Version == "24.21.0") {
+				t.Errorf("%s: channels %v", e.Version, e.Channels)
+			}
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%v: got %v, want %v", c.plat, got, c.want)
+		}
+	}
+}
+
+func TestCollectJUnit(t *testing.T) {
+	dir := t.TempDir()
+	vitest := `<?xml version="1.0" encoding="UTF-8" ?>
+<testsuites name="vitest tests" tests="3" failures="1" errors="0" time="0.01">
+    <testsuite name="src/api.test.ts" timestamp="x" hostname="h" tests="3" failures="1" errors="0" skipped="1" time="0.004">
+        <testcase classname="src/api.test.ts" name="greets" time="0.002"></testcase>
+        <testcase classname="src/api.test.ts" name="fails" time="0.001"><failure message="expected 1 to be 2" type="AssertionError">AssertionError: expected 1 to be 2
+    at src/api.test.ts:9:3</failure></testcase>
+        <testcase classname="src/api.test.ts" name="later" time="0"><skipped/></testcase>
+    </testsuite>
+</testsuites>`
+	nodeTest := `<?xml version="1.0" encoding="utf-8"?>
+<testsuites>
+	<testsuite name="math" time="0.001" tests="1" failures="0" skipped="0">
+		<testcase name="adds" time="0.0005" classname="test"/>
+	</testsuite>
+	<testcase name="top" time="0.0002" classname="test"/>
+</testsuites>`
+	write(t, dir, map[string]string{"v.xml": vitest, "n.xml": nodeTest})
+	res, err := collectJUnit("web", []string{filepath.Join(dir, "v.xml"), filepath.Join(dir, "n.xml"), filepath.Join(dir, "missing.xml")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var outcomes []string
+	for _, c := range res.Cases {
+		outcomes = append(outcomes, strings.Join(c.Test.Container, "/")+"#"+c.Test.Case+"="+string(c.Outcome))
+	}
+	want := []string{"web/src/api.test.ts#greets=passed", "web/src/api.test.ts#fails=failed", "web/src/api.test.ts#later=skipped", "web/math#adds=passed"}
+	if !slices.Equal(outcomes, want) {
+		t.Fatalf("got %v\nwant %v", outcomes, want)
+	}
+	if res.Cases[1].Message != "expected 1 to be 2" || !strings.Contains(res.Cases[1].Stack, "api.test.ts:9") || res.Cases[0].DurationMs != 2 {
+		t.Fatalf("case detail %+v", res.Cases[1])
+	}
+	if len(res.Containers) != 2 || res.Containers[0].Tests != 3 || res.Containers[0].Failed != 1 || res.Containers[0].Skipped != 1 {
+		t.Fatalf("containers %+v", res.Containers)
+	}
+}
+
+// readAndPlan reads a member through the pack and plans it for verb.
+func readAndPlan(t *testing.T, dir string, tables string, verb string, req *protocol.BuildRequest, env map[string]string) protocol.PlanResult {
+	t.Helper()
+	p := New(Options{Index: StaticIndex{}})
+	in := protocol.MemberReadParams{Member: "web", Dir: dir, Name: "web"}
+	if tables != "" {
+		in.Tables = json.RawMessage(tables)
+	}
+	rd, err := p.memberRead(context.Background(), in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rd.Toolchains) != 1 || rd.Toolchains[0].Kind != Kind {
+		t.Fatalf("toolchains %+v", rd.Toolchains)
+	}
+	res, err := p.plan(protocol.PlanParams{Verb: verb, Request: req, Platform: protocol.Platform{OS: "linux", Arch: "amd64"},
+		Members:    []protocol.PlanInput{{Member: "web", Dir: dir}},
+		Toolchains: []protocol.BoundToolchain{{Member: "web", Toolchain: "toolchain:node:24.21.0", Home: "/n"}}, Env: env})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res
+}
+
+func ids(acts []protocol.Action) []string {
+	var out []string
+	for _, a := range acts {
+		out = append(out, strings.TrimPrefix(a.ID, "web:node:"))
+	}
+	return out
+}
+
+func TestPlan(t *testing.T) {
+	vite := map[string]string{
+		"package.json":      `{"scripts":{"build":"vite build","test":"vitest run"},"devDependencies":{"vite":"8"}}`,
+		"package-lock.json": "{}", "vite.config.ts": "", "src/main.ts": "",
+	}
+	cases := []struct {
+		name    string
+		files   map[string]string
+		verb    string
+		req     *protocol.BuildRequest
+		want    []string
+		applied []string
+		diag    string
+	}{
+		{"build plans install, build, test", vite, "build", nil, []string{"install", "build", "test"}, nil, ""},
+		{"skip tests", vite, "build", &protocol.BuildRequest{SkipTests: true}, []string{"install", "build"}, nil, ""},
+		{"compile", vite, "compile", nil, []string{"install", "build"}, nil, ""},
+		{"all suites run the default tier", vite, "test", &protocol.BuildRequest{Tests: &protocol.TestSelection{AllSuites: true}}, []string{"install", "build", "test"}, []string{"allSuites"}, ""},
+		{"a named suite is not the Node tests'", vite, "test", &protocol.BuildRequest{Tests: &protocol.TestSelection{Suites: []string{"e2e"}}}, []string{"install", "build"}, nil, ""},
+		{"run of a static site says there is no server", vite, "run", nil, []string{"install", "build"}, nil, "no server to start"},
+		{"no lock fails loudly", map[string]string{"package.json": `{"scripts":{"build":"x"}}`}, "build", nil, nil, nil, "no package-lock.json"},
+		{"pnpm fails loudly", map[string]string{"package.json": `{}`, "pnpm-lock.yaml": ""}, "build", nil, nil, nil, "pnpm package manager is not supported"},
+		{"no build script is said", map[string]string{"package.json": `{}`, "package-lock.json": "{}"}, "build", nil, []string{"install"}, nil, `no "build" script`},
+		{"npm's placeholder test is none", map[string]string{"package.json": `{"scripts":{"build":"b","test":"echo \"Error: no test specified\" && exit 1"}}`, "package-lock.json": "{}"}, "build", nil, []string{"install", "build"}, nil, ""},
+		{"next standalone runs from a staged server", map[string]string{"package.json": `{"scripts":{"build":"next build"}}`, "package-lock.json": "{}", "next.config.ts": `output: "standalone"`}, "run", nil, []string{"install", "build", "stage"}, nil, ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			write(t, dir, c.files)
+			res := readAndPlan(t, dir, "", c.verb, c.req, nil)
+			if got := ids(res.Actions); !slices.Equal(got, c.want) {
+				t.Fatalf("actions %v, want %v (diags %+v)", got, c.want, res.Diagnostics)
+			}
+			if !slices.Equal(res.AppliedTests, c.applied) {
+				t.Fatalf("applied %v, want %v", res.AppliedTests, c.applied)
+			}
+			var msgs []string
+			for _, d := range res.Diagnostics {
+				msgs = append(msgs, string(d.Severity)+": "+d.Message)
+			}
+			if (c.diag == "") != (len(msgs) == 0) || (c.diag != "" && !strings.Contains(strings.Join(msgs, "\n"), c.diag)) {
+				t.Fatalf("diagnostics %q, want %q", msgs, c.diag)
+			}
+			if c.diag != "" && c.want == nil && !strings.HasPrefix(msgs[0], "error") {
+				t.Fatalf("a member not built must be an error: %q", msgs)
+			}
+		})
+	}
+}
+
+func TestPlanActionShapes(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, map[string]string{
+		"package.json":      `{"scripts":{"build":"ng build","test":"node --test"}}`,
+		"package-lock.json": "{}", "angular.json": `{"projects":{"a":{"architect":{"build":{"options":{}}}}}}`,
+		"inner/jk.toml": "",
+	})
+	p := New(Options{})
+	if _, err := p.memberRead(context.Background(), protocol.MemberReadParams{Member: "web", Dir: dir, Name: "web",
+		Workspace: []protocol.WorkspaceMember{{Member: "web", Dir: dir}, {Member: "web/inner", Dir: filepath.Join(dir, "inner")}}}); err != nil {
+		t.Fatal(err)
+	}
+	res, err := p.plan(protocol.PlanParams{Verb: "build", Platform: protocol.Platform{OS: "windows", Arch: "amd64"},
+		Members:    []protocol.PlanInput{{Member: "web", Dir: dir}},
+		Toolchains: []protocol.BoundToolchain{{Member: "web", Toolchain: "toolchain:node:24.21.0"}}, Env: map[string]string{"VITE_API": "x"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	install, build, test := res.Actions[0], res.Actions[1], res.Actions[2]
+	if install.Run.Exec.Argv[0] != "${toolchain}/npm.cmd" || install.Run.Exec.Argv[1] != "ci" {
+		t.Errorf("install argv %v", install.Run.Exec.Argv)
+	}
+	if o := install.Outputs[0]; o.Store != protocol.StoreDigest || o.Path != "node_modules/.package-lock.json" || o.Base != protocol.BaseMember || !o.Optional {
+		t.Errorf("install output %+v", o)
+	}
+	if o := build.Outputs[0]; o.Name != OutputStatic || o.Path != "dist/a/browser" || o.Base != protocol.BaseMember {
+		t.Errorf("build output %+v", o)
+	}
+	src := build.Inputs[0]
+	for _, want := range []string{"node_modules/**", "dist/**", "inner/**", "jk-results.md", ".angular/**"} {
+		if !slices.Contains(src.Exclude, want) {
+			t.Errorf("build source excludes %v, missing %s", src.Exclude, want)
+		}
+	}
+	if !slices.ContainsFunc(build.Inputs, func(in protocol.Input) bool { return in.Env == "VITE_API" }) {
+		t.Errorf("build is not keyed on VITE_API: %+v", build.Inputs)
+	}
+	if !slices.ContainsFunc(build.Inputs, func(in protocol.Input) bool { return in.Action == install.ID }) {
+		t.Errorf("build does not take the install: %+v", build.Inputs)
+	}
+	if test.Reports[0].Format != ReportJUnit || !strings.Contains(test.Run.Exec.Env["NODE_OPTIONS"], "--test-reporter=junit") {
+		t.Errorf("node --test report: %+v %v", test.Reports, test.Run.Exec.Env)
+	}
+}
+
+func TestDescriptor(t *testing.T) {
+	d := New(Options{}).Descriptor()
+	if d.Pack != "node" || d.Depth != protocol.DepthDelegate || d.Manifest.Toolchain != Kind || len(d.Toolchains) != 1 {
+		t.Fatalf("%+v", d)
+	}
+	if !slices.ContainsFunc(d.NativeFiles, func(n protocol.NativeFile) bool { return n.Pattern == "package.json" && n.Role == "marker" }) {
+		t.Fatalf("native files %+v", d.NativeFiles)
+	}
+	if !d.Toolchains[0].Catalog.FromPack || !slices.Contains(d.Methods, "toolchain/catalog") {
+		t.Fatalf("catalog %+v %v", d.Toolchains[0].Catalog, d.Methods)
+	}
+}
