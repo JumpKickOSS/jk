@@ -180,6 +180,35 @@ func TestJavaFormatOfflineSaysWhy(t *testing.T) {
 	}
 }
 
+// jk guard on a workspace whose [format] enforce formats first, offline with the formatters' jars
+// not in the store: the format step fails, the guard's rules still judge the tree, and jk guard
+// fails (a failed step fails the verb), where it exited 0.
+func TestJavaGuardOfflineFormatFails(t *testing.T) {
+	e := langEnv(t)
+	dir := fixture(t, "langmixed")
+	toml := filepath.Join(dir, "jk.toml")
+	write(t, toml, readFile(t, toml)+"\n[format]\nenforce = true\n")
+	if os.Getenv("JK_E2E_NETWORK") == "1" {
+		if r := e.jk(dir, "build"); r.code != 0 {
+			t.Fatalf("online build first: %s", r)
+		}
+	}
+	if r := e.jk(dir, "--offline", "format", "--check"); r.code == 0 {
+		t.Skip("the formatters' jars are all in this machine's stores: the format step passes")
+	} else if strings.Contains(r.stdout+r.stderr, "The project depends on") {
+		t.Skip("this machine's stores lack the fixture's own packages (set JK_E2E_NETWORK=1 to fetch them first)")
+	}
+	r := e.jk(dir, "--offline", "guard")
+	out := r.stdout + r.stderr
+	t.Logf("jk --offline guard (exit %d):\n%s", r.code, tail(out, 20))
+	if r.code == 0 {
+		t.Errorf("jk guard exited 0 after its format step failed")
+	}
+	if !strings.Contains(out, "formatters' jars are not in the store and this run is offline") {
+		t.Errorf("the failed format step does not say why")
+	}
+}
+
 // The fresh-facts step serves Kotlin as it serves Java: an edited Kotlin file, unread until it is
 // built, is compiled by the question that touches it (no tests run), and the answer is exact
 // again at the edited lines. The step's budget is 2 s; a Kotlin compile may take longer, and

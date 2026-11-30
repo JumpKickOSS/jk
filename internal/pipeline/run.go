@@ -36,14 +36,38 @@ func (p *Pipeline) Run(ctx context.Context, job *daemon.Job, emit func(protocol.
 		// (under CI it only checks), as the rules' sizes and spellings are of formatted code.
 		freq := req
 		freq.Check, freq.Guard, freq.Members = check, nil, nil
-		// Only a check stops the guard: a file the formatter cannot read is reported by the pass and
-		// judged by the rules as it is, as under jk's engine.
 		out, err := p.runVerb(ctx, job, "format", freq, emit)
-		if err != nil || (check && out.Status != protocol.JobSucceeded) || out.Status == protocol.JobCancelled {
-			return out, err
-		}
+		return afterFormat(check, out, err, func() (protocol.JobOutcome, error) { return p.runVerb(ctx, job, job.Verb, req, emit) })
 	}
 	return p.runVerb(ctx, job, job.Verb, req, emit)
+}
+
+// afterFormat runs verb after the format-first pass, which ended in out (or err), and settles the
+// job's outcome. A failed check stops the guard. A failed rewrite (a file the formatter cannot
+// read, a formatter it cannot fetch offline) does not: the rules judge the tree as it is, as under
+// jk's engine. But a failed step fails the verb, so the job then fails, with the pass's errors
+// counted beside the rules', where jk's engine exited 0.
+func afterFormat(check bool, out protocol.JobOutcome, err error, verb func() (protocol.JobOutcome, error)) (protocol.JobOutcome, error) {
+	if err != nil || (check && out.Status != protocol.JobSucceeded) || out.Status == protocol.JobCancelled {
+		return out, err
+	}
+	res, err := verb()
+	if err != nil || out.Status == protocol.JobSucceeded || res.Status == protocol.JobCancelled {
+		return res, err
+	}
+	res.Errors += out.Errors
+	if res.Status == protocol.JobSucceeded {
+		res.Status = out.Status
+		res.ExitCode = out.ExitCode
+		res.Noop = ""
+		if res.Error == nil {
+			res.Error = out.Error
+		}
+	}
+	if res.ExitCode == protocol.ExitOK {
+		res.ExitCode = protocol.ExitFor(res.Status)
+	}
+	return res, nil
 }
 
 // runVerb plans and runs verb for job's workspace with req.
