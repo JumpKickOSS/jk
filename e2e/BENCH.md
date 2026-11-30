@@ -3914,6 +3914,16 @@ after the forced idle-out; the old jk 0.4); ABI edit **9.9 s** (12.6; the old 9.
 the idle-out 0.25 s; body edit after the idle-out 1.51 s, the host started again (the old jk 2.7–2.9 s
 after its own idle-out); a new budget, `selfhost.body-edit-after-idle.wall`.
 
+**Reservation against use** (`TestRuntimeHostsJkd`, `JK_RTB_TEACH=1 JK_RTB_UNTIL=tests
+JK_MEMORY_BUDGET=16g JK_LEASE_TRACE`, one run, load 8–18; the `leaseslearn` section's 16 GiB "after"
+column beside): jk's whole test suite 109.3 s, tree peak 4,670 MiB (98.6 s, 5,299 MiB); reserved
+peak / mean **7,751 / 6,486 MiB** (9,896 / 7,198); resident 4,504 / 3,045 (4,964 / 3,565); at the
+resident peak **1.72 times** what is resident (about 2.0). Not the 1.3 the ticket asked: most of what
+is left is `jk-java`'s reservation, its remembered peak from compiling (2,498 MiB, held through the
+test phase while it holds about 1 GiB). The teaching pass, nothing remembered (first runs at the
+declared priors): reserved 6,656 at a resident 5,623 (1.18). The wall is one run at a load of 14–18
+against 18.3: not separated.
+
 Tests: `packs/java` `TestJavaTestHeapLadder` (a 1.5 GiB budget's 384 MiB first heap; the class the
 JVM finished green before it ran out is not run again), `TestJavaSplitSuiteRemembersItsRung` (a JVM
 per class re-run at 768 MiB within the 1,088 MiB the split held, no lease: jkd remembers 2 × 928 MiB

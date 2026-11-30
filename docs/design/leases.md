@@ -319,5 +319,8 @@ only the classes that ran out, never a class that passed.
   (`ceil(sum/max)`, at most a quarter of the cores); the floor was 30 s, which ran commons-text's 20 s
   of walls in one JVM.
 
-Measurements: `e2e/BENCH.md`, "Branch `ladder`".
+Measurements: `e2e/BENCH.md`, "Branch `ladder`". jk's taught test suite on 16 GiB now reserves
+1.72 times what is resident at its peak (7.6 against 4.4 GiB; about 2.0 before). Not done: most of
+the rest is `jk-java`'s reservation, its remembered peak from compiling held while it only drives
+tests; a host that serves several pools could reserve by what it is doing (a ticket).
 
