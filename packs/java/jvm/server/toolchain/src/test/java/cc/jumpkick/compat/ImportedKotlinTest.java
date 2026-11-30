@@ -61,6 +61,51 @@ class ImportedKotlinTest {
                         + KotlinResolver.OLDEST_API + ")");
     }
 
+    /**
+     * hoplite-aws-kotlin: the AWS SDK needs kotlin-stdlib 2.0.10 or later, so Gradle resolves the
+     * 1.9.25 pin higher; the import raises the pin to what the graph resolved, not to a fixed
+     * version, and below the floor's oldest stdlib it still takes that.
+     */
+    @Test
+    void aPinMovesToWhatTheGraphResolvesWhenThatIsNewer() {
+        Map<Scope, List<Dependency>> deps = new EnumMap<>(Scope.class);
+        deps.put(
+                Scope.MAIN,
+                List.of(
+                        Dependency.of(
+                                "kotlin-stdlib", "org.jetbrains.kotlin:kotlin-stdlib", VersionSelector.parse("1.9.25")),
+                        Dependency.of(
+                                "kotlin-reflect",
+                                "org.jetbrains.kotlin:kotlin-reflect",
+                                VersionSelector.parse("1.9.25"))));
+        ImportReport.Builder report = ImportReport.builder();
+        VersionSelector declared = VersionSelector.parse("1.9.25");
+
+        ImportedKotlin.raisePins(
+                deps,
+                declared,
+                ImportedKotlin.floored(declared, ImportReport.builder()),
+                report,
+                Map.of(
+                        "org.jetbrains.kotlin:kotlin-stdlib", "2.2.0",
+                        "org.jetbrains.kotlin:kotlin-reflect", "1.9.25"));
+
+        assertThat(deps.get(Scope.MAIN))
+                .extracting(d -> d.module() + "=" + d.version().raw())
+                .containsExactly(
+                        "org.jetbrains.kotlin:kotlin-stdlib=2.2.0",
+                        "org.jetbrains.kotlin:kotlin-reflect=" + KotlinResolver.OLDEST_API_STDLIB);
+        assertThat(report.build().issues())
+                .extracting(ImportReport.Issue::message)
+                .containsExactly(
+                        "kotlin-reflect 1.9.25 raised to " + KotlinResolver.OLDEST_API_STDLIB + ", the oldest the Kotlin "
+                                + KotlinResolver.FLOOR_VERSION + " compiler targets (-api-version "
+                                + KotlinResolver.OLDEST_API + ")",
+                        "kotlin-stdlib 1.9.25 raised to 2.2.0, what the build's dependency graph resolves it to (the"
+                                + " Kotlin " + KotlinResolver.FLOOR_VERSION + " compiler targets "
+                                + KotlinResolver.OLDEST_API + " or later)");
+    }
+
     @Test
     void theApiVersionIsTheStdlibsWhenItIsOlderThanTheCompiler() {
         assertThat(KotlinResolver.apiVersionFor("2.4.10", "1.9.25")).isEqualTo(KotlinResolver.OLDEST_API);
