@@ -774,3 +774,30 @@ func TestAChildLeaseIsClampedToTheRoomItsParentLeaves(t *testing.T) {
 	other.Release()
 	host.Release()
 }
+
+// A lease asked for by a requester that holds others while it waits (Demand.Holding: an execution
+// that holds its test JVMs' lease and asks for more to run one again on a larger heap) is clamped to
+// the room those and its ancestors leave, and granted at once: they go only once it is answered.
+// Room another holder takes is still waited for.
+func TestALeaseNeverWaitsForWhatItsRequesterHolds(t *testing.T) {
+	l, _ := newLedger(3*GiB, 8)
+	worker := mustAcquire(t, l, Demand{Bytes: 512 * MiB, Owner: "worker"})
+	children := mustAcquire(t, l, Demand{Bytes: 2 * GiB, Owner: "test JVMs", Parent: worker})
+	more := mustAcquire(t, l, Demand{Bytes: GiB, Owner: "test JVMs (more)", Parent: worker, Holding: []*Grant{children}})
+	if !more.Clamped() || more.Bytes() != 512*MiB {
+		t.Errorf("more: %s, clamped %v; want the 512 MiB its worker and its execution's lease leave, clamped", FormatBytes(more.Bytes()), more.Clamped())
+	}
+	more.Release()
+	children.Release()
+	other := mustAcquire(t, l, Demand{Bytes: 2 * GiB, Owner: "another job"})
+	children = mustAcquire(t, l, Demand{Bytes: 256 * MiB, Owner: "test JVMs", Parent: worker})
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	if g, err := l.Acquire(ctx, Demand{Bytes: 512 * MiB, Owner: "test JVMs (more)", Parent: worker, Holding: []*Grant{children}}); err == nil {
+		g.Release()
+		t.Errorf("granted into room another holder takes")
+	}
+	children.Release()
+	other.Release()
+	worker.Release()
+}

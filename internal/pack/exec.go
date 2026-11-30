@@ -962,6 +962,7 @@ func (x *Executor) runOnWorker(ctx context.Context, pa *PlannedAction, p *prepar
 	var childKey string
 	var childCeiling, childScale int64
 	var childRaised bool
+	var childGrant *proc.Grant
 	if pa.Cost != nil && pa.Cost.ChildBytes > 0 && x.m.cfg.Leases != nil {
 		// The processes the execution starts: leased apart from the worker, charged out of its
 		// tree. The ceiling is what the action declared, or what an earlier run's retries raised
@@ -983,15 +984,18 @@ func (x *Executor) runOnWorker(ctx context.Context, pa *PlannedAction, p *prepar
 			return nil, launch, fmt.Errorf("%s: memory lease: %w", pa.ID, err)
 		}
 		defer cg.Release()
+		childGrant = cg
 		if cg.Clamped() {
 			// More than the budget leaves beside the worker's own lease: the processes get the
 			// room there is, and their own ladder (worker/lease, a retry) climbs from it.
-			x.m.logf("%s: %s for the processes it starts is more than the budget leaves beside its worker; leased %s", pa.ID, proc.FormatBytes(childCeiling), proc.FormatBytes(cg.Ceiling()))
+			x.m.logf("%s: %s reserved under %s for the processes it starts is more than the budget leaves beside its worker; leased %s reserved under %s%s",
+				pa.ID, proc.FormatBytes(reserved), proc.FormatBytes(childCeiling), proc.FormatBytes(cg.Bytes()), proc.FormatBytes(cg.Ceiling()))
 			childCeiling = cg.Ceiling()
+		} else {
+			x.m.logf("%s: leased %s for the processes it starts, %s reserved", pa.ID, proc.FormatBytes(childCeiling), proc.FormatBytes(cg.Bytes()))
 		}
-		x.m.logf("%s: leased %s for the processes it starts, %s reserved", pa.ID, proc.FormatBytes(childCeiling), proc.FormatBytes(cg.Bytes()))
 	}
-	grow, releaseGrown, grown := x.grower(pa, w, step)
+	grow, releaseGrown, grown := x.grower(pa, w, childGrant, step)
 	defer releaseGrown()
 	stateDir, err := x.stateDir(pa)
 	if err != nil {
@@ -1086,10 +1090,14 @@ func (x *Executor) executeShared(ctx context.Context, w *worker, lease *proc.Lea
 var growWait = 2 * time.Minute
 
 // grower answers worker/lease for one execution of pa on w: each grant is a lease under the
-// worker's, charged and waited for like the processes the action declared (cost.childBytes), and
-// held until release, which the caller defers to the execution's end. A demand past the whole
-// budget, or one that waits longer than growWait, is refused; without a ledger every one is granted.
-func (x *Executor) grower(pa *PlannedAction, w *worker, step *sched.Step) (leaseGrower, func(), func() int64) {
+// worker's, charged and waited for like the processes the action declared (cost.childBytes,
+// children: nil when it declared none), and held until release, which the caller defers to the
+// execution's end. It never waits for the room the execution's own leases hold (children and the
+// grants before it): they go only once it is answered, so a demand they leave too little room for
+// is clamped to what they leave and granted, with a line saying so. A demand past the whole
+// budget, or one that waits longer than growWait for room others hold, is refused; without a
+// ledger every one is granted.
+func (x *Executor) grower(pa *PlannedAction, w *worker, children *proc.Grant, step *sched.Step) (leaseGrower, func(), func() int64) {
 	var mu sync.Mutex
 	var held []*proc.Grant
 	var total int64
@@ -1110,15 +1118,23 @@ func (x *Executor) grower(pa *PlannedAction, w *worker, step *sched.Step) (lease
 		}
 		wctx, cancel := context.WithTimeout(ctx, growWait)
 		defer cancel()
-		g, err := l.Acquire(wctx, proc.Demand{Bytes: p.Bytes, Owner: pa.ID + " (" + why + ")", Parent: w.tree, OnWait: holdFor(step)})
+		mu.Lock()
+		holding := append([]*proc.Grant{children}, held...)
+		mu.Unlock()
+		g, err := l.Acquire(wctx, proc.Demand{Bytes: p.Bytes, Owner: pa.ID + " (" + why + ")", Parent: w.tree, Holding: holding, OnWait: holdFor(step)})
 		if err != nil {
 			return protocol.WorkerLeaseResult{Refused: err.Error()}
 		}
+		got := g.Bytes()
 		mu.Lock()
 		held = append(held, g)
-		total += p.Bytes
+		total += got
 		mu.Unlock()
-		x.m.logf("%s: leased %s more: %s", pa.ID, proc.FormatBytes(p.Bytes), why)
+		if g.Clamped() {
+			x.m.logf("%s: %s more is more than the budget leaves beside its worker and its own leases; leased %s: %s", pa.ID, proc.FormatBytes(p.Bytes), proc.FormatBytes(got), why)
+		} else {
+			x.m.logf("%s: leased %s more: %s", pa.ID, proc.FormatBytes(got), why)
+		}
 		return protocol.WorkerLeaseResult{Granted: true}
 	}
 	release := func() {

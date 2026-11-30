@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"jumpkick.build/jk/internal/journal"
 	"jumpkick.build/jk/internal/pack/internal/toypack"
 	"jumpkick.build/jk/internal/proc"
 	"jumpkick.build/jk/internal/sched"
@@ -841,6 +842,47 @@ func TestChildReserveAndALadderEndRemembered(t *testing.T) {
 	}
 }
 
+// A remembered peak for an execution's children larger than the budget leaves beside its own worker
+// (assertj-core-tests on a rerun: 7.1 GiB remembered, 6.7 GiB free of an 8 GiB budget beside the
+// host driving them) is clamped to that room and run at once, with a line saying so: the worker
+// holds its lease for as long as the execution runs, so waiting for it would last until the
+// ledger's give-up (ten minutes, then the step failed).
+func TestChildrenRememberedPastTheRoomBesideTheirWorkerAreClamped(t *testing.T) {
+	book := &fakeBook{}
+	var mu sync.Mutex
+	var lines []string
+	w := newWS(t, []string{"toy"}, withConfig(func(c *Config) {
+		c.Memory = book
+		budget := c.MemoryBudget
+		c.Leases = proc.NewLeases(proc.LeaseConfig{
+			Capacity: func() int64 { return budget }, Slots: func() int { return 4 },
+			WaitAtMost: 3 * time.Second,
+		})
+		logf := c.Logf
+		c.Logf = func(f string, a ...any) {
+			mu.Lock()
+			lines = append(lines, fmt.Sprintf(f, a...))
+			mu.Unlock()
+			logf(f, a...)
+		}
+	}))
+	budget := w.m.cfg.MemoryBudget
+	lib := w.member("lib", "toy", fmt.Sprintf(`{"childMiB":%d,"childReserveMiB":256}`, budget>>20), map[string]string{"src/a.txt": "x\n"})
+	book.Remember(childMemoryKey("toy", "toyc", "lib:toy:compile"), journal.MemorySample{Peak: budget - 64<<20, Ceiling: budget})
+	start := time.Now()
+	if r := w.run(context.Background(), w.plan(lib)); !r.Success {
+		t.Fatalf("run: %v", statuses(r))
+	}
+	if d := time.Since(start); d > 2*time.Second {
+		t.Errorf("the run took %s: it waited for room its own worker holds", d)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if !slices.ContainsFunc(lines, func(s string) bool { return strings.Contains(s, "more than the budget leaves beside its worker") }) {
+		t.Errorf("no line says the children's lease was clamped:\n%s", strings.Join(lines, "\n"))
+	}
+}
+
 // Pools that name one process (WorkerLaunch.process) are served by one worker: a compile on toyc
 // and one on toyd run in the same process, out of its slots.
 func TestPoolsSharingAProcessShareOneWorker(t *testing.T) {
@@ -936,6 +978,49 @@ func TestWorkerLeaseGrantsUnderTheExecution(t *testing.T) {
 		return strings.HasPrefix(s, "lease granted=false") && strings.Contains(s, "more than the whole budget")
 	}) {
 		t.Fatalf("a demand past the budget: labels %q", l)
+	}
+}
+
+// worker/lease from an execution that already holds its children's lease (a test JVM that ran out of
+// heap, to run again on twice it) never waits for room that lease and its worker hold: both are held
+// until the execution ends, which waits for this answer, so the wait could only end refused (after
+// growWait) and the ladder failed for a wait, not for memory. The grant is clamped to the room they
+// leave, with a line saying so.
+func TestWorkerLeaseNeverWaitsForItsOwnExecution(t *testing.T) {
+	defer func(d time.Duration) { growWait = d }(growWait)
+	growWait = 3 * time.Second
+	hold := filepath.Join(t.TempDir(), "go")
+	var mu sync.Mutex
+	var lines []string
+	w := newWS(t, []string{"toy"}, withEnv("JK_TOY_HOLD="+hold), withConfig(func(c *Config) {
+		logf := c.Logf
+		c.Logf = func(f string, a ...any) {
+			mu.Lock()
+			lines = append(lines, fmt.Sprintf(f, a...))
+			mu.Unlock()
+			logf(f, a...)
+		}
+	}))
+	if err := os.WriteFile(hold, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	budget := w.m.cfg.MemoryBudget
+	children := budget * 3 / 4
+	lib := w.member("lib", "toy", fmt.Sprintf(`{"op":"lease:%d","childMiB":%d}`, budget/2, children>>20), map[string]string{"src/a.txt": "x\n"})
+	start := time.Now()
+	if r := w.run(context.Background(), w.plan(lib)); !r.Success {
+		t.Fatalf("run: %v", statuses(r))
+	}
+	if d := time.Since(start); d > 2*time.Second {
+		t.Errorf("worker/lease took %s: it waited for room its own execution holds", d)
+	}
+	if !slices.Contains(w.labels("lib:toy:compile"), `lease granted=true refused=""`) {
+		t.Errorf("labels %q, want the lease granted", w.labels("lib:toy:compile"))
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if !slices.ContainsFunc(lines, func(s string) bool { return strings.Contains(s, "more than the budget leaves") }) {
+		t.Errorf("no line says the grant was clamped:\n%s", strings.Join(lines, "\n"))
 	}
 }
 
