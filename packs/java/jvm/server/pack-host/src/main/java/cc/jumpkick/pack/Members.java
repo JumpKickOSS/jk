@@ -20,6 +20,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
@@ -116,6 +117,55 @@ final class Members {
     @Nullable
     Member get(String id) {
         return byId.get(id);
+    }
+
+    /**
+     * The workspace root's catalog ({@code [workspace.java.dependencies]}, as jkd sent it with
+     * member {@code id}'s last read) as jk's flat {@code [workspace.dependencies]} table, for jk's
+     * model to fold the member's {@code workspace = true} references ({@code Resolutions.effective});
+     * "" when the root has none.
+     */
+    String catalogToml(String id) {
+        Map<String, Object> p = paramsById.get(id);
+        Map<String, Object> deps = p == null ? Map.of() : catalog(p);
+        StringBuilder b = new StringBuilder();
+        for (Map.Entry<String, Object> e : new TreeMap<>(deps).entrySet()) {
+            String v = inlineToml(e.getValue());
+            if (v != null) b.append(tomlKey(e.getKey())).append(" = ").append(v).append('\n');
+        }
+        return b.isEmpty() ? "" : "[workspace.dependencies]\n" + b;
+    }
+
+    private static Map<String, Object> catalog(Map<String, Object> p) {
+        return J.map(J.map(J.map(p, "rootTables"), "workspace." + ManifestTranslation.PACK), "dependencies");
+    }
+
+    /** A JSON value jkd sent as a TOML inline value: scalars, arrays and tables of them; null for none. */
+    private static @Nullable String inlineToml(@Nullable Object v) {
+        if (v instanceof String || v instanceof Number || v instanceof Boolean) return tomlScalar(v);
+        if (v instanceof List<?> list) {
+            List<String> items = new ArrayList<>();
+            for (Object o : list) {
+                String i = inlineToml(o);
+                if (i == null) return null;
+                items.add(i);
+            }
+            return "[" + String.join(", ", items) + "]";
+        }
+        if (v instanceof Map<?, ?> table) {
+            List<String> items = new ArrayList<>();
+            for (Map.Entry<?, ?> e : table.entrySet()) {
+                String i = inlineToml(e.getValue());
+                if (i == null) return null;
+                items.add(tomlKey(String.valueOf(e.getKey())) + " = " + i);
+            }
+            return "{ " + String.join(", ", items) + " }";
+        }
+        return null;
+    }
+
+    private static String tomlKey(String k) {
+        return k.matches("[A-Za-z0-9_-]+") ? k : tomlScalar(k);
     }
 
     /** Every member read so far, by id. */
@@ -408,6 +458,16 @@ final class Members {
                     // In a jk workspace a key no member answers to is a [workspace.dependencies]
                     // catalog entry, which jk's model (build) already turned into a coordinate.
                     if (jkWorkspace) continue;
+                    // In jkd's workspace the root's [workspace.java.dependencies] is that catalog
+                    // (what jk import writes for a parent POM's pins): its coordinate.
+                    String[] pinned = catalogEntry(p, d.library());
+                    if (pinned != null) {
+                        packages.add(J.obj(
+                                "package", "maven:" + pinned[0],
+                                "selector", pinned[1],
+                                "roles", J.list(e.getKey().tomlSection())));
+                        continue;
+                    }
                     diags.add(J.obj(
                             "severity", "error",
                             "message",
@@ -492,6 +552,31 @@ final class Members {
                                 + " (with \".\" for this module) and give it a jk.toml with [node] version"
                                 + " (packs/java/bin/jk-manifest-rewrite does both)",
                 "manifestKey", "java.node.dir"));
+    }
+
+    /**
+     * The module and version selector (null for none) the workspace root's catalog, {@code
+     * [workspace.java.dependencies]}, gives {@code name}: {@code "group:artifact:version"},
+     * {@code "group:artifact"}, or a table with {@code module} and {@code version}. Null when the
+     * root names no such entry, or names it in a form without a module (a library name the
+     * registry would resolve).
+     */
+    static String @Nullable [] catalogEntry(Map<String, Object> p, String name) {
+        Object entry = catalog(p).get(name);
+        String module;
+        String version;
+        if (entry instanceof String coord) {
+            String[] parts = coord.split(":", -1);
+            if (parts.length < 2 || parts.length > 3) return null;
+            module = parts[0] + ":" + parts[1];
+            version = parts.length == 3 ? parts[2] : null;
+        } else if (entry instanceof Map<?, ?> table && table.get("module") instanceof String m && m.contains(":")) {
+            module = m;
+            version = table.get("version") instanceof String v ? v : null;
+        } else {
+            return null;
+        }
+        return new String[] {module, version == null || version.isBlank() ? null : version};
     }
 
     /**

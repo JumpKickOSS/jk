@@ -320,8 +320,9 @@ final class Resolutions {
     }
 
     /**
-     * The member's manifest as its lock and classpaths read it: its own dependencies, plus the
-     * non-optional main dependencies of every sibling it reaches, sibling edges dropped.
+     * The member's manifest as its lock and classpaths read it: its own dependencies (workspace
+     * references to the root's catalog pinned), plus the non-optional main dependencies of every
+     * sibling it reaches, sibling edges dropped.
      */
     JkBuild effective(Members.Member m) {
         if (!WorkspaceMerge.hasWorkspaceDeps(m.build())) return m.build();
@@ -330,8 +331,11 @@ final class Resolutions {
             if (!s.id().equals(m.id())) siblings.add(s.build());
         }
         String group = m.rootGroup() != null ? m.rootGroup() : m.group();
+        // The root's catalog too: a workspace reference no sibling answers is its pin (what jk
+        // import writes for a parent POM's dependencyManagement).
         JkBuild root = JkBuildParser.parseLocal(
-                "group = " + Members.tomlScalar(group) + "\nname = \"jkd-workspace-root\"\nversion = \"0.0.0\"\n",
+                "group = " + Members.tomlScalar(group) + "\nname = \"jkd-workspace-root\"\nversion = \"0.0.0\"\n"
+                        + members.catalogToml(m.id()),
                 m.dir().resolve(ManifestNames.MANIFEST));
         return WorkspaceMerge.applyToModule(root, m.build(), siblings);
     }

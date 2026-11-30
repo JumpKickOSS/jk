@@ -45,6 +45,49 @@ class MembersTest {
     }
 
     /**
+     * gson's import: a member's {@code junit.workspace = true} names no member but the root's
+     * {@code [workspace.java.dependencies]} pin (a parent POM's dependencyManagement), which is its
+     * coordinate; a name the root does not pin stays a refusal.
+     */
+    @Test
+    void aWorkspaceReferenceTakesTheRootsCatalogPin(@TempDir Path dir) throws Exception {
+        Path member = Files.createDirectories(dir.resolve("gson"));
+        Files.writeString(
+                member.resolve("jk.toml"),
+                "name = \"gson\"\n[java]\nversion = 17\n"
+                        + "[java.test-dependencies]\njunit.workspace = true\ntruth.workspace = true\n");
+        Map<String, Object> catalog = J.obj(
+                "junit", "junit:junit:4.13.2",
+                "truth", J.obj("module", "com.google.truth:truth", "version", "1.4.4"));
+        Members members = new Members(() -> "s");
+        Map<String, Object> r = members.read(J.obj(
+                "member", "gson",
+                "dir", member.toString(),
+                "version", "2.13.2",
+                "rootTables", J.obj("workspace.java", J.obj("dependencies", catalog))));
+        assertThat(J.maps(r, "diagnostics")).isEmpty();
+        assertThat(members.catalogToml("gson"))
+                .as("the catalog jk's model folds the references with (Resolutions.effective)")
+                .isEqualTo("[workspace.dependencies]\njunit = \"junit:junit:4.13.2\"\n"
+                        + "truth = { module = \"com.google.truth:truth\", version = \"1.4.4\" }\n");
+        assertThat(J.maps(r, "packages"))
+                .extracting(p -> p.get("package") + "@" + p.get("selector") + " " + J.strs(p, "roles"))
+                .containsExactly(
+                        "maven:junit:junit@4.13.2 [test-dependencies]",
+                        "maven:com.google.truth:truth@1.4.4 [test-dependencies]");
+
+        Map<String, Object> unpinned = new Members(() -> "s")
+                .read(J.obj(
+                        "member", "gson",
+                        "dir", member.toString(),
+                        "version", "2.13.2",
+                        "rootTables", J.obj("workspace.java", J.obj("dependencies", J.obj("junit", "junit:junit:4.13.2")))));
+        assertThat(J.maps(unpinned, "diagnostics"))
+                .extracting(d -> d.get("message"))
+                .containsExactly("truth.workspace = true names no Java member of this workspace");
+    }
+
+    /**
      * Packages come in scope order, whatever order the model's map iterates in: that map is an
      * immutable copy whose order changes from one JVM to the next, and jkd compares a cached
      * member/read with a restarted host's answer (a difference re-plans everything).

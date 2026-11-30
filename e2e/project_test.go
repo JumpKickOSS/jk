@@ -331,6 +331,63 @@ func TestJavaImportLeavesOutLint(t *testing.T) {
 	}
 }
 
+// TestJavaImportParentPins imports a multi-module Maven build whose parent pins a dependency in
+// <dependencyManagement> for the modules that use it without a version (gson's, assertj's and
+// guava's do): the import writes the pin to the root's [workspace.java.dependencies] and
+// `name.workspace = true` in each member, and the pack reads and resolves those references
+// against that catalog. Both used to fail: "names no Java member of this workspace", then "no
+// workspace dependency or sibling named" (docs/scoreboard.md).
+func TestJavaImportParentPins(t *testing.T) {
+	e := javaEnv(t)
+	dir := t.TempDir()
+	writeAll(t, filepath.Join(dir, "pom.xml"), `<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>com.acme</groupId>
+  <artifactId>parent</artifactId>
+  <version>1.0.0</version>
+  <packaging>pom</packaging>
+  <modules><module>a</module><module>b</module></modules>
+  <properties><maven.compiler.release>25</maven.compiler.release></properties>
+  <dependencyManagement>
+    <dependencies>
+      <dependency>
+        <groupId>org.apache.commons</groupId>
+        <artifactId>commons-lang3</artifactId>
+        <version>3.21.0</version>
+      </dependency>
+    </dependencies>
+  </dependencyManagement>
+</project>
+`)
+	for _, m := range []string{"a", "b"} {
+		writeAll(t, filepath.Join(dir, m, "pom.xml"), `<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <parent><groupId>com.acme</groupId><artifactId>parent</artifactId><version>1.0.0</version></parent>
+  <artifactId>`+m+`</artifactId>
+  <dependencies>
+    <dependency>
+      <groupId>org.apache.commons</groupId>
+      <artifactId>commons-lang3</artifactId>
+    </dependency>
+  </dependencies>
+</project>
+`)
+		writeAll(t, filepath.Join(dir, m, "src/main/java/com/acme/"+m+"/Shout.java"), "package com.acme."+m+";\n\npublic final class Shout {\n    public static String shout(String s) {\n        return org.apache.commons.lang3.StringUtils.upperCase(s);\n    }\n}\n")
+	}
+	if r := e.jk(dir, "import"); r.code != 0 {
+		t.Fatalf("jk import: %s", r)
+	}
+	root, member := read(t, filepath.Join(dir, "jk.toml")), read(t, filepath.Join(dir, "a", "jk.toml"))
+	if !strings.Contains(root, "[workspace.java.dependencies]") || !strings.Contains(member, "commons-lang3.workspace = true") {
+		t.Errorf("the import wrote the parent's pin some other way (this test covers the workspace reference):\n%s\n%s", root, member)
+	}
+	if r := firstJavaBuild(t, e, dir, "build", "-S"); r.code != 0 {
+		t.Fatalf("jk build of the imported workspace:\n%s\n--- jk.toml\n%s\n--- a/jk.toml\n%s", r, root, member)
+	}
+}
+
 // topLevel is a manifest's text before its first table.
 func topLevel(toml string) string {
 	if i := strings.Index("\n"+toml, "\n["); i >= 0 {
