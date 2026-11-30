@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"jumpkick.build/jk/internal/journal"
 	"jumpkick.build/jk/internal/proc"
 	"jumpkick.build/jk/internal/rpc"
 	"jumpkick.build/jk/protocol"
@@ -34,9 +35,40 @@ type worker struct {
 	retire atomic.Bool
 	once   sync.Once
 	ended  func() // tells the manager the worker is gone
+	final  func() // records what it learned, before its lease goes back
 	// host is the pack host that serves this pool itself (WorkerLaunch.ServedBy "host"): ep is the
 	// host's own connection, which closing or killing the worker leaves alone.
 	host *Host
+	// mem is what jkd learns from this worker (learn.go); nil for one with no lease of its own.
+	mem *workerMemory
+}
+
+// workerMemory is a worker's ceiling and what it records of its peak under its memory key.
+type workerMemory struct {
+	key string
+	// base is the size the run asked for (raised when a retry raised it), ceiling the size the
+	// worker started at (base and its slots).
+	base, ceiling int64
+	raised        bool
+	oom           *protocol.OutOfMemory
+	mu            sync.Mutex
+	recorded      int64
+}
+
+// record remembers w's peak so far, when it rose since the last record.
+func (m *Manager) record(w *worker) {
+	if w.mem == nil || w.grant == nil {
+		return
+	}
+	peak := w.grant.Peak()
+	w.mem.mu.Lock()
+	defer w.mem.mu.Unlock()
+	if peak <= w.mem.recorded {
+		return
+	}
+	w.mem.recorded = peak
+	m.remember(w.mem.key, journal.MemorySample{Peak: peak, Ceiling: w.mem.base, Scale: w.mem.ceiling, Raised: w.mem.raised})
+	m.logf("%s: peak %s resident of a %s ceiling remembered", w.label, proc.FormatBytes(peak), proc.FormatBytes(w.mem.ceiling))
 }
 
 // Slots implements proc.SlottedWorker: the executions it accepted to run at once.
@@ -48,6 +80,9 @@ func (w *worker) Alive() bool { return w.ep != nil && w.ep.alive() }
 // Close implements proc.PoolWorker: worker/shutdown, then a stop, then the lease goes back.
 func (w *worker) Close() {
 	w.once.Do(func() {
+		if w.final != nil {
+			w.final()
+		}
 		if w.ended != nil {
 			w.ended()
 		}
@@ -66,6 +101,9 @@ func (w *worker) Close() {
 // kill ends the worker at once (after a cancelled or failed execution it cannot be trusted).
 func (w *worker) kill() {
 	w.once.Do(func() {
+		if w.final != nil {
+			w.final()
+		}
 		if w.ended != nil {
 			w.ended()
 		}
@@ -180,7 +218,11 @@ func (w *worker) execute(ctx context.Context, p protocol.ExecuteParams, onEvent 
 	case ctx.Err() != nil:
 		return r, ctx.Err()
 	case errors.Is(err, rpc.ErrClosed):
-		return r, &WorkerError{Worker: w.label, Action: p.Action, How: w.ep.gone()}
+		we := &WorkerError{Worker: w.label, Action: p.Action, How: w.ep.gone()}
+		if w.mem != nil && w.host == nil && w.ep.diedOfMemory(w.mem.oom) {
+			we.OutOfMemory, we.Ceiling = true, w.mem.ceiling
+		}
+		return r, we
 	default:
 		return r, fmt.Errorf("%s: worker/execute: %w", w.label, err)
 	}
@@ -230,6 +272,7 @@ func (m *Manager) trimIdleAfter(w *worker, since, now time.Time, after time.Dura
 		if r, err := w.trim(ctx); err == nil {
 			m.logf("%s trimmed: %s resident", w.label, proc.FormatBytes(r.RSSBytes))
 		}
+		m.record(w)
 	}()
 }
 
@@ -250,6 +293,9 @@ type WorkerError struct {
 	Worker string
 	Action string
 	How    string
+	// OutOfMemory: it died the way its pool says its runtime dies of memory, at Ceiling bytes.
+	OutOfMemory bool
+	Ceiling     int64
 }
 
 func (e *WorkerError) Error() string {
@@ -296,6 +342,13 @@ func (m *Manager) workerFor(ctx context.Context, h *Host, launch protocol.Worker
 		strings.Join(launch.Argv, "\x00"), strings.Join(envPairs(launch.Env), "\x00")}, "\x01")
 	label := "worker " + key
 	budget := m.poolBudget(h.name, launch.Pool)
+	memKey := workerMemoryKey(h.name, process)
+	samples := m.recall(memKey)
+	base, raisedNow := m.ceilingFor(memKey, size, samples)
+	if limit := m.memoryLimit(h.name, &launch); limit > 0 && base > limit {
+		base = max(size, limit)
+	}
+	size = base
 	var offered proc.Offer
 	offer := func(running int64) (proc.Offer, bool) {
 		var ok bool
@@ -309,14 +362,20 @@ func (m *Manager) workerFor(ctx context.Context, h *Host, launch protocol.Worker
 		}
 		w := &worker{label: label}
 		spec := peerSpec{label: label, serve: serve, memory: size, tap: m.cfg.Tap, register: m.registryMethods(h.name, &w.off)}
+		reserved := size
 		if serve == nil {
+			// The ceiling is what it was sized at; the reservation what it last held, when that
+			// is remembered (learn.go). The ledger charges its resident set when that is more.
+			reserved = reservation(size, size, launch.Memory.MinBytes, samples, size)
 			g, err := m.cfg.Leases.Acquire(ctx, proc.Demand{
-				Bytes: size, Owner: label, Resident: pool.Resident(w), OnWait: onWait,
+				Bytes: reserved, Ceiling: size, Owner: label, Resident: pool.Resident(w), OnWait: onWait,
 			})
 			if err != nil {
 				return nil, fmt.Errorf("%s: memory lease: %w", label, err)
 			}
 			w.grant = g
+			w.mem = &workerMemory{key: memKey, base: base, ceiling: size, raised: raisedNow, oom: launch.Memory.OutOfMemory}
+			w.final = func() { m.record(w) }
 			vals := launchVals{pack: packDir, toolchain: toolchainHome, memoryBytes: size, platform: m.cfg.Platform}
 			spec.argv = vals.argv(launch.Argv)
 			spec.env = vals.environ(applyActivation(m.baseEnv(), m.homeActivation(ctx, launch.Toolchain, toolchainHome)), launch.Env)
@@ -340,8 +399,8 @@ func (m *Manager) workerFor(ctx context.Context, h *Host, launch protocol.Worker
 		}
 		m.pools.live.Store(w, struct{}{})
 		w.ended = func() { m.pools.live.Delete(w) }
-		m.logf("%s started (pid %d): %d of %d slots offered at %s, %d workers of the pool up",
-			label, w.hello.PID, w.Slots(), slots, proc.FormatBytes(size), pool.Busy()+pool.Idle())
+		m.logf("%s started (pid %d): %d of %d slots offered at %s, %s reserved, %d workers of the pool up",
+			label, w.hello.PID, w.Slots(), slots, proc.FormatBytes(size), proc.FormatBytes(reserved), pool.Busy()+pool.Idle())
 		return w, nil
 	})
 }

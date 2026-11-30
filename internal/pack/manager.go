@@ -122,11 +122,17 @@ type Config struct {
 	// Tap, when set, sees every line on every host and worker connection (conformance checks,
 	// wire logs).
 	Tap Tap
+	// Memory, when set, remembers what workers and the processes actions start held, so the next
+	// run reserves that rather than what was declared, and the ceilings retries raised
+	// (docs/design/leases.md). Nil learns nothing across managers.
+	Memory MemoryBook
 }
 
 // Manager owns the registered packs: their hosts, their worker pools, planning and execution.
 type Manager struct {
 	cfg Config
+	// raised holds the ceilings retries raised (learn.go).
+	raised raised
 
 	mu     sync.Mutex
 	hosts  map[string]*Host

@@ -14,6 +14,7 @@ import (
 
 	"jumpkick.build/jk/internal/proc"
 	"jumpkick.build/jk/internal/rpc"
+	"jumpkick.build/jk/protocol"
 )
 
 // peerSpec is a pack host or worker to start: a process (argv) or an in-process Serve.
@@ -43,6 +44,7 @@ type endpoint struct {
 
 	mu     sync.Mutex
 	ended  string // how it ended, once done
+	exit   *proc.Exit
 	tail   []string
 	closed bool // we closed it on purpose
 }
@@ -138,6 +140,9 @@ func startEndpoint(spec peerSpec, handler rpc.Handler, logf func(string, ...any)
 		_ = outW.Close()
 		_ = e.conn.Close()
 		cancel()
+		e.mu.Lock()
+		e.exit = exit
+		e.mu.Unlock()
 		e.finish(describeExit(exit, werr))
 	}()
 	return e, nil
@@ -227,6 +232,22 @@ func (e *endpoint) gone() string {
 		s += "; last stderr: " + strings.Join(e.tail[len(e.tail)-n:], " | ")
 	}
 	return s
+}
+
+// diedOfMemory reports whether the peer, gone, died the way spec says its runtime dies of memory.
+// One we closed on purpose did not.
+func (e *endpoint) diedOfMemory(spec *protocol.OutOfMemory) bool {
+	if spec == nil {
+		return false
+	}
+	select {
+	case <-e.done:
+	case <-time.After(3 * time.Second):
+		return false
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return !e.closed && diedOfMemory(spec, e.exit, e.tail)
 }
 
 func describeExit(x *proc.Exit, err error) string {

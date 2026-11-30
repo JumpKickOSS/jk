@@ -255,8 +255,11 @@ type leaseWaiter struct {
 	reason     HoldReason
 	worker     Owner
 	rss, peak  int64
-	farOver    bool
-	named      bool
+	// own is the largest resident set sampled less what its granted children then held: what
+	// the process itself peaked at.
+	own     int64
+	farOver bool
+	named   bool
 	// parent and children link a child lease (Demand.Parent) and the worker whose tree holds it.
 	parent   *leaseWaiter
 	children []*leaseWaiter
@@ -337,6 +340,21 @@ func (g *Grant) Resize(bytes int64) { g.l.resize(g.w, bytes) }
 
 // Release returns the lease.
 func (g *Grant) Release() { g.l.close(g.w) }
+
+// Peak is the most the watched process held resident at any sample, less what the leases of the
+// processes it started (Demand.Parent) then held; 0 before the first sample.
+func (g *Grant) Peak() int64 {
+	g.l.mu.Lock()
+	defer g.l.mu.Unlock()
+	return max(0, g.w.own)
+}
+
+// Ceiling is the lease's ceiling: the most its process may grow to.
+func (g *Grant) Ceiling() int64 {
+	g.l.mu.Lock()
+	defer g.l.mu.Unlock()
+	return g.w.d.Ceiling
+}
 
 // CapacityBytes is the budget this ledger hands out: its own, or the one the first process of the
 // shared file recorded.
@@ -1041,6 +1059,7 @@ func (l *Leases) Sample() {
 		l.excess -= w.excess()
 		w.rss = readings[i]
 		w.peak = max(w.peak, w.rss)
+		w.own = max(w.own, w.rss-w.childHeld())
 		l.excess += w.excess()
 		over := FarOverLease(w.d.Bytes, w.rss)
 		if over != w.farOver {

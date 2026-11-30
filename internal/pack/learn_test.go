@@ -1,0 +1,119 @@
+package pack
+
+import (
+	"strings"
+	"testing"
+
+	"jumpkick.build/jk/internal/journal"
+	"jumpkick.build/jk/internal/proc"
+	"jumpkick.build/jk/protocol"
+)
+
+const mib = proc.MiB
+
+func TestReservation(t *testing.T) {
+	for _, tt := range []struct {
+		name                     string
+		declared, ceiling, floor int64
+		samples                  []journal.MemorySample
+		scale                    int64
+		want                     int64
+	}{
+		{"nothing remembered: what was declared", 5 << 30, 5 << 30, 0, nil, 0, 5 << 30},
+		{"a peak without a size: the peak and the 64 MiB floor margin", 1024 * mib, 1024 * mib, 0,
+			[]journal.MemorySample{{Peak: 300 * mib}}, 0, 364 * mib},
+		{"a large peak: 15 % margin", 5 << 30, 5 << 30, 0,
+			[]journal.MemorySample{{Peak: 2000 * mib}}, 0, 2300 * mib},
+		{"the largest of the samples", 5 << 30, 5 << 30, 0,
+			[]journal.MemorySample{{Peak: 1000 * mib}, {Peak: 2000 * mib}, {Peak: 1500 * mib}}, 0, 2300 * mib},
+		{"never above the ceiling", 1024 * mib, 1024 * mib, 0,
+			[]journal.MemorySample{{Peak: 1000 * mib}}, 0, 1024 * mib},
+		{"never below the floor", 1024 * mib, 1024 * mib, 512 * mib,
+			[]journal.MemorySample{{Peak: 100 * mib}}, 0, 512 * mib},
+		{"a run twice the size predicts twice the peak", 8 << 30, 8 << 30, 0,
+			[]journal.MemorySample{{Peak: 1000 * mib, Scale: 10}}, 20, 2300 * mib},
+		{"a smaller run keeps the peak", 8 << 30, 8 << 30, 0,
+			[]journal.MemorySample{{Peak: 1000 * mib, Scale: 20}}, 10, 1150 * mib},
+		{"samples with no peak are not evidence", 700 * mib, 700 * mib, 0,
+			[]journal.MemorySample{{Ceiling: 1 << 30, Raised: true}}, 0, 700 * mib},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := reservation(tt.declared, tt.ceiling, tt.floor, tt.samples, tt.scale); got != tt.want {
+				t.Errorf("reservation = %d MiB, want %d MiB", got/mib, tt.want/mib)
+			}
+		})
+	}
+}
+
+func TestNextCeiling(t *testing.T) {
+	cur := int64(512 * mib)
+	var seen []int64
+	for retries := 0; ; retries++ {
+		next, ok := nextCeiling(cur, 0, retries)
+		if !ok {
+			break
+		}
+		seen = append(seen, next)
+		cur = next
+	}
+	if len(seen) != MemoryRetries || seen[0] != 1024*mib || seen[2] != 4096*mib {
+		t.Fatalf("ladder from 512 MiB: %v (want three doublings)", seen)
+	}
+	if next, ok := nextCeiling(3<<30, 4<<30, 0); !ok || next != 4<<30 {
+		t.Errorf("held to the limit: %d %v", next, ok)
+	}
+	if _, ok := nextCeiling(4<<30, 4<<30, 0); ok {
+		t.Error("at the limit already: a retry gives nothing more")
+	}
+	if _, ok := nextCeiling(0, 0, 0); ok {
+		t.Error("an unknown ceiling is not doubled")
+	}
+}
+
+func TestRaisedCeiling(t *testing.T) {
+	if got := raisedCeiling([]journal.MemorySample{{Ceiling: 2 << 30, Raised: true}, {Ceiling: 1 << 30}}); got != 2<<30 {
+		t.Errorf("newest raised: %d", got)
+	}
+	if got := raisedCeiling([]journal.MemorySample{{Ceiling: 1 << 30}, {Ceiling: 2 << 30, Raised: true}}); got != 0 {
+		t.Errorf("a newer unraised sample ends it: %d", got)
+	}
+}
+
+func TestDiedOfMemory(t *testing.T) {
+	jvm := &protocol.OutOfMemory{ExitCodes: []int{3}, Signals: []string{"killed"}, Lines: []string{"java.lang.OutOfMemoryError"}}
+	node := &protocol.OutOfMemory{Signals: []string{"aborted"}, Lines: []string{"JavaScript heap out of memory"}}
+	for _, tt := range []struct {
+		name string
+		spec *protocol.OutOfMemory
+		exit *proc.Exit
+		tail []string
+		want bool
+	}{
+		{"no spec", nil, &proc.Exit{Code: 3}, nil, false},
+		{"ExitOnOutOfMemoryError", jvm, &proc.Exit{Code: 3}, nil, true},
+		{"the JVM's words", jvm, &proc.Exit{Code: 1}, []string{"Terminating due to java.lang.OutOfMemoryError: Java heap space"}, true},
+		{"an OOM kill", jvm, &proc.Exit{Code: -1, Signal: "killed"}, nil, true},
+		{"another exit", jvm, &proc.Exit{Code: 1}, []string{"error: cannot find symbol"}, false},
+		{"Node's heap limit", node, &proc.Exit{Code: -1, Signal: "aborted"}, []string{"FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory"}, true},
+		{"Node's other death", node, &proc.Exit{Code: 1}, []string{"TypeError: x is undefined"}, false},
+	} {
+		if got := diedOfMemory(tt.spec, tt.exit, tt.tail); got != tt.want {
+			t.Errorf("%s: %v, want %v", tt.name, got, tt.want)
+		}
+	}
+}
+
+func TestRetryLines(t *testing.T) {
+	got := retryLine("worker java/javac", "app:java:compile", 1<<30, 2<<30, 1)
+	if !strings.Contains(got, "ran out of memory at 1.0 GiB running app:java:compile; ran it again at 2.0 GiB (retry 1 of 3)") {
+		t.Errorf("retry line: %q", got)
+	}
+	got = spentLine("worker java/javac", "app:java:compile", []int64{1 << 30, 2 << 30}, 2<<30)
+	if !strings.Contains(got, "the most this machine's memory budget leases is 2.0 GiB") {
+		t.Errorf("spent at the limit: %q", got)
+	}
+	got = spentLine("w", "a", []int64{1, 2, 3, 4}, 0)
+	if !strings.Contains(got, "the retries are spent (3)") {
+		t.Errorf("spent retries: %q", got)
+	}
+}

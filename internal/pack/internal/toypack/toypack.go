@@ -150,7 +150,7 @@ func toyWorkers(o Options, p string) []protocol.WorkerLaunch {
 	toyc := protocol.WorkerLaunch{
 		Pool: "toyc", Argv: []string{o.Exe, "-toy.mem=${memoryMiB}"},
 		Env:    map[string]string{"JK_TOY_ROLE": "worker", "JK_TOY_PACK": p, "JK_TOY_MIB": "${memoryMiB}"},
-		Memory: protocol.MemorySpec{DefaultBytes: 64 << 20}, Concurrency: 2, Reuse: "warm",
+		Memory: protocol.MemorySpec{DefaultBytes: 64 << 20, OutOfMemory: &protocol.OutOfMemory{Lines: []string{outOfMemoryLine}}}, Concurrency: 2, Reuse: "warm",
 		Toolchain: os.Getenv("JK_TOY_WORKER_TOOLCHAIN"), // a kind: the pool runs on an install of it
 	}
 	if os.Getenv("JK_TOY_SHARED") != "1" {
@@ -545,6 +545,16 @@ func ServeWorker(ctx context.Context, rwc io.ReadWriteCloser, o Options) error {
 			if n, ok := strings.CutPrefix(spec.Op, "lease:"); ok { // op "lease:<bytes>"
 				spec.Op, spec.Lines = "lease", n
 			}
+			// Op "needs:<MiB>": a compile that dies of memory, as its runtime says it does
+			// (outOfMemoryLine), on a worker given less than that.
+			if n, ok := strings.CutPrefix(spec.Op, "needs:"); ok {
+				need, _ := strconv.ParseInt(n, 10, 64)
+				if hello.MemoryBudgetBytes < need<<20 && !o.InProcess {
+					fmt.Fprintf(os.Stderr, "%s: %d MiB of %d\n", outOfMemoryLine, need, hello.MemoryBudgetBytes>>20)
+					os.Exit(3)
+				}
+				spec.Op = "compile"
+			}
 			switch spec.Op {
 			case "crash":
 				if !o.InProcess {
@@ -636,6 +646,9 @@ func ServeWorker(ctx context.Context, rwc io.ReadWriteCloser, o Options) error {
 		},
 	})
 }
+
+// outOfMemoryLine is what the toy worker says when it dies of memory; its pools declare it.
+const outOfMemoryLine = "toy worker: out of memory"
 
 func logExec(o Options, action string) {
 	if o.Log == "" {

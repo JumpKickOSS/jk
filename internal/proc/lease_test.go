@@ -708,3 +708,40 @@ func TestAChildLeaseIsNotChargedTwiceThroughItsParentsTree(t *testing.T) {
 		t.Error("a child of another ledger's grant was accepted")
 	}
 }
+
+// A lease reserves its Bytes, not its Ceiling: a generous ceiling over a small reservation leaves
+// room for other work, and the reservation follows the resident set up while the process runs.
+// Peak is the process's own, less what its children lease.
+func TestAReservationBelowItsCeiling(t *testing.T) {
+	rss := &fakeRSS{rss: map[int]int64{}}
+	l, _ := newLedger(8*GiB, 8, func(c *LeaseConfig) { c.RSS = rss })
+	worker := mustAcquire(t, l, Demand{Bytes: GiB, Ceiling: 5 * GiB, Owner: "compiler"})
+	pid := selfPID()
+	worker.Watch(pid)
+	if !l.AdmitsNow(Demand{Bytes: 6 * GiB, Owner: "tests"}) {
+		t.Fatal("6 GiB beside a 1 GiB reservation under a 5 GiB ceiling, on 8 GiB: refused")
+	}
+	if l.AdmitsNow(Demand{Bytes: 6 * GiB, Ceiling: 12 * GiB, Owner: "tests"}) {
+		t.Fatal("ceilings past twice the budget together: admitted")
+	}
+	rss.rss[pid] = 3 * GiB
+	l.Sample()
+	if got := l.Snapshot().Charged; got != 3*GiB {
+		t.Errorf("charged %s, want the resident 3.0 GiB", FormatBytes(got))
+	}
+	if l.AdmitsNow(Demand{Bytes: 6 * GiB, Owner: "tests"}) {
+		t.Error("6 GiB beside 3 GiB resident, on 8 GiB: admitted")
+	}
+	child := mustAcquire(t, l, Demand{Bytes: GiB, Owner: "children", Parent: worker})
+	rss.rss[pid] = 4 * GiB
+	l.Sample()
+	child.Release()
+	rss.rss[pid] = 2 * GiB
+	l.Sample()
+	if got := worker.Peak(); got != 3*GiB {
+		t.Errorf("peak %s, want 3.0 GiB (4.0 less the children's 1.0)", FormatBytes(got))
+	}
+	if worker.Ceiling() != 5*GiB {
+		t.Errorf("ceiling %s", FormatBytes(worker.Ceiling()))
+	}
+}

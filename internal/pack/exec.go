@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/action"
+	"jumpkick.build/jk/internal/journal"
 	"jumpkick.build/jk/internal/proc"
 	"jumpkick.build/jk/internal/sched"
 	"jumpkick.build/jk/protocol"
@@ -776,6 +777,20 @@ func (s *stepEvents) remember(line string) {
 	s.mu.Unlock()
 }
 
+// lines are the last lines the action wrote.
+func (s *stepEvents) lines() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.tail)
+}
+
+// forget drops what a run that is run again wrote, so the next run's failure is its own.
+func (s *stepEvents) forget() {
+	s.mu.Lock()
+	s.tail, s.errors = nil, nil
+	s.mu.Unlock()
+}
+
 // why is the action's failure as one line: its first error diagnostic, else its last output.
 func (s *stepEvents) why() string {
 	s.mu.Lock()
@@ -803,28 +818,82 @@ func holdFor(step *sched.Step) func(proc.Wait) {
 	}
 }
 
+// runWorker runs pa on a worker of its pool. An execution whose worker died of memory (its pool's
+// outOfMemory) runs again on a worker of twice that worker's size, at most MemoryRetries times
+// and never past memoryLimit, each retry a warning on the step; the larger size is remembered
+// for the pool's next workers (learn.go).
 func (x *Executor) runWorker(ctx context.Context, pa *PlannedAction, p *prepared, mats []protocol.MaterialOutput, step *sched.Step, ev *stepEvents) ([]protocol.ProducedOutput, error) {
+	var tried []int64
+	for {
+		out, launch, err := x.runOnWorker(ctx, pa, p, mats, step, ev)
+		if err == nil && len(tried) > 0 && launch != nil {
+			// The ceiling that sufficed: the pool's next workers start there, in later runs too.
+			key := workerMemoryKey(pa.Pack, processOf(launch))
+			x.m.remember(key, journal.MemorySample{Ceiling: x.m.raised.get(key), Raised: true})
+		}
+		var we *WorkerError
+		if err == nil || ctx.Err() != nil || !errors.As(err, &we) || !we.OutOfMemory || launch == nil {
+			return out, err
+		}
+		tried = append(tried, we.Ceiling)
+		limit := x.m.memoryLimit(pa.Pack, launch)
+		next, ok := nextCeiling(we.Ceiling, limit, len(tried)-1)
+		if !ok {
+			return nil, fmt.Errorf("%s: %s", pa.ID, spentLine(we.Worker, pa.ID, tried, limit))
+		}
+		x.m.raised.raise(workerMemoryKey(pa.Pack, processOf(launch)), next)
+		line := retryLine(we.Worker, pa.ID, we.Ceiling, next, len(tried))
+		x.m.logf("%s", line)
+		x.opts.Sink.Event(&protocol.DiagnosticEvent{Member: pa.Member, Step: pa.ID, Diagnostic: protocol.Diagnostic{
+			Severity: protocol.SeverityWarning, Code: CodeMemoryRetry, Message: line}})
+		ev.forget()
+		if err := x.clearOutputs(pa); err != nil {
+			return nil, err
+		}
+	}
+}
+
+// clearOutputs empties pa's outputs before a run, as Run does, but a store-digest one, which the
+// tool that owns it updates in place.
+func (x *Executor) clearOutputs(pa *PlannedAction) error {
+	for _, o := range pa.Outputs {
+		abs := pa.outputPath(o)
+		if o.Store != protocol.StoreDigest {
+			_ = os.RemoveAll(abs)
+		}
+		dir := filepath.Dir(abs)
+		if o.Kind == "dir" {
+			dir = abs
+		}
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// runOnWorker is one run of pa on a worker; it returns the pool's launch once it is known.
+func (x *Executor) runOnWorker(ctx context.Context, pa *PlannedAction, p *prepared, mats []protocol.MaterialOutput, step *sched.Step, ev *stepEvents) (_ []protocol.ProducedOutput, launch *protocol.WorkerLaunch, _ error) {
 	h, err := x.m.Host(pa.Pack)
 	if err != nil {
-		return nil, err
+		return nil, launch, err
 	}
 	desc, err := h.descriptor(ctx)
 	if err != nil {
-		return nil, err
+		return nil, launch, err
 	}
-	var launch *protocol.WorkerLaunch
 	for i := range desc.Workers {
 		if desc.Workers[i].Pool == pa.Run.Worker.Pool {
 			launch = &desc.Workers[i]
 		}
 	}
 	if launch == nil {
-		return nil, fmt.Errorf("%s: pack %s has no worker pool %s", pa.ID, pa.Pack, pa.Run.Worker.Pool)
+		return nil, launch, fmt.Errorf("%s: pack %s has no worker pool %s", pa.ID, pa.Pack, pa.Run.Worker.Pool)
 	}
 	home := ""
 	if launch.Toolchain != "" && (h.inproc == nil || h.inproc.Workers[launch.Pool] == nil) {
 		if home, err = x.m.workerToolchain(x.withJobEnv(ctx), launch, pa.Toolchain); err != nil {
-			return nil, fmt.Errorf("%s: %w", pa.ID, err)
+			return nil, launch, fmt.Errorf("%s: %w", pa.ID, err)
 		}
 	}
 	size := launch.Memory.DefaultBytes
@@ -846,27 +915,40 @@ func (x *Executor) runWorker(ctx context.Context, pa *PlannedAction, p *prepared
 	x.mu.Unlock()
 	lease, err := x.m.workerFor(ctx, h, *launch, home, size, holdFor(step))
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", pa.ID, err)
+		return nil, launch, fmt.Errorf("%s: %w", pa.ID, err)
 	}
 	w := lease.Worker()
+	var childKey string
+	var childCeiling, childScale int64
+	var childRaised bool
 	if pa.Cost != nil && pa.Cost.ChildBytes > 0 && x.m.cfg.Leases != nil {
-		// The processes the execution starts: leased apart from the worker, charged out of its tree.
+		// The processes the execution starts: leased apart from the worker, charged out of its
+		// tree. The ceiling is what the action declared, or what an earlier run's retries raised
+		// it to; the reservation what they last held (learn.go).
+		childKey = childMemoryKey(pa.Pack, pa.Run.Worker.Pool, pa.ID)
+		childScale = pa.Cost.Scale
+		samples := x.m.recall(childKey)
+		childCeiling, childRaised = x.m.ceilingFor(childKey, pa.Cost.ChildBytes, samples)
+		if c := x.m.cfg.Leases.CapacityBytes(); c > 0 && childCeiling > c {
+			childCeiling = max(pa.Cost.ChildBytes, c)
+		}
+		reserved := reservation(childCeiling, childCeiling, 0, samples, childScale)
 		cg, err := x.m.cfg.Leases.Acquire(ctx, proc.Demand{
-			Bytes: pa.Cost.ChildBytes, Owner: pa.ID + " (the processes it starts)", Parent: w.grant, OnWait: holdFor(step),
+			Bytes: reserved, Ceiling: childCeiling, Owner: pa.ID + " (the processes it starts)", Parent: w.grant, OnWait: holdFor(step),
 		})
 		if err != nil {
 			lease.Done(true)
-			return nil, fmt.Errorf("%s: memory lease: %w", pa.ID, err)
+			return nil, launch, fmt.Errorf("%s: memory lease: %w", pa.ID, err)
 		}
 		defer cg.Release()
-		x.m.logf("%s: leased %s for the processes it starts", pa.ID, proc.FormatBytes(pa.Cost.ChildBytes))
+		x.m.logf("%s: leased %s for the processes it starts, %s reserved", pa.ID, proc.FormatBytes(childCeiling), proc.FormatBytes(reserved))
 	}
-	grow, releaseGrown := x.grower(pa, w, step)
+	grow, releaseGrown, grown := x.grower(pa, w, step)
 	defer releaseGrown()
 	stateDir, err := x.stateDir(pa)
 	if err != nil {
 		lease.Done(true)
-		return nil, err
+		return nil, launch, err
 	}
 	params := protocol.ExecuteParams{
 		Action: pa.ID, Kind: pa.Kind, Member: pa.Member, Spec: pa.Run.Worker.Spec,
@@ -876,6 +958,7 @@ func (x *Executor) runWorker(ctx context.Context, pa *PlannedAction, p *prepared
 		params.JobEnv = environMap(x.jobEnv())
 	}
 	params.Settled = p.settled
+	params.ChildBytes = childCeiling
 	keepAfter := func(res protocol.ExecuteResult) bool {
 		return res.Status != "cancelled" && !res.Retire && launch.Reuse == "warm"
 	}
@@ -892,7 +975,16 @@ func (x *Executor) runWorker(ctx context.Context, pa *PlannedAction, p *prepared
 		}
 	}
 	if err != nil {
-		return nil, err
+		return nil, launch, err
+	}
+	if childKey != "" && res.Status != "cancelled" {
+		// What the processes held, and the ceiling that sufficed when the execution's own ladder
+		// asked for more (worker/lease): the next run starts there.
+		ceiling := childCeiling + grown()
+		if res.ChildPeakBytes > 0 || ceiling > childCeiling || childRaised {
+			x.m.remember(childKey, journal.MemorySample{Peak: res.ChildPeakBytes, Ceiling: ceiling, Scale: childScale,
+				Raised: ceiling > pa.Cost.ChildBytes})
+		}
 	}
 	p.uncacheable = res.Uncacheable
 	for _, c := range res.LeftOut {
@@ -902,12 +994,12 @@ func (x *Executor) runWorker(ctx context.Context, pa *PlannedAction, p *prepared
 	}
 	switch res.Status {
 	case "succeeded":
-		return res.Outputs, nil
+		return res.Outputs, launch, nil
 	case "cancelled":
 		if ctx.Err() != nil {
-			return nil, ctx.Err()
+			return nil, launch, ctx.Err()
 		}
-		return nil, fmt.Errorf("%s: the worker cancelled it", pa.ID)
+		return nil, launch, fmt.Errorf("%s: the worker cancelled it", pa.ID)
 	default:
 		msg := pa.ID + " failed"
 		if res.ExitCode != nil {
@@ -916,7 +1008,7 @@ func (x *Executor) runWorker(ctx context.Context, pa *PlannedAction, p *prepared
 		if why := ev.why(); why != "" {
 			msg += ": " + why
 		}
-		return nil, errors.New(msg)
+		return nil, launch, errors.New(msg)
 	}
 }
 
@@ -948,9 +1040,10 @@ var growWait = 2 * time.Minute
 // worker's, charged and waited for like the processes the action declared (cost.childBytes), and
 // held until release, which the caller defers to the execution's end. A demand past the whole
 // budget, or one that waits longer than growWait, is refused; without a ledger every one is granted.
-func (x *Executor) grower(pa *PlannedAction, w *worker, step *sched.Step) (leaseGrower, func()) {
+func (x *Executor) grower(pa *PlannedAction, w *worker, step *sched.Step) (leaseGrower, func(), func() int64) {
 	var mu sync.Mutex
 	var held []*proc.Grant
+	var total int64
 	grow := func(ctx context.Context, p protocol.WorkerLeaseParams) protocol.WorkerLeaseResult {
 		l := x.m.cfg.Leases
 		if l == nil {
@@ -974,6 +1067,7 @@ func (x *Executor) grower(pa *PlannedAction, w *worker, step *sched.Step) (lease
 		}
 		mu.Lock()
 		held = append(held, g)
+		total += p.Bytes
 		mu.Unlock()
 		x.m.logf("%s: leased %s more: %s", pa.ID, proc.FormatBytes(p.Bytes), why)
 		return protocol.WorkerLeaseResult{Granted: true}
@@ -986,20 +1080,71 @@ func (x *Executor) grower(pa *PlannedAction, w *worker, step *sched.Step) (lease
 		}
 		held = nil
 	}
-	return grow, release
+	grown := func() int64 {
+		mu.Lock()
+		defer mu.Unlock()
+		return total
+	}
+	return grow, release, grown
 }
 
+// runExec runs pa's process. Its ceiling (${memoryBytes}) is what the action declared, or what an
+// earlier run's retries raised it to; its reservation what it last held (learn.go). A process
+// that died the way the action's outOfMemory says runs again with twice the memory, at most
+// MemoryRetries times, each retry a warning on the step.
 func (x *Executor) runExec(ctx context.Context, pa *PlannedAction, p *prepared, outs map[string]OutputInfo, step *sched.Step, ev *stepEvents) error {
 	e := pa.Run.Exec
-	mem := e.MemoryBytes
-	if mem <= 0 {
-		mem = proc.FlatLeaseBytes
+	declared := e.MemoryBytes
+	if declared <= 0 {
+		declared = proc.FlatLeaseBytes
 	}
+	key := pa.Pack + "/exec/" + pa.ID
+	var scale int64
+	if pa.Cost != nil {
+		scale = pa.Cost.Scale
+	}
+	samples := x.m.recall(key)
+	mem, raised := x.m.ceilingFor(key, declared, samples)
+	limit := x.m.memoryLimit(pa.Pack, nil)
+	if limit > 0 && mem > limit {
+		mem = max(declared, limit)
+	}
+	var tried []int64
+	for {
+		exit, peak, err := x.runExecOnce(ctx, pa, p, outs, step, ev, mem, reservation(mem, mem, 0, samples, scale))
+		if peak > 0 || raised {
+			x.m.remember(key, journal.MemorySample{Peak: peak, Ceiling: mem, Scale: scale, Raised: raised})
+		}
+		if err == nil || ctx.Err() != nil || exit == nil || exit.Success() || !diedOfMemory(e.OutOfMemory, exit, ev.lines()) {
+			return err
+		}
+		tried = append(tried, mem)
+		next, ok := nextCeiling(mem, limit, len(tried)-1)
+		if !ok {
+			return fmt.Errorf("%s: %s", pa.ID, spentLine(pa.ID, pa.ID, tried, limit))
+		}
+		line := retryLine(pa.ID, pa.ID, mem, next, len(tried))
+		x.m.logf("%s", line)
+		x.opts.Sink.Event(&protocol.DiagnosticEvent{Member: pa.Member, Step: pa.ID, Diagnostic: protocol.Diagnostic{
+			Severity: protocol.SeverityWarning, Code: CodeMemoryRetry, Message: line}})
+		x.m.raised.raise(key, next)
+		mem, raised, samples = next, true, nil
+		ev.forget()
+		if err := x.clearOutputs(pa); err != nil {
+			return err
+		}
+	}
+}
+
+// runExecOnce is one run of pa's process at mem bytes (its ceiling), reserving reserved: how it
+// ended (nil when it did not start), the most it held resident, and the step's error.
+func (x *Executor) runExecOnce(ctx context.Context, pa *PlannedAction, p *prepared, outs map[string]OutputInfo, step *sched.Step, ev *stepEvents, mem, reserved int64) (*proc.Exit, int64, error) {
+	e := pa.Run.Exec
 	home := ""
 	if strings.Contains(strings.Join(append(append([]string{}, e.Argv...), mapValues(e.Env)...), " "), "${toolchain}") {
 		var err error
 		if home, err = x.m.resolveToolchain(ctx, pa.Toolchain); err != nil {
-			return fmt.Errorf("%s: toolchain %s: %w", pa.ID, pa.Toolchain, err)
+			return nil, 0, fmt.Errorf("%s: toolchain %s: %w", pa.ID, pa.Toolchain, err)
 		}
 	}
 	packDir := ""
@@ -1008,7 +1153,7 @@ func (x *Executor) runExec(ctx context.Context, pa *PlannedAction, p *prepared, 
 	}
 	stateDir, err := x.stateDir(pa)
 	if err != nil {
-		return err
+		return nil, 0, err
 	}
 	sub := func(s string) string {
 		return execRef.ReplaceAllStringFunc(s, func(m string) string {
@@ -1055,12 +1200,12 @@ func (x *Executor) runExec(ctx context.Context, pa *PlannedAction, p *prepared, 
 	if e.Cwd != "" {
 		dir = filepath.Join(pa.Dir, filepath.FromSlash(e.Cwd))
 	}
-	g, err := x.m.cfg.Leases.Acquire(ctx, proc.Demand{Bytes: mem, Slot: true, Owner: pa.ID, OnWait: holdFor(step)})
+	g, err := x.m.cfg.Leases.Acquire(ctx, proc.Demand{Bytes: reserved, Ceiling: mem, Slot: true, Owner: pa.ID, OnWait: holdFor(step)})
 	if err != nil {
 		if ctx.Err() != nil {
-			return ctx.Err()
+			return nil, 0, ctx.Err()
 		}
-		return fmt.Errorf("%s: memory lease: %w", pa.ID, err)
+		return nil, 0, fmt.Errorf("%s: memory lease: %w", pa.ID, err)
 	}
 	defer g.Release()
 	stdout := func(l string) { ev.output("stdout", l) }
@@ -1077,7 +1222,7 @@ func (x *Executor) runExec(ctx context.Context, pa *PlannedAction, p *prepared, 
 		if cp == nil {
 			f, err := os.Create(outs[c.name].Path)
 			if err != nil {
-				return fmt.Errorf("%s: %w", pa.ID, err)
+				return nil, 0, fmt.Errorf("%s: %w", pa.ID, err)
 			}
 			cp = &capture{f: f}
 			captures[c.name] = cp
@@ -1109,15 +1254,15 @@ func (x *Executor) runExec(ctx context.Context, pa *PlannedAction, p *prepared, 
 		}
 	}
 	if ctx.Err() != nil {
-		return ctx.Err()
+		return exit, g.Peak(), ctx.Err()
 	}
 	if err != nil {
-		return fmt.Errorf("%s: %w", pa.ID, err)
+		return exit, g.Peak(), fmt.Errorf("%s: %w", pa.ID, err)
 	}
 	if !exit.Success() {
-		return &actionFailed{msg: pa.ID + " " + describeExit(exit, nil), ev: ev}
+		return exit, g.Peak(), &actionFailed{msg: pa.ID + " " + describeExit(exit, nil), ev: ev}
 	}
-	return nil
+	return exit, g.Peak(), nil
 }
 
 // jobEnv is the base environment of the job's exec actions.

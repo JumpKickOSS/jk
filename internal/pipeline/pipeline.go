@@ -274,6 +274,22 @@ func (p *Pipeline) StageKinds(stage string) []string {
 	return out
 }
 
+// MemoryLearnEnv=0 remembers no memory figures: every worker and child lease reserves what was
+// declared, as before leases learned (measurements against that).
+const MemoryLearnEnv = "JK_MEMORY_LEARN"
+
+// memoryBook is root's remembered memory figures, nil without a journal (a nil *memoryBook must
+// not become a non-nil interface).
+func (p *Pipeline) memoryBook(root string) pack.MemoryBook {
+	if os.Getenv(MemoryLearnEnv) == "0" {
+		return nil
+	}
+	if b := newMemoryBook(p.journal, root); b != nil {
+		return b
+	}
+	return nil
+}
+
 // Journal is the pipeline's journal (for the daemon's history queries).
 func (p *Pipeline) Journal() *journal.Journal { return p.journal }
 
@@ -433,7 +449,7 @@ func (p *Pipeline) newManager(root string) (*pack.Manager, map[string]InProcessH
 		JkdVersion: p.cfg.Version, WorkspaceRoot: root, OutputRoot: p.outputDir(root), MemoryBudget: p.cfg.MemoryBudget,
 		Leases: p.leases, Containment: p.cfg.Containment, Cache: p.cache, Toolchains: resolver{p},
 		PackCaches: filepath.Join(p.cfg.Home, "cache", "packs"), CAS: p.store.Root(), Home: p.cfg.Home,
-		Pressure: p.pressure, Pools: p.sharedPools(),
+		Pressure: p.pressure, Pools: p.sharedPools(), Memory: p.memoryBook(root),
 		Fetch: registry.fetch, Put: registry.put,
 		Env: p.cfg.Env, HostIdleOverride: hostIdleOverride(), NoPlanCache: os.Getenv(PlanCacheEnv) == "0",
 		Logf: func(f string, a ...any) { p.log.Info(fmt.Sprintf(f, a...), "workspace", root) },
