@@ -278,6 +278,59 @@ func TestJavaImport(t *testing.T) {
 	}
 }
 
+// TestJavaImportLeavesOutLint imports a POM whose build runs Checkstyle (commons-text's and
+// commons-lang's do, through commons-parent): the pack runs no lint and its manifest reading
+// refuses a [lint] table, so the import leaves the table out and says so, and the project builds
+// (it was refused as imported: docs/scoreboard.md).
+func TestJavaImportLeavesOutLint(t *testing.T) {
+	e := javaEnv(t)
+	dir := t.TempDir()
+	writeAll(t, filepath.Join(dir, "pom.xml"), `<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>com.acme</groupId>
+  <artifactId>linted</artifactId>
+  <version>1.0.0</version>
+  <properties>
+    <maven.compiler.release>25</maven.compiler.release>
+  </properties>
+  <dependencies>
+    <dependency>
+      <groupId>org.apache.commons</groupId>
+      <artifactId>commons-lang3</artifactId>
+      <version>3.21.0</version>
+    </dependency>
+  </dependencies>
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-checkstyle-plugin</artifactId>
+        <version>3.6.0</version>
+        <configuration><configLocation>checkstyle.xml</configLocation></configuration>
+        <executions><execution><goals><goal>check</goal></goals></execution></executions>
+      </plugin>
+    </plugins>
+  </build>
+</project>
+`)
+	writeAll(t, filepath.Join(dir, "checkstyle.xml"), "<?xml version=\"1.0\"?>\n<module name=\"Checker\"/>\n")
+	writeAll(t, filepath.Join(dir, "src/main/java/com/acme/Linted.java"), "package com.acme;\n\npublic final class Linted {\n    public static String shout(String s) {\n        return org.apache.commons.lang3.StringUtils.upperCase(s);\n    }\n}\n")
+	r := e.jk(dir, "import")
+	if r.code != 0 {
+		t.Fatalf("jk import: %s", r)
+	}
+	if !strings.Contains(r.stdout+r.stderr, "[lint] not written; the Java pack does not run them yet") {
+		t.Errorf("jk import did not say it left [lint] out:\n%s", r)
+	}
+	if manifest := read(t, filepath.Join(dir, "jk.toml")); strings.Contains(manifest, "[java.lint") {
+		t.Errorf("the imported jk.toml has a lint table the pack refuses:\n%s", manifest)
+	}
+	if r := firstJavaBuild(t, e, dir, "build", "-S"); r.code != 0 {
+		t.Fatalf("jk build of the imported project: %s", r)
+	}
+}
+
 // topLevel is a manifest's text before its first table.
 func topLevel(toml string) string {
 	if i := strings.Index("\n"+toml, "\n["); i >= 0 {

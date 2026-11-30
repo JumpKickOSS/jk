@@ -1,0 +1,87 @@
+// SPDX-License-Identifier: Apache-2.0
+package cc.jumpkick.pack;
+
+import cc.jumpkick.config.JkBuildParseException;
+import cc.jumpkick.config.JkBuildParser;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.BiPredicate;
+import java.util.regex.Pattern;
+
+/**
+ * The {@code [lint]} table jk's importer writes for a build's Checkstyle, SpotBugs or PMD. This pack
+ * runs none of them, and its manifest reading refuses the table (no installed plugin reads it), so
+ * a project imported with it never built: the import takes the table out of the manifests it wrote
+ * and says so in place of the importer's own row. The build file keeps the tools' configuration.
+ */
+final class ImportedLint {
+
+    private ImportedLint() {}
+
+    /** The importer's row for the table, which is not true of what this pack writes. */
+    static final String IMPORTER_ROW = "lint plugins: became [lint]";
+
+    private static final Pattern LINT_HEADER = Pattern.compile("^\\s*\\[\\s*\"?lint\"?\\s*(\\.[^\\]]*)?\\]\\s*(#.*)?$");
+    private static final Pattern ANY_HEADER = Pattern.compile("^\\s*\\[\\[?[^\\[\\]]+\\]\\]?\\s*(#.*)?$");
+
+    /** How jk's manifest reading refuses the table (ManifestBuild's unowned-table check). */
+    static final String REFUSAL = "[lint]: no installed plugin reads this table";
+
+    /** Whether reading {@code text} (manifest {@code toml}, jk's flat format) refuses its [lint] table. */
+    static boolean refuses(Path toml, String text) {
+        try {
+            JkBuildParser.parseLocal(text, toml);
+            return false;
+        } catch (JkBuildParseException e) {
+            return String.valueOf(e.getMessage()).contains(REFUSAL);
+        } catch (RuntimeException other) {
+            return false;
+        }
+    }
+
+    /**
+     * {@code issues} with {@code [lint]} taken out of every manifest in {@code manifests} (jk's flat
+     * format, before the rewrite) that this pack's reading refuses for it: the importer's row
+     * replaced by one naming what was left out.
+     */
+    static List<String> drop(List<Path> manifests, List<String> issues) throws IOException {
+        return drop(manifests, issues, ImportedLint::refuses);
+    }
+
+    static List<String> drop(List<Path> manifests, List<String> issues, BiPredicate<Path, String> refused)
+            throws IOException {
+        boolean dropped = false;
+        for (Path m : manifests) {
+            String text = Files.readString(m, StandardCharsets.UTF_8);
+            String out = without(text);
+            if (!out.equals(text) && refused.test(m, text)) {
+                Files.writeString(m, out, StandardCharsets.UTF_8);
+                dropped = true;
+            }
+        }
+        if (!dropped) return issues;
+        List<String> out = new ArrayList<>();
+        for (String issue : issues) {
+            if (!issue.startsWith(IMPORTER_ROW)) out.add(issue);
+        }
+        out.add("lint plugins (Checkstyle, SpotBugs, PMD): [lint] not written; the Java pack does not run them yet,"
+                + " and a build would refuse the table. Their configuration stays in the build file");
+        return out;
+    }
+
+    /** {@code toml} without its {@code [lint]} and {@code [lint.*]} tables. */
+    static String without(String toml) {
+        StringBuilder out = new StringBuilder(toml.length());
+        boolean skipping = false;
+        for (String line : toml.split("(?<=\n)", -1)) {
+            String bare = line.strip();
+            if (ANY_HEADER.matcher(bare).matches()) skipping = LINT_HEADER.matcher(bare).matches();
+            if (!skipping) out.append(line);
+        }
+        return out.toString();
+    }
+}

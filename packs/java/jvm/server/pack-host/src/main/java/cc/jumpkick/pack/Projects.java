@@ -263,11 +263,13 @@ final class Projects {
         }
         List<Object> wrote = new ArrayList<>();
         for (Path w : o.wrote()) wrote.add(w.toString());
+        List<String> issues = o.issues();
         if (o.exit() == 0 && !dryRun) {
             List<Path> manifests = new ArrayList<>();
             for (Path w : o.wrote()) {
                 if (w.getFileName().toString().equals(ManifestNames.MANIFEST)) manifests.add(w);
             }
+            issues = ImportedLint.drop(manifests, issues);
             if (!manifests.isEmpty()) rewrite(manifests.toArray(Path[]::new));
         }
         return J.obj(
@@ -278,7 +280,7 @@ final class Projects {
                 "wrote",
                 wrote,
                 "issues",
-                new ArrayList<Object>(o.issues()),
+                new ArrayList<Object>(issues),
                 "notes",
                 notes,
                 "report",
