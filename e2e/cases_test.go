@@ -124,14 +124,32 @@ func TestManyTestCases(t *testing.T) {
 
 	// The bounds: jkd's resident set grows by at most 16 MiB and 48 bytes per case (a million
 	// cases: 62 MiB), and a case costs the run at most 20 µs end to end.
-	if testing.Short() || raceEnabled {
-		return
-	}
-	if limit := caseGrowthLimit(n); growth > limit {
+	bounds := !testing.Short() && !raceEnabled
+	if limit := caseGrowthLimit(n); bounds && growth > limit {
 		t.Errorf("jkd grew %s for %d cases (%.0f bytes per case), want at most %s", mib(growth), n, perCase, mib(limit))
 	}
-	if perCaseUs > 20 {
+	if bounds && perCaseUs > 20 {
 		t.Errorf("%d cases took %v: %.1f µs per case, want at most 20", n, r.wall.Round(time.Millisecond), perCaseUs)
+	}
+
+	// -O jsonl: the client prints every case, more slowly than jkd reads a report; the run waits
+	// for it rather than jkd holding what it has not sent.
+	jn := n / 5
+	suite(jn)
+	peak = sampleDaemon(e.home)
+	r = e.jk(ws, "-O", "jsonl", "test")
+	top = peak.stop()
+	if r.code != 4 {
+		t.Fatalf("-O jsonl: want exit 4 (tests failed): exit %d\n%s", r.code, tail(r.stderr, 20))
+	}
+	if got := strings.Count(r.stdout, `"type":"test-case"`); got != jn/2*2 {
+		t.Errorf("-O jsonl printed %d cases, want %d", got, jn/2*2)
+	}
+	growth = max(0, top-base)
+	metric(t, "cases.jsonl_jkd_peak_mib", float64(top)/(1<<20), "MiB")
+	t.Logf("-O jsonl, %d cases: jkd peak %s, %v (%.1f µs per case)", jn, mib(top), r.wall.Round(time.Millisecond), float64(r.wall.Microseconds())/float64(jn))
+	if limit := caseGrowthLimit(jn); bounds && growth > limit {
+		t.Errorf("-O jsonl: jkd grew %s for %d cases, want at most %s", mib(growth), jn, mib(limit))
 	}
 }
 
