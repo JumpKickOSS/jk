@@ -36,6 +36,7 @@ import (
 //	JK_E2E_SCOREBOARD_REF=1   also the project's own tool (JK_E2E_MAVEN=<a Maven home>, else mvn on PATH)
 //	JK_E2E_SCOREBOARD_OLD=1   also the Java-only jk 0.60.0 (Maven and Gradle projects)
 //	JK_E2E_SCOREBOARD_JK=0    leave the Go jk out (a reference-only run)
+//	JK_E2E_SCOREBOARD_RETEST=1 both jks test a second time (--rerun, same home): step "retest"
 //	JK_E2E_JDKS=<dir>         where the reference tools' JDKs are found (default ~/.jdks)
 //
 // A record, not a gate: a project's failures are its row; a subtest fails only when its harness
@@ -379,6 +380,11 @@ func scoreJK(t *testing.T, src, logs string, p realProject, limit time.Duration,
 	st.TestJDKs = testRuntimes(r.stdout)
 	if st.OK && st.Passed+st.Failed+st.Skipped == 0 {
 		st.Note = joinNote(st.Note, "exit 0, no case ran")
+	}
+	if os.Getenv("JK_E2E_SCOREBOARD_RETEST") == "1" {
+		// The same tests again on the same home: what a second run starts from (a remembered heap).
+		st, r = step("retest", append(slices.Clone(testArgs), "--rerun")...)
+		st.Passed, st.Failed, st.Skipped = jkCases(r.stdout)
 	}
 	res.Graph = askUsages(e, dir, logs, p.usages)
 	st, _ = step("guard", "-O", "jsonl", "guard")
@@ -909,6 +915,10 @@ func scoreOldJK(t *testing.T, work, src, logs string, p realProject, limit time.
 	}
 	st, text := run("test", oldTest...)
 	st.Passed, st.Failed, st.Skipped = oldCases(text)
+	if os.Getenv("JK_E2E_SCOREBOARD_RETEST") == "1" {
+		st, text = run("retest", append(slices.Clone(oldTest), "--rerun")...)
+		st.Passed, st.Failed, st.Skipped = oldCases(text)
+	}
 }
 
 // oldScope is jkTest in the Java-only jk's flags (-m takes the same list; --continue is -c).
