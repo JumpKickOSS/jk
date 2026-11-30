@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
+import cc.jumpkick.config.BuildLogicStems;
+import cc.jumpkick.config.BuildLogicToml;
 import cc.jumpkick.config.EnvValues;
 import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.host.PathUtil;
@@ -31,8 +33,9 @@ import org.tomlj.TomlTable;
  * <ul>
  *   <li>{@link Effect#NOT_BUILT}: a language other than Java the pack does not compile ({@link
  *       Langs#compiles}: Kotlin, Scala, Groovy, by key or by sources), a generator, a framework battery or a build plugin. Building the module as plain
- *       Java would give classes or a jar that are not what the module is, so it is reported, as a
- *       warning naming each table, and planned no actions; the rest of the workspace builds.
+ *       Java would give classes or a jar that are not what the module is, so it is planned no
+ *       actions and reported as an error naming each table: the job fails, never green with the
+ *       module unbuilt.
  *   <li>{@link Effect#BUILT_WITHOUT}: an extra artifact or check (a native image, jlink, an OCI
  *       image, a war, javadoc and sources jars, a Node step, lint, licence policy). The module's
  *       classes and jar are right, so it is built, with a warning that names what is missing.
@@ -55,14 +58,6 @@ final class Unsupported {
 
     /** The languages beside Java jk compiles, by their source extension. */
     static final Map<String, String> LANGUAGES = Map.of(".kt", "kotlin", ".scala", "scala", ".groovy", "groovy");
-
-    /**
-     * Whether {@code f} is a language the pack does not compile (by key or by sources): planning
-     * reports it as an error, never as a warning beside a green run.
-     */
-    static boolean isLanguage(Finding f) {
-        return LANGUAGES.containsValue(f.table()) || f.table().equals("kotlin-plugins");
-    }
 
     /** Keys and tables of jk's model the pack does not build, in jk's flat spelling. */
     static final Map<String, Finding> KEYS = keys();
@@ -88,7 +83,10 @@ final class Unsupported {
             String table = p.getValue();
             if (t.containsKey(table)) continue;
             if (table.equals("lint")) {
-                built(t, table, "the [lint] checks (PMD, SpotBugs) are not run by the Java pack yet");
+                built(
+                        t,
+                        table,
+                        "the [lint] checks (Checkstyle, PMD, SpotBugs, detekt) are not run by the Java pack yet");
             } else if (table.equals("minified")) {
                 // Built (Bundles) when jk's minified plugin lies beside the pack; else said.
                 built(
@@ -121,7 +119,9 @@ final class Unsupported {
 
     /**
      * The entry a parse error names when jk's model refused its table for want of an installed
-     * plugin ({@code [protobuf]: no installed plugin reads this table}); null for any other error.
+     * plugin ({@code [protobuf]: no installed plugin reads this table}), so that the member is said
+     * to be not built for what this pack lacks, never told to add a plugin jkd has no place for;
+     * null for any other error.
      */
     private static final Pattern REFUSED =
             Pattern.compile("\\[([A-Za-z0-9-]+)\\]: no installed plugin reads this table");
@@ -129,8 +129,8 @@ final class Unsupported {
     static @Nullable Finding refusedTable(String message) {
         Matcher m = REFUSED.matcher(message);
         if (!m.find()) return null;
-        Finding f = KEYS.get(m.group(1));
-        return f != null && f.effect() == Effect.NOT_BUILT ? f : null;
+        // The model refused the whole manifest: whatever the table would add, nothing is built.
+        return KEYS.get(m.group(1));
     }
 
     /** Why {@code m} is not built, or null when this pack builds it (perhaps without some of it). */
@@ -180,6 +180,61 @@ final class Unsupported {
                 out.add(new Finding(
                         f.table(), Effect.NOT_BUILT, f.message() + " (the module has " + lang.getKey() + " sources)"));
             }
+        }
+        out.addAll(buildLogic(m.dir()));
+        return out;
+    }
+
+    /** The table name a finding about build-logic scripts carries. */
+    static final String BUILD_LOGIC = "build logic";
+
+    /**
+     * jk's build-logic scripts ({@code .jk/scripts/<stem>.groovy|.kts}, or {@code [build] logic}),
+     * which this pack does not run: the member is built without them, and the warning names each
+     * script and what is missing (a module stem's generated sources or resources; a root stem's
+     * after-build or guard run). A script whose output a checkout already holds (netty's
+     * before-compile codegen, which its setup also runs) leaves a correct build.
+     */
+    static List<Finding> buildLogic(Path moduleDir) {
+        List<String> module = new ArrayList<>();
+        List<String> root = new ArrayList<>();
+        try {
+            for (Path dir : BuildLogicToml.dirs(moduleDir)) {
+                PathUtil.forEachChild(dir, (f, attrs) -> {
+                    String n = f.getFileName().toString();
+                    String stem = n.endsWith(".groovy")
+                            ? n.substring(0, n.length() - ".groovy".length())
+                            : n.endsWith(".kts") ? n.substring(0, n.length() - ".kts".length()) : null;
+                    if (stem == null || !Files.isRegularFile(f)) return true;
+                    String shown = BuildLogicToml.shown(dir) + "/" + n;
+                    BuildLogicStems.match(stem)
+                            .ifPresent(base -> (BuildLogicStems.MODULE.contains(base) ? module : root).add(shown));
+                    return true;
+                });
+            }
+        } catch (IOException | RuntimeException e) {
+            return List.of(new Finding(
+                    BUILD_LOGIC,
+                    Effect.BUILT_WITHOUT,
+                    "its build-logic scripts could not be read (" + e.getMessage()
+                            + "), and the Java pack does not run them"));
+        }
+        List<Finding> out = new ArrayList<>();
+        module.sort(null);
+        root.sort(null);
+        if (!module.isEmpty()) {
+            out.add(new Finding(
+                    BUILD_LOGIC,
+                    Effect.BUILT_WITHOUT,
+                    "the Java pack does not run build-logic scripts yet: " + String.join(", ", module)
+                            + " did not run, and what " + (module.size() == 1 ? "it adds" : "they add")
+                            + " (generated sources, resources, classes) is not in this build"));
+        }
+        if (!root.isEmpty()) {
+            out.add(new Finding(
+                    BUILD_LOGIC,
+                    Effect.BUILT_WITHOUT,
+                    "the Java pack does not run build-logic scripts yet: " + String.join(", ", root) + " did not run"));
         }
         return out;
     }

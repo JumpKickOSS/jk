@@ -15,8 +15,8 @@ import (
 
 // TestJavaSaysWhatItDoesNotBuild proves no module is built as plain Java in silence: a language
 // other than Java (by key or by sources), a generator or a framework battery leaves the module
-// unbuilt with a warning naming the table; an extra artifact or check builds the module and warns
-// that the artifact is missing.
+// unbuilt and fails the plan with an error naming the table (never exit 0 with nothing built); an
+// extra artifact or check builds the module and warns that the artifact is missing.
 func TestJavaSaysWhatItDoesNotBuild(t *testing.T) {
 	d, home := setup(t)
 	cases := []struct {
@@ -50,6 +50,9 @@ func TestJavaSaysWhatItDoesNotBuild(t *testing.T) {
 		// Spring Boot's jar is carried; its AOT step reads the compiled classes, which the bridge
 		// does not run yet: built, and said.
 		{name: "spring boot aot", table: "[java.spring-boot]\nversion = \"3.5.6\"\naot = true", built: true, says: "built without [spring-boot] step spring-aot contributes classes"},
+		// jk's model refuses a battery table no installed plugin reads: the member is said not
+		// built for what the pack lacks, never told to add a plugin under [plugins].
+		{name: "lint", table: "[java.lint]\ncheckstyle = \"config/checkstyle.xml\"", says: "not built: the [lint] checks"},
 		{name: "quarkus", table: "[java.quarkus]\nversion = \"3.26.0\"", says: "not built: the [quarkus] battery"},
 		{name: "native image", table: "[java.native]\nenabled = \"always\"\n\n[java.application]\nmain = \"com.example.Greeter\"", built: true, says: "built without native: the native image is built by `jk native` only"},
 		{name: "javadoc", key: "javadoc = true", built: true, plans: ":java:javadoc"},
@@ -60,6 +63,10 @@ func TestJavaSaysWhatItDoesNotBuild(t *testing.T) {
 		// without it beside a green build.
 		{name: "node front end", key: "node = 24", file: "package.json", says: "not built: the front end"},
 		{name: "jlink", table: "[java.jlink]\nmodules = [\"java.base\"]", built: true, plans: ":java:jlink"},
+		// jk's build-logic scripts are not run: the module is built without them, and each is said
+		// with what is missing.
+		{name: "build logic", file: ".jk/scripts/after-resources.groovy", built: true, says: "built without build logic: the Java pack does not run build-logic scripts yet: .jk/scripts/after-resources.groovy did not run, and what it adds"},
+		{name: "guard script", file: ".jk/scripts/guard.groovy", built: true, says: "built without build logic: the Java pack does not run build-logic scripts yet: .jk/scripts/guard.groovy did not run"},
 		{name: "plain java", built: true},
 	}
 	for _, c := range cases {
@@ -102,6 +109,9 @@ func TestJavaSaysWhatItDoesNotBuild(t *testing.T) {
 			}
 			if err != nil {
 				t.Fatalf("plan: %v", err)
+			}
+			if !c.built {
+				t.Fatalf("a member planned nothing and the plan has no error: %+v", plan.Diagnostics)
 			}
 			actions, planned := 0, false
 			for _, a := range plan.Actions {

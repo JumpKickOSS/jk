@@ -311,11 +311,11 @@ final class Planner {
             if (f.table().equals("image") && "image".equals(verb)) continue; // jk image builds it
             boolean skip = f.effect() == Unsupported.Effect.NOT_BUILT;
             notBuilt |= skip;
-            // A language's sources the pack does not compile fail the job: a green build or
-            // test run would claim code that was never compiled (or tests never run).
+            // A member planned nothing fails the job: a green build or test run would claim a
+            // module (or its tests) that was never built. One built without an extra warns.
             diags.add(manifestDiagnostic(
                     m,
-                    skip && Unsupported.isLanguage(f) ? "error" : "warning",
+                    skip ? "error" : "warning",
                     "java:unsupported",
                     m.name() + (skip ? ": not built: " : ": built without " + f.table() + ": ") + f.message()));
         }
