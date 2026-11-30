@@ -208,9 +208,12 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   test driver are one JVM, `jk-java`, and a cold suite forks at most two test JVMs; measured against
   the Java-only jk 0.60.0 in fresh homes it is at or under the old's JVM memory on every peak and
   resting figure on jk's tree and commons-lang (commons-lang's test 2,248 against 2,734–2,762 MiB; a
-  minute after jk's tree's build 843 against 774–876), gated by the `jvmtree.*` perf budgets. Still
-  losing: commons-lang's test wall (96 against 89–91 s; its tests run on JDK 25, the old's on the
-  project's 17), and 180 MiB of live heap `jk-java` keeps after a build.
+  minute after jk's tree's build 843 against 774–876), gated by the `jvmtree.*` perf budgets. A
+  member's tests now run on its own JDK with en-US and UTC pinned, as the old's (branch `testparity`):
+  commons-lang runs the old's 85,502 cases (was 95,954 on JDK 25), its test on a cold daemon 90.5–90.8
+  against 91.0–91.3 s, JVMs' peak 2,413–2,671 against 2,851–2,877 MiB. Still losing: commons-lang's
+  warm test wall by 0.3–0.5 s (89.0–89.6 against 88.4–89.0 s, four runs and three), and 180 MiB of
+  live heap `jk-java` keeps after a build.
 - **Parity: partly.** 30 absent and 151 partial of 279 rows, now checked against what a Java user
   meets (`docs/parity-audit.md`, branch `audit`): all 13 templates pass new, test, build and run
   offline and from empty stores; of the 49 jk-examples scenarios, rewritten by the pack's manifest
@@ -222,7 +225,10 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   pass `jk guard`, so 22 of 49 scenarios pass every check (`docs/parity-audit.md` section 6).
   `jk lock` could not replace the Java jk's lock: fixed. Node (8): built since branch
   `nodefront` (the node pack in jkd, the Java pack carrying a front end's static files under
-  `static/`; npm only; losses on the Spring workspaces' no-op and front-end edit, `e2e/BENCH.md`).
+  `static/`; npm only). The Spring workspaces' no-op is at or under the old's since branch
+  `testparity` (0.02–0.10 against 0.11–0.13 s: a suite that lists the environment is cached, keyed
+  on the names and the values read); their front-end edit still loses (2.0–3.7 against 0.5–2.5 s:
+  the app's compile and Spring tests run again), `e2e/BENCH.md`.
   Then Android, Lint, build variants, Grails/Hibernate, `jk test -g`, mvn/gradle passthrough (2 each),
   then nine rows at one each. Branch `blockedrows` (worker S8) turned `jk test -g`, `jk gradle`
   and `jk mvn` (a pack's programs, run by name), protobuf's Kotlin DSL, `kind = "tests"` in a

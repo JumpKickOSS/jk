@@ -3592,3 +3592,84 @@ here for main too.
 **Scoreboard rows** (`docs/scoreboard.md`, fixes 6 to 11): jackson-core green (test 20.7 s, 0.9
 GiB against Maven's 29.6 s, 1.9 GiB), spring-petclinic green as imported (11.3 s, 0.9 GiB), gson,
 hoplite and commons-io build as imported; one run each.
+
+## Branch `testparity`: the test JDK, Spring's no-op, guard's failed format pass (2026-11-30, worker S11)
+
+BocaBox (24 cores, 30 GiB), every run under `/var/tmp/jkd-heavy.lock` (one heavy run on the machine
+at a time), the 1-minute load beside each. Three systems, alternating: **branch** (this branch's
+pack and binaries), **base** (`69869d6`, this branch's base, from `git archive` with its own
+assembled pack: the "before" on the same box and hour), **old** (the Java-only jk 0.60.0 that
+`packs/java/build-home.sh` pins, a fresh home per run copied from that template). Old's template home
+got the owner's `libs.global.toml` (read, copied): without it its `jk sync` refuses commons-lang's
+`easymock = "5.6.0"` (its first run failed so and is not counted).
+
+**commons-lang 3.21.0 (`java = 17`), `TestJVMTree` `cl`** (the tree S1 set up; `JK_JVMTREE_JDKS`
+new: jkd's private user home gets `~/.jdks/temurin-17.0.20.1`, as the old jk's home holds its 17;
+without it jkd's e2e home sees only PATH's JDK 25 and a soft `java = 17` binds that). JVMs' peak
+in MiB.
+
+| | test: wall; JVMs' peak | test on a cold daemon: wall; JVMs' peak | cases | test JVMs on | load (1 min) |
+|---|---|---|---|---|---|
+| branch, run 1 / 2 / 3 / 4 | 89.6 / 89.0 / 89.3 / 89.4 s; 2,446 / 2,671 / 2,413 / 2,458 | 90.8 / 90.5 / 90.7 / 90.6 s; 2,263 / 2,172 / 2,131 / 2,150 | 85,502 | JDK 17, pinned | 0.9–2.0 |
+| base, run 1 / 2 | 95.6 / 89.5 s; 2,230 / 2,374 | 91.8 / 96.6 s; 1,990 / 2,365 | 95,954 | JDK 25 | 2.3–4.7 |
+| old, run 2 / 3 / 4 | 88.4 / 89.0 / 88.9 s; 2,851 / 2,861 / 2,877 | 91.0 / 91.3 / 91.2 s; 2,954 / 3,081 / 2,970 | (85,502, S1) | JDK 17, pinned | 1.1–3.3 |
+
+- **Cases: the old jk's count.** The branch runs 85,502 cases in every run (the count S1 and S6
+  recorded for the Java-only jk; this harness's old output prints no count), on
+  `temurin-17.0.20.1/bin/java` with `-Duser.language=en -Duser.country=US -Duser.timezone=UTC`
+  (the sampler's launch lines); base runs 95,954 on JDK 25 with no pin.
+- **Wall**: the test on a cold daemon is **met** (90.5–90.8 against the old's 91.0–91.3 s);
+  the warm test **loses by 0.3–0.5 s** (89.0–89.6 against 88.4–89.0 s, medians 89.35 and 88.9: four
+  runs and three, the spreads touching at 89.0). Base's 95.6 s first run is the loss S6 recorded;
+  its second, 89.5 s, says the JDK was not all of it; the branch's slowest class is
+  `LockingVisitorsTest` at 78 s of the 89; the rest of the gap was not separated.
+- **Memory**: under the old jk's at every peak (test 2,413–2,671 against 2,851–2,877 MiB; cold daemon
+  2,131–2,263 against 2,954–3,081) and inside the `jvmtree.cl.*` budgets (the gate passed in every
+  run), but **up 40–300 MiB on base's** (2,230–2,374 / 1,990–2,365): the JDK 17 test JVMs
+  running the old's case set hold more at the peak instant; not separated further.
+
+**Spring Boot workspaces with a front end, `TestSpringNoop`** (new: `jk-examples@8e647d8`
+`03-fullstack`, each a fresh copy and home; a cold build, a second build, three no-ops, then a
+front-end edit that changes the bundle: a `console.log` appended to `web/src/api.ts`, or to
+`storefront/app/page.tsx`). Two runs per system, alternating; load 1.3–4.3.
+
+| scenario | branch: cold / no-ops / edit | base: cold / no-ops / edit | old: cold / no-ops / edit |
+|---|---|---|---|
+| vite-react | 6.7, 6.6 / **0.02–0.04** / 2.49, 2.53 s | 6.4, 6.5 / 2.05–2.08 / 2.50, 2.54 s | 8.2, 8.3 / 0.11–0.12 / 0.60, 0.64 s |
+| spring-boot-spa | 6.1, 5.8 / **0.03–0.05** / 2.00, 2.07 s | 5.9, 5.7 / 1.59–1.62 / 2.01, 2.03 s | 7.6, 7.7 / 0.11–0.12 / 0.62, 0.54 s |
+| two-frontends | 10.2, 10.2 / **0.05–0.10** / 3.72, 3.72 s | 11.2, 10.3 / 2.04–2.11 / 4.05, 4.05 s | 9.9, 9.6 / 0.12–0.13 / 2.47, 2.47 s |
+
+- **No-op: met**, at or under the old jk's on all three (0.02–0.10 against 0.11–0.13 s); base reran
+  the app's Spring tests on every no-op ("its tests listed the environment's names"). Now such a
+  suite is keyed, as jk's engine keys it, on the names the caller's shell holds plus the values it
+  read; the runner's `System.getenv()` view records a value read through the map (it handed out the
+  raw map when no broker delivers, which is always under the pack, so those reads went unrecorded).
+  `TestListingTestsAreCachedOnTheNamesAndTheValuesRead`: a variable the suite never read changing
+  its value replays the result, the one it read changing reruns it (and fails it), a variable newly
+  set reruns it.
+- **Front-end edit: a loss**, 2.0–3.7 s against 0.5–2.5 s, unchanged from base: the static files
+  land in the app's classes, so its compile, jar and Spring tests run again (the app step 2.1 s of
+  vite-react's 2.5). The old jk rebuilds `web` alone ("Built 1 module", 0.56 s): its app takes
+  web's resource jar as a dependency, and nothing of the app ran again (which of its keys kept the
+  app's tests, its class cones or the jar's classes alone, was not checked). A resource step for the
+  static files (JK-1RNTQ) would save the compile (about 0.4 s), not the tests, whose classpath holds
+  the files: not done here; a ticket below.
+- Cold: the branch 0.5–1.9 s faster on vite-react and spring-boot-spa, 0.3–0.6 s slower on
+  two-frontends (one series each way).
+
+**`jk guard` after a failed format pass**: offline with the formatters' jars not in the store,
+`TestJavaGuardOfflineFormatFails` (`langmixed` with `[format] enforce = true`): the format step
+fails saying why, the rules run, `jk guard` exits 1 (it exited 0 before, as the ticket found and
+as the Java-only jk's `GuardFormat` does: it counts the pass's errors and goes on; base not rerun
+here). `TestAFailedFormatPassFailsTheVerb` covers rewrite and CI
+(a failed check still stops the guard before its rules).
+
+**Suites.** `go test ./e2e ./packs/java/...`: pass (e2e 219 s, packs/java 123 s, load 9.6 → 11.8);
+the first run failed `TestJavaNew`, whose offline `jk guard` now fails on the format pass the
+machine's stores cannot feed (google-java-format 1.34.1 is in none): offline, `TestJavaNew`,
+`TestJavaNewEveryTemplate` and `TestJavaDayOneExamples` turn `[format] enforce` off and say so
+(`noFormatFirstOffline`). `scripts/ci/checks.sh`: pass (190 s; pwsh did not start, `install.ps1` not
+parsed), at the commit before that e2e-only change. `jk guard` over `packs/java/jvm` with the pinned
+Java jk: clean (48 checks, after recording `KeyContract`'s SUITE token); two `jk build -S` leave
+`git status` empty; `jk test -X` of `server/pack-host` (93) and `plugins/test-runner` (135) green.
+The self-host build was not rerun: nothing here is on its path (tests, test keys, guard).
