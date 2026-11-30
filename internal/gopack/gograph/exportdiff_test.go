@@ -42,7 +42,7 @@ func TestExportMatchesSource(t *testing.T) {
 	arms := map[bool]map[string][]byte{}
 	for _, source := range []bool{true, false, true, false} {
 		runtime.GC()
-		m := &Member{GoBin: goBin, Env: env, Root: root, Dir: root, SourceDeps: source}
+		m := &Member{GoBin: goBin, Env: env, Root: root, Dir: root, ExportDeps: !source}
 		stop := make(chan struct{})
 		peak := make(chan uint64, 1)
 		go func() {

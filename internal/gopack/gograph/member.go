@@ -47,14 +47,12 @@ import (
 //  2. Only when files are left unread (excluded by build constraints on this platform): the passes
 //     their build constraints call for, read before any listing (planPasses, passplan.go: each
 //     file to the first configuration that builds it; a platform no file is for is not listed),
-//     one go list -deps each, concurrently, for the packages holding their files. A pass with
-//     export data compiles its dependencies for its platform into the build cache (once: later
-//     listings hit); a pass with cgo on and the tag groups under cgo list without and check
-//     dependencies from source. Those passes type-check from source the target packages owning
-//     their files, importing dependencies from export data as the host pass does, at most
-//     Parallel passes at a time. A target with a dependency that has no export data (it does
-//     not compile there) is checked as with SourceDeps: its dependencies from source without
-//     function bodies, keyed by every file of the closure (by size and modification time).
+//     one go list -deps each, concurrently, for the packages holding their files, without
+//     export data: the target packages owning their files are type-checked from source, their
+//     dependencies from source without function bodies, keyed by every file of the closure (by
+//     size and modification time), at most Parallel passes at a time. With ExportDeps the
+//     listings compile the dependencies for each platform into the build cache and the targets
+//     import them from export data as the host pass does.
 //
 // cgo sources are checked in the host pass through the files cgo writes for them (their //line
 // directives give the sources' positions), where cgo runs; elsewhere with import "C" opaque.
@@ -82,10 +80,14 @@ type Member struct {
 	// Parallel bounds the platform passes that type-check at once (each holds its dependency
 	// closure's types); 0 is 2.
 	Parallel int
-	// SourceDeps makes the platform and tag passes list without export data (nothing compiles)
-	// and type-check every dependency from source, without function bodies: the same facts at
-	// about twice the memory (this repository: 424 against ~200 MiB at the pass's peak).
-	SourceDeps bool
+	// ExportDeps makes the platform and tag passes list with export data, compiling every
+	// dependency for each platform, instead of type-checking the dependencies from source without
+	// function bodies. The same facts; the source checks hold about twice the heap in this process
+	// (this repository: 424 against ~200 MiB) but compile nothing: after a build, caddy's pass
+	// took 1.1 s and 651 MiB for the whole process tree from source, 11.8 s and 1.8 GiB with
+	// export data (windows and freebsd compiles of its dependencies); helm 0.8 s and 425 MiB
+	// against 3.3 s and 987 MiB.
+	ExportDeps bool
 
 	mu    sync.Mutex // one Extract at a time
 	cmu   sync.Mutex // cache and last, shared by a call's concurrent modules and passes
@@ -1142,7 +1144,7 @@ func (m *Member) listOthers(ctx context.Context, mod string, remaining map[strin
 		if len(s.tags) > 0 {
 			flags = append(flags, "-tags="+strings.Join(s.tags, ","))
 		}
-		passes = append(passes, &otherPass{name: s.name, env: env, flags: flags, source: s.source || m.SourceDeps, want: s.files})
+		passes = append(passes, &otherPass{name: s.name, env: env, flags: flags, source: s.source || !m.ExportDeps, want: s.files})
 	}
 	// A listing with export data compiles what the build cache lacks for its platform (the
 	// standard library, on a cold cache: a minute of CPU and a gigabyte per platform at once):

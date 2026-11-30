@@ -14,7 +14,7 @@ import (
 // build cache TestMain made empty, and logs its passes and problems: the measure behind
 // internal/gopack/BENCH.md's "Which passes run". Opt-in: JK_GOGRAPH_MEMBER=<module directory>
 // (its module cache and proxy as the environment says); JK_GOGRAPH_GOCACHE=<dir> uses that build
-// cache instead (a build's, to time the pass after it), JK_GOGRAPH_SOURCEDEPS=1 sets SourceDeps.
+// cache instead (a build's, to time the pass after it), JK_GOGRAPH_EXPORTDEPS=1 sets ExportDeps.
 func TestMemberOnTree(t *testing.T) {
 	root := os.Getenv("JK_GOGRAPH_MEMBER")
 	if root == "" {
@@ -32,7 +32,7 @@ func TestMemberOnTree(t *testing.T) {
 	if c := os.Getenv("JK_GOGRAPH_GOCACHE"); c != "" {
 		t.Setenv("GOCACHE", c)
 	}
-	m := &Member{GoBin: goBin, Root: root, Dir: root, SourceDeps: os.Getenv("JK_GOGRAPH_SOURCEDEPS") == "1"}
+	m := &Member{GoBin: goBin, Root: root, Dir: root, ExportDeps: os.Getenv("JK_GOGRAPH_EXPORTDEPS") == "1"}
 	t0 := time.Now()
 	res, err := m.Extract(context.Background(), files)
 	if err != nil {

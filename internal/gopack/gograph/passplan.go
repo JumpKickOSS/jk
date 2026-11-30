@@ -26,15 +26,18 @@ import (
 // standard library for itself on a cold cache).
 //
 //  1. CGO_ENABLED=0 on this platform, when cgo is on here: the !cgo fallbacks of cgo packages.
-//  2. Each other platform, cgo off, dependencies from export data (compiled for it).
+//  2. Each other platform, cgo off.
 //  3. Each platform, cgo on, without running cgo (no C compiler for another platform, and none
-//     needed here when the host has none): listed without export data, dependencies checked from
-//     source, import "C" as an opaque package (go/types' FakeImportC): uses of Go symbols bind as
-//     they do anywhere, a C name is nothing a Go symbol could be.
+//     needed here when the host has none): import "C" is an opaque package (go/types'
+//     FakeImportC): uses of Go symbols bind as they do anywhere, a C name is nothing a Go symbol
+//     could be.
 //  4. On this platform, groups of custom build tags (integration, sqlite_vtable, …): per file the
 //     fewest of its tags that build it, merged into one group while every file of the group is
-//     still built with the union, at most maxTagPasses groups. With cgo on they list without
-//     export data, as 3 (export data would compile the package's C for each group).
+//     still built with the union, at most maxTagPasses groups.
+//
+// Every one of these passes lists without export data and checks the dependencies from source
+// without function bodies (Member.ExportDeps compiles them instead): nothing compiles for another
+// platform or tag set, and cgo never runs.
 //
 // Files no pass builds stay with their syntactic facts.
 
