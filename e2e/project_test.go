@@ -465,25 +465,40 @@ func TestJavaImportNestedAggregator(t *testing.T) {
 	}
 }
 
-// A POM that compiles for Java 8 keeps java 8 through jk import and builds with --release 8:
-// commons-io's FileSystems.newFileSystem(path, null) is ambiguous from Java 13 (a Map overload),
-// so raising the level to 17 would fail a compile Maven's passes.
+// A POM that compiles for Java 8 keeps java 8 through jk import. commons-io's level reaches Maven as
+// maven.compiler.release from commons-parent's profile for JDK 9 and later, so it builds with
+// --release 8: its FileSystems.newFileSystem(path, null) is ambiguous from Java 13 (a Map
+// overload), and raising the level, or compiling against the build JDK, would fail a compile
+// Maven's passes. A POM with <source>/<target> alone compiles against the build JDK under Maven
+// (-source 8 -target 8): imported as [javac] source-target, its Java 11 call builds, as guava's
+// JDK 9 calls behind runtime checks do.
 func TestJavaImportKeepsJava8(t *testing.T) {
 	e := javaEnv(t)
-	dir := t.TempDir()
-	writeAll(t, filepath.Join(dir, "pom.xml"), `<?xml version="1.0" encoding="UTF-8"?>
+	for _, c := range []struct {
+		name, properties, profile, body string
+		sourceTarget                    bool
+	}{
+		{"release from a JDK profile", "<maven.compiler.source>1.8</maven.compiler.source>\n    <maven.compiler.target>1.8</maven.compiler.target>",
+			"<profiles><profile><id>java-9-up</id><activation><jdk>[9,)</jdk></activation><properties><maven.compiler.release>8</maven.compiler.release></properties></profile></profiles>",
+			"return FileSystems.newFileSystem(zip, null);", false},
+		{"source and target alone", "<maven.compiler.source>1.8</maven.compiler.source>\n    <maven.compiler.target>1.8</maven.compiler.target>", "",
+			"return \"\".isBlank() ? null : FileSystems.getDefault();", true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeAll(t, filepath.Join(dir, "pom.xml"), `<?xml version="1.0" encoding="UTF-8"?>
 <project xmlns="http://maven.apache.org/POM/4.0.0">
   <modelVersion>4.0.0</modelVersion>
   <groupId>com.acme</groupId>
   <artifactId>old</artifactId>
   <version>1.0.0</version>
   <properties>
-    <maven.compiler.source>1.8</maven.compiler.source>
-    <maven.compiler.target>1.8</maven.compiler.target>
+    `+c.properties+`
   </properties>
+  `+c.profile+`
 </project>
 `)
-	writeAll(t, filepath.Join(dir, "src/main/java/com/acme/Zips.java"), `package com.acme;
+			writeAll(t, filepath.Join(dir, "src/main/java/com/acme/Zips.java"), `package com.acme;
 
 import java.io.IOException;
 import java.nio.file.FileSystem;
@@ -492,20 +507,25 @@ import java.nio.file.Path;
 
 public final class Zips {
     public static FileSystem open(Path zip) throws IOException {
-        return FileSystems.newFileSystem(zip, null);
+        `+c.body+`
     }
 }
 `)
-	r := e.jk(dir, "import")
-	if r.code != 0 {
-		t.Fatalf("jk import: %s", r)
-	}
-	toml := read(t, filepath.Join(dir, "jk.toml"))
-	if !regexp.MustCompile(`(?m)^version\s*=\s*8$`).MatchString(toml) {
-		t.Fatalf("the import did not keep java 8:\n%s", toml)
-	}
-	if r := firstJavaBuild(t, e, dir, "build", "-S"); r.code != 0 {
-		t.Fatalf("jk build at java 8:\n%s\n--- jk.toml\n%s", r, toml)
+			r := e.jk(dir, "import")
+			if r.code != 0 {
+				t.Fatalf("jk import: %s", r)
+			}
+			toml := read(t, filepath.Join(dir, "jk.toml"))
+			if !regexp.MustCompile(`(?m)^version\s*=\s*8$`).MatchString(toml) {
+				t.Fatalf("the import did not keep java 8:\n%s", toml)
+			}
+			if got := strings.Contains(toml, "source-target = true"); got != c.sourceTarget {
+				t.Errorf("source-target written: %v, want %v:\n%s", got, c.sourceTarget, toml)
+			}
+			if r := firstJavaBuild(t, e, dir, "build", "-S"); r.code != 0 {
+				t.Fatalf("jk build at java 8:\n%s\n--- jk.toml\n%s", r, toml)
+			}
+		})
 	}
 }
 
