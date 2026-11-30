@@ -3532,3 +3532,13 @@ and "jk is offline", nothing asked; online one GET, green; a restart and a typo 
 named, no background compile; 2.7 s), `graphsvc.TestNoBuildFiles` (roots named or not, a root
 outside the workspace, a later daemon not told the roots), `pack.TestOfflineAndFetchReachTheResolvingPack`
 (`member/read` carries the job's offline), `LibraryRegistryTest` (pack host: 88 tests green, 65 s).
+
+**jk's own tree** (`e289255`, under both locks, one run each). `TestJavaTestsExactCost` (load 7.2 →
+6.0): the answer to `usages Hashing.sha256Hex(Path)` now ends **exact and complete** (it stayed
+"mixed" on `graphlean` for the 210 files no build compiles; jkd no longer logs any). Exact after 46 s
+(was 46), the question's 16 members compiled in 32.3 s, all 43 in 36.3 s; build -S beside it 0.4 s.
+Tree peak 2,975 MiB against `graphlean`'s 2,494 (cold build 2,158): **a loss in one run, not
+shown to be the branch's** (nothing here runs in the compile; the peak is javac's 2,523 MiB in two
+JVMs and jkd's 563 MiB with its parse helper). Self-host (`TestSelfHostJavaTree`, load 13.3 →
+8.9): cold 36.4 s, tree 2,064 MiB, no-op 0.33 s, body edit 0.41 s, ABI edit 9.9 s; against the last
+(35.8 / 35.7 s, 2,273 / 2,080 MiB, 0.33 s, 0.43 / 0.40 s, 10.2 / 10.1 s): level.
