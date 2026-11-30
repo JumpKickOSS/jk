@@ -2,7 +2,9 @@ package nodepack
 
 import (
 	"fmt"
+	"os"
 	"path"
+	"path/filepath"
 	"sort"
 	"strings"
 
@@ -245,6 +247,9 @@ func testAction(m *member, tok string, plat protocol.Platform, prefix string, so
 	switch {
 	case strings.Contains(text, "vitest"):
 		argv = append(argv, "--", "--reporter=default", "--reporter=junit", "--outputFile.junit=${output:report}")
+	case strings.Contains(text, "ng test") && angularUnitTest(m.dir):
+		// Angular's Vitest builder (@angular/build:unit-test) takes Vitest's reporters.
+		argv = append(argv, "--", "--reporters=default", "--reporters=junit", "--output-file=${output:report}")
 	case strings.Contains(text, "node --test"):
 		env["NODE_OPTIONS"] = "--test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=${output:report}"
 	default:
@@ -286,4 +291,11 @@ func nextStage(m *member, tok string, plat protocol.Platform, prefix, build stri
 		Run:     protocol.Run{Exec: &protocol.Exec{Argv: []string{tool(plat, "node"), "-e", nextStageScript, "${input:built}", "${output:server}"}}},
 		Program: &protocol.Program{Name: ".", Output: "server", Argv: []string{tool(plat, "node"), "${output:server}/server.js"}},
 	}
+}
+
+// angularUnitTest reports whether the workspace's test target runs Angular's Vitest builder
+// (@angular/build:unit-test), which writes JUnit through Vitest's reporter; Karma's does not.
+func angularUnitTest(dir string) bool {
+	b, err := os.ReadFile(filepath.Join(dir, "angular.json"))
+	return err == nil && strings.Contains(string(b), `"@angular/build:unit-test"`)
 }

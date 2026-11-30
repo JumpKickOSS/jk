@@ -278,6 +278,7 @@ func TestPlan(t *testing.T) {
 		{"pnpm fails loudly", map[string]string{"package.json": `{}`, "pnpm-lock.yaml": ""}, "build", nil, nil, nil, "pnpm package manager is not supported"},
 		{"no build script is said", map[string]string{"package.json": `{}`, "package-lock.json": "{}"}, "build", nil, []string{"install"}, nil, `no "build" script`},
 		{"npm's placeholder test is none", map[string]string{"package.json": `{"scripts":{"build":"b","test":"echo \"Error: no test specified\" && exit 1"}}`, "package-lock.json": "{}"}, "build", nil, []string{"install", "build"}, nil, ""},
+		{"angular's vitest builder reports junit", map[string]string{"package.json": `{"scripts":{"build":"ng build","test":"ng test"}}`, "package-lock.json": "{}", "angular.json": `{"projects":{"a":{"architect":{"test":{"builder":"@angular/build:unit-test"}}}}}`}, "build", nil, []string{"install", "build", "test"}, nil, ""},
 		{"next standalone runs from a staged server", map[string]string{"package.json": `{"scripts":{"build":"next build"}}`, "package-lock.json": "{}", "next.config.ts": `output: "standalone"`}, "run", nil, []string{"install", "build", "stage"}, nil, ""},
 	}
 	for _, c := range cases {
@@ -360,5 +361,21 @@ func TestDescriptor(t *testing.T) {
 	}
 	if !d.Toolchains[0].Catalog.FromPack || !slices.Contains(d.Methods, "toolchain/catalog") {
 		t.Fatalf("catalog %+v %v", d.Toolchains[0].Catalog, d.Methods)
+	}
+}
+
+func TestAngularVitestReports(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, map[string]string{"package.json": `{"scripts":{"test":"ng test"}}`, "package-lock.json": "{}",
+		"angular.json": `{"projects":{"a":{"architect":{"test":{"builder":"@angular/build:unit-test"}}}}}`})
+	res := readAndPlan(t, dir, "", "test", nil, nil)
+	test := res.Actions[len(res.Actions)-1]
+	if len(test.Reports) != 1 || !slices.Contains(test.Run.Exec.Argv, "--output-file=${output:report}") {
+		t.Fatalf("ng test with the Vitest builder writes no JUnit report: %+v %v", test.Reports, test.Run.Exec.Argv)
+	}
+	write(t, dir, map[string]string{"angular.json": `{"projects":{"a":{"architect":{"test":{"builder":"@angular/build:karma"}}}}}`})
+	res = readAndPlan(t, dir, "", "test", nil, nil)
+	if test := res.Actions[len(res.Actions)-1]; len(test.Reports) != 0 {
+		t.Fatalf("Karma's builder is given Vitest's reporter: %v", test.Run.Exec.Argv)
 	}
 }
