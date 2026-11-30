@@ -265,7 +265,18 @@ func firstError(r result) string {
 	}
 	for _, ev := range evs {
 		if res, ok := ev["result"].(map[string]any); ok && ev["type"] == "test-case" && res["outcome"] == "failed" {
-			return firstLine(fmt.Sprintf("test %v failed: %v", ev["case"], res["message"]))
+			// The case is the result's test id: its container path and its name.
+			name := "?"
+			if id, ok := res["test"].(map[string]any); ok {
+				var parts []string
+				if c, ok := id["container"].([]any); ok && len(c) > 0 {
+					parts = append(parts, fmt.Sprint(c[len(c)-1]))
+				}
+				parts = append(parts, fmt.Sprint(id["case"]))
+				name = strings.Join(parts, " ")
+			}
+			msg, _ := res["message"].(string)
+			return firstLine(fmt.Sprintf("test %s failed: %s", name, msg))
 		}
 	}
 	for _, ev := range evs {

@@ -77,6 +77,12 @@ type realProject struct {
 	refTest []string
 	// jkTest are the arguments of `jk test` beside -O jsonl (the same scope as refTest).
 	jkTest []string
+	// refBuild replaces the reference build command's arguments, jkBuild are `jk build -S`'s
+	// (a scope every system builds alike).
+	refBuild, jkBuild []string
+	// main is the program's class, declared ([java.application] main) when the build refuses to
+	// package without one: the Java-only jk found it by scanning the classes, the pack does not.
+	main string
 	// limit bounds one command (30 minutes when zero).
 	limit time.Duration
 }
@@ -89,17 +95,23 @@ var realProjects = []realProject{
 	{name: "gson", repo: "google/gson", ref: "gson-parent-2.13.2", shape: "Maven, multi-module (5)", tool: "maven", usages: "Gson.toJson", java: 17},
 	{name: "jackson-core", repo: "FasterXML/jackson-core", ref: "jackson-core-2.20.0", shape: "Maven, one module, Java 8 target", tool: "maven", usages: "JsonParser.nextToken", java: 17},
 	{name: "assertj", repo: "assertj/assertj", ref: "assertj-build-3.27.6", shape: "Maven, multi-module, large", tool: "maven", usages: "Assertions.assertThat", java: 21},
-	{name: "guava", repo: "google/guava", ref: "v33.5.0", shape: "Maven, multi-module, large", tool: "maven", usages: "ImmutableList.of", java: 21, limit: 90 * time.Minute},
+	{name: "guava", repo: "google/guava", ref: "v33.5.0", shape: "Maven, multi-module, large (without guava-gwt)", tool: "maven", usages: "ImmutableList.of", java: 21, limit: 90 * time.Minute,
+		// guava-gwt unpacks guava-tests' test sources, which a plain `mvn package` cannot resolve
+		// (they must be installed first): left out everywhere.
+		refBuild: []string{"-pl", "!guava-gwt", "-DskipTests", "package"}, refTest: []string{"-pl", "!guava-gwt", "test"},
+		jkBuild: []string{"-m", "guava,guava-testlib,guava-tests"}, jkTest: []string{"-m", "guava,guava-testlib,guava-tests"}},
 	{name: "spring-petclinic", repo: "spring-projects/spring-petclinic", ref: "6b2ad3e46f086bcafdb102314a605e837f582e1e", shape: "Maven, Spring Boot application", tool: "maven", usages: "OwnerRepository.findById", java: 25,
+		main: "org.springframework.samples.petclinic.PetClinicApplication",
 		// Its MySQL and Postgres integration tests start Testcontainers (Docker); the H2 suite runs.
 		refTest: []string{"test", "-Dtest=!MySqlIntegrationTests,!PostgresIntegrationTests", "-Dsurefire.failIfNoSpecifiedTests=false"}},
 	{name: "quarkus-getting-started", repo: "quarkusio/quarkus-quickstarts", ref: "28076cfc10b3c179a92157dc98580550b1dfbed7", sub: "getting-started", shape: "Maven, Quarkus application", tool: "maven", usages: "GreetingService.greeting", java: 21},
-	{name: "mockito", repo: "mockito/mockito", ref: "v5.20.0", shape: "Gradle Kotlin DSL, multi-project (Java, Kotlin and Groovy tests)", tool: "gradle", usages: "Mockito.mock", java: 21,
+	{name: "mockito", repo: "mockito/mockito", ref: "v5.20.0", shape: "Gradle Kotlin DSL, multi-project (Java, Kotlin and Groovy tests)", tool: "gradle", usages: "Mockito.mock", java: 17,
 		refTest: []string{"test", "--continue"}},
 	{name: "hoplite", repo: "sksamuel/hoplite", ref: "v2.9.0", shape: "Gradle Kotlin DSL, multi-project, Kotlin", tool: "gradle", usages: "ConfigLoaderBuilder.addSource", java: 17,
 		// Some modules' tests start Testcontainers (Vault, Consul, LocalStack); the core's run.
 		refTest: []string{":hoplite-core:test", ":hoplite-yaml:test", ":hoplite-json:test", ":hoplite-toml:test", "--continue"},
-		jkTest:  []string{"-m", "hoplite-core,hoplite-yaml,hoplite-json,hoplite-toml", "--continue"}},
+		jkTest:  []string{"-m", "hoplite-core,hoplite-yaml,hoplite-json,hoplite-toml", "--continue"},
+		jkBuild: []string{"-m", "hoplite-core,hoplite-yaml,hoplite-json,hoplite-toml"}},
 	{name: "spock-example", repo: "spockframework/spock-example", ref: "1b75e0e0d274406afa43fbcda8855de46b41262e", shape: "Gradle Groovy DSL, Groovy (Spock)", tool: "gradle", usages: "Publisher.send", java: 17},
 	{name: "cobra", repo: "spf13/cobra", ref: "v1.10.1", shape: "Go, one module", tool: "go", usages: "Command.Execute"},
 	{name: "go-sqlite3", repo: "mattn/go-sqlite3", ref: "v1.14.32", shape: "Go, cgo", tool: "go", usages: "SQLiteConn.Exec"},
@@ -114,12 +126,15 @@ type sbStep struct {
 	Exit    int     `json:"exit"`
 	WallS   float64 `json:"wallS"`
 	PeakMiB int64   `json:"peakMiB,omitempty"`
-	Load    float64 `json:"load"`
-	Passed  int     `json:"passed,omitempty"`
-	Failed  int     `json:"failed,omitempty"`
-	Skipped int     `json:"skipped,omitempty"`
-	Error   string  `json:"error,omitempty"`
-	Note    string  `json:"note,omitempty"`
+	AtPeak  string  `json:"atPeak,omitempty"` // the largest holders at the peak, by process name
+	// NotBuilt are the members a green jk run left unbuilt, with why (its "not built" warnings).
+	NotBuilt []string `json:"notBuilt,omitempty"`
+	Load     float64  `json:"load"`
+	Passed   int      `json:"passed,omitempty"`
+	Failed   int      `json:"failed,omitempty"`
+	Skipped  int      `json:"skipped,omitempty"`
+	Error    string   `json:"error,omitempty"`
+	Note     string   `json:"note,omitempty"`
 }
 
 // sbGraph is the answer to the project's usages question: the first, and the last of the asks
@@ -152,6 +167,7 @@ type sbResult struct {
 	JK      map[string]*sbStep `json:"jk,omitempty"`
 	Graph   *sbGraph           `json:"graph,omitempty"`
 	RefTool map[string]*sbStep `json:"reference,omitempty"`
+	RefJDK  string             `json:"referenceJdk,omitempty"`
 	Old     map[string]*sbStep `json:"javaOnlyJk,omitempty"`
 }
 
@@ -199,6 +215,11 @@ func scoreProject(t *testing.T, work string, p realProject) {
 	if os.Getenv("JK_E2E_SCOREBOARD_REF") == "1" {
 		res.RefTool = map[string]*sbStep{}
 		clearLogs("ref")
+		jdk := jdkRelease(p.java)
+		if jdk == "" {
+			jdk = jdkHome()
+		}
+		res.RefJDK = filepath.Base(jdk)
 		scoreReference(t, work, src, logs, p, limit, res.RefTool)
 		save()
 	}
@@ -298,7 +319,8 @@ func scoreJK(t *testing.T, src, logs string, p realProject, limit time.Duration,
 		r := e.jk(dir, args...)
 		peak := s.stop()
 		_ = os.WriteFile(filepath.Join(logs, "jk-"+name+".log"), []byte(r.String()), 0o644)
-		st := &sbStep{OK: r.code == 0, Exit: r.code, WallS: r.wall.Seconds(), PeakMiB: peak >> 20, Load: load}
+		st := &sbStep{OK: r.code == 0, Exit: r.code, WallS: r.wall.Seconds(), PeakMiB: peak >> 20, Load: load, AtPeak: s.atPeak,
+			NotBuilt: notBuilt(r.stdout)}
 		if r.code != 0 {
 			st.Error = firstError(r)
 		}
@@ -313,19 +335,40 @@ func scoreJK(t *testing.T, src, logs string, p realProject, limit time.Duration,
 			return
 		}
 	}
-	st, r := step("build", "-O", "jsonl", "build", "-S")
+	buildArgs := append([]string{"-O", "jsonl", "build", "-S"}, p.jkBuild...)
+	st, r := step("build", buildArgs...)
 	if !st.OK && strings.Contains(r.stdout+r.stderr, "[lint]: no installed plugin reads this table") {
 		// jk import wrote [java.lint] (the POM's Checkstyle, SpotBugs or PMD), which the pack does
 		// not build: recorded, then built without it, so the rest of the row says something.
 		n := dropTable(t, dir, "java.lint")
 		res.JK["build-as-imported"] = st
-		st, _ = step("build", "-O", "jsonl", "build", "-S")
+		st, _ = step("build", buildArgs...)
 		st.Note = joinNote(st.Note, fmt.Sprintf("after dropping [java.lint] from %d manifests (refused as imported)", n))
+	}
+	if !st.OK && p.main != "" && strings.Contains(r.stdout+r.stderr, "no main class for the Boot jar") {
+		// The pack hands the Boot packager only a declared main: recorded, then declared.
+		f := filepath.Join(dir, "jk.toml")
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(f, append(b, []byte("\n[java.application]\nmain = \""+p.main+"\"\n")...), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		res.JK["build-as-imported"] = st
+		st, _ = step("build", buildArgs...)
+		st.Note = joinNote(st.Note, "after declaring [java.application] main (refused as imported: no main class for the Boot jar)")
 	}
 	if !st.OK {
 		return
 	}
-	st, r = step("test", append([]string{"-O", "jsonl", "test"}, p.jkTest...)...)
+	// Every system runs every test it can: jk's --continue (it stops a member's other test steps
+	// after one fails), Maven's -fae, Gradle's --continue; go test runs every package anyway.
+	testArgs := append([]string{"-O", "jsonl", "test"}, p.jkTest...)
+	if !slices.Contains(testArgs, "--continue") {
+		testArgs = append(testArgs, "--continue")
+	}
+	st, r = step("test", testArgs...)
 	st.Passed, st.Failed, st.Skipped = jkCases(r.stdout)
 	if st.OK && st.Passed+st.Failed+st.Skipped == 0 {
 		st.Note = joinNote(st.Note, "exit 0, no case ran")
@@ -335,6 +378,21 @@ func scoreJK(t *testing.T, src, logs string, p realProject, limit time.Duration,
 	if _, err := os.Stat(filepath.Join(dir, "jk-guards.toml")); err != nil {
 		st.Note = joinNote(st.Note, "the project declares no guards")
 	}
+}
+
+// notBuilt are a jk -O jsonl run's "<member>: not built: <why>" warnings, once each.
+func notBuilt(out string) []string {
+	var got []string
+	for _, ev := range looseEvents(out) {
+		d, ok := ev["diagnostic"].(map[string]any)
+		if !ok || ev["type"] != "diagnostic" {
+			continue
+		}
+		if msg, _ := d["message"].(string); strings.Contains(msg, ": not built: ") && !slices.Contains(got, msg) {
+			got = append(got, msg)
+		}
+	}
+	return got
 }
 
 // importNote counts the import report's items and those it could not map.
@@ -483,12 +541,12 @@ func scoreReference(t *testing.T, work, src, logs string, p realProject, limit t
 			mvn = filepath.Join(h, "bin", "mvn")
 		}
 		repo := "-Dmaven.repo.local=" + filepath.Join(root, "m2")
-		build = []string{mvn, "-B", "-ntp", repo, "-DskipTests", "package"}
-		test = append([]string{mvn, "-B", "-ntp", repo}, orArgs(p.refTest, []string{"test"})...)
+		build = append([]string{mvn, "-B", "-ntp", repo}, orArgs(p.refBuild, []string{"-DskipTests", "package"})...)
+		test = append([]string{mvn, "-B", "-ntp", "-fae", repo}, orArgs(p.refTest, []string{"test"})...)
 		counts = nil // from Maven's own summaries (mavenCounts): its XML reports undercount
 	case "gradle":
 		gw := []string{"./gradlew", "--console=plain", "--no-configuration-cache"}
-		build = append(gw, "assemble")
+		build = append(gw, orArgs(p.refBuild, []string{"assemble"})...)
 		test = append(gw, orArgs(p.refTest, []string{"test", "--continue"})...)
 		counts = func() (int, int, int) { return junitReports(dir, "test-results") }
 		vars = append(vars, "GRADLE_USER_HOME="+filepath.Join(user, ".gradle"))
@@ -507,7 +565,7 @@ func scoreReference(t *testing.T, work, src, logs string, p realProject, limit t
 		code, wall, text := sbExec(t, dir, vars, limit, argv)
 		peak := s.stop()
 		_ = os.WriteFile(filepath.Join(logs, "ref-"+name+".log"), []byte(text), 0o644)
-		st := &sbStep{OK: code == 0, Exit: code, WallS: wall.Seconds(), PeakMiB: peak >> 20, Load: load}
+		st := &sbStep{OK: code == 0, Exit: code, WallS: wall.Seconds(), PeakMiB: peak >> 20, Load: load, AtPeak: s.atPeak}
 		if code != 0 {
 			st.Error = lastErrorLine(text)
 		}
@@ -782,7 +840,7 @@ func scoreOldJK(t *testing.T, work, src, logs string, p realProject, limit time.
 		code, wall, text := sbExec(t, dir, vars, limit, append([]string{filepath.Join(root, "jkhome", "bin", "jk")}, args...))
 		peak := s.stop()
 		_ = os.WriteFile(filepath.Join(logs, "old-"+name+".log"), []byte(text), 0o644)
-		st := &sbStep{OK: code == 0, Exit: code, WallS: wall.Seconds(), PeakMiB: peak >> 20, Load: load}
+		st := &sbStep{OK: code == 0, Exit: code, WallS: wall.Seconds(), PeakMiB: peak >> 20, Load: load, AtPeak: s.atPeak}
 		if code != 0 {
 			st.Error = oldError(text)
 		}
@@ -803,21 +861,26 @@ func scoreOldJK(t *testing.T, work, src, logs string, p realProject, limit time.
 	if !st.OK {
 		return
 	}
-	st, _ = run("build", "-O", "jsonl", "build", "-S")
+	oldBuild := append([]string{"-O", "jsonl", "build", "-S"}, p.jkBuild...)
+	st, _ = run("build", oldBuild...)
 	if !st.OK {
 		// Its import turns the POM's Checkstyle, SpotBugs or PMD into [lint], which fails the
 		// build where Maven runs them only at verify (or not at all): recorded, then built
 		// without, as the Go jk's row is.
 		if n := dropTable(t, dir, "lint"); n > 0 {
 			out["build-as-imported"] = st
-			st, _ = run("build", "-O", "jsonl", "build", "-S")
+			st, _ = run("build", oldBuild...)
 			st.Note = fmt.Sprintf("after dropping [lint] from %d manifests (failed as imported)", n)
 		}
 	}
 	if !st.OK {
 		return
 	}
-	st, text := run("test", append([]string{"-O", "jsonl", "test"}, oldScope(p.jkTest)...)...)
+	oldTest := append([]string{"-O", "jsonl", "test"}, oldScope(p.jkTest)...)
+	if !slices.Contains(oldTest, "-c") {
+		oldTest = append(oldTest, "-c")
+	}
+	st, text := run("test", oldTest...)
 	st.Passed, st.Failed, st.Skipped = oldCases(text)
 }
 
@@ -872,22 +935,32 @@ func load1() float64 {
 type markSampler struct {
 	stopc chan struct{}
 	done  chan int64
+	// atPeak is the processes at the peak, by name: their summed resident set and count.
+	atPeak string
 }
 
 func sampleMarked(markers []string) *markSampler {
 	s := &markSampler{stopc: make(chan struct{}), done: make(chan int64, 1)}
 	go func() {
 		var peak int64
+		var byName map[string][2]int64
 		tk := time.NewTicker(250 * time.Millisecond)
 		defer tk.Stop()
 		for {
 			var sum int64
+			names := map[string][2]int64{}
 			for _, pid := range markedPIDs(markers) {
-				sum += pidRSS(pid)
+				rss := pidRSS(pid)
+				sum += rss
+				n := names[procName(pid)]
+				names[procName(pid)] = [2]int64{n[0] + rss, n[1] + 1}
 			}
-			peak = max(peak, sum)
+			if sum > peak {
+				peak, byName = sum, names
+			}
 			select {
 			case <-s.stopc:
+				s.atPeak = peakBreakdown(byName)
 				s.done <- peak
 				return
 			case <-tk.C:
@@ -900,6 +973,27 @@ func sampleMarked(markers []string) *markSampler {
 func (s *markSampler) stop() int64 {
 	close(s.stopc)
 	return <-s.done
+}
+
+// peakBreakdown names the largest holders at the peak: "go 6.1 GiB ×18, java 2.0 GiB ×3".
+func peakBreakdown(byName map[string][2]int64) string {
+	type holder struct {
+		name       string
+		rss, count int64
+	}
+	var hs []holder
+	for n, v := range byName {
+		hs = append(hs, holder{n, v[0], v[1]})
+	}
+	slices.SortFunc(hs, func(a, b holder) int { return int(b.rss>>20 - a.rss>>20) })
+	var parts []string
+	for i, h := range hs {
+		if i == 4 || h.rss < 100<<20 {
+			break
+		}
+		parts = append(parts, fmt.Sprintf("%s %.1f GiB ×%d", h.name, float64(h.rss)/(1<<30), h.count))
+	}
+	return strings.Join(parts, ", ")
 }
 
 // killMarked kills the processes left whose environment names a marker (a Gradle or Kotlin daemon,
@@ -975,7 +1069,7 @@ func TestRealProjectsTable(t *testing.T) {
 		}
 		rows = append(rows, sbTableRow(&r))
 	}
-	t.Logf("\n| project | shape | import | build | test: passed/failed/skipped (reference) | graph answer | guard | test wall: jk / reference / Java-only jk | test peak: jk / reference / Java-only jk |\n|---|---|---|---|---|---|---|---|---|\n%s",
+	t.Logf("\n| project | shape | import | build | test: passed/failed/skipped (reference) | graph answer | guard | test wall: jk / reference / Java-only jk (load) | test peak: jk / reference / Java-only jk |\n|---|---|---|---|---|---|---|---|---|\n%s",
 		strings.Join(rows, "\n"))
 }
 
@@ -990,6 +1084,8 @@ func sbTableRow(r *sbResult) string {
 		switch {
 		case s == nil:
 			return "—"
+		case s.OK && len(s.NotBuilt) > 0:
+			return fmt.Sprintf("**exit 0, %d not built**: %s", len(s.NotBuilt), strings.ReplaceAll(sbShort(s.NotBuilt[0]), "|", "\\|"))
 		case s.OK && s.Note != "":
 			return "pass (" + s.Note + ")"
 		case s.OK:
@@ -1022,7 +1118,7 @@ func sbTableRow(r *sbResult) string {
 	g := "—"
 	if r.Graph != nil {
 		if r.Graph.OK {
-			verified := r.Graph.Tally["bound"] + r.Graph.Tally["declared"]
+			verified := r.Graph.Tally["bound"] // type-checked; a syntactic "declared" is not
 			g = fmt.Sprintf("%s: %d sites, %d verified", r.Graph.Tier, r.Graph.Sites, verified)
 			if r.Graph.Complete {
 				g += ", complete"
@@ -1039,18 +1135,32 @@ func sbTableRow(r *sbResult) string {
 	walls := func(f func(*sbStep) string) string {
 		return strings.Join([]string{f(jt), f(rt), f(ot)}, " / ")
 	}
+	// A failing step's figures are marked †: they measure a different amount of work.
+	mark := func(s *sbStep) string {
+		if s.OK {
+			return ""
+		}
+		return "†"
+	}
 	wall := walls(func(s *sbStep) string {
-		if s == nil || !s.OK {
+		if s == nil {
 			return "—"
 		}
-		return fmt.Sprintf("%.1f s", s.WallS)
+		return fmt.Sprintf("%.1f s%s", s.WallS, mark(s))
 	})
 	peak := walls(func(s *sbStep) string {
-		if s == nil || !s.OK {
+		if s == nil {
 			return "—"
 		}
-		return fmt.Sprintf("%.1f GiB", float64(s.PeakMiB)/1024)
+		return fmt.Sprintf("%.1f GiB%s", float64(s.PeakMiB)/1024, mark(s))
 	})
+	loads := walls(func(s *sbStep) string {
+		if s == nil {
+			return "—"
+		}
+		return fmt.Sprintf("%.0f", s.Load)
+	})
+	wall += " (" + loads + ")"
 	return "| " + strings.Join([]string{r.Project, r.Shape, verdict(step(r.JK, "import")), build, test, g,
 		verdict(step(r.JK, "guard")), wall, peak}, " | ") + " |"
 }

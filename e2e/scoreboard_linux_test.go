@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 )
 
 // markedPIDs are the processes whose environment or command line names one of markers (Linux:
@@ -27,4 +28,13 @@ func markedPIDs(markers []string) []int {
 		}
 	}
 	return out
+}
+
+// procName is a process's command name (/proc/<pid>/comm), or "?".
+func procName(pid int) string {
+	b, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "comm"))
+	if err != nil {
+		return "?"
+	}
+	return strings.TrimSpace(string(b))
 }
