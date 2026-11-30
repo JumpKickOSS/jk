@@ -278,7 +278,13 @@ final class Resolutions {
                     s.withConfig(s.config().withOffline(true)), () -> pinScoped(owner, root, rel, true, problems));
         }
         Cas cas = JkStores.storeCas();
-        return GuardPins.pin(root, rel, () -> repositories(effective(owner), cas), JkDirs.store(), problems);
+        try {
+            return GuardPins.pin(root, rel, () -> repositories(effective(owner), cas), JkDirs.store(), problems);
+        } catch (IOException | RuntimeException unreadable) {
+            // The guard loads the rules file and says what is wrong with it; a build goes on.
+            problems.add("rule packs of " + root.resolve(GuardPacks.FRAGMENT) + ": " + unreadable.getMessage());
+            return List.of();
+        }
     }
 
     /**

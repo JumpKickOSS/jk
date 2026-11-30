@@ -335,7 +335,13 @@ final class Quality {
      */
     static @Nullable String ownLockView(Path root, List<Object> diags) throws IOException {
         Map<String, Lockfile.PluginEntry> shipped = new TreeMap<>();
-        for (String declared : GuardPacks.declared(root)) {
+        List<String> declaredPacks;
+        try {
+            declaredPacks = GuardPacks.declared(root);
+        } catch (IOException | RuntimeException unreadable) {
+            return null; // the guard's loader reports the rules file
+        }
+        for (String declared : declaredPacks) {
             GuardPacks.Coordinate c = GuardPacks.Coordinate.parse(declared);
             GuardPins.Shipped s = c == null ? null : GuardPins.shippedFor(c);
             if (c == null || s == null) continue;
