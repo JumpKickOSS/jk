@@ -89,7 +89,11 @@ class JkBuildParserJavacTest {
                 source-target = true
                 """);
         assertThat(b.build().javac().sourceTarget()).isTrue();
-        assertThat(JkBuildParser.parse(JkBuildParserFixtures.PROJECT).build().javac().sourceTarget()).isFalse();
+        assertThat(JkBuildParser.parse(JkBuildParserFixtures.PROJECT)
+                        .build()
+                        .javac()
+                        .sourceTarget())
+                .isFalse();
         assertThatThrownBy(() -> JkBuildParser.parse(JkBuildParserFixtures.PROJECT + """
 
                         [javac]

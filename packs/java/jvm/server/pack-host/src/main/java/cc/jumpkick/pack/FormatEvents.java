@@ -11,7 +11,7 @@ import java.util.Map;
  * them: a {@code changed} file under {@code --check} is a finding, a failed file an error, and a
  * {@code slow} event a warning only, since the file's own verdict follows it (jk format printed it
  * as a progress line). The guard failed gson on "still formatting after 577 ms", a file that then
- * came back clean on a loaded machine (JK-RB6AV).
+ * came back clean on a loaded machine.
  */
 final class FormatEvents {
 
@@ -49,18 +49,27 @@ final class FormatEvents {
                                 "location", at));
                     }
                 }
-                case "slow" -> diags.add(J.obj(
-                        "severity", "warning",
-                        "code", "java:format-slow",
-                        "message", J.str(m, "msg", "slow to format"),
-                        "location", at));
+                case "slow" ->
+                    diags.add(J.obj(
+                            "severity",
+                            "warning",
+                            "code",
+                            "java:format-slow",
+                            "message",
+                            J.str(m, "msg", "slow to format"),
+                            "location",
+                            at));
                 default -> {
                     errors++;
                     diags.add(J.obj(
-                            "severity", "error",
-                            "code", "java:format",
-                            "message", "not formatted: " + J.str(m, "msg", status),
-                            "location", at));
+                            "severity",
+                            "error",
+                            "code",
+                            "java:format",
+                            "message",
+                            "not formatted: " + J.str(m, "msg", status),
+                            "location",
+                            at));
                 }
             }
         }

@@ -232,13 +232,12 @@ final class Shipping {
         // The siblings' classes the main compile read: a member's javadoc resolves its types too.
         ins.addAll(c.siblingClasspath());
         Planner.addPackages(ins, c.r().compileMain(), "classpath");
-        List<String> options =
-                JavadocTool.options(
-                        docMode,
-                        m.release(),
-                        b.javac().sourceTarget()
-                                ? JavacLevel.againstJdk(m.release(), b.javac().args())
-                                : b.javac().args());
+        List<String> options = JavadocTool.options(
+                docMode,
+                m.release(),
+                b.javac().sourceTarget()
+                        ? JavacLevel.againstJdk(m.release(), b.javac().args())
+                        : b.javac().args());
         out.add(J.obj(
                 "id",
                 javadocAction,

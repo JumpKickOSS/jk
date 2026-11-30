@@ -86,8 +86,7 @@ class ProtoCompilerPlanTest {
     @Test
     void test_protos_are_a_step_the_test_compile_reads(@TempDir Path dir) throws Exception {
         List<String> lines = describe(
-                dir,
-                "{\"t\":\"config\",\"key\":\"test-src\",\"kind\":\"string\",\"value\":\"src/test/proto\"}");
+                dir, "{\"t\":\"config\",\"key\":\"test-src\",\"kind\":\"string\",\"value\":\"src/test/proto\"}");
         String test = lines.stream()
                 .filter(l -> l.contains("\"t\":\"task\"") && l.contains("\"name\":\"protoc-test\""))
                 .findFirst()

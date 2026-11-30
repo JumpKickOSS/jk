@@ -477,7 +477,8 @@ record GradleModel(
                         : new TestTask(
                                 Jsonl.strMap(testJson, SYSTEM_PROPERTIES),
                                 Jsonl.strArray(testJson, JVM_ARGS),
-                                (int) Math.min(Integer.MAX_VALUE, Math.max(0, Jsonl.longValue(testJson, FORK_EVERY, 0)))),
+                                (int) Math.min(
+                                        Integer.MAX_VALUE, Math.max(0, Jsonl.longValue(testJson, FORK_EVERY, 0)))),
                 Jsonl.str(p, ARCHIVES_NAME),
                 publications,
                 ruled(Jsonl.nested(p, RULED)),

@@ -547,7 +547,7 @@ class PomProtobufImportTest {
 
     /**
      * gson's proto module: a {@code test-compile} execution over {@code src/test/proto} and no main
-     * protos is the table with {@code src = []} and {@code test-src} (JK-RB6AV: its test compile
+     * protos is the table with {@code src = []} and {@code test-src} (its test compile
      * failed on the generated package), and the goal is no "not imported" row.
      */
     @Test
@@ -574,7 +574,8 @@ class PomProtobufImportTest {
         assertThat(protobuf.string("test-src")).isEqualTo("src/test/proto");
         assertThat(messages(result)).noneMatch(m -> m.contains("test-compile"));
         String rendered = JkBuildRenderer.render(result.jkBuild());
-        PluginConfig parsed = JkBuildParser.parse(rendered).pluginConfig("protobuf").orElseThrow();
+        PluginConfig parsed =
+                JkBuildParser.parse(rendered).pluginConfig("protobuf").orElseThrow();
         assertThat(parsed.values().get("src")).as(rendered).isEqualTo(List.of());
         assertThat(parsed.stringList("test-src")).as(rendered).containsExactly("src/test/proto");
     }

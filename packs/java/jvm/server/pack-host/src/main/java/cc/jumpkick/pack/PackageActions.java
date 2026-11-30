@@ -82,7 +82,8 @@ final class PackageActions {
                 "key",
                 Planner.key(a.code, "main", main, "pom", pomDigest, "attributes", MiniJson.write(attrs)),
                 "run",
-                worker(J.obj("op", "jar", "mainClass", main.isEmpty() ? null : main, "pom", pom, "attributes", attrs))));
+                worker(J.obj(
+                        "op", "jar", "mainClass", main.isEmpty() ? null : main, "pom", pom, "attributes", attrs))));
     }
 
     /**

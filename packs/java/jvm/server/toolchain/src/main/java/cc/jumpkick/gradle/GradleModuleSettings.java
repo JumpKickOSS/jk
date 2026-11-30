@@ -135,8 +135,7 @@ final class GradleModuleSettings {
      */
     static JkBuild testJvm(GradleModel.Project p, JkBuild build) {
         GradleModel.TestTask test = p.test();
-        if (test == null
-                || test.jvmArgs().isEmpty() && test.systemProperties().isEmpty() && test.forkEvery() == 0)
+        if (test == null || test.jvmArgs().isEmpty() && test.systemProperties().isEmpty() && test.forkEvery() == 0)
             return build;
         Map<String, String> properties = new TreeMap<>(test.systemProperties());
         TestJvm jvm = new TestJvm(test.jvmArgs(), properties).withClassesPerJvm(test.forkEvery());

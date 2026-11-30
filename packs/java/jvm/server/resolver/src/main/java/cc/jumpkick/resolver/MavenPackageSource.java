@@ -317,8 +317,7 @@ public final class MavenPackageSource implements PackageSource {
      * Whether the graphs solved next have the workspace serve its members' coordinates: on for the
      * main and test graphs; off for the processor path, which runs the published tool as Maven's
      * {@code annotationProcessorPaths} does apart from the reactor. Error Prone depends on Guava,
-     * and Guava's own build compiles with it: served by the member it would hold no Guava at all
-     * (JK-NTSY3).
+     * and Guava's own build compiles with it: served by the member it would hold no Guava at all.
      */
     public void setWorkspaceSubstitution(boolean on) {
         substituting = on;

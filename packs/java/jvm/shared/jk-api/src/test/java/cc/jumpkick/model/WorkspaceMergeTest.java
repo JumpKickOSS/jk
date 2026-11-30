@@ -88,7 +88,8 @@ class WorkspaceMergeTest {
         JkBuild root = JkBuild.builder(new Project("com.google.guava", "guava-parent", "1", 0))
                 .workspace(new Workspace(List.of("guava"), Map.of("error_prone_annotations", annotations)))
                 .build();
-        JkBuild guava = newProject("guava", Map.of(Scope.MAIN, List.of(workspacePlaceholder("error_prone_annotations"))));
+        JkBuild guava =
+                newProject("guava", Map.of(Scope.MAIN, List.of(workspacePlaceholder("error_prone_annotations"))));
 
         Dependency pinned = WorkspaceMerge.applyToModule(root, guava, List.of())
                 .dependencies()

@@ -139,9 +139,8 @@ class MavenImportRoundTripTest {
         assertThat(JkBuildParser.parse(rendered).project().java()).isEqualTo(8);
         assertThat(result.report().issues())
                 .extracting(i -> i.message())
-                .contains(
-                        "maven.compiler.target 8 kept as java = 8, below JumpKick's minimum 17: compiled with"
-                                + " -source/-target 8 against the build JDK's API, as Maven does ([javac] source-target)");
+                .contains("maven.compiler.target 8 kept as java = 8, below JumpKick's minimum 17: compiled with"
+                        + " -source/-target 8 against the build JDK's API, as Maven does ([javac] source-target)");
         // Maven's <source>/<target> compile against the build JDK, not --release (guava's Java 8 code
         // calls JDK 9 APIs and sun.misc.Unsafe behind runtime checks).
         assertThat(rendered).contains("source-target = true");

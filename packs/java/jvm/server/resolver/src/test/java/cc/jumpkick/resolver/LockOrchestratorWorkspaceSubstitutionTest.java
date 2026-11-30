@@ -161,7 +161,7 @@ class LockOrchestratorWorkspaceSubstitutionTest {
      * The processor path runs the published tool, as Maven resolves {@code annotationProcessorPaths}
      * apart from the reactor: a processor whose POM depends back on the project's own coordinate
      * (Error Prone on Guava, in Guava's build) holds the published artifact and what its POM pulls,
-     * rows of that path alone, while main still locks no row for the coordinate (JK-NTSY3).
+     * rows of that path alone, while main still locks no row for the coordinate.
      */
     @Test
     void a_processor_path_edge_onto_the_projects_own_coordinate_is_the_published_artifact(@TempDir Path tempDir)
@@ -179,8 +179,7 @@ class LockOrchestratorWorkspaceSubstitutionTest {
                 .filteredOn(a -> a.packageKey().equals("com.foo:published-only:jar:"))
                 .extracting(Lockfile.Artifact::scopes)
                 .containsExactly(List.of(Scope.PROCESSOR));
-        assertThat(ClasspathResolver.moduleRows(
-                        lock, ClasspathResolver.PROCESSOR_PATH, lib, tempDir))
+        assertThat(ClasspathResolver.moduleRows(lock, ClasspathResolver.PROCESSOR_PATH, lib, tempDir))
                 .extracting(Lockfile.Artifact::packageKey)
                 .contains("com.foo:middle:jar:", "com.example:lib:jar:", "com.foo:published-only:jar:");
         assertThat(ClasspathResolver.moduleRows(lock, Set.of(Scope.MAIN), lib, tempDir))
@@ -194,7 +193,8 @@ class LockOrchestratorWorkspaceSubstitutionTest {
     void a_processor_path_edge_onto_a_member_is_the_published_artifact(@TempDir Path tempDir) throws Exception {
         Dependency middle = new Dependency("com.foo:middle", VersionSelector.parse("=1.0"));
         JkBuild lib = manifest("lib", Map.of());
-        JkBuild app = manifest("app", Map.of(Scope.MAIN, List.of(Dependency.workspace("lib")), Scope.PROCESSOR, List.of(middle)));
+        JkBuild app = manifest(
+                "app", Map.of(Scope.MAIN, List.of(Dependency.workspace("lib")), Scope.PROCESSOR, List.of(middle)));
 
         Lockfile lock = lockWorkspace(tempDir, List.of(lib, app), new ArrayList<>());
 

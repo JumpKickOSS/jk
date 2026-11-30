@@ -787,8 +787,10 @@ public final class PomImporter {
     private static JkBuild withSourceTarget(JkBuild build, Model model, ImportReport.Builder report) {
         if (build.project().java() <= 0 || !PluginFacts.compilesAgainstJdk(model)) return build;
         // Below the floor javaLevel's row already says how the level compiles.
-        if (build.project().java() >= PluginFacts.JAVA_FLOOR) report.warning("<source>/<target> without <release>: [javac] source-target = true, compiled with -source/-target"
-                + " against the build JDK's API as Maven does (--release would hide the JDK's newer and internal APIs)");
+        if (build.project().java() >= PluginFacts.JAVA_FLOOR)
+            report.warning(
+                    "<source>/<target> without <release>: [javac] source-target = true, compiled with -source/-target"
+                            + " against the build JDK's API as Maven does (--release would hide the JDK's newer and internal APIs)");
         return build.withBuild(build.build().withJavac(build.build().javac().withSourceTarget(true)));
     }
 

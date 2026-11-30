@@ -390,7 +390,7 @@ class GradleModelImporterTest {
                 .containsExactly(Map.entry("user.timezone", "America/Denver"));
     }
 
-    /** The test task's forkEvery is [test] classes-per-jvm: a fresh JVM after that many classes (JK-W7MW2). */
+    /** The test task's forkEvery is [test] classes-per-jvm: a fresh JVM after that many classes. */
     @Test
     void the_test_tasks_fork_every_is_classes_per_jvm() {
         String model = THREE_MODULES.replace(
@@ -401,7 +401,10 @@ class GradleModelImporterTest {
         JkBuild api = module(GradleModelImporter.importModel(model, Path.of("/tmp/shop"), RefreshVersions.NONE), "api");
 
         assertThat(api.build().testJvm().classesPerJvm()).isEqualTo(1);
-        assertThat(module(GradleModelImporter.importModel(THREE_MODULES, Path.of("/tmp/shop"), RefreshVersions.NONE), "api")
+        assertThat(module(
+                                GradleModelImporter.importModel(
+                                        THREE_MODULES, Path.of("/tmp/shop"), RefreshVersions.NONE),
+                                "api")
                         .build()
                         .testJvm()
                         .classesPerJvm())

@@ -17,8 +17,7 @@ import java.util.regex.Pattern;
 final class FqcnShortener {
 
     /** An upper-case-initial name declared as a field, local or parameter: {@code Type<X> NAME =}, {@code ;}, {@code ,} or {@code )}. */
-    private static final Pattern VARIABLE =
-            Pattern.compile("[\\w$\\]>]\\s+([A-Z][\\w$]*)\\s*(?:=|;|,|\\))");
+    private static final Pattern VARIABLE = Pattern.compile("[\\w$\\]>]\\s+([A-Z][\\w$]*)\\s*(?:=|;|,|\\))");
 
     private FqcnShortener() {}
 

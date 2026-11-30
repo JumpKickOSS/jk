@@ -49,7 +49,9 @@ class FqcnShortenerTest {
     @Test
     void a_variable_named_as_the_type_keeps_the_reference_qualified(@TempDir Path tmp) throws Exception {
         Path lib = tmp.resolve("Bar.java");
-        Files.writeString(lib, "package cc.jumpkick.foo;\npublic class Bar {\n    public static Bar of(String s) { return null; }\n}\n");
+        Files.writeString(
+                lib,
+                "package cc.jumpkick.foo;\npublic class Bar {\n    public static Bar of(String s) { return null; }\n}\n");
         String src = """
                 package demo;
 

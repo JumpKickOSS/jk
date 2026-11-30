@@ -46,7 +46,10 @@ public record JavacConfig(
 
     /** Compiled with {@code --release}. */
     public JavacConfig(
-            Map<String, List<String>> plugins, List<String> args, @Nullable JavacConfig test, @Nullable Integer release) {
+            Map<String, List<String>> plugins,
+            List<String> args,
+            @Nullable JavacConfig test,
+            @Nullable Integer release) {
         this(plugins, args, test, release, false);
     }
 

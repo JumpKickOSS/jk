@@ -529,7 +529,9 @@ final class Plugins {
     /** Why the bridge does not run {@code step} yet, or null when it does. */
     static @Nullable String unsupported(TaskDecl step) {
         if (step.transforms()) return "replaces the compiled classes, which the Java pack does not run yet";
-        if (!step.contributesTestClasspath().isEmpty() || !step.contributesTestJvmArgs().isEmpty() || step.testOnly()) {
+        if (!step.contributesTestClasspath().isEmpty()
+                || !step.contributesTestJvmArgs().isEmpty()
+                || step.testOnly()) {
             return "contributes to the test classpath or JVM, which the Java pack does not run yet";
         }
         if (!step.contributesClasses().isEmpty()) return "contributes classes, which the Java pack does not run yet";

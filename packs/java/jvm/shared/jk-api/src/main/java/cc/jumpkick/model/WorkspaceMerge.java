@@ -47,7 +47,8 @@ public final class WorkspaceMerge {
     public static Applied applyToModuleCarrying(JkBuild root, JkBuild module, Collection<JkBuild> allModules) {
         // No sibling and no catalog: nothing to fold. A catalog alone still pins the module's
         // workspace references (jkd plans `jk build -m guava` with no sibling of guava's).
-        boolean catalog = root.workspace() != null && !root.workspace().dependencies().isEmpty();
+        boolean catalog =
+                root.workspace() != null && !root.workspace().dependencies().isEmpty();
         if (allModules.isEmpty() && !catalog) return new Applied(Variants.unionDependencies(module), Set.of());
 
         // Lock scopes see the UNION of every variant value's dependency overlays — one lockfile

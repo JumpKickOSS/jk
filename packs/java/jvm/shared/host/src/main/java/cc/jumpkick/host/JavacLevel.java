@@ -61,7 +61,8 @@ public final class JavacLevel {
      */
     public static List<String> againstJdk(int release, List<String> args) {
         if (release <= 0 || setsLevel(args)) return args;
-        List<String> out = new ArrayList<>(List.of("-source", Integer.toString(release), "-target", Integer.toString(release), "-Xlint:-options"));
+        List<String> out = new ArrayList<>(
+                List.of("-source", Integer.toString(release), "-target", Integer.toString(release), "-Xlint:-options"));
         out.addAll(args);
         return List.copyOf(out);
     }
@@ -79,7 +80,6 @@ public final class JavacLevel {
         }
         return List.copyOf(out);
     }
-
 
     /** Whether {@code args} set the language level themselves ({@code -source}, {@code --source}, {@code --release}). */
     public static boolean setsLevel(List<String> args) {
