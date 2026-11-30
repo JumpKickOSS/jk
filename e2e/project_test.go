@@ -565,19 +565,23 @@ func TestJavaImportSourceTemplates(t *testing.T) {
 	jarHas := func(version, want string) {
 		t.Helper()
 		var jar string
-		// The first builds after jk import write under the home's out/ (jkd's manager keeps the
-		// output tree it chose before the import wrote jk.toml), later ones under target/.
-		for _, root := range []string{e.out(dir), filepath.Join(e.home, "out")} {
-			_ = filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
-				if err == nil && d.Name() == "tpl-"+version+".jar" {
-					jar = p
-				}
-				return nil
-			})
-		}
+		// Every build after jk import writes under target/, the first too (JK-PVSP0: jkd's
+		// manager kept the output tree it chose before the import wrote jk.toml).
+		_ = filepath.WalkDir(e.out(dir), func(p string, d os.DirEntry, err error) error {
+			if err == nil && d.Name() == "tpl-"+version+".jar" {
+				jar = p
+			}
+			return nil
+		})
+		_ = filepath.WalkDir(filepath.Join(e.home, "out"), func(p string, d os.DirEntry, err error) error {
+			if err == nil && strings.HasSuffix(d.Name(), ".jar") {
+				t.Errorf("a build after jk import wrote under the home's out/: %s", p)
+			}
+			return nil
+		})
 		z, err := zip.OpenReader(jar)
 		if err != nil {
-			t.Fatalf("no tpl-%s.jar in %s or %s/out: %v", version, e.out(dir), e.home, err)
+			t.Fatalf("no tpl-%s.jar in %s: %v", version, e.out(dir), err)
 		}
 		defer z.Close()
 		var all []byte

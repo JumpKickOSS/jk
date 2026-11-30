@@ -405,6 +405,13 @@ func (p *Pipeline) workspace(dir string) (*wsEntry, workspace.Location, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.w = w
+	if e.mgr != nil && e.mgr.OutputRoot() != p.outputDir(loc.Root) {
+		// The root's output tree moved (a jk.toml appeared, as after jk import, or went): the
+		// manager plans under the old one, so it is replaced, and shut down once the job that may
+		// still hold it ends.
+		p.retireManager(e, e.mgr)
+		e.mgr, e.inproc = nil, nil
+	}
 	if e.mgr == nil {
 		mgr, inproc, err := p.newManager(loc.Root)
 		if err != nil {
@@ -413,6 +420,19 @@ func (p *Pipeline) workspace(dir string) (*wsEntry, workspace.Location, error) {
 		e.mgr, e.inproc = mgr, inproc
 	}
 	return e, loc, nil
+}
+
+// retireManager shuts old, a manager e no longer serves through, down after the job running in
+// e (which took it before it was replaced) has ended: jobs take e.run before they read e.mgr.
+func (p *Pipeline) retireManager(e *wsEntry, old *pack.Manager) {
+	p.log.Info("the workspace's output tree moved; its pack hosts restart", "workspace", e.root, "was", old.OutputRoot())
+	go func() {
+		e.run.Lock()
+		defer e.run.Unlock()
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		_ = old.Shutdown(ctx)
+	}()
 }
 
 // nativeMembers answers the workspace loader's question for a directory with no jk.toml and a

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -197,5 +198,45 @@ func TestNewAndNoWorkspace(t *testing.T) {
 	p.Status(&st)
 	if st.Memory.BudgetBytes <= 0 || st.Workers == nil {
 		t.Errorf("status %+v", st)
+	}
+}
+
+// A directory a pack recognises without a jk.toml gets its outputs under jkd's home; once a
+// jk.toml appears there (jk import), the next open plans under <root>/target with a new manager
+// (ticket JK-PVSP0: the first builds after an import wrote under the home's out/).
+func TestOutputRootFollowsTheManifest(t *testing.T) {
+	home, root := t.TempDir(), t.TempDir()
+	t.Setenv("JK_CEILING_DIRECTORIES", filepath.Dir(root))
+	marked := fakeInProcess("marked")
+	marked.Descriptor.NativeFiles = []protocol.NativeFile{{Pattern: "marked.build", Role: "marker"}}
+	p, err := New(Config{Home: home, HelperDir: t.TempDir(), InProcess: []InProcessPack{marked}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close(context.Background())
+	writeFiles(t, root, map[string]string{"marked.build": "x\n"})
+	e, _, err := p.workspace(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, before := e.current()
+	if got := before.OutputRoot(); !strings.HasPrefix(got, home) {
+		t.Fatalf("without a jk.toml the outputs go under the home, got %s", got)
+	}
+	writeFiles(t, root, map[string]string{"jk.toml": "name = \"imported\"\n"})
+	e, _, err = p.workspace(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, after := e.current()
+	if want := filepath.Join(root, "target"); after.OutputRoot() != want {
+		t.Fatalf("after the jk.toml appeared the outputs go under %s, want %s", after.OutputRoot(), want)
+	}
+	if after == before {
+		t.Error("the manager chosen before the jk.toml was kept")
+	}
+	e, _, _ = p.workspace(root)
+	if _, again := e.current(); again != after {
+		t.Error("an unchanged root replaced its manager again")
 	}
 }

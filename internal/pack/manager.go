@@ -338,6 +338,9 @@ func (m *Manager) Workers() (idle, busy int) { return m.pools.Workers() }
 // or the answer to worker/trim); a worker that has not reported counts nothing.
 func (m *Manager) WorkerRSS() int64 { return m.pools.WorkerRSS() }
 
+// OutputRoot is the directory the manager plans every member's outputs under.
+func (m *Manager) OutputRoot() string { return m.cfg.OutputRoot }
+
 // Shutdown is the drain: new work is refused, idle workers and every host are shut down
 // (pack/shutdown, worker/shutdown), and busy workers close when their execution returns. It
 // returns when the hosts are down or ctx ends.
