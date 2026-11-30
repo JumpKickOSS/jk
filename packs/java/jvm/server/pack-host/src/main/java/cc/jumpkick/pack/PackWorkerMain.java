@@ -859,61 +859,16 @@ public final class PackWorkerMain {
         try (PrintStream ps = new PrintStream(lines, true, StandardCharsets.UTF_8)) {
             new CodeFormatter().run(List.of(specFile.toString()), new ProtocolWriter(ps, ""));
         }
-        int changed = 0;
-        int clean = 0;
-        int errors = 0;
-        for (String line : lines.toString(StandardCharsets.UTF_8).split("\\R")) {
-            if (line.isBlank()) continue;
-            Map<String, Object> m;
-            try {
-                m = Rpc.asMap(MiniJson.parse(line));
-            } catch (RuntimeException notJson) {
-                continue;
-            }
-            if (!"file".equals(m.get("t"))) continue;
-            String status = J.str(m, "status", "");
-            String path = J.str(m, "path", "");
-            switch (status) {
-                case "clean" -> clean++;
-                case "changed" -> {
-                    changed++;
-                    if (check) {
-                        errors++;
-                        x.event(
-                                "diagnostic",
-                                J.obj(
-                                        "diagnostic",
-                                        J.obj(
-                                                "severity", "error",
-                                                "code", "java:format",
-                                                "message", "not formatted (jk format rewrites it)",
-                                                "location", J.obj("file", path))));
-                    }
-                }
-                default -> {
-                    errors++;
-                    x.event(
-                            "diagnostic",
-                            J.obj(
-                                    "diagnostic",
-                                    J.obj(
-                                            "severity",
-                                            "error",
-                                            "code",
-                                            "java:format",
-                                            "message",
-                                            "not formatted: " + J.str(m, "msg", status),
-                                            "location",
-                                            J.obj("file", path))));
-                }
-            }
-        }
+        FormatEvents.Tally t = FormatEvents.read(lines.toString(StandardCharsets.UTF_8), check);
+        for (Map<String, Object> d : t.diagnostics()) x.event("diagnostic", J.obj("diagnostic", d));
+        int changed = t.changed();
+        int errors = t.errors();
         x.event(
                 "label",
                 J.obj(
                         "text",
                         (check ? "checked " : "formatted ") + files + " files: "
-                                + changed + (check ? " not formatted" : " changed") + ", " + clean + " clean"
+                                + changed + (check ? " not formatted" : " changed") + ", " + t.clean() + " clean"
                                 + (errors > (check ? changed : 0)
                                         ? ", " + (errors - (check ? changed : 0)) + " failed"
                                         : "")));
