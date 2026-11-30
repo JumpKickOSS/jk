@@ -156,6 +156,16 @@ func (gp *gaps) addUnread(c *graph.Coverage, g *graph.Graph, exts map[string]boo
 // Files the walk skipped count as unread: all of them with no schemes, else those sharing an
 // extension with a file counted.
 func codeCoverage(g *graph.Graph, schemes ...string) (graph.Coverage, gaps) {
+	return scopedCoverage(g, nil, schemes...)
+}
+
+// scopedCoverage is codeCoverage for uses of targets: besides another language's files, it
+// leaves out the type-checked files of a package that cannot use them. A package (a symbol's
+// scheme, manager and package name: a Go module, a Maven artifact) can use a target's package
+// when it is that package or when one of its type-checked files refers to a symbol of it. So a
+// nested module that does not compile and does not depend on the target's (a Go module that
+// imports nothing of it) does not make an answer about the target incomplete.
+func scopedCoverage(g *graph.Graph, targets []graph.Node, schemes ...string) (graph.Coverage, gaps) {
 	var c graph.Coverage
 	var gp gaps
 	if len(schemes) == 0 {
@@ -169,9 +179,35 @@ func codeCoverage(g *graph.Graph, schemes ...string) (graph.Coverage, gaps) {
 		gp.addUnextracted(&c, g)
 		return c, gp
 	}
+	files := codeFilesOf(g)
+	want := map[string]bool{}
+	for _, n := range targets {
+		if n.Type == graph.SymbolNode {
+			if id := packageOf(n.ID); id != "" {
+				want[id] = true
+			}
+		}
+	}
+	var sees map[string]bool // packages that can use a target's
+	if len(want) > 0 {
+		sees = map[string]bool{}
+		for id := range want {
+			sees[id] = true
+		}
+		for _, f := range files {
+			if f.tier == graph.Exact && slices.ContainsFunc(f.uses, func(u string) bool { return want[u] }) {
+				for _, o := range f.own {
+					sees[o] = true
+				}
+			}
+		}
+	}
 	exts := map[string]bool{}
-	for _, f := range codeFilesOf(g) {
+	for _, f := range files {
 		if len(f.schemes) > 0 && !slices.ContainsFunc(f.schemes, func(s string) bool { return slices.Contains(schemes, s) }) {
+			continue
+		}
+		if sees != nil && f.tier == graph.Exact && len(f.own) > 0 && !slices.ContainsFunc(f.own, func(o string) bool { return sees[o] }) {
 			continue
 		}
 		gp.count(&c, g, f.path, f.tier, f.partial)
@@ -180,6 +216,24 @@ func codeCoverage(g *graph.Graph, schemes ...string) (graph.Coverage, gaps) {
 	gp.addUnread(&c, g, exts, schemes)
 	gp.addUnextracted(&c, g)
 	return c, gp
+}
+
+// packageOf is a symbol id's package ("<scheme> <manager> <name>"); "" for a local symbol and
+// for one whose package is not named ("." in place of the name: an unresolved import).
+func packageOf(id string) string {
+	sc, rest, ok := strings.Cut(id, " ")
+	if !ok || sc == "local" {
+		return ""
+	}
+	mgr, rest, ok := strings.Cut(rest, " ")
+	if !ok {
+		return ""
+	}
+	name, _, ok := strings.Cut(rest, " ")
+	if !ok || name == "." || name == "" {
+		return ""
+	}
+	return sc + " " + mgr + " " + name
 }
 
 // CodeCoverage is the coverage of every code file in g, the files the walk skipped included, and
@@ -194,12 +248,14 @@ func CodeCoverage(g *graph.Graph, t graph.Tally, what string) (graph.Coverage, s
 // schemes, ~20 ms on a 50k-node graph), so a service can do it as soon as it has a new graph.
 func Warm(g *graph.Graph) { codeFilesOf(g) }
 
-// codeFile is a code file node with its schemes.
+// codeFile is a code file node with its schemes, the packages of its declarations (own) and of
+// the symbols it refers to (uses; packageOf).
 type codeFile struct {
-	path    string
-	tier    graph.Tier
-	partial bool
-	schemes []string
+	path      string
+	tier      graph.Tier
+	partial   bool
+	schemes   []string
+	own, uses []string
 }
 
 // codeFilesOf is every code file of g with its schemes, in id order, computed once per graph (it
@@ -211,7 +267,9 @@ func codeFilesOf(g *graph.Graph) []codeFile {
 		n := 0
 		g.IDPrefix("file:", func(nd graph.Node) bool {
 			if nd.Kind == FileKindCode {
-				out = append(out, codeFile{path: nd.File, tier: nd.Tier, partial: nd.Partial, schemes: fileSchemes(g, nd.File)})
+				cf := codeFile{path: nd.File, tier: nd.Tier, partial: nd.Partial}
+				cf.schemes, cf.own, cf.uses = fileSchemes(g, nd.File)
+				out = append(out, cf)
 			}
 			if n++; n%512 == 0 {
 				g.DropResident()
@@ -223,8 +281,9 @@ func codeFilesOf(g *graph.Graph) []codeFile {
 }
 
 // fileSchemes are the symbol schemes of the declarations in the file at p, else of the symbols it
-// references; none when it names no symbol at all.
-func fileSchemes(g *graph.Graph, p string) []string {
+// references (none when it names no symbol at all); and the packages of its declarations and of
+// the symbols it references (packageOf).
+func fileSchemes(g *graph.Graph, p string) (schemes, own, uses []string) {
 	var out, refs []string
 	add := func(list []string, sc string) []string {
 		if slices.Contains(list, sc) {
@@ -237,21 +296,28 @@ func fileSchemes(g *graph.Graph, p string) []string {
 			return true
 		}
 		sc, _, ok := strings.Cut(to, " ")
+		pkg := packageOf(to)
 		switch {
 		case !ok:
 		case rel != graph.RelContains:
 			if sc != "local" {
 				refs = add(refs, sc)
 			}
+			if pkg != "" {
+				uses = add(uses, pkg)
+			}
 		default:
 			out = add(out, sc)
+			if pkg != "" {
+				own = add(own, pkg)
+			}
 		}
 		return true
 	})
 	if len(out) == 0 {
-		return refs
+		return refs, own, uses
 	}
-	return out
+	return out, own, uses
 }
 
 // schemesOf are the symbol schemes of nodes (none for anchors and files).
@@ -719,7 +785,7 @@ func Usages(g *graph.Graph, q string) UsagesResult {
 		r.gaps.anchors = true
 		r.gaps.addUnextracted(&r.Coverage, g)
 	} else {
-		r.Coverage, r.gaps = codeCoverage(g, schemesOf(r.Targets)...)
+		r.Coverage, r.gaps = scopedCoverage(g, r.Targets, schemesOf(r.Targets)...)
 		r.gaps.dispatch = slices.ContainsFunc(r.Targets, func(n graph.Node) bool { return n.Kind == graph.KindMethod })
 	}
 	// Anchors are matched by literal names: no answer about one is complete.

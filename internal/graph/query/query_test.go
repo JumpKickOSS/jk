@@ -640,3 +640,50 @@ func TestFindDotted(t *testing.T) {
 		t.Errorf("anchors: %v", r.Anchors)
 	}
 }
+
+// A package that cannot use the target's (no type-checked file of it refers to a symbol of the
+// target's package) does not count against an answer's completeness, even when its own files did
+// not type-check (jk's e2e/agentbench/tasks, a nested Go module that compiles only in a task's
+// sandbox, made every Go answer of the workspace "not complete"). A package that uses the
+// target's still counts, broken files and all.
+func TestUsagesCompletenessPerPackage(t *testing.T) {
+	const (
+		sRun  = "go gomod example.com/app . `example.com/app/run`/Run()."
+		sMain = "go gomod example.com/app . `example.com/app`/main()."
+		sTask = "go gomod example.com/tasks . `example.com/tasks`/Task()."
+		sUser = "go gomod example.com/user . `example.com/user`/Use()."
+		sStd  = "go gomod std . `fmt`/Println()."
+	)
+	run := frag("run/run.go", graph.Exact, "code")
+	run.Decls = []graph.Decl{{Symbol: sRun, Kind: graph.KindFunction, Name: "Run", Span: graph.SpanOn(3, 6, 9)}}
+	main := frag("main.go", graph.Exact, "code")
+	main.Decls = []graph.Decl{{Symbol: sMain, Kind: graph.KindFunction, Name: "main", Span: graph.SpanOn(3, 6, 10)}}
+	main.Refs = []graph.Ref{{From: sMain, To: sRun, Rel: graph.RelCall, Span: graph.SpanOn(4, 6, 9)}}
+	task := frag("tasks/task.go", graph.Exact, "code")
+	task.Files[0].Partial = true // type errors: it compiles only elsewhere
+	task.Decls = []graph.Decl{{Symbol: sTask, Kind: graph.KindFunction, Name: "Task", Span: graph.SpanOn(3, 6, 10)}}
+	task.Refs = []graph.Ref{{From: sTask, To: sStd, Rel: graph.RelCall, Span: graph.SpanOn(4, 6, 13)}}
+	r := Usages(build(t, run, main, task), "Run")
+	if !r.Complete || r.Coverage.Partial != 0 || r.Coverage.Files != 2 {
+		t.Errorf("a broken package that does not use the target's: complete %v, coverage %+v\n%s", r.Complete, r.Coverage, r.Text(0))
+	}
+
+	user := frag("user/use.go", graph.Exact, "code")
+	user.Decls = []graph.Decl{{Symbol: sUser, Kind: graph.KindFunction, Name: "Use", Span: graph.SpanOn(3, 6, 9)}}
+	user.Refs = []graph.Ref{{From: sUser, To: sRun, Rel: graph.RelCall, Span: graph.SpanOn(4, 6, 9)}}
+	broken := frag("user/broken.go", graph.Exact, "code")
+	broken.Files[0].Partial = true
+	broken.Decls = []graph.Decl{{Symbol: "go gomod example.com/user . `example.com/user`/Broken().", Kind: graph.KindFunction, Name: "Broken", Span: graph.SpanOn(3, 6, 12)}}
+	r = Usages(build(t, run, main, task, user, broken), "Run")
+	if r.Complete || r.Coverage.Partial != 1 {
+		t.Errorf("a broken file of a package that uses the target's: complete %v, coverage %+v", r.Complete, r.Coverage)
+	}
+
+	// A syntactic file counts whatever package it names: no type checker said what it uses.
+	syn := frag("tasks/other.go", graph.Syntactic, "code")
+	syn.Decls = []graph.Decl{{Symbol: "go gomod example.com/tasks . `example.com/tasks`/Other().", Kind: graph.KindFunction, Name: "Other", Span: graph.SpanOn(3, 6, 11)}}
+	r = Usages(build(t, run, main, task, syn), "Run")
+	if r.Complete || r.Coverage.Syntactic != 1 {
+		t.Errorf("a syntactic file of another package: complete %v, coverage %+v", r.Complete, r.Coverage)
+	}
+}
