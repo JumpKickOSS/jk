@@ -455,6 +455,18 @@ public final class PackHostMain {
             return EnvValues.parseBool(ProcessEnv.get("JK_PACK_JAVA_ONE_HOST")).orElse(true);
         }
 
+        /**
+         * How a worker JVM dies of memory, for jkd to run what it cut short again on a larger one:
+         * HotSpot's ExitOnOutOfMemoryError exit (the compiler workers' flag), its words on
+         * stderr, or a kill (the kernel's or a cgroup's OOM killer).
+         */
+        static Map<String, Object> outOfMemory() {
+            return J.obj(
+                    "exitCodes", J.list(3),
+                    "signals", J.list("killed"),
+                    "lines", J.list("java.lang.OutOfMemoryError"));
+        }
+
         /** The share of a javac worker's memory its heap may grow to. */
         static final int HEAP_PERCENT = 70;
 
@@ -544,7 +556,8 @@ public final class PackHostMain {
                     J.obj(
                             "defaultBytes", JAVAC_FIRST_BYTES,
                             "minBytes", 512L << 20,
-                            "perSlotBytes", JAVAC_SLOT_BYTES),
+                            "perSlotBytes", JAVAC_SLOT_BYTES,
+                            "outOfMemory", outOfMemory()),
                     "concurrency",
                     JAVAC_SLOTS,
                     "reuse",
@@ -565,7 +578,7 @@ public final class PackHostMain {
                     "toolchainRequest",
                     RUNTIME_LEVEL,
                     "memory",
-                    J.obj("defaultBytes", LANGS_BYTES, "minBytes", 768L << 20),
+                    J.obj("defaultBytes", LANGS_BYTES, "minBytes", 768L << 20, "outOfMemory", outOfMemory()),
                     "concurrency",
                     1,
                     "reuse",
@@ -624,7 +637,8 @@ public final class PackHostMain {
                     J.obj(
                             "defaultBytes", TestJvms.WORKER_BYTES,
                             "minBytes", TestJvms.WORKER_BYTES,
-                            "perSlotBytes", TestJvms.WORKER_SLOT_BYTES),
+                            "perSlotBytes", TestJvms.WORKER_SLOT_BYTES,
+                            "outOfMemory", outOfMemory()),
                     "concurrency",
                     JAVAC_SLOTS,
                     // Warm: one driver drives many suites at once, a thread each, and the next

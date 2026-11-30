@@ -208,8 +208,16 @@ final class CaseLaunches {
                 reads.uncacheable() == null ? null : false,
                 // Run slots per test JVM (TestJvms.SLOTS_PER_JVM), and the memory they and the
                 // worker driving them are leased: jkd admits the suite against the host's budget.
+                // Their memory grows with how many there are (cost.scale): jkd scales the peak it
+                // remembers for them by it.
                 "cost",
-                J.obj("threads", jvms.plan().slots(), "childBytes", jvms.plan().childBytes()),
+                J.obj(
+                        "threads",
+                        jvms.plan().slots(),
+                        "childBytes",
+                        jvms.plan().childBytes(),
+                        "scale",
+                        jvms.plan().jvms()),
                 // The test JVMs start with the job's environment (the caller's), as far as the
                 // module's [env] policy lets them see it; what they read of it is keyed.
                 "jobEnv",

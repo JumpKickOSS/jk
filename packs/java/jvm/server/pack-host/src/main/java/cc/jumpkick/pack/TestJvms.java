@@ -2,6 +2,7 @@
 package cc.jumpkick.pack;
 
 import cc.jumpkick.engine.plugin.HeapFlags;
+import cc.jumpkick.engine.plugin.HeapLadder;
 import cc.jumpkick.host.AtomicWrites;
 import cc.jumpkick.test.TestWorkers;
 import java.io.IOException;
@@ -169,6 +170,22 @@ final class TestJvms {
     /** Where a suite's class walls are kept: beside the record of what it read ({@code readsFile}). */
     static Path wallsFile(Path readsFile) {
         return readsFile.resolveSibling(readsFile.getFileName() + ".class-walls");
+    }
+
+    /**
+     * The heap {@code jvms} test JVMs planned at {@code planned} start at when jkd leased {@code
+     * granted} for them: the highest rung of the heap ladder (doublings of the planned heap, at most
+     * {@link HeapLadder#MAX_RETRIES}, never past {@code ceiling} when it is known) that {@code
+     * granted} pays for; 0 when that is the planned heap.
+     */
+    static long startHeap(long planned, int jvms, long granted, long ceiling) {
+        long heap = planned;
+        for (int i = 0; i < HeapLadder.MAX_RETRIES; i++) {
+            long next = heap * 2;
+            if (Math.max(1, jvms) * perJvm(next) > granted || (ceiling > 0 && next > ceiling)) break;
+            heap = next;
+        }
+        return heap > planned ? heap : 0;
     }
 
     /** What one test JVM of {@code heap} is leased: the heap and jk's overhead beside it. */

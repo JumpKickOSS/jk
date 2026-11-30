@@ -69,6 +69,8 @@ final class CaseRun {
     private final Map<String, Object> spec;
     /** The cases reported, spooled beside the results ({@link CaseSpool}); opened by {@link #run}. */
     private @Nullable CaseSpool cases;
+    /** What the test JVMs held together ({@link ChildPeak}); opened by {@link #run}. */
+    private @Nullable ChildPeak childPeak;
 
     private final List<String> errors = new ArrayList<>();
     private final ArrayDeque<String> tail = new ArrayDeque<>();
@@ -87,11 +89,18 @@ final class CaseRun {
     PackWorkerMain.Outcome run() throws IOException, InterruptedException {
         Path results = x.output("test-results");
         Files.createDirectories(results);
-        try (CaseSpool spool = new CaseSpool(results.resolveSibling("." + results.getFileName() + ".cases"))) {
+        try (CaseSpool spool = new CaseSpool(results.resolveSibling("." + results.getFileName() + ".cases"));
+                ChildPeak peak = new ChildPeak()) {
             cases = spool;
-            return runSpooled(results);
+            childPeak = peak;
+            try {
+                return runSpooled(results);
+            } finally {
+                x.childPeak.set(peak.peakBytes());
+            }
         } finally {
             cases = null;
+            childPeak = null;
         }
     }
 
@@ -167,6 +176,26 @@ final class CaseRun {
         }
         int jvms = queue == null ? 1 : Math.min(want, queue.size());
         long ranFrom = Clock.SYSTEM.nanos();
+        // jkd leased more for the test JVMs than the plan declared: an earlier run climbed the
+        // heap ladder and jkd remembered where it ended, so this one starts there.
+        long planned = J.num(spec, "heapBytes", 0);
+        long granted = J.num(x.params, "childBytes", 0);
+        if (planned > 0 && granted > want * TestJvms.perJvm(planned)) {
+            heapOverride = TestJvms.startHeap(planned, jvms, granted, ramCeiling());
+            if (heapOverride > 0)
+                x.event(
+                        "diagnostic",
+                        J.obj(
+                                "diagnostic",
+                                J.obj(
+                                        "severity",
+                                        "info",
+                                        "code",
+                                        "java:test-heap",
+                                        "message",
+                                        "the test JVMs start at " + WorkerLeases.format(heapOverride)
+                                                + " of heap, where an earlier run's ran enough")));
+        }
         int exit;
         if (queue == null || (jvms <= 1 && classesPerJvm(spec) == 0)) {
             Path argfile = argfile(scratch, 0, cp, tmpRoot, reads.flags(), List.of("--scan-classpath=" + scan), tags);
@@ -394,6 +423,7 @@ final class CaseRun {
                 .directory(x.cwd().toFile());
         ChildEnv.replace(pb, env);
         Process proc = ChildEnv.start(pb);
+        watch(proc);
         proc.getOutputStream().close();
         Future<?> errPump = JkThreads.platform().submit(() -> drain(proc.getErrorStream()));
         try (BufferedReader r =
@@ -427,6 +457,7 @@ final class CaseRun {
         TestWatch watch = new TestWatch(TestWatch.budgetMs(J.num(spec, "idleTimeoutMs", 0), pull != null));
         if (pull != null) pull.watch = watch;
         Process proc = ChildEnv.start(pb);
+        watch(proc);
         // The test JVM's stdin is at end-of-input, as under jk's launcher: a test, or a program it
         // hands its stdin to (a REPL, a prompt), ends instead of waiting for input.
         proc.getOutputStream().close();
@@ -439,6 +470,11 @@ final class CaseRun {
         await(errPump);
         if (pull != null) pull.commands.close();
         return exit;
+    }
+
+    private void watch(Process proc) {
+        ChildPeak peak = childPeak;
+        if (peak != null) peak.watch(proc);
     }
 
     /** The heap a re-run uses instead of the planned one; 0 for the planned heap. */
@@ -472,10 +508,10 @@ final class CaseRun {
             TestReads reads,
             List<String> tags)
             throws IOException, InterruptedException {
-        long planned = J.num(spec, "heapBytes", 0);
-        long held = jvms * TestJvms.perJvm(planned);
+        long start = heapOverride > 0 ? heapOverride : J.num(spec, "heapBytes", 0);
+        long held = jvms * TestJvms.perJvm(start);
         long ceiling = ramCeiling();
-        List<Long> ranOut = new ArrayList<>(List.of(planned));
+        List<Long> ranOut = new ArrayList<>(List.of(start));
         boolean whole = jvms <= 1 && classesPerJvm(spec) == 0;
         while (true) {
             List<String> again;

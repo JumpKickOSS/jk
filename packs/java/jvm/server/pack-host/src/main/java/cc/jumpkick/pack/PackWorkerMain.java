@@ -295,7 +295,9 @@ public final class PackWorkerMain {
                 "uncacheable",
                 o.uncacheable(),
                 "leftOut",
-                x.leftOut.isEmpty() ? null : List.copyOf(x.leftOut));
+                x.leftOut.isEmpty() ? null : List.copyOf(x.leftOut),
+                "childPeakBytes",
+                x.childPeak.get() > 0 ? x.childPeak.get() : null);
     }
 
     /** One execution's op, run on this thread. */
@@ -948,6 +950,8 @@ public final class PackWorkerMain {
         final Map<String, Object> params;
         /** The test containers the execution left out of those jkd said were settled (params.settled). */
         final List<String> leftOut = new CopyOnWriteArrayList<>();
+        /** What the processes the execution started held together at most; 0 unmeasured. */
+        final AtomicLong childPeak = new AtomicLong();
 
         Exec(Rpc rpc, String exec, Map<String, Object> params) {
             this.rpc = rpc;
