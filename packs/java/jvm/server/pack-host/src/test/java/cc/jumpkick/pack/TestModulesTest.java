@@ -69,6 +69,9 @@ class TestModulesTest {
         assertThat(launch.modulePath())
                 .containsExactly(tests.toString(), lib.toString(), junit.toString(), truth.toString());
         assertThat(launch.classPath()).containsExactly(plain.toString(), ann.toString(), guava.toString());
+        assertThat(launch.exports())
+                .as("no JUnit module on the module path, nothing to export")
+                .isEmpty();
     }
 
     @Test

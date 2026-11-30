@@ -130,8 +130,11 @@ final class MemberActions {
         PackageActions.program(this, packaging, out);
 
         if (!want.tests()) return out;
-        List<Planner.SiblingOutput> testSiblings =
-                withCompiledTests(seams.graph().siblings(m, WorkspaceClasspath.TEST_SCOPES, false, seams.outputs()));
+        // Tests that declare a module compile, as they run, against the siblings' jars: a module
+        // whose descriptor is a multi-release entry is one only inside its jar (TestModules).
+        boolean modular = TestModules.declared(m.dir().resolve(l.testRoot()));
+        List<Planner.SiblingOutput> testSiblings = withCompiledTests(
+                seams.graph().siblings(m, WorkspaceClasspath.TEST_SCOPES, modular, modular, seams.outputs()));
         if (fixtures) out.add(compileFixtures(args.main(), release, testSiblings));
         if (!testsHere) return out;
         compileTests(args.test(), testRelease, suiteRoots, fixtures, testSiblings, out);

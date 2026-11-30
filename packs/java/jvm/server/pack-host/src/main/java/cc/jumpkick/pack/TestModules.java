@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeSet;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -37,7 +38,16 @@ final class TestModules {
     private static final String DESCRIPTOR = "module-info";
 
     /** How a test JVM with a test module starts: what goes on the module path, the module, the rest. */
-    record Launch(String module, List<String> modulePath, List<String> classPath) {}
+    record Launch(String module, List<String> modulePath, List<String> classPath, List<String> exports) {}
+
+    /**
+     * The modules of the JUnit Platform and its engines. A test module that requires one (Jupiter's
+     * API brings the Platform's commons) puts it on the module path, while the engines and the
+     * launcher stay in the unnamed module; they read the commons' internal packages, which its
+     * descriptor does not export, so those are exported to the unnamed module, as Surefire's
+     * modular fork does ({@code --add-exports org.junit.platform.commons/...=ALL-UNNAMED}).
+     */
+    private static final String FRAMEWORK = "org.junit.";
 
     /** Whether the test sources under {@code testRoot} declare a module. */
     static boolean declared(Path testRoot) {
@@ -84,7 +94,17 @@ final class TestModules {
         Set<String> moduleEntries = new LinkedHashSet<>();
         for (String name : onPath) moduleEntries.add(entries.get(name));
         for (String entry : classpath) (moduleEntries.contains(entry) ? modulePath : rest).add(entry);
-        return new Launch(testModule, modulePath, rest);
+        List<String> exports = new ArrayList<>();
+        for (String name : onPath) {
+            ModuleDescriptor d = descriptors.get(name);
+            if (!name.startsWith(FRAMEWORK) || d.isAutomatic()) continue;
+            Set<String> exported = new LinkedHashSet<>();
+            for (ModuleDescriptor.Exports e : d.exports()) if (!e.isQualified()) exported.add(e.source());
+            for (String pkg : new TreeSet<>(d.packages())) {
+                if (!exported.contains(pkg)) exports.add(name + "/" + pkg + "=ALL-UNNAMED");
+            }
+        }
+        return new Launch(testModule, modulePath, rest, exports);
     }
 
     /**
@@ -100,6 +120,7 @@ final class TestModules {
                     String.join(Classpaths.SEPARATOR, modules.modulePath()),
                     "--add-modules",
                     modules.module()));
+            for (String e : modules.exports()) args.addAll(List.of("--add-exports", e));
         }
         args.add("-cp");
         args.add(String.join(Classpaths.SEPARATOR, modules != null ? modules.classPath() : classpath));
