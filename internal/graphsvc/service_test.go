@@ -43,6 +43,8 @@ type fakeSource struct {
 	later       []string
 	full        chan struct{}
 	fullStarted chan struct{}
+	// alwaysPartial answers partial to every call, as a pack that misreads quick would.
+	alwaysPartial bool
 }
 
 func (f *fakeSource) Workspace(ctx context.Context, dir string) (Workspace, error) {
@@ -110,6 +112,9 @@ func (f *fakeSource) fragments(ctx context.Context, pack string, p protocol.Extr
 		if p.Quick && slices.Contains(later, path) {
 			partial = true
 			continue
+		}
+		if f.alwaysPartial {
+			partial = true
 		}
 		src, err := os.ReadFile(filepath.Join(f.root, filepath.FromSlash(path)))
 		if err != nil {
@@ -1188,5 +1193,22 @@ func TestQuickFactsFirst(t *testing.T) {
 				t.Errorf("quick per call %v, want [true false false]", quick)
 			}
 		})
+	}
+}
+
+// A pack that answers partial to a full call does not keep the member pending: the full call's
+// answer is whole.
+func TestPartialOnlyAfterQuick(t *testing.T) {
+	root := t.TempDir()
+	writeTree(t, root, fixture)
+	src := &fakeSource{root: root, exact: true, alwaysPartial: true}
+	s := New(Config{StateDir: t.TempDir(), IdleUnload: -1, SweepEvery: -1}, src)
+	t.Cleanup(func() { s.Close() })
+	v, err := s.Settled(context.Background(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.Tier != "exact" || src.callCount() != 2 {
+		t.Errorf("tier %q after %d calls, want exact after 2 (quick, then full)", v.Tier, src.callCount())
 	}
 }
