@@ -203,6 +203,8 @@ final class Members {
         JkBuild local;
         try {
             String text = Manifests.flatText(toml, javaRoot != null);
+            // A root that lists itself (a split-off front end beside it) is parsed as the module it is.
+            if (id.equals(".") && JavaWorkspace.listsItself(dir)) text = ManifestTranslation.withoutMemberList(text);
             local = JkBuildParser.parseLocal(text, toml);
             if (javaRoot != null) {
                 // jk's own model: inheritance from the root, workspace dependencies and managed

@@ -56,6 +56,23 @@ final class ManifestTranslation {
         return b.toString();
     }
 
+    /**
+     * {@code flat} (this class's output) without jkd's member list ({@code [workspace] members},
+     * {@code exclude}): the text a root that lists itself is parsed with as the module it is, which
+     * jk's model refuses beside those keys. Everything else of the root keeps its [workspace].
+     */
+    static String withoutMemberList(String flat) {
+        StringBuilder b = new StringBuilder();
+        boolean inWorkspace = false;
+        for (String line : flat.split("\n", -1)) {
+            String t = line.strip();
+            if (t.startsWith("[")) inWorkspace = t.equals("[workspace]");
+            if (inWorkspace && (t.startsWith("members ") || t.startsWith("members=") || t.startsWith("exclude ") || t.startsWith("exclude="))) continue;
+            b.append(line).append('\n');
+        }
+        return b.substring(0, Math.max(0, b.length() - 1));
+    }
+
     private static void walk(TomlTable table, List<String> path, Map<String, Object> out, boolean modules) {
         for (Map.Entry<String, Object> e : table.entrySet()) {
             List<String> p = new ArrayList<>(path);
@@ -85,9 +102,6 @@ final class ManifestTranslation {
             if (p.get(1).equals(PACK)) return join(List.of("workspace"), p.subList(2, p.size()));
             if (modules && p.get(1).equals("members"))
                 return join(List.of("workspace", "modules"), p.subList(2, p.size()));
-            // jkd's own member list, read by the core: nothing of jk's model (a root that lists
-            // itself is parsed as the module it is).
-            if (!modules && (p.get(1).equals("members") || p.get(1).equals("exclude"))) return List.of();
         }
         if (head.equals("profiles") && p.size() >= 3 && p.get(2).equals(PACK)) {
             return join(List.of("profiles", p.get(1)), p.subList(3, p.size()));
