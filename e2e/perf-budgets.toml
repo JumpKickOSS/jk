@@ -83,10 +83,11 @@ unit = "s"
 # The JVM tree against the Java-only jk's for the same work (TestJVMTree, JK_E2E_JVMTREE=jkd; the
 # owner's rule of 2026-11-29: never more JVM memory than the Java-only jk at peak or at rest). The
 # figures are the sum of the resident sets of every JVM of the jk home's tree, sampled five times a
-# second by e2e/jvmtree. `reference` is the Java-only jk 0.60.0's median over its runs on the same
-# machine and cases (e2e/BENCH.md, "The JVM tree, old against new"); `tolerance` 0.10 is that
-# system's own spread between runs (774–870 MiB a minute after the same build): above reference ×
-# 1.1 the gate fails. `max` is only a ceiling for a machine unlike the owner's.
+# second by e2e/jvmtree. `reference` is the Java-only jk 0.60.0's figure on the same machine and
+# cases, each run in a fresh home (e2e/BENCH.md, "The JVM tree, old against new"): the median of its
+# runs (five on jk's tree, three for its test step), the lower of two on commons-lang; `tolerance`
+# 0.10 is that system's own spread between runs (774–876 MiB a minute after the same build): above
+# reference × 1.1 the gate fails. `max` is only a ceiling for a machine unlike the owner's.
 [[budget]]
 metric = "jvmtree.self.cold.jvm-peak"
 max = 6000
@@ -97,7 +98,7 @@ unit = "MiB"
 [[budget]]
 metric = "jvmtree.self.resident-1m.jvms"
 max = 2000
-reference = 845
+reference = 855
 tolerance = 0.10
 unit = "MiB"
 
@@ -111,21 +112,21 @@ unit = "MiB"
 [[budget]]
 metric = "jvmtree.self.test3.jvm-peak"
 max = 6000
-reference = 1706
+reference = 3972
 tolerance = 0.10
 unit = "MiB"
 
 [[budget]]
 metric = "jvmtree.self.test3-resident-1m.jvms"
 max = 2000
-reference = 855
+reference = 1001
 tolerance = 0.10
 unit = "MiB"
 
 [[budget]]
 metric = "jvmtree.cl.test.jvm-peak"
 max = 6000
-reference = 2762
+reference = 2734
 tolerance = 0.10
 unit = "MiB"
 
@@ -133,6 +134,20 @@ unit = "MiB"
 metric = "jvmtree.cl.test-cold.jvm-peak"
 max = 6000
 reference = 2841
+tolerance = 0.10
+unit = "MiB"
+
+[[budget]]
+metric = "jvmtree.cl.cold.jvm-peak"
+max = 4000
+reference = 1422
+tolerance = 0.10
+unit = "MiB"
+
+[[budget]]
+metric = "jvmtree.cl.resident-1m.jvms"
+max = 2000
+reference = 432
 tolerance = 0.10
 unit = "MiB"
 
@@ -148,19 +163,19 @@ unit = "MiB"
 [[budget]]
 metric = "jvmtree.self.cold.wall"
 max = 60.0
-reference = 32.4
+reference = 37.7
 unit = "s"
 
 [[budget]]
 metric = "jvmtree.self.test3.wall"
 max = 30.0
-reference = 8.5
+reference = 18.8
 unit = "s"
 
 [[budget]]
 metric = "jvmtree.cl.test.wall"
 max = 150.0
-reference = 89.1
+reference = 89.4
 unit = "s"
 
 [[budget]]

@@ -5,7 +5,7 @@ pack's default: one JVM, `jk-java`, plans and serves the `javac` and `junit` poo
 (`servedBy: "host"`), launched as the compiler and sized as its worker (`memory.perSlotBytes` on the
 host). Measured against the Java-only jk 0.60.0 in fresh homes, process tree against process tree,
 it is at or under the old's JVM memory on every peak and at rest on jk's tree and commons-lang, where
-the split (B′) was over it a minute after a build (943 against 774–870 MiB) and the commons-lang test
+the split (B′) was over it a minute after a build (943 against 774–876 MiB) and the commons-lang test
 peaked 1.1–1.3 GiB over (mostly its six cold test JVMs, now two as under jk). The split stays behind
 `JK_PACK_JAVA_ONE_HOST=0` for measuring.
 

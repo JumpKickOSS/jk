@@ -3316,3 +3316,111 @@ edit 14.3 / 18.8 s against 16.0 / 14.9 s; cold tree peak 2,179 / **2,408** MiB a
 Level within the runs' spread; the cold peak one run in two 260 MiB higher, **a loss not shown to be
 the branch's** (jk's tree has no front end; the node pack plans nothing there). An earlier run during
 another worker's load (load 145) passed with cold 112.8 s: not a measurement.
+
+## The JVM tree, old against new (branch `jvmtree`, worker S6, 2026-11-29)
+
+The owner's rule: for the same work the Go product uses no more JVM memory than the Java-only jk,
+at peak and at rest. Measured with `e2e/jvmtree` (new): every process of one jk home's tree (its
+environment names the home, or its parent is in the tree) sampled five times a second (once a
+second while idle): role, launch line, lifetime, RSS, and for a JVM its heap committed and used
+from HotSpot's own counters (hsperfdata, nothing attached). `TestJVMTree` (`JK_E2E_JVMTREE=jkd|old`,
+`JK_JVMTREE_CASE=self|cl`) runs the same steps on both systems and keeps every sample file and a
+report per step. The Java-only jk is the 0.60.0 that `packs/java/build-home.sh` pins, in a **fresh
+home per run** copied from that template (its store and AOT caches; no action cache, test ledger,
+learned heaps or walls; a home kept across runs replayed the run before's test classes: those runs
+are not counted). jkd's home is fresh per run as always. Figures are the JVMs' RSS summed (MiB);
+`jk`, `jkd` and helpers are beside them in the reports. BocaBox (24 cores, 30 GiB), other workers'
+unlocked work beside these (1-minute load per row in the reports: 0.2–7.6 for every row here, 22–25
+for one split commons-lang cold build). Single runs unless the cell lists several.
+
+**Who is in the tree.**
+
+| | Java-only jk 0.60.0 | jkd before (main) | jkd after (this branch) |
+|---|---|---|---|
+| client | `jk` (native, 40–64 MiB) + `systemd-inhibit` | `jk` (Go, 14–17 MiB) | same |
+| daemon | the engine: Serial, `-Xmx486m`, free ratios 10/25, `-XX:-ShrinkHeapInSteps`, native trim 30 s, compact headers, `CICompilerCount=4`, `-Xss512k`, AOT cache; lives until stopped | `jkd` (Go, 38–70 MiB; 123 MiB right after collecting 96k cases) | same |
+| planner | in the engine | pack host: Serial, `-Xmx192m -Xmn48m`, free ratios 10/30, native trim 5 s; 10 min idle-out; 127–161 MiB | **`jk-java`** (the host, named in `jk status` and jkd's log): plans, compiles and drives tests in one JVM, launched as the compiler (below), sized as the `javac` worker was; 10 min idle-out |
+| compiler | `compiler (pull)`: G1, `MaxRAMPercentage=68` (heap max 9.5–19 GiB), periodic GC 30 s, `MaxHeapFreeRatio=30`, AOT cache; 10 min linger | `worker javac`: G1, `MaxRAM` 5.3 GiB (1 GiB + 192 MiB × 23 slots) × 70 %, compact headers, 8/2 GC threads, periodic GC 30 s, `MaxHeapFreeRatio=30`; 10 min | in `jk-java` |
+| test driver | threads of the engine | `worker junit`: Serial, `MaxRAM` 376 MiB × 60 %; 2 min; 66–119 MiB | threads of `jk-java` |
+| test JVMs | per suite: a listing JVM, pull JVMs; on the member's JDK (commons-lang: **17**); `-ea -Duser.language=en -Duser.country=US -Duser.timezone=UTC`, the suite's `-Xmx1G`, an env-probe agent, JFR; jk's own suites `-Xms64m -Xmx320m…2048m -XX:SoftMaxHeapSize=…` | the same split, on the compiler's JDK when the member's is older (commons-lang: **25**); `-ea`, the suite's `-Xmx1G` or 384 MiB, JFR, `OnOutOfMemoryError`; no locale or time-zone pin | unchanged flags; how many changed (below) |
+
+**jk's own tree** (`packs/java/jvm`, 43 modules): a cold `build -S`, the five minutes after it, then
+`test -X -m shared/wire,server/guard,plugins/java-compiler` (their test compiles and run), the minute
+after. The old jk's test-three figures are from its three fresh-home runs; its first two cold builds ran
+before the template home was copied per run (the second and third with `-r`: no action cache), so
+they count for the build rows.
+
+| | Java-only jk | jkd main | jkd split, this branch's code | jkd `jk-java` |
+|---|---|---|---|---|
+| cold build: JVMs' peak; wall | 3,305 / 3,073 / 2,510 / 3,321 / 2,955; 38.5 / 31.5 / 32.4 / 37.7 / 37.8 s | 2,062; 37.0 s | 2,082; 34.8 s | **1,907**; 35.3 s |
+| a minute after the build | 870 / 845 / 774 / 855 / 876 | 949 | 943 | **843** |
+| five minutes after | 844 / 822 / 802 / 831 / 398 (its compiler gone) | 949 | 928 | **831** |
+| test of three members: JVMs' peak; wall | 4,162 / 3,972 / 3,593; 18.8 / 18.3 / 20.9 s | 3,564; 9.6 s | 2,847; 11.5 s | **2,722**; 11.8 s |
+| a minute after the test | 1,011 / 1,001 / 848 | 766 | 748 | **606** |
+
+**commons-lang 3.21.0** (as the last section set it up): a cold `build -S`, the minute after, the full
+`test`, the minute after, then `-r test` on a cold daemon (planned from the walls the first run
+recorded). Old: two fresh-home runs for the test rows (the first also built from its import's cache,
+so its build rows are not counted).
+
+| | Java-only jk | jkd main | jkd split, this branch | jkd `jk-java` |
+|---|---|---|---|---|
+| cold build: JVMs' peak; wall | 1,422; 8.1 s | 649; 7.3 s | 645; 6.4 s | **517**; 6.5 s |
+| a minute after the build | 432 | 365 | 372 | **252** |
+| test: JVMs' peak; wall | 2,762 / 2,734; 89.1 / 89.4 s | 3,483; 89.3 s | 2,483; 96.0 s | **2,248**; 96.6 s |
+| a minute after the test | 507 / 513 | 465 | 460 | **270** |
+| `-r test`, cold daemon: JVMs' peak; wall | 2,841 / 3,025; 91.2 / 91.3 s | 3,898; 90.8 s | 2,097; 91.0 s | **2,402**; 96.3 s |
+| test JVMs at once (pull) | 2 | 6, then 4 | 2 | 2 |
+
+At the commons-lang peaks the test JVMs are 2.0–3.4 GiB of it and their size at the peak instant
+moves ±400 MiB between runs (the slow class's JVM is 1.5–1.7 GiB); what jk adds beside them is the
+engine and compiler, 780 MiB, against main's pack host, javac worker and driver, 468 MiB, and
+`jk-java`'s 256–293 MiB.
+
+**Every gap, one line each** (old against main):
+- *More test JVMs* (commons-lang's 1 GiB heaps): the pack's cold rule forked `min(cores/4,
+  classes/40)` = 6 where jk's launcher forks 2 until walls are recorded; then the recorded walls (209 s
+  of class walls that ran in 2 JVMs within 90 s: they overlap) asked `ceil(sum/max)` = 3–4 where the
+  old asked 2. **Fixed**: at most 2 cold (`TestJvms.COLD_MAX_JVMS`); a run that took no longer than
+  its slowest class and a quarter records no more JVMs than it ran in (`TestJvms.splitAfter`).
+- *Processes the old tree did not have*: the pack host (127–161 MiB) and the `junit` driver
+  (66–119 MiB). **Fixed**: one JVM, `jk-java` (`servedBy: "host"` by default; a host whose memory spec
+  has `perSlotBytes` is sized as that pool's worker, `internal/pack` `hostMemory`).
+- *Headroom kept during a test run*: the idle trim never reaches a pool kept busy by a test run, and
+  test compiles run just before the suites fork. **Fixed** in `jk-java`: before a test run forks its
+  JVMs with no compile in flight, what `worker/trim` does (`settleBeforeTestJvms`, at most every 10 s).
+  Not when another member's test compile is still in flight: the test-three peak is `jk-java` at
+  2.2 GiB (heap 1.5 GiB committed) compiling while the first suites start.
+- *Resident after a build*: the old compiler keeps 651 MiB RSS on 104/62 MiB of heap, the engine
+  194 on 34/17; `jk-java` keeps 843 on 466/321. Its live heap after a build is 323 MiB, after a test
+  run 133–144 MiB (a class histogram after a full collection: 137 MiB, javac trees, zip indexes):
+  some 180 MiB a build leaves referenced. **Not found**: a ticket.
+- *Heap caps and collectors*: the old engine Serial at 486 MiB against the pack host's 192 MiB; the
+  old compiler G1 at 68 % of RAM against the worker's 70 % of 5.3 GiB; the same free ratios. Not a
+  cause of any gap measured here. An earlier `jk-java` launch with only the host's 1 GiB default
+  capped its heap at 718 MiB (670 committed at the cold build's peak, 1,220 MiB RSS): too close to
+  the edge; now sized as the worker.
+- *Lifetimes*: the old engine never exits, its compiler lingers 10 minutes; the pack host and javac
+  worker 10 minutes, the driver 2: none of them outlived its use in these runs beyond what the old's
+  did.
+- *Test JVMs' flags*: two differences, neither a memory one. The pack runs a `java = 17` project's
+  tests on JDK 25 (the planner's rule: the compiler's JDK when the member's is older), the old on 17;
+  and the old pins `-Duser.language=en -Duser.country=US -Duser.timezone=UTC`, the pack does not.
+  The first is the likely reason the pack's runs see more locales (95,954 cases against 85,502: FastDateParserTest's
+  locale walk) and likely the 5–7 s of wall; both are tickets (test semantics, not this branch's).
+
+**Targets**: commons-lang full test at or under 2.7 GiB: **met** (2,248 warm, 2,402 cold daemon). Cold
+build peak at or under the old: **met** on both trees. jk's tree a minute after a build at or under
+178 MiB: **not met**, 843 MiB, and the Java-only jk itself holds 774–876 there (the 178 MiB is its
+Scala member's figure); under the old's median (855), and the 180 MiB above is the ticket. Wall: **level or
+better** on jk's tree (cold 35.3 against the old's median 37.7 s; test three members 11.8 against
+18.8 s; `TestSelfHostJavaTree` below), **loses** on commons-lang's test (96 against 89–91 s, in the
+split as well: 91–96 s; the JDK and its locales, above).
+
+**The gate**: `e2e/perf-budgets.toml` holds every `jvmtree.*` memory figure to the old jk's
+(`reference`, the median of its runs, the lower of two) with `tolerance = 0.10`, the old's own spread
+between runs; `perfgate` fails above it (`TestJudgeTolerance`), and `TestJVMTree` fails itself
+(`jvmTreeGate`). Held to main's figures it fails four rows (a minute and five minutes after jk's
+tree's build, 949 against 855 and 822; commons-lang's test, 3,483 and 3,898 against 2,734 and
+2,841); to the split with this branch's other changes, two (943, 928); to `jk-java`'s, none (the
+five-minute figure, 831 against 822, is a loss within the tolerance).
