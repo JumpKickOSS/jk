@@ -390,6 +390,29 @@ class GradleModelImporterTest {
                 .containsExactly(Map.entry("user.timezone", "America/Denver"));
     }
 
+    /**
+     * The arguments a test task's argument providers give (mockito-errorprone's --add-exports) are
+     * in its jvmArgs; those naming a path on the importing machine are a warning, never written.
+     */
+    @Test
+    void provider_jvm_args_naming_a_machine_path_are_reported_not_imported() {
+        String model = THREE_MODULES.replace(
+                "\"repositories\":[{\"url\":\"https://repo.maven.apache.org",
+                "\"test\":{\"systemProperties\":{},"
+                        + "\"jvmArgs\":[\"--add-exports=jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED\"],"
+                        + "\"machineJvmArgs\":[\"-javaagent:/home/u/.gradle/caches/jacocoagent.jar\"]},"
+                        + "\"repositories\":[{\"url\":\"https://repo.maven.apache.org");
+
+        GradleBuildImport.Result result = GradleModelImporter.importModel(model, Path.of("/tmp/shop"), RefreshVersions.NONE);
+        JkBuild api = module(result, "api");
+
+        assertThat(api.build().testJvm().jvmArgs())
+                .containsExactly("--add-exports=jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED");
+        assertThat(messages(result.report())).anySatisfy(m -> assertThat(m)
+                .contains("-javaagent:/home/u/.gradle/caches/jacocoagent.jar")
+                .contains("not imported"));
+    }
+
     /** The test task's forkEvery is [test] classes-per-jvm: a fresh JVM after that many classes. */
     @Test
     void the_test_tasks_fork_every_is_classes_per_jvm() {

@@ -105,8 +105,11 @@ func TestJavaImportGradleBuild(t *testing.T) {
 		"distributionUrl="+strings.ReplaceAll(srv.URL, ":", "\\:")+"/gradle-"+version+"-bin.zip\n")
 	writeAll(t, filepath.Join(dir, "settings.gradle.kts"), "rootProject.name = \"shop\"\ninclude(\"lib\", \"app\")\n")
 	writeAll(t, filepath.Join(dir, "build.gradle.kts"), "allprojects {\n    group = \"com.acme\"\n    version = \"1.0.0\"\n}\n")
-	// forkEvery: a fresh test JVM per class, [java.test] classes-per-jvm (JK-W7MW2).
-	writeAll(t, filepath.Join(dir, "lib/build.gradle.kts"), "plugins {\n    `java-library`\n}\n\njava {\n    sourceCompatibility = JavaVersion.VERSION_25\n    targetCompatibility = JavaVersion.VERSION_25\n}\n\ntasks.test {\n    forkEvery = 1\n}\n")
+	// forkEvery: a fresh test JVM per class, [java.test] classes-per-jvm (JK-W7MW2). An argument
+	// provider's --add-exports is a test JVM argument as jvmArgs are (mockito-errorprone's,
+	// JK-H8AW4); one naming a path on this machine is reported, not written.
+	writeAll(t, filepath.Join(dir, "lib/build.gradle.kts"), "plugins {\n    `java-library`\n}\n\njava {\n    sourceCompatibility = JavaVersion.VERSION_25\n    targetCompatibility = JavaVersion.VERSION_25\n}\n\ntasks.test {\n    forkEvery = 1\n"+
+		"    jvmArgumentProviders.add(CommandLineArgumentProvider {\n        listOf(\"--add-exports=jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED\", \"-Dfixture.jar=\" + rootDir.resolve(\"fixture.jar\").absolutePath)\n    })\n}\n")
 	writeAll(t, filepath.Join(dir, "app/build.gradle.kts"), "plugins {\n    application\n}\n\njava {\n    sourceCompatibility = JavaVersion.VERSION_25\n    targetCompatibility = JavaVersion.VERSION_25\n}\n\napplication {\n    mainClass = \"com.acme.app.Main\"\n}\n\ndependencies {\n    implementation(project(\":lib\"))\n}\n")
 	writeAll(t, filepath.Join(dir, "lib/src/main/java/com/acme/lib/Greeter.java"), "package com.acme.lib;\n\npublic final class Greeter {\n    public static String greet(String who) {\n        return \"hello \" + who;\n    }\n}\n")
 	writeAll(t, filepath.Join(dir, "app/src/main/java/com/acme/app/Main.java"), "package com.acme.app;\n\npublic final class Main {\n    public static void main(String[] args) {\n        System.out.println(com.acme.lib.Greeter.greet(\"shop\"));\n    }\n}\n")
@@ -140,8 +143,15 @@ func TestJavaImportGradleBuild(t *testing.T) {
 			t.Errorf("app/jk.toml has no %q:\n%s", want, app)
 		}
 	}
-	if lib := read(t, filepath.Join(dir, "lib/jk.toml")); !strings.Contains(lib, "classes-per-jvm = 1") {
+	lib := read(t, filepath.Join(dir, "lib/jk.toml"))
+	if !strings.Contains(lib, "classes-per-jvm = 1") {
 		t.Errorf("lib's forkEvery = 1 is not [java.test] classes-per-jvm = 1:\n%s", lib)
+	}
+	if !strings.Contains(lib, "--add-exports=jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED") || strings.Contains(lib, "fixture.jar") {
+		t.Errorf("lib's argument provider: want its --add-exports in [java.test] jvm-args and not its path:\n%s", lib)
+	}
+	if !strings.Contains(r.stdout+r.stderr, "-Dfixture.jar=") || !strings.Contains(r.stdout+r.stderr, "not imported") {
+		t.Errorf("the import did not report the argument naming a path: %s", r)
 	}
 	if top := topLevel(app); strings.Contains(top, "group") {
 		t.Errorf("app/jk.toml is in jk's flat format:\n%s", app)

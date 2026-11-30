@@ -338,6 +338,7 @@ record GradleModel(
     static final String GROUP_ID = "groupId";
     static final String JVM_ARGS = "jvmArgs";
     static final String FORK_EVERY = "forkEvery";
+    static final String MACHINE_JVM_ARGS = "machineJvmArgs";
     static final String POM_DESCRIPTION = "pomDescription";
     static final String POM_NAME = "pomName";
     static final String POM_URL = "pomUrl";
@@ -390,10 +391,16 @@ record GradleModel(
     static final String SCHEMA_REGISTRY = "schemaRegistry";
 
     /**
-     * The {@code test} task's system properties with string values, its JVM arguments, and its
-     * {@code forkEvery} (test classes per JVM, 0 for no limit).
+     * The {@code test} task's system properties with string values, its JVM arguments (its
+     * {@code jvmArgs} and what its argument providers give), its {@code forkEvery} (test classes per
+     * JVM, 0 for no limit), and the providers' arguments that name a path on the importing machine,
+     * which are not imported.
      */
-    record TestTask(Map<String, String> systemProperties, List<String> jvmArgs, int forkEvery) {}
+    record TestTask(Map<String, String> systemProperties, List<String> jvmArgs, int forkEvery, List<String> machineJvmArgs) {
+        TestTask(Map<String, String> systemProperties, List<String> jvmArgs, int forkEvery) {
+            this(systemProperties, jvmArgs, forkEvery, List.of());
+        }
+    }
 
     /** A {@code MavenPublication}: its coordinates and the POM metadata it sets. */
     record Publication(
@@ -546,7 +553,10 @@ record GradleModel(
                                 Jsonl.strMap(testJson, SYSTEM_PROPERTIES),
                                 Jsonl.strArray(testJson, JVM_ARGS),
                                 (int) Math.min(
-                                        Integer.MAX_VALUE, Math.max(0, Jsonl.longValue(testJson, FORK_EVERY, 0)))),
+                                        Integer.MAX_VALUE, Math.max(0, Jsonl.longValue(testJson, FORK_EVERY, 0))),
+                                Jsonl.has(testJson, MACHINE_JVM_ARGS)
+                                        ? Jsonl.strArray(testJson, MACHINE_JVM_ARGS)
+                                        : List.of()),
                 Jsonl.str(p, ARCHIVES_NAME),
                 publications,
                 ruled(Jsonl.nested(p, RULED)),

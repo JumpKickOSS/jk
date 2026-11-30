@@ -212,6 +212,14 @@ final class GradleModuleSettings {
         }
     }
 
+    /** A row for the test task's JVM arguments that name a path on this machine: not imported. */
+    static void reportMachineJvmArgs(GradleModel.Project p, ImportReport.Builder local) {
+        if (p.test() == null || p.test().machineJvmArgs().isEmpty()) return;
+        local.warning("the test task's JVM arguments " + String.join(" ", p.test().machineJvmArgs())
+                + " name a path on this machine and are not imported; add what the tests need to"
+                + " [java.test] jvm-args");
+    }
+
     /**
      * A row for a {@code java.toolchain} below jk's floor: Gradle runs the tests on it, jk on 17 or
      * later, where the JDK's internals are closed to reflection (hoplite's kotest {@code

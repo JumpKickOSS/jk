@@ -400,6 +400,23 @@ def describeProject(Project p, Project root, List<String> probeIds) {
                         .collectEntries { k, v -> [(k.toString()): v.toString()] },
                 jvmArgs: (test.jvmArgs ?: []).collect { it.toString() },
             ]
+            // The arguments the task's jvmArgumentProviders give (mockito-errorprone's --add-exports):
+            // Gradle passes them as it does jvmArgs. One naming an absolute path (a Gradle cache's
+            // jar, an agent) is this machine's, not the build's: listed apart, never written. An
+            // -Xbootclasspath/a: with nothing to append (errorprone's javac on JDK 16+) is none.
+            try {
+                def machine = []
+                test.jvmArgumentProviders.each { prov ->
+                    prov.asArguments().each { a ->
+                        def arg = a.toString()
+                        if (arg == '-Xbootclasspath/a:') return
+                        if (arg =~ /(^|[=:,])(\/|[A-Za-z]:[\\\/])/) machine << arg
+                        else if (!m.test.jvmArgs.contains(arg)) m.test.jvmArgs << arg
+                    }
+                }
+                if (!machine.isEmpty()) m.test.machineJvmArgs = machine
+            } catch (Throwable ignored) {
+            }
             // forkEvery: a long before Gradle 9, a Property<Long> since; 0 is no limit.
             def every = test.hasProperty('forkEvery') ? test.forkEvery : null
             if (every instanceof org.gradle.api.provider.Provider) every = every.getOrNull()

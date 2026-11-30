@@ -401,6 +401,7 @@ final class GradleModelImporter {
         int toolchain = toolchainMajor(p);
         int java = javaRelease(p);
         GradleModuleSettings.reportOldToolchain(p, local);
+        GradleModuleSettings.reportMachineJvmArgs(p, local);
         String kotlin = p.kotlinVersion();
         Project.Builder project = Project.builder(
                         p.group().isBlank() ? "com.example" : p.group(),
