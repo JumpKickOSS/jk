@@ -323,20 +323,18 @@ every key moves file to file, by redirection or `scp`. Hosts: `bocabox` (here), 
    ```
    No repository variable is needed (`JK_RELEASE_KEYS` defaults to the installers' key) and
    `JK_SITE_UPLOAD_COMMAND` stays unset (the site is uploaded in step 11).
-6. **O**, the `artifact-signing` environment (owner's `az` login on the machine that has it):
-   ```
-   printf '{"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}' |
-     gh api -X PUT repos/JumpKickOSS/jk/environments/artifact-signing --input -
-   gh api -X POST repos/JumpKickOSS/jk/environments/artifact-signing/deployment-branch-policies -f name='v*' -f type=tag
-   app=$(az ad app list --display-name jk-artifact-signing --query '[0].appId' -o tsv)
-   az ad app federated-credential list --id "$app" --query '[].subject' -o tsv   # want repo:JumpKickOSS/jk:environment:artifact-signing
-   printf %s "$app" | gh secret set AZURE_CLIENT_ID --env artifact-signing --repo JumpKickOSS/jk
-   az account show --query tenantId -o tsv | gh secret set AZURE_TENANT_ID --env artifact-signing --repo JumpKickOSS/jk
-   az account show --query id -o tsv | gh secret set AZURE_SUBSCRIPTION_ID --env artifact-signing --repo JumpKickOSS/jk
-   ```
-   (Identifiers, not secrets; kept as environment secrets so only the signing job reads them.) If the
-   subject differs, add a federated credential with this one (`az ad app federated-credential create`).
-   Skipping this step releases unsigned Windows executables, said in the notes.
+6. **Done 2026-11-29**: the `artifact-signing` environment (tags `v*` only) holds `AZURE_CLIENT_ID`,
+   `AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID`. The identity is the Entra app registration
+   `jk-artifact-signing` whose client id begins `57f95101` (a second registration of the same name
+   exists and holds no role: not that one). It holds **Artifact Signing Certificate Profile Signer**
+   on the signing account `jumpkick` (profile `public-trust`, West US 2), and a federated
+   credential whose subject is this repository's immutable form,
+   `repo:JumpKickOSS@315441517/jk@1476386514:environment:artifact-signing` (GitHub sends the ids
+   and ignores a request for the name-only form; the credential for the name alone, and the one
+   with jk-java's repository id, do not match). Rehearsed without a release by
+   `.github/workflows/sign-check.yml` on a tag `v0.0.0-signtest.<n>` (delete the tag afterwards):
+   the signature came back Valid, `CN=Bryan Sant`, timestamped, and `jk-dist`'s `SignedFrom`
+   accepts the real signed `jk.exe` against its unsigned build and refuses a changed byte.
 7. **Done 2026-11-29**: the public key is in both installers (`BUILTIN_KEYS` in install.sh,
    `$BuiltinKeys` in install.ps1; `scripts/release/hosting.sh` and the build refuse two that differ).
    A later key is added beside it, space-separated, so installed clients keep verifying.

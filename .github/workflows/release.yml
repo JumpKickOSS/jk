@@ -153,7 +153,9 @@ jobs:
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          # No subscription named, as sign-check.yml rehearsed it: signing needs a token for the
+          # signing endpoint only.
+          allow-no-subscriptions: true
       # The account, profile and endpoint JumpKickOSS/jk-java signed jk.exe with
       # (.github/actions/release-build there). SHA-256, timestamped: the signature outlives the
       # three-day signing certificate.
