@@ -34,6 +34,10 @@ func TestReservation(t *testing.T) {
 			[]journal.MemorySample{{Peak: 1000 * mib, Scale: 10}}, 20, 2300 * mib},
 		{"a smaller run keeps the peak", 8 << 30, 8 << 30, 0,
 			[]journal.MemorySample{{Peak: 1000 * mib, Scale: 20}}, 10, 1150 * mib},
+		{"a run measured at this scale is not predicted from a smaller one", 8 << 30, 8 << 30, 0,
+			[]journal.MemorySample{{Peak: 900 * mib, Scale: 6}, {Peak: 1000 * mib, Scale: 1}}, 6, 1150 * mib},
+		{"a larger run measured: the smaller one's peak still counts, unscaled", 8 << 30, 8 << 30, 0,
+			[]journal.MemorySample{{Peak: 600 * mib, Scale: 8}, {Peak: 1000 * mib, Scale: 2}}, 6, 1150 * mib},
 		{"samples with no peak are not evidence", 700 * mib, 700 * mib, 0,
 			[]journal.MemorySample{{Ceiling: 1 << 30, Raised: true}}, 0, 700 * mib},
 	} {

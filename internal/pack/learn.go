@@ -38,23 +38,31 @@ const (
 )
 
 // reservation is what to set aside for a run declared at declared bytes under ceiling: declared
-// with nothing remembered; else the largest remembered peak, each scaled up by how much larger
-// this run's scale is than its own (a smaller run keeps the peak), plus memoryMargin, held between
-// floor and ceiling.
+// with nothing remembered; else the largest remembered peak plus memoryMargin, held between floor
+// and ceiling. While no remembered run was at least this run's scale, each peak is scaled up by
+// how much larger this run is than its own (a smaller run keeps the peak); once one was, what was
+// measured is the evidence and the prediction from smaller runs is dropped: a suite split over six
+// test JVMs on its second run was reserved six times its one JVM's peak for as long as that
+// sample was remembered.
 func reservation(declared, ceiling, floor int64, samples []journal.MemorySample, scale int64) int64 {
-	var peak int64
+	var peak, predicted int64
+	measured := false
 	for _, s := range samples {
 		if s.Peak <= 0 {
 			continue
 		}
-		p := s.Peak
+		peak = max(peak, s.Peak)
 		if scale > 0 && s.Scale > 0 && scale > s.Scale {
-			p = int64(float64(p) * float64(scale) / float64(s.Scale))
+			predicted = max(predicted, int64(float64(s.Peak)*float64(scale)/float64(s.Scale)))
+		} else {
+			measured = true
 		}
-		peak = max(peak, p)
 	}
 	if peak <= 0 {
 		return declared
+	}
+	if !measured {
+		peak = max(peak, predicted)
 	}
 	want := peak + max(memoryMarginFloor, int64(float64(peak)*memoryMargin))
 	if ceiling > 0 {
