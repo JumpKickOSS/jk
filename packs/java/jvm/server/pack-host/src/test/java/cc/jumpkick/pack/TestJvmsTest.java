@@ -24,8 +24,16 @@ class TestJvmsTest {
 
     @Test
     void aShortSuiteStaysInOneJvmAndALongOneSplitsByItsWalls() {
-        Map<String, Long> quick = Map.of("a.A", 2_000L, "a.B", 3_000L);
+        Map<String, Long> quick = Map.of("a.A", 2_000L, "a.B", 2_000L);
         assertThat(TestJvms.plan(List.of(), quick, 0, 24).jvms()).isEqualTo(1);
+        // commons-text's walls: 22 s, its slowest 10 s: three JVMs, as jk's launcher splits it.
+        Map<String, Long> text = new LinkedHashMap<>();
+        text.put("a.ExtendedMessageFormat", 10_000L);
+        text.put("a.Interpolator", 4_000L);
+        text.put("a.FilterReader", 3_000L);
+        text.put("a.DoubleFormat", 2_500L);
+        for (int i = 0; i < 100; i++) text.put("a.T" + i, 25L);
+        assertThat(TestJvms.plan(List.of(), text, 0, 24).jvms()).isEqualTo(3);
         Map<String, Long> slow = new LinkedHashMap<>();
         for (int i = 0; i < 30; i++) slow.put("a.T" + i, 20_000L);
         assertThat(TestJvms.plan(List.of(), slow, 0, 24).jvms()).isBetween(2, 6);
@@ -66,14 +74,40 @@ class TestJvmsTest {
     }
 
     @Test
-    void eachJvmIsLeasedItsHeapAndJksOverheadBesideTheWorker() {
-        TestJvms.Plan p = TestJvms.plan(List.of(), Map.of(), 120, 24);
-        assertThat(p.heapBytes()).isEqualTo(TestJvms.DEFAULT_HEAP);
-        assertThat(p.childBytes()).isEqualTo(2 * (384 * MIB + 160 * MIB));
+    void eachJvmIsLeasedItsHeapAndJksOverheadBesideTheWorkerAndReservedWhatItIsExpectedToHold() {
+        TestJvms.Plan p = TestJvms.planSplit(List.of(), 0, 120, 24, 2048 * MIB);
+        assertThat(p.heapBytes()).isEqualTo(2048 * MIB);
+        // The ceiling: the heap and jk's overhead per JVM; the reservation: jk's prior per JVM.
+        assertThat(p.childBytes()).isEqualTo(2 * (2048 * MIB + 256 * MIB));
+        assertThat(p.reserveBytes()).isEqualTo(2 * TestJvms.EXPECTED_PER_JVM);
         assertThat(p.slots()).isEqualTo(2 * TestJvms.SLOTS_PER_JVM);
-        TestJvms.Plan own = TestJvms.plan(List.of("-Xmx2g"), Map.of(), 10, 24);
+        TestJvms.Plan own = TestJvms.planSplit(List.of("-Xmx2g"), 0, 10, 24, 512 * MIB);
         assertThat(own.heapBytes()).isEqualTo(-1); // the suite's own flag stands
         assertThat(own.childBytes()).isEqualTo(2048 * MIB + 256 * MIB);
+        // A small heap is reserved no more than its ceiling.
+        TestJvms.Plan small = TestJvms.planSplit(List.of("-Xmx64m"), 0, 10, 24, 2048 * MIB);
+        assertThat(small.reserveBytes()).isEqualTo(small.childBytes()).isEqualTo(64 * MIB + 160 * MIB);
+    }
+
+    /**
+     * A suite that sets no heap starts where jk's engine starts a test JVM it has not seen
+     * (LearnedHeaps.firstHeap under its testCeiling): a quarter of the budget, at most 2 GiB, in
+     * whole 64 MiB, at least 256 MiB, never past a quarter of the RAM. commons-text's suite, which
+     * ran out at 384 and 768 MiB and passed at 1.5 GiB, runs once on this box's 2 GiB.
+     */
+    @Test
+    void theFirstHeapIsShapedByTheMachineAsJksEnginesWas() {
+        long gib = 1024 * MIB;
+        assertThat(TestJvms.firstHeap(27 * gib, 30 * gib)).isEqualTo(2 * gib); // this box
+        assertThat(TestJvms.firstHeap(6 * gib, 8 * gib)).isEqualTo(1536 * MIB); // 8 GiB, 2 GiB reserve
+        assertThat(TestJvms.firstHeap(2 * gib + 100 * MIB, 4 * gib)).isEqualTo(512 * MIB); // whole 64 MiB
+        assertThat(TestJvms.firstHeap(512 * MIB, gib)).isEqualTo(TestJvms.HEAP_FLOOR);
+        assertThat(TestJvms.firstHeap(64 * gib, 4 * gib)).isEqualTo(gib); // a quarter of the RAM
+        assertThat(TestJvms.firstHeap(0, 0)).isEqualTo(TestJvms.FIRST_CAP); // nothing known
+        assertThat(TestJvms.firstHeap()).isBetween(TestJvms.HEAP_FLOOR, TestJvms.FIRST_CAP);
+        // jk's engine's flags for that heap: it starts small and stays under 512 MiB while it can.
+        assertThat(TestJvms.heapFlags(2 * gib)).containsExactly("-Xms64m", "-Xmx2048m", "-XX:SoftMaxHeapSize=512m");
+        assertThat(TestJvms.heapFlags(48 * MIB)).containsExactly("-Xms48m", "-Xmx48m", "-XX:SoftMaxHeapSize=48m");
     }
 
     @Test
@@ -90,14 +124,14 @@ class TestJvmsTest {
     @Test
     void aJvmPerClassRunsHalfTheCoresAtOnce() {
         // commons-io: -Xmx25M per class, 260 classes, 7 cores: three JVMs, not the cold split's one.
-        TestJvms.Plan cold = TestJvms.planSplit(List.of("-Xmx25M"), 0, 260, 7);
+        TestJvms.Plan cold = TestJvms.planSplit(List.of("-Xmx25M"), 0, 260, 7, 2048 * MIB);
         assertThat(cold.jvms()).isEqualTo(1);
-        TestJvms.Plan p = TestJvms.perClass(cold, List.of("-Xmx25M"), 260, 7);
+        TestJvms.Plan p = TestJvms.perClass(cold, List.of("-Xmx25M"), 260, 7, 2048 * MIB);
         assertThat(p.jvms()).isEqualTo(3);
         assertThat(p.heapBytes()).isEqualTo(-1);
         assertThat(p.childBytes()).isEqualTo(3 * TestJvms.perJvm(25L << 20));
-        assertThat(TestJvms.perClass(cold, List.of(), 2, 24).jvms()).isEqualTo(2);
-        assertThat(TestJvms.perClass(TestJvms.planSplit(List.of(), 6, 0, 24), List.of(), 400, 8)
+        assertThat(TestJvms.perClass(cold, List.of(), 2, 24, 2048 * MIB).jvms()).isEqualTo(2);
+        assertThat(TestJvms.perClass(TestJvms.planSplit(List.of(), 6, 0, 24, 2048 * MIB), List.of(), 400, 8, 2048 * MIB)
                         .jvms())
                 .isEqualTo(6);
     }

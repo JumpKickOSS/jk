@@ -80,6 +80,9 @@ final class CaseRun {
     /** The wall of each top-level class this run finished, for the next plan's split. */
     private final Map<String, Long> classWalls = new ConcurrentHashMap<>();
 
+    /** The top-level classes this run's test JVMs finished (their class container ended). */
+    private final Set<String> finishedClasses = ConcurrentHashMap.newKeySet();
+
     CaseRun(PackWorkerMain.Exec x, Map<String, Object> spec, Rpc.Call call) {
         this.x = x;
         this.call = call;
@@ -187,6 +190,10 @@ final class CaseRun {
         }
         if (exit != 0 && J.num(spec, "heapBytes", 0) > 0) {
             exit = climb(exit, jvms, cp, childEnv, tmpRoot, scratch, scan, javaHome, reads, tags);
+            // Where the ladder ended, for every JVM the suite plans: jkd leases that much to the
+            // next run, which starts there (startOnRememberedRung), whether this climb asked jkd
+            // for more or fit in what the suite already held.
+            if (climbedTo > 0) x.childCeiling.set(want * TestJvms.perJvm(climbedTo));
         }
         long ranMs = (Clock.SYSTEM.nanos() - ranFrom) / 1_000_000;
         if (wallsFile != null && !classWalls.isEmpty()) rememberWalls(wallsFile, walls, queue, jvms, ranMs);
@@ -324,7 +331,11 @@ final class CaseRun {
         Map<String, Object> env = J.map(spec, "env");
         try (Writer w = Files.newBufferedWriter(argfile, StandardCharsets.UTF_8)) {
             long heap = heapOverride > 0 ? heapOverride : J.num(spec, "heapBytes", 0);
-            if (heap > 0) w.write("-Xmx" + (heap >> 20) + "m\n");
+            // A heap the pack planned starts small and grows to its -Xmx as the suite needs, as
+            // jk's engine starts a test JVM: the ceiling costs nothing resident until it is used.
+            if (heap > 0) {
+                for (String flag : TestJvms.heapFlags(heap)) w.write(flag + "\n");
+            }
             // A heap the pack planned (not the suite's own) climbs when a JVM runs out of it: the
             // JVM marks its own exhaustion (HotSpot's OnOutOfMemoryError, never a test's own
             // OutOfMemoryError), in a directory per test JVM.
@@ -405,6 +416,8 @@ final class CaseRun {
                     if ("discovered".equals(J.str(e, "event", ""))) {
                         String c = J.str(e, "class");
                         if (c != null && !c.isBlank()) classes.add(c);
+                    } else if ("peak".equals(J.str(e, "event", ""))) {
+                        reportPeak(proc.pid(), J.num(e, "bytes", 0));
                     }
                 } catch (RuntimeException skip) {
                     // not an event
@@ -431,14 +444,22 @@ final class CaseRun {
         // hands its stdin to (a REPL, a prompt), ends instead of waiting for input.
         proc.getOutputStream().close();
         // Pipe readers on platform threads: a virtual thread blocked in a pipe read pins its carrier.
+        long pid = proc.pid();
         Future<?> errPump =
-                JkThreads.platform().submit(() -> pump(proc.getErrorStream(), "stderr", false, null, watch));
-        Future<?> outPump = JkThreads.platform().submit(() -> pump(proc.getInputStream(), "stdout", true, pull, watch));
+                JkThreads.platform().submit(() -> pump(proc.getErrorStream(), "stderr", false, null, watch, pid));
+        Future<?> outPump =
+                JkThreads.platform().submit(() -> pump(proc.getInputStream(), "stdout", true, pull, watch, pid));
         int exit = waitFor(proc, watch, javaHome, pull);
         await(outPump);
         await(errPump);
         if (pull != null) pull.commands.close();
         return exit;
+    }
+
+    /** Test JVM {@code pid}'s own reading of the most it held, as it ended. */
+    private void reportPeak(long pid, long bytes) {
+        ChildPeak peak = childPeak;
+        if (peak != null) peak.report(pid, bytes);
     }
 
     private void watch(Process proc) {
@@ -471,6 +492,9 @@ final class CaseRun {
 
     /** The heap a re-run uses instead of the planned one; 0 for the planned heap. */
     private long heapOverride;
+
+    /** The heap the ladder last ran the suite's JVMs at; 0 when it did not climb. */
+    private long climbedTo;
 
     /** The classes a split run's JVMs held when they ran out of heap. */
     private final Set<String> ranOutClasses = new LinkedHashSet<>();
@@ -513,9 +537,11 @@ final class CaseRun {
         boolean whole = jvms <= 1 && classesPerJvm(spec) == 0;
         while (true) {
             List<String> again;
+            Set<String> kept = Set.of();
             if (whole) {
                 if (anyHung || !SuiteHeapRun.ranOut(marks(scratch, 0))) return exit;
                 again = List.of();
+                kept = finishedClean(tags);
             } else {
                 synchronized (ranOutClasses) {
                     again = new ArrayList<>(ranOutClasses);
@@ -523,7 +549,11 @@ final class CaseRun {
                 }
                 if (again.isEmpty()) return exit;
             }
-            String who = whole ? "the test JVM" : "the test JVM running " + String.join(", ", again);
+            String who = !whole
+                    ? "the test JVM running " + String.join(", ", again)
+                    : kept.isEmpty()
+                            ? "the test JVM"
+                            : "the test JVM (" + kept.size() + " classes it finished green are kept)";
             Long next = HeapLadder.next(ranOut, 0, ceiling);
             if (next == null) {
                 diagnostic(
@@ -558,15 +588,19 @@ final class CaseRun {
                     who + " ran out of heap at " + WorkerLeases.format(ranOut.getLast()) + "; running it again at "
                             + WorkerLeases.format(next));
             heapOverride = next;
-            if (whole) spool().clear();
+            climbedTo = next;
+            if (whole && kept.isEmpty()) spool().clear();
+            else if (whole) spool().dropClassesExcept(kept);
             else spool().dropClasses(new HashSet<>(again));
             synchronized (errors) {
                 errors.clear();
             }
             SuiteHeapRun.forget(marks(scratch, 0));
             if (whole) {
+                // Only what the JVM that ran out did not finish green runs again.
+                List<String> rest = kept.isEmpty() ? tags : withoutClasses(tags, new ArrayList<>(kept));
                 Path argfile =
-                        argfile(scratch, 0, cp, tmpRoot, reads.flags(), List.of("--scan-classpath=" + scan), tags);
+                        argfile(scratch, 0, cp, tmpRoot, reads.flags(), List.of("--scan-classpath=" + scan), rest);
                 exit = runOne(argfile, env, javaHome, null);
             } else {
                 SuiteHeapRun.forget(marks(scratch, 1));
@@ -575,6 +609,18 @@ final class CaseRun {
             if (exit == 0) return 0;
             ranOut.add(next);
         }
+    }
+
+    /**
+     * The classes a suite in one JVM finished with no failed case, which a run on more heap need
+     * not repeat: jk's engine re-ran only what ran out (its RetryLoop), never a class that passed.
+     * None when the selection names methods (the class filter cannot leave classes out of it).
+     */
+    private Set<String> finishedClean(List<String> tags) {
+        if (!leavable(tags)) return Set.of();
+        Set<String> kept = new LinkedHashSet<>(finishedClasses);
+        kept.removeAll(spool().failedClasses());
+        return kept;
     }
 
     /** A quarter of this host's RAM: the most heap a test JVM climbs to (jk's test ceiling). */
@@ -889,13 +935,14 @@ final class CaseRun {
         return tail.isEmpty() ? "" : ": " + String.join(" | ", tail);
     }
 
-    private void pump(InputStream in, String stream, boolean protocol, @Nullable Pull pull, @Nullable TestWatch watch) {
+    private void pump(
+            InputStream in, String stream, boolean protocol, @Nullable Pull pull, @Nullable TestWatch watch, long pid) {
         try (BufferedReader r = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
             String line;
             while ((line = r.readLine()) != null) {
                 if (watch != null) watch.line();
                 if (protocol && line.startsWith(PREFIX)) {
-                    event(line.substring(PREFIX.length()), pull, watch);
+                    event(line.substring(PREFIX.length()), pull, watch, pid);
                 } else {
                     synchronized (tail) {
                         tail.addLast(line);
@@ -909,7 +956,7 @@ final class CaseRun {
         }
     }
 
-    private void event(String json, @Nullable Pull pull, @Nullable TestWatch watch) {
+    private void event(String json, @Nullable Pull pull, @Nullable TestWatch watch, long pid) {
         Map<String, Object> e;
         try {
             e = Rpc.asMap(MiniJson.parse(json));
@@ -917,6 +964,10 @@ final class CaseRun {
             return;
         }
         String kind = J.str(e, "event", "");
+        if (kind.equals("peak")) {
+            reportPeak(pid, J.num(e, "bytes", 0));
+            return;
+        }
         String type = J.str(e, "type", "");
         if (kind.equals("ready")) {
             if (pull != null) pull.ready();
@@ -1002,7 +1053,9 @@ final class CaseRun {
             if (!m.group(1).equals("engine")) segs.add(m.group(1) + ":" + m.group(2));
         }
         if (segs.size() == 1 && segs.get(0).startsWith("class:") && ms >= 0) {
-            classWalls.put(segs.get(0).substring("class:".length()), ms);
+            String c = segs.get(0).substring("class:".length());
+            classWalls.put(c, ms);
+            finishedClasses.add(c);
         }
     }
 

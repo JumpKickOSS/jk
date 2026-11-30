@@ -337,6 +337,8 @@ public final class PackHostMain {
             JkdHttp.through(through);
             String cache = J.str(J.map(p, "cache"), "dir", "");
             ideModels = new IdeModels(members, resolutions, through, cache.isEmpty() ? null : Path.of(cache));
+            // What a test JVM's first heap is shaped by: the budget jkd leases from.
+            TestJvms.budget(J.num(p, "memoryBudgetBytes", 0));
             return descriptor();
         }
 

@@ -5,7 +5,9 @@ import cc.jumpkick.engine.plugin.HeapFlags;
 import cc.jumpkick.engine.plugin.HeapLadder;
 import cc.jumpkick.host.AtomicWrites;
 import cc.jumpkick.test.TestWorkers;
+import com.sun.management.OperatingSystemMXBean;
 import java.io.IOException;
+import java.lang.management.ManagementFactory;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -14,6 +16,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * How many test JVMs one suite runs in, how large each is, and what the test action declares to
@@ -28,8 +31,55 @@ import java.util.Map;
  */
 final class TestJvms {
 
-    /** The heap of a test JVM whose suite sets none: what the pack has given every suite so far. */
-    static final long DEFAULT_HEAP = 384L << 20;
+    /**
+     * The most a first heap asks for, however large the budget: jk's engine's ({@code
+     * LearnedHeaps.FIRST_CAP_BYTES}).
+     */
+    static final long FIRST_CAP = 2L << 30;
+
+    /** The least heap the pack plans a test JVM: jk's engine's ({@code LearnedHeaps.FLOOR_BYTES}). */
+    static final long HEAP_FLOOR = 256L << 20;
+
+    /** Planned heaps are whole multiples of this ({@code LearnedHeaps.STEP_BYTES}). */
+    static final long HEAP_STEP = 64L << 20;
+
+    /**
+     * The initial heap of a test JVM whose heap the pack plans, as jk's engine starts one ({@code
+     * HeapPlan.XMS_FLOOR}): it grows toward its {@code -Xmx} only as the suite needs, so a generous
+     * ceiling costs nothing resident.
+     */
+    static final long INITIAL_HEAP = 64L << 20;
+
+    /**
+     * What one test JVM is expected to hold before any run of its suite was measured: what jkd sets
+     * aside for it ({@code cost.childReserveBytes}), apart from its ceiling; jk's engine's prior for
+     * a JVM it had not seen ({@code LearnedHeaps.PRIOR_BYTES}). Once a run's peak is remembered,
+     * jkd reserves that instead, and it charges what is resident when that is more.
+     */
+    static final long EXPECTED_PER_JVM = 512L << 20;
+
+    /**
+     * The heap a collector that reads it tries to stay under while it can ({@code
+     * -XX:SoftMaxHeapSize}), as jk's engine started a test JVM: {@code -Xms64m -Xmx2048m
+     * -XX:SoftMaxHeapSize=512m} on this project's 30 GiB box.
+     */
+    static final long SOFT_HEAP = 512L << 20;
+
+    /** The flags of a test JVM whose heap the pack planned at {@code heap}. */
+    static List<String> heapFlags(long heap) {
+        return List.of(
+                "-Xms" + (Math.min(heap, INITIAL_HEAP) >> 20) + "m",
+                "-Xmx" + (heap >> 20) + "m",
+                "-XX:SoftMaxHeapSize=" + (Math.min(heap, SOFT_HEAP) >> 20) + "m");
+    }
+
+    /** The memory budget jkd told the host ({@code pack/describe}); 0 until it did. */
+    private static final AtomicLong BUDGET = new AtomicLong();
+
+    /** Record the memory budget jkd leases from ({@code pack/describe}'s {@code memoryBudgetBytes}). */
+    static void budget(long bytes) {
+        BUDGET.set(Math.max(0, bytes));
+    }
 
     /** What the driving {@code junit} worker holds for its first suite (heap, metaspace, the JFR read). */
     static final long WORKER_BYTES = 192L << 20;
@@ -46,9 +96,12 @@ final class TestJvms {
 
     /**
      * A suite whose recorded walls add up to less than this runs in one JVM: a second JVM's start
-     * and memory cost more than it saves.
+     * and memory cost more than it saves. Above it the split is jk's launcher's ({@code
+     * TestWorkers.autoCount}: the walls over the slowest, which had no such floor): commons-text's
+     * 20 s of walls, its slowest 5–10 s, ran in one JVM for 23 s at 30 s here, where jk's launcher
+     * ran it in 9–15 s.
      */
-    static final long SPLIT_FROM_MS = 30_000;
+    static final long SPLIT_FROM_MS = 5_000;
 
     /** With no recorded walls, one JVM per this many test classes (by their sources), at least one. */
     static final int COLD_CLASSES_PER_JVM = 40;
@@ -72,9 +125,11 @@ final class TestJvms {
 
     /**
      * The test JVMs of one suite: how many, the heap of each ({@code -1} when the suite sets its
-     * own), and what they hold together (the execution's {@code cost.childBytes}).
+     * own), the most they hold together (the execution's {@code cost.childBytes}, their ceiling)
+     * and what they are expected to hold before a run was measured ({@code
+     * cost.childReserveBytes}).
      */
-    record Plan(int jvms, long heapBytes, long childBytes) {
+    record Plan(int jvms, long heapBytes, long childBytes, long reserveBytes) {
         /** The run slots the suite's action takes. */
         int slots() {
             return jvms * SLOTS_PER_JVM;
@@ -88,23 +143,64 @@ final class TestJvms {
      * last walls and {@code sourceClasses} its test sources counted, on a machine of {@code cores}.
      */
     static Plan plan(List<String> jvmArgs, Map<String, Long> walls, int sourceClasses, int cores) {
-        return planSplit(jvmArgs, walls.isEmpty() ? 0 : splitOf(walls, cores), sourceClasses, cores);
+        return planSplit(jvmArgs, walls.isEmpty() ? 0 : splitOf(walls, cores), sourceClasses, cores, firstHeap());
+    }
+
+    /**
+     * The heap of a test JVM whose suite sets none, on this host: {@link #firstHeap(long, long)} of
+     * the budget jkd told the host (else this host's RAM less jkd's reserve) and its RAM.
+     */
+    static long firstHeap() {
+        long ram = ramBytes();
+        long budget = BUDGET.get();
+        if (budget <= 0 && ram > 0) budget = ram - Math.max(2L << 30, ram / 10);
+        return firstHeap(budget, ram);
+    }
+
+    /**
+     * The heap of a test JVM whose suite sets none, as jk's engine sizes a test JVM it has not seen
+     * ({@code LearnedHeaps.firstHeap}, under its {@code testCeiling}): a quarter of {@code budget},
+     * at most {@link #FIRST_CAP}, a whole multiple of {@link #HEAP_STEP}, at least {@link
+     * #HEAP_FLOOR}, and no more than a quarter of the host's {@code ram} (the most a test JVM climbs
+     * to). A heap is a ceiling, not what the JVM holds: it starts at {@link #INITIAL_HEAP} and
+     * grows as the suite needs, so a suite that fits in less holds less, and one that needs a
+     * gigabyte runs once instead of climbing the ladder from a few hundred megabytes. Unknown
+     * figures ({@code 0}) leave {@link #FIRST_CAP}.
+     */
+    static long firstHeap(long budget, long ram) {
+        long heap = budget > 0 ? Math.min(budget / 4, FIRST_CAP) : FIRST_CAP;
+        if (ram > 0) heap = Math.min(heap, ram / 4);
+        heap = heap / HEAP_STEP * HEAP_STEP;
+        return Math.max(HEAP_FLOOR, heap);
+    }
+
+    /** This host's RAM; 0 when not known. */
+    static long ramBytes() {
+        if (ManagementFactory.getOperatingSystemMXBean() instanceof OperatingSystemMXBean os) {
+            return Math.max(0, os.getTotalMemorySize());
+        }
+        return 0;
     }
 
     /**
      * {@link #plan} from a split recorded as a count ({@link #splitFile}; 0 when none was), so a
      * plan reads one number that moves only when the split does, not walls that move every run.
      */
-    static Plan planSplit(List<String> jvmArgs, int split, int sourceClasses, int cores) {
+    static Plan planSplit(List<String> jvmArgs, int split, int sourceClasses, int cores, long firstHeap) {
         long own = HeapFlags.parseXmx(jvmArgs);
-        long heap = own > 0 ? own : DEFAULT_HEAP;
+        long heap = own > 0 ? own : firstHeap;
         int share = Math.max(1, cores / 4);
         int jvms = split > 0
                 ? split
                 : Math.max(1, Math.min(Math.min(share, COLD_MAX_JVMS), sourceClasses / COLD_CLASSES_PER_JVM));
         jvms = Math.max(1, jvms);
+        return plan(jvms, heap, own > 0);
+    }
+
+    /** {@code jvms} JVMs of {@code heap} each, the suite's own heap when {@code own}. */
+    private static Plan plan(int jvms, long heap, boolean own) {
         long perJvm = perJvm(heap);
-        return new Plan(jvms, own > 0 ? -1 : heap, jvms * perJvm);
+        return new Plan(jvms, own ? -1 : heap, jvms * perJvm, jvms * Math.min(perJvm, EXPECTED_PER_JVM));
     }
 
     /**
@@ -113,11 +209,11 @@ final class TestJvms {
      * many run at once as half the cores (never more than the {@code classes}), however few the
      * plain split would fork.
      */
-    static Plan perClass(Plan p, List<String> jvmArgs, int classes, int cores) {
+    static Plan perClass(Plan p, List<String> jvmArgs, int classes, int cores, long firstHeap) {
         long own = HeapFlags.parseXmx(jvmArgs);
-        long heap = own > 0 ? own : DEFAULT_HEAP;
+        long heap = own > 0 ? own : firstHeap;
         int jvms = Math.max(p.jvms(), Math.min(Math.max(1, cores / 2), Math.max(1, classes)));
-        return new Plan(jvms, p.heapBytes(), jvms * perJvm(heap));
+        return plan(jvms, heap, own > 0);
     }
 
     /** The JVMs a suite whose classes last took {@code walls} splits over, on a machine of {@code cores}. */

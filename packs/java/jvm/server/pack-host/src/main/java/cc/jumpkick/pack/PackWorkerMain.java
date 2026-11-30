@@ -297,7 +297,9 @@ public final class PackWorkerMain {
                 "leftOut",
                 x.leftOut.isEmpty() ? null : List.copyOf(x.leftOut),
                 "childPeakBytes",
-                x.childPeak.get() > 0 ? x.childPeak.get() : null);
+                x.childPeak.get() > 0 ? x.childPeak.get() : null,
+                "childCeilingBytes",
+                x.childCeiling.get() > 0 ? x.childCeiling.get() : null);
     }
 
     /** One execution's op, run on this thread. */
@@ -933,6 +935,11 @@ public final class PackWorkerMain {
         final List<String> leftOut = new CopyOnWriteArrayList<>();
         /** What the processes the execution started held together at most; 0 unmeasured. */
         final AtomicLong childPeak = new AtomicLong();
+        /**
+         * What the processes the execution started needed leased, when its own heap ladder ended
+         * past what jkd leased them: where jkd starts the next run's; 0 when no more.
+         */
+        final AtomicLong childCeiling = new AtomicLong();
 
         Exec(Rpc rpc, String exec, Map<String, Object> params) {
             this.rpc = rpc;

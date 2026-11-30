@@ -153,17 +153,20 @@ final class CaseLaunches {
         Path wallsFile = TestJvms.wallsFile(reads.readsFile());
         // The split the last run recorded (a count), not its walls: those move with every run.
         int split = TestJvms.readSplit(TestJvms.splitFile(reads.readsFile()));
+        long firstHeap = TestJvms.firstHeap();
         TestJvms.Plan jvms = TestJvms.planSplit(
                 jvmArgs,
                 split,
                 split == 0 ? countFiles(a.m.dir(), a.l.testRoot(), ".java") : 0,
-                Runtime.getRuntime().availableProcessors());
+                Runtime.getRuntime().availableProcessors(),
+                firstHeap);
         if (b.build().testJvm().classesPerJvm() > 0) {
             jvms = TestJvms.perClass(
                     jvms,
                     jvmArgs,
                     countFiles(a.m.dir(), a.l.testRoot(), ".java"),
-                    Runtime.getRuntime().availableProcessors());
+                    Runtime.getRuntime().availableProcessors(),
+                    firstHeap);
         }
         Map<String, Object> fixedEnv = new LinkedHashMap<>(reads.fixedEnv());
         // A suite's env over the module's, the profile's over both (jk's TestLaunch and Profile).
@@ -210,16 +213,19 @@ final class CaseLaunches {
                 true,
                 "cacheable",
                 reads.uncacheable() == null ? null : false,
-                // Run slots per test JVM (TestJvms.SLOTS_PER_JVM), and the memory they and the
-                // worker driving them are leased: jkd admits the suite against the host's budget.
-                // Their memory grows with how many there are (cost.scale): jkd scales the peak it
-                // remembers for them by it.
+                // Run slots per test JVM (TestJvms.SLOTS_PER_JVM), and the memory they may grow
+                // to and are expected to hold: jkd admits the suite against the host's budget on
+                // what they hold (it charges what is resident when that is more), under the
+                // ceiling. Their memory grows with how many there are (cost.scale): jkd scales
+                // the peak it remembers for them by it.
                 "cost",
                 J.obj(
                         "threads",
                         jvms.plan().slots(),
                         "childBytes",
                         jvms.plan().childBytes(),
+                        "childReserveBytes",
+                        jvms.plan().reserveBytes(),
                         "scale",
                         jvms.plan().jvms()),
                 // The test JVMs start with the job's environment (the caller's), as far as the

@@ -26,6 +26,26 @@ class CaseSpoolTest {
                 ms);
     }
 
+    /**
+     * A suite in one JVM that ran out of heap keeps the classes it finished green: the others'
+     * cases go, and the classes with a failed case are named (they run again).
+     */
+    @Test
+    void keepsOnlyTheClassesNamedAndNamesTheFailedOnes(@TempDir Path tmp) throws IOException {
+        try (CaseSpool spool = new CaseSpool(tmp.resolve(".results.cases"))) {
+            spool.add(c("a.GreenTest", "adds", "passed", 3));
+            spool.add(c("a.BigTest", "holds", "failed", 4));
+            spool.add(c("a.HalfTest", "first", "passed", 1));
+            assertThat(spool.failedClasses()).containsExactly("a.BigTest");
+            spool.dropClassesExcept(Set.of("a.GreenTest"));
+            assertThat(spool.failed()).isZero();
+            assertThat(spool.failedClasses()).isEmpty();
+            assertThat(spool.isEmpty()).isFalse();
+            spool.dropClassesExcept(Set.of());
+            assertThat(spool.isEmpty()).isTrue();
+        }
+    }
+
     @Test
     void writesTheCasesThenTheirContainersCounted(@TempDir Path tmp) throws IOException {
         Path spoolFile = tmp.resolve(".results.cases");

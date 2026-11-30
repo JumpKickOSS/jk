@@ -12,6 +12,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -102,6 +103,20 @@ final class CaseSpool implements Closeable {
     /** Drop the cases under the top-level containers {@code classes}: those classes run again. */
     synchronized void dropClasses(Set<String> classes) {
         drop(r -> !r.path.isEmpty() && classes.contains(String.valueOf(r.path.getFirst())));
+    }
+
+    /** The top-level containers with a failed case among those kept. */
+    synchronized Set<String> failedClasses() {
+        Set<String> out = new HashSet<>();
+        for (Row r : rows) {
+            if (!r.dropped && r.outcome == FAILED && !r.path.isEmpty()) out.add(String.valueOf(r.path.getFirst()));
+        }
+        return out;
+    }
+
+    /** Drop the cases under every top-level container but {@code kept}: the others run again. */
+    synchronized void dropClassesExcept(Set<String> kept) {
+        drop(r -> r.path.isEmpty() || !kept.contains(String.valueOf(r.path.getFirst())));
     }
 
     private void drop(Predicate<Row> which) {
