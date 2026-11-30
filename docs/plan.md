@@ -1781,7 +1781,9 @@ JK-25CJB, JK-8EJCM):
   name-matched sites are shown, not counted. The roots persist in the graph's table. The Go pack
   needs none: it already states what the go command never builds (`gograph.NeverBuilt`).
 - commons-lang from an empty home: build and test green, `usages CharSequenceUtils.indexOf` and
-  `usages -t MemberUtils.isPackage` complete (were "Not complete: 2 of 629 files").
+  `usages -t MemberUtils.isPackage` complete (were "Not complete: 2 of 629 files"). On jk's tree
+  the background test compile now ends exact and complete (`TestJavaTestsExactCost`, 46 s as
+  before; it stayed mixed for 210 files no build compiles).
 
 ## 9. Risks
 
