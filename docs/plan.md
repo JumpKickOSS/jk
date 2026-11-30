@@ -896,8 +896,13 @@ Losses: assertj's sampled test peak 2.9–3.0 GiB against 2.1–2.5 (ticket 42);
 s against Maven's 509 s (39). Since branch `testjar` (worker S26): a test module runs on the module
 path over its siblings' jars (`TestModules`; gson's test-jpms 11/1/0), a nested class an engine
 reports alone is left out for every engine as Surefire and Gradle (`MemberClasses`), and a launcher
-or engine the module declares stays the tests' (mockito-junit-jupiter 42/0/5 as Gradle's). Not
-done: a member tested on its own jar with jar excludes (41, 48). Tests: `TestJavaRunnerOutOfTheTestsView`, `TestJavaVintageClassByClass`,
+or engine the module declares stays the tests' (mockito-junit-jupiter 42/0/5 as Gradle's). Since
+branch `excludes` (worker S29, JK-FDN50, JK-JEMQR): `jk import` carries Surefire's includes and
+excludes (`regex:` patterns, `nested-classes` where a POM's own excludes drop the default) and
+Gradle's test include, `java-test-fixtures` jar classpath and jar excludes as `[java.test]
+include-classes`, `exclude-classes`, `nested-classes`, `on-jar` and `[java.jar] exclude`, which
+the pack honours: guava 1,723,779/1/519 (Maven 1,723,780/0/519), mockito-core 2213/0/74. Not done:
+a sibling's tests on a member's jar (scoreboard ticket 51). Tests: `TestJavaRunnerOutOfTheTestsView`, `TestJavaVintageClassByClass`,
 `TestThreadTest`, `ClassByClassTest`, `TestRunnerOnlyRowsTest`.
 
 **Blocked rows (branch `blockedrows`, 2026-11-29).** `jk test -g` sends `tests.guard` (the

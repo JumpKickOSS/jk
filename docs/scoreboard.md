@@ -339,6 +339,7 @@ own classpath and selection read from a copy of mockito with Develocity removed,
 | 36 | `testRunnerOnlyRows` moved every root `jk lock` adds below the tests with the runner, also one the module declares itself: mockito-junit-jupiter declares `junit-jupiter-engine`, and its `StrictnessTest` starts a launcher of its own (`LauncherFactory.create()`), which found no engine. A launcher or engine the module declares stays the tests' | mockito-junit-jupiter: 7 of 11 failures | `ClasspathResolver.testRunnerOnlyRows` | `TestRunnerOnlyRowsTest` (two cases), `TestJavaDeclaredEngineIsTheTests` |
 | 37 | jk's root scan ran a static nested class an engine reports as a class of its own (only Vintage's were left out). Surefire's default `**/*$*` and Gradle's detection never do: Gradle ran `StrictnessTest` and the `@Nested` classes, never `StrictnessTest$StrictStubs` and the other examples its test launches and expects to fail. `MemberClasses` (was `VintageMemberClasses`) now leaves them out for every engine; `@Nested` classes sit under their outer class and run | mockito-junit-jupiter: 4 failures → 0, 42/0/5 as Gradle's 47 run, 5 skipped; assertj: 95 skips → 36 (Maven 44) | `test-runner` `MemberClasses` | `MemberClassesTest`, `TestJavaNestedClassesLeftOut` |
 | 38 | Tests with a `module-info.java` of their own ran on the class path against their siblings' classes trees, where gson's descriptor (fix 13: `META-INF/versions/9/`) makes no module. Such a member's test action now reads the siblings' jars (as Maven's verify and Gradle give tests jars; other members keep the classes trees, so their edit-test loop pays no jar), and the test JVM puts the test classes and the modules they require, transitively, on `--module-path` with `--add-modules <it>`, the rest on the class path, no `--add-opens` | gson test-jpms: 6 failures → 1 (11/1/0; ticket 44) | `PH/TestModules`, `PH/CaseLaunches`, `PH/SiblingGraph.siblings(…, packaged, …)`, `PH/CaseRun` | `TestModulesTest`, `TestJavaTestModuleOnItsSiblingsJars` |
+| 39 | Surefire's `<includes>`/`<excludes>` were rows (a `%regex[...]` not even an exclude) and a POM's own excludes, which replace Surefire's default `**/*$*`, did not make nested classes run; Gradle's test `include`, a test classpath holding the project's jar (`java-test-fixtures`) and `jar { exclude(...) }` were not read. Now `[java.test] include-classes` (Surefire's defaults where a POM declares only excludes), `exclude-classes` with `regex:` patterns over the binary name, `nested-classes`, `on-jar` (the tests read the member's jar) and `[java.jar] exclude` (globs over entry paths), each honoured by the pack (JK-FDN50, JK-JEMQR; branch `excludes`, worker S29) | guava 1,723,824/8/520 → 1,723,779/1/519 (Maven 1,723,780/0/519); mockito-core 2213/1/74 → 2213/0/74, exit 0 | `mvn/TestPlugins`, `gradle/GradleModuleSettings`, the model script, `ManifestBuildTable`, `ManifestJar`, `test/JUnitClassFilter`, `test/ForkSpec`, `testrunner/MemberClasses`, `PH/CaseLaunches`, `PH/PackageActions`, `PH/JarExcludes` | `PomTestPluginImportTest` (guava's POM), `GradleModelImporterTest`, `JUnitClassFilterTest`, `MemberClassesTest`, `JarExcludesTest`, `JkBuildParserProjectTest`, `TestJavaDeclaredTestClassSelection`, `TestJavaTestsReadTheJar` (both fail on main's pack) |
 
 ## Branch `gowall` (2026-11-30): the Go rows against the go command
 
@@ -547,7 +548,7 @@ JK-PKE6F passed 3 times each beside a 24-thread burner (load 26) and beside a 4 
     journal's details transcript, the run's results in memory) should be bounded or streamed. Go
     side (not this branch's). Reproduce: `-run 'TestRealProjects/guava$'`, or `jk test -m
     guava-tests -X` on an imported guava.
-38. **Maven import: Surefire `<includes>`/`<excludes>` are not carried.** guava's POM excludes
+38. (fixed on branch `excludes`, fix 39: guava-tests' 7 of 8 failures and the 41 cases more gone; `WriteReplaceOverridesTest` is ticket 50) **Maven import: Surefire `<includes>`/`<excludes>` are not carried.** guava's POM excludes
     `%regex[.*PackageSanityTests.*.class]`, `%regex[.*Tester.class]` and `%regex[.*[$]\d+.class]`
     (and includes nested classes, which Surefire's default excludes); jk runs those classes: 7 of
     guava-tests' 8 failures and 41 cases more, and likely guava-testlib's 12. Map them to the
@@ -566,7 +567,7 @@ JK-PKE6F passed 3 times each beside a 24-thread burner (load 26) and beside a 4 
     in a jar: an exploded directory without a root descriptor is no module. So the test action of
     a member with a test descriptor must take its siblings' jars (`<prefix>java:jar` output `jar`)
     in place of their classes, the planner side of 41. `PH/CaseRun.argfile`, `PH/CaseLaunches`.
-41. **mockito-core tests its jar** (JK-JEMQR, unfixed; branch `testjar` read Gradle's classpath: ticket 48).
+41. (fixed on branch `excludes`, fix 39) **mockito-core tests its jar** (JK-JEMQR; branch `testjar` read Gradle's classpath: ticket 48).
     `InlineDelegateByteBuddyMockMakerTest.testMockDispatcherIsRelocated` asserts
     `inject/MockMethodDispatcher.class` is absent, which is true of the jar only (`jar {
     exclude(...) }`; the class is copied as `inject-MockMethodDispatcher.raw` by
@@ -609,7 +610,7 @@ JK-PKE6F passed 3 times each beside a 24-thread burner (load 26) and beside a 4 
 47. **A rerun on a warm home waits 600 s for a 7.1 GiB lease and fails** (assertj-core-tests:
     "needs 7.1 GiB (6.7 GiB free of the 8.0 GiB worker budget)") where the first run's JVMs peaked
     at 1.4 GB: the remembered need is out of proportion (leases, S24/S25).
-48. **mockito-core tests its jar (JK-JEMQR, open).** Gradle's own test classpath for mockito-core
+48. (fixed on branch `excludes`, fix 39: `on-jar` from the test source set's runtime classpath, `[java.jar] exclude`; mockito-junit-jupiter still reads mockito-core's classes, not its jar, ticket 51) **mockito-core tests its jar (JK-JEMQR).** Gradle's own test classpath for mockito-core
     (printed by an init script) holds `build/libs/mockito-core-*.jar` and the test-fixtures jar,
     and no `build/classes/java/main`; mockito-junit-jupiter's holds mockito-core's jar. Needed:
     the Gradle import reading that classpath into a `[java.test]` key (the member's tests read its
@@ -618,3 +619,12 @@ JK-PKE6F passed 3 times each beside a 24-thread burner (load 26) and beside a 4 
 49. **mockito's `OsgiTest`** needs bnd-built OSGi bundles (mockito-core's `bundle {}` manifest,
     two extra source sets packaged as bundles) and `-DtestRuntimeBundles` from a Gradle
     `CommandLineArgumentProvider`: no OSGi support in the pack (a battery to file).
+50. **guava-tests' `WriteReplaceOverridesTest` sees an older Guava.** It scans every class its
+    loader can see; jk's test class path for guava-tests holds an external `guava-3x.x-jre.jar`
+    beside the workspace's guava (both 32.1.3 and 33.4.8 were in the run's store, each with
+    `ImmutableMultisetGwtSerializationDependencies`, the class it names), where Maven's reactor
+    guava wins mediation. Which declaration brings it (truth 1.4.5, caliper) is unread. Maven
+    passes it (branch `excludes`, S29's run).
+51. **mockito's sibling modules read mockito-core's classes, Gradle hands them its jar.** The
+    `on-jar` of branch `excludes` covers a member's own tests; a sibling's test classpath (Gradle:
+    mockito-core's jar for mockito-junit-jupiter) is still the classes tree. Not measured.

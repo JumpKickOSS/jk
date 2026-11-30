@@ -337,7 +337,9 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   against the build JDK as Maven does; since branch `runnerview` its test JVMs complete at the
   project's 1.5 GiB heap, guava-testlib 859,128/0/1 and guava-tests 864,696/8/519 against
   Maven's 859,117 and 865,182 run, the 8 and the cases more being classes guava's Surefire
-  excludes, which the import does not carry; the row fails because jkd, holding all 1.7 million
+  excludes; since branch `excludes` (JK-FDN50) the import carries them and both members run
+  1,723,779/1/519 against Maven's 1,723,780/0/519, the one `WriteReplaceOverridesTest`, which sees
+  an older Guava on jk's test class path (scoreboard ticket 50); the row fails because jkd, holding all 1.7 million
   cases, is killed at 7.5–10 GiB, and its test wall is 879 s against Maven's 509 s). **Green
   since branch `runnerview`:** assertj (20511/0/95 against Maven's 20479/0/44: the Vintage
   engine's tests one class at a time, the tests on a thread with no runner frame below them, a

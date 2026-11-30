@@ -4277,3 +4277,24 @@ not measured as a body-edit-then-test wall. The self-host run below is the build
 commit, which changes only members whose tests declare a module): cold 37.3 s, tree peak 1,643 MiB;
 warm no-op 0.35 s; body edit 0.47 s; ABI edit 10.3 s. BocaBox, not `runnerview`'s
 `bocaminipc-1` (63.2 s cold there): not comparable across boxes, no loss visible.
+
+## Branch `excludes`: a build's declared test selection, tests on the jar (2026-11-30, worker S29)
+
+Tickets JK-FDN50, JK-JEMQR; `docs/scoreboard.md` fix 39, tickets 50–51. BocaBox (24 cores, 30
+GiB), `TestRealProjects`, the Go jk only after the fix (Maven's reference run once, before),
+every run under `/var/tmp/jkd-heavy.lock`, other workers' runs beside it outside the lock; one run
+per cell: no timing claim beyond "not visibly worse".
+
+| row, `jk test` step | main (`28318dc5`, its pack) | this branch | reference |
+|---|---|---|---|
+| guava (guava-testlib + guava-tests) | 1,723,824 / 8 / 520, 518.4 s, 5,386 MiB (load 3.3) | 1,723,779 / 1 / 519, 522.7 s, 5,354 MiB (load 1.9) | Maven 3.9.11: 1,723,780 / 0 / 519, 363.9 s, 4,764 MiB (load 1.8) |
+| mockito-core | 2,213 / 1 / 74, exit 4, 31.2 s, 2,019 MiB (load 3.7) | 2,213 / 0 / 74, exit 0, 30.4 s, 2,164 MiB (load 4.8) | Gradle 2,199 / 0 / 75 (S17's run, not rerun) |
+
+guava's 7 failures and 45 cases more on main were the classes its Surefire `<excludes>` leave out
+(`PackageSanityTests`, the `*Tester` helpers); with them out and nested classes run (its own
+excludes replace Surefire's default `**/*$*`) the counts are Maven's to the case but one:
+`WriteReplaceOverridesTest` fails on jk only (an older Guava on the test class path, ticket 50).
+mockito-core's one failure was its jar test: the tests now read the jar, which leaves the
+dispatcher class out. **Possible loss**: mockito-core's sampled peak 145 MiB higher (the jar
+action now runs before the tests read it; one run each at different loads, not settled). The
+test-runner change keys every suite anew once (KeyContract SUITE recorded).
