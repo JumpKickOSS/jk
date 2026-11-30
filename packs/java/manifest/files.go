@@ -118,7 +118,7 @@ func RewriteFile(file string, write bool) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	out, err := Rewrite(src)
+	out, err := rewriteIn(filepath.Dir(file), src)
 	if err != nil {
 		return false, fmt.Errorf("%s: %w", file, err)
 	}
@@ -128,52 +128,199 @@ func RewriteFile(file string, write bool) (bool, error) {
 	if !write {
 		return true, nil
 	}
-	info, err := os.Stat(file)
-	if err != nil {
-		return false, err
+	return true, writeFile(file, out)
+}
+
+// rewriteIn rewrites src, the manifest of the module at dir: as a front end (RewriteFrontEnd)
+// when the module is one, else as JVM settings (Rewrite).
+func rewriteIn(dir string, src []byte) ([]byte, error) {
+	if FrontEndModule(dir, src) {
+		return RewriteFrontEnd(src)
+	}
+	return Rewrite(src)
+}
+
+// FrontEndModule reports whether the module at dir, whose manifest is src, is a Node front end:
+// it sets node (node = 24, or a [node] table), holds a package.json at its root and no JVM
+// sources, and is no workspace root. The Java-only jk built it as a resource jar; jkd's node pack
+// builds it, and a JVM member that depends on it carries its static files.
+func FrontEndModule(dir string, src []byte) bool {
+	var doc map[string]any
+	if toml.Unmarshal(src, &doc) != nil {
+		return false
+	}
+	if _, ok := doc[FrontEndPack]; !ok {
+		return false
+	}
+	if _, ok := doc["workspace"]; ok {
+		return false
+	}
+	if p, ok := doc["pack"].(string); ok && p != FrontEndPack {
+		return false
+	}
+	return isFile(filepath.Join(dir, "package.json")) && !jvmSources(dir)
+}
+
+// jvmSources reports whether dir holds JVM sources as the Java-only jk's NodeShape saw them: a
+// src/main/{java,kotlin,groovy,scala} directory, or such a file anywhere below src/.
+func jvmSources(dir string) bool {
+	for _, l := range []string{"java", "kotlin", "groovy", "scala"} {
+		if fi, err := os.Stat(filepath.Join(dir, "src", "main", l)); err == nil && fi.IsDir() {
+			return true
+		}
+	}
+	found := false
+	_ = filepath.WalkDir(filepath.Join(dir, "src"), func(p string, d fs.DirEntry, err error) error {
+		if err != nil || found {
+			return filepath.SkipDir
+		}
+		if d.IsDir() && d.Name() == "node_modules" {
+			return filepath.SkipDir
+		}
+		switch filepath.Ext(p) {
+		case ".java", ".kt", ".groovy", ".scala":
+			found = true
+			return filepath.SkipAll
+		}
+		return nil
+	})
+	return found
+}
+
+func isFile(p string) bool {
+	fi, err := os.Stat(p)
+	return err == nil && fi.Mode().IsRegular()
+}
+
+func writeFile(file string, out []byte) error {
+	mode := os.FileMode(0o644)
+	if info, err := os.Stat(file); err == nil {
+		mode = info.Mode().Perm()
 	}
 	tmp, err := os.CreateTemp(filepath.Dir(file), ".jk.toml-*")
 	if err != nil {
-		return false, err
+		return err
 	}
 	defer os.Remove(tmp.Name())
 	if _, err := tmp.Write(out); err != nil {
 		tmp.Close()
-		return false, err
+		return err
 	}
 	if err := tmp.Close(); err != nil {
-		return false, err
+		return err
 	}
-	if err := os.Chmod(tmp.Name(), info.Mode().Perm()); err != nil {
-		return false, err
+	if err := os.Chmod(tmp.Name(), mode); err != nil {
+		return err
 	}
-	return true, os.Rename(tmp.Name(), file)
+	return os.Rename(tmp.Name(), file)
 }
 
 // RewriteWorkspace rewrites every manifest WorkspaceFiles names under dir and returns the files
-// that changed (or would, when write is false). Every file is rewritten in memory first; nothing
-// is written when one of them is refused.
+// that changed or were made (or would be, when write is false). Every file is rewritten in memory
+// first; nothing is written when one of them is refused.
+//
+// A root module that keeps its front end beside its JVM sources ([node] dir = "web" in the old
+// format) gets it split off: jkd's packs plan one member each, so the front end becomes a member of
+// its own (web/jk.toml: pack = "node", [node] version), the root lists itself and it in
+// [workspace] members, and [java.node] dir tells the Java pack to carry its static files.
 func RewriteWorkspace(dir string, write bool) ([]string, error) {
 	files, err := WorkspaceFiles(dir)
 	if err != nil {
 		return nil, err
 	}
+	outs := map[string][]byte{}
 	var changed []string
-	for _, f := range files {
-		c, err := RewriteFile(f, false)
+	for i, f := range files {
+		src, err := os.ReadFile(f)
 		if err != nil {
 			return nil, err
 		}
-		if c {
+		out, err := rewriteIn(filepath.Dir(f), src)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", f, err)
+		}
+		if i == 0 {
+			extra, err := splitFrontEnd(dir, src, out)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", f, err)
+			}
+			for _, e := range extra {
+				if e.file == f {
+					out = e.data
+					continue
+				}
+				outs[e.file] = e.data
+				changed = append(changed, e.file)
+			}
+		}
+		if !bytes.Equal(src, out) {
+			outs[f] = out
 			changed = append(changed, f)
 		}
 	}
 	if write {
 		for _, f := range changed {
-			if _, err := RewriteFile(f, true); err != nil {
+			if err := writeFile(f, outs[f]); err != nil {
 				return nil, err
 			}
 		}
 	}
 	return changed, nil
+}
+
+type fileOut struct {
+	file string
+	data []byte
+}
+
+// splitFrontEnd is the files a side-by-side front end's split makes (see RewriteWorkspace): the
+// front end's jk.toml, and the root's rewritten text (out) with [workspace] members added. None
+// when the root is no JVM module with [node] dir naming a directory with a package.json, when it
+// is already a workspace, or when the front end already has a jk.toml.
+func splitFrontEnd(dir string, src, out []byte) ([]fileOut, error) {
+	var doc struct {
+		Name      string         `toml:"name"`
+		Node      any            `toml:"node"`
+		Workspace map[string]any `toml:"workspace"`
+	}
+	if err := toml.Unmarshal(src, &doc); err != nil || doc.Workspace != nil {
+		return nil, nil
+	}
+	node, ok := doc.Node.(map[string]any)
+	if !ok {
+		return nil, nil
+	}
+	rel, _ := node["dir"].(string)
+	rel = strings.Trim(filepath.ToSlash(rel), "/")
+	if rel == "" || rel == "." || strings.HasPrefix(rel, "../") || !jvmSources(dir) {
+		return nil, nil
+	}
+	fe := filepath.Join(dir, filepath.FromSlash(rel))
+	if !isFile(filepath.Join(fe, "package.json")) || isFile(filepath.Join(fe, ManifestName)) {
+		return nil, nil
+	}
+	version := ""
+	switch v := node["version"].(type) {
+	case int64:
+		version = fmt.Sprint(v)
+	case string:
+		version = fmt.Sprintf("%q", v)
+	}
+	name := path.Base(rel)
+	var b strings.Builder
+	fmt.Fprintf(&b, "# The front end %s carries under static/ in its jar: a member of its own, built by the node\n", doc.Name)
+	fmt.Fprintf(&b, "# pack (npm ci, then the build script), split off by jk-manifest-rewrite from [node] dir.\n")
+	fmt.Fprintf(&b, "name = %q\npack = %q\n", name, FrontEndPack)
+	if version != "" {
+		fmt.Fprintf(&b, "\n[node]\nversion = %s\n", version)
+	}
+	root := string(out)
+	if !strings.HasSuffix(root, "\n") {
+		root += "\n"
+	}
+	root += fmt.Sprintf("\n# The front end in %s is a member of its own (the node pack's); [java.node] dir carries it.\n[workspace]\nmembers = [\".\", %q]\n", rel, rel)
+	return []fileOut{
+		{file: filepath.Join(fe, ManifestName), data: []byte(b.String())},
+		{file: filepath.Join(dir, ManifestName), data: []byte(root)},
+	}, nil
 }

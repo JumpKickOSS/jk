@@ -15,6 +15,9 @@ type document struct {
 	// tail is the trivia after the last statement or header.
 	tail string
 	eol  string
+	// mapper is where a path goes (Map, or MapFrontEnd for a front end, whose [node] stays).
+	mapper   func([]string) []string
+	frontEnd bool
 }
 
 type section struct {
