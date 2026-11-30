@@ -441,31 +441,7 @@ public final class PackWorkerMain {
                 PathUtil.copyTree(work, classes);
             }
         }
-        List<Map<String, Object>> versions = J.maps(spec, "versions");
-        if (failed == null && !versions.isEmpty()) {
-            // [multi-release]: each entry into META-INF/versions/<release>/ of the classes (Versions).
-            Path scratch = classes.resolveSibling("." + classes.getFileName() + ".versions");
-            PathUtil.deleteRecursively(scratch);
-            try {
-                Versions.Result v = Versions.compile(
-                        versions,
-                        n -> x.inputs(MemberActions.versionsRole(n)),
-                        classes,
-                        classpath,
-                        args,
-                        processorPath,
-                        scratch,
-                        x);
-                for (ZincJavaCompiler.Diag d : v.diagnostics()) {
-                    if ("ERROR".equals(d.kind())) errors++;
-                    diagLines.add(MiniJson.write(diagnostic(d)));
-                }
-                if (!v.ok()) failed = new Outcome("failed", 1, List.of(), Math.max(errors, 1));
-                else x.event("label", J.obj("text", "compiled " + v.compiled() + " versioned files"));
-            } finally {
-                PathUtil.deleteRecursively(scratch);
-            }
-        }
+        if (failed == null) failed = versions(x, spec, classes, classpath, args, processorPath, diagLines);
         if (report != null) {
             Files.createDirectories(report.getParent());
             Files.write(report, diagLines, StandardCharsets.UTF_8);
@@ -474,6 +450,46 @@ public final class PackWorkerMain {
         layOutBeside(x, spec, classes, langClasses);
         String name = x.outputName("classes", "test-classes");
         return new Outcome("succeeded", 0, J.list(J.obj("name", name, "interfaceDigest", interfaceDigest(classes))), 0);
+    }
+
+    /**
+     * {@code [multi-release]}: each entry of the spec into {@code META-INF/versions/<release>/}
+     * of the classes ({@link Versions}), its diagnostics with the compile's; the failure, or null.
+     */
+    private @Nullable Outcome versions(
+            Exec x,
+            Map<String, Object> spec,
+            Path classes,
+            List<Path> classpath,
+            List<String> args,
+            List<Path> processorPath,
+            List<String> diagLines)
+            throws IOException {
+        List<Map<String, Object>> versions = J.maps(spec, "versions");
+        if (versions.isEmpty()) return null;
+        Path scratch = classes.resolveSibling("." + classes.getFileName() + ".versions");
+        PathUtil.deleteRecursively(scratch);
+        try {
+            Versions.Result v = Versions.compile(
+                    versions,
+                    n -> x.inputs(MemberActions.versionsRole(n)),
+                    classes,
+                    classpath,
+                    args,
+                    processorPath,
+                    scratch,
+                    x);
+            int errors = 0;
+            for (ZincJavaCompiler.Diag d : v.diagnostics()) {
+                if ("ERROR".equals(d.kind())) errors++;
+                diagLines.add(MiniJson.write(diagnostic(d)));
+            }
+            if (!v.ok()) return new Outcome("failed", 1, List.of(), Math.max(errors, 1));
+            x.event("label", J.obj("text", "compiled " + v.compiled() + " versioned files"));
+            return null;
+        } finally {
+            PathUtil.deleteRecursively(scratch);
+        }
     }
 
     /**

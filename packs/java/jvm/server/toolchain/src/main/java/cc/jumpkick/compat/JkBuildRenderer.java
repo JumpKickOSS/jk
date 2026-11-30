@@ -320,14 +320,10 @@ public final class JkBuildRenderer {
         sb.append("\n[multi-release]\n");
         for (ReleaseSources r : releases) {
             String src = r.src().size() == 1 ? quote(r.src().get(0)) : list(r.src());
-            sb.append(r.release()).append(" = ");
-            if (r.include().isEmpty()) sb.append(src);
-            else
-                sb.append("{ src = ")
-                        .append(src)
-                        .append(", include = ")
-                        .append(list(r.include()))
-                        .append(" }");
+            String inc = r.include().isEmpty() ? null : list(r.include());
+            sb.append(r.release())
+                    .append(" = ")
+                    .append(inc == null ? src : "{ src = " + src + ", include = " + inc + " }");
             sb.append('\n');
         }
     }

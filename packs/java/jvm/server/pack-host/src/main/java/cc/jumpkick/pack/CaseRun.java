@@ -787,44 +787,9 @@ final class CaseRun {
         watch.hung = true;
         String dump = TestWatch.threadDump(javaHome, proc.pid());
         kill(proc);
-        String why = "printed nothing for " + TestWatch.words(watch.budgetMs)
-                + ": taken for hung and killed (raise [java.test] idle-timeout if it is only slow)";
-        List<TestWatch.Running> tests = watch.running();
-        String held = pull == null ? null : pull.held;
-        List<String> named = new ArrayList<>();
-        if (!tests.isEmpty()) {
-            for (TestWatch.Running t : tests) {
-                Map<String, Object> id = testId(t.uniqueId(), t.display());
-                String stack = TestWatch.relevant(dump, TestWatch.classesOf(t.uniqueId()));
-                named.add(t.display() == null ? t.uniqueId() : t.display());
-                spool().add(J.obj(
-                        "test",
-                        id == null ? J.obj("container", new ArrayList<Object>(List.of(t.uniqueId()))) : id,
-                        "outcome",
-                        "failed",
-                        "message",
-                        "the test " + why,
-                        "exception",
-                        "java.util.concurrent.TimeoutException",
-                        "stack",
-                        stack));
-            }
-        } else {
-            String what = held != null && !held.isEmpty() ? held : "the suite";
-            named.add(what);
-            spool().add(J.obj(
-                    "test",
-                    J.obj("container", new ArrayList<Object>(List.of(what))),
-                    "outcome",
-                    "failed",
-                    "message",
-                    "the test JVM running " + what + " " + why,
-                    "exception",
-                    "java.util.concurrent.TimeoutException",
-                    "stack",
-                    TestWatch.relevant(dump, held == null ? List.of() : List.of(held))));
-        }
-        String message = "test JVM " + proc.pid() + " running " + String.join(", ", named) + " " + why;
+        TestWatch.Report r = watch.report(dump, pull == null ? null : pull.held, CaseRun::testId);
+        r.cases().forEach(spool()::add);
+        String message = "test JVM " + proc.pid() + " running " + String.join(", ", r.named()) + " " + r.why();
         synchronized (errors) {
             errors.add(message);
         }

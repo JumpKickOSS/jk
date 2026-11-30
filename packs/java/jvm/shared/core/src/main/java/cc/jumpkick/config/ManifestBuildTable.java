@@ -383,16 +383,7 @@ final class ManifestBuildTable {
             s.testIdleTimeoutMs =
                     ManifestBuild.durationMillis(test.get(List.of("idle-timeout")), "[test].idle-timeout");
         }
-        // [test] classes-per-jvm — how many test classes one test JVM runs before a fresh one takes
-        // the next (1: a JVM per class, Surefire's reuseForks = false); 0 or absent for no limit.
-        if (test.contains("classes-per-jvm")) {
-            String shape =
-                    "[test].classes-per-jvm must be a whole number of classes, 0 for no limit: classes-per-jvm = 1";
-            if (!(test.get("classes-per-jvm") instanceof Long n) || n < 0 || n > Integer.MAX_VALUE) {
-                throw JkBuildParseException.at(test, "classes-per-jvm", shape);
-            }
-            s.testClassesPerJvm = (int) (long) n;
-        }
+        readClassesPerJvm(test, s);
         // [test] tools — external executables the suite shells out to, by the bare name the tests
         // invoke; each one's PATH location and --version become run-tests inputs. A path is refused:
         // the tests resolve the name on PATH, and so must the stamp, or the two would disagree.
@@ -412,6 +403,19 @@ final class ManifestBuildTable {
             }
         }
         readTestJvm(test, s);
+    }
+
+    /**
+     * {@code [test] classes-per-jvm}: how many test classes one test JVM runs before a fresh one
+     * takes the next (1: a JVM per class, Surefire's reuseForks = false); 0 or absent for no limit.
+     */
+    private static void readClassesPerJvm(TomlTable test, Settings s) {
+        if (!test.contains("classes-per-jvm")) return;
+        String shape = "[test].classes-per-jvm must be a whole number of classes, 0 for no limit: classes-per-jvm = 1";
+        if (!(test.get("classes-per-jvm") instanceof Long n) || n < 0 || n > Integer.MAX_VALUE) {
+            throw JkBuildParseException.at(test, "classes-per-jvm", shape);
+        }
+        s.testClassesPerJvm = (int) (long) n;
     }
 
     /**

@@ -22,6 +22,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.BiFunction;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
@@ -197,5 +198,48 @@ final class TestWatch {
             out.add(outer);
         }
         return out;
+    }
+
+    /** What a hung JVM's report says: a failed case per running test (else for {@code held}, else the suite), and their names. */
+    record Report(List<Map<String, Object>> cases, List<String> named, String why) {}
+
+    /** The report of this JVM, hung, with {@code dump} its threads; {@code testId} reads a unique id. */
+    Report report(
+            String dump, @Nullable String held, BiFunction<String, String, @Nullable Map<String, Object>> testId) {
+        String why = "printed nothing for " + words(budgetMs)
+                + ": taken for hung and killed (raise [java.test] idle-timeout if it is only slow)";
+        List<Map<String, Object>> cases = new ArrayList<>();
+        List<String> named = new ArrayList<>();
+        for (Running t : running()) {
+            Map<String, Object> id = testId.apply(t.uniqueId(), t.display());
+            named.add(t.display() == null ? t.uniqueId() : t.display());
+            cases.add(failed(
+                    id == null ? J.obj("container", new ArrayList<Object>(List.of(t.uniqueId()))) : id,
+                    "the test " + why,
+                    relevant(dump, classesOf(t.uniqueId()))));
+        }
+        if (cases.isEmpty()) {
+            String what = held != null && !held.isEmpty() ? held : "the suite";
+            named.add(what);
+            cases.add(failed(
+                    J.obj("container", new ArrayList<Object>(List.of(what))),
+                    "the test JVM running " + what + " " + why,
+                    relevant(dump, held == null ? List.of() : List.of(held))));
+        }
+        return new Report(cases, named, why);
+    }
+
+    private static Map<String, Object> failed(Map<String, Object> test, String message, String stack) {
+        return J.obj(
+                "test",
+                test,
+                "outcome",
+                "failed",
+                "message",
+                message,
+                "exception",
+                "java.util.concurrent.TimeoutException",
+                "stack",
+                stack);
     }
 }
