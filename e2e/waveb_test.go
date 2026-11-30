@@ -564,7 +564,8 @@ why        = "a SoftReference is cleared at the collector's discretion"
 }
 
 // Every template jk new offers, made in a private home, tested (jk test), built and run (jk run,
-// a server stopped after a minute once it said it started), each one's outcome logged as a
+// a server stopped after a minute once it said it started), then guarded (jk guard: the starter
+// guard pack it extends pinned in jkd's lock and its rules green), each one's outcome logged as a
 // table. Opt-in (JK_E2E_TEMPLATES=1, with JK_E2E_NETWORK=1): the templates' tools and frameworks
 // come from Maven Central, or with JK_E2E_TEMPLATES_SEED=all from copies of the real Maven
 // repository and store (offline), or with JK_E2E_TEMPLATES_SEED=none from empty stores (a new
@@ -700,9 +701,19 @@ func TestJavaNewEveryTemplate(t *testing.T) {
 			row(fmt.Sprintf("test passed (%d cases); run: %s", n, run))
 			continue
 		}
-		// jk guard is recorded, not judged: every template extends a starter guard pack, whose
-		// lock rules read jk-lock.toml in the Java jk's format (docs/parity-audit.md).
+		// Then jk guard, the first thing a new user's agent runs: the starter guard pack the
+		// template extends is pinned in jkd's lock ([[pack.java.guards]]) and its rules pass.
 		guard := dayOneStep(t, e, filepath.Join(top, name), &log, "guard", "guard")
+		if !strings.HasPrefix(guard, "pass") {
+			row(fmt.Sprintf("test passed (%d cases); run %s; guard %s", n, strings.TrimPrefix(run, "pass "), guard))
+			continue
+		}
+		rules, _ := os.ReadFile(filepath.Join(top, name, "jk-guards.toml"))
+		lock, _ := os.ReadFile(filepath.Join(top, name, "jk-lock.toml"))
+		if strings.Contains(string(rules), "cc.jumpkick.guards:") && !strings.Contains(string(lock), "[[pack.java.guards]]") {
+			row("guard passed, but jk-lock.toml pins no guard pack ([[pack.java.guards]])")
+			continue
+		}
 		row(fmt.Sprintf("pass (%d cases, %v); run %s; guard %s", n, testWall.Round(time.Millisecond), strings.TrimPrefix(run, "pass "), guard))
 	}
 	t.Logf("jk new -t <id>, then jk test, jk build and jk run, each template:\n| template | result |\n|---|---|\n%s", strings.Join(table, "\n"))

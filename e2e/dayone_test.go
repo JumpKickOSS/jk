@@ -136,6 +136,10 @@ func TestJavaDayOneExamples(t *testing.T) {
 			}
 		}
 		cells = append(cells, strings.Join(checks, "; "))
+		// The lock the steps left, beside their output: what the lock and guard rows were read from.
+		if b, err := os.ReadFile(filepath.Join(dir, "jk-lock.toml")); err == nil {
+			log.write("jk-lock.toml", string(b))
+		}
 		row := "| " + strings.Join(cells, " | ") + " |"
 		t.Log(row)
 		table = append(table, row)

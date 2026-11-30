@@ -3,6 +3,7 @@ package e2e
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -10,8 +11,8 @@ import (
 // TestJavaNew makes projects from the Java pack's templates through the real jk and jkd: a project
 // of its own (jkd's format, the seeded .gitignore, AGENTS.md wired), a dry run that writes
 // nothing, a member of a jkd-format workspace (listed in the root's members, the root's identity
-// left to the root), the template list and lint; with JK_E2E_NETWORK=1 the new project builds
-// and its tests pass.
+// left to the root), the template list and lint; the new project builds, its tests pass and
+// jk guard runs the starter guard pack its template extends.
 func TestJavaNew(t *testing.T) {
 	e := javaEnv(t)
 	top := t.TempDir()
@@ -135,6 +136,46 @@ func TestJavaNew(t *testing.T) {
 		t.Fatalf("jk build in the new project: %s", r)
 	}
 	noJFRNote(t, "jk build", r)
+
+	// jk guard, as a new user's agent runs it next: the starter pack the template extends ships in
+	// the pack, is pinned in jkd's lock ([[pack.java.guards]]) and its rules load and pass.
+	starterPackGuard(t, e, demo)
+}
+
+// starterPackGuard runs jk guard in a project made from a template that extends the library
+// starter pack: the pin is in jkd's lock and the pack's rules run; an edit to `extends` moves the
+// pin on the next run; a version nobody serves is refused by name.
+func starterPackGuard(t *testing.T, e *env, dir string) {
+	t.Helper()
+	rulesFile := filepath.Join(dir, "jk-guards.toml")
+	rules := read(t, rulesFile)
+	m := regexp.MustCompile(`"cc\.jumpkick\.guards:library:([^"]+)"`).FindStringSubmatch(rules)
+	if m == nil {
+		t.Fatalf("the template's jk-guards.toml extends no library starter pack:\n%s", rules)
+	}
+	version := m[1]
+	r := e.jk(dir, "-O", "jsonl", "guard")
+	if r.code != 0 || !strings.Contains(r.stdout, "5 rules over 1 member, clean") {
+		t.Fatalf("jk guard in the new project (the library pack's 5 rules): %s", r)
+	}
+	lock := read(t, filepath.Join(dir, "jk-lock.toml"))
+	for _, want := range []string{"[[pack.java.guards]]", `pack = "cc.jumpkick.guards:library"`, `source = "pack:java"`, `version = "` + version + `"`} {
+		if !strings.Contains(lock, want) {
+			t.Errorf("jk-lock.toml has no %s:\n%s", want, lock)
+		}
+	}
+	write(t, rulesFile, strings.Replace(rules, "cc.jumpkick.guards:library:", "cc.jumpkick.guards:monorepo:", 1))
+	if r := e.jk(dir, "-O", "jsonl", "guard"); r.code != 0 || !strings.Contains(r.stdout, "4 rules over 1 member, clean") {
+		t.Errorf("jk guard after extends moved to the monorepo pack (its 4 rules): %s", r)
+	}
+	if lock := read(t, filepath.Join(dir, "jk-lock.toml")); !strings.Contains(lock, `pack = "cc.jumpkick.guards:monorepo"`) || strings.Contains(lock, `pack = "cc.jumpkick.guards:library"`) {
+		t.Errorf("jk-lock.toml does not pin the monorepo pack alone:\n%s", lock)
+	}
+	write(t, rulesFile, strings.Replace(rules, "cc.jumpkick.guards:library:"+version, "cc.jumpkick.guards:library:0.0.1", 1))
+	if r := e.jk(dir, "-O", "jsonl", "guard"); r.code == 0 || !strings.Contains(r.stdout, "cc.jumpkick.guards:library:0.0.1") {
+		t.Errorf("jk guard with a starter pack at a version nobody serves: %s", r)
+	}
+	write(t, rulesFile, rules)
 }
 
 // noJFRNote fails when output holds the start-up note of a JFR recording (the test JVMs record
