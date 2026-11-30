@@ -214,7 +214,10 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   Android, Lint, build variants, Grails/Hibernate, `jk test -g`, mvn/gradle passthrough (2 each),
   then nine rows at one each. Every other absent or partial row is marked "not needed for the first
   release" in `docs/parity.md`. Three Go repositories with no `jk.toml` (one module, cgo, a
-  `go.work` of 18 modules) build, test, answer graph questions and wire agents.
+  `go.work` of 18 modules) build, test, answer graph questions and wire agents; the first graph
+  answer after `jk build` now has the exact facts of what was built (cobra 14 of 14 verified, was
+  syntactic for 10 s; go-sqlite3 12 verified, was 0 of 213), `jk code find` takes dotted names and
+  `jk agents` keeps a symlinked `CLAUDE.md` (branch `smallbugs`).
 - **Kotlin and Groovy exact facts: done.** References bind across Java, Kotlin and Groovy
   (`TestJavaGraphKotlinExact`, `TestJavaGraphGroovyExact`); an edited Kotlin file is compiled by
   the fresh-facts step (`TestJavaFreshFactsKotlin`). Not read: inline calls, operator conventions,

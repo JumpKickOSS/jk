@@ -1694,6 +1694,40 @@ the build and vet steps cannot hide it). A `jk` whose spawned jkd is still runni
 ready timeout waits for it up to 2 min (`TestWaitReadyWaitsForALiveChild`): at load 200 two e2e
 Java tests had failed with exit 70 while jkd was still starting.
 
+Branch `smallbugs` (worker S3, 2026-11-29; the audit's small bugs and the post-cut test flakes,
+JK-25CJB, JK-8EJCM):
+- *The first graph answer after a build.* On a Go repository the exact pass started only at the
+  first question, and a member's first pass also lists every other platform, compiling the standard
+  library for each on a cold cache (cobra 9.7 s, of which the host pass is 0.3 s). Now the refresh
+  after a passing build starts the pending passes of a workspace of at most `BackgroundFiles`
+  files, warm or cold (its cold linker is dropped once the result is on disk), and a member's first
+  pass asks for the pack's quick facts first (`graph/extract` `quick`, answered `partial`: the Go
+  pack's host pass alone, `gograph.Member.ExtractHost`); they land at once (tier mixed, a note that
+  says so), the full pass follows (the quick call has started its other platforms' listings, so
+  it lists from a warm cache), and only a whole pass is a wall to estimate from; a full call's
+  answer is whole whatever it says. cobra (load
+  9–14): the first `usages Command.Execute` right after `jk build` is 14 of 14 sites verified, was
+  13 of 15 syntactic until 10.2 s later; go-sqlite3: 12 verified, was 0 of 213 (`TestQuickFactsFirst`,
+  `TestExtractHostFirst`, `TestBackground`). Not fixed: go-sqlite3's cgo sources stay syntactic after
+  the full pass (38 of 87 files).
+- *Dotted names in `find`*: `Owner.member`, `pkg.Type`, a qualified name (`#`, `::`, a parameter
+  list, globs; a Go package by its declared name) match the qualified name at a name boundary
+  (`TestFindDotted`).
+- *`jk agents` keeps symlinks*: writes go through a link to its target; `CLAUDE.md` or `GEMINI.md`
+  that is `AGENTS.md` gets no import and no second Gemini context entry; a removal that empties a
+  linked file empties the target; an owned rule file that is a link is left alone with a note
+  (`TestInstallKeepsAgentsSymlinks` and two more).
+- *`TestOnRefreshAndIndexed`*: `Graph` took its view after releasing the refresh's lock, and a
+  background snapshot adoption could replace the graph in between; the view is now taken under the
+  refresh's lock (a 200 ms sleep in the old gap failed the test every time).
+- *`TestCodeGraphOnRepository`* (with `-tags slow`): since the cut its copy held 8,400 files, 6,400
+  of them the Java tree, and the first question indexed them all (11.3 s at load 2–7 on `main`,
+  24–28 s on the loaded platform runs: proportional to the files, no slowdown per file); since the
+  agent bench's hidden task module came (17:25) the answer after the pass was also not complete
+  (its files do not compile outside a task's sandbox; completeness is per workspace). The copy
+  leaves both out: first answer 1.6 s, the full exact tier 67 s after it on a cold build cache
+  (`main` on the whole copy: 71 s), pass (load 5–13).
+
 ## 9. Risks
 
 | Risk | Guard |
