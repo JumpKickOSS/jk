@@ -72,6 +72,9 @@ final class CaseRun {
 
     private final List<String> errors = new ArrayList<>();
     private final ArrayDeque<String> tail = new ArrayDeque<>();
+    /** The unique ids of nodes a reported case sits directly under. */
+    private final Set<String> parentsOfCases = ConcurrentHashMap.newKeySet();
+
     /** The wall of each top-level class this run finished, for the next plan's split. */
     private final Map<String, Long> classWalls = new ConcurrentHashMap<>();
 
@@ -994,10 +997,17 @@ final class CaseRun {
         }
         if (!kind.equals("finished") && !kind.equals("skipped")) return;
         String status = J.str(e, "status", "");
+        String uid = J.str(e, "uniqueId", "");
         boolean test = type.contains("TEST");
+        // A node that is a test and a container (a Spock data-driven feature) whose children were
+        // reported is their container, as jk's ResultAggregator counted it: not a case beside its
+        // iterations (spock-example: 45 cases against Gradle's 40, its 5 data-driven features).
+        if (containerOfCases(type, kind, status, uid, parentsOfCases)) return;
         if (!test && !(kind.equals("finished") && !status.equals("SUCCESSFUL"))) return;
-        Map<String, Object> id = testId(J.str(e, "uniqueId", ""), J.str(e, "display"));
+        Map<String, Object> id = testId(uid, J.str(e, "display"));
         if (id == null) return;
+        int child = uid.lastIndexOf("/[");
+        if (test && child > 0) parentsOfCases.add(uid.substring(0, child));
         String outcome = kind.equals("skipped")
                 ? "skipped"
                 : switch (status) {
@@ -1024,6 +1034,18 @@ final class CaseRun {
                 "stack",
                 J.str(thrown, "stack"));
         spool().add(c);
+    }
+
+    /**
+     * Whether a finished node that is a test and a container ({@code CONTAINER_AND_TEST}) is only
+     * the container of the cases reported under it ({@code parents}): passed, with children.
+     */
+    static boolean containerOfCases(String type, String kind, String status, String uid, Set<String> parents) {
+        return type.contains("TEST")
+                && !type.equals("TEST")
+                && kind.equals("finished")
+                && status.equals("SUCCESSFUL")
+                && parents.contains(uid);
     }
 
     private CaseSpool spool() {
