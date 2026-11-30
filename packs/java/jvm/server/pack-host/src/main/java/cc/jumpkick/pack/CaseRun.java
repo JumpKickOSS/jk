@@ -32,7 +32,6 @@ import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -213,16 +212,7 @@ final class CaseRun {
         if (classes.endsWith(TEST_CLASSES_TAIL) || !Files.isDirectory(classes)) return classes;
         Path seen = scratch.resolve(TEST_CLASSES_TAIL);
         try {
-            Files.createDirectories(seen);
-            PathUtil.forEachRegularFile(classes, (f, attrs) -> {
-                Path to = seen.resolve(classes.relativize(f).toString());
-                Files.createDirectories(to.getParent());
-                try {
-                    Files.createLink(to, f);
-                } catch (IOException | UnsupportedOperationException e) {
-                    Files.copy(f, to, StandardCopyOption.REPLACE_EXISTING);
-                }
-            });
+            PathUtil.copyTree(classes, seen, dir -> false, file -> false, file -> true);
             return seen;
         } catch (IOException | RuntimeException e) {
             x.event(
