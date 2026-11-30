@@ -84,6 +84,9 @@ type Descriptor struct {
 
 // HostLaunch says how to start a pack host process.
 type HostLaunch struct {
+	// Name is what the host process is called where people see it (jk status, jkd's log): the
+	// product's name for its runtime. Empty: "pack host <pack>".
+	Name      string            `json:"name,omitempty"`
 	Argv      []string          `json:"argv"`
 	Env       map[string]string `json:"env,omitempty"`
 	Toolchain string            `json:"toolchain,omitempty"`

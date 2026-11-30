@@ -189,7 +189,7 @@ func (p *Pipeline) Status(r *protocol.StatusResult) {
 			if h.Inflight > 0 {
 				state = "busy"
 			}
-			r.Packs = append(r.Packs, protocol.PackHostState{Pack: h.Pack, State: state, PID: h.PID})
+			r.Packs = append(r.Packs, protocol.PackHostState{Pack: h.Pack, Process: h.Name, State: state, PID: h.PID})
 		}
 		if p.sharedPools() == nil {
 			i, b := mgr.Workers()

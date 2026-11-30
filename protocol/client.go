@@ -149,7 +149,8 @@ type Endpoint struct {
 // PackHostState is one running pack host.
 type PackHostState struct {
 	Pack      string `json:"pack"`
-	State     string `json:"state"` // starting, ready, busy, stopping
+	Process   string `json:"process,omitempty"` // what the pack calls its host process (pack.json host.name)
+	State     string `json:"state"`             // starting, ready, busy, stopping
 	PID       int    `json:"pid,omitempty"`
 	StartedAt int64  `json:"startedAt,omitempty"`
 	RSSBytes  int64  `json:"rssBytes,omitempty"`

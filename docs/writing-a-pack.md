@@ -36,7 +36,8 @@ from the host itself (`node-pack --describe`) so it cannot drift. Substitutions 
 `${pack}`, `${toolchain}` (the home the host runs on, chosen by `toolchain` and
 `toolchainRequest`), `${memoryBytes}`, `${memoryMiB}`, and the platform's `${exe}` (`.exe` on
 Windows), `${os}`, `${arch}` (Go spellings) and `${pathListSep}`. `platforms` overrides argv and
-env per `<os>` or `<os>-<arch>`. The host gets jkd's minimal environment (never a user's shell),
+env per `<os>` or `<os>-<arch>`. `name` is what people see the host process called (`jk status`,
+jkd's log; the Java pack's is `jk-java`); without it, `pack host <pack>`. The host gets jkd's minimal environment (never a user's shell),
 its toolchain's activation, and `JK_MEMORY_BUDGET_BYTES`.
 
 ## 2. The host

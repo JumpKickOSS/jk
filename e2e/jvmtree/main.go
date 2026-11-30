@@ -391,7 +391,7 @@ func mainRole(main string, rest []string) string {
 	case n == "PackWorkerMain" && len(rest) > 0:
 		return "worker " + rest[0]
 	case n == "PackHostMain":
-		return "pack host"
+		return "jk-java (pack host)"
 	case n == "EngineMain":
 		return "engine"
 	case n == "PluginMain": // the Java-only jk's plugin JVMs: what they serve is in their arguments

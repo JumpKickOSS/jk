@@ -380,6 +380,10 @@
         "pack": {
           "$ref": "common.schema.json#/$defs/PackName"
         },
+        "process": {
+          "type": "string",
+          "description": "What the pack calls its host process (pack.json host.name)"
+        },
         "state": {
           "type": "string",
           "enum": [

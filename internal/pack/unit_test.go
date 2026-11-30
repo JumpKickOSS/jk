@@ -254,3 +254,18 @@ func TestWorkerToolchain(t *testing.T) {
 		})
 	}
 }
+
+// A host process is called what its descriptor names it (jk status, jkd's log), else "pack host <pack>".
+func TestHostProcessName(t *testing.T) {
+	named := &Host{name: "java", disk: &Descriptor{Host: HostLaunch{Name: "jk-java"}}}
+	if got := named.label(); got != "jk-java (pack java)" {
+		t.Errorf("label %q", got)
+	}
+	if got := named.Status().Name; got != "jk-java" {
+		t.Errorf("status name %q", got)
+	}
+	plain := &Host{name: "node", disk: &Descriptor{}}
+	if got := plain.label(); got != "pack host node" || plain.Status().Name != "" {
+		t.Errorf("unnamed: %q %q", got, plain.Status().Name)
+	}
+}

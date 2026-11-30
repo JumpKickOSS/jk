@@ -99,6 +99,7 @@
     ]
   },
   "host": {
+    "name": "jk-java",
     "argv": [
       "${toolchain}/bin/java",
       "-Xlog:disable",

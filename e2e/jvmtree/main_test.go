@@ -79,7 +79,7 @@ func TestRole(t *testing.T) {
 		want string
 	}{
 		{[]string{"/x/jkd", "serve"}, "jkd"},
-		{[]string{"/j/bin/java", "-Xmx512m", "-cp", "a/*", "cc.jumpkick.pack.PackHostMain"}, "pack host"},
+		{[]string{"/j/bin/java", "-Xmx512m", "-cp", "a/*", "cc.jumpkick.pack.PackHostMain"}, "jk-java (pack host)"},
 		{[]string{"/j/bin/java", "-cp", "a/*", "cc.jumpkick.pack.PackWorkerMain", "javac"}, "worker javac"},
 		{[]string{"/j/bin/java", "-cp", "e.jar", "cc.jumpkick.engine.EngineMain"}, "engine"},
 		{[]string{"/j/bin/java", "-cp", "p.jar", "cc.jumpkick.plugin.PluginMain", "--pull"}, "compiler (pull)"},

@@ -289,6 +289,9 @@ func (c *client) printStatus(con *tui.Console, hello *protocol.HelloResult, s *p
 	}
 	for _, p := range s.Packs {
 		v := p.State
+		if p.Process != "" {
+			v = p.Process + " " + v
+		}
 		if p.PID > 0 {
 			v += " (pid " + strconv.Itoa(p.PID) + ")"
 		}

@@ -70,6 +70,7 @@ type hostConn struct {
 // HostStatus is a host as a status line reads it.
 type HostStatus struct {
 	Pack     string
+	Name     string // the descriptor's name for the host process ("" when it gives none)
 	Running  bool
 	PID      int // 0 in process
 	Inflight int
@@ -80,11 +81,28 @@ type HostStatus struct {
 // Name is the pack's name.
 func (h *Host) Name() string { return h.name }
 
+// label is the host process as jkd's log names it: the descriptor's name for it, else "pack host
+// <pack>".
+func (h *Host) label() string {
+	if n := h.processName(); n != "" {
+		return n + " (pack " + h.name + ")"
+	}
+	return "pack host " + h.name
+}
+
+// processName is the descriptor's name for the host process, "" when it gives none.
+func (h *Host) processName() string {
+	if h.disk != nil {
+		return h.disk.Host.Name
+	}
+	return ""
+}
+
 // Status reads the host's state.
 func (h *Host) Status() HostStatus {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	s := HostStatus{Pack: h.name, Inflight: h.inflight, Starts: h.starts, LastGone: h.lastGone}
+	s := HostStatus{Pack: h.name, Name: h.processName(), Inflight: h.inflight, Starts: h.starts, LastGone: h.lastGone}
 	if h.ep != nil && h.ep.alive() {
 		s.Running, s.PID = true, h.ep.pid
 	}
@@ -280,7 +298,7 @@ func (h *Host) reap(c *hostConn) {
 	h.mu.Lock()
 	h.lastGone = how
 	h.mu.Unlock()
-	h.m.logf("pack host %s %s", h.name, how)
+	h.m.logf("%s %s", h.label(), how)
 }
 
 // registryMethods registers what jkd serves a pack's host and workers to reach a package
@@ -351,7 +369,7 @@ func (h *Host) start(ctx context.Context) (*hostConn, error) {
 	}))
 	// The served worker's fetch/get names its executions: the host's own requests and the
 	// worker's share one offline record (tokens "r…" and execution ids "e…" do not collide).
-	spec := peerSpec{label: "pack host " + h.name, tap: m.cfg.Tap}
+	spec := peerSpec{label: h.label(), tap: m.cfg.Tap}
 	var grant *proc.Grant
 	if h.inproc != nil {
 		spec.serve = h.inproc.Host
@@ -394,7 +412,7 @@ func (h *Host) start(ctx context.Context) (*hostConn, error) {
 			g.Watch(pid)
 			m.cfg.Containment.Contain(pid, proc.WorkerCap(mem, m.cfg.Leases.CapacityBytes()), spec.label)
 		}
-		spec.onLine = func(line string) { m.logf("pack host %s: %s", h.name, line) }
+		spec.onLine = func(line string) { m.logf("%s: %s", h.label(), line) }
 	}
 	ep, err := startEndpoint(spec, mux, m.logf)
 	if err != nil {
@@ -504,7 +522,7 @@ func (h *Host) reapIdle(now time.Time) {
 	}
 	h.ep = nil
 	h.mu.Unlock()
-	h.m.logf("pack host %s idle for %s: shutting down", h.name, idle)
+	h.m.logf("%s idle for %s: shutting down", h.label(), idle)
 	h.stopConn(context.Background(), c)
 }
 
@@ -518,7 +536,7 @@ func (h *Host) stopIdle(now time.Time, minIdle time.Duration) bool {
 	}
 	h.ep = nil
 	h.mu.Unlock()
-	h.m.logf("pack host %s: memory is short; shutting it down while idle", h.name)
+	h.m.logf("%s: memory is short; shutting it down while idle", h.label())
 	h.stopConn(context.Background(), c)
 	return true
 }
