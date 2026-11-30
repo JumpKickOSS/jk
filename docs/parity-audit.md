@@ -154,9 +154,13 @@ and tested on bocaminipc-2, `jk run` checked by hand; numbers beside the Java-on
 | vite-sidecar | `web/` split off as a member; its bundle in the jar under `static/` | 1 case | the API serves (the UI is Vite's, under `jk dev`) | `jk dev` |
 | hotel-reservations | frontend's Angular bundle in `rest`'s jar (95 `static/` entries) | see below | needs Postgres (`compose.yaml`) | `dev`, `test -g`, guard; ArchUnit |
 
-hotel-reservations' own checks (`jk build`, `jk test -s e2e` with its Playwright journeys) need
-Docker (Testcontainers' Postgres) and Chromium's libraries, which only BocaBox has; see the branch
-report for what ran there.
+hotel-reservations on BocaBox (Docker through podman for Testcontainers' Postgres, Chromium's
+libraries; load 1.1–2.8): `jk build` and `jk test` run all five members' suites, and **both Playwright
+journeys pass** (`GuestJourneyE2eTest`: a guest books, finds and cancels a room; the front desk signs
+in and checks a guest in), served the Angular UI from `rest`'s classpath. Left, none of it Node's:
+ArchUnit's `no_field_injection` fails on two test classes (ticket 12 below), `jk test -s e2e` is "unknown
+test suite e2e" (the suite is not declared in the rewritten manifests; the `test` row), `jk guard` stops on
+the guard packs' pins (the guard row), `jk run` needs `compose.yaml`'s Postgres (`dev`).
 
 Counted: of 49 scenarios, **16 build, test and run with every check green** as rewritten; 6 more
 fail only `jk guard` (the guard packs, section 4); 27 are blocked by a missing feature, 3 of them
