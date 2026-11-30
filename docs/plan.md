@@ -437,14 +437,21 @@ and 15 run (those that start programs, list the environment or reach the network
 the caller's variables by name (value digest or unset, as jkd's env inputs), files outside the
 classpath by content (jk's JFR recording, `SuiteReads`), the JDK exactly; a run that read what its
 key did not hold is not stored (`ExecuteResult.uncacheable`), so a suite caches from its second
-run; one that lists the environment, starts a program or reaches another host is not cached. The
+run; one that lists the environment's names (Spring binds its properties so) is keyed, as jk's engine
+keys it, on the names the caller's shell holds besides the values it read, through the map as by name
+(branch `testparity`, `TestListingTestsAreCachedOnTheNamesAndTheValuesRead`); one that starts a
+program or reaches another host is not cached. The
 test JVM starts from the job's environment (`Action.jobEnv`, handed in `worker/execute`'s `jobEnv`;
 jkd's minimal one for a job that carried none) under the module's `[env]` policy as jk applies it
 (`strict`: jk's allow-list and the declared names; `scope`: the names it matches), and only what the
 policy lets it see is keyed; the JVM option variables pass and are keyed whatever the policy. The
 plan runs in the job's environment (`planEnv: *`, bound as jk's `RequestShell`), so `[test] env`'s
 `${VAR}` expands from the caller's and is keyed by value (`TestJavaTestsGetTheCallersEnvironment`).
-Suites run on jk's `ForkSpec` (`-ea`, and the fast tier's walls on a tiered project) and, as jk's
+Suites run on the member's own JDK (the one jkd bound for `[java] version`, an older level's too, as
+jk's engine forks them on the module's `JAVA_HOME`) with `[test] locale` and `timezone` pinned first
+(`-Duser.language=en -Duser.country=US -Duser.timezone=UTC` unless the module says otherwise: jk's
+`TestJvm.flags()`; branch `testparity`, `TestTestsRunOnTheJDKTheirKeyNames`), on jk's `ForkSpec`
+(`-ea`, and the fast tier's walls on a tiered project) and, as jk's
 launcher runs them, a suite is split by class over pull JVMs (as many as its recorded class walls
 call for, at most a quarter of the cores, and no more than a run bound by its slowest class ran in;
 with no walls at most two, as jk's launcher; a suite under 30 s stays in one; branch `jvmtree`); each
@@ -654,7 +661,9 @@ rows, `--severity`, `[audit] ignore` with expiry, `--vex` through `AuditVex`, mo
 public; refused offline; a loopback OSV in the test), `jk deny` (`PolicyChecker` over each member's
 rows and `[java.deny]`), `jk guard` (jk's guard library over the classes jkd compiled: model,
 module, workspace and tree lanes, `explain`, `--schema`, `freeze -W`/`--retire`/`--accept-scope`
-through a new `Freezer.freeze` overload, SARIF, format first under `[format] enforce`; on jk's tree
+through a new `Freezer.freeze` overload, SARIF, format first under `[format] enforce` (a failed
+pass fails the guard after its rules ran, where jk's engine exited 0: offline with the formatters'
+jars not in the store; branch `testparity`, `TestJavaGuardOfflineFormatFails`); on jk's tree
 the same red rules and sites as the Java-only jk for every declared rule, `e2e/BENCH.md`), `jk test
 -T` (jk's JaCoCo agent and `CoverageTools`, now public), `jk test -U` (`DebugJvm`'s JDWP agent),
 `jk format --style`, and the SBOM pair and SLSA provenance on `jk publish` (`ShipEvidence`). The
