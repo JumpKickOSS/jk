@@ -13,10 +13,11 @@ import java.util.function.BiPredicate;
 import java.util.regex.Pattern;
 
 /**
- * The {@code [lint]} table jk's importer writes for a build's Checkstyle, SpotBugs or PMD. This pack
- * runs none of them, and its manifest reading refuses the table (no installed plugin reads it), so
- * a project imported with it never built: the import takes the table out of the manifests it wrote
- * and says so in place of the importer's own row. The build file keeps the tools' configuration.
+ * The {@code [lint]} table jk's importer writes for a build's Checkstyle, SpotBugs or PMD. The pack
+ * runs it through jk's lint plugin ({@link Plugins}); a pack laid down without that plugin reads the
+ * table as one no installed plugin reads, so a project imported with it would never build: then
+ * the import takes the table out of the manifests it wrote and says so in place of the importer's
+ * own row. The build file keeps the tools' configuration.
  */
 final class ImportedLint {
 
@@ -68,8 +69,9 @@ final class ImportedLint {
         for (String issue : issues) {
             if (!issue.startsWith(IMPORTER_ROW)) out.add(issue);
         }
-        out.add("lint plugins (Checkstyle, SpotBugs, PMD): [lint] not written; the Java pack does not run them yet,"
-                + " and a build would refuse the table. Their configuration stays in the build file");
+        out.add("lint plugins (Checkstyle, SpotBugs, PMD): [lint] not written; jk's lint plugin is not laid down"
+                + " beside the Java pack, and a build would refuse the table. Their configuration stays in the build"
+                + " file");
         return out;
     }
 

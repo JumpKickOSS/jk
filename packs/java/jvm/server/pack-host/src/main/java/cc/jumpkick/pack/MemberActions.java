@@ -394,7 +394,8 @@ final class MemberActions {
                             seams.members(),
                             repositories(),
                             siblingClasspath,
-                            want.tests())
+                            want.tests(),
+                            want.jar() && !want.program())
                     : Plugins.Planned.NONE;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();

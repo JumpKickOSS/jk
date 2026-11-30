@@ -99,7 +99,9 @@ final class Plugins {
             "spring-boot",
             // Its BOM and -parameters (javac and Kotlin); the AOT step (aot, on with [native]) is
             // not run, and says so.
-            "micronaut");
+            "micronaut",
+            // Checkstyle, PMD, SpotBugs and detekt: checks after the compile ({@link #check}).
+            "lint");
 
     // ---- the bundled plugins -----------------------------------------------------------------
 
@@ -304,7 +306,8 @@ final class Plugins {
     /**
      * The plugin steps of {@code m}: one {@code java:plugin-step} action per source-generating
      * step its active plugins declare, in declaration order; a step only the test compile reads
-     * (test protos) only when {@code tests} are planned.
+     * (test protos) only when {@code tests} are planned, and a check after the compile only when
+     * {@code checks} are.
      */
     static Planned plan(
             Members.Member m,
@@ -316,7 +319,8 @@ final class Plugins {
             Members members,
             RepoGroup repos,
             List<Object> compileClasspathInputs,
-            boolean tests)
+            boolean tests,
+            boolean checks)
             throws IOException, InterruptedException {
         bundled();
         List<ActivePlugin> active = ActivePlugins.of(b, m.dir());
@@ -340,6 +344,9 @@ final class Plugins {
                     continue;
                 }
                 if (!tests && testsOnly(step)) continue;
+                // A check reads the compiled classes: planned where the verb builds the jar, not
+                // for jk compile or jk run, so its tools are fetched only then.
+                if (check(step) && !checks) continue;
                 String stepId = prefix + "java:plugin:" + step.name();
                 StepInputs in = stepInputs(m, r, members, a, decls, step, prefix, compileClasspathInputs);
                 List<String> keyed = new ArrayList<>();
@@ -431,6 +438,8 @@ final class Plugins {
                     }
                 }
                 chained.put(other, names);
+            } else if (input.equals("classes")) {
+                ins.add(J.obj("role", "classes", "action", prefix + Planner.KIND_COMPILE, "output", "classes"));
             } else if (input.equals("compile-classpath")) {
                 for (Object o : compileClasspathInputs) ins.add(withRole(o, "compile-classpath"));
                 Planner.addPackages(ins, r.compileMain(), "compile-classpath");
@@ -461,6 +470,9 @@ final class Plugins {
         for (String out : step.outputs()) {
             outs.add(J.obj("name", outputName(out), "path", "plugin/" + step.name() + "/" + out, "kind", "dir"));
         }
+        // A step's findings (a check's every one) go to a report jkd reads after the run and on a
+        // cache hit, as a compile's do, so a warning below the step's threshold is said again.
+        outs.add(J.obj("name", DIAGNOSTICS, "path", "plugin/" + step.name() + ".diagnostics.jsonl", "kind", "file"));
         SpecWriter head = new SpecWriter()
                 .op(PluginProtocol.OP_RUN_STEP, step.name(), id)
                 .configValues(a.config().values())
@@ -476,7 +488,7 @@ final class Plugins {
                 "label",
                 step.name(),
                 "stage",
-                "generate",
+                check(step) ? "check" : "generate",
                 "inputs",
                 in.ins(),
                 "outputs",
@@ -494,6 +506,8 @@ final class Plugins {
                         String.join("\n", keyed)),
                 "cost",
                 J.obj("childBytes", STEP_CHILD_BYTES),
+                "reports",
+                J.list(J.obj("output", DIAGNOSTICS, "format", Planner.DIAGNOSTICS_FORMAT)),
                 "run",
                 J.obj(
                         "worker",
@@ -526,6 +540,20 @@ final class Plugins {
                                         in.siblingFiles()))));
     }
 
+    /** The output a step's diagnostics report is written to. */
+    static final String DIAGNOSTICS = "diagnostics";
+
+    /**
+     * Whether {@code step} is a check: it reads the compiled classes and contributes nothing to
+     * the build (jk's lint steps), so it runs after the compile and only its findings and its
+     * success are its result.
+     */
+    static boolean check(TaskDecl step) {
+        return step.inputs().contains("classes")
+                && step.contributesSources().isEmpty()
+                && step.contributesResources().isEmpty();
+    }
+
     /** Why the bridge does not run {@code step} yet, or null when it does. */
     static @Nullable String unsupported(TaskDecl step) {
         if (step.transforms()) return "replaces the compiled classes, which the Java pack does not run yet";
@@ -537,6 +565,7 @@ final class Plugins {
         if (!step.contributesClasses().isEmpty()) return "contributes classes, which the Java pack does not run yet";
         for (String input : step.inputs()) {
             boolean ok = input.equals("config")
+                    || (input.equals("classes") && check(step))
                     || input.startsWith("project:")
                     || input.startsWith("sibling:")
                     || input.startsWith("step:")

@@ -81,7 +81,8 @@ class ImportedLintTest {
         assertThat(issues)
                 .containsExactly(
                         "maven-enforcer-plugin not imported",
-                        "lint plugins (Checkstyle, SpotBugs, PMD): [lint] not written; the Java pack does not run them yet,"
-                                + " and a build would refuse the table. Their configuration stays in the build file");
+                        "lint plugins (Checkstyle, SpotBugs, PMD): [lint] not written; jk's lint plugin is not laid down"
+                                + " beside the Java pack, and a build would refuse the table. Their configuration stays in"
+                                + " the build file");
     }
 }

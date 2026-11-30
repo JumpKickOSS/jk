@@ -8,6 +8,7 @@ import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.jdk.JdkFingerprint;
 import cc.jumpkick.jsonl.JsonFields;
 import cc.jumpkick.jsonl.Jsonl;
+import cc.jumpkick.jsonl.MiniJson;
 import cc.jumpkick.layout.MainClassScanner;
 import cc.jumpkick.plugin.protocol.PluginProtocol;
 import cc.jumpkick.plugin.protocol.SpecWriter;
@@ -152,8 +153,10 @@ final class PluginFork {
             Files.createDirectories(dir);
         }
         Path moduleDir = Path.of(J.str(spec, "moduleDir", J.str(x.params, "cwd", ".")));
+        // A check reads the member's compiled classes (SpotBugs analyses them); a generator, none.
+        List<Path> classes = x.inputs("classes");
         SpecWriter w = new SpecWriter()
-                .layout(scratch.resolve(".classes"), moduleDir, scratch)
+                .layout(classes.isEmpty() ? scratch.resolve(".classes") : classes.getFirst(), moduleDir, scratch)
                 .javaHome(Path.of(J.str(spec, "javaHome", System.getProperty("java.home"))))
                 .classpath(x.inputs("runtime-classpath"), PluginProtocol.ROLE_RUNTIME)
                 .classpath(x.inputs("compile-classpath"), PluginProtocol.ROLE_COMPILE)
@@ -185,6 +188,9 @@ final class PluginFork {
                 Files.createTempFile(scratch.getParent() == null ? scratch : scratch.getParent(), ".step-", ".jsonl");
         Files.write(specFile, lines, StandardCharsets.UTF_8);
         Result r;
+        // The step's findings go to its report (jkd reads it after the run and on a cache hit).
+        Path report = x.optionalOutput(Plugins.DIAGNOSTICS);
+        List<String> diags = new ArrayList<>();
         try {
             r = run(
                     id,
@@ -192,9 +198,19 @@ final class PluginFork {
                     specFile,
                     System.getProperty("java.home"),
                     label -> x.event("label", J.obj("text", label)),
-                    diag -> x.event("diagnostic", J.obj("diagnostic", diagnostic(diag))));
+                    diag -> {
+                        if (report == null) x.event("diagnostic", J.obj("diagnostic", diagnostic(diag)));
+                        else diags.add(MiniJson.write(diagnostic(diag)));
+                    });
         } finally {
             Files.deleteIfExists(specFile);
+        }
+        if (report != null) {
+            if (r.error() != null || r.exit() != 0)
+                diags.add(MiniJson.write(failure("plugin " + id + " step " + stepName + ": " + r.failure())));
+            Files.createDirectories(report.getParent());
+            Files.write(report, diags, StandardCharsets.UTF_8);
+            if (r.error() != null || r.exit() != 0) return new PackWorkerMain.Outcome("failed", 1, List.of(), 1);
         }
         if (r.error() != null || r.exit() != 0)
             return failed(x, "plugin " + id + " step " + stepName + ": " + r.failure());
@@ -286,14 +302,36 @@ final class PluginFork {
         return new PackWorkerMain.Outcome("succeeded", 0, J.list(J.obj("name", "jar")), 0);
     }
 
-    /** A plugin's diagnostic reply as the pack contract's diagnostic. */
+    /**
+     * A plugin's diagnostic reply ({@code PluginReply.diagnostic}: {@code sev}, {@code file},
+     * {@code line}, {@code col}, {@code key}, {@code msg}) as the pack contract's diagnostic. A
+     * notice, which jkd has no severity for, is a warning.
+     */
     static Map<String, Object> diagnostic(String json) {
         String file = Jsonl.str(json, "file");
+        String sev = String.valueOf(Jsonl.str(json, "sev")).toLowerCase(Locale.ROOT);
+        if (!sev.equals("error") && !sev.equals("info")) sev = "warning";
+        String key = Jsonl.str(json, "key");
         Map<String, Object> d = J.obj(
-                "severity", String.valueOf(Jsonl.str(json, "severity")).toLowerCase(Locale.ROOT),
-                "message", String.valueOf(Jsonl.str(json, "message")));
-        if (file != null && !file.isBlank()) d.put("location", J.obj("file", file));
+                "severity",
+                sev,
+                "message",
+                String.valueOf(Jsonl.str(json, "msg")),
+                "code",
+                key == null || key.isBlank() ? null : key);
+        if (file != null && !file.isBlank()) {
+            int line = Jsonl.intValue(json, "line", 0);
+            int col = Jsonl.intValue(json, "col", 0);
+            d.put(
+                    "location",
+                    J.obj("file", file, "line", line > 0 ? line : null, "col", line > 0 && col > 0 ? col : null));
+        }
         return d;
+    }
+
+    /** An error diagnostic of the step's own failure. */
+    private static Map<String, Object> failure(String message) {
+        return J.obj("severity", "error", "message", message);
     }
 
     /** {@code head} with its project line naming {@code main} as the main class (a scanned one). */
