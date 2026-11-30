@@ -156,14 +156,20 @@ func RemoveGuide(root string) (Change, error) {
 	}
 	out := text[:from] + rest
 	if t := strings.TrimSpace(out); t == "" || t == "# AGENTS.md" {
-		return Deleted, os.Remove(path)
+		return dropFile(path, "")
 	}
 	return Removed, writeFile(path, out)
 }
 
 // writeFile writes text atomically (a temporary beside it, then a rename), keeping the mode of a
 // file it replaces.
+// A symlink at path is written through: the file it names gets the text and the link stays (a
+// repository that links CLAUDE.md to AGENTS.md, a dotfiles checkout's linked settings).
 func writeFile(path, text string) error {
+	path, _, err := resolve(path)
+	if err != nil {
+		return err
+	}
 	mode := os.FileMode(0o644)
 	if fi, err := os.Stat(path); err == nil {
 		mode = fi.Mode().Perm()
@@ -193,4 +199,44 @@ func writeFile(path, text string) error {
 		return err
 	}
 	return nil
+}
+
+// resolve is where a write to path lands: path itself, or the file a symlink at path names (the
+// chain followed to its end); linked reports the symlink.
+func resolve(path string) (target string, linked bool, err error) {
+	fi, err := os.Lstat(path)
+	if err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		return path, false, nil
+	}
+	target, err = filepath.EvalSymlinks(path)
+	if err != nil {
+		return "", true, fmt.Errorf("it is a symlink to a missing file")
+	}
+	return target, true, nil
+}
+
+// isSymlink reports whether path is a symlink.
+func isSymlink(path string) bool {
+	fi, err := os.Lstat(path)
+	return err == nil && fi.Mode()&os.ModeSymlink != 0
+}
+
+// sameFile reports whether root/a and root/b are one file (one links to the other, or both to a
+// third).
+func sameFile(root, a, b string) bool {
+	fa, err := os.Stat(filepath.Join(root, filepath.FromSlash(a)))
+	if err != nil {
+		return false
+	}
+	fb, err := os.Stat(filepath.Join(root, filepath.FromSlash(b)))
+	return err == nil && os.SameFile(fa, fb)
+}
+
+// dropFile takes out a file left with nothing of the project's: a regular file goes (Deleted); a
+// symlink stays, its target emptied to empty (Removed), so the link is never broken.
+func dropFile(path, empty string) (Change, error) {
+	if isSymlink(path) {
+		return Removed, writeFile(path, empty)
+	}
+	return Deleted, os.Remove(path)
 }

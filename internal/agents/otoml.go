@@ -114,7 +114,7 @@ func mergeTOMLServer(root, rel string, remove bool) (Change, error) {
 	}
 	out := strings.Join(lines, nl)
 	if strings.TrimSpace(out) == "" {
-		return Deleted, os.Remove(p)
+		return dropFile(p, "")
 	}
 	var check map[string]any
 	if err := toml.Unmarshal([]byte(out), &check); err != nil {

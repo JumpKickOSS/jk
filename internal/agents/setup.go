@@ -52,6 +52,7 @@ const (
 	opencodeJSON   = "opencode.json"
 	opencodeJSONC  = "opencode.jsonc"
 	agyRulesF      = ".agents/rules/jk.md"
+	geminiMD       = "GEMINI.md"
 )
 
 // Server is the MCP server's name in every agent's configuration.
@@ -225,7 +226,10 @@ func Install(root string, o Options) (Result, error) {
 				})
 			})
 		case Gemini:
-			r.step(geminiSettings, func() (Change, error) { return mergeJSON(root, geminiSettings, geminiWire) })
+			linked := sameFile(root, geminiMD, GuideFile)
+			r.step(geminiSettings, func() (Change, error) {
+				return mergeJSON(root, geminiSettings, func(o *object) error { return geminiWire(o, linked) })
+			})
 		case OpenCode:
 			file := opencodeFile(root)
 			r.step(file, func() (Change, error) { return mergeJSON(root, file, opencodeWire) })
@@ -395,10 +399,14 @@ func setOrDrop(o *object, k string, l []any) {
 }
 
 // geminiWire registers jk's server (trusted: Gemini asks before each call otherwise) and makes
-// Gemini read AGENTS.md beside its own context file.
-func geminiWire(o *object) error {
+// Gemini read AGENTS.md beside its own context file, unless that file (GEMINI.md, linked) is
+// AGENTS.md already and Gemini reads it.
+func geminiWire(o *object, linked bool) error {
 	if err := putServer(o, "mcpServers", obj("command", "jk", "args", strs("mcp"), "trust", true)); err != nil {
 		return err
+	}
+	if c, ok := o.vals["context"].(*object); linked && (!ok || c.vals["fileName"] == nil) {
+		return nil // Gemini's default, GEMINI.md, is the guide
 	}
 	ctx, err := o.child("context")
 	if err != nil {
@@ -406,13 +414,13 @@ func geminiWire(o *object) error {
 	}
 	switch v := ctx.vals["fileName"].(type) {
 	case nil:
-		ctx.set("fileName", strs(GuideFile, "GEMINI.md"))
+		ctx.set("fileName", strs(GuideFile, geminiMD))
 	case string:
-		if v != GuideFile {
+		if v != GuideFile && !(linked && v == geminiMD) {
 			ctx.set("fileName", strs(GuideFile, v))
 		}
 	case []any:
-		if !slices.Contains(v, any(GuideFile)) {
+		if !slices.Contains(v, any(GuideFile)) && !(linked && slices.Contains(v, any(geminiMD))) {
 			ctx.set("fileName", append(v, GuideFile))
 		}
 	default:
@@ -437,7 +445,7 @@ func geminiUnwire(o *object) error {
 	}
 	names = slices.DeleteFunc(slices.Clone(names), func(v any) bool { return v == GuideFile })
 	switch {
-	case len(names) == 0 || (len(names) == 1 && names[0] == "GEMINI.md"):
+	case len(names) == 0 || (len(names) == 1 && names[0] == geminiMD):
 		ctx.del("fileName")
 	case len(names) == 1:
 		ctx.set("fileName", names[0])
@@ -497,7 +505,7 @@ func mergeJSON(root, rel string, edit func(*object) error) (Change, error) {
 		if missing {
 			return Unchanged, nil
 		}
-		return Deleted, os.Remove(path)
+		return dropFile(path, "{}\n")
 	}
 	change := Updated
 	if missing {
@@ -507,8 +515,12 @@ func mergeJSON(root, rel string, edit func(*object) error) (Change, error) {
 }
 
 // owned writes a file that is jk's alone whenever its text differs.
+// One the project made a symlink is the project's: writing through would replace its target's text.
 func owned(root, rel, text string) (Change, error) {
 	path := filepath.Join(root, filepath.FromSlash(rel))
+	if isSymlink(path) {
+		return "", errors.New("it is a symlink, and jk keeps its rules in a file of its own")
+	}
 	data, err := os.ReadFile(path)
 	if err == nil && string(data) == text {
 		return Unchanged, nil
@@ -526,7 +538,7 @@ func owned(root, rel, text string) (Change, error) {
 func dropOwned(root, rel, text string) (Change, error) {
 	path := filepath.Join(root, filepath.FromSlash(rel))
 	data, err := os.ReadFile(path)
-	if err != nil || string(data) != text {
+	if err != nil || string(data) != text || isSymlink(path) {
 		return Unchanged, nil
 	}
 	return Deleted, os.Remove(path)
@@ -536,8 +548,12 @@ const importLine = "@" + GuideFile
 
 // importGuide makes CLAUDE.md import AGENTS.md: a new file holds only the import; an existing one
 // gains it once, at its end, in its own line endings.
+// A CLAUDE.md that is AGENTS.md (a symlink either way) already reads the guide.
 func importGuide(root string) (Change, error) {
 	path := filepath.Join(root, claudeMD)
+	if sameFile(root, claudeMD, GuideFile) {
+		return Unchanged, nil
+	}
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return Created, writeFile(path, importLine+"\n")
@@ -562,6 +578,9 @@ func importGuide(root string) (Change, error) {
 // dropImport takes the import line out of CLAUDE.md; a file left empty goes.
 func dropImport(root string) (Change, error) {
 	path := filepath.Join(root, claudeMD)
+	if sameFile(root, claudeMD, GuideFile) {
+		return Unchanged, nil
+	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return Unchanged, nil
@@ -575,7 +594,7 @@ func dropImport(root string) (Change, error) {
 	}
 	out := strings.Join(kept, nl)
 	if strings.TrimSpace(out) == "" {
-		return Deleted, os.Remove(path)
+		return dropFile(path, "")
 	}
 	for strings.HasSuffix(out, nl+nl) {
 		out = strings.TrimSuffix(out, nl)
