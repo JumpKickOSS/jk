@@ -1,0 +1,240 @@
+# Memory leases that learn
+
+Status: design (2026-11-29, worker S10, branch `leaseslearn`, ticket JK-A0T07). Section 5 is what
+this branch builds; section 7 holds the measurements.
+
+The owner's direction: every runtime jkd starts with an initial lease (JVM, Node, .NET, others)
+starts from a default shaped by the machine's memory, remembers what it actually used and uses
+that next time, predicts how much bigger a changed run may be, and a run that died for lack of
+memory is run again with more, automatically, a bounded number of times, so being conservative
+never becomes the user's problem. The Java-only jk did most of this for JVMs. This note says
+what it did, what jkd does today, and the language-neutral mechanism that replaces the
+TypeScript design's flat "4 GiB default lease" (JK-PRY2J question 6: a ceiling is not a
+reservation).
+
+## 1. The Java-only jk, rule by rule
+
+Paths are in `~/src/oss/jk-java`; `E/` is `server/engine/src/main/java/cc/jumpkick/`, `O/` is
+`server/test-orchestrator/src/main/java/cc/jumpkick/orchestrator/`.
+
+**Default heap from free memory and concurrency (`E/engine/plugin/HeapPlan.java`).**
+`compute(available, n)` (49-70): `buffer = max(10 % of available, 96 MiB)`, `usable = available −
+buffer`; the JVM count drops while `usable / jvms < 512 MiB`; `-Xmx = max(32 MiB, usable / jvms)`,
+`SoftMaxHeapSize = min(xmx, max(xmx / 2, 512 MiB))`. Its input is MemAvailable cached 5 s
+(`MemoryProbe.java:63,71-85`), not total RAM; `requestedJvms` (38-43) is modules × workers when
+tests run in parallel. Called at engine start, per workspace build and to clamp test workers
+(`EngineStartup.java:90`, `WorkspaceResourcePhase.java:118`, `TestWorkers.java:146-155`).
+
+**Flags from the plan (`E/engine/plugin/JvmOptions.java`).** `fitWorkerBudget` (403-446) clamps
+`-Xmx` until `n × lease(xmx)` fits the budget; `-Xms/-Xmx/SoftMaxHeapSize` are written only when
+the user pinned no heap (649-664; a pin is any of `-Xmx`, `-Xms`, `MaxRAM*`, … in `[jvm] args`,
+490-496, 566-576); without a plan `MaxRAMPercentage = 50 / concurrency` (99-122). Batch JVMs get
+`MaxMetaspaceSize=256m`, `-Xss512k` and `-XX:+ExitOnOutOfMemoryError` (686-715); test JVMs none
+of that (78-83). The compiler worker: `MaxRAMPercentage=68` or `-Xmx` from `CompilerBudget`, G1,
+periodic GC 30 s, free ratios 10/30, `MaxMetaspaceSize=1024m`, ExitOnOOM (286-328).
+
+**Remembered actuals (`E/engine/plugin/LearnedHeaps.java`).** One file per project,
+`<state>/worker-heaps/<project>` (85, 414-444), a row per (module, kind, JDK) (446-448) with the
+last 10 peaks newest first (`WINDOW`, 50), a "good" heap and resident peaks; a host-wide row per
+kind (79-82, 294). Kinds: java-compile, java-test-compile, kotlin-compile, groovy-compile, test,
+test-list, native-image, format, plugin, kts-host (`HeapScope.java:18-45`).
+- `size` (176-181): the heap is `max(peaks) × 1.3` (× 1.5 on CI, 53-58), rounded up to 64 MiB, at
+  least 256 MiB, fitted to the budget.
+- `firstHeap` (189-193): with no record, `min(budget / 4, 2 GiB)` for the "generous" kinds.
+- `choose` (204-219): `max(size(max peaks), good)`; test heaps capped at `min(RAM / 4, budget)`
+  (`testCeiling`, 134-149).
+- `price` (303-319): the lease is the key's largest resident peak × 1.25 (native 1.3), else the
+  kind's host-wide peak, else 512 MiB (native 3 GiB), at least 160 MiB. `LeaseDemand.java:48-60`
+  charges `min(lease, price)` but keeps the full lease as the worst case: **a reservation apart
+  from the ceiling**, the idea this design keeps.
+- Peaks are measured by `WorkerGc` (`-Xlog:gc` to a file and RSS every 100 ms: heap peak = the
+  largest pre-GC occupancy or RSS − 96 MiB; resident = max(RSS, cgroup `memory.peak` − file cache,
+  tree peak), 141-282). A retry writes **the heap that ran out** as a peak
+  (`WorkerCompileDriver.java:110`, `GraphRunner.java:664`, `FormatWorker.java:180`,
+  `JUnitLauncher.java:957`), so the next plan starts at 1.3 × it. `good` only rises; `relax`
+  (339-350, called only by JUnit) lowers it after a green run.
+
+**A prediction for a changed run (`E/engine/plugin/NativeHeap.java`).** native-image only: no
+learned peak, changed inputs or a classpath grown more than 25 % (34) take the generous heap
+(0.85 × min(¾ budget, available), at least 2 GiB, 154-172); otherwise `max(2 GiB, peak × 2)` scaled
+by the growth (98-117). Elsewhere the old jk had no growth prediction, only the 1.3 headroom.
+
+**Size from the request (`E/compile/WorkerHeap.java`).** `384 MiB + 1 MiB × (classpath +
+processor-path entries) + jar bytes / 8 + 96 × source bytes` (25-46). Used only to admit compiles
+inside the resident compiler (`CompileWork.java:106`), never to size a heap.
+
+**Out-of-memory recognised (`E/engine/plugin/WorkerFate.java`).** Heap exhausted: exit 3
+(ExitOnOutOfMemoryError, 26) or output naming `java.lang.OutOfMemoryError: Java heap space` or `GC
+overhead limit exceeded` (86-98; metaspace and direct buffers are not). Killed for memory: exit
+137 with an `oom_kill` counted in the worker's cgroup, the workers' group, or the engine's
+(`WorkerContainment.java:78,430-455`). Order: over the worker cap (never retried) > killed (one
+rerun at the same heap) > heap (the ladder) (46-62). Test JVMs mark their own exhaustion with
+`-XX:OnOutOfMemoryError=touch <tmp>/.jk-oom/oom-%p` (`E/test/SuiteHeapRun.java:93-107`), because
+exit 3 or the words could come from a test (`SuiteRetry.java:109-116`, `O/RetryPolicy.java:36-43`).
+
+**The retry (`E/engine/plugin/HeapLadder.java`).** `MAX_RETRIES = 3` (16): h, 2h, 4h, 8h, each
+clamped to what the budget can lease and, for tests, to RAM / 4 (25-42, `JUnitLauncher.java:952`);
+the climb stops when doubling gives no more. Wired into Kotlin/Groovy compiles
+(`WorkerCompileDriver.java:100-132`), the graph worker, the formatter and test suites (only the
+classes that ran out run again, `O/RetryLoop.java:107-169`); native-image retries once at the
+generous heap (`PlannerNative.java:590-662`). **The resident Java compiler has no ladder**: a death
+replays its in-flight compiles one at a time on a fresh worker and halves its concurrency for 5
+minutes (`CompilerPool.java:340-380, 465-511`).
+
+**What the user sees (`E/engine/plugin/HeapNotes.java`).** One warning per step, code
+`heap-retry`: "retried with 1.0 GiB heap after running out of 512 MiB" (21-35); it never fails
+the step and the build stays green (12, 62-65). A spent ladder fails the step naming the bound
+("a quarter of this host's RAM", "the most the worker budget can lease", `HeapLadder.java:60-71`).
+
+**Leases and admission (`E/engine/plugin/WorkerLeases.java`, `WorkerRss.java`).** A JVM's lease is
+`Xmx + max(160 MiB, 12 %)` (99-171), against RAM less `max(2 GiB, 10 %)`, shared by every engine of
+the user; admitted when a JVM slot is free, the worst cases held stay under 2 × budget (1.5 on
+CI), and charged + new ≤ budget, else overbooked on PSI and free memory (939-995); RSS sampled
+every 2 s charges `max(lease, RSS)` (1051-1097); far over (`> max(1 GiB, lease / 4)`) warns
+once. A worker's cgroup cap is `min(budget, max(lease, ¾ budget))` (`WorkerRss.java:73-77`).
+
+**Pressure.** `HeapPressure` (the engine's own heap past 75 % drops memos, `E/engine/HeapPressure.java:31-95`);
+`HostPressure` (PSI some ≥ 10 sheds idle workers idle a minute, full ≥ 10 sheds every idle one,
+`HostPressure.java:49-93`). `MemoryAdmission` (`E/engine/jobs/MemoryAdmission.java`) prices jobs
+against the engine's own heap, not workers. `JobWorkers.java:305,317-321` applies the cap and the
+price.
+
+**Inconsistencies found.** Five reserve formulas (10 % of available, 2 GiB/10 % of total, …); a
+retry that failed for another reason still records the bigger heap as good
+(`WorkerCompileDriver.java:115`); nothing writes `good` for native-image although `NativeHeap`
+reads it (112); the busiest JVM, the Java compiler, learns nothing.
+
+## 2. jkd today
+
+- **The ledger** (`internal/proc/lease.go`) already separates the two figures: `Demand.Bytes` is
+  charged against the budget, `Demand.Ceiling` is the most the process may grow to and held
+  ceilings stay under `Ceiling(budget)` (2 ×, 1.5 × cautious); `Sample` (1012-1065) charges each
+  watched process `max(Bytes, tree RSS)` every 2 s (`internal/pipeline/pipeline.go:189`), and
+  records `peak`, which nothing reads. `HeapLease` is the old `Xmx + max(160 MiB, 12 %)`.
+- **Sizing** (`internal/pack/sizing.go:offerFor`): a worker is offered up to its pool's
+  concurrency in slots, sized `defaultBytes + (n−1) × perSlotBytes`, held to `maxBytes`, slots cut
+  to fit the pool's budget (`JK_WORKER_MEMORY`), free memory less `max(2 GiB, 10 %)`, and half the
+  ledger. That size is both the lease (`Demand{Bytes: size}`, `worker.go:313`, no ceiling) and
+  `${memoryBytes}`, so **the reservation is the ceiling**. An action's `cost.childBytes` is leased
+  for the processes it starts (`exec.go:852-862`), `worker/lease` grows it (`exec.go:938-985`).
+- **Nothing is remembered** and **nothing is retried**: a worker that dies fails every execution
+  it ran with a `*WorkerError` (`exec.go:930`, `doc.go:87`), though the javac launch's comment
+  says "jkd runs them again" (`PackHostMain.java:362`). The journal keeps step walls per
+  workspace for the ETA model (`internal/journal/history.go:358-530`, `step-history.jsonl`), no
+  memory.
+
+## 3. The Java pack today, on its own
+
+- Launch sizes (`PackHostMain.java:339-620`): javac 1 GiB + 192 MiB a slot, heap 70 % of it via
+  `-XX:MaxRAM=${memoryBytes}`, ExitOnOutOfMemoryError; Kotlin/Groovy/Scala 1.5 GiB; the `junit`
+  driver 192 MiB + 8 MiB a slot, heap 60 %.
+- Test JVMs (`TestJvms.java`): 384 MiB heap unless the suite sets one (then the suite's, and jk
+  adds no heap flag), leased `heap + max(160 MiB, heap / 8)` each as `cost.childBytes`.
+- The test heap ladder (`CaseRun.java:430-540`, `packs/java/heapladder_test.go`): a test JVM that
+  marked its own exhaustion (OnOutOfMemoryError marker) runs again on twice the heap, up to 3
+  times and RAM / 4, after asking jkd for the difference (`worker/lease`); an info diagnostic
+  "ran out of heap at 384 MiB; running it again at 768 MiB". It forgets: the next build starts at
+  384 MiB and climbs again.
+
+## 4. Other tools
+
+- **Gradle**: worker daemons and test forks take a fixed `maxHeapSize` from the build; the daemon
+  watches its own GC and expires itself when collection thrashes
+  (`LowMemoryDaemonExpirationStrategy`); nothing is learned, an OOM is the user's.
+- **Bazel**: an action's `resource_set` is an estimate for the scheduler, not a limit
+  (`--local_resources`); persistent workers are killed past a memory limit and the pool shrinks
+  under pressure; no learning, no retry with more memory.
+- **Mill**: a worker JVM's heap is the build's `forkArgs`; nothing more.
+- **Kubernetes' vertical pod autoscaler** is the closest match: it keeps a decaying histogram of
+  observed peaks, recommends a high percentile plus a 15 % margin, and on an OOM kill records
+  `max(basis + 100 MiB, basis × 1.2)`. Two ideas worth taking: a margin with an absolute floor,
+  and an OOM that raises the record rather than only the next attempt.
+- One idea worth keeping from GC-aware tools: the worker already reports `gcFraction` and heap use
+  (`WorkerReport`); a worker thrashing near its ceiling could be retired before it dies. Not built
+  here (a ticket).
+
+None does better than the old jk's scheme; this design keeps its shape, moves it into jkd for every
+runtime, and fixes its two gaps (the compiler learns nothing; a raised heap is forgotten by tests).
+
+## 5. The mechanism in jkd
+
+Everything below is in `internal/pack` (estimator, retry, wiring) and `internal/journal` (the
+store); nothing names a language.
+
+**Two figures per lease.** The *ceiling* is what the runtime is capped at: `${memoryBytes}` /
+`${memoryMiB}` in the launch (the pack's flags turn it into `-XX:MaxRAM`, `--max-old-space-size`,
+`GCHeapHardLimit`, `GOMEMLIMIT`), the worker's cgroup cap and `Demand.Ceiling`. It is what jkd
+decides today (`offerFor`), raised after an out-of-memory death. The *reservation* is
+`Demand.Bytes`, what admission sets aside. It starts from the remembered peak, and the ledger's
+sampler already charges `max(reservation, RSS)` while the process runs, so the reservation follows
+use upward; nothing ever charges less than what is resident. A generous ceiling costs nothing
+but ceiling room (2 × budget), so other work is admitted beside it.
+
+**What is remembered.** Per workspace, in the journal beside the step walls:
+`<journal>/workspaces/<key>/memory.json`, a record per key, the last 5 samples newest first, each
+`{peak, ceiling, scale, raised, at}`. Keys:
+- a worker process: `<pack>/<process or pool>`; `peak` is the process tree's own peak resident
+  set (less what its executions' children leased), `ceiling` its size, `scale` the slots it ran;
+- the processes one action starts: `<pack>/<pool>/children/<action id>`; `peak` is what the worker
+  reports they held together (`ExecuteResult.childPeakBytes`), `ceiling` what was leased for them
+  (`cost.childBytes` plus what `worker/lease` granted), `scale` the action's `cost.scale`;
+- `raised` marks a ceiling a retry raised past the declared one.
+Samples older than 30 days are dropped. A worker shared by several workspaces' managers records
+under the workspace whose job started it.
+
+**The estimator** (`reservation`, pure). No sample: the declared figure (today's behaviour, which
+is the size-based estimate: `cost.memoryBytes` / `childBytes` from the pack's own reading of the
+inputs, or the pool's default plus its slots). With samples: for each, `peak × max(1, scale_now /
+scale_then)` (the prediction for a bigger run: slots for a worker, the pack's size figure for an
+action; a smaller run keeps the peak), the largest of those, plus `max(15 %, 64 MiB)` margin,
+never above the ceiling and never below the pool's `minBytes`. The *ceiling* is the declared one,
+or the newest raised ceiling when one is remembered (so a build that needed a retry once starts
+where the retry ended). The default the machine shapes is today's `offerFor` (free memory, half
+the ledger, the pool budget); the ledger's budget is RAM less `max(2 GiB, 10 %)`.
+
+**Out of memory, recognised.** The pack says how its runtime dies of memory:
+`memory.outOfMemory {exitCodes, signals, lines}` on a worker launch and on an exec action. A death
+matches when its exit code or signal is listed, or one of its last stderr lines contains a listed
+text. Java: `lines: ["java.lang.OutOfMemoryError"]`, `exitCodes: [3]` (ExitOnOutOfMemoryError),
+`signals: ["killed"]` (exit 137: the kernel's or a cgroup's OOM kill). Node: `lines: ["JavaScript
+heap out of memory"]`, `signals: ["aborted"]`. A cancelled step is never a memory death.
+
+**The retry** (`nextCeiling`, pure). A worker execution whose worker died of memory, or an exec
+action that did, runs again on a ceiling twice the one that ran out, at most 3 times, never past
+the ledger's budget nor the pool's `JK_WORKER_MEMORY` budget; it stops when doubling gives
+nothing more. Every in-flight execution of a shared worker that died retries (the old compiler
+pool's replay), and they raise the pool's ceiling together (the largest wins). Each retry is one
+warning line on the step, code `core:memory-retry`: "worker java/javac ran out of memory at 1.2
+GiB running app:java:compile; ran it again at 2.4 GiB (retry 1 of 3)". A retry that succeeds
+leaves the step green and the ceiling remembered as raised. A spent ladder fails the step:
+"… ran out of memory at 1.2, 2.4 and 4.8 GiB; giving up (the most this machine's budget leases)".
+For child processes the pack keeps its own ladder (it alone knows which child died and why) and
+jkd remembers its outcome: the next execution is leased the raised figure and told so
+(`ExecuteParams.childBytes`), so it starts on the rung that worked.
+
+**What a pack supplies** (the hooks, nothing else):
+1. how a ceiling becomes flags: `${memoryBytes}`/`${memoryMiB}` in its argv or env (exists);
+2. how an out-of-memory death looks: `memory.outOfMemory` (new);
+3. what predicts size: `cost.memoryBytes`, `cost.childBytes` (exist) and `cost.scale` (new: a
+   number the action's memory grows with, in the pack's unit);
+4. for actions that start processes: `childPeakBytes` in the result, and reading
+   `childBytes` in the parameters to size what it starts (new, both optional).
+
+**The Node host (JK-7NRBK) needs** to put `${memoryMiB}` into `--max-old-space-size` (and
+`GOMEMLIMIT` for the native compiler), declare `outOfMemory {lines: ["JavaScript heap out of
+memory"], signals: ["aborted", "killed"]}`, and drop the flat 4 GiB: declare a modest default
+(the measured 2.0–2.5 GiB peak at 1,841 files) and let the remembered peak and the retry do the
+rest. A runner that forks (Vitest, Jest) reports `childPeakBytes` if it wants its children's
+reservation learned.
+
+## 6. Not in this design
+
+- Lowering a running process's ceiling (a JVM cannot shrink `-Xmx`; G1's free ratios give memory
+  back, the ledger charges what is resident).
+- Retiring a worker that thrashes near its ceiling before it dies (gcFraction): a ticket.
+- Cgroup `memory.events` reading to tell an OOM kill from another SIGKILL: jkd treats a SIGKILL it
+  did not send as a memory death, which costs at most a bounded retry.
+
+## 7. Measurements
+
+Filled in when built.
