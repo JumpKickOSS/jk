@@ -54,15 +54,33 @@ class PackWorkerMainTest {
         assertThat(argv.indexOf("-Xlog:disable")).isLessThan(argv.indexOf("-Xlog:all=warning:stderr"));
     }
 
-    @Test
     @SuppressWarnings("unchecked")
-    void theTestPoolDrivesManySuitesInOneSmallJvmWhoseSuitesLeaseTheirJvmsApart() {
-        Map<String, Object> junit = ((List<Map<String, Object>>)
-                        PackHostMain.PackHost.descriptor().get("workers"))
+    private static Map<String, Object> pool(List<Object> pools, String name) {
+        return ((List<Map<String, Object>>) (List<?>) pools)
                 .stream()
-                        .filter(w -> PackWorkerMain.POOL_JUNIT.equals(w.get("pool")))
+                        .filter(w -> name.equals(w.get("pool")))
                         .findFirst()
                         .orElseThrow();
+    }
+
+    @Test
+    void jkJavaServesTheCompilerAndTestPoolsInItsOwnJvm() {
+        // The default: the host plans, compiles and drives tests in one JVM, as jk's engine did.
+        List<Object> pools = PackHostMain.PackHost.workerPools(true, true);
+        Map<String, Object> javac = pool(pools, PackWorkerMain.POOL_JAVAC);
+        Map<String, Object> junit = pool(pools, PackWorkerMain.POOL_JUNIT);
+        assertThat(javac).containsEntry("servedBy", "host");
+        assertThat(junit).containsEntry("servedBy", "host").containsEntry("process", javac.get("process"));
+        assertThat(junit.get("argv")).isEqualTo(javac.get("argv"));
+        assertThat(pool(pools, Langs.POOL)).doesNotContainKey("servedBy"); // other compilers: a JVM of their own
+        assertThat(PackHostMain.PackHost.descriptor().get("workers")).isEqualTo(pools);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void theSplitTestPoolDrivesManySuitesInOneSmallJvmWhoseSuitesLeaseTheirJvmsApart() {
+        Map<String, Object> junit = pool(PackHostMain.PackHost.workerPools(false, false), PackWorkerMain.POOL_JUNIT);
+        assertThat(junit).doesNotContainKey("servedBy");
         assertThat((int) junit.get("concurrency")).isGreaterThan(64);
         Map<String, Object> memory = (Map<String, Object>) junit.get("memory");
         assertThat(memory)

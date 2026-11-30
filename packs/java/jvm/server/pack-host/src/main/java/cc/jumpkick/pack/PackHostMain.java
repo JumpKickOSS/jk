@@ -456,7 +456,7 @@ public final class PackHostMain {
 
         /** The descriptor: the same answer for every caller, so it can be written to a file. */
         static Map<String, Object> descriptor() {
-            List<Object> workers = workerPools();
+            List<Object> workers = workerPools(oneHost(), oneToolsProcess());
             return J.obj(
                     "pack",
                     "java",
@@ -509,8 +509,12 @@ public final class PackHostMain {
                             "project/export"));
         }
 
-        /** The worker pools: the compiler, the other JVM languages', and the test driver (or one tools process). */
-        private static List<Object> workerPools() {
+        /**
+         * The worker pools: the compiler, the other JVM languages', and the test driver, or (one
+         * tools process) the test pool in the compiler's process, served by the host itself when
+         * {@code oneHost}.
+         */
+        static List<Object> workerPools(boolean oneHost, boolean oneTools) {
             List<Object> workers = new ArrayList<>();
             // The compiler worker runs javac in process: javac plugins (Error Prone, NullAway)
             // reach into jdk.compiler's internals, so it starts with jk's own grant set, and in
@@ -558,13 +562,13 @@ public final class PackHostMain {
                     "warm",
                     "idleMs",
                     600_000));
-            if (oneToolsProcess()) {
+            if (oneHost || oneTools) {
                 // One tools process: the test pool names the compiler's process and launches it
                 // alike, so jkd drives the suites on threads of the JVM that compiles them.
                 Map<String, Object> javac = J.obj();
                 javac.putAll(Rpc.asMap(workers.getFirst()));
                 javac.put("process", TOOLS_PROCESS);
-                if (oneHost()) javac.put("servedBy", "host");
+                if (oneHost) javac.put("servedBy", "host");
                 workers.set(0, javac);
                 Map<String, Object> tests = J.obj();
                 tests.putAll(javac);
