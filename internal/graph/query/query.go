@@ -946,37 +946,49 @@ func Referrers(g *graph.Graph, set map[string]bool, rels ...string) []graph.Node
 func find(g *graph.Graph, pattern string, given []graph.Node, kinds []graph.DeclKind) FindResult {
 	r := FindResult{Pattern: pattern, Kinds: kinds, defs: map[string][2]int{}, firstDef: map[string]string{}}
 	glob := strings.ToLower(pattern)
+	qual, leaf, isDotted := dotted(pattern)
+	var nsNames map[string]string // namespace symbol -> its declared name ("" when none)
 	keep := func(n graph.Node) bool {
-		if !globMatch(glob, graph.Fold(n.Name)) || isLocal(n.ID) {
+		if isLocal(n.ID) {
 			return false
 		}
 		switch n.Type {
 		case graph.SymbolNode:
-			return n.Declared() && (len(kinds) == 0 || slices.Contains(kinds, n.Kind))
+			if !n.Declared() || len(kinds) > 0 && !slices.Contains(kinds, n.Kind) {
+				return false
+			}
+			if globMatch(glob, graph.Fold(n.Name)) {
+				return true
+			}
+			if !isDotted || !globMatch(leaf, graph.Fold(n.Name)) {
+				return false
+			}
+			if nsNames == nil {
+				nsNames = map[string]string{}
+			}
+			return qualifiedMatch(g, n.ID, qual, nsNames)
 		case graph.AnchorNode:
-			return len(kinds) == 0
+			return len(kinds) == 0 && globMatch(glob, graph.Fold(n.Name))
 		}
 		return false
 	}
 	var cands []graph.Node
-	literal := glob
-	if i := strings.IndexAny(glob, "*?"); i >= 0 {
-		literal = glob[:i]
-	}
-	switch {
-	case given != nil:
+	if given != nil {
 		cands = given
-	case literal == glob:
-		cands, _ = g.Find(pattern, 0)
-	case literal != "":
-		cands, _ = g.Prefix(literal, 0)
-	default:
-		g.Nodes(func(n graph.Node) bool {
-			if keep(n) {
-				cands = append(cands, n)
+	} else {
+		cands = candidates(g, glob, keep)
+		if isDotted {
+			seen := map[string]bool{}
+			for _, n := range cands {
+				seen[n.ID] = true
 			}
-			return true
-		})
+			for _, n := range candidates(g, leaf, keep) {
+				if !seen[n.ID] {
+					seen[n.ID] = true
+					cands = append(cands, n)
+				}
+			}
+		}
 	}
 	for _, n := range cands {
 		if !keep(n) {
@@ -1013,6 +1025,84 @@ func find(g *graph.Graph, pattern string, given []graph.Node, kinds []graph.Decl
 	r.Coverage, r.gaps = codeCoverage(g)
 	r.Complete = r.Tally.CompleteOver(r.Coverage)
 	return r
+}
+
+// candidates is the nodes a lower-cased name glob can match: the name's from the index, a
+// prefix's, or (a glob that starts with a wildcard) every node keep takes.
+func candidates(g *graph.Graph, glob string, keep func(graph.Node) bool) []graph.Node {
+	literal := glob
+	if i := strings.IndexAny(glob, "*?"); i >= 0 {
+		literal = glob[:i]
+	}
+	var cands []graph.Node
+	switch {
+	case literal == glob:
+		cands, _ = g.Find(glob, 0)
+	case literal != "":
+		cands, _ = g.Prefix(literal, 0)
+	default:
+		g.Nodes(func(n graph.Node) bool {
+			if keep(n) {
+				cands = append(cands, n)
+			}
+			return true
+		})
+	}
+	return cands
+}
+
+// dotted reads a find pattern that names an owner: "Owner.member", "pkg.Type", a qualified
+// name, with '#' or "::" for '.' and a trailing parameter list ignored. qual is the lower-cased
+// glob over the qualified name, leaf the one over the last name; ok is false for a plain name.
+func dotted(pattern string) (qual, leaf string, ok bool) {
+	p, _, _ := splitSignature(strings.TrimSpace(pattern))
+	p = strings.NewReplacer("#", ".", "::", ".").Replace(p)
+	i := strings.LastIndexByte(p, '.')
+	if i <= 0 || i == len(p)-1 {
+		return "", "", false
+	}
+	return strings.ToLower(p), strings.ToLower(p[i+1:]), true
+}
+
+// qualifiedMatch reports whether symbol id's qualified name ends in the glob qual at a name
+// boundary ('.' or '/'): "com.acme.Shop" and "Shop.total" match "com.acme.Shop.total", and
+// "spf13/cobra.Command" matches "github.com/spf13/cobra.Command". A namespace also answers to
+// its declared name (a Go package "sqlite3" in "github.com/mattn/go-sqlite3"), remembered in names.
+func qualifiedMatch(g *graph.Graph, id, qual string, names map[string]string) bool {
+	s, err := graph.ParseSymbol(id)
+	if err != nil {
+		return false
+	}
+	at := func(q string) bool {
+		q = graph.Fold(q)
+		return globMatch(qual, q) || globMatch("*."+qual, q) || globMatch("*/"+qual, q)
+	}
+	if at(s.Qualified()) {
+		return true
+	}
+	last := -1
+	for i, d := range s.Descriptors {
+		if d.Kind == graph.Namespace {
+			last = i
+		}
+	}
+	if last < 0 || last == len(s.Descriptors)-1 {
+		return false
+	}
+	ns := graph.Symbol{Scheme: s.Scheme, Manager: s.Manager, Package: s.Package, Version: s.Version, Descriptors: s.Descriptors[:last+1]}
+	key := ns.String()
+	name, ok := names[key]
+	if !ok {
+		if n, found := g.Node(key); found {
+			name = n.Name
+		}
+		names[key] = name
+	}
+	if name == "" {
+		return false
+	}
+	rest := graph.Symbol{Descriptors: s.Descriptors[last+1:]}
+	return at(name + "." + rest.Qualified())
 }
 
 // globMatch matches a whole name against a glob of '*' and '?' ('?' is one character): the

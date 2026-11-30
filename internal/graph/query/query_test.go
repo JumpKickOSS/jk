@@ -1,6 +1,7 @@
 package query
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -586,5 +587,56 @@ func TestUsagesDefinesAndUsesInOneFile(t *testing.T) {
 	if !strings.Contains(got, "1 definition, 1 use") || !strings.Contains(got, "defined:\n  db/schema.x  db/schema.x:1\n") ||
 		!strings.Contains(got, "used:\n  db/schema.x  db/schema.x:5") {
 		t.Errorf("got:\n%s", got)
+	}
+}
+
+// A dotted name finds what it obviously names: Owner.member, a qualified name, '#' for '.', a
+// trailing parameter list ignored, a glob in any part, and a namespace by its declared name.
+func TestFindDotted(t *testing.T) {
+	ns := "lang . . . `m/go-thing`/"
+	thing := frag("m/conn.x", graph.Exact, "code")
+	thing.Decls = []graph.Decl{
+		{Symbol: ns, Kind: graph.KindModule, Subkind: "package", Name: "thing", Span: graph.SpanOn(1, 1, 5)},
+		{Symbol: ns + "Conn#", Kind: graph.KindType, Name: "Conn", Span: graph.SpanOn(2, 6, 10)},
+		{Symbol: ns + "Conn#Close().", Kind: graph.KindMethod, Name: "Close", Parent: ns + "Conn#", Span: graph.SpanOn(3, 6, 11)},
+	}
+	g := build(t, append(fixture(false), thing)...)
+	for _, tc := range []struct {
+		pattern string
+		want    []string
+	}{
+		{"Shop.total", []string{sTotal1, sTotal2}},
+		{"shop.TOTAL", []string{sTotal1, sTotal2}},
+		{"Shop#total", []string{sTotal1, sTotal2}},
+		{"Shop.total()", []string{sTotal1, sTotal2}},
+		{"Shop.total(int)", []string{sTotal1, sTotal2}},
+		{"a.Shop", []string{sShop}},
+		{"a.Shop.items", []string{sItems}},
+		{"a.Shop.*", []string{sTotal1, sTotal2, sItems}},
+		{"Cart.check*", []string{sCheckout}},
+		{"*.run", []string{sRun}},
+		{"Base.total", nil},
+		{"b.Shop", nil},
+		{"hop.total", nil},
+		{"thing.Conn", []string{ns + "Conn#"}},
+		{"thing.Conn.Close", []string{ns + "Conn#Close()."}},
+		{"go-thing.Conn", []string{ns + "Conn#"}},
+		{"m/go-thing.Conn", []string{ns + "Conn#"}},
+		{"Conn.Close", []string{ns + "Conn#Close()."}},
+	} {
+		var got []string
+		for _, d := range Find(g, tc.pattern).Decls {
+			got = append(got, d.ID)
+		}
+		slices.Sort(got)
+		want := slices.Clone(tc.want)
+		slices.Sort(want)
+		if !slices.Equal(got, want) {
+			t.Errorf("Find(%q) = %v, want %v", tc.pattern, got, want)
+		}
+	}
+	// A dotted anchor name is still found by its whole name.
+	if r := Find(g, "token"); len(r.Anchors) != 1 {
+		t.Errorf("anchors: %v", r.Anchors)
 	}
 }

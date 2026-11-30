@@ -31,7 +31,7 @@ func (c *client) codeCommand() *args.Command {
 	}
 	find := &args.Command{
 		Name: "find", Help: "Declarations and anchors whose name matches a glob", OutputFormats: machineFormats,
-		Params: []args.Param{{Name: "pattern", Help: "A whole-name glob: * any run, ? one character", Arity: args.One}},
+		Params: []args.Param{{Name: "pattern", Help: "A whole-name glob (* any run, ? one character), or a dotted one: Owner.member, pkg.Type, a qualified name", Arity: args.One}},
 		Options: []args.Opt{
 			args.Value("<KINDS>", "Only these declaration kinds (comma-separated: function, type, method, …)", "-t", "--kind").SplitOn(","),
 			args.Value("<VIS>", "Only declarations of this visibility (public, protected, package, private)", "-p", "--visibility"),

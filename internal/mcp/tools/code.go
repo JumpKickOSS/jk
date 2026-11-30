@@ -248,7 +248,7 @@ func deref(r *mcp.Result) mcp.Result {
 
 func (s *Set) findTool() mcp.Tool {
 	spec := mcp.Spec{Name: "find", ReadOnly: true,
-		Description: "Declarations by kind, visibility, extends, implements, annotated, name glob; each a comma list.",
+		Description: "Declarations by kind, visibility, extends, implements, annotated, name (glob, Owner.member or qualified); each a comma list.",
 		Input: mcp.ObjectOf([]mcp.Prop{
 			mcp.P("name", mcp.String()),
 			mcp.P("kind", mcp.String()),
