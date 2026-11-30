@@ -61,6 +61,10 @@ type fragRef struct {
 	// Skipped: the extractor did not read this content, which has exact facts from a build
 	// report that supersede its own (reports.go).
 	Skipped bool `json:"skipped,omitempty"`
+	// NoFacts: an exact fragment that holds the file and no fact, the pack's statement that no
+	// build compiles it (the go command's testdata and _ directories, a file only the ignore tag
+	// builds): its syntactic facts are final, as a file outside every source root (nobuild.go).
+	NoFacts bool `json:"noFacts,omitempty"`
 }
 
 // memberRec is a member with an exact tier and its last exact pass.

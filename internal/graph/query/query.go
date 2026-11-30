@@ -75,8 +75,8 @@ func (gp *gaps) noBuildLine(c graph.Coverage) string {
 	if c.NoBuild == 0 {
 		return ""
 	}
-	s := fmt.Sprintf("%s no build compiles (outside every source folder of %s member) %s read by a parser only: %s",
-		count(c.NoBuild, "file"), map[bool]string{true: "its", false: "their"}[c.NoBuild == 1],
+	s := fmt.Sprintf("%s no build compiles (outside every source folder of %s member, or left out by %s toolchain) %s read by a parser only: %s",
+		count(c.NoBuild, "file"), map[bool]string{true: "its", false: "their"}[c.NoBuild == 1], map[bool]string{true: "its", false: "their"}[c.NoBuild == 1],
 		map[bool]string{true: "was", false: "were"}[c.NoBuild == 1], strings.Join(gp.noBuild, ", "))
 	if c.NoBuild > len(gp.noBuild) {
 		s += ", …"
@@ -110,7 +110,7 @@ const sample = 5
 
 func (gp *gaps) count(c *graph.Coverage, g *graph.Graph, path string, tier graph.Tier, partial bool) {
 	c.Files++
-	if tier != graph.Exact && g.NoBuild(path) {
+	if g.NoBuild(path) {
 		// No build compiles it: its parser's facts are final, and a parse that stopped early in a
 		// file no compiler reads (a fixture of broken source) is no gap either.
 		c.NoBuild++

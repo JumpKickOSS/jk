@@ -59,6 +59,9 @@ func rootUnder(d, r string) (string, bool) {
 // is under none of them, nor under a root another member compiles from outside itself (an
 // extra source folder in a sibling). Caller holds st.mu.
 func (st *wsState) noBuild(p string) bool {
+	if rec := st.files[p]; rec != nil && slices.ContainsFunc(rec.Exact, func(r fragRef) bool { return r.NoFacts && r.Digest == rec.Digest }) {
+		return true // its pack says no build compiles it
+	}
 	if len(st.roots) == 0 {
 		return false
 	}
@@ -78,9 +81,6 @@ func (st *wsState) noBuild(p string) bool {
 // noBuildSet is every file of the graph no build compiles, computed once between refreshes
 // (refresh drops it). Caller holds st.mu.
 func (st *wsState) noBuildSet() map[string]bool {
-	if len(st.roots) == 0 {
-		return nil
-	}
 	if st.noBuildFiles != nil {
 		return st.noBuildFiles
 	}

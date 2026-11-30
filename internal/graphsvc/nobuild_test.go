@@ -77,3 +77,37 @@ func TestNoBuildFiles(t *testing.T) {
 		})
 	}
 }
+
+// A file its pack answers with an exact fragment that holds no fact (the Go pack's statement that
+// no build compiles it: a _ directory, testdata, a file only the ignore tag builds) is one no build
+// compiles: its sites are shown, read by a parser only, and do not keep the answer from being
+// complete (go-sqlite3: 20 of 24 sites of SQLiteConn.Exec, all under _example/, graded ambiguous).
+func TestNoFactsFileIsNoBuild(t *testing.T) {
+	root, state := t.TempDir(), t.TempDir()
+	writeFile(t, root, "go.mod", "module example.com/m\n")
+	writeFile(t, root, "a.go", "package m\n\nfunc Target() {}\n")
+	// The fake exact tier declares one function per "func Name(" line: none here, so its fragment
+	// holds the file and no fact.
+	writeFile(t, root, "_example/use.go", "package main\n\nimport \"example.com/m\"\n\nvar _ = m.Target()\n")
+	src := &fakeSource{root: root, exact: true, typed: true}
+	s := newService(t, state, src, nil)
+	v, err := s.Settled(context.Background(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !v.Graph.NoBuild("_example/use.go") || v.Graph.NoBuild("a.go") {
+		t.Fatalf("NoBuild(_example/use.go) %v NoBuild(a.go) %v", v.Graph.NoBuild("_example/use.go"), v.Graph.NoBuild("a.go"))
+	}
+	r := query.Usages(v.Graph, "Target")
+	if !r.Complete || r.Coverage.NoBuild != 1 || len(r.Sites) == 0 {
+		t.Errorf("complete %v coverage %+v sites %d\n%s", r.Complete, r.Coverage, len(r.Sites), r.Text(0))
+	}
+	// An edit that gives the file facts makes it one a build compiles again.
+	writeFile(t, root, "_example/use.go", "package main\n\nfunc main() { m.Target() }\n")
+	if v, err = s.Settled(context.Background(), root); err != nil {
+		t.Fatal(err)
+	}
+	if v.Graph.NoBuild("_example/use.go") {
+		t.Error("a file with exact facts is still one no build compiles")
+	}
+}
