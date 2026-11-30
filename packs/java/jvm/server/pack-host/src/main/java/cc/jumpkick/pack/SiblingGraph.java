@@ -82,6 +82,23 @@ final class SiblingGraph {
     List<Planner.SiblingOutput> siblings(
             Members.Member m, Set<Scope> scopes, boolean jars, Map<Path, Planner.SiblingOutput> outputs)
             throws IOException {
+        return siblings(m, scopes, jars, false, outputs);
+    }
+
+    /**
+     * As {@link #siblings(Members.Member, Set, boolean, Map)}; with {@code packaged} (and {@code
+     * jars}) the siblings' jars themselves, not the classes trees that stand for them: what a test
+     * module on the module path reads, since the module system takes a multi-release tree's
+     * versioned descriptor, and a plain tree's name, only from a jar (gson's {@code
+     * META-INF/versions/9/module-info.class}), as Maven's verify and Gradle hand tests the jars.
+     */
+    List<Planner.SiblingOutput> siblings(
+            Members.Member m,
+            Set<Scope> scopes,
+            boolean jars,
+            boolean packaged,
+            Map<Path, Planner.SiblingOutput> outputs)
+            throws IOException {
         List<Planner.SiblingOutput> out = new ArrayList<>();
         if (!m.javaWorkspace()) {
             // jkd's own workspaces: sibling edges from member/read, main edges for the compile,
@@ -89,10 +106,8 @@ final class SiblingGraph {
             boolean test = scopes.contains(Scope.TEST);
             if (!test && !scopes.contains(Scope.MAIN)) return out;
             for (Members.Member s : members.closure(m.id(), test)) {
-                out.add(
-                        jars
-                                ? new Planner.SiblingOutput(Planner.prefix(s) + "java:compile", "classes", false)
-                                : new Planner.SiblingOutput(Planner.prefix(s) + "java:compile", "classes", true));
+                if (jars && packaged) out.add(new Planner.SiblingOutput(Planner.prefix(s) + Planner.KIND_JAR, "jar", false));
+                else out.add(new Planner.SiblingOutput(Planner.prefix(s) + "java:compile", "classes", !jars));
             }
             // kind = "tests": the sibling's test classes too (MemberActions drops the edge to a
             // sibling that has no tests to compile).
@@ -127,7 +142,7 @@ final class SiblingGraph {
             }
             // A jar input of the test run stands for the sibling's classes: the same types, and
             // ready before the jar is written.
-            if (jars && o.output().equals("jar"))
+            if (jars && !packaged && o.output().equals("jar"))
                 o = new Planner.SiblingOutput(o.action().replace(":java:jar", ":java:compile"), "classes", false);
             if (!out.contains(o)) out.add(o);
         }

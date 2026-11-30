@@ -72,6 +72,9 @@ final class CaseRun {
     /** jk's runner and the packages of {@link #RUNNER_CLASSPATH}, as the test JVM's runner loader reads them. */
     private final List<String> runnerPath = new ArrayList<>();
 
+    /** The module path of tests that declare a module ({@link TestModules}); null for the class path. */
+    private TestModules.@Nullable Launch modules;
+
     private static final Pattern SEGMENT = Pattern.compile("\\[([^:\\]]+):([^\\]]*)\\]");
 
     private final PackWorkerMain.Exec x;
@@ -147,6 +150,7 @@ final class CaseRun {
         cp.clear();
         cp.addAll(ordered);
         cp.add(TestBootFiles.write(scratch.resolve("boot")).toString());
+        modules = TestModules.of(Path.of(cp.iterator().next()), new ArrayList<>(cp));
         // What the suite reads, recorded as jk's engine records it: files through JFR, the
         // caller's variables through the environment probe; every JVM of the run records there.
         String runner = codeSource(TestRunner.class);
@@ -347,7 +351,12 @@ final class CaseRun {
             for (String a : trailing) w.write(quote(a) + "\n");
             w.write(quote("-D" + TestBoot.PATH + "=" + String.join(Classpaths.SEPARATOR, runnerPath)) + "\n");
             w.write(quote("-D" + TestBoot.MAIN + "=" + PluginMain.class.getName()) + "\n");
-            w.write("-cp\n" + quote(String.join(Classpaths.SEPARATOR, cp)) + "\n");
+            if (modules != null) {
+                w.write("--module-path\n" + quote(String.join(Classpaths.SEPARATOR, modules.modulePath())) + "\n");
+                w.write("--add-modules\n" + quote(modules.module()) + "\n");
+            }
+            List<String> classPath = modules != null ? modules.classPath() : new ArrayList<>(cp);
+            w.write("-cp\n" + quote(String.join(Classpaths.SEPARATOR, classPath)) + "\n");
             w.write(TestBoot.class.getName() + "\n");
             for (String a : runnerArgs) w.write(quote(a) + "\n");
             for (String a : tags) w.write(quote(a) + "\n");
