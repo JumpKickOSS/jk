@@ -26,6 +26,10 @@ class EnvProbeTest {
         public static int all() {
             return System.getenv().size();
         }
+
+        public static String throughTheMap() {
+            return Objects.requireNonNullElse(System.getenv().get("HOME"), "");
+        }
     }
 
     /** A class that reads system properties every way the probe repoints. */
@@ -50,6 +54,33 @@ class EnvProbeTest {
         public static int one() {
             return 1;
         }
+    }
+
+    /**
+     * With no broker (the JVM holds the caller's environment itself, as the Java pack starts it), a
+     * value read through the no-argument map is noted by name as a lookup is: a suite that lists
+     * the names and reads a few is keyed on the names and those values, not left unkeyed.
+     */
+    @Test
+    void a_value_read_through_the_map_is_noted_without_a_broker(@TempDir Path tmp) throws Exception {
+        byte[] rewritten = Objects.requireNonNull(EnvProbe.repoint(bytesOf(Reader.class)));
+        Class<?> probed = new ClassLoader(getClass().getClassLoader()) {
+            Class<?> define() {
+                return defineClass(Reader.class.getName(), rewritten, 0, rewritten.length);
+            }
+        }.define();
+        System.setProperty(EnvLookups.CURRENT_TEST, "ex.MapTest");
+        try {
+            assertThat(probed.getMethod("throughTheMap").invoke(null))
+                    .isEqualTo(Objects.requireNonNullElse(System.getenv("HOME"), ""));
+        } finally {
+            System.clearProperty(EnvLookups.CURRENT_TEST);
+        }
+        Path out = tmp.resolve("lookups").resolve("2.env");
+        EnvLookups.writeTo(out);
+        assertThat(Files.readAllLines(out))
+                .anyMatch(line -> line.startsWith("ex.MapTest\t") && line.contains("\tHOME\t"))
+                .anyMatch(line -> line.startsWith("ex.MapTest\t") && line.contains("\t" + EnvLookups.WHOLE_MAP + "\t"));
     }
 
     @Test

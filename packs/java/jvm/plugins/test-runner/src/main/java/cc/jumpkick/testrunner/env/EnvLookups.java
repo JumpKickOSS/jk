@@ -93,10 +93,15 @@ public final class EnvLookups {
         return value;
     }
 
-    /** {@code System.getenv()}, noted as a read of every variable: a view whose values are fetched as read. */
+    /**
+     * {@code System.getenv()}, noted as a listing of the names: a view whose values are fetched,
+     * and noted, as read. The view also when no broker delivers (the JVM holds the caller's
+     * environment itself, as the Java pack starts it), so a value read through the map keys the
+     * suite as a lookup by name does, and the listing keys only the names present.
+     */
     public static Map<String, String> getenv() {
         note(WHOLE_MAP, true);
-        return delivering() ? VIEW : System.getenv();
+        return VIEW;
     }
 
     /** {@code name}'s value: this JVM's own, else the caller's, fetched once. */

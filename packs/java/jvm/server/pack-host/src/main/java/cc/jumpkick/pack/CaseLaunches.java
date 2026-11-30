@@ -243,6 +243,9 @@ final class CaseLaunches {
                 TestInputs.envToken(jvms.fixedEnv()),
                 "reads",
                 reads.readsKey(),
+                // A suite that listed the environment's names: the names the caller's shell holds.
+                "envNames",
+                reads.namesToken(),
                 "network",
                 Boolean.toString(reads.networkAllowed()),
                 // The report's format: a result cached in another one replays nothing.

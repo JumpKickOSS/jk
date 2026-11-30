@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -77,6 +78,67 @@ func TestTestResultsKeyWhatTheTestsRead(t *testing.T) {
 	delete(caller, "JKD_PACK_TEST_STYLE")
 	did, _ = b.build()
 	expect(t, "the variable unset again", did, map[string]string{"test": "cached"})
+}
+
+const listingTest = `package com.example;
+
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+
+class ListingTest {
+    @Test
+    void bindsTheVariablesItFinds() {
+        Map<String, String> env = System.getenv();
+        int found = 0;
+        for (String name : env.keySet()) if (name.startsWith("JKD_LISTED_")) found++;
+        assertNotEquals(0, found);
+        assertNotEquals("boom", env.get("JKD_LISTED_STYLE"));
+    }
+}
+`
+
+// TestListingTestsAreCachedOnTheNamesAndTheValuesRead: a suite that lists the environment's names
+// (Spring binds its properties so) is cached, keyed as jk's engine keys it: on the names the
+// caller's environment holds and on the values the suite read (through the map as by name). A
+// variable it never read changing its value replays the result; the one it read changing reruns
+// it; a variable newly set reruns it.
+func TestListingTestsAreCachedOnTheNamesAndTheValuesRead(t *testing.T) {
+	d, home := setup(t)
+	dir := fixture(t)
+	write(t, filepath.Join(dir, "src/test/java/com/example/ListingTest.java"), listingTest)
+	b := newBuilder(t, d, home, dir)
+	base := []string{}
+	for _, kv := range env() {
+		if !strings.HasPrefix(kv, "JKD_") {
+			base = append(base, kv)
+		}
+	}
+	with := func(kv ...string) []string { return append(slices.Clone(base), kv...) }
+
+	b.jobEnv = with("JKD_LISTED_STYLE=calm", "JKD_UNRELATED=1")
+	did, _ := b.build()
+	expect(t, "first build", did, map[string]string{"test": "ran"})
+	did, _ = b.build()
+	expect(t, "second build (the listing and the read are keyed now)", did, map[string]string{"test": "ran"})
+	did, _ = b.build()
+	expect(t, "unchanged", did, map[string]string{"test": "cached"})
+
+	b.jobEnv = with("JKD_LISTED_STYLE=calm", "JKD_UNRELATED=2")
+	did, _ = b.build()
+	expect(t, "a variable the tests never read changed its value", did, map[string]string{"test": "cached"})
+
+	b.jobEnv = with("JKD_LISTED_STYLE=boom", "JKD_UNRELATED=2")
+	did, _ = b.build()
+	expect(t, "the variable the tests read changed", did, map[string]string{"test": "failed"})
+	b.jobEnv = with("JKD_LISTED_STYLE=calm", "JKD_UNRELATED=2")
+	did, _ = b.build()
+	expect(t, "the variable restored", did, map[string]string{"test": "cached"})
+
+	b.jobEnv = with("JKD_LISTED_STYLE=calm", "JKD_UNRELATED=2", "JKD_LISTED_MORE=x")
+	did, _ = b.build()
+	expect(t, "a variable newly set (the names moved)", did, map[string]string{"test": "ran"})
 }
 
 const jdkTest = `package com.example;

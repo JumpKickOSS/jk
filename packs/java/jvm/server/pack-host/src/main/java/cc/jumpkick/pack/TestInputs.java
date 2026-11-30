@@ -45,8 +45,10 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>What the suite read is kept where jk's engine keeps it ({@link SuiteReads#save}); the worker
  * writes it after each run ({@link CaseRun}) and says the result may not be stored when the run
- * read anything its key did not hold. A suite that listed the environment's names, started a
- * program (which takes the whole environment unseen) or reached another host is not cached.
+ * read anything its key did not hold. A suite that listed the environment's names is keyed on the
+ * names the caller's environment holds (as jk's engine keys it: {@link SuiteEnvReads#keyedNames}),
+ * besides the values it read; one that started a program (which takes the whole environment
+ * unseen) or reached another host is not cached.
  */
 final class TestInputs {
 
@@ -71,6 +73,9 @@ final class TestInputs {
      *     digest of what they hold now
      * @param readsToken the names alone of what the suite was found to read, for the worker to tell
      *     whether the record moved between plan and run
+     * @param namesToken under a suite that listed the environment's names, a digest of the names
+     *     the caller's environment holds that its test JVMs may see (less the volatile and the
+     *     allow-listed), as key material; null for a suite that listed none
      * @param uncacheable why the action is not cached, or null when it is
      * @param readsFile where the record of what the suite read is kept, and {@code readsWorkspace}
      *     the root its paths are spelled against: named here, where the manifests are read, for the
@@ -83,6 +88,7 @@ final class TestInputs {
             String readsKey,
             String readsToken,
             boolean networkAllowed,
+            @Nullable String namesToken,
             @Nullable String uncacheable,
             Path readsFile,
             Path readsWorkspace,
@@ -183,6 +189,12 @@ final class TestInputs {
         }
         boolean network = b.build().testNetworkAllowed();
         String why = uncacheable(d, network);
+        // A suite that listed the names is keyed on the names the caller's shell holds now (the
+        // job's environment, which jkd's plan cache keys the plan on), never on a value it did not
+        // read: a variable set or unset reruns it, one whose value moved does only when read.
+        String namesToken = d.env().listed()
+                ? Hashing.sha256Hex(String.join("\n", SuiteEnvReads.keyedNames(here.keySet(), policy)))
+                : null;
         return new Plan(
                 fixed,
                 envToken(fixed),
@@ -190,6 +202,7 @@ final class TestInputs {
                 Hashing.sha256Hex(String.join("\n", tokens)),
                 describe(d),
                 network,
+                namesToken,
                 why,
                 SuiteReads.discoveredFile(m.dir(), selection),
                 SuiteReads.workspaceOf(m.dir()),
@@ -198,7 +211,6 @@ final class TestInputs {
 
     /** Why a suite that read {@code d} is not cached, or null when it may be. */
     static @Nullable String uncacheable(SuiteReads.Discovered d, boolean networkAllowed) {
-        if (d.env().listed()) return "its tests listed the environment's names";
         if (d.env().whole() || !d.commands().isEmpty())
             return "its tests start programs, which take the whole environment";
         if (d.network() && !networkAllowed)

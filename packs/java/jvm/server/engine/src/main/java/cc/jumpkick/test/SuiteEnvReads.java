@@ -473,7 +473,7 @@ public final class SuiteEnvReads {
     }
 
     /** The names a listing keys on: those the module may see, less the volatile and the allow-listed, sorted. */
-    static List<String> keyedNames(Set<String> names, Policy policy) {
+    public static List<String> keyedNames(Set<String> names, Policy policy) {
         Set<String> out = new TreeSet<>();
         for (String n : names) {
             if (policy.visible(n) && !volatileName(n) && !WorkerEnv.allowed(n, Os.isWindows())) out.add(key(n));

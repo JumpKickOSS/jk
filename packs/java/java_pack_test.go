@@ -293,6 +293,9 @@ type builder struct {
 	fetcher pack.PackageFetcher
 	// force is the next build's --force (jk build -F / -r).
 	force bool
+	// jobEnv, when set, is the job's environment ("NAME=value"): what planning sees of the
+	// caller's shell, the test JVMs' base, and what lookup answers from.
+	jobEnv []string
 
 	mu     sync.Mutex
 	events []protocol.JobEvent
@@ -340,7 +343,18 @@ func (b *builder) build() (map[string]string, *sched.Result) {
 	if verb == "" {
 		verb = "build"
 	}
-	plan, err := b.m.Plan(ctx, pack.PlanRequest{Verb: verb, Request: b.request, Members: []pack.Member{b.member}, ResolveMode: protocol.ResolveLock, Bind: b.bind})
+	lookup := b.lookup
+	var planEnv map[string]string
+	if b.jobEnv != nil {
+		planEnv = map[string]string{}
+		for _, kv := range b.jobEnv {
+			if k, v, ok := strings.Cut(kv, "="); ok {
+				planEnv[k] = v
+			}
+		}
+		lookup = func(k string) (string, bool) { v, ok := planEnv[k]; return v, ok }
+	}
+	plan, err := b.m.Plan(ctx, pack.PlanRequest{Verb: verb, Request: b.request, Members: []pack.Member{b.member}, ResolveMode: protocol.ResolveLock, Bind: b.bind, Env: planEnv})
 	if err != nil {
 		b.t.Fatalf("plan: %v", err)
 	}
@@ -352,7 +366,7 @@ func (b *builder) build() (map[string]string, *sched.Result) {
 		b.mu.Unlock()
 	})
 	start := time.Now()
-	res, err := b.m.Run(ctx, b.s, fmt.Sprintf("build-%d", b.n), plan, pack.RunOptions{Packages: b.packages(), Sink: sink, LookupEnv: b.lookup, Force: b.force}, nil, sched.KeepGoing)
+	res, err := b.m.Run(ctx, b.s, fmt.Sprintf("build-%d", b.n), plan, pack.RunOptions{Packages: b.packages(), Sink: sink, LookupEnv: lookup, Env: b.jobEnv, Force: b.force}, nil, sched.KeepGoing)
 	if err != nil {
 		b.t.Fatal(err)
 	}

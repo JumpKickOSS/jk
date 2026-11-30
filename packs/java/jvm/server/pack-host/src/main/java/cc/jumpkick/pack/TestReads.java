@@ -144,6 +144,9 @@ final class TestReads {
         SuiteReads.Discovered covered = before.with(read, started, hosts, env);
         String why = TestInputs.uncacheable(covered, networkAllowed);
         if (why != null) return why;
+        if (covered.env().listed() && !before.env().listed()) {
+            return "the tests listed the environment's names, which their key did not hold yet; the next run keys them";
+        }
         if (!covered.equals(before)) {
             int more = covered.files().size()
                     - before.files().size()
