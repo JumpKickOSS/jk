@@ -108,7 +108,7 @@ final class CaseRun {
         // classpath, where they are seen at a target/test-classes path.
         Path scan = testClasses.get(0);
         Set<String> cp = new LinkedHashSet<>();
-        cp.add(testClassesSeen(scan, scratch).toString());
+        cp.add(TestClassesPath.seen(scan, scratch, x).toString());
         for (Path p : x.inputs("classpath")) cp.add(p.toString());
         // The runner's jar is self-contained (it carries the plugin SDK and host classes it runs on).
         cp.add(codeSource(TestRunner.class));
@@ -202,43 +202,6 @@ final class CaseRun {
             x.event("diagnostic", J.obj("diagnostic", J.obj("severity", "error", "message", why)));
         }
         return new PackWorkerMain.Outcome("failed", exit == 0 ? 1 : exit, List.of(), (int) Math.max(failed, 1));
-    }
-
-    /** Where Maven, and jk's engine before jkd, put a module's test classes, as tools match it. */
-    private static final String TEST_CLASSES_TAIL = "target/test-classes";
-
-    /**
-     * The path the test JVM is given for the member's test classes: {@code classes} itself when it
-     * already ends in {@code target/test-classes} (a root member's), else the same files at {@code
-     * <scratch>/target/test-classes}, hard-linked (copied where a link cannot be made). Tools tell
-     * test code from main code by that path: ArchUnit's {@code ImportOption.DoNotIncludeTests}
-     * matches {@code .*}{@code /target/test-classes/.*}, and jkd's {@code target/<member>/test-classes}
-     * would count a workspace member's tests as main code. A directory link would not do: the
-     * JDK's class loader canonicalizes a classpath entry, link and all. Where even a copy fails
-     * the real path is given, and said.
-     */
-    private Path testClassesSeen(Path classes, Path scratch) {
-        if (classes.endsWith(TEST_CLASSES_TAIL) || !Files.isDirectory(classes)) return classes;
-        Path seen = scratch.resolve(TEST_CLASSES_TAIL);
-        try {
-            PathUtil.copyTree(classes, seen, dir -> false, file -> false, file -> true);
-            return seen;
-        } catch (IOException | RuntimeException e) {
-            x.event(
-                    "diagnostic",
-                    J.obj(
-                            "diagnostic",
-                            J.obj(
-                                    "severity",
-                                    "warning",
-                                    "code",
-                                    "java:test-classes-path",
-                                    "message",
-                                    "the tests run from " + classes + ", not a target/test-classes path, so a tool that"
-                                            + " tells tests apart by it (ArchUnit's DoNotIncludeTests) counts them as main"
-                                            + " code: " + e.getMessage())));
-            return classes;
-        }
     }
 
     /**
