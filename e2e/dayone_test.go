@@ -294,7 +294,7 @@ func looseEvents(out string) []map[string]any {
 
 // started is what a server prints once it listens (Spring Boot, Micronaut, Quarkus, Ktor, Netty,
 // Grails), so a run still going at the deadline that printed it is a pass.
-var started = regexp.MustCompile(`(?i)started \S+ in [0-9.]+ ?s|startup completed|listening on|responding at|application started|started in [0-9.]+s|bound to|echo server`)
+var started = regexp.MustCompile(`(?i)started \S+ in [0-9.]+ ?s|startup completed|listening on|responding at|application started|started in [0-9.]+s|bound to|echo server|✓ ready in [0-9.]+ ?m?s`)
 
 // dayOneRun runs jk run in dir, the program's ports chosen by the system, and stops it (an
 // interrupt, as a terminal's ^C, which jk forwards) after a minute: a program that exits 0, or
