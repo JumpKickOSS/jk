@@ -191,9 +191,8 @@ final class Planner {
             planMember(p, in, bound, homes, wantHere, seams, ev, actions, guarded);
         }
         if ("guard".equals(J.str(p, "verb", "")) && !guarded.isEmpty()) {
-            actions.addAll(
-                    Quality.guard(
-                            guarded, members.all(), workspaceRoot(p), J.map(p, "request"), codeDigest(), diags, resolutions));
+            actions.addAll(Quality.guard(
+                    guarded, members.all(), workspaceRoot(p), J.map(p, "request"), codeDigest(), diags, resolutions));
         }
         if (want.runTests()) selectionDiagnostics(picked, diags);
         soften(actions);

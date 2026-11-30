@@ -274,12 +274,18 @@ final class Quality {
                     true,
                     "run",
                     worker(J.obj(
-                            "op", "guard",
-                            "root", root.toString(),
-                            "modules", modules,
-                            "manifests", manifests,
-                            "lock", lockView(root, relative(workspaceRoot, root), owner, all, resolutions, diags),
-                            "guard", ask))));
+                            "op",
+                            "guard",
+                            "root",
+                            root.toString(),
+                            "modules",
+                            modules,
+                            "manifests",
+                            manifests,
+                            "lock",
+                            lockView(root, relative(workspaceRoot, root), owner, all, resolutions, diags),
+                            "guard",
+                            ask))));
         }
         return out;
     }
@@ -312,13 +318,15 @@ final class Quality {
             if (r == null) continue;
             if (base == null || m == owner) base = r.lock();
             byMember.put(relative(root, dir), r.lock());
-            for (Lockfile.PluginEntry e : r.lock().plugins()) plugins.putIfAbsent(e.coordinate() + ":" + e.version(), e);
+            for (Lockfile.PluginEntry e : r.lock().plugins())
+                plugins.putIfAbsent(e.coordinate() + ":" + e.version(), e);
         }
         List<String> problems = new ArrayList<>();
         for (GuardPins.Pin pin : resolutions.guardPins(root, rel, owner, problems)) {
             plugins.put(pin.pack() + ":" + pin.version(), pin.plugin());
         }
-        for (String problem : problems) diags.add(J.obj("severity", "warning", "code", "java:guards", "message", problem));
+        for (String problem : problems)
+            diags.add(J.obj("severity", "warning", "code", "java:guards", "message", problem));
         Lockfile view = base != null
                 ? base
                 : new Lockfile(Lockfile.CURRENT_VERSION, "jkd", Lockfile.RESOLUTION_ALGORITHM, List.of());
@@ -360,8 +368,9 @@ final class Quality {
         diags.add(J.obj(
                 "severity", "info",
                 "code", "java:guards",
-                "message", "the guard reads " + file + " (the jk workspace's own lock) with the pin of "
-                        + String.join(", ", shipped.keySet()) + " from the Java pack, which ships it"));
+                "message",
+                        "the guard reads " + file + " (the jk workspace's own lock) with the pin of "
+                                + String.join(", ", shipped.keySet()) + " from the Java pack, which ships it"));
         return LockfileWriter.render(disk.withPlugins(plugins));
     }
 

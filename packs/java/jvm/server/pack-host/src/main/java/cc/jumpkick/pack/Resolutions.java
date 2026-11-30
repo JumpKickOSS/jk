@@ -232,7 +232,8 @@ final class Resolutions {
         Map<String, List<GuardPins.Pin>> byRel = new TreeMap<>();
         for (Map<String, Object> row : J.maps(lockIn, "guards")) {
             GuardPins.Pin pin = GuardPins.Pin.of(row);
-            if (pin != null) byRel.computeIfAbsent(pin.root(), k -> new ArrayList<>()).add(pin);
+            if (pin != null)
+                byRel.computeIfAbsent(pin.root(), k -> new ArrayList<>()).add(pin);
         }
         Map<String, Members.Member> owners = new TreeMap<>();
         Map<String, Path> roots = new TreeMap<>();
@@ -254,10 +255,14 @@ final class Resolutions {
                 List<GuardPins.Pin> pins = pinScoped(e.getValue(), root, rel, offline, problems);
                 for (String problem : problems) {
                     diags.add(J.obj(
-                            "severity", "warning",
-                            "code", "java:guards",
-                            "message", problem,
-                            "location", J.obj("file", root.resolve(GuardPacks.FRAGMENT).toString())));
+                            "severity",
+                            "warning",
+                            "code",
+                            "java:guards",
+                            "message",
+                            problem,
+                            "location",
+                            J.obj("file", root.resolve(GuardPacks.FRAGMENT).toString())));
                 }
                 if (pins.isEmpty()) byRel.remove(rel);
                 else byRel.put(rel, pins);

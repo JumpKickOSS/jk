@@ -49,8 +49,7 @@ class GuardPinsTest {
         GuardPins.stage(store, shipped.values());
         GuardPins.stage(store, shipped.values()); // a second stage leaves the first
         GuardPacks.Coordinate c = GuardPacks.Coordinate.parse("cc.jumpkick.guards:library:" + PackHostMain.VERSION);
-        GuardPins.Pin pin =
-                new GuardPins.Pin(".", c.ga(), c.version(), lib.sha256(), GuardPins.SHIPPED_SOURCE);
+        GuardPins.Pin pin = new GuardPins.Pin(".", c.ga(), c.version(), lib.sha256(), GuardPins.SHIPPED_SOURCE);
         Path jar = GuardPacks.locateJar(c, pin.plugin(), store);
         assertThat(jar).isNotNull();
         assertThat(Hashing.sha256Hex(jar)).isEqualTo(lib.sha256());

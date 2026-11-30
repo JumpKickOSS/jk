@@ -38,10 +38,13 @@ class LockfileReaderOverlayTest {
                         "cc.jumpkick.guards:library", "0.70.0", "sha256:" + "0".repeat(64), "pack:java")));
         String text = LockfileWriter.render(view);
         Lockfile read = ManifestOverlay.reading(Map.of(lock, text), () -> LockfileReader.read(lock));
-        assertThat(read.plugins()).extracting(Lockfile.PluginEntry::coordinate).containsExactly("cc.jumpkick.guards:library");
+        assertThat(read.plugins())
+                .extracting(Lockfile.PluginEntry::coordinate)
+                .containsExactly("cc.jumpkick.guards:library");
         // A relative spelling of the same file reads the same text; outside the overlay, the file again.
         Path relative = Path.of("").toAbsolutePath().relativize(lock);
-        assertThat(ManifestOverlay.reading(Map.of(lock, text), () -> LockfileReader.read(relative)).plugins())
+        assertThat(ManifestOverlay.reading(Map.of(lock, text), () -> LockfileReader.read(relative))
+                        .plugins())
                 .hasSize(1);
         assertThatThrownBy(() -> LockfileReader.read(lock)).hasMessageContaining("version");
     }
