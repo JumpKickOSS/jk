@@ -100,8 +100,8 @@ class ProtoCompilerPlanTest {
                         "config",
                         "runtime-classpath",
                         "compile-classpath");
-        assertThat(arrayOf(test, "outputs")).containsExactly("test-gen");
-        assertThat(arrayOf(test, "contributesTestSources")).containsExactly("test-gen");
+        assertThat(arrayOf(test, "outputs")).containsExactly("generated-test-sources/protobuf");
+        assertThat(arrayOf(test, "contributesTestSources")).containsExactly("generated-test-sources/protobuf");
         assertThat(arrayOf(test, "contributesSources")).isEmpty();
         assertThat(protocTask(dir, null)).isPresent();
 

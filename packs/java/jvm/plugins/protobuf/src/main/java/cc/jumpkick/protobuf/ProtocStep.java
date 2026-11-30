@@ -97,7 +97,7 @@ final class ProtocStep {
     }
 
     /**
-     * The test protos into {@code test-gen}, the test compile's sources: every {@code .proto} under
+     * The test protos into {@link #TEST_GEN}, the test compile's sources: every {@code .proto} under
      * {@code test-src}, which may import the main protos (their roots follow on the include path),
      * as protobuf-maven-plugin's {@code test-compile} goal runs.
      */
@@ -113,8 +113,12 @@ final class ProtocStep {
         protoc(exec, protoDirs, protos, exec.outputDir(TEST_GEN));
     }
 
-    /** The test protos' output, contributed to the test compile. */
-    static final String TEST_GEN = "test-gen";
+    /**
+     * The test protos' output, contributed to the test compile: named as Maven's, so a POM's
+     * {@code -XepExcludedPaths:.*&#47;generated-test-sources/protobuf/.*} (gson's) still keeps Error
+     * Prone off the generated code.
+     */
+    static final String TEST_GEN = "generated-test-sources/protobuf";
 
     /** protoc, and every [protobuf.<id>] plugin, over {@code protos} into {@code gen}, {@code protoDirs} first on the include path. */
     private static void protoc(TaskExec exec, List<Path> protoDirs, List<Path> protos, Path gen) throws Exception {
