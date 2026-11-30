@@ -385,6 +385,7 @@ func scoreJK(t *testing.T, src, logs string, p realProject, limit time.Duration,
 		// The same tests again on the same home: what a second run starts from (a remembered heap).
 		st, r = step("retest", append(slices.Clone(testArgs), "--rerun")...)
 		st.Passed, st.Failed, st.Skipped = jkCases(r.stdout)
+		st.TestJDKs = testRuntimes(r.stdout)
 	}
 	res.Graph = askUsages(e, dir, logs, p.usages)
 	st, _ = step("guard", "-O", "jsonl", "guard")
