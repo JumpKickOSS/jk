@@ -3424,3 +3424,40 @@ between runs; `perfgate` fails above it (`TestJudgeTolerance`), and `TestJVMTree
 tree's build, 949 against 855 and 822; commons-lang's test, 3,483 and 3,898 against 2,734 and
 2,841); to the split with this branch's other changes, two (943, 928); to `jk-java`'s, none (the
 five-minute figure, 831 against 822, is a loss within the tolerance).
+
+**`TestSelfHostJavaTree`, `jk-java` against the split** (this branch's code both, the split launched
+through a `pack.json` variant with `JK_PACK_JAVA_ONE_HOST=0`; alternating, under the self-host lock):
+
+| run | shape | load | cold: wall; tree peak | no-op | body edit | ABI edit: wall; tree peak |
+|---|---|---|---|---|---|---|
+| 1 | `jk-java` | 3.6 | 35.3 s; 1,966 MiB | 0.31 s | 1.29 s | 12.6 s; 1,199 MiB |
+| 2 | split | 4.4 | 36.3 s; 1,938 MiB | 0.33 s | 0.45 s | 10.5 s; 1,303 MiB |
+| 3 | `jk-java` | 4.9 | 35.6 s; 2,035 MiB | 0.33 s | 1.35 s | 12.6 s; 1,156 MiB |
+| 4 | split | 5.2 | 35.2 s; 2,161 MiB | 0.33 s | 0.39 s | 10.1 s; 1,516 MiB |
+
+Cold and no-op level; **the edits lose** in this test: it forces the host's idle-out to 15 s before
+them (to measure the no-op after an idle-out, still 0.2–0.3 s from the plan cache, no JVM), which in
+the split took only the planner while the `javac` worker stayed warm for its 10 minutes; `jk-java` is
+the compiler, so the body edit starts a fresh JVM (1.3 s, against the Java-only jk's 2.7–2.9 s after
+15 idle minutes) and the ABI edit after it runs on a JIT not yet warm. With the production idle-outs
+(10 minutes for the host and the `javac` pool alike) both shapes restart the same. The same test with
+the host kept warm (`JK_E2E_SELFHOST_KEEP_HOST=1`, new):
+
+| run | shape | load (1 / 5 min) | cold: wall; tree peak | no-op | body edit | ABI edit: wall; tree peak |
+|---|---|---|---|---|---|---|
+| 1 | `jk-java` | 5.2 / 12.9 | 73.2 s; 1,798 MiB | 0.24 s | 0.81 s | 29.2 s; 1,344 MiB |
+| 2 | split | 5.3 / 10.4 | 34.9 s; 2,033 MiB | 0.33 s | 0.44 s | 10.2 s; 1,461 MiB |
+| 3 | `jk-java` | 5.7 / 9.8 | 35.1 s; 1,937 MiB | 0.34 s | 0.45 s | 10.2 s; 1,521 MiB |
+| 4 | split | 5.2 / 9.1 | 36.4 s; 2,005 MiB | 0.32 s | 0.45 s | 9.7 s; 1,332 MiB |
+| 5 | `jk-java` | 15.9 / 16.5 | 35.1 s; 1,986 MiB | 0.33 s | 0.44 s | 10.2 s; 1,537 MiB |
+
+Run 1 was starved as a whole (its cold build 2.1 times the others', the 5-minute load 12.9 as another
+worker's run ended); runs 3 and 5 are level with the split on every step, and with this file's last
+self-host figures (cold 35.0 s, tree 2,024 MiB, ABI edit 10.4 s). So the warm edit loop is level; the
+loss is only after the forced 15 s idle-out, where `jk-java` restarts as the compiler.
+
+Tests: `e2e/jvmtree` (`TestParsePerf`, `TestRole`, `TestArgfileArgs`, `TestSummarize`),
+`e2e/perfgate` `TestJudgeTolerance`, `internal/pack` `TestHostMemory`, `TestHostProcessName`,
+`packs/java` `TestJavaHostLaunchIsTheCompilers`, `TestJvmsTest` (the cold split,
+`aRunBoundByItsSlowestClassKeepsItsJvmCount`), `PackWorkerMainTest`
+(`jkJavaServesTheCompilerAndTestPoolsInItsOwnJvm`); `TestJVMTree` is the measurement and the gate.
