@@ -24,6 +24,17 @@
         "lock": {
           "description": "The pack's lock section (jkd → pack)."
         },
+        "features": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "deps/tree, deps/why: optional capabilities of the manifests turned on beside their defaults."
+        },
+        "noDefaultFeatures": {
+          "type": "boolean",
+          "description": "deps/tree, deps/why: the manifests' default capabilities left off."
+        },
         "offline": {
           "type": "boolean"
         },

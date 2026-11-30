@@ -23,6 +23,11 @@ type DepsParams struct {
 	Package string `json:"package,omitempty"`
 	// Lock is the pack's lock section (jkd → pack), as deps/resolve gets it.
 	Lock json.RawMessage `json:"lock,omitempty"`
+	// Features names optional capabilities of the members' manifests to turn on beside their
+	// defaults; NoDefaultFeatures leaves the defaults off (deps/tree, deps/why: the graph as a
+	// build under that selection would see it).
+	Features          []string `json:"features,omitempty"`
+	NoDefaultFeatures bool     `json:"noDefaultFeatures,omitempty"`
 	// Offline: deps/outdated answers from what is on this machine.
 	Offline bool   `json:"offline,omitempty"`
 	Token   string `json:"token,omitempty"`

@@ -562,6 +562,39 @@ func TestFlagsReachTheRequest(t *testing.T) {
 	}
 }
 
+// jk deps (tree) and jk why carry the feature selection to jkd: -e/--features beside the
+// defaults, -n/--no-default-features without them (the Java jk's flags).
+func TestDepsFeatureFlags(t *testing.T) {
+	cases := []struct {
+		args       []string
+		features   []string
+		noDefaults bool
+	}{
+		{[]string{"tree", "--no-default-features"}, nil, true},
+		{[]string{"deps", "-e", "json,xml"}, []string{"json", "xml"}, false},
+		{[]string{"why", "gson", "-n", "--features", "json"}, []string{"json"}, true},
+		{[]string{"deps"}, nil, false},
+	}
+	for _, c := range cases {
+		t.Run(strings.Join(c.args, " "), func(t *testing.T) {
+			h := newHarness(t, nil)
+			ws := t.TempDir()
+			h.c.getwd = func() (string, error) { return ws, nil }
+			writeFile(t, filepath.Join(ws, "jk.toml"), "name = \"x\"\n")
+			if code := h.run(c.args...); code != 0 {
+				t.Fatalf("exit %d: %s", code, h.err.String())
+			}
+			if len(h.d.deps) != 1 {
+				t.Fatalf("deps calls %d", len(h.d.deps))
+			}
+			p := h.d.deps[0]
+			if !reflect.DeepEqual(p.Features, c.features) || p.NoDefaultFeatures != c.noDefaults {
+				t.Errorf("features %q, no defaults %v; want %q, %v", p.Features, p.NoDefaultFeatures, c.features, c.noDefaults)
+			}
+		})
+	}
+}
+
 // jkx lands on jk tool run, which asks jkd's tool/resolve for the spec (this fake jkd serves none);
 // jkx --help is the usage. An untrusted URL is refused before jkd is asked (exit 2).
 func TestJkxAsksToolResolve(t *testing.T) {

@@ -8,6 +8,7 @@ import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.library.LibraryCatalog;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.Coordinate;
+import cc.jumpkick.model.FeatureSelection;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Scope;
 import cc.jumpkick.repo.RepoGroup;
@@ -79,6 +80,15 @@ final class Deps {
         return String.join(",", out);
     }
 
+    /**
+     * The request's feature selection ({@code features}, {@code noDefaultFeatures}): the declared
+     * roots the tree and why read are the ones a build under it would have, as jk's {@code tree} and
+     * {@code why} read them.
+     */
+    static FeatureSelection features(Map<String, Object> p) {
+        return new FeatureSelection(J.strs(p, "features"), !J.bool(p, "noDefaultFeatures"));
+    }
+
     // ---- deps/tree ---------------------------------------------------------------------------
 
     Map<String, Object> tree(Map<String, Object> p) throws Exception {
@@ -86,7 +96,7 @@ final class Deps {
         for (String id : J.strs(p, "members")) {
             Members.Member m = member(id);
             Resolutions.Resolved r = resolved(m, p);
-            LockGraph g = LockGraph.of(resolutions.effective(m), r.lock(), m.dir());
+            LockGraph g = LockGraph.of(resolutions.effective(m), r.lock(), m.dir(), features(p));
             List<Object> roots = new ArrayList<>();
             Set<String> seen = new HashSet<>();
             for (String root : new TreeSet<>(g.declaredRoots()))
@@ -131,7 +141,7 @@ final class Deps {
             Members.Member m = member(id);
             Resolutions.Resolved r = resolved(m, p);
             JkBuild eff = resolutions.effective(m);
-            LockGraph g = LockGraph.of(eff, r.lock(), m.dir());
+            LockGraph g = LockGraph.of(eff, r.lock(), m.dir(), features(p));
             EdgeSelectors edges = null;
             List<Object> paths = new ArrayList<>();
             for (Lockfile.Artifact a : r.lock().artifacts()) {
@@ -190,7 +200,7 @@ final class Deps {
             Members.Member m = member(id);
             Resolutions.Resolved r = resolved(m, p);
             JkBuild eff = resolutions.effective(m);
-            LockGraph g = LockGraph.of(eff, r.lock(), m.dir());
+            LockGraph g = LockGraph.of(eff, r.lock(), m.dir(), features(p));
             RepoGroup repos = resolutions.repositories(eff, JkStores.storeCas());
             List<Object> updates = new ArrayList<>();
             for (String root : new TreeSet<>(g.declaredRoots())) {

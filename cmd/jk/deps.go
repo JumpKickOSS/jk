@@ -23,15 +23,18 @@ func (c *client) depsCommands() []*args.Command {
 	member := args.Value("<MEMBER>", "The member whose manifest to edit (default: the one the directory is in)", "-m", "--member")
 	scope := args.Value("<SCOPE>", "The dependency's role: main (default), test, runtime, provided, processor, … (the harness's words)", "--scope")
 	dry := args.Flag("Show the edit without writing it", "--dry-run")
+	// The manifests' optional capabilities, as the harness's selection reads them (Cargo's words).
+	features := args.Value("<A,B,...>", "Turn on these features beside the defaults", "-e", "--features").SplitOn(",")
+	noDefaults := args.Flag("Leave the manifests' default features off", "-n", "--no-default-features")
 	return []*args.Command{
 		{
 			Name: "deps", Aliases: []string{"tree"}, Help: "Show the resolved dependency tree", OutputFormats: machineFormats,
-			Options: []args.Opt{members}, Run: c.cmdDepsTree,
+			Options: []args.Opt{members, features, noDefaults}, Run: c.cmdDepsTree,
 		},
 		{
 			Name: "why", Help: "Why a package is in the build, at its version", OutputFormats: machineFormats,
 			Params:  []args.Param{{Name: "package", Help: "A package, or a name its harness matches", Arity: args.One}},
-			Options: []args.Opt{members}, Run: c.cmdDepsWhy,
+			Options: []args.Opt{members, features, noDefaults}, Run: c.cmdDepsWhy,
 		},
 		{
 			Name: "outdated", Help: "The dependencies with newer versions", OutputFormats: machineFormats,
@@ -78,7 +81,8 @@ func (c *client) depsProblems(con *tui.Console, ds []protocol.Diagnostic) bool {
 func (c *client) cmdDepsTree(ctx context.Context, inv *args.Invocation) int {
 	var r protocol.DepsResult
 	d, con, code, ok := c.depsCall(ctx, inv, "Dependencies", "deps/tree", func(dir string) any {
-		return protocol.DepsParams{Dir: dir, Members: inv.Values("members"), Offline: c.boolSetting(inv, "offline")}
+		return protocol.DepsParams{Dir: dir, Members: inv.Values("members"), Offline: c.boolSetting(inv, "offline"),
+			Features: inv.Values("features"), NoDefaultFeatures: inv.IsSet("no-default-features")}
 	}, &r)
 	defer con.Close()
 	if !ok {
@@ -132,7 +136,8 @@ func (c *client) cmdDepsWhy(ctx context.Context, inv *args.Invocation) int {
 	var r protocol.DepsResult
 	query := inv.Positionals()[0]
 	d, con, code, ok := c.depsCall(ctx, inv, "Why", "deps/why", func(dir string) any {
-		return protocol.DepsParams{Dir: dir, Members: inv.Values("members"), Package: query, Offline: c.boolSetting(inv, "offline")}
+		return protocol.DepsParams{Dir: dir, Members: inv.Values("members"), Package: query, Offline: c.boolSetting(inv, "offline"),
+			Features: inv.Values("features"), NoDefaultFeatures: inv.IsSet("no-default-features")}
 	}, &r)
 	defer con.Close()
 	if !ok {

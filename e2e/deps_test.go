@@ -87,3 +87,30 @@ func TestJavaDependencyVerbs(t *testing.T) {
 		t.Fatalf("jk add of a name nothing knows succeeded: %s", r)
 	}
 }
+
+// TestJavaDepsFeatures: jk tree and jk why read the graph under a feature selection, as the
+// Java jk's did (jk-examples' profiles-vs-variants: `jk tree --no-default-features`): an optional
+// dependency a default feature turns on is in the tree, and gone without the defaults.
+func TestJavaDepsFeatures(t *testing.T) {
+	e := javaEnv(t)
+	dir := fixture(t, "javaapp")
+	manifest := filepath.Join(dir, "jk.toml")
+	orig, _ := os.ReadFile(manifest)
+	write(t, manifest, strings.Replace(string(orig), `commons-lang3 = "3.21.0"`,
+		`commons-lang3 = { version = "3.21.0", optional = true }`, 1)+
+		"\n[java.features]\ndefault = [\"lang\"]\n\n[java.features.lang]\ndeps = [\"commons-lang3\"]\n")
+	if r := e.jk(dir, "lock"); r.code != 0 {
+		t.Fatalf("jk lock: %s", r)
+	}
+	lang := "maven:org.apache.commons:commons-lang3"
+	if r := e.jk(dir, "tree"); r.code != 0 || !strings.Contains(r.stdout, lang) {
+		t.Fatalf("jk tree (default features): %s", r)
+	}
+	r := e.jk(dir, "tree", "--no-default-features")
+	if r.code != 0 || strings.Contains(r.stdout, lang) || !strings.Contains(r.stdout, "junit-jupiter") {
+		t.Fatalf("jk tree --no-default-features: %s", r)
+	}
+	if r := e.jk(dir, "tree", "-n", "-e", "lang"); r.code != 0 || !strings.Contains(r.stdout, lang) {
+		t.Fatalf("jk tree -n -e lang: %s", r)
+	}
+}

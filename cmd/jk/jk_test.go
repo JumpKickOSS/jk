@@ -39,7 +39,9 @@ type fakeDaemon struct {
 	submit func(ctx context.Context, req *rpc.Request, p protocol.SubmitParams) (any, error)
 	// setups records agents/setup calls.
 	setups []protocol.AgentsSetupParams
-	conns  []*rpc.Conn
+	// deps records deps/tree and deps/why calls.
+	deps  []protocol.DepsParams
+	conns []*rpc.Conn
 }
 
 var hello = &protocol.HelloResult{Version: version, PID: 4242, StartedAt: 1_767_225_600_000, BuildID: "abcdef0123456789"}
@@ -99,6 +101,14 @@ func (f *fakeDaemon) dial(ctx context.Context, r DialRequest) (Daemon, *protocol
 		}
 		return protocol.AgentsSetupResult{Root: root, Wired: []string{"codex"}}, nil
 	}))
+	for _, m := range []string{"deps/tree", "deps/why"} {
+		mux.Register(m, rpc.Typed(func(_ context.Context, p protocol.DepsParams) (protocol.DepsResult, error) {
+			f.mu.Lock()
+			f.deps = append(f.deps, p)
+			f.mu.Unlock()
+			return protocol.DepsResult{}, nil
+		}))
+	}
 	mux.Register("job/cancel", rpc.Typed(func(_ context.Context, p protocol.CancelParams) (protocol.CancelResult, error) {
 		f.mu.Lock()
 		f.cancels = append(f.cancels, p)

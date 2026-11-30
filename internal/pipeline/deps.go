@@ -90,7 +90,8 @@ func (p *Pipeline) Deps(ctx context.Context, method string, in protocol.DepsPara
 			lock = locks[pk]
 		}
 		var r protocol.DepsResult
-		if err := h.Call(ctx, method, protocol.DepsParams{Members: byPack[pk], Package: in.Package, Lock: lock, Offline: in.Offline}, &r); err != nil {
+		if err := h.Call(ctx, method, protocol.DepsParams{Members: byPack[pk], Package: in.Package, Lock: lock, Offline: in.Offline,
+			Features: in.Features, NoDefaultFeatures: in.NoDefaultFeatures}, &r); err != nil {
 			out.Diagnostics = append(out.Diagnostics, protocol.Diagnostic{Severity: protocol.SeverityError, Code: "core:deps", Message: err.Error()})
 			continue
 		}
