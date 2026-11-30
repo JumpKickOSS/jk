@@ -685,8 +685,7 @@ final class Resolutions {
             try {
                 PackageId pid = PackageId.parse(a.name());
                 classifier = pid.classifier() == null ? "" : pid.classifier();
-                String type = pid.type() == null ? "" : pid.type();
-                if (type.equals("aar") || type.equals("zip") || type.equals("war")) ext = type;
+                ext = extension(pid.type());
             } catch (RuntimeException e) {
                 // a row name jk's model does not parse: a plain jar
             }
@@ -726,6 +725,21 @@ final class Resolutions {
             out.add(new Pkg(id, a.version(), a.source(), file, url, realm, "sha256:" + hex, size));
         }
         return out;
+    }
+
+    /**
+     * The file extension of a lock row's Maven type: a type whose artifact is a jar (Maven's
+     * {@code test-jar}, {@code bundle}, {@code maven-plugin}, {@code ejb}, …) is {@code jar}; any other
+     * is its own ({@code aar}, {@code war}, {@code zip}, netty's {@code tar.gz} GraalVM natives),
+     * as jk's locator names the file.
+     */
+    static String extension(@Nullable String type) {
+        if (type == null || type.isBlank()) return "jar";
+        return switch (type) {
+            case "jar", "test-jar", "bundle", "maven-plugin", "ejb", "ejb-client", "java-source", "javadoc",
+                    "eclipse-plugin", "orbit", "hk2-jar", "jdk-module" -> "jar";
+            default -> type;
+        };
     }
 
     private record Stamp(long size, long modified) {}
