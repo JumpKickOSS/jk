@@ -98,6 +98,7 @@ type Member struct {
 	// (closed when they are done): the next Extract lists after them, from a warm build cache.
 	warming map[string]chan struct{}
 	cgo     *bool // go env CGO_ENABLED, once read (hostCgo)
+	minor   int   // and GOVERSION's minor, -1 unknown
 }
 
 // modAnswer is a module's last answer with the fingerprint of its inputs (modFingerprint).
@@ -384,9 +385,9 @@ func (m *Member) module(ctx context.Context, mod string, want map[string]bool, h
 		return nil, nil, false, err
 	}
 	frags = append(frags, more...)
-	// A file whose constraint requires the ignore tag is built by no configuration (the go
-	// command's convention for a file that is not part of its package): never built, as files
-	// under testdata are.
+	// A file no configuration of this toolchain builds (one that requires the ignore tag, the go
+	// command's convention for a file that is not part of its package, or a fallback for older
+	// Go versions): never built, as files under testdata are.
 	read := map[string]bool{}
 	for _, f := range more {
 		for _, fl := range f.Files {
@@ -394,8 +395,9 @@ func (m *Member) module(ctx context.Context, mod string, want map[string]bool, h
 		}
 	}
 	var never []string
+	minor := m.goVersion(ctx)
 	for f := range remaining {
-		if !read[f] && ignoredByConvention(filepath.Join(m.Root, filepath.FromSlash(f))) {
+		if !read[f] && neverBuilt(filepath.Join(m.Root, filepath.FromSlash(f)), minor) {
 			never = append(never, f)
 		}
 	}

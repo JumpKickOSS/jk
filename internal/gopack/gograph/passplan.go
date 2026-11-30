@@ -241,7 +241,7 @@ func (m *Member) hostCgo(ctx context.Context) bool {
 	if bin == "" {
 		bin = "go"
 	}
-	cmd := exec.CommandContext(ctx, bin, "env", "CGO_ENABLED")
+	cmd := exec.CommandContext(ctx, bin, "env", "CGO_ENABLED", "GOVERSION")
 	cmd.Env = m.env()
 	if dir := m.Dir; dir != "" {
 		cmd.Dir = dir
@@ -249,36 +249,109 @@ func (m *Member) hostCgo(ctx context.Context) bool {
 		cmd.Dir = m.Root
 	}
 	if out, err := cmd.Output(); err == nil {
-		on = strings.TrimSpace(string(out)) == "1"
+		lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+		on = strings.TrimSpace(lines[0]) == "1"
 		m.cgo = &on
+		m.minor = -1
+		if len(lines) > 1 {
+			v := strings.TrimSpace(lines[1]) // go1.27.3, go1.28rc1
+			if rest, ok := strings.CutPrefix(v, "go1."); ok {
+				end := strings.IndexFunc(rest, func(r rune) bool { return r < '0' || r > '9' })
+				if end < 0 {
+					end = len(rest)
+				}
+				if n, err := strconv.Atoi(rest[:end]); err == nil {
+					m.minor = n
+				}
+			}
+		}
 	}
 	return on
 }
 
-// ignoredByConvention reports whether the file's //go:build line requires the ignore tag (a
-// conjunct of the expression): the go command's convention for a file no build includes.
-func ignoredByConvention(path string) bool {
+// goVersion is the minor version of the member's go command (1.<minor>); -1 when unknown.
+func (m *Member) goVersion(ctx context.Context) int {
+	m.hostCgo(ctx)
+	m.cmu.Lock()
+	defer m.cmu.Unlock()
+	if m.cgo == nil {
+		return -1
+	}
+	return m.minor
+}
+
+// neverBuilt reports whether no configuration of a toolchain at Go 1.<minor> builds the file:
+// its //go:build line requires the ignore tag (a conjunct of the expression: the go command's
+// convention for a file no build includes), or no choice of the other tags and platforms
+// satisfies it at that version (sentry-go's !go1.23 fallbacks under Go 1.27). minor < 0: unknown,
+// the version terms count as free.
+func neverBuilt(path string, minor int) bool {
+	x := buildExpr(path)
+	if x == nil {
+		return false
+	}
+	if requires(x, "ignore") {
+		return true
+	}
+	if minor < 0 {
+		return false
+	}
+	var free []string
+	constraint.Expr.Eval(x, func(tag string) bool {
+		if _, ok := goMinor(tag); !ok && !slices.Contains(free, tag) {
+			free = append(free, tag)
+		}
+		return false
+	})
+	if len(free) > 10 {
+		return false
+	}
+	for mask := 0; mask < 1<<len(free); mask++ {
+		if x.Eval(func(tag string) bool {
+			if n, ok := goMinor(tag); ok {
+				return n <= minor
+			}
+			return mask&(1<<slices.Index(free, tag)) != 0
+		}) {
+			return false
+		}
+	}
+	return true
+}
+
+// goMinor is N of a go1.N release tag.
+func goMinor(tag string) (int, bool) {
+	rest, ok := strings.CutPrefix(tag, "go1.")
+	if !ok {
+		return 0, false
+	}
+	n, err := strconv.Atoi(rest)
+	return n, err == nil
+}
+
+// buildExpr is the file's //go:build expression; nil without one.
+func buildExpr(path string) constraint.Expr {
 	f, err := os.Open(path)
 	if err != nil {
-		return false
+		return nil
 	}
 	defer f.Close()
 	sc := bufio.NewScanner(f)
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
 		if line != "" && !strings.HasPrefix(line, "//") {
-			return false // constraints come before the package clause
+			return nil // constraints come before the package clause
 		}
 		if !constraint.IsGoBuild(line) {
 			continue
 		}
 		x, err := constraint.Parse(line)
 		if err != nil {
-			return false
+			return nil
 		}
-		return requires(x, "ignore")
+		return x
 	}
-	return false
+	return nil
 }
 
 func requires(x constraint.Expr, tag string) bool {

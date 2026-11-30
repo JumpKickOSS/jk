@@ -161,6 +161,8 @@ func cgoTree(t *testing.T) (string, []string) {
 		"vtab_test.go": "//go:build sqlite_vtable\n\npackage lite\n\nimport \"testing\"\n\nfunc TestVTab(t *testing.T) { v := &VTab{c: &Conn{}}; _ = v.Open() }\n",
 		"plat_" + other + ".go": "package lite\n\n// #include <stdlib.h>\nimport (\n\t\"C\"\n\t\"unsafe\"\n)\n\n// Plat uses Exec.\nfunc Plat() int { return (&Conn{}).Exec(\"p\") }\n\n" +
 			"// Words reads C memory as go-sqlite3's unlock notify does: a C type in a constant, which an opaque C cannot size.\nfunc Words(p unsafe.Pointer) uint { return (*[1 << 20 / unsafe.Sizeof((*C.uint)(nil))]uint)(p)[0] }\n",
+		// A fallback for Go versions before the toolchain's (sentry-go's !go1.23 files).
+		"old.go": "//go:build !go1.21\n\npackage lite\n\n// Old is never built by this toolchain.\nfunc Old() {}\n",
 		// The go command's convention for a file no build includes (go-sqlite3's upgrade tool).
 		"tool.go": "//go:build !cgo && upgrade && ignore\n\npackage main\n\nfunc main() {}\n",
 	}
