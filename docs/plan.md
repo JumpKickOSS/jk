@@ -818,9 +818,9 @@ reading the versioned classes; `TestJavaMultiReleaseJar`); `[java.test] classes-
 idle-timeout` is killed with its running tests failed by name and their stack
 (`TestJavaHungTestIsNamed`); tests only in `[test] extra-src` run, and a `<testSourceDirectory>` no
 layout has is imported there (`TestJavaTestsOnlyInExtraSrc`); javadoc reads the siblings' classes;
-Vintage follows a main-scope `junit:junit`. Not done: see the tickets there (Error Prone's processor
-path on its own project, `[java.manifest]` in the jar, a member's test classes, the test heap
-ladder, and those below).
+Vintage follows a main-scope `junit:junit`. Not done: see the tickets there (a member's test
+classes, the test heap ladder, and those below; Error Prone's processor path on its own project and
+`[java.manifest]` in the jar are fixed on branch `resolvefix`).
 
 **Import fixes for the scoreboard (branch `importfix`, worker S12, 2026-11-30).** `jk import` keeps
 a POM's Java 8 to 16 (compiled with `--release`; `TestJavaImportKeepsJava8`), writes `java = 9` for
@@ -836,9 +836,30 @@ found over the compiled classes when none is declared and its errors name `[java
 stdlib (never below 2.0) with older pins raised to 2.0.21 (`ImportedKotlinTest`), Java 8 is
 kotlinc's `-jvm-target 1.8`, and a compiler plugin's exception is a protocol diagnostic
 (`CompilerProtocolTest`). Not done: mockito's task-generated resources (the import names the
-tasks only), a Gradle toolchain below 17's tests needing `--add-opens`, protobuf test protos,
-`*IT` classes in the default suite; the first builds after `jk import` write under the home's
-`out/` (jkd keeps the output root it chose before `jk.toml` existed).
+tasks only), a Gradle toolchain below 17's tests needing `--add-opens` (branch `resolvefix`
+closed the rest: protobuf test protos, `*IT` classes in the default suite, the output root after
+`jk import`).
+
+**Resolution, packaging and import for the scoreboard (branch `resolvefix`, worker S16,
+2026-11-30).** The processor graph resolves a workspace coordinate, the member's own included, to
+the published artifact (Maven's `annotationProcessorPaths` apart from the reactor): guava's Error
+Prone gets its Guava (`MavenPackageSource` substitutes per graph, raw edges cached per mode;
+`LockOrchestratorWorkspaceSubstitutionTest`). A POM's `<source>`/`<target>` with no `<release>`
+imports as `[javac] source-target = true`: the main and test compiles and javadoc take `-source N
+-target N` against the build JDK's API, as Maven does, each `[multi-release]` entry still its own
+`--release` (`JavacLevel`, `MavenImportRoundTripTest`). `jk test` with no selection leaves out the
+classes a declared suite claims (`TestJavaDefaultSuiteLeavesClaimedClasses`). `[protobuf] test-src`
+(protobuf-maven-plugin's `test-compile`) generates into the test compile through the plugin
+bridge, which now carries a step's test sources (`ProtoCompilerPlanTest`, `PluginsTest`). The jar
+carries `[java.manifest]` (`TestJavaJarManifest`). The formatter's slow-file notice is a warning,
+not a failed file (`FormatEventsTest`), and the import shortener keeps a reference qualified where
+a variable of the same name obscures the type (`FqcnShortenerTest`). jkd gives a workspace a new
+pack manager when its output root moves (a `jk.toml` written by `jk import`;
+`TestOutputRootFollowsTheManifest`). Gradle's `forkEvery` is `[java.test] classes-per-jvm`
+(`TestJavaImportGradleBuild`). A member planned alone takes the root catalog's pins
+(`WorkspaceMergeTest`). Not done: gson's JPMS suite on the module path and its ProGuard-processed
+test class, assertj's own soft-assertion stack tests (jk's runner frame at the stack's bottom) and
+a TestNG suite that asserts opentest4j is absent; see `docs/scoreboard.md`.
 
 **Blocked rows (branch `blockedrows`, 2026-11-29).** `jk test -g` sends `tests.guard` (the
 guard's suites, then the guard lanes; a pack that does not apply it fails the job). A pack's

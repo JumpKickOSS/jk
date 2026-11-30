@@ -257,24 +257,29 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   Kotlin and Groovy, 5 Go), each from a fresh home on `bocaminipc-1`, against their own tool and
   the Java-only jk 0.60.0 (`TestRealProjects`, opt-in). **Build and test as their own tool does:**
   commons-text, commons-collections, spring-petclinic and jackson-core as imported (branch
-  `importfix`), spock-example and the five Go modules (commons-lang, sentry-go and caddy fail the
-  same tests their own tool fails on this machine); commons-io at `java = 8` (what `importfix` now
-  imports; run by hand on branch `testrun`: 6272/0/29 against Maven's 6274/0/26, 315 s against
-  328 s: `testrun` fixed its hang, Surefire's JVM per class lost in the import, now `[java.test]
-  classes-per-jvm`, and a silent test JVM is cut at `[test] idle-timeout` with the test named and
-  its stack). **Build as imported, tests short:** gson (21 failures: ITs that need `verify`'s
-  ProGuard, R8 and bnd output run in the default suite, JPMS module-path tests, test protos not
-  generated), hoplite (241/26 against Gradle's 263/4: tests Gradle runs on its JDK 11 toolchain
-  need `--add-opens` on 17+). **Blocked:** guava (its multi-release jars build since branch
-  `testrun` and guava-testlib's 98,200 tests pass; as imported Error Prone's processor path lacks
-  guava itself, and guava-tests' test compile needs a JDK-internal package `--release 17` hides),
-  assertj (stopped at multi-release jars, not re-run since `testrun`), Quarkus, mockito (resources
+  `importfix`), commons-io as imported (branch `resolvefix`: 6272/0/29 against Maven's 6274/0/26,
+  173 s against 393 s, the same 0.7 GiB peak; `testrun`'s JVM per class ended its hang),
+  spock-example and the five Go modules (commons-lang, sentry-go and caddy fail the same tests
+  their own tool fails on this machine). **Build as imported, tests short:** gson (branch
+  `resolvefix`: 7 failures left, Maven's counts member by member otherwise: 6 JPMS cases that need
+  the module path, which Maven's `mvn test` cannot run either, and a test class ProGuard rewrites
+  under Maven; guard and graph answer clean), assertj (20460/51/95 against 20479/0/44: AssertJ's
+  own soft-assertion stack tests read jk's runner frame, one TestNG suite asserts opentest4j
+  absent), hoplite (241/26 against Gradle's 263/4: tests Gradle runs on its JDK 11 toolchain need
+  `--add-opens` on 17+), guava (builds as imported since `resolvefix`, Error Prone in and compiled
+  against the build JDK as Maven does; its test JVMs run out of their 1.5 GiB heap in jk's runner
+  after 195,405 cases). **Blocked:** Quarkus, mockito (resources
   Gradle tasks generate, a member's test classes). Branch `importfix` (S12): a POM's Java 8 to 16
   kept with `--release`; Maven source templates as `[java.resources] source-templates`, a keyed
   generation action; no `pom.xml` without a `jk.toml` read as a module in jkd; a Boot jar's main
   found by scanning; `module-info.java` below 9, the test release and module lints; Kotlin below the
   floor at `-api-version 2.0` with its pins at 2.0.21, kotlinc's `-jvm-target 1.8`, a compiler
-  plugin's exception as a diagnostic. Fixed on the
+  plugin's exception as a diagnostic. Branch `resolvefix` (S16): the processor path resolves a
+  workspace coordinate to the published artifact; `<source>`/`<target>` POMs compile against the
+  build JDK (`[javac] source-target`); the default suite leaves out a declared suite's classes;
+  test protos; `[java.manifest]` in the jar; the guard's slow-file notice and the shortener's
+  obscured names; jkd's output root after `jk import`; Gradle's `forkEvery`; a member planned alone
+  takes the catalog's pins. Fixed on the
   branch: the `[lint]` table the import wrote and the pack refused (every commons project), a
   strict javadoc without its `<additionalDependencies>` (commons-lang), parent POM pins as
   workspace references (gson, assertj, guava), Go subtests with a slash in their name (sentry-go's

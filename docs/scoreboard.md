@@ -56,12 +56,12 @@ Go jk cells: import, `build -S`, `test --continue` (passed/failed/skipped, then 
 |---|---|---|---|---|---|---|---|---|
 | commons-lang | Maven, one module, 96k test cases | pass (report: 32 items, 23 not mapped) | pass | **fails**: test testCalendarTimezoneRespected(java.util.TimeZone) [115] sun.util.calendar.ZoneInfo[id="America/Edmonton",offset=... 95930/9/15 (maven fails 85475/9/17) | mixed: 12 sites, 12 verified, **not complete** | pass (none declared) | 196.1 s† / 166.5 s† / — (2 / 2 / —) | 2.0 GiB† / 2.1 GiB† / — |
 | commons-text | Maven, one module | pass (report: 28 items, 20 not mapped) | pass | pass 1832/0/6 (maven pass 1833/0/5) | exact: 96 sites, 96 verified, complete | pass (none declared) | 70.4 s / 28.2 s / 17.7 s (1 / 2 / 1) | 2.3 GiB / 3.1 GiB / 2.9 GiB |
-| commons-io | Maven, one module | pass (report: 30 items, 23 not mapped) | pass | as imported (`java = 8`, before fix 12) **fails**: hung in `TailerTest.testLongFile`, test JVM killed after 16 min 682/0/0; **with fix 12 at `java = 8`‡: pass 6272/0/29** (maven pass 6274/0/26) | exact: 57 sites, 57 verified, complete | pass (none declared) | 156 s‡ / 328.0 s / 3.7 s† (4.6‡ / 1 / 5) | — / 0.7 GiB / 0.9 GiB† |
+| commons-io | Maven, one module | pass (report: 30 items, 23 not mapped) | pass | pass 6272/0/29 (maven pass 6274/0/26) | exact: 57 sites, 57 verified, complete | pass (the project declares no guards) | 173.3 s / 393.4 s / 3.3 s† (4 / 6 / 4) | 0.7 GiB / 0.7 GiB / 0.9 GiB† |
 | commons-collections | Maven, one module | pass (report: 28 items, 22 not mapped) | pass | pass 17949/0/82 (maven pass 17949/0/75) | exact: 7 sites, 7 verified, complete | pass (none declared) | 148.1 s / 131.0 s / 68.1 s (3 / 2 / 2) | 1.5 GiB / 1.7 GiB / 2.1 GiB |
-| gson | Maven, multi-module (5) | pass (report: 22 items, 12 not mapped) | pass | **fails**: package com.google.gson.protobuf.generated does not exist 4604/21/20 (maven fails 4621/0/19) | mixed: 946 sites, 690 verified, **not complete** | **fails**: not formatted: still formatting after 577 ms | 23.5 s† / 9.1 s† / — (15 / 19 / —) | 1.0 GiB† / 0.5 GiB† / — |
-| jackson-core | Maven, one module, Java 8 target | pass (report: 30 items, 15 not mapped) | pass | pass 1472/0/2 (maven pass 1472/0/2) | exact: 1429 sites, 1429 verified, complete | pass (none declared) | 20.7 s / 29.6 s / — (3 / 3 / —) | 0.9 GiB / 1.9 GiB / — |
-| assertj | Maven, multi-module, large | pass (report: 28 items, 13 not mapped) | **fails**: pack java: action "assertj-guava:java:compile": input 2 (classpath): action "assertj-core:java:compile" is not planned (assertj-core: multi-release jar not built; built since fixes 13–15, assertj not re-run) | — (maven pass 20479/0/44) | — | — | — / 58.5 s / 13.2 s† (— / 4 / 2) | — / 3.1 GiB / 2.9 GiB† |
-| guava | Maven, multi-module, large (without guava-gwt) | pass (report: 28 items, 18 not mapped) | as imported **fails**: Error Prone (`-Xplugin:ErrorProne`) cannot load Guava: its processor path lacks `guava`, the member's own coordinates (24); **without Error Prone‡: pass**, guava and guava-testlib multi-release jars as Maven's | guava-testlib pass 98200/0/1‡; guava-tests **fails**: package sun.security.jca does not exist (test compile at `--release 17`, 2) (maven pass 1723780/0/519, all three) | syntactic: 17 sites, 0 verified, **not complete** | **fails**: the lock does not cover guava-bom (frozen): resolve without --frozen to add it | 225 s‡ (guava-testlib only) / 498.9 s / — (7.6‡ / 5 / —) | — / 4.6 GiB / — |
+| gson | Maven, multi-module (5) | pass (report: 22 items, 12 not mapped) | pass | **fails**: test com.google.gson.jpms_test.ModuleTest testOwnModule(com.google.gson.jpms_test.ModuleTest) failed: value of: getNa... 4625/7/20 (maven fails 4621/0/19) | exact: 723 sites, 723 verified, complete | pass (the project declares no guards) | 15.1 s† / 11.3 s† / — (2 / 5 / —) | 1.0 GiB† / 0.5 GiB† / — |
+| jackson-core | Maven, one module, Java 8 target | pass (report: 30 items, 15 not mapped) | pass | pass 1472/0/2 (maven pass 1472/0/2) | exact: 1429 sites, 1429 verified, complete | pass (the project declares no guards) | 21.1 s / 33.3 s / — (4 / 3 / —) | 0.9 GiB / 2.2 GiB / — |
+| assertj | Maven, multi-module, large | pass (report: 28 items, 13 not mapped) | pass | **fails**: test org.assertj.tests.core.TestNG_with_JUnit4_Test should_not_have_opentest4j_in_the_classpath() failed: 20460/51/95 (maven pass 20479/0/44) | mixed: 7802 sites, 7802 verified, **not complete** | pass (the project declares no guards) | 57.8 s† / 67.5 s / 60.4 s† (4 / 5 / 5) | 2.1 GiB† / 1.9 GiB / 2.6 GiB† |
+| guava | Maven, multi-module, large (without guava-gwt) | pass (report: 27 items, 17 not mapped) | pass | **fails**: the test JVM exited 70: at org.junit.platform.launcher.core.IterationOrder$1.forEach(IterationOrder.java:23) \| at org... 195405/0/1 (maven pass 1723780/0/519) | mixed: 610 sites, 601 verified, **not complete** | **fails**: the lock does not cover guava-bom (frozen): resolve without --frozen to add it | 380.3 s† / 508.7 s / — (6 / 4 / —) | 4.3 GiB† / 4.5 GiB / — |
 | spring-petclinic | Maven, Spring Boot application | pass (report: 13 items, 10 not mapped) | pass | pass 77/0/3 (maven pass 77/0/0) | exact: 23 sites, 23 verified, complete | pass (none declared) | 11.3 s / 17.2 s / 12.6 s (2 / 1 / 1) | 0.9 GiB / 1.0 GiB / 1.6 GiB |
 | quarkus-getting-started | Maven, Quarkus application | pass (report: 4 items, 1 not mapped) | **fails**: not built: the [quarkus] battery (jk's quarkus plugin) is not supported by the Java pack yet | — (maven pass 2/0/0) | — | — | — / 6.5 s / 6.0 s (— / 1 / 1) | — / 0.7 GiB / 0.9 GiB |
 | mockito | Gradle Kotlin DSL, multi-project (Java, Kotlin and Groovy tests) | pass (report: 53 items, 30 not mapped) | pass | **fails**: cannot find symbol 419/2038/66 (gradle pass 2415/0/97) | mixed: 1749 sites, 757 verified, **not complete** | pass (none declared) | 71.4 s† / 121.2 s / — (13 / 4 / —) | 2.4 GiB† / 6.6 GiB / — |
@@ -81,27 +81,30 @@ Each row's cause, in one line (the numbers are the tickets below; "fix n" the fi
   (S1's ticket; the `freshhome` branch names source roots).
 - **commons-text**: green, the counts Maven's but one case skipped; loss: test wall, the heap
   ladder (1).
-- **commons-io**: builds as imported at `java = 8` (fix 6, branch `importfix`); as imported the
-  tests hung in `TailerTest.testLongFile` (3), the run killed by hand after 16 min with 682 cases
-  passed. The hang was Surefire's JVM per class lost in the import (fix 12, branch `testrun`): with
-  it, at `java = 8` by hand, it builds and tests as Maven does, 2 cases more skipped and 2 fewer
-  passed than Maven's on JDK 17 (the pack's test JVM was a JDK 25, 26).
+- **commons-io**: green as imported (branch `resolvefix`, load 4): 6272/0/29 against Maven's
+  6274/0/26 in 173 s against 393 s, the same peak (0.7 GiB); its jar now carries
+  `Automatic-Module-Name` (fix 24). The two cases more skipped are ticket 26.
 - **commons-collections**: green, the same 17,949 cases as Maven (fix: the harness's count);
   loss: test wall against the Java-only jk (1).
-- **gson**: builds as imported (fixes 7 and 10: its template, `java = 9` for its `module-info.java`,
-  `[javac.test] release`, the module lints Maven never ran); 21 test failures, none the import's
-  templates: 10 `ShrinkingIT` and 4 `OSGiManifestIT` need ProGuard, R8 and bnd output from `verify`,
-  6 `test-jpms` cases need the module path, 1 an obfuscated test class, and `*IT` classes run in the
-  default suite though the import declared them an integration suite (17); the `proto` member's
-  test protos are not generated (18); `jk guard` 'still formatting' (19).
+- **gson**: builds as imported; guard passes (fixes 22, 23); the graph answer exact and complete;
+  4625/7/20 against Maven's 4621/0/19, member by member: `extras` 40, `test-graal-native-image`
+  20 and `proto` 21 (its test protos, fix 21) as Maven's; `gson` 4559 cases as Maven's, one failing
+  (`EnumWithObfuscatedTest`, ProGuard over the test classes, ticket 29) and one more skipped;
+  `test-jpms` 12 cases, 6 failing off the module path (ticket 28), where Maven's `mvn test` runs
+  none (its fork cannot find the gson module before `package`). The `*IT` classes no longer run in
+  the default suite (fix 20).
 - **jackson-core**: green (fix 7), the same 1472/0/2 as Maven, test wall 20.7 s against 29.6 s.
-- **assertj**: past the shadow (fix 8); assertj-core is a multi-release jar (6), so its dependents
-  were refused 'not planned'; multi-release jars build since fixes 13–15 (branch `testrun`), assertj
-  not re-run.
-- **guava** (without guava-gwt, which `mvn package` cannot build either): builds its multi-release
-  jars (fixes 13–15) once Error Prone is dropped by hand (24); guava-testlib's 98,200 tests pass (fix
-  16); guava-tests' test compile needs a JDK-internal package `--release 17` hides (2; not re-run
-  since `importfix` keeps the POM's level); guava-gwt's test-jar references (7).
+- **assertj**: builds and tests as imported since the multi-release jars (fixes 13–15):
+  20460/51/95 against Maven's 20479/0/44 in 57.8 s against 67.5 s; every integration-test module
+  has Maven's counts; 49 `assertj-core` failures are AssertJ's own soft-assertion stack tests
+  reading jk's runner frame (ticket 30), 1 a TestNG suite asserting opentest4j is absent (ticket
+  31); assertj-core's counts differ (ticket 32).
+- **guava** (without guava-gwt, which `mvn package` cannot build either): builds as imported,
+  Error Prone in (fix 18, its processor path's own Guava) and compiled against the build JDK as
+  Maven does (fix 19: `sun.misc.Unsafe`, the JDK 9 APIs, and guava-tests' `sun.security.jca`);
+  the test JVMs of guava-testlib (96,393 cases) and guava-tests (99,012) then run out of their
+  1.5 GiB heap (`-Xmx1536M`, Surefire's argLine) in the runner's listener (ticket 33); guard: the
+  lock does not cover guava-bom (frozen); guava-gwt's test-jar references (7).
 - **spring-petclinic**: green as imported (fix 9: the Boot main found as the Java-only jk finds
   it) and faster than Maven (the 3 Testcontainers cases Maven was told to skip, skipped).
 - **quarkus-getting-started**: the Quarkus battery (11).
@@ -173,6 +176,23 @@ Fixes 12 to 17 (branch `testrun`, worker S13, 2026-11-30, measured by hand on `b
 | 15 | Tests that live only in `[test] extra-src` were never compiled or run (the plan looked at the layout's test root only), and the import never mapped a `<testSourceDirectory>` no jk layout has: guava-tests (`test/`) ran nothing, exit 0 | guava-tests: no tests → test compile | `PH/MemberActions`, `mvn/PomImporter` | `TestJavaTestsOnlyInExtraSrc`, `PomTestPluginImportTest` |
 | 16 | The Vintage engine followed a `junit:junit` declared in a test scope only; guava-testlib declares it as a main dependency (its helpers are JUnit 4), and its test JVM exited 70 with no engine | guava-testlib: no engine → 98,200 passed | `resolver/TestEngines` | `TestEnginesTest` |
 | 17 | A Spock data-driven feature (a JUnit Platform `CONTAINER_AND_TEST`) was counted as a case beside its iterations; jk's `ResultAggregator` counted `TEST` nodes only. Now one that passed with cases under it is their container | spock-example: 45 → 40 cases, Gradle's 40 | `PH/CaseRun` | `CaseRunTest`, `TestRealProjects/spock-example` on `bocaminipc-2` |
+
+Fixes 18 to 27 (branch `resolvefix`, worker S16, 2026-11-30, the Go jk on `bocaminipc-1`; rows
+re-run there through `TestRealProjects` with Maven 3.9.11, the one-minute load in each row; worker
+S17's hoplite runs shared the box, the heavy lock not serializing them, ticket 16):
+
+| fix | what | rows it moved | where | test |
+|---|---|---|---|---|
+| 18 | One package source serves a member's main, test and processor solves, and served a workspace coordinate (the member's own included) from the workspace in all three: guava's Error Prone, which depends on Guava, got no Guava jar (ticket 24). The processor graph now substitutes nothing (no member's version as a preference either) and resolves the published artifact, Maven's `annotationProcessorPaths` apart from the reactor; its rows are the processor path's alone, the edge cache kept per mode | guava: Error Prone `NoClassDefFoundError: Streams` → loads | `resolver/MavenPackageSource`, `ScopeSolves`, `LockfileAssembler`, `PubGrubResolver` | `LockOrchestratorWorkspaceSubstitutionTest` (two cases) |
+| 19 | A POM that writes `<source>`/`<target>` and no `<release>` compiles against the build JDK's whole API under Maven; jk compiled every level with `--release`, which hides `sun.misc.Unsafe`, `sun.security.jca` and the JDK 9+ APIs guava calls behind runtime checks from its Java 8 code (and guava-tests' `sun.security.jca`, ticket 2). Now `[javac] source-target = true` (imported for such a POM; a JDK-activated profile's `maven.compiler.release`, commons-parent's, keeps `--release`): `-source N -target N` for the main and test compiles and javadoc, each `[multi-release]` entry still at its own `--release` | guava: `cannot find symbol Unsafe` → builds | `JavacLevel`, `JavacConfig`, `ManifestBuild`, `JkBuildRenderer`, `PomImporter`, `PluginFacts`, `PH/MemberActions`, `PH/Versions`, `PH/Shipping`, `JavadocTool` | `JavacLevelTest`, `JkBuildParserJavacTest`, `MavenImportRoundTripTest` |
+| 20 | `jk test` with no selection ran the default suite with every class: a declared suite's tag claims were left out, its class claims not, so the integration suite the import declares for Failsafe (`IT*`, `*IT`, `*ITCase`) ran with the unit tests (ticket 17) | gson: 14 `ShrinkingIT`/`OSGiManifestIT` failures → not run, as `mvn test` | `PH/TestPick.launches` | `TestJavaDefaultSuiteLeavesClaimedClasses` |
+| 21 | protobuf-maven-plugin's `test-compile` (test protos) was not imported, and the pack's plugin bridge refused a step that contributes test sources (ticket 18). `[protobuf] test-src` (`src = []` for test protos alone) runs a `protoc-test` step whose Java, under `generated-test-sources/protobuf` as Maven's (a POM's `-XepExcludedPaths` still matches), only the test compile reads; not planned when no tests are | gson's `proto`: test compile fails → 21/0/0, Maven's | `plugins/protobuf`, `PH/Plugins`, `PH/MemberActions`, `mvn/ProtobufPlugin` | `ProtoCompilerPlanTest`, `PluginsTest`, `PomProtobufImportTest` |
+| 22 | `jk guard` on gson: the format-first pass's "still formatting after 577 ms" is the formatter's slow-file notice, which the pack counted as an unformatted file (ticket 19); the old jk printed it as a progress line. A warning now | gson guard: fails → (then 23) | `PH/FormatEvents` | `FormatEventsTest` |
+| 23 | Behind it: the import shortener rewrote gson's `java.util.UUID.fromString(s)` to `UUID.fromString(s)` where its field `TypeAdapter<UUID> UUID` obscures the type, and the compile after it failed. A name the file declares as a variable keeps its qualified references | gson guard: `cannot find symbol` → pass | `plugins/formatter` `FqcnShortener` | `FqcnShortenerTest` |
+| 24 | The member's jar carried `Manifest-Version` alone: `[java.manifest]` reached only the fat jar (ticket 25). The thin jar takes the attributes (keyed), with `Multi-Release` as before | commons-io: `Automatic-Module-Name` lost → in the jar | `PH/PackageActions`, `PH/PackWorkerMain.jar` | `TestJavaJarManifest` |
+| 25 | jkd kept the pack manager it made for a root with no `jk.toml`, whose output root is under the home's `out/`; after `jk import` wrote one, builds still went there (ticket 22). The entry gets a new manager when its output root moves; the old one is shut down after the job holding it | every imported project's first builds | `internal/pipeline` (`workspace`, `retireManager`), `pack.Manager.OutputRoot` | `TestOutputRootFollowsTheManifest`, `TestJavaImportSourceTemplates` (now `target/` only) |
+| 26 | Gradle's `test { forkEvery = n }` was not imported (ticket 27): the model query exports it (a `long` before Gradle 9, a `Property<Long>` since) as `[java.test] classes-per-jvm = n` | — | `jk-import-model.init.gradle`, `GradleModel`, `GradleModuleSettings` | `GradleModelImporterTest`, `TestJavaImportGradleBuild` (Gradle 9.7.1) |
+| 27 | A member planned alone (`jk build -m guava`) left its `name.workspace = true` references as `workspace:` packages: the catalog was folded only when a sibling was passed | `jk build -m guava`: resolve fails → resolves | `WorkspaceMerge.applyToModuleCarrying` | `WorkspaceMergeTest` |
 
 ## Branch `gowall` (2026-11-30): the Go rows against the go command
 
@@ -248,7 +268,7 @@ command's own plus the keyed values and `GOCACHEPROG`, nice 0, every CPU, no cgr
 (score-only here). The pass after a build no longer runs beside the test (it yields; no `go list`
 of it was seen during the step). Left: 1.6 s (5.7%): ~0.4 s the cache program and ~1.2 s not
 attributed (the `go test` process itself runs that much longer under jkd, its environment and
-attributes as above; ticket 24). The peak
+attributes as above; ticket 34). The peak
 is no longer above `go test`'s: it moves with how many links overlap (11–15 here). † one run of
 the three exited 4 (a failing helm test; its log was not kept); the reference passed each time.
 
@@ -288,7 +308,7 @@ JK-PKE6F passed 3 times each beside a 24-thread burner (load 26) and beside a 4 
 ## Tickets to file
 
 1. **Java: the test heap ladder learns nothing and starts at 384 MiB.** commons-text's suite runs out of the planned 384 MiB (its `TextStringBuilderTest.testOutOfMemoryError` exhausts the heap on purpose), runs again at 768 MiB, runs out, and passes at 1.5 GiB: three whole runs, 70–95 s against Maven's 28 s and the Java-only jk's 17.7 s (whose test JVMs start at `-Xmx1856m`). commons-collections climbs once (384 → 768 MiB): 128–148 s against the Java-only jk's 68 s. A second run in the same home climbs again. Remember the heap a suite needed (as `rememberWalls` does its walls), or start nearer the Java-only jk's. `PH/CaseRun.climb`, `TestJvms`; beside the `jvmtree` branch's work. Reproduce: `JK_E2E_SCOREBOARD=<dir> JK_E2E_NETWORK=1 go test ./e2e -count=1 -timeout 0 -v -run 'TestRealProjects/commons-text$'`.
-2. (fixed on branch `importfix`, see fixes 6 to 11) **Java 8 targets: the import raises `release 8` to `java = 17`.** commons-io's tests use `FileSystems.newFileSystem(path, null)`, ambiguous from Java 13: the test compile fails (both jks); Maven compiles at 8. With `java = 8` set back by hand the Go jk builds it (11 s), so the floor is the import's, not javac's. Keep the declared release when the JDK can compile it (`--release 8`), or say in the report which sources fail at 17. `server/toolchain` `PomImporter.javaLevel` (`JavaRelease.FLOOR`): a product decision. Reproduce: `JK_E2E_SCOREBOARD=<dir> JK_E2E_NETWORK=1 go test ./e2e -count=1 -timeout 0 -v -run 'TestRealProjects/commons-io$'`.
+2. (the rest fixed on branch `resolvefix`, fix 19: Maven compiles a `<source>`/`<target>` POM against the build JDK) (fixed on branch `importfix`, see fixes 6 to 11) **Java 8 targets: the import raises `release 8` to `java = 17`.** commons-io's tests use `FileSystems.newFileSystem(path, null)`, ambiguous from Java 13: the test compile fails (both jks); Maven compiles at 8. With `java = 8` set back by hand the Go jk builds it (11 s), so the floor is the import's, not javac's. Keep the declared release when the JDK can compile it (`--release 8`), or say in the report which sources fail at 17. `server/toolchain` `PomImporter.javaLevel` (`JavaRelease.FLOOR`): a product decision. Reproduce: `JK_E2E_SCOREBOARD=<dir> JK_E2E_NETWORK=1 go test ./e2e -count=1 -timeout 0 -v -run 'TestRealProjects/commons-io$'`.
 3. ~~**Java: a test that never ends hangs `jk test`.**~~ Fixed (fix 12, branch `testrun`): the cause was the import's lost JVM per class; a silent test JVM is now cut at `[test] idle-timeout` with the test named and its stack.
 4. (fixed on branch `importfix`, see fixes 6 to 11) **Maven source templates are not imported.** gson's `GsonBuildConfig` (templating-maven-plugin, `src/main/java-templates`) and jackson-core's `PackageVersion` (a `.java.in` filled by maven-replacer-plugin) are never generated: the main compile fails, on both jks. The report says only 'templating-maven-plugin not imported'. Map the common case (a template directory with `${project.version}`-style properties) to a generated source root. Reproduce: `JK_E2E_SCOREBOARD=<dir> JK_E2E_NETWORK=1 go test ./e2e -count=1 -timeout 0 -v -run 'TestRealProjects/gson$|TestRealProjects/jackson-core$'`.
 5. (fixed on branch `importfix`, see fixes 6 to 11) **An aggregator POM without a jk.toml inside a workspace is read as a Maven shadow.** assertj: `assertj-tests/pom.xml` aggregates the integration tests and the import writes no `jk.toml` for it; the resolve of its children asks jk's model, which takes a directory with a `pom.xml` and no `jk.toml` as a shadowed Maven module and reads `assertj-tests/target/jk/shadow/jk.toml`, which the pack never renders: 'jk.toml not found'. `shared/core` `ManifestPaths.manifestIn` under the pack (no `ShadowSource` installed). Reproduce: `JK_E2E_SCOREBOARD=<dir> JK_E2E_NETWORK=1 go test ./e2e -count=1 -timeout 0 -v -run 'TestRealProjects/assertj$'`.
@@ -310,28 +330,59 @@ JK-PKE6F passed 3 times each beside a 24-thread burner (load 26) and beside a 4 
 14. **Groovy: a Spock project's usages are inferred only.** spock-example: `Publisher.send` answers 3 sites, all inferred, 'not complete' (Groovy's dynamic calls are inferred, `docs/parity.md`); the case counts differed from Gradle's (45 against 40): fix 17. Reproduce: `JK_E2E_SCOREBOARD=<dir> JK_E2E_NETWORK=1 go test ./e2e -count=1 -timeout 0 -v -run 'TestRealProjects/spock-example$'`.
 15. **commons-lang: the test step 196–235 s against Maven's 166 s.** No heap climb; `FastDateParser_TimeZoneStrategyTest` takes 83 s against Maven's 34 s: the pack's test JVM sees more locales (S1's finding: more cases). Both fail the same 9 `FastDatePrinterTimeZonesTest` cases on this machine's JDK 17 (America/Edmonton, MDT against MST): not jk's. Reproduce: `JK_E2E_SCOREBOARD=<dir> JK_E2E_NETWORK=1 go test ./e2e -count=1 -timeout 0 -v -run 'TestRealProjects/commons-lang$'`.
 16. **Measurement: the heavy lock does not serialize workers on bocaminipc-1.** Another worker's `flock /var/tmp/jkd-heavy.lock` held a lock on a different mount (device 00:57) than this one's (00:5a): their runs and these ran at once (loads to 51 after 03:55 UTC). Rows measured then say so by their load. 
-17. **gson: `*IT` classes run in the default suite.** The import declares `[java.test.suites.integration] classes = ["IT*", "*IT", "*ITCase"]`, yet `jk test` ran `ShrinkingIT` and `OSGiManifestIT` (14 failures needing `verify`'s ProGuard, R8 and bnd output). Reproduce: `-run 'TestRealProjects/gson$'`.
-18. **Maven import: protobuf-maven-plugin `test-compile` (test protos) not imported.** gson's `proto` member: 'package com.google.gson.protobuf.generated does not exist' in its test compile.
-19. **`jk guard` on gson: 'not formatted: still formatting after 577 ms'.** Unread.
+17. (fixed on branch `resolvefix`, fix 20) **gson: `*IT` classes run in the default suite.** The import declares `[java.test.suites.integration] classes = ["IT*", "*IT", "*ITCase"]`, yet `jk test` ran `ShrinkingIT` and `OSGiManifestIT` (14 failures needing `verify`'s ProGuard, R8 and bnd output). Reproduce: `-run 'TestRealProjects/gson$'`.
+18. (fixed on branch `resolvefix`, fix 21) **Maven import: protobuf-maven-plugin `test-compile` (test protos) not imported.** gson's `proto` member: 'package com.google.gson.protobuf.generated does not exist' in its test compile.
+19. (fixed on branch `resolvefix`, fixes 22 and 23) **`jk guard` on gson: 'not formatted: still formatting after 577 ms'.** Unread.
 20. **Gradle toolchain below 17: tests that rely on JDK 11's reflection.** hoplite's 22 `withEnvironment` cases need `--add-opens java.base/java.util=ALL-UNNAMED`; the import now says so in a row but writes no `jvm-args` (which packages a suite opens cannot be read from the build).
 21. **mockito: resources from Gradle tasks.** `copyMockMethodDispatcher` and `createTestResources` fill `build/generated/resources/...` that main's and test's source sets add with `output.dir(...)`; the import names the tasks only as generic 'not translated' rows. Saying which source set needs them needs the Gradle model query to export source-set output dirs (`GradleModel.SourceSet`); not done (S12 skipped item 6).
-22. **jkd: the first builds after `jk import` write under the home's `out/`, not `<root>/target`.** The pipeline's manager keeps the output root it chose while the directory had no `jk.toml` (`internal/pipeline` `newManager`, `workspace.OutputDir`); `TestJavaImportSourceTemplates` looks in both.
+22. (fixed on branch `resolvefix`, fix 25) **jkd: the first builds after `jk import` write under the home's `out/`, not `<root>/target`.** The pipeline's manager keeps the output root it chose while the directory had no `jk.toml` (`internal/pipeline` `newManager`, `workspace.OutputDir`); `TestJavaImportSourceTemplates` looks in both.
 23. **Kotlin below the floor: a library that needs a newer stdlib than 2.0.21.** The import raises pins below 2.0 to 2.0.21, not to what the closure needs (hoplite-aws-kotlin, outside the scored modules, was not built: its AWS SDK needs ≥ 2.0.10, which 2.0.21 meets; a library that needs 2.2 would conflict); a solve-based raise (`PinRaise`) is not wired in the pack.
-24. **Error Prone on its own project: the processor path lacks the member's coordinates.** guava compiles with `-Xplugin:ErrorProne` and `error_prone_core` as a processor dependency; Error Prone depends on `com.google.guava:guava`, which the lock serves from the workspace (the member itself, `LockOrchestrator.workspaceModules`), so the processor closure holds no guava jar and javac crashes `NoClassDefFoundError: com/google/common/collect/Streams`. Maven resolves the processor path apart from the reactor. A processor-scope edge onto the member's own coordinates should come from the repository. Reproduce: guava's row as imported (`TestRealProjects/guava`).
-25. **The pack's jar drops `[java.manifest]`.** commons-io's imported `[java.manifest]` (`Automatic-Module-Name`, `Implementation-*`, `Specification-*`) is in its `jk.toml`; the jar the pack writes carries `Manifest-Version` alone (`PH/PackWorkerMain.jar` passes no attributes; only the fat jar takes them). Silently weaker for every library with a module name. Reproduce: build commons-io, `unzip -p target/commons-io-2.22.0.jar META-INF/MANIFEST.MF`.
+24. (fixed on branch `resolvefix`, fix 18) **Error Prone on its own project: the processor path lacks the member's coordinates.** guava compiles with `-Xplugin:ErrorProne` and `error_prone_core` as a processor dependency; Error Prone depends on `com.google.guava:guava`, which the lock serves from the workspace (the member itself, `LockOrchestrator.workspaceModules`), so the processor closure holds no guava jar and javac crashes `NoClassDefFoundError: com/google/common/collect/Streams`. Maven resolves the processor path apart from the reactor. A processor-scope edge onto the member's own coordinates should come from the repository. Reproduce: guava's row as imported (`TestRealProjects/guava`).
+25. (fixed on branch `resolvefix`, fix 24) **The pack's jar drops `[java.manifest]`.** commons-io's imported `[java.manifest]` (`Automatic-Module-Name`, `Implementation-*`, `Specification-*`) is in its `jk.toml`; the jar the pack writes carries `Manifest-Version` alone (`PH/PackWorkerMain.jar` passes no attributes; only the fat jar takes them). Silently weaker for every library with a module name. Reproduce: build commons-io, `unzip -p target/commons-io-2.22.0.jar META-INF/MANIFEST.MF`.
 26. **commons-io at `java = 8`: 6272/0/29 against Maven's 6274/0/26.** The pack runs the tests on its own JDK 25 (the member's level is below it); Maven ran them on JDK 17. Which two cases skip is unread (assumptions on the JDK, as in 15). Worker S11's area (the test JDK; branch `testparity` now runs a member's tests on its bound JDK, not re-run).
-27. **Gradle's `forkEvery` is not imported.** `[java.test] classes-per-jvm` maps Surefire's `reuseForks = false`; Gradle's `test { forkEvery = 1 }` is the same thing and the Gradle import does not read it (unverified whether its model query exposes it).
-24. **Go: helm's `jk test` 1.2 s over `go test` not attributed** (branch `gofirst`). Without the
+27. (fixed on branch `resolvefix`, fix 26) **Gradle's `forkEvery` is not imported.** `[java.test] classes-per-jvm` maps Surefire's `reuseForks = false`; Gradle's `test { forkEvery = 1 }` is the same thing and the Gradle import does not read it (unverified whether its model query exposes it).
+28. **gson's JPMS suite on the module path.** `test-jpms` holds `src/test/java/module-info.java`
+    (`opens ... to junit`); Surefire runs such a suite on the module path. jk runs its 12 cases on
+    the classpath: 6 pass, 6 fail (`ModuleTest`, `ExportedPackagesTest`,
+    `ReflectionInaccessibleTest` assert module boundaries). Maven's own `mvn test` cannot run it
+    either here (`Module com.google.gson not found`: the reactor hands no gson jar before
+    `package`). Launch a test module's suite with `--module-path` and `--add-opens` from its
+    descriptor. Reproduce: `-run 'TestRealProjects/gson$'`.
+29. **gson's `EnumWithObfuscatedTest` needs ProGuard over the test classes** (gson's
+    `process-test-classes` runs proguard-maven-plugin with `testcases-proguard.conf`); not imported,
+    and the import report should say so. One case more skipped than Maven's in the `gson` member
+    (20 against 19) is unread (an assumption on the JDK, as in 26).
+30. **AssertJ's own soft-assertion tests read jk's runner frame.** 49 `assertj-core` failures
+    (`SoftAssertionsTest`, `BDDSoftAssertionsTest`, `AssertionErrorCreator_*`): AssertJ appends
+    "at <first frame>" skipping `org.junit.`, `org.apache.maven.surefire`, IDE runners and its own
+    `org.assertj` (where these test classes live); in jk the frame below JUnit is
+    `cc.jumpkick.testrunner.LauncherPath.runOneShot`. Only a suite in AssertJ's package sees it
+    (a user's soft assertion still names the user's test line). Run the launcher so no jk frame sits
+    below JUnit's (a hidden-frame entry point), or accept and say so. Reproduce:
+    `-run 'TestRealProjects/assertj$'`.
+31. **A TestNG suite that asserts opentest4j is absent.** assertj's `TestNG_with_JUnit4_Test
+    should_not_have_opentest4j_in_the_classpath`: Surefire's TestNG provider puts no JUnit Platform
+    on the classpath; jk's runner (the Platform launcher) brings opentest4j. The test JVM's runner
+    jars could load in a loader of their own.
+32. **assertj-core counts.** jk 17296/50/80 (17,426 cases) against Maven's 17343 run, 29 skipped:
+    83 cases and 51 skips more, unread (a template or dynamic test Maven's summary counts apart?).
+33. **guava's test JVMs run out of heap in jk's runner.** guava-testlib (96,393 cases passed) and
+    guava-tests (99,012) exit 70, `OutOfMemoryError: Java heap space` in the launcher's listener
+    chain, at the `-Xmx1536M` Surefire's argLine sets; Maven runs 859,117 and 865,182 cases in
+    JVMs of that size. What the runner (or the pack's recording) keeps per case, or the heap the
+    pack gives such a suite (the heap ladder's owner). Reproduce: `-run 'TestRealProjects/guava$'`
+    (about 20 minutes with the reference).
+34. **Go: helm's `jk test` 1.2 s over `go test` not attributed** (branch `gofirst`). Without the
     cache program the step is 29.3–29.9 s against `go test`'s 28.6–29.4 s; jkd's own work outside
     the `go test` process is ~40 ms and the child's environment, priority, CPUs and cgroup match.
     Next: a `go test -json` started by hand in the environment jkd gives it, then jkd's goroutines
     and I/O during the step (the job's event path, the CAS), and whether a 1 s gap holds on caddy.
-25. **Go: the cache program's cold puts cost ~1.8 s of helm's cold `jk build -S`** (19.2–19.5 s,
+35. **Go: the cache program's cold puts cost ~1.8 s of helm's cold `jk build -S`** (19.2–19.5 s,
     17.4–17.8 s without it, `go build ./...` 17.0 s): 4,153 puts, 909 MB base64 on one pipe, each
     body hashed again before the CAS takes it, one put at a time. Candidates: hash and write off
     the read loop, or take the go command's OutputID (the SHA-256 it already computed) for bodies
     from the child jkd started.
-26. **e2e under a full run: `TestTwoJavaWorkspacesShareWorkers`, `TestJavaFreshFactsKotlin`,
+36. **e2e under a full run: `TestTwoJavaWorkspacesShareWorkers`, `TestJavaFreshFactsKotlin`,
     `TestHousekeepingVerbs`** (JK-PKE6F) passed 3 times each beside a CPU burner (load 26) and
     beside a 4 GiB hog in a 10 GiB group, so the cause is not known yet. Read:
     `TestTwoJavaWorkspacesShareWorkers` asserts one worker, but a worker's slots come from the
