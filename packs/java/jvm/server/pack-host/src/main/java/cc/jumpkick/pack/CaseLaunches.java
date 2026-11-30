@@ -143,6 +143,10 @@ final class CaseLaunches {
         List<String> jvmArgs = new ArrayList<>(fork.leading());
         // [test] jvm-args and system properties, the profile's jvm-args, the suite's own flags.
         List<String> moduleJvm = new ArrayList<>(testJvmArgs(b));
+        // Tests written for a JDK that let them reflect into its packages, on one that does not.
+        Path testHome = Path.of(a.testJdk.home());
+        if (TestJdk.opensBase(TestJdk.testRelease(a.m), Planner.feature(testHome)))
+            moduleJvm.addAll(0, TestJdk.baseOpens(testHome));
         if (a.profile != null) moduleJvm.addAll(a.profile.jvmArgs());
         moduleJvm.addAll(launch.settings().forkArgs());
         jvmArgs.addAll(moduleJvm);

@@ -153,17 +153,29 @@ class JdkTest {
         Files.writeString(Path.of("ran-on.txt"), System.getProperty("java.home"));
         Files.writeString(Path.of("ran-in.txt"), java.util.Locale.getDefault().toLanguageTag() + " "
                 + java.util.TimeZone.getDefault().getID());
+        Files.writeString(Path.of("opens.txt"), String.valueOf(
+                Object.class.getModule().isOpen("java.util", JdkTest.class.getModule())));
     }
 }
 `
 
-// binder binds every jdk request of a member to one install.
-type binder struct{ token, home string }
+// binder binds every jdk request of a member to one install; with tests set, a request of role
+// test to that one (and to none when tests is "-", as jkd leaves out a role it cannot bind).
+type binder struct{ token, home, tests string }
 
 func (b binder) Bind(_ context.Context, _ *pack.Host, member string, reqs []protocol.ToolchainRequest) ([]protocol.BoundToolchain, error) {
 	var out []protocol.BoundToolchain
 	for _, r := range reqs {
-		if r.Kind == "jdk" {
+		if r.Kind != "jdk" {
+			continue
+		}
+		switch {
+		case r.Role != "" && b.tests == "-":
+		case r.Role != "" && b.tests != "":
+			out = append(out, protocol.BoundToolchain{Member: member, Toolchain: "toolchain:jdk:" + filepath.Base(b.tests), Home: b.tests, Role: r.Role})
+		case r.Role != "":
+			out = append(out, protocol.BoundToolchain{Member: member, Toolchain: b.token, Home: b.home, Role: r.Role})
+		default:
 			out = append(out, protocol.BoundToolchain{Member: member, Toolchain: b.token, Home: b.home})
 		}
 	}
@@ -244,6 +256,74 @@ func TestTestsRunOnTheJDKTheirKeyNames(t *testing.T) {
 			}
 			if c.want(bound) == bound && a.Toolchain != "toolchain:jdk:"+filepath.Base(bound) {
 				t.Errorf("the test action names %s, want the bound %s", a.Toolchain, filepath.Base(bound))
+			}
+		})
+	}
+}
+
+// TestTestsRunOnTheirOwnLine (JK-NMBF4, JK-X9Y85): a member asks for its tests' JDK beside its
+// own (role test, the line of their level, at least 17), and its tests run on what jkd bound for
+// that role, as jk's engine ran them on the JDK it ensured for the level, whatever JDK compiles
+// the member; the plan says which. With no binding for the role (offline) they run on the
+// member's own JDK and the plan warns. Tests of a level that let code reflect into the JDK (java =
+// 8) run with java.base opened to them, as on the JDK 11 a Gradle toolchain runs them on.
+func TestTestsRunOnTheirOwnLine(t *testing.T) {
+	d, home := setup(t)
+	jdk17 := jdkUnder("temurin-", 17)
+	if jdk17 == "" {
+		t.Skip("no temurin-17 under ~/.jdks")
+	}
+	own := "toolchain:jdk:" + filepath.Base(home)
+	cases := []struct {
+		name, level, tests string
+		ranOn, opens       string
+		says               []string
+	}{
+		{"java = 17 on a 25: the 17 bound for the tests", "17", jdk17, jdk17, "false",
+			[]string{"tests run on " + filepath.Base(jdk17) + ": app"}},
+		{"no 17 to bind: the member's 25, said", "17", "-", home, "false",
+			[]string{"tests run on " + filepath.Base(home) + ": app", "app: no JDK 17; they run on " + filepath.Base(home)}},
+		{"java = 8: on 17, java.base open", "8", jdk17, jdk17, "true",
+			[]string{"tests run on " + filepath.Base(jdk17) + ": app", "app: java.base opened to the tests (java = 8, on JDK 17)"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			dir := fixture(t)
+			write(t, filepath.Join(dir, "jk.toml"), strings.Replace(fixtureToml, "version = 25", "version = "+c.level, 1))
+			write(t, filepath.Join(dir, "src/test/java/com/example/JdkTest.java"), jdkTest)
+			b := newBuilder(t, d, home, dir)
+			b.member.Tables = json.RawMessage(strings.Replace(string(tables), `"version":25`, `"version":`+c.level, 1))
+			b.bind = binder{token: own, home: home, tests: c.tests}
+			plan, err := b.m.Plan(context.Background(), pack.PlanRequest{Verb: "test", Members: []pack.Member{b.member}, ResolveMode: protocol.ResolveLock, Bind: b.bind})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var said []string
+			for _, dg := range plan.Diagnostics {
+				if dg.Code == "java:test-jdk" {
+					said = append(said, dg.Message)
+				}
+			}
+			for _, w := range c.says {
+				if !slices.ContainsFunc(said, func(m string) bool { return strings.HasPrefix(m, w) }) {
+					t.Errorf("the plan says %q, want a line starting %q", said, w)
+				}
+			}
+			did, _ := b.build()
+			if did["test"] != "ran" {
+				t.Fatalf("tests: %v; cases %+v", did, b.cases())
+			}
+			ran, err := os.ReadFile(filepath.Join(dir, "ran-on.txt"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, _ := filepath.EvalSymlinks(string(ran))
+			want, _ := filepath.EvalSymlinks(c.ranOn)
+			if got != want {
+				t.Errorf("the tests ran on %s, want %s", got, want)
+			}
+			if opens, _ := os.ReadFile(filepath.Join(dir, "opens.txt")); string(opens) != c.opens {
+				t.Errorf("java.util open to the tests: %q, want %s", opens, c.opens)
 			}
 		})
 	}

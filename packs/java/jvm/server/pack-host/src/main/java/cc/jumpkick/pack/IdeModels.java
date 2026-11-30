@@ -73,6 +73,7 @@ final class IdeModels {
         Map<String, Path> homes = new LinkedHashMap<>();
         for (Map<String, Object> t : J.maps(p, "toolchains")) {
             String home = J.str(t, "home", "");
+            if (!J.str(t, "role", "").isEmpty()) continue; // a role's JDK (the tests'), not the member's
             if (!home.isEmpty()) homes.putIfAbsent(J.str(t, "member", ""), Path.of(home));
         }
         Map<String, Object> lockIn = J.map(J.map(p, "lock"), "members");

@@ -148,7 +148,9 @@ final class Planner {
     Map<String, Object> plan(Map<String, Object> p, PackHostMain.Events ev) throws Exception {
         Map<String, String> bound = new TreeMap<>();
         Map<String, String> homes = new TreeMap<>();
+        TestJdk.Runs testJdks = new TestJdk.Runs();
         for (Map<String, Object> b : J.maps(p, "toolchains")) {
+            if (testJdks.bound(b)) continue;
             bound.put(J.str(b, "member", ""), J.str(b, "toolchain", ""));
             homes.put(J.str(b, "member", ""), J.str(b, "home", ""));
         }
@@ -189,8 +191,9 @@ final class Planner {
         for (Map<String, Object> in : J.maps(p, "members")) {
             String id = J.str(in, "member", ".");
             Want wantHere = dependedOn.contains(id) ? want.withoutProgram() : want;
-            planMember(p, in, bound, homes, wantHere, seams, ev, actions, guarded);
+            planMember(p, in, bound, homes, testJdks, wantHere, seams, ev, actions, guarded);
         }
+        if (want.runTests()) diags.addAll(testJdks.diagnostics());
         // jk guard, and jk test -g: the guard lanes after the members' actions.
         if (guardLanes(J.str(p, "verb", ""), want, picked.pick()) && !guarded.isEmpty()) {
             actions.addAll(Quality.guard(
@@ -237,6 +240,7 @@ final class Planner {
             Map<String, Object> in,
             Map<String, String> bound,
             Map<String, String> homes,
+            TestJdk.Runs testJdks,
             Want want,
             MemberActions.Seams seams,
             PackHostMain.Events ev,
@@ -268,10 +272,10 @@ final class Planner {
         Jdk runs = feature(Path.of(home)) >= Runtime.version().feature()
                 ? new Jdk(toolchain, home)
                 : new Jdk(ownToolchain, own.toString());
-        // What the tests run on: the member's JDK whatever its level, as jk's engine forks them
-        // on the module's JAVA_HOME (the JDK it ensured for [java] version), so a java = 17
-        // suite sees JDK 17's locales and zones; the test runner is built for release 17.
-        Jdk tests = new Jdk(toolchain, home);
+        // What the tests run on: the JDK of their own line jkd bound (TestJdk), as jk's engine
+        // forks them on the JDK it ensured for [java] version, so a java = 17 suite sees JDK 17's
+        // locales and zones; else the member's, or the pack's when that is older than the runner.
+        Jdk tests = testJdks.forMember(id, new Jdk(toolchain, home), new Jdk(ownToolchain, own.toString()));
         ev.emit("label", J.obj("text", "planning " + m.name()));
         if (!buildable(m, verb, diags)) return;
         Want wantHere = want;
@@ -284,6 +288,7 @@ final class Planner {
             return;
         }
         List<Object> planned = new MemberActions(seams, m, r, toolchain, runs, tests, wantHere, profile).plan();
+        if (wantHere.runTests()) testJdks.ran(m, tests);
         actions.addAll(planned);
         if (guardLanes(verb, want, seams.picked().pick())) guarded.add(new Quality.Planned(m, planned));
         // What the member ships beside its jar, and jk install / jk publish (Shipping).

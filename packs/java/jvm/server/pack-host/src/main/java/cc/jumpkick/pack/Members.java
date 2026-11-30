@@ -342,7 +342,12 @@ final class Members {
                 "name", m.name(),
                 "version", m.version(),
                 "dependsOn", dependsOn,
-                "toolchains", J.list(J.obj("kind", JdkToolchain.KIND, "request", release, "level", release)),
+                // The member's JDK (a floor: any JDK at its level builds it), and the one its
+                // tests run on (TestJdk: the line they were written for, fetched when absent).
+                "toolchains",
+                        J.list(
+                                J.obj("kind", JdkToolchain.KIND, "request", release, "level", release),
+                                TestJdk.request(m)),
                 "packages", packages,
                 "sourceRoots", sourceRoots(m),
                 "section",
