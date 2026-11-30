@@ -378,7 +378,7 @@ func (c *client) cmdImport(ctx context.Context, inv *args.Invocation) int {
 		}
 	}
 	req := protocol.ImportParams{Dir: cwd, Source: src, Out: abs(cwd, out), Report: abs(cwd, report), Profiles: profiles,
-		Overwrite: inv.IsSet("overwrite"), DryRun: inv.IsSet("dry-run"), Offline: inv.IsSet("offline")}
+		Overwrite: inv.IsSet("overwrite"), DryRun: inv.IsSet("dry-run"), Offline: inv.IsSet("offline"), Env: envMap(c.environ())}
 	conn, _, err := c.dial(ctx, DialRequest{Purpose: protocol.PurposeConnect, Spawn: true})
 	if err != nil {
 		return c.fail(con, title, errText(err))

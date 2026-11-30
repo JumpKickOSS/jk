@@ -19,25 +19,7 @@ func TestJavaClientJavaHome(t *testing.T) {
 		t.Skip("reads the pack's processes from /proc")
 	}
 	e := javaEnv(t)
-	real := jdkHome()
-	client := filepath.Join(t.TempDir(), "work", "client-jdk")
-	if err := os.MkdirAll(client, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	ents, err := os.ReadDir(real)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, d := range ents {
-		if d.Name() == "release" {
-			continue
-		}
-		if err := os.Symlink(filepath.Join(real, d.Name()), filepath.Join(client, d.Name())); err != nil {
-			t.Fatal(err)
-		}
-	}
-	write(t, filepath.Join(client, "release"), "IMPLEMENTOR=\"Eclipse Adoptium\"\nJAVA_VERSION=\"25.99.99\"\nJAVA_RUNTIME_VERSION=\"25.99.99\"\n")
-	e.vars = append(withoutVar(e.vars, "JAVA_HOME"), "JAVA_HOME="+client)
+	client := clientJDK(t, e)
 
 	dir := fixture(t, "javaapp")
 	r := firstJavaBuild(t, e, dir, "build")
@@ -67,6 +49,70 @@ func TestJavaClientJavaHome(t *testing.T) {
 	// then, and the host's JDK, checked above, is the compiler's.
 	if workers == 0 && !strings.Contains(childCommands(parentOf(t, h.PID)), "cc.jumpkick.pack.PackHostMain") {
 		t.Errorf("no pack worker or host is running after the build")
+	}
+}
+
+// clientJDK is the test machine's JDK, its files linked under a directory no discovery pattern
+// matches, with a release file that makes it the newest 25 here, named by e's JAVA_HOME alone.
+func clientJDK(t *testing.T, e *env) string {
+	t.Helper()
+	real := jdkHome()
+	client := filepath.Join(t.TempDir(), "work", "client-jdk")
+	if err := os.MkdirAll(client, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ents, err := os.ReadDir(real)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range ents {
+		if d.Name() == "release" {
+			continue
+		}
+		if err := os.Symlink(filepath.Join(real, d.Name()), filepath.Join(client, d.Name())); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(t, filepath.Join(client, "release"), "IMPLEMENTOR=\"Eclipse Adoptium\"\nJAVA_VERSION=\"25.99.99\"\nJAVA_RUNTIME_VERSION=\"25.99.99\"\n")
+	e.vars = append(withoutVar(e.vars, "JAVA_HOME"), "JAVA_HOME="+client)
+	return client
+}
+
+// TestJavaImportClientJavaHome: jk import, the first request of a fresh jkd, starts the pack host
+// on the JDK the client's JAVA_HOME names (JK-Y4SZB): the client sends its environment with
+// project/import, as with a job, and jkd reads its toolchain homes from it.
+func TestJavaImportClientJavaHome(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("reads the pack's processes from /proc")
+	}
+	e := javaEnv(t)
+	client := clientJDK(t, e)
+	dir := filepath.Join(t.TempDir(), "legacy")
+	writeAll(t, filepath.Join(dir, "pom.xml"), `<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>com.acme</groupId>
+  <artifactId>legacy</artifactId>
+  <version>1.4.0</version>
+  <properties>
+    <maven.compiler.release>25</maven.compiler.release>
+  </properties>
+</project>
+`)
+	writeAll(t, filepath.Join(dir, "src/main/java/com/acme/Legacy.java"), "package com.acme;\n\npublic final class Legacy {}\n")
+	// A dry run writes nothing, so no workspace appears to restart the host that answered it.
+	if r := e.jk(dir, "import", "--dry-run"); r.code != 0 {
+		t.Fatalf("jk import --dry-run: %s", r)
+	}
+	h := javaHost(e.daemonStatus())
+	if h == nil || h.PID == 0 {
+		t.Fatal("no Java pack host is running after the import")
+	}
+	if got, want := argv0(t, h.PID), filepath.Join(client, "bin", "java"); got != want {
+		t.Fatalf("the pack host that imported runs on %s, not the client's JAVA_HOME (%s)", got, want)
+	}
+	if r := e.jk(dir, "import"); r.code != 0 || !strings.Contains(read(t, filepath.Join(dir, "jk.toml")), `name     = "legacy"`) {
+		t.Fatalf("jk import: %s", r)
 	}
 }
 

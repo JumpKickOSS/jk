@@ -297,6 +297,10 @@ func (p *Pipeline) ProjectLint(ctx context.Context, in protocol.TemplateLintPara
 // pack imports it.
 func (p *Pipeline) ProjectImport(ctx context.Context, in protocol.ImportParams) (protocol.ImportResult, error) {
 	var out protocol.ImportResult
+	// The asker's environment, as a job's: the pack host is started on a toolchain its homes
+	// name (toolchain.Hints), whichever step starts it first. The pack is not sent it.
+	ctx = pack.WithJobEnv(ctx, in.Env)
+	in.Env = nil
 	packName, source, err := p.importer(in)
 	if err != nil {
 		return out, err

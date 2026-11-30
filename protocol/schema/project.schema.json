@@ -222,6 +222,13 @@
         },
         "offline": {
           "type": "boolean"
+        },
+        "env": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "The asker's environment (jk sends its own), as a job's: a toolchain home it names is found for the pack host that imports."
         }
       },
       "additionalProperties": false

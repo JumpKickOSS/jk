@@ -110,6 +110,9 @@ type ImportParams struct {
 	Overwrite bool     `json:"overwrite,omitempty"`
 	DryRun    bool     `json:"dryRun,omitempty"`
 	Offline   bool     `json:"offline,omitempty"`
+	// Env is the asker's environment (jk sends its own), as a job's: a toolchain home it names
+	// (JAVA_HOME) is found for the pack host that imports, though jkd's own environment names none.
+	Env map[string]string `json:"env,omitempty"`
 }
 
 // ImportResult is what an import did.
