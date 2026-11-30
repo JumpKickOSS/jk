@@ -772,7 +772,7 @@ public `ForkSpec.runnerArgs`), one `java:test` action per launch, keyed by the s
 recorded per selection; an unknown class, suite or profile is a plan error; the plan answers
 `appliedTests`. `Unsupported` names generators, framework batteries and build plugins (module not
 built, a warning each; a language the pack does not compile, an error since branch `langs`) and artifact-only
-features (image, war, dokka, train, Node, lint, minified, deny, and native outside `jk native`:
+features (image, war, dokka, train, Node, minified, deny, and native outside `jk native`:
 built, with a warning; jlink, javadoc and sources are built since branch `ship`).
 The solve uses jk's own repository group (`RepoGroupBuilder.buildWithoutCredentials`: declared and
 user-config repositories, `mirror-of` and settings.xml mirrors, bindings) and sends every remote
@@ -815,7 +815,8 @@ guard (the Java jk's `GuardPackFetch` is not wired into `GuardRun`; untested).
 `TestRealProjectsTable` renders `docs/scoreboard.md`) imports, builds, tests, asks a usages
 question of and guards 18 pinned open-source projects from a fresh home, beside their own tool and
 the Java-only jk 0.60.0. Fixed with tests: `jk import` leaves out the `[lint]` table the pack's
-manifest reading refuses, and says so (`ImportedLint`, `TestJavaImportLeavesOutLint`); a strict
+manifest reading refuses, and says so (`ImportedLint`; since branch `exrows` the pack runs the
+table and the import keeps it, `TestJavaImportKeepsLint`); a strict
 javadoc that needs `<additionalDependencies>` is imported lenient (`SourceTreePlugins`,
 `PomPluginImportTest`); a member's `name.workspace = true` takes the root's
 `[workspace.java.dependencies]` pin in the member read and the resolve, and a reference's own
@@ -893,6 +894,35 @@ is warned about. `TestJavaDayOneExamples` runs a pack program's check as written
 Lint, build variants, running build logic, the batteries whose Java was not cut (Quarkus,
 Android, JavaFX, Grails, Hibernate, IntelliJ, Lint), third-party plugins, `--aot-cache`, `jk dev`
 (`docs/parity-audit.md` section 7).
+
+**Lint, build variants and build logic (branch `exrows`, worker S19, JK-N2DEW, JK-E3648, JK-TMS3R,
+2026-11-30).** jk's lint plugin is in `packs/java/jvm/plugins/lint` (its Java brought over from
+jk-java, its test closure in the tree's lock) and laid down beside the pack; the bridge carries it:
+a step that reads the compiled classes and contributes nothing is a check (`Plugins.check`), stage
+`check`, after the compile, planned where the verb builds the jar; every plugin step writes its
+findings to a `jk-diagnostics` report (file, line, column, rule), so a warning replays on a cache
+hit (the bridge had read the plugin SDK's `sev`/`msg` replies as `severity`/`message` and lost
+them). `[java.lint]` builds, and `jk import` writes it again (`ImportedLint` drops it only from a
+pack laid down without the plugin; `TestJavaImportKeepsLint`). Build variants: `jk build --variant
+<dim>=<value>` (`-i`, `--release`; `BuildRequest.variants`) folds the selection into the member's
+model with jk's `VariantApply`; the lock solves every value's dependencies at once and the
+classpaths are the selected value's rows; an unselected mandatory dimension is an error naming it
+(`TestJavaVariants`). A module's `.jk/scripts` stems (`before-compile`, `after-resources`,
+`after-compile`, `before-package`) run as one action each through jk's Groovy and Kotlin script
+hosts, keyed on the module's sources, manifest and lock; a `before-compile` script's output is
+compiled, the others' laid below the classes (`BuildLogic`, `TestJavaBuildLogic`); a root's
+`after-build` and `guard` stems still only warn. Day-one: lint/checkstyle, packaging/variants
+(`run.sh`), build-logic/line-count and lint/all-tools (Checkstyle, PMD, SpotBugs, detekt) pass
+every check; spring-petclinic imports with its `[java.lint]` (nohttp's Checkstyle rules on their
+classpath jar) and builds with it (`jk build -S` 15.9 s, 453 MiB, a first build in that home);
+profiles-vs-variants gets past its variant and profile and stops at `jk tree
+--no-default-features` (features, not built). Against the Java-only jk 0.60.0 on the same
+box (a fresh copy, the daemon or engine stopped, its action cache emptied, the store warm; peak of
+every process naming the private home; two runs each, load 4.3–7.2): lint/checkstyle `jk build`
+2.07/2.06 s and 500/481 MiB against 3.28/3.29 s and 584/598 MiB; line-count 2.51/2.13 s and 568/355
+MiB against 3.16/3.12 s and 582/582 MiB; variants (`--variant contentType=demo -S`) 1.30/1.30 s and
+330/332 MiB against 1.91/1.85 s and 510/446 MiB. Not done: `--aot-cache` (JK-JPRKD), a member's
+variant dependencies reaching its dependents, the root's build-logic stems.
 
 **Go against the go command (branch `gowall`, 2026-11-30).** A member plans one `go test -json`
 over `./...` (or the selected packages), as `go test ./...` runs, not one per package: `jk test`

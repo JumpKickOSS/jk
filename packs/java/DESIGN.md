@@ -73,8 +73,8 @@ What the host derives from the lock and the manifests (rows per member, sibling 
 while the lock and every member's `jk.toml` keep their size and mtime, so a no-op plan is cheap.
 `Unsupported` names what the pack does not build: a language beside Java, a generator, a framework
 battery or a build plugin leaves the member unbuilt (`java:unsupported`, no actions); an extra
-artifact it does not make (the OCI image, a war, dokka, AOT training, a Node step, `[deny]`, lint,
-the minified jar, a native image outside every build) builds the member and warns. Workers run on the pack's own JDK (`toolchainRequest`
+artifact it does not make (the OCI image, a war, dokka, AOT training, a Node step, `[deny]`, the
+minified jar, a native image outside every build) builds the member and warns. Workers run on the pack's own JDK (`toolchainRequest`
 25); a member at a lower level is compiled with `--release`.
 
 ## Actions of one member (traditional or simple layout)
@@ -116,6 +116,24 @@ repository`: `central` (the Portal, `JK_CENTRAL_PORTAL_URL` moves it), a URL, or
 entry's `publish-url`, else its `url`. A snapshot needs `--allow-snapshot`; `[publish] skip = true`
 plans nothing; Central needs `sign` and a key. The pack's lib directory leaves out jk-sigstore's
 client (`lib-exclude` in `server/pack-host/jk.toml`): no keyless signing, no SBOM or provenance files.
+
+What jk's build plugins, build-logic scripts and variants add (`Plugins`, `BuildLogic`, `VariantPick`):
+
+| id | when | inputs | outputs | key material | run |
+|---|---|---|---|---|---|
+| `<m>:java:plugin:<step>` (stage `generate`) | a carried plugin's source-generating step (protobuf, antlr, openapi, …) | the step's declared inputs (module files by content, siblings' trees, chained steps, the classpaths) | the step's output directories, which the compile reads as `generated-sources`/`generated-resources`; its diagnostics report | `code`, the plugin's jars, its spec (config and project facts), its tools (the lock's `[[tool]]` rows by digest) | worker `javac`, `{op: plugin-step}`: jk's plugin worker forked on jk's spec (`PluginFork`), `cost.childBytes` |
+| `<m>:java:plugin:lint-<tool>` (stage `check`) | `[java.lint]` (jk's lint plugin): one step per tool it turns on (Checkstyle, PMD, SpotBugs, detekt) and per `[java.lint.<run>]` | as above, and the compile's `classes` by content (SpotBugs analyses them; the input orders every check after the compile) | the tool's report directory; the findings as the step's `diagnostics` report (`jk-diagnostics`: file, line, column, rule id), which jkd reads after the run and on a cache hit, so a warning below `fail-on` is said again | as above | as above; a finding at `fail-on` fails the step. A check (`Plugins.check`: reads the classes, contributes nothing) is planned where the verb builds the jar (`build`, `test`, `package`, `guard`, …), not for `compile` or `run` |
+| `<m>:java:logic:<stem>` (kind `java:build-logic`) | a module's `.jk/scripts/<stem>.groovy\|.kts` (or `[build] logic`) with a module stem (`before-compile`, `after-resources`, `after-compile`, `before-package`) | the script; the module's source and resource roots (`ModuleLayoutPlugins.fingerprintRoots`), its `jk.toml` and lock, by content (a script declares no inputs, so it is keyed on what it could read, as under jk) | `out`, the script's `outDir`: a `before-compile` script's is generated sources, the others' are laid below the classes | `code`, the script's kind, the Groovy release | worker `javac`, `{op: build-logic}`: jk's `BuildLogicGroovyHost` (a JVM per script, the Groovy jars fetched at plan time, `cost.childBytes`) or `BuildLogicKtsHost` (jk's shared Kotlin script host); a `jk: always` script is `cacheable: false`. A workspace root's `after-build` and `guard` stems are not run (warned) |
+
+**Build variants** (`[java.variants]`, `jk build --variant <dim>=<value>`, `request.variants`): the
+plan folds the selection into the member's model with jk's `VariantApply` (each selected value's
+`extra-src`, dependencies and plugin overlays); a dimension with no default must be selected (the
+member is not built, an error names the dimension and its values), except under `jk guard`, which
+takes the first value as jk's guard run did. The lock solves every value's dependencies at once
+(`Variants.unionDependencies`), `deps/resolve` lists every value's packages, and the classpaths
+are the selected value's rows (`Resolutions.selected`), so one lock builds each variant. Each
+member planned is folded with the same selection, but a member's variant dependencies do not reach
+the members that depend on it (`Resolutions.effective` merges the siblings' unselected models).
 
 `<m>` is the member id, or the member's name for the workspace root. The verb picks the actions:
 `compile` the main compiles, `package` adds the jars and packaging, `build` adds the test compiles

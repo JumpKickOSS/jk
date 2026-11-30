@@ -255,9 +255,15 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   made the rest loud: a member the pack builds nothing of (variants, Quarkus, Android, JavaFX,
   Grails, Hibernate, IntelliJ) fails the job, Lint's refusal no longer advises a plugin jkd cannot
   add (a `[java.lint]` table `jk import` leaves out, and says so), `.jk/scripts` build logic is
-  warned about. Not done, each needing the plugin's Java brought into `packs/java/jvm` or a bridge
-  step form: Lint, the batteries, build variants, running build logic, third-party plugins and
-  `jk trust plugin`, `--aot-cache`, `jk dev` services (`docs/parity-audit.md` section 7). Every other absent or partial row is marked "not needed for the first
+  warned about. Branch `exrows` (worker S19) brought jk's lint plugin into `packs/java/jvm` and
+  the bridge (checks after the compile, findings as a replayed report), build variants
+  (`--variant`, one lock for every value) and a module's `.jk/scripts` stems: lint/checkstyle,
+  lint/all-tools, packaging/variants and build-logic/line-count pass every check, each measured
+  one faster and smaller than the Java-only jk's build on the same scenario (`docs/plan.md`
+  Status). Not done, each needing
+  the plugin's Java brought into `packs/java/jvm` or a bridge step form: the batteries, a root's
+  build-logic stems, third-party plugins and `jk trust plugin`, `--aot-cache`, `jk dev` services
+  (`docs/parity-audit.md` section 7). Every other absent or partial row is marked "not needed for the first
   release" in `docs/parity.md`. Three Go repositories with no `jk.toml` (one module, cgo, a
   `go.work` of 18 modules) build, test, answer graph questions and wire agents; the first graph
   answer after `jk build` now has the exact facts of what was built (cobra 14 of 14 verified, was
