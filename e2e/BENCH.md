@@ -4266,9 +4266,14 @@ pre-`runnerview` pack against main's, same jk and jkd): peak 2.82, 3.23, 2.86 Gi
 assertj-core-tests' busiest JVM, which returns the 1 GiB arrays within 0.5 s on both packs
 (scoreboard ticket 43). Through the harness on this branch: 45.8 s, 3.0 GiB (load 4.9), 20511/0/36.
 
-**gson** 19.0 s, 1.3 GiB (load 6.9), 4631/2/489; **mockito-core** 33.2 s, 1.9 GiB (load 4.5),
+**gson** 19.0 s then 15.1 s after the test compile change, 1.3 GiB (loads 6.9, 9.1), 4631/2/489; **mockito-core** 33.2 s, 1.9 GiB (load 4.5),
 2213/1/74, one run each through `TestRealProjects`.
 
 **Edit-test loop**: a member whose tests declare no module plans exactly the inputs it planned
 before (siblings' classes trees), so jk's own tree (no test module) is unchanged by construction;
 not measured as a body-edit-then-test wall. The self-host run below is the build's.
+
+**Self-host** (`TestSelfHostJavaTree`, both locks, one run, load 8–9; the pack before the last
+commit, which changes only members whose tests declare a module): cold 37.3 s, tree peak 1,643 MiB;
+warm no-op 0.35 s; body edit 0.47 s; ABI edit 10.3 s. BocaBox, not `runnerview`'s
+`bocaminipc-1` (63.2 s cold there): not comparable across boxes, no loss visible.
