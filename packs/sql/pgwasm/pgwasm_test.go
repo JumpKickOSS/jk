@@ -18,7 +18,7 @@ func TestParse(t *testing.T) {
 	}{
 		{"SELECT 1", `"SelectStmt"`},
 		{"CREATE TABLE t (v text GENERATED ALWAYS AS (upper(x)) VIRTUAL)", `"generated_kind":"v"`}, // PostgreSQL 18
-		{"UPDATE t SET a = 1 RETURNING WITH (OLD AS o) o.a", `"returningClause"`},                // PostgreSQL 18
+		{"UPDATE t SET a = 1 RETURNING WITH (OLD AS o) o.a", `"returningClause"`},                  // PostgreSQL 18
 		{"CREATE TABLE (", `!syntax error at or near "("`},
 		{"SELECT 'é' oops oops", `!syntax error at or near "oops"`},
 		{"", `"stmts"`},
