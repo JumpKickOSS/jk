@@ -1,6 +1,7 @@
 package javapack_test
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -110,5 +111,24 @@ class `+name+` {
 	}
 	if passed != 5 {
 		t.Errorf("%d cases passed, want 5 (GreeterTest's two, three ownJvm)", passed)
+	}
+}
+
+// TestJavaTestsOnlyInExtraSrc proves a member whose tests are all in [test] extra-src (guava-tests'
+// test/, its <testSourceDirectory>) compiles and runs them: the plan once took a member without
+// files in its layout's test root for one without tests, and jk test exited 0 having run none.
+func TestJavaTestsOnlyInExtraSrc(t *testing.T) {
+	d, home := setup(t)
+	dir := fixture(t)
+	write(t, filepath.Join(dir, "jk.toml"), fixtureToml+"\n[java.test]\nextra-src = [\"qa\"]\n")
+	write(t, filepath.Join(dir, "qa/com/example/GreeterTest.java"), fixtureTest)
+	if err := os.RemoveAll(filepath.Join(dir, "src/test")); err != nil {
+		t.Fatal(err)
+	}
+	b := newBuilder(t, d, home, dir)
+	did, _ := b.build()
+	expect(t, "build", did, map[string]string{"compile-test": "ran", "test": "ran"})
+	if n := len(b.cases()); n != 2 {
+		t.Errorf("%d cases, want GreeterTest's two: %v", n, b.cases())
 	}
 }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
+import cc.jumpkick.host.Classpaths;
 import cc.jumpkick.host.ModulePath;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.java.compiler.JavaCompileJob;
@@ -88,7 +89,7 @@ final class Versions {
                 // Maven's -sourcepath gives it), and it reads the classpath the main classes were
                 // compiled against.
                 options.add("--patch-module");
-                options.add(module.name() + "=" + classes.toAbsolutePath() + java.io.File.pathSeparator
+                options.add(module.name() + "=" + classes.toAbsolutePath() + Classpaths.SEPARATOR
                         + moduleInfo.toAbsolutePath().getParent());
                 options.add("--add-reads");
                 options.add(module.name() + "=ALL-UNNAMED");

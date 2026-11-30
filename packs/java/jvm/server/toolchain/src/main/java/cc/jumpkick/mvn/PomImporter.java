@@ -424,7 +424,12 @@ public final class PomImporter {
                     + packagesOf(args.granted()).size() + " -J jdk.compiler opens jk already grants");
         }
         if (!sourceTree.extraSrc().isEmpty()) build = build.withExtraSrc(sourceTree.extraSrc());
-        if (!sourceTree.testExtraSrc().isEmpty()) build = build.withTestExtraSrc(sourceTree.testExtraSrc());
+        List<String> testExtraSrc = new ArrayList<>(sourceTree.testExtraSrc());
+        // A <testSourceDirectory> neither layout has (guava's `test`, beside its `src`) is where
+        // the tests are: [test] extra-src, or jk compiles and runs none of them.
+        String testDir = PluginFacts.testSourceDirectory(model);
+        if (testDir != null && !testExtraSrc.contains(testDir)) testExtraSrc.add(0, testDir);
+        if (!testExtraSrc.isEmpty()) build = build.withTestExtraSrc(testExtraSrc);
         if (!sourceTree.resources().isEmpty()) build = build.withResources(sourceTree.resources());
         if (!tests.excludeClasses().isEmpty()) build = build.withTestExcludeClasses(tests.excludeClasses());
         if (!tests.excludeDependencies().isEmpty())

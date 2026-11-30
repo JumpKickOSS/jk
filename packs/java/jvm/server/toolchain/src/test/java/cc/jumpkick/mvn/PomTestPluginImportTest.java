@@ -161,6 +161,26 @@ class PomTestPluginImportTest {
         assertThat(TestImporters.messages(result)).noneMatch(m -> m.contains("<argLine>"));
     }
 
+    /** guava-tests: the tests are in {@code test/}, which neither of jk's layouts takes for tests. */
+    @Test
+    void a_test_source_directory_no_layout_has_is_test_extra_src(@TempDir Path tempDir) throws Exception {
+        Files.createDirectories(tempDir.resolve("project/test/com/ex"));
+        PomImporter.Result result = TestImporters.importXml(tempDir, """
+                <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <groupId>com.ex</groupId>
+                  <artifactId>svc</artifactId>
+                  <version>1.0.0</version>
+                  <build>
+                    <sourceDirectory>src</sourceDirectory>
+                    <testSourceDirectory>test</testSourceDirectory>
+                  </build>
+                </project>
+                """);
+        assertThat(result.jkBuild().build().testExtraSrc()).containsExactly("test");
+        assertThat(JkBuildRenderer.render(result.jkBuild())).contains("extra-src = [\"test\"]");
+    }
+
     /**
      * commons-io: Surefire forks a fresh JVM per class ({@code reuseForks} false) with an argLine
      * heap sized for one class; {@code [test] classes-per-jvm = 1} keeps both. In-process

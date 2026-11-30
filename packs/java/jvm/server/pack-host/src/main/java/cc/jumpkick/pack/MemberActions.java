@@ -557,6 +557,10 @@ final class MemberActions {
         for (String root : suiteRoots) {
             if (Planner.hasFiles(s.dir(), root, ".java")) return true;
         }
+        // guava-tests' tests are all in [test] extra-src (its <testSourceDirectory>)
+        for (String root : s.build().build().testExtraSrc()) {
+            if (Planner.hasFiles(s.dir(), root, ".java")) return true;
+        }
         return Langs.mix(s, true).any();
     }
 

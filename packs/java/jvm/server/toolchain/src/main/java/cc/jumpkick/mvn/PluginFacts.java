@@ -9,6 +9,7 @@ import cc.jumpkick.layout.Languages;
 import cc.jumpkick.plugin.manifest.PluginDescriptor;
 import cc.jumpkick.repo.Pom;
 import java.io.File;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -606,6 +607,23 @@ final class PluginFacts {
             return dir.toPath().relativize(path).toString().replace('\\', '/');
         }
         return declared.replace('\\', '/');
+    }
+
+    /**
+     * The module-relative {@code <build><testSourceDirectory>} when it is a directory under the
+     * module that neither of jk's layouts takes for tests ({@code src/test/java}, {@code test/src});
+     * null otherwise.
+     */
+    static @Nullable String testSourceDirectory(Model model) {
+        Build build = model.getBuild();
+        String declared = build == null ? null : usable(build.getTestSourceDirectory());
+        File dir = model.getProjectDirectory();
+        if (declared == null || dir == null) return null;
+        Path path = Path.of(declared);
+        Path abs = path.isAbsolute() ? path : dir.toPath().resolve(path);
+        if (!abs.normalize().startsWith(dir.toPath().normalize()) || !Files.isDirectory(abs)) return null;
+        String rel = dir.toPath().normalize().relativize(abs.normalize()).toString().replace('\\', '/');
+        return rel.isEmpty() || rel.equals("src/test/java") || rel.equals("test/src") ? null : rel;
     }
 
     /**
