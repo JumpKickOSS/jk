@@ -4290,9 +4290,9 @@ per cell: no timing claim beyond "not visibly worse".
 | guava (guava-testlib + guava-tests) | 1,723,824 / 8 / 520, 518.4 s, 5,386 MiB (load 3.3) | 1,723,779 / 1 / 519, 522.7 s, 5,354 MiB (load 1.9) | Maven 3.9.11: 1,723,780 / 0 / 519, 363.9 s, 4,764 MiB (load 1.8) |
 | mockito-core | 2,213 / 1 / 74, exit 4, 31.2 s, 2,019 MiB (load 3.7) | 2,213 / 0 / 74, exit 0, 30.4 s, 2,164 MiB (load 4.8) | Gradle 2,199 / 0 / 75 (S17's run, not rerun) |
 
-guava's 7 failures and 45 cases more on main were the classes its Surefire `<excludes>` leave out
+guava's 7 failures and 53 cases more on main were the classes its Surefire `<excludes>` leave out
 (`PackageSanityTests`, the `*Tester` helpers); with them out and nested classes run (its own
-excludes replace Surefire's default `**/*$*`) the counts are Maven's to the case but one:
+excludes replace Surefire's default `**/*$*`) the 1,724,299 cases are Maven's count exactly, all passing or skipped as Maven's but one:
 `WriteReplaceOverridesTest` fails on jk only (an older Guava on the test class path, ticket 50).
 mockito-core's one failure was its jar test: the tests now read the jar, which leaves the
 dispatcher class out. **Possible loss**: mockito-core's sampled peak 145 MiB higher (the jar
