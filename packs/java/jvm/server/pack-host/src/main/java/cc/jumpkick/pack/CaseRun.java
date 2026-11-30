@@ -176,26 +176,7 @@ final class CaseRun {
         }
         int jvms = queue == null ? 1 : Math.min(want, queue.size());
         long ranFrom = Clock.SYSTEM.nanos();
-        // jkd leased more for the test JVMs than the plan declared: an earlier run climbed the
-        // heap ladder and jkd remembered where it ended, so this one starts there.
-        long planned = J.num(spec, "heapBytes", 0);
-        long granted = J.num(x.params, "childBytes", 0);
-        if (planned > 0 && granted > want * TestJvms.perJvm(planned)) {
-            heapOverride = TestJvms.startHeap(planned, jvms, granted, ramCeiling());
-            if (heapOverride > 0)
-                x.event(
-                        "diagnostic",
-                        J.obj(
-                                "diagnostic",
-                                J.obj(
-                                        "severity",
-                                        "info",
-                                        "code",
-                                        "java:test-heap",
-                                        "message",
-                                        "the test JVMs start at " + WorkerLeases.format(heapOverride)
-                                                + " of heap, where an earlier run's ran enough")));
-        }
+        startOnRememberedRung(want, jvms);
         int exit;
         if (queue == null || (jvms <= 1 && classesPerJvm(spec) == 0)) {
             Path argfile = argfile(scratch, 0, cp, tmpRoot, reads.flags(), List.of("--scan-classpath=" + scan), tags);
@@ -217,9 +198,7 @@ final class CaseRun {
         // them, never a green run (jk's TestClassMatch).
         String noMatch = J.str(spec, "failWhenEmpty");
         if (noMatch != null && spool().isEmpty() && exit == 0 && x.leftOut.isEmpty()) {
-            x.event(
-                    "diagnostic",
-                    J.obj("diagnostic", J.obj("severity", "error", "code", "no-tests-matched", "message", noMatch)));
+            diagnostic("error", "no-tests-matched", noMatch);
             return new PackWorkerMain.Outcome("failed", 1, List.of(), 0);
         }
         if (exit == 0 && failed == 0) return new PackWorkerMain.Outcome("succeeded", 0, List.of(), 0, uncacheable);
@@ -277,17 +256,7 @@ final class CaseRun {
                 J.str(spec, "reads", ""),
                 J.bool(spec, "networkAllowed"));
         if (uncacheable != null) {
-            x.event(
-                    "diagnostic",
-                    J.obj(
-                            "diagnostic",
-                            J.obj(
-                                    "severity",
-                                    "info",
-                                    "code",
-                                    "java:test-not-cached",
-                                    "message",
-                                    "test results not cached: " + uncacheable)));
+            diagnostic("info", "java:test-not-cached", "test results not cached: " + uncacheable);
         }
         return uncacheable;
     }
@@ -477,6 +446,29 @@ final class CaseRun {
         if (peak != null) peak.watch(proc);
     }
 
+    /** A diagnostic on the step: {@code severity}, {@code code} and {@code message}. */
+    private void diagnostic(String severity, String code, String message) {
+        x.event("diagnostic", J.obj("diagnostic", J.obj("severity", severity, "code", code, "message", message)));
+    }
+
+    /**
+     * When jkd leased more for the {@code want} test JVMs than the plan declared, an earlier run
+     * climbed the heap ladder and jkd remembered where it ended: the {@code jvms} this run starts
+     * begin on that rung.
+     */
+    private void startOnRememberedRung(int want, int jvms) {
+        long planned = J.num(spec, "heapBytes", 0);
+        long granted = J.num(x.params, "childBytes", 0);
+        if (planned <= 0 || granted <= want * TestJvms.perJvm(planned)) return;
+        heapOverride = TestJvms.startHeap(planned, jvms, granted, ramCeiling());
+        if (heapOverride > 0)
+            diagnostic(
+                    "info",
+                    "java:test-heap",
+                    "the test JVMs start at " + WorkerLeases.format(heapOverride)
+                            + " of heap, where an earlier run's ran enough");
+    }
+
     /** The heap a re-run uses instead of the planned one; 0 for the planned heap. */
     private long heapOverride;
 
@@ -528,18 +520,10 @@ final class CaseRun {
             String who = whole ? "the test JVM" : "the test JVM running " + String.join(", ", again);
             Long next = HeapLadder.next(ranOut, 0, ceiling);
             if (next == null) {
-                x.event(
-                        "diagnostic",
-                        J.obj(
-                                "diagnostic",
-                                J.obj(
-                                        "severity",
-                                        "error",
-                                        "code",
-                                        "java:test-heap",
-                                        "message",
-                                        who + " " + HeapLadder.ranOut(ranOut, 0, ceiling)
-                                                + "; raise -Xmx in [java.test] jvm-args")));
+                diagnostic(
+                        "error",
+                        "java:test-heap",
+                        who + " " + HeapLadder.ranOut(ranOut, 0, ceiling) + "; raise -Xmx in [java.test] jvm-args");
                 return exit;
             }
             long more = TestJvms.perJvm(next) - held;
@@ -553,35 +537,20 @@ final class CaseRun {
                     r = J.obj("granted", false, "refused", String.valueOf(unanswered.getMessage()));
                 }
                 if (!J.bool(r, "granted")) {
-                    x.event(
-                            "diagnostic",
-                            J.obj(
-                                    "diagnostic",
-                                    J.obj(
-                                            "severity",
-                                            "error",
-                                            "code",
-                                            "java:test-heap",
-                                            "message",
-                                            who + " " + HeapLadder.ranOut(ranOut, 0, 0) + "; jkd leased no more ("
-                                                    + J.str(r, "refused", "refused")
-                                                    + "); raise -Xmx in [java.test] jvm-args")));
+                    diagnostic(
+                            "error",
+                            "java:test-heap",
+                            who + " " + HeapLadder.ranOut(ranOut, 0, 0) + "; jkd leased no more ("
+                                    + J.str(r, "refused", "refused") + "); raise -Xmx in [java.test] jvm-args");
                     return exit;
                 }
                 held += more;
             }
-            x.event(
-                    "diagnostic",
-                    J.obj(
-                            "diagnostic",
-                            J.obj(
-                                    "severity",
-                                    "info",
-                                    "code",
-                                    "java:test-heap",
-                                    "message",
-                                    who + " ran out of heap at " + WorkerLeases.format(ranOut.getLast())
-                                            + "; running it again at " + WorkerLeases.format(next))));
+            diagnostic(
+                    "info",
+                    "java:test-heap",
+                    who + " ran out of heap at " + WorkerLeases.format(ranOut.getLast()) + "; running it again at "
+                            + WorkerLeases.format(next));
             heapOverride = next;
             if (whole) spool().clear();
             else spool().dropClasses(new HashSet<>(again));
@@ -792,9 +761,7 @@ final class CaseRun {
         synchronized (errors) {
             errors.add(message);
         }
-        x.event(
-                "diagnostic",
-                J.obj("diagnostic", J.obj("severity", "error", "code", "java:test-hung", "message", message)));
+        diagnostic("error", "java:test-hung", message);
         String[] lines = dump.split("\\R");
         for (int i = 0; i < Math.min(lines.length, TestWatch.DUMP_LINES); i++) {
             x.event("output", J.obj("stream", "stderr", "line", lines[i]));
