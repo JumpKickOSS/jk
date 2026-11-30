@@ -14,10 +14,21 @@ import (
 )
 
 // answerBudget is how long the first graph question on a never-indexed tree may take through
-// the real binaries: the syntactic index (about 2 s for this repository) and the service's short
-// look at the exact pass, with room for a loaded machine. It must never wait for the exact pass
-// (seconds to over a minute on a cold build cache).
+// the real binaries: the syntactic index of this repository's Go tree (about 1,500 files: 2.2–4.5 s
+// on a loaded host) and the service's short look at the exact pass, with room for a loaded
+// machine. It must never wait for the exact pass (seconds to over a minute on a cold build
+// cache). The copy leaves out what the cut of 2026-11-29 brought that this test is not about
+// (graphCopyLeaves): with the Java tree the same question indexes 8,400 files, 11.3 s at load
+// 2–7 and 24–28 s on the loaded platform runs, an index proportional to its files (the first
+// question on the Java tree is TestJavaTestsExactCost's to measure).
 const answerBudget = 20 * time.Second
+
+// graphCopyLeaves are the directories of this repository the graph test leaves out of its copy:
+// the Java pack's source (6,400 Java files; the Go questions here never touch it) and the agent
+// bench's hidden task files, a module that compiles only inside a task's sandbox (its type errors
+// would make every Go answer of the workspace not complete: completeness is per workspace, not
+// per module).
+var graphCopyLeaves = []string{"packs/java/jvm/", "e2e/agentbench/tasks/"}
 
 // The code graph on this repository: the first `jk code usages` answers within the budget from
 // what is ready and says which tier answered; once the exact pass lands the same question is
@@ -33,6 +44,11 @@ func TestCodeGraphOnRepository(t *testing.T) {
 	}
 	e := newEnv(t)
 	dir := copyRepo(t)
+	for _, d := range graphCopyLeaves {
+		if err := os.RemoveAll(filepath.Join(dir, filepath.FromSlash(d))); err != nil {
+			t.Fatal(err)
+		}
+	}
 	// The tree-sitter spike's cgo reference is a module of C bindings: with no C compiler (a
 	// stock Windows host, branch ports) no type checker can read it, so the graph is never
 	// exact, which is the truth there and not what this test is about.
