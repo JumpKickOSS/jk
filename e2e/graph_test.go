@@ -24,11 +24,11 @@ import (
 const answerBudget = 20 * time.Second
 
 // graphCopyLeaves are the directories of this repository the graph test leaves out of its copy:
-// the Java pack's source (6,400 Java files; the Go questions here never touch it) and the agent
-// bench's hidden task files, a module that compiles only inside a task's sandbox (its type errors
-// would make every Go answer of the workspace not complete: completeness is per workspace, not
-// per module).
-var graphCopyLeaves = []string{"packs/java/jvm/", "e2e/agentbench/tasks/"}
+// the Java pack's source (6,400 Java files; the Go questions here never touch it). The agent
+// bench's hidden task files stay: a nested module that compiles only inside a task's sandbox,
+// whose type errors made every Go answer of the workspace not complete until completeness counted
+// only the packages that can use the target's (JK-2MH5A).
+var graphCopyLeaves = []string{"packs/java/jvm/"}
 
 // The code graph on this repository: the first `jk code usages` answers within the budget from
 // what is ready and says which tier answered; once the exact pass lands the same question is
