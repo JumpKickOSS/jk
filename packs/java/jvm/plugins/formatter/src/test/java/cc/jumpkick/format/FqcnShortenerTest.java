@@ -41,6 +41,33 @@ class FqcnShortenerTest {
                 .doesNotContain("cc.jumpkick.foo.Bar.hi()");
     }
 
+    /**
+     * gson's TypeAdapters: a field named as the type obscures it, so the qualified reference the
+     * author wrote stays qualified though the type is imported (the guard's format pass broke gson's
+     * compile: "cannot find symbol: method fromString(String), location: variable UUID").
+     */
+    @Test
+    void a_variable_named_as_the_type_keeps_the_reference_qualified(@TempDir Path tmp) throws Exception {
+        Path lib = tmp.resolve("Bar.java");
+        Files.writeString(lib, "package cc.jumpkick.foo;\npublic class Bar {\n    public static Bar of(String s) { return null; }\n}\n");
+        String src = """
+                package demo;
+
+                import cc.jumpkick.foo.Bar;
+                import java.util.List;
+
+                public class Adapters {
+                    public static final List<Bar> Bar = List.of();
+
+                    static Object read(String s) {
+                        return cc.jumpkick.foo.Bar.of(s);
+                    }
+                }
+                """;
+        FqcnShortener.Result r = FqcnShortener.shorten(src, TypeIndex.scan(List.of(lib), false));
+        assertThat(r.source()).contains("return cc.jumpkick.foo.Bar.of(s);");
+    }
+
     @Test
     void does_not_rewrite_comments_or_strings(@TempDir Path tmp) throws Exception {
         Path lib = tmp.resolve("Bar.java");

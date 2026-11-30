@@ -8,12 +8,17 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Replace unique fully-qualified type names with a simple name plus an import. Comments and
  * string literals are left alone. Colliding simple names stay qualified.
  */
 final class FqcnShortener {
+
+    /** An upper-case-initial name declared as a field, local or parameter: {@code Type<X> NAME =}, {@code ;}, {@code ,} or {@code )}. */
+    private static final Pattern VARIABLE =
+            Pattern.compile("[\\w$\\]>]\\s+([A-Z][\\w$]*)\\s*(?:=|;|,|\\))");
 
     private FqcnShortener() {}
 
@@ -73,13 +78,18 @@ final class FqcnShortener {
             ranges[i * 2 + 1] = hits.get(i).end();
         }
         Set<String> bare = bareTypeNames(blanked, ranges);
+        Set<String> variables = variableNames(blanked);
 
         // simple → the one FQCN we will bind, or null if colliding in this file
         Map<String, String> bind = new LinkedHashMap<>();
         Set<String> collided = new LinkedHashSet<>();
         for (Hit h : hits) {
             if (!index.contains(h.fqcn)) continue;
-            if (!nameIsFree(h.simple, h.fqcn, pkg, imported, index, bare, opaqueImports)) {
+            // A variable of the same name obscures the type wherever both could be meant: gson writes
+            // java.util.UUID.fromString(s) beside its TypeAdapter<UUID> UUID field, and UUID.fromString
+            // there is the field's method, which does not exist.
+            if (variables.contains(h.simple)
+                    || !nameIsFree(h.simple, h.fqcn, pkg, imported, index, bare, opaqueImports)) {
                 collided.add(h.simple);
                 bind.remove(h.simple);
                 continue;
@@ -150,6 +160,17 @@ final class FqcnShortener {
         // import and is not this type.
         if (!pkg.isEmpty() && index.contains(pkg + "." + simple)) return false;
         return !index.contains("java.lang." + simple);
+    }
+
+    /**
+     * The upper-case-initial names {@code blanked} declares as variables (constants mostly). A
+     * false hit keeps a reference qualified, which is always safe.
+     */
+    private static Set<String> variableNames(String blanked) {
+        Set<String> out = new LinkedHashSet<>();
+        Matcher m = VARIABLE.matcher(blanked);
+        while (m.find()) out.add(m.group(1));
+        return out;
     }
 
     /** True when the file has an import whose supplied names this pass cannot enumerate. */
