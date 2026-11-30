@@ -178,8 +178,8 @@ public final class GradleImporter {
         // its compiler version); ids claimed by an installed jk plugin's [[import.gradle-plugin]]
         // rules map to that plugin's table below; the rest are diagnostics only.
         String pluginsBody = pluginsBlock(stripped, properties, report);
-        VersionSelector kotlin =
-                ImportedKotlin.floored(detectKotlinVersion(pluginsBody, refreshVersions, report), report);
+        VersionSelector declaredKotlin = detectKotlinVersion(pluginsBody, refreshVersions, report);
+        VersionSelector kotlin = ImportedKotlin.floored(declaredKotlin, report);
         // git.properties from the git-properties plugin, build-info.properties from Boot's
         // `springBoot { buildInfo() }`: both are the [build-info] table.
         BuildBlock.BuildInfo buildInfo = BOOT_BUILD_INFO.matcher(stripped).find() ? BuildBlock.BuildInfo.DEFAULT : null;
@@ -243,6 +243,7 @@ public final class GradleImporter {
         Map<Scope, List<Dependency>> deps =
                 GradleDependencies.parse(stripped, catalog, properties, refreshVersions, report);
         PomDependencies.uniquifyHandles(deps, report);
+        ImportedKotlin.raisePins(deps, declaredKotlin, kotlin, report);
         PluginConfig javafx = JavafxGradle.map(applied.keySet(), stripped, deps, report);
         if (javafx != null) pluginConfigs.add(javafx);
         List<RepositorySpec> repos = parseRepositories(stripped, report);

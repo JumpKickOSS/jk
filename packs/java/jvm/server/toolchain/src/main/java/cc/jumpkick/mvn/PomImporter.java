@@ -311,6 +311,10 @@ public final class PomImporter {
                 bomSupplied,
                 reactorSupplied);
         PomDependencies.processorPaths(processorPaths, byScope, report);
+        PluginFacts.kotlin(em.model()).map(PluginFacts.Kotlin::version).ifPresent(declared -> {
+            VersionSelector from = VersionSelector.parse(declared);
+            ImportedKotlin.raisePins(byScope, from, ImportedKotlin.floored(from, ImportReport.builder()), report);
+        });
         ProfileMapping.Mapped profiles = ProfileMapping.map(em, report, PomDependencies.profileBoms(resolver, report));
         var renamedHandles = OptionalProfileDeps.add(byScope, profiles.optionalDeps(), profiles.optionalDepFeatures());
         Features profileFeatures = OptionalProfileDeps.renameHandles(profiles.features(), renamedHandles);

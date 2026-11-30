@@ -4,6 +4,7 @@ package cc.jumpkick.gradle;
 import cc.jumpkick.compat.ImportReport;
 import cc.jumpkick.compat.ImportedKotlin;
 import cc.jumpkick.compat.NodeImportMapping;
+import cc.jumpkick.config.JavaRelease;
 import cc.jumpkick.config.UserConfigEditor;
 import cc.jumpkick.groovy.GroovyResolver;
 import cc.jumpkick.host.PathUtil;
@@ -363,6 +364,10 @@ final class GradleModelImporter {
         boolean platformed = bomPlatforms(p, applied, deps, local);
         for (GradleModel.Configuration c : p.configurations()) mapConfiguration(p, c, deps, local, platformed);
         PomDependencies.uniquifyHandles(deps, local);
+        if (p.kotlinVersion() != null) {
+            VersionSelector declared = VersionSelector.parse(p.kotlinVersion());
+            ImportedKotlin.raisePins(deps, declared, ImportedKotlin.floored(declared, ImportReport.builder()), local);
+        }
         for (GradleModel.Repository r : p.repositories()) repository(r);
         List<PluginConfig> plugins = new ArrayList<>(PluginRules.map(
                 applied,
@@ -394,6 +399,13 @@ final class GradleModelImporter {
 
         int toolchain = toolchainMajor(p);
         int java = javaRelease(p);
+        if (p.java() != null && p.java().toolchain() > 0 && p.java().toolchain() < JavaRelease.FLOOR) {
+            // Gradle runs the tests on the toolchain; jk on 17 or later, where the JDK's internals are
+            // closed to reflection (hoplite's kotest withEnvironment on JDK 11's permissive access).
+            local.warning("java toolchain " + p.java().toolchain() + " runs Gradle's tests; jk runs them on JDK "
+                    + JavaRelease.FLOOR + " or later, where reflection into the JDK needs --add-opens in"
+                    + " [java.test] jvm-args");
+        }
         String kotlin = p.kotlinVersion();
         Project.Builder project = Project.builder(
                         p.group().isBlank() ? "com.example" : p.group(),

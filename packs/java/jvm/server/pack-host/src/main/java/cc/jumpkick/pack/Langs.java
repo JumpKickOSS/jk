@@ -171,6 +171,9 @@ final class Langs {
     private static final Map<String, Tool> TOOLS = new ConcurrentHashMap<>();
 
     /** A compiler's closure (the worker loads it), the jars its users compile against, and their digest. */
+    /** The Kotlin stdlib's package id. */
+    private static final String KOTLIN_STDLIB = "maven:org.jetbrains.kotlin:kotlin-stdlib";
+
     record Tool(String version, List<Path> closure, List<Path> library, Map<String, Path> named, String digest) {}
 
     static String kotlinVersion(Members.Member m, Resolutions.Resolved r) {
@@ -290,7 +293,7 @@ final class Langs {
             if (Files.isDirectory(m.dir().resolve(root)))
                 javaRoots.add(m.dir().resolve(root).toString());
         }
-        List<String> args = compilerArgs(m, r, mix);
+        List<String> args = compilerArgs(m, r, mix, tool.version());
         String moduleName = m.name();
         List<Object> plugins = new ArrayList<>();
         StringBuilder pluginKey = new StringBuilder();
@@ -402,12 +405,25 @@ final class Langs {
         return ins;
     }
 
-    /** The compiler's arguments: the carried build plugins' contributions, and Kotlin's {@code -no-stdlib}. */
-    private static List<String> compilerArgs(Members.Member m, Resolutions.Resolved r, Mix mix) {
+    /**
+     * The compiler's arguments: the carried build plugins' contributions, Kotlin's {@code
+     * -no-stdlib}, and, when the member's stdlib is older than the compiler (a Kotlin below jk's
+     * floor), the {@code -api-version} of that stdlib ({@link KotlinResolver#apiVersionFor}).
+     */
+    private static List<String> compilerArgs(Members.Member m, Resolutions.Resolved r, Mix mix, String compiler) {
         List<String> args = new ArrayList<>();
         if (mix.kotlin()) {
             // The in-process compiler has no Kotlin home to supply the stdlib: it rides the classpath.
             args.add("-no-stdlib");
+            String stdlib = null;
+            for (Resolutions.Pkg k : r.compileMain()) {
+                if (k.id().equals(KOTLIN_STDLIB)) stdlib = k.version();
+            }
+            String api = stdlib == null ? null : KotlinResolver.apiVersionFor(compiler, stdlib);
+            if (api != null) {
+                args.add("-api-version");
+                args.add(api);
+            }
             for (String a :
                     PluginContributions.kotlinArgs(m.build(), m.dir(), r.lock().classpathModules())) {
                 if (!args.contains(a)) args.add(a);
