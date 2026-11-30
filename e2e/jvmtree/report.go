@@ -281,12 +281,23 @@ func flagSummary(p *pinfo) string {
 	if !p.jvm {
 		return ""
 	}
+	// The command line (its argument files read, while they exist), then what the JVM said of
+	// itself, which also has the argument files' flags but is cut at HotSpot's buffer length.
 	var toks []string
-	if p.vmArgs != "" {
-		toks = strings.Fields(p.vmArgs)
-	} else {
-		toks = p.argv
+	for _, a := range p.argv {
+		if strings.HasPrefix(a, "@") {
+			if b, err := os.ReadFile(a[1:]); err == nil {
+				toks = append(toks, strings.Fields(strings.ReplaceAll(string(b), "\"", ""))...)
+			}
+			continue
+		}
+		toks = append(toks, a)
 	}
+	vm := strings.Fields(p.vmArgs)
+	if len(p.vmArgs) >= 1023 && len(vm) > 0 { // PerfMaxStringConstLength: the last flag is cut
+		vm = vm[:len(vm)-1]
+	}
+	toks = append(toks, vm...)
 	var out []string
 	seen := map[string]bool{}
 	for _, t := range toks {

@@ -28,6 +28,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"os/user"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -166,10 +167,11 @@ loop:
 
 // proc is what the sampler remembers of a process it has seen.
 type proc struct {
-	start   string // /proc/<pid>/stat starttime: a pid reused by another process is another process
-	in      bool
-	jvm     bool
-	jvmSeen bool
+	start     string // /proc/<pid>/stat starttime: a pid reused by another process is another process
+	in        bool
+	jvm       bool
+	jvmSeen   bool
+	perfTries int
 }
 
 type sampler struct {
@@ -269,11 +271,13 @@ func (s *sampler) sample() {
 		if p.jvm {
 			if pd, err := readPerf(pid); err == nil {
 				hc, hu = pd.heapCommitted()>>10, pd.heapUsed()>>10
-				if !p.jvmSeen {
+				// The strings are filled in while the JVM starts: wait for its command (a few tries).
+				if cmd := pd.str("sun.rt.javaCommand"); !p.jvmSeen && (cmd != "" || p.perfTries >= 25) {
 					p.jvmSeen = true
 					s.emit(event{Ev: "jvm", T: t, PID: pid, VMArgs: pd.str("java.rt.vmArgs"),
 						Command: pd.str("sun.rt.javaCommand"), GC: pd.gcName(), HeapMax: pd.heapMax() >> 10})
 				}
+				p.perfTries++
 			}
 		}
 		rows = append(rows, [5]int64{int64(pid), st.rss, st.anon, hc, hu})
@@ -442,8 +446,14 @@ func (p perf) heapUsed() int64 {
 	return n
 }
 
+// heapMax is the heap's maximum: the generations' maxima added up, except under G1, whose young
+// and old generation may each grow to the whole heap.
 func (p perf) heapMax() int64 {
-	return p.longs["sun.gc.generation.0.maxCapacity"] + p.longs["sun.gc.generation.1.maxCapacity"]
+	y, o := p.longs["sun.gc.generation.0.maxCapacity"], p.longs["sun.gc.generation.1.maxCapacity"]
+	if p.gcName() == "G1" {
+		return max(y, o)
+	}
+	return y + o
 }
 
 func (p perf) gcName() string {
@@ -466,11 +476,17 @@ func (p perf) gcName() string {
 	return ""
 }
 
-func perfPath(pid int) string {
-	u := os.Getenv("USER")
-	if u == "" {
-		u = strconv.Itoa(os.Getuid())
+// perfUser is the user name HotSpot names its directory for (the password database's, not
+// $USER, which a bench's environment may not carry).
+var perfUser = func() string {
+	if u, err := user.Current(); err == nil && u.Username != "" {
+		return u.Username
 	}
+	return os.Getenv("USER")
+}()
+
+func perfPath(pid int) string {
+	u := perfUser
 	// HotSpot on Linux keeps the file in /tmp whatever java.io.tmpdir or TMPDIR say.
 	return filepath.Join("/tmp", "hsperfdata_"+u, strconv.Itoa(pid))
 }
