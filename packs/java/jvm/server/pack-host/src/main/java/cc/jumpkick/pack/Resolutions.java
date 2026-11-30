@@ -37,6 +37,7 @@ import cc.jumpkick.resolver.ResolveObserver;
 import cc.jumpkick.runtime.LockPipeline;
 import cc.jumpkick.runtime.RepoGroupBuilder;
 import cc.jumpkick.runtime.ToolPins;
+import cc.jumpkick.runtime.base.BuildLogicGroovyHost;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.file.Files;
@@ -442,6 +443,7 @@ final class Resolutions {
         if (!r.fromWorkspaceLock() && !m.build().variants().isEmpty())
             all.add(rows(JkStores.storeCas(), r.lock(), Variants.unionDependencies(effective(m)), m));
         List<List<Pkg>> out = new ArrayList<>();
+        out.add(hostPackages(JkStores.storeCas(), BuildLogic.hostJars(m)));
         for (Resolved x : all) {
             out.addAll(List.of(
                     x.compileMain(),
@@ -450,6 +452,44 @@ final class Resolutions {
                     x.processors(),
                     x.testProcessors(),
                     x.runtime()));
+        }
+        return out;
+    }
+
+    /**
+     * The build-logic script host's jars as packages jkd fetches, each verified against its pin:
+     * from jk's store or this machine's Maven repository when either holds the pinned bytes, else
+     * from Maven Central through the mirror this machine declares for it.
+     */
+    static List<Pkg> hostPackages(Cas cas, List<BuildLogicGroovyHost.PinnedJar> jars) throws IOException {
+        List<Pkg> out = new ArrayList<>();
+        RepositorySpec central = RepositorySpec.MAVEN_CENTRAL;
+        URI base = RepoMirrors.urlFor(central.name(), central.url()).orElse(central.url());
+        String b = base.toString().endsWith("/") ? base.toString() : base + "/";
+        for (BuildLogicGroovyHost.PinnedJar jar : jars) {
+            String rel = jar.group().replace('.', '/') + "/" + jar.artifact() + "/" + jar.version() + "/" + jar.fileName();
+            Path local = cas.pathFor(jar.sha256());
+            Path m2 = M2Dirs.localRepository().resolve(rel);
+            String url;
+            long size = 0;
+            if (Files.isRegularFile(local)) {
+                url = local.toUri().toString();
+                size = Files.size(local);
+            } else if (Files.isRegularFile(m2) && jar.sha256().equals(digestOf(m2))) {
+                url = m2.toUri().toString();
+                size = Files.size(m2);
+            } else {
+                url = b + rel;
+            }
+            out.add(new Pkg(
+                    "maven:" + jar.group() + ":" + jar.artifact(),
+                    jar.version(),
+                    central.name() + "+" + central.url(),
+                    jar.fileName(),
+                    url,
+                    null,
+                    "sha256:" + jar.sha256(),
+                    size));
         }
         return out;
     }

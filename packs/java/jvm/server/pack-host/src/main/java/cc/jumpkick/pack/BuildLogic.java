@@ -6,7 +6,6 @@ import cc.jumpkick.config.BuildLogicToml;
 import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.layout.ModuleLayoutPlugins;
-import cc.jumpkick.repo.RepoGroup;
 import cc.jumpkick.runtime.BuildLogicScripts;
 import cc.jumpkick.runtime.base.BuildLogicAnchor;
 import cc.jumpkick.runtime.base.BuildLogicGroovyHost;
@@ -17,7 +16,6 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Supplier;
 
 /**
  * A module's build-logic stem scripts ({@code .jk/scripts/<stem>.groovy|.kts}, or {@code [build]
@@ -49,26 +47,26 @@ final class BuildLogic {
     /** The action's output: the script's {@code outDir}. */
     private static final String OUTPUT = "out";
 
+    /** The input role of the Groovy script host's jars (fetched by jkd against their pins). */
+    static final String ROLE_GROOVY = "groovy";
+
     /** A Groovy script's JVM, which jkd leases beside the javac worker's. */
     private static final long CHILD_BYTES = 768L << 20;
 
     /**
      * The module's scripts as actions, added to {@code out}, and what they write as compile inputs
-     * (added to {@code compileInputs}); the Groovy jars fetched from {@code repos} when a Groovy
-     * script runs, at plan time, as jk's engine fetches them before the script's first run. A
-     * script that cannot run (its jars not to be had) is an error, returned: the member's build
-     * would lack what it writes.
+     * (added to {@code compileInputs}). A Groovy script's host jars are its action's package
+     * inputs ({@link #hostJars}, listed by the member's resolution), which jkd fetches against
+     * their pins when the action runs; nothing is fetched while planning.
      */
-    static List<String> plan(
+    static void plan(
             Members.Member m,
             String prefix,
             String code,
             String toolchain,
-            Supplier<RepoGroup> repos,
             List<Object> compileInputs,
             List<Object> out)
             throws IOException {
-        List<String> errors = new ArrayList<>();
         for (Path dir : BuildLogicToml.dirs(m.dir())) {
             String rel = m.dir()
                     .toAbsolutePath()
@@ -78,20 +76,19 @@ final class BuildLogic {
                     .replace('\\', '/');
             for (BuildLogicScripts.ScriptTask s : BuildLogicScripts.discover(dir)) {
                 if (s.anchor().workspaceScoped()) continue;
-                if (s.kind() == BuildLogicScripts.ScriptKind.GROOVY) {
-                    try {
-                        BuildLogicGroovyHost.ensureJars(repos);
-                    } catch (IOException | RuntimeException e) {
-                        errors.add("[build] logic script " + rel + "/"
-                                + s.file().getFileName()
-                                + " cannot run: Groovy " + BuildLogicGroovyHost.GROOVY_VER + " could not be fetched ("
-                                + e.getMessage() + ")");
-                        continue;
-                    }
-                }
                 String id = prefix + "java:logic:" + s.name();
                 List<Object> ins = new ArrayList<>();
                 ins.add(J.obj("role", ROLE_SCRIPT, "glob", rel + "/" + s.file().getFileName()));
+                // The Groovy script host: its pinned jars as packages jkd fetches (once, into its
+                // store, under its fetch and offline rules), never a fetch while planning.
+                if (s.kind() == BuildLogicScripts.ScriptKind.GROOVY) {
+                    for (BuildLogicGroovyHost.PinnedJar jar : BuildLogicGroovyHost.PINNED_JARS) {
+                        ins.add(J.obj(
+                                "role", ROLE_GROOVY,
+                                "package", "maven:" + jar.group() + ":" + jar.artifact(),
+                                "version", jar.version()));
+                    }
+                }
                 reads(m, ins);
                 Map<String, Object> a = J.obj(
                         "id",
@@ -150,7 +147,6 @@ final class BuildLogic {
                         OUTPUT));
             }
         }
-        return errors;
     }
 
     /**
@@ -187,9 +183,7 @@ final class BuildLogic {
         try {
             log = BuildLogicScripts.ScriptKind.KTS.name().equals(J.str(spec, "kind", ""))
                     ? BuildLogicKtsHost.evaluate(script, moduleDir, outDir, () -> false)
-                    : BuildLogicGroovyHost.evaluate(script, moduleDir, outDir, () -> false, () -> {
-                        throw new IllegalStateException("the Groovy jars were not fetched when the build was planned");
-                    });
+                    : BuildLogicGroovyHost.evaluate(script, moduleDir, outDir, () -> false, groovyJars(x));
         } catch (Exception e) {
             String msg = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
             x.event(
@@ -211,6 +205,45 @@ final class BuildLogic {
             }
         }
         return new PackWorkerMain.Outcome("succeeded", 0, J.list(J.obj("name", OUTPUT)), 0);
+    }
+
+    /**
+     * The Groovy host's jars as jkd laid them down, in the pins' order (the child's classpath);
+     * each was fetched against its pin, so a missing one is a plan that did not ask for it.
+     */
+    private static Path[] groovyJars(PackWorkerMain.Exec x) {
+        List<Path> given = x.inputs(ROLE_GROOVY);
+        List<Path> out = new ArrayList<>();
+        for (BuildLogicGroovyHost.PinnedJar jar : BuildLogicGroovyHost.PINNED_JARS) {
+            Path found = null;
+            for (Path p : given) {
+                if (p.getFileName().toString().equals(jar.fileName())) found = p;
+            }
+            if (found == null) {
+                throw new IllegalStateException("the Groovy script host's " + jar.fileName()
+                        + " is not among the action's inputs " + given);
+            }
+            out.add(found);
+        }
+        return out.toArray(Path[]::new);
+    }
+
+    /**
+     * The Groovy script host's pinned jars when a module stem script of {@code m} is Groovy (the
+     * packages its resolution lists for jkd to fetch), else none.
+     */
+    static List<BuildLogicGroovyHost.PinnedJar> hostJars(Members.Member m) {
+        try {
+            for (Path dir : BuildLogicToml.dirs(m.dir())) {
+                for (BuildLogicScripts.ScriptTask s : BuildLogicScripts.discover(dir)) {
+                    if (!s.anchor().workspaceScoped() && s.kind() == BuildLogicScripts.ScriptKind.GROOVY)
+                        return BuildLogicGroovyHost.PINNED_JARS;
+                }
+            }
+        } catch (IOException | RuntimeException e) {
+            return List.of();
+        }
+        return List.of();
     }
 
     /** Whether {@code stem} (a script's base stem) is one this pack runs: a module's, not the root's. */

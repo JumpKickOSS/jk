@@ -176,6 +176,32 @@ println "counted $total lines"
 	}
 }
 
+// TestJavaBuildLogicKts: a Kotlin script stem (.jk/scripts/before-compile.kts) runs as jk's
+// engine runs it, in jk's shared Kotlin script host, with the bindings projectDir and outDir: the
+// source it writes is compiled and the program prints it.
+func TestJavaBuildLogicKts(t *testing.T) {
+	e := javaEnv(t)
+	dir := t.TempDir()
+	writeAll(t, filepath.Join(dir, "jk.toml"), "name = \"logickts\"\nversion = \"0.1.0\"\n\n[java]\ngroup = \"com.example\"\nversion = 25\n\n[java.application]\nmain = \"demo.App\"\n")
+	writeAll(t, filepath.Join(dir, "src/main/java/demo/App.java"), "package demo;\n\npublic final class App {\n    public static void main(String[] args) {\n        System.out.println(Generated.GREETING);\n    }\n}\n")
+	writeAll(t, filepath.Join(dir, ".jk/scripts/before-compile.kts"), `val pkg = outDir.resolve("demo").toFile()
+pkg.mkdirs()
+java.io.File(pkg, "Generated.java").writeText("package demo;\nfinal class Generated {\n    static final String GREETING = \"from kts in " + projectDir.fileName + "\";\n}\n")
+println("generated")
+`)
+	r := firstJavaBuild(t, e, dir, "-O", "jsonl", "build")
+	buildLogicFetched(t, r)
+	if r.code != 0 {
+		t.Fatalf("first build: %s", r)
+	}
+	if st := stepStatuses(t, r.stdout); st[". logickts:java:logic:before-compile"] != "succeeded" {
+		t.Errorf("the .kts script: %v", st)
+	}
+	if r := e.jk(dir, "run"); r.code != 0 || !strings.Contains(r.stdout, "from kts in "+filepath.Base(dir)) {
+		t.Fatalf("jk run: want the source the .kts script generated, got %s", r)
+	}
+}
+
 // TestJavaLint: [java.lint] runs Checkstyle as a check after the compile (jk's lint plugin through
 // the bridge). A finding below fail-on is a warning at its file and line, replayed from the cache
 // on the next build; one at fail-on fails the build. Checkstyle is fetched as the lock pins it, so

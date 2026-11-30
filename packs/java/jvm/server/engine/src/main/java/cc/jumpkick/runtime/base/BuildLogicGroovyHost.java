@@ -83,7 +83,16 @@ public final class BuildLogicGroovyHost {
     public static String evaluate(
             Path script, Path projectDir, Path outDir, BooleanSupplier cancelled, Supplier<RepoGroup> repos)
             throws Exception {
-        Path[] jars = ensureJars(repos);
+        return evaluate(script, projectDir, outDir, cancelled, ensureJars(repos));
+    }
+
+    /**
+     * As above on {@code jars}, the {@link #PINNED_JARS} as a caller fetched and verified them
+     * (jkd's Java pack: the build-logic action's package inputs, fetched by jkd against these
+     * digests), in the pins' order.
+     */
+    public static String evaluate(Path script, Path projectDir, Path outDir, BooleanSupplier cancelled, Path[] jars)
+            throws Exception {
         String classpath = childClasspath(jars);
         Path compiled = compiledJar(script);
         touch(compiled);
@@ -249,12 +258,12 @@ public final class BuildLogicGroovyHost {
      * user file so {@code @Grab} / imports on that file stay intact.
      */
     /** One child-classpath jar: Maven coordinate plus the sha256 jk pins for it. */
-    record PinnedJar(String group, String artifact, String version, String sha256) {
-        Coordinate coordinate() {
+    public record PinnedJar(String group, String artifact, String version, String sha256) {
+        public Coordinate coordinate() {
             return Coordinate.of(group, artifact, version);
         }
 
-        String fileName() {
+        public String fileName() {
             return artifact + "-" + version + ".jar";
         }
     }
@@ -264,7 +273,7 @@ public final class BuildLogicGroovyHost {
      * evaluates the user's script, so they are code: bytes that do not hash to a pin are never
      * published and never trusted. Bump a digest with its version.
      */
-    static final List<PinnedJar> PINNED_JARS = List.of(
+    public static final List<PinnedJar> PINNED_JARS = List.of(
             new PinnedJar(
                     "org.apache.groovy",
                     "groovy",
