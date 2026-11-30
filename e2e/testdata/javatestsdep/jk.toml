@@ -1,0 +1,9 @@
+name = "testsdep"
+version = "1.0.0"
+
+[java]
+group = "com.example.testsdep"
+version = 25
+
+[workspace]
+members = ["lib", "api", "app"]

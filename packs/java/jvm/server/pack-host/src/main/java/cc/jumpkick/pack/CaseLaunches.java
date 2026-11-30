@@ -59,8 +59,8 @@ final class CaseLaunches {
         common.add(J.obj("role", "test-classes", "action", a.compileTest, "output", "test-classes"));
         common.add(J.obj("role", "classpath", "action", a.compile, "output", "classes"));
         if (fixtures) common.add(J.obj("role", "classpath", "action", a.compileFixtures, "output", "classes"));
-        for (Planner.SiblingOutput s :
-                a.seams.graph().siblings(m, WorkspaceClasspath.TEST_SCOPES, true, a.seams.outputs())) {
+        for (Planner.SiblingOutput s : a.withCompiledTests(
+                a.seams.graph().siblings(m, WorkspaceClasspath.TEST_SCOPES, true, a.seams.outputs()))) {
             common.add(J.obj("role", "classpath", "action", s.action(), "output", s.output()));
         }
         Planner.addPackages(common, a.r.testRuntime(), "classpath");

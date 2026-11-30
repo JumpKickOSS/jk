@@ -80,6 +80,7 @@ final class Bundles {
                 m.mainSiblings(),
                 m.testSiblings(),
                 m.assetSiblings(),
+                m.testOutputSiblings(),
                 m.rootGroup(),
                 m.javaRoot());
     }

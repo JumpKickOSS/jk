@@ -100,10 +100,7 @@ final class MemberActions {
         // The suite directories beside the default suite's that the selection compiles (jk's
         // TestSuites.compiled); none for the default suite alone.
         List<String> suiteRoots = want.tests() ? seams.picked().pick().extraSuiteRoots(m) : List.of();
-        boolean testsHere = want.tests()
-                && (Planner.hasFiles(m.dir(), l.testRoot(), ".java")
-                        || anyFiles(suiteRoots)
-                        || Langs.mix(m, true).any());
+        boolean testsHere = want.tests() && compilesTests(m, suiteRoots);
         boolean fixtures = want.tests()
                 && b.build().fixtures() != null
                 && Planner.hasFiles(m.dir(), b.build().fixtures(), ".java");
@@ -116,7 +113,7 @@ final class MemberActions {
 
         if (!want.tests()) return out;
         List<Planner.SiblingOutput> testSiblings =
-                seams.graph().siblings(m, WorkspaceClasspath.TEST_SCOPES, false, seams.outputs());
+                withCompiledTests(seams.graph().siblings(m, WorkspaceClasspath.TEST_SCOPES, false, seams.outputs()));
         if (fixtures) out.add(compileFixtures(args.main(), release, testSiblings));
         if (!testsHere) return out;
         compileTests(args.test(), testRelease, suiteRoots, fixtures, testSiblings, out);
@@ -469,11 +466,41 @@ final class MemberActions {
         out.add(compileTestAction);
     }
 
-    private boolean anyFiles(List<String> roots) {
-        for (String root : roots) {
-            if (Planner.hasFiles(m.dir(), root, ".java")) return true;
+    /**
+     * Whether {@code s} has tests to compile (its test compile is planned when tests are wanted):
+     * Java under its test root or the selection's suite roots ({@code suiteRoots}), or Kotlin,
+     * Groovy or Scala test sources.
+     */
+    static boolean compilesTests(Members.Member s, List<String> suiteRoots) {
+        if (Planner.hasFiles(s.dir(), Planner.Layout.of(s).testRoot(), ".java")) return true;
+        for (String root : suiteRoots) {
+            if (Planner.hasFiles(s.dir(), root, ".java")) return true;
         }
-        return false;
+        return Langs.mix(s, true).any();
+    }
+
+    /**
+     * {@code siblings} without the test classes of a sibling that has no tests to compile: its test
+     * compile is never planned, and what it would hold is nothing ({@code kind = "tests"} on a
+     * member without tests, or reached through one).
+     */
+    List<Planner.SiblingOutput> withCompiledTests(List<Planner.SiblingOutput> siblings) {
+        List<Planner.SiblingOutput> out = new ArrayList<>(siblings.size());
+        for (Planner.SiblingOutput o : siblings) {
+            Members.Member s =
+                    o.action().endsWith(":java:compile-test") ? ownerOf(o.action(), "java:compile-test") : null;
+            if (s != null && !compilesTests(s, seams.picked().pick().extraSuiteRoots(s))) continue;
+            out.add(o);
+        }
+        return out;
+    }
+
+    /** The member whose action {@code action} is ({@code <prefix>kind}), or null. */
+    private Members.@Nullable Member ownerOf(String action, String kind) {
+        for (Members.Member s : seams.members().all().values()) {
+            if (action.equals(Planner.prefix(s) + kind)) return s;
+        }
+        return null;
     }
 
     /**

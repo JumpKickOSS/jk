@@ -7,6 +7,7 @@ import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.jsonl.MiniJson;
 import cc.jumpkick.layout.SourceLayout;
 import cc.jumpkick.model.Dependency;
+import cc.jumpkick.model.DependencyKind;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Project;
 import cc.jumpkick.model.Scope;
@@ -56,6 +57,7 @@ final class Members {
             List<String> mainSiblings,
             List<String> testSiblings,
             List<String> assetSiblings,
+            List<String> testOutputSiblings,
             @Nullable String rootGroup,
             @Nullable Path javaRoot) {
         Project project() {
@@ -327,6 +329,7 @@ final class Members {
                 List.copyOf(mainSiblings),
                 List.copyOf(testSiblings),
                 List.copyOf(assetSiblings),
+                List.copyOf(edges.testOutputSiblings()),
                 rootGroup,
                 javaRoot);
         byId.put(id, m);
@@ -410,7 +413,8 @@ final class Members {
             Set<String> mainSiblings,
             Set<String> testSiblings,
             Set<String> assetSiblings,
-            Set<String> frontEndNames) {}
+            Set<String> frontEndNames,
+            Set<String> testOutputSiblings) {}
 
     /**
      * The member's dependencies from its own text ({@code local}, where a sibling is still a
@@ -434,6 +438,9 @@ final class Members {
         List<Object> diags = new ArrayList<>();
         Set<String> mainSiblings = new LinkedHashSet<>();
         Set<String> testSiblings = new LinkedHashSet<>();
+        // kind = "tests": the siblings whose test classes the member's tests read (a Maven
+        // test-jar, Mill's testModuleDeps), beside their main classes.
+        Set<String> testOutputSiblings = new LinkedHashSet<>();
         // In scope order: the model's map is an immutable copy, whose order differs from one JVM to
         // the next, and jkd replays a cached answer to a restarted host and compares the two.
         List<Map.Entry<Scope, List<Dependency>>> scopes =
@@ -450,6 +457,15 @@ final class Members {
                     String sibling = siblingByName.get(ref);
                     if (sibling != null) {
                         (test ? testSiblings : mainSiblings).add(sibling);
+                        if (test && d.kind() == DependencyKind.TESTS) testOutputSiblings.add(sibling);
+                        if (test && d.fixtures() && !jkWorkspace) {
+                            diags.add(J.obj(
+                                    "severity", "error",
+                                    "message",
+                                            d.library() + ": fixtures = true (a sibling's test fixtures) is not built"
+                                                    + " by this pack outside a jk workspace",
+                                    "manifestKey", e.getKey().tomlSection() + "." + d.library()));
+                        }
                         continue;
                     }
                     // A Node member: its build's static files ride in this member's classes.
@@ -501,7 +517,8 @@ final class Members {
                         J.list(e.getKey().tomlSection())));
             }
         }
-        return new Edges(packages, diags, mainSiblings, testSiblings, assetSiblings, frontEndNames);
+        return new Edges(
+                packages, diags, mainSiblings, testSiblings, assetSiblings, frontEndNames, testOutputSiblings);
     }
 
     /** {@code b} without the workspace dependencies named {@code names}. */

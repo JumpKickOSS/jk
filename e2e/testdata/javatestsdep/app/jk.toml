@@ -1,0 +1,12 @@
+name = "app"
+
+[java.dependencies]
+lib.workspace = true
+api.workspace = true
+
+# kind = "tests": lib's test classes on app's test classpath (a Maven test-jar); api has no tests,
+# so its edge holds nothing.
+[java.test-dependencies]
+lib = { workspace = true, kind = "tests" }
+api = { workspace = true, kind = "tests" }
+junit-jupiter = "6.1.3"

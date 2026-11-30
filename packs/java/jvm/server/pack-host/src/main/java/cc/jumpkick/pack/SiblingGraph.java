@@ -94,6 +94,16 @@ final class SiblingGraph {
                                 ? new Planner.SiblingOutput(Planner.prefix(s) + "java:compile", "classes", false)
                                 : new Planner.SiblingOutput(Planner.prefix(s) + "java:compile", "classes", true));
             }
+            // kind = "tests": the sibling's test classes too (MemberActions drops the edge to a
+            // sibling that has no tests to compile).
+            if (test) {
+                for (String id : m.testOutputSiblings()) {
+                    Members.Member s = members.all().get(id);
+                    if (s != null)
+                        out.add(new Planner.SiblingOutput(
+                                Planner.prefix(s) + "java:compile-test", "test-classes", false));
+                }
+            }
             return out;
         }
         WorkspaceClasspath.Result r = closure(m, scopes);

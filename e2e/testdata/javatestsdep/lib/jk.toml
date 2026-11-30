@@ -1,0 +1,4 @@
+name = "lib"
+
+[java.test-dependencies]
+junit-jupiter = "6.1.3"
