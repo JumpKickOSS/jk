@@ -201,7 +201,7 @@ func New(cfg Config) *Manager {
 		budget := cfg.MemoryBudget
 		cfg.Leases = proc.NewLeases(proc.LeaseConfig{
 			Capacity: func() int64 { return budget },
-			Slots:    runtime.NumCPU,
+			Slots:    func() int { return runtime.GOMAXPROCS(0) }, // the CPUs this process may use
 			Clock:    cfg.Clock,
 		})
 	}

@@ -14,7 +14,9 @@ const DefaultStarveAfter = 8
 
 // Config builds a Scheduler.
 type Config struct {
-	// Slots is how many slots all jobs share; runtime.NumCPU() when zero.
+	// Slots is how many slots all jobs share; runtime.GOMAXPROCS(0) when zero: the CPUs this
+	// process may use (a container's or cgroup's CPU quota, which the Go runtime reads), not
+	// every CPU the host shows.
 	Slots int
 	// Memory is the bytes all jobs share; zero is no memory bound.
 	Memory int64
@@ -60,7 +62,7 @@ type request struct {
 // New returns a scheduler.
 func New(cfg Config) *Scheduler {
 	if cfg.Slots <= 0 {
-		cfg.Slots = runtime.NumCPU()
+		cfg.Slots = runtime.GOMAXPROCS(0)
 	}
 	if cfg.StarveAfter == 0 {
 		cfg.StarveAfter = DefaultStarveAfter

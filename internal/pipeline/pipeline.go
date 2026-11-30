@@ -40,7 +40,9 @@ type Config struct {
 	HelperDir string
 	// MemoryBudget is the bytes workers and processes may lease; default from the host's memory.
 	MemoryBudget int64
-	// Slots is how many actions run at once across every job; default runtime.NumCPU().
+	// Slots is how many actions run at once across every job; default runtime.GOMAXPROCS(0), the
+	// CPUs this process may use (a cgroup's quota: a 7-CPU container on a 20-CPU host ran 20 go
+	// test steps at once, each linking, 11 GiB where go test ./... took 3; docs/scoreboard.md).
 	Slots int
 	// Logger receives the pipeline's log; nil discards it.
 	Logger *slog.Logger
@@ -140,7 +142,7 @@ func New(cfg Config) (*Pipeline, error) {
 		}
 	}
 	if cfg.Slots <= 0 {
-		cfg.Slots = runtime.NumCPU()
+		cfg.Slots = runtime.GOMAXPROCS(0)
 	}
 	if cfg.Env == nil {
 		minimal := minenv.ForChildren(os.Environ())
