@@ -183,6 +183,7 @@ type Snapshot struct {
 	Budget     int64
 	Charged    int64 // each held lease or its larger resident set, plus other processes
 	Reserved   int64 // the held leases' bytes alone, this process's
+	Resident   int64 // the watched processes' resident sets, as last sampled
 	Overbooked int64 // the part of Charged above Budget
 	Queued     int
 	Slots      int // slotted leases running, other processes included
@@ -396,6 +397,17 @@ func (l *Leases) hostSlots() int     { return l.running + l.others().Slots }
 
 func (l *Leases) ceiling(budget int64) int64 { return Ceiling(budget, l.cfg.Cautious) }
 
+// resident is what the watched held processes held at the last sample. Under the lock.
+func (l *Leases) resident() int64 {
+	var s int64
+	for _, w := range l.held {
+		if w.worker.PID > 0 {
+			s += max(0, w.rss)
+		}
+	}
+	return s
+}
+
 func (l *Leases) heaps() int64 {
 	var s int64
 	for _, w := range l.held {
@@ -493,6 +505,7 @@ func (l *Leases) Snapshot() Snapshot {
 		Budget:    budget,
 		Charged:   charged,
 		Reserved:  l.leased,
+		Resident:  l.resident(),
 		Queued:    len(l.queue),
 		Slots:     l.hostSlots(),
 		SlotCap:   l.SlotCap(),

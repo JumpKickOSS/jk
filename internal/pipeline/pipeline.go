@@ -293,7 +293,8 @@ const MemoryBudgetEnv = "JK_MEMORY_BUDGET"
 
 // LeaseTraceEnv names a file jkd appends a line to every half second while it runs, for
 // measurements: Unix ms, then the bytes reserved, charged (reservations or the larger resident
-// sets) and budgeted, and the leases waiting.
+// sets), resident (the leased processes' sampled resident sets) and budgeted, and the leases
+// waiting.
 const LeaseTraceEnv = "JK_LEASE_TRACE"
 
 func traceLeases(ctx context.Context, l *proc.Leases, path string) {
@@ -310,7 +311,7 @@ func traceLeases(ctx context.Context, l *proc.Leases, path string) {
 			return
 		case now := <-t.C:
 			s := l.Snapshot()
-			fmt.Fprintf(f, "%d %d %d %d %d\n", now.UnixMilli(), s.Reserved, s.Charged, s.Budget, s.Queued)
+			fmt.Fprintf(f, "%d %d %d %d %d %d\n", now.UnixMilli(), s.Reserved, s.Charged, s.Resident, s.Budget, s.Queued)
 		}
 	}
 }

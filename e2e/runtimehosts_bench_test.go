@@ -618,6 +618,21 @@ func loadAvg() string {
 	return strings.TrimSpace(string(b))
 }
 
+// traceMark writes a phase line into JK_LEASE_TRACE's file, when set, for reading the trace by
+// command.
+func traceMark(what string) {
+	p := os.Getenv("JK_LEASE_TRACE")
+	if p == "" {
+		return
+	}
+	f, err := os.OpenFile(p, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	fmt.Fprintf(f, "# %d %s\n", time.Now().UnixMilli(), what)
+}
+
 func TestRuntimeHostsJkd(t *testing.T) {
 	if os.Getenv("JK_E2E_RTBENCH") != "jkd" {
 		t.Skip("prototype measurement: set JK_E2E_RTBENCH=jkd")
@@ -636,7 +651,8 @@ func TestRuntimeHostsJkd(t *testing.T) {
 		return s
 	})
 	for _, kv := range os.Environ() { // the pack's own switches (JK_PACK_TIMINGS=1) reach its JVMs
-		if strings.HasPrefix(kv, "JK_PACK_") {
+		// and jkd's memory settings (JK_MEMORY_LEARN, JK_MEMORY_BUDGET, JK_LEASE_TRACE) reach it
+		if strings.HasPrefix(kv, "JK_PACK_") || strings.HasPrefix(kv, "JK_MEMORY_") || strings.HasPrefix(kv, "JK_LEASE_") {
 			e.vars = append(e.vars, kv)
 		}
 	}
@@ -658,7 +674,9 @@ func TestRuntimeHostsJkd(t *testing.T) {
 		if name == "whole test suite" {
 			e.timeout = 2 * time.Hour
 		}
+		traceMark("start " + name)
 		r := e.jk(tree, args...)
+		traceMark("end " + name)
 		ok := r.code == 0
 		if strings.HasPrefix(name, "format check") || strings.HasPrefix(name, "guard") {
 			ok = true // drift or a red rule is a finding, not a failure of the run
@@ -683,6 +701,22 @@ func TestRuntimeHostsJkd(t *testing.T) {
 		}
 	}
 	defer func() { rtReset = nil }()
+	// JK_RTB_TEACH=1: a cold build and the whole test suite first, unmeasured, then the daemon
+	// stopped and the action cache dropped: the measured run starts with what jkd remembered of
+	// them (the journal's memory figures; none under JK_MEMORY_LEARN=0).
+	if os.Getenv("JK_RTB_TEACH") == "1" {
+		e.timeout = 2 * time.Hour
+		traceMark("start teach")
+		if r := e.jk(tree, build...); r.code != 0 {
+			t.Fatalf("teaching build: %s", r)
+		}
+		if r := e.jk(tree, "-O", "jsonl", "test", "--continue"); r.code != 0 && r.code != 4 {
+			t.Fatalf("teaching test run: %s", r)
+		}
+		traceMark("end teach")
+		rtReset()
+		out.logf(t, "taught: a cold build and the test suite ran first (load %s)", loadAvg())
+	}
 	t.Cleanup(func() { // kept on a failure too
 		if b, err := os.ReadFile(transport.Paths(e.home).Log); err == nil {
 			out.keep("jkd.log", string(b))
