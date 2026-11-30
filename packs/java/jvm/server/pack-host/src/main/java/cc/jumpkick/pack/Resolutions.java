@@ -84,13 +84,19 @@ final class Resolutions {
             String digest,
             long size) {}
 
-    /** One member's resolution: the lock and its classpaths, in classpath order. */
+    /**
+     * One member's resolution: the lock and its classpaths, in classpath order. {@code testRunner}
+     * is the part of {@code testRuntime} only the test platform jk adds reaches ({@link
+     * ClasspathResolver#testRunnerOnlyRows}): the test JVM loads it beside jk's runner, apart from the
+     * tests' class path.
+     */
     record Resolved(
             Lockfile lock,
             String lockText,
             List<Pkg> compileMain,
             List<Pkg> compileTest,
             List<Pkg> testRuntime,
+            List<Pkg> testRunner,
             List<Pkg> processors,
             List<Pkg> testProcessors,
             List<Pkg> runtime,
@@ -513,12 +519,14 @@ final class Resolutions {
         List<Lockfile.Artifact> runRows = ClasspathResolver.moduleRows(lock, ClasspathResolver.TEST, eff, m.dir());
         runRows.removeIf(row -> eff.build().testExcludesDependency(row.moduleGroup(), row.moduleArtifact()));
         List<Pkg> run = pkgs(cas, eff, runRows);
+        List<Pkg> runner = pkgs(cas, eff, runnerRows(lock, eff, m.dir(), runRows));
         boolean declared = !eff.dependencies().of(Scope.PROCESSOR).isEmpty();
         List<Pkg> proc = declared
                 ? pkgs(cas, eff, ClasspathResolver.moduleRows(lock, ClasspathResolver.PROCESSOR_PATH, eff, m.dir()))
                 : List.of();
         List<Pkg> runtime = pkgs(cas, eff, ClasspathResolver.moduleRows(lock, ClasspathResolver.RUNTIME, eff, m.dir()));
-        return new Resolved(lock, LockfileWriter.render(lock), main, test, run, proc, proc, runtime, declared, false);
+        return new Resolved(
+                lock, LockfileWriter.render(lock), main, test, run, runner, proc, proc, runtime, declared, false);
     }
 
     /**
@@ -664,12 +672,23 @@ final class Resolutions {
         List<Lockfile.Artifact> runRows = ClasspathResolver.moduleRows(lock, ClasspathResolver.TEST, b, m.dir());
         runRows.removeIf(row -> b.build().testExcludesDependency(row.moduleGroup(), row.moduleArtifact()));
         List<Pkg> run = pkgs(cas, b, runRows);
+        List<Pkg> runner = pkgs(cas, b, runnerRows(lock, b, m.dir(), runRows));
         boolean declared = !b.dependencies().of(Scope.PROCESSOR).isEmpty();
         List<Pkg> proc = pkgs(cas, b, ClasspathResolver.moduleRows(lock, Set.of(Scope.PROCESSOR), b, m.dir()));
         List<Pkg> testProc =
                 pkgs(cas, b, ClasspathResolver.moduleRows(lock, ClasspathResolver.PROCESSOR_PATH, b, m.dir()));
         List<Pkg> runtime = pkgs(cas, b, ClasspathResolver.moduleRows(lock, ClasspathResolver.RUNTIME, b, m.dir()));
-        return new Resolved(lock, "", main, test, run, proc, testProc, runtime, declared, true);
+        return new Resolved(lock, "", main, test, run, runner, proc, testProc, runtime, declared, true);
+    }
+
+    /** The rows of {@code runRows} only the test platform jk adds reaches, in classpath order. */
+    private static List<Lockfile.Artifact> runnerRows(
+            Lockfile lock, JkBuild b, Path dir, List<Lockfile.Artifact> runRows) {
+        Set<String> only = ClasspathResolver.testRunnerOnlyRows(lock, b, dir);
+        if (only.isEmpty()) return List.of();
+        List<Lockfile.Artifact> out = new ArrayList<>();
+        for (Lockfile.Artifact row : runRows) if (only.contains(row.name())) out.add(row);
+        return out;
     }
 
     /** Lock rows as package files: one per row that names a jar (a checksum). */

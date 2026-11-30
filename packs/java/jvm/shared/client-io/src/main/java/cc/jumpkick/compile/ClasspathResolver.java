@@ -11,6 +11,7 @@ import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.PackageId;
 import cc.jumpkick.model.Scope;
 import cc.jumpkick.repo.ArtifactLocator;
+import cc.jumpkick.resolver.TestEngines;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
@@ -218,6 +219,47 @@ public final class ClasspathResolver {
      */
     public static List<String> addedTestRoots(Lockfile lock, JkBuild module, @Nullable Path moduleDir) {
         return ModuleRoots.testPlatform(module, moduleDir, lock.artifacts());
+    }
+
+    /**
+     * The names of the rows of {@code module}'s test classpath ({@link #TEST}) that only the test
+     * runner's platform reaches: the launcher and engines {@code jk lock} added ({@link
+     * #addedTestRoots}) and what they alone bring, never a row the module's own declarations or a
+     * sibling's pass on. What Surefire's JUnit 4 and TestNG providers never put before the tests
+     * (a TestNG suite asserts {@code org.opentest4j} is absent; the TestNG engine brings it). The
+     * Jupiter added to a module that declares no test dependency is the tests' own: they compile
+     * against it.
+     */
+    public static Set<String> testRunnerOnlyRows(Lockfile lock, JkBuild module, @Nullable Path moduleDir) {
+        List<String> platform = ModuleRoots.testPlatform(module, moduleDir, lock.artifacts());
+        if (platform.isEmpty()) return Set.of();
+        Set<String> runner = new LinkedHashSet<>();
+        Set<String> own = new LinkedHashSet<>(ModuleRoots.own(module, moduleDir, TEST, lock.artifacts()));
+        for (String root : platform) {
+            if (isAddedJupiter(root)) continue;
+            runner.add(root);
+            own.remove(root);
+        }
+        if (runner.isEmpty()) return Set.of();
+        List<Lockfile.Artifact> rows = selected(lock, TEST);
+        Set<String> kept = new HashSet<>();
+        for (Lockfile.Artifact row : reachableArtifacts(rows, own)) kept.add(row.name());
+        Set<String> inherited = ModuleRoots.inherited(module, moduleDir, TEST, lock.artifacts());
+        if (!inherited.isEmpty()) {
+            List<Lockfile.Artifact> passed = selected(lock, ModuleRoots.inheritedRowScopes(TEST));
+            for (Lockfile.Artifact row : reachableArtifacts(passed, inherited)) kept.add(row.name());
+        }
+        Set<String> out = new LinkedHashSet<>();
+        for (Lockfile.Artifact row : reachableArtifacts(rows, runner)) {
+            if (!kept.contains(row.name())) out.add(row.name());
+        }
+        return out;
+    }
+
+    /** Whether {@code root} is the Jupiter {@code jk lock} adds to a module that declares no test dependency. */
+    private static boolean isAddedJupiter(String root) {
+        return PackageId.isMavenPackageKey(root)
+                && PackageId.parse(root).ga().equals(TestEngines.JUPITER.module());
     }
 
     /**

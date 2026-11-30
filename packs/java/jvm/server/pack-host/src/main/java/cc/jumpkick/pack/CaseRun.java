@@ -19,6 +19,7 @@ import cc.jumpkick.test.SandboxJvmFlags;
 import cc.jumpkick.test.SuiteEnvReads;
 import cc.jumpkick.test.SuiteHeapRun;
 import cc.jumpkick.testrunner.TestRunner;
+import cc.jumpkick.testrunner.boot.TestBoot;
 import cc.jumpkick.util.KeychainSandbox;
 import com.sun.management.OperatingSystemMXBean;
 import java.io.BufferedReader;
@@ -61,6 +62,15 @@ final class CaseRun {
 
     /** The runner's own protocol prefix, as its plugin manifest declares it. */
     private static final String PREFIX = new TestRunner().manifest().protocolPrefix();
+
+    /**
+     * The test action's input role of the packages only the test platform jk adds reaches
+     * ({@code Resolutions.Resolved#testRunner}): loaded with jk's runner, below the tests' class path.
+     */
+    static final String RUNNER_CLASSPATH = "runner-classpath";
+
+    /** jk's runner and the packages of {@link #RUNNER_CLASSPATH}, as the test JVM's runner loader reads them. */
+    private final List<String> runnerPath = new ArrayList<>();
 
     private static final Pattern SEGMENT = Pattern.compile("\\[([^:\\]]+):([^\\]]*)\\]");
 
@@ -122,8 +132,11 @@ final class CaseRun {
         Set<String> cp = new LinkedHashSet<>();
         cp.add(TestClassesPath.seen(scan, scratch, x).toString());
         for (Path p : x.inputs("classpath")) cp.add(p.toString());
-        // The runner's jar is self-contained (it carries the plugin SDK and host classes it runs on).
-        cp.add(codeSource(TestRunner.class));
+        // The runner's jar is self-contained (it carries the plugin SDK and host classes it runs on);
+        // it and the platform jars jk adds load below the tests' class path (TestBoot), which holds
+        // what the build declared and the one boot class.
+        runnerPath.add(codeSource(TestRunner.class));
+        for (Path p : x.inputs(RUNNER_CLASSPATH)) runnerPath.add(p.toString());
         Map<String, Object> env = J.map(spec, "env");
         String javaHomeSpec = J.str(spec, "javaHome");
         Path javaHome = javaHomeSpec == null || javaHomeSpec.isBlank()
@@ -133,6 +146,7 @@ final class CaseRun {
         List<String> ordered = Versions.classpath(new ArrayList<>(cp), Planner.feature(javaHome));
         cp.clear();
         cp.addAll(ordered);
+        cp.add(TestBootFiles.write(scratch.resolve("boot")).toString());
         // What the suite reads, recorded as jk's engine records it: files through JFR, the
         // caller's variables through the environment probe; every JVM of the run records there.
         String runner = codeSource(TestRunner.class);
@@ -251,6 +265,7 @@ final class CaseRun {
             TestReads reads, Set<String> cp, Path javaHome, Path results, Set<String> envNames) throws IOException {
         List<Path> keyed = new ArrayList<>();
         for (String entry : cp) keyed.add(Path.of(entry));
+        for (String entry : runnerPath) keyed.add(Path.of(entry));
         keyed.add(javaHome);
         keyed.add(results.getParent()); // this member's outputs, and the run's scratch among them
         String uncacheable = reads.settle(
@@ -309,6 +324,7 @@ final class CaseRun {
             extras.put("TMPDIR", tmpDir.toString());
             List<Path> cpPaths = new ArrayList<>();
             for (String e : cp) cpPaths.add(Path.of(e));
+            for (String e : runnerPath) cpPaths.add(Path.of(e));
             for (String flag : SandboxJvmFlags.forClasspath(extras, cpPaths)) {
                 w.write(quote(flag) + "\n");
             }
@@ -329,8 +345,10 @@ final class CaseRun {
             List<String> trailing = J.strs(spec, "trailingJvmArgs");
             if (trailing.isEmpty()) trailing = List.of("-Djk.plugin.class=" + TestRunner.class.getName());
             for (String a : trailing) w.write(quote(a) + "\n");
+            w.write(quote("-D" + TestBoot.PATH + "=" + String.join(Classpaths.SEPARATOR, runnerPath)) + "\n");
+            w.write(quote("-D" + TestBoot.MAIN + "=" + PluginMain.class.getName()) + "\n");
             w.write("-cp\n" + quote(String.join(Classpaths.SEPARATOR, cp)) + "\n");
-            w.write(PluginMain.class.getName() + "\n");
+            w.write(TestBoot.class.getName() + "\n");
             for (String a : runnerArgs) w.write(quote(a) + "\n");
             for (String a : tags) w.write(quote(a) + "\n");
         }

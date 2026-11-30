@@ -63,7 +63,12 @@ final class CaseLaunches {
                 a.seams.graph().siblings(m, WorkspaceClasspath.TEST_SCOPES, true, a.seams.outputs()))) {
             common.add(J.obj("role", "classpath", "action", s.action(), "output", s.output()));
         }
-        Planner.addPackages(common, a.r.testRuntime(), "classpath");
+        // What the project's tests see is its own test classpath; the launcher and engines jk adds,
+        // and what only they bring, load beside jk's runner below it (CaseRun, TestBoot).
+        List<Resolutions.Pkg> own = new ArrayList<>(a.r.testRuntime());
+        own.removeAll(a.r.testRunner());
+        Planner.addPackages(common, own, "classpath");
+        Planner.addPackages(common, a.r.testRunner(), CaseRun.RUNNER_CLASSPATH);
         Map<String, Object> workerJars = workerJars(a, common);
         List<String> testIds = new ArrayList<>();
         CoverageTools.@Nullable Jacoco jacoco = null;
