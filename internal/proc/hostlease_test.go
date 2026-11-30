@@ -284,6 +284,13 @@ func TestTwoDaemonsRacingForTheLastRoomGrantItOnce(t *testing.T) {
 				t.Fatalf("round %d: both racers were granted 3 GiB of a 4 GiB budget", round)
 			}
 		case <-time.After(50 * time.Millisecond):
+			// The loser still waits: cancelled, it returns, and is waited for, so it is not
+			// writing the shared file when the round's directory is removed (under load the
+			// cleanup met it: "directory not empty").
+			cancel()
+			if second := <-results; second != nil {
+				t.Fatalf("round %d: both racers were granted 3 GiB of a 4 GiB budget", round)
+			}
 		}
 		cancel()
 		first.Release()
