@@ -267,10 +267,10 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   workspace references (gson, assertj, guava), Go subtests with a slash in their name (sentry-go's
   phantom failures), jkd's slots from the cgroup's CPUs. Losses: the test heap ladder runs
   commons-text's and commons-collections' suites two or three times (70 s against Maven's 28 s
-  and the Java-only jk's 18 s); Go tests on caddy and helm at 1.6–2.4× `go test`'s wall and 1.7–1.9×
-  its peak (5.0–6.9 GiB, down from 11–13 GiB with the slots fix); first graph answers syntactic on
-  Go repositories (measured before branch `smallbugs` gave the first answer after `jk build` the
-  exact facts). The slots fix costs the self-host cold build on that 7-CPU box a median 4.3 s
+  and the Java-only jk's 18 s). The five Go rows (branch `gowall`): tests at 0.8–1.15× `go test`'s
+  wall and `jk build -S` at 1.0–1.3× `go build ./...`'s (were 0.9–2.3× and 1.05–1.8×), every
+  graph answer exact and complete after 2–3 asks; left: helm's test step 3–4 s and 1.2 GiB over
+  `go test`'s, and a question asked the instant a build ends answers syntactically. The slots fix costs the self-host cold build on that 7-CPU box a median 4.3 s
   (71.6 against 67.3 s, three runs each, wide spread) for a 25–40% lower peak (`e2e/BENCH.md`).
 - **Kotlin and Groovy exact facts: done.** References bind across Java, Kotlin and Groovy
   (`TestJavaGraphKotlinExact`, `TestJavaGraphGroovyExact`); an edited Kotlin file is compiled by

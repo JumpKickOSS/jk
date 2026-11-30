@@ -812,7 +812,7 @@ javadoc that needs `<additionalDependencies>` is imported lenient (`SourceTreePl
 `TestJavaImportParentPins`); the Go pack keeps a subtest whose name holds a slash under the test
 that ran it (`testjson`, `TestSlashInASubtestName`); jkd's slots default to `GOMAXPROCS`, the
 cgroup's CPUs. Not done: see the tickets there (multi-release jars, a member's test classes, the
-test heap ladder, Go test peaks, Go build tags in the exact pass, and those below).
+test heap ladder, and those below).
 
 **Import fixes for the scoreboard (branch `importfix`, worker S12, 2026-11-30).** `jk import` keeps
 a POM's Java 8 to 16 (compiled with `--release`; `TestJavaImportKeepsJava8`), writes `java = 9` for
@@ -847,6 +847,26 @@ is warned about. `TestJavaDayOneExamples` runs a pack program's check as written
 Lint, build variants, running build logic, the batteries whose Java was not cut (Quarkus,
 Android, JavaFX, Grails, Hibernate, IntelliJ, Lint), third-party plugins, `--aot-cache`, `jk dev`
 (`docs/parity-audit.md` section 7).
+
+**Go against the go command (branch `gowall`, 2026-11-30).** A member plans one `go test -json`
+over `./...` (or the selected packages), as `go test ./...` runs, not one per package: `jk test`
+plans no `go build` before it (it compiles and reports packages without tests), and a compile
+error it reports fails the job as a build (exit 1). `go build ./...` writes the host's executables
+(`-o <dir>/`; it links every main package anyway); links remain for other targets and `jk run`.
+`go vet` is `jk check`'s, and `jk build`'s after the build with `[go] vet = true`. The exact pass
+reads build constraints before listing (`gograph/passplan.go`): only the platforms files are for,
+cgo sources through cgo's own output in the host pass (`//line` back to the source), tag groups
+with this platform's cgo, passes for other platforms and tags checking dependencies from source
+(nothing compiles for them), a file no configuration of the toolchain builds (`ignore`, an older
+Go's fallback) never built. A usages answer counts only the packages that can use the target's (a
+nested module that does not compile and does not import it no longer makes it incomplete), and a
+file the pack answers with an exact fragment holding no fact (a `_` directory) counts as one no
+build compiles. The pass a background refresh starts after a build yields to the workspace's
+builds (`graphsvc/yield.go`). Tests: `TestPlanVerbs`, `TestPlanActions`, `TestOutcomeExitCodes`,
+`TestPlanPasses`, `TestMemberCgo`, `TestUsagesCompletenessPerPackage`, `TestNoFactsFileIsNoBuild`,
+`TestBackgroundPassYieldsToJobs`; the scoreboard's Go rows (`docs/scoreboard.md`). Not done: one
+`go test` per `go.work` workspace (a process per module now); the first answer asked the instant a
+build ends (before the refresh after it) is syntactic, as on main.
 
 **Agent wiring and MCP parity (branch `agents`, 2026-11-28).** `jk agents` (agents/setup) writes jk's
 AGENTS.md section and each agent's files as the Java jk did (Claude Code: CLAUDE.md import,

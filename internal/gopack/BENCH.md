@@ -89,3 +89,60 @@ now names the struct that declares it instead of a `Descriptor#Field` no declara
 Reproduce: `jk-gocacheprog` built from `./cmd/jk-gocacheprog`, the bench loop is plain shell over
 `go build|vet|test` with `GOCACHE` and `GOCACHEPROG` set as above; the extraction figure is
 `JK_GOGRAPH_REPO=<copy> go test ./internal/gopack/gograph -run TestExtractRepository -v`.
+
+## What jk adds over the go command on large modules (branch `gowall`, 2026-11-30)
+
+BocaBox (Ryzen 9 7900X, 24 threads, 30 GiB), Go 1.27.3, the scoreboard's pinned caddy v2.10.2 and
+helm v3.19.0 (`docs/scoreboard.md`), module cache warm, build cache emptied where it says cold.
+Other workers ran beside these: the one-minute load is in brackets, single runs each. Peak is the
+largest sum of the resident sets of the process tree, sampled every 100 ms
+(`treepeak.py`-style sampling, as the scoreboard does).
+
+The go command alone, helm (caddy in the second column):
+
+| | helm | caddy |
+|---|---|---|
+| `go build ./...`, cold | 17.0 s, 1.8 GiB (18) | 11.8 s, 1.3 GiB (32) |
+| `go vet ./...` after it | 5.4 s, 1.7 GiB (21) | |
+| `go build ./...` and `go vet ./...` at once, cold | 28.6 s, 4.5 GiB (24) | 19.4 s, 3.3 GiB (39) |
+| `go build -o <dir>/ ./...` after a build (the link alone) | 3.0 s, 1.2 GiB (17) | 1.3 s, 0.9 GiB (25) |
+| one `go test -json` per package with tests, all at once, after a build (jk's plan before) | 36.2 s, 10.7 GiB (56) | 16.2 s, 9.0 GiB (57) |
+| one `go test -json ./...` after a build (jk's plan now) | 28.9 s, 8.3 GiB (31) | 10.1 s, 8.3 GiB (46) |
+
+What jk did beyond the go command, and what changed:
+
+- **A go test per package.** Each process loads and hashes the dependency graph again, vets its
+  package and starts its own compiles with every CPU: 47 compiles and 24 go processes at helm's
+  peak. Now one `go test -json` per module over `./...` (or the selected packages), as
+  `go test ./...` runs; results stay per package. `go test ./...` compiles and reports packages
+  without tests too, so `jk test` plans no `go build` before it.
+- **Links twice.** `go build ./...` links every main package and discards the executables; the
+  host's link actions linked them again (helm 3 s after the build). The build now writes them.
+- **Vet beside the build.** `jk build` ran `go vet ./...` beside `go build ./...`: two go
+  processes compiling the same packages at once, 1.7× the build's wall and 2.5× its peak on helm.
+  `go vet` is now `jk check`'s, and `jk build`'s after the build with `[go] vet = true`.
+- **The exact graph pass after a build** runs beside the next command. Its other platforms'
+  passes compiled the dependencies of the packages holding their files for each platform:
+
+| exact pass after a build (host cache warm) | helm | caddy |
+|---|---|---|
+| other platforms with export data (before) | 3.3 s, 987 MiB (34) | 11.8 s, 1.8 GiB (40) |
+| other platforms from source (now) | 0.8 s, 425 MiB (31) | 1.1 s, 651 MiB (35) |
+
+  Same facts both ways (374 and 285 files exact, no problem). It also yields now: a pass the
+  refresh after a build starts does not run beside the workspace's next build or test (graphsvc
+  `yield.go`); before, it compiled the same packages as the test at the same time (go-sqlite3's
+  test step held two `cc1` of the sqlite amalgamation: 957 MiB against `go test`'s 446).
+
+## Which passes run (2026-11-30)
+
+The exact pass reads the build constraints of the files the host pass leaves before listing
+anything (`gograph/passplan.go`): a platform no file is for is not listed; cgo sources are read
+by the host pass through the files cgo writes for them; tags are grouped by what each file needs,
+with this platform's cgo setting. `TestMemberOnTree` (`JK_GOGRAPH_MEMBER=<tree>`), cold build
+cache, main against the branch (load in brackets):
+
+| | main | branch |
+|---|---|---|
+| cobra (36 files) | 11.8 s, every other platform listed (60) | 5.5 s, windows alone (49) |
+| go-sqlite3 (74 files) | 39.5 s, 38 files exact, 49 problems (`undefined: VTab`: tagged tests checked with cgo off) (45) | 23.4 s, 73 files exact, 1 problem (34); then 74 of 74, none (the ignore-tagged upgrade tool never built; C's opacity no error) |

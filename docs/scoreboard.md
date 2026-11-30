@@ -67,11 +67,11 @@ Go jk cells: import, `build -S`, `test --continue` (passed/failed/skipped, then 
 | mockito | Gradle Kotlin DSL, multi-project (Java, Kotlin and Groovy tests) | pass (report: 53 items, 30 not mapped) | pass | **fails**: cannot find symbol 419/2038/66 (gradle pass 2415/0/97) | mixed: 1749 sites, 757 verified, **not complete** | pass (none declared) | 71.4 s† / 121.2 s / — (13 / 4 / —) | 2.4 GiB† / 6.6 GiB / — |
 | hoplite | Gradle Kotlin DSL, multi-project, Kotlin | pass (report: 7 items, 0 not mapped) | pass | **fails**: EnvPropertySourceTest: Unable to make field final java.util.Map java.util.Collections$UnmodifiableMap.m accessible 241/26/0 (gradle fails 263/4/0) | mixed: 21 sites, 21 verified, **not complete** | **fails**: the lock does not cover hoplite-arrow (frozen) | 28.7 s† / 35.8 s† / — (2 / 20 / —) | 2.6 GiB† / 3.2 GiB† / — |
 | spock-example | Gradle Groovy DSL, Groovy (Spock) | pass (report: 4 items, 3 not mapped) | pass | pass 45/0/0 (gradle pass 40/0/0) | mixed: 3 sites, 0 verified, **not complete** | pass (none declared) | 2.9 s / 10.9 s / 5.8 s (4 / 8 / 9) | 0.7 GiB / 1.0 GiB / 1.2 GiB |
-| cobra | Go, one module | — | pass | pass 402/0/0 (go pass 424/0/0) | exact: 14 sites, 14 verified, complete (first answer syntactic; 5 asks, 21 s) | pass (none declared) | 4.4 s / 2.8 s / — (1 / 6 / —) | 0.7 GiB / 0.4 GiB / — |
-| go-sqlite3 | Go, cgo | — | pass | pass 77/0/1 (go pass 80/0/1) | mixed: 25 sites, 2 verified, **not complete** (first answer syntactic; 25 asks, 122 s) | pass (none declared) | 28.9 s / 35.1 s / — (3 / 3 / —) | 0.5 GiB / 0.4 GiB / — |
-| sentry-go | Go, go.work of 18 modules | — | pass | **fails**: test TestKeepAlive AsyncTransport failed: unexpected TCP connection reuse 561/2/1 (go fails 618/3/1) | mixed: 11 sites, 5 verified, **not complete** (first answer syntactic; 25 asks, 124 s) | pass (none declared) | 9.4 s† / 4.2 s† / — (1 / 4 / —) | 1.6 GiB† / 0.5 GiB† / — |
-| caddy | Go, one large module | — | pass | **fails**: test github.com/caddyserver/caddy/v2/caddytest TestLoadUnorderedJSON failed: unable to contact caddy server. Post "ht... 605/59/0 (go fails 642/60/0) | syntactic: 59 sites, 0 verified, **not complete** | pass (none declared) | 49.2 s† / 20.7 s† / — (10 / 3 / —) | 4.9 GiB† / 2.6 GiB† / — |
-| helm | Go, Kubernetes client CLI | — | pass | pass 1364/0/13 (go pass 1508/0/13) | exact: 3 sites, 3 verified, complete (first answer syntactic; 5 asks, 21 s) | pass (none declared) | 75.4 s / 43.6 s / — (14 / 9 / —) | 6.7 GiB / 3.9 GiB / — |
+| cobra | Go, one module | — | pass | pass 402/0/0 (go pass 424/0/0) | exact: 14 sites, 14 verified, complete (first ask after `jk test` mixed; 2 asks, 5 s) | pass (none declared) | 1.7 s / 1.5 s / — (9 / 10 / —) | 0.4 GiB / 0.4 GiB / — |
+| go-sqlite3 | Go, cgo | — | pass | pass 78/0/0 (go pass 81/0/0) | exact: 24 sites, 4 verified, complete (the other 20 under `_example/`, which no build compiles; first ask after `jk test` mixed; 2 asks, 5 s) | pass (none declared) | 34.4 s / 42.1 s / — (7 / 7 / —) | 0.5 GiB / 0.4 GiB / — |
+| sentry-go | Go, go.work of 18 modules | — | pass | **fails**: test TestKeepAlive AsyncTransport failed: unexpected TCP connection reuse 561/2/1 (go fails 618/3/1) | exact: 11 sites, 5 verified, complete (the other 6 under `_examples/`; first ask after `jk test` syntactic; 3 asks, 10 s) | pass (none declared) | 2.8 s† / 2.7 s† / — (4 / 11 / —) | 0.5 GiB† / 0.6 GiB† / — |
+| caddy | Go, one large module | — | pass | **fails**: test TestManageIdentity default_issuer_when_none_specified failed 605/59/0 (go fails 642/60/0) | exact: 59 sites, 59 verified, complete (first ask after `jk test` syntactic; 2 asks, 5 s) | pass (none declared) | 10.6 s† / 10.1 s† / — (5 / 13 / —) | 8.9 GiB† / 7.6 GiB† / — |
+| helm | Go, Kubernetes client CLI | — | pass | pass 1364/0/13 (go pass 1508/0/13) | exact: 3 sites, 3 verified, complete (first ask after `jk test` syntactic; 2 asks, 5 s) | pass (none declared) | 32.3 s / 28.6 s / — (10 / 17 / —) | 9.7 GiB / 8.5 GiB / — |
 
 Each row's cause, in one line (the numbers are the tickets below; "fix n" the fixes):
 
@@ -106,12 +106,13 @@ Each row's cause, in one line (the numbers are the tickets below; "fix n" the fi
   263/4/0: 22 cases need `--add-opens java.base/java.util` (Gradle runs them on its
   `jvmToolchain(11)`, jk on 17 or later; the import says so), 4 more as Gradle's own (20).
 - **spock-example**: green; the graph's Groovy answer inferred only (14).
-- **cobra**, **helm**: green; first graph answer syntactic (13); helm's test wall and peak (12).
-- **go-sqlite3**: green (cgo); the graph's exact pass reads build-tagged files (13).
+- **cobra**, **go-sqlite3**, **helm**: green, the graph answer exact and complete; test walls and
+  peaks within noise of `go test`'s but helm's (+3–4 s, +1.2 GiB in two runs: ticket 12). The Go
+  rows were measured again on BocaBox (24 CPUs, branch `gowall`, below), not `bocaminipc-1`.
 - **sentry-go**: fails what `go test` fails here (`TestKeepAlive`, a connection-reuse check) after
-  fix 4; graph not complete (13).
+  fix 4; the graph answer exact and complete since branch `gowall`.
 - **caddy**: fails what `go test` fails here (59 against 60, the integration tests that need fixed
-  ports and an ACME server); test peak and wall (12).
+  ports and an ACME server); the test peak is the number of links that overlap (16 against 14).
 
 ## Fixed on this branch (each with its test)
 
@@ -155,6 +156,44 @@ row at load 15, S13's runs beside it):
 | 10 | `module-info.java` below 9 written `java = 9`; `maven.compiler.testRelease` as `[javac.test] release`; `-Xlint:-exports` where Maven's compile excluded the descriptor | gson: `-source 8` modules, then `-Werror` → builds | `PomImporter`, `PluginFacts.testLevel` | `PomLevelImportTest` |
 | 11 | kotlinc `-jvm-target 1.8` for Java 8; a compiler plugin's exception a protocol diagnostic; Kotlin pins below 2.0 raised to 2.0.21 and kotlinc at the stdlib's `-api-version` | hoplite: kotlinc exit 70 with no diagnostic → builds, 241/26 | `KotlinCompiler`, `CompilerProtocol`, `ImportedKotlin`, `KotlinResolver`, `PH/Langs.java` | `CompileSpecTest`, `CompilerProtocolTest`, `ImportedKotlinTest` |
 
+## Branch `gowall` (2026-11-30): the Go rows against the go command
+
+Tickets JK-4X356, JK-WW689, JK-YH35Y, JK-7G5MD, JK-2MH5A. Where the time went and what changed
+(`internal/gopack/BENCH.md` has the go command's own decomposition):
+
+| fix | what | where | test |
+|---|---|---|---|
+| 6 | One `go test -json` per module over `./...` (or the selected packages), not one per package: each process loaded and hashed the dependency graph again and started its own compiles with every CPU (helm: 47 compiles and 24 go processes at its peak). `jk test` plans no `go build` first; a compile error in the test step exits 1 | `internal/gopack/plan.go`, `internal/pipeline/events.go` | `TestPlanVerbs`, `TestOutcomeExitCodes` |
+| 7 | `go build ./...` writes the host's executables (`-o <dir>/`): it linked every main package and threw them away, then the link actions linked them again | `internal/gopack/plan.go` | `TestPlanActions`, `TestContract` |
+| 8 | `go vet ./...` no longer runs beside the build (two go processes compiling the same packages): it is `jk check`'s, and `jk build`'s after the build with `[go] vet = true` | `internal/gopack/plan.go` | `TestPlanActions` |
+| 9 | The exact pass reads build constraints first: only the platforms files are for (cobra: windows alone), cgo sources through cgo's output in the host pass, tag groups with this platform's cgo (go-sqlite3: 49 type errors from tagged tests checked with cgo off), other platforms and tags from source (no compile for them), a file no configuration of the toolchain builds never built | `internal/gopack/gograph/passplan.go`, `member.go` | `TestPlanPasses`, `TestMemberCgo` |
+| 10 | A usages answer counts only the packages that can use the target's; a file the pack answers with an exact fragment holding no fact (`_example/`) counts as one no build compiles | `internal/graph/query`, `internal/graphsvc/nobuild.go` | `TestUsagesCompletenessPerPackage`, `TestNoFactsFileIsNoBuild` |
+| 11 | The exact pass the refresh after a build starts yields to the workspace's builds (it compiled beside `jk test`: two `cc1` of the sqlite amalgamation at go-sqlite3's peak) | `internal/graphsvc/yield.go`, `internal/front` | `TestBackgroundPassYieldsToJobs` |
+
+Measured on BocaBox (Ryzen 9 7900X, 24 CPUs, 30 GiB) beside other workers (one-minute load in
+brackets), a fresh home per run: `main` once, the branch twice, `go build ./...` and `go test
+./...` beside them; peaks are the process tree's.
+
+| | `jk build -S`: main / branch | `go build ./...` | `jk test`: main / branch | `go test ./...` | test peak: main / branch / go |
+|---|---|---|---|---|---|
+| cobra | 3.7 s / 3.2, 2.9 s | 2.5 s | 2.4 s / 1.7, 1.7 s (16 / 9, 13) | 1.5 s (10) | 1.1 / 0.4, 0.3 / 0.4 GiB |
+| go-sqlite3 | 23.5 s / 22.6, 22.3 s | 22.4 s | 36.4 s / 34.4, 34.3 s (11 / 7, 8) | 42.1 s (7) | 0.9 / 0.5, 0.5 / 0.4 GiB |
+| sentry-go | 7.8 s / 5.2, 5.0 s | 4.6 s | 6.3 s / 2.8, 2.8 s (4 / 4, 6) | 2.7 s (11) | 2.0 / 0.5, 0.5 / 0.6 GiB |
+| caddy | 24.8 s / 17.1, 17.4 s | 15.4 s | 19.3 s / 10.6, 10.6 s (7 / 5, 9) | 10.1 s (13) | 8.0 / 8.9, 9.0 / 7.6 GiB |
+| helm | 35.5 s / 20.4, 20.8 s | 19.6 s | 38.3 s / 32.3, 31.7 s (28 / 10, 9) | 28.6 s (17) | 11.3 / 9.7, 9.8 / 8.5 GiB |
+
+Graph answers (the usages question after `jk test`): main exact and complete on cobra, caddy and
+helm only after 3–10 asks (10–48 s), never on go-sqlite3 (23 of 25 sites ambiguous) or sentry-go
+(mixed after two minutes); the branch exact and complete on all five after 2–3 asks (5–10 s). The
+first ask after `jk test` is no longer exact on caddy and helm, where it was while the exact pass
+ran beside the test: the pass now waits for the test and starts when it ends. Asked 3 s after
+`jk build -S` (no test between), cobra's first answer is exact and complete (main: mixed); asked
+the instant the build ends it is syntactic on both (the refresh after the build has not started).
+
+Left: `jk build -S` 0.4–1.7 s over `go build ./...` (jkd's plan lists `-deps -test`, which
+fetches the test-only modules on a cold module cache, and jkd's start); helm's test wall and peak
+(ticket 12); caddy's and helm's peaks move with how many links overlap (14–16 here).
+
 ## Tickets to file
 
 1. **Java: the test heap ladder learns nothing and starts at 384 MiB.** commons-text's suite runs out of the planned 384 MiB (its `TextStringBuilderTest.testOutOfMemoryError` exhausts the heap on purpose), runs again at 768 MiB, runs out, and passes at 1.5 GiB: three whole runs, 70–95 s against Maven's 28 s and the Java-only jk's 17.7 s (whose test JVMs start at `-Xmx1856m`). commons-collections climbs once (384 → 768 MiB): 128–148 s against the Java-only jk's 68 s. A second run in the same home climbs again. Remember the heap a suite needed (as `rememberWalls` does its walls), or start nearer the Java-only jk's. `PH/CaseRun.climb`, `TestJvms`; beside the `jvmtree` branch's work. Reproduce: `JK_E2E_SCOREBOARD=<dir> JK_E2E_NETWORK=1 go test ./e2e -count=1 -timeout 0 -v -run 'TestRealProjects/commons-text$'`.
@@ -168,8 +207,15 @@ row at load 15, S13's runs beside it):
 9. (fixed on branch `importfix`, see fixes 6 to 11) **Gradle import: Kotlin raised to 2.4.10 beside the project's 1.9.25 pins.** hoplite: 'Kotlin 1.9.25 is below JumpKick's minimum; wrote kotlin = "2.4.10"', but the members keep `kotlin-stdlib = "1.9.25"` and `kotlin-reflect = "1.9.25"` as exact pins. The resolve of hoplite-aws-kotlin then fails (the AWS SDK needs stdlib ≥ 2.0.10, which Gradle's conflict resolution takes), and kotlinc 2.4.10 compiles hoplite-core's 99 files, then exits 70 without a diagnostic (the Java-only jk's kotlinc too; the pins as its cause is unverified). Raise or drop the stdlib pins with the compiler; give kotlinc's exit 70 its log. Reproduce: `JK_E2E_SCOREBOARD=<dir> JK_E2E_NETWORK=1 go test ./e2e -count=1 -timeout 0 -v -run 'TestRealProjects/hoplite$'`.
 10. (fixed on branch `importfix`, see fixes 6 to 11) **Spring Boot: the pack never finds the main class itself.** spring-petclinic declares no main; the Java-only jk packs its Boot jar by scanning the compiled classes for the unique main (`PlannerPlugin.resolvedMain`, `MainClassScanner.scanUnique`); the pack hands the packager only `[java.application] main` (`PH/Planner.mainClass`), and the build fails 'no main class for the Boot jar; set [application] main' (the message names jk's flat table, not `[java.application]`). With the main declared it builds and tests as Maven does. Reproduce: `JK_E2E_SCOREBOARD=<dir> JK_E2E_NETWORK=1 go test ./e2e -count=1 -timeout 0 -v -run 'TestRealProjects/spring-petclinic$'`.
 11. **Quarkus (a known row).** quarkus-getting-started: 'not built: the [quarkus] battery is not supported by the Java pack yet', as `docs/parity-audit.md` says. Reproduce: `JK_E2E_SCOREBOARD=<dir> JK_E2E_NETWORK=1 go test ./e2e -count=1 -timeout 0 -v -run 'TestRealProjects/quarkus-getting-started$'`.
-12. **Go: test wall and peak on large modules.** Before fix 5, caddy's `jk test --continue` peaked at 11.3–12.0 GiB (16–18 `link`, 94–101 `vet`, 20 `go`) and helm's at 12.2–13.1 GiB; after it, 5.0 and 6.8–6.9 GiB, against `go test ./...`'s 2.6–3.0 and 3.9–4.1 GiB; the test walls 44–49 s against 21–33 s (caddy) and 75–88 s against 44–46 s (helm); helm's `jk build -S` 105–117 s against `go build ./...`'s 47–49 s. One go test step per package, each linking and vetting its own. Reproduce: `JK_E2E_SCOREBOARD=<dir> JK_E2E_NETWORK=1 JK_E2E_SCOREBOARD_REF=1 go test ./e2e -count=1 -timeout 0 -v -run 'TestRealProjects/(caddy|helm)$'`.
-13. **Go graph: build-tagged files in the exact pass; first answers syntactic.** go-sqlite3: 'the exact pass of member . reported 49 problems (first: sqlite3_opt_vtable_test.go: undefined: VTab)' (a `sqlite_vtable` build-tag file): 23 of 25 sites ambiguous after two minutes. caddy's answer stays syntactic for two minutes. cobra and helm reach exact only after 20–26 s of asking (first answer syntactic; the `smallbugs` branch gives the first answer after a build the build's facts). Reproduce: `JK_E2E_SCOREBOARD=<dir> JK_E2E_NETWORK=1 go test ./e2e -count=1 -timeout 0 -v -run 'TestRealProjects/go-sqlite3|caddy$'`.
+12. **Go: helm's test step 3–4 s and 1.2 GiB over `go test ./...`** (after branch `gowall`, which
+    took caddy and helm from 1.9× and 1.3× `go test`'s wall to 1.05× and 1.1×). Two runs each,
+    load 9–17; the peak is links (13–14 against 12). Unread: what `jk-gocacheprog` adds to a test
+    step whose compiles hit (its cold overhead is 3–12%, `internal/gopack/BENCH.md`), and jkd's
+    own share. Reproduce: `JK_E2E_SCOREBOARD=<dir> JK_E2E_NETWORK=1 JK_E2E_SCOREBOARD_REF=1 go test ./e2e -count=1 -timeout 0 -v -run 'TestRealProjects/helm$'`.
+13. **Go graph: the first answer asked the instant `jk build` ends is syntactic** (branch
+    `gowall` made every Go row's answer exact and complete; on main too). The question arrives
+    before the refresh after the build (`afterJob`) has started the exact pass; 3 s later it is
+    exact. A question could wait for that refresh when a build of the workspace has just ended.
 14. **Groovy: a Spock project's usages are inferred only.** spock-example: `Publisher.send` answers 3 sites, all inferred, 'not complete' (Groovy's dynamic calls are inferred, `docs/parity.md`); the case counts differ from Gradle's (45 against 40) without a failure on either side. Reproduce: `JK_E2E_SCOREBOARD=<dir> JK_E2E_NETWORK=1 go test ./e2e -count=1 -timeout 0 -v -run 'TestRealProjects/spock-example$'`.
 15. **commons-lang: the test step 196–235 s against Maven's 166 s.** No heap climb; `FastDateParser_TimeZoneStrategyTest` takes 83 s against Maven's 34 s: the pack's test JVM sees more locales (S1's finding: more cases). Both fail the same 9 `FastDatePrinterTimeZonesTest` cases on this machine's JDK 17 (America/Edmonton, MDT against MST): not jk's. Reproduce: `JK_E2E_SCOREBOARD=<dir> JK_E2E_NETWORK=1 go test ./e2e -count=1 -timeout 0 -v -run 'TestRealProjects/commons-lang$'`.
 16. **Measurement: the heavy lock does not serialize workers on bocaminipc-1.** Another worker's `flock /var/tmp/jkd-heavy.lock` held a lock on a different mount (device 00:57) than this one's (00:5a): their runs and these ran at once (loads to 51 after 03:55 UTC). Rows measured then say so by their load. 
