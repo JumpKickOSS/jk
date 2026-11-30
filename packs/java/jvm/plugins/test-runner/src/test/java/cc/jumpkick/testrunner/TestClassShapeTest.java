@@ -105,8 +105,12 @@ class TestClassShapeTest {
             throws IOException {
         TestClassShape shape = shape(tmp, JUnit3StyleFixture.class, TagEmptiedFixture.class, StaticInitFixture.class);
         assertThat(shape.mayBeJUnit4(JUnit3StyleFixture.class.getName())).isTrue();
-        assertThat(shape.mayBeJUnit4(TagEmptiedFixture.class.getName())).as("a Jupiter test").isFalse();
-        assertThat(shape.mayBeJUnit4(StaticInitFixture.class.getName())).as("a helper").isFalse();
+        assertThat(shape.mayBeJUnit4(TagEmptiedFixture.class.getName()))
+                .as("a Jupiter test")
+                .isFalse();
+        assertThat(shape.mayBeJUnit4(StaticInitFixture.class.getName()))
+                .as("a helper")
+                .isFalse();
         assertThat(shape.mayBeJUnit4("com.example.Absent")).as("unreadable").isTrue();
     }
 
