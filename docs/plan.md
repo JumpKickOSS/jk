@@ -855,7 +855,9 @@ carries `[java.manifest]` (`TestJavaJarManifest`). The formatter's slow-file not
 not a failed file (`FormatEventsTest`), and the import shortener keeps a reference qualified where
 a variable of the same name obscures the type (`FqcnShortenerTest`). jkd gives a workspace a new
 pack manager when its output root moves (a `jk.toml` written by `jk import`;
-`TestOutputRootFollowsTheManifest`). Gradle's `forkEvery` is `[java.test] classes-per-jvm`
+`TestOutputRootFollowsTheManifest`); the new manager reads the root's remembered memory from the
+journal as the old one did and takes the ceilings the old one's retries raised
+(`TestReplacingManagerInheritsRaisedCeilings`). Gradle's `forkEvery` is `[java.test] classes-per-jvm`
 (`TestJavaImportGradleBuild`). A member planned alone takes the root catalog's pins
 (`WorkspaceMergeTest`). Not done: gson's JPMS suite on the module path and its ProGuard-processed
 test class, assertj's own soft-assertion stack tests (jk's runner frame at the stack's bottom) and
