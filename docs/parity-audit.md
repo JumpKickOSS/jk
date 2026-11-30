@@ -145,11 +145,11 @@ and tested on bocaminipc-2, `jk run` checked by hand; numbers beside the Java-on
 
 | scenario | build | test | run | left |
 |---|---|---|---|---|
-| angular | `npm ci`, `ng build` → `dist/angular/browser` | 2 Vitest cases (`ng test`, exit status) | refused: static files, no server (the Java-only jk refused too) | `[java.image] kind = "static"` is unread (ticket) |
-| next-standalone | `next build` → `.next` | `vitest run` | serves (staged standalone server, chunks 200) | — |
+| angular | `npm ci`, `ng build` → `dist/angular/browser` | 2 Vitest cases (`ng test` on Angular's Vitest builder, JUnit) | refused: static files, no server (the Java-only jk refused too) | `[java.image] kind = "static"` is unread (ticket) |
+| next-standalone | `next build` → `.next` | `vitest run` | serves (staged standalone server, chunks 200; the day-one test now knows Next's "Ready in" line) | — |
 | sveltekit-node | `vite build`, adapter-node → `build/` | `npm run check` (svelte-check, exit status) | serves | — |
 | spring-boot-spa | web's bundle in app's jar under `static/` | app 2 cases + web's Vitest cases | serves the UI | guard (the guard row) |
-| two-frontends | admin's bundle in app's jar; storefront a Next server | app + both front ends' Vitest cases | `-m app` serves the admin UI, `-m storefront` the storefront | guard |
+| two-frontends | admin's bundle in app's jar; storefront a Next server | app + both front ends' Vitest cases | `-m app` serves the admin UI, `-m storefront` the storefront; plain `jk run` at the root asks which of the two | guard |
 | vite-react | web's bundle in app's jar under `static/` | app 2 cases + web's Vitest case | serves the UI and `/api/hello` | guard |
 | vite-sidecar | `web/` split off as a member; its bundle in the jar under `static/` | 1 case | the API serves (the UI is Vite's, under `jk dev`) | `jk dev` |
 | hotel-reservations | frontend's Angular bundle in `rest`'s jar (95 `static/` entries) | see below | needs Postgres (`compose.yaml`) | `dev`, `test -g`, guard; ArchUnit |
