@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -306,5 +307,34 @@ func TestLockPackTextIsMultiLine(t *testing.T) {
 				t.Errorf("read back %q, want %q (%v)", m.Members["app"], tc.value, err)
 			}
 		})
+	}
+}
+
+// The Java pack's section beside its member texts: one row per rule pack a guard root extends
+// ([[pack.java.guards]], packs/java/DESIGN.md), written as TOML rows and read back as the same JSON.
+func TestLockPackSectionRowsRoundTrip(t *testing.T) {
+	sec := json.RawMessage(`{"members":{".":"version = 1\n"},"guards":[` +
+		`{"root":".","pack":"cc.jumpkick.guards:library","version":"0.70.0","sha256":"` + strings.Repeat("ab", 32) + `","source":"pack:java"},` +
+		`{"root":"svc","pack":"com.acme:rules","version":"1.2","sha256":"` + strings.Repeat("cd", 32) + `","source":"central+https://repo.maven.apache.org/maven2"}]}`)
+	l := &Lock{Packs: map[string]json.RawMessage{"java": sec}}
+	data, err := l.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(string(data), "\n[[pack.java.guards]]\n"); n != 2 {
+		t.Errorf("%d [[pack.java.guards]] rows, want 2:\n%s", n, data)
+	}
+	back, err := ParseLock("jk-lock.toml", data)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, data)
+	}
+	var want, got any
+	_ = json.Unmarshal(sec, &want)
+	if err := json.Unmarshal(back.Packs["java"], &got); err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("read back %v, want %v (%v)", got, want, err)
+	}
+	again, err := back.Encode()
+	if err != nil || !bytes.Equal(again, data) {
+		t.Errorf("second encode differs (%v):\n%s\nwant\n%s", err, again, data)
 	}
 }
