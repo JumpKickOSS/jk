@@ -88,6 +88,29 @@ class MembersTest {
     }
 
     /**
+     * guava-gwt's {@code guava-testlib-tests = { workspace = true, name = "guava-testlib" }}: the
+     * reference names its sibling by {@code name}, not by its key, as jk's model reads it.
+     */
+    @Test
+    void aWorkspaceReferenceNamesItsSiblingByItsName(@TempDir Path dir) throws Exception {
+        Path gwt = Files.createDirectories(dir.resolve("guava-gwt"));
+        Files.writeString(
+                gwt.resolve("jk.toml"),
+                "name = \"guava-gwt\"\n[java]\nversion = 17\n[java.test-dependencies]\n"
+                        + "guava-testlib-tests = { workspace = true, name = \"guava-testlib\" }\n");
+        Map<String, Object> r = new Members(() -> "s")
+                .read(J.obj(
+                        "member", "guava-gwt",
+                        "dir", gwt.toString(),
+                        "version", "33.5.0",
+                        "workspace", java.util.List.of(
+                                J.obj("member", "guava-gwt", "name", "guava-gwt", "packs", java.util.List.of("java")),
+                                J.obj("member", "guava-testlib", "name", "guava-testlib", "packs", java.util.List.of("java")))));
+        assertThat(J.maps(r, "diagnostics")).isEmpty();
+        assertThat(J.strs(r, "dependsOn")).containsExactly("guava-testlib");
+    }
+
+    /**
      * Packages come in scope order, whatever order the model's map iterates in: that map is an
      * immutable copy whose order changes from one JVM to the next, and jkd compares a cached
      * member/read with a restarted host's answer (a difference re-plans everything).

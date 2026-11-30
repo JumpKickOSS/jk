@@ -443,7 +443,11 @@ final class Members {
             boolean test = e.getKey().tomlSection().startsWith("test");
             for (Dependency d : e.getValue()) {
                 if (d.isWorkspace()) {
-                    String sibling = siblingByName.get(d.library());
+                    // The name it refers to: the key, or its own name = (guava-gwt's
+                    // guava-testlib-tests = { workspace = true, name = "guava-testlib" }), as jk's
+                    // model (WorkspaceMerge) reads it.
+                    String ref = d.workspaceName() != null ? d.workspaceName() : d.library();
+                    String sibling = siblingByName.get(ref);
                     if (sibling != null) {
                         (test ? testSiblings : mainSiblings).add(sibling);
                         continue;
@@ -460,7 +464,7 @@ final class Members {
                     if (jkWorkspace) continue;
                     // In jkd's workspace the root's [workspace.java.dependencies] is that catalog
                     // (what jk import writes for a parent POM's pins): its coordinate.
-                    String[] pinned = catalogEntry(p, d.library());
+                    String[] pinned = catalogEntry(p, ref);
                     if (pinned != null) {
                         packages.add(J.obj(
                                 "package", "maven:" + pinned[0],
