@@ -11,8 +11,9 @@ import org.jspecify.annotations.Nullable;
  * Manifest text read in place of the files on disk while a {@link #reading} call runs, on its thread
  * and the pool tasks and threads it starts ({@link ContextPropagator carried}): how {@code jk update}
  * resolves pin moves nobody has accepted without writing them, and how the jkd pack host reads
- * manifests written in jkd's format as the flat text this model knows. {@link JkBuildParser}, the
- * {@link TomlScan} line scanner and the rules-file reader consult it; while one is bound, {@link RequestScope} keeps
+ * manifests written in jkd's format as the flat text this model knows, and its guard the lock's facts
+ * as a {@code jk-lock.toml} of this model's format. {@link JkBuildParser}, the {@link TomlScan} line
+ * scanner, the rules-file reader and {@code LockfileReader.read} consult it; while one is bound, {@link RequestScope} keeps
  * the request's facts apart for each overlay, so no fact derived from the overlay outlives the request and none from
  * disk leaks in.
  */

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.lock;
 
+import cc.jumpkick.config.ManifestOverlay;
 import cc.jumpkick.config.StampedMemo;
 import cc.jumpkick.model.InstallDestination;
 import cc.jumpkick.model.JkVersion;
@@ -90,8 +91,15 @@ public final class LockfileReader {
         return PARSES.get();
     }
 
+    /**
+     * The lock at {@code file}: the text a bound {@link ManifestOverlay} holds for it (the jkd pack
+     * host hands its guard the lock's facts in this format, the file on disk being jkd's), else the
+     * file.
+     */
     public static Lockfile read(Path file) throws IOException {
         Path key = file.toAbsolutePath().normalize();
+        String overlaid = ManifestOverlay.text(key);
+        if (overlaid != null) return overlaid(overlaid, key);
         StampedMemo.FileStamp stamp = StampedMemo.FileStamp.of(key);
         if (stamp == null) {
             // Absent or unreadable: let the read below produce the caller's IOException, as before.
@@ -108,6 +116,17 @@ public final class LockfileReader {
         } catch (UncheckedIOException e) {
             throw e.getCause();
         }
+    }
+
+    /** The last overlay text parsed and its lock: a guard reads one lock many times in a run. */
+    private static volatile Map.@Nullable Entry<String, Lockfile> lastOverlaid;
+
+    private static Lockfile overlaid(String text, Path file) {
+        Map.@Nullable Entry<String, Lockfile> last = lastOverlaid;
+        if (last != null && last.getKey().equals(text)) return last.getValue();
+        Lockfile parsed = parse(text, file.toString());
+        lastOverlaid = Map.entry(text, parsed);
+        return parsed;
     }
 
     /**
