@@ -2,6 +2,7 @@ layout plain
 undo 
 static, libpg_query 18.1 (wasm): 1 file, 11 tables, 26 columns; 3 statements not followed
 enum public.mood (sad, happy)
+sequence public.kid_seq
 domain public.email citext
 table public.base
   id integer [int32] not null

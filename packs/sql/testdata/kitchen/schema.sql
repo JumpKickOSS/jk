@@ -28,3 +28,6 @@ ALTER TABLE missing ADD COLUMN x int;
 CREATE TABLE base (id int);
 CREATE VIEW everything AS SELECT * FROM base b JOIN kid k USING (id, created);
 CREATE VIEW opaque AS SELECT * FROM generate_series(1, 3);
+CREATE SEQUENCE public.kid_seq;
+ALTER TABLE public.kid_seq OWNER TO postgres;
+CREATE TYPE span AS RANGE (subtype = int4);

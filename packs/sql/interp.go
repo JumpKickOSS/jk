@@ -124,7 +124,7 @@ func (in *interp) apply(file string, line int, src string, stmt any) outcome {
 		return in.refuse("a DO block (static mode runs no procedural code)")
 	case "RuleStmt":
 		return in.refuse("CREATE RULE")
-	case "CompositeTypeStmt":
+	case "CompositeTypeStmt", "CreateRangeStmt":
 		return ignored // a composite type has no rows: no table, no column anchors
 	default:
 		if ignoredKinds[kind] {
@@ -253,6 +253,15 @@ func (in *interp) existing(rv node, missingOK bool) (*catalog.Schema, *catalog.T
 		in.refuse("table " + schema + "." + str(rv, "relname") + ", which no earlier statement creates")
 	}
 	return nil, nil
+}
+
+// isSequence reports whether a RangeVar names a sequence the catalog knows (and no table).
+func (in *interp) isSequence(rv node) bool {
+	sc := in.db.Schema(in.schemaOf(rv), false)
+	if sc == nil || sc.Table(str(rv, "relname")) != nil {
+		return false
+	}
+	return slices.ContainsFunc(sc.Sequences, func(q *catalog.Sequence) bool { return q.Name == str(rv, "relname") })
 }
 
 // enumKey is "schema.name" of an enum the catalog knows, or "".
@@ -512,6 +521,9 @@ func (in *interp) alterTable(s node) {
 		return // ALTER INDEX, ALTER SEQUENCE …: nothing modelled changes
 	}
 	rv := obj(s, "relation")
+	if in.isSequence(rv) {
+		return // pg_dump's ALTER TABLE <sequence> OWNER TO …: nothing modelled changes
+	}
 	sc, t := in.existing(rv, boolean(s, "missing_ok"))
 	if t == nil {
 		return
