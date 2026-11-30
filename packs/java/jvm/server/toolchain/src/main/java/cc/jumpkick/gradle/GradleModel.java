@@ -208,7 +208,38 @@ record GradleModel(
             boolean generatesCode,
             @Nullable String artifact) {}
 
-    record SourceSet(String name, List<String> java, List<String> resources, List<String> kotlin) {}
+    /**
+     * A source set: its source roots, its classes directories, and the output directories its build
+     * registers ({@code output.dir(...)}) with the tasks that write them.
+     */
+    record SourceSet(
+            String name,
+            List<String> java,
+            List<String> resources,
+            List<String> kotlin,
+            List<String> classes,
+            List<OutputDir> outputs) {
+        SourceSet(String name, List<String> java, List<String> resources, List<String> kotlin) {
+            this(name, java, resources, kotlin, List.of(), List.of());
+        }
+    }
+
+    /** A source set's registered output directory: the Copy tasks writing into it, and any other task. */
+    record OutputDir(String dir, List<Copy> copies, List<Task> tasks) {}
+
+    /**
+     * A Copy task's spec, project-relative: its {@code from} paths, its regex renames in order, where
+     * it lands; {@code unreadable} says what of it the import cannot follow (null when nothing).
+     */
+    record Copy(String task, String into, List<String> from, List<Rename> renames, @Nullable String unreadable) {}
+
+    /** One {@code rename(pattern, replacement)}: Gradle's RegExpNameMapper, the first match replaced. */
+    record Rename(String pattern, String replacement) {
+        String apply(String name) {
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile(pattern).matcher(name);
+            return m.find() ? m.replaceFirst(replacement) : name;
+        }
+    }
 
     record Configuration(String name, List<Dependency> dependencies, List<Constraint> constraints) {}
 
@@ -329,6 +360,17 @@ record GradleModel(
     static final String STRICT = "strict";
     static final String TARGET_COMPATIBILITY = "targetCompatibility";
     static final String TASKS = "tasks";
+    static final String TASK = "task";
+    static final String OUTPUTS = "outputs";
+    static final String CLASSES = "classes";
+    static final String COPIES = "copies";
+    static final String DIR = "dir";
+    static final String FROM = "from";
+    static final String INTO = "into";
+    static final String RENAMES = "renames";
+    static final String PATTERN = "pattern";
+    static final String REPLACEMENT = "replacement";
+    static final String UNREADABLE = "unreadable";
     static final String TEXT = "text";
     static final String TOOLCHAIN = "toolchain";
     static final String TYPE = "type";
@@ -391,8 +433,31 @@ record GradleModel(
     private static Project parseProject(String p) {
         List<SourceSet> sourceSets = new ArrayList<>();
         for (String s : Jsonl.objectArray(p, SOURCE_SETS)) {
+            List<OutputDir> outputs = new ArrayList<>();
+            for (String o : Jsonl.objectArray(s, OUTPUTS)) {
+                List<Copy> copies = new ArrayList<>();
+                for (String c : Jsonl.objectArray(o, COPIES)) {
+                    List<Rename> renames = new ArrayList<>();
+                    for (String r : Jsonl.objectArray(c, RENAMES))
+                        renames.add(new Rename(str(r, PATTERN), str(r, REPLACEMENT)));
+                    copies.add(new Copy(
+                            str(c, TASK),
+                            str(c, INTO),
+                            Jsonl.strArray(c, FROM),
+                            renames,
+                            Jsonl.str(c, UNREADABLE)));
+                }
+                List<Task> tasks = new ArrayList<>();
+                for (String t : Jsonl.objectArray(o, TASKS)) tasks.add(new Task(str(t, TASK), str(t, TYPE), ""));
+                outputs.add(new OutputDir(str(o, DIR), copies, tasks));
+            }
             sourceSets.add(new SourceSet(
-                    str(s, "name"), Jsonl.strArray(s, JAVA), Jsonl.strArray(s, RESOURCES), Jsonl.strArray(s, KOTLIN)));
+                    str(s, "name"),
+                    Jsonl.strArray(s, JAVA),
+                    Jsonl.strArray(s, RESOURCES),
+                    Jsonl.strArray(s, KOTLIN),
+                    Jsonl.strArray(s, CLASSES),
+                    outputs));
         }
         List<Configuration> configurations = new ArrayList<>();
         for (String c : Jsonl.objectArray(p, CONFIGURATIONS)) {

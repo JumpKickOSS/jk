@@ -431,7 +431,13 @@ def describeProject(Project p, Project root, List<String> probeIds) {
         m.sourceSets = sourceSets.collect { s ->
             def kotlinDirs = []
             try { kotlinDirs = s.extensions.findByName('kotlin')?.srcDirs ?: [] } catch (Throwable ignored) { }
-            [name: s.name, java: relDirs(p, s.java.srcDirs), resources: relDirs(p, s.resources.srcDirs), kotlin: relDirs(p, kotlinDirs)]
+            def r = [name: s.name, java: relDirs(p, s.java.srcDirs), resources: relDirs(p, s.resources.srcDirs), kotlin: relDirs(p, kotlinDirs)]
+            try { r.classes = relDirs(p, s.output.classesDirs.files) } catch (Throwable ignored) { }
+            try {
+                def outs = outputDirs(p, s)
+                if (outs) r.outputs = outs
+            } catch (Throwable ignored) { }
+            r
         }
     }
     m.configurations = p.configurations
@@ -463,6 +469,62 @@ def describeProject(Project p, Project root, List<String> probeIds) {
         if (producers) m.producers = producers
     } catch (Throwable ignored) { }
     return m
+}
+
+// A source set's registered output directories (sourceSets.x.output.dir(...)), each with the tasks
+// that write into it: a Copy task's spec as far as it reads plainly (its from paths, its regex
+// renames, where it lands), any other task by name and type. A generated resource names its maker.
+def outputDirs(Project p, s) {
+    def out = []
+    for (def d : s.output.dirs.files) {
+        def at = d.toPath().normalize()
+        def row = [dir: relPath(p, d), copies: [], tasks: []]
+        p.tasks.each { task ->
+            def written
+            try { written = task.outputs.files.files.collect { it.toPath().normalize() } } catch (Throwable ignored) { return }
+            if (!written.any { it.startsWith(at) }) return
+            if (task instanceof org.gradle.api.tasks.Copy) row.copies << copyModel(p, task)
+            else row.tasks << [task: task.name, type: taskType(task)]
+        }
+        out << row
+    }
+    return out
+}
+
+// A Copy task's spec: [task, into, from: [paths], renames: [[pattern, replacement]]], or with
+// unreadable saying what the import cannot follow (child specs, filters, other copy actions).
+def copyModel(Project p, task) {
+    def r = [task: task.name]
+    try {
+        def main = task.mainSpec
+        def rootKids = []
+        task.rootSpec.children.each { rootKids << it }
+        def kids = []
+        main.children.each { kids << it }
+        if (rootKids.size() != 1 || !kids.isEmpty()) return r + [unreadable: 'child copy specs']
+        if (!main.includes.isEmpty() || !main.excludes.isEmpty()) return r + [unreadable: 'include or exclude patterns']
+        def renames = []
+        for (def a : main.copyActions) {
+            if (a.class.simpleName != 'RenamingCopyAction') return r + [unreadable: 'a copy action of type ' + a.class.simpleName]
+            def t = a.@transformer
+            if (t.class.simpleName != 'RegExpNameMapper') return r + [unreadable: 'a rename by ' + t.class.simpleName]
+            renames << [pattern: t.@matcher.pattern().pattern(), replacement: t.@replacement]
+        }
+        def from = []
+        main.sourcePaths.each { sp -> p.files(sp).files.each { from << relPath(p, it) } }
+        def into = relPath(p, task.destinationDir)
+        def dest = main.buildRootResolver().destPath.pathString
+        r.into = dest ? into + '/' + dest : into
+        r.from = from
+        r.renames = renames
+    } catch (Throwable e) {
+        r.unreadable = 'its copy spec could not be read (' + e.class.simpleName + ')'
+    }
+    return r
+}
+
+def relPath(Project p, File f) {
+    p.projectDir.toPath().relativize(f.toPath().normalize()).toString().replace('\\', '/')
 }
 
 // For each source or schema directory under the build directory, the tasks whose outputs hold it or

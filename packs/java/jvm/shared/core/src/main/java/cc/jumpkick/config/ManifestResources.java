@@ -18,7 +18,7 @@ final class ManifestResources {
     static final String TABLE = "resources";
 
     static final List<String> KEYS =
-            List.of("dirs", "filtered", "test-dirs", "test-filtered", "properties", "delimiters", "source-templates");
+            List.of("dirs", "filtered", "test-dirs", "test-filtered", "properties", "delimiters", "source-templates", "from-classes");
 
     private ManifestResources() {}
 
@@ -43,7 +43,40 @@ final class ManifestResources {
                 dirs(table, "test-filtered"),
                 properties,
                 delimiters(table),
-                sourceTemplates(table));
+                sourceTemplates(table),
+                fromClasses(table));
+    }
+
+    private static final String FROM_CLASSES = "[resources] from-classes";
+
+    /**
+     * {@code from-classes = [{ from = "org/acme/D.class", to = "org/acme/d.raw" }]}: see {@link
+     * BuildBlock.ClassResource}. Both are paths below the classes.
+     */
+    private static List<BuildBlock.ClassResource> fromClasses(TomlTable table) {
+        if (!table.contains("from-classes")) return List.of();
+        if (!(table.get(List.of("from-classes")) instanceof TomlArray array)) {
+            throw new JkBuildParseException(FROM_CLASSES + " must be an array of { from = \"...\", to = \"...\" } tables");
+        }
+        List<BuildBlock.ClassResource> out = new ArrayList<>();
+        for (int i = 0; i < array.size(); i++) {
+            if (!(array.get(i) instanceof TomlTable entry)) {
+                throw new JkBuildParseException(FROM_CLASSES + " entries must be tables, e.g. { from = \"org/acme/D.class\","
+                        + " to = \"org/acme/d.raw\" }");
+            }
+            rejectUnknownKeys(entry, List.of("from", "to"), FROM_CLASSES + " entry");
+            out.add(new BuildBlock.ClassResource(belowClasses(entry, "from"), belowClasses(entry, "to")));
+        }
+        return out;
+    }
+
+    private static String belowClasses(TomlTable entry, String key) {
+        String v = entry.get(List.of(key)) instanceof String s ? s.replace('\\', '/') : null;
+        if (v == null || v.isBlank() || v.startsWith("/") || v.contains("..") || v.endsWith("/")) {
+            throw new JkBuildParseException(FROM_CLASSES + " " + key + " must be a file path below the classes, such as"
+                    + " org/acme/Dispatcher.class");
+        }
+        return v;
     }
 
     /**

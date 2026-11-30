@@ -533,6 +533,7 @@ public final class PackWorkerMain {
             if (Files.isDirectory(dir)) PathUtil.copyTree(dir, classes);
         }
         copyResources(x, spec, classes);
+        copyClassResources(spec, classes);
         for (Path dir : x.inputs(Plugins.ROLE_GENERATED_RESOURCES)) {
             if (Files.isDirectory(dir)) PathUtil.copyTree(dir, classes);
         }
@@ -710,6 +711,26 @@ public final class PackWorkerMain {
             } else {
                 PathUtil.copyFile(file, to);
             }
+        }
+    }
+
+    /**
+     * {@code [resources] from-classes}: each compiled file the spec's {@code classResources} names
+     * ({@code from}, below the classes) copied to its {@code to} beside it; one the compile did not
+     * write fails the compile, naming it.
+     */
+    static void copyClassResources(Map<String, Object> spec, Path classes) throws IOException {
+        for (Map<String, Object> c : J.maps(spec, "classResources")) {
+            Path from = classes.resolve(J.str(c, "from", "")).normalize();
+            Path to = classes.resolve(J.str(c, "to", "")).normalize();
+            if (!from.startsWith(classes) || !to.startsWith(classes)) throw new IOException("[resources] from-classes: "
+                    + J.str(c, "from", "") + " -> " + J.str(c, "to", "") + " leaves the classes");
+            if (!Files.isRegularFile(from)) {
+                throw new IOException("[resources] from-classes: " + J.str(c, "from", "")
+                        + " was not compiled, so " + J.str(c, "to", "") + " cannot be made from it");
+            }
+            Files.createDirectories(to.getParent());
+            PathUtil.copyFile(from, to);
         }
     }
 

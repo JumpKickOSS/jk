@@ -606,7 +606,8 @@ public record BuildBlock(
      * {@code [resources]}: resource roots beyond the layout's ({@code dirs}, copied as written), roots
      * whose files are expanded while copied ({@code filtered}; a layout root may be listed), the same
      * two for the test classpath, the values {@code ${name}} and {@code @name@} expand to, and the
-     * {@code source-templates} expanded into Java sources the main compile takes. Paths are
+     * {@code source-templates} expanded into Java sources the main compile takes, and the main
+     * classes copied in as resources under other names ({@code from-classes}). Paths are
      * module-relative.
      */
     public record Resources(
@@ -616,7 +617,8 @@ public record BuildBlock(
             List<String> testFiltered,
             Map<String, String> properties,
             List<String> delimiters,
-            List<SourceTemplate> sourceTemplates) {
+            List<SourceTemplate> sourceTemplates,
+            List<ClassResource> fromClasses) {
 
         /** Maven's default delimiters: {@code ${name}} and {@code @name@}. */
         public static final List<String> DEFAULT_DELIMITERS = List.of("${*}", "@");
@@ -632,6 +634,19 @@ public record BuildBlock(
             properties = properties == null ? Map.of() : Collections.unmodifiableMap(new TreeMap<>(properties));
             delimiters = delimiters == null ? DEFAULT_DELIMITERS : List.copyOf(delimiters);
             sourceTemplates = sourceTemplates == null ? List.of() : List.copyOf(sourceTemplates);
+            fromClasses = fromClasses == null ? List.of() : List.copyOf(fromClasses);
+        }
+
+        /** The table without class resources. */
+        public Resources(
+                List<String> dirs,
+                List<String> filtered,
+                List<String> testDirs,
+                List<String> testFiltered,
+                Map<String, String> properties,
+                List<String> delimiters,
+                List<SourceTemplate> sourceTemplates) {
+            this(dirs, filtered, testDirs, testFiltered, properties, delimiters, sourceTemplates, List.of());
         }
 
         /** The table without source templates. */
@@ -647,7 +662,12 @@ public record BuildBlock(
 
         /** This table with {@code templates} as its source templates. */
         public Resources withSourceTemplates(List<SourceTemplate> templates) {
-            return new Resources(dirs, filtered, testDirs, testFiltered, properties, delimiters, templates);
+            return new Resources(dirs, filtered, testDirs, testFiltered, properties, delimiters, templates, fromClasses);
+        }
+
+        /** This table with {@code copies} as its class resources. */
+        public Resources withFromClasses(List<ClassResource> copies) {
+            return new Resources(dirs, filtered, testDirs, testFiltered, properties, delimiters, sourceTemplates, copies);
         }
 
         public boolean isEmpty() {
@@ -657,7 +677,21 @@ public record BuildBlock(
                     && testFiltered.isEmpty()
                     && properties.isEmpty()
                     && delimiters.equals(DEFAULT_DELIMITERS)
-                    && sourceTemplates.isEmpty();
+                    && sourceTemplates.isEmpty()
+                    && fromClasses.isEmpty();
+        }
+    }
+
+    /**
+     * One {@code [resources] from-classes} entry: a file the main compile wrote ({@code from},
+     * below the classes, {@code org/acme/Dispatcher.class}) copied to {@code to} below them, as a
+     * resource (Mockito's {@code inject-MockMethodDispatcher.raw}, which a Gradle {@code Copy} task
+     * renames from the compiled class). A generation step after the compile; the class stays.
+     */
+    public record ClassResource(String from, String to) {
+        public ClassResource {
+            Objects.requireNonNull(from, "from");
+            Objects.requireNonNull(to, "to");
         }
     }
 

@@ -249,6 +249,7 @@ public final class JkBuildRenderer {
             sb.append("]\n");
         }
         SourceTemplatesToml.render(sb, resources.sourceTemplates());
+        SourceTemplatesToml.renderFromClasses(sb, resources.fromClasses());
         if (!resources.properties().isEmpty()) {
             sb.append("\n[resources.properties]\n");
             resources

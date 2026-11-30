@@ -22,13 +22,16 @@ import java.util.Map;
  * @param roots module-relative roots, in copy order
  * @param filtered which of {@code roots} are expanded
  * @param rootFiles module-root files copied to the root of the classes
+ * @param fromClasses compiled files copied below the classes under other names ({@code [resources]
+ *     from-classes}; the main classes only)
  */
 record Resources(
         List<String> roots,
         List<String> filtered,
         List<String> rootFiles,
         Map<String, String> values,
-        List<String> delimiters) {
+        List<String> delimiters,
+        List<BuildBlock.ClassResource> fromClasses) {
 
     static Resources main(Members.Member m, Planner.Layout l) {
         BuildBlock.Resources r = m.build().build().resources();
@@ -36,16 +39,21 @@ record Resources(
         List<String> rootFiles = Files.isRegularFile(m.dir().resolve(ManifestNames.PLUGIN_MANIFEST))
                 ? List.of(ManifestNames.PLUGIN_MANIFEST)
                 : List.of();
-        return of(m, l.mainResources(), r.dirs(), r.filtered(), rootFiles);
+        return of(m, l.mainResources(), r.dirs(), r.filtered(), rootFiles, r.fromClasses());
     }
 
     static Resources test(Members.Member m, Planner.Layout l) {
         BuildBlock.Resources r = m.build().build().resources();
-        return of(m, l.testResources(), r.testDirs(), r.testFiltered(), List.of());
+        return of(m, l.testResources(), r.testDirs(), r.testFiltered(), List.of(), List.of());
     }
 
     private static Resources of(
-            Members.Member m, String layoutRoot, List<String> dirs, List<String> filtered, List<String> rootFiles) {
+            Members.Member m,
+            String layoutRoot,
+            List<String> dirs,
+            List<String> filtered,
+            List<String> rootFiles,
+            List<BuildBlock.ClassResource> fromClasses) {
         List<String> roots = new ArrayList<>();
         if (!filtered.contains(layoutRoot)) roots.add(layoutRoot);
         for (String d : dirs) if (!filtered.contains(d) && !roots.contains(d)) roots.add(clean(d));
@@ -60,7 +68,8 @@ record Resources(
                 f,
                 rootFiles,
                 values,
-                f.isEmpty() ? List.of() : m.build().build().resources().delimiters());
+                f.isEmpty() ? List.of() : m.build().build().resources().delimiters(),
+                fromClasses);
     }
 
     private static String clean(String rel) {
@@ -83,6 +92,7 @@ record Resources(
             spec.put("filterDelimiters", new ArrayList<Object>(delimiters));
         }
         if (!rootFiles.isEmpty()) spec.put("rootFiles", new ArrayList<Object>(rootFiles));
+        if (!fromClasses.isEmpty()) spec.put("classResources", classResources());
         return spec;
     }
 
@@ -98,6 +108,14 @@ record Resources(
                 "values",
                 new LinkedHashMap<String, Object>(values),
                 "delimiters",
-                new ArrayList<Object>(delimiters)));
+                new ArrayList<Object>(delimiters),
+                "fromClasses",
+                fromClasses.isEmpty() ? null : classResources()));
+    }
+
+    private List<Object> classResources() {
+        List<Object> out = new ArrayList<>();
+        for (BuildBlock.ClassResource c : fromClasses) out.add(J.obj("from", c.from(), "to", c.to()));
+        return out;
     }
 }

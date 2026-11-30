@@ -6,7 +6,10 @@ import cc.jumpkick.util.MinimalToml;
 import java.util.List;
 import java.util.Map;
 
-/** {@code [resources] source-templates} as {@link JkBuildRenderer} writes it: one inline table per entry. */
+/**
+ * {@code [resources] source-templates} and {@code from-classes} as {@link JkBuildRenderer} writes
+ * them: one inline table per entry.
+ */
 final class SourceTemplatesToml {
 
     private SourceTemplatesToml() {}
@@ -30,6 +33,19 @@ final class SourceTemplatesToml {
                 sb.append(" }");
             }
             sb.append(" },\n");
+        }
+        sb.append("]\n");
+    }
+
+    static void renderFromClasses(StringBuilder sb, List<BuildBlock.ClassResource> copies) {
+        if (copies.isEmpty()) return;
+        sb.append("from-classes = [\n");
+        for (BuildBlock.ClassResource c : copies) {
+            sb.append("  { from = ")
+                    .append(MinimalToml.quote(c.from()))
+                    .append(", to = ")
+                    .append(MinimalToml.quote(c.to()))
+                    .append(" },\n");
         }
         sb.append("]\n");
     }
