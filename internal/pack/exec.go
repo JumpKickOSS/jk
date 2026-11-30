@@ -821,28 +821,41 @@ func holdFor(step *sched.Step) func(proc.Wait) {
 // runWorker runs pa on a worker of its pool. An execution whose worker died of memory (its pool's
 // outOfMemory) runs again on a worker of twice that worker's size, at most MemoryRetries times
 // and never past memoryLimit, each retry a warning on the step; the larger size is remembered
-// for the pool's next workers (learn.go).
+// for the pool's next workers (learn.go). A pool the pack's host serves runs in the host process:
+// the host died, and it is the host that starts again on twice its size.
 func (x *Executor) runWorker(ctx context.Context, pa *PlannedAction, p *prepared, mats []protocol.MaterialOutput, step *sched.Step, ev *stepEvents) ([]protocol.ProducedOutput, error) {
 	var tried []int64
+	var key string
 	for {
 		out, launch, err := x.runOnWorker(ctx, pa, p, mats, step, ev)
-		if err == nil && len(tried) > 0 && launch != nil {
-			// The ceiling that sufficed: the pool's next workers start there, in later runs too.
-			key := workerMemoryKey(pa.Pack, processOf(launch))
+		if err == nil && len(tried) > 0 && key != "" {
+			// The ceiling that sufficed: the pool's next workers (or the host) start there, in
+			// later runs too.
 			x.m.remember(key, journal.MemorySample{Ceiling: x.m.raised.get(key), Raised: true})
 		}
 		var we *WorkerError
 		if err == nil || ctx.Err() != nil || !errors.As(err, &we) || !we.OutOfMemory || launch == nil {
 			return out, err
 		}
+		key = we.Key
+		if key == "" {
+			key = workerMemoryKey(pa.Pack, processOf(launch))
+		}
+		who := we.Worker
+		if we.Process != "" {
+			who = we.Process
+		}
 		tried = append(tried, we.Ceiling)
-		limit := x.m.memoryLimit(pa.Pack, launch)
+		limit := we.Limit
+		if limit <= 0 {
+			limit = x.m.memoryLimit(pa.Pack, launch)
+		}
 		next, ok := nextCeiling(we.Ceiling, limit, len(tried)-1)
 		if !ok {
-			return nil, fmt.Errorf("%s: %s", pa.ID, spentLine(we.Worker, pa.ID, tried, limit))
+			return nil, fmt.Errorf("%s: %s", pa.ID, spentLine(who, pa.ID, tried, limit))
 		}
-		x.m.raised.raise(workerMemoryKey(pa.Pack, processOf(launch)), next)
-		line := retryLine(we.Worker, pa.ID, we.Ceiling, next, len(tried))
+		x.m.raised.raise(key, next)
+		line := retryLine(who, pa.ID, we.Ceiling, next, len(tried))
 		x.m.logf("%s", line)
 		x.opts.Sink.Event(&protocol.DiagnosticEvent{Member: pa.Member, Step: pa.ID, Diagnostic: protocol.Diagnostic{
 			Severity: protocol.SeverityWarning, Code: CodeMemoryRetry, Message: line}})
@@ -934,7 +947,7 @@ func (x *Executor) runOnWorker(ctx context.Context, pa *PlannedAction, p *prepar
 		}
 		reserved := reservation(childCeiling, childCeiling, 0, samples, childScale)
 		cg, err := x.m.cfg.Leases.Acquire(ctx, proc.Demand{
-			Bytes: reserved, Ceiling: childCeiling, Owner: pa.ID + " (the processes it starts)", Parent: w.grant, OnWait: holdFor(step),
+			Bytes: reserved, Ceiling: childCeiling, Owner: pa.ID + " (the processes it starts)", Parent: w.tree, OnWait: holdFor(step),
 		})
 		if err != nil {
 			lease.Done(true)
@@ -1061,7 +1074,7 @@ func (x *Executor) grower(pa *PlannedAction, w *worker, step *sched.Step) (lease
 		}
 		wctx, cancel := context.WithTimeout(ctx, growWait)
 		defer cancel()
-		g, err := l.Acquire(wctx, proc.Demand{Bytes: p.Bytes, Owner: pa.ID + " (" + why + ")", Parent: w.grant, OnWait: holdFor(step)})
+		g, err := l.Acquire(wctx, proc.Demand{Bytes: p.Bytes, Owner: pa.ID + " (" + why + ")", Parent: w.tree, OnWait: holdFor(step)})
 		if err != nil {
 			return protocol.WorkerLeaseResult{Refused: err.Error()}
 		}

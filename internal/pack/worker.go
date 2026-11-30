@@ -40,7 +40,12 @@ type worker struct {
 	// host's own connection, which closing or killing the worker leaves alone.
 	host *Host
 	// mem is what jkd learns from this worker (learn.go); nil for one with no lease of its own.
+	// A pool the host serves shares the host's: its executions run in the host process, so a
+	// death of memory is the host's and a retry raises the host's ceiling.
 	mem *workerMemory
+	// tree is the grant whose process tree holds what this worker's executions start (Demand.Parent
+	// of their child leases): its own grant, or the serving host's.
+	tree *proc.Grant
 }
 
 // workerMemory is a worker's ceiling and what it records of its peak under its memory key.
@@ -51,23 +56,41 @@ type workerMemory struct {
 	base, ceiling int64
 	raised        bool
 	oom           *protocol.OutOfMemory
-	mu            sync.Mutex
-	recorded      int64
+	// limit is the most a retry may raise this ceiling to; 0 lets the executor work it out from
+	// the pool (memoryLimit).
+	limit    int64
+	mu       sync.Mutex
+	recorded int64
+}
+
+// outOfMemory is how this process dies of memory.
+func (wm *workerMemory) outOfMemory() *protocol.OutOfMemory {
+	wm.mu.Lock()
+	defer wm.mu.Unlock()
+	return wm.oom
+}
+
+// rememberPeak records peak under wm's key when it rose since the last record; false when not.
+func (m *Manager) rememberPeak(wm *workerMemory, peak int64) bool {
+	if wm == nil || peak <= 0 {
+		return false
+	}
+	wm.mu.Lock()
+	defer wm.mu.Unlock()
+	if peak <= wm.recorded {
+		return false
+	}
+	wm.recorded = peak
+	m.remember(wm.key, journal.MemorySample{Peak: peak, Ceiling: wm.base, Scale: wm.ceiling, Raised: wm.raised})
+	return true
 }
 
 // record remembers w's peak so far, when it rose since the last record.
 func (m *Manager) record(w *worker) {
-	if w.mem == nil || w.grant == nil {
+	if w.mem == nil || w.grant == nil || !m.rememberPeak(w.mem, w.grant.Peak()) {
 		return
 	}
 	peak := w.grant.Peak()
-	w.mem.mu.Lock()
-	defer w.mem.mu.Unlock()
-	if peak <= w.mem.recorded {
-		return
-	}
-	w.mem.recorded = peak
-	m.remember(w.mem.key, journal.MemorySample{Peak: peak, Ceiling: w.mem.base, Scale: w.mem.ceiling, Raised: w.mem.raised})
 	m.logf("%s: peak %s resident of a %s ceiling remembered", w.label, proc.FormatBytes(peak), proc.FormatBytes(w.mem.ceiling))
 }
 
@@ -219,8 +242,11 @@ func (w *worker) execute(ctx context.Context, p protocol.ExecuteParams, onEvent 
 		return r, ctx.Err()
 	case errors.Is(err, rpc.ErrClosed):
 		we := &WorkerError{Worker: w.label, Action: p.Action, How: w.ep.gone()}
-		if w.mem != nil && w.host == nil && w.ep.diedOfMemory(w.mem.oom) {
-			we.OutOfMemory, we.Ceiling = true, w.mem.ceiling
+		if w.mem != nil && w.ep.diedOfMemory(w.mem.outOfMemory()) {
+			we.OutOfMemory, we.Ceiling, we.Key, we.Limit = true, w.mem.ceiling, w.mem.key, w.mem.limit
+			if w.host != nil {
+				we.Process = w.host.label()
+			}
 		}
 		return r, we
 	default:
@@ -294,8 +320,14 @@ type WorkerError struct {
 	Action string
 	How    string
 	// OutOfMemory: it died the way its pool says its runtime dies of memory, at Ceiling bytes.
+	// Key is the memory key whose ceiling ran out (the worker's, or the serving host's), Limit
+	// the most a retry may raise it to (0: the pool's memoryLimit).
 	OutOfMemory bool
 	Ceiling     int64
+	Key         string
+	Limit       int64
+	// Process names the process that died when it is not the worker's own (the serving host).
+	Process string
 }
 
 func (e *WorkerError) Error() string {
@@ -380,7 +412,7 @@ func (m *Manager) workerFor(ctx context.Context, h *Host, launch protocol.Worker
 			if err != nil {
 				return nil, fmt.Errorf("%s: memory lease: %w", label, err)
 			}
-			w.grant = g
+			w.grant, w.tree = g, g
 			w.mem = &workerMemory{key: memKey, base: base, ceiling: size, raised: raisedNow, oom: launch.Memory.OutOfMemory}
 			w.final = func() { m.record(w) }
 			vals := launchVals{pack: packDir, toolchain: toolchainHome, memoryBytes: size, platform: m.cfg.Platform}
@@ -423,14 +455,24 @@ func envPairs(env map[string]string) []string {
 // hostServed is a worker of a pool the pack's host serves itself (WorkerLaunch.ServedBy "host"):
 // worker/hello over the host's connection. It takes no lease of its own: the host's lease follows
 // the one process's resident memory, which the pool's work is part of (a second lease would
-// count it twice), and the host's launch sizes that process for both roles.
+// count it twice), and the host's launch sizes that process for both roles. What jkd learns of
+// memory is the host's too (Host.start): its remembered peak, and a death of memory that runs
+// the executions again on a host of twice the size.
 func (m *Manager) hostServed(ctx context.Context, h *Host, label string, launch protocol.WorkerLaunch, size int64, slots int, _ func(proc.Wait), up int) (*worker, error) {
 	c, err := h.acquire(ctx)
 	if err != nil {
 		return nil, err
 	}
 	defer h.release()
-	w := &worker{label: label, ep: c.endpoint, host: h}
+	w := &worker{label: label, ep: c.endpoint, host: h, mem: c.mem, tree: c.grant}
+	if c.mem != nil {
+		// The host's own descriptor may say how it dies of memory; else its pool does.
+		c.mem.mu.Lock()
+		if c.mem.oom == nil {
+			c.mem.oom = launch.Memory.OutOfMemory
+		}
+		c.mem.mu.Unlock()
+	}
 	h.served.Store(w)
 	w.calls.Add(1)
 	hello := protocol.WorkerHelloParams{Contract: protocol.ContractVersion, JkdVersion: m.cfg.JkdVersion, Pool: launch.Pool,

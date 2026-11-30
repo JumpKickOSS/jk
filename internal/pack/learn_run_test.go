@@ -132,3 +132,35 @@ func TestCeilingFromTheBook(t *testing.T) {
 		t.Errorf("reservation %d MiB", r>>20)
 	}
 }
+
+// The pack host that serves pools (jk-java) learns as a worker does: with nothing remembered it
+// reserves its declared size; with a peak remembered it reserves that and the margin under the
+// same ceiling; a ceiling a retry raised after it died of memory is where the next host starts,
+// held to its maxBytes, and the host's own outOfMemory is the one its served pools die by.
+func TestHostLeaseLearns(t *testing.T) {
+	book := &fakeBook{}
+	m := New(Config{Memory: book, MemoryBudget: 64 << 30})
+	oom := &protocol.OutOfMemory{ExitCodes: []int{3}}
+	spec := protocol.MemorySpec{DefaultBytes: 1 << 30, MinBytes: 512 << 20, PerSlotBytes: 192 << 20, OutOfMemory: oom}
+	mem, reserved := m.hostLease("java/jk-java", 4<<30, spec)
+	if mem.ceiling != 4<<30 || reserved != 4<<30 || mem.raised || mem.outOfMemory() != oom {
+		t.Fatalf("nothing remembered: ceiling %d reserved %d raised %v", mem.ceiling, reserved, mem.raised)
+	}
+	if !m.rememberPeak(mem, 1<<30) || m.rememberPeak(mem, 1<<29) {
+		t.Fatal("a peak is remembered once, when it rose")
+	}
+	mem, reserved = m.hostLease("java/jk-java", 4<<30, spec)
+	if mem.ceiling != 4<<30 || reserved != (1<<30)+(1<<30)*15/100 {
+		t.Errorf("a remembered peak: ceiling %d reserved %d MiB", mem.ceiling, reserved>>20)
+	}
+	m.raised.raise("java/jk-java", 8<<30)
+	mem, _ = m.hostLease("java/jk-java", 4<<30, spec)
+	if mem.ceiling != 8<<30 || !mem.raised {
+		t.Errorf("a raised ceiling: %d raised %v", mem.ceiling, mem.raised)
+	}
+	spec.MaxBytes = 6 << 30
+	mem, _ = m.hostLease("java/jk-java", 4<<30, spec)
+	if mem.ceiling != 6<<30 || mem.limit != 6<<30 {
+		t.Errorf("held to maxBytes: ceiling %d limit %d", mem.ceiling, mem.limit)
+	}
+}

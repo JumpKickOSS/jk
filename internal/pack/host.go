@@ -64,7 +64,48 @@ type hostConn struct {
 	*endpoint
 	desc  protocol.Descriptor
 	grant *proc.Grant
+	// mem is what jkd learns from the host process (learn.go): its peak, remembered when it
+	// ends, and its ceiling, which a death of memory while it served a pool raises. Nil in process.
+	mem   *workerMemory
 	calls atomic.Int64
+}
+
+// memoryKey is the memory key of pack's host process: "<pack>/<its name>", "<pack>/host"
+// when its descriptor names none.
+func (h *Host) memoryKey() string {
+	if n := h.processName(); n != "" {
+		return workerMemoryKey(h.name, n)
+	}
+	return workerMemoryKey(h.name, "host")
+}
+
+// hostLease is a host process's ceiling and what jkd learns under key (learn.go), and the
+// reservation it starts with: the ceiling is declared (hostMemory), or what a retry raised it to
+// after the host died of memory serving a pool, within the ledger's budget and the host's
+// maxBytes; the reservation is the largest remembered peak of the host, scaled by its ceiling as a
+// worker's is by its size, plus the margin, within minBytes and the ceiling.
+func (m *Manager) hostLease(key string, declared int64, spec protocol.MemorySpec) (*workerMemory, int64) {
+	samples := m.recall(key)
+	mem, raisedNow := m.ceilingFor(key, declared, samples)
+	limit := m.memoryLimit("", nil)
+	if mx := spec.MaxBytes; mx > 0 && (limit <= 0 || mx < limit) {
+		limit = mx
+	}
+	if limit > 0 && mem > limit {
+		mem = max(declared, limit)
+	}
+	reserved := reservation(mem, mem, spec.MinBytes, samples, mem)
+	return &workerMemory{key: key, base: mem, ceiling: mem, raised: raisedNow, oom: spec.OutOfMemory, limit: limit}, reserved
+}
+
+// remember records what the host process held at most, before its lease goes back.
+func (h *Host) remember(c *hostConn) {
+	if c.grant == nil || c.mem == nil {
+		return
+	}
+	if peak := c.grant.Peak(); h.m.rememberPeak(c.mem, peak) {
+		h.m.logf("%s: peak %s resident of a %s ceiling remembered", h.label(), proc.FormatBytes(peak), proc.FormatBytes(c.mem.ceiling))
+	}
 }
 
 // HostStatus is a host as a status line reads it.
@@ -216,6 +257,7 @@ func (h *Host) stopConn(ctx context.Context, c *hostConn) {
 		grace = time.Until(d)
 	}
 	c.shutdown("pack/shutdown", grace)
+	h.remember(c)
 	if c.grant != nil {
 		c.grant.Release()
 	}
@@ -292,6 +334,7 @@ func (h *Host) release() {
 func (h *Host) reap(c *hostConn) {
 	how := c.gone()
 	c.close()
+	h.remember(c)
 	if c.grant != nil {
 		c.grant.Release()
 	}
@@ -371,11 +414,18 @@ func (h *Host) start(ctx context.Context) (*hostConn, error) {
 	// worker's share one offline record (tokens "r…" and execution ids "e…" do not collide).
 	spec := peerSpec{label: h.label(), tap: m.cfg.Tap}
 	var grant *proc.Grant
+	var mem0 *workerMemory
 	if h.inproc != nil {
 		spec.serve = h.inproc.Host
 	} else {
 		d := h.disk
-		mem := hostMemory(d.Host.Memory, m.cfg.Leases.SlotCap(), m.cfg.Leases.CapacityBytes(), m.cfg.HostMemory())
+		declared := hostMemory(d.Host.Memory, m.cfg.Leases.SlotCap(), m.cfg.Leases.CapacityBytes(), m.cfg.HostMemory())
+		// Leases that learn (learn.go), as for a worker: the ceiling is the declared size, or what
+		// a retry raised it to after the host died of memory serving a pool (the whole host, its
+		// slots' memory not added again); the reservation is what the host last held.
+		var reserved int64
+		mem0, reserved = m.hostLease(h.memoryKey(), declared, d.Host.Memory)
+		mem, raisedNow := mem0.ceiling, mem0.raised
 		vals := launchVals{pack: d.Dir, memoryBytes: mem, platform: m.cfg.Platform}
 		launch := d.Host.For(m.cfg.Platform)
 		if d.Host.Toolchain != "" {
@@ -395,12 +445,15 @@ func (h *Host) start(ctx context.Context) (*hostConn, error) {
 			h.mu.Unlock()
 		}
 		g, err := m.cfg.Leases.Acquire(ctx, proc.Demand{
-			Bytes: mem, Owner: spec.label, Resident: hostResident{h},
+			Bytes: reserved, Ceiling: mem, Owner: spec.label, Resident: hostResident{h},
 		})
 		if err != nil {
 			return nil, fmt.Errorf("pack host %s: memory lease: %w", h.name, err)
 		}
 		grant = g
+		if reserved < mem || raisedNow {
+			m.logf("%s: %s ceiling, %s reserved (remembered)", spec.label, proc.FormatBytes(mem), proc.FormatBytes(reserved))
+		}
 		spec.argv = vals.argv(launch.Argv)
 		spec.env = vals.environ(applyActivation(m.baseEnv(), m.homeActivation(ctx, d.Host.Toolchain, vals.toolchain)), launch.Env)
 		spec.dir = d.Dir
@@ -418,7 +471,7 @@ func (h *Host) start(ctx context.Context) (*hostConn, error) {
 		}
 		return nil, err
 	}
-	c := &hostConn{endpoint: ep, grant: grant}
+	c := &hostConn{endpoint: ep, grant: grant, mem: mem0}
 	c.calls.Add(1)
 	err = ep.conn.Call(ctx, "pack/describe", protocol.DescribeParams{
 		Contract:          protocol.ContractVersion,
