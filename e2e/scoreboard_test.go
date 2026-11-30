@@ -325,6 +325,9 @@ func scoreJK(t *testing.T, src, logs string, p realProject, limit time.Duration,
 			markers = append(markers, filepath.Dir(v))
 		}
 	}
+	// jkd (and its pack host, still indexing for an answer that was not complete) stops with this
+	// system's turn: it would otherwise take the cores of the reference and Java-only jk runs.
+	defer func() { e.stopDaemon(); killMarked(markers) }()
 	step := func(name string, args ...string) (*sbStep, result) {
 		load := load1()
 		s := sampleMarked(markers)
