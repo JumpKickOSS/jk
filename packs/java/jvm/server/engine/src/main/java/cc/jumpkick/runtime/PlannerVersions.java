@@ -76,12 +76,21 @@ public final class PlannerVersions {
         return Math.max(entry.release(), moduleRelease);
     }
 
-    /** The entry's {@code .java} sources, every declared root walked; a missing root contributes none. */
+    /**
+     * The entry's {@code .java} sources, every declared root walked (those its {@code include}
+     * globs name, when it has any); a missing root contributes none.
+     */
     static List<Path> sources(ReleaseSources entry, Path moduleDir) throws IOException {
         Set<Path> out = new LinkedHashSet<>();
+        List<java.nio.file.PathMatcher> include = new ArrayList<>();
+        for (String g : entry.include()) include.add(java.nio.file.FileSystems.getDefault().getPathMatcher("glob:" + g));
         for (String rel : entry.src()) {
             Path root = moduleDir.resolve(rel).normalize();
-            if (Files.isDirectory(root)) out.addAll(CompileSupport.collectJavaSources(root));
+            if (!Files.isDirectory(root)) continue;
+            for (Path source : CompileSupport.collectJavaSources(root)) {
+                Path under = root.relativize(source);
+                if (include.isEmpty() || include.stream().anyMatch(m -> m.matches(under))) out.add(source);
+            }
         }
         return List.copyOf(out);
     }

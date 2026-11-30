@@ -125,10 +125,11 @@ final class ShipOps {
             throws IOException, InterruptedException {
         Path jar = x.output("jar");
         List<Path> sources = new ArrayList<>();
+        List<Path> skip = paths(spec, "skip");
         for (Path root : paths(spec, "roots")) {
             if (!Files.isDirectory(root)) continue;
             PathUtil.forEachRegularFile(root, (p, attrs) -> {
-                if (p.toString().endsWith(".java")) sources.add(p);
+                if (p.toString().endsWith(".java") && !skip.contains(p.normalize())) sources.add(p);
             });
         }
         Files.createDirectories(jar.getParent());

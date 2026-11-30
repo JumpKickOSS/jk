@@ -41,7 +41,8 @@ func TestJavaSaysWhatItDoesNotBuild(t *testing.T) {
 		{name: "scala", key: `scala = "3.7.3"`, built: true},
 		{name: "groovy", key: `groovy = "5.0.2"`, built: true},
 		{name: "groovy sources", file: "src/test/groovy/demo/ThingSpec.groovy", built: true, plans: ":java:compile-test-groovy"},
-		{name: "multi-release", table: "[java.multi-release]\n17 = \"src/main/java17\"", says: "not built: multi-release"},
+		// Multi-release jars are built (TestJavaMultiReleaseJar).
+		{name: "multi-release", table: "[java.multi-release]\n17 = \"src/main/java17\"", built: true, plans: ":java:jar"},
 		// protobuf, antlr, openapi and the other source generators run through the plugin bridge
 		// (e2e TestJavaPlugin*); a battery the bridge does not carry is still refused.
 		// Micronaut is carried by the bridge (its BOM, -parameters) since branch langs.

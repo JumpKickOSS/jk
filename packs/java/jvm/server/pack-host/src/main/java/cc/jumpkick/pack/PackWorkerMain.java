@@ -441,6 +441,31 @@ public final class PackWorkerMain {
                 PathUtil.copyTree(work, classes);
             }
         }
+        List<Map<String, Object>> versions = J.maps(spec, "versions");
+        if (failed == null && !versions.isEmpty()) {
+            // [multi-release]: each entry into META-INF/versions/<release>/ of the classes (Versions).
+            Path scratch = classes.resolveSibling("." + classes.getFileName() + ".versions");
+            PathUtil.deleteRecursively(scratch);
+            try {
+                Versions.Result v = Versions.compile(
+                        versions,
+                        n -> x.inputs(MemberActions.versionsRole(n)),
+                        classes,
+                        classpath,
+                        args,
+                        processorPath,
+                        scratch,
+                        x);
+                for (ZincJavaCompiler.Diag d : v.diagnostics()) {
+                    if ("ERROR".equals(d.kind())) errors++;
+                    diagLines.add(MiniJson.write(diagnostic(d)));
+                }
+                if (!v.ok()) failed = new Outcome("failed", 1, List.of(), Math.max(errors, 1));
+                else x.event("label", J.obj("text", "compiled " + v.compiled() + " versioned files"));
+            } finally {
+                PathUtil.deleteRecursively(scratch);
+            }
+        }
         if (report != null) {
             Files.createDirectories(report.getParent());
             Files.write(report, diagLines, StandardCharsets.UTF_8);
@@ -684,6 +709,8 @@ public final class PackWorkerMain {
                 JarPackager.JarRequest.of(PackagedClasses.packagedClasses(in, x.inputs("contributes")), out);
         String main = J.str(spec, "mainClass");
         if (main != null && !main.isBlank()) req = req.withMainClass(main);
+        // Versioned classes (Versions): a JDK reads META-INF/versions/ only with this attribute.
+        if (Versions.multiRelease(in)) req = req.withAttributes(Map.of(Versions.MULTI_RELEASE, "true"));
         new JarPackager().packageJar(req);
         // jk's sidecar POM beside the jar (PackageSteps.writeSidecarPom), rendered by the planner.
         Path pom = x.optionalOutput("pom");

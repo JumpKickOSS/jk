@@ -3,6 +3,7 @@ package cc.jumpkick.pack;
 
 import cc.jumpkick.cache.JkStores;
 import cc.jumpkick.config.TestSelection;
+import cc.jumpkick.config.WorkspaceClasspath;
 import cc.jumpkick.host.Classpaths;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.ManifestNames;
@@ -486,7 +487,8 @@ final class Planner {
                         : List.of(),
                 mainClass(m),
                 siblings,
-                gates);
+                gates,
+                siblingClasspath(m, outputs));
         List<Object> out = new ArrayList<>(Shipping.actions(c, verb, request, diags));
         // The minified jar, the war and the OCI image (Bundles).
         try {
@@ -543,6 +545,15 @@ final class Planner {
         }
         ins.add(J.obj("role", "classpath", "name", action, "action", action, "output", output, "interface", true));
         ins.add(J.obj("role", ROLE_PRODUCER_STATE, "name", action, "action", action, "state", true));
+    }
+
+    /** The siblings' outputs {@code m}'s main compile reads, as classpath inputs. */
+    private List<Object> siblingClasspath(Members.Member m, Map<Path, SiblingOutput> outputs) throws IOException {
+        List<Object> out = new ArrayList<>();
+        for (SiblingOutput s : graph.siblings(m, WorkspaceClasspath.COMPILE_SCOPES, false, outputs)) {
+            out.add(J.obj("role", "classpath", "action", s.action(), "output", s.output()));
+        }
+        return out;
     }
 
     /** A JDK: its toolchain id and its home on this machine. */

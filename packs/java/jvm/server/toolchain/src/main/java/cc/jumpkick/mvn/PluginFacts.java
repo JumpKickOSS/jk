@@ -271,6 +271,9 @@ final class PluginFacts {
         }
         for (PluginExecution execution : compiler.get().getExecutions()) {
             if (!(execution.getConfiguration() instanceof Xpp3Dom config)) continue;
+            // A multi-release execution is its own compile ([multi-release], MultiReleasePlugins):
+            // its arguments (guava's -sourcepath <its root>, --add-reads) are not the main one's.
+            if (multiReleaseOutput(config)) continue;
             CompileStep step = compileStep(execution);
             if (step != CompileStep.TEST) {
                 collectCompilerArgs(config, main);
@@ -303,7 +306,7 @@ final class PluginFacts {
         for (PluginExecution execution : compiler.get().getExecutions()) {
             CompileStep step = compileStep(execution);
             if (step == (test ? CompileStep.MAIN : CompileStep.TEST)) continue;
-            if (execution.getConfiguration() instanceof Xpp3Dom config) configs.add(config);
+            if (execution.getConfiguration() instanceof Xpp3Dom config && !multiReleaseOutput(config)) configs.add(config);
         }
         for (Xpp3Dom config : configs) {
             Xpp3Dom list = config.getChild(element);
@@ -314,6 +317,12 @@ final class PluginFacts {
             }
         }
         return List.copyOf(out);
+    }
+
+    /** Whether a compiler execution writes {@code META-INF/versions/} ({@code <multiReleaseOutput>}): a [multi-release] entry. */
+    static boolean multiReleaseOutput(Xpp3Dom config) {
+        return cc.jumpkick.config.EnvValues.parseBool(usable(text(config.getChild("multiReleaseOutput"))))
+                .orElse(false);
     }
 
     /**

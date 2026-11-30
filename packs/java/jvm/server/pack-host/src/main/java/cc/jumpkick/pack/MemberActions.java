@@ -143,6 +143,77 @@ final class MemberActions {
         return new JavacArgs(mainArgs, Planner.javacOptions(base, javac.forTests()), plugged);
     }
 
+    static final String MODULE_INFO = "module-info.java";
+
+    /** The input role of a {@code [multi-release]} entry's sources: {@code versions-<release>}. */
+    static String versionsRole(int release) {
+        return "versions-" + release;
+    }
+
+    /**
+     * The main sources as an input: the layout's glob, less the main root's {@code
+     * module-info.java} when a {@code [multi-release]} entry compiles it (its root is the main one,
+     * and its includes, if any, take the descriptor). The descriptor is then that entry's, in
+     * {@code META-INF/versions/}, as guava's POM excludes it from its default compile; the main
+     * compile and the javadoc leave it out.
+     */
+    static Map<String, Object> mainSourceInput(Members.Member m) {
+        String glob = Planner.Layout.of(m).mainSources();
+        String descriptor = versionedDescriptor(m);
+        return descriptor == null
+                ? J.obj("role", "source", "glob", glob)
+                : J.obj("role", "source", "glob", glob, "exclude", J.list(descriptor));
+    }
+
+    /** The main root's {@code module-info.java}, member-relative, when a [multi-release] entry takes it ({@link #mainSourceInput}); else null. */
+    static @Nullable String versionedDescriptor(Members.Member m) {
+        String root = mainRoot(Planner.Layout.of(m).mainSources());
+        for (cc.jumpkick.model.ReleaseSources e : m.build().build().multiRelease()) {
+            boolean takes = e.include().isEmpty()
+                    || e.include().stream().anyMatch(g -> java.nio.file.FileSystems.getDefault()
+                            .getPathMatcher("glob:" + g)
+                            .matches(Path.of(MODULE_INFO)));
+            if (!takes) continue;
+            for (String src : e.src()) {
+                if (Path.of(src).normalize().equals(Path.of(root).normalize())) return root + "/" + MODULE_INFO;
+            }
+        }
+        return null;
+    }
+
+    /** The main source root: the main sources' glob up to its first wildcard segment. */
+    private static String mainRoot(String glob) {
+        int star = glob.indexOf("/*");
+        return star < 0 ? glob : glob.substring(0, star);
+    }
+
+    /**
+     * The member's {@code [multi-release]} entries, as the main compile's spec carries them (each
+     * release, the {@code --release} it compiles at: its own raised to the module's, as jk's
+     * PlannerVersions does), their sources added to {@code ins} under {@link #versionsRole}. The
+     * compile writes each into {@code META-INF/versions/<release>/} of its classes, so the jar,
+     * the tests and the siblings read them where a multi-release jar has them.
+     */
+    private List<Map<String, Object>> versions(int release, List<Object> ins) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (cc.jumpkick.model.ReleaseSources e : b.build().multiRelease()) {
+            List<String> globs = e.include().isEmpty() ? List.of("**/*.java") : e.include();
+            for (String root : e.src()) {
+                String r = root.replace('\\', '/');
+                while (r.endsWith("/")) r = r.substring(0, r.length() - 1);
+                if (r.isEmpty() || r.equals(".") || r.startsWith("/") || r.startsWith("../") || r.contains("/../")) {
+                    throw new Rpc.Failure(
+                            Rpc.REQUEST_FAILED,
+                            m.name() + ": [multi-release] " + e.release() + " names " + root
+                                    + ", which is not a directory inside the module");
+                }
+                for (String g : globs) ins.add(J.obj("role", versionsRole(e.release()), "glob", r + "/" + g));
+            }
+            out.add(J.obj("release", e.release(), "compileRelease", Math.max(e.release(), release)));
+        }
+        return out;
+    }
+
     /**
      * The main compile and what it reads (sources, resources, siblings' classes, packages,
      * processors), the plugin steps that generate sources for it and the compiles ahead of it,
@@ -150,7 +221,8 @@ final class MemberActions {
      */
     private Plugins.@Nullable Packaging compileMain(JavacArgs args, int release, List<Object> out) throws IOException {
         List<Object> ins = new ArrayList<>();
-        ins.add(J.obj("role", "source", "glob", l.mainSources()));
+        List<Map<String, Object>> versions = versions(release, ins);
+        ins.add(0, mainSourceInput(m));
         List<Object> outsideMain = extraSources(ins, b.build().extraSrc());
         Resources mainRes = Resources.main(m, l);
         mainRes.addInputs(ins);
@@ -207,7 +279,9 @@ final class MemberActions {
                         "args",
                         MiniJson.write(args.main()),
                         "resources",
-                        mainRes.keyText()),
+                        mainRes.keyText(),
+                        "versions",
+                        versions.isEmpty() ? null : MiniJson.write(new ArrayList<Object>(versions))),
                 "run",
                 J.obj(
                         "worker",
@@ -225,7 +299,9 @@ final class MemberActions {
                                         "discoverProcessors",
                                         !r.declaredProcessors(),
                                         "extraSources",
-                                        outsideMain.isEmpty() ? null : outsideMain)))),
+                                        outsideMain.isEmpty() ? null : outsideMain,
+                                        "versions",
+                                        versions.isEmpty() ? null : new ArrayList<Object>(versions))))),
                 "reports",
                 J.list(J.obj("output", "diagnostics", "format", Planner.DIAGNOSTICS_FORMAT), GraphFacts.REPORT),
                 "state",

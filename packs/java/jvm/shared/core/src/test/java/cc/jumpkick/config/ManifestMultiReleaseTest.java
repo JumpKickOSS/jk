@@ -56,4 +56,20 @@ class ManifestMultiReleaseTest {
                 .isInstanceOf(JkBuildParseException.class)
                 .hasMessageContaining("`multi-release` must be a table");
     }
+
+    @Test
+    void a_table_names_the_roots_and_the_sources_under_them_it_compiles() throws Exception {
+        JkBuild build = parse("[multi-release]\n9 = { src = \"src\", include = [\"module-info.java\"] }\n");
+        assertThat(build.build().multiRelease())
+                .containsExactly(new ReleaseSources(9, List.of("src"), List.of("module-info.java")));
+        assertThatThrownBy(() -> parse("[multi-release]\n9 = { include = [\"module-info.java\"] }\n"))
+                .isInstanceOf(JkBuildParseException.class)
+                .hasMessageContaining("names no source root");
+        assertThatThrownBy(() -> parse("[multi-release]\n9 = { src = \"src\", exclude = [\"a\"] }\n"))
+                .isInstanceOf(JkBuildParseException.class)
+                .hasMessageContaining("not `exclude`");
+        assertThatThrownBy(() -> parse("[multi-release]\n9 = { src = \"src\", include = [\"../x.java\"] }\n"))
+                .isInstanceOf(JkBuildParseException.class)
+                .hasMessageContaining("is not a glob under the roots");
+    }
 }

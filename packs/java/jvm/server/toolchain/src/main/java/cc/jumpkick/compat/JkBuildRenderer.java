@@ -312,15 +312,16 @@ public final class JkBuildRenderer {
         }
     }
 
-    /** {@code [multi-release]} — one key per release; a single source root is written as a string. */
+    /** {@code [multi-release]} — one key per release; a single source root is written as a string, an entry with includes as a table. */
     private static void renderMultiRelease(StringBuilder sb, List<ReleaseSources> releases) {
         if (releases.isEmpty()) return;
         sb.append("\n[multi-release]\n");
         for (ReleaseSources r : releases) {
-            sb.append(r.release())
-                    .append(" = ")
-                    .append(r.src().size() == 1 ? quote(r.src().get(0)) : list(r.src()))
-                    .append('\n');
+            String src = r.src().size() == 1 ? quote(r.src().get(0)) : list(r.src());
+            sb.append(r.release()).append(" = ");
+            if (r.include().isEmpty()) sb.append(src);
+            else sb.append("{ src = ").append(src).append(", include = ").append(list(r.include())).append(" }");
+            sb.append('\n');
         }
     }
 

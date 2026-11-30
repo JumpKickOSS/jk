@@ -114,6 +114,10 @@ final class CaseRun {
         Path javaHome = javaHomeSpec == null || javaHomeSpec.isBlank()
                 ? Path.of(System.getProperty("java.home"))
                 : Path.of(javaHomeSpec);
+        // A multi-release classes tree's versioned classes ahead of it, as this JDK reads the jar.
+        List<String> ordered = Versions.classpath(new ArrayList<>(cp), Planner.feature(javaHome));
+        cp.clear();
+        cp.addAll(ordered);
         // What the suite reads, recorded as jk's engine records it: files through JFR, the
         // caller's variables through the environment probe; every JVM of the run records there.
         String runner = codeSource(TestRunner.class);

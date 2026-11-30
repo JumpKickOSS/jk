@@ -68,7 +68,6 @@ final class Unsupported {
         notBuilt(t, "kotlin-plugins", "Kotlin compiler plugins are not run by the Java pack yet");
         notBuilt(t, "scala", "Scala is not compiled by the Java pack yet");
         notBuilt(t, "groovy", "Groovy is not compiled by the Java pack yet");
-        notBuilt(t, "multi-release", "multi-release jars (versioned sources) are not built by the Java pack yet");
         notBuilt(t, "variants", "build variants are not built by the Java pack yet");
         notBuilt(t, "plugins", "third-party build plugins are not run by the Java pack yet");
         built(t, "native", "the native image is built by `jk native` only (it takes minutes and gigabytes)");

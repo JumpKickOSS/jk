@@ -94,7 +94,8 @@ final class Shipping {
             List<Object> runtimeDeps,
             String mainClass,
             List<String> siblingCoordinates,
-            List<Object> testGates) {}
+            List<Object> testGates,
+            List<Object> siblingClasspath) {}
 
     /**
      * The shipping actions of {@code c.m()} for {@code verb}, after its jar (and fat jar, lib dir)
@@ -225,8 +226,10 @@ final class Shipping {
         String javadocAction;
         javadocAction = prefix + "java:javadoc";
         List<Object> ins = new ArrayList<>();
-        ins.add(J.obj("role", "source", "glob", Planner.Layout.of(m).mainSources()));
+        ins.add(MemberActions.mainSourceInput(m));
         ins.add(J.obj("role", "classes", "action", c.compile(), "output", "classes"));
+        // The siblings' classes the main compile read: a member's javadoc resolves its types too.
+        ins.addAll(c.siblingClasspath());
         Planner.addPackages(ins, c.r().compileMain(), "classpath");
         List<String> options =
                 JavadocTool.options(docMode, m.release(), b.javac().args());
@@ -259,6 +262,11 @@ final class Shipping {
                         c.jdk().home(),
                         "roots",
                         absolute(roots),
+                        // A module descriptor a [multi-release] entry compiles is not the main sources'.
+                        "skip",
+                        MemberActions.versionedDescriptor(m) == null
+                                ? null
+                                : J.list(m.dir().resolve(MemberActions.versionedDescriptor(m)).normalize().toString()),
                         "options",
                         options,
                         "strict",

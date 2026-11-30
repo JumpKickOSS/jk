@@ -1,0 +1,102 @@
+package javapack_test
+
+import (
+	"archive/zip"
+	"io"
+	"io/fs"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"jumpkick.build/jk/internal/pack"
+)
+
+// TestJavaMultiReleaseJar proves [multi-release] is built, as jk's compile-versions built it (and
+// guava's Maven build lays it out): a Java 8 module whose module descriptor is a Java 17 entry
+// naming it alone (include, as guava's <includes>) and is left out of the main compile, a Java 21
+// entry that replaces a class; the jar carries both under META-INF/versions/ with Multi-Release:
+// true, and the suite, on a JDK 25, reads the class the jar would give it.
+func TestJavaMultiReleaseJar(t *testing.T) {
+	d, home := setup(t)
+	dir := fixture(t)
+	write(t, filepath.Join(dir, "jk.toml"), strings.Replace(fixtureToml, "version = 25\n", "version = 8\n", 1)+`
+[java.multi-release]
+17 = { src = "src/main/java", include = ["module-info.java"] }
+21 = "src/main/java21"
+`)
+	write(t, filepath.Join(dir, "src/main/java/module-info.java"), "module app {\n    requires org.apache.commons.lang3;\n    exports com.example;\n}\n")
+	write(t, filepath.Join(dir, "src/main/java/com/example/Where.java"), "package com.example;\n\npublic class Where {\n    public static String where() {\n        return \"base\";\n    }\n}\n")
+	write(t, filepath.Join(dir, "src/main/java21/com/example/Where.java"), "package com.example;\n\npublic class Where {\n    public static String where() {\n        return \"versioned\";\n    }\n}\n")
+	write(t, filepath.Join(dir, "src/test/java/com/example/WhereTest.java"), `package com.example;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import org.junit.jupiter.api.Test;
+
+class WhereTest {
+    @Test
+    void readsTheVersionedClass() {
+        // The suite runs on a JDK 25: the jar would give it the Java 21 class.
+        assertEquals("versioned", Where.where());
+    }
+}
+`)
+	out := filepath.Join(t.TempDir(), "out")
+	b := newBuilder(t, d, home, dir, func(c *pack.Config) { c.OutputRoot = out })
+	did, _ := b.build()
+	expect(t, "build", did, map[string]string{"compile": "ran", "jar": "ran", "test": "ran"})
+	if t.Failed() {
+		t.Fatalf("diagnostics: %v", b.diagnostics())
+	}
+	passed := 0
+	for _, c := range b.cases() {
+		if c.Outcome != "passed" {
+			t.Errorf("case %v: %s %s", c.Test, c.Outcome, c.Message)
+		} else {
+			passed++
+		}
+	}
+	if passed < 3 {
+		t.Errorf("%d cases passed, want GreeterTest's two and WhereTest's", passed)
+	}
+	var jar string
+	_ = filepath.WalkDir(out, func(p string, e fs.DirEntry, err error) error {
+		if err == nil && strings.HasSuffix(p, "app-0.1.0.jar") {
+			jar = p
+		}
+		return nil
+	})
+	if jar == "" {
+		t.Fatalf("no app-0.1.0.jar under %s", out)
+	}
+	z, err := zip.OpenReader(jar)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer z.Close()
+	have := map[string]bool{}
+	manifest := ""
+	for _, f := range z.File {
+		have[f.Name] = true
+		if f.Name == "META-INF/MANIFEST.MF" {
+			r, _ := f.Open()
+			b, _ := io.ReadAll(r)
+			r.Close()
+			manifest = string(b)
+		}
+	}
+	for _, want := range []string{"com/example/Where.class", "META-INF/versions/17/module-info.class", "META-INF/versions/21/com/example/Where.class"} {
+		if !have[want] {
+			t.Errorf("the jar has no %s", want)
+		}
+	}
+	if have["module-info.class"] {
+		t.Error("the jar has a module-info.class at its root: the main compile (Java 8) took the descriptor")
+	}
+	if have["META-INF/versions/17/com/example/Where.class"] {
+		t.Error("the Java 17 entry compiled more than its include names")
+	}
+	if !strings.Contains(manifest, "Multi-Release: true") {
+		t.Errorf("the manifest has no Multi-Release: true:\n%s", manifest)
+	}
+}

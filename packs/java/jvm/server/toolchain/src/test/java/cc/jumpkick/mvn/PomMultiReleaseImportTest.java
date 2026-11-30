@@ -133,4 +133,48 @@ class PomMultiReleaseImportTest {
                 .anyMatch(m -> m.equals("maven-compiler-plugin execution no-release: multi-release with no"
                         + " <release>; add a [multi-release] entry"));
     }
+
+    /** guava: the main root's module-info.java alone, at Java 9, beside a Java 8 main compile. */
+    @Test
+    void an_execution_s_includes_narrow_its_roots(@TempDir Path tempDir) throws Exception {
+        PomImporter.Result result = TestImporters.importXml(tempDir, HEAD.replace("17</maven", "8</maven") + """
+                  <build>
+                    <sourceDirectory>src</sourceDirectory>
+                    <plugins>
+                    <plugin>
+                      <groupId>org.apache.maven.plugins</groupId>
+                      <artifactId>maven-compiler-plugin</artifactId>
+                      <executions>
+                        <execution>
+                          <id>compile-java9</id>
+                          <phase>compile</phase>
+                          <goals><goal>compile</goal></goals>
+                          <configuration>
+                            <release>9</release>
+                            <compileSourceRoots><compileSourceRoot>${project.basedir}/src</compileSourceRoot></compileSourceRoots>
+                            <includes><include>module-info.java</include></includes>
+                            <compilerArgs combine.self="override">
+                              <arg>-sourcepath</arg>
+                              <arg>${project.basedir}/src</arg>
+                              <arg>--add-reads=com.google.common=ALL-UNNAMED</arg>
+                            </compilerArgs>
+                            <multiReleaseOutput>true</multiReleaseOutput>
+                          </configuration>
+                        </execution>
+                      </executions>
+                    </plugin>
+                  </plugins></build>
+                </project>
+                """);
+        JkBuild build = result.jkBuild();
+        assertThat(build.build().multiRelease())
+                .containsExactly(new ReleaseSources(9, List.of("src"), List.of("module-info.java")));
+        assertThat(build.javac().args())
+                .as("the Java 9 execution's own arguments are its compile's, not the main one's")
+                .doesNotContain("-sourcepath", "--add-reads=com.google.common=ALL-UNNAMED");
+        String rendered = JkBuildRenderer.render(build);
+        assertThat(rendered).contains("\n9 = { src = \"src\", include = [\"module-info.java\"] }\n");
+        assertThat(JkBuildParser.parse(rendered).build().multiRelease())
+                .isEqualTo(build.build().multiRelease());
+    }
 }

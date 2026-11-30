@@ -287,25 +287,47 @@ public final class ManifestTables {
                         "[multi-release] " + key + ": release must be " + ReleaseSources.FLOOR + " or later");
             }
             Object raw = table.get(List.of(key));
-            List<String> src = new ArrayList<>();
             String where = "[multi-release] " + key;
-            if (raw instanceof String s) {
-                src.add(s);
-            } else if (raw instanceof TomlArray arr) {
-                for (int i = 0; i < arr.size(); i++) {
-                    if (!(arr.get(i) instanceof String s)) {
-                        throw new JkBuildParseException(where + " must be a source root or an array of them");
-                    }
-                    src.add(s);
+            String shape = where + " must be a source root, an array of them, or { src = …, include = [\"module-info.java\"] }";
+            List<String> include = List.of();
+            if (raw instanceof TomlTable entry) {
+                for (String k : entry.keySet()) {
+                    if (!k.equals("src") && !k.equals("include")) throw new JkBuildParseException(shape + ", not `" + k + "`");
                 }
-            } else {
-                throw new JkBuildParseException(where + " must be a source root or an array of them");
+                raw = entry.get(List.of("src"));
+                if (raw == null) throw new JkBuildParseException(where + " names no source root (src)");
+                Object inc = entry.get(List.of("include"));
+                if (inc != null) {
+                    include = strings(inc, where + ".include must be an array of globs under the roots");
+                    for (String g : include) {
+                        if (g.isBlank() || g.startsWith("/") || g.contains("..")) {
+                            throw new JkBuildParseException(where + ".include: `" + g + "` is not a glob under the roots");
+                        }
+                    }
+                }
             }
+            List<String> src = strings(raw, shape);
             for (String s : src) {
                 if (s.isBlank()) throw new JkBuildParseException(where + " names an empty source root");
             }
             if (src.isEmpty()) throw new JkBuildParseException(where + " names no source root");
-            out.add(new ReleaseSources(release, src));
+            out.add(new ReleaseSources(release, src, include));
+        }
+        return out;
+    }
+
+    /** A string, or an array of strings, as a list; {@code shape} is the error otherwise. */
+    private static List<String> strings(@Nullable Object raw, String shape) {
+        List<String> out = new ArrayList<>();
+        if (raw instanceof String s) {
+            out.add(s);
+        } else if (raw instanceof TomlArray arr) {
+            for (int i = 0; i < arr.size(); i++) {
+                if (!(arr.get(i) instanceof String s)) throw new JkBuildParseException(shape);
+                out.add(s);
+            }
+        } else {
+            throw new JkBuildParseException(shape);
         }
         return out;
     }

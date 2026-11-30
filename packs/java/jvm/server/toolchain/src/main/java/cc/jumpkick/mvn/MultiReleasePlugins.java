@@ -35,6 +35,7 @@ final class MultiReleasePlugins {
                 ? null
                 : model.getProjectDirectory().toPath();
         Map<Integer, Set<String>> byRelease = new TreeMap<>();
+        Map<Integer, List<String>> includesByRelease = new TreeMap<>();
         for (PluginExecution execution : compiler.get().getExecutions()) {
             if (!(execution.getConfiguration() instanceof Xpp3Dom config)) continue;
             boolean multiRelease = EnvValues.parseBool(
@@ -58,15 +59,38 @@ final class MultiReleasePlugins {
                         + " sources share the main root; move them to their own [multi-release] directory");
                 continue;
             }
+            // <includes> narrow the roots to some of their sources (guava's module-info.java alone,
+            // its root being the main one); <excludes> have no [multi-release] form.
+            List<String> includes = new ArrayList<>();
+            for (Xpp3Dom child : children(config.getChild("includes"))) {
+                String v = PluginFacts.usable(PluginFacts.text(child));
+                if (v != null && !v.isBlank()) includes.add(v.trim());
+            }
+            if (!children(config.getChild("excludes")).isEmpty()) {
+                report.warning(label + ": <excludes> not imported; the Java " + release
+                        + " entry compiles every source its roots and includes name");
+            }
+            if (byRelease.containsKey(release)
+                    && !includesByRelease.getOrDefault(release, List.of()).equals(includes)) {
+                report.warning(label + ": a second Java " + release
+                        + " execution with other <includes>: its roots join the first's, under the first's includes");
+            } else {
+                includesByRelease.put(release, includes);
+            }
             byRelease.computeIfAbsent(release, r -> new LinkedHashSet<>()).addAll(roots);
         }
         List<ReleaseSources> out = new ArrayList<>();
-        byRelease.forEach((release, roots) -> out.add(new ReleaseSources(release, List.copyOf(roots))));
+        byRelease.forEach((release, roots) -> out.add(
+                new ReleaseSources(release, List.copyOf(roots), includesByRelease.getOrDefault(release, List.of()))));
         return out;
     }
 
     private static @Nullable Integer release(Xpp3Dom config) {
         return PluginFacts.configuredLevel(config).orElse(null);
+    }
+
+    private static List<Xpp3Dom> children(@Nullable Xpp3Dom list) {
+        return list == null ? List.of() : List.of(list.getChildren());
     }
 
     private static List<String> roots(@Nullable Xpp3Dom list, @Nullable Path baseDir) {
