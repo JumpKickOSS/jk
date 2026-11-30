@@ -304,6 +304,15 @@ final class TestJvms {
         return heap > planned ? heap : 0;
     }
 
+    /**
+     * How many of {@code jvms} test JVMs start at once when jkd reserved their memory for {@code
+     * leased} of them ({@code ExecuteParams.scale}: the budget left them less than they were
+     * expected to hold; 0 when it did not say): the run goes narrower, never below one JVM.
+     */
+    static int leased(int jvms, long leased) {
+        return leased > 0 ? (int) Math.max(1, Math.min(jvms, leased)) : jvms;
+    }
+
     /** What one test JVM of {@code heap} is leased: the heap and jk's overhead beside it. */
     static long perJvm(long heap) {
         return heap + Math.max(160L << 20, heap / 8);

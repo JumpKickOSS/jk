@@ -121,6 +121,11 @@ type ExecuteParams struct {
 	// ChildBytes is what jkd leased for the processes this execution starts (the action's
 	// cost.childBytes, or more when an earlier run needed more): a worker sizes them to it.
 	ChildBytes int64 `json:"childBytes,omitempty"`
+	// Scale, when set, is less than the action's cost.scale: the budget leaves the processes it
+	// starts less than they were expected to hold, and jkd reserved for this many of the action's
+	// units of them (a test action's JVMs). A worker that can start fewer at once does (it runs
+	// narrower); the ledger charges what they hold either way.
+	Scale int64 `json:"scale,omitempty"`
 }
 
 // EnvActivation is an environment change: directories put in front of PATH (absolute, first

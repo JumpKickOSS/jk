@@ -248,6 +248,11 @@
         "childBytes": {
           "$ref": "common.schema.json#/$defs/Bytes",
           "description": "What jkd leased for the processes this execution starts (cost.childBytes, or more when an earlier run needed more): the worker sizes them to it."
+        },
+        "scale": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Set only when less than the action's cost.scale: the budget leaves the processes the execution starts less than they were expected to hold, and jkd reserved for this many of the action's units of them (a test action's JVMs). A worker that can start fewer at once does; the ledger charges what they hold either way."
         }
       },
       "required": [
@@ -616,7 +621,7 @@
       "additionalProperties": false
     },
     "LeaseParams": {
-      "description": "worker/lease (worker → jkd, request): an execution whose processes need more memory than jkd leased for them (cost.childBytes) asks for bytes more, for a reason (a test JVM that ran out of its heap, to run again on a larger one). jkd leases them under the execution's lease, waiting for room as for any lease, and holds them until the execution ends; or refuses.",
+      "description": "worker/lease (worker → jkd, request): an execution whose processes need more memory than jkd leased for them (cost.childBytes) asks for bytes more, for a reason (a test JVM that ran out of its heap, to run again on a larger one). jkd leases them under the execution's lease, waiting for room others hold as for any lease (never for the room the execution's own leases hold: a demand they leave too little room for is granted the room there is), and holds them until the execution ends; or refuses.",
       "type": "object",
       "properties": {
         "exec": {

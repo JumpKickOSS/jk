@@ -144,6 +144,8 @@ type memberCfg struct {
 	ChildReserveMiB int64 `json:"childReserveMiB"`
 	// ChildCeilingMiB is what the compile answers as childCeilingBytes (its children's ladder).
 	ChildCeilingMiB int64 `json:"childCeilingMiB"`
+	// ChildScale declares the compile's cost.scale (what its children's memory grows with).
+	ChildScale int64 `json:"childScale"`
 	// Pool runs the compile on this pool instead of toyc.
 	Pool string `json:"pool"`
 }
@@ -425,6 +427,7 @@ func plan(pack, exe, member string, c memberCfg, up []protocol.UpstreamOutput) [
 	if c.ChildMiB > 0 {
 		compile.Cost.ChildBytes = c.ChildMiB << 20
 		compile.Cost.ChildReserveBytes = c.ChildReserveMiB << 20
+		compile.Cost.Scale = c.ChildScale
 	}
 	acts := []protocol.Action{compile}
 	if c.Tests != "" {
@@ -552,6 +555,9 @@ func ServeWorker(ctx context.Context, rwc io.ReadWriteCloser, o Options) error {
 			res := protocol.ExecuteResult{Status: "succeeded", ChildCeilingBytes: spec.ChildCeilingMiB << 20}
 			if f := os.Getenv("JK_TOY_CHILDBYTES"); f != "" {
 				_ = os.WriteFile(f, []byte(strconv.FormatInt(p.ChildBytes, 10)), 0o644)
+			}
+			if f := os.Getenv("JK_TOY_SCALE"); f != "" { // the scale jkd says it leased for (0: all)
+				_ = os.WriteFile(f, []byte(strconv.FormatInt(p.Scale, 10)), 0o644)
 			}
 			if n, ok := strings.CutPrefix(spec.Op, "lease:"); ok { // op "lease:<bytes>"
 				spec.Op, spec.Lines = "lease", n

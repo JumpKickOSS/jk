@@ -846,12 +846,14 @@ func TestChildReserveAndALadderEndRemembered(t *testing.T) {
 // (assertj-core-tests on a rerun: 7.1 GiB remembered, 6.7 GiB free of an 8 GiB budget beside the
 // host driving them) is clamped to that room and run at once, with a line saying so: the worker
 // holds its lease for as long as the execution runs, so waiting for it would last until the
-// ledger's give-up (ten minutes, then the step failed).
+// ledger's give-up (ten minutes, then the step failed). The worker is told the scale the clamped
+// reservation pays for (five of the six test JVMs), so it can run narrower.
 func TestChildrenRememberedPastTheRoomBesideTheirWorkerAreClamped(t *testing.T) {
 	book := &fakeBook{}
 	var mu sync.Mutex
 	var lines []string
-	w := newWS(t, []string{"toy"}, withConfig(func(c *Config) {
+	scale := filepath.Join(t.TempDir(), "scale")
+	w := newWS(t, []string{"toy"}, withEnv("JK_TOY_SCALE="+scale), withConfig(func(c *Config) {
 		c.Memory = book
 		budget := c.MemoryBudget
 		c.Leases = proc.NewLeases(proc.LeaseConfig{
@@ -867,14 +869,17 @@ func TestChildrenRememberedPastTheRoomBesideTheirWorkerAreClamped(t *testing.T) 
 		}
 	}))
 	budget := w.m.cfg.MemoryBudget
-	lib := w.member("lib", "toy", fmt.Sprintf(`{"childMiB":%d,"childReserveMiB":256}`, budget>>20), map[string]string{"src/a.txt": "x\n"})
-	book.Remember(childMemoryKey("toy", "toyc", "lib:toy:compile"), journal.MemorySample{Peak: budget - 64<<20, Ceiling: budget})
+	lib := w.member("lib", "toy", fmt.Sprintf(`{"childMiB":%d,"childReserveMiB":256,"childScale":6}`, budget>>20), map[string]string{"src/a.txt": "x\n"})
+	book.Remember(childMemoryKey("toy", "toyc", "lib:toy:compile"), journal.MemorySample{Peak: budget - 64<<20, Ceiling: budget, Scale: 6})
 	start := time.Now()
 	if r := w.run(context.Background(), w.plan(lib)); !r.Success {
 		t.Fatalf("run: %v", statuses(r))
 	}
 	if d := time.Since(start); d > 2*time.Second {
 		t.Errorf("the run took %s: it waited for room its own worker holds", d)
+	}
+	if b, _ := os.ReadFile(scale); string(b) != "5" {
+		t.Errorf("the worker was told scale %q, want the 5 of 6 the clamped reservation pays for", b)
 	}
 	mu.Lock()
 	defer mu.Unlock()

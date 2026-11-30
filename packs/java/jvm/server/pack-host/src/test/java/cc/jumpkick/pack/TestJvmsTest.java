@@ -97,6 +97,17 @@ class TestJvmsTest {
     }
 
     @Test
+    void aSuiteLeasedForFewerJvmsThanPlannedRunsNarrower() {
+        // jkd said nothing: the plan's JVMs.
+        assertThat(TestJvms.leased(6, 0)).isEqualTo(6);
+        // The budget paid for five of the six (ExecuteParams.scale).
+        assertThat(TestJvms.leased(6, 5)).isEqualTo(5);
+        // Never more than planned, never fewer than one.
+        assertThat(TestJvms.leased(2, 5)).isEqualTo(2);
+        assertThat(TestJvms.leased(6, -1)).isEqualTo(6);
+    }
+
+    @Test
     void eachJvmIsLeasedItsHeapAndJksOverheadBesideTheWorkerAndReservedWhatItIsExpectedToHold() {
         TestJvms.Plan p = TestJvms.planSplit(List.of(), 0, 120, 24, 1, 2048 * MIB);
         assertThat(p.heapBytes()).isEqualTo(2048 * MIB);

@@ -963,6 +963,7 @@ func (x *Executor) runOnWorker(ctx context.Context, pa *PlannedAction, p *prepar
 	var childCeiling, childScale int64
 	var childRaised bool
 	var childGrant *proc.Grant
+	var childNarrow int64
 	if pa.Cost != nil && pa.Cost.ChildBytes > 0 && x.m.cfg.Leases != nil {
 		// The processes the execution starts: leased apart from the worker, charged out of its
 		// tree. The ceiling is what the action declared, or what an earlier run's retries raised
@@ -985,11 +986,20 @@ func (x *Executor) runOnWorker(ctx context.Context, pa *PlannedAction, p *prepar
 		}
 		defer cg.Release()
 		childGrant = cg
+		if childScale > 1 && cg.Bytes() < reserved {
+			// Less than they were expected to hold: reserved for fewer of the action's units
+			// (cost.scale: a suite's test JVMs), which a worker that can starts at once.
+			childNarrow = max(1, int64(float64(childScale)*float64(cg.Bytes())/float64(reserved)))
+		}
 		if cg.Clamped() {
 			// More than the budget leaves beside the worker's own lease: the processes get the
 			// room there is, and their own ladder (worker/lease, a retry) climbs from it.
+			narrower := ""
+			if childNarrow > 0 && childNarrow < childScale {
+				narrower = fmt.Sprintf(", for %d of its %d at once", childNarrow, childScale)
+			}
 			x.m.logf("%s: %s reserved under %s for the processes it starts is more than the budget leaves beside its worker; leased %s reserved under %s%s",
-				pa.ID, proc.FormatBytes(reserved), proc.FormatBytes(childCeiling), proc.FormatBytes(cg.Bytes()), proc.FormatBytes(cg.Ceiling()))
+				pa.ID, proc.FormatBytes(reserved), proc.FormatBytes(childCeiling), proc.FormatBytes(cg.Bytes()), proc.FormatBytes(cg.Ceiling()), narrower)
 			childCeiling = cg.Ceiling()
 		} else {
 			x.m.logf("%s: leased %s for the processes it starts, %s reserved", pa.ID, proc.FormatBytes(childCeiling), proc.FormatBytes(cg.Bytes()))
@@ -1011,6 +1021,9 @@ func (x *Executor) runOnWorker(ctx context.Context, pa *PlannedAction, p *prepar
 	}
 	params.Settled = p.settled
 	params.ChildBytes = childCeiling
+	if childNarrow > 0 && childNarrow < childScale {
+		params.Scale = childNarrow
+	}
 	keepAfter := func(res protocol.ExecuteResult) bool {
 		return res.Status != "cancelled" && !res.Retire && launch.Reuse == "warm"
 	}

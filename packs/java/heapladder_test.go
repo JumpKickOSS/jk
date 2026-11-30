@@ -1,9 +1,12 @@
 package javapack_test
 
 import (
+	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"jumpkick.build/jk/internal/journal"
 	"jumpkick.build/jk/internal/pack"
@@ -280,5 +283,75 @@ func TestJavaTestFirstHeapIsTheMachines(t *testing.T) {
 	}
 	if peak < 500<<20 {
 		t.Errorf("the test JVM's peak remembered: %d MiB, want at least the 500 MiB it held", peak>>20)
+	}
+}
+
+// bigChildren remembers, for every execution's children, a peak far past any budget: the
+// reservation is their whole ceiling.
+type bigChildren struct{ memoryBook }
+
+func (b *bigChildren) Recall(key string) []journal.MemorySample {
+	if strings.Contains(key, "/children/") {
+		return []journal.MemorySample{{Peak: 64 << 30, Scale: 1}}
+	}
+	return b.memoryBook.Recall(key)
+}
+
+// TestJavaTestRunsNarrowerOnAClampedLease proves a suite split over test JVMs whose remembered
+// memory is more than the budget leaves beside the host that drives them runs at once, on fewer
+// JVMs (jkd's ExecuteParams.scale), and says so: never a wait for room the host holds, never more
+// JVMs than the lease pays for.
+func TestJavaTestRunsNarrowerOnAClampedLease(t *testing.T) {
+	d, home := setup(t)
+	dir := fixture(t)
+	// Eighty classes of 80 ms: after the first run their walls (6.4 s) split the suite.
+	for i := range 80 {
+		write(t, fmt.Sprintf("%s/src/test/java/com/example/Many%02dTest.java", dir, i), fmt.Sprintf(`package com.example;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import org.junit.jupiter.api.Test;
+
+class Many%02dTest {
+    @Test
+    void adds() throws Exception {
+        Thread.sleep(80);
+        assertEquals(2, 1 + 1);
+    }
+}
+`, i))
+	}
+	var capacity atomic.Int64
+	capacity.Store(8 << 30)
+	leases := proc.NewLeases(proc.LeaseConfig{Capacity: capacity.Load, Slots: func() int { return 8 }, WaitAtMost: 20 * time.Second})
+	b := newBuilder(t, d, home, dir, func(c *pack.Config) {
+		c.Memory = &bigChildren{}
+		c.MemoryBudget = 1536 << 20
+		c.Leases = leases
+	})
+	if did, r := b.build(); !r.Success {
+		t.Fatalf("build: %v; diagnostics %v", did, b.diagnostics())
+	}
+	// Room for what is held now and little more: the split's JVMs, reserved whole, do not fit
+	// beside the host.
+	capacity.Store(leases.Snapshot().Charged + 256<<20)
+	b.verb = "test"
+	b.request = &protocol.BuildRequest{}
+	did, r := b.build()
+	if did["test"] != "ran" {
+		for _, n := range r.Failed {
+			t.Logf("%s: %v", n, r.Nodes[n].Err)
+		}
+		t.Fatalf("test: %v; diagnostics %v", did, b.diagnostics())
+	}
+	var narrower bool
+	for _, dg := range b.diagnostics() {
+		narrower = narrower || strings.Contains(dg.Message, "test JVMs at once, not ")
+	}
+	if !narrower {
+		t.Errorf("the run did not say it ran narrower: %v", b.diagnostics())
+	}
+	if n := len(b.cases()); n < 81 {
+		t.Errorf("%d cases ran, want every class's", n)
 	}
 }

@@ -192,10 +192,22 @@ final class CaseRun {
             return new PackWorkerMain.Outcome("succeeded", 0, List.of(), 0);
         }
         int jvms = queue == null ? 1 : Math.min(want, queue.size());
+        split = queue != null && (jvms > 1 || classesPerJvm(spec) > 0);
+        // Fewer at once when jkd reserved their memory for fewer (the budget left them less than
+        // they were expected to hold): the queue is the same, the run narrower.
+        int narrow = TestJvms.leased(jvms, J.num(x.params, "scale", 0));
+        if (narrow < jvms) {
+            diagnostic(
+                    "info",
+                    "java:test-jvms",
+                    "runs " + narrow + " test JVMs at once, not " + jvms
+                            + ": the memory budget leaves them less than " + jvms + " are expected to hold");
+            jvms = narrow;
+        }
         long ranFrom = Clock.SYSTEM.nanos();
         startOnRememberedRung(want, jvms);
         int exit;
-        if (queue == null || (jvms <= 1 && classesPerJvm(spec) == 0)) {
+        if (!split) {
             Path argfile = argfile(scratch, 0, cp, tmpRoot, reads.flags(), List.of("--scan-classpath=" + scan), tags);
             exit = runOne(argfile, childEnv, javaHome, null);
         } else {
@@ -463,6 +475,12 @@ final class CaseRun {
                             + " of heap, where an earlier run's ran enough");
     }
 
+    /**
+     * The suite runs as a pull queue over its JVMs ({@link #runSplit}), however few run at once;
+     * else in one JVM ({@link #runOne}).
+     */
+    private boolean split;
+
     /** The heap a re-run uses instead of the planned one; 0 for the planned heap. */
     private long heapOverride;
 
@@ -507,7 +525,7 @@ final class CaseRun {
         long held = jvms * TestJvms.perJvm(start);
         long ceiling = ramCeiling();
         List<Long> ranOut = new ArrayList<>(List.of(start));
-        boolean whole = jvms <= 1 && classesPerJvm(spec) == 0;
+        boolean whole = !split;
         while (true) {
             List<String> again;
             Set<String> kept = Set.of();
