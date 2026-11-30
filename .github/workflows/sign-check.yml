@@ -60,8 +60,9 @@ jobs:
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-          allow-no-subscriptions: true # signing needs a token for the signing endpoint, not a subscription
+          # No subscription: signing needs a token for the signing endpoint only, and an identity
+          # whose one role is the signer's data action may list no subscription.
+          allow-no-subscriptions: true
       - name: Authenticode-sign jk.exe
         uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
         with:
