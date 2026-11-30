@@ -77,7 +77,7 @@ func TestSuspendStopsProcesses(t *testing.T) {
 			text.Write(buf[:n])
 			all := text.String()
 			mu.Unlock()
-			if !once && strings.Contains(all, `"step":"go:test:calc"`) && strings.Contains(all, `"type":"step-started"`) {
+			if !once && strings.Contains(all, `"step":"go:test"`) && strings.Contains(all, `"type":"step-started"`) {
 				once = true
 				close(started)
 			}

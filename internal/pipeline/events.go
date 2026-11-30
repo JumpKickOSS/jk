@@ -39,7 +39,10 @@ type run struct {
 	membersOut int
 	errors     int
 	errorSteps map[string]bool // actions an error diagnostic was reported for
-	testFails  map[string]int  // action -> failed test cases
+	// sourceErrs are the actions that reported an error located in a source file and attached to
+	// no test: a compile error, which fails a test step as a build, not as failing tests.
+	sourceErrs map[string]bool
+	testFails  map[string]int // action -> failed test cases
 	testCases  int
 	hits, ran  int
 	lastProg   time.Time
@@ -52,7 +55,7 @@ type stepRef struct {
 
 func newRun(p *Pipeline, job *daemon.Job, w *workspace.Workspace, emit func(protocol.JobEvent)) *run {
 	return &run{p: p, job: job, w: w, emit: emit, steps: map[string]stepRef{}, memberLeft: map[string]int{},
-		memberSeen: map[string]time.Time{}, memberBad: map[string]string{}, errorSteps: map[string]bool{},
+		memberSeen: map[string]time.Time{}, memberBad: map[string]string{}, errorSteps: map[string]bool{}, sourceErrs: map[string]bool{},
 		testFails: map[string]int{}, started: time.Now()}
 }
 
@@ -257,6 +260,9 @@ func (r *run) packEvent(e protocol.JobEvent) {
 		r.mu.Lock()
 		if ev.Diagnostic.Severity == protocol.SeverityError {
 			r.errorSteps[ev.Step] = true
+			if ev.Diagnostic.Test == nil && ev.Diagnostic.Location != nil && ev.Diagnostic.Location.File != "" {
+				r.sourceErrs[ev.Step] = true
+			}
 		}
 		r.mu.Unlock()
 		r.diagnostic(ref.Member, ref.Step, ev.Diagnostic)
@@ -345,7 +351,7 @@ func (r *run) outcome(ctx context.Context, res *sched.Result) protocol.JobOutcom
 		out.ExitCode = protocol.ExitFailed
 		onlyTests := len(res.Failed) > 0
 		for _, id := range res.Failed {
-			if !r.steps[id].test || r.testFails[id] == 0 {
+			if !r.steps[id].test || r.testFails[id] == 0 || r.sourceErrs[id] {
 				onlyTests = false
 			}
 		}

@@ -250,9 +250,10 @@ func TestContract(t *testing.T) {
 	if len(plan.Diagnostics) > 0 {
 		t.Errorf("plan diagnostics %+v", plan.Diagnostics)
 	}
-	wantIDs := []string{"svc:go:build", "svc:go:vet", "svc:go:link:cmd/app", "svc:go:link:cmd/app:linux-arm64", "svc:go:test:lib"}
+	// The build links the host's executable itself; a link for the other target.
+	wantIDs := []string{"svc:go:build", "svc:go:vet", "svc:go:link:cmd/app:linux-arm64", "svc:go:test"}
 	if host.OS == "linux" && host.Arch == "arm64" {
-		wantIDs = slices.Delete(wantIDs, 3, 4)
+		wantIDs = []string{"svc:go:build", "svc:go:vet", "svc:go:link:cmd/app", "svc:go:test"}
 	}
 	if got := ids(plan); !slices.Equal(got, wantIDs) {
 		t.Fatalf("plan %v, want %v", got, wantIDs)
@@ -277,9 +278,18 @@ func TestContract(t *testing.T) {
 			}
 			reports[a.ID+"/"+name] = path
 		}
+		if bin := outputs["bin"]; a.Kind == "go:build" && bin != "" {
+			exe := "app"
+			if host.OS == "windows" {
+				exe += ".exe"
+			}
+			if fi, err := os.Stat(filepath.Join(bin, exe)); err != nil || fi.Size() == 0 {
+				t.Errorf("the build wrote no %s into %s: %v", exe, bin, err)
+			}
+		}
 	}
 
-	coll := call[protocol.CollectResult](t, jkd, "test/collect", protocol.CollectParams{Action: "svc:go:test:lib", Member: "svc", Format: FormatTestJSON, Reports: []string{reports["svc:go:test:lib/report"]}})
+	coll := call[protocol.CollectResult](t, jkd, "test/collect", protocol.CollectParams{Action: "svc:go:test", Member: "svc", Format: FormatTestJSON, Reports: []string{reports["svc:go:test/report"]}})
 	var names []string
 	for _, c := range coll.Cases {
 		names = append(names, strings.Join(c.Test.Container[1:], "/")+"|"+c.Test.Case+"|"+string(c.Outcome))

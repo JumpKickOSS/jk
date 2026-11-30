@@ -178,10 +178,13 @@ func TestPlanVerbs(t *testing.T) {
 		req  *protocol.BuildRequest
 		want []string
 	}{
-		{"build", nil, []string{"planmod:go:build", "planmod:go:vet", "planmod:go:link:cmd/app", "planmod:go:test:lib"}},
-		{"build", &protocol.BuildRequest{SkipTests: true}, []string{"planmod:go:build", "planmod:go:vet", "planmod:go:link:cmd/app"}},
-		{"build", &protocol.BuildRequest{SkipKinds: []string{"go:vet", "go:link"}}, []string{"planmod:go:build", "planmod:go:test:lib"}},
-		{"test", nil, []string{"planmod:go:build", "planmod:go:test:lib"}},
+		// The build writes the host's executables itself: no host link.
+		{"build", nil, []string{"planmod:go:build", "planmod:go:vet", "planmod:go:test"}},
+		{"build", &protocol.BuildRequest{SkipTests: true}, []string{"planmod:go:build", "planmod:go:vet"}},
+		{"build", &protocol.BuildRequest{SkipKinds: []string{"go:vet", "go:link"}}, []string{"planmod:go:build", "planmod:go:test"}},
+		// go test ./... compiles every package: no go build before it.
+		{"test", nil, []string{"planmod:go:test"}},
+		{"run", nil, []string{"planmod:go:link:cmd/app"}},
 		{"check", nil, []string{"planmod:go:vet"}},
 		{"compile", nil, []string{"planmod:go:build"}},
 		{"publish", nil, nil},
@@ -222,7 +225,7 @@ func TestPlanActions(t *testing.T) {
 	if got := inputPaths(build, "env"); !slices.Equal(got, []string{"GOAMD64"}) {
 		t.Errorf("env inputs %v", got)
 	}
-	wantArgv := []string{"${toolchain}/bin/go", "build", "-json", "-tags=netgo", "./..."}
+	wantArgv := []string{"${toolchain}/bin/go", "build", "-json", "-o", "${output:bin}" + string(os.PathSeparator), "-tags=netgo", "./..."}
 	if !slices.Equal(build.Run.Exec.Argv, wantArgv) || build.Run.Exec.Stdout != "log" || build.Run.Exec.Stderr != "log" {
 		t.Errorf("build exec %+v", build.Run.Exec)
 	}
@@ -232,8 +235,16 @@ func TestPlanActions(t *testing.T) {
 	if e := build.Run.Exec.Env; e["GOTOOLCHAIN"] != "local" || e["GOCACHEPROG"] != "${pack}/jk-gocacheprog -dir /c" {
 		t.Errorf("build env %v", e)
 	}
-	if build.Toolchain != tok || build.Target != nil || build.Key.Version != KeyVersion || len(build.Key.Material) != 2 || build.Key.Material[0].Name != "tags" || build.Key.Material[1].Name != "goenv" {
+	if build.Toolchain != tok || build.Target == nil || *build.Target != linuxAmd64 || build.Key.Version != KeyVersion || len(build.Key.Material) != 2 || build.Key.Material[0].Name != "tags" || build.Key.Material[1].Name != "goenv" {
 		t.Errorf("build %+v", build)
+	}
+	// The host's executables: the build's own output directory (go build ./... links every main
+	// package anyway; a separate link did it again).
+	if len(build.Outputs) != 2 || build.Outputs[1] != (protocol.OutputDecl{Name: "bin", Path: "go/bin/linux-amd64", Kind: "dir"}) {
+		t.Errorf("build outputs %+v", build.Outputs)
+	}
+	if actionByID(res, "planmod:go:link:cmd/app") != nil {
+		t.Errorf("a host link beside the build: %v", ids(res))
 	}
 
 	// Links: one per target; the host's id has no platform suffix.
@@ -242,7 +253,6 @@ func TestPlanActions(t *testing.T) {
 		target  protocol.Platform
 		cgo     string
 	}{
-		{"planmod:go:link:cmd/app", "go/bin/linux-amd64/app", linuxAmd64, "0"}, // go env's effective value
 		{"planmod:go:link:cmd/app:linux-arm64", "go/bin/linux-arm64/app", protocol.Platform{OS: "linux", Arch: "arm64"}, "0"},
 		{"planmod:go:link:cmd/app:windows-amd64", "go/bin/windows-amd64/app.exe", protocol.Platform{OS: "windows", Arch: "amd64"}, "0"},
 	} {
@@ -272,14 +282,15 @@ func TestPlanActions(t *testing.T) {
 		t.Errorf("arm64 link keys on %v", inputPaths(a, "env"))
 	}
 
-	test := actionByID(res, "planmod:go:test:lib")
+	test := actionByID(res, "planmod:go:test")
 	if test == nil {
 		t.Fatal("no test action")
 	}
 	if got := inputPaths(test, "test-source"); !slices.Equal(got, []string{"lib/lib_test.go", "lib/x_test.go"}) {
 		t.Errorf("test sources %v", got)
 	}
-	if got := inputPaths(test, "source"); !slices.Equal(got, []string{"internal/strs/strs.go", "lib/lib.go"}) {
+	// go test ./... builds every package, the main one too.
+	if got := inputPaths(test, "source"); !slices.Equal(got, []string{"cmd/app/main.go", "internal/strs/strs.go", "lib/lib.go"}) {
 		t.Errorf("test closure %v", got)
 	}
 	if got := inputPaths(test, "test-data"); !slices.Equal(got, []string{"lib/testdata/**"}) {
@@ -288,17 +299,17 @@ func TestPlanActions(t *testing.T) {
 	if test.Cacheable == nil || *test.Cacheable || test.Tests == nil || test.Tests.Results != "native" || len(test.Reports) != 1 || test.Reports[0] != (protocol.Report{Output: "report", Format: FormatTestJSON}) {
 		t.Errorf("test reporting %+v cacheable %v", test.Tests, test.Cacheable)
 	}
-	if argv := test.Run.Exec.Argv; argv[len(argv)-1] != "./lib" || !slices.Contains(argv, "-json") {
+	if argv := test.Run.Exec.Argv; argv[len(argv)-1] != "./..." || !slices.Contains(argv, "-json") {
 		t.Errorf("test argv %q", argv)
 	}
 	vet := actionByID(res, "planmod:go:vet")
 	if got := inputPaths(vet, "test-source"); len(got) != 2 {
 		t.Errorf("vet test sources %v", got)
 	}
-	// Links and tests key the exact toolchain (a patch release relinks); the build's log and vet's
-	// findings may come from any install of the level (review C6).
+	// Links (the build's, which writes executables, too) and tests key the exact toolchain (a
+	// patch release relinks); vet's findings may come from any install of the level (review C6).
 	for _, a := range res.Actions {
-		wantSoft := a.Kind == "go:build" || a.Kind == "go:vet"
+		wantSoft := a.Kind == "go:vet"
 		if a.ToolchainSoft != wantSoft {
 			t.Errorf("%s: toolchainSoft %v, want %v", a.ID, a.ToolchainSoft, wantSoft)
 		}
@@ -308,12 +319,12 @@ func TestPlanActions(t *testing.T) {
 func TestPlanTestSelection(t *testing.T) {
 	req := &protocol.BuildRequest{Tests: &protocol.TestSelection{Cases: []string{"TestSub/a"}}, Packs: protocol.PackSections{"go": json.RawMessage(`{"race":true,"short":true}`)}}
 	res, _ := planFixture(t, "test", req, "")
-	a := actionByID(res, "planmod:go:test:lib")
+	a := actionByID(res, "planmod:go:test")
 	if a == nil {
 		t.Fatal(ids(res))
 	}
 	argv := strings.Join(a.Run.Exec.Argv, " ")
-	if !strings.Contains(argv, "-race -short -run ^TestSub$/^a$ ./lib") {
+	if !strings.Contains(argv, "-race -short -run ^TestSub$/^a$ ./...") {
 		t.Errorf("argv %s", argv)
 	}
 	var names []string
@@ -331,8 +342,11 @@ func TestPlanTestSelection(t *testing.T) {
 	}
 	// A directory selector picks lib by its member-relative directory.
 	res, _ = planFixture(t, "test", &protocol.BuildRequest{Tests: &protocol.TestSelection{Containers: []string{"./lib/..."}}}, "")
-	if got := ids(res); !slices.Equal(got, []string{"planmod:go:test:lib"}) {
+	if got := ids(res); !slices.Equal(got, []string{"planmod:go:test"}) {
 		t.Errorf("actions %v", got)
+	}
+	if argv := actionByID(res, "planmod:go:test").Run.Exec.Argv; argv[len(argv)-1] != "./lib" {
+		t.Errorf("narrowed test argv %q", argv)
 	}
 }
 
@@ -358,7 +372,7 @@ func TestPlanUnboundToolchainAndReports(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	test := actionByID(res, "planmod:go:test:lib")
+	test := actionByID(res, "planmod:go:test")
 	if test == nil || test.Tests == nil || test.Tests.Results != "native" || len(test.Reports) != 1 || test.Reports[0].Format != FormatTestJSON ||
 		test.Run.Exec.Argv[0] != "${toolchain}/bin/go" || test.Run.Exec.Stdout != "report" {
 		t.Errorf("test action %+v", test)
@@ -416,11 +430,11 @@ func TestPlanRealGoList(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"m:go:build", "m:go:vet", "m:go:link:cmd/app", "m:go:test:lib"}
+	want := []string{"m:go:build", "m:go:vet", "m:go:test"}
 	if got := ids(res); !slices.Equal(got, want) {
 		t.Fatalf("actions %v, want %v (diagnostics %+v)", got, want, res.Diagnostics)
 	}
-	if got := inputPaths(actionByID(res, "m:go:test:lib"), "source"); !slices.Equal(got, []string{"internal/strs/strs.go", "lib/lib.go"}) {
+	if got := inputPaths(actionByID(res, "m:go:test"), "source"); !slices.Equal(got, []string{"cmd/app/main.go", "internal/strs/strs.go", "lib/lib.go"}) {
 		t.Errorf("test closure %v", got)
 	}
 }
@@ -486,7 +500,7 @@ func TestPlanKeysTheEffectiveGoEnv(t *testing.T) {
 		t.Fatalf("%s keys no go env: %+v", id, a.Key.Material)
 		return "", nil
 	}
-	const link = "planmod:go:link:cmd/app"
+	const link = "planmod:go:build" // it links the host's executables
 	base, _ := planFixtureEnv(t, "build", nil, "", nil, nil)
 	again, _ := planFixtureEnv(t, "build", nil, "", nil, nil)
 	cgo, _ := planFixtureEnv(t, "build", nil, "", nil, map[string]string{"CGO_ENABLED": "1", "CC": "/nonexistent/cc"})

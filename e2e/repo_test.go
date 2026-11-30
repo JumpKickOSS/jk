@@ -147,7 +147,7 @@ func TestRepository(t *testing.T) {
 		t.Fatalf("jk test -m internal/cas: %s", r)
 	}
 	st := stepStatuses(t, r.stdout)
-	if len(st) != 1 || st[". go:test:internal/cas"] != "succeeded" {
+	if len(st) != 1 || st[". go:test"] != "succeeded" {
 		t.Errorf("jk test -m internal/cas ran %v", st)
 	}
 	// The repository has no jk.toml: its results file is in its output tree under the home.

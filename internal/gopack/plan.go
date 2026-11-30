@@ -30,29 +30,25 @@ const KeyVersion = "go-1"
 // compile, link and test result by content (and, through GOCACHEPROG, in jk's CAS). An action per
 // package compile would re-implement cmd/go's action graph, fight its scheduler, and pay a go
 // process start per package for nothing the go cache does not already skip. So a member (a module)
-// plans:
+// plans what the go command itself would run:
 //
 //	<member>:go:build                 go build ./...: compiles every package once; the module's
-//	                                  compile errors surface here, once
+//	                                  compile errors surface here, once. With main packages and
+//	                                  links wanted it writes their executables for this platform
+//	                                  (-o <dir>/): go build ./... links every main package anyway
 //	<member>:go:vet                   go vet -json ./...: findings as warnings
-//	<member>:go:link:<dir>[:os-arch]  go build -o for each main package, per target platform:
-//	                                  the binaries are the outputs, keyed with the target
-//	<member>:go:test:<dir>            go test -json for each package with tests, so results,
-//	                                  durations and retries are per package
+//	<member>:go:link:<dir>:<os-arch>  go build -o for each main package, per other target platform
+//	                                  ([go] targets), keyed with the target
+//	<member>:go:test                  one go test -json over the packages: ./... unless the
+//	                                  request names packages. One go process loads and hashes the
+//	                                  dependency graph once and shares the compiles, links and
+//	                                  vets across packages as go test ./... does; a process per
+//	                                  package paid that per package, each with all the CPUs (helm:
+//	                                  1.3x go test's wall, caddy and helm 1.7-1.9x its peak).
+//	                                  Results stay per package (test2json names each); go test
+//	                                  ./... builds and reports packages without tests too, so jk
+//	                                  test plans no go build before it
 //
-// Inputs are exact: the source, embed and test files of the package(s) and of every package of
-// the module they depend on (from go list -deps), files of dependencies replaced by local
-// directories, go.mod and go.sum, testdata/ for tests, and the environment variables the go
-// command keys on (GOFLAGS, GOEXPERIMENT, the target's architecture level, the cgo flags). The
-// toolchain token and, for links, the target platform complete the key. Dependencies from the
-// module cache are pinned by go.sum and are not listed.
-//
-// Test actions are not cacheable by jk (cacheable: false): a test's result depends on the
-// environment variables it reads and the files it opens at run time, which cmd/go records (its
-// testlog) and keys its own test cache on, and jk cannot see before the run. jk runs go test
-// every time; when nothing the test touched changed, cmd/go answers from its cache in jk's CAS
-// ("(cached)", reported as the container's tier).
-
 // plan answers plan/actions.
 func (p *Pack) plan(ctx context.Context, in protocol.PlanParams) (protocol.PlanResult, error) {
 	var out protocol.PlanResult
@@ -249,9 +245,9 @@ func (pc *planCtx) actions(verb string) []protocol.Action {
 			wantVet, wantLink = false, false
 		}
 	case "test":
-		// A test run narrowed to some packages lets go test compile what those need (and report its
-		// compile errors) rather than building the whole module first.
-		wantBuild, wantTest = !pc.narrowed(), true
+		// go test ./... compiles and reports every package, with tests or not, and a narrowed run
+		// what the selected packages need: no go build before it.
+		wantTest = true
 	case "compile":
 		wantBuild = true
 	case "check", "vet", "lint":
@@ -277,25 +273,71 @@ func (pc *planCtx) actions(verb string) []protocol.Action {
 		wantVet = false
 	}
 	build := pc.id("go:build", "")
+	// The host's executables come from the build itself when it builds the whole module anyway.
+	hostBins := wantBuild && wantLink && pc.buildWritesMains()
 	if wantBuild {
-		acts = append(acts, pc.buildAction(build))
+		acts = append(acts, pc.buildAction(build, hostBins))
 	}
 	if wantVet {
 		acts = append(acts, pc.vetAction())
 	}
 	if wantLink {
 		for _, pk := range pc.mainPackages() {
-			for _, t := range pc.targets() {
+			for i, t := range pc.targets() {
+				if i == 0 && hostBins {
+					continue
+				}
 				acts = append(acts, pc.linkAction(pk, t, build, wantBuild))
 			}
 		}
 	}
 	if wantTest {
-		for _, pk := range pc.testPackages() {
-			acts = append(acts, pc.testAction(pk, build, wantBuild))
+		if a := pc.testAction(build, wantBuild); a != nil {
+			acts = append(acts, *a)
 		}
 	}
 	return acts
+}
+
+// skips reports whether the request drops actions of kind (SkipKinds patterns).
+func (pc *planCtx) skips(kind string) bool {
+	if pc.request == nil {
+		return false
+	}
+	for _, pat := range pc.request.SkipKinds {
+		if ok, _ := path.Match(pat, kind); ok || pat == kind {
+			return true
+		}
+	}
+	return false
+}
+
+// buildWritesMains reports whether go build -o <dir>/ can write the module's executables: there
+// are main packages, links are not skipped, and no two would get the same file name.
+func (pc *planCtx) buildWritesMains() bool {
+	mains := pc.mainPackages()
+	if len(mains) == 0 || pc.skips("go:link") {
+		return false
+	}
+	seen := map[string]bool{}
+	for _, pk := range mains {
+		n := pc.binName(pk)
+		if seen[n] {
+			return false
+		}
+		seen[n] = true
+	}
+	return true
+}
+
+// binName is the executable's name the go command gives a main package (its directory's base,
+// the module path's for the root).
+func (pc *planCtx) binName(pk *golist.Package) string {
+	rel := pc.relDir(pk.Dir)
+	if rel != "." {
+		return path.Base(rel)
+	}
+	return path.Base(pk.ImportPath)
 }
 
 func (pc *planCtx) id(kind, rest string) string {
@@ -607,13 +649,25 @@ func weight(inputs []protocol.Input) int64 {
 	return max(n, 1)
 }
 
-func (pc *planCtx) buildAction(id string) protocol.Action {
+func (pc *planCtx) buildAction(id string, bins bool) protocol.Action {
 	base := pc.basePackages()
 	pkgs := pc.closure(base...)
 	inputs := append(pc.moduleInputs(), pc.fileInputs(pkgs, false)...)
 	inputs = append(inputs, pc.envInputs(pc.host.Arch)...)
 	args := []string{"build", "-json"}
-	if len(base) == 1 {
+	outputs := []protocol.OutputDecl{{Name: "log", Path: "go/build.jsonl", Kind: "file"}}
+	soft := true
+	var target *protocol.Platform
+	switch {
+	case bins:
+		// The executables of every main package, for this platform: the binaries are outputs and
+		// key the exact toolchain and the target, as a link's do.
+		host := pc.targets()[0]
+		target = &host
+		args = append(args, "-o", "${output:bin}"+string(os.PathSeparator))
+		outputs = append(outputs, protocol.OutputDecl{Name: "bin", Path: "go/bin/" + host.OS + "-" + host.Arch, Kind: "dir"})
+		soft = false
+	case len(base) == 1:
 		// go build writes a lone main package's executable into the member's directory; the link
 		// actions make the binaries, so this one is thrown away.
 		args = append(args, "-o", os.DevNull)
@@ -621,12 +675,12 @@ func (pc *planCtx) buildAction(id string) protocol.Action {
 	argv := goArgv(append(append(args, pc.tags()...), "./...")...)
 	return protocol.Action{
 		ID: id, Member: pc.member, Kind: "go:build", Label: "build", Stage: "compile",
-		// Its output is the compile log; the compiled packages live in the go cache, which keys
-		// the exact toolchain itself. A patch release need not re-run it.
-		Inputs: inputs, Toolchain: pc.toolchain, ToolchainSoft: true, Key: pc.keyMaterial(),
-		Outputs: []protocol.OutputDecl{{Name: "log", Path: "go/build.jsonl", Kind: "file"}},
+		// Without executables its output is the compile log; the compiled packages live in the go
+		// cache, which keys the exact toolchain itself. A patch release need not re-run it.
+		Inputs: inputs, Toolchain: pc.toolchain, ToolchainSoft: soft, Target: target, Key: pc.keyMaterial(),
+		Outputs: outputs,
 		Reports: []protocol.Report{{Output: "log", Format: FormatBuildJSON}},
-		Run:     protocol.Run{Exec: pc.captured("log", argv, pc.env(nil))},
+		Run:     protocol.Run{Exec: pc.captured("log", argv, pc.env(target))},
 		Cost:    &protocol.Cost{Weight: weight(inputs)},
 	}
 }
@@ -674,10 +728,7 @@ func (pc *planCtx) targets() []protocol.Platform {
 
 func (pc *planCtx) linkAction(pk *golist.Package, t protocol.Platform, build string, depBuild bool) protocol.Action {
 	rel := pc.relDir(pk.Dir)
-	name := path.Base(pk.ImportPath)
-	if rel != "." {
-		name = path.Base(rel)
-	}
+	name := pc.binName(pk)
 	if t.OS == "windows" {
 		name += ".exe"
 	}
@@ -804,22 +855,44 @@ func runPattern(cases []string) string {
 	return "^(" + strings.Join(slices.Compact(top), "|") + ")$"
 }
 
-func (pc *planCtx) testAction(pk *golist.Package, build string, depBuild bool) protocol.Action {
-	rel := pc.relDir(pk.Dir)
-	variants := []*golist.Package{pk}
-	if v := pc.byID[pk.ImportPath+" ["+pk.ImportPath+".test]"]; v != nil {
-		variants = append(variants, v)
-	}
-	if v := pc.byID[pk.ImportPath+"_test ["+pk.ImportPath+".test]"]; v != nil {
-		variants = append(variants, v)
+// testAction is one go test -json over the module's packages (./...), or over the packages a
+// narrowed request selects; nil when it selects none.
+func (pc *planCtx) testAction(build string, depBuild bool) *protocol.Action {
+	var targets []string
+	var variants []*golist.Package
+	tested := pc.testPackages()
+	if pc.narrowed() {
+		if len(tested) == 0 {
+			return nil
+		}
+		for _, pk := range tested {
+			rel := pc.relDir(pk.Dir)
+			if rel == "." {
+				targets = append(targets, ".")
+			} else {
+				targets = append(targets, "./"+rel)
+			}
+			variants = append(variants, pc.testVariants(pk)...)
+		}
+	} else {
+		base := pc.basePackages()
+		if len(base) == 0 {
+			return nil
+		}
+		targets = []string{"./..."}
+		for _, pk := range base {
+			variants = append(variants, pc.testVariants(pk)...)
+		}
 	}
 	inputs := append(pc.moduleInputs(), pc.fileInputs(pc.closure(variants...), true)...)
-	if fi, err := os.Stat(filepath.Join(pk.Dir, "testdata")); err == nil && fi.IsDir() {
-		g := "testdata/**"
-		if rel != "." {
-			g = rel + "/testdata/**"
+	for _, pk := range tested {
+		if fi, err := os.Stat(filepath.Join(pk.Dir, "testdata")); err == nil && fi.IsDir() {
+			g := "testdata/**"
+			if rel := pc.relDir(pk.Dir); rel != "." {
+				g = rel + "/testdata/**"
+			}
+			inputs = append(inputs, protocol.Input{Role: "test-data", Glob: g})
 		}
-		inputs = append(inputs, protocol.Input{Role: "test-data", Glob: g})
 	}
 	inputs = append(inputs, pc.envInputs(pc.host.Arch)...)
 	args := append([]string{"test", "-json"}, pc.tags()...)
@@ -843,16 +916,18 @@ func (pc *planCtx) testAction(pk *golist.Package, build string, depBuild bool) p
 		args = append(args, pc.req.TestFlags...)
 		extra = append(extra, protocol.KeyItem{Name: "testFlags", Value: str(strings.Join(pc.req.TestFlags, " "))})
 	}
-	target := "./" + rel
-	if rel == "." {
-		target = "."
+	args = append(args, targets...)
+	label := "test"
+	if len(tested) == 1 {
+		label = "test " + tested[0].ImportPath
+	} else if len(tested) > 1 {
+		label = fmt.Sprintf("test (%d packages)", len(tested))
 	}
-	args = append(args, target)
 	no := false
-	a := protocol.Action{
-		ID: pc.id("go:test", rel), Member: pc.member, Kind: "go:test", Label: "test " + pk.ImportPath, Stage: "test",
+	a := &protocol.Action{
+		ID: pc.id("go:test", ""), Member: pc.member, Kind: "go:test", Label: label, Stage: "test",
 		Inputs: inputs, Toolchain: pc.toolchain, Key: pc.keyMaterial(extra...),
-		Outputs:   []protocol.OutputDecl{{Name: "report", Path: "go/test/" + strings.ReplaceAll(rel, "/", "__") + ".jsonl", Kind: "file"}},
+		Outputs:   []protocol.OutputDecl{{Name: "report", Path: "go/test.jsonl", Kind: "file"}},
 		Reports:   []protocol.Report{{Output: "report", Format: FormatTestJSON}},
 		Tests:     &protocol.TestReporting{Results: "native"},
 		Run:       protocol.Run{Exec: pc.captured("report", goArgv(args...), pc.env(nil))},
@@ -863,4 +938,16 @@ func (pc *planCtx) testAction(pk *golist.Package, build string, depBuild bool) p
 		a.Deps = []string{build}
 	}
 	return a
+}
+
+// testVariants are a package and its test variants (internal and external test packages).
+func (pc *planCtx) testVariants(pk *golist.Package) []*golist.Package {
+	out := []*golist.Package{pk}
+	if v := pc.byID[pk.ImportPath+" ["+pk.ImportPath+".test]"]; v != nil {
+		out = append(out, v)
+	}
+	if v := pc.byID[pk.ImportPath+"_test ["+pk.ImportPath+".test]"]; v != nil {
+		out = append(out, v)
+	}
+	return out
 }

@@ -55,7 +55,7 @@ func TestJournalVerbsAgainstDaemon(t *testing.T) {
 	}
 
 	r = e.jk(dir, "details")
-	if r.code != 0 || !strings.Contains(r.stdout, "Details") || !strings.Contains(r.stdout, "go:test:calc") {
+	if r.code != 0 || !strings.Contains(r.stdout, "Details") || !strings.Contains(r.stdout, "go:test") {
 		t.Errorf("details: %s", r)
 	}
 	r = e.jk(dir, "-O", "jsonl", "details", "-b", "1", "-t", "*")

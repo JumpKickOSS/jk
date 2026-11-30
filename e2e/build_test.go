@@ -42,25 +42,24 @@ func TestTinyBuild(t *testing.T) {
 		t.Fatalf("second build: %s", r)
 	}
 	st := stepStatuses(t, r.stdout)
-	for _, step := range []string{"go:build", "go:vet", "go:link:cmd/tiny", "go:link:cmd/other"} {
+	for _, step := range []string{"go:build", "go:vet"} {
 		if st[". "+step] != "cached" {
 			t.Errorf("second build: %s is %q, want cached (%v)", step, st[". "+step], st)
 		}
 	}
-	if st[". go:test:calc"] != "succeeded" {
-		t.Errorf("second build: tests %q (%v)", st[". go:test:calc"], st)
+	if st[". go:test"] != "succeeded" {
+		t.Errorf("second build: tests %q (%v)", st[". go:test"], st)
 	}
 	metric(t, "go.tiny.second-build.wall", r.wall.Seconds(), "s")
 
-	// Touch calc: build, vet, the calc test and the binary that imports calc run again; the
-	// other binary stays cached.
+	// Touch calc: build (which links the binaries), vet and the tests run again.
 	write(t, filepath.Join(dir, "calc", "calc.go"), "// Package calc is the e2e fixture's library.\npackage calc\n\n// Add returns a + b.\nfunc Add(a, b int) int { return b + a }\n\n// Mul returns a * b.\nfunc Mul(a, b int) int { return a * b }\n")
 	r = e.jk(dir, "-O", "jsonl", "build")
 	if r.code != 0 {
 		t.Fatalf("build after an edit: %s", r)
 	}
 	st = stepStatuses(t, r.stdout)
-	want := map[string]string{". go:build": "succeeded", ". go:vet": "succeeded", ". go:link:cmd/tiny": "succeeded", ". go:link:cmd/other": "cached"}
+	want := map[string]string{". go:build": "succeeded", ". go:vet": "succeeded", ". go:test": "succeeded"}
 	for k, v := range want {
 		if st[k] != v {
 			t.Errorf("after an edit: %s is %q, want %q (%v)", k, st[k], v, st)
@@ -207,7 +206,7 @@ func TestCancelMidBuild(t *testing.T) {
 			lines.Write(buf[:n])
 			all := lines.String()
 			mu.Unlock()
-			if !once && strings.Contains(all, `"step":"go:test:calc"`) && strings.Contains(all, `"type":"step-started"`) {
+			if !once && strings.Contains(all, `"step":"go:test"`) && strings.Contains(all, `"type":"step-started"`) {
 				once = true
 				close(started)
 			}
@@ -275,7 +274,7 @@ func TestBrokenStdoutLetsTheBuildFinish(t *testing.T) {
 		for {
 			n, err := out.Read(buf)
 			all.Write(buf[:n])
-			if strings.Contains(all.String(), `"step":"go:test:calc"`) && strings.Contains(all.String(), `"type":"step-started"`) || err != nil {
+			if strings.Contains(all.String(), `"step":"go:test"`) && strings.Contains(all.String(), `"type":"step-started"`) || err != nil {
 				out.Close() // the reader goes away, as head does
 				seen <- all.String()
 				return

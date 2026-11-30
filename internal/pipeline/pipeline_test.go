@@ -117,23 +117,28 @@ func TestOutcomeExitCodes(t *testing.T) {
 		name      string
 		res       sched.Result
 		testFails map[string]int
+		sourceErr map[string]bool
 		ran, hits int
 		cancelled bool
 		want      protocol.JobOutcome
 	}{
-		{"succeeded", sched.Result{Success: true}, nil, 1, 1, false, protocol.JobOutcome{Status: protocol.JobSucceeded}},
-		{"all cached", sched.Result{Success: true}, nil, 0, 2, false, protocol.JobOutcome{Status: protocol.JobSucceeded, Noop: "up to date"}},
-		{"tests failed", sched.Result{Failed: []string{"a:test"}}, map[string]int{"a:test": 2}, 1, 0, false,
+		{"succeeded", sched.Result{Success: true}, nil, nil, 1, 1, false, protocol.JobOutcome{Status: protocol.JobSucceeded}},
+		{"all cached", sched.Result{Success: true}, nil, nil, 0, 2, false, protocol.JobOutcome{Status: protocol.JobSucceeded, Noop: "up to date"}},
+		{"tests failed", sched.Result{Failed: []string{"a:test"}}, map[string]int{"a:test": 2}, nil, 1, 0, false,
 			protocol.JobOutcome{Status: protocol.JobFailed, ExitCode: protocol.ExitTestsFailed}},
-		{"test step failed without failing tests", sched.Result{Failed: []string{"a:test"}}, nil, 1, 0, false,
+		{"test step failed without failing tests", sched.Result{Failed: []string{"a:test"}}, nil, nil, 1, 0, false,
 			protocol.JobOutcome{Status: protocol.JobFailed, ExitCode: protocol.ExitFailed}},
-		{"build failed", sched.Result{Failed: []string{"a:build", "a:test"}}, map[string]int{"a:test": 1}, 1, 0, false,
+		{"build failed", sched.Result{Failed: []string{"a:build", "a:test"}}, map[string]int{"a:test": 1}, nil, 1, 0, false,
 			protocol.JobOutcome{Status: protocol.JobFailed, ExitCode: protocol.ExitFailed}},
-		{"cancelled", sched.Result{Cancelled: true}, nil, 0, 0, true, protocol.JobOutcome{Status: protocol.JobCancelled}},
+		// go test ./... compiles every package: a compile error it reports is a failed build,
+		// whatever tests failed beside it.
+		{"the test step reported a compile error", sched.Result{Failed: []string{"a:test"}}, map[string]int{"a:test": 1}, map[string]bool{"a:test": true}, 1, 0, false,
+			protocol.JobOutcome{Status: protocol.JobFailed, ExitCode: protocol.ExitFailed}},
+		{"cancelled", sched.Result{Cancelled: true}, nil, nil, 0, 0, true, protocol.JobOutcome{Status: protocol.JobCancelled}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			r := &run{steps: steps, testFails: tt.testFails, ran: tt.ran, hits: tt.hits}
+			r := &run{steps: steps, testFails: tt.testFails, sourceErrs: tt.sourceErr, ran: tt.ran, hits: tt.hits}
 			if r.testFails == nil {
 				r.testFails = map[string]int{}
 			}
