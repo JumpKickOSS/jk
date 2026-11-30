@@ -77,6 +77,8 @@ type client struct {
 	evs  []protocol.JobEvent
 	env  map[string]string
 	got  chan struct{} // signalled on every event
+	// pace, when set, is called before each event is taken (a slow or stopped client).
+	pace func()
 }
 
 func (h *harness) dial(opts ...func(*transport.DialOptions)) *client {
@@ -104,6 +106,9 @@ func (c *client) handler() rpc.Handler {
 		e, err := protocol.DecodeJobEvent(req.Params)
 		if err != nil {
 			return nil, err
+		}
+		if c.pace != nil {
+			c.pace()
 		}
 		c.mu.Lock()
 		c.evs = append(c.evs, e)

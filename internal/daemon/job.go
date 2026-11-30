@@ -49,6 +49,7 @@ type Job struct {
 	logBytes    int64         // bytes of every event still in log
 	changed     chan struct{} // closed and replaced on every append and stream advance someone waits for
 	watched     bool          // someone took changed to wait on since it was made
+	stalledAt   int64         // the streams\' lowest sent seq when an emitter last stopped waiting for them
 	finished    bool
 	outcome     protocol.JobOutcome
 	done        chan struct{}
@@ -65,7 +66,7 @@ func newJob(d *Daemon, id int64, p protocol.SubmitParams, owner *session, now ti
 	return &Job{
 		ID: id, Origin: p.Origin, Verb: p.Verb, Dir: p.Dir, Request: p,
 		d: d, owner: owner, start: now,
-		changed: make(chan struct{}), done: make(chan struct{}), runnable: runnable,
+		changed: make(chan struct{}), done: make(chan struct{}), runnable: runnable, stalledAt: -1,
 		subs: map[*stream]struct{}{},
 	}
 }
@@ -83,6 +84,52 @@ func (j *Job) Emit(e protocol.JobEvent) {
 		return
 	}
 	j.appendLocked(e)
+	if j.outBytes > maxJobOutputBytes && transient(e) {
+		j.awaitStreamsLocked()
+	}
+}
+
+// streamStall is how long an emitter waits for a stream that sends nothing (a client stopped,
+// or gone without closing) before the job lets its events pile up instead.
+var streamStall = 10 * time.Second
+
+// awaitStreamsLocked holds the emitter of a transient event while the job holds more than
+// maxJobOutputBytes of them that an attached stream has yet to send: a client slower than the run
+// (one printing a million cases, -O jsonl) slows the run, as a pipe would, rather than have the
+// job hold every case it has not sent. A stream that makes no progress for streamStall is no
+// longer waited for.
+func (j *Job) awaitStreamsLocked() {
+	low := func() int64 {
+		l := j.log.last
+		for s := range j.subs {
+			l = min(l, s.sent)
+		}
+		return l
+	}
+	mark := low()
+	if mark == j.stalledAt {
+		return // the streams have sent nothing since one was last given up on
+	}
+	timer := time.NewTimer(streamStall)
+	defer timer.Stop()
+	for j.outBytes > maxJobOutputBytes && len(j.subs) > 0 && !j.finished {
+		ch := j.changedLocked()
+		j.mu.Unlock()
+		stalled := false
+		select {
+		case <-ch:
+		case <-timer.C:
+			stalled = true
+		}
+		j.mu.Lock()
+		if l := low(); l != mark {
+			mark = l
+			timer.Reset(streamStall) // Go 1.23 timers: no stale tick to drain
+		} else if stalled {
+			j.stalledAt = mark
+			return
+		}
+	}
 }
 
 // appendLocked appends e and returns its seq and the event as recorded. It is the one place a

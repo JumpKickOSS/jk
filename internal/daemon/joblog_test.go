@@ -5,7 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"jumpkick.build/jk/protocol"
 )
@@ -152,4 +155,78 @@ func TestEventLogAfterAndDrop(t *testing.T) {
 	if i := l.after(5000); i != len(l.events) {
 		t.Errorf("after the last: %d", i)
 	}
+}
+
+// A follower slower than the run holds the run back (as a pipe would) rather than have the job
+// hold every case it has yet to send; one that stops is waited for streamStall, then not.
+func TestSlowFollowerHoldsTheRunBack(t *testing.T) {
+	oldCap, oldStall := maxJobOutputBytes, streamStall
+	maxJobOutputBytes, streamStall = 32<<10, 300*time.Millisecond
+	t.Cleanup(func() { maxJobOutputBytes, streamStall = oldCap, oldStall })
+	const cases = 3000
+	var peak atomic.Int64
+	var jobRef atomic.Pointer[Job]
+	h := startDaemon(t, func(c *Config) {
+		c.Runner = RunnerFunc(func(ctx context.Context, j *Job, emit func(protocol.JobEvent)) (protocol.JobOutcome, error) {
+			jobRef.Store(j)
+			for i := 0; i < cases; i++ {
+				emit(&protocol.TestCase{StepRef: protocol.StepRef{Member: ".", Step: "test"},
+					Result: protocol.TestResult{Test: protocol.TestID{Container: []string{"C"}, Case: fmt.Sprint("case", i)}, Outcome: protocol.TestPassed}})
+				j.mu.Lock()
+				peak.Store(max(peak.Load(), j.outBytes))
+				j.mu.Unlock()
+			}
+			return protocol.JobOutcome{}, nil
+		})
+	})
+	c := h.dial()
+	n := 0
+	c.pace = func() {
+		if n++; n%100 == 0 {
+			time.Sleep(time.Millisecond)
+		}
+	}
+	out := call[protocol.JobOutcome](t, c, "job/submit", protocol.SubmitParams{Origin: "o", Verb: "build", Dir: "/w"})
+	got := 0
+	for _, e := range c.events(out.Job) {
+		if _, ok := e.(*protocol.TestCase); ok {
+			got++
+		}
+	}
+	if got != cases {
+		t.Fatalf("the slow follower got %d of %d cases", got, cases)
+	}
+	if p := peak.Load(); p > 2*maxJobOutputBytes {
+		t.Fatalf("the job held %d bytes of unsent cases, cap %d", p, maxJobOutputBytes)
+	}
+
+	// A follower that stops: the run goes on after streamStall.
+	stop := make(chan struct{})
+	c2 := h.dial()
+	var once sync.Once
+	c2.pace = func() { once.Do(func() { <-stop }) }
+	t0 := time.Now()
+	done := make(chan protocol.JobOutcome, 1)
+	go func() {
+		var o protocol.JobOutcome
+		_ = c2.conn.Call(context.Background(), "job/submit", protocol.SubmitParams{Origin: "o", Verb: "build", Dir: "/w"}, &o)
+		done <- o
+	}()
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		if j := jobRef.Load(); j != nil && j.ID != out.Job {
+			if _, settled := j.Outcome(); settled {
+				break
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("a stopped follower held the run past its stall")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if took := time.Since(t0); took > 10*time.Second {
+		t.Errorf("a stopped follower held the run %v", took)
+	}
+	close(stop)
+	<-done
 }
