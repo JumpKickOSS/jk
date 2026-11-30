@@ -4,6 +4,7 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // pidRSS is a process's resident set in bytes, as ps reports it (macOS has no /proc, and
@@ -16,3 +17,6 @@ func pidRSS(pid int) int64 {
 	kb, _ := strconv.ParseInt(strings.TrimSpace(string(out)), 10, 64)
 	return kb << 10
 }
+
+// pidCPU is unknown on macOS without cgo.
+func pidCPU(int) time.Duration { return 0 }

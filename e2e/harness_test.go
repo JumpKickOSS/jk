@@ -178,7 +178,7 @@ func newEnv(t *testing.T) *env {
 		"PROCESSOR_ARCHITECTURE": true, "NUMBER_OF_PROCESSORS": true,
 		"GOMODCACHE": true, "GOPATH": true, "GOROOT": true, "XDG_RUNTIME_DIR": true,
 		// jkd's opt-in diagnostics (cmd/jkd/debug.go), for profiling a daemon a test spawns.
-		"JKD_PPROF": true, "JKD_HEAP_PEAKS": true, "JKD_GRAPH_PARSE_BYTES": true,
+		"JKD_PPROF": true, "JKD_HEAP_PEAKS": true, "JKD_CPU_PROFILE": true, "JKD_GRAPH_PARSE_BYTES": true,
 		// The Java pack's one-tools-process launch, to run the Java tests in that shape too.
 		"JK_PACK_JAVA_ONE_TOOLS": true,
 		// The Java graph facts off (every report empty), to measure what they cost.

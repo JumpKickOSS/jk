@@ -31,12 +31,15 @@ import (
 //	                           (15 % over the last one written, from 32 MiB; after the heap falls
 //	                           to a third of that, over twice the new level), named
 //	                           heap-<n>-<MiB>.pb.gz, so the profile nearest each peak is on disk
+//	JKD_CPU_PROFILE=<dir>      profile the CPU for the daemon's life, in files of 10 s each
+//	                           (cpu-<n>.pb.gz), so the run being measured is in one or two
 //	JKD_GRAPH_PARSE_BYTES=<n>  the source bytes the syntactic graph tier parses at once
 //	                           (syntactic.ParseBytes), for measuring a first index
 const (
 	envPprof      = "JKD_PPROF"
 	envHeapPeaks  = "JKD_HEAP_PEAKS"
 	envParseBytes = "JKD_GRAPH_PARSE_BYTES"
+	envCPUProfile = "JKD_CPU_PROFILE"
 )
 
 func startDiagnostics(log *slog.Logger, home string) {
@@ -49,6 +52,13 @@ func startDiagnostics(log *slog.Logger, home string) {
 	if addr := os.Getenv(envPprof); addr != "" {
 		if err := servePprof(addr, home, log); err != nil {
 			log.Warn("pprof", "addr", addr, "err", err)
+		}
+	}
+	if dir := os.Getenv(envCPUProfile); dir != "" {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			log.Warn("cpu profile", "dir", dir, "err", err)
+		} else {
+			go cpuProfiles(dir, log)
 		}
 	}
 	if dir := os.Getenv(envHeapPeaks); dir != "" {
@@ -126,6 +136,25 @@ func heapPeaks(dir string, log *slog.Logger) {
 			return
 		}
 		_ = runpprof.Lookup("heap").WriteTo(f, 0)
+		_ = f.Close()
+	}
+}
+
+// cpuProfiles profiles the CPU into one file per 10 s, for as long as the daemon runs.
+func cpuProfiles(dir string, log *slog.Logger) {
+	for n := 1; ; n++ {
+		f, err := os.Create(filepath.Join(dir, fmt.Sprintf("cpu-%03d.pb.gz", n)))
+		if err != nil {
+			log.Warn("cpu profile", "err", err)
+			return
+		}
+		if err := runpprof.StartCPUProfile(f); err != nil {
+			log.Warn("cpu profile", "err", err)
+			_ = f.Close()
+			return
+		}
+		time.Sleep(10 * time.Second)
+		runpprof.StopCPUProfile()
 		_ = f.Close()
 	}
 }

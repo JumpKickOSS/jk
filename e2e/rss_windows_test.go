@@ -1,6 +1,10 @@
 package e2e
 
-import "jumpkick.build/jk/internal/proc"
+import (
+	"time"
+
+	"jumpkick.build/jk/internal/proc"
+)
 
 // pidRSS is a process's working set in bytes (proc.LiveRSS: K32GetProcessMemoryInfo); 0 when
 // unknown.
@@ -11,3 +15,6 @@ func pidRSS(pid int) int64 {
 	}
 	return v
 }
+
+// pidCPU is unknown on Windows here.
+func pidCPU(int) time.Duration { return 0 }
