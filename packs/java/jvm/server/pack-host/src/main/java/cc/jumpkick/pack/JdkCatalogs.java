@@ -71,6 +71,10 @@ final class JdkCatalogs {
                     e.archiveSize() > 0 ? e.archiveSize() : null,
                     "archive",
                     archive,
+                    // Every vendor's archive holds one directory (jdk-17.0.21+1/), which jk's
+                    // installer lifted (ArchiveExtractor.root): the home is below it.
+                    "stripComponents",
+                    1,
                     "homeSubdir",
                     home.isEmpty() ? null : home));
         }

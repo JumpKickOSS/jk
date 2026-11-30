@@ -47,6 +47,8 @@ class JdkCatalogsTest {
                 .containsEntry("vendor", "temurin")
                 .containsEntry("version", "25.0.1")
                 .containsEntry("archive", "tar.gz")
+                .as("the archive's one top directory is stripped, as jk's installer lifted it")
+                .containsEntry("stripComponents", 1)
                 .containsEntry("homeSubdir", "jdk-25.0.1+8")
                 .containsEntry("sha256", "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789")
                 .containsEntry("channels", List.of("lts"))
