@@ -280,6 +280,11 @@
         "level": {
           "type": "string",
           "description": "The language level the member targets."
+        },
+        "role": {
+          "type": "string",
+          "minLength": 1,
+          "description": "One use of the member that wants a toolchain of the kind of its own (a pack's tests: \"test\"), bound from request alone beside the member's; absent: the member's own."
         }
       },
       "required": [

@@ -66,6 +66,24 @@ func (b *binder) pinFor(kind, member string) *toolchain.Pin {
 func (b *binder) Bind(ctx context.Context, h *pack.Host, member string, reqs []protocol.ToolchainRequest) ([]protocol.BoundToolchain, error) {
 	var out []protocol.BoundToolchain
 	for _, r := range reqs {
+		if r.Role != "" {
+			// A role's request is the pack's own: neither the member's manifest request nor the
+			// lock's pin (both the member's) applies, and one that cannot be bound leaves the
+			// role to the member's toolchain, said once per job.
+			bt, err := b.bind(ctx, h, r, nil)
+			if err != nil {
+				if ctx.Err() != nil {
+					return nil, ctx.Err()
+				}
+				if b.on != nil {
+					b.on(fmt.Sprintf("member %s: %s %q for its %s not bound (%v); the member's own serves", member, r.Kind, r.Request, r.Role, err))
+				}
+				continue
+			}
+			bt.Member, bt.Role = member, r.Role
+			out = append(out, bt)
+			continue
+		}
 		if over := b.requests[member][r.Kind]; over != "" {
 			r.Request = over
 		}

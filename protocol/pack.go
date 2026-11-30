@@ -673,6 +673,13 @@ type ToolchainRequest struct {
 	Kind    string `json:"kind"`
 	Request string `json:"request,omitempty"`
 	Level   string `json:"level,omitempty"`
+	// Role names one use of the member that wants a toolchain of the kind of its own, beside the
+	// member's (a pack's tests on the level they were written for: "test"). jkd binds it as it
+	// binds the member's, installing a download when nothing installed satisfies it, but from
+	// Request alone: the member's manifest request and the lock's pin are the member's, not the
+	// role's. A role jkd cannot bind (offline, or nothing in the catalog) is left out of the
+	// bindings with a note, and the pack falls back to the member's own. Empty: the member's.
+	Role string `json:"role,omitempty"`
 }
 
 // PackageRequest is a declared external package (deprecated with MemberReadResult.Packages).
@@ -857,11 +864,13 @@ type PlanInput struct {
 	Dir    string `json:"dir"`
 }
 
-// BoundToolchain is the toolchain a member builds with, installed.
+// BoundToolchain is the toolchain a member builds with (or one of its roles uses), installed.
 type BoundToolchain struct {
 	Member    string `json:"member"`
 	Toolchain string `json:"toolchain"`
 	Home      string `json:"home"`
+	// Role is the request's role (ToolchainRequest.Role); empty for the member's own toolchain.
+	Role string `json:"role,omitempty"`
 }
 
 // UpstreamOutput is another pack's action output this pack's members use.
