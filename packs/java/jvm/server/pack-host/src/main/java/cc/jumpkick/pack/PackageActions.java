@@ -117,7 +117,9 @@ final class PackageActions {
                 J.obj("childBytes", Plugins.STEP_CHILD_BYTES),
                 "run",
                 packaging.withPom(pom).run());
-        if (a.want.program() && packaging.program() && !Planner.mainClass(a.m).isEmpty()) {
+        if (a.want.program()
+                && packaging.program()
+                && (packaging.scansMain() || !Planner.mainClass(a.m).isEmpty())) {
             // The artifact is the whole program: jk run starts it with java -jar.
             jarAction.put("program", J.obj("name", ".", "output", "jar", "argv", Planner.launchArgv(a.b)));
         }

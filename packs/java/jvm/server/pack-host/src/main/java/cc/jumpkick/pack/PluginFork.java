@@ -7,6 +7,7 @@ import cc.jumpkick.host.Os;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.jdk.JdkFingerprint;
 import cc.jumpkick.jsonl.Jsonl;
+import cc.jumpkick.layout.MainClassScanner;
 import cc.jumpkick.plugin.protocol.PluginProtocol;
 import cc.jumpkick.plugin.protocol.SpecWriter;
 import java.io.BufferedReader;
@@ -25,6 +26,7 @@ import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.jar.JarFile;
+import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -238,6 +240,23 @@ final class PluginFork {
                 w.extra(e.getKey(), Path.of(String.valueOf(e.getValue())));
             }
             List<String> lines = new ArrayList<>(J.strs(spec, "head"));
+            if (J.bool(spec, "scanMain")) {
+                String main;
+                try {
+                    main = MainClassScanner.scanUnique(classes.getFirst());
+                } catch (MainClassScanner.NoMainFoundException e) {
+                    return failed(
+                            x,
+                            "plugin " + id + " packager: no main class for the jar: no compiled class declares"
+                                    + " a main method; set [java.application] main = \"...\"");
+                } catch (MainClassScanner.AmbiguousMainException e) {
+                    return failed(
+                            x,
+                            "plugin " + id + " packager: several classes declare a main method ("
+                                    + String.join(", ", e.candidates()) + "); set [java.application] main = \"...\"");
+                }
+                lines = withMain(lines, main);
+            }
             lines.addAll(w.lines());
             Path specFile = scratch.resolve("spec.jsonl");
             Files.write(specFile, lines, StandardCharsets.UTF_8);
@@ -248,7 +267,9 @@ final class PluginFork {
                     System.getProperty("java.home"),
                     label -> x.event("label", J.obj("text", label)),
                     diag -> x.event("diagnostic", J.obj("diagnostic", diagnostic(diag))));
-            if (r.error() != null || r.exit() != 0) return failed(x, "plugin " + id + " packager: " + r.failure());
+            if (r.error() != null || r.exit() != 0) {
+                return failed(x, "plugin " + id + " packager: " + jkdTables(r.failure()));
+            }
         } finally {
             PathUtil.deleteRecursively(scratch);
         }
@@ -272,6 +293,32 @@ final class PluginFork {
                 "message", String.valueOf(Jsonl.str(json, "message")));
         if (file != null && !file.isBlank()) d.put("location", J.obj("file", file));
         return d;
+    }
+
+    /** {@code head} with its project line naming {@code main} as the main class (a scanned one). */
+    static List<String> withMain(List<String> head, String main) {
+        List<String> out = new ArrayList<>(head.size());
+        for (String line : head) {
+            if ("project".equals(Jsonl.str(line, PluginProtocol.T)) && Jsonl.str(line, "mainClass") == null) {
+                // SpecWriter.project leaves a blank main out: it goes last, as it would have been written.
+                line = line.substring(0, line.lastIndexOf('}')) + ",\"mainClass\":" + Jsonl.quote(main) + "}";
+            }
+            out.add(line);
+        }
+        return out;
+    }
+
+    /** Matches a jk-model table a plugin's message names in jk's flat format ({@code [application]}). */
+    private static final Pattern FLAT_TABLE =
+            Pattern.compile("\\[(application|test|publish|image|native|javac)([.\\]])");
+
+    /**
+     * A plugin's message with each JVM table it names written as jkd's manifest spells it: jk's
+     * plugins speak jk's flat format ({@code [application] main}), a member's jk.toml says {@code
+     * [java.application] main}.
+     */
+    static String jkdTables(String message) {
+        return FLAT_TABLE.matcher(message).replaceAll("[java.$1$2");
     }
 
     private static PackWorkerMain.Outcome failed(PackWorkerMain.Exec x, String message) {

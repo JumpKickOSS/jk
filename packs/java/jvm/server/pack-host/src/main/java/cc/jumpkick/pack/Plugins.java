@@ -645,7 +645,13 @@ final class Plugins {
     // ---- packaging ---------------------------------------------------------------------------
 
     /** The module's packager: what the jar action runs instead of jk's plain jar. */
-    record Packaging(String plugin, Map<String, Object> run, List<Object> inputs, String key, boolean program) {
+    record Packaging(
+            String plugin,
+            Map<String, Object> run,
+            List<Object> inputs,
+            String key,
+            boolean program,
+            boolean scansMain) {
         /** With the POM jk writes beside a jk workspace member's jar, which the packager op writes too. */
         @SuppressWarnings("unchecked")
         Packaging withPom(@Nullable String pom) {
@@ -654,7 +660,7 @@ final class Plugins {
             Map<String, Object> spec = new LinkedHashMap<>((Map<String, Object>) worker.get("spec"));
             spec.put("pom", pom);
             worker.put("spec", spec);
-            return new Packaging(plugin, J.obj("worker", worker), inputs, key, program);
+            return new Packaging(plugin, J.obj("worker", worker), inputs, key, program, scansMain);
         }
     }
 
@@ -724,7 +730,13 @@ final class Plugins {
                 .op(PluginProtocol.OP_PACKAGE, null, id)
                 .configValues(a.config().values())
                 .project(PluginBuild.facts(b, b.mainClass()));
+        // No declared main: the worker finds the one compiled main, as jk's PlannerPlugin.resolvedMain
+        // does, when the packager's shape asks for a scan (Spring Boot's Start-Class).
+        var scanShape = a.manifest().packaging();
+        boolean scanMain =
+                (b.mainClass() == null || b.mainClass().isBlank()) && scanShape != null && scanShape.mainScan();
         String key = Hashing.sha256Hex((id + "@" + codeDigest(id) + "\n" + String.join("\n", head.lines()) + "\n"
+                        + (scanMain ? "scan-main\n" : "")
                         + String.join("\n", keyed) + "\n" + entries)
                 .getBytes(StandardCharsets.UTF_8));
         Map<String, Object> run = J.obj(
@@ -749,9 +761,11 @@ final class Plugins {
                                 "entries",
                                 entries,
                                 "extras",
-                                extras)));
+                                extras,
+                                "scanMain",
+                                scanMain)));
         var shape = a.manifest().packaging();
         boolean program = shape != null && "jar".equals(shape.execMode()) && shape.selfContained();
-        return new Packaging(id, run, ins, key, program);
+        return new Packaging(id, run, ins, key, program, scanMain);
     }
 }

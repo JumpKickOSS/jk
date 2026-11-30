@@ -1,9 +1,11 @@
 package e2e
 
 import (
+	"archive/zip"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -305,4 +307,62 @@ func TestJavaPluginSpringBoot(t *testing.T) {
 			t.Errorf("a no-op build ran %s (%s)", k, v)
 		}
 	}
+
+	// No [java.application] main (spring-petclinic declares none): the packager finds the one
+	// compiled main itself, as the Java-only jk does (PlannerPlugin.resolvedMain).
+	toml := filepath.Join(dir, "jk.toml")
+	m, err := os.ReadFile(toml)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, toml, strings.Replace(string(m), "[java.application]\nmain = \"sb.App\"\n", "", 1))
+	r = e.jk(dir, "build")
+	if r.code != 0 {
+		t.Fatalf("build without a declared main: %s", r)
+	}
+	if got := bootStartClass(t, jar); got != "sb.App" {
+		t.Errorf("Start-Class = %q, want the scanned sb.App", got)
+	}
+	r = e.jk(dir, "run", "--", "grace")
+	if r.code != 0 || !strings.Contains(r.stdout, "hello grace param=name") {
+		t.Fatalf("jk run without a declared main: %s", r)
+	}
+	// Two mains: the build fails, naming both and the table a member's jk.toml declares it in.
+	write(t, filepath.Join(dir, "src", "main", "java", "sb", "Tool.java"),
+		"package sb;\n\npublic class Tool {\n    public static void main(String[] args) {}\n}\n")
+	r = e.jk(dir, "build")
+	if r.code == 0 || !strings.Contains(r.String(), "sb.App") || !strings.Contains(r.String(), "sb.Tool") ||
+		!strings.Contains(r.String(), "[java.application] main") {
+		t.Fatalf("two mains: want a failure naming sb.App, sb.Tool and [java.application] main: %s", r)
+	}
+}
+
+// bootStartClass is the Start-Class of the boot jar at path.
+func bootStartClass(t *testing.T, path string) string {
+	t.Helper()
+	z, err := zip.OpenReader(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer z.Close()
+	for _, f := range z.File {
+		if f.Name != "META-INF/MANIFEST.MF" {
+			continue
+		}
+		rc, err := f.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := io.ReadAll(rc)
+		_ = rc.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, line := range strings.Split(string(b), "\n") {
+			if v, ok := strings.CutPrefix(strings.TrimRight(line, "\r"), "Start-Class: "); ok {
+				return v
+			}
+		}
+	}
+	return ""
 }
