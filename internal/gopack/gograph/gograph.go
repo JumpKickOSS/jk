@@ -288,6 +288,9 @@ type checkedPkg struct {
 	files []*ast.File
 	srcs  [][]byte
 	paths []string // workspace-relative
+	// cgo are the files of the check that cgo generated beside the sources it rewrote (by name):
+	// their declarations are the C names' Go side, not facts.
+	cgo map[string]bool
 }
 
 // check collects what go/packages parsed and type-checked for one target: the files that are
@@ -589,6 +592,20 @@ func (rs *runState) emitWith(cp *checkedPkg, runIfaces []*types.TypeName, summar
 	return e.frag, sum, nil
 }
 
+// generated reports whether obj is declared in a file of this package that is not one of its
+// sources: cgo's output (_cgo_gotypes.go), which declares the Go side of the C names.
+func (e *emitter) generated(obj types.Object) bool {
+	if obj.Pkg() != e.cp.types || !obj.Pos().IsValid() {
+		return false
+	}
+	tf := e.rs.fset.File(obj.Pos())
+	if tf == nil {
+		return false
+	}
+	_, own := e.fileOf[tf]
+	return !own && len(e.cp.cgo) > 0 && e.cp.cgo[tf.Name()]
+}
+
 func (e *emitter) span(from, to token.Pos) graph.Span {
 	a, b := e.rs.fset.Position(from), e.rs.fset.Position(to)
 	return graph.Span{Start: graph.Pos{Line: a.Line, Col: a.Column}, End: graph.Pos{Line: b.Line, Col: b.Column}}
@@ -885,6 +902,9 @@ func (e *emitter) refs(file int, f *ast.File) {
 				}
 				if _, isPkg := obj.(*types.PkgName); isPkg {
 					return true // the import spec carries the import edge
+				}
+				if e.generated(obj) {
+					return true // cgo's _Cfunc_…, _Ctype_…: C names, no Go symbol
 				}
 				sym, ok := e.rs.symbolOf(obj)
 				if !ok {

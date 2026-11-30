@@ -1,0 +1,261 @@
+package gograph
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"testing"
+
+	"jumpkick.build/jk/internal/graph"
+)
+
+// The passes follow the files' build constraints: a platform none of the files is for is not
+// listed, cgo sources go where cgo is on, and tags are grouped by what each file needs.
+func TestPlanPasses(t *testing.T) {
+	other, otherArch := "windows", "amd64"
+	if runtime.GOOS == "windows" {
+		other = "linux"
+	}
+	plats := []string{"linux", "darwin", "windows", "freebsd", "solaris", "plan9"}
+	plats = slices.DeleteFunc(plats, func(p string) bool { return p == runtime.GOOS })
+	_ = otherArch
+	tests := []struct {
+		name    string
+		files   map[string]string
+		hostCgo bool
+		want    map[string][]string // pass name -> files
+	}{
+		{
+			name:  "one platform holds files: it alone is listed",
+			files: map[string]string{"a/x_" + other + ".go": "package a\n"},
+			want:  map[string][]string{"GOOS=" + other: {"a/x_" + other + ".go"}},
+		},
+		{
+			name:  "no constrained file: nothing",
+			files: map[string]string{},
+			want:  map[string][]string{},
+		},
+		{
+			name: "a file every other platform builds goes to the first",
+			files: map[string]string{
+				"a/not_host.go": "//go:build !" + runtime.GOOS + "\n\npackage a\n",
+			},
+			want: map[string][]string{"GOOS=" + plats[0]: {"a/not_host.go"}},
+		},
+		{
+			name: "the !cgo fallback of a cgo package, with cgo on here",
+			files: map[string]string{
+				"a/mock.go": "//go:build !cgo\n\npackage a\n",
+			},
+			hostCgo: true,
+			want:    map[string][]string{"CGO_ENABLED=0": {"a/mock.go"}},
+		},
+		{
+			name: "a cgo source of another platform: cgo on, from source",
+			files: map[string]string{
+				"a/w_" + other + ".go": "package a\n\n// #include <stdlib.h>\nimport \"C\"\n",
+			},
+			hostCgo: true,
+			want:    map[string][]string{"GOOS=" + other + " cgo": {"a/w_" + other + ".go"}},
+		},
+		{
+			name: "cgo sources here without a C compiler",
+			files: map[string]string{
+				"a/c.go": "package a\n\nimport \"C\"\n",
+			},
+			want: map[string][]string{"cgo": {"a/c.go"}},
+		},
+		{
+			name: "tags: one group while the union builds every file, the fewest tags each",
+			files: map[string]string{
+				"a/vt.go":      "//go:build sqlite_vtable || vtable\n\npackage a\n",
+				"a/vt_test.go": "//go:build sqlite_vtable || vtable\n\npackage a\n",
+				"a/ua.go":      "//go:build sqlite_userauth\n\npackage a\n",
+				"a/omit.go":    "//go:build libsqlite3 && !sqlite_serialize\n\npackage a\n",
+			},
+			want: map[string][]string{"-tags=libsqlite3,sqlite_userauth,sqlite_vtable": {"a/omit.go", "a/ua.go", "a/vt.go", "a/vt_test.go"}},
+		},
+		{
+			name: "tags that exclude each other: two groups",
+			files: map[string]string{
+				"a/x.go": "//go:build integration && !slow\n\npackage a\n",
+				"a/y.go": "//go:build slow\n\npackage a\n",
+			},
+			want: map[string][]string{"-tags=integration": {"a/x.go"}, "-tags=slow": {"a/y.go"}},
+		},
+		{
+			name: "a tagged cgo source with cgo on: from source",
+			files: map[string]string{
+				"a/vt.go": "//go:build sqlite_vtable\n\npackage a\n\nimport \"C\"\n",
+			},
+			hostCgo: true,
+			want:    map[string][]string{"-tags=sqlite_vtable": {"a/vt.go"}},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			remaining := map[string]bool{}
+			for p, body := range tc.files {
+				if err := writeTo(root, p, body); err != nil {
+					t.Fatal(err)
+				}
+				remaining[p] = true
+			}
+			got := map[string][]string{}
+			for _, s := range planPasses(root, remaining, plats, tc.hostCgo) {
+				var fs []string
+				for f := range s.files {
+					fs = append(fs, f)
+				}
+				slices.Sort(fs)
+				got[s.name] = fs
+				if s.cgo && s.goos != runtime.GOOS && !s.source {
+					t.Errorf("%s: cgo for another platform must not run cgo", s.name)
+				}
+				if strings.HasPrefix(s.name, "-tags=") && s.cgo && !s.source {
+					t.Errorf("%s: a tags pass with cgo lists export data (compiles C per group)", s.name)
+				}
+			}
+			if len(got) != len(tc.want) {
+				t.Fatalf("passes %v, want %v", got, tc.want)
+			}
+			for n, w := range tc.want {
+				if !slices.Equal(got[n], w) {
+					t.Errorf("pass %s: %v, want %v", n, got[n], w)
+				}
+			}
+		})
+	}
+}
+
+// needCgo skips without a C compiler (the go command then turns cgo off).
+func needCgo(t *testing.T, goBin string) {
+	t.Helper()
+	out, err := exec.Command(goBin, "env", "CGO_ENABLED").Output()
+	if err != nil || strings.TrimSpace(string(out)) != "1" {
+		t.Skip("cgo is off here (no C compiler)")
+	}
+}
+
+// cgoTree is a module shaped like go-sqlite3: a cgo source, a tagged cgo source whose type a
+// tagged test uses, a !cgo fallback, and a cgo source for another platform.
+func cgoTree(t *testing.T) (string, []string) {
+	t.Helper()
+	root := t.TempDir()
+	other := "windows"
+	if runtime.GOOS == "windows" {
+		other = "linux"
+	}
+	files := map[string]string{
+		"go.mod": "module example.com/lite\n\ngo 1.22\n",
+		"conn.go": "package lite\n\n/*\n#include <stdlib.h>\nstatic int twice(int x) { return 2 * x; }\n*/\nimport \"C\"\n\n" +
+			"// Conn is a connection.\ntype Conn struct{ n C.int }\n\n// Exec runs.\nfunc (c *Conn) Exec(q string) int { return int(C.twice(c.n)) + helper(q) }\n\nfunc helper(q string) int { return len(q) }\n",
+		"use.go":                "package lite\n\n// Run uses Exec.\nfunc Run() int { c := &Conn{}; return c.Exec(\"x\") }\n",
+		"mock.go":               "//go:build !cgo\n\npackage lite\n\n// Conn is a stand-in.\ntype Conn struct{}\n\n// Exec does nothing.\nfunc (c *Conn) Exec(q string) int { return 0 }\n",
+		"vtab.go":               "//go:build sqlite_vtable\n\npackage lite\n\n// #include <stdlib.h>\nimport \"C\"\n\n// VTab is a virtual table.\ntype VTab struct{ c *Conn }\n\n// Open uses Exec.\nfunc (v *VTab) Open() int { return v.c.Exec(\"vt\") }\n",
+		"vtab_test.go":          "//go:build sqlite_vtable\n\npackage lite\n\nimport \"testing\"\n\nfunc TestVTab(t *testing.T) { v := &VTab{c: &Conn{}}; _ = v.Open() }\n",
+		"plat_" + other + ".go": "package lite\n\n// #include <stdlib.h>\nimport \"C\"\n\n// Plat uses Exec.\nfunc Plat() int { return (&Conn{}).Exec(\"p\") }\n",
+	}
+	var rels []string
+	for p, body := range files {
+		if err := writeTo(root, p, body); err != nil {
+			t.Fatal(err)
+		}
+		if strings.HasSuffix(p, ".go") {
+			rels = append(rels, p)
+		}
+	}
+	slices.Sort(rels)
+	return root, rels
+}
+
+// cgo sources reach the exact tier, at their own lines, without the C names cgo declares as
+// facts; the tagged cgo source and its test type-check (go-sqlite3: 49 errors before, its tagged
+// tests checked with cgo off); and every file of the module is read.
+func TestMemberCgo(t *testing.T) {
+	goBin := needGo(t)
+	needCgo(t, goBin)
+	root, files := cgoTree(t)
+	other := "windows"
+	if runtime.GOOS == "windows" {
+		other = "linux"
+	}
+	m := &Member{GoBin: goBin, Env: offlineEnv, Root: root, Dir: root, Platforms: []string{other}}
+	res, err := m.Extract(context.Background(), files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range res.Diagnostics {
+		t.Errorf("diagnostic: %s %+v", d.Message, d.Location)
+	}
+	got := byFile(t, res.Fragments)
+	for _, f := range files {
+		if got[f] == nil {
+			t.Errorf("%s: no exact facts (passes %v)", f, m.LastPasses())
+		}
+	}
+	var conn *graph.Fragment
+	for _, f := range res.Fragments {
+		for _, part := range f.SplitByFile() {
+			if part.Files[0].Path == "conn.go" {
+				conn = part
+			}
+		}
+	}
+	if conn == nil {
+		t.Fatal("no fragment for conn.go")
+	}
+	foundExec := false
+	for _, d := range conn.Decls {
+		if strings.HasSuffix(d.Symbol, "Conn#Exec().") {
+			foundExec = true
+			if d.Span.Start.Line != 13 || d.Span.Start.Col != 16 {
+				t.Errorf("Exec declared at %d:%d, want 13:16 (the source's position)", d.Span.Start.Line, d.Span.Start.Col)
+			}
+		}
+	}
+	if !foundExec {
+		t.Error("conn.go lacks Conn.Exec")
+	}
+	sawHelper := false
+	for _, r := range conn.Refs {
+		if strings.Contains(r.To, "_C") {
+			t.Errorf("a C name became a fact: %s", r.To)
+		}
+		if strings.HasSuffix(r.To, "/helper().") && r.Rel == graph.RelCall {
+			sawHelper = true
+			if r.Span.Start.Line != 13 {
+				t.Errorf("helper called at line %d, want 13", r.Span.Start.Line)
+			}
+		}
+	}
+	if !sawHelper {
+		t.Error("conn.go's call of helper is missing")
+	}
+	if d := conn.Files[0].Digest; d != graph.Digest(mustRead(t, root, "conn.go")) {
+		t.Error("conn.go's digest is not the source's")
+	}
+	names := []string{}
+	for _, p := range m.LastPasses() {
+		names = append(names, p.Pass)
+	}
+	slices.Sort(names)
+	want := []string{"-tags=sqlite_vtable", "CGO_ENABLED=0", "GOOS=" + other + " cgo", "host"}
+	if !slices.Equal(names, want) {
+		t.Errorf("passes %v, want %v", names, want)
+	}
+}
+
+func mustRead(t *testing.T, root, rel string) []byte {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}

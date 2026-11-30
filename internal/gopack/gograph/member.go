@@ -44,16 +44,20 @@ import (
 //     package) has a key: its files' contents and its direct imports' export data. A target whose
 //     key is unchanged since the last call is not parsed again; the others are parsed and
 //     type-checked from source in parallel, importing dependencies from export data.
-//  2. Only when files are left unread (excluded by build constraints on this platform): one go
-//     list -export -deps per other platform, concurrently, for the packages holding those files,
-//     which compiles their dependencies for that platform into the build cache (once: later
-//     listings hit). Each file goes to the first platform, in [Platforms] order, that builds it;
-//     then a pass with the custom build tags the files still unread name. Those passes
-//     type-check from source the target packages owning their files, importing dependencies
-//     from export data as the host pass does, at most Parallel passes at a time. A target with a
-//     dependency that has no export data (it does not compile there) is checked as with
-//     SourceDeps: its dependencies from source without function bodies, keyed by every file of
-//     the closure (by size and modification time).
+//  2. Only when files are left unread (excluded by build constraints on this platform): the passes
+//     their build constraints call for, read before any listing (planPasses, passplan.go: each
+//     file to the first configuration that builds it; a platform no file is for is not listed),
+//     one go list -deps each, concurrently, for the packages holding their files. A pass with
+//     export data compiles its dependencies for its platform into the build cache (once: later
+//     listings hit); a pass with cgo on and the tag groups under cgo list without and check
+//     dependencies from source. Those passes type-check from source the target packages owning
+//     their files, importing dependencies from export data as the host pass does, at most
+//     Parallel passes at a time. A target with a dependency that has no export data (it does
+//     not compile there) is checked as with SourceDeps: its dependencies from source without
+//     function bodies, keyed by every file of the closure (by size and modification time).
+//
+// cgo sources are checked in the host pass through the files cgo writes for them (their //line
+// directives give the sources' positions), where cgo runs; elsewhere with import "C" opaque.
 //
 // Facts: as [Extractor]'s, except implements to interfaces of packages of the run that the type's
 // package does not import, which are computed from per-package method-set summaries (exported
@@ -91,6 +95,7 @@ type Member struct {
 	// warming is, by module directory, the other platforms' listings an ExtractHost started
 	// (closed when they are done): the next Extract lists after them, from a warm build cache.
 	warming map[string]chan struct{}
+	cgo     *bool // go env CGO_ENABLED, once read (hostCgo)
 }
 
 // modAnswer is a module's last answer with the fingerprint of its inputs (modFingerprint).
@@ -655,14 +660,10 @@ func (m *Member) hostPass(ctx context.Context, mod string, remaining map[string]
 		built := map[string]bool{}
 		rs := &runState{x: &Extractor{Root: m.Root}}
 		for _, t := range targets {
-			compiled := map[string]bool{}
-			for _, f := range t.pkg.CompiledGoFiles {
-				compiled[f] = true
-			}
+			// Every source the listing selected is checked here, a cgo source through the file
+			// cgo wrote for it (ownFiles).
 			for _, f := range t.pkg.GoFiles {
-				if compiled[f] {
-					built[rs.rel(f)] = true
-				}
+				built[rs.rel(f)] = true
 			}
 		}
 		left := map[string]bool{}
@@ -905,7 +906,10 @@ func (m *Member) checkExport(t target, ld *exportLoader, rd *reads, sizes types.
 	return ownFiles(t, tp, info, files, srcs, rd.fset, m.Root), diags
 }
 
-// ownFiles is the checked package restricted to its own sources (not cgo output).
+// ownFiles is the checked package restricted to its own sources. A file cgo wrote for one of
+// them (x.cgo1.go: the source with C names rewritten, //line directives back to it) stands for
+// that source: its positions are the source's, its digest the source's bytes; the other files
+// cgo wrote are not facts (checkedPkg.cgo).
 func ownFiles(t target, tp *types.Package, info *types.Info, files []*ast.File, srcs [][]byte, fset *token.FileSet, root string) *checkedPkg {
 	own := map[string]bool{}
 	for _, f := range t.pkg.GoFiles {
@@ -915,12 +919,25 @@ func ownFiles(t target, tp *types.Package, info *types.Info, files []*ast.File, 
 	cp := &checkedPkg{t: t, types: tp, info: info}
 	for i, f := range files {
 		tf := fset.File(f.Pos())
-		if tf == nil || !own[tf.Name()] {
+		if tf == nil {
 			continue
 		}
+		name, src := tf.Name(), srcs[i]
+		if !own[name] {
+			orig := fset.Position(f.Package).Filename // through cgo's //line directive
+			b, err := os.ReadFile(orig)
+			if orig == name || !own[orig] || err != nil {
+				if cp.cgo == nil {
+					cp.cgo = map[string]bool{}
+				}
+				cp.cgo[name] = true
+				continue
+			}
+			name, src = orig, b
+		}
 		cp.files = append(cp.files, f)
-		cp.srcs = append(cp.srcs, srcs[i])
-		cp.paths = append(cp.paths, rs.rel(tf.Name()))
+		cp.srcs = append(cp.srcs, src)
+		cp.paths = append(cp.paths, rs.rel(name))
 	}
 	if len(cp.files) == 0 {
 		return nil
@@ -1068,16 +1085,19 @@ func passArch(goos, host string) string {
 }
 
 type otherPass struct {
-	name  string
-	env   []string
-	flags []string
-	roots []*packages.Package
-	err   error
-	list  time.Duration
-	files map[string]bool // files assigned to this pass
+	name   string
+	env    []string
+	flags  []string
+	source bool // listed without export data: dependencies from source, import "C" opaque
+	roots  []*packages.Package
+	err    error
+	list   time.Duration
+	files  map[string]bool // files assigned to this pass
+	want   map[string]bool // files the constraints predict it builds (planPasses)
 }
 
-// listOthers lists, for each other platform, the packages holding remaining's files of mod.
+// listOthers lists the passes planPasses gives remaining's files of mod, each for the packages
+// holding the files predicted for it.
 func (m *Member) listOthers(ctx context.Context, mod string, remaining map[string]bool) []*otherPass {
 	plats := m.Platforms
 	if plats == nil {
@@ -1088,15 +1108,23 @@ func (m *Member) listOthers(ctx context.Context, mod string, remaining map[strin
 		}
 	}
 	var passes []*otherPass
-	for _, goos := range plats {
-		env := []string{"GOOS=" + goos, "CGO_ENABLED=0"}
-		if arch := passArch(goos, runtime.GOARCH); arch != runtime.GOARCH {
-			env = append(env, "GOARCH="+arch)
+	for _, s := range planPasses(m.Root, remaining, plats, m.hostCgo(ctx)) {
+		env := []string{"CGO_ENABLED=0"}
+		if s.cgo {
+			env[0] = "CGO_ENABLED=1"
 		}
-		passes = append(passes, &otherPass{name: "GOOS=" + goos, env: env, flags: m.BuildFlags})
+		if s.goos != runtime.GOOS {
+			env = append(env, "GOOS="+s.goos)
+		}
+		if s.goarch != runtime.GOARCH {
+			env = append(env, "GOARCH="+s.goarch)
+		}
+		flags := slices.Clone(m.BuildFlags)
+		if len(s.tags) > 0 {
+			flags = append(flags, "-tags="+strings.Join(s.tags, ","))
+		}
+		passes = append(passes, &otherPass{name: s.name, env: env, flags: flags, source: s.source || m.SourceDeps, want: s.files})
 	}
-	patterns := packagePatterns(mod, m.Root, remaining)
-	mode := m.otherMode()
 	// A listing with export data compiles what the build cache lacks for its platform (the
 	// standard library, on a cold cache: a minute of CPU and a gigabyte per platform at once):
 	// two at a time, each with half the cores, so a cold cache costs one build's worth of
@@ -1110,7 +1138,7 @@ func (m *Member) listOthers(ctx context.Context, mod string, remaining map[strin
 			lists <- struct{}{}
 			defer func() { <-lists }()
 			t0 := time.Now()
-			p.roots, p.err = m.list(ctx, mod, mode, m.env(p.env...), m.listFlags(p.flags), patterns)
+			p.roots, p.err = m.list(ctx, mod, p.mode(), m.env(p.env...), p.listFlags(), packagePatterns(mod, m.Root, p.want))
 			p.list = time.Since(t0)
 		}()
 	}
@@ -1118,21 +1146,21 @@ func (m *Member) listOthers(ctx context.Context, mod string, remaining map[strin
 	return passes
 }
 
-// otherMode is what the platform and tag passes list: with export data (compiling the
-// dependencies for each platform) unless SourceDeps.
-func (m *Member) otherMode() packages.LoadMode {
-	if m.SourceDeps {
+// mode is what a pass lists: with export data (compiling the dependencies for its platform)
+// unless it checks from source.
+func (p *otherPass) mode() packages.LoadMode {
+	if p.source {
 		return listMode
 	}
 	return listMode | packages.NeedCompiledGoFiles | packages.NeedExportFile
 }
 
 // listFlags are a listing's build flags: with export data, half the cores each (two run at once).
-func (m *Member) listFlags(flags []string) []string {
-	if m.SourceDeps {
-		return flags
+func (p *otherPass) listFlags() []string {
+	if p.source {
+		return p.flags
 	}
-	return append(slices.Clone(flags), fmt.Sprintf("-p=%d", max(1, runtime.GOMAXPROCS(0)/2)))
+	return append(slices.Clone(p.flags), fmt.Sprintf("-p=%d", max(1, runtime.GOMAXPROCS(0)/2)))
 }
 
 func (m *Member) otherPasses(ctx context.Context, mod string, remaining map[string]bool, rd *reads, hostDone <-chan struct{}) ([]*graph.Fragment, []protocol.Diagnostic) {
@@ -1163,16 +1191,6 @@ func (m *Member) otherPasses(ctx context.Context, mod string, remaining map[stri
 	for _, p := range passes {
 		assign(p)
 	}
-	if tags := BuildTags(m.Root, unread); len(tags) > 0 {
-		flags := append(slices.Clone(m.BuildFlags), "-tags="+strings.Join(tags, ","))
-		p := &otherPass{name: "-tags=" + strings.Join(tags, ","), env: []string{"CGO_ENABLED=0"}, flags: flags}
-		t0 := time.Now()
-		p.roots, p.err = m.list(ctx, mod, m.otherMode(), m.env(p.env...), m.listFlags(p.flags), packagePatterns(mod, m.Root, unread))
-		p.list = time.Since(t0)
-		assign(p)
-		passes = append(passes, p)
-	}
-
 	select {
 	case <-hostDone:
 	case <-ctx.Done():
@@ -1246,7 +1264,7 @@ func (m *Member) sourcePass(ctx context.Context, mod string, p *otherPass, rd *r
 		if !mine {
 			continue
 		}
-		if !m.SourceDeps && hasExportData(t.pkg) {
+		if !p.source && hasExportData(t.pkg) {
 			// As the host pass: the files and the direct imports' export data.
 			h := newKey("export", envKey, t.pkg.ID, goVersionOf(t.pkg))
 			for _, fn := range t.pkg.GoFiles {
@@ -1417,7 +1435,7 @@ func (sl *sourceLoader) load(p *packages.Package) *types.Package {
 				files = append(files, f)
 			}
 		}
-		tc := &types.Config{IgnoreFuncBodies: true, Importer: sl.importer(p), Sizes: sl.sizes, GoVersion: goVersionOf(p), Error: func(error) {}}
+		tc := &types.Config{IgnoreFuncBodies: true, FakeImportC: true, Importer: sl.importer(p), Sizes: sl.sizes, GoVersion: goVersionOf(p), Error: func(error) {}}
 		sp.types = types.NewPackage(p.PkgPath, p.Name)
 		_ = types.NewChecker(tc, sl.rd.fset, sp.types, nil).Files(files)
 	})
@@ -1467,7 +1485,9 @@ func (sl *sourceLoader) checkTarget(t target, root, pass string) (*checkedPkg, [
 	rs := &runState{x: &Extractor{Root: root}}
 	key := "go:types:" + t.pkg.PkgPath + " " + pass
 	var diags []protocol.Diagnostic
-	tc := &types.Config{Importer: sl.importer(t.pkg), Sizes: sl.sizes, GoVersion: goVersionOf(t.pkg), Error: func(err error) {
+	// cgo does not run for a pass checked from source: import "C" is an opaque package, whose
+	// names no Go symbol can be (planPasses).
+	tc := &types.Config{FakeImportC: true, Importer: sl.importer(t.pkg), Sizes: sl.sizes, GoVersion: goVersionOf(t.pkg), Error: func(err error) {
 		if te, ok := err.(types.Error); ok {
 			p := te.Fset.Position(te.Pos)
 			d := warn(te.Msg, &protocol.Location{File: rs.rel(p.Filename), Line: p.Line, Col: p.Column})
