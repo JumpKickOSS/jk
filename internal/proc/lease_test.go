@@ -832,3 +832,27 @@ func TestAChildOfAParentPastTheBudgetIsGrantedWhenNothingElseHolds(t *testing.T)
 	other.Release()
 	host.Release()
 }
+
+// A child lease whose parent's ceiling is most of what held leases may grow to (the Java pack's
+// host at 2.3 GiB under a 1.25 GiB budget, 2.5 GiB together) is granted at once, and the parent,
+// which serves it, is never asked to exit for it: before, its ceiling was clamped to no less than
+// its bytes and the line stood still until the give-up, asking the host to exit.
+func TestAChildBesideAParentCeilingIsGrantedAndTheParentNotAskedToExit(t *testing.T) {
+	l, _ := newLedger(1280*MiB, 8, waitAtMost(time.Second))
+	host := newResident(false)
+	parent := mustAcquire(t, l, Demand{Bytes: GiB, Ceiling: 2*GiB + 300*MiB, Owner: "host", Resident: host})
+	g, err := l.Acquire(context.Background(), Demand{Bytes: 256 * MiB, Ceiling: GiB, Owner: "test JVMs", Parent: parent})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !g.Clamped() || g.Ceiling() > 212*MiB {
+		t.Errorf("child: %s reserved under %s, clamped %v; want the ceiling clamped to the 212 MiB the host leaves", FormatBytes(g.Bytes()), FormatBytes(g.Ceiling()), g.Clamped())
+	}
+	select {
+	case <-host.yielded:
+		t.Errorf("the host serving the child was asked to exit")
+	default:
+	}
+	g.Release()
+	parent.Release()
+}

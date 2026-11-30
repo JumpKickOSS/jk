@@ -332,6 +332,24 @@ func (w *leaseWaiter) ancestors() (bytes, heaps int64) {
 	return bytes, heaps
 }
 
+// servedBy reports whether h is one of w's ancestors or a lease its requester holds (or one of
+// theirs): a lease that goes only once w is answered. Under the lock.
+func (w *leaseWaiter) servedBy(h *leaseWaiter) bool {
+	for p := w.parent; p != nil; p = p.parent {
+		if p == h {
+			return true
+		}
+	}
+	for _, x := range w.holding {
+		for p := x; p != nil; p = p.parent {
+			if p == h {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // heap is w's ceiling, or none while it is a resident between requests.
 func (w *leaseWaiter) heap() int64 {
 	if w.d.Resident != nil && w.d.Resident.Idle() {
@@ -627,7 +645,8 @@ func (l *Leases) Acquire(ctx context.Context, d Demand) (*Grant, error) {
 			w.d.Bytes, w.clamped = room, true
 		}
 		if room := l.ceiling(capacity) - heaps; w.d.Ceiling > room {
-			w.d.Ceiling, w.clamped = max(w.d.Bytes, room), true
+			w.d.Ceiling, w.clamped = max(1, room), true
+			w.d.Bytes = min(w.d.Bytes, w.d.Ceiling)
 		}
 	}
 	if err := l.refuseIfItNeverFits(w); err != nil {
@@ -867,9 +886,15 @@ func (l *Leases) reclaimFor(head *leaseWaiter) {
 	budget := l.CapacityBytes()
 	bytesShort := head.d.Bytes - (budget - l.hostCharged())
 	heapsShort := l.heaps() + head.d.Ceiling - l.ceiling(budget)
+	if head.parent != nil || len(head.holding) > 0 {
+		// Short only of what other holders take of the room its own leave (fitsBesideItsOwn).
+		bytes, heaps := head.ancestors()
+		bytesShort = max(0, l.hostCharged()-bytes) + head.d.Bytes - max(budget-bytes, head.d.Bytes)
+		heapsShort = max(0, l.heaps()-heaps) + head.d.Ceiling - max(l.ceiling(budget)-heaps, head.d.Ceiling)
+	}
 	var bytesLeft, heapsLeft int64
 	for _, w := range l.held {
-		if w.d.Resident == nil {
+		if w.d.Resident == nil || head.servedBy(w) {
 			continue
 		}
 		b, h := w.d.Bytes+w.excess(), w.heap()
@@ -890,7 +915,7 @@ func (l *Leases) reclaimFor(head *leaseWaiter) {
 			break
 		}
 		h := w.heap()
-		if w.d.Resident == nil || w.yieldAsked || (bytesShort <= 0 && h == 0) {
+		if w.d.Resident == nil || w.yieldAsked || (bytesShort <= 0 && h == 0) || head.servedBy(w) {
 			continue
 		}
 		w.yieldAsked = true
@@ -912,6 +937,10 @@ func (l *Leases) admit(w *leaseWaiter, others HostReading) bool {
 		return false
 	}
 	budget := l.CapacityBytes()
+	if (w.parent != nil || len(w.holding) > 0) && l.fitsBesideItsOwn(w, budget, others) {
+		w.overbooked = false
+		return true
+	}
 	if l.heaps() > l.ceiling(budget)-w.d.Ceiling {
 		w.reason = HoldMemory
 		return false
@@ -921,20 +950,26 @@ func (l *Leases) admit(w *leaseWaiter, others HostReading) bool {
 		w.overbooked = false
 		return true
 	}
-	if w.parent != nil || len(w.holding) > 0 {
-		// Its ancestors and what its requester holds take the whole budget (a host resident
-		// past its lease): with nothing else held, nothing can free room for it, and they go only
-		// once it is answered. It runs; the ledger charges what its processes hold.
-		if anc, _ := w.ancestors(); anc >= budget && charged <= anc {
-			w.overbooked = false
-			return true
-		}
-	}
+
 	if l.overbook(w, budget, charged) {
 		return true
 	}
 	w.reason = HoldMemory
 	return false
+}
+
+// fitsBesideItsOwn reports whether w, a child lease or one whose requester holds others, fits in
+// what its ancestors and those leases leave, counting only what other holders take of it: they go
+// only once w is answered, so room they hold is never waited for, even when they hold the whole
+// budget or ceiling (a host resident past its lease, a host whose ceiling is most of what held
+// leases may grow to); then w runs once nothing else holds room, and the ledger charges what its
+// processes hold. Room other holders take is waited for. Under the lock.
+func (l *Leases) fitsBesideItsOwn(w *leaseWaiter, budget int64, others HostReading) bool {
+	bytes, heaps := w.ancestors()
+	charged := satAdd(l.charged(), max(0, others.Bytes))
+	otherBytes, otherHeaps := max(0, charged-bytes), max(0, l.heaps()-heaps)
+	return satAdd(otherBytes, w.d.Bytes) <= max(budget-bytes, w.d.Bytes) &&
+		satAdd(otherHeaps, w.d.Ceiling) <= max(l.ceiling(budget)-heaps, w.d.Ceiling)
 }
 
 func (l *Leases) overbook(w *leaseWaiter, budget, charged int64) bool {
