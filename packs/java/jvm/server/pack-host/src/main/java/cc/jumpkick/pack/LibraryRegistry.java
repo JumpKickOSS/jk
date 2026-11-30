@@ -4,6 +4,7 @@ package cc.jumpkick.pack;
 import cc.jumpkick.compat.LibraryRegistryMirror;
 import cc.jumpkick.config.JkBuildParseException;
 import cc.jumpkick.config.SessionContext;
+import cc.jumpkick.host.Errors;
 import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.http.SafeUri;
 import cc.jumpkick.repo.LibraryRegistrySync;
@@ -67,7 +68,7 @@ final class LibraryRegistry {
 
     /** The short name {@code e} refuses, or null when it refuses something else. */
     static @Nullable String unknownName(Throwable e) {
-        for (Throwable t = e; t != null; t = t.getCause()) {
+        for (Throwable t : Errors.chain(e)) {
             Matcher m = UNKNOWN.matcher(String.valueOf(t.getMessage()));
             if (m.find()) return m.group(1);
         }

@@ -67,7 +67,8 @@ class LibraryRegistryTest {
         FakeJkd jkd = home(tmp, 9101);
         Path registry = tmp.resolve("home/store/libs.global.toml");
 
-        assertThat(LibraryRegistry.reading(false, () -> read(registry, "easymock"))).isEqualTo("easymock");
+        assertThat(LibraryRegistry.reading(false, () -> read(registry, "easymock")))
+                .isEqualTo("easymock");
         assertThat(jkd.asked).containsExactly("http://127.0.0.1:9101/libs/libraries.toml");
         assertThat(registry).content().contains("easymock");
 
@@ -114,8 +115,8 @@ class LibraryRegistryTest {
                 }))
                 .hasMessage("jk.toml: [java] version: expected an integer");
         assertThat(jkd.asked).isEmpty();
-        assertThat(LibraryRegistry.unknownName(new IllegalStateException("x", new JkBuildParseException(
-                        "a: unknown library `foo-bar`; did you mean foo?"))))
+        assertThat(LibraryRegistry.unknownName(new IllegalStateException(
+                        "x", new JkBuildParseException("a: unknown library `foo-bar`; did you mean foo?"))))
                 .isEqualTo("foo-bar");
     }
 }
