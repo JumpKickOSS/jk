@@ -10,6 +10,7 @@ import java.net.URLClassLoader;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Pattern;
 
 /**
  * A test JVM's main class, the one class of jk's its class path holds, as Surefire's booter is the
@@ -35,14 +36,12 @@ public final class TestBoot {
         String path = System.getProperty(PATH);
         String main = System.getProperty(MAIN);
         if (path == null || path.isBlank() || main == null || main.isBlank()) {
-            System.err.println("jk-test-runner: the test JVM was started without -D" + PATH + " and -D" + MAIN);
-            System.exit(70);
-            return;
+            throw new IllegalStateException(
+                    "jk-test-runner: the test JVM was started without -D" + PATH + " and -D" + MAIN);
         }
         System.clearProperty(PATH);
         System.clearProperty(MAIN);
-        ClassLoader runner =
-                new URLClassLoader("jk-test-runner", urls(path), ClassLoader.getSystemClassLoader());
+        ClassLoader runner = new URLClassLoader("jk-test-runner", urls(path), ClassLoader.getSystemClassLoader());
         Thread.currentThread().setContextClassLoader(runner);
         MethodHandle entry = MethodHandles.publicLookup()
                 .findStatic(
@@ -56,7 +55,7 @@ public final class TestBoot {
         // JDK classes only: the JVM's own separator, as it splits its class path (an allow entry of
         // the one-host-surface guard: Classpaths would put jk's host classes before the tests).
         String separator = System.getProperty("path.separator", ":");
-        for (String entry : path.split(java.util.regex.Pattern.quote(separator))) {
+        for (String entry : path.split(Pattern.quote(separator))) {
             if (!entry.isEmpty()) urls.add(Path.of(entry).toUri().toURL());
         }
         return urls.toArray(new URL[0]);
