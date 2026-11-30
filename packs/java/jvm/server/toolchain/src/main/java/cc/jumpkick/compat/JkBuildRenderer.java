@@ -194,7 +194,9 @@ public final class JkBuildRenderer {
                     .append(quote(idle % 1000 == 0 ? idle / 1000 + "s" : idle + "ms"))
                     .append('\n');
         if (build.testJvm().classesPerJvm() > 0)
-            sb.append("classes-per-jvm = ").append(build.testJvm().classesPerJvm()).append('\n');
+            sb.append("classes-per-jvm = ")
+                    .append(build.testJvm().classesPerJvm())
+                    .append('\n');
         if (!build.testJvm().jvmArgs().isEmpty())
             sb.append("jvm-args = ").append(list(build.testJvm().jvmArgs())).append('\n');
         if (!build.testJvm().systemProperties().isEmpty()) {
