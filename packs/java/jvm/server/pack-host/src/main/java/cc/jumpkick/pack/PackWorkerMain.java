@@ -89,6 +89,36 @@ public final class PackWorkerMain {
 
     private long budgetBytes;
 
+    /** Executions other than test runs in flight in this JVM, whichever pool sent them. */
+    private static final AtomicInteger TOOLS_RUNNING = new AtomicInteger();
+
+    /** Whether this JVM compiles (it serves the javac pool): jk-java, or the split's javac worker. */
+    private static volatile boolean compilesHere;
+
+    /** When {@link #settleBeforeTestJvms} last collected (nanos; 0 before the first). */
+    private static final AtomicLong SETTLED = new AtomicLong();
+
+    /** At most one settle per this long: a test verb starts many suites at once. */
+    static final long SETTLE_EVERY_NANOS = 10_000_000_000L;
+
+    /**
+     * Before a test run forks its JVMs in a JVM that also compiles (jk-java): with no compile or
+     * other tool run in flight, what worker/trim does (Zinc's stamps and producer analyses
+     * dropped, a collection, the heap shrunk to its live part), so the test JVMs start beside the
+     * compiler's live state rather than its garbage, as jk's engine trimmed its compiler before
+     * the suites ran. jkd's idle trim cannot: the test run keeps the pool busy while it lasts.
+     * Measured on jk's tree and commons-lang (e2e/BENCH.md, "The JVM tree").
+     */
+    static void settleBeforeTestJvms() {
+        if (!compilesHere || TOOLS_RUNNING.get() != 0) return;
+        long now = System.nanoTime();
+        long last = SETTLED.get();
+        if (last != 0 && now - last < SETTLE_EVERY_NANOS) return;
+        if (!SETTLED.compareAndSet(last, now)) return;
+        ZincJavaCompiler.trimResident();
+        System.gc();
+    }
+
     /**
      * One execution at a time per action: its state directory, else its first output. A step jkd
      * cancelled runs on in this JVM until it finishes (a compile cannot be stopped alone), and the
@@ -122,7 +152,10 @@ public final class PackWorkerMain {
      */
     static void serveOn(Rpc rpc, String pool, boolean inHost) {
         PackWorkerMain w = new PackWorkerMain(rpc, pool);
-        if (POOL_JAVAC.equals(pool)) GraphFacts.install();
+        if (POOL_JAVAC.equals(pool)) {
+            GraphFacts.install();
+            compilesHere = true;
+        }
         rpc.on("worker/hello", (p, c) -> w.hello(p));
         rpc.on("worker/execute", (p, c) -> w.execute(p, c));
         rpc.on("worker/trim", (p, c) -> {
@@ -229,29 +262,13 @@ public final class PackWorkerMain {
             // Only a test run stops when cancelled; every other op runs to its end, so a cancel
             // must not interrupt it (Rpc.Call.interruptible).
             call.interruptible = "test".equals(op);
-            o = switch (op) {
-                case "compile" -> compile(x, spec);
-                case Langs.OP_KOTLINC -> LangCompile.compile(x, spec, true);
-                case Langs.OP_GROOVYC -> LangCompile.compile(x, spec, false);
-                case Langs.OP_KSP -> KspRound.run(x, spec);
-                case "jar" -> jar(x, spec);
-                case "assemble" -> assemble(x, spec);
-                case "lib-dir" -> libDir(x, spec);
-                case "test" -> new CaseRun(x, spec, call).run();
-                case "format" -> format(x, spec);
-                case PluginFork.OP -> PluginFork.step(x, spec);
-                case PluginFork.OP_PACKAGE -> PluginFork.packageArtifact(x, spec);
-                default -> {
-                    // The quality lanes: audit, deny, guard (Quality).
-                    if (QualityOps.OPS.contains(op)) yield QualityOps.run(x, op, spec);
-                    // The war and the OCI image (Bundles).
-                    if (BundleOps.OPS.contains(op)) yield BundleOps.run(x, op, spec);
-                    // What a member ships beside its jar, jk install and jk publish (Shipping).
-                    if (!ShipOps.OPS.contains(op))
-                        throw new Rpc.Failure(Rpc.INVALID_PARAMS, pool + ": unknown op " + op);
-                    yield ShipOps.run(x, op, spec);
-                }
-            };
+            boolean tool = !"test".equals(op);
+            if (tool) TOOLS_RUNNING.incrementAndGet();
+            try {
+                o = run(op, x, spec, call);
+            } finally {
+                if (tool) TOOLS_RUNNING.decrementAndGet();
+            }
         } finally {
             inflight.decrementAndGet();
         }
@@ -276,6 +293,33 @@ public final class PackWorkerMain {
                 o.uncacheable(),
                 "leftOut",
                 x.leftOut.isEmpty() ? null : List.copyOf(x.leftOut));
+    }
+
+    /** One execution's op, run on this thread. */
+    private Outcome run(String op, Exec x, Map<String, Object> spec, Rpc.Call call) throws Exception {
+        return switch (op) {
+            case "compile" -> compile(x, spec);
+            case Langs.OP_KOTLINC -> LangCompile.compile(x, spec, true);
+            case Langs.OP_GROOVYC -> LangCompile.compile(x, spec, false);
+            case Langs.OP_KSP -> KspRound.run(x, spec);
+            case "jar" -> jar(x, spec);
+            case "assemble" -> assemble(x, spec);
+            case "lib-dir" -> libDir(x, spec);
+            case "test" -> new CaseRun(x, spec, call).run();
+            case "format" -> format(x, spec);
+            case PluginFork.OP -> PluginFork.step(x, spec);
+            case PluginFork.OP_PACKAGE -> PluginFork.packageArtifact(x, spec);
+            default -> {
+                // The quality lanes: audit, deny, guard (Quality).
+                if (QualityOps.OPS.contains(op)) yield QualityOps.run(x, op, spec);
+                // The war and the OCI image (Bundles).
+                if (BundleOps.OPS.contains(op)) yield BundleOps.run(x, op, spec);
+                // What a member ships beside its jar, jk install and jk publish (Shipping).
+                if (!ShipOps.OPS.contains(op))
+                    throw new Rpc.Failure(Rpc.INVALID_PARAMS, pool + ": unknown op " + op);
+                yield ShipOps.run(x, op, spec);
+            }
+        };
     }
 
     /**

@@ -137,6 +137,7 @@ final class CaseRun {
         // The classes that passed under this action's key in an earlier, red run (jkd's ledger):
         // they need not run again, and jkd replays what they reported (jk's TestClassLedger).
         List<String> settled = leavable(tags) ? J.strs(x.params, "settled") : List.of();
+        PackWorkerMain.settleBeforeTestJvms();
         List<String> queue = want > 1 ? discover(cp, childEnv, tmpRoot, scratch, scan, javaHome, tags) : null;
         if (queue != null && !settled.isEmpty()) {
             List<String> kept = new ArrayList<>(queue);
