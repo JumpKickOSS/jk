@@ -66,7 +66,8 @@ final class CaseRun {
     private final PackWorkerMain.Exec x;
     private final Rpc.Call call;
     private final Map<String, Object> spec;
-    private final List<Map<String, Object>> cases = new ArrayList<>();
+    /** The cases reported, spooled beside the results ({@link CaseSpool}); opened by {@link #run}. */
+    private @Nullable CaseSpool cases;
     private final List<String> errors = new ArrayList<>();
     private final ArrayDeque<String> tail = new ArrayDeque<>();
     /** The wall of each top-level class this run finished, for the next plan's split. */
@@ -79,9 +80,18 @@ final class CaseRun {
     }
 
     PackWorkerMain.Outcome run() throws IOException, InterruptedException {
-        List<Path> testClasses = x.inputs("test-classes");
         Path results = x.output("test-results");
         Files.createDirectories(results);
+        try (CaseSpool spool = new CaseSpool(results.resolveSibling("." + results.getFileName() + ".cases"))) {
+            cases = spool;
+            return runSpooled(results);
+        } finally {
+            cases = null;
+        }
+    }
+
+    private PackWorkerMain.Outcome runSpooled(Path results) throws IOException, InterruptedException {
+        List<Path> testClasses = x.inputs("test-classes");
         if (testClasses.isEmpty()) {
             write(results);
             return new PackWorkerMain.Outcome("succeeded", 0, List.of(), 0);
@@ -157,12 +167,11 @@ final class CaseRun {
         String uncacheable = settleReads(reads, cp, javaHome, results, env.keySet());
         PathUtil.deleteRecursively(scratch);
         write(results);
-        long failed =
-                cases.stream().filter(c -> "failed".equals(c.get("outcome"))).count();
+        long failed = spool().failed();
         // A selection that names its classes and ran no test is a typo or a filter that dropped
         // them, never a green run (jk's TestClassMatch).
         String noMatch = J.str(spec, "failWhenEmpty");
-        if (noMatch != null && cases.isEmpty() && exit == 0 && x.leftOut.isEmpty()) {
+        if (noMatch != null && spool().isEmpty() && exit == 0 && x.leftOut.isEmpty()) {
             x.event(
                     "diagnostic",
                     J.obj("diagnostic", J.obj("severity", "error", "code", "no-tests-matched", "message", noMatch)));
@@ -517,12 +526,8 @@ final class CaseRun {
                                     who + " ran out of heap at " + WorkerLeases.format(ranOut.getLast())
                                             + "; running it again at " + WorkerLeases.format(next))));
             heapOverride = next;
-            synchronized (cases) {
-                if (whole) cases.clear();
-                else
-                    cases.removeIf(c -> again.contains(
-                            String.valueOf(((List<?>) J.map(c, "test").get("container")).getFirst())));
-            }
+            if (whole) spool().clear();
+            else spool().dropClasses(new HashSet<>(again));
             synchronized (errors) {
                 errors.clear();
             }
@@ -605,15 +610,13 @@ final class CaseRun {
             }
             if (!p.done || e != 0) {
                 if (held != null && !held.isEmpty()) {
-                    synchronized (cases) {
-                        cases.add(J.obj(
-                                "test",
-                                J.obj("container", new ArrayList<Object>(List.of(held))),
-                                "outcome",
-                                "failed",
-                                "message",
-                                "the test JVM running " + held + " exited " + e + " before it finished"));
-                    }
+                    spool().add(J.obj(
+                            "test",
+                            J.obj("container", new ArrayList<Object>(List.of(held))),
+                            "outcome",
+                            "failed",
+                            "message",
+                            "the test JVM running " + held + " exited " + e + " before it finished"));
                 }
                 if (exit == 0) exit = e == 0 ? 1 : e;
             }
@@ -838,9 +841,13 @@ final class CaseRun {
                 J.str(thrown, "class"),
                 "stack",
                 J.str(thrown, "stack"));
-        synchronized (cases) {
-            cases.add(c);
-        }
+        spool().add(c);
+    }
+
+    private CaseSpool spool() {
+        CaseSpool s = cases;
+        if (s == null) throw new IllegalStateException("no test run is open");
+        return s;
     }
 
     /** A top-level class container's wall ({@code [engine:…]/[class:C]}), kept for the split. */
@@ -881,40 +888,7 @@ final class CaseRun {
 
     /** The cases, and a container for every parent path with its counts, as JSON lines. */
     private void write(Path results) throws IOException {
-        Map<List<Object>, long[]> containers = new LinkedHashMap<>();
-        StringBuilder sb = new StringBuilder();
-        synchronized (cases) {
-            for (Map<String, Object> c : cases) {
-                sb.append(MiniJson.write(J.obj("case", c))).append('\n');
-                @SuppressWarnings("unchecked")
-                List<Object> path = (List<Object>) J.map(c, "test").get("container");
-                for (int i = 1; i <= path.size(); i++) {
-                    long[] n = containers.computeIfAbsent(new ArrayList<>(path.subList(0, i)), k -> new long[4]);
-                    n[0]++;
-                    if ("failed".equals(c.get("outcome"))) n[1]++;
-                    if ("skipped".equals(c.get("outcome"))) n[2]++;
-                    n[3] += J.num(c, "durationMs", 0);
-                }
-            }
-        }
-        for (Map.Entry<List<Object>, long[]> e : containers.entrySet()) {
-            long[] n = e.getValue();
-            sb.append(MiniJson.write(J.obj(
-                            "container",
-                            J.obj(
-                                    "container",
-                                    e.getKey(),
-                                    "tests",
-                                    n[0],
-                                    "failed",
-                                    n[1],
-                                    "skipped",
-                                    n[2],
-                                    "durationMs",
-                                    n[3]))))
-                    .append('\n');
-        }
-        Files.writeString(results.resolve(CaseReport.FILE), sb.toString(), StandardCharsets.UTF_8);
+        spool().writeTo(results.resolve(CaseReport.FILE));
     }
 
     private static String codeSource(Class<?> c) {
