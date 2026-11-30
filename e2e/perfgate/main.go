@@ -8,6 +8,11 @@
 // JK_PERF_SCALE (or -scale) multiplies the walls' budgets and references, for a runner slower
 // than the machine the budgets were set on. A metric measured more than once is judged by its
 // smallest value (noise only ever adds).
+//
+// A budget with a tolerance holds the measurement to the Java-only jk's figure as well: above
+// reference × (1 + tolerance) the gate fails ("over the Java-only jk"), not only reports a LOSS.
+// The jvmtree.* budgets (TestJVMTree) are so: jkd's JVM tree may not use more memory than the
+// Java-only jk's did for the same work.
 package main
 
 import (
@@ -29,6 +34,9 @@ type budget struct {
 	Reference float64 `toml:"reference"`
 	Unit      string  `toml:"unit"`
 	Required  bool    `toml:"required"`
+	// Tolerance: the share over Reference that fails the gate (0: a measurement over Reference is
+	// only reported as a loss).
+	Tolerance float64 `toml:"tolerance"`
 }
 
 type measurement struct {
@@ -60,6 +68,9 @@ func readBudgets(r io.Reader) ([]budget, error) {
 	for _, b := range f.Budget {
 		if b.Metric == "" || b.Max <= 0 || b.Unit == "" {
 			return nil, fmt.Errorf("budget %q: metric, max and unit are required", b.Metric)
+		}
+		if b.Tolerance < 0 || (b.Tolerance > 0 && b.Reference <= 0) {
+			return nil, fmt.Errorf("budget %q: a tolerance needs a reference and must not be negative", b.Metric)
 		}
 		if seen[b.Metric] {
 			return nil, fmt.Errorf("budget %q twice", b.Metric)
@@ -110,6 +121,8 @@ func judge(bs []budget, ms []measurement, scale float64, required bool) []verdic
 			v.fail = fmt.Sprintf("measured in %s, budgeted in %s", v.m.Unit, b.Unit)
 		case v.m.Value > v.limit:
 			v.fail = fmt.Sprintf("over budget by %.1f%%", 100*(v.m.Value-v.limit)/v.limit)
+		case b.Tolerance > 0 && v.m.Value > v.ref*(1+b.Tolerance):
+			v.fail = fmt.Sprintf("over the Java-only jk's figure by %.1f%% (tolerance %.0f%%)", 100*(v.m.Value-v.ref)/v.ref, 100*b.Tolerance)
 		}
 		v.loss = v.m != nil && v.ref > 0 && v.m.Value > v.ref
 		out = append(out, v)

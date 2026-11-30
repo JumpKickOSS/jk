@@ -60,6 +60,34 @@ required = true
 	}
 }
 
+// A budget with a tolerance fails above the Java-only jk's figure by more than it, and only
+// reports a loss within it.
+func TestJudgeTolerance(t *testing.T) {
+	bs, err := readBudgets(strings.NewReader(`
+[[budget]]
+metric = "jvmtree.x.jvm-peak"
+max = 10000
+reference = 1000
+tolerance = 0.05
+unit = "MiB"
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		v          float64
+		fail, loss bool
+	}{{990, false, false}, {1040, false, true}, {1060, true, true}} {
+		vs := judge(bs, []measurement{{Metric: "jvmtree.x.jvm-peak", Value: c.v, Unit: "MiB"}}, 1, true)
+		if (vs[0].fail != "") != c.fail || vs[0].loss != c.loss {
+			t.Errorf("%v: fail %q loss %v, want fail %v loss %v", c.v, vs[0].fail, vs[0].loss, c.fail, c.loss)
+		}
+	}
+	if _, err := readBudgets(strings.NewReader("[[budget]]\nmetric = \"y\"\nmax = 1\nunit = \"s\"\ntolerance = 0.1\n")); err == nil {
+		t.Error("a tolerance without a reference was accepted")
+	}
+}
+
 func TestBudgetsFile(t *testing.T) {
 	f, err := os.Open("../perf-budgets.toml")
 	if err != nil {
