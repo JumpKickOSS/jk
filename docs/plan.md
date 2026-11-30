@@ -447,8 +447,17 @@ jkd's minimal one for a job that carried none) under the module's `[env]` policy
 policy lets it see is keyed; the JVM option variables pass and are keyed whatever the policy. The
 plan runs in the job's environment (`planEnv: *`, bound as jk's `RequestShell`), so `[test] env`'s
 `${VAR}` expands from the caller's and is keyed by value (`TestJavaTestsGetTheCallersEnvironment`).
-Suites run on the member's own JDK (the one jkd bound for `[java] version`, an older level's too, as
-jk's engine forks them on the module's `JAVA_HOME`) with `[test] locale` and `timezone` pinned first
+Suites run on a JDK of their own line, as jk's engine forked them on the JDK it ensured for the
+module's level (`SetupSteps.ensureJdk`): the pack asks for it beside the member's JDK as a second
+toolchain request of role `test` (`ToolchainRequest.role`, `PH/TestJdk`: the line of the `jdk`
+table's version when declared, else the tests' level, never below the runner's 17), which jkd binds
+from that request alone, downloading it when none is installed (`TestBinderBindsRoles`,
+`TestTestsRunOnTheirOwnLine`); offline, the member's JDK serves and the plan warns; the plan says
+which JDK ran whose tests (`java:test-jdk`). A JDK stays a soft preference for building and cache
+hits. Tests of a level from 8 to 15 run with every package of `java.base` opened to the class path,
+as their level's JDKs allowed (`--illegal-access=permit` to 15; hoplite's toolchain-11 tests). The
+test JVM's recorded environment view carries the JDK map's field `m`, which kotest's
+`withEnvironment` and its kind write to set variables (`EnvEditsTest`). They run with `[test] locale` and `timezone` pinned first
 (`-Duser.language=en -Duser.country=US -Duser.timezone=UTC` unless the module says otherwise: jk's
 `TestJvm.flags()`; branch `testparity`, `TestTestsRunOnTheJDKTheirKeyNames`), on jk's `ForkSpec`
 (`-ea`, and the fast tier's walls on a tiered project) and, as jk's
@@ -833,12 +842,16 @@ compile) become `[java.resources] source-templates`, which the pack runs as the 
 module (`ManifestPaths.manifestsOnly`, `TestJavaImportNestedAggregator`); a Boot jar's main is
 found over the compiled classes when none is declared and its errors name `[java.application]`
 (`TestJavaPluginSpringBoot`); Kotlin below the floor compiles at `-api-version` of the member's
-stdlib (never below 2.0) with older pins raised to 2.0.21 (`ImportedKotlinTest`), Java 8 is
+stdlib (never below 2.0) with older pins raised to what Gradle's graph resolves them to, at least
+2.0.21 (`ImportedKotlinTest`; a Maven import keeps 2.0.21), Java 8 is
 kotlinc's `-jvm-target 1.8`, and a compiler plugin's exception is a protocol diagnostic
-(`CompilerProtocolTest`). Not done: mockito's task-generated resources (the import names the
-tasks only), a Gradle toolchain below 17's tests needing `--add-opens` (branch `resolvefix`
-closed the rest: protobuf test protos, `*IT` classes in the default suite, the output root after
-`jk import`).
+(`CompilerProtocolTest`). A source set's registered output dirs come with the model: a plain
+Gradle `Copy` of main's own compiled files into main's output dir (mockito's
+`copyMockMethodDispatcher`) imports as `[java.resources] from-classes`, which the compile lays down
+after javac; any other writer of an output dir is named in the report, its files not in jk's build
+(`GradleOutputDirsTest`, `ClassResourcesTest`). The model query passes `--no-scan`: an import no
+longer publishes a Develocity build scan the project configures. Branch `resolvefix` closed
+protobuf test protos, `*IT` classes in the default suite and the output root after `jk import`.
 
 **Resolution, packaging and import for the scoreboard (branch `resolvefix`, worker S16,
 2026-11-30).** The processor graph resolves a workspace coordinate, the member's own included, to

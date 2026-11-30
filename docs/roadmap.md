@@ -209,7 +209,12 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   the Java-only jk 0.60.0 in fresh homes it is at or under the old's JVM memory on every peak and
   resting figure on jk's tree and commons-lang (commons-lang's test 2,248 against 2,734–2,762 MiB; a
   minute after jk's tree's build 843 against 774–876), gated by the `jvmtree.*` perf budgets. A
-  member's tests now run on its own JDK with en-US and UTC pinned, as the old's (branch `testparity`):
+  member's tests now run on a JDK of their own line with en-US and UTC pinned, as the old's (branch
+  `testparity`; branch `testjdk`: the pack asks jkd for the tests' JDK as a second request of role
+  `test`, the line of the tests' level, at least 17, or of the `jdk` table's version, and jkd
+  downloads it when none is installed, as the old's `SetupSteps.ensureJdk` did; offline, the
+  member's JDK serves and the plan warns; the plan says which JDK ran whose tests; no JDK download
+  through jkd had worked before, the archive's top directory was never stripped):
   commons-lang runs the old's 85,502 cases (was 95,954 on JDK 25), its test on a cold daemon 90.5–90.8
   against 91.0–91.3 s, JVMs' peak 2,413–2,671 against 2,851–2,877 MiB. Still losing: commons-lang's
   warm test wall by 0.3–0.5 s (89.0–89.6 against 88.4–89.0 s, four runs and three), and 180 MiB of
@@ -266,14 +271,20 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   under Maven; guard and graph answer clean), assertj (20460/51/95 against 20479/0/44: AssertJ's
   own soft-assertion stack tests read jk's runner frame, one TestNG suite asserts opentest4j
   absent), hoplite (241/26 against Gradle's 263/4: tests Gradle runs on its JDK 11 toolchain need
-  `--add-opens` on 17+), guava (builds as imported since `resolvefix`, Error Prone in and compiled
+  `--add-opens` on 17+; **263/4 as Gradle's on branch `testjdk`**: a level of 8 to 15 runs its
+  tests with `java.base` opened, as that level's JDKs allowed, and jk's recorded environment view
+  carries the JDK map's field `m` kotest's `withEnvironment` writes), guava (builds as imported since `resolvefix`, Error Prone in and compiled
   against the build JDK as Maven does; its test JVMs run out of their 1.5 GiB heap in jk's runner
   after 195,405 cases). **Blocked:** Quarkus, mockito (resources
-  Gradle tasks generate, a member's test classes). Branch `importfix` (S12): a POM's Java 8 to 16
+  Gradle tasks generate, a member's test classes; branch `testjdk`: a Gradle `Copy` of a compiled
+  class into a source set's output dir imports as `[java.resources] from-classes`, which the compile
+  lays down, so mockito-core's inline mock maker loads; the other modules read mockito-core's test
+  fixtures, which the pack refuses in a jkd workspace). Branch `importfix` (S12): a POM's Java 8 to 16
   kept with `--release`; Maven source templates as `[java.resources] source-templates`, a keyed
   generation action; no `pom.xml` without a `jk.toml` read as a module in jkd; a Boot jar's main
   found by scanning; `module-info.java` below 9, the test release and module lints; Kotlin below the
-  floor at `-api-version 2.0` with its pins at 2.0.21, kotlinc's `-jvm-target 1.8`, a compiler
+  floor at `-api-version 2.0` with its pins at 2.0.21 (branch `testjdk`: at what Gradle's graph
+  resolves the library to when that is newer), kotlinc's `-jvm-target 1.8`, a compiler
   plugin's exception as a diagnostic. Branch `resolvefix` (S16): the processor path resolves a
   workspace coordinate to the published artifact; `<source>`/`<target>` POMs compile against the
   build JDK (`[javac] source-target`); the default suite leaves out a declared suite's classes;
