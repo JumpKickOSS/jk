@@ -248,6 +248,7 @@ func (m *Manager) plan(ctx context.Context, req PlanRequest, ps *planSession) (*
 		params := protocol.MemberReadParams{
 			Member: mem.ID, Dir: mem.Dir, Name: mem.Name, Version: mem.Version, Description: mem.Description,
 			Tables: mem.Tables, RootTables: mem.RootTables, NativeFiles: mem.NativeFiles, Workspace: mem.Workspace,
+			Offline: m.cfg.Offline || req.Offline || req.Request != nil && req.Request.Offline,
 		}
 		var r protocol.MemberReadResult
 		reused, err := m.planCall(ps, h, descs[mem.Pack], idents[mem.Pack], "member/read", []string{mem.Dir}, params, &r,

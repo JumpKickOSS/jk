@@ -83,6 +83,10 @@ func offlineParams(params any) bool {
 		return p.Offline
 	case *protocol.ImportParams:
 		return p != nil && p.Offline
+	case protocol.MemberReadParams:
+		return p.Offline
+	case *protocol.MemberReadParams:
+		return p != nil && p.Offline
 	case protocol.ResolveParams:
 		return p.Offline
 	case protocol.PlanParams:

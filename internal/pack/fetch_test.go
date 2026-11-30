@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -20,6 +21,7 @@ type resolvingHost struct {
 	mu       sync.Mutex
 	describe protocol.DescribeParams
 	resolves []protocol.ResolveParams
+	reads    []bool // member/read's offline, in order
 	fetched  protocol.FetchResult
 	fetchErr error
 }
@@ -36,6 +38,9 @@ func (h *resolvingHost) serve(ctx context.Context, rwc ioRWC) error {
 			Resolution: "own", StepKinds: []protocol.StepKindDecl{{Kind: "reg:x", Label: "x"}}}, nil
 	}))
 	mux.Register("member/read", rpc.Typed(func(_ context.Context, p protocol.MemberReadParams) (protocol.MemberReadResult, error) {
+		h.mu.Lock()
+		h.reads = append(h.reads, p.Offline)
+		h.mu.Unlock()
 		return protocol.MemberReadResult{Name: filepath.Base(p.Dir)}, nil
 	}))
 	mux.Register("deps/resolve", rpc.Typed(func(ctx context.Context, p protocol.ResolveParams) (protocol.ResolveResult, error) {
@@ -121,6 +126,10 @@ func TestOfflineAndFetchReachTheResolvingPack(t *testing.T) {
 	defer h.mu.Unlock()
 	if len(h.resolves) != 2 || h.resolves[0].Offline || !h.resolves[1].Offline {
 		t.Fatalf("deps/resolve offline: %+v, want false then true", h.resolves)
+	}
+	// member/read too: a pack fetching what reading a manifest needs (a library registry) is told.
+	if !slices.Equal(h.reads, []bool{false, true}) {
+		t.Errorf("member/read offline: %v, want false then true", h.reads)
 	}
 	if !h.describe.Fetch {
 		t.Fatalf("pack/describe did not say jkd serves fetch/get: %+v", h.describe)

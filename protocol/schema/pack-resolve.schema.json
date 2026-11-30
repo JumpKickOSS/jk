@@ -51,6 +51,10 @@
             "$ref": "#/$defs/WorkspaceMember"
           },
           "description": "Every member of the workspace, this one included, so the pack can turn a manifest's reference to a sibling into a member id (dependsOn)."
+        },
+        "offline": {
+          "type": "boolean",
+          "description": "The job asked for no network: a fetch reading the manifest needs (a library registry) sends nothing, and jkd refuses fetch/get meanwhile."
         }
       },
       "required": [
