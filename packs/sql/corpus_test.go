@@ -39,12 +39,13 @@ func TestCorpus(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		ours := Split(string(src))
-		if ref, err := testParser.Split(ctx, string(src)); err == nil {
+		text := string(src) // once: a conversion per statement would copy the file each time
+		ours := Split(text)
+		if ref, err := testParser.Split(ctx, text); err == nil {
 			splitFiles++
 			var got, want []string
 			for _, s := range ref {
-				want = append(want, strings.TrimSpace(trimComments(string(src)[s.Offset:s.Offset+s.Len])))
+				want = append(want, strings.TrimSpace(trimComments(text[s.Offset:s.Offset+s.Len])))
 			}
 			for _, s := range ours {
 				got = append(got, s.Text)
