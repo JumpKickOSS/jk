@@ -89,6 +89,9 @@ public final class CompilerProtocol {
             return body.compile(spec, proto);
         } catch (Exception e) {
             Log.error(pluginId + ": " + e.getClass().getName() + ": " + e.getMessage(), e);
+            // On the protocol too: a host that reads only the protocol (jkd's Java pack runs the
+            // compiler in its worker) has nothing else to show for the failure.
+            proto.diagnostic("ERROR", pluginId + " failed: " + described(e));
             return Exit.SOFTWARE;
         } catch (Error e) {
             // A served worker that swallowed it would stay warm with whatever it broke (a class
@@ -96,6 +99,17 @@ public final class CompilerProtocol {
             Log.error(pluginId + ": " + e.getClass().getName() + ": " + e.getMessage(), e);
             throw e;
         }
+    }
+
+    /** {@code e} and its root cause, each as class and message, with the frame that threw the root. */
+    static String described(Throwable e) {
+        Throwable root = e;
+        while (root.getCause() != null && root.getCause() != root) root = root.getCause();
+        StringBuilder b = new StringBuilder(e.getClass().getName()).append(": ").append(e.getMessage());
+        if (root != e) b.append("; caused by ").append(root.getClass().getName()).append(": ").append(root.getMessage());
+        StackTraceElement[] frames = root.getStackTrace();
+        if (frames.length > 0) b.append(" (at ").append(frames[0]).append(')');
+        return b.toString();
     }
 
     /** The per-language half of {@link #compileFromSpec}: decode the spec and compile it. */

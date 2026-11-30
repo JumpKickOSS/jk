@@ -157,6 +157,19 @@ class CompileSpecTest {
         assertThat(args).endsWith("-no-stdlib"); // free ARGs appended verbatim
     }
 
+    /** kotlinc spells Java 8 1.8 and refuses 8 (hoplite at java = 8: 'Unknown -jvm-target value: 8'). */
+    @Test
+    void java_8_is_jvm_target_1_8(@TempDir Path dir) throws IOException {
+        CompileSpec s = parse(
+                dir,
+                new SpecWriter()
+                        .op(PluginProtocol.OP_COMPILE, null, "jk-kotlin-compiler")
+                        .layout(Map.of("classesDir", path("o")))
+                        .configString("jvmTarget", "8")
+                        .source(path("a.kt")));
+        assertThat(KotlinCompiler.buildArgs(s)).containsSequence("-jvm-target", "1.8");
+    }
+
     @Test
     void build_args_for_full_compile_omit_fir_flag(@TempDir Path dir) throws IOException {
         CompileSpec s = parse(

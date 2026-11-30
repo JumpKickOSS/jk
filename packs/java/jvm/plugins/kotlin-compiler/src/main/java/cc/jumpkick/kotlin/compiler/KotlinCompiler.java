@@ -300,6 +300,14 @@ public final class KotlinCompiler implements Plugin {
     }
 
     /**
+     * {@code target} as kotlinc spells it: Java 8 is {@code 1.8} (kotlinc refuses {@code 8}: hoplite's
+     * {@code java = 8} failed 'Unknown -jvm-target value: 8'), every later release its number.
+     */
+    static String kotlinJvmTarget(String target) {
+        return "8".equals(target.trim()) ? "1.8" : target;
+    }
+
+    /**
      * Translate the spec into raw Kotlin compiler arguments (destination excluded — it's a builder
      * parameter). The plugin sets only what the spec describes; jk owns all policy (e.g. {@code
      * -no-stdlib}) via {@code ARG} entries appended verbatim at the end.
@@ -307,7 +315,7 @@ public final class KotlinCompiler implements Plugin {
     static List<String> buildArgs(CompileSpec spec) {
         List<String> args = new ArrayList<>();
         args.add("-jvm-target");
-        args.add(spec.jvmTarget);
+        args.add(kotlinJvmTarget(spec.jvmTarget));
         if (spec.moduleName != null) {
             args.add("-module-name");
             args.add(spec.moduleName);
