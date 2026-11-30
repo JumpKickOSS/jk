@@ -32,7 +32,9 @@ func TestContract(t *testing.T) {
 		"site/package.json":      `{"name":"site","scripts":{"build":"next build"},"dependencies":{"next":"16"}}`,
 		"site/package-lock.json": "{}", "site/next.config.ts": `export default { output: "standalone" }`,
 	})
-	serve := func(ctx context.Context, rwc io.ReadWriteCloser) error { return New(Options{Index: StaticIndex{}}).Serve(ctx, rwc) }
+	serve := func(ctx context.Context, rwc io.ReadWriteCloser) error {
+		return New(Options{Index: StaticIndex{}}).Serve(ctx, rwc)
+	}
 	for _, verb := range []string{"build", "run"} {
 		r := packtest.Run(t, packtest.Peer{Pack: PackName, Serve: serve}, packtest.Options{
 			Members: []pack.Member{{ID: "web", Dir: root + "/web", Pack: PackName}, {ID: "site", Dir: root + "/site", Pack: PackName}},
