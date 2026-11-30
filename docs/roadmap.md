@@ -291,7 +291,8 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   `bocaminipc-2`, every cell from the test): 17 build (quarkus not, its battery; the four Apache
   Commons only without their imported `[java.lint]`, findings Maven's `package` never checks); 9
   test green, 4 fail as their own tool does here, 4 are red where it is green (gson, assertj,
-  guava: the test runner's, not merged; mockito-core's one case); against the Java-only jk the test
+  guava: the test runner's, since merged from branch `runnerview`, which turns assertj green and
+  leaves guava stopped by jkd's memory; mockito-core's one case); against the Java-only jk the test
   walls lost were commons-text and commons-collections (fixed on `walls2`), the build walls
   spring-petclinic (Central rate-limiting), assertj and spock-example, mockito's import and build
   peak; against the own tool, guava, gson, hoplite, quarkus and the Go rows by 0.2–1.6 s. One
