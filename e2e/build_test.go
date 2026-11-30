@@ -42,7 +42,7 @@ func TestTinyBuild(t *testing.T) {
 		t.Fatalf("second build: %s", r)
 	}
 	st := stepStatuses(t, r.stdout)
-	for _, step := range []string{"go:build", "go:vet"} {
+	for _, step := range []string{"go:build"} {
 		if st[". "+step] != "cached" {
 			t.Errorf("second build: %s is %q, want cached (%v)", step, st[". "+step], st)
 		}
@@ -52,14 +52,14 @@ func TestTinyBuild(t *testing.T) {
 	}
 	metric(t, "go.tiny.second-build.wall", r.wall.Seconds(), "s")
 
-	// Touch calc: build (which links the binaries), vet and the tests run again.
+	// Touch calc: build (which links the binaries) and the tests run again.
 	write(t, filepath.Join(dir, "calc", "calc.go"), "// Package calc is the e2e fixture's library.\npackage calc\n\n// Add returns a + b.\nfunc Add(a, b int) int { return b + a }\n\n// Mul returns a * b.\nfunc Mul(a, b int) int { return a * b }\n")
 	r = e.jk(dir, "-O", "jsonl", "build")
 	if r.code != 0 {
 		t.Fatalf("build after an edit: %s", r)
 	}
 	st = stepStatuses(t, r.stdout)
-	want := map[string]string{". go:build": "succeeded", ". go:vet": "succeeded", ". go:test": "succeeded"}
+	want := map[string]string{". go:build": "succeeded", ". go:test": "succeeded"}
 	for k, v := range want {
 		if st[k] != v {
 			t.Errorf("after an edit: %s is %q, want %q (%v)", k, st[k], v, st)

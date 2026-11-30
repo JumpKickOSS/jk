@@ -178,7 +178,7 @@ func TestHousekeepingVerbs(t *testing.T) {
 	if r := e.jk(dir, "tasks"); r.code != 0 || !strings.Contains(r.stdout, "go:build") || !strings.Contains(r.stdout, "lib") {
 		t.Fatalf("tasks: %s", r)
 	}
-	if r := e.jk(dir, "inspect", "go:vet", "-m", "lib"); r.code != 0 || !strings.Contains(r.stdout, "Why") || !strings.Contains(r.stdout, "cache hit") {
+	if r := e.jk(dir, "inspect", "go:build", "-m", "lib"); r.code != 0 || !strings.Contains(r.stdout, "Why") || !strings.Contains(r.stdout, "cache hit") {
 		t.Fatalf("inspect: %s", r)
 	}
 

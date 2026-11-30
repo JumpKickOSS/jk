@@ -92,7 +92,8 @@ type Config struct {
 	Cgo *bool `json:"cgo,omitempty"`
 	// Tags are build tags for every action.
 	Tags []string `json:"tags,omitempty"`
-	// Vet runs go vet; default true.
+	// Vet: false keeps go vet out of jk check too; true runs it in jk build as well, after the
+	// build. Unset: jk check vets, jk build does not (go test vets what the tests compile).
 	Vet *bool `json:"vet,omitempty"`
 	// Trimpath builds with -trimpath (reproducible binaries across machines).
 	Trimpath bool `json:"trimpath,omitempty"`

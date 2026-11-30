@@ -179,8 +179,9 @@ func TestPlanVerbs(t *testing.T) {
 		want []string
 	}{
 		// The build writes the host's executables itself: no host link.
-		{"build", nil, []string{"planmod:go:build", "planmod:go:vet", "planmod:go:test"}},
-		{"build", &protocol.BuildRequest{SkipTests: true}, []string{"planmod:go:build", "planmod:go:vet"}},
+		// go vet is jk check's (go test vets what the tests compile).
+		{"build", nil, []string{"planmod:go:build", "planmod:go:test"}},
+		{"build", &protocol.BuildRequest{SkipTests: true}, []string{"planmod:go:build"}},
 		{"build", &protocol.BuildRequest{SkipKinds: []string{"go:vet", "go:link"}}, []string{"planmod:go:build", "planmod:go:test"}},
 		// go test ./... compiles every package: no go build before it.
 		{"test", nil, []string{"planmod:go:test"}},
@@ -203,7 +204,7 @@ func TestPlanVerbs(t *testing.T) {
 }
 
 func TestPlanActions(t *testing.T) {
-	res, r := planFixture(t, "build", nil, `{"go":{"targets":["linux/arm64","windows/amd64"],"tags":["netgo"]}}`)
+	res, r := planFixture(t, "build", nil, `{"go":{"targets":["linux/arm64","windows/amd64"],"tags":["netgo"],"vet":true}}`)
 	if len(r.calls) != 2 || !slices.Equal(r.calls[0], []string{"env", "-json"}) || !slices.Equal(r.calls[1], golist.ListArgs()) {
 		t.Errorf("go calls %v", r.calls)
 	}
@@ -302,9 +303,16 @@ func TestPlanActions(t *testing.T) {
 	if argv := test.Run.Exec.Argv; argv[len(argv)-1] != "./..." || !slices.Contains(argv, "-json") {
 		t.Errorf("test argv %q", argv)
 	}
+	// [go] vet = true vets in the build, after it (not beside it compiling the same packages).
 	vet := actionByID(res, "planmod:go:vet")
+	if vet == nil {
+		t.Fatalf("vet = true planned no vet: %v", ids(res))
+	}
 	if got := inputPaths(vet, "test-source"); len(got) != 2 {
 		t.Errorf("vet test sources %v", got)
+	}
+	if !slices.Equal(vet.Deps, []string{"planmod:go:build"}) {
+		t.Errorf("vet deps %v", vet.Deps)
 	}
 	// Links (the build's, which writes executables, too) and tests key the exact toolchain (a
 	// patch release relinks); vet's findings may come from any install of the level (review C6).
@@ -430,7 +438,7 @@ func TestPlanRealGoList(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"m:go:build", "m:go:vet", "m:go:test"}
+	want := []string{"m:go:build", "m:go:test"}
 	if got := ids(res); !slices.Equal(got, want) {
 		t.Fatalf("actions %v, want %v (diagnostics %+v)", got, want, res.Diagnostics)
 	}

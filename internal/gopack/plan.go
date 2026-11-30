@@ -36,7 +36,8 @@ const KeyVersion = "go-1"
 //	                                  compile errors surface here, once. With main packages and
 //	                                  links wanted it writes their executables for this platform
 //	                                  (-o <dir>/): go build ./... links every main package anyway
-//	<member>:go:vet                   go vet -json ./...: findings as warnings
+//	<member>:go:vet                   go vet -json ./...: findings as warnings; jk check's, and
+//	                                  jk build's after the build when [go] vet = true
 //	<member>:go:link:<dir>:<os-arch>  go build -o for each main package, per other target platform
 //	                                  ([go] targets), keyed with the target
 //	<member>:go:test                  one go test -json over the packages: ./... unless the
@@ -237,7 +238,12 @@ func (pc *planCtx) actions(verb string) []protocol.Action {
 	wantBuild, wantVet, wantLink, wantTest := false, false, false, false
 	switch verb {
 	case "build":
-		wantBuild, wantVet, wantLink, wantTest = true, true, true, true
+		// go build vets nothing and go test ./... vets what the tests compile (its default
+		// analyzers, as failures): the whole go vet ./... beside a build cost helm 1.7x go build's
+		// wall and 2.7x its peak (two go processes compiling the same packages at once). It is
+		// jk check's, and the build's when [go] vet = true.
+		wantBuild, wantLink, wantTest = true, true, true
+		wantVet = pc.config.Vet != nil && *pc.config.Vet
 		if pc.request != nil && pc.request.SkipTests {
 			wantTest = false
 		}
@@ -279,7 +285,11 @@ func (pc *planCtx) actions(verb string) []protocol.Action {
 		acts = append(acts, pc.buildAction(build, hostBins))
 	}
 	if wantVet {
-		acts = append(acts, pc.vetAction())
+		v := pc.vetAction()
+		if wantBuild {
+			v.Deps = []string{build} // after it, from its compiles, not beside it compiling them again
+		}
+		acts = append(acts, v)
 	}
 	if wantLink {
 		for _, pk := range pc.mainPackages() {

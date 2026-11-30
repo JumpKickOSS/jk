@@ -225,7 +225,7 @@ func TestContract(t *testing.T) {
 	inst := insp.Installs[0]
 
 	mr := call[protocol.MemberReadResult](t, jkd, "member/read", protocol.MemberReadParams{Member: "svc", Dir: mod,
-		Tables: json.RawMessage(`{"go":{"targets":["linux/arm64"]}}`), NativeFiles: []string{"go.mod"}})
+		Tables: json.RawMessage(`{"go":{"targets":["linux/arm64"],"vet":true}}`), NativeFiles: []string{"go.mod"}})
 	if mr.Name != "example.com/plan" || len(mr.Toolchains) != 1 || mr.Toolchains[0].Request != ">=1.25" || mr.Toolchains[0].Level != "1.25" {
 		t.Errorf("member/read %+v", mr)
 	}
