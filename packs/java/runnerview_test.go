@@ -12,7 +12,8 @@ import (
 )
 
 // junit4Packages are what a JUnit 4 fixture resolves beyond the Jupiter ones: JUnit 4 and its
-// Hamcrest, and the Vintage engine jk adds for a declared junit:junit.
+// Hamcrest, and the Vintage engine jk adds for a declared junit:junit (on the declared Jupiter's
+// line: without one it is resolved at latest, which needs a repository's metadata).
 var junit4Packages = []string{
 	"junit/junit/4.13.2",
 	"org/hamcrest/hamcrest-core/1.3",
@@ -40,12 +41,15 @@ commons-lang3 = "3.21.0"
 
 [java.test-dependencies]
 junit = { group = "junit", version = "4.13.2" }
+junit-jupiter = "6.1.3"
 `
 
 // TestJavaRunnerOutOfTheTestsView proves a test JVM's class path is what the build declared, as
-// under Surefire: a JUnit 4 suite does not see opentest4j or the JUnit Platform, which the Vintage
-// engine jk adds needs (assertj's TestNG suite asserts opentest4j is absent), nor any class of jk's
-// runner but its boot class; no frame of the runner's is on the stack below a test (AssertJ's soft
+// under Surefire: a suite of JUnit 4 and Jupiter tests does not see the launcher or the Vintage
+// engine jk adds (as assertj's TestNG suite does not see the opentest4j its engine brings:
+// TestRunnerOnlyRowsTest; a suite without Jupiter resolves Vintage at latest, which this offline
+// test cannot), nor any class of jk's runner but its boot class; no frame of the runner's is on
+// the stack below a test (AssertJ's soft
 // assertions name the first frame neither the JDK's, the Platform's nor Surefire's as the failing
 // line: 49 assertj-core cases read LauncherPath.runOneShot there); and the context loader while a
 // test runs is the one that defined it (Spring Data proxies a non-public repository interface in
@@ -92,7 +96,6 @@ public class ViewTest {
 
     @Test
     public void seesOnlyWhatTheBuildDeclared() {
-        absent("org.opentest4j.TestAbortedException");
         absent("org.junit.platform.launcher.Launcher");
         absent("org.junit.vintage.engine.VintageTestEngine");
         absent("cc.jumpkick.testrunner.TestRunner");
