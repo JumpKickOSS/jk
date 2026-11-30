@@ -156,6 +156,12 @@ func (b *binder) Bind(ctx context.Context, h *pack.Host, member string, reqs []p
 				bt, err = b.bindInstalled(ctx, h, r)
 			} else {
 				bt, err = b.bind(ctx, h, r, nil, b.offline)
+				if err == nil && r.Stage != "" {
+					// The plan runs the stage: the jobs after bind it too.
+					b.p.mu.Lock()
+					delete(b.p.unbound, b.memoKey(ctx, h, r, nil, true))
+					b.p.mu.Unlock()
+				}
 			}
 			if err != nil {
 				if ctx.Err() != nil {
@@ -194,23 +200,25 @@ func (b *binder) Bind(ctx context.Context, h *pack.Host, member string, reqs []p
 // errStagedUnbound: nothing installed satisfies a staged role's request (bindInstalled).
 var errStagedUnbound = errors.New("nothing installed satisfies it")
 
-// bindInstalled binds a staged role's request from what is installed, without a download: a
-// binding made with the download allowed counts (its install is on disk), and a request nothing
-// satisfied is remembered until the binder installs something, so a no-op asks no host again.
+// bindInstalled binds a staged role's request from what is installed, without a download. A
+// request nothing satisfied is remembered as unbound, so a no-op asks no host again, and it stays
+// unbound for the jobs after, even once its background download lands, until a job's plan runs
+// its stage (Bind's fetch path clears it): the plans of the jobs between keep their inputs, and
+// their plan cache. A binding made with the download allowed counts (its install is on disk).
 func (b *binder) bindInstalled(ctx context.Context, h *pack.Host, r protocol.ToolchainRequest) (protocol.BoundToolchain, error) {
 	p := b.p
 	online := b.memoKey(ctx, h, r, nil, false)
 	key := b.memoKey(ctx, h, r, nil, true)
 	p.mu.Lock()
 	memo, ok := p.bindings[online]
-	at, tried := p.unbound[key]
+	_, tried := p.unbound[key]
 	installs := p.installs
 	p.mu.Unlock()
+	if tried {
+		return protocol.BoundToolchain{}, errStagedUnbound
+	}
 	if ok && dirExists(memo.Home) {
 		return memo, nil
-	}
-	if tried && at == installs {
-		return protocol.BoundToolchain{}, errStagedUnbound
 	}
 	bt, err := b.bind(ctx, h, r, nil, true)
 	if err != nil && ctx.Err() == nil {

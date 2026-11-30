@@ -159,6 +159,11 @@ func TestSelfHostJavaTree(t *testing.T) {
 	}
 	afterBuild()
 	t.Logf("warm no-op: %v, plan %q; %s", r.wall, planLabel(t, r.stdout), rss.done())
+	if !strings.Contains(planLabel(t, r.stdout), "from the plan cache") {
+		// A toolchain fetched in the background since the cold build (the tests' JDK) must not
+		// change the next job's planning inputs.
+		t.Errorf("the warm no-op was planned again (%q), not answered from the plan cache", planLabel(t, r.stdout))
+	}
 	rss.record(t, "selfhost.noop", r.wall)
 
 	hashing := filepath.Join(tree, "shared/host/src/main/java/cc/jumpkick/host/Hashing.java")
