@@ -128,12 +128,19 @@ final class GradleModuleSettings {
         return out;
     }
 
-    /** The {@code test} task's JVM arguments and system properties as {@code [test] jvm-args} and {@code system-properties}. */
+    /**
+     * The {@code test} task's JVM arguments, system properties and {@code forkEvery} as {@code
+     * [test] jvm-args}, {@code system-properties} and {@code classes-per-jvm} (as Surefire's {@code
+     * reuseForks = false} maps).
+     */
     static JkBuild testJvm(GradleModel.Project p, JkBuild build) {
         GradleModel.TestTask test = p.test();
-        if (test == null || test.jvmArgs().isEmpty() && test.systemProperties().isEmpty()) return build;
+        if (test == null
+                || test.jvmArgs().isEmpty() && test.systemProperties().isEmpty() && test.forkEvery() == 0)
+            return build;
         Map<String, String> properties = new TreeMap<>(test.systemProperties());
-        return build.withBuild(build.build().withTestJvm(new TestJvm(test.jvmArgs(), properties)));
+        TestJvm jvm = new TestJvm(test.jvmArgs(), properties).withClassesPerJvm(test.forkEvery());
+        return build.withBuild(build.build().withTestJvm(jvm));
     }
 
     /** The one publication's POM description; null with none or several. */

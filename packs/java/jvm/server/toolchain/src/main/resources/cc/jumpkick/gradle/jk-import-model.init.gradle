@@ -400,6 +400,10 @@ def describeProject(Project p, Project root, List<String> probeIds) {
                         .collectEntries { k, v -> [(k.toString()): v.toString()] },
                 jvmArgs: (test.jvmArgs ?: []).collect { it.toString() },
             ]
+            // forkEvery: a long before Gradle 9, a Property<Long> since; 0 is no limit.
+            def every = test.hasProperty('forkEvery') ? test.forkEvery : null
+            if (every instanceof org.gradle.api.provider.Provider) every = every.getOrNull()
+            if (every instanceof Number && every.longValue() > 0) m.test.forkEvery = every.longValue()
         }
     } catch (Throwable ignored) {
     }

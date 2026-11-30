@@ -299,6 +299,7 @@ record GradleModel(
     static final String COMPILER_ARGS = "compilerArgs";
     static final String GROUP_ID = "groupId";
     static final String JVM_ARGS = "jvmArgs";
+    static final String FORK_EVERY = "forkEvery";
     static final String POM_DESCRIPTION = "pomDescription";
     static final String POM_NAME = "pomName";
     static final String POM_URL = "pomUrl";
@@ -339,8 +340,11 @@ record GradleModel(
     static final String PRODUCERS = "producers";
     static final String SCHEMA_REGISTRY = "schemaRegistry";
 
-    /** The {@code test} task's system properties with string values, and its JVM arguments. */
-    record TestTask(Map<String, String> systemProperties, List<String> jvmArgs) {}
+    /**
+     * The {@code test} task's system properties with string values, its JVM arguments, and its
+     * {@code forkEvery} (test classes per JVM, 0 for no limit).
+     */
+    record TestTask(Map<String, String> systemProperties, List<String> jvmArgs, int forkEvery) {}
 
     /** A {@code MavenPublication}: its coordinates and the POM metadata it sets. */
     record Publication(
@@ -470,7 +474,10 @@ record GradleModel(
                         : Jsonl.strArray(compilerArgs, COMPILE_TEST_JAVA),
                 testJson == null
                         ? null
-                        : new TestTask(Jsonl.strMap(testJson, SYSTEM_PROPERTIES), Jsonl.strArray(testJson, JVM_ARGS)),
+                        : new TestTask(
+                                Jsonl.strMap(testJson, SYSTEM_PROPERTIES),
+                                Jsonl.strArray(testJson, JVM_ARGS),
+                                (int) Math.min(Integer.MAX_VALUE, Math.max(0, Jsonl.longValue(testJson, FORK_EVERY, 0)))),
                 Jsonl.str(p, ARCHIVES_NAME),
                 publications,
                 ruled(Jsonl.nested(p, RULED)),

@@ -390,6 +390,25 @@ class GradleModelImporterTest {
                 .containsExactly(Map.entry("user.timezone", "America/Denver"));
     }
 
+    /** The test task's forkEvery is [test] classes-per-jvm: a fresh JVM after that many classes (JK-W7MW2). */
+    @Test
+    void the_test_tasks_fork_every_is_classes_per_jvm() {
+        String model = THREE_MODULES.replace(
+                "\"repositories\":[{\"url\":\"https://repo.maven.apache.org",
+                "\"test\":{\"systemProperties\":{},\"jvmArgs\":[],\"forkEvery\":1},"
+                        + "\"repositories\":[{\"url\":\"https://repo.maven.apache.org");
+
+        JkBuild api = module(GradleModelImporter.importModel(model, Path.of("/tmp/shop"), RefreshVersions.NONE), "api");
+
+        assertThat(api.build().testJvm().classesPerJvm()).isEqualTo(1);
+        assertThat(module(GradleModelImporter.importModel(THREE_MODULES, Path.of("/tmp/shop"), RefreshVersions.NONE), "api")
+                        .build()
+                        .testJvm()
+                        .classesPerJvm())
+                .as("no forkEvery, no limit")
+                .isZero();
+    }
+
     /** A module is named by the artifact it publishes, siblings follow, and the POM's name and description come along. */
     @Test
     void a_module_is_named_by_its_published_artifact_id() {
