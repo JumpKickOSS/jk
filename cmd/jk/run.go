@@ -4,8 +4,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
+	"slices"
 
 	xterm "golang.org/x/term"
 
@@ -19,11 +21,22 @@ import (
 // an interrupt: the program gets it (from the terminal, as the foreground process group's member;
 // forwarded by jk when there is no terminal) and decides.
 func (c *client) runProgram(cmd *protocol.RunCommand, args []string) int {
+	return c.runProgramEnv(cmd, args, nil)
+}
+
+// runProgramEnv is runProgram with env set over jk's own environment (a resolved tool's).
+func (c *client) runProgramEnv(cmd *protocol.RunCommand, args []string, env map[string]string) int {
 	argv := append(append([]string{}, cmd.Argv...), args...)
 	if c.startProgram != nil {
 		return c.startProgram(argv)
 	}
 	p := exec.Command(argv[0], argv[1:]...)
+	if len(env) > 0 {
+		p.Env = os.Environ()
+		for _, k := range slices.Sorted(maps.Keys(env)) {
+			p.Env = append(p.Env, k+"="+env[k])
+		}
+	}
 	p.Stdin = c.stdinFile()
 	p.Stdout, p.Stderr = c.stdout, c.stderr
 	if err := p.Start(); err != nil {

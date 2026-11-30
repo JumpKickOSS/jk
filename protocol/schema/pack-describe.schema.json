@@ -178,6 +178,14 @@
           },
           "description": "The pack's own names for client verbs (the Java pack's javadoc for docs); jk reads them from the describe file."
         },
+        "programs": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Programs the pack runs by name, with the user's arguments and terminal: jk <name> … resolves <name> through tool/resolve (the Java pack's mvn and gradle). jk reads them from the describe file; a name that is a client verb never reaches here."
+        },
         "graph": {
           "$ref": "#/$defs/GraphSupport"
         }

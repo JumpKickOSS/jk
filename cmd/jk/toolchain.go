@@ -253,6 +253,7 @@ type packDescribe struct {
 		Kind string `json:"kind"`
 	} `json:"toolchains"`
 	VerbAliases []protocol.VerbAlias `json:"verbAliases"`
+	Programs    []string             `json:"programs"`
 }
 
 // packDescribes are the describe files of the packs on disk ($JK_PACKS, then <home>/packs: the

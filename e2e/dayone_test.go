@@ -44,6 +44,14 @@ func TestJavaDayOneExamples(t *testing.T) {
 		t.Fatal(err)
 	}
 	rewrite := filepath.Join(root, "packs", "java", "bin", exe("jk-manifest-rewrite"))
+	// A program the pack runs by name (jk mvn …) prints the program's own output, never jk's
+	// JSON lines: its checks run as written.
+	var desc struct {
+		Programs []string `json:"programs"`
+	}
+	if b, err := os.ReadFile(filepath.Join(root, "packs", "java", "describe.json")); err == nil {
+		_ = json.Unmarshal(b, &desc)
+	}
 	var dirs []string
 	_ = filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
 		if err != nil || !d.IsDir() {
@@ -123,7 +131,7 @@ func TestJavaDayOneExamples(t *testing.T) {
 				continue
 			case strings.Contains(c, "../../../scripts/"):
 				checks = append(checks, "`"+c+"`: not run (a script outside the scenario)")
-			case f[0] == "jk" && !strings.ContainsAny(c, "&|;"):
+			case f[0] == "jk" && !strings.ContainsAny(c, "&|;") && (len(f) < 2 || !slices.Contains(desc.Programs, f[1])):
 				checks = append(checks, "`"+c+"`: "+dayOneStep(t, e, dir, &log, strings.Join(f[1:], "_"), f[1:]...))
 			default:
 				r := e.run(dir, nil, "sh", "-c", c)

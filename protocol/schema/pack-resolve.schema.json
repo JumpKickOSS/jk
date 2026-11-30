@@ -194,6 +194,13 @@
           },
           "description": "Starts the tool: absolute paths; the user's arguments go after it."
         },
+        "env": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Variables the program needs set over the caller's environment (the home of the toolchain it runs on, a PATH with that toolchain first)."
+        },
         "diagnostics": {
           "type": "array",
           "items": {

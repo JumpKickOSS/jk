@@ -192,6 +192,9 @@ func (c *client) run(ctx context.Context, argv []string) int {
 		if code, ok := c.aliasVerb(ctx, argv, name); ok {
 			return code, true
 		}
+		if code, ok := c.programVerb(ctx, argv, name); ok {
+			return code, true
+		}
 		return c.kindVerb(ctx, argv, name, rest)
 	}
 	return a.Run(ctx, argv)

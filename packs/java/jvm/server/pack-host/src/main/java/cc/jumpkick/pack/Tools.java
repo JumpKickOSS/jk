@@ -37,6 +37,8 @@ final class Tools {
     private Tools() {}
 
     static Map<String, Object> resolve(Map<String, Object> p, JkdFetch.@Nullable Caller through) throws Exception {
+        Map<String, Object> program = ToolPrograms.resolve(p, through);
+        if (program != null) return program;
         String spec = J.str(p, "spec", "").strip();
         if (!isCoordinate(spec)) return J.obj();
         boolean offline = J.bool(p, "offline");

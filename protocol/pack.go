@@ -86,6 +86,9 @@ type Descriptor struct {
 	// VerbAliases are the pack's own names for the client's verbs (the Java pack's javadoc for
 	// docs): jk reads them from the describe file and runs the verb they name.
 	VerbAliases []VerbAlias `json:"verbAliases,omitempty"`
+	// Programs are names the pack runs as a program with the user's arguments and terminal:
+	// `jk <name> …` resolves <name> through tool/resolve and runs it (the Java pack's mvn).
+	Programs []string `json:"programs,omitempty"`
 }
 
 // VerbAlias is one of a pack's names for a client verb.
@@ -636,8 +639,11 @@ type ToolResolveResult struct {
 	// Identity is the exact package resolved, in the pack's package id form.
 	Identity string `json:"identity,omitempty"`
 	// Argv starts the tool: absolute paths, the user's arguments appended after it.
-	Argv        []string     `json:"argv,omitempty"`
-	Diagnostics []Diagnostic `json:"diagnostics,omitempty"`
+	Argv []string `json:"argv,omitempty"`
+	// Env are variables the program needs set over the caller's environment (its toolchain's
+	// home, a PATH with that toolchain first).
+	Env         map[string]string `json:"env,omitempty"`
+	Diagnostics []Diagnostic      `json:"diagnostics,omitempty"`
 }
 
 // MemberReadResult is a member's neutral facts as the pack reads them.
