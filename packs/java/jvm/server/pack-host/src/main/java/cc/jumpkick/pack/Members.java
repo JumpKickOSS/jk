@@ -483,9 +483,12 @@ final class Members {
                     String[] pinned = catalogEntry(p, ref);
                     if (pinned != null) {
                         packages.add(J.obj(
-                                "package", "maven:" + pinned[0],
-                                "selector", pinned[1],
-                                "roles", J.list(e.getKey().tomlSection())));
+                                "package",
+                                "maven:" + pinned[0],
+                                "selector",
+                                pinned[1],
+                                "roles",
+                                J.list(e.getKey().tomlSection())));
                         continue;
                     }
                     diags.add(J.obj(
@@ -517,8 +520,7 @@ final class Members {
                         J.list(e.getKey().tomlSection())));
             }
         }
-        return new Edges(
-                packages, diags, mainSiblings, testSiblings, assetSiblings, frontEndNames, testOutputSiblings);
+        return new Edges(packages, diags, mainSiblings, testSiblings, assetSiblings, frontEndNames, testOutputSiblings);
     }
 
     /** {@code b} without the workspace dependencies named {@code names}. */

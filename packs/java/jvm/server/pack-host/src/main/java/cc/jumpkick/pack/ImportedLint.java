@@ -79,7 +79,8 @@ final class ImportedLint {
         boolean skipping = false;
         for (String line : toml.split("(?<=\n)", -1)) {
             String bare = line.strip();
-            if (ANY_HEADER.matcher(bare).matches()) skipping = LINT_HEADER.matcher(bare).matches();
+            if (ANY_HEADER.matcher(bare).matches())
+                skipping = LINT_HEADER.matcher(bare).matches();
             if (!skipping) out.append(line);
         }
         return out.toString();

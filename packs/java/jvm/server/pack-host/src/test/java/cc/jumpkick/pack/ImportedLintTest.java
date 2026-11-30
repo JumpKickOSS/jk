@@ -75,7 +75,9 @@ class ImportedLintTest {
                 List.of(m),
                 List.of("maven-enforcer-plugin not imported", ImportedLint.IMPORTER_ROW + "; fail-on sets it"),
                 (path, text) -> true);
-        assertThat(Files.readString(m, StandardCharsets.UTF_8)).doesNotContain("[lint").contains("[manifest]");
+        assertThat(Files.readString(m, StandardCharsets.UTF_8))
+                .doesNotContain("[lint")
+                .contains("[manifest]");
         assertThat(issues)
                 .containsExactly(
                         "maven-enforcer-plugin not imported",

@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
@@ -57,14 +58,17 @@ class MembersTest {
                 "name = \"gson\"\n[java]\nversion = 17\n"
                         + "[java.test-dependencies]\njunit.workspace = true\ntruth.workspace = true\n");
         Map<String, Object> catalog = J.obj(
-                "junit", "junit:junit:4.13.2",
-                "truth", J.obj("module", "com.google.truth:truth", "version", "1.4.4"));
+                "junit", "junit:junit:4.13.2", "truth", J.obj("module", "com.google.truth:truth", "version", "1.4.4"));
         Members members = new Members(() -> "s");
         Map<String, Object> r = members.read(J.obj(
-                "member", "gson",
-                "dir", member.toString(),
-                "version", "2.13.2",
-                "rootTables", J.obj("workspace.java", J.obj("dependencies", catalog))));
+                "member",
+                "gson",
+                "dir",
+                member.toString(),
+                "version",
+                "2.13.2",
+                "rootTables",
+                J.obj("workspace.java", J.obj("dependencies", catalog))));
         assertThat(J.maps(r, "diagnostics")).isEmpty();
         assertThat(members.catalogToml("gson"))
                 .as("the catalog jk's model folds the references with (Resolutions.effective)")
@@ -78,10 +82,14 @@ class MembersTest {
 
         Map<String, Object> unpinned = new Members(() -> "s")
                 .read(J.obj(
-                        "member", "gson",
-                        "dir", member.toString(),
-                        "version", "2.13.2",
-                        "rootTables", J.obj("workspace.java", J.obj("dependencies", J.obj("junit", "junit:junit:4.13.2")))));
+                        "member",
+                        "gson",
+                        "dir",
+                        member.toString(),
+                        "version",
+                        "2.13.2",
+                        "rootTables",
+                        J.obj("workspace.java", J.obj("dependencies", J.obj("junit", "junit:junit:4.13.2")))));
         assertThat(J.maps(unpinned, "diagnostics"))
                 .extracting(d -> d.get("message"))
                 .containsExactly("truth.workspace = true names no Java member of this workspace");
@@ -100,12 +108,16 @@ class MembersTest {
                         + "guava-testlib-tests = { workspace = true, name = \"guava-testlib\" }\n");
         Map<String, Object> r = new Members(() -> "s")
                 .read(J.obj(
-                        "member", "guava-gwt",
-                        "dir", gwt.toString(),
-                        "version", "33.5.0",
-                        "workspace", java.util.List.of(
-                                J.obj("member", "guava-gwt", "name", "guava-gwt", "packs", java.util.List.of("java")),
-                                J.obj("member", "guava-testlib", "name", "guava-testlib", "packs", java.util.List.of("java")))));
+                        "member",
+                        "guava-gwt",
+                        "dir",
+                        gwt.toString(),
+                        "version",
+                        "33.5.0",
+                        "workspace",
+                        List.of(
+                                J.obj("member", "guava-gwt", "name", "guava-gwt", "packs", List.of("java")),
+                                J.obj("member", "guava-testlib", "name", "guava-testlib", "packs", List.of("java")))));
         assertThat(J.maps(r, "diagnostics")).isEmpty();
         assertThat(J.strs(r, "dependsOn")).containsExactly("guava-testlib");
     }
