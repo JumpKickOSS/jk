@@ -13,6 +13,7 @@ import java.util.concurrent.FutureTask;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import org.jspecify.annotations.Nullable;
 import org.junit.platform.launcher.Launcher;
 import org.junit.platform.launcher.LauncherDiscoveryRequest;
@@ -118,16 +119,18 @@ final class TestThread {
         // A launcher a test itself drives (the runner's own suite) runs on a thread of its own as
         // well: the tests' one is busy with that test, and waiting on it would never end.
         Future<?> done;
+        Thread worker;
         if (Thread.currentThread() == tests) {
             FutureTask<?> once = new FutureTask<>(task, null);
-            Thread nested = new Thread(once, NAME);
-            nested.start();
+            worker = new Thread(once, NAME);
+            worker.start();
             done = once;
         } else {
             done = executor().submit(task);
+            worker = tests;
         }
         try {
-            done.get();
+            await(done, worker);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             done.cancel(true);
@@ -137,6 +140,27 @@ final class TestThread {
             if (cause instanceof RuntimeException r) throw r;
             if (cause instanceof Error err) throw err;
             throw new IllegalStateException(cause);
+        }
+    }
+
+    /**
+     * Wait for {@code done}, run on {@code worker}. A thread that ends without completing it died of
+     * an error its task could not even record: a test that keeps the heap it filled leaves none for
+     * the future's own bookkeeping, and the {@code OutOfMemoryError} that follows kills the thread.
+     * The wait ends then with an error of its own, as the runner's thread ended when the tests ran on
+     * it, and the JVM exits (its heap mark written by HotSpot as before) instead of waiting forever.
+     */
+    static void await(Future<?> done, @Nullable Thread worker) throws InterruptedException, ExecutionException {
+        while (true) {
+            try {
+                done.get(1, TimeUnit.SECONDS);
+                return;
+            } catch (TimeoutException waiting) {
+                if (worker != null && !worker.isAlive() && !done.isDone()) {
+                    throw new OutOfMemoryError("the tests' thread ended before its tests did, of an error it could not"
+                            + " record (the heap was full)");
+                }
+            }
         }
     }
 

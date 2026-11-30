@@ -2,11 +2,13 @@
 package cc.jumpkick.testrunner;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.FutureTask;
 import org.junit.jupiter.api.Test;
 import org.junit.platform.engine.discovery.DiscoverySelectors;
 import org.junit.platform.launcher.TestPlan;
@@ -67,6 +69,22 @@ class TestThreadTest {
         } finally {
             t.setContextClassLoader(before);
         }
+    }
+
+    /**
+     * A tests' thread that ended without completing its task (an {@code OutOfMemoryError} the
+     * future's own bookkeeping met with the heap a test kept full) ends the wait with an error, as
+     * the runner's thread ended when the tests ran on it: the JVM exits and the heap ladder climbs.
+     */
+    @Test
+    void aTestsThreadThatDiedEndsTheWait() throws Exception {
+        FutureTask<Void> never = new FutureTask<>(() -> {}, null);
+        Thread worker = new Thread(() -> {}, "died");
+        worker.start();
+        worker.join();
+        assertThatThrownBy(() -> TestThread.await(never, worker))
+                .isInstanceOf(OutOfMemoryError.class)
+                .hasMessageContaining("ended before its tests did");
     }
 
     private static final class Discard implements EventWriter {
