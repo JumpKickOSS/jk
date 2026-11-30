@@ -44,7 +44,7 @@ type Job struct {
 	mu          sync.Mutex
 	log         eventLog
 	transient   []int64       // seqs of the output events still held, oldest first
-	passed      []int64       // seqs of the passed cases still held, oldest first
+	passed      []int64       // seqs of the quiet events still held (passed cases, quiet nested containers), oldest first
 	outBytes    int64         // their bytes
 	logBytes    int64         // bytes of every event still in log
 	changed     chan struct{} // closed and replaced on every append and stream advance someone waits for
@@ -145,11 +145,11 @@ func (j *Job) appendLocked(e protocol.JobEvent) (int64, protocol.JobEvent) {
 	}
 	e, raw = j.mask(e, raw)
 	_, isCase := e.(*protocol.TestCase)
-	passedCase := isCase && transient(e)
-	j.log.append(raw, passedCase)
+	q := quiet(e)
+	j.log.append(raw, isCase && q)
 	j.logBytes += int64(len(raw))
 	if transient(e) {
-		if passedCase {
+		if q {
 			j.passed = append(j.passed, seq)
 		} else {
 			j.transient = append(j.transient, seq)
@@ -175,13 +175,23 @@ func (j *Job) appendLocked(e protocol.JobEvent) (int64, protocol.JobEvent) {
 // them, are always kept.
 var maxJobOutputBytes int64 = 8 << 20
 
-// transient says whether e is an event a job may let go once sent (see maxJobOutputBytes).
+// transient says whether e is an event a job may let go once sent (see maxJobOutputBytes): an
+// output line, a case that passed or was skipped, or a nested container that failed nothing
+// (guava's suites of suites report half a million). Outermost containers stay, for a dashboard
+// that joins a job in flight.
 func transient(e protocol.JobEvent) bool {
+	_, isOutput := e.(*protocol.Output)
+	return isOutput || quiet(e)
+}
+
+// quiet says whether e is a passed or skipped case or a quiet nested container: let go as soon as
+// every attached stream has sent it.
+func quiet(e protocol.JobEvent) bool {
 	switch ev := e.(type) {
-	case *protocol.Output:
-		return true
 	case *protocol.TestCase:
 		return ev.Result.Outcome != protocol.TestFailed && ev.Result.Outcome != protocol.TestAborted
+	case *protocol.TestContainer:
+		return len(ev.Result.Container) > 1 && ev.Result.Failed == 0
 	}
 	return false
 }

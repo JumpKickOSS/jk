@@ -83,7 +83,13 @@ func TestJobLetsPassedCasesGo(t *testing.T) {
 				}
 				emit(&protocol.TestCase{StepRef: protocol.StepRef{Member: ".", Step: "test"},
 					Result: protocol.TestResult{Test: protocol.TestID{Container: []string{"C"}, Case: fmt.Sprint("case", i)}, Outcome: o}})
+				if i%10 == 9 { // a suite of suites: a nested container every ten cases
+					emit(&protocol.TestContainer{StepRef: protocol.StepRef{Member: ".", Step: "test"},
+						Result: protocol.TestContainerResult{Container: []string{"C", fmt.Sprint("nested", i)}, Tests: 10}})
+				}
 			}
+			emit(&protocol.TestContainer{StepRef: protocol.StepRef{Member: ".", Step: "test"},
+				Result: protocol.TestContainerResult{Container: []string{"C"}, Tests: cases, Failed: 4}})
 			return protocol.JobOutcome{}, nil
 		})
 	})
@@ -122,6 +128,19 @@ func TestJobLetsPassedCasesGo(t *testing.T) {
 	}
 	if n, failed := count(evs); failed != 4 || n >= cases {
 		t.Fatalf("a late reader: %d cases, %d failed; want the failures kept and the passes let go", n, failed)
+	}
+	outer, nested := 0, 0
+	for _, e := range evs {
+		if c, ok := e.(*protocol.TestContainer); ok {
+			if len(c.Result.Container) == 1 {
+				outer++
+			} else {
+				nested++
+			}
+		}
+	}
+	if outer != 1 || nested >= cases/10 {
+		t.Fatalf("a late reader: %d outermost and %d nested containers; want the outermost kept, the nested let go", outer, nested)
 	}
 
 	c2 := h.dial()

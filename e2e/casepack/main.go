@@ -224,6 +224,11 @@ func run(ctx context.Context, out *reporter, s suite) bool {
 				x.Progress(int64(n), int64(s.Cases))
 			}
 		}
+		if len(container) > 1 { // the nested suite's own counts, then the outermost's
+			nested := res
+			nested.Container = container
+			out.TestContainer(nested)
+		}
 		out.TestContainer(res)
 	}
 	x.Progress(int64(n), int64(s.Cases))
