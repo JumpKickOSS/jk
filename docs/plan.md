@@ -1491,6 +1491,23 @@ plan runs that stage (planning that job again with it bound); the resolved packa
 lacks are fetched in the background after every plan (`internal/pipeline/prefetch.go`), one
 download per file across fetchers.
 
+Branch `walls2` (worker S24, 2026-11-30; `e2e/BENCH.md` "Branch `walls2`", `docs/scoreboard.md`):
+the tests' JDK is a soft request (the nearest installed JDK at or above the tests' level, as jk's
+`JdkResolution` level tier; a `jdk` table's version keeps its line exactly, downloaded when
+absent), so a first `jk test` from a fresh home with a JDK 25 installed waits for no download; a
+suite's test JVMs are jk's `TestWorkers.autoShare` (the cores over the members whose tests the
+plan runs, never below a quarter of them: a quarter gave every suite one JVM on 7 cores); one
+`langs` JVM runs a build's Kotlin compiles side by side (Groovy and Scala one at a time in it),
+as Gradle's one Kotlin daemon, where a JVM per compile at once stayed up idle beside the test
+JVMs; a host-served worker holds its host from its lease to its execution's end, and an
+execution whose host restarted before it reached the worker runs again on the new host
+(`TestHostServedWorkerOfARestartedHost`, JK-KB8V7), and a child lease that fits only without its
+own ancestors (the host that drives it) is clamped to the room they leave instead of waiting ten
+minutes for the give-up (`TestAChildLeaseIsClampedToTheRoomItsParentLeaves`); Checkstyle reads the `.java` files under its
+roots. The scoreboard harness links the machine's JDKs into the Go jk's private home (the
+Java-only jk finds them in `~/.jdks` whatever `HOME` says) and records a Go jk build that fails
+in a `[java.lint]` step as imported before building without it, as it did for the Java-only jk.
+
 **The graph's memory** (branch `graph-disk`; `e2e/BENCH.md`, "The graph's memory"; in-process
 figures). Done: Go's syntactic tier parses with `go/parser` (650 files: 0.13–0.17 s and a 20 MiB
 heap against tree-sitter's 1.5–1.7 s and ~900 MiB), so indexing this repository peaks at 247–258

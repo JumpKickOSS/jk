@@ -218,7 +218,11 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   only a job whose plan runs the tests waits for that download, a build that skips them starts it
   in the background, and the resolved packages the store lacks (the test dependencies) are fetched
   in the background too, so jk's self-host cold build no longer pays the JDK 17 it never uses,
-  `e2e/BENCH.md` "Branch `walls`"):
+  `e2e/BENCH.md` "Branch `walls`"; branch `walls2`: the request is soft, the nearest installed JDK
+  at or above the tests' level, as the old's `JdkResolution` level tier, and only a `jdk` table's
+  version is fetched when absent, so a first `jk test` from a fresh home waits for no download;
+  a suite's test JVMs are the cores over the plan's suites, as the old's `autoShare`, never below
+  a quarter: commons-collections' first test on 7 CPUs 82 → 46 s, the old's 62.5 s):
   commons-lang runs the old's 85,502 cases (was 95,954 on JDK 25), its test on a cold daemon 90.5–90.8
   against 91.0–91.3 s, JVMs' peak 2,413–2,671 against 2,851–2,877 MiB. Still losing: commons-lang's
   warm test wall by 0.3–0.5 s (89.0–89.6 against 88.4–89.0 s, four runs and three), and 180 MiB of
@@ -283,7 +287,16 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   syntactic for 10 s; go-sqlite3 12 verified, was 0 of 213), `jk code find` takes dotted names and
   `jk agents` keeps a symlinked `CLAUDE.md` (branch `smallbugs`).
 - **Real projects: started, most blocked** (`docs/scoreboard.md`, branch `scoreboard`, ticket
-  JK-C6CFR). Eighteen open-source projects pinned to a tag or commit (10 Maven, 3 Gradle in Java,
+  JK-C6CFR). **Main's clean run** (branch `walls2`, JK-27CCV: all eighteen in one run on
+  `bocaminipc-2`, every cell from the test): 17 build (quarkus not, its battery; the four Apache
+  Commons only without their imported `[java.lint]`, findings Maven's `package` never checks); 9
+  test green, 4 fail as their own tool does here, 4 are red where it is green (gson, assertj,
+  guava: the test runner's, not merged; mockito-core's one case); against the Java-only jk the test
+  walls lost were commons-text and commons-collections (fixed on `walls2`), the build walls
+  spring-petclinic (Central rate-limiting), assertj and spock-example, mockito's import and build
+  peak; against the own tool, guava, gson, hoplite, quarkus and the Go rows by 0.2–1.6 s. One
+  Kotlin compiler JVM per build (`walls2`): hoplite's test peak 3.1–3.5 GiB (was 3.3–4.5), still
+  over Gradle's 3.0, its build 1.2 GiB (was 1.6–1.7). Eighteen open-source projects pinned to a tag or commit (10 Maven, 3 Gradle in Java,
   Kotlin and Groovy, 5 Go), each from a fresh home on `bocaminipc-1`, against their own tool and
   the Java-only jk 0.60.0 (`TestRealProjects`, opt-in). **Build and test as their own tool does:**
   commons-text, commons-collections, spring-petclinic and jackson-core as imported (branch

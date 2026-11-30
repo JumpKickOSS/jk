@@ -4113,3 +4113,28 @@ alone that JVM's high-water 525 → 552 MB). Maven 3.9.11 here: 55.8 s, 3.6 GiB 
 its JVM's resident set at most 1.85 GB under `-Xmx1536M`; guava-tests alone → 864,696/8/519 in a
 630 s test step, its JVM at most 2.0 GB, jkd at 6.7 GiB; both members at once: 879 s, jkd killed at
 7.5–10 GiB by the box's 10 GiB cgroup (scoreboard ticket 37). Maven (S9's run here): 509 s, 4.5 GiB.
+
+## Branch `walls2`: the tests' JDK, a suite's share of the cores, one Kotlin compiler JVM (2026-11-30, worker S24)
+
+The scoreboard's projects through `TestRealProjects`, the Go jk alone, this branch's pack against
+the one before each change (swapped in place between runs, alternating), two runs each, the
+one-minute load beside each. BocaBox; the 7-CPU rows under `taskset -c 0-6` (every process of
+the run, jkd's and the JVMs' `availableProcessors` 7, as on `bocaminipc-2`). Wall and peak are
+the step's (`docs/scoreboard.md` "How it runs").
+
+| project, step | before | after | load |
+|---|---|---|---|
+| hoplite, `build -S` (four Kotlin members) | 23.2, 19.2 s; 1,645, 1,711 MiB | 20.6, 17.0 s; 1,155, 1,223 MiB | 2.1–4.3 |
+| hoplite, `test` | 21.9, 22.2 s; 4,455, 3,288 MiB | 20.9, 19.3 s; 3,474, 3,123 MiB | 2.9–4.6 |
+| hoplite, `guard` | 42.8, 33.3 s; 3,479, 3,073 MiB | 25.5, 26.5 s; 1,746, 1,927 MiB | 0.9–1.2 |
+| commons-text, first `test`, 7 CPUs | 20.1, 19.3 s; 2,098, 2,093 MiB | 12.4, 13.3 s; 2,334, 2,113 MiB | 4.0–4.3 |
+| commons-collections, first `test`, 7 CPUs | 82.8, 81.3 s; 1,489, 1,515 MiB | 46.4, 45.3 s; 1,749, 1,712 MiB | 1.3–5.6 |
+
+hoplite is the Kotlin change (one `langs` JVM for the build's Kotlin compiles; before, four, idle
+beside the test JVMs afterwards); Gradle's test on the same box earlier: 29.4 s, 3,029 MiB, so
+the test peak is still **94–445 MiB over Gradle's** (the Java-only jk does not build hoplite:
+`kotlinc worker exited 70`). The commons rows are the split (a suite's share of the cores is the
+cores over the plan's suites, never below a quarter; before, the quarter: one JVM on 7 cores);
+their peaks rise with the second JVM (**+20 to +260 MiB**), under the Java-only jk's on
+`bocaminipc-2` (commons-text 17.7 s, 2,782 MiB; commons-collections 62.5 s, 2,275 MiB, main's
+scoreboard run).
