@@ -202,8 +202,12 @@ session.
 (`worker/report`). Caps from the lease: `--max-old-space-size` for the Node heap (the 6.0 compiler
 lives there: 1.3–1.5 GiB of heap on nest); `GOMEMLIMIT` for the native compiler, a Go program,
 which takes the Go runtime's soft limit. Measured needs at 1,841 files: 2.0–2.5 GiB at the peak of
-a cold whole-project extraction; after it, 1.6–1.8 GiB resident (6.0). A default lease of 4 GiB per
-host covers nest twice; a larger workspace raises it from its own report.
+a cold whole-project extraction; after it, 1.6–1.8 GiB resident (6.0). No flat default lease: the
+ceiling (`--max-old-space-size` from `${memoryMiB}`) and the reservation are apart
+(`docs/design/leases.md`). The host declares a modest default (the measured 2.0–2.5 GiB peak),
+jkd reserves what the host last held in the workspace, and a host that dies of its heap limit
+(`outOfMemory`: `JavaScript heap out of memory`, `aborted`) runs again on twice the ceiling, at most
+three times, each a warning; the size that worked is remembered.
 
 **Threads.** No `worker_threads` for facts: they do not share a heap, so a second thread would
 load a second program. The native compiler checks on its own goroutines. Tests and bundlers run as

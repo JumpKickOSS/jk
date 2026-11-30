@@ -749,6 +749,8 @@ Each step ends with the full check list green and a measurement in `e2e/BENCH.md
    peaks, process count, idle resident.
 4. **Test-JVM OOM ladder**: a suite that died of heap exhaustion runs again at double the heap,
    up to three times (the engine's `HeapLadder`). Measure: a fixture suite that needs 600 MiB.
+   Built (branch `lean2`), and since branch `leaseslearn` remembered: jkd keeps where the ladder
+   ended and the test JVMs' peak, and the next run starts there (`docs/design/leases.md`).
 5. **Daemon scope** (item 2) and pools keyed without the workspace. Measure: two workspaces built
    one after the other (processes and resident).
 6. **AOT cache** for the host, recorded in the background after the first settled idle. Measure:
@@ -773,7 +775,9 @@ Each step ends with the full check list green and a measurement in `e2e/BENCH.md
    (`[java.test] reuse = true`) would save JVM starts for suites of many small classes; worth it?
 6. **Learned test heaps.** The old engine learned heaps and its test JVMs peaked larger (largest
    1.3–1.6 GiB against jkd's 0.6 GiB at a fixed 384 MiB heap). Keep the fixed default with an OOM
-   ladder, or learn?
+   ladder, or learn? *Answered (owner, 2026-11-29, JK-A0T07): learn, in jkd for every runtime;
+   `docs/design/leases.md`. The fixed 384 MiB stays the first offer; the ladder's outcome and the
+   measured peak are remembered.*
 
 ## 9. Prototypes
 

@@ -1333,6 +1333,29 @@ settled journal recorder now lets its cases go and settled jobs are forgotten pa
 (`daemon.Config.RetainBytes`), so the live heap goes 55 → 78 → 81 MB; resident size still rises
 156 → 205 → 247 MiB (not returned after each run's own peak; not measured further).
 
+**Leases that learn** (branch `leaseslearn`, worker S10, 2026-11-30; `docs/design/leases.md`,
+`e2e/BENCH.md` "Branch `leaseslearn`"). Done: a lease's ceiling (`${memoryBytes}`, the cgroup cap,
+`Demand.Ceiling`) apart from its reservation (`Demand.Bytes`): a worker reserves the largest of
+the last ten peaks its pool's process held in the workspace (the ledger's own sample, less its
+children's leases), scaled by its size and plus 15 % (at least 64 MiB); an action's processes the
+peak its worker reported (`childPeakBytes`, scaled by `cost.scale`); remembered in the journal's
+`<workspace>/memory.json`, 30 days. A worker or exec action that died the way its pack says
+(`outOfMemory`: exit codes, signals, stderr texts) runs again on twice the ceiling, three times at
+most and never past the budget, each a `core:memory-retry` warning, the build green; the ceiling
+that worked is where the pool's next workers start (a floor on the whole worker, its slots not
+added again). The Java pack declares how its JVMs die (exit 3, `killed`, `OutOfMemoryError`),
+reports its test JVMs' peak (read every 0.2 s) and starts a suite on the heap-ladder rung jkd
+leased for. Tests: `internal/pack/learn_test.go` (estimator, retry policy, matcher, floor),
+`learn_run_test.go` (toy pack: retried once and green, gives up after three, a crash not retried,
+the book's ceiling), `TestAReservationBelowItsCeiling`, `TestMemorySamples`,
+`TestJavaTestHeapLadder` (the second run starts where the first ended),
+`TestJavaCompileRunsAgainWithMoreHeap`. Measurement settings: `JK_MEMORY_LEARN=0`,
+`JK_MEMORY_BUDGET`, `JK_LEASE_TRACE`. Not done: `cost.scale` for Java compiles (a compile runs on
+the shared worker, whose figure is its own), no early retirement of a worker thrashing near its
+ceiling (`gcFraction`), a raised ceiling never relaxed before 30 days, test JVMs that exit between
+two reads are under-read, and a split suite's ladder (one JVM re-run) is remembered only when it
+leased more.
+
 **The graph's memory** (branch `graph-disk`; `e2e/BENCH.md`, "The graph's memory"; in-process
 figures). Done: Go's syntactic tier parses with `go/parser` (650 files: 0.13–0.17 s and a 20 MiB
 heap against tree-sitter's 1.5–1.7 s and ~900 MiB), so indexing this repository peaks at 247–258

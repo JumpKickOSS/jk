@@ -132,6 +132,18 @@ executions. jkd sends `worker/trim` once to a warm worker that has sat idle five
 memory a worker last reported (`worker/report`, or the trim's answer) is what `daemon/status`
 counts for the worker pools (`workers.rssBytes`).
 
+That size is the worker's *ceiling*; what jkd *reserves* for it is the most a worker of the pool
+held resident before in this workspace (remembered in the journal, scaled up when the worker is
+offered more, plus 15 % and at least 64 MiB), never above the ceiling, and the ledger charges the
+worker's resident set whenever that is more. The processes an execution starts
+(`cost.childBytes`) are reserved the same way from what the worker reported they held
+(`childPeakBytes` in the result, scaled by `cost.scale`); `childBytes` in `worker/execute` says
+what jkd leased for them. A pool's `memory.outOfMemory` (`exitCodes`, `signals`, `lines`) says how
+its runtime dies of memory: an execution such a death cut short runs again on a worker twice the
+size, at most three times and never past the budget, each retry a `core:memory-retry` warning on
+the step, and the size that worked is where the pool's next workers start. An exec action's
+`outOfMemory` does the same for its process and `${memoryBytes}` (`docs/design/leases.md`).
+
 | Method | Direction | Kind | What |
 |---|---|---|---|
 | `worker/hello` | jkd → worker | req | First on the pipe: contract version, memory budget in bytes, offered concurrency, network policy. Answer: contract version, pid, runtime, accepted concurrency |

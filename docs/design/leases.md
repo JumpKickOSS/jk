@@ -171,7 +171,7 @@ use upward; nothing ever charges less than what is resident. A generous ceiling 
 but ceiling room (2 × budget), so other work is admitted beside it.
 
 **What is remembered.** Per workspace, in the journal beside the step walls:
-`<journal>/workspaces/<key>/memory.json`, a record per key, the last 5 samples newest first, each
+`<journal>/workspaces/<key>/memory.json`, a record per key, the last 10 samples newest first (the old `WINDOW`), each
 `{peak, ceiling, scale, raised, at}`. Keys:
 - a worker process: `<pack>/<process or pool>`; `peak` is the process tree's own peak resident
   set (less what its executions' children leased), `ceiling` its size, `scale` the slots it ran;
@@ -235,6 +235,27 @@ reservation learned.
 - Cgroup `memory.events` reading to tell an OOM kill from another SIGKILL: jkd treats a SIGKILL it
   did not send as a memory death, which costs at most a bounded retry.
 
-## 7. Measurements
+## 7. Built and measured
 
-Filled in when built.
+Status: built on branch `leaseslearn` as section 5 says, with three changes found while building:
+the samples kept are ten (the old `WINDOW`), a raised ceiling is a floor on the whole worker (its
+slots' memory is not added to it again: a 4.9 GiB compiler comes back at 9.9 GiB, not 14), and the
+Java pack also reports how many test JVMs a suite runs as `cost.scale`. Measurement settings:
+`JK_MEMORY_LEARN=0` (the old reservations), `JK_MEMORY_BUDGET=16g` (a smaller machine, no
+overbooking), `JK_LEASE_TRACE` (reserved, charged and resident every 0.5 s).
+
+`e2e/BENCH.md`, "Branch `leaseslearn`" (single runs, a loaded shared machine):
+
+| | reserved at the peak, before → after | resident at the peak | wall |
+|---|---|---|---|
+| jk's tree, cold build, 10 GiB | 10.1 → 6.6 GiB | 2.1–2.3 GiB | 48.1 → 40.8 s |
+| jk's tree, test suite, 10 GiB | 14.7 → 10.9 GiB; waiting 5 → 3 | 5.0 GiB | 91.1 → 91.9 s |
+| jk's tree, test suite, 16 GiB | 11.2 → 9.7 GiB (room +1.5 GiB, +2.4 on average) | 4.8–4.9 GiB | 104.3 → 98.6 s |
+| commons-lang, test run, 10 GiB | 10.1 → 5.1 GiB | 4.1 GiB | 86.7 → 86.7 s |
+
+The retry: a compile whose processor needs more than the javac worker's heap ran out at 4.9 GiB and
+passed at 9.9 GiB with one warning, the next build starting at 9.9 GiB (`TestJavaCompileRunsAgainWithMoreHeap`).
+
+Losses: the tree peak of jk's test suite is 0.3–0.4 GiB higher after in two of three pairs (more
+admitted at once); the reservation is still about twice what is resident at the test peak (fixed
+figures for the host and driver, test JVMs that exit between two reads).

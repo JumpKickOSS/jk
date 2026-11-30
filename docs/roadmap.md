@@ -214,6 +214,13 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   against 91.0–91.3 s, JVMs' peak 2,413–2,671 against 2,851–2,877 MiB. Still losing: commons-lang's
   warm test wall by 0.3–0.5 s (89.0–89.6 against 88.4–89.0 s, four runs and three), and 180 MiB of
   live heap `jk-java` keeps after a build.
+- **Memory leases that learn: done for the Java pack** (branch `leaseslearn`, JK-A0T07,
+  `docs/design/leases.md`). jkd reserves what a worker or an action's processes last held (the
+  journal's `memory.json`, per workspace), below the ceiling the runtime is capped at; a worker or
+  exec that dies of memory (the pack says how) runs again on twice the ceiling, three times at
+  most, each a warning, green, and the larger ceiling is remembered. Measured (single runs): jk's
+  test suite reserves 9.9–10.2 GiB at its peak where it reserved 11.4–16.7, commons-lang's 5.2
+  where 10.4, walls level. The Node host (JK-7NRBK) needs only the hooks (section 5 of the note).
 - **Parity: partly.** 30 absent and 151 partial of 279 rows, now checked against what a Java user
   meets (`docs/parity-audit.md`, branch `audit`): all 13 templates pass new, test, build and run
   offline and from empty stores; of the 49 jk-examples scenarios, rewritten by the pack's manifest

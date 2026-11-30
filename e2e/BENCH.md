@@ -3703,3 +3703,85 @@ Level within the noise, but the warm no-op is 0.02–0.04 s slower on the branch
 (**a loss, small and unexplained**: the plan is the same 130 actions from the plan cache; the main
 compile's key now carries an absent `versions` value, and each test JVM gets a watch thread,
 neither of which a no-op runs). Not comparable with S9's `bocaminipc-1` rows (other box).
+
+## Branch `leaseslearn`: leases that learn (2026-11-30, worker S10, JK-A0T07)
+
+`docs/design/leases.md`. Every pair below is the same branch with `JK_MEMORY_LEARN=0` (before:
+every lease reserves what was declared, as on `main`) against learning on (after), each after a
+*teaching* pass (`JK_RTB_TEACH=1`: a cold build and the whole test suite once, unmeasured, then the
+daemon stopped and the action cache dropped; the journal's memory file is all that is kept). A
+single run each, BocaBox, other workers' runs beside them (load beside each). Reserved: the bytes
+the ledger set aside (`Demand.Bytes` summed); resident: the leased processes' sampled resident sets;
+both from jkd's own trace (`JK_LEASE_TRACE`, every 0.5 s; MiB, peak / mean over the command).
+Tree peak: every process of the home, as the runtime-hosts bench samples it.
+
+**jk's own Java tree** (`TestRuntimeHostsJkd`, `JK_RTB_UNTIL=tests`), the budget this group's
+memory cap gives (10 GiB, overbooking on). The teaching pass's reset kept the outputs and the
+compilers' incremental state in this pair, so its builds are not cold (the fix is in; the cold pair
+is the next table):
+
+| jk tree, 10 GiB | before (load 16.2) | after (load 19.3) |
+|---|---|---|
+| whole test suite: wall; tree peak | 74.5 s; 4,170 MiB | 72.3 s; 4,506 MiB |
+| test suite: reserved, peak / mean | 16,664 / 6,708 | **10,157** / 7,766 |
+| test suite: resident, peak / mean | 3,913 / 2,747 | 4,307 / 3,001 |
+| test suite: leases waiting at most | 7 | **3** |
+| incremental build: reserved peak; resident peak | 10,304; 1,070 | **6,329**; 967 |
+
+The same at 10 GiB with the builds cold (the reset fixed; session 2):
+
+| jk tree, 10 GiB, cold | before (load 17.2) | after (load 21.0) |
+|---|---|---|
+| cold build: wall; tree peak | 48.1 s; 2,363 MiB | 40.8 s; 2,459 MiB |
+| cold build: reserved; resident peak | 10,304; 2,190 | **6,779**; 2,396 |
+| body edit / ABI edit | 0.5 / 10.8 s | 0.5 / 10.0 s |
+| whole test suite: wall; tree peak | 91.1 s; 5,316 MiB | 91.9 s; **5,742 MiB** |
+| test suite: reserved, peak / mean | 15,032 / 8,031 | **11,133** / 8,751 |
+| test suite: resident, peak / mean | 5,137 / 3,253 | 5,143 / 3,529 |
+| test suite: leases waiting at most | 5 | 3 |
+
+**jk's tree on a 16 GiB budget** (`JK_MEMORY_BUDGET=16g`: no overbooking into this machine's free
+memory), the builds cold:
+
+| jk tree, 16 GiB | before (load 16.1) | after (load 18.3) |
+|---|---|---|
+| cold build: wall; tree peak | 48.3 s; 2,069 MiB | 49.6 s; 2,181 MiB |
+| cold build: reserved; resident peak | 5,632; 1,981 | **3,757**; 2,118 |
+| ABI edit | 24.1 s | 20.7 s |
+| whole test suite: wall; tree peak | 104.3 s; 5,590 MiB | 98.6 s; 5,299 MiB |
+| test suite: reserved, peak / mean | 11,448 / 9,625 | **9,896 / 7,198** |
+| test suite: resident, peak / mean | 5,034 / 3,848 | 4,964 / 3,565 |
+| room left for more work at the suite's peak / on average | 4,936 / 6,759 | **6,488 / 9,186** |
+| leases waiting at most | 0 | 0 |
+
+On 16 GiB the suite never waited for memory either way (it is bound by run slots there), so the
+gain shows as room: 1.5 GiB more at the peak and 2.4 GiB more on average; at the 350–400 MiB a
+test JVM of jk's suites now reserves (544 declared), room for about four more of them at the peak
+and six on average (derived from the trace, not run).
+
+**commons-lang 3.21.0** (`TestLeasesBench`, the tree of the section above: the Java-only jk's
+`jk import`, rewritten), 10 GiB:
+
+| commons-lang | before (load 5.6) | after (load 4.9) |
+|---|---|---|
+| cold build: wall; reserved; resident peak | 4.2 s; 5,248; 481 | 4.1 s; **1,182**; 505 |
+| test run: wall; tree peak | 86.7 s; 4,251 MiB | 86.7 s; 4,290 MiB |
+| test run: reserved, peak / mean | 10,360 / 9,955 | **5,217 / 4,919** |
+| test run: resident, peak / mean | 4,208 / 2,265 | 4,163 / 2,302 |
+
+What the book held after commons-lang's teaching pass (`memory.json`): the javac worker's peaks
+389–926 MiB under its 5.3 GiB size (it reserved 1.1 GiB, not 4.9); the test driver 80–140 MiB; the
+suite's test JVMs 3.5 GiB over six JVMs, 4.0 GiB over four (the split moved between runs; the
+reservation keeps the larger, `cost.scale` scales only up).
+
+Walls are level (within one run's noise at these loads); the tree peaks move by ±0.3 GiB, up where
+more ran at once. **Loss**: the tree peak of jk's test suite at 10 GiB is 336 MiB higher after (one
+run; more test JVMs admitted beside the compiler), and the reservation is still 2–2.5 times what is
+resident at the test peak (the fixed driver, host and compiler figures, and test JVMs whose short
+life escaped the 0.5 s reads of the assembled pack these runs used: now 0.2 s).
+
+The retry: `TestJavaCompileRunsAgainWithMoreHeap` (a processor that asks for an array larger than
+the heap): "worker java/javac ran out of memory at 4.9 GiB running app:java:compile; ran it again
+at 9.9 GiB (retry 1 of 3)", the compiler's heap 3,540 then 7,080 MiB, the build green, the next
+build on a restarted daemon at 9.9 GiB with no retry. `TestOutOfMemoryRunsAgainWithMore` (toy pack,
+64 → 128 MiB), `TestOutOfMemoryGivesUp` (64, 128, 256, 512 MiB, then a failure naming them).
