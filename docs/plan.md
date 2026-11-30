@@ -1537,6 +1537,19 @@ roots. The scoreboard harness links the machine's JDKs into the Go jk's private 
 Java-only jk finds them in `~/.jdks` whatever `HOME` says) and records a Go jk build that fails
 in a `[java.lint]` step as imported before building without it, as it did for the Java-only jk.
 
+Branch `leasewait` (worker S27, 2026-11-30; `docs/design/leases.md` section 10, JK-TSJ01): S26's
+600 s wait for a 7.1 GiB children's lease on assertj's rerun did not reproduce on `main@60236f7a`
+(retest 23.6 s at an 8 GiB budget; walls2's child clamp). Fixed here, each a wait that could end
+only at a give-up: `worker/lease` beside the execution's own children's lease (`Demand.Holding`;
+it was refused after 2 minutes and the heap ladder failed for a wait), a child's ceiling beside a
+host whose ceiling is most of the allowed total and a parent resident past the whole budget
+(`fitsBesideItsOwn`), and the host asked to exit for its own child. A clamped children's lease
+tells the worker the scale it pays for (`ExecuteParams.scale`) and the Java pack runs that many
+test JVMs at once, said (`TestJavaTestRunsNarrowerOnAClampedLease`); a peak measured at a run's
+scale replaces the linear prediction from smaller runs. Not done: the prediction on the first
+larger split (assertj's six JVMs reserved 5.3–6.3 GiB) and the rerun's race on one file under the
+working directory (JK-MRAHG, two assertj-core classes; 63–77 failures in every rerun measured).
+
 **The graph's memory** (branch `graph-disk`; `e2e/BENCH.md`, "The graph's memory"; in-process
 figures). Done: Go's syntactic tier parses with `go/parser` (650 files: 0.13–0.17 s and a 20 MiB
 heap against tree-sitter's 1.5–1.7 s and ~900 MiB), so indexing this repository peaks at 247–258

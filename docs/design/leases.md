@@ -349,3 +349,84 @@ jk's taught test suite reserves at most **6,867 MiB against main's 9,338** (mean
 4,830 MiB, the same 17,456 cases (208 failing in this harness on both). Not the 1.3 the ticket
 asks: what is left is outside the host (each test JVM's child reservation is its remembered peak
 for its whole life; the trace does not split it by lease), a ticket.
+
+## 10. Branch `leasewait`: no wait that cannot end, a clamped lease runs narrower
+
+Status: built (2026-11-30, worker S27; tickets JK-TSJ01, JK-MRAHG). The owner's rule: being
+conservative never becomes the user's problem; a request that cannot be met is clamped or run
+narrower, retried with more only after a real out-of-memory, and never waits forever or fails for
+a wait.
+
+**The report** (S26, on `de4c329`, before branch `walls2`): a rerun of assertj's tests on a warm
+home waited 600 s for "7.1 GiB (6.7 GiB free of the 8.0 GiB worker budget)" and failed. The 7.1 GiB
+was the reservation of one test action's children: `assertj-core-tests`' first run split over two
+JVMs and remembered their peak (`<pack>/<pool>/children/<action>`, `scale` 2); the rerun split over
+six (its walls), and the estimator scaled the peak by 6 / 2 plus the margin. The only other holder
+was `jk-java`, the host driving the suite, which holds its lease until the suite ends: the wait
+could only end at the give-up. **On main it no longer happens**: branch `walls2`'s child clamp
+(`TestAChildLeaseIsClampedToTheRoomItsParentLeaves`) grants a child the room its ancestors leave.
+Measured through `TestRealProjects/assertj$` with `JK_E2E_SCOREBOARD_RETEST=1` and
+`JK_MEMORY_BUDGET=8g` on `main@60236f7a`: the retest took 23.6 s, `assertj-core-tests`' children
+13.5 GiB under a ceiling clamped to 12.0, 7.2 GiB reserved, no wait.
+
+**What was still left, each with its test:**
+- *A grant beside the requester's own leases.* A test JVM that ran out of heap asks for more
+  (`worker/lease`) while its execution holds its children's lease; that lease goes only once the
+  answer comes, so a demand it left too little room for waited `growWait` (2 min) and was refused:
+  the ladder failed for a wait. `Demand.Holding` names the leases the requester holds while it
+  waits; like ancestors their room is never waited for, and the grant is clamped to what they leave,
+  with a line (`TestALeaseNeverWaitsForWhatItsRequesterHolds`,
+  `TestWorkerLeaseNeverWaitsForItsOwnExecution`).
+- *The ceiling beside the host.* The clamp held a child's ceiling at no less than its bytes, so
+  beside the Java pack's `jk-java` (a 2.3 GiB ceiling under a 1.25 GiB budget: 2.5 GiB together) a
+  256 MiB child waited for ceiling room only the host held, and the ledger asked that host, which
+  serves it, to exit. A child, or a lease whose requester holds others, is admitted when what
+  *other* holders take fits in the room its own leave, on bytes and ceiling
+  (`fitsBesideItsOwn`); a parent resident past the whole budget no longer leaves it one byte that
+  never fits; reclaim never asks a head's own ancestors or held leases to exit
+  (`TestAChildBesideAParentCeilingIsGrantedAndTheParentNotAskedToExit`,
+  `TestAChildOfAParentPastTheBudgetIsGrantedWhenNothingElseHolds`).
+- *Running narrower.* When the children's reservation is clamped, jkd tells the worker the scale
+  the lease pays for (`ExecuteParams.scale`: `cost.scale` × leased / wanted, at least 1) and says
+  so ("… leased 3.2 GiB reserved under 6.1 GiB, for 4 of its 6 at once"); the Java pack starts no
+  more test JVMs at once (`TestJvms.leased`, info `java:test-jvms`), the suite still one pull queue
+  (`TestJavaTestRunsNarrowerOnAClampedLease`: 24 planned, 1 leased, every case run).
+- *Measured beats predicted.* The estimator kept scaling a one- or two-JVM peak up to six JVMs for
+  as long as that sample was remembered (ten runs), whatever six were measured to hold. Once a
+  remembered run was at least this run's scale, the peaks are taken as measured (a smaller run's
+  still counts, unscaled) (`TestReservation`).
+- The executor's clamp line names what was reserved and what was leased
+  (`TestChildrenRememberedPastTheRoomBesideTheirWorkerAreClamped`, which fails without walls2's
+  clamp: the step failed at the give-up).
+
+**Measured** (`TestRealProjects/assertj$`, `JK_E2E_SCOREBOARD_RETEST=1`, one run each on this
+30 GiB, 24-core box, 2026-11-30, the one-minute load beside each step; test then `--rerun` on the
+same home):
+
+| | budget | first test: wall, peak (load) | rerun: wall, peak (load) | rerun failed | the rerun's two big suites |
+|---|---|---|---|---|---|
+| main `60236f7a` | 8 GiB | 31.7 s, 2,650 MiB (5.7) | 23.6 s, 3,203 MiB (6.6) | 75 | 7.2 and 4.5 GiB reserved, 6 JVMs each |
+| this branch | 8 GiB | 30.2 s, 2,760 MiB (2.8) | 23.7 s, 3,207 MiB (4.3) | 77 | 6.3 and 5.3 GiB reserved, 6 JVMs each |
+| main `60236f7a` | 4 GiB | 29.8 s, 2,088 MiB (2.5) | 24.6 s, 3,142 MiB (4.8) | 75 (3 in the first) | 3.5 and 3.4 GiB, 6 JVMs; jk-java asked to exit for its own child |
+| this branch | 4 GiB | 30.0 s, 1,960 MiB (1.4) | 22.8 s, 2,260 MiB (4.5) | 71 | 3.5 and 3.5 GiB, 5 and 4 of 6 JVMs at once |
+
+No run waited. Every failure is JK-MRAHG's race (below). Single runs: the walls say nothing either
+way; the narrower rerun's peak is 0.9 GiB lower.
+
+**Not changed: the linear prediction itself.** The first rerun at a larger split still reserves
+the smaller run's peak times the JVM ratio (6.3 and 5.3 GiB for assertj's two big suites at 8 GiB,
+whose six JVMs are resident nowhere near that); it is now clamped and run narrower instead of
+waited for, and replaced by the measured peak from the next run on.
+
+**JK-MRAHG (the 65–77 failures on a rerun) is not a memory question.** The rerun splits
+`assertj-core` over six JVMs; `Convert_Junit_Assertions_To_Assertj_Test` and
+`Convert_Junit5_Assertions_To_Assertj_Test` both write `target/convert-junit-assertions-to-assertj-test-temp-file.txt`
+under the working directory (`ShellScriptInvoker`) and race. Surefire (assertj sets no
+`forkCount`, so 1, `reuseForks` true) runs the module in one JVM; with `forkCount` above 1 its forks
+share the module directory as working directory too, and `java.io.tmpdir` is not set per fork
+(only a `${surefire.forkNumber}` the user writes into `argLine` or `workingDirectory` separates
+them). The pack already gives each split JVM its own `java.io.tmpdir` (`CaseRun.runSplit`, `w<i>`),
+as the Java-only jk's launcher did; that jk split by walls whatever the fork count too, so it had
+the same exposure. A per-JVM working directory would break every test that reads
+`src/test/resources` relatively, and honouring Maven's default fork count would put nearly every
+Maven module in one JVM. Main's first run at 4 GiB, on the cold split's two JVMs, failed 3 of those cases too. Not fixed here (a ticket: a split suite whose failing classes pass when run again together in one JVM keeps those classes in one JVM).

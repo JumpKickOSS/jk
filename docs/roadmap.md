@@ -241,7 +241,14 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   Branch `walls` (section 9): a host that serves pools reserves what its current phase held
   (compiling, driving tests, both), so `jk-java` no longer holds its compile peak through the
   tests: jk's taught suite reserves 6.9 GiB at most where main reserved 9.3 (1.57 times the
-  resident peak, 1.98 on main; the ticket's 1.3 not reached).
+  resident peak, 1.98 on main; the ticket's 1.3 not reached). Branch `leasewait` (section 10,
+  JK-TSJ01): the 600 s wait on assertj's rerun (S26) no longer happens on main (walls2's child
+  clamp); what was left of waits that could only end at a give-up is gone (a `worker/lease` beside
+  the execution's own lease, a child's ceiling beside the host's, a parent past the whole budget,
+  the host asked to exit for its own child), a clamped children's lease runs narrower (fewer test
+  JVMs at once, said), and a peak measured at a run's scale replaces the prediction from smaller
+  runs. assertj's rerun failures (JK-MRAHG) are two classes racing on one file under the working
+  directory, not memory: open.
 - **jkd's memory per test case: done** (branch `casemem`, JK-DJ9N1, `e2e/BENCH.md` "Branch
   `casemem`"). jkd held each case of a run three times (about 2.6 KB resident a case; guava's 1.7
   million took it to 10 GiB). A passed case is now a 16-byte entry and a spilled line; the job lets
