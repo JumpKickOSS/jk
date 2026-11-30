@@ -886,6 +886,7 @@ const (
 	TestSelectionExcludeTags = "excludeTags"
 	TestSelectionContainers  = "containers"
 	TestSelectionCases       = "cases"
+	TestSelectionGuard       = "guard"
 )
 
 // Action is one unit of work with declared inputs and outputs.

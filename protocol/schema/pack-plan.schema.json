@@ -149,7 +149,8 @@
               "includeTags",
               "excludeTags",
               "containers",
-              "cases"
+              "cases",
+              "guard"
             ]
           },
           "description": "The parts of request.tests the pack's plan honoured. jkd fails a job whose selection names a part a pack with test actions did not list, rather than run every test."

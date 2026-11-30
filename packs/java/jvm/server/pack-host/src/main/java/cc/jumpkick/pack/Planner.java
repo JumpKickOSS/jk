@@ -190,7 +190,8 @@ final class Planner {
             Want wantHere = dependedOn.contains(id) ? want.withoutProgram() : want;
             planMember(p, in, bound, homes, wantHere, seams, ev, actions, guarded);
         }
-        if ("guard".equals(J.str(p, "verb", "")) && !guarded.isEmpty()) {
+        // jk guard, and jk test -g: the guard lanes after the members' actions.
+        if (guardLanes(J.str(p, "verb", ""), want, picked.pick()) && !guarded.isEmpty()) {
             actions.addAll(Quality.guard(
                     guarded, members.all(), workspaceRoot(p), J.map(p, "request"), codeDigest(), diags, resolutions));
         }
@@ -202,6 +203,7 @@ final class Planner {
         List<Object> applied = new ArrayList<>();
         if (picked.pick().given && picked.pick().unsupported.isEmpty()) {
             applied.addAll(List.of("suites", "allSuites", "includeTags", "excludeTags", "containers", "cases"));
+            if (picked.pick().guard()) applied.add("guard");
         }
         return J.obj(
                 "actions",
@@ -216,6 +218,11 @@ final class Planner {
                         : J.obj(
                                 "files", new ArrayList<Object>(picked.readFiles),
                                 "listings", new ArrayList<Object>(picked.readListings)));
+    }
+
+    /** Whether the plan ends with the guard lanes: jk guard, or a test run asked for with -g. */
+    static boolean guardLanes(String verb, Want want, TestPick pick) {
+        return "guard".equals(verb) || (want.runTests() && pick.guard());
     }
 
     /**
@@ -273,7 +280,7 @@ final class Planner {
         }
         List<Object> planned = new MemberActions(seams, m, r, toolchain, runs, wantHere, profile).plan();
         actions.addAll(planned);
-        if ("guard".equals(verb)) guarded.add(new Quality.Planned(m, planned));
+        if (guardLanes(verb, want, seams.picked().pick())) guarded.add(new Quality.Planned(m, planned));
         // What the member ships beside its jar, and jk install / jk publish (Shipping).
         if (wantHere.jar())
             actions.addAll(shipping(

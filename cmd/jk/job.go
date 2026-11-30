@@ -210,6 +210,7 @@ func testSelectionOpts() []args.Opt {
 		args.Value("<CASE>", "Only test cases of this name (in every selected container)", "--case").SplitOn(","),
 		args.Value("<SUITE>", "Run this named suite instead of the default one", "-s", "--suite").SplitOn(","),
 		args.Flag("Run every suite", "-A", "--all-suites"),
+		args.Flag("Share the commit: the default and integration suites ([test] guard-suites), then the guard lanes", "-g", "--guard"),
 		args.Value("<TAG>", "Only tests with this tag", "-I", "--include-tag").SplitOn(","),
 		args.Value("<TAG>", "Leave out tests with this tag", "-E", "--exclude-tag").SplitOn(","),
 		args.Flag("Measure coverage: run the tests under the coverage agent and write the report", "-T", "--coverage"),
@@ -231,6 +232,7 @@ func testSelection(inv *args.Invocation) *protocol.TestSelection {
 		Cases: inv.Values("case"),
 	}
 	t.Coverage = inv.IsSet("coverage")
+	t.Guard = inv.IsSet("guard")
 	t.Quarantined = inv.IsSet("quarantined")
 	if inv.IsSet("exclusive") {
 		t.OnlyMembers = inv.Values("members")
@@ -247,7 +249,7 @@ func testSelection(inv *args.Invocation) *protocol.TestSelection {
 			t.Cases = append(t.Cases, cs)
 		}
 	}
-	if len(t.Suites)+len(t.IncludeTags)+len(t.ExcludeTags)+len(t.Cases)+len(t.Containers)+len(t.OnlyMembers) == 0 && !t.AllSuites && !t.Coverage && t.Debug == "" && !t.Quarantined {
+	if len(t.Suites)+len(t.IncludeTags)+len(t.ExcludeTags)+len(t.Cases)+len(t.Containers)+len(t.OnlyMembers) == 0 && !t.AllSuites && !t.Coverage && !t.Guard && t.Debug == "" && !t.Quarantined {
 		return nil
 	}
 	return t

@@ -377,6 +377,7 @@ func selectionParts(t *protocol.TestSelection) []string {
 	add(len(t.ExcludeTags) > 0, protocol.TestSelectionExcludeTags)
 	add(len(t.Containers) > 0, protocol.TestSelectionContainers)
 	add(len(t.Cases) > 0, protocol.TestSelectionCases)
+	add(t.Guard, protocol.TestSelectionGuard)
 	return out
 }
 

@@ -112,6 +112,8 @@ func TestJavaSelection(t *testing.T) {
 			[]string{"GreeterTest#greets()=passed", "GreeterTest#greetsNobody()=passed"}, map[string]string{"test": "cached"}},
 		{"the method again is a hit", &protocol.TestSelection{Containers: []string{"GreeterTest"}, Cases: []string{"greets"}}, "",
 			[]string{"GreeterTest#greets()=passed"}, map[string]string{"test": "cached"}},
+		{"-g: the guard's suites (the default one, and integration, which nothing here has)", &protocol.TestSelection{Guard: true}, "",
+			[]string{"GreeterTest#greets()=passed", "GreeterTest#greetsNobody()=passed"}, nil},
 		{"an explicit suite under a profile", &protocol.TestSelection{Suites: []string{"profiled"}}, "ci",
 			[]string{"ProfileTest#underCi()=passed"}, map[string]string{"test": "ran"}},
 		{"the explicit suite without the profile fails", &protocol.TestSelection{Suites: []string{"profiled"}}, "",

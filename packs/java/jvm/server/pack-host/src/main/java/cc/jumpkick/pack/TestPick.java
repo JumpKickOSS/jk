@@ -135,6 +135,11 @@ final class TestPick {
         return List.copyOf(out);
     }
 
+    /** jk test -g: the guard's suites run, and the guard lanes after them. */
+    boolean guard() {
+        return given && selection.guard();
+    }
+
     /** Whether {@code m}'s tests run in this request: every member's, or the listed ones'. */
     boolean runsTestsOf(Members.Member m) {
         return onlyMembers.isEmpty() || onlyMembers.contains(m.id());
