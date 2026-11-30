@@ -40,7 +40,10 @@ import org.jspecify.annotations.Nullable;
  */
 final class MemberActions {
 
-    /** What every member of one plan request shares: the host's model, the sibling graph, the request's selection. */
+    /**
+     * What every member of one plan request shares: the host's model, the sibling graph, the
+     * request's selection, and how many of its members run their tests ({@code testWidth}).
+     */
     record Seams(
             Members members,
             Resolutions resolutions,
@@ -49,7 +52,8 @@ final class MemberActions {
             Map<Path, Planner.SiblingOutput> outputs,
             Planner.Picked picked,
             List<Object> diags,
-            List<Map<String, Object>> upstream) {}
+            List<Map<String, Object>> upstream,
+            int testWidth) {}
 
     final Seams seams;
     final Members.Member m;

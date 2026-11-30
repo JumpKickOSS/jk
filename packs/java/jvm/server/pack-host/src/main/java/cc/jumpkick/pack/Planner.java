@@ -138,6 +138,20 @@ final class Planner {
         return out;
     }
 
+    /**
+     * How many members of plan request {@code p} run their tests: the suites that share the
+     * machine's cores ({@link TestJvms#share}), at least one.
+     */
+    private int testWidth(Map<String, Object> p, Want want, Picked picked) {
+        if (!want.runTests()) return 1;
+        int n = 0;
+        for (Map<String, Object> in : J.maps(p, "members")) {
+            Members.Member m = members.get(J.str(in, "member", "."));
+            if (m == null || picked.pick().runsTestsOf(m)) n++;
+        }
+        return Math.max(1, n);
+    }
+
     /** Whether {@code kind} matches {@code pattern}: the same text, or a glob where {@code *} is any run. */
     static boolean globMatches(String pattern, String kind) {
         if (pattern.indexOf('*') < 0) return pattern.equals(kind);
@@ -176,7 +190,15 @@ final class Planner {
         }
         Map<Path, SiblingOutput> outputs = graph.outputs();
         MemberActions.Seams seams = new MemberActions.Seams(
-                members, resolutions, graph, codeDigest(), outputs, picked, diags, J.maps(p, "upstream"));
+                members,
+                resolutions,
+                graph,
+                codeDigest(),
+                outputs,
+                picked,
+                diags,
+                J.maps(p, "upstream"),
+                testWidth(p, want, picked));
         // jk run starts a member nothing else in the plan depends on: a dependency's own main
         // (the engine under the CLI) is not the program asked for.
         Set<String> dependedOn = new TreeSet<>();

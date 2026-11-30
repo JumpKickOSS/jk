@@ -147,7 +147,19 @@ final class TestJvms {
      * last walls and {@code sourceClasses} its test sources counted, on a machine of {@code cores}.
      */
     static Plan plan(List<String> jvmArgs, Map<String, Long> walls, int sourceClasses, int cores) {
-        return planSplit(jvmArgs, walls.isEmpty() ? 0 : splitOf(walls, cores), sourceClasses, cores, firstHeap());
+        return planSplit(jvmArgs, walls.isEmpty() ? 0 : splitOf(walls, cores), sourceClasses, cores, 1, firstHeap());
+    }
+
+    /**
+     * The test JVMs one suite may take of a plan that runs the tests of {@code width} members on a
+     * machine of {@code cores}: jk's launcher's share ({@code TestWorkers.autoShare}: the cores over
+     * the modules running at once, so one module alone splits as wide as the machine and a wide
+     * build lands near a JVM per module), never below a quarter of the cores. With only the
+     * quarter, a 7-core machine ran every suite in one JVM: commons-text's 99 classes took 19.1 s
+     * where jk's launcher's two took 14.0 s.
+     */
+    static int share(int cores, int width) {
+        return Math.max(Math.max(1, cores / 4), Math.max(1, cores) / Math.max(1, width));
     }
 
     /**
@@ -188,14 +200,15 @@ final class TestJvms {
 
     /**
      * {@link #plan} from a split recorded as a count ({@link #splitFile}; 0 when none was), so a
-     * plan reads one number that moves only when the split does, not walls that move every run.
+     * plan reads one number that moves only when the split does, not walls that move every run;
+     * within the {@link #share} of a plan of {@code width} suites.
      */
-    static Plan planSplit(List<String> jvmArgs, int split, int sourceClasses, int cores, long firstHeap) {
+    static Plan planSplit(List<String> jvmArgs, int split, int sourceClasses, int cores, int width, long firstHeap) {
         long own = HeapFlags.parseXmx(jvmArgs);
         long heap = own > 0 ? own : firstHeap;
-        int share = Math.max(1, cores / 4);
+        int share = share(cores, width);
         int jvms = split > 0
-                ? split
+                ? Math.min(split, share)
                 : Math.max(1, Math.min(Math.min(share, COLD_MAX_JVMS), sourceClasses / COLD_CLASSES_PER_JVM));
         jvms = Math.max(1, jvms);
         return plan(jvms, heap, own > 0);
@@ -220,9 +233,12 @@ final class TestJvms {
         return plan(jvms, heap, own > 0);
     }
 
-    /** The JVMs a suite whose classes last took {@code walls} splits over, on a machine of {@code cores}. */
+    /**
+     * The JVMs a suite whose classes last took {@code walls} splits over, on a machine of {@code
+     * cores} it has to itself (a plan of several suites caps it: {@link #share}).
+     */
     static int splitOf(Map<String, Long> walls, int cores) {
-        int share = Math.max(1, cores / 4);
+        int share = Math.max(1, cores);
         long total = 0;
         for (long w : walls.values()) total += Math.max(0, w);
         return Math.max(1, total < SPLIT_FROM_MS ? 1 : TestWorkers.autoCount(share, walls, null, 0));

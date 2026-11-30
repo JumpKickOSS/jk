@@ -164,6 +164,7 @@ final class CaseLaunches {
                 split,
                 split == 0 ? countFiles(a.m.dir(), a.l.testRoot(), ".java") : 0,
                 Runtime.getRuntime().availableProcessors(),
+                a.seams.testWidth(),
                 firstHeap);
         if (b.build().testJvm().classesPerJvm() > 0) {
             jvms = TestJvms.perClass(
