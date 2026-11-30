@@ -47,11 +47,31 @@ final class DiscoveryFailures implements LauncherDiscoveryListener {
     private final Path root;
     private final @Nullable Pattern classNames;
     private final List<Failure> failures = new CopyOnWriteArrayList<>();
+    /**
+     * For a request that selects its classes by name ({@link #selected}): how a class that failed to
+     * resolve is judged a test; null for a scan of the root.
+     */
+    private final @Nullable TestClassShape selected;
 
     DiscoveryFailures(Path root, @Nullable String filter) {
+        this(root, filter, null);
+    }
+
+    private DiscoveryFailures(Path root, @Nullable String filter, @Nullable TestClassShape selected) {
         this.root = root;
         this.classNames =
                 filter == null || filter.isBlank() ? null : Pattern.compile(TestRunner.classNamePattern(filter));
+        this.selected = selected;
+    }
+
+    /**
+     * The failures of a request that names its classes ({@link ClassByClass}): a selected class
+     * that does not resolve is one the root's scan would have dropped, recorded only when it is a
+     * top-level class that is a test by its bytes, as {@link #launcherDiscoveryFinished} judges the
+     * scan's; no class is loaded again after the discovery.
+     */
+    static DiscoveryFailures selected(Path root, TestClassShape shape) {
+        return new DiscoveryFailures(root, null, shape);
     }
 
     List<Failure> failures() {
@@ -62,6 +82,10 @@ final class DiscoveryFailures implements LauncherDiscoveryListener {
     public void selectorProcessed(UniqueId engineId, DiscoverySelector selector, SelectorResolutionResult result) {
         if (result.getStatus() != SelectorResolutionResult.Status.FAILED) return;
         String subject = selector instanceof ClassSelector c ? c.getClassName() : selector.toString();
+        if (selected != null && selector instanceof ClassSelector) {
+            if (subject.indexOf('$') >= 0 || !selected.isTestClass(subject)) return;
+            if (failures.stream().anyMatch(f -> f.subject().equals(subject))) return;
+        }
         failures.add(new Failure(subject, result.getThrowable().orElse(null)));
     }
 
@@ -83,6 +107,7 @@ final class DiscoveryFailures implements LauncherDiscoveryListener {
      */
     @Override
     public void launcherDiscoveryFinished(LauncherDiscoveryRequest request) {
+        if (selected != null) return;
         ClassLoader loader = Thread.currentThread().getContextClassLoader();
         if (loader == null) loader = ClassLoader.getSystemClassLoader();
         TestClassShape shape = new TestClassShape(root, loader);

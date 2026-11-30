@@ -95,6 +95,10 @@ owner      = ["cc.jumpkick.host.Os", "cc.jumpkick.host.Classpaths", "cc.jumpkick
 instead    = "Os.isWindows() / isDarwin() / isLinux() / name(); Classpaths.join / split for -cp; SearchPath.prepend / entries for PATH"
 why        = "a copy of the host predicate that tests contains(\"win\") calls Darwin a Windows box"
 
+[[guards.one-host-surface.allow]]
+in     = "cc.jumpkick.testrunner.boot.TestBoot"
+reason = "the one class of jk's on a test JVM's class path splits the runner's path with JDK classes alone: Classpaths beside it would put jk's host classes before the tests"
+
 # G26. A plugin forks through the SDK's one fork owner; a hand-rolled fork is where the wrong JDK
 # and the missing .exe get in.
 [guards.plugin-fork-owner]

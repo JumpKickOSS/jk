@@ -98,63 +98,132 @@ final class LauncherPath {
             EventWriter writer,
             boolean launcherHooked) {
         Adapter adapter = new Adapter(writer, workerId);
+        Clock clock = Clock.SYSTEM;
+        long planStart = clock.nanos();
+        ClassByClass.Engines engines = ClassByClass.engines(Thread.currentThread().getContextClassLoader());
+        Seen seen = new Seen(adapter);
+        Launcher launcher = null;
+        if (!engines.vintage() || engines.others()) {
+            LauncherDiscoveryRequestBuilder b = scan(scanClasspath);
+            if (engines.vintage()) b.filters(ClassByClass.withoutVintage());
+            narrow(b, filter, methods, tags);
+            DiscoveryFailures dropped = new DiscoveryFailures(scanClasspath, filter);
+            b.listeners(dropped);
+            LauncherDiscoveryRequest request = b.build();
+            TestPlan plan;
+            try {
+                plan = listingLauncher().discover(request);
+            } catch (RuntimeException e) {
+                if (emptyRunWithoutEngine(e, scanClasspath, filter, adapter)) {
+                    adapter.emitPlanFinished(0);
+                    return 0;
+                }
+                reportDiscoveryFailure(scanClasspath, e);
+                throw e;
+            }
+            // A class discovery dropped is a suite that cannot run as written: fail before executing,
+            // so the engine sees the header and no event, never a green run minus the class.
+            if (dropped.report(System.err)) return Exit.SOFTWARE;
+            seen.add(plan);
+            launcher = LauncherFactory.create();
+            execute(launcher, plan, request, filter, methods, tags, launcherHooked, adapter);
+        }
+        if (engines.vintage()) {
+            TestClassShape shape = new TestClassShape(scanClasspath, contextLoader());
+            Launcher listing = listingLauncher();
+            for (List<String> batch : ClassByClass.batches(scanClasspath, filter)) {
+                LauncherDiscoveryRequestBuilder b = ClassByClass.vintageBatch(batch);
+                narrow(b, filter, methods, tags);
+                DiscoveryFailures dropped = DiscoveryFailures.selected(scanClasspath, shape);
+                b.listeners(dropped);
+                LauncherDiscoveryRequest request = b.build();
+                TestPlan plan = listing.discover(request);
+                if (dropped.report(System.err)) return Exit.SOFTWARE;
+                if (!hasTest(plan)) continue;
+                seen.add(plan);
+                if (launcher == null) launcher = LauncherFactory.create();
+                // One class's plan at a time: what it built is garbage once it ran.
+                execute(launcher, plan, request, filter, methods, tags, launcherHooked, adapter);
+            }
+        }
+        adapter.emitDiscoveryTotal(seen.classes.size(), seen.tests);
+        warnIfEmptyPlan(scanClasspath, filter, seen.anyTest, adapter);
+        warnTagExcluded(() -> named(scanClasspath, filter, methods, tags), tags, seen.classes, adapter);
+        long planMs = Math.max(0, (clock.nanos() - planStart) / 1_000_000);
+        adapter.emitPlanFinished(planMs);
+        return adapter.hasFailures() ? 1 : 0;
+    }
 
-        LauncherDiscoveryRequestBuilder b = scan(scanClasspath);
+    /**
+     * Run one listed {@code plan}, discovered from {@code request}. With a launcher hook on the
+     * classpath, executed class by class on a launcher that fires it, as the pull workers execute:
+     * a framework readies the JVM for the class about to run, not for every class the root holds —
+     * Quarkus augments one application per test profile as the classes load, which over a root of
+     * hundreds of {@code @QuarkusTest} classes is more heap than a JVM has before the first test is
+     * named. A plan with a test under no class — an engine that runs features or scripts — is
+     * executed whole, as the one request it was listed from. With no hook, discovering each class
+     * again buys nothing: the listed plan runs.
+     */
+    private static void execute(
+            Launcher launcher,
+            TestPlan plan,
+            LauncherDiscoveryRequest request,
+            @Nullable String filter,
+            List<MethodSelection> methods,
+            TagFilters tags,
+            boolean launcherHooked,
+            Adapter adapter) {
+        if (!launcherHooked) {
+            TestThread.execute(launcher, plan, adapter);
+        } else if (everyTestUnderAClass(plan)) {
+            for (String className : discoveredClasses(plan)) {
+                LauncherDiscoveryRequestBuilder one =
+                        LauncherDiscoveryRequestBuilder.request().selectors(DiscoverySelectors.selectClass(className));
+                for (var engines : request.getEngineFilters()) one.filters(engines);
+                narrow(one, filter, methods, tags);
+                TestThread.execute(launcher, one.build(), adapter);
+            }
+        } else {
+            TestThread.execute(launcher, request, adapter);
+        }
+    }
+
+    /** The run's class filter, method selections and tag and suite filters on {@code b}. */
+    private static void narrow(
+            LauncherDiscoveryRequestBuilder b, @Nullable String filter, List<MethodSelection> methods, TagFilters tags) {
         if (filter != null && !filter.isBlank()) {
             b.filters(ClassNameFilter.includeClassNamePatterns(TestRunner.classNamePattern(filter)));
         }
         applyMethodFilter(b, methods);
         applyTagFilters(b, tags);
-        DiscoveryFailures dropped = new DiscoveryFailures(scanClasspath, filter);
-        b.listeners(dropped);
+    }
 
-        LauncherDiscoveryRequest request = b.build();
-        Clock clock = Clock.SYSTEM;
-        long planStart = clock.nanos();
-        TestPlan plan;
-        try {
-            plan = listingLauncher().discover(request);
-        } catch (RuntimeException e) {
-            if (emptyRunWithoutEngine(e, scanClasspath, filter, adapter)) {
-                adapter.emitPlanFinished(0);
-                return 0;
-            }
-            reportDiscoveryFailure(scanClasspath, e);
-            throw e;
+    private static ClassLoader contextLoader() {
+        ClassLoader loader = Thread.currentThread().getContextClassLoader();
+        return loader != null ? loader : ClassLoader.getSystemClassLoader();
+    }
+
+    /**
+     * The classes and tests a run's discoveries found, each class announced once as it is found
+     * ({@link EventType#DISCOVERED}); a plan is let go once its classes are counted.
+     */
+    private static final class Seen {
+        private final @Nullable Adapter adapter;
+        final Set<String> classes = new java.util.LinkedHashSet<>();
+        int tests;
+        boolean anyTest;
+
+        Seen(@Nullable Adapter adapter) {
+            this.adapter = adapter;
         }
-        // A class discovery dropped is a suite that cannot run as written: fail before executing,
-        // so the engine sees the header and no event, never a green run minus the class.
-        if (dropped.report(System.err)) return Exit.SOFTWARE;
-        emitDiscovery(plan, adapter);
-        warnIfEmptyPlan(scanClasspath, filter, plan, adapter);
-        warnTagExcluded(() -> named(scanClasspath, filter, methods, tags), tags, plan, adapter);
-        // With a launcher hook on the classpath, executed class by class on a launcher that fires
-        // it, as the pull workers execute: a framework readies the JVM for the class about to run,
-        // not for every class the root holds — Quarkus augments one application per test profile
-        // as the classes load, which over a root of hundreds of @QuarkusTest classes is more heap
-        // than a JVM has before the first test is named. A plan with a test under no class — an
-        // engine that runs features or scripts — is executed whole, as the one request it was
-        // listed from. With no hook, discovering each class again buys nothing: the listed plan runs.
-        Launcher launcher = LauncherFactory.create();
-        if (!launcherHooked) {
-            launcher.execute(plan, adapter);
-        } else if (everyTestUnderAClass(plan)) {
-            for (String className : discoveredClasses(plan)) {
-                LauncherDiscoveryRequestBuilder one =
-                        LauncherDiscoveryRequestBuilder.request().selectors(DiscoverySelectors.selectClass(className));
-                if (filter != null && !filter.isBlank()) {
-                    one.filters(ClassNameFilter.includeClassNamePatterns(TestRunner.classNamePattern(filter)));
-                }
-                applyTagFilters(one, tags);
-                applyMethodFilter(one, methods);
-                launcher.execute(one.build(), adapter);
+
+        void add(TestPlan plan) {
+            for (String c : discoveredClasses(plan)) {
+                if (classes.add(c) && adapter != null) adapter.emitDiscovered(c);
             }
-        } else {
-            launcher.execute(request, adapter);
+            tests += countTests(plan);
+            anyTest |= hasTest(plan);
         }
-        long planMs = Math.max(0, (clock.nanos() - planStart) / 1_000_000);
-        adapter.emitPlanFinished(planMs);
-        return adapter.hasFailures() ? 1 : 0;
     }
 
     /** The services a framework registers to ready the JVM for the tests a discovery selects. */
@@ -230,27 +299,42 @@ final class LauncherPath {
             int workerId,
             EventWriter writer) {
         Adapter adapter = new Adapter(writer, workerId);
-        LauncherDiscoveryRequestBuilder b = scan(scanClasspath);
-        if (filter != null && !filter.isBlank()) {
-            b.filters(ClassNameFilter.includeClassNamePatterns(TestRunner.classNamePattern(filter)));
+        ClassByClass.Engines engines = ClassByClass.engines(Thread.currentThread().getContextClassLoader());
+        Seen seen = new Seen(null);
+        if (!engines.vintage() || engines.others()) {
+            LauncherDiscoveryRequestBuilder b = scan(scanClasspath);
+            if (engines.vintage()) b.filters(ClassByClass.withoutVintage());
+            narrow(b, filter, methods, tags);
+            DiscoveryFailures dropped = new DiscoveryFailures(scanClasspath, filter);
+            b.listeners(dropped);
+            try {
+                seen.add(listingLauncher().discover(b.build()));
+            } catch (RuntimeException e) {
+                if (emptyRunWithoutEngine(e, scanClasspath, filter, adapter)) return 0;
+                reportDiscoveryFailure(scanClasspath, e);
+                throw e;
+            }
+            // Printed before any class is announced: a list the engine cannot trust is no list.
+            if (dropped.report(System.err)) return Exit.SOFTWARE;
         }
-        applyMethodFilter(b, methods);
-        applyTagFilters(b, tags);
-        DiscoveryFailures dropped = new DiscoveryFailures(scanClasspath, filter);
-        b.listeners(dropped);
-        TestPlan plan;
-        try {
-            plan = listingLauncher().discover(b.build());
-        } catch (RuntimeException e) {
-            if (emptyRunWithoutEngine(e, scanClasspath, filter, adapter)) return 0;
-            reportDiscoveryFailure(scanClasspath, e);
-            throw e;
+        if (engines.vintage()) {
+            // Each class's plan is counted and let go: the list is the classes, never every runner at once.
+            TestClassShape shape = new TestClassShape(scanClasspath, contextLoader());
+            Launcher listing = listingLauncher();
+            for (List<String> batch : ClassByClass.batches(scanClasspath, filter)) {
+                LauncherDiscoveryRequestBuilder b = ClassByClass.vintageBatch(batch);
+                narrow(b, filter, methods, tags);
+                DiscoveryFailures dropped = DiscoveryFailures.selected(scanClasspath, shape);
+                b.listeners(dropped);
+                TestPlan plan = listing.discover(b.build());
+                if (dropped.report(System.err)) return Exit.SOFTWARE;
+                seen.add(plan);
+            }
         }
-        // Printed before any class is announced: a list the engine cannot trust is no list.
-        if (dropped.report(System.err)) return Exit.SOFTWARE;
-        emitDiscovery(plan, adapter);
-        warnIfEmptyPlan(scanClasspath, filter, plan, adapter);
-        warnTagExcluded(() -> named(scanClasspath, filter, methods, tags), tags, plan, adapter);
+        for (String className : seen.classes) adapter.emitDiscovered(className);
+        adapter.emitDiscoveryTotal(seen.classes.size(), seen.tests);
+        warnIfEmptyPlan(scanClasspath, filter, seen.anyTest, adapter);
+        warnTagExcluded(() -> named(scanClasspath, filter, methods, tags), tags, seen.classes, adapter);
         return 0;
     }
 
@@ -282,7 +366,7 @@ final class LauncherPath {
             TestPlan filtered,
             EventWriter writer,
             int workerId) {
-        warnTagExcluded(named, tags, filtered, new Adapter(writer, workerId));
+        warnTagExcluded(named, tags, new HashSet<>(discoveredClasses(filtered)), new Adapter(writer, workerId));
     }
 
     /**
@@ -296,7 +380,7 @@ final class LauncherPath {
     private static void warnTagExcluded(
             Supplier<@Nullable LauncherDiscoveryRequestBuilder> named,
             TagFilters tags,
-            TestPlan filtered,
+            Set<String> kept,
             Adapter adapter) {
         List<String> inc = expressions(tags.include());
         List<String> exc = expressions(tags.exclude());
@@ -309,7 +393,6 @@ final class LauncherPath {
         } catch (RuntimeException e) {
             return;
         }
-        Set<String> kept = new HashSet<>(discoveredClasses(filtered));
         Map<String, Set<String>> dropped = new LinkedHashMap<>();
         for (TestIdentifier root : unfiltered.getRoots()) collectDropped(unfiltered, root, kept, dropped);
         if (dropped.isEmpty()) return;
@@ -393,9 +476,9 @@ final class LauncherPath {
      * keeps the failure, since a declared framework whose engine is absent is exactly the case it
      * exists for.
      */
-    private static void warnIfEmptyPlan(Path scanClasspath, @Nullable String filter, TestPlan plan, Adapter adapter) {
-        if (plan == null || (filter != null && !filter.isBlank())) return;
-        if (hasTest(plan)) return;
+    private static void warnIfEmptyPlan(Path scanClasspath, @Nullable String filter, boolean anyTest, Adapter adapter) {
+        if (filter != null && !filter.isBlank()) return;
+        if (anyTest) return;
         long classes = countClassFiles(scanClasspath);
         if (classes <= 0) return;
         TestPlan unfiltered;
@@ -551,7 +634,7 @@ final class LauncherPath {
                 LauncherDiscoveryRequestBuilder.request().selectors(DiscoverySelectors.selectClass(className));
         applyMethodFilter(b, methods);
         applyTagFilters(b, tags);
-        launcher.execute(b.build(), adapter);
+        TestThread.execute(launcher, b.build(), adapter);
         return adapter.hasFailures();
     }
 
@@ -604,12 +687,6 @@ final class LauncherPath {
     private static List<String> expressions(List<String> raw) {
         if (raw == null || raw.isEmpty()) return List.of();
         return raw.stream().map(String::trim).filter(s -> !s.isEmpty()).toList();
-    }
-
-    private static void emitDiscovery(TestPlan plan, Adapter adapter) {
-        List<String> classes = discoveredClasses(plan);
-        for (String className : classes) adapter.emitDiscovered(className);
-        adapter.emitDiscoveryTotal(classes.size(), countTests(plan));
     }
 
     /**
@@ -853,7 +930,9 @@ final class LauncherPath {
         @Override
         public void executionFinished(TestIdentifier id, TestExecutionResult result) {
             windows.finished(id.getUniqueId());
-            long started = startNanos.getOrDefault(id.getUniqueId(), Clock.SYSTEM.nanos());
+            // Removed once read: a run of a million cases keeps none of them past its end.
+            Long startedAt = startNanos.remove(id.getUniqueId());
+            long started = startedAt == null ? Clock.SYSTEM.nanos() : startedAt;
             long durationMs = Math.max(0, (Clock.SYSTEM.nanos() - started) / 1_000_000);
             if (result.getStatus() == TestExecutionResult.Status.FAILED) {
                 failed.set(true);
@@ -862,8 +941,8 @@ final class LauncherPath {
             p.put("type", typeName(id));
             p.put("status", result.getStatus().name());
             p.put("duration_ms", durationMs);
-            long mark = snapshotMarks.getOrDefault(id.getUniqueId(), 0L);
-            snapshotMarks.remove(id.getUniqueId());
+            Long marked = snapshotMarks.remove(id.getUniqueId());
+            long mark = marked == null ? 0L : marked;
             result.getThrowable().ifPresent(t -> {
                 Map<String, Object> thrown = throwableMap(t);
                 FailureSnapshots snapshots = FailureSnapshots.current();
