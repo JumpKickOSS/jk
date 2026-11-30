@@ -942,6 +942,18 @@ MiB against 3.16/3.12 s and 582/582 MiB; variants (`--variant contentType=demo -
 330/332 MiB against 1.91/1.85 s and 510/446 MiB. Not done: `--aot-cache` (JK-JPRKD), a member's
 variant dependencies reaching its dependents, the root's build-logic stems.
 
+**The scenarios that still failed (branch `rows3`, worker S23, JK-RM3D1, JK-VV62Q, JK-XZR95,
+JK-Y4SZB, JK-H8AW4, JK-01Z3N, JK-GTPA4, 2026-11-30).** 13 of 13 templates and 40 of 49 scenarios
+pass every check (`docs/parity-audit.md` section 10, a local jk-examples patch for its stale pins).
+jkd plans a pack's members in one `plan/actions` call unless they interleave with another pack's
+(`planRounds`; `PlanParams.later` names the members a split leaves for later), so a workspace
+guard sees every member; front-end members are modules of the guard's model. The node pack applies
+`tests.guard` (its tests are the default tier's). The Java pack runs a root's `after-build` and
+`guard` stems (`PH/RootLogic`). `project/import` carries the client's environment (toolchain hints:
+`JAVA_HOME`). The Gradle import reads a test task's argument providers. `OutputDecl.keepTimes`
+(store packed) restores files with their recorded times: the `--aot-cache` directory and the jlink
+image are restored onto their trained caches, and `--aot-cache` is cached.
+
 **The audit again, and the pack beyond the test runner (branch `audit2`, worker S22, JK-WY3W8,
 JK-3H99T, JK-B0JVF, JK-JPRKD, JK-0KZEK, 2026-11-30).** Every template and jk-examples scenario run
 again on `main@6467e2d` through the harness (`docs/parity-audit.md` section 8): 13 of 13 templates

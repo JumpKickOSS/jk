@@ -411,3 +411,85 @@ What the failures were, in one line each:
   script's action: jkd fetches them once into its store, under its fetch and offline rules, and the
   worker runs the host on the paths it is given. `.kts` stems run (`TestJavaBuildLogicKts`), but
   the Kotlin script host still provisions its Kotlin inside the worker (ticket).
+
+## 10. The scenarios that still failed (branch `rows3`, worker S23, 2026-11-30)
+
+On `rows3@a302627` (main `c7ae8ff` plus this branch), the pack assembled from that tree in a
+private build home, all 49 scenarios in one run of `TestJavaDayOneExamples` (17 min, load 12.4 →
+3.3) against a **local clone of jk-examples with one patch** (below, not pushed), and the templates
+(`TestJavaNewEveryTemplate`, seed all, 450 s, load 3.3 → 1.2): **13 of 13 templates; 40 of 49
+scenarios pass every check** (38 on main), counted as section 8 counts. from-maven's `jk mvn -q
+verify` hit Maven Central's HTTP 429 fetching Maven itself in that run (rerun alone: passes; see
+the end of this section).
+
+| scenario | on main (section 8) | after this branch | how |
+|---|---|---|---|
+| 06-production/hotel-reservations | `jk guard` blind, `jk test -g` refused, `jk test -s e2e` unknown, `jk run` no Postgres | build, test (31 cases), `jk test -g`, `jk test -s e2e` (2 cases) and `jk guard` (32 rules over 5 members) pass; `jk run` fails for want of the database `[dev.sidecars]` starts, **as under the Java-only jk** (its `ExecPlans` resolves sidecars for `jk dev` only) | the guard planned once (below); the node pack applies `-g`; the e2e suite passed once the guard was whole (its cause in section 8 was not reproduced) |
+| 05-recipes/supply-chain | `jk deny`: GPL-2.0-with-classpath-exception | pass | the scenario's allow list (patch) |
+| 05-recipes/plugins/jk-plugin | hello-plugin: SDK 0.50.2 unresolved; consumer: plugins not run | hello-plugin: lock, build, test, guard pass; consumer: "third-party build plugins are not run by the Java pack yet", and no `jk trust plugin` | SDK pin and import (patch); the plugin SPI is a gap (ticket) |
+| the seven battery scenarios, ports/netty (overlay without its checkout) | as section 8 | the same | not this branch's |
+
+What changed, one line each (tests through the real binaries):
+
+- **The guard over the whole workspace (JK-RM3D1).** jkd planned a pack's members in rounds
+  (those whose other-pack dependencies were planned), so the guard was planned once per round.
+  `internal/pack.planRounds` now plans a pack's members in one call whenever the other packs'
+  members they need can be planned first; only an interleave (A here, B there on A, C here on B)
+  splits them, and then `PlanParams.later` names the members still to come and the guard warns.
+  The workspace's front-end members are modules of the guard's model (manifest and edges, no
+  classes), as under jk's engine. `TestPlanRounds`, `TestJavaGuardWholeWorkspace`.
+- **`jk test -g` with a Node member (JK-VV62Q).** The Java-only jk ran a front end's tests on every
+  test run and had no guard of its own for it; the node pack now applies the guard part of a
+  selection (its tests are the default tier's, run when `[test] guard-suites` holds it) and says it
+  has no guard lane. `TestPlanGuard`; `jk test -g` in `TestJavaGuardWholeWorkspace`.
+- **Root `after-build` and `guard` stems (JK-XZR95)** run as jk's engine runs them
+  (`PH/RootLogic`): after-build once per build or test of a sourceless workspace root, after every
+  member; guard under `jk test -g`; a misplaced stem is refused. `TestJavaBuildLogicRoot`. No
+  scenario uses them.
+- **`jk import` and the client's `JAVA_HOME` (JK-Y4SZB):** `project/import` now carries the
+  client's environment, read for toolchain hints only. `TestJavaImportClientJavaHome` (fails
+  without the change).
+- **A Gradle test task's argument providers (JK-H8AW4):** imported as `[java.test] jvm-args`, one
+  naming a path on the machine reported and left out (the Java-only jk read neither).
+  mockito-errorprone, imported and tested from a private home: **14 run, 0 failed** (was 14 of 14
+  failed); `TestJavaImportGradleBuild`.
+- **Restored startup caches (JK-01Z3N):** `OutputDecl.keepTimes` (store packed) restores files with
+  their recorded times; the `--aot-cache` directory and the jlink image use it, and `--aot-cache` is
+  a cached action. `TestJavaAotCache` (a deleted directory is restored and maps under
+  `-XX:AOTMode=on`), `TestJavaAppOutputs` (a restored image starts with its cache required).
+
+**The jk-examples patch** (clone `/var/tmp/s23/jk-examples`, branch `go-jk-pins`, one commit; not
+pushed, `0001-Pins-the-Go-jk-and-jk-0.60.0-both-resolve-…patch`): every starter guard pack pin
+(`cc.jumpkick.guards:*:0.50.2` and `0.20.0`, in 16 `jk-guards.toml` and their locks' `[[plugin]]`
+rows) to 0.60.0, which JumpKick's repository serves (the Java-only jk 0.60.0's `jk guard` passes
+on java-library with it); hello-plugin on jk-plugin-sdk 0.60.0 (`ProtocolWriter` moved to
+`cc.jumpkick.plugin`; the Java-only jk builds it); supply-chain allows
+GPL-2.0-with-classpath-exception (the `[nullness]` dataflow jars; the Java-only jk's `jk deny`
+fails the unpatched list the same). The consumer's sha256 pin and lock still name the 0.50.2
+build; they move when the plugin SPI lands (the Java-only jk names the jar `-SNAPSHOT`, the Go jk
+does not, so the pin differs between them).
+
+**Wall and peak memory** of the moved checks, each warm (a first build in the same home), two
+runs, same box; peak = every process naming the private home and their descendants (the Go jk's
+jkd, pack host and workers; the Java-only jk's engine and forks), sampled every 250 ms:
+
+| check | Go jk wall | Go jk peak | Java-only jk wall | Java-only jk peak | load |
+|---|---|---|---|---|---|
+| hotel `jk guard` | 1.70, 0.55 s | 677, 598 MiB | 1.39, 0.27 s | 1,236, 1,162 MiB | 2.1–3.3 |
+| hotel `jk test -g` | 10.9, 10.3 s | 1,493, 1,043 MiB | 16.9, 0.27 s | 2,608, 968 MiB | 4.8–5.8 |
+| supply-chain `jk deny` | 0.28, 0.27 s | 341, 329 MiB | 0.27, 0.27 s | 1,024, 1,023 MiB | 4.8 |
+| hello-plugin `jk build` | 1.10, 0.27 s | 312, 301 MiB | 0.28, 0.27 s | 987, 996 MiB | 4.6 |
+
+**Losses:** `jk guard`'s first run is 0.3 s slower and its repeat 0.3 s slower (the Java-only jk
+answers a repeat from its lane verdicts in-process); `jk test -g`'s repeat **reruns hotel's tests
+(10.3 s) where the Java-only jk replays them (0.27 s)**: the integration suite's container tests
+and the guard lane are not cached by jkd (ticket). hello-plugin's Go row 1 is its first build (the warm step, `jk lock`, builds nothing under the Go jk; the Java-only jk's `jk lock` built it), so only row 2 compares: level.
+Every peak but the repeated `test -g` (1,043 against 968 MiB, a loss of 75 MiB) is lower.
+
+from-maven alone after the 429: every check passes (`jk mvn -q verify` included), so 41 of 49
+count once Central answers. The gate on this branch (under the heavy lock): `scripts/ci/checks.sh`
+passes; `go test ./e2e ./packs/java/...` passes but for `TestJavaBuildLogicRoot`, fixed after
+(a root lock jkd writes during the first plan), rerun green; the self-host build passes, one run at
+load 10.5 → 6.8: cold 37.8 s (BENCH's last: 43.3, 44.0 s), no-op 0.336 s, body edit 0.470 s, ABI
+edit **10.46 s against 9.9–10.3 s, a loss of 0.2–0.5 s in one noisy run**. `jk guard` over
+`packs/java/jvm` is green and two builds leave the tree unchanged.

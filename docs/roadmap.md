@@ -280,7 +280,15 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   passes since its `tar.gz` lock rows are fetched as such. Left: the seven battery scenarios
   (Grails, Quarkus, Hibernate, Android ×2, JavaFX, IntelliJ), hotel-reservations (the guard planned
   per plan round, the Node pack's missing guard lane under `-g`, its `src/e2e` suite, `jk dev`),
-  and supply-chain and jk-plugin (pins in jk-examples). Every other absent or partial row is marked "not needed for the first
+  and supply-chain and jk-plugin (pins in jk-examples). **Branch `rows3`** (worker S23, section
+  10): **40 of 49** with a local jk-examples patch (guard pins 0.60.0, the plugin SDK, supply-chain's
+  allow list; not pushed): hotel-reservations' guard sees the whole workspace (a pack's members
+  planned in one call), `jk test -g` runs a Node member's tests, and its `jk run` fails as the
+  Java-only jk's does (no `jk dev` sidecars); supply-chain passes. Also root `after-build`/`guard`
+  stems, `jk import` on the client's `JAVA_HOME`, Gradle test argument providers (mockito-errorprone
+  14/0), and cached `--aot-cache`/jlink startup caches (`keepTimes`). Left: the seven batteries, the
+  plugin SPI and `jk trust plugin` (jk-plugin's consumer), netty's overlay without its checkout,
+  `jk dev`. Every other absent or partial row is marked "not needed for the first
   release" in `docs/parity.md`. Three Go repositories with no `jk.toml` (one module, cgo, a
   `go.work` of 18 modules) build, test, answer graph questions and wire agents; the first graph
   answer after `jk build` now has the exact facts of what was built (cobra 14 of 14 verified, was
