@@ -183,7 +183,6 @@ type packageFetcher struct {
 	offline bool
 	creds   creds.Store
 	asker   *credsAsker // the pack's lookup after the store misses (nil: the store alone)
-	locks   sync.Map    // digest -> *sync.Mutex
 }
 
 func (f *packageFetcher) Fetch(ctx context.Context, pkg protocol.ResolvedPackage, file protocol.PackageFile) (string, error) {
@@ -195,7 +194,9 @@ func (f *packageFetcher) Fetch(ctx context.Context, pkg protocol.ResolvedPackage
 	if name == "." || name == string(filepath.Separator) || name == "" {
 		name = "file"
 	}
-	mu, _ := f.locks.LoadOrStore(want.key(), &sync.Mutex{})
+	// One download per file at a time across every fetcher of the pipeline (a job's, a background
+	// prefetch's, a sync's): they share the file's partial download path.
+	mu, _ := f.p.fetchLocks.LoadOrStore(want.key(), &sync.Mutex{})
 	mu.(*sync.Mutex).Lock()
 	defer mu.(*sync.Mutex).Unlock()
 	store := f.p.store

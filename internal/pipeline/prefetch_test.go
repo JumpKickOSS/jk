@@ -2,9 +2,13 @@ package pipeline
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -59,5 +63,44 @@ func TestPrefetchPackagesFetchesWhatTheStoreLacks(t *testing.T) {
 	defer p.mu.Unlock()
 	if len(p.prefetchedFiles) != n {
 		t.Errorf("a file in the store was taken on again")
+	}
+}
+
+// Two fetchers (a job's and a background prefetch's) asking for the same file at once share one
+// download: they would otherwise write the same partial file, and one of them fail.
+func TestTwoFetchersShareOneDownload(t *testing.T) {
+	root := t.TempDir()
+	p, err := New(Config{Home: filepath.Join(root, "home"), Packs: []string{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close(context.Background())
+	body := []byte(strings.Repeat("jar bytes ", 1<<14))
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		time.Sleep(100 * time.Millisecond)
+		_, _ = w.Write(body)
+	}))
+	defer srv.Close()
+	pkg := protocol.ResolvedPackage{Package: "maven:x:a", Version: "1.0"}
+	file := protocol.PackageFile{Name: "a-1.0.jar", URL: srv.URL + "/a-1.0.jar", Digest: digestOf(body)}
+	var wg sync.WaitGroup
+	errs := make([]error, 2)
+	for i := range errs {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, errs[i] = (&packageFetcher{p: p}).Fetch(context.Background(), pkg, file)
+		}()
+	}
+	wg.Wait()
+	for i, err := range errs {
+		if err != nil {
+			t.Errorf("fetcher %d: %v", i, err)
+		}
+	}
+	if n := hits.Load(); n != 1 {
+		t.Errorf("%d downloads of one file, want 1", n)
 	}
 }

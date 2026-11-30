@@ -112,8 +112,10 @@ type Pipeline struct {
 	prefetched map[string]int
 	// prefetchedFiles is the package files a background prefetch took on, by digest.
 	prefetchedFiles map[string]bool
-	bg              context.Context
-	bgCancel        context.CancelFunc
+	// fetchLocks is one mutex per package file digest: a file is downloaded once at a time.
+	fetchLocks sync.Map
+	bg         context.Context
+	bgCancel   context.CancelFunc
 
 	pkgChecked sync.Map    // laid-down package file -> time.Time its use was last marked
 	maint      maintenance // the cache's retention passes (maintain.go)
