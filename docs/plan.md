@@ -358,7 +358,7 @@ template's defaults answer, as the old client without a terminal), no `--fronten
 projects; an import's pins are not raised against a solve (a Gradle import runs since branch `ide-imp`, its Gradle
 download through jkd's fetch since branch `solid`); `repo login <id>` needs `--url` unless the id is a host; no device-flow `jk
 auth` (tokens on stdin are stored since branch `zero`), `mvn`/`gradle` passthrough, `jshell`, `node`/`npm`,
-`library`, `repo search|refresh`, git or path dependencies or multi-release jars. The pack host and
+`library`, `repo search|refresh`, git or path dependencies. The pack host and
 its workers now take `user.home` from `HOME` (the JVM read the account's password-database home, so
 a jkd under a private `HOME`, as in every test, still read the account's `settings.xml` and git
 config).
@@ -811,8 +811,16 @@ javadoc that needs `<additionalDependencies>` is imported lenient (`SourceTreePl
 `name =` names its sibling (`Members`, `Resolutions.effective`, `MembersTest`,
 `TestJavaImportParentPins`); the Go pack keeps a subtest whose name holds a slash under the test
 that ran it (`testjson`, `TestSlashInASubtestName`); jkd's slots default to `GOMAXPROCS`, the
-cgroup's CPUs. Not done: see the tickets there (multi-release jars, a member's test classes, the
-test heap ladder, and those below).
+cgroup's CPUs. Branch `testrun` (2026-11-30): multi-release jars are built (`[multi-release]`
+entries into `META-INF/versions/<N>/`, an entry's `include`, `Multi-Release: true`, the test JVM
+reading the versioned classes; `TestJavaMultiReleaseJar`); `[java.test] classes-per-jvm` (Surefire's
+`reuseForks = false` imported as 1; `TestJavaClassesPerJvm`); a test JVM silent for `[test]
+idle-timeout` is killed with its running tests failed by name and their stack
+(`TestJavaHungTestIsNamed`); tests only in `[test] extra-src` run, and a `<testSourceDirectory>` no
+layout has is imported there (`TestJavaTestsOnlyInExtraSrc`); javadoc reads the siblings' classes;
+Vintage follows a main-scope `junit:junit`. Not done: see the tickets there (Error Prone's processor
+path on its own project, `[java.manifest]` in the jar, a member's test classes, the test heap
+ladder, and those below).
 
 **Import fixes for the scoreboard (branch `importfix`, worker S12, 2026-11-30).** `jk import` keeps
 a POM's Java 8 to 16 (compiled with `--release`; `TestJavaImportKeepsJava8`), writes `java = 9` for

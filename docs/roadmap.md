@@ -251,11 +251,17 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   the Java-only jk 0.60.0 (`TestRealProjects`, opt-in). **Build and test as their own tool does:**
   commons-text, commons-collections, spring-petclinic and jackson-core as imported (branch
   `importfix`), spock-example and the five Go modules (commons-lang, sentry-go and caddy fail the
-  same tests their own tool fails on this machine). **Build as imported, tests short:** commons-io
-  (a test that never ends, S13's), gson (21 failures: ITs that need `verify`'s ProGuard, R8 and bnd
-  output run in the default suite, JPMS module-path tests, test protos not generated), hoplite
-  (241/26 against Gradle's 263/4: tests Gradle runs on its JDK 11 toolchain need `--add-opens` on
-  17+). **Blocked:** assertj and guava (multi-release jars, S13's), Quarkus, mockito (resources
+  same tests their own tool fails on this machine); commons-io at `java = 8` (what `importfix` now
+  imports; run by hand on branch `testrun`: 6272/0/29 against Maven's 6274/0/26, 315 s against
+  328 s: `testrun` fixed its hang, Surefire's JVM per class lost in the import, now `[java.test]
+  classes-per-jvm`, and a silent test JVM is cut at `[test] idle-timeout` with the test named and
+  its stack). **Build as imported, tests short:** gson (21 failures: ITs that need `verify`'s
+  ProGuard, R8 and bnd output run in the default suite, JPMS module-path tests, test protos not
+  generated), hoplite (241/26 against Gradle's 263/4: tests Gradle runs on its JDK 11 toolchain
+  need `--add-opens` on 17+). **Blocked:** guava (its multi-release jars build since branch
+  `testrun` and guava-testlib's 98,200 tests pass; as imported Error Prone's processor path lacks
+  guava itself, and guava-tests' test compile needs a JDK-internal package `--release 17` hides),
+  assertj (stopped at multi-release jars, not re-run since `testrun`), Quarkus, mockito (resources
   Gradle tasks generate, a member's test classes). Branch `importfix` (S12): a POM's Java 8 to 16
   kept with `--release`; Maven source templates as `[java.resources] source-templates`, a keyed
   generation action; no `pom.xml` without a `jk.toml` read as a module in jkd; a Boot jar's main

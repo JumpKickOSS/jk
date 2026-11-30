@@ -26,6 +26,18 @@ The selection reaches the harness in the plan request. An unknown class, suite o
 error. If a selection is set that the harness does not report applying, the job fails and says so
 instead of running every test (`PlanResult.appliedTests`).
 
+## Test JVMs
+
+A suite's classes share test JVMs (as many as the machine's cores and the recorded walls say).
+`[java.test] classes-per-jvm = 1` runs each class in a fresh JVM, as Surefire's `reuseForks = false`
+(which `jk import` maps to it): a suite whose `jvm-args` size the heap for one class at a time
+(commons-io's `-Xmx25M`) needs it; a JVM per class costs a JVM start per class.
+
+A test JVM that prints nothing for `[test] idle-timeout` (default 10 minutes, stretched by the
+machine's load, for a JVM that pulls classes; 30 for a suite in one JVM) is taken for hung: its
+threads are dumped, each test it was running fails by name with the stack its thread stood at
+(`java:test-hung`), the dump goes to the step's output, and the JVM is killed. The run fails.
+
 ## Caching
 
 A green suite replays while what it read holds. Its key covers the files the tests were found to

@@ -85,5 +85,5 @@ resident memory.
 - `format --check` offline fails with a raw worker error when the formatter's jars are not in the
   store.
 - No `jkx` / `jk tool`, `jk trust`, `jk auth`, `jshell`, `mvn`/`gradle` passthrough, git or path
-  dependencies, or multi-release jars.
+  dependencies.
 - Driving an unmodified Maven or Gradle build (the old "attach mode") is not done.
