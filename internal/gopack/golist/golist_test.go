@@ -77,14 +77,17 @@ func TestList(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			pkgs, err := List(context.Background(), tt.r, "go", ".", nil)
+			pkgs, err := List(context.Background(), tt.r, "go", ".", nil, true)
 			if (err != nil) != tt.wantErr || len(pkgs) != tt.n {
 				t.Errorf("%d packages, err %v", len(pkgs), err)
 			}
 		})
 	}
-	if got := ListArgs(); !slices.Equal(got, []string{"list", "-e", "-json", "-deps", "-test", "./..."}) {
+	if got := ListArgs(true); !slices.Equal(got, []string{"list", "-e", "-json", "-deps", "-test", "./..."}) {
 		t.Errorf("args %v", got)
+	}
+	if got := ListArgs(false, "./a"); !slices.Equal(got, []string{"list", "-e", "-json", "-deps", "./a"}) {
+		t.Errorf("args without tests %v", got)
 	}
 	if got := GoEnv(true); !slices.Equal(got, []string{"GOTOOLCHAIN=local", "GOPROXY=off"}) {
 		t.Errorf("env %v", got)

@@ -28,7 +28,7 @@ func TestRecordGoList(t *testing.T) {
 		t.Skip("run with -record to re-record")
 	}
 	mod, _ := filepath.Abs("testdata/planmod")
-	out, err := golist.ExecRunner{}.Run(context.Background(), "go", mod, []string{"GOTOOLCHAIN=local", "GOPROXY=off", "GOFLAGS=-mod=mod"}, golist.ListArgs()...)
+	out, err := golist.ExecRunner{}.Run(context.Background(), "go", mod, []string{"GOTOOLCHAIN=local", "GOPROXY=off", "GOFLAGS=-mod=mod"}, golist.ListArgs(true)...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -205,7 +205,7 @@ func TestPlanVerbs(t *testing.T) {
 
 func TestPlanActions(t *testing.T) {
 	res, r := planFixture(t, "build", nil, `{"go":{"targets":["linux/arm64","windows/amd64"],"tags":["netgo"],"vet":true}}`)
-	if len(r.calls) != 2 || !slices.Equal(r.calls[0], []string{"env", "-json"}) || !slices.Equal(r.calls[1], golist.ListArgs()) {
+	if len(r.calls) != 2 || !slices.Equal(r.calls[0], []string{"env", "-json"}) || !slices.Equal(r.calls[1], golist.ListArgs(true)) {
 		t.Errorf("go calls %v", r.calls)
 	}
 	tok := Token("1.27.3", linuxAmd64)
@@ -556,5 +556,77 @@ func TestTreeDigestRemembersByStamp(t *testing.T) {
 	}
 	if c, d := treeDigest(dir, []string{f}), treeDigest(dir, []string{f}); c != d {
 		t.Fatal("an unchanged tree changed digest")
+	}
+}
+
+// A plan lists test variants (go list -test) only when it runs tests or go vet: jk build -S lists
+// as go build ./... loads, so a cold module cache does not fetch the modules only tests import
+// (helm: 169 modules against 163, 1.8 s on a cold cache).
+func TestPlanListsTestsOnlyWhenItTests(t *testing.T) {
+	tests := []struct {
+		verb  string
+		req   *protocol.BuildRequest
+		vet   string
+		tests bool
+	}{
+		{"build", &protocol.BuildRequest{SkipTests: true}, "", false},
+		{"build", nil, "", true},
+		{"build", &protocol.BuildRequest{SkipTests: true}, `{"go":{"vet":true}}`, true},
+		{"compile", nil, "", false},
+		{"package", nil, "", false},
+		{"run", nil, "", false},
+		{"test", nil, "", true},
+		{"check", nil, "", true},
+	}
+	for _, tt := range tests {
+		t.Run(fmt.Sprintf("%s %+v %s", tt.verb, tt.req, tt.vet), func(t *testing.T) {
+			_, r := planFixture(t, tt.verb, tt.req, tt.vet)
+			if len(r.calls) != 2 || !slices.Equal(r.calls[1], golist.ListArgs(tt.tests)) {
+				t.Errorf("go calls %v, want the list with tests=%v", r.calls, tt.tests)
+			}
+		})
+	}
+}
+
+// With the real go command and no module source at all: a module only a test imports is never
+// needed by a build's plan (offline, an empty module cache), and the test's plan says it is missing.
+func TestPlanBuildNeedsNoTestOnlyModule(t *testing.T) {
+	goBin, err := exec.LookPath("go")
+	if err != nil {
+		t.Skip("no go binary")
+	}
+	mod := filepath.Join(t.TempDir(), "m")
+	files := map[string]string{
+		"go.mod":          "module example.com/m\n\ngo 1.24\n\nrequire example.com/testonly v1.0.0\n",
+		"lib/lib.go":      "package lib\n\nfunc F() int { return 1 }\n",
+		"lib/lib_test.go": "package lib\n\nimport (\n\t\"testing\"\n\n\t\"example.com/testonly\"\n)\n\nfunc TestF(t *testing.T) { testonly.X() }\n",
+	}
+	for f, body := range files {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(mod, f)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(mod, f), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("GOMODCACHE", filepath.Join(t.TempDir(), "modcache"))
+	t.Setenv("GOFLAGS", "-mod=mod")
+	t.Setenv("GOPROXY", "off")
+	t.Setenv("GOWORK", "off")
+	t.Setenv("GOCACHE", filepath.Join(t.TempDir(), "gocache"))
+	for _, tests := range []bool{false, true} {
+		pkgs, err := golist.List(context.Background(), golist.ExecRunner{}, goBin, mod, golist.GoEnv(true), tests)
+		if err != nil {
+			t.Fatal(err)
+		}
+		missing := false
+		for _, pk := range pkgs {
+			if pk.Error != nil && strings.Contains(pk.Error.Err, "testonly") || strings.Contains(pk.ImportPath, "testonly") {
+				missing = true
+			}
+		}
+		if missing != tests {
+			t.Errorf("tests=%v: the test-only module named %v", tests, missing)
+		}
 	}
 }

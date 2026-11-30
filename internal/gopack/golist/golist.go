@@ -169,9 +169,15 @@ func ParseList(data []byte) ([]*Package, error) {
 	}
 }
 
-// ListArgs are the arguments the pack lists a member with.
-func ListArgs(patterns ...string) []string {
-	args := []string{"list", "-e", "-json", "-deps", "-test"}
+// ListArgs are the arguments the pack lists a member with: its packages and their dependencies,
+// and with tests the test variants and what only they import (go list -test, which fetches the
+// test-only modules on a cold module cache: a build that runs no test lists without it, as go
+// build ./... loads only what it builds).
+func ListArgs(tests bool, patterns ...string) []string {
+	args := []string{"list", "-e", "-json", "-deps"}
+	if tests {
+		args = append(args, "-test")
+	}
 	if len(patterns) == 0 {
 		patterns = []string{"./..."}
 	}
@@ -188,9 +194,9 @@ func GoEnv(offline bool) []string {
 	return env
 }
 
-// List runs go list -e -json -deps -test over patterns in dir.
-func List(ctx context.Context, r Runner, goBin, dir string, env []string, patterns ...string) ([]*Package, error) {
-	out, runErr := r.Run(ctx, goBin, dir, env, ListArgs(patterns...)...)
+// List runs go list -e -json -deps (and -test with tests) over patterns in dir.
+func List(ctx context.Context, r Runner, goBin, dir string, env []string, tests bool, patterns ...string) ([]*Package, error) {
+	out, runErr := r.Run(ctx, goBin, dir, env, ListArgs(tests, patterns...)...)
 	pkgs, err := ParseList(out)
 	if err != nil {
 		if runErr != nil {

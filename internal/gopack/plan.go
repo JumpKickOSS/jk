@@ -182,7 +182,7 @@ func (p *Pack) planMember(ctx context.Context, in protocol.PlanParams, m protoco
 		return nil, []protocol.Diagnostic{{Severity: protocol.SeverityError, Code: "go:env", Message: err.Error()}}, nil
 	}
 	pc.goenv = ge
-	pkgs, err := p.lists.list(ctx, p.opts.Runner, goBin, m.Dir, ge.listKey+"\x00"+strings.Join(golist.GoEnv(offline), "\x00"), env)
+	pkgs, err := p.lists.list(ctx, p.opts.Runner, goBin, m.Dir, ge.listKey+"\x00"+strings.Join(golist.GoEnv(offline), "\x00"), env, pc.listsTests(in.Verb))
 	if err != nil {
 		return nil, []protocol.Diagnostic{{Severity: protocol.SeverityError, Code: "go:list", Message: err.Error()}}, nil
 	}
@@ -232,35 +232,63 @@ func splitPos(s string) (string, int, int, bool) {
 	return strings.Join(parts[:n-2], ":"), line, col, true
 }
 
-// verbs: what each verb plans.
-func (pc *planCtx) actions(verb string) []protocol.Action {
-	var acts []protocol.Action
-	wantBuild, wantVet, wantLink, wantTest := false, false, false, false
+// steps is what a verb plans.
+type steps struct{ build, vet, link, test bool }
+
+// wants is what verb plans; ok is false for a verb the pack plans nothing for. jk run plans only
+// links (runActions).
+func (pc *planCtx) wants(verb string) (w steps, ok bool) {
 	switch verb {
 	case "build":
 		// go build vets nothing and go test ./... vets what the tests compile (its default
 		// analyzers, as failures): the whole go vet ./... beside a build cost helm 1.7x go build's
 		// wall and 2.7x its peak (two go processes compiling the same packages at once). It is
 		// jk check's, and the build's when [go] vet = true.
-		wantBuild, wantLink, wantTest = true, true, true
-		wantVet = pc.config.Vet != nil && *pc.config.Vet
+		w = steps{build: true, link: true, test: true}
+		w.vet = pc.config.Vet != nil && *pc.config.Vet
 		if pc.request != nil && pc.request.SkipTests {
-			wantTest = false
+			w.test = false
 		}
 		if pc.request != nil && pc.request.TestOnly {
-			wantVet, wantLink = false, false
+			w.vet, w.link = false, false
 		}
 	case "test":
 		// go test ./... compiles and reports every package, with tests or not, and a narrowed run
 		// what the selected packages need: no go build before it.
-		wantTest = true
+		w.test = true
 	case "compile":
-		wantBuild = true
+		w.build = true
 	case "check", "vet", "lint":
-		wantVet = true
+		w.vet = true
 	case "package", "dist":
-		wantBuild, wantLink = true, true
+		w.build, w.link = true, true
 	case "run":
+		w.link = true
+	default:
+		return w, false
+	}
+	if pc.config.Vet != nil && !*pc.config.Vet {
+		w.vet = false
+	}
+	return w, true
+}
+
+// listsTests reports whether verb's plan reads test variants: a test step, or go vet, which
+// checks the test files. A build without them lists as go build ./... loads, so a cold module
+// cache does not fetch the modules only tests import.
+func (pc *planCtx) listsTests(verb string) bool {
+	w, _ := pc.wants(verb)
+	return w.test || w.vet
+}
+
+// actions: what each verb plans.
+func (pc *planCtx) actions(verb string) []protocol.Action {
+	var acts []protocol.Action
+	w, ok := pc.wants(verb)
+	if !ok {
+		return nil
+	}
+	if verb == "run" {
 		// The programs jk run can start: each main package linked for this machine (only the one a
 		// narrowed request names), marked as a program. Nothing else is built.
 		for _, pk := range pc.mainPackages() {
@@ -272,12 +300,8 @@ func (pc *planCtx) actions(verb string) []protocol.Action {
 			acts = append(acts, a)
 		}
 		return acts
-	default:
-		return nil
 	}
-	if pc.config.Vet != nil && !*pc.config.Vet {
-		wantVet = false
-	}
+	wantBuild, wantVet, wantLink, wantTest := w.build, w.vet, w.link, w.test
 	build := pc.id("go:build", "")
 	// The host's executables come from the build itself when it builds the whole module anyway.
 	hostBins := wantBuild && wantLink && pc.buildWritesMains()

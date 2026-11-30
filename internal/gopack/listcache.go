@@ -34,15 +34,21 @@ type listEntry struct {
 	pkgs  []*golist.Package
 }
 
-func (c *listCache) list(ctx context.Context, r golist.Runner, goBin, dir, envKey string, env []string) ([]*golist.Package, error) {
-	key := dir + "\x00" + goBin + "\x00" + envKey
+// list answers from the answer with tests when it holds, since it names every package the one
+// without them does (and more: the test variants, which a plan without tests never reads).
+func (c *listCache) list(ctx context.Context, r golist.Runner, goBin, dir, envKey string, env []string, tests bool) ([]*golist.Package, error) {
+	base := dir + "\x00" + goBin + "\x00" + envKey + "\x00"
+	key := base + fmt.Sprint(tests)
 	c.mu.Lock()
 	e, ok := c.entries[key]
+	if !ok && !tests {
+		e, ok = c.entries[base+"true"]
+	}
 	c.mu.Unlock()
 	if ok && stamp(e.paths) == e.stamp {
 		return e.pkgs, nil
 	}
-	pkgs, err := golist.List(ctx, r, goBin, dir, env)
+	pkgs, err := golist.List(ctx, r, goBin, dir, env, tests)
 	if err != nil {
 		return nil, err
 	}

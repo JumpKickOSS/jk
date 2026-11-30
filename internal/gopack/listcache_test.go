@@ -45,7 +45,7 @@ func TestListCache(t *testing.T) {
 	var c listCache
 	list := func() int {
 		t.Helper()
-		if _, err := c.list(context.Background(), r, goBin, mod, "env", golist.GoEnv(true)); err != nil {
+		if _, err := c.list(context.Background(), r, goBin, mod, "env", golist.GoEnv(true), true); err != nil {
 			t.Fatal(err)
 		}
 		return int(r.n.Load())
@@ -89,5 +89,12 @@ func TestListCache(t *testing.T) {
 		if got := list(); got != s.runs {
 			t.Fatalf("%s: go list ran %d times in all, want %d", s.name, got, s.runs)
 		}
+	}
+	// A plan without tests is answered from the answer with them (a superset), not listed again.
+	if _, err := c.list(context.Background(), r, goBin, mod, "env", golist.GoEnv(true), false); err != nil {
+		t.Fatal(err)
+	}
+	if got := int(r.n.Load()); got != 6 {
+		t.Errorf("a list without tests after one with them ran go list (%d runs in all, want 6)", got)
 	}
 }
