@@ -69,7 +69,7 @@ func (b *binder) Bind(ctx context.Context, h *pack.Host, member string, reqs []p
 		if r.Role != "" {
 			// A role's request is the pack's own: neither the member's manifest request nor the
 			// lock's pin (both the member's) applies, and one that cannot be bound leaves the
-			// role to the member's toolchain, said once per job.
+			// role to the member's toolchain, with a note for the member.
 			bt, err := b.bind(ctx, h, r, nil)
 			if err != nil {
 				if ctx.Err() != nil {
