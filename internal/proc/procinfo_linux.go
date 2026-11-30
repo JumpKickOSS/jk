@@ -20,11 +20,28 @@ func ProcessAlive(pid int) bool {
 	if pid <= 0 {
 		return false
 	}
-	if err := syscall.Kill(pid, 0); err != nil && !errors.Is(err, syscall.EPERM) {
+	return processAlive(pid, signal0, statFields)
+}
+
+func signal0(pid int) error { return syscall.Kill(pid, 0) }
+
+// processAlive is ProcessAlive over its two probes. A zombie answers the signal and its stat says
+// "Z"; one its parent reaps between the probes answers the signal and then has no stat: it is
+// gone, not alive, unless it still answers (a stat this process may not read). Taken as alive,
+// such a group leader made the reaper skip what a dead daemon's child left in its group (a
+// zombie the user's service manager reaps late under load: "reaped 0 groups; grandchild alive").
+func processAlive(pid int, signal func(int) error, stat func(int) ([]string, string, bool)) bool {
+	answers := func() bool {
+		err := signal(pid)
+		return err == nil || errors.Is(err, syscall.EPERM)
+	}
+	if !answers() {
 		return false
 	}
-	_, state, ok := statFields(pid)
-	return !ok || state != "Z"
+	if _, state, ok := stat(pid); ok {
+		return state != "Z"
+	}
+	return answers()
 }
 
 // ProcessStart reports when pid started.

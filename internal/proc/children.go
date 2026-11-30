@@ -140,10 +140,14 @@ func reapDead(dir string) int {
 // a process with the leader's pid runs, it must be that leader (same start); when none does, the
 // id cannot have been handed to a new group (the OS keeps a group's id from reuse while any
 // member lives), so whatever answers to it is what the dead daemon's child left.
+//
+// A leader that is alive at the first look and gone at the second (reaped in between) is dead:
+// only a live process that is not the recorded leader, or whose start is unknown, spares the
+// group.
 func killLeftGroup(pgid int, start int64) bool {
 	if ProcessAlive(pgid) {
 		leader := Owner{PID: pgid, StartMillis: start}
-		if !leader.running() {
+		if !leader.running() && ProcessAlive(pgid) {
 			return false
 		}
 	}
