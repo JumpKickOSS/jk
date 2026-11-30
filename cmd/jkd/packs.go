@@ -7,9 +7,8 @@ import (
 	"jumpkick.build/jk/internal/gopack"
 	"jumpkick.build/jk/internal/graph"
 	"jumpkick.build/jk/internal/pipeline"
-	sqlpack "jumpkick.build/jk/packs/sql"
-
 	nodepack "jumpkick.build/jk/packs/node"
+	sqlpack "jumpkick.build/jk/packs/sql"
 )
 
 // builtinPacks are the packs jkd hosts in its own process: the Go pack, whose helper
