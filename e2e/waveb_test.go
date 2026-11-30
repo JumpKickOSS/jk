@@ -708,6 +708,7 @@ func TestJavaNewEveryTemplate(t *testing.T) {
 		}
 		// Then jk guard, the first thing a new user's agent runs: the starter guard pack the
 		// template extends is pinned in jkd's lock ([[pack.java.guards]]) and its rules pass.
+		noFormatFirstOffline(t, filepath.Join(top, name))
 		guard := dayOneStep(t, e, filepath.Join(top, name), &log, "guard", "guard")
 		if !strings.HasPrefix(guard, "pass") {
 			row(fmt.Sprintf("test passed (%d cases); run %s; guard %s", n, strings.TrimPrefix(run, "pass "), guard))

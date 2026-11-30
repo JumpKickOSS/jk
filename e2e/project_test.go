@@ -141,7 +141,44 @@ func TestJavaNew(t *testing.T) {
 
 	// jk guard, as a new user's agent runs it next: the starter pack the template extends ships in
 	// the pack, is pinned in jkd's lock ([[pack.java.guards]]) and its rules load and pass.
+	noFormatFirstOffline(t, demo)
 	starterPackGuard(t, e, demo)
+}
+
+// noFormatFirstOffline turns [format] enforce off in dir's jk.toml when the test is offline, and
+// says so: the formatters' jars (google-java-format 1.34.1 among them) are in none of this
+// machine's stores, so the pass jk guard runs first could only fail there, and a failed step fails
+// the verb (TestJavaGuardOfflineFormatFails). With JK_E2E_NETWORK=1 the pass fetches them and runs.
+func noFormatFirstOffline(t *testing.T, dir string) {
+	t.Helper()
+	if os.Getenv("JK_E2E_NETWORK") == "1" {
+		return
+	}
+	f := filepath.Join(dir, "jk.toml")
+	b, err := os.ReadFile(f)
+	if err != nil {
+		return
+	}
+	lines := strings.Split(string(b), "\n")
+	in, changed := false, false
+	for i, l := range lines {
+		trim := strings.TrimSpace(l)
+		if strings.HasPrefix(trim, "[") {
+			in = trim == "[format]"
+			continue
+		}
+		if k, v, ok := strings.Cut(trim, "="); in && ok && strings.TrimSpace(k) == "enforce" && strings.HasPrefix(strings.TrimSpace(v), "true") {
+			lines[i] = "enforce = false"
+			changed = true
+		}
+	}
+	if !changed {
+		return
+	}
+	if err := os.WriteFile(f, []byte(strings.Join(lines, "\n")), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("JK_E2E_NETWORK unset: [format] enforce off in %s (the formatters' jars are not in the seeded stores)", f)
 }
 
 // starterPackGuard runs jk guard in a project made from a template that extends the library

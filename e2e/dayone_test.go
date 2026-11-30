@@ -124,6 +124,7 @@ func TestJavaDayOneExamples(t *testing.T) {
 		// The scenario's own checks past jk build: jk commands as above, anything else through sh
 		// (its scripts find this jk on PATH); a script of the examples repository is not copied.
 		var checks []string
+		noFormatFirstOffline(t, dir)
 		for i, c := range sc.Check {
 			f := strings.Fields(c)
 			switch {
