@@ -2,14 +2,17 @@
 package cc.jumpkick.pack;
 
 import cc.jumpkick.config.JkBuildParser;
+import cc.jumpkick.guard.rules.GuardPacks;
 import cc.jumpkick.guard.rules.GuardsPresence;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.lock.Lockfile;
+import cc.jumpkick.lock.LockfileReader;
 import cc.jumpkick.lock.LockfileWriter;
 import cc.jumpkick.model.BuildBlock;
 import cc.jumpkick.model.DenyPolicy;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -285,8 +288,10 @@ final class Quality {
      * The facts of jkd's lock for the guard root {@code root}, as the jk-format {@code jk-lock.toml}
      * the guard's rules read ({@code LockfileReader} through the overlay, {@link GuardRun}): the
      * rows of the members under the root ({@link #memberRows}), and a {@code [[plugin]]} row per
-     * rule pack the Java section pins for it. {@code null} for a jk workspace whose members read its own jk-format lock
-     * ({@link GuardPins#ownLock}), which the guard reads as it is.
+     * rule pack the Java section pins for it. A jk workspace whose members read its own jk-format
+     * lock ({@link GuardPins#ownLock}), which jkd never writes, is that lock as it is ({@code null}),
+     * or, where its rules file extends a starter pack this pack ships, that lock with the shipped
+     * pack's pin in place of the one it records ({@link #ownLockView}).
      */
     static @Nullable String lockView(
             Path root,
@@ -296,7 +301,7 @@ final class Quality {
             Resolutions resolutions,
             List<Object> diags)
             throws Exception {
-        if (GuardPins.ownLock(owner)) return null;
+        if (GuardPins.ownLock(owner)) return ownLockView(root, diags);
         Lockfile base = null;
         Map<String, Lockfile> byMember = new TreeMap<>();
         Map<String, Lockfile.PluginEntry> plugins = new TreeMap<>();
@@ -319,6 +324,39 @@ final class Quality {
                 : new Lockfile(Lockfile.CURRENT_VERSION, "jkd", Lockfile.RESOLUTION_ALGORITHM, List.of());
         return LockfileWriter.render(
                 view.withArtifacts(memberRows(byMember)).withPlugins(new ArrayList<>(plugins.values())));
+    }
+
+    /**
+     * A jk workspace's own lock for its guard, with a {@code [[plugin]]} row for each starter pack its
+     * rules file extends at this pack's version, the pack's own bytes ({@link GuardPins#shippedFor}):
+     * the Java jk's lock pins its own release's packs, which no repository serves once removed, and
+     * jkd never writes that file. {@code null} (the file as it is) when the root extends no shipped
+     * pack.
+     */
+    static @Nullable String ownLockView(Path root, List<Object> diags) throws IOException {
+        Map<String, Lockfile.PluginEntry> shipped = new TreeMap<>();
+        for (String declared : GuardPacks.declared(root)) {
+            GuardPacks.Coordinate c = GuardPacks.Coordinate.parse(declared);
+            GuardPins.Shipped s = c == null ? null : GuardPins.shippedFor(c);
+            if (c == null || s == null) continue;
+            shipped.put(
+                    c.gav(),
+                    new GuardPins.Pin(".", c.ga(), c.version(), s.sha256(), GuardPins.SHIPPED_SOURCE).plugin());
+        }
+        Path file = JavaWorkspace.lockFile(root);
+        if (shipped.isEmpty() || file == null) return null;
+        Lockfile disk = LockfileReader.read(file);
+        List<Lockfile.PluginEntry> plugins = new ArrayList<>();
+        for (Lockfile.PluginEntry e : disk.plugins()) {
+            if (!shipped.containsKey(e.coordinate() + ":" + e.version())) plugins.add(e);
+        }
+        plugins.addAll(shipped.values());
+        diags.add(J.obj(
+                "severity", "info",
+                "code", "java:guards",
+                "message", "the guard reads " + file + " (the jk workspace's own lock) with the pin of "
+                        + String.join(", ", shipped.keySet()) + " from the Java pack, which ships it"));
+        return LockfileWriter.render(disk.withPlugins(plugins));
     }
 
     /**
