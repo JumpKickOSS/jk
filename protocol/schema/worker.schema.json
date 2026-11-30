@@ -88,6 +88,9 @@
         "perSlotBytes": {
           "$ref": "common.schema.json#/$defs/Bytes",
           "description": "What each execution a worker runs at once past the first adds to its budget: a worker offered n slots is sized at defaultBytes + (n-1) * perSlotBytes (then held to maxBytes). Unset, a worker's budget does not grow with its slots."
+        },
+        "outOfMemory": {
+          "$ref": "common.schema.json#/$defs/OutOfMemory"
         }
       },
       "required": [
@@ -241,6 +244,10 @@
             "type": "string"
           },
           "description": "The outermost test containers that passed under this action's key in an earlier run that was red: a test action may leave them out and name them in leftOut."
+        },
+        "childBytes": {
+          "$ref": "common.schema.json#/$defs/Bytes",
+          "description": "What jkd leased for the processes this execution starts (cost.childBytes, or more when an earlier run needed more): the worker sizes them to it."
         }
       },
       "required": [
@@ -385,6 +392,10 @@
             "type": "string"
           },
           "description": "The settled test containers the execution did not run; jkd replays what they reported under this key before."
+        },
+        "childPeakBytes": {
+          "$ref": "common.schema.json#/$defs/Bytes",
+          "description": "The most the processes the execution started held together, resident: what jkd reserves for them next time. Absent: not measured."
         }
       },
       "required": [

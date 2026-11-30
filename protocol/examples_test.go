@@ -81,7 +81,8 @@ var (
 	exLaunch = WorkerLaunch{
 		Pool: "javac", Argv: []string{"${toolchain}/bin/java", "-Xmx${memoryMiB}m", "-jar", "${pack}/worker.jar"},
 		Env: map[string]string{"JK_WORKER": "1"}, Toolchain: "jdk",
-		Memory:      MemorySpec{DefaultBytes: 1 << 30, MinBytes: 256 << 20, MaxBytes: 8 << 30},
+		Memory: MemorySpec{DefaultBytes: 1 << 30, MinBytes: 256 << 20, MaxBytes: 8 << 30,
+			OutOfMemory: &OutOfMemory{ExitCodes: []int{3}, Signals: []string{"killed"}, Lines: []string{"java.lang.OutOfMemoryError"}}},
 		Concurrency: 4, Reuse: "warm", IdleMs: 600000,
 	}
 	exAction = Action{

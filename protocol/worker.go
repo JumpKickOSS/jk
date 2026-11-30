@@ -49,6 +49,21 @@ type MemorySpec struct {
 	MinBytes     int64 `json:"minBytes,omitempty"`
 	MaxBytes     int64 `json:"maxBytes,omitempty"`
 	PerSlotBytes int64 `json:"perSlotBytes,omitempty"`
+	// OutOfMemory says how a worker of this pool dies of memory. jkd runs the executions such a
+	// death cut short again on a worker with a larger budget (a bounded number of times, each a
+	// warning on the step), and remembers the larger budget for the next run. Unset, a death is a
+	// failure like any other.
+	OutOfMemory *OutOfMemory `json:"outOfMemory,omitempty"`
+}
+
+// OutOfMemory is how a process of one runtime dies for lack of memory: an exit code it then exits
+// with (a JVM's ExitOnOutOfMemoryError exits 3), a signal that ends it ("killed": the kernel's or
+// a cgroup's OOM kill; "aborted": Node's heap-limit abort), or a text one of its last stderr lines
+// contains ("java.lang.OutOfMemoryError", "JavaScript heap out of memory"). Any one matches.
+type OutOfMemory struct {
+	ExitCodes []int    `json:"exitCodes,omitempty"`
+	Signals   []string `json:"signals,omitempty"`
+	Lines     []string `json:"lines,omitempty"`
 }
 
 // WorkerHelloParams: worker/hello (jkd → worker), first on the pipe.
@@ -103,6 +118,9 @@ type ExecuteParams struct {
 	// earlier run that was red: a test action may leave them out, says which in
 	// ExecuteResult.leftOut, and jkd replays what they reported then.
 	Settled []string `json:"settled,omitempty"`
+	// ChildBytes is what jkd leased for the processes this execution starts (the action's
+	// cost.childBytes, or more when an earlier run needed more): a worker sizes them to it.
+	ChildBytes int64 `json:"childBytes,omitempty"`
 }
 
 // EnvActivation is an environment change: directories put in front of PATH (absolute, first
@@ -146,6 +164,9 @@ type ExecuteResult struct {
 	Uncacheable string `json:"uncacheable,omitempty"`
 	// LeftOut are the Settled containers the execution did not run.
 	LeftOut []string `json:"leftOut,omitempty"`
+	// ChildPeakBytes is the most the processes the execution started held together, resident:
+	// what jkd reserves for them next time. 0 is not measured.
+	ChildPeakBytes int64 `json:"childPeakBytes,omitempty"`
 }
 
 // ProducedOutput is what an execution produced for one declared output.

@@ -1090,6 +1090,9 @@ type Exec struct {
 	// the client; the same name for both interleaves them.
 	Stdout string `json:"stdout,omitempty"`
 	Stderr string `json:"stderr,omitempty"`
+	// OutOfMemory says how the process dies of memory: jkd then runs it again with twice the
+	// memory (${memoryBytes}), a bounded number of times, each a warning on the step.
+	OutOfMemory *OutOfMemory `json:"outOfMemory,omitempty"`
 }
 
 // Cost is what an action is expected to take.
@@ -1102,6 +1105,9 @@ type Cost struct {
 	// its pool's memory alone, so one worker can run several such executions at once; the
 	// worker's resident tree is charged less what its executions' children lease.
 	ChildBytes int64 `json:"childBytes,omitempty"`
+	// Scale is a number the action's memory grows with, in the pack's own unit (source bytes for a
+	// compile, test classes for a suite): jkd predicts a run's peak from a remembered one by it.
+	Scale int64 `json:"scale,omitempty"`
 }
 
 // TestReporting says how an action reports test results: neutral (its worker streams them) or

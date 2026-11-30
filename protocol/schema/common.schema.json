@@ -436,6 +436,36 @@
       "description": "A package in an ecosystem: <system>:<name>, e.g. maven:org.slf4j:slf4j-api, npm:react, go:golang.org/x/sys.",
       "type": "string",
       "pattern": "^[a-z][a-z0-9-]*:.+$"
+    },
+    "OutOfMemory": {
+      "description": "How a process of one runtime dies for lack of memory; any one item matches. jkd runs what such a death cut short again with twice the memory, at most three times, each a warning on the step, and remembers the larger figure.",
+      "type": "object",
+      "properties": {
+        "exitCodes": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          },
+          "description": "Exit codes the runtime exits with when it runs out (a JVM's ExitOnOutOfMemoryError: 3)."
+        },
+        "signals": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Signals that end it, as jkd names them (killed: an OOM kill; aborted: Node's heap-limit abort)."
+        },
+        "lines": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Texts one of its last stderr lines contains (java.lang.OutOfMemoryError, JavaScript heap out of memory)."
+        }
+      },
+      "additionalProperties": false
     }
   }
 }

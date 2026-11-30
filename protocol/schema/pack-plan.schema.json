@@ -664,6 +664,9 @@
           "type": "string",
           "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
           "description": "The same for standard error. Naming the same output as stdout interleaves both streams into it in the order the lines arrive."
+        },
+        "outOfMemory": {
+          "$ref": "common.schema.json#/$defs/OutOfMemory"
         }
       },
       "required": [
@@ -691,6 +694,11 @@
         "childBytes": {
           "$ref": "common.schema.json#/$defs/Bytes",
           "description": "With a worker run: what the processes the execution starts hold together, leased for the execution apart from the worker, which is sized from its pool alone."
+        },
+        "scale": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "A number the action's memory grows with, in the pack's own unit (source bytes for a compile, test classes for a suite): jkd predicts a run's peak from a remembered one by it."
         }
       },
       "additionalProperties": false

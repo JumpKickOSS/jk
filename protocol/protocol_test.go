@@ -364,7 +364,7 @@ func register(file string, pairs ...any) {
 func init() {
 	c := "common.schema.json"
 	register(c, (*Platform)(nil), "Platform", (*Location)(nil), "Location", (*Snippet)(nil), "Snippet",
-		(*Diagnostic)(nil), "Diagnostic", (*TestID)(nil), "TestId", (*TestResult)(nil), "TestResult",
+		(*Diagnostic)(nil), "Diagnostic", (*OutOfMemory)(nil), "OutOfMemory", (*TestID)(nil), "TestId", (*TestResult)(nil), "TestResult",
 		(*SlowCase)(nil), "SlowCase", (*TestContainerResult)(nil), "TestContainerResult", (*Finding)(nil), "Finding")
 	register(sEnv, (*ErrorObject)(nil), "Error", (*cancelParams)(nil), "CancelParams")
 	register(sSession, (*HelloParams)(nil), "HelloParams", (*ClientInfo)(nil), "ClientInfo",
