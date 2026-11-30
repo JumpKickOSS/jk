@@ -368,6 +368,7 @@ public final class PomImporter {
                         .withWar(packaging.war())
                         .withJlink(jlink(em, mainClass, helidon, report)))
                 .build();
+        jkBuild = withTestRelease(jkBuild, em.model());
         jkBuild = NullnessImport.map(jkBuild, report);
         Map<String, String> manifest = new LinkedHashMap<>(PluginFacts.manifestEntries(em.model()));
         // A [multi-release] jar carries the attribute already.
@@ -411,7 +412,7 @@ public final class PomImporter {
             ImportReport.Builder report) {
         // A POM's direct version is the version Maven used, whatever a transitive asked for.
         BuildBlock build = BuildBlock.EMPTY.withTestFailures(tests.failures());
-        PluginFacts.CompilerArgs args = PluginFacts.compilerArgs(model);
+        PluginFacts.CompilerArgs args = withoutModuleLints(model, PluginFacts.compilerArgs(model), report);
         if (args.split()) {
             build = build.withJavac(new JavacConfig(Map.of(), args.main(), new JavacConfig(Map.of(), args.test())));
             report.warning("<compilerArgs> split into [javac] args and [javac.test] args");
@@ -739,11 +740,22 @@ public final class PomImporter {
         return CiFriendlyVersions.FALLBACK;
     }
 
+    /** The first {@code --release} that compiles a module descriptor. */
+    private static final int MODULES = 9;
+
     private static int javaLevel(Model model, ImportReport.Builder report) {
         Optional<PluginFacts.CompilerLevel> declared = PluginFacts.compilerLevel(model);
         if (declared.isEmpty()) return 25;
         int release = declared.get().release();
         if (release >= PluginFacts.JAVA_FLOOR) return release;
+        if (release < MODULES && declaresModule(model)) {
+            // Maven compiles the classes at the level and module-info.java apart (an excluded
+            // descriptor that ModiTect or a second compiler execution adds, gson's); jk compiles
+            // the main tree in one javac, which needs 9 for the descriptor.
+            report.warning(declared.get().origin() + " " + release + " written as java = " + MODULES
+                    + ": the main sources hold module-info.java, which compiles from --release " + MODULES);
+            return MODULES;
+        }
         if (release >= JavaRelease.OLDEST) {
             // Kept: the toolchain JDK cross-compiles with --release, as Maven's newer javac does; a
             // raise would change what compiles (an API overload added later is ambiguous at 17).
@@ -754,6 +766,58 @@ public final class PomImporter {
         report.warning(declared.get().origin() + " " + release + " raised to java = " + JavaRelease.OLDEST
                 + ", the oldest --release a current javac has");
         return JavaRelease.OLDEST;
+    }
+
+    /**
+     * {@code build} with {@code [javac.test] release} when the POM compiles its tests above the
+     * module's level ({@code maven.compiler.testRelease}: gson's library at 8, its tests at 11 or
+     * 17), so a suite that uses a newer API than the library compiles as under Maven.
+     */
+    private static JkBuild withTestRelease(JkBuild build, Model model) {
+        int level = build.project().java();
+        Optional<Integer> test = PluginFacts.testLevel(model);
+        if (test.isEmpty() || level <= 0 || test.get() <= level) return build;
+        JavacConfig main = build.build().javac();
+        JavacConfig tests = main.forTests();
+        JavacConfig withRelease = new JavacConfig(
+                main.plugins(), main.args(), new JavacConfig(tests.plugins(), tests.args(), null, test.get()), null);
+        return build.withBuild(build.build().withJavac(withRelease));
+    }
+
+    /**
+     * {@code args} with javac's {@code exports} lint off when Maven's compile excluded the
+     * {@code module-info.java} jk compiles with the classes (gson: the descriptor ModiTect adds at
+     * package): under Maven the classes were no module, so {@code -Xlint:all} never ran the module
+     * lints, and with gson's {@code -Werror} their warnings would fail a compile Maven's passes.
+     */
+    private static PluginFacts.CompilerArgs withoutModuleLints(
+            Model model, PluginFacts.CompilerArgs args, ImportReport.Builder report) {
+        boolean excluded = PluginFacts.compilerSourceGlobs(model, "excludes", false).stream()
+                .anyMatch(g -> g.equals("module-info.java") || g.endsWith("/module-info.java"));
+        boolean linted = args.main().stream().anyMatch(a -> a.startsWith("-Xlint") && !a.equals("-Xlint:none"));
+        if (!excluded || !linted || !declaresModule(model)) return args;
+        report.warning("module-info.java, which Maven's compile excluded, compiles with the classes: -Xlint:-exports"
+                + " added, so the module lints Maven never ran stay off");
+        List<String> main = new ArrayList<>(args.main());
+        main.add("-Xlint:-exports");
+        List<String> test = new ArrayList<>(args.test());
+        if (test.stream().anyMatch(a -> a.startsWith("-Xlint") && !a.equals("-Xlint:none")))
+            test.add("-Xlint:-exports");
+        return new PluginFacts.CompilerArgs(main, test, args.granted());
+    }
+
+    /** True when the module's main source root holds a {@code module-info.java}. */
+    private static boolean declaresModule(Model model) {
+        String dir = model.getBuild() == null ? null : model.getBuild().getSourceDirectory();
+        Path root = dir != null
+                ? Path.of(dir)
+                : model.getProjectDirectory() == null
+                        ? null
+                        : model.getProjectDirectory().toPath().resolve("src/main/java");
+        if (root != null && !root.isAbsolute() && model.getProjectDirectory() != null) {
+            root = model.getProjectDirectory().toPath().resolve(root);
+        }
+        return root != null && Files.isRegularFile(root.resolve("module-info.java"));
     }
 
     private static @Nullable String toolchainPin(Model model, ImportReport.Builder report) {

@@ -198,6 +198,30 @@ final class PluginFacts {
         return Optional.empty();
     }
 
+    /**
+     * The test compile's own level: {@code maven.compiler.testRelease} (or {@code testTarget},
+     * {@code testSource}), else the compiler plugin's {@code <testRelease>} ({@code <testTarget>},
+     * {@code <testSource>}) on the plugin or an execution. Empty when the tests compile at the
+     * module's level.
+     */
+    static Optional<Integer> testLevel(Model model) {
+        Properties props = model.getProperties();
+        for (String key :
+                List.of("maven.compiler.testRelease", "maven.compiler.testTarget", "maven.compiler.testSource")) {
+            Optional<Integer> level = javaLevel(props.getProperty(key));
+            if (level.isPresent()) return level;
+        }
+        Optional<Plugin> compiler = lifecycleBoundPlugin(model, COMPILER);
+        if (compiler.isEmpty()) return Optional.empty();
+        for (Xpp3Dom config : configurations(compiler.get())) {
+            for (String key : List.of("testRelease", "testTarget", "testSource")) {
+                Optional<Integer> level = javaLevel(text(config.getChild(key)));
+                if (level.isPresent()) return level;
+            }
+        }
+        return Optional.empty();
+    }
+
     /** The level one compiler configuration names: its {@code <release>}, else {@code <target>}, else {@code <source>}. */
     static Optional<Integer> configuredLevel(Xpp3Dom config) {
         for (String key : COMPILER_CONFIG) {
