@@ -74,6 +74,9 @@ public final class LockOrchestrator {
     /** Whether each root's exact pin reads as a floor the graph may raise; see {@link #withPinsAsFloors}. */
     private boolean pinsAsFloors;
 
+    /** The {@code group:artifact}s a standalone solve holds only through a sibling; see {@link #withCarriedFloors}. */
+    private Set<String> carriedFloors = Set.of();
+
     /** The conditional dependencies the active plugins declare; see {@link #withConditionalDependencies}. */
     private List<ConditionalDependencies.Rule> conditionalRules = List.of();
 
@@ -327,6 +330,18 @@ public final class LockOrchestrator {
      */
     public LockOrchestrator withPinsAsFloors(boolean floors) {
         this.pinsAsFloors = floors;
+        return this;
+    }
+
+    /**
+     * Read the exact pins on {@code carried} as floors: a member solved on its own (jkd's
+     * workspace, member by member) holds them only because a sibling declares them, and a pin a
+     * sibling carries is the sibling's, an ordinary transitive version in this member's graph that
+     * a higher edge raises, as the workspace's member solve reads {@link Member#carried} (and as
+     * a published sibling's POM edge would be read).
+     */
+    public LockOrchestrator withCarriedFloors(Set<String> carried) {
+        this.carriedFloors = Set.copyOf(carried);
         return this;
     }
 
@@ -980,7 +995,10 @@ public final class LockOrchestrator {
      */
     private Predicate<String> unionFloorPins() {
         if (pinsAsFloors) return ga -> true;
-        if (members.isEmpty()) return ga -> false;
+        if (members.isEmpty()) {
+            Set<String> carried = carriedFloors;
+            return carried::contains;
+        }
         return ga -> !workspaceVersions.contains(ga);
     }
 

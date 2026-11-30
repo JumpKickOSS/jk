@@ -320,7 +320,18 @@ final class Resolutions {
      * sibling it reaches, sibling edges dropped.
      */
     JkBuild effective(Members.Member m) {
-        if (!WorkspaceMerge.hasWorkspaceDeps(m.build())) return m.build();
+        return applied(m).manifest();
+    }
+
+    /**
+     * {@link #effective}, with the {@code group:artifact}s the member holds only through a
+     * sibling: their pins are the sibling's, floors in this member's solve ({@link
+     * LockOrchestrator#withCarriedFloors}), as jk's workspace lock reads them. Gradle resolves each
+     * consumer apart and raises such a version (hoplite-aws-kotlin over hoplite-core's
+     * kotlinx-coroutines pin).
+     */
+    WorkspaceMerge.Applied applied(Members.Member m) {
+        if (!WorkspaceMerge.hasWorkspaceDeps(m.build())) return new WorkspaceMerge.Applied(m.build(), Set.of());
         List<JkBuild> siblings = new ArrayList<>();
         for (Members.Member s : members.all().values()) {
             if (!s.id().equals(m.id())) siblings.add(s.build());
@@ -332,7 +343,7 @@ final class Resolutions {
                 "group = " + Members.tomlScalar(group) + "\nname = \"jkd-workspace-root\"\nversion = \"0.0.0\"\n"
                         + members.catalogToml(m.id()),
                 m.dir().resolve(ManifestNames.MANIFEST));
-        return WorkspaceMerge.applyToModule(root, m.build(), siblings);
+        return WorkspaceMerge.applyToModuleCarrying(root, m.build(), siblings);
     }
 
     /** The member's resolution: from the lock text alone (frozen), else solved now. */
@@ -360,14 +371,18 @@ final class Resolutions {
             Path lockFile = JavaWorkspace.lockFile(m.javaRoot());
             if (lockFile != null) return fromWorkspaceLock(cas, m, lockFile);
         }
-        JkBuild eff = effective(m);
+        WorkspaceMerge.Applied applied = applied(m);
+        JkBuild eff = applied.manifest();
         Lockfile lock;
         if (lockText != null && "frozen".equals(mode)) {
             lock = LockfileReader.parse(lockText);
         } else {
             RepoGroup repos = repositories(eff, cas);
             LockOrchestrator lo =
-                    new LockOrchestrator(repos).withProjectDir(m.dir()).withJdkLevel(m.release());
+                    new LockOrchestrator(repos)
+                            .withProjectDir(m.dir())
+                            .withJdkLevel(m.release())
+                            .withCarriedFloors(applied.carried());
             boolean some = "update".equals(mode) && !update.isEmpty();
             if (lockText != null && ("lock".equals(mode) || some)) {
                 Lockfile prior = LockfileReader.parse(lockText);

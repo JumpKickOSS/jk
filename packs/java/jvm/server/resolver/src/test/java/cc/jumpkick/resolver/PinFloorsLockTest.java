@@ -23,6 +23,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Predicate;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -103,6 +104,21 @@ class PinFloorsLockTest {
         assertThat(row(lock, CRYPTOFS).version())
                 .as("nothing asks above the 2.10.0 pin, so it does not float to a newer release")
                 .isEqualTo("2.10.0");
+    }
+
+    /**
+     * A member solved on its own (jkd's workspace) holds the inject-api pin only because a sibling
+     * declares it: carried, the pin is the sibling's, a floor here, and rises to what cryptofs needs;
+     * the member's own pins stay exact (cryptofs at 2.10.0).
+     */
+    @Test
+    void a_pin_carried_from_a_sibling_is_a_floor_in_the_members_own_solve(@TempDir Path tempDir) throws Exception {
+        Lockfile lock = new LockOrchestrator(repoGroup(tempDir))
+                .withCarriedFloors(Set.of("jakarta.inject:jakarta.inject-api"))
+                .lock(project(), "test");
+
+        assertThat(row(lock, INJECT_API).version()).isEqualTo("2.0.1.MR");
+        assertThat(row(lock, CRYPTOFS).version()).isEqualTo("2.10.0");
     }
 
     /** A member's pin rises to the open floor a sibling's dependency declares. */
