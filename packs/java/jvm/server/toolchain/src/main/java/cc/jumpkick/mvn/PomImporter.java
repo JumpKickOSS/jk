@@ -819,13 +819,16 @@ public final class PomImporter {
      * lints off ({@code [multi-release]}, the pack's {@code MemberActions.versionedDescriptor}).
      */
     private static boolean descriptorVersioned(Model model) {
-        String root = Path.of(PluginFacts.mainSourceDirectory(model)).normalize().toString();
+        String root =
+                Path.of(PluginFacts.mainSourceDirectory(model)).normalize().toString();
         for (ReleaseSources e : MultiReleasePlugins.map(model, ImportReport.builder())) {
             boolean takes = e.include().isEmpty()
                     || e.include().stream().anyMatch(g -> FileSystems.getDefault()
                             .getPathMatcher("glob:" + g)
                             .matches(Path.of("module-info.java")));
-            if (takes && e.src().stream().anyMatch(s -> Path.of(s).normalize().toString().equals(root))) return true;
+            if (takes
+                    && e.src().stream()
+                            .anyMatch(s -> Path.of(s).normalize().toString().equals(root))) return true;
         }
         return false;
     }
