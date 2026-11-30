@@ -224,7 +224,10 @@ packs (`cc.jumpkick.guards:{library,spring,monorepo,quarkus,helidon,android}`, w
 templates extend at the pack's version, `$jk_version$`) ship in `guards/<name>/` beside `lib/`, each
 made a jar byte for byte the same from the same files, so its digest is a function of its rules; any
 other pack or version is fetched as jk's lock fetches one. A pack that cannot be pinned is a warning
-on the resolve and the guard's refusal by name. A jk workspace's own jk-format lock keeps its pins.
+on the resolve and the guard's refusal by name. A jk workspace whose members read its own
+jk-format lock (jk's tree, a workspace the Java jk locked) gets no rows: jkd never writes that file,
+and the guard reads it as it is, with the pin of each starter pack the rules extend at the pack's
+version put in for the Java jk's release it records (`Quality.ownLockView`, an info diagnostic).
 
 **Guard**: `jk guard` hands jk's guard engine the lock's facts in jk's `jk-lock.toml` format, never
 the file: the rows of every member under the root and a `[[plugin]]` row per pinned pack
