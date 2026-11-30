@@ -352,6 +352,13 @@ What it does not reduce: TypeScript members keep the exact tier; a workspace tha
 
 Each step ends with the checks green and a row in `e2e/BENCH.md`.
 
+**Built so far** (branch `nodefront`, 2026-11-29, for the Java builds' front ends): of step 1, the
+`toolchain:node` kind (discovery, inspection, a catalog the pack serves from nodejs.org's index, jkd's
+installer); of step 2, members from `package.json` with no `jk.toml`; of step 5, the install, build
+and test actions with the keys of section 5 (npm only; no restore of `node_modules` into a fresh
+tree; no related-mode selection). The planning runs in Go inside jkd (`packs/node`); the Node host
+of section 4, the facts and everything after step 2 are not started.
+
 1. **Node toolchain and host skeleton** (JK-7NRBK): `toolchain:node` in the store (discover, pin,
    download, verify); a Node pack host speaking `pack/1` over stdio (`pack/describe`, hello,
    `worker/report`, `worker/trim` at `gc` and `drop`, idle-out); its descriptor; jkd's lease on

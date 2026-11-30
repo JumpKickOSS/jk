@@ -210,8 +210,10 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   rewrite (139 files, none refused), 16 pass every check, 6 fail only `jk guard`
   (the guard packs), 27 are blocked. **`jk guard` fails on 11 of the 13 templates** and 10
   scenarios: the starter guard packs' lock rule reads `jk-lock.toml` as the Java jk's (to fix
-  first). `jk lock` could not replace the Java jk's lock: fixed. Then Node (8),
-  Android, Lint, build variants, Grails/Hibernate, `jk test -g`, mvn/gradle passthrough (2 each),
+  first). `jk lock` could not replace the Java jk's lock: fixed. Node (8): built since branch
+  `nodefront` (the node pack in jkd, the Java pack carrying a front end's static files under
+  `static/`; npm only; losses on the Spring workspaces' no-op and front-end edit, `e2e/BENCH.md`).
+  Then Android, Lint, build variants, Grails/Hibernate, `jk test -g`, mvn/gradle passthrough (2 each),
   then nine rows at one each. Every other absent or partial row is marked "not needed for the first
   release" in `docs/parity.md`. Three Go repositories with no `jk.toml` (one module, cgo, a
   `go.work` of 18 modules) build, test, answer graph questions and wire agents; the first graph

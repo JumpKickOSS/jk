@@ -3246,3 +3246,64 @@ binary). Once the parser has idled out, a workspace with SQL holds no more than 
 corpus test, not the product: it converted the 2.9 MB file to a string once per statement and kept
 a substring of each copy, about 46 GB live. Fixed (the file is converted once); the GitLab run now
 peaks at 152 MB.
+
+## Node front ends in Java builds (branch `nodefront`, worker S7, 2026-11-29)
+
+The eight jk-examples scenarios the audit found blocked by Node, on the Go jk with the node pack
+(`packs/node`, in jkd) against the Java-only jk 0.60.0, both on **bocaminipc-2** (7 CPUs, about 20
+GiB; nothing else running but these series, under the box's `jkd-heavy.lock`). Private homes for
+both. Each scenario was copied from `jk-examples@8e647d8` without `node_modules`, `target` or build
+outputs; the Go jk's copy rewritten by `jk-manifest-rewrite` (this branch's), the Java-only jk's
+after its own `jk update` (the scenarios' guard pins, 0.50.2, are gone from its repository). One
+warm-up per tool filled the package stores, the npm cache and the installed Node (24.22.3 on the Go
+jk, downloaded by it from nodejs.org and checked against `SHASUMS256.txt`), then three series of:
+**cold** (a fresh copy, the daemon or engine stopped, the action cache and plan cache cleared;
+packages, toolchains and npm's cache kept), **no-op** (again), **edit** (a comment appended to one
+front-end source: `web/src/api.ts`, `src/main.ts`, `app/page.tsx`, …). Wall and peak are
+`/var/tmp/s7/tools/meas` (summed RSS of every process tied to the private home, 50 ms samples:
+client, jkd or engine, JVMs, npm and its children). hotel-reservations is built with `-S` on both
+(the box has no Docker for its Testcontainers tests and no libglib for Playwright's Chromium).
+
+| scenario | Java-only jk cold / no-op / edit | Go jk cold / no-op / edit | peak cold, Java-only / Go | load (1 min) |
+|---|---|---|---|---|
+| vite-react | 8.8–9.3 / 0.14–0.15 / 0.68–0.72 s | 7.9–8.9 / **2.9–3.4** / **3.3–3.8** s | 788–793 / 755–782 MiB | 3.2–3.6 |
+| angular | 8.4–10.8 / 0.07–0.13 / 2.5–3.2 s | 7.6–9.4 / 0.04 / 2.4–2.7 s | 1,521–1,536 / 1,376–1,406 MiB | 4.5–4.9 |
+| next-standalone | 13.8–16.9 / 0.08–0.12 / 3.1–3.6 s | 12.7–15.5 / 0.08–0.11 / **4.8–5.6** s | 1,735–1,747 / 1,380–1,595 MiB | 3.6–5.3 |
+| sveltekit-node | 5.2–5.5 / 0.08 / 2.5–2.7 s | 4.2–4.8 / 0.01–0.02 / 2.4 s | 1,514–1,535 / 1,340–1,387 MiB | 5.0–5.8 |
+| spring-boot-spa | 8.2–10.8 / 0.14–0.17 / 0.68–0.72 s | 7.1–7.6 / **2.4** / **2.8** s | 780–816 / 746–774 MiB | 3.7–5.2 |
+| two-frontends | 16.8–21.3 / 0.14–0.15 / 0.67–0.78 s | 15.4–18.8 / **3.0–3.9** / **3.5–4.3** s | 1,672–1,929 / 1,851–1,886 MiB | 3.1–5.8 |
+| vite-sidecar | **4.2–4.5** / 0.09 / 0.42–0.48 s | 4.7–5.2 / 0.05–0.06 / 0.33–0.42 s | 611–620 / 629–630 MiB | 5.3–5.9 |
+| hotel-reservations (`-S`) | 24.0–38.8 / 0.21–0.26 / 3.8–4.1 s | 16.9–17.0 / 0.16–0.21 / 3.6–3.7 s | 1,816–1,868 / 1,647–1,682 MiB | 4.2–5.0 |
+
+Before this branch (main, the same box, one run each): vite-react built in 13.0 s with `web`'s jar
+holding no `static/` entry and "built without node", exit 0, and its no-op took 2.8 s; angular
+"built" in 0.11 s, an empty jar, exit 0.
+
+What the numbers say, losses first:
+
+- **No-op of the three Spring Boot workspaces** (vite-react, spring-boot-spa, two-frontends): 2.4–3.9
+  s against 0.14–0.17 s. Not the front end: no Node step runs (`npm`, the build and the tests are all
+  cache hits); the app's Spring tests run again on every build ("test results not cached: its tests
+  listed the environment's names"), as on main (2.8 s on vite-react before this branch). The
+  Java-only jk caches them (it warns that Spring reads the whole environment). A Java-pack ticket.
+- **A front-end edit under a Java member** (vite-react, spring-boot-spa, two-frontends): 2.8–4.3 s
+  against 0.7 s. The front end's build reruns (as on the Java-only jk), and so do the consuming
+  member's compile, jar and its (uncached) Spring tests: the static files are laid below its
+  classes by its compile, so the jar, Spring Boot's jar, the tests and `jk run` all see them from one
+  place. The compile's share is about 0.4–0.5 s over the no-op; the rest is the tests above. The
+  Java-only jk re-jarred only `web`.
+- **next-standalone edit**: 4.8–5.6 s against 3.1–3.6 s: the build output `.next` (74 MiB, its
+  `cache/` included) is stored in the action cache after each build. Not separated further.
+- **vite-sidecar cold**: 4.7–5.2 s against 4.2–4.5 s (a member split off, two plans).
+- Otherwise level or better: cold 0.4–22 s faster (hotel's `-S` most), the Node-only no-ops at or
+  under the Java-only jk's, peaks 30–360 MiB lower but for vite-sidecar (+10–20 MiB) and two-frontends
+  (level within its spread).
+
+Checked by hand on the same box: `jk run` serves vite-react's UI and `/api/hello`, spring-boot-spa's
+and two-frontends' `app` (`-m app`) UI from `classpath:static`, two-frontends' storefront (`-m
+storefront`) and next-standalone from the staged standalone server (its `/_next/static` chunks
+answer 200; the Java-only jk's own command, `node .next/standalone/server.js` in place, answers
+them 404), sveltekit-node's adapter-node server, vite-sidecar's API (its UI is Vite's, under `jk
+dev`); angular says it builds static files and has no server, and exits 2, as the Java-only jk
+refused (exit 64). A deleted `node_modules` reruns only `npm ci` (0.47 s on vite-sidecar's `web`), a
+deleted `dist` is restored from the cache with no script run.

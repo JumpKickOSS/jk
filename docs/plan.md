@@ -767,7 +767,8 @@ each template too (`JK_E2E_TEMPLATES_SEED=none` from empty stores): 13 of 13 pas
 runs and checks each scenario: 16 of 49 green, 6 more failing only `jk guard`, 27 blocked
 (`docs/parity-audit.md`). `jk lock` and `jk update` replace a `jk-lock.toml` written by the Java jk
 (a build still leaves it alone and warns). Not done: `jk guard` on 11 of 13 templates (the starter
-guard packs' lock rule reads the Java jk's lock format), Node in Java builds, Android, Lint, build
+guard packs' lock rule reads the Java jk's lock format), Node in Java builds (since built, branch
+`nodefront`, Phase 5 below), Android, Lint, build
 variants, `.jk/scripts` build logic (ignored without a warning), `jk test -g`, `jk mvn`/`jk gradle`.
 
 **Agent wiring and MCP parity (branch `agents`, 2026-11-28).** `jk agents` (agents/setup) writes jk's
@@ -1359,8 +1360,23 @@ native on 18,453 statements; tree-sitter as the floor; SQLite, MySQL, T-SQL, Ora
 measured), the catalog model and its mapping onto the existing `table:`/`column:` anchors, static
 and live mode, the agent tools, and the plan in eight steps.
 
-**Phase 5 — Node as a pack.** Not started; the contracts a delegate-depth pack needs are in place
-(above). Decided with measurements, awaiting the owner (branch `tsdecide`, 2026-11-29,
+**Phase 5 — Node as a pack.** First slice built (branch `nodefront`, 2026-11-29): `packs/node`, a
+pack at delegate depth hosted in jkd (`cmd/jkd/packs.go`, as the Go pack): `package.json` marks a
+member (zero-config, no `jk.toml` needed), `[node] version`, `.nvmrc`, `.node-version` or
+`engines.node` is the request, served from discovery (nvm, fnm, Volta, mise, asdf, nodenv,
+Homebrew, PATH) or installed by jkd's toolchain service from the catalog the pack translates from
+nodejs.org's index (archives checked against each release's `SHASUMS256.txt`); `npm ci` keyed on
+`package.json`, the lock and `.npmrc`, kept by the digest of `node_modules/.package-lock.json`
+(store digest: a build's own writes under `node_modules` leave it current); the build script's
+output (static files, or a server) cached and restored; the test script with Vitest's and `node
+--test`'s JUnit reports collected; `jk run` starts Next.js standalone (staged with its static files),
+SvelteKit adapter-node and (not run here) Nuxt servers. A Java member that depends on a Node member (or names it
+in `[java.node] dir`) lays its static output below its classes under `static/`; a front end no member
+builds fails the plan. The eight jk-examples Node scenarios build (`e2e/BENCH.md`, "Node front ends
+in Java builds"; `TestNodeFrontEnd`). Not done: pnpm, yarn and bun (refused loudly), `node_modules`
+restored into a fresh tree (the design's question 5), `jk dev` Node servers, the Node host and
+everything of the graph (section B below), `jk image` of a static front end. Before it, the contracts a
+delegate-depth pack needs were in place (above). Decided with measurements, awaiting the owner (branch `tsdecide`, 2026-11-29,
 `docs/design/typescript.md`, prototypes in `docs/spikes/typescript/`): exact facts from the
 TypeScript 7.1 API in bulk (nest, 1,841 files: 8.0–8.2 s, 2.4 GiB peak; the 6.0 JS API 11.9–12.2 s,
 2.0 GiB; the same bindings on all 146,864 references), not a language server (tsserver 12–12.5 min for

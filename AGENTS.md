@@ -81,6 +81,7 @@ here.
 | `internal/anchors` | What a hand edit left under an old name: the stale record and the lines a passing verdict ends with |
 | `internal/term`, `internal/tui`, `internal/cli/args`, `internal/cli/output` | Terminal layer; rendering of job events; argument parsing and dispatch; output-mode selection |
 | `packs/` | Out-of-process language packs as jkd loads them (`--packs`, `$JK_PACKS`, `<home>/packs`): `packs/java` (descriptor, `assemble.sh` and `build-home.sh`, contract tests; `manifest` and `cmd/jk-manifest-rewrite`, the rewriter from jk's flat `jk.toml`) |
+| `packs/node` | The node pack, hosted in jkd as the Go pack is: npm's install, build and test scripts as keyed actions on a Node from discovery or jk's store (catalog from nodejs.org's index), JUnit reports, `jk run` of Node servers; the first slice of the TypeScript/JavaScript harness (`docs/design/typescript.md`) |
 | `packs/java/jvm` | The Java pack's JVM source: 43 modules of the Java-only jk at their old relative paths (`server/pack-host` is the host and workers), root `jk.toml` and `jk-lock.toml`, guards and baselines; built by the pinned Java jk 0.60.0, no `.go` file in it |
 | `e2e` | Go tests driving the real `jk`, `jkd`, `jk-gocacheprog` binaries (fixtures, this repository; `BENCH.md`) |
 | `docs/spikes/` | Measured answers to the open questions in the plan |

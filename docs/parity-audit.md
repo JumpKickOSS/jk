@@ -136,6 +136,28 @@ the rewritten projects build wherever the pack has the feature. What it does not
 | 06-production/hotel-reservations | pass | pass (front end not built, spring-aot not run) | fails: the Playwright journeys (no front end) and ArchUnit's `no_field_injection` (test classes counted as main: `ImportOption.DoNotIncludeTests`) | fails: no Postgres on :5432 (`compose.yaml` not started) | `test -g` unknown; `test -s e2e` fails; guard: lock | Node, `dev`, lock; ArchUnit (to file) |
 | ports/netty (after `setup.sh`) | pass | **planning fails**: `codec:java:compile-test` input `transport:java:compile-test` "is not planned" (a `kind = "tests"` member dependency) | | | `run.sh` fails the same | to file (new row) |
 
+### After branch `nodefront` (worker S7, 2026-11-29): the eight Node scenarios
+
+Rewritten by this branch's `jk-manifest-rewrite` (a front-end module gets `pack = "node"` and
+`[node] version`; vite-sidecar's `[node] dir = "web"` becomes a member of its own), relocked, built
+and tested on bocaminipc-2, `jk run` checked by hand; numbers beside the Java-only jk in
+`e2e/BENCH.md` ("Node front ends in Java builds").
+
+| scenario | build | test | run | left |
+|---|---|---|---|---|
+| angular | `npm ci`, `ng build` → `dist/angular/browser` | 2 Vitest cases (`ng test`, exit status) | refused: static files, no server (the Java-only jk refused too) | `[java.image] kind = "static"` is unread (ticket) |
+| next-standalone | `next build` → `.next` | `vitest run` | serves (staged standalone server, chunks 200) | — |
+| sveltekit-node | `vite build`, adapter-node → `build/` | `npm run check` (svelte-check, exit status) | serves | — |
+| spring-boot-spa | web's bundle in app's jar under `static/` | app 2 cases + web's Vitest cases | serves the UI | guard (the guard row) |
+| two-frontends | admin's bundle in app's jar; storefront a Next server | app + both front ends' Vitest cases | `-m app` serves the admin UI, `-m storefront` the storefront | guard |
+| vite-react | web's bundle in app's jar under `static/` | app 2 cases + web's Vitest case | serves the UI and `/api/hello` | guard |
+| vite-sidecar | `web/` split off as a member; its bundle in the jar under `static/` | 1 case | the API serves (the UI is Vite's, under `jk dev`) | `jk dev` |
+| hotel-reservations | frontend's Angular bundle in `rest`'s jar (95 `static/` entries) | see below | needs Postgres (`compose.yaml`) | `dev`, `test -g`, guard; ArchUnit |
+
+hotel-reservations' own checks (`jk build`, `jk test -s e2e` with its Playwright journeys) need
+Docker (Testcontainers' Postgres) and Chromium's libraries, which only BocaBox has; see the branch
+report for what ran there.
+
 Counted: of 49 scenarios, **16 build, test and run with every check green** as rewritten; 6 more
 fail only `jk guard` (the guard packs, section 4); 27 are blocked by a missing feature, 3 of them
 (java-cli, from-gradle, from-maven) only in a check. Where a program "runs (usage)" it ran and asked for its
@@ -169,7 +191,7 @@ By scenarios blocked (a template blocks nothing: all 13 pass). The row is the `d
 |---|---|---|---|
 | 1 | Guard (guard packs: their `lock-artifacts` rule reads the Java jk's lock format; their pins are not in jkd's lock) | **21**: 11 templates' and 10 scenarios' `jk guard` (build, test and run pass) | groovy/app, java/app, java/library, both java/spring-boot, kotlin/app, kotlin/library, both kotlin/spring-boot, scala/app, scala/library; java-library, kotlin-library, ktor-petshop, kitchen-sink, petshop, spring-boot-spa, two-frontends, vite-react, openapi, hotel-reservations |
 | 1a | `lock` (replacing the Java jk's `jk-lock.toml`) | 0 after this branch (was the same 10 scenarios) | — |
-| 2 | Node (and `node / nvm`, `npx / npm`) | 8 | angular, next-standalone, sveltekit-node, spring-boot-spa, two-frontends, vite-react, vite-sidecar, hotel-reservations |
+| 2 | Node (and `node / nvm`, `npx / npm`) | 8, **0 after branch `nodefront`** (their front ends build; what is left of each is another row's) | angular, next-standalone, sveltekit-node, spring-boot-spa, two-frontends, vite-react, vite-sidecar, hotel-reservations |
 | 3 | Android | 2 | hello-compose, nowinandroid |
 | 3 | Lint (PMD, SpotBugs) | 2 | lint/all-tools, lint/checkstyle |
 | 3 | Build variants (new row) | 2 | variants, profiles-vs-variants |
@@ -194,7 +216,9 @@ By scenarios blocked (a template blocks nothing: all 13 pass). The row is the `d
    guard pack pin. Give the guard run the pack's locked packages and pins (the pack's lock
    section) instead of the file. **S–M**, the first to fix: a new user's first `jk guard` fails.
 1. **Node in the Java pack's builds** (8 scenarios): `node = N` and a front-end member are warned
-   and skipped; the build exits 0 having built nothing of them. Node row, **L**.
+   and skipped; the build exits 0 having built nothing of them. Node row, **L**. **Done on branch
+   `nodefront`**: the node pack (`packs/node`) builds them and the Java pack carries their static
+   files; npm only (pnpm, yarn, bun fail loudly).
 2. **`jk migrate`** (every migrating user): a verb (or `jk build`'s error) that names and runs the
    pack's manifest rewrite, then relocks. **S**.
 3. **Android** battery (2), **L**. 4. **Lint** (PMD, SpotBugs, Checkstyle; 2), **M**; meanwhile
