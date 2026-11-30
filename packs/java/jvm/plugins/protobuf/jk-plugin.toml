@@ -16,7 +16,8 @@ protocol-prefix = "##JKPB:"
 
 [schema]
 version = { type = "string", required = true, example = "4.33.1", hint = "the protoc release to run; a bare version is exact" }
-src     = { type = "string-list", default = ["proto"] }   # proto roots, module-relative: one string or a list
+src     = { type = "string-list", default = ["proto"] }   # proto roots, module-relative: one string or a list; [] for none
+test-src = { type = "string-list", default = [] }         # the test protos' roots (Maven's test-compile goal): generated into the test compile
 exclude = { type = "string-list", default = [] }          # root-relative globs protoc never sees (a proto another generation covers)
 lite    = { type = "bool", default = false }       # lite-runtime codegen (Android/datastore posture)
 kotlin  = { type = "bool", default = false }       # also emit Kotlin DSL codegen (--kotlin_out; pairs with protobuf-kotlin[-lite])

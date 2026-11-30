@@ -278,8 +278,13 @@ final class Plugins {
      * (a step the bridge does not run: warnings), and what stops the member (a step whose tools
      * cannot be had: errors, since the compile would miss what it generates).
      */
-    record Planned(List<Object> actions, List<Object> compileInputs, List<String> problems, List<String> errors) {
-        static final Planned NONE = new Planned(List.of(), List.of(), List.of(), List.of());
+    record Planned(
+            List<Object> actions,
+            List<Object> compileInputs,
+            List<Object> testCompileInputs,
+            List<String> problems,
+            List<String> errors) {
+        static final Planned NONE = new Planned(List.of(), List.of(), List.of(), List.of(), List.of());
     }
 
     /** The input roles the compile reads a plugin step's contributions under. */
@@ -298,7 +303,8 @@ final class Plugins {
 
     /**
      * The plugin steps of {@code m}: one {@code java:plugin-step} action per source-generating
-     * step its active plugins declare, in declaration order.
+     * step its active plugins declare, in declaration order; a step only the test compile reads
+     * (test protos) only when {@code tests} are planned.
      */
     static Planned plan(
             Members.Member m,
@@ -309,7 +315,8 @@ final class Plugins {
             String packCode,
             Members members,
             RepoGroup repos,
-            List<Object> compileClasspathInputs)
+            List<Object> compileClasspathInputs,
+            boolean tests)
             throws IOException, InterruptedException {
         bundled();
         List<ActivePlugin> active = ActivePlugins.of(b, m.dir());
@@ -317,6 +324,7 @@ final class Plugins {
         String prefix = Planner.prefix(m);
         List<Object> actions = new ArrayList<>();
         List<Object> compileIns = new ArrayList<>();
+        List<Object> testCompileIns = new ArrayList<>();
         List<String> problems = new ArrayList<>();
         List<String> errors = new ArrayList<>();
         Map<String, Path> lockFile = new LinkedHashMap<>();
@@ -331,6 +339,7 @@ final class Plugins {
                     problems.add("[" + a.manifest().table() + "] step " + step.name() + " " + unsupported);
                     continue;
                 }
+                if (!tests && testsOnly(step)) continue;
                 String stepId = prefix + "java:plugin:" + step.name();
                 StepInputs in = stepInputs(m, r, members, a, decls, step, prefix, compileClasspathInputs);
                 List<String> keyed = new ArrayList<>();
@@ -357,9 +366,20 @@ final class Plugins {
                     compileIns.add(
                             J.obj("role", ROLE_GENERATED_RESOURCES, "action", stepId, "output", outputName(rel)));
                 }
+                for (String rel : step.contributesTestSources()) {
+                    testCompileIns.add(
+                            J.obj("role", ROLE_GENERATED_SOURCES, "action", stepId, "output", outputName(rel)));
+                }
             }
         }
-        return new Planned(actions, compileIns, problems, errors);
+        return new Planned(actions, compileIns, testCompileIns, problems, errors);
+    }
+
+    /** Whether only the test compile reads what {@code step} writes. */
+    private static boolean testsOnly(TaskDecl step) {
+        return !step.contributesTestSources().isEmpty()
+                && step.contributesSources().isEmpty()
+                && step.contributesResources().isEmpty();
     }
 
     /** A step's inputs as jkd reads them, with what the worker needs of the sibling and chained ones. */
@@ -509,11 +529,8 @@ final class Plugins {
     /** Why the bridge does not run {@code step} yet, or null when it does. */
     static @Nullable String unsupported(TaskDecl step) {
         if (step.transforms()) return "replaces the compiled classes, which the Java pack does not run yet";
-        if (!step.contributesTestSources().isEmpty()
-                || !step.contributesTestClasspath().isEmpty()
-                || !step.contributesTestJvmArgs().isEmpty()
-                || step.testOnly()) {
-            return "contributes to the tests, which the Java pack does not run yet";
+        if (!step.contributesTestClasspath().isEmpty() || !step.contributesTestJvmArgs().isEmpty() || step.testOnly()) {
+            return "contributes to the test classpath or JVM, which the Java pack does not run yet";
         }
         if (!step.contributesClasses().isEmpty()) return "contributes classes, which the Java pack does not run yet";
         for (String input : step.inputs()) {
@@ -529,6 +546,9 @@ final class Plugins {
             if (!step.outputs().contains(rel)) return "contributes " + rel + ", which is none of its outputs";
         }
         for (String rel : step.contributesResources()) {
+            if (!step.outputs().contains(rel)) return "contributes " + rel + ", which is none of its outputs";
+        }
+        for (String rel : step.contributesTestSources()) {
             if (!step.outputs().contains(rel)) return "contributes " + rel + ", which is none of its outputs";
         }
         return null;

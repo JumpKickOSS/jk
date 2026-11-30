@@ -78,6 +78,41 @@ class ProtoCompilerPlanTest {
                         "compile-classpath");
     }
 
+    /**
+     * {@code test-src} (Maven's test-compile goal) declares a second step over the test protos, the
+     * main roots as their include path, whose output only the test compile reads; {@code src = []}
+     * leaves the main step out (gson's proto module has test protos alone).
+     */
+    @Test
+    void test_protos_are_a_step_the_test_compile_reads(@TempDir Path dir) throws Exception {
+        List<String> lines = describe(
+                dir,
+                "{\"t\":\"config\",\"key\":\"test-src\",\"kind\":\"string\",\"value\":\"src/test/proto\"}");
+        String test = lines.stream()
+                .filter(l -> l.contains("\"t\":\"task\"") && l.contains("\"name\":\"protoc-test\""))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("no protoc-test task line in " + lines));
+        assertThat(arrayOf(test, "inputs"))
+                .containsExactly(
+                        "project:src/test/proto",
+                        "project:proto",
+                        "sibling:src",
+                        "config",
+                        "runtime-classpath",
+                        "compile-classpath");
+        assertThat(arrayOf(test, "outputs")).containsExactly("test-gen");
+        assertThat(arrayOf(test, "contributesTestSources")).containsExactly("test-gen");
+        assertThat(arrayOf(test, "contributesSources")).isEmpty();
+        assertThat(protocTask(dir, null)).isPresent();
+
+        List<String> testsOnly = describe(
+                dir,
+                "{\"t\":\"config\",\"key\":\"src\",\"kind\":\"list\",\"values\":[]}\n"
+                        + "{\"t\":\"config\",\"key\":\"test-src\",\"kind\":\"string\",\"value\":\"src/test/proto\"}");
+        assertThat(testsOnly).noneMatch(l -> l.contains("\"t\":\"task\"") && l.contains("\"name\":\"protoc\""));
+        assertThat(testsOnly).anyMatch(l -> l.contains("\"name\":\"protoc-test\""));
+    }
+
     /** No packager and no commands: the plugin is a single codegen step. */
     @Test
     void contributes_no_packager_and_no_command(@TempDir Path dir) throws Exception {

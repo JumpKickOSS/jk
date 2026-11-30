@@ -66,6 +66,8 @@ final class MemberActions {
     final String compileFixtures;
     final String compileTest;
     final List<Object> diags;
+    /** What plugin steps generate for the test compile alone (test protos), from {@link #pluginSteps}. */
+    private final List<Object> testGenerated = new ArrayList<>();
 
     MemberActions(
             Seams seams,
@@ -375,7 +377,16 @@ final class MemberActions {
             }
             steps = plugged
                     ? Plugins.plan(
-                            m, b, r, toolchain, jdk.home(), code, seams.members(), repositories(), siblingClasspath)
+                            m,
+                            b,
+                            r,
+                            toolchain,
+                            jdk.home(),
+                            code,
+                            seams.members(),
+                            repositories(),
+                            siblingClasspath,
+                            want.tests())
                     : Plugins.Planned.NONE;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -383,6 +394,7 @@ final class MemberActions {
         }
         out.addAll(steps.actions());
         compileInputs.addAll(steps.compileInputs());
+        testGenerated.addAll(steps.testCompileInputs());
         for (String error : steps.errors()) {
             diags.add(diagnostic("error", "java:plugin", m.name() + ": " + error));
         }
@@ -485,6 +497,7 @@ final class MemberActions {
         List<Object> ins = new ArrayList<>();
         ins.add(J.obj("role", "source", "glob", l.testSources()));
         for (String root : suiteRoots) ins.add(J.obj("role", "source", "glob", Planner.sourceGlob(root)));
+        ins.addAll(testGenerated);
         List<Object> outsideTest = extraSources(ins, b.build().testExtraSrc());
         Resources testRes = Resources.test(m, l);
         testRes.addInputs(ins);

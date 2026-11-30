@@ -28,8 +28,10 @@ import org.jspecify.annotations.Nullable;
  * module that owns {@code .proto} sources: {@code <protocArtifact>}'s version or {@code
  * <protocVersion>} is {@code version} (the protobuf-java dependency's when the POM names no
  * protoc), {@code <protoSourceRoot>} or the {@code <sourceDirectories>} are {@code src}, the
- * {@code <excludes>} of the plugin and of its {@code compile} executions are {@code exclude} (a
- * {@code test-compile} execution's govern the test protos, which the table does not cover), and the
+ * {@code <excludes>} of the plugin and of its {@code compile} executions are {@code exclude}, a
+ * {@code test-compile} execution's protos ({@code <protoTestSourceRoot>}, else {@code
+ * src/test/proto}) are {@code test-src} (with {@code src = []} when the module has test protos
+ * alone), and the
  * protoc plugin the {@code compile-custom} goal runs (gRPC's) is the {@code [protobuf.<pluginId>]}
  * entry — {@code <pluginArtifact>}'s {@code group:artifact:version} as {@code plugin},
  * {@code <pluginParameter>}'s comma-separated items as {@code options} — and each of ascopes'
@@ -70,12 +72,19 @@ final class ProtobufPlugin {
             "excludes",
             "protocVersion",
             "sourceDirectories",
-            "binaryMavenPlugins");
+            "binaryMavenPlugins",
+            "protoTestSourceRoot");
 
     /** The main-codegen goals: xolstice's {@code compile} and {@code compile-custom}, ascopes' {@code generate}. */
     private static final Set<String> GOALS = Set.of("compile", "compile-custom", "generate");
 
     private static final String CUSTOM_GOAL = "compile-custom";
+
+    /** The test-codegen goals: xolstice's {@code test-compile} and {@code test-compile-custom}, ascopes' {@code generate-test}. */
+    private static final Set<String> TEST_GOALS = Set.of("test-compile", "test-compile-custom", "generate-test");
+
+    /** Maven's test proto root when the POM names none. */
+    private static final String DEFAULT_TEST_SRC = "src/test/proto";
 
     /** The table, null when the module owns no protos, the output roots the plugin fills, the plugins consumed. */
     record Mapped(@Nullable PluginConfig table, Map<String, String> outputRoots, Set<String> consumed) {
@@ -102,16 +111,20 @@ final class ProtobufPlugin {
         outputRoots.put(DEFAULT_OUTPUT, row);
         String output = value(configs, "outputDirectory");
         if (output != null) outputRoots.put(SourceTreePlugins.moduleRelative(output, baseDir), row);
-        if (protos.isEmpty()) return new Mapped(null, outputRoots, Set.of());
+        List<String> testSrcs = testSourceRoots(plugin, baseDir);
+        if (protos.isEmpty() && testSrcs.isEmpty()) return new Mapped(null, outputRoots, Set.of());
 
         Map<String, Object> values = new LinkedHashMap<>();
         String version = version(model, configs, report);
         if (version != null) values.put("version", version);
-        if (srcs.size() > 1) {
+        if (protos.isEmpty()) {
+            values.put("src", List.of()); // test protos alone: no main protoc step
+        } else if (srcs.size() > 1) {
             values.put("src", srcs);
         } else if (!PRESET_SRC.equals(srcs.getFirst())) {
             values.put("src", srcs.getFirst());
         }
+        if (!testSrcs.isEmpty()) values.put("test-src", testSrcs.size() == 1 ? testSrcs.getFirst() : testSrcs);
         if (!excludes.isEmpty()) values.put("exclude", excludes);
         ReplacerPlugin.Mapped replacer = ReplacerPlugin.map(model, mainOutputRoots(plugin, baseDir), baseDir, report);
         if (!replacer.replace().isEmpty()) values.put("replace", replacer.replace());
@@ -254,11 +267,36 @@ final class ProtobufPlugin {
     private static void reportOtherGoals(Plugin plugin, ImportReport.Builder report) {
         Set<String> others = new LinkedHashSet<>();
         for (PluginExecution execution : plugin.getExecutions()) {
-            for (String goal : execution.getGoals()) if (!GOALS.contains(goal)) others.add(goal);
+            for (String goal : execution.getGoals()) {
+                if (!GOALS.contains(goal) && !TEST_GOALS.contains(goal)) others.add(goal);
+            }
         }
         if (others.isEmpty()) return;
         report.warning(ARTIFACT + " goals " + String.join(", ", others) + " not imported; [protobuf] covers"
-                + " compile only");
+                + " compile and test-compile only");
+    }
+
+    /**
+     * The module-relative roots of the test protos a {@code test-compile} (xolstice) or {@code
+     * generate-test} (ascopes) execution compiles: its {@code <protoTestSourceRoot>}, else Maven's
+     * {@code src/test/proto}; only roots holding a {@code .proto} file, so a test goal over nothing
+     * writes no {@code test-src}.
+     */
+    private static List<String> testSourceRoots(Plugin plugin, @Nullable Path baseDir) {
+        Set<String> roots = new LinkedHashSet<>();
+        for (PluginExecution execution : plugin.getExecutions()) {
+            if (execution.getGoals().stream().noneMatch(TEST_GOALS::contains)) continue;
+            List<Xpp3Dom> configs = new ArrayList<>();
+            if (plugin.getConfiguration() instanceof Xpp3Dom dom) configs.add(dom);
+            if (execution.getConfiguration() instanceof Xpp3Dom dom) configs.add(dom);
+            String root = value(configs, "protoTestSourceRoot");
+            roots.add(root == null ? DEFAULT_TEST_SRC : SourceTreePlugins.moduleRelative(root, baseDir));
+        }
+        List<String> out = new ArrayList<>();
+        for (String root : roots) {
+            if (baseDir != null && !protos(baseDir.resolve(root), List.of()).isEmpty()) out.add(root);
+        }
+        return out;
     }
 
     /** Every configuration element the preset has no key or row for, as one row. */

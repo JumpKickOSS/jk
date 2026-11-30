@@ -545,6 +545,40 @@ class PomProtobufImportTest {
             </project>
             """;
 
+    /**
+     * gson's proto module: a {@code test-compile} execution over {@code src/test/proto} and no main
+     * protos is the table with {@code src = []} and {@code test-src} (JK-RB6AV: its test compile
+     * failed on the generated package), and the goal is no "not imported" row.
+     */
+    @Test
+    void test_protos_alone_are_the_tables_test_src(@TempDir Path tempDir) throws Exception {
+        Files.writeString(tempDir.resolve("pom.xml"), ROOT.formatted(""));
+        Path protoDir = Files.createDirectories(tempDir.resolve("project/src/test/proto"));
+        Files.writeString(protoDir.resolve("Bag.proto"), "syntax = \"proto3\";\nmessage Bag {}\n");
+        String plugin = """
+                <plugin>
+                  <groupId>org.xolstice.maven.plugins</groupId>
+                  <artifactId>protobuf-maven-plugin</artifactId>
+                  <version>0.6.1</version>
+                  <configuration>
+                    <protocArtifact>com.google.protobuf:protoc:4.31.1:exe:${os.detected.classifier}</protocArtifact>
+                  </configuration>
+                  <executions><execution><goals><goal>test-compile</goal></goals></execution></executions>
+                </plugin>
+                """;
+        PomImporter.Result result = TestImporters.importXml(tempDir, MODULE.formatted(plugin));
+
+        PluginConfig protobuf = result.jkBuild().pluginConfig("protobuf").orElseThrow();
+        assertThat(protobuf.string("version")).isEqualTo("4.31.1");
+        assertThat(protobuf.values().get("src")).isEqualTo(List.of());
+        assertThat(protobuf.string("test-src")).isEqualTo("src/test/proto");
+        assertThat(messages(result)).noneMatch(m -> m.contains("test-compile"));
+        String rendered = JkBuildRenderer.render(result.jkBuild());
+        PluginConfig parsed = JkBuildParser.parse(rendered).pluginConfig("protobuf").orElseThrow();
+        assertThat(parsed.values().get("src")).as(rendered).isEqualTo(List.of());
+        assertThat(parsed.stringList("test-src")).as(rendered).containsExactly("src/test/proto");
+    }
+
     /** Every proto excluded leaves the module with none to compile: no table, and the output root row says so. */
     @Test
     void a_module_whose_every_proto_is_excluded_gets_no_table(@TempDir Path tempDir) throws Exception {

@@ -61,10 +61,31 @@ class PluginsTest {
                 .contains("reads runtime-entries");
         assertThat(Plugins.unsupported(
                         step(List.of("config"), List.of("cp"), List.of(), List.of(), List.of("cp"), null)))
-                .contains("contributes to the tests");
+                .contains("contributes to the test classpath or JVM");
         // A contribution must be one of the step's outputs: the compile reads it as an action output.
         assertThat(Plugins.unsupported(step(List.of("config"), List.of("a"), List.of("b"), List.of(), List.of(), null)))
                 .contains("none of its outputs");
+    }
+
+    /** Test protos: a step whose output only the test compile reads runs, its output one of its own. */
+    @Test
+    void aTestSourceGeneratorIsRun() {
+        TaskDecl tests = new TaskDecl(
+                "protoc-test",
+                List.of(),
+                List.of("project:src/test/proto", "config"),
+                List.of("test-gen"),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of("test-gen"),
+                List.of(),
+                List.of(),
+                null,
+                null,
+                false,
+                null);
+        assertThat(Plugins.unsupported(tests)).isNull();
     }
 
     @Test

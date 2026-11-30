@@ -46,8 +46,17 @@ final class ProtocStep {
     static List<String> roots(PluginConfig config) {
         Object value = config.values().get("src");
         if (value instanceof String one) return one.isBlank() ? List.of("proto") : List.of(one);
+        // src = [] names no main protos (a module whose only protos are its tests').
+        if (value instanceof List<?> declared && declared.isEmpty()) return List.of();
         List<String> list = config.stringList("src");
         return list.isEmpty() ? List.of("proto") : list;
+    }
+
+    /** The module-relative roots of the test protos {@code [protobuf] test-src} names, none when absent. */
+    static List<String> testRoots(PluginConfig config) {
+        Object value = config.values().get("test-src");
+        if (value instanceof String one) return one.isBlank() ? List.of() : List.of(one);
+        return config.stringList("test-src");
     }
 
     /**
@@ -68,6 +77,7 @@ final class ProtocStep {
     /** The extra holding the Protobuf schemas the module's {@code [schema-registry]} table pins. */
     static final String REGISTRY_SCHEMAS = "schema-registry";
 
+    /** The main protos into {@code gen}, the compile's sources. */
     static void run(TaskExec exec) throws Exception {
         List<Path> protoDirs = new ArrayList<>();
         List<Path> protos = new ArrayList<>();
@@ -83,7 +93,31 @@ final class ProtocStep {
             protoDirs.add(registry.get());
             protos.addAll(protoFiles(registry.get(), List.of()));
         }
-        Path gen = exec.outputDir("gen");
+        protoc(exec, protoDirs, protos, exec.outputDir("gen"));
+    }
+
+    /**
+     * The test protos into {@code test-gen}, the test compile's sources: every {@code .proto} under
+     * {@code test-src}, which may import the main protos (their roots follow on the include path),
+     * as protobuf-maven-plugin's {@code test-compile} goal runs.
+     */
+    static void runTests(TaskExec exec) throws Exception {
+        List<Path> protoDirs = new ArrayList<>();
+        List<Path> protos = new ArrayList<>();
+        for (String root : testRoots(exec.config())) {
+            Path protoDir = exec.moduleDir().resolve(root);
+            protoDirs.add(protoDir);
+            protos.addAll(protoFiles(protoDir, List.of()));
+        }
+        for (String root : roots(exec.config())) protoDirs.add(exec.moduleDir().resolve(root));
+        protoc(exec, protoDirs, protos, exec.outputDir(TEST_GEN));
+    }
+
+    /** The test protos' output, contributed to the test compile. */
+    static final String TEST_GEN = "test-gen";
+
+    /** protoc, and every [protobuf.<id>] plugin, over {@code protos} into {@code gen}, {@code protoDirs} first on the include path. */
+    private static void protoc(TaskExec exec, List<Path> protoDirs, List<Path> protos, Path gen) throws Exception {
         if (protos.isEmpty()) {
             return; // empty/missing proto dirs are a no-op, not an error — gen stays empty
         }
