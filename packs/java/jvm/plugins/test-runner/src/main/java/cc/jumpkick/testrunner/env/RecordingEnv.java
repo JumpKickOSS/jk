@@ -6,6 +6,7 @@ import java.util.AbstractSet;
 import java.util.Iterator;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -21,8 +22,66 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>One instance per JVM, so code that compares the map it holds with {@code System.getenv()} by
  * identity (Spring Boot does, to tell the environment cannot change) finds the same one.
+ *
+ * <p>A test library that sets variables for a test writes the JDK's map through reflection: the
+ * JDK's {@code System.getenv()} is a {@code Collections.UnmodifiableMap} whose field {@code m} is
+ * the live environment, and kotest's {@code withEnvironment} (and system-lambda, junit-pioneer's
+ * {@code @SetEnvironmentVariable}) clears {@code m} and fills it with the whole environment the test
+ * wants. This view has a field of that name ({@link Edits}): once written, it is the environment
+ * the probed classes' lookups answer from (still noted), as the JDK's lookups answer from its
+ * edited map; unwritten, it is empty and the real environment answers.
  */
 final class RecordingEnv extends AbstractMap<String, String> {
+
+    /** The environment a test wrote for itself, under the JDK's field name; read and written by reflection. */
+    @SuppressWarnings("FieldCanBeLocal")
+    private final Edits m = new Edits();
+
+    /** What a test wrote into {@link #m}; {@link Edits#written} once anything was. */
+    Edits edits() {
+        return m;
+    }
+
+    /** The map behind {@link #m}: written once any change reached it, never shrunk back to "unwritten". */
+    static final class Edits extends ConcurrentHashMap<String, String> {
+        private static final long serialVersionUID = 1L;
+
+        private volatile boolean written;
+
+        boolean written() {
+            return written;
+        }
+
+        /** Forget every edit (for tests of the view). */
+        void reset() {
+            super.clear();
+            written = false;
+        }
+
+        @Override
+        public @Nullable String put(String key, String value) {
+            written = true;
+            return super.put(key, value);
+        }
+
+        @Override
+        public void putAll(Map<? extends String, ? extends String> all) {
+            written = true;
+            super.putAll(all);
+        }
+
+        @Override
+        public @Nullable String remove(Object key) {
+            written = true;
+            return super.remove(key);
+        }
+
+        @Override
+        public void clear() {
+            written = true;
+            super.clear();
+        }
+    }
 
     @Override
     public @Nullable String get(@Nullable Object key) {

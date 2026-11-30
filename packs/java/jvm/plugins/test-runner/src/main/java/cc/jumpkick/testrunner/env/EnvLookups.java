@@ -106,6 +106,8 @@ public final class EnvLookups {
 
     /** {@code name}'s value: this JVM's own, else the caller's, fetched once. */
     static @Nullable String lookup(String name) {
+        RecordingEnv.Edits edits = VIEW.edits();
+        if (edits.written()) return find(edits, name);
         String own = System.getenv(name);
         BrokerLink link = broker;
         if (own != null || link == null) return own;
@@ -128,6 +130,8 @@ public final class EnvLookups {
 
     /** The names this JVM can see: its own and the caller's, listed once. */
     static Set<String> names() {
+        RecordingEnv.Edits edits = VIEW.edits();
+        if (edits.written()) return new LinkedHashSet<>(edits.keySet());
         Set<String> out = new LinkedHashSet<>(System.getenv().keySet());
         BrokerLink link = broker;
         if (link == null) return out;
