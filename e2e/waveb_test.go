@@ -422,8 +422,13 @@ func watchJavas(under string, stop <-chan struct{}) <-chan []javaLaunch {
 				if err != nil || filepath.Base(exe) != "java" {
 					continue
 				}
-				seen[pid] = true
+				// A process caught between exec and its arguments being readable (or already
+				// exiting) has no command line yet: look again on the next pass.
 				cmd, _ := os.ReadFile(filepath.Join("/proc", pid, "cmdline"))
+				if len(cmd) == 0 {
+					continue
+				}
+				seen[pid] = true
 				cwd, _ := os.Readlink(filepath.Join("/proc", pid, "cwd"))
 				argv := strings.Split(strings.TrimRight(string(cmd), "\x00"), "\x00")
 				if !strings.HasPrefix(cwd, under) && !strings.Contains(string(cmd), under) {
