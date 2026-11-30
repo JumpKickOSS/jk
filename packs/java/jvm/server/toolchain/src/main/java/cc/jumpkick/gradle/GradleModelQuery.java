@@ -205,6 +205,9 @@ public final class GradleModelQuery implements GradleBuildImport.ModelSource {
                     init.toString(),
                     "--no-daemon",
                     "--console=plain",
+                    // An import evaluates someone's build: a Develocity build scan it configures
+                    // (mockito's publishes every run) would send this machine's build to a server.
+                    "--no-scan",
                     "-Dorg.gradle.configuration-cache=false",
                     "-Dorg.gradle.configureondemand=false",
                     "-Dorg.gradle.welcome=never",

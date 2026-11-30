@@ -115,7 +115,8 @@ var realProjects = []realProject{
 		// Some modules' tests start Testcontainers (Vault, Consul, LocalStack); the core's run.
 		refTest: []string{":hoplite-core:test", ":hoplite-yaml:test", ":hoplite-json:test", ":hoplite-toml:test", "--continue"},
 		jkTest:  []string{"-m", "hoplite-core,hoplite-yaml,hoplite-json,hoplite-toml", "--continue"},
-		jkBuild: []string{"-m", "hoplite-core,hoplite-yaml,hoplite-json,hoplite-toml"}},
+		// hoplite-aws-kotlin too: its AWS SDK needs a newer kotlin-stdlib than the 1.9.25 pins (JK-3YP1B).
+		jkBuild: []string{"-m", "hoplite-core,hoplite-yaml,hoplite-json,hoplite-toml,hoplite-aws-kotlin"}},
 	{name: "spock-example", repo: "spockframework/spock-example", ref: "1b75e0e0d274406afa43fbcda8855de46b41262e", shape: "Gradle Groovy DSL, Groovy (Spock)", tool: "gradle", usages: "Publisher.send", java: 17},
 	{name: "cobra", repo: "spf13/cobra", ref: "v1.10.1", shape: "Go, one module", tool: "go", usages: "Command.Execute"},
 	{name: "go-sqlite3", repo: "mattn/go-sqlite3", ref: "v1.14.32", shape: "Go, cgo", tool: "go", usages: "SQLiteConn.Exec"},
@@ -571,7 +572,8 @@ func scoreReference(t *testing.T, work, src, logs string, p realProject, limit t
 		test = append([]string{mvn, "-B", "-ntp", "-fae", repo}, orArgs(p.refTest, []string{"test"})...)
 		counts = nil // from Maven's own summaries (mavenCounts): its XML reports undercount
 	case "gradle":
-		gw := []string{"./gradlew", "--console=plain", "--no-configuration-cache"}
+		// --no-scan: a Develocity build scan the project configures (mockito's) is published otherwise.
+		gw := []string{"./gradlew", "--console=plain", "--no-configuration-cache", "--no-scan"}
 		build = append(gw, orArgs(p.refBuild, []string{"assemble"})...)
 		test = append(gw, orArgs(p.refTest, []string{"test", "--continue"})...)
 		counts = func() (int, int, int) { return junitReports(dir, "test-results") }
