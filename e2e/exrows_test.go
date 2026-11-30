@@ -211,7 +211,10 @@ func TestJavaBuildLogicRoot(t *testing.T) {
 	if st := stepStatuses(t, r.stdout); r.code != 0 || st[step+"guard"] != "succeeded" || !strings.Contains(r.stdout, "guard stem ran") {
 		t.Fatalf("jk test -g: want the guard stem run (%v)\n%s", st, r)
 	}
+	// A new script alone is not a change jkd's no-op check sees (ticketed); an edit of the member's
+	// manifest replans it.
 	writeAll(t, filepath.Join(dir, "lib/.jk/scripts/after-build.groovy"), "println 'no'\n")
+	writeAll(t, filepath.Join(dir, "lib/jk.toml"), read(t, filepath.Join(dir, "lib/jk.toml"))+"# replan\n")
 	if r = e.jk(dir, "build"); r.code == 0 || !strings.Contains(r.stdout+r.stderr, "is not a valid stem for a module") {
 		t.Errorf("a root stem in a member: want it refused, got %s", r)
 	}
