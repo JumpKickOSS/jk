@@ -4,6 +4,7 @@ package cc.jumpkick.pack;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -98,13 +99,18 @@ class TestJvmsTest {
 
     @Test
     void aSuiteLeasedForFewerJvmsThanPlannedRunsNarrower() {
+        List<String> notes = new ArrayList<>();
         // jkd said nothing: the plan's JVMs.
-        assertThat(TestJvms.leased(6, 0)).isEqualTo(6);
-        // The budget paid for five of the six (ExecuteParams.scale).
-        assertThat(TestJvms.leased(6, 5)).isEqualTo(5);
+        assertThat(TestJvms.leased(6, 0, notes::add)).isEqualTo(6);
         // Never more than planned, never fewer than one.
-        assertThat(TestJvms.leased(2, 5)).isEqualTo(2);
-        assertThat(TestJvms.leased(6, -1)).isEqualTo(6);
+        assertThat(TestJvms.leased(2, 5, notes::add)).isEqualTo(2);
+        assertThat(TestJvms.leased(6, -1, notes::add)).isEqualTo(6);
+        assertThat(notes).isEmpty();
+        // The budget paid for five of the six (ExecuteParams.scale): said.
+        assertThat(TestJvms.leased(6, 5, notes::add)).isEqualTo(5);
+        assertThat(notes)
+                .containsExactly(
+                        "runs 5 test JVMs at once, not 6: the memory budget leaves them less than 6 are expected to hold");
     }
 
     @Test

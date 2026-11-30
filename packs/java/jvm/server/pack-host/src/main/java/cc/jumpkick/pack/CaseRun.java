@@ -193,17 +193,8 @@ final class CaseRun {
         }
         int jvms = queue == null ? 1 : Math.min(want, queue.size());
         split = queue != null && (jvms > 1 || classesPerJvm(spec) > 0);
-        // Fewer at once when jkd reserved their memory for fewer (the budget left them less than
-        // they were expected to hold): the queue is the same, the run narrower.
-        int narrow = TestJvms.leased(jvms, J.num(x.params, "scale", 0));
-        if (narrow < jvms) {
-            diagnostic(
-                    "info",
-                    "java:test-jvms",
-                    "runs " + narrow + " test JVMs at once, not " + jvms + ": the memory budget leaves them less than "
-                            + jvms + " are expected to hold");
-            jvms = narrow;
-        }
+        // Fewer at once when jkd reserved their memory for fewer: the same queue, run narrower.
+        jvms = TestJvms.leased(jvms, J.num(x.params, "scale", 0), note -> diagnostic("info", "java:test-jvms", note));
         long ranFrom = Clock.SYSTEM.nanos();
         startOnRememberedRung(want, jvms);
         int exit;
@@ -475,10 +466,7 @@ final class CaseRun {
                             + " of heap, where an earlier run's ran enough");
     }
 
-    /**
-     * The suite runs as a pull queue over its JVMs ({@link #runSplit}), however few run at once;
-     * else in one JVM ({@link #runOne}).
-     */
+    /** The suite runs as a pull queue ({@link #runSplit}) however few JVMs at once, else {@link #runOne}. */
     private boolean split;
 
     /** The heap a re-run uses instead of the planned one; 0 for the planned heap. */
@@ -525,11 +513,10 @@ final class CaseRun {
         long held = jvms * TestJvms.perJvm(start);
         long ceiling = ramCeiling();
         List<Long> ranOut = new ArrayList<>(List.of(start));
-        boolean whole = !split;
         while (true) {
             List<String> again;
             Set<String> kept = Set.of();
-            if (whole) {
+            if (!split) {
                 if (anyHung || !SuiteHeapRun.ranOut(marks(scratch, 0))) return exit;
                 again = List.of();
                 kept = finishedClean(tags);
@@ -540,7 +527,7 @@ final class CaseRun {
                 }
                 if (again.isEmpty()) return exit;
             }
-            String who = !whole
+            String who = split
                     ? "the test JVM running " + String.join(", ", again)
                     : kept.isEmpty()
                             ? "the test JVM"
@@ -580,14 +567,14 @@ final class CaseRun {
                             + WorkerLeases.format(next));
             heapOverride = next;
             climbedTo = next;
-            if (whole && kept.isEmpty()) spool().clear();
-            else if (whole) spool().dropClassesExcept(kept);
+            if (!split && kept.isEmpty()) spool().clear();
+            else if (!split) spool().dropClassesExcept(kept);
             else spool().dropClasses(new HashSet<>(again));
             synchronized (errors) {
                 errors.clear();
             }
             SuiteHeapRun.forget(marks(scratch, 0));
-            if (whole) {
+            if (!split) {
                 // Only what the JVM that ran out did not finish green runs again.
                 List<String> rest = kept.isEmpty() ? tags : RunnerArgs.withoutClasses(tags, new ArrayList<>(kept));
                 Path argfile =

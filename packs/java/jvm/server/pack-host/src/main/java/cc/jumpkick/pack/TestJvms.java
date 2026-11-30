@@ -17,6 +17,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Consumer;
 
 /**
  * How many test JVMs one suite runs in, how large each is, and what the test action declares to
@@ -307,10 +308,15 @@ final class TestJvms {
     /**
      * How many of {@code jvms} test JVMs start at once when jkd reserved their memory for {@code
      * leased} of them ({@code ExecuteParams.scale}: the budget left them less than they were
-     * expected to hold; 0 when it did not say): the run goes narrower, never below one JVM.
+     * expected to hold; 0 when it did not say): the run goes narrower, never below one JVM, and
+     * {@code note} hears what to say when it does.
      */
-    static int leased(int jvms, long leased) {
-        return leased > 0 ? (int) Math.max(1, Math.min(jvms, leased)) : jvms;
+    static int leased(int jvms, long leased, Consumer<String> note) {
+        int n = leased > 0 ? (int) Math.max(1, Math.min(jvms, leased)) : jvms;
+        if (n < jvms)
+            note.accept("runs " + n + " test JVMs at once, not " + jvms + ": the memory budget leaves them less than "
+                    + jvms + " are expected to hold");
+        return n;
     }
 
     /** What one test JVM of {@code heap} is leased: the heap and jk's overhead beside it. */
