@@ -3803,3 +3803,29 @@ the heap): "worker java/javac ran out of memory at 4.9 GiB running app:java:comp
 at 9.9 GiB (retry 1 of 3)", the compiler's heap 3,540 then 7,080 MiB, the build green, the next
 build on a restarted daemon at 9.9 GiB with no retry. `TestOutOfMemoryRunsAgainWithMore` (toy pack,
 64 → 128 MiB), `TestOutOfMemoryGivesUp` (64, 128, 256, 512 MiB, then a failure naming them).
+
+## Branch `resolvefix`: resolution, packaging and import for the scoreboard (2026-11-30, worker S16)
+
+**Self-host** (`TestSelfHostJavaTree`, under both locks on `bocaminipc-1`), `main@da1f334` with its
+own pack against this branch with its pack, alternating, two runs each. The box was shared with
+another worker's scoreboard runs that the heavy lock did not hold off (scoreboard ticket 16): load
+6–14, so these walls are not comparable with the quiet rows above (54–56 s cold at load 3–5).
+
+| | cold | tree peak | warm no-op | body edit | ABI edit (load) |
+|---|---|---|---|---|---|
+| main 1 | 94.8 s | 1,219 MiB | 0.52 s | 3.35 s | 31.6 s (14 / 12 / 11) |
+| branch 1 | 86.9 s | 1,327 MiB | 0.47 s | 2.76 s | 28.8 s (10 / 10 / 10) |
+| main 2 | 72.2 s | 1,289 MiB | 0.42 s | 3.31 s | 28.5 s (8 / 6 / 7) |
+| branch 2 | 73.1 s | 1,273 MiB | 0.42 s | 3.48 s | 28.3 s (7 / 6 / 7) |
+
+Level with main within the noise, in each round the pair ran at the same load. The tree's own
+build takes none of this branch's new paths (no `source-target`, no test protos, no member's
+coordinate on a processor path; the default suite of a module with declared suites now leaves
+their classes out, as the pack's selection did), and jkd swaps a manager only when a root's
+output tree moves. One ABI-edit peak (branch 2: 1,182 MiB against 841–892) is a single run.
+
+**Scoreboard rows** (`docs/scoreboard.md`, fixes 18 to 27, one run each, Maven 3.9.11 beside):
+commons-io green as imported (173 s, 0.7 GiB against Maven's 393 s, 0.7 GiB), jackson-core still
+green (21 s, 0.9 GiB against 33 s, 2.2 GiB), gson at Maven's counts but its JPMS and ProGuard
+cases, assertj builds and tests (57.8 s against 67.5 s; 51 failures, tickets 30–31), guava
+builds as imported and its test JVMs run out of heap (ticket 33).
