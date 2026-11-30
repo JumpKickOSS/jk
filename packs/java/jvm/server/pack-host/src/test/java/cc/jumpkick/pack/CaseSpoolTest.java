@@ -40,7 +40,9 @@ class CaseSpoolTest {
         assertThat(spoolFile).doesNotExist();
         List<String> lines = Files.readAllLines(report, StandardCharsets.UTF_8);
         assertThat(lines).hasSize(5);
-        assertThat(lines.get(0)).startsWith("{\"type\":\"test-case\",\"result\":").contains("\"adds\"");
+        assertThat(lines.get(0))
+                .startsWith("{\"type\":\"test-case\",\"result\":")
+                .contains("\"adds\"");
         assertThat(lines.get(3))
                 .startsWith("{\"type\":\"test-container\",\"result\":")
                 .contains("\"container\":[\"a.FooTest\"]", "\"tests\":2", "\"failed\":1", "\"skipped\":0")
