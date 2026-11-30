@@ -337,6 +337,13 @@ func jvmTreeJkd(t *testing.T, src, tree, cs string) *jtSystem {
 // test classes of the run before). Its store is primed by an unmeasured `jk sync`.
 func jvmTreeOld(t *testing.T, src, tree string) *jtSystem {
 	t.Helper()
+	return jvmTreeOldWith(t, src, tree, nil)
+}
+
+// jvmTreeOldWith is jvmTreeOld with the commands run (unmeasured) in the copied tree before its
+// store is primed: `jk update`, for a tree whose pins the Java-only jk's repository no longer has.
+func jvmTreeOldWith(t *testing.T, src, tree string, prep [][]string) *jtSystem {
+	t.Helper()
 	tmpl := os.Getenv("JK_JVMTREE_OLD")
 	if tmpl == "" {
 		t.Skip("set JK_JVMTREE_OLD to a directory packs/java/build-home.sh made")
@@ -418,6 +425,13 @@ func jvmTreeOld(t *testing.T, src, tree string) *jtSystem {
 		}
 		if pid() == p {
 			_ = syscall.Kill(p, syscall.SIGKILL)
+		}
+	}
+	for _, args := range prep {
+		c := exec.Command(jk, args...)
+		c.Dir, c.Env = tree, vars
+		if b, err := c.CombinedOutput(); err != nil {
+			t.Fatalf("jk %s: %v\n%s", strings.Join(args, " "), err, tail(string(b), 30))
 		}
 	}
 	// Prime the store (unmeasured): the dependencies fetched, nothing built.
