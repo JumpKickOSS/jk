@@ -346,7 +346,10 @@ final class Shipping {
                 "inputs",
                 ins,
                 "outputs",
-                J.list(J.obj("name", "image", "path", image, "kind", "dir")),
+                // Every file of the image carries JlinkImage.STAMP, which its AOT cache checks: the
+                // restore keeps the times (keepTimes, in one archive), so a cached image starts
+                // on its cache.
+                J.list(J.obj("name", "image", "path", image, "kind", "dir", "store", "packed", "keepTimes", true)),
                 "toolchain",
                 c.jdk().toolchain(),
                 "toolchainExact",

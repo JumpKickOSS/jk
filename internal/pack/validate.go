@@ -138,6 +138,9 @@ func (v *validator) one(a *protocol.Action, mine map[string]*protocol.Action, ou
 		default:
 			v.bad(a.ID, "output %s: store %q (files, packed or digest)", o.Name, o.Store)
 		}
+		if o.KeepTimes && o.Store != protocol.StorePacked {
+			v.bad(a.ID, "output %s: keepTimes needs store packed (the archive holds the times)", o.Name)
+		}
 	}
 	for _, r := range a.Reports {
 		if o, ok := outs[r.Output]; ok && o.Store == protocol.StoreDigest {

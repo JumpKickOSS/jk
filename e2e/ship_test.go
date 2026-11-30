@@ -444,6 +444,21 @@ public final class Main {
 			t.Errorf("second build: %s %s, want a cache hit", step, s)
 		}
 	}
+	// A restored image starts on its trained cache: its files carry JlinkImage's stamp and the
+	// restore keeps them (keepTimes, JK-01Z3N).
+	if runtime.GOOS != "windows" {
+		if err := os.RemoveAll(image); err != nil {
+			t.Fatal(err)
+		}
+		if r = e.jk(dir, "-O", "jsonl", "build", "-S"); r.code != 0 || stepStatuses(t, r.stdout)[". hello:java:jlink"] == "succeeded" {
+			t.Fatalf("jk build -S after the image went: want it restored: %s", r)
+		}
+		cmd := exec.Command(filepath.Join(image, "bin", "start"), "restored")
+		cmd.Env = append(os.Environ(), "JAVA_OPTS=-XX:AOTMode=on -Xlog:aot=error")
+		if b, err := cmd.CombinedOutput(); err != nil || !strings.Contains(string(b), "hello Restored") || strings.Contains(string(b), "[error") {
+			t.Errorf("the restored image's bin/start with its cache required: %v %s", err, b)
+		}
+	}
 	// jk run starts the program as jk's engine does: [java.application] jvm-args before the jar.
 	r = e.jk(dir, "run", "--", "run")
 	if r.code != 0 || strings.TrimSpace(lastLine(r.stdout)) != "hello Run from jvm-args" {

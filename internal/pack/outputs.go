@@ -364,7 +364,11 @@ func (x *Executor) store(ctx context.Context, pa *PlannedAction, spec action.Spe
 	for _, name := range sortedKeys(st.packed) {
 		root := st.packed[name]
 		pr, pw := io.Pipe()
-		go func() { pw.CloseWithError(packTree(root, pw)) }()
+		keep := false
+		for _, o := range pa.Outputs {
+			keep = keep || o.Name == name && o.KeepTimes
+		}
+		go func() { pw.CloseWithError(packTree(root, pw, keep)) }()
 		d, _, err := c.PutBlob(pr)
 		_ = pr.Close()
 		if err != nil {

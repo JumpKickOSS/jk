@@ -35,11 +35,20 @@ func TestJavaAotCache(t *testing.T) {
 	if run.code != 0 || !strings.Contains(run.stdout, "Cached") || strings.Contains(run.stdout+run.stderr, "[error") {
 		t.Fatalf("run.sh with the cache required: %s", run)
 	}
-	// Each such build trains again (the cache is keyed to the jars' times; a restore would move them).
-	if r := e.jk(dir, "build", "-S", "--aot-cache"); r.code != 0 {
-		t.Fatalf("second jk build --aot-cache: %s", r)
+	// The action is cached (JK-01Z3N): the cache is keyed to its jars' times, and jkd restores the
+	// directory with the times it was stored with (keepTimes), so a restored cache still maps.
+	r = e.jk(dir, "-O", "jsonl", "build", "-S", "--aot-cache")
+	if st := stepStatuses(t, r.stdout)[". cli:java:aot-cache"]; r.code != 0 || st == "succeeded" {
+		t.Fatalf("second jk build --aot-cache: the training ran again (%q): %s", st, r)
 	}
-	if run := e.run(dir, []string{"JK_JAVA_OPTS=-XX:AOTMode=on"}, filepath.Join(out, "run.sh")); run.code != 0 {
-		t.Fatalf("run.sh after a second build: %s", run)
+	if err := os.RemoveAll(out); err != nil {
+		t.Fatal(err)
+	}
+	r = e.jk(dir, "-O", "jsonl", "build", "-S", "--aot-cache")
+	if st := stepStatuses(t, r.stdout)[". cli:java:aot-cache"]; r.code != 0 || st == "succeeded" {
+		t.Fatalf("jk build --aot-cache after the directory went: want it restored, not trained (%q): %s", st, r)
+	}
+	if run := e.run(dir, []string{"JK_JAVA_OPTS=-XX:AOTMode=on -Xlog:aot"}, filepath.Join(out, "run.sh")); run.code != 0 || strings.Contains(run.stdout+run.stderr, "[error") {
+		t.Fatalf("run.sh on the restored cache, required: %s", run)
 	}
 }

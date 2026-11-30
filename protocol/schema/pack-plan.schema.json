@@ -508,6 +508,10 @@
         },
         "interface": {
           "$ref": "#/$defs/InterfaceDecl"
+        },
+        "keepTimes": {
+          "type": "boolean",
+          "description": "A restore lays the output's files down with the modification times they had when it was stored (a JVM's startup cache refuses a jar whose time moved). Store packed only."
         }
       },
       "required": [

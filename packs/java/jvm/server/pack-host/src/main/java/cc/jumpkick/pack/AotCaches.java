@@ -32,10 +32,10 @@ import java.util.Map;
  * and {@code aot-cache.toml} that pin the JVM it is keyed to.
  *
  * <p>The cache holds each jar's modification time, and the JVM refuses it when one moved ("timestamp
- * has changed"); a relocated directory is fine, its paths being relative. The worker writes the
- * directory where the member's outputs are, so what it trained is what the user runs; a restore
- * from jkd's store would lay the jars down with new times, so the action is never cached and
- * trains on each such build, as jk's did.
+ * has changed"); a relocated directory is fine, its paths being relative. Every file carries
+ * {@code JlinkImage.STAMP} and the output is restored with its files' times ({@code keepTimes}), so
+ * the action is cached like any other: a restored cache still maps, where jk trained on each such
+ * build.
  */
 final class AotCaches {
 
@@ -89,15 +89,13 @@ final class AotCaches {
                 "inputs",
                 ins,
                 "outputs",
-                J.list(J.obj("name", "cache", "path", DIR, "kind", "dir")),
+                J.list(J.obj("name", "cache", "path", DIR, "kind", "dir", "store", "packed", "keepTimes", true)),
                 "toolchain",
                 c.jdk().toolchain(),
                 "toolchainExact",
                 true,
                 "key",
                 Planner.key(c.code(), "op", OP, "main", c.mainClass()),
-                "cacheable",
-                false,
                 "jobEnv",
                 true,
                 "cost",

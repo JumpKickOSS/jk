@@ -251,11 +251,11 @@ func TestPackedTrees(t *testing.T) {
 	_ = os.Chmod(filepath.Join(src, "a", "bin", "run"), 0o755)
 	_ = os.Symlink("a", filepath.Join(src, "link"))
 	var buf bytes.Buffer
-	if err := packTree(src, &buf); err != nil {
+	if err := packTree(src, &buf, false); err != nil {
 		t.Fatal(err)
 	}
 	var again bytes.Buffer
-	if err := packTree(src, &again); err != nil || !bytes.Equal(buf.Bytes(), again.Bytes()) {
+	if err := packTree(src, &again, false); err != nil || !bytes.Equal(buf.Bytes(), again.Bytes()) {
 		t.Fatal("packing twice gave different bytes")
 	}
 	dst := filepath.Join(t.TempDir(), "t")

@@ -1064,6 +1064,10 @@ type OutputDecl struct {
 	Store     string         `json:"store,omitempty"`
 	Optional  bool           `json:"optional,omitempty"`
 	Interface *InterfaceDecl `json:"interface,omitempty"`
+	// KeepTimes: a restore lays the output's files down with the modification times they had
+	// when it was stored, for a consumer that checks a file's time against a record of it (a
+	// JVM's startup cache refuses a jar whose time moved). Store packed only.
+	KeepTimes bool `json:"keepTimes,omitempty"`
 }
 
 // InterfaceDecl declares an output's interface digest.

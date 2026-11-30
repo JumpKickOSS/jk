@@ -105,7 +105,7 @@ func hasLinks(root string) bool {
 }
 
 // packTree writes root's tree to w as a tar archive (see above).
-func packTree(root string, w io.Writer) error {
+func packTree(root string, w io.Writer, keepTimes bool) error {
 	entries, err := walkTree(root)
 	if err != nil {
 		return err
@@ -135,6 +135,9 @@ func packTree(root string, w io.Writer) error {
 				return err
 			}
 			h.Typeflag, h.Size, h.Mode = tar.TypeReg, fi.Size(), 0o644
+			if keepTimes {
+				h.ModTime = fi.ModTime()
+			}
 			if e.exec {
 				h.Mode = 0o755
 			}
@@ -240,5 +243,12 @@ func writeEntry(target string, r io.Reader, h *tar.Header) error {
 		f.Close()
 		return err
 	}
-	return f.Close()
+	if err := f.Close(); err != nil {
+		return err
+	}
+	// An archive packed with keepTimes holds each file's time; one without holds none.
+	if !h.ModTime.IsZero() && h.ModTime.Unix() > 0 {
+		return os.Chtimes(target, h.ModTime, h.ModTime)
+	}
+	return nil
 }
