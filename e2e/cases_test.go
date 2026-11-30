@@ -47,6 +47,9 @@ func TestManyTestCases(t *testing.T) {
 	e.vars = append(e.vars, "JK_PACKS="+filepath.Join(tmp, "packs"))
 
 	n := 1_000_000
+	if testing.Short() {
+		n = 50_000 // checks.sh runs -short -race: the counts and consumers, not the bounds
+	}
 	if v, err := strconv.Atoi(os.Getenv("JK_E2E_CASES")); err == nil && v > 0 {
 		n = v
 	}
@@ -121,6 +124,9 @@ func TestManyTestCases(t *testing.T) {
 
 	// The bounds: jkd's resident set grows by at most 16 MiB and 48 bytes per case (a million
 	// cases: 62 MiB), and a case costs the run at most 20 µs end to end.
+	if testing.Short() || raceEnabled {
+		return
+	}
 	if limit := caseGrowthLimit(n); growth > limit {
 		t.Errorf("jkd grew %s for %d cases (%.0f bytes per case), want at most %s", mib(growth), n, perCase, mib(limit))
 	}

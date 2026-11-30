@@ -636,3 +636,30 @@ func TestToolLauncher(t *testing.T) {
 		t.Errorf("%s %q", path, body)
 	}
 }
+
+// jk's renderers ask the daemon for failed cases only (they show failures and count containers);
+// -O jsonl passes every event on, each passing case's too.
+func TestTestAsksForFailedCasesOnlyUnlessJSONL(t *testing.T) {
+	for _, c := range []struct {
+		args []string
+		only bool
+	}{
+		{[]string{"test"}, true},
+		{[]string{"build"}, true},
+		{[]string{"-O", "jsonl", "test"}, false},
+	} {
+		t.Run(strings.Join(c.args, " "), func(t *testing.T) {
+			h := newHarness(t, nil)
+			ws := t.TempDir()
+			h.c.getwd = func() (string, error) { return ws, nil }
+			writeFile(t, filepath.Join(ws, "jk.toml"), "name = \"x\"\n")
+			h.run(c.args...)
+			if len(h.d.submits) != 1 {
+				t.Fatalf("submits %d: %s", len(h.d.submits), h.err.String())
+			}
+			if got := h.d.submits[0].FailedCasesOnly; got != c.only {
+				t.Errorf("FailedCasesOnly %v, want %v", got, c.only)
+			}
+		})
+	}
+}
