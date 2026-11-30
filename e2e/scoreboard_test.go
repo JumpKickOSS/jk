@@ -1,0 +1,1117 @@
+package e2e
+
+import (
+	"bufio"
+	"encoding/json"
+	"encoding/xml"
+	"fmt"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"jumpkick.build/jk/packs/java/javatest"
+)
+
+// The real-projects scoreboard (docs/scoreboard.md): open-source projects of every shape the first
+// release claims, each pinned to a tag or commit, cloned once into a work directory and copied fresh
+// for every system that builds it. For each, from a fresh private home (empty stores, nothing
+// seeded): the Go jk imports it (a Maven or Gradle build; a Go module needs nothing), builds it
+// without tests, tests it, answers one `jk code usages` question on a well-known symbol and runs
+// `jk guard`; then, opted in, the project's own tool (Maven, the Gradle wrapper, go) builds and
+// tests it, and the Java-only jk 0.60.0 (the release packs/java/build-home.sh pins) imports, builds
+// and tests it. Each step's exit, wall, the peak resident memory of every process the step's
+// system started (summed, sampled every 250 ms; Linux only) and test counts go to
+// <work>/results/<project>.json and a table row in the log.
+//
+//	JK_E2E_SCOREBOARD=<work dir> JK_E2E_NETWORK=1 go test ./e2e -count=1 -timeout 0 -v \
+//	    -run 'TestRealProjects$'            (or 'TestRealProjects/commons-text$')
+//	JK_E2E_SCOREBOARD_REF=1   also the project's own tool (JK_E2E_MAVEN=<a Maven home>, else mvn on PATH)
+//	JK_E2E_SCOREBOARD_OLD=1   also the Java-only jk 0.60.0 (Maven and Gradle projects)
+//	JK_E2E_SCOREBOARD_JK=0    leave the Go jk out (a reference-only run)
+//	JK_E2E_JDKS=<dir>         where the reference tools' JDKs are found (default ~/.jdks)
+//
+// A record, not a gate: a project's failures are its row; a subtest fails only when its harness
+// could not run it (a clone that failed, a home the checks refused).
+func TestRealProjects(t *testing.T) {
+	work := os.Getenv("JK_E2E_SCOREBOARD")
+	if work == "" {
+		t.Skip("JK_E2E_SCOREBOARD=<work dir> JK_E2E_NETWORK=1 builds the scoreboard's real projects (docs/scoreboard.md)")
+	}
+	if os.Getenv("JK_E2E_NETWORK") != "1" {
+		t.Skip("the scoreboard clones projects and fetches their dependencies: JK_E2E_NETWORK=1")
+	}
+	if runtime.GOOS == "windows" {
+		t.Skip("the scoreboard's reference runs and peak sampling are written for Unix")
+	}
+	work, err := filepath.Abs(work)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range realProjects {
+		t.Run(p.name, func(t *testing.T) { scoreProject(t, work, p) })
+	}
+}
+
+// realProject is one row of the scoreboard.
+type realProject struct {
+	name  string
+	repo  string // https://github.com/<repo>
+	ref   string // a tag, or a full commit
+	sub   string // the project's directory in the clone ("" for its root)
+	shape string
+	tool  string // maven, gradle or go
+	// usages is the `jk code usages` question: a well-known symbol of the project.
+	usages string
+	// java is the JDK feature release the project's own tool runs on (0: the newest JDK 25+ found).
+	java int
+	// refTest replaces the reference test command's arguments (after the tool), for a project
+	// whose full suite needs a service (Docker) the scoreboard does not start.
+	refTest []string
+	// jkTest are the arguments of `jk test` beside -O jsonl (the same scope as refTest).
+	jkTest []string
+	// limit bounds one command (30 minutes when zero).
+	limit time.Duration
+}
+
+var realProjects = []realProject{
+	{name: "commons-lang", repo: "apache/commons-lang", ref: "rel/commons-lang-3.21.0", shape: "Maven, one module, 96k test cases", tool: "maven", usages: "CharSequenceUtils.indexOf", java: 17},
+	{name: "commons-text", repo: "apache/commons-text", ref: "rel/commons-text-1.15.0", shape: "Maven, one module", tool: "maven", usages: "StringSubstitutor.replace", java: 17},
+	{name: "commons-io", repo: "apache/commons-io", ref: "rel/commons-io-2.22.0", shape: "Maven, one module", tool: "maven", usages: "IOUtils.copy", java: 17},
+	{name: "commons-collections", repo: "apache/commons-collections", ref: "rel/commons-collections-4.6.0", shape: "Maven, one module", tool: "maven", usages: "CollectionUtils.isEmpty", java: 17},
+	{name: "gson", repo: "google/gson", ref: "gson-parent-2.13.2", shape: "Maven, multi-module (5)", tool: "maven", usages: "Gson.toJson", java: 17},
+	{name: "jackson-core", repo: "FasterXML/jackson-core", ref: "jackson-core-2.20.0", shape: "Maven, one module, Java 8 target", tool: "maven", usages: "JsonParser.nextToken", java: 17},
+	{name: "assertj", repo: "assertj/assertj", ref: "assertj-build-3.27.6", shape: "Maven, multi-module, large", tool: "maven", usages: "Assertions.assertThat", java: 21},
+	{name: "guava", repo: "google/guava", ref: "v33.5.0", shape: "Maven, multi-module, large", tool: "maven", usages: "ImmutableList.of", java: 21, limit: 90 * time.Minute},
+	{name: "spring-petclinic", repo: "spring-projects/spring-petclinic", ref: "6b2ad3e46f086bcafdb102314a605e837f582e1e", shape: "Maven, Spring Boot application", tool: "maven", usages: "OwnerRepository.findById", java: 25,
+		// Its MySQL and Postgres integration tests start Testcontainers (Docker); the H2 suite runs.
+		refTest: []string{"test", "-Dtest=!MySqlIntegrationTests,!PostgresIntegrationTests", "-Dsurefire.failIfNoSpecifiedTests=false"}},
+	{name: "quarkus-getting-started", repo: "quarkusio/quarkus-quickstarts", ref: "28076cfc10b3c179a92157dc98580550b1dfbed7", sub: "getting-started", shape: "Maven, Quarkus application", tool: "maven", usages: "GreetingService.greeting", java: 21},
+	{name: "mockito", repo: "mockito/mockito", ref: "v5.20.0", shape: "Gradle Kotlin DSL, multi-project (Java, Kotlin and Groovy tests)", tool: "gradle", usages: "Mockito.mock", java: 21,
+		refTest: []string{"test", "--continue"}},
+	{name: "hoplite", repo: "sksamuel/hoplite", ref: "v2.9.0", shape: "Gradle Kotlin DSL, multi-project, Kotlin", tool: "gradle", usages: "ConfigLoaderBuilder.addSource", java: 17,
+		// Some modules' tests start Testcontainers (Vault, Consul, LocalStack); the core's run.
+		refTest: []string{":hoplite-core:test", ":hoplite-yaml:test", ":hoplite-json:test", ":hoplite-toml:test", "--continue"},
+		jkTest:  []string{"-m", "hoplite-core,hoplite-yaml,hoplite-json,hoplite-toml", "--continue"}},
+	{name: "spock-example", repo: "spockframework/spock-example", ref: "1b75e0e0d274406afa43fbcda8855de46b41262e", shape: "Gradle Groovy DSL, Groovy (Spock)", tool: "gradle", usages: "Publisher.send", java: 17},
+	{name: "cobra", repo: "spf13/cobra", ref: "v1.10.1", shape: "Go, one module", tool: "go", usages: "Command.Execute"},
+	{name: "go-sqlite3", repo: "mattn/go-sqlite3", ref: "v1.14.32", shape: "Go, cgo", tool: "go", usages: "SQLiteConn.Exec"},
+	{name: "sentry-go", repo: "getsentry/sentry-go", ref: "v0.35.3", shape: "Go, go.work of 18 modules", tool: "go", usages: "Client.CaptureException"},
+	{name: "caddy", repo: "caddyserver/caddy", ref: "v2.10.2", shape: "Go, one large module", tool: "go", usages: "Context.LoadModule"},
+	{name: "helm", repo: "helm/helm", ref: "v3.19.0", shape: "Go, Kubernetes client CLI", tool: "go", usages: "Configuration.Init"},
+}
+
+// sbStep is how one command of one system ended.
+type sbStep struct {
+	OK      bool    `json:"ok"`
+	Exit    int     `json:"exit"`
+	WallS   float64 `json:"wallS"`
+	PeakMiB int64   `json:"peakMiB,omitempty"`
+	Load    float64 `json:"load"`
+	Passed  int     `json:"passed,omitempty"`
+	Failed  int     `json:"failed,omitempty"`
+	Skipped int     `json:"skipped,omitempty"`
+	Error   string  `json:"error,omitempty"`
+	Note    string  `json:"note,omitempty"`
+}
+
+// sbGraph is the answer to the project's usages question: the first, and the last of the asks
+// made while it was not yet exact (the exact pass starts at the first question).
+type sbGraph struct {
+	Query     string         `json:"query"`
+	OK        bool           `json:"ok"`
+	Asks      int            `json:"asks"`
+	FirstTier string         `json:"firstTier,omitempty"`
+	Tier      string         `json:"tier,omitempty"`
+	Sites     int            `json:"sites"`
+	Tally     map[string]int `json:"tally,omitempty"`
+	Complete  bool           `json:"complete"`
+	Files     int            `json:"files,omitempty"`
+	Note      string         `json:"note,omitempty"`
+	Error     string         `json:"error,omitempty"`
+	WallS     float64        `json:"wallS"`
+}
+
+type sbResult struct {
+	Project string             `json:"project"`
+	Repo    string             `json:"repo"`
+	Ref     string             `json:"ref"`
+	Commit  string             `json:"commit"`
+	Shape   string             `json:"shape"`
+	Tool    string             `json:"tool"`
+	Machine string             `json:"machine"`
+	CPUs    int                `json:"cpus"`
+	When    string             `json:"when"`
+	JK      map[string]*sbStep `json:"jk,omitempty"`
+	Graph   *sbGraph           `json:"graph,omitempty"`
+	RefTool map[string]*sbStep `json:"reference,omitempty"`
+	Old     map[string]*sbStep `json:"javaOnlyJk,omitempty"`
+}
+
+func scoreProject(t *testing.T, work string, p realProject) {
+	src := sbClone(t, work, p)
+	host, _ := os.Hostname()
+	res := &sbResult{Project: p.name, Repo: p.repo, Ref: p.ref, Commit: sbCommit(src), Shape: p.shape, Tool: p.tool,
+		Machine: host, CPUs: runtime.NumCPU(), When: time.Now().UTC().Format(time.RFC3339)}
+	logs := filepath.Join(work, "logs", p.name)
+	if err := os.MkdirAll(logs, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// A run of some systems replaces their logs and keeps the others'.
+	clearLogs := func(prefix string) {
+		old, _ := filepath.Glob(filepath.Join(logs, prefix+"-*"))
+		for _, f := range old {
+			_ = os.RemoveAll(f)
+		}
+	}
+	out := filepath.Join(work, "results", p.name+".json")
+	if b, err := os.ReadFile(out); err == nil {
+		// A run of one system keeps the others' last results.
+		var old sbResult
+		if json.Unmarshal(b, &old) == nil {
+			res.JK, res.Graph, res.RefTool, res.Old = old.JK, old.Graph, old.RefTool, old.Old
+		}
+	}
+	save := func() {
+		b, _ := json.MarshalIndent(res, "", "  ")
+		_ = os.MkdirAll(filepath.Dir(out), 0o755)
+		if err := os.WriteFile(out, append(b, '\n'), 0o644); err != nil {
+			t.Error(err)
+		}
+	}
+	limit := p.limit
+	if limit == 0 {
+		limit = 30 * time.Minute
+	}
+	if os.Getenv("JK_E2E_SCOREBOARD_JK") != "0" {
+		res.JK, res.Graph = map[string]*sbStep{}, nil
+		clearLogs("jk")
+		scoreJK(t, src, logs, p, limit, res)
+		save()
+	}
+	if os.Getenv("JK_E2E_SCOREBOARD_REF") == "1" {
+		res.RefTool = map[string]*sbStep{}
+		clearLogs("ref")
+		scoreReference(t, work, src, logs, p, limit, res.RefTool)
+		save()
+	}
+	if os.Getenv("JK_E2E_SCOREBOARD_OLD") == "1" && p.tool != "go" {
+		res.Old = map[string]*sbStep{}
+		clearLogs("old")
+		scoreOldJK(t, work, src, logs, p, limit, res.Old)
+		save()
+	}
+	t.Log(sbRow(res))
+}
+
+// sbClone is the project's clone at its ref under <work>/src (made once), and the project's
+// directory in it.
+func sbClone(t *testing.T, work string, p realProject) string {
+	t.Helper()
+	dir := filepath.Join(work, "src", p.name)
+	if _, err := os.Stat(filepath.Join(dir, ".git")); err != nil {
+		_ = os.RemoveAll(dir)
+		git := func(d string, args ...string) {
+			cmd := exec.Command("git", args...)
+			cmd.Dir = d
+			// No user's or system's git configuration: a clone in a home of its own.
+			gh := filepath.Join(work, "gituser")
+			_ = os.MkdirAll(gh, 0o700)
+			cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + gh, "GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0"}
+			if b, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("git %v: %v\n%s", args, err, b)
+			}
+		}
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		url := "https://github.com/" + p.repo
+		if regexp.MustCompile(`^[0-9a-f]{40}$`).MatchString(p.ref) {
+			git(dir, "init", "-q")
+			git(dir, "fetch", "-q", "--depth", "1", url, p.ref)
+			git(dir, "-c", "advice.detachedHead=false", "checkout", "-q", "FETCH_HEAD")
+		} else {
+			git(filepath.Dir(dir), "-c", "advice.detachedHead=false", "clone", "-q", "--depth", "1", "--branch", p.ref, url, p.name)
+		}
+	}
+	return filepath.Join(dir, p.sub)
+}
+
+func sbCommit(dir string) string {
+	cmd := exec.Command("git", "rev-parse", "HEAD")
+	cmd.Dir = dir
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + dir, "GIT_CONFIG_NOSYSTEM=1"}
+	b, _ := cmd.Output()
+	return strings.TrimSpace(string(b))
+}
+
+// sbCopy copies the project (no .git, no build output) to a new directory under parent.
+func sbCopy(t *testing.T, src, parent string) string {
+	t.Helper()
+	dir := filepath.Join(parent, "src")
+	copyScenario(t, src, dir)
+	return dir
+}
+
+// ---- the Go jk ----
+
+func scoreJK(t *testing.T, src, logs string, p realProject, limit time.Duration, res *sbResult) {
+	var e *env
+	if p.tool == "go" {
+		e = newEnv(t)
+		tmp := filepath.Dir(e.home)
+		// A fresh module cache, and the module proxy (the harness's default is the machine's
+		// cache, read only).
+		e.vars = append(e.vars, "GOMODCACHE="+filepath.Join(tmp, "gomod"), "GOPATH="+filepath.Join(tmp, "gopath"),
+			"GOPROXY=https://proxy.golang.org,direct", "GOSUMDB=sum.golang.org", "GOFLAGS=-modcacherw")
+	} else {
+		// A fresh home: empty stores, as a new user's.
+		e = javaEnvWith(t, func(dir string) javatest.Stores {
+			s := javatest.Stores{Home: filepath.Join(dir, "jkhome"), Store: filepath.Join(dir, "store"), M2: filepath.Join(dir, "m2")}
+			for _, d := range []string{s.Home, s.Store, s.M2} {
+				if err := os.MkdirAll(d, 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			return s
+		})
+	}
+	e.timeout = limit
+	tmp := filepath.Dir(e.home)
+	dir := sbCopy(t, src, t.TempDir())
+	markers := []string{tmp, filepath.Dir(filepath.Dir(dir))}
+	for _, kv := range e.vars {
+		if v, ok := strings.CutPrefix(kv, "JK_STORE_DIR="); ok {
+			markers = append(markers, filepath.Dir(v))
+		}
+	}
+	step := func(name string, args ...string) (*sbStep, result) {
+		load := load1()
+		s := sampleMarked(markers)
+		r := e.jk(dir, args...)
+		peak := s.stop()
+		_ = os.WriteFile(filepath.Join(logs, "jk-"+name+".log"), []byte(r.String()), 0o644)
+		st := &sbStep{OK: r.code == 0, Exit: r.code, WallS: r.wall.Seconds(), PeakMiB: peak >> 20, Load: load}
+		if r.code != 0 {
+			st.Error = firstError(r)
+		}
+		res.JK[name] = st
+		return st, r
+	}
+	if p.tool != "go" {
+		st, r := step("import", "import")
+		st.Note = importNote(r.stdout + r.stderr)
+		keepManifests(dir, filepath.Join(logs, "jk-manifests"))
+		if !st.OK {
+			return
+		}
+	}
+	st, r := step("build", "-O", "jsonl", "build", "-S")
+	if !st.OK && strings.Contains(r.stdout+r.stderr, "[lint]: no installed plugin reads this table") {
+		// jk import wrote [java.lint] (the POM's Checkstyle, SpotBugs or PMD), which the pack does
+		// not build: recorded, then built without it, so the rest of the row says something.
+		n := dropTable(t, dir, "java.lint")
+		res.JK["build-as-imported"] = st
+		st, _ = step("build", "-O", "jsonl", "build", "-S")
+		st.Note = joinNote(st.Note, fmt.Sprintf("after dropping [java.lint] from %d manifests (refused as imported)", n))
+	}
+	if !st.OK {
+		return
+	}
+	st, r = step("test", append([]string{"-O", "jsonl", "test"}, p.jkTest...)...)
+	st.Passed, st.Failed, st.Skipped = jkCases(r.stdout)
+	if st.OK && st.Passed+st.Failed+st.Skipped == 0 {
+		st.Note = joinNote(st.Note, "exit 0, no case ran")
+	}
+	res.Graph = askUsages(e, dir, logs, p.usages)
+	st, _ = step("guard", "-O", "jsonl", "guard")
+	if _, err := os.Stat(filepath.Join(dir, "jk-guards.toml")); err != nil {
+		st.Note = joinNote(st.Note, "the project declares no guards")
+	}
+}
+
+// importNote counts the import report's items and those it could not map.
+func importNote(out string) string {
+	items, skipped := 0, 0
+	for _, l := range strings.Split(out, "\n") {
+		if regexp.MustCompile(`^\s*\d+\. `).MatchString(l) {
+			items++
+			if regexp.MustCompile(`(?i)skipped|by hand|not imported|not written|not ported|unsupported|no equivalent`).MatchString(l) {
+				skipped++
+			}
+		}
+	}
+	if items == 0 {
+		return ""
+	}
+	return fmt.Sprintf("report: %d items, %d not mapped", items, skipped)
+}
+
+// keepManifests copies every jk.toml under dir to the same relative path under to: what an
+// import wrote, for the row's ticket.
+func keepManifests(dir, to string) {
+	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || d.Name() != "jk.toml" {
+			return nil
+		}
+		rel, _ := filepath.Rel(dir, p)
+		if b, err := os.ReadFile(p); err == nil {
+			_ = os.MkdirAll(filepath.Join(to, filepath.Dir(rel)), 0o755)
+			_ = os.WriteFile(filepath.Join(to, rel), b, 0o644)
+		}
+		return nil
+	})
+}
+
+// dropTable removes [<name>] and its subtables from every jk.toml under dir; the files changed.
+func dropTable(t *testing.T, dir, name string) int {
+	t.Helper()
+	re := regexp.MustCompile(`(?m)^\[` + regexp.QuoteMeta(name) + `(\.[^\]]*)?\]\s*\n(?:[^\[\n].*\n|\s*\n)*`)
+	n := 0
+	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || d.Name() != "jk.toml" {
+			return nil
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return nil
+		}
+		if out := re.ReplaceAll(b, nil); len(out) != len(b) {
+			n++
+			if err := os.WriteFile(p, out, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return nil
+	})
+	return n
+}
+
+// jkCases counts the test-case events of a jk -O jsonl run by outcome.
+func jkCases(out string) (passed, failed, skipped int) {
+	for _, ev := range looseEvents(out) {
+		res, ok := ev["result"].(map[string]any)
+		if !ok || ev["type"] != "test-case" {
+			continue
+		}
+		switch res["outcome"] {
+		case "passed":
+			passed++
+		case "failed", "error":
+			failed++
+		case "skipped", "ignored", "aborted":
+			skipped++
+		}
+	}
+	return
+}
+
+// askUsages asks the usages question, and again every 5 s for up to two minutes while the answer
+// is neither exact nor complete (the exact pass a first question starts).
+func askUsages(e *env, dir, logs, query string) *sbGraph {
+	g := &sbGraph{Query: query}
+	t0 := time.Now()
+	for {
+		g.Asks++
+		r := e.jk(dir, "-O", "jsonl", "code", "usages", query)
+		_ = os.WriteFile(filepath.Join(logs, fmt.Sprintf("jk-usages-%d.log", g.Asks)), []byte(r.String()), 0o644)
+		var ans map[string]any
+		for _, ev := range looseEvents(r.stdout) {
+			if ev["type"] == "graph-usages" {
+				ans = ev
+			}
+		}
+		if r.code != 0 || ans == nil {
+			g.OK, g.Error = false, firstError(r)
+		} else {
+			g.OK, g.Error = true, ""
+			g.Tier, _ = ans["tier"].(string)
+			if g.FirstTier == "" {
+				g.FirstTier = g.Tier
+			}
+			g.Sites = intOf(ans["sites"])
+			g.Complete, _ = ans["complete"].(bool)
+			g.Note, _ = ans["note"].(string)
+			g.Tally = map[string]int{}
+			if m, ok := ans["tally"].(map[string]any); ok {
+				for k, v := range m {
+					g.Tally[k] = intOf(v)
+				}
+			}
+			if c, ok := ans["coverage"].(map[string]any); ok {
+				g.Files = intOf(c["files"])
+			}
+		}
+		g.WallS = time.Since(t0).Seconds()
+		if (g.OK && (g.Complete || g.Tier == "exact")) || time.Since(t0) > 2*time.Minute {
+			return g
+		}
+		time.Sleep(5 * time.Second)
+	}
+}
+
+func intOf(v any) int {
+	switch n := v.(type) {
+	case float64:
+		return int(n)
+	case int:
+		return n
+	}
+	return 0
+}
+
+// ---- the project's own tool ----
+
+func scoreReference(t *testing.T, work, src, logs string, p realProject, limit time.Duration, out map[string]*sbStep) {
+	root := t.TempDir()
+	dir := sbCopy(t, src, root)
+	user := filepath.Join(root, "user")
+	vars := append(sbBaseEnv(t, root, user, p.java), "JK_HOME="+filepath.Join(root, "jkhome"))
+	var build, test []string
+	var counts func() (int, int, int)
+	switch p.tool {
+	case "maven":
+		mvn := "mvn"
+		if h := os.Getenv("JK_E2E_MAVEN"); h != "" {
+			mvn = filepath.Join(h, "bin", "mvn")
+		}
+		repo := "-Dmaven.repo.local=" + filepath.Join(root, "m2")
+		build = []string{mvn, "-B", "-ntp", repo, "-DskipTests", "package"}
+		test = append([]string{mvn, "-B", "-ntp", repo}, orArgs(p.refTest, []string{"test"})...)
+		counts = nil // from Maven's own summaries (mavenCounts): its XML reports undercount
+	case "gradle":
+		gw := []string{"./gradlew", "--console=plain", "--no-configuration-cache"}
+		build = append(gw, "assemble")
+		test = append(gw, orArgs(p.refTest, []string{"test", "--continue"})...)
+		counts = func() (int, int, int) { return junitReports(dir, "test-results") }
+		vars = append(vars, "GRADLE_USER_HOME="+filepath.Join(user, ".gradle"))
+		// The Gradle daemon (and Kotlin's compile daemon) outlive the build: stopped at the end.
+		t.Cleanup(func() { killMarked([]string{root}) })
+	case "go":
+		vars = append(vars, "GOMODCACHE="+filepath.Join(root, "gomod"), "GOPATH="+filepath.Join(root, "gopath"),
+			"GOCACHE="+filepath.Join(root, "gocache"), "GOFLAGS=-modcacherw", "GOTOOLCHAIN=local")
+		build = []string{"go", "build", "./..."}
+		test = []string{"go", "test", "-json", "./..."}
+		counts = nil
+	}
+	run := func(name string, argv []string) (*sbStep, string) {
+		load := load1()
+		s := sampleMarked([]string{root})
+		code, wall, text := sbExec(t, dir, vars, limit, argv)
+		peak := s.stop()
+		_ = os.WriteFile(filepath.Join(logs, "ref-"+name+".log"), []byte(text), 0o644)
+		st := &sbStep{OK: code == 0, Exit: code, WallS: wall.Seconds(), PeakMiB: peak >> 20, Load: load}
+		if code != 0 {
+			st.Error = lastErrorLine(text)
+		}
+		out[name] = st
+		return st, text
+	}
+	if st, _ := run("build", build); !st.OK {
+		return
+	}
+	st, text := run("test", test)
+	switch {
+	case counts != nil:
+		st.Passed, st.Failed, st.Skipped = counts()
+	case p.tool == "maven":
+		st.Passed, st.Failed, st.Skipped = mavenCounts(text)
+	default:
+		st.Passed, st.Failed, st.Skipped = goTestCounts(text)
+	}
+}
+
+// sbBaseEnv is a private environment for a reference or Java-only jk run under root: PATH with
+// the JDK (feature release java, 0 for the newest), Maven and go; HOME and every user directory
+// in user; TMPDIR under root.
+func sbBaseEnv(t *testing.T, root, user string, java int) []string {
+	t.Helper()
+	jdk := jdkRelease(java)
+	if jdk == "" {
+		jdk = jdkHome()
+	}
+	path := []string{}
+	if jdk != "" {
+		path = append(path, filepath.Join(jdk, "bin"))
+	}
+	if h := os.Getenv("JK_E2E_MAVEN"); h != "" {
+		path = append(path, filepath.Join(h, "bin"))
+	}
+	if g, err := exec.LookPath("go"); err == nil {
+		path = append(path, filepath.Dir(g))
+	}
+	path = append(path, "/usr/local/bin", "/usr/bin", "/bin")
+	tmp := filepath.Join(root, "tmp")
+	_ = os.MkdirAll(tmp, 0o755)
+	vars := []string{"PATH=" + strings.Join(path, ":"), "TMPDIR=" + tmp, "JK_FORGE_CLI=0", "NO_COLOR=1", "LANG=C.UTF-8"}
+	if jdk != "" {
+		vars = append(vars, "JAVA_HOME="+jdk)
+	}
+	return append(vars, privateUserEnv(t, user)...)
+}
+
+// jdkRelease is a JDK home of feature release n under $JK_E2E_JDKS, else ~/.jdks (read only), or "".
+func jdkRelease(n int) string {
+	if n == 0 {
+		return ""
+	}
+	dir := os.Getenv("JK_E2E_JDKS")
+	if dir == "" {
+		u, err := os.UserHomeDir()
+		if err != nil {
+			return ""
+		}
+		dir = filepath.Join(u, ".jdks")
+	}
+	hs, _ := filepath.Glob(filepath.Join(dir, "*"))
+	slices.Sort(hs)
+	slices.Reverse(hs)
+	for _, h := range hs {
+		b, err := os.ReadFile(filepath.Join(h, "release"))
+		if err != nil {
+			continue
+		}
+		if m := releaseMajor.FindSubmatch(b); m != nil && string(m[1]) == strconv.Itoa(n) {
+			return h
+		}
+	}
+	return ""
+}
+
+// sbExec runs argv in dir with exactly vars (checked as every e2e child is) and returns its exit
+// code, wall and combined output.
+func sbExec(t *testing.T, dir string, vars []string, limit time.Duration, argv []string) (int, time.Duration, string) {
+	t.Helper()
+	if err := javatest.Check(vars); err != nil {
+		t.Fatalf("%v: %v", argv, err)
+	}
+	user := ""
+	for _, kv := range vars {
+		if v, ok := strings.CutPrefix(kv, "HOME="); ok {
+			user = v
+		}
+	}
+	if err := checkUserHome(vars, user); err != nil {
+		t.Fatalf("%v: %v", argv, err)
+	}
+	cmd := exec.Command(argv[0], argv[1:]...)
+	cmd.Dir, cmd.Env = dir, vars
+	f, err := os.CreateTemp(t.TempDir(), "out")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	cmd.Stdout, cmd.Stderr = f, f
+	t0 := time.Now()
+	unlock := dieWithTest(cmd) // held until the child ends: it dies with the test binary
+	defer unlock()
+	if err := cmd.Start(); err != nil {
+		return -1, 0, err.Error()
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	var werr error
+	select {
+	case werr = <-done:
+	case <-time.After(limit):
+		_ = cmd.Process.Kill()
+		werr = <-done
+		_, _ = fmt.Fprintf(f, "\n(killed after %v)\n", limit)
+	}
+	wall := time.Since(t0)
+	b, _ := os.ReadFile(f.Name())
+	code := 0
+	if ee, ok := werr.(*exec.ExitError); ok {
+		code = ee.ExitCode()
+	} else if werr != nil {
+		code = -1
+	}
+	return code, wall, string(b)
+}
+
+// junitReports sums the JUnit XML reports (TEST-*.xml) under dir whose path has a part named kind
+// (surefire-reports, test-results).
+func junitReports(dir, kind string) (passed, failed, skipped int) {
+	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasPrefix(d.Name(), "TEST-") || !strings.HasSuffix(d.Name(), ".xml") ||
+			!strings.Contains(filepath.ToSlash(p), "/"+kind+"/") {
+			return nil
+		}
+		f, err := os.Open(p)
+		if err != nil {
+			return nil
+		}
+		defer f.Close()
+		var s struct {
+			Tests    int `xml:"tests,attr"`
+			Failures int `xml:"failures,attr"`
+			Errors   int `xml:"errors,attr"`
+			Skipped  int `xml:"skipped,attr"`
+		}
+		if xml.NewDecoder(f).Decode(&s) == nil {
+			failed += s.Failures + s.Errors
+			skipped += s.Skipped
+			passed += s.Tests - s.Failures - s.Errors - s.Skipped
+		}
+		return nil
+	})
+	return
+}
+
+// mavenSummary is Surefire's summary of one module's run ("Tests run: 1838, Failures: 0, Errors:
+// 0, Skipped: 5", without a class): its TEST-*.xml reports undercount, one file per nested class
+// name, which every subclass of an abstract test with @Nested classes overwrites.
+var mavenSummary = regexp.MustCompile(`(?m)^\[(?:INFO|WARNING|ERROR)\] Tests run: (\d+), Failures: (\d+), Errors: (\d+), Skipped: (\d+)\s*$`)
+
+// mavenCounts sums the summaries of every module Maven tested.
+func mavenCounts(out string) (passed, failed, skipped int) {
+	for _, m := range mavenSummary.FindAllStringSubmatch(out, -1) {
+		n, _ := strconv.Atoi(m[1])
+		f, _ := strconv.Atoi(m[2])
+		e, _ := strconv.Atoi(m[3])
+		s, _ := strconv.Atoi(m[4])
+		passed += n - f - e - s
+		failed += f + e
+		skipped += s
+	}
+	return
+}
+
+// goTestCounts counts the test results of go test -json output (subtests included).
+func goTestCounts(out string) (passed, failed, skipped int) {
+	sc := bufio.NewScanner(strings.NewReader(out))
+	sc.Buffer(make([]byte, 1<<20), 64<<20)
+	for sc.Scan() {
+		var ev struct{ Action, Test string }
+		if json.Unmarshal(sc.Bytes(), &ev) != nil || ev.Test == "" {
+			continue
+		}
+		switch ev.Action {
+		case "pass":
+			passed++
+		case "fail":
+			failed++
+		case "skip":
+			skipped++
+		}
+	}
+	return
+}
+
+// lastErrorLine is the first line of a tool's output that reads as its error (Maven's [ERROR],
+// Gradle's "What went wrong", go's FAIL), else its last line.
+func lastErrorLine(text string) string {
+	lines := strings.Split(text, "\n")
+	for i, l := range lines {
+		switch {
+		case strings.HasPrefix(l, "[ERROR] ") && !strings.Contains(l, "Tests run:") && strings.TrimSpace(strings.TrimPrefix(l, "[ERROR]")) != "":
+			return firstLine(strings.TrimPrefix(l, "[ERROR] "))
+		case strings.HasPrefix(l, "* What went wrong:") && i+1 < len(lines):
+			return firstLine(strings.TrimSpace(lines[i+1]))
+		case strings.HasPrefix(l, "--- FAIL: ") || strings.HasPrefix(l, "FAIL\t"):
+			return firstLine(l)
+		}
+	}
+	for i := len(lines) - 1; i >= 0; i-- {
+		if l := strings.TrimSpace(lines[i]); l != "" {
+			return firstLine(l)
+		}
+	}
+	return "(no output)"
+}
+
+func orArgs(a, b []string) []string {
+	if len(a) > 0 {
+		return a
+	}
+	return b
+}
+
+// ---- the Java-only jk 0.60.0 ----
+
+func scoreOldJK(t *testing.T, work, src, logs string, p realProject, limit time.Duration, out map[string]*sbStep) {
+	repo, err := repoRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	homeSh := filepath.Join(repo, "packs", "java", "build-home.sh")
+	// One download of the pinned release, kept as a seed that is never used itself; each project
+	// gets a copy of its client and engine with empty stores.
+	seed := filepath.Join(work, "oldjk-seed")
+	if _, err := os.Stat(filepath.Join(seed, ".seeded")); err != nil {
+		cmd := exec.Command(homeSh, seed)
+		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + filepath.Join(work, "gituser")}
+		if b, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("build-home.sh %s: %v\n%s", seed, err, b)
+		}
+	}
+	root := shortTempDir(t) // the engine's sockets live under its home: a short path
+	for _, d := range []string{"m2/repository", "jdks", "user", "tmp", "jkhome"} {
+		if err := os.MkdirAll(filepath.Join(root, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, d := range []string{"bin", "lib"} {
+		if b, err := exec.Command("cp", "-a", filepath.Join(seed, "jkhome", d), filepath.Join(root, "jkhome")).CombinedOutput(); err != nil {
+			t.Fatalf("copying the Java-only jk: %v %s", err, b)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(root, ".seeded"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	b, err := exec.Command(homeSh, root).Output()
+	if err != nil {
+		t.Fatalf("build-home.sh %s: %v", root, err)
+	}
+	t.Cleanup(func() { _ = exec.Command(homeSh, root, "--stop").Run(); killMarked([]string{root}) })
+	vars := sbBaseEnv(t, root, filepath.Join(root, "user"), 0)
+	vars = append(vars, strings.Fields(string(b))...)
+	jdk := jdkHome()
+	vars = append(vars, "PATH="+filepath.Join(root, "jkhome", "bin")+":"+filepath.Join(jdk, "bin")+":/usr/bin:/bin")
+	dir := sbCopy(t, src, root)
+	run := func(name string, args ...string) (*sbStep, string) {
+		load := load1()
+		s := sampleMarked([]string{root})
+		code, wall, text := sbExec(t, dir, vars, limit, append([]string{filepath.Join(root, "jkhome", "bin", "jk")}, args...))
+		peak := s.stop()
+		_ = os.WriteFile(filepath.Join(logs, "old-"+name+".log"), []byte(text), 0o644)
+		st := &sbStep{OK: code == 0, Exit: code, WallS: wall.Seconds(), PeakMiB: peak >> 20, Load: load}
+		if code != 0 {
+			st.Error = oldError(text)
+		}
+		out[name] = st
+		return st, text
+	}
+	file := "pom.xml"
+	if p.tool == "gradle" {
+		for _, f := range []string{"settings.gradle.kts", "settings.gradle", "build.gradle.kts", "build.gradle"} {
+			if _, err := os.Stat(filepath.Join(dir, f)); err == nil {
+				file = f
+				break
+			}
+		}
+	}
+	st, _ := run("import", "import", file)
+	keepManifests(dir, filepath.Join(logs, "old-manifests"))
+	if !st.OK {
+		return
+	}
+	st, _ = run("build", "-O", "jsonl", "build", "-S")
+	if !st.OK {
+		// Its import turns the POM's Checkstyle, SpotBugs or PMD into [lint], which fails the
+		// build where Maven runs them only at verify (or not at all): recorded, then built
+		// without, as the Go jk's row is.
+		if n := dropTable(t, dir, "lint"); n > 0 {
+			out["build-as-imported"] = st
+			st, _ = run("build", "-O", "jsonl", "build", "-S")
+			st.Note = fmt.Sprintf("after dropping [lint] from %d manifests (failed as imported)", n)
+		}
+	}
+	if !st.OK {
+		return
+	}
+	st, text := run("test", append([]string{"-O", "jsonl", "test"}, oldScope(p.jkTest)...)...)
+	st.Passed, st.Failed, st.Skipped = oldCases(text)
+}
+
+// oldScope is jkTest in the Java-only jk's flags (-m takes the same list; --continue is -c).
+func oldScope(args []string) []string {
+	out := slices.Clone(args)
+	for i, a := range out {
+		if a == "--continue" {
+			out[i] = "-c"
+		}
+	}
+	return out
+}
+
+// oldCases sums the Java-only jk's class-finish events.
+func oldCases(out string) (passed, failed, skipped int) {
+	for _, ev := range looseEvents(out) {
+		if ev["type"] != "class-finish" {
+			continue
+		}
+		n, f, s := intOf(ev["tests"]), intOf(ev["failed"]), intOf(ev["skipped"])
+		passed += n - f - s
+		failed += f
+		skipped += s
+	}
+	return
+}
+
+// oldError is the Java-only jk's first error event's message, else its output's last line.
+func oldError(text string) string {
+	for _, ev := range looseEvents(text) {
+		if ev["type"] == "error" {
+			return firstLine(fmt.Sprint(ev["message"]))
+		}
+	}
+	return lastErrorLine(text)
+}
+
+// ---- measuring ----
+
+func load1() float64 {
+	load := 0.0
+	if b, err := os.ReadFile("/proc/loadavg"); err == nil {
+		fmt.Sscan(string(b), &load)
+	}
+	return load
+}
+
+// markSampler sums, every 250 ms, the resident sets of every process whose environment or command
+// line names one of its markers (a run's private directories, which every process it starts
+// inherits), and keeps the largest sum.
+type markSampler struct {
+	stopc chan struct{}
+	done  chan int64
+}
+
+func sampleMarked(markers []string) *markSampler {
+	s := &markSampler{stopc: make(chan struct{}), done: make(chan int64, 1)}
+	go func() {
+		var peak int64
+		tk := time.NewTicker(250 * time.Millisecond)
+		defer tk.Stop()
+		for {
+			var sum int64
+			for _, pid := range markedPIDs(markers) {
+				sum += pidRSS(pid)
+			}
+			peak = max(peak, sum)
+			select {
+			case <-s.stopc:
+				s.done <- peak
+				return
+			case <-tk.C:
+			}
+		}
+	}()
+	return s
+}
+
+func (s *markSampler) stop() int64 {
+	close(s.stopc)
+	return <-s.done
+}
+
+// killMarked kills the processes left whose environment names a marker (a Gradle or Kotlin daemon,
+// an engine the Java-only jk left running): only this test's own.
+func killMarked(markers []string) {
+	for _, pid := range markedPIDs(markers) {
+		if pid != os.Getpid() {
+			if p, err := os.FindProcess(pid); err == nil {
+				_ = p.Kill()
+			}
+		}
+	}
+}
+
+// sbRow is the result as a line of docs/scoreboard.md's table.
+func sbRow(r *sbResult) string {
+	cell := func(m map[string]*sbStep, k string) string {
+		if m == nil {
+			return "—"
+		}
+		s := m[k]
+		if s == nil {
+			return "—"
+		}
+		c := ""
+		if s.OK {
+			c = "pass"
+		} else {
+			c = fmt.Sprintf("exit %d: %s", s.Exit, s.Error)
+		}
+		if s.Passed+s.Failed+s.Skipped > 0 {
+			c += fmt.Sprintf(" %d/%d/%d", s.Passed, s.Failed, s.Skipped)
+		}
+		return fmt.Sprintf("%s (%.1f s, %d MiB)", c, s.WallS, s.PeakMiB)
+	}
+	g := "—"
+	if r.Graph != nil {
+		g = fmt.Sprintf("%s %d sites %v complete=%v", r.Graph.Tier, r.Graph.Sites, r.Graph.Tally, r.Graph.Complete)
+		if !r.Graph.OK {
+			g = "error: " + r.Graph.Error
+		}
+	}
+	return strings.Join([]string{"", r.Project, r.Shape, cell(r.JK, "import"), cell(r.JK, "build"), cell(r.JK, "test"), g,
+		cell(r.JK, "guard"), cell(r.RefTool, "build"), cell(r.RefTool, "test"), cell(r.Old, "build"), cell(r.Old, "test"), ""}, " | ")
+}
+
+func joinNote(a, b string) string {
+	if a == "" {
+		return b
+	}
+	return a + "; " + b
+}
+
+// TestRealProjectsTable prints docs/scoreboard.md's table from the results a TestRealProjects run
+// left in JK_E2E_SCOREBOARD (no build, no network): per project its import, build and test on the
+// Go jk (cases passed/failed/skipped), the graph answer and guard, then the test step's wall and
+// peak against the project's own tool and the Java-only jk.
+func TestRealProjectsTable(t *testing.T) {
+	work := os.Getenv("JK_E2E_SCOREBOARD")
+	if work == "" {
+		t.Skip("JK_E2E_SCOREBOARD=<work dir> prints the scoreboard's table from its results")
+	}
+	var rows []string
+	for _, p := range realProjects {
+		b, err := os.ReadFile(filepath.Join(work, "results", p.name+".json"))
+		if err != nil {
+			rows = append(rows, "| "+p.name+" | "+p.shape+" | not run |||||||")
+			continue
+		}
+		var r sbResult
+		if err := json.Unmarshal(b, &r); err != nil {
+			t.Fatalf("%s: %v", p.name, err)
+		}
+		rows = append(rows, sbTableRow(&r))
+	}
+	t.Logf("\n| project | shape | import | build | test: passed/failed/skipped (reference) | graph answer | guard | test wall: jk / reference / Java-only jk | test peak: jk / reference / Java-only jk |\n|---|---|---|---|---|---|---|---|---|\n%s",
+		strings.Join(rows, "\n"))
+}
+
+func sbTableRow(r *sbResult) string {
+	step := func(m map[string]*sbStep, k string) *sbStep {
+		if m == nil {
+			return nil
+		}
+		return m[k]
+	}
+	verdict := func(s *sbStep) string {
+		switch {
+		case s == nil:
+			return "—"
+		case s.OK && s.Note != "":
+			return "pass (" + s.Note + ")"
+		case s.OK:
+			return "pass"
+		}
+		return fmt.Sprintf("**fails**: %s", strings.ReplaceAll(sbShort(s.Error), "|", "\\|"))
+	}
+	counts := func(s *sbStep) string {
+		if s == nil {
+			return "—"
+		}
+		return fmt.Sprintf("%d/%d/%d", s.Passed, s.Failed, s.Skipped)
+	}
+	jt, rt, ot := step(r.JK, "test"), step(r.RefTool, "test"), step(r.Old, "test")
+	test := verdict(jt)
+	if jt != nil {
+		test += " " + counts(jt)
+	}
+	if rt != nil {
+		ok := "pass"
+		if !rt.OK {
+			ok = "fails"
+		}
+		test += fmt.Sprintf(" (%s %s %s)", r.Tool, ok, counts(rt))
+	}
+	build := verdict(step(r.JK, "build"))
+	if s := step(r.JK, "build-as-imported"); s != nil {
+		build = "as imported **fails**: " + strings.ReplaceAll(sbShort(s.Error), "|", "\\|") + "; " + build
+	}
+	g := "—"
+	if r.Graph != nil {
+		if r.Graph.OK {
+			verified := r.Graph.Tally["bound"] + r.Graph.Tally["declared"]
+			g = fmt.Sprintf("%s: %d sites, %d verified", r.Graph.Tier, r.Graph.Sites, verified)
+			if r.Graph.Complete {
+				g += ", complete"
+			} else {
+				g += ", **not complete**"
+			}
+			if r.Graph.FirstTier != r.Graph.Tier {
+				g += fmt.Sprintf(" (first answer %s; %d asks, %.0f s)", r.Graph.FirstTier, r.Graph.Asks, r.Graph.WallS)
+			}
+		} else {
+			g = "**error**: " + sbShort(r.Graph.Error)
+		}
+	}
+	walls := func(f func(*sbStep) string) string {
+		return strings.Join([]string{f(jt), f(rt), f(ot)}, " / ")
+	}
+	wall := walls(func(s *sbStep) string {
+		if s == nil || !s.OK {
+			return "—"
+		}
+		return fmt.Sprintf("%.1f s", s.WallS)
+	})
+	peak := walls(func(s *sbStep) string {
+		if s == nil || !s.OK {
+			return "—"
+		}
+		return fmt.Sprintf("%.1f GiB", float64(s.PeakMiB)/1024)
+	})
+	return "| " + strings.Join([]string{r.Project, r.Shape, verdict(step(r.JK, "import")), build, test, g,
+		verdict(step(r.JK, "guard")), wall, peak}, " | ") + " |"
+}
+
+// sbShort is a message cut to its first 120 characters, the scratch paths dropped.
+func sbShort(s string) string {
+	s = regexp.MustCompile(`/\S*/src/`).ReplaceAllString(s, "")
+	if len(s) > 120 {
+		s = s[:117] + "..."
+	}
+	return s
+}
+
+// TestScoreboardParsers checks how the scoreboard reads each tool's output (no build).
+func TestScoreboardParsers(t *testing.T) {
+	cases := []struct {
+		name                    string
+		got                     func() (int, int, int)
+		passed, failed, skipped int
+	}{
+		{"maven sums module summaries, not class lines", func() (int, int, int) {
+			return mavenCounts("[INFO] Tests run: 7, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.004 s -- in a.BTest\n" +
+				"[WARNING] Tests run: 1838, Failures: 0, Errors: 0, Skipped: 5\n" +
+				"[ERROR] Tests run: 20, Failures: 1, Errors: 2, Skipped: 3\n")
+		}, 1833 + 14, 3, 8},
+		{"go test -json counts tests and subtests, not packages", func() (int, int, int) {
+			return goTestCounts(`{"Action":"pass","Package":"p","Test":"TestA"}` + "\n" +
+				`{"Action":"pass","Package":"p","Test":"TestA/sub"}` + "\n" +
+				`{"Action":"fail","Package":"p","Test":"TestB"}` + "\n" +
+				`{"Action":"skip","Package":"p","Test":"TestC"}` + "\n" +
+				`{"Action":"pass","Package":"p"}` + "\n")
+		}, 2, 1, 1},
+		{"jk counts test-case events by outcome", func() (int, int, int) {
+			return jkCases(`{"type":"test-case","result":{"outcome":"passed"}}` + "\n" +
+				`{"type":"test-case","result":{"outcome":"failed"}}` + "\n" +
+				`{"type":"test-case","result":{"outcome":"skipped"}}` + "\n" +
+				`{"type":"test-container","result":{"outcome":"passed"}}` + "\n")
+		}, 1, 1, 1},
+		{"the Java-only jk's class-finish events", func() (int, int, int) {
+			return oldCases(`{"type":"class-finish","tests":4,"failed":1,"skipped":1}` + "\n" +
+				`{"type":"class-finish","tests":3,"failed":0,"skipped":0}` + "\n")
+		}, 5, 1, 1},
+	}
+	for _, c := range cases {
+		p, f, s := c.got()
+		if p != c.passed || f != c.failed || s != c.skipped {
+			t.Errorf("%s: %d/%d/%d, want %d/%d/%d", c.name, p, f, s, c.passed, c.failed, c.skipped)
+		}
+	}
+	dir := t.TempDir()
+	toml := "name = \"a\"\n\n[java]\nversion = 17\n\n[java.lint]\nspotbugs = true\nexclude = [\n  \"x\",\n]\n\n[java.lint.pmd]\nr = 1\n\n[java.manifest]\nk = \"v\"\n"
+	if err := os.WriteFile(filepath.Join(dir, "jk.toml"), []byte(toml), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if n := dropTable(t, dir, "java.lint"); n != 1 {
+		t.Errorf("dropTable changed %d manifests, want 1", n)
+	}
+	if got, want := read(t, filepath.Join(dir, "jk.toml")), "name = \"a\"\n\n[java]\nversion = 17\n\n[java.manifest]\nk = \"v\"\n"; got != want {
+		t.Errorf("dropTable left:\n%s\nwant:\n%s", got, want)
+	}
+	if got := importNote("  1. maven-enforcer-plugin not imported\n  2. lint plugins: became [lint]\n  3. x: skipped; y\n"); got != "report: 3 items, 2 not mapped" {
+		t.Errorf("importNote: %q", got)
+	}
+}
