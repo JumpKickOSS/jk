@@ -715,6 +715,10 @@ func TestRuntimeHostsJkd(t *testing.T) {
 		}
 		traceMark("end teach")
 		rtReset()
+		// The outputs and the compilers' incremental state too: the measured build is cold.
+		if err := os.RemoveAll(e.out(tree)); err != nil {
+			t.Fatal(err)
+		}
 		out.logf(t, "taught: a cold build and the test suite ran first (load %s)", loadAvg())
 	}
 	t.Cleanup(func() { // kept on a failure too

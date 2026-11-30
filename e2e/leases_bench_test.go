@@ -47,8 +47,12 @@ func TestLeasesBench(t *testing.T) {
 	test := []string{"-O", "jsonl", "test", "--continue"}
 	reset := func() {
 		stopAndWait(t, e)
-		if err := os.RemoveAll(filepath.Join(e.home, "cache", "actions")); err != nil {
-			t.Fatal(err)
+		// The action cache, the outputs and the compilers' incremental state: the measured
+		// build is cold, with only the journal (what jkd remembered) kept.
+		for _, d := range []string{filepath.Join(e.home, "cache", "actions"), e.out(tree)} {
+			if err := os.RemoveAll(d); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 	unlock := rtLock(t)
