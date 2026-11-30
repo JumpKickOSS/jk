@@ -4090,3 +4090,26 @@ builds are 7–8 s over the last section's 35.6–36.4 s on this box today):
 The branch's cold build **loses 0.6 s in both pairs** (1.4%; unread: the build-logic host's
 packages and the fixtures edges are planned for every member, and the tree has neither); the peaks
 overlap; the edits and the no-op are level.
+
+## Branch `runnerview`: the test JVM's launch, Vintage class by class (2026-11-30, worker S20)
+
+Tickets JK-3YFP7, JK-29YTA; `docs/scoreboard.md` fixes 33–35. All on `bocaminipc-1`.
+
+**Self-host** (`TestSelfHostJavaTree`, under both locks), this branch with its pack, one run, load
+5.2: cold 63.2 s, tree peak 1,288 MiB; warm no-op 0.43 s; body edit 0.65 s; ABI edit 14.2 s. Against
+branch `testjdk`'s (62.7–62.8 s cold on `bocaminipc-2`, its fresh home downloading the tests' JDK
+17) level; this box's quiet rows of branch `resolvefix` (54–56 s cold) predate that download. One
+run: no evidence either way beyond "not worse by more than its noise".
+
+**assertj's test step** (`TestRealProjects/assertj`, `JK_E2E_PACKS` switching `main@7acc78c1`'s pack
+and this branch's, the same jk and jkd): wall 42.4, 43.5, 45.3 s before against 42.7, 43.9, 44.0,
+44.2 s after (loads 0.7–3.2); the sampled peak 2.07, 2.36, 2.47 GiB before against 2.98–3.04 GiB in
+six runs after: **a loss**, all of it `assertj-core-tests`' JVM, which keeps 2.1 GiB resident to its
+end after a test's two 1 GiB arrays where `main`'s gave it back (allocation the same 3.36 GB by JFR;
+alone that JVM's high-water 525 → 552 MB). Maven 3.9.11 here: 55.8 s, 3.6 GiB (load 4).
+
+**guava's test JVMs**: guava-testlib out of heap at 96,393 cases (a class histogram at one minute:
+1.1 million `VintageTestDescriptor`/`Description`/`TestIdentifier`, 450 MB of names) → 859,128/0/1,
+its JVM's resident set at most 1.85 GB under `-Xmx1536M`; guava-tests alone → 864,696/8/519 in a
+630 s test step, its JVM at most 2.0 GB, jkd at 6.7 GiB; both members at once: 879 s, jkd killed at
+7.5–10 GiB by the box's 10 GiB cgroup (scoreboard ticket 37). Maven (S9's run here): 509 s, 4.5 GiB.
