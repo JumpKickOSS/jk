@@ -3570,3 +3570,25 @@ the cold build's median is 4.3 s worse (71.6 against 67.3 s) with a wider spread
 is not settled, and BocaBox (no CPU quota: `GOMAXPROCS` = `NumCPU`) is not affected by the change.
 These numbers are not comparable to the BocaBox rows above (other hardware: main's own cold here is
 63–67 s against 35.8 s there).
+
+## Import fixes (branch `importfix`, worker S12, 2026-11-30)
+
+**Self-host** (`TestSelfHostJavaTree`, under both locks on `bocaminipc-1`), `main@cc87681` with its
+own pack against this branch with its pack, alternating, two runs each, load 3.0–5.0 (another
+worker's runs held off by agreement):
+
+| | cold | tree peak | no-op | body edit | ABI edit |
+|---|---|---|---|---|---|
+| main, run 1 | 56.3 s | 1,322 MiB | 0.38 s | 1.87 s | 17.8 s |
+| branch, run 1 | 54.6 s | 1,266 MiB | 0.39 s | 1.84 s | 18.0 s |
+| main, run 2 | 54.6 s | 1,443 MiB | 0.39 s | 1.86 s | 18.1 s |
+| branch, run 2 | 53.4 s | 1,221 MiB | 0.40 s | 1.88 s | 17.7 s |
+
+Level with main (the branch adds a `java:source-templates` action only where a member declares
+templates, and an `-api-version` only for Kotlin below the floor; the tree declares neither). Not
+comparable with the scoreboard section's table above: body edits there were 0.52–0.75 s, 1.86 s
+here for main too.
+
+**Scoreboard rows** (`docs/scoreboard.md`, fixes 6 to 11): jackson-core green (test 20.7 s, 0.9
+GiB against Maven's 29.6 s, 1.9 GiB), spring-petclinic green as imported (11.3 s, 0.9 GiB), gson,
+hoplite and commons-io build as imported; one run each.

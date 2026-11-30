@@ -802,9 +802,26 @@ javadoc that needs `<additionalDependencies>` is imported lenient (`SourceTreePl
 `name =` names its sibling (`Members`, `Resolutions.effective`, `MembersTest`,
 `TestJavaImportParentPins`); the Go pack keeps a subtest whose name holds a slash under the test
 that ran it (`testjson`, `TestSlashInASubtestName`); jkd's slots default to `GOMAXPROCS`, the
-cgroup's CPUs. Not done: see the tickets there (Java 8 targets, Maven source templates, aggregator
-POMs, multi-release jars, a member's test classes, the test heap ladder, Kotlin pins, the Boot main
-scan, Go test peaks, Go build tags in the exact pass).
+cgroup's CPUs. Not done: see the tickets there (multi-release jars, a member's test classes, the
+test heap ladder, Go test peaks, Go build tags in the exact pass, and those below).
+
+**Import fixes for the scoreboard (branch `importfix`, worker S12, 2026-11-30).** `jk import` keeps
+a POM's Java 8 to 16 (compiled with `--release`; `TestJavaImportKeepsJava8`), writes `java = 9` for
+a main tree with `module-info.java` below 9, `maven.compiler.testRelease` as `[javac.test] release`
+and `-Xlint:-exports` where Maven's compile excluded the descriptor (`PomLevelImportTest`); Maven
+source templates (templating-maven-plugin `filter-sources`, a replacer writing a `.java` before the
+compile) become `[java.resources] source-templates`, which the pack runs as the keyed action
+`java:source-templates` ahead of the compile (`PH/SourceTemplates.java`,
+`TestJavaImportSourceTemplates`); the pack's processes read no `pom.xml` without a `jk.toml` as a
+module (`ManifestPaths.manifestsOnly`, `TestJavaImportNestedAggregator`); a Boot jar's main is
+found over the compiled classes when none is declared and its errors name `[java.application]`
+(`TestJavaPluginSpringBoot`); Kotlin below the floor compiles at `-api-version` of the member's
+stdlib (never below 2.0) with older pins raised to 2.0.21 (`ImportedKotlinTest`), Java 8 is
+kotlinc's `-jvm-target 1.8`, and a compiler plugin's exception is a protocol diagnostic
+(`CompilerProtocolTest`). Not done: mockito's task-generated resources (the import names the
+tasks only), a Gradle toolchain below 17's tests needing `--add-opens`, protobuf test protos,
+`*IT` classes in the default suite; the first builds after `jk import` write under the home's
+`out/` (jkd keeps the output root it chose before `jk.toml` existed).
 
 **Blocked rows (branch `blockedrows`, 2026-11-29).** `jk test -g` sends `tests.guard` (the
 guard's suites, then the guard lanes; a pack that does not apply it fails the job). A pack's
