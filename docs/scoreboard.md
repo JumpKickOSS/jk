@@ -443,6 +443,9 @@ JK-PKE6F passed 3 times each beside a 24-thread burner (load 26) and beside a 4 
     host's free memory when it starts (`internal/pack/sizing.go` `offerFor`), so under memory
     pressure a build may need a second worker without any failure to share;
     `TestJavaFreshFactsKotlin` asks at most 10 times a second apart while "jkd is compiling".
+    Branch `runnerview` (`bocaminipc-1`, load 8–12): `TestMCPMergedToolsOnJava` (its guard and deny
+    lanes exit 1 without naming their sites) and `TestJavaForceCompilesEverything` failed once each
+    in a full `./e2e ./packs/java/...` run and pass alone, on this branch's pack and on `main`'s.
 37. **jkd: about 6–8 KB resident per test case; guava's 1.7 million cases kill it.** With the test
     JVMs flat (fix 33), jkd itself grew to 7.5 GiB on guava's two members and was killed by
     `bocaminipc-1`'s 10 GiB memory cgroup (`oom-kill ... task=jkd ... anon-rss:10126440kB`),
