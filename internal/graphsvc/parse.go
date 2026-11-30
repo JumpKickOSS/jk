@@ -51,10 +51,11 @@ type parseFile struct {
 }
 
 // ServeParse is the parse helper's side ([Config.ParseCommand]): it reads a request from in,
+// registers the built-in extractors and then extra's (the asker's [Config.Extractors]; nil none),
 // parses every file whose fragments the cache lacks, on GOMAXPROCS goroutines in the request's
 // order, stores them as the refresh does (blob, then key, never the key of a partial parse),
 // and writes each file's index to out once it is done.
-func ServeParse(in io.Reader, out io.Writer) error {
+func ServeParse(in io.Reader, out io.Writer, extra func(*graph.Registry) error) error {
 	var req parseRequest
 	if err := json.NewDecoder(in).Decode(&req); err != nil {
 		return fmt.Errorf("graph-parse: request: %w", err)
@@ -69,6 +70,11 @@ func ServeParse(in io.Reader, out io.Writer) error {
 	}
 	if err := registerCompiledOnly(r, req.CompiledOnly); err != nil {
 		return err
+	}
+	if extra != nil {
+		if err := extra(r); err != nil {
+			return err
+		}
 	}
 	if r.Fingerprint() != req.Registry {
 		return errors.New("graph-parse: another set of extractors than the asker's")

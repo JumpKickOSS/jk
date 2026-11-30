@@ -1,0 +1,49 @@
+layout plain 
+undo 
+static, libpg_query 18.1 (wasm): 1 file, 11 tables, 26 columns; 3 statements not followed
+enum public.mood (sad, happy)
+domain public.email citext
+table public.base
+  id integer [int32] not null
+  created timestamp with time zone [timestamptz] default now()
+table public.kid
+  id integer [int32] not null
+  created timestamp with time zone [timestamptz] default now()
+  extra text [text]
+  primary key kid_pkey (id)
+  index kid_extra_trgm using gin (extra)
+partitioned table public.events (partition by range)
+  id bigint [int64]
+  at date [date] not null
+  payload jsonb [json]
+table public.events_2026 (partition of public.events)
+  id bigint [int64]
+  at date [date] not null
+  payload jsonb [json]
+table public.events_old (partition of public.events)
+  id bigint [int64]
+  at date [date] not null
+  payload jsonb [json]
+materialized view public.daily
+  at date [date]
+  n ? [other]
+foreign table public.remote_users
+  id integer [int32]
+  name text [text]
+table public.Mixed
+  Id integer [int32] not null
+  Name text [text]
+  primary key Mixed_pkey (Id)
+view public.everything
+  id integer [int32]
+  created timestamp with time zone [timestamptz]
+  extra text [text]
+view public.opaque
+table archive.copy_of -- old rows
+  id integer [int32] not null
+  created timestamp with time zone [timestamptz]
+  mood mood [enum<public.mood>]
+extensions citext
+not followed schema.sql:27: table public.missing, which no earlier statement creates: ALTER TABLE missing ADD COLUMN x int
+not followed schema.sql:28: CREATE TABLE public.base: it exists already: CREATE TABLE base (id int)
+not followed schema.sql:30: the columns of view public.opaque (a select list it cannot expand): CREATE VIEW opaque AS SELECT * FROM generate_series(1, 3)

@@ -1,0 +1,11 @@
+layout plain 
+undo 
+static, libpg_query 18.1 (wasm): 1 file, 1 table, 3 columns; 2 statements not followed
+sequence public.products_id_seq
+table public.products
+  id integer [int32] not null default nextval('public.products_id_seq'::regclass)
+  title text [text]
+  price money [decimal]
+  primary key products_pkey (id)
+not followed schema.sql:24: CREATE RULE: CREATE RULE products_ins AS ON INSERT TO public.products DO INSTEAD NOTHING
+not followed schema.sql:25: a syntax error: syntax error at or near ",": CREATE TABLE public.broken (id int,, oops)

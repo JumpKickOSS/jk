@@ -137,6 +137,10 @@ type Config struct {
 	// parsed it. A helper that fails leaves the files it did not parse to this process. Unset:
 	// every parse runs in this process. jkd runs itself (jkd graph-parse).
 	ParseCommand []string
+	// Extractors, when set, registers the host's further extractors (the harnesses built into
+	// it) after the built-in ones. The parse helper must register the same ([ServeParse]'s
+	// extra): a helper whose extractors differ parses nothing.
+	Extractors func(r *graph.Registry) error
 }
 
 // Defaults of the Config durations.

@@ -1,0 +1,17 @@
+layout golang-migrate db/migrations
+undo db/migrations/000001_users.down.sql, db/migrations/000002_sessions.down.sql
+static, libpg_query 18.1 (wasm): 3 files, 2 tables, 6 columns
+sequence public.users_id_seq
+routine public.sessions_live(timestamp without time zone) returns bigint
+table public.accounts
+  id integer [int32] not null default nextval('users_id_seq'::regclass)
+  login character varying(64) [string] not null
+  profile jsonb [json]
+  primary key users_pkey (id)
+  unique users_login_key (login)
+table public.sessions
+  token text [text] not null
+  user_id integer [int32] not null
+  expires timestamp(3) without time zone [timestamp] not null
+  primary key sessions_pkey (token)
+  foreign key sessions_user_id_fkey (user_id) -> public.accounts (id) on delete cascade

@@ -1,0 +1,41 @@
+layout flyway src/main/resources/db/migration
+undo src/main/resources/db/migration/U2__rename_status.sql
+static, libpg_query 18.1 (wasm): 5 files, 5 tables, 19 columns; 1 statement not followed
+enum public.order_status (new, paid, cancelled, shipped)
+sequence public.orders_id_seq
+table public.customers
+  id bigint [int64] not null generated identity always
+  email text [text] not null
+  name character varying(200) [string]
+  created_at timestamp with time zone [timestamptz] not null default now()
+  primary key customers_pkey (id)
+  unique customers_email_key (email)
+  index customers_email_lower unique (lower(email)) where email <> ''
+table public.orders
+  id bigint [int64] not null default nextval('orders_id_seq'::regclass)
+  customer_id bigint [int64] not null
+  state order_status [enum<public.order_status>] not null default 'new'
+  total numeric(10,2) [decimal(10,2)]
+  shipped_at timestamp with time zone [timestamptz]
+  primary key orders_pkey (id)
+  foreign key orders_customer_id_fkey (customer_id) -> public.customers (id) on delete cascade
+  index orders_customer_idx (customer_id)
+  check orders_total_check total >= 0
+table public.items
+  order_id bigint [int64] not null
+  sku text [text] not null
+  qty integer [int32] not null default 1
+  tags text[] [array<text>]
+  primary key items_pkey (order_id, sku)
+  foreign key items_order_fk (order_id) -> public.orders (id)
+view public.order_totals
+  id bigint [int64]
+  customer_id bigint [int64]
+  items ? [other]
+table billing.invoices
+  id uuid [uuid] not null
+  order_id bigint [int64]
+  PDF bytea [bytes]
+  primary key invoices_pkey (id)
+  foreign key invoices_order_id_fkey (order_id) -> public.orders (id)
+not followed src/main/resources/db/migration/V10__later.sql:8: a DO block (static mode runs no procedural code): DO $$ BEGIN RAISE NOTICE 'backfill'; END $$

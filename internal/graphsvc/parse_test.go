@@ -23,7 +23,7 @@ func (c compiledOnlySource) Workspace(ctx context.Context, dir string) (Workspac
 // The test binary is its own parse helper when JKD_GRAPHSVC_PARSE_HELPER is set.
 func TestMain(m *testing.M) {
 	if os.Getenv("JKD_GRAPHSVC_PARSE_HELPER") == "1" {
-		if err := ServeParse(os.Stdin, os.Stdout); err != nil {
+		if err := ServeParse(os.Stdin, os.Stdout, nil); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}

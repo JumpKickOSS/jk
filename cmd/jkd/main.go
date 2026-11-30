@@ -59,7 +59,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) > 0 && args[0] == "graph-parse" {
 		// The graph service's parse helper (graphsvc.Config.ParseCommand): a first index's
 		// parsing in a process of its own, whose memory goes back when it exits.
-		if err := graphsvc.ServeParse(os.Stdin, stdout); err != nil {
+		// Its argument is the daemon's home, where the harnesses keep their caches.
+		h := transport.DefaultHome()
+		if len(args) > 1 {
+			h = args[1]
+		}
+		if err := graphsvc.ServeParse(os.Stdin, stdout, graphExtractors(h)); err != nil {
 			fmt.Fprintln(stderr, "jkd graph-parse:", err)
 			return 1
 		}
@@ -215,9 +220,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 			if *httpAddr != "" {
 				st.Addr = *httpAddr
 			}
-			cfg := front.Config{Home: h, Daemon: d, Settings: st, Logger: log, StateDir: h}
+			cfg := front.Config{Home: h, Daemon: d, Settings: st, Logger: log, StateDir: h, GraphExtractors: graphExtractors(h)}
 			if exe, err := os.Executable(); err == nil {
-				cfg.GraphParse = []string{exe, "graph-parse"}
+				cfg.GraphParse = []string{exe, "graph-parse", h}
 			}
 			if pl != nil {
 				cfg.Pipeline = pl

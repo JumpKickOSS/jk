@@ -573,3 +573,18 @@ func TestResolveByPackageSegment(t *testing.T) {
 		t.Errorf("a partial segment matched: %v", nodes)
 	}
 }
+
+// A file that defines an anchor and uses it too (a table and a foreign key to it) answers with
+// a definition row and a use row, not one use row.
+func TestUsagesDefinesAndUsesInOneFile(t *testing.T) {
+	f := frag("db/schema.x", graph.Syntactic, "schema")
+	f.Anchors = []graph.AnchorFact{
+		{Kind: graph.AnchorTable, Name: "customers", Rel: graph.RelDefines, Grade: graph.Declared, Span: graph.SpanOn(1, 14, 23)},
+		{Kind: graph.AnchorTable, Name: "customers", Rel: graph.RelUses, Grade: graph.Declared, Span: graph.SpanOn(5, 30, 39)},
+	}
+	got := Usages(build(t, f), "table:customers").Text(0)
+	if !strings.Contains(got, "1 definition, 1 use") || !strings.Contains(got, "defined:\n  db/schema.x  db/schema.x:1\n") ||
+		!strings.Contains(got, "used:\n  db/schema.x  db/schema.x:5") {
+		t.Errorf("got:\n%s", got)
+	}
+}

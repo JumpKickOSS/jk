@@ -5,7 +5,9 @@ import (
 	"path/filepath"
 
 	"jumpkick.build/jk/internal/gopack"
+	"jumpkick.build/jk/internal/graph"
 	"jumpkick.build/jk/internal/pipeline"
+	sqlpack "jumpkick.build/jk/packs/sql"
 )
 
 // builtinPacks are the packs jkd hosts in its own process: the Go pack, whose helper
@@ -21,4 +23,11 @@ func builtinPacks(version string) []pipeline.InProcessPack {
 		Dir:        dir,
 		New:        func() pipeline.InProcessHost { return gopack.New(opts) },
 	}}
+}
+
+// graphExtractors registers the graph extractors of the harnesses built into jkd: the SQL
+// harness (its parser's compiled code cached under <home>/cache/wasm). They cost nothing
+// until a workspace holds a file they read.
+func graphExtractors(home string) func(*graph.Registry) error {
+	return sqlpack.Registrar(sqlpack.Options{CacheDir: filepath.Join(home, "cache", "wasm")})
 }

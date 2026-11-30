@@ -408,6 +408,11 @@ func (st *wsState) syncRegistry(w Workspace, all map[string]entry) error {
 	if err := registerCompiledOnly(r, sfx); err != nil {
 		return err
 	}
+	if st.svc.cfg.Extractors != nil {
+		if err := st.svc.cfg.Extractors(r); err != nil {
+			return err
+		}
+	}
 	if st.svc.register != nil {
 		if err := st.svc.register(r); err != nil {
 			return err

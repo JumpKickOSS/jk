@@ -623,6 +623,9 @@ func Usages(g *graph.Graph, q string) UsagesResult {
 	type key struct {
 		from, to, file string
 		lead           bool
+		// def is the relation when it defines or drops the target: a file that defines an
+		// anchor and uses it too (a table and a foreign key to it) is two rows.
+		def string
 	}
 	at := map[key]int{}
 	type place struct {
@@ -643,7 +646,10 @@ func Usages(g *graph.Graph, q string) UsagesResult {
 	}
 	for _, e := range r.Sites {
 		r.Tally.Add(e.Grade)
-		k := key{e.From, e.To, e.File, e.Grade.Marked()}
+		k := key{e.From, e.To, e.File, e.Grade.Marked(), ""}
+		if e.Rel == graph.RelDefines || e.Rel == graph.RelDrops {
+			k.def = e.Rel
+		}
 		i, ok := at[k]
 		if !ok {
 			holder, _ := g.Node(e.From)

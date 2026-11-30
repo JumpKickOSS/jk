@@ -50,6 +50,7 @@ import (
 	"jumpkick.build/jk/internal/anchors"
 	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/daemon"
+	"jumpkick.build/jk/internal/graph"
 	"jumpkick.build/jk/internal/graphsvc"
 	"jumpkick.build/jk/internal/httpapi"
 	"jumpkick.build/jk/internal/mcp"
@@ -174,7 +175,9 @@ type Config struct {
 	GraphStore  *cas.Store
 	// GraphParse is the graph service's parse helper command (graphsvc.Config.ParseCommand).
 	GraphParse []string
-	StateDir   string
+	// GraphExtractors registers the host's further graph extractors (graphsvc.Config.Extractors).
+	GraphExtractors func(*graph.Registry) error
+	StateDir        string
 	// StatusEvery is how often a dashboard that is watching gets a status frame (default 2s).
 	StatusEvery time.Duration
 }
@@ -221,7 +224,7 @@ func Start(cfg Config) (*Front, error) {
 	if cfg.GraphSource != nil {
 		as := anchors.NewService(cfg.StateDir)
 		svc := graphsvc.New(graphsvc.Config{StateDir: cfg.StateDir, Store: cfg.GraphStore, Logger: log, OnRefresh: as.OnRefresh,
-			ParseCommand: cfg.GraphParse}, cfg.GraphSource)
+			ParseCommand: cfg.GraphParse, Extractors: cfg.GraphExtractors}, cfg.GraphSource)
 		f.graphs = &graphs{svc: svc, stale: func(_ context.Context, root, file string) string { return as.ForFile(root, file) }}
 		f.push = newAnchorPush(as, svc)
 		if sk, ok := cfg.Pipeline.(interface{ StageKinds(string) []string }); ok && cfg.Pipeline != nil {
