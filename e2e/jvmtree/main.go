@@ -363,8 +363,7 @@ func role(argv []string) string {
 			if err != nil {
 				return "java @argfile"
 			}
-			more := strings.Fields(strings.ReplaceAll(string(b), "\"", ""))
-			args = append(append(append([]string{}, args[:i+1]...), more...), args[i+1:]...)
+			args = append(append(append([]string{}, args[:i+1]...), argfileArgs(string(b))...), args[i+1:]...)
 		case a == "-cp" || a == "-classpath" || a == "--class-path" || a == "-p" || a == "--module-path" ||
 			a == "--add-opens" || a == "--add-exports" || a == "--add-modules" || a == "--add-reads" ||
 			a == "--patch-module" || a == "--limit-modules":
@@ -383,6 +382,46 @@ func role(argv []string) string {
 		}
 	}
 	return "java"
+}
+
+// argfileArgs splits a java @argfile as the launcher does: on white space, a quoted run ("..." or
+// '...') kept whole without its quotes, # starting a comment line.
+func argfileArgs(s string) []string {
+	var out []string
+	var cur strings.Builder
+	in, quote, comment := false, byte(0), false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case comment:
+			if c == '\n' || c == '\r' {
+				comment = false
+			}
+		case quote != 0:
+			if c == quote {
+				quote = 0
+			} else {
+				cur.WriteByte(c)
+			}
+		case c == '"' || c == '\'':
+			quote, in = c, true
+		case c == '#' && !in:
+			comment = true
+		case c == ' ' || c == '\t' || c == '\n' || c == '\r':
+			if in {
+				out = append(out, cur.String())
+				cur.Reset()
+				in = false
+			}
+		default:
+			cur.WriteByte(c)
+			in = true
+		}
+	}
+	if in {
+		out = append(out, cur.String())
+	}
+	return out
 }
 
 func mainRole(main string, rest []string) string {

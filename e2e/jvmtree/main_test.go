@@ -92,6 +92,15 @@ func TestRole(t *testing.T) {
 	}
 }
 
+func TestArgfileArgs(t *testing.T) {
+	// As the pack's CaseRun writes one: a flag with a space double-quoted, single quotes inside.
+	got := argfileArgs("-Xmx1G\n\"-XX:OnOutOfMemoryError=touch '/a b/oom-%p'\"\n# a comment\n'-Dx=y z'\n-cp\na.jar\ncc.Main\n")
+	want := []string{"-Xmx1G", "-XX:OnOutOfMemoryError=touch '/a b/oom-%p'", "-Dx=y z", "-cp", "a.jar", "cc.Main"}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Errorf("argfileArgs = %q, want %q", got, want)
+	}
+}
+
 func TestSummarize(t *testing.T) {
 	in := strings.Join([]string{
 		`{"ev":"start","t":0,"pid":10,"argv":["/x/jkd"],"role":"jkd"}`,

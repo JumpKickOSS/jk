@@ -287,7 +287,7 @@ func flagSummary(p *pinfo) string {
 	for _, a := range p.argv {
 		if strings.HasPrefix(a, "@") {
 			if b, err := os.ReadFile(a[1:]); err == nil {
-				toks = append(toks, strings.Fields(strings.ReplaceAll(string(b), "\"", ""))...)
+				toks = append(toks, argfileArgs(string(b))...)
 			}
 			continue
 		}
