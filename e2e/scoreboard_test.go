@@ -554,6 +554,29 @@ func dropTable(t *testing.T, dir, name string) int {
 	return n
 }
 
+// setJavadocLenient turns every top-level javadoc = "strict" under dir (the Java-only jk's
+// manifests) into "lenient"; the files changed.
+func setJavadocLenient(t *testing.T, dir string) int {
+	t.Helper()
+	re := regexp.MustCompile(`(?m)^javadoc(\s*)=(\s*)"strict"`)
+	n := 0
+	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || d.Name() != "jk.toml" {
+			return nil
+		}
+		b, err := os.ReadFile(p)
+		if err != nil || !re.Match(b) {
+			return nil
+		}
+		n++
+		if err := os.WriteFile(p, re.ReplaceAll(b, []byte(`javadoc$1=$2"lenient"`)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return nil
+	})
+	return n
+}
+
 // jkCases counts the test-case events of a jk -O jsonl run by outcome.
 // jkCasesFile is jkCases and testRuntimes over a file of events, read line by line.
 func jkCasesFile(path string) (passed, failed, skipped int, jdks []string) {
@@ -1005,15 +1028,27 @@ func scoreOldJK(t *testing.T, work, src, logs string, p realProject, limit time.
 		return
 	}
 	oldBuild := append([]string{"-O", "jsonl", "build", "-S"}, p.jkBuild...)
-	st, _ = run("build", oldBuild...)
+	st, text := run("build", oldBuild...)
 	if !st.OK {
 		// Its import turns the POM's Checkstyle, SpotBugs or PMD into [lint], which fails the
 		// build where Maven runs them only at verify (or not at all): recorded, then built
 		// without, as the Go jk's row is.
 		if n := dropTable(t, dir, "lint"); n > 0 {
 			out["build-as-imported"] = st
-			st, _ = run("build", oldBuild...)
+			st, text = run("build", oldBuild...)
 			st.Note = fmt.Sprintf("after dropping [lint] from %d manifests (failed as imported)", n)
+		}
+	}
+	if !st.OK && strings.Contains(text, `"task":"package-javadoc"`) {
+		// Its import writes a POM's failing javadoc as javadoc = "strict", which the Go jk's import
+		// writes lenient (a strict javadoc Maven's `package` does not run): recorded, then built
+		// lenient, as the Go jk's row is.
+		if n := setJavadocLenient(t, dir); n > 0 {
+			if out["build-as-imported"] == nil {
+				out["build-as-imported"] = st
+			}
+			st, _ = run("build", oldBuild...)
+			st.Note = joinNote(st.Note, fmt.Sprintf("after javadoc = \"lenient\" in %d manifests (failed as imported)", n))
 		}
 	}
 	if !st.OK {
@@ -1023,7 +1058,7 @@ func scoreOldJK(t *testing.T, work, src, logs string, p realProject, limit time.
 	if !slices.Contains(oldTest, "-c") {
 		oldTest = append(oldTest, "-c")
 	}
-	st, text := run("test", oldTest...)
+	st, text = run("test", oldTest...)
 	st.Passed, st.Failed, st.Skipped = oldCases(text)
 	if os.Getenv("JK_E2E_SCOREBOARD_RETEST") == "1" {
 		st, text = run("retest", append(slices.Clone(oldTest), "--rerun")...)
@@ -1372,6 +1407,12 @@ func TestScoreboardParsers(t *testing.T) {
 	}
 	if got, want := read(t, filepath.Join(dir, "jk.toml")), "name = \"a\"\n\n[java]\nversion = 17\n\n[java.manifest]\nk = \"v\"\n"; got != want {
 		t.Errorf("dropTable left:\n%s\nwant:\n%s", got, want)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "jk.toml"), []byte("name = \"a\"\njavadoc  = \"strict\"\n[x]\njavadoc = \"strict-ish\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if n := setJavadocLenient(t, dir); n != 1 || read(t, filepath.Join(dir, "jk.toml")) != "name = \"a\"\njavadoc  = \"lenient\"\n[x]\njavadoc = \"strict-ish\"\n" {
+		t.Errorf("setJavadocLenient: %d manifests, left %q", n, read(t, filepath.Join(dir, "jk.toml")))
 	}
 	if got := sbShort("exited 70: \tat a.B(B.java:1) |\n\tat c"); got != "exited 70: at a.B(B.java:1) | at c" {
 		t.Errorf("sbShort: %q", got)
