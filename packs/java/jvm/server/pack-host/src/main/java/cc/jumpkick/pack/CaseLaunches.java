@@ -154,6 +154,13 @@ final class CaseLaunches {
                 split,
                 split == 0 ? countFiles(a.m.dir(), a.l.testRoot(), ".java") : 0,
                 Runtime.getRuntime().availableProcessors());
+        if (b.build().testJvm().classesPerJvm() > 0) {
+            jvms = TestJvms.perClass(
+                    jvms,
+                    jvmArgs,
+                    countFiles(a.m.dir(), a.l.testRoot(), ".java"),
+                    Runtime.getRuntime().availableProcessors());
+        }
         Map<String, Object> fixedEnv = new LinkedHashMap<>(reads.fixedEnv());
         // A suite's env over the module's, the profile's over both (jk's TestLaunch and Profile).
         fixedEnv.putAll(launch.settings().env());
@@ -237,6 +244,11 @@ final class CaseLaunches {
                 MiniJson.write(new ArrayList<Object>(jvms.moduleJvm())),
                 "fork",
                 jvms.fork().token(),
+                // A JVM per N classes changes what a class shares with the others: its own key.
+                "classesPerJvm",
+                a.b.build().testJvm().classesPerJvm() > 0
+                        ? Integer.toString(a.b.build().testJvm().classesPerJvm())
+                        : null,
                 "envPolicy",
                 policyToken(jvms.policy()),
                 "env",
@@ -277,6 +289,11 @@ final class CaseLaunches {
                 new ArrayList<Object>(jvms.fork().trailing()),
                 "jvms",
                 jvms.plan().jvms(),
+                "classesPerJvm",
+                a.b.build().testJvm().classesPerJvm() > 0 ? a.b.build().testJvm().classesPerJvm() : null,
+                // [test] idle-timeout: the silence after which a test JVM is taken for hung (TestWatch).
+                "idleTimeoutMs",
+                a.b.build().testIdleTimeoutMs() > 0 ? a.b.build().testIdleTimeoutMs() : null,
                 "heapBytes",
                 jvms.plan().heapBytes() > 0 ? jvms.plan().heapBytes() : null,
                 "workerHomes",

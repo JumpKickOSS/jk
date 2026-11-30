@@ -23,8 +23,13 @@ import java.util.Map;
  * @param timezone the zone id the test JVM's default time zone is ({@value #DEFAULT_TIMEZONE} unless
  *     the module says otherwise), or {@value #INHERIT_TIMEZONE}: the zone of the shell that ran {@code
  *     jk}, which the suite is then keyed on
+ * @param classesPerJvm {@code [test] classes-per-jvm}: how many test classes one test JVM runs
+ *     before a fresh one takes the next ({@code 1}: a JVM per class, as Surefire's {@code
+ *     reuseForks = false} and Gradle's {@code forkEvery = 1}); {@code 0}, the default, for no limit.
+ *     A suite whose {@code jvm-args} size the heap for one class at a time needs it
  */
-public record TestJvm(List<String> jvmArgs, Map<String, String> systemProperties, String locale, String timezone) {
+public record TestJvm(
+        List<String> jvmArgs, Map<String, String> systemProperties, String locale, String timezone, int classesPerJvm) {
 
     /**
      * The locale every test JVM runs in unless the module says otherwise: a laptop on {@code
@@ -54,6 +59,12 @@ public record TestJvm(List<String> jvmArgs, Map<String, String> systemProperties
                 : Collections.unmodifiableMap(new LinkedHashMap<>(systemProperties));
         locale = locale == null || locale.isBlank() ? DEFAULT_LOCALE : locale;
         timezone = timezone == null || timezone.isBlank() ? DEFAULT_TIMEZONE : timezone;
+        if (classesPerJvm < 0) throw new IllegalArgumentException("classes-per-jvm must be 0 or more: " + classesPerJvm);
+    }
+
+    /** Flags, properties, locale and zone, any number of classes per JVM. */
+    public TestJvm(List<String> jvmArgs, Map<String, String> systemProperties, String locale, String timezone) {
+        this(jvmArgs, systemProperties, locale, timezone, 0);
     }
 
     /** Flags and properties in the default locale and time zone. */
@@ -65,7 +76,8 @@ public record TestJvm(List<String> jvmArgs, Map<String, String> systemProperties
         return jvmArgs.isEmpty()
                 && systemProperties.isEmpty()
                 && locale.equals(DEFAULT_LOCALE)
-                && timezone.equals(DEFAULT_TIMEZONE);
+                && timezone.equals(DEFAULT_TIMEZONE)
+                && classesPerJvm == 0;
     }
 
     /** Whether the test JVM takes the caller's locale ({@value #INHERIT_LOCALE}) rather than a fixed one. */
@@ -80,7 +92,12 @@ public record TestJvm(List<String> jvmArgs, Map<String, String> systemProperties
 
     /** These settings with {@code properties} in place of the declared system properties. */
     public TestJvm withSystemProperties(Map<String, String> properties) {
-        return new TestJvm(jvmArgs, properties, locale, timezone);
+        return new TestJvm(jvmArgs, properties, locale, timezone, classesPerJvm);
+    }
+
+    /** These settings with {@code n} classes per test JVM (0: no limit). */
+    public TestJvm withClassesPerJvm(int n) {
+        return new TestJvm(jvmArgs, systemProperties, locale, timezone, n);
     }
 
     /**

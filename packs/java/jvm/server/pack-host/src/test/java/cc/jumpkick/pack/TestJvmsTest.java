@@ -71,4 +71,17 @@ class TestJvmsTest {
                 .containsExactly("a.Slow", "a.Fast", "a.New");
         assertThat(TestJvms.readWalls(dir.resolve("absent"))).isEmpty();
     }
+
+    @Test
+    void aJvmPerClassRunsHalfTheCoresAtOnce() {
+        // commons-io: -Xmx25M per class, 260 classes, 7 cores: three JVMs, not the cold split's one.
+        TestJvms.Plan cold = TestJvms.planSplit(List.of("-Xmx25M"), 0, 260, 7);
+        assertThat(cold.jvms()).isEqualTo(1);
+        TestJvms.Plan p = TestJvms.perClass(cold, List.of("-Xmx25M"), 260, 7);
+        assertThat(p.jvms()).isEqualTo(3);
+        assertThat(p.heapBytes()).isEqualTo(-1);
+        assertThat(p.childBytes()).isEqualTo(3 * TestJvms.perJvm(25L << 20));
+        assertThat(TestJvms.perClass(cold, List.of(), 2, 24).jvms()).isEqualTo(2);
+        assertThat(TestJvms.perClass(TestJvms.planSplit(List.of(), 6, 0, 24), List.of(), 400, 8).jvms()).isEqualTo(6);
+    }
 }

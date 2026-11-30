@@ -141,7 +141,9 @@ final class CaseRun {
         // they need not run again, and jkd replays what they reported (jk's TestClassLedger).
         List<String> settled = leavable(tags) ? J.strs(x.params, "settled") : List.of();
         PackWorkerMain.settleBeforeTestJvms();
-        List<String> queue = want > 1 ? discover(cp, childEnv, tmpRoot, scratch, scan, javaHome, tags) : null;
+        // A JVM per classes-per-jvm classes runs the suite as a pull queue, however many at once.
+        boolean pulled = want > 1 || classesPerJvm(spec) > 0;
+        List<String> queue = pulled ? discover(cp, childEnv, tmpRoot, scratch, scan, javaHome, tags) : null;
         if (queue != null && !settled.isEmpty()) {
             List<String> kept = new ArrayList<>(queue);
             kept.removeAll(settled);
@@ -159,7 +161,7 @@ final class CaseRun {
         int jvms = queue == null ? 1 : Math.min(want, queue.size());
         long ranFrom = Clock.SYSTEM.nanos();
         int exit;
-        if (jvms <= 1) {
+        if (queue == null || (jvms <= 1 && classesPerJvm(spec) == 0)) {
             Path argfile = argfile(scratch, 0, cp, tmpRoot, reads.flags(), List.of("--scan-classpath=" + scan), tags);
             exit = runOne(argfile, childEnv, javaHome, null);
         } else {
@@ -452,14 +454,18 @@ final class CaseRun {
                 .directory(x.cwd().toFile());
         ChildEnv.replace(pb, env);
         if (pull != null) pull.commands.attach(pb);
+        TestWatch watch = new TestWatch(TestWatch.budgetMs(J.num(spec, "idleTimeoutMs", 0), pull != null));
+        if (pull != null) pull.watch = watch;
         Process proc = ChildEnv.start(pb);
         // The test JVM's stdin is at end-of-input, as under jk's launcher: a test, or a program it
         // hands its stdin to (a REPL, a prompt), ends instead of waiting for input.
         proc.getOutputStream().close();
         // Pipe readers on platform threads: a virtual thread blocked in a pipe read pins its carrier.
-        Future<?> errPump = JkThreads.platform().submit(() -> pump(proc.getErrorStream(), "stderr", false, null));
-        Future<?> outPump = JkThreads.platform().submit(() -> pump(proc.getInputStream(), "stdout", true, pull));
-        int exit = waitFor(List.of(proc));
+        Future<?> errPump =
+                JkThreads.platform().submit(() -> pump(proc.getErrorStream(), "stderr", false, null, watch));
+        Future<?> outPump =
+                JkThreads.platform().submit(() -> pump(proc.getInputStream(), "stdout", true, pull, watch));
+        int exit = waitFor(proc, watch, javaHome, pull);
         await(outPump);
         await(errPump);
         if (pull != null) pull.commands.close();
@@ -501,7 +507,7 @@ final class CaseRun {
         long held = jvms * TestJvms.perJvm(planned);
         long ceiling = ramCeiling();
         List<Long> ranOut = new ArrayList<>(List.of(planned));
-        boolean whole = jvms <= 1;
+        boolean whole = jvms <= 1 && classesPerJvm(spec) == 0;
         while (true) {
             List<String> again;
             if (whole) {
@@ -619,9 +625,10 @@ final class CaseRun {
             throws IOException, InterruptedException {
         ConcurrentLinkedDeque<String> queue = new ConcurrentLinkedDeque<>(classes);
         boolean ownHome = J.bool(spec, "workerHomes");
+        int perJvm = classesPerJvm(spec);
         List<Future<Integer>> runs = new ArrayList<>();
-        List<Pull> pulls = new ArrayList<>();
         for (int i = 1; i <= jvms; i++) {
+            int id = i;
             Path tmpDir = Files.createDirectories(tmpRoot.resolve("w" + i));
             Path argfile = argfile(
                     scratch,
@@ -632,9 +639,27 @@ final class CaseRun {
                     List.of("--pull", "--worker=" + i, "--scan-classpath=" + scan),
                     tags);
             Map<String, String> workerEnv = workerEnv(env, i, tmpDir, ownHome);
-            Pull pull = new Pull(i, queue, WorkerCommands.open());
-            pulls.add(pull);
-            runs.add(JkThreads.platform().submit(() -> runOne(argfile, workerEnv, javaHome, pull)));
+            runs.add(JkThreads.platform().submit(() -> {
+                // A JVM per perJvm classes ([test] classes-per-jvm): this slot starts a fresh one
+                // while classes are left, whatever the last one's end; else one JVM drains the queue.
+                int slotExit = 0;
+                do {
+                    Pull pull = new Pull(id, queue, WorkerCommands.open(), perJvm);
+                    int e;
+                    try {
+                        e = runOne(argfile, workerEnv, javaHome, pull);
+                    } catch (IOException ex) {
+                        e = -1;
+                        synchronized (errors) {
+                            errors.add("test JVM " + id + ": " + ex);
+                        }
+                    }
+                    int settled = settleJvm(pull, e, scratch);
+                    if (slotExit == 0) slotExit = settled;
+                    if (perJvm > 0) SuiteHeapRun.forget(marks(scratch, id));
+                } while (perJvm > 0 && !queue.isEmpty() && !call.cancelled);
+                return slotExit;
+            }));
         }
         int exit = 0;
         for (int i = 0; i < runs.size(); i++) {
@@ -647,25 +672,7 @@ final class CaseRun {
                     errors.add("test JVM " + (i + 1) + ": " + ex.getCause());
                 }
             }
-            Pull p = pulls.get(i);
-            String held = p.held;
-            if (e != 0 && held != null && !held.isEmpty() && SuiteHeapRun.ranOut(marks(scratch, p.id))) {
-                synchronized (ranOutClasses) {
-                    ranOutClasses.add(held);
-                }
-            }
-            if (!p.done || e != 0) {
-                if (held != null && !held.isEmpty()) {
-                    spool().add(J.obj(
-                            "test",
-                            J.obj("container", new ArrayList<Object>(List.of(held))),
-                            "outcome",
-                            "failed",
-                            "message",
-                            "the test JVM running " + held + " exited " + e + " before it finished"));
-                }
-                if (exit == 0) exit = e == 0 ? 1 : e;
-            }
+            if (exit == 0) exit = e;
         }
         if (!queue.isEmpty()) {
             synchronized (errors) {
@@ -676,23 +683,61 @@ final class CaseRun {
         return exit;
     }
 
+    /** {@code [test] classes-per-jvm} as the plan gave it: 0 for no limit. */
+    static int classesPerJvm(Map<String, Object> spec) {
+        return (int) Math.max(0, J.num(spec, "classesPerJvm", 0));
+    }
+
+    /**
+     * What one pull JVM's end says, the JVM having exited {@code e}: a JVM that ended holding a
+     * class, or before it was told DONE, fails that class (and the run); one that ran out of the
+     * planned heap hands its class to the ladder. The exit status it adds to the run's, 0 if none.
+     */
+    private int settleJvm(Pull p, int e, Path scratch) {
+        String held = p.held;
+        if (e != 0 && held != null && !held.isEmpty() && SuiteHeapRun.ranOut(marks(scratch, p.id))) {
+            synchronized (ranOutClasses) {
+                ranOutClasses.add(held);
+            }
+        }
+        if (p.done && e == 0) return 0;
+        TestWatch w = p.watch;
+        if (held != null && !held.isEmpty() && (w == null || !w.hung)) {
+            spool().add(J.obj(
+                    "test",
+                    J.obj("container", new ArrayList<Object>(List.of(held))),
+                    "outcome",
+                    "failed",
+                    "message",
+                    "the test JVM running " + held + " exited " + e + " before it finished"));
+        }
+        return e == 0 ? 1 : e;
+    }
+
     /** One pull JVM's side of the queue: the class it holds, and whether it was told DONE. */
     private static final class Pull {
         final int id;
         final ConcurrentLinkedDeque<String> queue;
         final WorkerCommands commands;
+        /** The classes this JVM runs before it is told DONE; 0 for no limit. */
+        final int budget;
+        private int served;
         volatile @Nullable String held;
         volatile boolean done;
+        /** The JVM's hang watch, once it started. */
+        volatile @Nullable TestWatch watch;
 
-        Pull(int id, ConcurrentLinkedDeque<String> queue, WorkerCommands commands) {
+        Pull(int id, ConcurrentLinkedDeque<String> queue, WorkerCommands commands, int budget) {
             this.id = id;
             this.queue = queue;
             this.commands = commands;
+            this.budget = budget;
         }
 
-        /** {@code ready}: the next class, or DONE once the queue is empty. */
+        /** {@code ready}: the next class, or DONE once the queue is empty or this JVM ran its budget. */
         void ready() {
-            String next = queue.pollFirst();
+            String next = budget > 0 && served >= budget ? null : queue.pollFirst();
+            if (next != null) served++;
             held = next == null ? "" : next;
             if (next != null) {
                 commands.send("RUN " + next);
@@ -701,6 +746,86 @@ final class CaseRun {
                 commands.send("DONE");
                 commands.closeInput();
             }
+        }
+    }
+
+    /**
+     * Wait for test JVM {@code proc}, killing it and its children when the execution is cancelled
+     * or {@code watch} takes it for hung ({@link #hung}).
+     */
+    private int waitFor(Process proc, TestWatch watch, Path javaHome, @Nullable Pull pull)
+            throws InterruptedException {
+        try {
+            while (!proc.waitFor(200, TimeUnit.MILLISECONDS)) {
+                if (call.cancelled) kill(proc);
+                else if (watch.overdue()) hung(proc, watch, javaHome, pull);
+            }
+            return proc.exitValue();
+        } catch (InterruptedException e) {
+            kill(proc);
+            throw e;
+        }
+    }
+
+    private static void kill(Process proc) {
+        proc.descendants().forEach(ProcessHandle::destroyForcibly);
+        proc.destroyForcibly();
+    }
+
+    /**
+     * A test JVM that printed nothing for its window: each test it was running (else the class it
+     * held, else the suite) failed with the window and the stack its thread stood at, the whole
+     * thread dump in the step's output, and the JVM killed. The run fails; it never waits on.
+     */
+    private void hung(Process proc, TestWatch watch, Path javaHome, @Nullable Pull pull) {
+        watch.hung = true;
+        String dump = TestWatch.threadDump(javaHome, proc.pid());
+        kill(proc);
+        String why = "printed nothing for " + TestWatch.words(watch.budgetMs)
+                + ": taken for hung and killed (raise [java.test] idle-timeout if it is only slow)";
+        List<TestWatch.Running> tests = watch.running();
+        String held = pull == null ? null : pull.held;
+        List<String> named = new ArrayList<>();
+        if (!tests.isEmpty()) {
+            for (TestWatch.Running t : tests) {
+                Map<String, Object> id = testId(t.uniqueId(), t.display());
+                String stack = TestWatch.relevant(dump, TestWatch.classesOf(t.uniqueId()));
+                named.add(t.display() == null ? t.uniqueId() : t.display());
+                spool().add(J.obj(
+                        "test",
+                        id == null ? J.obj("container", new ArrayList<Object>(List.of(t.uniqueId()))) : id,
+                        "outcome",
+                        "failed",
+                        "message",
+                        "the test " + why,
+                        "exception",
+                        "java.util.concurrent.TimeoutException",
+                        "stack",
+                        stack));
+            }
+        } else {
+            String what = held != null && !held.isEmpty() ? held : "the suite";
+            named.add(what);
+            spool().add(J.obj(
+                    "test",
+                    J.obj("container", new ArrayList<Object>(List.of(what))),
+                    "outcome",
+                    "failed",
+                    "message",
+                    "the test JVM running " + what + " " + why,
+                    "exception",
+                    "java.util.concurrent.TimeoutException",
+                    "stack",
+                    TestWatch.relevant(dump, held == null ? List.of() : List.of(held))));
+        }
+        String message = "test JVM " + proc.pid() + " running " + String.join(", ", named) + " " + why;
+        synchronized (errors) {
+            errors.add(message);
+        }
+        x.event("diagnostic", J.obj("diagnostic", J.obj("severity", "error", "code", "java:test-hung", "message", message)));
+        String[] lines = dump.split("\\R");
+        for (int i = 0; i < Math.min(lines.length, TestWatch.DUMP_LINES); i++) {
+            x.event("output", J.obj("stream", "stderr", "line", lines[i]));
         }
     }
 
@@ -816,12 +941,14 @@ final class CaseRun {
         return tail.isEmpty() ? "" : ": " + String.join(" | ", tail);
     }
 
-    private void pump(InputStream in, String stream, boolean protocol, @Nullable Pull pull) {
+    private void pump(
+            InputStream in, String stream, boolean protocol, @Nullable Pull pull, @Nullable TestWatch watch) {
         try (BufferedReader r = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
             String line;
             while ((line = r.readLine()) != null) {
+                if (watch != null) watch.line();
                 if (protocol && line.startsWith(PREFIX)) {
-                    event(line.substring(PREFIX.length()), pull);
+                    event(line.substring(PREFIX.length()), pull, watch);
                 } else {
                     synchronized (tail) {
                         tail.addLast(line);
@@ -835,7 +962,7 @@ final class CaseRun {
         }
     }
 
-    private void event(String json, @Nullable Pull pull) {
+    private void event(String json, @Nullable Pull pull, @Nullable TestWatch watch) {
         Map<String, Object> e;
         try {
             e = Rpc.asMap(MiniJson.parse(json));
@@ -847,6 +974,10 @@ final class CaseRun {
         if (kind.equals("ready")) {
             if (pull != null) pull.ready();
             return;
+        }
+        if (watch != null) {
+            if (kind.equals("started") && type.contains("TEST")) watch.started(J.str(e, "uniqueId", ""), J.str(e, "display"));
+            else if (kind.equals("finished") || kind.equals("skipped")) watch.ended(J.str(e, "uniqueId", ""));
         }
         if (kind.equals("finished") && !type.contains("TEST"))
             recordWall(J.str(e, "uniqueId", ""), J.num(e, "duration_ms", 0));

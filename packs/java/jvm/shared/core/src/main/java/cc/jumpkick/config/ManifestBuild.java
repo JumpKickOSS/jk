@@ -390,7 +390,7 @@ public final class ManifestBuild {
                 policies.pomRepositories(),
                 List.of(),
                 s.testTools,
-                new TestJvm(s.testJvmArgs, s.testSystemProperties, s.testLocale, s.testTimezone),
+                new TestJvm(s.testJvmArgs, s.testSystemProperties, s.testLocale, s.testTimezone, s.testClassesPerJvm),
                 List.of(),
                 null,
                 null,

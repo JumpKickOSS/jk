@@ -162,6 +162,42 @@ class PomTestPluginImportTest {
     }
 
     /**
+     * commons-io: Surefire forks a fresh JVM per class ({@code reuseForks} false) with an argLine
+     * heap sized for one class; {@code [test] classes-per-jvm = 1} keeps both. In-process
+     * ({@code forkCount} 0) there is no fork to renew.
+     */
+    @Test
+    void reuse_forks_false_is_a_jvm_per_class(@TempDir Path tempDir) throws Exception {
+        String pom = """
+                <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <groupId>com.ex</groupId>
+                  <artifactId>svc</artifactId>
+                  <version>1.0.0</version>
+                  <build><plugins><plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-surefire-plugin</artifactId>
+                    <version>3.5.2</version>
+                    <configuration>
+                      <forkCount>FORKS</forkCount>
+                      <reuseForks>false</reuseForks>
+                      <argLine>-Xmx25M</argLine>
+                    </configuration>
+                  </plugin></plugins></build>
+                </project>
+                """;
+        PomImporter.Result result = TestImporters.importXml(tempDir.resolve("a"), pom.replace("FORKS", "1"));
+        assertThat(result.jkBuild().build().testJvm().classesPerJvm()).isEqualTo(1);
+        assertThat(result.jkBuild().build().testJvm().jvmArgs()).containsExactly("-Xmx25M");
+        String rendered = JkBuildRenderer.render(result.jkBuild());
+        assertThat(rendered).contains("classes-per-jvm = 1\n");
+        assertThat(JkBuildParser.parse(rendered).build().testJvm().classesPerJvm()).isEqualTo(1);
+        assertThat(TestImporters.importXml(tempDir.resolve("b"), pom.replace("FORKS", "0"))
+                        .jkBuild().build().testJvm().classesPerJvm())
+                .isZero();
+    }
+
+    /**
      * The effective model interpolates {@code ${project.build.outputDirectory}} into this checkout's
      * absolute path; under the module it is written relative, since the test JVM runs in the module
      * directory. A path elsewhere stays as written, with a row.

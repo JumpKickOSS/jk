@@ -106,6 +106,19 @@ final class TestJvms {
         return new Plan(jvms, own > 0 ? -1 : heap, jvms * perJvm);
     }
 
+    /**
+     * {@code p} for a suite that runs a fresh JVM per class ({@code [test] classes-per-jvm}): such
+     * JVMs are short and hold only the suite's heap, and the run is their starts end to end, so as
+     * many run at once as half the cores (never more than the {@code classes}), however few the
+     * plain split would fork.
+     */
+    static Plan perClass(Plan p, List<String> jvmArgs, int classes, int cores) {
+        long own = HeapFlags.parseXmx(jvmArgs);
+        long heap = own > 0 ? own : DEFAULT_HEAP;
+        int jvms = Math.max(p.jvms(), Math.min(Math.max(1, cores / 2), Math.max(1, classes)));
+        return new Plan(jvms, p.heapBytes(), jvms * perJvm(heap));
+    }
+
     /** The JVMs a suite whose classes last took {@code walls} splits over, on a machine of {@code cores}. */
     static int splitOf(Map<String, Long> walls, int cores) {
         int share = Math.max(1, cores / 4);

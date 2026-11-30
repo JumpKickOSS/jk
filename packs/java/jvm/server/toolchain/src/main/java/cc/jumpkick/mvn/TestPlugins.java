@@ -368,9 +368,11 @@ final class TestPlugins {
     private static final class Jvm {
         private final List<String> jvmArgs = new ArrayList<>();
         private final Map<String, String> properties = new LinkedHashMap<>();
+        /** {@code <reuseForks>false</reuseForks>}: a fresh test JVM per class ({@code [test] classes-per-jvm = 1}). */
+        private boolean jvmPerClass;
 
         TestJvm toTestJvm() {
-            return new TestJvm(jvmArgs, properties);
+            return new TestJvm(jvmArgs, properties).withClassesPerJvm(jvmPerClass ? 1 : 0);
         }
 
         /**
@@ -383,6 +385,13 @@ final class TestPlugins {
             Map<String, String> props = new LinkedHashMap<>();
             boolean configured = false;
             for (Xpp3Dom config : configs) {
+                // reuseForks = false with forked JVMs (forkCount above 0): each class in a JVM of
+                // its own, which the argLine's heap (commons-io's -Xmx25M) is sized for.
+                boolean reuse = EnvValues.parseBool(
+                                PluginFacts.usable(PluginFacts.text(config.getChild("reuseForks"))))
+                        .orElse(true);
+                String forks = PluginFacts.usable(PluginFacts.text(config.getChild("forkCount")));
+                if (!reuse && !inProcess(forks)) jvmPerClass = true;
                 String argLine = PluginFacts.text(config.getChild("argLine"));
                 if (argLine != null) {
                     configured = true;
@@ -409,6 +418,18 @@ final class TestPlugins {
                     report.warning(label + " system properties " + render(props)
                             + ": not imported; merge them into [test] system-properties by hand");
                 }
+            }
+        }
+
+        /** Surefire's {@code forkCount} 0 (or {@code 0C}): the tests run in Maven's JVM, no fork to renew. */
+        private static boolean inProcess(@Nullable String forkCount) {
+            if (forkCount == null) return false;
+            String n = forkCount.strip();
+            if (n.endsWith("C") || n.endsWith("c")) n = n.substring(0, n.length() - 1);
+            try {
+                return Double.parseDouble(n) == 0;
+            } catch (NumberFormatException notANumber) {
+                return false;
             }
         }
 
