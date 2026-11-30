@@ -55,9 +55,22 @@ public final class ManifestPaths {
 
     private static volatile ShadowSource shadows = ManifestPaths::shadowManifestPath;
 
+    /** Set by {@link #manifestsOnly}: a {@code pom.xml} alone never makes a module. */
+    private static volatile boolean manifestsOnly;
+
     /** The engine installs the source that renders the effective POM; nothing else calls this. */
     public static void installShadowSource(ShadowSource source) {
         shadows = Objects.requireNonNull(source, "source");
+    }
+
+    /**
+     * For a process in which only a {@code jk.toml} defines a module (jkd's Java pack: jkd reads the
+     * workspace from the manifests {@code jk import} wrote, and an aggregator POM it wrote none for
+     * is no module): no directory is {@linkplain #isShadowed shadowed} from then on, so no walk
+     * takes a POM reactor's aggregator for a workspace root or a lock's owner.
+     */
+    public static void manifestsOnly() {
+        manifestsOnly = true;
     }
 
     /**
@@ -68,18 +81,21 @@ public final class ManifestPaths {
     public static Path manifestIn(Path dir) {
         Path toml = dir.resolve(MANIFEST);
         if (Files.isRegularFile(toml)) return toml;
-        if (Files.isRegularFile(dir.resolve(POM))) return shadows.shadowManifest(dir);
+        if (isShadowed(dir)) return shadows.shadowManifest(dir);
         return toml;
     }
 
-    /** True when {@code dir} has a {@code pom.xml} and no {@code jk.toml}. */
+    /** True when {@code dir} has a {@code pom.xml} and no {@code jk.toml} (never under {@link #manifestsOnly}). */
     public static boolean isShadowed(Path dir) {
-        return !Files.isRegularFile(dir.resolve(MANIFEST)) && Files.isRegularFile(dir.resolve(POM));
+        return !manifestsOnly && !Files.isRegularFile(dir.resolve(MANIFEST)) && Files.isRegularFile(dir.resolve(POM));
     }
 
-    /** True when {@code dir} holds a manifest jk can build from: a {@code jk.toml} or a {@code pom.xml}. */
+    /**
+     * True when {@code dir} holds a manifest jk can build from: a {@code jk.toml}, or a {@code
+     * pom.xml} unless {@link #manifestsOnly}.
+     */
     public static boolean describesProject(Path dir) {
-        return Files.isRegularFile(dir.resolve(MANIFEST)) || Files.isRegularFile(dir.resolve(POM));
+        return Files.isRegularFile(dir.resolve(MANIFEST)) || isShadowed(dir);
     }
 
     /** {@code dir/target/jk/shadow}: the shadow manifest's and lock's home for a shadowed module. */

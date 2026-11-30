@@ -7,6 +7,7 @@ import cc.jumpkick.guard.rules.GuardsPresence;
 import cc.jumpkick.host.JdkCompilerAccess;
 import cc.jumpkick.host.ProcessEnv;
 import cc.jumpkick.jsonl.MiniJson;
+import cc.jumpkick.lock.ManifestPaths;
 import cc.jumpkick.model.command.Exit;
 import cc.jumpkick.plugin.manifest.PluginTableRegistry;
 import cc.jumpkick.run.TaskNames;
@@ -221,6 +222,8 @@ public final class PackHostMain {
      */
     public static void main(String[] args) throws IOException {
         Rpc.homeFromEnvironment();
+        // jkd's workspace is its jk.toml files: a pom.xml with none beside it is no module here.
+        ManifestPaths.manifestsOnly();
         PrintStream protocolOut =
                 new PrintStream(new FileOutputStream(FileDescriptor.out), false, StandardCharsets.UTF_8);
         PrintStream err = new PrintStream(new FileOutputStream(FileDescriptor.err), true, StandardCharsets.UTF_8);
