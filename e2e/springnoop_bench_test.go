@@ -10,8 +10,8 @@ package e2e
 //	JK_E2E_SPRINGNOOP=old JK_JVMTREE_OLD=<build-home.sh dir> JK_SPRINGNOOP_SRC=... (the same)
 //
 // Per scenario: a cold build, a second build (what the first run's tests read is keyed from it on),
-// then JK_SPRINGNOOP_RUNS (default 3) no-op builds, each timed; then a front-end edit (a comment
-// appended to one source), timed. JK_SPRINGNOOP_ONLY=<name,...> runs those scenarios alone;
+// then JK_SPRINGNOOP_RUNS (default 3) no-op builds, each timed; then a front-end edit (a statement
+// appended to one source, so the bundle changes), timed. JK_SPRINGNOOP_ONLY=<name,...> runs those scenarios alone;
 // JK_SPRINGNOOP_OUT=<dir> keeps every step's output.
 
 import (
@@ -99,7 +99,7 @@ func TestSpringNoop(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := os.WriteFile(f, append(b, []byte("\n// an edit\n")...), 0o644); err != nil {
+			if err := os.WriteFile(f, append(b, []byte("\nconsole.log(\"an edit\");\n")...), 0o644); err != nil {
 				t.Fatal(err)
 			}
 			edit := step("edit")

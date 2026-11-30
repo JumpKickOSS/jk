@@ -10,6 +10,9 @@ package e2e
 //	JK_E2E_JVMTREE=jkd JK_JVMTREE_CASE=self JK_JVMTREE_OUT=<dir> go test ./e2e -run 'TestJVMTree$' -v -timeout 90m
 //	JK_E2E_JVMTREE=old JK_JVMTREE_OLD=<build-home.sh dir> JK_JVMTREE_CASE=self JK_JVMTREE_OUT=<dir> ...
 //
+// JK_JVMTREE_JDKS=<home>[:<home>...] gives jkd's private user home those JDKs in ~/.jdks, as the
+// old jk's home has them (commons-lang's java = 17 binds a 17 then, not PATH's 25).
+//
 // Cases: self (jk's own Java tree: a cold build, the 5 minutes after it, a test of three
 // members, the minute after) and cl (JK_JVMTREE_CL: a commons-lang tree whose manifests the
 // Java-only jk's import wrote: a cold build, the minute after, the full test, the minute after,
@@ -300,6 +303,20 @@ func jvmTreeJkd(t *testing.T, src, tree, cs string) *jtSystem {
 		}
 	}
 	e.timeout = time.Hour
+	// JK_JVMTREE_JDKS (a path list of JDK homes) are linked into the private user home's ~/.jdks,
+	// where jkd's discovery finds them: the JDKs the Java-only jk's home holds (a java = 17
+	// tree's tests run on a 17 there), which jkd's home otherwise lacks (it sees PATH's 25 alone).
+	for _, h := range filepath.SplitList(os.Getenv("JK_JVMTREE_JDKS")) {
+		if h == "" {
+			continue
+		}
+		if err := os.MkdirAll(filepath.Join(e.user, ".jdks"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(h, filepath.Join(e.user, ".jdks", filepath.Base(h))); err != nil {
+			t.Fatal(err)
+		}
+	}
 	copySource(t, src, tree)
 	if _, err := manifest.RewriteWorkspace(tree, true); err != nil {
 		t.Fatal(err)
