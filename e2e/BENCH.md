@@ -3829,3 +3829,41 @@ commons-io green as imported (173 s, 0.7 GiB against Maven's 393 s, 0.7 GiB), ja
 green (21 s, 0.9 GiB against 33 s, 2.2 GiB), gson at Maven's counts but its JPMS and ProGuard
 cases, assertj builds and tests (57.8 s against 67.5 s; 51 failures, tickets 30–31), guava
 builds as imported and its test JVMs run out of heap (ticket 33).
+
+## Branch `testjdk`: the tests' JDK fetched, hoplite, mockito-core, Kotlin pins (2026-11-30, worker S17)
+
+All on `bocaminipc-2` (7 CPUs, about 20 GiB), each run from a fresh home; another worker's runs
+shared the box part of the time (loads in brackets). One run each unless said; a single run is no
+evidence for a wall.
+
+**Scoreboard rows** (`TestRealProjects`, Go jk; the reference tools re-run on the same box):
+
+| project | test cases (jk / reference) | JDK of the tests | test wall: jk / reference | test peak: jk / reference |
+|---|---|---|---|---|
+| commons-lang | 85,478/9/15 (was 95,930/9/15 on 25) / Maven 85,475/9/17 | temurin-17.0.21.1, downloaded | 190.9 s (4.1) / 180.2 s (6.5) | 1.7 / 2.3 GiB |
+| commons-io | 6274/0/26 (was 6272/0/29 on 25) / Maven 6274/0/26 | temurin-17.0.21.1, downloaded | 198.6 s (5.3) / 388.0 s (1.6) | 0.7 / 0.6 GiB |
+| hoplite | 263/4/0 (was 241/26/0) / Gradle 263/4/0 | temurin-17.0.21.1, downloaded | 31.3 s (5.2), 44.2 s (9.9) / 25.2 s (5.1) | 2.5 / 3.1 GiB |
+| mockito-core | 2213/1/74 (was 404/1825/58) / Gradle 2199/0/75 | temurin-17.0.21.1, downloaded | 71.4 s (7.5) / 77.8 s (6.4) | 1.0 / 4.6 GiB |
+
+Losses: commons-lang's test wall (+10.7 s against Maven, ticket 15 of `docs/scoreboard.md`);
+commons-io's test peak (+111 MiB against Maven's); hoplite's test wall against Gradle's (+6.1 s at
+like load; the second run at load 9.9); mockito-core one failing case (the dispatcher class Gradle's
+jar excludes stays in jk's classes).
+
+**Self-host** (`TestSelfHostJavaTree`, under both locks), `main@da1f334` with its own pack against
+this branch with its pack, alternating, two runs each (load 2.6–4.5):
+
+| | cold | tree peak | no-op | body edit | ABI edit |
+|---|---|---|---|---|---|
+| main 1 | 56.7 s | 1,397 MiB | 0.405 s | 1.87 s | 18.4 s |
+| branch 1 | 62.7 s | 1,462 MiB | 0.406 s | 1.85 s | 18.3 s |
+| main 2 | 56.6 s | 1,336 MiB | 0.399 s | 1.88 s | 18.1 s |
+| branch 2 | 62.8 s | 1,236 MiB | 0.403 s | 1.86 s | 18.5 s |
+
+**A loss: the cold build of a fresh home, +6.0–6.2 s.** jk's own tree has two `java = 17` members
+(`plugins/java-compiler`, `plugins/test-runner`): their tests' JDK 17 is bound on every plan, so a
+home without one downloads it (about 190 MB) on its first build, `jk build -S` included; the e2e
+home sees only PATH's JDK 25. Attributed, not traced (the harness does not print the job's notes).
+The Java-only jk's `ensureJdk` downloads the level's JDK on a first build in the same way; main
+skipped it by running those tests on 25. The other figures are level. Earlier runs here at load
+7–9 (another worker's runs beside them): cold 79.7 and 83.5 s, ABI edit 28.1 and 26.1 s.
