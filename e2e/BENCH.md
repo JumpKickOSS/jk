@@ -4001,3 +4001,46 @@ installed satisfied was asked of the host on every plan (the warm no-op 2.7 s, t
 idle-out started the host; a negative memo), and the background download landing after the cold
 build changed the next no-op's plan (0.64 s, now a self-host check: a warm no-op must come from
 the plan cache).
+
+**commons-text (JK-PTRFF)**, `TestRealProjects` with the Java-only jk 0.60.0 beside (`OLD=1
+RETEST=1`), fresh homes; wall s / tree peak MiB. With the tests now on JDK 17, S18's suspect (one
+locale case 10–11 s on 25) is gone; what was left, traced in jkd's log and the pack's timings
+(`JK_PACK_TIMINGS=1`), was downloads the Go jk made inside `jk test` and the old jk inside its build:
+the tests' JDK 17 (10–19 s here) and the 37 test-dependency jars (2.2 s of a 3.8 s test compile whose
+javac took 1.5 s). The graph facts are not it (`JK_GRAPH_FACTS=0`: test compile 3.6 s either way).
+
+| | jk first test | jk retest | old first test | old retest | load |
+|---|---|---|---|---|---|
+| main (JDK fetched by `build -S`, 12.5 s) | 15.6 / 2,548 | 7.4 / 3,110 | — | — | 11 |
+| branch, JDK fetched inside the test | 22.2, 23.1 / 3,161, 2,891 | **failed** twice (below) | 14.7, 15.0 / 2,943, 2,976 | 10.6, 10.6 / 4,479, 4,485 | 4–6 |
+| branch, both fetched in the background | 22.6, 27.8 / 3,090, 2,776 | 6.7, 6.7 / 3,155, 3,817 | 14.3, 14.7 / 3,276, 2,958 | 8.8, 10.4 / 3,588, 4,582 | 3–7 |
+
+In the last row the test job's own steps beat the old jk's: test compile **1.7 s** (old 2.4), tests
+**11.7 s** (old 12.5), the jars having arrived during the build; the first test still **loses** by
+the JDK download it waits for (14 s of the 27.8, Maven Central rate-limiting this machine with 429s
+meanwhile; the old jk pays its download in its 19.6–23.3 s build). The retest is **met** (6.7 against
+8.8–10.4 s) and both peaks are at or under the old's. The retest that failed ("worker java/tools was
+replaced by a restarted host", 0.6 s, two runs of three before the background fetch, none of five
+after) was not reproduced with a log; not explained (ticket).
+
+**hoplite (JK-84XSP)**, Gradle beside (`REF=1`, `--no-scan`; its settings apply only the foojay
+toolchain resolver), fresh homes: jk's test 34.0 and 26.9 s against Gradle's 26.9 and 26.6 before the
+package prefetch (rounds 1–2; peaks 3,381 and 3,554 against 3,823 and 3,939 MiB), **22.2 s against
+31.7 s** after it (round 3, load 4.1 / 1.7), but **a loss in memory**: 4,711 against 3,551 MiB, eight
+JVMs at the peak against Gradle's five, the tests overlapping the other members' Kotlin test
+compiles, each in a `java/langs` JVM of its own where Gradle has one Kotlin daemon. On jk's side the
+critical path is hoplite-core's Kotlin test compile (11.7 s in round 1, on a cold fourth worker) then
+its tests (21.9 s); not separated further.
+
+**commons-lang against Maven, commons-io's peak (JK-84XSP, JK-88XEW): not measured here** (Maven
+Central answering 429 to this machine for half an hour, and the lock shared): tickets.
+
+**Reservation against use (JK-PJQNW)**: `docs/design/leases.md` section 9 (main 9,338 → 6,867 MiB
+reserved at most for 4,711 / 4,362 resident; 1.98 → 1.57 times).
+
+Tests: `internal/pipeline` `TestBinderFetchesAStagedRoleOnlyForItsStage`,
+`TestPrefetchPackagesFetchesWhatTheStoreLacks`, `TestTwoFetchersShareOneDownload` (fails without the
+shared lock: two downloads); `internal/pack` `TestAHostReservesWhatItsPhaseHeld`; `packs/java`
+`TestTestsRunOnTheirOwnLine` (the request's stage; failed on the pack before the change);
+`e2e` `TestSelfHostJavaTree` (no JDK 17 installed by the cold `build -S`; the warm no-op from the plan
+cache). `jk guard` over `packs/java/jvm`: `KeyContract` SUITE re-recorded (`fe3e46197bd6`).
