@@ -180,7 +180,7 @@ func TestEventLogAfterAndDrop(t *testing.T) {
 // hold every case it has yet to send; one that stops is waited for streamStall, then not.
 func TestSlowFollowerHoldsTheRunBack(t *testing.T) {
 	oldCap, oldStall := maxJobOutputBytes, streamStall
-	maxJobOutputBytes, streamStall = 32<<10, 300*time.Millisecond
+	maxJobOutputBytes, streamStall = 32<<10, time.Minute // a slow follower is never taken for a stopped one
 	t.Cleanup(func() { maxJobOutputBytes, streamStall = oldCap, oldStall })
 	const cases = 3000
 	var peak atomic.Int64
@@ -220,6 +220,7 @@ func TestSlowFollowerHoldsTheRunBack(t *testing.T) {
 	}
 
 	// A follower that stops: the run goes on after streamStall.
+	streamStall = 300 * time.Millisecond
 	stop := make(chan struct{})
 	c2 := h.dial()
 	var once sync.Once
