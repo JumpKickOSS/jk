@@ -1,0 +1,4 @@
+name = "app"
+
+[java.dependencies]
+gen.workspace = true
