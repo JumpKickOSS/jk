@@ -1,5 +1,14 @@
 # Runtime hosts: how jkd hosts a managed-runtime language
 
+**Update (2026-11-29, branch `jvmtree`, `e2e/BENCH.md` "The JVM tree"):** option B is the Java
+pack's default: one JVM, `jk-java`, plans and serves the `javac` and `junit` pools on its threads
+(`servedBy: "host"`), launched as the compiler and sized as its worker (`memory.perSlotBytes` on the
+host). Measured against the Java-only jk 0.60.0 in fresh homes, process tree against process tree,
+it is at or under the old's JVM memory on every peak and at rest on jk's tree and commons-lang, where
+the split (B′) was over it a minute after a build (943 against 774–870 MiB) and the commons-lang test
+peaked 1.1–1.3 GiB over (mostly its six cold test JVMs, now two as under jk). The split stays behind
+`JK_PACK_JAVA_ONE_HOST=0` for measuring.
+
 Status: proposal (2026-11-27, worker Y1, branch `java-lean`). Nothing here is implemented yet
 except the measurement prototypes named in "Prototypes". The question, from the owner: should
 jkd keep resident runtime processes the way the Java jk engine did (a pool of warm workers that

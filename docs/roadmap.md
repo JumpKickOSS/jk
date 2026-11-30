@@ -204,6 +204,13 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   members 33 s on jk's tree, target 10), jkd's memory with a graph (peak 251–275 MiB against 200,
   was 593–601: the parse helper had been refused on JVM trees; branch `graphlean`), and the Scala and Groovy cold
   builds with Scala's resident memory. Graph creation is faster at every step but test sources.
+  **The JVM tree** (branch `jvmtree`, `e2e/BENCH.md` "The JVM tree"): the pack's planner, compiler and
+  test driver are one JVM, `jk-java`, and a cold suite forks at most two test JVMs; measured against
+  the Java-only jk 0.60.0 in fresh homes it is at or under the old's JVM memory on every peak and
+  resting figure on jk's tree and commons-lang (commons-lang's test 2,248 against 2,734–2,762 MiB; a
+  minute after jk's tree's build 843 against 774–870), gated by the `jvmtree.*` perf budgets. Still
+  losing: commons-lang's test wall (96 against 89–91 s; its tests run on JDK 25, the old's on the
+  project's 17), and 180 MiB of live heap `jk-java` keeps after a build.
 - **Parity: partly.** 30 absent and 151 partial of 279 rows, now checked against what a Java user
   meets (`docs/parity-audit.md`, branch `audit`): all 13 templates pass new, test, build and run
   offline and from empty stores; of the 49 jk-examples scenarios, rewritten by the pack's manifest

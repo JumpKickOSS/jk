@@ -446,9 +446,14 @@ plan runs in the job's environment (`planEnv: *`, bound as jk's `RequestShell`),
 `${VAR}` expands from the caller's and is keyed by value (`TestJavaTestsGetTheCallersEnvironment`).
 Suites run on jk's `ForkSpec` (`-ea`, and the fast tier's walls on a tiered project) and, as jk's
 launcher runs them, a suite is split by class over pull JVMs (as many as its recorded class walls
-call for, at most a quarter of the cores; a suite under 30 s stays in one); each JVM is its suite's
-own, never reused across suites, heap 384 MiB unless the suite sets its own. One warm `junit` driver
-drives many suites at once, a thread each (192 MiB, 8 MiB a further suite; branch `hosts`). A test
+call for, at most a quarter of the cores, and no more than a run bound by its slowest class ran in;
+with no walls at most two, as jk's launcher; a suite under 30 s stays in one; branch `jvmtree`); each
+JVM is its suite's own, never reused across suites, heap 384 MiB unless the suite sets its own. The
+suites are driven on threads of `jk-java`, the pack's one JVM, which also plans and compiles
+(`servedBy: "host"`, sized as the `javac` pool's worker; branch `jvmtree`, `e2e/BENCH.md` "The JVM
+tree": at or under the Java-only jk's JVM memory at every peak and at rest measured, commons-lang's
+full test 2.2–2.4 GiB against 2.7–3.0); `JK_PACK_JAVA_ONE_HOST=0` splits it into a planner, a `javac`
+worker and a `junit` driver for measuring. A test
 action declares two run slots per test JVM and their memory as the processes it starts
 (`cost.childBytes`: heap plus jk's lease overhead), which jkd leases for the execution apart from
 the driver and admits against the host; the ledger's budget
