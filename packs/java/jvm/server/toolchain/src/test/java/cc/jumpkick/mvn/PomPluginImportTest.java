@@ -235,6 +235,48 @@ class PomPluginImportTest {
                 .isEqualTo(JavadocMode.LENIENT);
     }
 
+    /**
+     * commons-lang's javadoc: doclint on, bound to package, its links to commons-io and commons-text
+     * resolved through {@code <additionalDependencies>}, which jk has no key for. Strict without
+     * them failed every build on those links (Maven's passes); lenient builds, and the report says
+     * which jars were not imported.
+     */
+    @Test
+    void a_strict_javadoc_that_needs_additional_dependencies_is_imported_lenient(@TempDir Path tempDir)
+            throws Exception {
+        PomImporter.Result result = importXml(tempDir, """
+                <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <groupId>com.ex</groupId>
+                  <artifactId>lib</artifactId>
+                  <version>1.0.0</version>
+                  <build><plugins><plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-javadoc-plugin</artifactId>
+                    <version>3.11.2</version>
+                    <configuration>
+                      <doclint>all</doclint>
+                      <additionalDependencies>
+                        <additionalDependency>
+                          <groupId>commons-io</groupId>
+                          <artifactId>commons-io</artifactId>
+                          <version>2.21.0</version>
+                        </additionalDependency>
+                      </additionalDependencies>
+                    </configuration>
+                    <executions><execution>
+                      <phase>package</phase>
+                      <goals><goal>javadoc</goal><goal>jar</goal></goals>
+                    </execution></executions>
+                  </plugin></plugins></build>
+                </project>
+                """);
+        assertThat(result.jkBuild().project().javadocMode()).isEqualTo(JavadocMode.LENIENT);
+        assertThat(JkBuildRenderer.render(result.jkBuild())).contains("javadoc  = true");
+        assertThat(messages(result))
+                .anyMatch(m -> m.contains("<additionalDependencies> (commons-io) not imported"));
+    }
+
     @Test
     void compiler_switches_become_javac_flags_once(@TempDir Path tempDir) throws Exception {
         PomImporter.Result result = importXml(tempDir, """

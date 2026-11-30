@@ -73,7 +73,7 @@ final class SourceTreePlugins {
                 : SourcesMode.DISABLED;
         JavadocMode javadoc = PluginFacts.plugin(model, "maven-javadoc-plugin")
                 .filter(SourceTreePlugins::documentsEveryBuild)
-                .map(p -> failsOnDoclint(p) ? JavadocMode.STRICT : JavadocMode.LENIENT)
+                .map(p -> failsOnDoclint(p) ? strictUnlessItNeedsMore(p, report) : JavadocMode.LENIENT)
                 .orElse(JavadocMode.PUBLISH);
         reportUnmappedPlugins(em, consumedPlugins, report, inherited, isRoot);
         return new SourceTree(extraSrc, testExtraSrc, sources, javadoc, resources);
@@ -114,6 +114,29 @@ final class SourceTreePlugins {
             if (doclint != null && !"none".equalsIgnoreCase(doclint.trim())) strict = true;
         }
         return strict;
+    }
+
+    /**
+     * Strict, unless the plugin documents against {@code <additionalDependencies>}: jars on the
+     * javadoc classpath alone (commons-lang's links to commons-io and commons-text), for which jk
+     * has no key. Strict without them fails every build on a {@code {@link}} to their classes, where
+     * Maven's passes; lenient prints those findings and builds, and the report says so.
+     */
+    private static JavadocMode strictUnlessItNeedsMore(Plugin javadoc, ImportReport.Builder report) {
+        List<String> extra = new ArrayList<>();
+        for (Xpp3Dom config : PluginFacts.configurations(javadoc)) {
+            Xpp3Dom deps = config.getChild("additionalDependencies");
+            if (deps == null) continue;
+            for (Xpp3Dom dep : deps.getChildren()) {
+                String artifact = text(dep.getChild("artifactId"));
+                if (artifact != null && !extra.contains(artifact.trim())) extra.add(artifact.trim());
+            }
+        }
+        if (extra.isEmpty()) return JavadocMode.STRICT;
+        report.warning("maven-javadoc-plugin <additionalDependencies> (" + String.join(", ", extra)
+                + ") not imported: jk has no javadoc-only classpath, so javadoc = true (lenient) instead of"
+                + " \"strict\": a {@link} to their classes is printed, not a build failure");
+        return JavadocMode.LENIENT;
     }
 
     private static @Nullable String text(@Nullable Xpp3Dom node) {
