@@ -4247,3 +4247,11 @@ module times, its compile phases included: guava-testlib 105 s, guava-tests 372 
 other. **The gap to Maven is in the test JVMs** (about 316 and 339 s more per member; where in the
 runner is JK-ABQ0W's next step, not measured here); jkd's own share is the report read (about 10 µs
 an event of its CPU) and, with `-O jsonl`, the client's pace (about 115 s over both members).
+
+**guava again, the branch's tip** (nested containers let go, the emitter waiting for a lagging
+stream; the Go jk only, load 2.2 at the start, the other worker's runs beside it): `jk test`
+886.1 s, 1,723,824 / 8 / 520, every process's peak 5,287 MiB; **jkd's resident peak 210 MiB**
+(sampled each second from `/proc`, its heap's highest profile 103 MiB) where main's reached 7.5–10
+GiB and was killed. The test step is **35 s slower than the first run's 850.9 s**: one run each,
+on a shared box; the client-paced stream of the containers (now waited for, not buffered) may
+account for part of it, not measured apart.
