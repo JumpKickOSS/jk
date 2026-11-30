@@ -105,6 +105,22 @@ func offerFor(launch protocol.WorkerLaunch, base int64, cpus int, budget, runnin
 	return proc.Offer{Slots: slots, Size: size(slots)}, ok
 }
 
+// hostMemory is a host process's memory (its lease and ${memoryBytes}): its spec's default, or
+// DefaultHostMemory. A host whose spec has perSlotBytes serves pools on its own slots (servedBy
+// host) and is sized as a worker of them would be: a slot per core, each past the first adding
+// perSlotBytes, within maxBytes, the host's free memory and the ledger's capacity (offerFor).
+func hostMemory(spec protocol.MemorySpec, cpus int, capacity int64, host proc.HostMemory) int64 {
+	mem := spec.DefaultBytes
+	if mem <= 0 {
+		mem = DefaultHostMemory
+	}
+	if spec.PerSlotBytes <= 0 {
+		return mem
+	}
+	o, _ := offerFor(protocol.WorkerLaunch{Concurrency: max(1, cpus), Memory: spec}, mem, cpus, 0, 0, capacity, host)
+	return max(mem, o.Size)
+}
+
 // poolBudget is the budget configured for pool of pack: "<pack>/<pool>" first, then "<pool>".
 func (m *Manager) poolBudget(pack, pool string) int64 {
 	if b, ok := m.cfg.PoolMemory[pack+"/"+pool]; ok {

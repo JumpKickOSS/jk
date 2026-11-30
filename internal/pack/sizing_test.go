@@ -84,3 +84,24 @@ func TestOfferFor(t *testing.T) {
 		})
 	}
 }
+
+// A host that serves pools on its own slots is sized as their worker would be; any other host
+// keeps its declared size.
+func TestHostMemory(t *testing.T) {
+	plain := protocol.MemorySpec{DefaultBytes: 192 * proc.MiB}
+	if got := hostMemory(plain, 24, 0, proc.HostMemory{}); got != 192*proc.MiB {
+		t.Errorf("a host without perSlotBytes: %d", got)
+	}
+	if got := hostMemory(protocol.MemorySpec{}, 24, 0, proc.HostMemory{}); got != DefaultHostMemory {
+		t.Errorf("a host with no memory: %d", got)
+	}
+	serving := protocol.MemorySpec{DefaultBytes: proc.GiB, MinBytes: 512 * proc.MiB, PerSlotBytes: 192 * proc.MiB}
+	if got, want := hostMemory(serving, 24, 0, proc.HostMemory{}), proc.GiB+23*192*proc.MiB; got != want {
+		t.Errorf("a host serving pools on 24 cores: %d, want %d", got, want)
+	}
+	// Short of memory: fewer slots, never under the default.
+	short := proc.HostMemory{Total: 16 * proc.GiB, Available: 3 * proc.GiB}
+	if got := hostMemory(serving, 24, 0, short); got != proc.GiB {
+		t.Errorf("a host short of memory: %d, want the default %d", got, proc.GiB)
+	}
+}

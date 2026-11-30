@@ -375,10 +375,7 @@ func (h *Host) start(ctx context.Context) (*hostConn, error) {
 		spec.serve = h.inproc.Host
 	} else {
 		d := h.disk
-		mem := d.Host.Memory.DefaultBytes
-		if mem <= 0 {
-			mem = DefaultHostMemory
-		}
+		mem := hostMemory(d.Host.Memory, m.cfg.Leases.SlotCap(), m.cfg.Leases.CapacityBytes(), m.cfg.HostMemory())
 		vals := launchVals{pack: d.Dir, memoryBytes: mem, platform: m.cfg.Platform}
 		launch := d.Host.For(m.cfg.Platform)
 		if d.Host.Toolchain != "" {
