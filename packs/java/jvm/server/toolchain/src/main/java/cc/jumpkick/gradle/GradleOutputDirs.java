@@ -26,7 +26,9 @@ final class GradleOutputDirs {
     record Carried(List<BuildBlock.ClassResource> fromClasses, Set<String> tasks) {
         /** {@code build} with the carried class resources. */
         BuildBlock into(BuildBlock build) {
-            return fromClasses.isEmpty() ? build : build.withResources(build.resources().withFromClasses(fromClasses));
+            return fromClasses.isEmpty()
+                    ? build
+                    : build.withResources(build.resources().withFromClasses(fromClasses));
         }
     }
 
