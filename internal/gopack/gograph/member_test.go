@@ -386,7 +386,19 @@ func TestExtractHostFirst(t *testing.T) {
 	if passes := m.LastPasses(); len(passes) != 1 || passes[0].Pass != "host" {
 		t.Errorf("passes %v, want the host pass alone", passes)
 	}
+	m.cmu.Lock()
+	warming := len(m.warming)
+	m.cmu.Unlock()
+	if warming != 1 {
+		t.Errorf("%d modules' other listings started by the host-only call, want 1", warming)
+	}
 	full, err := m.Extract(ctx, files)
+	m.cmu.Lock()
+	warming = len(m.warming)
+	m.cmu.Unlock()
+	if warming != 0 {
+		t.Errorf("the full call left %d warming listings", warming)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}

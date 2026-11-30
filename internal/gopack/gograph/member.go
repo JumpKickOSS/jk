@@ -11,6 +11,7 @@ import (
 	"go/parser"
 	"go/token"
 	"go/types"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -87,6 +88,9 @@ type Member struct {
 	cache map[string]*cached
 	last  []PassStat
 	mods  map[string]*modAnswer // by module directory: the last answer and what it was read from
+	// warming is, by module directory, the other platforms' listings an ExtractHost started
+	// (closed when they are done): the next Extract lists after them, from a warm build cache.
+	warming map[string]chan struct{}
 }
 
 // modAnswer is a module's last answer with the fingerprint of its inputs (modFingerprint).
@@ -354,7 +358,11 @@ func (m *Member) module(ctx context.Context, mod string, want map[string]bool, h
 	hostDone := make(chan struct{})
 	frags, diags, err := m.hostPass(ctx, mod, remaining, rd, func(left map[string]bool) {
 		if hostOnly {
+			// The listings compile what the other platforms' passes import (the standard library
+			// for each, on a cold cache): started now, beside the host's type-checking as in a
+			// whole pass, so the Extract that follows does not start them only then.
 			partial = true
+			m.warm(ctx, mod, left)
 			return
 		}
 		wg.Add(1)
@@ -369,6 +377,46 @@ func (m *Member) module(ctx context.Context, mod string, want map[string]bool, h
 		return nil, nil, false, err
 	}
 	return append(frags, more...), append(diags, warns...), partial, nil
+}
+
+// warm starts the other platforms' listings of mod's files left, unless some are running. They
+// outlive the call (a bounded time): the next Extract waits for them. Caller holds m.mu.
+func (m *Member) warm(ctx context.Context, mod string, left map[string]bool) {
+	m.cmu.Lock()
+	defer m.cmu.Unlock()
+	if m.warming == nil {
+		m.warming = map[string]chan struct{}{}
+	}
+	if _, ok := m.warming[mod]; ok {
+		return
+	}
+	done := make(chan struct{})
+	m.warming[mod] = done
+	files := maps.Clone(left)
+	go func() {
+		defer close(done)
+		wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), warmLimit)
+		defer cancel()
+		m.listOthers(wctx, mod, files)
+	}()
+}
+
+// warmLimit bounds the listings an ExtractHost leaves running.
+const warmLimit = 10 * time.Minute
+
+// warmed waits for the listings an ExtractHost started for mod, if any (ctx ending stops the
+// wait, not them).
+func (m *Member) warmed(ctx context.Context, mod string) {
+	m.cmu.Lock()
+	done := m.warming[mod]
+	delete(m.warming, mod)
+	m.cmu.Unlock()
+	if done != nil {
+		select {
+		case <-done:
+		case <-ctx.Done():
+		}
+	}
 }
 
 // ---- listing ----
@@ -1029,7 +1077,8 @@ type otherPass struct {
 	files map[string]bool // files assigned to this pass
 }
 
-func (m *Member) otherPasses(ctx context.Context, mod string, remaining map[string]bool, rd *reads, hostDone <-chan struct{}) ([]*graph.Fragment, []protocol.Diagnostic) {
+// listOthers lists, for each other platform, the packages holding remaining's files of mod.
+func (m *Member) listOthers(ctx context.Context, mod string, remaining map[string]bool) []*otherPass {
 	plats := m.Platforms
 	if plats == nil {
 		for _, p := range DefaultPlatforms {
@@ -1047,23 +1096,11 @@ func (m *Member) otherPasses(ctx context.Context, mod string, remaining map[stri
 		passes = append(passes, &otherPass{name: "GOOS=" + goos, env: env, flags: m.BuildFlags})
 	}
 	patterns := packagePatterns(mod, m.Root, remaining)
-	var diags []protocol.Diagnostic
-	// Listings, all at once: with export data (compiling the dependencies for each platform)
-	// unless SourceDeps.
-	mode := listMode | packages.NeedCompiledGoFiles | packages.NeedExportFile
-	if m.SourceDeps {
-		mode = listMode
-	}
+	mode := m.otherMode()
 	// A listing with export data compiles what the build cache lacks for its platform (the
 	// standard library, on a cold cache: a minute of CPU and a gigabyte per platform at once):
 	// two at a time, each with half the cores, so a cold cache costs one build's worth of
 	// processes, not one per platform.
-	listFlags := func(flags []string) []string {
-		if m.SourceDeps {
-			return flags
-		}
-		return append(slices.Clone(flags), fmt.Sprintf("-p=%d", max(1, runtime.GOMAXPROCS(0)/2)))
-	}
 	var wg sync.WaitGroup
 	lists := make(chan struct{}, 2)
 	for _, p := range passes {
@@ -1073,11 +1110,35 @@ func (m *Member) otherPasses(ctx context.Context, mod string, remaining map[stri
 			lists <- struct{}{}
 			defer func() { <-lists }()
 			t0 := time.Now()
-			p.roots, p.err = m.list(ctx, mod, mode, m.env(p.env...), listFlags(p.flags), patterns)
+			p.roots, p.err = m.list(ctx, mod, mode, m.env(p.env...), m.listFlags(p.flags), patterns)
 			p.list = time.Since(t0)
 		}()
 	}
 	wg.Wait()
+	return passes
+}
+
+// otherMode is what the platform and tag passes list: with export data (compiling the
+// dependencies for each platform) unless SourceDeps.
+func (m *Member) otherMode() packages.LoadMode {
+	if m.SourceDeps {
+		return listMode
+	}
+	return listMode | packages.NeedCompiledGoFiles | packages.NeedExportFile
+}
+
+// listFlags are a listing's build flags: with export data, half the cores each (two run at once).
+func (m *Member) listFlags(flags []string) []string {
+	if m.SourceDeps {
+		return flags
+	}
+	return append(slices.Clone(flags), fmt.Sprintf("-p=%d", max(1, runtime.GOMAXPROCS(0)/2)))
+}
+
+func (m *Member) otherPasses(ctx context.Context, mod string, remaining map[string]bool, rd *reads, hostDone <-chan struct{}) ([]*graph.Fragment, []protocol.Diagnostic) {
+	m.warmed(ctx, mod)
+	passes := m.listOthers(ctx, mod, remaining)
+	var diags []protocol.Diagnostic
 	unread := make(map[string]bool, len(remaining))
 	for f := range remaining {
 		unread[f] = true
@@ -1106,7 +1167,7 @@ func (m *Member) otherPasses(ctx context.Context, mod string, remaining map[stri
 		flags := append(slices.Clone(m.BuildFlags), "-tags="+strings.Join(tags, ","))
 		p := &otherPass{name: "-tags=" + strings.Join(tags, ","), env: []string{"CGO_ENABLED=0"}, flags: flags}
 		t0 := time.Now()
-		p.roots, p.err = m.list(ctx, mod, mode, m.env(p.env...), listFlags(p.flags), packagePatterns(mod, m.Root, unread))
+		p.roots, p.err = m.list(ctx, mod, m.otherMode(), m.env(p.env...), m.listFlags(p.flags), packagePatterns(mod, m.Root, unread))
 		p.list = time.Since(t0)
 		assign(p)
 		passes = append(passes, p)
@@ -1125,6 +1186,7 @@ func (m *Member) otherPasses(ctx context.Context, mod string, remaining map[stri
 	results := make([][]*graph.Fragment, len(passes))
 	problems := make([][]protocol.Diagnostic, len(passes))
 	stats := make([]PassStat, len(passes))
+	var wg sync.WaitGroup
 	for i, p := range passes {
 		if len(p.files) == 0 {
 			continue
