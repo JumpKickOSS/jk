@@ -214,9 +214,11 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   `test`, the line of the tests' level, at least 17, or of the `jdk` table's version, and jkd
   downloads it when none is installed, as the old's `SetupSteps.ensureJdk` did; offline, the
   member's JDK serves and the plan warns; the plan says which JDK ran whose tests; no JDK download
-  through jkd had worked before, the archive's top directory was never stripped; **a loss**: a
-  fresh home's first build downloads the JDK even under `build -S`, jk's self-host cold 62.7–62.8
-  against main's 56.6–56.7 s, `e2e/BENCH.md`):
+  through jkd had worked before, the archive's top directory was never stripped; branch `walls`:
+  only a job whose plan runs the tests waits for that download, a build that skips them starts it
+  in the background, and the resolved packages the store lacks (the test dependencies) are fetched
+  in the background too, so jk's self-host cold build no longer pays the JDK 17 it never uses,
+  `e2e/BENCH.md` "Branch `walls`"):
   commons-lang runs the old's 85,502 cases (was 95,954 on JDK 25), its test on a cold daemon 90.5–90.8
   against 91.0–91.3 s, JVMs' peak 2,413–2,671 against 2,851–2,877 MiB. Still losing: commons-lang's
   warm test wall by 0.3–0.5 s (89.0–89.6 against 88.4–89.0 s, four runs and three), and 180 MiB of
@@ -232,6 +234,10 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   reserves one slot's declared size, a test action its JVMs' prior), a split suite's rung is
   remembered, the test runner says its own peak; `TestSelfHostJavaTree` measures the edits warm
   again (0.45 s, 9.9 s) and a body edit after the idle-out apart (1.5 s, the old jk 2.7–2.9 s).
+  Branch `walls` (section 9): a host that serves pools reserves what its current phase held
+  (compiling, driving tests, both), so `jk-java` no longer holds its compile peak through the
+  tests: jk's taught suite reserves 6.9 GiB at most where main reserved 9.3 (1.57 times the
+  resident peak, 1.98 on main; the ticket's 1.3 not reached).
 - **Parity: partly.** 30 absent and 151 partial of 279 rows, now checked against what a Java user
   meets (`docs/parity-audit.md`, branch `audit`): all 13 templates pass new, test, build and run
   offline and from empty stores; of the 49 jk-examples scenarios, rewritten by the pack's manifest

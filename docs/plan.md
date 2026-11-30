@@ -1438,7 +1438,14 @@ JDK 17, not measured since). Not done: `cost.scale` for Java compiles (a compile
 runs on the shared worker, whose figure is its own), no early retirement of a worker thrashing near
 its ceiling (`gcFraction`), a raised ceiling never relaxed before 30 days, the runner's own peak on
 macOS and Windows (the 0.2 s reads there), commons-text's first-run peak (3.7 GiB against the old's
-3.0–3.5).
+3.0–3.5). Branch `walls` (worker S21; leases.md section 9): a host that serves pools reserves its
+current phase's remembered peak (`internal/pack/hostphase.go`, `Grant.MarkPeak`), jk's taught test
+suite 6.9 GiB reserved at most against main's 9.3; a toolchain role request may name the stage it
+serves (`ToolchainRequest.stage`, the Java pack's tests' JDK `test`): jkd binds it from what is
+installed, downloads it in the background when nothing is, and waits for it only in a job whose
+plan runs that stage (planning that job again with it bound); the resolved packages the store
+lacks are fetched in the background after every plan (`internal/pipeline/prefetch.go`), one
+download per file across fetchers.
 
 **The graph's memory** (branch `graph-disk`; `e2e/BENCH.md`, "The graph's memory"; in-process
 figures). Done: Go's syntactic tier parses with `go/parser` (650 files: 0.13–0.17 s and a 20 MiB

@@ -324,3 +324,28 @@ Measurements: `e2e/BENCH.md`, "Branch `ladder`". jk's taught test suite on 16 Gi
 the rest is `jk-java`'s reservation, its remembered peak from compiling held while it only drives
 tests; a host that serves several pools could reserve by what it is doing (a ticket).
 
+
+## 9. Branch `walls`: a serving host reserves by its phase
+
+Status: built (2026-11-30, worker S21; ticket JK-PJQNW). Section 8 left `jk-java` reserving its
+remembered peak, which its compiles set, through a test phase in which it only drives test JVMs.
+
+**What jkd does now** (`internal/pack/hostphase.go`). A host that serves pools itself has phases:
+the set of served pools with executions in flight (`java/javac`, `java/tools`, both, or none while
+it only plans). The ledger keeps a second peak per lease, reset at each phase change
+(`Grant.MarkPeak`; the memory the last phase left resident counts in the next, so a test phase
+that starts on a compile's full heap remembers it). When the host's lease goes back each phase's
+peak is remembered under `<host key>@<phase>`; a later host moves its reservation (`Grant.Resize`)
+to that phase's remembered peak plus the margin as the phase changes, never above the host's whole
+reservation, which a phase never run keeps. The ledger still charges what is resident when that
+is more, so a lower reservation is never less than the host holds. Growing past what is free is
+not refused (the process holds that memory either way), as for any resize.
+
+**Measured** (`TestRuntimeHostsJkd`, `JK_RTB_TEACH=1 JK_RTB_UNTIL=tests JK_MEMORY_BUDGET=16g
+JK_LEASE_TRACE`, BocaBox, one run each, `main@7acc78c` then this branch, load 0.8 → 21 and 21 → 11):
+jk's taught test suite reserves at most **6,867 MiB against main's 9,338** (mean 5,907 against
+7,162) for resident peaks of 4,362 and 4,711 MiB: **1.57 times the resident peak against 1.98**
+(S18 measured 1.72 the same way at load 8–18). Wall 107.7 against 107.3 s, tree peak 4,506 against
+4,830 MiB, the same 17,456 cases (208 failing in this harness on both). Not the 1.3 the ticket
+asks: what is left is outside the host (each test JVM's child reservation is its remembered peak
+for its whole life; the trace does not split it by lease), a ticket.

@@ -3964,3 +3964,35 @@ more module (`plugins/lint`: 133 actions against 130, 43 compiles on the ABI edi
 Level with the base side by side; the no-op is 15 ms slower (three more actions planned from the
 plan cache). Against the last section, both sides' body edit (1.3 s against 0.39–0.54 s) and ABI
 edit (12.6–13.4 s against 10.2–12.1 s) are slower on base and branch alike: not this branch's.
+
+## Branch `walls`: the tests' JDK and dependencies off the build's path, a host's phase reservation (2026-11-30, worker S21)
+
+All on BocaBox (24 cores, 30 GiB) under `/var/tmp/jkd-heavy.lock` (and the self-host lock), other
+workers' runs between mine; one-minute load beside each. "main" is `7acc78c` from a `git archive`
+with its own assembled pack (the e2e self-host check below added to it, so its runs fail on it).
+
+**The tests' JDK on a `build -S` (JK-2A4BQ), traced.** The self-host test now fails a cold
+`build -S` that prints `installing toolchain:jdk:…-17.`: main's runs print `installing
+toolchain:jdk:temurin-17.0.21.1` (the two `java = 17` members' tests' JDK), so S17's inferred cause
+holds. A toolchain role request now names the stage it serves (`stage = "test"`); jkd binds it from
+what is installed, starts its download in the background when nothing is, and waits for it only in
+a job whose plan holds that member's actions of the stage (it plans again with it bound). A role
+left unbound stays so for later jobs until one runs the stage, so their planning inputs, and the
+plan cache, do not move when the download lands.
+
+| `TestSelfHostJavaTree` | cold | tree peak | warm no-op | body edit | ABI edit | load |
+|---|---|---|---|---|---|---|
+| main 1 | 44.5 s | 1,828 MiB | 0.318 s | 0.444 s | 10.33 s | 2.3–3.6 |
+| main 2 | 41.6 s | 1,673 MiB | 0.338 s | 0.447 s | 10.38 s | 10.8–6.5 |
+| main 3 | 43.5 s | 1,741 MiB | 0.328 s | 0.441 s | 10.12 s | 4.9–4.8 |
+| main 4 | 42.5 s | 1,797 MiB | 0.324 s | 0.459 s | 10.54 s | 4.7–3.9 |
+| branch, final code | 36.1 s | 1,783 MiB | 0.327 s | 0.467 s | 10.25 s | 3.9–3.8 |
+| branch, before the no-op fix | 37.5 s | 2,056 MiB | **0.635 s** (planned again) | 0.426 s | 10.00 s | 4.8–4.7 |
+| branch, before the background fetch | 36.6 s | 1,743 MiB | 0.328 s | 0.444 s | 10.25 s | 6.5–5.1 |
+
+The cold build is **6–7 s faster** than main's on the same box (36.1–37.5 against 41.6–44.5 s); the
+edits are level. Losses found and fixed on the way, each with a test: a staged role nothing
+installed satisfied was asked of the host on every plan (the warm no-op 2.7 s, the no-op after the
+idle-out started the host; a negative memo), and the background download landing after the cold
+build changed the next no-op's plan (0.64 s, now a self-host check: a warm no-op must come from
+the plan cache).
