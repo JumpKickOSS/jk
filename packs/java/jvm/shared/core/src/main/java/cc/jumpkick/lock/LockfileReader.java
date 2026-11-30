@@ -99,7 +99,7 @@ public final class LockfileReader {
     public static Lockfile read(Path file) throws IOException {
         Path key = file.toAbsolutePath().normalize();
         String overlaid = ManifestOverlay.text(key);
-        if (overlaid != null) return overlaid(overlaid, key);
+        if (overlaid != null) return parse(overlaid, key.toString());
         StampedMemo.FileStamp stamp = StampedMemo.FileStamp.of(key);
         if (stamp == null) {
             // Absent or unreadable: let the read below produce the caller's IOException, as before.
@@ -116,17 +116,6 @@ public final class LockfileReader {
         } catch (UncheckedIOException e) {
             throw e.getCause();
         }
-    }
-
-    /** The last overlay text parsed and its lock: a guard reads one lock many times in a run. */
-    private static volatile Map.@Nullable Entry<String, Lockfile> lastOverlaid;
-
-    private static Lockfile overlaid(String text, Path file) {
-        Map.@Nullable Entry<String, Lockfile> last = lastOverlaid;
-        if (last != null && last.getKey().equals(text)) return last.getValue();
-        Lockfile parsed = parse(text, file.toString());
-        lastOverlaid = Map.entry(text, parsed);
-        return parsed;
     }
 
     /**

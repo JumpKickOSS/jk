@@ -3,7 +3,10 @@ package cc.jumpkick.pack;
 
 import cc.jumpkick.guard.rules.GuardPacks;
 import cc.jumpkick.guard.rules.GuardsPresence;
+import cc.jumpkick.host.AtomicWrites;
+import cc.jumpkick.host.DeterministicZip;
 import cc.jumpkick.host.Hashing;
+import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.host.ProcessEnv;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.Coordinate;
@@ -14,17 +17,12 @@ import java.io.IOException;
 import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
-import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.TreeMap;
-import java.util.stream.Stream;
-import java.util.zip.CRC32;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 import org.jspecify.annotations.Nullable;
@@ -50,9 +48,6 @@ final class GuardPins {
 
     /** The lock {@code source} of a starter pack shipped in this pack. */
     static final String SHIPPED_SOURCE = "pack:java";
-
-    /** Every zip entry's time, in no time zone: the jar is a function of its files. */
-    private static final LocalDateTime ENTRY_TIME = LocalDateTime.of(1980, 2, 1, 0, 0);
 
     private GuardPins() {}
 
@@ -136,43 +131,24 @@ final class GuardPins {
     /** The packs under {@code dir}, each a directory holding a rules file, by artifact. */
     static Map<String, Shipped> shippedIn(Path dir) throws IOException {
         Map<String, Shipped> out = new TreeMap<>();
-        if (Files.isDirectory(dir)) {
-            try (Stream<Path> packs = Files.list(dir)) {
-                for (Path p : packs.sorted().toList()) {
-                    if (!Files.isRegularFile(p.resolve(GuardPacks.FRAGMENT))) continue;
-                    String artifact = String.valueOf(p.getFileName());
-                    byte[] jar = jar(p);
-                    out.put(artifact, new Shipped(artifact, jar, Hashing.sha256Hex(jar)));
-                }
-            }
+        for (Path p : PathUtil.childDirectories(dir)) {
+            if (!Files.isRegularFile(p.resolve(GuardPacks.FRAGMENT))) continue;
+            String artifact = String.valueOf(p.getFileName());
+            byte[] jar = jar(p);
+            out.put(artifact, new Shipped(artifact, jar, Hashing.sha256Hex(jar)));
         }
         return Map.copyOf(out);
     }
 
-    /** {@code dir}'s files as a jar: entries by relative path, stored, every one at {@link #ENTRY_TIME}. */
+    /** {@code dir}'s files as a jar: entries by relative path, stored, at jk's one archive instant. */
     static byte[] jar(Path dir) throws IOException {
-        List<Path> files;
-        try (Stream<Path> walk = Files.walk(dir)) {
-            files = walk.filter(Files::isRegularFile)
-                    .sorted(Comparator.comparing(f -> dir.relativize(f).toString().replace('\\', '/')))
-                    .toList();
-        }
+        Map<String, Path> files = new TreeMap<>();
+        PathUtil.forEachRegularFile(
+                dir, (f, attrs) -> files.put(dir.relativize(f).toString().replace('\\', '/'), f));
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        try (ZipOutputStream zip = new ZipOutputStream(bytes)) {
-            zip.setMethod(ZipOutputStream.STORED);
-            for (Path f : files) {
-                byte[] data = Files.readAllBytes(f);
-                ZipEntry e = new ZipEntry(dir.relativize(f).toString().replace('\\', '/'));
-                CRC32 crc = new CRC32();
-                crc.update(data);
-                e.setMethod(ZipEntry.STORED);
-                e.setSize(data.length);
-                e.setCompressedSize(data.length);
-                e.setCrc(crc.getValue());
-                e.setTimeLocal(ENTRY_TIME);
-                zip.putNextEntry(e);
-                zip.write(data);
-                zip.closeEntry();
+        try (ZipOutputStream zip = new ZipOutputStream(DeterministicZip.archiveStream(bytes))) {
+            for (Map.Entry<String, Path> f : files.entrySet()) {
+                DeterministicZip.PINNED.writeEntry(zip, f.getKey(), Files.readAllBytes(f.getValue()), ZipEntry.STORED);
             }
         }
         return bytes.toByteArray();
@@ -201,9 +177,7 @@ final class GuardPins {
                     .resolve(hex.substring(4));
             if (Files.isRegularFile(cas)) continue;
             Files.createDirectories(cas.getParent());
-            Path tmp = cas.resolveSibling(cas.getFileName() + ".tmp" + ProcessHandle.current().pid());
-            Files.write(tmp, s.jar());
-            Files.move(tmp, cas, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            AtomicWrites.replace(cas, s.jar());
         }
     }
 
@@ -260,9 +234,15 @@ final class GuardPins {
                 }
             }
         }
-        Optional<RepoGroup.RepoFetched> hit = repos.get().tryFetchArtifact(Coordinate.of(c.group(), c.artifact(), c.version()));
+        Optional<RepoGroup.RepoFetched> hit =
+                repos.get().tryFetchArtifact(Coordinate.of(c.group(), c.artifact(), c.version()));
         if (hit.isEmpty()) return null;
         RepoGroup.RepoFetched f = hit.get();
-        return new Pin(rel, c.ga(), c.version(), f.fetched().sha256(), f.repo().name() + "+" + f.repo().baseUrl());
+        return new Pin(
+                rel,
+                c.ga(),
+                c.version(),
+                f.fetched().sha256(),
+                f.repo().name() + "+" + f.repo().baseUrl());
     }
 }
