@@ -32,6 +32,7 @@ import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -98,15 +99,17 @@ final class CaseRun {
             write(results);
             return new PackWorkerMain.Outcome("succeeded", 0, List.of(), 0);
         }
-        Path scan = testClasses.get(0);
-        Set<String> cp = new LinkedHashSet<>();
-        cp.add(scan.toString());
-        for (Path p : x.inputs("classpath")) cp.add(p.toString());
-        // The runner's jar is self-contained (it carries the plugin SDK and host classes it runs on).
-        cp.add(codeSource(TestRunner.class));
         Path scratch = results.resolveSibling("." + results.getFileName() + ".scratch");
         PathUtil.deleteRecursively(scratch);
         Files.createDirectories(scratch.resolve("tmp"));
+        // The runner scans the compile's tree for test classes and loads them through the
+        // classpath, where they are seen at a target/test-classes path.
+        Path scan = testClasses.get(0);
+        Set<String> cp = new LinkedHashSet<>();
+        cp.add(testClassesSeen(scan, scratch).toString());
+        for (Path p : x.inputs("classpath")) cp.add(p.toString());
+        // The runner's jar is self-contained (it carries the plugin SDK and host classes it runs on).
+        cp.add(codeSource(TestRunner.class));
         Map<String, Object> env = J.map(spec, "env");
         String javaHomeSpec = J.str(spec, "javaHome");
         Path javaHome = javaHomeSpec == null || javaHomeSpec.isBlank()
@@ -191,6 +194,52 @@ final class CaseRun {
             x.event("diagnostic", J.obj("diagnostic", J.obj("severity", "error", "message", why)));
         }
         return new PackWorkerMain.Outcome("failed", exit == 0 ? 1 : exit, List.of(), (int) Math.max(failed, 1));
+    }
+
+    /** Where Maven, and jk's engine before jkd, put a module's test classes, as tools match it. */
+    private static final String TEST_CLASSES_TAIL = "target/test-classes";
+
+    /**
+     * The path the test JVM is given for the member's test classes: {@code classes} itself when it
+     * already ends in {@code target/test-classes} (a root member's), else the same files at {@code
+     * <scratch>/target/test-classes}, hard-linked (copied where a link cannot be made). Tools tell
+     * test code from main code by that path: ArchUnit's {@code ImportOption.DoNotIncludeTests}
+     * matches {@code .*}{@code /target/test-classes/.*}, and jkd's {@code target/<member>/test-classes}
+     * would count a workspace member's tests as main code. A directory link would not do: the
+     * JDK's class loader canonicalizes a classpath entry, link and all. Where even a copy fails
+     * the real path is given, and said.
+     */
+    private Path testClassesSeen(Path classes, Path scratch) {
+        if (classes.endsWith(TEST_CLASSES_TAIL) || !Files.isDirectory(classes)) return classes;
+        Path seen = scratch.resolve(TEST_CLASSES_TAIL);
+        try {
+            Files.createDirectories(seen);
+            PathUtil.forEachRegularFile(classes, (f, attrs) -> {
+                Path to = seen.resolve(classes.relativize(f).toString());
+                Files.createDirectories(to.getParent());
+                try {
+                    Files.createLink(to, f);
+                } catch (IOException | UnsupportedOperationException e) {
+                    Files.copy(f, to, StandardCopyOption.REPLACE_EXISTING);
+                }
+            });
+            return seen;
+        } catch (IOException | RuntimeException e) {
+            x.event(
+                    "diagnostic",
+                    J.obj(
+                            "diagnostic",
+                            J.obj(
+                                    "severity",
+                                    "warning",
+                                    "code",
+                                    "java:test-classes-path",
+                                    "message",
+                                    "the tests run from " + classes + ", not a target/test-classes path, so a tool that"
+                                            + " tells tests apart by it (ArchUnit's DoNotIncludeTests) counts them as main"
+                                            + " code: " + e.getMessage())));
+            return classes;
+        }
     }
 
     /**
