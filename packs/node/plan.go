@@ -177,7 +177,7 @@ func memberActions(m *member, tok string, plat protocol.Platform, verb string, w
 				rel := strings.TrimPrefix(o.Entry, o.Dir+"/")
 				build.Program = &protocol.Program{Name: ".", Output: o.Name(), Argv: []string{tool(plat, "node"), "${output:" + o.Name() + "}/" + rel}}
 			default:
-				diags = append(diags, protocol.Diagnostic{Severity: protocol.SeverityWarning, Code: "node:run",
+				diags = append(diags, protocol.Diagnostic{Severity: protocol.SeverityInfo, Code: "node:run",
 					Message: fmt.Sprintf("%s builds static files (%s, %s): there is no server to start; a JVM member that depends on it serves them", m.label, o.Dir, o.Framework)})
 			}
 		}
