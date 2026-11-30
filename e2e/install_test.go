@@ -188,7 +188,7 @@ func TestReleasePipeline(t *testing.T) {
 		if !fileExists(filepath.Join(w.home, "bin", "jk.exe.old")) {
 			t.Error("the second install did not move the first jk.exe aside")
 		}
-		// Refusals: an untrusted key, a tampered SHA256SUMS, no key at all.
+		// Refusals: an untrusted key, a tampered SHA256SUMS, no key given.
 		other, _, _ := ed25519.GenerateKey(rand.Reader)
 		bad := []string{"JK_RELEASES_URL=" + srv.URL, "JK_RELEASE_KEYS=" + base64.StdEncoding.EncodeToString(other)}
 		x := newEnv(t)
@@ -196,9 +196,11 @@ func TestReleasePipeline(t *testing.T) {
 			!strings.Contains(r.stderr+r.stdout, "matches no trusted release key") {
 			t.Errorf("install.ps1 with an untrusted key: %s", r)
 		}
+		// With no key given, only the script's built-in release key is trusted, and this site is
+		// signed by the test's.
 		if r := x.run(t.TempDir(), append(psEnv, "JK_RELEASES_URL="+srv.URL), ps, "-NoProfile", "-NonInteractive", "-File", script); r.code == 0 ||
-			!strings.Contains(r.stderr+r.stdout, "no release key is trusted") {
-			t.Errorf("install.ps1 with no key: %s", r)
+			!strings.Contains(r.stderr+r.stdout, "matches no trusted release key") {
+			t.Errorf("install.ps1 with only its built-in key: %s", r)
 		}
 		if fileExists(filepath.Join(x.home, "bin")) {
 			t.Error("a refused install.ps1 wrote the home's bin")

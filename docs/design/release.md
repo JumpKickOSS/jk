@@ -337,14 +337,9 @@ every key moves file to file, by redirection or `scp`. Hosts: `bocabox` (here), 
    (Identifiers, not secrets; kept as environment secrets so only the signing job reads them.) If the
    subject differs, add a federated credential with this one (`az ad app federated-credential create`).
    Skipping this step releases unsigned Windows executables, said in the notes.
-7. **O**, bocabox, the public key into both installers, committed:
-   ```
-   pub=$(cat ~/secrets/jk-release-ed25519/release.pub)
-   sed -i "s|^BUILTIN_KEYS=\"\"|BUILTIN_KEYS=\"$pub\"|" install.sh
-   sed -i "s|^\$BuiltinKeys = ''.*|\$BuiltinKeys = '$pub'|" install.ps1
-   git add install.sh install.ps1 && git commit -m "The release key"
-   ```
-   Fix the two comments above those lines ("none yet"). `scripts/ci/checks.sh` green, then push `main`.
+7. **Done 2026-11-29**: the public key is in both installers (`BUILTIN_KEYS` in install.sh,
+   `$BuiltinKeys` in install.ps1; `scripts/release/hosting.sh` and the build refuse two that differ).
+   A later key is added beside it, space-separated, so installed clients keep verifying.
 8. **O**, the tag on that commit: `git tag -a v0.70.0 -m "jk 0.70.0" && git push origin v0.70.0`.
    `release.yml` runs: build (about 30 min with the checks), authenticode (check its summary says
    nothing was skipped), then waits for approval.

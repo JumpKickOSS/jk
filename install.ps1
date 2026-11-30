@@ -13,7 +13,7 @@
 # Tested by e2e/install_test.go under PowerShell 7 on Linux, for both the .zip and the .tar.gz
 # archives; Windows PowerShell 5.1 parses it (the syntax is 5.1's) but has not run it here.
 
-$BuiltinKeys = ''  # none yet: no release has been signed
+$BuiltinKeys = 'SLhL+yeSmwEhZepcDRlzya3sit/601IlmIub0KTfni4='  # the key 0.70.0 and later are signed with
 
 function Install-Jk {
     $ErrorActionPreference = 'Stop'

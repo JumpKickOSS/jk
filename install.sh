@@ -18,9 +18,9 @@
 #
 # Everything runs from main, called on the last line: a download cut short does nothing.
 
-# The release keys built in: none yet (no release has been signed). Until one is, an install
-# needs JK_RELEASE_KEYS.
-BUILTIN_KEYS=""
+# The release keys built in (ed25519 public keys, base64, space-separated): the one 0.70.0 and
+# later are signed with. JK_RELEASE_KEYS adds to them.
+BUILTIN_KEYS="SLhL+yeSmwEhZepcDRlzya3sit/601IlmIub0KTfni4="
 
 main() {
   set -eu

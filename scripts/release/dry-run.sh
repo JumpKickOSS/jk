@@ -66,8 +66,9 @@ pub=$(cat "$S/keys/release.pub")
 ok "keygen printed nothing; private file 0600; public key read from its file"
 
 step "the public key committed into both installers (in the clone only)"
-sed -i "s|^BUILTIN_KEYS=\"\"|BUILTIN_KEYS=\"$pub\"|" install.sh
-sed -i "s|^\$BuiltinKeys = ''  # none yet: no release has been signed|\$BuiltinKeys = '$pub'|" install.ps1
+# The clone trusts the throwaway key alone, in place of the real release key.
+sed -i "s|^BUILTIN_KEYS=\"[^\"]*\"|BUILTIN_KEYS=\"$pub\"|" install.sh
+sed -i "s|^\$BuiltinKeys = '[^']*'.*|\$BuiltinKeys = '$pub'|" install.ps1
 grep -q "^BUILTIN_KEYS=\"$pub\"" install.sh && grep -q "^\$BuiltinKeys = '$pub'" install.ps1
 # The fake earlier release needs its own notes.
 printf '\n## 0.69.9\n\nA fake earlier build for the dry run.\n' >>CHANGELOG.md
