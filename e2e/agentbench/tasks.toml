@@ -117,8 +117,9 @@ Then, with that change in place, write to ANSWER.txt every method that calls
 answer = ["CsStrings.contains", "CsStrings.indexOf", "StringUtils.contains", "StringUtils.countMatches",
           "StringUtils.indexOf", "StringUtils.indexOfAny", "StringUtils.ordinalIndexOf", "StringUtils.containsOnce"]
 # Checked by compiling, with the hidden StringUtilsContainsOnceCheck (a main-source caller of the
-# signature) copied in: on the Go jk commons-lang's test sources do not compile (the JMH annotation
-# processor fails with NoClassDefFoundError), so no arm runs its tests.
+# signature) copied in: when this task was banked, commons-lang's test sources did not compile on the
+# Go jk (the JMH annotation processor failed with NoClassDefFoundError), so no arm runs its tests.
+# Fixed since (branch commonslang, e2e/BENCH.md "commons-lang on the Go jk"); the check stays as banked.
 test = ["jk", "-u", "-x", "-a", "build", "-S"]
 
 # Tier 1, Java, from the earlier harness's tasks.toml, run as they are there:

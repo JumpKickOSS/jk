@@ -3102,3 +3102,81 @@ beside it. The results are tables in `docs/parity-audit.md`.
   2,024 MiB: **1.3 s and 237 MiB worse cold** in one run at a higher load (wave D's cold peaks
   spread 2,325–2,591 MiB); the edits level.
 - `go test ./e2e ./packs/java/...`: pass, 3 min 29 s (load 2.0 → 15.5). `scripts/ci/checks.sh`: pass.
+
+## commons-lang on the Go jk: the test compile and the full test run (branch `commonslang`, worker S1, 2026-11-29)
+
+Apache commons-lang at `rel/commons-lang-3.21.0` (`155db038d`), its manifest written by the Java-only
+jk 0.60.0's `jk import pom.xml` and then, as the bench's harness does when a build fails on them,
+without `[lint]` (checkstyle's jar needs Java 21, the toolchain is 17) and without the javadoc jar
+(11 broken `{@link}`s); the Go jk's copy rewritten by `jk-manifest-rewrite`. Private homes under
+`/var/tmp/s1`; the Go jk's store seeded with the registry file the Java-only jk had fetched
+(`libs.global.toml`: the import writes `easymock = "5.6.0"`, which the pack refuses on a fresh home;
+a ticket). BocaBox, other workers' runs beside these (load stated per row). Peak: the sum of the
+resident sets of every process of the run's home (jk, jkd, pack host, workers, test JVMs), sampled
+every 0.5 s.
+
+**The two causes.**
+- *Test compile*: the pack's compile worker handed javac only the classpath entries that register a
+  processor (`jmh-generator-annprocess`), so the worker's own `ServiceLoader` pass could not link
+  JMH's `BenchmarkProcessor` without `jmh-core`: `NoClassDefFoundError:
+  org/openjdk/jmh/generators/core/GeneratorSource`. javac without `-processorpath`, and the old
+  engine (`PlannerCompile.effectiveProcessorPath`), use the whole classpath. commons-parent passes
+  `-proc:none`, so neither Maven nor the Java-only jk runs JMH; the Java-only jk still loads it, on
+  the whole classpath, where it links. Now: the whole classpath when any entry registers a processor
+  (`ClasspathProcessors.discoveredPath`); under `-proc:none` no processor is loaded at all; a processor
+  that does not link is a named compile failure.
+- *Test run*: with the compile fixed, the run died with `OutOfMemoryError: Java heap space` in the warm
+  `junit` driver (leased 376 MiB, heap 60% of it), in `CaseRun.write`: 85,502 cases held as maps and
+  the whole results file (31.6 MB, UTF-16 once a display name leaves Latin-1) built in one
+  `StringBuilder`. Not a policy gap in the test JVMs (`-Xmx1G` from the POM's `argLine` is kept, as
+  the Java-only jk keeps it). Now the cases spool to a file beside the results and the report is
+  written from it line by line (`CaseSpool`).
+
+| commons-lang 3.21.0 | wall | peak | load (1 min) | result |
+|---|---|---|---|---|
+| Go jk, main's pack: `jk build` | 6.8 s | 0.8 GiB | 7.7 | test compile fails: `NoClassDefFoundError` (as on the bench) |
+| Go jk, the processor fix alone: `jk build` | 91.6 s | 3.8 GiB | 8.0 | `OutOfMemoryError` in the `junit` driver |
+| Go jk, this branch: `jk -r test`, cold daemon, run 1 / 2 | 89.3 s / 89.6 s | 3.5 / 4.1 GiB | 6.8 / 4.3 | green: 95,954 cases, 15 skipped |
+| Java-only jk 0.60.0: `jk -r test`, cold engine, run 1 / 2 | 91.5 s / 93.0 s | 2.7 / 2.8 GiB | 3.0 / 2.4 | green: 85,502 tests, 15 skipped |
+
+Runs alternated Go, Java, Go, Java. **Loss: peak**, 0.8–1.3 GiB above the Java-only jk's (the pack
+host, the shared compiler worker and the driver beside six 1 GiB test JVMs); wall level. The case
+counts differ without a failure on either side: the locale- and time-zone-parameterized suites see
+more locales on the pack's test JVM (FastDateParserTest 49,861 against 43,798, ExtendedMessageFormatTest
+30,118 against 26,452, five more), and nested classes count under their top-level class; no test fails
+on either system, so there is none to name.
+
+**The graph answer the bench needs** (`jk code usages`, the same trees, before and after):
+
+| question | main's pack | this branch |
+|---|---|---|
+| `CharSequenceUtils.indexOf` | 11 sites, 0 verified, "Not complete: 629 of 629 files have only syntactic facts" | 12 sites, all verified, test callers `CharSequenceUtilsTest.testNewIndexOf` and `testNewIndexOfSingleSingle` |
+| `MemberUtils.isPackage -t` | 168 callers by name, 629 of 629 files syntactic | 133 callers type-checked (89 in tests), 2 of 629 files syntactic |
+
+Still "Not complete" on two files: `src/test/resources/org/apache/commons/lang3/reflect/testbed9/*.java`
+are resources (never compiled), the walk counts them as Java sources, and the answer says jkd is
+compiling the tests to make them exact, which it never can (a ticket: the pack names its members'
+source roots and the graph stops expecting exact facts outside them).
+
+**The same class elsewhere.** commons-text 1.15.0 (JMH on its test classpath, `-proc:none` from
+commons-parent): main's pack fails the test compile with the same `NoClassDefFoundError`; this branch's
+`jk test` is green in 26.3 s (cold daemon, load 3.5) against the Java-only jk's 15.9 s (a warm engine
+after its import, load 2.4): **a loss on wall** not separated into start-up and run; `usages
+StringSubstitutor.replace` answers "Complete", 96 sites verified, 53 holders in tests. commons-io
+2.22.0 and commons-collections 4.6.0 add JMH only in a `benchmark` profile: not on the default test
+classpath, not affected. Netty 4.1.139's port (`jk-examples/ports/netty`): `common` has `log4j-core`
+on its test side, whose processors load without `log4j-api` (checked: a `ServiceLoader` pass over the
+jar alone) and fail only on a `@Plugin` (checked: javac with the jar alone as the processor path; with
+the classpath it runs), and `common`'s tests declare none: not affected; `microbench` has JMH on its
+main side, the same cause, not run on the Go jk (netty's tree is not ported to the Go jk's manifests).
+
+Tests: `e2e/TestJavaTestProcessorWithItsOwnDependencies` (`testdata/javaprocdeps`: a test-side
+processor whose helper is another member; fails on main's pack with `compile-test failed`),
+`e2e/TestJavaTestDriverHoldsNoCases` (`testdata/javamanycases`: 100,000 long-named cases; on the pack
+with the processor fix alone the run fails), `ClasspathProcessorsTest`, `PackWorkerMainTest`,
+`CaseSpoolTest`.
+
+Bench rows that should move when the orchestrator re-runs tier 1: **cl-impact-ispackage** and
+**j1-edit-ask-containsonce** on the Go jk (the facts are now type-checked and the build and test
+run are green; the j1 task's check could become `jk test`); smoke-rename-field is on the smoke
+fixture, not commons-lang, and should not move.

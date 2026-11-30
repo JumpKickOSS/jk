@@ -1422,7 +1422,8 @@ cold build, +241 with one action: jkd holds the graph beside it).
 
 1. Java: the agent bench's tier 2 for both systems (tiers 0 and 1 ran with a model on 2026-11-29,
    `e2e/BENCH.md` "Agent bench, tier 1"; the Go jk's Java losses there come from commons-lang's test
-   compile, the JMH annotation processor, and petclinic's Spring Boot table); `jk run` for Java is done; jkd's peak during a wide rebuild is
+   compile, the JMH annotation processor, fixed on branch `commonslang` with the test driver's heap,
+   and petclinic's Spring Boot table); `jk run` for Java is done; jkd's peak during a wide rebuild is
    60–80 MiB without a graph in memory, 454–479 MiB with one, and near 1 GiB while thousands of
    files turn exact at once ("Refactoring" below); a graph question on a `build -S` tree starts a
    test compile that takes the tree to 1.9–2.3 GiB (after wave C; 3.2 GiB after wave A), and jkd

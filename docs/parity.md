@@ -96,8 +96,11 @@ The agent surface is behind where it matters most:
 - Agents are wired (`jk agents`, branch `agents`); 3 of the 11 skill topics are not ported.
 - The agent bench's tier 0 (scripted) and the graph-retrieval questions run on both systems; tiers 0
   and 1 with a model ran on 2026-11-29 (`e2e/BENCH.md`, "Agent bench, tier 1"): the Go jk is behind the
-  Java-only jk on the three Java tier-1 tasks (commons-lang's test sources do not compile on jkd: the
-  JMH annotation processor; petclinic's Spring Boot table is refused, so it was not run).
+  Java-only jk on the three Java tier-1 tasks (commons-lang's test sources did not compile on jkd: the
+  JMH annotation processor; petclinic's Spring Boot table is refused, so it was not run). Since branch
+  `commonslang` commons-lang's test compile and its full `jk test` (95,954 cases) are green on jkd,
+  wall level with the Java-only jk, peak 0.8–1.3 GiB above it (`e2e/BENCH.md`, "commons-lang on the Go
+  jk"); the bench has not been re-run.
 
 (Sections 3a–3e and the summary rows for them were updated on branch `agents`, 2026-11-28; the
 rest of this file is as of the date above.)
@@ -241,7 +244,7 @@ Bugs found while checking:
 | Incremental compile | `plugins/java-compiler` `ZincJavaCompiler` | `PH/PackWorkerMain.java:209-211` (same compiler, `Action.state`) | same | — |
 | ABI compile avoidance | `ENG/task/ClasspathAbi` | `ClasspathAbi.token` as the reported interface (`packs/java/DESIGN.md`) | better (shared cache keys) | — |
 | One javac JVM for every compile | one JVM per compile | one shared worker, 24 slots (`e2e/BENCH.md`, "one shared worker"): 39 s cold against 57 s, compiler JVMs 1.9–2.7 GiB against 11–13.5 | better | — |
-| Annotation processors | `ClasspathProcessors` | `PH/PackWorkerMain.java:177-178` | **audit: blocks 0 projects (Micronaut, Spring Boot and Lombok scenarios build)** (`docs/parity-audit.md`); partial: test processors and `inherit=false` only inside a jk workspace (DESIGN, "Deferred") | **S** |
+| Annotation processors | `ClasspathProcessors` | `PH/PackWorkerMain.java:317-322` (discovered: the whole classpath when an entry registers one, as javac and `PlannerCompile.effectiveProcessorPath`; none loaded under `-proc:none`) | **audit: blocks 0 projects (Micronaut, Spring Boot and Lombok scenarios build)** (`docs/parity-audit.md`); partial: test processors and `inherit=false` only inside a jk workspace (DESIGN, "Deferred"); a discovered processor's own dependencies ride along since branch `commonslang` (`TestJavaTestProcessorWithItsOwnDependencies`) | **S** |
 | Error Prone, NullAway, javac plugins | `JkBuild.javac()`, `JdkCompilerAccess` | `PH/Planner.java:395-399,1046` | same (60 members of jk's tree) | — |
 | `--release` | `JavacDefaults` | `PH/Members.java:57`, `Planner.java:400-401` | same | — |
 | JPMS | `ENG/runtime/ModularCompile`, `JvmModulePath` | main compile through the shared compiler; nothing for test or run | **audit: not needed for the first release: no template and no jk-examples scenario uses it** (`docs/parity-audit.md`); partial: no modular test compile or runtime | `ModularCompile` (make public), `JvmModulePath`. **S** |
@@ -597,7 +600,8 @@ Ordered by what a Java user and an agent lose today. Sizes are for the shortest 
 7. **The agent bench and the graph-retrieval bench on Java.** Runnable on both systems (branch
    `agents`, `e2e/BENCH.md` "Agent benches"); tier 0 scripted ran; tiers 0 and 1 with a model ran
    (branch `bench070`, "Agent bench, tier 1"). Left: tier 2, and a jkd build of the whole corpus
-   (commons-lang's JMH test compile, `[spring-boot]` for petclinic).
+   (`[spring-boot]` for petclinic; commons-lang's JMH test compile and its test run's driver heap are
+   fixed on branch `commonslang`).
 8. **Publish, signing and release.** Branch `ship`: `jk install`, `jk publish` to a Maven
    repository through jkd's credentials with GPG signatures, the Central bundle, the sources and
    javadoc jars, the jlink image, archives and `jk native`. Left: the Portal upload, Sigstore, SBOM
