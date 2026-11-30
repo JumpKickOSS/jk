@@ -258,8 +258,7 @@ public final class ClasspathResolver {
 
     /** Whether {@code root} is the Jupiter {@code jk lock} adds to a module that declares no test dependency. */
     private static boolean isAddedJupiter(String root) {
-        return PackageId.isMavenPackageKey(root)
-                && PackageId.parse(root).ga().equals(TestEngines.JUPITER.module());
+        return PackageId.isMavenPackageKey(root) && PackageId.parse(root).ga().equals(TestEngines.JUPITER.module());
     }
 
     /**

@@ -9,6 +9,7 @@ import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Scope;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -88,7 +89,8 @@ class TestRunnerOnlyRowsTest {
                 row(COMMONS),
                 row(OPENTEST4J));
         assertThat(ClasspathResolver.testRunnerOnlyRows(lock, build, app))
-                .as("the launcher alone: the tests compile against the Jupiter jk added, its engine and platform with it")
+                .as(
+                        "the launcher alone: the tests compile against the Jupiter jk added, its engine and platform with it")
                 .containsExactly(LAUNCHER);
     }
 
@@ -109,7 +111,7 @@ class TestRunnerOnlyRowsTest {
     }
 
     private static Lockfile.Artifact row(String name, String... deps) {
-        List<String> edges = java.util.Arrays.stream(deps).map(d -> d + "@1.0").toList();
+        List<String> edges = Arrays.stream(deps).map(d -> d + "@1.0").toList();
         return new Lockfile.Artifact(
                 name,
                 "1.0",

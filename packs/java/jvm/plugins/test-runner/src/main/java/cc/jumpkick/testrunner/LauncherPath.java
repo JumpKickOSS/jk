@@ -15,6 +15,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -100,7 +101,8 @@ final class LauncherPath {
         Adapter adapter = new Adapter(writer, workerId);
         Clock clock = Clock.SYSTEM;
         long planStart = clock.nanos();
-        ClassByClass.Engines engines = ClassByClass.engines(Thread.currentThread().getContextClassLoader());
+        ClassByClass.Engines engines =
+                ClassByClass.engines(Thread.currentThread().getContextClassLoader());
         Seen seen = new Seen(adapter);
         Launcher launcher = null;
         if (!engines.vintage() || engines.others()) {
@@ -190,7 +192,10 @@ final class LauncherPath {
 
     /** The run's class filter, method selections and tag and suite filters on {@code b}. */
     private static void narrow(
-            LauncherDiscoveryRequestBuilder b, @Nullable String filter, List<MethodSelection> methods, TagFilters tags) {
+            LauncherDiscoveryRequestBuilder b,
+            @Nullable String filter,
+            List<MethodSelection> methods,
+            TagFilters tags) {
         if (filter != null && !filter.isBlank()) {
             b.filters(ClassNameFilter.includeClassNamePatterns(TestRunner.classNamePattern(filter)));
         }
@@ -209,7 +214,7 @@ final class LauncherPath {
      */
     private static final class Seen {
         private final @Nullable Adapter adapter;
-        final Set<String> classes = new java.util.LinkedHashSet<>();
+        final Set<String> classes = new LinkedHashSet<>();
         int tests;
         boolean anyTest;
 
@@ -299,7 +304,8 @@ final class LauncherPath {
             int workerId,
             EventWriter writer) {
         Adapter adapter = new Adapter(writer, workerId);
-        ClassByClass.Engines engines = ClassByClass.engines(Thread.currentThread().getContextClassLoader());
+        ClassByClass.Engines engines =
+                ClassByClass.engines(Thread.currentThread().getContextClassLoader());
         Seen seen = new Seen(null);
         if (!engines.vintage() || engines.others()) {
             LauncherDiscoveryRequestBuilder b = scan(scanClasspath);

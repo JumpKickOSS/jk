@@ -68,9 +68,7 @@ final class TestThread {
         try {
             MethodHandles.Lookup lookup = MethodHandles.lookup();
             MethodHandle execute = lookup.findVirtual(
-                    Launcher.class,
-                    "execute",
-                    MethodType.methodType(void.class, kind, TestExecutionListener[].class));
+                    Launcher.class, "execute", MethodType.methodType(void.class, kind, TestExecutionListener[].class));
             CallSite site = LambdaMetafactory.metafactory(
                     lookup,
                     "run",
@@ -78,8 +76,8 @@ final class TestThread {
                     MethodType.methodType(void.class),
                     execute,
                     MethodType.methodType(void.class));
-            return (Runnable) site.getTarget()
-                    .invoke(launcher, what, new TestExecutionListener[] {new AppLoader(), listener});
+            return (Runnable)
+                    site.getTarget().invoke(launcher, what, new TestExecutionListener[] {new AppLoader(), listener});
         } catch (RuntimeException | Error e) {
             throw e;
         } catch (Throwable t) {
