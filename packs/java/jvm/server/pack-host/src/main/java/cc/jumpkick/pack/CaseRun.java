@@ -475,6 +475,12 @@ final class CaseRun {
     /** The classes a split run's JVMs held when they ran out of heap. */
     private final Set<String> ranOutClasses = new LinkedHashSet<>();
 
+    /**
+     * A test JVM was taken for hung ({@link #hung}): its kill is no heap exhaustion, and a hang the
+     * suite ran into stays its verdict, so the whole suite is not climbed again.
+     */
+    private volatile boolean anyHung;
+
     /** Where test JVM {@code worker} (0 for a suite in one JVM) marks its heap exhaustion. */
     private static Path marks(Path scratch, int worker) {
         return scratch.resolve("oom").resolve(Integer.toString(worker));
@@ -508,7 +514,7 @@ final class CaseRun {
         while (true) {
             List<String> again;
             if (whole) {
-                if (!SuiteHeapRun.ranOut(marks(scratch, 0))) return exit;
+                if (anyHung || !SuiteHeapRun.ranOut(marks(scratch, 0))) return exit;
                 again = List.of();
             } else {
                 synchronized (ranOutClasses) {
@@ -665,18 +671,20 @@ final class CaseRun {
     /**
      * What one pull JVM's end says, the JVM having exited {@code e}: a JVM that ended holding a
      * class, or before it was told DONE, fails that class (and the run); one that ran out of the
-     * planned heap hands its class to the ladder. The exit status it adds to the run's, 0 if none.
+     * planned heap, and was not taken for hung, hands its class to the ladder. The exit status it
+     * adds to the run's, 0 if none.
      */
     private int settleJvm(Pull p, int e, Path scratch) {
         String held = p.held;
-        if (e != 0 && held != null && !held.isEmpty() && SuiteHeapRun.ranOut(marks(scratch, p.id))) {
+        TestWatch w = p.watch;
+        boolean hung = w != null && w.hung;
+        if (e != 0 && !hung && held != null && !held.isEmpty() && SuiteHeapRun.ranOut(marks(scratch, p.id))) {
             synchronized (ranOutClasses) {
                 ranOutClasses.add(held);
             }
         }
         if (p.done && e == 0) return 0;
-        TestWatch w = p.watch;
-        if (held != null && !held.isEmpty() && (w == null || !w.hung)) {
+        if (held != null && !held.isEmpty() && !hung) {
             spool().add(J.obj(
                     "test",
                     J.obj("container", new ArrayList<Object>(List.of(held))),
@@ -753,6 +761,7 @@ final class CaseRun {
      */
     private void hung(Process proc, TestWatch watch, Path javaHome, @Nullable Pull pull) {
         watch.hung = true;
+        anyHung = true;
         String dump = TestWatch.threadDump(javaHome, proc.pid());
         kill(proc);
         TestWatch.Report r = watch.report(dump, pull == null ? null : pull.held, CaseRun::testId);
