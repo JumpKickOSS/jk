@@ -214,7 +214,8 @@ func TestHistoryGetAndDetails(t *testing.T) {
 		}
 	}
 	all := call[protocol.HistoryDetailsResult](t, c, "history/details", protocol.HistoryDetailsParams{Dir: e.ws, Build: 1, Types: []string{"*"}, Tail: 3})
-	if all.Count < 8 || len(all.Events) != 3 || !all.Truncated || all.Next != 3 {
+	// Every event of the run but its passed case (tests.jsonl holds that).
+	if all.Count < 7 || len(all.Events) != 3 || !all.Truncated || all.Next != 3 {
 		t.Errorf("tail 3 of everything: count %d, %d events, truncated %v, next %d", all.Count, len(all.Events), all.Truncated, all.Next)
 	}
 	older := call[protocol.HistoryDetailsResult](t, c, "history/details", protocol.HistoryDetailsParams{Dir: e.ws, Build: 1, Types: []string{"*"}, Tail: 3, Next: all.Next})

@@ -299,7 +299,7 @@ func leaf(dir string) string {
 	return dir
 }
 
-func (v *view) hasCases() bool { return len(v.tr.Cases) > 0 }
+func (v *view) hasCases() bool { return v.tr.hasCases() }
 
 // ---- why ----
 
@@ -1267,7 +1267,7 @@ type rollup struct {
 
 func (v *view) rollup() rollup {
 	var r rollup
-	for _, c := range countTests(v.tr.Cases, v.tr.Containers) {
+	for _, c := range v.tr.count() {
 		r.fail += c.fail
 		r.skip += c.skip
 		r.pass += c.pass
@@ -1411,7 +1411,7 @@ func (v *view) testsSection(limit int) (string, int) {
 	v.took(&b.sb, roll)
 	b.sb.WriteString("\n\n")
 
-	counts := countTests(v.tr.Cases, v.tr.Containers)
+	counts := v.tr.count()
 	members := map[string]bool{}
 	for _, c := range counts {
 		members[c.member] = true
@@ -1599,7 +1599,7 @@ func (v *view) slowest(limit int) (string, int) {
 			addCase(c.Member, c.Result.Container, s.Case, s.DurationMs)
 		}
 	}
-	for _, c := range v.tr.Cases {
+	for _, c := range append(slices.Clip(v.tr.Cases), v.tr.Slow...) {
 		if c.Result.ReplayedFrom == 0 {
 			addCase(c.Member, c.Result.Test.Container, c.Result.Test.Case, c.Result.DurationMs)
 		}

@@ -208,12 +208,19 @@ func TestGoldenStreams(t *testing.T) {
 			if !bytes.HasPrefix(latest, []byte(bom)) || string(latest[len(bom):]) != string(md) {
 				t.Error("the latest copy is not the run's results file with a byte-order mark")
 			}
-			// The details transcript is every event, exactly as consumed.
+			// The details transcript is every event, exactly as consumed, but the passed and
+			// skipped cases (tests.jsonl holds them).
 			page, err := j.Details(meta.Workspace, r.BuildNumber(), DetailsQuery{Types: []string{"*"}, Tail: MaxDetailsTail, MaxBytes: 1 << 20})
 			if err != nil {
 				t.Fatal(err)
 			}
-			if want := len(loadStream(t, tc.stream)); page.Count != want || len(page.Events) != want {
+			want := 0
+			for _, e := range loadStream(t, tc.stream) {
+				if c, ok := e.(*protocol.TestCase); !ok || c.Result.Outcome == protocol.TestFailed || c.Result.Outcome == protocol.TestAborted {
+					want++
+				}
+			}
+			if page.Count != want || len(page.Events) != want {
 				t.Errorf("details: %d events (%d returned), want %d", page.Count, len(page.Events), want)
 			}
 		})

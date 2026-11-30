@@ -436,6 +436,9 @@ func (j *Journal) recover(ws *wsState, stub *Record) (*Summary, error) {
 		BegunAt: stub.BegunAt, Request: stub.Request, Args: stub.Args, State: StateRunning,
 	}
 	acc := newAccumulator(rec)
+	if sp, err := newSpill(dir, true); err == nil {
+		acc.spill = sp
+	}
 	last := rec.BegunAt
 	if f, err := osfile.Open(filepath.Join(dir, DetailsFile)); err == nil {
 		sc := bufio.NewScanner(f)
@@ -526,7 +529,12 @@ func (j *Journal) Begin(meta Meta) (*Recorder, error) {
 	case "-":
 		latest = ""
 	}
-	r := &Recorder{j: j, ws: ws, rec: rec, acc: newAccumulator(rec), dir: dir, details: details, latest: latest}
+	acc := newAccumulator(rec)
+	if acc.spill, err = newSpill(dir, false); err != nil {
+		details.Close()
+		return nil, fmt.Errorf("journal: %w", err)
+	}
+	r := &Recorder{j: j, ws: ws, rec: rec, acc: acc, dir: dir, details: details, latest: latest}
 	j.mu.Lock()
 	j.live[r] = struct{}{}
 	j.mu.Unlock()

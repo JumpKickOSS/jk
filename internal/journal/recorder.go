@@ -1,11 +1,12 @@
 package journal
 
 import (
-	"bufio"
 	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
+	"sort"
 	"sync"
 	"time"
 
@@ -79,7 +80,9 @@ func (r *Recorder) Consume(e protocol.JobEvent) {
 		return
 	}
 	now := r.j.nowMs()
-	r.writeDetails(e)
+	if !r.spilled(e) {
+		r.writeDetails(e)
+	}
 	r.acc.apply(e, now)
 	if _, ok := e.(*protocol.JobFinished); ok {
 		r.settle(StateFinished, "")
@@ -95,6 +98,14 @@ func (r *Recorder) Close() error {
 		r.settle(StateIncomplete, "the job ended without a finish")
 	}
 	return r.err
+}
+
+// spilled says whether e is a case the accumulator spills (a passed or skipped one): its line in
+// the spill is its record, and the details transcript, a run's story, would grow by every case of
+// a suite of millions.
+func (r *Recorder) spilled(e protocol.JobEvent) bool {
+	tc, ok := e.(*protocol.TestCase)
+	return ok && r.acc.spill != nil && tc.Result.Outcome != protocol.TestFailed && tc.Result.Outcome != protocol.TestAborted
 }
 
 // writeDetails appends one event to the transcript buffer. Past MaxDetailsBytes, output lines are
@@ -130,6 +141,9 @@ func (r *Recorder) flushLocked() {
 	if r.timer != nil {
 		r.timer.Stop()
 		r.timer = nil
+	}
+	if r.acc != nil && r.acc.spill != nil {
+		r.acc.spill.flush() // what a crash leaves of the cases is what it leaves of the transcript
 	}
 	if len(r.buf) == 0 || r.details == nil {
 		return
@@ -181,7 +195,21 @@ func (r *Recorder) settle(state RunState, reason string) {
 func (j *Journal) finalizeFiles(ws *wsState, rec *Record, tr *TestReport, latest string, held bool) error {
 	dir := j.runDir(ws.key, rec.BuildNumber)
 	var errs []error
-	if len(tr.Cases)+len(tr.Containers) > 0 {
+	if tr.spill != nil {
+		// The history reads the spill, which tests.jsonl then takes the place of.
+		if !held {
+			unlock := j.lock(ws)
+			errs = append(errs, j.appendTestHistory(ws, rec, tr))
+			unlock()
+		} else {
+			errs = append(errs, j.appendTestHistory(ws, rec, tr))
+		}
+		if tr.empty() {
+			tr.spill.remove()
+		} else {
+			errs = append(errs, tr.spill.writeTests(filepath.Join(dir, TestsFile), tr.Cases, tr.Containers))
+		}
+	} else if !tr.empty() {
 		errs = append(errs, writeTests(filepath.Join(dir, TestsFile), tr))
 	}
 	md := Render(rec, tr, RenderOptions{
@@ -202,7 +230,9 @@ func (j *Journal) finalizeFiles(ws *wsState, rec *Record, tr *TestReport, latest
 	if !held {
 		defer j.lock(ws)()
 	}
-	errs = append(errs, j.appendTestHistory(ws, rec, tr))
+	if tr.spill == nil {
+		errs = append(errs, j.appendTestHistory(ws, rec, tr))
+	}
 	if rec.State == StateFinished {
 		errs = append(errs, j.appendStepHistory(ws, rec))
 	}
@@ -245,34 +275,55 @@ func writeTests(path string, tr *TestReport) error {
 	return cas.WriteFileAtomic(path, out, 0o600)
 }
 
+// readTests reads a run's tests.jsonl as a summarized report (model.go): the cases a report
+// shows, the containers it keeps, the slowest of the rest, and the counts of every case.
 func readTests(path string) (*TestReport, error) {
 	f, err := osfile.Open(path)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
-	tr := &TestReport{}
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 64<<10), 16<<20)
-	for sc.Scan() {
+	tr := &TestReport{summarized: true}
+	c := newCounter()
+	var slow []CaseRecord
+	err = eachLine(f, 16<<20, func(line []byte) {
 		var k struct {
 			Kind string `json:"kind"`
 		}
-		if json.Unmarshal(sc.Bytes(), &k) != nil {
-			continue
+		if json.Unmarshal(line, &k) != nil {
+			return
 		}
 		switch k.Kind {
 		case "case":
-			var c CaseRecord
-			if json.Unmarshal(sc.Bytes(), &c) == nil {
-				tr.Cases = append(tr.Cases, c)
+			var cr CaseRecord
+			if json.Unmarshal(line, &cr) != nil {
+				return
+			}
+			c.addCase(&cr)
+			switch {
+			case cr.Result.Outcome == protocol.TestFailed || cr.Result.Outcome == protocol.TestAborted || cr.Rerun:
+				tr.Cases = append(tr.Cases, cr)
+			case cr.Result.ReplayedFrom == 0 && cr.Result.DurationMs >= slowMs:
+				cr.Result.Output, cr.Result.Stack = "", ""
+				slow = append(slow, cr)
+				if len(slow) >= 2*maxSlowKept {
+					sort.SliceStable(slow, func(a, b int) bool { return slow[a].Result.DurationMs > slow[b].Result.DurationMs })
+					slow = slices.Clip(slow[:maxSlowKept])
+				}
 			}
 		case "container":
-			var c ContainerRecord
-			if json.Unmarshal(sc.Bytes(), &c) == nil {
-				tr.Containers = append(tr.Containers, c)
+			var cr ContainerRecord
+			if json.Unmarshal(line, &cr) != nil {
+				return
+			}
+			c.addContainer(&cr)
+			if !spillsContainer(cr.Result) {
+				tr.Containers = append(tr.Containers, cr)
 			}
 		}
-	}
-	return tr, sc.Err()
+	})
+	sort.SliceStable(slow, func(a, b int) bool { return slow[a].Result.DurationMs > slow[b].Result.DurationMs })
+	tr.Slow = slow[:min(len(slow), maxSlowKept)]
+	tr.counts = c.result()
+	return tr, err
 }

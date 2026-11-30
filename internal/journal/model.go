@@ -195,9 +195,47 @@ type ContainerRecord struct {
 }
 
 // TestReport is a job's test results in the neutral model: tests.jsonl in its run directory.
+//
+// A report built from a list (Cases and Containers alone) holds every case. One a run settles
+// with, or read back from tests.jsonl, is summarized: Cases holds only the cases a report shows
+// (failed and aborted ones, and those that passed on a later attempt), Containers the outermost
+// containers and the nested ones that failed or were slow, Slow the slowest of the other cases,
+// and the counts are of every case; the whole list is on disk.
 type TestReport struct {
 	Cases      []CaseRecord
 	Containers []ContainerRecord
+	// Slow are the slowest of the cases a summarized report does not hold (not counted again).
+	Slow []CaseRecord
+
+	summarized bool
+	counts     []*containerCount
+	spill      *spill // a settling run's spilled results
+}
+
+// count is the report's counts per outermost container.
+func (tr *TestReport) count() []*containerCount {
+	if tr.summarized {
+		return tr.counts
+	}
+	return countTests(tr.Cases, tr.Containers)
+}
+
+// hasCases says whether any case was reported one by one.
+func (tr *TestReport) hasCases() bool {
+	if !tr.summarized {
+		return len(tr.Cases) > 0
+	}
+	for _, c := range tr.counts {
+		if c.cases {
+			return true
+		}
+	}
+	return false
+}
+
+// empty says whether the report holds no test at all.
+func (tr *TestReport) empty() bool {
+	return len(tr.Cases)+len(tr.Containers) == 0 && (tr.spill == nil || tr.spill.caseEntries.n+tr.spill.contEntries.n == 0)
 }
 
 // Summary is one run in a listing: the record's head.

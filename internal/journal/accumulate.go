@@ -27,9 +27,15 @@ type accumulator struct {
 	cases      []CaseRecord
 	caseIndex  map[string]int // member \x00 test key → index in cases
 	containers []ContainerRecord
-	holdStart  int64
-	holding    bool
-	suspended  bool
+	// spill, when set, takes the passed and skipped cases and the quiet nested containers to disk
+	// (spill.go): cases and containers then hold only what a report shows. Unset, every case and
+	// container is held.
+	spill *spill
+	// outers are the outermost containers that reported a container result (kept or spilled).
+	outers    map[string]struct{}
+	holdStart int64
+	holding   bool
+	suspended bool
 	// acted is whether any step finished with a result: not cancelled, skipped or interrupted.
 	acted bool
 }
@@ -44,6 +50,7 @@ func newAccumulator(rec *Record) *accumulator {
 		inflight:  map[stepKey]struct{}{},
 		textIDs:   map[int]string{},
 		caseIndex: map[string]int{},
+		outers:    map[string]struct{}{},
 	}
 }
 
@@ -239,7 +246,13 @@ func (a *accumulator) apply(e protocol.JobEvent, nowMs int64) {
 		a.testCase(ev)
 	case *protocol.TestContainer:
 		a.step(ev.StepRef).Tests = true
-		a.containers = append(a.containers, ContainerRecord{Member: normMember(ev.Member), Step: ev.Step, Result: ev.Result})
+		c := ContainerRecord{Member: normMember(ev.Member), Step: ev.Step, Result: ev.Result}
+		a.outers[c.Member+"\x00"+joinKey(outermost(c.Result.Container))] = struct{}{}
+		if a.spill != nil && spillsContainer(c.Result) {
+			a.spill.addContainer(c)
+			return
+		}
+		a.containers = append(a.containers, c)
 	case *protocol.Eta:
 		if r.EtaMs == nil {
 			v := ev.RemainingMs
@@ -322,6 +335,13 @@ func (a *accumulator) testCase(ev *protocol.TestCase) {
 		prev.Rerun = failedBefore && res.Outcome == protocol.TestPassed
 		return
 	}
+	if a.spill != nil {
+		if res.Outcome != protocol.TestFailed && res.Outcome != protocol.TestAborted {
+			a.spill.addCase(k, CaseRecord{Member: member, Step: ev.Step, Result: res})
+			return
+		}
+		a.spill.outer(member, res.Test.Container) // the counts' order is the order of first report
+	}
 	a.caseIndex[k] = len(a.cases)
 	a.cases = append(a.cases, CaseRecord{Member: member, Step: ev.Step, Result: res})
 }
@@ -342,6 +362,13 @@ func (a *accumulator) finish(state RunState, reason string) {
 				r.Members[i].Steps[j].Status = StatusInterrupted
 			}
 		}
+	}
+	if a.spill != nil {
+		keys := make([]string, 0, len(a.caseIndex))
+		for k := range a.caseIndex {
+			keys = append(keys, k)
+		}
+		a.spill.settle(keys)
 	}
 	r.Tests = a.totals()
 	r.ExitCode = exitCode(r)
@@ -382,47 +409,70 @@ type containerCount struct {
 // case counts toward container[0] and a nested container's own result is kept in the report but
 // not counted again.
 func countTests(cases []CaseRecord, containers []ContainerRecord) []*containerCount {
-	var order []*containerCount
-	by := map[string]*containerCount{}
-	get := func(member string, container []string) *containerCount {
-		k := member + "\x00" + strings.Join(container, "\x1f")
-		if c, ok := by[k]; ok {
-			return c
-		}
-		c := &containerCount{member: member, container: container}
-		by[k] = c
-		order = append(order, c)
+	c := newCounter()
+	for i := range cases {
+		c.addCase(&cases[i])
+	}
+	for i := range containers {
+		c.addContainer(&containers[i])
+	}
+	return c.result()
+}
+
+// counter counts cases and containers as countTests does, fed one at a time (a run's spilled
+// cases never all stand in memory at once).
+type counter struct {
+	order []*containerCount
+	by    map[string]*containerCount
+	last  map[*containerCount]protocol.TestContainerResult
+}
+
+func newCounter() *counter {
+	return &counter{by: map[string]*containerCount{}, last: map[*containerCount]protocol.TestContainerResult{}}
+}
+
+func (t *counter) get(member string, container []string) *containerCount {
+	k := member + "\x00" + strings.Join(container, "\x1f")
+	if c, ok := t.by[k]; ok {
 		return c
 	}
-	for _, cr := range cases {
-		c := get(cr.Member, outermost(cr.Result.Test.Container))
-		c.cases = true
-		c.total++
-		switch cr.Result.Outcome {
-		case protocol.TestFailed:
-			c.fail++
-		case protocol.TestAborted:
-			c.fail++
-			c.aborted++
-		case protocol.TestSkipped:
-			c.skip++
-		default:
-			c.pass++
-		}
-		if cr.Rerun {
-			c.reruns++
-		}
-		c.ms += max(0, cr.Result.DurationMs)
+	c := &containerCount{member: member, container: container}
+	t.by[k] = c
+	t.order = append(t.order, c)
+	return c
+}
+
+func (t *counter) addCase(cr *CaseRecord) {
+	c := t.get(cr.Member, outermost(cr.Result.Test.Container))
+	c.cases = true
+	c.total++
+	switch cr.Result.Outcome {
+	case protocol.TestFailed:
+		c.fail++
+	case protocol.TestAborted:
+		c.fail++
+		c.aborted++
+	case protocol.TestSkipped:
+		c.skip++
+	default:
+		c.pass++
 	}
-	last := map[*containerCount]protocol.TestContainerResult{}
-	for _, cr := range containers {
-		if len(cr.Result.Container) > 1 {
-			continue // counted through its outermost container
-		}
-		last[get(cr.Member, cr.Result.Container)] = cr.Result // a rerun's result replaces the first
+	if cr.Rerun {
+		c.reruns++
 	}
-	for _, c := range order {
-		res, ok := last[c]
+	c.ms += max(0, cr.Result.DurationMs)
+}
+
+func (t *counter) addContainer(cr *ContainerRecord) {
+	if len(cr.Result.Container) > 1 {
+		return // counted through its outermost container
+	}
+	t.last[t.get(cr.Member, cr.Result.Container)] = cr.Result // a rerun's result replaces the first
+}
+
+func (t *counter) result() []*containerCount {
+	for _, c := range t.order {
+		res, ok := t.last[c]
 		if !ok {
 			continue
 		}
@@ -448,7 +498,7 @@ func countTests(cases []CaseRecord, containers []ContainerRecord) []*containerCo
 			}
 		}
 	}
-	return order
+	return t.order
 }
 
 func outermost(c []string) []string {
@@ -460,16 +510,12 @@ func outermost(c []string) []string {
 
 // totals sums the job's tests over its containers (see countTests).
 func (a *accumulator) totals() *TestTotals {
-	if len(a.cases) == 0 && len(a.containers) == 0 {
+	if len(a.cases) == 0 && len(a.containers) == 0 && (a.spill == nil || a.spill.caseEntries.n+a.spill.contEntries.n == 0) {
 		return nil
 	}
 	t := &TestTotals{}
-	seen := map[string]bool{}
-	for _, c := range a.containers {
-		seen[c.Member+"\x00"+strings.Join(outermost(c.Result.Container), "\x1f")] = true
-	}
-	t.Containers = len(seen)
-	for _, c := range countTests(a.cases, a.containers) {
+	t.Containers = len(a.outers)
+	for _, c := range a.counts() {
 		t.Total += c.total
 		t.Failed += c.fail - c.aborted
 		t.Aborted += c.aborted
@@ -482,8 +528,32 @@ func (a *accumulator) totals() *TestTotals {
 	return t
 }
 
+// counts are the run's counts per outermost container: the spilled cases (in the order their
+// containers first reported), then those kept whole and the containers' own results.
+func (a *accumulator) counts() []*containerCount {
+	if a.spill == nil {
+		return countTests(a.cases, a.containers)
+	}
+	c := newCounter()
+	a.spill.count(c)
+	for i := range a.cases {
+		c.addCase(&a.cases[i])
+	}
+	for i := range a.containers {
+		c.addContainer(&a.containers[i])
+	}
+	return c.result()
+}
+
 func (a *accumulator) report() *TestReport {
-	return &TestReport{Cases: a.cases, Containers: a.containers}
+	tr := &TestReport{Cases: a.cases, Containers: a.containers}
+	if a.spill != nil {
+		tr.spill = a.spill
+		tr.Slow = a.spill.slow
+		tr.counts = a.counts()
+		tr.summarized = true
+	}
+	return tr
 }
 
 func exitCode(r *Record) int {
