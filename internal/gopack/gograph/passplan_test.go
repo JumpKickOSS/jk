@@ -155,11 +155,14 @@ func cgoTree(t *testing.T) (string, []string) {
 		"go.mod": "module example.com/lite\n\ngo 1.22\n",
 		"conn.go": "package lite\n\n/*\n#include <stdlib.h>\nstatic int twice(int x) { return 2 * x; }\n*/\nimport \"C\"\n\n" +
 			"// Conn is a connection.\ntype Conn struct{ n C.int }\n\n// Exec runs.\nfunc (c *Conn) Exec(q string) int { return int(C.twice(c.n)) + helper(q) }\n\nfunc helper(q string) int { return len(q) }\n",
-		"use.go":                "package lite\n\n// Run uses Exec.\nfunc Run() int { c := &Conn{}; return c.Exec(\"x\") }\n",
-		"mock.go":               "//go:build !cgo\n\npackage lite\n\n// Conn is a stand-in.\ntype Conn struct{}\n\n// Exec does nothing.\nfunc (c *Conn) Exec(q string) int { return 0 }\n",
-		"vtab.go":               "//go:build sqlite_vtable\n\npackage lite\n\n// #include <stdlib.h>\nimport \"C\"\n\n// VTab is a virtual table.\ntype VTab struct{ c *Conn }\n\n// Open uses Exec.\nfunc (v *VTab) Open() int { return v.c.Exec(\"vt\") }\n",
-		"vtab_test.go":          "//go:build sqlite_vtable\n\npackage lite\n\nimport \"testing\"\n\nfunc TestVTab(t *testing.T) { v := &VTab{c: &Conn{}}; _ = v.Open() }\n",
-		"plat_" + other + ".go": "package lite\n\n// #include <stdlib.h>\nimport \"C\"\n\n// Plat uses Exec.\nfunc Plat() int { return (&Conn{}).Exec(\"p\") }\n",
+		"use.go":       "package lite\n\n// Run uses Exec.\nfunc Run() int { c := &Conn{}; return c.Exec(\"x\") }\n",
+		"mock.go":      "//go:build !cgo\n\npackage lite\n\n// Conn is a stand-in.\ntype Conn struct{}\n\n// Exec does nothing.\nfunc (c *Conn) Exec(q string) int { return 0 }\n",
+		"vtab.go":      "//go:build sqlite_vtable\n\npackage lite\n\n// #include <stdlib.h>\nimport \"C\"\n\n// VTab is a virtual table.\ntype VTab struct{ c *Conn }\n\n// Open uses Exec.\nfunc (v *VTab) Open() int { return v.c.Exec(\"vt\") }\n",
+		"vtab_test.go": "//go:build sqlite_vtable\n\npackage lite\n\nimport \"testing\"\n\nfunc TestVTab(t *testing.T) { v := &VTab{c: &Conn{}}; _ = v.Open() }\n",
+		"plat_" + other + ".go": "package lite\n\n// #include <stdlib.h>\nimport (\n\t\"C\"\n\t\"unsafe\"\n)\n\n// Plat uses Exec.\nfunc Plat() int { return (&Conn{}).Exec(\"p\") }\n\n" +
+			"// Words reads C memory as go-sqlite3's unlock notify does: a C type in a constant, which an opaque C cannot size.\nfunc Words(p unsafe.Pointer) uint { return (*[1 << 20 / unsafe.Sizeof((*C.uint)(nil))]uint)(p)[0] }\n",
+		// The go command's convention for a file no build includes (go-sqlite3's upgrade tool).
+		"tool.go": "//go:build !cgo && upgrade && ignore\n\npackage main\n\nfunc main() {}\n",
 	}
 	var rels []string
 	for p, body := range files {

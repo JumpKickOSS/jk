@@ -1,10 +1,13 @@
 package gograph
 
 import (
+	"bufio"
 	"context"
 	"go/build"
+	"go/build/constraint"
 	"go/parser"
 	"go/token"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
@@ -247,4 +250,48 @@ func (m *Member) hostCgo(ctx context.Context) bool {
 		m.cgo = &on
 	}
 	return on
+}
+
+// ignoredByConvention reports whether the file's //go:build line requires the ignore tag (a
+// conjunct of the expression): the go command's convention for a file no build includes.
+func ignoredByConvention(path string) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line != "" && !strings.HasPrefix(line, "//") {
+			return false // constraints come before the package clause
+		}
+		if !constraint.IsGoBuild(line) {
+			continue
+		}
+		x, err := constraint.Parse(line)
+		if err != nil {
+			return false
+		}
+		return requires(x, "ignore")
+	}
+	return false
+}
+
+func requires(x constraint.Expr, tag string) bool {
+	switch e := x.(type) {
+	case *constraint.TagExpr:
+		return e.Tag == tag
+	case *constraint.AndExpr:
+		return requires(e.X, tag) || requires(e.Y, tag)
+	}
+	return false
+}
+
+// cgoBlind reports whether a type error in a pass that checks cgo sources with import "C"
+// opaque comes from that opacity: in a file that imports "C", about an operand whose type is
+// C's or invalid for want of it (go-sqlite3: unsafe.Sizeof((*C.uint)(nil)) as an array length).
+// Such a file's uses of Go symbols still bind; the error is the pass's blindness, not the file's.
+func cgoBlind(msg string) bool {
+	return strings.Contains(msg, "C.") || strings.Contains(msg, "invalid type") || strings.Contains(msg, "invalid operand")
 }

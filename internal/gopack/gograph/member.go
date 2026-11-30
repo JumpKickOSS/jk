@@ -381,7 +381,26 @@ func (m *Member) module(ctx context.Context, mod string, want map[string]bool, h
 	if err != nil {
 		return nil, nil, false, err
 	}
-	return append(frags, more...), append(diags, warns...), partial, nil
+	frags = append(frags, more...)
+	// A file whose constraint requires the ignore tag is built by no configuration (the go
+	// command's convention for a file that is not part of its package): never built, as files
+	// under testdata are.
+	read := map[string]bool{}
+	for _, f := range more {
+		for _, fl := range f.Files {
+			read[fl.Path] = true
+		}
+	}
+	var never []string
+	for f := range remaining {
+		if !read[f] && ignoredByConvention(filepath.Join(m.Root, filepath.FromSlash(f))) {
+			never = append(never, f)
+		}
+	}
+	if nb := NeverBuilt(m.Root, never); nb != nil {
+		frags = append(frags, nb)
+	}
+	return frags, append(diags, warns...), partial, nil
 }
 
 // warm starts the other platforms' listings of mod's files left, unless some are running. They
@@ -1475,10 +1494,16 @@ func (sl *sourceLoader) checkTarget(t target, root, pass string) (*checkedPkg, [
 	defer func() { <-sl.cpu }()
 	var files []*ast.File
 	var srcs [][]byte
+	importsC := map[string]bool{}
 	for _, fn := range t.pkg.GoFiles {
 		if f, src, _ := sl.rd.parse(fn, true); f != nil {
 			files = append(files, f)
 			srcs = append(srcs, src)
+			for _, im := range f.Imports {
+				if im.Path.Value == `"C"` {
+					importsC[fn] = true
+				}
+			}
 		}
 	}
 	info := &types.Info{Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{}, Implicits: map[ast.Node]types.Object{}}
@@ -1490,6 +1515,9 @@ func (sl *sourceLoader) checkTarget(t target, root, pass string) (*checkedPkg, [
 	tc := &types.Config{FakeImportC: true, Importer: sl.importer(t.pkg), Sizes: sl.sizes, GoVersion: goVersionOf(t.pkg), Error: func(err error) {
 		if te, ok := err.(types.Error); ok {
 			p := te.Fset.Position(te.Pos)
+			if importsC[p.Filename] && cgoBlind(te.Msg) {
+				return
+			}
 			d := warn(te.Msg, &protocol.Location{File: rs.rel(p.Filename), Line: p.Line, Col: p.Column})
 			d.Key = key
 			diags = append(diags, d)
