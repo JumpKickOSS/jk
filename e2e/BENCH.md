@@ -3673,3 +3673,33 @@ parsed), at the commit before that e2e-only change. `jk guard` over `packs/java/
 Java jk: clean (48 checks, after recording `KeyContract`'s SUITE token); two `jk build -S` leave
 `git status` empty; `jk test -X` of `server/pack-host` (93) and `plugins/test-runner` (135) green.
 The self-host build was not rerun: nothing here is on its path (tests, test keys, guard).
+
+## The Java pack's test run: a JVM per class, a hung test cut, multi-release jars (branch `testrun`, worker S13, 2026-11-30)
+
+All on `bocaminipc-2` (7 CPUs, about 20 GiB, P- and E-cores), one heavy run at a time once worker
+S12's runs there had ended (the box's `flock` files are not shared between the two workers'
+sandboxes; we agreed to wait on each other's processes instead). One-minute load in brackets.
+
+**commons-io 2.22.0 at `java = 8`** (set by hand; `jk test --continue` from a home that had built it):
+
+| | wall | passed / failed / skipped |
+|---|---|---|
+| before (`main` pack) | hung: `TailerTest.testLongFile` spun 8+ min, old gen 98.75 %, killed by hand | — |
+| one JVM per class, one at a time | 315 s (3.4) | 6272 / 0 / 29 |
+| one JVM per class, half the cores at once (`TestJvms.perClass`: 3) | 156 s (4.6) | 6272 / 0 / 29 |
+| Maven (S9's row, `bocaminipc-1`) | 328.0 s | 6274 / 0 / 26 |
+
+**Self-host** (`TestSelfHostJavaTree`, under the self-host lock), `main@cc87681` with its own pack
+against this branch with its pack, alternating, two runs each (load 2.5–4.8):
+
+| | cold | tree peak | no-op | body edit | ABI edit |
+|---|---|---|---|---|---|
+| main 1 | 54.7 s | 1,346 MiB | 0.366 s | 1.81 s | 17.7 s |
+| branch 1 | 55.0 s | 1,268 MiB | 0.402 s | 1.82 s | 17.5 s |
+| main 2 | 55.5 s | 1,263 MiB | 0.386 s | 1.83 s | 17.7 s |
+| branch 2 | 54.3 s | 1,230 MiB | 0.403 s | 1.81 s | 17.5 s |
+
+Level within the noise, but the warm no-op is 0.02–0.04 s slower on the branch in both rounds
+(**a loss, small and unexplained**: the plan is the same 130 actions from the plan cache; the main
+compile's key now carries an absent `versions` value, and each test JVM gets a watch thread,
+neither of which a no-op runs). Not comparable with S9's `bocaminipc-1` rows (other box).
