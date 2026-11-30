@@ -134,6 +134,9 @@ final class LauncherPath {
             TestClassShape shape = new TestClassShape(scanClasspath, contextLoader());
             Launcher listing = listingLauncher();
             for (List<String> batch : ClassByClass.batches(scanClasspath, filter)) {
+                // A class no word of which, nor of its supertypes', is JUnit 3's or 4's is no
+                // test of Vintage's: asking the engine for each would cost a discovery apiece.
+                if (batch.stream().noneMatch(shape::mayBeJUnit4)) continue;
                 LauncherDiscoveryRequestBuilder b = ClassByClass.vintageBatch(batch);
                 narrow(b, filter, methods, tags);
                 DiscoveryFailures dropped = DiscoveryFailures.selected(scanClasspath, shape);
@@ -328,6 +331,9 @@ final class LauncherPath {
             TestClassShape shape = new TestClassShape(scanClasspath, contextLoader());
             Launcher listing = listingLauncher();
             for (List<String> batch : ClassByClass.batches(scanClasspath, filter)) {
+                // A class no word of which, nor of its supertypes', is JUnit 3's or 4's is no
+                // test of Vintage's: asking the engine for each would cost a discovery apiece.
+                if (batch.stream().noneMatch(shape::mayBeJUnit4)) continue;
                 LauncherDiscoveryRequestBuilder b = ClassByClass.vintageBatch(batch);
                 narrow(b, filter, methods, tags);
                 DiscoveryFailures dropped = DiscoveryFailures.selected(scanClasspath, shape);

@@ -71,6 +71,55 @@ final class TestClassShape {
         return TestClassRule.runsTests(type, nested(binaryName), this::type, false);
     }
 
+    /**
+     * The words of a class file that make it a JUnit 3 or 4 test to the Vintage engine's builders:
+     * a JUnit 4 annotation ({@code @Test}, {@code @RunWith}, which is inherited, {@code @Ignore}),
+     * JUnit 3's {@code Test}, {@code TestCase} or {@code TestSuite}, and a {@code suite()} method's
+     * return type.
+     */
+    private static final List<String> JUNIT4_WORDS = List.of(
+            "Lorg/junit/Test;",
+            "Lorg/junit/runner/RunWith;",
+            "Lorg/junit/Ignore;",
+            "junit/framework/Test",
+            "junit/framework/TestCase",
+            "junit/framework/TestSuite",
+            "()Ljunit/framework/Test;");
+
+    private final Map<String, Optional<Facts>> facts = new HashMap<>();
+
+    /**
+     * Whether the class file for {@code binaryName} could hold a test the Vintage engine runs:
+     * one of {@link #JUNIT4_WORDS} in it or in a supertype's, read from the root, else from the
+     * loader. A class or supertype that cannot be read may: nothing proves it holds none.
+     */
+    boolean mayBeJUnit4(String binaryName) {
+        Set<String> seen = new HashSet<>();
+        List<String> todo = new ArrayList<>(List.of(binaryName.replace('.', '/')));
+        while (!todo.isEmpty()) {
+            String internal = todo.remove(todo.size() - 1);
+            if (internal.startsWith("java/") || !seen.add(internal)) continue;
+            if (seen.size() > 256) return true;
+            Facts f = facts.computeIfAbsent(internal, n -> Optional.ofNullable(readFacts(n)))
+                    .orElse(null);
+            if (f == null) return true;
+            for (String word : JUNIT4_WORDS) if (f.strings().contains(word)) return true;
+            if (f.superName() != null) todo.add(f.superName());
+            todo.addAll(f.interfaces());
+        }
+        return false;
+    }
+
+    private @Nullable Facts readFacts(String internalName) {
+        byte[] bytes = bytes(internalName);
+        if (bytes == null) return null;
+        try {
+            return read(bytes);
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
+    }
+
     /** The classes declared inside {@code binaryName}, at any depth, from the class files beside it. */
     private List<TestClassRule.Type> nested(String binaryName) {
         Path file = root.resolve(binaryName.replace('.', '/') + ".class");

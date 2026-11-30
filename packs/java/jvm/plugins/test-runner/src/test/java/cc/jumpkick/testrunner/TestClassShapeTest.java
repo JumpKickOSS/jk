@@ -95,6 +95,21 @@ class TestClassShapeTest {
                 .isTrue();
     }
 
+    /**
+     * The Vintage engine is asked about a class one at a time only when it or a supertype says
+     * JUnit 3 or 4 in its bytes ({@link ClassByClass}): a JUnit 3 case through its base, read from
+     * the loader; a Jupiter test and a helper not; a class that cannot be read, which may.
+     */
+    @Test
+    void only_a_class_saying_junit_3_or_4_in_it_or_a_supertype_may_be_a_vintage_test(@TempDir Path tmp)
+            throws IOException {
+        TestClassShape shape = shape(tmp, JUnit3StyleFixture.class, TagEmptiedFixture.class, StaticInitFixture.class);
+        assertThat(shape.mayBeJUnit4(JUnit3StyleFixture.class.getName())).isTrue();
+        assertThat(shape.mayBeJUnit4(TagEmptiedFixture.class.getName())).as("a Jupiter test").isFalse();
+        assertThat(shape.mayBeJUnit4(StaticInitFixture.class.getName())).as("a helper").isFalse();
+        assertThat(shape.mayBeJUnit4("com.example.Absent")).as("unreadable").isTrue();
+    }
+
     private TestClassShape shape(Path root, Class<?>... classes) throws IOException {
         for (Class<?> c : classes) {
             Path file = root.resolve(c.getName().replace('.', '/') + ".class");
