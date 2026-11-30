@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.plugin.protocol;
 
+import cc.jumpkick.host.Errors;
 import cc.jumpkick.host.Log;
 import cc.jumpkick.model.command.Exit;
 import cc.jumpkick.plugin.ProtocolWriter;
@@ -103,8 +104,7 @@ public final class CompilerProtocol {
 
     /** {@code e} and its root cause, each as class and message, with the frame that threw the root. */
     static String described(Throwable e) {
-        Throwable root = e;
-        while (root.getCause() != null && root.getCause() != root) root = root.getCause();
+        Throwable root = Errors.rootCause(e);
         StringBuilder b = new StringBuilder(e.getClass().getName()).append(": ").append(e.getMessage());
         if (root != e)
             b.append("; caused by ")

@@ -6,6 +6,7 @@ import cc.jumpkick.host.Classpaths;
 import cc.jumpkick.host.Os;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.jdk.JdkFingerprint;
+import cc.jumpkick.jsonl.JsonFields;
 import cc.jumpkick.jsonl.Jsonl;
 import cc.jumpkick.layout.MainClassScanner;
 import cc.jumpkick.plugin.protocol.PluginProtocol;
@@ -301,7 +302,9 @@ final class PluginFork {
         for (String line : head) {
             if ("project".equals(Jsonl.str(line, PluginProtocol.T)) && Jsonl.str(line, "mainClass") == null) {
                 // SpecWriter.project leaves a blank main out: it goes last, as it would have been written.
-                line = line.substring(0, line.lastIndexOf('}')) + ",\"mainClass\":" + Jsonl.quote(main) + "}";
+                line = line.substring(0, line.lastIndexOf('}'))
+                        + JsonFields.fields().string("mainClass", main).suffix()
+                        + "}";
             }
             out.add(line);
         }

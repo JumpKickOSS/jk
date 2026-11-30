@@ -244,24 +244,7 @@ public final class JkBuildRenderer {
             }
             sb.append("]\n");
         }
-        if (!resources.sourceTemplates().isEmpty()) {
-            sb.append("source-templates = [\n");
-            for (BuildBlock.SourceTemplate t : resources.sourceTemplates()) {
-                sb.append("  { from = ").append(quote(t.from()));
-                if (t.to() != null) sb.append(", to = ").append(quote(t.to()));
-                if (!t.replace().isEmpty()) {
-                    sb.append(", replace = {");
-                    String sep = " ";
-                    for (Map.Entry<String, String> r : t.replace().entrySet()) {
-                        sb.append(sep).append(quote(r.getKey())).append(" = ").append(quote(r.getValue()));
-                        sep = ", ";
-                    }
-                    sb.append(" }");
-                }
-                sb.append(" },\n");
-            }
-            sb.append("]\n");
-        }
+        SourceTemplatesToml.render(sb, resources.sourceTemplates());
         if (!resources.properties().isEmpty()) {
             sb.append("\n[resources.properties]\n");
             resources

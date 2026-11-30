@@ -2,6 +2,7 @@
 package cc.jumpkick.gradle;
 
 import cc.jumpkick.compat.ImportReport;
+import cc.jumpkick.config.JavaRelease;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JavacConfig;
@@ -203,5 +204,17 @@ final class GradleModuleSettings {
         } catch (IOException e) {
             return false;
         }
+    }
+
+    /**
+     * A row for a {@code java.toolchain} below jk's floor: Gradle runs the tests on it, jk on 17 or
+     * later, where the JDK's internals are closed to reflection (hoplite's kotest {@code
+     * withEnvironment} relied on JDK 11's permissive access).
+     */
+    static void reportOldToolchain(GradleModel.Project p, ImportReport.Builder local) {
+        if (p.java() == null || p.java().toolchain() <= 0 || p.java().toolchain() >= JavaRelease.FLOOR) return;
+        local.warning("java toolchain " + p.java().toolchain() + " runs Gradle's tests; jk runs them on JDK "
+                + JavaRelease.FLOOR + " or later, where reflection into the JDK needs --add-opens in"
+                + " [java.test] jvm-args");
     }
 }
