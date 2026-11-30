@@ -200,8 +200,8 @@ final class CaseRun {
             diagnostic(
                     "info",
                     "java:test-jvms",
-                    "runs " + narrow + " test JVMs at once, not " + jvms
-                            + ": the memory budget leaves them less than " + jvms + " are expected to hold");
+                    "runs " + narrow + " test JVMs at once, not " + jvms + ": the memory budget leaves them less than "
+                            + jvms + " are expected to hold");
             jvms = narrow;
         }
         long ranFrom = Clock.SYSTEM.nanos();
