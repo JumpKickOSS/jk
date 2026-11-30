@@ -678,14 +678,14 @@ func (s *Service) freeMemory(force bool) {
 const freeDelay = 2 * time.Second
 
 // Graph refreshes the workspace holding dir (indexing it on first use) and returns its graph.
+// The view is taken under the refresh's own lock: the graph OnRefresh was handed, not one a
+// background snapshot write adopted in its place between the two.
 func (s *Service) Graph(ctx context.Context, dir string) (View, error) {
-	st, err := s.refresh(ctx, dir)
-	if err != nil {
+	var v View
+	if _, err := s.refresh(ctx, dir, func(st *wsState) { v = st.view() }); err != nil {
 		return View{}, err
 	}
-	st.mu.Lock()
-	defer st.mu.Unlock()
-	return st.view(), nil
+	return v, nil
 }
 
 // Answer is the graph a question should be answered from, without blocking on the exact tier:
@@ -696,7 +696,7 @@ func (s *Service) Graph(ctx context.Context, dir string) (View, error) {
 // in View.Note, that asking again returns the exact answer once the pass lands. Graph is
 // immediate, so asking again is cheap: the refresh is a walk and a stat per file.
 func (s *Service) Answer(ctx context.Context, dir string) (View, error) {
-	st, err := s.refresh(ctx, dir)
+	st, err := s.refresh(ctx, dir, nil)
 	if err != nil {
 		return View{}, err
 	}
@@ -757,7 +757,7 @@ func slowerThan(passes []PassProgress, left time.Duration) bool {
 // Settled is Graph, then waits until no exact pass of the workspace is pending; the view is
 // the graph after the last one. ctx ending returns the latest view with ctx's error.
 func (s *Service) Settled(ctx context.Context, dir string) (View, error) {
-	st, err := s.refresh(ctx, dir)
+	st, err := s.refresh(ctx, dir, nil)
 	if err != nil {
 		return View{}, err
 	}
@@ -781,7 +781,9 @@ func (s *Service) Settled(ctx context.Context, dir string) (View, error) {
 	}
 }
 
-func (s *Service) refresh(ctx context.Context, dir string) (*wsState, error) {
+// refresh brings the workspace holding dir up to date and starts its pending exact passes;
+// then, still under the lock, it calls then (when not nil).
+func (s *Service) refresh(ctx context.Context, dir string, then func(*wsState)) (*wsState, error) {
 	w, st, err := s.resolve(ctx, dir)
 	if err != nil {
 		return nil, err
@@ -794,6 +796,9 @@ func (s *Service) refresh(ctx context.Context, dir string) (*wsState, error) {
 		return nil, err
 	}
 	st.kick()
+	if then != nil {
+		then(st)
+	}
 	return st, nil
 }
 
