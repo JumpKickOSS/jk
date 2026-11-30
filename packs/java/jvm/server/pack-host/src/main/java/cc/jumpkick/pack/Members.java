@@ -524,7 +524,15 @@ final class Members {
                         J.list(e.getKey().tomlSection())));
             }
         }
-        return new Edges(packages, diags, mainSiblings, testSiblings, assetSiblings, frontEndNames, testOutputSiblings, fixtureSiblings);
+        return new Edges(
+                packages,
+                diags,
+                mainSiblings,
+                testSiblings,
+                assetSiblings,
+                frontEndNames,
+                testOutputSiblings,
+                fixtureSiblings);
     }
 
     /** {@code b} without the workspace dependencies named {@code names}. */

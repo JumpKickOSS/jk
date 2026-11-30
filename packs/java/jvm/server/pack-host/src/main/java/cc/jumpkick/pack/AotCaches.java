@@ -61,7 +61,8 @@ final class AotCaches {
      * The training action of {@code c.m()} when the request asks for it and the member has a
      * program; a member without one says so (info) and trains nothing.
      */
-    static void plan(Shipping.Context c, String prefix, Map<String, Object> request, List<Object> diags, List<Object> out) {
+    static void plan(
+            Shipping.Context c, String prefix, Map<String, Object> request, List<Object> diags, List<Object> out) {
         if (!asked(request)) return;
         Members.Member m = c.m();
         if (c.mainClass().isEmpty()) {
@@ -75,24 +76,44 @@ final class AotCaches {
         ins.add(J.obj("role", "jar", "action", c.jar(), "output", "jar"));
         ins.addAll(c.runtimeDeps());
         out.add(J.obj(
-                "id", prefix + "java:aot-cache",
-                "member", m.id(),
-                "kind", Shipping.KIND_PACKAGE,
-                "label", "startup cache",
-                "stage", "package",
-                "inputs", ins,
-                "outputs", J.list(J.obj("name", "cache", "path", DIR, "kind", "dir")),
-                "toolchain", c.jdk().toolchain(),
-                "toolchainExact", true,
-                "key", Planner.key(c.code(), "op", OP, "main", c.mainClass()),
-                "cacheable", false,
-                "jobEnv", true,
-                "cost", J.obj("childBytes", CHILD_BYTES),
-                "run", J.obj("worker", J.obj("pool", PackWorkerMain.POOL_JAVAC, "spec", J.obj(
-                        "op", OP,
-                        "javaHome", c.jdk().home(),
-                        "appName", m.name(),
-                        "mainClass", c.mainClass())))));
+                "id",
+                prefix + "java:aot-cache",
+                "member",
+                m.id(),
+                "kind",
+                Shipping.KIND_PACKAGE,
+                "label",
+                "startup cache",
+                "stage",
+                "package",
+                "inputs",
+                ins,
+                "outputs",
+                J.list(J.obj("name", "cache", "path", DIR, "kind", "dir")),
+                "toolchain",
+                c.jdk().toolchain(),
+                "toolchainExact",
+                true,
+                "key",
+                Planner.key(c.code(), "op", OP, "main", c.mainClass()),
+                "cacheable",
+                false,
+                "jobEnv",
+                true,
+                "cost",
+                J.obj("childBytes", CHILD_BYTES),
+                "run",
+                J.obj(
+                        "worker",
+                        J.obj(
+                                "pool",
+                                PackWorkerMain.POOL_JAVAC,
+                                "spec",
+                                J.obj(
+                                        "op", OP,
+                                        "javaHome", c.jdk().home(),
+                                        "appName", m.name(),
+                                        "mainClass", c.mainClass())))));
     }
 
     /** The worker's side: lay the program out, train and prove the cache, write its pins. */
@@ -181,9 +202,11 @@ final class AotCaches {
         writePins(out, thin, java, cacheFile, runFlag, appJar);
         x.event(
                 "label",
-                J.obj("text", "trained " + DIR + "/" + cacheFile + " ("
-                        + Files.size(out.resolve(cacheFile)) / (1024 * 1024) + " MiB, verified); run it with "
-                        + DIR + "/" + launcherName()));
+                J.obj(
+                        "text",
+                        "trained " + DIR + "/" + cacheFile + " ("
+                                + Files.size(out.resolve(cacheFile)) / (1024 * 1024) + " MiB, verified); run it with "
+                                + DIR + "/" + launcherName()));
         return new PackWorkerMain.Outcome("succeeded", 0, List.of(), 0);
     }
 
@@ -207,8 +230,7 @@ final class AotCaches {
                 app-sha256   = "%s"
                 java         = "%s"
                 run          = "%s %s -jar %s"
-                """
-                        .formatted(cacheFile, Hashing.sha256Hex(thin), java, java, runFlag, appJar),
+                """.formatted(cacheFile, Hashing.sha256Hex(thin), java, java, runFlag, appJar),
                 StandardCharsets.UTF_8);
         Path launcher = out.resolve(launcherName());
         // JVM options ride JK_JAVA_OPTS: "$@" lands after -jar, the application's arguments.

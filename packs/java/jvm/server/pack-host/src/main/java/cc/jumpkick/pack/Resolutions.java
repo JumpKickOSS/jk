@@ -379,11 +379,10 @@ final class Resolutions {
             lock = LockfileReader.parse(lockText);
         } else {
             RepoGroup repos = repositories(eff, cas);
-            LockOrchestrator lo =
-                    new LockOrchestrator(repos)
-                            .withProjectDir(m.dir())
-                            .withJdkLevel(m.release())
-                            .withCarriedFloors(applied.carried());
+            LockOrchestrator lo = new LockOrchestrator(repos)
+                    .withProjectDir(m.dir())
+                    .withJdkLevel(m.release())
+                    .withCarriedFloors(applied.carried());
             boolean some = "update".equals(mode) && !update.isEmpty();
             if (lockText != null && ("lock".equals(mode) || some)) {
                 Lockfile prior = LockfileReader.parse(lockText);
@@ -467,7 +466,8 @@ final class Resolutions {
         URI base = RepoMirrors.urlFor(central.name(), central.url()).orElse(central.url());
         String b = base.toString().endsWith("/") ? base.toString() : base + "/";
         for (BuildLogicGroovyHost.PinnedJar jar : jars) {
-            String rel = jar.group().replace('.', '/') + "/" + jar.artifact() + "/" + jar.version() + "/" + jar.fileName();
+            String rel =
+                    jar.group().replace('.', '/') + "/" + jar.artifact() + "/" + jar.version() + "/" + jar.fileName();
             Path local = cas.pathFor(jar.sha256());
             Path m2 = M2Dirs.localRepository().resolve(rel);
             String url;
@@ -736,8 +736,18 @@ final class Resolutions {
     static String extension(@Nullable String type) {
         if (type == null || type.isBlank()) return "jar";
         return switch (type) {
-            case "jar", "test-jar", "bundle", "maven-plugin", "ejb", "ejb-client", "java-source", "javadoc",
-                    "eclipse-plugin", "orbit", "hk2-jar", "jdk-module" -> "jar";
+            case "jar",
+                    "test-jar",
+                    "bundle",
+                    "maven-plugin",
+                    "ejb",
+                    "ejb-client",
+                    "java-source",
+                    "javadoc",
+                    "eclipse-plugin",
+                    "orbit",
+                    "hk2-jar",
+                    "jdk-module" -> "jar";
             default -> type;
         };
     }

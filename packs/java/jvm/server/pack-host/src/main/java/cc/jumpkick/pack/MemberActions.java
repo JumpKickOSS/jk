@@ -598,9 +598,8 @@ final class MemberActions {
             Members.Member s =
                     o.action().endsWith(":java:compile-test") ? ownerOf(o.action(), "java:compile-test") : null;
             if (s != null && !compilesTests(s, seams.picked().pick().extraSuiteRoots(s))) continue;
-            Members.Member f = o.action().endsWith(":java:compile-fixtures")
-                    ? ownerOf(o.action(), "java:compile-fixtures")
-                    : null;
+            Members.Member f =
+                    o.action().endsWith(":java:compile-fixtures") ? ownerOf(o.action(), "java:compile-fixtures") : null;
             if (f != null && !hasFixtures(f)) continue;
             out.add(o);
         }

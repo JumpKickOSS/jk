@@ -84,9 +84,12 @@ final class BuildLogic {
                 if (s.kind() == BuildLogicScripts.ScriptKind.GROOVY) {
                     for (BuildLogicGroovyHost.PinnedJar jar : BuildLogicGroovyHost.PINNED_JARS) {
                         ins.add(J.obj(
-                                "role", ROLE_GROOVY,
-                                "package", "maven:" + jar.group() + ":" + jar.artifact(),
-                                "version", jar.version()));
+                                "role",
+                                ROLE_GROOVY,
+                                "package",
+                                "maven:" + jar.group() + ":" + jar.artifact(),
+                                "version",
+                                jar.version()));
                     }
                 }
                 reads(m, ins);
@@ -220,8 +223,8 @@ final class BuildLogic {
                 if (p.getFileName().toString().equals(jar.fileName())) found = p;
             }
             if (found == null) {
-                throw new IllegalStateException("the Groovy script host's " + jar.fileName()
-                        + " is not among the action's inputs " + given);
+                throw new IllegalStateException(
+                        "the Groovy script host's " + jar.fileName() + " is not among the action's inputs " + given);
             }
             out.add(found);
         }
