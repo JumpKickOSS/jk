@@ -106,7 +106,11 @@ var realProjects = []realProject{
 		refTest: []string{"test", "-Dtest=!MySqlIntegrationTests,!PostgresIntegrationTests", "-Dsurefire.failIfNoSpecifiedTests=false"}},
 	{name: "quarkus-getting-started", repo: "quarkusio/quarkus-quickstarts", ref: "28076cfc10b3c179a92157dc98580550b1dfbed7", sub: "getting-started", shape: "Maven, Quarkus application", tool: "maven", usages: "GreetingService.greeting", java: 21},
 	{name: "mockito", repo: "mockito/mockito", ref: "v5.20.0", shape: "Gradle Kotlin DSL, multi-project (Java, Kotlin and Groovy tests)", tool: "gradle", usages: "Mockito.mock", java: 17,
-		refTest: []string{"test", "--continue"}},
+		// The core alone: the extensions' and integration tests' builds read mockito-core's test
+		// fixtures, which the pack refuses in a jkd workspace (docs/scoreboard.md, ticket 7).
+		refTest: []string{":mockito-core:test", "--continue"},
+		jkTest:  []string{"-m", "mockito-core", "--continue"},
+		jkBuild: []string{"-m", "mockito-core"}},
 	{name: "hoplite", repo: "sksamuel/hoplite", ref: "v2.9.0", shape: "Gradle Kotlin DSL, multi-project, Kotlin", tool: "gradle", usages: "ConfigLoaderBuilder.addSource", java: 17,
 		// Some modules' tests start Testcontainers (Vault, Consul, LocalStack); the core's run.
 		refTest: []string{":hoplite-core:test", ":hoplite-yaml:test", ":hoplite-json:test", ":hoplite-toml:test", "--continue"},
@@ -135,6 +139,8 @@ type sbStep struct {
 	Skipped  int      `json:"skipped,omitempty"`
 	Error    string   `json:"error,omitempty"`
 	Note     string   `json:"note,omitempty"`
+	// TestJDKs are the runtimes the plan said ran the tests ("tests run on <identity>: <members>").
+	TestJDKs []string `json:"testJdks,omitempty"`
 }
 
 // sbGraph is the answer to the project's usages question: the first, and the last of the asks
@@ -370,6 +376,7 @@ func scoreJK(t *testing.T, src, logs string, p realProject, limit time.Duration,
 	}
 	st, r = step("test", testArgs...)
 	st.Passed, st.Failed, st.Skipped = jkCases(r.stdout)
+	st.TestJDKs = testRuntimes(r.stdout)
 	if st.OK && st.Passed+st.Failed+st.Skipped == 0 {
 		st.Note = joinNote(st.Note, "exit 0, no case ran")
 	}
@@ -378,6 +385,25 @@ func scoreJK(t *testing.T, src, logs string, p realProject, limit time.Duration,
 	if _, err := os.Stat(filepath.Join(dir, "jk-guards.toml")); err != nil {
 		st.Note = joinNote(st.Note, "the project declares no guards")
 	}
+}
+
+// testRuntimes are the runtimes a jk -O jsonl test run's plan says ran its tests: the identity of
+// each "tests run on <identity>: <members>" line, once each.
+func testRuntimes(out string) []string {
+	var got []string
+	for _, ev := range looseEvents(out) {
+		d, ok := ev["diagnostic"].(map[string]any)
+		if !ok || ev["type"] != "diagnostic" {
+			continue
+		}
+		msg, _ := d["message"].(string)
+		if rest, ok := strings.CutPrefix(msg, "tests run on "); ok {
+			if id, _, ok := strings.Cut(rest, ": "); ok && !slices.Contains(got, id) {
+				got = append(got, id)
+			}
+		}
+	}
+	return got
 }
 
 // notBuilt are a jk -O jsonl run's "<member>: not built: <why>" warnings, once each.
@@ -1103,6 +1129,9 @@ func sbTableRow(r *sbResult) string {
 	test := verdict(jt)
 	if jt != nil {
 		test += " " + counts(jt)
+		if len(jt.TestJDKs) > 0 {
+			test += " on " + strings.Join(jt.TestJDKs, ", ")
+		}
 	}
 	if rt != nil {
 		ok := "pass"
@@ -1225,6 +1254,12 @@ func TestScoreboardParsers(t *testing.T) {
 	}
 	if got := sbShort("exited 70: \tat a.B(B.java:1) |\n\tat c"); got != "exited 70: at a.B(B.java:1) | at c" {
 		t.Errorf("sbShort: %q", got)
+	}
+	runtimes := testRuntimes(`{"type":"diagnostic","diagnostic":{"severity":"info","code":"java:test-jdk","message":"tests run on temurin-17.0.21.1: a, b"}}` + "\n" +
+		`{"type":"diagnostic","diagnostic":{"severity":"info","code":"java:test-jdk","message":"tests run on temurin-25.0.5: c"}}` + "\n" +
+		`{"type":"diagnostic","diagnostic":{"severity":"warning","message":"c: no JDK 17; they run on temurin-25.0.5"}}` + "\n")
+	if !slices.Equal(runtimes, []string{"temurin-17.0.21.1", "temurin-25.0.5"}) {
+		t.Errorf("testRuntimes: %q", runtimes)
 	}
 	if got := importNote("  1. maven-enforcer-plugin not imported\n  2. lint plugins: became [lint]\n  3. x: skipped; y\n"); got != "report: 3 items, 2 not mapped" {
 		t.Errorf("importNote: %q", got)
