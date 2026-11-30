@@ -76,6 +76,28 @@ class WorkspaceMergeTest {
         assertThat(merged.dependencies().of(Scope.MAIN)).isEmpty();
     }
 
+    /**
+     * A member folded with no sibling still takes the root's catalog pin: jkd plans {@code jk build
+     * -m guava} with guava alone, and its {@code error_prone_annotations.workspace = true} was left a
+     * {@code workspace:} reference no repository has.
+     */
+    @Test
+    void a_module_alone_takes_the_catalogs_pin() {
+        Workspace.WorkspaceDependency annotations = new Workspace.WorkspaceDependency(
+                "com.google.errorprone", "error_prone_annotations", VersionSelector.parse("2.41.0"), null, List.of());
+        JkBuild root = JkBuild.builder(new Project("com.google.guava", "guava-parent", "1", 0))
+                .workspace(new Workspace(List.of("guava"), Map.of("error_prone_annotations", annotations)))
+                .build();
+        JkBuild guava = newProject("guava", Map.of(Scope.MAIN, List.of(workspacePlaceholder("error_prone_annotations"))));
+
+        Dependency pinned = WorkspaceMerge.applyToModule(root, guava, List.of())
+                .dependencies()
+                .of(Scope.MAIN)
+                .getFirst();
+        assertThat(pinned.module()).isEqualTo("com.google.errorprone:error_prone_annotations");
+        assertThat(pinned.version().raw()).isEqualTo("2.41.0");
+    }
+
     /** The shared entry's exclusions come first, the edge's own after, each once. */
     @Test
     void a_shared_dependencys_own_exclusions_join_the_edges() {

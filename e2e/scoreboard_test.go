@@ -1165,9 +1165,11 @@ func sbTableRow(r *sbResult) string {
 		verdict(step(r.JK, "guard")), wall, peak}, " | ") + " |"
 }
 
-// sbShort is a message cut to its first 120 characters, the scratch paths dropped.
+// sbShort is a message cut to its first 120 characters, the scratch paths dropped and its
+// whitespace (a stack trace's tabs and newlines) one space.
 func sbShort(s string) string {
 	s = regexp.MustCompile(`/\S*/src/`).ReplaceAllString(s, "")
+	s = strings.Join(strings.Fields(s), " ")
 	if len(s) > 120 {
 		s = s[:117] + "..."
 	}
@@ -1220,6 +1222,9 @@ func TestScoreboardParsers(t *testing.T) {
 	}
 	if got, want := read(t, filepath.Join(dir, "jk.toml")), "name = \"a\"\n\n[java]\nversion = 17\n\n[java.manifest]\nk = \"v\"\n"; got != want {
 		t.Errorf("dropTable left:\n%s\nwant:\n%s", got, want)
+	}
+	if got := sbShort("exited 70: \tat a.B(B.java:1) |\n\tat c"); got != "exited 70: at a.B(B.java:1) | at c" {
+		t.Errorf("sbShort: %q", got)
 	}
 	if got := importNote("  1. maven-enforcer-plugin not imported\n  2. lint plugins: became [lint]\n  3. x: skipped; y\n"); got != "report: 3 items, 2 not mapped" {
 		t.Errorf("importNote: %q", got)
