@@ -77,6 +77,7 @@ func TestJavaDayOneExamples(t *testing.T) {
 		var sc struct {
 			Needs []string `toml:"needs"`
 			Check []string `toml:"check"`
+			Dev   bool     `toml:"dev"`
 		}
 		if b, err := os.ReadFile(filepath.Join(src, rel, "scenario.toml")); err == nil {
 			_ = toml.Unmarshal(b, &sc)
@@ -116,7 +117,13 @@ func TestJavaDayOneExamples(t *testing.T) {
 			steps[1] = append(steps[1], prefix+dayOneStep(t, e, pdir, &plog, "lock", "lock"))
 			steps[2] = append(steps[2], prefix+dayOneStep(t, e, pdir, &plog, "build", "build"))
 			steps[3] = append(steps[3], prefix+dayOneStep(t, e, pdir, &plog, "test", "test"))
-			steps[4] = append(steps[4], prefix+dayOneRun(t, e, pdir, &plog))
+			run := dayOneRun(t, e, pdir, &plog)
+			// A jk dev scenario's app needs what [dev.sidecars] starts (a database): jk run starts
+			// none under either jk (the Java jk's ExecPlans resolves sidecars for dev alone).
+			if sc.Dev && strings.HasPrefix(run, "exit") && fileHas(filepath.Join(dir, "jk.toml"), "[dev.sidecars]") {
+				run += " (a jk dev scenario: jk run starts no [dev.sidecars], under the Java jk too)"
+			}
+			steps[4] = append(steps[4], prefix+run)
 		}
 		for _, st := range steps {
 			cells = append(cells, strings.Join(st, "; "))
@@ -429,4 +436,10 @@ func dayOneProjects(dir string, checks []string) []string {
 	}
 	slices.SortStableFunc(found, func(a, b string) int { return pos(a) - pos(b) })
 	return found
+}
+
+// fileHas reports whether the file at p holds text.
+func fileHas(p, text string) bool {
+	b, err := os.ReadFile(p)
+	return err == nil && strings.Contains(string(b), text)
 }

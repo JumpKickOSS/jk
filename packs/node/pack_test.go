@@ -379,3 +379,35 @@ func TestAngularVitestReports(t *testing.T) {
 		t.Fatalf("Karma's builder is given Vitest's reporter: %v", test.Run.Exec.Argv)
 	}
 }
+
+// jk test -g runs a member's tests (the default tier's) unless [test] guard-suites leaves the
+// default tier out, and says the node pack has no guard lane (the Java-only jk ran a front end's
+// tests on every test run and no guard of its own).
+func TestPlanGuard(t *testing.T) {
+	files := map[string]string{"package.json": `{"scripts":{"build":"b","test":"node --test"}}`, "package-lock.json": "{}"}
+	guard := &protocol.BuildRequest{Tests: &protocol.TestSelection{Guard: true}}
+	cases := []struct {
+		name, tables string
+		want         []string
+		applied      []string
+		diag         string
+	}{
+		{"default guard suites", "", []string{"install", "build", "test"}, []string{"guard"}, "runs its tests"},
+		{"guard suites naming the default tier", `{"test":{"guard-suites":["default","integration"]}}`, []string{"install", "build", "test"}, []string{"guard"}, "runs its tests"},
+		{"guard suites leaving it out", `{"test":{"guard-suites":["integration"]}}`, []string{"install", "build"}, nil, "none of it"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			write(t, dir, files)
+			res := readAndPlan(t, dir, c.tables, "test", guard, nil)
+			if got := ids(res.Actions); !slices.Equal(got, c.want) || !slices.Equal(res.AppliedTests, c.applied) {
+				t.Fatalf("actions %v applied %v, want %v %v (diags %+v)", got, res.AppliedTests, c.want, c.applied, res.Diagnostics)
+			}
+			if len(res.Diagnostics) != 1 || res.Diagnostics[0].Severity != protocol.SeverityInfo ||
+				!strings.Contains(res.Diagnostics[0].Message, "no guard lane") || !strings.Contains(res.Diagnostics[0].Message, c.diag) {
+				t.Fatalf("diagnostics %+v", res.Diagnostics)
+			}
+		})
+	}
+}

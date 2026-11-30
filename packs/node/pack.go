@@ -7,6 +7,7 @@ import (
 	"io"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 
@@ -68,6 +69,9 @@ type member struct {
 	out     Output
 	warn    []string
 	nested  []string // member-relative directories of other members inside this one
+	// guardTier: jk test -g runs this member's tests, which are the default tier's: the workspace
+	// root's [test] guard-suites (else the member's own) names "default", or names nothing.
+	guardTier bool
 }
 
 // New returns a pack host.
@@ -176,6 +180,23 @@ func (p *Pack) memberRead(_ context.Context, in protocol.MemberReadParams) (prot
 	}
 	var cfg Config
 	var warn []string
+	var guardSuites []string // the last [test] guard-suites read, the root's ahead of the member's
+	guardSet := false
+	for _, raw := range []json.RawMessage{in.Tables, in.RootTables} {
+		if len(raw) == 0 {
+			continue
+		}
+		var tables map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &tables); err != nil {
+			return res, rpc.Errorf(rpc.CodeInvalidParams, "tables: %v", err)
+		}
+		var test struct {
+			GuardSuites *[]string `json:"guard-suites"`
+		}
+		if t := tables["test"]; len(t) > 0 && json.Unmarshal(t, &test) == nil && test.GuardSuites != nil {
+			guardSuites, guardSet = *test.GuardSuites, true
+		}
+	}
 	for _, raw := range []json.RawMessage{in.RootTables, in.Tables} {
 		if len(raw) == 0 {
 			continue
@@ -192,7 +213,8 @@ func (p *Pack) memberRead(_ context.Context, in protocol.MemberReadParams) (prot
 		cfg = merge(cfg, c)
 		warn = append(warn, w...)
 	}
-	m := &member{id: in.Member, dir: in.Dir, pj: pj, cfg: cfg, warn: warn}
+	m := &member{id: in.Member, dir: in.Dir, pj: pj, cfg: cfg, warn: warn,
+		guardTier: !guardSet || len(guardSuites) == 0 || slices.Contains(guardSuites, "default")}
 	for _, w := range in.Workspace {
 		if rel, err := filepath.Rel(in.Dir, w.Dir); err == nil && w.Member != in.Member && rel != "." && !strings.HasPrefix(rel, "..") {
 			m.nested = append(m.nested, filepath.ToSlash(rel))

@@ -28,7 +28,11 @@ var jkFiles = []string{"jk.toml", "jk-lock.toml", "jk-guards.toml", "jk-results.
 // want is what a verb plans for a member.
 type want struct {
 	build, tests bool
-	applied      []string // the parts of the test selection the tests honour
+	// guard: the selection is jk test -g's (the guard's suites, then the guard lanes): a member's
+	// tests run when its guard suites hold the default tier (member.guardTier); the node pack has
+	// no guard lane of its own, and says so.
+	guard   bool
+	applied []string // the parts of the test selection the tests honour
 }
 
 func wantFor(verb string, req *protocol.BuildRequest) want {
@@ -54,6 +58,10 @@ func wantFor(verb string, req *protocol.BuildRequest) want {
 	}
 	if len(sel.ExcludeTags) > 0 {
 		w.applied = append(w.applied, protocol.TestSelectionExcludeTags)
+	}
+	if sel.Guard {
+		w.guard = true
+		w.applied = append(w.applied, protocol.TestSelectionGuard)
 	}
 	return w
 }
@@ -87,7 +95,14 @@ func (p *Pack) plan(in protocol.PlanParams) (protocol.PlanResult, error) {
 			out.Diagnostics = append(out.Diagnostics, errDiag(pi.Member, "%s: no Node.js is bound to the member", m.label))
 			continue
 		}
-		acts, diags := memberActions(m, tok, plat, in.Verb, w, in.Env)
+		wm := w
+		if w.guard {
+			wm.tests = w.tests && m.guardTier
+			out.Diagnostics = append(out.Diagnostics, protocol.Diagnostic{Severity: protocol.SeverityInfo, Code: "node:guard",
+				Message: fmt.Sprintf("%s: the node pack has no guard lane; jk test -g runs %s", m.label,
+					map[bool]string{true: "its tests (the default tier's)", false: "none of it ([test] guard-suites leaves out the default tier)"}[wm.tests])})
+		}
+		acts, diags := memberActions(m, tok, plat, in.Verb, wm, in.Env)
 		out.Actions = append(out.Actions, acts...)
 		out.Diagnostics = append(out.Diagnostics, diags...)
 		for _, a := range acts {

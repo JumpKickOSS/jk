@@ -11,7 +11,8 @@ import (
 // front end included (JK-RM3D1). jkd plans the front end first and then the Java members in one
 // call, so the guard is planned once over all of them; the front end is a module of the guard's
 // model (its manifest and edges), as under jk's engine. A layer naming each member is populated,
-// and an edge the rule forbids (app to web) bites.
+// and an edge the rule forbids (app to web) bites. jk test -g runs the front end's tests and the
+// guard lanes, the node pack saying it has none of its own.
 func TestJavaGuardWholeWorkspace(t *testing.T) {
 	for _, tool := range []string{"node", "npm"} {
 		if _, err := exec.LookPath(tool); err != nil {
@@ -59,6 +60,12 @@ why    = "the module graph is the architecture"
 	}
 	if strings.Count(out, "guards:") != 1 || !strings.Contains(out, "over 3 members") {
 		t.Errorf("want one guard over three members (lib, app and the front end): %s", r)
+	}
+	// jk test -g: the front end's tests (the default tier's) and the guard lanes, one job (JK-VV62Q).
+	r = e.jk(dir, "-O", "jsonl", "test", "-g", "--rerun")
+	if r.code != 0 || !strings.Contains(r.stdout, "the page greets") || !strings.Contains(r.stdout, "no guard lane") ||
+		!strings.Contains(r.stdout, "over 3 members") {
+		t.Fatalf("jk test -g over a workspace with a front end: exit %d\n%s%s", r.code, r.stdout, r.stderr)
 	}
 	writeFile(t, filepath.Join(dir, "jk-guards.toml"), rules(`"lib"`))
 	r = e.jk(dir, "-O", "jsonl", "guard")
