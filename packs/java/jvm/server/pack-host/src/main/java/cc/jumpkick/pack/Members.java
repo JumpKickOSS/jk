@@ -202,19 +202,25 @@ final class Members {
         JkBuild build;
         JkBuild local;
         try {
-            String text = Manifests.flatText(toml, javaRoot != null);
-            // A root that lists itself (a split-off front end beside it) is parsed as the module it is.
-            if (id.equals(".") && JavaWorkspace.listsItself(dir)) text = ManifestTranslation.withoutMemberList(text);
-            local = JkBuildParser.parseLocal(text, toml);
-            if (javaRoot != null) {
-                // jk's own model: inheritance from the root, workspace dependencies and managed
-                // pins, as jk's engine reads the member. Sibling edges still come from the member's
-                // own text (local), where a sibling is still a workspace reference.
-                build = JkBuildParser.parse(toml);
-            } else {
-                String prefix = inheritedFromRoot(local, p, pack, rootPack);
-                build = prefix.isEmpty() ? local : JkBuildParser.parseLocal(prefix + text, toml);
-            }
+            // A short name the catalog here lacks fetches the library registry, then reads again.
+            JkBuild[] read = LibraryRegistry.reading(J.bool(p, "offline"), () -> {
+                String flat = Manifests.flatText(toml, javaRoot != null);
+                // A root that lists itself (a split-off front end beside it) is parsed as the module it is.
+                String text = id.equals(".") && JavaWorkspace.listsItself(dir)
+                        ? ManifestTranslation.withoutMemberList(flat)
+                        : flat;
+                JkBuild l = JkBuildParser.parseLocal(text, toml);
+                if (javaRoot != null) {
+                    // jk's own model: inheritance from the root, workspace dependencies and managed
+                    // pins, as jk's engine reads the member. Sibling edges still come from the
+                    // member's own text (local), where a sibling is still a workspace reference.
+                    return new JkBuild[] {l, JkBuildParser.parse(toml)};
+                }
+                String prefix = inheritedFromRoot(l, p, pack, rootPack);
+                return new JkBuild[] {l, prefix.isEmpty() ? l : JkBuildParser.parseLocal(prefix + text, toml)};
+            });
+            local = read[0];
+            build = read[1];
         } catch (JkBuildParseException | IOException | IllegalStateException e) {
             // A battery's table jk's model refuses for want of the plugin (none is installed in
             // the pack): say that the pack does not build it, not that a plugin is missing.
@@ -285,12 +291,35 @@ final class Members {
                 "dependsOn", dependsOn,
                 "toolchains", J.list(J.obj("kind", JdkToolchain.KIND, "request", release, "level", release)),
                 "packages", packages,
+                "sourceRoots", sourceRoots(m),
                 "section",
                         J.obj(
                                 "group", m.project().group(),
                                 "release", m.release(),
                                 "layout", m.simpleLayout() ? "simple" : "traditional"),
                 "diagnostics", diags);
+    }
+
+    /**
+     * The member-relative directories its compiles read sources from: every language's main and
+     * test roots ({@link Langs#roots}) and the {@code extra-src} entries. A {@code .java} file
+     * under none of them (one under {@code src/test/resources}, a fixture) is never compiled, and
+     * jkd's graph stops waiting for exact facts of it.
+     */
+    static List<Object> sourceRoots(Member m) {
+        Set<String> out = new LinkedHashSet<>();
+        out.addAll(Langs.roots(m, false));
+        out.addAll(Langs.roots(m, true));
+        for (String extra : m.build().build().extraSrc()) out.add(slashed(extra));
+        for (String extra : m.build().build().testExtraSrc()) out.add(slashed(extra));
+        return new ArrayList<>(out);
+    }
+
+    private static String slashed(String rel) {
+        String s = rel.replace('\\', '/');
+        while (s.startsWith("./")) s = s.substring(2);
+        while (s.endsWith("/") && s.length() > 1) s = s.substring(0, s.length() - 1);
+        return s.isEmpty() ? "." : s;
     }
 
     /**

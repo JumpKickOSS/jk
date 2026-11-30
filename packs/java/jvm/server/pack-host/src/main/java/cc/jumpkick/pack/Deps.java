@@ -307,7 +307,15 @@ final class Deps {
         List<Object> declared = new ArrayList<>();
         RepoGroup repos = null;
         for (Map<String, Object> add : J.maps(p, "add")) {
-            Named n = named(J.str(add, "package", ""), catalog);
+            Named n;
+            try {
+                n = named(J.str(add, "package", ""), catalog);
+            } catch (Rpc.Failure unknown) {
+                // A short name the catalog here lacks: fetch the library registry, then ask again.
+                if (!LibraryRegistry.fetch(J.bool(p, "offline"))) throw unknown;
+                catalog = LibraryCatalog.forProject(m.dir());
+                n = named(J.str(add, "package", ""), catalog);
+            }
             Scope scope = scope(J.str(add, "scope"));
             String version = J.str(add, "version");
             if (version == null || version.isBlank()) version = n.version();

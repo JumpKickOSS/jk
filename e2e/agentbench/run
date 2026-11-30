@@ -108,12 +108,8 @@ def setup_jkd(base: Path) -> dict:
         raise SystemExit("packs/java/lib is missing: run packs/java/assemble.sh (or copy it) first")
     home = base / "jkhome"
     home.mkdir(parents=True, exist_ok=True)
-    # The store's library registry (short names such as easymock to coordinates), as the e2e helpers
-    # seed it (packs/java/javatest): the corpus manifests name libraries by short name.
-    registry = owner_home() / ".jk" / "store" / "libs.global.toml"
-    if registry.exists() and not (home / "store" / "libs.global.toml").exists():
-        (home / "store").mkdir(parents=True, exist_ok=True)
-        shutil.copy2(registry, home / "store" / "libs.global.toml")
+    # No library registry is seeded: the corpus manifests name libraries by short name (easymock),
+    # and the pack fetches the registry on the first read that needs it, as on a new user's home.
     return {"JK_HOME": str(home), "JK_PACKS": str(TREE / "packs"),
             "PATH": str(bindir) + os.pathsep + os.environ.get("PATH", "")}
 
