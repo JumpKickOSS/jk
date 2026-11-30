@@ -2,6 +2,7 @@
 package cc.jumpkick.mvn;
 
 import cc.jumpkick.compat.ImportReport;
+import cc.jumpkick.config.JavaRelease;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.Feature;
 import cc.jumpkick.model.Features;
@@ -276,7 +277,7 @@ final class ProfileMapping {
     /**
      * {@code maven.compiler.*} properties and the compiler plugin's {@code <compilerArgs>} →
      * {@code [profiles.<id>] javac}; an {@code argLine} property → {@code jvm-args}. A level below
-     * jk's floor is raised the same way the module's own is.
+     * the oldest {@code --release} a current javac has is raised to it, as the module's own is.
      */
     private boolean mapCompiler(Profile profile) {
         List<String> javac = new ArrayList<>();
@@ -285,7 +286,7 @@ final class ProfileMapping {
             Optional<Integer> level = PluginFacts.javaLevel(props.getProperty(key));
             if (level.isPresent()) {
                 javac.add("--release");
-                javac.add(Integer.toString(Math.max(PluginFacts.JAVA_FLOOR, level.get())));
+                javac.add(Integer.toString(Math.max(JavaRelease.OLDEST, level.get())));
                 break;
             }
         }

@@ -273,8 +273,7 @@ class PomPluginImportTest {
                 """);
         assertThat(result.jkBuild().project().javadocMode()).isEqualTo(JavadocMode.LENIENT);
         assertThat(JkBuildRenderer.render(result.jkBuild())).contains("javadoc  = true");
-        assertThat(messages(result))
-                .anyMatch(m -> m.contains("<additionalDependencies> (commons-io) not imported"));
+        assertThat(messages(result)).anyMatch(m -> m.contains("<additionalDependencies> (commons-io) not imported"));
     }
 
     @Test
@@ -535,10 +534,12 @@ class PomPluginImportTest {
         assertThat(below.jkBuild().project().jdk())
                 .as("a pin below the floor is dropped, not written")
                 .isNull();
-        assertThat(below.jkBuild().project().java()).isEqualTo(17);
+        assertThat(below.jkBuild().project().java())
+                .as("the level is kept: the toolchain JDK compiles it with --release 8")
+                .isEqualTo(8);
         assertThat(messages(below))
                 .anyMatch(m -> m.equals("toolchain JDK 8 is below JumpKick's minimum 17; no jdk written"));
-        assertThat(messages(below)).anyMatch(m -> m.startsWith("<target> 8 raised to java = 17"));
+        assertThat(messages(below)).anyMatch(m -> m.startsWith("<target> 8 kept as java = 8"));
     }
 
     @Test

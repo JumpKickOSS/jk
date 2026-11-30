@@ -11,7 +11,7 @@ package cc.jumpkick.config;
  */
 public final class JavaRelease {
 
-    /** The lowest {@code java} jk builds for without a word; {@code jk import} raises a declared level to it. */
+    /** The lowest {@code java} jk builds for without a word; {@code jk import} keeps a lower declared level. */
     public static final int FLOOR = 17;
 
     /** The oldest {@code --release} a current javac accepts. */

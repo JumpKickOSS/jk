@@ -128,18 +128,32 @@ class MavenImportRoundTripTest {
     }
 
     @Test
-    void a_source_8_pom_is_raised_to_the_floor_with_a_row() {
+    void a_source_8_pom_keeps_its_level_with_a_row() {
+        // commons-io: FileSystems.newFileSystem(path, null) compiles at 8 and is ambiguous from 13.
         var result = importer.importFromBytes(levelPom(
                         "<maven.compiler.source>1.8</maven.compiler.source><maven.compiler.target>1.8</maven.compiler.target>")
                 .getBytes(StandardCharsets.UTF_8));
         String rendered = JkBuildRenderer.render(result.jkBuild());
-        assertThat(rendered).contains("java     = 17").doesNotContain("jdk");
-        assertThat(JkBuildParser.parse(rendered).project().java()).isEqualTo(17);
+        assertThat(rendered).contains("java     = 8\n").doesNotContain("jdk");
+        assertThat(JkBuildParser.parse(rendered).project().java()).isEqualTo(8);
         assertThat(result.report().issues())
                 .extracting(i -> i.message())
                 .contains(
-                        "maven.compiler.target 8 raised to java = 17, JumpKick's minimum. Set java = 8 back if it needs a"
-                                + " removed API");
+                        "maven.compiler.target 8 kept as java = 8, below JumpKick's minimum 17: compiled with --release 8");
+    }
+
+    @Test
+    void a_level_no_current_javac_targets_is_raised_to_the_oldest_it_does() {
+        var result = importer.importFromBytes(levelPom(
+                        "<maven.compiler.source>1.6</maven.compiler.source><maven.compiler.target>1.6</maven.compiler.target>")
+                .getBytes(StandardCharsets.UTF_8));
+        assertThat(JkBuildParser.parse(JkBuildRenderer.render(result.jkBuild()))
+                        .project()
+                        .java())
+                .isEqualTo(8);
+        assertThat(result.report().issues())
+                .extracting(i -> i.message())
+                .contains("maven.compiler.target 6 raised to java = 8, the oldest --release a current javac has");
     }
 
     private static String levelPom(String properties) {

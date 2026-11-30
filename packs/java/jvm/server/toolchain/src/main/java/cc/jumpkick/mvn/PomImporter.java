@@ -5,6 +5,7 @@ import cc.jumpkick.cache.Cas;
 import cc.jumpkick.compat.ImportReport;
 import cc.jumpkick.compat.ImportedKotlin;
 import cc.jumpkick.compat.NodeImportMapping;
+import cc.jumpkick.config.JavaRelease;
 import cc.jumpkick.config.UserConfigEditor;
 import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.http.Http;
@@ -739,9 +740,16 @@ public final class PomImporter {
         if (declared.isEmpty()) return 25;
         int release = declared.get().release();
         if (release >= PluginFacts.JAVA_FLOOR) return release;
-        report.warning(declared.get().origin() + " " + release + " raised to java = " + PluginFacts.JAVA_FLOOR
-                + ", JumpKick's minimum. Set java = " + release + " back if it needs a removed API");
-        return PluginFacts.JAVA_FLOOR;
+        if (release >= JavaRelease.OLDEST) {
+            // Kept: the toolchain JDK cross-compiles with --release, as Maven's newer javac does; a
+            // raise would change what compiles (an API overload added later is ambiguous at 17).
+            report.warning(declared.get().origin() + " " + release + " kept as java = " + release
+                    + ", below JumpKick's minimum " + PluginFacts.JAVA_FLOOR + ": compiled with --release " + release);
+            return release;
+        }
+        report.warning(declared.get().origin() + " " + release + " raised to java = " + JavaRelease.OLDEST
+                + ", the oldest --release a current javac has");
+        return JavaRelease.OLDEST;
     }
 
     private static @Nullable String toolchainPin(Model model, ImportReport.Builder report) {
