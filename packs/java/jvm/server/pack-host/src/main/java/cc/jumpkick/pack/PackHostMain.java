@@ -429,8 +429,8 @@ public final class PackHostMain {
 
         /**
          * {@code JK_PACK_JAVA_ONE_TOOLS=1}: the test pool shares the compiler's process (the runtime
-         * hosts design's one tools host) instead of driving suites in a small JVM of its own. A launch
-         * setting while the two are measured against each other; off by default.
+         * hosts design's one tools host) instead of driving suites in a small JVM of its own; implied
+         * by {@link #oneHost}.
          */
         static boolean oneToolsProcess() {
             return oneHost()
@@ -439,13 +439,16 @@ public final class PackHostMain {
         }
 
         /**
-         * {@code JK_PACK_JAVA_ONE_HOST=1}: the planner and the tools host are one process (the
-         * runtime hosts design's option B, WorkerLaunch.servedBy "host"): the host serves the
-         * compiler and test pools itself. Its launch must then be the compiler's (G1, its memory):
-         * a measurement setting, off by default.
+         * The planner and the tools host are one process (the runtime hosts design's option B,
+         * WorkerLaunch.servedBy "host"), as jk's engine planned, compiled and drove tests in one
+         * JVM: the host serves the compiler and test pools itself, so its launch (pack.json) is the
+         * compiler's ({@link #javacArgv}: G1, its memory). Measured against the split on jk's tree
+         * and commons-lang (e2e/BENCH.md, "The JVM tree"): one JVM where there were three, lower at
+         * every peak and at rest. {@code JK_PACK_JAVA_ONE_HOST=0} splits them again (a planner,
+         * a javac worker and a junit driver), for measuring.
          */
         static boolean oneHost() {
-            return EnvValues.parseBool(ProcessEnv.get("JK_PACK_JAVA_ONE_HOST")).orElse(false);
+            return EnvValues.parseBool(ProcessEnv.get("JK_PACK_JAVA_ONE_HOST")).orElse(true);
         }
 
         /** The share of a javac worker's memory its heap may grow to. */
