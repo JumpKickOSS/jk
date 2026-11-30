@@ -10,6 +10,7 @@ import cc.jumpkick.host.Classpaths;
 import cc.jumpkick.host.Os;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.host.ProcessEnv;
+import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.jdk.JdkFingerprint;
 import cc.jumpkick.jsonl.MiniJson;
 import cc.jumpkick.plugin.process.PluginMain;
@@ -154,7 +155,7 @@ final class CaseRun {
             return new PackWorkerMain.Outcome("succeeded", 0, List.of(), 0);
         }
         int jvms = queue == null ? 1 : Math.min(want, queue.size());
-        long ranFrom = System.nanoTime();
+        long ranFrom = Clock.SYSTEM.nanos();
         int exit;
         if (jvms <= 1) {
             Path argfile = argfile(scratch, 0, cp, tmpRoot, reads.flags(), List.of("--scan-classpath=" + scan), tags);
@@ -166,7 +167,7 @@ final class CaseRun {
         if (exit != 0 && J.num(spec, "heapBytes", 0) > 0) {
             exit = climb(exit, jvms, cp, childEnv, tmpRoot, scratch, scan, javaHome, reads, tags);
         }
-        long ranMs = (System.nanoTime() - ranFrom) / 1_000_000;
+        long ranMs = (Clock.SYSTEM.nanos() - ranFrom) / 1_000_000;
         if (wallsFile != null && !classWalls.isEmpty()) rememberWalls(wallsFile, walls, queue, jvms, ranMs);
         String uncacheable = settleReads(reads, cp, javaHome, results, env.keySet());
         PathUtil.deleteRecursively(scratch);

@@ -111,7 +111,7 @@ public final class PackWorkerMain {
      */
     static void settleBeforeTestJvms() {
         if (!compilesHere || TOOLS_RUNNING.get() != 0) return;
-        long now = System.nanoTime();
+        long now = Clock.SYSTEM.nanos();
         long last = SETTLED.get();
         if (last != 0 && now - last < SETTLE_EVERY_NANOS) return;
         if (!SETTLED.compareAndSet(last, now)) return;
@@ -315,8 +315,7 @@ public final class PackWorkerMain {
                 // The war and the OCI image (Bundles).
                 if (BundleOps.OPS.contains(op)) yield BundleOps.run(x, op, spec);
                 // What a member ships beside its jar, jk install and jk publish (Shipping).
-                if (!ShipOps.OPS.contains(op))
-                    throw new Rpc.Failure(Rpc.INVALID_PARAMS, pool + ": unknown op " + op);
+                if (!ShipOps.OPS.contains(op)) throw new Rpc.Failure(Rpc.INVALID_PARAMS, pool + ": unknown op " + op);
                 yield ShipOps.run(x, op, spec);
             }
         };

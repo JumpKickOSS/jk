@@ -57,10 +57,7 @@ class PackWorkerMainTest {
     @SuppressWarnings("unchecked")
     private static Map<String, Object> pool(List<Object> pools, String name) {
         return ((List<Map<String, Object>>) (List<?>) pools)
-                .stream()
-                        .filter(w -> name.equals(w.get("pool")))
-                        .findFirst()
-                        .orElseThrow();
+                .stream().filter(w -> name.equals(w.get("pool"))).findFirst().orElseThrow();
     }
 
     @Test
