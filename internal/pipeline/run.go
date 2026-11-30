@@ -244,8 +244,10 @@ func (p *Pipeline) runVerb(ctx context.Context, job *daemon.Job, verb string, re
 	procs := newProcGroup()
 	job.SetControl(procs.control)
 	defer job.SetControl(nil)
+	fetcher := &packageFetcher{p: p, offline: req.Offline, creds: creds.Store{Dir: filepath.Join(p.cfg.Home, "creds")}, asker: newCredsAsker(mgr)}
+	p.prefetchPackages(ctx, plan, fetcher)
 	x := mgr.Executor(plan, pack.RunOptions{Sink: pack.EventSinkFunc(r.packEvent), LookupEnv: env.lookup, Env: env.environ(), Force: req.Force, Offline: req.Offline,
-		Packages: &packageFetcher{p: p, offline: req.Offline, creds: creds.Store{Dir: filepath.Join(p.cfg.Home, "creds")}, asker: newCredsAsker(mgr)}, OnProcess: procs.add,
+		Packages: fetcher, OnProcess: procs.add,
 		Quarantined: r.quarantineHolds(w.Root), RerunTests: req.RerunTests})
 	mode := sched.FailFast
 	if req.KeepGoing {

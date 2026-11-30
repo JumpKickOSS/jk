@@ -110,8 +110,10 @@ type Pipeline struct {
 	binding map[string]chan struct{}
 	// prefetched is the staged requests a background fetch was started for, at the installs count.
 	prefetched map[string]int
-	bg         context.Context
-	bgCancel   context.CancelFunc
+	// prefetchedFiles is the package files a background prefetch took on, by digest.
+	prefetchedFiles map[string]bool
+	bg              context.Context
+	bgCancel        context.CancelFunc
 
 	pkgChecked sync.Map    // laid-down package file -> time.Time its use was last marked
 	maint      maintenance // the cache's retention passes (maintain.go)
@@ -181,7 +183,8 @@ func New(cfg Config) (*Pipeline, error) {
 	}
 	p := &Pipeline{cfg: cfg, log: log, workspaces: map[string]*wsEntry{}, dirRoots: map[string]string{},
 		bindings: map[string]protocol.BoundToolchain{}, homes: map[string]string{}, unbound: map[string]int{},
-		binding: map[string]chan struct{}{}, prefetched: map[string]int{}}
+		binding: map[string]chan struct{}{}, prefetched: map[string]int{},
+		prefetchedFiles: map[string]bool{}}
 	p.bg, p.bgCancel = context.WithCancel(context.Background())
 	if cfg.Containment == nil {
 		cfg.Containment = proc.NoContainment()

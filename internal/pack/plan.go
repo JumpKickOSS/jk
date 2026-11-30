@@ -86,7 +86,7 @@ type Plan struct {
 	Reused, Asked int
 	// AppliedTests is, per pack, the parts of the request's test selection its plan honoured.
 	AppliedTests map[string][]string
-	// Packages is, per pack, what its deps/resolve answered (a ResolveOnly plan), in its order.
+	// Packages is, per pack, what its deps/resolve answered, in its order.
 	Packages map[string][]protocol.ResolvedPackage
 	// session holds the calls the plan answered from the plan cache, for Prime.
 	session *planSession
@@ -322,12 +322,10 @@ func (m *Manager) plan(ctx context.Context, req PlanRequest, ps *planSession) (*
 		if len(r.Changes) > 0 {
 			plan.Changes[p] = r.Changes
 		}
-		if req.ResolveOnly {
-			if plan.Packages == nil {
-				plan.Packages = map[string][]protocol.ResolvedPackage{}
-			}
-			plan.Packages[p] = r.Packages
+		if plan.Packages == nil {
+			plan.Packages = map[string][]protocol.ResolvedPackage{}
 		}
+		plan.Packages[p] = r.Packages
 		for _, pkg := range r.Packages {
 			resolved[p][pkg.Package+"@"+pkg.Version] = pkg
 			resolved[p][pkg.Package] = pkg
