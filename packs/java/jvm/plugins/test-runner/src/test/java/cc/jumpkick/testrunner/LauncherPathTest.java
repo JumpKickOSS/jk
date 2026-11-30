@@ -76,7 +76,6 @@ class LauncherPathTest {
         }
     }
 
-
     // --- the one tag filter --------------------------------------------------
 
     @Test
