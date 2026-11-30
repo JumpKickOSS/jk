@@ -19,21 +19,23 @@ class TestJdkTest {
     }
 
     /**
-     * A member asks for two JDKs: its own (a floor) and, role test, its tests' line: the tests'
-     * level, never below the runner's 17, or the jdk table's major when it declares one.
+     * A member asks for two JDKs: its own (a floor) and, role test, its tests' level, never below
+     * the runner's 17, as a soft request (the nearest installed JDK at or above it, as jk's engine
+     * chose: nothing downloaded while one is installed); the jdk table's major, when it declares
+     * one, exactly.
      */
     @Test
     void aMemberAsksForItsTestsLineBesideItsOwnJdk(@TempDir Path dir) throws Exception {
         assertThat(J.maps(read(dir, "[java]\nversion = 17\n"), "toolchains"))
                 .extracting(t -> J.str(t, "role", "") + "|" + J.str(t, "request") + "|" + J.str(t, "level"))
-                .containsExactly("|17|17", "test|>=17 <18|17");
+                .containsExactly("|17|17", "test|17|17");
         assertThat(J.maps(read(dir, "[java]\nversion = 8\n"), "toolchains"))
                 .extracting(t -> J.str(t, "role", "") + "|" + J.str(t, "request"))
                 .as("a level below the runner's runs its tests on 17, as jk's engine raised it")
-                .containsExactly("|8", "test|>=17 <18");
+                .containsExactly("|8", "test|17");
         assertThat(J.maps(read(dir, "[java]\nversion = 17\njdk = { version = \"21\" }\n"), "toolchains"))
                 .extracting(t -> J.str(t, "role", "") + "|" + J.str(t, "request"))
-                .as("the jdk table names the tests' line")
+                .as("the jdk table names the tests' line, exactly")
                 .containsExactly("|17", "test|>=21 <22");
     }
 
@@ -62,8 +64,8 @@ class TestJdkTest {
 
     /**
      * The test role's binding wins; without one the member's JDK serves, or the pack's when the
-     * member's is older than the runner; the plan says which JDK ran whose tests and whose fell
-     * back from their line.
+     * member's is older than the runner; the plan says which JDK ran whose tests, whose run on the
+     * nearest installed line, and whose declared line could not be had.
      */
     @Test
     @SuppressWarnings("unchecked")
@@ -87,15 +89,21 @@ class TestJdkTest {
         Members members = new Members(() -> "s");
         members.read(J.obj("member", "a", "dir", a.toString()));
         members.read(J.obj("member", "b", "dir", b.toString()));
+        Path c = Files.createDirectories(dir.resolve("c"));
+        Files.writeString(c.resolve("jk.toml"), "name = \"c\"\n[java]\nversion = 17\njdk = { version = \"17\" }\n");
+        members.read(J.obj("member", "c", "dir", c.toString()));
         runs.ran(members.get("a"), t17);
         runs.ran(members.get("b"), t25);
+        runs.ran(members.get("c"), t25);
         assertThat(runs.diagnostics())
                 .extracting(d ->
                         J.str((Map<String, Object>) d, "severity") + ": " + J.str((Map<String, Object>) d, "message"))
                 .containsExactly(
                         "info: tests run on temurin-17.0.21: a",
-                        "info: tests run on temurin-25.0.5: b",
-                        "warning: b: no JDK 17; they run on temurin-25.0.5 (offline, or no JDK of that line could be downloaded)",
+                        "info: tests run on temurin-25.0.5: b, c",
+                        "warning: c: no JDK 17; they run on temurin-25.0.5 (offline, or no JDK of that line could be downloaded)",
+                        "info: b: no JDK 17; they run on temurin-25.0.5, the nearest installed (a jdk table's version"
+                                + " runs them on that line, downloaded when absent)",
                         "info: a: java.base opened to the tests (java = 8, on JDK 17), as the JDKs of their level allowed"
                                 + " reflection into it");
     }

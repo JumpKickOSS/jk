@@ -18,17 +18,17 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 
 /**
- * The JDK a member's tests run on. A JDK is a soft preference for building: any JDK at or above the
- * member's level compiles it and takes its cache hits. Tests are another matter: a suite sees its
- * JDK's locales, zones and encapsulation, so jk's engine ran them on the JDK it ensured for the
- * module's level (downloading it when absent, {@code SetupSteps.ensureJdk}), and a Gradle build runs
- * them on its toolchain. The pack asks jkd for that JDK as a second request of the member's, role
- * {@value #ROLE}: the line of the {@code jdk} table's version when the member declares one (the
- * user's say, and the way to keep tests on a JDK already installed), else of the tests' level
- * ({@code [java.javac.test] release}, else {@code java}), never below {@link #RUNNER_FLOOR}. jkd binds
- * an installed JDK of that line, else downloads one, but only for a job that runs the member's
- * tests (the request's stage {@code test}: a build that skips them fetches nothing); offline, it
- * leaves the role out with a note and the tests run on the member's JDK, said by the plan.
+ * The JDK a member's tests run on. A JDK is a soft preference: any JDK at or above the member's
+ * level compiles it and takes its cache hits, and its tests run on an installed JDK of their own
+ * line when there is one, as jk's engine ran them ({@code JdkResolution}'s level tier: an installed
+ * JDK of exactly the module's major, else the nearest above it, never a download for a level). The
+ * pack asks jkd for it as a second request of the member's, role {@value #ROLE}: the tests' level
+ * ({@code [java.javac.test] release}, else {@code java}, never below {@link #RUNNER_FLOOR}) as a
+ * soft request, which jkd binds to the nearest installed JDK at or above it and downloads nothing
+ * while one is installed. A {@code jdk} table's version is the user's say: its line exactly,
+ * downloaded when absent, but only for a job that runs the member's tests (the request's stage
+ * {@code test}: a build that skips them fetches nothing); offline, it leaves the role out with a
+ * note and the tests run on the member's JDK, said by the plan.
  */
 final class TestJdk {
 
@@ -58,7 +58,16 @@ final class TestJdk {
         return m.build().javac().testRelease(m.release());
     }
 
-    /** {@code m}'s request for its tests' JDK: any build of the {@link #level} line. */
+    /** Whether {@code m}'s {@code jdk} table names a version: its tests then want that line exactly. */
+    static boolean declared(Members.Member m) {
+        return Project.majorOf(m.project().jdkSpec().version()) > 0;
+    }
+
+    /**
+     * {@code m}'s request for its tests' JDK: the {@link #level} as a soft request (the nearest
+     * installed JDK at or above it), or any build of exactly that line when the {@code jdk} table
+     * names it.
+     */
     static Map<String, Object> request(Members.Member m) {
         int level = level(m);
         return J.obj(
@@ -67,11 +76,11 @@ final class TestJdk {
                 "role",
                 ROLE,
                 "request",
-                ">=" + level + " <" + (level + 1),
+                declared(m) ? ">=" + level + " <" + (level + 1) : Integer.toString(level),
                 "level",
                 Integer.toString(level),
-                // jkd downloads it only for a job that runs the member's tests (a build that
-                // skips them binds an installed one, or none).
+                // jkd downloads it (when nothing installed satisfies it) only for a job that
+                // runs the member's tests (a build that skips them binds an installed one, or none).
                 "stage",
                 "test");
     }
@@ -88,13 +97,14 @@ final class TestJdk {
 
     /**
      * One plan's test JDKs: the role bindings jkd sent, which JDK each member's tests got, and the
-     * plan's lines saying so (which JDK ran whose tests, whose tests fell back to another line,
-     * whose got {@code java.base} opened).
+     * plan's lines saying so (which JDK ran whose tests, whose run on the nearest installed line,
+     * whose declared line could not be had, whose got {@code java.base} opened).
      */
     static final class Runs {
         private final Map<String, Planner.Jdk> bound = new TreeMap<>();
         private final Map<String, List<String>> byJdk = new TreeMap<>();
         private final Map<String, List<String>> fellBack = new TreeMap<>();
+        private final Map<String, List<String>> nearest = new TreeMap<>();
         private final Map<String, List<String>> opened = new TreeMap<>();
 
         /** Takes {@code b} when it is a test role's binding; false for the member's own. */
@@ -123,7 +133,8 @@ final class TestJdk {
             int feature = Planner.feature(Path.of(jdk.home()));
             int level = level(m);
             if (feature != level) {
-                fellBack.computeIfAbsent("JDK " + level + "; they run on " + name, k -> new ArrayList<>())
+                (declared(m) ? fellBack : nearest)
+                        .computeIfAbsent("JDK " + level + "; they run on " + name, k -> new ArrayList<>())
                         .add(m.name());
             }
             int release = testRelease(m);
@@ -133,12 +144,16 @@ final class TestJdk {
             }
         }
 
-        /** The plan's lines: an info per JDK, a warning per fallback, an info per opened level. */
+        /** The plan's lines: an info per JDK and per nearest line, a warning per declared line missed, an info per opened level. */
         List<Object> diagnostics() {
             List<Object> out = new ArrayList<>();
             byJdk.forEach((jdk, ms) -> out.add(line("info", "tests run on " + jdk + ": " + names(ms))));
             fellBack.forEach((what, ms) -> out.add(line(
                     "warning", names(ms) + ": no " + what + " (offline, or no JDK of that line could be downloaded)")));
+            nearest.forEach((what, ms) -> out.add(line(
+                    "info",
+                    names(ms) + ": no " + what + ", the nearest installed (a jdk table's version runs them on"
+                            + " that line, downloaded when absent)")));
             opened.forEach((what, ms) -> out.add(line(
                     "info",
                     names(ms) + ": java.base opened to the tests (" + what
