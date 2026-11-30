@@ -143,6 +143,13 @@ func (st *wsState) kick() {
 // stopWorking marks the worker idle. Caller holds st.mu.
 func (st *wsState) stopWorking() {
 	st.working = false
+	pending := false
+	for _, m := range st.members {
+		pending = pending || m.Pending
+	}
+	if !pending {
+		st.settled = st.svc.cfg.Now()
+	}
 	if st.loopCancel != nil {
 		st.loopCancel()
 		st.loopCancel = nil

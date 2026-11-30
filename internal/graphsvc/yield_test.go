@@ -2,6 +2,7 @@ package graphsvc
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 )
@@ -52,7 +53,7 @@ func TestBackgroundPassYieldsToJobs(t *testing.T) {
 		if n := src.callCount(); n != 0 || !pending(st) {
 			t.Fatalf("%d exact calls while a job runs (pending %v)", n, pending(st))
 		}
-		s.JobFinished(root)
+		s.JobFinished(root, true)
 		deadline := time.Now().Add(10 * time.Second)
 		for pending(st) || src.callCount() == 0 {
 			if time.Now().After(deadline) {
@@ -84,7 +85,7 @@ func TestBackgroundPassYieldsToJobs(t *testing.T) {
 		}
 		close(gate)
 		src.set(func(f *fakeSource) { f.gate = nil })
-		s.JobFinished(root + "/sub")
+		s.JobFinished(root+"/sub", true)
 		deadline := time.Now().Add(10 * time.Second)
 		for pending(st) || src.callCount() < 2 {
 			if time.Now().After(deadline) {
@@ -121,7 +122,74 @@ func TestBackgroundPassYieldsToJobs(t *testing.T) {
 		if src.callCount() != 1 || pending(st) {
 			t.Errorf("%d calls, pending %v", src.callCount(), pending(st))
 		}
-		s.JobFinished(root)
-		s.JobFinished(root)
+		s.JobFinished(root, true)
+		s.JobFinished(root, true)
 	})
+}
+
+// A question asked as a passing build or test ends waits for the exact pass over what it compiled
+// (Config.BuildWait), with no earlier pass to estimate from, and says it waited; after a failed
+// job, or with no job, it answers within AnswerWait as before (JK-T2J6X: helm's first answer after
+// jk test was syntactic, exact ~5 s later).
+func TestAnswerAfterABuildWaitsForThePass(t *testing.T) {
+	ctx := context.Background()
+	for _, tt := range []struct {
+		name   string
+		job    bool
+		passed bool
+		exact  bool
+	}{
+		{"after a passing job", true, true, true},
+		{"after a failed job", true, false, false},
+		{"with no job", false, false, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeTree(t, root, fixture)
+			gate := make(chan struct{})
+			src := &fakeSource{root: root, exact: true, gate: gate}
+			s := New(Config{StateDir: t.TempDir(), IdleUnload: -1, SweepEvery: -1, AnswerWait: 40 * time.Millisecond, BuildWait: 10 * time.Second}, src)
+			t.Cleanup(func() { s.Close() })
+			if tt.job {
+				s.JobStarted(root)
+				s.JobFinished(root, tt.passed)
+			}
+			// The pass lands when the gate opens, after the question started waiting on it.
+			release := time.AfterFunc(300*time.Millisecond, func() { close(gate) })
+			defer release.Stop()
+			start := time.Now()
+			v, err := s.Answer(ctx, root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			wall := time.Since(start)
+			if (v.Tier == "exact") != tt.exact {
+				t.Fatalf("tier %q after %v, want exact %v: %s", v.Tier, wall, tt.exact, v.Note)
+			}
+			if said := strings.Contains(v.Note, "waited ") && strings.Contains(v.Note, "for the type-checked pass over what the last build compiled"); said != tt.exact {
+				t.Errorf("note %q", v.Note)
+			}
+			if !tt.exact && wall > 2*time.Second {
+				t.Errorf("waited %v with no passing build", wall)
+			}
+			if tt.exact {
+				// Once that pass landed, a later edit's pass is waited for only within AnswerWait.
+				if _, err := s.Settled(ctx, root); err != nil {
+					t.Fatal(err)
+				}
+				gate2 := make(chan struct{})
+				defer close(gate2)
+				src.set(func(f *fakeSource) { f.gate = gate2 })
+				writeFile(t, root, "b.go", "package m\n\nfunc World() string { return \"w\" }\n\nfunc Later() {}\n")
+				start = time.Now()
+				v, err = s.Answer(ctx, root)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if wall := time.Since(start); wall > 2*time.Second || v.Tier == "exact" {
+					t.Errorf("after the build's pass landed, an edit's pass was waited for %v (tier %q)", wall, v.Tier)
+				}
+			}
+		})
+	}
 }

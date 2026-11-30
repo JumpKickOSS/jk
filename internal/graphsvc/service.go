@@ -107,6 +107,14 @@ type Config struct {
 	// from what is ready: 0 is [DefaultAnswerWait], negative never waits. It does not wait at
 	// all when the pass is expected to take longer than what is left of it.
 	AnswerWait time.Duration
+	// BuildWait is how long [Service.Answer] waits instead, whatever the estimate, when a
+	// build-shaped job of the workspace passed since its passes last all landed (JobFinished):
+	// the pass reads what that build compiled from the same build cache, so its facts are
+	// seconds away, and a question asked as the build or test ends gets them rather than a
+	// syntactic answer (helm: the first answer after jk test was syntactic, exact ~5 s later).
+	// It still does not wait for a pass expected to take longer. 0 is [DefaultBuildWait];
+	// negative: AnswerWait.
+	BuildWait time.Duration
 	// IdleUnload drops a workspace's graph from memory after this long without a question (the
 	// next one maps the snapshot and its delta again, milliseconds): 0 is [DefaultIdleUnload],
 	// negative never.
@@ -158,6 +166,7 @@ type Config struct {
 // Defaults of the Config durations.
 const (
 	DefaultAnswerWait = time.Second
+	DefaultBuildWait  = 20 * time.Second
 	DefaultIdleUnload = 2 * time.Minute
 	DefaultMaxLoaded  = 2
 	DefaultQuietDrop  = 15 * time.Second
@@ -444,7 +453,8 @@ type Service struct {
 	ws     map[string]*wsState
 
 	busyMu sync.Mutex
-	busy   map[string]int // directories build-shaped jobs run in (yield.go)
+	busy   map[string]int       // directories build-shaped jobs run in (yield.go)
+	passed map[string]time.Time // when a build-shaped job last passed, by its directory (yield.go)
 
 	freeMu    sync.Mutex
 	freeTimer *time.Timer // the debounced FreeOSMemory
@@ -720,7 +730,21 @@ func (s *Service) Answer(ctx context.Context, dir string) (View, error) {
 	if wait == 0 {
 		wait = DefaultAnswerWait
 	}
-	deadline := time.Now().Add(wait)
+	// Right after a passing build or test the pass is reading what it compiled: wait for it.
+	st.mu.Lock()
+	settled := st.settled
+	st.mu.Unlock()
+	afterBuild := false
+	if bw := s.cfg.BuildWait; bw >= 0 {
+		if bw == 0 {
+			bw = DefaultBuildWait
+		}
+		if t := s.passedUnder(st.root); !t.IsZero() && t.After(settled) && bw > wait {
+			wait, afterBuild = bw, true
+		}
+	}
+	start := time.Now()
+	deadline := start.Add(wait)
 	for {
 		st.mu.Lock()
 		v := st.view()
@@ -728,11 +752,18 @@ func (s *Service) Answer(ctx context.Context, dir string) (View, error) {
 		working := st.working
 		st.mu.Unlock()
 		left := time.Until(deadline)
-		if unknownETA(v.Passes) {
+		if unknownETA(v.Passes) && !afterBuild {
 			// No earlier pass to estimate from (a first index): a short look only.
 			left = min(left, time.Until(deadline.Add(-wait*3/4)))
 		}
 		if !working || left <= 0 || slowerThan(v.Passes, left) {
+			if waited := time.Since(start); afterBuild && waited >= afterBuildSaid {
+				if v.Tier == "exact" {
+					v.AddNote(fmt.Sprintf("waited %s for the type-checked pass over what the last build compiled", roundDur(waited)))
+				} else {
+					v.AddNote(fmt.Sprintf("waited %s for the type-checked pass over what the last build compiled; it has not landed", roundDur(waited)))
+				}
+			}
 			return v, nil
 		}
 		t := time.NewTimer(left)
@@ -749,6 +780,10 @@ func (s *Service) Answer(ctx context.Context, dir string) (View, error) {
 		}
 	}
 }
+
+// afterBuildSaid: a wait after a build shorter than this goes unsaid (a pass that was all but
+// done).
+const afterBuildSaid = 100 * time.Millisecond
 
 // unknownETA reports whether some pending pass has no estimate.
 func unknownETA(passes []PassProgress) bool {

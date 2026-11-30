@@ -29,7 +29,11 @@
 // take longer than that: the expectation is the member's last pass of the same kind (the first
 // pass of a daemon reads every package, later ones only what changed) and is persisted, so a
 // cold first index after a restart is known to be slow and is not waited for. With no earlier
-// pass to estimate from (the workspace's first index) it waits a quarter of AnswerWait. Then it
+// pass to estimate from (the workspace's first index) it waits a quarter of AnswerWait. When a
+// build-shaped job of the workspace passed since its passes last all landed (JobFinished), it waits
+// Config.BuildWait instead (default 20 s, estimate or not, unless the pass is expected to take
+// longer): the pass reads what that build compiled, so a question asked as the build or test ends
+// gets the type-checked answer, and the note says how long it waited. Then it
 // answers from what is ready, and says so: [View.Tier] is "exact", "mixed" (files changed since
 // the last pass answer from syntactic facts) or "syntactic" (no exact pass landed yet);
 // [View.Passes] carries each pending pass's state, elapsed time and expected duration;

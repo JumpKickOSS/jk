@@ -4,6 +4,7 @@ import (
 	"context"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // Background passes yield to builds
@@ -40,11 +41,18 @@ func (s *Service) JobStarted(dir string) {
 }
 
 // JobFinished notes the end of a job JobStarted noted, and starts the passes left pending for it.
-func (s *Service) JobFinished(dir string) {
+// A job that passed makes the next questions wait for those passes (Config.BuildWait).
+func (s *Service) JobFinished(dir string, passed bool) {
 	dir = filepath.Clean(dir)
 	s.busyMu.Lock()
 	if s.busy[dir]--; s.busy[dir] <= 0 {
 		delete(s.busy, dir)
+	}
+	if passed {
+		if s.passed == nil {
+			s.passed = map[string]time.Time{}
+		}
+		s.passed[dir] = s.cfg.Now()
 	}
 	s.busyMu.Unlock()
 	go func() {
@@ -66,6 +74,19 @@ func (s *Service) busyUnder(root string) bool {
 		}
 	}
 	return false
+}
+
+// passedUnder is when a build-shaped job in root or below it last passed (zero: none did).
+func (s *Service) passedUnder(root string) time.Time {
+	s.busyMu.Lock()
+	defer s.busyMu.Unlock()
+	var last time.Time
+	for d, t := range s.passed {
+		if within(d, root) && t.After(last) {
+			last = t
+		}
+	}
+	return last
 }
 
 // statesHolding are the loaded workspaces whose root holds dir.
