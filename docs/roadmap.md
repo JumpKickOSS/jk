@@ -304,7 +304,8 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   commons-text's and commons-collections' suites two or three times; branch `ladder` starts a test
   JVM where the Java-only jk did (2 GiB here): commons-collections' first test run 47–48 s against
   the old's 48 (was 73–75), commons-text's 19 s against 15 (was 27; one locale test on JDK 25
-  against the old's 17) and its first-run peak 3.7 GiB against 3.0–3.5. The five Go rows (branch `gowall`): tests at 0.8–1.15× `go test`'s
+  against the old's 17, measured before branch `testjdk` ran the tests on a JDK 17, not
+  measured since) and its first-run peak 3.7 GiB against 3.0–3.5. The five Go rows (branch `gowall`): tests at 0.8–1.15× `go test`'s
   wall and `jk build -S` at 1.0–1.3× `go build ./...`'s (were 0.9–2.3× and 1.05–1.8×), every
   graph answer exact and complete after 2–3 asks. Branch `gofirst`: the build compiles every
   package again (`go install` into GOBIN; `go build -o <dir>/` skipped what no main imports),

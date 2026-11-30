@@ -1403,7 +1403,8 @@ what the suite held (`childCeilingBytes`); the test runner says its own peak as 
 a host or worker with nothing remembered reserves one slot's declared size, not its ceiling, so a
 planning-only command is admitted beside a build on an 8 GiB machine. commons-collections' first
 test run 47–48 s (the old jk 48, main 73–75), commons-text's 19 s (old 15, main 27; the rest is one
-locale test on JDK 25 against the old's 17). Not done: `cost.scale` for Java compiles (a compile
+locale test on JDK 25 against the old's 17, measured before branch `testjdk` ran the tests on a
+JDK 17, not measured since). Not done: `cost.scale` for Java compiles (a compile
 runs on the shared worker, whose figure is its own), no early retirement of a worker thrashing near
 its ceiling (`gcFraction`), a raised ceiling never relaxed before 30 days, the runner's own peak on
 macOS and Windows (the 0.2 s reads there), commons-text's first-run peak (3.7 GiB against the old's
