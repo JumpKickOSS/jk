@@ -859,8 +859,11 @@ Android, JavaFX, Grails, Hibernate, IntelliJ, Lint), third-party plugins, `--aot
 **Go against the go command (branch `gowall`, 2026-11-30).** A member plans one `go test -json`
 over `./...` (or the selected packages), as `go test ./...` runs, not one per package: `jk test`
 plans no `go build` before it (it compiles and reports packages without tests), and a compile
-error it reports fails the job as a build (exit 1). `go build ./...` writes the host's executables
-(`-o <dir>/`; it links every main package anyway); links remain for other targets and `jk run`.
+error it reports fails the job as a build (exit 1). The build that writes the host's executables
+is `GOBIN=<dir> go install ./...` (branch `gofirst`: `go build -o <dir>/` built only the main
+packages and what they import, so a package no main imports went uncompiled and `jk test`
+compiled it); links remain for other targets and `jk run`. A plan with no test and no vet lists
+without `-test`, so a cold module cache fetches no test-only module.
 `go vet` is `jk check`'s, and `jk build`'s after the build with `[go] vet = true`. The exact pass
 reads build constraints before listing (`gograph/passplan.go`): only the platforms files are for,
 cgo sources through cgo's own output in the host pass (`//line` back to the source), tag groups
@@ -872,9 +875,13 @@ file the pack answers with an exact fragment holding no fact (a `_` directory) c
 build compiles. The pass a background refresh starts after a build yields to the workspace's
 builds (`graphsvc/yield.go`). Tests: `TestPlanVerbs`, `TestPlanActions`, `TestOutcomeExitCodes`,
 `TestPlanPasses`, `TestMemberCgo`, `TestUsagesCompletenessPerPackage`, `TestNoFactsFileIsNoBuild`,
-`TestBackgroundPassYieldsToJobs`; the scoreboard's Go rows (`docs/scoreboard.md`). Not done: one
-`go test` per `go.work` workspace (a process per module now); the first answer asked the instant a
-build ends (before the refresh after it) is syntactic, as on main.
+`TestBackgroundPassYieldsToJobs`; the scoreboard's Go rows (`docs/scoreboard.md`). A question
+asked as a passing build or test ends waits for the exact pass over what it compiled
+(`graphsvc.Config.BuildWait`, 20 s unless the pass is expected to take longer) and says how long
+(`TestAnswerAfterABuildWaitsForThePass`; helm: exact on the first ask after `jk test`, 1.9 s, and
+after `jk build -S`, 5.0 s). Not done: one `go test` per `go.work` workspace (a process per module
+now); helm's `jk test` is still 5.7% over `go test` (1.2 s of it not attributed) and its cold
+`jk build -S` 1.13× `go build ./...` (the cache program's cold puts, ~1.8 s).
 
 **Agent wiring and MCP parity (branch `agents`, 2026-11-28).** `jk agents` (agents/setup) writes jk's
 AGENTS.md section and each agent's files as the Java jk did (Claude Code: CLAUDE.md import,

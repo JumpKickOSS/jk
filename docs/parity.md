@@ -626,13 +626,15 @@ Maven/Gradle, `jkx`, the explain forecast, a first signed release.
 - **Memory.** One shared javac JVM: cold build 39 s against 57 s, compiler memory 1.9–2.7 GiB
   against 11–13.5 GiB on jk's tree. jkd itself takes 64–92 MiB over a build.
 - **Robustness.** Containment, leases and admission are on. Children are killed after jkd dies
-  (0 of 55 left). A successor daemon recovers a predecessor's runs. The cache is pruned on its own.
+  (0 of 55 left), and what they left in their groups by the next daemon, also when a zombie leader
+  is reaped while it looks. A successor daemon recovers a predecessor's runs. The cache is pruned on its own.
 - **Cache keys.** Same-size edits and environments are caught. Test results are keyed on what the
   suite actually read. Results are refused when an input moved during the run.
 - **Other languages.** Go is built at intercept depth with exact graph facts, and Java and Go build
   in one DAG. A neutral pack contract (`pack/1`) has a delegate-depth proof.
 - **Honest graph answers.** Every answer carries its tier, the passes still running and when to
-  ask again. Graph positions are spans, and ids are SCIP-shaped.
+  ask again; right after a passing build or test it waits for the exact pass over what was built
+  and says how long. Graph positions are spans, and ids are SCIP-shaped.
 - **New views.** `jk code outline` and `impact`, `jk slowest` over steps, and `jk details`.
 - **Anchors in results.** Stale anchors are written to the results file too.
 - **Client.** It is 13 MB against 40 MB, and `--version` takes 2.1 ms.

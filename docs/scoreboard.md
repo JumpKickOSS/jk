@@ -211,6 +211,71 @@ Left: `jk build -S` 0.4–1.7 s over `go build ./...` (jkd's plan lists `-deps -
 fetches the test-only modules on a cold module cache, and jkd's start); helm's test wall and peak
 (ticket 12); caddy's and helm's peaks move with how many links overlap (14–16 here).
 
+## Branch `gofirst` (2026-11-30): helm's test gap, the first answer, the build's listing
+
+Tickets JK-1QMM2, JK-T2J6X, JK-YHZRV (and the flakes JK-WYP0Q, JK-PKE6F). Measured on BocaBox
+(24 CPUs; this worker's group capped at 10 GiB) beside other workers, a fresh home and build cache
+per run, helm's module cache warm and shared (the rows below the table: empty), one-minute load in
+brackets; walls and peaks of the process tree as the table's (`treepeak`, 100 ms).
+
+| fix | what | where | test |
+|---|---|---|---|
+| 12 | The build that writes the executables is `GOBIN=<dir> go install ./...`. `go build -o <dir>/ ./...` (fix 7) builds only the main packages and what they import: a package no main imports was never compiled, so a broken one passed `jk build` (exit 0 where `go build ./...` exits 1), and `jk test` compiled helm's 258 such actions itself, 2.4–3.2 s of its 11% over `go test` | `internal/gopack/plan.go` | `TestContract` (a broken unimported package fails the build), `TestPlanActions` |
+| 13 | A question asked as a passing build or test ends waits for the exact pass over what that build compiled (up to `BuildWait`, 20 s, estimate or not, unless the pass is expected to take longer) and says so ("waited 1.9 s for the type-checked pass over what the last build compiled"); before, it looked for 250 ms (no earlier pass to estimate from) and answered syntactically | `internal/graphsvc` (`Answer`, `JobFinished(dir, passed)`), `internal/front` | `TestAnswerAfterABuildWaitsForThePass` |
+| 14 | A plan that runs no test and no vet lists with `go list -deps`, not `-deps -test`: a cold module cache no longer fetches the modules only tests import (helm: 169 → 163, the same as `go build ./...`) | `internal/gopack/plan.go`, `golist`, `listcache.go` | `TestPlanListsTestsOnlyWhenItTests`, `TestPlanBuildNeedsNoTestOnlyModule`, `TestListCache` |
+
+**helm's test step, attributed** (each row three runs; `jk build -S` then `jk test --continue`
+against `go build ./...` then `go test -json ./...`):
+
+| | test wall | test peak |
+|---|---|---|
+| `go test` | 28.7, 28.7, 29.0 s (7–15) | 8.9, 8.5, 8.6 GiB |
+| `go test` with `GOCACHEPROG=jk-gocacheprog`, no jkd | 29.8, 29.5, 29.4 s (14–24) | 8.2, 7.4, 8.6 GiB |
+| jk, main | 31.9, 38.1, 31.7 s; 32.1, 32.0, 32.1 s (11–18) | 10.2, 8.0, 9.7; 9.1, 9.7, 10.3 GiB |
+| jk, main, no cache program | 31.1, 32.8, 31.1 s (11–20) | 7.9, 8.0, 8.0 GiB |
+| jk, main, the graph's pass let land between build and test (7.3 s) | 26.6, 26.6, 26.7 s (10–20) | 12.4, 12.2, 12.4 GiB |
+| jk, branch | 30.2, 30.5†, 30.3 s (11–16) | 8.8, 8.1, 7.7 GiB |
+| jk, branch, no cache program | 29.9, 29.9, 29.3 s (11–16) | 9.6, 9.0, 9.1 GiB |
+| `go test`, beside the branch's runs | 29.4, 28.7, 28.6 s (7–18) | 9.7, 9.4, 9.2 GiB |
+
+Where main's 3.2 s went: the cache program 0.8 s (puts of the test variants' compiles through the
+pipe), the 258 actions the build left uncompiled 2.4 s (the cache program's counters: the test
+step's misses 1,877 against 1,620 after `go build ./...`, puts 4,123 against 3,352). Not jkd: its
+own overhead outside the `go test` process is ~40 ms (the step's duration is the job's), the test
+report is parsed in one read at the end (8,871 lines), the child's environment is the go
+command's own plus the keyed values and `GOCACHEPROG`, nice 0, every CPU, no cgroup of its own
+(score-only here). The pass after a build no longer runs beside the test (it yields; no `go list`
+of it was seen during the step). Left: 1.6 s (5.7%): ~0.4 s the cache program and ~1.2 s not
+attributed (the `go test` process itself runs that much longer under jkd, its environment and
+attributes as above; ticket 24). The peak
+is no longer above `go test`'s: it moves with how many links overlap (11–15 here). † one run of
+the three exited 4 (a failing helm test; its log was not kept); the reference passed each time.
+
+**`jk build -S` against `go build ./...`** (helm, three runs; cold build cache): main 17.7–18.7
+s, branch 19.2, 19.5, 19.5 s (no cache program: 17.4, 17.6, 17.8 s), `go build ./...` 17.0, 17.0,
+17.1 s (11–17). **A loss against main** of ~1.5 s: the build now compiles every package (as `go
+build ./...` does), and the cache program's cold puts (4,153 puts, 909 MB through base64 on a pipe,
+hashed again) cost ~1.8 s of it. With an empty module cache (the proxy, two runs): `go build
+./...` 20.2, 19.7 s (163 modules fetched), main 21.2, 21.0 s (169), branch 21.8, 21.9 s (163)
+(10–19).
+
+**The first answer** (`jk code usages Configuration.Init`, asked the instant the command ends,
+then every 0.5 s): after `jk test`, main syntactic, syntactic, mixed, exact on the 4th ask (2.3
+s); the branch exact on the first, which waited 1.9 s. After `jk build -S` alone, main syntactic
+on 9 asks, exact at 7.3 s; the branch exact on the first, which waited 5.0 s (the pass compiles the
+test variants for their export data: 4.3 s).
+
+**Flakes.** `internal/proc` `TestNextDaemonReapsADeadDaemonsGroups` did not fail here in 115 runs
+under a CPU burner (load 15–24); read: the dead daemon's child lingers as a zombie under load until
+the user's service manager reaps it, and a reap between `ProcessAlive`'s signal probe and its read
+of `/proc/<pid>/stat` read as alive, so `killLeftGroup` asked `running()`, found nothing, and
+skipped the group ("reaped 0 groups; grandchild alive"): now a process with no stat that no longer
+answers is gone (`TestProcessAliveWhenReapedBetweenProbes`); 50 runs under load pass. The same
+runs showed another: `TestTwoDaemonsRacingForTheLastRoomGrantItOnce` left its losing racer running
+into the round's directory removal (a test fault; it now waits for it). The three e2e tests of
+JK-PKE6F passed 3 times each beside a 24-thread burner (load 26) and beside a 4 GiB memory hog
+(not reproduced; see the tickets).
+
 ## Tickets to file
 
 1. **Java: the test heap ladder learns nothing and starts at 384 MiB.** commons-text's suite runs out of the planned 384 MiB (its `TextStringBuilderTest.testOutOfMemoryError` exhausts the heap on purpose), runs again at 768 MiB, runs out, and passes at 1.5 GiB: three whole runs, 70–95 s against Maven's 28 s and the Java-only jk's 17.7 s (whose test JVMs start at `-Xmx1856m`). commons-collections climbs once (384 → 768 MiB): 128–148 s against the Java-only jk's 68 s. A second run in the same home climbs again. Remember the heap a suite needed (as `rememberWalls` does its walls), or start nearer the Java-only jk's. `PH/CaseRun.climb`, `TestJvms`; beside the `jvmtree` branch's work. Reproduce: `JK_E2E_SCOREBOARD=<dir> JK_E2E_NETWORK=1 go test ./e2e -count=1 -timeout 0 -v -run 'TestRealProjects/commons-text$'`.
@@ -224,12 +289,12 @@ fetches the test-only modules on a cold module cache, and jkd's start); helm's t
 9. (fixed on branch `importfix`, see fixes 6 to 11) **Gradle import: Kotlin raised to 2.4.10 beside the project's 1.9.25 pins.** hoplite: 'Kotlin 1.9.25 is below JumpKick's minimum; wrote kotlin = "2.4.10"', but the members keep `kotlin-stdlib = "1.9.25"` and `kotlin-reflect = "1.9.25"` as exact pins. The resolve of hoplite-aws-kotlin then fails (the AWS SDK needs stdlib ≥ 2.0.10, which Gradle's conflict resolution takes), and kotlinc 2.4.10 compiles hoplite-core's 99 files, then exits 70 without a diagnostic (the Java-only jk's kotlinc too; the pins as its cause is unverified). Raise or drop the stdlib pins with the compiler; give kotlinc's exit 70 its log. Reproduce: `JK_E2E_SCOREBOARD=<dir> JK_E2E_NETWORK=1 go test ./e2e -count=1 -timeout 0 -v -run 'TestRealProjects/hoplite$'`.
 10. (fixed on branch `importfix`, see fixes 6 to 11) **Spring Boot: the pack never finds the main class itself.** spring-petclinic declares no main; the Java-only jk packs its Boot jar by scanning the compiled classes for the unique main (`PlannerPlugin.resolvedMain`, `MainClassScanner.scanUnique`); the pack hands the packager only `[java.application] main` (`PH/Planner.mainClass`), and the build fails 'no main class for the Boot jar; set [application] main' (the message names jk's flat table, not `[java.application]`). With the main declared it builds and tests as Maven does. Reproduce: `JK_E2E_SCOREBOARD=<dir> JK_E2E_NETWORK=1 go test ./e2e -count=1 -timeout 0 -v -run 'TestRealProjects/spring-petclinic$'`.
 11. **Quarkus (a known row).** quarkus-getting-started: 'not built: the [quarkus] battery is not supported by the Java pack yet', as `docs/parity-audit.md` says. Reproduce: `JK_E2E_SCOREBOARD=<dir> JK_E2E_NETWORK=1 go test ./e2e -count=1 -timeout 0 -v -run 'TestRealProjects/quarkus-getting-started$'`.
-12. **Go: helm's test step 3–4 s and 1.2 GiB over `go test ./...`** (after branch `gowall`, which
+12. (fixed on branch `gofirst`, fix 12: 5.7% and no peak over it left) **Go: helm's test step 3–4 s and 1.2 GiB over `go test ./...`** (after branch `gowall`, which
     took caddy and helm from 1.9× and 1.3× `go test`'s wall to 1.05× and 1.1×). Two runs each,
     load 9–17; the peak is links (13–14 against 12). Unread: what `jk-gocacheprog` adds to a test
     step whose compiles hit (its cold overhead is 3–12%, `internal/gopack/BENCH.md`), and jkd's
     own share. Reproduce: `JK_E2E_SCOREBOARD=<dir> JK_E2E_NETWORK=1 JK_E2E_SCOREBOARD_REF=1 go test ./e2e -count=1 -timeout 0 -v -run 'TestRealProjects/helm$'`.
-13. **Go graph: the first answer asked the instant `jk build` ends is syntactic** (branch
+13. (fixed on branch `gofirst`, fix 13) **Go graph: the first answer asked the instant `jk build` ends is syntactic** (branch
     `gowall` made every Go row's answer exact and complete; on main too). The question arrives
     before the refresh after the build (`afterJob`) has started the exact pass; 3 s later it is
     exact. A question could wait for that refresh when a build of the workspace has just ended.
@@ -247,3 +312,20 @@ fetches the test-only modules on a cold module cache, and jkd's start); helm's t
 25. **The pack's jar drops `[java.manifest]`.** commons-io's imported `[java.manifest]` (`Automatic-Module-Name`, `Implementation-*`, `Specification-*`) is in its `jk.toml`; the jar the pack writes carries `Manifest-Version` alone (`PH/PackWorkerMain.jar` passes no attributes; only the fat jar takes them). Silently weaker for every library with a module name. Reproduce: build commons-io, `unzip -p target/commons-io-2.22.0.jar META-INF/MANIFEST.MF`.
 26. **commons-io at `java = 8`: 6272/0/29 against Maven's 6274/0/26.** The pack runs the tests on its own JDK 25 (the member's level is below it); Maven ran them on JDK 17. Which two cases skip is unread (assumptions on the JDK, as in 15). Worker S11's area (the test JDK; branch `testparity` now runs a member's tests on its bound JDK, not re-run).
 27. **Gradle's `forkEvery` is not imported.** `[java.test] classes-per-jvm` maps Surefire's `reuseForks = false`; Gradle's `test { forkEvery = 1 }` is the same thing and the Gradle import does not read it (unverified whether its model query exposes it).
+24. **Go: helm's `jk test` 1.2 s over `go test` not attributed** (branch `gofirst`). Without the
+    cache program the step is 29.3–29.9 s against `go test`'s 28.6–29.4 s; jkd's own work outside
+    the `go test` process is ~40 ms and the child's environment, priority, CPUs and cgroup match.
+    Next: a `go test -json` started by hand in the environment jkd gives it, then jkd's goroutines
+    and I/O during the step (the job's event path, the CAS), and whether a 1 s gap holds on caddy.
+25. **Go: the cache program's cold puts cost ~1.8 s of helm's cold `jk build -S`** (19.2–19.5 s,
+    17.4–17.8 s without it, `go build ./...` 17.0 s): 4,153 puts, 909 MB base64 on one pipe, each
+    body hashed again before the CAS takes it, one put at a time. Candidates: hash and write off
+    the read loop, or take the go command's OutputID (the SHA-256 it already computed) for bodies
+    from the child jkd started.
+26. **e2e under a full run: `TestTwoJavaWorkspacesShareWorkers`, `TestJavaFreshFactsKotlin`,
+    `TestHousekeepingVerbs`** (JK-PKE6F) passed 3 times each beside a CPU burner (load 26) and
+    beside a 4 GiB hog in a 10 GiB group, so the cause is not known yet. Read:
+    `TestTwoJavaWorkspacesShareWorkers` asserts one worker, but a worker's slots come from the
+    host's free memory when it starts (`internal/pack/sizing.go` `offerFor`), so under memory
+    pressure a build may need a second worker without any failure to share;
+    `TestJavaFreshFactsKotlin` asks at most 10 times a second apart while "jkd is compiling".

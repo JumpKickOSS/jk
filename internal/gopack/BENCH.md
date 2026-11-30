@@ -146,3 +146,27 @@ cache, main against the branch (load in brackets):
 |---|---|---|
 | cobra (36 files) | 11.8 s, every other platform listed (60) | 5.5 s, windows alone (49) |
 | go-sqlite3 (74 files) | 39.5 s, 38 files exact, 49 problems (`undefined: VTab`: tagged tests checked with cgo off) (45) | 23.4 s, 73 files exact, 1 problem (34); then 74 of 74, none (the ignore-tagged upgrade tool never built; C's opacity no error) |
+
+## `-o <dir>/` builds only the mains' closure; the cache program's share (branch `gofirst`, 2026-11-30)
+
+Same machine (this worker's group capped at 10 GiB), helm v3.19.0, module cache warm, a fresh
+build cache and CAS per run, `GOCACHEPROG=jk-gocacheprog -stats` for the counters, single runs
+(load 10–12):
+
+| `go build` over helm, cold | cache gets (all misses) | puts | bytes put | executables |
+|---|---|---|---|---|
+| `go build ./...` | 1,696 | 4,153 | 909 MB | none (linked, discarded) |
+| `go build -o <dir>/ ./...` (also with jkd's environment, also with `-json`) | 1,438 | 3,379 | 739 MB | 1 |
+| `GOBIN=<dir> go install ./...` | not counted: every package, as `go build ./...` (a broken unimported package fails it, `TestContract`) | | | 1 |
+
+With a directory, `-o` builds the main packages and what they import, not every package the
+pattern matches: the 258 actions it skipped on helm (packages no main imports, and their own
+dependencies) were compiled by the `go test` after it, and a package no main imports could fail
+to compile under a passing `jk build`. The pack's build now runs `go install` into the output
+directory (`plan.go`, `TestContract`).
+
+What the cache program adds to helm (three runs each, `docs/scoreboard.md` branch `gofirst`): to
+the test step after a build ~0.4–0.8 s of 29 s (the test step's 3,352 puts, 272 MB); to the cold
+build ~1.8 s of 17.5 s (4,153 puts, 909 MB: every body base64 on one pipe and hashed again, one put
+at a time), more than this page's 3–12% on jk's own tree. A warm build or test is served from the
+CAS (the test step after a build: 4,138 of 5,758 gets hit).
