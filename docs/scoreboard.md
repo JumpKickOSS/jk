@@ -123,6 +123,30 @@ counts, first error).
   spring-petclinic (+7 MiB).
 
 
+### The rows this branch changes, on this branch
+
+The Go jk alone re-run on branch `walls2` (`f9004e4c`: the tests' JDK, the test split, one Kotlin
+compiler JVM, the host pin and child-lease clamp, Checkstyle's files) on the same box right after
+the run above, the reference and Java-only jk cells kept from it; rendered by
+`TestRealProjectsTable` from those results. Loads were higher (3–27: another worker's scoreboard
+shared the box), so a jk wall here against a cell of the run above is weak evidence; the
+alternating pairs are in `e2e/BENCH.md` "Branch `walls2`".
+
+| project | shape | import | build | test: passed/failed/skipped (reference) | graph answer | guard | test wall: jk / reference / Java-only jk (load) | test peak: jk / reference / Java-only jk |
+| commons-lang | Maven, one module, 96k test cases | pass (report: 32 items, 22 not mapped) | pass | **fails**: test testCalendarTimezoneRespected(java.util.TimeZone) [115] sun.util.calendar.ZoneInfo[id="America/Edmonton",offset=... 85478/9/15 on temurin-17.0.21 (maven fails 85475/9/17) | exact: 12 sites, 12 verified, complete | pass (the project declares no guards) | 121.2 s† / 167.3 s† / — (11 / 1 / —) | 2.5 GiB† / 2.1 GiB† / — |
+| commons-lang | Maven, one module, 96k test cases | pass (report: 32 items, 22 not mapped) | pass | **fails**: test testCalendarTimezoneRespected(java.util.TimeZone) [115] sun.util.calendar.ZoneInfo[id="America/Edmonton",offset=... 85478/9/15 on temurin-17.0.21 (maven fails 85475/9/17) | exact: 12 sites, 12 verified, complete | pass (the project declares no guards) | 121.2 s† / 167.3 s† / — (11 / 1 / —) | 2.5 GiB† / 2.1 GiB† / — |
+| commons-text | Maven, one module | pass (report: 28 items, 19 not mapped) | as imported **fails**: File length is 2,961 lines (max allowed is 2,000). [FileLength]; pass (after dropping [java.lint] from 1 manifests (failed as imported)) | pass 1832/0/6 on temurin-17.0.21 (maven pass 1833/0/5) | exact: 96 sites, 96 verified, complete | pass (the project declares no guards) | 24.8 s / 28.3 s / 17.7 s (8 / 2 / 3) | 2.5 GiB / 3.0 GiB / 2.7 GiB |
+| commons-io | Maven, one module | pass (report: 30 items, 22 not mapped) | as imported **fails**: This class has only private constructors and may be final [ClassWithOnlyPrivateConstructorsShouldBeFinal]; pass (after dropping [java.lint] from 1 manifests (failed as imported)) | pass 6274/0/26 on temurin-17.0.21 (maven pass 6274/0/26) | exact: 57 sites, 57 verified, complete | pass (the project declares no guards) | 199.6 s / 300.5 s / 3.1 s† (7 / 2 / 3) | 1.6 GiB / 0.6 GiB / 0.8 GiB† |
+| commons-collections | Maven, one module | pass (report: 28 items, 21 not mapped) | pass | pass 17949/0/82 on temurin-17.0.21 (maven pass 17949/0/75) | exact: 7 sites, 7 verified, complete | pass (the project declares no guards) | 62.9 s / 123.0 s / 62.5 s (5 / 2 / 1) | 1.8 GiB / 1.8 GiB / 2.2 GiB |
+| mockito | Gradle Kotlin DSL, multi-project (Java, Kotlin and Groovy tests) | pass (report: 55 items, 30 not mapped) | pass | **fails**: test org.mockito.internal.creation.bytebuddy.InlineDelegateByteBuddyMockMakerTest testMockDispatcherIsRelocated(org.m... 2213/1/74 on temurin-17.0.21 (gradle pass 2199/0/75) | mixed: 2041 sites, 672 verified, **not complete** | pass (the project declares no guards) | 67.1 s† / 92.0 s / 4.6 s† (27 / 3 / 3) | 1.1 GiB† / 5.1 GiB / 0.9 GiB† |
+| hoplite | Gradle Kotlin DSL, multi-project, Kotlin | pass (report: 7 items, 0 not mapped) | pass | **fails**: test com.sksamuel.hoplite.resolver.validator.HostnameValidatorTest SpecInstantiationException failed: 263/4/0 on temurin-17.0.21 (gradle fails 263/4/0) | mixed: 21 sites, 21 verified, **not complete** | pass (the project declares no guards) | 18.6 s† / 29.9 s† / — (3 / 7 / —) | 2.4 GiB† / 3.1 GiB† / — |
+| spock-example | Gradle Groovy DSL, Groovy (Spock) | pass (report: 5 items, 3 not mapped) | pass | pass 40/0/0 on temurin-17.0.21 (gradle pass 40/0/0) | exact: 3 sites, 0 verified, **not complete** | pass (the project declares no guards) | 4.6 s / 9.0 s / 5.8 s (13 / 6 / 5) | 0.6 GiB / 0.9 GiB / 1.2 GiB |
+
+hoplite's test is now under Gradle's in wall and peak (18.6 s, 2.4 GiB against 29.9 s, 3.1 GiB),
+commons-collections level with the Java-only jk (62.9 against 62.5 s, load 5 against 1).
+commons-text's first test still **loses to the Java-only jk here** (24.8 against 17.7 s at load 8
+against 3; under `taskset -c 0-6` at load 4 the pair was 12.4–13.3 s against main's 19.3–20.1 s).
+
 Each row's cause as the earlier branches found it, in one line (the numbers are the tickets below; "fix n" the fixes; the run above supersedes their figures):
 
 - **commons-lang**: builds after fixes 1 and 2 (as imported: `[lint]` refused, then the javadoc
