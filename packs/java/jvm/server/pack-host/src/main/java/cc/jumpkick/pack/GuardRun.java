@@ -37,6 +37,7 @@ import cc.jumpkick.host.OutputDirs;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.jsonl.MiniJson;
 import cc.jumpkick.layout.BuildLayout;
+import cc.jumpkick.lock.LockPaths;
 import cc.jumpkick.model.GuardsConfig;
 import cc.jumpkick.run.JkThreads;
 import java.io.IOException;
@@ -82,6 +83,15 @@ final class GuardRun {
     static PackWorkerMain.Outcome run(PackWorkerMain.Exec x, Map<String, Object> spec) throws Exception {
         Map<Path, String> texts = new LinkedHashMap<>();
         J.map(spec, "manifests").forEach((k, v) -> texts.put(Path.of(k), String.valueOf(v)));
+        // jkd's lock as jk's (Quality.lockView): every lock read of the guard's rules reads these facts.
+        String lock = J.str(spec, "lock");
+        if (lock != null) {
+            Path root = Path.of(J.str(spec, "root", "."));
+            // Where the loader looks for the lock, found as it finds it: through the manifests' text.
+            Path owned = ManifestOverlay.reading(Map.copyOf(texts), () -> LockPaths.lockFile(root));
+            texts.put(root.resolve(ManifestNames.LOCK), lock);
+            texts.put(owned, lock);
+        }
         // A job request, as jk's engine runs a guard (and the host reads manifests, Manifests.reading):
         // RequestScope then keeps a workspace's member index, units and models for the run, apart
         // for its overlay, instead of deriving them again for every rule and class.
@@ -107,6 +117,8 @@ final class GuardRun {
         // registration (one that refused the table) answers for the rules.
         JavaWorkspace.registerFirstPartyPlugins(root);
         JkBuildParser.dropMemos();
+        // The starter packs this pack ships, where the loader finds a pinned one by its digest.
+        GuardPins.stage(JkDirs.store());
         LoadResult load = GuardRules.load(root, cfg, JkDirs.store());
         for (LoadError w : load.warnings()) diag(x, "warning", "guards", w.render(), null, null);
         if (load.hasErrors()) {
@@ -342,6 +354,7 @@ final class GuardRun {
         Path baselineFile = GuardsPresence.baselineFile(root);
         feed.accept("baseline:" + (Files.isRegularFile(baselineFile) ? Hashing.sha256Hex(baselineFile) : "-"));
         new TreeMap<>(J.map(spec, "manifests")).forEach((k, v) -> feed.accept("manifest:" + k + ":" + v));
+        feed.accept("lock:" + J.str(spec, "lock", "-"));
         new TreeMap<>(facts).forEach((k, v) -> feed.accept("facts:" + k + ":" + v.bodyDigest()));
         for (Map<String, Object> in : J.maps(params, "inputs")) {
             feed.accept("input:" + J.str(in, "role", "") + ":" + J.str(in, "name", "") + ":" + J.str(in, "digest", ""));

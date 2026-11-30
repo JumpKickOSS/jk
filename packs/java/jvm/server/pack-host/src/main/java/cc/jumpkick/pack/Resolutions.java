@@ -10,6 +10,7 @@ import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.config.Session;
 import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.credential.RepoCredential;
+import cc.jumpkick.guard.rules.GuardPacks;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.Log;
@@ -47,6 +48,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
@@ -102,6 +104,8 @@ final class Resolutions {
 
     private final Members members;
     private final Map<String, Resolved> byMember = new ConcurrentHashMap<>();
+    /** The rule pack pins of each guard root (absolute) the last resolve answered ({@link GuardPins}). */
+    private final Map<Path, List<GuardPins.Pin>> guardPins = new ConcurrentHashMap<>();
 
     Resolutions(Members members) {
         this.members = members;
@@ -201,15 +205,90 @@ final class Resolutions {
             }
             ev.emit("progress", J.obj("done", ++done, "total", ids.size()));
         }
+        List<Object> guards = guardRows(J.map(p, "lock"), ids, mode, offline, diags);
         return J.obj(
                 "packages",
                 new ArrayList<Object>(packages.values()),
                 "lock",
-                lockOut.isEmpty() ? null : J.obj("members", lockOut),
+                lockOut.isEmpty() && guards.isEmpty()
+                        ? null
+                        : J.obj("members", lockOut.isEmpty() ? null : lockOut, "guards", guards),
                 "diagnostics",
                 diags,
                 "reads",
                 reads());
+    }
+
+    /**
+     * The section's {@code guards} rows ({@link GuardPins}): the prior section's, with each guard
+     * root of the members resolved here pinned again unless {@code frozen} (the lock is the truth
+     * then, and a pack it lacks is the guard's refusal, "run jk lock"). A jk workspace whose own
+     * jk-format lock the members read ({@link GuardPins#ownLock}) keeps its pins there. A pack that
+     * cannot be pinned is a warning: the build goes on, and the guard names the pack it cannot load.
+     */
+    private List<Object> guardRows(
+            Map<String, Object> lockIn, List<String> ids, String mode, boolean offline, List<Object> diags)
+            throws Exception {
+        Map<String, List<GuardPins.Pin>> byRel = new TreeMap<>();
+        for (Map<String, Object> row : J.maps(lockIn, "guards")) {
+            GuardPins.Pin pin = GuardPins.Pin.of(row);
+            if (pin != null) byRel.computeIfAbsent(pin.root(), k -> new ArrayList<>()).add(pin);
+        }
+        Map<String, Members.Member> owners = new TreeMap<>();
+        Map<String, Path> roots = new TreeMap<>();
+        for (String id : ids) {
+            Members.Member m = members.get(id);
+            if (m == null) continue;
+            if (GuardPins.ownLock(m)) continue;
+            Path root = GuardPins.guardRoot(m);
+            String rel = Quality.relative(GuardPins.workspaceRoot(m), root);
+            roots.put(rel, root);
+            Members.Member prev = owners.get(rel);
+            if (prev == null || m.dir().toAbsolutePath().normalize().equals(root)) owners.put(rel, m);
+        }
+        for (Map.Entry<String, Members.Member> e : owners.entrySet()) {
+            String rel = e.getKey();
+            Path root = roots.get(rel);
+            if (!"frozen".equals(mode)) {
+                List<String> problems = new ArrayList<>();
+                List<GuardPins.Pin> pins = pinScoped(e.getValue(), root, rel, offline, problems);
+                for (String problem : problems) {
+                    diags.add(J.obj(
+                            "severity", "warning",
+                            "code", "java:guards",
+                            "message", problem,
+                            "location", J.obj("file", root.resolve(GuardPacks.FRAGMENT).toString())));
+                }
+                if (pins.isEmpty()) byRel.remove(rel);
+                else byRel.put(rel, pins);
+            }
+            guardPins.put(root, List.copyOf(byRel.getOrDefault(rel, List.of())));
+        }
+        List<Object> rows = new ArrayList<>();
+        byRel.values().forEach(pins -> pins.forEach(pin -> rows.add(pin.row())));
+        return rows;
+    }
+
+    /** {@link GuardPins#pin} with the owner's repositories, offline for this call alone when asked. */
+    private List<GuardPins.Pin> pinScoped(
+            Members.Member owner, Path root, String rel, boolean offline, List<String> problems) throws Exception {
+        if (offline && !SessionContext.current().config().offlineOr(false)) {
+            Session s = SessionContext.current();
+            return SessionContext.where(
+                    s.withConfig(s.config().withOffline(true)), () -> pinScoped(owner, root, rel, true, problems));
+        }
+        Cas cas = JkStores.storeCas();
+        return GuardPins.pin(root, rel, () -> repositories(effective(owner), cas), JkDirs.store(), problems);
+    }
+
+    /**
+     * The rule pack pins of the guard root {@code root}: the last resolve's, else (a host restarted
+     * since) pinned now, as a resolve that writes the lock would pin them.
+     */
+    List<GuardPins.Pin> guardPins(Path root, String rel, Members.Member owner, List<String> problems) throws Exception {
+        List<GuardPins.Pin> kept = guardPins.get(root);
+        if (kept != null) return kept;
+        return pinScoped(owner, root, rel, offlineByEnv(), problems);
     }
 
     /**

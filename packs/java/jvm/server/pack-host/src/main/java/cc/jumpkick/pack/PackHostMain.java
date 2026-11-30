@@ -3,6 +3,7 @@ package cc.jumpkick.pack;
 
 import cc.jumpkick.config.EnvValues;
 import cc.jumpkick.config.RequestShell;
+import cc.jumpkick.guard.rules.GuardsPresence;
 import cc.jumpkick.host.JdkCompilerAccess;
 import cc.jumpkick.host.ProcessEnv;
 import cc.jumpkick.jsonl.MiniJson;
@@ -469,7 +470,10 @@ public final class PackHostMain {
                     "nativeFiles",
                     J.list(
                             J.obj("pattern", "pom.xml", "role", "import"),
-                            J.obj("pattern", "build.gradle*", "role", "import")),
+                            J.obj("pattern", "build.gradle*", "role", "import"),
+                            // The rule packs [guards] extends are pinned in the lock (GuardPins):
+                            // the file is a lock input, so an edit to it relocks the pins.
+                            J.obj("pattern", GuardsPresence.RULES_FILE, "role", "lock")),
                     "toolchains",
                     J.list(JdkToolchain.decl()),
                     "packageSystems",

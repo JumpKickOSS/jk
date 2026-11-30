@@ -214,6 +214,24 @@ refuses a member it does not cover; `lock` keeps the lock's versions as preferen
 lock's recorded inputs match the manifests, `lock` otherwise, and writes the new section back.
 Members a request does not resolve keep their rows.
 
+**Guard pack pins**: beside `members`, the section holds `guards`, one row per rule pack a guard
+root's `jk-guards.toml` extends (`[guards] extends`), written as `[[pack.java.guards]]` tables:
+`root` (the guard root relative to jkd's workspace root: `.`, or a jk workspace's root), `pack`
+(`group:artifact`), `version`, `sha256` (the jar's) and `source` (`pack:java` for a starter pack this
+pack ships, else `<repository>+<url>` as jk's `[[plugin]]` rows say it). `lock` and `update` pin
+each root of the members they resolve again (`GuardPins`); `frozen` keeps the rows. The starter
+packs (`cc.jumpkick.guards:{library,spring,monorepo,quarkus,helidon,android}`, which `jk new`'s
+templates extend at the pack's version, `$jk_version$`) ship in `guards/<name>/` beside `lib/`, each
+made a jar byte for byte the same from the same files, so its digest is a function of its rules; any
+other pack or version is fetched as jk's lock fetches one. A pack that cannot be pinned is a warning
+on the resolve and the guard's refusal by name. A jk workspace's own jk-format lock keeps its pins.
+
+**Guard**: `jk guard` hands jk's guard engine the lock's facts in jk's `jk-lock.toml` format, never
+the file: the rows of every member under the root and a `[[plugin]]` row per pinned pack
+(`Quality.lockView`), bound over the lock's path (`ManifestOverlay`, which `LockfileReader.read`
+consults), so the lock rules (`lock-artifacts`, `depend`, the pack loader) read jkd's lock. The
+pinned jars are staged in the store's content-addressed tree, where the loader finds them by digest.
+
 **Toolchain**: actions name `toolchain:jdk:<identity>` (the bound one, else the JDK the host runs
 on), soft, so any JDK satisfying the level builds and takes hits; compiles use `--release`. The
 test action names it exactly and its test JVM runs on that JDK's home (a JDK update reruns the tests),

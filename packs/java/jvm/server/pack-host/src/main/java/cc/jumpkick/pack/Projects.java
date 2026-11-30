@@ -123,6 +123,9 @@ final class Projects {
         String name = J.str(p, "name");
         if (name == null || name.isBlank()) name = params.getOrDefault("name", String.valueOf(dir.getFileName()));
         params.putIfAbsent("name", name);
+        // The version a template pins JumpKick's own artifacts at (the starter guard packs, which
+        // this pack ships: GuardPins): the release this pack is, not the Java tree it was built from.
+        params.putIfAbsent("jk_version", PackHostMain.VERSION);
         boolean standalone = J.bool(p, "standalone");
         String group = params.get("group");
         if ((group == null || group.isBlank()) && standalone) {

@@ -10,7 +10,7 @@ import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.lock.LockfileWriter;
 import cc.jumpkick.model.BuildBlock;
 import cc.jumpkick.model.DenyPolicy;
-import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
@@ -174,7 +174,8 @@ final class Quality {
      * {@code jk guard}: one action per guard root (a jk workspace's root, else jkd's workspace root)
      * that holds a {@code jk-guards.toml}, after every member's compile, run by {@link GuardRun}. Its
      * inputs are each member's classes and the classpath its compile read, by member; its spec holds
-     * every manifest under the root as jk's flat text. Not cached: the tree lane reads sources and
+     * every manifest under the root as jk's flat text, and the lock as jk's {@code jk-lock.toml}
+     * ({@link #lockView}) where the file on disk is jkd's. Not cached: the tree lane reads sources and
      * the model lane manifests the inputs do not name; the facts indexes live in its state.
      */
     static List<Object> guard(
@@ -183,8 +184,9 @@ final class Quality {
             Path workspaceRoot,
             Map<String, Object> request,
             String code,
-            List<Object> diags)
-            throws IOException {
+            List<Object> diags,
+            Resolutions resolutions)
+            throws Exception {
         Map<Path, List<Planned>> byRoot = new LinkedHashMap<>();
         for (Planned p : planned) {
             Path root = p.m().javaWorkspace() ? p.m().javaRoot() : workspaceRoot;
@@ -212,8 +214,14 @@ final class Quality {
                 if (Files.isRegularFile(toml))
                     manifests.put(toml.toString(), Manifests.flatText(toml, m.javaWorkspace()));
             }
+            // The root read as a jk workspace's ([workspace] members as jk's modules), as
+            // Manifests.readingAsWorkspace reads it: the guard's model rules walk the workspace from
+            // it. Not the plan's overlay, which holds it as a member's.
             Path rootToml = root.resolve(ManifestNames.MANIFEST);
-            if (Files.isRegularFile(rootToml)) manifests.put(rootToml.toString(), Manifests.flatText(rootToml, true));
+            if (Files.isRegularFile(rootToml))
+                manifests.put(
+                        rootToml.toString(),
+                        ManifestTranslation.toFlat(Files.readString(rootToml, StandardCharsets.UTF_8), true));
             List<Object> inputs = new ArrayList<>();
             List<Object> modules = new ArrayList<>();
             Members.Member owner = e.getValue().getFirst().m();
@@ -267,9 +275,70 @@ final class Quality {
                             "root", root.toString(),
                             "modules", modules,
                             "manifests", manifests,
+                            "lock", lockView(root, relative(workspaceRoot, root), owner, all, resolutions, diags),
                             "guard", ask))));
         }
         return out;
+    }
+
+    /**
+     * The facts of jkd's lock for the guard root {@code root}, as the jk-format {@code jk-lock.toml}
+     * the guard's rules read ({@code LockfileReader} through the overlay, {@link GuardRun}): the
+     * rows of the members under the root ({@link #memberRows}), and a {@code [[plugin]]} row per
+     * rule pack the Java section pins for it. {@code null} for a jk workspace whose members read its own jk-format lock
+     * ({@link GuardPins#ownLock}), which the guard reads as it is.
+     */
+    static @Nullable String lockView(
+            Path root,
+            String rel,
+            Members.Member owner,
+            Map<String, Members.Member> all,
+            Resolutions resolutions,
+            List<Object> diags)
+            throws Exception {
+        if (GuardPins.ownLock(owner)) return null;
+        Lockfile base = null;
+        Map<String, Lockfile> byMember = new TreeMap<>();
+        Map<String, Lockfile.PluginEntry> plugins = new TreeMap<>();
+        for (Members.Member m : all.values()) {
+            Path dir = m.dir().toAbsolutePath().normalize();
+            if (!dir.startsWith(root)) continue;
+            Resolutions.Resolved r = resolutions.get(m.id());
+            if (r == null) continue;
+            if (base == null || m == owner) base = r.lock();
+            byMember.put(relative(root, dir), r.lock());
+            for (Lockfile.PluginEntry e : r.lock().plugins()) plugins.putIfAbsent(e.coordinate() + ":" + e.version(), e);
+        }
+        List<String> problems = new ArrayList<>();
+        for (GuardPins.Pin pin : resolutions.guardPins(root, rel, owner, problems)) {
+            plugins.put(pin.pack() + ":" + pin.version(), pin.plugin());
+        }
+        for (String problem : problems) diags.add(J.obj("severity", "warning", "code", "java:guards", "message", problem));
+        Lockfile view = base != null
+                ? base
+                : new Lockfile(Lockfile.CURRENT_VERSION, "jkd", Lockfile.RESOLUTION_ALGORITHM, List.of());
+        return LockfileWriter.render(
+                view.withArtifacts(memberRows(byMember)).withPlugins(new ArrayList<>(plugins.values())));
+    }
+
+    /**
+     * The members' rows (by member path under the root) as one jk-format lock holds a workspace's:
+     * a row every member has is a plain row; any other is a partition row naming the members that
+     * have it, so each member's classpath is judged as its own ({@code MemberRows}), as jk's engine
+     * locks a workspace whose members resolve apart, never as one classpath of every member's rows.
+     */
+    static List<Lockfile.Artifact> memberRows(Map<String, Lockfile> byMember) {
+        if (byMember.size() == 1) return byMember.values().iterator().next().artifacts();
+        Map<Lockfile.Artifact, List<String>> holders = new LinkedHashMap<>();
+        byMember.forEach((member, lock) -> {
+            for (Lockfile.Artifact a : lock.artifacts()) {
+                List<String> who = holders.computeIfAbsent(a.withMembers(List.of()), k -> new ArrayList<>());
+                if (!who.contains(member)) who.add(member);
+            }
+        });
+        List<Lockfile.Artifact> rows = new ArrayList<>();
+        holders.forEach((row, who) -> rows.add(who.size() == byMember.size() ? row : row.withMembers(who)));
+        return rows;
     }
 
     /** The date ignore entries are judged on: the request's (tests), else the host's today. */

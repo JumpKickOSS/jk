@@ -192,7 +192,8 @@ final class Planner {
         }
         if ("guard".equals(J.str(p, "verb", "")) && !guarded.isEmpty()) {
             actions.addAll(
-                    Quality.guard(guarded, members.all(), workspaceRoot(p), J.map(p, "request"), codeDigest(), diags));
+                    Quality.guard(
+                            guarded, members.all(), workspaceRoot(p), J.map(p, "request"), codeDigest(), diags, resolutions));
         }
         if (want.runTests()) selectionDiagnostics(picked, diags);
         soften(actions);
