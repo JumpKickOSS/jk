@@ -102,3 +102,48 @@ func TestHostServesItsPool(t *testing.T) {
 		t.Errorf("workers %d idle %d busy, want the one the host serves", idle, busy)
 	}
 }
+
+// TestHostServedWorkerOfARestartedHost: the host that serves a pool stops between an execution's
+// worker lease and its worker/execute (as a waiting memory lease asked an idle host to yield, on
+// a retest under memory pressure): the execution runs on a worker of the restarted host instead
+// of failing "worker one/tools was replaced by a restarted host". A host whose served worker is
+// leased does not yield its memory meanwhile.
+func TestHostServedWorkerOfARestartedHost(t *testing.T) {
+	w := newWS(t, nil)
+	h := &servingHost{}
+	if err := w.m.RegisterInProcess(InProcess{Pack: "one", Host: h.serve}); err != nil {
+		t.Fatal(err)
+	}
+	a := w.member("a", "one", `{}`, map[string]string{"src/x.txt": "x"})
+	if r := w.run(context.Background(), w.plan(a)); !r.Success {
+		t.Fatalf("first run: %+v", r.Nodes)
+	}
+	host, err := w.m.Host("one")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var yielded, stopped atomic.Bool
+	afterWorkerLease = func(wk *worker) {
+		if !stopped.CompareAndSwap(false, true) {
+			return
+		}
+		// The leased worker pins its host: the ledger's yield leaves it running.
+		hostResident{host}.Yield()
+		yielded.Store(host.Status().Starts == 1 && host.Status().Inflight > 0)
+		host.Stop(context.Background())
+	}
+	t.Cleanup(func() { afterWorkerLease = nil })
+	b := w.member("b", "one", `{}`, map[string]string{"src/y.txt": "y"})
+	if r := w.run(context.Background(), w.plan(b)); !r.Success {
+		t.Fatalf("run after the host restarted: %+v", r.Nodes)
+	}
+	if !yielded.Load() {
+		t.Errorf("an idle-memory yield stopped the host while its served worker was leased")
+	}
+	if got := h.executes.Load(); got != 2 {
+		t.Errorf("the host ran %d executions, want 2 (the second on the restarted host)", got)
+	}
+	if got := host.Status().Starts; got != 2 {
+		t.Errorf("host started %d times, want 2", got)
+	}
+}

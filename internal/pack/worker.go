@@ -229,7 +229,7 @@ func (w *worker) execute(ctx context.Context, p protocol.ExecuteParams, onEvent 
 		}
 		defer w.host.release()
 		if c.endpoint != w.ep {
-			return protocol.ExecuteResult{}, &WorkerError{Worker: w.label, Action: p.Action, How: "was replaced by a restarted host"}
+			return protocol.ExecuteResult{}, w.replaced(p.Action)
 		}
 		defer c.phases.enter(w.pool)()
 	}
@@ -331,6 +331,34 @@ type WorkerError struct {
 	Limit       int64
 	// Process names the process that died when it is not the worker's own (the serving host).
 	Process string
+	// Stale: the worker was gone before the execution reached it (its serving host restarted
+	// since it was leased), so nothing ran and the execution may run again on a fresh worker.
+	Stale bool
+}
+
+// replaced is the error of an execution that found w's serving host restarted since w was leased.
+func (w *worker) replaced(action string) *WorkerError {
+	return &WorkerError{Worker: w.label, Action: action, How: "was replaced by a restarted host", Stale: true}
+}
+
+// pinHost holds a host-served worker's host from its lease to the end of its execution: the
+// memory lease the execution takes for its processes may wait, and a waiting lease asks idle
+// hosts to give their memory back (hostResident), which would stop the very host that serves
+// it. It reports a stale worker (its host restarted since the worker was leased). A worker of
+// its own process needs no pin; the returned func releases it.
+func (w *worker) pinHost(ctx context.Context, action string) (func(), error) {
+	if w.host == nil {
+		return func() {}, nil
+	}
+	c, err := w.host.acquire(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if c.endpoint != w.ep {
+		w.host.release()
+		return nil, w.replaced(action)
+	}
+	return w.host.release, nil
 }
 
 func (e *WorkerError) Error() string {

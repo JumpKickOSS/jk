@@ -822,18 +822,28 @@ func holdFor(step *sched.Step) func(proc.Wait) {
 // outOfMemory) runs again on a worker of twice that worker's size, at most MemoryRetries times
 // and never past memoryLimit, each retry a warning on the step; the larger size is remembered
 // for the pool's next workers (learn.go). A pool the pack's host serves runs in the host process:
-// the host died, and it is the host that starts again on twice its size.
+// the host died, and it is the host that starts again on twice its size. An execution whose
+// worker's host restarted before the execution reached it (WorkerError.Stale) runs again on a
+// worker of the new host, at most staleRetries times.
 func (x *Executor) runWorker(ctx context.Context, pa *PlannedAction, p *prepared, mats []protocol.MaterialOutput, step *sched.Step, ev *stepEvents) ([]protocol.ProducedOutput, error) {
 	var tried []int64
 	var key string
+	stale := 0
 	for {
 		out, launch, err := x.runOnWorker(ctx, pa, p, mats, step, ev)
+		var we *WorkerError
+		if err != nil && ctx.Err() == nil && errors.As(err, &we) && we.Stale && stale < staleRetries {
+			// Its worker's host restarted between the lease and the execution: nothing ran, so
+			// it runs on a worker of the new host.
+			stale++
+			x.m.logf("%s: %v; running it again on a fresh worker", pa.ID, err)
+			continue
+		}
 		if err == nil && len(tried) > 0 && key != "" {
 			// The ceiling that sufficed: the pool's next workers (or the host) start there, in
 			// later runs too.
 			x.m.remember(key, journal.MemorySample{Ceiling: x.m.raised.get(key), Raised: true})
 		}
-		var we *WorkerError
 		if err == nil || ctx.Err() != nil || !errors.As(err, &we) || !we.OutOfMemory || launch == nil {
 			return out, err
 		}
@@ -865,6 +875,13 @@ func (x *Executor) runWorker(ctx context.Context, pa *PlannedAction, p *prepared
 		}
 	}
 }
+
+// staleRetries bounds how often an execution runs again because its worker's host restarted
+// before the execution reached it (WorkerError.Stale).
+const staleRetries = 3
+
+// afterWorkerLease, set by tests, runs once an execution holds its worker.
+var afterWorkerLease func(*worker)
 
 // clearOutputs empties pa's outputs before a run, as Run does, but a store-digest one, which the
 // tool that owns it updates in place.
@@ -931,6 +948,16 @@ func (x *Executor) runOnWorker(ctx context.Context, pa *PlannedAction, p *prepar
 		return nil, launch, fmt.Errorf("%s: %w", pa.ID, err)
 	}
 	w := lease.Worker()
+	unpin, err := w.pinHost(ctx, pa.ID)
+	if err != nil {
+		w.kill()
+		lease.Done(false)
+		return nil, launch, err
+	}
+	defer unpin()
+	if afterWorkerLease != nil {
+		afterWorkerLease(w)
+	}
 	var childKey string
 	var childCeiling, childScale int64
 	var childRaised bool
