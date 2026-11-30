@@ -344,15 +344,22 @@ func (m *Manager) workerFor(ctx context.Context, h *Host, launch protocol.Worker
 	budget := m.poolBudget(h.name, launch.Pool)
 	memKey := workerMemoryKey(h.name, process)
 	samples := m.recall(memKey)
+	declared := size
+	// A ceiling a retry raised is the least a new worker of the pool starts at, whatever slots it
+	// is offered (the slots' memory is not added to it again), and the least a warm one must have
+	// to be taken.
 	base, raisedNow := m.ceilingFor(memKey, size, samples)
 	if limit := m.memoryLimit(h.name, &launch); limit > 0 && base > limit {
 		base = max(size, limit)
+	}
+	if raisedNow {
+		launch.Memory.MinBytes = max(launch.Memory.MinBytes, base)
 	}
 	size = base
 	var offered proc.Offer
 	offer := func(running int64) (proc.Offer, bool) {
 		var ok bool
-		offered, ok = offerFor(launch, size, m.cfg.Leases.SlotCap(), budget, running, m.cfg.Leases.CapacityBytes(), m.cfg.HostMemory())
+		offered, ok = offerFor(launch, declared, m.cfg.Leases.SlotCap(), budget, running, m.cfg.Leases.CapacityBytes(), m.cfg.HostMemory())
 		return offered, ok
 	}
 	return pool.TakeShared(ctx, identity, size, offer, func(ctx context.Context) (*worker, error) {
