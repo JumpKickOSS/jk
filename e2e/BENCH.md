@@ -3461,3 +3461,27 @@ Tests: `e2e/jvmtree` (`TestParsePerf`, `TestRole`, `TestArgfileArgs`, `TestSumma
 `packs/java` `TestJavaHostLaunchIsTheCompilers`, `TestJvmsTest` (the cold split,
 `aRunBoundByItsSlowestClassKeepsItsJvmCount`), `PackWorkerMainTest`
 (`jkJavaServesTheCompilerAndTestPoolsInItsOwnJvm`); `TestJVMTree` is the measurement and the gate.
+
+## Branch `guardlock`: the starter guard packs read jkd's lock (2026-11-29, worker S2)
+
+One heavy run on the machine at a time (`/var/tmp/jkd-heavy.lock`, and the self-host lock for the
+tree builds); one run each, the 1-minute load beside it.
+
+- `TestSelfHostJavaTree` (load 16.7 → 8.1): cold 37.4 s, tree peak 2,105 MiB (javac 1,864, host
+  226, jkd 72); no-op 0.33 s; after the idle-out 0.21 s; body edit 0.39 s; ABI edit (42 compiles)
+  10.4 s, 1,280 MiB; jkd 63–77 MiB. Against the last entry's 36.3 s and 2,261 MiB: **1.1 s slower
+  cold** in one run (the `safety` runs spread 35.7–36.8 s), 156 MiB less at peak; the edits level
+  (0.39 against 0.42 s, 10.4 against 10.2 s).
+  The self-host build ran at `0690b80`; what came after it touches no build path (the shipped
+  pack's jar writer and the guard's lock read).
+- `TestJavaNewEveryTemplate` (`JK_E2E_TEMPLATES_SEED=all`, offline, now judging `jk guard`): 13 of
+  13 pass new, test, build, run and guard, no request sent: 430 s at `0690b80` (load 8.1 → 2.1),
+  428 s at the final code (load 17.0 → 0.9); each guard 0.1–0.5 s (library 5 rules, spring 7,
+  spring and monorepo 14 over 3 members).
+- `TestJavaDayOneExamples`, the 10 scenarios that failed on guard: 9 offline in 502–504 s (load
+  0.9 → 3.1) and `openapi` with Central in 78–83 s; `jk guard` passes in all 10, 0.1–1.2 s.
+- `go test ./e2e ./packs/java/...`: pass at `0690b80`, e2e 209 s, packs/java 128 s (load 31 → 17);
+  pass at the final code (`37f14e2`), e2e 210 s, packs/java 122 s (load 7.0 → 15.7).
+  `scripts/ci/checks.sh`: pass at `0690b80` and at the final code.
+- `jk guard` over `packs/java/jvm` with the pinned Java jk: clean (7 checks); two `jk build -S`
+  leave `git status` empty.
