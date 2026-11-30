@@ -659,33 +659,21 @@ public final class PackHostMain {
                             new ArrayList<Object>(Langs.UNEXTRACTED_ROOTS)));
         }
 
-        /** test/collect: the test runner's results report, already in the neutral model. */
+        /**
+         * test/collect: a compile's diagnostics report. The test results are in the neutral report
+         * format, which jkd reads itself ({@link CaseReport}).
+         */
         Map<String, Object> collect(Map<String, Object> p) throws IOException {
-            if (Planner.DIAGNOSTICS_FORMAT.equals(J.str(p, "format"))) {
-                List<Object> diags = new ArrayList<>();
-                for (String report : J.strs(p, "reports")) {
-                    Path file = Path.of(report);
-                    if (!Files.isRegularFile(file)) continue;
-                    for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
-                        if (!line.isBlank()) diags.add(MiniJson.parse(line));
-                    }
-                }
-                return J.obj("diagnostics", diags);
-            }
-            List<Object> cases = new ArrayList<>();
-            List<Object> containers = new ArrayList<>();
+            List<Object> diags = new ArrayList<>();
+            if (!Planner.DIAGNOSTICS_FORMAT.equals(J.str(p, "format"))) return J.obj("diagnostics", diags);
             for (String report : J.strs(p, "reports")) {
-                Path dir = Path.of(report);
-                Path file = Files.isDirectory(dir) ? dir.resolve(CaseReport.FILE) : dir;
+                Path file = Path.of(report);
                 if (!Files.isRegularFile(file)) continue;
                 for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
-                    if (line.isBlank()) continue;
-                    Map<String, Object> m = Rpc.asMap(MiniJson.parse(line));
-                    if (m.get("case") != null) cases.add(m.get("case"));
-                    if (m.get("container") != null) containers.add(m.get("container"));
+                    if (!line.isBlank()) diags.add(MiniJson.parse(line));
                 }
             }
-            return J.obj("cases", cases, "containers", containers);
+            return J.obj("diagnostics", diags);
         }
     }
 

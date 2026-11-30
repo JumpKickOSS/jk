@@ -244,7 +244,10 @@ final class CaseLaunches {
                 "reads",
                 reads.readsKey(),
                 "network",
-                Boolean.toString(reads.networkAllowed()));
+                Boolean.toString(reads.networkAllowed()),
+                // The report's format: a result cached in another one replays nothing.
+                "report",
+                Planner.REPORT_FORMAT);
     }
 
     private static Map<String, Object> testSpec(

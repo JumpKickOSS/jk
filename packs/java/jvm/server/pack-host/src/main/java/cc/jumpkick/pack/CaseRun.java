@@ -68,6 +68,7 @@ final class CaseRun {
     private final Map<String, Object> spec;
     /** The cases reported, spooled beside the results ({@link CaseSpool}); opened by {@link #run}. */
     private @Nullable CaseSpool cases;
+
     private final List<String> errors = new ArrayList<>();
     private final ArrayDeque<String> tail = new ArrayDeque<>();
     /** The wall of each top-level class this run finished, for the next plan's split. */

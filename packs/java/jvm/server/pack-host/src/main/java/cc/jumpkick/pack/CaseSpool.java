@@ -23,7 +23,8 @@ import java.util.function.Predicate;
  * spool file beside the results as it arrives, and only what the counts and a heap retry read
  * stays in the driver's heap (its container path, shared by every case of that container, its
  * outcome and duration). A suite of 85,000 cases (commons-lang) held as maps ran the {@code junit}
- * driver out of its heap; the results file is written from the spool, line by line.
+ * driver out of its heap; the results file is written from the spool, line by line, in the
+ * neutral {@code jk:jsonl} form ({@link CaseReport}), which jkd reads itself.
  *
  * <p>Thread-safe: test JVMs of a split suite report at once.
  */
@@ -66,13 +67,14 @@ final class CaseSpool implements Closeable {
         @SuppressWarnings("unchecked")
         List<Object> path = (List<Object>) J.map(c, "test").get("container");
         List<Object> shared = paths.computeIfAbsent(List.copyOf(path), k -> k);
-        byte outcome = switch (String.valueOf(c.get("outcome"))) {
-            case "failed" -> FAILED;
-            case "skipped" -> SKIPPED;
-            default -> PASSED;
-        };
+        byte outcome =
+                switch (String.valueOf(c.get("outcome"))) {
+                    case "failed" -> FAILED;
+                    case "skipped" -> SKIPPED;
+                    default -> PASSED;
+                };
         try {
-            out.write(MiniJson.write(J.obj("case", c)));
+            out.write(MiniJson.write(J.obj("type", "test-case", "result", c)));
             out.write('\n');
         } catch (IOException e) {
             throw new UncheckedIOException("test results spool " + file, e);
@@ -137,7 +139,9 @@ final class CaseSpool implements Closeable {
             for (Map.Entry<List<Object>, long[]> e : containers.entrySet()) {
                 long[] n = e.getValue();
                 w.write(MiniJson.write(J.obj(
-                        "container",
+                        "type",
+                        "test-container",
+                        "result",
                         J.obj(
                                 "container",
                                 new ArrayList<>(e.getKey()),
