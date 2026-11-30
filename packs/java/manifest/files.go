@@ -215,9 +215,10 @@ func writeFile(file string, out []byte) error {
 	return os.Rename(tmp.Name(), file)
 }
 
-// RewriteWorkspace rewrites every manifest WorkspaceFiles names under dir and returns the files
-// that changed or were made (or would be, when write is false). Every file is rewritten in memory
-// first; nothing is written when one of them is refused.
+// RewriteWorkspace rewrites every manifest WorkspaceFiles names under dir, and the starter guard
+// pack pins of dir's rules file (RewriteGuards), and returns the files that changed or were made
+// (or would be, when write is false). Every manifest is rewritten in memory first; nothing is
+// written when one of them is refused.
 //
 // A root module that keeps its front end beside its JVM sources ([node] dir = "web" in the old
 // format) gets it split off: jkd's packs plan one member each, so the front end becomes a member of
@@ -264,6 +265,13 @@ func RewriteWorkspace(dir string, write bool) ([]string, error) {
 				return nil, err
 			}
 		}
+	}
+	guards, c, err := RewriteGuardsFile(dir, write)
+	if err != nil {
+		return nil, err
+	}
+	if c {
+		changed = append(changed, guards)
 	}
 	return changed, nil
 }

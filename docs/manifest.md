@@ -203,6 +203,14 @@ What it does not preserve:
   dotted keys elsewhere, so the rewrite would define it twice) is refused with the path where the
   meaning would change: rewrite that file by hand.
 
+Given a directory, it also moves the starter guard packs its `jk-guards.toml` extends
+(`cc.jumpkick.guards:library`, `spring`, `monorepo`, `quarkus`, `helidon`, `android`) to the Java
+pack's version (`manifest.PackVersion`, the jk release the pack ships in). The Java jk published
+those packs with each of its releases and removed old ones; the Java pack ships its own at its
+version (`packs/java/guards`), so a pin to a Java jk release (`0.50.2`) names a pack nobody serves.
+Any other pack and the rest of the file are left as written; `jk lock` then pins the packs in jkd's
+lock (`[[pack.java.guards]]`, `packs/java/DESIGN.md`).
+
 The Java pack runs it too, on every `jk.toml` that jk's template and import code writes (`jk new`,
 `jk import`). `e2e/selfhost_test.go` runs it over a copy of jk's own tree (every listed member) before building
 it, so jk's real manifests go through the new format end to end.
