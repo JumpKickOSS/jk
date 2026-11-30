@@ -508,19 +508,41 @@ def copyModel(Project p, task) {
             if (a.class.simpleName != 'RenamingCopyAction') return r + [unreadable: 'a copy action of type ' + a.class.simpleName]
             def t = a.@transformer
             if (t.class.simpleName != 'RegExpNameMapper') return r + [unreadable: 'a rename by ' + t.class.simpleName]
-            renames << [pattern: t.@matcher.pattern().pattern(), replacement: t.@replacement]
+            // RegExpNameMapper keeps its pattern (its matcher is made on first use).
+            def pat = t.@pattern
+            renames << [pattern: pat instanceof java.util.regex.Pattern ? pat.pattern() : pat.toString(), replacement: t.@replacement]
         }
         def from = []
-        main.sourcePaths.each { sp -> p.files(sp).files.each { from << relPath(p, it) } }
+        main.sourcePaths.each { sp -> sourceFiles(p, sp).each { from << relPath(p, it) } }
         def into = relPath(p, task.destinationDir)
         def dest = main.buildRootResolver().destPath.pathString
         r.into = dest ? into + '/' + dest : into
         r.from = from
         r.renames = renames
     } catch (Throwable e) {
-        r.unreadable = 'its copy spec could not be read (' + e.class.simpleName + ')'
+        def at = e.stackTrace.find { it.fileName?.endsWith('.gradle') }
+        r.unreadable = 'its copy spec could not be read (' + e.class.simpleName + (at ? ' at line ' + at.lineNumber : '') + ')'
     }
     return r
+}
+
+// The files a copy's from path names. A path mapped from a task's output (mockito's
+// classesDirectory.map { it.file(...) }) is refused before the task ran: its upstream (the
+// directory, known at configuration) is read and the map applied to it, as the task would.
+def sourceFiles(Project p, Object sp) {
+    try {
+        return p.files(sp).files
+    } catch (Throwable unreadyOutput) {
+        return p.files(beforeTheTask(sp)).files
+    }
+}
+
+def beforeTheTask(Object sp) {
+    if (sp.class.name == 'org.gradle.api.internal.provider.TransformBackedProvider') {
+        return sp.@transformer.transform(beforeTheTask(sp.@provider))
+    }
+    if (sp instanceof org.gradle.api.provider.Provider) return sp.get()
+    return sp
 }
 
 def relPath(Project p, File f) {
