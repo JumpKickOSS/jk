@@ -2,6 +2,7 @@
 package cc.jumpkick.pack;
 
 import cc.jumpkick.config.BuildLogicToml;
+import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.runtime.BuildLogicScripts;
 import cc.jumpkick.runtime.base.BuildLogicAnchor;
 import cc.jumpkick.runtime.base.BuildLogicGroovyHost;
@@ -38,12 +39,14 @@ final class RootLogic {
             List<Object> diags) {
         Map<Path, List<Members.Member>> byRoot = new LinkedHashMap<>();
         for (Quality.Planned p : planned)
-            byRoot.computeIfAbsent(root(p.m(), workspaceRoot), k -> new ArrayList<>()).add(p.m());
+            byRoot.computeIfAbsent(root(p.m(), workspaceRoot), k -> new ArrayList<>())
+                    .add(p.m());
         Map<String, List<Map<String, Object>>> byMember = new LinkedHashMap<>();
         for (Object o : actions) {
             @SuppressWarnings("unchecked")
             Map<String, Object> a = (Map<String, Object>) o;
-            byMember.computeIfAbsent(J.str(a, "member", ""), k -> new ArrayList<>()).add(a);
+            byMember.computeIfAbsent(J.str(a, "member", ""), k -> new ArrayList<>())
+                    .add(a);
         }
         List<Object> out = new ArrayList<>();
         for (Map.Entry<Path, List<Members.Member>> e : byRoot.entrySet()) {
@@ -71,14 +74,16 @@ final class RootLogic {
                     String prefix = Planner.prefix(m);
                     if (id.equals(prefix + "java:compile"))
                         ins.add(J.obj("role", "built", "action", id, "output", "classes"));
-                    if (id.equals(prefix + Planner.KIND_JAR)) ins.add(J.obj("role", "built", "action", id, "output", "jar"));
+                    if (id.equals(prefix + Planner.KIND_JAR))
+                        ins.add(J.obj("role", "built", "action", id, "output", "jar"));
                 }
             }
             for (BuildLogicScripts.ScriptTask s : scripts) {
                 if (!s.anchor().workspaceScoped()) continue;
                 boolean after = s.anchor() == BuildLogicAnchor.AFTER_BUILD;
                 if (after && standalone) {
-                    diags.add(misplacedDiag(root, s, "a standalone project", "a module stem, or guard for a check once per build"));
+                    diags.add(misplacedDiag(
+                            root, s, "a standalone project", "a module stem, or guard for a check once per build"));
                     continue;
                 }
                 if (after ? !build : !guard) continue;
@@ -93,7 +98,8 @@ final class RootLogic {
      * (the member's directory without its id's segments, as {@link Planner#workspaceRoot}).
      */
     static Path root(Members.Member m, Path workspaceRoot) {
-        if (m.javaWorkspace() && m.javaRoot() != null) return m.javaRoot().toAbsolutePath().normalize();
+        if (m.javaWorkspace() && m.javaRoot() != null)
+            return m.javaRoot().toAbsolutePath().normalize();
         if (workspaceRoot != null) return workspaceRoot.toAbsolutePath().normalize();
         Path dir = m.dir().toAbsolutePath().normalize();
         if (m.id().equals(".") || m.id().isEmpty()) return dir;
@@ -135,14 +141,16 @@ final class RootLogic {
         }
     }
 
-    private static Map<String, Object> misplacedDiag(Path dir, BuildLogicScripts.ScriptTask s, String where, String use) {
+    private static Map<String, Object> misplacedDiag(
+            Path dir, BuildLogicScripts.ScriptTask s, String where, String use) {
         return J.obj(
                 "severity",
                 "error",
                 "code",
                 "java:build-logic",
                 "message",
-                "[build] " + s.file().getFileName() + " in " + dir + " is not a valid stem for " + where + "; use " + use,
+                "[build] " + s.file().getFileName() + " in " + dir + " is not a valid stem for " + where + "; use "
+                        + use,
                 "location",
                 J.obj("file", s.file().toAbsolutePath().toString()));
     }
@@ -159,10 +167,10 @@ final class RootLogic {
         Path base = workspaceRoot != null ? workspaceRoot.toAbsolutePath().normalize() : root;
         List<Object> ins = new ArrayList<>();
         ins.add(J.obj("role", "script", "path", rel(base, s.file()), "base", "workspace"));
-        for (String f : List.of("jk.toml", "jk-lock.toml")) {
-            if (java.nio.file.Files.isRegularFile(root.resolve(f)))
-                ins.add(J.obj("role", "reads", "path", rel(base, root.resolve(f)), "base", "workspace"));
-        }
+        // Globs, as a module stem's reads: the lock jkd writes during this build's plan is read too.
+        String rootRel = rel(base, root);
+        for (String f : List.of(ManifestNames.MANIFEST, ManifestNames.LOCK))
+            ins.add(J.obj("role", "reads", "glob", rootRel.isEmpty() ? f : rootRel + "/" + f, "base", "workspace"));
         if (s.kind() == BuildLogicScripts.ScriptKind.GROOVY) {
             for (BuildLogicGroovyHost.PinnedJar jar : BuildLogicGroovyHost.PINNED_JARS) {
                 ins.add(J.obj(

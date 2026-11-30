@@ -403,7 +403,8 @@ class GradleModelImporterTest {
                         + "\"machineJvmArgs\":[\"-javaagent:/home/u/.gradle/caches/jacocoagent.jar\"]},"
                         + "\"repositories\":[{\"url\":\"https://repo.maven.apache.org");
 
-        GradleBuildImport.Result result = GradleModelImporter.importModel(model, Path.of("/tmp/shop"), RefreshVersions.NONE);
+        GradleBuildImport.Result result =
+                GradleModelImporter.importModel(model, Path.of("/tmp/shop"), RefreshVersions.NONE);
         JkBuild api = module(result, "api");
 
         assertThat(api.build().testJvm().jvmArgs())

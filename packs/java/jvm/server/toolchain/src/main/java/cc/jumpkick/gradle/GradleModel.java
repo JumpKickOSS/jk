@@ -396,7 +396,8 @@ record GradleModel(
      * JVM, 0 for no limit), and the providers' arguments that name a path on the importing machine,
      * which are not imported.
      */
-    record TestTask(Map<String, String> systemProperties, List<String> jvmArgs, int forkEvery, List<String> machineJvmArgs) {
+    record TestTask(
+            Map<String, String> systemProperties, List<String> jvmArgs, int forkEvery, List<String> machineJvmArgs) {
         TestTask(Map<String, String> systemProperties, List<String> jvmArgs, int forkEvery) {
             this(systemProperties, jvmArgs, forkEvery, List.of());
         }

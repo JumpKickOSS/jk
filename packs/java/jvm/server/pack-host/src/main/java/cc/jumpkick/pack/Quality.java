@@ -232,22 +232,7 @@ final class Quality {
                             toml.toString(),
                             ManifestTranslation.toFlat(Files.readString(toml, StandardCharsets.UTF_8), false));
             }
-            List<String> unseen = new ArrayList<>();
-            for (String id : later) {
-                Members.Member m = all.get(id);
-                if (m != null && m.dir().toAbsolutePath().normalize().startsWith(root)) unseen.add(id);
-            }
-            if (!unseen.isEmpty())
-                diags.add(J.obj(
-                        "severity",
-                        "warning",
-                        "code",
-                        "java:guard-partial",
-                        "message",
-                        "the guard over " + root + " sees part of the workspace: "
-                                + String.join(", ", unseen)
-                                + " depend on another pack's members that depend on this pack's, so jkd plans"
-                                + " them later and the workspace rules do not see them"));
+            warnPartial(root, later, all, diags);
             // The root read as a jk workspace's ([workspace] members as jk's modules), as
             // Manifests.readingAsWorkspace reads it: the guard's model rules walk the workspace from
             // it. Not the plan's overlay, which holds it as a member's.
@@ -282,8 +267,7 @@ final class Quality {
                     }
                 }
             }
-            for (Path dir : frontEndsHere)
-                modules.add(J.obj("rel", relative(root, dir), "dir", dir.toString()));
+            for (Path dir : frontEndsHere) modules.add(J.obj("rel", relative(root, dir), "dir", dir.toString()));
             out.add(J.obj(
                     "id",
                     Planner.prefix(owner) + KIND_GUARD,
@@ -321,6 +305,26 @@ final class Quality {
                             ask))));
         }
         return out;
+    }
+
+    /** A warning when {@code later} (PlanParams.later) holds members under {@code root}: the guard does not see them. */
+    private static void warnPartial(
+            Path root, List<String> later, Map<String, Members.Member> all, List<Object> diags) {
+        List<String> unseen = new ArrayList<>();
+        for (String id : later) {
+            Members.Member m = all.get(id);
+            if (m != null && m.dir().toAbsolutePath().normalize().startsWith(root)) unseen.add(id);
+        }
+        if (unseen.isEmpty()) return;
+        diags.add(J.obj(
+                "severity",
+                "warning",
+                "code",
+                "java:guard-partial",
+                "message",
+                "the guard over " + root + " sees part of the workspace: " + String.join(", ", unseen)
+                        + " depend on another pack's members that depend on this pack's, so jkd plans"
+                        + " them later and the workspace rules do not see them"));
     }
 
     /**
