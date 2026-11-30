@@ -134,6 +134,14 @@ func (lw *LineWriter) WriteValue(v any) error {
 	return err
 }
 
+// WriteLines writes each of lines, which must be complete lines ending in '\n', in one write.
+func (lw *LineWriter) WriteLines(lines []byte) error {
+	lw.mu.Lock()
+	defer lw.mu.Unlock()
+	_, err := lw.w.Write(lines)
+	return err
+}
+
 // WriteLine writes raw, which must be one compact JSON value with no newline, followed by '\n'.
 func (lw *LineWriter) WriteLine(raw []byte) error {
 	if bytes.IndexByte(raw, '\n') >= 0 {

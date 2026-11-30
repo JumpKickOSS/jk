@@ -47,6 +47,10 @@
         "detach": {
           "type": "boolean",
           "description": "Answer at once with status detached rather than at the end. Events still flow to this connection until it closes."
+        },
+        "failedCasesOnly": {
+          "type": "boolean",
+          "description": "Stream only the test-case events of failed and aborted cases: a client that shows failures and counts (containers carry them) needs no frame for each passing case. The run's record and tests.jsonl hold every case."
         }
       },
       "required": [
@@ -506,6 +510,10 @@
         "fromSeq": {
           "type": "integer",
           "minimum": 1
+        },
+        "failedCasesOnly": {
+          "type": "boolean",
+          "description": "As in SubmitParams."
         }
       },
       "required": [

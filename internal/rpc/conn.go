@@ -1,6 +1,7 @@
 package rpc
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -197,6 +198,39 @@ func (c *Conn) Notify(ctx context.Context, method string, params any) error {
 		return err
 	}
 	return c.write(outNotification{JSONRPC: Version, Method: method, Params: params})
+}
+
+// NotifyBatch sends one notification of method per params, in order and in one write: each of
+// params is a compact JSON value (no newline), sent as it is. A stream of many small events costs
+// one system call per batch, not per event, and none is encoded again.
+func (c *Conn) NotifyBatch(method string, params []json.RawMessage) error {
+	if len(params) == 0 {
+		return nil
+	}
+	head, _ := json.Marshal(method)
+	prefix := append(append([]byte(`{"jsonrpc":"2.0","method":`), head...), `,"params":`...)
+	n := 0
+	for _, p := range params {
+		n += len(prefix) + len(p) + 2
+	}
+	buf := make([]byte, 0, n)
+	for _, p := range params {
+		if bytes.IndexByte(p, '\n') >= 0 {
+			return fmt.Errorf("rpc: encode: a %s notification's params hold a newline", method)
+		}
+		buf = append(append(append(buf, prefix...), p...), '}', '\n')
+	}
+	c.mu.Lock()
+	closed, cerr := c.closed, c.err
+	c.mu.Unlock()
+	if closed {
+		return cerr
+	}
+	if err := c.lw.WriteLines(buf); err != nil {
+		c.closeWith(fmt.Errorf("%w: write: %w", ErrClosed, err))
+		return c.Err()
+	}
+	return nil
 }
 
 func (c *Conn) write(v any) error {

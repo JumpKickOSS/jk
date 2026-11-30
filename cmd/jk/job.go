@@ -441,7 +441,9 @@ func (c *client) runJobAt(ctx context.Context, inv *args.Invocation, verb, title
 
 	// The job runs in this environment: jkd keys its env inputs on it and starts the job's
 	// processes in it (it was started with a minimal one of its own).
-	params := protocol.SubmitParams{Origin: origin, Verb: verb, Dir: dir, Build: req, Trigger: "cli", Env: envMap(c.environ())}
+	params := protocol.SubmitParams{Origin: origin, Verb: verb, Dir: dir, Build: req, Trigger: "cli", Env: envMap(c.environ()),
+		// The renderers show failures and count containers; -O jsonl passes every event on.
+		FailedCasesOnly: !d.Machine}
 	if t := params.Build.Tests; t != nil && t.Debug != "" {
 		addr, opts, _ := strings.Cut(t.Debug, ",")
 		line := "Debugger listening on " + addr

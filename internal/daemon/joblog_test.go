@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -55,5 +56,100 @@ func TestJobOutputInMemoryIsBounded(t *testing.T) {
 	all, done := j.Events(0, 0)
 	if !done || len(all) >= lines || len(all) < 100 {
 		t.Fatalf("late reader: %d events, done %v", len(all), done)
+	}
+}
+
+// A job's passed and skipped cases are transient as its output is (JK-DJ9N1): a follower attached
+// from the start receives every one, the job lets them go once sent and keeps no slot for them,
+// a failed case is always kept, and a follower that asks for failed cases only gets no frame for
+// a passing one.
+func TestJobLetsPassedCasesGo(t *testing.T) {
+	old := maxJobOutputBytes
+	maxJobOutputBytes = 64 << 10
+	t.Cleanup(func() { maxJobOutputBytes = old })
+	const cases = 20_000
+	h := startDaemon(t, func(c *Config) {
+		c.Runner = RunnerFunc(func(ctx context.Context, j *Job, emit func(protocol.JobEvent)) (protocol.JobOutcome, error) {
+			for i := 0; i < cases; i++ {
+				o := protocol.TestPassed
+				switch {
+				case i%5000 == 17:
+					o = protocol.TestFailed
+				case i%100 == 3:
+					o = protocol.TestSkipped
+				}
+				emit(&protocol.TestCase{StepRef: protocol.StepRef{Member: ".", Step: "test"},
+					Result: protocol.TestResult{Test: protocol.TestID{Container: []string{"C"}, Case: fmt.Sprint("case", i)}, Outcome: o}})
+			}
+			return protocol.JobOutcome{}, nil
+		})
+	})
+	count := func(evs []protocol.JobEvent) (all, failed int) {
+		for _, e := range evs {
+			if c, ok := e.(*protocol.TestCase); ok {
+				all++
+				if c.Result.Outcome == protocol.TestFailed {
+					failed++
+				}
+			}
+		}
+		return all, failed
+	}
+	c := h.dial()
+	out := call[protocol.JobOutcome](t, c, "job/submit", protocol.SubmitParams{Origin: "o", Verb: "build", Dir: "/w"})
+	if all, failed := count(c.events(out.Job)); all != cases || failed != 4 {
+		t.Fatalf("the follower got %d cases (%d failed), want %d (4)", all, failed, cases)
+	}
+	j := h.d.job(out.Job)
+	j.mu.Lock()
+	held, slots, queued := j.outBytes, len(j.log.events), len(j.passed)+len(j.transient)
+	j.mu.Unlock()
+	if held > 0 || queued > 0 {
+		t.Fatalf("the job holds %d bytes of passed cases (%d queued) its follower sent", held, queued)
+	}
+	if slots > cases/2 {
+		t.Fatalf("the job's log keeps %d slots for %d events", slots, cases)
+	}
+	all, _ := j.Events(0, 0)
+	var evs []protocol.JobEvent
+	for _, raw := range all {
+		if e, err := protocol.DecodeJobEvent(raw); err == nil {
+			evs = append(evs, e)
+		}
+	}
+	if n, failed := count(evs); failed != 4 || n >= cases {
+		t.Fatalf("a late reader: %d cases, %d failed; want the failures kept and the passes let go", n, failed)
+	}
+
+	c2 := h.dial()
+	out = call[protocol.JobOutcome](t, c2, "job/submit", protocol.SubmitParams{Origin: "o", Verb: "build", Dir: "/w", FailedCasesOnly: true})
+	if all, failed := count(c2.events(out.Job)); all != 4 || failed != 4 {
+		t.Fatalf("failed cases only: got %d cases (%d failed)", all, failed)
+	}
+}
+
+// The event log finds events by seq once some were let go, and compacts into a new array.
+func TestEventLogAfterAndDrop(t *testing.T) {
+	var l eventLog
+	for i := 0; i < 5000; i++ {
+		l.append(json.RawMessage(`{}`), i%10 != 0)
+	}
+	old := l.events
+	for seq := int64(1); seq <= 5000; seq++ {
+		if seq%10 != 1 {
+			l.drop(seq)
+		}
+	}
+	if len(l.events) >= 2500 || len(old) != 5000 || old[1].raw == nil && old[2].raw != nil {
+		t.Fatalf("compacted to %d events", len(l.events))
+	}
+	for _, seq := range []int64{0, 1, 2, 10, 11, 4991, 4999, 5000} {
+		i := l.after(seq)
+		if i < len(l.events) && (l.events[i].seq <= seq || (i > 0 && l.events[i-1].seq > seq)) {
+			t.Errorf("after(%d) = %d (seq %d)", seq, i, l.events[i].seq)
+		}
+	}
+	if i := l.after(5000); i != len(l.events) {
+		t.Errorf("after the last: %d", i)
 	}
 }

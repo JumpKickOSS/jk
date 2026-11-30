@@ -268,7 +268,7 @@ func (s *session) submit(ctx context.Context, conn *rpc.Conn, p protocol.SubmitP
 		time.AfterFunc(jobCancelGrace, func() { stopOnce.Do(func() { close(stop) }) })
 	})
 	defer unhook()
-	if err := j.follow(conn, 1, stop); err != nil {
+	if err := j.follow(conn, 1, stop, p.FailedCasesOnly); err != nil {
 		if errors.Is(err, errStopped) {
 			return nil, ctx.Err()
 		}
@@ -286,7 +286,7 @@ func (s *session) attach(ctx context.Context, conn *rpc.Conn, p protocol.AttachP
 	if j == nil {
 		return nil, rpc.Errorf(rpc.CodeUnknownJob, "no job %d", p.Job)
 	}
-	if err := j.follow(conn, p.FromSeq, ctx.Done()); err != nil {
+	if err := j.follow(conn, p.FromSeq, ctx.Done(), p.FailedCasesOnly); err != nil {
 		if errors.Is(err, errStopped) {
 			return nil, ctx.Err()
 		}

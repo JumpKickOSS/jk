@@ -189,6 +189,10 @@ type SubmitParams struct {
 	Env     map[string]string `json:"env,omitempty"`
 	Trigger string            `json:"trigger,omitempty"`
 	Detach  bool              `json:"detach,omitempty"`
+	// FailedCasesOnly streams only the test-case events of failed and aborted cases: a client
+	// that shows failures and counts (containers carry them) needs no frame for each passing case
+	// of a suite of millions. The job's record and tests.jsonl hold every case.
+	FailedCasesOnly bool `json:"failedCasesOnly,omitempty"`
 }
 
 // BuildRequest holds the neutral settings of a build-shaped verb; a language's own go in Packs.
@@ -386,6 +390,8 @@ func ExitFor(s JobStatus) int {
 type AttachParams struct {
 	Job     int64 `json:"job"`
 	FromSeq int64 `json:"fromSeq,omitempty"`
+	// FailedCasesOnly is SubmitParams.FailedCasesOnly.
+	FailedCasesOnly bool `json:"failedCasesOnly,omitempty"`
 }
 
 // CancelParams: job/cancel, by Job or by Dir.

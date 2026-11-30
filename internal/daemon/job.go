@@ -42,11 +42,13 @@ type Job struct {
 	controlMu sync.Mutex // serialises suspend and resume
 
 	mu          sync.Mutex
-	log         []json.RawMessage // log[i] has seq i+1; nil once an output event was let go
-	outKept     []int             // indexes in log of the output events still held, oldest first
-	outBytes    int64             // their bytes
-	logBytes    int64             // bytes of every event still in log
-	changed     chan struct{}     // closed and replaced on every append and on every stream advance
+	log         eventLog
+	transient   []int64       // seqs of the output events still held, oldest first
+	passed      []int64       // seqs of the passed cases still held, oldest first
+	outBytes    int64         // their bytes
+	logBytes    int64         // bytes of every event still in log
+	changed     chan struct{} // closed and replaced on every append and stream advance someone waits for
+	watched     bool          // someone took changed to wait on since it was made
 	finished    bool
 	outcome     protocol.JobOutcome
 	done        chan struct{}
@@ -87,7 +89,7 @@ func (j *Job) Emit(e protocol.JobEvent) {
 // job's events are recorded and fanned out, so it is where the job's secrets are masked: the
 // replay log, the journal's record and transcript, and every observer see the masked event.
 func (j *Job) appendLocked(e protocol.JobEvent) (int64, protocol.JobEvent) {
-	seq := int64(len(j.log)) + 1
+	seq := j.log.last + 1
 	protocol.Stamp(e, j.ID, seq)
 	raw, err := json.Marshal(e)
 	if err != nil {
@@ -95,10 +97,16 @@ func (j *Job) appendLocked(e protocol.JobEvent) (int64, protocol.JobEvent) {
 		raw, _ = json.Marshal(protocol.Stamp(&protocol.Note{Text: fmt.Sprintf("unencodable %s event: %v", e.EventType(), err)}, j.ID, seq))
 	}
 	e, raw = j.mask(e, raw)
-	j.log = append(j.log, raw)
+	_, isCase := e.(*protocol.TestCase)
+	passedCase := isCase && transient(e)
+	j.log.append(raw, passedCase)
 	j.logBytes += int64(len(raw))
-	if _, ok := e.(*protocol.Output); ok {
-		j.outKept = append(j.outKept, len(j.log)-1)
+	if transient(e) {
+		if passedCase {
+			j.passed = append(j.passed, seq)
+		} else {
+			j.transient = append(j.transient, seq)
+		}
 		j.outBytes += int64(len(raw))
 		j.trimOutputLocked()
 	}
@@ -111,40 +119,100 @@ func (j *Job) appendLocked(e protocol.JobEvent) (int64, protocol.JobEvent) {
 	return seq, e
 }
 
-// maxJobOutputBytes bounds the output events a job holds in memory (for late attachers and for
-// 64 retained jobs after it): a suite printing ten million lines would otherwise pin gigabytes.
+// maxJobOutputBytes bounds the transient events a job holds in memory (for late attachers and
+// for 64 retained jobs after it): its output lines and the cases that passed or were skipped. A
+// suite printing ten million lines, or running a million cases, would otherwise pin gigabytes.
 // Past it the oldest are let go once every attached stream has sent them, so a live follower
-// misses nothing; a late attacher skips them (the run's details transcript keeps them, within
-// its own cap). Structural events are always kept.
+// misses nothing; a late attacher skips them (the run's details transcript keeps the output,
+// within its own cap, and its tests.jsonl every case). Structural events, failed cases among
+// them, are always kept.
 var maxJobOutputBytes int64 = 8 << 20
 
-// trimOutputLocked lets the oldest held output events go while the job holds more than
-// maxJobOutputBytes of them and every stream has sent them.
-func (j *Job) trimOutputLocked() {
-	for j.outBytes > maxJobOutputBytes && len(j.outKept) > 0 {
-		i := j.outKept[0]
-		for s := range j.subs {
-			if s.sent <= int64(i) {
-				return // a stream has yet to send it
-			}
-		}
-		j.outBytes -= int64(len(j.log[i]))
-		j.logBytes -= int64(len(j.log[i]))
-		j.log[i] = nil
-		j.outKept = j.outKept[1:]
+// transient says whether e is an event a job may let go once sent (see maxJobOutputBytes).
+func transient(e protocol.JobEvent) bool {
+	switch ev := e.(type) {
+	case *protocol.Output:
+		return true
+	case *protocol.TestCase:
+		return ev.Result.Outcome != protocol.TestFailed && ev.Result.Outcome != protocol.TestAborted
 	}
+	return false
 }
 
+// trimOutputLocked lets the oldest held transient events go while the job holds more than
+// maxJobOutputBytes of them and every stream has sent them; and, while a stream is attached, every
+// passed case all of them have sent (a suite of millions keeps none).
+func (j *Job) trimOutputLocked() {
+	low := j.log.last // every stream has sent up to here
+	for s := range j.subs {
+		low = min(low, s.sent)
+	}
+	free := func(seq int64) {
+		n := int64(j.log.drop(seq))
+		j.outBytes -= n
+		j.logBytes -= n
+	}
+	np := 0
+	if len(j.subs) > 0 {
+		for ; np < len(j.passed) && j.passed[np] <= low; np++ {
+			free(j.passed[np])
+		}
+	}
+	no := 0
+	for j.outBytes > maxJobOutputBytes {
+		var seq int64
+		out := no < len(j.transient) && (np >= len(j.passed) || j.transient[no] < j.passed[np])
+		switch {
+		case out:
+			seq = j.transient[no]
+		case np < len(j.passed):
+			seq = j.passed[np]
+		}
+		if seq == 0 || seq > low {
+			break // nothing held, or a stream has yet to send it
+		}
+		free(seq)
+		if out {
+			no++
+		} else {
+			np++
+		}
+	}
+	j.transient = compactPrefix(j.transient, no)
+	j.passed = compactPrefix(j.passed, np)
+}
+
+// compactPrefix is q without its first n, its array let go once mostly unused.
+func compactPrefix(q []int64, n int) []int64 {
+	q = q[n:]
+	if cap(q) > 1024 && len(q) < cap(q)/4 {
+		q = append([]int64(nil), q...)
+	}
+	return q
+}
+
+// broadcastLocked wakes whoever waits for the job to change. Nobody waiting, it does nothing: a
+// stream busy writing a suite's million cases is not woken (nor a channel made) for each.
 func (j *Job) broadcastLocked() {
+	if !j.watched {
+		return
+	}
 	close(j.changed)
 	j.changed = make(chan struct{})
+	j.watched = false
+}
+
+// changedLocked is the channel the next change closes, for a caller about to wait on it.
+func (j *Job) changedLocked() chan struct{} {
+	j.watched = true
+	return j.changed
 }
 
 // lastSeq is the seq of the newest event.
 func (j *Job) lastSeq() int64 {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	return int64(len(j.log))
+	return j.log.last
 }
 
 // finish appends job-finished with the outcome and settles the job. Only the first call counts.
@@ -316,14 +384,21 @@ type stream struct {
 	sent int64 // seq of the last event written
 }
 
+// followBatch and followBatchBytes bound one write of a stream: its events and their bytes.
+const (
+	followBatch      = 512
+	followBatchBytes = 256 << 10
+)
+
 // follow writes the job's events from fromSeq to conn, in order, until the job settles and its
 // last event is written. It returns early when conn closes, a write fails, or stop is closed
 // (errStopped).
-func (j *Job) follow(conn *rpc.Conn, fromSeq int64, stop <-chan struct{}) error {
+func (j *Job) follow(conn *rpc.Conn, fromSeq int64, stop <-chan struct{}, failedCasesOnly bool) error {
 	if fromSeq < 1 {
 		fromSeq = 1
 	}
 	s := &stream{conn: conn, sent: fromSeq - 1}
+	var raws []json.RawMessage
 	j.mu.Lock()
 	j.subs[s] = struct{}{}
 	j.mu.Unlock()
@@ -335,25 +410,36 @@ func (j *Job) follow(conn *rpc.Conn, fromSeq int64, stop <-chan struct{}) error 
 	}()
 	for {
 		j.mu.Lock()
-		var batch []json.RawMessage
-		if int(s.sent) < len(j.log) {
-			batch = j.log[s.sent:]
+		batch := j.log.events[j.log.after(s.sent):]
+		finished := j.finished
+		var changed chan struct{}
+		if len(batch) == 0 {
+			changed = j.changedLocked()
 		}
-		changed, finished := j.changed, j.finished
 		j.mu.Unlock()
-		for _, raw := range batch {
-			if raw != nil { // nil: an output event let go before this stream attached
-				if err := conn.Notify(context.Background(), protocol.MethodJobEvent, raw); err != nil {
-					return err
+		// Written in batches: one write per batch, not per event.
+		for len(batch) > 0 {
+			raws = raws[:0]
+			n, size := 0, 0
+			for ; n < len(batch) && n < followBatch && size < followBatchBytes; n++ {
+				ev := batch[n]
+				// nil: a transient event let go before this stream attached
+				if ev.raw != nil && !(failedCasesOnly && ev.passedCase) {
+					raws = append(raws, ev.raw)
+					size += len(ev.raw)
 				}
 			}
+			if err := conn.NotifyBatch(protocol.MethodJobEvent, raws); err != nil {
+				return err
+			}
 			j.mu.Lock()
-			s.sent++
+			s.sent = batch[n-1].seq
 			j.trimOutputLocked()
 			j.broadcastLocked()
 			j.mu.Unlock()
+			batch = batch[n:]
 		}
-		if len(batch) > 0 {
+		if changed == nil {
 			continue
 		}
 		if finished {
@@ -383,7 +469,7 @@ func (j *Job) waitFlushed(conn *rpc.Conn, seq int64) {
 				break
 			}
 		}
-		changed := j.changed
+		changed := j.changedLocked()
 		j.mu.Unlock()
 		if !behind {
 			return

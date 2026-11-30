@@ -119,16 +119,16 @@ func (j *Job) Events(afterSeq int64, max int) ([]json.RawMessage, bool) {
 	if afterSeq < 0 {
 		afterSeq = 0
 	}
-	// Output events the job let go (maxJobOutputBytes) are skipped and do not count against max:
-	// a page is never empty while events remain.
+	// Transient events the job let go (maxJobOutputBytes) are skipped and do not count against
+	// max: a page is never empty while events remain.
 	var out []json.RawMessage
-	i := int(afterSeq)
-	for ; i < len(j.log) && (max <= 0 || len(out) < max); i++ {
-		if j.log[i] != nil {
-			out = append(out, j.log[i])
+	i := j.log.after(afterSeq)
+	for ; i < len(j.log.events) && (max <= 0 || len(out) < max); i++ {
+		if raw := j.log.events[i].raw; raw != nil {
+			out = append(out, raw)
 		}
 	}
-	done := j.finished && i == len(j.log)
+	done := j.finished && i == len(j.log.events)
 	return out, done
 }
 
@@ -136,8 +136,8 @@ func (j *Job) Events(afterSeq int64, max int) ([]json.RawMessage, bool) {
 func (j *Job) WaitEvents(ctx context.Context, afterSeq int64) error {
 	for {
 		j.mu.Lock()
-		ready := int(afterSeq) < len(j.log) || j.finished
-		ch := j.changed
+		ready := afterSeq < j.log.last || j.finished
+		ch := j.changedLocked()
 		j.mu.Unlock()
 		if ready {
 			return nil
