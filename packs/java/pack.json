@@ -146,7 +146,12 @@
     "memory": {
       "defaultBytes": 1073741824,
       "minBytes": 536870912,
-      "perSlotBytes": 201326592
+      "perSlotBytes": 201326592,
+      "outOfMemory": {
+        "exitCodes": [3],
+        "signals": ["killed"],
+        "lines": ["java.lang.OutOfMemoryError"]
+      }
     },
     "idleMs": 600000
   }

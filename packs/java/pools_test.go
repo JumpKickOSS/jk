@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -94,8 +95,9 @@ func TestJavaHostLaunchIsTheCompilers(t *testing.T) {
 		if strings.Join(f.Host.Argv, " ") != strings.Join(want, " ") {
 			t.Errorf("pack.json's host launch is not the %s pool's:\n host %v\n pool %v", w.Pool, f.Host.Argv, want)
 		}
-		// The memory too: jkd sizes a host with perSlotBytes as it would that pool's worker.
-		if fmt.Sprint(f.Host.Env) != fmt.Sprint(w.Env) || f.Host.Memory != w.Memory {
+		// The memory too: jkd sizes a host with perSlotBytes as it would that pool's worker, and
+		// knows its death of memory as that pool's.
+		if fmt.Sprint(f.Host.Env) != fmt.Sprint(w.Env) || !reflect.DeepEqual(f.Host.Memory, w.Memory) {
 			t.Errorf("pack.json's host env or memory is not the %s pool's: %v %+v, want %v %+v", w.Pool, f.Host.Env, f.Host.Memory, w.Env, w.Memory)
 		}
 	}
