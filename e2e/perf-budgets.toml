@@ -79,3 +79,92 @@ unit = "s"
 metric = "java.single-module.first-build.wall"
 max = 60.0
 unit = "s"
+
+# The JVM tree against the Java-only jk's for the same work (TestJVMTree, JK_E2E_JVMTREE=jkd; the
+# owner's rule of 2026-11-29: never more JVM memory than the Java-only jk at peak or at rest). The
+# figures are the sum of the resident sets of every JVM of the jk home's tree, sampled five times a
+# second by e2e/jvmtree. `reference` is the Java-only jk 0.60.0's median over its runs on the same
+# machine and cases (e2e/BENCH.md, "The JVM tree, old against new"); `tolerance` 0.10 is that
+# system's own spread between runs (774–870 MiB a minute after the same build): above reference ×
+# 1.1 the gate fails. `max` is only a ceiling for a machine unlike the owner's.
+[[budget]]
+metric = "jvmtree.self.cold.jvm-peak"
+max = 6000
+reference = 3073
+tolerance = 0.10
+unit = "MiB"
+
+[[budget]]
+metric = "jvmtree.self.resident-1m.jvms"
+max = 2000
+reference = 845
+tolerance = 0.10
+unit = "MiB"
+
+[[budget]]
+metric = "jvmtree.self.resident-5m.jvms"
+max = 2000
+reference = 822
+tolerance = 0.10
+unit = "MiB"
+
+[[budget]]
+metric = "jvmtree.self.test3.jvm-peak"
+max = 6000
+reference = 1706
+tolerance = 0.10
+unit = "MiB"
+
+[[budget]]
+metric = "jvmtree.self.test3-resident-1m.jvms"
+max = 2000
+reference = 855
+tolerance = 0.10
+unit = "MiB"
+
+[[budget]]
+metric = "jvmtree.cl.test.jvm-peak"
+max = 6000
+reference = 2762
+tolerance = 0.10
+unit = "MiB"
+
+[[budget]]
+metric = "jvmtree.cl.test-cold.jvm-peak"
+max = 6000
+reference = 2841
+tolerance = 0.10
+unit = "MiB"
+
+[[budget]]
+metric = "jvmtree.cl.test-resident-1m.jvms"
+max = 2000
+reference = 507
+tolerance = 0.10
+unit = "MiB"
+
+# The same runs' walls: over the Java-only jk's they are reported as a LOSS (no tolerance: the
+# wall is not gated here, the self-host budgets above are).
+[[budget]]
+metric = "jvmtree.self.cold.wall"
+max = 60.0
+reference = 32.4
+unit = "s"
+
+[[budget]]
+metric = "jvmtree.self.test3.wall"
+max = 30.0
+reference = 8.5
+unit = "s"
+
+[[budget]]
+metric = "jvmtree.cl.test.wall"
+max = 150.0
+reference = 89.1
+unit = "s"
+
+[[budget]]
+metric = "jvmtree.cl.test-cold.wall"
+max = 150.0
+reference = 91.2
+unit = "s"
