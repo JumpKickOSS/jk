@@ -1155,6 +1155,9 @@ func TestQuickFactsFirst(t *testing.T) {
 			if v.Tier != "mixed" || len(v.Pending) != 1 || v.Exact {
 				t.Errorf("after the quick answer: tier %q pending %v", v.Tier, v.Pending)
 			}
+			if !strings.HasPrefix(v.Note, "tier mixed: the type-checked facts of what the build compiled have landed") {
+				t.Errorf("note after the quick answer: %q", v.Note)
+			}
 			close(src.full)
 			v, err := s.Settled(ctx, root)
 			if err != nil {

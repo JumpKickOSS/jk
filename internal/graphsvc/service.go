@@ -214,6 +214,7 @@ type View struct {
 
 	reports   map[string][]string // the report files each member's plans declare (FreshFor)
 	exactTier bool                // some member has a pack that offers the exact tier
+	rest      bool                // every pending pass is the rest of a quick answer (memberRec.Rest)
 	notes     []string            // the note's lines after the tier line
 }
 

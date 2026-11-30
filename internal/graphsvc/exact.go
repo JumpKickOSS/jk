@@ -266,6 +266,7 @@ func (st *wsState) applyExact(j exactJob, res []packResult, wall time.Duration) 
 	// A quick answer that left files is the first half of a pass: the full pass follows at once
 	// (the member is pending again), and only a whole pass is a wall to estimate the next from.
 	partial := slices.ContainsFunc(res, func(pr packResult) bool { return pr.partial && pr.err == nil && st.current(j, pr.pack) })
+	m.Rest = partial
 	if partial {
 		m.Pending = true
 	} else {

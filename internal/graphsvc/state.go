@@ -82,6 +82,9 @@ type memberRec struct {
 	// Env is, per pack, the identity (envKey) of the environment its exact facts of this member
 	// were read in; a pack absent has none recorded (env.go).
 	Env map[string]string `json:"env,omitempty"`
+	// Rest: the member's quick facts landed and the rest of its pass is pending (not persisted:
+	// a new daemon's first pass is a whole one).
+	Rest bool `json:"-"`
 }
 
 // table is the persisted state beside a snapshot (table.json).
@@ -1566,11 +1569,13 @@ func (st *wsState) view() View {
 	slices.Sort(dirs)
 	now := time.Now()
 	var notes []string
+	v.rest = len(dirs) > 0
 	for _, d := range dirs {
 		m := st.members[d]
 		if p, ok := st.progress(d, now); ok {
 			v.Pending = append(v.Pending, d)
 			v.Passes = append(v.Passes, p)
+			v.rest = v.rest && m.Rest
 		}
 		if m.Err != "" {
 			if v.Failed == nil {
@@ -1624,6 +1629,7 @@ func (st *wsState) view() View {
 	default:
 		v.Tier = "syntactic"
 	}
+	v.rest = v.rest && len(v.Pending) > 0 && len(stale) == 0
 	v.AskAgain = askAgain(v.Passes)
 	v.exactTier, v.notes = len(dirs) > 0 || len(built) > 0, notes
 	v.Note = strings.Join(append([]string{tierLine(v, v.exactTier, false)}, notes...), "; ")
@@ -1662,6 +1668,8 @@ func tierLine(v View, exactTier, own bool) string {
 		return "tier mixed: some files this answer rests on have only syntactic facts, were skipped, or were not read whole"
 	case !exactTier:
 		return "tier syntactic: no pack offers type-checked facts here, so edges are graded declared, inferred or ambiguous, never bound"
+	case v.Tier == "mixed" && v.rest:
+		s = "tier mixed: the type-checked facts of what the build compiled have landed; the files they leave answer from syntactic facts until the rest of the pass lands"
 	case v.Tier == "mixed":
 		s = "tier mixed: files changed since the last exact pass answer from syntactic facts, and other files' exact facts may predate the change"
 	default:
