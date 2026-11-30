@@ -51,6 +51,15 @@ reference = 1.6
 unit = "s"
 required = true
 
+# A body edit after the host idled out (the test forces 15 s; production 10 minutes): the host,
+# which is also the compiler, starts again. The Java-only jk's after its own idle-out: 2.7–2.9 s
+# (e2e/BENCH.md, branch jvmtree).
+[[budget]]
+metric = "selfhost.body-edit-after-idle.wall"
+max = 3.0
+reference = 2.8
+unit = "s"
+
 [[budget]]
 metric = "selfhost.abi-edit.wall"
 max = 14.0

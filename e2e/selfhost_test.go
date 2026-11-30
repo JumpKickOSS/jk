@@ -50,10 +50,12 @@ func TestSelfHostJavaTree(t *testing.T) {
 		}
 		return s
 	})
-	// The host idles out after 15 s (not 10 minutes) so the no-op after an idle-out is measured.
-	// JK_E2E_SELFHOST_KEEP_HOST=1 keeps it (its 10 minutes) and leaves that step out: the edits
-	// then run on the warm host. Where the host also compiles (the Java pack's jk-java), the
-	// 15 s idle-out takes the compiler with it, and the edits after it start a fresh JVM.
+	// The host idles out after 15 s (not 10 minutes) so the steps after an idle-out are measured:
+	// they come last, after the warm edits, since in production the host (which, in the Java
+	// pack's jk-java, is also the compiler) stays 10 minutes, as the Java-only jk's compiler did,
+	// and an edit loop runs warm. After the idle-out: a no-op (from the plan cache, no JVM) and a
+	// body edit, which starts the host again (the Java-only jk's after its own idle-out: 2.7–2.9 s).
+	// JK_E2E_SELFHOST_KEEP_HOST=1 keeps the host (its 10 minutes) and leaves those steps out.
 	keepHost := os.Getenv("JK_E2E_SELFHOST_KEEP_HOST") == "1"
 	if !keepHost {
 		e.vars = append(e.vars, "JK_PACK_HOST_IDLE_MS=15000")
@@ -149,11 +151,6 @@ func TestSelfHostJavaTree(t *testing.T) {
 	t.Logf("warm no-op: %v, plan %q; %s", r.wall, planLabel(t, r.stdout), rss.done())
 	rss.record(t, "selfhost.noop", r.wall)
 
-	// The no-op after the host idled out: planned from jkd's plan cache, no JVM started.
-	if !keepHost {
-		selfHostNoopAfterIdle(t, e, tree, afterBuild)
-	}
-
 	hashing := filepath.Join(tree, "shared/host/src/main/java/cc/jumpkick/host/Hashing.java")
 	b, err := os.ReadFile(hashing)
 	if err != nil {
@@ -186,6 +183,24 @@ func TestSelfHostJavaTree(t *testing.T) {
 	rss.record(t, "selfhost.abi-edit", r.wall)
 	if len(compiled) < 40 {
 		t.Errorf("an ABI edit in shared/host recompiled %d members, want most of the tree", len(compiled))
+	}
+	// After the host idled out: the no-op planned from jkd's plan cache with no JVM started, then a
+	// body edit that starts the host again.
+	if !keepHost {
+		selfHostNoopAfterIdle(t, e, tree, afterBuild)
+		cur := readFile(t, hashing)
+		write(t, hashing, strings.Replace(cur, "return ", "return   ", 1))
+		rss = sampleTree(e.home)
+		r = e.jk(tree, "-O", "jsonl", "build", "-S")
+		if r.code != 0 {
+			t.Fatalf("build after a body edit after the idle-out: %s", r)
+		}
+		afterBuild()
+		t.Logf("body edit after the host idled out: %v; %s", r.wall, rss.done())
+		rss.record(t, "selfhost.body-edit-after-idle", r.wall)
+		if compiled := compiledMembers(t, r.stdout); len(compiled) != 1 || compiled[0] != "shared/host" {
+			t.Errorf("a body edit after the idle-out compiled %v, want [shared/host]", compiled)
+		}
 	}
 	if os.Getenv("JK_E2E_SELFHOST_IDE") == "1" {
 		// The IDE model of the tree, as the IntelliJ plugin asks for it (no sources: offline).
