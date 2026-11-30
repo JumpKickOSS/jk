@@ -182,10 +182,15 @@ func (e *endpoint) wasClosed() bool {
 	return e.closed
 }
 
-// close stops the peer at once.
+// close stops the peer at once. A peer already gone was not closed on purpose: closing it now
+// (the host's reap) ends nothing, and how it ended still says whether it died of memory.
 func (e *endpoint) close() {
 	e.mu.Lock()
-	e.closed = true
+	select {
+	case <-e.done:
+	default:
+		e.closed = true
+	}
 	e.mu.Unlock()
 	e.stop()
 }

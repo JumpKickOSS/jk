@@ -134,3 +134,24 @@ func TestARaisedCeilingIsAFloorOnTheWholeWorker(t *testing.T) {
 		t.Fatalf("raised offer: %d slots at %s, want 24 at %s", r.Slots, proc.FormatBytes(r.Size), proc.FormatBytes(2*o.Size))
 	}
 }
+
+// A host that died of memory is reaped (closed) by its watcher, which may come before the
+// execution it served asks how it ended: that close is not one on purpose. One closed while it
+// still ran was.
+func TestAPeerClosedAfterItDiedStillDiedOfMemory(t *testing.T) {
+	spec := &protocol.OutOfMemory{ExitCodes: []int{3}}
+	gone := &endpoint{done: make(chan struct{}), stop: func() {}}
+	gone.exit = &proc.Exit{Code: 3}
+	gone.finish("exited with code 3")
+	gone.close()
+	if !gone.diedOfMemory(spec) {
+		t.Error("a peer reaped after it exited 3 did not die of memory")
+	}
+	stopped := &endpoint{done: make(chan struct{}), stop: func() {}}
+	stopped.close()
+	stopped.exit = &proc.Exit{Code: 3}
+	stopped.finish("exited with code 3")
+	if stopped.diedOfMemory(spec) {
+		t.Error("a peer closed on purpose while it ran died of memory")
+	}
+}
