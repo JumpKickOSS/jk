@@ -418,7 +418,9 @@ On `rows3@a302627` (main `c7ae8ff` plus this branch), the pack assembled from th
 private build home, all 49 scenarios in one run of `TestJavaDayOneExamples` (17 min, load 12.4 →
 3.3) against a **local clone of jk-examples with one patch** (below, not pushed), and the templates
 (`TestJavaNewEveryTemplate`, seed all, 450 s, load 3.3 → 1.2): **13 of 13 templates; 40 of 49
-scenarios pass every check** (38 on main), counted as section 8 counts. from-maven's `jk mvn -q
+scenarios pass every check** (38 on main), counted as section 8 counts and hotel-reservations'
+`jk run` counted as the Java-only jk's (it fails the same there); 39 in the one run, 40 with
+from-maven's rerun. from-maven's `jk mvn -q
 verify` hit Maven Central's HTTP 429 fetching Maven itself in that run (rerun alone: passes; see
 the end of this section).
 
@@ -486,8 +488,7 @@ answers a repeat from its lane verdicts in-process); `jk test -g`'s repeat **rer
 and the guard lane are not cached by jkd (ticket). hello-plugin's Go row 1 is its first build (the warm step, `jk lock`, builds nothing under the Go jk; the Java-only jk's `jk lock` built it), so only row 2 compares: level.
 Every peak but the repeated `test -g` (1,043 against 968 MiB, a loss of 75 MiB) is lower.
 
-from-maven alone after the 429: every check passes (`jk mvn -q verify` included), so 41 of 49
-count once Central answers. The gate on this branch (under the heavy lock): `scripts/ci/checks.sh`
+from-maven alone after the 429: every check passes (`jk mvn -q verify` included), the 40th. The gate on this branch (under the heavy lock): `scripts/ci/checks.sh`
 passes; `go test ./e2e ./packs/java/...` passes but for `TestJavaBuildLogicRoot`, fixed after
 (a root lock jkd writes during the first plan), rerun green; the self-host build passes, one run at
 load 10.5 → 6.8: cold 37.8 s (BENCH's last: 43.3, 44.0 s), no-op 0.336 s, body edit 0.470 s, ABI
