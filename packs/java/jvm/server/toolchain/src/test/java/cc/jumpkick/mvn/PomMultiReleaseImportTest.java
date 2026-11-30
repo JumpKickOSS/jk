@@ -7,6 +7,7 @@ import cc.jumpkick.compat.JkBuildRenderer;
 import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.ReleaseSources;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -137,6 +138,8 @@ class PomMultiReleaseImportTest {
     /** guava: the main root's module-info.java alone, at Java 9, beside a Java 8 main compile. */
     @Test
     void an_execution_s_includes_narrow_its_roots(@TempDir Path tempDir) throws Exception {
+        Files.createDirectories(tempDir.resolve("project/src"));
+        Files.writeString(tempDir.resolve("project/src/module-info.java"), "module com.ex.lib {}\n");
         PomImporter.Result result = TestImporters.importXml(tempDir, HEAD.replace("17</maven", "8</maven") + """
                   <build>
                     <sourceDirectory>src</sourceDirectory>
@@ -169,6 +172,9 @@ class PomMultiReleaseImportTest {
         JkBuild build = result.jkBuild();
         assertThat(build.build().multiRelease())
                 .containsExactly(new ReleaseSources(9, List.of("src"), List.of("module-info.java")));
+        assertThat(build.project().java())
+                .as("the descriptor is the Java 9 entry's: the main classes keep the POM's level")
+                .isEqualTo(8);
         assertThat(build.javac().args())
                 .as("the Java 9 execution's own arguments are its compile's, not the main one's")
                 .doesNotContain("-sourcepath", "--add-reads=com.google.common=ALL-UNNAMED");

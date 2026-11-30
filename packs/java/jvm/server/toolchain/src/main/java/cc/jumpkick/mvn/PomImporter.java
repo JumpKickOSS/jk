@@ -36,6 +36,7 @@ import java.io.UncheckedIOException;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.http.HttpResponse;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -753,7 +754,7 @@ public final class PomImporter {
         if (declared.isEmpty()) return 25;
         int release = declared.get().release();
         if (release >= PluginFacts.JAVA_FLOOR) return release;
-        if (release < MODULES && declaresModule(model)) {
+        if (release < MODULES && declaresModule(model) && !descriptorVersioned(model)) {
             // Maven compiles the classes at the level and module-info.java apart (an excluded
             // descriptor that ModiTect or a second compiler execution adds, gson's); jk compiles
             // the main tree in one javac, which needs 9 for the descriptor.
@@ -800,7 +801,7 @@ public final class PomImporter {
         boolean excluded = PluginFacts.compilerSourceGlobs(model, "excludes", false).stream()
                 .anyMatch(g -> g.equals("module-info.java") || g.endsWith("/module-info.java"));
         boolean linted = args.main().stream().anyMatch(a -> a.startsWith("-Xlint") && !a.equals("-Xlint:none"));
-        if (!excluded || !linted || !declaresModule(model)) return args;
+        if (!excluded || !linted || !declaresModule(model) || descriptorVersioned(model)) return args;
         report.warning("module-info.java, which Maven's compile excluded, compiles with the classes: -Xlint:-exports"
                 + " added, so the module lints Maven never ran stay off");
         List<String> main = new ArrayList<>(args.main());
@@ -809,6 +810,24 @@ public final class PomImporter {
         if (test.stream().anyMatch(a -> a.startsWith("-Xlint") && !a.equals("-Xlint:none")))
             test.add("-Xlint:-exports");
         return new PluginFacts.CompilerArgs(main, test, args.granted());
+    }
+
+    /**
+     * True when a multi-release execution compiles the main root's {@code module-info.java} (guava:
+     * its {@code <includes>} take the descriptor alone, at 9, into {@code META-INF/versions/9}): the
+     * main classes then compile without it, at the POM's level, and need neither 9 nor the module
+     * lints off ({@code [multi-release]}, the pack's {@code MemberActions.versionedDescriptor}).
+     */
+    private static boolean descriptorVersioned(Model model) {
+        String root = Path.of(PluginFacts.mainSourceDirectory(model)).normalize().toString();
+        for (ReleaseSources e : MultiReleasePlugins.map(model, ImportReport.builder())) {
+            boolean takes = e.include().isEmpty()
+                    || e.include().stream().anyMatch(g -> FileSystems.getDefault()
+                            .getPathMatcher("glob:" + g)
+                            .matches(Path.of("module-info.java")));
+            if (takes && e.src().stream().anyMatch(s -> Path.of(s).normalize().toString().equals(root))) return true;
+        }
+        return false;
     }
 
     /** True when the module's main source root holds a {@code module-info.java}. */
