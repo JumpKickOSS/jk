@@ -256,7 +256,7 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   Java-only jk on the three Java tier-1 tasks (commons-lang's test sources did not compile on the Go
   jk, so its facts there were unverified; fixed on branch `commonslang`, with the test run's
   `OutOfMemoryError` in the pack's test driver: commons-lang builds and tests green on the Go jk at the
-  Java-only jk's wall and 0.8–1.3 GiB more peak; the tier-1 rows wait for a re-run). Gortex is used with its hooks and ignored without them. Not
+  Java-only jk's wall and 1.1–1.3 GiB more peak; the tier-1 rows wait for a re-run). Gortex is used with its hooks and ignored without them. Not
   run: Codex and the agents without hooks, tier 2.
 - **Repository cutover: partly.** The tree is cut (this repository: module `jumpkick.build/jk`,
   the pack's Java in `packs/java/jvm`, built by a pinned Java jk 0.60.0) and proven from a clean

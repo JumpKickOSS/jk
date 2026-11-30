@@ -1446,8 +1446,8 @@ cold build, +241 with one action: jkd holds the graph beside it).
    descriptor and `worker/hello`; stop sending `packageSystems`, `softPin`, member/read's
    `packages` and `worker/execute`'s `durationMs`, `peakRssBytes` and `errors`; the junit worker
    applies `worker/execute`'s `activate` (PATH, `JAVA_HOME`) to the test JVM before `env`; count
-   in-flight executions atomically (review K2); optionally write test results as `jk:jsonl` and
-   drop its `test/collect` formats.
+   in-flight executions atomically (review K2). Test results are `jk:jsonl` since branch
+   `commonslang` (`test/collect` reads compile diagnostics only).
 
 **The daemon as a user service** (branch `release`; `docs/design/daemon-service.md`). Done: `jk
 daemon install-service` / `uninstall-service` write and load a systemd `--user` unit, a launchd

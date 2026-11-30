@@ -3131,16 +3131,22 @@ every 0.5 s.
   `StringBuilder`. Not a policy gap in the test JVMs (`-Xmx1G` from the POM's `argLine` is kept, as
   the Java-only jk keeps it). Now the cases spool to a file beside the results and the report is
   written from it line by line (`CaseSpool`).
+- *Collecting the results* (found by the e2e test below): `test/collect` sent the whole report back
+  to jkd in one JSON-RPC message; for 100,000 long-named cases it passed jkd's 64 MiB line bound, the
+  collect failed into jkd's log and the step went green with no cases reported. The report is now
+  `jk:jsonl`, which jkd reads itself line by line; the test key carries the format.
 
 | commons-lang 3.21.0 | wall | peak | load (1 min) | result |
 |---|---|---|---|---|
 | Go jk, main's pack: `jk build` | 6.8 s | 0.8 GiB | 7.7 | test compile fails: `NoClassDefFoundError` (as on the bench) |
 | Go jk, the processor fix alone: `jk build` | 91.6 s | 3.8 GiB | 8.0 | `OutOfMemoryError` in the `junit` driver |
-| Go jk, this branch: `jk -r test`, cold daemon, run 1 / 2 | 89.3 s / 89.6 s | 3.5 / 4.1 GiB | 6.8 / 4.3 | green: 95,954 cases, 15 skipped |
-| Java-only jk 0.60.0: `jk -r test`, cold engine, run 1 / 2 | 91.5 s / 93.0 s | 2.7 / 2.8 GiB | 3.0 / 2.4 | green: 85,502 tests, 15 skipped |
+| Go jk, the spool, the old collect: `jk -r test`, cold daemon, run 1 / 2 | 89.3 s / 89.6 s | 3.5 / 4.1 GiB | 6.8 / 4.3 | green: 95,954 cases, 15 skipped |
+| Go jk, this branch (`01d87c1`): `jk -r test`, cold daemon, run 1 / 2 | 90.0 s / 90.2 s | 4.0 / 4.0 GiB | 6.6 / 4.2 | green: 95,954 cases, 15 skipped (the summary line says 17) |
+| Java-only jk 0.60.0: `jk -r test`, cold engine, run 1 / 2 / 3 | 91.5 s / 93.0 s / 92.1 s | 2.7 / 2.8 / 2.9 GiB | 3.0 / 2.4 / 2.0 | green: 85,502 tests, 15 skipped |
 
-Runs alternated Go, Java, Go, Java. **Loss: peak**, 0.8–1.3 GiB above the Java-only jk's (the pack
-host, the shared compiler worker and the driver beside six 1 GiB test JVMs); wall level. The case
+The first two Go and Java runs alternated; the last three ran after the self-host test. **Loss:
+peak**, 1.1–1.3 GiB above the Java-only jk's (the pack host, the shared compiler worker and the
+driver beside six 1 GiB test JVMs; jkd 38 MiB); wall level. The case
 counts differ without a failure on either side: the locale- and time-zone-parameterized suites see
 more locales on the pack's test JVM (FastDateParserTest 49,861 against 43,798, ExtendedMessageFormatTest
 30,118 against 26,452, five more), and nested classes count under their top-level class; no test fails
@@ -3173,8 +3179,16 @@ main side, the same cause, not run on the Go jk (netty's tree is not ported to t
 Tests: `e2e/TestJavaTestProcessorWithItsOwnDependencies` (`testdata/javaprocdeps`: a test-side
 processor whose helper is another member; fails on main's pack with `compile-test failed`),
 `e2e/TestJavaTestDriverHoldsNoCases` (`testdata/javamanycases`: 100,000 long-named cases; on the pack
-with the processor fix alone the run fails), `ClasspathProcessorsTest`, `PackWorkerMainTest`,
+with the processor fix alone the run exits 1; with the spool and the old collect it is green with 0
+cases reported), `ClasspathProcessorsTest`, `PackWorkerMainTest`,
 `CaseSpoolTest`.
+
+The self-host test on `01d87c1` (under the lock, two runs, load 11.2 → 6.1): cold 35.8 s / 35.7 s,
+tree peak 2,273 / 2,080 MiB, no-op 0.33 s, body edit 0.43 / 0.40 s, ABI edit 10.2 / 10.1 s; a run
+on the branch's first commits (load 10.4 → 7.7): cold 38.7 s, tree 1,992 MiB, ABI edit 11.6 s. Against
+the last (cold 35.0 s, tree 2,024 MiB, ABI edit 10.4 s): level within the runs' spread, the tree peak
+up to 249 MiB higher in one of three (**a loss not shown to be the branch's**: the self-host tree has
+no processor on a classpath and no suite near the driver's size).
 
 Bench rows that should move when the orchestrator re-runs tier 1: **cl-impact-ispackage** and
 **j1-edit-ask-containsonce** on the Go jk (the facts are now type-checked and the build and test

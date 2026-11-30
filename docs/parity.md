@@ -99,7 +99,7 @@ The agent surface is behind where it matters most:
   Java-only jk on the three Java tier-1 tasks (commons-lang's test sources did not compile on jkd: the
   JMH annotation processor; petclinic's Spring Boot table is refused, so it was not run). Since branch
   `commonslang` commons-lang's test compile and its full `jk test` (95,954 cases) are green on jkd,
-  wall level with the Java-only jk, peak 0.8–1.3 GiB above it (`e2e/BENCH.md`, "commons-lang on the Go
+  wall level with the Java-only jk, peak 1.1–1.3 GiB above it (`e2e/BENCH.md`, "commons-lang on the Go
   jk"); the bench has not been re-run.
 
 (Sections 3a–3e and the summary rows for them were updated on branch `agents`, 2026-11-28; the
