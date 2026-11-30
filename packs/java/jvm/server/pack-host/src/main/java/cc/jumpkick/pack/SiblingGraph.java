@@ -99,6 +99,7 @@ final class SiblingGraph {
         WorkspaceClasspath.Result r = closure(m, scopes);
         for (Path p : jars ? r.siblingClosureJars() : r.siblingClosureClasses()) {
             Planner.SiblingOutput o = outputs.get(norm(p));
+            if (o == null && members.frontEnd(p)) continue; // carried as static files, not on a classpath
             if (o == null) {
                 throw new Rpc.Failure(
                         Rpc.REQUEST_FAILED,
@@ -131,6 +132,7 @@ final class SiblingGraph {
         }
         for (Path p : closure(m, WorkspaceClasspath.RUNTIME_SCOPES).siblingClosureJars()) {
             Planner.SiblingOutput o = outputs.get(norm(p));
+            if (o == null && members.frontEnd(p)) continue; // carried as static files, not on a classpath
             if (o == null)
                 throw new Rpc.Failure(
                         Rpc.REQUEST_FAILED, m.name() + ": the sibling jar " + p + " belongs to no member jkd listed");

@@ -446,6 +446,21 @@ public final class PackWorkerMain {
         for (Path dir : x.inputs(Plugins.ROLE_GENERATED_RESOURCES)) {
             if (Files.isDirectory(dir)) PathUtil.copyTree(dir, classes);
         }
+        copyFrontEnds(x, classes);
+    }
+
+    /**
+     * A front end's static files (a node member's build output, {@link MemberActions#ROLE_ASSETS})
+     * below the classes, under the input's name ({@code static/}), as jk's Node packaging put them
+     * in the jar.
+     */
+    static void copyFrontEnds(Exec x, Path classes) throws IOException {
+        for (Map<String, Object> in : J.maps(x.params, "inputs")) {
+            if (!MemberActions.ROLE_ASSETS.equals(J.str(in, "role"))) continue;
+            Path dir = Path.of(J.str(in, "path", ""));
+            String under = J.str(in, "name", MemberActions.ASSETS_ROOT);
+            if (Files.isDirectory(dir)) PathUtil.copyTree(dir, classes.resolve(under));
+        }
     }
 
     /** The classpath entries that are packages jkd fetched (they come with a digest; a sibling's output does not). */

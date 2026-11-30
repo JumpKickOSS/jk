@@ -79,7 +79,7 @@ final class Unsupported {
         built(t, "image", "the OCI image is built by `jk image` only (it pulls a base image and pushes or writes one)");
         built(t, "dokka", "the dokka documentation is not built by the Java pack yet");
         built(t, "train", "the AOT training run is not done by the Java pack yet");
-        built(t, "node", "the Node.js step (npm build, node --test suites) is not run by the Java pack yet");
+        built(t, "node", "the module's tests do not get Node.js on PATH (a front end is a member of the node pack's)");
         built(t, "deny", "the [deny] licence and source policy is not checked by the Java pack yet");
         // Every battery jk ships a table for: generators and frameworks change what the module
         // is; lint and minified only add a check or an artifact.
@@ -138,6 +138,25 @@ final class Unsupported {
             if (f.effect() == Effect.NOT_BUILT) return f.message();
         }
         return null;
+    }
+
+    /**
+     * What becomes of a module's {@code node} key: null when its front end is a node member it
+     * carries; "not built: …" when a package.json sits where jk's front-end shapes put one (the
+     * module's root with no JVM sources, {@code src/main/node}) and no member builds it, so the jar
+     * would lack its front end; else that its tests run without Node on PATH.
+     */
+    static @Nullable String frontEnd(Members.Member m) {
+        if (!m.assetSiblings().isEmpty()) return null;
+        for (String rel : List.of(".", "src/main/node")) {
+            if (java.nio.file.Files.isRegularFile(m.dir().resolve(rel).resolve("package.json"))) {
+                String where = rel.equals(".") ? "the module's package.json" : rel + "/package.json";
+                return "not built: the front end (" + where + ") is the node pack's: give it a member of its own"
+                        + " (pack = \"node\" and [node] version in its jk.toml; packs/java/bin/jk-manifest-rewrite does it)"
+                        + " and depend on it, and its static files ride in the jar under static/";
+            }
+        }
+        return "built without node: " + KEYS.get("node").message();
     }
 
     /** What {@code m} asks for that this pack does not do, in manifest order then by sources. */

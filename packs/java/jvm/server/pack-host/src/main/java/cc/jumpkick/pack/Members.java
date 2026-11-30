@@ -40,7 +40,11 @@ import org.jspecify.annotations.Nullable;
  */
 final class Members {
 
-    /** A member as read: its manifest model, directory, siblings it depends on. */
+    /**
+     * A member as read: its manifest model, directory, siblings it depends on. {@code
+     * assetSiblings} are members of another pack (a Node front end) whose static files the member
+     * carries under {@code static/}: a workspace dependency on one, or {@code [java.node] dir}.
+     */
     record Member(
             String id,
             Path dir,
@@ -50,6 +54,7 @@ final class Members {
             String version,
             List<String> mainSiblings,
             List<String> testSiblings,
+            List<String> assetSiblings,
             @Nullable String rootGroup,
             @Nullable Path javaRoot) {
         Project project() {
@@ -78,6 +83,16 @@ final class Members {
     }
 
     private final Map<String, Member> byId = new ConcurrentHashMap<>();
+
+    /** The directories of the workspace's front-end members (the node pack's), as member/read listed them. */
+    private final Set<Path> frontEndDirs = ConcurrentHashMap.newKeySet();
+
+    /** Whether {@code p} lies in a front-end member's directory: jk's own model still sees it as a module. */
+    boolean frontEnd(Path p) {
+        Path n = p.toAbsolutePath().normalize();
+        for (Path d : frontEndDirs) if (n.startsWith(d)) return true;
+        return false;
+    }
 
     /**
      * A member/read answered while the manifests had the stamp {@code stamp}: asked again with the
@@ -217,12 +232,20 @@ final class Members {
                                     "location",
                                     J.obj("file", toml.toString()))));
         }
+        for (Map<String, Object> w : J.maps(p, "workspace")) {
+            List<String> packs = J.strs(w, "packs");
+            String wdir = J.str(w, "dir");
+            if (wdir != null && !packs.isEmpty() && packs.getFirst().equals(FRONT_END_PACK))
+                frontEndDirs.add(Path.of(wdir).toAbsolutePath().normalize());
+        }
         Edges edges = edges(id, p, local, javaRoot != null);
         List<Object> packages = edges.packages();
         List<Object> diags = edges.diags();
         Set<String> mainSiblings = edges.mainSiblings();
         Set<String> testSiblings = edges.testSiblings();
         testSiblings.removeAll(mainSiblings);
+        Set<String> assetSiblings = edges.assetSiblings();
+        frontEndDir(id, p, dir, pack, assetSiblings, diags);
         Set<String> workerSiblings = javaRoot == null
                 ? new LinkedHashSet<>()
                 : workerSiblings(id, p, dir, build, mainSiblings, testSiblings);
@@ -243,12 +266,14 @@ final class Members {
                 version,
                 List.copyOf(mainSiblings),
                 List.copyOf(testSiblings),
+                List.copyOf(assetSiblings),
                 rootGroup,
                 javaRoot);
         byId.put(id, m);
         List<Object> dependsOn = new ArrayList<>(mainSiblings);
         dependsOn.addAll(testSiblings);
         dependsOn.addAll(workerSiblings);
+        for (String a : assetSiblings) if (!dependsOn.contains(a)) dependsOn.add(a);
         String release = Integer.toString(m.release());
         return J.obj(
                 "name", m.name(),
@@ -297,7 +322,11 @@ final class Members {
 
     /** A member's edges as its own manifest states them: packages by role, siblings, and refusals. */
     private record Edges(
-            List<Object> packages, List<Object> diags, Set<String> mainSiblings, Set<String> testSiblings) {}
+            List<Object> packages,
+            List<Object> diags,
+            Set<String> mainSiblings,
+            Set<String> testSiblings,
+            Set<String> assetSiblings) {}
 
     /**
      * The member's dependencies from its own text ({@code local}, where a sibling is still a
@@ -306,11 +335,16 @@ final class Members {
      */
     private static Edges edges(String id, Map<String, Object> p, JkBuild local, boolean jkWorkspace) {
         Map<String, String> siblingByName = new LinkedHashMap<>();
+        Map<String, String> frontEndByName = new LinkedHashMap<>();
         for (Map<String, Object> w : J.maps(p, "workspace")) {
             String wid = J.str(w, "member", "");
             String wname = J.str(w, "name");
-            if (wname != null && !wid.equals(id) && J.strs(w, "packs").contains("java")) siblingByName.put(wname, wid);
+            if (wname == null || wid.equals(id)) continue;
+            List<String> packs = J.strs(w, "packs");
+            if (packs.contains("java")) siblingByName.put(wname, wid);
+            else if (!packs.isEmpty() && packs.getFirst().equals(FRONT_END_PACK)) frontEndByName.put(wname, wid);
         }
+        Set<String> assetSiblings = new LinkedHashSet<>();
         List<Object> packages = new ArrayList<>();
         List<Object> diags = new ArrayList<>();
         Set<String> mainSiblings = new LinkedHashSet<>();
@@ -327,6 +361,12 @@ final class Members {
                     String sibling = siblingByName.get(d.library());
                     if (sibling != null) {
                         (test ? testSiblings : mainSiblings).add(sibling);
+                        continue;
+                    }
+                    // A Node member: its build's static files ride in this member's classes.
+                    String frontEnd = frontEndByName.get(d.library());
+                    if (frontEnd != null) {
+                        assetSiblings.add(frontEnd);
                         continue;
                     }
                     // In a jk workspace a key no member answers to is a [workspace.dependencies]
@@ -361,7 +401,42 @@ final class Members {
                         J.list(e.getKey().tomlSection())));
             }
         }
-        return new Edges(packages, diags, mainSiblings, testSiblings);
+        return new Edges(packages, diags, mainSiblings, testSiblings, assetSiblings);
+    }
+
+    /** The pack whose members are front ends a JVM member serves (packs/node). */
+    static final String FRONT_END_PACK = "node";
+
+    /**
+     * {@code [java.node] dir}: the front end beside the module's JVM sources, which is a member of
+     * its own (the Node pack's) that this one carries under {@code static/}. A directory that is
+     * no such member is an error saying how to make it one: building the module without it would
+     * be a jar without its front end.
+     */
+    private static void frontEndDir(
+            String id, Map<String, Object> p, Path dir, Map<String, Object> pack, Set<String> assets, List<Object> diags) {
+        if (!(pack.get("node") instanceof Map<?, ?> node) || !(node.get("dir") instanceof String rel) || rel.isBlank()) return;
+        Path want = dir.resolve(rel).toAbsolutePath().normalize();
+        for (Map<String, Object> w : J.maps(p, "workspace")) {
+            String wdir = J.str(w, "dir");
+            if (wdir == null || J.str(w, "member", "").equals(id)) continue;
+            if (Path.of(wdir).toAbsolutePath().normalize().equals(want)) {
+                List<String> packs = J.strs(w, "packs");
+                if (!packs.isEmpty() && packs.getFirst().equals(FRONT_END_PACK)) {
+                    assets.add(J.str(w, "member", ""));
+                    return;
+                }
+            }
+        }
+        diags.add(J.obj(
+                "severity", "error",
+                "code", "java:unsupported",
+                "message",
+                        "[java.node] dir = \"" + rel + "\": the front end there is built by the node pack as a member of"
+                                + " its own, and " + rel + " is none: list it in the workspace root's [workspace] members"
+                                + " (with \".\" for this module) and give it a jk.toml with [node] version"
+                                + " (packs/java/bin/jk-manifest-rewrite does both)",
+                "manifestKey", "java.node.dir"));
     }
 
     /**

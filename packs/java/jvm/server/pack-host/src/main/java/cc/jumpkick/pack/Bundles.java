@@ -79,6 +79,7 @@ final class Bundles {
                 m.version(),
                 m.mainSiblings(),
                 m.testSiblings(),
+                m.assetSiblings(),
                 m.rootGroup(),
                 m.javaRoot());
     }

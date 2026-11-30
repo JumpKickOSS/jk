@@ -44,7 +44,8 @@ final class MemberActions {
             String code,
             Map<Path, Planner.SiblingOutput> outputs,
             Planner.Picked picked,
-            List<Object> diags) {}
+            List<Object> diags,
+            List<Map<String, Object>> upstream) {}
 
     final Seams seams;
     final Members.Member m;
@@ -163,6 +164,7 @@ final class MemberActions {
         for (Planner.SiblingOutput s : seams.graph().siblings(m, Set.of(Scope.PROCESSOR), false, seams.outputs())) {
             ins.add(J.obj("role", "processorpath", "action", s.action(), "output", s.output()));
         }
+        frontEnds(ins);
         Plugins.Packaging packaging = pluginSteps(args.plugged(), siblingClasspath, ins, out);
         // Kotlin, Groovy or Scala sources beside the Java (Langs): a compile ahead of javac, or a
         // joint Scala compile in its place.
@@ -229,6 +231,43 @@ final class MemberActions {
         if (scalaMain != null) Langs.scalaCompile(compileAction, m, false, scalaMain);
         out.add(compileAction);
         return packaging;
+    }
+
+    /** The input role of a front end's static files, which the compile lays below its classes. */
+    static final String ROLE_ASSETS = "assets";
+
+    /** Where a JVM member carries a front end's static files: Spring Boot and most servers serve classpath:static. */
+    static final String ASSETS_ROOT = "static";
+
+    /**
+     * The static files of the front ends the member carries (its asset siblings, members of the
+     * node pack), as compile inputs named for where they land below the classes. A front end that
+     * builds no static files (a server of its own) is an error: the jar would claim a front end it
+     * does not hold.
+     */
+    private void frontEnds(List<Object> ins) {
+        for (String sib : m.assetSiblings()) {
+            boolean found = false;
+            boolean server = false;
+            for (Map<String, Object> u : seams.upstream()) {
+                if (!sib.equals(J.str(u, "member"))) continue;
+                if (ASSETS_ROOT.equals(J.str(u, "output"))) {
+                    ins.add(J.obj("role", ROLE_ASSETS, "name", ASSETS_ROOT, "action", J.str(u, "action"), "output", ASSETS_ROOT));
+                    found = true;
+                } else if ("server".equals(J.str(u, "output"))) {
+                    server = true;
+                }
+            }
+            if (found) continue;
+            seams.diags().add(J.obj(
+                    "severity", "error",
+                    "code", "java:front-end",
+                    "message",
+                            m.name() + " depends on the front end " + sib + ", which "
+                                    + (server
+                                            ? "builds a server of its own, not static files a JVM member can serve"
+                                            : "builds no static files (no build script, or not planned)")));
+        }
     }
 
     /**
