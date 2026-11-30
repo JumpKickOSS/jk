@@ -233,6 +233,16 @@ final class Planner {
         if (want.runTests()) selectionDiagnostics(picked, diags);
         soften(actions);
         actions = skipKinds(actions, J.strs(J.map(p, "request"), "skipKinds"));
+        // The workspace root's after-build and guard stems, after every member's remaining actions.
+        String verbHere = J.str(p, "verb", "");
+        actions.addAll(RootLogic.plan(
+                guarded,
+                actions,
+                workspaceRoot(p),
+                verbHere.equals("build") || verbHere.equals("test"),
+                want.runTests() && picked.pick().guard(),
+                codeDigest(),
+                diags));
         // The parts of request.tests this plan honoured (PlanResult.appliedTests): jkd fails a job
         // whose selection sets a part a pack planning tests did not list.
         List<Object> applied = new ArrayList<>();
@@ -263,8 +273,8 @@ final class Planner {
     /**
      * One member of a plan request: its model and resolution, the JDKs it compiles and runs on,
      * what it asks for that the pack does not do, then its actions ({@link MemberActions}) and
-     * what it ships beside its jar, added to {@code actions}; under {@code jk guard}, the member
-     * and its actions for the guard lanes in {@code guarded}.
+     * what it ships beside its jar, added to {@code actions}; the member and its actions in {@code
+     * guarded}, for the guard lanes and the root's build-logic stems.
      */
     private void planMember(
             Map<String, Object> p,
@@ -332,7 +342,7 @@ final class Planner {
         List<Object> planned = new MemberActions(seams, m, r, toolchain, runs, tests, wantHere, profile).plan();
         if (wantHere.runTests()) testJdks.ran(m, tests);
         actions.addAll(planned);
-        if (guardLanes(verb, want, seams.picked().pick())) guarded.add(new Quality.Planned(m, planned));
+        guarded.add(new Quality.Planned(m, planned));
         // What the member ships beside its jar, and jk install / jk publish (Shipping).
         if (wantHere.jar())
             actions.addAll(shipping(

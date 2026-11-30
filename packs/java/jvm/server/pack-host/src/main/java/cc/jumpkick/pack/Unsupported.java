@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
-import cc.jumpkick.config.BuildLogicStems;
 import cc.jumpkick.config.BuildLogicToml;
 import cc.jumpkick.config.EnvValues;
 import cc.jumpkick.host.ManifestNames;
@@ -188,25 +187,13 @@ final class Unsupported {
 
     /**
      * jk's build-logic scripts ({@code .jk/scripts/<stem>.groovy|.kts}, or {@code [build] logic})
-     * that this pack does not run: a module's stems run ({@link BuildLogic}); a root stem's
-     * after-build or guard run does not, and the warning names each such script.
+     * that could not be read: a module's stems run ({@link BuildLogic}), the root's after-build and
+     * guard too ({@link RootLogic}), so only an unreadable directory is a finding.
      */
     static List<Finding> buildLogic(Path moduleDir) {
-        List<String> root = new ArrayList<>();
         try {
             for (Path dir : BuildLogicToml.dirs(moduleDir)) {
-                PathUtil.forEachChild(dir, (f, attrs) -> {
-                    String n = f.getFileName().toString();
-                    String stem = n.endsWith(".groovy")
-                            ? n.substring(0, n.length() - ".groovy".length())
-                            : n.endsWith(".kts") ? n.substring(0, n.length() - ".kts".length()) : null;
-                    if (stem == null || !Files.isRegularFile(f)) return true;
-                    String shown = BuildLogicToml.shown(dir) + "/" + n;
-                    BuildLogicStems.match(stem).ifPresent(base -> {
-                        if (!BuildLogic.runs(base)) root.add(shown);
-                    });
-                    return true;
-                });
+                PathUtil.forEachChild(dir, (f, attrs) -> true);
             }
         } catch (IOException | RuntimeException e) {
             return List.of(new Finding(
@@ -215,16 +202,7 @@ final class Unsupported {
                     "its build-logic scripts could not be read (" + e.getMessage()
                             + "), and the Java pack does not run them"));
         }
-        List<Finding> out = new ArrayList<>();
-        root.sort(null);
-        if (!root.isEmpty()) {
-            out.add(new Finding(
-                    BUILD_LOGIC,
-                    Effect.BUILT_WITHOUT,
-                    "the Java pack does not run a workspace root's build-logic scripts yet: " + String.join(", ", root)
-                            + " did not run"));
-        }
-        return out;
+        return List.of();
     }
 
     /** A manifest's findings for the text they were read from. */

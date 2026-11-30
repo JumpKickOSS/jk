@@ -69,10 +69,10 @@ func TestJavaSaysWhatItDoesNotBuild(t *testing.T) {
 		{name: "node front end", key: "node = 24", file: "package.json", says: "not built: the front end"},
 		{name: "jlink", table: "[java.jlink]\nmodules = [\"java.base\"]", built: true, plans: ":java:jlink"},
 		// A module's build-logic scripts run, one action each (e2e TestJavaBuildLogic); a Kotlin
-		// one plans without fetching (its host is provisioned when it runs). A workspace root's
-		// after-build and guard scripts are not run: the module is built without them, and said.
+		// one plans without fetching (its host is provisioned when it runs). A project's guard
+		// stem runs under jk test -g only (e2e TestJavaBuildLogicRoot): a build plans the module.
 		{name: "build logic", file: ".jk/scripts/after-resources.kts", built: true, plans: ":java:logic:after-resources"},
-		{name: "guard script", file: ".jk/scripts/guard.groovy", built: true, says: "built without build logic: the Java pack does not run a workspace root's build-logic scripts yet: .jk/scripts/guard.groovy did not run"},
+		{name: "guard script", file: ".jk/scripts/guard.groovy", built: true},
 		{name: "plain java", built: true},
 	}
 	for _, c := range cases {

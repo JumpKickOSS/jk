@@ -176,6 +176,47 @@ println "counted $total lines"
 	}
 }
 
+// TestJavaBuildLogicRoot: a workspace root's stems run as jk's engine runs them (JK-XZR95).
+// after-build runs once per build, after every member, with projectDir the root, and is cached
+// like any script; guard runs under jk test -g only; a root stem in a member is refused.
+func TestJavaBuildLogicRoot(t *testing.T) {
+	e := javaEnv(t)
+	dir := t.TempDir()
+	writeAll(t, filepath.Join(dir, "jk.toml"), "name = \"shop\"\nversion = \"0.1.0\"\n\n[workspace]\nmembers = [\"lib\", \"app\"]\n")
+	for _, m := range []string{"lib", "app"} {
+		writeAll(t, filepath.Join(dir, m, "jk.toml"), "name = \""+m+"\"\n\n[java]\ngroup = \"com.example\"\nversion = 25\n")
+		writeAll(t, filepath.Join(dir, m, "src/main/java/"+m+"/A.java"), "package "+m+";\n\npublic final class A {}\n")
+	}
+	writeAll(t, filepath.Join(dir, "app/jk.toml"), "name = \"app\"\n\n[java]\ngroup = \"com.example\"\nversion = 25\n\n[java.dependencies]\nlib = { workspace = true }\n")
+	writeAll(t, filepath.Join(dir, ".jk/scripts/after-build.groovy"), `println "after-build at ${projectDir.fileName}: lib ${projectDir.resolve('lib/jk.toml').toFile().exists()}"
+`)
+	writeAll(t, filepath.Join(dir, ".jk/scripts/guard.groovy"), "println 'guard stem ran'\n")
+	step := "app java:logic:root:"
+	r := firstJavaBuild(t, e, dir, "-O", "jsonl", "build")
+	buildLogicFetched(t, r)
+	st := stepStatuses(t, r.stdout)
+	if r.code != 0 || st[step+"after-build"] != "succeeded" || !strings.Contains(r.stdout, "after-build at "+filepath.Base(dir)+": lib true") {
+		t.Fatalf("jk build: want the root's after-build run (%v)\n%s", st, r)
+	}
+	if _, ran := st[step+"guard"]; ran || strings.Contains(r.stdout, "guard stem ran") {
+		t.Errorf("jk build ran the guard stem: %v", st)
+	}
+	if strings.Contains(r.stdout, "built without build logic") {
+		t.Errorf("the root's scripts are still said not to run:\n%s", r.stdout)
+	}
+	if r = e.jk(dir, "-O", "jsonl", "build"); r.code != 0 || stepStatuses(t, r.stdout)[step+"after-build"] == "succeeded" {
+		t.Errorf("a no-op build ran after-build again: %s", r)
+	}
+	r = e.jk(dir, "-O", "jsonl", "test", "-g")
+	if st := stepStatuses(t, r.stdout); r.code != 0 || st[step+"guard"] != "succeeded" || !strings.Contains(r.stdout, "guard stem ran") {
+		t.Fatalf("jk test -g: want the guard stem run (%v)\n%s", st, r)
+	}
+	writeAll(t, filepath.Join(dir, "lib/.jk/scripts/after-build.groovy"), "println 'no'\n")
+	if r = e.jk(dir, "build"); r.code == 0 || !strings.Contains(r.stdout+r.stderr, "is not a valid stem for a module") {
+		t.Errorf("a root stem in a member: want it refused, got %s", r)
+	}
+}
+
 // TestJavaBuildLogicKts: a Kotlin script stem (.jk/scripts/before-compile.kts) runs as jk's
 // engine runs it, in jk's shared Kotlin script host, with the bindings projectDir and outDir: the
 // source it writes is compiled and the program prints it.

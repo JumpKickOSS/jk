@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
-import cc.jumpkick.config.BuildLogicStems;
 import cc.jumpkick.config.BuildLogicToml;
 import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.host.PathUtil;
@@ -28,7 +27,7 @@ import java.util.Map;
  * {@code after-resources}, {@code after-compile} or {@code before-package} script's as files laid
  * below the classes (jk merged them into the classes before the jar). A script with the {@code jk:
  * always} pragma runs on every build ({@code cacheable: false}). The workspace-root stems ({@code
- * after-build}, {@code guard}) are not run here ({@link Unsupported#buildLogic}).
+ * after-build}, {@code guard}) are {@link RootLogic}'s.
  */
 final class BuildLogic {
 
@@ -51,7 +50,7 @@ final class BuildLogic {
     static final String ROLE_GROOVY = "groovy";
 
     /** A Groovy script's JVM, which jkd leases beside the javac worker's. */
-    private static final long CHILD_BYTES = 768L << 20;
+    static final long CHILD_BYTES = 768L << 20;
 
     /**
      * The module's scripts as actions, added to {@code out}, and what they write as compile inputs
@@ -232,10 +231,11 @@ final class BuildLogic {
     }
 
     /**
-     * The Groovy script host's pinned jars when a module stem script of {@code m} is Groovy (the
-     * packages its resolution lists for jkd to fetch), else none.
+     * The Groovy script host's pinned jars when a module stem script of {@code m}, or a root stem
+     * at its root, is Groovy (the packages its resolution lists for jkd to fetch), else none.
      */
     static List<BuildLogicGroovyHost.PinnedJar> hostJars(Members.Member m) {
+        if (RootLogic.groovyAtRoot(m)) return BuildLogicGroovyHost.PINNED_JARS;
         try {
             for (Path dir : BuildLogicToml.dirs(m.dir())) {
                 for (BuildLogicScripts.ScriptTask s : BuildLogicScripts.discover(dir)) {
@@ -247,10 +247,5 @@ final class BuildLogic {
             return List.of();
         }
         return List.of();
-    }
-
-    /** Whether {@code stem} (a script's base stem) is one this pack runs: a module's, not the root's. */
-    static boolean runs(String stem) {
-        return BuildLogicStems.MODULE.contains(stem);
     }
 }
