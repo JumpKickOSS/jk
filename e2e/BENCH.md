@@ -4044,3 +4044,33 @@ shared lock: two downloads); `internal/pack` `TestAHostReservesWhatItsPhaseHeld`
 `TestTestsRunOnTheirOwnLine` (the request's stage; failed on the pack before the change);
 `e2e` `TestSelfHostJavaTree` (no JDK 17 installed by the cold `build -S`; the warm no-op from the plan
 cache). `jk guard` over `packs/java/jvm`: `KeyContract` SUITE re-recorded (`fe3e46197bd6`).
+
+## The audit again; `--aot-cache`, features, netty (branch `audit2`, worker S22, 2026-11-30)
+
+**Scenarios against the Java-only jk 0.60.0**, BocaBox, the same box and stores: a fresh copy of
+the scenario (rewritten for jkd, as written for the Java-only jk), the daemon or engine stopped
+and its `cache` directory removed, the store warm from a warm-up build (not counted); peak is the
+sum of VmRSS of every process whose environment holds the run's `JK_HOME` (daemon or engine, pack
+host, workers, training and test JVMs), sampled every 0.25 s. Two runs each, alternating tools;
+the 1-minute load beside each pair:
+
+| scenario, command | jkd: wall | jkd: peak | Java-only jk: wall | Java-only jk: peak | load |
+|---|---|---|---|---|---|
+| 01-start/java-cli, `jk build --aot-cache` | 1.78, 1.81 s | 284, 285 MiB | 3.01, 2.35 s | 991, 445 MiB | 8.4–9.2 |
+| packaging/profiles-vs-variants, `jk build --skip-tests` | 1.37, 1.36 s | 317, 293 MiB | 1.85, 1.88 s | 414, 418 MiB | 6.8–7.7 |
+| packaging/profiles-vs-variants, `jk tree --no-default-features` (after the build) | 0.03, 0.04 s | 314, 290 MiB | 0.02, 0.02 s | 415, 418 MiB | 6.8–7.7 |
+| ports/netty, `jk build --skip-tests` (40 members) | 16.98, 16.52 s | 1,763, 1,338 MiB | 16.81, 16.64 s | 2,141, 2,423 MiB | 6.4–6.9 (jkd), 9.0–11.3 (old) |
+
+`jk tree --no-default-features` **loses 10–20 ms** to the Java-only jk's (a deps/tree round trip
+through jkd and the pack against the engine's in-process answer); every other row is at or under
+the Java-only jk's wall and peak. The netty rows ran at different loads (the Java-only jk's in the
+next batch, at 9–11) and its first run was refused until its guard pin was moved off `0.20.0`, which
+Central no longer has, so they are level at best evidence. Both tools train the AOT cache with the
+same JDK 25.0.4.1; jkd's three training JVMs count in its peak as the Java-only jk's one does in
+its own.
+
+**mockito, every module** (the Go jk only, from a home seeded with this machine's stores, after
+`jk import` and `jk build -S`): `jk test --continue` 41.4 s, 2,607 MiB peak, load 10.7: 2,422
+passed, 20 failed, 96 skipped across 21 members (mockito-core 2,213/1/74 as before; 14 failures in
+mockito-errorprone, whose tests need the `--add-exports jdk.compiler/…` Gradle passes them; 4 in
+mockito-junit-jupiter's `StrictnessTest`; OsgiTest's initialization). No Gradle reference run.
