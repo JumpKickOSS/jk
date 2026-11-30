@@ -432,6 +432,36 @@ class LintStepTest {
                                 .toString());
     }
 
+    /**
+     * Checkstyle reads the Java sources under its roots, as Maven's Checkstyle does, not every file
+     * there: commons-lang keeps a {@code doc-files/logo.png} under {@code src/main/java}, which
+     * {@code NewlineAtEndOfFile} failed. Listed in an argument file; a Checkstyle 8 gets the files.
+     */
+    @Test
+    void checkstyle_reads_the_java_sources_under_its_roots(@TempDir Path tmp) throws Exception {
+        Path main = tmp.resolve("src/main/java");
+        Files.createDirectories(main.resolve("org/a/doc-files"));
+        Files.writeString(main.resolve("org/a/A.java"), "class A {}\n");
+        Files.writeString(main.resolve("org/a/package.html"), "<p>\n");
+        Files.write(main.resolve("org/a/doc-files/logo.png"), new byte[] {(byte) 0x89, 'P', 'N', 'G'});
+        Path report = tmp.resolve("out/report.xml");
+        Files.createDirectories(report.getParent());
+        FakeBuildIo io = new FakeBuildIo(tmp, "lint").config(Map.of("checkstyle", "checkstyle.xml"));
+
+        List<String> args = LintStep.arguments(LintTool.CHECKSTYLE, io, List.of(main), report);
+
+        Path list = report.resolveSibling("checkstyle-files.txt");
+        assertThat(args).endsWith("@" + list).doesNotContain(main.toString());
+        String java = main.resolve("org/a/A.java").toAbsolutePath().toString().replace('\\', '/');
+        assertThat(Files.readString(list)).isEqualTo("\"" + java + "\"\n");
+        assertThat(LintStep.hasFiles(LintTool.CHECKSTYLE, List.of(main.resolve("org/a/doc-files")), io.config()))
+                .isFalse();
+
+        FakeBuildIo eight = new FakeBuildIo(tmp, "lint")
+                .config(Map.of("checkstyle", "checkstyle.xml", "checkstyle-version", "8.45.1"));
+        assertThat(LintStep.arguments(LintTool.CHECKSTYLE, eight, List.of(main), report)).endsWith(java);
+    }
+
     /** {@code exclude} globs reach Checkstyle as {@code -x} path patterns and detekt as {@code --excludes}. */
     @Test
     void exclude_globs_are_passed_the_way_each_tool_leaves_paths_out(@TempDir Path tmp) throws Exception {

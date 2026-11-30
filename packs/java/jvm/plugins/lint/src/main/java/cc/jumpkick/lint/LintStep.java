@@ -196,7 +196,7 @@ final class LintStep {
                 }
                 args.addAll(List.of("-f", "xml", "-o", report.toString()));
                 for (String glob : config.stringList("exclude")) args.addAll(List.of("-x", excludeRegex(glob)));
-                for (Path root : roots) args.add(root.toString());
+                args.addAll(checkstyleFiles(config, roots, report));
             }
             case PMD -> {
                 args.addAll(List.of("check", "--no-cache", "--no-progress", "--no-fail-on-violation"));
@@ -356,7 +356,7 @@ final class LintStep {
 
     /**
      * Whether {@code roots} hold a file for {@code tool} to read: Checkstyle refuses an empty file
-     * set, so its {@code exclude} globs are applied here the way its {@code -x} applies them, and a
+     * set (it reads the Java sources, {@link #checkstyleFiles}), so its {@code exclude} globs are applied here the way its {@code -x} applies them, and a
      * module whose every source they cover has nothing to lint.
      */
     static boolean hasFiles(LintTool tool, List<Path> roots, PluginConfig config) throws IOException {
@@ -370,10 +370,55 @@ final class LintStep {
             PathUtil.forEachRegularFile(root, (file, attrs) -> {
                 if (found[0]) return;
                 String path = file.toAbsolutePath().toString().replace('\\', '/');
-                if (excludes.stream().noneMatch(p -> p.matcher(path).find())) found[0] = true;
+                if (isJava(file) && excludes.stream().noneMatch(p -> p.matcher(path).find())) found[0] = true;
             });
         }
         return found[0];
+    }
+
+    /**
+     * What Checkstyle reads: the Java sources under {@code roots}, as maven-checkstyle-plugin's
+     * default includes ({@code **}{@code /*.java}) have it read them. Handed a root, Checkstyle reads
+     * every file in it (a {@code doc-files} image, a properties file), and a rule such as {@code
+     * NewlineAtEndOfFile} fails the build on them. Checkstyle 9 and later get the list in an
+     * argument file beside the report (its command line reads {@code @}files), so a large module's
+     * list stays off the command line; an older one gets the files themselves.
+     */
+    static List<String> checkstyleFiles(PluginConfig config, List<Path> roots, Path report) {
+        List<String> files = new ArrayList<>();
+        try {
+            for (Path root : roots) {
+                PathUtil.forEachRegularFile(root, (file, attrs) -> {
+                    if (isJava(file)) files.add(file.toAbsolutePath().toString().replace('\\', '/'));
+                });
+            }
+            files.sort(null);
+            if (majorOf(config.stringOpt("checkstyle-version").orElse("")) < 9) return files;
+            StringBuilder lines = new StringBuilder();
+            for (String f : files) {
+                lines.append('"').append(f.replace("\\", "\\\\").replace("\"", "\\\"")).append("\"\n");
+            }
+            Path list = report.resolveSibling("checkstyle-files.txt");
+            Files.writeString(list, lines, StandardCharsets.UTF_8);
+            return List.of("@" + list);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    private static boolean isJava(Path file) {
+        return file.getFileName().toString().endsWith(".java");
+    }
+
+    /** The major release of a version such as {@code 10.12.4}; one with none (jk's default) reads as the newest. */
+    static int majorOf(String version) {
+        int dot = version.indexOf('.');
+        String major = dot < 0 ? version : version.substring(0, dot);
+        try {
+            return major.isEmpty() ? Integer.MAX_VALUE : Integer.parseInt(major.trim());
+        } catch (NumberFormatException e) {
+            return Integer.MAX_VALUE;
+        }
     }
 
     /**
