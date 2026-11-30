@@ -94,6 +94,47 @@ class TestRunnerOnlyRowsTest {
                 .containsExactly(LAUNCHER);
     }
 
+    @Test
+    void anEngineTheModuleDeclaresStaysTheTests() throws Exception {
+        // mockito-junit-jupiter: its tests start a launcher of their own, which must find the
+        // engine the module declares on their class path (jk adds that engine as well).
+        Path app = project("""
+                [test-dependencies]
+                junit-jupiter-api = { group = "org.junit.jupiter", version = "5.13.4" }
+                junit-jupiter-engine = { group = "org.junit.jupiter", version = "5.13.4" }
+                """);
+        JkBuild build = JkBuildParser.parse(app.resolve("jk.toml"));
+        Lockfile lock = lock(
+                row(JUPITER_API, COMMONS, OPENTEST4J),
+                row(JUPITER_ENGINE, JUPITER_API, PLATFORM),
+                row(LAUNCHER, PLATFORM),
+                row(PLATFORM, COMMONS, OPENTEST4J),
+                row(COMMONS),
+                row(OPENTEST4J));
+        assertThat(ClasspathResolver.testRunnerOnlyRows(lock, build, app))
+                .as("the launcher jk adds alone; the declared engine and its platform are the tests'")
+                .containsExactly(LAUNCHER);
+    }
+
+    @Test
+    void aLauncherTheModuleDeclaresStaysTheTests() throws Exception {
+        Path app = project("""
+                [test-dependencies]
+                junit-jupiter-api = { group = "org.junit.jupiter", version = "5.13.4" }
+                junit-jupiter-engine = { group = "org.junit.jupiter", version = "5.13.4" }
+                junit-platform-launcher = { group = "org.junit.platform", version = "1.13.4" }
+                """);
+        JkBuild build = JkBuildParser.parse(app.resolve("jk.toml"));
+        Lockfile lock = lock(
+                row(JUPITER_API, COMMONS, OPENTEST4J),
+                row(JUPITER_ENGINE, JUPITER_API, PLATFORM),
+                row(LAUNCHER, PLATFORM),
+                row(PLATFORM, COMMONS, OPENTEST4J),
+                row(COMMONS),
+                row(OPENTEST4J));
+        assertThat(ClasspathResolver.testRunnerOnlyRows(lock, build, app)).isEmpty();
+    }
+
     private Path project(String tables) throws Exception {
         Path dir = Files.createDirectories(tmp.resolve("app"));
         Files.writeString(dir.resolve("jk.toml"), """

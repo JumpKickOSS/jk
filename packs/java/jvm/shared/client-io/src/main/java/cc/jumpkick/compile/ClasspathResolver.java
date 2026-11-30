@@ -235,8 +235,11 @@ public final class ClasspathResolver {
         if (platform.isEmpty()) return Set.of();
         Set<String> runner = new LinkedHashSet<>();
         Set<String> own = new LinkedHashSet<>(ModuleRoots.own(module, moduleDir, TEST, lock.artifacts()));
+        // A launcher or engine the module declares itself is the tests' as well, though jk adds it
+        // too: a suite that starts a launcher of its own finds its engines on its class path.
+        Set<String> declared = TestEngines.declaredTestKeys(module);
         for (String root : platform) {
-            if (isAddedJupiter(root)) continue;
+            if (isAddedJupiter(root) || declared.contains(root)) continue;
             runner.add(root);
             own.remove(root);
         }
