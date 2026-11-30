@@ -1,0 +1,252 @@
+package nodepack
+
+import (
+	"fmt"
+	"path"
+	"sort"
+	"strings"
+
+	"jumpkick.build/jk/protocol"
+)
+
+// keyVersion is the producer version of every action key: bump it when an action's command or
+// layout changes in a way its key material does not show.
+const keyVersion = "node-1"
+
+// neverInput are directories of a Node project that are never a build's input: installed
+// packages, tools' caches, other builds' outputs, jk's and git's own.
+var neverInput = []string{
+	"node_modules", "target", ".git", ".jk", ".angular", ".svelte-kit", ".next", ".nuxt", ".output",
+	".turbo", ".cache", ".parcel-cache", ".nx", "coverage", ".claude",
+}
+
+// jkFiles are files jk itself writes or reads in a project that no Node build reads.
+var jkFiles = []string{"jk.toml", "jk-lock.toml", "jk-guards.toml", "jk-results.md", "AGENTS.md", "CLAUDE.md", ".mcp.json"}
+
+// want is what a verb plans for a member.
+type want struct {
+	build, tests bool
+	applied      []string // the parts of the test selection the tests honour
+}
+
+func wantFor(verb string, req *protocol.BuildRequest) want {
+	w := want{build: true}
+	switch verb {
+	case "test":
+		w.tests = true
+	case "build", "":
+		w.tests = req == nil || !req.SkipTests
+	}
+	if !w.tests || req == nil || req.Tests == nil {
+		return w
+	}
+	// A member's Node tests carry no tags and belong to no named suite: they are the default
+	// tier's, run when every suite is asked for and when tags are only excluded.
+	sel := req.Tests
+	if len(sel.Suites) > 0 || len(sel.IncludeTags) > 0 || len(sel.Containers) > 0 || len(sel.Cases) > 0 {
+		w.tests = false
+		return w
+	}
+	if sel.AllSuites {
+		w.applied = append(w.applied, protocol.TestSelectionAllSuites)
+	}
+	if len(sel.ExcludeTags) > 0 {
+		w.applied = append(w.applied, protocol.TestSelectionExcludeTags)
+	}
+	return w
+}
+
+// plan answers plan/actions: per member, the package manager's frozen install, the build script
+// and the test script, each an exec action on the member's bound Node.
+func (p *Pack) plan(in protocol.PlanParams) (protocol.PlanResult, error) {
+	var out protocol.PlanResult
+	tokens := map[string]string{}
+	for _, b := range in.Toolchains {
+		if strings.HasPrefix(b.Toolchain, "toolchain:"+Kind+":") {
+			tokens[b.Member] = b.Toolchain
+		}
+	}
+	plat := in.Platform
+	if plat.OS == "" {
+		plat = p.describedPlatform()
+	}
+	w := wantFor(in.Verb, in.Request)
+	planned := false
+	for _, pi := range in.Members {
+		p.mu.Lock()
+		m := p.members[pi.Member]
+		p.mu.Unlock()
+		if m == nil {
+			out.Diagnostics = append(out.Diagnostics, errDiag(pi.Member, "member %s was not read", pi.Member))
+			continue
+		}
+		tok := tokens[pi.Member]
+		if tok == "" {
+			out.Diagnostics = append(out.Diagnostics, errDiag(pi.Member, "%s: no Node.js is bound to the member", m.label))
+			continue
+		}
+		acts, diags := memberActions(m, tok, plat, in.Verb, w, in.Env)
+		out.Actions = append(out.Actions, acts...)
+		out.Diagnostics = append(out.Diagnostics, diags...)
+		for _, a := range acts {
+			planned = planned || a.Tests != nil
+		}
+	}
+	if planned {
+		out.AppliedTests = w.applied
+	}
+	return out, nil
+}
+
+func errDiag(member, format string, args ...any) protocol.Diagnostic {
+	return protocol.Diagnostic{Severity: protocol.SeverityError, Message: fmt.Sprintf(format, args...), Code: "node:plan"}
+}
+
+// tool is an executable of the bound Node install, as ${toolchain} expands.
+func tool(plat protocol.Platform, name string) string {
+	if plat.OS == "windows" {
+		if name == "node" {
+			return "${toolchain}/node.exe"
+		}
+		return "${toolchain}/" + name + ".cmd"
+	}
+	return "${toolchain}/bin/" + name
+}
+
+// installMarkers are the files a package manager's install writes inside node_modules that say
+// what it installed: jkd keeps only their digest (store digest), so a deleted or replaced
+// node_modules is a miss and the install runs, while the builds' own writes below node_modules
+// (a tsbuildinfo, a bundler's cache) leave the install current.
+var installMarkers = map[string]string{"npm": "node_modules/.package-lock.json"}
+
+func memberActions(m *member, tok string, plat protocol.Platform, verb string, w want, env map[string]string) ([]protocol.Action, []protocol.Diagnostic) {
+	var diags []protocol.Diagnostic
+	fail := func(format string, args ...any) ([]protocol.Action, []protocol.Diagnostic) {
+		d := protocol.Diagnostic{Severity: protocol.SeverityError, Message: fmt.Sprintf(format, args...), Code: "node:plan", Location: &protocol.Location{File: path.Join(m.dir, "package.json")}}
+		return nil, append(diags, d)
+	}
+	if m.manager.Name != "npm" {
+		return fail("%s: the %s package manager is not supported by the node pack yet (npm is); nothing of %s is built", m.label, m.manager.Name, m.label)
+	}
+	if m.manager.Lock == "" {
+		return fail("%s: no package-lock.json: run npm install once and commit the lock, so jk installs exactly what it names", m.label)
+	}
+	prefix := m.id + ":node:"
+	npm := tool(plat, "npm")
+	npmEnv := map[string]string{"CI": "true", "npm_config_update_notifier": "false", "npm_config_fund": "false", "npm_config_audit": "false"}
+	install := protocol.Action{
+		ID: prefix + "install", Member: m.id, Kind: KindInstall, Label: "npm ci", Stage: "resolve",
+		Toolchain: tok,
+		Inputs: []protocol.Input{
+			{Role: "manifest", Path: "package.json"},
+			{Role: "lock", Path: m.manager.Lock},
+			{Role: "config", Glob: ".npmrc"},
+		},
+		Outputs: []protocol.OutputDecl{{Name: "modules", Path: installMarkers["npm"], Kind: "file", Base: protocol.BaseMember, Store: protocol.StoreDigest, Optional: true}},
+		Key: protocol.KeyMaterial{Version: keyVersion, Material: []protocol.KeyItem{
+			value("command", "npm ci --no-audit --no-fund --prefer-offline"), value("platform", plat.OS+"/"+plat.Arch)}},
+		Run: protocol.Run{Exec: &protocol.Exec{Argv: []string{npm, "ci", "--no-audit", "--no-fund", "--prefer-offline"}, Env: npmEnv}},
+	}
+	acts := []protocol.Action{install}
+	sources := sourceInputs(m)
+	for _, k := range sortedKeys(env) {
+		sources = append(sources, protocol.Input{Role: "env", Env: k})
+	}
+	modules := protocol.Input{Role: "modules", Action: install.ID, Output: "modules"}
+	script := m.cfg.Build
+	if script == "" {
+		script = "build"
+	}
+	if _, ok := m.pj.Scripts[script]; ok && w.build {
+		o := m.out
+		build := protocol.Action{
+			ID: prefix + "build", Member: m.id, Kind: KindBuild, Label: "npm run " + script, Stage: "compile",
+			Toolchain: tok,
+			Inputs:    append(append([]protocol.Input{}, sources...), modules),
+			Outputs:   []protocol.OutputDecl{{Name: o.Name(), Path: o.Dir, Kind: "dir", Base: protocol.BaseMember}},
+			Key: protocol.KeyMaterial{Version: keyVersion, Material: []protocol.KeyItem{
+				value("script", script), value("command", m.pj.Scripts[script]), value("out", o.Dir)}},
+			Run: protocol.Run{Exec: &protocol.Exec{Argv: []string{npm, "run", script}, Env: npmEnv}},
+		}
+		if verb == "run" {
+			if o.Entry != "" {
+				rel := strings.TrimPrefix(o.Entry, o.Dir+"/")
+				build.Program = &protocol.Program{Name: ".", Output: o.Name(), Argv: []string{tool(plat, "node"), "${output:" + o.Name() + "}/" + rel}}
+			} else {
+				diags = append(diags, protocol.Diagnostic{Severity: protocol.SeverityWarning, Code: "node:run",
+					Message: fmt.Sprintf("%s builds static files (%s, %s): there is no server to start; a JVM member that depends on it serves them", m.label, o.Dir, o.Framework)})
+			}
+		}
+		acts = append(acts, build)
+	} else if w.build && verb != "test" {
+		diags = append(diags, protocol.Diagnostic{Severity: protocol.SeverityWarning, Code: "node:build",
+			Message: fmt.Sprintf("%s: package.json has no %q script: nothing is built", m.label, script)})
+	}
+	if w.tests {
+		if t := testAction(m, tok, plat, prefix, sources, modules, npmEnv); t != nil {
+			acts = append(acts, *t)
+		}
+	}
+	return acts, diags
+}
+
+// sourceInputs are the member's files every build and test reads: all of them but neverInput,
+// the build's output, jk's own files and nested members.
+func sourceInputs(m *member) []protocol.Input {
+	ex := []string{}
+	for _, d := range neverInput {
+		ex = append(ex, d+"/**")
+	}
+	if m.out.Dir != "" {
+		ex = append(ex, m.out.Dir+"/**")
+	}
+	ex = append(ex, jkFiles...)
+	for _, n := range m.nested {
+		ex = append(ex, n+"/**")
+	}
+	sort.Strings(ex)
+	return []protocol.Input{{Role: "source", Glob: "**", Exclude: ex}}
+}
+
+// testAction runs the test script, when the package has one that is not npm's placeholder. A
+// Vitest or node --test run writes a JUnit report the pack collects; any other runner's exit
+// status alone decides.
+func testAction(m *member, tok string, plat protocol.Platform, prefix string, sources []protocol.Input, modules protocol.Input, npmEnv map[string]string) *protocol.Action {
+	script := m.cfg.Test
+	if script == "" {
+		script = "test"
+	}
+	text, ok := m.pj.Scripts[script]
+	if !ok || strings.Contains(text, "no test specified") {
+		return nil
+	}
+	env := map[string]string{}
+	for k, v := range npmEnv {
+		env[k] = v
+	}
+	argv := []string{tool(plat, "npm"), "run", script}
+	a := &protocol.Action{
+		ID: prefix + "test", Member: m.id, Kind: KindTest, Label: "npm run " + script, Stage: "test",
+		Toolchain: tok,
+		Inputs:    append(append([]protocol.Input{}, sources...), modules),
+		Key: protocol.KeyMaterial{Version: keyVersion, Material: []protocol.KeyItem{
+			value("script", script), value("command", text)}},
+	}
+	switch {
+	case strings.Contains(text, "vitest"):
+		argv = append(argv, "--", "--reporter=default", "--reporter=junit", "--outputFile.junit=${output:report}")
+	case strings.Contains(text, "node --test"):
+		env["NODE_OPTIONS"] = "--test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=${output:report}"
+	default:
+		// No report: the exit status alone decides, and a pass is kept like any action's.
+		a.Run = protocol.Run{Exec: &protocol.Exec{Argv: argv, Env: env}}
+		return a
+	}
+	a.Outputs = []protocol.OutputDecl{{Name: "report", Path: "node-test-junit.xml", Kind: "file", Optional: true}}
+	a.Reports = []protocol.Report{{Output: "report", Format: ReportJUnit}}
+	a.Tests = &protocol.TestReporting{Results: "native"}
+	a.Run = protocol.Run{Exec: &protocol.Exec{Argv: argv, Env: env}}
+	return a
+}
+
+func value(name, v string) protocol.KeyItem { return protocol.KeyItem{Name: name, Value: &v} }
