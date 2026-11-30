@@ -353,6 +353,15 @@ func scoreJK(t *testing.T, src, logs string, p realProject, limit time.Duration,
 		st, _ = step("build", buildArgs...)
 		st.Note = joinNote(st.Note, fmt.Sprintf("after dropping [java.lint] from %d manifests (refused as imported)", n))
 	}
+	if !st.OK && lintFailed(r.stdout) && res.JK["build-as-imported"] == nil {
+		// [java.lint] (the POM's Checkstyle, SpotBugs or PMD) failed the build where Maven runs
+		// them only at verify, or not at all: recorded, then built without it, as the Java-only
+		// jk's row is.
+		n := dropTable(t, dir, "java.lint")
+		res.JK["build-as-imported"] = st
+		st, r = step("build", buildArgs...)
+		st.Note = joinNote(st.Note, fmt.Sprintf("after dropping [java.lint] from %d manifests (failed as imported)", n))
+	}
 	if !st.OK && p.main != "" && strings.Contains(r.stdout+r.stderr, "no main class for the Boot jar") {
 		// The pack hands the Boot packager only a declared main: recorded, then declared.
 		f := filepath.Join(dir, "jk.toml")
@@ -397,6 +406,18 @@ func scoreJK(t *testing.T, src, logs string, p realProject, limit time.Duration,
 	if _, err := os.Stat(filepath.Join(dir, "jk-guards.toml")); err != nil {
 		st.Note = joinNote(st.Note, "the project declares no guards")
 	}
+}
+
+// lintFailed reports whether a jk -O jsonl build failed in a lint step of the pack's lint plugin
+// bridge (a step "<member>:java:plugin:lint-<tool>").
+func lintFailed(out string) bool {
+	for _, ev := range looseEvents(out) {
+		step, _ := ev["step"].(string)
+		if ev["type"] == "step-finished" && ev["status"] == "failed" && strings.Contains(step, ":plugin:lint-") {
+			return true
+		}
+	}
+	return false
 }
 
 // testRuntimes are the runtimes a jk -O jsonl test run's plan says ran its tests: the identity of
@@ -1277,6 +1298,10 @@ func TestScoreboardParsers(t *testing.T) {
 		`{"type":"diagnostic","diagnostic":{"severity":"warning","message":"c: no JDK 17; they run on temurin-25.0.5"}}` + "\n")
 	if !slices.Equal(runtimes, []string{"temurin-17.0.21.1", "temurin-25.0.5"}) {
 		t.Errorf("testRuntimes: %q", runtimes)
+	}
+	if !lintFailed(`{"type":"step-finished","step":"commons-text:java:plugin:lint-checkstyle","status":"failed"}`+"\n") ||
+		lintFailed(`{"type":"step-finished","step":"a:java:compile","status":"failed"}`+"\n") {
+		t.Errorf("lintFailed: a failed lint step, and only that, is a lint failure")
 	}
 	if got := importNote("  1. maven-enforcer-plugin not imported\n  2. lint plugins: became [lint]\n  3. x: skipped; y\n"); got != "report: 3 items, 2 not mapped" {
 		t.Errorf("importNote: %q", got)
