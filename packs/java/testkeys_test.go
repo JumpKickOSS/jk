@@ -266,7 +266,7 @@ func TestTestsRunOnTheJDKTheirKeyNames(t *testing.T) {
 // that role, as jk's engine ran them on the JDK it ensured for the level, whatever JDK compiles
 // the member; the plan says which. With no binding for the role (offline) they run on the
 // member's own JDK and the plan warns. Tests of a level that let code reflect into the JDK (java =
-// 8) run with java.base opened to them, as on the JDK 11 a Gradle toolchain runs them on.
+// 11) run with java.base opened to them, as on the JDK 11 a Gradle toolchain runs them on.
 func TestTestsRunOnTheirOwnLine(t *testing.T) {
 	d, home := setup(t)
 	jdk17 := jdkUnder("temurin-", 17)
@@ -283,8 +283,8 @@ func TestTestsRunOnTheirOwnLine(t *testing.T) {
 			[]string{"tests run on " + filepath.Base(jdk17) + ": app"}},
 		{"no 17 to bind: the member's 25, said", "17", "-", home, "false",
 			[]string{"tests run on " + filepath.Base(home) + ": app", "app: no JDK 17; they run on " + filepath.Base(home)}},
-		{"java = 8: on 17, java.base open", "8", jdk17, jdk17, "true",
-			[]string{"tests run on " + filepath.Base(jdk17) + ": app", "app: java.base opened to the tests (java = 8, on JDK 17)"}},
+		{"java = 11: on 17, java.base open", "11", jdk17, jdk17, "true",
+			[]string{"tests run on " + filepath.Base(jdk17) + ": app", "app: java.base opened to the tests (java = 11, on JDK 17)"}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
