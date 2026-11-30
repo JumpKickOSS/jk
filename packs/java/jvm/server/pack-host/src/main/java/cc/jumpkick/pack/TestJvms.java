@@ -53,6 +53,15 @@ final class TestJvms {
     static final int COLD_CLASSES_PER_JVM = 40;
 
     /**
+     * With no recorded walls, at most this many JVMs: jk's launcher's cold split ({@code
+     * TestWorkers.uncapped}, two until a run has recorded walls). Each JVM holds the suite's whole
+     * heap; a cold suite that set a large one (commons-lang's {@code -Xmx1G}) forked six beside the
+     * driver and peaked 1 GiB over the Java-only jk's two, at the same wall: its slowest class
+     * bounds it. Once walls are recorded, the split follows them.
+     */
+    static final int COLD_MAX_JVMS = 2;
+
+    /**
      * The run slots one test JVM takes. A test JVM keeps more than its test thread busy (JIT, GC,
      * the pool a suite of engines starts), and on a host shared with other work the memory a
      * dozen of them hold at once is plenty: with one slot each, jk's tree ran 33 test JVMs and 21
@@ -89,7 +98,9 @@ final class TestJvms {
         long own = HeapFlags.parseXmx(jvmArgs);
         long heap = own > 0 ? own : DEFAULT_HEAP;
         int share = Math.max(1, cores / 4);
-        int jvms = split > 0 ? split : Math.max(1, Math.min(share, sourceClasses / COLD_CLASSES_PER_JVM));
+        int jvms = split > 0
+                ? split
+                : Math.max(1, Math.min(Math.min(share, COLD_MAX_JVMS), sourceClasses / COLD_CLASSES_PER_JVM));
         jvms = Math.max(1, jvms);
         long perJvm = perJvm(heap);
         return new Plan(jvms, own > 0 ? -1 : heap, jvms * perJvm);

@@ -15,10 +15,11 @@ class TestJvmsTest {
     private static final long MIB = 1L << 20;
 
     @Test
-    void aSuiteWithNoHistoryRunsInOneJvmPerFortyClassesUpToAQuarterOfTheCores() {
+    void aSuiteWithNoHistoryRunsInOneJvmPerFortyClassesUpToTwoAsJksLauncherForksColdOnes() {
         assertThat(TestJvms.plan(List.of(), Map.of(), 10, 24).jvms()).isEqualTo(1);
-        assertThat(TestJvms.plan(List.of(), Map.of(), 120, 24).jvms()).isEqualTo(3);
-        assertThat(TestJvms.plan(List.of(), Map.of(), 1500, 24).jvms()).isEqualTo(6);
+        assertThat(TestJvms.plan(List.of(), Map.of(), 80, 24).jvms()).isEqualTo(2);
+        assertThat(TestJvms.plan(List.of(), Map.of(), 1500, 24).jvms()).isEqualTo(2);
+        assertThat(TestJvms.plan(List.of(), Map.of(), 1500, 4).jvms()).isEqualTo(1); // a quarter of the cores
     }
 
     @Test
@@ -34,8 +35,8 @@ class TestJvmsTest {
     void eachJvmIsLeasedItsHeapAndJksOverheadBesideTheWorker() {
         TestJvms.Plan p = TestJvms.plan(List.of(), Map.of(), 120, 24);
         assertThat(p.heapBytes()).isEqualTo(TestJvms.DEFAULT_HEAP);
-        assertThat(p.childBytes()).isEqualTo(3 * (384 * MIB + 160 * MIB));
-        assertThat(p.slots()).isEqualTo(3 * TestJvms.SLOTS_PER_JVM);
+        assertThat(p.childBytes()).isEqualTo(2 * (384 * MIB + 160 * MIB));
+        assertThat(p.slots()).isEqualTo(2 * TestJvms.SLOTS_PER_JVM);
         TestJvms.Plan own = TestJvms.plan(List.of("-Xmx2g"), Map.of(), 10, 24);
         assertThat(own.heapBytes()).isEqualTo(-1); // the suite's own flag stands
         assertThat(own.childBytes()).isEqualTo(2048 * MIB + 256 * MIB);
