@@ -271,6 +271,8 @@ type leaseWaiter struct {
 	// parent and children link a child lease (Demand.Parent) and the worker whose tree holds it.
 	parent   *leaseWaiter
 	children []*leaseWaiter
+	// holding are the leases its requester holds while it waits (Demand.Holding).
+	holding []*leaseWaiter
 }
 
 // excess is what w's tree holds past its lease and its granted children's leases.
@@ -309,7 +311,7 @@ func (w *leaseWaiter) owner() string {
 // ancestors is what w's ancestors (its Demand.Parent, that one's, and so on) and the leases its
 // requester holds while it waits (Demand.Holding, and their ancestors) are charged and may grow
 // to, each counted once. Under the lock.
-func (w *leaseWaiter) ancestors(holding []*leaseWaiter) (bytes, heaps int64) {
+func (w *leaseWaiter) ancestors() (bytes, heaps int64) {
 	seen := map[*leaseWaiter]bool{}
 	count := func(p *leaseWaiter) {
 		if p == nil || seen[p] || p.released || !p.granted {
@@ -322,7 +324,7 @@ func (w *leaseWaiter) ancestors(holding []*leaseWaiter) (bytes, heaps int64) {
 	for p := w.parent; p != nil; p = p.parent {
 		count(p)
 	}
-	for _, h := range holding {
+	for _, h := range w.holding {
 		for p := h; p != nil; p = p.parent {
 			count(p)
 		}
@@ -592,6 +594,7 @@ func (l *Leases) Acquire(ctx context.Context, d Demand) (*Grant, error) {
 		holding = append(holding, h.w)
 	}
 	w.d.Holding = nil
+	w.holding = holding
 	// Only this call reports waits (through d); the waiter outlives it for as long as the grant
 	// is held (a warm worker's whole life), and must not keep what the callback closes over.
 	w.d.OnWait = nil
@@ -612,14 +615,14 @@ func (l *Leases) Acquire(ctx context.Context, d Demand) (*Grant, error) {
 	if w.d.Bytes > capacity {
 		w.d.Bytes, w.clamped = capacity, true
 	}
-	if w.parent != nil || len(holding) > 0 {
+	if w.parent != nil || len(w.holding) > 0 {
 		// A child lease never waits for room its own ancestors hold: they hold it for as long as
 		// the child runs (a worker's execution waits for the processes it starts), so the line
 		// would stand still until the give-up, and asking an idle ancestor to yield would stop
 		// the very worker or host that serves the execution. Nor for room the requester itself
 		// holds while it waits (Demand.Holding). It is clamped to the room they leave, as a lease
 		// past the budget is clamped to the budget.
-		bytes, heaps := w.ancestors(holding)
+		bytes, heaps := w.ancestors()
 		if room := max(1, capacity-bytes); w.d.Bytes > room {
 			w.d.Bytes, w.clamped = room, true
 		}
@@ -917,6 +920,15 @@ func (l *Leases) admit(w *leaseWaiter, others HostReading) bool {
 	if charged <= budget && w.d.Bytes <= budget-charged {
 		w.overbooked = false
 		return true
+	}
+	if w.parent != nil || len(w.holding) > 0 {
+		// Its ancestors and what its requester holds take the whole budget (a host resident
+		// past its lease): with nothing else held, nothing can free room for it, and they go only
+		// once it is answered. It runs; the ledger charges what its processes hold.
+		if anc, _ := w.ancestors(); anc >= budget && charged <= anc {
+			w.overbooked = false
+			return true
+		}
 	}
 	if l.overbook(w, budget, charged) {
 		return true

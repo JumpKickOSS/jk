@@ -801,3 +801,34 @@ func TestALeaseNeverWaitsForWhatItsRequesterHolds(t *testing.T) {
 	other.Release()
 	worker.Release()
 }
+
+// A child lease whose ancestors take the whole budget (a host resident past its lease) is granted
+// when nothing else is held: nothing could free room for it, and its parent waits for it. While
+// another holder holds room, it waits for that holder.
+func TestAChildOfAParentPastTheBudgetIsGrantedWhenNothingElseHolds(t *testing.T) {
+	rss := &fakeRSS{rss: map[int]int64{}}
+	l, _ := newLedger(2*GiB, 8, func(c *LeaseConfig) { c.RSS = rss })
+	host := mustAcquire(t, l, Demand{Bytes: GiB, Owner: "host"})
+	pid := selfPID()
+	host.Watch(pid)
+	rss.rss[pid] = 3 * GiB
+	l.Sample()
+	tests := mustAcquire(t, l, Demand{Bytes: 512 * MiB, Owner: "test JVMs", Parent: host})
+	if !tests.Clamped() {
+		t.Errorf("the child was not clamped: %s", FormatBytes(tests.Bytes()))
+	}
+	tests.Release()
+	rss.rss[pid] = GiB
+	l.Sample()
+	other := mustAcquire(t, l, Demand{Bytes: 1, Owner: "another job"})
+	rss.rss[pid] = 3 * GiB
+	l.Sample()
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	if g, err := l.Acquire(ctx, Demand{Bytes: 512 * MiB, Owner: "test JVMs", Parent: host}); err == nil {
+		g.Release()
+		t.Errorf("granted while another holder holds room")
+	}
+	other.Release()
+	host.Release()
+}
