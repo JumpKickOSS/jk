@@ -108,6 +108,8 @@ class TestJvmsTest {
         // jk's engine's flags for that heap: it starts small and stays under 512 MiB while it can.
         assertThat(TestJvms.heapFlags(2 * gib)).containsExactly("-Xms64m", "-Xmx2048m", "-XX:SoftMaxHeapSize=512m");
         assertThat(TestJvms.heapFlags(48 * MIB)).containsExactly("-Xms48m", "-Xmx48m", "-XX:SoftMaxHeapSize=48m");
+        // -XX:SoftMaxHeapSize is JDK 13's; no test JVM runs below the runner's JDK.
+        assertThat(TestJdk.RUNNER_FLOOR).isGreaterThanOrEqualTo(13);
     }
 
     @Test

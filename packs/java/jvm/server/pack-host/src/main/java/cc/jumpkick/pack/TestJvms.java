@@ -65,7 +65,11 @@ final class TestJvms {
      */
     static final long SOFT_HEAP = 512L << 20;
 
-    /** The flags of a test JVM whose heap the pack planned at {@code heap}. */
+    /**
+     * The flags of a test JVM whose heap the pack planned at {@code heap}. Every JDK a test JVM runs
+     * on takes them: the tests' JDK is never below the runner's ({@link TestJdk#RUNNER_FLOOR}, 17),
+     * and {@code -XX:SoftMaxHeapSize} needs 13.
+     */
     static List<String> heapFlags(long heap) {
         return List.of(
                 "-Xms" + (Math.min(heap, INITIAL_HEAP) >> 20) + "m",
