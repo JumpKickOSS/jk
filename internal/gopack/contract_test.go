@@ -326,6 +326,33 @@ func TestContract(t *testing.T) {
 		}
 	}
 
+	// A package no main imports is compiled by the build that writes the executables, as by
+	// go build ./... (go build -o <dir>/ compiled only the mains' closure: a broken one passed).
+	if err := os.MkdirAll(filepath.Join(mod, "orphan"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write := func(body string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(mod, "orphan", "orphan.go"), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("package orphan\n\nfunc F() int { return \"not an int\" }\n")
+	plan = call[protocol.PlanResult](t, jkd, "plan/actions", protocol.PlanParams{Verb: "build", Members: []protocol.PlanInput{{Member: "svc", Dir: mod}},
+		Request:    &protocol.BuildRequest{SkipTests: true},
+		Toolchains: []protocol.BoundToolchain{{Member: "svc", Toolchain: sel.Toolchain, Home: sel.Home}}, Platform: host})
+	build := actionByID(plan, "svc:go:build")
+	if build == nil || build.Run.Exec.Env["GOBIN"] != "${output:bin}" {
+		t.Fatalf("build with executables: %+v", build)
+	}
+	outputs := map[string]string{}
+	for _, o := range build.Outputs {
+		outputs[o.Name] = filepath.Join(outDir, "orphan", filepath.FromSlash(o.Path))
+	}
+	if code, combined := runExec(t, *build, sel.Home, mod, outputs); code == 0 || !strings.Contains(combined, "orphan") {
+		t.Errorf("the build passed a package no main imports that does not compile (exit %d):\n%s", code, combined)
+	}
+
 	call[protocol.PackShutdownResult](t, jkd, "pack/shutdown", protocol.PackShutdownParams{})
 	select {
 	case err := <-done:

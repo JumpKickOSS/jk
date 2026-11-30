@@ -34,8 +34,13 @@ const KeyVersion = "go-1"
 //
 //	<member>:go:build                 go build ./...: compiles every package once; the module's
 //	                                  compile errors surface here, once. With main packages and
-//	                                  links wanted it writes their executables for this platform
-//	                                  (-o <dir>/): go build ./... links every main package anyway
+//	                                  links wanted it is GOBIN=<dir> go install ./..., which
+//	                                  compiles every package as go build ./... does and writes the
+//	                                  executables for this platform (go build ./... links every
+//	                                  main package anyway). Not go build -o <dir>/ ./...: with a
+//	                                  directory -o builds only the main packages and what they
+//	                                  import, so a package no main imports went uncompiled (its
+//	                                  errors unseen; helm's test step compiled 258 such actions)
 //	<member>:go:vet                   go vet -json ./...: findings as warnings; jk check's, and
 //	                                  jk build's after the build when [go] vet = true
 //	<member>:go:link:<dir>:<os-arch>  go build -o for each main package, per other target platform
@@ -695,10 +700,11 @@ func (pc *planCtx) buildAction(id string, bins bool) protocol.Action {
 	switch {
 	case bins:
 		// The executables of every main package, for this platform: the binaries are outputs and
-		// key the exact toolchain and the target, as a link's do.
+		// key the exact toolchain and the target, as a link's do. go install into GOBIN, not
+		// go build -o <dir>/, which compiles only the main packages' closure.
 		host := pc.targets()[0]
 		target = &host
-		args = append(args, "-o", "${output:bin}"+string(os.PathSeparator))
+		args[0] = "install"
 		outputs = append(outputs, protocol.OutputDecl{Name: "bin", Path: "go/bin/" + host.OS + "-" + host.Arch, Kind: "dir"})
 		soft = false
 	case len(base) == 1:
@@ -707,6 +713,10 @@ func (pc *planCtx) buildAction(id string, bins bool) protocol.Action {
 		args = append(args, "-o", os.DevNull)
 	}
 	argv := goArgv(append(append(args, pc.tags()...), "./...")...)
+	env := pc.env(target)
+	if bins {
+		env["GOBIN"] = "${output:bin}"
+	}
 	return protocol.Action{
 		ID: id, Member: pc.member, Kind: "go:build", Label: "build", Stage: "compile",
 		// Without executables its output is the compile log; the compiled packages live in the go
@@ -714,7 +724,7 @@ func (pc *planCtx) buildAction(id string, bins bool) protocol.Action {
 		Inputs: inputs, Toolchain: pc.toolchain, ToolchainSoft: soft, Target: target, Key: pc.keyMaterial(),
 		Outputs: outputs,
 		Reports: []protocol.Report{{Output: "log", Format: FormatBuildJSON}},
-		Run:     protocol.Run{Exec: pc.captured("log", argv, pc.env(target))},
+		Run:     protocol.Run{Exec: pc.captured("log", argv, env)},
 		Cost:    &protocol.Cost{Weight: weight(inputs)},
 	}
 }

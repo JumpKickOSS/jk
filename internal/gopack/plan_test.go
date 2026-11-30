@@ -226,7 +226,12 @@ func TestPlanActions(t *testing.T) {
 	if got := inputPaths(build, "env"); !slices.Equal(got, []string{"GOAMD64"}) {
 		t.Errorf("env inputs %v", got)
 	}
-	wantArgv := []string{"${toolchain}/bin/go", "build", "-json", "-o", "${output:bin}" + string(os.PathSeparator), "-tags=netgo", "./..."}
+	// go install into GOBIN: every package compiled, the executables written (not go build -o
+	// <dir>/, which compiles only the main packages' closure).
+	wantArgv := []string{"${toolchain}/bin/go", "install", "-json", "-tags=netgo", "./..."}
+	if build.Run.Exec.Env["GOBIN"] != "${output:bin}" {
+		t.Errorf("build env GOBIN %q", build.Run.Exec.Env["GOBIN"])
+	}
 	if !slices.Equal(build.Run.Exec.Argv, wantArgv) || build.Run.Exec.Stdout != "log" || build.Run.Exec.Stderr != "log" {
 		t.Errorf("build exec %+v", build.Run.Exec)
 	}
