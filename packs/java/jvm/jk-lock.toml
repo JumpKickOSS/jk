@@ -4,7 +4,7 @@ generated-by-build = "bfb347682929"
 generated-by-build-time = "2026-11-24T14:27:52Z"
 resolution-algorithm = "pubgrub-v1"
 jk-min = "0.60.0"
-manifests-sha256 = "a4fb5277e5e141e673c2ceb0e66313f259b3b99384ca1822d9bcbb8265e567eb"
+manifests-sha256 = "487424ffd4537ca1c7225f636a62d9f4513c3bdb70a2ea7f5db281e563bf1ad2"
 project-id = "a66f86e5f1e675e17a67c9c36474f968"
 
 [jdk]
@@ -1783,7 +1783,7 @@ source   = "central+https://repo.maven.apache.org/maven2/"
 checksum = "sha256:d78396e3c5bce3f2865c9186647481e5589d34cacc632484715b686108d17c66"
 scopes   = ["test"]
 licenses = ["Apache-2.0"]
-members  = ["clients/cli", "clients/cli-terminal", "clients/web", "plugins/antlr", "plugins/asyncapi", "plugins/auditor", "plugins/avro", "plugins/formatter", "plugins/generator", "plugins/groovy-compiler", "plugins/image-builder", "plugins/java-compiler", "plugins/jaxb", "plugins/jooq", "plugins/json-schema", "plugins/kotlin-compiler", "plugins/lint", "plugins/localizer", "plugins/micronaut", "plugins/minified", "plugins/openapi", "plugins/protobuf", "plugins/publisher", "plugins/quarkus", "plugins/spring-boot", "plugins/taglib", "plugins/test-runner", "server/engine", "server/guard", "server/io", "server/pack-host", "server/resolver", "server/test-orchestrator", "server/toolchain", "shared/client-io", "shared/core", "shared/dynamic-surface", "shared/guard-api", "shared/host", "shared/ide", "shared/jk-api", "shared/plugin-sdk", "shared/sigstore", "shared/toolchain-jdk", "shared/wire"]
+members  = ["clients/cli", "clients/cli-terminal", "clients/web", "plugins/antlr", "plugins/asyncapi", "plugins/auditor", "plugins/avro", "plugins/formatter", "plugins/generator", "plugins/grails", "plugins/groovy-compiler", "plugins/image-builder", "plugins/intellij", "plugins/java-compiler", "plugins/jaxb", "plugins/jooq", "plugins/json-schema", "plugins/kotlin-compiler", "plugins/lint", "plugins/localizer", "plugins/micronaut", "plugins/minified", "plugins/openapi", "plugins/protobuf", "plugins/publisher", "plugins/quarkus", "plugins/spring-boot", "plugins/taglib", "plugins/test-runner", "server/engine", "server/guard", "server/io", "server/pack-host", "server/resolver", "server/test-orchestrator", "server/toolchain", "shared/client-io", "shared/core", "shared/dynamic-surface", "shared/guard-api", "shared/host", "shared/ide", "shared/jk-api", "shared/plugin-sdk", "shared/sigstore", "shared/toolchain-jdk", "shared/wire"]
 
 [[artifact]]
 name     = "net.jcip:jcip-annotations:jar:"
@@ -4355,6 +4355,15 @@ description = "JumpKick's code-generator plugin: one worker behind [generate], t
 install.destination = "jk"
 
 [[module]]
+path    = "plugins/grails"
+group   = "cc.jumpkick"
+name    = "jk-grails"
+version = "0.61.0"
+java    = 25
+description = "JumpKick's Grails packaging plugin"
+install.destination = "jk"
+
+[[module]]
 path    = "plugins/groovy-compiler"
 group   = "cc.jumpkick"
 name    = "jk-groovy-compiler"
@@ -4379,6 +4388,15 @@ name    = "jk-image-builder"
 version = "0.61.0"
 java    = 25
 description = "JumpKick's OCI image builder plugin"
+install.destination = "jk"
+
+[[module]]
+path    = "plugins/intellij"
+group   = "cc.jumpkick"
+name    = "jk-intellij"
+version = "0.61.0"
+java    = 25
+description = "JumpKick's IntelliJ Platform plugin battery: [intellij] compiles and tests against an IntelliJ distribution and packages the plugin zip"
 install.destination = "jk"
 
 [[module]]

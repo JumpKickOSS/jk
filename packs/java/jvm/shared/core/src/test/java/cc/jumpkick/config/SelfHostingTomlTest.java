@@ -106,6 +106,8 @@ class SelfHostingTomlTest {
                         "plugins/quarkus",
                         "plugins/hibernate",
                         "plugins/javafx",
+                        "plugins/grails",
+                        "plugins/intellij",
                         "plugins/lint");
     }
 
