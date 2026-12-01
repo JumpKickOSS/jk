@@ -1,11 +1,16 @@
 package dist
 
 import (
+	"archive/tar"
+	"archive/zip"
+	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -182,6 +187,77 @@ func Verify(ctx context.Context, get Fetcher, version string, keys release.Keys,
 			return c, fmt.Errorf("%s/%s: sha256 %s, SHA256SUMS says %s", version, n, got, table[n])
 		}
 		c.Archives = append(c.Archives, n)
+		if err := checkPayloadPins(n, b, table); err != nil {
+			return c, fmt.Errorf("%s/%s: %w", version, n, err)
+		}
 	}
 	return c, nil
+}
+
+// checkPayloadPins reads the packs' payload.json files in a platform archive and fails unless each
+// names an archive SHA256SUMS lists, with the digest it lists: a stub that pins another payload
+// than the one published would refuse it on every first use.
+func checkPayloadPins(name string, data []byte, table map[string]string) error {
+	if strings.HasPrefix(name, "jk-pack-") || name == "SHA256SUMS" {
+		return nil
+	}
+	var pins [][]byte
+	isPin := func(p string) bool {
+		parts := strings.Split(p, "/")
+		return len(parts) == 3 && parts[0] == "packs" && parts[2] == release.PayloadFile
+	}
+	switch {
+	case strings.HasSuffix(name, ".zip"):
+		zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+		if err != nil {
+			return err
+		}
+		for _, f := range zr.File {
+			if !isPin(f.Name) {
+				continue
+			}
+			rc, err := f.Open()
+			if err != nil {
+				return err
+			}
+			b, err := io.ReadAll(io.LimitReader(rc, 1<<16))
+			rc.Close()
+			if err != nil {
+				return err
+			}
+			pins = append(pins, b)
+		}
+	case strings.HasSuffix(name, ".tar.gz"):
+		gz, err := gzip.NewReader(bytes.NewReader(data))
+		if err != nil {
+			return err
+		}
+		tr := tar.NewReader(gz)
+		for {
+			h, err := tr.Next()
+			if err == io.EOF {
+				break
+			}
+			if err != nil {
+				return err
+			}
+			if isPin(h.Name) {
+				b, err := io.ReadAll(io.LimitReader(tr, 1<<16))
+				if err != nil {
+					return err
+				}
+				pins = append(pins, b)
+			}
+		}
+	}
+	for _, b := range pins {
+		var p release.PackPayload
+		if err := json.Unmarshal(b, &p); err != nil {
+			return err
+		}
+		if got, ok := table[p.Archive]; !ok || got != p.SHA256 {
+			return fmt.Errorf("its %s pack pins %s at sha256 %s, SHA256SUMS lists %q", p.Pack, p.Archive, p.SHA256, got)
+		}
+	}
+	return nil
 }

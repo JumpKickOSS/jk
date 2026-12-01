@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -50,10 +51,21 @@ func fileExists(p string) bool {
 // fakePack is a pack directory with a dist.toml, as a release ships one.
 func fakePack(t *testing.T) string {
 	t.Helper()
-	dir := filepath.Join(t.TempDir(), "fake")
+	return writePack(t, "fake", "files = [\"pack.json\", \"lib/*.txt\"]\nnotices = \"NOTICES.md\"\n")
+}
+
+// fakePayloadPack is a pack whose lib/ is its payload: fetched on first use, not in the archives.
+func fakePayloadPack(t *testing.T) string {
+	t.Helper()
+	return writePack(t, "fakep", "files = [\"pack.json\", \"lib/*.txt\"]\nnotices = \"NOTICES.md\"\npayload = [\"lib/*.txt\"]\n")
+}
+
+func writePack(t *testing.T, name, distToml string) string {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), name)
 	for f, body := range map[string]string{
-		"dist.toml":              "files = [\"pack.json\", \"lib/*.txt\"]\nnotices = \"NOTICES.md\"\n",
-		"pack.json":              `{"pack":"fake"}`,
+		"dist.toml":              distToml,
+		"pack.json":              `{"pack":"` + name + `"}`,
 		"lib/a.txt":              "a",
 		"NOTICES.md":             "# none\n",
 		"build-only/not-shipped": "x",
@@ -95,7 +107,7 @@ func TestReleasePipeline(t *testing.T) {
 	ctx := context.Background()
 	t0 := time.Now()
 	arts, err := dist.Build(ctx, dist.Options{Root: root, Version: "2.0.0", Out: site, Platforms: plats,
-		Packs: []string{fakePack(t)}, AllowDirty: true, Epoch: time.Unix(1795000000, 0)})
+		Packs: []string{fakePack(t), fakePayloadPack(t)}, AllowDirty: true, Epoch: time.Unix(1795000000, 0)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,6 +140,10 @@ func TestReleasePipeline(t *testing.T) {
 		if st := release.State(e.home); st.Current != "2.0.0" {
 			t.Errorf("state %+v", st)
 		}
+		// The payload pack: its stub in the release, its lib/ in an archive of its own.
+		if !fileExists(filepath.Join(v, "packs", "fakep", "payload.json")) || fileExists(filepath.Join(v, "packs", "fakep", "lib")) {
+			t.Error("the payload pack's stub is not what the release ships")
+		}
 		if run {
 			if r := e.run(t.TempDir(), nil, filepath.Join(e.home, "bin", exeName), "--version"); r.code != 0 || strings.TrimSpace(r.stdout) != "jk 2.0.0" {
 				t.Errorf("installed jk --version: %s", r)
@@ -141,6 +157,24 @@ func TestReleasePipeline(t *testing.T) {
 		t.Fatalf("install.sh: %s", r)
 	}
 	installed(sh, "jk", true)
+	// The payload pack is fetched by jk pack install, from the site, into the home by version.
+	payloadDir := filepath.Join(sh.home, "pack-payloads", "fakep", "2.0.0")
+	if r := sh.run(t.TempDir(), good, filepath.Join(sh.home, "bin", "jk"), "pack", "list"); r.code != 0 || !strings.Contains(r.stdout, "fetched on first use") {
+		t.Errorf("jk pack list before: %s", r)
+	}
+	if r := sh.run(t.TempDir(), good, filepath.Join(sh.home, "bin", "jk"), "pack", "install", "fakep"); r.code != 0 ||
+		!fileExists(filepath.Join(payloadDir, "lib", "a.txt")) || !fileExists(filepath.Join(payloadDir, "pack.json")) {
+		t.Errorf("jk pack install fakep: %s", r)
+	}
+	if r := sh.run(t.TempDir(), good, filepath.Join(sh.home, "bin", "jk"), "pack", "list"); r.code != 0 || !strings.Contains(r.stdout, "installed 2.0.0") {
+		t.Errorf("jk pack list after: %s", r)
+	}
+	// The installer asked for it: fetched, checked against SHA256SUMS and installed.
+	with := newEnv(t)
+	if r := with.run(t.TempDir(), append(good, "JK_INSTALL_WITH=fakep"), "sh", filepath.Join(root, "install.sh")); r.code != 0 ||
+		!fileExists(filepath.Join(with.home, "pack-payloads", "fakep", "2.0.0", "lib", "a.txt")) {
+		t.Errorf("install.sh with fakep: %s", r)
+	}
 
 	// The keys a release build stamps in are trusted with no JK_RELEASE_KEYS; without them, none is.
 	stamped := filepath.Join(t.TempDir(), exe("jk"))
@@ -173,6 +207,11 @@ func TestReleasePipeline(t *testing.T) {
 		}
 		installed(e, "jk", true)
 		psHome = e
+		ew := newEnv(t)
+		if r := ew.run(t.TempDir(), append(psEnv, append(good, "JK_INSTALL_WITH=fakep")...), ps, "-NoProfile", "-NonInteractive", "-File", script); r.code != 0 ||
+			!fileExists(filepath.Join(ew.home, "pack-payloads", "fakep", "2.0.0", "lib", "a.txt")) {
+			t.Errorf("install.ps1 with fakep: %s", r)
+		}
 		// The Windows .zip: everything but running jk.exe, which this host cannot.
 		w := newEnv(t)
 		if r := w.run(t.TempDir(), append(psEnv, append(good, "JK_VERSION=2.0.0", "JK_INSTALL_PLATFORM=windows/amd64")...),
@@ -267,11 +306,13 @@ func withoutVar(vars []string, key string) []string {
 	return out
 }
 
-// TestReleaseShipsJavaPack builds this platform's release with the assembled Java pack in it,
-// installs it with install.sh, and builds and tests a Java project with nothing but what the
-// release put in the home (no JK_PACKS); then lays the same archive out as a package manager
-// does (libexec/bin and libexec/packs, the executables linked from elsewhere, a home with no
-// packs) and builds again.
+// TestReleaseShipsJavaPack builds this platform's release with the assembled Java pack in it (its
+// stub in the platform archive, its jars in the pack's own archive), installs it with install.sh,
+// and builds and tests a Java project with nothing but what the release put in the home (no
+// JK_PACKS): the first build fetches the pack's archive from the site and says so. A first use
+// with the site unreachable fails naming the command and the offline overrides. Then it lays the
+// same archive out as a package manager does (libexec/bin and libexec/packs, the executables
+// linked from elsewhere, a home with no packs) and builds again from the fetched pack.
 func TestReleaseShipsJavaPack(t *testing.T) {
 	slowTest(t)
 	if runtime.GOOS == "windows" {
@@ -297,7 +338,11 @@ func TestReleaseShipsJavaPack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("built %s (%d MiB) in %v", arts[0].Name, arts[0].Size>>20, time.Since(t0).Round(time.Millisecond))
+	archive := release.ArchiveName(v, host[0], host[1])
+	for _, a := range arts {
+		t.Logf("built %s (%d MiB)", a.Name, a.Size>>20)
+	}
+	t.Logf("in %v", time.Since(t0).Round(time.Millisecond))
 	if err := dist.Sign(site, v, priv, true, time.Now()); err != nil {
 		t.Fatal(err)
 	}
@@ -308,13 +353,27 @@ func TestReleaseShipsJavaPack(t *testing.T) {
 	if r := e.run(t.TempDir(), env, "sh", filepath.Join(root, "install.sh")); r.code != 0 {
 		t.Fatalf("install.sh: %s", r)
 	}
-	for _, f := range []string{"packs/java/pack.json", "packs/java/describe.json", "packs/java/lib/jk-pack-host.jar",
+	for _, f := range []string{"packs/java/pack.json", "packs/java/describe.json", "packs/java/payload.json",
 		"packs/java/bin/jk-manifest-rewrite", "packs/java/THIRD_PARTY_NOTICES.md"} {
 		if !fileExists(filepath.Join(e.home, filepath.FromSlash(f))) {
 			t.Errorf("the installed home has no %s", f)
 		}
 	}
+	if fileExists(filepath.Join(e.home, "packs", "java", "lib")) {
+		t.Error("the platform archive carried the pack's jars")
+	}
 	jk := filepath.Join(e.home, "bin", "jk")
+	payload := filepath.Join(e.home, "pack-payloads", "java", v)
+
+	// First use with the site unreachable: refused, naming what to do.
+	if r := e.run(fixture(t, "javaapp"), append(slices.Clone(env), "JK_RELEASES_URL=http://127.0.0.1:9"), jk, "build"); r.code == 0 ||
+		!strings.Contains(r.stdout+r.stderr, "jk pack install java") || !strings.Contains(r.stdout+r.stderr, "JK_PACKS") {
+		t.Errorf("first use offline: %s", r)
+	}
+	if fileExists(payload) {
+		t.Fatal("a failed first use left the pack's directory")
+	}
+
 	dir := fixture(t, "javaapp")
 	r := e.run(dir, env, jk, "test")
 	if r.code == protocol.ExitResolve && os.Getenv("JK_E2E_NETWORK") != "1" {
@@ -323,18 +382,21 @@ func TestReleaseShipsJavaPack(t *testing.T) {
 	if r.code != 0 {
 		t.Fatalf("jk test with the installed release: %s", r)
 	}
+	if !strings.Contains(r.stdout+r.stderr, "first use of the java pack "+v) || !fileExists(filepath.Join(payload, "lib", "jk-pack-host.jar")) {
+		t.Errorf("the first build did not fetch the pack: %s", r)
+	}
 	if r := e.run(dir, env, jk, "daemon", "stop"); r.code != 0 {
 		t.Fatalf("daemon stop: %s", r)
 	}
 
 	// A package manager's layout: the archive in libexec, the executables linked into a prefix,
-	// the home without packs.
+	// the home without packs; the pack fetched above serves it.
 	libexec := filepath.Join(t.TempDir(), "libexec")
 	prefix := filepath.Join(t.TempDir(), "bin")
 	if err := os.MkdirAll(libexec, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := exec.Command("tar", "-xzf", filepath.Join(site, v, arts[0].Name), "-C", libexec).CombinedOutput(); err != nil {
+	if out, err := exec.Command("tar", "-xzf", filepath.Join(site, v, archive), "-C", libexec).CombinedOutput(); err != nil {
 		t.Fatalf("tar: %v\n%s", err, out)
 	}
 	_ = os.MkdirAll(prefix, 0o755)

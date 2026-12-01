@@ -2,8 +2,10 @@
 # runbook):
 #
 # 1. build: every platform's archive from the tagged commit, twice from two paths and compared
-#    (scripts/release/build.sh), with the Java pack assembled from packs/java/jvm in every archive
-#    and the release key that install.sh names built into the binaries. No secret.
+#    (scripts/release/build.sh), with the Java pack assembled from packs/java/jvm (its stub in
+#    every archive, its jars in jk-pack-java-<v>.tar.gz, fetched on first use), the plugin SDK
+#    staged for jumpkick.build/repo (the `repo` artifact, its file list in the release), and the
+#    release key that install.sh names built into the binaries. No secret.
 # 2. authenticode: the Windows executables (jk.exe, jkd.exe, jk-gocacheprog.exe and the Java
 #    pack's jk-manifest-rewrite.exe, both architectures) signed with Azure Artifact Signing, the way
 #    JumpKickOSS/jk-java signed jk.exe: GitHub OIDC to Azure in the `artifact-signing` environment
@@ -67,6 +69,14 @@ jobs:
       - name: Checks
         shell: bash
         run: scripts/ci/checks.sh
+      # The plugin SDK the pack's build made (jk-host, jk-plugin-sdk at the tag's version, refused
+      # when the build was a snapshot), laid out for jumpkick.build/repo; its file list joins the
+      # release (jk-repo-<v>.sha256, listed in SHA256SUMS).
+      - name: The plugin SDK, for the Maven repository
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: go run ./internal/release/cmd/jk-dist sdk -version "$VERSION" -out "$RUNNER_TEMP/repo" -manifest "$RUNNER_TEMP/jk-repo-$VERSION.sha256" -existing https://jumpkick.build/repo
       - name: Build, twice, and compare
         shell: bash
         env:
@@ -74,7 +84,7 @@ jobs:
           # Unset, the keys install.sh's BUILTIN_KEYS names; install.ps1 must name the same, and a
           # build with none is refused.
           JK_RELEASE_KEYS: ${{ vars.JK_RELEASE_KEYS }}
-        run: scripts/release/build.sh "$VERSION" "$RUNNER_TEMP/site"
+        run: JK_RELEASE_EXTRA="$RUNNER_TEMP/jk-repo-$VERSION.sha256" scripts/release/build.sh "$VERSION" "$RUNNER_TEMP/site"
       - name: The Windows executables, for Authenticode
         shell: bash
         env:
@@ -86,6 +96,12 @@ jobs:
           path: ${{ runner.temp }}/site
           if-no-files-found: error
           retention-days: 30
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: repo
+          path: ${{ runner.temp }}/repo
+          if-no-files-found: error
+          retention-days: 90
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-unsigned

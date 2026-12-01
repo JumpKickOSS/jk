@@ -1,5 +1,5 @@
 # A third-party jk build plugin, compiled against the plugin SDK (TestJavaThirdPartyPlugin seeds the
-# SDK the pack ships as cc.jumpkick:jk-plugin-sdk:0.61.0 in the test's private Maven repository).
+# SDK the pack ships as cc.jumpkick:jk-plugin-sdk:0.70.0 in the test's private Maven repository).
 name = "hello-plugin"
 version = "0.1.0"
 
@@ -8,5 +8,5 @@ group = "com.example"
 version = 25
 
 [java.dependencies]
-jk-plugin-sdk = "cc.jumpkick:jk-plugin-sdk:0.61.0"
-jk-host = "cc.jumpkick:jk-host:0.61.0"
+jk-plugin-sdk = "cc.jumpkick:jk-plugin-sdk:0.70.0"
+jk-host = "cc.jumpkick:jk-host:0.70.0"

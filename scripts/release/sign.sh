@@ -45,8 +45,9 @@ if ! command -v cosign >/dev/null 2>&1; then
   echo "sign.sh: no cosign: the Sigstore bundles are not made (CI makes them)" >&2
   exit 0
 fi
-for f in "$site/$version/jk-$version-"* "$site/$version/SHA256SUMS"; do
-  case "$f" in *.sigstore.json | *.sig) continue ;; esac
+# Every file SHA256SUMS lists (the platform archives and the packs' archives), and SHA256SUMS: what
+# verify.sh checks a bundle of.
+for f in $(awk '{ print $2 }' "$site/$version/SHA256SUMS" | sed "s|^|$site/$version/|") "$site/$version/SHA256SUMS"; do
   cosign sign-blob --yes --bundle "$f.sigstore.json" "$f" >/dev/null
   echo "sign.sh: $(basename "$f").sigstore.json"
 done

@@ -6,6 +6,9 @@
 #
 #   scripts/release/build.sh VERSION SITE [BASE_URL]
 #
+# Each pack with a payload in its dist.toml ships it as SITE/VERSION/jk-pack-<pack>-VERSION.tar.gz
+# (fetched on first use), its stub in every platform archive.
+#
 # The tree must be clean, and CHANGELOG.md must have a "## VERSION" section (the release notes).
 # Every archive carries the packs under packs/ that have a dist.toml; a pack that is not assembled
 # fails the build (jk-dist build: "matches no file"), and so does one that describes itself as
@@ -37,9 +40,30 @@ packs=()
 for spec in packs/*/dist.toml; do
   [ -e "$spec" ] && packs+=(-pack "$(dirname "$spec")")
 done
+# JK_RELEASE_EXTRA: files published as they are in the version's directory and listed in
+# SHA256SUMS (the plugin SDK's jk-repo-VERSION.sha256 from jk-dist sdk). Absolute paths.
+for f in ${JK_RELEASE_EXTRA:-}; do
+  case "$f" in /*) ;; *) echo "build.sh: JK_RELEASE_EXTRA names $f: give absolute paths" >&2; exit 1 ;; esac
+  packs+=(-extra "$f")
+done
 export SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct)}"
 
 go run ./internal/release/cmd/jk-dist build -version "$version" -out "$site" "${packs[@]}"
+
+# A pack built from a clean checkout of the tag v$version is the release's (its jars named
+# <artifact>-$version.jar, the version it reports inside the same); one built anywhere else is a
+# snapshot of it (<artifact>-$version-SNAPSHOT.jar), which a plugin scaffolded with it would pin as
+# an SDK no repository serves. A rehearsal says JK_RELEASE_SNAPSHOT_PACK=1 and is told.
+for pa in "$site/$version"/jk-pack-*.tar.gz; do
+  [ -e "$pa" ] || continue
+  if tar -tzf "$pa" | grep -E "(^|/)jk-[a-z0-9-]+-$version-SNAPSHOT\.jar\$" >/dev/null; then
+    if [ "${JK_RELEASE_SNAPSHOT_PACK:-}" != 1 ]; then
+      echo "build.sh: $(basename "$pa") holds jk's own jars as $version-SNAPSHOT: assemble the pack from a clean checkout of the tag v$version" >&2
+      exit 1
+    fi
+    echo "build.sh: WARNING: $(basename "$pa") holds $version-SNAPSHOT jars (JK_RELEASE_SNAPSHOT_PACK=1): a rehearsal, not a release" >&2
+  fi
+done
 
 # Again from a clone at another path: the bytes must not depend on the checkout or its path.
 # The packs' built files are not in git, so the clone gets the same ones copied in.

@@ -69,7 +69,10 @@ type Options struct {
 	// Each must also be in install.sh's BUILTIN_KEYS and install.ps1's $BuiltinKeys: a release
 	// whose installers trust another key than its binaries is refused.
 	Keys []string
-	Log  func(format string, args ...any)
+	// Extra are files published in the version's directory as they are and listed in SHA256SUMS
+	// (the SDK's jk-repo-<v>.sha256, which signs the Maven repository's files with the release).
+	Extra []string
+	Log   func(format string, args ...any)
 }
 
 // Artifact is one file of a release version directory.
@@ -431,6 +434,21 @@ func Build(ctx context.Context, o Options) ([]Artifact, error) {
 		}
 		h := sha256.Sum256(data)
 		arts = append(arts, Artifact{Name: name, SHA256: hex.EncodeToString(h[:]), Size: int64(len(data))})
+	}
+	for _, f := range o.Extra {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			return nil, err
+		}
+		name := filepath.Base(f)
+		if slices.ContainsFunc(arts, func(a Artifact) bool { return a.Name == name }) {
+			return nil, fmt.Errorf("%s is a release file already", name)
+		}
+		if err := os.WriteFile(filepath.Join(vdir, name), b, 0o644); err != nil {
+			return nil, err
+		}
+		h := sha256.Sum256(b)
+		arts = append(arts, Artifact{Name: name, SHA256: hex.EncodeToString(h[:]), Size: int64(len(b))})
 	}
 	slices.SortFunc(arts, func(a, b Artifact) int { return strings.Compare(a.Name, b.Name) })
 	var sums bytes.Buffer

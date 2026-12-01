@@ -8,6 +8,7 @@
 //	jk-dist keygen    -out FILE [-pub FILE]
 //	jk-dist windows-exes -site SITE -version V -out DIR
 //	jk-dist swap-signed  -site SITE -version V -from DIR
+//	jk-dist sdk       -version V -out REPO -manifest FILE [-tree DIR] [-existing URL|DIR] [-allow-snapshot]
 //
 // Run from the repository root (go run ./internal/release/cmd/jk-dist …). The signing key is
 // base64 of an ed25519 seed, read from $JK_RELEASE_SIGNING_KEY by default; keygen writes one
@@ -58,7 +59,7 @@ func platforms(l list) ([][2]string, error) {
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: jk-dist build|sign|verify|manifests|notices|keygen|windows-exes|swap-signed [flags]")
+		fmt.Fprintln(os.Stderr, "usage: jk-dist build|sign|verify|manifests|notices|keygen|windows-exes|swap-signed|sdk [flags]")
 		os.Exit(2)
 	}
 	ctx := context.Background()
@@ -80,6 +81,8 @@ func main() {
 		err = cmdWindowsExes(os.Args[2:])
 	case "swap-signed":
 		err = cmdSwapSigned(os.Args[2:])
+	case "sdk":
+		err = cmdSDK(ctx, os.Args[2:])
 	default:
 		err = fmt.Errorf("unknown command %q", os.Args[1])
 	}
@@ -95,8 +98,9 @@ func cmdBuild(ctx context.Context, args []string) error {
 	out := fs.String("out", "", "the site directory")
 	dirty := fs.Bool("allow-dirty", false, "build from a tree with uncommitted changes")
 	keys := fs.String("keys", os.Getenv("JK_RELEASE_KEYS"), "release public keys (base64, comma separated) to build into the binaries; the installers must name them too")
-	var packs, plats list
+	var packs, plats, extra list
 	fs.Var(&packs, "pack", "a pack directory to ship (repeatable)")
+	fs.Var(&extra, "extra", "a file published as it is in the version's directory and listed in SHA256SUMS (repeatable)")
 	fs.Var(&plats, "platform", "OS/ARCH to build (repeatable; default every release platform)")
 	_ = fs.Parse(args)
 	if *version == "" || *out == "" {
@@ -112,7 +116,7 @@ func cmdBuild(ctx context.Context, args []string) error {
 	}
 	start := time.Now()
 	arts, err := dist.Build(ctx, dist.Options{Root: root, Version: *version, Out: *out, Platforms: ps, Packs: packs,
-		AllowDirty: *dirty, Keys: strings.FieldsFunc(*keys, func(r rune) bool { return r == ',' || r == ' ' }), Log: func(f string, a ...any) { fmt.Fprintf(os.Stderr, f+"\n", a...) }})
+		AllowDirty: *dirty, Extra: extra, Keys: strings.FieldsFunc(*keys, func(r rune) bool { return r == ',' || r == ' ' }), Log: func(f string, a ...any) { fmt.Fprintf(os.Stderr, f+"\n", a...) }})
 	if err != nil {
 		return err
 	}
@@ -368,5 +372,36 @@ func cmdSwapSigned(args []string) error {
 	for _, s := range swapped {
 		fmt.Println("signed " + s)
 	}
+	return nil
+}
+
+// cmdSDK stages the plugin SDK the Java tree built into a Maven repository directory (dist.StageSDK)
+// and writes jk-repo-<v>.sha256, which build -extra publishes with the release.
+func cmdSDK(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("sdk", flag.ExitOnError)
+	version := fs.String("version", "", "the release version")
+	out := fs.String("out", "", "the repository directory the files are laid into")
+	manifest := fs.String("manifest", "", "where jk-repo-<version>.sha256 is written")
+	tree := fs.String("tree", "packs/java/jvm", "the Java tree whose modules built the SDK")
+	existing := fs.String("existing", "", "the published repository (a URL or a directory) whose maven-metadata.xml versions are kept")
+	snapshot := fs.Bool("allow-snapshot", false, "publish a snapshot build as the version (a rehearsal)")
+	_ = fs.Parse(args)
+	if *version == "" || *out == "" || *manifest == "" {
+		return errors.New("sdk needs -version, -out and -manifest")
+	}
+	o := dist.SDKOptions{Version: *version, Out: *out, AllowSnapshot: *snapshot, Modules: map[string]string{
+		"jk-host": filepath.Join(*tree, "shared", "host"), "jk-plugin-sdk": filepath.Join(*tree, "shared", "plugin-sdk")}}
+	if *existing != "" {
+		get := dist.SiteFetcher(*existing, nil)
+		o.Existing = func(ctx context.Context, rel string) ([]byte, error) { return get(ctx, rel) }
+	}
+	files, err := dist.StageSDK(ctx, o)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(*manifest, dist.RepoManifest(files), 0o644); err != nil {
+		return err
+	}
+	fmt.Printf("staged %d files of the plugin SDK %s in %s; %s lists them\n", len(files), *version, *out, *manifest)
 	return nil
 }
