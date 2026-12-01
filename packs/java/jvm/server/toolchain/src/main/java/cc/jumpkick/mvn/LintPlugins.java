@@ -44,7 +44,7 @@ import org.jspecify.annotations.Nullable;
  * is {@code checkstyle-suppressions}, {@code <headerLocation>} {@code checkstyle-header}, {@code
  * <propertyExpansion>} {@code checkstyle-properties}, the Checkstyle
  * version the plugin's own {@code <dependencies>} pin is {@code checkstyle-version}, {@code
- * <includeTestSourceDirectory>} adds {@code src/test/java} to {@code sources}, a {@code
+ * <includeTestSourceDirectory>} adds {@code src/test/java} to Checkstyle's roots ({@link #sources}), a {@code
  * <violationSeverity>} of {@code warning} is {@code fail-on = "warning"}. {@code maven-pmd-plugin}:
  * {@code <rulesets>} are {@code pmd} — a {@code /category/…} or {@code /rulesets/…} path a built-in
  * one, Maven's own default ruleset included, a {@code file://} URL a module file — {@code
@@ -87,6 +87,32 @@ final class LintPlugins {
 
     private LintPlugins() {}
 
+    /** A new set of {@code tool}'s source roots in {@code sources}, holding the main root. */
+    private static Set<String> mainRoots(Map<String, Set<String>> sources, String tool) {
+        Set<String> roots = new LinkedHashSet<>(List.of("src/main/java"));
+        sources.put(tool, roots);
+        return roots;
+    }
+
+    /**
+     * Each tool's roots as the table says them: one {@code sources} when every tool reads the same
+     * roots (none when that is the main root alone), else a {@code <tool>-sources} for each tool
+     * that reads more than the main root. Each Maven plugin decides alone whether it reads the
+     * tests (Checkstyle's {@code <includeTestSourceDirectory>}, PMD's and SpotBugs's {@code
+     * <includeTests>}): commons-io lints its tests with Checkstyle and not with PMD.
+     */
+    private static void sources(Map<String, Set<String>> sources, Map<String, Object> values) {
+        Set<String> main = Set.of("src/main/java");
+        if (new LinkedHashSet<>(sources.values()).size() == 1) {
+            Set<String> shared = sources.values().iterator().next();
+            if (!shared.equals(main)) values.put("sources", List.copyOf(shared));
+            return;
+        }
+        sources.forEach((tool, roots) -> {
+            if (!roots.equals(main)) values.put(tool + "-sources", List.copyOf(roots));
+        });
+    }
+
     /**
      * The table, or null when the POM declares none of the three plugins — or only inherits ones
      * that bind no execution. {@code inherited} collects the rows of a workspace module; null for a
@@ -100,28 +126,26 @@ final class LintPlugins {
                 ? null
                 : model.getProjectDirectory().toPath();
         Map<String, Object> values = new LinkedHashMap<>();
-        Set<String> sources = new LinkedHashSet<>(List.of("src/main/java"));
+        Map<String, Set<String>> sources = new LinkedHashMap<>();
         Map<String, String> failOn = new LinkedHashMap<>();
-        boolean any = false;
         Plugin checkstyle = bound(em, CHECKSTYLE, report, inherited);
         if (checkstyle != null) {
-            any = true;
             Path reactorRoot = inherited != null ? inherited.rootDir() : reactorRoot(em, baseDir);
-            failOn.put("checkstyle", checkstyle(checkstyle, baseDir, reactorRoot, values, sources, report, repos));
+            Set<String> roots = mainRoots(sources, "checkstyle");
+            failOn.put("checkstyle", checkstyle(checkstyle, baseDir, reactorRoot, values, roots, report, repos));
         }
         Plugin pmd = bound(em, PMD, report, inherited);
         if (pmd != null) {
-            any = true;
-            failOn.put("pmd", pmd(pmd, baseDir, values, sources, report, repos));
+            failOn.put("pmd", pmd(pmd, baseDir, values, mainRoots(sources, "pmd"), report, repos));
         }
         Plugin spotbugs = bound(em, SPOTBUGS, report, inherited);
         if (spotbugs != null) {
-            any = true;
             Path reactorRoot = inherited != null ? inherited.rootDir() : reactorRoot(em, baseDir);
-            failOn.put("spotbugs", spotbugs(spotbugs, model, baseDir, reactorRoot, values, sources, report));
+            Set<String> roots = mainRoots(sources, "spotbugs");
+            failOn.put("spotbugs", spotbugs(spotbugs, model, baseDir, reactorRoot, values, roots, report));
         }
-        if (!any) return null;
-        if (sources.size() > 1) values.put("sources", List.copyOf(sources));
+        if (sources.isEmpty()) return null;
+        sources(sources, values);
         failOn(failOn, values);
         report.warning("lint plugins: became [lint]; fail-on sets which severity fails the build");
         return new PluginConfig("lint", values);

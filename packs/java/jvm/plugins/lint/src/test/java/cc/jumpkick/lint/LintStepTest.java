@@ -227,6 +227,49 @@ class LintStepTest {
     }
 
     /**
+     * A suppressions file applies though the rule set names no {@code SuppressionFilter}, as under
+     * maven-checkstyle-plugin, which adds its {@code <suppressionsLocation>} to the checker itself
+     * (commons-text's rule set names none: every one of its suppressions was ignored).
+     */
+    @Test
+    @Tag("integration") // forks Checkstyle
+    void the_suppressions_file_applies_where_the_rule_set_names_no_filter(@TempDir Path tmp) throws Exception {
+        FakeBuildIo io =
+                lintModule(tmp, "error", SOURCE).config("checkstyle-suppressions", "config/suppressions.xml");
+        FakeBuildIo.write(tmp.resolve("config/suppressions.xml"), """
+                <?xml version="1.0"?>
+                <!DOCTYPE suppressions PUBLIC "-//Checkstyle//DTD SuppressionFilter Configuration 1.2//EN"
+                    "https://checkstyle.org/dtds/suppressions_1_2.dtd">
+                <suppressions>
+                  <suppress files="Sample.java" checks="MagicNumber"/>
+                </suppressions>
+                """);
+
+        LintStep.run(io, LintTool.CHECKSTYLE);
+
+        assertThat(io.diagnostics()).isEmpty();
+    }
+
+    /** The filter goes under the rule set's root module, the rule set itself untouched. */
+    @Test
+    void a_suppression_filter_joins_a_copy_of_the_rule_set(@TempDir Path tmp) throws Exception {
+        Path rules = FakeBuildIo.write(tmp.resolve("checkstyle.xml"), CONFIG.formatted("error"));
+        Path report = tmp.resolve("out/lint/checkstyle/checkstyle.xml");
+
+        String copy = LintStep.withSuppressionFilter(rules.toString(), "/m/sup&pressions.xml", report);
+
+        assertThat(Path.of(copy)).isEqualTo(report.resolveSibling("checkstyle-rules.xml"));
+        assertThat(Files.readString(Path.of(copy)))
+                .contains("<module name=\"Checker\">\n  <module name=\"SuppressionFilter\">\n"
+                        + "    <property name=\"file\" value=\"/m/sup&amp;pressions.xml\"/>\n  </module>")
+                .contains("<module name=\"MagicNumber\"/>");
+        assertThat(Files.readString(rules)).isEqualTo(CONFIG.formatted("error"));
+        assertThat(LintStep.withSuppressionFilter("acme/checkstyle.xml", "s.xml", report))
+                .as("a classpath resource is handed over as written")
+                .isEqualTo("acme/checkstyle.xml");
+    }
+
+    /**
      * A rule set inside a jar on {@code checkstyle-classpath} — the shape spring-cloud-build ships
      * in spring-cloud-build-tools — runs as Checkstyle reads a classpath resource, with {@code
      * checkstyle-header} reaching a Header check as {@code checkstyle.header.file} and every {@code

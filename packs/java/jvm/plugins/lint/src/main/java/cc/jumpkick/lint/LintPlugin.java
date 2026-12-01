@@ -71,6 +71,7 @@ public final class LintPlugin implements Plugin, BuildExtension {
             "checkstyle-properties",
             "checkstyle-classpath",
             "sources",
+            "checkstyle-sources",
             "exclude",
             "fail-on",
             "checkstyle-fail-on");
@@ -121,8 +122,16 @@ public final class LintPlugin implements Plugin, BuildExtension {
                 .run(exec -> LintStep.run(exec, tool, run));
     }
 
-    /** The module-relative source roots {@code tool} reads: the Kotlin roots for detekt, the Java roots otherwise. */
+    /**
+     * The module-relative source roots {@code tool} reads: the Kotlin roots for detekt; for a Java
+     * tool its own {@code <tool>-sources} (each Maven plugin decides alone whether it reads the
+     * tests), else the table's {@code sources}.
+     */
     static List<String> sourceRoots(LintTool tool, PluginConfig config) {
+        if (tool != LintTool.DETEKT) {
+            List<String> own = config.stringList(tool.id() + "-sources");
+            if (!own.isEmpty()) return own;
+        }
         List<String> roots = config.stringList(tool == LintTool.DETEKT ? "kotlin-sources" : "sources");
         if (!roots.isEmpty()) return roots;
         return List.of(tool == LintTool.DETEKT ? "src/main/kotlin" : "src/main/java");

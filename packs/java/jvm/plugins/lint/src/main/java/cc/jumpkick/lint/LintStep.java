@@ -23,6 +23,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.zip.ZipFile;
 import org.jspecify.annotations.Nullable;
@@ -176,15 +177,15 @@ final class LintStep {
         List<String> args = new ArrayList<>();
         switch (tool) {
             case CHECKSTYLE -> {
-                args.addAll(
-                        List.of("-c", checkstyleLocation(exec, config, "checkstyle", extra("checkstyle-config", run))));
+                String ruleSet = checkstyleLocation(exec, config, "checkstyle", extra("checkstyle-config", run));
                 Map<String, String> properties = new LinkedHashMap<>(config.stringMap("checkstyle-properties"));
                 if (config.stringOpt("checkstyle-suppressions").isPresent()) {
-                    properties.put(
-                            "checkstyle.suppressions.file",
-                            checkstyleLocation(
-                                    exec, config, "checkstyle-suppressions", extra("checkstyle-suppressions", run)));
+                    String suppressions = checkstyleLocation(
+                            exec, config, "checkstyle-suppressions", extra("checkstyle-suppressions", run));
+                    properties.put("checkstyle.suppressions.file", suppressions);
+                    ruleSet = withSuppressionFilter(ruleSet, suppressions, report);
                 }
+                args.addAll(List.of("-c", ruleSet));
                 if (config.stringOpt("checkstyle-header").isPresent()) {
                     properties.put(
                             "checkstyle.header.file",
@@ -262,6 +263,41 @@ final class LintStep {
         if (LintPlugin.isUrl(configured)) return exec.requireExtra(extra).toString();
         Path file = exec.moduleDir().resolve(configured);
         return Files.isRegularFile(file) ? file.toString() : configured;
+    }
+
+    /** The opening tag of a rule set's root module, {@code <module name="Checker">}, however spelled. */
+    private static final Pattern CHECKER = Pattern.compile("<module\\s+name\\s*=\\s*[\"']Checker[\"']\\s*>");
+
+    /**
+     * The rule set at {@code ruleSet} with a suppression filter over {@code suppressions} under its
+     * root module, written beside {@code report}: maven-checkstyle-plugin adds the {@code
+     * <suppressionsLocation>} file to the checker itself, so its suppressions hold whether or not
+     * the rule set names a {@code SuppressionFilter} (commons-text's names none). A rule set that
+     * is not a file here (a resource on Checkstyle's classpath) or has no {@code Checker} module
+     * is handed over as it is, with the property alone.
+     */
+    static String withSuppressionFilter(String ruleSet, String suppressions, Path report) {
+        Path file = Path.of(ruleSet);
+        if (!Files.isRegularFile(file)) return ruleSet;
+        try {
+            String text = Files.readString(file, StandardCharsets.UTF_8);
+            Matcher m = CHECKER.matcher(text);
+            if (!m.find()) return ruleSet;
+            String filter = "\n  <module name=\"SuppressionFilter\">\n    <property name=\"file\" value=\""
+                    + xmlAttribute(suppressions) + "\"/>\n  </module>";
+            Path out = Objects.requireNonNull(report.toAbsolutePath().getParent(), "report dir")
+                    .resolve("checkstyle-rules.xml");
+            Files.createDirectories(out.getParent());
+            Files.writeString(
+                    out, text.substring(0, m.end()) + filter + text.substring(m.end()), StandardCharsets.UTF_8);
+            return out.toString();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    private static String xmlAttribute(String value) {
+        return value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;");
     }
 
     /**

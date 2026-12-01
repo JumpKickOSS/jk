@@ -43,6 +43,18 @@ class LintPluginPlanTest {
                 .containsExactly(LintTool.CHECKSTYLE, LintTool.PMD, LintTool.SPOTBUGS, LintTool.DETEKT);
     }
 
+    /** A tool's own roots win over the table's: Checkstyle reads the tests where PMD does not (commons-io). */
+    @Test
+    void a_tools_own_sources_replace_the_tables() {
+        PluginConfig config = new PluginConfig(
+                "lint",
+                Map.of("checkstyle-sources", List.of("src/main/java", "src/test/java"), "pmd", List.of("r.xml")));
+        assertThat(LintPlugin.sourceRoots(LintTool.CHECKSTYLE, config)).containsExactly("src/main/java", "src/test/java");
+        assertThat(LintPlugin.sourceRoots(LintTool.PMD, config)).containsExactly("src/main/java");
+        assertThat(LintPlugin.sourceRoots(LintTool.PMD, new PluginConfig("lint", Map.of("sources", List.of("a"), "pmd-sources", List.of("b")))))
+                .containsExactly("b");
+    }
+
     /** The Checkstyle step: the Java roots, the configuration and the classes dir are its key. */
     @Test
     void the_checkstyle_step_reads_the_sources_the_configuration_and_the_classes() {
