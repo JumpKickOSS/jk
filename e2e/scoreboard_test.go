@@ -40,6 +40,8 @@ import (
 //	JK_E2E_SCOREBOARD_JK=0    leave the Go jk out (a reference-only run)
 //	JK_E2E_SCOREBOARD_RETEST=1 both jks test a second time (--rerun, same home): step "retest"
 //	JK_E2E_SCOREBOARD_REPLAY=1 the Go jk tests once more as asked (same home and tree): step "replay"
+//	JK_E2E_SCOREBOARD_SECOND=1 the second run, Go rows, the Go jk and the reference alike: steps
+//	                          "build2" (nothing changed), "test2" (again), "edit-test" (one body edit)
 //	JK_E2E_SCOREBOARD_TEST=0  the Go jk's test step left out: the graph question asked after the build
 //	                          (what a graph re-measure needs: jkd's background compile builds the tests)
 //	JK_E2E_SCOREBOARD_AFTER_TEST=0 the Go jk's graph question and guard left out (a test-step measurement)
@@ -99,6 +101,10 @@ type realProject struct {
 	main string
 	// limit bounds one command (30 minutes when zero).
 	limit time.Duration
+	// edit is a source file (relative to the project) the second-run steps change in the body
+	// only (JK_E2E_SCOREBOARD_SECOND=1): an unexported, unused function appended, so the package
+	// and what links it compile again and their tests run again, the same edit on every system.
+	edit string
 }
 
 var realProjects = []realProject{
@@ -131,11 +137,11 @@ var realProjects = []realProject{
 		jkTest:  []string{"-m", "hoplite-core,hoplite-yaml,hoplite-json,hoplite-toml", "--continue"},
 		jkBuild: []string{"-m", "hoplite-core,hoplite-yaml,hoplite-json,hoplite-toml"}},
 	{name: "spock-example", repo: "spockframework/spock-example", ref: "1b75e0e0d274406afa43fbcda8855de46b41262e", shape: "Gradle Groovy DSL, Groovy (Spock)", tool: "gradle", usages: "Publisher.send", java: 17},
-	{name: "cobra", repo: "spf13/cobra", ref: "v1.10.1", shape: "Go, one module", tool: "go", usages: "Command.Execute"},
-	{name: "go-sqlite3", repo: "mattn/go-sqlite3", ref: "v1.14.32", shape: "Go, cgo", tool: "go", usages: "SQLiteConn.Exec"},
-	{name: "sentry-go", repo: "getsentry/sentry-go", ref: "v0.35.3", shape: "Go, go.work of 18 modules", tool: "go", usages: "Client.CaptureException"},
-	{name: "caddy", repo: "caddyserver/caddy", ref: "v2.10.2", shape: "Go, one large module", tool: "go", usages: "Context.LoadModule"},
-	{name: "helm", repo: "helm/helm", ref: "v3.19.0", shape: "Go, Kubernetes client CLI", tool: "go", usages: "Configuration.Init"},
+	{name: "cobra", repo: "spf13/cobra", ref: "v1.10.1", shape: "Go, one module", tool: "go", usages: "Command.Execute", edit: "command.go"},
+	{name: "go-sqlite3", repo: "mattn/go-sqlite3", ref: "v1.14.32", shape: "Go, cgo", tool: "go", usages: "SQLiteConn.Exec", edit: "sqlite3.go"},
+	{name: "sentry-go", repo: "getsentry/sentry-go", ref: "v0.35.3", shape: "Go, go.work of 18 modules", tool: "go", usages: "Client.CaptureException", edit: "client.go"},
+	{name: "caddy", repo: "caddyserver/caddy", ref: "v2.10.2", shape: "Go, one large module", tool: "go", usages: "Context.LoadModule", edit: "caddyconfig/httpcaddyfile/options.go"},
+	{name: "helm", repo: "helm/helm", ref: "v3.19.0", shape: "Go, Kubernetes client CLI", tool: "go", usages: "Configuration.Init", edit: "pkg/action/install.go"},
 }
 
 // sbStep is how one command of one system ended.
@@ -346,7 +352,10 @@ func scoreJK(t *testing.T, src, logs string, p realProject, limit time.Duration,
 		// A fresh module cache, and the module proxy (the harness's default is the machine's
 		// cache, read only).
 		e.vars = append(e.vars, "GOMODCACHE="+filepath.Join(tmp, "gomod"), "GOPATH="+filepath.Join(tmp, "gopath"),
-			"GOPROXY=https://proxy.golang.org,direct", "GOSUMDB=sum.golang.org", "GOFLAGS=-modcacherw")
+			"GOPROXY=https://proxy.golang.org,direct", "GOSUMDB=sum.golang.org", "GOFLAGS=-modcacherw",
+			// The project's go.work as the go command finds it, as in the reference run (the
+			// harness's default, GOWORK=off, built sentry-go's 18 modules each on its own).
+			"GOWORK=")
 	} else {
 		// A fresh home: empty stores, as a new user's.
 		e = javaEnvWith(t, func(dir string) javatest.Stores {
@@ -487,6 +496,24 @@ func scoreJK(t *testing.T, src, logs string, p realProject, limit time.Duration,
 			st.Error = firstErrorFile(events, r)
 		}
 	}
+	if sbSecond(p) {
+		// The second run, as a user's next commands on the same home and tree: a build with
+		// nothing changed, the tests again, then one body edit and the tests.
+		e.stdoutTo = ""
+		step("build2", buildArgs...)
+		for _, name := range []string{"test2", "edit-test"} {
+			if name == "edit-test" {
+				sbEdit(t, dir, p.edit)
+			}
+			events = filepath.Join(logs, "jk-"+name+".events.jsonl")
+			e.stdoutTo = events
+			st, r = step(name, testArgs...)
+			st.Passed, st.Failed, st.Skipped, st.TestJDKs = jkCasesFile(events)
+			if !st.OK {
+				st.Error = firstErrorFile(events, r)
+			}
+		}
+	}
 	e.stdoutTo = ""
 	if os.Getenv("JK_E2E_SCOREBOARD_AFTER_TEST") == "0" {
 		return
@@ -499,6 +526,26 @@ func scoreJK(t *testing.T, src, logs string, p realProject, limit time.Duration,
 	}
 	if _, err := os.Stat(filepath.Join(dir, "jk-guards.toml")); err != nil {
 		st.Note = joinNote(st.Note, "the project declares no guards")
+	}
+}
+
+// sbSecond says whether the second-run steps run (JK_E2E_SCOREBOARD_SECOND=1, a project with an
+// edit): "build2" (nothing changed), "test2" (the same tests again), "edit-test" (after sbEdit).
+func sbSecond(p realProject) bool {
+	return os.Getenv("JK_E2E_SCOREBOARD_SECOND") == "1" && p.edit != ""
+}
+
+// sbEdit changes a Go source file's body only: an unexported function nothing calls, appended.
+// The package compiles again, its export data does not change.
+func sbEdit(t *testing.T, dir, rel string) {
+	t.Helper()
+	f, err := os.OpenFile(filepath.Join(dir, filepath.FromSlash(rel)), os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if _, err := f.WriteString("\nfunc jkScoreboardEdit() int { return 1 }\n"); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -907,14 +954,23 @@ func scoreReference(t *testing.T, work, src, logs string, p realProject, limit t
 	if st, _ := run("build", build); !st.OK || sbBuildOnly() {
 		return
 	}
-	st, text := run("test", test)
-	switch {
-	case counts != nil:
-		st.Passed, st.Failed, st.Skipped = counts()
-	case p.tool == "maven":
-		st.Passed, st.Failed, st.Skipped = mavenCounts(text)
-	default:
-		st.Passed, st.Failed, st.Skipped = goTestCounts(text)
+	runTest := func(name string) {
+		st, text := run(name, test)
+		switch {
+		case counts != nil:
+			st.Passed, st.Failed, st.Skipped = counts()
+		case p.tool == "maven":
+			st.Passed, st.Failed, st.Skipped = mavenCounts(text)
+		default:
+			st.Passed, st.Failed, st.Skipped = goTestCounts(text)
+		}
+	}
+	runTest("test")
+	if sbSecond(p) {
+		run("build2", build)
+		runTest("test2")
+		sbEdit(t, dir, p.edit)
+		runTest("edit-test")
 	}
 }
 
