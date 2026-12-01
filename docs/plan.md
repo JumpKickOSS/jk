@@ -1089,6 +1089,27 @@ plan-cache stamps and output digests taken inside the racy window are verified o
 background after it, so the build after a build reads them by stat. Tests: `TestParseLockIsLinear`,
 `TestDocumentPositionsAreTheParsers`, `TestPlanCacheSettlesRacyInputs`, `TestRacyDigestIsSettled`.
 
+**A replayed test and the no-op after a build (branch `fastpaths`, JK-3BPTM, JK-G1B2K, JK-485Y9,
+2026-12-01; `e2e/BENCH.md` "Branch `fastpaths`").** A replayed `jk test` takes 0.009 s on a 10-case
+fixture, 0.015 s on spring-petclinic and 0.035 s on commons-collections' 17,949 cases (were 0.024,
+0.37 and 0.18 s; the Java-only jk 0.10, 0.17–0.20 and 0.25–0.31 s); `-O jsonl` of that suite 0.15 s
+(0.34 s; old 0.24 s). The self-host no-op is 0.14 s right after the cold build and 0.08 s after
+(0.21 and 0.15 s). No input glob walks jkd's output directory (petclinic's lint step was keyed on
+`target/jk-results.md` and ran on every test). The racy window is the file system's, probed once
+per device (`internal/fstamp/window.go`; 2 s where unprobed, coarse or skewed). A replayed test step
+sends a client that shows failures only its containers (the counts), diagnostics and failures, the
+cases staying in the restored report; a run of replayed outcomes leaves the test history alone; the
+run record is synced after the client heard the job finish; the graph's refresh after a build waits
+for 150 ms without a build-shaped job (`internal/front/anchors.go`: when, not what); `-O jsonl` lines
+go out in batches, cut from the event's bytes. `JK_PHASES=<file>` traces jk's and jkd's phases
+(`internal/phases`). The plan cache's growth after a cold build was its `test/collect` answers, not a
+key that moved. Tests: `TestGlobsSkipTheOutputRoot`, `TestRacyWindowIsTheFileSystems`,
+`TestWindowOfSamples`, `TestProbe`, `TestReadSetLookupSeesEveryChange`,
+`TestReadSetsValueEachFileOncePerLookup`, `TestReplayCountsLeavesPassedCasesOut`,
+`TestJSONLReplayForCounts`, `TestReplayLeavesTheHistoryAlone`, `TestSettleDoesNotWaitForTheSync`,
+`TestRefreshAfterABuildWaitsForTheNextJob`, `TestLagWriterBatchesLines`,
+`TestMachineFastPathWritesTheSameLines`.
+
 **The scenarios that still failed (branch `rows3`, worker S23, JK-RM3D1, JK-VV62Q, JK-XZR95,
 JK-Y4SZB, JK-H8AW4, JK-01Z3N, JK-GTPA4, 2026-11-30).** 13 of 13 templates and 40 of 49 scenarios
 pass every check (`docs/parity-audit.md` section 10, a local jk-examples patch for its stale pins).

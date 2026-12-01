@@ -4995,3 +4995,117 @@ MiB higher and its tree 21 MiB (one run each, not shown to be the change); mocki
 16.1 → 21.5 s (one more ask; its background compile of 21 members at load 6). The answers for
 spock-example and assertj are now complete where the Java-only jk's are not: the same rule, the
 calls bound here and listed there.
+
+## Branch `fastpaths`: a replayed test and the no-op after a build (JK-3BPTM, JK-G1B2K, JK-485Y9, 2026-12-01, worker S58)
+
+Fedora desktop (24 threads, 30 GiB), other workers beside; every replay started at a one-minute
+load under 3, builds under the heavy lock. Fresh private homes and empty stores per system and
+project (network on); `env -i`, private `HOME`. Systems: **before** (main `79cbe5b3` plus the phase
+trace, which changes nothing), **after** (this branch), **old** (the Java-only jk that
+`packs/java/build-home.sh` pins, `0.60.1-SNAPSHOT`). Each run: import, `jk build` (tests run), five
+`jk test` (default output to a file), one `jk test -O jsonl`. Walls are the client's.
+`JK_PHASES=<file>` (new, `internal/phases`) writes jk's and jkd's phases: the job, plan, sched, each
+cache check (prepare, lookup, read sets, restore, reports, ledger), the journal's settle, the files
+hashed.
+
+| project | system | first `jk test` after the build | replays 2–5 | `-O jsonl` replay |
+|---|---|---|---|---|
+| fixture (`javaapp` + 8 cases, 10 cases) | before | 0.033 s | 0.024 s | 0.023 s |
+| | after | 0.065 s | **0.009–0.010 s** | **0.009 s** |
+| | old | 0.107 s | 0.095–0.107 s | 0.087 s |
+| spring-petclinic (H2 suite, 77 cases) | before | 0.416 s | 0.364–0.373 s | 0.356 s |
+| | after | 0.065 s | **0.014–0.015 s** | **0.017 s** |
+| | old | 0.180 s | 0.167–0.203 s | 0.171 s |
+| commons-collections (17,949 cases) | before | 0.384 s | 0.179–0.203 s | 0.343 s |
+| | after | 0.081 s | **0.035–0.036 s** | **0.142–0.151 s** |
+| | old | 45.3 s (ran: its build had failed) | 0.254–0.311 s | 0.242 s |
+
+jkd's job on a replay, by phase (replays 2–5; ms):
+
+| project | system | job | plan | sched (checks) | journal | events to a default client | files hashed |
+|---|---|---|---|---|---|---|---|
+| fixture | before | 19 | 11 (re-asked) | 2 | 5.2 (fsync) | 24 of 34 | 22 |
+| | after | 4.5 | 1.6 | 1.5 | 0.7 | 24 | 0 |
+| petclinic | before | 368 | 56 (re-asked) | 304 (lint ran, 293) | 6.5 | 48 of 125 | 31 |
+| | after | 9.3 | 3.5 | 4.3 | 0.7 | 45 | 1 |
+| collections | before | 173 | 21 | 106 (reports 83) | 45 (history 29) | 836 of 18,867 | 8 |
+| | after | 30 | 2.3 | 25 (reports 7.8) | 1.5 | 836 | 0 |
+
+What cost, and the fix for each (guard test in brackets):
+
+- **petclinic's lint step ran on every `jk test` (293 ms).** Its input is `**` over the member,
+  which is the workspace root, so the walk went into jkd's output directory and keyed the step on
+  `target/jk-results.md`, rewritten by the journal after every run (and on the actions' state
+  there). No input glob walks the output root now; no in-tree output may overlap it anyway
+  (`TestGlobsSkipTheOutputRoot`).
+- **The fixed 2 s racy window.** A file written within 2 s of being stamped was hashed again on the
+  next read and a plan answer that reported reading one was not kept: the fixture's replay hashed
+  22 files each time, petclinic's and the fixture's test plans were asked of the host on every
+  replay (the suite's `.split` note, written by the build's run), and the self-host no-op right
+  after the cold build hashed 338 outputs (155 MB). jkd now probes the file system's timestamp
+  tick once per device (`fstamp.Probe`: a scratch file in the workspace's output directory and in
+  jkd's cache, written and stat'ed for up to 40 ms) and uses four times the longest span over
+  which the time stood still, at least 50 ms (here: 50 ms on btrfs, multigrain timestamps). Two
+  seconds stay where nothing was probed (a device not seen, a platform without device numbers),
+  when the times read have no fraction of a second (ext4 with small inodes, HFS+, FAT), when
+  fewer than four ticks passed in the probe, or when the probe cannot write; a file system clock
+  off from this one (NFS) adds the skew (`TestWindowOfSamples`, `TestProbe`,
+  `TestProbeUnwritable`, `TestRacyWindowIsTheFileSystems`, `TestReadSetLookupSeesEveryChange`:
+  a same-size rewrite with its old modification time put back, inside the window and after it, is
+  seen).
+- **Every replayed case pushed through the live path.** A replay decoded each line of the
+  restored report, made an event of it, encoded it for the job's log and spilled it into the
+  journal, for a client that shows failures only (it received 836 of 18,867). For a submitter that
+  streams failed cases only, a replayed test step now sends its containers (they carry the
+  counts: the replay's record still reads 18,031 tests, 17,949 passed, 82 skipped, "18031 passed
+  earlier under the same inputs, not re-run"), its
+  diagnostics and any case that did not pass; passed and skipped lines of the report are dropped
+  before decoding. The cases stay in the restored report; `-O jsonl` (which asks for every event)
+  gets every case as before (`TestReplayCountsLeavesPassedCasesOut`, `TestJSONLReplayForCounts`).
+- **The test history rewritten on a replay (29 ms).** A run whose every outcome was replayed gives
+  the history no mark, but the history file (a line per test) was read and rewritten whole; now
+  it is left alone (`TestReplayLeavesTheHistoryAlone`).
+- **The run record's fsync on the answer's path (4–13 ms a job, 60–70 ms after the self-host
+  build's writes).** It ran inside the job's settle, before the client heard the job finish; the
+  record is now written atomically there and synced in the background (`Journal.Synced` at
+  shutdown); a power loss before the sync leaves it "running", which `Open` settles from the
+  transcript (`TestSettleDoesNotWaitForTheSync`).
+- **The graph's fact-report pass after a build (208–243 ms of every core)** ran beside the next
+  command (the jk test right after a jk build). Its substance is unchanged (`internal/graphsvc`);
+  only when it starts moved: `internal/front/anchors.go` waits until the workspace has run no
+  build-shaped job for 150 ms (`TestRefreshAfterABuildWaitsForTheNextJob`).
+- **`-O jsonl` on the client (190 ms for 18,867 lines).** Each line was a write call, and each
+  event was parsed into a map to check its keys and encoded again. Lines now go out in batches
+  (64 KiB, or 10 ms after the first held), and a job event's line is cut out of its bytes
+  (`TestLagWriterBatchesLines`, `TestMachineFastPathWritesTheSameLines`; the output of a replay
+  is the same lines as before, timestamps aside).
+- **The read-set lookup.** The ticket's "no stat shortcut" was half true: a read file goes through
+  the digest memo (by stamp), but each of up to eight sets valued its files again, and every
+  listing was read and hashed on every lookup. One lookup now values each file and listing once,
+  an unchanged directory past its window is listed by its stamp, and the set that matched last is
+  tried first (`TestReadSetsValueEachFileOncePerLookup`, `TestReadSetLookupSeesEveryChange`). It
+  was never the cost here (0.6–2.3 ms a lookup).
+- **Report digests** for `test/collect` (JUnit XML packs) go through the digest memo too.
+
+**The plan-cache "doubling" (JK-485Y9) is not a key mismatch.** After the cold self-host build the
+cache holds 96 entries, and every later job of the run reads 96: 49 planning answers and 47
+`test/collect` answers (the compile steps' diagnostics reports), which the cold build stores after
+its plan logged 49. No entry is added by a no-op (`planCacheEntries`/`reportEntries` in the
+phase trace, at plan time and at the job's end).
+
+**Self-host** (`TestSelfHostJavaTree`, both locks, one run each, load 1.6–7.9 at the start):
+
+| | cold | warm no-op (right after) | no-op 3 s later (new) | body edit | ABI edit | no-op after idle-out | body edit after idle-out |
+|---|---|---|---|---|---|---|---|
+| before | 37.0 s | 0.205 s (hashed 338 files) | 0.149 s (journal 65 ms) | 0.396 s | 10.0 s | 0.155 s | 1.31 s |
+| after | 37.2 s | **0.139 s** (0 hashed) | **0.082 s** | 0.433 s | 10.2 s | **0.087 s** | 1.31 s |
+
+Against the old jk's 0.6 s no-op of jk's tree, both no-ops win. Left: the no-op right after the
+cold build is 55 ms slower than the settled one (plan 28 against 17 ms, checks 89 against 57 ms),
+with nothing hashed; not found.
+
+Still losing or open: nothing in these tables loses to the old jk. The first `jk test` after a
+`jk build` plans the test request afresh (45–55 ms asking the host: its request differs from the
+build's), the larger part of that first replay. On a replay the actions' keys are computed again
+(prepare: 2.5–5 ms per action on commons-collections, 15 of its 30 ms). `-O jsonl` still sends
+every replayed case through jkd's event path (90 of the 116 ms job).

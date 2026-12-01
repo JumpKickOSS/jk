@@ -293,7 +293,9 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   jkd stores under the key those reads give and keeps the read set under the planned key. The first
   `jk test` after a build replays, as the Java-only jk's did (fixture 0.03 s, old 0.16 s;
   petclinic 0.46 s, old 0.18 s); a variable the tests never read never reruns them. Read sets stay
-  on the host (the remote tier gets none): a follow-up.
+  on the host (the remote tier gets none): a follow-up. Since branch `fastpaths` (JK-3BPTM) a
+  replay beats the old's: petclinic 0.015 s (old 0.17–0.20 s), commons-collections' 17,949 cases
+  0.035 s (old 0.25–0.31 s), `-O jsonl` 0.15 s (old 0.24 s); the self-host no-op 0.08–0.14 s.
 - **The Java pack's own suite: green, not gated** (branch `packsuite`, JK-KEBS9). All 44 modules
   of `packs/java/jvm` under the pinned jk: 136 failures on main (files of jk-java's root, a
   private home's temp paths), none now; `scripts/ci/java-pack-tests.sh` runs it (`docs/plan.md`
