@@ -21,6 +21,16 @@ func WriteFileDurable(path string, data []byte, perm os.FileMode) error {
 	return writeFileAtomic(path, data, perm, true)
 }
 
+// SyncWritten makes a file WriteFileAtomic wrote durable after the fact: its data, then its
+// directory (the rename). With WriteFileAtomic it is WriteFileDurable with the syncs moved off the
+// writer's path; until it returns, a power loss may lose the new file as WriteFileAtomic's may.
+func SyncWritten(path string) error {
+	if err := syncFile(path); err != nil {
+		return err
+	}
+	return syncDir(filepath.Dir(path))
+}
+
 // ReadFile reads a file that WriteFileAtomic replaces: where a read can meet a replace in
 // progress (Windows refuses the open for that moment), it is retried for a bounded time, and the
 // read never blocks the next replace.

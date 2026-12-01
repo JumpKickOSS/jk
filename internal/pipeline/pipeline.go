@@ -379,6 +379,9 @@ func (p *Pipeline) Close(ctx context.Context) error {
 			errs = append(errs, m.Shutdown(ctx))
 		}
 	}
+	if p.journal != nil {
+		p.journal.Synced() // the last runs' records reach the disk before jkd exits
+	}
 	return errors.Join(errs...)
 }
 

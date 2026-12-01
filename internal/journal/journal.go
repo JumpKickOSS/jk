@@ -89,7 +89,14 @@ type Journal struct {
 	mu         sync.Mutex
 	workspaces map[string]*wsState // by key
 	live       map[*Recorder]struct{}
+	// syncs are the settled records being synced in the background (writeRecord), by
+	// syncWritten (cas.SyncWritten; tests hold it).
+	syncs       sync.WaitGroup
+	syncWritten func(string) error
 }
+
+// Synced waits for the settled records written so far to be synced to disk.
+func (j *Journal) Synced() { j.syncs.Wait() }
 
 type wsState struct {
 	key  string
@@ -409,12 +416,25 @@ func (j *Journal) writeRecord(key string, rec *Record) error {
 	if err := cas.WriteFileAtomic(filepath.Join(dir, SummaryFile), append(sb, '\n'), 0o600); err != nil {
 		return err
 	}
-	// The commit point: a settled record is synced (after the daemon has answered the client);
-	// a running one is not, since a torn one fails to parse and recovery starts from nothing.
-	if rec.State == StateRunning {
-		return cas.WriteFileAtomic(filepath.Join(dir, RecordFile), append(rb, '\n'), 0o600)
+	// The commit point: a settled record is synced, after the daemon has answered the client (the
+	// sync ran inside the job's settle, before its job-finished reached the client: 4–13 ms a
+	// job, 65 ms after a large build's writes); a running one is not, since a torn one fails to
+	// parse and recovery starts from nothing. A power loss before the sync lands leaves the
+	// record "running" (or torn), which Open settles from the details transcript.
+	p := filepath.Join(dir, RecordFile)
+	if err := cas.WriteFileAtomic(p, append(rb, '\n'), 0o600); err != nil || rec.State == StateRunning {
+		return err
 	}
-	return cas.WriteFileDurable(filepath.Join(dir, RecordFile), append(rb, '\n'), 0o600)
+	j.syncs.Add(1)
+	go func() {
+		defer j.syncs.Done()
+		do := cas.SyncWritten
+		if j.syncWritten != nil {
+			do = j.syncWritten
+		}
+		_ = do(p)
+	}()
+	return nil
 }
 
 func (j *Journal) setSummary(ws *wsState, rec *Record) {
