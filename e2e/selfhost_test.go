@@ -259,8 +259,8 @@ func TestSelfHostJavaTree(t *testing.T) {
 		// on the settled host.
 		time.Sleep(40 * time.Second)
 		if h := javaHostQuiet(e); h > 0 {
-			t.Logf("host settled 40 s after the ABI edit: %d MiB resident, %d MiB of heap committed", rssOf(h)>>20, heapCommitted(h)>>20)
-			metric(t, "selfhost.host-settled", float64(rssOf(h)>>20), "MiB")
+			t.Logf("host settled 40 s after the ABI edit: %d MiB resident, %d MiB of heap committed", hostRSS(h)>>20, heapCommitted(h)>>20)
+			metric(t, "selfhost.host-settled", float64(hostRSS(h)>>20), "MiB")
 			if memSnap {
 				hostSnapshot(t, memOut, "selfhost-settled-rest", h)
 			}

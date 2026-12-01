@@ -26,7 +26,7 @@ import (
 func hostSnapshot(t *testing.T, dir, label string, pid int) string {
 	t.Helper()
 	var sb strings.Builder
-	fmt.Fprintf(&sb, "== %s pid %d at %s, load %s\n", label, pid, time.Now().Format("15:04:05"), loadAvg())
+	fmt.Fprintf(&sb, "== %s pid %d at %s, load %s\n", label, pid, time.Now().Format("15:04:05"), hostLoad())
 	if b, err := os.ReadFile(fmt.Sprintf("/proc/%d/smaps_rollup", pid)); err == nil {
 		sb.WriteString("-- smaps_rollup\n")
 		sb.Write(b)
@@ -108,7 +108,7 @@ func hostPeakWatch(t *testing.T, e *env, dir, label string) (stop func() int64) 
 			if h == 0 {
 				continue
 			}
-			r := rssOf(h)
+			r := hostRSS(h)
 			if r > peak {
 				peak = r
 			}
@@ -167,7 +167,7 @@ func TestJavaHostMemory(t *testing.T) {
 			t.Fatalf("%s: no Java host runs", label)
 		}
 		s := hostSnapshot(t, out, label, h)
-		t.Logf("%s: host %d MiB resident\n%s", label, rssOf(h)>>20, s)
+		t.Logf("%s: host %d MiB resident\n%s", label, hostRSS(h)>>20, s)
 	}
 
 	app := fixture(t, "javaapp")
@@ -265,7 +265,7 @@ func TestJavaHostGivesHeapBack(t *testing.T) {
 		}
 		time.Sleep(500 * time.Millisecond)
 	}
-	t.Logf("the host's heap after the build: %d MiB committed, %d MiB resident", c>>20, rssOf(h)>>20)
+	t.Logf("the host's heap after the build: %d MiB committed, %d MiB resident", c>>20, hostRSS(h)>>20)
 }
 
 // urlLoaders is how many java.net.URLClassLoader instances with classes the JVM pid holds (jcmd
@@ -321,4 +321,28 @@ func TestJavaHostClosesIdleProcessorLoaders(t *testing.T) {
 		}
 		time.Sleep(time.Second)
 	}
+}
+
+// hostRSS is the resident set of pid in bytes (Linux; 0 elsewhere or when it is gone).
+func hostRSS(pid int) int64 {
+	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/status", pid))
+	if err != nil {
+		return 0
+	}
+	for _, l := range strings.Split(string(b), "\n") {
+		if f := strings.Fields(l); len(f) >= 2 && f[0] == "VmRSS:" {
+			kb, _ := strconv.ParseInt(f[1], 10, 64)
+			return kb << 10
+		}
+	}
+	return 0
+}
+
+// hostLoad is the machine's load averages (Linux; "?" elsewhere).
+func hostLoad() string {
+	b, err := os.ReadFile("/proc/loadavg")
+	if err != nil {
+		return "?"
+	}
+	return strings.TrimSpace(string(b))
 }
