@@ -524,8 +524,9 @@ did not need, or a JVM sized for a life it does not have.
   run in the pack host (`PH/InHostPlugins`): their jars in a class loader of their own over the
   platform loader, loaded once and kept warm, the protocol stream read line by line as the fork's
   was, a download report routed to the step whose thread made it (the host's stdout is jkd's
-  channel). `ChildEnv`, shared with the loader, tells the run of every process the plugin starts on
-  its thread, so a cancelled step still kills its tool (the `testmem` guarantee) and the step's
+  channel). `ChildEnv`, shared with the loader, tells the run of every process the plugin's code
+  starts, on its thread or on any thread started from it (branch `exactness`, below), so a
+  cancelled step still kills its tool (the `testmem` guarantee) and the step's
   memory is read. Once cancelled, a tool the plugin starts later is killed as it starts and the
   step's thread is interrupted, so a plugin waiting on anything else returns too and holds no
   thread or lease (`InHostCancelTest`, a fixture plugin loaded as lint's is). The list is closed:
@@ -556,7 +557,8 @@ did not need, or a JVM sized for a life it does not have.
   there is pinned by its bytes, never fetched (`LockClosuresTest`): 3.5 and 1.3 s.
 - **The host collects before a tool starts.** A plugin step settles the pack host's heap (a
   collection, off the step's thread, at most every 10 s, only with no compile in flight; the
-  compiler's warm state stays), as test runs did: commons-io's host 368 → 282 MiB at the lint peak.
+  compiler's warm state stays), as test runs did: commons-io's host 368 → 282 MiB at the lint peak
+  (that figure is the whole branch's; the collection alone was not measured apart).
   Its floor is not the heap: at rest after a build it is 240-290 MiB, of which the heap is 64 MiB
   committed, metaspace 48 and code 20; the rest is the JVM's own (a ticket).
 
@@ -564,6 +566,42 @@ Measured: `e2e/BENCH.md`, "Branch `stepcost`". Not changed, and why: running the
 one after another would put commons-io under Maven's peak but costs 5-6 s of its 21 s build
 (their CPU already fills five of seven cores), and the owner's rule is not slower; which verb runs
 an imported lint is JK-42FVY's.
+
+**Hardened on branch `exactness` (JK-P02ZZ, 2026-12-01).**
+
+- **No plugin in the host can end it.** The plugin's class loader rewrites, as it defines each
+  class, every `System.exit`, `Runtime.exit` and `Runtime.halt` call into a throw of an `Error`
+  naming it (`InHostPlugins.NoExit`, with the JDK's class-file API; a class that holds a method
+  handle to one is refused): the fork entry points (`PluginMain`, Quarkus's three `*Main`s) load in
+  the host for their names and keep their exits for their own JVMs. JDK 25 has no security
+  manager, so this is the runtime backstop; reflection is not covered. The repository's guard
+  `in-host-plugins-never-exit` forbids those calls in `plugins/lint`, `plugins/quarkus`,
+  `shared/plugin-sdk` and `shared/host` (what the plugins' jars carry) but in the four entry points.
+  Tests: `InHostCancelTest.aPluginCannotEndTheHost` (the fixture plugin calls each; the test's JVM
+  lives), `onlyCallsThatEndTheJvmAreRewritten`.
+- **Every thread the plugin starts is the step's.** `ChildEnv.track` is now an inheritable
+  per-thread tracking keyed by the plugin's class loader: a thread started from the step's thread
+  while the run lasts inherits it, and only a process started by a class of that loader is the
+  step's (jk's own code on an inherited thread is not). A process the plugin's code starts on a
+  thread that inherited nothing (a pool made before the run, shared by concurrent steps) goes to
+  the loader's runs in flight (`InHostPlugins.Runs`): one run takes it as its own; with several it
+  is the plugin's, killed once every run in flight is cancelled and when the last one ends, and in
+  no step's peak; with none it is killed as it starts. Test: `InHostCancelTest` modes `executor`
+  (a thread the plugin starts) and `pool` (a pool thread that inherits nothing): killed within the
+  bound and read by the step's `ChildPeak`.
+- **A real Checkstyle cancelled through jkd.** `TestJavaLintCancel` (e2e): a rule set whose one
+  line check backtracks for hours, Ctrl-C on `jk build` while Checkstyle runs; the tool is gone
+  within 10 s, the next build (the rule set fixed) runs its Checkstyle at once, in the same pack
+  host.
+- **The settle is atomic with a compile's start.** The check that no compile or other tool run is
+  in flight and the collection (and the dropping of the compiler's resident state, for a test
+  run's settle and `worker/trim`) hold one lock that a tool run takes to count itself in
+  (`PackWorkerMain.begin`), so no compile starts between them; a compile that arrives during a
+  collection waits for it, as the collection's stop-the-world pause held it anyway. A plugin step's
+  settle (at its start, or when the last compile ends beside it) never runs during a test run; the
+  test run's own settle at its start is kept as measured (`e2e/BENCH.md`, "The JVM tree"). What the
+  plugin step's collection buys alone was not measured: kept, now sound (a ticket). Test:
+  `PackWorkerMainTest.aSettleIsAtomicWithACompileStartAndKeepsOutOfTestRuns`.
 
 ## 14. Branch `testwall`: a test step that ends with its last JVM (JK-0ZGFY, JK-6X2VP, JK-9S1PZ)
 

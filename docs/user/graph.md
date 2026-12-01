@@ -40,6 +40,19 @@ Each edge also has a grade: `bound` (a compiler bound it), `declared` (read from
 `inferred` (a name matched) or `ambiguous` (a name matched several candidates). Inferred and
 ambiguous lines are marked.
 
+Dynamic Groovy dispatches a call on an untyped receiver at run time, by name. Such a call is bound
+only when the compiled code proves the receiver's run-time class and the method: a class literal's
+static call, `new T()`, a local assigned once from one, or a `final` field written once from one
+(only its own class's constructor or initializer can write it, and Groovy refuses any other write).
+A field that is not `final` (a `def` property, `private` or not) is only a lead: any code that
+gets hold of the object may write it through the generated setter or by name (`holder.pub = x`,
+`holder.@pub = x`, a map constructor), from another member's compile as readily as from its own,
+and Groovy reaches a `private` field by name too. A call on such a field is listed as `inferred`,
+and the completeness line counts it with the others: "N calls are dynamic Groovy (resolved at run
+time)". A metaclass change (`Publisher.metaClass.send = …`), a category or reflection is outside
+what any compiled code shows; a call on a proven class is bound to that class's method regardless,
+as Java's calls are.
+
 ## Completeness
 
 An answer's second line says whether it is complete. It says `Complete` only when a type checker
@@ -75,9 +88,11 @@ declare no moves (`internal/gopack/pack.go`, `RefactorRules`), so move is not av
 - **Extract interface** is a `jk code` verb and an MCP tool card, but jkd's engine does not serve
   it (`internal/refactor/engine.go`, `Available`): it answers that it is not available. No
   instance move, type move or package rename.
-- **Kotlin, Groovy and Scala** have no exact facts and no syntactic extractor in
-  `internal/graph/extract/syntactic` (Go, Java, TS, TSX, JS only). Counting files with no
-  extractor as unread in every answer is still open (`docs/roadmap.md`, "Honest coverage").
+- **Kotlin, Groovy and Scala** have no syntactic extractor in `internal/graph/extract/syntactic`
+  (Go, Java, TS, TSX, JS only): Kotlin's and Groovy's facts come from the classes their compile
+  wrote, and an edited file is unread until the next build; Scala has none. A Groovy field another
+  member's compile does not write is still graded `inferred` unless it is `final`: the other
+  compiles' facts are not checked for writes of it.
 - **Anchors**: only `env` and `config` are extracted. Routes, tables, columns, ports, JSON and
   bean properties are not (`docs/plan.md`, Phase 4). A field's or type's anchors are not shown
   in its usages.
