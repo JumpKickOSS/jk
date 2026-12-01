@@ -37,7 +37,9 @@ final class LoweredPins {
         Map<String, String> pins = new HashMap<>();
         for (List<Dependency> deps : project.dependencies().byScope().values()) {
             for (Dependency d : deps) {
-                if (d.isWorkspace()) continue;
+                // A root left to the platform names no version: its selector's placeholder
+                // ("platform-managed") orders below every release and would release its whole graph.
+                if (d.isWorkspace() || d.isPlatformManaged()) continue;
                 // The highest pin of a module pinned in several scopes: a test pin above main's is no lower pin.
                 if (d.version() instanceof VersionSelector.Exact exact) {
                     pins.merge(d.module(), exact.version(), (a, b) -> Versions.compare(a, b) >= 0 ? a : b);

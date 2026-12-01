@@ -313,7 +313,7 @@ final class Resolutions {
             } else if (!rows.isEmpty()) {
                 Lockfile.Artifact was = rows.getFirst();
                 for (Lockfile.Artifact r : rows) if (r.scopes().equals(a.scopes())) was = r;
-                moved.add(a.name() + " " + was.version() + " -> " + a.version());
+                moved.add(a.name() + " " + was.version() + " -> " + a.version() + " (" + moveReason(now, a) + ")");
                 if (fates.put(was.name() + "@" + was.version(), "moved") == null)
                     changes.add(J.obj(
                             "package",
@@ -343,6 +343,26 @@ final class Resolutions {
             if (f.effect() == Unsupported.Effect.NOT_BUILT)
                 diags.add(manifestDiag(m, "warning", m.name() + ": not built: " + f.message()));
         }
+    }
+
+    /**
+     * Why the translated lock holds {@code row} at its version rather than the old lock's: the
+     * platform that manages it, else the packages whose dependency on it the new lock records (each
+     * at its version, the version it asked for being the row's), else the manifest's own word.
+     */
+    static String moveReason(Lockfile now, Lockfile.Artifact row) {
+        if (row.pinnedBy() != null && !row.pinnedBy().isBlank()) return "managed at this version by " + row.pinnedBy();
+        String coord = row.name() + "@" + row.version();
+        List<String> askers = new ArrayList<>();
+        for (Lockfile.Artifact a : now.artifacts()) {
+            if (a.deps().contains(coord)) askers.add(a.moduleGroup() + ":" + a.moduleArtifact() + " " + a.version());
+        }
+        if (askers.isEmpty()) return "the manifest asks for this version";
+        int shown = Math.min(3, askers.size());
+        return "what " + String.join(", ", askers.subList(0, shown))
+                + (askers.size() > shown ? " and " + (askers.size() - shown) + " more" : "")
+                + (askers.size() == 1 ? " depends on" : " depend on")
+                + "; nothing kept the old version";
     }
 
     /**

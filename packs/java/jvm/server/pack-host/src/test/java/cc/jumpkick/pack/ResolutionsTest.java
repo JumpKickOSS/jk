@@ -4,6 +4,8 @@ package cc.jumpkick.pack;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.entry;
 
+import cc.jumpkick.lock.Lockfile;
+import cc.jumpkick.lock.LockfileReader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -50,6 +52,57 @@ class ResolutionsTest {
                         entry("com.google.guava:guava", "33.5.0-jre"));
         assertThat(new Resolutions(members).siblingModules(members.get("guava")))
                 .isEmpty();
+    }
+
+    /**
+     * A version a migration moves is said with its reason: the platform that manages the new one,
+     * else every package the new lock records as depending on it, else the manifest.
+     */
+    @Test
+    void a_moved_row_is_said_with_why_the_new_lock_holds_its_version() {
+        Lockfile now = LockfileReader.parse("""
+                version = 1
+                generated-by = "jk 0.70.0"
+                resolution-algorithm = "pubgrub-v1"
+                jk-min = "0.52.0"
+
+                [[artifact]]
+                name     = "org.demo:core:jar:"
+                version  = "4.0.9"
+                source   = "central+https://repo.maven.apache.org/maven2/"
+                checksum = "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+                pinned-by = "org.demo:bom:1.0"
+                scopes   = ["main"]
+                deps = ["org.demo:runtime:jar:@4.1.2"]
+
+                [[artifact]]
+                name     = "org.demo:other:jar:"
+                version  = "2.0"
+                source   = "central+https://repo.maven.apache.org/maven2/"
+                checksum = "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+                scopes   = ["main"]
+                deps = ["org.demo:runtime:jar:@4.1.2"]
+
+                [[artifact]]
+                name     = "org.demo:runtime:jar:"
+                version  = "4.1.2"
+                source   = "central+https://repo.maven.apache.org/maven2/"
+                checksum = "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+                scopes   = ["main"]
+
+                [[artifact]]
+                name     = "org.demo:root:jar:"
+                version  = "1.0"
+                source   = "central+https://repo.maven.apache.org/maven2/"
+                checksum = "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+                scopes   = ["main"]
+                """);
+        Map<String, Lockfile.Artifact> rows = new java.util.HashMap<>();
+        for (Lockfile.Artifact a : now.artifacts()) rows.put(a.moduleArtifact(), a);
+        assertThat(Resolutions.moveReason(now, rows.get("core"))).isEqualTo("managed at this version by org.demo:bom:1.0");
+        assertThat(Resolutions.moveReason(now, rows.get("runtime")))
+                .isEqualTo("what org.demo:core 4.0.9, org.demo:other 2.0 depend on; nothing kept the old version");
+        assertThat(Resolutions.moveReason(now, rows.get("root"))).isEqualTo("the manifest asks for this version");
     }
 
     private static Map<String, Object> ws(String name) {
