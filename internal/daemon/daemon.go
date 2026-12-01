@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"jumpkick.build/jk/internal/phases"
 	"jumpkick.build/jk/internal/rpc"
 	"jumpkick.build/jk/internal/sched"
 	"jumpkick.build/jk/internal/secrets"
@@ -510,6 +511,7 @@ func (d *Daemon) run(ctx context.Context, j *Job, r JobRunner, leave func()) {
 		out protocol.JobOutcome
 		err error
 	)
+	hashedFiles, hashedBytes := phases.Hashed.Files.Load(), phases.Hashed.Bytes.Load()
 	func() {
 		defer func() {
 			if p := recover(); p != nil {
@@ -557,7 +559,16 @@ func (d *Daemon) run(ctx context.Context, j *Job, r JobRunner, leave func()) {
 			out.ResultsPath = j.rec.ResultsPath()
 		}
 	}
+	finishStart := time.Now()
 	j.finish(out)
+	if phases.On() {
+		j.mu.Lock()
+		events, bytes := j.log.last, j.logBytes
+		j.mu.Unlock()
+		phases.Mark("job.finish", finishStart)
+		phases.Mark("job", j.start, "verb", j.Verb, "events", events, "eventBytes", bytes,
+			"hashedFiles", phases.Hashed.Files.Load()-hashedFiles, "hashedBytes", phases.Hashed.Bytes.Load()-hashedBytes)
+	}
 	if j.rec != nil {
 		if err := j.rec.Close(); err != nil {
 			d.log.Warn("job record", "job", j.ID, "err", err)

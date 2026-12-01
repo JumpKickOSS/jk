@@ -18,6 +18,7 @@ import (
 	"jumpkick.build/jk/cmd/jk/internal/clientcfg"
 	"jumpkick.build/jk/internal/cli/args"
 	"jumpkick.build/jk/internal/cli/output"
+	"jumpkick.build/jk/internal/phases"
 	"jumpkick.build/jk/internal/rpc"
 	"jumpkick.build/jk/internal/term"
 	"jumpkick.build/jk/internal/tui"
@@ -353,13 +354,14 @@ func (c *client) runJobAt(ctx context.Context, inv *args.Invocation, verb, title
 	}
 
 	origin := "jk-" + strconv.Itoa(os.Getpid()) + "-" + strconv.FormatInt(time.Now().UnixNano(), 36)
-	var job atomic.Int64
+	var job, events atomic.Int64
 	var render struct {
 		sync.Mutex
 		r tui.Renderer
 	}
 	mux := rpc.NewMux()
 	mux.Register(protocol.MethodJobEvent, rpc.Notification(func(_ context.Context, raw json.RawMessage) {
+		events.Add(1)
 		e, err := protocol.DecodeJobEvent(raw)
 		if err != nil {
 			return
@@ -399,7 +401,9 @@ func (c *client) runJobAt(ctx context.Context, inv *args.Invocation, verb, title
 		kl.ListenKeys(session)
 	}
 
+	dialStart := time.Now()
 	conn, _, err := c.dial(ctx, DialRequest{Purpose: protocol.PurposeConnect, Spawn: true, Handler: mux})
+	phases.Mark("jk.dial", dialStart)
 	if err != nil {
 		return c.finishJob(r, nil, err, &interrupted)
 	}
@@ -458,11 +462,15 @@ func (c *client) runJobAt(ctx context.Context, inv *args.Invocation, verb, title
 		}
 	}
 	var outcome protocol.JobOutcome
+	submitStart := time.Now()
 	err = conn.Call(callCtx, "job/submit", params, &outcome)
+	phases.Mark("jk.submit", submitStart, "events", events.Load())
 	if err != nil {
 		return c.finishJob(r, nil, err, &interrupted)
 	}
+	finishStart := time.Now()
 	code := c.finishJob(r, &outcome, nil, &interrupted)
+	phases.Mark("jk.finish", finishStart)
 	if verb == "run" && code == tui.ExitOK {
 		c.program = outcome.Run
 		if c.program == nil {

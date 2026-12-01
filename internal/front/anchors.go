@@ -13,6 +13,7 @@ import (
 	"jumpkick.build/jk/internal/anchors"
 	"jumpkick.build/jk/internal/graphsvc"
 	"jumpkick.build/jk/internal/journal"
+	"jumpkick.build/jk/internal/phases"
 	"jumpkick.build/jk/internal/workspace"
 	"jumpkick.build/jk/protocol"
 )
@@ -159,7 +160,9 @@ func (f *Front) afterJob(job int64, env map[string]string) {
 	if err != nil {
 		return
 	}
+	pushStart := time.Now()
 	md := anchors.Markdown(f.push.forRun(rec, env))
+	phases.Mark("afterJob.anchors", pushStart, "job", job)
 	if md == "" {
 		return
 	}

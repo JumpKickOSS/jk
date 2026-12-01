@@ -12,6 +12,7 @@ import (
 
 	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/osfile"
+	"jumpkick.build/jk/internal/phases"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -37,6 +38,7 @@ type Recorder struct {
 	timer        *time.Timer
 	settled      bool
 	err          error
+	consumed     time.Duration // in Consume, when phases are traced
 }
 
 // BuildNumber is the run's number in its workspace.
@@ -73,6 +75,10 @@ func (r *Recorder) fail(err error) {
 func (r *Recorder) Consume(e protocol.JobEvent) {
 	if e == nil {
 		return
+	}
+	if phases.On() {
+		t0 := time.Now()
+		defer func() { r.mu.Lock(); r.consumed += time.Since(t0); r.mu.Unlock() }()
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -157,6 +163,7 @@ func (r *Recorder) flushLocked() {
 // settle writes the run's files in commit order: transcript, tests, results, histories, and the
 // record last.
 func (r *Recorder) settle(state RunState, reason string) {
+	defer phases.Mark("journal.settle", time.Now(), "consumeUs", r.consumed.Microseconds())
 	r.settled = true
 	r.flushLocked()
 	if r.details != nil {

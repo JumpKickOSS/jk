@@ -20,6 +20,7 @@ import (
 
 	"jumpkick.build/jk/internal/action"
 	"jumpkick.build/jk/internal/journal"
+	"jumpkick.build/jk/internal/phases"
 	"jumpkick.build/jk/internal/proc"
 	"jumpkick.build/jk/internal/sched"
 	"jumpkick.build/jk/protocol"
@@ -215,6 +216,14 @@ func (x *Executor) setResults(id string, outs map[string]OutputInfo) {
 	x.mu.Unlock()
 }
 
+// later is the later of a and b (a zero time is the earliest).
+func later(a, b time.Time) time.Time {
+	if b.After(a) {
+		return b
+	}
+	return a
+}
+
 func cacheable(pa *PlannedAction) bool { return pa.Cacheable == nil || *pa.Cacheable }
 
 // Check implements sched.Cache: compute the key, look it up, restore the outputs.
@@ -224,16 +233,37 @@ func (x *Executor) Check(ctx context.Context, n *sched.Node) (bool, error) {
 	if c == nil || !cacheable(pa) || x.opts.Force || (x.opts.RerunTests && pa.Tests != nil) {
 		return false, nil
 	}
+	t0 := time.Now()
+	var tPrep, tLook, tReads, tRestore, tReports time.Time
+	hf := phases.Hashed.Files.Load()
+	if phases.On() {
+		defer func() {
+			end := time.Now()
+			ms := func(a, b time.Time) any {
+				if a.IsZero() || b.IsZero() {
+					return "-"
+				}
+				return b.Sub(a).Microseconds()
+			}
+			phases.Mark("check", t0, "action", pa.ID, "prepareUs", ms(t0, tPrep), "lookupUs", ms(tPrep, tLook), "readsUs", ms(tLook, tReads),
+				"restoreUs", ms(later(tLook, tReads), tRestore), "reportsUs", ms(tRestore, tReports), "ledgerUs", ms(tReports, end),
+				"hashedFiles", phases.Hashed.Files.Load()-hf)
+		}()
+	}
 	p, err := x.prepare(ctx, pa)
 	if err != nil {
 		return false, err
 	}
+	tPrep = time.Now()
 	want := action.Want{Toolchains: p.spec.Toolchains}
 	r, ok := c.Restorable(ctx, p.spec.Key, want)
+	tLook = time.Now()
 	if !ok {
 		// The stable key leads to what earlier runs read beyond it, valued now (reads.go).
 		var spec action.Spec
-		if r, spec = x.lookupReads(ctx, pa, p.spec, want); r == nil {
+		r, spec = x.lookupReads(ctx, pa, p.spec, want)
+		tReads = time.Now()
+		if r == nil {
 			return false, nil
 		}
 		x.mu.Lock()
@@ -250,6 +280,7 @@ func (x *Executor) Check(ctx context.Context, n *sched.Node) (bool, error) {
 		outs[o.Name] = info
 	}
 	restored, ok, err := x.restore(ctx, pa, r, outs)
+	tRestore = time.Now()
 	if err != nil || !ok {
 		return false, err
 	}
@@ -271,6 +302,7 @@ func (x *Executor) Check(ctx context.Context, n *sched.Node) (bool, error) {
 			ev.sink = seen
 		}
 		x.collectReports(ctx, pa, outs, ev, from, nil)
+		tReports = time.Now()
 		if seen != nil {
 			// A green run that left settled containers out was stored without them: they are in
 			// the key's ledger.

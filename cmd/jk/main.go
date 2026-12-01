@@ -27,9 +27,12 @@ import (
 	"os"
 	"os/signal"
 	"runtime"
+	"strings"
+	"time"
 
 	"jumpkick.build/jk/internal/cli/args"
 	"jumpkick.build/jk/internal/cli/output"
+	"jumpkick.build/jk/internal/phases"
 	"jumpkick.build/jk/internal/term"
 )
 
@@ -37,12 +40,14 @@ import (
 var version = "0.0.0-dev"
 
 func main() {
+	start := time.Now()
 	term.Bootstrap()
 	defer term.RestoreOnPanic()
 	argv := args.RewriteForProgramName(os.Args[1:], args.BaseName(os.Args[0]))
 	c := newClient()
 	code := c.run(context.Background(), argv)
 	term.Shutdown()
+	phases.Mark("jk", start, "argv", strings.Join(argv, ","), "exit", code)
 	os.Exit(code)
 }
 

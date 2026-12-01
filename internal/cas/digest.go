@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+
+	"jumpkick.build/jk/internal/phases"
 )
 
 // Digest is the SHA-256 of a blob's bytes. Its text form is 64 lowercase hex digits.
@@ -37,7 +39,10 @@ func SumFile(path string) (Digest, int64, error) {
 		return Digest{}, 0, err
 	}
 	defer f.Close()
-	return SumReader(f)
+	d, n, err := SumReader(f)
+	phases.Hashed.Files.Add(1)
+	phases.Hashed.Bytes.Add(n)
+	return d, n, err
 }
 
 // ParseDigest reads 64 hex digits, in either case, as a digest.

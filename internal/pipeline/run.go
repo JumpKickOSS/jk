@@ -14,6 +14,7 @@ import (
 	"jumpkick.build/jk/internal/creds"
 	"jumpkick.build/jk/internal/daemon"
 	"jumpkick.build/jk/internal/pack"
+	"jumpkick.build/jk/internal/phases"
 	"jumpkick.build/jk/internal/proc"
 	"jumpkick.build/jk/internal/rpc"
 	"jumpkick.build/jk/internal/sched"
@@ -72,7 +73,9 @@ func afterFormat(check bool, out protocol.JobOutcome, err error, verb func() (pr
 
 // runVerb plans and runs verb for job's workspace with req.
 func (p *Pipeline) runVerb(ctx context.Context, job *daemon.Job, verb string, req protocol.BuildRequest, emit func(protocol.JobEvent)) (protocol.JobOutcome, error) {
+	wsStart := time.Now()
 	e, loc, err := p.workspace(job.Dir)
+	phases.Mark("workspace", wsStart)
 	if err != nil {
 		return configFailure(emit, err), nil
 	}
@@ -234,6 +237,7 @@ func (p *Pipeline) runVerb(ctx context.Context, job *daemon.Job, verb string, re
 		}
 		return protocol.JobOutcome{Status: protocol.JobSucceeded}, nil
 	}
+	phases.Mark("plan", planStart, "actions", len(plan.Actions), "reused", plan.Reused, "asked", plan.Asked, "planCacheEntries", mgr.PlanCacheStats().Entries)
 	label := fmt.Sprintf("%d actions in %d ms", len(plan.Actions), since(planStart))
 	if plan.Reused > 0 && plan.Asked == 0 {
 		label += ", from the plan cache"
@@ -254,6 +258,8 @@ func (p *Pipeline) runVerb(ctx context.Context, job *daemon.Job, verb string, re
 		mode = sched.KeepGoing
 	}
 	r.x = x
+	schedStart := time.Now()
+	defer func() { phases.Mark("outcome", schedStart) }()
 	res, err := p.sched.Run(ctx, sched.Job{
 		ID: "job-" + strconv.FormatInt(job.ID, 10), Graph: plan.Graph, Mode: mode, MaxParallel: req.Workers,
 		Runner: sched.RunnerFunc(func(ctx context.Context, n *sched.Node, step *sched.Step) error {
@@ -268,6 +274,7 @@ func (p *Pipeline) runVerb(ctx context.Context, job *daemon.Job, verb string, re
 	if err != nil {
 		return protocol.JobOutcome{}, err
 	}
+	phases.Mark("sched", schedStart)
 	r.quarantineFlaky(w, p.journal, x.Reruns(), time.Now())
 	out := r.outcome(ctx, res)
 	if verb == "run" && out.Status == protocol.JobSucceeded {

@@ -37,6 +37,7 @@ import (
 	"jumpkick.build/jk/internal/daemon"
 	"jumpkick.build/jk/internal/front"
 	"jumpkick.build/jk/internal/graphsvc"
+	"jumpkick.build/jk/internal/phases"
 	"jumpkick.build/jk/internal/pipeline"
 	"jumpkick.build/jk/internal/proc"
 	"jumpkick.build/jk/internal/transport"
@@ -52,6 +53,7 @@ func main() {
 	// First: a descriptor inherited from whatever started jkd (a flock wrapper's lock, a CI
 	// step's pipe) would stay open for as long as the daemon runs.
 	transport.CloseInheritedFiles()
+	phases.SetWho("jkd")
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
 
