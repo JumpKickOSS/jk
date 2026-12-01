@@ -1,16 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
+import cc.jumpkick.host.PathUtil;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.SimpleFileVisitor;
-import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
 /**
@@ -47,36 +46,26 @@ final class Android {
     static List<String> gradleFiles(Path projectDir) throws IOException {
         List<String> found = new ArrayList<>();
         if (!Files.isDirectory(projectDir)) return found;
-        Files.walkFileTree(projectDir, Set.of(), 12, new SimpleFileVisitor<>() {
-            @Override
-            public FileVisitResult preVisitDirectory(Path d, BasicFileAttributes attrs) {
-                Path n = d.getFileName();
-                return !d.equals(projectDir) && n != null && SKIP.contains(n.toString())
-                        ? FileVisitResult.SKIP_SUBTREE
-                        : FileVisitResult.CONTINUE;
-            }
-
-            @Override
-            public FileVisitResult visitFile(Path f, BasicFileAttributes attrs) throws IOException {
-                String n = f.getFileName().toString();
-                boolean script = n.endsWith(".gradle") || n.endsWith(".gradle.kts");
-                boolean catalog = n.endsWith(".versions.toml")
-                        && f.getParent() != null
-                        && f.getParent().getFileName() != null
-                        && f.getParent().getFileName().toString().equals("gradle");
-                if ((script || catalog) && attrs.isRegularFile() && attrs.size() < (4 << 20)) {
-                    String text = new String(Files.readAllBytes(f), StandardCharsets.UTF_8);
-                    if (AGP.matcher(text).find())
-                        found.add(projectDir.relativize(f).toString().replace('\\', '/'));
-                }
-                return FileVisitResult.CONTINUE;
-            }
-
-            @Override
-            public FileVisitResult visitFileFailed(Path f, IOException e) {
-                return FileVisitResult.CONTINUE;
-            }
-        });
+        Predicate<Path> deep = PathUtil.deeperThan(projectDir, 12);
+        PathUtil.forEachReadableFile(
+                projectDir,
+                d -> deep.test(d)
+                        || (!d.equals(projectDir)
+                                && d.getFileName() != null
+                                && SKIP.contains(d.getFileName().toString())),
+                (f, attrs) -> {
+                    String n = f.getFileName().toString();
+                    boolean script = n.endsWith(".gradle") || n.endsWith(".gradle.kts");
+                    boolean catalog = n.endsWith(".versions.toml")
+                            && f.getParent() != null
+                            && f.getParent().getFileName() != null
+                            && f.getParent().getFileName().toString().equals("gradle");
+                    if ((script || catalog) && attrs.size() < (4 << 20)) {
+                        String text = new String(Files.readAllBytes(f), StandardCharsets.UTF_8);
+                        if (AGP.matcher(text).find())
+                            found.add(projectDir.relativize(f).toString().replace('\\', '/'));
+                    }
+                });
         found.sort(null);
         return found;
     }
