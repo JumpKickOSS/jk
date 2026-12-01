@@ -67,6 +67,25 @@ func ensurePrivateDir(dir string) error {
 	return nil
 }
 
+// checkPrivateDir fails unless dir is a real directory (not a link) this user owns with no group
+// or other access. Unlike ensurePrivateDir it creates and changes nothing: a client's check.
+func checkPrivateDir(dir string) error {
+	fi, err := os.Lstat(dir)
+	if err != nil {
+		return err
+	}
+	if !fi.IsDir() {
+		return fmt.Errorf("%s is not a directory", dir)
+	}
+	if st, ok := fi.Sys().(*syscall.Stat_t); ok && int(st.Uid) != os.Getuid() {
+		return fmt.Errorf("%s belongs to another user", dir)
+	}
+	if fi.Mode().Perm()&0o077 != 0 {
+		return fmt.Errorf("%s is open to other users (mode %o)", dir, fi.Mode().Perm())
+	}
+	return nil
+}
+
 // ownedByMe fails unless this user owns path.
 func ownedByMe(path string) error {
 	fi, err := os.Lstat(path)

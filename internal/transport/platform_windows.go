@@ -71,6 +71,19 @@ func ensurePrivateDir(dir string) error {
 		windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, acl, nil)
 }
 
+// checkPrivateDir fails unless dir is a real directory (not a link) this user owns. It creates and
+// changes nothing: a client's check.
+func checkPrivateDir(dir string) error {
+	fi, err := os.Lstat(dir)
+	if err != nil {
+		return err
+	}
+	if !fi.IsDir() || fi.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("%s is not a directory", dir)
+	}
+	return ownedByMe(dir)
+}
+
 // ownedByMe fails unless path's owner is this user or the owner this process's token gives what
 // it makes: an elevated administrator's (every ssh session of one) is BUILTIN\Administrators, so
 // a directory it just made belongs to that group, not to the user.

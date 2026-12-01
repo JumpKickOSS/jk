@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -160,6 +161,18 @@ func Connect(ctx context.Context, home, transport string) (net.Conn, error) {
 func rawConnect(ctx context.Context, p DaemonPaths, kind string) (net.Conn, error) {
 	var d net.Dialer
 	if kind == transportUnix {
+		// A socket outside the home (a long home's short link under $XDG_RUNTIME_DIR or the temp
+		// directory) lies in a directory another user may have made first: answering this client
+		// would hand them its environment and its questions. The daemon refuses such a directory
+		// when it binds; the client refuses it before it connects.
+		if dir := filepath.Dir(p.Socket); dir != p.Dir {
+			if err := checkPrivateDir(dir); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return nil, fmt.Errorf("transport: socket directory: %w", err)
+			}
+			if err := ownedByMe(p.Socket); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return nil, fmt.Errorf("transport: socket: %w", err)
+			}
+		}
 		c, err := d.DialContext(ctx, "unix", p.Socket)
 		if err != nil {
 			if isRefused(err) {

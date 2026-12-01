@@ -156,6 +156,66 @@ func TestStaleSocketRecovery(t *testing.T) {
 	}
 }
 
+// A long home's socket lies under $XDG_RUNTIME_DIR (or the temp directory) in jk-<uid>, which
+// another user could have made first and listen in: the client refuses that directory when it is
+// open to others, before it connects (and so before it sends its environment).
+func TestDialRefusesAnOpenShortSocketDir(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no Unix socket transport on Windows")
+	}
+	runtimeDir, err := os.MkdirTemp("", "jkrt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(runtimeDir) })
+	t.Setenv("XDG_RUNTIME_DIR", runtimeDir)
+	home := filepath.Join(t.TempDir(), strings.Repeat("h", 110))
+	p := Paths(home)
+	if filepath.Dir(p.Socket) == p.Dir {
+		t.Fatalf("socket %s not moved to the short root", p.Socket)
+	}
+	short := filepath.Dir(p.Socket)
+	// Someone else's stand-in: the directory open to all, a listener answering on the socket.
+	if err := os.MkdirAll(short, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(short, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	ul, err := net.Listen("unix", p.Socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ul.Close()
+	accepted := make(chan struct{}, 1)
+	go func() {
+		if c, err := ul.Accept(); err == nil {
+			accepted <- struct{}{}
+			c.Close()
+		}
+	}()
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	_, err = Connect(ctx, home, transportUnix)
+	if err == nil || !strings.Contains(err.Error(), "open to other users") {
+		t.Fatalf("connect through an open socket directory: %v", err)
+	}
+	select {
+	case <-accepted:
+		t.Fatal("the client connected to a socket in a directory others can write")
+	case <-time.After(100 * time.Millisecond):
+	}
+	// Made private again, it connects.
+	if err := os.Chmod(short, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Connect(ctx, home, transportUnix)
+	if err != nil {
+		t.Fatalf("connect through a private socket directory: %v", err)
+	}
+	c.Close()
+}
+
 func TestListenRefusesNonSocket(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("no Unix socket transport on Windows")
