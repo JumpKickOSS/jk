@@ -390,6 +390,14 @@ func (f *Front) observe(j *daemon.Job, eventType string, raw json.RawMessage) {
 			f.graphs.svc.JobFinished(j.Dir, settledOK(raw))
 		}
 	}
+	if f.push != nil && j.Dir != "" && slices.Contains(buildVerbs, j.Verb) {
+		switch eventType {
+		case "job-started":
+			f.push.jobStarted(j.Dir)
+		case "job-finished":
+			f.push.jobEnded(j.Dir)
+		}
+	}
 	if eventType == "job-finished" && f.push != nil && slices.Contains(buildVerbs, j.Verb) && settledOK(raw) {
 		go f.afterJob(j.ID, j.Request.Env)
 	}

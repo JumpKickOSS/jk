@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -41,6 +42,83 @@ type anchorPush struct {
 	// sessions are the MCP sessions' labels ("claude-code 3f9a") of the jobs they submitted, by
 	// job: the session a verdict's overlap line is for (the run record carries none).
 	sessions map[int64]string
+	// jobs are the build-shaped jobs running, by directory, and lastEnd when one last ended
+	// there: the refresh after a build waits for the workspace to be quiet (quietBefore).
+	jobs    map[string]int
+	lastEnd map[string]time.Time
+}
+
+// quietFor is how long a workspace must have run no build-shaped job before the refresh after a
+// build starts: the next command of a script or an agent (the jk test after a jk build) starts
+// within it, and the refresh (reading the build's fact reports: 0.15–0.25 s of every core on a
+// mid-sized project) then runs after that job rather than beside it. maxQuietWait bounds the wait.
+const (
+	quietFor     = 150 * time.Millisecond
+	maxQuietWait = 30 * time.Second
+)
+
+// jobStarted and jobEnded track the build-shaped jobs of dir (Front.observe, on the job's event
+// path: they do not block).
+func (a *anchorPush) jobStarted(dir string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.jobs == nil {
+		a.jobs = map[string]int{}
+	}
+	a.jobs[filepath.Clean(dir)]++
+}
+
+func (a *anchorPush) jobEnded(dir string) {
+	dir = filepath.Clean(dir)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.jobs[dir]--; a.jobs[dir] <= 0 {
+		delete(a.jobs, dir)
+	}
+	if a.lastEnd == nil || len(a.lastEnd) > 1024 {
+		a.lastEnd = map[string]time.Time{}
+	}
+	a.lastEnd[dir] = time.Now()
+}
+
+// quietBefore waits until no build-shaped job under root has run for quietFor, at most
+// maxQuietWait (or ctx's end): the work after a build is not the next job's.
+func (a *anchorPush) quietBefore(ctx context.Context, root string) {
+	root = filepath.Clean(root)
+	deadline := time.Now().Add(maxQuietWait)
+	for {
+		a.mu.Lock()
+		busy, last := false, time.Time{}
+		for d, n := range a.jobs {
+			if n > 0 && within(d, root) {
+				busy = true
+			}
+		}
+		for d, t := range a.lastEnd {
+			if within(d, root) && t.After(last) {
+				last = t
+			}
+		}
+		a.mu.Unlock()
+		wait := quietFor - time.Since(last)
+		if busy {
+			wait = quietFor
+		}
+		if wait <= 0 || time.Now().After(deadline) {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+	}
+}
+
+// within reports whether dir is root or below it.
+func within(dir, root string) bool {
+	rel, err := filepath.Rel(root, dir)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 // noteSession records that session submitted job.
@@ -117,12 +195,14 @@ func (a *anchorPush) compute(rec *journal.Record, env map[string]string) string 
 		go func() {
 			ctx, cancel := context.WithTimeout(graphsvc.WithEnv(context.Background(), env), 10*time.Minute)
 			defer cancel()
+			a.quietBefore(ctx, ws)
 			_, _, _ = a.graphs.Background(ctx, ws)
 		}()
 		return ""
 	}
 	ctx, cancel := context.WithTimeout(graphsvc.WithEnv(context.Background(), env), anchorWait)
 	defer cancel()
+	a.quietBefore(ctx, ws)
 	v, ran, err := a.graphs.Background(ctx, ws)
 	if err != nil || !ran {
 		return ""
