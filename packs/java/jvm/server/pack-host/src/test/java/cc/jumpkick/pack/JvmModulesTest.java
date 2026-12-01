@@ -39,7 +39,8 @@ class JvmModulesTest {
         Path other = modularJar("other.jar", "com.example.other");
         Path empty = automaticJar("javafx-base-27.jar", "javafx.baseEmpty");
         Path plain = automaticJar("plain.jar", null);
-        assertThat(JvmModules.modulePath(FX, List.of(plain, empty, base, other))).containsExactly(base);
+        assertThat(JvmModules.modulePath(FX, List.of(plain, empty, base, other)))
+                .containsExactly(base);
         assertThat(JvmModules.explicitModule(empty)).isNull();
     }
 
@@ -56,7 +57,8 @@ class JvmModulesTest {
                         "javafx.controls,javafx.fxml");
         // No contribution, or no jar that answers it: nothing, as jk's launcher adds nothing.
         assertThat(JvmModules.testArgs(J.obj(), List.of(base.toString()))).isEmpty();
-        assertThat(JvmModules.testArgs(spec, List.of(automaticJar("plain.jar", null).toString())))
+        assertThat(JvmModules.testArgs(
+                        spec, List.of(automaticJar("plain.jar", null).toString())))
                 .isEmpty();
     }
 
@@ -70,7 +72,8 @@ class JvmModulesTest {
     @Test
     void theSpecRoundTripsAndModulesAreAddedOnce() {
         List<JvmModules.Use> two = List.of(FX.getFirst(), new JvmModules.Use("javafx.", List.of("javafx.fxml")));
-        assertThat(JvmModules.read(J.obj(JvmModules.SPEC, JvmModules.spec(two)))).isEqualTo(two);
+        assertThat(JvmModules.read(J.obj(JvmModules.SPEC, JvmModules.spec(two))))
+                .isEqualTo(two);
         assertThat(JvmModules.added(two)).containsExactly("javafx.controls", "javafx.fxml");
         assertThat(JvmModules.spec(List.of())).isNull();
     }
@@ -80,7 +83,13 @@ class JvmModulesTest {
         Files.writeString(src.resolve("module-info.java"), "module " + module + " {}\n");
         Path out = Files.createDirectories(tmp.resolve("out-" + file));
         int exit = ToolProvider.getSystemJavaCompiler()
-                .run(null, null, null, "-d", out.toString(), src.resolve("module-info.java").toString());
+                .run(
+                        null,
+                        null,
+                        null,
+                        "-d",
+                        out.toString(),
+                        src.resolve("module-info.java").toString());
         assertThat(exit).isZero();
         Path jar = tmp.resolve(file);
         try (OutputStream o = Files.newOutputStream(jar);

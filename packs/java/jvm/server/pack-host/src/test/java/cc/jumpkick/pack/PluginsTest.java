@@ -135,7 +135,12 @@ class PluginsTest {
         assertThat(unsupported(step(List.of("classes"), List.of("out"), List.of(), List.of(), List.of(), "classes")))
                 .contains("none of its outputs");
         assertThat(unsupported(step(
-                        List.of("classes"), List.of("classes", "gen"), List.of("gen"), List.of(), List.of(), "classes")))
+                        List.of("classes"),
+                        List.of("classes", "gen"),
+                        List.of("gen"),
+                        List.of(),
+                        List.of(),
+                        "classes")))
                 .contains("contributes more besides");
     }
 
