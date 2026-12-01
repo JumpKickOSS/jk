@@ -13,6 +13,7 @@ import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Objects;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -133,7 +134,7 @@ class MavenResolverTest {
                 "https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/3.9.6/apache-maven-3.9.6-bin.zip",
                 "https://repo1.maven.org/maven2/org/apache/maven/apache-maven/3.9.6/apache-maven-3.9.6-bin.tar.gz")) {
             Files.writeString(props, "distributionUrl=" + url + "\n");
-            ToolDistribution dist = MavenResolver.fromWrapperProperties(props);
+            ToolDistribution dist = Objects.requireNonNull(MavenResolver.fromWrapperProperties(props));
             assertThat(dist.installKey()).as(url).isNull();
             assertThat(registry.installDir(dist)).isEqualTo(shared);
         }
@@ -141,11 +142,11 @@ class MavenResolverTest {
                 "https://evil.example.com/maven2/org/apache/maven/apache-maven/3.9.6/apache-maven-3.9.6-bin.zip",
                 "https://repo.maven.apache.org/maven2/org/evil/apache-maven/3.9.6/apache-maven-3.9.6-bin.zip")) {
             Files.writeString(props, "distributionUrl=" + url + "\ndistributionSha256Sum=" + "c".repeat(64) + "\n");
-            ToolDistribution dist = MavenResolver.fromWrapperProperties(props);
+            ToolDistribution dist = Objects.requireNonNull(MavenResolver.fromWrapperProperties(props));
             assertThat(dist.version()).isEqualTo("3.9.6");
             assertThat(dist.installKey()).as(url).endsWith("-sha256-" + "c".repeat(64));
             assertThat(registry.installDir(dist)).isNotEqualTo(shared);
-            assertThat(registry.installDir(dist).getParent().getFileName().toString())
+            assertThat(String.valueOf(Objects.requireNonNull(registry.installDir(dist).getParent()).getFileName()))
                     .isEqualTo("maven-wrapper");
         }
     }

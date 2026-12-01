@@ -13,6 +13,7 @@ import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Objects;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -107,7 +108,7 @@ class GradleResolverTest {
             assertThat(dist.installKey()).as(url).isNotNull().endsWith("-sha256-" + "a".repeat(64));
             Path dir = registry.installDir(dist);
             assertThat(dir).isNotEqualTo(shared);
-            assertThat(dir.getParent().getFileName().toString()).isEqualTo("gradle-wrapper");
+            assertThat(String.valueOf(Objects.requireNonNull(dir.getParent()).getFileName())).isEqualTo("gradle-wrapper");
         }
         // Without a pin, the URL itself keys it: two URLs never share an install.
         wrapper(project, "distributionUrl=https\\://mirror.example.com/a/gradle-8.14-bin.zip\n");

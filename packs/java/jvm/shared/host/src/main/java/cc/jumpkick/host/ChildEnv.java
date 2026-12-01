@@ -123,7 +123,7 @@ public final class ChildEnv {
     public static @Nullable String forwardedValue(Collection<String> names) {
         Set<String> out = new TreeSet<>();
         for (String name : names) {
-            if (credential(name)) out.add(name.toUpperCase(Locale.ROOT));
+            if (credential(name) && !refused(name)) out.add(name.toUpperCase(Locale.ROOT));
         }
         return out.isEmpty() ? null : String.join(",", out);
     }

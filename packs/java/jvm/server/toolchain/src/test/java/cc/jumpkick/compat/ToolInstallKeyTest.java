@@ -95,7 +95,7 @@ class ToolInstallKeyTest {
         URI uri = http.base().resolve("/distributions/gradle-8.14-bin.zip");
         ToolDistribution catalog = new ToolDistribution(BuildTool.GRADLE, "8.14", uri, "zip");
         ToolProvisioning.provision(catalog, registry, new Http(), NO_DISCOVERY, ToolProgress.NONE);
-        assertThat(registry.installedDigest(catalog)).content().startsWith(Hashing.sha256Hex(official));
+        assertThat(Files.readString(registry.installedDigest(catalog))).startsWith(Hashing.sha256Hex(official));
 
         ToolDistribution wrongPin = new ToolDistribution(BuildTool.GRADLE, "8.14", uri, "zip", "f".repeat(64));
         assertThatThrownBy(() ->
