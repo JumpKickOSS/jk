@@ -609,7 +609,7 @@ func TestJavaImportSourceTemplates(t *testing.T) {
 		// Every build after jk import writes under target/, the first too (JK-PVSP0: jkd's
 		// manager kept the output tree it chose before the import wrote jk.toml).
 		_ = filepath.WalkDir(e.out(dir), func(p string, d os.DirEntry, err error) error {
-			if err == nil && d.Name() == "tpl-"+version+".jar" {
+			if err == nil && d.Name() == "tpl-"+version+"-SNAPSHOT.jar" {
 				jar = p
 			}
 			return nil
@@ -622,7 +622,7 @@ func TestJavaImportSourceTemplates(t *testing.T) {
 		})
 		z, err := zip.OpenReader(jar)
 		if err != nil {
-			t.Fatalf("no tpl-%s.jar in %s: %v", version, e.out(dir), err)
+			t.Fatalf("no tpl-%s-SNAPSHOT.jar in %s: %v", version, e.out(dir), err)
 		}
 		defer z.Close()
 		var all []byte

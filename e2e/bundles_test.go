@@ -133,7 +133,7 @@ class GreeterTest {
 			t.Errorf("jk javadoc ran a test step %s", step)
 		}
 	}
-	jar, err := os.ReadFile(findOut(t, dir, "lib-0.3.0-javadoc.jar"))
+	jar, err := os.ReadFile(findOut(t, dir, "lib-0.3.0-SNAPSHOT-javadoc.jar"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,7 +159,7 @@ func TestJavaAssemble(t *testing.T) {
 	if r := e.jk(dir, "assemble", "--fat"); r.code != 0 {
 		t.Fatalf("jk assemble --fat: %s", r)
 	}
-	jar := findOut(t, dir, "hello-1.2.0-all.jar")
+	jar := findOut(t, dir, "hello-1.2.0-SNAPSHOT-all.jar")
 	java := filepath.Join(jdkHome(), "bin", exe("java"))
 	if b, err := exec.Command(java, "-jar", jar, "fat").CombinedOutput(); err != nil || strings.TrimSpace(string(b)) != "hello Fat" {
 		t.Errorf("java -jar the fat jar: %v %s", err, b)
@@ -190,7 +190,7 @@ webapp = "src/main/webapp"
 	if strings.Contains(r.stdout, "built without war") {
 		t.Errorf("the war is still reported missing: %s", r.stdout)
 	}
-	b, err := os.ReadFile(findOut(t, dir, "hello-1.2.0.war"))
+	b, err := os.ReadFile(findOut(t, dir, "hello-1.2.0-SNAPSHOT.war"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -505,7 +505,7 @@ google = "https://dl.google.com/dl/android/maven2/"
 	if st := stepStatuses(t, r.stdout); st[". hello:java:minified"] != "succeeded" {
 		t.Fatalf("minified step: %v", st)
 	}
-	fat, small := findOut(t, dir, "hello-1.2.0-all.jar"), findOut(t, dir, "hello-1.2.0-min.jar")
+	fat, small := findOut(t, dir, "hello-1.2.0-SNAPSHOT-all.jar"), findOut(t, dir, "hello-1.2.0-SNAPSHOT-min.jar")
 	java := filepath.Join(jdkHome(), "bin", exe("java"))
 	if b, err := exec.Command(java, "-jar", small, "small").CombinedOutput(); err != nil || strings.TrimSpace(string(b)) != "hello Small" {
 		t.Errorf("java -jar the minified jar: %v %s", err, b)

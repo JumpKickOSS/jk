@@ -174,19 +174,20 @@ groups = ["com.corp.none"]
 	if r := firstJavaBuild(t, e, dir, "build", "-S"); r.code != 0 {
 		t.Fatalf("jk build -S: %s", r)
 	}
-	// jk install: into JK_M2_LOCAL, the private Maven repository.
+	// jk install: into JK_M2_LOCAL, the private Maven repository, as the next release's snapshot
+	// (outside git, only jk publish and jk release ship the declared version).
 	r := e.jk(dir, "install")
 	if r.code != 0 {
 		t.Fatalf("jk install: %s", r)
 	}
-	slot := filepath.Join(stores.M2, "com", "example", "app", "0.1.0")
-	for _, f := range []string{"app-0.1.0.jar", "app-0.1.0.pom", "app-0.1.0-sources.jar", "app-0.1.0.jar.sha1", "_remote.repositories"} {
+	slot := filepath.Join(stores.M2, "com", "example", "app", "0.1.0-SNAPSHOT")
+	for _, f := range []string{"app-0.1.0-SNAPSHOT.jar", "app-0.1.0-SNAPSHOT.pom", "app-0.1.0-SNAPSHOT-sources.jar", "app-0.1.0-SNAPSHOT.jar.sha1", "_remote.repositories"} {
 		if _, err := os.Stat(filepath.Join(slot, f)); err != nil {
 			t.Errorf("jk install left no %s: %v\n%s", f, err, r)
 		}
 	}
-	pom, _ := os.ReadFile(filepath.Join(slot, "app-0.1.0.pom"))
-	for _, want := range []string{"<artifactId>app</artifactId>", "<artifactId>commons-lang3</artifactId>", "<version>3.21.0</version>", "<url>https://example.invalid/app</url>"} {
+	pom, _ := os.ReadFile(filepath.Join(slot, "app-0.1.0-SNAPSHOT.pom"))
+	for _, want := range []string{"<artifactId>app</artifactId>", "<version>0.1.0-SNAPSHOT</version>", "<artifactId>commons-lang3</artifactId>", "<version>3.21.0</version>", "<url>https://example.invalid/app</url>"} {
 		if !strings.Contains(string(pom), want) {
 			t.Errorf("the installed POM has no %s:\n%s", want, pom)
 		}
@@ -401,17 +402,17 @@ public final class Main {
 		return m[0]
 	}
 	java := filepath.Join(jdkHome(), "bin", exe("java"))
-	for _, jar := range []string{find("hello-1.2.0-all.jar"), find("hello.jar")} {
+	for _, jar := range []string{find("hello-1.2.0-SNAPSHOT-all.jar"), find("hello.jar")} {
 		b, err := exec.Command(java, "-jar", jar, "fat", "jar").CombinedOutput()
 		if err != nil || strings.TrimSpace(string(b)) != "hello Fat jar" {
 			t.Errorf("java -jar %s: %v %s", filepath.Base(jar), err, b)
 		}
 	}
-	zipped, err := os.ReadFile(find("hello-1.2.0.zip"))
+	zipped, err := os.ReadFile(find("hello-1.2.0-SNAPSHOT.zip"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, entry := range []string{"hello-1.2.0/hello.jar", "hello-1.2.0/lib/commons-lang3-3.21.0.jar"} {
+	for _, entry := range []string{"hello-1.2.0-SNAPSHOT/hello.jar", "hello-1.2.0-SNAPSHOT/lib/commons-lang3-3.21.0.jar"} {
 		if !zipHas(t, zipped, entry) {
 			t.Errorf("the lib-dir archive has no %s", entry)
 		}
@@ -425,9 +426,9 @@ public final class Main {
 		t.Errorf("the image holds no JDK runtime: %v", err)
 	}
 	if runtime.GOOS == "windows" {
-		find("hello-1.2.0-windows-*.zip") // the platform archive is a zip there (bin/start.bat)
+		find("hello-1.2.0-SNAPSHOT-windows-*.zip") // the platform archive is a zip there (bin/start.bat)
 	} else {
-		find("hello-1.2.0-*.tar.gz")
+		find("hello-1.2.0-SNAPSHOT-*.tar.gz")
 	}
 	// jdeps, jlink and the image's training start are processes of their own, leased by jkd for
 	// the execution (cost.childBytes), not run unaccounted beside the worker.

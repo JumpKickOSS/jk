@@ -116,7 +116,7 @@ junit-jupiter = "6.1.3"
 		t.Errorf("an enhanced member said it was built without something:\n%s", r)
 	}
 	// The jar holds the enhanced class; the compile's own output is javac's.
-	jar := findFile(t, e.out(dir), "model-1.0.0.jar")
+	jar := findFile(t, e.out(dir), "model-1.0.0-SNAPSHOT.jar")
 	if !bytes.Contains(zipEntry(t, jar, "shelf/model/Book.class"), []byte("$$_hibernate_")) {
 		t.Errorf("the model's jar holds Book as javac wrote it, not enhanced: %s", jar)
 	}

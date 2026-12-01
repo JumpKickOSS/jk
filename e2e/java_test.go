@@ -169,7 +169,7 @@ func TestJavaSingleModule(t *testing.T) {
 	}
 	metric(t, "java.single-module.first-build.wall", r.wall.Seconds(), "s")
 	for _, f := range []string{"target/classes/com/example/Greeter.class", "target/test-classes/com/example/GreeterTest.class",
-		"target/app-0.1.0.jar", "target/jk-results.md", "jk-lock.toml"} {
+		"target/app-0.1.0-SNAPSHOT.jar", "target/jk-results.md", "jk-lock.toml"} {
 		if _, err := os.Stat(filepath.Join(dir, f)); err != nil {
 			t.Errorf("%s: %v", f, err)
 		}

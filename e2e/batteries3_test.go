@@ -157,7 +157,7 @@ class EntryControllerSpec extends Specification implements ControllerUnitTest<En
 	if strings.Contains(r.stdout+r.stderr, "not built") || strings.Contains(r.stdout+r.stderr, "built without") {
 		t.Errorf("a Grails member said it was not built, or built without something:\n%s", r)
 	}
-	jar := findFile(t, e.out(dir), "notes-0.1.0.jar")
+	jar := findFile(t, e.out(dir), "notes-0.1.0-SNAPSHOT.jar")
 	mf := string(zipEntry(t, jar, "META-INF/MANIFEST.MF"))
 	for _, want := range []string{"Grails-Version: 8.0.0", "Start-Class: notes.Application", "Main-Class: org.springframework.boot.loader.launch.JarLauncher"} {
 		if !strings.Contains(mf, want) {
@@ -282,9 +282,9 @@ public class SortLinesActionTest extends BasePlatformTestCase {
 	if strings.Contains(r.stdout+r.stderr, "not built") || strings.Contains(r.stdout+r.stderr, "built without") {
 		t.Errorf("an IntelliJ member said it was not built, or built without something:\n%s", r)
 	}
-	zip := findFile(t, e.out(dir), "sort-lines-1.0.0.zip")
+	zip := findFile(t, e.out(dir), "sort-lines-1.0.0-SNAPSHOT.zip")
 	jar := filepath.Join(t.TempDir(), "plugin.jar")
-	if err := os.WriteFile(jar, zipEntry(t, zip, "sort-lines/lib/sort-lines-1.0.0.jar"), 0o644); err != nil {
+	if err := os.WriteFile(jar, zipEntry(t, zip, "sort-lines/lib/sort-lines-1.0.0-SNAPSHOT.jar"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	xml := string(zipEntry(t, jar, "META-INF/plugin.xml"))

@@ -107,7 +107,7 @@ func TestNodeFrontEnd(t *testing.T) {
 		t.Fatalf("the build script ran %d times, want 1", n)
 	}
 	jar := func() []byte {
-		b, err := os.ReadFile(findOut(t, dir, "app-1.0.0.jar"))
+		b, err := os.ReadFile(findOut(t, dir, "app-1.0.0-SNAPSHOT.jar"))
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -27,7 +27,7 @@ func TestJavaVerify(t *testing.T) {
 	}
 	t.Logf("jk verify: %v\n%s", r.wall, r.stdout)
 	for _, m := range []string{"lib", "service", "app"} {
-		if !strings.Contains(r.stdout, "ok        "+m+": java:jar "+m+"-1.0.0.jar") {
+		if !strings.Contains(r.stdout, "ok        "+m+": java:jar "+m+"-1.0.0-SNAPSHOT.jar") {
 			t.Errorf("member %s's jar was not compared:\n%s", m, r.stdout)
 		}
 	}
@@ -62,7 +62,7 @@ func TestJavaVerify(t *testing.T) {
 	}
 	write(t, src, string(b)+"\n// changed since the build\nclass VerifyExtra {}\n")
 	r = e.jk(dir, "verify")
-	if r.code != 1 || !strings.Contains(r.stdout, "MISMATCH  lib: java:jar lib-1.0.0.jar") || !strings.Contains(r.stderr, "not reproducible") {
+	if r.code != 1 || !strings.Contains(r.stdout, "MISMATCH  lib: java:jar lib-1.0.0-SNAPSHOT.jar") || !strings.Contains(r.stderr, "not reproducible") {
 		t.Errorf("jk verify after an unbuilt edit: %s", r)
 	}
 	r = e.jk(dir, "-O", "jsonl", "verify")

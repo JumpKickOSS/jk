@@ -44,7 +44,7 @@ activity-compose = "androidx.activity:activity-compose:1.13.0"
 			t.Errorf("jk %s of an Android member: want a refusal naming hello-compose, the reason and what to do: %s", verb, r)
 		}
 		// The job's own report (target/jk-results.md) may be written; nothing of a build or a lock.
-		for _, left := range []string{"jk-lock.toml", "target/classes", "target/hello-compose-0.1.0.jar"} {
+		for _, left := range []string{"jk-lock.toml", "target/classes", "target/hello-compose-0.1.0-SNAPSHOT.jar"} {
 			if _, err := os.Stat(filepath.Join(member, left)); err == nil {
 				t.Errorf("jk %s of an Android member left %s: it must stop before any work", verb, left)
 			}

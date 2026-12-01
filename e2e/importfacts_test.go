@@ -66,8 +66,8 @@ func TestJavaImportCompilerExcludes(t *testing.T) {
 	if r = firstJavaBuild(t, e, dir, "build", "-S"); r.code != 0 {
 		t.Fatalf("jk build of the imported project: %s", r)
 	}
-	jars, _ := filepath.Glob(filepath.Join(dir, "target", "*", "gwtish-1.0.0.jar"))
-	more, _ := filepath.Glob(filepath.Join(dir, "target", "gwtish-1.0.0.jar"))
+	jars, _ := filepath.Glob(filepath.Join(dir, "target", "*", "gwtish-1.0.0-SNAPSHOT.jar"))
+	more, _ := filepath.Glob(filepath.Join(dir, "target", "gwtish-1.0.0-SNAPSHOT.jar"))
 	jars = append(jars, more...)
 	if len(jars) != 1 {
 		t.Fatalf("want one gwtish-1.0.0.jar under target/, found %v", jars)

@@ -73,8 +73,13 @@ func TestJavaThirdPartyPlugin(t *testing.T) {
 	if r := firstJavaBuild(t, e, plugin, "build"); r.code != 0 {
 		t.Fatalf("plugin build: %s", r)
 	}
-	jar := filepath.Join(plugin, "target", "hello-plugin-0.1.0.jar")
+	jar := filepath.Join(plugin, "target", "hello-plugin-0.1.0-SNAPSHOT.jar")
 	sha := sha256File(t, jar)
+	// A plugin's jar names the worker host as its entry point, as the Java-only jk's does: the same
+	// sources make the same bytes under either, so one sha256 pins both.
+	if mf := string(zipEntry(t, jar, "META-INF/MANIFEST.MF")); !strings.Contains(mf, "Main-Class: cc.jumpkick.plugin.process.PluginMain") {
+		t.Errorf("the plugin's jar names no worker host:\n%s", mf)
+	}
 	manifest := filepath.Join(consumer, "jk.toml")
 	pin := func(digest string) {
 		b, err := os.ReadFile(manifest)

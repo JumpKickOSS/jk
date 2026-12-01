@@ -237,7 +237,7 @@ sign = false
 			t.Fatalf("install %d: %v", i+1, st)
 		}
 	}
-	if _, err := os.Stat(filepath.Join(stores.M2, "com", "example", "app", "0.1.0", "app-0.1.0.pom")); err != nil {
+	if _, err := os.Stat(filepath.Join(stores.M2, "com", "example", "app", "0.1.0-SNAPSHOT", "app-0.1.0-SNAPSHOT.pom")); err != nil {
 		t.Fatalf("install wrote nothing to the private Maven repository: %v", err)
 	}
 	r := plan("publish dry run", false, "-O", "jsonl", "publish", "-S", "--dry-run", "-R", "https://example.invalid/maven/")

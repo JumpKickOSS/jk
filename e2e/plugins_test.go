@@ -289,9 +289,9 @@ func TestJavaPluginSpringBoot(t *testing.T) {
 	if strings.Contains(r.stdout, "java:unsupported") {
 		t.Errorf("the spring-boot table is still reported unsupported:\n%s", r.stdout)
 	}
-	jar := filepath.Join(dir, "target", "sb", "sb-1.0.0.jar")
+	jar := filepath.Join(dir, "target", "sb", "sb-1.0.0-SNAPSHOT.jar")
 	if _, err := os.Stat(jar); err != nil {
-		jar = filepath.Join(dir, "target", "sb-1.0.0.jar")
+		jar = filepath.Join(dir, "target", "sb-1.0.0-SNAPSHOT.jar")
 	}
 	b, err := os.ReadFile(jar)
 	if err != nil || !strings.Contains(string(b), "BOOT-INF/lib/") {
