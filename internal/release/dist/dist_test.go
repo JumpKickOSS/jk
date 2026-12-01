@@ -391,3 +391,69 @@ func TestBuildPayload(t *testing.T) {
 		t.Error("a payload glob that matches nothing")
 	}
 }
+
+// With no ruby or brew here, the formula is checked as Homebrew reads it: one class deriving from
+// Formula, every block closed, every string closed, each platform block holding exactly one url
+// under the release site with its digest, and the methods a formula needs.
+func TestHomebrewFormulaStructure(t *testing.T) {
+	sums := Sums{}
+	for _, p := range Platforms {
+		sums[release.ArchiveName("1.2.3", p[0], p[1])] = strings.Repeat("0", 63) + p[1][:1]
+	}
+	rb, err := Homebrew("https://example.test/releases", "1.2.3", sums)
+	if err != nil {
+		t.Fatal(err)
+	}
+	depth, urls := 0, 0
+	var stack []string
+	for i, line := range strings.Split(rb, "\n") {
+		l := strings.TrimSpace(line)
+		if strings.HasPrefix(l, "#") || l == "" {
+			continue
+		}
+		if strings.Count(l, `"`)%2 != 0 {
+			t.Errorf("line %d: an open string: %s", i+1, l)
+		}
+		switch {
+		case strings.HasPrefix(l, "class "):
+			if l != "class Jk < Formula" {
+				t.Errorf("line %d: %s", i+1, l)
+			}
+			stack = append(stack, "class")
+		case strings.HasSuffix(l, " do") || strings.HasPrefix(l, "def "):
+			stack = append(stack, l)
+		case strings.HasPrefix(l, "<<~EOS"), strings.HasSuffix(l, "<<~EOS"):
+			stack = append(stack, "heredoc")
+		case l == "EOS":
+			if len(stack) == 0 || stack[len(stack)-1] != "heredoc" {
+				t.Errorf("line %d: EOS closes nothing", i+1)
+			} else {
+				stack = stack[:len(stack)-1]
+			}
+		case l == "end":
+			if len(stack) == 0 {
+				t.Fatalf("line %d: end closes nothing", i+1)
+			}
+			stack = stack[:len(stack)-1]
+		case strings.HasPrefix(l, "url "):
+			urls++
+			if !strings.HasPrefix(l, `url "https://example.test/releases/1.2.3/jk-1.2.3-`) {
+				t.Errorf("line %d: %s", i+1, l)
+			}
+		}
+		if len(stack) > depth {
+			depth = len(stack)
+		}
+	}
+	if len(stack) != 0 {
+		t.Errorf("unclosed blocks: %v", stack)
+	}
+	if urls != 4 || depth != 3 {
+		t.Errorf("%d urls (want 4: macOS and Linux, arm and intel), nesting %d", urls, depth)
+	}
+	for _, want := range []string{"def install", "def caveats", "test do", "bin.install_symlink", "jk pack install java"} {
+		if !strings.Contains(rb, want) {
+			t.Errorf("the formula has no %q", want)
+		}
+	}
+}

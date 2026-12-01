@@ -62,7 +62,9 @@ class Jk < Formula
   def caveats
     <<~EOS
       Update jk with brew upgrade, not jk self update: the formula owns these files.
-      jk keeps its state in ~/.jk (JK_HOME to move it).
+      jk keeps its state in ~/.jk (JK_HOME to move it). The Java pack's jars are fetched,
+      verified, into ~/.jk/pack-payloads the first time a Java project needs them;
+      jk pack install java fetches them now.
     EOS
   end
 
@@ -89,8 +91,9 @@ func Scoop(base, version string, sums Sums) (string, error) {
 		"homepage":    Homepage,
 		"license":     License,
 		"bin":         []string{`bin\jk.exe`, `bin\jkd.exe`, `bin\jk-gocacheprog.exe`},
-		"notes":       "Update jk with scoop update, not jk self update: scoop owns these files. jk keeps its state in ~\\.jk (JK_HOME to move it).",
-		"checkver":    map[string]string{"url": base + "/latest/LATEST", "regex": `version ([\d.]+[-+0-9A-Za-z.]*)`},
+		"notes": "Update jk with scoop update, not jk self update: scoop owns these files. jk keeps its state in ~\\.jk (JK_HOME to move it). " +
+			"The Java pack's jars are fetched, verified, into ~\\.jk\\pack-payloads the first time a Java project needs them; jk pack install java fetches them now.",
+		"checkver": map[string]string{"url": base + "/latest/LATEST", "regex": `version ([\d.]+[-+0-9A-Za-z.]*)`},
 	}
 	archs := map[string]arch{}
 	auto := map[string]arch{}
