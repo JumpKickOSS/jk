@@ -36,6 +36,13 @@ import (
 // When the facts go (the source changed, or a later report no longer covers it), the next
 // refresh parses it. A report that disappears (a failed compile removed its output) leaves its
 // facts in place: each still applies only while its file holds the content it was read from.
+//
+// What no report covers is said, never waited for in silence. A member no plan declared a report
+// for, whose pack reports for a sibling (left out of every build's selection), is unplanned
+// (View.Unplanned): named in the note and status, and compiled by the background build a question
+// starts (internal/front). A file a passing compile read the directory of and left out (an
+// exclude) and a file outside every member of a planned workspace are ones no build compiles
+// (nobuild.go): read by a parser only, named, not against completeness.
 
 // Report is one action's graph-fact report (protocol.ReportGraph).
 type Report struct {
