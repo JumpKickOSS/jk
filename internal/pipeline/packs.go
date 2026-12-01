@@ -459,7 +459,7 @@ func (p *Pipeline) downloadCounted(ctx context.Context, rawURL, part string, siz
 		return 0, err
 	}
 	defer release()
-	return p.tools.DownloadObserved(ctx, rawURL, part, size, header, ledgerAttempts{p: p, host: u.Host})
+	return p.tools.DownloadObserved(ctx, rawURL, part, size, header, ledgerAttempts{p: p, host: u.Host, url: rawURL})
 }
 
 // coolingError is a request not sent, or stopped, because its host rate-limited this machine.
@@ -476,6 +476,7 @@ func (e *coolingError) Error() string {
 type ledgerAttempts struct {
 	p    *Pipeline
 	host string
+	url  string
 }
 
 func (a ledgerAttempts) Sent() error {
@@ -504,6 +505,6 @@ func (a ledgerAttempts) Answered(status int, header string) error {
 		d = defaultCooldown
 	}
 	until := a.p.net.rateLimited(a.host, d)
-	a.p.log.Warn("registry rate-limited this machine", "host", a.host, "until", until.Format(time.TimeOnly))
+	a.p.log.Warn("registry rate-limited this machine", "host", a.host, "until", until.Format(time.TimeOnly), "url", redact(a.url))
 	return &coolingError{host: a.host, until: until}
 }

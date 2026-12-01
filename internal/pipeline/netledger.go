@@ -39,8 +39,10 @@ type hostCount struct {
 }
 
 const (
-	// hostSlots is how many requests jkd sends one host at once.
-	hostSlots = 8
+	// hostSlots is how many requests jkd sends one host at once: a backstop above the packs' own
+	// caps (the Java pack's: 6 for Maven Central, 20 for its mirror). 8 held a cold lock's 1,000
+	// mirror requests 15-30 s in all waiting for a slot.
+	hostSlots = 32
 	// hostSlotsLimited is the cap for a host that has answered 429 since jkd started.
 	hostSlotsLimited = 2
 	// maxCooldown bounds a Retry-After taken as a cooldown: a header does not wedge a host for

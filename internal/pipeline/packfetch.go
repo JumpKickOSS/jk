@@ -222,7 +222,7 @@ func (f *registryFetch) fetch(ctx context.Context, dir string, p protocol.FetchP
 					}
 					fe.until = f.net.rateLimited(u.Host, d)
 					if f.log != nil {
-						f.log.Warn("registry rate-limited this machine", "host", u.Host, "until", fe.until.Format(time.TimeOnly))
+						f.log.Warn("registry rate-limited this machine", "host", u.Host, "until", fe.until.Format(time.TimeOnly), "url", redact(p.URL))
 					}
 					return protocol.FetchResult{}, fe
 				}
