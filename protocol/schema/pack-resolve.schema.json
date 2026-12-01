@@ -252,6 +252,13 @@
           },
           "description": "Directories whose files the member's builds compile, member-relative and slash-separated. A code file of the member under none of them no build compiles: the graph grades it syntactic for good. Absent: every code file may be compiled."
         },
+        "sourceFilters": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SourceFilter"
+          },
+          "description": "Filters narrowing sourceRoots: a file of the member under a root whose filters leave it out (and that no other root takes) no build compiles, as one under no root (a build's declared source excludes). Read only beside sourceRoots."
+        },
         "diagnostics": {
           "type": "array",
           "items": {
@@ -265,6 +272,44 @@
       },
       "required": [
         "name"
+      ],
+      "additionalProperties": false
+    },
+    "SourceFilter": {
+      "type": "object",
+      "properties": {
+        "root": {
+          "type": "string",
+          "minLength": 1,
+          "description": "One of sourceRoots, as written there."
+        },
+        "ext": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "The file extensions the filter governs (\".java\"); other files under the root are not narrowed by it. Absent: every file."
+        },
+        "include": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Globs over a file's slash-separated path under root (* and ? within a segment, a ** segment any number of segments, none too): a governed file compiles only when it matches one, when there is any."
+        },
+        "exclude": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Globs as include: a governed file matching one is not compiled."
+        }
+      },
+      "required": [
+        "root"
       ],
       "additionalProperties": false
     },

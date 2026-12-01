@@ -84,6 +84,9 @@ type Member struct {
 	// (protocol.MemberReadResult.SourceRoots); nil: not said, the last ones said are kept, and
 	// before any every code file may be compiled.
 	SourceRoots []string
+	// SourceFilters narrow SourceRoots (protocol.MemberReadResult.SourceFilters): files a root's
+	// filters leave out are ones no build compiles. Kept and replaced with SourceRoots.
+	SourceFilters []protocol.SourceFilter
 }
 
 // Config configures a Service.

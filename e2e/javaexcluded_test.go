@@ -44,3 +44,52 @@ func TestJavaExcludedSourceIsNoBuild(t *testing.T) {
 		}
 	}
 }
+
+// guava-gwt's shape, which the fixture above did not have and the scoreboard's guava failed on
+// (JK-GJY04): a member in the simple layout whose main root holds only the files its exclude-src
+// leaves out (so its compile has no input and no report covers that root), tests from an
+// extra-src root, left out of the build's selection (`jk build -m core`) so jkd's idle background
+// compile builds it, and every source as fresh as the build (a clone built at once). After that
+// compile the answer is exact and complete, the excluded files are named as ones no build
+// compiles (never as changed since a build), and jk code find finds the excluded class.
+func TestJavaExcludedRootIsNoBuild(t *testing.T) {
+	e := javaEnv(t)
+	dir := t.TempDir()
+	writeAll(t, filepath.Join(dir, "jk.toml"), "name = \"gwtish\"\nversion = \"1.0.0\"\n\n[java]\ngroup = \"com.acme\"\nversion = 25\n\n[workspace]\nmembers = [\"core\", \"gwt\"]\n")
+	writeAll(t, filepath.Join(dir, "core/jk.toml"), "name = \"core\"\n")
+	writeAll(t, filepath.Join(dir, "core/src/main/java/com/acme/Lib.java"), "package com.acme;\n\npublic final class Lib {\n    public static String shout(String s) {\n        return s.toUpperCase();\n    }\n}\n")
+	writeAll(t, filepath.Join(dir, "gwt/jk.toml"), "name = \"gwt\"\n\n[java.dependencies]\ncore.workspace = true\n\n[java.build]\nexclude-src = [\"**/ForceCompilation*\", \"**/DummyJavadocClass*\"]\n\n[java.test]\nextra-src = [\"test\"]\n")
+	writeAll(t, filepath.Join(dir, "gwt/src/com/acme/ForceCompilationEntryPoint.java"), "package com.acme;\n\nclass ForceCompilationEntryPoint implements com.google.gwt.core.client.EntryPoint {\n    String load() {\n        return Lib.shout(\"gwt\");\n    }\n}\n")
+	writeAll(t, filepath.Join(dir, "gwt/src/com/acme/DummyJavadocClass.java"), "package com.acme;\n\n/** Only for javadoc. */\nclass DummyJavadocClass {}\n")
+	writeAll(t, filepath.Join(dir, "gwt/test/com/acme/GwtUse.java"), "package com.acme;\n\nclass GwtUse {\n    String use() {\n        return Lib.shout(\"test\");\n    }\n}\n")
+	if r := firstJavaBuild(t, e, dir, "build", "-S", "-m", "core"); r.code != 0 {
+		t.Fatalf("jk build -m core: %s", r)
+	}
+	ask := func() map[string]any {
+		t.Helper()
+		return summaryOf(t, e.jk(dir, "-O", "jsonl", "code", "usages", "Lib.shout(String)"), "graph-usages")
+	}
+	start := time.Now()
+	last := ask()
+	for last["complete"] != true && time.Since(start) < 3*time.Minute {
+		time.Sleep(2 * time.Second)
+		last = ask()
+	}
+	note, why := fmt.Sprint(last["note"]), fmt.Sprint(last["completeness"])
+	t.Logf("after %v: tier %v complete %v sites %v; note %s; completeness %s", time.Since(start).Round(time.Second), last["tier"], last["complete"], last["sites"], note, why)
+	if last["complete"] != true || last["tier"] != "exact" {
+		t.Errorf("the answer is not exact and complete after gwt's background compile: %v", last)
+	}
+	if strings.Contains(note, "changed since") || strings.Contains(why, "only syntactic facts") {
+		t.Errorf("the excluded files are counted as changed or awaiting facts: note %s; completeness %s", note, why)
+	}
+	if !strings.Contains(why, "no build compiles") || !strings.Contains(why, "ForceCompilationEntryPoint.java") {
+		t.Errorf("the completeness line does not name the excluded file as one no build compiles: %s", why)
+	}
+	for _, name := range []string{"ForceCompilationEntryPoint", "DummyJavadocClass"} {
+		r := e.jk(dir, "code", "find", name)
+		if r.code != 0 || !strings.Contains(r.stdout, name+".java") {
+			t.Errorf("jk code find %s does not find the excluded class: %s", name, r)
+		}
+	}
+}

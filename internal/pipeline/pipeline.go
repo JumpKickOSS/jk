@@ -142,6 +142,9 @@ type wsEntry struct {
 	// sourceRoots): the graph service grades the member's files under none of them as files no
 	// build compiles.
 	sourceRoots map[string][]string
+	// sourceFilters are, by member, the filters over those roots its pack named beside them
+	// (member/read's sourceFilters): a file a root's filters leave out is one no build compiles.
+	sourceFilters map[string][]protocol.SourceFilter
 }
 
 // New opens the pipeline's stores under cfg.Home.

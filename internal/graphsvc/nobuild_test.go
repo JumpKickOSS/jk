@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/graph/query"
+	"jumpkick.build/jk/protocol"
 )
 
 // rootsSource is reportSource's workspace with the member's source roots as its pack names them.
@@ -237,6 +238,88 @@ func TestLeftOutPackageUnderACompiledRoot(t *testing.T) {
 			if v.Graph.NoBuild("m/test/T.java") || !slices.Contains(v.Uncompiled["m"], "m/test/T.java") {
 				t.Errorf("the test tree no report covers is not awaiting a compile: NoBuild %v, awaiting %v", v.Graph.NoBuild("m/test/T.java"), v.Uncompiled)
 			}
+		})
+	}
+}
+
+// filtersSource is rootsSource with filters over the roots, as a pack names a build's declared
+// source includes and excludes.
+type filtersSource struct {
+	rootsSource
+	filters []protocol.SourceFilter
+}
+
+func (r *filtersSource) Workspace(ctx context.Context, dir string) (Workspace, error) {
+	w, err := r.rootsSource.Workspace(ctx, dir)
+	w.Members[0].SourceFilters = r.filters
+	return w, err
+}
+
+// guava-gwt's shape: a root whose every Java file the build's excludes leave out (its compile had
+// no input, so no report covers any file under it, nor its root), beside a root a compile
+// reported, the sources as fresh as the report (a clone, then a build within seconds). The
+// excluded files are ones no build compiles from the member's filters alone, whatever the reports
+// say: not stale, not awaiting a compile, named, found by find, and the answer that finds a use
+// there is complete. Without the filters the left-out rule cannot see them (no report covers
+// their directory or root), and the answer stays mixed.
+func TestFilteredOutFilesAreNoBuild(t *testing.T) {
+	const entry = "package p;\nclass ForceEntryPoint {\n  void load() { new A().run(); }\n}\n"
+	const dummy = "package p;\nclass DummyDoc {\n}\n"
+	exclude := []protocol.SourceFilter{{Root: "gwt", Ext: []string{".java"}, Exclude: []string{"**/ForceEntry*", "**/DummyDoc*"}}}
+	for _, tc := range []struct {
+		name    string
+		filters []protocol.SourceFilter
+		want    bool
+	}{
+		{"excludes named", exclude, true},
+		{"an include that leaves them out", []protocol.SourceFilter{{Root: "gwt", Ext: []string{".java"}, Include: []string{"q/**/*.java"}}}, true},
+		{"a filter of another extension", []protocol.SourceFilter{{Root: "gwt", Ext: []string{".kt"}, Exclude: []string{"**/*"}}}, false},
+		{"a filter of another root", []protocol.SourceFilter{{Root: "src", Ext: []string{".java"}, Exclude: []string{"**/ForceEntry*", "**/DummyDoc*"}}}, false},
+		{"no filters", nil, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root, state := t.TempDir(), t.TempDir()
+			writeFile(t, root, "m/src/A.java", srcA)
+			writeFile(t, root, "m/src/B.java", srcB)
+			writeFile(t, root, "m/gwt/p/ForceEntryPoint.java", entry)
+			writeFile(t, root, "m/gwt/p/DummyDoc.java", dummy)
+			report := filepath.Join(root, "target", "m", "compile-graph.jsonl")
+			writeReport(t, report, map[string]string{"src/A.java": srcA, "src/B.java": srcB})
+			src := &filtersSource{rootsSource: rootsSource{reportSource: reportSource{root: root, report: report, listed: true}, roots: []string{"src", "gwt"}}, filters: tc.filters}
+			s := newService(t, state, src, nil)
+			check := func(when string) {
+				t.Helper()
+				v, err := s.Graph(context.Background(), root)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, p := range []string{"m/gwt/p/ForceEntryPoint.java", "m/gwt/p/DummyDoc.java"} {
+					if got := v.Graph.NoBuild(p); got != tc.want {
+						t.Errorf("%s: NoBuild(%s) %v, want %v", when, p, got, tc.want)
+					}
+					if waits := slices.Contains(v.Changed["m"], p) || slices.Contains(v.Uncompiled["m"], p); waits == tc.want {
+						t.Errorf("%s: %s awaiting a compile %v, want %v (changed %v, uncompiled %v)", when, p, waits, !tc.want, v.Changed, v.Uncompiled)
+					}
+				}
+				if v.Graph.NoBuild("m/src/A.java") || v.Graph.NoBuild("m/src/B.java") {
+					t.Errorf("%s: a compiled file counted as one no build compiles", when)
+				}
+				r := query.Usages(v.Graph, "A.run()")
+				if r.Complete != tc.want {
+					t.Errorf("%s: complete %v, want %v\n%s", when, r.Complete, tc.want, r.Text(0))
+				}
+				if !strings.Contains(r.Text(0), "ForceEntryPoint.java") {
+					t.Errorf("%s: the excluded file's use is not shown:\n%s", when, r.Text(0))
+				}
+				if f := query.Find(v.Graph, "ForceEntryPoint"); len(f.Decls) == 0 {
+					t.Errorf("%s: find does not find the excluded class", when)
+				}
+			}
+			check("first daemon")
+			s.Close()
+			src.roots, src.filters = nil, nil
+			s = newService(t, state, src, nil)
+			check("a later daemon not told the roots")
 		})
 	}
 }

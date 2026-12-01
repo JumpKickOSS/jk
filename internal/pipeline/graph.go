@@ -29,12 +29,12 @@ func (g graphSource) Workspace(ctx context.Context, dir string) (graphsvc.Worksp
 	w, mgr := e.current()
 	e.mu.Lock()
 	inproc := e.inproc
-	roots := maps.Clone(e.sourceRoots)
+	roots, filters := maps.Clone(e.sourceRoots), maps.Clone(e.sourceFilters)
 	e.mu.Unlock()
 	out := graphsvc.Workspace{Root: loc.Root, Reports: e.graphReports()}
 	envNames := map[string][]string{}
 	for _, m := range w.Members() {
-		out.Members = append(out.Members, graphsvc.Member{Dir: m.ID, Packs: slices.Clone(m.Packs), SourceRoots: roots[m.ID]})
+		out.Members = append(out.Members, graphsvc.Member{Dir: m.ID, Packs: slices.Clone(m.Packs), SourceRoots: roots[m.ID], SourceFilters: filters[m.ID]})
 	}
 	for _, d := range g.p.descs {
 		if d.Graph != nil && len(d.Graph.SkipDirs) > 0 {
@@ -124,6 +124,14 @@ func (e *wsEntry) noteDependsOn(plan *pack.Plan) {
 				e.sourceRoots = map[string][]string{}
 			}
 			e.sourceRoots[id] = slices.Clone(m.Read.SourceRoots)
+			if len(m.Read.SourceFilters) > 0 {
+				if e.sourceFilters == nil {
+					e.sourceFilters = map[string][]protocol.SourceFilter{}
+				}
+				e.sourceFilters[id] = slices.Clone(m.Read.SourceFilters)
+			} else {
+				delete(e.sourceFilters, id)
+			}
 		}
 		if len(m.Read.DependsOn) == 0 {
 			continue

@@ -662,10 +662,28 @@ type MemberReadResult struct {
 	// be source text): the graph grades it from its syntactic facts for good and does not wait
 	// for exact ones. Absent: the pack does not say, and every code file of the member counts as
 	// one a build may compile.
-	SourceRoots []string     `json:"sourceRoots,omitempty"`
-	Diagnostics []Diagnostic `json:"diagnostics,omitempty"`
+	SourceRoots []string `json:"sourceRoots,omitempty"`
+	// SourceFilters narrow source roots: a file of the member under a root that its filters
+	// leave out (and that no other root takes) is one no build compiles, as one under no root is,
+	// whoever built the member and whenever (a build's declared source excludes). Read only
+	// beside SourceRoots.
+	SourceFilters []SourceFilter `json:"sourceFilters,omitempty"`
+	Diagnostics   []Diagnostic   `json:"diagnostics,omitempty"`
 	// Reads is what the answer read beyond its request, for the plan cache.
 	Reads *PlanReads `json:"reads,omitempty"`
+}
+
+// SourceFilter is which files of one source root a member's builds compile. Root is one of
+// SourceRoots, as written there. Ext are the file extensions it governs (".java"); a file of
+// another extension under the root is not narrowed by it (empty: every file). A governed file
+// compiles when it matches one of Include (when there is any) and none of Exclude: globs over
+// its slash-separated path under Root, "*" and "?" within one segment, a "**" segment any
+// number of segments (none too, so "**/X*" matches at the root).
+type SourceFilter struct {
+	Root    string   `json:"root"`
+	Ext     []string `json:"ext,omitempty"`
+	Include []string `json:"include,omitempty"`
+	Exclude []string `json:"exclude,omitempty"`
 }
 
 // ToolchainRequest is what a member asks for of one toolchain kind.

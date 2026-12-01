@@ -425,7 +425,7 @@ func init() {
 		(*WorkspaceMember)(nil), "WorkspaceMember",
 		(*WorkspaceMembersParams)(nil), "WorkspaceMembersParams", (*WorkspaceMembersResult)(nil), "WorkspaceMembersResult",
 		(*ToolResolveParams)(nil), "ToolResolveParams", (*ToolResolveResult)(nil), "ToolResolveResult",
-		(*ToolchainRequest)(nil), "ToolchainRequest", (*PackageRequest)(nil), "PackageRequest",
+		(*ToolchainRequest)(nil), "ToolchainRequest", (*PackageRequest)(nil), "PackageRequest", (*SourceFilter)(nil), "SourceFilter",
 		(*ResolveParams)(nil), "ResolveParams", (*ResolveResult)(nil), "ResolveResult",
 		(*FetchParams)(nil), "FetchParams", (*FetchResult)(nil), "FetchResult",
 		(*CredsLookupParams)(nil), "CredsLookupParams", (*CredsLookupResult)(nil), "CredsLookupResult",

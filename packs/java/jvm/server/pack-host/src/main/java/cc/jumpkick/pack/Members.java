@@ -366,6 +366,7 @@ final class Members {
                                 TestJdk.request(m)),
                 "packages", packages,
                 "sourceRoots", sourceRoots(m),
+                "sourceFilters", sourceFilters(m),
                 "section",
                         J.obj(
                                 "group", m.project().group(),
@@ -387,6 +388,45 @@ final class Members {
         for (String extra : m.build().build().extraSrc()) out.add(slashed(extra));
         for (String extra : m.build().build().testExtraSrc()) out.add(slashed(extra));
         return new ArrayList<>(out);
+    }
+
+    /**
+     * The filters over {@link #sourceRoots}: the declared source includes and excludes ({@link
+     * JavaSources.Filter}) of the main roots and their {@code extra-src}, and of the test roots
+     * and theirs, as globs under each root over its {@code .java} files. A Java file a root's
+     * filter leaves out (guava-gwt's {@code ForceGuavaCompilationEntryPoint}, the only files of its
+     * main root) is one no build compiles, whoever builds the member and whenever: jkd's graph
+     * names it as read by a parser only and does not wait for exact facts of it. A root both main
+     * and test with one side unfiltered gets no filter.
+     */
+    static List<Object> sourceFilters(Member m) {
+        Map<String, JavaSources.@Nullable Filter> byRoot = new LinkedHashMap<>();
+        for (boolean test : new boolean[] {false, true}) {
+            JavaSources.Filter f = JavaSources.Filter.of(m.build().build(), test);
+            Set<String> roots = new LinkedHashSet<>(Langs.roots(m, test));
+            for (String extra : test ? m.build().build().testExtraSrc() : m.build().build().extraSrc()) {
+                roots.add(slashed(extra));
+            }
+            for (String r : roots) {
+                JavaSources.@Nullable Filter own = f.isAll() ? null : f;
+                if (!byRoot.containsKey(r)) {
+                    byRoot.put(r, own);
+                } else {
+                    JavaSources.@Nullable Filter prev = byRoot.get(r);
+                    byRoot.put(r, prev != null && prev.equals(own) ? own : null);
+                }
+            }
+        }
+        List<Object> out = new ArrayList<>();
+        byRoot.forEach((root, f) -> {
+            if (f == null) return;
+            List<Object> include = new ArrayList<>();
+            for (String g : f.include()) include.add(JavaSources.includeGlob(g));
+            List<Object> exclude = new ArrayList<>();
+            for (String g : f.exclude()) exclude.add(JavaSources.excludeGlob(g));
+            out.add(J.obj("root", root, "ext", List.of(".java"), "include", include, "exclude", exclude));
+        });
+        return out;
     }
 
     private static String slashed(String rel) {

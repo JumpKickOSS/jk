@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"jumpkick.build/jk/protocol"
 )
 
 // Files no build compiles. A pack may name each member's source roots (member/read's
@@ -39,14 +41,83 @@ func (st *wsState) noteRoots(w Workspace) {
 		}
 		slices.Sort(roots)
 		roots = slices.Compact(roots)
-		if old, ok := st.roots[d]; ok && slices.Equal(old, roots) {
+		var filters []protocol.SourceFilter
+		for _, f := range m.SourceFilters {
+			if rel, ok := rootUnder(d, f.Root); ok {
+				f.Root = rel
+				filters = append(filters, f)
+			}
+		}
+		if old, ok := st.roots[d]; ok && slices.Equal(old, roots) && slices.EqualFunc(st.filters[d], filters, sameFilter) {
 			continue
 		}
 		if st.roots == nil {
 			st.roots = map[string][]string{}
 		}
 		st.roots[d] = roots
+		if len(filters) == 0 {
+			delete(st.filters, d)
+		} else {
+			if st.filters == nil {
+				st.filters = map[string][]protocol.SourceFilter{}
+			}
+			st.filters[d] = filters
+		}
+		st.noBuildFiles = nil
 	}
+}
+
+func sameFilter(a, b protocol.SourceFilter) bool {
+	return a.Root == b.Root && slices.Equal(a.Ext, b.Ext) && slices.Equal(a.Include, b.Include) && slices.Equal(a.Exclude, b.Exclude)
+}
+
+// takes reports whether root r (workspace-relative) of member d takes file p under it: no filter
+// of d over r governs p's extension, or one of them takes it (an include it matches, when there
+// is any, and no exclude). Caller holds st.mu.
+func (st *wsState) takes(d, r, p string) bool {
+	rel := strings.TrimPrefix(p, r+"/")
+	if r == "." {
+		rel = p
+	}
+	governed := false
+	for _, f := range st.filters[d] {
+		if f.Root != r || len(f.Ext) > 0 && !slices.ContainsFunc(f.Ext, func(x string) bool { return strings.HasSuffix(p, x) }) {
+			continue
+		}
+		governed = true
+		if (len(f.Include) == 0 || slices.ContainsFunc(f.Include, func(g string) bool { return globPath(g, rel) })) &&
+			!slices.ContainsFunc(f.Exclude, func(g string) bool { return globPath(g, rel) }) {
+			return true
+		}
+	}
+	return !governed
+}
+
+// globPath reports whether slash-separated path rel matches glob: "*" and "?" within a segment
+// (path.Match), a "**" segment any number of segments, none included.
+func globPath(glob, rel string) bool {
+	return globSegs(strings.Split(strings.TrimPrefix(glob, "/"), "/"), strings.Split(rel, "/"))
+}
+
+func globSegs(pat, name []string) bool {
+	for len(pat) > 0 {
+		if pat[0] == "**" {
+			for i := 0; i <= len(name); i++ {
+				if globSegs(pat[1:], name[i:]) {
+					return true
+				}
+			}
+			return false
+		}
+		if len(name) == 0 {
+			return false
+		}
+		if ok, err := path.Match(pat[0], name[0]); err != nil || !ok {
+			return false
+		}
+		pat, name = pat[1:], name[1:]
+	}
+	return len(name) == 0
 }
 
 // rootUnder is root r of member dir d as a workspace-relative path; false when it climbs out of
@@ -64,8 +135,11 @@ func rootUnder(d, r string) (string, bool) {
 }
 
 // noBuild reports whether file p is one no build compiles: a compile that read its directory
-// left it out (leftOut), it is outside every member of a workspace some pack named roots for, or its member named source roots and p is under none of them, nor under a root another member compiles from outside itself (an
-// extra source folder in a sibling). Caller holds st.mu.
+// left it out (leftOut), it is outside every member of a workspace some pack named roots for, or
+// its member named source roots and p is under none of them that takes it (a root whose filters
+// leave it out does not: a build's declared source excludes), nor under a root another member
+// compiles from outside itself (an extra source folder in a sibling). It holds whoever built the
+// member and whenever: no report is needed. Caller holds st.mu.
 func (st *wsState) noBuild(p string) bool {
 	if rec := st.files[p]; rec != nil && slices.ContainsFunc(rec.Exact, func(r fragRef) bool { return r.NoFacts && r.Digest == rec.Digest }) {
 		return true // its pack says no build compiles it
@@ -83,14 +157,14 @@ func (st *wsState) noBuild(p string) bool {
 	if _, ok := st.roots[d]; !ok {
 		return false
 	}
-	for _, roots := range st.roots {
+	for md, roots := range st.roots {
 		for _, r := range roots {
-			if r == "." || p == r || strings.HasPrefix(p, r+"/") {
+			if (r == "." || p == r || strings.HasPrefix(p, r+"/")) && st.takes(md, r, p) {
 				return false
 			}
 		}
 	}
-	return true
+	return true // under no root, or left out by every root's filters it is under
 }
 
 // noBuildSet is every file of the graph no build compiles, computed once between refreshes

@@ -163,4 +163,28 @@ class MembersTest {
                 .extracting(p -> J.strs(p, "roles").getFirst())
                 .containsExactly("dependencies", "runtime-dependencies", "test-dependencies", "processor-dependencies");
     }
+
+    /**
+     * The build's declared source excludes reach jkd beside the roots they narrow (guava-gwt: a
+     * simple layout whose main root {@code src} holds only the two files its POM keeps out of the
+     * compile), so the graph counts those files as ones no build compiles whoever builds the member.
+     * The test root and its {@code extra-src}, with no test excludes, get no filter.
+     */
+    @Test
+    void sourceFiltersNameTheExcludesOfTheRootsTheyNarrow(@TempDir Path dir) throws Exception {
+        Files.writeString(
+                dir.resolve("jk.toml"),
+                "name = \"gwt\"\n[java]\nversion = 21\ngroup = \"g\"\n"
+                        + "[java.build]\nexclude-src = [\"**/ForceGuavaCompilation*\", \"**/DummyJavadocClass*\", \"gen/\"]\n"
+                        + "[java.test]\nextra-src = [\"test\"]\n");
+        Files.createDirectories(dir.resolve("src/com/google/common"));
+        Map<String, Object> r = new Members(() -> "s").read(J.obj("member", ".", "dir", dir.toString(), "version", "1.0"));
+        assertThat(J.strs(r, "sourceRoots")).contains("src", "test");
+        List<Map<String, Object>> filters = J.maps(r, "sourceFilters");
+        assertThat(filters).extracting(f -> f.get("root")).containsExactly("src");
+        assertThat(J.strs(filters.get(0), "ext")).containsExactly(".java");
+        assertThat(J.strs(filters.get(0), "exclude"))
+                .containsExactly("**/ForceGuavaCompilation*", "**/DummyJavadocClass*", "gen/**");
+        assertThat(J.strs(filters.get(0), "include")).isEmpty();
+    }
 }

@@ -23,6 +23,7 @@ import (
 	"jumpkick.build/jk/internal/graph/extract/envconfig"
 	"jumpkick.build/jk/internal/graph/extract/syntactic"
 	"jumpkick.build/jk/internal/graph/query"
+	"jumpkick.build/jk/protocol"
 )
 
 // fileRec is one tracked file in the table.
@@ -106,6 +107,9 @@ type table struct {
 	Reports   []*reportRec  `json:"reports,omitempty"`
 	// SourceRoots are, by member directory, the source roots its pack named (nobuild.go).
 	SourceRoots map[string][]string `json:"sourceRoots,omitempty"`
+	// SourceFilters are, by member directory, the filters over those roots (nobuild.go), each
+	// root workspace-relative.
+	SourceFilters map[string][]protocol.SourceFilter `json:"sourceFilters,omitempty"`
 }
 
 // bulkRead is the number of files a refresh reads above which it is a bulk read (a first index,
@@ -216,7 +220,9 @@ type wsState struct {
 	members map[string]*memberRec
 	// roots are the source roots each member's pack named, workspace-relative (nobuild.go);
 	// noBuildFiles the files under none of them, nil until asked after a refresh.
-	roots        map[string][]string
+	roots map[string][]string
+	// filters narrow those roots, by member, each root workspace-relative (nobuild.go).
+	filters      map[string][]protocol.SourceFilter
 	noBuildFiles map[string]bool
 	// leftDirs is leftOutIndex's map, nil until asked after a refresh.
 	leftDirs map[string]time.Time
@@ -342,7 +348,7 @@ func (st *wsState) load() {
 	for _, r := range t.Reports {
 		st.reports[r.Action+"\x00"+r.Path] = r
 	}
-	st.roots, st.noBuildFiles, st.leftDirs = t.SourceRoots, nil, nil
+	st.roots, st.filters, st.noBuildFiles, st.leftDirs = t.SourceRoots, t.SourceFilters, nil, nil
 	st.graph = g
 	st.warmLater()
 	st.gen = t.Gen
@@ -1285,7 +1291,7 @@ func (st *wsState) persistLater() {
 	}
 	st.gen++
 	gen := st.gen
-	t := table{Root: st.root, Gen: gen, IndexedAt: st.indexedAt, IndexWall: st.indexWall, SourceRoots: maps.Clone(st.roots)}
+	t := table{Root: st.root, Gen: gen, IndexedAt: st.indexedAt, IndexWall: st.indexWall, SourceRoots: maps.Clone(st.roots), SourceFilters: maps.Clone(st.filters)}
 	paths := make([]string, 0, len(st.files))
 	for p := range st.files {
 		paths = append(paths, p)
