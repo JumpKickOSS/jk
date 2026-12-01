@@ -79,6 +79,7 @@ func TestJavaFirstTestAfterBuildReplays(t *testing.T) {
 		{"the first test after the build", "test", []string{"E2E_READ=calm", "E2E_UNREAD=1"}, "cached"},
 		{"the second test", "test", []string{"E2E_READ=calm", "E2E_UNREAD=1"}, "cached"},
 		{"a variable the suite never read moved", "test", []string{"E2E_READ=calm", "E2E_UNREAD=2"}, "cached"},
+		{"a variable the suite never read newly set", "test", []string{"E2E_READ=calm", "E2E_UNREAD=2", "E2E_NEW=x"}, "cached"},
 		{"the variable it read moved", "test", []string{"E2E_READ=other", "E2E_UNREAD=2"}, "succeeded"},
 		{"unchanged again", "test", []string{"E2E_READ=other", "E2E_UNREAD=2"}, "cached"},
 		{"the variable it read unset", "test", []string{"E2E_UNREAD=2"}, "succeeded"},
