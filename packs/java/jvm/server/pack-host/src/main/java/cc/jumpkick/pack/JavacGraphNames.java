@@ -112,8 +112,15 @@ final class JavacGraphNames implements References.Names {
      * method's overloads. javac resolves no single element for it, so no name is told for it, and
      * the syntactic tier's mention at the name stayed, matched by name to each overload (mockito:
      * 832 such import edges graded ambiguous kept every answer about {@code Mockito.mock} from
-     * being complete). Each member is an import fact at the name, as a type's import is.
+     * being complete). Each member is an import fact at the name, as a type's import is, up to
+     * {@link #STATIC_IMPORT_MEMBERS}: past it the syntactic tier links the name to nothing (jkd's
+     * graph.MaxAmbiguous), and a fact per overload was all cost (assertj's tests import {@code
+     * assertThat}, 109 overloads: 174,640 import edges, its answer 2.6 s to 11.8 s, jkd 132 to 762
+     * MiB).
      */
+    /** The most members one static import names as import facts (jkd's graph.MaxAmbiguous). */
+    static final int STATIC_IMPORT_MEMBERS = 8;
+
     private void staticImports(CompilationUnitTree cu) {
         FileFacts ff = unit(cu);
         if (ff == null) return;
@@ -128,10 +135,14 @@ final class JavacGraphNames implements References.Names {
             int end = (int) positions.getEndPosition(cu, ms);
             int start = end - name.length();
             if (start < 0 || !ff.text.regionMatches(start, name, 0, name.length())) continue;
+            List<Element> named = new ArrayList<>();
+            for (Element m : elements.getAllMembers(type)) {
+                if (m.getSimpleName().contentEquals(name) && m.getModifiers().contains(Modifier.STATIC)) named.add(m);
+            }
+            if (named.size() > STATIC_IMPORT_MEMBERS) continue;
             String from = holder(ff, impPath);
             String span = ff.span(start, end);
-            for (Element m : elements.getAllMembers(type)) {
-                if (!m.getSimpleName().contentEquals(name) || !m.getModifiers().contains(Modifier.STATIC)) continue;
+            for (Element m : named) {
                 String to = symbol(ff, m);
                 if (to != null) ref(ff, from, to, "import", span, null);
             }

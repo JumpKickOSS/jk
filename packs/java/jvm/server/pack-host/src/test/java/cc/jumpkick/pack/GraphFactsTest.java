@@ -163,6 +163,32 @@ class GraphFactsTest {
         assertThat(user.split("\"rel\":\"import\",\"span\":\\[4,22,26\\]", -1)).hasSize(4);
     }
 
+    /**
+     * Past {@link JavacGraphNames#STATIC_IMPORT_MEMBERS} overloads a static import names none (the
+     * syntactic tier links such a name to nothing): assertj's {@code assertThat}, 109 overloads in
+     * 1,753 files, made 174,640 import edges.
+     */
+    @Test
+    void aStaticImportOfManyOverloadsNamesNone() throws IOException {
+        // STATIC_IMPORT_MEMBERS + 1 overloads: that(String), that(String, int), that(String, int, int), ...
+        StringBuilder many = new StringBuilder("package p;\n\npublic final class Many {\n");
+        for (int i = 0; i <= JavacGraphNames.STATIC_IMPORT_MEMBERS; i++) {
+            many.append("    public static void that(String s");
+            for (int a = 1; a <= i; a++) many.append(", int a").append(a);
+            many.append(") {}\n");
+        }
+        many.append("}\n");
+        List<Path> sources = new ArrayList<>();
+        sources.add(source("src/p/Many.java", many.toString()));
+        sources.add(source("src/q/Uses.java", "package q;\n\nimport static p.Many.that;\n\nclass Uses {\n    void u() { that(\"x\"); }\n}\n"));
+        List<String> lines = compile(sources, dir.resolve("state"));
+        String uses = lines.stream()
+                .filter(l -> l.startsWith("{\"unit\":\"src/q/Uses.java\""))
+                .findFirst()
+                .orElseThrow();
+        assertThat(uses).doesNotContain("\"rel\":\"import\",\"span\":[3,22,26]").contains("\"rel\":\"call\"");
+    }
+
     /** A source that names nothing (a package-info.java) still has its fragment: its package. */
     @Test
     void aPackageInfoHasItsPackage() throws IOException {
