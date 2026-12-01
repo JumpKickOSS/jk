@@ -206,7 +206,6 @@ public final class JkBuildRenderer {
             sb.append("classes-per-jvm = ")
                     .append(build.testJvm().classesPerJvm())
                     .append('\n');
-        if (!build.testJvm().rerunApart()) sb.append("rerun-apart = false\n");
         if (!build.testJvm().jvmArgs().isEmpty())
             sb.append("jvm-args = ").append(list(build.testJvm().jvmArgs())).append('\n');
         if (!build.testJvm().systemProperties().isEmpty()) {

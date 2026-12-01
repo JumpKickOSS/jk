@@ -376,18 +376,6 @@ class JkBuildRendererTest {
     }
 
     @Test
-    void rerun_apart_off_round_trips() {
-        JkBuild model = JkBuild.builder(
-                        Project.builder("com.example", "widget", "1.0.0").build())
-                .build(BuildBlock.EMPTY.withTestJvm(TestJvm.EMPTY.withRerunApart(false)))
-                .build();
-        String out = JkBuildRenderer.render(model);
-        assertThat(out).contains("[test]\nrerun-apart = false\n");
-        assertThat(JkBuildParser.parse(out).build().testJvm())
-                .isEqualTo(model.build().testJvm());
-    }
-
-    @Test
     void features_profiles_javac_source_roots_and_sources_round_trip() {
         Map<Scope, List<Dependency>> byScope = new EnumMap<>(Scope.class);
         byScope.put(
