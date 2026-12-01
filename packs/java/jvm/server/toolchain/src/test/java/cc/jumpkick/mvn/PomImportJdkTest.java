@@ -89,8 +89,8 @@ class PomImportJdkTest {
                 .as("read as on 21 (tests' release 21), whatever JDK runs the import")
                 .containsExactly("core", "tests", "kotlin");
         assertThat(result.report().issues().getFirst().message())
-                .startsWith("evaluated as JDK 21 (the oldest LTS for tests: maven.compiler.release 21)")
-                .contains("pom.xml: java-ea-incompatible (jdk (,24))");
+                .startsWith("evaluated as JDK 21 (the oldest LTS at or above the highest declared level, tests: maven.compiler.release 21)")
+                .contains("java-ea-incompatible (jdk (,24)) of org.demo:parent:1.0.0");
     }
 
     @Test
@@ -137,8 +137,60 @@ class PomImportJdkTest {
                 .containsEntry("picked", "seventeen")
                 .containsEntry("spec", "17");
         assertThat(TestImporters.messages(result).getFirst())
-                .startsWith("evaluated as JDK 17 (the oldest LTS for jk's floor 17; the highest level declared is pom.xml: maven.compiler.release 8)")
+                .startsWith("evaluated as JDK 17 (the oldest LTS at or above jk's floor 17; the highest declared level is pom.xml: maven.compiler.release 8)")
                 .contains("pom.xml: java-17-20 (jdk [17,20])");
+    }
+
+    /** A profile a parent activates by JDK (commons-parent's Checkstyle lines) is listed with the parent that declares it. */
+    @Test
+    void a_parents_jdk_profile_is_listed_with_the_parent(@TempDir Path root) throws Exception {
+        write(root, "parent/pom.xml", """
+                <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <groupId>org.demo</groupId>
+                  <artifactId>parent</artifactId>
+                  <version>1.0.0</version>
+                  <packaging>pom</packaging>
+                  <properties><checkstyle>10</checkstyle></properties>
+                  <profiles>
+                    <profile>
+                      <id>java-17-20</id>
+                      <activation><jdk>[17,20]</jdk></activation>
+                      <properties><checkstyle>12.3.1</checkstyle></properties>
+                    </profile>
+                    <profile>
+                      <id>java-21-up</id>
+                      <activation><jdk>[21,)</jdk></activation>
+                      <properties><checkstyle>13.4.0</checkstyle></properties>
+                    </profile>
+                  </profiles>
+                </project>
+                """);
+        write(root, "app/pom.xml", """
+                <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <parent>
+                    <groupId>org.demo</groupId>
+                    <artifactId>parent</artifactId>
+                    <version>1.0.0</version>
+                    <relativePath>../parent/pom.xml</relativePath>
+                  </parent>
+                  <artifactId>app</artifactId>
+                  <build><plugins><plugin>
+                    <artifactId>maven-surefire-plugin</artifactId>
+                    <configuration><systemPropertyVariables><cs>${checkstyle}</cs></systemPropertyVariables></configuration>
+                  </plugin></plugins></build>
+                </project>
+                """);
+
+        PomImporter.Result result = TestImporters.offline(root.resolveSibling(root.getFileName() + "-cache"))
+                .importFrom(root.resolve("app/pom.xml"));
+
+        assertThat(result.jkBuild().build().testJvm().systemProperties()).containsEntry("cs", "12.3.1");
+        assertThat(TestImporters.messages(result).getFirst())
+                .startsWith("evaluated as JDK 17 ")
+                .contains("java-17-20 (jdk [17,20]) of org.demo:parent:1.0.0")
+                .doesNotContain("java-21-up");
     }
 
     @Test
@@ -166,7 +218,7 @@ class PomImportJdkTest {
                 """);
 
         assertThat(TestImporters.messages(result).getFirst())
-                .startsWith("evaluated as JDK 25 (the oldest LTS for pom.xml: requireJavaVersion [22,))");
+                .startsWith("evaluated as JDK 25 (the oldest LTS at or above pom.xml: requireJavaVersion [22,))");
     }
 
     @Test

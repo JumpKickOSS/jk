@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.apache.maven.model.Activation;
@@ -158,14 +159,15 @@ record ImportJdk(int feature, String why) {
             int pick = ltsAtOrAbove(need);
             if (pick >= upperExclusive) pick = Math.max(need, Math.min(pick, upperExclusive - 1));
             List<String> reasons = new ArrayList<>();
-            if (levelOrigin != null && level > JavaRelease.FLOOR && level >= lower) reasons.add(levelOrigin);
+            if (levelOrigin != null && level > JavaRelease.FLOOR && level >= lower)
+                reasons.add("the highest declared level, " + levelOrigin);
             if (enforcerOrigin != null && (lower > JavaRelease.FLOOR || upperExclusive != Integer.MAX_VALUE))
                 reasons.add(enforcerOrigin);
             String because = !reasons.isEmpty()
                     ? String.join("; ", reasons)
                     : "jk's floor " + JavaRelease.FLOOR
-                            + (levelOrigin == null ? "; no module declares a level" : "; the highest level declared is " + levelOrigin);
-            return new ImportJdk(pick, "the oldest LTS for " + because);
+                            + (levelOrigin == null ? "; no module declares a level" : "; the highest declared level is " + levelOrigin);
+            return new ImportJdk(pick, "the oldest LTS at or above " + because);
         }
     }
 
@@ -184,23 +186,39 @@ record ImportJdk(int feature, String why) {
     }
 
     /**
-     * The profiles of {@code em}'s own POM active because of where the build runs — a {@code <jdk>},
-     * {@code <os>} or {@code <property>} activation — each as {@code id (jdk (,24))}, for the line
-     * that says what the import evaluated.
+     * The profiles active because of where the build runs — a {@code <jdk>}, {@code <os>} or {@code
+     * <property>} activation — in {@code em}'s own POM, each as {@code id (jdk (,24))}, then in its
+     * ancestors, each as {@code id (jdk [17,20]) of group:artifact:version}; {@code seen} keeps an
+     * ancestor's profile to the first module that names it.
      */
-    static List<String> activatedHere(EffectiveModel em) {
+    static List<String> activatedHere(EffectiveModel em, Set<String> seen) {
         List<String> out = new ArrayList<>();
+        Model own = em.model();
+        String self = own.getGroupId() + ":" + own.getArtifactId() + ":" + own.getVersion();
         for (Profile p : em.raw().getProfiles()) {
-            Activation a = p.getActivation();
-            if (a == null || !em.isActive(p)) continue;
-            List<String> by = new ArrayList<>();
-            String jdk = PluginFacts.usable(a.getJdk());
-            if (jdk != null) by.add("jdk " + jdk);
-            if (a.getOs() != null) by.add("os");
-            if (a.getProperty() != null && a.getProperty().getName() != null) by.add("property " + a.getProperty().getName());
-            if (!by.isEmpty()) out.add(p.getId() + " (" + String.join(", ", by) + ")");
+            if (!em.isActive(p)) continue;
+            String by = activatedBy(p);
+            if (by != null && seen.add(self + "/" + p.getId())) out.add(p.getId() + " (" + by + ")");
         }
+        em.ancestorProfiles().forEach((gav, profiles) -> {
+            for (Profile p : profiles) {
+                String by = activatedBy(p);
+                if (by != null && seen.add(gav + "/" + p.getId())) out.add(p.getId() + " (" + by + ") of " + gav);
+            }
+        });
         return out;
+    }
+
+    /** What activated {@code p} by the build's place ({@code jdk [17,20]}, {@code os}, {@code property x}), or null. */
+    private static @Nullable String activatedBy(Profile p) {
+        Activation a = p.getActivation();
+        if (a == null) return null;
+        List<String> by = new ArrayList<>();
+        String jdk = PluginFacts.usable(a.getJdk());
+        if (jdk != null) by.add("jdk " + jdk);
+        if (a.getOs() != null) by.add("os");
+        if (a.getProperty() != null && a.getProperty().getName() != null) by.add("property " + a.getProperty().getName());
+        return by.isEmpty() ? null : String.join(", ", by);
     }
 
     /** The report line naming this JDK, why it was picked, and the profiles it activated ({@code activated}: "where: ids"). */

@@ -541,6 +541,8 @@ public final class PomImporter {
         reportUnknownProfiles(rootRaw, report);
         ReactorModelResolver reactor = new ReactorModelResolver(resolver, activeProfiles, userProperties, jdk.feature());
         List<String> activated = new ArrayList<>();
+        // A profile an ancestor activates is listed once, under the first module inheriting it.
+        Set<String> seenProfiles = new HashSet<>();
         // Each module is imported as the walk reaches it and its effective model is dropped right
         // after: what stays of a module is its JkBuild and its rows.
         Map<String, Imported> imported = new LinkedHashMap<>();
@@ -553,7 +555,7 @@ public final class PomImporter {
         ReactorManaged reactorManaged = new ReactorManaged();
         ReactorModules.Reactor found =
                 ReactorModules.collect(rootFile, rootXml, rootRaw, reactor, report, (leaf, model) -> {
-                    List<String> here = ImportJdk.activatedHere(model);
+                    List<String> here = ImportJdk.activatedHere(model, seenProfiles);
                     if (!here.isEmpty()) activated.add(leaf.path() + ": " + String.join(", ", here));
                     Imported child = importModel(model, remote, settings, inherited, hoistedManaged);
                     imported.put(leaf.path(), child);
@@ -563,8 +565,8 @@ public final class PomImporter {
                 });
         List<ReactorModules.Leaf> leaves = found.modules();
         EffectiveModel rootModel = reactor.effective(rootFile);
-        List<String> atRoot = ImportJdk.activatedHere(rootModel);
-        if (!atRoot.isEmpty()) activated.addFirst("pom.xml: " + String.join(", ", atRoot));
+        List<String> atRoot = ImportJdk.activatedHere(rootModel, seenProfiles);
+        if (!atRoot.isEmpty()) activated.add("pom.xml: " + String.join(", ", atRoot));
         report.insertWarning(jdkLine, jdk.reportLine(activated));
         reactorManaged.add(
                 rootModel.model().getGroupId() + ":" + rootModel.model().getArtifactId(), rootModel);
@@ -719,7 +721,7 @@ public final class PomImporter {
 
     /** {@code imported} with the line saying which JDK its POM was read as built on first in its report. */
     private static Imported withJdkLine(Imported imported, ImportJdk jdk, EffectiveModel em) {
-        List<String> here = ImportJdk.activatedHere(em);
+        List<String> here = ImportJdk.activatedHere(em, new HashSet<>());
         ImportReport.Builder report = ImportReport.builder()
                 .warning(jdk.reportLine(here.isEmpty() ? List.of() : List.of("pom.xml: " + String.join(", ", here))));
         for (ImportReport.Issue issue : imported.report().issues()) report.add(issue);

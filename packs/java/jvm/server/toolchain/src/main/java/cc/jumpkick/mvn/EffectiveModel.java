@@ -89,6 +89,8 @@ final class EffectiveModel {
     private final @Nullable Ancestor bomImporter;
 
     private final List<Profile> activeProfiles;
+    /** The active profiles of each ancestor in the chain, nearest first, keyed by its {@code group:artifact:version}. */
+    private final Map<String, List<Profile>> ancestorProfiles;
     private final Properties userProperties;
     private final @Nullable String failure;
 
@@ -98,6 +100,7 @@ final class EffectiveModel {
             Model raw,
             List<Ancestor> ancestors,
             List<Profile> activeProfiles,
+            Map<String, List<Profile>> ancestorProfiles,
             Properties userProperties,
             @Nullable String failure) {
         this.model = withUserProperties(model, userProperties);
@@ -106,6 +109,7 @@ final class EffectiveModel {
         this.raw = raw;
         this.ancestors = List.copyOf(ancestors);
         this.activeProfiles = List.copyOf(activeProfiles);
+        this.ancestorProfiles = ancestorProfiles;
         this.failure = failure;
         this.pinnedBy = new HashMap<>();
         for (Ancestor a : this.ancestors) {
@@ -176,12 +180,20 @@ final class EffectiveModel {
                     result.getRawModel(),
                     ancestors(result, reactor),
                     result.getActivePomProfiles(childId),
+                    ancestorProfiles(result),
                     userProperties,
                     null);
         } catch (ModelBuildingException e) {
             Model own = rawModel(xml);
             return new EffectiveModel(
-                    own.clone(), managed(own), own, List.of(), List.of(), userProperties, describe(e.getProblems()));
+                    own.clone(),
+                    managed(own),
+                    own,
+                    List.of(),
+                    List.of(),
+                    Map.of(),
+                    userProperties,
+                    describe(e.getProblems()));
         }
     }
 
@@ -245,6 +257,17 @@ final class EffectiveModel {
         return out;
     }
 
+    /** Each ancestor's active profiles, nearest first; the super-POM has none worth naming. */
+    private static Map<String, List<Profile>> ancestorProfiles(ModelBuildingResult result) {
+        Map<String, List<Profile>> out = new LinkedHashMap<>();
+        List<String> ids = result.getModelIds();
+        for (int i = 1; i < ids.size(); i++) {
+            List<Profile> active = result.getActivePomProfiles(ids.get(i));
+            if (active != null && !active.isEmpty()) out.put(ids.get(i), List.copyOf(active));
+        }
+        return out;
+    }
+
     private static String describe(List<ModelProblem> problems) {
         String text = problems.stream()
                 .filter(p -> p.getSeverity() != ModelProblem.Severity.WARNING)
@@ -286,6 +309,11 @@ final class EffectiveModel {
 
     List<Profile> activeProfiles() {
         return activeProfiles;
+    }
+
+    /** The active profiles of each ancestor, nearest first, keyed by its {@code group:artifact:version}. */
+    Map<String, List<Profile>> ancestorProfiles() {
+        return ancestorProfiles;
     }
 
     @Nullable
