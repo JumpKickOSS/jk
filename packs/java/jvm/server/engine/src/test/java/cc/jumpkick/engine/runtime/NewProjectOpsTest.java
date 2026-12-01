@@ -9,6 +9,7 @@ import cc.jumpkick.config.WorkspaceLoader;
 import cc.jumpkick.giter8.Giter8TemplateIndex;
 import cc.jumpkick.giter8.ShippedTemplates;
 import cc.jumpkick.host.JkDirs;
+import cc.jumpkick.host.Os;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.jdk.InstalledJdk;
 import cc.jumpkick.jdk.JdkInventory;
@@ -21,6 +22,7 @@ import cc.jumpkick.testing.Symlinks;
 import cc.jumpkick.testing.SysProps;
 import cc.jumpkick.util.FileLocks;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -175,7 +177,7 @@ class NewProjectOpsTest {
     void a_directory_under_the_engine_process_home_is_allowed() {
         // A private home: the process's HOME names it while user.home keeps the account's, as a
         // sandboxed test JVM or a pack host given a home of its own runs. Its @TempDirs live there.
-        String home = cc.jumpkick.host.Os.isWindows() ? System.getenv("USERPROFILE") : System.getenv("HOME");
+        String home = Os.isWindows() ? System.getenv("USERPROFILE") : System.getenv("HOME");
         org.junit.jupiter.api.Assumptions.assumeTrue(
                 home != null && Path.of(home).isAbsolute(), "needs an absolute home variable");
         NewProjectOps.assertAllowedParent(Path.of(home, ".jk-test-tmp", "not-made-yet")); // must not throw
@@ -658,7 +660,7 @@ class NewProjectOpsTest {
                 if (name.equals(".jk-template.toml")) {
                     bytes = Files.readString(f)
                             .replace("name = \"app\"", "framework = \"helidon\"\nname = \"quickstart\"")
-                            .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                            .getBytes(StandardCharsets.UTF_8);
                 }
                 zip(out, "templates/java/helidon/quickstart.g8/" + name, bytes);
             }

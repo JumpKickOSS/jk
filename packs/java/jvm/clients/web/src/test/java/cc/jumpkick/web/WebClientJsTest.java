@@ -287,8 +287,8 @@ class WebClientJsTest {
     static int requiredNodeMajor() {
         Matcher m = Pattern.compile("^v?(\\d+)").matcher(requiredNodeVersion());
         if (!m.find()) {
-            throw new AssertionError("clients/web/jk.toml's node does not start with a Node major: "
-                    + requiredNodeVersion());
+            throw new AssertionError(
+                    "clients/web/jk.toml's node does not start with a Node major: " + requiredNodeVersion());
         }
         return Integer.parseInt(m.group(1));
     }

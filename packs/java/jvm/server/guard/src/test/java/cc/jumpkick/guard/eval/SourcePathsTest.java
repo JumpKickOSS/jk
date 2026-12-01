@@ -46,5 +46,4 @@ class SourcePathsTest {
         assertThat(SourceRoots.rootHolding(c, "a/C.java")).isEqualTo("src");
         assertThat(SourceRoots.rootHolding(c, "a/Nope.java")).isNull();
     }
-
 }
