@@ -101,9 +101,42 @@ class PluginsTest {
     }
 
     @Test
-    void theCarriedPluginsAreTheSourceGeneratorsBootLintAndQuarkus() {
-        assertThat(Plugins.CARRIED).contains("antlr", "protobuf", "openapi", "spring-boot", "lint", "quarkus");
-        assertThat(Plugins.CARRIED).doesNotContain("android", "intellij", "javafx", "grails", "hibernate");
+    void theCarriedPluginsAreTheSourceGeneratorsBootLintQuarkusHibernateAndJavafx() {
+        assertThat(Plugins.CARRIED)
+                .contains("antlr", "protobuf", "openapi", "spring-boot", "lint", "quarkus", "hibernate", "javafx");
+        assertThat(Plugins.CARRIED).doesNotContain("android", "intellij", "grails");
+    }
+
+    /** Hibernate's enhancer as its plugin declares it (HibernatePlugin.build). */
+    static final TaskDecl ENHANCE = new TaskDecl(
+            "hibernate-enhance",
+            List.of(),
+            List.of("classes", "runtime-classpath", "config"),
+            List.of("classes"),
+            List.of(),
+            List.of(),
+            List.of(),
+            List.of(),
+            List.of(),
+            List.of(),
+            "classes",
+            null,
+            false,
+            null);
+
+    @Test
+    void aStepThatReplacesTheClassesIsRunAndIsNoCheck() {
+        assertThat(unsupported(ENHANCE)).isNull();
+        assertThat(Plugins.check(ENHANCE)).isFalse();
+        assertThat(Plugins.product(ENHANCE, NO_PACKAGER)).isFalse();
+        // One that does not read the classes it replaces, or replaces them with no output of its own.
+        assertThat(unsupported(step(List.of("config"), List.of("classes"), List.of(), List.of(), List.of(), "classes")))
+                .contains("without reading them");
+        assertThat(unsupported(step(List.of("classes"), List.of("out"), List.of(), List.of(), List.of(), "classes")))
+                .contains("none of its outputs");
+        assertThat(unsupported(step(
+                        List.of("classes"), List.of("classes", "gen"), List.of("gen"), List.of(), List.of(), "classes")))
+                .contains("contributes more besides");
     }
 
     /** Quarkus's steps as its plugin declares them (QuarkusPlugin.build, test, pack). */

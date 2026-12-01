@@ -49,7 +49,10 @@ func TestJavaSaysWhatItDoesNotBuild(t *testing.T) {
 		// (e2e TestJavaPlugin*); a battery the bridge does not carry is still refused.
 		// Micronaut is carried by the bridge (its BOM, -parameters) since branch langs.
 		{name: "helidon", table: "[java.helidon]\nversion = \"27.0.1\"", says: "not built: the [helidon] battery"},
-		{name: "javafx", table: "[java.javafx]\nversion = \"25\"", says: "not built: the [javafx] battery"},
+		// JavaFX and Hibernate are carried (branch batteries2): JavaFX declares no step (its JVM
+		// modules ride the test JVMs and jk run); Hibernate's enhancer replaces the compiled classes.
+		{name: "javafx", table: "[java.javafx]\nmodules = [\"javafx.controls\"]", built: true, plans: ":java:jar"},
+		{name: "hibernate", table: "[java.hibernate]\nenhance = true", built: true, plans: ":java:plugin:hibernate-enhance"},
 		// Spring Boot's jar is carried; its AOT step reads the compiled classes, which the bridge
 		// does not run yet: built, and said.
 		{name: "spring boot aot", table: "[java.spring-boot]\nversion = \"3.5.6\"\naot = true", built: true, says: "built without [spring-boot] step spring-aot contributes classes"},
