@@ -769,8 +769,8 @@ func TestTreeItem(t *testing.T) {
 	}
 }
 
-// TestTestTreeCoversModuleRoot: a member whose module root lies outside the workspace root is
-// keyed too (go checks what a test reads under the module root).
+// TestTestTreeCoversModuleRoot: the tree keyed is the member's module root, where go checks what
+// a test read, wherever it lies; the rest of the workspace is not (go does not check it either).
 func TestTestTreeCoversModuleRoot(t *testing.T) {
 	ws, mod := t.TempDir(), t.TempDir()
 	if err := os.WriteFile(filepath.Join(mod, "data.txt"), []byte("a"), 0o644); err != nil {
@@ -784,8 +784,15 @@ func TestTestTreeCoversModuleRoot(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(mod, "data.txt"), []byte("b"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if b, _ := pc.testTreeItem(); b.Digest == a.Digest {
+	b, _ := pc.testTreeItem()
+	if b.Digest == a.Digest {
 		t.Error("the module root outside the workspace is not keyed")
+	}
+	if err := os.WriteFile(filepath.Join(ws, "other.txt"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if c, _ := pc.testTreeItem(); c.Digest != b.Digest {
+		t.Error("a file of the workspace outside the module moved the key")
 	}
 }
 

@@ -1012,8 +1012,8 @@ func (pc *planCtx) testAction(build string, depBuild bool) *protocol.Action {
 //     "(cached)" answers and keeps them, the third replays without go.
 //   - The kept result's key holds a superset of what go's check reads: every variable of the
 //     job's environment, set or not as the plan saw it, but PWD (go sets it to the package
-//     directory for each test binary) (testEnvInputs), and every entry of the workspace's tree and
-//     of the member's module root by path, type, mode, size, modification time and content, a
+//     directory for each test binary) (testEnvInputs), and every entry of the member's module
+//     root (nested modules included) by path, type, mode, size, modification time and content, a
 //     symbolic link by its target and what it leads to, a directory by its mode and listing (treeItem).
 //     Left out of the tree: .git directories and jk's own output tree, which every build and git
 //     command writes; a test that opens a file under .git or jk's target is the one in-module read
@@ -1052,24 +1052,15 @@ func outputTree(root string) string {
 	return ""
 }
 
-// testTreeItem is the test step's tree key: the workspace root's tree, and the member's module
-// root's when it lies outside it (go checks what a test reads under the module root).
+// testTreeItem is the test step's tree key: the member's module root, nested modules and all,
+// which is where go's test cache checks what a test read (a package's module root); the
+// workspace root when the member names no directory. jk's own output tree is left out.
 func (pc *planCtx) testTreeItem() (protocol.KeyItem, bool) {
-	roots := []string{pc.root}
-	if pc.dir != "" && !within(pc.dir, pc.root) {
-		if within(pc.root, pc.dir) {
-			roots = []string{pc.dir}
-		} else {
-			roots = append(roots, pc.dir)
-		}
+	dir := pc.dir
+	if dir == "" {
+		dir = pc.root
 	}
-	return treeItem(outputTree(pc.root), roots...)
-}
-
-// within reports whether p is dir or lies under it (lexically, both absolute and clean).
-func within(p, dir string) bool {
-	rel, err := filepath.Rel(dir, p)
-	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
+	return treeItem(outputTree(pc.root), dir)
 }
 
 // treeItem is the key item of every entry under the roots: a regular file by its stat (type and

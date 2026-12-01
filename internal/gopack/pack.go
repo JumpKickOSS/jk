@@ -591,8 +591,8 @@ func notAnsweredByGo(data []byte) string {
 	var order []string
 	for _, line := range bytes.Split(data, []byte("\n")) {
 		line = bytes.TrimSpace(line)
-		if len(line) == 0 || line[0] != '{' {
-			continue
+		if len(line) == 0 || line[0] != '{' || bytes.Contains(line, []byte(`"Test":"`)) {
+			continue // a test's own event: only the packages' are read
 		}
 		var ev struct{ Action, Package, Test, Output string }
 		if json.Unmarshal(line, &ev) != nil || ev.Package == "" || ev.Test != "" {
