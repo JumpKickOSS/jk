@@ -377,7 +377,8 @@ final class Resolutions {
             b.append(", ")
                     .append(left.size())
                     .append(" no member reaches now, left out: ")
-                    .append(String.join(", ", left));
+                    .append(String.join(", ", left.subList(0, Math.min(12, left.size()))))
+                    .append(left.size() > 12 ? " and " + (left.size() - 12) + " more" : "");
         diags.add(J.obj("severity", moved > 0 ? "warning" : "info", "code", "java:lock", "message", b.toString()));
         if (!unpinned.isEmpty()) {
             diags.add(J.obj(
@@ -658,7 +659,9 @@ final class Resolutions {
                 if (PluginShapes.anyLockClosure(eff, m.dir())) {
                     lock = LockClosures.pin(
                             lock,
-                            previous,
+                            // Adopting the Java jk's lock: the closure is resolved here again, since
+                            // that lock holds only the platform it was written on (a Mac's natives).
+                            adopting ? null : previous,
                             m.dir(),
                             Map.of(m.dir(), eff),
                             (build, dir) -> repositories(build, cas),
