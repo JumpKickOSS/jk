@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -267,5 +268,37 @@ func TestHostProcessName(t *testing.T) {
 	plain := &Host{name: "node", disk: &Descriptor{}}
 	if got := plain.label(); got != "pack host node" || plain.Status().Name != "" {
 		t.Errorf("unnamed: %q %q", got, plain.Status().Name)
+	}
+}
+
+// TestGlobsSkipTheOutputRoot: jkd's output directory (every member's outputs, the actions' state,
+// the results file the journal rewrites after every run) is walked by no input glob, so an action
+// of a member at the workspace root whose input is "**" is not keyed on the last run's report (a
+// lint step of spring-petclinic ran on every jk test).
+func TestGlobsSkipTheOutputRoot(t *testing.T) {
+	w := newWS(t, []string{"toy"})
+	lib := w.member(".", "toy", `{}`, map[string]string{"src/a.txt": "pub fn a\n"})
+	p := w.plan(lib)
+	root := filepath.Join(w.root, "ws")
+	results := filepath.Join(root, "target", "jk-results.md")
+	if err := os.MkdirAll(filepath.Dir(results), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(results, []byte("build 1"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for id, pa := range p.Actions {
+		rels, err := globFiles(root, "**", nil, pa.skip)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range rels {
+			if strings.HasPrefix(r, "target/") {
+				t.Errorf("%s: a ** glob of the workspace root matched %s", id, r)
+			}
+		}
+		if !slices.Contains(rels, "src/a.txt") {
+			t.Errorf("%s: the glob lost the sources: %v", id, rels)
+		}
 	}
 }

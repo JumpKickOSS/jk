@@ -106,7 +106,8 @@ type PlannedAction struct {
 	// Dir is the member's directory; OutDir its output directory; Root the workspace root.
 	Dir, OutDir, Root string
 	packages          map[string]protocol.ResolvedPackage
-	// skip holds the absolute paths of the plan's in-tree outputs, which no glob walks.
+	// skip holds the absolute paths of the plan's in-tree outputs and jkd's output root, which no
+	// glob walks.
 	skip map[string]bool
 }
 
@@ -440,6 +441,13 @@ func (m *Manager) plan(ctx context.Context, req PlanRequest, ps *planSession) (*
 	problems = append(problems, checkOverlaps(byMember)...)
 	inTree, treeProblems := checkTreeOutputs(plan.Actions, m.cfg.OutputRoot)
 	problems = append(problems, treeProblems...)
+	if m.cfg.OutputRoot != "" {
+		// jkd's output directory (no in-tree output may overlap it) holds every member's outputs,
+		// the actions' state and the results file the journal rewrites after every run: a glob
+		// over a member at the workspace root ("**") reading it keyed the action on the last
+		// run's report, so it ran on every build.
+		inTree[filepath.Clean(m.cfg.OutputRoot)] = true
+	}
 	for _, pa := range plan.Actions {
 		pa.skip = inTree
 	}
