@@ -25,8 +25,10 @@ import cc.jumpkick.host.GitCommand;
 import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.KeyedLocks;
 import cc.jumpkick.host.Log;
+import cc.jumpkick.host.Os;
 import cc.jumpkick.host.OwnerOnlyFiles;
 import cc.jumpkick.host.PathUtil;
+import cc.jumpkick.host.ProcessEnv;
 import cc.jumpkick.http.ProxyEnvironment;
 import cc.jumpkick.lock.ManifestPaths;
 import cc.jumpkick.model.Layout;
@@ -760,24 +762,39 @@ public final class NewProjectOps {
 
     /**
      * Restrict create to under the engine owner's home (and /tmp) — dashboard single-user posture.
+     * The owner's home is the JVM's {@code user.home} and the engine process's own {@code HOME}
+     * ({@code USERPROFILE} on Windows) when that names another absolute directory: the two differ
+     * when whoever started the engine gave it a home of its own (a private home, a test sandbox),
+     * and the request being served sets neither.
      */
     static void assertAllowedParent(Path parent) {
-        Path home = Path.of(System.getProperty("user.home")).toAbsolutePath().normalize();
-        Path tmp =
-                Path.of(System.getProperty("java.io.tmpdir")).toAbsolutePath().normalize();
+        List<Path> roots = new ArrayList<>();
+        roots.add(Path.of(System.getProperty("user.home")).toAbsolutePath().normalize());
+        Path envHome = envHome();
+        if (envHome != null && !roots.contains(envHome)) roots.add(envHome);
+        roots.add(Path.of(System.getProperty("java.io.tmpdir")).toAbsolutePath().normalize());
         Path p = parent.toAbsolutePath().normalize();
         // normalize() is textual, so a symlink satisfies the allowlist while the writes land
         // wherever it points — and java.io.tmpdir is world-writable, so an unprivileged local user
         // can plant one. Compare resolved paths for anything that already exists.
-        if (allowed(realOrSelf(p), realOrSelf(home), realOrSelf(tmp)) && allowed(p, home, tmp)) {
-            return;
+        Path real = realOrSelf(p);
+        for (Path root : roots) {
+            if (real.startsWith(realOrSelf(root)) && p.startsWith(root)) return;
         }
-        throw new IllegalArgumentException(
-                "parentDir must be under $HOME or the system temp directory (got " + p + ")");
+        throw new IllegalArgumentException("parentDir must be under $HOME or the system temp directory ("
+                + String.join(", ", roots.stream().map(Path::toString).toList()) + "); got " + p);
     }
 
-    private static boolean allowed(Path p, Path home, Path tmp) {
-        return p.startsWith(home) || p.equals(home) || p.startsWith(tmp) || p.equals(tmp);
+    /** The engine process's own home variable, when it names an absolute directory. */
+    private static @Nullable Path envHome() {
+        String home = Os.isWindows() ? ProcessEnv.get("USERPROFILE") : ProcessEnv.get("HOME");
+        if (home == null || home.isBlank()) return null;
+        try {
+            Path h = Path.of(home);
+            return h.isAbsolute() ? h.normalize() : null;
+        } catch (InvalidPathException e) {
+            return null;
+        }
     }
 
     /**

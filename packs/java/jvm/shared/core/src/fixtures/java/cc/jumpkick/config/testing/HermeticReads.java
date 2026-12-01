@@ -4,6 +4,7 @@ package cc.jumpkick.config.testing;
 import cc.jumpkick.host.GitConfigFiles;
 import cc.jumpkick.testing.CheckoutUntouched;
 import cc.jumpkick.testing.RepoRoot;
+import cc.jumpkick.testing.ShortTempDirs;
 import cc.jumpkick.util.KeychainSandbox;
 import java.io.File;
 import java.io.IOException;
@@ -568,6 +569,9 @@ public final class HermeticReads implements BeforeAllCallback, AfterAllCallback 
         addBoth(own, Path.of(System.getProperty("java.io.tmpdir")));
         if (userHome != null && !userHome.isBlank())
             addBoth(own, Path.of(userHome).resolve(".jk-test-tmp"));
+        // The short @TempDir root, under the home the environment names: a private home's when the
+        // run was given one, while user.home keeps the account's.
+        addBoth(own, ShortTempDirs.path());
         return new Fence(List.copyOf(denied), List.copyOf(allowed), List.copyOf(readable), List.copyOf(own), checkout);
     }
 

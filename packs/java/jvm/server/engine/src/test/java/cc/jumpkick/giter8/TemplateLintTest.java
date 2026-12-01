@@ -67,14 +67,17 @@ class TemplateLintTest {
                 .containsExactly("empty: no .jk-template.toml under it", "missing: not a directory");
     }
 
-    /** The command over the official catalogue's tree, which the public catalogue mirrors. */
+    /** The command over the trees the engine jar ships (the official catalogue's own tree is its repository's). */
     @Test
-    void every_template_under_templates_passes() {
+    void every_shipped_template_passes() {
         Path repo = RepoRoot.find(TemplateLintTest.class);
-        TemplateLint.Result result = TemplateLint.run(repo, List.of("templates"));
+        TemplateLint.Result result = TemplateLint.run(repo, List.of(SHIPPED));
         assertThat(result.failures()).isEmpty();
-        assertThat(result.checked()).isGreaterThanOrEqualTo(10);
+        assertThat(result.checked()).isGreaterThanOrEqualTo(7);
     }
+
+    /** {@link ShippedTemplates#RESOURCE_ROOT} in the checkout. */
+    static final String SHIPPED = "server/engine/src/main/resources/" + ShippedTemplates.RESOURCE_ROOT;
 
     private static Path template(Path root, String rel, String lang, String framework, String name, String props)
             throws Exception {

@@ -3,7 +3,6 @@ package cc.jumpkick.giter8;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import cc.jumpkick.testing.RepoRoot;
 import cc.jumpkick.winhost.ReleasePin;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -35,18 +34,6 @@ class JkReleaseTest {
             throw new IOException("offline");
         };
         assertThat(JkRelease.of("0.52.1-SNAPSHOT", offline, () -> "0.52.0")).isEqualTo("0.52.1-SNAPSHOT");
-    }
-
-    @Test
-    void the_plugin_template_pins_the_sdk_and_its_compat_at_the_release(@TempDir Path tmp) throws Exception {
-        Path template = RepoRoot.find(JkReleaseTest.class).resolve("templates/java/plugin.g8");
-        Path dest = tmp.resolve("demo");
-        Giter8Apply.apply(template, dest, Map.of("name", "demo"), null, () -> "0.52.0");
-
-        assertThat(dest.resolve("jk.toml")).content().contains("jk-plugin-sdk = \"cc.jumpkick:jk-plugin-sdk:0.52.0\"");
-        String plugin = Files.readString(dest.resolve("src/main/resources/jk-plugin.toml"));
-        assertThat(plugin).contains("sdk       = \"0.52.0\"").contains("jk-compat = \">=0.52.0\"");
-        assertThat(Files.readString(dest.resolve("jk.toml")) + plugin).doesNotContain("SNAPSHOT");
     }
 
     @Test

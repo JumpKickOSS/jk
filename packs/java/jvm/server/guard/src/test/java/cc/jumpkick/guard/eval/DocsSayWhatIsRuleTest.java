@@ -25,6 +25,8 @@ class DocsSayWhatIsRuleTest {
 
     private static final String RULE = "docs-say-what-is";
 
+    private static final String PAGE = "shared/core/src/main/resources/cc/jumpkick/docs/skill/page.md";
+
     private static final List<String> BANNED = List.of(
             "The `usages` verb (was `callers`) lists every use.",
             "The verb was named callers.",
@@ -56,8 +58,9 @@ class DocsSayWhatIsRuleTest {
         StringBuilder page = new StringBuilder("# Page\n");
         for (String line : BANNED) page.append('\n').append(line).append('\n');
         for (String line : PRESENT) page.append('\n').append(line).append('\n');
-        Files.createDirectories(root.resolve("docs/user"));
-        Files.writeString(root.resolve("docs/user/page.md"), page);
+        // A page the rule covers: the skill jk ships (the repository's own docs are the Go product's).
+        Files.createDirectories(root.resolve(PAGE).getParent());
+        Files.writeString(root.resolve(PAGE), page);
         // The pages that state the rule name its shapes, so their allows match and are not stale.
         Files.createDirectories(root.resolve("docs/contributors"));
         Files.writeString(root.resolve("AGENTS.md"), "No notes such as (was `callers`).\n");
@@ -65,7 +68,7 @@ class DocsSayWhatIsRuleTest {
 
         LoadResult load = GuardRules.load(root, GuardsConfig.ABSENT);
         assertThat(load.hasErrors()).as(load.problems().toString()).isFalse();
-        List<Rule> rules = DocsCheck.rules(load.rules()).stream()
+        List<Rule> rules = LaneRun.rulesFor(Lane.TREE, load.rules(), "").stream()
                 .filter(r -> r.id().equals(RULE))
                 .toList();
         assertThat(rules).as("the repository declares " + RULE).hasSize(1);
@@ -76,7 +79,7 @@ class DocsSayWhatIsRuleTest {
                 LaneRun.run(Lane.TREE, rules, ctx, Baseline.EMPTY).reports().getFirst();
 
         List<Integer> hit = report.fresh().stream()
-                .filter(o -> "docs/user/page.md".equals(o.file()))
+                .filter(o -> PAGE.equals(o.file()))
                 .map(Observation::line)
                 .distinct()
                 .sorted()
@@ -84,7 +87,6 @@ class DocsSayWhatIsRuleTest {
         List<Integer> banned =
                 IntStream.range(0, BANNED.size()).mapToObj(i -> 3 + 2 * i).toList();
         assertThat(hit).as(report.fresh().toString()).containsExactlyElementsOf(banned);
-        assertThat(report.fresh()).as("the allowed pages that state the rule").allMatch(o -> "docs/user/page.md"
-                .equals(o.file()));
+        assertThat(report.fresh()).as("the allowed pages that state the rule").allMatch(o -> PAGE.equals(o.file()));
     }
 }

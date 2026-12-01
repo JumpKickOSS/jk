@@ -75,6 +75,9 @@ class EngineSpawnSilentPeerTest {
     private EnginePaths.Paths paths() throws IOException {
         EnginePaths.Paths paths = EnginePaths.resolve(tempDirs.create());
         Files.createDirectories(paths.dir());
+        // A long temp root (a private home) puts the socket behind the short link an engine makes
+        // before it binds; a stand-in that binds makes it too.
+        EnginePaths.reachableSocketDir(paths.dir());
         return paths;
     }
 

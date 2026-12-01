@@ -9,28 +9,20 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.TreeMap;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 
 /**
  * The house guards read a workflow through one comment view, chosen by the file's kind in
  * {@code HouseRules.owner}. The guard source set is compiled by jk alone, so this reads the suite
- * as text: the constants that name a workflow, and what each is handed to.
+ * as text. (The workflow rules themselves stayed with the Java-only jk.)
  */
 class WorkflowViewTest {
 
     /** The view's owner; the suite is the directory around it. */
     private static final String OWNER = "server/guard/src/guard/java/cc/jumpkick/guard/house/HouseRules.java";
-
-    private static final Pattern WORKFLOW_CONSTANT =
-            Pattern.compile("static final String (\\w+) =\\s*\"([^\"]*\\.ya?ml)\"");
-    private static final Pattern BLANKED = Pattern.compile("\\.blanked\\(\\s*(\\w+)\\s*,");
 
     private static Map<String, String> houseSources() throws IOException {
         Map<String, String> out = new TreeMap<>();
@@ -41,26 +33,6 @@ class WorkflowViewTest {
                 out.put(f.getFileName().toString(), Files.readString(f, StandardCharsets.UTF_8));
         });
         return out;
-    }
-
-    @Test
-    void no_house_guard_hands_a_workflow_to_the_c_family_blanker() throws IOException {
-        List<String> workflows = new ArrayList<>();
-        List<String> offenders = new ArrayList<>();
-        for (var e : houseSources().entrySet()) {
-            Matcher c = WORKFLOW_CONSTANT.matcher(e.getValue());
-            List<String> names = new ArrayList<>();
-            while (c.find()) {
-                names.add(c.group(1));
-                workflows.add(e.getKey() + ":" + c.group(1));
-            }
-            Matcher b = BLANKED.matcher(e.getValue());
-            while (b.find()) if (names.contains(b.group(1))) offenders.add(e.getKey() + ": .blanked(" + b.group(1));
-        }
-        assertThat(workflows).as("the scan sees the workflow constants").isNotEmpty();
-        assertThat(offenders)
-                .as("a workflow is read through HouseRules.owner, which picks the YAML view by the file's kind")
-                .isEmpty();
     }
 
     @Test

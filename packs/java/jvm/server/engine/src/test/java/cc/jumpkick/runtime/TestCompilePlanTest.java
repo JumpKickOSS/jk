@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.config.TestSelection;
 import cc.jumpkick.engine.runtime.NewProjectOps;
+import cc.jumpkick.giter8.ShippedTemplates;
 import cc.jumpkick.run.BuildPlan;
 import cc.jumpkick.run.Task;
 import cc.jumpkick.run.TaskNames;
@@ -30,10 +31,10 @@ import org.junit.jupiter.params.provider.ValueSource;
  * {@code [build-info]} (the library template writes it) it failed to plan ("step 'compile-test'
  * requires unknown 'build-info'") and every graph answer left src/test out.
  *
- * <p>Checked over every core template's own {@code jk.toml} as {@code jk new} writes it with its
- * default answers, and over the tables no template writes that add a step the test compile waits
- * for. ktor-3 is left out: it names its libraries by short names (ktor-server-netty) that the
- * library catalogue resolves, which a plan in this test does not reach, and it adds no table.
+ * <p>Checked over every template the engine ships ({@code app} and {@code library} of each
+ * language), its own {@code jk.toml} as {@code jk new} writes it with its default answers, and over
+ * the tables no template writes that add a step the test compile waits for. The official
+ * catalogue's other templates (cli, plugin, the framework ones) are its own repository's.
  */
 class TestCompilePlanTest {
 
@@ -42,12 +43,8 @@ class TestCompilePlanTest {
             strings = {
                 "java/library",
                 "java/app",
-                "java/cli",
-                "java/cli-native",
-                "java/plugin",
                 "kotlin/library",
                 "kotlin/app",
-                "kotlin/cli",
                 "scala/library",
                 "scala/app",
                 "groovy/app"
@@ -59,8 +56,10 @@ class TestCompilePlanTest {
                         "com.example",
                         null,
                         null,
-                        RepoRoot.find(TestCompilePlanTest.class)
-                                .resolve("templates/" + template + ".g8")
+                        RepoRoot.dir(
+                                        TestCompilePlanTest.class,
+                                        "server/engine/src/main/resources/" + ShippedTemplates.RESOURCE_ROOT + "/"
+                                                + template + ".g8")
                                 .toString(),
                         true,
                         Map.of(),

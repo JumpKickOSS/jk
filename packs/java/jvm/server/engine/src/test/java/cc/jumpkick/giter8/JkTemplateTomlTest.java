@@ -304,14 +304,14 @@ class JkTemplateTomlTest {
     }
 
     /**
-     * The catalogue lint over every template this checkout ships: the official catalogue's tree
-     * ({@code templates/}, which the public catalogue mirrors) and every plugin's bundled templates.
+     * The catalogue lint over every template this checkout ships: the engine jar's trees ({@code
+     * app} and {@code library} of each language) and every plugin's bundled templates.
      */
     @Test
     void every_shipped_template_passes_lint() throws Exception {
         Path repo = RepoRoot.find(JkTemplateTomlTest.class);
         List<Path> roots = new ArrayList<>();
-        roots.add(repo.resolve("templates"));
+        roots.add(repo.resolve(TemplateLintTest.SHIPPED));
         try (Stream<Path> plugins = Files.list(repo.resolve("plugins"))) {
             plugins.map(p -> p.resolve("src/main/resources/templates"))
                     .filter(Files::isDirectory)
@@ -326,7 +326,7 @@ class JkTemplateTomlTest {
                 walk.sorted().forEach(templates::add);
             }
         }
-        assertThat(templates).as("templates under %s", roots).hasSizeGreaterThanOrEqualTo(20);
+        assertThat(templates).as("templates under %s", roots).hasSizeGreaterThanOrEqualTo(13);
         for (Path template : templates) {
             assertThat(JkTemplateToml.load(template))
                     .as("%s has a %s", template, JkTemplateToml.FILE_NAME)

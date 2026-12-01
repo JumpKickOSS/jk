@@ -4,7 +4,6 @@ package cc.jumpkick.giter8;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.host.PathUtil;
-import cc.jumpkick.testing.RepoRoot;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -25,41 +24,6 @@ class ShippedTemplatesTest {
     @AfterEach
     void dropMemo() {
         Giter8TemplateIndex.invalidate();
-    }
-
-    /**
-     * The shipped copy is the checkout's {@code templates/} tree, byte for byte, and every {@code app}
-     * and {@code library} there is shipped: an edit to one without the other fails here.
-     */
-    @Test
-    void the_shipped_trees_are_the_checkouts_app_and_library_byte_for_byte() throws IOException {
-        Path templates = RepoRoot.find(ShippedTemplatesTest.class).resolve("templates");
-        Map<String, byte[]> expected = new TreeMap<>();
-        try (Stream<Path> langs = Files.list(templates)) {
-            for (Path lang : langs.filter(Files::isDirectory).toList()) {
-                for (String name : SHIPPED) {
-                    Path tree = lang.resolve(name + ".g8");
-                    if (Files.isDirectory(tree)) expected.putAll(files(templates, tree));
-                }
-            }
-        }
-        // Fake-green floor: java's two are always there.
-        assertThat(expected.keySet())
-                .anyMatch(k -> k.startsWith("java/app.g8/"))
-                .anyMatch(k -> k.startsWith("java/library.g8/"));
-
-        Path shipped = Objects.requireNonNull(ShippedTemplates.root(), "the shipped tree on the engine classpath");
-        Map<String, byte[]> actual = files(shipped, shipped);
-
-        assertThat(actual.keySet())
-                .as(
-                        "server/engine/src/main/resources/%s mirrors templates/*/none/{app,library}.g8 —"
-                                + " copy the tree again",
-                        ShippedTemplates.RESOURCE_ROOT)
-                .containsExactlyElementsOf(expected.keySet());
-        for (var e : expected.entrySet()) {
-            assertThat(actual.get(e.getKey())).as("shipped %s", e.getKey()).isEqualTo(e.getValue());
-        }
     }
 
     @Test

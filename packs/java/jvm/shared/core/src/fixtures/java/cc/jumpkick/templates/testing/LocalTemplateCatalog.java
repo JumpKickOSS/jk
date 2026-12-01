@@ -20,13 +20,14 @@ import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 
 /**
- * A bare git repository holding the checkout's {@code templates/} tree: the official template
- * catalog as this commit ships it, at a {@code file:} URL, so a test home's engine (a suite's
+ * A bare git repository holding the template trees the engine jar ships ({@link #SHIPPED}, the
+ * {@code app} and {@code library} of each language): the official template catalog as this commit
+ * ships it, at a {@code file:} URL, so a test home's engine (a suite's
  * shared sandbox home, or a per-test home of its own) clones its catalog without reaching
  * github.com.
  *
  * <p>Under a sandbox slot ({@link TestHomes}) the repository sits in the slot's temp root, named by
- * the content of {@code templates/}: every test JVM of the suite shares it, the next launch empties
+ * the content of {@link #SHIPPED}: every test JVM of the suite shares it, the next launch empties
  * it, and an edit to a template is a new name. Elsewhere it is built in a temp directory deleted
  * when the JVM exits. The location is fixed by the first call, which {@link
  * SharedHomeTemplateCatalog} makes before any test runs and any overlay moves {@code JK_HOME}.
@@ -37,6 +38,13 @@ import org.jspecify.annotations.Nullable;
  * suite by its module, so nothing would replay.
  */
 public final class LocalTemplateCatalog {
+
+    /**
+     * The shipped trees, laid out as the catalog is ({@code <lang>/<name>.g8}). The rest of the
+     * official catalog ({@code cli}, the framework templates) lives in the catalog's own repository,
+     * not in this one.
+     */
+    static final String SHIPPED = "server/engine/src/main/resources/cc/jumpkick/giter8/shipped";
 
     private static @Nullable String url;
 
@@ -64,7 +72,7 @@ public final class LocalTemplateCatalog {
 
     private static Path build() {
         try {
-            Path templates = RepoRoot.dir(LocalTemplateCatalog.class, "templates");
+            Path templates = RepoRoot.dir(LocalTemplateCatalog.class, SHIPPED);
             Optional<Path> slot = sandboxSlot();
             if (slot.isEmpty()) {
                 Path root = Files.createTempDirectory("jk-template-catalog");

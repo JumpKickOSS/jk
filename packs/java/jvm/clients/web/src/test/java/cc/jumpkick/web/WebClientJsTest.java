@@ -81,13 +81,13 @@ class WebClientJsTest {
             throw new AssertionError("no `node` to run the dashboard's JS suites: jk provisions the one "
                     + "clients/web/jk.toml declares, so run them through `jk test -m jk-web`.");
         }
-        // The gate reads .nvmrc for real: a contributor on another major would otherwise run the
-        // suites under a runtime CI never sees, with a pin-named test staying green throughout.
+        // The gate reads the module's pin for real: a contributor on another major would otherwise
+        // run the suites under a runtime CI never sees, with a pin-named test staying green throughout.
         int required = requiredNodeMajor();
         if (installed.get() != required) {
             throw new AssertionError("the dashboard's JS suites run on Node " + installed.get()
                     + " here, but the gate pins Node " + requiredNodeVersion()
-                    + " (.nvmrc). Keep clients/web/jk.toml's node and .nvmrc on one major.");
+                    + " (clients/web/jk.toml's node), which jk provisions for `jk test -m jk-web`.");
         }
 
         Path assets = moduleRoot().resolve(WEB_ASSETS);
@@ -283,22 +283,26 @@ class WebClientJsTest {
         return m.find() ? Optional.of(Integer.parseInt(m.group(1))) : Optional.empty();
     }
 
-    /** The leading integer of the {@code .nvmrc} pin ({@code 24} or {@code 24.15.0} → 24). */
+    /** The leading integer of the module's Node pin ({@code 24} or {@code "24.15.0"} → 24). */
     static int requiredNodeMajor() {
         Matcher m = Pattern.compile("^v?(\\d+)").matcher(requiredNodeVersion());
-        if (!m.find()) throw new AssertionError(".nvmrc does not start with a Node major: " + requiredNodeVersion());
+        if (!m.find()) {
+            throw new AssertionError("clients/web/jk.toml's node does not start with a Node major: "
+                    + requiredNodeVersion());
+        }
         return Integer.parseInt(m.group(1));
     }
 
-    /** Version token from {@code .nvmrc}, the same pin CI installs. */
+    /** The {@code node} that {@code clients/web/jk.toml} declares: the Node.js jk provisions for these suites. */
     static String requiredNodeVersion() {
         try {
-            String v = Files.readString(RepoRoot.find(WebClientJsTest.class).resolve(".nvmrc"))
-                    .trim();
-            if (!v.isEmpty()) return v;
+            Matcher m = Pattern.compile("(?m)^node\\s*=\\s*\"?([^\"\\s#]+)")
+                    .matcher(Files.readString(moduleRoot().resolve("jk.toml")));
+            if (m.find()) return m.group(1);
         } catch (IOException ignored) {
+            // fall through to the placeholder, which fails the major parse naming the file
         }
-        return "the version in .nvmrc";
+        return "the node in clients/web/jk.toml";
     }
 
     /** The {@code clients/web} module directory, named from the checkout root. See {@link RepoRoot}. */

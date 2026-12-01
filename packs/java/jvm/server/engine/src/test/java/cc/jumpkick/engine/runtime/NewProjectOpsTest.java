@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.config.WorkspaceLoader;
 import cc.jumpkick.giter8.Giter8TemplateIndex;
+import cc.jumpkick.giter8.ShippedTemplates;
 import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.jdk.InstalledJdk;
@@ -168,6 +169,16 @@ class NewProjectOpsTest {
         } finally {
             Files.deleteIfExists(link);
         }
+    }
+
+    @Test
+    void a_directory_under_the_engine_process_home_is_allowed() {
+        // A private home: the process's HOME names it while user.home keeps the account's, as a
+        // sandboxed test JVM or a pack host given a home of its own runs. Its @TempDirs live there.
+        String home = cc.jumpkick.host.Os.isWindows() ? System.getenv("USERPROFILE") : System.getenv("HOME");
+        org.junit.jupiter.api.Assumptions.assumeTrue(
+                home != null && Path.of(home).isAbsolute(), "needs an absolute home variable");
+        NewProjectOps.assertAllowedParent(Path.of(home, ".jk-test-tmp", "not-made-yet")); // must not throw
     }
 
     @Test
@@ -497,7 +508,7 @@ class NewProjectOpsTest {
     @Test
     void a_template_rendered_as_a_workspace_module_writes_the_member_form_the_workspace_loads(@TempDir Path temp)
             throws Exception {
-        Path library = RepoRoot.find(NewProjectOpsTest.class).resolve("templates/java/library.g8");
+        Path library = shipped("java/library");
         Path ws = Files.createDirectories(temp.resolve("ws"));
         Files.writeString(ws.resolve("jk.toml"), """
                 group = "com.acme"
@@ -539,26 +550,17 @@ class NewProjectOpsTest {
     /**
      * {@code jk new} at Java 21, 25 and 27 scaffolds an image whose base runs that level: the
      * templates write no base, so {@code jk image} takes the default, a JRE of the project's own
-     * {@code java}. On the base, every template wrote {@code jre-25} (Helidon {@code jre-27}), so a
-     * project at 27 got a JRE 25 it could not start on, and one at 21 a JRE above its level.
+     * {@code java}: a project at 27 never gets a JRE 25 it cannot start on, nor one at 21 a JRE
+     * above its level.
      */
     @Test
     void a_new_project_s_image_base_runs_the_java_it_was_created_at(@TempDir Path temp) throws Exception {
-        Path repo = RepoRoot.find(NewProjectOpsTest.class);
-        // Helidon's templates are written for Java 27 alone (java = 27, not a parameter).
-        Map<String, Path> templates = Map.of(
-                "java/app",
-                repo.resolve("templates/java/app.g8"),
-                "kotlin/app",
-                repo.resolve("templates/kotlin/app.g8"),
-                "java/cli",
-                repo.resolve("templates/java/cli.g8"),
-                "helidon/quickstart",
-                repo.resolve("plugins/helidon/src/main/resources/templates/java/helidon/quickstart.g8"));
+        // The templates the engine ships; the catalogue's cli and the framework templates are their
+        // own repositories' to check.
+        Map<String, Path> templates = Map.of("java/app", shipped("java/app"), "kotlin/app", shipped("kotlin/app"));
         Path parent = Files.createDirectories(temp.resolve("apps"));
         for (var template : templates.entrySet()) {
-            int[] levels = template.getKey().startsWith("helidon/") ? new int[] {27} : new int[] {21, 25, 27};
-            for (int level : levels) {
+            for (int level : new int[] {21, 25, 27}) {
                 String name = template.getKey().replace('/', '-') + "-" + level;
                 Path project = NewProjectOps.create(request(
                                 parent,
@@ -645,10 +647,21 @@ class NewProjectOpsTest {
         Path jar = temp.resolve("jk-helidon.jar");
         try (var out = new ZipOutputStream(Files.newOutputStream(jar))) {
             zip(out, "jk-plugin.toml", Files.readAllBytes(root.resolve("plugins/helidon/jk-plugin.toml")));
-            Path tree = root.resolve("plugins/helidon/src/main/resources");
+            // The plugin's template, as its jar carries it: the plugin's sources stayed with the
+            // Java-only jk, so the shipped app tree, named as Helidon's quickstart, stands in for it.
+            Path tree = shipped("java/app");
             List<Path> files = new ArrayList<>();
-            PathUtil.forEachRegularFile(tree.resolve("templates/java/helidon/quickstart.g8"), (f, a) -> files.add(f));
-            for (Path f : files) zip(out, tree.relativize(f).toString().replace('\\', '/'), Files.readAllBytes(f));
+            PathUtil.forEachRegularFile(tree, (f, a) -> files.add(f));
+            for (Path f : files) {
+                String name = tree.relativize(f).toString().replace('\\', '/');
+                byte[] bytes = Files.readAllBytes(f);
+                if (name.equals(".jk-template.toml")) {
+                    bytes = Files.readString(f)
+                            .replace("name = \"app\"", "framework = \"helidon\"\nname = \"quickstart\"")
+                            .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                }
+                zip(out, "templates/java/helidon/quickstart.g8/" + name, bytes);
+            }
         }
         List<String> asked = new ArrayList<>();
         PluginTableRegistry.missingBuiltInFetcher(table -> {
@@ -668,30 +681,17 @@ class NewProjectOpsTest {
         }
     }
 
+    /** A template tree the engine jar ships, in the checkout ({@code java/app}, {@code kotlin/library}, …). */
+    private static Path shipped(String id) {
+        return RepoRoot.dir(
+                NewProjectOpsTest.class,
+                "server/engine/src/main/resources/" + ShippedTemplates.RESOURCE_ROOT + "/" + id + ".g8");
+    }
+
     private static void zip(ZipOutputStream out, String name, byte[] bytes) throws IOException {
         out.putNextEntry(new ZipEntry(name));
         out.write(bytes);
         out.closeEntry();
-    }
-
-    @Test
-    void the_shipped_cli_template_scaffolds_its_simple_layout_with_no_layout_given(@TempDir Path temp)
-            throws Exception {
-        Path cli = RepoRoot.find(NewProjectOpsTest.class).resolve("templates/java/cli.g8");
-        assertThat(cli.resolve("default.properties")).content().contains("jk_layout=simple");
-        Path parent = Files.createDirectories(temp.resolve("apps"));
-
-        Path root = NewProjectOps.create(
-                        new NewProjectOps.Request("widget", parent.toString(), "com.acme", null, null, cli.toString()))
-                .path();
-
-        assertThat(root.resolve("src/main")).doesNotExist();
-        try (var files = Files.walk(root.resolve("src"))) {
-            assertThat(files.filter(f -> f.getFileName().toString().equals("Main.java")))
-                    .singleElement()
-                    .satisfies(
-                            main -> assertThat(root.relativize(main).toString()).doesNotContain("java/"));
-        }
     }
 
     @Test

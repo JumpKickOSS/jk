@@ -59,7 +59,7 @@ class EngineWireEnsureOnceTest {
 
     @Test
     void an_ensure_that_fails_is_attempted_once_and_its_reason_is_the_error() throws Exception {
-        EnginePaths.Paths paths = EnginePaths.resolve(tempDirs.create());
+        EnginePaths.Paths paths = resolve();
         AtomicInteger ensures = new AtomicInteger();
 
         assertThatThrownBy(() -> EngineWire.stream(paths, "{}", (reader, ch) -> "unreached", (p, v) -> {
@@ -74,7 +74,7 @@ class EngineWireEnsureOnceTest {
 
     @Test
     void a_refusal_from_ensure_is_not_retried_either() throws Exception {
-        EnginePaths.Paths paths = EnginePaths.resolve(tempDirs.create());
+        EnginePaths.Paths paths = resolve();
         AtomicInteger ensures = new AtomicInteger();
 
         assertThatThrownBy(() -> EngineWire.stream(paths, "{}", (reader, ch) -> "unreached", (p, v) -> {
@@ -88,7 +88,7 @@ class EngineWireEnsureOnceTest {
 
     @Test
     void a_dead_remembered_endpoint_is_forgotten_and_ensured_once_more() throws Exception {
-        EnginePaths.Paths paths = EnginePaths.resolve(tempDirs.create());
+        EnginePaths.Paths paths = resolve();
         EngineWire.rememberEnsured(paths, EnginePaths.activeSocket(paths)); // nothing listens there
         AtomicInteger ensures = new AtomicInteger();
 
@@ -108,7 +108,7 @@ class EngineWireEnsureOnceTest {
      */
     @Test
     void a_request_a_draining_engine_refuses_is_sent_again_after_a_fresh_ensure() throws Exception {
-        EnginePaths.Paths paths = EnginePaths.resolve(tempDirs.create());
+        EnginePaths.Paths paths = resolve();
         Files.createDirectories(paths.dir());
         AtomicInteger ensures = new AtomicInteger();
         try (ScriptedEngine engine = new ScriptedEngine(
@@ -129,7 +129,7 @@ class EngineWireEnsureOnceTest {
     /** Once the job has started, a later line is the decoder's to read, whatever it says. */
     @Test
     void a_refusal_after_the_job_started_is_not_resent() throws Exception {
-        EnginePaths.Paths paths = EnginePaths.resolve(tempDirs.create());
+        EnginePaths.Paths paths = resolve();
         Files.createDirectories(paths.dir());
         AtomicInteger ensures = new AtomicInteger();
         String refusal = ProtoLifecycle.error(EngineProtocol.ERR_SHUTTING_DOWN, "draining");
@@ -148,6 +148,16 @@ class EngineWireEnsureOnceTest {
             assertThat(ensures).hasValue(1);
             assertThat(engine.connections).hasValue(1);
         }
+    }
+
+    /**
+     * A fresh engine directory, with the short socket link an engine makes before it binds when a
+     * long temp root (a private home) puts the socket behind one: the stand-ins bind there.
+     */
+    private EnginePaths.Paths resolve() throws IOException {
+        EnginePaths.Paths paths = EnginePaths.resolve(tempDirs.create());
+        EnginePaths.reachableSocketDir(paths.dir());
+        return paths;
     }
 
     /** A Unix-socket stand-in that answers its n-th connection's request with the n-th script. */
@@ -192,7 +202,7 @@ class EngineWireEnsureOnceTest {
 
     @Test
     void an_engine_that_ensures_but_never_listens_is_ensured_at_most_twice() throws Exception {
-        EnginePaths.Paths paths = EnginePaths.resolve(tempDirs.create());
+        EnginePaths.Paths paths = resolve();
         AtomicInteger ensures = new AtomicInteger();
 
         assertThatThrownBy(() -> EngineWire.stream(
@@ -207,7 +217,7 @@ class EngineWireEnsureOnceTest {
     /** A failed ensure answers every later request of the invocation at once, with the same reason. */
     @Test
     void a_failed_ensure_is_remembered_for_the_rest_of_the_invocation() throws Exception {
-        EnginePaths.Paths paths = EnginePaths.resolve(tempDirs.create());
+        EnginePaths.Paths paths = resolve();
         AtomicInteger ensures = new AtomicInteger();
         EngineWire.Ensure failing = (p, v) -> {
             ensures.incrementAndGet();

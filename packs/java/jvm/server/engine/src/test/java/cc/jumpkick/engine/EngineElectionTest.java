@@ -110,6 +110,9 @@ class EngineElectionTest {
                 throws IOException {
             EnginePaths.Paths gen = EnginePaths.generation(paths, generation);
             Files.createDirectories(gen.dir());
+            // A long temp root (a private home) puts the socket behind the short link an engine
+            // makes before it binds (EngineElection.win); the stand-in makes it too.
+            EnginePaths.reachableSocketDir(paths.dir());
             this.lockChannel = FileChannel.open(gen.lock(), StandardOpenOption.CREATE, StandardOpenOption.WRITE);
             this.lock = lockChannel.tryLock();
             // Mirror EngineElection.win's transport choice so helloProbe can reach us on Windows
@@ -276,6 +279,7 @@ class EngineElectionTest {
         EnginePaths.Paths p = EnginePaths.resolve(tempDirs.create());
         EnginePaths.Paths gen1 = EnginePaths.generation(p, 1);
         Files.createDirectories(gen1.dir());
+        EnginePaths.reachableSocketDir(p.dir());
         // A killed engine leaves its socket and token behind; its lock, though, is free.
         Files.writeString(gen1.socket(), "stale");
         Files.writeString(gen1.token(), "stale");

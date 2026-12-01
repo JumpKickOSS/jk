@@ -3,8 +3,6 @@ package cc.jumpkick.engine;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.junit.jupiter.api.Assumptions.assumeFalse;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import cc.jumpkick.engine.savings.SavingsRates;
 import cc.jumpkick.engine.sessions.ActionRecord;
@@ -16,7 +14,6 @@ import cc.jumpkick.prices.PriceTables;
 import cc.jumpkick.repo.ReleaseVerifier;
 import cc.jumpkick.testing.DeadEndpoint;
 import cc.jumpkick.testing.FakeClock;
-import cc.jumpkick.testing.RepoRoot;
 import cc.jumpkick.updates.UpdateManifest;
 import cc.jumpkick.updates.UpdateState;
 import com.sun.net.httpserver.Headers;
@@ -45,8 +42,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.DisabledOnOs;
-import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
@@ -329,40 +324,6 @@ class UpdateCheckTest {
         assertThat(state().applied()).containsEntry("prices", later(5).toString());
         assertThat(state().pending()).isEmpty();
         assertThat(state().checked()).isEqualTo(clock.instant());
-    }
-
-    @Test
-    @DisabledOnOs(value = OS.WINDOWS, disabledReason = "the jk-updates scripts run on the publishing Linux runner")
-    void a_model_added_to_the_table_the_jk_updates_scripts_sign_is_priced_after_one_check() throws Exception {
-        assumeTrue(runs("openssl", "version"), "openssl on PATH");
-        Path repo = Files.createDirectories(dir.resolve("jk-updates"));
-        Files.write(repo.resolve("prices.toml"), table(later(5), 15.0));
-        Files.write(repo.resolve("rates.json"), rates(5));
-        Path key = dir.resolve("release-key.pem");
-        Files.writeString(
-                key,
-                "-----BEGIN PRIVATE KEY-----\n"
-                        + Base64.getMimeEncoder(64, new byte[] {'\n'})
-                                .encodeToString(releaseKey.getPrivate().getEncoded())
-                        + "\n-----END PRIVATE KEY-----\n");
-        Path assemble = RepoRoot.file(UpdateCheckTest.class, "hosting/jk-updates/scripts/assemble.sh");
-
-        Processes.Captured assembled = Processes.capture(
-                List.of("bash", assemble.toString(), repo.toString(), key.toString()), Duration.ofMinutes(1));
-        assumeFalse(assembled.output().contains("Python 3.11 or newer is required"), "a Python with tomllib");
-        assertThat(assembled.ok()).as(assembled.output()).isTrue();
-        for (String name : List.of("updates.json", "updates.json.sig", "prices.toml", "rates.json")) {
-            replies.put("/" + name, new Reply(200, Files.readAllBytes(repo.resolve(name))));
-        }
-
-        checkAndApply();
-
-        assertThat(newModelPriced()).isTrue();
-        assertThat(state().applied()).containsEntry("prices", later(5).toString());
-        assertThat(agyQuestionOnTheNewModel(SavingsRates.current(ratesFile())))
-                .as("the rates the scripts signed credit after the same check")
-                .isEqualTo(4242);
-        assertThat(state().applied()).containsKey("rates");
     }
 
     private static boolean runs(String... command) {

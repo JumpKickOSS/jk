@@ -38,13 +38,6 @@ class EngineControlsTest {
     }
 
     @Test
-    void published_tables_match_the_catalog() throws IOException {
-        String docs = Files.readString(RepoRoot.find(EngineControlsTest.class).resolve("docs/user/engine.md"));
-        assertThat(block(docs, "engine-config")).isEqualTo(EngineControls.tableMarkdown());
-        assertThat(block(docs, "engine-process")).isEqualTo(EngineControls.processMarkdown());
-    }
-
-    @Test
     void dashboard_lists_every_engine_toml_key() {
         var rows = EffectiveUserConfig.rows(Path.of("/no/such/config.toml"), k -> null);
         Set<String> keys = new LinkedHashSet<>();

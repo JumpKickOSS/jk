@@ -10,6 +10,7 @@ import cc.jumpkick.form.FieldKind;
 import cc.jumpkick.form.Form;
 import cc.jumpkick.form.FormCheck;
 import cc.jumpkick.giter8.JkTemplateToml;
+import cc.jumpkick.giter8.ShippedTemplates;
 import cc.jumpkick.testing.RepoRoot;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -39,7 +40,9 @@ class NewProjectFormTest {
 
     @Test
     void a_template_adds_its_layouts_and_its_asks_and_lends_the_form_its_language() throws Exception {
-        Path app = RepoRoot.find(NewProjectFormTest.class).resolve("templates/kotlin/app.g8");
+        Path app = RepoRoot.dir(
+                NewProjectFormTest.class,
+                "server/engine/src/main/resources/" + ShippedTemplates.RESOURCE_ROOT + "/kotlin/app.g8");
         NewProjectOps.TemplateForm template =
                 NewProjectOps.templateForm(app.toString(), null, requireNonNull(app.getParent()));
         Form form = NewProjectForm.of(template);

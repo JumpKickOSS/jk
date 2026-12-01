@@ -4,12 +4,6 @@ package cc.jumpkick.config;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import cc.jumpkick.testing.RepoRoot;
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 import org.tomlj.Toml;
 
@@ -66,17 +60,6 @@ class RetiredKeysTest {
                 .extracting(s -> s.substring(0, s.indexOf(" was retired")))
                 .containsExactly("`m2integration`", "[profiles.a] all-suites", "[test] exclude-tags");
         assertThat(RetiredKeys.found(Toml.parse(IDENTITY))).isEmpty();
-    }
-
-    @Test
-    void the_docs_table_is_the_list() throws IOException {
-        Path docs = RepoRoot.find(RetiredKeysTest.class).resolve("docs/user/projects.md");
-        Matcher m = Pattern.compile("(?s)<!-- retired-keys:start -->.*?<!-- retired-keys:end -->")
-                .matcher(Files.readString(docs));
-        assertThat(m.find()).as("%s has no retired-keys markers", docs).isTrue();
-        assertThat(m.group())
-                .as("%s's retired-keys table is RetiredKeys.markdown(); paste it again", docs)
-                .isEqualTo(RetiredKeys.markdown());
     }
 
     /** A manifest that is valid but for {@code r}. */
