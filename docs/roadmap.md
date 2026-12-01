@@ -50,11 +50,15 @@ direction, this file wins and `plan.md` is to be brought into line.
 
 7. **Batteries for the first release** (JK-K0AB1, 2026-12-01; reversible): **Quarkus is in**
    (branch `quarkus`: build, tests, image; `jk native` of a Quarkus application refused, no dev
-   mode). JavaFX, Grails, Hibernate, IntelliJ and Android stay refused loudly until each has its
-   own decision; what Quarkus needed of the bridge (a product of the classes the packager reads,
-   steps that feed the test JVMs, the runtime entries and routed repositories handed to a step,
-   closures a plugin resolves for the lock) is in place for them, the class-replacing step
-   (Hibernate's enhancer) and the test classpath contribution (JavaFX) are not.
+   mode). **Hibernate is in** (branch `batteries2`: its enhancer as a step that replaces the
+   compiled classes, which the jar and every test JVM read). **JavaFX is in** (branch
+   `batteries2`: the OpenJFX modules on the module path of the test JVMs and `jk run`; `jk image`
+   and `jk native` of a JavaFX application refused; the lock pins the locking machine's platform
+   jar, as under jk 0.60.0). Grails, IntelliJ and Android stay refused loudly until each has its
+   own decision; the bridge forms Quarkus, Hibernate and JavaFX needed (a product of the classes
+   the packager reads, steps that feed the test JVMs, runtime entries and routed repositories
+   handed to a step, closures a plugin resolves for the lock, a step that replaces the classes, a
+   plugin's JVM modules) are in place for them.
 
 ## Two products, one engine
 
@@ -332,7 +336,10 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   stems, `jk import` on the client's `JAVA_HOME`, Gradle test argument providers (mockito-errorprone
   14/0), and cached `--aot-cache`/jlink startup caches (`keepTimes`). **Branch `quarkus`**:
   02-services/quarkus-rest passes build, test, `jk test -g`, guard and image (its `jk run` needs a
-  database, as under the Java-only jk). Left: six battery scenarios, the
+  database, as under the Java-only jk). **Branch `batteries2`**: 02-services/spring-boot-jpa-enhanced
+  passes lock, build, test, run and guard, 04-clients/javafx-desktop lock, build, test and guard
+  (its `jk run` stops at "Unable to open DISPLAY" here, as the Java-only jk's). Left: four battery
+  scenarios (Grails, Android ×2, IntelliJ), the
   plugin SPI and `jk trust plugin` (jk-plugin's consumer), netty's overlay without its checkout,
   `jk dev`. Every other absent or partial row is marked "not needed for the first
   release" in `docs/parity.md`. Three Go repositories with no `jk.toml` (one module, cgo, a

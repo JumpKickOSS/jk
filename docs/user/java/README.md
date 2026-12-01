@@ -90,6 +90,51 @@ model the `quarkus-test-model` step writes. `jk image` ships the `quarkus-app/` 
 build analytics are off in every step and test JVM. Not done: `jk native` (Quarkus computes its
 own native-image arguments; refused), dev mode.
 
+## Hibernate
+
+`[java.hibernate]` runs Hibernate's build-time bytecode enhancement (jk 0.60.0's flat `[hibernate]`
+table is the same table; `jk-manifest-rewrite` writes it):
+
+```toml
+[java.hibernate]
+enhance                = true
+lazy-initialization    = true    # default true: @Basic(fetch = LAZY) is honoured
+dirty-tracking         = true    # default true: the entity records its own changes
+association-management = false   # default false: one side of a bidirectional association sets the other
+extended-enhancement   = false   # default false: field access from outside goes through the accessors
+```
+
+The `hibernate-enhance` step runs the enhancer of the project's own `hibernate-core` (from its
+runtime classpath) over the compiled classes, after the compile. It is cached on the classes, that
+classpath and the switches. From then on the enhanced classes are the member's classes for
+everything that runs or ships them: the jar (or Spring Boot's boot jar), the member's tests, the
+tests of the members that depend on it, `jk run`, the fat jar and the war. Compiles against the
+member, the code graph and the IDE model read the classes as javac wrote them. `jk compile` does not
+enhance.
+
+## JavaFX
+
+`[java.javafx]` puts the OpenJFX modules on the module path of the test JVMs and of `jk run`, as
+`javafx-maven-plugin` and the `org.openjfx.javafxplugin` Gradle plugin do (jk 0.60.0's flat
+`[javafx]` table is the same table):
+
+```toml
+[java.javafx]
+modules = ["javafx.controls", "javafx.fxml"]   # passed as --add-modules (the default)
+
+[java.dependencies]
+javafx-controls = { group = "org.openjfx", version = "27.0.1" }
+javafx-fxml     = { group = "org.openjfx", version = "27.0.1" }
+```
+
+The OpenJFX jars are ordinary dependencies. OpenJFX publishes a native jar per platform, and the
+lock pins the jar of the machine that locked (`linux`, `linux-aarch64`, `mac`, `mac-aarch64` or
+`win`). A lock is therefore per platform, as under jk 0.60.0; keep it out of version control. Every
+runtime jar that declares a `javafx.*` module joins the module path. `jk run` starts the program
+with the launch layout's `target/launch/modules/` as its module path. Tests that touch the UI need
+a display or a headless toolkit of the project's own. Refused: `jk image` and `jk native` of a
+JavaFX application, which would start it without the module path.
+
 ## How it performs
 
 On the old jk's own Java tree (65 members, about 6,000 sources), `jk build -S` compiles and packages
@@ -105,9 +150,10 @@ resident memory.
 - The member `clients/intellij` of jk's tree does not build: `[java.intellij]` is not supported.
 - Quarkus builds, tests and ships its image (below); `jk native` of a Quarkus application is refused
   and there is no dev mode.
-- Not carried by the plugin bridge (refused or warned): Helidon, JavaFX, Grails,
-  Hibernate, Android, IntelliJ, lint, schema-registry, third-party `[plugins]` and plugin
-  commands. Carried but untested here: avro, openapi, jooq, jaxb, json-schema, asyncapi and
+- Hibernate's enhancement and JavaFX's module path are carried (above); `jk image` and `jk native` of
+  a JavaFX application are refused.
+- Not carried by the plugin bridge (refused or warned): Helidon, Grails, Android, IntelliJ, lint,
+  schema-registry, third-party `[plugins]` and plugin commands. Carried but untested here: avro, openapi, jooq, jaxb, json-schema, asyncapi and
   others. Tested: antlr, protobuf, Spring Boot.
 - No KSP or kapt (so `kotlin/micronaut/hello` fails its test), no Dokka, scaladoc or groovydoc,
   no Kotlin and Groovy in one member. Spock, Kotest and scalafmt are untested.

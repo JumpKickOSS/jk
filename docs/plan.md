@@ -981,7 +981,7 @@ scratch), as ArchUnit's `DoNotIncludeTests` expects. `Unsupported`: a member pla
 an error, not a warning with exit 0; a table jk's model refuses is said not built; build logic
 is warned about. `TestJavaDayOneExamples` runs a pack program's check as written. Not done:
 Lint, build variants, running build logic, the batteries whose Java was not cut (Quarkus,
-carried since branch `quarkus`; Android, JavaFX, Grails, Hibernate, IntelliJ, Lint), third-party plugins, `--aot-cache`, `jk dev`
+carried since branch `quarkus`, Hibernate and JavaFX since branch `batteries2`; Android, Grails, IntelliJ, Lint), third-party plugins, `--aot-cache`, `jk dev`
 (`docs/parity-audit.md` section 7).
 
 **Lint, build variants and build logic (branch `exrows`, worker S19, JK-N2DEW, JK-E3648, JK-TMS3R,
@@ -1035,6 +1035,28 @@ Go `TestJavaSaysWhatItDoesNotBuild/quarkus` (now built and planned) and e2e `Tes
 endpoint, one `@QuarkusTest`; network). quarkus-getting-started builds and tests 2/0/0
 (`docs/scoreboard.md` note 55) and jk-examples 02-services/quarkus-rest passes build, test,
 `jk test -g` (Dev Services on Podman), guard and image (`e2e/BENCH.md`, "Branch `quarkus`").
+
+**Hibernate and JavaFX (branch `batteries2`, worker S49, JK-K0AB1, 2026-12-01).** jk's two plugins
+are in `packs/java/jvm/plugins/hibernate` and `plugins/javafx` (their classes as jk 0.60.0 shipped
+them; Hibernate's three test classes pass in the tree) and laid down beside the pack. Two bridge
+forms, neither named for a framework. A step that replaces the compiled classes
+(`transformsClasses`, `PH/ClassesTransform.java`): it reads the compile's classes and writes the
+tree again, is planned where the jar is, and its output is the member's classes for everything
+that runs or ships them (the jar or a plugin's packager, the member's test JVMs and those of the
+members that depend on it, the fat jar, the war, the minified jar, the coverage report), while
+compiles against the member read javac's classes by interface and the graph facts stay the
+compile's; one such step per member. A plugin's JVM modules (`[contribute.jvm-modules]`,
+`PH/JvmModules.java`): the plan carries the prefix and the modules to add, the test worker puts
+every classpath jar that declares a module under the prefix on each test JVM's module path with
+`--add-modules` (`StepJvmArgs`), and `jk run`'s launch layout copies those jars into `modules/`
+beside `lib/`, the program's `--module-path`. Refused loudly: `jk image` and `jk native` of a
+member with such a contribution. The OpenJFX platform jar in the lock is the locking host's, as
+under jk 0.60.0. Tests that failed before: `PluginsTest` (a classes transform is run and is no
+check; both carried), `JvmModulesTest`, Go `TestJavaSaysWhatItDoesNotBuild/javafx` and
+`/hibernate` (built, not refused), e2e `TestJavaHibernate` and `TestJavaJavaFX` (network).
+jk-examples 02-services/spring-boot-jpa-enhanced passes lock, build, test (6 cases), run and guard;
+04-clients/javafx-desktop passes lock, build, test (3) and guard, and its `jk run` stops at "Unable
+to open DISPLAY" as jk 0.60.0's does here (`e2e/BENCH.md`, "Branch `batteries2`").
 
 **The scenarios that still failed (branch `rows3`, worker S23, JK-RM3D1, JK-VV62Q, JK-XZR95,
 JK-Y4SZB, JK-H8AW4, JK-01Z3N, JK-GTPA4, 2026-11-30).** 13 of 13 templates and 40 of 49 scenarios
