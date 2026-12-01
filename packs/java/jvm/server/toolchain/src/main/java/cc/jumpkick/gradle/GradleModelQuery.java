@@ -211,6 +211,12 @@ public final class GradleModelQuery implements GradleBuildImport.ModelSource {
                     "-Dorg.gradle.configuration-cache=false",
                     "-Dorg.gradle.configureondemand=false",
                     "-Dorg.gradle.welcome=never",
+                    // A build whose logic is Kotlin (buildSrc, a kotlin-dsl included build) compiles
+                    // it while configuring: in Gradle's own single-use daemon, which ends with this
+                    // command, not in a Kotlin daemon that outlives it (mockito's held 1.2 GiB into
+                    // the build after the import).
+                    "-Pkotlin.compiler.execution.strategy=in-process",
+                    "-Dkotlin.compiler.execution.strategy=in-process",
                     "-Pjk.import.out=" + out,
                     "-Pjk.import.plugins=" + String.join(",", pluginIds),
                     "-Pjk.import.rules=" + rules,

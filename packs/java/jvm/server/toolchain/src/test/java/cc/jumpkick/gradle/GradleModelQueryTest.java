@@ -77,6 +77,11 @@ class GradleModelQueryTest {
         List<String> seen = Files.readAllLines(args);
         assertThat(seen).contains("--init-script", "--no-daemon", "--console=plain", ":jkImportModel");
         assertThat(seen).contains("-Pjk.import.plugins=java,org.springframework.boot");
+        // No Kotlin daemon left behind by a build whose logic compiles while it configures.
+        assertThat(seen)
+                .contains(
+                        "-Pkotlin.compiler.execution.strategy=in-process",
+                        "-Dkotlin.compiler.execution.strategy=in-process");
         assertThat(seen).anySatisfy(a -> assertThat(a).startsWith("-Pjk.import.out="));
         int init = seen.indexOf("--init-script");
         assertThat(seen.get(init + 1)).endsWith("jk-import-model.init.gradle");
