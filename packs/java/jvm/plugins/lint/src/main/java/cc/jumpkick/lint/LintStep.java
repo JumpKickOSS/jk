@@ -53,6 +53,15 @@ final class LintStep {
 
     private LintStep() {}
 
+    /**
+     * The lint tool's JVM grows its heap only when collecting takes more than a fifth of the time
+     * and gives back what a collection leaves over 30 % free, under the JVM's own ceiling: with
+     * none of it, Checkstyle over commons-collections held 1.2 GiB beside the build (a quarter of
+     * RAM is its ceiling), where Maven runs it inside its own JVM. As the pack's test JVMs.
+     */
+    static final List<String> TOOL_JVM_FLAGS =
+            List.of("-XX:GCTimeRatio=4", "-XX:MinHeapFreeRatio=10", "-XX:MaxHeapFreeRatio=30");
+
     static void run(TaskExec exec, LintTool tool) throws Exception {
         run(exec, tool, null);
     }
@@ -101,8 +110,13 @@ final class LintStep {
         List<String> args = arguments(tool, exec, config, roots, report, run);
         exec.label(label + " (" + roots.size() + (roots.size() == 1 ? " root" : " roots") + ")");
         List<String> output = new ArrayList<>();
-        int exit = exec.java().classpath(classpath).mainClass(tool.main()).args(args).cwd(exec.moduleDir()).stream(
-                output::add);
+        int exit = exec.java()
+                .args(TOOL_JVM_FLAGS)
+                .classpath(classpath)
+                .mainClass(tool.main())
+                .args(args)
+                .cwd(exec.moduleDir())
+                .stream(output::add);
         // Checkstyle opens its -o file before it reads the configuration, so a rule set it cannot
         // load leaves an empty report behind it: that is a failed run, not a clean one.
         List<String> tail = output.subList(Math.max(0, output.size() - TAIL), output.size());
