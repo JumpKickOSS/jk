@@ -57,9 +57,10 @@ type PlanCacheStats struct {
 	Hits, Misses, Stored int64
 	// Settled counts entries re-stamped in the background once their racy inputs settled.
 	Settled int64
-	// Entries and Bytes are what the cache holds now.
-	Entries int
-	Bytes   int64
+	// Entries and Bytes are what the cache holds now; Reports of the entries are test/collect
+	// answers (kept by the reports' content, not by stamps).
+	Entries, Reports int
+	Bytes            int64
 }
 
 type planMemo struct {
@@ -148,7 +149,7 @@ const settleTries = 3
 // (a checkout or copy right before a build) is then verified by content once, off the next
 // build's path, instead of by that build. An input that moved is left for get to find.
 func (pm *planMemo) settleLater(key string, e *memoEntry, tries int) {
-	w := e.stamps.window
+	w := e.stamps.settleAfter()
 	time.AfterFunc(w+w/8+10*time.Millisecond, func() {
 		pm.mu.Lock()
 		st := e.stamps
@@ -178,7 +179,7 @@ func (s *stampSet) racy() bool {
 		return false
 	}
 	for _, f := range s.files {
-		if f.exists && f.stamp.Racy(s.taken, s.window) {
+		if f.exists && f.stamp.Racy(s.taken, s.win(f.stamp)) {
 			return true
 		}
 	}
@@ -204,6 +205,9 @@ func (m *Manager) PlanCacheStats() PlanCacheStats {
 	st.Entries = len(m.memo.entries)
 	for _, e := range m.memo.entries {
 		st.Bytes += int64(len(e.result))
+		if e.stamps == nil {
+			st.Reports++
+		}
 	}
 	return st
 }
@@ -495,14 +499,14 @@ func (m *Manager) collectCall(ctx context.Context, h *Host, p protocol.CollectPa
 }
 
 // reportDigest digests a report: a file's content, or a directory's files (names and content).
+// Files go through the digest memo (sumFile): a replay of an unchanged report reads it by stat.
 func reportDigest(p string) (string, error) {
 	fi, err := os.Stat(p)
 	if err != nil {
 		return "", err
 	}
 	if !fi.IsDir() {
-		dg, _, err := cas.SumFile(p)
-		return dg.String(), err
+		return sumFile(p, fi)
 	}
 	hs := sha256.New()
 	n := 0
@@ -513,14 +517,25 @@ func reportDigest(p string) (string, error) {
 		if n++; n > packDirMaxFiles {
 			return errTooMany
 		}
-		dg, _, err := cas.SumFile(q)
+		info, err := e.Info()
+		if err != nil {
+			return err
+		}
+		var dg string
+		if info.Mode().IsRegular() {
+			dg, err = sumFile(q, info)
+		} else { // a link: its target's content, read whole
+			var d cas.Digest
+			d, _, err = cas.SumFile(q)
+			dg = d.String()
+		}
 		if err != nil {
 			return err
 		}
 		rel, _ := filepath.Rel(p, q)
 		hs.Write([]byte(filepath.ToSlash(rel)))
 		hs.Write([]byte{0})
-		hs.Write(dg[:])
+		hs.Write([]byte(dg))
 		return nil
 	})
 	return hex.EncodeToString(hs.Sum(nil)), err
@@ -530,8 +545,8 @@ func reportDigest(p string) (string, error) {
 // stamp and listing.
 type stampSet struct {
 	taken time.Time
-	// window is the racy window the set was stamped under (racyWindow then): a background
-	// settle reads it, never the package variable.
+	// window is the racy window the set was stamped under (racyWindow then: negative for each
+	// entry's file system's, win): a background settle reads it, never the package variable.
 	window time.Duration
 	skip   string // the output root: never part of a tree
 	files  map[string]fileStamp
@@ -552,6 +567,33 @@ type dirStamp struct {
 	stamp   fstamp.Stamp
 	listing cas.Digest // of the sorted entry names and kinds, read when the stamp was racy
 	listed  bool
+}
+
+// win is the racy window of an entry of stamp st: the set's, else its file system's.
+func (s *stampSet) win(st fstamp.Stamp) time.Duration {
+	if s.window >= 0 {
+		return s.window
+	}
+	return fstamp.WindowFor(st)
+}
+
+// settleAfter is how long after the set was stamped every racy entry has left its window.
+func (s *stampSet) settleAfter() time.Duration {
+	if s.window >= 0 {
+		return s.window
+	}
+	var w time.Duration
+	for _, f := range s.files {
+		if f.exists && f.stamp.Racy(s.taken, s.win(f.stamp)) {
+			w = max(w, s.win(f.stamp))
+		}
+	}
+	for _, d := range s.dirs {
+		if d.listed {
+			w = max(w, s.win(d.stamp))
+		}
+	}
+	return w
 }
 
 func newStampSet(taken time.Time, skip string) *stampSet {
@@ -599,7 +641,7 @@ func (s *stampSet) addDecl(decl *protocol.PlanCacheDecl, dirs []string, root, ho
 // addReported stamps what an answer said it read, after the answer: a file written since the
 // request was sent (or too close to it to tell) makes the answer unfit to keep.
 func (s *stampSet) addReported(r *protocol.PlanReads) bool {
-	fresh := func(st fstamp.Stamp) bool { return !st.Changed().Before(s.taken.Add(-s.window)) }
+	fresh := func(st fstamp.Stamp) bool { return !st.Changed().Before(s.taken.Add(-s.win(st))) }
 	for _, p := range r.Files {
 		if !filepath.IsAbs(p) || !s.addFile(p) {
 			return false
@@ -708,7 +750,7 @@ func (s *stampSet) addListing(dir string) bool {
 		return false
 	}
 	ds := dirStamp{exists: true, stamp: st}
-	if st.Racy(s.taken, s.window) {
+	if st.Racy(s.taken, s.win(st)) {
 		ents, err := os.ReadDir(dir)
 		if err != nil {
 			return false
@@ -746,7 +788,7 @@ func (s *stampSet) addTree(root string) bool {
 			return false
 		}
 		ds := dirStamp{exists: true, stamp: st}
-		if st.Racy(s.taken, s.window) {
+		if st.Racy(s.taken, s.win(st)) {
 			ds.listing, ds.listed = listingDigest(ents), true
 		}
 		s.dirs[dir] = ds
@@ -851,14 +893,14 @@ func (s *stampSet) check() (bool, *stampSet) {
 		if err != nil || !f.exists || fi.IsDir() {
 			return false, nil
 		}
-		if st == f.stamp && !st.Racy(s.taken, s.window) {
+		if st == f.stamp && !st.Racy(s.taken, s.win(st)) {
 			continue
 		}
 		dg, _, err := cas.SumFile(p)
 		if err != nil || dg != f.digest {
 			return false, nil
 		}
-		if !st.Racy(now, s.window) {
+		if !st.Racy(now, s.win(st)) {
 			renew().files[p] = fileStamp{exists: true, stamp: st, digest: dg}
 		}
 	}
@@ -878,7 +920,7 @@ func (s *stampSet) check() (bool, *stampSet) {
 			if err != nil || listingDigest(ents) != d.listing {
 				return false, nil
 			}
-			if !st.Racy(now, s.window) {
+			if !st.Racy(now, s.win(st)) {
 				renew().dirs[p] = dirStamp{exists: true, stamp: st}
 			}
 		}

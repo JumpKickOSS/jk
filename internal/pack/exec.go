@@ -65,6 +65,12 @@ type RunOptions struct {
 	// RerunTests runs every test action (one that reports tests) as Force does; the others keep
 	// their cache.
 	RerunTests bool
+	// ReplayCounts: a test action served from the cache sends its containers (which carry the
+	// counts), its diagnostics and any case that did not pass, not each passed or skipped case
+	// (a client that shows only failures, the job's submitter, asked for no more). The cases stay
+	// in the action's restored report. Unset, every case is sent again, as a client that prints
+	// every event (-O jsonl) asks.
+	ReplayCounts bool
 	// OnProcess, when set, hears every exec action's process as it starts (the leader of its
 	// process group or job) and returns what to call when it ended: the job's suspend stops and
 	// continues them. Processes of shared workers are not reported (other jobs use them).
@@ -301,7 +307,8 @@ func (x *Executor) Check(ctx context.Context, n *sched.Node) (bool, error) {
 			seen = &seenOuters{next: x.opts.Sink, names: map[string]bool{}}
 			ev.sink = seen
 		}
-		x.collectReports(ctx, pa, outs, ev, from, nil)
+		countsOnly := pa.Tests != nil && x.opts.ReplayCounts
+		x.collectReportsAs(ctx, pa, outs, ev, from, nil, countsOnly)
 		tReports = time.Now()
 		if seen != nil {
 			// A green run that left settled containers out was stored without them: they are in
@@ -1579,6 +1586,12 @@ func (p *prepared) inputPaths(name string) []string {
 // then the record's creation, stamped on the results). Best effort: a pack that cannot read them
 // is logged.
 func (x *Executor) collectReports(ctx context.Context, pa *PlannedAction, outs map[string]OutputInfo, ev *stepEvents, replayedFrom int64, tail *reportTail) {
+	x.collectReportsAs(ctx, pa, outs, ev, replayedFrom, tail, false)
+}
+
+// collectReportsAs is collectReports; countsOnly (a replay for RunOptions.ReplayCounts) leaves
+// out the cases that passed or were skipped.
+func (x *Executor) collectReportsAs(ctx context.Context, pa *PlannedAction, outs map[string]OutputInfo, ev *stepEvents, replayedFrom int64, tail *reportTail, countsOnly bool) {
 	if len(pa.Reports) == 0 {
 		return
 	}
@@ -1597,7 +1610,7 @@ func (x *Executor) collectReports(ctx context.Context, pa *PlannedAction, outs m
 		}
 		if r.Format == protocol.ReportJSONL {
 			if !tail.followed(o.Path) {
-				readJSONLReport(o.Path, replayedFrom, ev.worker)
+				readJSONLReportAs(o.Path, replayedFrom, ev.worker, countsOnly)
 			}
 			continue
 		}
@@ -1631,6 +1644,9 @@ func (x *Executor) collectReports(ctx context.Context, pa *PlannedAction, outs m
 			ev.sink.Event(&protocol.DiagnosticEvent{Member: pa.Member, Step: pa.ID, Diagnostic: d})
 		}
 		for _, c := range r.Cases {
+			if countsOnly && quietCase(c) {
+				continue
+			}
 			if replayedFrom > 0 && c.ReplayedFrom == 0 {
 				c.ReplayedFrom = replayedFrom
 			}

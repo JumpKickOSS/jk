@@ -44,6 +44,11 @@ func reportFiles(p string) []string {
 // returns the offset after the last complete line (a line still being written waits, unless final:
 // the writer is done, and a last line without its newline counts).
 func readReportLines(p string, from int64, final bool, emit func(protocol.WorkerEvent)) int64 {
+	return readReportLinesSkipping(p, from, final, nil, emit)
+}
+
+// readReportLinesSkipping is readReportLines, leaving out the lines skip says (nil: none).
+func readReportLinesSkipping(p string, from int64, final bool, skip func([]byte) bool, emit func(protocol.WorkerEvent)) int64 {
 	f, err := os.Open(p)
 	if err != nil {
 		return from
@@ -60,7 +65,10 @@ func readReportLines(p string, from int64, final bool, emit func(protocol.Worker
 		}
 		from += int64(len(line))
 		line = bytes.TrimSpace(line)
-		if len(line) == 0 {
+		if len(line) == 0 || (skip != nil && skip(line)) {
+			if err != nil {
+				return from
+			}
 			continue
 		}
 		var ev protocol.ReportLine
@@ -149,7 +157,16 @@ func (t *reportTail) followed(path string) bool {
 // readJSONLReport forwards every line of a jk:jsonl report output (a file, or a directory's
 // files), stamping replayedFrom on a cache hit's replay.
 func readJSONLReport(path string, replayedFrom int64, emit func(protocol.WorkerEvent)) {
+	readJSONLReportAs(path, replayedFrom, emit, false)
+}
+
+// readJSONLReportAs is readJSONLReport; countsOnly leaves out the cases that passed or were
+// skipped (quietCase), most without decoding their lines (quietCaseLine).
+func readJSONLReportAs(path string, replayedFrom int64, emit func(protocol.WorkerEvent), countsOnly bool) {
 	stamp := func(ev protocol.WorkerEvent) {
+		if countsOnly && ev.Case != nil && quietCase(*ev.Case) {
+			return
+		}
 		if replayedFrom > 0 {
 			switch {
 			case ev.Diagnostic != nil && ev.Diagnostic.ReplayedFrom == 0:
@@ -168,7 +185,28 @@ func readJSONLReport(path string, replayedFrom int64, emit func(protocol.WorkerE
 		}
 		emit(ev)
 	}
-	for _, f := range reportFiles(path) {
-		readReportLines(f, 0, true, stamp)
+	var skip func([]byte) bool
+	if countsOnly {
+		skip = quietCaseLine
 	}
+	for _, f := range reportFiles(path) {
+		readReportLinesSkipping(f, 0, true, skip, stamp)
+	}
+}
+
+// quietCase says whether c is a case a replay for counts leaves out: one that passed or was
+// skipped on its first attempt (a re-run's pass is counted by its own case).
+func quietCase(c protocol.TestResult) bool {
+	return (c.Outcome == protocol.TestPassed || c.Outcome == protocol.TestSkipped) && c.Attempt <= 1
+}
+
+// quietCaseLine says, without decoding it, whether a report line is a case quietCase leaves out:
+// a test-case line whose outcome is passed or skipped and that names no attempt. The quotes of a
+// key and value are unescaped only outside a string, so the pairs cannot come from a message or
+// output; a line written another way is decoded and judged by quietCase.
+func quietCaseLine(line []byte) bool {
+	if !bytes.HasPrefix(line, []byte(`{"type":"test-case",`)) || bytes.Contains(line, []byte(`"attempt":`)) {
+		return false
+	}
+	return bytes.Contains(line, []byte(`"outcome":"passed"`)) || bytes.Contains(line, []byte(`"outcome":"skipped"`))
 }

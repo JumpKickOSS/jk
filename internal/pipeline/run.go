@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -13,6 +14,7 @@ import (
 
 	"jumpkick.build/jk/internal/creds"
 	"jumpkick.build/jk/internal/daemon"
+	"jumpkick.build/jk/internal/fstamp"
 	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/phases"
 	"jumpkick.build/jk/internal/proc"
@@ -79,6 +81,7 @@ func (p *Pipeline) runVerb(ctx context.Context, job *daemon.Job, verb string, re
 	if err != nil {
 		return configFailure(emit, err), nil
 	}
+	probeWindows(workspace.OutputDir(p.cfg.Home, loc.Root), filepath.Join(p.cfg.Home, "cache"))
 	if p.admit != nil {
 		// Waits only while jkd's own memory is near its limit (after a collection shows it is):
 		// a job started then would push the daemon past it.
@@ -252,14 +255,20 @@ func (p *Pipeline) runVerb(ctx context.Context, job *daemon.Job, verb string, re
 	p.prefetchPackages(ctx, plan, fetcher)
 	x := mgr.Executor(plan, pack.RunOptions{Sink: pack.EventSinkFunc(r.packEvent), LookupEnv: env.lookup, Env: env.environ(), Force: req.Force, Offline: req.Offline,
 		Packages: fetcher, OnProcess: procs.add,
-		Quarantined: r.quarantineHolds(w.Root), RerunTests: req.RerunTests})
+		Quarantined: r.quarantineHolds(w.Root), RerunTests: req.RerunTests,
+		// A submitter that streams only failed cases needs no replayed passing case: the
+		// containers carry the counts, the restored report each case.
+		ReplayCounts: job.Request.FailedCasesOnly})
 	mode := sched.FailFast
 	if req.KeepGoing {
 		mode = sched.KeepGoing
 	}
 	r.x = x
 	schedStart := time.Now()
-	defer func() { phases.Mark("outcome", schedStart) }()
+	defer func() {
+		st := mgr.PlanCacheStats()
+		phases.Mark("outcome", schedStart, "planCacheEntries", st.Entries, "reportEntries", st.Reports)
+	}()
 	res, err := p.sched.Run(ctx, sched.Job{
 		ID: "job-" + strconv.FormatInt(job.ID, 10), Graph: plan.Graph, Mode: mode, MaxParallel: req.Workers,
 		Runner: sched.RunnerFunc(func(ctx context.Context, n *sched.Node, step *sched.Step) error {
@@ -290,6 +299,18 @@ func (p *Pipeline) runVerb(ctx context.Context, job *daemon.Job, verb string, re
 		out.Run = cmd
 	}
 	return out, nil
+}
+
+// probeWindows learns, off the job's path, the racy window of the file systems of the workspace's
+// output directory (where its outputs are written, and on most machines its sources) and of jkd's
+// cache, once per device (fstamp.Probe): until it lands, a stamp keeps the 2 s window. A directory
+// that is not there yet (no build has written outputs) is probed by a later job.
+func probeWindows(dirs ...string) {
+	for _, d := range dirs {
+		if fi, err := os.Stat(d); err == nil && fi.IsDir() {
+			go fstamp.Probe(d)
+		}
+	}
 }
 
 // packMembers turns member ids into the pack manager's members, and collects the toolchain

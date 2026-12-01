@@ -200,3 +200,67 @@ func TestSettledContainersAreLeftOut(t *testing.T) {
 		t.Fatalf("--rerun: %v %q", statuses(r), report)
 	}
 }
+
+// TestReplayCountsLeavesPassedCasesOut: a test step served from the cache, for a submitter that
+// shows only failures (RunOptions.ReplayCounts), sends its containers, which carry the counts, and
+// no passed case; without it every case is sent again.
+func TestReplayCountsLeavesPassedCasesOut(t *testing.T) {
+	w := newWS(t, []string{"toy"})
+	lib := w.member("lib", "toy", `{"tests":"pass Steady/a\npass Steady/b\npass Other/c"}`, map[string]string{"src/a.txt": "x\n"})
+	if r, _ := w.runX(w.plan(lib), RunOptions{}); !r.Success {
+		t.Fatalf("first run: %v", statuses(r))
+	}
+	w.reset()
+	r, _ := w.runX(w.plan(lib), RunOptions{ReplayCounts: true})
+	if r.Nodes["lib:toy:test"].Status != sched.CachedHit {
+		t.Fatalf("second run: %v", statuses(r))
+	}
+	tests := 0
+	for _, c := range w.containers() {
+		tests += c.Tests
+		if c.ReplayedFrom == 0 {
+			t.Errorf("container %v not marked replayed", c.Container)
+		}
+	}
+	if n := len(w.cases()); n != 0 || tests != 3 {
+		t.Fatalf("a replay for counts sent %d cases and containers counting %d tests, want 0 and 3", n, tests)
+	}
+	w.reset()
+	if r, _ := w.runX(w.plan(lib), RunOptions{}); r.Nodes["lib:toy:test"].Status != sched.CachedHit || len(w.cases()) != 3 {
+		t.Fatalf("a replay for every case sent %d cases", len(w.cases()))
+	}
+}
+
+// TestJSONLReplayForCounts: a jk:jsonl report replayed for counts forwards its diagnostics, its
+// containers, the cases that did not pass and a re-run's attempt, and drops the passed and
+// skipped cases, whatever the spacing of their lines.
+func TestJSONLReplayForCounts(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "results.jsonl")
+	lines := []string{
+		`{"type":"test-case","result":{"test":{"container":["A"],"case":"a"},"outcome":"passed","durationMs":3}}`,
+		`{"type":"test-case","result":{"test":{"container":["A"],"case":"b"},"outcome":"skipped"}}`,
+		`{"type": "test-case", "result": {"test": {"container": ["A"], "case": "spaced"}, "outcome": "passed"}}`,
+		`{"type":"test-case","result":{"test":{"container":["A"],"case":"c"},"outcome":"failed","message":"\"outcome\":\"passed\""}}`,
+		`{"type":"test-case","result":{"test":{"container":["A"],"case":"d"},"outcome":"passed","attempt":2}}`,
+		`{"type":"test-container","result":{"container":["A"],"tests":5,"failed":1,"skipped":1,"durationMs":9}}`,
+		`{"type":"diagnostic","diagnostic":{"severity":"warning","message":"w"}}`,
+	}
+	if err := os.WriteFile(p, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	readJSONLReportAs(p, 42, func(ev protocol.WorkerEvent) {
+		switch {
+		case ev.Case != nil:
+			got = append(got, "case "+ev.Case.Test.Case)
+		case ev.Container != nil:
+			got = append(got, "container")
+		case ev.Diagnostic != nil:
+			got = append(got, "diagnostic")
+		}
+	}, true)
+	want := []string{"case c", "case d", "container", "diagnostic"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("forwarded %v, want %v", got, want)
+	}
+}

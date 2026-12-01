@@ -183,14 +183,20 @@ func (r *Recorder) settle(state RunState, reason string) {
 		// still written.
 		r.latest = ""
 	}
+	t0 := time.Now()
 	r.fail(r.j.finalizeFiles(r.ws, r.rec, r.acc.report(), r.latest, false))
+	t1 := time.Now()
 	r.fail(r.j.writeRecord(r.ws.key, r.rec))
+	t2 := time.Now()
 	r.j.setSummary(r.ws, r.rec)
 	r.j.mu.Lock()
 	delete(r.j.live, r)
 	r.j.mu.Unlock()
 	_, err := r.j.pruneWorkspace(r.ws)
 	r.fail(err)
+	if phases.On() {
+		phases.Mark("journal.parts", t0, "finalizeUs", t1.Sub(t0).Microseconds(), "recordUs", t2.Sub(t1).Microseconds(), "pruneUs", time.Since(t2).Microseconds())
+	}
 	// Everything is on disk: the cases and containers go with the accumulator, which a daemon
 	// that keeps the settled job for late attachers would otherwise hold for every run.
 	r.acc = nil
