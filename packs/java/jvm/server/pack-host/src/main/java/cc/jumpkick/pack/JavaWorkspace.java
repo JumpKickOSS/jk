@@ -46,7 +46,13 @@ final class JavaWorkspace {
     /** The jk workspace root owning {@code dir}, or null when there is none (no jk-format lock, a lone project). */
     static @Nullable Path rootOf(Path dir) {
         Path key = dir.toAbsolutePath().normalize();
-        return ROOTS.computeIfAbsent(key, JavaWorkspace::locate).orElse(null);
+        Optional<Path> root = ROOTS.computeIfAbsent(key, JavaWorkspace::locate);
+        if (root.isPresent() && lockFile(root.get()) == null) {
+            // jk lock wrote jkd's lock over the Java jk's (a migration): no longer a jk workspace.
+            ROOTS.remove(key);
+            root = ROOTS.computeIfAbsent(key, JavaWorkspace::locate);
+        }
+        return root.orElse(null);
     }
 
     private static Optional<Path> locate(Path dir) {

@@ -4,6 +4,7 @@ package cc.jumpkick.pack;
 import cc.jumpkick.config.JkBuildParseException;
 import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.host.ManifestNames;
+import cc.jumpkick.library.LibraryCatalog;
 import cc.jumpkick.jsonl.MiniJson;
 import cc.jumpkick.layout.SourceLayout;
 import cc.jumpkick.model.Dependency;
@@ -554,7 +555,7 @@ final class Members {
                     if (jkWorkspace) continue;
                     // In jkd's workspace the root's [workspace.java.dependencies] is that catalog
                     // (what jk import writes for a parent POM's pins): its coordinate.
-                    String[] pinned = catalogEntry(p, ref);
+                    String[] pinned = catalogEntry(p, ref, Path.of(J.str(p, "dir", ".")));
                     if (pinned != null) {
                         packages.add(J.obj(
                                 "package",
@@ -662,14 +663,25 @@ final class Members {
     /**
      * The module and version selector (null for none) the workspace root's catalog, {@code
      * [workspace.java.dependencies]}, gives {@code name}: {@code "group:artifact:version"},
-     * {@code "group:artifact"}, or a table with {@code module} and {@code version}. Null when the
-     * root names no such entry, or names it in a form without a module (a library name the
-     * registry would resolve).
+     * {@code "group:artifact"}, or a table with {@code module} and {@code version}; or, as the
+     * Java jk wrote it ({@code jspecify = "1.0.1"}, {@code { version = "1.0.1" }}), a version
+     * whose module is the library {@code name} names in the catalog of libraries {@code dir} reads
+     * (jk's short names). Null when the root names no such entry, or a library name no catalog on
+     * this machine knows.
      */
-    static String @Nullable [] catalogEntry(Map<String, Object> p, String name) {
+    static String @Nullable [] catalogEntry(Map<String, Object> p, String name, Path dir) {
         Object entry = catalog(p).get(name);
         String module;
         String version;
+        String bare = entry instanceof String v && !v.contains(":") ? v
+                : entry instanceof Map<?, ?> t && !(t.get("module") instanceof String) && t.get("version") instanceof String v
+                        ? v
+                        : null;
+        if (bare != null) {
+            var lib = LibraryCatalog.forProject(dir).lookup(name);
+            if (lib.isEmpty()) return null;
+            return new String[] {lib.get().group() + ":" + lib.get().artifact(), bare.isBlank() ? null : bare};
+        }
         if (entry instanceof String coord) {
             String[] parts = coord.split(":", -1);
             if (parts.length < 2 || parts.length > 3) return null;

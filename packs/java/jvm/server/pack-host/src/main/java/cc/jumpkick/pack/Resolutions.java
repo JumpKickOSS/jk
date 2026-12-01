@@ -20,6 +20,7 @@ import cc.jumpkick.http.CentralMirror;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.lock.LockfileReader;
 import cc.jumpkick.lock.LockfileWriter;
+import cc.jumpkick.lock.MemberRows;
 import cc.jumpkick.m2.MavenSettings;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.PackageId;
@@ -129,11 +130,19 @@ final class Resolutions {
         String mode = J.str(p, "mode", "frozen");
         boolean offline = J.bool(p, "offline") || offlineByEnv();
         Map<String, Object> lockIn = J.map(J.map(p, "lock"), "members");
+        // jk lock over a lock the Java jk wrote: its text, each member's rows the prior of a lock-mode
+        // solve, so every version and digest it pins stays and only what it lacks is solved.
+        Lockfile adopted = adopted(J.map(p, "lock"));
         List<String> ids = J.strs(p, "members");
         // Members this request does not resolve keep their rows: the section is the workspace's.
         Map<String, Object> lockOut = new LinkedHashMap<>(lockIn);
         Map<String, Map<String, Object>> packages = new LinkedHashMap<>();
         List<Object> diags = new ArrayList<>();
+        if (adopted == null && J.map(p, "lock").get("adopt") instanceof String bad) {
+            diags.add(J.obj("severity", "warning", "code", "java:lock", "message", adoptRefusal(bad)));
+        }
+        List<Object> changes = new ArrayList<>();
+        Map<String, String> fates = new TreeMap<>();
         ev.emit("label", J.obj("text", "resolving " + ids.size() + (ids.size() == 1 ? " member" : " members")));
         long done = 0;
         for (String id : ids) {
@@ -143,9 +152,14 @@ final class Resolutions {
                 continue;
             }
             String prior = lockIn.get(id) instanceof String s ? s : null;
+            Lockfile view = null;
+            if (adopted != null && prior == null) {
+                view = MemberRows.view(adopted, GuardPins.workspaceRoot(m).resolve(ManifestNames.LOCK), m.dir());
+                prior = LockfileWriter.render(view);
+            }
             Resolved r;
             try {
-                boolean ownLock = m.javaWorkspace() && JavaWorkspace.lockFile(m.javaRoot()) != null;
+                boolean ownLock = view == null && m.javaWorkspace() && JavaWorkspace.lockFile(m.javaRoot()) != null;
                 if ("frozen".equals(mode) && prior == null && !ownLock) {
                     diags.add(J.obj(
                             "severity",
@@ -160,7 +174,9 @@ final class Resolutions {
                                     m.dir().resolve(ManifestNames.MANIFEST).toString())));
                     continue;
                 }
-                r = resolveMember(m, prior, mode, offline, J.strs(p, "update"));
+                r = view != null
+                        ? resolveMember(m, prior, "lock", offline, List.of(), true)
+                        : resolveMember(m, prior, mode, offline, J.strs(p, "update"));
             } catch (Exception e) {
                 diags.add(J.obj(
                         "severity",
@@ -174,6 +190,7 @@ final class Resolutions {
                 continue;
             }
             byMember.put(id, r);
+            if (view != null) adoptionReport(m, view, r.lock(), changes, fates, diags);
             // A member read from its jk workspace's own jk-lock.toml keeps no section in jkd's lock:
             // that file is the truth, and it is jk's, which jkd never writes.
             if (!r.fromWorkspaceLock()) lockOut.put(id, r.lockText());
@@ -208,10 +225,13 @@ final class Resolutions {
             }
             ev.emit("progress", J.obj("done", ++done, "total", ids.size()));
         }
-        List<Object> guards = guardRows(J.map(p, "lock"), ids, mode, offline, diags);
+        List<Object> guards = guardRows(J.map(p, "lock"), ids, mode, offline, adopted != null, diags);
+        if (adopted != null) adoptionSummary(adopted, fates, diags);
         return J.obj(
                 "packages",
                 new ArrayList<Object>(packages.values()),
+                "changes",
+                changes.isEmpty() ? null : changes,
                 "lock",
                 lockOut.isEmpty() && guards.isEmpty()
                         ? null
@@ -223,6 +243,139 @@ final class Resolutions {
     }
 
     /**
+     * The Java jk's lock jk lock hands over ({"adopt": "<text>"} in place of a section, see
+     * protocol.ResolveParams), parsed; null when there is none or it does not parse.
+     */
+    static @Nullable Lockfile adopted(Map<String, Object> lock) {
+        if (!(lock.get("adopt") instanceof String text)) return null;
+        try {
+            return LockfileReader.parse(text);
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    static String adoptRefusal(String text) {
+        try {
+            LockfileReader.parse(text);
+            return "the Java jk's jk-lock.toml was not translated";
+        } catch (RuntimeException e) {
+            return "the Java jk's jk-lock.toml does not parse (" + e.getMessage()
+                    + "): every member is resolved afresh, so versions may move from what it pinned";
+        }
+    }
+
+    /**
+     * What translating {@code m}'s rows of the Java jk's lock ({@code view}) into {@code now}
+     * kept, added and moved: each moved or added package a lock change, each row's fate in {@code
+     * fates} (by row name: kept, moved, added), one info line for the member, a warning for a
+     * digest that moved under an equal version, and the member's refusals as a build would say them.
+     */
+    private static void adoptionReport(
+            Members.Member m,
+            Lockfile view,
+            Lockfile now,
+            List<Object> changes,
+            Map<String, String> fates,
+            List<Object> diags) {
+        Map<String, Lockfile.Artifact> before = new LinkedHashMap<>();
+        for (Lockfile.Artifact a : view.artifacts()) before.putIfAbsent(a.name(), a);
+        int kept = 0;
+        List<String> added = new ArrayList<>();
+        List<String> moved = new ArrayList<>();
+        for (Lockfile.Artifact a : now.artifacts()) {
+            Lockfile.Artifact was = before.get(a.name());
+            String pkg = "maven:" + a.moduleGroup() + ":" + a.moduleArtifact();
+            if (was == null) {
+                added.add(a.name() + "@" + a.version());
+                if (fates.putIfAbsent(a.name(), "added") == null)
+                    changes.add(J.obj("package", pkg, "change", "added", "to", a.version()));
+            } else if (!was.version().equals(a.version())) {
+                moved.add(a.name() + " " + was.version() + " -> " + a.version());
+                if (!"moved".equals(fates.put(a.name(), "moved")))
+                    changes.add(J.obj(
+                            "package",
+                            pkg,
+                            "change",
+                            cc.jumpkick.version.Versions.compare(a.version(), was.version()) > 0
+                                    ? "upgraded"
+                                    : "downgraded",
+                            "from",
+                            was.version(),
+                            "to",
+                            a.version()));
+            } else {
+                kept++;
+                fates.putIfAbsent(a.name(), "kept");
+                if (was.checksum() != null && a.checksum() != null && !was.checksum().equals(a.checksum())) {
+                    diags.add(manifestDiag(
+                            m,
+                            "warning",
+                            m.name() + ": " + a.name() + "@" + a.version() + ": the digest moved from the Java jk's lock ("
+                                    + was.checksum() + " -> " + a.checksum() + ")"));
+                }
+            }
+        }
+        StringBuilder line = new StringBuilder(m.name() + ": from the Java jk's lock: " + kept + " rows kept as pinned");
+        if (!moved.isEmpty()) line.append("; ").append(moved.size()).append(" moved: ").append(String.join(", ", moved));
+        if (!added.isEmpty()) line.append("; ").append(added.size()).append(" added: ").append(String.join(", ", added));
+        diags.add(manifestDiag(m, moved.isEmpty() ? "info" : "warning", line.toString()));
+        for (Unsupported.Finding f : Unsupported.findings(m)) {
+            if (f.effect() == Unsupported.Effect.NOT_BUILT)
+                diags.add(manifestDiag(m, "warning", m.name() + ": not built: " + f.message()));
+        }
+    }
+
+    /**
+     * One line for the whole translation: the old lock's rows kept, moved and added, those no
+     * member reaches any more (left out), and its JDK suggestion, which jkd's lock does not carry.
+     */
+    private static void adoptionSummary(Lockfile adopted, Map<String, String> fates, List<Object> diags) {
+        java.util.Set<String> old = new java.util.LinkedHashSet<>();
+        for (Lockfile.Artifact a : adopted.artifacts()) old.add(a.name());
+        int kept = 0;
+        int moved = 0;
+        int added = 0;
+        for (Map.Entry<String, String> e : fates.entrySet()) {
+            switch (e.getValue()) {
+                case "kept" -> kept++;
+                case "moved" -> moved++;
+                default -> added++;
+            }
+        }
+        List<String> left = new ArrayList<>();
+        for (String n : old) if (!fates.containsKey(n)) left.add(n);
+        StringBuilder b = new StringBuilder("translated the Java jk's jk-lock.toml (" + adopted.generatedBy() + ", "
+                + old.size() + " rows): " + kept + " kept as pinned, " + moved + " moved, " + added + " added");
+        if (!left.isEmpty()) b.append(", ").append(left.size()).append(" no member reaches now, left out: ").append(String.join(", ", left));
+        diags.add(J.obj("severity", moved > 0 ? "warning" : "info", "code", "java:lock", "message", b.toString()));
+        if (adopted.jdk() != null && !adopted.jdk().suggestedVersion().isEmpty()) {
+            diags.add(J.obj(
+                    "severity",
+                    "info",
+                    "code",
+                    "java:lock",
+                    "message",
+                    "the Java jk's lock suggested the JDK " + adopted.jdk().suggestedVendor() + " "
+                            + adopted.jdk().suggestedVersion()
+                            + "; this lock does not carry it: a member's [java] version picks any JDK of that line,"
+                            + " and `jk toolchain pin` pins one"));
+        }
+    }
+
+    private static Map<String, Object> manifestDiag(Members.Member m, String severity, String message) {
+        return J.obj(
+                "severity",
+                severity,
+                "code",
+                "java:lock",
+                "message",
+                message,
+                "location",
+                J.obj("file", m.dir().resolve(ManifestNames.MANIFEST).toString()));
+    }
+
+    /**
      * The section's {@code guards} rows ({@link GuardPins}): the prior section's, with each guard
      * root of the members resolved here pinned again unless {@code frozen} (the lock is the truth
      * then, and a pack it lacks is the guard's refusal, "run jk lock"). A jk workspace whose own
@@ -230,7 +383,12 @@ final class Resolutions {
      * cannot be pinned is a warning: the build goes on, and the guard names the pack it cannot load.
      */
     private List<Object> guardRows(
-            Map<String, Object> lockIn, List<String> ids, String mode, boolean offline, List<Object> diags)
+            Map<String, Object> lockIn,
+            List<String> ids,
+            String mode,
+            boolean offline,
+            boolean adopting,
+            List<Object> diags)
             throws Exception {
         Map<String, List<GuardPins.Pin>> byRel = new TreeMap<>();
         for (Map<String, Object> row : J.maps(lockIn, "guards")) {
@@ -243,7 +401,8 @@ final class Resolutions {
         for (String id : ids) {
             Members.Member m = members.get(id);
             if (m == null) continue;
-            if (GuardPins.ownLock(m)) continue;
+            // A jk workspace's own lock keeps its pins, unless jk lock is replacing that lock now.
+            if (!adopting && GuardPins.ownLock(m)) continue;
             Path root = GuardPins.guardRoot(m);
             String rel = Quality.relative(GuardPins.workspaceRoot(m), root);
             roots.put(rel, root);
@@ -367,15 +526,32 @@ final class Resolutions {
     Resolved resolveMember(
             Members.Member m, @Nullable String lockText, String mode, boolean offline, List<String> update)
             throws Exception {
+        return resolveMember(m, lockText, mode, offline, update, false);
+    }
+
+    /**
+     * {@link #resolveMember(Members.Member, String, String, boolean, List)}; {@code adopting}: the
+     * member is solved from {@code lockText} (its rows of the Java jk's lock) even while that lock
+     * still sits on disk, since jk lock is writing jkd's over it.
+     */
+    private Resolved resolveMember(
+            Members.Member m,
+            @Nullable String lockText,
+            String mode,
+            boolean offline,
+            List<String> update,
+            boolean adopting)
+            throws Exception {
         // Offline for this call alone (Rpc.scoped binds a request's own setting): installing it
         // on the process's session would leave every later request of this host offline.
         if (offline && !SessionContext.current().config().offlineOr(false)) {
             Session s = SessionContext.current();
             return SessionContext.where(
-                    s.withConfig(s.config().withOffline(true)), () -> resolveMember(m, lockText, mode, true, update));
+                    s.withConfig(s.config().withOffline(true)),
+                    () -> resolveMember(m, lockText, mode, true, update, adopting));
         }
         Cas cas = JkStores.storeCas();
-        if (m.javaWorkspace()) {
+        if (!adopting && m.javaWorkspace()) {
             Path lockFile = JavaWorkspace.lockFile(m.javaRoot());
             if (lockFile != null) return fromWorkspaceLock(cas, m, lockFile);
         }

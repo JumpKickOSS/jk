@@ -117,6 +117,38 @@ class MembersTest {
     }
 
     /**
+     * A workspace the Java jk wrote, migrated: its catalog names libraries by jk's short names
+     * ({@code junit-jupiter = "6.1.3"}, {@code { version = … }}), whose module the catalog of
+     * libraries gives; a short name no catalog knows stays a refusal.
+     */
+    @Test
+    void aWorkspaceReferenceTakesACatalogShortName(@TempDir Path dir) throws Exception {
+        Path member = Files.createDirectories(dir.resolve("api"));
+        Files.writeString(
+                member.resolve("jk.toml"),
+                "name = \"api\"\n[java]\nversion = 25\n[java.dependencies]\njspecify.workspace = true\n"
+                        + "[java.test-dependencies]\njunit-jupiter.workspace = true\n");
+        Map<String, Object> r = new Members(() -> "s")
+                .read(J.obj(
+                        "member",
+                        "api",
+                        "dir",
+                        member.toString(),
+                        "version",
+                        "0.1.0",
+                        "rootTables",
+                        J.obj(
+                                "workspace.java",
+                                J.obj(
+                                        "dependencies",
+                                        J.obj("jspecify", "1.0.1", "junit-jupiter", J.obj("version", "6.1.3"))))));
+        assertThat(J.maps(r, "diagnostics")).isEmpty();
+        assertThat(J.maps(r, "packages"))
+                .extracting(p -> p.get("package") + "@" + p.get("selector"))
+                .containsExactly("maven:org.jspecify:jspecify@1.0.1", "maven:org.junit.jupiter:junit-jupiter@6.1.3");
+    }
+
+    /**
      * guava-gwt's {@code guava-testlib-tests = { workspace = true, name = "guava-testlib" }}: the
      * reference names its sibling by {@code name}, not by its key, as jk's model reads it.
      */
