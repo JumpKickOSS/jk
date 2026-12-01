@@ -2525,6 +2525,28 @@ reruns on a repeat `jk test -g` (JK-A61NN, the other suites replay).
   the Gradle wrapper an init script that send Central's URLs to Google's mirror
   (`JK_E2E_SCOREBOARD_REF_MIRROR=0` turns it off); each Go jk step records its `network`.
 
+**In-host plugins hardened; Groovy exactness** (branch `exactness`, worker S71, 2026-12-01;
+tickets JK-P02ZZ, JK-6HKDA; `docs/design/leases.md` section 13, `e2e/BENCH.md` "Branch
+`exactness`").
+- *No in-host plugin ends the host.* The plugin loader rewrites `System.exit`, `Runtime.exit` and
+  `Runtime.halt` calls into throws as it defines each class (`InHostPlugins.NoExit`; JDK 25 has no
+  security manager; reflection not covered); guard `in-host-plugins-never-exit` over the lint and
+  Quarkus plugins and the SDK and host classes their jars carry, the four fork entry points
+  excepted (`InHostCancelTest.aPluginCannotEndTheHost`).
+- *Every thread a plugin starts is the step's.* `ChildEnv.track` is inheritable and keyed by the
+  plugin's class loader; a pool thread that inherited nothing goes to the loader's runs in flight
+  (`InHostCancelTest` modes `executor`, `pool`: killed on cancel, in the step's peak).
+- *A real Checkstyle cancelled through jkd* (`TestJavaLintCancel`): gone within 10 s of Ctrl-C;
+  the next build runs at once in the same host.
+- *The pre-tool settle is atomic with a compile's start* (one lock for the check, the collection
+  and a tool run counting itself in) and a plugin step's never runs during a test run; what it
+  buys alone is not measured.
+- *Groovy: only a `final` field typed from its one write is exact.* Any other field (a property,
+  `private` or not) is a lead: the call is graded inferred and counted in "N calls are dynamic
+  Groovy", since another member's compile may write it through the setter or by name
+  (`GroovyCallsTest`, `TestJavaGraphGroovyCrossMemberWrite`). Cross-member write evidence is not
+  checked.
+
 ## 9. Risks
 
 | Risk | Guard |

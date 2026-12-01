@@ -5627,3 +5627,30 @@ itself; this branch asks the mirror for them and Central only for what the mirro
 
 Maven 3.9.11's reference build (`-s` private settings, mirror of central at Google's URL): pass,
 72.3 s, 980 MiB, no 429, on an address where Central refused every request.
+
+## Branch `exactness`: Groovy graph cells after the final-field rule; in-host plugin hardening (2026-12-01, worker S71, JK-6HKDA, JK-P02ZZ)
+
+Fedora desktop (24 threads, 30 GiB, other workers beside; loads 5-17), one run per cell,
+`TestRealProjects` from fresh private homes.
+
+| project | question | before (branch `graph3`) | after |
+|---|---|---|---|
+| spock-example | `Publisher.send` | exact, complete: 3 bound | **not complete: 3 calls are dynamic Groovy (resolved at run time), listed as inferred** (exact tier, 1 ask, 0.09 s) |
+| assertj | `Assertions.assertThat` | exact, complete: 8,408 bound | exact, complete: 8,408 bound (1 ask, 2.1 s) |
+
+spock-example's three calls are on `def pub = new Publisher()`-shaped fields of its specs: a
+property that is not `final` can be written by any code holding the spec, through the setter or by
+name, so the call is a lead, not a binding (the Java-only jk also says not complete there).
+assertj's Groovy calls are on locals and literals, which stay bound. With
+`JK_E2E_SCOREBOARD_TEST=0` neither cell compares: no test step runs, so the Groovy and Kotlin test
+sources are never compiled and both answers stay mixed and not complete for that reason (assertj
+8,396 bound, 11 files with no facts; spock-example 0 sites); the cells above are with the test
+step, as the scoreboard runs.
+
+In-host plugins (`TestJavaLintCancel`, two runs): Checkstyle gone 144 and 74 ms after Ctrl-C; the
+next build (its Checkstyle included) 0.31 and 0.27 s, in the same pack host. Self-host build
+(same machine, loads 13.5 and 5.8): cold 36.7 / 37.2 s, no-op 0.140 / 0.139 s, settled 0.081 /
+0.084 s, body edit 0.46 / 0.43 s, ABI edit 10.5 / 10.1 s (main's quiet figures: 36.7-36.9, 0.13,
+0.084, 0.42-0.45, 10.2-10.6). What the plugin step's pre-tool collection buys alone was not
+measured.
+

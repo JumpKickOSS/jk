@@ -829,7 +829,13 @@ runs): cobra's test again 0.074–0.081 against 0.059–0.071 (go's own replay, 
 64. **Groovy: a field typed from its one write sees only its own compile** (branch `graph3`): a
     setter call or dynamic write of the property from another member's code is not seen; a field
     so written from outside (rare: spock-example's specs are written nowhere else) would be bound
-    to the wrong class.
+    to the wrong class. **Fixed on branch `exactness`** (JK-6HKDA): only a `final` field typed from
+    its one write is exact; any other field (a property, `private` or not: dynamic Groovy writes
+    it by name from any compile) is a lead, the call inferred and counted in the "dynamic Groovy"
+    line. spock-example's `Publisher.send` is now **not complete: 3 calls are dynamic Groovy,
+    listed as inferred** (was exact and complete, 3 bound; the Java-only jk says not complete too);
+    assertj unchanged (8,408 bound, complete). Cross-member evidence (every compile's facts
+    checked for writes) would bind them again: not done.
 
 65. **The test compile is in jk's test cell and in Maven's build cell** (branch `testwall`):
     Maven's `-DskipTests package` compiles the tests and skips running them; `jk build -S` compiles
