@@ -256,6 +256,9 @@ func New(cfg Config) (*Pipeline, error) {
 	// pack's step kinds are known by now, so its records may be uploaded.
 	cacheOpts := append([]action.Option{action.WithLogger(func(f string, a ...any) { log.Info(fmt.Sprintf(f, a...)) })},
 		remoteOptions(cfg.Home, cfg.Version, p.descs, log)...)
+	if moved := setAsideOldActions(cfg.Home); moved != "" {
+		log.Info("the action records of jk 0.60 or earlier set aside, not read and not pruned", "dir", moved)
+	}
 	if p.cache, err = action.New(filepath.Join(cfg.Home, "cache", "actions"), p.store, cacheOpts...); err != nil {
 		return nil, fmt.Errorf("pipeline: %w", err)
 	}
