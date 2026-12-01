@@ -209,6 +209,32 @@ func (t *testCompiles) ensureFor(root string, uncompiled, unplanned map[string][
 		what, files, plural(files))
 }
 
+// failedOver is the line an answer adds when the last background compile of root ended without
+// passing and built members of unwritten (graphsvc.View.Unwritten: members whose build wrote no
+// facts): how it ended. "" otherwise.
+func (t *testCompiles) failedOver(root string, unwritten map[string][]string) string {
+	if t == nil || len(unwritten) == 0 {
+		return ""
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	r := t.runs[root]
+	if r == nil || r.ended.IsZero() || r.passed {
+		return ""
+	}
+	var hit []string
+	for _, d := range r.members {
+		if _, ok := unwritten[d]; ok {
+			hit = append(hit, d)
+		}
+	}
+	if len(hit) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("jkd's background compile of %s did not pass (%s): a build of %s that passes gives %s files exact facts.",
+		strings.Join(hit, ", "), r.outcome, map[bool]string{true: "it", false: "them"}[len(hit) == 1], map[bool]string{true: "its", false: "their"}[len(hit) == 1])
+}
+
 // run waits for an idle daemon, starts the compile, and cancels it whenever another job is live,
 // starting it again when jkd is idle once more.
 func (t *testCompiles) run(root string, r *testRun) {

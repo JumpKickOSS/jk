@@ -80,3 +80,24 @@ func TestUnplannedNeedsAReportingPack(t *testing.T) {
 		t.Errorf("Unplanned %v before any report", v.Unplanned)
 	}
 }
+
+// A member whose plan declared a report that no build wrote (its compile failed: guava-gwt's
+// ForceGuavaCompilationEntryPoint without gwt-user) is named in the note, not left as files
+// "with only syntactic facts" and nothing said about why.
+func TestUnwrittenMembers(t *testing.T) {
+	root, state := t.TempDir(), t.TempDir()
+	writeFile(t, root, "m/src/A.java", srcA)
+	writeFile(t, root, "m/src/B.java", srcB)
+	report := filepath.Join(root, "target", "m", "compile-graph.jsonl") // declared, never written
+	s := newService(t, state, &reportSource{root: root, report: report, listed: true}, nil)
+	v, err := s.Graph(context.Background(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := v.Unwritten["m"]; !slices.Equal(got, []string{"m/src/A.java", "m/src/B.java"}) {
+		t.Errorf("Unwritten %v", v.Unwritten)
+	}
+	if !strings.Contains(v.Note, "2 files of member m, whose build wrote no facts") {
+		t.Errorf("the note does not name the member whose build wrote no facts: %s", v.Note)
+	}
+}

@@ -610,6 +610,60 @@ func (st *wsState) unplanned() map[string][]string {
 	return out
 }
 
+// unwritten is, by member, the code files without exact facts of members whose plans declared
+// reports that no build wrote (its compile failed, or has not run since it was planned). Files no
+// build compiles are not listed. Caller holds st.mu.
+func (st *wsState) unwritten() map[string][]string {
+	if st.reg == nil || len(st.reports) == 0 {
+		return nil
+	}
+	written := map[string]bool{}
+	declared := map[string]bool{}
+	for _, r := range st.reports {
+		declared[r.Dir] = true
+		if r.Stamp != 0 || len(r.Lines) > 0 {
+			written[r.Dir] = true
+		}
+	}
+	var out map[string][]string
+	for p, rec := range st.files {
+		d := memberOf(st.ws.Members, p)
+		if !declared[d] || written[d] || st.noBuild(p) {
+			continue
+		}
+		xs := st.reg.For(p)
+		if !slices.ContainsFunc(xs, skipForExact) && !slices.ContainsFunc(xs, isCompiledOnly) {
+			continue
+		}
+		if slices.ContainsFunc(rec.Exact, func(r fragRef) bool { return r.Digest == rec.Digest }) {
+			continue
+		}
+		if out == nil {
+			out = map[string][]string{}
+		}
+		out[d] = append(out[d], p)
+	}
+	for _, ps := range out {
+		slices.Sort(ps)
+	}
+	return out
+}
+
+// unwrittenNote says which members' builds wrote no facts.
+func unwrittenNote(unwritten map[string][]string) string {
+	dirs := slices.Sorted(maps.Keys(unwritten))
+	n := 0
+	for _, ps := range unwritten {
+		n += len(ps)
+	}
+	list := strings.Join(dirs, ", ")
+	if len(dirs) > 3 {
+		list = strings.Join(dirs[:3], ", ") + fmt.Sprintf(", … (%d members)", len(dirs))
+	}
+	return fmt.Sprintf("%d file%s of member%s %s, whose build wrote no facts (it failed, or has not run since it was planned), answer%s from syntactic facts",
+		n, plural(n), plural(len(dirs)), list, map[bool]string{true: "s", false: ""}[n == 1])
+}
+
 // unplannedNote says which members no build compiled yet answer from syntactic facts.
 func unplannedNote(unplanned map[string][]string) string {
 	dirs := slices.Sorted(maps.Keys(unplanned))

@@ -45,6 +45,7 @@ func (g *graphs) view(ctx context.Context, dir string, env map[string]string) (g
 	v, line := g.fresh.bring(ctx, v, func() (graphsvc.View, error) { return g.svc.Answer(graphsvc.WithEnv(ctx, env), dir) })
 	v.AddNote(line)
 	v.AddNote(g.tests.ensureFor(v.Root, v.Uncompiled, v.Unplanned, func() []string { return touchedMembers(ctx, v) }))
+	v.AddNote(g.tests.failedOver(v.Root, v.Unwritten))
 	return v, nil
 }
 

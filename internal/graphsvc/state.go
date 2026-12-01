@@ -1645,6 +1645,9 @@ func (st *wsState) view() View {
 	if v.Unplanned = st.unplanned(); len(v.Unplanned) > 0 {
 		notes = append(notes, unplannedNote(v.Unplanned))
 	}
+	if v.Unwritten = st.unwritten(); len(v.Unwritten) > 0 {
+		notes = append(notes, unwrittenNote(v.Unwritten))
+	}
 	v.Exact = (len(dirs) > 0 || len(built) > 0) && len(v.Pending) == 0 && len(v.Failed) == 0 && len(stale) == 0
 	switch {
 	case v.Exact:

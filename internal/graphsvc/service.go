@@ -228,6 +228,9 @@ type View struct {
 	// a pack of theirs gives a sibling exact facts with its builds (left out of every build's
 	// selection): a build of those members makes them exact.
 	Unplanned map[string][]string
+	// Unwritten are, by member, the code files without exact facts of members whose planned
+	// reports no build wrote (the compile failed, or has not run): named in the note.
+	Unwritten map[string][]string
 
 	reports   map[string][]string // the report files each member's plans declare (FreshFor)
 	exactTier bool                // some member has a pack that offers the exact tier

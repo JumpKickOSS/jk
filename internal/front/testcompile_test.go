@@ -251,3 +251,24 @@ func TestTestCompilesUnplannedMembers(t *testing.T) {
 		t.Errorf("tried again at once: %d submits", n)
 	}
 }
+
+// A background compile that did not pass, over members whose build wrote no facts (the answer's
+// graphsvc.View.Unwritten), is said with its outcome; a passing one, or other members, add nothing.
+func TestTestCompilesFailedOver(t *testing.T) {
+	jobs := &fakeJobs{live: map[int64]tools.JobSpec{}}
+	tc := newTestCompiles(jobs, nil, func() []string { return []string{"x:test"} }, slog.New(slog.DiscardHandler))
+	tc.poll, tc.idleFor = time.Millisecond, 5*time.Millisecond
+	tc.ensureFor("/ws", nil, map[string][]string{"gwt": {"gwt/src/E.x"}}, nil)
+	if line := tc.failedOver("/ws", map[string][]string{"gwt": {"gwt/src/E.x"}}); line != "" {
+		t.Errorf("before it ended: %s", line)
+	}
+	waitFor(t, "the background compile", func() bool { jobs.mu.Lock(); defer jobs.mu.Unlock(); return len(jobs.submitted) == 1 })
+	jobs.settle(1)
+	waitFor(t, "the end", func() bool { tc.mu.Lock(); defer tc.mu.Unlock(); return !tc.runs["/ws"].ended.IsZero() })
+	if line := tc.failedOver("/ws", map[string][]string{"gwt": {"gwt/src/E.x"}}); !strings.Contains(line, "background compile of gwt did not pass (job 1 settled)") {
+		t.Errorf("after it failed: %s", line)
+	}
+	if line := tc.failedOver("/ws", map[string][]string{"other": {"other/O.x"}}); line != "" {
+		t.Errorf("for another member: %s", line)
+	}
+}
