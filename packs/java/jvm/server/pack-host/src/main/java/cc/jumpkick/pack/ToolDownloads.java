@@ -3,7 +3,9 @@ package cc.jumpkick.pack;
 
 import cc.jumpkick.compat.ToolDistribution;
 import cc.jumpkick.compat.ToolProvisioning;
+import cc.jumpkick.http.CentralMirror;
 import java.io.IOException;
+import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -22,10 +24,18 @@ final class ToolDownloads implements ToolProvisioning.Fetcher {
 
     private final JkdFetch.@Nullable Caller jkd;
     private final Path scratch;
+    /** jk's Maven Central failover ({@link CentralMirror#standard()}): Maven's distribution is a Central file. */
+    private final CentralMirror mirror;
 
     ToolDownloads(JkdFetch.@Nullable Caller jkd, Path scratch) {
+        this(jkd, scratch, CentralMirror.standard());
+    }
+
+    /** As above, failing over to {@code mirror} (a test's isolated one). */
+    ToolDownloads(JkdFetch.@Nullable Caller jkd, Path scratch, CentralMirror mirror) {
         this.jkd = jkd;
         this.scratch = scratch;
+        this.mirror = mirror;
     }
 
     @Override
@@ -41,7 +51,7 @@ final class ToolDownloads implements ToolProvisioning.Fetcher {
                 : path.substring(path.lastIndexOf('/') + 1);
         Files.createDirectories(scratch);
         Path archive = scratch.resolve(name);
-        Path body = fetched(url);
+        Path body = release(d.downloadUri());
         if (body == null)
             throw new IOException(d.tool().displayName() + " " + d.version() + ": " + url + " is not there (HTTP 404)");
         Files.move(body, archive, StandardCopyOption.REPLACE_EXISTING);
@@ -49,7 +59,7 @@ final class ToolDownloads implements ToolProvisioning.Fetcher {
                 && (d.sha512() == null || d.sha512().isBlank())) {
             for (var sidecar : d.tool().publishedChecksums()) {
                 String sideUrl = sidecar.beside(d.downloadUri()).toString();
-                Path side = fetched(sideUrl);
+                Path side = checksum(sidecar.beside(d.downloadUri()));
                 if (side == null) continue;
                 String sideName = sideUrl.substring(sideUrl.lastIndexOf('/') + 1);
                 Files.move(side, scratch.resolve(sideName), StandardCopyOption.REPLACE_EXISTING);
@@ -58,6 +68,46 @@ final class ToolDownloads implements ToolProvisioning.Fetcher {
         }
         return new ToolDistribution(
                 d.tool(), d.version(), archive.toUri(), d.archiveType(), d.sha256(), d.sha512(), d.installKey());
+    }
+
+    /**
+     * A distribution archive, an immutable release file: from Google's mirror first when it is a
+     * Maven Central file (Apache Maven's distribution, {@link CentralMirror#routeForDownload}), and
+     * from its own address when the mirror lacks it or cannot be reached; a Central refusal (HTTP
+     * 429) sends it back to the mirror ({@link #checksum}). Whichever host serves it, the installer
+     * checks it against the distribution's pin or its publisher's checksum.
+     */
+    private @Nullable Path release(URI uri) throws IOException, InterruptedException {
+        URI first = mirror.routeForDownload(uri);
+        if (!first.equals(uri)) {
+            try {
+                Path p = fetched(first.toString());
+                if (p != null) return p;
+            } catch (IOException mirrorFailed) {
+                // The address of record below.
+            }
+        }
+        return checksum(uri);
+    }
+
+    /**
+     * A file at its own address, as jk's Central failover sends one ({@link JkdFetch}): while
+     * Central's refusal window is open a Central file comes from the mirror, and a 429 from Central
+     * opens the window and asks the mirror at once. So the publisher's checksum is Central's
+     * unless Central refuses this host.
+     */
+    private @Nullable Path checksum(URI uri) throws IOException, InterruptedException {
+        URI target = mirror.route(uri);
+        try {
+            return fetched(target.toString());
+        } catch (IOException refused) {
+            if (!target.equals(uri) || !mirror.matches(uri) || !mirror.enabled() || !JkdFetch.rateLimited(refused))
+                throw refused;
+            mirror.noteRateLimited();
+            URI rerouted = mirror.route(uri);
+            if (rerouted.equals(uri)) throw refused;
+            return fetched(rerouted.toString());
+        }
     }
 
     /** The file jkd wrote for {@code url}, or null when the server has no such document. */
