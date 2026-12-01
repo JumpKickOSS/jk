@@ -4858,3 +4858,20 @@ caches a red run). Spring Boot lists the environment's names and reads values th
   about 0.3 s on a replay there, jkd's plan of an imported Spring Boot member, not looked into).
   petclinic's build: 33.6 s against the old's 22.1 s on a cold home is a resolve and import
   difference, not this branch's (main 30.1 s; one run each).
+
+**`TestJavaDebugTestJVM`'s hang (JK-BV59S).** Reproduced, and the cause is the test's JDWP client
+racing the JDK's agent, not jk. The test connected, exchanged the handshake and closed at once.
+With `suspend=y` the agent suspends every thread for the debugger when it reports the VM's start;
+a detach resets the agent and resumes them. When the detach's reset ran before the start event's
+suspend, the main thread stayed suspended in the agent's `initialize` (native stack:
+`ThreadSelfSuspensionHandshake` under `enqueueCommand` under `initialize` under `cbEarlyVMInit`,
+the JDWP listener back in `accept`, the JVM answering no `jcmd`), and every waiter above it waited
+for ever: `jk` on `job/submit`, jkd on the worker execution, the pack host's `CaseRun` on the test
+JVM's exit. The same with a bare `java -agentlib:jdwp=…,suspend=y` and a client that closes after
+the handshake: 3 hangs in about 220 runs on this machine, quiet; with a client that reads the start
+event, sends `VirtualMachine.Resume` and waits for its reply before closing, 0 in 300. Through jk,
+`TestJavaDebugTestJVM` looped under 20 CPU burners (load 10–24): main's test hung at run 11 (the
+stack above, from the hung run's test JVM); this branch's 100 of 100 passed, 4.3–4.5 s each. The
+test now does what a debugger does, and has a minute after the attach, past which it logs each
+home process's threads (state, kernel wait), a `jcmd` thread dump of each JVM that answers, and
+jkd's log, then fails (that path was not forced).

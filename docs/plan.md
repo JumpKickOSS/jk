@@ -449,7 +449,9 @@ second run), and an environment seen before replays its result (`TestJavaFirstTe
 is keyed, as jk's engine keys it, on the names the caller's shell holds (the plan's readable
 `envNames`) besides the values it read, through the map as by name
 (`TestListingTestsAreCachedOnTheNamesAndTheValuesRead`, `TestJavaListingSuiteReplaysAfterBuild`);
-one that starts a program or reaches another host is not cached. The
+one that starts a program or reaches another host is not cached. `jk test -U`'s e2e test resumes the VM
+before it detaches (branch `testkeys`, JK-BV59S: a client that closed after the handshake raced
+the JDK's agent and left the test JVM suspended at start, `e2e/BENCH.md`). The
 test JVM starts from the job's environment (`Action.jobEnv`, handed in `worker/execute`'s `jobEnv`;
 jkd's minimal one for a job that carried none) under the module's `[env]` policy as jk applies it
 (`strict`: jk's allow-list and the declared names; `scope`: the names it matches), and only what the
