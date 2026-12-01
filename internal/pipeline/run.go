@@ -159,7 +159,7 @@ func (p *Pipeline) runVerb(ctx context.Context, job *daemon.Job, verb string, re
 		return configFailure(emit, errors.New("nothing to build: no selected member belongs to a pack")), nil
 	}
 
-	env := newJobEnv(job.Request.Env, p.cfg.Env())
+	env := newJobEnv(maps.Clone(job.Request.Env), p.cfg.Env()).withoutSecrets(verb)
 	r := newRun(p, job, w, emit)
 	planStart := time.Now()
 	bind := &binder{p: p, offline: req.Offline, requests: requests, on: func(s string) { emit(&protocol.Note{Text: s}) }}

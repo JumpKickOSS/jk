@@ -531,3 +531,33 @@ func TestCleanRefusesALinkedOutputTree(t *testing.T) {
 		t.Fatalf("clean -m app through a linked target: %s", r)
 	}
 }
+
+// Tests get the caller's environment, but not the two jk secrets SECURITY.md keeps from them: the
+// remote cache's token (jkd's own) and the signing key's passphrase (a publish's).
+func TestJobSecretsStayOutOfTests(t *testing.T) {
+	e := newEnv(t)
+	dir := fixture(t, "tiny")
+	write(t, filepath.Join(dir, "calc", "secrets_test.go"), `package calc
+
+import (
+	"os"
+	"testing"
+)
+
+func TestTheSecretsAreNotHere(t *testing.T) {
+	if os.Getenv("PLAIN_CANARY") != "seen" {
+		t.Fatal("the caller's environment did not reach the test")
+	}
+	for _, n := range []string{"JK_CACHE_REMOTE_TOKEN", "JK_GPG_PASSPHRASE"} {
+		if _, ok := os.LookupEnv(n); ok {
+			t.Errorf("%s reached the test", n)
+		}
+	}
+}
+`)
+	r := e.run(dir, []string{"PLAIN_CANARY=seen", "JK_CACHE_REMOTE_TOKEN=canary-remote", "JK_GPG_PASSPHRASE=canary-pass"},
+		filepath.Join(bin, exe("jk")), "test")
+	if r.code != 0 {
+		t.Fatalf("jk test with the secrets set: %s", r)
+	}
+}
