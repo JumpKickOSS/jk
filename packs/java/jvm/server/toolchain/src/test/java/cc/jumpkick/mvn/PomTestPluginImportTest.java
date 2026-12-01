@@ -620,7 +620,8 @@ class PomTestPluginImportTest {
                 .contains("[build]\ninclude-src = [\"com/ex/**\"]\n"
                         + "exclude-src = [\"**/ForceGuavaCompilation*\", \"**/DummyJavadocClass*\"]\n")
                 .contains("[test]\ninclude-src = [\"**/*Test.java\"]\n");
-        assertThat(JkBuildParser.parse(rendered).build().sourceGlobs()).isEqualTo(build.build().sourceGlobs());
+        assertThat(JkBuildParser.parse(rendered).build().sourceGlobs())
+                .isEqualTo(build.build().sourceGlobs());
     }
 
     @Test

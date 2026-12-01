@@ -4,7 +4,10 @@ package cc.jumpkick.compat;
 import cc.jumpkick.model.BuildBlock;
 import java.util.List;
 
-/** The {@code [test]} keys of a build's declared test selection, and the {@code [jar]} table, as TOML. */
+/**
+ * The {@code [test]} keys of a build's declared test selection, the {@code include-src} / {@code
+ * exclude-src} source globs of {@code [build]} and {@code [test]}, and the {@code [jar]} table, as TOML.
+ */
 final class TestScanToml {
 
     private TestScanToml() {}
@@ -17,6 +20,14 @@ final class TestScanToml {
                     .append('\n');
         if (scan.nestedClasses()) sb.append("nested-classes = true\n");
         if (scan.onJar()) sb.append("on-jar = true\n");
+    }
+
+    /** {@code include-src} and {@code exclude-src}, each when set. */
+    static void renderSources(StringBuilder sb, List<String> include, List<String> exclude) {
+        if (!include.isEmpty())
+            sb.append("include-src = ").append(JkBuildRenderer.list(include)).append('\n');
+        if (!exclude.isEmpty())
+            sb.append("exclude-src = ").append(JkBuildRenderer.list(exclude)).append('\n');
     }
 
     /** {@code [jar] exclude}, when the build excludes anything from its jar. */

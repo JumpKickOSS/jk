@@ -109,15 +109,12 @@ public final class JkBuildRenderer {
                 .filter(r -> !build.generatedSrc().contains(r))
                 .toList();
         BuildBlock.SourceGlobs globs = build.sourceGlobs();
-        if (!build.extraSrc().isEmpty()
-                || build.moduleServices()
-                || !globs.include().isEmpty()
-                || !globs.exclude().isEmpty()) sb.append("\n[build]\n");
+        boolean filtered = !globs.include().isEmpty() || !globs.exclude().isEmpty();
+        if (!build.extraSrc().isEmpty() || build.moduleServices() || filtered) sb.append("\n[build]\n");
         if (!extra.isEmpty()) sb.append("extra-src = ").append(list(extra)).append('\n');
         if (!build.generatedSrc().isEmpty())
             sb.append("generated-src = ").append(list(build.generatedSrc())).append('\n');
-        if (!globs.include().isEmpty()) sb.append("include-src = ").append(list(globs.include())).append('\n');
-        if (!globs.exclude().isEmpty()) sb.append("exclude-src = ").append(list(globs.exclude())).append('\n');
+        TestScanToml.renderSources(sb, globs.include(), globs.exclude());
         if (build.moduleServices()) sb.append("module-services = true\n");
         renderTest(sb, build);
         build.testSuites().forEach((suite, spec) -> {
@@ -176,10 +173,7 @@ public final class JkBuildRenderer {
                     .append('\n');
         if (!build.testExtraSrc().isEmpty())
             sb.append("extra-src = ").append(list(build.testExtraSrc())).append('\n');
-        if (!build.sourceGlobs().testInclude().isEmpty())
-            sb.append("include-src = ").append(list(build.sourceGlobs().testInclude())).append('\n');
-        if (!build.testExcludeSrc().isEmpty())
-            sb.append("exclude-src = ").append(list(build.testExcludeSrc())).append('\n');
+        TestScanToml.renderSources(sb, build.sourceGlobs().testInclude(), build.testExcludeSrc());
         if (!build.testExcludeClasses().isEmpty())
             sb.append("exclude-classes = ")
                     .append(list(build.testExcludeClasses()))

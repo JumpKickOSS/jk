@@ -49,9 +49,12 @@ class LintPluginPlanTest {
         PluginConfig config = new PluginConfig(
                 "lint",
                 Map.of("checkstyle-sources", List.of("src/main/java", "src/test/java"), "pmd", List.of("r.xml")));
-        assertThat(LintPlugin.sourceRoots(LintTool.CHECKSTYLE, config)).containsExactly("src/main/java", "src/test/java");
+        assertThat(LintPlugin.sourceRoots(LintTool.CHECKSTYLE, config))
+                .containsExactly("src/main/java", "src/test/java");
         assertThat(LintPlugin.sourceRoots(LintTool.PMD, config)).containsExactly("src/main/java");
-        assertThat(LintPlugin.sourceRoots(LintTool.PMD, new PluginConfig("lint", Map.of("sources", List.of("a"), "pmd-sources", List.of("b")))))
+        assertThat(LintPlugin.sourceRoots(
+                        LintTool.PMD,
+                        new PluginConfig("lint", Map.of("sources", List.of("a"), "pmd-sources", List.of("b")))))
                 .containsExactly("b");
     }
 

@@ -234,8 +234,7 @@ class LintStepTest {
     @Test
     @Tag("integration") // forks Checkstyle
     void the_suppressions_file_applies_where_the_rule_set_names_no_filter(@TempDir Path tmp) throws Exception {
-        FakeBuildIo io =
-                lintModule(tmp, "error", SOURCE).config("checkstyle-suppressions", "config/suppressions.xml");
+        FakeBuildIo io = lintModule(tmp, "error", SOURCE).config("checkstyle-suppressions", "config/suppressions.xml");
         FakeBuildIo.write(tmp.resolve("config/suppressions.xml"), """
                 <?xml version="1.0"?>
                 <!DOCTYPE suppressions PUBLIC "-//Checkstyle//DTD SuppressionFilter Configuration 1.2//EN"

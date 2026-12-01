@@ -324,7 +324,9 @@ final class MemberActions {
                                         "leftOut",
                                         JavaSources.leftOutSpec(
                                                 filteredRoots(
-                                                        mainRoot(l.mainSources()), List.of(), b.build().extraSrc()),
+                                                        mainRoot(l.mainSources()),
+                                                        List.of(),
+                                                        b.build().extraSrc()),
                                                 JavaSources.Filter.of(b.build(), false)),
                                         "versions",
                                         versions.isEmpty() ? null : new ArrayList<Object>(versions))))),
@@ -580,7 +582,10 @@ final class MemberActions {
                                         outsideTest.isEmpty() ? null : outsideTest,
                                         "leftOut",
                                         JavaSources.leftOutSpec(
-                                                filteredRoots(l.testRoot(), suiteRoots, b.build().testExtraSrc()),
+                                                filteredRoots(
+                                                        l.testRoot(),
+                                                        suiteRoots,
+                                                        b.build().testExtraSrc()),
                                                 testFilter))))),
                 "reports",
                 J.list(J.obj("output", "diagnostics", "format", Planner.DIAGNOSTICS_FORMAT), GraphFacts.REPORT),
@@ -601,7 +606,8 @@ final class MemberActions {
         Path dir = SiblingGraph.norm(m.dir());
         for (String extra : extras) {
             String glob = Planner.sourceGlob(extra);
-            if (glob.endsWith("/**/*.java") && SiblingGraph.norm(dir.resolve(extra)).startsWith(dir)) {
+            if (glob.endsWith("/**/*.java")
+                    && SiblingGraph.norm(dir.resolve(extra)).startsWith(dir)) {
                 out.add(glob.substring(0, glob.length() - "/**/*.java".length()));
             }
         }
@@ -672,7 +678,8 @@ final class MemberActions {
             if (p.startsWith(dir)) {
                 String glob = Planner.sourceGlob(extra);
                 if (glob.endsWith("/**/*.java")) {
-                    ins.addAll(JavaSources.inputs("source", glob.substring(0, glob.length() - "/**/*.java".length()), filter));
+                    ins.addAll(JavaSources.inputs(
+                            "source", glob.substring(0, glob.length() - "/**/*.java".length()), filter));
                 } else {
                     ins.add(J.obj("role", "source", "glob", glob)); // one file, named
                 }

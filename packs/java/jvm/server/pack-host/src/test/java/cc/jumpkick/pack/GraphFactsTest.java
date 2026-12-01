@@ -58,7 +58,9 @@ class GraphFactsTest {
     @Test
     void aLeftOutFileIsAFragmentWithoutFacts() throws IOException {
         Path lib = source("src/s/Lib.java", "package s;\n\npublic final class Lib {}\n");
-        source("src/s/ForceCompilationEntryPoint.java", "package s;\n\nclass ForceCompilationEntryPoint extends gwt.EntryPoint {}\n");
+        source(
+                "src/s/ForceCompilationEntryPoint.java",
+                "package s;\n\nclass ForceCompilationEntryPoint extends gwt.EntryPoint {}\n");
         List<Path> leftOut = JavaSources.leftOut(
                 dir.resolve("m"),
                 JavaSources.leftOutSpec(
@@ -70,7 +72,14 @@ class GraphFactsTest {
         GraphFacts.Collected c = GraphFacts.begin(classes, dir.resolve("m"), List.of());
         try {
             JavaCompileJob job = new JavaCompileJob(
-                    List.of(lib), List.of(), classes, state.resolve("zinc"), state.resolve("generated"), 25, List.of(), List.of());
+                    List.of(lib),
+                    List.of(),
+                    classes,
+                    state.resolve("zinc"),
+                    state.resolve("generated"),
+                    25,
+                    List.of(),
+                    List.of());
             assertThat(ZincJavaCompiler.compileJava(job).success()).isTrue();
             Path out = dir.resolve("out/compile-graph.jsonl");
             GraphFacts.write(c, List.of(lib), leftOut, null, out);

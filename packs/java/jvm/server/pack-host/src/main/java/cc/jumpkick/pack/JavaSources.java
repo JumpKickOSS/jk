@@ -73,9 +73,10 @@ final class JavaSources {
         }
         List<Map<String, Object>> out = new ArrayList<>();
         for (String glob : globs) {
-            out.add(exclude.isEmpty()
-                    ? J.obj("role", role, "glob", glob)
-                    : J.obj("role", role, "glob", glob, "exclude", new ArrayList<>(exclude)));
+            out.add(
+                    exclude.isEmpty()
+                            ? J.obj("role", role, "glob", glob)
+                            : J.obj("role", role, "glob", glob, "exclude", new ArrayList<>(exclude)));
         }
         return out;
     }
