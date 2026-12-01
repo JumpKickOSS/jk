@@ -17,8 +17,8 @@ import cc.jumpkick.repo.RepoGroup;
 import cc.jumpkick.runtime.ActivePlugin;
 import cc.jumpkick.runtime.ActivePlugins;
 import cc.jumpkick.runtime.PluginDeclarations;
-import cc.jumpkick.runtime.TaskDecl;
 import cc.jumpkick.runtime.PluginSdkFloor;
+import cc.jumpkick.runtime.TaskDecl;
 import cc.jumpkick.runtime.base.PluginDescriptorOps;
 import cc.jumpkick.tool.TrustedPlugins;
 import java.io.IOException;
@@ -226,11 +226,14 @@ final class ThirdPartyPlugins {
     }
 
     /**
-     * Why the bridge does not run {@code step} of a declared plugin yet, or null: a step that
+     * Why the bridge does not run {@code step} of a declared plugin yet, or null: what it runs of
+     * no plugin ({@link Plugins#unsupported}), and a step that
      * replaces the compiled classes, feeds the test JVMs or is the packager's product goes through
      * paths that know jk's own plugins only.
      */
     static @Nullable String unsupported(TaskDecl step, PluginDeclarations decls) {
+        String any = Plugins.unsupported(step, decls);
+        if (any != null) return any;
         if (ClassesTransform.runs(step)) return "replaces the compiled classes, which " + NOT_YET;
         if (Plugins.feedsTestJvm(step)) return "feeds the test JVMs, which " + NOT_YET;
         if (Plugins.product(step, decls)) return "is read by the packager, which " + NOT_YET;
@@ -245,9 +248,19 @@ final class ThirdPartyPlugins {
             errors.add("[" + a.manifest().table() + "] packages the main artifact, which " + NOT_YET);
         }
         if (!decls.commands().isEmpty()) {
-            problems.add("[" + a.manifest().table() + "] commands (" + decls.commands().size()
-                    + "): a declared plugin's commands are not run by the Java pack yet");
+            problems.add("[" + a.manifest().table() + "] commands ("
+                    + decls.commands().size() + "): a declared plugin's commands are not run by the Java pack yet");
         }
+    }
+
+    /**
+     * Whether the bridge runs {@code a}: one of jk's own it carries, or one the member declares,
+     * whose jar runs only once the planner's gate found it pinned and trusted. A declared
+     * plugin's step the bridge does not run ({@link #unsupported}) is an error: its output would
+     * be missing.
+     */
+    static boolean runs(ActivePlugin a) {
+        return declared(a) || Plugins.carries(a.manifest().id());
     }
 
     /** Whether {@code a} is a declared plugin (its jar the member's pin), not one laid down beside the pack. */

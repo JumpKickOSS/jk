@@ -341,8 +341,9 @@ final class PluginFork {
         List<Path> cp = new ArrayList<>();
         boolean declared = spec.get("declared") != null;
         if (declared) {
-            for (String f : J.strs(spec, "declared")) cp.add(Path.of(f));
-            String why = declaredRefusal(id, J.str(spec, "trustKey", ""), cp);
+            Map<String, Object> d = J.map(spec, "declared");
+            for (String f : J.strs(d, "classpath")) cp.add(Path.of(f));
+            String why = declaredRefusal(id, J.str(d, "trustKey", ""), cp);
             if (why != null) return failed(x, why);
         }
         Path specFile =

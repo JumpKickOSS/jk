@@ -34,7 +34,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
@@ -244,11 +243,6 @@ final class Plugins {
      * code, its config and the project facts, here and in jk's cache directory, so a host that
      * restarted forks no plugin to plan.
      */
-    static PluginDeclarations describe(ActivePlugin active, JkBuild b) throws IOException, InterruptedException {
-        return describe(active, b, bundledCode(active.manifest().id()));
-    }
-
-    /** {@link #describe(ActivePlugin, JkBuild)} of the plugin whose code is {@code code}. */
     static PluginDeclarations describe(ActivePlugin active, JkBuild b, PluginCode code)
             throws IOException, InterruptedException {
         String id = active.manifest().id();
@@ -272,17 +266,7 @@ final class Plugins {
                     .offline(true);
             Path spec = w.writeTempSpec();
             try {
-                PluginFork.Result r = PluginFork.run(
-                        id,
-                        code.classpath(),
-                        code.declared(),
-                        prefixOf(active),
-                        spec,
-                        System.getProperty("java.home"),
-                        null,
-                        null,
-                        () -> false,
-                        null);
+                PluginFork.Result r = code.fork(id, prefixOf(active), spec);
                 if (r.error() != null || r.exit() != 0) {
                     throw new IOException("plugin " + id + " describe failed: " + r.failure());
                 }
@@ -341,24 +325,7 @@ final class Plugins {
     /** Whether {@code b} at {@code dir} has an active plugin table this bridge carries. */
     static boolean anyActive(JkBuild b, Path dir) {
         bundled();
-        for (ActivePlugin a : ActivePlugins.of(b, dir)) {
-            if (runs(a)) return true;
-        }
-        return false;
-    }
-
-    /**
-     * Whether the bridge runs {@code a}: one of jk's own plugins it carries, or a plugin the member
-     * declares under {@code [java.plugins]} ({@link ThirdPartyPlugins}), whose jar runs only once
-     * the planner's gate found it pinned and trusted.
-     */
-    static boolean runs(ActivePlugin a) {
-        return ThirdPartyPlugins.declared(a) || carries(a.manifest().id());
-    }
-
-    /** The code of jk's own plugin {@code id}, laid down beside the pack ({@link PluginCode}). */
-    static PluginCode bundledCode(String id) throws IOException {
-        return new PluginCode(classpath(id), codeDigest(id), false);
+        return ActivePlugins.of(b, dir).stream().anyMatch(ThirdPartyPlugins::runs);
     }
 
     /**
@@ -401,28 +368,17 @@ final class Plugins {
         PluginBuild.StepTools tools = new PluginBuild.StepTools();
         for (ActivePlugin a : active) {
             String id = a.manifest().id();
-            if (!runs(a)) continue;
-            PluginCode code;
-            PluginDeclarations decls;
-            try {
-                code = PluginCode.of(a, r, repos);
-                decls = describe(a, b, code);
-            } catch (IOException e) {
-                if (!ThirdPartyPlugins.declared(a)) throw e;
-                errors.add("[" + a.manifest().table() + "] " + e.getMessage());
-                continue;
-            }
-            if (code.declared()) ThirdPartyPlugins.shapeProblems(a, decls, errors, problems);
+            if (!ThirdPartyPlugins.runs(a)) continue;
+            PluginCode.Described described = PluginCode.described(a, b, r, repos, errors, problems);
+            if (described == null) continue;
+            PluginCode code = described.code();
+            PluginDeclarations decls = described.decls();
             for (TaskDecl step : decls.steps()) {
-                String unsupported = unsupported(step, decls);
-                if (code.declared() && (unsupported != null || ThirdPartyPlugins.unsupported(step, decls) != null)) {
-                    // A declared plugin's step the bridge does not run: its output would be missing.
-                    errors.add("[" + a.manifest().table() + "] step " + step.name() + " "
-                            + (unsupported != null ? unsupported : ThirdPartyPlugins.unsupported(step, decls)));
-                    continue;
-                }
+                String unsupported =
+                        code.declared() ? ThirdPartyPlugins.unsupported(step, decls) : unsupported(step, decls);
                 if (unsupported != null) {
-                    problems.add("[" + a.manifest().table() + "] step " + step.name() + " " + unsupported);
+                    (code.declared() ? errors : problems)
+                            .add("[" + a.manifest().table() + "] step " + step.name() + " " + unsupported);
                     continue;
                 }
                 if (!tests && testsOnly(step)) continue;
@@ -759,15 +715,8 @@ final class Plugins {
                                         PluginFork.OP,
                                         "plugin",
                                         id,
-                                        // A declared plugin's fork classpath: its verified jar and
-                                        // SDK floor in jk's store (jk's own plugins lie beside the pack).
                                         "declared",
-                                        code.declared() ? code.paths() : null,
-                                        "trustKey",
-                                        code.declared()
-                                                ? ThirdPartyPlugins.trustKey(
-                                                        Objects.requireNonNull(a.declaration(), "declaration"))
-                                                : null,
+                                        code.spec(a),
                                         "prefix",
                                         prefixOf(a),
                                         "step",
@@ -999,7 +948,7 @@ final class Plugins {
         if (found.isEmpty() || !carries(found.get().manifest().id())) return null;
         ActivePlugin a = found.get();
         String id = a.manifest().id();
-        PluginDeclarations decls = describe(a, b);
+        PluginDeclarations decls = describe(a, b, PluginCode.bundled(id));
         if (decls.packager() == null) return null;
         List<Object> ins = new ArrayList<>();
         List<Object> entries = new ArrayList<>();
