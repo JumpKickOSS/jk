@@ -40,12 +40,14 @@ import cc.jumpkick.runtime.LockPipeline;
 import cc.jumpkick.runtime.RepoGroupBuilder;
 import cc.jumpkick.runtime.ToolPins;
 import cc.jumpkick.runtime.base.BuildLogicGroovyHost;
+import cc.jumpkick.version.Versions;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -283,7 +285,8 @@ final class Resolutions {
         // whose version any old row of its name has is kept; else it moved from that name's row
         // in the same scopes (or its first), or it is new.
         Map<String, List<Lockfile.Artifact>> before = new LinkedHashMap<>();
-        for (Lockfile.Artifact a : view.artifacts()) before.computeIfAbsent(a.name(), k -> new ArrayList<>()).add(a);
+        for (Lockfile.Artifact a : view.artifacts())
+            before.computeIfAbsent(a.name(), k -> new ArrayList<>()).add(a);
         int kept = 0;
         List<String> added = new ArrayList<>();
         List<String> moved = new ArrayList<>();
@@ -295,12 +298,15 @@ final class Resolutions {
             if (same != null) {
                 kept++;
                 fates.putIfAbsent(a.name() + "@" + a.version(), "kept");
-                if (same.checksum() != null && a.checksum() != null && !same.checksum().equals(a.checksum())) {
+                if (same.checksum() != null
+                        && a.checksum() != null
+                        && !same.checksum().equals(a.checksum())) {
                     diags.add(manifestDiag(
                             m,
                             "warning",
-                            m.name() + ": " + a.name() + "@" + a.version() + ": the digest moved from the Java jk's lock ("
-                                    + same.checksum() + " -> " + a.checksum() + ")"));
+                            m.name() + ": " + a.name() + "@" + a.version()
+                                    + ": the digest moved from the Java jk's lock (" + same.checksum() + " -> "
+                                    + a.checksum() + ")"));
                 }
             } else if (!rows.isEmpty()) {
                 Lockfile.Artifact was = rows.getFirst();
@@ -311,9 +317,7 @@ final class Resolutions {
                             "package",
                             pkg,
                             "change",
-                            cc.jumpkick.version.Versions.compare(a.version(), was.version()) > 0
-                                    ? "upgraded"
-                                    : "downgraded",
+                            Versions.compare(a.version(), was.version()) > 0 ? "upgraded" : "downgraded",
                             "from",
                             was.version(),
                             "to",
@@ -324,9 +328,14 @@ final class Resolutions {
                     changes.add(J.obj("package", pkg, "change", "added", "to", a.version()));
             }
         }
-        StringBuilder line = new StringBuilder(m.name() + ": from the Java jk's lock: " + kept + " rows kept as pinned");
-        if (!moved.isEmpty()) line.append("; ").append(moved.size()).append(" moved: ").append(String.join(", ", moved));
-        if (!added.isEmpty()) line.append("; ").append(added.size()).append(" added: ").append(String.join(", ", added));
+        for (Lockfile.PluginEntry pl : now.plugins())
+            fates.putIfAbsent("plugin " + pl.coordinate() + "@" + pl.version(), "kept");
+        StringBuilder line =
+                new StringBuilder(m.name() + ": from the Java jk's lock: " + kept + " rows kept as pinned");
+        if (!moved.isEmpty())
+            line.append("; ").append(moved.size()).append(" moved: ").append(String.join(", ", moved));
+        if (!added.isEmpty())
+            line.append("; ").append(added.size()).append(" added: ").append(String.join(", ", added));
         diags.add(manifestDiag(m, moved.isEmpty() ? "info" : "warning", line.toString()));
         for (Unsupported.Finding f : Unsupported.findings(m)) {
             if (f.effect() == Unsupported.Effect.NOT_BUILT)
@@ -339,12 +348,13 @@ final class Resolutions {
      * member reaches any more (left out), and its JDK suggestion, which jkd's lock does not carry.
      */
     private static void adoptionSummary(Lockfile adopted, Map<String, String> fates, List<Object> diags) {
-        java.util.Set<String> old = new java.util.LinkedHashSet<>();
+        Set<String> old = new LinkedHashSet<>();
         for (Lockfile.Artifact a : adopted.artifacts()) old.add(a.name() + "@" + a.version());
         int kept = 0;
         int moved = 0;
         int added = 0;
         for (Map.Entry<String, String> e : fates.entrySet()) {
+            if (e.getKey().startsWith("plugin ")) continue;
             switch (e.getValue()) {
                 case "kept" -> kept++;
                 case "moved" -> moved++;
@@ -353,10 +363,34 @@ final class Resolutions {
         }
         List<String> left = new ArrayList<>();
         for (String n : old) if (!fates.containsKey(n)) left.add(n);
+        // [[plugin]] rows: a starter guard pack moves to the section's guards rows at the pack's
+        // version (jk-guards.toml was rewritten to it); any other row no member's lock pins again.
+        List<String> unpinned = new ArrayList<>();
+        for (Lockfile.PluginEntry pl : adopted.plugins()) {
+            if (pl.coordinate().startsWith("cc.jumpkick.guards:")) continue;
+            if (!fates.containsKey("plugin " + pl.coordinate() + "@" + pl.version()))
+                unpinned.add(pl.coordinate() + "@" + pl.version());
+        }
         StringBuilder b = new StringBuilder("translated the Java jk's jk-lock.toml (" + adopted.generatedBy() + ", "
                 + old.size() + " rows): " + kept + " kept as pinned, " + moved + " moved, " + added + " added");
-        if (!left.isEmpty()) b.append(", ").append(left.size()).append(" no member reaches now, left out: ").append(String.join(", ", left));
+        if (!left.isEmpty())
+            b.append(", ")
+                    .append(left.size())
+                    .append(" no member reaches now, left out: ")
+                    .append(String.join(", ", left));
         diags.add(J.obj("severity", moved > 0 ? "warning" : "info", "code", "java:lock", "message", b.toString()));
+        if (!unpinned.isEmpty()) {
+            diags.add(J.obj(
+                    "severity",
+                    "warning",
+                    "code",
+                    "java:lock",
+                    "message",
+                    "the Java jk's lock pinned these plugin jars, which this lock does not: "
+                            + String.join(", ", unpinned)
+                            + " (the Java pack ships its own build plugins; a compiler plugin is fetched by its"
+                            + " version, unpinned by digest)"));
+        }
         if (adopted.jdk() != null && !adopted.jdk().suggestedVersion().isEmpty()) {
             diags.add(J.obj(
                     "severity",

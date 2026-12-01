@@ -4,9 +4,9 @@ package cc.jumpkick.pack;
 import cc.jumpkick.config.JkBuildParseException;
 import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.host.ManifestNames;
-import cc.jumpkick.library.LibraryCatalog;
 import cc.jumpkick.jsonl.MiniJson;
 import cc.jumpkick.layout.SourceLayout;
+import cc.jumpkick.library.LibraryCatalog;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.DependencyKind;
 import cc.jumpkick.model.JkBuild;
@@ -673,8 +673,11 @@ final class Members {
         Object entry = catalog(p).get(name);
         String module;
         String version;
-        String bare = entry instanceof String v && !v.contains(":") ? v
-                : entry instanceof Map<?, ?> t && !(t.get("module") instanceof String) && t.get("version") instanceof String v
+        String bare = entry instanceof String v && !v.contains(":")
+                ? v
+                : entry instanceof Map<?, ?> t
+                                && !(t.get("module") instanceof String)
+                                && t.get("version") instanceof String v
                         ? v
                         : null;
         if (bare != null) {
