@@ -540,7 +540,11 @@ final class Resolutions {
      * kotlinx-coroutines pin).
      */
     WorkspaceMerge.Applied applied(Members.Member m) {
-        if (!WorkspaceMerge.hasWorkspaceDeps(m.build())) return new WorkspaceMerge.Applied(m.build(), Set.of());
+        // A jk workspace's members are read by jk's model with its root (and solved from its own
+        // lock); jkd's take the root's BOMs and managed pins here.
+        String folded = m.javaWorkspace() ? "" : members.rootFoldedToml(m.id());
+        if (!WorkspaceMerge.hasWorkspaceDeps(m.build()) && folded.isEmpty())
+            return new WorkspaceMerge.Applied(m.build(), Set.of());
         List<JkBuild> siblings = new ArrayList<>();
         for (Members.Member s : members.all().values()) {
             if (!s.id().equals(m.id())) siblings.add(s.build());
@@ -550,7 +554,8 @@ final class Resolutions {
         // import writes for a parent POM's dependencyManagement).
         JkBuild root = JkBuildParser.parseLocal(
                 "group = " + Members.tomlScalar(group) + "\nname = \"jkd-workspace-root\"\nversion = \"0.0.0\"\n"
-                        + members.catalogToml(m.id()),
+                        + members.catalogToml(m.id())
+                        + folded,
                 m.dir().resolve(ManifestNames.MANIFEST));
         return WorkspaceMerge.applyToModuleCarrying(root, m.build(), siblings);
     }

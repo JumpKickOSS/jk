@@ -141,12 +141,34 @@ final class Members {
     String catalogToml(String id) {
         Map<String, Object> p = paramsById.get(id);
         Map<String, Object> deps = p == null ? Map.of() : catalog(p);
+        return table("workspace.dependencies", deps);
+    }
+
+    /**
+     * The workspace root's {@code [java.platform-dependencies]} and {@code
+     * [java.managed-dependencies]} (as jkd sent them with member {@code id}'s last read) as jk's flat
+     * tables: jk's model folds them into every member's solve (WorkspaceMerge: the platform table a
+     * member's graph is solved under starts with the root's BOMs), as the Java jk's workspaces wrote
+     * them at the root. "" when the root has neither.
+     */
+    String rootFoldedToml(String id) {
+        Map<String, Object> p = paramsById.get(id);
+        Map<String, Object> root = p == null ? Map.of() : J.map(J.map(p, "rootTables"), ManifestTranslation.PACK);
+        StringBuilder out = new StringBuilder();
+        for (String t : ROOT_FOLDED) out.append(table(t, J.map(root, t)));
+        return out.toString();
+    }
+
+    /** The root's dependency tables jk's model folds into each member's solve. */
+    static final List<String> ROOT_FOLDED = List.of("platform-dependencies", "managed-dependencies");
+
+    private static String table(String name, Map<String, Object> entries) {
         StringBuilder b = new StringBuilder();
-        for (Map.Entry<String, Object> e : new TreeMap<>(deps).entrySet()) {
+        for (Map.Entry<String, Object> e : new TreeMap<>(entries).entrySet()) {
             String v = inlineToml(e.getValue());
             if (v != null) b.append(tomlKey(e.getKey())).append(" = ").append(v).append('\n');
         }
-        return b.isEmpty() ? "" : "[workspace.dependencies]\n" + b;
+        return b.isEmpty() ? "" : "[" + name + "]\n" + b;
     }
 
     private static Map<String, Object> catalog(Map<String, Object> p) {

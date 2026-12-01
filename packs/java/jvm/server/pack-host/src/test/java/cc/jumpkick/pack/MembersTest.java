@@ -149,6 +149,41 @@ class MembersTest {
     }
 
     /**
+     * The root's BOMs and managed pins ({@code [java.platform-dependencies]}, {@code
+     * [java.managed-dependencies]}), which jk's model folds into every member's solve: a member's
+     * {@code spring-context = "managed"} is solved under the root's Spring Boot BOM.
+     */
+    @Test
+    void theRootsBomsAreFoldedIntoEveryMember(@TempDir Path dir) throws Exception {
+        Path member = Files.createDirectories(dir.resolve("service"));
+        Files.writeString(
+                member.resolve("jk.toml"),
+                "name = \"service\"\n[java]\nversion = 25\n[java.dependencies]\nspring-context = \"managed\"\n");
+        Members members = new Members(() -> "s");
+        members.read(J.obj(
+                "member",
+                "service",
+                "dir",
+                member.toString(),
+                "version",
+                "0.1.0",
+                "rootTables",
+                J.obj(
+                        "java",
+                        J.obj(
+                                "group",
+                                "com.example",
+                                "platform-dependencies",
+                                J.obj("spring-boot-dependencies", "4.1.2"),
+                                "managed-dependencies",
+                                J.obj("jspecify", "1.0.1")))));
+        assertThat(members.rootFoldedToml("service"))
+                .isEqualTo("[platform-dependencies]\nspring-boot-dependencies = \"4.1.2\"\n"
+                        + "[managed-dependencies]\njspecify = \"1.0.1\"\n");
+        assertThat(new Members(() -> "s").rootFoldedToml("service")).isEmpty();
+    }
+
+    /**
      * guava-gwt's {@code guava-testlib-tests = { workspace = true, name = "guava-testlib" }}: the
      * reference names its sibling by {@code name}, not by its key, as jk's model reads it.
      */
