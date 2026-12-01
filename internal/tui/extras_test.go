@@ -135,6 +135,30 @@ func TestSlowestInRenderers(t *testing.T) {
 	}
 }
 
+// A green test run that passed an outermost container only on a rerun says how many in its
+// success line: green, never silently.
+func TestTestTailCountsRerunContainers(t *testing.T) {
+	ref := protocol.StepRef{Member: "app", Step: "test"}
+	events := []protocol.JobEvent{
+		protocol.Stamp(&protocol.JobStarted{Origin: "o", Dir: "/w"}, 7, 1),
+		protocol.Stamp(&protocol.Plan{Members: []protocol.PlanMember{{Member: "app", Name: "shop"}}}, 7, 2),
+		protocol.Stamp(&protocol.TestContainer{StepRef: ref, Result: protocol.TestContainerResult{Container: []string{"a.RaceTest"}, Tests: 1, PassedOnRerun: true}}, 7, 3),
+		protocol.Stamp(&protocol.TestContainer{StepRef: ref, Result: protocol.TestContainerResult{Container: []string{"a.RaceTest", "inner"}, Tests: 1, PassedOnRerun: true}}, 7, 4),
+		protocol.Stamp(&protocol.TestContainer{StepRef: ref, Result: protocol.TestContainerResult{Container: []string{"a.GreenTest"}, Tests: 2}}, 7, 5),
+		protocol.Stamp(&protocol.MemberFinished{Member: "app", Status: "succeeded"}, 7, 6),
+		protocol.Stamp(&protocol.JobFinished{Outcome: protocol.JobOutcome{Job: 7, Status: protocol.JobSucceeded}}, 7, 7),
+	}
+	var out bytes.Buffer
+	c := NewConsole(&out, &out, Plain, Plain)
+	a := NewRenderer(Options{Verb: "test", Decision: plainDecision(false), Console: c, Now: newClock().Now, NoTicker: true})
+	feed(a, events, nil, 0)
+	a.Finish(&protocol.JobOutcome{Job: 7, Status: protocol.JobSucceeded}, nil)
+	c.Close()
+	if !strings.Contains(out.String(), "Tests passed; 1 test container passed only on a rerun") {
+		t.Errorf("plain:\n%s", out.String())
+	}
+}
+
 func liveFixture(t *testing.T, o Options) (*liveRenderer, *bytes.Buffer, *fakeClock) {
 	t.Helper()
 	var out bytes.Buffer

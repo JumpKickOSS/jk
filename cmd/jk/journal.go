@@ -281,7 +281,11 @@ func (c *client) cmdHistoryShow(ctx context.Context, inv *args.Invocation) int {
 		lines = append(lines, "  jk:       "+rec.Version)
 	}
 	if ts := rec.Tests; ts != nil {
-		lines = append(lines, fmt.Sprintf("  tests:    %d total, %d passed, %d failed, %d skipped", ts.Total, ts.Passed, ts.Failed, ts.Skipped))
+		line := fmt.Sprintf("  tests:    %d total, %d passed, %d failed, %d skipped", ts.Total, ts.Passed, ts.Failed, ts.Skipped)
+		if ts.PassedOnRerun > 0 {
+			line += fmt.Sprintf(", %d passed on a rerun", ts.PassedOnRerun)
+		}
+		lines = append(lines, line)
 	}
 	if len(rec.Members) > 0 {
 		lines = append(lines, "Members:")

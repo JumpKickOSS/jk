@@ -356,3 +356,61 @@ func TestSpillIdentity(t *testing.T) {
 		}
 	}
 }
+
+// A case the pack ran again within its step and that passed at its second attempt (a split suite's
+// class run apart) is a rerun as much as one the job saw fail first: counted in the totals, kept
+// in the report, said in the results file, whether the run spills its passed cases or holds them.
+func TestLaterAttemptPassIsARerun(t *testing.T) {
+	var events []protocol.JobEvent
+	seq := int64(0)
+	add := func(e protocol.JobEvent) {
+		seq++
+		protocol.Stamp(e, 9, seq)
+		e.Header().T = seq * 10
+		events = append(events, e)
+	}
+	ref := protocol.StepRef{Member: "app", Step: "test"}
+	add(&protocol.JobStarted{Verb: "test", Dir: "/ws"})
+	add(&protocol.StepStarted{StepRef: ref, Kind: "toy:test"})
+	add(&protocol.TestCase{StepRef: ref, Result: protocol.TestResult{Test: protocol.TestID{Container: []string{"org.example.Apart"}, Case: "race"}, Outcome: protocol.TestPassed, DurationMs: 3, Attempt: 2}})
+	add(&protocol.TestCase{StepRef: ref, Result: protocol.TestResult{Test: protocol.TestID{Container: []string{"org.example.Apart"}, Case: "plain"}, Outcome: protocol.TestPassed, DurationMs: 1}})
+	add(&protocol.TestContainer{StepRef: ref, Result: protocol.TestContainerResult{Container: []string{"org.example.Apart"}, Tests: 2, DurationMs: 4, PassedOnRerun: true}})
+	add(&protocol.StepFinished{StepRef: ref, Status: "succeeded", DurationMs: 50})
+	add(&protocol.JobFinished{Outcome: protocol.JobOutcome{Status: protocol.JobSucceeded, DurationMs: 60}})
+
+	held, heldTR := heldReport(events)
+	if held.Tests == nil || held.Tests.Passed != 2 || held.Tests.PassedOnRerun != 1 {
+		t.Errorf("held totals %+v, want 2 passed, 1 of them on a rerun", held.Tests)
+	}
+	var reruns int
+	for _, c := range heldTR.Cases {
+		if c.Rerun {
+			reruns++
+		}
+	}
+	if reruns != 1 {
+		t.Errorf("held report: %d rerun cases, want 1: %+v", reruns, heldTR.Cases)
+	}
+
+	j, clk, tmp := openTest(t, Options{})
+	meta := testMeta(tmp)
+	r, err := j.Begin(meta)
+	if err != nil {
+		t.Fatal(err)
+	}
+	feed(clk, r, events)
+	if err := r.Close(); err != nil {
+		t.Fatal(err)
+	}
+	rec, err := j.Get(meta.Workspace, r.BuildNumber())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(rec.Tests, held.Tests) {
+		t.Errorf("spilled totals %+v, held %+v", rec.Tests, held.Tests)
+	}
+	md, _ := j.Results(meta.Workspace, r.BuildNumber())
+	if !strings.Contains(string(md), "1 passed on a rerun") {
+		t.Errorf("results file does not say the rerun:\n%s", md)
+	}
+}

@@ -46,6 +46,8 @@ type memberState struct {
 	testsTotal   int
 	testsSkipped int
 	testsFailed  int
+	// testsRerun counts the outermost test containers that passed only on a rerun.
+	testsRerun int
 	// block is the member's output to print as one piece: its diagnostics, in arrival order.
 	block []string
 	// output is its process output, kept for a plain pipe and a failed tool step.
@@ -373,6 +375,9 @@ func (r *Run) Apply(e protocol.JobEvent) change {
 		m.testsTotal += ev.Result.Tests
 		m.testsSkipped += ev.Result.Skipped
 		m.testsFailed += ev.Result.Failed
+		if ev.Result.PassedOnRerun && len(ev.Result.Container) == 1 {
+			m.testsRerun++
+		}
 		r.slowest.Add(r.memberName(ev.Member), ev.Result)
 	case *protocol.Progress:
 		r.done, r.total, r.haveTotal = ev.Done, ev.Total, ev.Total > 0

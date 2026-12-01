@@ -335,15 +335,18 @@ func (a *accumulator) testCase(ev *protocol.TestCase) {
 		prev.Rerun = failedBefore && res.Outcome == protocol.TestPassed
 		return
 	}
+	// A case the pack ran again within the step, which passed at a later attempt than its
+	// first: a rerun as much as one this job saw fail first.
+	rerun := res.Attempt > 1 && res.Outcome == protocol.TestPassed
 	if a.spill != nil {
-		if res.Outcome != protocol.TestFailed && res.Outcome != protocol.TestAborted {
+		if res.Outcome != protocol.TestFailed && res.Outcome != protocol.TestAborted && !rerun {
 			a.spill.addCase(k, CaseRecord{Member: member, Step: ev.Step, Result: res})
 			return
 		}
 		a.spill.outer(member, res.Test.Container) // the counts' order is the order of first report
 	}
 	a.caseIndex[k] = len(a.cases)
-	a.cases = append(a.cases, CaseRecord{Member: member, Step: ev.Step, Result: res})
+	a.cases = append(a.cases, CaseRecord{Member: member, Step: ev.Step, Result: res, Rerun: rerun})
 }
 
 // finish closes the record: steps still in flight are interrupted, test totals are summed and

@@ -322,7 +322,7 @@ func (r *Run) successTail(t Theme, verb string) string {
 
 // testTail is the test verb's success message (the earlier client's workspaceTestSuccessTail).
 func (r *Run) testTail(t Theme, count func(int) string) string {
-	n, served, ran, skipped := 0, 0, 0, 0
+	n, served, ran, skipped, rerun := 0, 0, 0, 0, 0
 	for _, id := range r.finishOrder() {
 		m := r.members[id]
 		if !m.hasTests {
@@ -334,6 +334,7 @@ func (r *Run) testTail(t Theme, count func(int) string) string {
 		}
 		ran += m.testsTotal
 		skipped += m.testsSkipped
+		rerun += m.testsRerun
 	}
 	if n == 0 {
 		return "No tests to run"
@@ -359,6 +360,10 @@ func (r *Run) testTail(t Theme, count func(int) string) string {
 		lead += ". Build up to date (" + all + ")"
 	default:
 		lead += ", " + t.Paint(fmt.Sprint(served), t.focused()) + " served from cache"
+	}
+	if rerun > 0 {
+		// Never green silently: what passed only when run again is counted where the run is told.
+		skips += "; " + plural(rerun, "test container") + " passed only on a rerun"
 	}
 	return lead + skips + " " + r.took(t)
 }
