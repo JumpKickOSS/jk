@@ -104,6 +104,20 @@ func insecureURL(raw string) bool {
 	return err == nil && strings.EqualFold(u.Scheme, "http") && !plainHTTPAllowed(u.Hostname())
 }
 
+// noPlainRedirect is the default client's redirect rule: Go's limit of ten, and never from https
+// to a plain-http host that is not loopback. The plain-http rules above judge the URLs a catalog
+// names; a redirect must not take a checksum file, an index or an archive asked for over https
+// onto plain http behind their back.
+func noPlainRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) >= 10 {
+		return errors.New("stopped after 10 redirects")
+	}
+	if len(via) > 0 && strings.EqualFold(via[0].URL.Scheme, "https") && insecureURL(req.URL.String()) {
+		return fmt.Errorf("%w: %s redirected to plain http (%s)", ErrInsecure, via[0].URL.Redacted(), req.URL.Redacted())
+	}
+	return nil
+}
+
 // plainHTTPVouched refuses an entry whose archive digest would be read from a checksum file
 // served over plain http with no signature over it: the entry's own sha256 or a signature
 // checked against the catalog's key vouch whatever the transport, https vouches for the server.

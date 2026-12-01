@@ -85,7 +85,7 @@ func New(cfg Config) (*Service, error) {
 		kinds: map[string]Descriptor{}, disc: map[string]*discoveryCache{},
 	}
 	if s.http == nil {
-		s.http = http.DefaultClient
+		s.http = &http.Client{CheckRedirect: noPlainRedirect}
 	}
 	if s.decoders["xz"] == nil {
 		d := map[string]Decoder{"xz": XZ}
