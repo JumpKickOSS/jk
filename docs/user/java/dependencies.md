@@ -73,7 +73,8 @@ of it first, `https://maven-central.storage-download.googleapis.com/maven2/`:
 - **Release POMs, jars and their `.sha1`** come from the mirror; Central is asked only for what
   the mirror does not have (a release too fresh for it, a checksum it lacks). Bytes Central serves,
   Central's checksum verifies. A pinned file is checked against the lock's sha256 whoever served
-  it.
+  it. On a file's first lock the mirror vouches for its own bytes; `JK_CENTRAL_MIRROR=bytes` has
+  Central's `.sha1` check them instead (`SECURITY.md`).
 - **Version lists** (`maven-metadata.xml`) stay on Central, kept a day: the mirror can lag, and a
   lagging list would hide a release. Once Central refuses, they come from the mirror too.
 - **The lock and the store record Central** (`source = "central+https://repo.maven.apache.org/maven2/"`),

@@ -122,11 +122,18 @@ hold a digest of each variable a step read, never its value, and nothing of them
   against the digests the resolution recorded. sha1 is accepted where that is all a repository
   publishes. A lock is trusted on first use. For Maven Central the Java harness asks Google's
   mirror of it (`maven-central.storage-download.googleapis.com`) first, for release files and the
-  `.sha1` that checks an unpinned one, and Central for version lists and what the mirror lacks; so
-  a first lock trusts the mirror's checksum as it would Central's (`JK_CENTRAL_MIRROR=bytes` asks
-  Central for every checksum, `off` asks Central alone; a mirror you configure replaces both).
-  These requests carry no credential for Central and the default client headers only (Go's and
-  Java's `User-Agent`, nothing naming the user, host or project).
+  `.sha1` that checks an unpinned one, and Central for version lists and what the mirror lacks.
+  So on the first lock of an artifact (before a lock digest exists) the mirror vouches for its own
+  bytes: a mirror that served wrong bytes with a matching wrong `.sha1` would not be caught, and
+  the lock would then pin the wrong digest. That is weaker than before, when bytes from the mirror
+  were checked against Central's `.sha1`, so two parties had to agree; https to both hosts and
+  "trust on first use" are unchanged, and once a lock digest exists the mirror's answer no longer
+  matters. `JK_CENTRAL_MIRROR=bytes` restores the former check (Central's `.sha1` for every
+  unpinned file, at one Central request per file, which is what meets Central's rate limit; while
+  Central refuses this host the mirror's checksum stands in, as it did before, and the run says
+  so). `off` asks Central alone; a mirror you configure replaces both. A redirect from https to
+  plain http is refused. These requests carry no credential for Central and the default client
+  headers only (Go's `User-Agent`, nothing naming the user, host or project).
 - **Publishing**, when you publish: Maven Central's Portal or the repository you name, with your
   stored credential.
 - **The remote cache**, when configured.
