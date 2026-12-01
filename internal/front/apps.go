@@ -14,6 +14,7 @@ import (
 	"jumpkick.build/jk/internal/mcp/tools"
 	"jumpkick.build/jk/internal/minenv"
 	"jumpkick.build/jk/internal/proc"
+	"jumpkick.build/jk/internal/secrets"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -263,7 +264,7 @@ func (s *apps) stopAll() {
 	}
 }
 
-// appEnv is a started app's environment: the daemon's minimal one less its own secrets (the remote
-// cache's token), as for the pack hosts. A daemon installed as a service holds the installing
-// shell's whole environment, and run start is open to an agent.
-func appEnv() []string { return minenv.ForChildren(os.Environ()) }
+// appEnv is a started app's environment: the daemon's minimal one less every one of jk's own
+// secrets (internal/secrets: the remote cache's token, a repository's login). A daemon installed as
+// a service holds the installing shell's whole environment, and run start is open to an agent.
+func appEnv() []string { return secrets.WithoutOwn(minenv.ForChildren(os.Environ()), nil) }

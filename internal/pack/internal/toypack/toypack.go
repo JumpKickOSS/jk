@@ -136,6 +136,9 @@ type memberCfg struct {
 	// JobEnv asks for the job's environment on the compile (Action.jobEnv); op "jobenv" writes
 	// the TOY_* variables it was handed.
 	JobEnv bool `json:"jobEnv"`
+	// Secrets names the jk secrets the compile reads (Action.secrets); op "jobenv" also writes
+	// the JK_REPO_* and JK_GPG_PASSPHRASE variables it was handed.
+	Secrets []string `json:"secrets"`
 	// Listed plans one extra action per file in the member's src directory (a plan that depends
 	// on the file list).
 	Listed bool `json:"listed"`
@@ -416,10 +419,11 @@ func plan(pack, exe, member string, c memberCfg, up []protocol.UpstreamOutput) [
 			{Name: "api", Path: "api.txt", Kind: "file", Interface: &protocol.InterfaceDecl{From: "self"}},
 		},
 		Toolchain: "toolchain:toy:v1", ToolchainSoft: c.Soft, Tools: c.Tools,
-		Key:    protocol.KeyMaterial{Version: "toy-1", Material: []protocol.KeyItem{{Name: "level", Value: &level}}},
-		Run:    protocol.Run{Worker: &protocol.WorkerRun{Pool: orDefault(c.Pool, "toyc"), Spec: json.RawMessage(fmt.Sprintf(`{"op":%q,"childCeilingMiB":%d}`, orDefault(c.Op, "compile"), c.ChildCeilingMiB))}},
-		Cost:   &protocol.Cost{Weight: 10},
-		JobEnv: c.JobEnv,
+		Key:     protocol.KeyMaterial{Version: "toy-1", Material: []protocol.KeyItem{{Name: "level", Value: &level}}},
+		Run:     protocol.Run{Worker: &protocol.WorkerRun{Pool: orDefault(c.Pool, "toyc"), Spec: json.RawMessage(fmt.Sprintf(`{"op":%q,"childCeilingMiB":%d}`, orDefault(c.Op, "compile"), c.ChildCeilingMiB))}},
+		Cost:    &protocol.Cost{Weight: 10},
+		JobEnv:  c.JobEnv,
+		Secrets: c.Secrets,
 	}
 	if n, v, ok := strings.Cut(os.Getenv("JK_TOY_READABLE"), "="); ok {
 		compile.Key.Readable = []protocol.KeyItem{{Name: n, Value: &v}}
@@ -838,7 +842,7 @@ func compile(p protocol.ExecuteParams, hello protocol.WorkerHelloParams, op stri
 	if op == "jobenv" {
 		var names []string
 		for k := range p.JobEnv {
-			if strings.HasPrefix(k, "TOY_") {
+			if strings.HasPrefix(k, "TOY_") || strings.HasPrefix(k, "JK_REPO_") || k == "JK_GPG_PASSPHRASE" {
 				names = append(names, k)
 			}
 		}

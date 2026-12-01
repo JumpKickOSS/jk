@@ -570,9 +570,12 @@ final class Shipping {
                 key(c.code(), "op", "publish"),
                 "cacheable",
                 false,
-                // The signing key's passphrase is the caller's JK_GPG_PASSPHRASE, as under jk.
+                // The signing key's passphrase is the caller's JK_GPG_PASSPHRASE, as under jk: the one
+                // of jk's own secrets jkd leaves in this step's jobEnv, and only for a publish.
                 "jobEnv",
                 true,
+                "secrets",
+                J.list("JK_GPG_PASSPHRASE"),
                 "run",
                 worker(J.obj(
                         "op",

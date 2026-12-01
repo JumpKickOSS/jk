@@ -324,6 +324,7 @@ func (c *client) watch(ctx context.Context, inv *args.Invocation, verb, title st
 			if verb == "run" && code == tui.ExitOK && c.program != nil && ctx.Err() == nil {
 				argv := append(append([]string{}, c.program.Argv...), inv.Positionals()...)
 				prog = exec.Command(argv[0], argv[1:]...)
+				prog.Env = programEnv(nil)
 				prog.Stdout, prog.Stderr = c.stdout, c.stderr
 				if err := prog.Start(); err != nil {
 					note("start " + c.program.Program + ": " + err.Error())

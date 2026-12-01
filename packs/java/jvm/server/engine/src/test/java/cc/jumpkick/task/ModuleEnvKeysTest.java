@@ -153,7 +153,7 @@ class ModuleEnvKeysTest {
                     .as(place.getKey())
                     .isInstanceOf(JkBuildParseException.class)
                     .hasMessageContaining(place.getValue() + " names ")
-                    .hasMessageContaining("the remote cache key seed")
+                    .hasMessageContaining("key seed")
                     .hasMessageContaining("so jk.toml may not name it");
         }
     }

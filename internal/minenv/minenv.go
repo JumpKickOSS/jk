@@ -4,6 +4,8 @@ package minenv
 import (
 	"runtime"
 	"strings"
+
+	"jumpkick.build/jk/internal/secrets"
 )
 
 // minimalNames are the variables a process jkd starts outside any one job's environment keeps
@@ -46,14 +48,12 @@ var proxyNames = map[string]bool{
 // JKD_HEAP_PEAKS), which a spawned daemon reads from its environment.
 var minimalPrefixes = []string{"LC_", "JK_", "JKD_"}
 
-// jobSecrets are jk variables only one job's action may read, from the job's own environment
-// (the client's, which the action asks for: protocol's jobEnv): no process jkd starts outside a
-// job keeps them, jkd itself included. JK_GPG_PASSPHRASE unlocks the signing key of a publish.
-var jobSecrets = map[string]bool{"JK_GPG_PASSPHRASE": true}
-
-// daemonSecrets are jk variables jkd itself reads and no pack host or worker needs: the remote
-// cache's bearer token (internal/pipeline remote.go).
-var daemonSecrets = map[string]bool{"JK_CACHE_REMOTE_TOKEN": true}
+// jk's own secrets are defined once, in internal/secrets (OwnPattern): a publishing step's
+// (secrets.PublishOnly: the signing passphrase, which only a publish's action reads from the job's
+// own environment, protocol's jobEnv) are kept by no process jkd starts outside a job, jkd itself
+// included; jkd's own (secrets.DaemonOnly: the remote cache's bearer token) by none of its children.
+// The others (a repository's login) stay in a pack host's environment, which reads them for jkd's
+// fetches, and are taken out of every build and test process (internal/pack, secrets.WithoutOwn).
 
 // Of keeps of environ only the variables any process may need to run at all (minimalNames,
 // minimalPrefixes), less the job secrets. Names are matched case-insensitively on Windows,
@@ -72,11 +72,7 @@ func keep(environ []string, children bool) []string {
 		if !ok || k == "" {
 			continue
 		}
-		n := k
-		if fold {
-			n = strings.ToUpper(k)
-		}
-		if jobSecrets[n] || (children && daemonSecrets[n]) {
+		if secrets.PublishOnly(k) || (children && secrets.DaemonOnly(k)) {
 			continue
 		}
 		if keepMinimal(k, fold) {

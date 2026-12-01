@@ -165,6 +165,14 @@ class ChildEnvTest {
             assertThat(ChildEnv.withheld(name)).as(name).isFalse();
         }
         assertThat(ChildEnv.refused("JK_CACHE_KEY_SEED")).isTrue();
+        // What jk alone reads (jkd's internal/secrets DaemonOnly) is withheld and never forwarded.
+        for (String name : new String[] {"JK_CACHE_REMOTE_TOKEN", "jk_cache_remote_token", "JK_RELEASE_SIGNING_KEY"}) {
+            assertThat(ChildEnv.withheld(name)).as(name).isTrue();
+            assertThat(ChildEnv.refused(name)).as(name).isTrue();
+            assertThat(ChildEnv.kept(java.util.Map.of(ChildEnv.FORWARDED, name.toUpperCase(java.util.Locale.ROOT)), name))
+                    .as(name)
+                    .isFalse();
+        }
     }
 
     /**

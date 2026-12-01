@@ -218,6 +218,11 @@
           "type": "boolean",
           "description": "Hand the worker execution the job's environment (worker/execute jobEnv) for the processes it starts. Not keyed: the pack keys what the execution reads and reports a run that read more as uncacheable."
         },
+        "secrets": {
+          "type": "array",
+          "items": {"type": "string"},
+          "description": "The jk secrets this step reads from its environment or jobEnv (JK_GPG_PASSPHRASE for a step that signs what it publishes). jkd takes every one of jk's own secrets out of each action's processes and jobEnv; one named here is left in only when the job's verb publishes."
+        },
         "toolchainSoft": {
           "type": "boolean",
           "description": "Any install of the toolchain's kind the key material admits may build the action and take its hits (a compile the pack vouches for across patch releases). By default the key holds the exact identity, and on a worker with a toolchain of its own the worker's too."

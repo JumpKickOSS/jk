@@ -970,6 +970,11 @@ type Action struct {
 	// pack keys what the execution reads of it (env inputs) and reports a run that read what its
 	// key does not hold as uncacheable.
 	JobEnv bool `json:"jobEnv,omitempty"`
+	// Secrets names the jk secrets this step reads from its environment or jobEnv (the signing
+	// passphrase, JK_GPG_PASSPHRASE, for a step that signs what it publishes). jkd takes every
+	// one of jk's own secrets (SECURITY.md) out of each action's processes and jobEnv; one named
+	// here is left in only when the job's verb publishes (publish, release).
+	Secrets []string `json:"secrets,omitempty"`
 	// Program marks an action whose output is a program `jk run` can start (planned for the
 	// verb run): jkd builds it, then hands the client the command, which runs it with the
 	// terminal attached and the user's arguments appended.

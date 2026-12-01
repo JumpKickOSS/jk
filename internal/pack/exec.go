@@ -23,6 +23,7 @@ import (
 	"jumpkick.build/jk/internal/phases"
 	"jumpkick.build/jk/internal/proc"
 	"jumpkick.build/jk/internal/sched"
+	"jumpkick.build/jk/internal/secrets"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -75,6 +76,10 @@ type RunOptions struct {
 	// process group or job) and returns what to call when it ended: the job's suspend stops and
 	// continues them. Processes of shared workers are not reported (other jobs use them).
 	OnProcess func(pid int) (ended func())
+	// Publishing: the job's verb publishes (publish, release). Only then does a step that names
+	// a publishing secret (protocol.Action.Secrets: the signing passphrase) keep it; every
+	// other one of jk's own secrets is taken out of every action's processes and jobEnv.
+	Publishing bool
 	// Quarantined, when set, says whether a member's outermost test container is in quarantine:
 	// a test action whose failures are all in such containers succeeds with a warning
 	// (core:test-quarantined-failed), and its result is not stored, so the next run runs it again.
@@ -1113,7 +1118,7 @@ func (x *Executor) runOnWorker(ctx context.Context, pa *PlannedAction, p *prepar
 		Inputs: p.inputs, Outputs: mats, Cwd: pa.Dir, StateDir: stateDir, Env: p.env, Unset: p.unset, Activate: p.activate, Offline: x.m.cfg.Offline || x.opts.Offline,
 	}
 	if pa.JobEnv {
-		params.JobEnv = environMap(x.jobEnv())
+		params.JobEnv = environMap(x.processEnv(pa))
 	}
 	params.Settled = p.settled
 	params.ChildBytes = childCeiling
@@ -1407,7 +1412,7 @@ func (x *Executor) runExecOnce(ctx context.Context, pa *PlannedAction, p *prepar
 	p.tail = tailReports(pa, outs, ev.worker)
 	var ended func()
 	exit, err := proc.Run(ctx, proc.Spec{
-		Argv: argv, Env: vals.environ(applyActivation(withoutNames(x.jobEnv(), p.envIn), p.activate), env), Dir: dir, Label: pa.ID, MemoryBytes: mem,
+		Argv: argv, Env: vals.environ(applyActivation(withoutNames(x.processEnv(pa), p.envIn), p.activate), env), Dir: dir, Label: pa.ID, MemoryBytes: mem,
 		Stdout: stdout, Stderr: stderr,
 		OnStart: func(pid int) {
 			g.Watch(pid)
@@ -1446,6 +1451,23 @@ func (x *Executor) jobEnv() []string {
 		return x.opts.Env
 	}
 	return x.m.baseEnv()
+}
+
+// processEnv is the job's environment as pa's processes get it (an exec's, a worker execution's
+// jobEnv): without jk's own secrets (internal/secrets; a test keeps the rest of the caller's
+// environment), but a publishing secret pa names (Action.Secrets) when the job publishes. A
+// variable the action takes as an env input (a manifest that forwards a credential by name) is put
+// back with its keyed value by the caller.
+func (x *Executor) processEnv(pa *PlannedAction) []string {
+	var keep []string
+	if x.opts.Publishing {
+		for _, n := range pa.Secrets {
+			if secrets.PublishOnly(n) {
+				keep = append(keep, n)
+			}
+		}
+	}
+	return secrets.WithoutOwn(x.jobEnv(), keep)
 }
 
 // withoutNames is environ without the variables named (case-insensitively on Windows, where

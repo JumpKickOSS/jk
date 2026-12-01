@@ -27,8 +27,8 @@ import org.jspecify.annotations.Nullable;
  * case.
  *
  * <p>It is also where jk's own secrets are kept out ({@link #withheld}): the remote cache key seed
- * and the credentials jk reads for itself ({@link #credential}: repository and cache tokens, forge
- * tokens, the signing passphrase). A child starts from a copy of whichever environment its
+ * and token and the credentials jk reads for itself ({@link #credential}: repository and cache
+ * tokens, forge tokens, the signing passphrase), as jkd defines them ({@code internal/secrets}). A child starts from a copy of whichever environment its
  * parent had, and the engine's is the shell that started it, so a token exported there would
  * otherwise reach every program the engine starts that is not a worker (npm installing jk's graph
  * scripts, the AOT trainer, {@code git}, {@code jlink}, a notifier). {@link #replace}, {@link #put}
@@ -58,21 +58,31 @@ public final class ChildEnv {
     public static final String FORWARDED = "JK_ENV_FORWARDED";
 
     /**
-     * jk's own credentials, by name: a repository's or remote cache's {@code JK_REPO_<ID>_TOKEN},
-     * {@code _USERNAME} and {@code _PASSWORD}, and any other {@code JK_REPO_<ID>_} name whose last
-     * word says it is one (an S3 repository's {@code _ACCESS_KEY} and {@code _SECRET_KEY}, which a
-     * manifest names as {@code ${JK_REPO_<ID>_…}}), each with its {@code _FILE} form; a forge's
-     * {@code JK_<FORGE>_TOKEN}; {@code JK_GPG_PASSPHRASE}: the names in jk's own namespace that
-     * hold its credentials. {@code JK_REPO_<ID>_HOST} and other words ({@code _REGION}) are not. A
-     * name other tools read too ({@code GITHUB_TOKEN}, the AWS chain, {@code jk publish}'s {@code
-     * PUBLISH_PASSWORD}) is the shell's, not jk's, and is left alone. Matched in any case, since a
-     * Windows name matches so.
+     * jk's own secrets, by name, the one definition jkd's {@code internal/secrets} OwnPattern holds
+     * too (a Go test in {@code packs/java} keeps the two expressions equal): a repository's or
+     * remote cache's {@code JK_REPO_<ID>_TOKEN}, {@code _USERNAME} and {@code _PASSWORD}, and any
+     * other {@code JK_REPO_<ID>_} name whose last word says it is one (an S3 repository's {@code
+     * _ACCESS_KEY} and {@code _SECRET_KEY}, which a manifest names as {@code ${JK_REPO_<ID>_…}}),
+     * each with its {@code _FILE} form; a forge's {@code JK_<FORGE>_TOKEN}; {@code
+     * JK_GPG_PASSPHRASE}; and the ones only jk itself reads ({@link #DAEMON_ONLY}). {@code
+     * JK_REPO_<ID>_HOST} and other words ({@code _REGION}) are not. A name other tools read too
+     * ({@code GITHUB_TOKEN}, the AWS chain, {@code jk publish}'s {@code PUBLISH_PASSWORD}) is the
+     * shell's, not jk's, and is left alone. Matched in any case, since a Windows name matches so.
      */
-    private static final Pattern CREDENTIAL = Pattern.compile(
+    static final String OWN_PATTERN =
             "JK_REPO_.+_(TOKEN|USERNAME|USER|PASSWORD|PASSWD|PASSPHRASE|SECRET|KEY|CREDENTIALS?)(_FILE)?"
                     + "|JK_(GITHUB|GITLAB|GITEA|BITBUCKET)_TOKEN"
-                    + "|JK_GPG_PASSPHRASE",
-            Pattern.CASE_INSENSITIVE);
+                    + "|JK_GPG_PASSPHRASE"
+                    + "|JK_CACHE_KEY_SEED|JK_CACHE_REMOTE_TOKEN|JK_RELEASE_SIGNING_KEY";
+
+    private static final Pattern CREDENTIAL = Pattern.compile(OWN_PATTERN, Pattern.CASE_INSENSITIVE);
+
+    /**
+     * The secrets no child gets even when a manifest names it ({@link #refused}): the cache key
+     * seed, the remote cache's bearer token (jkd reads its own) and the release signing key.
+     */
+    private static final Set<String> DAEMON_ONLY =
+            Set.of(CACHE_KEY_SEED, "JK_CACHE_REMOTE_TOKEN", "JK_RELEASE_SIGNING_KEY");
 
     private ChildEnv() {}
 
@@ -86,11 +96,15 @@ public final class ChildEnv {
     }
 
     /**
-     * Whether {@code name} is withheld even from a manifest that names it: {@link #CACHE_KEY_SEED},
-     * in any case. A manifest that names it is refused at parse.
+     * Whether {@code name} is withheld even from a manifest that names it: {@link #DAEMON_ONLY}
+     * ({@link #CACHE_KEY_SEED} among them), in any case. A manifest that names it is refused at
+     * parse.
      */
     public static boolean refused(String name) {
-        return CACHE_KEY_SEED.equalsIgnoreCase(name);
+        for (String d : DAEMON_ONLY) {
+            if (d.equalsIgnoreCase(name)) return true;
+        }
+        return false;
     }
 
     /**

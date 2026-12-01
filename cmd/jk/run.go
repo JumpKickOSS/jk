@@ -11,11 +11,13 @@ import (
 
 	xterm "golang.org/x/term"
 
+	"jumpkick.build/jk/internal/secrets"
 	"jumpkick.build/jk/internal/tui"
 	"jumpkick.build/jk/protocol"
 )
 
-// runProgram starts what jk run built, in jk's working directory with jk's environment and
+// runProgram starts what jk run built, in jk's working directory with jk's environment (less
+// jk's own secrets: programEnv) and
 // streams (the terminal, when there is one), the user's arguments appended, and returns its exit
 // status: a signal's 128+n on Unix, as the shell reports it. While it runs, jk does not exit on
 // an interrupt: the program gets it (from the terminal, as the foreground process group's member;
@@ -31,12 +33,7 @@ func (c *client) runProgramEnv(cmd *protocol.RunCommand, args []string, env map[
 		return c.startProgram(argv)
 	}
 	p := exec.Command(argv[0], argv[1:]...)
-	if len(env) > 0 {
-		p.Env = os.Environ()
-		for _, k := range slices.Sorted(maps.Keys(env)) {
-			p.Env = append(p.Env, k+"="+env[k])
-		}
-	}
+	p.Env = programEnv(env)
 	p.Stdin = c.stdinFile()
 	p.Stdout, p.Stderr = c.stdout, c.stderr
 	if err := p.Start(); err != nil {
@@ -62,6 +59,18 @@ func (c *client) runProgramEnv(cmd *protocol.RunCommand, args []string, env map[
 		_, _ = fmt.Fprintf(c.stderr, "jk: run %s: %v\n", cmd.Program, err)
 		return tui.ExitFailure
 	}
+}
+
+// programEnv is the environment of a program jk starts for the user (what jk run built, a tool jk
+// resolved): jk's own, less jk's own secrets (internal/secrets: a repository's login, the remote
+// cache's token, the signing passphrase), which jk reads for itself and no program needs, with env
+// set over it.
+func programEnv(env map[string]string) []string {
+	out := secrets.WithoutOwn(os.Environ(), nil)
+	for _, k := range slices.Sorted(maps.Keys(env)) {
+		out = append(out, k+"="+env[k])
+	}
+	return out
 }
 
 // stdinFile is the program's standard input: jk's own.

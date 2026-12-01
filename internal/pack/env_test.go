@@ -66,3 +66,58 @@ func TestWorkerGetsTheJobsEnvironmentWhenItAsks(t *testing.T) {
 		}
 	}
 }
+
+// jk's own secrets (internal/secrets) reach no action's processes or jobEnv: a test keeps the rest
+// of the caller's environment, never a repository's login or the signing passphrase. A step that
+// names the passphrase (Action.secrets) is handed it only when the job publishes; a variable an
+// action takes as an input (a manifest that forwards a credential by name) is still the keyed value.
+func TestJksOwnSecretsReachNoProcess(t *testing.T) {
+	job := map[string]string{"PATH": "/usr/bin:/bin", "KEEP_ME": "yes", "JK_REPO_CORP_TOKEN": "repo-secret",
+		"JK_GPG_PASSPHRASE": "gpg-secret", "JK_REPO_FWD_TOKEN": "forwarded"}
+	w := newWS(t, []string{"toy"})
+	for k, v := range envOf(w) {
+		if strings.HasPrefix(k, "JK_TOY_") {
+			job[k] = v
+		}
+	}
+	var base []string
+	for k, v := range job {
+		base = append(base, k+"="+v)
+	}
+	lookup := func(n string) (string, bool) { v, ok := job[n]; return v, ok }
+	m := w.member("m", "toy", `{"envKeyed":["JK_REPO_FWD_TOKEN"],"envShown":["KEEP_ME","JK_REPO_CORP_TOKEN","JK_GPG_PASSPHRASE","JK_REPO_FWD_TOKEN"]}`, nil)
+	r, err := w.m.Run(context.Background(), w.s, "job", w.plan(m), RunOptions{Sink: w, Env: base, LookupEnv: lookup}, nil, 0)
+	if err != nil || !r.Success {
+		t.Fatalf("run: %v %+v", err, r)
+	}
+	if got, want := w.out("m", "env.txt"), "KEEP_ME=yes\nJK_REPO_CORP_TOKEN unset\nJK_GPG_PASSPHRASE unset\nJK_REPO_FWD_TOKEN=forwarded\n"; got != want {
+		t.Fatalf("the exec saw\n%s\nwant\n%s", got, want)
+	}
+
+	for _, tc := range []struct {
+		publishing bool
+		secrets    string
+		want       string
+	}{
+		{false, `[]`, ""},
+		{false, `["JK_GPG_PASSPHRASE"]`, ""},
+		{true, `[]`, ""},
+		{true, `["JK_GPG_PASSPHRASE","JK_REPO_CORP_TOKEN"]`, "jobenv JK_GPG_PASSPHRASE=gpg-secret\n"},
+	} {
+		w := newWS(t, []string{"toy"})
+		m := w.member("m", "toy", `{"op":"jobenv","jobEnv":true,"secrets":`+tc.secrets+`}`, nil)
+		r, err := w.m.Run(context.Background(), w.s, "job", w.plan(m), RunOptions{Sink: w, Env: base, Publishing: tc.publishing}, nil, 0)
+		if err != nil || !r.Success {
+			t.Fatalf("run: %v %+v", err, r)
+		}
+		var got strings.Builder
+		for _, l := range strings.SplitAfter(w.out("m", "out/all.txt"), "\n") {
+			if strings.HasPrefix(l, "jobenv JK_") {
+				got.WriteString(l)
+			}
+		}
+		if got.String() != tc.want {
+			t.Errorf("publishing %v, secrets %s: the worker was handed\n%s\nwant\n%s", tc.publishing, tc.secrets, got.String(), tc.want)
+		}
+	}
+}

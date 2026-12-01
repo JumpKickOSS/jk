@@ -224,7 +224,8 @@ final class ManifestEnv {
      */
     public static void refuseWithheld(String name, String where) {
         if (!BuildEnv.refused(name)) return;
-        throw new JkBuildParseException(where + " names " + name + ", the remote cache key seed: jk reads it from"
-                + " the shell that runs jk and hands it to no build step, plugin or test, so jk.toml may not name it");
+        throw new JkBuildParseException(where + " names " + name + ", a secret only jk itself reads (the remote cache's"
+                + " key seed or token, the release signing key): jk hands it to no build step, plugin or test, so"
+                + " jk.toml may not name it");
     }
 }

@@ -4,6 +4,8 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+
+	"jumpkick.build/jk/internal/secrets"
 )
 
 // jobEnv is the environment a job's processes run in and its env inputs are keyed on: the one the
@@ -35,27 +37,27 @@ func newJobEnv(vars map[string]string, fallback []string) *jobEnv {
 	return e
 }
 
-// withoutSecrets removes from a client's environment what no process of a verb's job may read
-// (SECURITY.md): the remote cache's token always (jkd reads its own), and the signing key's
-// passphrase unless the verb publishes. Tests still get the rest of the caller's environment.
-// It runs before the job's keys read anything, so a key never names what the processes lack.
+// withoutSecrets removes from a client's environment what no part of a verb's job may read
+// (SECURITY.md, internal/secrets): jkd's own secrets always (the remote cache's token: jkd reads
+// its own), and the signing key's passphrase unless the verb publishes. It runs before the job's
+// keys read anything, so a key never names what the processes lack. The pack hosts that plan the
+// job still see jk's other secrets (a repository's login, which they look up for jkd's fetches);
+// the executor takes every one of them out of each build and test process (pack.RunOptions,
+// secrets.WithoutOwn), and tests keep the rest of the caller's environment.
 func (e *jobEnv) withoutSecrets(verb string) *jobEnv {
-	drop := []string{"JK_CACHE_REMOTE_TOKEN"}
-	if verb != "publish" && verb != "release" {
-		drop = append(drop, "JK_GPG_PASSPHRASE")
-	}
-	for _, name := range drop {
-		for k := range e.vars {
-			if k == name || (e.fold && strings.EqualFold(k, name)) {
-				delete(e.vars, k)
-				if e.fold {
-					delete(e.folded, strings.ToUpper(k))
-				}
+	for k := range e.vars {
+		if secrets.DaemonOnly(k) || (secrets.PublishOnly(k) && !publishes(verb)) {
+			delete(e.vars, k)
+			if e.fold {
+				delete(e.folded, strings.ToUpper(k))
 			}
 		}
 	}
 	return e
 }
+
+// publishes reports whether verb's job publishes: its signing steps may read the passphrase.
+func publishes(verb string) bool { return verb == "publish" || verb == "release" }
 
 // lookup is os.LookupEnv over the job's environment.
 func (e *jobEnv) lookup(name string) (string, bool) {
