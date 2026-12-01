@@ -187,7 +187,21 @@ func (a *agentsService) refresh(dir string) {
 	if err != nil || !strings.Contains(string(b), agents.Begin) {
 		return
 	}
-	_, used := a.root(context.Background(), root)
+	// A workspace that does not load (one written for jk 0.60 and earlier, which the build just
+	// refused) is not written into: jk migrate refuses a dirty tree, and the section would be
+	// written for packs the workspace does not name yet.
+	card, err := (&mcpBackends{f: a.f}).Card(context.Background(), root)
+	if err != nil {
+		return
+	}
+	var used []string
+	for _, m := range card.Members {
+		for _, p := range m.Packs {
+			if !slices.Contains(used, p) {
+				used = append(used, p)
+			}
+		}
+	}
 	c, err := agents.RefreshGuide(root, agents.Section(a.caps(), a.workspacePacks(used)))
 	if err == nil && c == agents.Updated {
 		a.f.log.Info("updated JumpKick's section of AGENTS.md", "root", root)

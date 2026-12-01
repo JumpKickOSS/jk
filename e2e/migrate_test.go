@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/pelletier/go-toml/v2"
 )
@@ -22,6 +23,9 @@ func TestJavaMigrate(t *testing.T) {
 	dir := fixture(t, "javamigrate")
 	lockFile := filepath.Join(dir, "jk-lock.toml")
 	oldLock := read(t, lockFile)
+	guide := filepath.Join(dir, "AGENTS.md")
+	const guideText = "# mig\n\n<!-- BEGIN:jumpkick -->\nold section\n<!-- END:jumpkick -->\n"
+	write(t, guide, guideText)
 
 	r := e.jk(dir, "build")
 	if r.code == 0 || !strings.Contains(r.stdout+r.stderr, "this jk.toml is in the format of jk 0.60 and earlier") || !strings.Contains(r.stdout+r.stderr, "`jk migrate`") {
@@ -33,6 +37,14 @@ func TestJavaMigrate(t *testing.T) {
 	}
 	if read(t, lockFile) != oldLock || !strings.Contains(read(t, filepath.Join(dir, "jk.toml")), "\njava    = 25\n") {
 		t.Fatal("the dry run wrote")
+	}
+	// The refused build wrote nothing into the project (jk migrate refuses a dirty tree): jkd
+	// refreshes AGENTS.md just after a build, so it is watched for a while.
+	for i := 0; i < 30; i++ {
+		if read(t, guide) != guideText {
+			t.Fatalf("the refused build rewrote AGENTS.md:\n%s", read(t, guide))
+		}
+		time.Sleep(100 * time.Millisecond)
 	}
 
 	r = e.jk(dir, "migrate")
