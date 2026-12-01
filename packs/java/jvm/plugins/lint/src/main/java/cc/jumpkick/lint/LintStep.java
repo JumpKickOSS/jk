@@ -54,13 +54,18 @@ final class LintStep {
     private LintStep() {}
 
     /**
-     * The lint tool's JVM grows its heap only when collecting takes more than a fifth of the time
-     * and gives back what a collection leaves over 30 % free, under the JVM's own ceiling: with
-     * none of it, Checkstyle over commons-collections held 1.2 GiB beside the build (a quarter of
-     * RAM is its ceiling), where Maven runs it inside its own JVM. As the pack's test JVMs.
+     * The lint tool's JVM collects with the serial collector and gives back what a collection
+     * leaves over 30 % free, under the JVM's own ceiling. The tools allocate on one thread for a
+     * few seconds; G1's regions, remembered sets and parallel workers cost them memory and CPU and
+     * buy no wall: alone on 7 cores, Checkstyle, PMD and SpotBugs over commons-io peaked at 288,
+     * 247 and 401 MiB against 439, 312 and 422 under G1 at the same walls and no more CPU, and
+     * the three run at once beside the build. With no ceiling of jk's at all, Checkstyle over
+     * commons-collections held 1.2 GiB (a quarter of RAM is the JVM's own), where Maven runs it
+     * inside its own JVM. The JIT stays tiered: C1 alone took half the CPU but 40-60 % more wall
+     * on commons-lang's Checkstyle.
      */
     static final List<String> TOOL_JVM_FLAGS =
-            List.of("-XX:GCTimeRatio=4", "-XX:MinHeapFreeRatio=10", "-XX:MaxHeapFreeRatio=30");
+            List.of("-XX:+UseSerialGC", "-XX:MinHeapFreeRatio=10", "-XX:MaxHeapFreeRatio=30");
 
     static void run(TaskExec exec, LintTool tool) throws Exception {
         run(exec, tool, null);

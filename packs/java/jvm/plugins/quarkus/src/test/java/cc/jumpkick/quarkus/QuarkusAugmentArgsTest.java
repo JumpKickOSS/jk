@@ -80,6 +80,21 @@ class QuarkusAugmentArgsTest {
         assertThat(QuarkusAugmentMain.closureRepository(CLOSURE.toString())).isEqualTo(CLOSURE);
     }
 
+    /**
+     * A lock closure's fork reads the seed, then each directory of what jk already holds (the
+     * store's mirrors, whose parents and BOMs the seed leaves out), in that order: a path list.
+     */
+    @Test
+    void a_lock_closure_reads_the_seed_then_what_jk_holds() {
+        Path a = Path.of("/s/seed").toAbsolutePath();
+        Path b = Path.of("/s/repos/central").toAbsolutePath();
+        assertThat(QuarkusAugmentMain.closureRepositories(a + java.io.File.pathSeparator + b))
+                .containsExactly(a, b);
+        assertThat(QuarkusAugmentMain.closureRepositories("")).isEmpty();
+        assertThat(QuarkusAugmentMain.tails(null)).isEmpty();
+        assertThat(QuarkusAugmentMain.tails(a)).containsExactly(a);
+    }
+
     /** A launch without the fetched artifact fails naming the step-dependency, not silently. */
     @Test
     void a_missing_platform_properties_extra_refuses_to_build_the_vector() {

@@ -27,6 +27,19 @@ class PackWorkerMainTest {
         assertThat(PackWorkerMain.accepted(pool, offered, cores)).isEqualTo(want);
     }
 
+    /**
+     * A test run and a plugin step only wait on the processes they start: neither holds the JVM
+     * back from settling its heap before their JVMs start; a compile or a jar does.
+     */
+    @Test
+    void testRunsAndPluginStepsOnlyWaitOnTheirProcesses() {
+        assertThat(PackWorkerMain.forks("test")).isTrue();
+        assertThat(PackWorkerMain.forks(PluginFork.OP)).isTrue();
+        assertThat(PackWorkerMain.forks(PluginFork.OP_PACKAGE)).isTrue();
+        assertThat(PackWorkerMain.forks("compile")).isFalse();
+        assertThat(PackWorkerMain.forks("jar")).isFalse();
+    }
+
     @Test
     void procNoneLoadsNoProcessorAndTheLastProcFlagWins() {
         assertThat(PackWorkerMain.processingOff(List.of("-Xlint:all", "-proc:none")))

@@ -22,6 +22,7 @@ import cc.jumpkick.plugin.build.PackageIo;
 import cc.jumpkick.plugin.build.TaskExec;
 import cc.jumpkick.plugin.build.TestContext;
 import cc.jumpkick.plugin.build.TestExtension;
+import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -219,7 +220,7 @@ public final class QuarkusPlugin implements Plugin, BuildExtension, PackageExten
                             list.toString(),
                             quarkusVersion(exec),
                             routes.toString(),
-                            closureRepository(exec, name),
+                            closureRepositories(exec, name),
                             Boolean.toString(exec.offline()),
                             out.toString()))
                     .cwd(exec.moduleDir())
@@ -446,6 +447,27 @@ public final class QuarkusPlugin implements Plugin, BuildExtension, PackageExten
      */
     static String closureRepository(TaskExec exec, String closure) {
         return exec.extra("lock-closure." + closure).map(Path::toString).orElse("");
+    }
+
+    /** The extras that name the directories of what jk already holds, {@code lock-closure-held.<n>}. */
+    static final String HELD_EXTRA = "lock-closure-held";
+
+    /**
+     * What a lock closure's fork reads before any remote repository, as a path list: the seed the
+     * engine linked ({@link #closureRepository}), then each directory the engine names as what it
+     * already holds ({@value #HELD_EXTRA}{@code .0}, {@code .1}, …: jk's store, whose parents and
+     * BOMs the seed leaves out).
+     */
+    static String closureRepositories(TaskExec exec, String closure) {
+        List<String> dirs = new ArrayList<>();
+        String seed = closureRepository(exec, closure);
+        if (!seed.isBlank()) dirs.add(seed);
+        for (int i = 0; ; i++) {
+            Optional<Path> held = exec.extra(HELD_EXTRA + "." + i);
+            if (held.isEmpty()) break;
+            dirs.add(held.get().toString());
+        }
+        return String.join(File.pathSeparator, dirs);
     }
 
     /** {@code fast-jar} (default) or {@code uber-jar}; unknown values fail early. */

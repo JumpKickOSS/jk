@@ -40,12 +40,13 @@ import (
 //	JK_E2E_SCOREBOARD_JK=0    leave the Go jk out (a reference-only run)
 //	JK_E2E_SCOREBOARD_RETEST=1 both jks test a second time (--rerun, same home): step "retest"
 //	JK_E2E_SCOREBOARD_REPLAY=1 the Go jk tests once more as asked (same home and tree): step "replay"
-
 //	JK_E2E_SCOREBOARD_TEST=0  the Go jk's test step left out: the graph question asked after the build
 //	                          (what a graph re-measure needs: jkd's background compile builds the tests)
 //	JK_E2E_JDKS=<dir>         where the reference tools' JDKs are found (default ~/.jdks)
+//	JK_E2E_SCOREBOARD_UNTIL=build every system stops after its build step (no test, usages or guard):
+//	                          alternating build-only runs of two jk trees on one machine
 //	JK_E2E_SCOREBOARD_TRACE=1 also every sample's processes, per step, to <work>/logs/<project>/<system>-<step>.trace:
-//	                          "<ms> <pid> <ppid> <rss KiB> <comm>" lines, a "# <ms> <pid> <cmdline>" line on a
+//	                          "<ms> <pid> <ppid> <rss KiB> <comm> <cpu ms>" lines, a "# <ms> <pid> <cmdline>" line on a
 //	                          process's first sample (the process tree over time: what is alive at the peak)
 //
 // A record, not a gate: a project's failures are its row; a subtest fails only when its harness
@@ -428,6 +429,12 @@ func scoreJK(t *testing.T, src, logs string, p realProject, limit time.Duration,
 	if !st.OK {
 		return
 	}
+	if sbBuildOnly() {
+		if b, err := os.ReadFile(transport.Paths(e.home).Log); err == nil {
+			_ = os.WriteFile(filepath.Join(logs, "jk-jkd.log"), b, 0o644)
+		}
+		return
+	}
 	if os.Getenv("JK_E2E_SCOREBOARD_TEST") == "0" {
 		res.Graph = askUsages(e, dir, logs, p.usages, markers)
 		return
@@ -481,6 +488,9 @@ func scoreJK(t *testing.T, src, logs string, p realProject, limit time.Duration,
 		st.Note = joinNote(st.Note, "the project declares no guards")
 	}
 }
+
+// sbBuildOnly says whether every system stops after its build step (JK_E2E_SCOREBOARD_UNTIL=build).
+func sbBuildOnly() bool { return os.Getenv("JK_E2E_SCOREBOARD_UNTIL") == "build" }
 
 // sbLinkJDKs gives the Go jk's private user home the machine's JDKs in its ~/.jdks, linked: the
 // ones in ~/.jdks, which the Java-only jk finds there whatever HOME says (its JVM's user.home is
@@ -856,7 +866,7 @@ func scoreReference(t *testing.T, work, src, logs string, p realProject, limit t
 		out[name] = st
 		return st, text
 	}
-	if st, _ := run("build", build); !st.OK {
+	if st, _ := run("build", build); !st.OK || sbBuildOnly() {
 		return
 	}
 	st, text := run("test", test)
@@ -1170,7 +1180,7 @@ func scoreOldJK(t *testing.T, work, src, logs string, p realProject, limit time.
 			st.Note = joinNote(st.Note, fmt.Sprintf("after javadoc = \"lenient\" in %d manifests (failed as imported)", n))
 		}
 	}
-	if !st.OK {
+	if !st.OK || sbBuildOnly() {
 		return
 	}
 	oldTest := append([]string{"-O", "jsonl", "test"}, oldScope(p.jkTest)...)
@@ -1311,7 +1321,7 @@ func sampleMarked(markers []string, trace string) *markSampler {
 						seen[pid] = true
 						fmt.Fprintf(tw, "# %d %d %s\n", ms, pid, procCmdline(pid))
 					}
-					fmt.Fprintf(tw, "%d %d %d %d %s\n", ms, pid, procPPID(pid), rss>>10, procName(pid))
+					fmt.Fprintf(tw, "%d %d %d %d %s %d\n", ms, pid, procPPID(pid), rss>>10, procName(pid), pidCPU(pid).Milliseconds())
 				}
 			}
 			if sum > peak {

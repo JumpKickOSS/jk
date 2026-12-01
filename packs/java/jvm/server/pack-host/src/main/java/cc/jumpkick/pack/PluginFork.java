@@ -90,6 +90,27 @@ final class PluginFork {
             @Nullable Consumer<String> onDiagnostic,
             BooleanSupplier cancelled)
             throws IOException, InterruptedException {
+        return run(id, prefix, spec, javaHome, onLabel, onDiagnostic, cancelled, null);
+    }
+
+    /**
+     * As above, what the run starts read by {@code peak} (the step's children, for the lease jkd
+     * remembers). A plugin whose worker only forks its tool runs in this JVM ({@link
+     * InHostPlugins}): one process per step, the tool's.
+     */
+    static Result run(
+            String id,
+            String prefix,
+            Path spec,
+            String javaHome,
+            @Nullable Consumer<String> onLabel,
+            @Nullable Consumer<String> onDiagnostic,
+            BooleanSupplier cancelled,
+            @Nullable ChildPeak peak)
+            throws IOException, InterruptedException {
+        if (InHostPlugins.runsHere(id)) {
+            return InHostPlugins.run(id, prefix, spec, new Lines(prefix, onLabel, onDiagnostic), cancelled, peak);
+        }
         List<Path> cp = Plugins.classpath(id);
         List<String> cmd = new ArrayList<>();
         cmd.add(JdkFingerprint.java(Path.of(javaHome)).toString());
@@ -108,39 +129,71 @@ final class PluginFork {
         ProcessBuilder pb = new ProcessBuilder(cmd).redirectErrorStream(true);
         pb.redirectInput(ProcessBuilder.Redirect.from(nullFile()));
         Process p = ChildEnv.start(pb);
+        if (peak != null) peak.watch(p);
         Future<?> watch = killWhenCancelled(p, cancelled);
-        List<String> replies = new ArrayList<>();
-        Deque<String> tail = new ArrayDeque<>();
-        String error = null;
+        Lines lines = new Lines(prefix, onLabel, onDiagnostic);
         try (BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8))) {
             String line;
-            while ((line = r.readLine()) != null) {
-                int at = prefix.isEmpty() ? -1 : line.indexOf(prefix);
-                if (at < 0) {
-                    if (tail.size() >= TAIL) tail.removeFirst();
-                    tail.addLast(line);
-                    continue;
-                }
-                String json = line.substring(at + prefix.length());
-                String t = String.valueOf(Jsonl.str(json, "t"));
-                switch (t) {
-                    case "label" -> {
-                        if (onLabel != null) onLabel.accept(String.valueOf(Jsonl.str(json, "text")));
-                    }
-                    case "error" -> error = Jsonl.str(json, "message");
-                    case "diagnostic" -> {
-                        if (onDiagnostic != null) onDiagnostic.accept(json);
-                        else replies.add(json);
-                    }
-                    default -> replies.add(json);
-                }
-            }
+            while ((line = r.readLine()) != null) lines.accept(line);
         } finally {
             if (p.isAlive() && !p.waitFor(30, TimeUnit.SECONDS)) killTree(p);
             watch.cancel(true);
         }
         int exit = p.waitFor();
-        return new Result(exit, replies, error, List.copyOf(tail));
+        return lines.result(exit, null);
+    }
+
+    /**
+     * A plugin worker's output, line by line: its protocol lines (the prefix, then a JSON object)
+     * are its replies, labels and diagnostics going to their sinks as they come; every other line
+     * is the plugin's own output, kept as a tail for a failure's message.
+     */
+    static final class Lines {
+        private final String prefix;
+        private final @Nullable Consumer<String> onLabel;
+        private final @Nullable Consumer<String> onDiagnostic;
+        private final List<String> replies = new ArrayList<>();
+        private final Deque<String> tail = new ArrayDeque<>();
+        private @Nullable String error;
+
+        Lines(String prefix, @Nullable Consumer<String> onLabel, @Nullable Consumer<String> onDiagnostic) {
+            this.prefix = prefix;
+            this.onLabel = onLabel;
+            this.onDiagnostic = onDiagnostic;
+        }
+
+        synchronized void accept(String line) {
+            int at = prefix.isEmpty() ? -1 : line.indexOf(prefix);
+            if (at < 0) {
+                if (tail.size() >= TAIL) tail.removeFirst();
+                tail.addLast(line);
+                return;
+            }
+            String json = line.substring(at + prefix.length());
+            String t = String.valueOf(Jsonl.str(json, "t"));
+            switch (t) {
+                case "label" -> {
+                    if (onLabel != null) onLabel.accept(String.valueOf(Jsonl.str(json, "text")));
+                }
+                case "error" -> error = Jsonl.str(json, "message");
+                case "diagnostic" -> {
+                    if (onDiagnostic != null) onDiagnostic.accept(json);
+                    else replies.add(json);
+                }
+                default -> replies.add(json);
+            }
+        }
+
+        /** A protocol reply that did not come as a line ({@code json}: one object), taken as if it had. */
+        void reply(String json) {
+            accept(prefix + json);
+        }
+
+        /** How the run ended: {@code exit}, and {@code thrown} when the plugin threw rather than said. */
+        synchronized Result result(int exit, @Nullable String thrown) {
+            String why = error != null ? error : thrown;
+            return new Result(exit, List.copyOf(replies), why, List.copyOf(tail));
+        }
     }
 
     /** How often a fork's watch asks whether its step was cancelled. */
@@ -190,6 +243,7 @@ final class PluginFork {
      * plugin's fork on it. The step's scratch is the directory its declared outputs lie in.
      */
     static PackWorkerMain.Outcome step(PackWorkerMain.Exec x, Map<String, Object> spec) throws Exception {
+        PackWorkerMain.settleBeforeForks();
         String id = J.str(spec, "plugin", "");
         String stepName = J.str(spec, "step", "");
         List<String> outputs = J.strs(spec, "outputs");
@@ -231,7 +285,7 @@ final class PluginFork {
         // The step's findings go to its report (jkd reads it after the run and on a cache hit).
         Path report = x.optionalOutput(Plugins.DIAGNOSTICS);
         List<String> diags = new ArrayList<>();
-        try {
+        try (ChildPeak peak = new ChildPeak(true)) {
             r = run(
                     id,
                     J.str(spec, "prefix", ""),
@@ -242,7 +296,10 @@ final class PluginFork {
                         if (report == null) x.event("diagnostic", J.obj("diagnostic", diagnostic(diag)));
                         else diags.add(MiniJson.write(diagnostic(diag)));
                     },
-                    x::cancelled);
+                    x::cancelled,
+                    peak);
+            // What the step's processes held together: jkd leases that for them next time.
+            x.childPeak.set(peak.peakBytes());
         } finally {
             Files.deleteIfExists(specFile);
         }
@@ -315,6 +372,7 @@ final class PluginFork {
      * the plugin writes the module's main artifact there.
      */
     static PackWorkerMain.Outcome packageArtifact(PackWorkerMain.Exec x, Map<String, Object> spec) throws Exception {
+        PackWorkerMain.settleBeforeForks();
         String id = J.str(spec, "plugin", "");
         Path jar = x.output("jar");
         Files.createDirectories(jar.getParent());
@@ -357,14 +415,19 @@ final class PluginFork {
             lines.addAll(w.lines());
             Path specFile = scratch.resolve("spec.jsonl");
             Files.write(specFile, lines, StandardCharsets.UTF_8);
-            Result r = run(
-                    id,
-                    J.str(spec, "prefix", ""),
-                    specFile,
-                    System.getProperty("java.home"),
-                    label -> x.event("label", J.obj("text", label)),
-                    diag -> x.event("diagnostic", J.obj("diagnostic", diagnostic(diag))),
-                    x::cancelled);
+            Result r;
+            try (ChildPeak peak = new ChildPeak(true)) {
+                r = run(
+                        id,
+                        J.str(spec, "prefix", ""),
+                        specFile,
+                        System.getProperty("java.home"),
+                        label -> x.event("label", J.obj("text", label)),
+                        diag -> x.event("diagnostic", J.obj("diagnostic", diagnostic(diag))),
+                        x::cancelled,
+                        peak);
+                x.childPeak.set(peak.peakBytes());
+            }
             if (r.error() != null || r.exit() != 0) {
                 return failed(x, "plugin " + id + " packager: " + jkdTables(r.failure()));
             }

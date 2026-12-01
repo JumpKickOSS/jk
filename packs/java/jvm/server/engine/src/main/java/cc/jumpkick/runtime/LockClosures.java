@@ -405,12 +405,7 @@ public final class LockClosures {
     private static Path seed(Lockfile view, Map<Coordinate, String> pinned, Cas cas, RepoGroup repos)
             throws IOException, InterruptedException {
         Map<Coordinate, String> known = new LinkedHashMap<>(pinned);
-        List<Path> mirrors = new ArrayList<>();
-        PathUtil.forEachChild(cas.root().resolve("repos"), (child, attrs) -> {
-            if (attrs.isDirectory()) mirrors.add(child);
-            return true;
-        });
-        Collections.sort(mirrors);
+        List<Path> mirrors = mirrors(cas);
         for (Lockfile.Artifact a : view.artifacts()) {
             String checksum = a.checksum();
             if (checksum != null && !a.pomOnly()) {
@@ -432,6 +427,26 @@ public final class LockClosures {
         link(bytes(known, cas, repos, false, m2(view)), dir);
         return dir;
     }
+
+    /** The store's repository mirrors: Maven-layout directories of every file jk fetched, by repository. */
+    static List<Path> mirrors(Cas cas) throws IOException {
+        List<Path> mirrors = new ArrayList<>();
+        PathUtil.forEachChild(cas.root().resolve("repos"), (child, attrs) -> {
+            if (attrs.isDirectory()) mirrors.add(child);
+            return true;
+        });
+        Collections.sort(mirrors);
+        return mirrors;
+    }
+
+    /**
+     * The extras a closure's worker finds the store's mirrors under ({@code lock-closure-held.0},
+     * {@code .1}, …): its resolver reads them after the seed, so the parents, BOMs and runtime POMs
+     * the lock's own resolve just fetched are not fetched again, one request at a time. Quarkus's
+     * deployment closure of quarkus-getting-started is 518 files, 450 of them already in the store
+     * when it was asked, most of those not in the seed (every pinned file, but no parent or BOM).
+     */
+    static final String HELD_EXTRA = "lock-closure-held";
 
     /** The row of {@code lock} that answers {@code closure} for the module's current inputs; none is a stale lock. */
     private static ToolEntry requireRow(
@@ -596,6 +611,8 @@ public final class LockClosures {
                 writer.extra(tool.getKey(), tool.getValue());
             }
             writer.extra(extraName(closure.name()), seed);
+            List<Path> mirrors = mirrors(cas);
+            for (int i = 0; i < mirrors.size(); i++) writer.extra(HELD_EXTRA + "." + i, mirrors.get(i));
             for (var route : PluginRepositories.of(repos, CentralMirror.standard()::route)
                     .routes()) {
                 writer.repository(route);
@@ -615,8 +632,11 @@ public final class LockClosures {
                             held == null ? null : Path.of(held));
                 }
             }
-            // While the worker's scratch is still on disk: the bytes its resolver downloaded there.
-            return digests(files, asking.known(), repos, cas, List.of(scratch, seed));
+            // While the worker's scratch is still on disk: the bytes its resolver downloaded there,
+            // or read from the seed or the store's mirrors.
+            List<Path> read = new ArrayList<>(List.of(scratch, seed));
+            read.addAll(mirrors);
+            return digests(files, asking.known(), repos, cas, read);
         } catch (IOException | InterruptedException e) {
             if (e instanceof InterruptedException) Thread.currentThread().interrupt();
             throw new IllegalStateException(closure.resolvedBy() + ": " + e.getMessage(), e);

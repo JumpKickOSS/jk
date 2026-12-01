@@ -1,11 +1,16 @@
 package e2e
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 )
 
 // The rows jk-examples' scenarios needed past the cutover (JK-N2DEW, JK-E3648, JK-TMS3R): build
@@ -267,7 +272,9 @@ func TestJavaLint(t *testing.T) {
 	}
 	writeAll(t, filepath.Join(dir, "checkstyle.xml"), rules("warning"))
 	writeAll(t, filepath.Join(dir, "src/main/java/demo/Lib.java"), "package demo;\n\npublic final class Lib {\n    public static final int notAConstantName = 1;\n}\n")
+	procs := watchCmdlines([]string{filepath.Dir(e.home)})
 	r := firstJavaBuild(t, e, dir, "-O", "jsonl", "build", "-S")
+	seen := procs()
 	if r.code != 0 && os.Getenv("JK_E2E_NETWORK") != "1" {
 		t.Skipf("Checkstyle is not in the local stores (set JK_E2E_NETWORK=1):\n%s", r)
 	}
@@ -276,6 +283,34 @@ func TestJavaLint(t *testing.T) {
 	}
 	if st := stepStatuses(t, r.stdout); st[". linted:java:plugin:lint-checkstyle"] != "succeeded" {
 		t.Fatalf("the lint step did not run: %v\n%s", st, r)
+	}
+	// One process per lint step, Checkstyle's: the lint plugin runs in the pack host, not in a
+	// worker JVM of its own beside the tool (three of them held 166 MiB on commons-io).
+	if slices.ContainsFunc(seen, func(c string) bool { return strings.Contains(c, "com.puppycrawl.tools.checkstyle.Main") }) {
+		for _, c := range seen {
+			if strings.Contains(c, "cc.jumpkick.plugin.process.PluginMain") {
+				t.Errorf("a plugin worker JVM ran beside Checkstyle: %.300s", c)
+			}
+		}
+	} else if runtime.GOOS == "linux" {
+		t.Errorf("Checkstyle's JVM was never seen running (processes: %d)", len(seen))
+	}
+	// What the lint step's processes held is remembered for its lease, as a test run's JVMs are.
+	if mem, _ := filepath.Glob(filepath.Join(e.home, "journal", "workspaces", "*", "memory.json")); len(mem) == 1 {
+		b, _ := os.ReadFile(mem[0])
+		var keys map[string][]struct {
+			Peak int64 `json:"peak"`
+		}
+		_ = json.Unmarshal(b, &keys)
+		found := false
+		for k, samples := range keys {
+			found = found || (strings.Contains(k, "/children/") && strings.Contains(k, "lint-checkstyle") && len(samples) > 0 && samples[0].Peak > 0)
+		}
+		if !found {
+			t.Errorf("no remembered peak for the lint step's processes in %s:\n%.2000s", mem[0], b)
+		}
+	} else {
+		t.Errorf("want one memory.json under %s, got %v", e.home, mem)
 	}
 	warned := func(out string) bool {
 		for _, ev := range events(t, out) {
@@ -303,5 +338,46 @@ func TestJavaLint(t *testing.T) {
 	r = e.jk(dir, "build", "-S")
 	if r.code == 0 || !strings.Contains(r.stdout+r.stderr, "notAConstantName") {
 		t.Errorf("an error-severity finding: want a failed build naming it, got %s", r)
+	}
+}
+
+// watchCmdlines samples, every 100 ms until the returned func is called, the command lines of the
+// processes whose environment or command line names one of markers (Linux; none elsewhere), and
+// that func returns every distinct one seen.
+func watchCmdlines(markers []string) func() []string {
+	var mu sync.Mutex
+	seen := map[string]bool{}
+	stop := make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		tk := time.NewTicker(100 * time.Millisecond)
+		defer tk.Stop()
+		for {
+			for _, pid := range markedPIDs(markers) {
+				if c := procCmdline(pid); c != "" {
+					mu.Lock()
+					seen[c] = true
+					mu.Unlock()
+				}
+			}
+			select {
+			case <-stop:
+				return
+			case <-tk.C:
+			}
+		}
+	}()
+	return func() []string {
+		close(stop)
+		<-done
+		mu.Lock()
+		defer mu.Unlock()
+		out := make([]string, 0, len(seen))
+		for c := range seen {
+			out = append(out, c)
+		}
+		slices.Sort(out)
+		return out
 	}
 }

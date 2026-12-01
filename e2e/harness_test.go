@@ -213,7 +213,9 @@ func newEnv(t *testing.T) *env {
 		// jk's and jkd's phase trace (internal/phases): where a cheap path's wall goes.
 		"JK_PHASES": true,
 		// jkd's memory measurement settings (docs/design/leases.md).
-		"JK_MEMORY_LEARN": true, "JK_MEMORY_BUDGET": true, "JK_LEASE_TRACE": true}
+		"JK_MEMORY_LEARN": true, "JK_MEMORY_BUDGET": true, "JK_LEASE_TRACE": true,
+		// The Java pack's lint and Quarkus plugins forked in a worker JVM of their own (=0), to measure what running them in the pack host saves.
+		"JK_PACK_PLUGINS_IN_HOST": true}
 	for _, kv := range os.Environ() {
 		k, _, _ := strings.Cut(kv, "=")
 		if keep[k] || (runtime.GOOS == "windows" && keep[strings.ToUpper(k)]) { // Windows' names ignore case

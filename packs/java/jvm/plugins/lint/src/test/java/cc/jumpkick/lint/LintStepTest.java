@@ -31,6 +31,18 @@ import org.junit.jupiter.api.io.TempDir;
  */
 class LintStepTest {
 
+    /**
+     * A lint tool's JVM collects with the serial collector and gives freed heap back (Checkstyle,
+     * PMD and SpotBugs over commons-io: 288, 247 and 401 MiB against 439, 312 and 422 under G1, at
+     * the same walls), and the JIT stays tiered (C1 alone cost commons-lang's Checkstyle 40-60 %).
+     */
+    @Test
+    void aToolJvmCollectsSeriallyAndGivesHeapBack() {
+        assertThat(LintStep.TOOL_JVM_FLAGS)
+                .contains("-XX:+UseSerialGC", "-XX:MaxHeapFreeRatio=30")
+                .noneMatch(f -> f.startsWith("-XX:GCTimeRatio") || f.startsWith("-XX:TieredStopAtLevel"));
+    }
+
     private static final String CONFIG = """
             <?xml version="1.0"?>
             <!DOCTYPE module PUBLIC "-//Checkstyle//DTD Checkstyle Configuration 1.3//EN"

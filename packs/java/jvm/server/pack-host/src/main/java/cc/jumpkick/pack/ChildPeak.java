@@ -3,6 +3,7 @@ package cc.jumpkick.pack;
 
 import cc.jumpkick.engine.plugin.ProcessMemory;
 import cc.jumpkick.run.JkThreads;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Future;
@@ -25,8 +26,18 @@ final class ChildPeak implements AutoCloseable {
     private final AtomicLong most = new AtomicLong();
     private volatile boolean closed;
     private final Future<?> reader;
+    private final boolean descendants;
 
     ChildPeak() {
+        this(false);
+    }
+
+    /**
+     * {@code descendants}: each watched process's descendants are read too, as they appear (a
+     * plugin's worker and the tool it forks, held together by one step).
+     */
+    ChildPeak(boolean descendants) {
+        this.descendants = descendants;
         reader = JkThreads.platform().submit(this::loop);
     }
 
@@ -70,6 +81,11 @@ final class ChildPeak implements AutoCloseable {
     }
 
     private synchronized void sample() {
+        if (descendants) {
+            for (ProcessHandle h : List.copyOf(live.values())) {
+                h.descendants().forEach(d -> live.putIfAbsent(d.pid(), d));
+            }
+        }
         long sum = 0;
         for (Map.Entry<Long, ProcessHandle> e : live.entrySet()) {
             long pid = e.getKey();

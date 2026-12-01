@@ -16,6 +16,7 @@ import io.quarkus.bootstrap.resolver.maven.MavenArtifactResolver;
 import io.quarkus.maven.dependency.ArtifactCoords;
 import io.quarkus.maven.dependency.ArtifactDependency;
 import io.quarkus.maven.dependency.Dependency;
+import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -25,6 +26,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Properties;
 import java.util.Set;
+import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -94,7 +96,7 @@ public final class QuarkusAugmentMain {
         ApplicationModel model = resolveModel(
                 locked,
                 localRepo,
-                closureRepo,
+                tails(closureRepo),
                 offline,
                 routes,
                 group,
@@ -172,7 +174,7 @@ public final class QuarkusAugmentMain {
     static ApplicationModel resolveModel(
             LockedClosure locked,
             Path localRepo,
-            @Nullable Path closureRepo,
+            List<Path> closureRepos,
             boolean offline,
             RepositoryRoutes routes,
             String group,
@@ -185,7 +187,7 @@ public final class QuarkusAugmentMain {
             ForkNotices notices,
             String logPrefix)
             throws Exception {
-        MavenArtifactResolver mvn = resolver(localRepo, closureRepo, offline, routes);
+        MavenArtifactResolver mvn = resolver(localRepo, closureRepos, offline, routes);
         // What this resolver downloads is the run's, on its board like every other body.
         AetherTransfers.attach(mvn.getSession());
         if (record != null) record.attach(mvn.getSession());
@@ -241,6 +243,24 @@ public final class QuarkusAugmentMain {
      */
     static @Nullable Path closureRepository(String arg) {
         return arg.isBlank() ? null : Path.of(arg).toAbsolutePath().normalize();
+    }
+
+    /**
+     * The lock closure's repositories argument ({@link QuarkusLockClosureMain}): the seed, then the
+     * directories of what jk already holds, joined as a path list; each a tail of the resolver, read
+     * in that order before any remote repository. None when blank.
+     */
+    static List<Path> closureRepositories(String arg) {
+        List<Path> out = new ArrayList<>();
+        for (String one : arg.split(Pattern.quote(File.pathSeparator))) {
+            if (!one.isBlank()) out.add(Path.of(one).toAbsolutePath().normalize());
+        }
+        return out;
+    }
+
+    /** {@code repo} as the resolver's tails: itself, or none. */
+    static List<Path> tails(@Nullable Path repo) {
+        return repo == null ? List.of() : List.of(repo);
     }
 
     /** Bootstrap + createProductionApplication; the produced jar's path, or null when none was reported. */
@@ -425,9 +445,15 @@ public final class QuarkusAugmentMain {
      */
     static MavenArtifactResolver resolver(
             Path localRepo, @Nullable Path closureRepo, boolean offline, RepositoryRoutes routes) throws Exception {
+        return resolver(localRepo, tails(closureRepo), offline, routes);
+    }
+
+    /** The resolver over {@code localRepo}, reading {@code tails} after it in order, then {@code routes}. */
+    static MavenArtifactResolver resolver(
+            Path localRepo, List<Path> tails, boolean offline, RepositoryRoutes routes) throws Exception {
         var cfg = BootstrapMavenContext.config()
                 .setLocalRepository(localRepo.toString())
-                .setLocalRepositoryTail(closureRepo == null ? new String[0] : new String[] {closureRepo.toString()})
+                .setLocalRepositoryTail(tails.stream().map(Path::toString).toArray(String[]::new))
                 .setRemoteRepositories(routes.remoteRepositories())
                 .setWorkspaceDiscovery(false);
         if (offline) {

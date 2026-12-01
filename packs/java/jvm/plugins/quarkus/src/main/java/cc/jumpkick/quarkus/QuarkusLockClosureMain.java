@@ -11,7 +11,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.jspecify.annotations.Nullable;
 
 /**
  * One of the lock closures {@code [quarkus]} declares, resolved the way the step that reads it
@@ -53,8 +52,9 @@ public final class QuarkusLockClosureMain {
         String quarkusVersion = args[6];
         RepositoryRoutes routes =
                 RepositoryRoutes.read(Path.of(args[7]).toAbsolutePath().normalize());
-        // What jk already holds of the closure: a relock downloads only what is new.
-        @Nullable Path seed = QuarkusAugmentMain.closureRepository(args[8]);
+        // What jk already holds: the closure's seed, then the store's mirrors (every parent, BOM and
+        // POM the lock's own resolve just fetched). A relock downloads only what is new.
+        List<Path> seed = QuarkusAugmentMain.closureRepositories(args[8]);
         boolean offline = EnvValues.parseBool(args[9]).orElse(false);
         Path out = Path.of(args[10]).toAbsolutePath().normalize();
 
@@ -85,7 +85,7 @@ public final class QuarkusLockClosureMain {
      */
     static Map<String, Path> resolve(
             LockedClosure locked,
-            @Nullable Path seed,
+            List<Path> seed,
             Path classesDir,
             Path scratch,
             String group,

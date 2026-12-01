@@ -303,6 +303,38 @@ class LockClosuresTest {
                 .isEqualTo(Hashing.sha256Hex(Objects.requireNonNull(published.get(DEPLOYMENT))));
     }
 
+    /**
+     * The worker asked for a closure reads the store's mirrors after its seed: every parent, BOM and
+     * POM the lock's own resolve just fetched, which the seed (the pinned files alone) leaves out.
+     * Quarkus's resolver otherwise fetched them again one request at a time (quarkus-getting-started:
+     * 450 of the deployment closure's 518 files were in the store when it was asked). A file it read
+     * there is pinned by its bytes and never fetched.
+     */
+    @Test
+    void a_file_read_from_the_stores_mirrors_is_pinned_by_its_bytes_without_a_request(@TempDir Path tmp)
+            throws Exception {
+        JkBuild build = project(tmp);
+        Cas cas = JkStores.storeCas();
+        Path central = Files.createDirectories(cas.root().resolve("repos").resolve("central"));
+        Path google = Files.createDirectories(cas.root().resolve("repos").resolve("google"));
+        Files.writeString(cas.root().resolve("repos").resolve("not-a-mirror"), "a file");
+        assertThat(LockClosures.mirrors(cas)).containsExactly(central, google);
+
+        Path parent = central.resolve(MavenLayout.artifactPath(PARENT_POM));
+        Files.createDirectories(parent.getParent());
+        Files.write(parent, Objects.requireNonNull(published.get(PARENT_POM)));
+        RepoGroup repos = RepoGroupBuilder.buildFor(build, null, cas, BuildEnv.forModule(tmp));
+        Map<Coordinate, @Nullable Path> answered = new LinkedHashMap<>();
+        answered.put(PARENT_POM, parent);
+        http.clearRequests();
+        Map<Coordinate, String> digests = LockClosures.digests(
+                answered, new LinkedHashMap<>(), repos, cas, List.of(tmp.resolve("scratch"), central, google));
+
+        assertThat(digests.get(PARENT_POM)).isEqualTo(Hashing.sha256Hex(parent));
+        assertThat(http.requested()).as("read from the store's mirror, not fetched").isEmpty();
+        assertThat(LockClosures.HELD_EXTRA).isEqualTo("lock-closure-held");
+    }
+
     @Test
     void a_module_without_the_plugin_is_left_as_it_was(@TempDir Path tmp) throws Exception {
         Files.writeString(tmp.resolve("jk.toml"), "group = \"g\"\nname = \"n\"\nversion = \"1\"\n");

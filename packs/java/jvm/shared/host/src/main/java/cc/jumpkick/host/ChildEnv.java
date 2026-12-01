@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.function.Consumer;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
@@ -139,7 +140,28 @@ public final class ChildEnv {
 
     /** Starts {@code pb}'s child without the {@link #withheld} names: how jk's engine starts a process. */
     public static Process start(ProcessBuilder pb) throws IOException {
-        return withhold(pb).start();
+        Process p = withhold(pb).start();
+        Consumer<Process> started = STARTED.get();
+        if (started != null) started.accept(p);
+        return p;
+    }
+
+    /** Who hears of each process {@link #start} starts on this thread; none when nobody asked. */
+    private static final ThreadLocal<@Nullable Consumer<Process>> STARTED = new ThreadLocal<>();
+
+    /**
+     * Has {@code sink} hear of every process {@link #start} starts on this thread until {@link
+     * #untrack}: a caller that runs code it did not write on its own thread (a plugin run in the
+     * pack's JVM) learns what that code started, to stop it when the work is cancelled and to read
+     * its memory.
+     */
+    public static void track(Consumer<Process> sink) {
+        STARTED.set(sink);
+    }
+
+    /** Ends {@link #track} on this thread. */
+    public static void untrack() {
+        STARTED.remove();
     }
 
     /** An empty environment map that, on Windows, treats {@code Path} and {@code PATH} as one name. */

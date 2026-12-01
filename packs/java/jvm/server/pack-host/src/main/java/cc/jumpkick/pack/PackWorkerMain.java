@@ -113,13 +113,37 @@ public final class PackWorkerMain {
      * Measured on jk's tree and commons-lang (e2e/BENCH.md, "The JVM tree").
      */
     static void settleBeforeTestJvms() {
+        settle(true);
+    }
+
+    private static void settle(boolean dropCompilerState) {
         if (!compilesHere || TOOLS_RUNNING.get() != 0) return;
         long now = Clock.SYSTEM.nanos();
         long last = SETTLED.get();
         if (last != 0 && now - last < SETTLE_EVERY_NANOS) return;
         if (!SETTLED.compareAndSet(last, now)) return;
-        ZincJavaCompiler.trimResident();
+        if (dropCompilerState) ZincJavaCompiler.trimResident();
         System.gc();
+    }
+
+    /** Executions in flight that only wait on processes they started: test runs and plugin steps. */
+    private static final AtomicInteger FORKING = new AtomicInteger();
+
+    /**
+     * {@link #settleBeforeTestJvms} for a plugin step's tool JVM (Checkstyle, SpotBugs, the Quarkus
+     * augmentation), off the step's thread so the tool starts at once: the tool's peak is then
+     * beside this JVM's live state, not the compile's garbage. Also when the last compile ends while
+     * such steps already run (they started beside the jar step). The compiler's warm state stays:
+     * a later member's compile in the same build reads it.
+     */
+    static void settleBeforeForks() {
+        if (!compilesHere || TOOLS_RUNNING.get() != 0) return;
+        JkThreads.platform().submit(() -> settle(false));
+    }
+
+    /** Whether {@code op} only waits on the processes it starts (no compile, no work of its own in this heap). */
+    static boolean forks(String op) {
+        return "test".equals(op) || PluginFork.OP.equals(op) || PluginFork.OP_PACKAGE.equals(op);
     }
 
     /**
@@ -268,12 +292,16 @@ public final class PackWorkerMain {
             // Only a test run stops when cancelled; every other op runs to its end, so a cancel
             // must not interrupt it (Rpc.Call.interruptible).
             call.interruptible = "test".equals(op);
-            boolean tool = !"test".equals(op);
-            if (tool) TOOLS_RUNNING.incrementAndGet();
+            boolean tool = !forks(op);
+            (tool ? TOOLS_RUNNING : FORKING).incrementAndGet();
             try {
                 o = run(op, x, spec, call);
             } finally {
-                if (tool) TOOLS_RUNNING.decrementAndGet();
+                if (!tool) {
+                    FORKING.decrementAndGet();
+                } else if (TOOLS_RUNNING.decrementAndGet() == 0 && FORKING.get() > 0) {
+                    settleBeforeForks();
+                }
             }
         } finally {
             inflight.decrementAndGet();

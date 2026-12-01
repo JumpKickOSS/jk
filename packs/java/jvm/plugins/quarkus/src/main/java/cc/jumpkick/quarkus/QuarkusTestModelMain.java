@@ -80,7 +80,7 @@ public final class QuarkusTestModelMain {
         ApplicationModel resolved = QuarkusAugmentMain.resolveModel(
                 locked,
                 localRepo,
-                closureRepo,
+                QuarkusAugmentMain.tails(closureRepo),
                 offline,
                 routes,
                 group,
