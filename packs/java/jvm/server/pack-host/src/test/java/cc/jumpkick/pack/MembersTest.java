@@ -32,6 +32,38 @@ class MembersTest {
     }
 
     /**
+     * Every build but a release is the next release's snapshot: a member's outputs carry its declared
+     * version plus {@code -SNAPSHOT} unless the request ships a release (jkd's verdict, bound for the
+     * request by {@link Rpc#scoped}); member/read answers the declared version either way.
+     */
+    @Test
+    void aMembersOutputsCarryTheSnapshotVersionUnlessTheRequestShipsARelease(@TempDir Path dir) throws Exception {
+        Files.writeString(dir.resolve("jk.toml"), "name = \"app\"\n[java]\nversion = 25\n");
+        Members members = new Members(() -> "s");
+        Map<String, Object> read = J.obj("member", ".", "dir", dir.toString(), "version", "1.4.7");
+        Map<String, Object> r = Rpc.scoped(J.obj("request", J.obj("release", true)), () -> members.read(read));
+        assertThat(r.get("version")).isEqualTo("1.4.7");
+        Members.Member m = members.get(".");
+        assertThat(m.declaredVersion()).isEqualTo("1.4.7");
+        assertThat(m.version()).isEqualTo("1.4.7-SNAPSHOT");
+        Map<String, Object> release = J.obj("request", J.obj("release", true));
+        assertThat(Rpc.release(release)).isTrue();
+        assertThat(Rpc.scoped(release, m::version)).isEqualTo("1.4.7");
+        assertThat(Rpc.scoped(J.obj("request", J.obj("offline", true)), m::version)).isEqualTo("1.4.7-SNAPSHOT");
+        assertThat(m.withBuild(m.build()).version()).isEqualTo("1.4.7-SNAPSHOT");
+    }
+
+    @Test
+    void aDeclaredSnapshotIsNotQualifiedTwice(@TempDir Path dir) throws Exception {
+        Files.writeString(dir.resolve("jk.toml"), "name = \"app\"\n[java]\nversion = 25\n");
+        Members members = new Members(() -> "s");
+        members.read(J.obj("member", ".", "dir", dir.toString(), "version", "2.0.0-SNAPSHOT"));
+        Members.Member m = members.get(".");
+        assertThat(m.version()).isEqualTo("2.0.0-SNAPSHOT");
+        assertThat(Rpc.scoped(J.obj("request", J.obj("release", true)), m::version)).isEqualTo("2.0.0-SNAPSHOT");
+    }
+
+    /**
      * A kept answer holds only while the member's layout reads as it did: tests moved from an
      * {@code extra-src} root into {@code src/test/java} make an {@code auto} layout traditional, under
      * the same manifests' stamp. The host once kept the simple layout, and {@code jk test -S}

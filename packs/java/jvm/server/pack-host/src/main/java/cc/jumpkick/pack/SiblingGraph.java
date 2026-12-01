@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
+import cc.jumpkick.config.SnapshotQualifier;
 import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.config.WorkspaceClasspath;
 import cc.jumpkick.config.WorkspaceModules;
@@ -190,7 +191,8 @@ final class SiblingGraph {
         return deps;
     }
 
-    private record ClosureKey(String member, Set<Scope> scopes) {}
+    /** A closure's key: the member, the scopes, and whether the request ships a release (its jars' names). */
+    private record ClosureKey(String member, Set<Scope> scopes, boolean release) {}
 
     private record Closure(String fingerprint, WorkspaceClasspath.Result result) {}
 
@@ -203,7 +205,7 @@ final class SiblingGraph {
         String fp = lock == null
                 ? ""
                 : JavaWorkspace.fingerprint(lock, members.all().values());
-        ClosureKey k = new ClosureKey(m.id(), Set.copyOf(scopes));
+        ClosureKey k = new ClosureKey(m.id(), Set.copyOf(scopes), !SnapshotQualifier.active());
         Closure c = closures.get(k);
         if (c != null && !fp.isEmpty() && c.fingerprint().equals(fp)) return c.result();
         WorkspaceClasspath.Result r = WorkspaceClasspath.resolve(m.dir(), m.build(), scopes);
@@ -216,17 +218,21 @@ final class SiblingGraph {
 
     private record JarMemo(String fingerprint, JarExtras extras) {}
 
-    /** {@link JarExtras} per member, kept while the workspace's lock and manifests are as they were. */
+    /**
+     * {@link JarExtras} per member and kind of build (the POM names the version the request
+     * ships), kept while the workspace's lock and manifests are as they were.
+     */
     private final Map<String, JarMemo> jarMemos = new ConcurrentHashMap<>();
 
     JarExtras jarExtras(Members.Member m) throws IOException {
         Path root = m.javaRoot() == null ? m.dir() : m.javaRoot();
         String fp = JavaWorkspace.fingerprint(
                 root.resolve(ManifestNames.LOCK), members.all().values());
-        JarMemo memo = jarMemos.get(m.id());
+        String key = m.id() + (SnapshotQualifier.active() ? "" : "\0release");
+        JarMemo memo = jarMemos.get(key);
         if (memo != null && memo.fingerprint().equals(fp)) return memo.extras();
-        JarExtras extras = new JarExtras(Planner.sidecarPom(m), vendoredSiblings(m, root, fp));
-        jarMemos.put(m.id(), new JarMemo(fp, extras));
+        JarExtras extras = new JarExtras(Planner.sidecarPom(m, members.shipped(m)), vendoredSiblings(m, root, fp));
+        jarMemos.put(key, new JarMemo(fp, extras));
         return extras;
     }
 

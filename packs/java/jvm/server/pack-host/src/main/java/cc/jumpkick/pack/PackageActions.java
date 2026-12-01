@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
+import cc.jumpkick.plugin.manifest.PluginModule;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.jsonl.MiniJson;
 import cc.jumpkick.model.JkBuild;
@@ -59,7 +60,10 @@ final class PackageActions {
             out.add(pluginJar(a, packaging, pom, pomDigest, jarIns, jarOuts));
             return;
         }
-        String main = Planner.mainClass(m);
+        // A plugin's jar names the worker host every plugin runs under as its entry point, as jk's
+        // packaging writes it (PluginModule.mainClass): its author declares none, and jk 0.60.0's jar
+        // of the same sources is then byte for byte this one.
+        String main = PluginModule.isWorker(m.dir()) ? PluginModule.WORKER_MAIN : Planner.mainClass(m);
         // [java.manifest]: the thin jar carries the attributes as jk's packaging wrote them
         // (LocalProjectBuilder: the project's manifest on every jar).
         Map<String, Object> attrs = new LinkedHashMap<>(new TreeMap<>(a.b.manifest()));

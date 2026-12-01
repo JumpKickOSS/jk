@@ -223,19 +223,35 @@ final class Rpc {
     }
 
     /**
+     * Whether {@code params} plan a release build: their build request's {@code release}, the
+     * verdict jkd decides from the verb and the tree. Otherwise every build is a snapshot of the
+     * next release, each member's outputs named for its declared version plus {@code -SNAPSHOT}
+     * ({@link cc.jumpkick.config.SnapshotQualifier}).
+     */
+    static boolean release(Map<String, Object> params) {
+        return J.bool(J.map(params, "request"), "release");
+    }
+
+    /**
      * {@code body} as the request {@code params} asks for it: under a session that is offline when
      * the request is ({@link #offline}), so jk's own offline gates hold for it alone (the HTTP
      * client refuses, a version list is what the store holds) and the next request is online
-     * again; and with its token bound ({@link #requestToken}).
+     * again; that ships the declared version when the request is a release ({@link #release}), so
+     * every name jk's code gives an output follows it for this request alone; and with its token
+     * bound ({@link #requestToken}).
      */
     static <T> T scoped(Map<String, Object> params, Callable<T> body) throws Exception {
         String token = J.str(params, "token");
         if (token == null) token = J.str(params, "exec");
         Callable<T> inner = body;
-        if (offline(params)) {
+        boolean offline = offline(params);
+        boolean release = release(params);
+        if (offline || release) {
             Session s = SessionContext.current();
-            Session off = s.withConfig(s.config().withOffline(true));
-            inner = () -> SessionContext.where(off, body);
+            if (offline) s = s.withConfig(s.config().withOffline(true));
+            if (release) s = s.withRelease(true);
+            Session bound = s;
+            inner = () -> SessionContext.where(bound, body);
         }
         if (token == null) return inner.call();
         Callable<T> bound = inner;

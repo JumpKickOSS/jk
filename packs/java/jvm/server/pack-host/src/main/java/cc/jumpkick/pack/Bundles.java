@@ -70,20 +70,7 @@ final class Bundles {
         if (o == null) throw new Rpc.Failure(Rpc.INVALID_PARAMS, "assemble mode " + mode + " is not fat or minified");
         if (o.minified()) Plugins.bundled(); // the [minified] table's manifest, which the override adds
         JkBuild b = JkBuildParser.withArtifactOverride(m.build(), o);
-        return new Members.Member(
-                m.id(),
-                m.dir(),
-                b,
-                m.simpleLayout(),
-                m.name(),
-                m.version(),
-                m.mainSiblings(),
-                m.testSiblings(),
-                m.assetSiblings(),
-                m.testOutputSiblings(),
-                m.fixtureSiblings(),
-                m.rootGroup(),
-                m.javaRoot());
+        return m.withBuild(b);
     }
 
     /**
@@ -256,7 +243,7 @@ final class Bundles {
         SpecWriter head = new SpecWriter()
                 .op(PluginProtocol.OP_PACKAGE, null, a.manifest().id())
                 .configValues(a.config().values())
-                .project(PluginBuild.facts(b, b.mainClass()));
+                .project(Plugins.facts(b, b.mainClass()));
         String stem = m.name() + "-" + m.version();
         String key = Hashing.sha256Hex(
                 (a.manifest().id() + "@" + Plugins.codeDigest(MINIFIED) + "\n" + String.join("\n", head.lines()) + "\n"

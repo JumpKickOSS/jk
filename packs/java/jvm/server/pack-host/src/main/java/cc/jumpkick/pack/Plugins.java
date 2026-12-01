@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
+import cc.jumpkick.config.SnapshotQualifier;
 import cc.jumpkick.cache.JkStores;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.JkDirs;
@@ -244,6 +245,15 @@ final class Plugins {
     private static final Map<String, PluginDeclarations> DESCRIBED = new ConcurrentHashMap<>();
 
     /**
+     * The project facts a plugin is handed for {@code b} ({@code PluginBuild.facts}), its version the
+     * one the request ships ({@link SnapshotQualifier}): a packager names and stamps its artifact with
+     * it, as a plain jar is named.
+     */
+    static ProjectFacts facts(JkBuild b, @Nullable String main) {
+        return PluginBuild.facts(SnapshotQualifier.qualify(b, Set.of()), main);
+    }
+
+    /**
      * What {@code active} declares for this module ({@code describe}): memoized by the plugin's
      * code, its config and the project facts, here and in jk's cache directory, so a host that
      * restarted forks no plugin to plan.
@@ -251,7 +261,7 @@ final class Plugins {
     static PluginDeclarations describe(ActivePlugin active, JkBuild b, PluginCode code)
             throws IOException, InterruptedException {
         String id = active.manifest().id();
-        ProjectFacts facts = PluginBuild.facts(b, b.mainClass());
+        ProjectFacts facts = Plugins.facts(b, b.mainClass());
         String key = Hashing.sha256Hex(
                         (code.digest() + '|' + PluginBuild.configToken(active.config()) + '|' + facts.token())
                                 .getBytes(StandardCharsets.UTF_8))
@@ -671,7 +681,7 @@ final class Plugins {
         SpecWriter head = new SpecWriter()
                 .op(PluginProtocol.OP_RUN_STEP, step.name(), id)
                 .configValues(a.config().values())
-                .project(PluginBuild.facts(b, b.mainClass()));
+                .project(Plugins.facts(b, b.mainClass()));
         List<Object> headLines = new ArrayList<>(head.lines());
         return J.obj(
                 "id",
@@ -995,7 +1005,7 @@ final class Plugins {
         SpecWriter head = new SpecWriter()
                 .op(PluginProtocol.OP_PACKAGE, null, id)
                 .configValues(a.config().values())
-                .project(PluginBuild.facts(b, b.mainClass()));
+                .project(Plugins.facts(b, b.mainClass()));
         // No declared main: the worker finds the one compiled main, as jk's PlannerPlugin.resolvedMain
         // does, when the packager's shape asks for a scan (Spring Boot's Start-Class).
         var scanShape = a.manifest().packaging();

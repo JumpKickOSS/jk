@@ -3,6 +3,7 @@ package cc.jumpkick.pack;
 
 import cc.jumpkick.config.JkBuildParseException;
 import cc.jumpkick.config.JkBuildParser;
+import cc.jumpkick.config.SnapshotQualifier;
 import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.jsonl.MiniJson;
 import cc.jumpkick.layout.SourceLayout;
@@ -54,7 +55,7 @@ final class Members {
             JkBuild build,
             boolean simpleLayout,
             String name,
-            String version,
+            String declaredVersion,
             List<String> mainSiblings,
             List<String> testSiblings,
             List<String> assetSiblings,
@@ -64,6 +65,35 @@ final class Members {
             @Nullable Path javaRoot) {
         Project project() {
             return build.project();
+        }
+
+        /**
+         * The version every output of the member is named and stamped with: the declared one in
+         * a release build, else the declared one plus {@code -SNAPSHOT} (not doubled), as the
+         * request planning it says ({@link SnapshotQualifier}, bound by {@link Rpc#scoped}). Its
+         * jars, POM, war, bundles, plugin zip and image tag, and every sibling's edge onto it, carry
+         * this; the lock and member/read keep {@link #declaredVersion}.
+         */
+        String version() {
+            return SnapshotQualifier.version(declaredVersion);
+        }
+
+        /** This member with {@code b} as its model, everything else as read. */
+        Member withBuild(JkBuild b) {
+            return new Member(
+                    id,
+                    dir,
+                    b,
+                    simpleLayout,
+                    name,
+                    declaredVersion,
+                    mainSiblings,
+                    testSiblings,
+                    assetSiblings,
+                    testOutputSiblings,
+                    fixtureSiblings,
+                    rootGroup,
+                    javaRoot);
         }
 
         int release() {
@@ -203,6 +233,21 @@ final class Members {
         return k.matches("[A-Za-z0-9_-]+") ? k : tomlScalar(k);
     }
 
+    /**
+     * {@code m}'s model as the request ships it, what its POM says: its version and its edges onto
+     * workspace siblings qualified as {@link Member#version} is ({@link SnapshotQualifier#qualify});
+     * the model itself in a release build.
+     */
+    JkBuild shipped(Member m) {
+        if (!SnapshotQualifier.active()) return m.build();
+        Set<String> coords = new LinkedHashSet<>();
+        for (Member s : byId.values()) {
+            String ga = Resolutions.coordinate(s);
+            if (ga != null) coords.add(ga);
+        }
+        return SnapshotQualifier.qualify(m.build(), coords);
+    }
+
     /** Every member read so far, by id. */
     Map<String, Member> all() {
         return Map.copyOf(byId);
@@ -257,7 +302,10 @@ final class Members {
             byId.put(id, a.member());
             return a.result();
         }
-        Map<String, Object> result = readNow(id, p);
+        // Read as declared whatever the request: jk's own model of a jk workspace's member
+        // otherwise carries the snapshot version, and the answer is kept across requests of both
+        // kinds. A plan names outputs through Member.version().
+        Map<String, Object> result = readDeclared(id, p);
         Member m = byId.get(id);
         // A member with third-party plugins is read anew each time: its answer depends on the
         // plugins' jars, which the manifests' stamp does not cover.
@@ -266,6 +314,16 @@ final class Members {
                 && m.build().plugins().isEmpty()) answers.put(id, new Answer(params, st, m, result));
         else answers.remove(id);
         return result;
+    }
+
+    private Map<String, Object> readDeclared(String id, Map<String, Object> p) {
+        try {
+            return SnapshotQualifier.asDeclared(() -> readNow(id, p));
+        } catch (RuntimeException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     /** Whether {@code m}'s layout reads now as it did when {@code m} was read. */
@@ -394,7 +452,7 @@ final class Members {
         String release = Integer.toString(m.release());
         return J.obj(
                 "name", m.name(),
-                "version", m.version(),
+                "version", m.declaredVersion(),
                 "dependsOn", dependsOn,
                 // The member's JDK (a floor: any JDK at its level builds it), and the one its
                 // tests run on (TestJdk: the line they were written for, fetched when absent).

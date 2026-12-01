@@ -689,10 +689,10 @@ final class Planner {
      * The POM jk's engine writes beside a member's jar ({@code InstallPlans.renderedPomBytes}: the
      * model, the sibling coordinates, the lock's pins and runtime closure).
      */
-    static String sidecarPom(Members.Member m) {
+    static String sidecarPom(Members.Member m, JkBuild shipped) {
         Path root = m.javaRoot() == null ? m.dir() : m.javaRoot();
-        BuildLayout layout = BuildLayout.of(root, m.dir(), m.build());
-        return new String(InstallPlans.renderedPomBytes(m.build(), layout), StandardCharsets.UTF_8);
+        BuildLayout layout = BuildLayout.of(root, m.dir(), shipped);
+        return new String(InstallPlans.renderedPomBytes(shipped, layout), StandardCharsets.UTF_8);
     }
 
     /**

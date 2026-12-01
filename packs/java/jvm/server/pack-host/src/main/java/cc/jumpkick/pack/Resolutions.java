@@ -771,7 +771,8 @@ final class Resolutions {
         Map<String, String> out = new LinkedHashMap<>();
         for (Members.Member s : members.closure(m.id(), true)) {
             String ga = coordinate(s);
-            if (ga != null) out.putIfAbsent(ga, s.version());
+            // As declared: a solve, and the lock it writes, is the same for a release and a snapshot.
+            if (ga != null) out.putIfAbsent(ga, s.declaredVersion());
         }
         return out;
     }

@@ -3,6 +3,8 @@ package cc.jumpkick.pack;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import cc.jumpkick.config.Session;
+import cc.jumpkick.config.SessionContext;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -40,11 +42,20 @@ class SidecarPomTest {
         }
         Members.Member b = members.get("b");
         assertThat(b.javaWorkspace()).isTrue();
-        String pom = manifests.reading(() -> Planner.sidecarPom(b));
+        // Read as declared whatever the request; a snapshot build's POM names b and its edge onto a
+        // at the snapshot version, a release build's at the declared one.
+        assertThat(b.declaredVersion()).isEqualTo("1.0");
+        String pom = manifests.reading(() -> Planner.sidecarPom(b, members.shipped(b)));
         assertThat(pom)
                 .contains("<groupId>g</groupId>")
                 .contains("<artifactId>b</artifactId>")
-                .contains("<version>1.0-SNAPSHOT</version>")
-                .contains("<artifactId>a</artifactId>");
+                .contains("<artifactId>a</artifactId>")
+                .doesNotContain("<version>1.0</version>");
+        assertThat(pom.split("<version>1.0-SNAPSHOT</version>", -1)).hasSize(3);
+        Session release = SessionContext.current().withRelease(true);
+        String shipped = SessionContext.where(
+                release, () -> manifests.reading(() -> Planner.sidecarPom(b, members.shipped(b))));
+        assertThat(shipped).doesNotContain("SNAPSHOT");
+        assertThat(shipped.split("<version>1.0</version>", -1)).hasSize(3);
     }
 }

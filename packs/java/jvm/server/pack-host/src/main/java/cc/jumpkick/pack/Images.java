@@ -233,7 +233,7 @@ final class Images {
         if (!config.env().isEmpty()) head.configList("env", pairs(config.env()));
         if (!config.labels().isEmpty()) head.configList("labels", pairs(config.labels()));
         if (!config.platforms().isEmpty()) head.configList("platforms", config.platforms());
-        head.project(PluginBuild.facts(b, null));
+        head.project(Plugins.facts(b, null));
         return head;
     }
 

@@ -60,19 +60,6 @@ final class VariantPick {
         Variants.Selection selection = Variants.Selection.parse(selector(J.strs(request, "variants")))
                 .withFirstUnselected("guard".equals(verb));
         JkBuild applied = VariantApply.apply(b, m.dir(), selection, env == null ? Map.of() : env);
-        return new Members.Member(
-                m.id(),
-                m.dir(),
-                applied,
-                m.simpleLayout(),
-                m.name(),
-                m.version(),
-                m.mainSiblings(),
-                m.testSiblings(),
-                m.assetSiblings(),
-                m.testOutputSiblings(),
-                m.fixtureSiblings(),
-                m.rootGroup(),
-                m.javaRoot());
+        return m.withBuild(applied);
     }
 }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
+import cc.jumpkick.config.SnapshotQualifier;
 import cc.jumpkick.compile.JavadocTool;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.JavacLevel;
@@ -109,8 +110,7 @@ final class Shipping {
         Ask ask = Ask.of(verb);
         String prefix = Planner.prefix(m);
         BuildLayout layout = BuildLayout.of(m.dir(), b);
-        // Named as the planner names the jar (the member's version as written; jk's layout would
-        // qualify a development version).
+        // Named as the planner names the jar: the version the request ships (Member.version).
         String stem = m.name() + "-" + m.version();
         List<Object> out = new ArrayList<>();
         String pomAction = c.jarHasPom() ? c.jar() : pom(c, prefix, stem, out);
@@ -626,7 +626,7 @@ final class Shipping {
     static String pom(Members.Member m, Resolutions.Resolved r, List<String> siblingCoordinates) {
         Set<String> siblings = new LinkedHashSet<>();
         for (String gav : siblingCoordinates) siblings.add(gav.substring(0, gav.lastIndexOf(':')));
-        String xml = new String(InstallPlans.renderedPomBytes(m.build(), r.lock(), siblings), StandardCharsets.UTF_8);
+        String xml = new String(InstallPlans.renderedPomBytes(SnapshotQualifier.qualify(m.build(), Set.of()), r.lock(), siblings), StandardCharsets.UTF_8);
         return withSiblings(xml, siblingCoordinates);
     }
 
