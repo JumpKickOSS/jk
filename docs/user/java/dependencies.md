@@ -64,6 +64,40 @@ user configuration, `mirror-of`, and `settings.xml` mirrors. `--offline` reaches
 `jk repo login <id>` stores a login in jkd's credential store, owner-only, with the secret read on
 stdin. `jk repo logout`, `jk repo list` (never prints a secret).
 
+## Mirrors and Maven Central's rate limit
+
+Maven Central limits requests per network address and answers HTTP 429 above it; on a shared
+address (an office, a CI fleet) that comes quickly. So for Central the harness asks Google's copy
+of it first, `https://maven-central.storage-download.googleapis.com/maven2/`:
+
+- **Release POMs, jars and their `.sha1`** come from the mirror; Central is asked only for what
+  the mirror does not have (a release too fresh for it, a checksum it lacks). Bytes Central serves,
+  Central's checksum verifies. A pinned file is checked against the lock's sha256 whoever served
+  it.
+- **Version lists** (`maven-metadata.xml`) stay on Central, kept a day: the mirror can lag, and a
+  lagging list would hide a release. Once Central refuses, they come from the mirror too.
+- **The lock and the store record Central** (`source = "central+https://repo.maven.apache.org/maven2/"`),
+  never the mirror: a lock is the same whichever host served the bytes.
+
+When Central answers 429 anyway, jkd leaves it alone until the time it named (an hour at most; 5
+minutes when it names none), sends nothing more to it meanwhile, and the run says once, as a note:
+`repo.maven.apache.org is rate-limiting this network (HTTP 429); jkd sends it nothing until 09:41:35 and a pack asks its mirror meanwhile`.
+A short `Retry-After` (30 s or less) is waited out. A build waits on no multi-minute pause: what
+the mirror has, it gets; only a file neither has fails. `jk status` lists each registry
+host's requests, 429s and cooldown since jkd started; a job's outcome (`-O jsonl`, `job-finished`)
+carries the same for the job (`network`), so a measurement can tell product time from waiting.
+
+| Setting | Effect |
+|---|---|
+| (default) | the mirror first for release files and checksums; Central for version lists and what the mirror lacks |
+| `JK_CENTRAL_MIRROR=bytes` | the mirror carries the bytes, Central vouches: every unpinned file's `.sha1` is asked of Central (one request per file a cold lock pins) |
+| `JK_CENTRAL_MIRROR=off` | Central only, refusals included |
+| a `mirror-of` table in `~/.jk/config.toml`, or a `<mirror>` in `~/.m2/settings.xml` | your mirror (a corporate Nexus or Artifactory) answers every request for the repositories it stands in for; Google's is not asked. The lock still records the repository, not your mirror |
+
+`JK_CENTRAL_MIRROR` is read from jkd's environment. Do not add Google's mirror as a repository in
+`[java.repositories]` or `~/.jk/config.toml`'s `[repositories]`: a repository is part of the
+resolution, and its id would land in every lock row's `source`.
+
 ## What is missing
 
 - `jk update` is not tested end to end: the offline fixtures have no newer version, so the

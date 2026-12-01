@@ -120,7 +120,13 @@ hold a digest of each variable a step read, never its value, and nothing of them
   checksums without a signature are refused, and so are plain-HTTP archives nothing vouches for.
 - **Package downloads** from Maven Central and the repositories a project names. They are checked
   against the digests the resolution recorded. sha1 is accepted where that is all a repository
-  publishes. A lock is trusted on first use.
+  publishes. A lock is trusted on first use. For Maven Central the Java harness asks Google's
+  mirror of it (`maven-central.storage-download.googleapis.com`) first, for release files and the
+  `.sha1` that checks an unpinned one, and Central for version lists and what the mirror lacks; so
+  a first lock trusts the mirror's checksum as it would Central's (`JK_CENTRAL_MIRROR=bytes` asks
+  Central for every checksum, `off` asks Central alone; a mirror you configure replaces both).
+  These requests carry no credential for Central and the default client headers only (Go's and
+  Java's `User-Agent`, nothing naming the user, host or project).
 - **Publishing**, when you publish: Maven Central's Portal or the repository you name, with your
   stored credential.
 - **The remote cache**, when configured.

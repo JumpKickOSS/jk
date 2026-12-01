@@ -5586,3 +5586,39 @@ cases, 21 s), the same command again took 14.5 s: core's and service's integrati
 (cached), rest's (`backend/rest`, 13.8 s) and the guard step (0.26 s) run again. Quarkus's repeat
 `-g` replays (11 s → 0.2 s), as do `jk test -s e2e` (35.4 s → 0.2 s) and test/migrations'
 integration suite (6.1 s → 0.1 s). So the two-level test key fixed it but for one suite.
+
+## Branch `mirrors`: Maven Central's rate limit, requests per host (2026-12-01, worker S69)
+
+Ticket JK-X8A1F. Machine `bocaminipc-1` shared with other workers (one-minute load 12-29 during
+the runs: host-wide, single runs, read the walls as rough). `TestRealProjects/commons-text` with
+`JK_E2E_SCOREBOARD_UNTIL=build`, fresh private homes; "before" is this branch's jkd (it counts
+requests per host) with main's Java pack (`0d45899f`), "after" this branch's pack, both with jkd's
+per-host cap at 8 (raised to 32 after these runs). Counts are the build job's `network`; `jk
+import`'s own requests are not in it.
+
+**Central answered 429 to the first request it got in every run** (during `jk import`, before
+the build job): the address is limited all the time now. That opened the pack's 4-hour
+mirror window in each fresh home, so both runs sent the build's requests to the mirror:
+
+| run | repo.maven.apache.org | Google's mirror | dl.google.com | jumpkick.build | plan (lock) wall | slot waits (sum) | lock |
+|---|---|---|---|---|---|---|---|
+| before | 0 (cooling) | 1,015 | 118 | 119 | 13.3 s | 14.3 s | 30 rows, `central+https://repo.maven.apache.org/maven2/` |
+| after | 0 (cooling) | 1,013 | 120 | 119 | 11.6 s | 29.9 s | byte-identical to before (bar `generated-by`) |
+| after, `settings.xml` mirror of central at Google's URL | 0 | 1,452 | 111 | 112 | 29.7 s | 72.6 s | identical: no mirror URL in it |
+
+What the fix changes is the case the window hid: outside it, main's pack asked Central for the
+`.sha1` of every unpinned file a cold lock downloads (about half of the ~1,000 mirror requests
+above: one Central request per POM and jar), which is what tripped the limit on a cold lock by
+itself; this branch asks the mirror for them and Central only for what the mirror lacks
+(`CentralVouchesTest`). Not measured live: Central refused before the window could stay shut.
+
+- A `settings.xml` mirror of central takes every request, version lists included (no 429, Central
+  never asked), and asks both `.sha256` and `.sha1` beside each file (more requests than the
+  built-in route, which asks the `.sha1` alone); the lock still records Central.
+- jkd's cap of 8 requests at once per host cost 15-73 s of summed slot waits on the mirror; it is
+  32 now (the pack's own caps, 6 for Central and 20 for the mirror, stay).
+- Left: about 120 requests each to `dl.google.com` and `jumpkick.build` per cold lock of a project
+  that uses neither (a ticket).
+
+Maven 3.9.11's reference build (`-s` private settings, mirror of central at Google's URL): pass,
+72.3 s, 980 MiB, no 429, on an address where Central refused every request.

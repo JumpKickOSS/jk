@@ -299,6 +299,12 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   later splits until their classes change; `[java.test] rerun-apart = false` turns it off and
   `[test] workers` now pins a suite's JVMs. assertj green on every run measured (the race hit
   every first run: 3 of 3), at about 4 s of serial wall on later runs.
+  Branch `mirrors` (JK-X8A1F): Maven Central rate-limits shared addresses (HTTP 429) and had made
+  lock walls swing 6-154 s. Central files and their checksums come from Google's mirror first,
+  Central only for what it lacks and for version lists; jkd keeps one ledger of registry hosts (a
+  429's cooldown shared by every workspace and by package downloads, which no longer retry a
+  quota refusal for minutes), each run's outcome says what it sent and waited per host, and the
+  scoreboard's Maven and Gradle arms ask the mirror.
   Branch `testwall` (section 14, JK-0ZGFY, JK-9S1PZ, JK-6X2VP): a test action's passed classes
   reach jkd as they end (a live report jkd follows), a cold split counts the Java sources of every test root, a split's
   JUnit 3/4 classes are listed without a discovery, a split suite's further JVMs wait for the other

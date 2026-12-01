@@ -903,3 +903,10 @@ runs): cobra's test again 0.074–0.081 against 0.059–0.071 (go's own replay, 
     (`internal/pack/plancache_test.go:70`) while a background settle from an earlier test reads
     it (`files.go:80`, `settlePass`). Passed alone. Make the window an atomic, or wait for the
     background settles before a test changes it.
+79. **Maven Central's rate limit was read as product time** (branch `mirrors`): every run on the
+    fleet's shared address met HTTP 429, and the lock's wall moved 6-154 s on one tree. Each Go jk
+    step now records its registry traffic (`network` in the step's result: requests, 429s,
+    requests not sent while a host cooled down, time waited) and the log says which registries
+    refused it; Maven and the Gradle wrapper ask Google's mirror of Central (a private
+    `settings.xml` given with `-s`, an init script in the private Gradle home;
+    `JK_E2E_SCOREBOARD_REF_MIRROR=0` turns it off); the Java-only jk keeps its own behaviour.

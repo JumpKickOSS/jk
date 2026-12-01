@@ -2485,6 +2485,26 @@ a battery refused at the manifest read now names its member. Tests: `TestJavaRef
 every build but release and publish (two scenarios); rest's integration suite in hotel-reservations
 reruns on a repeat `jk test -g` (JK-A61NN, the other suites replay).
 
+**Maven Central's rate limit** (branch `mirrors`, worker S69, 2026-12-01; ticket JK-X8A1F;
+`docs/user/java/dependencies.md` "Mirrors and Maven Central's rate limit", `e2e/BENCH.md` "Branch
+`mirrors`").
+- *The mirror first, checksums too.* A Central file's `.sha1` is asked of Google's mirror beside its
+  bytes, and of Central only for what the mirror lacks (`ChecksumSidecars`, `DownloadLeg.Vouch`);
+  bytes Central serves, Central vouches for. Version lists stay on Central (a day's cache, the
+  mirror once Central refuses). `JK_CENTRAL_MIRROR=bytes` keeps the former split (Central vouches
+  for every unpinned file: one Central request per file a cold lock pins, which is what tripped
+  the limit), `off` Central alone. Locks and the store record Central, never the mirror; a
+  `mirror-of` table or `settings.xml` mirror replaces both (`CentralVouchesTest`, `CentralMirrorTest`).
+- *One host ledger per jkd* (`internal/pipeline/netledger.go`): a 429's cooldown is the daemon's,
+  shared by every workspace's `fetch/get` and by package downloads (which retried a 429 five times,
+  waiting up to 2 min each); a Retry-After is bounded to an hour; a host that refused gets 2
+  requests at once instead of 8. Each job's outcome carries its traffic by host (`network`:
+  requests, 429s, requests not sent, time waited, cooldown end), a host that refused it is said
+  once as a note, and `jk status` lists every host since jkd started (`netledger_test.go`).
+- *Reference arms on the mirror.* The scoreboard gives Maven a private `settings.xml` (`-s`) and
+  the Gradle wrapper an init script that send Central's URLs to Google's mirror
+  (`JK_E2E_SCOREBOARD_REF_MIRROR=0` turns it off); each Go jk step records its `network`.
+
 ## 9. Risks
 
 | Risk | Guard |
