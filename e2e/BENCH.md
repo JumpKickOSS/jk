@@ -4875,3 +4875,8 @@ stack above, from the hung run's test JVM); this branch's 100 of 100 passed, 4.3
 test now does what a debugger does, and has a minute after the attach, past which it logs each
 home process's threads (state, kernel wait), a `jcmd` thread dump of each JVM that answers, and
 jkd's log, then fails (that path was not forced).
+
+**Self-host** (`TestSelfHostJavaTree`, both locks, one run at `245d4fc0`, load 8–11): cold 36.4 s,
+tree peak 1,957 MiB, warm no-op 0.38 s, body edit 0.47 s, ABI edit 10.1 s, body edit after the
+idle-out 1.3 s; against `together`'s last run (36.6 s, 2,052 MiB, 0.39, 0.44,
+9.8 s) level. Its builds skip the tests (`build -S`), so nothing of this branch is on their path.
