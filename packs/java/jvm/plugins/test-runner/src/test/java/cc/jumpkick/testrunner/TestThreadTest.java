@@ -106,8 +106,10 @@ class TestThreadTest {
                     assertThat(t.isDaemon()).isFalse();
                     assertThat(t.getName()).isEqualTo(TestThread.NAME);
                     assertThat(t.getPriority()).isEqualTo(Thread.NORM_PRIORITY);
-                    assertThat(t.getThreadGroup()).isSameAs(Thread.currentThread().getThreadGroup());
-                    assertThat(t.getContextClassLoader()).isSameAs(Thread.currentThread().getContextClassLoader());
+                    assertThat(t.getThreadGroup())
+                            .isSameAs(Thread.currentThread().getThreadGroup());
+                    assertThat(t.getContextClassLoader())
+                            .isSameAs(Thread.currentThread().getContextClassLoader());
                     assertThat(t.getUncaughtExceptionHandler()).isSameAs(t.getThreadGroup());
                 },
                 "a daemon creator");
@@ -128,15 +130,16 @@ class TestThreadTest {
                 new Discard());
         assertThat(ran).isFalse();
         assertThat(StackFrameFixture.daemon).as("the test's thread").isFalse();
-        assertThat(StackFrameFixture.childDaemon).as("a new Thread() in the test").isFalse();
+        assertThat(StackFrameFixture.childDaemon)
+                .as("a new Thread() in the test")
+                .isFalse();
     }
 
     /** Once the runner's thread ends, the tests' executor shuts down: its idle thread holds no JVM. */
     @Test
     void theRunnersEndReleasesTheTestsThread() throws Exception {
         ExecutorService executor = new ThreadPoolExecutor(
-                1, 1, 0, TimeUnit.MILLISECONDS, new LinkedBlockingQueue<>(),
-                r -> new Thread(r, "idle tests' thread"));
+                1, 1, 0, TimeUnit.MILLISECONDS, new LinkedBlockingQueue<>(), r -> new Thread(r, "idle tests' thread"));
         executor.submit(() -> {}).get();
         CountDownLatch end = new CountDownLatch(1);
         Thread runner = new Thread(
