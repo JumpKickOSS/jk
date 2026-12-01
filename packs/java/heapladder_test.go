@@ -337,6 +337,7 @@ class Many%02dTest {
 	capacity.Store(leases.Snapshot().Charged + 256<<20)
 	b.verb = "test"
 	b.request = &protocol.BuildRequest{}
+	b.rerunTests = true // the build's result replays now; the split run is what is measured
 	did, r := b.build()
 	if did["test"] != "ran" {
 		for _, n := range r.Failed {

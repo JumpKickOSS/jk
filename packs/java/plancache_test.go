@@ -132,9 +132,10 @@ func TestJavaForceCompilesEverything(t *testing.T) {
 }
 
 // TestJavaTestPlanCached proves a plan holding java:test is reused while everything its test key
-// was planned from holds, and asked again when one input moves: the record of what the suite read
-// (it appears after the first run), a file the suite read, the directory it sits in, and a program
-// the suite started. Each input is a read the host reports (PlanReads files and listings).
+// was planned from holds, and asked again when that moves: the record of what the suite read (it
+// appears after the first run; it says whether the suite is cached at all). What the suite read
+// is no plan input: jkd keys a run over the reads it reports, so a file the suite read, the
+// directory it sits in and a program it started leave the plan reused.
 func TestJavaTestPlanCached(t *testing.T) {
 	d, home := setup(t)
 	dir := fixture(t)
@@ -200,16 +201,24 @@ class ReadsTest {
 	plan("the lock handed back")
 	moved("after the first run recorded what the suite read")
 
+	// Reused: none of these is a plan input.
+	stays := func(step string) {
+		t.Helper()
+		time.Sleep(2100 * time.Millisecond)
+		if p := plan(step); p.Asked != 0 {
+			t.Errorf("%s: the host was asked %d times; want the plan reused", step, p.Asked)
+		}
+	}
 	write(t, colour, "blue\n")
-	moved("a file the suite read changed")
+	stays("a file the suite read changed")
 
 	write(t, filepath.Join(outside, "data", "other.txt"), "x\n")
-	moved("an entry added beside it")
+	stays("an entry added beside it")
 
 	if runtime.GOOS == "windows" {
 		write(t, tool, "@rem changed\r\n@exit /b 0\r\n")
 	} else {
 		write(t, tool, "#!/bin/sh\nexit 0 # changed\n")
 	}
-	moved("the program the suite started changed")
+	stays("the program the suite started changed")
 }
