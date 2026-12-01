@@ -26,8 +26,9 @@ class TestSourcesTest {
         touch(dir.resolve("test/com/example/notes.txt"));
         Members members = new Members(() -> "s");
         members.read(J.obj("member", ".", "dir", dir.toString(), "version", "1.0"));
-        // src/test/java is both a layout root and an extra-src entry: counted once.
-        assertThat(CaseLaunches.testSources(members.get("."))).isEqualTo(5);
+        // src/test/java is both a layout root and an extra-src entry: counted once; Kotlin's source
+        // is not counted (the cold split has always counted Java's).
+        assertThat(CaseLaunches.testSources(members.get("."))).isEqualTo(4);
     }
 
     private static void touch(Path f) throws Exception {

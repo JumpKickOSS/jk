@@ -421,13 +421,13 @@ final class CaseLaunches {
         return new ArrayList<>(b.build().testJvm().flags());
     }
 
-    /** The suffixes of the test sources {@link #testSources} counts. */
-    private static final List<String> TEST_SOURCES = List.of(".java", ".kt", ".groovy", ".scala");
+    /** The suffixes of the test sources {@link #testSources} counts: Java's, as the cold split always has. */
+    private static final List<String> TEST_SOURCES = List.of(".java");
 
     /**
-     * The test source files of {@code m}: under each language's test root and each {@code [test]
-     * extra-src} entry, a directory counted once. What a suite that recorded no split is split by
-     * ({@link TestJvms#COLD_CLASSES_PER_JVM}): guava-tests' 600 test classes are all in its
+     * The Java test source files of {@code m}: under each language's test root and each {@code
+     * [test] extra-src} entry, a directory counted once. What a suite that recorded no split is
+     * split by ({@link TestJvms#COLD_CLASSES_PER_JVM}): guava-tests' 600 test classes are all in its
      * extra-src {@code test}, and a count of {@code src/test/java} alone ran them in one JVM.
      */
     static int testSources(Members.Member m) {
