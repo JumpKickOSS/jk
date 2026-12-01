@@ -26,7 +26,7 @@ func TestJavaAotCache(t *testing.T) {
 		t.Fatalf("jk build --aot-cache: %s", r)
 	}
 	out := filepath.Join(dir, "target", "aot-cache")
-	for _, f := range []string{"app.aot", "aot-cache.toml", "run.sh", "cli-0.1.0.jar", "lib/commons-lang3-3.21.0.jar"} {
+	for _, f := range []string{"app.aot", "aot-cache.toml", "run.sh", "cli-0.1.0-SNAPSHOT.jar", "lib/commons-lang3-3.21.0.jar"} {
 		if _, err := os.Stat(filepath.Join(out, f)); err != nil {
 			t.Fatalf("target/aot-cache/%s: %v\n%s", f, err, r)
 		}
