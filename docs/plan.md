@@ -931,6 +931,23 @@ in 47.7 s. Not done:
 a sibling's tests on a member's jar (scoreboard ticket 51). Tests: `TestJavaRunnerOutOfTheTestsView`, `TestJavaVintageClassByClass`,
 `TestThreadTest`, `ClassByClassTest`, `TestRunnerOnlyRowsTest`, `TestJavaTestsRunOnANonDaemonThread`.
 
+**Classes that pass only apart from the split (branch `together`, worker S48, JK-MRAHG, JK-PAVYR,
+2026-12-01; `docs/design/leases.md` section 12, `e2e/BENCH.md` "Branch `together`").** A split
+suite's test JVMs share the member's working directory, and assertj-core's two converter test
+classes race on one file under `target/` when two JVMs run them at once (27 and 81 failures on
+main's pack, every assertj test run measured). A suite that ran over two or more JVMs at once and
+failed now runs its failing classes (at most five; none after a hang or classes never run) once
+more in one JVM, alone, in the same step; a class that passes is reported passed at attempt 2 with
+an info diagnostic naming it (`java:test-run-apart`), counted on jk test's success line ("N test
+containers passed only on a rerun") and in the record (`tests.passedOnRerun`, `jk history show`),
+and remembered beside the class walls to run apart from the start until its class files change; a
+class that fails again is reported once. `[java.test] rerun-apart = false` turns it off (keyed);
+`[test] workers` now pins the suite's JVMs. assertj: 20,479/0/42 on every run (3 of 3 from clean
+homes, and each second run, kept apart). Loss: about 4 s of serial wall on later runs (the two
+classes after the others). Tests: `SplitRerunTest`, `CaseSpoolTest`, `JkBuildParserTestJvmTest`,
+`JkBuildRendererTest`, `TestJvmsTest`, `TestLaterAttemptPassIsARerun`,
+`TestTestTailCountsRerunContainers`, `TestJavaSplitRaceRunsApart`, `TestJavaSplitRaceSaidAndCounted`.
+
 **Test-step memory and guava's wall (branch `testmem`, worker S39, JK-EGXNS, JK-6P4WT, 2026-12-01;
 `e2e/BENCH.md` "Branch `testmem`", `docs/design/leases.md` section 11).** Read as process trees
 (`JK_E2E_SCOREBOARD_TRACE=1`): commons-io's 1.7 GiB test peak was its failed build's Checkstyle

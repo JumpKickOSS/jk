@@ -62,6 +62,20 @@ the tests' line apart from the `jdk` table, softly: the table then speaks for th
 module (guava: compiled for 24, tested on the JDK Maven runs on). A JDK older than the line is never
 taken; when none at or above it can be had, the plan says so as an error.
 
+The test JVMs of a suite share the member's directory as their working directory (a test may read
+`src/test/resources` by a relative path), so two classes that write the same relative file
+(`target/out.txt`) can race when two JVMs run them at once; Surefire's single fork never does. When
+a suite split over several JVMs has failures, its failing classes (at most five) run once more in
+one JVM, with no other running, in the same step. A class that passes then is reported passed, and
+always said: an info diagnostic `java:test-run-apart` names it ("passed when run apart from the
+other test JVMs of this module: they share state outside the JVM (or are flaky); kept together
+from now on"), the success line counts it ("1 test container passed only on a rerun"), and
+`jk history show` counts its cases "passed on a rerun". Later runs keep such classes apart from the
+start (the other classes first, then those in one JVM, "kept apart …"), until their class files
+change. A class that fails again is reported once, as it first failed. `[java.test] rerun-apart =
+false` turns this off; `[test] workers = 1` runs the suite in one JVM, never split (`workers = N`
+pins N JVMs).
+
 A test JVM that prints nothing for `[test] idle-timeout` (default 10 minutes, stretched by the
 machine's load, for a JVM that pulls classes; 30 for a suite in one JVM) is taken for hung: its
 threads are dumped, each test it was running fails by name with the stack its thread stood at

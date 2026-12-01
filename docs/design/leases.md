@@ -466,3 +466,44 @@ reservation; each was a process holding more than the work needed:
 Not changed, still the leases' work: a remembered heap for a test JVM (the old jk's `max(peaks) ×
 1.3`) is not built; every first and later run starts at the first heap. The footprint flags make
 that ceiling cost little, and the learned heap is a ticket.
+
+## 12. Branch `together`: classes that pass only apart from the split (JK-MRAHG, JK-PAVYR)
+
+Status: built (2026-12-01, worker S48). The split of section 10 runs one suite's classes over
+several test JVMs that share the member's directory as their working directory, as the old jk's
+and Surefire's forks do: a test that reads `src/test/resources` by a relative path needs it. Two
+classes that write the same relative file then race when two JVMs run them at once, where Maven's
+one fork per module never overlaps them. assertj-core's `Convert_Junit_Assertions_To_Assertj_Test`
+and `Convert_Junit5_Assertions_To_Assertj_Test` both write
+`target/convert-junit-assertions-to-assertj-test-temp-file.txt` through `ShellScriptInvoker`: the
+race hit every assertj test run measured on this branch (27 and 81 failures on main's pack).
+
+Prevention was ruled out. A working directory per JVM breaks the relative reads; Maven's default
+`forkCount` of one would put nearly every Maven module in one JVM (the split's whole gain); and
+which classes write where cannot be read statically: assertj's write goes through a helper that
+starts a shell script, and the file is named in a script and a string. So the pack answers the
+failure instead (`PH/SplitRerun`):
+
+- **When.** A suite that ran over two or more JVMs at once ended with failed classes, no JVM was
+  taken for hung and every class ran. At most five failing classes (`SplitRerun.MAX_CLASSES`):
+  more is not a race over a file, and the suite is reported failed as it ran.
+- **What.** The failing classes run once more, in one JVM, with no other JVM of the suite running,
+  in the same step, their output dropped. A class with no failure in that run is reported passed:
+  its cases that had failed carry `attempt: 2`, its class container `passedOnRerun`; an info
+  diagnostic `java:test-run-apart` names it ("passed when run apart from the other test JVMs of
+  this module: they share state outside the JVM (or are flaky); kept together from now on"); jk
+  test's success line counts it ("1 test container passed only on a rerun"); the run's record
+  counts its cases in `tests.passedOnRerun`. A class that fails again keeps its first cases and
+  output alone: it is reported once.
+- **Remembered.** The classes that passed apart are written beside the class walls
+  (`<reads>.apart`: each with a digest of its class files, nested ones included). Later splits run
+  the other classes over their JVMs first, then those in one JVM, alone, saying so
+  (`java:test-run-apart`, "kept apart …"); no rerun is needed. The memo is dropped when a class it
+  names changes or is gone; a selection that leaves a class out keeps it.
+- **Off.** `[java.test] rerun-apart = false` (keyed: another result) reports the failures as they
+  ran; `[test] workers = 1` pins the suite to one JVM, never split (`[test] workers = N`, any N).
+
+Cost: nothing on a suite without failures (one file read). On assertj (this machine, loads 2–15):
+the first test run 34.0 s against main's 29.6 s red (the rerun of two classes), a second run
+24.4 s against 20.7 s red: the two classes kept apart run after the others, about 4 s of serial
+wall. Peaks unchanged within noise (3.2 / 3.3 GiB against 2.9 / 3.5).

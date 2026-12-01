@@ -392,6 +392,12 @@ skipped against 20,498 / 0 / 46. Equal module by module except `assertj-core` (1
 `integration-test`; jk runs its 7 on the class path, 6 pass). The graph answer is exact but no
 longer complete: 291 calls in the Groovy module's three files are matched by name (ticket 56).
 
+Fix 47 (branch `together`, worker S48, 2026-12-01, the Fedora desktop, single runs; `e2e/BENCH.md` "Branch `together`"):
+
+| fix | what | rows it moved | where | test |
+|---|---|---|---|---|
+| 47 | A split suite's test JVMs share the member's working directory, and assertj-core's two converter test classes write one file under `target/` (`ShellScriptInvoker`): they raced whenever two JVMs ran them at once (Maven's one fork never splits). A suite that ran over two or more JVMs at once with failed classes (at most five; not after a hang or classes never run) runs them once more in one JVM, alone, in the same step; a class that passes is reported passed (attempt 2, `passedOnRerun`), named in an info diagnostic `java:test-run-apart`, counted on the success line and in the record, and kept apart in later splits until its class files change; one that fails again is reported once. `[java.test] rerun-apart = false` turns it off; `[test] workers` pins the suite's JVMs | assertj: test 20452/27/42 and rerun 20398/81/42 on main's pack → 20479/0/42 on every run (three clean homes, each with its rerun), the race hit 3 of 3 first runs; later runs about 4 s slower (the two classes after the others) | `PH/SplitRerun`, `PH/CaseSpool`, `PH/CaseRun`, `PH/CaseLaunches`, `TestJvm`, `internal/journal`, `internal/tui` | `SplitRerunTest`, `CaseSpoolTest`, `TestJavaSplitRaceRunsApart`, `TestJavaSplitRaceSaidAndCounted`, `TestLaterAttemptPassIsARerun`, `TestTestTailCountsRerunContainers` |
+
 ## Branch `gowall` (2026-11-30): the Go rows against the go command
 
 Tickets JK-4X356, JK-WW689, JK-YH35Y, JK-7G5MD, JK-2MH5A. Where the time went and what changed
@@ -653,7 +659,7 @@ JK-PKE6F passed 3 times each beside a 24-thread burner (load 26) and beside a 4 
     (`@Ignore`): 489 skipped against Maven's 19, the same on main's pack (since `runnerview`'s
     class-by-class Vintage discovery, unverified: S17's row had 20). A suite's members found by
     the per-class discovery should not run outside their suite.
-46. **A rerun splits a suite over JVMs that share the working directory** (assertj-core, warm
+46. (fixed on branch `together`, fix 47: classes that fail in the split run again apart, once, and are kept apart once they pass so) **A rerun splits a suite over JVMs that share the working directory** (assertj-core, warm
     home): the walls remembered split assertj-core over 6 JVMs and its two converter test classes
     raced on one temp file in `target/` (65 failures; Maven's one fork never splits). Honour the
     project's fork count (Surefire `forkCount`, Gradle `maxParallelForks`) or keep a split from

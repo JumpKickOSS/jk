@@ -261,7 +261,7 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   the host asked to exit for its own child), a clamped children's lease runs narrower (fewer test
   JVMs at once, said), and a peak measured at a run's scale replaces the prediction from smaller
   runs. assertj's rerun failures (JK-MRAHG) are two classes racing on one file under the working
-  directory, not memory: open.
+  directory, not memory: answered on branch `together` (section 12).
   Branch `testmem` (section 11, JK-EGXNS, JK-6P4WT): the test-step peaks over Maven were processes,
   not reservations: a failed build's lint JVMs left running (killed now on cancel), test and tool
   JVMs growing to their ceilings and keeping a spike (footprint collector settings now), the host
@@ -269,6 +269,12 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   daemon outliving it into the build (mockito's build 1,399 → 450 MiB); guava 762 → 594 s and 4,950 →
   3,393 MiB on `bocaminipc-1` (Maven 474 s, 4,591 MiB), still 120 s over Maven's wall. A remembered heap for test JVMs is not
   built (a ticket).
+  Branch `together` (section 12, JK-MRAHG, JK-PAVYR): a split suite's failing classes (at most
+  five) run again once in one JVM with no other running; those that pass are reported passed,
+  always said (`java:test-run-apart`, the success line's count, `passedOnRerun`) and kept apart in
+  later splits until their classes change; `[java.test] rerun-apart = false` turns it off and
+  `[test] workers` now pins a suite's JVMs. assertj green on every run measured (the race hit
+  every first run: 3 of 3), at about 4 s of serial wall on later runs.
 - **jkd's memory per test case: done** (branch `casemem`, JK-DJ9N1, `e2e/BENCH.md` "Branch
   `casemem`"). jkd held each case of a run three times (about 2.6 KB resident a case; guava's 1.7
   million took it to 10 GiB). A passed case is now a 16-byte entry and a spilled line; the job lets

@@ -4678,3 +4678,33 @@ last BocaBox run): cold 36.5 s (37.3), warm no-op 0.34 s (0.35), body edit 0.47 
 10.2 s (10.3); tree peak 1,994 MiB against 1,643 MiB: a loss on this run, at a higher load, with
 nothing of this branch on the self-host build's path but the `[java.test] jdk` read (the tree's
 manifests set none).
+
+## Branch `together` (2026-12-01): classes that pass only apart from the split (JK-MRAHG, JK-PAVYR)
+
+`TestRealProjects/assertj` with `JK_E2E_SCOREBOARD_RETEST=1` (a fresh home per run, then `jk test
+--rerun` on the same home), the Fedora desktop (24 threads, 30 GiB, other workers beside; load at
+each step in brackets), single runs, Temurin 17.0.20.1 / 21.0.12.1 / 25.0.4.1 for the tests. Main's
+pack is `main@2097b56e`'s assembled pack (the race is the same on `0552c2ce`); this branch's pack
+is the worktree's. Test step wall, tree peak and counts (Maven 20,498/0/46; the scoreboard row's
+44.8 s and 2.9 GiB are `bocaminipc-1`'s, not comparable with this machine's):
+
+| run | first test | second test (`--rerun`, same home) |
+|---|---|---|
+| main 1 | 29.6 s, 2,894 MiB, **20452/27/42** (1.7) | 20.7 s, 3,486 MiB, **20398/81/42** (4.3) |
+| main 2 | 29.7 s, 2,617 MiB, **20449/30/42** (3.4) | 21.0 s, 3,501 MiB, **20397/82/42** (4.3) |
+| this branch 1 | 34.0 s, 3,196 MiB, 20479/0/42 (5.7) | 24.4 s, 3,320 MiB, 20479/0/42 (6.4) |
+| this branch 2 | 34.0 s, 3,204 MiB, 20479/0/42 (2.6) | 24.6 s, 3,321 MiB, 20479/0/42 (5.0) |
+| this branch 3 | 33.7 s, 2,749 MiB, 20479/0/42 (12.2) | 24.0 s, 3,313 MiB, 20479/0/42 (10.3) |
+
+The race hit every test run on main's pack (4 of 4) and every first run on this branch (3 of 3:
+both converter classes failed in the split, 22–35 of their cases, then passed when run apart, the
+diagnostic naming both); no second run reran anything (the two classes were kept apart from the
+start, said). Every failure on main's side is those two classes
+(`org.assertj.scripts.Convert_Junit_Assertions_To_Assertj_Test` and `…Junit5…`). Totals match
+(20,521 cases each side).
+
+**Loss: about 4 s of wall per run.** A first run pays for the rerun (one JVM, the two classes,
+about 4 s: 29.6–29.7 → 33.7–34.0 s); every later run pays for running the two classes after the
+other JVMs instead of beside them (20.7–21.0 → 24.0–24.6 s). Main's figures are red runs. Peaks
+unchanged within noise. A suite without failures pays one file read. A follow-up (keep the classes
+together in one JVM beside the others, apart only if that still races) could win the 4 s back.
