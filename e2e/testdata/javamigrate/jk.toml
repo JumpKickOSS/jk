@@ -1,0 +1,11 @@
+# A workspace as the Java jk (0.60 and earlier) wrote it: the flat format, and its own lock.
+group   = "com.example.mig"
+name    = "mig"
+version = "1.0.0"
+java    = 25
+
+[workspace]
+modules = ["lib", "app", "droid"]
+
+[workspace.dependencies]
+junit-jupiter = "6.1.3"
