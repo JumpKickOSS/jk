@@ -5,9 +5,7 @@ import cc.jumpkick.config.BuildEnv;
 import cc.jumpkick.config.RequestShell;
 import cc.jumpkick.config.TestSelection;
 import cc.jumpkick.host.Hashing;
-import cc.jumpkick.host.Os;
 import cc.jumpkick.host.ProcessEnv;
-import cc.jumpkick.host.SearchPath;
 import cc.jumpkick.layout.BuildLayout;
 import cc.jumpkick.model.EnvDecl;
 import cc.jumpkick.model.JkBuild;
@@ -19,7 +17,6 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
@@ -35,20 +32,23 @@ import org.jspecify.annotations.Nullable;
  *   <li>The environment jk fixes for every test JVM ({@code TestEnv}: the sandboxed homes and temp
  *       root, locale, zone, terminal, the module's literal {@code [env] vars} and {@code [test] env}
  *       values) rides the spec and is keyed by value, the sandbox's directories as stand-ins.
- *   <li>Everything else comes from the caller. Each variable a run of the suite was found to read
- *       (jk's environment probe, {@code EnvProbe}), each the module forwards by name, and the
- *       variables every JVM reads its options from are env inputs: jkd keys each as a digest of the
+ *   <li>Everything else comes from the caller. Each variable the module forwards by name, and the
+ *       variables every JVM reads its options from, are env inputs: jkd keys each as a digest of the
  *       caller's value, or unset, and hands the worker exactly those values.
- *   <li>Every file a run was found to read outside what the key already covers (jk's JFR recording,
- *       {@link SuiteReads}) is keyed by content, with the listing of its directory.
+ *   <li>What a run was found to read beyond that (the caller's variables by name, jk's environment
+ *       probe {@code EnvProbe}; files outside what the key covers, jk's JFR recording {@link
+ *       SuiteReads}, with their directories' listings; the environment's names, for a suite that
+ *       listed them) is not in the planned key: the worker reports it after the run ({@link
+ *       TestReads#settle}) and jkd stores the result under the key those reads give, valued as they
+ *       are now, keeping the names under the planned key. The next request looks them up again and
+ *       replays when they hold, the first run's result included.
  * </ul>
  *
- * <p>What the suite read is kept where jk's engine keeps it ({@link SuiteReads#save}); the worker
- * writes it after each run ({@link CaseRun}) and says the result may not be stored when the run
- * read anything its key did not hold. A suite that listed the environment's names is keyed on the
- * names the caller's environment holds (as jk's engine keys it: {@link SuiteEnvReads#keyedNames}),
- * besides the values it read; one that started a program (which takes the whole environment
- * unseen) or reached another host is not cached.
+ * <p>What the suite read is still kept where jk's engine keeps it ({@link SuiteReads#save}): a
+ * suite that started a program (which takes the whole environment unseen) or reached another host
+ * is planned not cached. The names the caller's environment holds (as jk's engine keys them: {@link
+ * SuiteEnvReads#keyedNames}) ride the key as readable material, keyed only for a run that listed
+ * them.
  */
 final class TestInputs {
 
@@ -69,13 +69,12 @@ final class TestInputs {
      * @param fixedEnv what jk sets in every test JVM's environment, over the caller's
      * @param envToken {@code fixedEnv} as key material, the sandbox's directories as stand-ins
      * @param callerNames the caller's variables the action takes as env inputs
-     * @param readsKey the files, listings, programs and hosts the suite was found to read, as one
-     *     digest of what they hold now
-     * @param readsToken the names alone of what the suite was found to read, for the worker to tell
-     *     whether the record moved between plan and run
-     * @param namesToken under a suite that listed the environment's names, a digest of the names
-     *     the caller's environment holds that its test JVMs may see (less the volatile and the
-     *     allow-listed), as key material; null for a suite that listed none
+     * @param readsKey null: what a run read is keyed by jkd over the reads it reports (the two-level
+     *     key), not in the planned key
+     * @param readsToken the names alone of what the suite was found to read before this plan
+     * @param namesToken a digest of the names the caller's environment holds that its test JVMs may
+     *     see (less the volatile and the allow-listed): readable key material ({@link
+     *     #withReadable}), keyed only for a run that listed the environment
      * @param uncacheable why the action is not cached, or null when it is
      * @param readsFile where the record of what the suite read is kept, and {@code readsWorkspace}
      *     the root its paths are spelled against: named here, where the manifests are read, for the
@@ -96,41 +95,29 @@ final class TestInputs {
 
         /**
          * What planning this action read beyond the manifests and source trees, for jkd's plan
-         * cache: the record of what the suite read and the split beside it, each file the
-         * suite read (its key holds the content) and the directory it sits in (its key holds the
-         * listing), and for each program it started, every place the host's PATH would look for
-         * it (present or absent: a program put earlier in the PATH changes which one runs) or the
-         * absolute path it was started by.
+         * cache: the record of what the suite read (whether it is cached at all) and the split
+         * beside it. The files the suite read are no plan input: jkd keys a run over them.
          */
         void addReads(Set<String> files, Set<String> listings) {
             files.add(readsFile.toString());
             files.add(TestJvms.splitFile(readsFile).toString());
-            for (Path f : discovered.files()) {
-                files.add(f.toString());
-                Path parent = f.getParent();
-                if (parent != null) listings.add(parent.toString());
+        }
+
+        /**
+         * {@code key} (the planned key material) with the environment's names as readable
+         * material: keyed by jkd for a run that reports listing them ({@link TestReads#settle}).
+         */
+        Map<String, Object> withReadable(Map<String, Object> key) {
+            Map<String, Object> out = new LinkedHashMap<>(key);
+            if (namesToken != null) {
+                out.put("readable", new ArrayList<Object>(List.of(Map.of("name", ENV_NAMES, "digest", "sha256:" + namesToken))));
             }
-            String path = BuildEnv.machine().get("PATH");
-            for (String c : discovered.commands()) {
-                Path p = Path.of(c);
-                if (p.isAbsolute()) {
-                    files.add(p.normalize().toString());
-                } else if (!c.contains("/") && !c.contains("\\") && path != null) {
-                    List<String> names = new ArrayList<>(List.of(c));
-                    String exts = ProcessEnv.get("PATHEXT");
-                    if (exts != null && Os.isWindows()) {
-                        for (String e : exts.split(";")) if (!e.isEmpty()) names.add(c + e.toLowerCase(Locale.ROOT));
-                    }
-                    for (String entry : SearchPath.entries(path)) {
-                        Path dir = SearchPath.path(entry);
-                        if (dir == null || !dir.isAbsolute()) continue;
-                        for (String n : names)
-                            files.add(dir.resolve(n).normalize().toString());
-                    }
-                }
-            }
+            return out;
         }
     }
+
+    /** The readable key item a run that listed the environment's names reports reading. */
+    static final String ENV_NAMES = "envNames";
 
     static Plan of(Members.Member m) throws IOException {
         return of(m, TestSelection.DEFAULT);
@@ -169,8 +156,7 @@ final class TestInputs {
         });
 
         SuiteReads.Discovered d = SuiteReads.load(m.dir(), selection);
-        Set<String> names = new TreeSet<>(d.env().names());
-        names.addAll(forwarded);
+        Set<String> names = new TreeSet<>(forwarded);
         names.addAll(JVM_OPTIONS);
         // Only what the module's [env] policy lets its test JVMs see of the caller's is keyed (a
         // read of a name out of scope saw nothing): as jk keys a scoped suite.
@@ -183,23 +169,17 @@ final class TestInputs {
             caller.add(n);
         }
 
-        List<String> tokens = new ArrayList<>();
-        for (String t : SuiteReads.tokens(m.dir(), selection, root)) {
-            if (!SuiteEnvReads.isToken(t)) tokens.add(t);
-        }
         boolean network = b.build().testNetworkAllowed();
         String why = uncacheable(d, network);
-        // A suite that listed the names is keyed on the names the caller's shell holds now (the
-        // job's environment, which jkd's plan cache keys the plan on), never on a value it did not
-        // read: a variable set or unset reruns it, one whose value moved does only when read.
-        String namesToken = d.env().listed()
-                ? Hashing.sha256Hex(String.join("\n", SuiteEnvReads.keyedNames(here.keySet(), policy)))
-                : null;
+        // The names the caller's shell holds now (the job's environment, which jkd's plan cache
+        // keys the plan on), keyed for a run that listed them, never a value it did not read: a
+        // variable set or unset reruns such a suite, one whose value moved does only when read.
+        String namesToken = Hashing.sha256Hex(String.join("\n", SuiteEnvReads.keyedNames(here.keySet(), policy)));
         return new Plan(
                 fixed,
                 envToken(fixed),
                 List.copyOf(caller),
-                Hashing.sha256Hex(String.join("\n", tokens)),
+                null,
                 describe(d),
                 network,
                 namesToken,

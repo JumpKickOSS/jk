@@ -48,6 +48,36 @@ class TestReadsTest {
     }
 
     @Test
+    void aRunReportsWhatItReadBeyondItsKeyForJkdToKeyItsResultOver(@TempDir Path ws) throws Exception {
+        Path module = ws.resolve("app");
+        Files.createDirectories(module.resolve("src/test/data"));
+        Files.writeString(module.resolve("jk.toml"), "name = \"app\"\n");
+        Path data = module.resolve("src/test/data/name.txt");
+        Path top = module.resolve("notes.txt");
+        Map<String, Object> spec = Map.of(
+                "envPolicy", Map.of("strict", false, "scope", List.of("E2E_*"), "declared", List.of()),
+                "callerEnv", List.of("E2E_FORWARDED"));
+        var env = new SuiteEnvReads.Record(Set.of("E2E_READ", "E2E_FORWARDED", "OUT_OF_SCOPE"), false, false);
+        Map<String, Object> r = TestReads.reported(env, Set.of(data, top), ws, spec);
+        assertThat(r).isNotNull();
+        // Keyed already (forwarded) and out of the scope's sight: not reported.
+        assertThat(r.get("env")).isEqualTo(List.of("E2E_READ"));
+        assertThat(r.get("files")).isEqualTo(List.of(top.toString(), data.toString()));
+        // A module directory's listing leaves its build output out.
+        assertThat(r.get("dirs"))
+                .isEqualTo(List.of(
+                        Map.of("path", module.toString(), "except", List.of("target")),
+                        Map.of("path", data.getParent().toString())));
+        assertThat(r).doesNotContainKey("material");
+
+        var listed = new SuiteEnvReads.Record(Set.of(), true, false);
+        assertThat(TestReads.reported(listed, Set.of(), ws, Map.of()))
+                .isEqualTo(Map.of("material", List.of(TestInputs.ENV_NAMES)));
+        assertThat(TestReads.reported(SuiteEnvReads.Record.NONE, Set.of(), ws, Map.of()))
+                .isNull();
+    }
+
+    @Test
     void aSuiteThatListsStartsOrReachesOutIsNotCached() {
         var none = SuiteReads.Discovered.NONE;
         assertThat(TestInputs.uncacheable(none, false)).isNull();

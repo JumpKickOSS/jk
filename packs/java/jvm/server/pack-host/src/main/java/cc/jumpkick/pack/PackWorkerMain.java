@@ -297,6 +297,8 @@ public final class PackWorkerMain {
                 o.errors() > 0 ? o.errors() : null,
                 "uncacheable",
                 o.uncacheable(),
+                "reads",
+                o.uncacheable() == null ? x.reads : null,
                 "leftOut",
                 x.leftOut.isEmpty() ? null : List.copyOf(x.leftOut),
                 "childPeakBytes",
@@ -964,6 +966,8 @@ public final class PackWorkerMain {
         final Map<String, Object> params;
         /** The test containers the execution left out of those jkd said were settled (params.settled). */
         final List<String> leftOut = new CopyOnWriteArrayList<>();
+        /** What the execution read beyond its key, for jkd to key its result over (TestReads.reported); null for none. */
+        volatile @Nullable Map<String, Object> reads;
         /** What the processes the execution started held together at most; 0 unmeasured. */
         final AtomicLong childPeak = new AtomicLong();
         /**

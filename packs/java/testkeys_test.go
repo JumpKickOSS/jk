@@ -39,8 +39,9 @@ class ReadsTest {
 
 // TestTestResultsKeyWhatTheTestsRead: a test result is replayed only while what the tests read
 // holds: a data file they open by path (outside the classpath) and a variable of the caller's
-// environment they look up. The first run finds the reads and stores nothing (its key did not hold
-// them); from the second on they are keyed, by content and by value or unset.
+// environment they look up. The first run finds the reads and is stored under the key they give
+// (jkd's two-level key: the planned key leads to what the run read, valued again on lookup), so
+// the second replays; a read's value moving re-runs, by content and by value or unset.
 func TestTestResultsKeyWhatTheTestsRead(t *testing.T) {
 	d, home := setup(t)
 	dir := fixture(t)
@@ -48,23 +49,20 @@ func TestTestResultsKeyWhatTheTestsRead(t *testing.T) {
 	golden := filepath.Join(dir, "src/test/data/golden.txt")
 	write(t, golden, "Hello, World!\n")
 	b := newBuilder(t, d, home, dir)
-	caller := map[string]string{}
-	b.lookup = func(k string) (string, bool) {
-		if v, ok := caller[k]; ok {
-			return v, true
+	// The job's environment: what the test JVMs start from and what jkd keys a read on (the two
+	// must agree, as RunOptions says).
+	base := []string{}
+	for _, kv := range env() {
+		if !strings.HasPrefix(kv, "JKD_") {
+			base = append(base, kv)
 		}
-		if k == "JKD_PACK_TEST_STYLE" {
-			return "", false
-		}
-		return os.LookupEnv(k)
 	}
+	b.jobEnv = base
 
 	did, _ := b.build()
 	expect(t, "first build", did, map[string]string{"test": "ran"})
 	did, _ = b.build()
-	expect(t, "second build (the reads are keyed now)", did, map[string]string{"test": "ran"})
-	did, _ = b.build()
-	expect(t, "unchanged", did, map[string]string{"test": "cached"})
+	expect(t, "second build (the first run's reads keyed it)", did, map[string]string{"test": "cached"})
 
 	write(t, golden, "Hello, Moon!\n")
 	did, _ = b.build()
@@ -73,10 +71,10 @@ func TestTestResultsKeyWhatTheTestsRead(t *testing.T) {
 	did, _ = b.build()
 	expect(t, "golden file restored", did, map[string]string{"test": "cached"})
 
-	caller["JKD_PACK_TEST_STYLE"] = "boom"
+	b.jobEnv = append(slices.Clone(base), "JKD_PACK_TEST_STYLE=boom")
 	did, _ = b.build()
 	expect(t, "a variable the tests read set by the caller", did, map[string]string{"test": "failed"})
-	delete(caller, "JKD_PACK_TEST_STYLE")
+	b.jobEnv = base
 	did, _ = b.build()
 	expect(t, "the variable unset again", did, map[string]string{"test": "cached"})
 }
@@ -122,9 +120,7 @@ func TestListingTestsAreCachedOnTheNamesAndTheValuesRead(t *testing.T) {
 	did, _ := b.build()
 	expect(t, "first build", did, map[string]string{"test": "ran"})
 	did, _ = b.build()
-	expect(t, "second build (the listing and the read are keyed now)", did, map[string]string{"test": "ran"})
-	did, _ = b.build()
-	expect(t, "unchanged", did, map[string]string{"test": "cached"})
+	expect(t, "second build (the first run's listing and read keyed it)", did, map[string]string{"test": "cached"})
 
 	b.jobEnv = with("JKD_LISTED_STYLE=calm", "JKD_UNRELATED=2")
 	did, _ = b.build()

@@ -278,8 +278,8 @@ final class CaseRun {
                 Path.of(J.str(spec, "readsWorkspace", x.cwd().toString())),
                 keyed,
                 envNames,
-                J.str(spec, "reads", ""),
-                J.bool(spec, "networkAllowed"));
+                spec,
+                x);
         if (uncacheable != null) {
             diagnostic("info", "java:test-not-cached", "test results not cached: " + uncacheable);
         }

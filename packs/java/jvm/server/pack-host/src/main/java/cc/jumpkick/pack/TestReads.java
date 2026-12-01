@@ -6,6 +6,8 @@ import cc.jumpkick.host.CacheTree;
 import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.host.time.Clock;
+import cc.jumpkick.layout.BuildLayout;
+import cc.jumpkick.lock.ManifestPaths;
 import cc.jumpkick.orchestrator.DiscoveryRules;
 import cc.jumpkick.test.EnvProbeJar;
 import cc.jumpkick.test.SuiteEnvReads;
@@ -19,6 +21,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.Semaphore;
@@ -28,7 +31,8 @@ import org.jspecify.annotations.Nullable;
  * One test run's recording of what its suite reads, the worker's half of {@link TestInputs}: the
  * flags the test JVM starts with (jk's JFR recording of files, programs and sockets, {@link
  * SuiteReads}, and jk's environment probe, {@code EnvProbe}), and after the run what it was found
- * to read, kept where jk's engine keeps it ({@link SuiteReads#save}) for the next plan to key.
+ * to read: reported to jkd, which keys the result over it, and kept where jk's engine keeps it
+ * ({@link SuiteReads#save}) for the next plan to tell whether the suite is cached at all.
  */
 final class TestReads {
 
@@ -96,10 +100,11 @@ final class TestReads {
     /**
      * After the run: what the suite read outside {@code keyed} (its classpath, JDK and this member's
      * outputs, every test sandbox), saved for the module at {@code readsFile} (paths spelled
-     * against {@code readsWorkspace}, both as the planner named them); returns why the run's result may not be
-     * stored, or null when its key ({@code planned}, the names {@link TestInputs#describe} gave at
-     * plan time) held everything it read. Variables jk fixes ({@code fixed}) are no reads of the
-     * caller's.
+     * against {@code readsWorkspace}, both as the planner named them), and reported to jkd on
+     * {@code x} ({@link #reported}): jkd stores the result under the key those reads give, so it
+     * replays from this run on. Returns why the run's result may not be stored at all (the probe or
+     * the recording missing, a program started, another host reached), or null. Variables jk fixes
+     * ({@code fixed}) are no reads of the caller's; {@code spec} is the action's.
      */
     @Nullable
     String settle(
@@ -109,8 +114,9 @@ final class TestReads {
             Path readsWorkspace,
             Collection<Path> keyed,
             Set<String> fixed,
-            String planned,
-            boolean networkAllowed) {
+            Map<String, Object> spec,
+            PackWorkerMain.Exec x) {
+        boolean networkAllowed = J.bool(spec, "networkAllowed");
         List<Path> roots = new ArrayList<>(keyed);
         roots.add(TestHomes.root());
         roots.add(jfrDir.getParent());
@@ -138,23 +144,45 @@ final class TestReads {
                 read, started, hosts, before.env().with(env));
         if (!after.equals(before)) SuiteReads.save(readsFile, readsWorkspace, after);
         if (probeMissing != null) return probeMissing;
-        if (!TestInputs.describe(before).equals(planned)) {
-            return "what the suite reads was recorded again after this run was planned";
-        }
-        SuiteReads.Discovered covered = before.with(read, started, hosts, env);
-        String why = TestInputs.uncacheable(covered, networkAllowed);
+        String why = TestInputs.uncacheable(SuiteReads.Discovered.NONE.with(read, started, hosts, env), networkAllowed);
         if (why != null) return why;
-        if (covered.env().listed() && !before.env().listed()) {
-            return "the tests listed the environment's names, which their key did not hold yet; the next run keys them";
-        }
-        if (!covered.equals(before)) {
-            int more = covered.files().size()
-                    - before.files().size()
-                    + covered.env().names().size()
-                    - before.env().names().size();
-            return "the tests read " + more + " input(s) their key did not hold yet; the next run keys them";
-        }
+        x.reads = reported(after.env(), read, workspace, spec);
         return null;
+    }
+
+    /**
+     * What a run read beyond its planned key, as jkd's {@code ExecuteResult.reads}: the caller's
+     * variables it looked up that the module's {@code [env]} policy lets its JVMs see and the key
+     * does not already hold ({@code callerEnv}), the files it read with the listing of each
+     * directory they sit in where the workspace keys one ({@link SuiteReads#keysListing}, a module
+     * directory's listing without its build output), and the environment's names when it listed
+     * them ({@link TestInputs#ENV_NAMES}). Null when it read none of these.
+     */
+    static @Nullable Map<String, Object> reported(
+            SuiteEnvReads.Record env, Set<Path> files, Path workspace, Map<String, Object> spec) {
+        SuiteEnvReads.Policy policy = CaseRun.policy(J.map(spec, "envPolicy"));
+        Set<String> keyedAlready = new TreeSet<>(J.strs(spec, "callerEnv"));
+        List<Object> names = new ArrayList<>();
+        for (String n : new TreeSet<>(env.names())) {
+            if (keyedAlready.contains(n)) continue;
+            if (policy.strict() ? policy.held(n) : policy.visible(n) || policy.held(n)) names.add(n);
+        }
+        List<Object> paths = new ArrayList<>();
+        Set<Path> dirs = new TreeSet<>();
+        for (Path f : new TreeSet<>(files)) {
+            Path abs = f.toAbsolutePath().normalize();
+            paths.add(abs.toString());
+            Path parent = abs.getParent();
+            if (parent != null && SuiteReads.keysListing(parent, workspace)) dirs.add(parent);
+        }
+        List<Object> listings = new ArrayList<>();
+        for (Path d : dirs) {
+            boolean module = Files.isRegularFile(ManifestPaths.manifestIn(d));
+            listings.add(J.obj("path", d.toString(), "except", module ? J.list(BuildLayout.TARGET) : null));
+        }
+        List<Object> material = env.listed() ? J.list(TestInputs.ENV_NAMES) : List.of();
+        if (names.isEmpty() && paths.isEmpty() && material.isEmpty()) return null;
+        return J.obj("env", names, "files", paths, "dirs", listings, "material", material);
     }
 
     /**

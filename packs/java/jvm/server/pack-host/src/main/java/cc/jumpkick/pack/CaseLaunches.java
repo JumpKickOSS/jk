@@ -256,7 +256,7 @@ final class CaseLaunches {
                 "jobEnv",
                 true,
                 "key",
-                testKey(a, launch, pick, reads, jvms),
+                reads.withReadable(testKey(a, launch, pick, reads, jvms)),
                 "run",
                 J.obj(
                         "worker",
