@@ -92,6 +92,9 @@ public final class LockOrchestrator {
     /** The {@code group:artifact} coordinates the workspace builds, each at its member's version. */
     private Map<String, String> workspaceModules = Map.of();
 
+    /** Sibling members' coordinates a lone member's solve takes from the workspace; see {@link #withSiblingModules}. */
+    private Map<String, String> siblingModules = Map.of();
+
     /** How a lock's member solves overlap; {@code null} sizes them from this JVM when the pass starts. */
     private @Nullable MemberSolves memberSolves;
 
@@ -128,6 +131,19 @@ public final class LockOrchestrator {
      */
     public LockOrchestrator withMembers(List<Member> members) {
         this.members = members == null ? List.of() : List.copyOf(members);
+        return this;
+    }
+
+    /**
+     * The workspace members a lone member's solve reaches over its workspace dependencies (main and
+     * test), as {@code group:artifact} → that member's own version: a POM edge onto one of them is
+     * served by the sibling, as Maven's reactor and Gradle's project substitution serve it, in the
+     * main and test graphs (not the processor path). guava-tests reaches the member guava through
+     * guava-testlib, and Truth and Caliper ask for a published Guava: without this the published jar
+     * sat on the test classpath behind the member's classes.
+     */
+    public LockOrchestrator withSiblingModules(Map<String, String> modules) {
+        this.siblingModules = modules == null ? Map.of() : Map.copyOf(modules);
         return this;
     }
 
@@ -1005,7 +1021,8 @@ public final class LockOrchestrator {
     /**
      * The coordinates a POM edge onto which the workspace itself serves: every member's {@code
      * group:name} and, for a workspace root, the root's own. A standalone project builds one
-     * coordinate, its own.
+     * coordinate, its own, and a lone member's solve adds the siblings it reaches ({@link
+     * #withSiblingModules}).
      */
     private Map<String, String> workspaceModules(JkBuild project) {
         Map<String, String> out = new LinkedHashMap<>();
@@ -1013,6 +1030,7 @@ public final class LockOrchestrator {
         if (project.isWorkspaceRoot() || members.isEmpty()) {
             out.putIfAbsent(coordinateOf(project), versionOf(project));
         }
+        siblingModules.forEach(out::putIfAbsent);
         return Map.copyOf(out);
     }
 

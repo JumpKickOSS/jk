@@ -388,7 +388,8 @@ final class Resolutions {
             LockOrchestrator lo = new LockOrchestrator(repos)
                     .withProjectDir(m.dir())
                     .withJdkLevel(m.release())
-                    .withCarriedFloors(applied.carried());
+                    .withCarriedFloors(applied.carried())
+                    .withSiblingModules(siblingModules(m));
             boolean some = "update".equals(mode) && !update.isEmpty();
             if (lockText != null && ("lock".equals(mode) || some)) {
                 Lockfile prior = LockfileReader.parse(lockText);
@@ -510,13 +511,46 @@ final class Resolutions {
         return rows(JkStores.storeCas(), base.lock(), effective(m), m);
     }
 
+    /**
+     * The members {@code m} reaches over its workspace dependencies (main and test, transitively),
+     * as {@code group:artifact} → the member's version: the coordinates its solve takes from the
+     * workspace ({@link LockOrchestrator#withSiblingModules}). Only reached siblings: their classes
+     * are on {@code m}'s classpaths already, so an edge they serve loses nothing.
+     */
+    Map<String, String> siblingModules(Members.Member m) {
+        Map<String, String> out = new LinkedHashMap<>();
+        for (Members.Member s : members.closure(m.id(), true)) {
+            String ga = coordinate(s);
+            if (ga != null) out.putIfAbsent(ga, s.version());
+        }
+        return out;
+    }
+
+    /** The {@code group:artifact} {@code s} publishes as, or null when it names no group. */
+    static @Nullable String coordinate(Members.Member s) {
+        String group = s.group().isBlank() && s.rootGroup() != null ? s.rootGroup() : s.group();
+        String name = s.project().name();
+        if (name == null || name.isBlank()) name = s.name();
+        return group == null || group.isBlank() ? null : group + ":" + name;
+    }
+
     /** The member's classpaths of {@code lock}, for its model {@code eff}. */
-    private static Resolved rows(Cas cas, Lockfile lock, JkBuild eff, Members.Member m) throws IOException {
-        List<Pkg> main =
-                pkgs(cas, eff, ClasspathResolver.moduleRows(lock, ClasspathResolver.COMPILE_MAIN, eff, m.dir()));
-        List<Pkg> test =
-                pkgs(cas, eff, ClasspathResolver.moduleRows(lock, ClasspathResolver.COMPILE_TEST, eff, m.dir()));
-        List<Lockfile.Artifact> runRows = ClasspathResolver.moduleRows(lock, ClasspathResolver.TEST, eff, m.dir());
+    private Resolved rows(Cas cas, Lockfile lock, JkBuild eff, Members.Member m) throws IOException {
+        // A row a sibling serves (a lock written before siblings were substituted, kept frozen) is
+        // the sibling's classes on these classpaths, never a published jar beside them; the
+        // processor path runs published tools apart from the workspace and keeps it.
+        Set<String> served = siblingModules(m).keySet();
+        Function<List<Lockfile.Artifact>, List<Lockfile.Artifact>> own = rs -> {
+            if (!served.isEmpty())
+                rs.removeIf(row -> served.contains(row.moduleGroup() + ":" + row.moduleArtifact()));
+            return rs;
+        };
+        List<Pkg> main = pkgs(
+                cas, eff, own.apply(ClasspathResolver.moduleRows(lock, ClasspathResolver.COMPILE_MAIN, eff, m.dir())));
+        List<Pkg> test = pkgs(
+                cas, eff, own.apply(ClasspathResolver.moduleRows(lock, ClasspathResolver.COMPILE_TEST, eff, m.dir())));
+        List<Lockfile.Artifact> runRows =
+                own.apply(ClasspathResolver.moduleRows(lock, ClasspathResolver.TEST, eff, m.dir()));
         runRows.removeIf(row -> eff.build().testExcludesDependency(row.moduleGroup(), row.moduleArtifact()));
         List<Pkg> run = pkgs(cas, eff, runRows);
         List<Pkg> runner = pkgs(cas, eff, runnerRows(lock, eff, m.dir(), runRows));
@@ -524,7 +558,8 @@ final class Resolutions {
         List<Pkg> proc = declared
                 ? pkgs(cas, eff, ClasspathResolver.moduleRows(lock, ClasspathResolver.PROCESSOR_PATH, eff, m.dir()))
                 : List.of();
-        List<Pkg> runtime = pkgs(cas, eff, ClasspathResolver.moduleRows(lock, ClasspathResolver.RUNTIME, eff, m.dir()));
+        List<Pkg> runtime = pkgs(
+                cas, eff, own.apply(ClasspathResolver.moduleRows(lock, ClasspathResolver.RUNTIME, eff, m.dir())));
         return new Resolved(
                 lock, LockfileWriter.render(lock), main, test, run, runner, proc, proc, runtime, declared, false);
     }

@@ -204,6 +204,62 @@ class LockOrchestratorWorkspaceSubstitutionTest {
                 .containsExactly(tuple("1.0", List.of(Scope.PROCESSOR)));
     }
 
+    /**
+     * A member solved on its own (the pack host solves each member apart, siblings folded into its
+     * manifest): {@code app}'s tests reach the sibling {@code lib} through a workspace dependency,
+     * and {@code middle} asks for the published {@code com.example:lib}. Told its siblings' coordinates,
+     * the solve lets the sibling serve that edge in the test graph as Maven's reactor does: no
+     * published lib row on the test classpath behind the sibling's classes (guava-tests: Truth and
+     * Caliper asked for Guava 33.4.8 beside the member guava).
+     */
+    @Test
+    void a_lone_member_solve_lets_a_sibling_serve_a_published_edge_onto_it(@TempDir Path tempDir) throws Exception {
+        Dependency middle = new Dependency("com.foo:middle", VersionSelector.parse("=1.0"));
+        JkBuild app = manifest("app", Map.of(Scope.TEST, List.of(middle)));
+
+        Lockfile lock = new LockOrchestrator(repoGroup(tempDir))
+                .withSiblingModules(Map.of("com.example:lib", "0.1.0"))
+                .lock(app, "test");
+
+        assertThat(lock.artifacts())
+                .extracting(Lockfile.Artifact::packageKey)
+                .contains("com.foo:middle:jar:", "com.foo:leaf:jar:")
+                .doesNotContain("com.example:lib:jar:", "com.foo:published-only:jar:");
+        assertThat(ClasspathResolver.moduleRows(lock, ClasspathResolver.TEST, app, tempDir))
+                .extracting(Lockfile.Artifact::packageKey)
+                .doesNotContain("com.example:lib:jar:");
+    }
+
+    /** The same solve without the siblings' coordinates locks the published artifact: what it did before. */
+    @Test
+    void a_lone_member_solve_without_siblings_locks_the_published_artifact(@TempDir Path tempDir) throws Exception {
+        Dependency middle = new Dependency("com.foo:middle", VersionSelector.parse("=1.0"));
+        JkBuild app = manifest("app", Map.of(Scope.TEST, List.of(middle)));
+
+        Lockfile lock = new LockOrchestrator(repoGroup(tempDir)).lock(app, "test");
+
+        assertThat(ClasspathResolver.moduleRows(lock, ClasspathResolver.TEST, app, tempDir))
+                .extracting(Lockfile.Artifact::packageKey)
+                .contains("com.example:lib:jar:");
+    }
+
+    /** A sibling's coordinate on the processor path stays the published tool's dependency, as for the member's own. */
+    @Test
+    void a_lone_member_solve_keeps_the_published_sibling_coordinate_on_the_processor_path(@TempDir Path tempDir)
+            throws Exception {
+        Dependency middle = new Dependency("com.foo:middle", VersionSelector.parse("=1.0"));
+        JkBuild app = manifest("app", Map.of(Scope.TEST, List.of(middle), Scope.PROCESSOR, List.of(middle)));
+
+        Lockfile lock = new LockOrchestrator(repoGroup(tempDir))
+                .withSiblingModules(Map.of("com.example:lib", "0.1.0"))
+                .lock(app, "test");
+
+        assertThat(lock.artifacts())
+                .filteredOn(a -> a.packageKey().equals("com.example:lib:jar:"))
+                .extracting(Lockfile.Artifact::version, Lockfile.Artifact::scopes)
+                .containsExactly(tuple("1.0", List.of(Scope.PROCESSOR)));
+    }
+
     private Lockfile lockWorkspace(Path tempDir, List<JkBuild> modules, List<String> notes) throws Exception {
         List<String> names = modules.stream().map(m -> m.project().name()).toList();
         JkBuild root = JkBuild.builder(new Project("com.example", "root", "0.1.0", 25))
