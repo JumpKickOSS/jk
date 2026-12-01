@@ -170,9 +170,15 @@ class EntryControllerSpec extends Specification implements ControllerUnitTest<En
 	if !bytes.Contains(zipEntry(t, jar, "BOOT-INF/classes/entry/index.gsp"), []byte("<h1>Notes</h1>")) {
 		t.Errorf("the view is not in the jar as written")
 	}
-	r = e.jk(dir, "-O", "jsonl", "build", "-S")
-	if st := stepStatuses(t, r.stdout); r.code != 0 || st[". java:jar"] == "succeeded" {
-		t.Errorf("a no-op build packaged the Grails jar again (%v): %s", st, r)
+	// The two-level test key: the first jk test after the build replays its result, as does the
+	// build after it (the planned key holds nothing the suite was found to read).
+	r = e.jk(dir, "-O", "jsonl", "test")
+	if got := rootStep(stepStatuses(t, r.stdout), "java:test"); r.code != 0 || got != "cached" {
+		t.Errorf("the first jk test after jk build: java:test %q, want cached\n%s", got, notCachedLines(r.stdout+r.stderr))
+	}
+	r = e.jk(dir, "-O", "jsonl", "build")
+	if st := stepStatuses(t, r.stdout); r.code != 0 || rootStep(st, "java:jar") != "cached" || rootStep(st, "java:test") != "cached" {
+		t.Errorf("a no-op build packaged the Grails jar or ran its tests again (%v): %s\n%s", st, r, notCachedLines(r.stdout+r.stderr))
 	}
 }
 
@@ -292,7 +298,24 @@ public class SortLinesActionTest extends BasePlatformTestCase {
 	}
 	r = e.jk(dir, "-O", "jsonl", "build")
 	st := stepStatuses(t, r.stdout)
-	if r.code != 0 || st[". java:jar"] == "succeeded" || st[". java:plugin:intellij-test-env"] == "succeeded" {
+	if r.code != 0 || rootStep(st, "java:jar") != "cached" || rootStep(st, "java:plugin:intellij-test-env") != "cached" {
 		t.Errorf("a no-op build ran the packager or the test environment again (%v): %s", st, r)
 	}
+	// The headless IDE starts a program (/sbin/ldconfig), which takes the whole environment: its
+	// result is not cached, and the run says why.
+	if rootStep(st, "java:test") != "succeeded" || !strings.Contains(r.stdout+r.stderr, "its tests start programs") {
+		t.Errorf("the IDE's tests: java:test %q, want run again and said not cached for the programs they start\n%s",
+			rootStep(st, "java:test"), notCachedLines(r.stdout+r.stderr))
+	}
+}
+
+// rootStep is the status of the root member's step named <project>:<suffix> in st (stepStatuses),
+// or "" when the run reported none.
+func rootStep(st map[string]string, suffix string) string {
+	for k, v := range st {
+		if m, step, ok := strings.Cut(k, " "); ok && m == "." && strings.HasSuffix(step, ":"+suffix) {
+			return v
+		}
+	}
+	return ""
 }
