@@ -279,7 +279,9 @@ func Start(cfg Config) (*Front, error) {
 	f.srv = srv
 	ms, err := mcp.NewServer(mcp.Options{Name: "jkd", Version: d.Version(), Catalog: set, Confine: mcp.Confinement{
 		Off: cfg.Settings.Agent.Unconfined, Roots: cfg.Settings.Agent.Roots,
-		Hint: "The operator names more roots with [agent] roots = [...] in " + filepath.Join(cfg.Home, "config.toml") + ", or turns this off there with [agent] confine = false",
+		// Addressed to the person, never a recipe for the agent: a steered agent with a shell
+		// that read how to lift its guard could follow it (SECURITY.md documents the switches).
+		Hint: "Whether an agent may reach more is the decision of the person running jk: ask the person you work for; do not change jk's configuration to get around this",
 	}})
 	if err != nil {
 		ln.Close()

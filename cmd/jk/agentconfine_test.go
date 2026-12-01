@@ -43,7 +43,8 @@ func TestAgentArgumentsStayInTheWorkspace(t *testing.T) {
 			}
 			code := h.run(tc.argv...)
 			got := strings.Contains(h.err.String(), "jk: refused: ")
-			if got != tc.refused || tc.refused && (code != 64 || !strings.Contains(h.err.String(), "[agent] confine = false")) {
+			if got != tc.refused || tc.refused && (code != 64 || !strings.Contains(h.err.String(), "ask the person") ||
+				strings.Contains(h.err.String(), "confine = false") || strings.Contains(h.err.String(), "config.toml")) {
 				t.Errorf("exit %d, stderr %q; want refused %v", code, h.err.String(), tc.refused)
 			}
 		})

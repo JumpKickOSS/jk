@@ -33,7 +33,8 @@ func TestAgentChannelBoundaries(t *testing.T) {
 	}
 	for _, tool := range []string{"build", "diagnostics", "project"} {
 		text, isErr := c.tool(tool, map[string]any{"dir": other})
-		if !isErr || !strings.HasPrefix(text, "refused: "+other+" is outside this session's workspace") || !strings.Contains(text, "[agent] roots") {
+		if !isErr || !strings.HasPrefix(text, "refused: "+other+" is outside this session's workspace") || !strings.Contains(text, "ask the person") ||
+			strings.Contains(text, "confine = false") || strings.Contains(text, "config.toml") {
 			t.Errorf("%s(dir=<another project>): %q (isError %v)", tool, text, isErr)
 		}
 	}
