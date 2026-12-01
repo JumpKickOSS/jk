@@ -52,6 +52,8 @@ final class CaseSpool implements Closeable {
     private final Path file;
     private final List<Row> rows = new ArrayList<>();
     private final Map<List<Object>, List<Object>> paths = new HashMap<>();
+    /** One instance of each container name: a suite's paths share their class and outer suites. */
+    private final Map<Object, Object> names = new HashMap<>();
     private BufferedWriter out;
     private int live;
     private int failed;
@@ -67,7 +69,9 @@ final class CaseSpool implements Closeable {
     synchronized void add(Map<String, Object> c) {
         @SuppressWarnings("unchecked")
         List<Object> path = (List<Object>) J.map(c, "test").get("container");
-        List<Object> shared = paths.computeIfAbsent(List.copyOf(path), k -> k);
+        List<Object> canonical = new ArrayList<>(path.size());
+        for (Object name : path) canonical.add(names.computeIfAbsent(name, k -> k));
+        List<Object> shared = paths.computeIfAbsent(List.copyOf(canonical), k -> k);
         byte outcome =
                 switch (String.valueOf(c.get("outcome"))) {
                     case "failed" -> FAILED;

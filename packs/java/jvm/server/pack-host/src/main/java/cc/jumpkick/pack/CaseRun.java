@@ -48,8 +48,6 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -72,7 +70,36 @@ final class CaseRun {
     /** jk's runner and the packages of {@link #RUNNER_CLASSPATH}, as the test JVM's runner loader reads them. */
     private final List<String> runnerPath = new ArrayList<>();
 
-    private static final Pattern SEGMENT = Pattern.compile("\\[([^:\\]]+):([^\\]]*)\\]");
+    /**
+     * The {@code [type:value]} segments of a JUnit unique id, in order: what the pattern {@code
+     * \\[([^:\\]]+):([^\\]]*)\\]} finds, read without a regex (two per case of a million-case suite,
+     * on the thread that reads the test JVM's output: guava's pump spent a third of its time
+     * matching it). Every other element is a type, the one after it its value.
+     */
+    static List<String> segments(String uniqueId) {
+        List<String> out = new ArrayList<>(8);
+        int n = uniqueId.length();
+        int from = 0;
+        while (from < n) {
+            int open = uniqueId.indexOf('[', from);
+            if (open < 0) break;
+            int j = open + 1;
+            while (j < n && uniqueId.charAt(j) != ':' && uniqueId.charAt(j) != ']') j++;
+            if (j == open + 1 || j >= n || uniqueId.charAt(j) != ':') {
+                from = open + 1;
+                continue;
+            }
+            int close = uniqueId.indexOf(']', j + 1);
+            if (close < 0) {
+                from = open + 1;
+                continue;
+            }
+            out.add(uniqueId.substring(open + 1, j));
+            out.add(uniqueId.substring(j + 1, close));
+            from = close + 1;
+        }
+        return out;
+    }
 
     private final PackWorkerMain.Exec x;
     private final Rpc.Call call;
@@ -84,8 +111,38 @@ final class CaseRun {
 
     private final List<String> errors = new ArrayList<>();
     private final ArrayDeque<String> tail = new ArrayDeque<>();
-    /** The unique ids of nodes a reported case sits directly under. */
-    private final Set<String> parentsOfCases = ConcurrentHashMap.newKeySet();
+    /** The open nodes a reported case sits directly under. */
+    private final CaseParents parentsOfCases = new CaseParents();
+
+    /**
+     * The unique ids of the open nodes a reported case sits directly under, each removed as it
+     * ends: a container ends after every node under it, so nothing asks about it as a parent
+     * again, and the set holds the containers open now, not every parent of a million-case suite
+     * (guava: the host's heap grew past the 0.9 GiB jkd leased it and the run started over).
+     */
+    static final class CaseParents {
+        private final Set<String> open = ConcurrentHashMap.newKeySet();
+
+        /** A case was reported under {@code parent}. */
+        void caseUnder(String parent) {
+            open.add(parent);
+        }
+
+        /**
+         * Node {@code uid} of {@code type} ended ({@code kind} finished or skipped, its {@code
+         * status}): whether it is only the container of the cases reported under it ({@link
+         * #containerOfCases}); a container is forgotten as a parent.
+         */
+        boolean ended(String type, String kind, String status, String uid) {
+            boolean ofCases = containerOfCases(type, kind, status, uid, open);
+            if (!type.equals("TEST")) open.remove(uid);
+            return ofCases;
+        }
+
+        int size() {
+            return open.size();
+        }
+    }
 
     /** The wall of each top-level class this run finished, for the next plan's split. */
     private final Map<String, Long> classWalls = new ConcurrentHashMap<>();
@@ -309,6 +366,7 @@ final class CaseRun {
             if (heap > 0) {
                 for (String flag : TestJvms.heapFlags(heap)) w.write(flag + "\n");
             }
+            for (String flag : TestJvms.footprintFlags(J.strs(spec, "jvmArgs"))) w.write(flag + "\n");
             // A heap the pack planned (not the suite's own) climbs when a JVM runs out of it: the
             // JVM marks its own exhaustion (HotSpot's OnOutOfMemoryError, never a test's own
             // OutOfMemoryError), in a directory per test JVM.
@@ -971,12 +1029,12 @@ final class CaseRun {
         // A node that is a test and a container (a Spock data-driven feature) whose children were
         // reported is their container, as jk's ResultAggregator counted it: not a case beside its
         // iterations (spock-example: 45 cases against Gradle's 40, its 5 data-driven features).
-        if (containerOfCases(type, kind, status, uid, parentsOfCases)) return;
+        if (parentsOfCases.ended(type, kind, status, uid)) return;
         if (!test && !(kind.equals("finished") && !status.equals("SUCCESSFUL"))) return;
         Map<String, Object> id = testId(uid, J.str(e, "display"));
         if (id == null) return;
         int child = uid.lastIndexOf("/[");
-        if (test && child > 0) parentsOfCases.add(uid.substring(0, child));
+        if (test && child > 0) parentsOfCases.caseUnder(uid.substring(0, child));
         String outcome = kind.equals("skipped")
                 ? "skipped"
                 : switch (status) {
@@ -1026,9 +1084,9 @@ final class CaseRun {
     /** A top-level class container's wall ({@code [engine:…]/[class:C]}), kept for the split. */
     private void recordWall(String uniqueId, long ms) {
         List<String> segs = new ArrayList<>();
-        Matcher m = SEGMENT.matcher(uniqueId);
-        while (m.find()) {
-            if (!m.group(1).equals("engine")) segs.add(m.group(1) + ":" + m.group(2));
+        List<String> found = segments(uniqueId);
+        for (int i = 0; i < found.size(); i += 2) {
+            if (!found.get(i).equals("engine")) segs.add(found.get(i) + ":" + found.get(i + 1));
         }
         if (segs.size() == 1 && segs.get(0).startsWith("class:") && ms >= 0) {
             String c = segs.get(0).substring("class:".length());
@@ -1045,10 +1103,10 @@ final class CaseRun {
      */
     static @Nullable Map<String, Object> testId(String uniqueId, @Nullable String display) {
         List<String> values = new ArrayList<>();
-        Matcher m = SEGMENT.matcher(uniqueId);
-        while (m.find()) {
-            if (m.group(1).equals("engine")) continue;
-            values.add(m.group(2));
+        List<String> found = segments(uniqueId);
+        for (int i = 0; i < found.size(); i += 2) {
+            if (found.get(i).equals("engine")) continue;
+            values.add(found.get(i + 1));
         }
         if (values.isEmpty()) return null;
         String leaf = values.remove(values.size() - 1);

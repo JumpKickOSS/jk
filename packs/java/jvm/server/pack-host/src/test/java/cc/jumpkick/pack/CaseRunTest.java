@@ -5,10 +5,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.test.SuiteEnvReads;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -145,5 +147,49 @@ class CaseRunTest {
                 .isFalse();
         assertThat(CaseRun.containerOfCases("TEST", "finished", "SUCCESSFUL", feature, parents))
                 .isFalse();
+    }
+
+    /** The unique-id segments read without a regex are what the regex found, odd ids included. */
+    @Test
+    void aUniqueIdsSegmentsAreWhatThePatternFound() {
+        Pattern segment = Pattern.compile("\\[([^:\\]]+):([^\\]]*)\\]");
+        for (String id : List.of(
+                "[engine:junit-jupiter]/[class:a.B]/[method:m()]",
+                "[engine:junit-vintage]/[runner:a.B]/[test:a.C]/[test:m%5B0%5D(a.C)]",
+                "[engine:junit-jupiter]/[class:a.B]/[nested-class:C]/[test-template:p(int)]/[test-template-invocation:#3]",
+                "[engine:spock]/[spec:a.BSpec]/[feature:$spock_feature_0_0]",
+                "[]/[:x]/[a]/[b:]/[c:d:e]/[[f:g]/[h:i",
+                "no segment at all",
+                "[a:b][c:d]x[e:f]",
+                "")) {
+            List<String> want = new ArrayList<>();
+            Matcher m = segment.matcher(id);
+            while (m.find()) {
+                want.add(m.group(1));
+                want.add(m.group(2));
+            }
+            assertThat(CaseRun.segments(id)).as(id).isEqualTo(want);
+        }
+    }
+
+    /**
+     * The parents of reported cases are held while open: a suite of a million cases under a
+     * hundred thousand containers holds the few open at once, not every one (guava's host heap),
+     * and a data-driven feature is still the container of its iterations.
+     */
+    @Test
+    void theParentsOfCasesAreHeldOnlyWhileTheyAreOpen() {
+        CaseRun.CaseParents parents = new CaseRun.CaseParents();
+        for (int c = 0; c < 10_000; c++) {
+            String container = "[engine:junit-vintage]/[runner:a.B]/[test:suite " + c + "]";
+            for (int t = 0; t < 3; t++) parents.caseUnder(container);
+            assertThat(parents.ended("CONTAINER", "finished", "SUCCESSFUL", container)).isFalse();
+        }
+        assertThat(parents.size()).isZero();
+        String feature = "[engine:spock]/[spec:a.S]/[feature:f]";
+        parents.caseUnder(feature);
+        assertThat(parents.ended("CONTAINER_AND_TEST", "finished", "SUCCESSFUL", feature)).isTrue();
+        assertThat(parents.size()).isZero();
+        assertThat(parents.ended("CONTAINER_AND_TEST", "finished", "SUCCESSFUL", feature)).isFalse();
     }
 }
