@@ -334,6 +334,12 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   suppressions file applied as maven-checkstyle-plugin applies it; each lint tool's own source
   roots), as Maven's own `checkstyle:check pmd:check spotbugs:check` pass there. Which phase an
   imported lint should run in is open (scoreboard ticket 54).
+  **Graph answers** (branch `graphdone`, JK-YRDZ4, `bocaminipc-2`, loads 3–11): assertj exact and
+  complete on the first ask (3.9 s), mockito after 21.6 s and hoplite after 70.7 s (jkd compiles
+  the members a build's `-m` left out, idle-only); guava not complete for one named cause
+  (guava-gwt's compile, JK-XZP48, whose compiler excludes branch `importfacts` now imports; not
+  re-asked since); spock-example's dynamic Groovy matched by name, as the
+  Java-only jk says too. Every incomplete answer now names its files and members.
   commons-lang's full test run finishes in 93.7 s against Maven's 168.5 s and the Java-only jk's
   92.7 s, peak 2.3 GiB against 2.4 and 2.6 (JK-86PPK). Against the Java-only jk it loses
   commons-text's test by 0.7 s, three `build -S` walls where its import had resolved first, and

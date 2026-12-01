@@ -4395,3 +4395,79 @@ projects run them from `<defaultGoal>`. The before walls are the time to the lin
 walls do not compare; the after walls include each project's lint, which the scoreboard's Maven
 `package` column does not run (scoreboard ticket 54). After: tip `9c404ad7`. `jk code find` on the
 built guava answers the two left-out classes (1 match each, syntactic).
+
+## Branch `graphdone`: why the graph answer stayed "not complete" (2026-12-01, ticket JK-YRDZ4)
+
+The clean scoreboard (main `96a567b8`) recorded the usages answer as not complete after two
+minutes of asking on assertj, guava, mockito and hoplite, and spock-example's as exact with 0 of 3
+sites verified. Reproduced on `bocaminipc-2` with main's product (`85762da1`) and a harness that
+keeps, after every ask, `jk code status` and every process of the run (CPU time, resident set),
+and asks once more in plain text for the completeness line. **Nothing was indexing**: over the
+two minutes jkd's CPU rose 0.4–7 s (the asks' own work) and the pack host's 0.1–1.3 s; no pass
+was pending; the answers were the same at ask 1 and ask 25. "Not complete" was permanent and the
+answer did not say why beyond "some files … have only syntactic facts" (status said "no pack
+offers exact facts" for Java members that were simply not built). Causes, per project:
+
+| project | before (main) | cause |
+|---|---|---|
+| assertj | mixed, 7,802 sites all bound, 14 syntactic files | assertj-core-groovy and -kotlin are modules only a Maven profile activated by `<jdk>(,24)</jdk>` adds; the import leaves them out, so their files sit outside every member and nothing compiles them |
+| guava | mixed, 610 sites (601 bound, 9 declared), 1,644 syntactic files | `android/` is a second Maven reactor (outside every member); guava-gwt is outside the scoreboard's `-m` (never built); the two `module-info.java` files are excluded from guava's default compile, so they waited "for the next build" forever |
+| mockito | mixed, 2,041 edges (672 bound, 1,344 ambiguous), 104 syntactic + 6 unread | 21 of 22 members outside the scoreboard's `-m mockito-core` (never built); buildSrc's Kotlin outside every member; then 832 ambiguous edges: `import static org.mockito.Mockito.mock` (8 overloads), where javac resolves no single element, so the syntactic tier's name match at the import stayed beside the exact facts |
+| hoplite | mixed, 21 sites all bound, 89 syntactic + 86 unread | 20 of 24 members outside the scoreboard's `-m` (never built) |
+| spock-example | exact, 3 sites, 3 inferred | `def pub = new Publisher()`: dynamic Groovy, called by name at run time; the Java-only jk says the same (below) |
+
+Fixed (each with a test that fails on main's code):
+
+1. A member no build planned, whose pack gives a sibling exact facts with its builds, is named
+   (`View.Unplanned`: the note says "N files of members …, which no build here compiled yet",
+   status "not built here yet") and compiled by the idle-only background build a question starts
+   (the one that compiled skipped tests: it yields to any job, compiles tests and runs none); facts
+   are not fresh for it (`TestUnplannedMembers`, `TestTestCompilesUnplannedMembers`,
+   `TestJavaGraphUnplannedMember`: on main the fixture's answer stays mixed for 3 minutes).
+2. A code file outside every member of a planned workspace is one no build compiles: named as
+   read by a parser only, not against completeness (`TestOutsideEveryMemberIsNoBuild`).
+3. A code file a passing compile read the directory of and left out (no report covers it, a report
+   of its member covers its directory or below, written after the file changed) is one no build
+   compiles (`TestLeftOutByTheCompileIsNoBuild`; guava's `module-info.java`, guava-gwt's
+   super-source).
+4. A member whose planned build wrote no facts (a failed compile) is named in the note, with how
+   jkd's background compile of it ended (`TestUnwrittenMembers`, `TestTestCompilesFailedOver`).
+5. The usages answer carries its completeness line (`completeness`: what it lacks, by file) in the
+   result and the `-O jsonl` summary, whatever the budget cut from the text.
+6. Java facts: a static import of a member name is an import fact of each static member of that
+   name (overloads, inherited ones), up to 8 (the linker's `MaxAmbiguous`, past which the
+   syntactic tier links the name to nothing); without the cap assertj's 109 `assertThat` overloads
+   made 174,640 import edges, its answer 11.8 s and jkd 762 MiB (`GraphFactsTest`,
+   `TestJavaGraphStaticImportOverloads`: on main's pack 3 ambiguous import rows, not complete).
+
+After, the same harness on this branch's tip (Java pack assembled from it), one run each on
+`bocaminipc-2`, 2026-12-01 03:01–03:41 UTC. **Loads 3–11**: another worker's guava suite ran in
+the neighbouring container on the same Mini PC throughout (guava's own test step took 1,568 s
+here against 738 s before). Time to answer is from the first ask after `jk test`; peaks are sampled
+every 250 ms while asking (the background compile a question starts included). Before: the
+reproduction on main's product, quieter (loads 1–2.7), jkd's resident set sampled once per ask.
+
+| project | before: answer after 2 min (asks) | after: answer | time to it (asks) | verified sites | jkd peak, MiB (before) | tree peak, MiB |
+|---|---|---|---|---|---|---|
+| assertj | mixed, not complete (23) | exact, complete | 3.9 s (1) | 8,394 of 8,394 (static imports now bound; was 7,802) | 144 (167) | 475 |
+| guava | mixed, not complete (24) | mixed, not complete: 4 guava-gwt files whose compile fails (JK-XZP48), named with the background compile's outcome | — (23) | 601 of 601 counted (9 declared edges were in `android/`, now no-build) | 342 (163) | 573 |
+| mockito | mixed, not complete (25) | exact, complete (21 members compiled in the background, 20.5 s) | 21.6 s (5) | 1,578 of 1,578 (was 672 bound, 1,344 ambiguous) | 101 (86) | 1,006 |
+| hoplite | mixed, not complete (25) | exact, complete (the question's 2 members first, 12.3 s; then 20, 68.5 s) | 70.7 s (15) | 26 of 26 (was 21) | 81 (53) | 1,807 |
+| spock-example | exact, 0 of 3 verified | unchanged: dynamic Groovy (`def` receivers), matched by name | 0.02 s (1) | 0 of 3 | 36 (37) | 400 |
+
+The Java-only jk 0.60.0, the same question once after its test step (same box, run 5 of this
+branch): assertj 12.9 s, "Usages of Assertions.assertThat() (2 overloads): 67 in main sources,
+4052 in tests. Not complete: dynamic Groovy (3 sources …)" (its test compile had failed); mockito
+5.5 s, "6 in main sources, 0 in tests", not complete (dynamic Groovy); spock-example 1.5 s, "0 in
+main sources, 0 in tests", not complete (dynamic Groovy); guava and hoplite: its build fails (no
+answer). Its first graph question on these trees is 1.5–12.9 s; the Go jk's is 0.02–3.9 s where no
+member is left to compile.
+
+Losses: guava's jkd peak 342 MiB and assertj's tree peak are over the 200 MiB jkd target while
+asking (the before figures were sampled once per ask, so the comparison is not like for like);
+hoplite's tree reaches 1.8 GiB while jkd compiles its twenty Kotlin members in the background
+(idle-only, it yields to any job). Not fixed here: guava-gwt's compile (JK-XZP48: the import dropped
+the POM's compiler `<excludes>`; branch `importfacts`, above, imports them and guava-gwt compiles;
+guava's answer is not re-asked with both); assertj's profile modules (the import does not activate a
+`<jdk>` profile); spock-example's dynamic Groovy; `[multi-release]` source roots get no facts
+(assertj's `src/main/java9/module-info.java` is counted no-build).
