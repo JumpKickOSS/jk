@@ -12,6 +12,7 @@ import (
 
 	"jumpkick.build/jk/internal/action"
 	"jumpkick.build/jk/internal/cas"
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/toolchain"
 	"jumpkick.build/jk/protocol"
 )
@@ -34,8 +35,9 @@ import (
 //
 // jkd owns a declared output: it clears it before the action runs (unless store digest, which the
 // tool updates in place), restores it on a hit unless it is already current, and touches it at no
-// other time. Every output's path is checked, before it is cleared or restored, to resolve inside
-// its base: a link in its parents cannot point a removal outside the tree.
+// other time. Every output's path is judged, before it is cleared, made or restored, as the kernel
+// walks it from the workspace root (Manager.JudgePath): a link on the way (a committed `target`
+// link, a link an earlier output left) is refused, so no removal or write leaves the tree.
 
 const (
 	recMember   = "@member/"
@@ -80,34 +82,46 @@ func recordPrefix(o protocol.OutputDecl) string {
 	return o.Path
 }
 
-// contained checks that output o's path resolves inside its base: its nearest existing ancestor,
-// links followed, lies under the base's own resolved path.
-func (pa *PlannedAction) contained(o protocol.OutputDecl) error {
-	base := pa.outputBase(o.Base)
-	if base == "" {
+// judgeOutput refuses output o of pa when its path, walked from the workspace root as the kernel
+// walks it, passes a link (or a Windows junction, or anything but a directory) before it, and
+// when it is itself one and its tool updates it in place (store digest, never cleared). A
+// repository could otherwise commit its output directory, or a directory on the way to a
+// member's outputs, as a link, and a build would clear and write wherever it points. A link
+// into a directory the user named ([Config.OutputLinksInto]) is the user's choice and passes.
+func (m *Manager) judgeOutput(pa *PlannedAction, o protocol.OutputDecl) error {
+	if pa.outputBase(o.Base) == "" {
 		return fmt.Errorf("%s: output %s is relative to the workspace root, and jkd has none", pa.ID, o.Name)
 	}
-	rb, err := filepath.EvalSymlinks(base)
-	if err != nil {
-		if os.IsNotExist(err) && o.Base == "" {
-			return nil // the output directory is made below
+	return m.JudgePath(pa.ID+": output "+o.Name, pa.outputPath(o), o.Store == protocol.StoreDigest)
+}
+
+// JudgePath is [JudgeOutputPath] over the manager's workspace, output and state roots and the
+// user's [Config.OutputLinksInto].
+func (m *Manager) JudgePath(what, p string, self bool) error {
+	return JudgeOutputPath(what, p, self, m.cfg.OutputLinksInto, m.cfg.WorkspaceRoot, m.cfg.OutputRoot, m.cfg.StateRoot)
+}
+
+// JudgeOutputPath is nil when p may be removed, written or created by jk: walked from the first
+// of roots that holds it by its text (the workspace root first, then the output tree when it lies
+// elsewhere, under jk's home), no entry strictly below that root on the way to p (nor p itself,
+// when self) is a link, a junction or a file, unless it is a link into one of allow (directories
+// the user named in their own config.toml). Otherwise it is an error naming the entry, prefixed
+// with what. A path under none of roots is refused.
+func JudgeOutputPath(what, p string, self bool, allow []string, roots ...string) error {
+	anchor := ""
+	for _, a := range roots {
+		if rel, err := filepath.Rel(a, p); a != "" && err == nil && !filepath.IsAbs(rel) && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			anchor = a
+			break
 		}
-		return fmt.Errorf("%s: output %s: %w", pa.ID, o.Name, err)
 	}
-	p := filepath.Dir(pa.outputPath(o))
-	for {
-		if r, err := filepath.EvalSymlinks(p); err == nil {
-			if r != rb && !strings.HasPrefix(r, rb+string(filepath.Separator)) {
-				return fmt.Errorf("%s: output %s (%s) resolves to %s, outside %s", pa.ID, o.Name, o.Path, r, rb)
-			}
-			return nil
-		}
-		parent := filepath.Dir(p)
-		if parent == p || len(p) <= len(base) {
-			return nil
-		}
-		p = parent
+	if anchor == "" {
+		return fmt.Errorf("%s: %s is outside %s; jk writes outputs only there", what, p, strings.Join(slices.DeleteFunc(slices.Clone(roots), func(r string) bool { return r == "" }), " and "))
 	}
+	if link := osfile.LinkOnTheWay(anchor, p, self, allow); link != "" {
+		return fmt.Errorf("%s: %s is a link (or not a directory) on the way to %s; jk does not write or remove outputs through a link out of the workspace (remove the link; to keep outputs on another disk on purpose, name that disk in your own config.toml: [build] output-links-into)", what, link, p)
+	}
+	return nil
 }
 
 // storedOutputs is what a run's outputs put in the cache: files by record name, the paths of
@@ -172,7 +186,7 @@ func (x *Executor) restore(ctx context.Context, pa *PlannedAction, r *action.Rec
 		if !stale[o.Name] {
 			continue
 		}
-		if err := pa.contained(o); err != nil {
+		if err := x.m.judgeOutput(pa, o); err != nil {
 			return false, false, err
 		}
 		_ = os.RemoveAll(outs[o.Name].Path)

@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -562,4 +563,76 @@ func TestTheSecretsAreNotHere(t *testing.T) {
 	if r.code != 0 {
 		t.Fatalf("jk test with the secrets set: %s", r)
 	}
+}
+
+// The review's shape: a repository commits its output directory as a link out of the workspace,
+// and its members are named like directories there. A plain `jk build` (of a Go workspace, which
+// otherwise runs no project code) once cleared and rewrote <where it pointed>/<member>. It refuses
+// before anything is cleared or written, naming the link, and touches nothing outside; the
+// results file is not written through the link either. A link into a directory the user names
+// in their own config.toml ([build] output-links-into) is honoured.
+func TestBuildRefusesALinkedOutputTree(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("links need privileges on Windows")
+	}
+	e := newEnv(t)
+	dir := fixture(t, "duo")
+	victim := t.TempDir()
+	var precious []string
+	for _, m := range []string{"app", "lib"} {
+		f := filepath.Join(victim, m, "precious.txt")
+		if err := os.MkdirAll(filepath.Dir(f), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		write(t, f, "keep me\n")
+		precious = append(precious, f)
+	}
+	if err := os.Symlink(victim, filepath.Join(dir, "target")); err != nil {
+		t.Fatal(err)
+	}
+	untouched := func() {
+		t.Helper()
+		for _, f := range precious {
+			if b, err := os.ReadFile(f); err != nil || string(b) != "keep me\n" {
+				t.Fatalf("%s was changed through the linked target: %v", f, err)
+			}
+		}
+		var extra []string
+		_ = filepath.Walk(victim, func(p string, fi os.FileInfo, err error) error {
+			if err == nil && !fi.IsDir() && !slices.Contains(precious, p) {
+				extra = append(extra, p)
+			}
+			return nil
+		})
+		if len(extra) > 0 {
+			t.Fatalf("written through the linked target: %v", extra)
+		}
+	}
+	r := e.jk(dir, "build")
+	untouched()
+	if r.code == 0 || !strings.Contains(r.stdout+r.stderr, "is a link") {
+		t.Fatalf("build through a linked target: %s", r)
+	}
+	if r := e.jk(dir, "test"); r.code == 0 {
+		t.Fatalf("test through a linked target: %s", r)
+	}
+	untouched()
+
+	// The user's own say: outputs on another disk through a link, named in jk's config.toml.
+	fast := t.TempDir()
+	if err := os.Remove(filepath.Join(dir, "target")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(fast, filepath.Join(dir, "target")); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(e.home, "config.toml"), "[build]\noutput-links-into = ["+strconv.Quote(fast)+"]\n")
+	e.stopDaemon()
+	if r := e.jk(dir, "build"); r.code != 0 {
+		t.Fatalf("build into the user's named directory: %s", r)
+	}
+	if _, err := os.Stat(filepath.Join(fast, "jk-results.md")); err != nil {
+		t.Fatalf("no results file in the user's named directory: %v", err)
+	}
+	untouched()
 }

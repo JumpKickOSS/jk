@@ -12,7 +12,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pelletier/go-toml/v2"
+
 	"jumpkick.build/jk/internal/action"
+	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/rpc"
 	"jumpkick.build/jk/internal/workspace"
 	"jumpkick.build/jk/protocol"
@@ -25,6 +28,31 @@ import (
 // outputDir is the workspace's output tree, as the pack manager lays it out: <root>/target, or
 // a directory under jkd's home for a root with no jk.toml (workspace.OutputDir).
 func (p *Pipeline) outputDir(root string) string { return workspace.OutputDir(p.cfg.Home, root) }
+
+// outputLinksInto is the user's own say on links in the way of outputs: [build] output-links-into
+// in <home>/config.toml, and JK_OUTPUT_LINKS_INTO (a path list) in jkd's environment. A link
+// between a workspace root and an output that resolves inside one of these directories is
+// accepted (an output tree kept on a fast disk on purpose); every other link is refused
+// (pack.JudgeOutputPath). Never read from a project: a repository cannot name where its build
+// writes outside it.
+func (p *Pipeline) outputLinksInto() []string { return ReadOutputLinksInto(p.cfg.Home, os.Getenv) }
+
+// ReadOutputLinksInto reads [Pipeline.outputLinksInto]'s settings; relative entries are dropped.
+func ReadOutputLinksInto(home string, getenv func(string) string) []string {
+	var file struct {
+		Build struct {
+			OutputLinksInto []string `toml:"output-links-into"`
+		} `toml:"build"`
+	}
+	var dirs []string
+	if b, err := os.ReadFile(filepath.Join(home, "config.toml")); err == nil && toml.Unmarshal(b, &file) == nil {
+		dirs = append(dirs, file.Build.OutputLinksInto...)
+	}
+	if getenv != nil {
+		dirs = append(dirs, filepath.SplitList(getenv("JK_OUTPUT_LINKS_INTO"))...)
+	}
+	return slices.DeleteFunc(dirs, func(d string) bool { return !filepath.IsAbs(d) })
+}
 
 // Clean removes the workspace's output tree, or the members' parts of it: <root>/target/<member>
 // and the persistent state of the members' actions. It never touches the caches, so the next
@@ -79,9 +107,9 @@ func (p *Pipeline) Clean(ctx context.Context, in protocol.CleanParams) (protocol
 		}
 		// A repository can commit `target` (or a directory inside it) as a link: following it,
 		// `clean -m docs` removed <wherever it points>/docs. A link at t itself is safe (RemoveAll
-		// takes the link alone); one on the way to it is refused.
-		if link := linkOnTheWay(loc.Root, t); link != "" {
-			return res, rpc.Errorf(rpc.CodeInvalidRequest, "clean %s: %s is a link; jk does not clean through a link out of the workspace (remove it, or clean where it points yourself)", t, link)
+		// takes the link alone); one on the way to it is refused, as a build refuses it.
+		if err := pack.JudgeOutputPath("clean", t, false, p.outputLinksInto(), loc.Root, out); err != nil {
+			return res, rpc.Errorf(rpc.CodeInvalidRequest, "%v", err)
 		}
 		bytes, files := treeSize(t)
 		if files == 0 && bytes == 0 {
@@ -131,31 +159,6 @@ func stateSafe(s string) string {
 		}
 	}
 	return string(b)
-}
-
-// linkOnTheWay is the first directory strictly between root and p (root and p excluded) that is a
-// link or another non-directory (a Windows junction reads as irregular), or "".
-func linkOnTheWay(root, p string) string {
-	rel, err := filepath.Rel(root, p)
-	if err != nil || !within(root, p) {
-		return p
-	}
-	parts := strings.Split(rel, string(filepath.Separator))
-	cur := root
-	for _, part := range parts[:len(parts)-1] {
-		cur = filepath.Join(cur, part)
-		fi, err := os.Lstat(cur)
-		if err != nil {
-			if errors.Is(err, fs.ErrNotExist) {
-				return ""
-			}
-			return cur
-		}
-		if !fi.IsDir() {
-			return cur
-		}
-	}
-	return ""
 }
 
 func within(root, p string) bool {

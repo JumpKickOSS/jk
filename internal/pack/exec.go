@@ -347,7 +347,7 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 		abs := pa.outputPath(o)
 		outs[o.Name] = OutputInfo{Path: abs, Kind: o.Kind}
 		mats = append(mats, protocol.MaterialOutput{Name: o.Name, Path: abs, Kind: o.Kind})
-		if err := pa.contained(o); err != nil {
+		if err := x.m.judgeOutput(pa, o); err != nil {
 			return err
 		}
 		if o.Store != protocol.StoreDigest {
@@ -371,6 +371,9 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 			// Under the key the suite's newest read set gives now: the one its last run of
 			// these values was stored under.
 			key = x.newestReadsKey(pa, stable).Key.String()
+		}
+		if err := x.m.JudgePath(pa.ID+": test ledger", filepath.Dir(ledgerPath(x.m.cfg.StateRoot, key)), true); err != nil {
+			return err
 		}
 		prev = readLedger(x.m.cfg.StateRoot, key)
 		watch = newTestWatch(x.opts.Sink, prev, x.m.cfg.StateRoot, key)
@@ -979,6 +982,9 @@ var afterWorkerLease func(*worker)
 func (x *Executor) clearOutputs(pa *PlannedAction) error {
 	for _, o := range pa.Outputs {
 		abs := pa.outputPath(o)
+		if err := x.m.judgeOutput(pa, o); err != nil {
+			return err
+		}
 		if o.Store != protocol.StoreDigest {
 			_ = os.RemoveAll(abs)
 		}
@@ -1531,6 +1537,9 @@ func (x *Executor) stateDir(pa *PlannedAction) (string, error) {
 				return "", err
 			}
 			if dir != "" {
+				if err := x.m.JudgePath(pa.ID+": state", dir, false); err != nil {
+					return "", err
+				}
 				if err := os.RemoveAll(dir); err != nil {
 					return "", fmt.Errorf("%s: resetting its state: %w", pa.ID, err)
 				}
@@ -1551,6 +1560,9 @@ func (m *Manager) stateDir(pa *PlannedAction) (string, error) {
 		return "", fmt.Errorf("%s: asks for state, and the manager has no state root", pa.ID)
 	}
 	dir := filepath.Join(m.cfg.StateRoot, stateName(pa.ID))
+	if err := m.JudgePath(pa.ID+": state", dir, true); err != nil {
+		return "", err
+	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", fmt.Errorf("%s: state: %w", pa.ID, err)
 	}

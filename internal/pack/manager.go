@@ -78,6 +78,10 @@ type Config struct {
 	// StateRoot holds the persistent directories of actions that ask for state (Action.state).
 	// Default <OutputRoot>/.state, so removing the output tree resets them.
 	StateRoot string
+	// OutputLinksInto are directories the user named in their own configuration (never a
+	// repository's): a link on the way to an output that resolves inside one of them is accepted.
+	// Any other link between the workspace root and an output refuses the action (JudgePath).
+	OutputLinksInto []string
 	// Fetch, when set, answers a host's fetch/get: the document at p.URL under jkd's credentials
 	// for p.Realm, its body written to a new file in dir (the pack's cache directory). jkd then
 	// tells every host it serves fetch (DescribeParams.fetch). It needs PackCaches.

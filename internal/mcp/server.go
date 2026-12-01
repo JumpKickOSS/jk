@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/graph"
+	"jumpkick.build/jk/internal/osfile"
 )
 
 // Options configure a [Server].
@@ -434,27 +435,6 @@ func (s *Server) callTool(ctx context.Context, ex *exchange, m *message) (any, e
 	return res, nil
 }
 
-// kernelPath is absolute p as a POSIX kernel walks it: each `..` steps up from where the links
-// before it lead, not from the text before it. On Windows, whose paths drop `..` by their text
-// first, it is only stricter.
-func kernelPath(p string) string {
-	vol := filepath.VolumeName(p)
-	cur := vol + string(filepath.Separator)
-	for _, seg := range strings.Split(p[len(vol):], string(filepath.Separator)) {
-		switch seg {
-		case "", ".":
-		case "..":
-			if r, err := filepath.EvalSymlinks(cur); err == nil {
-				cur = r
-			}
-			cur = filepath.Dir(cur)
-		default:
-			cur = filepath.Join(cur, seg)
-		}
-	}
-	return cur
-}
-
 // dispatch runs one tool for c: an unbound session whose call carries dir is
 // bound to it first (bind binds explicitly), a refused argument becomes a
 // result flagged isError, and the text is cut to the backstop.
@@ -488,7 +468,7 @@ func (s *Server) dispatch(ctx context.Context, tool Tool, c *Call) (Result, erro
 		}
 		// The tool opens p as given, and the kernel takes a link before the `..` after it
 		// (`l/../x` with l a link out is x beside l's target), which filepath.Clean does not.
-		if k := kernelPath(p); k != filepath.Clean(p) {
+		if k := osfile.KernelPath(p); k != filepath.Clean(p) {
 			if err := s.confine(c, k, false); err != nil {
 				return ErrorText(withNewline(err.Error())), nil
 			}

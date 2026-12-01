@@ -26,10 +26,18 @@ func (p *Pipeline) Begin(j *daemon.Job) (daemon.Recording, error) {
 	if err != nil {
 		return nil, nil
 	}
+	// The latest copy of the results file is rewritten in the output tree after every run: never
+	// through a link on the way to it (the journal keeps its own copy under the home regardless).
+	out := p.outputDir(e.root)
+	latest := filepath.Join(out, journal.ResultsFile)
+	if err := pack.JudgeOutputPath("results file", latest, false, p.outputLinksInto(), e.root, out); err != nil {
+		p.log.Warn("not writing the results file in the output tree", "err", err)
+		latest = "-" // none (journal.Meta.LatestResults)
+	}
 	r, err := p.journal.Begin(journal.Meta{
 		Workspace: e.root, Dir: j.Dir, Verb: j.Verb, Origin: j.Origin, Trigger: j.Request.Trigger,
 		Version: p.cfg.Version, Request: j.Request.Build, Args: j.Request.Args,
-		LatestResults: filepath.Join(p.outputDir(e.root), journal.ResultsFile),
+		LatestResults: latest,
 	})
 	if err != nil {
 		return nil, err
