@@ -215,8 +215,13 @@ public final class ChildEnv {
         @Override
         public void close() {
             open = false;
-            if (STARTED.get() == this) STARTED.remove();
+            untrack(this);
         }
+    }
+
+    /** Ends {@code t} on this thread, if it is this thread's. */
+    private static void untrack(Tracking t) {
+        if (STARTED.get() == t) STARTED.remove();
     }
 
     /**

@@ -2060,6 +2060,10 @@ instead        = "StampedMemo.bounded(n) or a Request slot, or an allow entry na
 why            = "a static memo in the resident engine outlives every build that filled it and goes stale or grows for days"
 
 [[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.host.ChildEnv#UNCLAIMED"
+reason = "live registry: one sink per class loader of a plugin loaded into the pack host (jk's lint and Quarkus), weakly keyed; empty in the engine"
+
+[[guards.engine-static-memo.allow]]
 in     = "cc.jumpkick.engine.journal.EtaModels#BY_REQUEST"
 reason = "live registry: the work models of runs not yet journaled, by request id; drained as the journal writes each run, at most 64"
 
@@ -2663,6 +2667,10 @@ fixture    = "server/guard/fixtures/no-inheritable-thread-local"
 instead    = "a ScopedValue registered with ContextPropagator.carry, or a Request.Slot for a type above core"
 why        = "an inheritable thread-local hands a pool thread's first request to every task it runs after"
 
+[[guards.no-inheritable-thread-local.allow]]
+in     = "cc.jumpkick.host.ChildEnv"
+reason = "who hears of the processes a plugin run in the pack host starts, on its thread and on threads the plugin's own code starts, which no propagator reaches: set and closed around one run (InHostPlugins); a copy a pool thread keeps is closed and ignored after the run, and only a process started by a class of the run's loader is taken"
+
 # G131. A plain ThreadLocal in the resident engine outlives the request that set it on a pool thread
 # and is invisible to the next hop. The few that hold genuinely per-thread state are allow entries.
 [guards.thread-local-owner]
@@ -2682,9 +2690,6 @@ reason = "the cycle check's stack of POMs being built on this thread: a recursio
 in     = "cc.jumpkick.guard.api.runtime.GuardExtension"
 reason = "the id of the guard method running on this test thread, set and cleared around it by asGuard"
 
-[[guards.thread-local-owner.allow]]
-in     = "cc.jumpkick.host.ChildEnv"
-reason = "who hears of the processes started on this thread: set and cleared around one plugin run in the pack host (InHostPlugins), on the thread that runs it; jk-host is release 17, no ScopedValue"
 
 # G132. Every carried value is registered by the class that owns it, once, in its static
 # initializer. A registration anywhere else is a value carried by someone who does not own its
