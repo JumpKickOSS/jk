@@ -63,7 +63,7 @@ func TestRegistryPut(t *testing.T) {
 	if err := os.WriteFile(body, []byte("jar bytes"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	f := newRegistryFetch(creds.Store{Dir: credDir}, nil)
+	f := newRegistryFetch(creds.Store{Dir: credDir}, nil, nil)
 	f.wait = func(int) time.Duration { return time.Millisecond }
 	ctx := context.Background()
 	basic := "Basic YWxpY2U6c2VjcmV0LXB3" // alice:secret-pw
@@ -157,7 +157,7 @@ func TestRegistryPost(t *testing.T) {
 	if err := os.WriteFile(body, []byte("zip"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	f := newRegistryFetch(creds.Store{Dir: credDir}, nil)
+	f := newRegistryFetch(creds.Store{Dir: credDir}, nil, nil)
 	f.wait = func(int) time.Duration { return time.Millisecond }
 	ctx := context.Background()
 

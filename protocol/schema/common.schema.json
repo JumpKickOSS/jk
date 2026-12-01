@@ -216,6 +216,40 @@
       "required": ["kind"],
       "additionalProperties": false
     },
+    "HostTraffic": {
+      "description": "What jkd asked one registry host for packs (a pack's fetch/get, the package files a plan names): over one job in its outcome, since jkd started in daemon/status. A host that answered HTTP 429 cools down: jkd sends it nothing until coolingUntil.",
+      "type": "object",
+      "properties": {
+        "host": {
+          "type": "string"
+        },
+        "requests": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Requests sent."
+        },
+        "rateLimited": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "HTTP 429 answers."
+        },
+        "refused": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Requests not sent while the host cooled down."
+        },
+        "waitedMs": {
+          "$ref": "#/$defs/Millis",
+          "description": "Time spent waiting on the host: a short Retry-After waited out, a free slot."
+        },
+        "coolingUntil": {
+          "$ref": "#/$defs/EpochMillis",
+          "description": "When jkd asks the host again, while a cooldown is in force."
+        }
+      },
+      "required": ["host", "requests"],
+      "additionalProperties": false
+    },
     "Diagnostic": {
       "description": "One diagnostic: a compiler message, a failed test, a resolve conflict. Neutral; a pack puts what only it understands in data.",
       "type": "object",

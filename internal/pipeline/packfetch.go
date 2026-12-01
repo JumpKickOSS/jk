@@ -11,7 +11,6 @@ import (
 	"os"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"jumpkick.build/jk/internal/creds"
@@ -36,10 +35,11 @@ type registryFetch struct {
 	sleep func(ctx context.Context, d time.Duration) error
 	// asker is the pack's credential lookup, after the store misses (nil: the store alone).
 	asker *credsAsker
-	// cooling is when each host that rate-limited this jkd may be asked again (host -> time.Time):
-	// one 429 costs one request, and every later request to that host fails at once until then,
-	// so a quota is not held open by retries (as jk's HostCooldown).
-	cooling sync.Map
+	// net is jkd's ledger of registry hosts (hostLedger): when each host that rate-limited this
+	// jkd may be asked again — one 429 costs one request, and every later request to that host
+	// fails at once until then, so a quota is not held open by retries (as jk's HostCooldown) —
+	// how many requests go to a host at once, and what each job sent and waited.
+	net *hostLedger
 }
 
 const (
@@ -51,8 +51,10 @@ const (
 	defaultCooldown = 5 * time.Minute
 )
 
-func newRegistryFetch(store creds.Store, log *slog.Logger) *registryFetch {
-	return &registryFetch{
+// newRegistryFetch answers fetch/get and fetch/put over store, accounting in net (a ledger of its
+// own when nil: a test's).
+func newRegistryFetch(store creds.Store, log *slog.Logger, net *hostLedger) *registryFetch {
+	f := &registryFetch{
 		creds:  store,
 		client: &http.Client{Timeout: 5 * time.Minute, Transport: http.DefaultTransport},
 		log:    log,
@@ -67,7 +69,13 @@ func newRegistryFetch(store creds.Store, log *slog.Logger) *registryFetch {
 				return nil
 			}
 		},
+		net: net,
 	}
+	if f.net == nil {
+		f.net = newHostLedger()
+		f.net.now = func() time.Time { return f.now() }
+	}
+	return f
 }
 
 // retryAfter reads a Retry-After header (seconds or an HTTP date) against now; 0 when absent.
@@ -83,20 +91,6 @@ func retryAfter(h string, now time.Time) time.Duration {
 		return max(0, t.Sub(now))
 	}
 	return 0
-}
-
-// coolUntil is when host may be asked again, or zero.
-func (f *registryFetch) coolUntil(host string) time.Time {
-	v, ok := f.cooling.Load(host)
-	if !ok {
-		return time.Time{}
-	}
-	until := v.(time.Time)
-	if !f.now().Before(until) {
-		f.cooling.CompareAndDelete(host, v)
-		return time.Time{}
-	}
-	return until
 }
 
 // fetchError is a failed fetch, said without the credential.
@@ -174,7 +168,8 @@ func (f *registryFetch) fetch(ctx context.Context, dir string, p protocol.FetchP
 		fe.sent = cred.Scheme()
 	}
 	for attempt := 0; ; attempt++ {
-		if until := f.coolUntil(u.Host); !until.IsZero() {
+		if until := f.net.coolUntil(u.Host); !until.IsZero() {
+			f.net.refused(u.Host)
 			fe.status, fe.err, fe.until = http.StatusTooManyRequests, nil, until
 			return protocol.FetchResult{}, fe
 		}
@@ -197,7 +192,16 @@ func (f *registryFetch) fetch(ctx context.Context, dir string, p protocol.FetchP
 		if ok {
 			req.Header.Set("Authorization", cred.Authorization())
 		}
+		release, err := f.net.acquire(ctx, u.Host)
+		if err != nil {
+			if body != nil {
+				body.Close()
+			}
+			return protocol.FetchResult{}, err
+		}
+		f.net.sent(u.Host)
 		res, retry, err := f.once(req, dir)
+		release()
 		if err == nil {
 			return res, nil
 		}
@@ -208,15 +212,15 @@ func (f *registryFetch) fetch(ctx context.Context, dir string, p protocol.FetchP
 			if se.status == http.StatusTooManyRequests {
 				// A short pause asked for is waited out; otherwise the host cools down and this
 				// request fails now (the pack may ask another source, as jk's mirror failover).
-				if se.retryAfter > 0 && se.retryAfter <= maxRetryAfter {
+				if se.retryAfter > 0 && se.retryAfter <= maxRetryAfter && attempt+1 < f.tries {
 					wait = se.retryAfter
+					f.net.rateLimited(u.Host, 0)
 				} else {
 					d := se.retryAfter
 					if d <= 0 {
 						d = defaultCooldown
 					}
-					fe.until = f.now().Add(d)
-					f.cooling.Store(u.Host, fe.until)
+					fe.until = f.net.rateLimited(u.Host, d)
 					if f.log != nil {
 						f.log.Warn("registry rate-limited this machine", "host", u.Host, "until", fe.until.Format(time.TimeOnly))
 					}
@@ -231,6 +235,9 @@ func (f *registryFetch) fetch(ctx context.Context, dir string, p protocol.FetchP
 		}
 		if err := f.sleep(ctx, wait); err != nil {
 			return protocol.FetchResult{}, err
+		}
+		if se != nil && se.status == http.StatusTooManyRequests {
+			f.net.wait(u.Host, wait)
 		}
 	}
 }
@@ -278,7 +285,7 @@ func (f *registryFetch) once(req *http.Request, dir string) (protocol.FetchResul
 // RegistryFetch is the fetch/get jkd serves its pack hosts (pack.Config.Fetch), over the
 // credential store in credsDir: for a test that drives a pack through a pack.Manager of its own.
 func RegistryFetch(credsDir string, log *slog.Logger) func(context.Context, string, protocol.FetchParams) (protocol.FetchResult, error) {
-	return newRegistryFetch(creds.Store{Dir: credsDir}, log).fetch
+	return newRegistryFetch(creds.Store{Dir: credsDir}, log, nil).fetch
 }
 
 // put answers a host's or worker's fetch/put: the file at p.Path sent to p.URL with PUT, under
@@ -379,5 +386,5 @@ func (f *registryFetch) putOnce(ctx context.Context, method string, p protocol.P
 // RegistryPut is the fetch/put jkd serves its packs (pack.Config.Put), over the credential store
 // in credsDir: for a test that drives a pack through a pack.Manager of its own.
 func RegistryPut(credsDir string, log *slog.Logger) func(context.Context, protocol.PutParams) (protocol.PutResult, error) {
-	return newRegistryFetch(creds.Store{Dir: credsDir}, log).put
+	return newRegistryFetch(creds.Store{Dir: credsDir}, log, nil).put
 }

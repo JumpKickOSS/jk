@@ -464,6 +464,13 @@
         "run": {
           "$ref": "#/$defs/RunCommand",
           "description": "The program a succeeded run job built: the client starts it in its own working directory with the terminal attached and the user's arguments appended, and exits with its status."
+        },
+        "network": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/HostTraffic"
+          },
+          "description": "The registry traffic jkd sent for the job, by host."
         }
       },
       "required": [

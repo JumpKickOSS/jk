@@ -20,6 +20,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/creds"
@@ -395,7 +396,7 @@ func (f *packageFetcher) download(ctx context.Context, pkg protocol.ResolvedPack
 		part := filepath.Join(partDir, want.key())
 		defer os.Remove(part)
 		defer os.Remove(part + ".meta")
-		if _, err := f.p.tools.DownloadWith(ctx, file.URL, part, file.SizeBytes, header); err != nil {
+		if _, err := f.p.downloadCounted(ctx, file.URL, part, file.SizeBytes, header); err != nil {
 			switch {
 			case file.Realm != "" && !ok:
 				return cas.Digest{}, fmt.Errorf("%s: %w (realm %s: no login in %s for it; write one there, see internal/creds)", pkg.Package, err, file.Realm, f.creds.Dir)
@@ -437,4 +438,72 @@ func (f *packageFetcher) putVerified(path string, want fileDigest, pkg protocol.
 	}
 	f.index(want, info.Digest)
 	return info.Digest, nil
+}
+
+// downloadCounted downloads url into part through the daemon's host ledger: nothing is sent to a
+// host that is cooling down, one of the host's slots is held while it downloads, every request is
+// counted, a short Retry-After is waited out (and counted as waiting), and a 429 that asks for a
+// longer pause, or names none, cools the host down and fails now, so the caller asks no further
+// and a build is not held for minutes by one file.
+func (p *Pipeline) downloadCounted(ctx context.Context, rawURL, part string, size int64, header http.Header) (int64, error) {
+	u, err := url.Parse(rawURL)
+	if err != nil || u.Host == "" || p.net == nil {
+		return p.tools.DownloadWith(ctx, rawURL, part, size, header)
+	}
+	if until := p.net.coolUntil(u.Host); !until.IsZero() {
+		p.net.refused(u.Host)
+		return 0, &coolingError{host: u.Host, until: until}
+	}
+	release, err := p.net.acquire(ctx, u.Host)
+	if err != nil {
+		return 0, err
+	}
+	defer release()
+	return p.tools.DownloadObserved(ctx, rawURL, part, size, header, ledgerAttempts{p: p, host: u.Host})
+}
+
+// coolingError is a request not sent, or stopped, because its host rate-limited this machine.
+type coolingError struct {
+	host  string
+	until time.Time
+}
+
+func (e *coolingError) Error() string {
+	return fmt.Sprintf("%s is rate-limiting this machine (HTTP 429); jkd asks it again after %s", e.host, e.until.Format(time.TimeOnly))
+}
+
+// ledgerAttempts reports a package download's requests to the daemon's host ledger.
+type ledgerAttempts struct {
+	p    *Pipeline
+	host string
+}
+
+func (a ledgerAttempts) Sent() error {
+	if until := a.p.net.coolUntil(a.host); !until.IsZero() {
+		a.p.net.refused(a.host)
+		return &coolingError{host: a.host, until: until}
+	}
+	a.p.net.sent(a.host)
+	return nil
+}
+
+func (a ledgerAttempts) Answered(status int, header string) error {
+	if status != http.StatusTooManyRequests {
+		return nil
+	}
+	// A pause asked for and short enough is waited out by the download's retries; none named
+	// (Maven Central names none), or a longer one, is a quota window.
+	retryAfter := retryAfter(header, a.p.net.now())
+	if strings.TrimSpace(header) != "" && retryAfter <= maxRetryAfter {
+		a.p.net.rateLimited(a.host, 0)
+		a.p.net.wait(a.host, retryAfter)
+		return nil
+	}
+	d := retryAfter
+	if d <= 0 {
+		d = defaultCooldown
+	}
+	until := a.p.net.rateLimited(a.host, d)
+	a.p.log.Warn("registry rate-limited this machine", "host", a.host, "until", until.Format(time.TimeOnly))
+	return &coolingError{host: a.host, until: until}
 }

@@ -124,17 +124,31 @@ func (s *Service) Download(ctx context.Context, url, part string, size int64) (i
 // looked up for url's origin). The client drops them on a redirect to another host, and they are
 // never logged or kept beside the partial.
 func (s *Service) DownloadWith(ctx context.Context, url, part string, size int64, header http.Header) (int64, error) {
-	return s.downloadWith(ctx, url, part, size, nil, header)
+	return s.downloadWith(ctx, url, part, size, nil, header, nil)
+}
+
+// Attempts observes each request a download sends, its retries included: Sent before one goes out
+// (an error stops the download unsent: a host that is cooling down), Answered with the status and
+// the Retry-After header (as sent, "" when absent) of an answer that is not the body (an error
+// stops the retries: a rate limit whose pause is a quota window, not one to wait out here).
+type Attempts interface {
+	Sent() error
+	Answered(status int, retryAfter string) error
+}
+
+// DownloadObserved is DownloadWith with every request reported to obs.
+func (s *Service) DownloadObserved(ctx context.Context, url, part string, size int64, header http.Header, obs Attempts) (int64, error) {
+	return s.downloadWith(ctx, url, part, size, nil, header, obs)
 }
 
 // download fetches url into part, resuming what part already holds. It returns the file's size.
 // A server that ignores the range, or whose validator changed, sends the whole body and part is
 // rewritten from the start.
 func (s *Service) download(ctx context.Context, url, part string, size int64, progress func(done, total int64)) (int64, error) {
-	return s.downloadWith(ctx, url, part, size, progress, nil)
+	return s.downloadWith(ctx, url, part, size, progress, nil, nil)
 }
 
-func (s *Service) downloadWith(ctx context.Context, url, part string, size int64, progress func(done, total int64), header http.Header) (int64, error) {
+func (s *Service) downloadWith(ctx context.Context, url, part string, size int64, progress func(done, total int64), header http.Header, obs Attempts) (int64, error) {
 	metaPath := part + ".meta"
 	var meta partMeta
 	if b, err := os.ReadFile(metaPath); err == nil {
@@ -183,11 +197,21 @@ func (s *Service) downloadWith(ctx context.Context, url, part string, size int64
 				req.Header.Set("If-Range", meta.LastModified)
 			}
 		}
+		if obs != nil {
+			if err := obs.Sent(); err != nil {
+				return false, 0, err
+			}
+		}
 		resp, err := s.http.Do(req)
 		if err != nil {
 			return true, 0, err
 		}
 		defer resp.Body.Close()
+		if obs != nil && resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
+			if err := obs.Answered(resp.StatusCode, resp.Header.Get("Retry-After")); err != nil {
+				return false, 0, err
+			}
+		}
 		switch resp.StatusCode {
 		case http.StatusOK:
 			if err := f.Truncate(0); err != nil {

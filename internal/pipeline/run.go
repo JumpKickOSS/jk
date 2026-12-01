@@ -73,8 +73,25 @@ func afterFormat(check bool, out protocol.JobOutcome, err error, verb func() (pr
 	return res, nil
 }
 
-// runVerb plans and runs verb for job's workspace with req.
+// runVerb plans and runs verb for job's workspace with req. The registry traffic jkd sent meanwhile
+// is the outcome's Network, and a host that rate-limited this machine is said once, as a note the
+// run record keeps: a measurement then tells the job's own time from waiting on a registry.
 func (p *Pipeline) runVerb(ctx context.Context, job *daemon.Job, verb string, req protocol.BuildRequest, emit func(protocol.JobEvent)) (protocol.JobOutcome, error) {
+	if p.net == nil {
+		return p.runVerbOnce(ctx, job, verb, req, emit)
+	}
+	mark := p.net.mark()
+	out, err := p.runVerbOnce(ctx, job, verb, req, emit)
+	traffic := p.net.since(mark)
+	for _, line := range trafficNotes(traffic) {
+		emit(&protocol.Note{Text: line})
+	}
+	out.Network = append(out.Network, traffic...)
+	return out, err
+}
+
+// runVerbOnce is runVerb's work.
+func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string, req protocol.BuildRequest, emit func(protocol.JobEvent)) (protocol.JobOutcome, error) {
 	wsStart := time.Now()
 	e, loc, err := p.workspace(job.Dir)
 	phases.Mark("workspace", wsStart)

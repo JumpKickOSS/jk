@@ -77,6 +77,8 @@ type StatusResult struct {
 	MCP            *Endpoint       `json:"mcp,omitempty"`
 	Packs          []PackHostState `json:"packs,omitempty"`
 	Workers        *WorkerCounts   `json:"workers,omitempty"`
+	// Network is what jkd has asked each registry host since it started, and any cooldown in force.
+	Network []HostTraffic `json:"network,omitempty"`
 }
 
 // DaemonIdentity names one daemon among several on a machine.
@@ -161,6 +163,22 @@ type WorkerCounts struct {
 	Busy     int   `json:"busy"`
 	Idle     int   `json:"idle"`
 	RSSBytes int64 `json:"rssBytes,omitempty"`
+}
+
+// HostTraffic is what jkd asked one registry host for packs (a pack's fetch/get, the package
+// files a plan names): over one job in its outcome, since jkd started in daemon/status. A host
+// that answered HTTP 429 cools down: jkd sends it nothing until CoolingUntil, and a run that
+// waited on it says how long, so a measurement can tell product time from waiting.
+type HostTraffic struct {
+	Host     string `json:"host"`
+	Requests int64  `json:"requests"`
+	// RateLimited counts its HTTP 429 answers; Refused the requests not sent while it cooled down.
+	RateLimited int64 `json:"rateLimited,omitempty"`
+	Refused     int64 `json:"refused,omitempty"`
+	// WaitedMs is time spent waiting on it: a short Retry-After waited out, a free slot.
+	WaitedMs int64 `json:"waitedMs,omitempty"`
+	// CoolingUntil is when jkd asks it again (epoch ms), while a cooldown is in force.
+	CoolingUntil int64 `json:"coolingUntil,omitempty"`
 }
 
 // ShutdownParams: daemon/shutdown.
@@ -353,6 +371,8 @@ type JobOutcome struct {
 	// working directory with the terminal attached and the user's arguments appended, and exits
 	// with its status.
 	Run *RunCommand `json:"run,omitempty"`
+	// Network is the registry traffic jkd sent for the job, by host (HostTraffic).
+	Network []HostTraffic `json:"network,omitempty"`
 }
 
 // RunCommand is a built program as the client starts it.

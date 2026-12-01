@@ -202,6 +202,9 @@ func (p *Pipeline) Status(r *protocol.StatusResult) {
 		rss = p.pools.WorkerRSS()
 	}
 	r.Workers = &protocol.WorkerCounts{Busy: busy, Idle: idle, RSSBytes: rss}
+	if p.net != nil {
+		r.Network = p.net.since(nil)
+	}
 }
 
 // Root is the workspace root holding dir (the daemon's history queries key runs by it).

@@ -47,7 +47,7 @@ func TestRegistryFetchRateLimit(t *testing.T) {
 
 	now := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
 	var slept []time.Duration
-	f := newRegistryFetch(creds.Store{Dir: filepath.Join(t.TempDir(), "creds")}, nil)
+	f := newRegistryFetch(creds.Store{Dir: filepath.Join(t.TempDir(), "creds")}, nil, nil)
 	f.now = func() time.Time { return now }
 	f.sleep = func(_ context.Context, d time.Duration) error { slept = append(slept, d); return nil }
 	dir := t.TempDir()
@@ -99,7 +99,7 @@ func TestRegistryFetchPost(t *testing.T) {
 		_, _ = io.WriteString(w, `{"results":[]}`)
 	}))
 	defer srv.Close()
-	f := newRegistryFetch(creds.Store{Dir: filepath.Join(t.TempDir(), "creds")}, nil)
+	f := newRegistryFetch(creds.Store{Dir: filepath.Join(t.TempDir(), "creds")}, nil, nil)
 	dir := t.TempDir()
 	body := filepath.Join(t.TempDir(), "q.json")
 	if err := os.WriteFile(body, []byte(`{"queries":[]}`), 0o600); err != nil {

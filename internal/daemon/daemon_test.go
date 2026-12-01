@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -270,7 +271,7 @@ func TestAttachLiveTwoClients(t *testing.T) {
 	}()
 	outB := call[protocol.JobOutcome](t, b, "job/submit", selftest("cb", SelftestArgs{Steps: 2}, false))
 	oa, ob := <-outA, <-attached
-	if oa != ob || oa.Status != protocol.JobSucceeded {
+	if !reflect.DeepEqual(oa, ob) || oa.Status != protocol.JobSucceeded {
 		t.Fatalf("submit outcome %+v, attach outcome %+v", oa, ob)
 	}
 	if outB.Job == job {

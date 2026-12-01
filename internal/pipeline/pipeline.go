@@ -119,6 +119,9 @@ type Pipeline struct {
 
 	pkgChecked sync.Map    // laid-down package file -> time.Time its use was last marked
 	maint      maintenance // the cache's retention passes (maintain.go)
+	// net is the daemon's ledger of registry hosts: every workspace's fetch/get and package
+	// downloads share its cooldowns, slots and counts (netledger.go).
+	net *hostLedger
 }
 
 // wsEntry is one workspace root the daemon has seen: the parsed workspace (reloaded when its
@@ -189,7 +192,7 @@ func New(cfg Config) (*Pipeline, error) {
 	p := &Pipeline{cfg: cfg, log: log, workspaces: map[string]*wsEntry{}, dirRoots: map[string]string{},
 		bindings: map[string]protocol.BoundToolchain{}, homes: map[string]string{}, unbound: map[string]int{},
 		binding: map[string]chan struct{}{}, prefetched: map[string]int{},
-		prefetchedFiles: map[string]bool{}}
+		prefetchedFiles: map[string]bool{}, net: newHostLedger()}
 	p.bg, p.bgCancel = context.WithCancel(context.Background())
 	if cfg.Containment == nil {
 		cfg.Containment = proc.NoContainment()
@@ -537,7 +540,7 @@ func (p *Pipeline) newManager(root string) (*pack.Manager, map[string]InProcessH
 	if err := workspace.NoteOutputDir(p.cfg.Home, root); err != nil {
 		p.log.Warn("cannot note the output tree's root", "workspace", root, "err", err)
 	}
-	registry := newRegistryFetch(creds.Store{Dir: filepath.Join(p.cfg.Home, "creds")}, p.log)
+	registry := newRegistryFetch(creds.Store{Dir: filepath.Join(p.cfg.Home, "creds")}, p.log, p.net)
 	mgr := pack.New(pack.Config{
 		JkdVersion: p.cfg.Version, WorkspaceRoot: root, OutputRoot: p.outputDir(root), MemoryBudget: p.cfg.MemoryBudget,
 		Leases: p.leases, Containment: p.cfg.Containment, Cache: p.cache, Toolchains: resolver{p},

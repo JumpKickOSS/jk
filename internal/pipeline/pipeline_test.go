@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -149,7 +150,7 @@ func TestOutcomeExitCodes(t *testing.T) {
 				cancel()
 				ctx = c
 			}
-			if got := r.outcome(ctx, &tt.res); got != tt.want {
+			if got := r.outcome(ctx, &tt.res); !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("outcome %+v, want %+v", got, tt.want)
 			}
 		})

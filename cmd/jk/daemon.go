@@ -297,6 +297,9 @@ func (c *client) printStatus(con *tui.Console, hello *protocol.HelloResult, s *p
 		}
 		row("Pack "+p.Pack, v)
 	}
+	for _, n := range s.Network {
+		row("Registry "+n.Host, registryLine(n, time.Now()))
+	}
 	row("Web UI", endpoint(s.HTTP))
 	if s.MCP != nil {
 		row("MCP", endpoint(s.MCP))
@@ -582,4 +585,26 @@ func roundTrip(d time.Duration) string {
 		return strconv.FormatFloat(float64(d.Microseconds())/1000, 'f', 2, 64) + "ms"
 	}
 	return strconv.FormatInt(d.Milliseconds(), 10) + "ms"
+}
+
+// registryLine is one registry host's traffic since jkd started, and its cooldown while one is in
+// force: "212 requests", "3 requests, 1 HTTP 429, 4 not sent; cooling down until 09:41:35".
+func registryLine(n protocol.HostTraffic, now time.Time) string {
+	v := strconv.FormatInt(n.Requests, 10) + " requests"
+	if n.Requests == 1 {
+		v = "1 request"
+	}
+	if n.RateLimited > 0 {
+		v += ", " + strconv.FormatInt(n.RateLimited, 10) + " HTTP 429"
+	}
+	if n.Refused > 0 {
+		v += ", " + strconv.FormatInt(n.Refused, 10) + " not sent"
+	}
+	if n.WaitedMs > 0 {
+		v += ", " + (time.Duration(n.WaitedMs) * time.Millisecond).Round(100*time.Millisecond).String() + " waited"
+	}
+	if until := time.UnixMilli(n.CoolingUntil); n.CoolingUntil > 0 && until.After(now) {
+		v += "; cooling down until " + until.Format(time.TimeOnly)
+	}
+	return v
 }

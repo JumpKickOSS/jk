@@ -189,6 +189,13 @@
         },
         "workers": {
           "$ref": "#/$defs/WorkerCounts"
+        },
+        "network": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/HostTraffic"
+          },
+          "description": "What jkd has asked each registry host since it started, and any cooldown in force."
         }
       },
       "required": [
