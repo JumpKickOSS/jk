@@ -942,8 +942,8 @@ an info diagnostic naming it (`java:test-run-apart`), counted on jk test's succe
 containers passed only on a rerun") and in the record (`tests.passedOnRerun`, `jk history show`),
 and remembered beside the class walls to run apart from the start until its class files change; a
 class that fails again is reported once. `[java.test] rerun-apart = false` turns it off (keyed);
-`[test] workers` now pins the suite's JVMs. assertj: 20,479/0/42 on every run (3 of 3 from clean
-homes, and each second run, kept apart). Loss: about 4 s of serial wall on later runs (the two
+`[test] workers` now pins the suite's JVMs. assertj: 20,479/0/42 on every run before `import2`,
+20,504/0/45 after it (Maven 20,498/0/46; 3 of 3 from clean homes each, and each second run, kept apart). Loss: about 4 s of serial wall on later runs (the two
 classes after the others). Tests: `SplitRerunTest`, `CaseSpoolTest`, `JkBuildParserTestJvmTest`,
 `JkBuildRendererTest`, `TestJvmsTest`, `TestLaterAttemptPassIsARerun`,
 `TestTestTailCountsRerunContainers`, `TestJavaSplitRaceRunsApart`, `TestJavaSplitRaceSaidAndCounted`.

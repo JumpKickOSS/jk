@@ -4703,6 +4703,20 @@ start, said). Every failure on main's side is those two classes
 (`org.assertj.scripts.Convert_Junit_Assertions_To_Assertj_Test` and `…Junit5…`). Totals match
 (20,521 cases each side).
 
+After the rebase onto main `5b35188b` (branch `import2`'s Groovy, Kotlin and OSGi members of
+assertj), main's pack assembled from that commit against this branch's tip, the same machine:
+
+| run | first test | second test (`--rerun`, same home) |
+|---|---|---|
+| main `5b35188b` | 34.4 s, 3,246 MiB, **20476/28/45** (5.3) | 21.0 s, 4,990 MiB, **20431/73/45** (6.6) |
+| tip 1 | 38.3 s, 3,453 MiB, 20504/0/45 (5.0) | 25.6 s, 5,269 MiB, 20504/0/45 (6.7) |
+| tip 2 | 37.8 s, 3,076 MiB, 20504/0/45 (10.3) | 26.1 s, 5,236 MiB, 20504/0/45 (9.7) |
+| tip 3 | 37.4 s, 3,108 MiB, 20504/0/45 (14.8) | 26.1 s, 5,350 MiB, 20504/0/45 (13.2) |
+
+Maven 20,498/0/46. The race hit main's both runs and every first run here (3 of 3); no second run
+reran. The second runs' peak (about 5 GiB, 14–15 Java processes at it) is `import2`'s added
+members' test JVMs at once, on main as here.
+
 **Loss: about 4 s of wall per run.** A first run pays for the rerun (one JVM, the two classes,
 about 4 s: 29.6–29.7 → 33.7–34.0 s); every later run pays for running the two classes after the
 other JVMs instead of beside them (20.7–21.0 → 24.0–24.6 s). Main's figures are red runs. Peaks
