@@ -430,3 +430,39 @@ as the Java-only jk's launcher did; that jk split by walls whatever the fork cou
 the same exposure. A per-JVM working directory would break every test that reads
 `src/test/resources` relatively, and honouring Maven's default fork count would put nearly every
 Maven module in one JVM. Main's first run at 4 GiB, on the cold split's two JVMs, failed 3 of those cases too. Not fixed here (a ticket: a split suite whose failing classes pass when run again together in one JVM keeps those classes in one JVM).
+
+## 11. Branch `testmem`: what is alive at a test step's peak (JK-EGXNS, JK-6P4WT)
+
+Status: built (2026-12-01, worker S39). The scoreboard's test peaks over the project's own tool
+were read as process trees (`JK_E2E_SCOREBOARD_TRACE=1`: every process, its command line and
+resident set every 250 ms; `e2e/BENCH.md`, "Branch `testmem`"). None of them was a lease's
+reservation; each was a process holding more than the work needed:
+
+- **A failed build's tools ran on.** commons-io's build fails as imported on one PMD finding;
+  jkd cancels the other steps, but a cancelled plugin step ran to its end, so Checkstyle (1.1 GiB)
+  and SpotBugs (0.7 GiB) lived 4 s into the test step: its whole 1.7 GiB peak against Maven's 0.6.
+  A plugin fork now watches its execution's `$/cancel` and kills its process tree
+  (`PluginFork.killWhenCancelled`). Without them the step holds 0.6–0.7 GiB, Maven's figure.
+- **Tool and test JVMs grew to their ceiling and kept it.** A forked tool with no heap flag
+  (Checkstyle: a quarter of RAM) and a test JVM at the old jk's first heap (2 GiB) grow G1's heap
+  at its own pace (GC time 1/13) and keep what a gigabyte test committed (70 % free kept). Test JVMs
+  whose heap the pack plans, and the lint tools' JVMs, now run with `-XX:GCTimeRatio=4
+  -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=30`: the ceiling is unchanged (no new
+  out-of-memory), the heap grows when collecting costs a fifth of the time and is given back after
+  a spike. A suite that sets its own `-Xmx` keeps its build's settings (guava-testlib's JVM spent
+  a third more CPU collecting for the same peak).
+- **The host kept every parent of a million cases.** On guava the host's live heap was 488 MB
+  after a full collection mid-run (1.7 million strings: the unique id of every case's parent,
+  kept to recognise a Spock data-driven feature), and its heap grew to its 1.6 GiB maximum; on a
+  smaller lease (1.2 GiB, a loaded machine) it ran out of memory and the whole step ran again on a
+  doubled host, 387 s lost. Parents are now forgotten as each container ends: 109 MB live at the
+  same point, the host at 0.5–1.0 GiB resident.
+
+- **An import's Kotlin daemon outlived it.** mockito's Gradle model query compiles its Kotlin build
+  logic, and Kotlin's Gradle plugin starts a compile daemon that stayed 1.2 GiB into `jk build`: its
+  whole peak over the Java-only jk's. The query asks for the in-process strategy: the build's peak
+  1,399 → 450 MiB, the import's 3.1 → 2.1 GiB at the same wall.
+
+Not changed, still the leases' work: a remembered heap for a test JVM (the old jk's `max(peaks) ×
+1.3`) is not built; every first and later run starts at the first heap. The footprint flags make
+that ceiling cost little, and the learned heap is a ticket.

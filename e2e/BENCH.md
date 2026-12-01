@@ -4518,3 +4518,106 @@ literal changed in a resource class, then `jk build` (compile, augmentation, jar
   closure on the compile classpath), and the pack's own planning adds nothing for a member without
   a `[java.quarkus]` table, but no A/B against main was run on a quiet machine, so the cause is
   not shown.
+
+## Branch `testmem`: what is alive at a test step's peak, and where guava's wall goes (2026-12-01, worker S39)
+
+Tickets JK-EGXNS (test-step peaks over the project's own tool and the Java-only jk) and JK-6P4WT
+(guava's test wall). Every figure below is a process tree: `JK_E2E_SCOREBOARD_TRACE=1` (new on
+this branch) writes each step's processes every 250 ms with their command lines, and the guava
+runs used the same sampler around `jk test` plus JFR on the host and on guava-tests' JVM for 90 s.
+Machines: this box (30 GiB, 24 threads; the scoreboard runs pinned to 7 CPUs with `taskset`, other
+workers beside it) and `bocaminipc-1` (7 CPUs by cgroup, about 20 GiB; another worker's runs
+beside some of them: loads stated). Single runs unless said.
+
+**What held each peak on main** (`88709581`, this box, 7 CPUs):
+
+| project | jk test peak | alive at jk's peak | own tool's peak | alive at its peak |
+|---|---|---|---|---|
+| commons-io | 2,378 MiB at 1.8 s | Checkstyle 1,075 + SpotBugs 678 + two lint plugin JVMs 113 (all from the *failed* build before) + host 437 + jkd 59 | 657 MiB | Maven 530 + one Surefire fork (`-Xmx25M`) 127 |
+| commons-collections | 1,925 MiB | two test JVMs 1,057 + 521 (2 GiB ceiling each) + host 273 + jkd 57 | 1,658 MiB | fork 1,149 + Maven 508 |
+| jackson-core | 2,092 MiB | test JVMs 1,190 + 530 + host 313 | 3,037 MiB (2,214 vs 1,997 on `bocaminipc-2`) | fork 2,434 + Maven 602 |
+| gson | 996 MiB at 2.5 s | host 679 compiling the tests (`build -S` compiles none) + test JVMs 254 | 644 MiB | Maven 301 + fork 343 (its run stops at test-jpms: less work) |
+
+Without the lint JVMs commons-io's step is 600–700 MiB all through (host 260, three per-class
+JVMs of about 110 MiB, jkd 50), Maven's figure, in 107 s against Maven's 220 s. The rest is two
+test JVMs where Maven forks one (the cold split, as the Java-only jk's: halving it would lose the
+wall, commons-collections 46 against Maven's 126 s and the old jk's 59) each growing toward its
+2 GiB ceiling at G1's pace and keeping what a gigabyte test committed.
+
+**guava on main** (`bocaminipc-1`, quiet, loads 1–3, 762 s; the first run at loads 3–9, 932 s):
+the step is guava-tests' test compile (37–49 s: `build -S` compiles no tests, Maven's
+`-DskipTests package` did), guava-testlib's JVM (359 s, 559 s of CPU) beside guava-tests' (683 s,
+800 s of CPU), then 33–43 s after the last JVM ends: the host writing 864k results (4 s) and jkd
+reading, journaling and sending them (30–38 s at 0.7 of a core). Maven: guava-testlib 105 s then
+guava-tests 372 s in one fork each. Peak 4,950 MiB: both test JVMs (1,780 + 1,779, guava's own
+`-Xmx1536M`) and the host at 1,321 MiB. JFR on guava-tests' JVM: **57% of its samples were jk's
+listener, 42% parsing unique ids** (`UniqueId.parse` for every start and finish, then the Vintage
+walk's backtracking pattern over every segment of a dozen-deep suite), 11% writing the protocol,
+16% the tests themselves; the host's two output readers took 0.36 and 0.22 of a core (a third of
+it the unique-id segment regex), and its G1 marked concurrently for 59 s of CPU: a full collection
+mid-run left **488 MB live, 1.7 million strings** (the parent id of every case, kept to spot a Spock
+data-driven feature). On a loaded box where jkd leased the host 1.2 GiB the host ran out of heap at
+387 s and the whole step ran again on a doubled host. The JUnit Platform's own JFR events (one per
+test) were recorded into the suites' reads recording too.
+
+**Changes**, each with its test (`PluginForkTest`, `LauncherPathTest`, `JUnitUniqueIdsTest`,
+`TestWatchTest`, `SuiteReadsTest`, `CaseRunTest`, `TestJvmsTest`, `GradleModelQueryTest`): the
+Gradle import compiles a build's Kotlin logic in Gradle's own daemon; a cancelled plugin step kills its
+fork and the tools it started; a start event carries the id, display name and type unparsed and a
+Vintage id skips the platform parse, its walk reading from the innermost segment without a regex;
+the recording turns the JUnit Platform's events off; the host forgets a parent when its container
+ends, shares container names in the spool and reads segments by hand; test JVMs whose heap the pack
+plans and the lint tools' JVMs run with `-XX:GCTimeRatio=4 -XX:MinHeapFreeRatio=10
+-XX:MaxHeapFreeRatio=30` (same ceilings).
+
+A/B of those collector settings (`bocaminipc-1`, two rounds alternating, loads 3–8, test step):
+
+| | commons-collections: peak, wall | jackson-core: peak, wall |
+|---|---|---|
+| as main | 2,100 / 1,806 MiB, 74.7 / 80.9 s | 2,109 / 2,057 MiB, 25.3 / 23.2 s |
+| free ratios only | 1,561 / 1,673 MiB, 61.8 / 68.9 s | 2,085 / 2,220 MiB, 24.5 / 26.2 s |
+| `GCTimeRatio=4` and free ratios | 1,464 / 1,499 MiB, 67.3 / 75.8 s | 1,602 / 1,633 MiB, 25.9 / 20.3 s |
+
+commons-collections' build with its `[java.lint]` (Checkstyle's JVM), as main and with the
+settings: 1,273 / 1,237 against 1,001 / 1,015 MiB, 19.5 / 17.3 against 17.1 / 17.7 s. On guava,
+whose suites set their own heap, the settings made guava-testlib's JVM take 503 s of CPU where
+367 sufficed, for the same 1.8 GiB: a suite's own `-Xmx` keeps its build's settings.
+
+**guava after** (`bocaminipc-1`, loads 1–5): **594 s against main's 762, peak 3,393 against 4,950
+MiB** (Maven on the same box, the scoreboard's reference arm: 473.7 s, 4,591 MiB, guava-testlib
+1:29 and guava-tests 6:20 min). guava-testlib's JVM 175 s (295 s of CPU, was 359
+and 559), guava-tests' 519 s (660 s of CPU, was 683 and 800), the host 345 s of CPU (was 565) and at
+most 959 MiB (was 1,647), 114 MB live after the same mid-run collection; the same 1,724,299 cases.
+JFR on guava-tests' JVM now: the listener 17–22% of samples, unique-id parsing 3%, Vintage
+discovery 45% (58% of that is the suites' own `suite()` methods building JUnit 3 `TestSuite`s,
+which Surefire's JUnit 4 provider pays too; the rest the Platform's Vintage descriptors and
+reflection). **Still a loss of 120 s against Maven**: guava-tests' JVM 519 against Maven's 380 s,
+its test compile in the test step (36 s), and jkd's 33 s reading the results after the JVM ends.
+The tests themselves are not slower: the runner's class containers add up to 358 s in guava-tests
+(Surefire's per-class times, both members: 416 s); the JVM's other 161 s are between classes, the
+Vintage engine discovering each class through the Platform before it runs (guava-testlib: 29 s in
+its classes, 175 s alive).
+
+**The scoreboard's JVM rows again** (`TestRealProjects`, traced, `bocaminipc-1`, fresh homes, one
+project at a time, loads 0.2–4; Temurin 17.0.21 for the tests, 21.0.12.1 and 25.0.5, Maven 3.9.11;
+the jk arm on main's pack first, then this branch's pack with the project's own tool and the
+Java-only jk 0.60.0). Test step, peak and wall; † a failing step (it did other work):
+
+| project | jk on main | jk on this branch | own tool | Java-only jk | at jk's peak now |
+|---|---|---|---|---|---|
+| commons-io | 1,733 MiB, 175.3 s | **718 MiB**, 169.1 s | 601 MiB, 305.8 s | red | host, three per-class JVMs (`-Xmx25M`), jkd |
+| commons-collections | 1,890 MiB, 62.8 s | **1,450 MiB**, 58.8 s | 1,953 MiB, 118.4 s | 2,222 MiB, 61.5 s | two test JVMs and the host |
+| jackson-core | 2,182 MiB, 18.8 s | **1,582 MiB**, 18.2 s | 2,100 MiB, 25.2 s | red | two test JVMs and the host |
+| gson | 910 MiB†, 16.1 s† | 1,029 MiB†, 14.9 s† | its build failed here | red | the host compiling the tests (754 MiB), two test JVMs |
+| commons-lang | 2,226 MiB†, 94.4 s† | 2,296 MiB†, 93.7 s† | 2,046 MiB†, 218.3 s† | 2,563 MiB†, 92.7 s† | the suite's own `-Xmx1G` JVMs (no change applies) |
+| assertj | 2,074 MiB, 45.5 s | 2,053 MiB, 44.6 s | 2,424 MiB, 59.3 s | 2,461 MiB†, 51.8 s† | assertj-core-tests' JVM 1,245, host 728 |
+| mockito-core | 1,698 MiB, 46.5 s | **1,197 MiB**, 42.4 s | its build failed here | red | host and test JVMs |
+
+Build step (`build -S`, `[java.lint]` included where the import's builds): commons-lang 1,737 →
+1,631 MiB (Maven's `package`, which lints nothing, 1,352; its lint JVMs 783 + 533 + 287 → 434 +
+344 + 337 MiB), commons-collections 1,295 → 1,009 MiB (Maven 858), mockito 1,394 → 1,399 MiB (the
+Java-only jk 1,413 here): mockito's peak was a Kotlin compile daemon (1,210 MiB) that `jk import`'s
+Gradle model query started (mockito's build logic is Kotlin) and that outlived it into the build.
+The query now compiles it in Gradle's own single-use daemon (`kotlin.compiler.execution.strategy
+=in-process`): mockito's build **450 MiB** (12.6 s), its import 3,199 / 3,113 → 2,116 MiB at the
+same wall (109.5 / 106.1 → 109.1 s), its test 1,395 MiB (a third run; 1,197 and 1,698 above).

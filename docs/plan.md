@@ -931,6 +931,26 @@ in 47.7 s. Not done:
 a sibling's tests on a member's jar (scoreboard ticket 51). Tests: `TestJavaRunnerOutOfTheTestsView`, `TestJavaVintageClassByClass`,
 `TestThreadTest`, `ClassByClassTest`, `TestRunnerOnlyRowsTest`, `TestJavaTestsRunOnANonDaemonThread`.
 
+**Test-step memory and guava's wall (branch `testmem`, worker S39, JK-EGXNS, JK-6P4WT, 2026-12-01;
+`e2e/BENCH.md` "Branch `testmem`", `docs/design/leases.md` section 11).** Read as process trees
+(`JK_E2E_SCOREBOARD_TRACE=1`): commons-io's 1.7 GiB test peak was its failed build's Checkstyle
+and SpotBugs JVMs, still running after jkd cancelled their steps (a cancelled plugin step now kills
+its fork and the tools it started); the other JVM rows' excess was two test JVMs, each growing to
+its 2 GiB ceiling and keeping a test's gigabyte (test JVMs whose heap the pack plans and the lint
+tools' JVMs now size for footprint: `GCTimeRatio=4`, free ratios 10/30; commons-collections and
+jackson-core about 0.5 GiB lower at the same walls); guava's test JVMs spent most of their time in
+jk's listener parsing unique ids (a start is now unparsed, a Vintage id skips the platform parse
+and its walk reads from the innermost segment without a regex), and the host kept the parent id of
+every case (488 MB live; now forgotten as each container ends; on a small lease it had run out of
+heap and the whole step ran again). The suites' recording no longer takes the JUnit Platform's own
+events. mockito's build peak (1,399 MiB, over the Java-only jk's) was a Kotlin compile daemon the
+Gradle import had started; the import now compiles a build's Kotlin logic in Gradle's own daemon
+(build 450 MiB, import 3.1 → 2.1 GiB). guava on `bocaminipc-1`: 762 → 594 s, peak 4,950 → 3,393 MiB (Maven there 474 s, 4,591 MiB).
+Not done: guava's remaining 120 s (the Vintage engine's per-class discovery, 161 s of guava-tests'
+JVM outside its classes, whose own time is Surefire's; its test compile inside the step; jkd's
+33 s reading results after the JVM), a remembered heap for test JVMs. Tests: `PluginForkTest`, `LauncherPathTest`, `JUnitUniqueIdsTest`, `TestWatchTest`,
+`SuiteReadsTest`, `CaseRunTest`, `TestJvmsTest`, `GradleModelQueryTest`.
+
 **Blocked rows (branch `blockedrows`, 2026-11-29).** `jk test -g` sends `tests.guard` (the
 guard's suites, then the guard lanes; a pack that does not apply it fails the job). A pack's
 describe lists `programs`; `jk <program> …` runs `jk tool run -- <program> …`, whose

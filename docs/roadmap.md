@@ -262,6 +262,13 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   JVMs at once, said), and a peak measured at a run's scale replaces the prediction from smaller
   runs. assertj's rerun failures (JK-MRAHG) are two classes racing on one file under the working
   directory, not memory: open.
+  Branch `testmem` (section 11, JK-EGXNS, JK-6P4WT): the test-step peaks over Maven were processes,
+  not reservations: a failed build's lint JVMs left running (killed now on cancel), test and tool
+  JVMs growing to their ceilings and keeping a spike (footprint collector settings now), the host
+  keeping every case's parent id (forgotten as each container ends), the Gradle import's Kotlin
+  daemon outliving it into the build (mockito's build 1,399 → 450 MiB); guava 762 → 594 s and 4,950 →
+  3,393 MiB on `bocaminipc-1` (Maven 474 s, 4,591 MiB), still 120 s over Maven's wall. A remembered heap for test JVMs is not
+  built (a ticket).
 - **jkd's memory per test case: done** (branch `casemem`, JK-DJ9N1, `e2e/BENCH.md` "Branch
   `casemem`"). jkd held each case of a run three times (about 2.6 KB resident a case; guava's 1.7
   million took it to 10 GiB). A passed case is now a 16-byte entry and a spilled line; the job lets
