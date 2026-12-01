@@ -14,6 +14,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -36,10 +37,34 @@ final class ToolPrograms {
     /** The names, as describe lists them. */
     static final List<String> NAMES = List.of("mvn", "gradle");
 
+    /** jk's {@code jk android} (SDK licences, devices): a name this release refuses, said as such. */
+    static final String ANDROID = "android";
+
+    /** What describe lists as programs: {@link #NAMES} and the refused {@link #ANDROID}. */
+    static List<String> described() {
+        return Stream.concat(NAMES.stream(), Stream.of(ANDROID))
+                .toList();
+    }
+
     /** The program {@code p}'s spec names, or null when it names none of {@link #NAMES}. */
     static @Nullable Map<String, Object> resolve(Map<String, Object> p, JkdFetch.@Nullable Caller through)
             throws InterruptedException {
         String spec = J.str(p, "spec", "").strip();
+        if (spec.equals(ANDROID)) {
+            // Refused before anything is fetched (no SDK, no licence prompt, no device).
+            return J.obj(
+                    "diagnostics",
+                    J.list(J.obj(
+                            "severity",
+                            "error",
+                            "code",
+                            "java:unsupported",
+                            "message",
+                            "jk android: not run: " + Android.NOT_BUILT + " (the Android SDK, its licences and"
+                                    + " devices come with Android support): build Android modules with Gradle and"
+                                    + " the Android Gradle Plugin meanwhile; Android is planned after the first"
+                                    + " release (docs/roadmap.md, decision 7)")));
+        }
         if (!NAMES.contains(spec)) return null;
         boolean gradle = spec.equals("gradle");
         String shown = gradle ? "Gradle" : "Maven";

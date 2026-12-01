@@ -519,9 +519,10 @@ public final class PackHostMain {
                     // jk javadoc is the client's docs verb.
                     "verbAliases",
                     J.list(J.obj("name", "javadoc", "verb", "docs")),
-                    // jk mvn and jk gradle: Maven and Gradle, provisioned, run as the user wrote them.
+                    // jk mvn and jk gradle: Maven and Gradle, provisioned, run as the user wrote them;
+                    // jk android: refused by this release with what to do (ToolPrograms).
                     "programs",
-                    new ArrayList<Object>(ToolPrograms.NAMES),
+                    new ArrayList<Object>(ToolPrograms.described()),
                     "methods",
                     J.list(
                             "deps/resolve",

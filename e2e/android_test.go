@@ -1,0 +1,76 @@
+package e2e
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// androidNotBuilt is the sentence every Android refusal carries (the owner's decision of
+// 2026-12-01: Android is not carried by 0.70.0; docs/roadmap.md decision 7). jk-examples' two
+// Android scenarios declare it (`refused = …` in their scenario.toml).
+const androidNotBuilt = "Android is not built by this release of JumpKick"
+
+// TestJavaRefusesAndroid: an Android member and an Android Gradle build are refused before any
+// work, naming what is refused, why, and what to do meanwhile: jk build and jk lock of a member
+// with an [android] table write no lock and build nothing; jk import of a Gradle build applying the
+// Android Gradle Plugin writes no jk.toml and runs no Gradle; jk android runs nothing.
+func TestJavaRefusesAndroid(t *testing.T) {
+	e := javaEnv(t)
+
+	member := t.TempDir()
+	writeAll(t, filepath.Join(member, "jk.toml"), `name = "hello-compose"
+version = "0.1.0"
+
+[java]
+version = 21
+group = "dev.example"
+
+[java.android]
+namespace = "dev.example.hello"
+compile-sdk = 36
+min-sdk = 24
+
+[java.dependencies]
+activity-compose = "androidx.activity:activity-compose:1.13.0"
+`)
+	writeAll(t, filepath.Join(member, "src/main/kotlin/dev/example/hello/Main.kt"), "package dev.example.hello\n")
+	for _, verb := range []string{"build", "lock"} {
+		r := e.jk(member, verb)
+		all := r.stdout + r.stderr
+		if r.code == 0 || !strings.Contains(all, androidNotBuilt) || !strings.Contains(all, "hello-compose") ||
+			!strings.Contains(all, "Gradle and the Android Gradle Plugin meanwhile") {
+			t.Errorf("jk %s of an Android member: want a refusal naming hello-compose, the reason and what to do: %s", verb, r)
+		}
+		// The job's own report (target/jk-results.md) may be written; nothing of a build or a lock.
+		for _, left := range []string{"jk-lock.toml", "target/classes", "target/hello-compose-0.1.0.jar"} {
+			if _, err := os.Stat(filepath.Join(member, left)); err == nil {
+				t.Errorf("jk %s of an Android member left %s: it must stop before any work", verb, left)
+			}
+		}
+	}
+
+	gradle := t.TempDir()
+	writeAll(t, filepath.Join(gradle, "settings.gradle.kts"), "rootProject.name = \"shop\"\ninclude(\":app\", \":core\")\n")
+	writeAll(t, filepath.Join(gradle, "build.gradle.kts"), "plugins {\n    alias(libs.plugins.android.application) apply false\n}\n")
+	writeAll(t, filepath.Join(gradle, "gradle/libs.versions.toml"), "[plugins]\nandroid-application = { id = \"com.android.application\", version = \"9.0.0\" }\n")
+	writeAll(t, filepath.Join(gradle, "app/build.gradle.kts"), "plugins {\n    id(\"com.android.application\")\n}\n")
+	writeAll(t, filepath.Join(gradle, "core/build.gradle.kts"), "plugins {\n    `java-library`\n}\n")
+	r := e.jk(gradle, "import")
+	all := r.stdout + r.stderr
+	if r.code == 0 || !strings.Contains(all, androidNotBuilt) || !strings.Contains(all, "app/build.gradle.kts") ||
+		!strings.Contains(all, "Android Gradle Plugin meanwhile") {
+		t.Errorf("jk import of an Android Gradle build: want a refusal naming app/build.gradle.kts, the reason and what to do: %s", r)
+	}
+	for _, left := range []string{"jk.toml", "app/jk.toml", "core/jk.toml"} {
+		if _, err := os.Stat(filepath.Join(gradle, left)); err == nil {
+			t.Errorf("jk import of an Android Gradle build wrote %s", left)
+		}
+	}
+
+	r = e.jk(member, "android", "licenses", "--yes")
+	if all := r.stdout + r.stderr; r.code == 0 || !strings.Contains(all, androidNotBuilt) {
+		t.Errorf("jk android licenses: want the refusal: %s", r)
+	}
+}

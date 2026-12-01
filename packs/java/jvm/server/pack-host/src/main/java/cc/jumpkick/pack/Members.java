@@ -323,7 +323,7 @@ final class Members {
                                     "message",
                                     battery == null
                                             ? String.valueOf(e.getMessage())
-                                            : "not built: " + battery.message(),
+                                            : J.str(p, "name", fallbackName) + ": not built: " + battery.message(),
                                     "location",
                                     J.obj("file", toml.toString()))));
         }

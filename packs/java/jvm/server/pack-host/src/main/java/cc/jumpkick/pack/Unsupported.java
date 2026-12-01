@@ -74,6 +74,8 @@ final class Unsupported {
         built(t, "train", "the AOT training run is not done by the Java pack yet");
         built(t, "node", "the module's tests do not get Node.js on PATH (a front end is a member of the node pack's)");
         built(t, "deny", "the [deny] licence and source policy is not checked by the Java pack yet");
+        // Android: refused for 0.70.0 by the owner's decision (Android), with what to do meanwhile.
+        notBuilt(t, "android", Android.NOT_BUILT + " (its [android] table): " + Android.MEANWHILE);
         // Every battery jk ships a table for: generators and frameworks change what the module
         // is; lint and minified only add a check or an artifact.
         for (Map.Entry<String, String> p : PluginTableRegistry.builtInTables().entrySet()) {
