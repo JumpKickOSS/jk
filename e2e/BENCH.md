@@ -5899,8 +5899,8 @@ states, 10 s after the build for the self-host cold one; before → after):
 
 | state | resident | heap committed / used | GC | metaspace + class | code | malloc | CDS (file) |
 |---|---|---|---|---|---|---|---|
-| a small build (`javaapp`) | 199–203 → 158–162 | 64 / 16 → 24 / 15 | 52 → 22 | 42 → 42 | 17 → 16 | 34 → 34 | 14 |
-| ten lint builds (an edit each) | 205–210 → LINTAFTER | 64 / 13 → LINTHEAP | 52 → LINTGC | 44 | 20 | 36 | 14 |
+| a small build (`javaapp`) | 199–203 → 158–162 (the final tip: 158, at load 18) | 64 / 16 → 24 / 15 | 52 → 22 | 42 → 42 | 17 → 16 | 34 → 34 | 14 |
+| ten lint builds (an edit each) | 205–210 → 157 | 64 / 13 → 20 / 13 | 52 → 22 | 44 | 20 | 36 | 14 |
 | self-host cold build | 892–927 → 495 | 486 / 331 → 106 / 66 | 66 → 27 | 91–95 → 81 | 98–107 → 97 | 79–86 → 75 | 14 |
 | self-host, kept 40 s after an ABI edit | 565–580 → 435 (one run, load 4.9) | 190–196 → 90 | | | | | |
 
