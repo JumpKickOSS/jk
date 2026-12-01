@@ -14,6 +14,11 @@ import (
 // NoBuild). A member whose pack named no roots keeps the old rule: every code file may be
 // compiled. The roots are kept in the table, so a daemon that has not planned the workspace yet
 // still knows them.
+//
+// Once some pack named roots (the workspace was planned), a code file outside every member is
+// one no build compiles too: no build of this workspace reaches it (a module an import left
+// out, say one a Maven profile adds only on another JDK). Answers name such files; a use found
+// there is shown and does not keep them from being complete.
 
 // noteRoots records the source roots w's members name, workspace-relative; a member that names
 // none keeps what was recorded. Caller holds st.mu.
@@ -55,8 +60,8 @@ func rootUnder(d, r string) (string, bool) {
 	return p, true
 }
 
-// noBuild reports whether file p is one no build compiles: its member named source roots and p
-// is under none of them, nor under a root another member compiles from outside itself (an
+// noBuild reports whether file p is one no build compiles: it is outside every member of a
+// workspace some pack named roots for, or its member named source roots and p is under none of them, nor under a root another member compiles from outside itself (an
 // extra source folder in a sibling). Caller holds st.mu.
 func (st *wsState) noBuild(p string) bool {
 	if rec := st.files[p]; rec != nil && slices.ContainsFunc(rec.Exact, func(r fragRef) bool { return r.NoFacts && r.Digest == rec.Digest }) {
@@ -65,7 +70,11 @@ func (st *wsState) noBuild(p string) bool {
 	if len(st.roots) == 0 {
 		return false
 	}
-	if _, ok := st.roots[memberOf(st.ws.Members, p)]; !ok {
+	d := memberOf(st.ws.Members, p)
+	if d == "" && len(st.ws.Members) > 0 {
+		return true // outside every member of a planned workspace
+	}
+	if _, ok := st.roots[d]; !ok {
 		return false
 	}
 	for _, roots := range st.roots {

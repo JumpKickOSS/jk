@@ -111,3 +111,46 @@ func TestNoFactsFileIsNoBuild(t *testing.T) {
 		t.Error("a file with exact facts is still one no build compiles")
 	}
 }
+
+// A code file outside every member of a workspace its packs planned (a module an import left out:
+// assertj's Groovy and Kotlin tests, which a Maven profile adds only on JDKs before 24) is one no
+// build of the workspace compiles: named as read by a parser only, not against the answer's
+// completeness, never awaiting a compile. Before any pack named roots it still counts against it.
+func TestOutsideEveryMemberIsNoBuild(t *testing.T) {
+	const outside = "package p;\nclass D {\n  void use() { new A().run(); }\n}\n"
+	for _, tc := range []struct {
+		name     string
+		roots    []string
+		complete bool
+		noBuild  int
+	}{
+		{"planned", []string{"src"}, true, 1},
+		{"no roots named", nil, false, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root, state := t.TempDir(), t.TempDir()
+			writeFile(t, root, "m/src/A.java", srcA)
+			writeFile(t, root, "m/src/B.java", srcB)
+			writeFile(t, root, "left-out/src/p/D.java", outside)
+			report := filepath.Join(root, "target", "m", "compile-graph.jsonl")
+			writeReport(t, report, map[string]string{"src/A.java": srcA, "src/B.java": srcB})
+			src := &rootsSource{reportSource: reportSource{root: root, report: report, listed: true}, roots: tc.roots}
+			s := newService(t, state, src, nil)
+			v, err := s.Graph(context.Background(), root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			r := query.Usages(v.Graph, "A.run()")
+			if r.Complete != tc.complete || r.Coverage.NoBuild != tc.noBuild || v.Graph.NoBuild("left-out/src/p/D.java") != (tc.noBuild > 0) {
+				t.Errorf("complete %v no-build %d (NoBuild(D) %v), want %v %d (coverage %+v)\n%s", r.Complete, r.Coverage.NoBuild,
+					v.Graph.NoBuild("left-out/src/p/D.java"), tc.complete, tc.noBuild, r.Coverage, r.Text(0))
+			}
+			if tc.noBuild > 0 && !strings.Contains(r.Text(0), "outside every member") {
+				t.Errorf("the answer does not say the file is outside every member:\n%s", r.Text(0))
+			}
+			if len(v.Uncompiled) > 0 {
+				t.Errorf("files awaiting a compile: %v", v.Uncompiled)
+			}
+		})
+	}
+}

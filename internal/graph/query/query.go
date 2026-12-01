@@ -75,7 +75,7 @@ func (gp *gaps) noBuildLine(c graph.Coverage) string {
 	if c.NoBuild == 0 {
 		return ""
 	}
-	s := fmt.Sprintf("%s no build compiles (outside every source folder of %s member, or left out by %s toolchain) %s read by a parser only: %s",
+	s := fmt.Sprintf("%s no build compiles (outside every member or every source folder of %s member, or left out by %s toolchain) %s read by a parser only: %s",
 		count(c.NoBuild, "file"), map[bool]string{true: "its", false: "their"}[c.NoBuild == 1], map[bool]string{true: "its", false: "their"}[c.NoBuild == 1],
 		map[bool]string{true: "was", false: "were"}[c.NoBuild == 1], strings.Join(gp.noBuild, ", "))
 	if c.NoBuild > len(gp.noBuild) {
