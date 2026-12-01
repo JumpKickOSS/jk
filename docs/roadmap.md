@@ -286,6 +286,14 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   sent; jk's renderers get no frame for a passing case. 300,000 cases: 784 → 76 MiB; a million:
   89 MiB; 300,000 JUnit cases through the Java pack: 718–741 → 53–54 MiB; the walls level or
   under main's (bocaminipc-1, alternating, three rounds).
+- **Test results replay from their first run: done** (branch `testkeys`, JK-AW9NE, `e2e/BENCH.md`
+  "Branch `testkeys`"). A suite's result was keyed on what earlier runs had recorded it to read, so
+  the run that first found a read was never stored: `jk test` after `jk build` ran the suite again
+  (petclinic three times before a replay). Now a two-level key: the worker reports what a run read,
+  jkd stores under the key those reads give and keeps the read set under the planned key. The first
+  `jk test` after a build replays, as the Java-only jk's did (fixture 0.03 s, old 0.16 s;
+  petclinic 0.46 s, old 0.18 s); a variable the tests never read never reruns them. Read sets stay
+  on the host (the remote tier gets none): a follow-up.
 - **The Java pack's own suite: green, not gated** (branch `packsuite`, JK-KEBS9). All 44 modules
   of `packs/java/jvm` under the pinned jk: 136 failures on main (files of jk-java's root, a
   private home's temp paths), none now; `scripts/ci/java-pack-tests.sh` runs it (`docs/plan.md`

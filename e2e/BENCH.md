@@ -4807,3 +4807,54 @@ assertj-core-kotlin's test compile (16.4 s) beside it; whether the Kotlin compil
 is unread. jkd stayed at most 180 MiB resident over guava's 1.7 million cases (scoreboard ticket
 37 not seen). Losses, the three largest memory losses read from the traces, and the tickets
 (60–62): `docs/scoreboard.md` "What this run says".
+
+## Branch `testkeys`: the first `jk test` after `jk build` replays (2026-12-01, worker S50)
+
+Tickets JK-AW9NE (the first test after a build ran again) and JK-BV59S (`TestJavaDebugTestJVM`'s
+hang). Fedora desktop (24 threads, 30 GiB), other workers beside, one run per cell, the one-minute
+load in brackets. Fresh private homes and empty stores per system and project (network on, nothing
+seeded); `env -i` with a private `HOME`; walls are the client's. Systems: **main** (`5b35188b`, its
+assembled pack), **tip** (this branch before the rebase onto `60b6e0ed`, its pack), **old** (the
+Java-only jk 0.60.0 that `packs/java/build-home.sh` pins). Script `/var/tmp/s50/scripts/measure.sh`
+(removed with the scratch).
+
+**Same work.** The old jk's `jk build` runs the unit tests (its `run-tests` task, 4 tests on the
+fixture), as the Go jk's does (`java:test`); its `jk test` after it says "tests up-to-date". So
+the comparison below is of the same suite, run once by the build, then asked for again.
+
+Fixture: `e2e/testdata/javaapp` with a suite that reads a data file and looks up one variable
+(`ReplayReadsTest`, the old jk's copy with its flat manifest). spring-petclinic at the scoreboard's
+pin, imported, its H2 suite (the MySQL and Postgres Testcontainers classes removed, as the
+scoreboard's Maven run excludes them; with them the suite fails without Docker and no system
+caches a red run). Spring Boot lists the environment's names and reads values through the map.
+
+| project | system | `jk build` (tests run) | first `jk test` | second `jk test` |
+|---|---|---|---|---|
+| fixture | main | 2.78 s | 0.44 s, **ran** (7.6) | 0.03 s, cached |
+| | tip | 2.65 s | 0.03 s, cached (7.6) | 0.02 s, cached |
+| | old | 6.24 s | 0.16 s, replayed (7.4) | 0.09 s, replayed |
+| fixture, from clean (`test`, `test`) | main | — | 2.66 s, ran | 0.44 s, **ran again** (7.4) |
+| | tip | — | 2.89 s, ran | 0.03 s, cached (6.9) |
+| | old | — | 6.22 s, ran | 0.17 s, replayed (6.7) |
+| spring-petclinic (H2 suite) | main | 30.1 s | 6.9 s, **ran** (6.8) | 7.3 s, **ran** (8.1) |
+| | tip | 33.6 s | 0.46 s, cached (5.0) | 0.36 s, cached |
+| | old | 22.1 s | 0.18 s, replayed (5.0) | 0.15 s, replayed |
+| spring-petclinic, from clean | tip | — | 23.8 s, ran | 0.44 s, cached (3.7) |
+
+- **Cause (main).** A test result's key held what earlier runs had recorded the suite to read
+  (`TestInputs`: the variables as env inputs, the files' digest, the names token for a listing
+  suite); a run that read anything its key did not hold reported `uncacheable` and jkd stored
+  nothing. The record of reads only exists after a run, so the build's run was never stored and
+  the first `jk test` ran again. On petclinic it took three runs: the build's found the listing,
+  the next a value read through the map ("the tests read 1 input(s) their key did not hold yet"),
+  the third said nothing of the kind, so it was stored (a fourth request was not run): main runs
+  petclinic's suite three times where the old jk ran it once.
+- **Fix (tip).** A two-level key in jkd: the worker reports what a run read beyond the planned
+  key (`ExecuteResult.reads`), jkd values those reads now and stores the result under the planned
+  key's material plus them, keeping the read set under the planned key; a lookup values each kept
+  set again. The planned key holds none of what was discovered.
+- **Against the old jk.** Every second request now replays, as the old's did. The replay's wall
+  is 0.03 s on the fixture (old 0.16 s) and 0.36–0.46 s on petclinic (old 0.15–0.18 s: a loss of
+  about 0.3 s on a replay there, jkd's plan of an imported Spring Boot member, not looked into).
+  petclinic's build: 33.6 s against the old's 22.1 s on a cold home is a resolve and import
+  difference, not this branch's (main 30.1 s; one run each).
