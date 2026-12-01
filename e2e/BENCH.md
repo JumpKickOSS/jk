@@ -5605,6 +5605,11 @@ mirror window in each fresh home, so both runs sent the build's requests to the 
 | before | 0 (cooling) | 1,015 | 118 | 119 | 13.3 s | 14.3 s | 30 rows, `central+https://repo.maven.apache.org/maven2/` |
 | after | 0 (cooling) | 1,013 | 120 | 119 | 11.6 s | 29.9 s | byte-identical to before (bar `generated-by`) |
 | after, `settings.xml` mirror of central at Google's URL | 0 | 1,452 | 111 | 112 | 29.7 s | 72.6 s | identical: no mirror URL in it |
+| after, jkd's cap at 32 (the tip, load 4.7) | 0 (cooling) | 1,007 | 115 | 121 | 12.6 s | 0 | identical |
+
+The tip's one refusal (jkd's log now names the file) was a version list,
+`org/mockito/mockito-inline/maven-metadata.xml`, during `jk import`: version lists are the
+requests that still go to Central first by design.
 
 What the fix changes is the case the window hid: outside it, main's pack asked Central for the
 `.sha1` of every unpinned file a cold lock downloads (about half of the ~1,000 mirror requests

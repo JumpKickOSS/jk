@@ -2498,7 +2498,7 @@ reruns on a repeat `jk test -g` (JK-A61NN, the other suites replay).
 - *One host ledger per jkd* (`internal/pipeline/netledger.go`): a 429's cooldown is the daemon's,
   shared by every workspace's `fetch/get` and by package downloads (which retried a 429 five times,
   waiting up to 2 min each); a Retry-After is bounded to an hour; a host that refused gets 2
-  requests at once instead of 8. Each job's outcome carries its traffic by host (`network`:
+  requests at once instead of 32. Each job's outcome carries its traffic by host (`network`:
   requests, 429s, requests not sent, time waited, cooldown end), a host that refused it is said
   once as a note, and `jk status` lists every host since jkd started (`netledger_test.go`).
 - *Reference arms on the mirror.* The scoreboard gives Maven a private `settings.xml` (`-s`) and
