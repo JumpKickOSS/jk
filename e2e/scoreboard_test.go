@@ -40,6 +40,9 @@ import (
 //	JK_E2E_SCOREBOARD_JK=0    leave the Go jk out (a reference-only run)
 //	JK_E2E_SCOREBOARD_RETEST=1 both jks test a second time (--rerun, same home): step "retest"
 //	JK_E2E_SCOREBOARD_REPLAY=1 the Go jk tests once more as asked (same home and tree): step "replay"
+
+//	JK_E2E_SCOREBOARD_TEST=0  the Go jk's test step left out: the graph question asked after the build
+//	                          (what a graph re-measure needs: jkd's background compile builds the tests)
 //	JK_E2E_JDKS=<dir>         where the reference tools' JDKs are found (default ~/.jdks)
 //	JK_E2E_SCOREBOARD_TRACE=1 also every sample's processes, per step, to <work>/logs/<project>/<system>-<step>.trace:
 //	                          "<ms> <pid> <ppid> <rss KiB> <comm>" lines, a "# <ms> <pid> <cmdline>" line on a
@@ -148,6 +151,8 @@ type sbStep struct {
 	Note     string   `json:"note,omitempty"`
 	// TestJDKs are the runtimes the plan said ran the tests ("tests run on <identity>: <members>").
 	TestJDKs []string `json:"testJdks,omitempty"`
+	// Verdict is the Java-only jk's usages answer judged by sbGraphVerdict (step "usages").
+	Verdict string `json:"verdict,omitempty"`
 }
 
 // sbGraph is the answer to the project's usages question: the first, and the last of the asks
@@ -164,9 +169,11 @@ type sbGraph struct {
 	Files     int            `json:"files,omitempty"`
 	Note      string         `json:"note,omitempty"`
 	// Why is the answer's completeness line: what it lacks, by file and member.
-	Why   string  `json:"why,omitempty"`
-	Error string  `json:"error,omitempty"`
-	WallS float64 `json:"wallS"`
+	Why string `json:"why,omitempty"`
+	// Verdict is sbGraphVerdict's judgment of the answer, the rule both jks are judged by.
+	Verdict string  `json:"verdict,omitempty"`
+	Error   string  `json:"error,omitempty"`
+	WallS   float64 `json:"wallS"`
 	// PeakMiB is the largest sum of the run's resident sets while it was asked (a background
 	// compile the question started included), JkdPeakMiB jkd's own; sampled every 250 ms.
 	PeakMiB    int64 `json:"peakMiB,omitempty"`
@@ -419,6 +426,10 @@ func scoreJK(t *testing.T, src, logs string, p realProject, limit time.Duration,
 		st.Note = joinNote(st.Note, "after declaring [java.application] main (refused as imported: no main class for the Boot jar)")
 	}
 	if !st.OK {
+		return
+	}
+	if os.Getenv("JK_E2E_SCOREBOARD_TEST") == "0" {
+		res.Graph = askUsages(e, dir, logs, p.usages, markers)
 		return
 	}
 	// Every system runs every test it can: jk's --continue (it stops a member's other test steps
@@ -770,6 +781,7 @@ func askUsages(e *env, dir, logs, query string, markers []string) *sbGraph {
 			if c, ok := ans["coverage"].(map[string]any); ok {
 				g.Files = intOf(c["files"])
 			}
+			g.Verdict = sbGraphVerdict(g.Complete, g.Why)
 		}
 		g.WallS = time.Since(t0).Seconds()
 		if (g.OK && (g.Complete || g.Tier == "exact")) || time.Since(t0) > 2*time.Minute {
@@ -1175,6 +1187,26 @@ func scoreOldJK(t *testing.T, work, src, logs string, p realProject, limit time.
 	// it is complete) are the note.
 	st, text = run("usages", "code", "usages", p.usages)
 	st.Note = oldUsagesHead(text)
+	if st.OK && strings.Contains(st.Note, "Usages of ") {
+		st.Verdict = sbGraphVerdict(strings.Contains(st.Note, " / Complete"), st.Note)
+	}
+}
+
+// sbGraphVerdict is the rule both jks' usages answers are judged by: "complete"; "not complete:
+// dynamic calls named" when the answer says it is not complete because calls a language
+// dispatches at run time by name (dynamic Groovy) could not be bound, and lists them as inferred
+// (the Java-only jk: "Not complete: dynamic Groovy (…) calls methods by name at run time"; the Go
+// jk: "N calls are dynamic Groovy (resolved at run time), listed as inferred"); else "not
+// complete". An answer naming its dynamic calls is not complete: such a call may reach the method
+// whatever the receiver's type, so no answer that holds one counts every use as bound.
+func sbGraphVerdict(complete bool, why string) string {
+	switch {
+	case complete:
+		return "complete"
+	case strings.Contains(why, "dynamic Groovy"):
+		return "not complete: dynamic calls named"
+	}
+	return "not complete"
 }
 
 // oldUsagesHead is the Java-only jk's usages answer's head: its "Usages of" line and the line
@@ -1469,10 +1501,11 @@ func sbTableRow(r *sbResult) string {
 		if r.Graph.OK {
 			verified := r.Graph.Tally["bound"] // type-checked; a syntactic "declared" is not
 			g = fmt.Sprintf("%s: %d sites, %d verified", r.Graph.Tier, r.Graph.Sites, verified)
-			if r.Graph.Complete {
+			switch v := sbGraphVerdict(r.Graph.Complete, r.Graph.Why); v {
+			case "complete":
 				g += ", complete"
-			} else {
-				g += ", **not complete**"
+			default:
+				g += ", **" + v + "**"
 			}
 			if r.Graph.FirstTier != r.Graph.Tier {
 				g += fmt.Sprintf(" (first answer %s; %d asks, %.0f s)", r.Graph.FirstTier, r.Graph.Asks, r.Graph.WallS)
@@ -1480,6 +1513,9 @@ func sbTableRow(r *sbResult) string {
 		} else {
 			g = "**error**: " + sbShort(r.Graph.Error)
 		}
+	}
+	if u := step(r.Old, "usages"); u != nil && u.Verdict != "" {
+		g += "; Java-only jk: " + u.Verdict
 	}
 	walls := func(f func(*sbStep) string) string {
 		return strings.Join([]string{f(jt), f(rt), f(ot)}, " / ")
@@ -1601,5 +1637,24 @@ func TestScoreboardParsers(t *testing.T) {
 	}
 	if got := importNote("  1. maven-enforcer-plugin not imported\n  2. lint plugins: became [lint]\n  3. x: skipped; y\n"); got != "report: 3 items, 2 not mapped" {
 		t.Errorf("importNote: %q", got)
+	}
+}
+
+// Both jks' usages answers are judged by one rule (sbGraphVerdict): the Java-only jk's and the Go
+// jk's words for dynamic Groovy read alike, and an answer naming its dynamic calls is not complete.
+func TestScoreboardGraphVerdict(t *testing.T) {
+	for _, c := range []struct {
+		complete bool
+		why      string
+		want     string
+	}{
+		{true, "Complete: a type checker read every file …", "complete"},
+		{false, "Usages of Publisher.send(): 0 in main sources, 0 in tests. / Not complete: dynamic Groovy (13 sources that can see it, not @CompileStatic) calls methods by name at run time", "not complete: dynamic calls named"},
+		{false, "Not complete: 3 calls are dynamic Groovy (resolved at run time), listed as inferred; 2 files no build compiles …", "not complete: dynamic calls named"},
+		{false, "Not complete: 2 of 3242 files have only syntactic facts …", "not complete"},
+	} {
+		if got := sbGraphVerdict(c.complete, c.why); got != c.want {
+			t.Errorf("sbGraphVerdict(%v, %q) = %q, want %q", c.complete, c.why, got, c.want)
+		}
 	}
 }
