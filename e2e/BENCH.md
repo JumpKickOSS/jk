@@ -4880,3 +4880,46 @@ jkd's log, then fails (that path was not forced).
 tree peak 1,957 MiB, warm no-op 0.38 s, body edit 0.47 s, ABI edit 10.1 s, body edit after the
 idle-out 1.3 s; against `together`'s last run (36.6 s, 2,052 MiB, 0.39, 0.44,
 9.8 s) level. Its builds skip the tests (`build -S`), so nothing of this branch is on their path.
+
+## Branch `noop`: the self-host no-op back under 0.34 s (JK-SDWVW, 2026-12-01)
+
+The warm no-op (`selfhost.noop.wall`) read 0.33–0.34 s on every tip through `5d88f462` and 0.39 s
+from `e550f696` (branch `quarkus`) on. A/B on BocaBox under the heavy and self-host locks, each run
+started when the 1-minute load was under 3 (it read 3–5 by the no-op), each tree with its own
+assembled pack, rounds alternating:
+
+| tip | warm no-op | its plan | no-op tree peak | body edit | cold |
+|---|---|---|---|---|---|
+| `5d88f462` (before quarkus) | 0.339 / 0.332 / 0.339 s | 124–132 ms | 1,327–1,643 MiB | 0.41–0.43 s | 35.5–36.3 s |
+| `e550f696` (quarkus) | 0.385 / 0.377 / 0.383 s | 167–175 ms | 1,359–1,825 MiB | 0.41–0.44 s | 35.7–36.8 s |
+| main `60b6e0ed` | 0.383 / 0.386 / 0.386 s | 173–177 ms | 1,330–1,588 MiB | 0.43–0.44 s | 36.0–36.4 s |
+| this branch | **0.204 / 0.205 / 0.200 s** | **24–30 ms** | 1,343–1,462 MiB | 0.41–0.45 s | 35.9–37.6 s |
+
+The step was real at low load and lay wholly in the plan (+46 ms; the actions' part, 213–215 ms,
+was the same on both sides), and only on the first no-op after the cold build: later no-ops planned
+in 16–17 ms on both. Timed by phase in a traced jkd (both sides run the same Go code):
+
+- **Reading `jk-lock.toml`: 72 ms before, 127 ms after.** The cold build writes the lock, so the
+  next build reads it again, and the TOML index asked go-toml's `Shape` for every key's position,
+  which scans the file from its first byte each time: quadratic, and the Quarkus plugin's pinned
+  closures grew the lock by a third (3,443 → 4,588 lines). Positions now come from a line index:
+  a 312 KB lock reads in 7 ms (530 ms before), 1.26 MB in 26 ms (9 s). Guard:
+  `TestParseLockIsLinear` (fails at 17×, passes at about 4×).
+- **Plan-cache entries re-verified by content: 43 ms on both sides.** The tree is copied just
+  before the cold build, so 45 entries' stamps were racy and the first no-op re-hashed the lock in
+  each and re-listed every source directory (1,361). Entries with racy stamps are now checked once
+  more in the background once the 2 s window has passed. Guard: `TestPlanCacheSettlesRacyInputs`.
+- **Every output of the cold build hashed again: 7,110 files, 320 MB, on both sides.** An action's
+  outputs are hashed the moment it writes them, inside the window, so their digests were not
+  remembered and the next build hashed them all. Such files are now hashed again in the
+  background after the window and remembered. Guard: `TestRacyDigestIsSettled`.
+
+Not a cause: 45 members instead of 44, plugin forks or shape queries (a no-op from the plan cache
+asks the host nothing; zero actions ran on both sides, all 133/136 steps `cached`), the packager's
+declared outputs.
+
+Left: outputs written in the cold build's last 2 s (the pack host's 57 MB zip, the engine's
+assembly, the lib-dir jars: 277 files, 148 MB) are still racy for a no-op started at once, and
+each back-to-back no-op in that window hashes them (the extra no-ops here, 0.14 s each, the 5th
+0.11 s on the old tips once the window passed); by hand, seconds later, a no-op of this tree is
+0.09 s.

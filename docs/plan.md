@@ -1066,6 +1066,13 @@ jk-examples 02-services/spring-boot-jpa-enhanced passes lock, build, test (6 cas
 04-clients/javafx-desktop passes lock, build, test (3) and guard, and its `jk run` stops at "Unable
 to open DISPLAY" as jk 0.60.0's does here (`e2e/BENCH.md`, "Branch `batteries2`").
 
+**The no-op after a build (branch `noop`, JK-SDWVW, 2026-12-01; `e2e/BENCH.md` "Branch `noop`").**
+The self-host warm no-op is 0.20 s (0.38–0.39 s on main, 0.33–0.34 s before `quarkus`): jk-lock.toml
+reads in linear time (its TOML position index was quadratic: 127 ms for the self-host lock), and
+plan-cache stamps and output digests taken inside the racy window are verified once more in the
+background after it, so the build after a build reads them by stat. Tests: `TestParseLockIsLinear`,
+`TestDocumentPositionsAreTheParsers`, `TestPlanCacheSettlesRacyInputs`, `TestRacyDigestIsSettled`.
+
 **The scenarios that still failed (branch `rows3`, worker S23, JK-RM3D1, JK-VV62Q, JK-XZR95,
 JK-Y4SZB, JK-H8AW4, JK-01Z3N, JK-GTPA4, 2026-11-30).** 13 of 13 templates and 40 of 49 scenarios
 pass every check (`docs/parity-audit.md` section 10, a local jk-examples patch for its stale pins).
