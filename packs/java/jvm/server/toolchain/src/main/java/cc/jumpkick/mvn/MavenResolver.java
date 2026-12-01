@@ -6,6 +6,7 @@ import cc.jumpkick.compat.DistMirrors;
 import cc.jumpkick.compat.ToolDistribution;
 import cc.jumpkick.compat.ToolRegistry;
 import cc.jumpkick.compat.WrapperDistribution;
+import cc.jumpkick.model.RepositorySpec;
 import cc.jumpkick.version.Versions;
 import java.io.IOException;
 import java.net.URI;
@@ -87,9 +88,8 @@ public final class MavenResolver {
                 BuildTool.MAVEN, version, uri, archiveType, pin, null, installKey(uri, version, pin, file));
     }
 
-    /** Central's two names for Apache Maven's own distributions. */
-    static final List<URI> OFFICIAL_BASES =
-            List.of(URI.create("https://repo.maven.apache.org/maven2/"), URI.create("https://repo1.maven.org/maven2/"));
+    /** Where Apache Maven's own distributions are published: Central, by its one address. */
+    static final List<URI> OFFICIAL_BASES = List.of(RepositorySpec.MAVEN_CENTRAL.url());
 
     /**
      * Null when {@code uri} is Apache Maven's own distribution of {@code version} (zip or tar.gz,

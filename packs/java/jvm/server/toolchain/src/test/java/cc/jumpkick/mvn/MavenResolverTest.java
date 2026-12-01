@@ -132,7 +132,7 @@ class MavenResolverTest {
         Path shared = registry.installDir(BuildTool.MAVEN, "3.9.6");
         for (String url : List.of(
                 "https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/3.9.6/apache-maven-3.9.6-bin.zip",
-                "https://repo1.maven.org/maven2/org/apache/maven/apache-maven/3.9.6/apache-maven-3.9.6-bin.tar.gz")) {
+                "https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/3.9.6/apache-maven-3.9.6-bin.tar.gz")) {
             Files.writeString(props, "distributionUrl=" + url + "\n");
             ToolDistribution dist = Objects.requireNonNull(MavenResolver.fromWrapperProperties(props));
             assertThat(dist.installKey()).as(url).isNull();
@@ -146,7 +146,9 @@ class MavenResolverTest {
             assertThat(dist.version()).isEqualTo("3.9.6");
             assertThat(dist.installKey()).as(url).endsWith("-sha256-" + "c".repeat(64));
             assertThat(registry.installDir(dist)).isNotEqualTo(shared);
-            assertThat(String.valueOf(Objects.requireNonNull(registry.installDir(dist).getParent()).getFileName()))
+            assertThat(String.valueOf(
+                            Objects.requireNonNull(registry.installDir(dist).getParent())
+                                    .getFileName()))
                     .isEqualTo("maven-wrapper");
         }
     }
