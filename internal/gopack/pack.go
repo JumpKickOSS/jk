@@ -38,9 +38,17 @@ type Options struct {
 	Dir string
 	// CacheProg is the GOCACHEPROG command line actions run go with, e.g.
 	// `${pack}/jk-gocacheprog -dir <cache>/gocacheprog -cas <cas>` (an exec env value: jkd
-	// substitutes ${pack}). Empty: made at pack/describe from its cache offer and Dir, when
-	// both are there; else the go command keeps its own cache.
+	// substitutes ${pack}). Empty: made at pack/describe from its cache offer and Dir when
+	// CacheThroughCAS is set and both are there; else the go command keeps its own cache.
 	CacheProg string
+	// CacheThroughCAS routes the go command's cache through jk's CAS (GOCACHEPROG) when
+	// pack/describe offers one (jkd: JK_GO_CACHEPROG=1). Off by default: the go command's own
+	// cache is the one a go build by hand uses too, and the cache program cost what jk must not
+	// add to the tool it wraps (helm, bocaminipc-2: a cold build +0.3-0.5 s, the test step after
+	// it +0.9-1.2 s, go's own replay of a passed suite 1.12 → 1.32 s: every body base64 on one
+	// pipe, written one at a time under the go command's lock, and hashed again). What it buys, a
+	// fresh GOCACHE served from the CAS and a shared remote cache, is the opt-in's.
+	CacheThroughCAS bool
 	// GraphCacheProg is the GOCACHEPROG command line the exact graph pass (graph/extract) runs go
 	// list with, placeholders expanded (it runs inside the pack, not as an exec action): the
 	// build's own, so the export data the pass needs is what builds compiled. Empty: made with
@@ -305,7 +313,7 @@ func (p *Pack) describe(ctx context.Context, in protocol.DescribeParams) (protoc
 		if p.opts.CacheDir == "" {
 			p.opts.CacheDir = c.Dir
 		}
-		if p.opts.CacheProg == "" && c.CAS != "" && p.opts.Dir != "" && isFile(filepath.Join(p.opts.Dir, exeName(CacheHelper))) {
+		if p.opts.CacheProg == "" && p.opts.CacheThroughCAS && c.CAS != "" && p.opts.Dir != "" && isFile(filepath.Join(p.opts.Dir, exeName(CacheHelper))) {
 			p.opts.CacheProg = cacheProgLine("${pack}", p.opts.Dir, filepath.Join(c.Dir, "gocacheprog"), c.CAS)
 			p.opts.GraphCacheProg = cacheProgLine(p.opts.Dir, "", filepath.Join(c.Dir, "gocacheprog"), c.CAS)
 		}

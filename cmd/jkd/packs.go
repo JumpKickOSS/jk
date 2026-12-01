@@ -20,7 +20,9 @@ func builtinPacks(version string) []pipeline.InProcessPack {
 	if exe, err := os.Executable(); err == nil {
 		dir = filepath.Dir(exe)
 	}
-	opts := gopack.Options{Version: version, Dir: dir}
+	// The go command keeps its own cache unless JK_GO_CACHEPROG=1 routes it through jk's CAS
+	// (gopack.Options.CacheThroughCAS says why that is not the default).
+	opts := gopack.Options{Version: version, Dir: dir, CacheThroughCAS: os.Getenv("JK_GO_CACHEPROG") == "1"}
 	nopts := nodepack.Options{Version: version}
 	return []pipeline.InProcessPack{{
 		Descriptor: gopack.New(opts).Descriptor(),

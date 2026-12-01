@@ -24,20 +24,23 @@ func TestQuoteField(t *testing.T) {
 	}
 }
 
-// The pack reaches jkd's cache as every pack does, through pack/describe's offer: with its helper
-// shipped in its directory, builds run go with GOCACHEPROG on the offered directory and CAS, and
-// the exact pass with the same line expanded; without the helper, or without an offer, the go
-// command keeps its own cache (review N1).
+// The pack reaches jkd's cache as every pack does, through pack/describe's offer: opted in, with
+// its helper shipped in its directory, builds run go with GOCACHEPROG on the offered directory and
+// CAS, and the exact pass with the same line expanded; without the helper, without an offer, or
+// not opted in (the default: the cache program cost the go command's own cold build, test step
+// and replay), the go command keeps its own cache (review N1).
 func TestCacheOfferMakesGOCACHEPROG(t *testing.T) {
 	cases := []struct {
 		name         string
 		helper       bool
 		offer        bool
+		optIn        bool
 		build, graph string
 	}{
-		{"helper and offer", true, true, "${pack}/jk-gocacheprog -dir /c/go/gocacheprog -cas /c/cas", "<dir>/jk-gocacheprog -dir /c/go/gocacheprog -cas /c/cas"},
-		{"no helper", false, true, "", ""},
-		{"no offer", true, false, "", ""},
+		{"helper and offer", true, true, true, "${pack}/jk-gocacheprog -dir /c/go/gocacheprog -cas /c/cas", "<dir>/jk-gocacheprog -dir /c/go/gocacheprog -cas /c/cas"},
+		{"no helper", false, true, true, "", ""},
+		{"no offer", true, false, true, "", ""},
+		{"not opted in", true, true, false, "", ""},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -47,7 +50,7 @@ func TestCacheOfferMakesGOCACHEPROG(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			p := New(Options{Dir: dir})
+			p := New(Options{Dir: dir, CacheThroughCAS: c.optIn})
 			in := protocol.DescribeParams{JkdVersion: "1", Platform: linuxAmd64}
 			if c.offer {
 				in.Cache = &protocol.PackCache{Dir: "/c/go", CAS: "/c/cas"}

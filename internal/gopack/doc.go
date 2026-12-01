@@ -37,7 +37,8 @@
 //	gograph    the exact-tier extractor
 //
 // cmd/jk-gocacheprog is the binary GOCACHEPROG names (Options.CacheProg, with ${pack} for the
-// directory it ships in). Actions write the go command's JSON streams to a declared report output
+// directory it ships in), when the go command's cache goes through jk's CAS: opted in
+// (Options.CacheThroughCAS, jkd's JK_GO_CACHEPROG=1); by default the go command keeps its own. Actions write the go command's JSON streams to a declared report output
 // (Exec.stdout/stderr) and declare it in Action.reports, so jkd hands it to test/collect after the
 // action ends, success or failure, and again on a cache hit.
 package gopack
