@@ -138,10 +138,9 @@ public final class PackWorkerMain {
         rpc.on("worker/trim", (p, c) -> {
             // As jk's resident compiler trims: stamps and decoded producer analyses go, then a
             // collection, only with nothing in flight.
-            HostSettle.trimIfIdle(() -> w.inflight.get() == 0);
+            HostSettle.trim(p != null && J.bool(p, "runEnded"), () -> w.inflight.get() == 0);
             if (Langs.POOL.equals(pool)) w.releaseLater();
             else if (POOL_JAVAC.equals(pool)) CompilerSettle.later(w.inflight, w.started);
-            System.gc();
             return w.report();
         });
         rpc.on("worker/shutdown", (p, c) -> {

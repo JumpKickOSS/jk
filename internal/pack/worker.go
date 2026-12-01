@@ -267,12 +267,13 @@ const DefaultTrimAfter = 5 * time.Second
 // trimIdle sends worker/trim to w when it has been idle Config.TrimAfter since a run that ended at since,
 // unless that spell was trimmed already. It does not wait for the answer.
 func (m *Manager) trimIdle(w *worker, since, now time.Time) {
-	m.trimIdleAfter(w, since, now, m.cfg.TrimAfter)
+	m.trimIdleAfter(w, since, now, m.cfg.TrimAfter, protocol.TrimParams{})
 }
 
 // trimProcess trims, without the idle wait, every idle worker of the process key names
-// ("<pack>/<process>"): a run has nothing left for it.
-func (m *Manager) trimProcess(key string) {
+// ("<pack>/<process>"): a run has nothing left for it. runEnded says the run ended (Executor.Done):
+// the process gives nothing back while anything else runs in it.
+func (m *Manager) trimProcess(key string, runEnded bool) {
 	if m.cfg.TrimAfter < 0 {
 		return
 	}
@@ -283,11 +284,13 @@ func (m *Manager) trimProcess(key string) {
 		return
 	}
 	now := m.cfg.Clock.Now()
-	pool.EachIdle(func(w *worker, since time.Time) { m.trimIdleAfter(w, since, now, 0) })
+	pool.EachIdle(func(w *worker, since time.Time) {
+		m.trimIdleAfter(w, since, now, 0, protocol.TrimParams{RunEnded: runEnded})
+	})
 }
 
 // trimIdleAfter is trimIdle with the idle wait after.
-func (m *Manager) trimIdleAfter(w *worker, since, now time.Time, after time.Duration) {
+func (m *Manager) trimIdleAfter(w *worker, since, now time.Time, after time.Duration, p protocol.TrimParams) {
 	if after < 0 || w.ep == nil || now.Sub(since) < after || !w.Alive() {
 		return
 	}
@@ -298,7 +301,7 @@ func (m *Manager) trimIdleAfter(w *worker, since, now time.Time, after time.Dura
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		if r, err := w.trim(ctx); err == nil {
+		if r, err := w.trim(ctx, p); err == nil {
 			m.logf("%s trimmed: %s resident", w.label, proc.FormatBytes(r.RSSBytes))
 		}
 		m.record(w)
@@ -306,10 +309,14 @@ func (m *Manager) trimIdleAfter(w *worker, since, now time.Time, after time.Dura
 }
 
 // trim is worker/trim.
-func (w *worker) trim(ctx context.Context) (protocol.WorkerReport, error) {
+func (w *worker) trim(ctx context.Context, p protocol.TrimParams) (protocol.WorkerReport, error) {
 	var r protocol.WorkerReport
 	w.calls.Add(1)
-	err := w.ep.conn.Call(ctx, "worker/trim", nil, &r)
+	var params any // an idle trim sends no params
+	if p.RunEnded {
+		params = p
+	}
+	err := w.ep.conn.Call(ctx, "worker/trim", params, &r)
 	if err == nil {
 		w.report.Store(&r)
 		w.retire.Store(r.Retire && r.Inflight == 0)

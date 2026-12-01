@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.lang.reflect.Field;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -93,6 +94,48 @@ class PackWorkerMainTest {
             compiles.setBoolean(null, was);
             last.set(0);
         }
+    }
+
+    /**
+     * What the idle compiler closes 25 s after its trim, and the trim that ends a run: never with a
+     * compile, a test run or a plugin step in flight in this JVM, and none starts while it runs.
+     */
+    @Test
+    void theIdleSettleRunsOnlyWhenNothingRuns() throws Exception {
+        AtomicInteger ran = new AtomicInteger();
+        for (String op : List.of("compile", "test", PluginFork.OP)) {
+            HostSettle.begin(op);
+            try {
+                assertThat(HostSettle.ifNothingRuns(() -> true, ran::incrementAndGet))
+                        .as("%s in flight", op)
+                        .isFalse();
+            } finally {
+                HostSettle.end(op);
+            }
+        }
+        assertThat(HostSettle.ifNothingRuns(() -> false, ran::incrementAndGet))
+                .as("the compiler ran since")
+                .isFalse();
+        assertThat(ran).hasValue(0);
+        // A test run that starts while it runs waits for it to end.
+        Thread test = Thread.ofPlatform().unstarted(() -> HostSettle.begin("test"));
+        assertThat(HostSettle.ifNothingRuns(() -> true, () -> {
+                    test.start();
+                    long deadline = System.nanoTime() + 5_000_000_000L;
+                    while (test.getState() != Thread.State.BLOCKED && System.nanoTime() < deadline) Thread.onSpinWait();
+                    assertThat(test.getState()).isEqualTo(Thread.State.BLOCKED);
+                    ran.incrementAndGet();
+                }))
+                .isTrue();
+        test.join(5_000);
+        try {
+            assertThat(HostSettle.ifNothingRuns(() -> true, ran::incrementAndGet))
+                    .as("the test run counted in after it")
+                    .isFalse();
+        } finally {
+            HostSettle.end("test");
+        }
+        assertThat(ran).hasValue(1);
     }
 
     @Test

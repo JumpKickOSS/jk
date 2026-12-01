@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -1097,8 +1098,14 @@ func TestPoolWithNothingLeftIsTrimmedAtOnce(t *testing.T) {
 func TestPoolWithSkippedActionsIsTrimmedWhenTheRunEnds(t *testing.T) {
 	var mu sync.Mutex
 	var lines []string
+	var runEnded atomic.Int32
 	w := newWS(t, []string{"toy"}, withConfig(func(c *Config) {
 		c.TrimAfter = time.Hour
+		c.Tap = func(peer string, fromJkd bool, line []byte) {
+			if fromJkd && bytes.Contains(line, []byte(`"worker/trim"`)) && bytes.Contains(line, []byte(`"runEnded":true`)) {
+				runEnded.Add(1)
+			}
+		}
 		logf := c.Logf
 		c.Logf = func(f string, a ...any) {
 			mu.Lock()
@@ -1129,5 +1136,8 @@ func TestPoolWithSkippedActionsIsTrimmedWhenTheRunEnds(t *testing.T) {
 	}
 	if n := trimmed(); n != 1 {
 		t.Fatalf("the pool's worker was trimmed %d times after a run that skipped its later actions, want once at once (the idle wait is an hour)", n)
+	}
+	if n := runEnded.Load(); n != 1 {
+		t.Fatalf("%d trims said the run ended, want 1 (a process serving another job gives nothing back while that job runs)", n)
 	}
 }

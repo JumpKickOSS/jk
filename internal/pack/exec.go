@@ -184,7 +184,7 @@ func (x *Executor) finished(pa *PlannedAction) {
 	}
 	x.mu.Unlock()
 	if idle {
-		x.m.trimProcess(key)
+		x.m.trimProcess(key, false)
 	}
 }
 
@@ -200,7 +200,9 @@ func (m *Manager) Run(ctx context.Context, s *sched.Scheduler, id string, plan *
 // run skipped after a failure, a cancelled job) never reached its last action, so finished never
 // trimmed the process it ran on: it is trimmed now, not after the idle wait. Without it, a host
 // that had grown its heap kept it through the next builds of the next seconds (a no-op 0.1 s and
-// a body edit 3.5 s after a cold build) until the idle trim or its own periodic collection.
+// a body edit 3.5 s after a cold build) until the idle trim or its own periodic collection. The trim
+// says the run ended (protocol.TrimParams.RunEnded): a process that also serves another job gives
+// nothing back while that job runs anything in it.
 func (x *Executor) Done() {
 	x.mu.Lock()
 	var keys []string
@@ -214,7 +216,7 @@ func (x *Executor) Done() {
 	}
 	x.mu.Unlock()
 	for _, k := range keys {
-		x.m.trimProcess(k)
+		x.m.trimProcess(k, true)
 	}
 }
 

@@ -85,17 +85,17 @@ final class HostSettle {
     }
 
     /**
-     * Counts an execution of {@code op} in: a compile or other tool run waits for a settle in
-     * progress ({@link #SETTLE}), so none starts between its check and its collection.
+     * Counts an execution of {@code op} in: it waits for a settle in progress ({@link #SETTLE}), so
+     * no compile, tool run, test run or plugin step starts between a settle's check and its work.
      */
     static void begin(String op) {
-        if (!forks(op)) {
-            synchronized (SETTLE) {
+        synchronized (SETTLE) {
+            if (!forks(op)) {
                 TOOLS_RUNNING.incrementAndGet();
+            } else {
+                FORKING.incrementAndGet();
+                if ("test".equals(op)) TESTS_RUNNING.incrementAndGet();
             }
-        } else {
-            FORKING.incrementAndGet();
-            if ("test".equals(op)) TESTS_RUNNING.incrementAndGet();
         }
     }
 
@@ -110,12 +110,36 @@ final class HostSettle {
     }
 
     /**
-     * worker/trim's drop of the compiler's resident state when {@code idle} holds, under {@link
-     * #SETTLE}: no compile starts while it is dropped.
+     * worker/trim: the compiler's resident state dropped when {@code idle} holds and no compile or
+     * other tool run is in flight in this JVM (whichever pool sent it), under {@link #SETTLE} so
+     * none starts while it is dropped; then a collection. The trim jkd sends when the run that used
+     * the worker ended ({@code runEnded}) does neither while anything runs here: another job's
+     * compile, tool run, test run or plugin step.
      */
-    static void trimIfIdle(BooleanSupplier idle) {
+    static void trim(boolean runEnded, BooleanSupplier idle) {
+        if (runEnded) {
+            ifNothingRuns(idle, () -> {
+                ZincJavaCompiler.trimResident();
+                System.gc();
+            });
+            return;
+        }
         synchronized (SETTLE) {
-            if (idle.getAsBoolean()) ZincJavaCompiler.trimResident();
+            if (idle.getAsBoolean() && TOOLS_RUNNING.get() == 0) ZincJavaCompiler.trimResident();
+        }
+        System.gc();
+    }
+
+    /**
+     * {@code work} under {@link #SETTLE} when {@code quiet} holds and nothing runs in this JVM (no
+     * compile or other tool run, no test run, no plugin step): none starts while it runs. Whether
+     * it ran.
+     */
+    static boolean ifNothingRuns(BooleanSupplier quiet, Runnable work) {
+        synchronized (SETTLE) {
+            if (TOOLS_RUNNING.get() != 0 || FORKING.get() != 0 || !quiet.getAsBoolean()) return false;
+            work.run();
+            return true;
         }
     }
 

@@ -721,6 +721,12 @@
     "TrimParams": {
       "description": "worker/trim (jkd → worker, request): nothing is in flight; give memory back. Answered with a Report.",
       "type": "object",
+      "properties": {
+        "runEnded": {
+          "description": "The run that used the worker ended (some of its actions never ran), not an idle wait: a process that serves several pools or jobs gives nothing back while any of them runs anything in it.",
+          "type": "boolean"
+        }
+      },
       "additionalProperties": false
     },
     "ShutdownParams": {

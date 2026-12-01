@@ -20,8 +20,8 @@ final class CompilerSettle {
     private CompilerSettle() {}
 
     /**
-     * {@link #AFTER_MS} from now, if nothing ran in between ({@code inflight} is zero and
-     * {@code started} has not moved).
+     * {@link #AFTER_MS} from now, if nothing ran on the compiler in between ({@code inflight} is
+     * zero and {@code started} has not moved) and nothing runs in this JVM then.
      */
     static void later(AtomicInteger inflight, AtomicLong started) {
         long at = started.get();
@@ -31,10 +31,13 @@ final class CompilerSettle {
             } catch (InterruptedException e) {
                 return;
             }
-            if (inflight.get() != 0 || started.get() != at) return;
-            int closed = ZincJavaCompiler.releaseIdleProcessors();
-            if (closed > 0 && inflight.get() == 0 && started.get() == at) System.gc();
-            Log.debug("pack-host: the idle compiler closed " + closed + " annotation processor loaders");
+            // Under the settle's lock, with nothing running in this JVM: no compile, test run or
+            // plugin step starts while the loaders close and the heap is collected.
+            HostSettle.ifNothingRuns(() -> inflight.get() == 0 && started.get() == at, () -> {
+                int closed = ZincJavaCompiler.releaseIdleProcessors();
+                if (closed > 0) System.gc();
+                Log.debug("pack-host: the idle compiler closed " + closed + " annotation processor loaders");
+            });
         });
     }
 }

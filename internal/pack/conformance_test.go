@@ -255,7 +255,7 @@ func TestReplayWorkerExecute(t *testing.T) {
 	if rep := w.report.Load(); rep == nil || rep.RSSBytes != 524288000 {
 		t.Fatalf("worker/report not kept: %+v", rep)
 	}
-	if rep, err := w.trim(ctx); err != nil || rep.Inflight != 0 {
+	if rep, err := w.trim(ctx, protocol.TrimParams{}); err != nil || rep.Inflight != 0 {
 		t.Fatalf("trim: %+v %v", rep, err)
 	}
 	w.Close()

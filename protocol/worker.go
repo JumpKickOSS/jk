@@ -358,7 +358,12 @@ type WorkerLeaseResult struct {
 }
 
 // TrimParams: worker/trim.
-type TrimParams struct{}
+type TrimParams struct {
+	// RunEnded: the run that used the worker ended (some of its actions never ran), not an idle
+	// wait. A process that serves several pools or jobs gives nothing back while any of them runs
+	// anything in it.
+	RunEnded bool `json:"runEnded,omitempty"`
+}
 
 // WorkerShutdownParams: worker/shutdown.
 type WorkerShutdownParams struct{}
