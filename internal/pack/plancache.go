@@ -599,7 +599,7 @@ func (s *stampSet) settleAfter() time.Duration {
 }
 
 func newStampSet(taken time.Time, skip string) *stampSet {
-	return &stampSet{taken: taken, window: racyWindow, skip: skip, files: map[string]fileStamp{}, dirs: map[string]dirStamp{}, stats: map[string]fstamp.Stamp{}, listed: map[string]bool{}}
+	return &stampSet{taken: taken, window: racyWin(), skip: skip, files: map[string]fileStamp{}, dirs: map[string]dirStamp{}, stats: map[string]fstamp.Stamp{}, listed: map[string]bool{}}
 }
 
 // addDecl stamps the declared files and trees for every directory; false when one cannot be.

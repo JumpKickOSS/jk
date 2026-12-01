@@ -27,8 +27,7 @@ func TestSumFileSeesSameSizeEditWithRestoredMtime(t *testing.T) {
 	}
 	// The memo keeps a digest only once its stamp is out of the racy window; close it so the
 	// first digest is remembered without sleeping.
-	defer func(w time.Duration) { racyWindow = w }(racyWindow)
-	racyWindow = 0
+	defer setRacyWindow(0)()
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			p := filepath.Join(t.TempDir(), "a.go")
@@ -61,8 +60,9 @@ func TestSumFileSeesSameSizeEditWithRestoredMtime(t *testing.T) {
 }
 
 func TestDigestMemoIsBounded(t *testing.T) {
-	defer func(w time.Duration, m int64) { racyWindow, maxRemembered = w, m }(racyWindow, maxRemembered)
-	racyWindow, maxRemembered = 0, 8
+	defer setRacyWindow(0)()
+	defer func(m int64) { maxRemembered = m }(maxRemembered)
+	maxRemembered = 8
 	digests.Clear()
 	remembered.Store(0)
 	dir := t.TempDir()
@@ -86,8 +86,7 @@ func TestDigestMemoIsBounded(t *testing.T) {
 // again in the background once the window has passed and remembered, so the next build reads it
 // by stat alone; a file written again meanwhile is not remembered under its old digest.
 func TestRacyDigestIsSettled(t *testing.T) {
-	defer func(w time.Duration) { racyWindow = w }(racyWindow)
-	racyWindow = 100 * time.Millisecond
+	defer setRacyWindow(100 * time.Millisecond)()
 	dir := t.TempDir()
 	kept, moved := filepath.Join(dir, "kept.jar"), filepath.Join(dir, "moved.jar")
 	for _, p := range []string{kept, moved} {
@@ -151,8 +150,7 @@ func mustStat(t *testing.T, p string) os.FileInfo {
 // one reads what that one wrote by stat alone; inside the window a same-size rewrite with its old
 // modification time put back is still hashed again.
 func TestRacyWindowIsTheFileSystems(t *testing.T) {
-	defer func(w time.Duration) { racyWindow = w }(racyWindow)
-	racyWindow = -1
+	defer setRacyWindow(-1)()
 	dir := t.TempDir()
 	w := fstamp.Probe(dir)
 	if w >= fstamp.DefaultRacyWindow {

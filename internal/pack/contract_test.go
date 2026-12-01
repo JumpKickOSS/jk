@@ -211,8 +211,7 @@ func TestEntryDigestOfLinks(t *testing.T) {
 	if err != nil || !strings.HasPrefix(tok1, "link:real.txt@") || d1 == "" {
 		t.Fatalf("link token %q digest %q: %v", tok1, d1, err)
 	}
-	defer func(w time.Duration) { racyWindow = w }(racyWindow)
-	racyWindow = 0
+	defer setRacyWindow(0)()
 	if err := os.WriteFile(target, []byte("two!"), 0o644); err != nil {
 		t.Fatal(err)
 	}

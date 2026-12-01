@@ -73,12 +73,22 @@ func forget(p string) {
 // is its file system's (fstamp.WindowFor: a probed tick, else 2 s). A file written within the
 // window of when it was hashed could change again in the same timestamp tick without its stamp
 // moving (git's racy-clean rule), so such a digest is used once and not kept.
-var racyWindow time.Duration = -1
+var racyWindow = func() *atomic.Int64 { v := new(atomic.Int64); v.Store(-1); return v }()
+
+// racyWin is racyWindow's value now.
+func racyWin() time.Duration { return time.Duration(racyWindow.Load()) }
+
+// setRacyWindow sets racyWindow and returns the call that puts the old value back (tests). The
+// value is atomic because a settle pass of an earlier build may still be reading it.
+func setRacyWindow(d time.Duration) func() {
+	old := racyWindow.Swap(int64(d))
+	return func() { racyWindow.Store(old) }
+}
 
 // windowOf is the racy window of a file of stamp st.
 func windowOf(st fstamp.Stamp) time.Duration {
-	if racyWindow >= 0 {
-		return racyWindow
+	if w := racyWin(); w >= 0 {
+		return w
 	}
 	return fstamp.WindowFor(st)
 }

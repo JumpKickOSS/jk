@@ -85,8 +85,7 @@ func TestSumFileRemembersByStamp(t *testing.T) {
 	old := time.Now().Add(-time.Hour)
 	// A write is racy until its change time (which Chtimes cannot set back) is older than the
 	// window: a short window lets the test step past it.
-	defer func(w time.Duration) { racyWindow = w }(racyWindow)
-	racyWindow = 50 * time.Millisecond
+	defer setRacyWindow(50 * time.Millisecond)()
 	write := func(body string, at time.Time) {
 		t.Helper()
 		if err := os.WriteFile(f, []byte(body), 0o644); err != nil {
@@ -96,7 +95,7 @@ func TestSumFileRemembersByStamp(t *testing.T) {
 			t.Fatal(err)
 		}
 		if at.Before(time.Now().Add(-time.Minute)) {
-			time.Sleep(2 * racyWindow)
+			time.Sleep(2 * racyWin())
 		}
 	}
 	sum := func() string {

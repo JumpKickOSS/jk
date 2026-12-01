@@ -181,8 +181,7 @@ func TestReadSetsValueEachFileOncePerLookup(t *testing.T) {
 // old modification time put back, inside its file system's window and after it was remembered; a
 // variable the set read changing value or going unset; a name added to a listed directory.
 func TestReadSetLookupSeesEveryChange(t *testing.T) {
-	defer func(w time.Duration) { racyWindow = w }(racyWindow)
-	racyWindow = -1
+	defer setRacyWindow(-1)()
 	root := t.TempDir()
 	w := fstamp.Probe(root)
 	file := filepath.Join(root, "data", "golden.txt")

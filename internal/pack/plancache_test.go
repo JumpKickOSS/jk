@@ -26,8 +26,7 @@ func planCacheWS(t *testing.T, decl string, opts ...wsOpt) (*ws, string) {
 func planCacheWSIdle(t *testing.T, decl string, idleMs int64, opts ...wsOpt) (*ws, string) {
 	t.Helper()
 	// Files the tests write are a moment old; let the cache keep what it read of them.
-	defer func(w time.Duration) { racyWindow = w }(racyWindow)
-	racyWindow = 0
+	defer setRacyWindow(0)()
 	calls := filepath.Join(t.TempDir(), "calls.log")
 	env := []string{"JK_TOY_CALLS=" + calls}
 	if decl != "" {
@@ -66,8 +65,7 @@ func (w *ws) planReq(req PlanRequest) *Plan {
 // A no-op after the host idled out is planned from the cache, with test/collect answers replayed
 // from it too: the host is not started again, and every action is a hit.
 func TestPlanCacheNoHostAfterIdleOut(t *testing.T) {
-	defer func(w time.Duration) { racyWindow = w }(racyWindow)
-	racyWindow = 0
+	defer setRacyWindow(0)()
 	// Both set before the manager's reaper reads them (it runs from New on).
 	w, calls := planCacheWSIdle(t, `{"files":[{"path":"jk.toml"},{"path":"jk-lock.toml","base":"workspace"}]}`, 200,
 		func(_ *ws, c *Config) { c.HostIdle = 0 })
@@ -196,8 +194,7 @@ func TestPlanCacheInvalidation(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			defer func(w time.Duration) { racyWindow = w }(racyWindow)
-			racyWindow = 0
+			defer setRacyWindow(0)()
 			read := filepath.Join(t.TempDir(), "colour.txt")
 			if err := os.WriteFile(read, []byte("red\n"), 0o644); err != nil {
 				t.Fatal(err)
@@ -312,8 +309,7 @@ func TestStampSetRacyTreeIsListed(t *testing.T) {
 // before plan/actions), as a host planning from the start would be; a replay whose answer differs
 // from the cached one plans everything again without the cache.
 func TestPlanCacheReplaysToARestartedHost(t *testing.T) {
-	defer func(w time.Duration) { racyWindow = w }(racyWindow)
-	racyWindow = 0
+	defer setRacyWindow(0)()
 	read := filepath.Join(t.TempDir(), "colour.txt")
 	if err := os.WriteFile(read, []byte("red\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -387,8 +383,7 @@ func TestPlanCacheDigestInputsNeedReads(t *testing.T) {
 // Stamps taken too close to the files' writes are re-read on every check until a check finds them
 // out of the window; then they are stamped afresh and checked by stat alone.
 func TestStampSetRenewsRacyStamps(t *testing.T) {
-	defer func(w time.Duration) { racyWindow = w }(racyWindow)
-	racyWindow = 200 * time.Millisecond
+	defer setRacyWindow(200 * time.Millisecond)()
 	root := t.TempDir()
 	f := filepath.Join(root, "jk.toml")
 	if err := os.WriteFile(f, []byte("x"), 0o644); err != nil {
@@ -409,7 +404,7 @@ func TestStampSetRenewsRacyStamps(t *testing.T) {
 	if !ok || fresh == nil {
 		t.Fatalf("past the window: ok %v, renewed %v", ok, fresh != nil)
 	}
-	if fresh.dirs[root].listed || fresh.files[f].stamp.Racy(fresh.taken, racyWindow) {
+	if fresh.dirs[root].listed || fresh.files[f].stamp.Racy(fresh.taken, racyWin()) {
 		t.Fatal("the renewed set still re-reads")
 	}
 	if err := os.WriteFile(filepath.Join(root, "new"), nil, 0o644); err != nil {
@@ -425,8 +420,7 @@ func TestStampSetRenewsRacyStamps(t *testing.T) {
 // next build's check is one stat per input and reads no content or listing again; an input that
 // moved meanwhile is not settled, and the next lookup misses.
 func TestPlanCacheSettlesRacyInputs(t *testing.T) {
-	defer func(w time.Duration) { racyWindow = w }(racyWindow)
-	racyWindow = 150 * time.Millisecond
+	defer setRacyWindow(150 * time.Millisecond)()
 	root := t.TempDir()
 	f := filepath.Join(root, "jk.toml")
 	if err := os.WriteFile(f, []byte("x"), 0o644); err != nil {
@@ -531,8 +525,7 @@ func TestPlanCacheResolveModes(t *testing.T) {
 // changed or added below a subdirectory is not its business; an absent directory that appears is
 // seen; and a tree over a directory first stamped as a listing still walks below it.
 func TestStampSetListings(t *testing.T) {
-	defer func(w time.Duration) { racyWindow = w }(racyWindow)
-	racyWindow = 0
+	defer setRacyWindow(0)()
 	root := t.TempDir()
 	dir := filepath.Join(root, "bin")
 	sub := filepath.Join(dir, "sub")
@@ -597,8 +590,7 @@ func TestStampSetListings(t *testing.T) {
 // cached member reads to it before jkd asks it a method the plan did not make (ide/model,
 // deps/tree), and a replay the host no longer agrees with is ErrStalePlan.
 func TestPlanCachePrimeReplaysToTheHost(t *testing.T) {
-	defer func(w time.Duration) { racyWindow = w }(racyWindow)
-	racyWindow = 0
+	defer setRacyWindow(0)()
 	w, calls := planCacheWS(t, `{"files":[{"path":"jk.toml"}]}`)
 	lib := w.member("lib", "toy", `{}`, map[string]string{"src/a.txt": "x\n", "jk.toml": "[toy]\n"})
 	w.planReq(PlanRequest{Verb: "lock", Members: []Member{lib}, ResolveOnly: true})
