@@ -42,12 +42,17 @@ final class LangCodeRefs {
 
     private static final Pattern LAMBDA = Pattern.compile("^lambda\\$(.+?)\\$\\d+$|^(.+?)\\$lambda\\$\\d+$");
 
+    /** The context of a call Groovy dispatches at run time and this reader did not bind: answers name it. */
+    static final String DYNAMIC = "dynamic Groovy";
+
     private final LangSource src;
     private final LangClasses cls;
+    private final GroovyTypes types;
 
-    LangCodeRefs(LangSource src, LangClasses cls) {
+    LangCodeRefs(LangSource src, LangClasses cls, GroovyTypes types) {
         this.src = src;
         this.cls = cls;
+        this.types = types;
     }
 
     /** Every reference in a class's code; {@code holder} for a local class's code (else each method's own). */
@@ -176,10 +181,16 @@ final class LangCodeRefs {
             if (t != null && to != null) src.ref(from, to, "type", src.span(t.start(), t.end()), null, null);
             return;
         }
-        if (in instanceof InvokeDynamicInsnNode indy) indy(indy, line, from, classes);
+        if (in instanceof InvokeDynamicInsnNode indy) indy(cn, m, indy, line, from, classes);
     }
 
-    private void indy(InvokeDynamicInsnNode indy, int line, @Nullable String from, ArrayDeque<Type> classes) {
+    private void indy(
+            ClassNode cn,
+            MethodNode m,
+            InvokeDynamicInsnNode indy,
+            int line,
+            @Nullable String from,
+            ArrayDeque<Type> classes) {
         Handle bsm = indy.bsm;
         if (bsm.getOwner().equals("java/lang/invoke/LambdaMetafactory")
                 && indy.bsmArgs.length >= 2
@@ -206,19 +217,48 @@ final class LangCodeRefs {
         Tok t = take(line, name);
         if (t == null) return;
         String span = src.span(t.start(), t.end());
+        // The receiver: a class literal (a static call), its declared type, or what the code shows.
         String owner = null;
         boolean onClass = false;
+        boolean exact = false;
         if (args.length > 0 && args[0].getSort() == Type.OBJECT) {
             String recv = args[0].getInternalName();
             if (literal != null && literal.getSort() == Type.OBJECT) {
                 owner = literal.getInternalName();
                 onClass = true;
+                exact = true;
             } else if (!recv.equals("java/lang/Object") && !recv.equals("java/lang/Class")) {
                 owner = recv;
+                exact = types.isFinal(recv);
+            }
+            if (!onClass && !exact) {
+                GroovyTypes.Known k = types.operand(cn, m, indy, args.length - 1);
+                if (k != null && !k.type().equals("java/lang/Class") && k.type().length() > 1
+                        && (owner == null || k.exact() || types.isSubtype(k.type(), owner))) {
+                    owner = k.type();
+                    exact = k.exact();
+                }
             }
         }
         int arity = Math.max(0, args.length - 1);
+        // The arguments' types: declared at the call site, else what the code shows.
+        GroovyTypes.Known[] argTypes = new GroovyTypes.Known[arity];
+        for (int i = 0; i < arity; i++) {
+            Type a = args[i + 1];
+            if (a.getSort() != Type.OBJECT && a.getSort() != Type.ARRAY) {
+                argTypes[i] = new GroovyTypes.Known(a.getDescriptor(), true);
+                continue;
+            }
+            if (a.getSort() == Type.OBJECT && !a.getInternalName().equals("java/lang/Object")) {
+                argTypes[i] = new GroovyTypes.Known(a.getInternalName(), types.isFinal(a.getInternalName()));
+                if (argTypes[i].exact()) continue;
+            }
+            GroovyTypes.Known k = types.operand(cn, m, indy, arity - 1 - i);
+            if (k != null && (argTypes[i] == null || k.exact())) argTypes[i] = k;
+        }
         List<String> found = new ArrayList<>();
+        List<MethodNode> foundNodes = new ArrayList<>();
+        boolean varargsElsewhere = false;
         if (owner != null) {
             List<Shape> chain = new ArrayList<>();
             Shape os = cls.shape(owner);
@@ -229,10 +269,16 @@ final class LangCodeRefs {
                 for (MethodNode mn : s.methods()) {
                     if (!mn.name.equals(name) || (mn.access & Opcodes.ACC_SYNTHETIC) != 0) continue;
                     if (onClass && (mn.access & Opcodes.ACC_STATIC) == 0) continue;
-                    if (Type.getArgumentTypes(mn.desc).length != arity) continue;
+                    if (Type.getArgumentTypes(mn.desc).length != arity) {
+                        if ((mn.access & Opcodes.ACC_VARARGS) != 0) varargsElsewhere = true;
+                        continue;
+                    }
                     if (!seen.add(mn.desc)) continue;
                     String id = cls.methodId(s.name(), mn.name, mn.desc);
-                    if (id != null) found.add(id);
+                    if (id != null) {
+                        found.add(id);
+                        foundNodes.add(mn);
+                    }
                 }
             }
         }
@@ -241,8 +287,74 @@ final class LangCodeRefs {
             src.dynamicCall(from, name, span);
             return;
         }
-        String grade = found.size() == 1 ? "inferred" : "ambiguous";
-        for (String to : found) src.ref(from, to, "call", span, "dynamic", grade);
+        // Decided: the only method of its name and arity, or the overload whose parameters are the
+        // arguments' run-time classes exactly (Groovy's nearest, at distance nought).
+        int decided = found.size() == 1 && !varargsElsewhere ? 0 : exactOverload(foundNodes, argTypes);
+        if (decided >= 0 && exact && !types.intercepts(owner)) {
+            src.ref(from, found.get(decided), "call", span, null, null);
+            return;
+        }
+        if (decided >= 0) {
+            src.ref(from, found.get(decided), "call", span, DYNAMIC, "inferred");
+            return;
+        }
+        // Undecided: the overloads the arguments' known types allow, each a candidate.
+        List<String> allowed = new ArrayList<>();
+        for (int i = 0; i < found.size(); i++) if (applicable(foundNodes.get(i), argTypes)) allowed.add(found.get(i));
+        if (allowed.isEmpty()) allowed = found;
+        String grade = allowed.size() == 1 ? "inferred" : "ambiguous";
+        for (String to : allowed) src.ref(from, to, "call", span, DYNAMIC, grade);
+    }
+
+    /** The index of the one overload whose parameters are exactly the arguments' run-time classes; -1 when none or not all are known. */
+    private static int exactOverload(List<MethodNode> overloads, GroovyTypes.Known[] argTypes) {
+        for (GroovyTypes.Known k : argTypes) if (k == null || !k.exact() || k.type().length() == 1) return -1;
+        int hit = -1;
+        for (int i = 0; i < overloads.size(); i++) {
+            Type[] ps = Type.getArgumentTypes(overloads.get(i).desc);
+            boolean all = true;
+            for (int j = 0; j < ps.length && all; j++) {
+                all = ps[j].getSort() == Type.OBJECT && ps[j].getInternalName().equals(argTypes[j].type());
+            }
+            if (all) {
+                if (hit >= 0) return -1;
+                hit = i;
+            }
+        }
+        return hit;
+    }
+
+    /** Whether an overload may take arguments of the known types (an unknown one takes any reference). */
+    private boolean applicable(MethodNode mn, GroovyTypes.Known[] argTypes) {
+        Type[] ps = Type.getArgumentTypes(mn.desc);
+        for (int j = 0; j < ps.length; j++) {
+            GroovyTypes.Known k = argTypes[j];
+            if (k == null) continue;
+            Type p = ps[j];
+            if (k.type().length() == 1) {
+                // A primitive: Groovy boxes it, so its own type, its box or a supertype of the box.
+                if (p.getSort() != Type.OBJECT && p.getSort() != Type.ARRAY) continue;
+                if (p.getSort() == Type.OBJECT && types.isSubtype(box(k.type()), p.getInternalName())) continue;
+                return false;
+            }
+            if (p.getSort() == Type.OBJECT && types.isSubtype(k.type(), p.getInternalName())) continue;
+            if (p.getSort() == Type.OBJECT && !k.exact()) continue; // a subclass of the static type may fit
+            return false;
+        }
+        return true;
+    }
+
+    private static String box(String prim) {
+        return switch (prim) {
+            case "I" -> "java/lang/Integer";
+            case "J" -> "java/lang/Long";
+            case "Z" -> "java/lang/Boolean";
+            case "D" -> "java/lang/Double";
+            case "F" -> "java/lang/Float";
+            case "C" -> "java/lang/Character";
+            case "S" -> "java/lang/Short";
+            default -> "java/lang/Byte";
+        };
     }
 
     private static String spelled(String name) {

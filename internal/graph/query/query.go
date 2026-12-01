@@ -16,6 +16,7 @@ package query
 import (
 	"cmp"
 	"fmt"
+	"maps"
 	"path"
 	"slices"
 	"strconv"
@@ -48,6 +49,60 @@ type gaps struct {
 	noext map[string]int
 	// noBuild is a sample of the files no build compiles.
 	noBuild []string
+	// dynamic counts, by the context a pack gave them ("dynamic Groovy"), the marked sites of
+	// calls a language dispatches at run time by name, which no compiler bound; others counts
+	// the marked sites besides them.
+	dynamic map[string]int
+	others  int
+}
+
+// dynamicContext reports whether an edge's context says the call is dispatched at run time by
+// name (a pack's "dynamic", or "dynamic <language>").
+func dynamicContext(ctx string) bool { return ctx == "dynamic" || strings.HasPrefix(ctx, "dynamic ") }
+
+// countMarked counts the answer's marked sites (inferred or ambiguous) by place, a place with
+// only dynamic calls under its context; sites in files no build compiles are not counted.
+func (gp *gaps) countMarked(g *graph.Graph, sites []graph.Edge) {
+	type place struct {
+		file string
+		span graph.Span
+	}
+	ctx := map[place]string{}
+	for _, e := range sites {
+		if !e.Grade.Marked() || g.NoBuild(e.File) {
+			continue
+		}
+		pl := place{e.File, e.Span}
+		c, seen := ctx[pl]
+		switch {
+		case !dynamicContext(e.Context):
+			ctx[pl] = ""
+		case !seen:
+			ctx[pl] = e.Context
+		case c != e.Context:
+			ctx[pl] = ""
+		}
+	}
+	for _, c := range ctx {
+		if c == "" {
+			gp.others++
+			continue
+		}
+		if gp.dynamic == nil {
+			gp.dynamic = map[string]int{}
+		}
+		gp.dynamic[c]++
+	}
+}
+
+// dynamicLines say how many marked sites are calls dispatched at run time, by context.
+func (gp *gaps) dynamicLines() []string {
+	var out []string
+	for _, c := range slices.Sorted(maps.Keys(gp.dynamic)) {
+		n := gp.dynamic[c]
+		out = append(out, fmt.Sprintf("%s %s %s (resolved at run time), listed as inferred", count(n, "call"), map[bool]string{true: "is", false: "are"}[n == 1], c))
+	}
+	return out
 }
 
 // addUnextracted counts every file of the tree no extractor reads ([graph.UnreadFile.NoExtractor]):
@@ -414,7 +469,10 @@ func completeness(t graph.Tally, c graph.Coverage, gp gaps, what string) string 
 		why = append(why, fmt.Sprintf("%s %s not read whole (a parse stopped early, or the type checker reported problems there)", count(c.Partial, "file"), map[bool]string{true: "was", false: "were"}[c.Partial == 1]))
 	}
 	if !t.Grounded() {
-		why = append(why, "lines marked (inferred) or (ambiguous) were matched by name")
+		why = append(why, gp.dynamicLines()...)
+		if len(gp.dynamic) == 0 || gp.others > 0 {
+			why = append(why, "lines marked (inferred) or (ambiguous) were matched by name")
+		}
 	}
 	if l := gp.noBuildLine(c); l != "" {
 		why = append(why, l)
@@ -788,6 +846,7 @@ func Usages(g *graph.Graph, q string) UsagesResult {
 		r.Coverage, r.gaps = scopedCoverage(g, r.Targets, schemesOf(r.Targets)...)
 		r.gaps.dispatch = slices.ContainsFunc(r.Targets, func(n graph.Node) bool { return n.Kind == graph.KindMethod })
 	}
+	r.gaps.countMarked(g, r.Sites)
 	// Anchors are matched by literal names: no answer about one is complete.
 	r.Complete = len(r.Targets) > 0 && !anchor && r.Tally.CompleteOver(r.Coverage)
 	return r

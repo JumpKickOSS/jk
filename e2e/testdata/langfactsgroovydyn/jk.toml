@@ -1,0 +1,7 @@
+name = "gdyn"
+version = "0.1.0"
+
+[java]
+group = "com.example"
+version = 25
+groovy = "6.0.0"

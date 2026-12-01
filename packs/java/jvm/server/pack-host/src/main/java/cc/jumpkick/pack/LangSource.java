@@ -183,7 +183,7 @@ final class LangSource {
                 .string("text", name)
                 .string("rel", "call")
                 .token("span", span)
-                .string("ctx", "dynamic")
+                .string("ctx", LangCodeRefs.DYNAMIC)
                 .string("scheme", "java")
                 .bool("unique", true)
                 .finish());

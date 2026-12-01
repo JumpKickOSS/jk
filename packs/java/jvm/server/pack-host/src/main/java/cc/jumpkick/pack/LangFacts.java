@@ -57,11 +57,17 @@ import org.objectweb.asm.tree.MethodNode;
  * function's {@code fun} line before its first instruction, a property's {@code val} or {@code
  * var}, a type's {@code class}, {@code object} or {@code interface}.
  *
- * <p>What the compiler did not bind is not claimed as bound. Groovy's dynamic calls ({@code
- * invokedynamic} through Groovy's {@code IndyInterface}) name a method, not its owner: on a class
- * the compiler saw as the receiver it is graded inferred (ambiguous over overloads); with no known
- * receiver it is a name mention the linker grades. A {@code @CompileStatic} call is bound, as
- * Kotlin's are.
+ * <p>What the compiler did not bind is not claimed as bound unless the code proves the target.
+ * Groovy's dynamic calls ({@code invokedynamic} through Groovy's {@code IndyInterface}) name a
+ * method, not its owner, and are dispatched at run time on the run-time classes. A call is bound
+ * when its receiver's run-time class is known ({@link GroovyTypes}: a class literal's static call,
+ * a {@code new T()}, a local or field assigned once from one) and the method is decided: the only
+ * one of its name and arity, or the overload whose parameters are exactly the arguments' run-time
+ * classes (a string literal, a {@code def} local assigned once from one). Otherwise, on a class
+ * the compiler or the code shows as the receiver, it is graded inferred (ambiguous over the
+ * overloads the arguments' types allow); with no known receiver it is a name mention the linker
+ * grades. Both carry the context {@code dynamic Groovy}, which answers name. A {@code
+ * @CompileStatic} call is bound, as Kotlin's are.
  *
  * <p>Not read: calls of inline functions (kotlinc copies their bodies; the call leaves only a
  * marker), Kotlin's operator conventions ({@code a[i]}, {@code a + b}) and delegated properties,
@@ -192,10 +198,11 @@ final class LangFacts {
             }
             if (src != null) src.classes.add(cn);
         }
+        GroovyTypes types = new GroovyTypes(classes, nodes);
         Map<String, String> out = new LinkedHashMap<>();
         for (LangSource src : byRel.values()) {
             try {
-                new Reader(src, classes).read();
+                new Reader(src, classes, types).read();
                 out.put(src.rel, src.fragment());
             } catch (RuntimeException e) {
                 Log.warn("pack-host: no graph facts for " + src.rel, e);
@@ -249,10 +256,10 @@ final class LangFacts {
         private final LangCodeRefs codeRefs;
         private final String pkgSym;
 
-        Reader(LangSource src, LangClasses cls) {
+        Reader(LangSource src, LangClasses cls, GroovyTypes types) {
             this.src = src;
             this.cls = cls;
-            this.codeRefs = new LangCodeRefs(src, cls);
+            this.codeRefs = new LangCodeRefs(src, cls, types);
             this.pkgSym = "java . . . " + GraphFacts.namespaces(src.pkg);
         }
 

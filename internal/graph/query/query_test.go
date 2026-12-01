@@ -697,3 +697,51 @@ func TestUsagesCompletenessPerPackage(t *testing.T) {
 		t.Errorf("a syntactic file of another package: complete %v, coverage %+v", r.Complete, r.Coverage)
 	}
 }
+
+// Calls a language dispatches at run time by name (a pack's context "dynamic <language>"), which
+// no compiler bound, are named in the completeness line by count and language: the answer is not
+// complete, and the line says why instead of only "matched by name". A marked site of another
+// kind beside them keeps that line too; once every call is bound the answer is complete.
+func TestUsagesNamesDynamicCalls(t *testing.T) {
+	frags := func(ctx []string, grades []graph.Grade) []*graph.Fragment {
+		fs := fixture(true)
+		spec := frag("a/Spec.x", graph.Exact, "code")
+		spec.Decls = []graph.Decl{{Symbol: "lang . . . a/Spec#", Kind: graph.KindType, Name: "Spec", Span: graph.SpanOn(1, 7, 11)}}
+		for i := range ctx {
+			spec.Refs = append(spec.Refs, graph.Ref{From: "lang . . . a/Spec#", To: sRun, Rel: graph.RelCall, Grade: grades[i], Context: ctx[i], Span: graph.SpanOn(3+i, 5, 8)})
+		}
+		return append(fs, spec)
+	}
+	for _, tc := range []struct {
+		name     string
+		ctx      []string
+		grades   []graph.Grade
+		complete bool
+		want     []string
+		not      []string
+	}{
+		{"three dynamic", []string{"dynamic Groovy", "dynamic Groovy", "dynamic Groovy"}, []graph.Grade{graph.Inferred, graph.Inferred, graph.Ambiguous}, false,
+			[]string{"3 calls are dynamic Groovy (resolved at run time), listed as inferred"}, []string{"matched by name"}},
+		{"one dynamic, one name match", []string{"dynamic Groovy", ""}, []graph.Grade{graph.Inferred, graph.Inferred}, false,
+			[]string{"1 call is dynamic Groovy (resolved at run time)", "lines marked (inferred) or (ambiguous) were matched by name"}, nil},
+		{"dynamic but bound", []string{"dynamic Groovy"}, []graph.Grade{graph.Bound}, true, []string{"Complete:"}, []string{"dynamic"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := Usages(build(t, frags(tc.ctx, tc.grades)...), "Base.run")
+			c := r.Completeness()
+			if r.Complete != tc.complete {
+				t.Errorf("complete %v, want %v: %s", r.Complete, tc.complete, c)
+			}
+			for _, w := range tc.want {
+				if !strings.Contains(c, w) {
+					t.Errorf("the completeness line does not say %q: %s", w, c)
+				}
+			}
+			for _, w := range tc.not {
+				if strings.Contains(c, w) {
+					t.Errorf("the completeness line says %q: %s", w, c)
+				}
+			}
+		})
+	}
+}

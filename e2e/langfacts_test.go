@@ -110,8 +110,9 @@ func TestJavaGraphKotlinExact(t *testing.T) {
 	}
 }
 
-// Groovy's facts: a statically compiled call is bound; a dynamic one is a name the compiler did
-// not bind, graded lower, and the answer says so. Java calls Groovy, Groovy calls Java.
+// Groovy's facts: a statically compiled call is bound, and so is a dynamic one the code decides (a
+// static call of the only method of its name and arity); Java calls Groovy, Groovy calls Java.
+// TestJavaGraphGroovyDynamicCalls has the calls that stay dynamic.
 func TestJavaGraphGroovyExact(t *testing.T) {
 	e := langEnv(t)
 	dir := fixture(t, "langfactsgroovy")
@@ -134,11 +135,13 @@ func TestJavaGraphGroovyExact(t *testing.T) {
 	r = e.jk(dir, "code", "usages", "JavaUtil.shout")
 	out = r.stdout + r.stderr
 	t.Logf("jk code usages JavaUtil.shout (exit %d):\n%s", r.code, out)
-	if !strings.Contains(out, "Greeter.groovy:5 (inferred)") || !strings.Contains(out, "Norm.groovy:12") {
-		t.Errorf("usages of a Java method Groovy calls: want Greeter.groovy:5 (inferred, dynamic) and Norm.groovy:12 (static)")
+	// Greeter's dynamic call is on a class literal (a static call) of the only method of its name
+	// and arity: decided, so bound, as Norm's statically compiled one is.
+	if !strings.Contains(out, "Greeter.groovy:5") || strings.Contains(out, "Greeter.groovy:5 (") || !strings.Contains(out, "Norm.groovy:12") {
+		t.Errorf("usages of a Java method Groovy calls: want Greeter.groovy:5 (dynamic, decided: bound) and Norm.groovy:12 (static)")
 	}
-	if strings.Contains(out, "Complete:") {
-		t.Errorf("an answer resting on a dynamic Groovy call says complete")
+	if !strings.Contains(out, "Complete:") {
+		t.Errorf("an answer resting on bound Groovy calls is not complete")
 	}
 	// A Groovy method renamed: its declaration and the Java call, proven by the rebuild.
 	r = e.jk(dir, "code", "rename", "Greeter.greet", "welcome")
@@ -150,6 +153,50 @@ func TestJavaGraphGroovyExact(t *testing.T) {
 		if b := readFile(t, filepath.Join(dir, f)); r.code != 0 || !strings.Contains(b, want) {
 			t.Errorf("after the Groovy rename (exit %d) %s does not hold %q:\n%s", r.code, f, want, b)
 		}
+	}
+}
+
+// Dynamic Groovy in the scoreboard's shapes (JK-9MPQK, JK-3NRXM): assertj's static import of a
+// method of many overloads called on a def local assigned once from a string literal, and on a
+// literal; spock-example's def field assigned once from new Publisher() and called as
+// pub.send(...), in a method and in a closure. Those are bound from what the compiled code shows.
+// A call on a parameter is truly dynamic: listed (inferred or ambiguous), and the completeness
+// line names it as dynamic Groovy resolved at run time. A method only bound calls reach answers
+// complete.
+func TestJavaGraphGroovyDynamicCalls(t *testing.T) {
+	e := langEnv(t)
+	dir := fixture(t, "langfactsgroovydyn")
+	defer keepTree(t, e, dir, "langfactsgroovydyn")
+	if r := e.jk(dir, "build"); r.code != 0 {
+		t.Fatalf("build: %s", tail(r.stdout+r.stderr, 30))
+	}
+	usages := func(q string) (string, map[string]any) {
+		t.Helper()
+		r := e.jk(dir, "code", "usages", q)
+		t.Logf("jk code usages %s (exit %d):\n%s%s", q, r.code, r.stdout, r.stderr)
+		return r.stdout + r.stderr, summaryOf(t, e.jk(dir, "-O", "jsonl", "code", "usages", q), "graph-usages")
+	}
+	out, s := usages("Checks.check(String)")
+	for _, want := range []string{"UsesChecks.groovy:11", "UsesChecks.groovy:12", "1 call is dynamic Groovy (resolved at run time)", "UsesChecks.groovy:17"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("usages Checks.check(String) does not say %q", want)
+		}
+	}
+	if strings.Contains(out, "UsesChecks.groovy:11 (") || strings.Contains(out, "UsesChecks.groovy:11,12 (") || s["complete"] == true {
+		t.Errorf("the calls on a string local and a literal are not bound, or the answer with a dynamic call says complete: %v", s)
+	}
+	out, s = usages("Checks.only")
+	if !strings.Contains(out, "UsesChecks.groovy:13") || s["complete"] != true {
+		t.Errorf("usages Checks.only: want UsesChecks.groovy:13 bound and complete: %v", s)
+	}
+	out, s = usages("Publisher.send")
+	for _, want := range []string{"PubUser.groovy:7", "PubUser.groovy:11", "PubUser.groovy:15 (inferred)", "1 call is dynamic Groovy (resolved at run time)"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("usages Publisher.send does not say %q", want)
+		}
+	}
+	if strings.Contains(out, "PubUser.groovy:7 (") || strings.Contains(out, "PubUser.groovy:11 (") || s["complete"] == true {
+		t.Errorf("the calls on the field written once from new Publisher() are not bound, or the answer says complete: %v", s)
 	}
 }
 
