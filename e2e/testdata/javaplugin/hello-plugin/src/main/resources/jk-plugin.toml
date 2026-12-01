@@ -1,0 +1,15 @@
+[plugin]
+id        = "hello"
+table     = "hello"
+version   = "0.1.0"
+sdk       = "0.61.0"
+jk-compat = ">=0.13"
+
+[schema]
+greeting = { type = "string", default = "hello", hint = "the word the plugin says" }
+
+[code]
+protocol-prefix = "##HELLO:"
+
+[[contribute.compiler-args]]
+javac = ["-parameters"]

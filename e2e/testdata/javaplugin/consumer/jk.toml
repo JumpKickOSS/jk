@@ -1,0 +1,16 @@
+# Uses the hello plugin by path, pinned by the jar's sha256 (TestJavaThirdPartyPlugin writes it).
+name = "greeter"
+version = "0.1.0"
+
+[java]
+group = "demo"
+version = 25
+
+[java.application]
+main = "demo.Greeter"
+
+[java.plugins]
+hello = { path = "../hello-plugin/target/hello-plugin-0.1.0.jar", sha256 = "SHA256" }
+
+[java.hello]
+greeting = "Hello from a jk plugin"
