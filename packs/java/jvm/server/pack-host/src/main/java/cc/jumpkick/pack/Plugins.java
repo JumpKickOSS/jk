@@ -249,7 +249,7 @@ final class Plugins {
     }
 
     /** {@link #describe(ActivePlugin, JkBuild)} of the plugin whose code is {@code code}. */
-    static PluginDeclarations describe(ActivePlugin active, JkBuild b, Code code)
+    static PluginDeclarations describe(ActivePlugin active, JkBuild b, PluginCode code)
             throws IOException, InterruptedException {
         String id = active.manifest().id();
         ProjectFacts facts = PluginBuild.facts(b, b.mainClass());
@@ -356,32 +356,9 @@ final class Plugins {
         return ThirdPartyPlugins.declared(a) || carries(a.manifest().id());
     }
 
-    /**
-     * What forks for a plugin: its classpath and the digest of that code. jk's own plugins are
-     * their directory beside the pack; a declared plugin is its verified jar in jk's store and the
-     * SDK floor its lock pins ({@link ThirdPartyPlugins#floor}).
-     */
-    record Code(List<Path> classpath, String digest, boolean declared) {}
-
-    /** The code of jk's own plugin {@code id}, laid down beside the pack. */
-    static Code bundledCode(String id) throws IOException {
-        return new Code(classpath(id), codeDigest(id), false);
-    }
-
-    /** The code of {@code a}: {@link #bundledCode} or, for a declared plugin, its jar and SDK floor. */
-    static Code code(ActivePlugin a, Resolutions.Resolved r, RepoGroup repos) throws IOException, InterruptedException {
-        if (!ThirdPartyPlugins.declared(a)) return bundledCode(a.manifest().id());
-        var d = Objects.requireNonNull(a.declaration(), "declaration");
-        ThirdPartyPlugins.Checked c = ThirdPartyPlugins.check(a.moduleDir(), d);
-        Path jar = c.jar();
-        if (jar == null) throw new IOException(c.problem());
-        // The planner's gate refused an untrusted plugin already; nothing of one is ever loaded.
-        if (!ThirdPartyPlugins.trusted(d)) throw new IOException(ThirdPartyPlugins.refusal(d));
-        List<Path> floor = ThirdPartyPlugins.floor(d, a.manifest(), r.lock(), repos);
-        List<Path> cp = new ArrayList<>();
-        cp.add(jar);
-        cp.addAll(floor);
-        return new Code(List.copyOf(cp), ThirdPartyPlugins.codeDigest(jar, floor), true);
+    /** The code of jk's own plugin {@code id}, laid down beside the pack ({@link PluginCode}). */
+    static PluginCode bundledCode(String id) throws IOException {
+        return new PluginCode(classpath(id), codeDigest(id), false);
     }
 
     /**
@@ -425,30 +402,23 @@ final class Plugins {
         for (ActivePlugin a : active) {
             String id = a.manifest().id();
             if (!runs(a)) continue;
-            Code code;
+            PluginCode code;
             PluginDeclarations decls;
             try {
-                code = code(a, r, repos);
+                code = PluginCode.of(a, r, repos);
                 decls = describe(a, b, code);
             } catch (IOException e) {
                 if (!ThirdPartyPlugins.declared(a)) throw e;
                 errors.add("[" + a.manifest().table() + "] " + e.getMessage());
                 continue;
             }
-            if (code.declared() && decls.packager() != null && ActivePlugins.packagesMainArtifact(a)) {
-                errors.add("[" + a.manifest().table() + "] packages the main artifact, which the Java pack does not"
-                        + " run for a declared plugin yet");
-            }
-            if (code.declared() && !decls.commands().isEmpty()) {
-                problems.add("[" + a.manifest().table() + "] commands ("
-                        + decls.commands().size() + "): a declared plugin's commands are not run by the Java pack yet");
-            }
+            if (code.declared()) ThirdPartyPlugins.shapeProblems(a, decls, errors, problems);
             for (TaskDecl step : decls.steps()) {
                 String unsupported = unsupported(step, decls);
-                if (unsupported == null && code.declared()) unsupported = declaredUnsupported(step, decls);
-                if (unsupported != null && code.declared()) {
+                if (code.declared() && (unsupported != null || ThirdPartyPlugins.unsupported(step, decls) != null)) {
                     // A declared plugin's step the bridge does not run: its output would be missing.
-                    errors.add("[" + a.manifest().table() + "] step " + step.name() + " " + unsupported);
+                    errors.add("[" + a.manifest().table() + "] step " + step.name() + " "
+                            + (unsupported != null ? unsupported : ThirdPartyPlugins.unsupported(step, decls)));
                     continue;
                 }
                 if (unsupported != null) {
@@ -719,7 +689,7 @@ final class Plugins {
             Members.Member m,
             JkBuild b,
             ActivePlugin a,
-            Code code,
+            PluginCode code,
             TaskDecl step,
             String stepId,
             StepInputs in,
@@ -792,7 +762,7 @@ final class Plugins {
                                         // A declared plugin's fork classpath: its verified jar and
                                         // SDK floor in jk's store (jk's own plugins lie beside the pack).
                                         "declared",
-                                        code.declared() ? stringPaths(code.classpath()) : null,
+                                        code.declared() ? code.paths() : null,
                                         "trustKey",
                                         code.declared()
                                                 ? ThirdPartyPlugins.trustKey(
@@ -820,26 +790,6 @@ final class Plugins {
                                         in.entries().isEmpty() ? null : in.entries(),
                                         "repositories",
                                         in.repositories().isEmpty() ? null : in.repositories()))));
-    }
-
-    private static List<Object> stringPaths(List<Path> paths) {
-        List<Object> out = new ArrayList<>();
-        for (Path p : paths) out.add(p.toString());
-        return out;
-    }
-
-    /**
-     * Why the bridge does not run {@code step} of a declared plugin yet, or null: a step that
-     * replaces the compiled classes, feeds the test JVMs or is the packager's product goes through
-     * paths that know jk's own plugins only.
-     */
-    static @Nullable String declaredUnsupported(TaskDecl step, PluginDeclarations decls) {
-        if (ClassesTransform.runs(step))
-            return "replaces the compiled classes, which a declared plugin may not do in the Java pack yet";
-        if (feedsTestJvm(step)) return "feeds the test JVMs, which a declared plugin may not do in the Java pack yet";
-        if (product(step, decls))
-            return "is read by the packager, which a declared plugin may not be in the Java pack yet";
-        return null;
     }
 
     /** The output a step's diagnostics report is written to. */
