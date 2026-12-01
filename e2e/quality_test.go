@@ -398,7 +398,11 @@ func TestJavaCoverage(t *testing.T) {
 }
 
 // TestJavaDebugTestJVM: jk test -U starts the test JVM with a JDWP agent that waits for a
-// debugger; a debugger's handshake on the printed port lets it go on, and the suite passes.
+// debugger; a debugger that attaches on the printed port, resumes the VM and detaches lets the
+// suite run, and jk test ends green. The client does what a debugger does (attachAndResume): one
+// that detached right after the handshake hung the JVM, suspended at start with no debugger (a
+// race in the JDK's agent, 1 run in 10 to 130 on this machine). The run gets a minute after the
+// attach; past it the test dumps what each process of the home is doing and fails.
 func TestJavaDebugTestJVM(t *testing.T) {
 	e := javaEnvWith(t, func(dir string) javatest.Stores { return javatest.Seed(t, dir, nil) })
 	dir := fixture(t, "javaapp")
@@ -411,38 +415,42 @@ func TestJavaDebugTestJVM(t *testing.T) {
 	}
 	port := l.Addr().(*net.TCPAddr).Port
 	_ = l.Close()
+	addr := "127.0.0.1:" + strconv.Itoa(port)
+	e.timeout = 5 * time.Minute // the jk run itself; the test's own deadline below is shorter
 	done := make(chan result, 1)
-	go func() { done <- e.jk(dir, "test", "-U", "127.0.0.1:"+strconv.Itoa(port)) }()
-	handshake := false
+	go func() { done <- e.jk(dir, "test", "-U", addr) }()
+	attached := false
 	deadline := time.Now().Add(3 * time.Minute)
-	for !handshake && time.Now().Before(deadline) {
+	for !attached && time.Now().Before(deadline) {
 		select {
 		case r := <-done:
 			t.Fatalf("jk test -U ended before a debugger attached: %s", r)
 		default:
 		}
-		c, err := net.DialTimeout("tcp", "127.0.0.1:"+strconv.Itoa(port), time.Second)
-		if err != nil {
+		handshake, err := attachAndResume(addr, 30*time.Second)
+		switch {
+		case err == nil:
+			attached = true
+		case handshake:
+			t.Fatalf("the debugger's session on %s: %v", addr, err)
+		default:
 			time.Sleep(200 * time.Millisecond)
-			continue
 		}
-		_ = c.SetDeadline(time.Now().Add(10 * time.Second))
-		if _, err := c.Write([]byte("JDWP-Handshake")); err == nil {
-			buf := make([]byte, 14)
-			if _, err := io.ReadFull(c, buf); err == nil && string(buf) == "JDWP-Handshake" {
-				handshake = true
-			}
-		}
-		_ = c.Close()
 	}
-	if !handshake {
+	if !attached {
 		t.Fatal("no JDWP handshake on the debug port")
 	}
-	r := <-done
+	var r result
+	select {
+	case r = <-done:
+	case <-time.After(time.Minute):
+		dumpHomeProcesses(t, e)
+		t.Fatalf("jk test -U had not ended a minute after the debugger resumed the VM and left (dump above)")
+	}
 	if r.code != 0 {
 		t.Fatalf("jk test -U after the debugger left: %s", r)
 	}
-	if !strings.Contains(r.stderr, "Debugger listening on 127.0.0.1:"+strconv.Itoa(port)) {
+	if !strings.Contains(r.stderr, "Debugger listening on "+addr) {
 		t.Errorf("no debugger notice: %s", r)
 	}
 }
