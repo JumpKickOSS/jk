@@ -460,6 +460,12 @@ func (h *Host) start(ctx context.Context) (*hostConn, error) {
 			m.logf("%s: %s ceiling, %s reserved (remembered)", spec.label, proc.FormatBytes(mem), proc.FormatBytes(reserved))
 		}
 		spec.argv = vals.argv(launch.Argv)
+		if launch.ArgsEnv != "" {
+			if extra := envLookup(m.baseEnv(), launch.ArgsEnv); strings.TrimSpace(extra) != "" {
+				spec.argv = withExtraArgs(spec.argv, extra, launch.ArgsBefore)
+				m.logf("%s: %s adds %s to its launch", spec.label, launch.ArgsEnv, strings.TrimSpace(extra))
+			}
+		}
 		spec.env = vals.environ(applyActivation(m.baseEnv(), m.homeActivation(ctx, d.Host.Toolchain, vals.toolchain)), launch.Env)
 		spec.dir = d.Dir
 		spec.memory = mem

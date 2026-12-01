@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -103,6 +104,41 @@ type HostLaunch struct {
 	IdleMs           int64               `json:"idleMs,omitempty"`
 	// Platforms override Argv and Env on one platform ("<os>" or "<os>-<arch>").
 	Platforms map[string]LaunchOverride `json:"platforms,omitempty"`
+	// ArgsEnv names a variable of jkd's own environment whose value, split on white space, is
+	// added to argv before its first element equal to ArgsBefore (at the end when none is): a
+	// diagnostic switch for the host's runtime (a JVM's memory tracking or GC log). Honoured only
+	// when set; it keys nothing (no action, plan or lease reads it).
+	ArgsEnv    string `json:"argsEnv,omitempty"`
+	ArgsBefore string `json:"argsBefore,omitempty"`
+}
+
+// envLookup is the value of name in environ ("" when unset).
+func envLookup(environ []string, name string) string {
+	for i := len(environ) - 1; i >= 0; i-- {
+		if k, v, ok := strings.Cut(environ[i], "="); ok && k == name {
+			return v
+		}
+	}
+	return ""
+}
+
+// withExtraArgs is argv with the words of extra inserted before the first element equal to
+// before (appended when before is empty or absent).
+func withExtraArgs(argv []string, extra, before string) []string {
+	words := strings.Fields(extra)
+	if len(words) == 0 {
+		return argv
+	}
+	at := len(argv)
+	if before != "" {
+		if i := slices.Index(argv, before); i > 0 {
+			at = i
+		}
+	}
+	out := make([]string, 0, len(argv)+len(words))
+	out = append(out, argv[:at]...)
+	out = append(out, words...)
+	return append(out, argv[at:]...)
 }
 
 // LaunchOverride replaces a host's argv (when given) and adds to its env on one platform.

@@ -209,7 +209,7 @@ func newEnv(t *testing.T) *env {
 		// The Java graph facts off (every report empty), to measure what they cost.
 		"JK_GRAPH_FACTS": true,
 		// The Java pack's diagnostics: host method times, JVM flags for the compiler (JFR, GC logs).
-		"JK_PACK_TIMINGS": true, "JK_PACK_JAVAC_JVM_ARGS": true, "JK_PLAN_CACHE_DEBUG": true,
+		"JK_PACK_TIMINGS": true, "JK_PACK_JAVAC_JVM_ARGS": true, "JK_PACK_HOST_JVM_ARGS": true, "JK_PLAN_CACHE_DEBUG": true,
 		// jk's and jkd's phase trace (internal/phases): where a cheap path's wall goes.
 		"JK_PHASES": true,
 		// jkd's memory measurement settings (docs/design/leases.md).

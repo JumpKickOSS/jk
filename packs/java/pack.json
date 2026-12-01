@@ -154,6 +154,8 @@
         "lines": ["java.lang.OutOfMemoryError"]
       }
     },
-    "idleMs": 600000
+    "idleMs": 600000,
+    "argsEnv": "JK_PACK_HOST_JVM_ARGS",
+    "argsBefore": "-cp"
   }
 }

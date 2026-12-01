@@ -2,6 +2,7 @@ package pack
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -171,6 +172,30 @@ func TestLaunchSubstitutions(t *testing.T) {
 	want = []string{"PATH=/bin", "K=768", protocol.MemoryBudgetEnv + "=805306368"}
 	if !reflect.DeepEqual(env, want) {
 		t.Fatalf("env %v", env)
+	}
+}
+
+// host.argsEnv: the named variable of jkd's environment adds its words to the host's launch before
+// argsBefore (a diagnostic switch); unset or blank, the launch is the descriptor's.
+func TestHostArgsEnv(t *testing.T) {
+	argv := []string{"java", "-Xlog:disable", "-cp", "lib/*", "Main"}
+	if got := withExtraArgs(argv, "  -XX:NativeMemoryTracking=summary   -Xlog:gc*:file=g.log ", "-cp"); !reflect.DeepEqual(got,
+		[]string{"java", "-Xlog:disable", "-XX:NativeMemoryTracking=summary", "-Xlog:gc*:file=g.log", "-cp", "lib/*", "Main"}) {
+		t.Errorf("before -cp: %v", got)
+	}
+	if got := withExtraArgs(argv, "-v", "--absent"); !reflect.DeepEqual(got, append(append([]string{}, argv...), "-v")) {
+		t.Errorf("no anchor: %v", got)
+	}
+	if got := withExtraArgs(argv, " \t", "-cp"); !reflect.DeepEqual(got, argv) {
+		t.Errorf("blank: %v", got)
+	}
+	if got := envLookup([]string{"A=1", "JK_X=a b", "JK_X=c"}, "JK_X"); got != "c" {
+		t.Errorf("envLookup = %q", got)
+	}
+	var d Descriptor
+	if err := json.Unmarshal([]byte(`{"pack":"java","host":{"argv":["x"],"argsEnv":"JK_PACK_HOST_JVM_ARGS","argsBefore":"-cp"}}`), &d); err != nil ||
+		d.Host.ArgsEnv != "JK_PACK_HOST_JVM_ARGS" || d.Host.ArgsBefore != "-cp" {
+		t.Errorf("descriptor: %+v %v", d.Host, err)
 	}
 }
 

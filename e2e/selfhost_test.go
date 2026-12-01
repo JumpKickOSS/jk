@@ -86,13 +86,55 @@ func TestSelfHostJavaTree(t *testing.T) {
 		t.Fatalf("a second rewrite would change %v (%v)", again, err)
 	}
 
-	rss := sampleTree(e.home)
+	// JK_E2E_HOSTMEM_OUT=<dir>: the cold build's resident series of the tree goes there, and the
+	// host runs with JK_E2E_HOSTMEM_JVM_ARGS (a GC log, say); with JK_E2E_HOSTMEM_SNAP=1 also with
+	// Native Memory Tracking, and its snapshots at the cold build's peak, as it ends and 10 s later
+	// go there too (hostmem_test.go).
+	memOut := os.Getenv("JK_E2E_HOSTMEM_OUT")
+	memSnap := memOut != "" && os.Getenv("JK_E2E_HOSTMEM_SNAP") == "1"
+	if memOut != "" {
+		args := os.Getenv("JK_E2E_HOSTMEM_JVM_ARGS")
+		if memSnap {
+			args = "-XX:NativeMemoryTracking=summary " + args
+		}
+		if strings.TrimSpace(args) != "" {
+			e.vars = append(e.vars, "JK_PACK_HOST_JVM_ARGS="+strings.TrimSpace(args))
+		}
+	}
+	var series io.Writer
+	var stopPeak func() int64
+	if memOut != "" {
+		// jkd's log (its trims, the host's lines) beside the series, once the test is done.
+		t.Cleanup(func() {
+			if b, err := os.ReadFile(transport.Paths(e.home).Log); err == nil {
+				_ = os.WriteFile(filepath.Join(memOut, "jkd.log"), b, 0o644)
+			}
+		})
+		f, err := os.Create(filepath.Join(memOut, "selfhost-cold-series.tsv"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		series = f
+		if memSnap {
+			stopPeak = hostPeakWatch(t, e, memOut, "selfhost-cold")
+		}
+	}
+	rss := sampleTreeTo(e.home, series)
 	r := e.jk(tree, "-O", "jsonl", "build", "-S")
 	if r.code != 0 {
 		t.Fatalf("first build: %s", r)
 	}
 	t.Logf("cold build (host and workers started, nothing cached): %v; %s", r.wall, rss.done())
 	rss.record(t, "selfhost.cold", r.wall)
+	if memSnap {
+		t.Logf("cold build: host peak %d MiB", stopPeak()>>20)
+		if h := javaHostQuiet(e); h > 0 {
+			hostSnapshot(t, memOut, "selfhost-cold-end", h)
+			time.Sleep(10 * time.Second)
+			hostSnapshot(t, memOut, "selfhost-cold-rest10", h)
+		}
+	}
 	// The tree's java = 17 members' tests run on a JDK 17, which this home lacks: a build that
 	// runs no test downloads none (JK-2A4BQ; it cost 6 s of the cold build).
 	for _, line := range strings.Split(string(r.stdout), "\n") {
