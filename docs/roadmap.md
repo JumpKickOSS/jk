@@ -221,6 +221,11 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   `e2e/BENCH.md` "Branch `walls`"; branch `walls2`: the request is soft, the nearest installed JDK
   at or above the tests' level, as the old's `JdkResolution` level tier, and only a `jdk` table's
   version is fetched when absent, so a first `jk test` from a fresh home waits for no download;
+  branch `jdkpick` (JK-TP786): a `jdk` table's version is a suggestion that raises the tests' soft
+  level (guava-tests' imported `version = "24"` runs them on the nearest installed JDK at or above
+  24, downloaded only when none is), `required = true` alone asks for that line exactly, and the
+  tests never fall back to a JDK older than their line: unmet, the plan says what they need as an
+  error;
   a suite's test JVMs are the cores over the plan's suites, as the old's `autoShare`, never below
   a quarter: commons-collections' first test on 7 CPUs 82 → 46 s, the old's 62.5 s):
   commons-lang runs the old's 85,502 cases (was 95,954 on JDK 25), its test on a cold daemon 90.5–90.8

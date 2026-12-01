@@ -326,7 +326,10 @@ leaves `target/jk-results.md` to the last run that did something. `jk test` sele
 selection reaches every pack in the plan request, and a job whose selection sets a part that a
 pack planning tests does not report applying (`PlanResult.appliedTests`) fails with that said, from
 the CLI and MCP alike, instead of running every test (the Go pack applies containers and cases; the
-Java pack every part, since the integration on branch `integ`). `-p/--profile` sends `BuildRequest.profile`
+Java pack every part, since the integration on branch `integ`; branch `jdkpick`, JK-P2FBR: the Java
+pack's class scan reads `[java.test] extra-src` roots, and its member read is read again when a
+member's layout moved, so `-S`/`--case` find guava-tests' classes and a test moved into
+`src/test/java` without a jkd restart, `TestJavaSelectUnderTestExtraSrc`). `-p/--profile` sends `BuildRequest.profile`
 after checking the root declares the profile (no pack applies a profile yet); `--update-lock`
 resolves in update mode, and `jk update <names>` moves only those (branch `java-reach`); `-r` and
 `-F` redo every action, a stateful one from a reset state, so a Java compile is full as under the

@@ -4350,3 +4350,24 @@ The Go rows (test wall, Go jk / `go test`): cobra 3.1 / 2.8 s, go-sqlite3 29.7 /
 This run is main `96a567b8`, before branches `excludes` and `member-wins` (above, BocaBox): guava's
 8 failures and mockito-core's 1 here are fixed on main since (guava 1,723,780/0/519, mockito-core
 2,213/0/74 on BocaBox), not yet re-measured on `bocaminipc-2`.
+
+## Branch `jdkpick`: the tests' JDK is never older than their line; `-S` reads `extra-src` (2026-11-30, worker S34)
+
+Tickets JK-TP786, JK-P2FBR. BocaBox (24 cores, 30 GiB), guava v33.5.0 imported as
+`TestRealProjects` does (private home and stores, `~/.jdks` linked: temurin 17, 21, 25, 26, 27, no
+24), `jk build -S` then `jk -O jsonl test -m guava,guava-testlib,guava-tests --continue` on the same
+daemon, under `/var/tmp/jkd-heavy.lock`, other workers outside it; one run, the tree peak sampled
+every 250 ms over every process naming the private home.
+
+| guava `jk test` step | before (branch `member-wins`) | this branch |
+|---|---|---|
+| cases (passed / failed / skipped) | 1,723,780 / 0 / 519 | 1,723,780 / 0 / 519 (Maven's exactly) |
+| test JDK | temurin-17.0.20.1 (`no jdk satisfies >=24 <25`) | temurin-25.0.4.1 (the nearest installed above 24) |
+| wall | 527.5 s (load 3.8) | 484.0 s (load 4.2 at the start) |
+| tree peak | 5,572 MiB | 5,540 MiB (the three JVMs 5,441) |
+
+No case fails on JDK 25 that passed on 17. The JetBrains feed jkd's catalog reads holds no JDK 24
+for linux-amd64, which is why the old exact request found nothing. `jk test -m guava-tests -S
+com.google.common.collect.WriteReplaceOverridesTest`, "No Tests Matched" in 58 ms before, now runs
+the class and passes (14.1 s with jk's start, the step 2.1 s); with `--case testClassesHaveOverrides`
+the same.
