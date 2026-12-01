@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -64,25 +65,54 @@ func TestListCache(t *testing.T) {
 	}{
 		{"first", func() {}, 1},
 		{"unchanged", func() {}, 1},
-		{"a source file edited", func() { later(filepath.Join(mod, "lib", "lib.go")) }, 2},
+		// What go list reads of a Go file is its head (to the end of the imports) and its embed
+		// lines: a touch or a body edit is answered from the cache, the head's changes are not.
+		{"a source file touched", func() { later(filepath.Join(mod, "lib", "lib.go")) }, 1},
+		{"a body edited", func() { appendTo(t, filepath.Join(mod, "lib", "lib.go"), "\nfunc bodyOnly() int { return 1 }\n") }, 1},
+		{"an import added", func() {
+			replaceIn(t, filepath.Join(mod, "lib", "lib.go"), "package lib\n", "package lib\n\nimport _ \"strings\"\n")
+		}, 2},
 		{"unchanged again", func() {}, 2},
+		{"a build constraint added", func() {
+			replaceIn(t, filepath.Join(mod, "lib", "lib.go"), "package lib\n", "//go:build !nosuchtag\n\npackage lib\n")
+		}, 3},
+		{"an embed line added", func() {
+			appendTo(t, filepath.Join(mod, "lib", "tmpl.go"), "\n//go:embed tmpl/a.tmpl\nvar one string\n")
+		}, 4},
+		// What a suite leaves behind in its tree (helm's tests write under testdata and make
+		// scratch files in package directories) moves directories, not what go list reads.
+		{"a scratch file came and went", func() {
+			os.WriteFile(filepath.Join(mod, "lib", "scratch.txt"), []byte("x"), 0o644)
+			os.Remove(filepath.Join(mod, "lib", "scratch.txt"))
+			later(filepath.Join(mod, "lib"))
+		}, 4},
+		{"a scratch directory without Go files", func() {
+			os.MkdirAll(filepath.Join(mod, "lib", "out", "deep"), 0o755)
+			os.WriteFile(filepath.Join(mod, "lib", "out", "deep", "chart.tgz"), []byte("x"), 0o644)
+			later(filepath.Join(mod, "lib"))
+		}, 4},
+		{"a Go file in it", func() {
+			os.WriteFile(filepath.Join(mod, "lib", "out", "deep", "pkg.go"), []byte("package deep\n"), 0o644)
+			later(filepath.Join(mod, "lib", "out", "deep"))
+			later(filepath.Join(mod, "lib"))
+		}, 5},
 		{"a package added", func() {
 			os.MkdirAll(filepath.Join(mod, "internal", "extra"), 0o755)
 			os.WriteFile(filepath.Join(mod, "internal", "extra", "extra.go"), []byte("package extra\n"), 0o644)
 			later(filepath.Join(mod, "internal"))
-		}, 3},
-		{"go.mod touched", func() { later(filepath.Join(mod, "go.mod")) }, 4},
+		}, 6},
+		{"go.mod touched", func() { later(filepath.Join(mod, "go.mod")) }, 7},
 		// A new file under an embedded directory moves nothing go list named before (review C8).
 		{"a file added under an embedded directory", func() {
 			os.MkdirAll(filepath.Join(mod, "lib", "tmpl", "x"), 0o755)
 			os.WriteFile(filepath.Join(mod, "lib", "tmpl", "x", "new.tmpl"), []byte("new\n"), 0o644)
-		}, 5},
+		}, 8},
 		{"a file added in a new directory under it", func() {
 			ts := time.Now().Add(-time.Hour)
 			os.MkdirAll(filepath.Join(mod, "lib", "tmpl", "x", "y"), 0o755)
 			os.WriteFile(filepath.Join(mod, "lib", "tmpl", "x", "y", "deep.tmpl"), []byte("deep\n"), 0o644)
 			os.Chtimes(filepath.Join(mod, "lib", "tmpl", "x"), ts, ts) // even with its parent's mtime put back
-		}, 6},
+		}, 9},
 	}
 	for _, s := range steps {
 		s.change()
@@ -94,7 +124,32 @@ func TestListCache(t *testing.T) {
 	if _, err := c.list(context.Background(), r, goBin, mod, "env", golist.GoEnv(true), false); err != nil {
 		t.Fatal(err)
 	}
-	if got := int(r.n.Load()); got != 6 {
-		t.Errorf("a list without tests after one with them ran go list (%d runs in all, want 6)", got)
+	if got := int(r.n.Load()); got != 9 {
+		t.Errorf("a list without tests after one with them ran go list (%d runs in all, want 9)", got)
+	}
+}
+
+func appendTo(t *testing.T, p, text string) {
+	t.Helper()
+	b, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, append(b, text...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func replaceIn(t *testing.T, p, old, new string) {
+	t.Helper()
+	b, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), old) {
+		t.Fatalf("%s does not hold %q", p, old)
+	}
+	if err := os.WriteFile(p, []byte(strings.Replace(string(b), old, new, 1)), 0o644); err != nil {
+		t.Fatal(err)
 	}
 }
