@@ -5,11 +5,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import cc.jumpkick.host.ChildEnv;
+import cc.jumpkick.host.ToolJars;
 import cc.jumpkick.jsonl.JsonFields;
 import cc.jumpkick.plugin.Plugin;
 import java.io.IOException;
 import java.io.InputStream;
-import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -61,7 +61,7 @@ class InHostCancelTest {
         // The plugin SDK and the host floor it needs, as jars (a build's classpath may hold class directories).
         Set<Path> sources = new LinkedHashSet<>();
         for (Class<?> c : List.of(Plugin.class, ChildEnv.class, JsonFields.class, Nullable.class)) {
-            sources.add(codeSource(c));
+            sources.add(ToolJars.codeSource(c));
         }
         List<Path> cp = new ArrayList<>();
         Path fixture = jars.resolve("cancel-fixture.jar");
@@ -130,9 +130,12 @@ class InHostCancelTest {
         for (ProcessHandle h : all) {
             long left = BOUND_MS - TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - t0);
             h.onExit().get(Math.max(1, left), TimeUnit.MILLISECONDS);
-            assertThat(h.isAlive()).as("process %d of the cancelled step", h.pid()).isFalse();
+            assertThat(h.isAlive())
+                    .as("process %d of the cancelled step", h.pid())
+                    .isFalse();
         }
-        assertThat(ProcessHandle.current().descendants().filter(d -> all.stream().anyMatch(a -> a.pid() == d.pid())))
+        assertThat(ProcessHandle.current().descendants().filter(d -> all.stream()
+                        .anyMatch(a -> a.pid() == d.pid())))
                 .isEmpty();
         assertThat(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - t0)).isLessThan(BOUND_MS);
     }
@@ -172,7 +175,8 @@ class InHostCancelTest {
             if (Files.exists(pids)) {
                 List<String> lines = Files.readAllLines(pids);
                 if (!lines.isEmpty()) {
-                    return ProcessHandle.of(Long.parseLong(lines.getFirst().strip())).orElseThrow();
+                    return ProcessHandle.of(Long.parseLong(lines.getFirst().strip()))
+                            .orElseThrow();
                 }
             }
             Thread.sleep(20);
@@ -186,10 +190,6 @@ class InHostCancelTest {
         List<ProcessHandle> out = tool.descendants().toList();
         assertThat(out).hasSize(n);
         return out;
-    }
-
-    private static Path codeSource(Class<?> c) throws URISyntaxException {
-        return Path.of(c.getProtectionDomain().getCodeSource().getLocation().toURI());
     }
 
     /** {@code src} as a jar: itself, or its class directory packed into {@code target}. */

@@ -39,10 +39,10 @@ public final class CancelFixturePlugin implements Plugin {
     }
 
     private static int tool(String seconds, Path pids) throws Exception {
-        Process p = ChildEnv.start(new ProcessBuilder(
-                        "sh", "-c", "sleep " + seconds + " & sleep " + seconds + " & wait")
-                .redirectErrorStream(true)
-                .redirectOutput(ProcessBuilder.Redirect.DISCARD));
+        Process p =
+                ChildEnv.start(new ProcessBuilder("sh", "-c", "sleep " + seconds + " & sleep " + seconds + " & wait")
+                        .redirectErrorStream(true)
+                        .redirectOutput(ProcessBuilder.Redirect.DISCARD));
         Files.writeString(
                 pids, p.pid() + "\n", StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
         return p.waitFor();
