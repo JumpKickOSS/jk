@@ -4923,3 +4923,75 @@ assembly, the lib-dir jars: 277 files, 148 MB) are still racy for a no-op starte
 each back-to-back no-op in that window hashes them (the extra no-ops here, 0.14 s each, the 5th
 0.11 s on the old tips once the window passed); by hand, seconds later, a no-op of this tree is
 0.09 s.
+
+## Branch `graph3`: the last three red graph cells (2026-12-01, tickets JK-GJY04, JK-9MPQK, JK-3NRXM)
+
+The clean scoreboard (main `60b6e0ed`) left the graph column red on guava, assertj and
+spock-example. Causes, from that run's kept `jk code status`, jkd log and answers, then reproduced
+by e2e fixtures of the projects' own shapes, which fail on main's code (`cda85f77`, its pack
+assembled from it, `bocaminipc-2`) exactly as the projects did:
+
+| project | before (main) | cause |
+|---|---|---|
+| guava | mixed after 24 asks over 124 s: "2 files of member guava-gwt changed since its last build or did not compile" | guava-gwt is built by jkd's background compile, not the user's `-m`. Its main root `src` holds only the two files its POM excludes (`ForceGuavaCompilationEntryPoint`, `DummyJavadocClass`, imported as `[java.build] exclude-src`), so its main compile had no input; the one report written covered its two `test` files (status: "2 of 59 files exact"). The left-out rule of branch `graphdone` infers an exclude from a report covering the file's directory or root, and no report covered either; the old fixture had compiled files beside the excluded ones. Not the 2 s margin, not who built it. |
+| assertj | exact, 8,696 sites, 8,405 bound + 291 ambiguous: not complete | 3 Groovy calls `assertThat(actual)` × 97 one-argument overloads. Groovy compiles them as `invokedynamic` on `Assertions`' class literal with the argument typed `Object` (`def actual = '''…'''`); the pack's class reader matched by name and arity only, and did not read argument types even where the call site declares them (`assertThat("lit")`). |
+| spock-example | exact, 3 sites, all inferred: not complete, the cause unnamed | `def pub = new Publisher()` is a field typed `Object` (with a generated `setPub`): `pub.send(...)` is an `invokedynamic` on `Object`, left to the linker's name match. The answer said only "matched by name"; the Java-only jk says "dynamic Groovy". |
+
+Fixed (each with tests that fail on main's code):
+
+1. `member/read` carries `sourceFilters`: each source root's declared includes and excludes (the
+   Java pack: `[java.build]`/`[java.test]` `include-src`/`exclude-src`, `.java` files). A file a root's
+   filters leave out, and no other root takes, is one no build compiles from the member's read
+   alone, whoever built the member and whenever, no report needed; it stays findable (`jk code
+   find`) and named in the completeness line (`TestFilteredOutFilesAreNoBuild`, `MembersTest`, e2e
+   `TestJavaExcludedRootIsNoBuild`: on main, mixed for 3 minutes with "2 files of member gwt changed
+   since its last build").
+2. Groovy's dynamic calls are bound when the compiled code decides them (`PH/GroovyTypes.java`): the
+   receiver's run-time class is known (a class literal's static call; `new T()`; a local with one
+   store in its method, or a field with one write in the whole compile and no setter call or
+   dynamic write of its name, from one of those), and the method is decided (the only one of its
+   name and arity, or the overload whose parameters are exactly the arguments' run-time classes: a
+   string literal, a box's `valueOf`, a local or field typed so). Otherwise the candidates are the
+   overloads the arguments' known types allow (assertj's `assertThat(actual, 3)` style: 4 of 97),
+   graded inferred or ambiguous, and every such call carries the context `dynamic Groovy`.
+   `@CompileStatic` calls were bound before. (`GroovyCallsTest`, Groovy 4's bytecode written with ASM;
+   e2e `TestJavaGraphGroovyDynamicCalls`: on main 3 ambiguous and 3 inferred sites.)
+3. The completeness line counts those calls: "N calls are dynamic Groovy (resolved at run time),
+   listed as inferred" (`TestUsagesNamesDynamicCalls`); the core reads the context's words, the pack
+   names the language.
+4. The rule, decided against the Java-only jk's: an answer with dynamic calls it lists is **not
+   complete** (such a call may reach the method whatever its receiver is, which is why the Java-only
+   jk says "Not complete: dynamic Groovy … calls methods by name at run time"); one whose every call
+   is bound is complete, as a Java answer is beside reflection. The scoreboard judges both jks by
+   one function (`sbGraphVerdict`: complete / not complete: dynamic calls named / not complete), the
+   Java-only jk's verdict now beside the Go jk's in the graph cell.
+
+After: the Go jk's rows of the scoreboard on this branch (`bocaminipc-2`, 7 CPUs, one run each,
+2026-12-01 11:04–11:25 UTC, nothing else running there; `TestRealProjects` with tests, traced,
+pack assembled from the branch). Before: the clean scoreboard's run on the same box (main
+`60b6e0ed`, no graph change since). jkd and tree peaks are sampled every 250 ms while asking.
+
+| project | before: answer (asks, time to it) | after: answer | asks, time to it | bound / inferred / ambiguous | jkd peak, MiB before → after | tree peak while asking, MiB | Java-only jk 0.60.0, same question |
+|---|---|---|---|---|---|---|---|
+| guava | mixed, not complete (24, 124 s, then stopped) | exact, **complete** (1,642 files no build compiles named, guava-gwt's two among them) | 4, 23.1 s | 601 / 0 / 0 of 610 sites (9 in `android/`, not counted) | 343 → 350 | 722 → 763 | no answer: its build fails |
+| assertj | exact, not complete (1, 2.8 s) | exact, **complete** | 1, 3.2 s | 8,408 / 0 / 0 (was 8,405 + 291 ambiguous edges on 3 sites) | 151 → 168 | 808 → 829 | 12.2 s: "Not complete: dynamic Groovy (3 sources …)": not complete, dynamic calls named |
+| spock-example | exact, not complete (1, 0.01 s) | exact, **complete** | 1, 0.02 s | 3 / 0 / 0 (was 0 / 3 / 0) | 37 → 37 | 398 → 410 | 1.1 s: "0 in main sources, 0 in tests. Not complete: dynamic Groovy (13 sources …)": not complete, dynamic calls named |
+| mockito (check) | exact, complete (4, 16.1 s) | exact, complete | 5, 21.5 s | 1,578 bound of 1,667 sites | 101 → 104 | 1,087 → 1,275 | 4.7 s: "6 in main sources … Not complete: dynamic Groovy (2 sources …)" |
+| hoplite (check) | exact, complete (12, 55.4 s) | exact, complete | 12, 55.4 s | 26 / 0 / 0 | 82 → 83 | 1,974 → 2,097 | no answer: its build fails |
+
+Build and test, the same rows (wall s and peak MiB, load in brackets), before → after: guava build
+44.8 (3.1) → 48.3 (4.2), test 588.8 (4.1) → 629.7 (5.1), 3,729 → 3,552 MiB; assertj build 22.1 (1.7)
+→ 22.9 (2.7), test 54.3 (2.0) → 58.1 (3.1); spock-example build 3.9 → 3.6, test 2.4 → 2.8 (5);
+mockito build 11.9 (2.5) → 13.0 (6.0), test 46.5 → 46.5; hoplite build 23.4 (1.8) → 28.0 (4.7), test
+17.3 → 19.7 (5.3). The after runs ran at loads 2.7–6 against 1.3–4 (the previous row's processes
+winding down), single runs: no slowdown is shown and none is ruled out. The build-path change is a
+list in each member read and, for Groovy classes only, a backwards walk of the operand stack at
+each dynamic call; the compile's field-write index is read only when a field's type is asked
+(commit `1d8d60b3`, after these runs), so a Kotlin compile (hoplite's) reads nothing more.
+
+Memory: jkd's peak while asking is level (guava 343 → 350, assertj 151 → 168 MiB, single runs); the
+bound calls replace 291 ambiguous edges with 3, nothing is expanded. Losses: assertj's jkd peak 17
+MiB higher and its tree 21 MiB (one run each, not shown to be the change); mockito's time to complete
+16.1 → 21.5 s (one more ask; its background compile of 21 members at load 6). The answers for
+spock-example and assertj are now complete where the Java-only jk's are not: the same rule, the
+calls bound here and listed there.

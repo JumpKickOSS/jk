@@ -365,7 +365,9 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   Maven's own `test` stops earlier; no row is red where its own tool is green; guard green on all
   eighteen; graph answers exact and complete on 14 (not: assertj's 291 Groovy calls, ticket 56;
   guava's two compiler-excluded guava-gwt files read as not compiled, ticket 60; spock-example's
-  dynamic Groovy). Losses: guava's test wall 589 against Maven's 474 s; quarkus's build 38.8
+  dynamic Groovy); since branch `graph3` none of the three is red (the Go jk's rows of guava, assertj
+  and spock-example re-run on `bocaminipc-2`: exact and complete; mockito and hoplite still are;
+  Groovy calls the code decides are bound, the rest named as dynamic Groovy, not complete). Losses: guava's test wall 589 against Maven's 474 s; quarkus's build 38.8
   against 24.2 s and 691 against 476 MiB (ticket 61); the Go rows 0.2–2.1 s and up to 0.55 GiB
   (helm's build) over the go command; build peaks with imported lint over Maven's `package`
   (commons-io 1,451 against 844 MiB, ticket 62; ticket 54); commons-io's test peak 737 against 599

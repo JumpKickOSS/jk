@@ -881,6 +881,22 @@ an import fact of each overload (up to 8). Tests: `TestUnplannedMembers`,
 `TestTestCompilesUnplannedMembers`, `GraphFactsTest`, `TestJavaGraphUnplannedMember`,
 `TestJavaGraphStaticImportOverloads`. Figures: `e2e/BENCH.md` "Branch `graphdone`".
 
+**The last three red graph cells (branch `graph3`, tickets JK-GJY04, JK-9MPQK, JK-3NRXM,
+2026-12-01).** `member/read` carries `sourceFilters` (each source root's declared includes and
+excludes; the Java pack's `include-src`/`exclude-src`): a file a root's filters leave out is one no
+build compiles from the member's read alone, whoever built the member and whenever (guava-gwt's
+two excluded files, whose root no report covered). Groovy's dynamic calls are bound when the
+compiled code decides them (`PH/GroovyTypes.java`: a receiver whose run-time class the code shows,
+the only method of the name and arity or the overload matching the arguments' run-time classes);
+the rest are narrowed to the overloads the arguments allow, carry the context `dynamic Groovy`, and
+the completeness line counts them ("N calls are dynamic Groovy (resolved at run time)"). An answer
+listing dynamic calls is not complete, as the Java-only jk's; the scoreboard judges both by one
+function. guava, assertj and spock-example are exact and complete (4 asks / 23 s, 1 / 3.2 s, 1 /
+0.02 s; jkd 350, 168, 37 MiB). Tests: `TestFilteredOutFilesAreNoBuild`, `MembersTest`,
+`GroovyCallsTest`, `TestUsagesNamesDynamicCalls`, `TestScoreboardGraphVerdict`, e2e
+`TestJavaExcludedRootIsNoBuild`, `TestJavaGraphGroovyDynamicCalls`. Figures: `e2e/BENCH.md` "Branch
+`graph3`".
+
 **Resolution, packaging and import for the scoreboard (branch `resolvefix`, worker S16,
 2026-11-30).** The processor graph resolves a workspace coordinate, the member's own included, to
 the published artifact (Maven's `annotationProcessorPaths` apart from the reactor): guava's Error

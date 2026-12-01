@@ -111,6 +111,9 @@ compressed with zstd: the renderer reads an events file only for a failing test 
   compiler-excluded guava-gwt files are read as "changed since its last build or did not compile",
   ticket 60), spock-example (3 sites, all inferred: Groovy, ticket 14). mockito and hoplite are now
   complete, after 4 asks (16 s) and 12 asks (55 s).
+  Since branch `graph3` (the Go jk's rows re-run, `bocaminipc-2`): all three exact and complete
+  (guava after 4 asks, 23 s; assertj 3.2 s; spock-example 0.02 s), mockito and hoplite still complete
+  (5 asks 21.5 s, 12 asks 55 s); tickets 14, 56 and 60 fixed (`e2e/BENCH.md`, "Branch `graph3`"). The table above stays main's run: the next full run renders these rows, with the Java-only jk's verdict beside the graph cell.
 - **Loses to the project's own tool on wall:** guava's test 588.8 against Maven's 474.2 s (1.24×,
   ticket 39); gson's test 14.8† against 9.1† s (both red; Maven's stops at the test-jpms fork);
   quarkus-getting-started's build 38.8 against 24.2 s (ticket 61); the Go rows by 0.2–2.1 s (test:
@@ -530,7 +533,7 @@ JK-PKE6F passed 3 times each beside a 24-thread burner (load 26) and beside a 4 
     `gowall` made every Go row's answer exact and complete; on main too). The question arrives
     before the refresh after the build (`afterJob`) has started the exact pass; 3 s later it is
     exact. A question could wait for that refresh when a build of the workspace has just ended.
-14. **Groovy: a Spock project's usages are inferred only.** spock-example: `Publisher.send` answers 3 sites, all inferred, 'not complete' (Groovy's dynamic calls are inferred, `docs/parity.md`); the case counts differed from Gradle's (45 against 40): fix 17. Reproduce: `JK_E2E_SCOREBOARD=<dir> JK_E2E_NETWORK=1 go test ./e2e -count=1 -timeout 0 -v -run 'TestRealProjects/spock-example$'`.
+14. **Groovy: a Spock project's usages are inferred only.** spock-example: `Publisher.send` answers 3 sites, all inferred, 'not complete' (Groovy's dynamic calls are inferred, `docs/parity.md`); the case counts differed from Gradle's (45 against 40): fix 17. Reproduce: `JK_E2E_SCOREBOARD=<dir> JK_E2E_NETWORK=1 go test ./e2e -count=1 -timeout 0 -v -run 'TestRealProjects/spock-example$'`. **Fixed on branch `graph3`** (JK-3NRXM): `def pub = new Publisher()` is a field written once from a constructor call, so `pub.send(...)` binds; 3 of 3 bound, exact and complete (0.02 s, 1 ask, `bocaminipc-2`); a call left dynamic is named ("N calls are dynamic Groovy (resolved at run time)"). The Java-only jk lists the 3 as inferred, not complete: the same rule (both judged by `sbGraphVerdict`), the calls bound here.
 15. **commons-lang: the test step 196–235 s against Maven's 166 s.** No heap climb; `FastDateParser_TimeZoneStrategyTest` takes 83 s against Maven's 34 s: the pack's test JVM sees more locales (S1's finding: more cases). Both fail the same 9 `FastDatePrinterTimeZonesTest` cases on this machine's JDK 17 (America/Edmonton, MDT against MST): not jk's. Reproduce: `JK_E2E_SCOREBOARD=<dir> JK_E2E_NETWORK=1 go test ./e2e -count=1 -timeout 0 -v -run 'TestRealProjects/commons-lang$'`.
 16. **Measurement: the heavy lock does not serialize workers on bocaminipc-1.** Another worker's `flock /var/tmp/jkd-heavy.lock` held a lock on a different mount (device 00:57) than this one's (00:5a): their runs and these ran at once (loads to 51 after 03:55 UTC). Rows measured then say so by their load. 
 17. (fixed on branch `resolvefix`, fix 20) **gson: `*IT` classes run in the default suite.** The import declares `[java.test.suites.integration] classes = ["IT*", "*IT", "*ITCase"]`, yet `jk test` ran `ShrinkingIT` and `OSGiManifestIT` (14 failures needing `verify`'s ProGuard, R8 and bnd output). Reproduce: `-run 'TestRealProjects/gson$'`.
@@ -721,6 +724,11 @@ JK-PKE6F passed 3 times each beside a 24-thread burner (load 26) and beside a 4 
     `assertj-core-groovy` (a member since fix 43) holds 291 calls to `Assertions.assertThat`, all
     graded ambiguous, so the answer that was exact and complete is no longer complete. Statically
     typed Groovy (`@CompileStatic`) or the Groovy compile's resolved call targets could bind them.
+    **Fixed on branch `graph3`** (JK-9MPQK): they are 3 calls `assertThat(actual)` on `def actual =
+    '''…'''` (97 one-argument overloads each); a local stored once from a string literal is a
+    `String`, and the overload whose parameter is exactly `String` is the one Groovy dispatches to:
+    8,408 sites, all bound, exact and complete (3.2 s, 1 ask; jkd 168 MiB). `e2e/BENCH.md`, "Branch
+    `graph3`".
 57. **Surefire's `<skipTests>` runs nothing under Maven, everything under jk** (branch `import2`):
     `assertj-core-osgi`'s tests run in an OSGi framework under bnd-testing at `integration-test`;
     jk runs them on the class path (6 pass). A suite the default `jk test` leaves out, or a key for
@@ -738,6 +746,11 @@ JK-PKE6F passed 3 times each beside a 24-thread burner (load 26) and beside a 4 
     guava-gwt/src/com/google/common/DummyJavadocClass.java)", the two files guava's POM keeps out of
     the compile (fix 41), asked after a green `build -S` and test (guard, after it, green too). A file the member's source
     globs leave out should count as one no build compiles, not as one that failed or changed.
+    **Fixed on branch `graph3`** (JK-GJY04): guava-gwt's main root holds only those two files, so
+    its compile (jkd's background one: guava-gwt is outside the scoreboard's `-m`) had no input and
+    no report covered that root, which the left-out rule needs. The pack now names each root's
+    declared excludes in `member/read` (`sourceFilters`) and the graph counts such a file as one no
+    build compiles from that alone: guava exact and complete after 4 asks, 23 s (jkd 350 MiB).
 61. **Quarkus: the build 1.6× Maven's wall and 1.45× its peak** (branch `board2`'s run): `jk build
     -S` 38.8 s and 691 MiB against `mvn package`'s 24.2 s and 476 MiB (load 2); at the peak the
     pack host 294 MiB, `QuarkusAugmentMain` 284 MiB and the plugin JVM that forked it 57 MiB. The
@@ -749,3 +762,11 @@ JK-PKE6F passed 3 times each beside a 24-thread burner (load 26) and beside a 4 
     MiB), beside the pack host (349); commons-lang's at 1,825 (Checkstyle 510, SpotBugs 370, javadoc
     365, host 410). Running the lint tools in the plugin JVM, or one at a time on a small box,
     would cut the build peak; which phase lint belongs in is ticket 54.
+63. **Groovy: a call on a bound call's result stays a name** (branch `graph3`): `assertThat(actual)
+    .isEqualTo(...)` binds `assertThat`, but `isEqualTo` is an `invokedynamic` on `Object`; the
+    decided call's declared return type would type its receiver statically (inferred over the
+    overrides a subclass may add, never bound).
+64. **Groovy: a field typed from its one write sees only its own compile** (branch `graph3`): a
+    setter call or dynamic write of the property from another member's code is not seen; a field
+    so written from outside (rare: spock-example's specs are written nowhere else) would be bound
+    to the wrong class.
