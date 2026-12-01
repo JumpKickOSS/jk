@@ -483,6 +483,13 @@ def describeProject(Project p, Project root, List<String> probeIds) {
             try { kotlinDirs = s.extensions.findByName('kotlin')?.srcDirs ?: [] } catch (Throwable ignored) { }
             def r = [name: s.name, java: relDirs(p, s.java.srcDirs), resources: relDirs(p, s.resources.srcDirs), kotlin: relDirs(p, kotlinDirs)]
             try { r.classes = relDirs(p, s.output.classesDirs.files) } catch (Throwable ignored) { }
+            // The Java sources' own patterns (sourceSets { main { java { exclude '**/Foo*' } } }).
+            try {
+                def inc = s.java.includes.collect { it.toString() }
+                def exc = s.java.excludes.collect { it.toString() }
+                if (inc) r.javaIncludes = inc
+                if (exc) r.javaExcludes = exc
+            } catch (Throwable ignored) { }
             try {
                 def outs = outputDirs(p, s)
                 if (outs) r.outputs = outs

@@ -458,6 +458,7 @@ final class GradleModelImporter {
         jkBuild = GradleModuleSettings.testJvm(p, jkBuild);
         jkBuild = GradleModuleSettings.testScan(p, jkBuild, local);
         jkBuild = GradleModuleSettings.jarExcludes(p, jkBuild);
+        jkBuild = GradleModuleSettings.sourceGlobs(p, jkBuild);
         jkBuild = GradleModuleSettings.publication(p, jkBuild);
         Path projectDir = buildRoot.resolve(p.dir());
         NodeImportMapping.Mapped node = GradleNodeImport.map(projectDir, applied, local);

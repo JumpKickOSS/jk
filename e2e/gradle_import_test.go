@@ -109,9 +109,12 @@ func TestJavaImportGradleBuild(t *testing.T) {
 	// provider's --add-exports is a test JVM argument as jvmArgs are (mockito-errorprone's,
 	// JK-H8AW4); one naming a path on this machine is reported, not written.
 	writeAll(t, filepath.Join(dir, "lib/build.gradle.kts"), "plugins {\n    `java-library`\n}\n\njava {\n    sourceCompatibility = JavaVersion.VERSION_25\n    targetCompatibility = JavaVersion.VERSION_25\n}\n\ntasks.test {\n    forkEvery = 1\n"+
-		"    jvmArgumentProviders.add(CommandLineArgumentProvider {\n        listOf(\"--add-exports=jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED\", \"-Dfixture.jar=\" + rootDir.resolve(\"fixture.jar\").absolutePath)\n    })\n}\n")
+		"    jvmArgumentProviders.add(CommandLineArgumentProvider {\n        listOf(\"--add-exports=jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED\", \"-Dfixture.jar=\" + rootDir.resolve(\"fixture.jar\").absolutePath)\n    })\n}\n"+
+		// A source set's own exclude: [java.build] exclude-src (JK-FH06R); the file does not compile.
+		"\nsourceSets {\n    main {\n        java {\n            exclude(\"**/Legacy*\")\n        }\n    }\n}\n")
 	writeAll(t, filepath.Join(dir, "app/build.gradle.kts"), "plugins {\n    application\n}\n\njava {\n    sourceCompatibility = JavaVersion.VERSION_25\n    targetCompatibility = JavaVersion.VERSION_25\n}\n\napplication {\n    mainClass = \"com.acme.app.Main\"\n}\n\ndependencies {\n    implementation(project(\":lib\"))\n}\n")
 	writeAll(t, filepath.Join(dir, "lib/src/main/java/com/acme/lib/Greeter.java"), "package com.acme.lib;\n\npublic final class Greeter {\n    public static String greet(String who) {\n        return \"hello \" + who;\n    }\n}\n")
+	writeAll(t, filepath.Join(dir, "lib/src/main/java/com/acme/lib/LegacyShim.java"), "package com.acme.lib;\n\nclass LegacyShim extends com.acme.gone.Missing {}\n")
 	writeAll(t, filepath.Join(dir, "app/src/main/java/com/acme/app/Main.java"), "package com.acme.app;\n\npublic final class Main {\n    public static void main(String[] args) {\n        System.out.println(com.acme.lib.Greeter.greet(\"shop\"));\n    }\n}\n")
 
 	r := e.jk(dir, "import")
@@ -144,6 +147,9 @@ func TestJavaImportGradleBuild(t *testing.T) {
 		}
 	}
 	lib := read(t, filepath.Join(dir, "lib/jk.toml"))
+	if !strings.Contains(lib, "[java.build]") || !strings.Contains(lib, `exclude-src = ["**/Legacy*"]`) {
+		t.Errorf("lib's sourceSets exclude is not [java.build] exclude-src:\n%s", lib)
+	}
 	if !strings.Contains(lib, "classes-per-jvm = 1") {
 		t.Errorf("lib's forkEvery = 1 is not [java.test] classes-per-jvm = 1:\n%s", lib)
 	}

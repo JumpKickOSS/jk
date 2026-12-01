@@ -449,6 +449,32 @@ class GradleModelImporterTest {
         assertThat(plain.build().jarExclude()).isEmpty();
     }
 
+    /**
+     * A source set's Java include and exclude patterns are [build] / [test] include-src and
+     * exclude-src: the sources Gradle's compile leaves out are the ones jk's leaves out.
+     */
+    @Test
+    void the_source_sets_java_patterns_are_include_src_and_exclude_src() {
+        String model = THREE_MODULES.replace(
+                "\"sourceSets\":[{\"name\":\"main\",\"java\":[\"src/main/java\"],\"resources\":[\"src/main/resources\"],\"kotlin\":[]}]",
+                "\"sourceSets\":[{\"name\":\"main\",\"java\":[\"src/main/java\"],\"resources\":[\"src/main/resources\"],\"kotlin\":[],"
+                        + "\"javaExcludes\":[\"**/Force*\",\"com/acme/internal/\"]},"
+                        + "{\"name\":\"test\",\"java\":[\"src/test/java\"],\"resources\":[],\"kotlin\":[],"
+                        + "\"javaIncludes\":[\"**/*Test.java\"],\"javaExcludes\":[\"**/Slow*\"]}]");
+
+        JkBuild api = module(GradleModelImporter.importModel(model, Path.of("/tmp/shop"), RefreshVersions.NONE), "api");
+
+        assertThat(api.build().sourceGlobs())
+                .isEqualTo(new BuildBlock.SourceGlobs(List.of(), List.of("**/Force*", "com/acme/internal/"), List.of("**/*Test.java")));
+        assertThat(api.build().testExcludeSrc()).containsExactly("**/Slow*");
+        JkBuild reparsed = JkBuildParser.parse(JkBuildRenderer.render(api));
+        assertThat(reparsed.build().sourceGlobs()).isEqualTo(api.build().sourceGlobs());
+        assertThat(reparsed.build().testExcludeSrc()).isEqualTo(api.build().testExcludeSrc());
+        JkBuild plain = module(
+                GradleModelImporter.importModel(THREE_MODULES, Path.of("/tmp/shop"), RefreshVersions.NONE), "api");
+        assertThat(plain.build().sourceGlobs()).isEqualTo(BuildBlock.SourceGlobs.DEFAULT);
+    }
+
     /** The test task's forkEvery is [test] classes-per-jvm: a fresh JVM after that many classes. */
     @Test
     void the_test_tasks_fork_every_is_classes_per_jvm() {

@@ -186,6 +186,31 @@ final class GradleModuleSettings {
         return build.withBuild(block);
     }
 
+    /**
+     * The {@code main} and {@code test} source sets' Java {@code include}/{@code exclude} patterns as
+     * {@code [build] include-src}/{@code exclude-src} and {@code [test] include-src}/{@code
+     * exclude-src}: which sources compile, over a file's path under its root, as Gradle filters them.
+     */
+    static JkBuild sourceGlobs(GradleModel.Project p, JkBuild build) {
+        List<String> include = List.of();
+        List<String> exclude = List.of();
+        List<String> testInclude = List.of();
+        List<String> testExclude = List.of();
+        for (GradleModel.SourceSet s : p.sourceSets()) {
+            if ("main".equals(s.name())) {
+                include = s.includes();
+                exclude = s.excludes();
+            } else if ("test".equals(s.name())) {
+                testInclude = s.includes();
+                testExclude = s.excludes();
+            }
+        }
+        if (include.isEmpty() && exclude.isEmpty() && testInclude.isEmpty() && testExclude.isEmpty()) return build;
+        BuildBlock block = build.build().withSourceGlobs(new BuildBlock.SourceGlobs(include, exclude, testInclude));
+        if (!testExclude.isEmpty()) block = block.withTestExcludeSrc(testExclude);
+        return build.withBuild(block);
+    }
+
     /** The {@code jar} task's excludes as {@code [jar] exclude}. */
     static JkBuild jarExcludes(GradleModel.Project p, JkBuild build) {
         if (p.jarExcludes().isEmpty()) return build;

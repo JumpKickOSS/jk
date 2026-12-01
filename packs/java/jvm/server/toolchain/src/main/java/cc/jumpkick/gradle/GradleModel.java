@@ -213,8 +213,10 @@ record GradleModel(
             @Nullable String artifact) {}
 
     /**
-     * A source set: its source roots, its classes directories, and the output directories its build
-     * registers ({@code output.dir(...)}) with the tasks that write them.
+     * A source set: its source roots, its classes directories, the output directories its build
+     * registers ({@code output.dir(...)}) with the tasks that write them, and its Java sources'
+     * {@code include} and {@code exclude} patterns ({@code sourceSets { main { java { exclude … } } }}),
+     * over a file's path under its root.
      */
     record SourceSet(
             String name,
@@ -222,9 +224,21 @@ record GradleModel(
             List<String> resources,
             List<String> kotlin,
             List<String> classes,
-            List<OutputDir> outputs) {
+            List<OutputDir> outputs,
+            List<String> includes,
+            List<String> excludes) {
         SourceSet(String name, List<String> java, List<String> resources, List<String> kotlin) {
             this(name, java, resources, kotlin, List.of(), List.of());
+        }
+
+        SourceSet(
+                String name,
+                List<String> java,
+                List<String> resources,
+                List<String> kotlin,
+                List<String> classes,
+                List<OutputDir> outputs) {
+            this(name, java, resources, kotlin, classes, outputs, List.of(), List.of());
         }
     }
 
@@ -375,6 +389,8 @@ record GradleModel(
     static final String TASK = "task";
     static final String OUTPUTS = "outputs";
     static final String CLASSES = "classes";
+    static final String JAVA_INCLUDES = "javaIncludes";
+    static final String JAVA_EXCLUDES = "javaExcludes";
     static final String COPIES = "copies";
     static final String DIR = "dir";
     static final String FROM = "from";
@@ -484,7 +500,9 @@ record GradleModel(
                     Jsonl.strArray(s, RESOURCES),
                     Jsonl.strArray(s, KOTLIN),
                     Jsonl.strArray(s, CLASSES),
-                    outputs));
+                    outputs,
+                    Jsonl.strArray(s, JAVA_INCLUDES),
+                    Jsonl.strArray(s, JAVA_EXCLUDES)));
         }
         List<Configuration> configurations = new ArrayList<>();
         for (String c : Jsonl.objectArray(p, CONFIGURATIONS)) {
