@@ -507,3 +507,56 @@ Cost: nothing on a suite without failures (one file read). On assertj (this mach
 the first test run 34.0 s against main's 29.6 s red (the rerun of two classes), a second run
 24.4 s against 20.7 s red: the two classes kept apart run after the others, about 4 s of serial
 wall. Peaks unchanged within noise (3.2 / 3.3 GiB against 2.9 / 3.5).
+
+## 13. Branch `stepcost`: a plugin step is one process, and the forks are sized for their life (JK-WH33T, JK-ZEN4B)
+
+Status: built (2026-12-01, worker S57). The scoreboard's build peaks over the project's own tool
+(ticket 62: commons-io 1,451 against Maven's 844 MiB, commons-lang 1,825 against 1,491) and
+Quarkus's build wall (ticket 61: 38.8 against 24.2 s) were read as process trees, CPU included
+(`JK_E2E_SCOREBOARD_TRACE=1` now writes each process's CPU beside its resident set), on
+`bocaminipc-1` (`e2e/BENCH.md`, "Branch `stepcost`"). None was a lease: each was a process the work
+did not need, or a JVM sized for a life it does not have.
+
+- **A plugin step was two JVMs.** jk's lint and Quarkus plugins only fork their tool (Checkstyle,
+  PMD, SpotBugs; Quarkus's closure, augmentation and test model) and read what it wrote, yet each
+  step forked a plugin worker (`PluginMain -Xmx512m`, 55-63 MiB idle) to fork the tool: three lint
+  steps held 166 MiB of waiting JVMs on commons-io. The old jk did the same. These two plugins now
+  run in the pack host (`PH/InHostPlugins`): their jars in a class loader of their own over the
+  platform loader, loaded once and kept warm, the protocol stream read line by line as the fork's
+  was, a download report routed to the step whose thread made it (the host's stdout is jkd's
+  channel). `ChildEnv`, shared with the loader, tells the run of every process the plugin starts on
+  its thread, so a cancelled step still kills its tool (the `testmem` guarantee) and the step's
+  memory is read. An idle JVM costs 40-44 MiB whatever its flags (serial collector, C1, small
+  stacks: 4 MiB less), so removing the process was the only lever. `JK_PACK_PLUGINS_IN_HOST=0`
+  forks them as before.
+- **A plugin step's processes are leased by what they held.** A plugin step reported no
+  `childPeakBytes`, so jkd reserved its declared 704 MiB every time and learned nothing. It now
+  reports the peak of the processes it started, descendants included (`ChildPeak(true)`), and the
+  next run reserves that peak plus the margin, as a test run's JVMs (section 5): on a machine where
+  the remembered figures say three tools do not fit beside the host they queue; on a 20 GiB box
+  they run together, as before (`TestJavaLint`: the step's peak is in `memory.json`).
+- **The lint tools collect serially.** Each tool allocates on one thread for seconds; G1's regions
+  and workers cost memory and CPU and bought no wall. Alone on 7 cores (two rounds): Checkstyle,
+  PMD and SpotBugs over commons-io 288, 247, 401 MiB against 439, 312, 422 under the previous
+  G1 flags at the same walls; commons-lang's Checkstyle 450 against 475-481, SpotBugs 510-535
+  against 501-676. C1 alone halved their CPU but cost commons-lang's Checkstyle 40-60 % wall, a
+  smaller young generation or initial heap cost more memory, not less: neither is used.
+- **Quarkus's forks run on the serial collector and C1.** They live 1-3 s loading and generating
+  classes: the augmentation, four runs each, 2.12-2.19 s, 201-210 MiB and 4 s of CPU against
+  2.63-2.69 s, 280-292 MiB and 10 s with the JVM's defaults.
+- **The lock closure reads the store.** Quarkus's deployment closure of quarkus-getting-started is
+  518 files; 450 were in the store's mirrors when it was asked (the lock's own resolve had just
+  fetched them), but the seed holds only pinned files, no parent or BOM, so Quarkus's resolver
+  fetched them again one request at a time: 13.8 s, then 4.5 s for the test closure. The worker is
+  now told the store's mirrors (`lock-closure-held.<n>`) and reads them after the seed; a file read
+  there is pinned by its bytes, never fetched (`LockClosuresTest`): 3.5 and 1.3 s.
+- **The host collects before a tool starts.** A plugin step settles the pack host's heap (a
+  collection, off the step's thread, at most every 10 s, only with no compile in flight; the
+  compiler's warm state stays), as test runs did: commons-io's host 368 → 282 MiB at the lint peak.
+  Its floor is not the heap: at rest after a build it is 240-290 MiB, of which the heap is 64 MiB
+  committed, metaspace 48 and code 20; the rest is the JVM's own (a ticket).
+
+Measured: `e2e/BENCH.md`, "Branch `stepcost`". Not changed, and why: running the three lint tools
+one after another would put commons-io under Maven's peak but costs 5-6 s of its 21 s build
+(their CPU already fills five of seven cores), and the owner's rule is not slower; which verb runs
+an imported lint is JK-42FVY's.

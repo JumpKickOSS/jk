@@ -2338,6 +2338,26 @@ JK-25CJB, JK-8EJCM):
   the background test compile now ends exact and complete (`TestJavaTestsExactCost`, 46 s as
   before; it stayed mixed for 210 files no build compiles).
 
+**What a plugin step costs** (branch `stepcost`, worker S57, 2026-12-01; tickets JK-WH33T, JK-ZEN4B,
+JK-6AB2S; `docs/design/leases.md` section 13, `e2e/BENCH.md` "Branch `stepcost`").
+- *One process per plugin step.* jk's lint and Quarkus plugins, whose workers only fork their tool,
+  run in the pack host (`PH/InHostPlugins`: their own class loader, loaded once; `ChildEnv` tells
+  the run of each process it starts, killed on cancel); `JK_PACK_PLUGINS_IN_HOST=0` forks them as
+  before (`TestJavaLint` fails on the forked shape).
+- *Leases learn plugin steps.* A plugin step reports its processes' peak, descendants included
+  (`childPeakBytes`); jkd reserves that next time instead of the declared 704 MiB.
+- *JVMs sized for their life.* Lint tools on the serial collector; Quarkus's closure, augmentation
+  and test-model forks on the serial collector and C1; the host collects before a plugin step's
+  tool starts (no compile in flight, at most every 10 s).
+- *The lock closure reads the store.* Quarkus's closure worker reads the store's mirrors after its
+  seed (`lock-closure-held.<n>`): 450 of 518 files were there already; the closures 3.2-3.5 and
+  0.7-1.3 s, were 17.7-18.0 and 5.2-5.7.
+- Measured on `bocaminipc-1`, two alternated pairs: build peaks commons-io 1,452 → 1,008,
+  commons-lang 1,627 → 1,369, commons-text 1,143 → 764, commons-collections 1,031 → 673, Quarkus
+  691 → 525 MiB; Quarkus's build 28.9-35.8 → 15.4-20.4 s (Maven 17.6-22.6). Still losing to
+  Maven's `package`: commons-io and commons-text's peaks (lint runs, `package` none) and Quarkus's
+  peak (host beside the augmentation).
+
 ## 9. Risks
 
 | Risk | Guard |

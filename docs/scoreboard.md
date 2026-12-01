@@ -756,12 +756,29 @@ JK-PKE6F passed 3 times each beside a 24-thread burner (load 26) and beside a 4 
     pack host 294 MiB, `QuarkusAugmentMain` 284 MiB and the plugin JVM that forked it 57 MiB. The
     Java-only jk took 29.5 s. Where the 14.6 s go (augmentation's own time against the pack's
     resolve of the deployment closure) is unread; the trace and events are in the kept results.
+    **Read and fixed in part** (branch `stepcost`, `e2e/BENCH.md`): 24-28 s of the build was the
+    lock's two Quarkus closures (17.7-18.0 and 5.2-5.7 s), whose resolver fetched again, one
+    request at a time, the parents and BOMs already in the store (450 of the deployment closure's
+    518 files); every run also met Maven Central's rate limit on that machine. The closures now
+    read the store's mirrors (3.2-3.5 and 0.7-1.3 s), the lint and Quarkus plugins run in the pack
+    host (no `PluginMain` beside the tool) and Quarkus's forks run on the serial collector and C1
+    (augmentation 2.2 s and 209 MiB, was 2.8 s and 284-292): build 15.4-20.4 s against Maven's
+    17.6-22.6 and the old jk's 27.1 (+8.3 import), peak 525 against Maven's 472 (host 261 beside
+    the augmentation 209: still a loss).
 62. **Imported lint: three tool JVMs at once, each under a plugin JVM** (branch `board2`'s run):
     commons-io's `build -S` peaks at 1,451 MiB (Maven's `package` 844) with PMD 324, Checkstyle 277
     and SpotBugs 276 MiB running together, each forked by its own `PluginMain -Xmx512m` (55–57
     MiB), beside the pack host (349); commons-lang's at 1,825 (Checkstyle 510, SpotBugs 370, javadoc
     365, host 410). Running the lint tools in the plugin JVM, or one at a time on a small box,
     would cut the build peak; which phase lint belongs in is ticket 54.
+    **Fixed in part** (branch `stepcost`, `e2e/BENCH.md`): the plugin worker JVMs are gone (the
+    lint plugin runs in the pack host), the tools collect serially, and the host settles its heap
+    before they start; a lint step's processes are leased by what they held. Build peaks on
+    `bocaminipc-1`, before → after: commons-io 1,381-1,452 → 1,008-1,018 (Maven 823-941: still a
+    loss, three tools at once where `package` runs none), commons-lang 1,627-1,709 → 1,350-1,369
+    (Maven 1,538-1,711), commons-text 1,143-1,153 → 764-797 (Maven 688-735: a loss),
+    commons-collections 977-1,031 → 673-687 (Maven 802-834); walls level within the network's
+    noise.
 63. **Groovy: a call on a bound call's result stays a name** (branch `graph3`): `assertThat(actual)
     .isEqualTo(...)` binds `assertThat`, but `isEqualTo` is an `invokedynamic` on `Object`; the
     decided call's declared return type would type its receiver statically (inferred over the

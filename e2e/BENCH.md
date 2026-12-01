@@ -5109,3 +5109,91 @@ Still losing or open: nothing in these tables loses to the old jk. The first `jk
 build's), the larger part of that first replay. On a replay the actions' keys are computed again
 (prepare: 2.5–5 ms per action on commons-collections, 15 of its 30 ms). `-O jsonl` still sends
 every replayed case through jkd's event path (90 of the 116 ms job).
+
+## Branch `stepcost`: what a plugin step costs, and where Quarkus's build wall went (2026-12-01, worker S57)
+
+Tickets JK-WH33T (scoreboard 62: imported lint's build peaks) and JK-ZEN4B / JK-6AB2S (scoreboard 61:
+Quarkus's build wall and peak). Machine `bocaminipc-1` (7 CPUs by cgroup, about 20 GiB, i7-12700H; it
+shares the Mini PC with `bocaminipc-2`, where another worker ran, so the one-minute load is
+host-wide: 1.9-4.6 on every row), Temurin 25.0.5 for jk's JVMs and the tools, 17.0.21 and
+21.0.12.1 for Maven 3.9.11; `TestRealProjects` with `JK_E2E_SCOREBOARD_TRACE=1` (new: each sample's
+CPU) and `JK_E2E_SCOREBOARD_UNTIL=build` (new: every system stops after its build) for the four
+Commons rows; fresh private homes, one run per cell, main `cda85f77` ("before") and this branch
+("after") alternated project by project, twice. **Every run met Maven Central's rate limit** on this
+machine's address ("registry rate-limited this machine", a 28-minute cooldown; jkd fails over to
+Google's mirror), as the scoreboard's own run on `bocaminipc-2` did: the lock's walls (the "plan"
+phase) moved 6-154 s between runs of the same tree; the member's wall (the steps after it) did not.
+
+**What was alive at the peak, before** (pair 1, `b2`; MiB):
+
+| project | jk build peak | alive at the peak | Maven | alive at Maven's |
+|---|---|---|---|---|
+| commons-io | 1,452 | host 368, PMD 309, SpotBugs 281, Checkstyle 268, three `PluginMain` 166, jkd 42 | 823-941 | Maven's JVM |
+| commons-lang | 1,627 | host 337, Checkstyle 413, SpotBugs 374, javadoc 334, two `PluginMain` 112 | 1,538-1,711 | Maven 1,092-1,151, javadoc 445-559 |
+| commons-text | 1,143 | host 273, Checkstyle 377, SpotBugs 326, two `PluginMain` 110 | 688-735 | Maven's JVM |
+| commons-collections | 1,031 | host 376, Checkstyle 539, `PluginMain` 57 | 802-834 | Maven's JVM |
+| quarkus-getting-started | 665 | host 279, `QuarkusAugmentMain` 273, `PluginMain` 57 | 472-544 | Maven's JVM |
+
+The three lint steps start together after the jar and run 4-9 s; their tools burn 48 s of CPU in
+that time on commons-io (SpotBugs 24.8, Checkstyle 12.4, PMD 12.1: JIT and GC threads as much as
+the analysis), five of the seven cores. Each tool ran under a `PluginMain -Xmx512m` that only waited
+(0.2-0.6 s of CPU in its life). The old jk ran the same shape: a `PluginMain` per lint tool and the
+tool under it, PMD at 836-881 MiB on JDK 17 (its as-imported build fails at Checkstyle, 1,983-2,005
+MiB at its peak).
+
+**Tool JVM flags, each tool alone** (`bocaminipc-1`, the tools' own command lines replayed from a
+kept build, two rounds; wall s / peak MiB / CPU s):
+
+| | G1 + `GCTimeRatio=4` (main) | serial + free ratios (now) | serial + C1 | serial + `-Xmn16m` |
+|---|---|---|---|---|
+| commons-io Checkstyle | 4.1-4.5 / 409-467 / 11-12.5 | 3.4-4.6 / 280-299 / 9-11.6 | 5.1-5.7 / 225 / 5.7-6.4 | 3.7-3.8 / 314-320 |
+| commons-io PMD | 2.1-2.5 / 312-340 / 10-11.4 | 1.9-2.3 / 235-247 / 8.7-11 | 1.6-1.8 / 190 / 4.8-5.7 | 2.0 / 237-238 |
+| commons-io SpotBugs | 6.8-8.1 / 422-460 / 23-28 | 6.4-8.8 / 394-431 / 20-28 | 6.6-10.5 / 299-306 / 8-13 | 6.7-6.8 / 441-448 |
+| commons-lang Checkstyle | 6.7-8.2 / 475-481 / 18-20 | 6.2-8.1 / 442-454 / 15-19 | 11.3-11.6 / 387-389 / 12-12.5 | 6.5 / 577 |
+| commons-lang SpotBugs | 10.6-11.5 / 501-676 / 37-40 | 8.8-10.6 / 510-535 / 27-33 | 12.3-12.4 / 458-459 / 14-15 | 9.0 / 514 |
+
+**Quarkus's augmentation** (a source edit, then `jk build`, four runs each): JVM defaults 2.63-2.69 s,
+280-292 MiB, 9.8-10.4 s CPU; C1 alone 2.12-2.19 s, 244-248 MiB; serial + C1 2.12-2.19 s, 201-210
+MiB, 3.8-4.3 s. An idle JVM is 40-44 MiB whatever its flags.
+
+**Where Quarkus's 34-38 s went, before** (`b1`, `b3`): the lock's resolve 6.0-9.3 s; the deployment
+closure 17.7-18.0 s (a `PluginMain` and `QuarkusLockClosureMain`, 7.3 s of CPU: waiting on the
+network); the test closure 5.2-5.7 s; the lock's rest 1 s; compile 1.6 s, augmentation 2.8 s (a
+`PluginMain` and `QuarkusAugmentMain`), jar 0.2 s. Of the deployment closure's 518 files, 450 were in
+the store's mirrors before it was asked (290 POMs, 160 jars): the seed hands the resolver only the
+pinned files, never a parent or BOM. The old jk spent the same: closures 13.1 and 4.8 s, its
+import 8.3-8.5 s before (it resolves there). Maven resolves the same closure inside its build, from
+the repository its own resolve just filled.
+
+**After** (pair 1 `b2`→`a1`, pair 2 `b3`→`a2`, the reference and the old jk in pair 2; wall s / peak
+MiB; the member's wall in brackets, the steps after the lock):
+
+| project | jk before | jk after | Maven `package` | old jk build as imported |
+|---|---|---|---|---|
+| commons-io | 20.8 (13.1) / 1,452; 27.1 (13.5) / 1,381 | 20.6 (12.9) / 1,008; 22.0 (13.4) / 1,018 | 35.6 / 941 (50.1 / 823) | 19.3† / 1,983 |
+| commons-lang | 22.2 (16.4) / 1,627; 28.5 (17.1) / 1,709 | 23.0 (16.6) / 1,369; 24.5 (16.9) / 1,350 | 50.4 / 1,711 (58.6 / 1,538) | 19.1† / 1,182 |
+| commons-text | 18.0 (7.5) / 1,143; 16.5 (8.1) / 1,153 | 14.0 (7.4) / 764; 15.6 (7.7) / 797 | 34.8 / 688 (32.6 / 735) | 16.6† / 1,505 |
+| commons-collections | 15.1 (9.3) / 1,031; 16.1 (9.5) / 977 | 15.6 (9.6) / 673; 15.7 (10.0) / 687 | 37.3 / 802 (38.5 / 834) | 13.8† / 1,170 |
+| quarkus-getting-started build | 28.9 / 665; 35.8 / 691 | 15.4 / 640 (no C1 yet); 20.4 / 525 | 22.6 / 472 (17.6 / 544) | 27.1 / 1,394 (+ import 8.3) |
+| quarkus-getting-started test | 5.4 / 687; 5.4 / 650 | 5.2 / 691; 4.9 / 651 | 6.7 / 662 | 6.1 / 999 |
+
+† the old jk's build as imported fails at Checkstyle ("failed before writing its report"): less
+work, and still a higher peak on three of four. Quarkus after: the closures 3.2-3.5 s and 0.7-1.3
+s (were 17.7-18.0 and 5.2-5.7), the augmentation 2.2 s.
+
+**Alive at the peak after:** commons-io host 282-289, PMD 240-244, SpotBugs 230-235, Checkstyle
+195-199, jkd 42; commons-text host 230-267, SpotBugs 259-263, Checkstyle 217; Quarkus's build host
+261, `QuarkusAugmentMain` 209, jkd 42; no `PluginMain` anywhere.
+
+**Still losing:**
+- commons-io's build peak, 1,008-1,018 against Maven's 823-941 MiB, and commons-text's, 764-797
+  against 688-735: three (two) tool JVMs at once beside the host, where Maven's `package` runs no
+  lint at all (JK-42FVY). One tool at a time would cost 5-6 s of commons-io's 21 s.
+- Quarkus's build peak, 525 against 472 MiB: the host (261) beside the augmentation (209). The
+  host's floor is not its heap: 64 MiB of heap committed, 48 of metaspace and 20 of code of its
+  240-290 MiB at rest.
+- Quarkus's build wall where the lock's resolve met the rate limit longer (a2: 11.0 s before the
+  closures, 20.4 s against Maven's 22.6; a1, 4.5 s: 15.4 against 17.6). The closures and the build
+  steps are 6.7-7.5 s of it.
+- commons-collections' member wall, 9.6-10.0 against 9.3-9.5 s (one Checkstyle step: +0.3-0.5 s,
+  not explained by its CPU, 11.3-11.5 against 10.3-10.8 s).

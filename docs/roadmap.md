@@ -273,6 +273,15 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   daemon outliving it into the build (mockito's build 1,399 → 450 MiB); guava 762 → 594 s and 4,950 →
   3,393 MiB on `bocaminipc-1` (Maven 474 s, 4,591 MiB), still 120 s over Maven's wall. A remembered heap for test JVMs is not
   built (a ticket).
+  Branch `stepcost` (section 13, JK-WH33T, JK-ZEN4B): a plugin step was two JVMs (jk's lint and
+  Quarkus plugins forked a waiting `PluginMain` per tool); they run in the pack host now, the lint
+  tools on the serial collector, Quarkus's forks on the serial collector and C1, a plugin step's
+  processes leased by what they held, and Quarkus's lock closures read the store's mirrors instead
+  of fetching 450 known files again. On `bocaminipc-1`: build peaks commons-io 1,452 → 1,008,
+  commons-lang 1,627 → 1,369, commons-text 1,143 → 764, commons-collections 1,031 → 673, Quarkus
+  691 → 525 MiB; Quarkus's build 28.9-35.8 → 15.4-20.4 s (Maven 17.6-22.6, old jk 27.1 + 8.3 import).
+  Still over Maven's `package`: commons-io's and commons-text's peaks (lint, which `package` does
+  not run) and Quarkus's peak (the host beside the augmentation, 525 against 472).
   Branch `together` (section 12, JK-MRAHG, JK-PAVYR): a split suite's failing classes (at most
   five) run again once in one JVM with no other running; those that pass are reported passed,
   always said (`java:test-run-apart`, the success line's count, `passedOnRerun`) and kept apart in
