@@ -286,7 +286,7 @@ func TestTestsRunOnTheirOwnLine(t *testing.T) {
 		says               []string
 		// jdk is the [java] table's jdk line; member, when set, the JDK bound as the member's own.
 		jdk, member string
-		// refused: the plan says what the tests need, as an error, and nothing runs.
+		// refused: the plan fails, saying what the tests need (says[0]), and nothing runs.
 		refused bool
 	}{
 		{name: "java = 17 on a 25: the 17 bound for the tests", level: "17", tests: jdk17, ranOn: jdk17, opens: "false",
@@ -321,6 +321,13 @@ func TestTestsRunOnTheirOwnLine(t *testing.T) {
 			}
 			b.bind = bind
 			plan, err := b.m.Plan(context.Background(), pack.PlanRequest{Verb: "test", Members: []pack.Member{b.member}, ResolveMode: protocol.ResolveLock, Bind: b.bind})
+			if c.refused {
+				// The plan's error stops the job before any test JVM starts, saying what they need.
+				if err == nil || !strings.Contains(err.Error(), c.says[0]) {
+					t.Errorf("plan error %v, want one saying %q", err, c.says[0])
+				}
+				return
+			}
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -335,17 +342,10 @@ func TestTestsRunOnTheirOwnLine(t *testing.T) {
 					t.Errorf("the plan says %q, want a line starting %q", said, w)
 				}
 			}
-			errs := 0
 			for _, dg := range plan.Diagnostics {
 				if dg.Code == "java:test-jdk" && dg.Severity == protocol.SeverityError {
-					errs++
+					t.Errorf("the plan refuses: %s", dg.Message)
 				}
-			}
-			if c.refused != (errs > 0) {
-				t.Errorf("the plan's test-JDK errors: %d, want refused %v (%q)", errs, c.refused, said)
-			}
-			if c.refused {
-				return
 			}
 			did, _ := b.build()
 			if did["test"] != "ran" {
