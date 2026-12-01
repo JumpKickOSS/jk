@@ -56,9 +56,10 @@ func seedPluginSDK(t *testing.T, repo string) {
 // stops naming the plugin, its pin and the exact `jk trust plugin` command, and no JVM loaded the
 // plugin's class (its static initialiser leaves a mark in the fork's user.home). Trusted, its step
 // runs beside the pack and the consumer's program prints what it wrote. A rebuilt jar no longer
-// matches the pin; pinned anew, its digest is untrusted again; a revoke refuses the next build even
-// though every action of it is cached; a declared plugin taking a name of one of jk's own plugins is
-// refused as its manifest is read.
+// matches the pin; pinned anew, its digest is untrusted again; a jar or a trust list rewritten in
+// place (size and modification time kept) right after a fully cached build refuses the very next
+// build; a revoke refuses the next build even though every action of it is cached; a declared plugin
+// taking a name of one of jk's own plugins is refused as its manifest is read.
 func TestJavaThirdPartyPlugin(t *testing.T) {
 	repo := filepath.Join(t.TempDir(), "jumpkick-repo")
 	seedPluginSDK(t, repo)
@@ -153,6 +154,69 @@ func TestJavaThirdPartyPlugin(t *testing.T) {
 	}
 	if r := e.jk(consumer, "trust", "list"); r.code != 0 || !strings.Contains(r.stdout, "plugin sha256:"+sha2) {
 		t.Errorf("trust list: %s", r)
+	}
+
+	// Immediately after a fully cached build (well inside the 50 ms racy window of its end, the
+	// plan cache's stamps maybe still settling in the background), a jar rewritten in place with its
+	// size and modification time kept refuses the very next build, and so does a revoke written the
+	// same way into the trust list.
+	immediately := func(file string, edit func([]byte) []byte) (restore func()) {
+		t.Helper()
+		fi, err := os.Stat(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		old, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		changed := edit(slices.Clone(old))
+		if len(changed) != len(old) || string(changed) == string(old) {
+			t.Fatalf("%s: the edit must keep the size and change the bytes", file)
+		}
+		if err := os.WriteFile(file, changed, fi.Mode()); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(file, fi.ModTime(), fi.ModTime()); err != nil {
+			t.Fatal(err)
+		}
+		return func() {
+			if err := os.WriteFile(file, old, fi.Mode()); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chtimes(file, fi.ModTime(), fi.ModTime()); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if r := e.jk(consumer, "build"); r.code != 0 {
+		t.Fatalf("cached build: %s", r)
+	}
+	restoreJar := immediately(jar, func(b []byte) []byte { b[len(b)/2] ^= 0xff; return b })
+	r = e.jk(consumer, "build")
+	if r.code == 0 || !strings.Contains(r.stderr+r.stdout, "sha256 mismatch") {
+		t.Fatalf("a jar rewritten in place right after a cached build: want a mismatch\n%s", r)
+	}
+	restoreJar()
+	if r := e.jk(consumer, "build"); r.code != 0 {
+		t.Fatalf("build with the trusted jar back: %s", r)
+	}
+	trustFile := filepath.Join(e.home, "state", "trusted-plugins.toml")
+	_ = immediately(trustFile, func(b []byte) []byte {
+		return []byte(strings.Replace(string(b), sha2, strings.Repeat("0", len(sha2)), 1))
+	})
+	r = e.jk(consumer, "build")
+	if r.code == 0 || !strings.Contains(r.stderr+r.stdout, "jk trust plugin sha256:"+sha2) {
+		t.Fatalf("a revoke written right after a cached build, size and mtime kept: want a refusal\n%s", r)
+	}
+	if ran() {
+		t.Fatal("the plugin ran after its revoke")
+	}
+	if r := e.jk(consumer, "trust", "plugin", "sha256:"+sha2); r.code != 0 {
+		t.Fatalf("trust plugin again: %s", r)
+	}
+	if r := e.jk(consumer, "build"); r.code != 0 {
+		t.Fatalf("build trusted again: %s", r)
 	}
 
 	// Revoked: refused again, though the build's every action is cached.
