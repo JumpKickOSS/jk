@@ -2,6 +2,8 @@
 package cc.jumpkick.java.compiler;
 
 import java.io.IOException;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Method;
 import java.nio.charset.Charset;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -149,6 +151,7 @@ final class ReusedJavacFileManager {
      */
     private void giveBack(Held held) {
         held.relay.to = null;
+        detach(held.fm);
         if (held.carried.contains(StandardLocation.PATCH_MODULE_PATH)) {
             held.close();
             return;
@@ -159,6 +162,61 @@ final class ReusedJavacFileManager {
             if (idle.size() > cap) evicted = idle.removeLast();
         }
         if (evicted != null) evicted.close();
+    }
+
+    /**
+     * javac's {@code BaseFileManager.setContext}, and a fresh {@code Context}: what {@link #detach}
+     * calls, reflectively (the host exports {@code com.sun.tools.javac.file} and {@code .util}); null
+     * where they cannot be reached, and then a returned manager is kept as it is.
+     */
+    private static final @Nullable Method SET_CONTEXT;
+
+    private static final @Nullable Constructor<?> NEW_CONTEXT;
+
+    static {
+        Method set = null;
+        Constructor<?> ctx = null;
+        try {
+            Class<?> context = Class.forName("com.sun.tools.javac.util.Context");
+            Class<?> base = Class.forName("com.sun.tools.javac.file.BaseFileManager");
+            // Reachable only when both packages are exported to this module.
+            Module self = ReusedJavacFileManager.class.getModule();
+            if (base.getModule().isExported(base.getPackageName(), self)
+                    && context.getModule().isExported(context.getPackageName(), self)) {
+                set = base.getMethod("setContext", context);
+                ctx = context.getConstructor();
+            }
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            set = null;
+            ctx = null;
+        }
+        SET_CONTEXT = set;
+        NEW_CONTEXT = ctx;
+    }
+
+    /**
+     * Unhooks a returned manager from the compile that used it: javac points the manager's log and
+     * file-system memo at each compile's own context ({@code Arguments} re-inits it, "reinit with
+     * options", so the next compile sets its own). An idle manager otherwise kept that log, whose
+     * source map holds each compiled file's end-position table keyed by the compile's trees, and
+     * that memo's canonical path of every file the compile looked up (most of the old-object
+     * samples under the idle managers on jk's own tree at rest). The manager's open archives, its
+     * locations and what it has listed stay: the warm part.
+     */
+    static void detach(StandardJavaFileManager fm) {
+        Method set = SET_CONTEXT;
+        Constructor<?> ctx = NEW_CONTEXT;
+        if (set == null || ctx == null || !set.getDeclaringClass().isInstance(fm)) return;
+        try {
+            set.invoke(fm, ctx.newInstance());
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            // Best effort: the manager stays usable either way (the next compile sets its context).
+        }
+    }
+
+    /** Test seam: whether {@link #detach} can reach javac's file manager. */
+    static boolean detaches() {
+        return SET_CONTEXT != null && NEW_CONTEXT != null;
     }
 
     /** Test seam: how many managers sit idle in this pool. */

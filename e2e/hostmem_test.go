@@ -48,6 +48,11 @@ func hostSnapshot(t *testing.T, dir, label string, pid int) string {
 		out, err := exec.Command(jcmd, strconv.Itoa(pid), "GC.class_histogram").CombinedOutput()
 		fmt.Fprintf(&sb, "-- jcmd GC.class_histogram (%v)\n%s\n", err, strings.Join(strings.SplitN(string(out), "\n", 45)[:min(44, strings.Count(string(out), "\n"))], "\n"))
 	}
+	if strings.Contains(label, "rest") && os.Getenv("JK_E2E_HOSTMEM_HEAPDUMP") == "1" && dir != "" {
+		// The live heap, for a walk from its roots (what keeps it alive).
+		out, err := exec.Command(jcmd, strconv.Itoa(pid), "GC.heap_dump", filepath.Join(dir, label+".hprof")).CombinedOutput()
+		fmt.Fprintf(&sb, "-- jcmd GC.heap_dump (%v)\n%s\n", err, out)
+	}
 	if strings.Contains(label, "rest") && os.Getenv("JK_E2E_HOSTMEM_JFR") == "1" && dir != "" {
 		// With a recording started by the launch (-XX:StartFlightRecording), its old-object samples
 		// with their paths to the GC roots: what keeps the heap's live part alive.

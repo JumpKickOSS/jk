@@ -301,6 +301,46 @@ class ReusedJavacFileManagerTest {
     }
 
     /** Checks a manager out for one compile that names {@code entries}; the caller returns it. */
+    /**
+     * A returned manager no longer keeps its compile reachable: javac pointed its log at the
+     * compile's context, whose source map holds each file's end positions keyed by the compile's
+     * trees (with end positions on, as Error Prone and jk's graph facts turn them on), so an idle
+     * manager kept its last compile's trees and symbols. The manager itself stays warm.
+     */
+    @Test
+    void a_returned_manager_keeps_no_tree_of_its_compile(@TempDir Path dir) throws Exception {
+        assertThat(ReusedJavacFileManager.detaches()).as("javac's file manager is reachable").isTrue();
+        Path src = dir.resolve("p/A.java");
+        Files.createDirectories(src.getParent());
+        Files.writeString(src, "package p;\npublic class A { int f() { return 1 + 2; } }\n");
+        Path out = Files.createDirectories(dir.resolve("out"));
+        java.lang.ref.WeakReference<Object> unit;
+        StandardJavaFileManager kept;
+        try (var lease = checkout(List.of())) {
+            kept = lease.manager();
+            var task = (com.sun.source.util.JavacTask) JAVAC.getTask(
+                    null,
+                    kept,
+                    d -> {},
+                    List.of("-Xjcov", "-d", out.toString(), "-proc:none"),
+                    null,
+                    kept.getJavaFileObjects(src));
+            var units = task.parse();
+            unit = new java.lang.ref.WeakReference<>(units.iterator().next());
+            task.analyze();
+            task.generate();
+            units = null;
+            task = null;
+        }
+        for (int i = 0; i < 20 && unit.get() != null; i++) {
+            System.gc();
+            Thread.sleep(20);
+        }
+        assertThat(unit.get()).as("the compile's tree is collected").isNull();
+        assertThat(pool.idleCount()).as("the manager stays in the pool").isEqualTo(1);
+        assertThat(take(StandardCharsets.UTF_8, Set.of())).isSameAs(kept);
+    }
+
     private ReusedJavacFileManager.Lease checkout(List<Path> entries) {
         return pool.checkout(JAVAC, StandardCharsets.UTF_8, d -> {}, Set.of(), entries, "");
     }

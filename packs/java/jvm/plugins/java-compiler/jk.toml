@@ -40,6 +40,9 @@ fixtures = true
 jvm-args = [
   "--add-exports=jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED",
   "--add-exports=jdk.compiler/com.sun.tools.javac.util=ALL-UNNAMED",
+  # A returned file manager is detached from its compile's context (ReusedJavacFileManager), as
+  # the pack host, which exports the package, does.
+  "--add-exports=jdk.compiler/com.sun.tools.javac.file=ALL-UNNAMED",
 ]
 
 [test-dependencies]

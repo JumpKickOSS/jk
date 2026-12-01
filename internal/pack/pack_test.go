@@ -1090,3 +1090,44 @@ func TestPoolWithNothingLeftIsTrimmedAtOnce(t *testing.T) {
 		t.Fatalf("the pool's worker was trimmed %d times after its run's last action, want once at once (the idle wait is an hour)", n)
 	}
 }
+
+// A run that skips a pool's later actions (a failed dependency, here) never reaches the pool's
+// last action, yet its workers are trimmed when the run ends, not after the idle wait: a host that
+// had grown its heap kept it through the next seconds' builds.
+func TestPoolWithSkippedActionsIsTrimmedWhenTheRunEnds(t *testing.T) {
+	var mu sync.Mutex
+	var lines []string
+	w := newWS(t, []string{"toy"}, withConfig(func(c *Config) {
+		c.TrimAfter = time.Hour
+		logf := c.Logf
+		c.Logf = func(f string, a ...any) {
+			mu.Lock()
+			lines = append(lines, fmt.Sprintf(f, a...))
+			mu.Unlock()
+			logf(f, a...)
+		}
+	}))
+	lib := w.member("lib", "toy", `{}`, map[string]string{"src/a.txt": "error here\n"})
+	app := w.member("app", "toy", `{"deps":["lib"]}`, map[string]string{"src/m.txt": "pub fn m\n"})
+	if r := w.run(context.Background(), w.plan(lib, app)); r.Success {
+		t.Fatalf("the run with a failing compile succeeded: %v", statuses(r))
+	}
+	trimmed := func() int {
+		mu.Lock()
+		defer mu.Unlock()
+		n := 0
+		for _, l := range lines {
+			if strings.Contains(l, "toyc trimmed") {
+				n++
+			}
+		}
+		return n
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for trimmed() == 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if n := trimmed(); n != 1 {
+		t.Fatalf("the pool's worker was trimmed %d times after a run that skipped its later actions, want once at once (the idle wait is an hour)", n)
+	}
+}

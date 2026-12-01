@@ -192,7 +192,30 @@ func (x *Executor) finished(pa *PlannedAction) {
 // runner and cache.
 func (m *Manager) Run(ctx context.Context, s *sched.Scheduler, id string, plan *Plan, opts RunOptions, sink sched.EventSink, mode sched.Mode) (*sched.Result, error) {
 	x := m.Executor(plan, opts)
+	defer x.Done()
 	return s.Run(ctx, sched.Job{ID: id, Graph: plan.Graph, Runner: x, Cache: x, Sink: sink, Mode: mode})
+}
+
+// Done ends the run. A pool some of whose actions neither ran nor came from the cache (steps the
+// run skipped after a failure, a cancelled job) never reached its last action, so finished never
+// trimmed the process it ran on: it is trimmed now, not after the idle wait. Without it, a host
+// that had grown its heap kept it through the next builds of the next seconds (a no-op 0.1 s and
+// a body edit 3.5 s after a cold build) until the idle trim or its own periodic collection.
+func (x *Executor) Done() {
+	x.mu.Lock()
+	var keys []string
+	for pool, key := range x.process {
+		if x.left[pool] > 0 {
+			x.left[pool] = 0
+			if !slices.Contains(keys, key) {
+				keys = append(keys, key)
+			}
+		}
+	}
+	x.mu.Unlock()
+	for _, k := range keys {
+		x.m.trimProcess(k)
+	}
 }
 
 // Outputs returns what a finished action produced (nil before it finished).

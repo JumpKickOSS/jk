@@ -325,6 +325,7 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 		mode = sched.KeepGoing
 	}
 	r.x = x
+	defer x.Done()
 	schedStart := time.Now()
 	defer func() {
 		st := mgr.PlanCacheStats()
