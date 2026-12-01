@@ -274,7 +274,11 @@ func exportLines(values, process map[string]string, windows bool) string {
 			continue
 		}
 		if windows {
-			if strings.ContainsAny(v, "\r\n") {
+			// cmd has no quoting a value can survive: a `"` ends `set "…"` and what follows runs
+			// (`&`, `|`), and `%` expands. A .env file comes with the repository, so such a value
+			// is left out, saying so, never written where cmd would read it.
+			if strings.ContainsAny(v, "\r\n\"%") {
+				b.WriteString("rem " + k + " left out: its value holds a line break, a quote or a percent sign, which cmd would interpret\n")
 				continue
 			}
 			b.WriteString(`set "` + k + "=" + v + "\"\n")

@@ -310,8 +310,15 @@ func TestDotEnvAndEnv(t *testing.T) {
 	if got := exportLines(vals, map[string]string{"C": "x"}, false); got != "export A='it'\\''s'\nexport B='two\nlines'\n" {
 		t.Errorf("posix %q", got)
 	}
-	if got := exportLines(vals, nil, true); got != "set \"A=it's\"\nset \"C=set\"\n" {
+	if got := exportLines(vals, nil, true); got != "set \"A=it's\"\nrem B left out: its value holds a line break, a quote or a percent sign, which cmd would interpret\nset \"C=set\"\n" {
 		t.Errorf("windows %q", got)
+	}
+	// A repository's .env must not run a command through cmd: a quote would end `set "…"`.
+	for _, v := range []string{`x"&calc&rem "`, `a%PATH%b`} {
+		got := exportLines(map[string]string{"EVIL": v}, nil, true)
+		if strings.Contains(got, "calc") || strings.Contains(got, "PATH") || !strings.HasPrefix(got, "rem EVIL left out") {
+			t.Errorf("windows, a value cmd would interpret: %q", got)
+		}
 	}
 
 	ws := t.TempDir()
