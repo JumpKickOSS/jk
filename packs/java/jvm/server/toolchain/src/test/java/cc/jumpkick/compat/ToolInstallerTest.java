@@ -146,7 +146,9 @@ class ToolInstallerTest {
 
         assertThat(seen).isNotEmpty().allMatch(n -> n.startsWith(ToolRegistry.STAGE_PREFIX));
         try (var left = Files.list(tools.resolve("maven"))) {
-            assertThat(left.map(p -> p.getFileName().toString()).toList()).containsExactly("3.9.9");
+            // The install and the record of the archive it was made from (ToolRegistry.installedDigest).
+            assertThat(left.map(p -> p.getFileName().toString()).toList())
+                    .containsExactlyInAnyOrder("3.9.9", "3.9.9.sha256");
         }
     }
 
