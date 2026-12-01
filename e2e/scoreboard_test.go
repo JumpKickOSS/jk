@@ -42,6 +42,9 @@ import (
 //	JK_E2E_SCOREBOARD_REPLAY=1 the Go jk tests once more as asked (same home and tree): step "replay"
 //	JK_E2E_SCOREBOARD_TEST=0  the Go jk's test step left out: the graph question asked after the build
 //	                          (what a graph re-measure needs: jkd's background compile builds the tests)
+//	JK_E2E_SCOREBOARD_AFTER_TEST=0 the Go jk's graph question and guard left out (a test-step measurement)
+//	JK_E2E_SCOREBOARD_TEST_JDK=21 sets the imported `[java.test] jdk` of every member (the tests' JDK alone)
+//	JK_E2E_SCOREBOARD_JK_TEST="-m a,b" replaces the arguments of the Go jk's `jk test` (a narrower measurement)
 //	JK_E2E_JDKS=<dir>         where the reference tools' JDKs are found (default ~/.jdks)
 //	JK_E2E_SCOREBOARD_UNTIL=build every system stops after its build step (no test, usages or guard):
 //	                          alternating build-only runs of two jk trees on one machine
@@ -392,6 +395,9 @@ func scoreJK(t *testing.T, src, logs string, p realProject, limit time.Duration,
 		if !st.OK {
 			return
 		}
+		if v := os.Getenv("JK_E2E_SCOREBOARD_TEST_JDK"); v != "" {
+			st.Note = joinNote(st.Note, fmt.Sprintf("[java.test] jdk set to %s in %d manifests", v, setTestJDK(t, dir, v)))
+		}
 	}
 	buildArgs := append([]string{"-O", "jsonl", "build", "-S"}, p.jkBuild...)
 	st, r := step("build", buildArgs...)
@@ -441,7 +447,11 @@ func scoreJK(t *testing.T, src, logs string, p realProject, limit time.Duration,
 	}
 	// Every system runs every test it can: jk's --continue (it stops a member's other test steps
 	// after one fails), Maven's -fae, Gradle's --continue; go test runs every package anyway.
-	testArgs := append([]string{"-O", "jsonl", "test"}, p.jkTest...)
+	jkTest := p.jkTest
+	if v := os.Getenv("JK_E2E_SCOREBOARD_JK_TEST"); v != "" {
+		jkTest = strings.Fields(v)
+	}
+	testArgs := append([]string{"-O", "jsonl", "test"}, jkTest...)
 	if !slices.Contains(testArgs, "--continue") {
 		testArgs = append(testArgs, "--continue")
 	}
@@ -478,6 +488,9 @@ func scoreJK(t *testing.T, src, logs string, p realProject, limit time.Duration,
 		}
 	}
 	e.stdoutTo = ""
+	if os.Getenv("JK_E2E_SCOREBOARD_AFTER_TEST") == "0" {
+		return
+	}
 	res.Graph = askUsages(e, dir, logs, p.usages, markers)
 	st, _ = step("guard", "-O", "jsonl", "guard")
 	// jkd's log beside the steps', for what a row's figures came from.
@@ -619,6 +632,31 @@ func dropTable(t *testing.T, dir, name string) int {
 			return nil
 		}
 		if out := re.ReplaceAll(b, nil); len(out) != len(b) {
+			n++
+			if err := os.WriteFile(p, out, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return nil
+	})
+	return n
+}
+
+// setTestJDK sets every imported `[java.test] jdk = <n>` under dir to jdk (a measurement of the
+// tests' JDK alone); the files changed.
+func setTestJDK(t *testing.T, dir, jdk string) int {
+	t.Helper()
+	re := regexp.MustCompile(`(?m)^(\[java\.test\]\s*\n)jdk = \d+$`)
+	n := 0
+	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || d.Name() != "jk.toml" {
+			return nil
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return nil
+		}
+		if out := re.ReplaceAll(b, []byte("${1}jdk = "+jdk)); string(out) != string(b) {
 			n++
 			if err := os.WriteFile(p, out, 0o644); err != nil {
 				t.Fatal(err)
