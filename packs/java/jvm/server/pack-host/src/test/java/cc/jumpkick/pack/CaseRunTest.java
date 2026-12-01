@@ -168,7 +168,7 @@ class CaseRunTest {
                 want.add(m.group(1));
                 want.add(m.group(2));
             }
-            assertThat(CaseRun.segments(id)).as(id).isEqualTo(want);
+            assertThat(CaseIds.segments(id)).as(id).isEqualTo(want);
         }
     }
 
@@ -179,17 +179,20 @@ class CaseRunTest {
      */
     @Test
     void theParentsOfCasesAreHeldOnlyWhileTheyAreOpen() {
-        CaseRun.CaseParents parents = new CaseRun.CaseParents();
+        CaseIds.Parents parents = new CaseIds.Parents();
         for (int c = 0; c < 10_000; c++) {
             String container = "[engine:junit-vintage]/[runner:a.B]/[test:suite " + c + "]";
             for (int t = 0; t < 3; t++) parents.caseUnder(container);
-            assertThat(parents.ended("CONTAINER", "finished", "SUCCESSFUL", container)).isFalse();
+            assertThat(parents.ended("CONTAINER", "finished", "SUCCESSFUL", container))
+                    .isFalse();
         }
         assertThat(parents.size()).isZero();
         String feature = "[engine:spock]/[spec:a.S]/[feature:f]";
         parents.caseUnder(feature);
-        assertThat(parents.ended("CONTAINER_AND_TEST", "finished", "SUCCESSFUL", feature)).isTrue();
+        assertThat(parents.ended("CONTAINER_AND_TEST", "finished", "SUCCESSFUL", feature))
+                .isTrue();
         assertThat(parents.size()).isZero();
-        assertThat(parents.ended("CONTAINER_AND_TEST", "finished", "SUCCESSFUL", feature)).isFalse();
+        assertThat(parents.ended("CONTAINER_AND_TEST", "finished", "SUCCESSFUL", feature))
+                .isFalse();
     }
 }

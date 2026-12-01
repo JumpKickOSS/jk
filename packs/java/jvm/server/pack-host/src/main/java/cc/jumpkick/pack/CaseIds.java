@@ -1,0 +1,75 @@
+// SPDX-License-Identifier: Apache-2.0
+package cc.jumpkick.pack;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+
+/** What {@link CaseRun} reads off the unique ids a test JVM reports, once per case of a suite. */
+final class CaseIds {
+
+    private CaseIds() {}
+
+    /**
+     * The {@code [type:value]} segments of a JUnit unique id, in order: what the pattern {@code
+     * \[([^:\]]+):([^\]]*)\]} finds, read without a regex (two per case of a million-case suite,
+     * on the thread that reads the test JVM's output: guava's pump spent a third of its time
+     * matching it). Every other element is a type, the one after it its value.
+     */
+    static List<String> segments(String uniqueId) {
+        List<String> out = new ArrayList<>(8);
+        int n = uniqueId.length();
+        int from = 0;
+        while (from < n) {
+            int open = uniqueId.indexOf('[', from);
+            if (open < 0) break;
+            int j = open + 1;
+            while (j < n && uniqueId.charAt(j) != ':' && uniqueId.charAt(j) != ']') j++;
+            if (j == open + 1 || j >= n || uniqueId.charAt(j) != ':') {
+                from = open + 1;
+                continue;
+            }
+            int close = uniqueId.indexOf(']', j + 1);
+            if (close < 0) {
+                from = open + 1;
+                continue;
+            }
+            out.add(uniqueId.substring(open + 1, j));
+            out.add(uniqueId.substring(j + 1, close));
+            from = close + 1;
+        }
+        return out;
+    }
+
+    /**
+     * The unique ids of the open nodes a reported case sits directly under, each removed as it
+     * ends: a container ends after every node under it, so nothing asks about it as a parent
+     * again, and the set holds the containers open now, not every parent of a million-case suite
+     * (guava: 488 MB live mid-run; on a 1.2 GiB lease the host ran out of heap and the step started
+     * over).
+     */
+    static final class Parents {
+        private final Set<String> open = ConcurrentHashMap.newKeySet();
+
+        /** A case was reported under {@code parent}. */
+        void caseUnder(String parent) {
+            open.add(parent);
+        }
+
+        /**
+         * Node {@code uid} of {@code type} ended ({@code kind} finished or skipped, its {@code
+         * status}): whether it is only the container of the cases reported under it ({@link
+         * CaseRun#containerOfCases}); a container is forgotten as a parent.
+         */
+        boolean ended(String type, String kind, String status, String uid) {
+            boolean ofCases = CaseRun.containerOfCases(type, kind, status, uid, open);
+            if (!type.equals("TEST")) open.remove(uid);
+            return ofCases;
+        }
+
+        int size() {
+            return open.size();
+        }
+    }
+}
