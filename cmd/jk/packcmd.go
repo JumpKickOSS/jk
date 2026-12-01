@@ -1,0 +1,164 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"jumpkick.build/jk/internal/cli/args"
+	"jumpkick.build/jk/internal/cli/output"
+	"jumpkick.build/jk/internal/release"
+	"jumpkick.build/jk/internal/tui"
+)
+
+// jk pack: the packs on disk, and the payload of a release's pack fetched ahead of its first use
+// (internal/release, pack payloads): for a CI image, a machine about to go offline, or an
+// air-gapped one given a copy of the file.
+
+func (c *client) packCommand() *args.Command {
+	list := &args.Command{Name: "list", Aliases: []string{"ls"}, Help: "The packs on disk, and whether each is complete or waits for its first use",
+		OutputFormats: machineFormats, Run: c.cmdPackList}
+	return &args.Command{
+		Name: "pack", Aliases: []string{"packs"}, Help: "List the harness packs on disk; fetch a pack's files ahead of its first use",
+		Subcommands: []*args.Command{
+			list,
+			{Name: "install", Help: "Fetch and verify a pack's files now (they are otherwise fetched the first time a project needs them)",
+				OutputFormats: machineFormats,
+				Params:        []args.Param{{Name: "pack", Help: "The pack (jk pack list names them)", Arity: args.One}},
+				Options:       []args.Opt{args.Value("<FILE>", "Install from this copy of the pack's archive instead of downloading it", "--from")},
+				Run:           c.cmdPackInstall},
+		},
+		Default: list,
+	}
+}
+
+// packDirs are the directories jkd reads packs from, in its order: $JK_PACKS, the packs of this
+// jk's release when a package manager installed it, <home>/packs.
+func (c *client) packDirs() []string {
+	var dirs []string
+	for _, d := range filepath.SplitList(c.envLookup()("JK_PACKS")) {
+		if d != "" {
+			dirs = append(dirs, d)
+		}
+	}
+	if exe, err := os.Executable(); err == nil {
+		if p := release.PacksBeside(exe); p != "" {
+			dirs = append(dirs, p)
+		}
+	}
+	return append(dirs, filepath.Join(c.jkHome(), "packs"))
+}
+
+// packOnDisk is one pack jkd would load, the first of its id.
+type packOnDisk struct {
+	ID, Dir string
+	Payload *release.PackPayload
+	Err     error
+}
+
+func (c *client) packsOnDisk() []packOnDisk {
+	var out []packOnDisk
+	seen := map[string]bool{}
+	for _, dir := range c.packDirs() {
+		ents, err := os.ReadDir(dir)
+		if err != nil {
+			continue
+		}
+		for _, e := range ents {
+			d := filepath.Join(dir, e.Name())
+			if _, err := os.Stat(filepath.Join(d, "pack.json")); err != nil || seen[e.Name()] {
+				continue
+			}
+			seen[e.Name()] = true
+			p, err := release.ReadPackPayload(d)
+			out = append(out, packOnDisk{ID: e.Name(), Dir: d, Payload: p, Err: err})
+		}
+	}
+	return out
+}
+
+func (c *client) cmdPackList(_ context.Context, inv *args.Invocation) int {
+	d := c.decide(inv, true)
+	con := c.console(d)
+	defer con.Close()
+	t := con.OutTheme()
+	for _, p := range c.packsOnDisk() {
+		state, dir := "complete", p.Dir
+		switch {
+		case p.Err != nil:
+			state = "broken: " + p.Err.Error()
+		case p.Payload != nil:
+			if got, ok := release.PackPayloadInstalled(c.jkHome(), p.Payload); ok {
+				state, dir = "installed "+p.Payload.Version, got
+			} else {
+				state = fmt.Sprintf("fetched on first use (%s, %.0f MB; jk pack install %s fetches it now)", p.Payload.Archive, float64(p.Payload.Size)/1e6, p.ID)
+			}
+		}
+		if d.Machine {
+			_ = output.NewPrinter(c.stdout).Emit("pack", output.F("pack", p.ID), output.F("dir", dir), output.F("state", state))
+			continue
+		}
+		con.Out(tui.DetailRow(t, p.ID, state+" — "+dir))
+	}
+	return tui.ExitOK
+}
+
+func (c *client) cmdPackInstall(ctx context.Context, inv *args.Invocation) int {
+	d := c.decide(inv, true)
+	con := c.console(d)
+	defer con.Close()
+	id := inv.Positionals()[0]
+	var found *packOnDisk
+	for _, p := range c.packsOnDisk() {
+		if p.ID == id {
+			found = &p
+			break
+		}
+	}
+	if found == nil {
+		return c.fail(con, "Pack", fmt.Sprintf("no pack %q on disk (in %v)", id, c.packDirs()))
+	}
+	if found.Err != nil {
+		return c.fail(con, "Pack", found.Err.Error())
+	}
+	from, _ := inv.Value("from")
+	if found.Payload == nil {
+		if from != "" {
+			return c.fail(con, "Pack", fmt.Sprintf("the %s pack in %s is complete as it is; it takes no archive", id, found.Dir))
+		}
+		con.Out(tui.Chip(con.OutTheme(), tui.IconCheck, tui.OK, "Pack", fmt.Sprintf("the %s pack in %s is complete as it is", id, found.Dir)))
+		return tui.ExitOK
+	}
+	if from != "" {
+		abs, err := filepath.Abs(from)
+		if err != nil {
+			return c.fail(con, "Pack", err.Error())
+		}
+		from = abs
+	}
+	say := func(s string) {
+		if !d.Machine {
+			con.Err(con.ErrTheme().Dim(s))
+		}
+	}
+	step := int64(-1)
+	dir, err := release.InstallPackPayload(ctx, release.PackFetch{
+		Home: c.jkHome(), Stub: found.Dir, Payload: found.Payload, Base: c.envLookup()("JK_RELEASES_URL"), From: from, Note: say,
+		Progress: func(done, total int64) {
+			if s := done * 10 / total; s != step {
+				step = s
+				say(fmt.Sprintf("%3d%% of %.0f MB", done*100/total, float64(total)/1e6))
+			}
+		},
+	})
+	if err != nil {
+		return c.fail(con, "Pack", err.Error())
+	}
+	if d.Machine {
+		_ = output.NewPrinter(c.stdout).Emit("pack-install", output.F("pack", id), output.F("version", found.Payload.Version), output.F("dir", dir))
+		return tui.ExitOK
+	}
+	con.Out(tui.Chip(con.OutTheme(), tui.IconCheck, tui.OK, "Pack", fmt.Sprintf("the %s pack %s is installed in %s", id, found.Payload.Version, dir)))
+	return tui.ExitOK
+}

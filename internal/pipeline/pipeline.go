@@ -551,7 +551,8 @@ func (p *Pipeline) newManager(root string) (*pack.Manager, map[string]InProcessH
 		Pressure: p.pressure, Pools: p.sharedPools(), Memory: p.memoryBook(root),
 		Fetch: registry.fetch, Put: registry.put,
 		Env: p.cfg.Env, HostIdleOverride: hostIdleOverride(), NoPlanCache: os.Getenv(PlanCacheEnv) == "0",
-		Logf: func(f string, a ...any) { p.log.Info(fmt.Sprintf(f, a...), "workspace", root) },
+		Logf:    func(f string, a ...any) { p.log.Info(fmt.Sprintf(f, a...), "workspace", root) },
+		PackDir: p.packDir,
 	})
 	registry.asker = newCredsAsker(mgr)
 	inproc := map[string]InProcessHost{}

@@ -2,6 +2,11 @@
 # jk installer: the Go jk, jkd and the packs, into $JK_HOME (default ~/.jk).
 #
 #   curl -fsSL https://jumpkick.build/install.sh | sh
+#   curl -fsSL https://jumpkick.build/install.sh | sh -s -- --with-java
+#
+# --with-java (or JK_INSTALL_WITH=java) also installs the Java pack's files now, verified against
+# the same signed SHA256SUMS; otherwise jk fetches them the first time a Java project needs them
+# (`jk pack install java` does it later, for a CI image or a machine about to go offline).
 #
 # Environment:
 #   JK_HOME          where jk lives (default $HOME/.jk); the binaries go to $JK_HOME/bin
@@ -24,6 +29,13 @@ BUILTIN_KEYS="SLhL+yeSmwEhZepcDRlzya3sit/601IlmIub0KTfni4="
 
 main() {
   set -eu
+  with="${JK_INSTALL_WITH:-}"
+  for a in "$@"; do
+    case "$a" in
+      --with-java) with="$with java" ;;
+      *) printf 'jk install: unknown argument %s (want --with-java)\n' "$a" >&2; exit 2 ;;
+    esac
+  done
   home="${JK_HOME:-$HOME/.jk}"
   base="${JK_RELEASES_URL:-https://jumpkick.build/releases}"
   base="${base%/}"
@@ -178,6 +190,18 @@ main() {
   fi
 
   say "installed $("$home/bin/jk" --version 2>/dev/null || echo "jk $version")"
+  # The packs asked for now rather than on first use: each pack's archive, checked against the
+  # signed SHA256SUMS here and against the digest its stub pins by jk pack install.
+  [ -z "$with" ] || [ -z "${JK_INSTALL_PLATFORM:-}" ] || die "--with-java installs packs with the installed jk, which runs on its own platform: run jk pack install java there"
+  for p in $with; do
+    pa="jk-pack-$p-$version.tar.gz"
+    pwant="$(awk -v n="$pa" '$2 == n { print $1 }' "$tmp/SHA256SUMS")"
+    [ -n "$pwant" ] || die "release $version has no $pa"
+    say "fetching the $p pack ($pa)"
+    fetch "$base/$version/$pa" "$tmp/$pa" || die "cannot download $pa"
+    [ "$(sha256 "$tmp/$pa")" = "$pwant" ] || die "$pa does not match SHA256SUMS"
+    JK_HOME="$home" "$home/bin/jk" pack install "$p" --from "$tmp/$pa" >&2 || die "jk pack install $p failed"
+  done
   case ":${PATH:-}:" in
     *":$home/bin:"*) ;;
     *) say "add jk to your PATH: export PATH=\"$home/bin:\$PATH\"" ;;

@@ -1,7 +1,13 @@
-# What a release archive carries of the Java pack (internal/release/dist): the descriptor, the
-# describe answer, the agent texts, the host's jars, the plugin bundles assemble.sh lays down, the starter guard packs,
-# and the notices jk-pack-notices writes from them. The pack's Go command is built per platform
-# into bin/. A glob that matches nothing fails the release build: run assemble.sh first.
+# What a release ships of the Java pack (internal/release/dist): the descriptor, the describe
+# answer, the agent texts, the host's jars, the plugin bundles assemble.sh lays down, the starter
+# guard packs, and the notices jk-pack-notices writes from them. The pack's Go command is built per
+# platform into bin/. A glob that matches nothing fails the release build: run assemble.sh first.
 files = ["pack.json", "describe.json", "agents/**", "lib/*.jar", "plugins/**", "guards/**"]
 notices = "THIRD_PARTY_NOTICES.md"
 go-commands = ["./cmd/jk-manifest-rewrite"]
+# The jars, plugin bundles and guard packs (about 106 MB, the same for every platform) are the
+# pack's payload: their own archive, jk-pack-java-<version>.tar.gz, fetched and verified the first
+# time a Java project starts the pack's host (or by `jk pack install java`). Every platform's
+# archive keeps the rest (the stub: what jkd and the client read before a host runs, and the
+# per-platform rewriter jk migrate runs), with payload.json pinning the payload's digest.
+payload = ["lib/*.jar", "plugins/**", "guards/**"]

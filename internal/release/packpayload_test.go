@@ -1,0 +1,256 @@
+package release
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+// payloadSite is a release site serving one pack payload, and the stub that names it.
+type payloadSite struct {
+	stub    string
+	payload *PackPayload
+	archive []byte
+	srv     *httptest.Server
+	gets    atomic.Int32
+	// cut, while set, ends the first response after half the archive.
+	cut atomic.Bool
+}
+
+func newPayloadSite(t *testing.T) *payloadSite {
+	t.Helper()
+	big := make([]byte, 500000) // 500 kB that do not compress: a download long enough to cut
+	_, _ = rand.Read(big)
+	archive, err := pack("jk-pack-demo-1.2.3.tar.gz", []Entry{
+		{Path: "lib/host.jar", Data: big, Mode: 0o644},
+		{Path: "guards/starter/jk-guards.toml", Data: []byte("[guards]\n"), Mode: 0o644},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := sha256.Sum256(archive)
+	s := &payloadSite{archive: archive, payload: &PackPayload{Pack: "demo", Version: "1.2.3", Archive: "jk-pack-demo-1.2.3.tar.gz",
+		SHA256: hex.EncodeToString(h[:]), Size: int64(len(archive))}}
+	s.stub = filepath.Join(t.TempDir(), "demo")
+	for f, body := range map[string]string{"pack.json": `{"pack":"demo"}`, "describe.json": `{}`, "bin/helper": "#!/bin/sh\n"} {
+		p := filepath.Join(s.stub, filepath.FromSlash(f))
+		_ = os.MkdirAll(filepath.Dir(p), 0o755)
+		if err := os.WriteFile(p, []byte(body), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b, _ := json.Marshal(s.payload)
+	if err := os.WriteFile(filepath.Join(s.stub, PayloadFile), b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/1.2.3/jk-pack-demo-1.2.3.tar.gz" {
+			http.NotFound(w, r)
+			return
+		}
+		s.gets.Add(1)
+		if s.cut.CompareAndSwap(true, false) {
+			w.Header().Set("Content-Length", itoa(len(s.archive)))
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(s.archive[:len(s.archive)/2])
+			if hj, ok := w.(http.Hijacker); ok {
+				c, _, _ := hj.Hijack()
+				c.Close()
+			}
+			return
+		}
+		http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(s.archive))
+	}))
+	t.Cleanup(s.srv.Close)
+	return s
+}
+
+func itoa(n int) string    { return jsonNum(n) }
+func jsonNum(n int) string { b, _ := json.Marshal(n); return string(b) }
+
+func (s *payloadSite) fetch(home string) PackFetch {
+	return PackFetch{Home: home, Stub: s.stub, Payload: s.payload, Base: s.srv.URL}
+}
+
+func TestPackPayloadFirstUse(t *testing.T) {
+	s := newPayloadSite(t)
+	home := t.TempDir()
+	p, err := ReadPackPayload(s.stub)
+	if err != nil || p == nil || *p != *s.payload {
+		t.Fatalf("ReadPackPayload: %+v %v", p, err)
+	}
+	if _, ok := PackPayloadInstalled(home, p); ok {
+		t.Fatal("installed before any install")
+	}
+	var notes []string
+	var last int64
+	f := s.fetch(home)
+	f.Note = func(n string) { notes = append(notes, n) }
+	f.Progress = func(done, total int64) { last = done }
+	dir, err := InstallPackPayload(context.Background(), f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dir != PackPayloadDir(home, p) {
+		t.Errorf("dir %s", dir)
+	}
+	for _, f := range []string{"lib/host.jar", "guards/starter/jk-guards.toml", "pack.json", "describe.json", "bin/helper", PayloadFile} {
+		if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(f))); err != nil {
+			t.Errorf("the installed pack has no %s", f)
+		}
+	}
+	if fi, err := os.Stat(filepath.Join(dir, "bin", "helper")); err != nil || fi.Mode().Perm()&0o100 == 0 {
+		t.Errorf("the stub's helper lost its mode: %v", err)
+	}
+	if last != p.Size || len(notes) == 0 || !strings.Contains(notes[0], "first use of the demo pack 1.2.3") {
+		t.Errorf("progress %d of %d, notes %q", last, p.Size, notes)
+	}
+	// Installed: no second download.
+	if _, err := InstallPackPayload(context.Background(), s.fetch(home)); err != nil || s.gets.Load() != 1 {
+		t.Errorf("second install: %v, %d downloads", err, s.gets.Load())
+	}
+	left, _ := os.ReadDir(filepath.Dir(dir))
+	for _, e := range left {
+		if strings.Contains(e.Name(), ".download") || strings.Contains(e.Name(), ".part-") {
+			t.Errorf("left behind: %s", e.Name())
+		}
+	}
+	// An air-gapped install from a copy of the file, and an offline build that has none.
+	other := t.TempDir()
+	f = s.fetch(other)
+	f.Offline = true
+	if _, err := InstallPackPayload(context.Background(), f); err == nil || !strings.Contains(err.Error(), "offline") ||
+		!strings.Contains(err.Error(), "jk pack install demo --from") {
+		t.Errorf("offline: %v", err)
+	}
+	copyPath := filepath.Join(t.TempDir(), p.Archive)
+	_ = os.WriteFile(copyPath, s.archive, 0o644)
+	f.From = copyPath
+	if _, err := InstallPackPayload(context.Background(), f); err != nil {
+		t.Errorf("--from: %v", err)
+	}
+	if _, err := os.Stat(copyPath); err != nil {
+		t.Error("the user's copy was removed")
+	}
+	// Pruning keeps what it is told to.
+	if gone := PrunePackPayloads(home, func(v string) bool { return v == "1.2.3" }); len(gone) != 0 {
+		t.Errorf("pruned %v", gone)
+	}
+	if gone := PrunePackPayloads(home, func(string) bool { return false }); len(gone) != 1 {
+		t.Errorf("pruned %v", gone)
+	}
+}
+
+// No network: the message names the pack, the URL, the command that fetches it and the offline
+// overrides.
+func TestPackPayloadNoNetwork(t *testing.T) {
+	s := newPayloadSite(t)
+	f := s.fetch(t.TempDir())
+	s.srv.Close()
+	_, err := InstallPackPayload(context.Background(), f)
+	for _, want := range []string{"the demo pack 1.2.3 is not on this machine", "/1.2.3/jk-pack-demo-1.2.3.tar.gz", "jk pack install demo",
+		"--from <file>", "JK_RELEASES_URL", "JK_PACKS"} {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("no network: want %q in %v", want, err)
+		}
+	}
+	if _, ok := PackPayloadInstalled(f.Home, f.Payload); ok {
+		t.Error("installed with no network")
+	}
+}
+
+// Bytes that are not the stub's: refused, and nothing is unpacked.
+func TestPackPayloadDigestMismatch(t *testing.T) {
+	s := newPayloadSite(t)
+	s.archive = append([]byte{}, s.archive...)
+	s.archive[len(s.archive)/2] ^= 1
+	home := t.TempDir()
+	_, err := InstallPackPayload(context.Background(), s.fetch(home))
+	if err == nil || !strings.Contains(err.Error(), "refused, nothing unpacked") {
+		t.Fatalf("tampered payload: %v", err)
+	}
+	ents, _ := os.ReadDir(filepath.Join(home, "pack-payloads", "demo"))
+	for _, e := range ents {
+		if !strings.HasSuffix(e.Name(), ".lock") {
+			t.Errorf("a refused payload left %s", e.Name())
+		}
+	}
+}
+
+// A download cut half-way fails, leaves no pack, and the next attempt resumes it with a range
+// request and installs.
+func TestPackPayloadInterrupted(t *testing.T) {
+	s := newPayloadSite(t)
+	home := t.TempDir()
+	s.cut.Store(true)
+	_, err := InstallPackPayload(context.Background(), s.fetch(home))
+	if err == nil || !strings.Contains(err.Error(), "the next attempt resumes it") {
+		t.Fatalf("cut download: %v", err)
+	}
+	if _, ok := PackPayloadInstalled(home, s.payload); ok {
+		t.Fatal("a cut download installed")
+	}
+	if _, err := os.Stat(PackPayloadDir(home, s.payload)); err == nil {
+		t.Fatal("a cut download left the pack's directory")
+	}
+	var notes []string
+	f := s.fetch(home)
+	f.Note = func(n string) { notes = append(notes, n) }
+	if _, err := InstallPackPayload(context.Background(), f); err != nil {
+		t.Fatal(err)
+	}
+	if len(notes) == 0 || !strings.HasPrefix(notes[0], "resuming") {
+		t.Errorf("not resumed: %q", notes)
+	}
+}
+
+// Two installs at once (two daemons): one downloads, both get the pack.
+func TestPackPayloadRace(t *testing.T) {
+	s := newPayloadSite(t)
+	home := t.TempDir()
+	var wg sync.WaitGroup
+	dirs := make([]string, 4)
+	errs := make([]error, 4)
+	for i := range dirs {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			dirs[i], errs[i] = InstallPackPayload(context.Background(), s.fetch(home))
+		}()
+	}
+	wg.Wait()
+	for i := range dirs {
+		if errs[i] != nil || dirs[i] != PackPayloadDir(home, s.payload) {
+			t.Errorf("install %d: %s %v", i, dirs[i], errs[i])
+		}
+	}
+	if n := s.gets.Load(); n != 1 {
+		t.Errorf("%d downloads, want 1", n)
+	}
+}
+
+func TestReadPackPayloadRefusesNonsense(t *testing.T) {
+	dir := t.TempDir()
+	if p, err := ReadPackPayload(dir); p != nil || err != nil {
+		t.Errorf("no payload.json: %v %v", p, err)
+	}
+	for _, body := range []string{`{}`, `{"pack":"demo","version":"1.2.3","archive":"../x.tar.gz","sha256":"` + strings.Repeat("a", 64) + `","size":1}`,
+		`{"pack":"demo","version":"1.2.3","archive":"jk-pack-demo-1.2.4.tar.gz","sha256":"` + strings.Repeat("a", 64) + `","size":1}`} {
+		_ = os.WriteFile(filepath.Join(dir, PayloadFile), []byte(body), 0o644)
+		if _, err := ReadPackPayload(dir); err == nil {
+			t.Errorf("accepted %s", body)
+		}
+	}
+}

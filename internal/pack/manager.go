@@ -130,6 +130,12 @@ type Config struct {
 	// run reserves that rather than what was declared, and the ceilings retries raised
 	// (docs/design/leases.md). Nil learns nothing across managers.
 	Memory MemoryBook
+	// PackDir, when set, is where a pack on disk runs from when that is not the directory its
+	// pack.json is in: a release's pack whose platform-independent part is fetched the first time
+	// its host starts (internal/release, pack payloads). With fetch false it only looks ("" when
+	// the pack is complete where it is, or not present yet); with fetch true it makes it present,
+	// saying what it does through ctx's notes (WithNotes), or says why it cannot.
+	PackDir func(ctx context.Context, d *Descriptor, fetch bool) (string, error)
 }
 
 // Manager owns the registered packs: their hosts, their worker pools, planning and execution.
@@ -275,7 +281,13 @@ func (m *Manager) Register(d Descriptor) error {
 	if err := d.Validate(); err != nil {
 		return err
 	}
-	return m.add(&Host{m: m, name: d.Pack, disk: &d})
+	h := &Host{m: m, name: d.Pack, disk: &d}
+	if m.cfg.PackDir != nil {
+		if dir, err := m.cfg.PackDir(context.Background(), &d, false); err == nil && dir != "" {
+			h.runDir.Store(&dir)
+		}
+	}
+	return m.add(h)
 }
 
 // RegisterInProcess adds a pack whose host runs inside jkd.
@@ -498,7 +510,25 @@ func (h *Host) dir() string {
 	if h.inproc != nil {
 		return h.inproc.Dir
 	}
+	if d := h.runDir.Load(); d != nil {
+		return *d
+	}
 	return h.disk.Dir
+}
+
+// ensureDir makes the pack's directory complete before its host starts (Config.PackDir).
+func (h *Host) ensureDir(ctx context.Context) error {
+	if h.inproc != nil || h.m.cfg.PackDir == nil || h.runDir.Load() != nil {
+		return nil
+	}
+	dir, err := h.m.cfg.PackDir(ctx, h.disk, true)
+	if err != nil {
+		return fmt.Errorf("pack %s: %w", h.name, err)
+	}
+	if dir != "" {
+		h.runDir.Store(&dir)
+	}
+	return nil
 }
 
 // packCache is what pack/describe offers a pack of jkd's caches; its directory is created.

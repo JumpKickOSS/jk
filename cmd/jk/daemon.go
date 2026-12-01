@@ -155,6 +155,7 @@ func (c *client) commands() []*args.Command {
 	cmds = append(cmds, c.toolchainCommand())
 	cmds = append(cmds, c.watchCommand())
 	cmds = append(cmds, c.selfCommand())
+	cmds = append(cmds, c.packCommand())
 	cmds = append(cmds, c.shellCommands()...)
 	cmds = append(cmds, c.statsCommand())
 	cmds = append(cmds, c.tasksCommand())

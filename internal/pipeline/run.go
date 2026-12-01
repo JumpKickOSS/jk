@@ -93,6 +93,7 @@ func (p *Pipeline) runVerb(ctx context.Context, job *daemon.Job, verb string, re
 
 // runVerbOnce is runVerb's work.
 func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string, req protocol.BuildRequest, emit func(protocol.JobEvent)) (protocol.JobOutcome, error) {
+	ctx = pack.WithNotes(ctx, func(s string) { emit(&protocol.Note{Text: s}) })
 	wsStart := time.Now()
 	e, loc, err := p.workspace(job.Dir)
 	phases.Mark("workspace", wsStart)

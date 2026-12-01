@@ -329,3 +329,65 @@ func TestCheckInstallerKeys(t *testing.T) {
 		t.Errorf("LDFlags: %q", LDFlags("1.0.0", []string{"AAA", "BBB"}))
 	}
 }
+
+// A pack with a payload: the payload's files and the notices in one platform-independent archive,
+// the rest (and the notices) left for the platform archives, and payload.json naming the
+// archive's digest and size, which ReadPackPayload accepts.
+func TestBuildPayload(t *testing.T) {
+	dir := t.TempDir()
+	for _, f := range []string{"pack.json", "describe.json", "lib/a.jar", "lib/b.jar", "plugins/x/c.jar", "guards/g/jk-guards.toml", "NOTICES.md"} {
+		p := filepath.Join(dir, f)
+		_ = os.MkdirAll(filepath.Dir(p), 0o755)
+		_ = os.WriteFile(p, []byte(f), 0o644)
+	}
+	spec := PackSpec{Files: []string{"pack.json", "describe.json", "lib/*.jar", "plugins/**", "guards/**"}, Notices: "NOTICES.md",
+		Payload: []string{"lib/*.jar", "plugins/**", "guards/**"}}
+	files, err := PackFiles(dir, spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	vdir := t.TempDir()
+	epoch := time.Unix(1795000000, 0)
+	stub, art, desc, err := buildPayload(dir, "demo", spec, files, "1.2.3", epoch, vdir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(stub, ",") != "NOTICES.md,describe.json,pack.json" {
+		t.Errorf("stub %v", stub)
+	}
+	if art.Name != "jk-pack-demo-1.2.3.tar.gz" {
+		t.Errorf("archive %+v", art)
+	}
+	data, _ := os.ReadFile(filepath.Join(vdir, art.Name))
+	var names []string
+	gz, _ := gzip.NewReader(bytes.NewReader(data))
+	tr := tar.NewReader(gz)
+	for {
+		h, err := tr.Next()
+		if err != nil {
+			break
+		}
+		names = append(names, h.Name)
+	}
+	if strings.Join(names, ",") != "NOTICES.md,guards/g/jk-guards.toml,lib/a.jar,lib/b.jar,plugins/x/c.jar" {
+		t.Errorf("payload entries %v", names)
+	}
+	_ = os.WriteFile(filepath.Join(dir, release.PayloadFile), desc, 0o644)
+	p, err := release.ReadPackPayload(dir)
+	if err != nil || p.SHA256 != art.SHA256 || p.Size != art.Size || p.Version != "1.2.3" {
+		t.Errorf("payload.json %s: %+v %v", desc, p, err)
+	}
+	// The same input, the same bytes.
+	_, again, _, _ := buildPayload(dir, "demo", spec, files, "1.2.3", epoch, t.TempDir())
+	if again.SHA256 != art.SHA256 {
+		t.Error("the payload archive is not reproducible")
+	}
+	spec.Payload = []string{"pack.json"}
+	if _, _, _, err := buildPayload(dir, "demo", spec, files, "1.2.3", epoch, t.TempDir()); err == nil {
+		t.Error("a payload took pack.json")
+	}
+	spec.Payload = []string{"bin/*"}
+	if _, _, _, err := buildPayload(dir, "demo", spec, files, "1.2.3", epoch, t.TempDir()); err == nil {
+		t.Error("a payload glob that matches nothing")
+	}
+}

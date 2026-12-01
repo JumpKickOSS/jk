@@ -157,6 +157,9 @@ func (e *PlanError) Error() string {
 // (PlanParams.upstream).
 func (m *Manager) Plan(ctx context.Context, req PlanRequest) (*Plan, error) {
 	ctx = WithJobEnv(ctx, req.Env)
+	if req.Offline {
+		ctx = WithOffline(ctx)
+	}
 	ps := &planSession{bypass: m.cfg.NoPlanCache || req.NoCache, deferred: map[string][]deferredCall{}}
 	plan, err := m.plan(ctx, req, ps)
 	var stale *errStaleCache

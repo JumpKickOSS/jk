@@ -58,6 +58,8 @@ type Host struct {
 	// served is the worker of a pool the host serves itself (WorkerLaunch.ServedBy "host"), which
 	// the host's worker/* notifications and requests reach.
 	served atomic.Pointer[worker]
+	// runDir, when set, is the directory the pack runs from instead of disk.Dir (Config.PackDir).
+	runDir atomic.Pointer[string]
 }
 
 type hostConn struct {
@@ -423,6 +425,9 @@ func (h *Host) start(ctx context.Context) (*hostConn, error) {
 	if h.inproc != nil {
 		spec.serve = h.inproc.Host
 	} else {
+		if err := h.ensureDir(ctx); err != nil {
+			return nil, err
+		}
 		d := h.disk
 		declared := hostMemory(d.Host.Memory, m.cfg.Leases.SlotCap(), m.cfg.Leases.CapacityBytes(), m.cfg.HostMemory())
 		// Leases that learn (learn.go), as for a worker: the ceiling is the declared size, or what
@@ -431,7 +436,7 @@ func (h *Host) start(ctx context.Context) (*hostConn, error) {
 		var reserved int64
 		mem0, reserved = m.hostLease(h.memoryKey(), declared, d.Host.Memory)
 		mem, raisedNow := mem0.ceiling, mem0.raised
-		vals := launchVals{pack: d.Dir, memoryBytes: mem, platform: m.cfg.Platform}
+		vals := launchVals{pack: h.dir(), memoryBytes: mem, platform: m.cfg.Platform}
 		launch := d.Host.For(m.cfg.Platform)
 		if d.Host.Toolchain != "" {
 			var home string
@@ -467,7 +472,7 @@ func (h *Host) start(ctx context.Context) (*hostConn, error) {
 			}
 		}
 		spec.env = vals.environ(applyActivation(m.baseEnv(), m.homeActivation(ctx, d.Host.Toolchain, vals.toolchain)), launch.Env)
-		spec.dir = d.Dir
+		spec.dir = h.dir()
 		spec.memory = mem
 		spec.onStart = func(pid int) {
 			g.Watch(pid)

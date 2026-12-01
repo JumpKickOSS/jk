@@ -5,7 +5,9 @@
 #
 # Environment: JK_HOME, JK_VERSION, JK_RELEASES_URL, JK_RELEASE_KEYS (base64 ed25519 public keys,
 # comma separated), as install.sh; JK_INSTALL_PLATFORM=<os>/<arch> installs another platform's
-# build (windows/arm64 on an x64 machine, or into a folder shared with one). The layout is
+# build (windows/arm64 on an x64 machine, or into a folder shared with one); JK_INSTALL_WITH=java
+# also installs the Java pack's files now (otherwise jk fetches them the first time a Java project
+# needs them; `jk pack install java` does it later). The layout is
 # docs/design/release.md's: LATEST and SHA256SUMS are signed (ed25519) and checked with an OpenSSL 3
 # (on PATH, else Git for Windows'; PowerShell has no ed25519) before anything they name is used; the
 # archive is checked against SHA256SUMS. Nothing is installed when a check fails.
@@ -162,6 +164,24 @@ function Install-Jk {
         Set-Content -NoNewline -Path $currentFile -Value "$version`n"
         if ($issued -and $issued -gt $seen) { Set-Content -NoNewline -Path (Join-Path $versions 'latest-issued') -Value "$issued`n" }
         Write-Host "jk install: installed jk $version"
+        # The packs asked for now rather than on first use: each pack's archive, checked against
+        # the signed SHA256SUMS here and against the digest its stub pins by jk pack install.
+        foreach ($p in @(("$($env:JK_INSTALL_WITH)" -split '[,\s]+') | Where-Object { $_ })) {
+            if ($env:JK_INSTALL_PLATFORM) { throw "jk install: JK_INSTALL_WITH installs packs with the installed jk, which runs on its own platform: run jk pack install $p there" }
+            $pa = "jk-pack-$p-$version.tar.gz"
+            $pwant = $null
+            foreach ($line in Get-Content (Join-Path $tmp 'SHA256SUMS')) {
+                if ($line -cmatch "^([0-9a-f]{64})  $([regex]::Escape($pa))$") { $pwant = $Matches[1] }
+            }
+            if (-not $pwant) { throw "jk install: release $version has no $pa" }
+            Write-Host "jk install: fetching the $p pack ($pa)"
+            Get-File "$version/$pa" (Join-Path $tmp $pa)
+            if ((Get-FileHash -Algorithm SHA256 (Join-Path $tmp $pa)).Hash.ToLowerInvariant() -ne $pwant) { throw "jk install: $pa does not match SHA256SUMS" }
+            $saved = $env:JK_HOME
+            $env:JK_HOME = $home_
+            try { & (Join-Path $bin "jk$exe") pack install $p --from (Join-Path $tmp $pa) } finally { $env:JK_HOME = $saved }
+            if ($LASTEXITCODE -ne 0) { throw "jk install: jk pack install $p failed" }
+        }
         $sep = [IO.Path]::PathSeparator
         if (-not (($env:PATH -split [regex]::Escape($sep)) -contains $bin)) {
             if ($onWindows) {

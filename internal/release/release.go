@@ -398,9 +398,34 @@ func Install(ctx context.Context, c Config) (string, error) {
 // take a compromised release) must not fill the disk.
 var maxUnpacked int64 = 4 << 30
 
+// archiveReader is what unpack reads an archive from: a file or bytes in memory.
+type archiveReader interface {
+	io.Reader
+	io.ReaderAt
+}
+
 // unpack extracts a release archive into dir; every entry must stay inside it, and all of them
 // together within maxUnpacked bytes.
 func unpack(data []byte, name, dir string) error {
+	return unpackFrom(bytes.NewReader(data), int64(len(data)), name, dir)
+}
+
+// unpackFile is unpack of an archive on disk, read as it is extracted: a pack archive is too
+// large to hold in memory for nothing.
+func unpackFile(file, name, dir string) error {
+	f, err := os.Open(file)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	return unpackFrom(f, fi.Size(), name, dir)
+}
+
+func unpackFrom(data archiveReader, size int64, name, dir string) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
@@ -428,7 +453,7 @@ func unpack(data []byte, name, dir string) error {
 		return err
 	}
 	if strings.HasSuffix(name, ".zip") {
-		zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+		zr, err := zip.NewReader(data, size)
 		if err != nil {
 			return err
 		}
@@ -448,7 +473,7 @@ func unpack(data []byte, name, dir string) error {
 		}
 		return nil
 	}
-	gz, err := gzip.NewReader(bytes.NewReader(data))
+	gz, err := gzip.NewReader(data)
 	if err != nil {
 		return err
 	}

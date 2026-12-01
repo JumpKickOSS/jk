@@ -9,6 +9,31 @@ import (
 
 type packKey struct{}
 type jobEnvKey struct{}
+type notesKey struct{}
+
+// WithNotes carries a job's notes on ctx: what jkd does on the job's behalf that the user should
+// see while it waits (a pack fetched on first use, Config.PackDir).
+func WithNotes(ctx context.Context, note func(string)) context.Context {
+	return context.WithValue(ctx, notesKey{}, note)
+}
+
+type offlineKey struct{}
+
+// WithOffline marks ctx as a job that asked for no network.
+func WithOffline(ctx context.Context) context.Context {
+	return context.WithValue(ctx, offlineKey{}, true)
+}
+
+// OfflineOf says whether ctx is a job that asked for no network (WithOffline).
+func OfflineOf(ctx context.Context) bool { b, _ := ctx.Value(offlineKey{}).(bool); return b }
+
+// NotesOf is the notes WithNotes carried, or a function that drops them.
+func NotesOf(ctx context.Context) func(string) {
+	if f, ok := ctx.Value(notesKey{}).(func(string)); ok && f != nil {
+		return f
+	}
+	return func(string) {}
+}
 
 // WithPack marks ctx as serving a request of the named pack (a fetch/get it sent, a package file
 // of an action it planned), so the credential path can ask that pack (creds/lookup).

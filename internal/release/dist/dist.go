@@ -9,9 +9,16 @@
 //	files = ["pack.json", "describe.json", "lib/*.jar"]   # globs relative to the pack, ** for any depth
 //	notices = "THIRD_PARTY_NOTICES.md"                      # required: the pack's third-party notices
 //	go-commands = ["./cmd/tool"]                           # Go commands built per platform into bin/
+//	payload = ["lib/*.jar"]                                # of those files, the ones fetched on first use
 //
 // A file a glob names that is missing, a glob that matches nothing, or a missing notices file
 // fails the build: a release never ships half a pack.
+//
+// A pack with a payload ships in two parts. The files its payload globs match go into one archive
+// of their own, jk-pack-<pack>-<v>.tar.gz, the same bytes for every platform, listed in SHA256SUMS
+// and fetched the first time the pack's host starts (release.InstallPackPayload). The rest, with
+// payload.json naming that archive's digest and size, goes into every platform's archive (the
+// pack's stub). The pack's notices file travels in both.
 package dist
 
 import (
@@ -77,6 +84,7 @@ type PackSpec struct {
 	Files      []string `toml:"files"`
 	Notices    string   `toml:"notices"`
 	GoCommands []string `toml:"go-commands"`
+	Payload    []string `toml:"payload"`
 }
 
 // ReadPackSpec reads dir/dist.toml.
@@ -332,12 +340,18 @@ func Build(ctx context.Context, o Options) ([]Artifact, error) {
 		rootEntries = append(rootEntries, release.Entry{Path: f, Data: b, Mode: 0o644})
 	}
 	type packIn struct {
-		name  string
-		dir   string
-		spec  PackSpec
-		files []string
+		name    string
+		dir     string
+		spec    PackSpec
+		files   []string // in every platform's archive
+		payload []byte   // payload.json, when the pack has a payload
 	}
 	var packs []packIn
+	vdir := filepath.Join(o.Out, o.Version)
+	if err := os.MkdirAll(vdir, 0o755); err != nil {
+		return nil, err
+	}
+	var arts []Artifact
 	for _, d := range o.Packs {
 		s, err := ReadPackSpec(d)
 		if err != nil {
@@ -350,18 +364,23 @@ func Build(ctx context.Context, o Options) ([]Artifact, error) {
 		if err := CheckPackVersion(d, fs, o.Version); err != nil {
 			return nil, err
 		}
-		packs = append(packs, packIn{name: filepath.Base(filepath.Clean(d)), dir: d, spec: s, files: fs})
-	}
-	vdir := filepath.Join(o.Out, o.Version)
-	if err := os.MkdirAll(vdir, 0o755); err != nil {
-		return nil, err
+		pk := packIn{name: filepath.Base(filepath.Clean(d)), dir: d, spec: s, files: fs}
+		if len(s.Payload) > 0 {
+			stub, art, desc, err := buildPayload(d, pk.name, s, fs, o.Version, o.Epoch, vdir)
+			if err != nil {
+				return nil, err
+			}
+			o.logf("pack %s: payload %s, %d MiB", pk.name, art.Name, art.Size>>20)
+			pk.files, pk.payload = stub, desc
+			arts = append(arts, art)
+		}
+		packs = append(packs, pk)
 	}
 	work, err := os.MkdirTemp("", "jk-dist-")
 	if err != nil {
 		return nil, err
 	}
 	defer os.RemoveAll(work)
-	var arts []Artifact
 	for _, p := range o.Platforms {
 		goos, goarch := p[0], p[1]
 		var es []release.Entry
@@ -385,6 +404,9 @@ func Build(ctx context.Context, o Options) ([]Artifact, error) {
 					return nil, err
 				}
 				es = append(es, release.Entry{Path: "packs/" + pk.name + "/" + f, Data: b, Mode: 0o644})
+			}
+			if pk.payload != nil {
+				es = append(es, release.Entry{Path: "packs/" + pk.name + "/" + release.PayloadFile, Data: pk.payload, Mode: 0o644})
 			}
 			for _, c := range pk.spec.GoCommands {
 				out := filepath.Join(work, goos+"-"+goarch, "packs", pk.name, exe(goos, path.Base(c)))
@@ -421,6 +443,59 @@ func Build(ctx context.Context, o Options) ([]Artifact, error) {
 	h := sha256.Sum256(sums.Bytes())
 	arts = append(arts, Artifact{Name: "SHA256SUMS", SHA256: hex.EncodeToString(h[:]), Size: int64(sums.Len())})
 	return arts, nil
+}
+
+// buildPayload writes the payload archive of the pack in dir (the files of files its payload globs
+// match, and its notices) into vdir. It returns the files left for the stub, the archive and the
+// stub's payload.json.
+func buildPayload(dir, name string, s PackSpec, files []string, version string, epoch time.Time, vdir string) ([]string, Artifact, []byte, error) {
+	in := map[string]bool{}
+	for _, g := range s.Payload {
+		n := 0
+		for _, f := range files {
+			if match(g, f) {
+				in[f] = true
+				n++
+			}
+		}
+		if n == 0 {
+			return nil, Artifact{}, nil, fmt.Errorf("pack %s: payload %q matches none of the files it ships", dir, g)
+		}
+	}
+	if in["pack.json"] || in[release.PayloadFile] {
+		return nil, Artifact{}, nil, fmt.Errorf("pack %s: pack.json stays in the platform archive; the payload cannot take it", dir)
+	}
+	var stub []string
+	var es []release.Entry
+	for _, f := range files {
+		if !in[f] && f != s.Notices {
+			stub = append(stub, f)
+			continue
+		}
+		if f == s.Notices {
+			stub = append(stub, f)
+		}
+		b, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(f)))
+		if err != nil {
+			return nil, Artifact{}, nil, err
+		}
+		es = append(es, release.Entry{Path: f, Data: b, Mode: 0o644})
+	}
+	an := release.PackArchiveName(name, version)
+	data, err := Archive(an, es, epoch)
+	if err != nil {
+		return nil, Artifact{}, nil, err
+	}
+	if err := os.WriteFile(filepath.Join(vdir, an), data, 0o644); err != nil {
+		return nil, Artifact{}, nil, err
+	}
+	h := sha256.Sum256(data)
+	art := Artifact{Name: an, SHA256: hex.EncodeToString(h[:]), Size: int64(len(data))}
+	desc, err := json.MarshalIndent(release.PackPayload{Pack: name, Version: version, Archive: an, SHA256: art.SHA256, Size: art.Size}, "", "  ")
+	if err != nil {
+		return nil, Artifact{}, nil, err
+	}
+	return stub, art, append(desc, '\n'), nil
 }
 
 // Archive packs entries as a .tar.gz or .zip whose bytes depend only on the entries and epoch:

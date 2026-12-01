@@ -256,14 +256,15 @@ func (m *Manager) packIdentity(h *Host, d protocol.Descriptor) string {
 		hs.Write(s)
 		hs.Write([]byte{0})
 	}
-	if h.inproc == nil && h.disk != nil && h.disk.Dir != "" {
+	if h.inproc == nil && h.disk != nil && h.dir() != "" {
 		n := 0
 		var buf [48]byte
-		roots := []string{h.disk.Dir}
+		dir := h.dir()
+		roots := []string{dir}
 		if len(h.disk.Identity) > 0 {
 			roots = roots[:0]
 			for _, rel := range h.disk.Identity {
-				roots = append(roots, filepath.Join(h.disk.Dir, filepath.FromSlash(rel)))
+				roots = append(roots, filepath.Join(dir, filepath.FromSlash(rel)))
 			}
 		}
 		var err error
@@ -272,7 +273,7 @@ func (m *Manager) packIdentity(h *Host, d protocol.Descriptor) string {
 				hs.Write([]byte(root + "\x00absent\x00")) // its absence is part of the identity
 				continue
 			}
-			if err = stampPackTree(hs, h.disk.Dir, root, &n, buf[:]); err != nil {
+			if err = stampPackTree(hs, dir, root, &n, buf[:]); err != nil {
 				break
 			}
 		}
