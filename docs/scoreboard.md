@@ -543,12 +543,16 @@ rendered table above stays main's run.
 | 55 | `go list -json` computed every field, `Stale` included (it hashes every package's inputs): now `-json=<the fields the pack reads>`, helm 324 → 250 ms | `internal/gopack/golist` | `TestListFieldsReadAsAll` |
 | 56 | The go list answer was dropped by any moved file or directory: a body edit, or a suite's scratch files (helm's second `jk test` listed again, 0.4 s). Now only a Go file's head (to its imports, and its embed lines) and a directory's source names count | `internal/gopack/listcache.go` | `TestListCache` |
 | 57 | The test step never replayed (`cacheable: false`): every `jk test` was a whole `go test` plus jk. A passed step replays without go while the tree by content, the job's environment (not the shell's bookkeeping) and the flags hold; `-count` never replays. A suite that writes into its tree replays from its third run (helm) | `internal/gopack/plan.go` | `TestTestStepReplays`, `TestTinyBuild`, `TestTinyTest` |
+| 58 | The test step's replay could answer a pass the go command would run again: a shell variable a test read (`COLUMNS`, `SSH_AUTH_SOCK`: left out of the key), a file read through a symbolic link in the tree whose destination changed (the link keyed by its target's name), `GOFLAGS=-count=1` (go never caches; jk replayed). A run is now kept only when go's own test cache answered every package of it (`test/collect` says `uncacheable` otherwise, a new neutral field jkd honours), under a key holding more than go's check reads: every variable but `PWD`, every entry of the member's module root (where go checks) by stat and content, a link by what it leads to. A replay without go starts at the third unchanged run (the second is go's `(cached)`). Files outside the module are checked by neither, as before (the go command does not check them: `computeTestInputsID`) | `internal/gopack/plan.go`, `internal/gopack/pack.go`, `internal/pack/exec.go`, `protocol/pack.go` | `TestGoTestReplayAgreesWithGo` (fails on fix 57's code: `COLUMNS`, the link, `GOFLAGS`), `TestNotAnsweredByGo`, `TestTreeItem`, `TestTestFlagsCacheable`, `TestCollectUncacheableIsNotStored` |
 
 After (two runs, jk / go): no-op build 0.01 s everywhere against 0.03–0.05 (libraries) and 1.5 s
 (caddy) and 3.7 s (helm, whose `go build ./...` links again every time); the tests again over an
 unchanged tree 0.01–0.02 against 0.06 (cobra, go-sqlite3), helm's third run 0.08 against 0.75;
 cold builds and tests within noise but helm's build in one run of two (+1.1 s) and caddy's build
-(+0.5, +2.7 s at uneven load); helm's build peak 1,291–1,307 against 1,248–1,266 MiB.
+(+0.5, +2.7 s at uneven load); helm's build peak 1,291–1,307 against 1,248–1,266 MiB. After fix 58 (BocaBox, loads 8–16, two
+runs): cobra's test again 0.074–0.081 against 0.059–0.071 (go's own replay, kept), a third time
+0.014–0.016 against 0.064; helm's third 0.075–0.120 against 0.67–0.73, its second 1.6–3.3 against
+0.66–0.76 (ticket 77).
 
 ## Tickets to file
 
@@ -880,8 +884,22 @@ cold builds and tests within noise but helm's build in one run of two (+1.1 s) a
     lock; moving the program's own hashing off its reading goroutine changed nothing measurable.
     Measure what a remote cache must add (batching gets, serving from the native cache first)
     before Dojo turns it on.
-76. **The Go test replay does not key files outside the tree** (branch `gorows`): the go command's
-    test cache checks every file a test opened (its test log); jk keys the workspace's tree and the
-    environment. A test reading `$HOME/.something` replays after that file changed. Read the test
-    log (the test binaries' `-test.testlogfile`) to key what was read, as the Java pack keys the
-    variables a suite read.
+76. ~~**The Go test replay does not key files outside the tree**~~ (branch `gorows`; settled in
+    the same branch, fix 58): the premise was wrong. The go command's test cache checks the
+    variables a test read and the files it opened or stat-ed **inside the package's module root**
+    only (`cmd/go/internal/test`, `computeTestInputsID`: "Do not recheck files outside the module,
+    GOPATH, or GOROOT root"); a test reading `$HOME/.something` is answered `(cached)` by go after
+    that file changed, and by jk the same (`TestGoTestReplayAgreesWithGo`). What jk did miss is
+    fixed in 58. Left: a test that opens a file under `.git` or jk's `target/` (in the module, left
+    out of jk's tree key); the test log itself (`-test.testlogfile`) is reachable only through go's
+    internal cache layout or `GODEBUG=gocachetest=1`, which go hashes into every test's key.
+77. **helm's second `jk test` 1.6–3.3 s against `go test`'s 0.66–0.76** (branch `gorows`, after
+    fix 58, BocaBox at load 12–16): jk's plan takes 44 ms; the rest is the go command answering
+    39 packages `(cached)` inside the step. The branch's run before fix 58 had it at 1.1–1.2
+    against 1.1 on bocaminipc-2. Trace the step quietly (`JK_E2E_SCOREBOARD_TRACE=1`) beside a
+    bare `go test -json ./...` in the same environment.
+78. **`TestPlanCacheNoHostAfterIdleOut` races under `-race`** (main's code, seen in branch
+    `gorows`'s `checks.sh` at load 18): the test sets the package variable `racyWindow`
+    (`internal/pack/plancache_test.go:70`) while a background settle from an earlier test reads
+    it (`files.go:80`, `settlePass`). Passed alone. Make the window an atomic, or wait for the
+    background settles before a test changes it.

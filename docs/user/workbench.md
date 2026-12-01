@@ -43,11 +43,50 @@ A harness knows one ecosystem. jkd finds them in `jkd --packs <dir>`, `$JK_PACKS
 
 | Harness | Native tool | Depth today |
 |---|---|---|
-| Go (`internal/gopack`, built in) | `go` | Builds and tests through `go` with `GOCACHEPROG` into jkd's cache; exact graph facts from `go/packages`. A directory with only `go.mod` needs no `jk.toml` (`e2e/build_test.go`, `TestTinyBuild`) |
+| Go (`internal/gopack`, built in) | `go` | Builds and tests through `go`, which keeps its own cache; exact graph facts from `go/packages`. A directory with only `go.mod` needs no `jk.toml` (`e2e/build_test.go`, `TestTinyBuild`) |
 | Java (`packs/java`) | JumpKick Java | Full depth: jk's own compiler, test runner and packaging in a JVM host. See [java/README.md](java/README.md) |
 
 A Go-only workspace never starts a JVM (`TestGoOnlyStartsNoJVM`). Java and Go members build in one
 action graph.
+
+### Go: when `jk test` answers without starting `go`
+
+`jk test` (and the test step of `jk build`) runs `go test -json`. The go command's own test cache
+answers the packages whose tests and inputs did not change. jk replays a passed test step itself,
+without starting `go`, only when all of these hold:
+
+- the last run of the step passed, and in it the go command answered **every** package from its
+  own cache (`(cached)`) or the package has no test files;
+- since that run, no variable of the environment changed, appeared or went away (all of them
+  count, a shell's own such as `COLUMNS` or `SHLVL` too, except `PWD`);
+- no file, directory or symbolic link under the module's directory (the one with `go.mod`,
+  nested modules included) changed: path, mode, size, modification time or content. A symbolic
+  link counts with what it leads to. jk's own output tree (`target/` beside a `jk.toml`) and
+  `.git` do not count. This is where the go command checks what a test read;
+- the flags are the same, and none of them is `-count`, `-coverprofile`, `-coverpkg`,
+  `-outputdir`, a benchmark, fuzzing or profile flag, `-exec` or `-args`.
+
+So after an edit, the first `jk test` runs the tests through `go`. The second gets go's
+`(cached)` answers and keeps them. The third and later replay without `go` until something above
+changes. A run in which go ran any package itself (because of `GOFLAGS=-count=1`, a file the
+tests read changed less than 2 s before, or a failure) is never replayed by jk.
+
+What neither jk nor go checks: a file outside the module that a test reads directly (elsewhere
+in the workspace, under
+`$HOME` or a temporary directory), the network, the clock, and anything a process the test
+starts reads. The go command answers `(cached)` when only those changed, and jk does the same
+(`TestGoTestReplayAgreesWithGo`). The one place jk checks less than go is a test that opens a file
+under `.git` or jk's `target/`. To run the tests whatever the caches hold, use
+`jk test --rerun` or `-count=1`.
+
+By default the go command keeps its own build and test cache (`GOCACHE`), the one a `go build` by
+hand uses too. `JK_GO_CACHEPROG=1` (in jkd's environment) routes it through jk's content store
+with `GOCACHEPROG`. That cost helm's cold build 0.3–0.5 s and its test step 0.9–1.2 s. What it
+would buy is go's compile and test entries shared through a remote cache, and the cache program
+has no remote side yet: jk's remote tier (`JK_CACHE_REMOTE`) holds jk's step results either way.
+Without it, go's cache lives in `GOCACHE` rather than in jk's home, so `jk storage` and `jk nuke`
+do not count or remove it. This default is to be revisited when a remote cache for go's own
+entries exists.
 
 ## Around the build
 

@@ -5492,3 +5492,39 @@ cache); helm's second test run, whose suite rewrote its tree, is go's replay plu
 edit then test ties (the go command reruns what it must; jk runs one `go test ./...`); jkd's own
 60–100 MiB is in every jk peak (cobra's test 457–475 against 368–437 MiB); caddy's test walls are
 its failing integration tests' timeouts (6.7 to 16.8 s for the same step on the same tree).
+
+**The replay made sound (same branch, fix 58).** The replay above could answer a pass the go
+command would run again: a shell variable a test read (`COLUMNS`, `SSH_AUTH_SOCK`: left out of
+the key), a file read through a symbolic link in the tree whose destination changed, and
+`GOFLAGS=-count=1` (go never caches; jk replayed). The brief's premise, that go checks files a
+test reads outside the tree, was wrong. go's test cache checks only the variables a test read
+and the files it opened or stat-ed under the package's module root (`computeTestInputsID`).
+Probed: a test reading `/var/tmp/.../f` is answered `(cached)` by `go test` after `f` changed.
+
+Now a run is kept only when go's own cache answered every package of it (`test/collect` says
+`uncacheable` otherwise), under a key holding more than go's check reads: every variable but
+`PWD`, every entry of the member's module root by stat and content, a link by what it leads to.
+So the second unchanged run is go's `(cached)` and the third replays without go. Tests:
+`TestGoTestReplayAgreesWithGo` (fails on the code above for `COLUMNS`, the link and `GOFLAGS`;
+holds jk to go's answer for a file outside the module), `TestNotAnsweredByGo`, `TestTreeItem`,
+`TestTestFlagsCacheable`, `TestCollectUncacheableIsNotStored`.
+
+The tree key costs, on helm's 1,821 entries, 44 ms on first sight and 17–19 ms after (stat
+each entry and memo the content by stamp; files in the racy window are read again), at load 16.
+
+Second-run cells after it, on BocaBox (24 CPUs) at loads 8–16 beside other workers, two passes
+(`JK_E2E_SCOREBOARD_REF=1 JK_E2E_SCOREBOARD_SECOND=1`, private caches); jk / go, wall s:
+
+| | no-op build | test again | test a third time | body edit, then test |
+|---|---|---|---|---|
+| cobra, branch before fix 58 (bocaminipc-2) | 0.01 / 0.03 | **0.02** / 0.06 | 0.02 / 0.06 | 0.85, 0.91 / 0.85, 0.90 |
+| cobra, after | 0.006, 0.016 / 0.040, 0.033 | 0.074, 0.081 / 0.071, 0.059 | **0.014, 0.016** / 0.064, 0.064 | 0.91, 0.99 / 0.87, 0.77 |
+| helm, branch before fix 58 (bocaminipc-2) | 0.01 / 3.74 | 1.23, 1.12 / 1.12, 14.49 | **0.08** / 0.75 | 23.37, 23.36 / 23.22, 23.18 |
+| helm, after | 0.054, 0.013 / 3.26, 3.68 | 3.27, 1.58 / 0.66, 0.76 | **0.120, 0.075** / 0.67, 0.73 | 24.08, 23.28 / 22.98, 23.09 |
+
+Reading: cobra's second run is now go's own replay, a tie (it was jk's 0.02). Its third
+replays without go, as before. helm's third still replays: its suite writes into its tree only
+when its tests run, and the second run ran none. Loss, unread: helm's second run took 1.6–3.3 s
+against go's 0.66–0.76. jk's plan took 44 ms of it; the rest is the go command answering 39
+packages `(cached)` inside the step, at load 12–16 (the branch's own run had it at 1.1–1.2
+against 1.1).
