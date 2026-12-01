@@ -115,7 +115,7 @@ type memberCfg struct {
 	// file report as it runs, each container's line after its cases, then waiting for the file
 	// JK_TOY_HOLD names before it ends.
 	LiveTests string `json:"liveTests"`
-	// Lint adds an exec action printing these lines ("warn x" to stdout, "err y" and "fatal z" to
+	// Lint adds an exec action printing these lines ("warn x" and "nostore why" to stdout, "err y" and "fatal z" to
 	// stderr, and fails when one is an err or a fatal) into a captured report output collected as
 	// diagnostics (a fatal line is none: the tool's own words, in no format the report knows).
 	Lint string `json:"lint"`
@@ -361,6 +361,8 @@ func collect(_ context.Context, p protocol.CollectParams) (protocol.CollectResul
 					r.Diagnostics = append(r.Diagnostics, protocol.Diagnostic{Severity: protocol.SeverityWarning, Message: msg})
 				case "pack":
 					r.Diagnostics = append(r.Diagnostics, protocol.Diagnostic{Severity: protocol.SeverityInfo, Message: "pack " + msg})
+				case "nostore": // the report says the run must not be stored
+					r.Uncacheable = msg
 				}
 			}
 		}

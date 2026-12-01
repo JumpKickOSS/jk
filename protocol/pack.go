@@ -1180,6 +1180,10 @@ type CollectResult struct {
 	Cases       []TestResult          `json:"cases,omitempty"`
 	Containers  []TestContainerResult `json:"containers,omitempty"`
 	Diagnostics []Diagnostic          `json:"diagnostics,omitempty"`
+	// Uncacheable says why the action's result must not be stored, as its reports show (the tool
+	// it ran declined to reuse its own answer, say): jkd stores nothing for that run; the result
+	// still counts. Read after the action ran, not when a stored result replays.
+	Uncacheable string `json:"uncacheable,omitempty"`
 }
 
 // ---- graph ----

@@ -127,6 +127,27 @@ func TestUncacheableResultIsNotStored(t *testing.T) {
 	}
 }
 
+// An exec action whose report says it must not be stored (CollectResult.Uncacheable) runs again
+// next time; its diagnostics still count.
+func TestCollectUncacheableIsNotStored(t *testing.T) {
+	w := newWS(t, []string{"toy"})
+	lib := w.member("lib", "toy", `{"lint":"warn w\nnostore the tool did not answer from its own cache"}`, map[string]string{"src/a.txt": "x\n"})
+	for run := 1; run <= 2; run++ {
+		r := w.run(context.Background(), w.plan(lib))
+		if !r.Success {
+			t.Fatalf("run %d: %v", run, statuses(r))
+		}
+		if st := r.Nodes["lib:toy:lint"].Status; st == sched.CachedHit {
+			t.Fatalf("run %d: the lint step was stored and replayed", run)
+		}
+	}
+	lib = w.member("lib", "toy", `{"lint":"warn w"}`, map[string]string{"src/a.txt": "x\n"})
+	w.run(context.Background(), w.plan(lib))
+	if r := w.run(context.Background(), w.plan(lib)); r.Nodes["lib:toy:lint"].Status != sched.CachedHit {
+		t.Fatalf("without the report's word the step is not stored: %v", statuses(r))
+	}
+}
+
 func TestInterfaceDigestAvoidance(t *testing.T) {
 	w := newWS(t, []string{"toy"})
 	lib, app := libApp(w, "toy")

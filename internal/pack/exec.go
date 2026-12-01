@@ -388,7 +388,11 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 		err = x.runExec(ctx, pa, p, outs, step, ev)
 	}
 	if ctx.Err() == nil {
-		x.collectReports(ctx, pa, outs, ev, 0, p.tail) // a failed action's reports matter most
+		// A failed action's reports matter most; a pack may say from them that the run must not be
+		// stored (CollectResult.Uncacheable).
+		if why := x.collectReports(ctx, pa, outs, ev, 0, p.tail); why != "" && p.uncacheable == "" {
+			p.uncacheable = why
+		}
 	}
 	// The key the result is kept under: the stable one, or the one what the run read gives.
 	final, unkept := stable, ""
@@ -1595,15 +1599,16 @@ func (p *prepared) inputPaths(name string) []string {
 // action ends, success or failure, and on a cache hit with the restored reports (replayedFrom is
 // then the record's creation, stamped on the results). Best effort: a pack that cannot read them
 // is logged.
-func (x *Executor) collectReports(ctx context.Context, pa *PlannedAction, outs map[string]OutputInfo, ev *stepEvents, replayedFrom int64, tail *reportTail) {
-	x.collectReportsAs(ctx, pa, outs, ev, replayedFrom, tail, false)
+func (x *Executor) collectReports(ctx context.Context, pa *PlannedAction, outs map[string]OutputInfo, ev *stepEvents, replayedFrom int64, tail *reportTail) (uncacheable string) {
+	return x.collectReportsAs(ctx, pa, outs, ev, replayedFrom, tail, false)
 }
 
 // collectReportsAs is collectReports; countsOnly (a replay for RunOptions.ReplayCounts) leaves
-// out the cases that passed or were skipped.
-func (x *Executor) collectReportsAs(ctx context.Context, pa *PlannedAction, outs map[string]OutputInfo, ev *stepEvents, replayedFrom int64, tail *reportTail, countsOnly bool) {
+// out the cases that passed or were skipped. It returns the first reason a pack gave why the run
+// must not be stored (CollectResult.Uncacheable), "" for none.
+func (x *Executor) collectReportsAs(ctx context.Context, pa *PlannedAction, outs map[string]OutputInfo, ev *stepEvents, replayedFrom int64, tail *reportTail, countsOnly bool) (uncacheable string) {
 	if len(pa.Reports) == 0 {
-		return
+		return ""
 	}
 	byFormat := map[string][]string{}
 	var formats []string
@@ -1640,7 +1645,13 @@ func (x *Executor) collectReportsAs(ctx context.Context, pa *PlannedAction, outs
 		var r protocol.CollectResult
 		if err := x.m.collectCall(ctx, h, protocol.CollectParams{Action: pa.ID, Member: pa.Member, Format: f, Reports: byFormat[f]}, &r); err != nil {
 			x.m.logf("action %s: test/collect %s: %v", pa.ID, f, err)
+			if uncacheable == "" {
+				uncacheable = "its " + f + " report could not be read"
+			}
 			continue
+		}
+		if uncacheable == "" && r.Uncacheable != "" {
+			uncacheable = r.Uncacheable
 		}
 		for _, d := range r.Diagnostics {
 			if replayedFrom > 0 && d.ReplayedFrom == 0 {
@@ -1669,6 +1680,7 @@ func (x *Executor) collectReportsAs(ctx context.Context, pa *PlannedAction, outs
 			ev.sink.Event(&protocol.TestContainer{StepRef: ev.ref, Result: c})
 		}
 	}
+	return uncacheable
 }
 
 // workerIdentity is what the key of an exact worker action holds of the install its worker runs
