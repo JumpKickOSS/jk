@@ -163,6 +163,35 @@ type sbGraph struct {
 	Why   string  `json:"why,omitempty"`
 	Error string  `json:"error,omitempty"`
 	WallS float64 `json:"wallS"`
+	// PeakMiB is the largest sum of the run's resident sets while it was asked (a background
+	// compile the question started included), JkdPeakMiB jkd's own; sampled every 250 ms.
+	PeakMiB    int64 `json:"peakMiB,omitempty"`
+	JkdPeakMiB int64 `json:"jkdPeakMiB,omitempty"`
+}
+
+// sampleJkd samples, every 250 ms until stop is closed, the summed resident set of the processes
+// markers name and jkd's own; the peaks of each, in bytes, on done.
+func sampleJkd(markers []string, stop <-chan struct{}, done chan<- [2]int64) {
+	var tree, jkd int64
+	tk := time.NewTicker(250 * time.Millisecond)
+	defer tk.Stop()
+	for {
+		var sum int64
+		for _, pid := range markedPIDs(markers) {
+			rss := pidRSS(pid)
+			sum += rss
+			if procName(pid) == "jkd" {
+				jkd = max(jkd, rss)
+			}
+		}
+		tree = max(tree, sum)
+		select {
+		case <-stop:
+			done <- [2]int64{tree, jkd}
+			return
+		case <-tk.C:
+		}
+	}
 }
 
 type sbResult struct {
@@ -683,6 +712,13 @@ func jkCases(out string) (passed, failed, skipped int) {
 func askUsages(e *env, dir, logs, query string, markers []string) *sbGraph {
 	g := &sbGraph{Query: query}
 	t0 := time.Now()
+	stop, peaks := make(chan struct{}), make(chan [2]int64, 1)
+	go sampleJkd(markers, stop, peaks)
+	defer func() {
+		close(stop)
+		p := <-peaks
+		g.PeakMiB, g.JkdPeakMiB = p[0]>>20, p[1]>>20
+	}()
 	for {
 		g.Asks++
 		r := e.jk(dir, "-O", "jsonl", "code", "usages", query)
