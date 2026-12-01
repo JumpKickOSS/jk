@@ -2777,6 +2777,10 @@ reason = "test seam: the environment a test's fork on its own thread filters ins
 in     = "server/engine/src/main/java/cc/jumpkick/git/JGitProxyRoute.java"
 reason = "one JGit operation's proxy route, read by the connection factory on the thread running that operation"
 
+[[guards.scoped-value-carried.allow]]
+in     = "server/pack-host/src/main/java/cc/jumpkick/pack/InHostPlugins.java"
+reason = "one in-host plugin run's output, read by its download reports on the thread that runs the plugin and reads its tool's output"
+
 # G134. A parallel stream, the common pool or a fork-join task of jk's own runs its work on threads
 # no request's carried values reach, and competes with the engine's pools for the cores. Work fans
 # out through JkThreads, ParallelMap included, which carries the submitter's values to every helper.
