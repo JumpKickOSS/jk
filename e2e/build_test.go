@@ -47,8 +47,9 @@ func TestTinyBuild(t *testing.T) {
 			t.Errorf("second build: %s is %q, want cached (%v)", step, st[". "+step], st)
 		}
 	}
-	if st[". go:test"] != "succeeded" {
-		t.Errorf("second build: tests %q (%v)", st[". go:test"], st)
+	// The passed test step replays too: nothing changed, no go process.
+	if st[". go:test"] != "cached" {
+		t.Errorf("second build: tests %q, want cached (%v)", st[". go:test"], st)
 	}
 	metric(t, "go.tiny.second-build.wall", r.wall.Seconds(), "s")
 
@@ -122,6 +123,34 @@ func TestTinyTest(t *testing.T) {
 		if cases[k] != v {
 			t.Errorf("case %s: %q, want %q (all: %v)", k, cases[k], v, cases)
 		}
+	}
+
+	// Again over the same tree: replayed by jk (no go process), the same cases reported.
+	r2 := e.jk(dir, "-O", "jsonl", "test")
+	if r2.code != 0 {
+		t.Fatalf("second jk test: %s", r2)
+	}
+	if st := stepStatuses(t, r2.stdout); st[". go:test"] != "cached" {
+		t.Errorf("second jk test: %q, want cached (%v)", st[". go:test"], st)
+	}
+	again := 0
+	for _, ev := range events(t, r2.stdout) {
+		if ev["type"] == "test-case" {
+			again++
+		}
+	}
+	if again != len(cases) {
+		t.Errorf("replay reported %d cases, the run %d", again, len(cases))
+	}
+	// A variable of the job's environment is keyed: a test may read it.
+	e.vars = append(e.vars, "TINY_SETTING=on")
+	if st := stepStatuses(t, e.jk(dir, "-O", "jsonl", "test").stdout); st[". go:test"] != "succeeded" {
+		t.Errorf("after an environment change: %q, want succeeded (%v)", st[". go:test"], st)
+	}
+	// So is a file a test could read that no package compiles.
+	write(t, filepath.Join(dir, "notes.txt"), "read by nothing, keyed anyway\n")
+	if st := stepStatuses(t, e.jk(dir, "-O", "jsonl", "test").stdout); st[". go:test"] != "succeeded" {
+		t.Errorf("after a data file changed: %q, want succeeded (%v)", st[". go:test"], st)
 	}
 
 	write(t, filepath.Join(dir, "calc", "fail_test.go"), "package calc\n\nimport \"testing\"\n\nfunc TestBroken(t *testing.T) { t.Fatal(\"broken on purpose\") }\n")

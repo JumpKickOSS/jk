@@ -299,10 +299,15 @@ func TestPlanActions(t *testing.T) {
 	if got := inputPaths(test, "source"); !slices.Equal(got, []string{"cmd/app/main.go", "internal/strs/strs.go", "lib/lib.go"}) {
 		t.Errorf("test closure %v", got)
 	}
-	if got := inputPaths(test, "test-data"); !slices.Equal(got, []string{"lib/testdata/**"}) {
-		t.Errorf("test data %v", got)
+	// A passed test step replays without go when its key holds: the key holds every file of the
+	// tree by content (what the go command's test log could name) and the job's environment.
+	if got := inputPaths(test, "test-data"); len(got) != 0 {
+		t.Errorf("test data %v (the tree is key material)", got)
 	}
-	if test.Cacheable == nil || *test.Cacheable || test.Tests == nil || test.Tests.Results != "native" || len(test.Reports) != 1 || test.Reports[0] != (protocol.Report{Output: "report", Format: FormatTestJSON}) {
+	if !slices.ContainsFunc(test.Key.Material, func(k protocol.KeyItem) bool { return k.Name == "tree" && strings.HasPrefix(k.Digest, "sha256:") }) {
+		t.Errorf("the tree is not keyed: %+v", test.Key.Material)
+	}
+	if test.Cacheable != nil || test.Tests == nil || test.Tests.Results != "native" || len(test.Reports) != 1 || test.Reports[0] != (protocol.Report{Output: "report", Format: FormatTestJSON}) {
 		t.Errorf("test reporting %+v cacheable %v", test.Tests, test.Cacheable)
 	}
 	if argv := test.Run.Exec.Argv; argv[len(argv)-1] != "./..." || !slices.Contains(argv, "-json") {
@@ -344,7 +349,7 @@ func TestPlanTestSelection(t *testing.T) {
 	for _, k := range a.Key.Material {
 		names = append(names, k.Name)
 	}
-	if !slices.Equal(names, []string{"goenv", "race", "short", "run"}) {
+	if !slices.Equal(names, []string{"goenv", "race", "short", "run", "tree"}) {
 		t.Errorf("key material %v", names)
 	}
 	// A container selector that names another package plans no test for lib, and a narrowed test
@@ -633,5 +638,52 @@ func TestPlanBuildNeedsNoTestOnlyModule(t *testing.T) {
 		if missing != tests {
 			t.Errorf("tests=%v: the test-only module named %v", tests, missing)
 		}
+	}
+}
+
+// TestTestStepReplays: the test step is kept and replayed by jk when its key holds, so a second
+// jk test over an unchanged tree starts no go process. The key holds the job's environment (a
+// test may read any variable) but not the shell's per-session bookkeeping, and every file of the
+// tree; -count, go test's own "run them again", is never replayed.
+func TestTestStepReplays(t *testing.T) {
+	env := map[string]string{"HELM_DEBUG": "1", "PATH": "/usr/bin", "PWD": "/somewhere", "SHLVL": "3", "SSH_AUTH_SOCK": "/run/agent"}
+	res, _ := planFixtureEnv(t, "test", nil, "", env, nil)
+	a := actionByID(res, "planmod:go:test")
+	if a == nil {
+		t.Fatal("no test action")
+	}
+	if a.Cacheable != nil && !*a.Cacheable {
+		t.Fatal("the test step is not replayable")
+	}
+	vars := inputPaths(a, "env")
+	for _, n := range []string{"HELM_DEBUG", "PATH"} {
+		if !slices.Contains(vars, n) {
+			t.Errorf("%s not keyed: %v", n, vars)
+		}
+	}
+	for _, n := range []string{"PWD", "SHLVL", "SSH_AUTH_SOCK"} {
+		if slices.Contains(vars, n) {
+			t.Errorf("%s keyed: %v", n, vars)
+		}
+	}
+	tree := func(a *protocol.Action) string {
+		for _, k := range a.Key.Material {
+			if k.Name == "tree" {
+				return k.Digest
+			}
+		}
+		return ""
+	}
+	before := tree(a)
+	if before == "" {
+		t.Fatalf("the tree is not keyed: %+v", a.Key.Material)
+	}
+	// Any file of the tree moves it, one no package compiles too (a test may read it).
+	if got := tree(actionByID(res, "planmod:go:test")); got != before {
+		t.Fatalf("the same tree keyed twice differently")
+	}
+	res, _ = planFixture(t, "test", &protocol.BuildRequest{Packs: map[string]json.RawMessage{PackName: json.RawMessage(`{"testFlags":["-count=1"]}`)}}, "")
+	if a := actionByID(res, "planmod:go:test"); a == nil || a.Cacheable == nil || *a.Cacheable {
+		t.Errorf("-count=1 replays: %+v", a)
 	}
 }

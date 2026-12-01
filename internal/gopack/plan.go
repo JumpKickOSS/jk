@@ -5,7 +5,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -130,6 +132,8 @@ type planCtx struct {
 	byID      map[string]*golist.Package
 	hasGoSum  bool
 	goenv     *goEnv
+	jobEnv    map[string]string // the job's environment (PlanParams.env: all of it)
+	root      string            // the workspace root (pack/describe)
 }
 
 // environ turns a job environment into NAME=value lines, sorted.
@@ -158,7 +162,7 @@ func (p *Pack) planMember(ctx context.Context, in protocol.PlanParams, m protoco
 	}
 	pc := &planCtx{
 		member: m.Member, dir: m.Dir, config: st.config, req: reqSec, request: in.Request,
-		offline: offline, cacheProg: p.cacheProg(), host: in.Platform,
+		offline: offline, cacheProg: p.cacheProg(), host: in.Platform, jobEnv: in.Env,
 	}
 	goBin := ""
 	if b.Toolchain != "" {
@@ -174,6 +178,10 @@ func (p *Pack) planMember(ctx context.Context, in protocol.PlanParams, m protoco
 		pc.toolchain, goBin = inst.Toolchain, goExe(inst.Home)
 	}
 	p.mu.Lock()
+	pc.root = p.root
+	if pc.root == "" {
+		pc.root = m.Dir
+	}
 	if p.planBins == nil {
 		p.planBins = map[string]string{}
 	}
@@ -929,16 +937,8 @@ func (pc *planCtx) testAction(build string, depBuild bool) *protocol.Action {
 		}
 	}
 	inputs := append(pc.moduleInputs(), pc.fileInputs(pc.closure(variants...), true)...)
-	for _, pk := range tested {
-		if fi, err := os.Stat(filepath.Join(pk.Dir, "testdata")); err == nil && fi.IsDir() {
-			g := "testdata/**"
-			if rel := pc.relDir(pk.Dir); rel != "." {
-				g = rel + "/testdata/**"
-			}
-			inputs = append(inputs, protocol.Input{Role: "test-data", Glob: g})
-		}
-	}
 	inputs = append(inputs, pc.envInputs(pc.host.Arch)...)
+	inputs = append(inputs, pc.testEnvInputs()...)
 	args := append([]string{"test", "-json"}, pc.tags()...)
 	str := func(s string) *string { return &s }
 	var extra []protocol.KeyItem
@@ -967,7 +967,15 @@ func (pc *planCtx) testAction(build string, depBuild bool) *protocol.Action {
 	} else if len(tested) > 1 {
 		label = fmt.Sprintf("test (%d packages)", len(tested))
 	}
-	no := false
+	var cacheable *bool
+	tree, treeOK := treeItem(pc.root)
+	if treeOK {
+		extra = append(extra, tree)
+	}
+	if !treeOK || !testFlagsCacheable(pc.req.TestFlags) {
+		no := false
+		cacheable = &no
+	}
 	a := &protocol.Action{
 		ID: pc.id("go:test", ""), Member: pc.member, Kind: "go:test", Label: label, Stage: "test",
 		Inputs: inputs, Toolchain: pc.toolchain, Key: pc.keyMaterial(extra...),
@@ -975,13 +983,116 @@ func (pc *planCtx) testAction(build string, depBuild bool) *protocol.Action {
 		Reports:   []protocol.Report{{Output: "report", Format: FormatTestJSON}},
 		Tests:     &protocol.TestReporting{Results: "native"},
 		Run:       protocol.Run{Exec: pc.captured("report", goArgv(args...), pc.env(nil))},
-		Cacheable: &no,
+		Cacheable: cacheable,
 		Cost:      &protocol.Cost{Weight: weight(inputs)},
 	}
 	if depBuild {
 		a.Deps = []string{build}
 	}
 	return a
+}
+
+// Replaying a passed test step (why the key is wider than the compile's)
+//
+// The go command replays a package's passed tests from its test cache, keyed by the test binary
+// and the flags, and checked against what the run read: each environment variable the test looked
+// up and each file it opened or stat-ed (the test log). A whole replay through it still loads and
+// hashes the module and its dependencies (helm: 0.8 s, and 1.2 s through the cache program), so
+// jk keeps the step's passed result itself and replays it without starting go while its key
+// holds. jk does not see the test log, so the key holds what the log could name, as far as jk can
+// say it: every file of the workspace's tree by content (treeItem: tests read testdata, golden
+// files, other packages' sources), and every variable of the job's environment but the shell's
+// own bookkeeping (testReplayIgnored). The tree is key material, digested when the step is
+// planned, not an input checked again after the run: a suite that writes into its own tree
+// (helm's tests write a chart archive under cmd/helm/testdata) is stored under the tree it
+// started from, and its next run, which starts from the tree it left, runs again (through go's
+// own cache, which knows better), with no warning. A file outside the tree that a test reads
+// (under HOME, say) is not keyed: the one place jk's replay is less exact than the go command's.
+// A failed step is never kept, a run with -count never replays (testFlagsCacheable), and
+// jk test --rerun runs it whatever the key says.
+
+// testEnvInputs are the job's environment variables as env inputs: a test may read any of them.
+func (pc *planCtx) testEnvInputs() []protocol.Input {
+	var in []protocol.Input
+	for _, n := range sortedKeys(pc.jobEnv) {
+		if !testReplayIgnored(n) {
+			in = append(in, protocol.Input{Role: "env", Env: n})
+		}
+	}
+	return in
+}
+
+// treeLimit bounds the files treeItem digests: a larger tree makes the test step run every time.
+const treeLimit = 100_000
+
+// treeItem is the key item of every regular file under root by content and of every symbolic
+// link by target, .git directories left out; ok is false for a tree that cannot be read or has
+// more than treeLimit files. Contents come from fileSum's stamp memo: an unchanged tree is
+// stat-ed, not read.
+func treeItem(root string) (protocol.KeyItem, bool) {
+	var lines []string
+	err := filepath.WalkDir(root, func(p string, de fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if de.IsDir() {
+			if de.Name() == ".git" && p != root {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		rel, _ := filepath.Rel(root, p)
+		rel = filepath.ToSlash(rel)
+		switch {
+		case de.Type()&fs.ModeSymlink != 0:
+			t, _ := os.Readlink(p)
+			lines = append(lines, rel+"\x00link:"+t+"\n")
+		case de.Type().IsRegular():
+			lines = append(lines, rel+"\x00"+fileSum(p)+"\n")
+		}
+		if len(lines) > treeLimit {
+			return errTreeTooLarge
+		}
+		return nil
+	})
+	if err != nil {
+		return protocol.KeyItem{}, false
+	}
+	slices.Sort(lines)
+	h := sha256.New()
+	for _, l := range lines {
+		h.Write([]byte(l))
+	}
+	return protocol.KeyItem{Name: "tree", Digest: "sha256:" + hex.EncodeToString(h.Sum(nil))}, true
+}
+
+var errTreeTooLarge = errors.New("tree too large to key")
+
+// testReplayIgnored are variables a shell or terminal sets per session or per prompt, which no
+// test's result depends on: keyed, they would change the test step's key between two shells.
+// PWD is the go command's to set for each test binary (its package directory).
+func testReplayIgnored(name string) bool {
+	switch name {
+	case "_", "PWD", "OLDPWD", "SHLVL", "PS1", "PS2", "PS4", "PROMPT_COMMAND", "COLUMNS", "LINES",
+		"WINDOWID", "TERM_SESSION_ID", "ITERM_SESSION_ID", "WT_SESSION", "KITTY_WINDOW_ID", "KITTY_PID",
+		"TMUX_PANE", "STY", "SSH_AUTH_SOCK", "SSH_AGENT_PID", "SSH_CLIENT", "SSH_CONNECTION", "SSH_TTY",
+		"XDG_SESSION_ID", "XDG_VTNR", "GPG_TTY", "SECURITYSESSIONID", "JK_PHASES":
+		return true
+	}
+	return false
+}
+
+// testFlagsCacheable reports whether a passed run under these go test flags may be replayed:
+// -count (go test's own way to say "run them") and benchmarks never are.
+func testFlagsCacheable(flags []string) bool {
+	for _, f := range flags {
+		name, _, _ := strings.Cut(strings.TrimLeft(f, "-"), "=")
+		switch strings.TrimPrefix(name, "test.") {
+		case "count", "bench", "fuzz", "cpuprofile", "memprofile", "blockprofile", "mutexprofile", "trace", "coverprofile", "outputdir":
+			return false
+		}
+	}
+	return true
 }
 
 // testVariants are a package and its test variants (internal and external test packages).
