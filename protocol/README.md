@@ -150,7 +150,7 @@ the step, and the size that worked is where the pool's next workers start. An ex
 | `worker/execute` | jkd → worker | req | Run one action: the pack's opaque `spec`, materialised inputs (role, path, digest) and outputs, the keyed environment (`env`, `unset`) and what the action's toolchains activate (`activate`: PATH entries, variables) for any process the worker starts for it. Several in flight up to the concurrency. Result: status, exit code, produced outputs (digest when known), `retire`, and `uncacheable` (why the result must not be stored: the execution read what the key does not hold) |
 | `worker/event` | worker → jkd | notif | `progress`, `label`, `output`, `diagnostic`, `test-case`, `test-container`, tied to an execution by its `exec` token |
 | `worker/report` | worker → jkd | notif | RSS (required), heap figures for collected runtimes, GC share, in-flight count; about once a second while busy |
-| `worker/trim` | jkd → worker | req | Nothing in flight: give memory back; answered with a report |
+| `worker/trim` | jkd → worker | req | Nothing in flight: give memory back; answered with a report. `runEnded` when the run that used the worker ended (some of its actions never ran) rather than after the idle wait: a process that serves several pools or jobs then gives nothing back while any of them runs anything in it |
 | `worker/shutdown` | jkd → worker | req | Finish in-flight work, answer, exit |
 | `$/cancel` | either (in practice jkd → worker) | notif | Cancel one execution |
 

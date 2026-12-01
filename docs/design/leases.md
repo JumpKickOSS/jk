@@ -738,6 +738,20 @@ still reads 1.2–1.9 GiB in the host: the trim's collection is done, G1's uncom
   actions trims it at its end (`TestPoolWithSkippedActionsIsTrimmedWhenTheRunEnds`). The two e2e
   guards and the trim test were run against main's code and failed there.
 
+**Inside branch `exactness`'s settle lock** (rebased onto main `5bb124dd`). What the branch added
+that gives memory back takes `PH/HostSettle`'s `SETTLE`, the lock a compile or tool run takes to
+count itself in, and now a test run or plugin step too: the idle compiler's settle closes its
+loaders and collects only under it, with nothing running in the JVM (no compile or tool run, no
+test run, no plugin step) and the compiler untouched since its trim (`HostSettle.ifNothingRuns`).
+`worker/trim` drops the compiler's resident state only when no compile or tool run of any pool is
+in flight (main checked the trimmed worker's own count, so the `junit` worker's trim could drop it
+under a `javac` compile). The trim `Executor.Done` sends says so (`worker/trim`'s `runEnded`): the
+host then neither drops nor collects while anything else runs in it, another job's test run
+included; an idle trim's wire and behaviour are main's. Guards: `PackWorkerMainTest`
+(`theIdleSettleRunsOnlyWhenNothingRuns`: refused with a compile, a test run or a plugin step in
+flight; a test run that starts meanwhile waits for it) and the skipped-actions trim test (the
+trim carries `runEnded`).
+
 **Measured** (single-tip runs alternated with before; `e2e/BENCH.md`, "Branch `hostmem`"):
 - At rest after a small build 199–203 → 158–162 MiB (heap 64 → 24 committed, GC 52 → 22); 10 s
   after jk's cold build 892–927 → 495 MiB (heap 486/331 live → 106/66); the settled no-op's host

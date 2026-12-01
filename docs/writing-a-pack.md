@@ -175,7 +175,8 @@ A worker pool (`WorkerLaunch` in the descriptor) is a process jkd keeps warm and
 executions; use one when starting the tool costs more than the work (a compiler daemon, Roslyn's
 shared metadata). `concurrency` is the most executions one process may run at once; jkd offers
 fewer when memory is short, sizes the process by `memory` (`${memoryBytes}`), sends `$/cancel` for
-a cancelled execution and keeps the worker for its others, and `worker/trim` when it idles. In Go:
+a cancelled execution and keeps the worker for its others, and `worker/trim` when it idles or a
+run that used it ends (`runEnded`: give nothing back while the process runs anything). In Go:
 
 ```go
 packsdk.RunWorker(packsdk.Worker{
