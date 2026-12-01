@@ -410,8 +410,10 @@ const (
 	CodeTestsNotRerun = "core:tests-not-rerun"
 )
 
-// replayLedger sends what each of names reported when it passed under the key, stamped replayed.
-func replayLedger(sink EventSink, ref protocol.StepRef, stateRoot, key string, l ledger, names []string) {
+// replayLedger sends what each of names reported when it passed under the key, stamped replayed;
+// countsOnly (a replay for RunOptions.ReplayCounts) leaves out the cases that passed or were
+// skipped, as the stored reports' replay does.
+func replayLedger(sink EventSink, ref protocol.StepRef, stateRoot, key string, l ledger, names []string, countsOnly bool) {
 	want := map[string]int64{}
 	for _, name := range names {
 		if c, ok := l.Passed[name]; ok {
@@ -432,6 +434,9 @@ func replayLedger(sink EventSink, ref protocol.StepRef, stateRoot, key string, l
 		}
 		switch {
 		case line.Case != nil:
+			if countsOnly && quietCase(*line.Case) {
+				return nil
+			}
 			r := *line.Case
 			r.ReplayedFrom = at
 			sink.Event(&protocol.TestCase{StepRef: ref, Result: r})

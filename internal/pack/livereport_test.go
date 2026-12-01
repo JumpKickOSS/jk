@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"jumpkick.build/jk/internal/sched"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -75,5 +76,44 @@ func TestWorkerRunAgainLeavesOutWhatItReported(t *testing.T) {
 	slices.Sort(got)
 	if !slices.Equal(got, []string{"a/one", "a/two", "b/three"}) {
 		t.Errorf("cases: %q, want each once", got)
+	}
+}
+
+// A result stored from a run whose classes were read live replays whole: every case once for a
+// submitter that shows every case, the containers' counts and no passed case for one that shows
+// only failures.
+func TestLiveReportedRunReplaysWhole(t *testing.T) {
+	for _, died := range []bool{false, true} {
+		t.Run(map[bool]string{false: "whole", true: "died"}[died], func(t *testing.T) {
+			var env []string
+			if died {
+				env = append(env, "JK_TOY_DIE="+filepath.Join(t.TempDir(), "died"))
+			}
+			w := newWS(t, []string{"toy"}, withEnv(env...))
+			lib := w.member("lib", "toy", `{"liveTests":"pass a/one\npass a/two\npass b/three"}`, map[string]string{"src/a.txt": "pub fn a\n"})
+			if r, _ := w.runX(w.plan(lib), RunOptions{}); !r.Success {
+				t.Fatalf("run: %v", statuses(r))
+			}
+			for _, counts := range []bool{false, true} {
+				w.reset()
+				r, _ := w.runX(w.plan(lib), RunOptions{ReplayCounts: counts})
+				if r.Nodes["lib:toy:live"].Status != sched.CachedHit {
+					t.Fatalf("replay (counts %v): %v", counts, statuses(r))
+				}
+				tests := 0
+				for _, c := range w.containers() {
+					tests += c.Tests
+				}
+				got := w.caseNames()
+				slices.Sort(got)
+				want := []string{"a/one", "a/two", "b/three"}
+				if counts {
+					want = nil
+				}
+				if tests != 3 || !slices.Equal(got, want) {
+					t.Errorf("replay (counts %v): containers count %d tests, cases %q; want 3 and %q", counts, tests, got, want)
+				}
+			}
+		})
 	}
 }

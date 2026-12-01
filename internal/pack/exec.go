@@ -320,7 +320,7 @@ func (x *Executor) Check(ctx context.Context, n *sched.Node) (bool, error) {
 					missing = append(missing, name)
 				}
 			}
-			replayLedger(x.opts.Sink, ev.ref, x.m.cfg.StateRoot, p.spec.Key.String(), l, missing)
+			replayLedger(x.opts.Sink, ev.ref, x.m.cfg.StateRoot, p.spec.Key.String(), l, missing, countsOnly)
 		}
 	}
 	x.finished(pa)
@@ -402,7 +402,7 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 	}
 	quarantined := false
 	if watch != nil && ctx.Err() == nil {
-		replayLedger(ev.sink, ev.ref, x.m.cfg.StateRoot, key, prev, p.leftOut)
+		replayLedger(ev.sink, ev.ref, x.m.cfg.StateRoot, key, prev, p.leftOut, false)
 		if key != "" {
 			key = ""
 			if unkept == "" {
