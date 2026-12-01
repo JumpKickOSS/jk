@@ -66,11 +66,38 @@ class PluginsTest {
         assertThat(unsupported(
                         step(List.of("test-classes"), List.of("out"), List.of("out"), List.of(), List.of(), null)))
                 .contains("reads test-classes");
+        // A file of jars for the test JVMs lies below one of the step's outputs, never is one.
         assertThat(unsupported(step(List.of("config"), List.of("cp"), List.of(), List.of(), List.of("cp"), null)))
-                .contains("contributes to the test classpath");
+                .contains("none of its outputs");
         // A contribution must be one of the step's outputs: the compile reads it as an action output.
         assertThat(unsupported(step(List.of("config"), List.of("a"), List.of("b"), List.of(), List.of(), null)))
                 .contains("none of its outputs");
+    }
+
+    /**
+     * IntelliJ's test environment: a step that lists jars for every test JVM's classpath and
+     * arguments for its command line, both files below its output, feeds the test JVMs and runs.
+     */
+    @Test
+    void aStepThatListsJarsForTheTestJvmsIsRun() {
+        TaskDecl env = new TaskDecl(
+                "intellij-test-env",
+                List.of(),
+                List.of("config"),
+                List.of("test-jvm"),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of("test-jvm/classpath"),
+                List.of("test-jvm/jvm.args"),
+                null,
+                null,
+                true,
+                null);
+        assertThat(unsupported(env)).isNull();
+        assertThat(Plugins.feedsTestJvm(env)).isTrue();
+        assertThat(Plugins.check(env)).isFalse();
     }
 
     /** Test protos: a step whose output only the test compile reads runs, its output one of its own. */
@@ -101,10 +128,20 @@ class PluginsTest {
     }
 
     @Test
-    void theCarriedPluginsAreTheSourceGeneratorsBootLintQuarkusHibernateAndJavafx() {
+    void theCarriedPluginsAreTheSourceGeneratorsBootLintAndTheFrameworkBatteries() {
         assertThat(Plugins.CARRIED)
-                .contains("antlr", "protobuf", "openapi", "spring-boot", "lint", "quarkus", "hibernate", "javafx");
-        assertThat(Plugins.CARRIED).doesNotContain("android", "intellij", "grails");
+                .contains(
+                        "antlr",
+                        "protobuf",
+                        "openapi",
+                        "spring-boot",
+                        "lint",
+                        "quarkus",
+                        "hibernate",
+                        "javafx",
+                        "grails",
+                        "intellij");
+        assertThat(Plugins.CARRIED).doesNotContain("android", "helidon");
     }
 
     /** Hibernate's enhancer as its plugin declares it (HibernatePlugin.build). */

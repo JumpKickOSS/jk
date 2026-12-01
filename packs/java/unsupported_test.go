@@ -53,6 +53,10 @@ func TestJavaSaysWhatItDoesNotBuild(t *testing.T) {
 		// modules ride the test JVMs and jk run); Hibernate's enhancer replaces the compiled classes.
 		{name: "javafx", table: "[java.javafx]\nmodules = [\"javafx.controls\"]", built: true, plans: ":java:jar"},
 		{name: "hibernate", table: "[java.hibernate]\nenhance = true", built: true, plans: ":java:plugin:hibernate-enhance"},
+		// Grails is carried (branch batteries3): its grails-app roots, BOM and boot-jar packager;
+		// the BOM and the Boot loader are fetched, not seeded. IntelliJ is carried too; its lock
+		// pins the IDE distribution (about 1 GiB), so it is e2e TestJavaIntellij's, not a case here.
+		{name: "grails", table: "[java.grails]\nversion = \"8.0.0\"", built: true, plans: ":java:jar", network: true},
 		// Spring Boot's jar is carried; its AOT step reads the compiled classes, which the bridge
 		// does not run yet: built, and said.
 		{name: "spring boot aot", table: "[java.spring-boot]\nversion = \"3.5.6\"\naot = true", built: true, says: "built without [spring-boot] step spring-aot contributes classes"},
