@@ -5206,5 +5206,8 @@ The peak holds four JVMs against seven (the three plugin workers gone): 165-215 
 level. Both arms carry the branch's serial-collector tool flags, so this is the in-host share
 alone; on this machine the tools' heaps are larger than on `bocaminipc-1` (its 1,008-1,018). The
 self-host build after the rebase: cold 37.2 s, tree peak 2,151 MiB (load 10.0; main's last 36.3 s,
-2,017), no-op 0.215 s, body edit 0.48 s, ABI edit 10.0 s. The pack host at rest after one Checkstyle
+2,017), no-op 0.215 s, body edit 0.48 s, ABI edit 10.0 s; alternated with main `6ee3d005` on the
+same machine (load 4.5-7.2), cold tree peaks 2,530, 1,921, 1,876, 1,970 MiB on the branch against
+2,046, 2,031, 2,074, 2,079 on main (walls 36.2-37.3 s and no-ops 0.194-0.215 s on both): the same
+middle, a wider spread on the branch, not explained (it runs no plugin step or test there). The pack host at rest after one Checkstyle
 build and after ten (an edit each, each run in the host): 216 and 220 MiB.
