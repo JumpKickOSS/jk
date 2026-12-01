@@ -110,3 +110,37 @@ func TestPathArgumentsJudgedAsTheKernelWalksThem(t *testing.T) {
 		t.Fatalf("a log inside: %q", res.Text)
 	}
 }
+
+// recordingImports serves import and counts the calls that reached it.
+type recordingImports struct {
+	fakeLifecycle
+	calls *int
+}
+
+func (r recordingImports) Import(_ context.Context, i ImportBuild) (ImportAnswer, error) {
+	*r.calls++
+	return ImportAnswer{Source: i.Dir, Wrote: []string{filepath.Join(i.Dir, "jk.toml")}}, nil
+}
+
+// An import runs the project's own build to read its model: on the agent channel, where nobody was
+// asked, it is refused (preview too) and the agent is told to ask the person, until the operator
+// allows it ([agent] import = true, Backends.AllowImport).
+func TestImportIsRefusedOnTheAgentChannelUnlessTheOperatorAllowsIt(t *testing.T) {
+	for _, allow := range []bool{false, true} {
+		r := newRig(t)
+		calls := 0
+		r.b.Lifecycle = recordingImports{fakeLifecycle{map[string]bool{"import": true}}, &calls}
+		r.b.AllowImport = allow
+		cl, _ := r.client(t, "http", nil)
+		for _, preview := range []bool{true, false} {
+			res := cl.Tool("import", map[string]any{"dir": r.dir, "preview": preview})
+			refused := res.IsError && strings.Contains(res.Text, "jk import") && strings.Contains(res.Text, "[agent] import = true")
+			if refused == allow {
+				t.Errorf("allow %v, preview %v: %v %q", allow, preview, res.IsError, res.Text)
+			}
+		}
+		if want := map[bool]int{false: 0, true: 2}[allow]; calls != want {
+			t.Errorf("allow %v: the backend was asked %d times, want %d", allow, calls, want)
+		}
+	}
+}

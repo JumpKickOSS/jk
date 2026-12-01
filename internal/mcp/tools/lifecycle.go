@@ -145,7 +145,10 @@ func (s *Set) newTool() mcp.Tool {
 	}}
 }
 
-const importDescription = "Write jk.toml from another build tool's files (those a harness reads), as jk import. preview=true writes nothing."
+const importDescription = "Write jk.toml from another build tool's files (those a harness reads), as jk import; it runs the project's own build (Gradle) to read the model, so it is refused unless the operator allows it ([agent] import = true): otherwise ask the person to run jk import. preview=true writes nothing."
+
+// importRefusal is the import tool's answer when the operator has not allowed it.
+const importRefusal = "refused: import runs the project's own build (its Gradle or Maven build files) to read the model, and on the agent channel nobody was asked. Ask the person to run `jk import` in %s themselves (running it is their consent), or to allow it for agents with [agent] import = true in their jk config.toml.\n"
 
 func (s *Set) importTool() mcp.Tool {
 	props := []mcp.Prop{
@@ -163,6 +166,9 @@ func (s *Set) importTool() mcp.Tool {
 		dir, err := c.RequiredDir()
 		if err != nil {
 			return mcp.Result{}, err
+		}
+		if !s.b.AllowImport {
+			return mcp.ErrorText(fmt.Sprintf(importRefusal, dir)), nil
 		}
 		src := c.Str("source")
 		if src != "" {

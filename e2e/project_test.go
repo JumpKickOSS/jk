@@ -274,11 +274,21 @@ func TestJavaImport(t *testing.T) {
 	writeAll(t, filepath.Join(dir, "src/main/java/com/acme/Legacy.java"), "package com.acme;\n\npublic final class Legacy {\n    public static String shout(String s) {\n        return org.apache.commons.lang3.StringUtils.upperCase(s);\n    }\n}\n")
 	writeAll(t, filepath.Join(dir, "src/test/java/com/acme/LegacyTest.java"), "package com.acme;\n\nimport static org.junit.jupiter.api.Assertions.assertEquals;\n\nimport org.junit.jupiter.api.Test;\n\nclass LegacyTest {\n    @Test\n    void shouts() {\n        assertEquals(\"HI\", Legacy.shout(\"hi\"));\n    }\n}\n")
 
-	c := e.mcp(dir)
-	c.call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{},
-		"clientInfo": map[string]any{"name": "e2e", "version": "1"}})
-	c.notify("notifications/initialized")
-	if text, isErr := c.tool("import", map[string]any{"dir": dir, "preview": true}); isErr || !strings.Contains(text, "would write "+filepath.Join(dir, "jk.toml")) {
+	mcpSession := func() *mcpClient {
+		c := e.mcp(dir)
+		c.call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{},
+			"clientInfo": map[string]any{"name": "e2e", "version": "1"}})
+		c.notify("notifications/initialized")
+		return c
+	}
+	// An import evaluates the project's own build: on the agent channel, where nobody was asked,
+	// it is refused until the operator allows it in their own config.toml.
+	if text, isErr := mcpSession().tool("import", map[string]any{"dir": dir, "preview": true}); !isErr || !strings.Contains(text, "jk import") || !strings.Contains(text, "[agent] import = true") {
+		t.Fatalf("import over MCP without the operator's leave: %v %s", isErr, text)
+	}
+	write(t, filepath.Join(e.home, "config.toml"), "[agent]\nimport = true\n")
+	e.stopDaemon()
+	if text, isErr := mcpSession().tool("import", map[string]any{"dir": dir, "preview": true}); isErr || !strings.Contains(text, "would write "+filepath.Join(dir, "jk.toml")) {
 		t.Fatalf("import(preview) over MCP: %v %s", isErr, text)
 	}
 	r := e.jk(dir, "import", "--dry-run")
@@ -291,6 +301,9 @@ func TestJavaImport(t *testing.T) {
 	r = e.jk(dir, "import")
 	if r.code != 0 {
 		t.Fatalf("jk import: %s", r)
+	}
+	if first, _, _ := strings.Cut(r.stderr, "\n"); !strings.Contains(first, "own scripts run") {
+		t.Errorf("jk import's first line does not say it runs the project's build: %q", first)
 	}
 	manifest := read(t, filepath.Join(dir, "jk.toml"))
 	for _, want := range []string{"name     = \"legacy\"", "version  = \"1.4.0\"", "[java]", "group    = \"com.acme\"", "version  = 25", "[java.dependencies]", "commons-lang3", "[java.test-dependencies]", "junit-jupiter"} {

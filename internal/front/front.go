@@ -82,6 +82,9 @@ type AgentPolicy struct {
 	Unconfirmed bool
 	// JobVerbs is what POST /api/jobs starts (http-verbs); nil is httpapi.DefaultJobVerbs.
 	JobVerbs []string
+	// Import lets MCP's import tool run (import = true): it evaluates the project's own build.
+	// Off by default: the tool tells the agent to ask the person to run jk import.
+	Import bool
 }
 
 // outwardVerbs are the job kinds whose effects reach beyond this machine's build outputs: an
@@ -115,6 +118,7 @@ func ReadSettings(home string, getenv func(string) string) (Settings, error) {
 				Roots          []string `toml:"roots"`
 				ConfirmOutward *bool    `toml:"confirm-outward"`
 				HTTPVerbs      []string `toml:"http-verbs"`
+				Import         *bool    `toml:"import"`
 			} `toml:"agent"`
 		}
 		if err := toml.Unmarshal(b, &doc); err != nil {
@@ -124,6 +128,7 @@ func ReadSettings(home string, getenv func(string) string) (Settings, error) {
 			s.Agent.Unconfined = a.Confine != nil && !*a.Confine
 			s.Agent.Unconfirmed = a.ConfirmOutward != nil && !*a.ConfirmOutward
 			s.Agent.JobVerbs = a.HTTPVerbs
+			s.Agent.Import = a.Import != nil && *a.Import
 			for _, r := range a.Roots {
 				abs, err := mcp.ResolveUserDir(r)
 				if err != nil {

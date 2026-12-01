@@ -37,6 +37,11 @@ type Backends struct {
 	Decisions *DecisionQueue
 	// Timing is the waits' clock; zero fields take the defaults.
 	Timing Timing
+	// AllowImport lets the import tool run: an import evaluates the project's own build (its
+	// Gradle scripts) to read the model, and on the agent channel nobody was asked. The operator
+	// sets it in their own config.toml ([agent] import = true); false refuses every call and tells
+	// the agent to ask the person to run jk import.
+	AllowImport bool
 }
 
 // InvalidError is a backend's refusal of an argument: the agent gets the

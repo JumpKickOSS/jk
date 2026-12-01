@@ -345,6 +345,9 @@ func (c *client) cmdTemplateLint(ctx context.Context, inv *args.Invocation) int 
 	return c.fail(con, "Template", fmt.Sprintf("%d failures in %s", len(r.Failures), n))
 }
 
+// importNotice is jk import's first line: what running it lets happen.
+const importNotice = "Import reads the project's build to write jk.toml: a Gradle build's own scripts run (they are the project's code) to read its model; a Maven POM is read, its parents and BOMs fetched."
+
 func (c *client) cmdImport(ctx context.Context, inv *args.Invocation) int {
 	title := "Import"
 	var profiles []string
@@ -379,6 +382,10 @@ func (c *client) cmdImport(ctx context.Context, inv *args.Invocation) int {
 	}
 	req := protocol.ImportParams{Dir: cwd, Source: src, Out: abs(cwd, out), Report: abs(cwd, report), Profiles: profiles,
 		Overwrite: inv.IsSet("overwrite"), DryRun: inv.IsSet("dry-run"), Offline: inv.IsSet("offline"), Env: envMap(c.environ())}
+	if !d.Machine {
+		// Running jk import is the consent; it says first what it consents to.
+		con.Err(importNotice)
+	}
 	conn, _, err := c.dial(ctx, DialRequest{Purpose: protocol.PurposeConnect, Spawn: true})
 	if err != nil {
 		return c.fail(con, title, errText(err))

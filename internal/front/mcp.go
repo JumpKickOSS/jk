@@ -28,7 +28,7 @@ import (
 // they are not available); the decision queue is the one the dashboard answers.
 func (f *Front) mcpBackends() tools.Backends {
 	m := &mcpBackends{f: f}
-	b := tools.Backends{Jobs: m, Daemon: m, Projects: m, Config: m, Decisions: f.queue}
+	b := tools.Backends{Jobs: m, Daemon: m, Projects: m, Config: m, Decisions: f.queue, AllowImport: f.cfg.Settings.Agent.Import}
 	if f.agents != nil {
 		b.Skills = tools.WithPackPages(tools.DefaultSkills{}, packPages(f.agents.loaded()))
 	}
