@@ -72,70 +72,77 @@ class Application extends GrailsAutoConfiguration {
     }
 }
 `)
-	writeAll(t, filepath.Join(dir, "grails-app/domain/notes/Note.groovy"), `package notes
+	writeAll(t, filepath.Join(dir, "grails-app/domain/notes/Entry.groovy"), `package notes
 
-class Note {
-    String text
+class Entry {
+    String name
+    String message
+    Date dateCreated
 
     static constraints = {
-        text blank: false
+        name nullable: false, blank: false, maxSize: 60
+        message nullable: false, blank: false, maxSize: 500
     }
 }
 `)
-	writeAll(t, filepath.Join(dir, "grails-app/controllers/notes/NoteController.groovy"), `package notes
+	writeAll(t, filepath.Join(dir, "grails-app/controllers/notes/EntryController.groovy"), `package notes
 
 import grails.gorm.transactions.Transactional
 
-class NoteController {
+class EntryController {
+    static allowedMethods = [save: 'POST']
+
     def index() {
-        [notes: Note.list()]
+        [entries: Entry.list(), entry: new Entry()]
     }
 
     @Transactional
     def save() {
-        def note = new Note(text: params.text)
-        if (!note.save(flush: true)) {
-            render view: 'index', model: [notes: Note.list()]
+        Entry entry = new Entry(name: params.name, message: params.message)
+        if (!entry.save(flush: true)) {
+            render view: 'index', model: [entries: Entry.list(), entry: entry]
             return
         }
-        flash.message = "saved ${note.text}"
+        flash.message = "Thanks for signing, ${entry.name}!"
         redirect action: 'index'
     }
 }
 `)
-	writeAll(t, filepath.Join(dir, "grails-app/views/note/index.gsp"), "<html><body><h1>Notes</h1></body></html>\n")
-	writeAll(t, filepath.Join(dir, "src/test/groovy/notes/NoteControllerSpec.groovy"), `package notes
+	writeAll(t, filepath.Join(dir, "grails-app/views/entry/index.gsp"), "<html><body><h1>Notes</h1></body></html>\n")
+	writeAll(t, filepath.Join(dir, "src/test/groovy/notes/EntryControllerSpec.groovy"), `package notes
 
 import grails.testing.gorm.DataTest
 import grails.testing.web.controllers.ControllerUnitTest
 import spock.lang.Specification
 
-class NoteControllerSpec extends Specification implements ControllerUnitTest<NoteController>, DataTest {
+class EntryControllerSpec extends Specification implements ControllerUnitTest<EntryController>, DataTest {
     void setupSpec() {
-        mockDomain Note
+        mockDomain Entry
     }
 
-    void "saving a note thanks and redirects"() {
+    void "signing saves the entry and thanks the guest"() {
         when:
         request.method = 'POST'
-        params.text = 'hello'
+        params.name = 'Linus'
+        params.message = 'hello'
         controller.save()
 
         then:
-        Note.count() == 1
-        flash.message == 'saved hello'
-        response.redirectedUrl == '/note/index'
+        Entry.count() == 1
+        flash.message == 'Thanks for signing, Linus!'
+        response.redirectedUrl == '/entry/index'
     }
 
-    void "a blank note is refused"() {
+    void "an invalid entry shows the page again"() {
         when:
         request.method = 'POST'
-        params.text = ''
+        params.name = ''
+        params.message = 'hello'
         controller.save()
 
         then:
-        Note.count() == 0
-        view == '/note/index'
+        view == '/entry/index'
+        model.entry.errors.hasFieldErrors('name')
     }
 }
 `)
@@ -158,9 +165,9 @@ class NoteControllerSpec extends Specification implements ControllerUnitTest<Not
 		}
 	}
 	// grails-app/controllers compiled as Groovy, grails-app/conf and views as resources.
-	zipEntry(t, jar, "BOOT-INF/classes/notes/NoteController.class")
+	zipEntry(t, jar, "BOOT-INF/classes/notes/EntryController.class")
 	zipEntry(t, jar, "BOOT-INF/classes/application.yml")
-	if !bytes.Contains(zipEntry(t, jar, "BOOT-INF/classes/note/index.gsp"), []byte("<h1>Notes</h1>")) {
+	if !bytes.Contains(zipEntry(t, jar, "BOOT-INF/classes/entry/index.gsp"), []byte("<h1>Notes</h1>")) {
 		t.Errorf("the view is not in the jar as written")
 	}
 	r = e.jk(dir, "-O", "jsonl", "build", "-S")

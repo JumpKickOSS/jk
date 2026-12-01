@@ -5339,3 +5339,59 @@ served a cached build: only a clean build refused. The Go jk refuses the next bu
 it is cached, because the trust file is a read of the plan. Also run: the jar the Java-only jk
 built, on the Go jk with its 0.60.0 SDK floor, builds and prints `Hello from a jk plugin`. One
 noisy run each: the Go jk ran at load 7–14 while other workers ran.
+
+## Branch `batteries3`: Grails and IntelliJ Platform plugins carried (2026-12-01, worker S54)
+
+Fedora desktop (24 cores, 30 GiB), one run each, other workers beside (load per row). Fresh private
+homes with empty stores, the jk-examples scenarios as on branch `go-jk-pins`, JAVA_HOME Temurin
+25.0.4 for both. Wall is the command's; peak is the summed resident memory of every process of that
+home, sampled every 250 ms. jk 0.60.0 was run twice: on the scenario's committed lock (its `jk
+build` resolves nothing and downloads what the lock names) and from no lock (`jk lock`, then `jk
+build`), which is the Go jk's path (it cannot read 0.60.0's lock). Every `jk build` runs the tests.
+
+| scenario | system | cold lock + build | cold build peak | tests | no-op build | `jk test` after |
+|---|---|---|---|---|---|---|
+| 02-services/grails-app | Go jk (load 3) | 13.0 + 7.3 s | 994 MiB | 5/0/0 | 2.5 s (tests re-run once) | <0.1 s |
+| | jk 0.60.0, no lock (load 1.6) | 16.5 + 9.6 s | 1,295 MiB | 5/0/0 | 0.1 s | 0.2 s |
+| | jk 0.60.0, committed lock (load 9–11) | 14.6 s | 1,690 MiB | 5/0/0 | 0.2 s | 0.2 s |
+| 05-recipes/plugins/intellij-plugin | Go jk (load 0.2–1.9) | 143.6 + 7.5 s | 1,189 MiB | 3/0/0 | 3.2 s (tests re-run) | 3.0 s |
+| | jk 0.60.0, no lock (load 0.3–1) | 146.7 + 9.7 s | 1,574 MiB | 3/0/0 | 0.1 s | 0.2 s |
+| | jk 0.60.0, committed lock (load 8–16) | 50.1 s | 1,822 MiB | 3/0/0 | 0.1 s | 0.2 s |
+
+- **Memory: met.** Both build peaks are below jk 0.60.0's (994 against 1,295 and 1,690 MiB; 1,189
+  against 1,574 and 1,822 MiB). Alive at the Go jk's Grails peak: the test JVM (422 MiB), a compile
+  worker (302), the pack host (196), jkd (47). At IntelliJ's: the test JVM, which is the headless
+  IDE (841 MiB), the pack host (278), jkd (44). jk 0.60.0's IntelliJ peak held its IDE test JVM
+  (854–1,056 MiB), its javac worker (381–402) and its engine (287–308); its Grails peak with the
+  committed lock two test JVMs at once (580 and 547 MiB).
+- **Wall: met on the cold path,** against jk 0.60.0 doing the same work (no lock): 20.3 against
+  26.1 s, 151.1 against 156.4 s. Against 0.60.0 on its committed lock (no resolution) the Go jk's
+  lock-then-build is slower (20.3 against 14.6 s; 151.1 against 50.1 s), as for every scenario
+  since jkd cannot read that lock. The IntelliJ lock is the distribution (about 1 GiB) and the
+  platform modules' closure from JetBrains' repository; a first Go lock earlier the same day took
+  191.6 s at load 2 (the network's share, not shown apart).
+- **Losses.** Grails: the second `jk build` re-runs its 5 tests once (2.5 s against 0.1 s), as
+  every suite that lists the environment's names does on its first rerun (branch `batteries2`'s
+  note); `jk test` after is cached. **IntelliJ: the IDE's tests are never cached** (3.2 s every
+  `jk build`, 3.0 s every `jk test`, against 0.1–0.2 s): they start `/sbin/ldconfig` (JNA's library
+  lookup) and read the whole environment, which the pack treats as uncacheable; jk 0.60.0 cached
+  them keyed on the whole environment.
+- At rest, 30 s after the last command: jkd (44–47 MiB), the pack host (195–238 MiB) and, after
+  Grails, one compile worker (190 MiB), each idling out; no plugin fork, no test JVM.
+- Through the binaries: Grails' jar has the same `BOOT-INF/classes` entries and the same 148
+  libraries as jk 0.60.0's, `Grails-Version: 8.0.0` in its manifest; `jk run` serves `/` (the GSP
+  guestbook page) after 7 s on both, the Go jk passing `-Dgrails.project.target.dir=target` as
+  0.60.0 does. IntelliJ's zip holds `sort-lines/lib/sort-lines-1.0.0.jar` (its `plugin.xml`
+  stamped `<version>1.0.0</version>`) and `jspecify-1.0.1.jar`, as 0.60.0's (named
+  `-SNAPSHOT` there); the scenario's `unzip -l … | grep` check passes. `jk guard` passes on both.
+- On main (`e84f4831`) both scenarios fail `jk lock` and `jk build` with exit 6, "not built: the
+  [grails] battery (jk's grails plugin) is not supported by the Java pack yet" and "not built: the
+  [intellij] battery (an IntelliJ platform plugin built against the platform SDK) is not supported
+  by the Java pack yet".
+- **Self-host** (`TestSelfHostJavaTree`, one run in the verification at tip `e01ed956`, load 8.9):
+  cold 38.0 s, tree peak 2,041 MiB (the host 1,969 MiB at the peak), warm no-op 0.39 s (394 ms,
+  148 actions, from the plan cache), body edit 0.46 s, ABI edit 10.3 s. The tree builds two more
+  members (`plugins/grails`, 1 class; `plugins/intellij`, 5 classes; plain Java against the plugin
+  SDK), six more planned actions than 142. Against the last quiet A/B on main (cold 36.8 s,
+  2,036–2,309 MiB, no-op 392–394 ms with 142 actions) the peak is inside that range and the no-op
+  level; the cold wall is 1.2 s more at load 8.9, one noisy run, no quiet A/B: not shown either way.
