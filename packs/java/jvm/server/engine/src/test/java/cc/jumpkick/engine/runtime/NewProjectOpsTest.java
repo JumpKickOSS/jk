@@ -3,6 +3,7 @@ package cc.jumpkick.engine.runtime;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.config.WorkspaceLoader;
@@ -178,7 +179,7 @@ class NewProjectOpsTest {
         // A private home: the process's HOME names it while user.home keeps the account's, as a
         // sandboxed test JVM or a pack host given a home of its own runs. Its @TempDirs live there.
         String home = Os.isWindows() ? System.getenv("USERPROFILE") : System.getenv("HOME");
-        org.junit.jupiter.api.Assumptions.assumeTrue(
+        assumeTrue(
                 home != null && Path.of(home).isAbsolute(), "needs an absolute home variable");
         NewProjectOps.assertAllowedParent(Path.of(home, ".jk-test-tmp", "not-made-yet")); // must not throw
     }
