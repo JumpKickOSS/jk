@@ -5870,3 +5870,16 @@ distribution is not a Central file (services.gradle.org) and keeps its own addre
 `jk mvn -q verify` passed from a clean home; Maven's own plugin downloads in that run go to Central
 as Maven configures them (not changed; no 429 met this time). Which host served the archive in that
 run is not logged.
+
+**Verification.** `gate.sh assemble guard` clean outside the lock (no `KeyContract` record asked
+for; the guard's formatting committed). One run under the heavy lock on `f1f30712` (loads 7-22):
+assemble 0, guard 0, checks 0, **suites 1** (two misses of mine: `TestJavaAotCache` expected
+`aot-cache/cli-0.1.0.jar`, the `javaplugin` fixture pinned the plain jar path), selfhost 0,
+packtests 0 (122 s). Fixed (`aac5f6f4`), the suites stage again with selfhost: suites 0 (282 s),
+selfhost 0. Self-host figures, the first run at load 10.8 (cold 41.4 s, no-op 0.174 s, settled
+0.089 s, body edit 0.39 s, ABI edit 11.2 s) and the second at loads 8.7-10 (cold 37.2 s, no-op
+0.143 s, settled 0.086 s, body edit 0.44 s, ABI edit 10.3 s), against main's quiet 36.7-37.3,
+0.13-0.14, 0.085, 0.41-0.45, 10.1-10.6: within main's but for the no-op's 3 ms over, at a load
+main's figures were not taken at. Outside the lock, `JK_E2E_NETWORK=1`: TestJavaLint,
+TestJavaLintCancel, TestJavaGrails, TestJavaJavaFX, TestJavaHibernate, TestJavaThirdPartyPlugin,
+TestJavaPluginSpringBoot, TestJavaQuarkus all pass.
