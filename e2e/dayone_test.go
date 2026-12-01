@@ -22,8 +22,8 @@ import (
 
 // What a Java, Kotlin or Groovy user meets on day one (docs/parity-audit.md): every scenario of a
 // jk-examples checkout (JK_E2E_EXAMPLES=<its directory>, read only: each is copied first), in
-// the Java jk's flat manifest format, rewritten by the pack's jk-manifest-rewrite, relocked, then
-// built, tested and run through jkd, and each `jk` command of its scenario.toml's check list
+// the Java jk's flat manifest format, migrated by jk migrate (manifests rewritten, the old lock
+// translated with its pins kept), then built, tested and run through jkd, and each `jk` command of its scenario.toml's check list
 // run too. One row per scenario is logged (and written to JK_E2E_DAYONE_OUT/<id>/ with every
 // command's output). The stores are copies of this machine's (as JK_E2E_TEMPLATES_SEED=all);
 // JK_E2E_NETWORK=1 lets jkd fetch what they lack. JK_E2E_EXAMPLES_ONLY=<dir,…> narrows it. Each
@@ -39,7 +39,6 @@ func TestJavaDayOneExamples(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rewrite := filepath.Join(root, "packs", "java", "bin", exe("jk-manifest-rewrite"))
 	// A program the pack runs by name (jk mvn …) prints the program's own output, never jk's
 	// JSON lines: its checks run as written.
 	var desc struct {
@@ -73,10 +72,10 @@ func TestJavaDayOneExamples(t *testing.T) {
 		// Each scenario in a subtest of its own (run one after another): a clean private home,
 		// jkd and stores each, as a user's first checkout of that one scenario.
 		t.Run(strings.NewReplacer("/", "-").Replace(rel), func(t *testing.T) {
-			table = append(table, dayOneScenario(t, src, rel, top, out, rewrite, desc.Programs))
+			table = append(table, dayOneScenario(t, src, rel, top, out, desc.Programs))
 		})
 	}
-	t.Logf("each jk-examples scenario, rewritten, relocked, built, tested, run and checked:\n| scenario | needs | rewrite | lock | build | test | run | other checks |\n|---|---|---|---|---|---|---|---|\n%s", strings.Join(table, "\n"))
+	t.Logf("each jk-examples scenario, migrated, relocked, built, tested, run and checked:\n| scenario | needs | migrate | lock | build | test | run | other checks |\n|---|---|---|---|---|---|---|---|\n%s", strings.Join(table, "\n"))
 	if len(table) == 0 {
 		t.Fatal("no scenario found under " + src)
 	}
@@ -97,7 +96,7 @@ func dayOneEnv(t *testing.T) *env {
 // dayOneScenario runs one scenario (rel, under src) in a copy under top and returns its row. A
 // scenario whose scenario.toml says `refused = "<text>"` is one jk refuses on purpose, as its docs
 // say: when a step fails with that text in its output, the row ends "refused as documented".
-func dayOneScenario(t *testing.T, src, rel, top, out, rewrite string, programs []string) string {
+func dayOneScenario(t *testing.T, src, rel, top, out string, programs []string) string {
 	var sc struct {
 		Needs   []string `toml:"needs"`
 		Check   []string `toml:"check"`
@@ -147,17 +146,19 @@ func dayOneScenario(t *testing.T, src, rel, top, out, rewrite string, programs [
 		if p != "." {
 			prefix, plog.id = p+": ", id+"/"+p
 		}
-		// The rewrite: the Java jk's flat jk.toml to jkd's, for the root and every member.
-		rw := exec.Command(rewrite, ".")
-		rw.Dir = pdir
-		b, err := rw.CombinedOutput()
-		plog.write("rewrite", string(b))
-		if err != nil {
-			steps[0] = append(steps[0], prefix+"refused: "+firstLine(string(b)))
-		} else {
-			steps[0] = append(steps[0], prefix+fmt.Sprintf("ok (%d files)", strings.Count(string(b), "rewrote")))
+		// The migration a user of the Java jk runs: every manifest rewritten, the old lock
+		// translated with its pins kept (the copy is no git tree, so nothing is refused for it).
+		mr := e.jk(pdir, "migrate")
+		plog.write("migrate", mr.String())
+		switch {
+		case mr.code == 0:
+			steps[0] = append(steps[0], prefix+fmt.Sprintf("ok (%d files)", strings.Count(mr.stdout, "  rewrote ")))
+		case strings.Contains(mr.stdout, "migrated with notes"):
+			steps[0] = append(steps[0], prefix+fmt.Sprintf("with notes (%d files): %s", strings.Count(mr.stdout, "  rewrote "), firstLine(lastOutputLine(mr.stdout+mr.stderr))))
+		default:
+			steps[0] = append(steps[0], prefix+fmt.Sprintf("exit %d: %s", mr.code, firstLine(lastOutputLine(mr.stdout+mr.stderr))))
 		}
-		// The old lock is not a lock jkd reads: relock from the rewritten manifests' exact pins.
+		// jk lock after the migration: up to date, or the members a migration left unlocked.
 		steps[1] = append(steps[1], prefix+dayOneStep(t, e, pdir, &plog, "lock", "lock"))
 		steps[2] = append(steps[2], prefix+dayOneStep(t, e, pdir, &plog, "build", "build"))
 		steps[3] = append(steps[3], prefix+dayOneStep(t, e, pdir, &plog, "test", "test"))
