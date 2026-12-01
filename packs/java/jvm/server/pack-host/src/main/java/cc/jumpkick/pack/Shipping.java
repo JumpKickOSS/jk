@@ -136,7 +136,19 @@ final class Shipping {
         // A native image only for `jk native`, for a member with a [java.native] table (or
         // `[java.application] native-image`): it takes minutes and gigabytes, so no other verb plans
         // one, even where jk's `enabled = "always"` put it in every build.
-        if (ask.nativeImage()
+        String ownNative = ask.nativeImage() ? Plugins.ownNativeImage(b, m.dir()) : null;
+        if (ownNative != null) {
+            // A framework that computes its own native-image invocation (Quarkus: its augmentation
+            // for the closed world writes the runner jar and the argument list): a plain image of
+            // the classpath would not be the application, so none is planned, and the job fails.
+            diags.add(J.obj(
+                    "severity", "error",
+                    "code", "java:unsupported",
+                    "message",
+                            m.name() + ": not built: the native image of a [" + ownNative + "] application is the"
+                                    + " framework's own (its augmentation's native sources), which the Java pack"
+                                    + " does not run yet"));
+        } else if (ask.nativeImage()
                 && b.nativeMode() != JkBuild.NativeMode.DISABLED
                 && !c.mainClass().isEmpty()) {
             nativeImage(c, prefix, layout, request, diags, out);

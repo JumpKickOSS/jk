@@ -927,6 +927,41 @@ final class Plugins {
         }
     }
 
+    /**
+     * The table of the carried plugin whose packager computes its own native image ({@code
+     * [packaging] native-image-sources}: Quarkus), active on {@code b} at {@code dir}; null when
+     * none does and jk's own native image of the main class serves.
+     */
+    static @Nullable String ownNativeImage(JkBuild b, Path dir) {
+        bundled();
+        var found = ActivePlugins.packager(b, dir);
+        if (found.isEmpty() || !carries(found.get().manifest().id())) return null;
+        var shape = found.get().manifest().packaging();
+        if (shape == null || shape.nativeImageSources() == null || shape.nativeImageSources().isBlank()) return null;
+        return found.get().manifest().table();
+    }
+
+    /**
+     * A carried packager's runnable tree beside the jar ({@code [packaging] app-dir} and {@code
+     * app-jar}: Quarkus's {@code quarkus-app/quarkus-run.jar}): the jar action's output that holds
+     * it, the jar inside it, and that jar's main class (Quarkus's entry point).
+     */
+    record AppTree(String output, String jar, String main) {}
+
+    /** The runnable tree the member's carried packager lays out, or null when it lays out none. */
+    static @Nullable AppTree appTree(JkBuild b, Path dir) {
+        bundled();
+        var found = ActivePlugins.packager(b, dir);
+        if (found.isEmpty() || !carries(found.get().manifest().id())) return null;
+        var shape = found.get().manifest().packaging();
+        if (shape == null || shape.appJar() == null || shape.appJar().isBlank()) return null;
+        if (!besideJar(found.get()).contains(shape.appDir())) return null;
+        return new AppTree(outputName(shape.appDir()), shape.appJar(), QUARKUS_ENTRY);
+    }
+
+    /** The Main-Class of Quarkus's run jar. */
+    static final String QUARKUS_ENTRY = "io.quarkus.bootstrap.runner.QuarkusEntryPoint";
+
     /** The input role of a runtime entry the packager lays into the artifact. */
     static final String ROLE_ENTRY = "entry";
 

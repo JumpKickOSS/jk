@@ -147,6 +147,9 @@ final class BundleOps {
                 Files.copy(e.getValue(), lib);
                 w.entry(e.getKey(), lib, e.getKey().contains("SNAPSHOT"), null);
             }
+            // A packager's runnable tree (Quarkus's quarkus-app/): the image ships it and runs its jar.
+            List<Path> tree = x.inputs(Images.ROLE_APP_TREE);
+            if (!tree.isEmpty()) w.configString("appDir", tree.getFirst().toAbsolutePath().toString());
             List<String> lines = new ArrayList<>(J.strs(spec, "head"));
             lines.addAll(w.lines());
             Path specFile = work.resolve("spec.jsonl");

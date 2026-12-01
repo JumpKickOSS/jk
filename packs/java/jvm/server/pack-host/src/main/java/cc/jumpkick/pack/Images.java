@@ -46,7 +46,14 @@ final class Images {
         String engine = blank(J.str(request, "engine"));
         boolean sign = J.bool(request, "sign");
         ImageConfig config = ImagePlans.buildConfig(b, m.release(), registry, tag, engine, sign);
-        String main = mainOrRefusal(c, config, request, diags);
+        // A packager's runnable tree (Quarkus's quarkus-app/): the image ships that tree and runs
+        // its jar, never the jar and a classpath of the lock's jars, which would start the
+        // application without its build-time output.
+        Plugins.AppTree tree = Plugins.appTree(b, m.dir());
+        String main = tree != null && blank(J.str(request, "main")) == null && blank(config.main()) == null
+                        && blank(c.mainClass()) == null
+                ? tree.main()
+                : mainOrRefusal(c, config, request, diags);
         if (main == null) return;
         warnUnsupported(m, config, diags);
         boolean archive = J.bool(request, "archive") || blank(J.str(request, "tarball")) != null;
@@ -57,11 +64,13 @@ final class Images {
         String ref = config.targetReference(m.name(), m.version());
 
         SpecWriter head = builderHead(m, config, main, mode, push, archive);
+        if (tree != null) head.configString("appJar", tree.jar());
 
         List<Bundles.Entry> entries = Bundles.runtimeEntries(c, seams.members(), "lib");
         List<Object> ins = new ArrayList<>();
         ins.add(J.obj("role", "jar", "action", c.jar(), "output", "jar"));
         for (Bundles.Entry e : entries) ins.add(e.input());
+        if (tree != null) ins.add(J.obj("role", ROLE_APP_TREE, "action", c.jar(), "output", tree.output()));
         List<Object> outs = new ArrayList<>();
         BuildLayout layout = BuildLayout.of(m.dir(), b);
         if (archive && tarball == null) {
@@ -137,6 +146,9 @@ final class Images {
      * The image's main class (--main, else [java.image] main, else [java.application] main), or
      * null after adding why the Java pack does not build this image to {@code diags}.
      */
+    /** The input role of a packager's runnable tree, which the image ships in place of the classpath. */
+    static final String ROLE_APP_TREE = "app-tree";
+
     private static @Nullable String mainOrRefusal(
             Shipping.Context c, ImageConfig config, Map<String, Object> request, List<Object> diags) {
         Members.Member m = c.m();
