@@ -60,8 +60,34 @@ public final class GradleResolver {
             throw new IOException("wrapper distribution version is not a single directory name: " + version);
         }
         String sha256 = props.getProperty("distributionSha256Sum");
-        return new ToolDistribution(
-                BuildTool.GRADLE, version, uri, "zip", sha256 == null || sha256.isBlank() ? null : sha256.trim());
+        String pin = sha256 == null || sha256.isBlank() ? null : sha256.trim();
+        return new ToolDistribution(BuildTool.GRADLE, version, uri, "zip", pin, null, installKey(uri, version, pin, file));
+    }
+
+    /** The official Gradle distributions' home. */
+    static final URI OFFICIAL_BASE = URI.create(DistMirrors.Dist.GRADLE.publicBase());
+
+    /**
+     * Null when {@code uri} is the official distribution of {@code version} ({@code bin} or {@code
+     * all}, at services.gradle.org or the Gradle mirror the user configured): it shares jk's install
+     * of that version, its pin held to the digest that install was verified with. Else the
+     * repository chose the archive, and it is installed and reused by its host and digest alone.
+     */
+    static @Nullable String installKey(URI uri, String version, @Nullable String pin, Path file) throws IOException {
+        if (version.matches("[A-Za-z0-9._+-]+")) { // a version that makes no plain URL names no official file
+            URI mirror = DistMirrors.base(DistMirrors.Dist.GRADLE);
+            String bin = "gradle-" + version + "-bin.zip";
+            String all = "gradle-" + version + "-all.zip";
+            if (WrapperDistribution.namesOneOf(
+                    uri, OFFICIAL_BASE.resolve(bin), OFFICIAL_BASE.resolve(all), mirror.resolve(bin), mirror.resolve(all))) {
+                return null;
+            }
+        }
+        try {
+            return ToolDistribution.wrapperKey(uri, pin);
+        } catch (IllegalArgumentException e) {
+            throw new IOException(file + ": " + e.getMessage(), e);
+        }
     }
 
     static Optional<String> parseVersion(URI uri) {

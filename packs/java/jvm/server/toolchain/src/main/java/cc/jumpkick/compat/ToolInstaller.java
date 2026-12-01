@@ -97,8 +97,9 @@ public final class ToolInstaller {
     /** As {@link #install(ToolDistribution, boolean)}, reporting the download and the unpack to {@code progress}. */
     public Installed install(ToolDistribution dist, boolean acceptUnverified, ToolProgress progress)
             throws IOException, InterruptedException {
-        Path target = registry.installDir(dist.tool(), dist.version());
+        Path target = registry.installDir(dist);
         if (Files.isDirectory(target)) {
+            requirePinMatchesInstall(registry, dist);
             return new Installed(new InstalledTool(dist.tool(), dist.version(), target), "installed earlier");
         }
         Files.createDirectories(target.getParent());
@@ -117,7 +118,7 @@ public final class ToolInstaller {
                 // Accepted by name: the archive's own digest becomes the record later downloads
                 // are held to. Written before the unpack, so a crash mid-extract still leaves the
                 // acceptance the retry needs.
-                Path record = registry.acceptedDigest(dist.tool(), dist.version());
+                Path record = registry.acceptedDigest(dist);
                 Files.writeString(record, actual + "  " + archiveName(dist) + "\n", StandardCharsets.UTF_8);
             } else if (!actual.equalsIgnoreCase(expected.hex())) {
                 throw new IOException(expected.label()
@@ -147,6 +148,14 @@ public final class ToolInstaller {
                 // later purge of a broken entry recurse into it (JkOwnership).
                 ensureBinaryExecutable(effectiveRoot, dist.tool());
                 JkOwnership.mark(effectiveRoot);
+                // What the install was made from, before it is published: a later wrapper that pins
+                // a digest for the same archive is held to it (requirePinMatchesInstall).
+                if (dist.installKey() == null) {
+                    Files.writeString(
+                            registry.installedDigest(dist),
+                            actual.toLowerCase(Locale.ROOT) + "  " + archiveName(dist) + "\n",
+                            StandardCharsets.UTF_8);
+                }
                 try {
                     AtomicWrites.publish(effectiveRoot, target);
                 } catch (IOException moveFailed) {
@@ -167,6 +176,36 @@ public final class ToolInstaller {
                 "installed " + dist.tool().displayName() + " " + dist.version() + " into " + target,
                 "from " + dist.downloadUri() + ", checked against " + expected.source());
         return new Installed(new InstalledTool(dist.tool(), dist.version(), target), expected.source());
+    }
+
+    /**
+     * A shared install (one jk chose, or a wrapper's official distribution) found for a
+     * distribution that pins a sha256: when the archive the install was made from is the one the
+     * pin is for (same file name), the pin must be its digest. A wrapper that pins a different
+     * digest for the official archive of a version is refused, loudly, as the download would be.
+     * An install recorded for another archive of the version (the {@code -bin} zip for a wrapper
+     * naming {@code -all}) cannot be compared and stands: it was verified when it was made.
+     */
+    static void requirePinMatchesInstall(ToolRegistry registry, ToolDistribution dist) throws IOException {
+        String pin = dist.sha256();
+        if (dist.installKey() != null || pin == null || pin.isBlank()) return;
+        Path record = registry.installedDigest(dist);
+        if (!Files.isRegularFile(record)) return;
+        String line = Files.readString(record, StandardCharsets.UTF_8).strip();
+        int sep = line.indexOf("  ");
+        if (sep < 0 || !line.substring(sep + 2).strip().equals(archiveName(dist))) return;
+        String recorded = line.substring(0, sep);
+        if (!recorded.equalsIgnoreCase(pin.strip())) {
+            throw new IOException("sha256 mismatch for "
+                    + dist.downloadUri()
+                    + " — the wrapper pins "
+                    + pin.strip()
+                    + ", but the official "
+                    + archiveName(dist)
+                    + " jk verified and installed is "
+                    + recorded
+                    + "; correct distributionSha256Sum in the wrapper");
+        }
     }
 
     /** The archive's file name, as a checksum record names it. */
@@ -267,7 +306,7 @@ public final class ToolInstaller {
         if (pinned != null && !pinned.isBlank()) {
             return new ExpectedDigest("sha256", "SHA-256", pinned.trim(), "verified against its pinned sha256");
         }
-        Path accepted = registry.acceptedDigest(dist.tool(), dist.version());
+        Path accepted = registry.acceptedDigest(dist);
         if (Files.isRegularFile(accepted)) {
             String hex = Hashing.checksumFromSidecar(Files.readString(accepted, StandardCharsets.UTF_8), 64)
                     .orElseThrow(() -> new IOException(accepted + " is not a sha256 digest; delete it to accept "

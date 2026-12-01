@@ -56,7 +56,8 @@ final class ToolDownloads implements ToolProvisioning.Fetcher {
                 break;
             }
         }
-        return new ToolDistribution(d.tool(), d.version(), archive.toUri(), d.archiveType(), d.sha256(), d.sha512());
+        return new ToolDistribution(
+                d.tool(), d.version(), archive.toUri(), d.archiveType(), d.sha256(), d.sha512(), d.installKey());
     }
 
     /** The file jkd wrote for {@code url}, or null when the server has no such document. */

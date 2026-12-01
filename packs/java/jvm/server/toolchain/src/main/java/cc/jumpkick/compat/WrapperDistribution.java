@@ -48,4 +48,20 @@ public final class WrapperDistribution {
                         + ") has an unsupported scheme; use https://, file:// or http:// on a loopback host");
         }
     }
+
+    /**
+     * Whether {@code uri}, a wrapper's distribution URL, names one of {@code candidates} exactly
+     * (over https, or a user-configured mirror's own scheme): the official distribution of a
+     * version, or the same file at the mirror the user configured for that tool. Only such a URL
+     * shares the install jk keeps for the version; any other is keyed by its digest ({@link
+     * ToolDistribution#wrapperKey}).
+     */
+    public static boolean namesOneOf(URI uri, URI... candidates) {
+        if (uri.getRawQuery() != null || uri.getRawFragment() != null || uri.getRawUserInfo() != null) return false;
+        String u = uri.normalize().toString();
+        for (URI c : candidates) {
+            if (c != null && u.equals(c.normalize().toString())) return true;
+        }
+        return false;
+    }
 }

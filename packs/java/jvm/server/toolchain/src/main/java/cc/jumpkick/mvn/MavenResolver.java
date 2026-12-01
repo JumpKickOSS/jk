@@ -11,6 +11,8 @@ import java.io.IOException;
 import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import java.util.Properties;
 import java.util.regex.Matcher;
@@ -80,8 +82,39 @@ public final class MavenResolver {
             throw new IOException("wrapper distribution version is not a single directory name: " + version);
         }
         String sha256 = props.getProperty("distributionSha256Sum");
+        String pin = sha256 == null || sha256.isBlank() ? null : sha256.trim();
         return new ToolDistribution(
-                BuildTool.MAVEN, version, uri, archiveType, sha256 == null || sha256.isBlank() ? null : sha256.trim());
+                BuildTool.MAVEN, version, uri, archiveType, pin, null, installKey(uri, version, pin, file));
+    }
+
+    /** Central's two names for Apache Maven's own distributions. */
+    static final List<URI> OFFICIAL_BASES =
+            List.of(URI.create("https://repo.maven.apache.org/maven2/"), URI.create("https://repo1.maven.org/maven2/"));
+
+    /**
+     * Null when {@code uri} is Apache Maven's own distribution of {@code version} (zip or tar.gz,
+     * in Central or the Maven mirror the user configured): it shares jk's install of that version,
+     * its pin held to the digest that install was verified with. Else the repository chose the
+     * archive, and it is installed and reused by its host and digest alone.
+     */
+    static @Nullable String installKey(URI uri, String version, @Nullable String pin, Path file) throws IOException {
+        if (version.matches("[A-Za-z0-9._+-]+")) { // a version that makes no plain URL names no official file
+            List<URI> candidates = new ArrayList<>();
+            List<URI> bases = new ArrayList<>(OFFICIAL_BASES);
+            bases.add(DistMirrors.base(DistMirrors.Dist.MAVEN));
+            for (URI base : bases) {
+                for (String ext : List.of("zip", "tar.gz")) {
+                    candidates.add(base.resolve("org/apache/maven/apache-maven/" + version + "/apache-maven-" + version
+                            + "-bin." + ext));
+                }
+            }
+            if (WrapperDistribution.namesOneOf(uri, candidates.toArray(URI[]::new))) return null;
+        }
+        try {
+            return ToolDistribution.wrapperKey(uri, pin);
+        } catch (IllegalArgumentException e) {
+            throw new IOException(file + ": " + e.getMessage(), e);
+        }
     }
 
     static Optional<String> parseVersion(URI uri) {

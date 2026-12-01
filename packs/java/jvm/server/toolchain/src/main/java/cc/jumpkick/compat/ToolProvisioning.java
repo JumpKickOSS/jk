@@ -108,10 +108,11 @@ public final class ToolProvisioning {
         ToolSpec spec = specFor(distribution);
 
         // 1. Healthy cached install wins (skipped when noCache).
-        Optional<InstalledTool> existing = registry.find(distribution.tool(), distribution.version());
+        Optional<InstalledTool> existing = registry.find(distribution);
         if (!policy.noCache()
                 && existing.isPresent()
                 && isHealthyEntry(spec, existing.get().home())) {
+            ToolInstaller.requirePinMatchesInstall(registry, distribution);
             return new Result(existing.get(), Result.Source.CACHED, "", "");
         }
         // 2. Broken cache entry — purge and continue. Through JkOwnership rather than a local
@@ -121,11 +122,12 @@ public final class ToolProvisioning {
             JkOwnership.removeIfOwned(existing.get().home());
         }
 
-        // 3. Probe the host for an existing install.
-        if (!policy.noDiscover() && SymlinkProvisioner.canSymlink()) {
+        // 3. Probe the host for an existing install: for a distribution jk chose only. One a
+        // repository's wrapper URL chose is that archive, not whatever install has its version.
+        if (!policy.noDiscover() && distribution.installKey() == null && SymlinkProvisioner.canSymlink()) {
             Optional<DiscoveredTool> hit = provisioner.discover(spec);
             if (hit.isPresent()) {
-                Path link = registry.installDir(distribution.tool(), distribution.version());
+                Path link = registry.installDir(distribution);
                 SymlinkProvisioner.link(link, hit.get().home());
                 return new Result(
                         new InstalledTool(distribution.tool(), distribution.version(), link),

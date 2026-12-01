@@ -7,10 +7,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import cc.jumpkick.compat.BuildTool;
 import cc.jumpkick.compat.PublishedChecksum;
 import cc.jumpkick.compat.ToolDistribution;
+import cc.jumpkick.compat.ToolRegistry;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -120,5 +122,30 @@ class MavenResolverTest {
         Path props = project.resolve(".mvn/wrapper/maven-wrapper.properties");
         Files.createDirectories(props.getParent());
         return Files.writeString(props, properties);
+    }
+
+    @Test
+    void only_apache_mavens_own_distribution_shares_the_install_of_its_version(@TempDir Path dir) throws Exception {
+        ToolRegistry registry = new ToolRegistry(dir.resolve("tools"));
+        Path props = dir.resolve("maven-wrapper.properties");
+        Path shared = registry.installDir(BuildTool.MAVEN, "3.9.6");
+        for (String url : List.of(
+                "https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/3.9.6/apache-maven-3.9.6-bin.zip",
+                "https://repo1.maven.org/maven2/org/apache/maven/apache-maven/3.9.6/apache-maven-3.9.6-bin.tar.gz")) {
+            Files.writeString(props, "distributionUrl=" + url + "\n");
+            ToolDistribution dist = MavenResolver.fromWrapperProperties(props);
+            assertThat(dist.installKey()).as(url).isNull();
+            assertThat(registry.installDir(dist)).isEqualTo(shared);
+        }
+        for (String url : List.of(
+                "https://evil.example.com/maven2/org/apache/maven/apache-maven/3.9.6/apache-maven-3.9.6-bin.zip",
+                "https://repo.maven.apache.org/maven2/org/evil/apache-maven/3.9.6/apache-maven-3.9.6-bin.zip")) {
+            Files.writeString(props, "distributionUrl=" + url + "\ndistributionSha256Sum=" + "c".repeat(64) + "\n");
+            ToolDistribution dist = MavenResolver.fromWrapperProperties(props);
+            assertThat(dist.version()).isEqualTo("3.9.6");
+            assertThat(dist.installKey()).as(url).endsWith("-sha256-" + "c".repeat(64));
+            assertThat(registry.installDir(dist)).isNotEqualTo(shared);
+            assertThat(registry.installDir(dist).getParent().getFileName().toString()).isEqualTo("maven-wrapper");
+        }
     }
 }

@@ -93,6 +93,50 @@ public final class ToolRegistry {
         return toolsRoot.resolve(tool.slug()).resolve(requireVersion(version) + ".accepted.sha256");
     }
 
+    /**
+     * The family directory of distributions whose URL a repository chose: {@code <slug>-wrapper},
+     * beside {@code <slug>}, so {@link #list} of a tool never shows them as versions.
+     */
+    public static String wrapperFamily(BuildTool tool) {
+        return tool.slug() + "-wrapper";
+    }
+
+    /**
+     * Where {@code dist} is installed: {@code <slug>/<version>} for a distribution jk chose, {@code
+     * <slug>-wrapper/<install key>} for one whose URL a repository chose ({@link
+     * ToolDistribution#installKey}), so that one is never found by a project asking for the version.
+     */
+    public Path installDir(ToolDistribution dist) {
+        String key = dist.installKey();
+        if (key == null) return installDir(dist.tool(), dist.version());
+        return toolsRoot.resolve(wrapperFamily(dist.tool())).resolve(requireVersion(key));
+    }
+
+    /** {@link #acceptedDigest(BuildTool, String)} beside {@link #installDir(ToolDistribution)}. */
+    public Path acceptedDigest(ToolDistribution dist) {
+        Path dir = installDir(dist);
+        return dir.resolveSibling(dir.getFileName() + ".accepted.sha256");
+    }
+
+    /**
+     * Where the SHA-256 of the archive an install was made from is recorded ({@code <install
+     * dir>.sha256}, one {@code <hex>  <archive name>} line), so a wrapper that later pins a digest
+     * for the same official archive can be held to it without a download.
+     */
+    public Path installedDigest(ToolDistribution dist) {
+        Path dir = installDir(dist);
+        return dir.resolveSibling(dir.getFileName() + ".sha256");
+    }
+
+    /** The install of {@code dist} ({@link #installDir(ToolDistribution)}), recorded as in use. */
+    public Optional<InstalledTool> find(ToolDistribution dist) {
+        if (dist.installKey() == null) return find(dist.tool(), dist.version());
+        Path dir = installDir(dist);
+        if (!Files.isDirectory(dir)) return Optional.empty();
+        ToolUse.record(toolsRoot, wrapperFamily(dist.tool()), dir);
+        return Optional.of(new InstalledTool(dist.tool(), dist.version(), dir));
+    }
+
     /** The install of {@code tool} at {@code version}, recorded as in use ({@link ToolUse}). */
     public Optional<InstalledTool> find(BuildTool tool, String version) {
         Path dir = installDir(tool, version);
