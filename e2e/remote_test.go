@@ -3,10 +3,12 @@ package e2e
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"jumpkick.build/jk/internal/action/httpcache/cachetest"
+	"jumpkick.build/jk/protocol"
 )
 
 // TestRemoteCache shares one remote cache service between two jk homes: the first builds and
@@ -67,5 +69,128 @@ func TestRemoteCache(t *testing.T) {
 	b.stopDaemon()
 	if srv.Records() != before {
 		t.Errorf("a read-only home uploaded: %d records, then %d", before, srv.Records())
+	}
+}
+
+const remoteReadsTest = `package com.example;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import org.junit.jupiter.api.Test;
+
+class ReadsTest {
+    @Test
+    void readsTheDataFile() throws Exception {
+        assertNotEquals("", Files.readString(Path.of("src/test/data/golden.txt")).strip());
+    }
+
+    @Test
+    void readsTheVariable() {
+        assertNotEquals("boom", System.getenv("E2E_READ"));
+    }
+}
+`
+
+// TestRemoteCacheSharesReadKeyedTestResults: a test result kept under the key what its suite read
+// gives (a variable of the caller's environment, a data file) reaches another machine through the
+// remote cache: home A runs the tests and uploads the result and its read set (names only); home
+// B, with its own checkout and an empty cache, replays A's result when its own variable and file
+// match, and runs the tests when the variable or the file's content differs. A read set the
+// service altered to name a path outside the checkout, and a result whose blobs it altered, are
+// refused, and the tests run.
+func TestRemoteCacheSharesReadKeyedTestResults(t *testing.T) {
+	srv := cachetest.New()
+	defer srv.Close()
+	srv.Token = "tok"                                                                // a fake token of this test's own
+	srv.Seed, srv.SeedID = []byte("a key seed of this test's own, 32+ bytes"), "e2e" // the team's, as the service issues it
+	checkout := func() string {
+		dir := fixture(t, "javaapp")
+		write(t, filepath.Join(dir, "src/test/java/com/example/ReadsTest.java"), remoteReadsTest)
+		if err := os.MkdirAll(filepath.Join(dir, "src/test/data"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		write(t, filepath.Join(dir, "src/test/data/golden.txt"), "Hello\n")
+		return dir
+	}
+	jk := filepath.Join(bin, exe("jk"))
+	// Every home's user is the same (one user name on each machine): the JVM's options variable,
+	// which the harness points at the user's directory, is keyed by value in the planned key.
+	user := ""
+	home := func(writes bool) *env {
+		e := javaEnv(t)
+		if user == "" {
+			user = e.user
+		}
+		e.vars, e.user = append(e.vars, privateUserEnv(t, user)...), user
+		e.vars = append(e.vars, "JK_CACHE_REMOTE="+srv.URL, "JK_CACHE_REMOTE_TOKEN=tok")
+		if writes {
+			e.vars = append(e.vars, "JK_CACHE_REMOTE_WRITE=1")
+		}
+		return e
+	}
+	testStep := func(e *env, dir, value string) string {
+		t.Helper()
+		r := e.run(dir, []string{"E2E_READ=" + value}, jk, "-O", "jsonl", "test")
+		if r.code == protocol.ExitResolve && os.Getenv("JK_E2E_NETWORK") != "1" {
+			t.Skipf("the fixture's packages are not in the local stores (set JK_E2E_NETWORK=1):\n%s", r)
+		}
+		return stepStatuses(t, r.stdout)[". app:java:test"]
+	}
+
+	a := home(true)
+	dirA := checkout()
+	if got := testStep(a, dirA, "value-of-A-7q"); got != "succeeded" {
+		t.Fatalf("home A: java:test %q", got)
+	}
+	a.stopDaemon() // flushes the uploads
+	slot := ""
+	for _, k := range srv.RecordKeys() {
+		text := srv.Record(k)
+		if strings.Contains(text, "value-of-A-7q") || strings.Contains(text, dirA) {
+			t.Fatalf("the service holds a value or a path of home A:\n%s", text)
+		}
+		if strings.Contains(text, "WRITES read-set") && strings.Contains(text, "E2E_READ") {
+			slot = k
+		}
+	}
+	if slot == "" {
+		t.Fatalf("no read set naming E2E_READ was shared (%d records)", srv.Records())
+	}
+
+	b := home(false)
+	dirB := checkout()
+	if got := testStep(b, dirB, "value-of-A-7q"); got != "cached" {
+		t.Errorf("home B, the same reads: java:test %q, want cached (A's result); the read set:\n%s\ncalls %v", got, srv.Record(slot), srv.Calls)
+	}
+	if got := testStep(b, dirB, "value-of-B-7q"); got != "succeeded" {
+		t.Errorf("home B, another value of the variable: java:test %q, want a run", got)
+	}
+
+	c := home(false)
+	dirC := checkout()
+	write(t, filepath.Join(dirC, "src/test/data/golden.txt"), "Hello again\n")
+	if got := testStep(c, dirC, "value-of-A-7q"); got != "succeeded" {
+		t.Errorf("home C, another content of the data file: java:test %q, want a run", got)
+	}
+
+	original := srv.Record(slot)
+	srv.SetRecord(slot, strings.Replace(original, `"src/test/data/golden.txt"`, `"../../../../etc/hostname"`, 1))
+	if srv.Record(slot) == original {
+		t.Fatalf("the read set names no data file:\n%s", original)
+	}
+	d := home(false)
+	if got := testStep(d, checkout(), "value-of-A-7q"); got != "succeeded" {
+		t.Errorf("home D, a read set altered to leave the checkout: java:test %q, want a run", got)
+	}
+	srv.SetRecord(slot, original)
+	for _, h := range srv.BlobHashes() {
+		srv.SetBlob(h, []byte("altered\n"))
+	}
+	f := home(false)
+	if got := testStep(f, checkout(), "value-of-A-7q"); got != "succeeded" {
+		t.Errorf("home F, the result's blobs altered: java:test %q, want a run", got)
 	}
 }
