@@ -729,10 +729,15 @@ const (
 
 // ResolveParams: deps/resolve.
 type ResolveParams struct {
-	Token   string          `json:"token,omitempty"`
-	Mode    string          `json:"mode"` // ResolveFrozen, ResolveLock, ResolveUpdate
-	Members []string        `json:"members,omitempty"`
-	Update  []string        `json:"update,omitempty"`
+	Token   string   `json:"token,omitempty"`
+	Mode    string   `json:"mode"` // ResolveFrozen, ResolveLock, ResolveUpdate
+	Members []string `json:"members,omitempty"`
+	Update  []string `json:"update,omitempty"`
+	// Lock is the pack's own section of the lock, handed back unread. One exception: when the
+	// workspace's lock file was written by jk 0.60 or earlier, in that jk's own format, jk lock
+	// hands each pack without a section {"adopt": "<the file's text>"} in lock mode. A pack that
+	// knows the format keeps every version and digest it pins and answers its own section; one
+	// that does not resolves as without a lock.
 	Lock    json.RawMessage `json:"lock,omitempty"`
 	Offline bool            `json:"offline"`
 }

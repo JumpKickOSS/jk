@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,6 +11,7 @@ import (
 
 	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/workspace"
+	"jumpkick.build/jk/protocol"
 )
 
 // A jk-lock.toml jkd cannot read (another tool's format, or another jk version's) is never
@@ -144,5 +146,65 @@ func TestLockStatePartialPlanIsNotFrozen(t *testing.T) {
 				t.Errorf("recorded inputs %q, want %q", got, c.want)
 			}
 		})
+	}
+}
+
+// A lock jk 0.60 or earlier wrote stops every job but jk lock before any work, unless
+// JK_LEGACY_LOCK=read; jk lock hands its text to each pack without a section, in lock mode, and
+// writes the answer over it. Another tool's lock is not taken for one.
+func TestLegacyLockStopsAndIsAdopted(t *testing.T) {
+	const old = "version = 1\ngenerated-by = \"jk 0.53.0\"\n\n[[artifact]]\nname = \"a:b:jar:\"\nversion = \"1\"\n"
+	dir := t.TempDir()
+	file := filepath.Join(dir, workspace.LockName)
+	if err := os.WriteFile(file, []byte(old), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ls := &lockState{file: file, inputs: map[string]string{"java": "sha256:" + strings.Repeat("a", 64)}}
+	if l, err := readLockCached(file); err == nil {
+		ls.lock = l
+	} else {
+		ls.foreign = err
+		errors.As(err, &ls.legacy)
+	}
+	if ls.legacy == nil || ls.legacy.GeneratedBy != "jk 0.53.0" {
+		t.Fatalf("not recognised: %v", ls.foreign)
+	}
+	none := func(string) string { return "" }
+	for _, verb := range []string{"build", "test", "run", "guard"} {
+		err := ls.legacyLockStop(verb, none)
+		if err == nil || !strings.Contains(err.Error(), "jk migrate") || !strings.Contains(err.Error(), "jk 0.53.0") {
+			t.Errorf("%s: %v", verb, err)
+		}
+	}
+	if err := ls.legacyLockStop("lock", none); err != nil {
+		t.Errorf("jk lock stopped: %v", err)
+	}
+	if err := ls.legacyLockStop("build", func(k string) string { return map[string]string{LegacyLockEnv: "read"}[k] }); err != nil {
+		t.Errorf("JK_LEGACY_LOCK=read stopped: %v", err)
+	}
+	locks := map[string]json.RawMessage{"node": json.RawMessage(`{"x":1}`)}
+	modes := map[string]string{"java": protocol.ResolveLock, "node": protocol.ResolveFrozen, "rust": protocol.ResolveUpdate}
+	ls.adoptLegacy(locks, modes)
+	var sec struct{ Adopt string }
+	if err := json.Unmarshal(locks["java"], &sec); err != nil || sec.Adopt != old || modes["java"] != protocol.ResolveLock {
+		t.Errorf("java not handed the old lock: %s %s", locks["java"], modes["java"])
+	}
+	if string(locks["node"]) != `{"x":1}` || modes["node"] != protocol.ResolveFrozen {
+		t.Errorf("a pack with its own section was handed the old lock")
+	}
+	if _, ok := locks["rust"]; ok {
+		t.Errorf("an update was handed the old lock")
+	}
+	ls.replace = true
+	plan := &pack.Plan{Locks: map[string]json.RawMessage{"java": json.RawMessage(`{"members":{".":"x"}}`)}}
+	if wrote, err := ls.write(plan); !wrote || err != nil {
+		t.Fatalf("jk lock did not write over it: %v %v", wrote, err)
+	}
+	if l, err := workspace.ReadLock(file); err != nil || len(l.Packs["java"]) == 0 {
+		t.Fatalf("not this jk's lock after jk lock: %v", err)
+	}
+	other := &lockState{foreign: errors.New("x")}
+	if other.legacyLockStop("build", none) != nil {
+		t.Error("another tool's lock stopped a build")
 	}
 }

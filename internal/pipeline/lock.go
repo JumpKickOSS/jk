@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"path/filepath"
@@ -35,6 +36,10 @@ type lockState struct {
 	// replace is a job that asked for the lock itself (jk lock, jk update): it writes a new lock
 	// over a foreign one, as the foreign one's error tells the user to do.
 	replace bool
+	// legacy is the foreign lock when jk 0.60 or earlier wrote it, in that jk's own format: a
+	// build stops on it (legacyLockStop), and jk lock hands its text to each resolving pack to
+	// keep its pins (adoptLegacy).
+	legacy *workspace.LegacyLockError
 	// packMembers is each pack's members in the workspace: a section a plan of only some of them
 	// answered is not recorded as produced from the inputs as they are (write).
 	packMembers map[string][]string
@@ -51,6 +56,7 @@ func readLockState(w *workspace.Workspace, freshen bool) (*lockState, map[string
 		ls.lock = l
 	} else {
 		ls.foreign = err
+		errors.As(err, &ls.legacy)
 	}
 	locks := map[string]json.RawMessage{}
 	modes := map[string]string{}
@@ -188,4 +194,38 @@ func cloneLock(l *workspace.Lock) *workspace.Lock {
 	c.Packs = maps.Clone(l.Packs)
 	c.Toolchains = slices.Clone(l.Toolchains)
 	return &c
+}
+
+// LegacyLockEnv, set to "read", lets a job go on over a lock of jk 0.60 or earlier as before: the
+// packs read it as they can (the Java pack reads a workspace's as the source of its classpaths),
+// nothing is written, and every job says so. It is for a tree that must stay buildable by the old
+// jk, built here from a copy whose manifests were rewritten (jk's own tree in its tests).
+const LegacyLockEnv = "JK_LEGACY_LOCK"
+
+// legacyLockStop is why a job of verb stops before any work on the workspace's lock, or nil: a
+// lock of jk 0.60 or earlier is not this jk's, and reading past it would re-resolve from scratch
+// every build (a project) or never cover a new dependency (a workspace). jk lock converts it.
+func (ls *lockState) legacyLockStop(verb string, getenv func(string) string) error {
+	if ls.legacy == nil || verb == "lock" || getenv(LegacyLockEnv) == "read" {
+		return nil
+	}
+	return ls.legacy
+}
+
+// adoptLegacy hands each resolving pack without a section of its own the old lock's text, as
+// {"adopt": "<text>"} in lock mode: a pack that knows the format keeps every version and digest
+// it pins as the lock's, solves only what the old lock lacks, and answers its own section, which
+// the job writes over the old file. A pack that does not know it resolves as without a lock.
+func (ls *lockState) adoptLegacy(locks map[string]json.RawMessage, modes map[string]string) {
+	if ls.legacy == nil {
+		return
+	}
+	sec, _ := json.Marshal(map[string]string{"adopt": string(ls.legacy.Data)})
+	for pk, mode := range modes {
+		if len(locks[pk]) > 0 || mode == protocol.ResolveUpdate {
+			continue
+		}
+		locks[pk] = sec
+		modes[pk] = protocol.ResolveLock
+	}
 }
