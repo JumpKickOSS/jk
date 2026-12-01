@@ -117,6 +117,52 @@ class GraphFactsTest {
         assertThat(sq.split("\"rel\":\"call\"", -1).length - 1).isGreaterThanOrEqualTo(4);
     }
 
+    /**
+     * A static import of a method name imports every overload of it, inherited ones too: one import
+     * fact per member at the name (mockito's {@code import static org.mockito.Mockito.mock;}),
+     * where javac resolves no single element and the syntactic tier's name match stayed.
+     */
+    @Test
+    void aStaticImportOfAnOverloadedMethodImportsEachOverload() throws IOException {
+        List<Path> sources = new ArrayList<>();
+        sources.add(source("src/p/Base.java", "package p;\n\npublic class Base {\n    public static void help() {}\n}\n"));
+        sources.add(source("src/p/Util.java", """
+                package p;
+
+                public final class Util extends Base {
+                    private Util() {}
+                    public static <T> T mock(Class<T> c) { return null; }
+                    public static <T> T mock(Class<T> c, String name) { return null; }
+                    public static void mock(int n) {}
+                    public void notStatic() {}
+                }
+                """));
+        sources.add(source("src/q/User.java", """
+                package q;
+
+                import static p.Util.help;
+                import static p.Util.mock;
+
+                public final class User {
+                    Object make() { help(); return mock(String.class); }
+                }
+                """));
+        List<String> lines = compile(sources, dir.resolve("state"));
+        String user = lines.stream()
+                .filter(l -> l.startsWith("{\"unit\":\"src/q/User.java\""))
+                .findFirst()
+                .orElseThrow();
+        assertThat(user)
+                .contains("\"java . . . p/Util#mock(Class).\"")
+                .contains("\"java . . . p/Util#mock(`Class,String`).\"")
+                .contains("\"java . . . p/Util#mock(int).\"")
+                .contains("\"java . . . p/Base#help().\"")
+                .doesNotContain("notStatic");
+        // help, and mock's three overloads, each at the name in its import line.
+        assertThat(user.split("\"rel\":\"import\",\"span\":\\[3,22,26\\]", -1)).hasSize(2);
+        assertThat(user.split("\"rel\":\"import\",\"span\":\\[4,22,26\\]", -1)).hasSize(4);
+    }
+
     /** A source that names nothing (a package-info.java) still has its fragment: its package. */
     @Test
     void aPackageInfoHasItsPackage() throws IOException {

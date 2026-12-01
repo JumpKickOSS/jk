@@ -14,6 +14,7 @@ import com.sun.source.tree.AnnotationTree;
 import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.CompilationUnitTree;
 import com.sun.source.tree.ImportTree;
+import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.ModifiersTree;
 import com.sun.source.tree.NewClassTree;
@@ -32,6 +33,7 @@ import java.net.URI;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -67,6 +69,7 @@ final class JavacGraphNames implements References.Names {
     private final Types types;
     private final SourcePositions positions;
     private final Map<CompilationUnitTree, FileFacts> units = new IdentityHashMap<>();
+    private final Set<CompilationUnitTree> staticImportsRead = Collections.newSetFromMap(new IdentityHashMap<>());
     private final Map<Element, String> globals = new HashMap<>();
     private final Map<Tree, Element> holders = new IdentityHashMap<>();
     private final Map<TypeElement, String[]> origins = new HashMap<>();
@@ -90,8 +93,49 @@ final class JavacGraphNames implements References.Names {
                         // A unit we cannot read gets no facts; the compile goes on.
                     }
                 }
+                if (e.getKind() == TaskEvent.Kind.ANALYZE
+                        && e.getCompilationUnit() != null
+                        && staticImportsRead.add(e.getCompilationUnit())) {
+                    try {
+                        staticImports(e.getCompilationUnit());
+                    } catch (RuntimeException ignored) {
+                        // Imports we cannot read get no facts; the compile goes on.
+                    }
+                }
             }
         });
+    }
+
+    /**
+     * A static import of a member name ({@code import static org.mockito.Mockito.mock;}) imports
+     * every static member of that name the type has, inherited ones included: all of an overloaded
+     * method's overloads. javac resolves no single element for it, so no name is told for it, and
+     * the syntactic tier's mention at the name stayed, matched by name to each overload (mockito:
+     * 832 such import edges graded ambiguous kept every answer about {@code Mockito.mock} from
+     * being complete). Each member is an import fact at the name, as a type's import is.
+     */
+    private void staticImports(CompilationUnitTree cu) {
+        FileFacts ff = unit(cu);
+        if (ff == null) return;
+        TreePath root = new TreePath(cu);
+        for (ImportTree imp : cu.getImports()) {
+            if (!imp.isStatic() || !(imp.getQualifiedIdentifier() instanceof MemberSelectTree ms)) continue;
+            String name = ms.getIdentifier().toString();
+            if (name.equals("*")) continue;
+            TreePath impPath = new TreePath(root, imp);
+            TreePath msPath = new TreePath(impPath, ms);
+            if (!(trees.getElement(new TreePath(msPath, ms.getExpression())) instanceof TypeElement type)) continue;
+            int end = (int) positions.getEndPosition(cu, ms);
+            int start = end - name.length();
+            if (start < 0 || !ff.text.regionMatches(start, name, 0, name.length())) continue;
+            String from = holder(ff, impPath);
+            String span = ff.span(start, end);
+            for (Element m : elements.getAllMembers(type)) {
+                if (!m.getSimpleName().contentEquals(name) || !m.getModifiers().contains(Modifier.STATIC)) continue;
+                String to = symbol(ff, m);
+                if (to != null) ref(ff, from, to, "import", span, null);
+            }
+        }
     }
 
     @Override
