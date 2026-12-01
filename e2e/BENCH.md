@@ -5759,3 +5759,36 @@ migration found every jar but jspecify 1.0.1, whose POM alone the old jk had fet
 translated it, 35 of 35 rows kept.
 
 Self-host on this branch's gate (tip `1db36dc2`, load 7 to 10): cold 37.6 s, no-op 0.140 s, settled 0.088 s, body edit 0.39 s, ABI edit 10.0 s, against main's quiet 36.7–37.3, 0.13–0.14, 0.085, 0.41–0.45, 10.1–10.6: the detection costs nothing a no-op shows.
+
+## Branch `gofix2`: read sets on the remote tier, and the submitter's stream (2026-12-01, worker S78, JK-E9FP5, JK-0KWRS)
+
+Fedora desktop (24 threads, 30 GiB, other workers beside), e2e harness homes (private, the Java
+pack of main `5bb124dd`), `javaapp` plus a suite reading a variable and a data file (10 cases),
+`jk test` client walls after `jk build`, one run each, under the heavy lock (load 5.3).
+
+| home | 1st `jk test` | 2nd | replays 3-6 |
+|---|---|---|---|
+| no remote cache | 40 ms | 20 ms | 8.1-9.1 ms |
+| remote cache configured (in-process service), local replay | 38 ms | 19 ms | 7.3-8.6 ms |
+| remote, empty cache: first `jk test` from the service (daemon start, plan, compiles and the test result fetched) | 1.22 s | 39 ms | 8.3-9.5 ms |
+
+main's figure for the fixture replay is 0.009-0.010 s (branch `fastpaths`): level. With no remote
+tier the read-set path costs nothing new (`Cache.HasRemote`, `EnvSeal` return before any lock or
+call). With one, a local replay asks nothing of the service once the daemon has asked for the
+planned key (a remote miss is remembered for the daemon's life, as before). A machine that misses
+locally gets the planned key's read-set slots in the planned key's own lookup (eight more keys in
+that request, no extra round trip) and asks once more for the candidate keys, at most eight, in
+one request; the empty home's whole first `jk test` made 7 record lookups (every step of the job)
+and 1 key-seed request (once per daemon per hour). commons-collections was not measured (not
+cheap: its checkout and stores).
+
+JK-0KWRS, `TestConcurrentEmittersLoseNoCase` under `-race`, `GOMAXPROCS=2`, ten copies at once
+beside twelve CPU burners (load 34-43), five rounds each, three batches: before the fix 1 and 3
+failures in 150 runs ("9996", "9916", "9918", "9999 of 10000"); a probe printed one drop per
+passed case let go with no stream attached, and the counts matched the missing cases exactly (84,
+82, 1), with no stall of a stream; after it 0 in 150.
+
+Gate on the tip (`scripts/ci/gate.sh assemble guard checks suites selfhost`, one run, all rc 0):
+self-host cold 38.3 s (load 9.9), no-op 0.134 s, settled 0.085 s, body edit 0.43 s, ABI edit
+10.4 s (main's quiet figures: 36.7-37.3, 0.13-0.14, 0.085, 0.41-0.45, 10.1-10.6; the cold build
+is a loaded single run, not a measured loss or gain).
