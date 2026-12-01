@@ -159,8 +159,10 @@ type sbGraph struct {
 	Complete  bool           `json:"complete"`
 	Files     int            `json:"files,omitempty"`
 	Note      string         `json:"note,omitempty"`
-	Error     string         `json:"error,omitempty"`
-	WallS     float64        `json:"wallS"`
+	// Why is the answer's completeness line: what it lacks, by file and member.
+	Why   string  `json:"why,omitempty"`
+	Error string  `json:"error,omitempty"`
+	WallS float64 `json:"wallS"`
 }
 
 type sbResult struct {
@@ -708,6 +710,7 @@ func askUsages(e *env, dir, logs, query string, markers []string) *sbGraph {
 			g.Sites = intOf(ans["sites"])
 			g.Complete, _ = ans["complete"].(bool)
 			g.Note, _ = ans["note"].(string)
+			g.Why, _ = ans["completeness"].(string)
 			g.Tally = map[string]int{}
 			if m, ok := ans["tally"].(map[string]any); ok {
 				for k, v := range m {
