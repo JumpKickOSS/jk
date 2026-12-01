@@ -105,7 +105,7 @@ yours once made.
   - `cache/` (the content-addressed store, action records, packages);
   - `toolchains/`, `journal/`, `graph/`, `anchors/`, `packs/`, `creds/`;
   - `daemon/` (socket, tokens, log, all owner-only);
-  - `versions/` and `bin/` (self update).
+  - `versions/` and `bin/` (self update), `pack-payloads/` (a pack's files fetched on first use).
 - In the workspace:
   - `target/` (build outputs, `target/jk-results.md`) and `jk-lock.toml`, each path judged as the
     kernel walks it from the workspace root first: a link on the way is refused (above);
@@ -154,6 +154,9 @@ team's key seed (above).
   sets of test results (names, never values); with no seed set, one request for the seed the
   service issues, at most once an hour.
 - **Release checks**, when you run `jk self update`.
+- **A pack's files**, the first time a project needs a pack whose files the release did not put in
+  its archive (the Java pack's jars: `<release site>/<version>/jk-pack-java-<version>.tar.gz`, once
+  per version), or when you run `jk pack install`. `--offline` refuses it.
 - **OSV advisory queries**, when you run `jk audit`.
 
 `--offline` (`JK_OFFLINE`) stops jkd's own package and toolchain downloads. It is not a network
@@ -165,8 +168,16 @@ A release (`docs/design/release.md`) is signed three ways:
 - `LATEST` and `SHA256SUMS` with the project's ed25519 release key. Mandatory: the client and both
   installers refuse anything that does not verify against a key they trust, and install nothing
   when a check fails.
-- Each archive with a Sigstore keyless signature from this repository's release workflow.
+- Each file `SHA256SUMS` lists with a Sigstore keyless signature from this repository's release
+  workflow.
 - SLSA build provenance.
+
+`SHA256SUMS` lists the platform archives, the Java pack's archive (fetched on first use) and the
+plugin SDK's file list (`jk-repo-<version>.sha256`, every file published on jumpkick.build/repo with
+its digest). A platform archive's pack stub pins its pack archive's SHA-256 and size; the fetched
+file is checked against that pin before anything is unpacked, by the extractor the self-update uses
+(entries confined to the directory, regular files only, a size cap), so a mirror or a copy is as
+good as the site and needs no key at fetch time. A redirect from https to http is refused.
 
 The Windows executables are Authenticode-signed (Azure Artifact Signing) when the release
 workflow's `artifact-signing` environment holds its identity; a release made without it says so in

@@ -2233,7 +2233,7 @@ Authenticode as jk-java did it (Azure Artifact Signing over OIDC in `artifact-si
 `jk-dist windows-exes` and `swap-signed` proving each signed file is the build plus a signature,
 skipped loudly without its secrets; a draft GitHub release until `upload-site.sh` has put the
 version on `gs://jumpkick/releases` and `hosting.sh` the installers on Firebase. Both installers
-now refuse a replayed `LATEST`. `scripts/release/dry-run.sh` ran the whole flow here with a
+now refuse a replayed `LATEST`. `scripts/release/dry-run.sh` (now `rehearse.sh`) ran the whole flow here with a
 throwaway key: 0.69.9 to 0.70.0, rollback, the refusals (`docs/design/release.md`, Status). Not run:
 the workflows on GitHub, cosign, a real Authenticode signature.
 
@@ -2656,6 +2656,27 @@ tickets JK-R89G5, JK-DD7FJ; `docs/design/leases.md` section 15, `e2e/BENCH.md` "
 | `GOCACHEPROG` status. It was experimental in Go 1.24; stable in 1.25 is *(unverified)* | Confirm against the release notes at the start of phase 3 |
 | 1.0 slips while Maven-shop adoption work waits | Inner-loop Java work continues in the Java pack throughout; only core-touching work must take the neutral form |
 | Second-system effect | The target design is frozen at phase 0 and changed only by a measured finding |
+
+**The release flow: the Java pack on first use, one version, the SDK, tap and bucket** (branch
+`relflow`, 2026-12-01; JK-APNVS, JK-AK562, JK-Y282H). A pack's `dist.toml` names a payload: the Java
+pack's `lib/`, `plugins/` and `guards/` are one archive per release (`jk-pack-java-<v>.tar.gz`,
+107 MB, in `SHA256SUMS`), the platform archives keep the stub with `payload.json` pinning its
+digest (25–29 MB, were 132–139). jkd runs such a pack from `<home>/pack-payloads/<pack>/<v>`,
+fetched the first time its host starts (the job's notes say so), resumed when cut, verified before
+unpacking by the self-update's extractor, renamed into place, one install at a time
+(`internal/release/packpayload.go`, `pack.Config.PackDir`); `jk pack list|install [--from]`,
+`install.sh --with-java`, `install.ps1` `JK_INSTALL_WITH=java`; `jk self update` fetches the new
+version's when the home used the old one and prunes the rest; a checkout's pack never fetches.
+`packs/java/jvm/jk.toml` is 0.70.0 (`TestOneVersion` holds pack host, guard pins, notes and the
+plugin fixture to it); `jk-dist sdk` stages `jk-host` and `jk-plugin-sdk` for jumpkick.build/repo
+and `jk-repo-<v>.sha256` joins the signed release (`upload-repo.sh`); `jk-dist verify` checks each
+stub's pin; `scripts/release/rehearse.sh` (was `dry-run.sh`) runs the runbook's steps 8–15 against
+a local site (`docs/design/release.md`, the runbook and the pre-tag checklist). Tests:
+`TestPackPayload*`, `TestBuildPayload`, `TestStageSDK`, `TestHomebrewFormulaStructure`,
+`TestReleasePipeline` (a payload pack through `jk pack install` and both installers),
+`TestReleaseShipsJavaPack` (slow: a Java build through a first-use fetch). Not done: the tap and
+bucket repositories, the SDK on Central, everything the runbook lists under "What only the real
+release proves".
 
 ---
 

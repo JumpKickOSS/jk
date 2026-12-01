@@ -521,11 +521,17 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   with budgets from quiet runs. **0.70.0 prepared** (branch
   `release070`): version wired, `CHANGELOG.md`, Authenticode wired as jk-java's, the site's upload
   and hosting scripts, the runbook (`docs/design/release.md`), the whole flow run here with a
-  throwaway key (`scripts/release/dry-run.sh`). Not done: CI has never run on GitHub; Sigstore, SLSA
-  and a real Authenticode signature never produced; Homebrew and Scoop manifests generated, not
-  published; `jk self update` only against a local site; no notarization (decided: not now); the
-  release key, the secrets, the upload and the tag (the runbook's steps for the orchestrator and
-  the owner).
+  throwaway key. **Release flow, branch `relflow` (2026-12-01; JK-APNVS, JK-AK562, JK-Y282H):** the
+  Java pack's jars are their own signed archive (`jk-pack-java-<v>.tar.gz`, 107 MB, once per
+  release), fetched and verified on first use into `<home>/pack-payloads`, `jk pack install
+  [--from]`, `install.sh --with-java`; platform archives 25–29 MB (were 132–139); one version
+  (0.70.0) for binary, pack and plugin SDK (`TestOneVersion`); the SDK staged for
+  jumpkick.build/repo (`jk-dist sdk`, `upload-repo.sh`, its file list signed in the release); tap
+  and bucket repositories named and their commands in the runbook; `scripts/release/rehearse.sh`
+  runs steps 8–15 against a local site (`docs/design/release.md`). Not done: CI has never run on
+  GitHub; Sigstore, SLSA and a real Authenticode signature on a release never produced; the tap and
+  bucket repositories do not exist; the SDK not on Maven Central; `jk self update` only against a
+  local site; no notarization (decided: not now); the tag and the uploads (the runbook's steps 8–15).
 - **Agent surface: done, unverified in real hosts.** Off-list tools through `skill` (read-only) and
   `call` (writes); Codex and seven more hosts wired (14), `-g`, doctor, safe-edit tokens; the
   dashboard's assets vendored; 12 pages of `docs/user/`. No model or real host has been run against

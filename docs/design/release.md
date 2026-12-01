@@ -1,18 +1,12 @@
 # Releases of the Go jk: build, sign, publish, install, update
 
-Status (2026-11-29, branch `release070`, version 0.70.0): ready to release, nothing published.
-`scripts/release/dry-run.sh` ran the whole flow here against a local file server, with a throwaway
-key made by `jk-dist keygen -out … -pub …` (nothing printed): `build.sh` built all six platforms
-twice, from two paths, to the same bytes (98 s at load 31); the Windows executables went out and
-back with a stand-in signature (`swap-signed`); `sign.sh`, `publish.sh` with a stub `gh` (a draft),
-`upload-site.sh` into a local site and `hosting.sh` staging ran; `install.sh` and `install.ps1`
-installed 0.70.0 into clean homes (install.ps1 under PowerShell 7 on Linux, both archive kinds);
-`jk self update` took a fake 0.69.9 to 0.70.0, rolled back and updated again; a replayed `LATEST`,
-a `SHA256SUMS` changed under its signature, a tampered archive and a `LATEST` signed by another key
-were refused by the clients and both installers. Not run: any workflow on GitHub (the YAML passes
-`actionlint`, every script it calls ran here), cosign and the SLSA attestation (no cosign here; CI
-makes them), a real Authenticode signature, Windows PowerShell 5.1. No real key exists; no site has
-been uploaded to. The steps that need the owner's accounts are the runbook at the end.
+Status (2026-12-01, version 0.70.0): ready to tag, nothing published. Steps 1–7 of the runbook
+are done (the key, the GitHub environments and secrets, the public key in the installers and the
+binaries, Authenticode rehearsed on GitHub). `scripts/release/rehearse.sh` runs steps 8–15 here
+against a local file server standing in for jumpkick.build, with a throwaway key (results in the
+runbook below). The Java pack's jars are their own archive, fetched on first use; the plugin SDK
+is published with the release into jumpkick.build/repo; the Homebrew formula and the Scoop manifest
+are generated from the signed `SHA256SUMS`, for a tap and a bucket that do not exist yet.
 
 ## The site
 
@@ -23,9 +17,16 @@ been uploaded to. The steps that need the owner's accounts are the runbook at th
 <base>/<v>/SHA256SUMS.sig                  base64 ed25519 signature over SHA256SUMS
 <base>/<v>/jk-<v>-<os>-<arch>.tar.gz       linux, darwin × amd64, arm64
 <base>/<v>/jk-<v>-windows-<arch>.zip       windows × amd64, arm64
-<base>/<v>/<file>.sigstore.json            Sigstore bundle (cosign keyless) for each archive and SHA256SUMS
+<base>/<v>/jk-pack-java-<v>.tar.gz         the Java pack's jars, plugin bundles and guard packs (every platform)
+<base>/<v>/jk-repo-<v>.sha256              "<64 hex>  <path>" of every file of the plugin SDK under <repo>
+<base>/<v>/<file>.sigstore.json            Sigstore bundle (cosign keyless) for each file SHA256SUMS lists, and SHA256SUMS
 <base>/<v>/jk.rb, jk.json                  the Homebrew formula and the Scoop manifest of the version
+
+<repo>/cc/jumpkick/<artifact>/<v>/<artifact>-<v>.jar, -sources.jar, .pom   (+ .sha1, .md5, .sha256)
+<repo>/cc/jumpkick/<artifact>/maven-metadata.xml                            every version published
 ```
+
+`<repo>` is `https://jumpkick.build/repo`, JumpKick's Maven repository (below, "The plugin SDK").
 
 `<base>` is `https://jumpkick.build/releases` unless `JK_RELEASES_URL` says otherwise. A version
 directory never changes once published (`publish.sh` refuses to overwrite one with other bytes).
@@ -38,24 +39,41 @@ directory never changes once published (`publish.sh` refuses to overwrite one wi
 ```
 bin/jk, bin/jkd, bin/jk-gocacheprog         (.exe on Windows)
 LICENSE, NOTICE, THIRD_PARTY_NOTICES.md
-packs/java/pack.json, describe.json, agents/, lib/*.jar, plugins/**, bin/jk-manifest-rewrite, THIRD_PARTY_NOTICES.md
+packs/java/pack.json, describe.json, agents/, bin/jk-manifest-rewrite, THIRD_PARTY_NOTICES.md, payload.json
+```
+
+and the Java pack's own archive, the same bytes for every platform:
+
+```
+jk-pack-java-<v>.tar.gz: lib/*.jar, plugins/**, guards/**, THIRD_PARTY_NOTICES.md
 ```
 
 What a pack ships is the pack's own `dist.toml` (globs, its notices file, the Go commands built per
-platform into its `bin/`). A glob that matches nothing fails the build, so a release never ships
-half a pack.
+platform into its `bin/`, and `payload`: which of those files are fetched on first use). A glob that
+matches nothing fails the build, so a release never ships half a pack.
 
-The Java pack makes each archive about 125 MiB (128–134 MB for 0.70.0; 24 MB without it): its jars
-are 60 MiB in `lib/` and 50 MiB in `plugins/`, and they are already compressed. A shipped pack must
-describe itself as the release's version (`dist.CheckPackVersion`: the Java pack's
-`PackHostMain.VERSION`), or the build fails. An installed home is about 350 MiB, because
-`versions/<v>/packs` and `<home>/packs` are both copies. The dashboard's vendored assets add
-21.7 MB to `jkd`.
+Measured on 0.70.0 (2026-12-01, `jk-dist build` of all six platforms here):
 
-**What the Java pack's jars need.** They are platform-independent and are built once, by the pack
-host's Java build (`packs/java/assemble.sh` from `server/pack-host`), then copied byte for byte into
-every archive. Only `bin/jk-manifest-rewrite` is per platform, and it is built by the release with
-the Go binaries.
+| | before (pack in every archive) | after (pack fetched on first use) |
+|---|---|---|
+| linux amd64 / arm64 | 134.3 / 132.4 MB | 27.0 / 25.1 MB |
+| darwin amd64 / arm64 | 134.6 / 133.3 MB | 27.3 / 25.9 MB |
+| windows amd64 / arm64 | 138.9 / 136.6 MB | 28.7 / 26.4 MB |
+| the Java pack | in each of the six | `jk-pack-java-0.70.0.tar.gz`, 107.4 MB, once |
+| one release on the site | 810 MB | 268 MB |
+
+A Go-only user downloads 25–29 MB instead of 132–139 MB. A Java user downloads the same total as
+before, in two parts. A shipped pack must describe itself as the release's version
+(`dist.CheckPackVersion`: the Java pack's `PackHostMain.VERSION`), or the build fails. The
+dashboard's vendored assets add 21.7 MB to `jkd`.
+
+**What the Java pack's jars need.** They are platform-independent (no native file in `lib/`,
+`plugins/` or `guards/`) and are built once, by the pack host's Java build (`packs/java/assemble.sh`
+from `server/pack-host`), then packed once. Only `bin/jk-manifest-rewrite` is per platform; it is
+built by the release with the Go binaries and stays in the platform archives, where `jk migrate`
+runs it before any pack host exists. A pack built anywhere but a clean checkout of the tag names
+jk's own jars `<artifact>-<v>-SNAPSHOT.jar` and reports that version inside; `build.sh` refuses
+such a pack (`JK_RELEASE_SNAPSHOT_PACK=1` lets a rehearsal through, loudly).
 
 Two things about the jars are not covered:
 - **Jar reproducibility is not checked.** `build.sh` compares two packings of the same jars, not two
@@ -72,12 +90,63 @@ The second is how a package manager's install, which owns its files, reaches its
 - Homebrew keeps the archive in `libexec/` and links `bin/` into the prefix.
 - Scoop shims `bin\*.exe` and keeps `packs\` beside it.
 
-`TestReleaseShipsJavaPack` builds from that layout with no home packs.
+### The Java pack on first use
+
+A pack directory with a `payload.json` is a stub (`internal/release/packpayload.go`). Its host runs
+from `<home>/pack-payloads/<pack>/<v>/`: the payload archive unpacked there with a copy of the stub
+beside it, and `.payload` (the archive's digest) written last. A pack without `payload.json` (a
+checkout's assembled pack, anything `JK_PACKS` names) runs where it is, as before: the self-host
+build, the e2e suites and a developer's tree never fetch.
+
+- **When.** The first time the pack's host starts (`pack.Config.PackDir`, called from the host's
+  start, so every path that starts a host fetches: a build, a graph question, MCP). The job's notes
+  say so: `first use of the java pack 0.70.0: fetching jk-pack-java-0.70.0.tar.gz (107.4 MB) from
+  <site>, once for this version`, then 25 %, 50 %, 75 %, 100 %, `verified … ; unpacking` and where
+  it is installed. A Go-only workspace never starts the Java host and never fetches.
+- **Ahead of time.** `jk pack install java` (CI images, a machine about to go offline);
+  `jk pack install java --from <file>` (an air-gapped machine given a copy of the archive);
+  `install.sh --with-java` (or `JK_INSTALL_WITH=java`) and `install.ps1` with `JK_INSTALL_WITH=java`,
+  which check the archive against the signed `SHA256SUMS` and then run `jk pack install --from`.
+  `jk pack list` says, per pack, whether it is complete, installed, or fetched on first use.
+- **Trust.** The stub pins the archive's SHA-256 and size; the stub came from a platform archive
+  verified against the signed `SHA256SUMS`, which lists the pack archive too. The fetched file is
+  checked against the pin before a byte of it is unpacked, by the extractor the self-update uses
+  (every entry inside the directory, regular files only, 4 GiB in all). A redirect from https to
+  http is refused. No key is needed at fetch time, so a mirror or a copy serves as well as the site;
+  `jk-dist verify` checks that every stub's pin is what `SHA256SUMS` lists.
+- **Where from.** `<site>/<v>/jk-pack-java-<v>.tar.gz`, the site being the job's `JK_RELEASES_URL`,
+  else jkd's, else `https://jumpkick.build/releases`. A mirror of the release site serves a company
+  network; `JK_PACKS=<dir>` names an unpacked pack directory (a developer's assembled pack).
+- **Failures.** No network: the build stops with `the java pack 0.70.0 is not on this machine and
+  could not be fetched from <url>: <why>; fetch it with jk pack install java while online; on a
+  machine without the network, copy jk-pack-java-0.70.0.tar.gz from the release site and run jk pack
+  install java --from <file>; JK_RELEASES_URL names a mirror of the release site, and JK_PACKS a
+  directory holding an unpacked java pack`. An offline build (`--offline`) refuses without trying.
+  A digest that differs: refused, the download deleted, nothing unpacked. An interrupted download:
+  the partial file stays beside the destination and the next attempt resumes it with a range
+  request (or restarts on a server that ignores ranges); a pack directory appears only by a rename
+  once complete. Two daemons (or a daemon and `jk pack install`) at once: a file lock per pack and
+  version; the second finds the first's install. Each is a test in
+  `internal/release/packpayload_test.go` (`TestPackPayloadFirstUse`, `…NoNetwork`,
+  `…DigestMismatch`, `…Interrupted`, `…Race`); `TestReleaseShipsJavaPack` (slow) builds and tests a
+  Java project through a first-use fetch from a served release, after a refused offline first use,
+  and again from a package manager's layout.
+- **Upgrades.** A binary loads only the payload its own stub names. `jk self update` installs the
+  new version and, when the home holds a payload of another version of a pack (it uses that pack),
+  fetches the new version's at once (a failure only says the first build will); it then removes the
+  payloads of versions that are neither current nor the rollback target. `jk self rollback` finds
+  the previous version's payload still there.
+- **Package managers.** The formula and the manifest install the platform archive; the payload goes
+  to the user's `~/.jk/pack-payloads` on first use, as for an installer's home (their caveats say
+  so). They own every file they install; the payload is jk's, like the store.
+
+`TestReleaseShipsJavaPack` builds from both layouts with no home packs.
 
 ## Building: `jk-dist` and `scripts/release`
 
-`go run ./internal/release/cmd/jk-dist` has eight subcommands:
-- `build`: cross-compiles and packs.
+`go run ./internal/release/cmd/jk-dist` has nine subcommands:
+- `build`: cross-compiles and packs (a pack's payload into its own archive; `-extra` files published
+  as they are and listed in `SHA256SUMS`).
 - `sign`: writes the ed25519 files.
 - `verify`: checks a site as a client does, plus every archive and every platform.
 - `manifests`: writes the Homebrew formula and the Scoop manifest.
@@ -85,6 +154,8 @@ The second is how a package manager's install, which owns its files, reaches its
 - `keygen`: makes a key pair (`-out` the private file, `-pub` the public one; then nothing is printed).
 - `windows-exes` and `swap-signed`: the Windows executables out of the archives for Authenticode, and
   the signed ones back in (below).
+- `sdk`: the plugin SDK the Java tree built, laid out for the Maven repository, and its file list
+  `jk-repo-<v>.sha256` (below, "The plugin SDK").
 
 The release workflow runs the scripts in `scripts/release`:
 - `build.sh VERSION SITE`
@@ -92,7 +163,8 @@ The release workflow runs the scripts in `scripts/release`:
 - `publish.sh VERSION SITE`
 - `verify.sh [VERSION]`
 - `notes.sh VERSION` (the `CHANGELOG.md` section), and for the orchestrator `upload-site.sh VERSION DIR`,
-  `hosting.sh STAGE JAVA_REPO [--deploy]` and `dry-run.sh SCRATCH [JAVA_REPO]`
+  `upload-repo.sh VERSION REPO_DIR`, `hosting.sh STAGE JAVA_REPO [--deploy]` and
+  `rehearse.sh SCRATCH [JAVA_REPO]` (the whole flow against a local site, before the tag)
 
 **Reproducible from the commit.** A build:
 - refuses a dirty tree;
@@ -279,7 +351,7 @@ organization has not switched to the ID-based subject template, and that the cre
 exactly that string (checked in step 6 of the runbook).
 
 Tested here: `TestSignedFrom` and `TestSwapSigned` (synthetic PE files signed as signtool lays a
-signature out), and `scripts/release/dry-run.sh` over the real Go-built Windows executables with a
+signature out), and `scripts/release/rehearse.sh` over the real Go-built Windows executables with a
 stand-in signature. A real Artifact Signing run has not happened.
 
 ## The site at jumpkick.build
@@ -318,13 +390,81 @@ as jk-java has it.
 
 ## Which download carries the Java pack
 
-Measured in the dry run (0.70.0, linux/amd64): the archive with the pack is 129.7 MB; without it,
-24.0 MB. The pack's jars are 109 MiB (60 in `lib/`, 50 in `plugins/`, already compressed); an
-installed home is 351 MB. **0.70.0 ships the pack in every archive**: one signed download, nothing
-fetched later, an offline install works, and Homebrew and Scoop own every file they install. A
-Go-only user downloads 106 MB they do not use, and the site stores six copies of the jars (about
-640 MB per release). Fetching the pack on first use in a Java workspace needs a signed pack archive
-and a verified download path in jkd; that is a follow-up, not this release.
+Decided for 0.70.0 (2026-12-01): the Java pack's jars are their own archive, fetched on first use
+(above, "The Java pack on first use"). Every platform archive carried 106 MB of jars a Go-only user
+never loads, and the site stored six copies of them per release. The cost moves to the first Java
+build: one 107 MB download from the same site, checked against the digest the signed release pins;
+measured here from a local server, the first build with the fetch took the time in the rehearsal's
+log below. What it loses: an offline install from the installer alone (`--with-java` or
+`jk pack install java --from` restores it), and a Homebrew or Scoop install no longer holds every
+file jk runs (the payload is in `~/.jk`, as jk's store is).
+
+## The plugin SDK
+
+What a plugin author compiles against: `cc.jumpkick:jk-plugin-sdk` (the plugin SPI) and
+`cc.jumpkick:jk-host` (the codec and host primitives it depends on), the modules `shared/plugin-sdk`
+and `shared/host` of `packs/java/jvm`, Java release 17 (workers load on the user's JDK). A plugin's
+POM or `jk.toml` names both; nothing else of jk's.
+
+- **Version.** The release's: one version for the binary, the Java pack and the SDK. It is
+  `packs/java/jvm/jk.toml`'s `version`; `TestOneVersion` (`packs/java/version_test.go`) holds it
+  equal to `PackHostMain.VERSION`, the guard packs' pin (`manifest.PackVersion`), the newest
+  `CHANGELOG.md` section and the plugin fixture's SDK. A clean checkout of the tag `v<v>` builds
+  the jars unsuffixed; anything else builds `<v>-SNAPSHOT`, which `jk-dist sdk` refuses (a
+  rehearsal passes `-allow-snapshot`).
+- **Where.** JumpKick's Maven repository, `https://jumpkick.build/repo/` (a Hosting redirect to
+  `gs://jumpkick/repo/`, beside `releases/`). The Java pack resolves the `cc.jumpkick` group from
+  that repository and from no other (`RepositorySpec.JUMPKICK`, exclusive; `JK_OFFICIAL_REPO_URL`
+  names a mirror), which is where the Java-only jk published the SDK and its plugins too, and where
+  jk-examples resolve it from. Maven Central (`cc.jumpkick`, through the Central Portal, signed
+  with the release GPG key) served Maven and Gradle authors in the Java era; it is not in this
+  release (a follow-up: it needs that key and the Portal token, which only the owner holds).
+- **What is published.** For each artifact: the jar, the sources jar and the POM (the tree's build
+  writes all three; the POM carries the name, description, URL, licence, developer and SCM that
+  Central asks for), each with `.sha1`, `.md5` and `.sha256`, and `maven-metadata.xml` listing every
+  version the repository serves (the published one read first and merged; an unreadable one stops
+  the release rather than shortening the list). No javadoc jar: jumpkick.build does not ask for one.
+  `jk-repo-<v>.sha256` lists every file with its digest and is a release file (in `SHA256SUMS`, so
+  signed with the release key); `upload-repo.sh` refuses a file it does not list or that differs.
+- **The starter guard packs** (`cc.jumpkick.guards:<name>:<v>`, `packs/java/guards/*`) are not
+  published: they ship inside the Java pack (`guards/` beside `lib/`, in `jk-pack-java-<v>.tar.gz`)
+  and the pack host resolves them from there (`GuardPins`); `jk migrate` moves a project's pins to
+  the pack's version.
+- **Compatibility policy.** A plugin built against SDK X declares `sdk = "X"` in its
+  `jk-plugin.toml` (and may declare `jk-compat = ">=Y"`). The consumer's lock pins
+  `jk-plugin-sdk` and `jk-host` at X from the repository, with their digests, and the plugin always
+  forks on that SDK floor, not on the running jk's classes. So a plugin built against SDK X runs
+  on every jk at or above X within the same major version (every 0.y ≥ X before 1.0): the fork's
+  protocol and the SPI only grow within a major; removing or changing an SPI method, or a protocol
+  message, is a new major. The host checks `jk-compat`: a jk below Y refuses the plugin when its
+  manifest is read, with `plugin <id> requires JumpKick <Y> or newer but this JumpKick is <v> —
+  upgrade with jk self update`. A floor no declared repository serves is refused at the fork with
+  `<plugin> needs cc.jumpkick:jk-plugin-sdk:X, which no repository serves; add one to [repositories]
+  and run jk lock`. Not checked today: a plugin whose `sdk` is newer than the running jk and that
+  declares no `jk-compat` (a follow-up). Third-party plugins are declared by path and pinned by
+  digest (`[java.plugins] x = { path = …, sha256 = … }`) and run only after `jk trust plugin`;
+  a plugin by coordinate is refused in this release.
+
+## Homebrew tap and Scoop bucket
+
+`jk-dist manifests` writes `jk.rb` (a formula: macOS and Linux, arm and intel, each archive's URL
+under the release site and its SHA-256 from the verified `SHA256SUMS`; the archive kept in
+`libexec`, the executables linked into the prefix; `brew test` runs `jk --version`) and `jk.json`
+(a Scoop manifest: amd64 and arm64, hashes pinned, `checkver` reading `LATEST`, `autoupdate` reading
+the next version's `SHA256SUMS`). `build.sh` makes them; the publish job makes them again after the
+Authenticode swap, before the signature, so they pin the signed Windows archives. They are release
+files, published with the version.
+
+Neither channel exists yet, and the Java-only jk had none (no tap or bucket repository in
+JumpKickOSS, none in jk-java's release documents). The repositories they need, by Homebrew's and
+Scoop's naming rules: `JumpKickOSS/homebrew-tap` (`Formula/jk.rb`; users run
+`brew install jumpkickoss/tap/jk`) and `JumpKickOSS/scoop-bucket` (`bucket/jk.json`; users run
+`scoop bucket add jumpkick https://github.com/JumpKickOSS/scoop-bucket` then `scoop install jk`).
+Creating them, and each release's commit into them, is the owner's (runbook step 14). Checked
+here: `TestManifests` (contents), `TestHomebrewFormulaStructure` (blocks, strings, one URL per
+platform: no Ruby on this machine), and the rehearsal, which checks every URL and digest in both
+files against the signed `SHA256SUMS`. Not checked: `brew audit`, `brew install` and `scoop
+install` (no macOS with Homebrew, no Windows with Scoop here).
 
 ## Releasing 0.70.0 (the runbook)
 
@@ -339,8 +479,8 @@ key: every key moves file to file, by redirection or a file copy, and copies are
 without being read.
 
 1. **O**: merge this branch to `main`; CI (`ci.yml`) green on the merge.
-2. **O**: optional rehearsal, `scripts/release/dry-run.sh /var/tmp/release-dry <jk-java checkout>`
-   (about 5 min; prints `DRYRUN PASSED`; removes nothing outside its scratch).
+2. **O**: the rehearsal, `scripts/release/rehearse.sh /var/tmp/release-rehearsal <jk-java checkout>`
+   (prints `REHEARSAL PASSED`; removes nothing outside its scratch).
 3. **O**, on the signing host, the key, unseen, into a private directory (mode 700):
    ```
    umask 077; mkdir -p "$KEYDIR"
@@ -376,34 +516,146 @@ without being read.
 7. **Done 2026-11-29**: the public key is in both installers (`BUILTIN_KEYS` in install.sh,
    `$BuiltinKeys` in install.ps1; `scripts/release/hosting.sh` and the build refuse two that differ).
    A later key is added beside it, space-separated, so installed clients keep verifying.
-8. **O**, the tag on that commit: `git tag -a v0.70.0 -m "jk 0.70.0" && git push origin v0.70.0`.
-   `release.yml` runs: build (about 30 min with the checks), authenticode (check its summary says
-   nothing was skipped), then waits for approval.
-9. **owner**: approve the `release` deployment of the run in the Actions page. The publish job signs,
-   attests, verifies and makes a **draft** GitHub release.
-10. **O**, a machine with `gh` logged in: `gh release download v0.70.0 --repo JumpKickOSS/jk -D /var/tmp/jk-0.70.0`.
-11. **O**, a machine with the maintainer's Google account logged in to gcloud, a dry pass then the upload:
+8. **O**, the tag, once the pre-tag checklist below holds on the commit:
+   ```
+   git tag -a v0.70.0 -m "jk 0.70.0" <commit> && git push origin v0.70.0
+   gh run list --repo JumpKickOSS/jk --workflow release.yml --limit 1     # the run's id
+   gh run watch <id> --repo JumpKickOSS/jk
+   ```
+   Produces the `release` run. Its build job (about 30 min with the checks) assembles the pack from
+   the tag, stages the plugin SDK (`jk-dist sdk` refuses a snapshot build), builds every platform
+   twice and compares them (`build.sh: reproducible`), and keeps three artifacts: `unsigned-site`,
+   `repo` and `windows-unsigned`. Verify: the build job's log names
+   `jk-pack-java-0.70.0.tar.gz` and `jk-repo-0.70.0.sha256` among the files built; the authenticode
+   job's summary says nothing was skipped. The run then waits for approval.
+9. **owner**: approve the `release` deployment (the run's page, "Review deployments"). The publish job
+   puts the signed Windows executables back (`swap-signed`), writes `jk.rb` and `jk.json` again,
+   signs (`SHA256SUMS.sig`, `LATEST`, `LATEST.sig`), makes the Sigstore bundles and the SLSA
+   provenance, verifies as a client (every archive, every stub's pin of the pack archive) and makes a
+   **draft** GitHub release with every file. Verify: `gh release view v0.70.0 --repo JumpKickOSS/jk`
+   lists the six archives, `jk-pack-java-0.70.0.tar.gz`, `jk-repo-0.70.0.sha256`, `SHA256SUMS` and
+   its signature, `LATEST` and its signature, `jk.rb`, `jk.json` and the `.sigstore.json` bundles.
+10. **O**, a machine with `gh` logged in, the release's files and the SDK's:
+    ```
+    gh release download v0.70.0 --repo JumpKickOSS/jk -D /var/tmp/jk-0.70.0
+    gh run download <id> --repo JumpKickOSS/jk -n repo -D /var/tmp/jk-0.70.0-repo
+    ```
+11. **O**, a machine with the maintainer's Google account logged in to gcloud: the release site, then
+    the Maven repository, each a dry pass then the upload:
     ```
     JK_UPLOAD_DRY_RUN=1 scripts/release/upload-site.sh 0.70.0 /var/tmp/jk-0.70.0
     CLOUDSDK_CORE_ACCOUNT=<owner's account> scripts/release/upload-site.sh 0.70.0 /var/tmp/jk-0.70.0
+    JK_UPLOAD_DRY_RUN=1 scripts/release/upload-repo.sh 0.70.0 /var/tmp/jk-0.70.0-repo
+    CLOUDSDK_CORE_ACCOUNT=<owner's account> scripts/release/upload-repo.sh 0.70.0 /var/tmp/jk-0.70.0-repo
     ```
-12. **O**, a machine with the maintainer's Firebase login: `scripts/release/hosting.sh /var/tmp/jk-hosting ~/src/oss/jk-java --deploy`
-    (a jk-java checkout there, or copy one; it refuses unless the served `LATEST` verifies).
+    `upload-site.sh` copies the version (never overwriting an object), checks it is served as
+    signed, then moves `LATEST`; it ends `serves jk 0.70.0, and latest/LATEST names it`.
+    `upload-repo.sh` reads `jk-repo-0.70.0.sha256` from the served, signed release, refuses any file
+    it does not list or that differs, copies the version directories (never overwriting), replaces
+    each `maven-metadata.xml`, and fetches every file back; it ends `serves the plugin SDK 0.70.0,
+    every file as the release signed it`.
+12. **O**, a machine with the maintainer's Firebase login and a checkout of jk-java:
+    `scripts/release/hosting.sh /var/tmp/jk-hosting <jk-java checkout> --deploy` (it refuses unless
+    the served `LATEST` verifies with the built-in key). Verify: `curl -fsSL https://jumpkick.build/install.sh | grep -c BUILTIN_KEYS=`
+    prints 1, and the file is this tag's `install.sh` (`cmp`).
 13. **O**: `gh release edit v0.70.0 --repo JumpKickOSS/jk --draft=false --latest`, then
     `gh workflow run verify-release.yml --repo JumpKickOSS/jk -f version=0.70.0` and watch it pass
-    (ed25519, every archive, Sigstore bundles, SLSA provenance).
-14. **O**, the post-release check from clean homes, on each OS:
-    - Linux: `H=$(mktemp -d /var/tmp/jk-clean.XXXX); curl -fsSL https://jumpkick.build/install.sh | HOME=$H JK_HOME=$H/.jk sh && HOME=$H $H/.jk/bin/jk --version` says `jk 0.70.0`; `jk self update --check` says it is the latest.
+    (ed25519, every file `SHA256SUMS` lists, the Sigstore bundles, the SLSA provenance).
+14. **owner** (first release only: the two repositories), then **O** each release, the tap and the
+    bucket:
+    ```
+    gh repo create JumpKickOSS/homebrew-tap --public --description "Homebrew tap for JumpKick (jk)"
+    gh repo create JumpKickOSS/scoop-bucket --public --description "Scoop bucket for JumpKick (jk)"
+    git clone https://github.com/JumpKickOSS/homebrew-tap /var/tmp/jk-tap
+    mkdir -p /var/tmp/jk-tap/Formula && cp /var/tmp/jk-0.70.0/jk.rb /var/tmp/jk-tap/Formula/jk.rb
+    git -C /var/tmp/jk-tap add Formula/jk.rb && git -C /var/tmp/jk-tap commit -m "jk 0.70.0" && git -C /var/tmp/jk-tap push
+    git clone https://github.com/JumpKickOSS/scoop-bucket /var/tmp/jk-bucket
+    mkdir -p /var/tmp/jk-bucket/bucket && cp /var/tmp/jk-0.70.0/jk.json /var/tmp/jk-bucket/bucket/jk.json
+    git -C /var/tmp/jk-bucket add bucket/jk.json && git -C /var/tmp/jk-bucket commit -m "jk 0.70.0" && git -C /var/tmp/jk-bucket push
+    ```
+    Verify on a Mac: `brew install jumpkickoss/tap/jk && jk --version && brew test jk`; on Windows:
+    `scoop bucket add jumpkick https://github.com/JumpKickOSS/scoop-bucket; scoop install jk; jk --version`.
+15. **O**, the post-release check from clean homes, on each OS, then the record:
+    - Linux: `H=$(mktemp -d /var/tmp/jk-clean.XXXX); curl -fsSL https://jumpkick.build/install.sh | HOME=$H JK_HOME=$H/.jk sh && HOME=$H $H/.jk/bin/jk --version`
+      says `jk 0.70.0`; `jk self update --check` says it is the latest; `jk pack list` says the
+      Java pack is fetched on first use; a Go module builds and `$H/.jk/pack-payloads` stays absent;
+      a Java project builds, its notes say `first use of the java pack 0.70.0`, and `jk pack list`
+      then says `installed 0.70.0`.
     - macOS: the same, with OpenSSL 3 on PATH (`brew install openssl@3`).
     - Windows: `$env:JK_HOME="$env:TEMP\jk-clean"; irm https://jumpkick.build/install.ps1 | iex`, then
-      `jk --version` and `Get-AuthenticodeSignature $env:JK_HOME\bin\jk.exe` (Valid).
+      `jk --version`, `Get-AuthenticodeSignature $env:JK_HOME\bin\jk.exe` (Valid) and a Java build.
+    - The SDK: `curl -fsSI https://jumpkick.build/repo/cc/jumpkick/jk-plugin-sdk/0.70.0/jk-plugin-sdk-0.70.0.pom`
+      answers 200 (after the redirect), and `maven-metadata.xml` lists 0.70.0 beside the older versions.
     - Evidence from anywhere: `scripts/release/verify.sh 0.70.0` with cosign and gh.
-15. **O**: remove the clean homes; record the release in `docs/plan.md` Status.
+    - Then: push the prepared jk-examples branch (below, "jk-examples"), remove the clean homes,
+      record the release in `docs/plan.md` Status.
+
+### What only the real release proves
+
+The rehearsal cannot show these; each is checked at its step above:
+- the `release` environment's approval gate (step 9) and the secret reaching only the publish job;
+- Authenticode on the release's own executables (the rehearsal swaps in a stand-in signature;
+  `sign-check.yml` proved the signing identity on a rehearsal tag);
+- Sigstore bundles and SLSA provenance (no cosign and no GitHub OIDC here);
+- the pack assembled from a clean checkout of the tag, named and reporting `0.70.0` (here every
+  pack build is a snapshot; `build.sh` and `jk-dist sdk` refuse one in the release);
+- the real site: the bucket's objects and cache headers, Hosting's redirects of `/releases` and
+  `/repo`, the installers served by Hosting, and clients following the redirects over TLS;
+- macOS: Gatekeeper on binaries without notarization (a browser download is quarantined; `curl`
+  and `brew` are not), and `install.sh` on a Mac at all;
+- Windows: SmartScreen's verdict on a newly signed `jk.exe` (reputation builds per certificate),
+  `install.ps1` under Windows PowerShell 5.1, Scoop;
+- Homebrew's `brew audit`/`brew install` and Scoop's install, from the real tap and bucket.
+
+What the owner does by hand: approve the deployment (step 9); the gcloud and Firebase logins for
+steps 11 and 12 (the maintainer's accounts); create the tap and bucket repositories (step 14); the
+Mac and Windows checks of steps 14 and 15; push the jk-examples branch.
+
+### The rehearsal (2026-12-01)
+
+`scripts/release/rehearse.sh /var/tmp/<scratch>` (results: REHEARSAL_RESULTS)
+
+## Pre-tag checklist
+
+On the commit to be tagged, before step 8:
+- [ ] **One version.** `packs/java/jvm/jk.toml` says `0.70.0`; `go test ./packs/java -run TestOneVersion`
+      passes (pack host, guard pins, `CHANGELOG.md`'s newest section, the plugin fixture); the Go
+      binaries take theirs from the tag (`-X main.version`).
+- [ ] **Notices and modules.** `go run ./internal/release/cmd/jk-dist notices -check` passes (CI's checks
+      run it); `go mod tidy` leaves `go.mod`/`go.sum` unchanged; `packs/java/licenses.toml` names
+      every jar `assemble.sh` lays down (`jk-pack-notices` fails otherwise).
+- [ ] **One key.** `install.sh`'s `BUILTIN_KEYS` and `install.ps1`'s `$BuiltinKeys` name the same key,
+      the public half of the key in the `release` environment (`jk-dist build` refuses installers that
+      differ; `sign.sh` refuses a signing key whose public half they do not name).
+- [ ] **CI green on the commit**: the push jobs (`checks`, `guard`) and the daily jobs (the e2e suite on
+      three OSes, the Java job, the pack's suite, the batteries, the self-host perf gate), run on
+      request on this commit: `gh workflow run ci.yml --repo JumpKickOSS/jk --ref main`.
+- [ ] **The rehearsal** passes on the commit: `scripts/release/rehearse.sh /var/tmp/<scratch>` prints
+      `REHEARSAL PASSED`.
+- [ ] **The scoreboard and the examples re-run on the tip** (`e2e/BENCH.md`'s scoreboard, every
+      jk-examples scenario), and the figures quoted in the notes are the committed ones.
+- [ ] **The host-name scrub of the benchmark documents** is done (`e2e/BENCH.md`, `docs/`): no private
+      machine name, account or path: `git grep -nE '<the fleet's host names>'` finds nothing.
+- [ ] **`SECURITY.md`** describes this release: supported versions (0.70.x), the release key and what it
+      signs (the archives, the pack archive, the SDK's file list), how to report.
+- [ ] **The release notes** (`CHANGELOG.md`, `## 0.70.0`) say that the first build after upgrading is
+      cold (every action key changed once), that the migration from the Java jk is one way, what is
+      refused, the known gaps, and quote only committed figures.
+- [ ] **jk-examples' branch** is ready (below) and waits for the release.
+
+## jk-examples
+
+A branch in a clone of JumpKickOSS/jk-examples moves its pins from 0.53.0 to 0.70.0 (the plugin
+SDK, the starter guard packs) and relocks every workspace in the Go lock format with `jk migrate`.
+It is pushed after step 15, when it can be true: the SDK 0.70.0 is served by jumpkick.build/repo
+(its scenarios resolve `cc.jumpkick:jk-plugin-sdk:0.70.0` from there) and the release is out
+(`jk 0.70.0` installs, its pack carrying the guard packs at 0.70.0). Where it waits is in the
+release's tracking ticket.
 
 Not done:
 - the earlier client's `setup-terminal`, `setup-wsl`, `setup-windows` and `desktop`;
 - auto-update;
 - notarization of the macOS binaries (Gatekeeper quarantines a binary downloaded by a browser, but
   not one fetched by `curl` or `brew`; decided: not now);
-- a Homebrew tap and a Scoop bucket to publish `jk.rb` and `jk.json`;
+- the SDK on Maven Central (jumpkick.build/repo only);
 - the site's home page still lives in jk-java's `hosting/public`.

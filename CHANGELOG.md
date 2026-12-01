@@ -7,13 +7,13 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
 ## 0.70.0
 
 The first release of the Go JumpKick: the client `jk`, the daemon `jkd` and the `GOCACHEPROG`
-helper, static binaries for Linux, macOS and Windows on amd64 and arm64, with the Java harness
-(JumpKick Java) in every archive. It replaces the Java-only jk (0.60 and earlier, now
-`JumpKickOSS/jk-java`), whose clients do not update into it: install it fresh.
+helper, static binaries for Linux, macOS and Windows on amd64 and arm64. It replaces the Java-only
+jk (0.60 and earlier, now `JumpKickOSS/jk-java`).
 
 ```
-curl -fsSL https://jumpkick.build/install.sh | sh          # Linux, macOS
-irm https://jumpkick.build/install.ps1 | iex               # Windows
+curl -fsSL https://jumpkick.build/install.sh | sh                   # Linux, macOS
+curl -fsSL https://jumpkick.build/install.sh | sh -s -- --with-java # the same, the Java pack now
+irm https://jumpkick.build/install.ps1 | iex                        # Windows
 ```
 
 **What it is.** A workbench for coding agents and the people who direct them: one daemon that
@@ -23,45 +23,71 @@ build: action cache, incremental compiles, test selection, toolchains, packaging
 at intercept depth (`go build` and `go test` stay the truth; jk shares their cache and reads their
 results). A repository with a `go.mod` needs no `jk.toml`.
 
+**What replaces what.**
+- The installers replace the Java jk's binary in the same home: `~/.jk` is reused in place (its
+  store and trust lists are read; its old action records are set aside once, nothing is deleted).
+  The Java jk does not update itself into this release; run the installer.
+- **Your projects need `jk migrate`, once, and it is one way.** This jk refuses a `jk.toml` or
+  `jk-lock.toml` written for jk 0.60 and earlier, naming `jk migrate`. `jk migrate --dry-run` shows
+  the plan; `jk migrate` rewrites the manifests (a language's settings under `[java]`), moves the
+  starter guard packs to 0.70.0 and converts the lock keeping every version and digest it pins.
+  jk 0.60 and earlier cannot build the result: a team moves together, or keeps the migration on a
+  branch. `docs/user/java/migrating.md`.
+- **The first build after upgrading is cold.** Every action key changed once in this release (an
+  action's key now covers where its outputs go), so nothing cached by an earlier build is reused.
+- **The Java pack is fetched on first use.** The archives carry `jk`, `jkd` and the pack's small
+  stub (25–29 MB); the Java pack's jars (107 MB, the same for every platform) are their own archive,
+  fetched and checked against the digest the signed release pins the first time a Java project
+  needs them, into `~/.jk/pack-payloads`. A Go-only user never downloads them. `jk pack install
+  java` fetches them ahead (CI images, a machine about to go offline); `jk pack install java --from
+  <file>` installs a copy on a machine without the network; `jk pack list` says where each pack is.
+- The plugin SDK (`cc.jumpkick:jk-plugin-sdk` and `cc.jumpkick:jk-host`) is published at 0.70.0 on
+  `https://jumpkick.build/repo/`, the version of the binary and the pack. A plugin built against
+  SDK X runs on every jk at or above X within the same major version: it forks on its own SDK, which
+  the consumer's lock pins (`docs/design/release.md`, "The plugin SDK").
+
 **What works** (each proven by a test through the real binaries; `docs/plan.md`, Status):
 - Build, test, run, history, results, details, flaky and slowest, with one scheduler and one
   content-addressed cache across Java and Go in the same workspace.
 - The code graph: exact facts from javac, kotlinc, groovyc and `go/packages`, references bound
   across Java, Kotlin and Groovy; outline, usages, find and impact; every answer states its tier and
-  what it could not read (a file no extractor reads counts as unread).
-- Rename, proven by re-checking the edited code; anchors for environment and
-  configuration; stale anchors reported after a build.
-- MCP for agent hosts (fourteen wired by `jk agents`), the off-list tools through `skill` and
-  `call`, safe-edit tokens; the dashboard with its assets in the binary.
+  what it could not read.
+- Rename, proven by re-checking the edited code; anchors for environment and configuration.
+- MCP for agent hosts (`jk agents`), the dashboard with its assets in the binary.
 - Dependency editing (`add`, `remove`, `lock`, `update`, `outdated`, `why`, `deps`), `install`,
-  `publish` to Maven repositories with GPG signatures, `native`, `format`, `guard`, `audit`, `deny`,
-  SBOMs, IDE sync (BSP, IntelliJ, VS Code). Many of these are partial against the Java-only jk's
-  flags and options; `docs/parity.md` says which, row by row.
+  `publish` with GPG signatures, `native`, `format`, `guard`, `audit`, `deny`, SBOMs, IDE sync (BSP,
+  IntelliJ, VS Code); Quarkus, JavaFX, Grails and IntelliJ Platform plugins. Many of these are partial
+  against the Java-only jk's options; `docs/parity.md` says which, row by row.
 - `jk self update` and `jk self rollback`, verified against the release key; a stale or replayed
-  release index and a tampered archive are refused. The daemon as a user service on Linux
-  (systemd).
+  release index and a tampered archive are refused.
 
-**Measured against the Java-only jk** on its own source tree (`e2e/BENCH.md`): faster on the cold
-build, no-op, body edit, test suite, guard, install, restarts and graph creation; the compiler's
-memory is a fifth of the old one's. Slower on `format --check`, the wide rename on a just-built
-tree, idle CPU and the test suite's peak memory; jkd's memory with a graph loaded is over its
-target.
+**Refused in this release**, each stopping before any work with a message that says so:
+- Android: a member with an `[android]` table, `jk import` of a Gradle build that applies the
+  Android Gradle Plugin, and `jk android` (build it with Gradle and AGP meanwhile).
+- Third-party build plugins by coordinate: a plugin is declared by path and pinned by its digest
+  (`[java.plugins] x = { path = …, sha256 = … }`) and runs only after `jk trust plugin`.
+- `jk native` of a Quarkus application and `jk native` or `jk image` of a JavaFX application.
 
-**What does not work yet** (`docs/parity.md`: 28 absent and 148 partial of 276 rows):
-- Git and path dependencies, precise affected-test selection, multi-release jars, Quarkus,
-  Android, JavaFX; `dev`, `jshell`, `compile`, the `node`/`npm` and `mvn`/`gradle` passthroughs,
-  plugin-declared verbs.
-- Driving an unmodified Maven or Gradle build (the next thing after this release).
-- macOS and Windows: the checks and the end-to-end suite passed on both, but the self-host build
-  has run on neither; the user service is systemd only (no launchd or Task Scheduler).
+**How it measures** (committed figures only): on the 18-project scoreboard (`docs/scoreboard.md`,
+2026-12-01, one run each) every project builds as imported, guard is green on all eighteen, and no
+project's tests are red where its own tool's are green. The self-host build of jk's Java tree
+(`e2e/BENCH.md`): cold 36.7–37.3 s, no-op 0.13–0.14 s, body edit 0.41–0.45 s, ABI edit 10.1–10.6 s.
+Where it is slower or heavier than the Java-only jk or the project's own tool, `docs/scoreboard.md`
+("What this run says") and `e2e/BENCH.md` say so, row by row.
+
+**Known gaps.**
+- macOS and Windows: the checks and the end-to-end suite pass on both in CI, but the self-host build
+  and the scoreboard have run only on Linux; the daemon as a user service is systemd only.
+- The macOS binaries are not notarized (a browser download is quarantined; `curl`, the installers
+  and Homebrew are not). The Windows executables are Authenticode-signed; a new signature's
+  SmartScreen reputation builds with use.
 - No JDK ships: the Java harness needs JDK 25 or later and installs one when none is found.
-- The macOS binaries are not notarized (a browser download is quarantined; `curl` and the
-  installers are not). The Windows executables are Authenticode-signed when the release's
-  signing identity is configured; the release page says when they are not.
-- Homebrew and Scoop manifests (`jk.rb`, `jk.json`) are in the release; no tap or bucket
-  publishes them yet.
+- Driving an unmodified Maven or Gradle build is the next thing after this release; Git and path
+  dependencies, `dev`, `jshell`, plugin-declared verbs are not built (`docs/parity.md`).
+- Homebrew and Scoop: `jk.rb` and `jk.json` are in the release; the tap and the bucket are new.
 
 **Verifying a download.** `SHA256SUMS.sig` and `latest/LATEST.sig` are ed25519 signatures by the
-release key that the installers and `jk` build in; each archive and `SHA256SUMS` also carries a
-Sigstore bundle (`<file>.sigstore.json`, keyless, this repository's release workflow) and SLSA
-build provenance (`gh attestation verify <file> --repo JumpKickOSS/jk`).
+release key that the installers and `jk` build in; `SHA256SUMS` lists every archive, the Java pack's
+archive and the plugin SDK's file list (`jk-repo-0.70.0.sha256`). Each also carries a Sigstore
+bundle (`<file>.sigstore.json`, keyless, this repository's release workflow) and SLSA build
+provenance (`gh attestation verify <file> --repo JumpKickOSS/jk`).
