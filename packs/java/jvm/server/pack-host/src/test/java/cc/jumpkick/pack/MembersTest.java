@@ -31,6 +31,26 @@ class MembersTest {
         assertThat(m.build().build().fixtures()).isNotNull();
     }
 
+    /**
+     * A kept answer holds only while the member's layout reads as it did: tests moved from an
+     * {@code extra-src} root into {@code src/test/java} make an {@code auto} layout traditional, under
+     * the same manifests' stamp. The host once kept the simple layout, and {@code jk test -S}
+     * answered No Tests Matched until jkd restarted.
+     */
+    @Test
+    void anAnswerIsReadAgainWhenTheLayoutMoved(@TempDir Path dir) throws Exception {
+        Files.writeString(dir.resolve("jk.toml"), "name = \"app\"\n[java]\nversion = 25\n[java.test]\nextra-src = [\"qa\"]\n");
+        Files.createDirectories(dir.resolve("qa/com/example"));
+        Members members = new Members(() -> "s");
+        Map<String, Object> p = J.obj("member", ".", "dir", dir.toString());
+        members.read(p);
+        assertThat(members.get(".").simpleLayout()).isTrue();
+        Files.createDirectories(dir.resolve("src/test/java/com/example"));
+        members.read(p);
+        assertThat(members.get(".").simpleLayout()).as("src/test/java appeared").isFalse();
+        assertThat(Planner.Layout.of(members.get(".")).testRoot()).isEqualTo("src/test/java");
+    }
+
     @Test
     void anAnswerIsKeptWhileTheStampHolds(@TempDir Path dir) throws Exception {
         Files.writeString(dir.resolve("jk.toml"), "name = \"app\"\n[java]\nversion = 25\n");

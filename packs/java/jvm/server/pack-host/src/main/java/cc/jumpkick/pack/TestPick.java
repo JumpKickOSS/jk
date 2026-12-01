@@ -292,7 +292,10 @@ final class TestPick {
      * Whether a test source of {@code m} may declare a class the {@code --class} patterns select:
      * true when the selection names no class, or a pattern names a nested class ({@code $}), which
      * sources do not show. A false answer lets the plan leave the member's suite out, as jk's
-     * engine skips a module whose compiled classes no pattern matches.
+     * engine skips a module whose compiled classes no pattern matches. {@code roots} are the
+     * layout's and the suites' test roots; the member's {@code [java.test] extra-src} roots, which
+     * its test compile reads too (guava-tests' tests are all in {@code test/}), are scanned beside
+     * them.
      */
     boolean mayMatch(Members.Member m, TestSelection sel, List<String> roots) throws IOException {
         List<String> patterns = sel.classes();
@@ -302,7 +305,9 @@ final class TestPick {
         }
         Predicate<String> selects = SuiteFilter.selects(patterns);
         Path dir = m.dir().toAbsolutePath().normalize();
-        for (String root : roots) {
+        List<String> scanned = new ArrayList<>(roots);
+        scanned.addAll(m.build().build().testExtraSrc());
+        for (String root : scanned) {
             Path r = dir.resolve(root);
             if (!Files.isDirectory(r)) continue;
             boolean[] hit = {false};

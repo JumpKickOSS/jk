@@ -108,7 +108,11 @@ final class Members {
      * same parameters under the same stamp, it is answered from here. Reading a member through the
      * manifest overlay parses its manifest and the workspace's again on every request (jk's model
      * keeps no memo while an overlay is bound), so a no-op build would otherwise pay that for every
-     * member.
+     * member. The stamp covers the manifests only, so an answer also holds only while the member's
+     * layout reads as it did: an {@code auto} layout is judged by the tree ({@code src/main/java}
+     * or {@code src/test/java} present), and a member whose tests moved from an {@code extra-src}
+     * root into {@code src/test/java} kept its simple layout, and No Tests Matched, until jkd
+     * restarted.
      */
     private record Answer(Map<String, Object> params, String stamp, Member member, Map<String, Object> result) {}
 
@@ -225,7 +229,11 @@ final class Members {
         Map<String, Object> params = p;
         String st = stamp.get();
         Answer a = answers.get(id);
-        if (a != null && !st.isEmpty() && a.params().equals(params) && a.stamp().equals(st)) {
+        if (a != null
+                && !st.isEmpty()
+                && a.params().equals(params)
+                && a.stamp().equals(st)
+                && sameLayout(a.member())) {
             paramsById.put(id, p);
             byId.put(id, a.member());
             return a.result();
@@ -235,6 +243,11 @@ final class Members {
         if (m != null && J.maps(result, "diagnostics").isEmpty()) answers.put(id, new Answer(params, st, m, result));
         else answers.remove(id);
         return result;
+    }
+
+    /** Whether {@code m}'s layout reads now as it did when {@code m} was read. */
+    private static boolean sameLayout(Member m) {
+        return SourceLayout.isSimpleLayout(m.project(), m.dir()) == m.simpleLayout();
     }
 
     private Map<String, Object> readNow(String id, Map<String, Object> p) {
