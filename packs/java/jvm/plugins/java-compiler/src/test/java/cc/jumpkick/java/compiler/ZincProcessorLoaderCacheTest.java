@@ -135,8 +135,7 @@ class ZincProcessorLoaderCacheTest {
      * that compile ends; a closed one is never handed out again.
      */
     @Test
-    void an_idle_process_closes_its_idle_loaders_and_the_next_compile_loads_afresh(@TempDir Path tmp)
-            throws Exception {
+    void an_idle_process_closes_its_idle_loaders_and_the_next_compile_loads_afresh(@TempDir Path tmp) throws Exception {
         Path procDir = writeGeneratingProcessor(tmp.resolve("proc"));
         ProcessorLoaders.ProcessorLoad idle = load(procDir);
         ProcessorLoaders.ProcessorLoad held = load(procDir);

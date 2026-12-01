@@ -3,6 +3,8 @@ package cc.jumpkick.java.compiler;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.sun.source.util.JavacTask;
+import java.lang.ref.WeakReference;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
@@ -309,16 +311,18 @@ class ReusedJavacFileManagerTest {
      */
     @Test
     void a_returned_manager_keeps_no_tree_of_its_compile(@TempDir Path dir) throws Exception {
-        assertThat(ReusedJavacFileManager.detaches()).as("javac's file manager is reachable").isTrue();
+        assertThat(ReusedJavacFileManager.detaches())
+                .as("javac's file manager is reachable")
+                .isTrue();
         Path src = dir.resolve("p/A.java");
         Files.createDirectories(src.getParent());
         Files.writeString(src, "package p;\npublic class A { int f() { return 1 + 2; } }\n");
         Path out = Files.createDirectories(dir.resolve("out"));
-        java.lang.ref.WeakReference<Object> unit;
+        WeakReference<Object> unit;
         StandardJavaFileManager kept;
         try (var lease = checkout(List.of())) {
             kept = lease.manager();
-            var task = (com.sun.source.util.JavacTask) JAVAC.getTask(
+            var task = (JavacTask) JAVAC.getTask(
                     null,
                     kept,
                     d -> {},
@@ -326,7 +330,7 @@ class ReusedJavacFileManagerTest {
                     null,
                     kept.getJavaFileObjects(src));
             var units = task.parse();
-            unit = new java.lang.ref.WeakReference<>(units.iterator().next());
+            unit = new WeakReference<>(units.iterator().next());
             task.analyze();
             task.generate();
             units = null;

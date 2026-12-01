@@ -207,7 +207,6 @@ func TestJavaHostMemory(t *testing.T) {
 	snap("lint-rest")
 }
 
-
 // heapCommitted is what jcmd GC.heap_info says the JVM pid has committed of its heap, in bytes
 // (0 when it cannot be read).
 func heapCommitted(pid int) int64 {
@@ -289,7 +288,7 @@ func urlLoaders(pid int) int {
 
 // TestJavaHostClosesIdleProcessorLoaders: a build whose member runs an annotation processor leaves
 // the processor path's loader warm for the next compile; once the host has stayed idle past its
-// settle time (PackWorkerMain.SETTLE_AFTER_MS, 25 s after the build's trim) it closes the idle
+// settle time (CompilerSettle.AFTER_MS, 25 s after the build's trim) it closes the idle
 // loader and collects, so the loader and its classes are gone (a processor's static state held its
 // last compiles' trees: docs/design/leases.md section 15).
 func TestJavaHostClosesIdleProcessorLoaders(t *testing.T) {
