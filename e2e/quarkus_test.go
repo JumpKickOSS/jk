@@ -98,4 +98,9 @@ class HelloResourceTest {
 	if strings.Contains(r.stdout+r.stderr, "built without") {
 		t.Errorf("a Quarkus member said it was built without something:\n%s", r)
 	}
+	r = e.jk(dir, "-O", "jsonl", "test")
+	// The @QuarkusTest's first run is kept: the next jk test replays it.
+	if got := testStatuses(t, r.stdout); r.code != 0 || got["."] != "cached" {
+		t.Errorf("the second jk test: test steps %v, want cached\n%s", got, notCachedLines(r.stdout+r.stderr))
+	}
 }
