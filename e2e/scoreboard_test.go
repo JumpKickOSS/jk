@@ -39,6 +39,7 @@ import (
 //	JK_E2E_SCOREBOARD_OLD=1   also the Java-only jk 0.60.0 (Maven and Gradle projects)
 //	JK_E2E_SCOREBOARD_JK=0    leave the Go jk out (a reference-only run)
 //	JK_E2E_SCOREBOARD_RETEST=1 both jks test a second time (--rerun, same home): step "retest"
+//	JK_E2E_SCOREBOARD_REPLAY=1 the Go jk tests once more as asked (same home and tree): step "replay"
 //	JK_E2E_JDKS=<dir>         where the reference tools' JDKs are found (default ~/.jdks)
 //	JK_E2E_SCOREBOARD_TRACE=1 also every sample's processes, per step, to <work>/logs/<project>/<system>-<step>.trace:
 //	                          "<ms> <pid> <ppid> <rss KiB> <comm>" lines, a "# <ms> <pid> <cmdline>" line on a
@@ -443,6 +444,16 @@ func scoreJK(t *testing.T, src, logs string, p realProject, limit time.Duration,
 		events = filepath.Join(logs, "jk-retest.events.jsonl")
 		e.stdoutTo = events
 		st, r = step("retest", append(slices.Clone(testArgs), "--rerun")...)
+		st.Passed, st.Failed, st.Skipped, st.TestJDKs = jkCasesFile(events)
+		if !st.OK {
+			st.Error = firstErrorFile(events, r)
+		}
+	}
+	if os.Getenv("JK_E2E_SCOREBOARD_REPLAY") == "1" {
+		// The same tests again on the same home and tree, as asked: a replay of the test step's result.
+		events = filepath.Join(logs, "jk-replay.events.jsonl")
+		e.stdoutTo = events
+		st, r = step("replay", testArgs...)
 		st.Passed, st.Failed, st.Skipped, st.TestJDKs = jkCasesFile(events)
 		if !st.OK {
 			st.Error = firstErrorFile(events, r)
