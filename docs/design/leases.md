@@ -596,7 +596,7 @@ an imported lint is JK-42FVY's.
 - **The settle is atomic with a compile's start.** The check that no compile or other tool run is
   in flight and the collection (and the dropping of the compiler's resident state, for a test
   run's settle and `worker/trim`) hold one lock that a tool run takes to count itself in
-  (`PackWorkerMain.begin`), so no compile starts between them; a compile that arrives during a
+  (`HostSettle.begin`), so no compile starts between them; a compile that arrives during a
   collection waits for it, as the collection's stop-the-world pause held it anyway. A plugin step's
   settle (at its start, or when the last compile ends beside it) never runs during a test run; the
   test run's own settle at its start is kept as measured (`e2e/BENCH.md`, "The JVM tree"). What the

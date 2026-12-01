@@ -325,7 +325,7 @@ final class PluginFork {
      * plugin's fork on it. The step's scratch is the directory its declared outputs lie in.
      */
     static PackWorkerMain.Outcome step(PackWorkerMain.Exec x, Map<String, Object> spec) throws Exception {
-        PackWorkerMain.settleBeforeForks();
+        HostSettle.settleBeforeForks();
         String id = J.str(spec, "plugin", "");
         String stepName = J.str(spec, "step", "");
         List<String> outputs = J.strs(spec, "outputs");
@@ -489,7 +489,7 @@ final class PluginFork {
      * the plugin writes the module's main artifact there.
      */
     static PackWorkerMain.Outcome packageArtifact(PackWorkerMain.Exec x, Map<String, Object> spec) throws Exception {
-        PackWorkerMain.settleBeforeForks();
+        HostSettle.settleBeforeForks();
         String id = J.str(spec, "plugin", "");
         // The planner never hands a declared plugin the packager; were it to, nothing of it runs.
         if (spec.get("declared") != null)

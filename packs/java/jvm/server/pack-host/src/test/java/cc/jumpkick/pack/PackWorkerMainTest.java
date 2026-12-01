@@ -35,11 +35,11 @@ class PackWorkerMainTest {
      */
     @Test
     void testRunsAndPluginStepsOnlyWaitOnTheirProcesses() {
-        assertThat(PackWorkerMain.forks("test")).isTrue();
-        assertThat(PackWorkerMain.forks(PluginFork.OP)).isTrue();
-        assertThat(PackWorkerMain.forks(PluginFork.OP_PACKAGE)).isTrue();
-        assertThat(PackWorkerMain.forks("compile")).isFalse();
-        assertThat(PackWorkerMain.forks("jar")).isFalse();
+        assertThat(HostSettle.forks("test")).isTrue();
+        assertThat(HostSettle.forks(PluginFork.OP)).isTrue();
+        assertThat(HostSettle.forks(PluginFork.OP_PACKAGE)).isTrue();
+        assertThat(HostSettle.forks("compile")).isFalse();
+        assertThat(HostSettle.forks("jar")).isFalse();
     }
 
     /**
@@ -49,42 +49,48 @@ class PackWorkerMainTest {
      */
     @Test
     void aSettleIsAtomicWithACompileStartAndKeepsOutOfTestRuns() throws Exception {
-        Field compiles = PackWorkerMain.class.getDeclaredField("compilesHere");
+        Field compiles = HostSettle.class.getDeclaredField("compilesHere");
         compiles.setAccessible(true);
-        Field settled = PackWorkerMain.class.getDeclaredField("SETTLED");
+        Field settled = HostSettle.class.getDeclaredField("SETTLED");
         settled.setAccessible(true);
-        Field lock = PackWorkerMain.class.getDeclaredField("SETTLE");
+        Field lock = HostSettle.class.getDeclaredField("SETTLE");
         lock.setAccessible(true);
         boolean was = compiles.getBoolean(null);
         compiles.setBoolean(null, true);
         AtomicLong last = (AtomicLong) settled.get(null);
         try {
-            PackWorkerMain.begin("compile");
+            HostSettle.begin("compile");
             last.set(0);
-            assertThat(PackWorkerMain.settle(false)).as("a compile in flight").isFalse();
-            assertThat(PackWorkerMain.settle(true)).as("a compile in flight").isFalse();
-            PackWorkerMain.end("compile");
+            assertThat(HostSettle.settle(false)).as("a compile in flight").isFalse();
+            assertThat(HostSettle.settle(true)).as("a compile in flight").isFalse();
+            HostSettle.end("compile");
 
-            PackWorkerMain.begin("test");
+            HostSettle.begin("test");
             last.set(0);
-            assertThat(PackWorkerMain.settle(false)).as("a plugin step's settle in a test run").isFalse();
-            assertThat(PackWorkerMain.settle(true)).as("the test run's own settle").isTrue();
-            PackWorkerMain.end("test");
+            assertThat(HostSettle.settle(false))
+                    .as("a plugin step's settle in a test run")
+                    .isFalse();
+            assertThat(HostSettle.settle(true))
+                    .as("the test run's own settle")
+                    .isTrue();
+            HostSettle.end("test");
             last.set(0);
-            assertThat(PackWorkerMain.settle(false)).as("nothing in flight").isTrue();
+            assertThat(HostSettle.settle(false)).as("nothing in flight").isTrue();
 
             // A compile that arrives while a settle holds the lock waits for it to end.
             Thread compile;
             synchronized (lock.get(null)) {
-                compile = Thread.ofPlatform().start(() -> PackWorkerMain.begin("compile"));
+                compile = Thread.ofPlatform().start(() -> HostSettle.begin("compile"));
                 long deadline = System.nanoTime() + 5_000_000_000L;
                 while (compile.getState() != Thread.State.BLOCKED && System.nanoTime() < deadline) Thread.sleep(5);
                 assertThat(compile.getState()).isEqualTo(Thread.State.BLOCKED);
             }
             compile.join(5_000);
             last.set(0);
-            assertThat(PackWorkerMain.settle(false)).as("the compile counted in after the settle").isFalse();
-            PackWorkerMain.end("compile");
+            assertThat(HostSettle.settle(false))
+                    .as("the compile counted in after the settle")
+                    .isFalse();
+            HostSettle.end("compile");
         } finally {
             compiles.setBoolean(null, was);
             last.set(0);

@@ -172,7 +172,7 @@ final class CaseRun {
         // The classes that passed under this action's key in an earlier, red run (jkd's ledger):
         // they need not run again, and jkd replays what they reported (jk's TestClassLedger).
         List<String> settled = RunnerArgs.leavable(tags) ? J.strs(x.params, "settled") : List.of();
-        PackWorkerMain.settleBeforeTestJvms();
+        HostSettle.settleBeforeTestJvms();
         // A JVM per classes-per-jvm classes runs the suite as a pull queue, however many at once.
         boolean pulled = want > 1 || classesPerJvm(spec) > 0;
         List<String> queue = pulled ? discover(cp, childEnv, tmpRoot, scratch, scan, javaHome, tags) : null;
