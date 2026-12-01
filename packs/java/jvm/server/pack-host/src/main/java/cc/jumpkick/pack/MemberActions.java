@@ -87,6 +87,9 @@ final class MemberActions {
     /** Whether a plugin step asks for the member's tests in one JVM (Quarkus's test application). */
     boolean oneTestJvm;
 
+    /** The jars the member's carried plugins provide to its compiles and test JVMs ({@link PluginProvided}). */
+    PluginProvided.Jars provided = PluginProvided.Jars.NONE;
+
     MemberActions(
             Seams seams,
             Members.Member m,
@@ -257,7 +260,9 @@ final class MemberActions {
         List<Object> ins = new ArrayList<>();
         List<Map<String, Object>> versions = versions(release, ins);
         ins.addAll(0, mainSourceInputs(m));
-        List<Object> outsideMain = extraSources(ins, b.build().extraSrc(), false);
+        List<String> extraMain = new ArrayList<>(b.build().extraSrc());
+        extraMain.addAll(PluginRoots.of(m, false));
+        List<Object> outsideMain = extraSources(ins, extraMain, false);
         Resources mainRes = Resources.main(m, l);
         mainRes.addInputs(ins);
         List<Object> siblingClasspath = new ArrayList<>();
@@ -273,6 +278,7 @@ final class MemberActions {
         }
         frontEnds(ins);
         Plugins.Packaging packaging = pluginSteps(args.plugged(), siblingClasspath, ins, out);
+        ins.addAll(provided.compile().inputs());
         SourceTemplates.plan(m, prefix, code, toolchain, ins, out);
         BuildLogic.plan(m, prefix, code, toolchain, ins, out);
         // Kotlin, Groovy or Scala sources beside the Java (Langs): a compile ahead of javac, or a
@@ -335,6 +341,8 @@ final class MemberActions {
                                         !r.declaredProcessors(),
                                         "extraSources",
                                         outsideMain.isEmpty() ? null : outsideMain,
+                                        PluginProvided.SPEC,
+                                        provided.compile().spec(),
                                         "versions",
                                         versions.isEmpty() ? null : new ArrayList<Object>(versions))))),
                 "reports",
@@ -423,6 +431,13 @@ final class MemberActions {
                             want.jar() && !want.program(),
                             want.jar())
                     : Plugins.Planned.NONE;
+            if (plugged) {
+                try {
+                    provided = PluginProvided.plan(m, b, r, repositories(), want.tests() && want.runTests());
+                } catch (IOException | RuntimeException e) {
+                    diags.add(diagnostic("error", "java:plugin", m.name() + ": " + e.getMessage()));
+                }
+            }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new InterruptedIOException("planning " + m.name() + "'s plugin steps");
@@ -544,6 +559,7 @@ final class MemberActions {
         for (Planner.SiblingOutput s : testSiblings) Planner.classpath(ins, s.action(), s.output(), s.classes());
         if (fixtures) Planner.classpath(ins, compileFixtures, "classes", true);
         Planner.addPackages(ins, r.compileTest(), "classpath");
+        ins.addAll(provided.testCompile().inputs());
         Planner.addPackages(ins, r.testProcessors(), "processorpath");
         Langs.Tool scalaTest = langs(true, testRelease, ins, compile, out);
         Map<String, Object> compileTestAction = J.obj(
@@ -592,7 +608,9 @@ final class MemberActions {
                                         "discoverProcessors",
                                         !r.declaredProcessors(),
                                         "extraSources",
-                                        outsideTest.isEmpty() ? null : outsideTest)))),
+                                        outsideTest.isEmpty() ? null : outsideTest,
+                                        PluginProvided.SPEC,
+                                        provided.testCompile().spec())))),
                 "reports",
                 J.list(J.obj("output", "diagnostics", "format", Planner.DIAGNOSTICS_FORMAT), GraphFacts.REPORT),
                 "state",

@@ -39,7 +39,14 @@ record Resources(
         List<String> rootFiles = Files.isRegularFile(m.dir().resolve(ManifestNames.PLUGIN_MANIFEST))
                 ? List.of(ManifestNames.PLUGIN_MANIFEST)
                 : List.of();
-        return of(m, l.mainResources(), r.dirs(), r.filtered(), rootFiles, r.fromClasses());
+        // A carried plugin's resource roots (Grails's grails-app/conf, i18n, views) after the module's own.
+        List<String> plugged = PluginRoots.of(m, true);
+        List<String> dirs = r.dirs();
+        if (!plugged.isEmpty()) {
+            dirs = new ArrayList<>(dirs);
+            dirs.addAll(plugged);
+        }
+        return of(m, l.mainResources(), dirs, r.filtered(), rootFiles, r.fromClasses());
     }
 
     static Resources test(Members.Member m, Planner.Layout l) {

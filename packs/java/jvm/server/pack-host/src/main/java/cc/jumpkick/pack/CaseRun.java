@@ -130,7 +130,7 @@ final class CaseRun {
         Path scan = testClasses.get(0);
         Set<String> cp = new LinkedHashSet<>();
         cp.add(TestClassesPath.seen(scan, scratch, x).toString());
-        for (Path p : x.inputs("classpath")) cp.add(p.toString());
+        cp.addAll(StepJvmArgs.classpath(x, spec));
         // The runner's jar is self-contained (it carries the plugin SDK and host classes it runs on);
         // it and the platform jars jk adds load below the tests' class path (TestBoot), which holds
         // what the build declared and the one boot class.

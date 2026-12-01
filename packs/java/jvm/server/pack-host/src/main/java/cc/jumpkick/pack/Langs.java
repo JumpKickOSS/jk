@@ -79,11 +79,24 @@ final class Langs {
         }
     }
 
-    /** The member-relative source roots of the main ({@code test} false) or test compile. */
+    /**
+     * The member-relative source roots of the main ({@code test} false) or test compile; the main
+     * ones end with what its carried plugins add ({@link PluginRoots}: Grails's {@code grails-app/…}).
+     */
     static List<String> roots(Members.Member m, boolean test) {
-        if (m.simpleLayout()) return List.of(test ? "test/src" : "src");
-        String base = test ? "src/test/" : "src/main/";
-        return List.of(base + "java", base + "kotlin", base + "groovy", base + "scala");
+        List<String> layout;
+        if (m.simpleLayout()) {
+            layout = List.of(test ? "test/src" : "src");
+        } else {
+            String base = test ? "src/test/" : "src/main/";
+            layout = List.of(base + "java", base + "kotlin", base + "groovy", base + "scala");
+        }
+        if (test) return layout;
+        List<String> plugged = PluginRoots.of(m, false);
+        if (plugged.isEmpty()) return layout;
+        List<String> out = new ArrayList<>(layout);
+        for (String r : plugged) if (!out.contains(r)) out.add(r);
+        return out;
     }
 
     /** What the main or test source roots of {@code m} hold besides Java: one walk of each root. */

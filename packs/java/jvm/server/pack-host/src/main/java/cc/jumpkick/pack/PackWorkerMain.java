@@ -412,6 +412,7 @@ public final class PackWorkerMain {
     private Outcome compile(Exec x, Map<String, Object> spec) throws IOException {
         List<Path> sources = compileSources(x, spec);
         List<Path> classpath = new ArrayList<>(x.inputs("classpath"));
+        classpath.addAll(PluginProvided.paths(spec));
         // A Kotlin or Groovy compile's classes ahead of this one (Langs): read, and laid into ours.
         List<Path> langClasses = x.inputs(Langs.ROLE_CLASSES);
         classpath.addAll(0, langClasses);

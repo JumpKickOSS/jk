@@ -90,11 +90,6 @@ final class Unsupported {
                         t,
                         table,
                         "the minified jar needs jk's minified plugin, which is not laid down beside the Java pack");
-            } else if (table.equals("intellij")) {
-                notBuilt(
-                        t,
-                        table,
-                        "the [intellij] battery (an IntelliJ platform plugin built against the platform SDK) is not supported by the Java pack yet");
             } else {
                 notBuilt(
                         t,

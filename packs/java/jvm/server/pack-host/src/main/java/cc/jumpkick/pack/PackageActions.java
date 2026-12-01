@@ -50,7 +50,8 @@ final class PackageActions {
             }
         }
         List<Object> jarOuts = new ArrayList<>();
-        jarOuts.add(J.obj("name", "jar", "path", m.name() + "-" + m.version() + ".jar", "kind", "file"));
+        String ext = packaging == null ? "jar" : packaging.extension();
+        jarOuts.add(J.obj("name", "jar", "path", m.name() + "-" + m.version() + "." + ext, "kind", "file"));
         if (pom != null)
             jarOuts.add(J.obj("name", "pom", "path", m.name() + "-" + m.version() + ".pom", "kind", "file"));
         String pomDigest = pom == null ? "" : Hashing.sha256Hex(pom);
@@ -153,7 +154,9 @@ final class PackageActions {
                 && packaging.program()
                 && (packaging.scansMain() || !Planner.mainClass(a.m).isEmpty())) {
             // The artifact is the whole program: jk run starts it with java -jar.
-            jarAction.put("program", J.obj("name", ".", "output", "jar", "argv", Planner.launchArgv(a.b)));
+            List<Object> argv = Planner.launchArgv(a.b);
+            argv.addAll(argv.indexOf("-jar"), packaging.runArgs());
+            jarAction.put("program", J.obj("name", ".", "output", "jar", "argv", argv));
         }
         return jarAction;
     }

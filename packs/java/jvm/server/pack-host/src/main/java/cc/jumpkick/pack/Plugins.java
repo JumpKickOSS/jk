@@ -66,7 +66,7 @@ import org.jspecify.annotations.Nullable;
  * </ul>
  *
  * What is not carried yet is said by {@link Unsupported} and {@link #unsupported}: a step that
- * contributes classes or to the test classpath, plugin commands.
+ * contributes classes, plugin commands.
  */
 final class Plugins {
 
@@ -112,14 +112,19 @@ final class Plugins {
             // Its bytecode enhancer, a step that replaces the compiled classes (ClassesTransform).
             "hibernate",
             // No step: its manifest's JVM modules ride the test JVMs and jk run (JvmModules).
-            "javafx");
+            "javafx",
+            // Its boot-jar packager, the grails-app roots (PluginRoots), its BOM and -parameters.
+            "grails",
+            // The platform's jars provided to the compiles and test JVMs (PluginProvided), its test
+            // environment step (arguments and jars for every test JVM, one JVM) and the plugin zip.
+            "intellij");
 
     /**
      * The plugins whose step forks load jk's own classes (the plugin's worker jar on the fork's
      * classpath, built for the pack's JDK): their forks run on the JDK this host runs on, not the
      * member's, which may be older (Quarkus's augment of a Java 21 application).
      */
-    static final Set<String> HOST_JDK_FORKS = Set.of("quarkus");
+    static final Set<String> HOST_JDK_FORKS = Set.of("quarkus", "intellij");
 
     // ---- the bundled plugins -----------------------------------------------------------------
 
@@ -317,6 +322,12 @@ final class Plugins {
      */
     static final String ROLE_TEST_JVM_ARGS = "test-jvm-args";
 
+    /**
+     * The input role of a file whose lines (jar paths) join every test JVM's classpath ({@code
+     * contributesTestClasspath}), named as {@link #ROLE_TEST_JVM_ARGS}'s.
+     */
+    static final String ROLE_TEST_CLASSPATH = "test-classpath";
+
     /** The input roles the compile reads a plugin step's contributions under. */
     static final String ROLE_GENERATED_SOURCES = "generated-sources";
 
@@ -428,19 +439,8 @@ final class Plugins {
                 String forkHome = HOST_JDK_FORKS.contains(id) ? hostJavaHome(javaHome) : javaHome;
                 actions.add(stepAction(
                         m, b, a, code, step, stepId, in, keyed, extras, toolchain, forkHome, packCode, product));
-                for (String rel : step.contributesTestJvmArgs()) {
-                    String root = outputOf(step, rel);
-                    if (root == null) continue; // unsupported() refused it
-                    testJvmIns.add(J.obj(
-                            "role",
-                            ROLE_TEST_JVM_ARGS,
-                            "name",
-                            Path.of(root).relativize(Path.of(rel)).toString().replace('\\', '/'),
-                            "action",
-                            stepId,
-                            "output",
-                            outputName(root)));
-                }
+                testJvmFiles(step, stepId, step.contributesTestJvmArgs(), ROLE_TEST_JVM_ARGS, testJvmIns);
+                testJvmFiles(step, stepId, step.contributesTestClasspath(), ROLE_TEST_CLASSPATH, testJvmIns);
                 if (step.oneTestJvm()) oneTestJvm = true;
                 for (String rel : step.contributesSources()) {
                     compileIns.add(J.obj("role", ROLE_GENERATED_SOURCES, "action", stepId, "output", outputName(rel)));
@@ -459,9 +459,29 @@ final class Plugins {
                 actions, compileIns, testCompileIns, testJvmIns, oneTestJvm, classesAction, problems, errors);
     }
 
-    /** Whether {@code step} feeds the test JVMs (arguments every one starts with). */
+    /** Each of {@code files} (below one of {@code step}'s outputs) as an input of {@code role} of the test JVMs. */
+    private static void testJvmFiles(TaskDecl step, String stepId, List<String> files, String role, List<Object> ins) {
+        for (String rel : files) {
+            String root = outputOf(step, rel);
+            if (root == null) continue; // unsupported() refused it
+            ins.add(J.obj(
+                    "role",
+                    role,
+                    "name",
+                    Path.of(root).relativize(Path.of(rel)).toString().replace('\\', '/'),
+                    "action",
+                    stepId,
+                    "output",
+                    outputName(root)));
+        }
+    }
+
+    /**
+     * Whether {@code step} feeds the test JVMs: arguments every one starts with, or jars on every
+     * one's classpath.
+     */
     static boolean feedsTestJvm(TaskDecl step) {
-        return !step.contributesTestJvmArgs().isEmpty();
+        return !step.contributesTestJvmArgs().isEmpty() || !step.contributesTestClasspath().isEmpty();
     }
 
     /**
@@ -761,10 +781,10 @@ final class Plugins {
     static @Nullable String unsupported(TaskDecl step, PluginDeclarations decls) {
         String transform = ClassesTransform.unsupported(step);
         if (transform != null) return transform;
-        if (!step.contributesTestClasspath().isEmpty()) {
-            return "contributes to the test classpath, which the Java pack does not run yet";
-        }
         for (String rel : step.contributesTestJvmArgs()) {
+            if (outputOf(step, rel) == null) return "contributes " + rel + ", which is in none of its outputs";
+        }
+        for (String rel : step.contributesTestClasspath()) {
             if (outputOf(step, rel) == null) return "contributes " + rel + ", which is in none of its outputs";
         }
         if (step.testOnly() && !feedsTestJvm(step)) {
@@ -910,7 +930,10 @@ final class Plugins {
 
     // ---- packaging ---------------------------------------------------------------------------
 
-    /** The module's packager: what the jar action runs instead of jk's plain jar. */
+    /**
+     * The module's packager: what the jar action runs instead of jk's plain jar, the extension of
+     * the artifact it writes there, and the JVM flags a run of that artifact takes.
+     */
     record Packaging(
             String plugin,
             Map<String, Object> run,
@@ -918,7 +941,9 @@ final class Plugins {
             List<Object> outputs,
             String key,
             boolean program,
-            boolean scansMain) {
+            boolean scansMain,
+            String extension,
+            List<String> runArgs) {
         /** With the POM jk writes beside a jk workspace member's jar, which the packager op writes too. */
         @SuppressWarnings("unchecked")
         Packaging withPom(@Nullable String pom) {
@@ -927,7 +952,8 @@ final class Plugins {
             Map<String, Object> spec = new LinkedHashMap<>((Map<String, Object>) worker.get("spec"));
             spec.put("pom", pom);
             worker.put("spec", spec);
-            return new Packaging(plugin, J.obj("worker", worker), inputs, outputs, key, program, scansMain);
+            return new Packaging(
+                    plugin, J.obj("worker", worker), inputs, outputs, key, program, scansMain, extension, runArgs);
         }
     }
 
@@ -1039,7 +1065,17 @@ final class Plugins {
         // a runnable layout, not a lone jar.
         List<Object> outs = new ArrayList<>();
         for (String dir : besideJar(a)) outs.add(J.obj("name", outputName(dir), "path", dir, "kind", "dir"));
-        return new Packaging(id, run, ins, outs, key, program, scanMain);
+        // The artifact's extension ([packaging] artifact-extension: IntelliJ's plugin zip), jar by default.
+        String ext = shape == null || shape.artifactExtension() == null || shape.artifactExtension().isBlank()
+                ? "jar"
+                : shape.artifactExtension();
+        // What the plugin's own tooling passes a run of the program ([packaging]
+        // run-system-properties: Grails's grails.project.target.dir), as -D flags before -jar.
+        List<String> runArgs = new ArrayList<>();
+        if (shape != null && shape.runSystemProperties() != null) {
+            new TreeMap<>(shape.runSystemProperties()).forEach((k, v) -> runArgs.add("-D" + k + "=" + v));
+        }
+        return new Packaging(id, run, ins, outs, key, program, scanMain, ext, List.copyOf(runArgs));
     }
 
     /**

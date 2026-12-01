@@ -75,12 +75,17 @@ final class CaseLaunches {
         }
         // What the project's tests see is its own test classpath; the launcher and engines jk adds,
         // and what only they bring, load beside jk's runner below it (CaseRun, TestBoot).
+        // A jar the member's plugins provide that plugs into the JUnit Platform (IntelliJ's test
+        // framework registers a launcher session listener) needs the launcher on its class path.
         List<Resolutions.Pkg> own = new ArrayList<>(a.r.testRuntime());
-        own.removeAll(a.r.testRunner());
+        boolean beside = PluginProvided.plugsIntoLauncher(a.provided.testRuntime());
+        if (!beside) own.removeAll(a.r.testRunner());
         Planner.addPackages(common, own, "classpath");
-        Planner.addPackages(common, a.r.testRunner(), CaseRun.RUNNER_CLASSPATH);
-        // What the member's plugin steps hand every test JVM (Quarkus's serialized test model).
+        if (!beside) Planner.addPackages(common, a.r.testRunner(), CaseRun.RUNNER_CLASSPATH);
+        // What the member's plugin steps hand every test JVM (Quarkus's serialized test model), and
+        // the jars its plugins provide them (the IntelliJ distribution, PluginProvided).
         common.addAll(a.testJvmInputs);
+        common.addAll(a.provided.testRuntime().inputs());
         Map<String, Object> workerJars = workerJars(a, common);
         List<String> testIds = new ArrayList<>();
         CoverageTools.@Nullable Jacoco jacoco = null;
@@ -333,6 +338,8 @@ final class CaseLaunches {
                 new ArrayList<Object>(jvms.jvmArgs()),
                 JvmModules.SPEC,
                 JvmModules.spec(JvmModules.of(a.b, a.m.dir())),
+                PluginProvided.SPEC,
+                a.provided.testRuntime().spec(),
                 "trailingJvmArgs",
                 new ArrayList<Object>(jvms.fork().trailing()),
                 "jvms",
