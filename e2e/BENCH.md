@@ -4298,3 +4298,24 @@ mockito-core's one failure was its jar test: the tests now read the jar, which l
 dispatcher class out. **Possible loss**: mockito-core's sampled peak 145 MiB higher (the jar
 action now runs before the tests read it; one run each at different loads, not settled). The
 test-runner change keys every suite anew once (KeyContract SUITE recorded).
+
+## Branch `member-wins`: a sibling member serves a published edge onto its coordinate (2026-11-30, worker S33)
+
+Ticket JK-W9QVV; `docs/scoreboard.md` fix 40, ticket 50. BocaBox (24 cores, 30 GiB),
+`TestRealProjects`, the Go jk only, every run under `/var/tmp/jkd-heavy.lock`, other workers'
+runs beside it outside the lock; one run per cell: no timing claim beyond "not visibly worse".
+
+| row, `jk test` step | before (branch `excludes`, S29's run) | this branch | reference |
+|---|---|---|---|
+| guava (guava-testlib + guava-tests) | 1,723,779 / 1 / 519, 522.7 s, 5,354 MiB (load 1.9) | 1,723,780 / 0 / 519, 527.5 s, 5,572 MiB (load 3.8; tests on temurin-17.0.20.1) | Maven 3.9.11: 1,723,780 / 0 / 519, 363.9 s, 4,764 MiB (load 1.8) |
+| gson (regression check) | 4631 / 2 / 489, 15.1 s, 1.3 GiB (scoreboard row) | 4631 / 2 / 489, 9.8 s, 1,304 MiB (load 1.0) | Maven fails 4621 / 0 / 19 |
+
+The one guava failure was `WriteReplaceOverridesTest`: guava-tests' test class path held
+`guava-33.4.8-jre.jar` (from Truth 1.4.5, Caliper 1.0-beta-3 and its modules, Jimfs 1.3.1 and
+dagger-producers) after the member guava's classes, and the test loads every class its loader can
+list, `ImmutableMultisetGwtSerializationDependencies` included, which only that jar has. Now absent
+from the class path; a fresh lock's guava-tests section keeps one published Guava, 32.1.3, for the
+processor path only (Error Prone's; it was 33.4.8 there, raised by the test graph). **Possible loss**: the sampled tree peak 218 MiB higher (one run each, loads 3.8 against
+1.9; nothing in the change adds to the test JVMs). guava's guard step fails on guava-gwt's
+`ForceGuavaCompilationEntryPoint` (gwt-user is a test dependency; guava's POM excludes that source
+from compilation, import note 23), as before.

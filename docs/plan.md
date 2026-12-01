@@ -901,7 +901,10 @@ branch `excludes` (worker S29, JK-FDN50, JK-JEMQR): `jk import` carries Surefire
 excludes (`regex:` patterns, `nested-classes` where a POM's own excludes drop the default) and
 Gradle's test include, `java-test-fixtures` jar classpath and jar excludes as `[java.test]
 include-classes`, `exclude-classes`, `nested-classes`, `on-jar` and `[java.jar] exclude`, which
-the pack honours: guava 1,723,779/1/519 (Maven 1,723,780/0/519), mockito-core 2213/0/74. Not done:
+the pack honours: guava 1,723,779/1/519 (Maven 1,723,780/0/519), mockito-core 2213/0/74. Since
+branch `member-wins` (worker S33, JK-W9QVV) a member's own solve lets the siblings it reaches serve
+a published edge onto their coordinates (main and test graphs; a frozen older lock drops such rows):
+guava 1,723,780/0/519, Maven's exactly. Not done:
 a sibling's tests on a member's jar (scoreboard ticket 51). Tests: `TestJavaRunnerOutOfTheTestsView`, `TestJavaVintageClassByClass`,
 `TestThreadTest`, `ClassByClassTest`, `TestRunnerOnlyRowsTest`.
 

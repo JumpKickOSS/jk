@@ -197,8 +197,8 @@ Each row's cause as the earlier branches found it, in one line (the numbers are 
   guava-testlib 859,128/0/1 (Maven 859,117 run) and, run alone (`-m guava-tests -X`),
   guava-tests 864,696/8/519 (Maven 865,182 run; Maven skips 519 over both members, jk 519 and 1): 7 of the 8 failures
   and the 41 cases more are classes guava's Surefire `<excludes>` leave out (`*PackageSanityTests*`,
-  `*Tester`, `$<n>`), which the import does not carry (ticket 38); `WriteReplaceOverridesTest` is
-  unread. **The row still fails**: jkd holds every case of the run and was killed by this box's
+  `*Tester`, `$<n>`), which the import does not carry (ticket 38); `WriteReplaceOverridesTest` was
+  a published Guava on guava-tests' test class path (fixed, fix 40: 1,723,780/0/519 over both members). **The row still fails**: jkd holds every case of the run and was killed by this box's
   10 GiB memory cgroup at 7.5–10 GiB resident (ticket 37; guava-tests alone: jkd 6.7 GiB, its test
   JVM 2.0 GB), so guard and graph answer after it found no daemon; and the test wall is a loss:
   879 s for both members (jkd killed at the end) against Maven's 509 s, guava-tests alone 630 s
@@ -340,6 +340,7 @@ own classpath and selection read from a copy of mockito with Develocity removed,
 | 37 | jk's root scan ran a static nested class an engine reports as a class of its own (only Vintage's were left out). Surefire's default `**/*$*` and Gradle's detection never do: Gradle ran `StrictnessTest` and the `@Nested` classes, never `StrictnessTest$StrictStubs` and the other examples its test launches and expects to fail. `MemberClasses` (was `VintageMemberClasses`) now leaves them out for every engine; `@Nested` classes sit under their outer class and run | mockito-junit-jupiter: 4 failures → 0, 42/0/5 as Gradle's 47 run, 5 skipped; assertj: 95 skips → 36 (Maven 44) | `test-runner` `MemberClasses` | `MemberClassesTest`, `TestJavaNestedClassesLeftOut` |
 | 38 | Tests with a `module-info.java` of their own ran on the class path against their siblings' classes trees, where gson's descriptor (fix 13: `META-INF/versions/9/`) makes no module. Such a member's test action now reads the siblings' jars (as Maven's verify and Gradle give tests jars; other members keep the classes trees, so their edit-test loop pays no jar), and the test JVM puts the test classes and the modules they require, transitively, on `--module-path` with `--add-modules <it>`, the rest on the class path, no `--add-opens` | gson test-jpms: 6 failures → 1 (11/1/0; ticket 44) | `PH/TestModules`, `PH/CaseLaunches`, `PH/SiblingGraph.siblings(…, packaged, …)`, `PH/CaseRun` | `TestModulesTest`, `TestJavaTestModuleOnItsSiblingsJars` |
 | 39 | Surefire's `<includes>`/`<excludes>` were rows (a `%regex[...]` not even an exclude) and a POM's own excludes, which replace Surefire's default `**/*$*`, did not make nested classes run; Gradle's test `include`, a test classpath holding the project's jar (`java-test-fixtures`) and `jar { exclude(...) }` were not read. Now `[java.test] include-classes` (Surefire's defaults where a POM declares only excludes), `exclude-classes` with `regex:` patterns over the binary name, `nested-classes`, `on-jar` (the tests read the member's jar) and `[java.jar] exclude` (globs over entry paths), each honoured by the pack (JK-FDN50, JK-JEMQR; branch `excludes`, worker S29) | guava 1,723,824/8/520 → 1,723,779/1/519 (Maven 1,723,780/0/519); mockito-core 2213/1/74 → 2213/0/74, exit 0 | `mvn/TestPlugins`, `gradle/GradleModuleSettings`, the model script, `ManifestBuildTable`, `ManifestJar`, `test/JUnitClassFilter`, `test/ForkSpec`, `testrunner/MemberClasses`, `PH/CaseLaunches`, `PH/PackageActions`, `PH/JarExcludes` | `PomTestPluginImportTest` (guava's POM), `GradleModelImporterTest`, `JUnitClassFilterTest`, `MemberClassesTest`, `JarExcludesTest`, `JkBuildParserProjectTest`, `TestJavaDeclaredTestClassSelection`, `TestJavaTestsReadTheJar` (both fail on main's pack) |
+| 40 | The pack host solves each member on its own, and that solve served only the member's own coordinate from the workspace: guava-tests reaches the member guava through guava-testlib, while Truth, Caliper, Jimfs and Dagger's POMs ask for `com.google.guava:guava`, so a published `guava-33.4.8-jre.jar` sat on its test class path behind the member's classes, and `WriteReplaceOverridesTest` loaded `ImmutableMultisetGwtSerializationDependencies`, a class only that jar has. The siblings a member reaches over its workspace dependencies (main and test) now serve such edges in its main and test graphs, as Maven's reactor and Gradle's project substitution do (the processor path keeps the published tool's, fix 18); a lock written before, read frozen, drops those rows from the same classpaths (JK-W9QVV, branch `member-wins`, worker S33) | guava 1,723,779/1/519 → 1,723,780/0/519, Maven's exactly | `resolver/LockOrchestrator.withSiblingModules`, `PH/Resolutions` | `LockOrchestratorWorkspaceSubstitutionTest`, `ResolutionsTest`, `TestJavaSiblingServesTransitiveEdge` |
 
 ## Branch `gowall` (2026-11-30): the Go rows against the go command
 
@@ -548,7 +549,7 @@ JK-PKE6F passed 3 times each beside a 24-thread burner (load 26) and beside a 4 
     journal's details transcript, the run's results in memory) should be bounded or streamed. Go
     side (not this branch's). Reproduce: `-run 'TestRealProjects/guava$'`, or `jk test -m
     guava-tests -X` on an imported guava.
-38. (fixed on branch `excludes`, fix 39: guava-tests' 7 of 8 failures and the 41 cases more gone; `WriteReplaceOverridesTest` is ticket 50) **Maven import: Surefire `<includes>`/`<excludes>` are not carried.** guava's POM excludes
+38. (fixed on branch `excludes`, fix 39: guava-tests' 7 of 8 failures and the 41 cases more gone; `WriteReplaceOverridesTest` was ticket 50, fixed) **Maven import: Surefire `<includes>`/`<excludes>` are not carried.** guava's POM excludes
     `%regex[.*PackageSanityTests.*.class]`, `%regex[.*Tester.class]` and `%regex[.*[$]\d+.class]`
     (and includes nested classes, which Surefire's default excludes); jk runs those classes: 7 of
     guava-tests' 8 failures and 41 cases more, and likely guava-testlib's 12. Map them to the
@@ -619,7 +620,9 @@ JK-PKE6F passed 3 times each beside a 24-thread burner (load 26) and beside a 4 
 49. **mockito's `OsgiTest`** needs bnd-built OSGi bundles (mockito-core's `bundle {}` manifest,
     two extra source sets packaged as bundles) and `-DtestRuntimeBundles` from a Gradle
     `CommandLineArgumentProvider`: no OSGi support in the pack (a battery to file).
-50. **guava-tests' `WriteReplaceOverridesTest` sees an older Guava.** It scans every class its
+50. (fixed on branch `member-wins`, fix 40: the published jar came from Truth, Caliper, Jimfs and Dagger's
+    edges onto `com.google.guava:guava`, which a member's own solve did not give the sibling; guava
+    1,723,780/0/519) **guava-tests' `WriteReplaceOverridesTest` sees an older Guava.** It scans every class its
     loader can see; jk's test class path for guava-tests holds an external `guava-3x.x-jre.jar`
     beside the workspace's guava (both 32.1.3 and 33.4.8 were in the run's store, each with
     `ImmutableMultisetGwtSerializationDependencies`, the class it names), where Maven's reactor
