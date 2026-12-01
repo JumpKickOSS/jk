@@ -140,6 +140,9 @@ type Manager struct {
 	closed bool
 
 	memo *planMemo // planning answers reused without the host (plancache.go)
+	// lastReads is the read set that last matched, by stable key (action.Key -> its JSON): a
+	// lookup tries it first (reads.go).
+	lastReads sync.Map
 
 	stopReap context.CancelFunc
 	reapDone chan struct{}

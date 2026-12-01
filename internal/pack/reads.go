@@ -1,6 +1,7 @@
 package pack
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -11,9 +12,12 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"jumpkick.build/jk/internal/action"
+	"jumpkick.build/jk/internal/fstamp"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -29,6 +33,16 @@ import (
 // key item by what the plan gave it. since, when set, is when the run started: a file changed
 // after it is not keyed, and why says so. why is also set for a name the plan cannot value.
 func (x *Executor) readsWith(pa *PlannedAction, spec action.Spec, rs *protocol.ExecReads, since time.Time) (out action.Spec, why string) {
+	return x.readsWithMemo(pa, spec, rs, since, nil)
+}
+
+// readMemo holds what one lookup valued (file and listing tokens by path): the read sets of a
+// key mostly name the same files, and within one lookup each is valued once. It is never kept
+// past the lookup: a file an earlier action of the job writes is valued again by a later one.
+type readMemo map[string]string
+
+// readsWithMemo is readsWith, valuing each file and listing once through memo (nil: no memo).
+func (x *Executor) readsWithMemo(pa *PlannedAction, spec action.Spec, rs *protocol.ExecReads, since time.Time, memo readMemo) (out action.Spec, why string) {
 	inputs := map[string]string{}
 	env := map[string]string{}
 	for _, n := range rs.Env {
@@ -40,15 +54,30 @@ func (x *Executor) readsWith(pa *PlannedAction, spec action.Spec, rs *protocol.E
 	}
 	for _, f := range rs.Files {
 		abs := filepath.Clean(f)
-		tok, mod := readToken(abs)
-		if !since.IsZero() && mod.After(since) {
-			return action.Spec{}, keySpelling(pa, abs) + " changed while " + pa.ID + " ran"
+		tok, seen := memo["f\x00"+abs]
+		if !seen {
+			var mod time.Time
+			tok, mod = readToken(abs)
+			if !since.IsZero() && mod.After(since) {
+				return action.Spec{}, keySpelling(pa, abs) + " changed while " + pa.ID + " ran"
+			}
+			if memo != nil {
+				memo["f\x00"+abs] = tok
+			}
 		}
 		inputs["read:"+keySpelling(pa, abs)] = tok
 	}
 	for _, d := range rs.Dirs {
 		abs := filepath.Clean(d.Path)
-		inputs["listing:"+keySpelling(pa, abs)] = listingToken(abs, d.Except)
+		k := "d\x00" + abs + "\x00" + strings.Join(d.Except, "\x00")
+		tok, seen := memo[k]
+		if !seen {
+			tok = listingToken(abs, d.Except)
+			if memo != nil {
+				memo[k] = tok
+			}
+		}
+		inputs["listing:"+keySpelling(pa, abs)] = tok
 	}
 	for _, m := range rs.Material {
 		i := slices.IndexFunc(pa.Key.Readable, func(k protocol.KeyItem) bool { return k.Name == m })
@@ -68,6 +97,7 @@ func (x *Executor) readsWith(pa *PlannedAction, spec action.Spec, rs *protocol.E
 // readToken is a read file's token, its content's digest (absent, or unreadable), and when it
 // was last modified (zero when it is not there).
 func readToken(abs string) (string, time.Time) {
+	readsValued.Add(1)
 	fi, err := os.Stat(abs)
 	if errors.Is(err, fs.ErrNotExist) {
 		return "absent", time.Time{}
@@ -82,8 +112,38 @@ func readToken(abs string) (string, time.Time) {
 	return d, fi.ModTime()
 }
 
+// readsValued counts the read files valued (tests).
+var readsValued atomic.Int64
+
+// listings remembers listing tokens by directory and exception list while the directory's stamp
+// holds and is past its racy window: an entry added or removed moves the stamp, so a lookup of an
+// unchanged directory costs a stat.
+var listings sync.Map // string -> stampedDigest
+
+// listingsRead counts the directories listing tokens were read from (tests).
+var listingsRead atomic.Int64
+
 // listingToken is a directory's names, less except, as one digest; absent when it is not there.
 func listingToken(abs string, except []string) string {
+	key := abs + "\x00" + strings.Join(except, "\x00")
+	st, fi, err := fstamp.Stat(abs)
+	if err == nil && fi.IsDir() {
+		if v, ok := listings.Load(key); ok && v.(stampedDigest).stamp == st {
+			return v.(stampedDigest).digest
+		}
+	}
+	tok := readListing(abs, except)
+	if err == nil && fi.IsDir() && !st.Racy(time.Now(), windowOf(st)) {
+		if after, _, err := fstamp.Stat(abs); err == nil && after == st {
+			listings.Store(key, stampedDigest{stamp: st, digest: tok})
+		}
+	}
+	return tok
+}
+
+// readListing is listingToken read from the directory.
+func readListing(abs string, except []string) string {
+	listingsRead.Add(1)
 	es, err := os.ReadDir(abs)
 	if errors.Is(err, fs.ErrNotExist) {
 		return "absent"
@@ -121,16 +181,28 @@ func keySpelling(pa *PlannedAction, abs string) string {
 func (x *Executor) lookupReads(ctx context.Context, pa *PlannedAction, stable action.Spec, want action.Want) (*action.Record, action.Spec) {
 	c := x.m.cfg.Cache
 	want.LocalOnly = true // a read set's key is this host's alone
-	for _, raw := range c.ReadSets(stable.Key) {
+	sets := c.ReadSets(stable.Key)
+	// The set that matched last is tried first: the shell a developer is in now.
+	if v, ok := x.m.lastReads.Load(stable.Key); ok {
+		for i, raw := range sets {
+			if i > 0 && bytes.Equal(raw, v.([]byte)) {
+				sets = append([]json.RawMessage{raw}, append(sets[:i:i], sets[i+1:]...)...)
+				break
+			}
+		}
+	}
+	memo := readMemo{}
+	for _, raw := range sets {
 		var rs protocol.ExecReads
 		if json.Unmarshal(raw, &rs) != nil || rs.Empty() {
 			continue
 		}
-		spec, why := x.readsWith(pa, stable, &rs, time.Time{})
+		spec, why := x.readsWithMemo(pa, stable, &rs, time.Time{}, memo)
 		if why != "" {
 			continue
 		}
 		if r, ok := c.Restorable(ctx, spec.Key, want); ok {
+			x.m.lastReads.Store(stable.Key, []byte(raw))
 			return r, spec
 		}
 	}

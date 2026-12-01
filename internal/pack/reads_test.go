@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/action"
+	"jumpkick.build/jk/internal/fstamp"
 	"jumpkick.build/jk/internal/sched"
 	"jumpkick.build/jk/protocol"
 )
@@ -142,3 +143,115 @@ func TestReadsRefuseAFileChangedDuringTheRun(t *testing.T) {
 }
 
 func ptr(s string) *string { return &s }
+
+// TestReadSetsValueEachFileOncePerLookup: the read sets of one key mostly name the same files;
+// one lookup values each file once, whatever the number of sets, and a later lookup values it
+// again (an action earlier in the job may have written it).
+func TestReadSetsValueEachFileOncePerLookup(t *testing.T) {
+	root := t.TempDir()
+	shared := filepath.Join(root, "shared.txt")
+	if err := os.WriteFile(shared, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	x := &Executor{opts: RunOptions{LookupEnv: func(k string) (string, bool) { return k, true }}}
+	pa := &PlannedAction{Root: root, Dir: root}
+	sets := []*protocol.ExecReads{
+		{Env: []string{"A"}, Files: []string{shared}},
+		{Env: []string{"B"}, Files: []string{shared}},
+		{Env: []string{"C"}, Files: []string{shared}},
+	}
+	before := readsValued.Load()
+	memo := readMemo{}
+	for _, rs := range sets {
+		if _, why := x.readsWithMemo(pa, action.Spec{}, rs, time.Time{}, memo); why != "" {
+			t.Fatal(why)
+		}
+	}
+	if n := readsValued.Load() - before; n != 1 {
+		t.Errorf("one lookup over %d sets naming one file valued it %d times", len(sets), n)
+	}
+	before = readsValued.Load()
+	if _, why := x.readsWithMemo(pa, action.Spec{}, sets[0], time.Time{}, readMemo{}); why != "" || readsValued.Load()-before != 1 {
+		t.Errorf("a second lookup did not value the file again")
+	}
+}
+
+// TestReadSetLookupSeesEveryChange: the stat shortcuts of a lookup (the digest memo, the listing
+// memo) never answer for what moved between runs: a read file rewritten with the same size and its
+// old modification time put back, inside its file system's window and after it was remembered; a
+// variable the set read changing value or going unset; a name added to a listed directory.
+func TestReadSetLookupSeesEveryChange(t *testing.T) {
+	defer func(w time.Duration) { racyWindow = w }(racyWindow)
+	racyWindow = -1
+	root := t.TempDir()
+	w := fstamp.Probe(root)
+	file := filepath.Join(root, "data", "golden.txt")
+	dir := filepath.Dir(file)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write := func(s string, at time.Time) {
+		t.Helper()
+		if err := os.WriteFile(file, []byte(s), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if !at.IsZero() {
+			if err := os.Chtimes(file, at, at); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	env := map[string]string{"READ": "a"}
+	x := &Executor{opts: RunOptions{LookupEnv: func(k string) (string, bool) { v, ok := env[k]; return v, ok }}}
+	pa := &PlannedAction{Root: root, Dir: root}
+	rs := &protocol.ExecReads{Env: []string{"READ"}, Files: []string{file}, Dirs: []protocol.ReadDir{{Path: dir}}}
+	key := func() action.Key {
+		t.Helper()
+		spec, why := x.readsWithMemo(pa, action.Spec{}, rs, time.Time{}, readMemo{})
+		if why != "" {
+			t.Fatal(why)
+		}
+		return spec.Key
+	}
+	write("aaaa", time.Time{})
+	fi, _ := os.Stat(file)
+	mtime := fi.ModTime()
+	k1 := key()
+	write("bbbb", mtime) // inside the window: same size, same time
+	k2 := key()
+	if k2 == k1 {
+		t.Fatal("a same-size rewrite inside the window kept the key")
+	}
+	time.Sleep(min(w, 2*time.Second) + 50*time.Millisecond)
+	if key() != k2 {
+		t.Fatal("an unchanged file moved the key")
+	}
+	listed := listingsRead.Load()
+	if key() != k2 {
+		t.Fatal("unchanged again moved the key")
+	}
+	if listingsRead.Load() != listed {
+		t.Error("an unchanged directory, past its window, was listed again")
+	}
+	write("cccc", mtime) // remembered by now: the change time still moves
+	k3 := key()
+	if k3 == k2 {
+		t.Fatal("a same-size rewrite of a remembered file kept the key")
+	}
+	env["READ"] = "b"
+	k4 := key()
+	if k4 == k3 {
+		t.Fatal("the variable read changed and the key did not")
+	}
+	delete(env, "READ")
+	if k5 := key(); k5 == k4 || k5 == k3 {
+		t.Fatal("the variable read went unset and the key did not move")
+	}
+	env["READ"] = "b"
+	if err := os.WriteFile(filepath.Join(dir, "new.txt"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if key() == k4 {
+		t.Fatal("a name added to the listed directory kept the key")
+	}
+}
