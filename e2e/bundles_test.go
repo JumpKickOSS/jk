@@ -476,8 +476,9 @@ base = "`+reg.host()+`/e2e/base:25-jre"
 	if r.code != 0 {
 		t.Fatalf("jk image --registry: %s", r)
 	}
-	if m, ok := reg.manifest("hello", "1.2.0"); !ok || !strings.Contains(string(m.body), "layers") {
-		t.Errorf("the registry holds no hello:1.2.0 manifest after the push (%v)", ok)
+	// Tagged with the version the build ships: the next release's snapshot outside git.
+	if m, ok := reg.manifest("hello", "1.2.0-SNAPSHOT"); !ok || !strings.Contains(string(m.body), "layers") {
+		t.Errorf("the registry holds no hello:1.2.0-SNAPSHOT manifest after the push (%v)", ok)
 	}
 
 	r = e.jk(dir, "image", "--registry", reg.host(), "--sigstore")

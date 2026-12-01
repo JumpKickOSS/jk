@@ -29,7 +29,7 @@ Implementation-Title = "App"
 	if t.Failed() {
 		t.Fatalf("diagnostics: %v", b.diagnostics())
 	}
-	manifest := jarManifest(t, out, "app-0.1.0.jar")
+	manifest := jarManifest(t, out, "app-0.1.0-SNAPSHOT.jar")
 	for _, want := range []string{"Automatic-Module-Name: com.example.app", "Implementation-Title: App"} {
 		if !strings.Contains(manifest, want) {
 			t.Errorf("the jar's manifest has no %q:\n%s", want, manifest)
@@ -41,7 +41,7 @@ Automatic-Module-Name = "com.example.renamed"
 `)
 	did, _ = b.build()
 	expect(t, "rebuild", did, map[string]string{"compile": "cached", "jar": "ran"})
-	if m := jarManifest(t, out, "app-0.1.0.jar"); !strings.Contains(m, "Automatic-Module-Name: com.example.renamed") || strings.Contains(m, "Implementation-Title") {
+	if m := jarManifest(t, out, "app-0.1.0-SNAPSHOT.jar"); !strings.Contains(m, "Automatic-Module-Name: com.example.renamed") || strings.Contains(m, "Implementation-Title") {
 		t.Errorf("after the change the manifest is:\n%s", m)
 	}
 }

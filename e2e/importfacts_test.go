@@ -70,7 +70,7 @@ func TestJavaImportCompilerExcludes(t *testing.T) {
 	more, _ := filepath.Glob(filepath.Join(dir, "target", "gwtish-1.0.0-SNAPSHOT.jar"))
 	jars = append(jars, more...)
 	if len(jars) != 1 {
-		t.Fatalf("want one gwtish-1.0.0.jar under target/, found %v", jars)
+		t.Fatalf("want one gwtish-1.0.0-SNAPSHOT.jar under target/, found %v", jars)
 	}
 	entries := jarEntries(t, jars[0])
 	if !slices.Contains(entries, "com/acme/Lib.gwt.xml") || slices.Contains(entries, "com/acme/ForceCompilation.gwt.xml") {

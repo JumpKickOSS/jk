@@ -61,13 +61,13 @@ class WhereTest {
 	}
 	var jar string
 	_ = filepath.WalkDir(out, func(p string, e fs.DirEntry, err error) error {
-		if err == nil && strings.HasSuffix(p, "app-0.1.0.jar") {
+		if err == nil && strings.HasSuffix(p, "app-0.1.0-SNAPSHOT.jar") {
 			jar = p
 		}
 		return nil
 	})
 	if jar == "" {
-		t.Fatalf("no app-0.1.0.jar under %s", out)
+		t.Fatalf("no app-0.1.0-SNAPSHOT.jar under %s", out)
 	}
 	z, err := zip.OpenReader(jar)
 	if err != nil {
