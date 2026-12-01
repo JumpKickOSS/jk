@@ -84,9 +84,11 @@ func diagnosticWith(ds []protocol.Diagnostic, code, text string) *protocol.Diagn
 // TestJavaSplitRaceRunsApart proves a split suite whose classes race on a file in the working
 // directory its test JVMs share is green, honestly: the class that failed runs again alone (no
 // other JVM of the module running) within the same step, its cases are reported passed on a
-// rerun (attempt 2, its class container passedOnRerun) with an info diagnostic naming it, and
-// the next run keeps it apart from the start (no rerun). A class that fails on its own is still
-// red, reported once.
+// rerun (attempt 2, its class container passedOnRerun) with an info diagnostic naming it. The
+// next run keeps it together in a JVM of its own beside the others; here its partner (which won
+// the first race and is not remembered) runs beside it at once, slowest first, so they race again
+// and the one that failed passes alone again: a class that raced even so runs apart from then on,
+// and the run after reruns nothing. A class that fails on its own is still red, reported once.
 func TestJavaSplitRaceRunsApart(t *testing.T) {
 	d, home := setup(t)
 	dir := splitFixture(t)
@@ -129,7 +131,8 @@ func TestJavaSplitRaceRunsApart(t *testing.T) {
 		t.Errorf("first build: no race class container marked passedOnRerun")
 	}
 
-	// The same tests again: the class that failed apart runs apart from the start.
+	// The same tests again: the remembered class runs in a JVM of its own beside the others, its
+	// partner among them, slowest first: they race again, and the loser passes alone again.
 	b.force = true
 	did, _ = b.build()
 	expect(t, "second build", did, map[string]string{"test": "ran"})
@@ -137,15 +140,31 @@ func TestJavaSplitRaceRunsApart(t *testing.T) {
 	if got["RaceOneTest passed"]+got["RaceTwoTest passed"] != 2 {
 		t.Errorf("second build: race classes %v, want both passed", got)
 	}
-	if dg := diagnosticWith(b.diagnostics(), "java:test-run-apart", "passed when run apart"); dg != nil {
-		t.Errorf("second build reran: %s", dg.Message)
+	if diagnosticWith(b.diagnostics(), "java:test-run-apart", "kept together in one test JVM beside") == nil {
+		t.Errorf("second build: no diagnostic saying which classes ran together beside the others; %v", b.diagnostics())
 	}
-	if diagnosticWith(b.diagnostics(), "java:test-run-apart", "kept apart") == nil {
-		t.Errorf("second build: no diagnostic saying which classes ran apart; %v", b.diagnostics())
+	if diagnosticWith(b.diagnostics(), "java:test-run-apart", "run apart from now on") == nil &&
+		diagnosticWith(b.diagnostics(), "java:test-run-apart", "passed when run apart") == nil {
+		t.Errorf("second build: the race beside the others was not answered; %v", b.diagnostics())
+	}
+
+	// Once more: what raced even beside the others runs apart, or both run together; no rerun.
+	did, _ = b.build()
+	expect(t, "third build", did, map[string]string{"test": "ran"})
+	got = outcomesOf(b.cases())
+	if got["RaceOneTest passed"]+got["RaceTwoTest passed"] != 2 {
+		t.Errorf("third build: race classes %v, want both passed", got)
+	}
+	if dg := diagnosticWith(b.diagnostics(), "java:test-run-apart", "passed "); dg != nil {
+		t.Errorf("third build reran: %s", dg.Message)
+	}
+	if diagnosticWith(b.diagnostics(), "java:test-run-apart", "kept apart") == nil &&
+		diagnosticWith(b.diagnostics(), "java:test-run-apart", "kept together") == nil {
+		t.Errorf("third build: no diagnostic saying which classes ran apart or together; %v", b.diagnostics())
 	}
 	for _, c := range b.cases() {
 		if c.Attempt > 1 {
-			t.Errorf("second build: %v at attempt %d", c.Test, c.Attempt)
+			t.Errorf("third build: %v at attempt %d", c.Test, c.Attempt)
 		}
 	}
 
@@ -165,16 +184,16 @@ class BrokenTest {
 }
 `)
 	did, _ = b.build()
-	expect(t, "third build", did, map[string]string{"test": "failed"})
+	expect(t, "fourth build", did, map[string]string{"test": "failed"})
 	got = outcomesOf(b.cases())
 	if got["BrokenTest failed"] != 1 || got["BrokenTest passed"] != 0 {
-		t.Errorf("third build: BrokenTest %v, want one failed case", got)
+		t.Errorf("fourth build: BrokenTest %v, want one failed case", got)
 	}
 	if got["RaceOneTest failed"]+got["RaceTwoTest failed"] != 0 {
-		t.Errorf("third build: race classes %v, want none failed", got)
+		t.Errorf("fourth build: race classes %v, want none failed", got)
 	}
 	if dg := diagnosticWith(b.diagnostics(), "java:test-run-apart", "passed when run apart"); dg != nil {
-		t.Errorf("third build: a broken class was reported passed apart: %s", dg.Message)
+		t.Errorf("fourth build: a broken class was reported passed apart: %s", dg.Message)
 	}
 	var printed int
 	b.mu.Lock()
@@ -185,6 +204,6 @@ class BrokenTest {
 	}
 	b.mu.Unlock()
 	if printed > 1 {
-		t.Errorf("third build: the broken test's output printed %d times, want once", printed)
+		t.Errorf("fourth build: the broken test's output printed %d times, want once", printed)
 	}
 }

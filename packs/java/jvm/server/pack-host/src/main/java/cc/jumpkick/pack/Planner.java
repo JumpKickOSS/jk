@@ -61,6 +61,12 @@ final class Planner {
     static final String KEY_VERSION = "java-" + PackHostMain.VERSION;
     /** The test action's report format: the neutral one jkd reads itself ({@link CaseReport}). */
     static final String REPORT_FORMAT = "jk:jsonl";
+    /**
+     * The test action's live report: the cases of each class that ended with none failed, written
+     * as the suite runs ({@link CaseSpool#liveTo}) in {@link #REPORT_FORMAT}, which jkd reads while
+     * it is written.
+     */
+    static final String LIVE_RESULTS = "test-live";
     /** A compile's diagnostics, one JSON object per line: replayed by test/collect on a cache hit. */
     static final String DIAGNOSTICS_FORMAT = "jk-diagnostics";
     /** javac's plugin syntax is one argument: the name and its options, space-separated. */

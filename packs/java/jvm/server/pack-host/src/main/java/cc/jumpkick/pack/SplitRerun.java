@@ -4,6 +4,7 @@ package cc.jumpkick.pack;
 import cc.jumpkick.host.AtomicWrites;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.PathUtil;
+import cc.jumpkick.run.JkThreads;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -16,7 +17,10 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
@@ -34,9 +38,12 @@ import org.jspecify.annotations.Nullable;
  * {@link #MAX_CLASSES} of them (more is not a race over a file, and the suite is reported failed
  * as it ran). A class that passes so is reported passed, its cases that had failed at attempt 2
  * and its class container {@code passedOnRerun}, with an info diagnostic naming it ({@link
- * #CODE}), never silently; and it is remembered beside the suite's class walls, to run apart from
- * the start in later splits, until its class files change. A class that fails again is reported
- * once, as it first failed: the rerun's cases and output are dropped.
+ * #CODE}), never silently; and it is remembered beside the suite's class walls until its class
+ * files change. Later splits run the remembered classes together, in one JVM of their own beside
+ * the others' (one after another, so they no longer overlap one another); a remembered class that
+ * fails even so, and passes when run alone, runs apart from then on: after the others, with no
+ * other JVM of the suite running. A class that fails again is reported once, as it first failed:
+ * the rerun's cases and output are dropped.
  */
 final class SplitRerun {
 
@@ -46,9 +53,15 @@ final class SplitRerun {
     /** The diagnostic code of what this says. */
     static final String CODE = "java:test-run-apart";
 
-    /** Runs {@code classes} as a pull queue over {@code jvms} test JVMs; the run's exit status. */
+    /** What the memo marks a class that raced even in a JVM of its own beside the others. */
+    static final String APART = "apart";
+
+    /**
+     * Runs {@code classes} as a pull queue over {@code jvms} test JVMs, workers {@code first} on;
+     * the run's exit status.
+     */
     interface Runner {
-        int run(List<String> classes, int jvms) throws IOException, InterruptedException;
+        int run(List<String> classes, int jvms, int first) throws IOException, InterruptedException;
     }
 
     private final CaseSpool spool;
@@ -57,8 +70,10 @@ final class SplitRerun {
     private final Path classes;
     private final @Nullable Path memo;
     private final boolean enabled;
-    /** The classes this run keeps apart, as the memo says ({@link #split}). */
+    /** The classes this run keeps out of the split, as the memo says ({@link #split}). */
     private Set<String> kept = Set.of();
+    /** Those of {@link #kept} that run apart, after the others; the rest run together beside them. */
+    private Set<String> apart = Set.of();
 
     /**
      * The rerun of the suite {@code spec} plans, its cases in {@code spool}, its test classes in
@@ -75,17 +90,23 @@ final class SplitRerun {
         this.enabled = !Boolean.FALSE.equals(spec.get("rerunApart"));
     }
 
-    /** Where a suite's classes kept apart are remembered: beside its walls ({@code readsFile}). */
+    /** Where a suite's classes kept out of the split are remembered: beside its walls ({@code readsFile}). */
     static Path memoFile(Path readsFile) {
         return readsFile.resolveSibling(readsFile.getFileName() + ".apart");
     }
 
     /**
-     * The classes of {@code queue} the split runs over its JVMs: all but those the memo keeps
-     * apart, which {@link #run} runs after them in one JVM.
+     * The classes of {@code queue} the split runs over its JVMs: all but those the memo keeps out,
+     * which {@link #run} runs together beside them, or apart after them.
      */
     List<String> split(List<String> queue) {
-        kept = memo == null ? Set.of() : read(memo, classes, queue);
+        Map<String, Boolean> remembered = memo == null ? Map.of() : read(memo, classes, queue);
+        kept = new TreeSet<>(remembered.keySet());
+        Set<String> alone = new TreeSet<>();
+        remembered.forEach((c, a) -> {
+            if (a) alone.add(c);
+        });
+        apart = alone;
         if (kept.isEmpty()) return queue;
         List<String> rest = new ArrayList<>(queue);
         rest.removeAll(kept);
@@ -93,16 +114,56 @@ final class SplitRerun {
     }
 
     /**
-     * The split: {@code rest} over {@code jvms} JVMs, then the classes kept apart in one JVM, with
-     * no other running. The first non-zero exit status, else 0.
+     * The split: {@code rest} over {@code jvms} JVMs, the classes kept together in one JVM of their
+     * own beside them (one of the {@code jvms}: the last worker id), then those kept apart in one
+     * JVM, with no other running. The first non-zero exit status, else 0.
      */
     int run(List<String> rest, int jvms, Runner runner) throws IOException, InterruptedException {
-        int exit = rest.isEmpty() ? 0 : runner.run(rest, jvms);
-        if (kept.isEmpty()) return exit;
+        List<String> together = new ArrayList<>(kept);
+        together.removeAll(apart);
+        int exit;
+        if (together.isEmpty()) {
+            exit = rest.isEmpty() ? 0 : runner.run(rest, jvms, 1);
+        } else {
+            info.accept("kept together in one test JVM beside the others, as an earlier run found they share state"
+                    + " outside the JVM: " + String.join(", ", together));
+            exit = beside(rest, together, jvms, runner);
+        }
+        if (apart.isEmpty()) return exit;
         info.accept("kept apart from the other test JVMs of this module, as an earlier run found they share state"
-                + " outside the JVM: " + String.join(", ", kept));
-        int apart = runner.run(new ArrayList<>(kept), 1);
-        return exit != 0 ? exit : apart;
+                + " outside the JVM even in a JVM of their own: " + String.join(", ", apart));
+        int alone = runner.run(new ArrayList<>(apart), 1, 1);
+        return exit != 0 ? exit : alone;
+    }
+
+    /**
+     * {@code rest} over all but one of {@code jvms} JVMs and {@code together} in the last, at once;
+     * one after the other when the suite runs one JVM at a time. The first non-zero exit status.
+     */
+    static int beside(List<String> rest, List<String> together, int jvms, Runner runner)
+            throws IOException, InterruptedException {
+        if (jvms < 2 || rest.isEmpty()) {
+            int exit = rest.isEmpty() ? 0 : runner.run(rest, jvms, 1);
+            int group = runner.run(together, 1, 1);
+            return exit != 0 ? exit : group;
+        }
+        Future<Integer> group = JkThreads.platform().submit(() -> runner.run(together, 1, jvms));
+        int exit;
+        try {
+            exit = runner.run(rest, jvms - 1, 1);
+        } catch (IOException | InterruptedException | RuntimeException e) {
+            group.cancel(true);
+            throw e;
+        }
+        int g;
+        try {
+            g = group.get();
+        } catch (ExecutionException e) {
+            if (e.getCause() instanceof IOException io) throw io;
+            if (e.getCause() instanceof RuntimeException r) throw r;
+            throw new IllegalStateException(e.getCause());
+        }
+        return exit != 0 ? exit : g;
     }
 
     /**
@@ -112,13 +173,13 @@ final class SplitRerun {
      * failing class passed apart.
      */
     int rerun(int exit, int jvms, boolean blocked, Runner runner) throws IOException, InterruptedException {
-        List<String> again = again(spool.failedClasses(), kept, jvms, blocked, enabled);
+        List<String> again = again(spool.failedClasses(), apart, jvms, blocked, enabled);
         if (again.isEmpty()) return exit;
         int mark = spool.retryFrom();
         int e;
         quiet.set(true);
         try {
-            e = runner.run(again, 1);
+            e = runner.run(again, 1, 1);
         } finally {
             quiet.set(false);
         }
@@ -127,14 +188,24 @@ final class SplitRerun {
         still.removeAll(passed);
         spool.settleRetry(mark, passed, still);
         if (passed.isEmpty()) return exit;
-        info.accept(passed.size() + (passed.size() == 1 ? " test class" : " test classes")
-                + " passed when run apart from the other test JVMs of this module: they share state outside the JVM"
-                + " (or are flaky); kept together from now on: " + String.join(", ", passed));
-        Set<String> together = new TreeSet<>(kept);
-        together.addAll(passed);
+        Set<String> raced = new TreeSet<>(passed);
+        raced.retainAll(kept);
+        Set<String> fresh = new TreeSet<>(passed);
+        fresh.removeAll(kept);
+        if (!fresh.isEmpty())
+            info.accept(fresh.size() + (fresh.size() == 1 ? " test class" : " test classes")
+                    + " passed when run apart from the other test JVMs of this module: they share state outside the JVM"
+                    + " (or are flaky); kept together from now on: " + String.join(", ", fresh));
+        if (!raced.isEmpty())
+            info.accept(raced.size() + (raced.size() == 1 ? " test class" : " test classes")
+                    + " kept together failed beside the other test JVMs and passed alone; run apart from now on: "
+                    + String.join(", ", raced));
+        Map<String, Boolean> remembered = new TreeMap<>();
+        for (String c : kept) remembered.put(c, apart.contains(c) || raced.contains(c));
+        for (String c : fresh) remembered.put(c, false);
         if (memo != null) {
             try {
-                write(memo, classes, together);
+                write(memo, classes, remembered);
             } catch (IOException unwritten) {
                 // the next split runs them with the others again, and this one reruns them again
             }
@@ -144,13 +215,14 @@ final class SplitRerun {
 
     /**
      * The classes a split run over {@code jvms} JVMs at once runs again apart: those of {@code
-     * failed} not already {@code kept} apart, sorted; none when the rerun is off, the JVMs never
-     * overlapped, the run was {@code blocked}, or more than {@link #MAX_CLASSES} failed.
+     * failed} not already run {@code apart}, sorted; none when the rerun is off, the JVMs never
+     * overlapped, the run was {@code blocked}, or more than {@link #MAX_CLASSES} failed. A class
+     * kept together ran beside the others, and may have raced them.
      */
-    static List<String> again(Set<String> failed, Set<String> kept, int jvms, boolean blocked, boolean enabled) {
+    static List<String> again(Set<String> failed, Set<String> apart, int jvms, boolean blocked, boolean enabled) {
         if (!enabled || jvms < 2 || blocked) return List.of();
         Set<String> out = new TreeSet<>(failed);
-        out.removeAll(kept);
+        out.removeAll(apart);
         return out.size() > MAX_CLASSES ? List.of() : new ArrayList<>(out);
     }
 
@@ -162,38 +234,49 @@ final class SplitRerun {
     }
 
     /**
-     * The classes the memo at {@code file} keeps apart among {@code discovered}: none, and the memo
-     * removed, when any class it names changed (its class files' digest under {@code classes}) or
-     * is gone. A class not discovered (a selection that leaves it out) is not run, and stays.
+     * The classes the memo at {@code file} keeps out of the split among {@code discovered}, each
+     * with whether it runs apart ({@link #APART}) rather than together beside the others: none, and
+     * the memo removed, when any class it names changed (its class files' digest under {@code
+     * classes}) or is gone. A class not discovered (a selection that leaves it out) is not run, and
+     * stays.
      */
-    static Set<String> read(Path file, Path classes, Collection<String> discovered) {
+    static Map<String, Boolean> read(Path file, Path classes, Collection<String> discovered) {
         Map<String, String> remembered = new LinkedHashMap<>();
+        Set<String> alone = new TreeSet<>();
         try {
             for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
-                int tab = line.indexOf('\t');
-                if (tab > 0) remembered.put(line.substring(tab + 1), line.substring(0, tab));
+                String[] f = line.split("\t");
+                if (f.length < 2 || f[0].isEmpty()) continue;
+                remembered.put(f[1], f[0]);
+                if (f.length > 2 && APART.equals(f[2])) alone.add(f[1]);
             }
         } catch (IOException none) {
-            return Set.of();
+            return Map.of();
         }
-        Set<String> out = new TreeSet<>();
+        Map<String, Boolean> out = new TreeMap<>();
         for (Map.Entry<String, String> e : remembered.entrySet()) {
             String now = digest(classes, e.getKey());
             if (now == null || !now.equals(e.getValue())) {
                 forget(file);
-                return Set.of();
+                return Map.of();
             }
-            if (discovered.contains(e.getKey())) out.add(e.getKey());
+            if (discovered.contains(e.getKey())) out.put(e.getKey(), alone.contains(e.getKey()));
         }
         return out;
     }
 
-    /** Remember {@code together} at {@code file}, each with its class files' digest under {@code classes}. */
-    static void write(Path file, Path classes, Set<String> together) throws IOException {
+    /**
+     * Remember {@code kept} at {@code file}: each class with its class files' digest under {@code
+     * classes}, and {@link #APART} when it runs apart.
+     */
+    static void write(Path file, Path classes, Map<String, Boolean> kept) throws IOException {
         StringBuilder sb = new StringBuilder();
-        for (String c : together) {
-            String d = digest(classes, c);
-            if (d != null) sb.append(d).append('\t').append(c).append('\n');
+        for (Map.Entry<String, Boolean> c : kept.entrySet()) {
+            String d = digest(classes, c.getKey());
+            if (d == null) continue;
+            sb.append(d).append('\t').append(c.getKey());
+            if (c.getValue()) sb.append('\t').append(APART);
+            sb.append('\n');
         }
         Files.createDirectories(file.getParent());
         AtomicWrites.replaceIfChanged(file, sb.toString().getBytes(StandardCharsets.UTF_8));

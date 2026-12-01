@@ -46,6 +46,62 @@ class CaseSpoolTest {
         }
     }
 
+    /**
+     * A class that ends with no case failed goes to the live report at once, its cases and then its
+     * containers, and is left out of the results file; a class with a failure, one still running
+     * and one reported during a rerun wait for the results file. Together the two hold every case
+     * once.
+     */
+    @Test
+    void aClassThatPassedIsPublishedAsItEndsAndLeftOutOfTheResults(@TempDir Path tmp) throws IOException {
+        Path live = tmp.resolve("results.live.jsonl");
+        Path report = tmp.resolve("cases.jsonl");
+        try (CaseSpool spool = new CaseSpool(tmp.resolve(".results.cases"))) {
+            spool.liveTo(live, true);
+            spool.add(c("a.GreenTest", "adds", "passed", 3));
+            spool.add(c("a.RedTest", "fails", "failed", 4));
+            spool.add(c("a.GreenTest", "skips", "skipped", 0));
+            spool.add(c("a.RedTest", "passes", "passed", 1));
+            spool.add(c("a.RunningTest", "first", "passed", 1));
+            assertThat(Files.readString(live)).as("nothing ended yet").isEmpty();
+            spool.published("a.GreenTest");
+            spool.published("a.RedTest");
+            assertThat(Files.readAllLines(live, StandardCharsets.UTF_8))
+                    .containsExactly(
+                            "{\"type\":\"test-case\",\"result\":{\"test\":{\"container\":[\"a.GreenTest\"],\"case\":\"adds\"},"
+                                    + "\"outcome\":\"passed\",\"durationMs\":3}}",
+                            "{\"type\":\"test-case\",\"result\":{\"test\":{\"container\":[\"a.GreenTest\"],\"case\":\"skips\"},"
+                                    + "\"outcome\":\"skipped\",\"durationMs\":0}}",
+                            "{\"type\":\"test-container\",\"result\":{\"container\":[\"a.GreenTest\"],\"tests\":2,"
+                                    + "\"failed\":0,\"skipped\":1,\"durationMs\":3}}");
+            int mark = spool.retryFrom();
+            spool.add(c("a.AgainTest", "late", "passed", 1));
+            spool.published("a.AgainTest");
+            spool.settleRetry(mark, Set.of(), Set.of());
+            assertThat(spool.failed()).isEqualTo(1);
+            spool.writeTo(report);
+        }
+        List<String> rest = Files.readAllLines(report, StandardCharsets.UTF_8);
+        assertThat(rest).noneMatch(l -> l.contains("a.GreenTest"));
+        assertThat(rest).filteredOn(l -> l.contains("test-case")).hasSize(4);
+        assertThat(rest).anyMatch(l -> l.contains("test-container") && l.contains("a.RunningTest"));
+        assertThat(Files.readAllLines(live, StandardCharsets.UTF_8)).hasSize(3);
+    }
+
+    /** A selection of methods runs a class whole again after a heap retry: nothing is final early. */
+    @Test
+    void aSelectionOfMethodsPublishesNothing(@TempDir Path tmp) throws IOException {
+        Path live = tmp.resolve("results.live.jsonl");
+        try (CaseSpool spool = new CaseSpool(tmp.resolve(".results.cases"))) {
+            spool.liveTo(live, false);
+            spool.add(c("a.GreenTest", "adds", "passed", 3));
+            spool.published("a.GreenTest");
+            spool.writeTo(tmp.resolve("cases.jsonl"));
+        }
+        assertThat(live).isEmptyFile();
+        assertThat(Files.readString(tmp.resolve("cases.jsonl"))).contains("a.GreenTest");
+    }
+
     @Test
     void writesTheCasesThenTheirContainersCounted(@TempDir Path tmp) throws IOException {
         Path spoolFile = tmp.resolve(".results.cases");

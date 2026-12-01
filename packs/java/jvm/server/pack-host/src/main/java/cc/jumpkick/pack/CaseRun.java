@@ -103,6 +103,8 @@ final class CaseRun {
                 ChildPeak peak = new ChildPeak()) {
             cases = spool;
             childPeak = peak;
+            Path live = x.optionalOutput(Planner.LIVE_RESULTS);
+            if (live != null) spool.liveTo(live, RunnerArgs.leavable(J.strs(spec, "runnerArgs")));
             try {
                 return runSpooled(results);
             } finally {
@@ -195,7 +197,7 @@ final class CaseRun {
         long ranFrom = Clock.SYSTEM.nanos();
         startOnRememberedRung(want, jvms);
         List<String> sel = tags;
-        SplitRerun.Runner again = (c, n) -> runSplit(c, n, cp, childEnv, tmpRoot, scratch, scan, javaHome, reads, sel);
+        SplitRerun.Runner again = (c, n, id) -> runSplit(c, n, id, cp, childEnv, tmpRoot, scratch, scan, javaHome, reads, sel);
         SplitRerun apart = new SplitRerun(spec, spool(), scan, s -> diagnostic("info", SplitRerun.CODE, s), quiet);
         int exit;
         if (!split) {
@@ -589,7 +591,7 @@ final class CaseRun {
                 exit = runOne(argfile, env, javaHome, null);
             } else {
                 SuiteHeapRun.forget(marks(scratch, 1));
-                exit = runSplit(again, 1, cp, env, tmpRoot, scratch, scan, javaHome, reads, tags);
+                exit = runSplit(again, 1, 1, cp, env, tmpRoot, scratch, scan, javaHome, reads, tags);
             }
             if (exit == 0) return 0;
             ranOut.add(next);
@@ -620,11 +622,13 @@ final class CaseRun {
      * A suite split over {@code jvms} JVMs, as jk's launcher splits one ({@code PullWorkerPool}):
      * each pulls the next class from {@code classes} when it is ready ({@code TestRunner --pull}),
      * with a temp root of its own (and a jk home of its own when the suite runs engines:
-     * {@code TestWorkerEnv.forWorker}). A JVM that ends holding a class fails that class.
+     * {@code TestWorkerEnv.forWorker}). A JVM that ends holding a class fails that class. The JVMs
+     * are workers {@code first} on: a group run beside another takes ids of its own.
      */
     private int runSplit(
             List<String> classes,
             int jvms,
+            int first,
             Set<String> cp,
             Map<String, String> env,
             Path tmpRoot,
@@ -638,7 +642,7 @@ final class CaseRun {
         boolean ownHome = J.bool(spec, "workerHomes");
         int perJvm = classesPerJvm(spec);
         List<Future<Integer>> runs = new ArrayList<>();
-        for (int i = 1; i <= jvms; i++) {
+        for (int i = first; i < first + jvms; i++) {
             int id = i;
             Path tmpDir = Files.createDirectories(tmpRoot.resolve("w" + i));
             Path argfile = argfile(
@@ -680,7 +684,7 @@ final class CaseRun {
             } catch (ExecutionException ex) {
                 e = -1;
                 synchronized (errors) {
-                    errors.add("test JVM " + (i + 1) + ": " + ex.getCause());
+                    errors.add("test JVM " + (first + i) + ": " + ex.getCause());
                 }
             }
             if (exit == 0) exit = e;
@@ -726,42 +730,6 @@ final class CaseRun {
                     "the test JVM running " + held + " exited " + e + " before it finished"));
         }
         return e == 0 ? 1 : e;
-    }
-
-    /** One pull JVM's side of the queue: the class it holds, and whether it was told DONE. */
-    private static final class Pull {
-        final int id;
-        final ConcurrentLinkedDeque<String> queue;
-        final WorkerCommands commands;
-        /** The classes this JVM runs before it is told DONE; 0 for no limit. */
-        final int budget;
-
-        private int served;
-        volatile @Nullable String held;
-        volatile boolean done;
-        /** The JVM's hang watch, once it started. */
-        volatile @Nullable TestWatch watch;
-
-        Pull(int id, ConcurrentLinkedDeque<String> queue, WorkerCommands commands, int budget) {
-            this.id = id;
-            this.queue = queue;
-            this.commands = commands;
-            this.budget = budget;
-        }
-
-        /** {@code ready}: the next class, or DONE once the queue is empty or this JVM ran its budget. */
-        void ready() {
-            String next = budget > 0 && served >= budget ? null : queue.pollFirst();
-            if (next != null) served++;
-            held = next == null ? "" : next;
-            if (next != null) {
-                commands.send("RUN " + next);
-            } else {
-                done = true;
-                commands.send("DONE");
-                commands.closeInput();
-            }
-        }
     }
 
     /**
@@ -1026,10 +994,12 @@ final class CaseRun {
         for (int i = 0; i < found.size(); i += 2) {
             if (!found.get(i).equals("engine")) segs.add(found.get(i) + ":" + found.get(i + 1));
         }
-        if (segs.size() == 1 && segs.get(0).startsWith("class:") && ms >= 0) {
-            String c = segs.get(0).substring("class:".length());
+        // Vintage names a top-level class [runner:C].
+        if (segs.size() == 1 && (segs.get(0).startsWith("class:") || segs.get(0).startsWith("runner:")) && ms >= 0) {
+            String c = segs.get(0).substring(segs.get(0).indexOf(':') + 1);
             classWalls.put(c, ms);
             finishedClasses.add(c);
+            spool().published(c);
         }
     }
 

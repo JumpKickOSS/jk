@@ -19,8 +19,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeSet;
 import org.jspecify.annotations.Nullable;
 
@@ -172,7 +174,7 @@ final class CaseLaunches {
         TestJvms.Plan jvms = TestJvms.planSplit(
                 jvmArgs,
                 split,
-                split == 0 ? countFiles(a.m.dir(), a.l.testRoot(), ".java") : 0,
+                split == 0 ? testSources(a.m) : 0,
                 Runtime.getRuntime().availableProcessors(),
                 a.seams.testWidth(),
                 firstHeap);
@@ -187,7 +189,7 @@ final class CaseLaunches {
             jvms = TestJvms.perClass(
                     jvms,
                     jvmArgs,
-                    countFiles(a.m.dir(), a.l.testRoot(), ".java"),
+                    testSources(a.m),
                     Runtime.getRuntime().availableProcessors(),
                     firstHeap);
         }
@@ -228,7 +230,9 @@ final class CaseLaunches {
                 "inputs",
                 ins,
                 "outputs",
-                J.list(J.obj("name", "test-results", "path", resultsDir, "kind", "dir")),
+                J.list(
+                        J.obj("name", Planner.LIVE_RESULTS, "path", resultsDir + ".live.jsonl", "kind", "file"),
+                        J.obj("name", "test-results", "path", resultsDir, "kind", "dir")),
                 // The JDK the tests run on, exactly: an update re-runs them.
                 "toolchain",
                 a.testJdk.toolchain(),
@@ -265,8 +269,11 @@ final class CaseLaunches {
                                 PackWorkerMain.POOL_JUNIT,
                                 "spec",
                                 testSpec(a, launch, pick, reads, jvms, workerJars))),
+                // The live report first: on a cache hit its cases replay before the rest, as they ran.
                 "reports",
-                J.list(J.obj("output", "test-results", "format", Planner.REPORT_FORMAT)),
+                J.list(
+                        J.obj("output", Planner.LIVE_RESULTS, "format", Planner.REPORT_FORMAT),
+                        J.obj("output", "test-results", "format", Planner.REPORT_FORMAT)),
                 "tests",
                 J.obj("results", "native"));
     }
@@ -416,6 +423,26 @@ final class CaseLaunches {
      */
     static List<String> testJvmArgs(JkBuild b) {
         return new ArrayList<>(b.build().testJvm().flags());
+    }
+
+    /** The suffixes of the test sources {@link #testSources} counts. */
+    private static final List<String> TEST_SOURCES = List.of(".java", ".kt", ".groovy", ".scala");
+
+    /**
+     * The test source files of {@code m}: under each language's test root and each {@code [test]
+     * extra-src} entry, a directory counted once. What a suite that recorded no split is split by
+     * ({@link TestJvms#COLD_CLASSES_PER_JVM}): guava-tests' 600 test classes are all in its
+     * extra-src {@code test}, and a count of {@code src/test/java} alone ran them in one JVM.
+     */
+    static int testSources(Members.Member m) {
+        Set<Path> roots = new LinkedHashSet<>();
+        for (String r : Langs.roots(m, true)) roots.add(m.dir().resolve(r).normalize());
+        for (String r : m.build().build().testExtraSrc()) roots.add(m.dir().resolve(r).normalize());
+        int n = 0;
+        for (Path root : roots) {
+            for (String suffix : TEST_SOURCES) n += countFiles(root, ".", suffix);
+        }
+        return n;
     }
 
     /** The files under {@code dir/rel} ending in {@code suffix}; 0 when there is no such directory. */

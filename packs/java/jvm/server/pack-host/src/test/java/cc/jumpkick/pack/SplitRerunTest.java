@@ -10,6 +10,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -25,7 +28,8 @@ class SplitRerunTest {
         // Off, or a run a rerun does not answer (a hang, classes never run).
         assertThat(SplitRerun.again(failed, Set.of(), 2, false, false)).isEmpty();
         assertThat(SplitRerun.again(failed, Set.of(), 2, true, true)).isEmpty();
-        // A class already kept apart failed alone: its failure stands.
+        // A class already kept apart failed alone: its failure stands (one kept together ran beside
+        // the others, and is run again).
         assertThat(SplitRerun.again(failed, Set.of("a.OneTest"), 4, false, true))
                 .containsExactly("a.TwoTest");
         assertThat(SplitRerun.again(Set.of(), Set.of(), 4, false, true)).isEmpty();
@@ -61,11 +65,12 @@ class SplitRerunTest {
         classFile(classes, "a/OneTest$Inner.class", "inner");
         classFile(classes, "a/TwoTest.class", "two");
         Path memo = SplitRerun.memoFile(tmp.resolve("state/reads.json"));
-        SplitRerun.write(memo, classes, Set.of("a.OneTest", "a.TwoTest"));
+        SplitRerun.write(memo, classes, Map.of("a.OneTest", false, "a.TwoTest", true));
         List<String> discovered = List.of("a.OneTest", "a.TwoTest", "a.OtherTest");
-        assertThat(SplitRerun.read(memo, classes, discovered)).containsExactly("a.OneTest", "a.TwoTest");
+        assertThat(SplitRerun.read(memo, classes, discovered))
+                .containsExactlyEntriesOf(new TreeMap<>(Map.of("a.OneTest", false, "a.TwoTest", true)));
         // A selection that leaves a class out runs the rest apart and keeps the memo.
-        assertThat(SplitRerun.read(memo, classes, List.of("a.TwoTest"))).containsExactly("a.TwoTest");
+        assertThat(SplitRerun.read(memo, classes, List.of("a.TwoTest"))).containsOnlyKeys("a.TwoTest");
         // A nested class of one changed: the memo is dropped, the classes split again.
         classFile(classes, "a/OneTest$Inner.class", "inner, edited");
         assertThat(SplitRerun.read(memo, classes, discovered)).isEmpty();
@@ -77,7 +82,7 @@ class SplitRerunTest {
         Path classes = tmp.resolve("classes");
         Path one = classFile(classes, "a/OneTest.class", "one");
         Path memo = SplitRerun.memoFile(tmp.resolve("reads.json"));
-        SplitRerun.write(memo, classes, Set.of("a.OneTest"));
+        SplitRerun.write(memo, classes, Map.of("a.OneTest", false));
         Files.delete(one);
         assertThat(SplitRerun.read(memo, classes, List.of("a.OneTest"))).isEmpty();
         assertThat(SplitRerun.read(tmp.resolve("none"), classes, List.of("a.OneTest")))
@@ -87,10 +92,10 @@ class SplitRerunTest {
     /**
      * The whole decision over a spool: a split over two JVMs with one class failing runs it again
      * apart, quietly; it passes, so the run is green, the class is named and remembered, and the
-     * next split keeps it apart, after the others, in one JVM.
+     * next split runs it in one JVM of its own beside the others.
      */
     @Test
-    void aClassThatPassesApartIsGreenSaidAndKeptApart(@TempDir Path tmp) throws Exception {
+    void aClassThatPassesApartIsGreenSaidAndKeptTogether(@TempDir Path tmp) throws Exception {
         Path classes = tmp.resolve("classes");
         classFile(classes, "a/RaceTest.class", "race");
         classFile(classes, "a/GreenTest.class", "green");
@@ -103,13 +108,13 @@ class SplitRerunTest {
             SplitRerun first = new SplitRerun(spec, spool, classes, said::add, quiet);
             List<String> queue = List.of("a.GreenTest", "a.RaceTest");
             assertThat(first.split(queue)).isEqualTo(queue);
-            int exit = first.run(queue, 2, (cs, n) -> {
+            int exit = first.run(queue, 2, (cs, n, id) -> {
                 runs.add(cs + "x" + n);
                 spool.add(J.obj("test", J.obj("container", List.of("a.GreenTest"), "case", "g"), "outcome", "passed"));
                 spool.add(J.obj("test", J.obj("container", List.of("a.RaceTest"), "case", "r"), "outcome", "failed"));
                 return 1;
             });
-            exit = first.rerun(exit, 2, false, (cs, n) -> {
+            exit = first.rerun(exit, 2, false, (cs, n, id) -> {
                 runs.add(cs + "x" + n + (quiet.get() ? " quiet" : ""));
                 spool.add(J.obj("test", J.obj("container", List.of("a.RaceTest"), "case", "r"), "outcome", "passed"));
                 return 0;
@@ -125,12 +130,81 @@ class SplitRerunTest {
             SplitRerun next = new SplitRerun(spec, spool, classes, said::add, quiet);
             List<String> rest = next.split(queue);
             assertThat(rest).containsExactly("a.GreenTest");
-            next.run(rest, 2, (cs, n) -> {
+            next.run(rest, 2, (cs, n, id) -> {
+                synchronized (runs) {
+                    runs.add(cs + "x" + n + "@" + id);
+                }
+                return 0;
+            });
+            // Beside the others, in a JVM of its own (worker 2), not after them.
+            assertThat(runs).containsExactlyInAnyOrder("[a.GreenTest]x1@1", "[a.RaceTest]x1@2");
+            assertThat(said).singleElement().asString().contains("kept together in one test JVM beside", "a.RaceTest");
+        }
+    }
+
+    /**
+     * The kept-together group runs at the same time as the split's other JVMs: neither waits for
+     * the other to end (the old order ran it after them, alone: about 4 s of assertj's wall).
+     */
+    @Test
+    void theKeptGroupRunsBesideTheOthersAtOnce(@TempDir Path tmp) throws Exception {
+        Path classes = tmp.resolve("classes");
+        classFile(classes, "a/RaceTest.class", "race");
+        Path memo = SplitRerun.memoFile(tmp.resolve("reads.json"));
+        SplitRerun.write(memo, classes, Map.of("a.RaceTest", false));
+        CountDownLatch both = new CountDownLatch(2);
+        try (CaseSpool spool = new CaseSpool(tmp.resolve(".cases"))) {
+            SplitRerun r = new SplitRerun(
+                    J.obj("readsFile", tmp.resolve("reads.json").toString()), spool, classes, s -> {}, new AtomicBoolean());
+            List<String> rest = r.split(List.of("a.GreenTest", "a.OtherTest", "a.RaceTest"));
+            int exit = r.run(rest, 3, (cs, n, id) -> {
+                both.countDown();
+                // Each run waits for the other to have started: run one after the other, this never ends.
+                if (!both.await(10, TimeUnit.SECONDS)) throw new AssertionError("ran one after the other: " + cs);
+                return cs.contains("a.RaceTest") ? 0 : (n == 2 && id == 1 ? 0 : 7);
+            });
+            assertThat(exit).isZero();
+        }
+    }
+
+    /**
+     * A kept-together class that fails beside the others and passes alone is remembered apart: the
+     * next split runs it after the others, with no other JVM of the suite running.
+     */
+    @Test
+    void aKeptClassThatStillRacesIsKeptApart(@TempDir Path tmp) throws Exception {
+        Path classes = tmp.resolve("classes");
+        classFile(classes, "a/RaceTest.class", "race");
+        Path reads = tmp.resolve("reads.json");
+        SplitRerun.write(SplitRerun.memoFile(reads), classes, Map.of("a.RaceTest", false));
+        Map<String, Object> spec = J.obj("readsFile", reads.toString());
+        List<String> said = new ArrayList<>();
+        try (CaseSpool spool = new CaseSpool(tmp.resolve(".cases"))) {
+            SplitRerun r = new SplitRerun(spec, spool, classes, said::add, new AtomicBoolean());
+            List<String> rest = r.split(List.of("a.GreenTest", "a.RaceTest"));
+            int exit = r.run(rest, 2, (cs, n, id) -> {
+                if (cs.contains("a.RaceTest"))
+                    spool.add(J.obj("test", J.obj("container", List.of("a.RaceTest"), "case", "r"), "outcome", "failed"));
+                return cs.contains("a.RaceTest") ? 1 : 0;
+            });
+            exit = r.rerun(exit, 2, false, (cs, n, id) -> {
+                spool.add(J.obj("test", J.obj("container", List.of("a.RaceTest"), "case", "r"), "outcome", "passed"));
+                return 0;
+            });
+            assertThat(exit).isZero();
+            assertThat(said).last().asString().contains("run apart from now on", "a.RaceTest");
+            assertThat(SplitRerun.read(SplitRerun.memoFile(reads), classes, List.of("a.RaceTest")))
+                    .containsExactlyEntriesOf(Map.of("a.RaceTest", true));
+
+            List<String> runs = new ArrayList<>();
+            SplitRerun next = new SplitRerun(spec, spool, classes, said::add, new AtomicBoolean());
+            next.run(next.split(List.of("a.GreenTest", "a.RaceTest")), 2, (cs, n, id) -> {
                 runs.add(cs + "x" + n);
                 return 0;
             });
             assertThat(runs).containsExactly("[a.GreenTest]x2", "[a.RaceTest]x1");
-            assertThat(said).singleElement().asString().contains("kept apart", "a.RaceTest");
+            // Kept apart, it failed alone: its failure stands, no rerun.
+            assertThat(SplitRerun.again(Set.of("a.RaceTest"), Set.of("a.RaceTest"), 2, false, true)).isEmpty();
         }
     }
 
@@ -145,7 +219,7 @@ class SplitRerunTest {
             SplitRerun r = new SplitRerun(spec, spool, classes, said::add, new AtomicBoolean());
             r.split(List.of("a.BrokenTest"));
             spool.add(J.obj("test", J.obj("container", List.of("a.BrokenTest"), "case", "b"), "outcome", "failed"));
-            int exit = r.rerun(1, 3, false, (cs, n) -> {
+            int exit = r.rerun(1, 3, false, (cs, n, id) -> {
                 spool.add(J.obj("test", J.obj("container", List.of("a.BrokenTest"), "case", "b"), "outcome", "failed"));
                 return 1;
             });
@@ -162,7 +236,7 @@ class SplitRerunTest {
         try (CaseSpool spool = new CaseSpool(tmp.resolve(".cases"))) {
             SplitRerun r = new SplitRerun(J.obj("rerunApart", false), spool, tmp, s -> {}, new AtomicBoolean());
             spool.add(J.obj("test", J.obj("container", List.of("a.RaceTest"), "case", "r"), "outcome", "failed"));
-            assertThat(r.rerun(1, 2, false, (cs, n) -> {
+            assertThat(r.rerun(1, 2, false, (cs, n, id) -> {
                         throw new AssertionError("ran again");
                     }))
                     .isEqualTo(1);
