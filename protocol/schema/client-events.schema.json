@@ -81,6 +81,30 @@
         },
         {
           "$ref": "#/$defs/Downloads"
+        },
+        {
+          "$ref": "#/$defs/SidecarStarted"
+        },
+        {
+          "$ref": "#/$defs/SidecarOutput"
+        },
+        {
+          "$ref": "#/$defs/SidecarReady"
+        },
+        {
+          "$ref": "#/$defs/SidecarExited"
+        },
+        {
+          "$ref": "#/$defs/AppStarted"
+        },
+        {
+          "$ref": "#/$defs/AppOutput"
+        },
+        {
+          "$ref": "#/$defs/AppExited"
+        },
+        {
+          "$ref": "#/$defs/DevReady"
         }
       ]
     },
@@ -875,6 +899,207 @@
         "bytes"
       ],
       "additionalProperties": false
+    },
+    "SidecarStarted": {
+      "description": "jk dev: a sidecar was spawned (once per session, and again on each restart).",
+      "$ref": "#/$defs/EventBase",
+      "properties": {
+        "type": {
+          "const": "sidecar-started"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "pid": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "name",
+        "pid"
+      ],
+      "unevaluatedProperties": false
+    },
+    "SidecarOutput": {
+      "description": "jk dev: one line a sidecar wrote.",
+      "$ref": "#/$defs/EventBase",
+      "properties": {
+        "type": {
+          "const": "sidecar-output"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "stream": {
+          "type": "string",
+          "enum": [
+            "stdout",
+            "stderr"
+          ]
+        },
+        "line": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "stream",
+        "line"
+      ],
+      "unevaluatedProperties": false
+    },
+    "SidecarReady": {
+      "description": "jk dev: a sidecar's probe passed; url is its ready URL when it has one.",
+      "$ref": "#/$defs/EventBase",
+      "properties": {
+        "type": {
+          "const": "sidecar-ready"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "url": {
+          "type": "string"
+        },
+        "frontDoor": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "unevaluatedProperties": false
+    },
+    "SidecarExited": {
+      "description": "jk dev: a sidecar exited on its own; restartInMs when a restart is scheduled, gaveUp when the restart budget is spent.",
+      "$ref": "#/$defs/EventBase",
+      "properties": {
+        "type": {
+          "const": "sidecar-exited"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "pid": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "exit": {
+          "type": "integer"
+        },
+        "restartInMs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "gaveUp": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "pid",
+        "exit"
+      ],
+      "unevaluatedProperties": false
+    },
+    "AppStarted": {
+      "description": "jk dev: the application was started or restarted.",
+      "$ref": "#/$defs/EventBase",
+      "properties": {
+        "type": {
+          "const": "app-started"
+        },
+        "module": {
+          "type": "string"
+        },
+        "pid": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "pid"
+      ],
+      "unevaluatedProperties": false
+    },
+    "AppOutput": {
+      "description": "jk dev: one line the application wrote.",
+      "$ref": "#/$defs/EventBase",
+      "properties": {
+        "type": {
+          "const": "app-output"
+        },
+        "module": {
+          "type": "string"
+        },
+        "stream": {
+          "type": "string",
+          "enum": [
+            "stdout",
+            "stderr"
+          ]
+        },
+        "line": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "stream",
+        "line"
+      ],
+      "unevaluatedProperties": false
+    },
+    "AppExited": {
+      "description": "jk dev: the application exited, or was stopped for a restart.",
+      "$ref": "#/$defs/EventBase",
+      "properties": {
+        "type": {
+          "const": "app-exited"
+        },
+        "module": {
+          "type": "string"
+        },
+        "pid": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "exit": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "pid",
+        "exit"
+      ],
+      "unevaluatedProperties": false
+    },
+    "DevReady": {
+      "description": "jk dev: the whole session is up; url is the first front door, urls every one, app the application's program as displayed.",
+      "$ref": "#/$defs/EventBase",
+      "properties": {
+        "type": {
+          "const": "dev-ready"
+        },
+        "url": {
+          "type": "string"
+        },
+        "urls": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "app": {
+          "type": "string"
+        }
+      },
+      "required": [],
+      "unevaluatedProperties": false
     }
   }
 }

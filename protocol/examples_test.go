@@ -437,4 +437,12 @@ var exampleEvents = []JobEvent{
 	&HoldEnded{HeldMs: 2500},
 	&ClockGap{GapMs: 60000, MonoMs: 12},
 	&Downloads{Files: 3, Settled: 1, Bytes: 1000, TotalBytes: 3000, Rows: []DownloadRow{{Name: "x.jar", Bytes: 500, TotalBytes: 1000}}},
+	&SidecarStarted{Name: "web", Pid: 48213},
+	&SidecarOutput{Name: "web", Stream: "stdout", Line: "  VITE v8.3.0  ready in 212 ms"},
+	&SidecarReady{Name: "web", URL: "http://localhost:5173", FrontDoor: true},
+	&SidecarExited{Name: "web", Pid: 48213, Exit: 1, RestartInMs: 500},
+	&AppStarted{Module: "rest", Pid: 48300},
+	&AppOutput{Module: "rest", Stream: "stdout", Line: "Started HotelApplication in 2.1 seconds"},
+	&AppExited{Module: "rest", Pid: 48300, Exit: 143},
+	&DevReady{URL: "http://localhost:5173", URLs: []string{"http://localhost:5173"}, App: "rest"},
 }
