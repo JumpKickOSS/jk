@@ -3,11 +3,11 @@ package e2e
 import (
 	"encoding/json"
 	"io"
-	"net"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
@@ -280,17 +280,14 @@ func TestJavaToolchainVerbs(t *testing.T) {
 func TestMCPHousekeepingTools(t *testing.T) {
 	e := newEnv(t)
 	dir := fixture(t, "duo")
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := ln.Addr().(*net.TCPAddr).Port
-	ln.Close()
+	// The app takes a free port itself and logs it: a port the test picked and let go could be
+	// taken by another process before the app binds it, and the app would exit before ready.
 	write(t, filepath.Join(dir, "app", "main.go"), `// Command app greets over HTTP.
 package main
 
 import (
 	"fmt"
+	"net"
 	"net/http"
 
 	"example.com/lib"
@@ -298,8 +295,12 @@ import (
 
 func main() {
 	http.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprintln(w, lib.Greet("web")) })
-	fmt.Println("listening on 127.0.0.1:`+strconv.Itoa(port)+`")
-	_ = http.ListenAndServe("127.0.0.1:`+strconv.Itoa(port)+`", nil)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println("listening on", ln.Addr())
+	_ = http.Serve(ln, nil)
 }
 `)
 	c := e.mcp(dir)
@@ -308,9 +309,11 @@ func main() {
 	c.notify("notifications/initialized")
 
 	text, isErr := c.tool("run", map[string]any{"action": "start", "timeout_s": 120})
-	if isErr || !strings.HasPrefix(text, "READY") || !strings.Contains(text, "port "+strconv.Itoa(port)) {
+	m := regexp.MustCompile(`answers on port (\d+)`).FindStringSubmatch(text)
+	if isErr || !strings.HasPrefix(text, "READY") || m == nil {
 		t.Fatalf("run start: %q (isError %v)\n%s", text, isErr, c.stderrText())
 	}
+	port, _ := strconv.Atoi(m[1])
 	resp, err := http.Get("http://127.0.0.1:" + strconv.Itoa(port) + "/")
 	if err != nil {
 		t.Fatalf("the app does not answer: %v", err)
