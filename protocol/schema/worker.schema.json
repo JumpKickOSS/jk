@@ -391,6 +391,9 @@
           "minLength": 1,
           "description": "Why this execution's result must not be stored: it was found to read what the action's key does not hold (jkd then stores nothing; the result still counts)."
         },
+        "reads": {
+          "$ref": "#/$defs/ExecReads"
+        },
         "leftOut": {
           "type": "array",
           "items": {
@@ -410,6 +413,64 @@
       "required": [
         "exec",
         "status"
+      ],
+      "additionalProperties": false
+    },
+    "ExecReads": {
+      "description": "What the execution read beyond the action's key, by name: jkd keys the result again over their values as they are now, stores it under that key and keeps the names under the action's own key, so a later lookup checks those values and replays when they hold.",
+      "type": "object",
+      "properties": {
+        "env": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Variables of the job's environment the execution looked up: each keyed by the digest of its value, or as unset."
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Absolute paths the execution read: each keyed by content, or as absent; one changed after the execution started leaves the result unstored."
+        },
+        "dirs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ReadDir"
+          },
+          "description": "Absolute directories whose listing the execution depends on: each keyed by the names it holds, less except."
+        },
+        "material": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Names of the action's key.readable entries the execution read: each keyed by the value or digest the plan gave it."
+        }
+      },
+      "additionalProperties": false
+    },
+    "ReadDir": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "except": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Names the listing leaves out."
+        }
+      },
+      "required": [
+        "path"
       ],
       "additionalProperties": false
     },

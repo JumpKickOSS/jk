@@ -463,7 +463,7 @@ func init() {
 	register(sWorker, (*WorkerLaunch)(nil), "WorkerLaunch", (*MemorySpec)(nil), "MemorySpec",
 		(*WorkerHelloParams)(nil), "HelloParams", (*WorkerHelloResult)(nil), "HelloResult",
 		(*ExecuteParams)(nil), "ExecuteParams", (*EnvActivation)(nil), "EnvActivation", (*MaterialInput)(nil), "MaterialInput", (*MaterialOutput)(nil), "MaterialOutput",
-		(*ExecuteResult)(nil), "ExecuteResult", (*ProducedOutput)(nil), "ProducedOutput", (*WorkerReport)(nil), "Report",
+		(*ExecuteResult)(nil), "ExecuteResult", (*ExecReads)(nil), "ExecReads", (*ReadDir)(nil), "ReadDir", (*ProducedOutput)(nil), "ProducedOutput", (*WorkerReport)(nil), "Report",
 		(*TrimParams)(nil), "TrimParams", (*WorkerLeaseParams)(nil), "LeaseParams", (*WorkerLeaseResult)(nil), "LeaseResult", (*WorkerShutdownParams)(nil), "ShutdownParams", (*WorkerShutdownResult)(nil), "ShutdownResult")
 }
 

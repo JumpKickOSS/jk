@@ -17,6 +17,10 @@
 //	JK_TOY_EXE         the binary the worker and exec argv run (default os.Executable)
 //	JK_TOY_LOG         a file every execution appends "<pack> <action>" to
 //	JK_TOY_UNCACHEABLE a reason every worker execution reports its result not storable for
+//	JK_TOY_READS       what every worker execution reports it read beyond its key
+//	                   (ExecuteResult.Reads), comma-separated: env:NAME, file:/abs, dir:/abs,
+//	                   material:NAME
+//	JK_TOY_READABLE    NAME=VALUE: readable key material every compile is planned with
 //	JK_TOY_RETIRE      1: the worker's reports ask to be retired once idle
 //	JK_TOY_CRASH_PLAN  a marker path: the first plan/actions that finds it absent creates it and
 //	                   crashes the host
@@ -411,6 +415,9 @@ func plan(pack, exe, member string, c memberCfg, up []protocol.UpstreamOutput) [
 		Cost:   &protocol.Cost{Weight: 10},
 		JobEnv: c.JobEnv,
 	}
+	if n, v, ok := strings.Cut(os.Getenv("JK_TOY_READABLE"), "="); ok {
+		compile.Key.Readable = []protocol.KeyItem{{Name: n, Value: &v}}
+	}
 	for _, d := range c.Deps {
 		id := d + ":" + pack + ":compile"
 		for _, u := range up {
@@ -658,6 +665,22 @@ func ServeWorker(ctx context.Context, rwc io.ReadWriteCloser, o Options) error {
 			}
 			if why := os.Getenv("JK_TOY_UNCACHEABLE"); why != "" && res.Status == "succeeded" {
 				res.Uncacheable = why
+			}
+			if reads := os.Getenv("JK_TOY_READS"); reads != "" {
+				res.Reads = &protocol.ExecReads{}
+				for _, r := range strings.Split(reads, ",") {
+					kind, v, _ := strings.Cut(r, ":")
+					switch kind {
+					case "env":
+						res.Reads.Env = append(res.Reads.Env, v)
+					case "file":
+						res.Reads.Files = append(res.Reads.Files, v)
+					case "dir":
+						res.Reads.Dirs = append(res.Reads.Dirs, protocol.ReadDir{Path: v})
+					case "material":
+						res.Reads.Material = append(res.Reads.Material, v)
+					}
+				}
 			}
 			return res, nil
 		},

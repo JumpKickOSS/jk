@@ -1080,6 +1080,10 @@ type InterfaceDecl struct {
 type KeyMaterial struct {
 	Version  string    `json:"version"`
 	Material []KeyItem `json:"material,omitempty"`
+	// Readable is material the action's key holds only when an execution reports reading it
+	// (ExecuteResult.Reads.Material): a value the plan knows, such as a digest of the names the
+	// job's environment holds, that only some runs depend on.
+	Readable []KeyItem `json:"readable,omitempty"`
 }
 
 // KeyItem is one named key value, or the digest standing for it.

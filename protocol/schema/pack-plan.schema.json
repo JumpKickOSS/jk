@@ -570,6 +570,13 @@
           "items": {
             "$ref": "#/$defs/KeyItem"
           }
+        },
+        "readable": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/KeyItem"
+          },
+          "description": "Material the key holds only when an execution reports reading it (worker/execute's reads.material): a value the plan knows that only some runs depend on."
         }
       },
       "required": [

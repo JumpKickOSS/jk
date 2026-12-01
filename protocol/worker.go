@@ -167,6 +167,12 @@ type ExecuteResult struct {
 	// Uncacheable says why the result must not be stored: the execution was found to read what
 	// the action's key does not hold. jkd stores nothing for it; the result still counts.
 	Uncacheable string `json:"uncacheable,omitempty"`
+	// Reads are what the execution was found to read that the action's key does not hold, by
+	// name: jkd keys the result again over their values as they are now and stores it under that
+	// key, and keeps the names under the action's own key, so the next lookup of the same action
+	// checks those reads' values and replays when they hold (a two-level key). Nil or empty: the
+	// key held everything the execution read.
+	Reads *ExecReads `json:"reads,omitempty"`
 	// LeftOut are the Settled containers the execution did not run.
 	LeftOut []string `json:"leftOut,omitempty"`
 	// ChildPeakBytes is the most the processes the execution started held together, resident:
@@ -177,6 +183,36 @@ type ExecuteResult struct {
 	// and what worker/lease granted): jkd leases that much for the next run's, which starts there.
 	// 0 is no more than was leased.
 	ChildCeilingBytes int64 `json:"childCeilingBytes,omitempty"`
+}
+
+// ExecReads names what one execution read beyond its action's key. jkd values each name itself,
+// the same way when it stores the result and when it looks it up again.
+type ExecReads struct {
+	// Env are variables of the job's environment the execution looked up: each keyed by the
+	// digest of its value, or as unset.
+	Env []string `json:"env,omitempty"`
+	// Files are absolute paths the execution read: each keyed by content, or as absent. A file
+	// whose modification time is after the execution started is not keyed, and the result is not
+	// stored.
+	Files []string `json:"files,omitempty"`
+	// Dirs are absolute directories whose listing the execution depends on (where a file it read
+	// sits): each keyed by the names it holds, less Except.
+	Dirs []ReadDir `json:"dirs,omitempty"`
+	// Material names entries of the action's KeyMaterial.Readable the execution read: each keyed by
+	// the value or digest the plan gave it.
+	Material []string `json:"material,omitempty"`
+}
+
+// ReadDir is one directory listing an execution read.
+type ReadDir struct {
+	Path string `json:"path"`
+	// Except are names the listing leaves out (an output the build itself makes and removes).
+	Except []string `json:"except,omitempty"`
+}
+
+// Empty reports whether r names nothing.
+func (r *ExecReads) Empty() bool {
+	return r == nil || len(r.Env) == 0 && len(r.Files) == 0 && len(r.Dirs) == 0 && len(r.Material) == 0
 }
 
 // ProducedOutput is what an execution produced for one declared output.

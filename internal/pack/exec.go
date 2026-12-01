@@ -228,9 +228,17 @@ func (x *Executor) Check(ctx context.Context, n *sched.Node) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	r, ok := c.Restorable(ctx, p.spec.Key, action.Want{Toolchains: p.spec.Toolchains})
+	want := action.Want{Toolchains: p.spec.Toolchains}
+	r, ok := c.Restorable(ctx, p.spec.Key, want)
 	if !ok {
-		return false, nil
+		// The stable key leads to what earlier runs read beyond it, valued now (reads.go).
+		var spec action.Spec
+		if r, spec = x.lookupReads(ctx, pa, p.spec, want); r == nil {
+			return false, nil
+		}
+		x.mu.Lock()
+		p.spec = spec
+		x.mu.Unlock()
 	}
 	outs := map[string]OutputInfo{}
 	for _, o := range pa.Outputs {
@@ -318,9 +326,12 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 	var watch *testWatch
 	var prev ledger
 	key := ""
+	stable := p.spec
 	if pa.Tests != nil {
 		if cacheable(pa) {
-			key = p.spec.Key.String()
+			// Under the key the suite's newest read set gives now: the one its last run of
+			// these values was stored under.
+			key = x.newestReadsKey(pa, stable).Key.String()
 		}
 		prev = readLedger(x.m.cfg.StateRoot, key)
 		watch = newTestWatch(x.opts.Sink, prev, x.m.cfg.StateRoot, key)
@@ -340,9 +351,25 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 	if ctx.Err() == nil {
 		x.collectReports(ctx, pa, outs, ev, 0, p.tail) // a failed action's reports matter most
 	}
+	// The key the result is kept under: the stable one, or the one what the run read gives.
+	final, unkept := stable, ""
+	if !p.reads.Empty() && cacheable(pa) && p.uncacheable == "" && ctx.Err() == nil {
+		final, unkept = x.settleReads(pa, stable, p.reads, start)
+		x.mu.Lock()
+		if unkept == "" {
+			p.spec = final
+		}
+		x.mu.Unlock()
+	}
 	quarantined := false
 	if watch != nil && ctx.Err() == nil {
 		replayLedger(ev.sink, ev.ref, x.m.cfg.StateRoot, key, prev, p.leftOut)
+		if key != "" {
+			key = ""
+			if unkept == "" {
+				key = final.Key.String()
+			}
+		}
 		x.settleTests(pa, watch, prev, key, err, p.leftOut)
 		if err != nil && x.opts.Quarantined != nil {
 			if names, ok := watch.quarantineVerdict(func(c string) bool { return x.opts.Quarantined(pa.Member, c) }); ok {
@@ -373,6 +400,13 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 	if p.uncacheable != "" {
 		x.m.logf("action %s: not cached: %s", pa.ID, p.uncacheable)
 	}
+	if p.uncacheable == "" && unkept != "" {
+		x.m.logf("action %s: not cached: %s", pa.ID, unkept)
+		x.opts.Sink.Event(&protocol.DiagnosticEvent{Member: pa.Member, Step: pa.ID, Diagnostic: protocol.Diagnostic{
+			Severity: protocol.SeverityWarning, Code: "core:input-changed",
+			Message: unkept + "; its result is not cached, and the next build runs it again"}})
+		return nil
+	}
 	if c := x.m.cfg.Cache; c != nil && cacheable(pa) && p.uncacheable == "" {
 		if moved := p.inputsMoved(pa); moved != "" {
 			// The run may have read the new content: its outputs are not the old key's.
@@ -382,7 +416,7 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 				Message: moved + " while " + pa.ID + " ran; its result is not cached, and the next build runs it again"}})
 			return nil
 		}
-		spec := p.spec
+		spec := final
 		spec.Wall = time.Since(start).Milliseconds()
 		spec.Derived = map[string]string{}
 		for name, o := range outs {
@@ -423,6 +457,9 @@ type prepared struct {
 	tail *reportTail
 	// uncacheable is why the run's result is not stored, as its worker said (ExecuteResult).
 	uncacheable string
+	// reads are what the run read beyond the key, as its worker said: the result is stored under
+	// the key they give (reads.go).
+	reads *protocol.ExecReads
 	// settled are the test containers the worker may leave out (passed under this key before);
 	// leftOut those it did.
 	settled, leftOut []string
@@ -1053,6 +1090,7 @@ func (x *Executor) runOnWorker(ctx context.Context, pa *PlannedAction, p *prepar
 		}
 	}
 	p.uncacheable = res.Uncacheable
+	p.reads = res.Reads
 	for _, c := range res.LeftOut {
 		if slices.Contains(p.settled, c) && !slices.Contains(p.leftOut, c) {
 			p.leftOut = append(p.leftOut, c)
