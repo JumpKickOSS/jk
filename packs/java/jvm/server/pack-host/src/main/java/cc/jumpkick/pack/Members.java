@@ -678,7 +678,7 @@ final class Members {
                                 + " its own, and " + rel
                                 + " is none: list it in the workspace root's [workspace] members"
                                 + " (with \".\" for this module) and give it a jk.toml with [node] version"
-                                + " (packs/java/bin/jk-manifest-rewrite does both)",
+                                + " (`jk migrate` does both)",
                 "manifestKey", "java.node.dir"));
     }
 
