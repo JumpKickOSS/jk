@@ -98,6 +98,11 @@ func (ls *lockState) readFile() {
 // or was produced from other inputs. A lock nobody changed is not rewritten.
 func (ls *lockState) write(plan *pack.Plan) (bool, error) {
 	if len(plan.Locks) == 0 {
+		if ls.legacy != nil && ls.replace {
+			// Converting an old lock no pack of the workspace keeps anything of (a front end's,
+			// whose packages its own lock file pins): it is replaced by this jk's, empty.
+			return true, workspace.WriteLock(ls.file, &workspace.Lock{})
+		}
 		return false, nil
 	}
 	if ls.foreign != nil && !ls.replace {

@@ -265,7 +265,11 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 		r.diagnostic("", "", protocol.Diagnostic{Severity: protocol.SeverityWarning, Message: "the lock was not written: " + err.Error(), Code: "core:lock"})
 	} else if wrote {
 		wroteLock = true
-		emit(&protocol.Note{Text: "wrote " + workspace.LockName})
+		if ls.legacy != nil && len(plan.Locks) == 0 {
+			emit(&protocol.Note{Text: "wrote " + workspace.LockName + ": no pack of this workspace keeps anything of the old one (" + ls.legacy.GeneratedBy + "'s), which it replaces"})
+		} else {
+			emit(&protocol.Note{Text: "wrote " + workspace.LockName})
+		}
 	}
 	e.noteReports(plan)
 	e.noteDependsOn(plan)

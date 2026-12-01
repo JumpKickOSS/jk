@@ -221,6 +221,19 @@ func TestLegacyLockStopsAndIsAdopted(t *testing.T) {
 	if _, err := os.Stat(file + legacyAside); err == nil {
 		t.Error("the set-aside old lock was left after the new one was written")
 	}
+	// No pack answers a section (every member is one whose own lock file pins its packages): the
+	// old lock is still replaced, by an empty one.
+	if err := os.WriteFile(file, []byte(old), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	none2 := &lockState{file: file, replace: true}
+	none2.readFile()
+	if wrote, err := none2.write(&pack.Plan{}); !wrote || err != nil {
+		t.Fatalf("an old lock no pack keeps was not replaced: %v %v", wrote, err)
+	}
+	if l, err := workspace.ReadLock(file); err != nil || l == nil {
+		t.Fatalf("not this jk's lock: %v", err)
+	}
 	other := &lockState{foreign: errors.New("x")}
 	if other.legacyLockStop("build", none) != nil {
 		t.Error("another tool's lock stopped a build")
