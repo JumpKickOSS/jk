@@ -170,3 +170,40 @@ the test step after a build ~0.4–0.8 s of 29 s (the test step's 3,352 puts, 27
 build ~1.8 s of 17.5 s (4,153 puts, 909 MB: every body base64 on one pipe and hashed again, one put
 at a time), more than this page's 3–12% on jk's own tree. A warm build or test is served from the
 CAS (the test step after a build: 4,138 of 5,758 gets hit).
+
+## The go command's own cache by default; what jk adds now (branch `gorows`, 2026-12-01)
+
+`bocaminipc-2` (7 CPUs by cgroup, about 20 GiB), Go 1.27.3, helm v3.19.0, module cache warm, a
+fresh build cache per arm, single runs alternating (one-minute load in brackets). The go command
+alone against the same commands with `GOCACHEPROG=jk-gocacheprog`:
+
+| helm | native cache | cache program (main) | cache program, puts hashed beside the next request (tried, reverted) |
+|---|---|---|---|
+| `go build ./...`, cold | 41.41, 41.82 s (3) | 41.87, 42.09 s (8) | 42.52, 42.36 s (6) |
+| `go test ./...` after it | 42.32, 43.02 s | 43.53, 43.88 s | 43.56, 44.09 s |
+| `go test ./...` again (go's own replay) | 1.12, 1.15 s | 1.33, 1.30 s | 1.32, 1.33 s |
+
+The cache program's cost is the go command's side: every put's body base64 on one pipe, written
+one at a time under its write lock, after it hashed the file itself; the program's own work
+(decode, hash, rename, index) moved beside the next requests changed nothing measurable, so that
+change is not kept. It also moved helm's build peak: the puts queued behind each other delayed the
+compiles the link does not wait for (go-redis, 694 MiB) into the link's window (703 MiB), 1,682 –
+1,778 MiB against `go build ./...`'s 1,223 – 1,264. With the native cache `go install ./...` and
+`go build ./...` link at the end alike (peaks 1,236 / 1,264 MiB against 1,250 / 1,250, link start
+37.8 / 38.1 s against 36.8 / 37.8 s, two runs each; the install 0.5–0.9 s longer: it writes the
+executable). So the pack's actions run with the go command's own cache, the one a `go build` by
+hand uses; `JK_GO_CACHEPROG=1` (jkd's environment, `Options.CacheThroughCAS`) puts the CAS route
+back for a fresh `GOCACHE` or, later, a shared remote cache.
+
+`go list` asked for the fields the pack reads (`-json=<fields>`): helm's `-deps -test ./...` 324 →
+250 ms warm (the full `-json` computes `Stale`, which hashes every package's inputs); `-deps` alone
+210 ms, without `-deps` 210 ms (not worth losing the local replaces' packages). The answer is kept
+through a body edit (the head of a Go file, to its imports, and its embed lines, are what go list
+reads) and through a suite's scratch files (a directory's source names): helm's second `jk test`
+planned in 10 ms where it ran `go list` for 0.4 s (its tests write under `cmd/helm/testdata`,
+`pkg/repo/testdata` and make scratch files in `internal/sympath` and `pkg/registry`).
+
+The test step replays without go while its key holds: the tree by content, the job's environment
+(the shell's bookkeeping left out), the flags; `-count` never replays (`plan.go`, "Replaying a
+passed test step"). A suite that writes into its own tree (helm) is stored under the tree it
+started from and runs again, through go's own cache, on the next `jk test`.

@@ -396,7 +396,9 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   and spock-example re-run on `bocaminipc-2`: exact and complete; mockito and hoplite still are;
   Groovy calls the code decides are bound, the rest named as dynamic Groovy, not complete). Losses: guava's test wall 589 against Maven's 474 s; quarkus's build 38.8
   against 24.2 s and 691 against 476 MiB (ticket 61); the Go rows 0.2–2.1 s and up to 0.55 GiB
-  (helm's build) over the go command; build peaks with imported lint over Maven's `package`
+  (helm's build) over the go command (since branch `gorows`: cold runs within noise of it, helm's
+  build peak 1.3 GiB against 1.25, a no-op build 0.01 s against up to 3.7 and a replayed test
+  0.01–0.08 against 0.06–0.75; `e2e/BENCH.md`); build peaks with imported lint over Maven's `package`
   (commons-io 1,451 against 844 MiB, ticket 62; ticket 54); commons-io's test peak 737 against 599
   MiB; against the Java-only jk, `build -S` walls where its import had resolved first and
   assertj's test (54.3 against 48.3† s). Worse than `96a567b8`'s run: assertj's test wall 44.8 →
@@ -461,7 +463,10 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   a build lists no test-only module, and the first question after a passing build or test waits
   for the exact pass and is exact (helm: 1.9 s after `jk test`). Left: helm's test step 5.7% over
   `go test`'s (was 11%; peak no longer above it) and its cold `jk build -S` 1.13× (the cache
-  program's cold puts). The slots fix costs the self-host cold build on that 7-CPU box a median 4.3 s
+  program's cold puts). Branch `gorows` (JK-GHKWG): the go command keeps its own cache unless
+  `JK_GO_CACHEPROG=1`, `go list` reads only the pack's fields and its answer survives body edits
+  and scratch files, and a passed test step replays without go; cold walls within noise of the
+  go command's (helm's build +1.1 s in one run of two), second runs won (tickets 71–76 left). The slots fix costs the self-host cold build on that 7-CPU box a median 4.3 s
   (71.6 against 67.3 s, three runs each, wide spread) for a 25–40% lower peak (`e2e/BENCH.md`).
 - **Kotlin and Groovy exact facts: done.** References bind across Java, Kotlin and Groovy
   (`TestJavaGraphKotlinExact`, `TestJavaGraphGroovyExact`); an edited Kotlin file is compiled by

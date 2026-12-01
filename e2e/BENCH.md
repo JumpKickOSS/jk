@@ -5405,3 +5405,90 @@ build`), which is the Go jk's path (it cannot read 0.60.0's lock). Every `jk bui
   36.7–36.9 s, peak about 2,070–2,135 MiB, no-op 0.13 s, settled 0.084 s, body 0.42–0.45 s, ABI
   10.2–10.6 s, 142 actions) every wall is level; the peak is 87–152 MiB over, one run at load 9.7
   with two more members: not shown either way without a quiet A/B.
+
+## Branch `gorows`: the Go rows against the go command, cold and second run (JK-GHKWG, 2026-12-01)
+
+`bocaminipc-2` (7 CPUs by cgroup, about 20 GiB, i7-12700H), idle at the start (load 0.04), one
+project at a time under the box's heavy lock, the scoreboard's harness (`TestRealProjects`, the
+reference arm and the trace on, `JK_E2E_SCOREBOARD_SECOND=1`), single runs, jk then `go` per
+project; the one-minute load at each step was 0.8–9.3, the higher ones the steps' own compiles.
+
+**The harness.** The comparison was the same work but for one thing: the jk arm ran with
+`GOWORK=off` (the e2e default), so sentry-go's 18 `go.work` modules were each built on their own
+module graph where `go test ./...` used the workspace; the jk arm now finds the project's `go.work`
+as `go` does. Otherwise equal: both arms cold (fresh module cache through the proxy, fresh build
+cache), `go test -json ./...` after a build on both sides, the go command's default vet in the test
+step, no `-count`, `./...` on both, `-p` the go command's own (7) on both. "Build" is `go build
+./...` against `GOBIN=<out> go install ./...`: the same compiles and the same link, the install
+also writes the executable (0.5–0.9 s on helm, measured alone). New opt-in second-run steps on both
+arms: `build2` (nothing changed), `test2` and `test3` (again), `edit-test` (an unexported function
+appended to one source file: cobra `command.go`, go-sqlite3 `sqlite3.go`, sentry-go `client.go`,
+caddy `caddyconfig/httpcaddyfile/options.go`, helm `pkg/action/install.go`).
+
+**Timelines before (main `57475f43`, traces `<work>/logs/<project>/{jk,ref}-<step>.trace`).**
+
+- helm build, jk 45.1 s / go 43.8 s: jk's client starts jkd (0.2 s); the plan's `go list -deps` runs
+  0.2–4.0 s (3.6 s of it the module downloads `go build` does in its own first 4.0 s); `go install`
+  4.2–44.8 s through the cache program, compiles 4.8–42.8 s, the link 39.0–44.5 s. `go build`:
+  compiles 4.0–40.0 s, link 40.3–43.5 s. Peak jk 1,682 MiB at 41.0 s (six compiles 864 MiB, the
+  link 667, go 73, jkd 54, jk 12, the cache program 9) against 1,264 (the link 977, `ld` 203,
+  go 77): with the cache program the compiles the link does not wait for (go-redis) ran into the
+  link's window.
+- helm test, 43.7 / 42.3 s: plan 0.3 s (`go list -deps -test`: the build's listing had no test
+  variants), then one `go test -json ./...` 0.8–43.5 s, the same shape as `go test` (compiles to
+  26 s, 197 vets, 33 links to 28.8 s, test binaries 12–43.5 s); peaks 4,099 / 3,825 MiB at 21–22 s,
+  five links 3.57 / 3.38 GiB beside jkd 95 MiB. Second run: `jk test` 1.63 s against 0.76 (the plan
+  ran `go list` again, 0.4 s: helm's tests write into their tree; `go test` under the cache program
+  1.18 s).
+- cobra build 4.08 / 3.70 s: jkd 0.2 s, `go list` 0.2 s, `go build` 0.5–4.0 s against 0.2–3.5;
+  peaks 378 / 249 MiB (four compiles and jkd 31, jk 12, the cache program 7, against six compiles
+  of 222). Test 2.87 / 2.63 s, peaks 379 / 405 MiB. Second run: `jk test` 0.15 s against 0.06.
+
+Where jk's wall went beyond the go command's: jkd's start (0.2 s, first command only), `go list`
+before the go command's own load of the same module (0.2–0.3 s on helm), the cache program (A/B
+alone: helm's cold build +0.3–0.5 s, the test step +0.9–1.2 s, a replay +0.2 s;
+`internal/gopack/BENCH.md`), and on second runs `go list` again plus a whole `go test`.
+
+**Fixes** (each with a test that fails on the old code):
+
+- the go command keeps its own cache by default; the cache program is `JK_GO_CACHEPROG=1`
+  (`TestCacheOfferMakesGOCACHEPROG`, "not opted in"). helm's build peak 1,682 → 1,291–1,307 MiB
+  (go 1,248–1,266): the link at the end again, as `go install` and `go build` do alone;
+- `go list -json=<the fields the pack reads>` (`TestListFieldsReadAsAll`): helm 324 → 250 ms;
+- the go list answer holds through a body edit and a suite's scratch files (`TestListCache`);
+- a passed test step replays without go while the tree (by content), the job's environment and
+  the flags are what they were (`TestTestStepReplays`, `TestTinyBuild`, `TestTinyTest`); helm's
+  suite writes into its tree, so its second run goes through go's cache and its third replays.
+
+**Before / after** (wall s and tree peak MiB; jk / go; before = main, after = the branch, two runs
+for the after column where they differ; † a failing step: the projects' own failures, as `go test`
+shows them):
+
+| | cold build | cold test | no-op build | test again | test a third time | body edit, then test |
+|---|---|---|---|---|---|---|
+| cobra before | 4.08 / 3.70 (378 / 249) | 2.87 / 2.63 (379 / 405) | 0.05 / 0.03 | 0.15 / 0.06 | — | 1.06 / 0.85 |
+| cobra after | 3.75, 3.92 / 3.63, 3.75 (319–346 / 294–327) | 2.77, 2.76 / 2.68, 2.69 (457–475 / 368–437) | **0.01** / 0.03 | **0.02** / 0.06 | **0.02** / 0.06 | 0.85, 0.91 / 0.85, 0.90 |
+| go-sqlite3 before | 28.31 / 27.73 (509 / 457) | 28.31 / 28.57 (515 / 458) | 0.06 / 0.04 | 0.15 / 0.06 | — | 26.96 / 27.24 |
+| go-sqlite3 after | 27.96, 28.81 / 28.05, 28.61 (501 / 457) | 28.49, 29.14 / 28.85, 29.36 (515 / 460–473) | **0.01** / 0.04 | **0.01** / 0.06 | **0.01** / 0.06 | 27.18, 27.81 / 27.50, 27.76 |
+| sentry-go before | 8.10 / 7.98 (469 / 438) | 4.29† / 4.08† (458 / 756) | 0.01 / 0.05 | 1.59† / 1.55† | — | 2.47† / 2.30† |
+| sentry-go after | 8.21, 8.04 / 7.85, 8.16 (456–461 / 411–429) | 4.19†, 4.24† / 4.13†, 4.17† (464–595 / 634–670) | **0.01** / 0.05 | 1.56†, 1.57† / 1.55† | 1.57† / 1.55† | 2.33†, 2.32† / 2.32†, 2.33† |
+| caddy before | 34.28 / 32.85 (866 / 814) | 15.34† / 14.41† (2,940 / 3,039) | 0.01 / 1.44 | 26.87† / 16.70† | — | 10.31† / 9.77† |
+| caddy after | 33.75, 37.56 / 33.21, 34.82 (847 / 816–913) | 15.15†, 15.00† / 14.58†, 14.72† (2,410–2,744 / 2,310–2,567) | **0.01** / 1.47 | 15.74†, 16.77† / 6.65†, 7.68† | 6.67† / 16.65† | 9.79†, 9.01† / 10.10†, 9.80† |
+| helm before | 45.05 / 43.84 (1,682 / 1,264) | 43.74 / 42.33 (4,099 / 3,825) | 0.36 / 3.70 | 1.63 / 0.76 | — | 23.90 / 23.15 |
+| helm after | 45.63, 45.60 / 44.55, 46.35 (1,291–1,307 / 1,248–1,266) | 43.46, 43.51 / 43.22, 42.72† (4,232–4,246 / 3,956–3,993) | **0.01** / 3.74 | 1.23, 1.12 / 1.12, 14.49 | **0.08** / 0.75 | 23.37, 23.36 / 23.22, 23.18 |
+
+Counts as on the scoreboard (jk / go): cobra 402/0/0 (424), go-sqlite3 77/0/1 (80/0/1), sentry-go
+561/2/1 (618/3/1), caddy 605/59/0 (642–643/59–60/0), helm 1364/0/13 (1508/0/13; one reference run
+1507/1/13, a helm test that failed once).
+
+Reading: the no-op build starts nothing and wins everywhere (helm 0.01 against `go build`'s 3.7 s,
+which links helm again every time; caddy 0.01 against 1.5); a test step over an unchanged tree
+replays without go (cobra and go-sqlite3 0.01–0.02 against 0.06, helm's third run 0.08 against
+0.75). The cold runs are within noise of the go command's except helm's build (+1.1 s in one run,
+−0.75 s in the other: jkd's start, `go list` before the go command loads the module
+again, the install writing the executable) and caddy's build (+0.5 and +2.7 s at load 1.9 against
+5.1). Losses left: a failing suite never replays (sentry-go, caddy: by design, as `go test`'s
+cache); helm's second test run, whose suite rewrote its tree, is go's replay plus ~0.1 s; a body
+edit then test ties (the go command reruns what it must; jk runs one `go test ./...`); jkd's own
+60–100 MiB is in every jk peak (cobra's test 457–475 against 368–437 MiB); caddy's test walls are
+its failing integration tests' timeouts (6.7 to 16.8 s for the same step on the same tree).

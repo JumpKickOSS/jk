@@ -1502,7 +1502,14 @@ repository; Java and Go members build in one DAG (`TestMixedWorkspace`, a fixtur
 gate on jk's own repository; `cmd/jk-gocacheprog` still lives under `cmd/`. The exact pass uses the
 go binary of the member's last plan (before one, an install satisfying its `go.mod`), and runs in
 the asker's environment (below), so it shares the build's cache when the asker's go settings are the
-build's.
+build's. Since branch `gorows` (JK-GHKWG, 2026-12-01) the go command keeps its own cache by default
+(`GOCACHEPROG` into the CAS is `JK_GO_CACHEPROG=1`: it cost helm's cold build 0.3–0.5 s, its test
+step 0.9–1.2 s, and the build's peak 400 MiB), `go list` asks only for the fields the pack reads, its
+answer holds through a body edit and a suite's scratch files, and a passed test step replays without
+go while the tree by content, the job's environment and the flags hold (`TestTestStepReplays`): on
+the five scoreboard rows the no-op build is 0.01 s (helm's `go build ./...` 3.7 s) and a replayed
+test 0.01–0.08 s against `go test`'s 0.06–0.75, the cold runs within noise of the go command's
+(`e2e/BENCH.md`, "Branch `gorows`").
 
 **Cache keys and environments** (review C1, C3, C5–C8, 2026-11-27; `e2e/keys_test.go`). Done: one
 stat stamp (`internal/fstamp`: size, modification and change times, device and inode; volume

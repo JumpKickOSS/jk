@@ -530,6 +530,26 @@ again, before / after; Maven 58.8 s; the Java-only jk 49.9 s, red): its critical
 assertj-core's test compile (14–20 s apart, 31–34 s among the 13 members' work on 7 cores; the
 Kotlin compile is not the cause) and its one test JVM (tickets 68, 69).
 
+## Branch `gorows` (2026-12-01): the Go rows against the go command, cold and second run
+
+Ticket JK-GHKWG; measured on `bocaminipc-2` (`e2e/BENCH.md`, "Branch `gorows`", with the
+timelines and the before/after table; `internal/gopack/BENCH.md`, the cache program's A/B). The
+rendered table above stays main's run.
+
+| fix | what | where | test |
+|---|---|---|---|
+| 53 | The harness ran the Go jk with `GOWORK=off` (the e2e default) and `go` with the project's `go.work`: sentry-go's 18 modules each on its own module graph against one workspace. The jk arm finds the `go.work` as `go` does. Opt-in second-run steps for the Go rows, both arms alike (`JK_E2E_SCOREBOARD_SECOND=1`): a no-op build, the tests twice more, one body edit then the tests | `e2e/scoreboard_test.go` | the steps' results (`build2`, `test2`, `test3`, `edit-test`) |
+| 54 | The Go pack ran every go command through `GOCACHEPROG` into jk's CAS: helm's cold build +0.3–0.5 s, its test step +0.9–1.2 s, go's own replay 1.12 → 1.32 s, and the build's peak 1,682–1,778 against 1,223–1,264 MiB (queued puts pushed compiles the link does not wait for into its window). The go command keeps its own cache by default; `JK_GO_CACHEPROG=1` routes it through the CAS | `internal/gopack/pack.go`, `cmd/jkd/packs.go` | `TestCacheOfferMakesGOCACHEPROG` |
+| 55 | `go list -json` computed every field, `Stale` included (it hashes every package's inputs): now `-json=<the fields the pack reads>`, helm 324 → 250 ms | `internal/gopack/golist` | `TestListFieldsReadAsAll` |
+| 56 | The go list answer was dropped by any moved file or directory: a body edit, or a suite's scratch files (helm's second `jk test` listed again, 0.4 s). Now only a Go file's head (to its imports, and its embed lines) and a directory's source names count | `internal/gopack/listcache.go` | `TestListCache` |
+| 57 | The test step never replayed (`cacheable: false`): every `jk test` was a whole `go test` plus jk. A passed step replays without go while the tree by content, the job's environment (not the shell's bookkeeping) and the flags hold; `-count` never replays. A suite that writes into its tree replays from its third run (helm) | `internal/gopack/plan.go` | `TestTestStepReplays`, `TestTinyBuild`, `TestTinyTest` |
+
+After (two runs, jk / go): no-op build 0.01 s everywhere against 0.03–0.05 (libraries) and 1.5 s
+(caddy) and 3.7 s (helm, whose `go build ./...` links again every time); the tests again over an
+unchanged tree 0.01–0.02 against 0.06 (cobra, go-sqlite3), helm's third run 0.08 against 0.75;
+cold builds and tests within noise but helm's build in one run of two (+1.1 s) and caddy's build
+(+0.5, +2.7 s at uneven load); helm's build peak 1,291–1,307 against 1,248–1,266 MiB.
+
 ## Tickets to file
 
 1. **Java: the test heap ladder learns nothing and starts at 384 MiB.** commons-text's suite runs out of the planned 384 MiB (its `TextStringBuilderTest.testOutOfMemoryError` exhausts the heap on purpose), runs again at 768 MiB, runs out, and passes at 1.5 GiB: three whole runs, 70–95 s against Maven's 28 s and the Java-only jk's 17.7 s (whose test JVMs start at `-Xmx1856m`). commons-collections climbs once (384 → 768 MiB): 128–148 s against the Java-only jk's 68 s. A second run in the same home climbs again. Remember the heap a suite needed (as `rememberWalls` does its walls), or start nearer the Java-only jk's. `PH/CaseRun.climb`, `TestJvms`; beside the `jvmtree` branch's work. Reproduce: `JK_E2E_SCOREBOARD=<dir> JK_E2E_NETWORK=1 go test ./e2e -count=1 -timeout 0 -v -run 'TestRealProjects/commons-text$'`.
@@ -838,3 +858,30 @@ Kotlin compile is not the cause) and its one test JVM (tickets 68, 69).
     parsed for them) and the pack host reads only the id, the display name, the type, the status,
     the duration and the throwable; JSON parsing is most of the host's reader CPU on guava (not on
     the step's critical path, 0.2–0.4 of a core).
+
+71. **The Go build lists before the go command loads the same module** (branch `gorows`): a cold
+    `jk build -S` runs `go list -deps` (0.2–0.3 s on helm beyond the downloads) and then `go install`
+    loads the module again; with jkd's start and the install writing the executable, helm's cold
+    build was +1.1 s in one run of two. A plan whose key does not need the listing (the tree by
+    content, as the test step's) or a listing made lazily, only for a narrowed selection, other
+    targets or `jk run`.
+72. **A body edit then `jk test` only ties `go test`** (branch `gorows`): one `go test ./...` reruns
+    what changed and asks the go command's cache for the rest (helm 23.4 / 23.2 s). Replay per
+    package: keep each package's passed result under its own closure's key, run `go test` over the
+    packages whose key moved, replay the others.
+73. **jkd's own 60–100 MiB is in every Go peak** (branch `gorows`): cobra's test 457–475 against
+    368–437 MiB, helm's 4,232–4,246 against 3,956–3,993 (jkd 95–101 MiB at the peak, its graph and
+    journal). What it holds during a Go test step, and what can wait.
+74. **caddy's test wall is its failing integration tests' timeouts** (branch `gorows`): the same
+    step on the same tree took 6.7 to 16.8 s on both sides; the row compares nothing until those
+    tests are left out of both arms (as spring-petclinic's Testcontainers suites are).
+75. **The cache program's cost before a remote cache relies on it** (branch `gorows`): with
+    `JK_GO_CACHEPROG=1` every put's body goes base64 over one pipe under the go command's write
+    lock; moving the program's own hashing off its reading goroutine changed nothing measurable.
+    Measure what a remote cache must add (batching gets, serving from the native cache first)
+    before Dojo turns it on.
+76. **The Go test replay does not key files outside the tree** (branch `gorows`): the go command's
+    test cache checks every file a test opened (its test log); jk keys the workspace's tree and the
+    environment. A test reading `$HOME/.something` replays after that file changed. Read the test
+    log (the test binaries' `-test.testlogfile`) to key what was read, as the Java pack keys the
+    variables a suite read.
