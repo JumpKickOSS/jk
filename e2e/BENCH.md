@@ -5315,3 +5315,27 @@ last 36.3), no-op 0.202 s (0.198), body edit 0.44 s (0.47), ABI edit 10.4 s (10.
 2,006 MiB. **The pack's own suite** (`scripts/ci/java-pack-tests.sh`, JUnit 5, 17,627 tests, 0
 failed): 114 s, engine peak 7,729 MiB here; on `bocaminipc-2` main's tree 279 s, this branch's 97 s
 with 43 of 48 modules served from the first run's cache (not a comparison: no cold pair was run).
+
+# Third-party plugin: jk-examples' plugins/jk-plugin, the Go jk against the Java-only jk 0.60.0 (2026-12-01)
+
+Branch `pluginspi`. One run each on the same machine. Each tool used its own fresh private home,
+on the network (Central for `jk-plugin-sdk` 0.60.0), and the JDK came from a seed. The Go jk's
+copy of the scenario was rewritten by `jk-manifest-rewrite`. The Java-only jk's copy pins its own
+jar (`hello-plugin-0.1.0-SNAPSHOT.jar`, sha256 `fd9a3e62…`; the Go jk's is `hello-plugin-0.1.0.jar`,
+`8799b029…`). Peak means the summed RSS of every process whose environment names the home, sampled
+every 50 ms: jkd, the pack host and workers for the Go jk, the engine for the Java-only jk.
+
+| step | Go jk: wall; peak | Java-only jk 0.60.0: wall; peak | load (Go / old) |
+|---|---|---|---|
+| hello-plugin `jk build`, first in the home | 4.39 s; 321 MiB | 5.37 s; 820 MiB | 7.1 / 1.2 |
+| consumer, untrusted (refused; no plugin JVM) | 0.93 s (host start); 517 MiB | 1.70 s; 234 MiB | 7.1 / 3.0 |
+| consumer after `jk trust plugin`: lock, describe, step, compile, jar | **0.43 s; 534 MiB** | 1.57 s; 831 MiB | 7.1 / 3.0 |
+| consumer no-op | 0.045 s | 0.044 s | 7.1 / 3.0 |
+| consumer, up to date, daemon or engine started cold | 0.73 s; 271 MiB | 1.07 s; 209 MiB | 6.8 / 2.7 |
+
+The Java-only jk's consumer peak includes the engine that had just built hello-plugin in the same
+home. Both refuse an untrusted plugin with the command to run. After a revoke, the Java-only jk
+served a cached build: only a clean build refused. The Go jk refuses the next build whether or not
+it is cached, because the trust file is a read of the plan. Also run: the jar the Java-only jk
+built, on the Go jk with its 0.60.0 SDK floor, builds and prints `Hello from a jk plugin`. One
+noisy run each: the Go jk ran at load 7–14 while other workers ran.

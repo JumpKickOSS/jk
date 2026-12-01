@@ -51,6 +51,7 @@ JumpKick Java:
 - [java/dependencies.md](java/dependencies.md): add, remove, lock, why, outdated, update
 - [java/tests.md](java/tests.md): test selection, suites, flaky tests
 - [java/packaging.md](java/packaging.md): install, publish, assemble, native, image, release
+- [java/plugins.md](java/plugins.md): build plugins: declaring, trusting (`jk trust plugin`), writing one
 
 ## What is missing
 

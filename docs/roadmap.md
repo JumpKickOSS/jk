@@ -364,9 +364,11 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   database, as under the Java-only jk). **Branch `batteries2`**: 02-services/spring-boot-jpa-enhanced
   passes lock, build, test, run and guard, 04-clients/javafx-desktop lock, build, test and guard
   (its `jk run` stops at "Unable to open DISPLAY" here, as the Java-only jk's). Left: four battery
-  scenarios (Grails, Android ×2, IntelliJ), the
-  plugin SPI and `jk trust plugin` (jk-plugin's consumer), netty's overlay without its checkout,
-  `jk dev`. Every other absent or partial row is marked "not needed for the first
+  scenarios (Grails, Android ×2, IntelliJ), netty's overlay without its checkout, `jk dev`.
+  **Branch `pluginspi`**: third-party build plugins (`[java.plugins]`, pinned by path and sha256)
+  run through the plugin bridge once `jk trust plugin sha256:<hex>` trusted their bytes, and are
+  refused before anything of the plugin loads until then; 05-recipes/plugins/jk-plugin builds and
+  runs with its pin moved to the jar the Go jk builds (a jk-examples patch, not pushed). Every other absent or partial row is marked "not needed for the first
   release" in `docs/parity.md`. Three Go repositories with no `jk.toml` (one module, cgo, a
   `go.work` of 18 modules) build, test, answer graph questions and wire agents; the first graph
   answer after `jk build` now has the exact facts of what was built (cobra 14 of 14 verified, was

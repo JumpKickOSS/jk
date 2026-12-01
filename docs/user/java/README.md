@@ -60,7 +60,8 @@ build as another JDK, put a `.java-version` at its root.
 | `jk ide`, `jk vscode`, `jk sync`, `jk bsp` | IDE project files, a synced lock with every jar on disk, a Build Server Protocol server |
 | `jk export maven\|gradle\|bom` | Write the project in another build tool's format |
 
-Dependencies: [dependencies.md](dependencies.md). Packaging: [packaging.md](packaging.md). The
+Dependencies: [dependencies.md](dependencies.md). Packaging: [packaging.md](packaging.md). Build plugins and
+`jk trust plugin`: [plugins.md](plugins.md). The
 manifest: [manifest.md](manifest.md).
 
 ## Toolchains

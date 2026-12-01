@@ -670,11 +670,28 @@ and Spring Boot (`TestJavaPluginSpringBoot`: BOM, `-parameters`, boot jar, `jk r
 untested here: avro, openapi, jooq, jaxb, json-schema, asyncapi, generator, localizer, taglib (the
 same step path; their tools were not seeded). Not carried, still refused by `Unsupported`:
 Quarkus, Helidon, JavaFX, Grails, Hibernate, Android,
-IntelliJ, lint, minified, jenkins-test, schema-registry, third-party `[plugins]` and plugin
-commands; within a carried plugin, a step that reads the compiled classes, contributes classes or
+IntelliJ, lint, minified, jenkins-test, schema-registry and plugin commands (third-party
+`[plugins]` run since branch `pluginspi`, below); within a carried plugin, a step that reads the compiled classes, contributes classes or
 feeds the tests (Spring Boot's `aot = true`) is warned and not run, and runtime entries, secrets,
 repositories and source roots are not handed to a step. The plugin worker is a fresh fork per step
 (jk's own posture for build plugins), not a pooled jkd worker: nothing is kept warm.
+
+**Third-party build plugins and `jk trust plugin` (branch `pluginspi`, 2026-12-01).** A member
+declares a plugin jar under `[java.plugins]` by `path` and `sha256` (the Java-only jk's shape under
+`[java]`; `jk-manifest-rewrite` moves an old `[plugins]` and the plugin's table). The pack copies the
+jar into jk's store and hashes the copy (`PH/ThirdPartyPlugins.java`); a match extracts its
+`jk-plugin.toml` (data) so the plugin's table validates, a mismatch or a missing file refuses the
+member with both digests. The lock gets the `[[plugin]]` row and the SDK floor the plugin compiled
+against (`jk-plugin-sdk` and `jk-host` at its manifest's `sdk`, `plugin`-scoped rows), as jk's lock
+pinned them. Before a member with declared plugins is planned, the gate (`Planner.pluginsMayRun`)
+refuses it unless `<home>/state/trusted-plugins.toml` names the jar's `sha256:` (written by `jk trust
+plugin`, `cmd/jk/tool.go`, `internal/trust/plugins.go`, the old file and format); the trust file and
+each declared jar are reads of the plan, so a revoke or a rebuilt jar re-plans. A trusted plugin's
+steps are `java:plugin-step` actions keyed on its jar's and floor's digests, forked by the worker from
+the store copies (which it re-hashes, and re-checks trust) with only `PATH`, `HOME`, user, locale,
+temp and `JAVA_HOME` in the environment. Not done: coordinate pins, a declared plugin's packager,
+classes transform, test-JVM steps, lock closures and commands. `TestJavaThirdPartyPlugin`,
+`TestTrustPlugin`; `docs/user/java/plugins.md`; `e2e/BENCH.md` "Third-party plugin".
 
 **Quality and release lanes for Java (branch `quality`, 2026-11-28).** Done, each through the
 real `jk` and `jkd` on a fixture (`e2e/quality_test.go`, `e2e/ship_test.go`), the Java half reusing
