@@ -4,7 +4,7 @@ generated-by-build = "bfb347682929"
 generated-by-build-time = "2026-11-24T14:27:52Z"
 resolution-algorithm = "pubgrub-v1"
 jk-min = "0.60.0"
-manifests-sha256 = "6e04929bba3e1c1bdf935b5100737b04f962f94986e227f64ddc7e35a748424f"
+manifests-sha256 = "a4fb5277e5e141e673c2ceb0e66313f259b3b99384ca1822d9bcbb8265e567eb"
 project-id = "a66f86e5f1e675e17a67c9c36474f968"
 
 [jdk]
@@ -1648,6 +1648,14 @@ scopes   = ["test"]
 licenses = ["BSD-3-Clause"]
 
 [[artifact]]
+name     = "jakarta.inject:jakarta.inject-api:jar:"
+version  = "2.0.1"
+source   = "central+https://repo.maven.apache.org/maven2/"
+checksum = "sha256:f7dc98062fccf14126abb751b64fab12c312566e8cbdc8483598bffcea93af7c"
+scopes   = ["test"]
+licenses = ["Apache-2.0"]
+
+[[artifact]]
 name     = "jakarta.json.bind:jakarta.json.bind-api:jar:"
 version  = "2.0.0"
 source   = "central+https://repo.maven.apache.org/maven2/"
@@ -1662,6 +1670,22 @@ source   = "central+https://repo.maven.apache.org/maven2/"
 checksum = "sha256:bc934142805ea1d794f1440563965a3861a2a9fb7414ecd3fe44f26500734414"
 scopes   = ["provided"]
 licenses = ["EPL-2.0", "GNU General Public License, version 2 with the GNU Classpath Exception"]
+
+[[artifact]]
+name     = "jakarta.persistence:jakarta.persistence-api:jar:"
+version  = "3.2.0"
+source   = "central+https://repo.maven.apache.org/maven2/"
+checksum = "sha256:be8a26b0e75c84c1b7600f759256fbc68d60333d89ec0ce3f784fc3ffa09aa8c"
+scopes   = ["test"]
+licenses = ["EPL-2.0", "BSD-3-Clause"]
+
+[[artifact]]
+name     = "jakarta.transaction:jakarta.transaction-api:jar:"
+version  = "2.0.1"
+source   = "central+https://repo.maven.apache.org/maven2/"
+checksum = "sha256:50c0a7c760c13ae6c042acf182b28f0047413db95b4636fb8879bcffab5ba875"
+scopes   = ["test"]
+licenses = ["EPL-2.0", "GPL-2.0-with-classpath-exception"]
 
 [[artifact]]
 name     = "jakarta.validation:jakarta.validation-api:jar:"
@@ -2964,6 +2988,22 @@ licenses = ["BSD-3-Clause"]
 
 [[artifact]]
 name     = "org.glassfish.jaxb:jaxb-core:jar:"
+version  = "4.0.7"
+source   = "central+https://repo.maven.apache.org/maven2/"
+checksum = "sha256:f29af5c37592c3a06a912da8cdf1d16036e6ca6d4eed9be6f7670e60fa466601"
+scopes   = ["test"]
+licenses = ["BSD-3-Clause"]
+members  = ["plugins/hibernate"]
+deps = [
+  "com.sun.istack:istack-commons-runtime:jar:@4.1.2",
+  "jakarta.activation:jakarta.activation-api:jar:@2.1.4",
+  "jakarta.xml.bind:jakarta.xml.bind-api:jar:@4.0.5",
+  "org.eclipse.angus:angus-activation:jar:@2.0.3",
+  "org.glassfish.jaxb:txw2:jar:@4.0.7",
+]
+
+[[artifact]]
+name     = "org.glassfish.jaxb:jaxb-core:jar:"
 version  = "4.0.9"
 source   = "central+https://repo.maven.apache.org/maven2/"
 checksum = "sha256:6b014df25d22c8446cc2df0a378c5b2137747f197a731d99eb24c756b26f7e8d"
@@ -2975,6 +3015,18 @@ deps = [
   "jakarta.xml.bind:jakarta.xml.bind-api:jar:@4.0.5",
   "org.eclipse.angus:angus-activation:jar:@2.0.3",
   "org.glassfish.jaxb:txw2:jar:@4.0.9",
+]
+
+[[artifact]]
+name     = "org.glassfish.jaxb:jaxb-runtime:jar:"
+version  = "4.0.7"
+source   = "central+https://repo.maven.apache.org/maven2/"
+checksum = "sha256:61a5daf5a1987f7ed7149c5a883ddf220ca9bf714a8d8cffc85fac301e92b5f2"
+scopes   = ["test"]
+licenses = ["BSD-3-Clause"]
+members  = ["plugins/hibernate"]
+deps = [
+  "org.glassfish.jaxb:jaxb-core:jar:@4.0.7",
 ]
 
 [[artifact]]
@@ -3003,6 +3055,15 @@ deps = [
   "org.glassfish.jaxb:jaxb-core:jar:@4.0.9",
   "org.glassfish.jaxb:xsom:jar:@4.0.9",
 ]
+
+[[artifact]]
+name     = "org.glassfish.jaxb:txw2:jar:"
+version  = "4.0.7"
+source   = "central+https://repo.maven.apache.org/maven2/"
+checksum = "sha256:c725676f2550caa3f57943f2d10dfac7e14c3abb34a6a9d89ac7ebbf1bde3269"
+scopes   = ["test"]
+licenses = ["BSD-3-Clause"]
+members  = ["plugins/hibernate"]
 
 [[artifact]]
 name     = "org.glassfish.jaxb:txw2:jar:"
@@ -3043,6 +3104,36 @@ scopes   = ["provided"]
 licenses = ["Universal Permissive License, Version 1.0"]
 
 [[artifact]]
+name     = "org.hibernate.models:hibernate-models:jar:"
+version  = "1.1.2"
+source   = "central+https://repo.maven.apache.org/maven2/"
+checksum = "sha256:d683d70e2592b23c5f2fbc3510d2e087aa61f2ac399a9090b941a1a42d3f3a98"
+scopes   = ["test"]
+licenses = ["Apache-2.0"]
+deps = [
+  "org.jboss.logging:jboss-logging:jar:@3.6.3.Final",
+]
+
+[[artifact]]
+name     = "org.hibernate.orm:hibernate-core:jar:"
+version  = "7.4.13.Final"
+source   = "central+https://repo.maven.apache.org/maven2/"
+checksum = "sha256:02c8c3789931a009f04175de7a6b9f99c9bf87346936fe56cb934197cf8f0dd3"
+scopes   = ["test"]
+licenses = ["Apache-2.0"]
+deps = [
+  "jakarta.inject:jakarta.inject-api:jar:@2.0.1",
+  "jakarta.persistence:jakarta.persistence-api:jar:@3.2.0",
+  "jakarta.transaction:jakarta.transaction-api:jar:@2.0.1",
+  "jakarta.xml.bind:jakarta.xml.bind-api:jar:@4.0.5",
+  "net.bytebuddy:byte-buddy:jar:@1.18.14",
+  "org.antlr:antlr4-runtime:jar:@4.13.2",
+  "org.glassfish.jaxb:jaxb-runtime:jar:@4.0.9",
+  "org.hibernate.models:hibernate-models:jar:@1.1.2",
+  "org.jboss.logging:jboss-logging:jar:@3.6.3.Final",
+]
+
+[[artifact]]
 name     = "org.javassist:javassist:jar:"
 version  = "3.28.0-GA"
 source   = "central+https://repo.maven.apache.org/maven2/"
@@ -3068,7 +3159,7 @@ version  = "3.6.3.Final"
 source   = "central+https://repo.maven.apache.org/maven2/"
 checksum = "sha256:7c12ee575508f81e22b1db9334b969d0ec54ef0fd1dcba24eeab1a44235fc366"
 pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.1.1"
-scopes   = ["provided"]
+scopes   = ["provided", "test"]
 licenses = ["Apache-2.0"]
 
 [[artifact]]
@@ -4273,6 +4364,15 @@ description = "JumpKick's Groovy compiler plugin"
 install.destination = "jk"
 
 [[module]]
+path    = "plugins/hibernate"
+group   = "cc.jumpkick"
+name    = "jk-hibernate"
+version = "0.61.0"
+java    = 25
+description = "JumpKick's Hibernate plugin: the project's own bytecode enhancer over the compiled entity classes, as a cached step whose output is the module's classes"
+install.destination = "jk"
+
+[[module]]
 path    = "plugins/image-builder"
 group   = "cc.jumpkick"
 name    = "jk-image-builder"
@@ -4288,6 +4388,15 @@ name    = "jk-java-compiler"
 version = "0.61.0"
 java    = 17
 description = "JumpKick's Java compiler plugin"
+install.destination = "jk"
+
+[[module]]
+path    = "plugins/javafx"
+group   = "cc.jumpkick"
+name    = "jk-javafx"
+version = "0.61.0"
+java    = 25
+description = "JumpKick's JavaFX plugin: the project's OpenJFX modules on the module path of the test JVM and jk run"
 install.destination = "jk"
 
 [[module]]

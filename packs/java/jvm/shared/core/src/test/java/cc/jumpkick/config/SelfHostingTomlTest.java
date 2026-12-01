@@ -104,6 +104,8 @@ class SelfHostingTomlTest {
                         "plugins/jooq",
                         "plugins/micronaut",
                         "plugins/quarkus",
+                        "plugins/hibernate",
+                        "plugins/javafx",
                         "plugins/lint");
     }
 
