@@ -215,6 +215,12 @@ final class TestJvms {
         return plan(jvms, heap, own > 0);
     }
 
+    /** One JVM for a suite that must run in one (a plugin's test application held for its life). */
+    static Plan one(List<String> jvmArgs, long firstHeap) {
+        long own = HeapFlags.parseXmx(jvmArgs);
+        return plan(1, own > 0 ? own : firstHeap, own > 0);
+    }
+
     /** {@code jvms} JVMs of {@code heap} each, the suite's own heap when {@code own}. */
     private static Plan plan(int jvms, long heap, boolean own) {
         long perJvm = perJvm(heap);

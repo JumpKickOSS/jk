@@ -18,6 +18,7 @@ import cc.jumpkick.plugin.protocol.SpecWriter;
 import cc.jumpkick.repo.RepoGroup;
 import cc.jumpkick.runtime.ActivePlugin;
 import cc.jumpkick.runtime.ActivePlugins;
+import cc.jumpkick.runtime.LockClosures;
 import cc.jumpkick.runtime.PluginBuild;
 import cc.jumpkick.runtime.PluginDeclarations;
 import cc.jumpkick.runtime.TaskDecl;
@@ -36,6 +37,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 import java.util.jar.JarFile;
 import org.jspecify.annotations.Nullable;
 
@@ -101,7 +103,19 @@ final class Plugins {
             // not run, and says so.
             "micronaut",
             // Checkstyle, PMD, SpotBugs and detekt: checks after the compile ({@link #check}).
-            "lint");
+            "lint",
+            // Its augmentation after the compile ({@link #product}) and the fast-jar packager that
+            // reads it, its test model for @QuarkusTest ({@link #feedsTestJvm}); the closures its
+            // resolver reads are pinned in the lock (Resolutions). Dev mode and its native build
+            // are not run, and say so.
+            "quarkus");
+
+    /**
+     * The plugins whose step forks load jk's own classes (the plugin's worker jar on the fork's
+     * classpath, built for the pack's JDK): their forks run on the JDK this host runs on, not the
+     * member's, which may be older (Quarkus's augment of a Java 21 application).
+     */
+    static final Set<String> HOST_JDK_FORKS = Set.of("quarkus");
 
     // ---- the bundled plugins -----------------------------------------------------------------
 
@@ -267,6 +281,36 @@ final class Plugins {
         return d;
     }
 
+    // ---- closures for the lock ---------------------------------------------------------------
+
+    /**
+     * Whether a plugin this bridge carries, active on {@code b} at {@code dir}, resolves closures
+     * for the lock ({@code [[contribute.lock-closure]]}: Quarkus's extensions' deployment closure).
+     */
+    static boolean anyLockClosure(JkBuild b, Path dir) {
+        if (!anyActive(b, dir)) return false;
+        for (var closure : PluginContributions.lockClosures(b, dir)) {
+            if (carries(closure.manifest().id())) return true;
+        }
+        return false;
+    }
+
+    /**
+     * Ask a carried plugin for a closure it resolves for the lock ({@link LockClosures.Asker}): its
+     * worker forked on the spec, its {@code pin} replies returned.
+     */
+    static List<String> askClosure(
+            ActivePlugin active, Path spec, Consumer<String> onLabel, Consumer<String> onDiagnostic)
+            throws IOException, InterruptedException {
+        String id = active.manifest().id();
+        PluginFork.Result r =
+                PluginFork.run(id, prefixOf(active), spec, System.getProperty("java.home"), onLabel, onDiagnostic);
+        if (r.error() != null || r.exit() != 0) {
+            throw new IOException("plugin " + id + " lock closure: " + r.failure());
+        }
+        return r.replies();
+    }
+
     static String prefixOf(ActivePlugin active) {
         PluginDescriptor.Code code = active.manifest().code();
         return code == null ? "" : code.protocolPrefix();
@@ -284,10 +328,19 @@ final class Plugins {
             List<Object> actions,
             List<Object> compileInputs,
             List<Object> testCompileInputs,
+            List<Object> testJvmInputs,
+            boolean oneTestJvm,
             List<String> problems,
             List<String> errors) {
-        static final Planned NONE = new Planned(List.of(), List.of(), List.of(), List.of(), List.of());
+        static final Planned NONE =
+                new Planned(List.of(), List.of(), List.of(), List.of(), false, List.of(), List.of());
     }
+
+    /**
+     * The input role of a file whose lines ride every test JVM ({@code contributesTestJvmArgs}):
+     * named by the file's path below the step output it lies in.
+     */
+    static final String ROLE_TEST_JVM_ARGS = "test-jvm-args";
 
     /** The input roles the compile reads a plugin step's contributions under. */
     static final String ROLE_GENERATED_SOURCES = "generated-sources";
@@ -306,8 +359,9 @@ final class Plugins {
     /**
      * The plugin steps of {@code m}: one {@code java:plugin-step} action per source-generating
      * step its active plugins declare, in declaration order; a step only the test compile reads
-     * (test protos) only when {@code tests} are planned, and a check after the compile only when
-     * {@code checks} are.
+     * (test protos) only when {@code tests} are planned, one that feeds the test JVMs only when
+     * they also run ({@code runsTests}), a product the packager reads only when the jar is
+     * {@code packaged}, and a check after the compile only when {@code checks} are.
      */
     static Planned plan(
             Members.Member m,
@@ -320,6 +374,8 @@ final class Plugins {
             RepoGroup repos,
             List<Object> compileClasspathInputs,
             boolean tests,
+            boolean runsTests,
+            boolean packaged,
             boolean checks)
             throws IOException, InterruptedException {
         bundled();
@@ -329,6 +385,8 @@ final class Plugins {
         List<Object> actions = new ArrayList<>();
         List<Object> compileIns = new ArrayList<>();
         List<Object> testCompileIns = new ArrayList<>();
+        List<Object> testJvmIns = new ArrayList<>();
+        boolean oneTestJvm = false;
         List<String> problems = new ArrayList<>();
         List<String> errors = new ArrayList<>();
         Map<String, Path> lockFile = new LinkedHashMap<>();
@@ -338,18 +396,24 @@ final class Plugins {
             if (!carries(id)) continue;
             PluginDeclarations decls = describe(a, b);
             for (TaskDecl step : decls.steps()) {
-                String unsupported = unsupported(step);
+                String unsupported = unsupported(step, decls);
                 if (unsupported != null) {
                     problems.add("[" + a.manifest().table() + "] step " + step.name() + " " + unsupported);
                     continue;
                 }
                 if (!tests && testsOnly(step)) continue;
+                // A step that feeds the test JVMs runs only where they do.
+                if (feedsTestJvm(step) && !(tests && runsTests)) continue;
+                // A product of the compiled classes the packager reads (Quarkus's augmentation):
+                // planned where the packager is, for the jar.
+                boolean product = product(step, decls);
+                if (product && !packaged) continue;
                 // A check reads the compiled classes: planned where the verb builds the jar, not
                 // for jk compile or jk run, so its tools are fetched only then.
-                if (check(step) && !checks) continue;
+                if (!product && check(step) && !checks) continue;
                 String stepId = prefix + "java:plugin:" + step.name();
-                StepInputs in = stepInputs(m, r, members, a, decls, step, prefix, compileClasspathInputs);
-                List<String> keyed = new ArrayList<>();
+                StepInputs in = stepInputs(m, r, members, a, decls, step, prefix, compileClasspathInputs, repos);
+                List<String> keyed = new ArrayList<>(in.keyed());
                 // The tools the step reads, fetched as the lock pins them, keyed by their bytes.
                 Map<String, Object> extras = new TreeMap<>();
                 List<PluginContributions.StepDep> deps;
@@ -361,11 +425,34 @@ final class Plugins {
                         extras.put(t.getKey(), t.getValue().toString());
                         keyed.add("tool:" + t.getKey() + "=" + toolDigest(t.getValue()));
                     }
+                    // The closures the plugin resolved for the lock that this step reads, as the
+                    // repositories its resolver takes them from, keyed by every file's digest.
+                    for (LockClosures.Repo closure :
+                            tools.lockClosures(b, m.dir(), JkStores.storeCas(), lf, id, step.name())) {
+                        extras.put(closure.extra(), closure.materialize().toString());
+                        keyed.add("tool:" + closure.token());
+                    }
                 } catch (IOException | RuntimeException e) {
                     errors.add("[" + a.manifest().table() + "] step " + step.name() + ": " + e.getMessage());
                     continue;
                 }
-                actions.add(stepAction(m, b, a, step, stepId, in, keyed, extras, toolchain, javaHome, packCode));
+                String forkHome = HOST_JDK_FORKS.contains(id) ? hostJavaHome(javaHome) : javaHome;
+                actions.add(stepAction(
+                        m, b, a, step, stepId, in, keyed, extras, toolchain, forkHome, packCode, product));
+                for (String rel : step.contributesTestJvmArgs()) {
+                    String root = outputOf(step, rel);
+                    if (root == null) continue; // unsupported() refused it
+                    testJvmIns.add(J.obj(
+                            "role",
+                            ROLE_TEST_JVM_ARGS,
+                            "name",
+                            Path.of(root).relativize(Path.of(rel)).toString().replace('\\', '/'),
+                            "action",
+                            stepId,
+                            "output",
+                            outputName(root)));
+                }
+                if (step.oneTestJvm()) oneTestJvm = true;
                 for (String rel : step.contributesSources()) {
                     compileIns.add(J.obj("role", ROLE_GENERATED_SOURCES, "action", stepId, "output", outputName(rel)));
                 }
@@ -379,7 +466,51 @@ final class Plugins {
                 }
             }
         }
-        return new Planned(actions, compileIns, testCompileIns, problems, errors);
+        return new Planned(actions, compileIns, testCompileIns, testJvmIns, oneTestJvm, problems, errors);
+    }
+
+    /** Whether {@code step} feeds the test JVMs (arguments every one starts with). */
+    static boolean feedsTestJvm(TaskDecl step) {
+        return !step.contributesTestJvmArgs().isEmpty();
+    }
+
+    /**
+     * Whether {@code step} is a product of the compiled classes: it reads them, contributes nothing
+     * to a compile, and the plugin's packager reads its output ({@code In.stepOutput}): Quarkus's
+     * augmentation, whose application tree the fast-jar packager lays out.
+     */
+    static boolean product(TaskDecl step, PluginDeclarations decls) {
+        PluginDeclarations.PackagerDecl p = decls.packager();
+        return step.inputs().contains("classes")
+                && step.contributesSources().isEmpty()
+                && step.contributesResources().isEmpty()
+                && step.contributesTestSources().isEmpty()
+                && !feedsTestJvm(step)
+                && p != null
+                && p.inputs().contains("step:" + step.name());
+    }
+
+    /** The declared output {@code rel} lies in (itself or a directory above it), or null. */
+    static @Nullable String outputOf(TaskDecl step, String rel) {
+        Path file = Path.of(rel).normalize();
+        for (String out : step.outputs()) {
+            if (file.startsWith(Path.of(out).normalize()) && !file.equals(Path.of(out).normalize())) return out;
+        }
+        return null;
+    }
+
+    /**
+     * The JDK a fork that loads jk's own classes runs on: the member's when it is at least the one
+     * this host runs on, else this host's (jk's classes are built for it).
+     */
+    static String hostJavaHome(String memberHome) {
+        String host = System.getProperty("java.home");
+        try {
+            if (Planner.feature(Path.of(memberHome)) >= Runtime.version().feature()) return memberHome;
+        } catch (RuntimeException e) {
+            // an unreadable release file: this host's JDK, which can load the classes
+        }
+        return host;
     }
 
     /** Whether only the test compile reads what {@code step} writes. */
@@ -390,7 +521,13 @@ final class Plugins {
     }
 
     /** A step's inputs as jkd reads them, with what the worker needs of the sibling and chained ones. */
-    private record StepInputs(List<Object> ins, Map<String, Object> siblingFiles, Map<String, Object> chained) {}
+    private record StepInputs(
+            List<Object> ins,
+            Map<String, Object> siblingFiles,
+            Map<String, Object> chained,
+            List<Object> entries,
+            List<Object> repositories,
+            List<String> keyed) {}
 
     /**
      * What {@code step} reads, by its declared inputs: the member's files, sibling members' trees,
@@ -404,11 +541,15 @@ final class Plugins {
             PluginDeclarations decls,
             TaskDecl step,
             String prefix,
-            List<Object> compileClasspathInputs)
+            List<Object> compileClasspathInputs,
+            RepoGroup repos)
             throws IOException {
         List<Object> ins = new ArrayList<>();
         Map<String, Object> siblingFiles = new LinkedHashMap<>();
         Map<String, Object> chained = new LinkedHashMap<>();
+        List<Object> entries = new ArrayList<>();
+        List<Object> routes = new ArrayList<>();
+        List<String> keyed = new ArrayList<>();
         for (String input : step.inputs()) {
             if (input.equals("config")) continue; // keyed below
             if (input.startsWith("project:")) {
@@ -446,9 +587,66 @@ final class Plugins {
             } else if (input.equals("runtime-classpath")) {
                 for (Object o : compileClasspathInputs) ins.add(withRole(o, "runtime-classpath"));
                 Planner.addPackages(ins, r.runtime(), "runtime-classpath");
+            } else if (input.equals("runtime-entries")) {
+                entries(m, members, r.runtime(), false, ins, entries);
+            } else if (input.equals("test-runtime-entries")) {
+                List<Resolutions.Pkg> own = new ArrayList<>(r.testRuntime());
+                own.removeAll(r.testRunner());
+                entries(m, members, own, true, ins, entries);
+            } else if (input.equals("repositories")) {
+                StepRoutes.Routes rs = StepRoutes.of(repos);
+                routes.addAll(rs.spec());
+                keyed.add("repositories=" + rs.token());
             }
         }
-        return new StepInputs(ins, siblingFiles, chained);
+        return new StepInputs(ins, siblingFiles, chained, entries, routes, keyed);
+    }
+
+    /**
+     * The runtime entries a step or packager reads, in classpath order, added to {@code ins} and
+     * {@code entries}: each sibling member's jar ({@code tests}: over the member's test edges too),
+     * then each package of {@code pkgs}, each with its coordinate and file name as jk's plugins
+     * read them ({@code entry} lines).
+     */
+    static void entries(
+            Members.Member m,
+            Members members,
+            List<Resolutions.Pkg> pkgs,
+            boolean tests,
+            List<Object> ins,
+            List<Object> entries) {
+        int n = entries.size();
+        for (Members.Member s : members.closure(m.id(), tests)) {
+            String name = "e" + n++;
+            ins.add(J.obj("role", ROLE_ENTRY, "name", name, "action", Planner.prefix(s) + "java:jar", "output", "jar"));
+            entries.add(J.obj(
+                    "name",
+                    name,
+                    "file",
+                    s.name() + "-" + s.version() + ".jar",
+                    "group",
+                    s.group(),
+                    "artifact",
+                    s.name(),
+                    "version",
+                    s.version()));
+        }
+        for (Resolutions.Pkg k : pkgs) {
+            String name = "e" + n++;
+            ins.add(J.obj("role", ROLE_ENTRY, "name", name, "package", k.id(), "version", k.version()));
+            String[] ga = k.id().startsWith("maven:") ? k.id().substring(6).split(":") : new String[] {"", k.id()};
+            entries.add(J.obj(
+                    "name",
+                    name,
+                    "file",
+                    k.file(),
+                    "group",
+                    ga[0],
+                    "artifact",
+                    ga.length > 1 ? ga[1] : k.id(),
+                    "version",
+                    k.version()));
+        }
     }
 
     /** The {@code java:plugin-step} action of {@code step}: the plugin forked on the javac pool with its spec. */
@@ -463,7 +661,8 @@ final class Plugins {
             Map<String, Object> extras,
             String toolchain,
             String javaHome,
-            String packCode)
+            String packCode,
+            boolean product)
             throws IOException {
         String id = a.manifest().id();
         List<Object> outs = new ArrayList<>();
@@ -488,7 +687,7 @@ final class Plugins {
                 "label",
                 step.name(),
                 "stage",
-                check(step) ? "check" : "generate",
+                product ? "package" : feedsTestJvm(step) ? "test" : check(step) ? "check" : "generate",
                 "inputs",
                 in.ins(),
                 "outputs",
@@ -537,7 +736,11 @@ final class Plugins {
                                         "chained",
                                         in.chained(),
                                         "siblingFiles",
-                                        in.siblingFiles()))));
+                                        in.siblingFiles(),
+                                        "entries",
+                                        in.entries().isEmpty() ? null : in.entries(),
+                                        "repositories",
+                                        in.repositories().isEmpty() ? null : in.repositories()))));
     }
 
     /** The output a step's diagnostics report is written to. */
@@ -551,26 +754,34 @@ final class Plugins {
     static boolean check(TaskDecl step) {
         return step.inputs().contains("classes")
                 && step.contributesSources().isEmpty()
-                && step.contributesResources().isEmpty();
+                && step.contributesResources().isEmpty()
+                && !feedsTestJvm(step);
     }
 
     /** Why the bridge does not run {@code step} yet, or null when it does. */
-    static @Nullable String unsupported(TaskDecl step) {
+    static @Nullable String unsupported(TaskDecl step, PluginDeclarations decls) {
         if (step.transforms()) return "replaces the compiled classes, which the Java pack does not run yet";
-        if (!step.contributesTestClasspath().isEmpty()
-                || !step.contributesTestJvmArgs().isEmpty()
-                || step.testOnly()) {
-            return "contributes to the test classpath or JVM, which the Java pack does not run yet";
+        if (!step.contributesTestClasspath().isEmpty()) {
+            return "contributes to the test classpath, which the Java pack does not run yet";
+        }
+        for (String rel : step.contributesTestJvmArgs()) {
+            if (outputOf(step, rel) == null) return "contributes " + rel + ", which is in none of its outputs";
+        }
+        if (step.testOnly() && !feedsTestJvm(step)) {
+            return "contributes to the test JVM, which the Java pack does not run yet";
         }
         if (!step.contributesClasses().isEmpty()) return "contributes classes, which the Java pack does not run yet";
         for (String input : step.inputs()) {
             boolean ok = input.equals("config")
-                    || (input.equals("classes") && check(step))
+                    || (input.equals("classes") && (check(step) || product(step, decls) || feedsTestJvm(step)))
                     || input.startsWith("project:")
                     || input.startsWith("sibling:")
                     || input.startsWith("step:")
                     || input.equals("compile-classpath")
-                    || input.equals("runtime-classpath");
+                    || input.equals("runtime-classpath")
+                    || input.equals("runtime-entries")
+                    || input.equals("test-runtime-entries")
+                    || input.equals("repositories");
             if (!ok) return "reads " + input + ", which the Java pack does not hand a plugin step yet";
         }
         for (String rel : step.contributesSources()) {
@@ -700,6 +911,7 @@ final class Plugins {
             String plugin,
             Map<String, Object> run,
             List<Object> inputs,
+            List<Object> outputs,
             String key,
             boolean program,
             boolean scansMain) {
@@ -711,7 +923,7 @@ final class Plugins {
             Map<String, Object> spec = new LinkedHashMap<>((Map<String, Object>) worker.get("spec"));
             spec.put("pom", pom);
             worker.put("spec", spec);
-            return new Packaging(plugin, J.obj("worker", worker), inputs, key, program, scansMain);
+            return new Packaging(plugin, J.obj("worker", worker), inputs, outputs, key, program, scansMain);
         }
     }
 
@@ -736,37 +948,27 @@ final class Plugins {
         if (decls.packager() == null) return null;
         List<Object> ins = new ArrayList<>();
         List<Object> entries = new ArrayList<>();
-        int n = 0;
-        for (Members.Member s : members.closure(m.id(), false)) {
-            String name = "e" + n++;
-            ins.add(J.obj("role", ROLE_ENTRY, "name", name, "action", Planner.prefix(s) + "java:jar", "output", "jar"));
-            entries.add(J.obj(
-                    "name",
-                    name,
-                    "file",
-                    s.name() + "-" + s.version() + ".jar",
-                    "group",
-                    s.group(),
-                    "artifact",
-                    s.name(),
-                    "version",
-                    s.version()));
-        }
-        for (Resolutions.Pkg k : r.runtime()) {
-            String name = "e" + n++;
-            ins.add(J.obj("role", ROLE_ENTRY, "name", name, "package", k.id(), "version", k.version()));
-            String[] ga = k.id().startsWith("maven:") ? k.id().substring(6).split(":") : new String[] {"", k.id()};
-            entries.add(J.obj(
-                    "name",
-                    name,
-                    "file",
-                    k.file(),
-                    "group",
-                    ga[0],
-                    "artifact",
-                    ga.length > 1 ? ga[1] : k.id(),
-                    "version",
-                    k.version()));
+        entries(m, members, r.runtime(), false, ins, entries);
+        // The steps whose output the packager reads (In.stepOutput: Quarkus's augmentation), each
+        // by its first output, the directory the worker hands over being the one that output lies in.
+        Map<String, Object> chained = new TreeMap<>();
+        for (String input : decls.packager().inputs()) {
+            if (!input.startsWith("step:")) continue;
+            String other = input.substring("step:".length());
+            TaskDecl o = decls.step(other);
+            if (o == null || o.outputs().isEmpty()) {
+                throw new IOException("[" + a.manifest().table() + "] packager reads step " + other
+                        + ", which the plugin does not declare with an output");
+            }
+            String first = o.outputs().getFirst();
+            ins.add(J.obj(
+                    "role",
+                    "step:" + other,
+                    "action",
+                    Planner.prefix(m) + "java:plugin:" + other,
+                    "output",
+                    outputName(first)));
+            chained.put(other, J.list(first));
         }
         Map<String, Object> extras = new TreeMap<>();
         List<String> keyed = new ArrayList<>();
@@ -813,10 +1015,47 @@ final class Plugins {
                                 entries,
                                 "extras",
                                 extras,
+                                "chained",
+                                chained.isEmpty() ? null : chained,
+                                "besideJar",
+                                besideJarNames(a),
+                                // A packager that writes its own runner (Quarkus's quarkus-run.jar
+                                // starts its generated entry point) takes a main only if there is one.
+                                "mainOptional",
+                                scanShape != null && scanShape.appJar() != null && !scanShape.appJar().isBlank()
+                                        ? true
+                                        : null,
                                 "scanMain",
                                 scanMain)));
         var shape = a.manifest().packaging();
         boolean program = shape != null && "jar".equals(shape.execMode()) && shape.selfContained();
-        return new Packaging(id, run, ins, key, program, scanMain);
+        // What a packager lays beside the jar (Quarkus's fast-jar: the application tree, and the
+        // lib/, app/ and quarkus/ its run jar's Class-Path names), declared so a cache hit restores
+        // a runnable layout, not a lone jar.
+        List<Object> outs = new ArrayList<>();
+        for (String dir : besideJar(a)) outs.add(J.obj("name", outputName(dir), "path", dir, "kind", "dir"));
+        return new Packaging(id, run, ins, outs, key, program, scanMain);
+    }
+
+    /**
+     * The directories {@code a}'s packager writes beside the jar: Quarkus's fast-jar lays its
+     * application tree ({@code [packaging] app-dir}) and the run jar's siblings there; an uber-jar
+     * ({@code package = "uber-jar"}), nothing.
+     */
+    private static @Nullable List<Object> besideJarNames(ActivePlugin a) {
+        List<Object> out = new ArrayList<>();
+        for (String dir : besideJar(a)) out.add(outputName(dir));
+        return out.isEmpty() ? null : out;
+    }
+
+    static List<String> besideJar(ActivePlugin a) {
+        var shape = a.manifest().packaging();
+        if (shape == null || shape.appDir() == null || shape.appDir().isBlank()) return List.of();
+        Object pkg = a.config().values().get("package");
+        if (pkg instanceof String p && p.toLowerCase(java.util.Locale.ROOT).replace("-", "").startsWith("uber")) {
+            return List.of();
+        }
+        if (pkg instanceof String p && p.toLowerCase(java.util.Locale.ROOT).startsWith("fat")) return List.of();
+        return List.of("lib", "app", "quarkus", shape.appDir());
     }
 }

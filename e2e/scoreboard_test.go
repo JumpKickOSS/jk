@@ -796,8 +796,10 @@ func scoreReference(t *testing.T, work, src, logs string, p realProject, limit t
 			mvn = filepath.Join(h, "bin", "mvn")
 		}
 		repo := "-Dmaven.repo.local=" + filepath.Join(root, "m2")
-		build = append([]string{mvn, "-B", "-ntp", repo}, orArgs(p.refBuild, []string{"-DskipTests", "package"})...)
-		test = append([]string{mvn, "-B", "-ntp", "-fae", repo}, orArgs(p.refTest, []string{"test"})...)
+		// No build scan and no Quarkus build analytics: nothing about this machine leaves it.
+		quiet := []string{"-Dscan=false", "-Dquarkus.analytics.disabled=true"}
+		build = append(append([]string{mvn, "-B", "-ntp", repo}, quiet...), orArgs(p.refBuild, []string{"-DskipTests", "package"})...)
+		test = append(append([]string{mvn, "-B", "-ntp", "-fae", repo}, quiet...), orArgs(p.refTest, []string{"test"})...)
 		counts = nil // from Maven's own summaries (mavenCounts): its XML reports undercount
 	case "gradle":
 		// --no-scan: a Develocity build scan the project configures (mockito's) is published otherwise.
@@ -864,7 +866,8 @@ func sbBaseEnv(t *testing.T, root, user string, java int) []string {
 	path = append(path, "/usr/local/bin", "/usr/bin", "/bin")
 	tmp := filepath.Join(root, "tmp")
 	_ = os.MkdirAll(tmp, 0o755)
-	vars := []string{"PATH=" + strings.Join(path, ":"), "TMPDIR=" + tmp, "JK_FORGE_CLI=0", "NO_COLOR=1", "LANG=C.UTF-8"}
+	// Quarkus's build-time analytics stays off in every reference run (Maven's plugin, jk 0.60.0's).
+	vars := []string{"PATH=" + strings.Join(path, ":"), "TMPDIR=" + tmp, "JK_FORGE_CLI=0", "NO_COLOR=1", "LANG=C.UTF-8", "QUARKUS_ANALYTICS_DISABLED=true"}
 	if jdk != "" {
 		vars = append(vars, "JAVA_HOME="+jdk)
 	}

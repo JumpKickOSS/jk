@@ -10,12 +10,14 @@ import cc.jumpkick.jsonl.JsonFields;
 import cc.jumpkick.jsonl.Jsonl;
 import cc.jumpkick.jsonl.MiniJson;
 import cc.jumpkick.layout.MainClassScanner;
+import cc.jumpkick.plugin.RepositoryRoute;
 import cc.jumpkick.plugin.protocol.PluginProtocol;
 import cc.jumpkick.plugin.protocol.SpecWriter;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStreamReader;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -164,19 +166,9 @@ final class PluginFork {
         for (Map.Entry<String, Object> e : J.map(spec, "extras").entrySet()) {
             w.extra(e.getKey(), Path.of(String.valueOf(e.getValue())));
         }
-        for (Map.Entry<String, Object> e : J.map(spec, "chained").entrySet()) {
-            List<Path> outs = x.inputs("step:" + e.getKey());
-            if (outs.isEmpty()) continue;
-            // The other step's scratch: the directory its first output lies in.
-            @SuppressWarnings("unchecked")
-            List<Object> names = (List<Object>) e.getValue();
-            Path other = outs.getFirst();
-            int depth = names.isEmpty()
-                    ? 1
-                    : Path.of(String.valueOf(names.getFirst())).getNameCount();
-            for (int i = 0; i < depth; i++) other = other.getParent();
-            w.stepOutput(e.getKey(), other);
-        }
+        entries(w, x, spec);
+        repositories(w, spec);
+        chained(w, x, spec);
         for (Map.Entry<String, Object> e : J.map(spec, "siblingFiles").entrySet()) {
             @SuppressWarnings("unchecked")
             List<Object> dirs = (List<Object>) e.getValue();
@@ -220,6 +212,55 @@ final class PluginFork {
     }
 
     /**
+     * The scratch of every step {@code spec} chains from ({@code step-output} lines): the directory
+     * that step's first output lies in, found from the input of role {@code step:<name>}.
+     */
+    private static void chained(SpecWriter w, PackWorkerMain.Exec x, Map<String, Object> spec) {
+        for (Map.Entry<String, Object> e : J.map(spec, "chained").entrySet()) {
+            List<Path> outs = x.inputs("step:" + e.getKey());
+            if (outs.isEmpty()) continue;
+            @SuppressWarnings("unchecked")
+            List<Object> names = (List<Object>) e.getValue();
+            Path other = outs.getFirst();
+            int depth = names.isEmpty()
+                    ? 1
+                    : Path.of(String.valueOf(names.getFirst())).getNameCount();
+            for (int i = 0; i < depth; i++) other = other.getParent();
+            w.stepOutput(e.getKey(), other);
+        }
+    }
+
+    /**
+     * The runtime entries the plan named ({@code entries}: each with its coordinate and file name),
+     * at the paths their inputs of role {@link Plugins#ROLE_ENTRY} resolved to.
+     */
+    private static void entries(SpecWriter w, PackWorkerMain.Exec x, Map<String, Object> spec) {
+        Map<String, Path> named = x.named(Plugins.ROLE_ENTRY);
+        for (Map<String, Object> e : J.maps(spec, "entries")) {
+            Path p = named.get(J.str(e, "name", ""));
+            if (p == null) continue;
+            String version = J.str(e, "version", "");
+            w.entry(
+                    J.str(e, "file", p.getFileName().toString()),
+                    p,
+                    version.endsWith("-SNAPSHOT"),
+                    null,
+                    J.str(e, "group", ""),
+                    J.str(e, "artifact", ""),
+                    version);
+        }
+    }
+
+    /** The routed remote repositories the plan handed the step ({@link StepRoutes}), in resolve order. */
+    static void repositories(SpecWriter w, Map<String, Object> spec) {
+        for (Map<String, Object> r : J.maps(spec, "repositories")) {
+            String proxy = J.str(r, "proxy");
+            w.repository(RepositoryRoute.anonymous(J.str(r, "id", ""), URI.create(J.str(r, "url", "")))
+                    .through(proxy == null || proxy.isBlank() ? null : URI.create(proxy)));
+        }
+    }
+
+    /**
      * Runs a plugin's packager (jk's {@code package} op): the module's classes and its runtime
      * entries (each with the coordinate the plan gave it), the packager's tools, the artifact path;
      * the plugin writes the module's main artifact there.
@@ -239,40 +280,30 @@ final class PluginFork {
                     .javaHome(Path.of(J.str(spec, "javaHome", System.getProperty("java.home"))))
                     .artifact(jar)
                     .offline(J.bool(x.params, "offline") || Resolutions.offlineByEnv());
-            Map<String, Path> named = x.named(Plugins.ROLE_ENTRY);
-            for (Map<String, Object> e : J.maps(spec, "entries")) {
-                Path p = named.get(J.str(e, "name", ""));
-                if (p == null) continue;
-                String version = J.str(e, "version", "");
-                w.entry(
-                        J.str(e, "file", p.getFileName().toString()),
-                        p,
-                        version.endsWith("-SNAPSHOT"),
-                        null,
-                        J.str(e, "group", ""),
-                        J.str(e, "artifact", ""),
-                        version);
-            }
+            entries(w, x, spec);
             for (Map.Entry<String, Object> e : J.map(spec, "extras").entrySet()) {
                 w.extra(e.getKey(), Path.of(String.valueOf(e.getValue())));
             }
+            chained(w, x, spec);
             List<String> lines = new ArrayList<>(J.strs(spec, "head"));
             if (J.bool(spec, "scanMain")) {
-                String main;
+                String main = null;
                 try {
                     main = MainClassScanner.scanUnique(classes.getFirst());
                 } catch (MainClassScanner.NoMainFoundException e) {
-                    return failed(
-                            x,
-                            "plugin " + id + " packager: no main class for the jar: no compiled class declares"
-                                    + " a main method; set [java.application] main = \"...\"");
+                    if (!J.bool(spec, "mainOptional")) {
+                        return failed(
+                                x,
+                                "plugin " + id + " packager: no main class for the jar: no compiled class declares"
+                                        + " a main method; set [java.application] main = \"...\"");
+                    }
                 } catch (MainClassScanner.AmbiguousMainException e) {
                     return failed(
                             x,
                             "plugin " + id + " packager: several classes declare a main method ("
                                     + String.join(", ", e.candidates()) + "); set [java.application] main = \"...\"");
                 }
-                lines = withMain(lines, main);
+                if (main != null) lines = withMain(lines, main);
             }
             lines.addAll(w.lines());
             Path specFile = scratch.resolve("spec.jsonl");
@@ -291,15 +322,24 @@ final class PluginFork {
             PathUtil.deleteRecursively(scratch);
         }
         if (!Files.isRegularFile(jar)) return failed(x, "plugin " + id + " packager wrote no " + jar.getFileName());
+        List<Object> outs = J.list(J.obj("name", "jar"));
+        // What the packager lays beside the jar (Quarkus's application tree): each declared one
+        // must be there, or the cached result would restore a jar whose Class-Path names nothing.
+        for (String name : J.strs(spec, "besideJar")) {
+            if (!Files.isDirectory(x.output(name))) {
+                return failed(x, "plugin " + id + " packager wrote no " + name + "/ beside " + jar.getFileName());
+            }
+            outs.add(J.obj("name", name));
+        }
         String pom = J.str(spec, "pom");
         if (pom != null) {
             // The POM jk's packaging writes beside a jk workspace member's jar (as the plain jar op).
             Path pomFile = x.output("pom");
             Files.createDirectories(pomFile.getParent());
             Files.writeString(pomFile, pom, StandardCharsets.UTF_8);
-            return new PackWorkerMain.Outcome("succeeded", 0, J.list(J.obj("name", "jar"), J.obj("name", "pom")), 0);
+            outs.add(J.obj("name", "pom"));
         }
-        return new PackWorkerMain.Outcome("succeeded", 0, J.list(J.obj("name", "jar")), 0);
+        return new PackWorkerMain.Outcome("succeeded", 0, outs, 0);
     }
 
     /**

@@ -58,7 +58,9 @@ func TestJavaSaysWhatItDoesNotBuild(t *testing.T) {
 		// Checkstyle, PMD, SpotBugs and detekt run through the plugin bridge as checks after the
 		// compile (e2e TestJavaLint*); the tools are not seeded, so the case needs the network.
 		{name: "lint", table: "[java.lint]\ncheckstyle = \"config/checkstyle.xml\"", built: true, plans: ":java:plugin:lint-checkstyle", network: true},
-		{name: "quarkus", table: "[java.quarkus]\nversion = \"3.26.0\"", says: "not built: the [quarkus] battery"},
+		// Quarkus is carried (branch quarkus): its augmentation after the compile and the fast-jar
+		// packager; its bootstrap tools and the extensions' closure are fetched, not seeded.
+		{name: "quarkus", table: "[java.quarkus]\nversion = \"3.26.0\"", built: true, plans: ":java:plugin:quarkus-augment", network: true},
 		{name: "native image", table: "[java.native]\nenabled = \"always\"\n\n[java.application]\nmain = \"com.example.Greeter\"", built: true, says: "built without native: the native image is built by `jk native` only"},
 		{name: "javadoc", key: "javadoc = true", built: true, plans: ":java:javadoc"},
 		{name: "war", table: "[java.war]\nwebapp = \"src/main/webapp\"", built: true, plans: ":java:war"},

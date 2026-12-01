@@ -3,12 +3,19 @@ package cc.jumpkick.pack;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import cc.jumpkick.runtime.PluginDeclarations;
 import cc.jumpkick.runtime.TaskDecl;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 class PluginsTest {
+
+    private static final PluginDeclarations NO_PACKAGER = new PluginDeclarations(List.of(), null, List.of());
+
+    private static @Nullable String unsupported(TaskDecl step) {
+        return Plugins.unsupported(step, NO_PACKAGER);
+    }
 
     private static TaskDecl step(
             List<String> inputs,
@@ -43,12 +50,12 @@ class PluginsTest {
                 List.of(),
                 List.of(),
                 null);
-        assertThat(Plugins.unsupported(gen)).isNull();
+        assertThat(unsupported(gen)).isNull();
     }
 
     @Test
     void whatTheBridgeDoesNotRunIsNamed() {
-        assertThat(Plugins.unsupported(step(
+        assertThat(unsupported(step(
                         List.of("classes", "config"),
                         List.of("classes"),
                         List.of(),
@@ -56,14 +63,14 @@ class PluginsTest {
                         List.of(),
                         null)))
                 .contains("contributes classes");
-        assertThat(Plugins.unsupported(
-                        step(List.of("runtime-entries"), List.of("out"), List.of("out"), List.of(), List.of(), null)))
-                .contains("reads runtime-entries");
-        assertThat(Plugins.unsupported(
+        assertThat(unsupported(
+                        step(List.of("test-classes"), List.of("out"), List.of("out"), List.of(), List.of(), null)))
+                .contains("reads test-classes");
+        assertThat(unsupported(
                         step(List.of("config"), List.of("cp"), List.of(), List.of(), List.of("cp"), null)))
-                .contains("contributes to the test classpath or JVM");
+                .contains("contributes to the test classpath");
         // A contribution must be one of the step's outputs: the compile reads it as an action output.
-        assertThat(Plugins.unsupported(step(List.of("config"), List.of("a"), List.of("b"), List.of(), List.of(), null)))
+        assertThat(unsupported(step(List.of("config"), List.of("a"), List.of("b"), List.of(), List.of(), null)))
                 .contains("none of its outputs");
     }
 
@@ -85,7 +92,7 @@ class PluginsTest {
                 null,
                 false,
                 null);
-        assertThat(Plugins.unsupported(tests)).isNull();
+        assertThat(unsupported(tests)).isNull();
     }
 
     @Test
@@ -95,9 +102,91 @@ class PluginsTest {
     }
 
     @Test
-    void theCarriedPluginsAreTheSourceGeneratorsBootAndLint() {
-        assertThat(Plugins.CARRIED).contains("antlr", "protobuf", "openapi", "spring-boot", "lint");
-        assertThat(Plugins.CARRIED).doesNotContain("quarkus", "android", "intellij");
+    void theCarriedPluginsAreTheSourceGeneratorsBootLintAndQuarkus() {
+        assertThat(Plugins.CARRIED).contains("antlr", "protobuf", "openapi", "spring-boot", "lint", "quarkus");
+        assertThat(Plugins.CARRIED).doesNotContain("android", "intellij", "javafx", "grails", "hibernate");
+    }
+
+    /** Quarkus's steps as its plugin declares them (QuarkusPlugin.build, test, pack). */
+    private static final TaskDecl AUGMENT = new TaskDecl(
+            "quarkus-augment",
+            List.of(),
+            List.of("classes", "runtime-entries", "config", "repositories", "project:.env", "project:config"),
+            List.of("quarkus-app", "native-sources"),
+            List.of(),
+            List.of(),
+            List.of(),
+            List.of(),
+            List.of(),
+            List.of(),
+            null,
+            null,
+            false,
+            null);
+
+    private static final TaskDecl TEST_MODEL = new TaskDecl(
+            "quarkus-test-model",
+            List.of(),
+            List.of("classes", "test-runtime-entries", "config", "repositories"),
+            List.of("test-model"),
+            List.of(),
+            List.of(),
+            List.of(),
+            List.of(),
+            List.of(),
+            List.of("test-model/jvm.args"),
+            null,
+            null,
+            true,
+            null);
+
+    private static final PluginDeclarations QUARKUS = new PluginDeclarations(
+            List.of(AUGMENT, TEST_MODEL),
+            new PluginDeclarations.PackagerDecl(
+                    "quarkus-fast-jar", List.of("classes", "runtime-entries", "step:quarkus-augment", "config")),
+            List.of());
+
+    /**
+     * A step that reads the classes and whose output the packager reads is a product of the
+     * compile, run before the jar (Quarkus's augmentation), not a check; it may read the runtime
+     * entries and the routed repositories.
+     */
+    @Test
+    void aStepThePackagerReadsIsAProductOfTheClasses() {
+        assertThat(Plugins.product(AUGMENT, QUARKUS)).isTrue();
+        assertThat(Plugins.unsupported(AUGMENT, QUARKUS)).isNull();
+        assertThat(Plugins.product(TEST_MODEL, QUARKUS)).isFalse();
+        // Without a packager that reads it, a step that reads the runtime entries and the classes is
+        // a check, as lint's are.
+        assertThat(Plugins.product(AUGMENT, NO_PACKAGER)).isFalse();
+    }
+
+    /**
+     * A step that hands every test JVM arguments (Quarkus's test model) runs: its file is below one
+     * of its outputs, it is neither a check nor a product, and a file outside its outputs is refused.
+     */
+    @Test
+    void aStepThatFeedsTheTestJvmsIsRun() {
+        assertThat(Plugins.unsupported(TEST_MODEL, QUARKUS)).isNull();
+        assertThat(Plugins.feedsTestJvm(TEST_MODEL)).isTrue();
+        assertThat(Plugins.check(TEST_MODEL)).isFalse();
+        assertThat(Plugins.outputOf(TEST_MODEL, "test-model/jvm.args")).isEqualTo("test-model");
+        TaskDecl stray = new TaskDecl(
+                "stray",
+                List.of(),
+                List.of("classes"),
+                List.of("out"),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of("elsewhere/jvm.args"),
+                null,
+                null,
+                false,
+                null);
+        assertThat(Plugins.unsupported(stray, NO_PACKAGER)).contains("in none of its outputs");
     }
 
     @Test
@@ -111,13 +200,13 @@ class PluginsTest {
                 List.of(),
                 null);
         assertThat(Plugins.check(lint)).isTrue();
-        assertThat(Plugins.unsupported(lint)).isNull();
+        assertThat(unsupported(lint)).isNull();
         // A generator reads no classes: not a check.
         TaskDecl gen = step(List.of("config"), List.of("gen"), List.of("gen"), List.of(), List.of(), null);
         assertThat(Plugins.check(gen)).isFalse();
         // A step that reads the classes and feeds the compile would wait on itself.
         TaskDecl cycle = step(List.of("classes"), List.of("gen"), List.of("gen"), List.of(), List.of(), null);
         assertThat(Plugins.check(cycle)).isFalse();
-        assertThat(Plugins.unsupported(cycle)).contains("reads classes");
+        assertThat(unsupported(cycle)).contains("reads classes");
     }
 }

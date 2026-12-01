@@ -15,6 +15,15 @@ class TestJvmsTest {
 
     private static final long MIB = 1L << 20;
 
+    /** A suite a plugin holds an application for (Quarkus's tests): one JVM, the suite's own heap kept. */
+    @Test
+    void aSuiteThatMustRunInOneJvmGetsOne() {
+        TestJvms.Plan one = TestJvms.one(List.of(), 1024 * MIB);
+        assertThat(one.jvms()).isEqualTo(1);
+        assertThat(one.heapBytes()).isEqualTo(1024 * MIB);
+        assertThat(TestJvms.one(List.of("-Xmx2g"), 1024 * MIB).heapBytes()).isEqualTo(-1);
+    }
+
     @Test
     void aSuiteWithNoHistoryRunsInOneJvmPerFortyClassesUpToTwoAsJksLauncherForksColdOnes() {
         assertThat(TestJvms.plan(List.of(), Map.of(), 10, 24).jvms()).isEqualTo(1);

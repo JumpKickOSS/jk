@@ -34,6 +34,7 @@ import cc.jumpkick.repo.RepoGroup;
 import cc.jumpkick.repo.RepoMirrors;
 import cc.jumpkick.resolver.LockOrchestrator;
 import cc.jumpkick.resolver.ResolveObserver;
+import cc.jumpkick.runtime.LockClosures;
 import cc.jumpkick.runtime.LockPipeline;
 import cc.jumpkick.runtime.RepoGroupBuilder;
 import cc.jumpkick.runtime.ToolPins;
@@ -422,6 +423,22 @@ final class Resolutions {
                         Map.of(m.dir(), eff),
                         (build, dir) -> repositories(build, cas),
                         LockPipeline.Progress.SILENT);
+                // The closures a carried plugin resolves for the lock (Quarkus's extensions'
+                // deployment closure), each file pinned by digest as jk lock pins it, read off the
+                // tools just pinned; a row the previous lock holds for the same inputs is kept
+                // without forking the plugin. Its forks load jk's classes: this host's JDK.
+                if (Plugins.anyLockClosure(eff, m.dir())) {
+                    lock = LockClosures.pin(
+                            lock,
+                            previous,
+                            m.dir(),
+                            Map.of(m.dir(), eff),
+                            (build, dir) -> repositories(build, cas),
+                            Plugins::askClosure,
+                            Path.of(System.getProperty("java.home")),
+                            offline || offlineByEnv(),
+                            LockPipeline.Progress.SILENT);
+                }
             }
             // The [native] metadata-repository pin (GraalVM's reachability metadata release), as
             // jk lock pins it for a member that builds a native image; none when it builds none.

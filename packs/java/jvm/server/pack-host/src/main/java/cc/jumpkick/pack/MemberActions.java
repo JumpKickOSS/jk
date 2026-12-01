@@ -74,6 +74,12 @@ final class MemberActions {
     /** What plugin steps generate for the test compile alone (test protos), from {@link #pluginSteps}. */
     private final List<Object> testGenerated = new ArrayList<>();
 
+    /** What the member's plugin steps hand every test JVM ({@link Plugins#ROLE_TEST_JVM_ARGS} inputs). */
+    final List<Object> testJvmInputs = new ArrayList<>();
+
+    /** Whether a plugin step asks for the member's tests in one JVM (Quarkus's test application). */
+    boolean oneTestJvm;
+
     MemberActions(
             Seams seams,
             Members.Member m,
@@ -404,6 +410,8 @@ final class MemberActions {
                             repositories(),
                             siblingClasspath,
                             want.tests(),
+                            want.runTests(),
+                            packaging != null,
                             want.jar() && !want.program())
                     : Plugins.Planned.NONE;
         } catch (InterruptedException e) {
@@ -413,6 +421,8 @@ final class MemberActions {
         out.addAll(steps.actions());
         compileInputs.addAll(steps.compileInputs());
         testGenerated.addAll(steps.testCompileInputs());
+        testJvmInputs.addAll(steps.testJvmInputs());
+        oneTestJvm |= steps.oneTestJvm();
         for (String error : steps.errors()) {
             diags.add(diagnostic("error", "java:plugin", m.name() + ": " + error));
         }

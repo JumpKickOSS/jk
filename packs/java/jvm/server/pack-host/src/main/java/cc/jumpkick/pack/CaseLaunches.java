@@ -77,6 +77,8 @@ final class CaseLaunches {
         own.removeAll(a.r.testRunner());
         Planner.addPackages(common, own, "classpath");
         Planner.addPackages(common, a.r.testRunner(), CaseRun.RUNNER_CLASSPATH);
+        // What the member's plugin steps hand every test JVM (Quarkus's serialized test model).
+        common.addAll(a.testJvmInputs);
         Map<String, Object> workerJars = workerJars(a, common);
         List<String> testIds = new ArrayList<>();
         CoverageTools.@Nullable Jacoco jacoco = null;
@@ -174,6 +176,9 @@ final class CaseLaunches {
                 Runtime.getRuntime().availableProcessors(),
                 a.seams.testWidth(),
                 firstHeap);
+        // A plugin's test application held for the JVM's life (Quarkus's): one JVM, as Surefire's
+        // one fork runs it, unless the member's own [test] classes-per-jvm says otherwise.
+        if (a.oneTestJvm && b.build().testJvm().classesPerJvm() <= 0) jvms = TestJvms.one(jvmArgs, firstHeap);
         if (b.build().testJvm().classesPerJvm() > 0) {
             jvms = TestJvms.perClass(
                     jvms,

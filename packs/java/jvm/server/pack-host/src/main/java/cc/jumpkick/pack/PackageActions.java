@@ -125,6 +125,7 @@ final class PackageActions {
             List<Object> jarIns,
             List<Object> jarOuts) {
         jarIns.addAll(packaging.inputs());
+        jarOuts.addAll(packaging.outputs());
         Map<String, Object> jarAction = J.obj(
                 "id",
                 a.prefix + "java:jar",

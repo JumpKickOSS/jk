@@ -13,6 +13,25 @@ import org.junit.jupiter.api.Test;
 
 class PluginForkTest {
 
+    /** A step's routed repositories reach its spec in order, each with its proxy and no credential. */
+    @Test
+    void aStepsRepositoriesAreWrittenInOrderWithoutACredential() {
+        SpecWriter w = new SpecWriter();
+        PluginFork.repositories(
+                w,
+                Map.of(
+                        "repositories",
+                        List.of(
+                                J.obj("id", "central", "url", "https://repo.maven.apache.org/maven2/"),
+                                J.obj("id", "corp", "url", "https://corp.example/m2/", "proxy", "http://proxy:3128"))));
+        List<String> lines = w.lines();
+        assertThat(lines).hasSize(2);
+        assertThat(Jsonl.str(lines.get(0), "id")).isEqualTo("central");
+        assertThat(Jsonl.str(lines.get(1), "url")).isEqualTo("https://corp.example/m2/");
+        assertThat(Jsonl.str(lines.get(1), "proxy")).isEqualTo("http://proxy:3128");
+        assertThat(lines).noneMatch(l -> l.contains("secret") || l.contains("username"));
+    }
+
     @Test
     void aScannedMainJoinsTheProjectLineOfTheHead() {
         List<String> head = new SpecWriter()

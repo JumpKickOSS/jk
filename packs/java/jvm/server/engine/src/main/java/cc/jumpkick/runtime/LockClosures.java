@@ -42,6 +42,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.BiFunction;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 
@@ -54,9 +56,21 @@ import org.jspecify.annotations.Nullable;
  * being replaced answers for the module's current {@linkplain LockClosureInputs inputs}: a plain
  * {@code jk lock} with nothing changed forks nothing. {@code jk lock -F} asks again.
  */
-final class LockClosures {
+public final class LockClosures {
 
     private LockClosures() {}
+
+    /**
+     * How the plugin that answers a closure is asked: forked on {@code spec}, its labels and
+     * diagnostics to their sinks as they come, its other protocol lines returned (each {@code pin}
+     * among them). jk's engine forks the worker jar it fetched ({@link PluginBuild#runWorker});
+     * jkd's Java pack forks the plugin laid down beside it.
+     */
+    @FunctionalInterface
+    public interface Asker {
+        List<String> ask(ActivePlugin active, Path spec, Consumer<String> onLabel, Consumer<String> onDiagnostic)
+                throws IOException, InterruptedException;
+    }
 
     /**
      * {@code lock} with a resolved row for every closure a module's active plugins declare, each
@@ -72,6 +86,38 @@ final class LockClosures {
             Map<Path, JkBuild> modules,
             @Nullable URI repoUrl,
             Path cache,
+            LockPipeline.Progress progress) {
+        Cas cas = JkStores.storeCas();
+        return pin(
+                lock,
+                previous,
+                lockDir,
+                modules,
+                (build, dir) -> RepoGroupBuilder.buildFor(build, repoUrl, cas, BuildEnv.forModule(dir)),
+                (active, spec, onLabel, onDiagnostic) ->
+                        PluginBuild.runWorker(active, cache, spec, WorkerEnv.strict(), onLabel, onDiagnostic),
+                null,
+                true,
+                progress);
+    }
+
+    /**
+     * As {@link #pin(Lockfile, Lockfile, Path, Map, URI, Path, LockPipeline.Progress)} over the
+     * repositories {@code repositories} gives a module, asking each closure's plugin through {@code
+     * asker}, its forks on {@code javaHome} (null: the module's JDK), told whether they may reach
+     * the network ({@code offline}; jk's engine says nothing, which a plugin reads as offline, and
+     * resolves from what its store already holds): a caller that routes every request elsewhere and
+     * runs its plugins itself (jkd's Java pack, whose store lacks the POMs jkd fetched) hands its own.
+     */
+    public static Lockfile pin(
+            Lockfile lock,
+            @Nullable Lockfile previous,
+            Path lockDir,
+            Map<Path, JkBuild> modules,
+            BiFunction<JkBuild, Path, RepoGroup> repositories,
+            Asker asker,
+            @Nullable Path javaHome,
+            boolean offline,
             LockPipeline.Progress progress) {
         Cas cas = JkStores.storeCas();
         Map<String, ToolEntry> answered = new LinkedHashMap<>();
@@ -99,13 +145,19 @@ final class LockClosures {
                 if (row == null) {
                     progress.label("lock " + closure.resolvedBy());
                     if (known == null) known = knownDigests(lock, previous);
-                    RepoGroup repos = RepoGroupBuilder.buildFor(build, repoUrl, cas, BuildEnv.forModule(dir));
+                    RepoGroup repos = repositories.apply(build, dir);
                     row = ToolEntry.resolved(
                             closure.resolvedBy(),
                             modulePath,
                             stamp,
                             inputs,
-                            ask(new Asking(closure, build, dir, lock, view, known, repos), cas, cache, progress));
+                            ask(
+                                    new Asking(closure, build, dir, lock, view, known, repos),
+                                    cas,
+                                    asker,
+                                    javaHome,
+                                    offline,
+                                    progress));
                 }
                 answered.put(key, row);
             }
@@ -143,7 +195,7 @@ final class LockClosures {
      * alone, so a step whose result is cached keys on the name without building anything; {@link
      * #materialize} builds it, once, when a step runs.
      */
-    static final class Repo {
+    public static final class Repo {
         private final PluginContributions.LockClosureDep closure;
         private final Map<Coordinate, String> pinned;
         private final Path dir;
@@ -167,17 +219,17 @@ final class LockClosures {
         }
 
         /** The extra the step receives it under ({@link #extraName}). */
-        String extra() {
+        public String extra() {
             return extraName(closure.name());
         }
 
         /** True when the step or packager {@code consumer} reads it ({@code for-step}). */
-        boolean reaches(String consumer) {
+        public boolean reaches(String consumer) {
             return closure.closure().reaches(consumer);
         }
 
         /** The step's action-key token: the directory's name is a hash of every file and digest. */
-        String token() {
+        public String token() {
             return extra() + ":" + dir.getFileName();
         }
 
@@ -186,7 +238,7 @@ final class LockClosures {
          * all at once against their digests, every file linked, published atomically. Each call
          * records a use, which the tools collector counts down from.
          */
-        synchronized Path materialize() throws IOException, InterruptedException {
+        public synchronized Path materialize() throws IOException, InterruptedException {
             if (built || ToolClosures.complete(dir)) {
                 built = true;
                 return ToolClosures.used(cas, dir);
@@ -499,7 +551,13 @@ final class LockClosures {
      * yet, with what the store already holds of the closure as its {@linkplain #seed repository}.
      * Each {@code pin} reply is one file; answers each with its {@linkplain #digests digest}.
      */
-    private static Map<Coordinate, String> ask(Asking asking, Cas cas, Path cache, LockPipeline.Progress progress) {
+    private static Map<Coordinate, String> ask(
+            Asking asking,
+            Cas cas,
+            Asker asker,
+            @Nullable Path javaHome,
+            boolean offline,
+            LockPipeline.Progress progress) {
         PluginContributions.LockClosureDep closure = asking.closure();
         JkBuild build = asking.build();
         Path dir = asking.dir();
@@ -523,7 +581,9 @@ final class LockClosures {
                     .configValues(active.config().values())
                     .project(PluginBuild.facts(build, build.mainClass()))
                     .layout(classes, dir, scratch)
-                    .javaHome(JavaHomes.resolveJavaHome(dir));
+                    .javaHome(javaHome != null ? javaHome : JavaHomes.resolveJavaHome(dir));
+            // Said only when the network is allowed: no line reads back as offline, as before.
+            if (!offline) writer.offline(false);
             for (var e : PluginBuild.lockedEntries(cas, view, build, dir, false)) {
                 writer.entry(e.fileName(), e.jar(), e.snapshot(), e.container(), e.group(), e.artifact(), e.version());
             }
@@ -543,11 +603,9 @@ final class LockClosures {
             spec = writer.writeTempSpec();
             Map<Coordinate, @Nullable Path> files = new LinkedHashMap<>();
             String module = build.project().name();
-            for (String line : PluginBuild.runWorker(
+            for (String line : asker.ask(
                     active,
-                    cache,
                     spec,
-                    WorkerEnv.strict(),
                     progress::label,
                     reply -> forwardDiagnostic(progress, dir, module, plugin, closure.resolvedBy(), reply))) {
                 if (PluginProtocol.PIN.equals(Jsonl.str(line, PluginProtocol.T))) {
