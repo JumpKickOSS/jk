@@ -691,7 +691,16 @@ steps are `java:plugin-step` actions keyed on its jar's and floor's digests, for
 the store copies (which it re-hashes, and re-checks trust) with only `PATH`, `HOME`, user, locale,
 temp and `JAVA_HOME` in the environment. Not done: coordinate pins, a declared plugin's packager,
 classes transform, test-JVM steps, lock closures and commands. `TestJavaThirdPartyPlugin`,
-`TestTrustPlugin`; `docs/user/java/plugins.md`; `e2e/BENCH.md` "Third-party plugin".
+`TestTrustPlugin`; `docs/user/java/plugins.md`; `e2e/BENCH.md` "Third-party plugin". After the
+rebase on `stepcost`: a declared plugin that takes a built-in plugin's id, table or alias (any case)
+is refused as its manifest is read (`ThirdPartyPlugins.claimsOfBuiltIns`, from `Members`), before
+its lock is resolved, so jk's own worker of that name is never forked for it; what runs in the pack
+host is chosen by code origin (`InHostPlugins.bundledJars`: the pack's plugin folder by real path,
+fixed at the host's start; no link, `..` or project path), and a declared plugin always forks through
+`PluginFork.runDeclared`, which re-reads the trust list and re-hashes its classpath before every
+fork (`ThirdPartyClaimsTest`, `ThirdPartyIsolationTest`); a jar or trust list rewritten in place with
+size and mtime kept, right after a cached build, refuses the next build (the plan cache's ctime and
+content check; the jar memo keys on the same stamp).
 
 **Quality and release lanes for Java (branch `quality`, 2026-11-28).** Done, each through the
 real `jk` and `jkd` on a fixture (`e2e/quality_test.go`, `e2e/ship_test.go`), the Java half reusing

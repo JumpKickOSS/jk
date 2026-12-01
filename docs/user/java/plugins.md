@@ -49,6 +49,9 @@ Trust it first: jk trust plugin sha256:8799b0…
 - A jar pinned by path is trusted by its bytes. A rebuilt jar has another digest and is untrusted
   until you trust it again. `jk trust plugin path:hello` is refused, because a name would survive a
   swap of the jar behind it.
+- A revoke, or a jar rewritten in place, refuses the very next build, even one started at once
+  whose every action is cached: the trust list and the jar are read by content once their stamps
+  moved, and the worker checks both again before it forks.
 - Nothing is trusted because it is in your workspace or because of its group. The Java-only jk
   trusted `cc.jumpkick` plugins implicitly. This jk trusts no declared plugin implicitly.
 - Hand edits to the file are allowed. A `group:` entry (`com.example:`) is accepted for later
@@ -58,7 +61,8 @@ Trust it first: jk trust plugin sha256:8799b0…
 
 - Its own JVM (`-Xmx512m`, leased by jkd), started by a pack worker, classpath = the jar and its
   SDK floor from jk's store. The same mechanism as jk's own plugins. Cancelling the build kills the
-  JVM and everything it started.
+  JVM and everything it started. Always a JVM of its own, whatever its id: only jk's own lint and
+  Quarkus plugins run inside the pack's host, and only from the pack's own plugin folder.
 - Environment: only `PATH`, `HOME`, `USER`/`USERNAME`/`LOGNAME`, locale, `TZ`, the temp directory
   variables, `JAVA_HOME` and Windows' system variables. No `JK_*` variable and no token from your
   shell.
@@ -90,5 +94,9 @@ is not published yet. A plugin compiled against 0.60.0 runs unchanged on its 0.6
   path pins run.
 - A declared plugin may generate sources and resources and run checks. A packager, a step that
   replaces the compiled classes or feeds the test JVMs, lock closures and plugin commands are
-  refused, or warned for commands. A declared plugin may not replace one of jk's own plugins.
+  refused, or warned for commands.
+- A declared plugin may not take the id, table or alias of one of jk's own plugins (`quarkus`,
+  `lint`, `generate`, … in any case). The member is refused as its manifest is read, before its lock
+  is resolved and before anything runs: rename the alias, and the plugin's `[plugin] id` and
+  `table`.
 - No sandbox: no file-system or network confinement of plugin code, in this jk or in the old one.
