@@ -383,7 +383,7 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 	start := time.Now()
 	var produced []protocol.ProducedOutput
 	if pa.Run.Worker != nil {
-		produced, err = x.runWorker(ctx, pa, p, mats, step, ev)
+		produced, err = x.runWorker(ctx, pa, p, mats, outs, step, ev)
 	} else {
 		err = x.runExec(ctx, pa, p, outs, step, ev)
 	}
@@ -902,12 +902,22 @@ func holdFor(step *sched.Step) func(proc.Wait) {
 // the host died, and it is the host that starts again on twice its size. An execution whose
 // worker's host restarted before the execution reached it (WorkerError.Stale) runs again on a
 // worker of the new host, at most staleRetries times.
-func (x *Executor) runWorker(ctx context.Context, pa *PlannedAction, p *prepared, mats []protocol.MaterialOutput, step *sched.Step, ev *stepEvents) ([]protocol.ProducedOutput, error) {
+func (x *Executor) runWorker(ctx context.Context, pa *PlannedAction, p *prepared, mats []protocol.MaterialOutput, outs map[string]OutputInfo, step *sched.Step, ev *stepEvents) ([]protocol.ProducedOutput, error) {
 	var tried []int64
 	var key string
 	stale := 0
 	for {
+		// A worker's file reports in jk:jsonl are read as it writes them (the Java pack's test
+		// action writes each class that passed as it ends), so its results reach the client, the
+		// journal and the ledger while it runs and not all after it.
+		p.tail = tailReports(pa, outs, ev.worker)
 		out, launch, err := x.runOnWorker(ctx, pa, p, mats, step, ev)
+		p.tail.finish()
+		if err != nil && ctx.Err() == nil {
+			// What it reported of whole containers is final: a run again leaves them out, as it
+			// leaves out what passed under this key before, so none is reported twice.
+			p.settled = mergeSorted(p.settled, p.tail.containers())
+		}
 		var we *WorkerError
 		if err != nil && ctx.Err() == nil && errors.As(err, &we) && we.Stale && stale < staleRetries {
 			// Its worker's host restarted between the lease and the execution: nothing ran, so

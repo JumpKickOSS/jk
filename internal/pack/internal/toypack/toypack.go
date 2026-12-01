@@ -111,6 +111,10 @@ type memberCfg struct {
 	Op      string   `json:"op"`
 	Package bool     `json:"package"`
 	Tests   string   `json:"tests"` // a native test action reporting these lines ("pass a\nfail b")
+	// LiveTests adds a worker test action writing these cases ("pass c/a\npass c/b") to a jk:jsonl
+	// file report as it runs, each container's line after its cases, then waiting for the file
+	// JK_TOY_HOLD names before it ends.
+	LiveTests string `json:"liveTests"`
 	// Lint adds an exec action printing these lines ("warn x" to stdout, "err y" and "fatal z" to
 	// stderr, and fails when one is an err or a fatal) into a captured report output collected as
 	// diagnostics (a fatal line is none: the tool's own words, in no format the report knows).
@@ -448,6 +452,17 @@ func plan(pack, exe, member string, c memberCfg, up []protocol.UpstreamOutput) [
 			Tests:   &protocol.TestReporting{Results: "native"},
 		})
 	}
+	if c.LiveTests != "" {
+		acts = append(acts, protocol.Action{
+			ID: member + ":" + pack + ":live", Member: member, Kind: pack + ":test",
+			Inputs:  []protocol.Input{{Role: "classes", Action: compile.ID, Output: "out"}},
+			Outputs: []protocol.OutputDecl{{Name: "live", Path: "live.jsonl", Kind: "file"}},
+			Key:     protocol.KeyMaterial{Version: "toy-1"},
+			Run:     protocol.Run{Worker: &protocol.WorkerRun{Pool: "toyc", Spec: json.RawMessage(fmt.Sprintf(`{"op":"live","lines":%q}`, c.LiveTests))}},
+			Reports: []protocol.Report{{Output: "live", Format: protocol.ReportJSONL}},
+			Tests:   &protocol.TestReporting{Results: "native"},
+		})
+	}
 	if c.Lint != "" {
 		acts = append(acts, protocol.Action{
 			ID: member + ":" + pack + ":lint", Member: member, Kind: pack + ":lint",
@@ -625,6 +640,10 @@ func ServeWorker(ctx context.Context, rwc io.ReadWriteCloser, o Options) error {
 				if strings.Contains(lines, "fail ") {
 					res.Status = "failed"
 				}
+			case "live":
+				if err := liveCases(p, spec.Lines, &res); err != nil {
+					return res, err
+				}
 			case "hold":
 				for {
 					if _, err := os.Stat(os.Getenv("JK_TOY_HOLD")); err == nil || ctx.Err() != nil {
@@ -685,6 +704,64 @@ func ServeWorker(ctx context.Context, rwc io.ReadWriteCloser, o Options) error {
 			return res, nil
 		},
 	})
+}
+
+// liveCases writes lines ("pass c/a") to the action's jk:jsonl file output as test cases, each
+// container's line after its last case, leaving out the containers p settled (ExecuteResult.leftOut);
+// then waits for the file JK_TOY_HOLD names, if any. A first execution while the file JK_TOY_DIE
+// names is absent writes it and dies after its first container (a worker gone mid-run).
+func liveCases(p protocol.ExecuteParams, lines string, res *protocol.ExecuteResult) error {
+	f, err := os.Create(p.Outputs[0].Path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	order := []string{}
+	byC := map[string][]string{}
+	for _, l := range strings.Split(lines, "\n") {
+		_, name, _ := strings.Cut(l, " ")
+		c, cs, ok := strings.Cut(name, "/")
+		if !ok {
+			continue
+		}
+		if slices.Contains(p.Settled, c) {
+			if !slices.Contains(res.LeftOut, c) {
+				res.LeftOut = append(res.LeftOut, c)
+			}
+			continue
+		}
+		if _, seen := byC[c]; !seen {
+			order = append(order, c)
+		}
+		byC[c] = append(byC[c], cs)
+	}
+	for i, c := range order {
+		var b strings.Builder
+		for _, cs := range byC[c] {
+			fmt.Fprintf(&b, `{"type":"test-case","result":{"test":{"container":[%q],"case":%q},"outcome":"passed"}}`+"\n", c, cs)
+		}
+		fmt.Fprintf(&b, `{"type":"test-container","result":{"container":[%q],"tests":%d}}`+"\n", c, len(byC[c]))
+		if _, err := f.WriteString(b.String()); err != nil {
+			return err
+		}
+		if die := os.Getenv("JK_TOY_DIE"); die != "" && i == 0 {
+			if _, err := os.Stat(die); err != nil {
+				_ = os.WriteFile(die, nil, 0o644)
+				time.Sleep(300 * time.Millisecond) // read by jkd's tail before the worker goes
+				fmt.Fprintf(os.Stderr, "%s: dying on purpose\n", outOfMemoryLine)
+				os.Exit(3)
+			}
+		}
+	}
+	if hold := os.Getenv("JK_TOY_HOLD"); hold != "" {
+		for {
+			if _, err := os.Stat(hold); err == nil {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	return nil
 }
 
 // outOfMemoryLine is what the toy worker says when it dies of memory; its pools declare it.

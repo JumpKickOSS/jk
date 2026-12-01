@@ -5,8 +5,10 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -85,7 +87,7 @@ func readReportLinesSkipping(p string, from int64, final bool, skip func([]byte)
 	}
 }
 
-// reportTail follows an exec action's jk:jsonl file reports while it runs.
+// reportTail follows an action's jk:jsonl file reports while it runs.
 type reportTail struct {
 	paths []string
 	emit  func(protocol.WorkerEvent)
@@ -93,6 +95,9 @@ type reportTail struct {
 	done  chan struct{}
 	mu    sync.Mutex
 	off   map[string]int64
+	// outer are the outermost containers whose counts it forwarded: whole, as a report writes a
+	// container after every case under it.
+	outer map[string]bool
 }
 
 // tailReports starts following pa's jk:jsonl reports that are file outputs; nil when it has none.
@@ -106,7 +111,13 @@ func tailReports(pa *PlannedAction, outs map[string]OutputInfo, emit func(protoc
 	if len(paths) == 0 {
 		return nil
 	}
-	t := &reportTail{paths: paths, emit: emit, stop: make(chan struct{}), done: make(chan struct{}), off: map[string]int64{}}
+	t := &reportTail{paths: paths, stop: make(chan struct{}), done: make(chan struct{}), off: map[string]int64{}, outer: map[string]bool{}}
+	t.emit = func(ev protocol.WorkerEvent) {
+		if ev.Container != nil && len(ev.Container.Container) == 1 {
+			t.outer[ev.Container.Container[0]] = true
+		}
+		emit(ev)
+	}
 	go func() {
 		defer close(t.done)
 		tick := time.NewTicker(100 * time.Millisecond)
@@ -139,6 +150,26 @@ func (t *reportTail) finish() {
 	close(t.stop)
 	<-t.done
 	t.read(true)
+}
+
+// containers are the outermost containers the tail forwarded whole, sorted; nil-safe.
+func (t *reportTail) containers() []string {
+	if t == nil {
+		return nil
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return slices.Sorted(maps.Keys(t.outer))
+}
+
+// mergeSorted is the sorted union of a and b.
+func mergeSorted(a, b []string) []string {
+	if len(b) == 0 {
+		return a
+	}
+	out := slices.Concat(a, b)
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 // followed reports whether path's report was read as it was written (not to be read again).
