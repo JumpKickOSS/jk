@@ -18,8 +18,12 @@
 #   packtests  scripts/ci/java-pack-tests.sh: the pack's own Java suite, in the build home
 #
 # The variables (each optional):
-#   JK_PACK_BUILD_HOME       the private build home (default <repo>/target/gate/buildhome); never
-#                            the owner's ~/.jk: packs/java/build-home.sh refuses that
+#   JK_PACK_BUILD_HOME       the private build home (default $RUNNER_TEMP/jk-pack-build, else
+#                            /var/tmp/jk-pack-build, the one java-pack.sh and java-pack-tests.sh
+#                            use); never the owner's ~/.jk (packs/java/build-home.sh refuses it).
+#                            Keep it short and outside any git checkout: the pack's own tests make
+#                            Unix sockets under it (a 55-character path broke 20 of them) and some
+#                            assert that their temp directory is in no repository
 #   JK_GATE_LOGS             where each stage's log goes (default <repo>/target/gate/logs)
 #   JK_GATE_TMP              TMPDIR for the Go suites (default $RUNNER_TEMP/jk-gate-tmp, else
 #                            /var/tmp/jk-gate-tmp: socket paths under it must stay short)
@@ -32,6 +36,8 @@
 #                            (a fresh CI runner); otherwise they run with the real HOME and no
 #                            JK_HOME, JK_STORE_DIR or JK_M2_LOCAL, and each test makes its own
 #                            private home seeded read-only from the account's stores
+#   JK_GATE_PACKTESTS_FLAGS  extra `jk test` flags for packtests, e.g. --rerun (results of unchanged
+#                            modules are otherwise replayed from the build home's cache)
 #   JK_WORKER_BUDGET_MB      passed on to the pinned jk's engine: the memory its workers and test
 #                            JVMs may lease (default: what the host or its cgroup has)
 #
@@ -41,7 +47,7 @@ set -uo pipefail
 cd "$(dirname "$0")/../.." || exit 2
 root=$(pwd)
 
-home="${JK_PACK_BUILD_HOME:-$root/target/gate/buildhome}"
+home="${JK_PACK_BUILD_HOME:-${RUNNER_TEMP:-/var/tmp}/jk-pack-build}"
 logs="${JK_GATE_LOGS:-$root/target/gate/logs}"
 gotmp="${JK_GATE_TMP:-${RUNNER_TEMP:-/var/tmp}/jk-gate-tmp}"
 wait_s="${JK_GATE_GUARD_WAIT:-20}"
@@ -53,6 +59,7 @@ for d in "$home" "$logs" "$gotmp"; do
 done
 case "$home" in
 "$HOME" | "$HOME"/.jk* | "$HOME"/.m2* | "$HOME"/.gradle*) echo "gate.sh: $home is the owner's home" >&2; exit 2 ;;
+"$root" | "$root"/*) echo "gate.sh: the build home $home is inside the checkout; the pack's tests need it outside any repository" >&2; exit 2 ;;
 esac
 mkdir -p "$home" "$logs" "$gotmp"
 export JK_PACK_BUILD_HOME="$home" JK_FORGE_CLI=0
@@ -143,7 +150,10 @@ stage_selfhost() {
     go test ./e2e -count=1 -run 'TestSelfHostJavaTree$' -v -timeout 40m
 }
 
-stage_packtests() { JK_PACK_TEST_LOG="$logs/packtests-jk.log" scripts/ci/java-pack-tests.sh; }
+stage_packtests() {
+  # shellcheck disable=SC2086 # one flag per word is wanted
+  JK_PACK_TEST_LOG="$logs/packtests-jk.log" scripts/ci/java-pack-tests.sh ${JK_GATE_PACKTESTS_FLAGS:-}
+}
 
 tree_before=$(git status --porcelain)
 echo "gate: tip $(git rev-parse --short HEAD), load $(load), $(date +%T), stages: ${stages[*]}"
