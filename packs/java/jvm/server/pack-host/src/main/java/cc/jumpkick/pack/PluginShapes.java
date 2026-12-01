@@ -3,12 +3,15 @@ package cc.jumpkick.pack;
 
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.plugin.manifest.PluginContributions;
+import cc.jumpkick.plugin.manifest.PluginDescriptor;
 import cc.jumpkick.runtime.ActivePlugin;
 import cc.jumpkick.runtime.ActivePlugins;
 import cc.jumpkick.runtime.LockClosures;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.TreeMap;
 import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
 
@@ -89,4 +92,21 @@ final class PluginShapes {
 
     /** The Main-Class of Quarkus's run jar. */
     static final String QUARKUS_ENTRY = "io.quarkus.bootstrap.runner.QuarkusEntryPoint";
+
+    /** The extension of the artifact a packager of this shape writes ({@code [packaging] artifact-extension}: IntelliJ's zip), jar by default. */
+    static String extension(PluginDescriptor.@Nullable Packaging shape) {
+        String ext = shape == null ? null : shape.artifactExtension();
+        return ext == null || ext.isBlank() ? "jar" : ext;
+    }
+
+    /**
+     * What the plugin's own tooling passes a run of the program ({@code [packaging]
+     * run-system-properties}: Grails's {@code grails.project.target.dir}), as {@code -D} flags in name order.
+     */
+    static List<String> runArgs(PluginDescriptor.@Nullable Packaging shape) {
+        if (shape == null || shape.runSystemProperties() == null) return List.of();
+        List<String> out = new ArrayList<>();
+        new TreeMap<>(shape.runSystemProperties()).forEach((k, v) -> out.add("-D" + k + "=" + v));
+        return List.copyOf(out);
+    }
 }

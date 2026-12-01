@@ -57,7 +57,11 @@ class PluginProvidedTest {
                 .containsExactly(ideImpl.toString(), framework.toString(), annotations.toString());
         assertThat(jars.testRuntime().paths())
                 .containsExactly(
-                        app.toString(), util.toString(), module.toString(), framework.toString(), annotations.toString());
+                        app.toString(),
+                        util.toString(),
+                        module.toString(),
+                        framework.toString(),
+                        annotations.toString());
         assertThat(jars.testRuntime().inputs()).hasSize(3);
         assertThat(jars.compile().spec()).hasSize(2);
         assertThat(PluginProvided.Lane.NONE.spec()).isNull();
@@ -75,7 +79,8 @@ class PluginProvidedTest {
     /** IntelliJ's test framework registers a launcher session listener: the launcher then loads beside it. */
     @Test
     void aJarThatPlugsIntoTheLauncherIsSeen() throws IOException {
-        Path framework = jar("test-framework.jar", "META-INF/services/org.junit.platform.launcher.LauncherSessionListener");
+        Path framework =
+                jar("test-framework.jar", "META-INF/services/org.junit.platform.launcher.LauncherSessionListener");
         Path plain = jar("util.jar", "META-INF/services/java.nio.file.spi.FileSystemProvider");
         assertThat(PluginProvided.plugsIntoLauncher(new PluginProvided.Lane(List.of(), List.of(plain.toString()))))
                 .isFalse();

@@ -10,7 +10,7 @@ import java.util.List;
  * [[contribute.source-roots]]}: Grails's {@code grails-app/controllers}, {@code grails-app/views},
  * …), member-relative, in manifest order. A source root joins the main compiles' roots as {@code
  * src/main/<language>} does (every language's sources under it, the Java ones javac's); a resource
- * root joins the main resource roots, copied into the classes. A member without a carried plugin
+ * root joins the main resource roots, copied into the classes. A member without a plugin table
  * reads no plugin manifest here.
  */
 final class PluginRoots {
@@ -19,7 +19,8 @@ final class PluginRoots {
 
     /** The member's plugin-contributed main source roots ({@code resource} false) or resource roots. */
     static List<String> of(Members.Member m, boolean resource) {
-        if (!Plugins.anyActive(m.build(), m.dir())) return List.of();
+        // The common case first: a member with no plugin table pays one map read, on every root lookup.
+        if (m.build().pluginConfigs().isEmpty() || !Plugins.anyActive(m.build(), m.dir())) return List.of();
         return select(PluginContributions.sourceRoots(m.build(), m.dir()), resource);
     }
 

@@ -51,7 +51,8 @@ final class PluginProvided {
         static final Lane NONE = new Lane(List.of(), List.of());
 
         /** The spec value: the paths, or null when there are none. */
-        @Nullable List<Object> spec() {
+        @Nullable
+        List<Object> spec() {
             return paths.isEmpty() ? null : new ArrayList<>(paths);
         }
     }
@@ -77,7 +78,8 @@ final class PluginProvided {
         for (PluginContributions.Provided p : entries) names.add(p.dependency());
         PluginBuild.StepTools tools = new PluginBuild.StepTools();
         Path lock = Plugins.materializedLock(r);
-        Map<String, Path> fetched = tools.fetch(tools.named(b, m.dir(), lock, names), b, JkStores.storeCas(), lock, repos);
+        Map<String, Path> fetched =
+                tools.fetch(tools.named(b, m.dir(), lock, names), b, JkStores.storeCas(), lock, repos);
         return split(entries, fetched, m.name());
     }
 

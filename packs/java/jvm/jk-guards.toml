@@ -500,15 +500,7 @@ in     = "plugins/android/jk-plugin.toml"
 reason = "the manifest came over alone at the 2026-11-29 cut (a test JVM's PluginTableRegistry reads all 24); the plugin's source, the other end of its prefix, stayed in jk-java"
 
 [[guards.wire-prefix-pairs.allow]]
-in     = "plugins/grails/jk-plugin.toml"
-reason = "the manifest came over alone at the 2026-11-29 cut (a test JVM's PluginTableRegistry reads all 24); the plugin's source, the other end of its prefix, stayed in jk-java"
-
-[[guards.wire-prefix-pairs.allow]]
 in     = "plugins/helidon/jk-plugin.toml"
-reason = "the manifest came over alone at the 2026-11-29 cut (a test JVM's PluginTableRegistry reads all 24); the plugin's source, the other end of its prefix, stayed in jk-java"
-
-[[guards.wire-prefix-pairs.allow]]
-in     = "plugins/intellij/jk-plugin.toml"
 reason = "the manifest came over alone at the 2026-11-29 cut (a test JVM's PluginTableRegistry reads all 24); the plugin's source, the other end of its prefix, stayed in jk-java"
 
 [[guards.wire-prefix-pairs.allow]]

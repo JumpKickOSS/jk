@@ -439,8 +439,8 @@ final class Plugins {
                 String forkHome = HOST_JDK_FORKS.contains(id) ? hostJavaHome(javaHome) : javaHome;
                 actions.add(stepAction(
                         m, b, a, code, step, stepId, in, keyed, extras, toolchain, forkHome, packCode, product));
-                testJvmFiles(step, stepId, step.contributesTestJvmArgs(), ROLE_TEST_JVM_ARGS, testJvmIns);
-                testJvmFiles(step, stepId, step.contributesTestClasspath(), ROLE_TEST_CLASSPATH, testJvmIns);
+                StepJvmArgs.planned(step, stepId, step.contributesTestJvmArgs(), ROLE_TEST_JVM_ARGS, testJvmIns);
+                StepJvmArgs.planned(step, stepId, step.contributesTestClasspath(), ROLE_TEST_CLASSPATH, testJvmIns);
                 if (step.oneTestJvm()) oneTestJvm = true;
                 for (String rel : step.contributesSources()) {
                     compileIns.add(J.obj("role", ROLE_GENERATED_SOURCES, "action", stepId, "output", outputName(rel)));
@@ -459,29 +459,13 @@ final class Plugins {
                 actions, compileIns, testCompileIns, testJvmIns, oneTestJvm, classesAction, problems, errors);
     }
 
-    /** Each of {@code files} (below one of {@code step}'s outputs) as an input of {@code role} of the test JVMs. */
-    private static void testJvmFiles(TaskDecl step, String stepId, List<String> files, String role, List<Object> ins) {
-        for (String rel : files) {
-            String root = outputOf(step, rel);
-            if (root == null) continue; // unsupported() refused it
-            ins.add(J.obj(
-                    "role",
-                    role,
-                    "name",
-                    Path.of(root).relativize(Path.of(rel)).toString().replace('\\', '/'),
-                    "action",
-                    stepId,
-                    "output",
-                    outputName(root)));
-        }
-    }
-
     /**
      * Whether {@code step} feeds the test JVMs: arguments every one starts with, or jars on every
      * one's classpath.
      */
     static boolean feedsTestJvm(TaskDecl step) {
-        return !step.contributesTestJvmArgs().isEmpty() || !step.contributesTestClasspath().isEmpty();
+        return !step.contributesTestJvmArgs().isEmpty()
+                || !step.contributesTestClasspath().isEmpty();
     }
 
     /**
@@ -1065,17 +1049,8 @@ final class Plugins {
         // a runnable layout, not a lone jar.
         List<Object> outs = new ArrayList<>();
         for (String dir : besideJar(a)) outs.add(J.obj("name", outputName(dir), "path", dir, "kind", "dir"));
-        // The artifact's extension ([packaging] artifact-extension: IntelliJ's plugin zip), jar by default.
-        String ext = shape == null || shape.artifactExtension() == null || shape.artifactExtension().isBlank()
-                ? "jar"
-                : shape.artifactExtension();
-        // What the plugin's own tooling passes a run of the program ([packaging]
-        // run-system-properties: Grails's grails.project.target.dir), as -D flags before -jar.
-        List<String> runArgs = new ArrayList<>();
-        if (shape != null && shape.runSystemProperties() != null) {
-            new TreeMap<>(shape.runSystemProperties()).forEach((k, v) -> runArgs.add("-D" + k + "=" + v));
-        }
-        return new Packaging(id, run, ins, outs, key, program, scanMain, ext, List.copyOf(runArgs));
+        return new Packaging(
+                id, run, ins, outs, key, program, scanMain, PluginShapes.extension(shape), PluginShapes.runArgs(shape));
     }
 
     /**

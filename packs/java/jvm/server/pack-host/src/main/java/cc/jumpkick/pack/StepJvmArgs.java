@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
+import cc.jumpkick.runtime.TaskDecl;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
@@ -72,5 +73,25 @@ final class StepJvmArgs {
         List<String> out = new ArrayList<>(jvmArgs);
         out.addAll(lines(x, Plugins.ROLE_TEST_JVM_ARGS, "arguments"));
         return out;
+    }
+
+    /**
+     * The plan's side: each of {@code files} (below one of {@code step}'s outputs) as an input of
+     * {@code role} of the test JVMs, named by its path below that output.
+     */
+    static void planned(TaskDecl step, String stepId, List<String> files, String role, List<Object> ins) {
+        for (String rel : files) {
+            String root = Plugins.outputOf(step, rel);
+            if (root == null) continue; // unsupported() refused it
+            ins.add(J.obj(
+                    "role",
+                    role,
+                    "name",
+                    Path.of(root).relativize(Path.of(rel)).toString().replace('\\', '/'),
+                    "action",
+                    stepId,
+                    "output",
+                    Plugins.outputName(root)));
+        }
     }
 }
