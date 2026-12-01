@@ -129,6 +129,9 @@ type Want struct {
 	// Platform the outputs will run on. A remote record whose TARGET names another is a miss.
 	// Empty means this host.
 	Platform string
+	// LocalOnly leaves the remote tier out: the key leads nowhere but this host (a key over a
+	// read set, WithReads, whose record is never shared).
+	LocalOnly bool
 }
 
 func (w Want) accepts(r *Record) bool { return w.Accept == nil || w.Accept(r) }
@@ -153,6 +156,10 @@ func (c *Cache) Lookup(ctx context.Context, key Key, want Want) (*Record, error)
 		}
 		return r, err
 	}
+	if want.LocalOnly {
+		c.misses.Add(1)
+		return nil, nil
+	}
 	if r := c.lookupRemote(ctx, key, want); r != nil {
 		c.hits.Add(1)
 		return r, nil
@@ -170,6 +177,10 @@ func (c *Cache) Restorable(ctx context.Context, key Key, want Want) (*Record, bo
 	if err == nil && r != nil && len(c.local.missing(r)) == 0 {
 		c.hits.Add(1)
 		return r, true
+	}
+	if want.LocalOnly {
+		c.misses.Add(1)
+		return nil, false
 	}
 	if r := c.lookupRemote(ctx, key, want); r != nil {
 		c.hits.Add(1)

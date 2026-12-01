@@ -120,6 +120,7 @@ func keySpelling(pa *PlannedAction, abs string) string {
 // now: the record and the spec it was stored under, or nil.
 func (x *Executor) lookupReads(ctx context.Context, pa *PlannedAction, stable action.Spec, want action.Want) (*action.Record, action.Spec) {
 	c := x.m.cfg.Cache
+	want.LocalOnly = true // a read set's key is this host's alone
 	for _, raw := range c.ReadSets(stable.Key) {
 		var rs protocol.ExecReads
 		if json.Unmarshal(raw, &rs) != nil || rs.Empty() {
