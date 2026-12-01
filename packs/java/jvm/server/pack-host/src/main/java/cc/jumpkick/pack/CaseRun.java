@@ -70,7 +70,6 @@ final class CaseRun {
     /** jk's runner and the packages of {@link #RUNNER_CLASSPATH}, as the test JVM's runner loader reads them. */
     private final List<String> runnerPath = new ArrayList<>();
 
-
     private final PackWorkerMain.Exec x;
     private final Rpc.Call call;
     private final Map<String, Object> spec;
@@ -83,7 +82,6 @@ final class CaseRun {
     private final ArrayDeque<String> tail = new ArrayDeque<>();
     /** The open nodes a reported case sits directly under. */
     private final CaseIds.Parents parentsOfCases = new CaseIds.Parents();
-
 
     /** The wall of each top-level class this run finished, for the next plan's split. */
     private final Map<String, Long> classWalls = new ConcurrentHashMap<>();
