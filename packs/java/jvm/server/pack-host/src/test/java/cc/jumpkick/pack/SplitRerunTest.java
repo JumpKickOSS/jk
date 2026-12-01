@@ -155,7 +155,11 @@ class SplitRerunTest {
         CountDownLatch both = new CountDownLatch(2);
         try (CaseSpool spool = new CaseSpool(tmp.resolve(".cases"))) {
             SplitRerun r = new SplitRerun(
-                    J.obj("readsFile", tmp.resolve("reads.json").toString()), spool, classes, s -> {}, new AtomicBoolean());
+                    J.obj("readsFile", tmp.resolve("reads.json").toString()),
+                    spool,
+                    classes,
+                    s -> {},
+                    new AtomicBoolean());
             List<String> rest = r.split(List.of("a.GreenTest", "a.OtherTest", "a.RaceTest"));
             int exit = r.run(rest, 3, (cs, n, id) -> {
                 both.countDown();
@@ -184,7 +188,8 @@ class SplitRerunTest {
             List<String> rest = r.split(List.of("a.GreenTest", "a.RaceTest"));
             int exit = r.run(rest, 2, (cs, n, id) -> {
                 if (cs.contains("a.RaceTest"))
-                    spool.add(J.obj("test", J.obj("container", List.of("a.RaceTest"), "case", "r"), "outcome", "failed"));
+                    spool.add(
+                            J.obj("test", J.obj("container", List.of("a.RaceTest"), "case", "r"), "outcome", "failed"));
                 return cs.contains("a.RaceTest") ? 1 : 0;
             });
             exit = r.rerun(exit, 2, false, (cs, n, id) -> {
@@ -204,7 +209,8 @@ class SplitRerunTest {
             });
             assertThat(runs).containsExactly("[a.GreenTest]x2", "[a.RaceTest]x1");
             // Kept apart, it failed alone: its failure stands, no rerun.
-            assertThat(SplitRerun.again(Set.of("a.RaceTest"), Set.of("a.RaceTest"), 2, false, true)).isEmpty();
+            assertThat(SplitRerun.again(Set.of("a.RaceTest"), Set.of("a.RaceTest"), 2, false, true))
+                    .isEmpty();
         }
     }
 

@@ -55,6 +55,7 @@ final class CaseSpool implements Closeable {
         final long ms;
         /** Where its line starts in the spool file, and its bytes (the newline included). */
         final long at;
+
         final int len;
         boolean dropped;
         /** Written to the live report with its class: left out of the results file. */
@@ -80,6 +81,7 @@ final class CaseSpool implements Closeable {
     private long written;
     /** The spool file read back, once a class is published; null until then. */
     private @Nullable FileChannel reread;
+
     private int live;
     private int failed;
 

@@ -42,9 +42,12 @@ class VintageNamesTest {
     @Test
     void aNamedClassTheLoaderCannotProduceFailsTheList(@TempDir Path root) {
         DiscoveryFailures loads = DiscoveryFailures.loading(
-                root, List.of(JUnit3StyleFixture.class.getName(), "com.example.AbsentTest"), getClass().getClassLoader());
+                root,
+                List.of(JUnit3StyleFixture.class.getName(), "com.example.AbsentTest"),
+                getClass().getClassLoader());
         ByteArrayOutputStream err = new ByteArrayOutputStream();
-        assertThat(loads.report(new PrintStream(err, true, StandardCharsets.UTF_8))).isTrue();
+        assertThat(loads.report(new PrintStream(err, true, StandardCharsets.UTF_8)))
+                .isTrue();
         assertThat(err.toString(StandardCharsets.UTF_8))
                 .contains("1 class could not be loaded during discovery: com.example.AbsentTest");
     }
@@ -53,7 +56,8 @@ class VintageNamesTest {
     void aSelectionOfMethodsOrATagExpressionIsListedByADiscovery() {
         TagFilters none = new TagFilters(List.of(), List.of(), List.of());
         assertThat(VintageNames.listable(List.of(), none)).isTrue();
-        assertThat(VintageNames.listable(MethodSelection.parse(List.of("a.BTest#c")), none)).isFalse();
+        assertThat(VintageNames.listable(MethodSelection.parse(List.of("a.BTest#c")), none))
+                .isFalse();
         assertThat(VintageNames.listable(List.of(), new TagFilters(List.of("slow"), List.of(), List.of())))
                 .isFalse();
     }

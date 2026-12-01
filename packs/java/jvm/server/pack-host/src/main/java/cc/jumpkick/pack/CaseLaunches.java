@@ -187,11 +187,7 @@ final class CaseLaunches {
             jvms = TestJvms.pinned(pinned, jvmArgs, firstHeap);
         if (b.build().testJvm().classesPerJvm() > 0) {
             jvms = TestJvms.perClass(
-                    jvms,
-                    jvmArgs,
-                    testSources(a.m),
-                    Runtime.getRuntime().availableProcessors(),
-                    firstHeap);
+                    jvms, jvmArgs, testSources(a.m), Runtime.getRuntime().availableProcessors(), firstHeap);
         }
         Map<String, Object> fixedEnv = new LinkedHashMap<>(reads.fixedEnv());
         // A suite's env over the module's, the profile's over both (jk's TestLaunch and Profile).
@@ -437,7 +433,8 @@ final class CaseLaunches {
     static int testSources(Members.Member m) {
         Set<Path> roots = new LinkedHashSet<>();
         for (String r : Langs.roots(m, true)) roots.add(m.dir().resolve(r).normalize());
-        for (String r : m.build().build().testExtraSrc()) roots.add(m.dir().resolve(r).normalize());
+        for (String r : m.build().build().testExtraSrc())
+            roots.add(m.dir().resolve(r).normalize());
         int n = 0;
         for (Path root : roots) {
             for (String suffix : TEST_SOURCES) n += countFiles(root, ".", suffix);

@@ -20,7 +20,9 @@ class TestJvmGateTest {
         Object testlib = new Object();
         Object tests = new Object();
         TestJvmGate.started(tests);
-        assertThat(TestJvmGate.awaitAlone(tests, () -> false)).as("its own JVM only").isFalse();
+        assertThat(TestJvmGate.awaitAlone(tests, () -> false))
+                .as("its own JVM only")
+                .isFalse();
         TestJvmGate.started(testlib);
         TestJvmGate.started(testlib);
         CompletableFuture<Boolean> extra = CompletableFuture.supplyAsync(() -> {
@@ -40,7 +42,9 @@ class TestJvmGateTest {
 
         TestJvmGate.started(testlib);
         AtomicBoolean done = new AtomicBoolean(true);
-        assertThat(TestJvmGate.awaitAlone(tests, done::get)).as("the queue ran out").isFalse();
+        assertThat(TestJvmGate.awaitAlone(tests, done::get))
+                .as("the queue ran out")
+                .isFalse();
         TestJvmGate.ended(testlib);
         TestJvmGate.ended(tests);
     }

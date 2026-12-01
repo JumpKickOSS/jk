@@ -197,7 +197,8 @@ final class CaseRun {
         long ranFrom = Clock.SYSTEM.nanos();
         startOnRememberedRung(want, jvms);
         List<String> sel = tags;
-        SplitRerun.Runner again = (c, n, id) -> runSplit(c, n, id, cp, childEnv, tmpRoot, scratch, scan, javaHome, reads, sel);
+        SplitRerun.Runner again =
+                (c, n, id) -> runSplit(c, n, id, cp, childEnv, tmpRoot, scratch, scan, javaHome, reads, sel);
         SplitRerun apart = new SplitRerun(spec, spool(), scan, s -> diagnostic("info", SplitRerun.CODE, s), quiet);
         int exit;
         if (!split) {
@@ -698,8 +699,12 @@ final class CaseRun {
             }
             if (exit == 0) exit = e;
         }
-        if (!joined.isEmpty()) diagnostic("info", "java:test-jvms", joined.size() + " of its " + jvms
-                + " test JVMs started once the other test suites' JVMs had ended");
+        if (!joined.isEmpty())
+            diagnostic(
+                    "info",
+                    "java:test-jvms",
+                    joined.size() + " of its " + jvms
+                            + " test JVMs started once the other test suites' JVMs had ended");
         if (!queue.isEmpty()) {
             unrun = true;
             synchronized (errors) {
