@@ -119,7 +119,7 @@ reruns, the test processes' environment.
 
 | Core `[test]` | `[java.test]` |
 |---|---|
-| `suites`, `guard-suites`, `fast-method-budget`, `cache`, `idle-timeout`, `network`, `quarantine`, `failures`, `env`, `workers`, `serial-tags`, `tools`, `locale`, `timezone`, `coverage` | `jvm-args`, `system-properties`, `classes-per-jvm`, `assertions` (`-ea`), `exclude-dependencies` (group:artifact), `fixtures`, `extra-src`, `exclude-src`, `exclude-classes`, `include-classes`, `nested-classes`, `on-jar`, `failure-snapshot` |
+| `suites`, `guard-suites`, `fast-method-budget`, `cache`, `idle-timeout`, `network`, `quarantine`, `failures`, `env`, `workers`, `serial-tags`, `tools`, `locale`, `timezone`, `coverage` | `jvm-args`, `system-properties`, `classes-per-jvm`, `assertions` (`-ea`), `exclude-dependencies` (group:artifact), `fixtures`, `extra-src`, `include-src`, `exclude-src`, `exclude-classes`, `include-classes`, `nested-classes`, `on-jar`, `failure-snapshot` |
 | `[test.suites.<name>]`: `tags`, `exclude-tags`, `env`, `timeout`, `explicit` | `[java.test.suites.<name>]`: `classes`, `exclude-classes`, `jvm-args`, `system-properties` |
 
 Why: a suite is a tag-routed tier in any language, and jk's tier partition (the G23 check) is over

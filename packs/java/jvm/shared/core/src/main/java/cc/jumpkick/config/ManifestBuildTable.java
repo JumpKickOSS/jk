@@ -57,6 +57,9 @@ final class ManifestBuildTable {
         final List<String> extraSrc = new ArrayList<>();
         final List<String> generatedSrc = new ArrayList<>();
         final List<String> testExtraSrc = new ArrayList<>();
+        final List<String> includeSrc = new ArrayList<>();
+        final List<String> excludeSrc = new ArrayList<>();
+        final List<String> testIncludeSrc = new ArrayList<>();
 
         @Nullable
         String fixtures;
@@ -98,6 +101,8 @@ final class ManifestBuildTable {
             "ksp-version",
             "extra-src",
             "generated-src",
+            "include-src",
+            "exclude-src",
             TaskNames.MODULE_SERVICES,
             "cache-heavy-outputs",
             "logic");
@@ -186,6 +191,10 @@ final class ManifestBuildTable {
                 if (!s.extraSrc.contains(str)) s.extraSrc.add(str);
             }
         }
+        // [build] include-src, exclude-src — globs over a main source's path under its root: an
+        // include narrows the compile to what it matches, an exclude is not compiled.
+        readStrings(build, "[build]", "include-src", "source globs: include-src = [\"com/example/**\"]", s.includeSrc);
+        readStrings(build, "[build]", "exclude-src", "source globs: exclude-src = [\"**/Dummy*\"]", s.excludeSrc);
         // [build] module-services — write META-INF/services from module-info's provides, as
         // Helidon's services plugin does, for consumers that read a class or processor path.
         Object rawServices = build.get(TaskNames.MODULE_SERVICES);
@@ -219,6 +228,7 @@ final class ManifestBuildTable {
             "nested-classes",
             "on-jar",
             "exclude-src",
+            "include-src",
             "exclude-dependencies",
             "assertions",
             "failure-snapshot",
@@ -317,6 +327,8 @@ final class ManifestBuildTable {
         readTestScan(test, s);
         // [test] exclude-src — globs over a test source's path under its root; matches are not compiled.
         readStrings(test, "exclude-src", "source globs: exclude-src = [\"**/*Benchmark*\"]", s.testExcludeSrc);
+        // [test] include-src — globs a test source must match to compile; none: every source.
+        readStrings(test, "include-src", "source globs: include-src = [\"**/*Test.java\"]", s.testIncludeSrc);
         // [test] exclude-dependencies — group:artifact coordinates the test JVM's classpath leaves out.
         String coordinates = "group:artifact coordinates: exclude-dependencies = [\"org.slf4j:slf4j-simple\"]";
         readStrings(test, "exclude-dependencies", coordinates, s.testExcludeDependencies);
@@ -631,13 +643,17 @@ final class ManifestBuildTable {
     }
 
     private static void readStrings(TomlTable test, String key, String expected, List<String> out) {
-        if (!test.contains(key)) return;
-        if (!(test.get(key) instanceof TomlArray values)) {
-            throw new JkBuildParseException("[test]." + key + " must be an array of " + expected);
+        readStrings(test, "[test]", key, expected, out);
+    }
+
+    private static void readStrings(TomlTable table, String name, String key, String expected, List<String> out) {
+        if (!table.contains(key)) return;
+        if (!(table.get(key) instanceof TomlArray values)) {
+            throw new JkBuildParseException(name + "." + key + " must be an array of " + expected);
         }
         for (int i = 0; i < values.size(); i++) {
             if (!(values.get(i) instanceof String str) || str.isBlank()) {
-                throw new JkBuildParseException("[test]." + key + " must be an array of " + expected);
+                throw new JkBuildParseException(name + "." + key + " must be an array of " + expected);
             }
             if (!out.contains(str.trim())) out.add(str.trim());
         }

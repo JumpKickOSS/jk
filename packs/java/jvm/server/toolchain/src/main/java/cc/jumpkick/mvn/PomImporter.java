@@ -403,7 +403,9 @@ public final class PomImporter {
     /**
      * {@code [javac] args} from {@code <compilerArgs>}, with a {@code [javac.test]} table when a
      * compiler execution reached one compile step alone; {@code [build]} / {@code [test]} extra
-     * source roots; {@code [test] exclude-src} from {@code <testExcludes>}; {@code [test]} tag
+     * source roots; {@code [build] include-src} / {@code exclude-src} and {@code [test]
+     * include-src} / {@code exclude-src} from the compiler's {@code <includes>}, {@code <excludes>},
+     * {@code <testIncludes>} and {@code <testExcludes>}; {@code [test]} tag
      * filters, excluded classes and dependencies, JVM flags and system properties from Surefire and
      * Failsafe; Failsafe's class patterns and excludes as {@code [test.suites.integration]}.
      */
@@ -443,19 +445,37 @@ public final class PomImporter {
         if (!tests.env().isEmpty()) build = build.withTestEnv(tests.env());
         List<String> testExcludes = PluginFacts.compilerSourceGlobs(model, "testExcludes", true);
         if (!testExcludes.isEmpty()) build = build.withTestExcludeSrc(testExcludes);
-        reportCompilerGlobs(model, "testIncludes", true, report);
-        reportCompilerGlobs(model, "excludes", false, report);
-        reportCompilerGlobs(model, "includes", false, report);
+        BuildBlock.SourceGlobs globs = new BuildBlock.SourceGlobs(
+                PluginFacts.compilerSourceGlobs(model, "includes", false),
+                mainExcludes(model, report),
+                PluginFacts.compilerSourceGlobs(model, "testIncludes", true));
+        if (!globs.isDefault()) build = build.withSourceGlobs(globs);
         return build;
     }
 
-    /** Compiler source globs with no jk key: every source under a root compiles, so each is a row. */
-    private static void reportCompilerGlobs(Model model, String element, boolean test, ImportReport.Builder report) {
-        List<String> globs = PluginFacts.compilerSourceGlobs(model, element, test);
-        if (globs.isEmpty()) return;
-        report.warning("maven-compiler-plugin <" + element + "> " + String.join(", ", globs) + ": skipped; jk"
-                + " compiles every " + (test ? "test" : "main") + " source. "
-                + (test ? "Use [test] exclude-src" : "Move excluded sources out"));
+    /**
+     * The compiler's main {@code <excludes>} as {@code [build] exclude-src}, less a {@code
+     * module-info.java} the main compile keeps: Maven compiles the classes without the descriptor
+     * and a later step (ModiTect, gson's) adds it to the jar, which jk does not run, so jk compiles
+     * the descriptor with the classes ({@link #javaLevel}, {@link #withoutModuleLints}) and the jar
+     * stays a module. A descriptor a {@code [multi-release]} entry takes stays excluded.
+     */
+    private static List<String> mainExcludes(Model model, ImportReport.Builder report) {
+        List<String> globs = PluginFacts.compilerSourceGlobs(model, "excludes", false);
+        if (globs.isEmpty() || !declaresModule(model) || descriptorVersioned(model)) return globs;
+        List<String> kept = globs.stream().filter(g -> !namesDescriptor(g)).toList();
+        boolean linted = PluginFacts.compilerArgs(model).main().stream()
+                .anyMatch(a -> a.startsWith("-Xlint") && !a.equals("-Xlint:none"));
+        if (kept.size() != globs.size() && !linted) {
+            // A linted compile has withoutModuleLints' row, which says the same.
+            report.warning("maven-compiler-plugin <excludes> module-info.java: not imported; the descriptor"
+                    + " compiles with the classes, so the jar is a module as the one a later Maven step writes");
+        }
+        return kept;
+    }
+
+    private static boolean namesDescriptor(String glob) {
+        return glob.equals("module-info.java") || glob.endsWith("/module-info.java");
     }
 
     /** {@code com.sun.tools.javac.api} out of {@code -J--add-exports=jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED}. */
@@ -815,7 +835,7 @@ public final class PomImporter {
     private static PluginFacts.CompilerArgs withoutModuleLints(
             Model model, PluginFacts.CompilerArgs args, ImportReport.Builder report) {
         boolean excluded = PluginFacts.compilerSourceGlobs(model, "excludes", false).stream()
-                .anyMatch(g -> g.equals("module-info.java") || g.endsWith("/module-info.java"));
+                .anyMatch(PomImporter::namesDescriptor);
         boolean linted = args.main().stream().anyMatch(a -> a.startsWith("-Xlint") && !a.equals("-Xlint:none"));
         if (!excluded || !linted || !declaresModule(model) || descriptorVersioned(model)) return args;
         report.warning("module-info.java, which Maven's compile excluded, compiles with the classes: -Xlint:-exports"

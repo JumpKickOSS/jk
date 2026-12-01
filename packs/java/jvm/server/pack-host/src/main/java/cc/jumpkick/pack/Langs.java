@@ -109,7 +109,12 @@ final class Langs {
     /** Source globs of {@code ext} under the compile's roots. */
     static List<Object> globs(Members.Member m, boolean test, String role, String ext) {
         List<Object> out = new ArrayList<>();
-        for (String r : roots(m, test)) out.add(J.obj("role", role, "glob", r + "/**/*" + ext));
+        // The Java beside a Kotlin, Groovy or Scala compile is what javac takes (JavaSources).
+        JavaSources.Filter java = JavaSources.Filter.of(m.build().build(), test);
+        for (String r : roots(m, test)) {
+            if (ext.equals(".java")) out.addAll(JavaSources.inputs(role, r, java));
+            else out.add(J.obj("role", role, "glob", r + "/**/*" + ext));
+        }
         return out;
     }
 

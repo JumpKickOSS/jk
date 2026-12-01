@@ -168,21 +168,24 @@ final class MemberActions {
     }
 
     /**
-     * The main sources as an input: the layout's glob, less the main root's {@code
-     * module-info.java} when a {@code [multi-release]} entry compiles it (its root is the main one,
-     * and its includes, if any, take the descriptor). The descriptor is then that entry's, in
-     * {@code META-INF/versions/}, as guava's POM excludes it from its default compile; the main
-     * compile and the javadoc leave it out.
+     * The main root's sources as inputs ({@link JavaSources}: the declared {@code [build]
+     * include-src} and {@code exclude-src} applied), less the main root's {@code module-info.java}
+     * when a {@code [multi-release]} entry compiles it (its root is the main one, and its includes,
+     * if any, take the descriptor). The descriptor is then that entry's, in {@code
+     * META-INF/versions/}, as guava's POM excludes it from its default compile; the main compile
+     * and the javadoc leave it out.
      */
-    static Map<String, Object> mainSourceInput(Members.Member m) {
-        String glob = Planner.Layout.of(m).mainSources();
+    static List<Map<String, Object>> mainSourceInputs(Members.Member m) {
+        String root = mainRoot(Planner.Layout.of(m).mainSources());
         String descriptor = versionedDescriptor(m);
-        return descriptor == null
-                ? J.obj("role", "source", "glob", glob)
-                : J.obj("role", "source", "glob", glob, "exclude", J.list(descriptor));
+        return JavaSources.inputs(
+                "source",
+                root,
+                JavaSources.Filter.of(m.build().build(), false),
+                descriptor == null ? List.of() : List.of(descriptor));
     }
 
-    /** The main root's {@code module-info.java}, member-relative, when a [multi-release] entry takes it ({@link #mainSourceInput}); else null. */
+    /** The main root's {@code module-info.java}, member-relative, when a [multi-release] entry takes it ({@link #mainSourceInputs}); else null. */
     static @Nullable String versionedDescriptor(Members.Member m) {
         String root = mainRoot(Planner.Layout.of(m).mainSources());
         for (ReleaseSources e : m.build().build().multiRelease()) {
@@ -239,8 +242,8 @@ final class MemberActions {
     private Plugins.@Nullable Packaging compileMain(JavacArgs args, int release, List<Object> out) throws IOException {
         List<Object> ins = new ArrayList<>();
         List<Map<String, Object>> versions = versions(release, ins);
-        ins.add(0, mainSourceInput(m));
-        List<Object> outsideMain = extraSources(ins, b.build().extraSrc());
+        ins.addAll(0, mainSourceInputs(m));
+        List<Object> outsideMain = extraSources(ins, b.build().extraSrc(), false);
         Resources mainRes = Resources.main(m, l);
         mainRes.addInputs(ins);
         List<Object> siblingClasspath = new ArrayList<>();
@@ -318,6 +321,11 @@ final class MemberActions {
                                         !r.declaredProcessors(),
                                         "extraSources",
                                         outsideMain.isEmpty() ? null : outsideMain,
+                                        "leftOut",
+                                        JavaSources.leftOutSpec(
+                                                filteredRoots(
+                                                        mainRoot(l.mainSources()), List.of(), b.build().extraSrc()),
+                                                JavaSources.Filter.of(b.build(), false)),
                                         "versions",
                                         versions.isEmpty() ? null : new ArrayList<Object>(versions))))),
                 "reports",
@@ -510,10 +518,11 @@ final class MemberActions {
             List<Object> out)
             throws IOException {
         List<Object> ins = new ArrayList<>();
-        ins.add(J.obj("role", "source", "glob", l.testSources()));
-        for (String root : suiteRoots) ins.add(J.obj("role", "source", "glob", Planner.sourceGlob(root)));
+        JavaSources.Filter testFilter = JavaSources.Filter.of(b.build(), true);
+        ins.addAll(JavaSources.inputs("source", l.testRoot(), testFilter));
+        for (String root : suiteRoots) ins.addAll(JavaSources.inputs("source", root, testFilter));
         ins.addAll(testGenerated);
-        List<Object> outsideTest = extraSources(ins, b.build().testExtraSrc());
+        List<Object> outsideTest = extraSources(ins, b.build().testExtraSrc(), true);
         Resources testRes = Resources.test(m, l);
         testRes.addInputs(ins);
         Planner.classpath(ins, compile, "classes", true);
@@ -568,13 +577,35 @@ final class MemberActions {
                                         "discoverProcessors",
                                         !r.declaredProcessors(),
                                         "extraSources",
-                                        outsideTest.isEmpty() ? null : outsideTest)))),
+                                        outsideTest.isEmpty() ? null : outsideTest,
+                                        "leftOut",
+                                        JavaSources.leftOutSpec(
+                                                filteredRoots(l.testRoot(), suiteRoots, b.build().testExtraSrc()),
+                                                testFilter))))),
                 "reports",
                 J.list(J.obj("output", "diagnostics", "format", Planner.DIAGNOSTICS_FORMAT), GraphFacts.REPORT),
                 "state",
                 true);
         if (scalaTest != null) Langs.scalaCompile(compileTestAction, m, true, scalaTest);
         out.add(compileTestAction);
+    }
+
+    /**
+     * The member-relative roots a compile's declared source globs apply to: the layout's root, the
+     * suites' roots and the {@code extra-src} directories inside the member ({@link JavaSources}).
+     */
+    private List<String> filteredRoots(String root, List<String> suiteRoots, List<String> extras) {
+        List<String> out = new ArrayList<>();
+        out.add(root);
+        out.addAll(suiteRoots);
+        Path dir = SiblingGraph.norm(m.dir());
+        for (String extra : extras) {
+            String glob = Planner.sourceGlob(extra);
+            if (glob.endsWith("/**/*.java") && SiblingGraph.norm(dir.resolve(extra)).startsWith(dir)) {
+                out.add(glob.substring(0, glob.length() - "/**/*.java".length()));
+            }
+        }
+        return out;
     }
 
     /**
@@ -632,13 +663,19 @@ final class MemberActions {
      * one under the member; for one outside it (jkd takes inputs under the member only), each Java
      * file by digest, its path returned for the spec, which the worker compiles with the rest.
      */
-    private List<Object> extraSources(List<Object> ins, List<String> extras) throws IOException {
+    private List<Object> extraSources(List<Object> ins, List<String> extras, boolean test) throws IOException {
         List<Object> outside = new ArrayList<>();
         Path dir = SiblingGraph.norm(m.dir());
+        JavaSources.Filter filter = JavaSources.Filter.of(b.build(), test);
         for (String extra : extras) {
             Path p = SiblingGraph.norm(dir.resolve(extra));
             if (p.startsWith(dir)) {
-                ins.add(J.obj("role", "source", "glob", Planner.sourceGlob(extra)));
+                String glob = Planner.sourceGlob(extra);
+                if (glob.endsWith("/**/*.java")) {
+                    ins.addAll(JavaSources.inputs("source", glob.substring(0, glob.length() - "/**/*.java".length()), filter));
+                } else {
+                    ins.add(J.obj("role", "source", "glob", glob)); // one file, named
+                }
                 continue;
             }
             List<Path> files = new ArrayList<>();
@@ -646,7 +683,8 @@ final class MemberActions {
                 files.add(p);
             } else if (Files.isDirectory(p)) {
                 PathUtil.forEachRegularFile(p, (f, a) -> {
-                    if (f.toString().endsWith(".java")) files.add(f);
+                    if (f.toString().endsWith(".java")
+                            && filter.takes(p.relativize(f).toString().replace('\\', '/'))) files.add(f);
                 });
             }
             files.sort(null);

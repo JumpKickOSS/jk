@@ -52,6 +52,41 @@ class GraphFactsTest {
     }
 
     /**
+     * A file the build's source globs leave out of every compile (guava-gwt's GWT entry point) is a
+     * fragment holding the file and no fact: the pack's word that no build compiles it.
+     */
+    @Test
+    void aLeftOutFileIsAFragmentWithoutFacts() throws IOException {
+        Path lib = source("src/s/Lib.java", "package s;\n\npublic final class Lib {}\n");
+        source("src/s/ForceCompilationEntryPoint.java", "package s;\n\nclass ForceCompilationEntryPoint extends gwt.EntryPoint {}\n");
+        List<Path> leftOut = JavaSources.leftOut(
+                dir.resolve("m"),
+                JavaSources.leftOutSpec(
+                        List.of("src"), new JavaSources.Filter(List.of(), List.of("**/ForceCompilation*"))));
+        assertThat(leftOut).containsExactly(dir.resolve("m/src/s/ForceCompilationEntryPoint.java"));
+        GraphFacts.install();
+        Path state = dir.resolve("state");
+        Path classes = state.resolve("classes");
+        GraphFacts.Collected c = GraphFacts.begin(classes, dir.resolve("m"), List.of());
+        try {
+            JavaCompileJob job = new JavaCompileJob(
+                    List.of(lib), List.of(), classes, state.resolve("zinc"), state.resolve("generated"), 25, List.of(), List.of());
+            assertThat(ZincJavaCompiler.compileJava(job).success()).isTrue();
+            Path out = dir.resolve("out/compile-graph.jsonl");
+            GraphFacts.write(c, List.of(lib), leftOut, null, out);
+            List<String> lines = Files.readAllLines(out, StandardCharsets.UTF_8);
+            assertThat(lines).hasSize(2);
+            assertThat(lines.getFirst())
+                    .contains("\"path\":\"src/s/ForceCompilationEntryPoint.java\"")
+                    .contains("\"decls\":[]")
+                    .contains("\"refs\":[]");
+            assertThat(lines.get(1)).contains("src/s/Lib.java").doesNotContain("\"decls\":[]");
+        } finally {
+            GraphFacts.end(classes);
+        }
+    }
+
+    /**
      * One fragment per source, at the name's own span: overloads apart by their erased parameter
      * types, the constructor `new` and `this(…)` call, calls through the interface, the
      * implementation's overrides edge (an anonymous class's too, as a local), the supertype and the

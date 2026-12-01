@@ -80,6 +80,9 @@ class PomLevelImportTest {
                 """);
         assertThat(result.jkBuild().build().javac().args())
                 .containsSequence("-Xlint:all,-options", "-Werror", "-Xlint:-exports");
+        assertThat(result.jkBuild().build().sourceGlobs().exclude())
+                .as("the descriptor compiles with the classes: the jar stays a module")
+                .isEmpty();
     }
 
     private static PomImporter.Result importXml(Path project, String xml) throws Exception {

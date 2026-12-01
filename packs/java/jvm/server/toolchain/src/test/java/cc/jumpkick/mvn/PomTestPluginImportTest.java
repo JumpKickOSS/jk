@@ -563,8 +563,9 @@ class PomTestPluginImportTest {
         assertThat(messages)
                 .noneMatch(m -> m.startsWith("maven-surefire-plugin <excludes>"))
                 .noneMatch(m -> m.startsWith("maven-surefire-plugin <includes>"))
-                .anyMatch(m -> m.startsWith("maven-compiler-plugin <excludes> **/package-info.java: skipped"))
+                .noneMatch(m -> m.startsWith("maven-compiler-plugin <excludes>"))
                 .noneMatch(m -> m.startsWith("maven-compiler-plugin <testExcludes>"));
+        assertThat(build.build().sourceGlobs().exclude()).containsExactly("**/package-info.java");
 
         String rendered = JkBuildRenderer.render(build);
         assertThat(rendered)
@@ -575,6 +576,51 @@ class PomTestPluginImportTest {
         assertThat(reparsed.build().testExcludeClasses()).containsExactly("*PerformanceTest", "regex:.*Flaky.*");
         assertThat(reparsed.build().testScan()).isEqualTo(build.build().testScan());
         assertThat(reparsed.build().testExcludeSrc()).containsExactly("**/*Benchmark*");
+        assertThat(rendered).contains("[build]\nexclude-src = [\"**/package-info.java\"]\n");
+        assertThat(reparsed.build().sourceGlobs()).isEqualTo(build.build().sourceGlobs());
+    }
+
+    @Test
+    void compiler_includes_and_excludes_become_source_globs(@TempDir Path tempDir) throws Exception {
+        // guava-gwt's shape: the default-compile execution leaves a GWT entry point out of the
+        // compile (it needs gwt-user, a test dependency), and the tests compile what testIncludes take.
+        PomImporter.Result result = TestImporters.importXml(tempDir, """
+                <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <groupId>com.ex</groupId>
+                  <artifactId>gwt</artifactId>
+                  <version>1.0.0</version>
+                  <build><plugins>
+                    <plugin>
+                      <artifactId>maven-compiler-plugin</artifactId>
+                      <configuration>
+                        <includes><include>com/ex/**</include></includes>
+                        <testIncludes><testInclude>**/*Test.java</testInclude></testIncludes>
+                      </configuration>
+                      <executions><execution>
+                        <id>default-compile</id>
+                        <configuration><excludes>
+                          <exclude>**/ForceGuavaCompilation*</exclude>
+                          <exclude>**/DummyJavadocClass*</exclude>
+                        </excludes></configuration>
+                      </execution></executions>
+                    </plugin>
+                  </plugins></build>
+                </project>
+                """);
+        JkBuild build = result.jkBuild();
+        assertThat(TestImporters.messages(result)).noneMatch(m -> m.startsWith("maven-compiler-plugin <"));
+        assertThat(build.build().sourceGlobs())
+                .isEqualTo(new BuildBlock.SourceGlobs(
+                        List.of("com/ex/**"),
+                        List.of("**/ForceGuavaCompilation*", "**/DummyJavadocClass*"),
+                        List.of("**/*Test.java")));
+        String rendered = JkBuildRenderer.render(build);
+        assertThat(rendered)
+                .contains("[build]\ninclude-src = [\"com/ex/**\"]\n"
+                        + "exclude-src = [\"**/ForceGuavaCompilation*\", \"**/DummyJavadocClass*\"]\n")
+                .contains("[test]\ninclude-src = [\"**/*Test.java\"]\n");
+        assertThat(JkBuildParser.parse(rendered).build().sourceGlobs()).isEqualTo(build.build().sourceGlobs());
     }
 
     @Test

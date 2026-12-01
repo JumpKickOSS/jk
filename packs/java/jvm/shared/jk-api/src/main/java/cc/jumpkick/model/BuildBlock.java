@@ -237,7 +237,14 @@ public record BuildBlock(
          * {@code [jar] exclude}: globs over entry names (paths under the classes root, {@code /}
          * separated) the module's jar leaves out; the classes tree keeps them.
          */
-        List<String> jarExclude) {
+        List<String> jarExclude,
+        /**
+         * {@code [build] include-src} and {@code exclude-src}, {@code [test] include-src}: which
+         * sources under the main and test roots compile, as a compiler's own source includes and
+         * excludes declare them. {@link SourceGlobs#DEFAULT} when none is set; {@code [test]
+         * exclude-src} stays {@link #testExcludeSrc}.
+         */
+        SourceGlobs sourceGlobs) {
 
     /** Default {@code [test] fixtures = true} root — {@code src/fixtures/java}. */
     public static final String DEFAULT_FIXTURES = "src/fixtures/java";
@@ -291,9 +298,11 @@ public record BuildBlock(
             false,
             true,
             TestScan.DEFAULT,
-            List.of());
+            List.of(),
+            SourceGlobs.DEFAULT);
 
     public BuildBlock {
+        sourceGlobs = sourceGlobs == null ? SourceGlobs.DEFAULT : sourceGlobs;
         testScan = testScan == null ? TestScan.DEFAULT : testScan;
         jarExclude = jarExclude == null ? List.of() : List.copyOf(jarExclude);
         resources = resources == null ? Resources.EMPTY : resources;
@@ -389,6 +398,36 @@ public record BuildBlock(
     /** The same block with {@code [test] include-classes}, {@code nested-classes} and {@code on-jar} set. */
     public BuildBlock withTestScan(TestScan scan) {
         return with(f -> f.testScan = scan);
+    }
+
+    /** The same block with {@code [build] include-src}, {@code exclude-src} and {@code [test] include-src} set. */
+    public BuildBlock withSourceGlobs(SourceGlobs globs) {
+        return with(f -> f.sourceGlobs = globs);
+    }
+
+    /**
+     * The sources a module's compiles take from their roots, beyond every source there: globs over
+     * a source's path under the root it was found in ({@code **}{@code /} also matching at the
+     * root), as maven-compiler-plugin's {@code <includes>}, {@code <excludes>} and {@code
+     * <testIncludes>} spell them. An include narrows a compile to the sources it matches; an
+     * exclude removes sources after that.
+     *
+     * @param include main source globs; empty for every source
+     * @param exclude main source globs that are not compiled
+     * @param testInclude test source globs; empty for every source
+     */
+    public record SourceGlobs(List<String> include, List<String> exclude, List<String> testInclude) {
+        public static final SourceGlobs DEFAULT = new SourceGlobs(List.of(), List.of(), List.of());
+
+        public SourceGlobs {
+            include = include == null ? List.of() : List.copyOf(include);
+            exclude = exclude == null ? List.of() : List.copyOf(exclude);
+            testInclude = testInclude == null ? List.of() : List.copyOf(testInclude);
+        }
+
+        public boolean isDefault() {
+            return include.isEmpty() && exclude.isEmpty() && testInclude.isEmpty();
+        }
     }
 
     /** The same block with {@code [jar] exclude} set. */

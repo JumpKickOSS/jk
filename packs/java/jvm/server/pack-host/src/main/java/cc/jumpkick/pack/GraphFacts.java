@@ -255,14 +255,35 @@ final class GraphFacts implements References.NamesFactory {
      * it describes the source as it is. Returns how many sources have facts.
      */
     static int write(Collected c, List<Path> sources, @Nullable Path stateFile, Path output) throws IOException {
+        return write(c, sources, List.of(), stateFile, output);
+    }
+
+    /**
+     * {@link #write(Collected, List, Path, Path)}, and for each of {@code leftOut} (a file under a
+     * source root the build's declared source globs leave out of every compile: {@link
+     * JavaSources}) a fragment holding the file and no fact, the pack's statement that no build
+     * compiles it, so the graph grades it from its syntactic facts for good.
+     */
+    static int write(Collected c, List<Path> sources, List<Path> leftOut, @Nullable Path stateFile, Path output)
+            throws IOException {
         // Streamed in source order, a fragment at a time: one report held whole (a builder inflated
         // to UTF-16 by any non-Latin-1 character, its string, its bytes) was most of what the facts
         // allocated, and a peak of several hundred MiB in the compiler when large members ended
         // together.
         TreeMap<String, Path> byRel = new TreeMap<>();
+        Set<String> noFacts = new HashSet<>();
+        for (Path s : leftOut) {
+            Path abs = s.toAbsolutePath().normalize();
+            String rel = relative(c.memberDir, abs);
+            if (rel.startsWith("../")) continue; // the graph walks the member's tree
+            byRel.put(rel, abs);
+            noFacts.add(rel);
+        }
         for (Path s : sources) {
             Path abs = s.toAbsolutePath().normalize();
-            byRel.put(relative(c.memberDir, abs), abs);
+            String rel = relative(c.memberDir, abs);
+            byRel.put(rel, abs);
+            noFacts.remove(rel);
         }
         Map<String, String> previous = new HashMap<>();
         if (stateFile != null && Files.isRegularFile(stateFile)) {
@@ -291,6 +312,15 @@ final class GraphFacts implements References.NamesFactory {
                     continue;
                 }
                 String digest = "sha256:" + Hashing.sha256Hex(bytes);
+                if (noFacts.contains(rel)) {
+                    out.write(head(EXTRACTOR, VERSION, rel, digest)
+                            .array("symbols", List.of())
+                            .token("decls", "[]")
+                            .token("refs", "[]")
+                            .finish());
+                    out.write('\n');
+                    continue;
+                }
                 FileFacts ff = c.files.get(abs);
                 if (ff != null) {
                     // The text javac read must be the file as it is now, or the spans are of other text.
@@ -444,18 +474,30 @@ final class GraphFacts implements References.NamesFactory {
             return new Session(work, begin(work, x.cwd(), libraries), stateFile, output);
         }
 
-        /** A compile with nothing to describe (no sources) still leaves its declared facts output, empty. */
-        static void leaveOutput(PackWorkerMain.Exec x) throws IOException {
+        /**
+         * A compile with nothing to describe (no sources) still leaves its declared facts output:
+         * empty, or a fragment without facts for each file the spec's {@code leftOut} leaves out
+         * ({@link JavaSources#leftOut}: guava-gwt's main compile takes neither of its two sources).
+         */
+        static void leaveOutput(PackWorkerMain.Exec x, Map<String, Object> leftOutSpec) throws IOException {
             Path output = x.optionalOutput("graph");
             if (output == null || Files.exists(output)) return;
             if (output.getParent() != null) Files.createDirectories(output.getParent());
-            Files.write(output, new byte[0]);
+            List<Path> leftOut = OFF ? List.of() : JavaSources.leftOut(x.cwd(), leftOutSpec);
+            if (OFF || leftOut.isEmpty()) {
+                Files.write(output, new byte[0]);
+                return;
+            }
+            write(new Collected(x.cwd(), List.of()), List.of(), leftOut, null, output);
         }
 
-        /** The compile passed: writes the facts of {@code sources}. A failure loses the facts, not the compile. */
-        void passed(List<Path> sources) {
+        /**
+         * The compile passed: writes the facts of {@code sources}, and a fragment without facts for
+         * each of {@code leftOut}. A failure loses the facts, not the compile.
+         */
+        void passed(List<Path> sources, List<Path> leftOut) {
             try {
-                write(collected, sources, stateFile, output);
+                write(collected, sources, leftOut, stateFile, output);
             } catch (IOException | RuntimeException e) {
                 Log.warn("pack-host: the graph facts were not written: " + e);
             }

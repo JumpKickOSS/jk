@@ -228,7 +228,7 @@ final class Shipping {
         String javadocAction;
         javadocAction = prefix + "java:javadoc";
         List<Object> ins = new ArrayList<>();
-        ins.add(MemberActions.mainSourceInput(m));
+        ins.addAll(MemberActions.mainSourceInputs(m));
         ins.add(J.obj("role", "classes", "action", c.compile(), "output", "classes"));
         // The siblings' classes the main compile read: a member's javadoc resolves its types too.
         ins.addAll(c.siblingClasspath());
@@ -268,6 +268,16 @@ final class Shipping {
                         c.jdk().home(),
                         "roots",
                         absolute(roots),
+                        // The sources the main compile takes from each root ([build] include-src,
+                        // exclude-src: JavaSources), and none a [multi-release] entry compiles.
+                        "include",
+                        b.build().sourceGlobs().include().isEmpty()
+                                ? null
+                                : new ArrayList<Object>(b.build().sourceGlobs().include()),
+                        "exclude",
+                        b.build().sourceGlobs().exclude().isEmpty()
+                                ? null
+                                : new ArrayList<Object>(b.build().sourceGlobs().exclude()),
                         // A module descriptor a [multi-release] entry compiles is not the main sources'.
                         "skip",
                         MemberActions.versionedDescriptor(m) == null

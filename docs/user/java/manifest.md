@@ -28,6 +28,7 @@ top level is pointed at its place: `[dependencies]` gets "did you mean [java.dep
 | `[java.dependencies]`, `[java.test-dependencies]`, other `*-dependencies` | Declared dependencies ([dependencies.md](dependencies.md)) |
 | `[java.managed-dependencies]`, `[java.repositories]` | Managed versions, repositories |
 | `[java.javac]`, `[java.javac.plugins.<Name>]` | Compiler options and plugins (Error Prone, NullAway) |
+| `[java.build]` | `extra-src` (more source roots), `include-src` and `exclude-src` (which main sources compile, below) |
 | `[java.application]` | `main` (what `jk run` starts), `jvm-args`, `assembly`, `lib-dir` |
 | `[java.test]` | JVM half of testing: `jvm-args`, `system-properties`, `fixtures`, … |
 | `[java.publish]` | POM metadata, `repository`, `hold` |
@@ -35,6 +36,16 @@ top level is pointed at its place: `[dependencies]` gets "did you mean [java.dep
 | `[java.<plugin-id>]` | A build plugin's table: `[java.antlr]`, `[java.protobuf]`, `[java.spring-boot]`, … |
 | `[workspace.java.dependencies]` | The workspace's version catalog |
 | `[profiles.<name>.java]` | A profile's Java settings |
+
+**Which sources compile.** Every `.java` file under a source root compiles, unless the build says
+otherwise: `[java.build] include-src` narrows the main compile to the files its globs match and
+`exclude-src` leaves files out after that; `[java.test] include-src` and `exclude-src` do the same
+for the tests. A glob is over a file's path under the root it is in (`src/main/java`, an
+`extra-src` root), `**/` also matching at the root, a trailing `/` a whole directory: what
+maven-compiler-plugin's `<includes>`, `<excludes>`, `<testIncludes>` and `<testExcludes>` say, and
+what `jk import` writes from them (guava-gwt: `exclude-src = ["**/ForceGuavaCompilation*"]`). The
+compile, the Kotlin and Groovy compiles that read the Java beside them, the javadoc, `jk guard` and
+the code graph take the same files; a left-out file has syntactic facts only.
 
 A root's `[java…]` tables are inherited by its members. An unknown key inside `[java]` is the Java
 harness's error, not the core's.

@@ -126,10 +126,13 @@ final class ShipOps {
         Path jar = x.output("jar");
         List<Path> sources = new ArrayList<>();
         List<Path> skip = paths(spec, "skip");
+        JavaSources.Filter filter = new JavaSources.Filter(J.strs(spec, "include"), J.strs(spec, "exclude"));
         for (Path root : paths(spec, "roots")) {
             if (!Files.isDirectory(root)) continue;
             PathUtil.forEachRegularFile(root, (p, attrs) -> {
-                if (p.toString().endsWith(".java") && !skip.contains(p.normalize())) sources.add(p);
+                if (p.toString().endsWith(".java")
+                        && !skip.contains(p.normalize())
+                        && filter.takes(root.relativize(p).toString().replace('\\', '/'))) sources.add(p);
             });
         }
         Files.createDirectories(jar.getParent());

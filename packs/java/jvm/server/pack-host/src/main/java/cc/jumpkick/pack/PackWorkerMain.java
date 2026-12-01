@@ -435,7 +435,8 @@ public final class PackWorkerMain {
                                         ? null
                                         : Path.of(J.strs(scala, "library").getFirst()),
                                 Path.of(J.str(scala, "compiler", "")));
-                if (facts != null && r.success()) facts.passed(sources);
+                if (facts != null && r.success())
+                    facts.passed(sources, JavaSources.leftOut(x.cwd(), J.map(spec, "leftOut")));
                 for (ZincJavaCompiler.Diag d : r.diagnostics()) {
                     if ("ERROR".equals(d.kind())) errors++;
                     diagLines.add(MiniJson.write(diagnostic(d)));
@@ -544,7 +545,7 @@ public final class PackWorkerMain {
      */
     private void layOutBeside(Exec x, Map<String, Object> spec, Path classes, List<Path> langClasses)
             throws IOException {
-        GraphFacts.Session.leaveOutput(x);
+        GraphFacts.Session.leaveOutput(x, J.map(spec, "leftOut"));
         Path graph = x.optionalOutput("graph");
         if (graph != null && !langClasses.isEmpty()) {
             List<Path> lookup = new ArrayList<>();

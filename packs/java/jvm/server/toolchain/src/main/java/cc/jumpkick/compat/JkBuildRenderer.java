@@ -99,7 +99,7 @@ public final class JkBuildRenderer {
     }
 
     /**
-     * {@code [build] extra-src}, {@code generated-src} and {@code module-services}; {@code [test]} extra source roots and source excludes, the baseline
+     * {@code [build] extra-src}, {@code generated-src}, {@code include-src}, {@code exclude-src} and {@code module-services}; {@code [test]} extra source roots and source includes and excludes, the baseline
      * tag filters, the excluded classes and dependencies, the test JVM's flags and system properties,
      * and a {@code [test.suites.<name>]} table per declared suite.
      */
@@ -108,10 +108,16 @@ public final class JkBuildRenderer {
         List<String> extra = build.extraSrc().stream()
                 .filter(r -> !build.generatedSrc().contains(r))
                 .toList();
-        if (!build.extraSrc().isEmpty() || build.moduleServices()) sb.append("\n[build]\n");
+        BuildBlock.SourceGlobs globs = build.sourceGlobs();
+        if (!build.extraSrc().isEmpty()
+                || build.moduleServices()
+                || !globs.include().isEmpty()
+                || !globs.exclude().isEmpty()) sb.append("\n[build]\n");
         if (!extra.isEmpty()) sb.append("extra-src = ").append(list(extra)).append('\n');
         if (!build.generatedSrc().isEmpty())
             sb.append("generated-src = ").append(list(build.generatedSrc())).append('\n');
+        if (!globs.include().isEmpty()) sb.append("include-src = ").append(list(globs.include())).append('\n');
+        if (!globs.exclude().isEmpty()) sb.append("exclude-src = ").append(list(globs.exclude())).append('\n');
         if (build.moduleServices()) sb.append("module-services = true\n");
         renderTest(sb, build);
         build.testSuites().forEach((suite, spec) -> {
@@ -150,6 +156,7 @@ public final class JkBuildRenderer {
                 && build.testExcludeClasses().isEmpty()
                 && build.testScan().isDefault()
                 && build.testExcludeSrc().isEmpty()
+                && build.sourceGlobs().testInclude().isEmpty()
                 && build.testExcludeDependencies().isEmpty()
                 && build.testFailures() == TestFailureMode.FAIL
                 && build.testFastMethodBudgetMs() == 0
@@ -169,6 +176,8 @@ public final class JkBuildRenderer {
                     .append('\n');
         if (!build.testExtraSrc().isEmpty())
             sb.append("extra-src = ").append(list(build.testExtraSrc())).append('\n');
+        if (!build.sourceGlobs().testInclude().isEmpty())
+            sb.append("include-src = ").append(list(build.sourceGlobs().testInclude())).append('\n');
         if (!build.testExcludeSrc().isEmpty())
             sb.append("exclude-src = ").append(list(build.testExcludeSrc())).append('\n');
         if (!build.testExcludeClasses().isEmpty())
