@@ -1895,7 +1895,7 @@ engine process's own `HOME` (`USERPROFILE`), and `HermeticReads` the short temp 
 And the longer temp paths put an engine socket behind the short `/tmp/jk-<user>` link, which the
 socket stand-ins of `EngineElectionTest`, `EngineSpawnSilentPeerTest` and `EngineWireEnsureOnceTest`
 now make as an engine does. `scripts/ci/java-pack-tests.sh` runs the suite as a gate stage (every
-failure listed, non-zero on any): 17,489 tests in 44 modules pass; with every compile redone
+failure listed, non-zero on any): 17,494 tests in 44 modules pass (rebased onto main's `afd33403`); with every compile redone
 (`-r`, the store warm) 124 s wall and an engine-scope memory peak of 9,026 MiB, tests alone
 (`--rerun`) 81 s and 7,381 MiB, results cached 50 s and 6,742 MiB (one run each, load 10–36). Not in the push gate or CI yet (the owner's
 choice). Left: the official catalogue's templates other than `app`/`library` have no source in
