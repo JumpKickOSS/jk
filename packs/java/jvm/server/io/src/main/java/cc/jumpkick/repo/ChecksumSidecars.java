@@ -21,6 +21,10 @@ import org.jspecify.annotations.Nullable;
  * under HTTP 200) counts as absent. A body fetch that fails {@linkplain #cancel cancels} the two
  * reads, so a repository that stopped answering is not held to for the request timeout twice over.
  *
+ * <p>With a {@code first} URL (Central's mirror's copy of the artifact) each sidecar is asked there
+ * first, anonymously, and beside {@code artifact} only when the mirror has none or does not answer:
+ * the repository is asked only for what its mirror lacks.
+ *
  * <p>Every read runs under the host's permit ({@link DownloadLeg#rateLimited}), so the three files
  * of one artifact count against the host cap like any other request. The limiter is a plain
  * semaphore: a caller must not hold the host's permit while it joins a read.
@@ -73,22 +77,26 @@ final class ChecksumSidecars {
     private final RepoTransport transport;
     private final RepoCredential credential;
     private final URI artifact;
+    /** Where each sidecar is asked first (the mirror's copy of {@code artifact}), or null. */
+    private final @Nullable URI first;
     /** Null in {@linkplain #startSha1First sha1-first} mode, where it is read only when no {@code .sha1} is. */
     private final @Nullable Future<Optional<Published>> sha256;
 
     private final Future<Optional<Published>> sha1;
 
-    private ChecksumSidecars(RepoTransport transport, RepoCredential credential, URI artifact, boolean sha1First) {
+    private ChecksumSidecars(
+            RepoTransport transport, RepoCredential credential, URI artifact, @Nullable URI first, boolean sha1First) {
         this.transport = transport;
         this.credential = credential;
         this.artifact = artifact;
+        this.first = first;
         this.sha256 = sha1First ? null : JkThreads.io().submit(() -> read(Algorithm.SHA256));
         this.sha1 = JkThreads.io().submit(() -> read(Algorithm.SHA1));
     }
 
     /** Start reading the {@code .sha256} and {@code .sha1} beside {@code artifact}. */
     static ChecksumSidecars start(RepoTransport transport, RepoCredential credential, URI artifact) {
-        return new ChecksumSidecars(transport, credential, artifact, false);
+        return new ChecksumSidecars(transport, credential, artifact, null, false);
     }
 
     /**
@@ -101,7 +109,13 @@ final class ChecksumSidecars {
      * .md5}, are asked for only when no {@code .sha1} is published.
      */
     static ChecksumSidecars startSha1First(RepoTransport transport, RepoCredential credential, URI artifact) {
-        return new ChecksumSidecars(transport, credential, artifact, true);
+        return startSha1First(transport, credential, artifact, null);
+    }
+
+    /** {@link #startSha1First}, each sidecar asked at {@code first} (the mirror's copy) before beside {@code artifact}. */
+    static ChecksumSidecars startSha1First(
+            RepoTransport transport, RepoCredential credential, URI artifact, @Nullable URI first) {
+        return new ChecksumSidecars(transport, credential, artifact, first, true);
     }
 
     /** The strongest SHA digest published, or empty when the repository publishes neither. */
@@ -134,7 +148,21 @@ final class ChecksumSidecars {
     }
 
     private Optional<Published> read(Algorithm algorithm) throws IOException, InterruptedException {
-        URI sidecar = URI.create(artifact + algorithm.suffix);
+        if (first != null) {
+            try {
+                Optional<Published> mirrored = read(algorithm, URI.create(first + algorithm.suffix), RepoCredential.ANONYMOUS);
+                if (mirrored.isPresent()) return mirrored;
+            } catch (IOException e) {
+                // A read cancelled with the download ends here; otherwise the mirror not answering
+                // says nothing about the checksum, and the repository is asked.
+                if (Thread.currentThread().isInterrupted()) throw e;
+            }
+        }
+        return read(algorithm, URI.create(artifact + algorithm.suffix), credential);
+    }
+
+    private Optional<Published> read(Algorithm algorithm, URI sidecar, RepoCredential credential)
+            throws IOException, InterruptedException {
         Optional<RepoTransport.Answer> answer =
                 DownloadLeg.rateLimited(sidecar, () -> transport.fetchAnswer(sidecar, credential));
         if (answer.isEmpty()) return Optional.empty();

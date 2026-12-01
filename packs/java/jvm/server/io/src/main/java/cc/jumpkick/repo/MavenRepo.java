@@ -747,7 +747,8 @@ public final class MavenRepo {
      * Which leg of the work a fetch belongs to: {@link #RESOLVE} — metadata and POMs, which decide the
      * graph — or {@link #ARTIFACT}, the bytes a lock pins. Where a file is fetched does not follow the
      * leg: a release POM or artifact is immutable, so it is downloaded from Central's mirror first
-     * and verified against Central's checksum ({@link #vouchFor}), while {@code maven-metadata.xml}
+     * and verified against the checksum the mirror publishes, Central's when the mirror has none
+     * ({@link #vouchFor}), while {@code maven-metadata.xml}
      * changes and stays on Central until Central refuses (see {@link CentralMirror}). The leg decides
      * what a failure means and what is counted.
      */
@@ -840,9 +841,9 @@ public final class MavenRepo {
         }
         // Immutable release files prefer the mirror; metadata stays on Central (see CentralMirror).
         URI primary = mirror ? centralMirror.routeForDownload(uri) : uri;
-        // The sidecars are read where the repository itself publishes them, so Central, not the
-        // mirror, vouches for the bytes the mirror carries. A pinned file reads none: the pin is
-        // the authority. Metadata publishes none worth reading.
+        // The sidecars of a Central file are asked of the mirror first and of Central only for
+        // what the mirror lacks (Central alone under JK_CENTRAL_MIRROR=bytes). A pinned file reads
+        // none: the pin is the authority. Metadata publishes none worth reading.
         DownloadLeg.Vouch vouch = mirror && expectedSha256 == null ? vouchFor(uri) : null;
         // The network leg runs under the host's permit (DownloadLeg). Warm mirror hits short-circuit
         // above, so re-locks stay uncapped, but a cold lock's fan-out is bounded to what the host
@@ -948,7 +949,9 @@ public final class MavenRepo {
                         notePinnedMismatch(coord, primary.getHost());
                     }
                 }
-                return download.run(coord, uri, relativePath, vouch, leg, expectedSha256, abort);
+                // Bytes Central serves, Central vouches for.
+                return download.run(
+                        coord, uri, relativePath, vouch == null ? null : vouch.centralOnly(), leg, expectedSha256, abort);
             }
         } catch (DownloadLeg.VouchUnread unread) {
             // Central's copy is checked against the same checksum: downloading it would fail the same way.

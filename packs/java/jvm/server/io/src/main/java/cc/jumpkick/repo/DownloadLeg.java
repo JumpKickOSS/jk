@@ -107,14 +107,14 @@ final class DownloadLeg {
 
     /**
      * Where the checksum that vouches for a download is read, and how. {@code artifact} is the file's
-     * URL at the repository that vouches — Central's own for a file the mirror carries, so Central
-     * and not the mirror says what the bytes are. {@code sha1First} asks for the {@code .sha1} alone
-     * ({@link ChecksumSidecars#startSha1First}). {@code mirror} is set for a check made on Central's
-     * behalf: a checksum its mirror answers with is the mirror vouching for itself, because Central
-     * is refusing this host, and is counted for the run's note. It is counted by the URL that
-     * answered, since the transport decides as the read goes out: a read for Central goes to the
-     * mirror while the window is open, or once the read itself is refused, and back to Central for
-     * a checksum the mirror lacks.
+     * URL at its repository — Central's own for a file the mirror carries. {@code sha1First} asks for
+     * the {@code .sha1} alone ({@link ChecksumSidecars#startSha1First}). {@code mirror} is set for a
+     * Central file: by default its checksum is asked of the mirror first and of Central only when
+     * the mirror lacks it ({@link CentralMirror#vouches()}). Under {@link CentralMirror#BYTES_ONLY}
+     * Central vouches, and a checksum the mirror answers with is the mirror vouching for itself
+     * because Central is refusing this host, counted for the run's note by the URL that answered:
+     * the transport decides as the read goes out (to the mirror while the window is open, or once
+     * the read itself is refused, and back to Central for a checksum the mirror lacks).
      */
     record Vouch(URI artifact, boolean sha1First, @Nullable CentralMirror mirror) {
         /** The repository's own sidecars beside {@code artifact}, strongest first. */
@@ -122,14 +122,33 @@ final class DownloadLeg {
             return new Vouch(artifact, false, null);
         }
 
-        /** Whether {@code published} is the mirror's word rather than Central's. */
-        boolean mirrorVouched(ChecksumSidecars.Published published) {
-            return mirror != null && mirror.carries(published.from());
+        /**
+         * This check with Central vouching, for bytes Central itself served (the mirror lacked or
+         * mangled its copy): the mirror's checksum is not asked first for them.
+         */
+        Vouch centralOnly() {
+            return mirror == null || !mirror.vouches() ? this : new Vouch(artifact, sha1First, mirror.centralVouches());
         }
 
+        /**
+         * Whether {@code published} is the mirror's word standing in for Central's: only under {@link
+         * CentralMirror#BYTES_ONLY}, where Central alone vouches until it refuses this host. By
+         * default the mirror's checksum is asked first and is the check, as Central's would be.
+         */
+        boolean mirrorVouched(ChecksumSidecars.Published published) {
+            return mirror != null && !mirror.vouches() && mirror.carries(published.from());
+        }
+
+        /**
+         * The sidecar reads: beside {@code artifact}, and for a Central file whose mirror vouches
+         * ({@link CentralMirror#vouches()}) at the mirror's copy first.
+         */
         ChecksumSidecars start(RepoTransport transport, RepoCredential credential) {
+            URI first = mirror != null && mirror.vouches() && mirror.matches(artifact)
+                    ? mirror.routeForDownload(artifact)
+                    : null;
             return sha1First
-                    ? ChecksumSidecars.startSha1First(transport, credential, artifact)
+                    ? ChecksumSidecars.startSha1First(transport, credential, artifact, first)
                     : ChecksumSidecars.start(transport, credential, artifact);
         }
     }

@@ -45,13 +45,21 @@ import org.jspecify.annotations.Nullable;
  * restart, which matters because {@code jk engine stop} between attempts would otherwise forget the
  * rate limit and go straight back to hammering Central.
  *
- * <h2>Central vouches, the mirror carries</h2>
+ * <h2>The mirror first, Central for what it lacks</h2>
  *
- * Apart from the refusal window there is a standing split ({@link #routeForDownload}): release
- * POMs and artifacts are downloaded from the mirror first, while {@code maven-metadata.xml} and the
- * {@code .sha1} that verifies an unpinned file are asked of Central. Central stays the authority
- * for which versions exist and for what their bytes are; the mirror only moves the bytes. While the
- * window is open the checksums come from the mirror too, and the run says so.
+ * Apart from the refusal window there is a standing preference ({@link #routeForDownload}): release
+ * POMs and artifacts, and the {@code .sha1} that verifies an unpinned one, are asked of the mirror
+ * first, and of Central only when the mirror does not have them (a release too fresh for it, a
+ * checksum it lacks). A cold lock then sends Central almost nothing: its version lists ({@code
+ * maven-metadata.xml}), which change and which the mirror can lag, stay on Central until Central
+ * refuses. A release file's bytes are immutable, so the mirror can lag only by a 404, never by
+ * different bytes; a pinned file is checked against the lock's sha256 whoever served it.
+ *
+ * <p>{@code JK_CENTRAL_MIRROR=bytes} keeps the stricter split, where the mirror carries the bytes
+ * and Central vouches for them: the {@code .sha1} of an unpinned file is asked of Central, so a
+ * mirror serving altered bytes with a matching checksum cannot reach a first lock. It costs one
+ * request to Central per file a cold lock pins, which is what trips Central's per-address limit;
+ * while the window is open the checksums come from the mirror anyway, and the run says so.
  *
  * <h2>What this deliberately does not do</h2>
  *
@@ -74,8 +82,15 @@ public final class CentralMirror {
     /** How long one refusal keeps us on the mirror. */
     public static final Duration DEFAULT_WINDOW = Duration.ofHours(4);
 
-    /** Set to {@code off}/{@code false}/{@code 0} to keep using Central even when rate-limited. */
+    /**
+     * Set to {@code off}/{@code false}/{@code 0} to keep using Central even when rate-limited; to
+     * {@code bytes} for the mirror to carry bytes while Central vouches for them ({@link
+     * #vouches()}).
+     */
     public static final String ENV_DISABLE = "JK_CENTRAL_MIRROR";
+
+    /** The {@link #ENV_DISABLE} value under which Central, not the mirror, vouches for the mirror's bytes. */
+    public static final String BYTES_ONLY = "bytes";
 
     /**
      * Why the window is open, recorded as the stamp's first line so the note can name it. A stamp
@@ -106,14 +121,22 @@ public final class CentralMirror {
     static final Duration MISS_MEMORY = Duration.ofMinutes(1);
 
     /** The one instance production uses; see {@link #standard()}. */
-    private static final CentralMirror STANDARD =
-            new CentralMirror(JkDirs.cache(), DEFAULT_WINDOW, enabledByEnv(ProcessEnv::get));
+    private static final CentralMirror STANDARD = new CentralMirror(
+            JkDirs.cache(),
+            DEFAULT_WINDOW,
+            enabledByEnv(ProcessEnv::get),
+            CENTRAL_HOST,
+            MIRROR_BASE,
+            !centralVouchesByEnv(ProcessEnv::get));
 
+    private final Path cacheDir;
     private final Path stamp;
     private final Duration window;
     private final boolean enabled;
     private final String centralHost;
     private final String mirrorBase;
+    /** Whether the mirror's own checksums verify the bytes it carries ({@link #vouches()}). */
+    private final boolean mirrorVouches;
     /** Mirror files that answered 404 while the window was open, each with when it did. */
     private final Map<URI, Instant> misses = new ConcurrentHashMap<>();
 
@@ -125,11 +148,24 @@ public final class CentralMirror {
      * @param mirrorBase the base URL to route to, no trailing slash (normally {@link #MIRROR_BASE})
      */
     CentralMirror(Path cacheDir, Duration window, boolean enabled, String centralHost, String mirrorBase) {
+        this(cacheDir, window, enabled, centralHost, mirrorBase, true);
+    }
+
+    /** As above; {@code mirrorVouches} false is {@link #BYTES_ONLY}: Central vouches for the mirror's bytes. */
+    CentralMirror(
+            Path cacheDir,
+            Duration window,
+            boolean enabled,
+            String centralHost,
+            String mirrorBase,
+            boolean mirrorVouches) {
+        this.cacheDir = cacheDir;
         this.stamp = CacheTree.CENTRAL_RATE_LIMITED.under(cacheDir);
         this.window = window;
         this.enabled = enabled;
         this.centralHost = centralHost;
         this.mirrorBase = mirrorBase.endsWith("/") ? mirrorBase.substring(0, mirrorBase.length() - 1) : mirrorBase;
+        this.mirrorVouches = mirrorVouches;
     }
 
     CentralMirror(Path cacheDir, Duration window, boolean enabled) {
@@ -170,7 +206,27 @@ public final class CentralMirror {
     }
 
     static boolean enabledByEnv(Function<String, @Nullable String> env) {
-        return EnvValues.parseBool(env.apply(ENV_DISABLE)).orElse(true);
+        return centralVouchesByEnv(env) || EnvValues.parseBool(env.apply(ENV_DISABLE)).orElse(true);
+    }
+
+    /** True when {@link #ENV_DISABLE} is {@link #BYTES_ONLY}. */
+    static boolean centralVouchesByEnv(Function<String, @Nullable String> env) {
+        String v = env.apply(ENV_DISABLE);
+        return v != null && v.trim().equalsIgnoreCase(BYTES_ONLY);
+    }
+
+    /**
+     * True when a Central-bound file's checksum is asked of the mirror first, beside its bytes, and of
+     * Central only when the mirror lacks it: the default. False with the mirror off, and under {@link
+     * #BYTES_ONLY}, where Central alone vouches until it refuses this host.
+     */
+    public boolean vouches() {
+        return enabled && mirrorVouches;
+    }
+
+    /** This mirror, sharing its window, with Central vouching for its bytes ({@link #BYTES_ONLY}); for tests. */
+    public CentralMirror centralVouches() {
+        return new CentralMirror(cacheDir, window, enabled, centralHost, mirrorBase, false);
     }
 
     /** True unless {@link #ENV_DISABLE} switched the mirror off, leaving Central's refusals as the answer. */
@@ -343,11 +399,10 @@ public final class CentralMirror {
      * the window.
      *
      * <p>{@link #route} is the refusal reaction: only reroute once Central has refused. This is the
-     * standing preference for immutable release files, and it is safe because Central still vouches
-     * for them: an unpinned file's bytes are checked against the {@code .sha1} Central publishes
-     * (asked of Central, so only a refusal moves the check to the mirror, and one the mirror lacks
-     * goes back to Central as {@link #asksCentralFor} allows), and a pinned one against the lock's
-     * sha256. A lagging mirror cannot serve stale content for a
+     * standing preference for immutable release files and their checksums: an unpinned file's bytes
+     * are checked against the {@code .sha1} the mirror publishes beside them, Central's when the
+     * mirror has none (Central's alone under {@link #BYTES_ONLY}), and a pinned one against the
+     * lock's sha256. A lagging mirror cannot serve stale content for a
      * release coordinate, only a 404, which falls back to Central. While the window is open that
      * fallback reaches Central only as {@link #asksCentralFor} allows, and otherwise fails naming the
      * refusal. Version <em>enumeration</em> is the opposite case: {@code maven-metadata.xml} changes,

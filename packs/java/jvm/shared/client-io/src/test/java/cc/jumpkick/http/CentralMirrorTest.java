@@ -145,6 +145,19 @@ class CentralMirrorTest {
         }
     }
 
+    @Test
+    void by_default_the_mirror_vouches_and_bytes_leaves_that_to_central(@TempDir Path dir) {
+        assertThat(CentralMirror.centralVouchesByEnv(n -> null)).isFalse();
+        assertThat(CentralMirror.centralVouchesByEnv(n -> "on")).isFalse();
+        assertThat(CentralMirror.enabledByEnv(n -> " Bytes ")).isTrue();
+        assertThat(CentralMirror.centralVouchesByEnv(n -> " Bytes ")).isTrue();
+        CentralMirror m = mirror(dir);
+        assertThat(m.vouches()).isTrue();
+        assertThat(m.centralVouches().vouches()).isFalse();
+        assertThat(m.centralVouches().enabled()).isTrue();
+        assertThat(new CentralMirror(dir, Duration.ofHours(4), false).vouches()).isFalse();
+    }
+
     // ---- the transport behaviour, against a local server: no network -----------
 
     /**

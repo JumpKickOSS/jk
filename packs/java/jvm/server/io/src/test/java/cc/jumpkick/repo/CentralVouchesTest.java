@@ -35,10 +35,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Central vouches, the mirror carries: a release POM or artifact is downloaded from Google's mirror
- * of Central first and verified against the {@code .sha1} Central itself publishes, a pinned one
- * reads no checksum at all, and {@code maven-metadata.xml} stays on Central. While Central refuses
- * this host the mirror vouches for its own bytes, and the run says so.
+ * The mirror first, Central for what it lacks: a release POM or artifact, and the {@code .sha1} that
+ * verifies it, are asked of Google's mirror of Central first and of Central only when the mirror does
+ * not have them; a pinned one reads no checksum at all; {@code maven-metadata.xml} stays on Central,
+ * even when the mirror holds an older copy. Under {@code JK_CENTRAL_MIRROR=bytes} ({@link #strict})
+ * Central vouches, the mirror carries: the {@code .sha1} is Central's, and while Central refuses this
+ * host the mirror vouches for its own bytes and the run says so.
  *
  * <p>Outside the window, driven against Central's canonical host through a fake transport that
  * routes nothing, so every URL the repository addresses is visible. Inside it, through {@link Http}'s
@@ -73,11 +75,88 @@ class CentralVouchesTest {
     }
 
     @Test
-    void an_unpinned_artifact_comes_from_the_mirror_and_is_verified_by_centrals_sha1_alone(@TempDir Path tmp)
+    void an_unpinned_artifact_and_its_sha1_come_from_the_mirror_and_central_is_not_asked(@TempDir Path tmp)
             throws Exception {
+        publishJar(JAR_BYTES, JAR_BYTES);
+        transport.publish(MIRROR + JAR + ".sha1", sha1(JAR_BYTES));
+
+        MavenRepo repo = repo(tmp, true);
+        MavenRepo.Fetched fetched = repo.fetchArtifact(WIDGET);
+
+        assertThat(fetched.sha256()).isEqualTo(Hashing.sha256Hex(JAR_BYTES));
+        assertThat(transport.requests).containsExactlyInAnyOrder(MIRROR + JAR, MIRROR + JAR + ".sha1");
+        assertThat(transport.credentials).containsEntry(MIRROR + JAR + ".sha1", RepoCredential.ANONYMOUS);
+        assertThat(repo.checksumNotes()).as("the mirror's checksum is the check, not a stand-in").isEmpty();
+    }
+
+    @Test
+    void a_sha1_the_mirror_lacks_is_asked_of_central(@TempDir Path tmp) throws Exception {
         publishJar(JAR_BYTES, JAR_BYTES);
 
         MavenRepo.Fetched fetched = repo(tmp, true).fetchArtifact(WIDGET);
+
+        assertThat(fetched.sha256()).isEqualTo(Hashing.sha256Hex(JAR_BYTES));
+        assertThat(transport.requests)
+                .containsExactlyInAnyOrder(MIRROR + JAR, MIRROR + JAR + ".sha1", CENTRAL + JAR + ".sha1");
+        assertThat(transport.requests.indexOf(MIRROR + JAR + ".sha1"))
+                .isLessThan(transport.requests.indexOf(CENTRAL + JAR + ".sha1"));
+    }
+
+    @Test
+    void a_sha1_read_the_mirror_fails_is_asked_of_central(@TempDir Path tmp) throws Exception {
+        publishJar(JAR_BYTES, JAR_BYTES);
+        transport.fail(MIRROR + JAR + ".sha1");
+
+        MavenRepo.Fetched fetched = repo(tmp, true).fetchArtifact(WIDGET);
+
+        assertThat(fetched.sha256()).isEqualTo(Hashing.sha256Hex(JAR_BYTES));
+        assertThat(transport.requests).contains(CENTRAL + JAR + ".sha1");
+    }
+
+    /** A copy the mirror mangled, its own checksum disowning it, is downloaded from Central and checked by Central's. */
+    @Test
+    void mirror_bytes_the_mirrors_checksum_disowns_are_replaced_by_centrals(@TempDir Path tmp) throws Exception {
+        publishJar(TAMPERED, JAR_BYTES);
+        transport.publish(MIRROR + JAR + ".sha1", sha1(JAR_BYTES));
+
+        MavenRepo.Fetched fetched = repo(tmp, true).fetchArtifact(WIDGET);
+
+        assertThat(fetched.sha256()).isEqualTo(Hashing.sha256Hex(JAR_BYTES));
+        assertThat(transport.requests).contains(CENTRAL + JAR, CENTRAL + JAR + ".sha1");
+    }
+
+    /** A version list stays on Central though the mirror holds one: a lagging mirror's list would hide a release. */
+    @Test
+    void metadata_is_centrals_even_when_the_mirror_holds_an_older_list(@TempDir Path tmp) throws Exception {
+        byte[] fresh = "<metadata><versioning><latest>2.0</latest></versioning></metadata>".getBytes(StandardCharsets.UTF_8);
+        transport.publish(MIRROR + METADATA, "<metadata><versioning><latest>1.0</latest></versioning></metadata>"
+                .getBytes(StandardCharsets.UTF_8));
+        transport.publish(CENTRAL + METADATA, fresh);
+
+        MavenRepo.Fetched fetched = repo(tmp, true).fetchMetadata(WIDGET);
+
+        assertThat(Files.readAllBytes(fetched.cachePath())).isEqualTo(fresh);
+        assertThat(transport.requests).containsExactly(CENTRAL + METADATA);
+    }
+
+    @Test
+    void a_store_copy_a_fresh_lock_pins_is_confirmed_by_the_mirrors_sha1(@TempDir Path tmp) throws Exception {
+        transport.publish(MIRROR + JAR + ".sha1", sha1(JAR_BYTES));
+        MavenRepo repo = repo(tmp, true);
+        Path seed = Files.write(tmp.resolve("seed.jar"), JAR_BYTES);
+        RepoArtifactStore.forRepository(tmp.resolve("cas"), "central", repo.baseUrl(), false)
+                .materialize(JAR, seed, Hashing.sha256Hex(JAR_BYTES));
+
+        assertThat(repo.tryLocalArtifact(WIDGET, null, () -> false)).isPresent();
+        assertThat(transport.requests).containsExactly(MIRROR + JAR + ".sha1");
+    }
+
+    @Test
+    void strict_an_unpinned_artifact_comes_from_the_mirror_and_is_verified_by_centrals_sha1_alone(@TempDir Path tmp)
+            throws Exception {
+        publishJar(JAR_BYTES, JAR_BYTES);
+
+        MavenRepo.Fetched fetched = strict(tmp).fetchArtifact(WIDGET);
 
         assertThat(fetched.sha256()).isEqualTo(Hashing.sha256Hex(JAR_BYTES));
         assertThat(transport.requests).containsExactlyInAnyOrder(MIRROR + JAR, CENTRAL + JAR + ".sha1");
@@ -136,7 +215,7 @@ class CentralVouchesTest {
         publishJar(JAR_BYTES, JAR_BYTES);
         transport.fail(CENTRAL + JAR + ".sha1");
 
-        assertThatThrownBy(() -> repo(tmp, true).fetchArtifact(WIDGET))
+        assertThatThrownBy(() -> strict(tmp).fetchArtifact(WIDGET))
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining(".sha1 did not answer");
         assertThat(transport.requests).containsExactlyInAnyOrder(MIRROR + JAR, CENTRAL + JAR + ".sha1");
@@ -158,7 +237,7 @@ class CentralVouchesTest {
         transport.publish(CENTRAL + POM, POM_BYTES);
         transport.publish(CENTRAL + POM + ".sha1", sha1(POM_BYTES));
 
-        repo(tmp, true).fetchPom(WIDGET);
+        strict(tmp).fetchPom(WIDGET);
 
         assertThat(transport.requests).containsExactlyInAnyOrder(MIRROR + POM, CENTRAL + POM + ".sha1");
     }
@@ -188,7 +267,7 @@ class CentralVouchesTest {
     void mirror_bytes_central_disowns_are_replaced_by_centrals_with_a_note(@TempDir Path tmp) throws Exception {
         publishJar(TAMPERED, JAR_BYTES);
 
-        MavenRepo repo = repo(tmp, true);
+        MavenRepo repo = strict(tmp);
         TransferBoard.Snapshot before = board().snapshot();
         long landedBefore = board().artifactsLanded();
         MavenRepo.Fetched fetched = repo.fetchArtifact(WIDGET);
@@ -207,7 +286,7 @@ class CentralVouchesTest {
 
     @Test
     void while_central_refuses_the_mirror_vouches_for_itself_and_the_run_says_so(@TempDir Path tmp) throws Exception {
-        try (RoutedCentral routed = new RoutedCentral(tmp)) {
+        try (RoutedCentral routed = new RoutedCentral(tmp, true)) {
             routed.publishJar(JAR_BYTES, JAR_BYTES);
             routed.publish(ROUTED_MIRROR + JAR + ".sha1", sha1(JAR_BYTES));
             routed.window.noteRateLimited();
@@ -234,7 +313,7 @@ class CentralVouchesTest {
         transport.publish(MIRROR + JAR + ".sha1", sha1(JAR_BYTES));
         transport.reroute(CENTRAL + JAR + ".sha1");
 
-        MavenRepo repo = repo(tmp, true);
+        MavenRepo repo = strict(tmp);
         repo.fetchArtifact(WIDGET);
 
         assertThat(transport.requests).containsExactlyInAnyOrder(MIRROR + JAR, CENTRAL + JAR + ".sha1");
@@ -352,9 +431,9 @@ class CentralVouchesTest {
     }
 
     @Test
-    void a_store_copy_a_fresh_lock_pins_is_confirmed_by_centrals_sha1(@TempDir Path tmp) throws Exception {
+    void strict_a_store_copy_a_fresh_lock_pins_is_confirmed_by_centrals_sha1(@TempDir Path tmp) throws Exception {
         transport.publish(CENTRAL + JAR + ".sha1", sha1(JAR_BYTES));
-        MavenRepo repo = repo(tmp, true);
+        MavenRepo repo = strict(tmp);
         Path seed = Files.write(tmp.resolve("seed.jar"), JAR_BYTES);
         RepoArtifactStore.forRepository(tmp.resolve("cas"), "central", repo.baseUrl(), false)
                 .materialize(JAR, seed, Hashing.sha256Hex(JAR_BYTES));
@@ -408,6 +487,11 @@ class CentralVouchesTest {
         return repo(tmp, CentralMirror.isolated(tmp.resolve("cache"), mirrorEnabled));
     }
 
+    /** Central vouches, the mirror carries ({@code JK_CENTRAL_MIRROR=bytes}). */
+    private MavenRepo strict(Path tmp) {
+        return repo(tmp, CentralMirror.isolated(tmp.resolve("cache"), true).centralVouches());
+    }
+
     private MavenRepo repo(Path tmp, CentralMirror window) {
         return repo(tmp, window, RepoCredential.ANONYMOUS);
     }
@@ -445,11 +529,17 @@ class CentralVouchesTest {
         private final HttpServer server;
 
         RoutedCentral(Path tmp) throws IOException {
+            this(tmp, false);
+        }
+
+        /** {@code strict}: Central vouches, the mirror carries ({@code JK_CENTRAL_MIRROR=bytes}). */
+        RoutedCentral(Path tmp, boolean strict) throws IOException {
             this.tmp = tmp;
-            this.window = ProxiedCentral.mirror(
+            CentralMirror m = ProxiedCentral.mirror(
                     tmp.resolve("cache"),
                     URI.create(ROUTED_CENTRAL).getHost(),
                     ROUTED_MIRROR.substring(0, ROUTED_MIRROR.length() - 1));
+            this.window = strict ? m.centralVouches() : m;
             this.server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
             server.createContext("/", exchange -> {
                 String url = "http://" + exchange.getRequestHeaders().getFirst("Host")
