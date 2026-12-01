@@ -165,7 +165,8 @@ public final class JkBuildRenderer {
             return;
         }
         sb.append("\n[test]\n");
-        if (!build.testJdk().isEmpty()) sb.append("jdk = ").append(build.testJdk()).append('\n');
+        if (!build.testJdk().isEmpty())
+            sb.append("jdk = ").append(build.testJdk()).append('\n');
         if (build.fixtures() != null)
             sb.append("fixtures = ")
                     .append(

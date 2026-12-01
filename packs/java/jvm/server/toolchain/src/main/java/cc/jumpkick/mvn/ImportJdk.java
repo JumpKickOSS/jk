@@ -71,14 +71,17 @@ record ImportJdk(int feature, String why) {
             for (String line : lines) {
                 String text = line.strip();
                 if (text.isEmpty() || text.startsWith("#")) continue;
-                String value = switch (name) {
-                    case ".sdkmanrc" -> text.startsWith("java=") ? text.substring(5) : null;
-                    case ".tool-versions" -> text.startsWith("java ") ? text.substring(5).strip() : null;
-                    default -> text;
-                };
+                String value =
+                        switch (name) {
+                            case ".sdkmanrc" -> text.startsWith("java=") ? text.substring(5) : null;
+                            case ".tool-versions" ->
+                                text.startsWith("java ") ? text.substring(5).strip() : null;
+                            default -> text;
+                        };
                 if (value == null) continue;
                 int feature = feature(value);
-                if (feature >= JavaRelease.OLDEST) return Optional.of(new ImportJdk(feature, name + " names Java " + feature));
+                if (feature >= JavaRelease.OLDEST)
+                    return Optional.of(new ImportJdk(feature, name + " names Java " + feature));
             }
         }
         return Optional.empty();
@@ -104,7 +107,8 @@ record ImportJdk(int feature, String why) {
         /** Takes one module's declarations; {@code where} names it in the reason ({@code assertj-tests}). */
         void add(Model model, String where) {
             if (PluginFacts.toolchainJdk(model).isEmpty()) {
-                PluginFacts.compilerLevel(model).ifPresent(l -> raise(l.release(), where + ": " + l.origin() + " " + l.release()));
+                PluginFacts.compilerLevel(model)
+                        .ifPresent(l -> raise(l.release(), where + ": " + l.origin() + " " + l.release()));
                 PluginFacts.testLevel(model).ifPresent(l -> raise(l, where + ": test level " + l));
             }
             for (String range : requiredJavaVersions(model)) enforce(range, where);
@@ -166,7 +170,9 @@ record ImportJdk(int feature, String why) {
             String because = !reasons.isEmpty()
                     ? String.join("; ", reasons)
                     : "jk's floor " + JavaRelease.FLOOR
-                            + (levelOrigin == null ? "; no module declares a level" : "; the highest declared level is " + levelOrigin);
+                            + (levelOrigin == null
+                                    ? "; no module declares a level"
+                                    : "; the highest declared level is " + levelOrigin);
             return new ImportJdk(pick, "the oldest LTS at or above " + because);
         }
     }
@@ -217,14 +223,16 @@ record ImportJdk(int feature, String why) {
         String jdk = PluginFacts.usable(a.getJdk());
         if (jdk != null) by.add("jdk " + jdk);
         if (a.getOs() != null) by.add("os");
-        if (a.getProperty() != null && a.getProperty().getName() != null) by.add("property " + a.getProperty().getName());
+        if (a.getProperty() != null && a.getProperty().getName() != null)
+            by.add("property " + a.getProperty().getName());
         return by.isEmpty() ? null : String.join(", ", by);
     }
 
     /** The report line naming this JDK, why it was picked, and the profiles it activated ({@code activated}: "where: ids"). */
     String reportLine(List<String> activated) {
-        String line = "evaluated as JDK " + feature + " (" + why + "): <jdk> profile activations and ${java.version} read as on Java "
-                + feature + ", never the JDK the import runs on; a .java-version file at the root names another";
+        String line = "evaluated as JDK " + feature + " (" + why
+                + "): <jdk> profile activations and ${java.version} read as on Java " + feature
+                + ", never the JDK the import runs on; a .java-version file at the root names another";
         if (activated.isEmpty()) return line + "; no profile is active by JDK, OS or property";
         return line + "; active by JDK, OS or property: " + String.join("; ", activated);
     }

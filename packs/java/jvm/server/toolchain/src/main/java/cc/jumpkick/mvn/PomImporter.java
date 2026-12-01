@@ -187,7 +187,13 @@ public final class PomImporter {
         try {
             return watched(() -> importModel(
                             EffectiveModel.build(
-                                    xml, null, resolver.newCopy(), null, activeProfiles, new Properties(), ImportJdk.LTS_BASE),
+                                    xml,
+                                    null,
+                                    resolver.newCopy(),
+                                    null,
+                                    activeProfiles,
+                                    new Properties(),
+                                    ImportJdk.LTS_BASE),
                             remote,
                             settings,
                             null,
@@ -539,7 +545,8 @@ public final class PomImporter {
         ImportJdk jdk = reactorJdk(rootFile, rootXml, rootRaw, userProperties);
         int jdkLine = report.size();
         reportUnknownProfiles(rootRaw, report);
-        ReactorModelResolver reactor = new ReactorModelResolver(resolver, activeProfiles, userProperties, jdk.feature());
+        ReactorModelResolver reactor =
+                new ReactorModelResolver(resolver, activeProfiles, userProperties, jdk.feature());
         List<String> activated = new ArrayList<>();
         // A profile an ancestor activates is listed once, under the first module inheriting it.
         Set<String> seenProfiles = new HashSet<>();
@@ -698,7 +705,8 @@ public final class PomImporter {
         ImportJdk jdk = levels.decide();
         if (jdk.feature() == first) return new Judged(probe, jdk);
         return new Judged(
-                EffectiveModel.build(xml, file, resolver.newCopy(), null, activeProfiles, userProperties, jdk.feature()),
+                EffectiveModel.build(
+                        xml, file, resolver.newCopy(), null, activeProfiles, userProperties, jdk.feature()),
                 jdk);
     }
 
@@ -714,7 +722,12 @@ public final class PomImporter {
         ReactorModelResolver probe =
                 new ReactorModelResolver(resolver, activeProfiles, userProperties, ImportJdk.LTS_BASE);
         ReactorModules.collect(
-                rootFile, rootXml, rootRaw, probe, ImportReport.builder(), (leaf, model) -> levels.add(model.model(), leaf.path()));
+                rootFile,
+                rootXml,
+                rootRaw,
+                probe,
+                ImportReport.builder(),
+                (leaf, model) -> levels.add(model.model(), leaf.path()));
         levels.add(probe.effective(rootFile).model(), "pom.xml");
         return levels.decide();
     }

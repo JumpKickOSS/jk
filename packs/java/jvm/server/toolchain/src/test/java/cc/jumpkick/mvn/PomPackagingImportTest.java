@@ -26,7 +26,7 @@ class PomPackagingImportTest {
      * what Maven's leaves out (its ForceGuavaCompilation sources, copied in as resources).
      */
     @Test
-    void the_jar_plugins_excludes_are_jar_exclude(@org.junit.jupiter.api.io.TempDir Path tmp) throws Exception {
+    void the_jar_plugins_excludes_are_jar_exclude(@TempDir Path tmp) throws Exception {
         PomImporter.Result result = TestImporters.importXml(tmp, """
                 <project>
                   <modelVersion>4.0.0</modelVersion>
@@ -62,7 +62,8 @@ class PomPackagingImportTest {
                 .containsExactly("**/ForceGuavaCompilation*", "com/acme/internal/");
         String rendered = JkBuildRenderer.render(build);
         assertThat(rendered).contains("\n[jar]\nexclude = [\"**/ForceGuavaCompilation*\", \"com/acme/internal/\"]\n");
-        assertThat(JkBuildParser.parse(rendered).build().jarExclude()).isEqualTo(build.build().jarExclude());
+        assertThat(JkBuildParser.parse(rendered).build().jarExclude())
+                .isEqualTo(build.build().jarExclude());
     }
 
     @Test

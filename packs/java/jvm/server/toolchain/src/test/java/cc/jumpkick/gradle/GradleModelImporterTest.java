@@ -465,7 +465,8 @@ class GradleModelImporterTest {
         JkBuild api = module(GradleModelImporter.importModel(model, Path.of("/tmp/shop"), RefreshVersions.NONE), "api");
 
         assertThat(api.build().sourceGlobs())
-                .isEqualTo(new BuildBlock.SourceGlobs(List.of(), List.of("**/Force*", "com/acme/internal/"), List.of("**/*Test.java")));
+                .isEqualTo(new BuildBlock.SourceGlobs(
+                        List.of(), List.of("**/Force*", "com/acme/internal/"), List.of("**/*Test.java")));
         assertThat(api.build().testExcludeSrc()).containsExactly("**/Slow*");
         JkBuild reparsed = JkBuildParser.parse(JkBuildRenderer.render(api));
         assertThat(reparsed.build().sourceGlobs()).isEqualTo(api.build().sourceGlobs());

@@ -78,18 +78,23 @@ class PomImportJdkTest {
                 </project>
                 """);
         write(root, "core/pom.xml", leaf("core", ""));
-        write(root, "tests/pom.xml", leaf("tests", "<properties><maven.compiler.release>21</maven.compiler.release></properties>"));
+        write(
+                root,
+                "tests/pom.xml",
+                leaf("tests", "<properties><maven.compiler.release>21</maven.compiler.release></properties>"));
         write(root, "kotlin/pom.xml", leaf("kotlin", ""));
         write(root, "ea/pom.xml", leaf("ea", ""));
 
-        PomImporter.WorkspaceImportResult result =
-                TestImporters.offline(root.resolveSibling(root.getFileName() + "-cache")).importWorkspace(root.resolve("pom.xml"));
+        PomImporter.WorkspaceImportResult result = TestImporters.offline(
+                        root.resolveSibling(root.getFileName() + "-cache"))
+                .importWorkspace(root.resolve("pom.xml"));
 
         assertThat(requireNonNull(result.root().workspace()).modules())
                 .as("read as on 21 (tests' release 21), whatever JDK runs the import")
                 .containsExactly("core", "tests", "kotlin");
         assertThat(result.report().issues().getFirst().message())
-                .startsWith("evaluated as JDK 21 (the oldest LTS at or above the highest declared level, tests: maven.compiler.release 21)")
+                .startsWith(
+                        "evaluated as JDK 21 (the oldest LTS at or above the highest declared level, tests: maven.compiler.release 21)")
                 .contains("java-ea-incompatible (jdk (,24)) of org.demo:parent:1.0.0");
     }
 
@@ -137,7 +142,8 @@ class PomImportJdkTest {
                 .containsEntry("picked", "seventeen")
                 .containsEntry("spec", "17");
         assertThat(TestImporters.messages(result).getFirst())
-                .startsWith("evaluated as JDK 17 (the oldest LTS at or above jk's floor 17; the highest declared level is pom.xml: maven.compiler.release 8)")
+                .startsWith(
+                        "evaluated as JDK 17 (the oldest LTS at or above jk's floor 17; the highest declared level is pom.xml: maven.compiler.release 8)")
                 .contains("pom.xml: java-17-20 (jdk [17,20])");
     }
 
@@ -235,7 +241,8 @@ class PomImportJdkTest {
                 </project>
                 """);
 
-        assertThat(TestImporters.messages(result).getFirst()).startsWith("evaluated as JDK 21 (.sdkmanrc names Java 21)");
+        assertThat(TestImporters.messages(result).getFirst())
+                .startsWith("evaluated as JDK 21 (.sdkmanrc names Java 21)");
     }
 
     @Test

@@ -91,6 +91,7 @@ final class EffectiveModel {
     private final List<Profile> activeProfiles;
     /** The active profiles of each ancestor in the chain, nearest first, keyed by its {@code group:artifact:version}. */
     private final Map<String, List<Profile>> ancestorProfiles;
+
     private final Properties userProperties;
     private final @Nullable String failure;
 

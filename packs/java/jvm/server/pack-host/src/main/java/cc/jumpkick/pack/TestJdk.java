@@ -59,7 +59,8 @@ final class TestJdk {
     static int level(Members.Member m) {
         if (required(m)) return Math.max(Project.majorOf(m.project().jdkSpec().requiredVersion()), RUNNER_FLOOR);
         String own = m.build().build().testJdk();
-        int suggested = own.isEmpty() ? Project.majorOf(m.project().jdkSpec().suggestedVersion()) : Integer.parseInt(own);
+        int suggested =
+                own.isEmpty() ? Project.majorOf(m.project().jdkSpec().suggestedVersion()) : Integer.parseInt(own);
         return Math.max(Math.max(suggested, testRelease(m)), RUNNER_FLOOR);
     }
 
@@ -73,7 +74,8 @@ final class TestJdk {
      * then want that line exactly, unless {@code [test] jdk} names their own line.
      */
     static boolean required(Members.Member m) {
-        return m.build().build().testJdk().isEmpty() && Project.majorOf(m.project().jdkSpec().requiredVersion()) > 0;
+        return m.build().build().testJdk().isEmpty()
+                && Project.majorOf(m.project().jdkSpec().requiredVersion()) > 0;
     }
 
     /**

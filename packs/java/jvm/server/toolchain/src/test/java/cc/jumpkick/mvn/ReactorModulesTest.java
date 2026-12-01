@@ -197,8 +197,8 @@ class ReactorModulesTest {
         Path rootPom = root.resolve("pom.xml");
         byte[] rootXml = Files.readAllBytes(rootPom);
         Model rootRaw = EffectiveModel.rawModel(rootXml);
-        ReactorModelResolver reactor =
-                new ReactorModelResolver(TestImporters.offline(root).resolver, List.of(), new Properties(), ImportJdk.LTS_BASE);
+        ReactorModelResolver reactor = new ReactorModelResolver(
+                TestImporters.offline(root).resolver, List.of(), new Properties(), ImportJdk.LTS_BASE);
         List<String> visited = new ArrayList<>();
         List<Path> retainedWhileVisiting = new ArrayList<>();
         ImportReport.Builder report = ImportReport.builder();
