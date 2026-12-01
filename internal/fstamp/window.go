@@ -27,7 +27,7 @@ const (
 	probeTicks = 4
 )
 
-var windows struct {
+var probedWindows struct {
 	mu     sync.Mutex
 	byDev  map[uint64]time.Duration
 	probed map[string]bool // directories probed (or being probed), whatever they gave
@@ -39,9 +39,9 @@ func WindowFor(s Stamp) time.Duration {
 	if s.Dev == 0 {
 		return DefaultRacyWindow
 	}
-	windows.mu.Lock()
-	w, ok := windows.byDev[s.Dev]
-	windows.mu.Unlock()
+	probedWindows.mu.Lock()
+	w, ok := probedWindows.byDev[s.Dev]
+	probedWindows.mu.Unlock()
 	if !ok {
 		return DefaultRacyWindow
 	}
@@ -62,28 +62,28 @@ func Probe(dir string) time.Duration {
 	if err != nil || st.Dev == 0 {
 		return DefaultRacyWindow
 	}
-	windows.mu.Lock()
-	if w, ok := windows.byDev[st.Dev]; ok {
-		windows.mu.Unlock()
+	probedWindows.mu.Lock()
+	if w, ok := probedWindows.byDev[st.Dev]; ok {
+		probedWindows.mu.Unlock()
 		return w
 	}
-	if windows.probed[dir] {
-		windows.mu.Unlock()
+	if probedWindows.probed[dir] {
+		probedWindows.mu.Unlock()
 		return DefaultRacyWindow
 	}
-	if windows.probed == nil {
-		windows.probed = map[string]bool{}
-		windows.byDev = map[uint64]time.Duration{}
+	if probedWindows.probed == nil {
+		probedWindows.probed = map[string]bool{}
+		probedWindows.byDev = map[uint64]time.Duration{}
 	}
-	windows.probed[dir] = true
-	windows.mu.Unlock()
+	probedWindows.probed[dir] = true
+	probedWindows.mu.Unlock()
 	w, ok := measure(dir)
 	if !ok {
 		return DefaultRacyWindow
 	}
-	windows.mu.Lock()
-	windows.byDev[st.Dev] = w
-	windows.mu.Unlock()
+	probedWindows.mu.Lock()
+	probedWindows.byDev[st.Dev] = w
+	probedWindows.mu.Unlock()
 	return w
 }
 
@@ -107,9 +107,9 @@ func measure(dir string) (w time.Duration, ok bool) {
 		_ = f.Close()
 		_ = os.Remove(name)
 	}()
-	windows.mu.Lock()
+	probedWindows.mu.Lock()
 	probes++
-	windows.mu.Unlock()
+	probedWindows.mu.Unlock()
 	start := time.Now()
 	var samples []sample
 	buf := []byte{0}
@@ -181,7 +181,7 @@ func windowOf(samples []sample) time.Duration {
 
 // forgetWindows drops every probed window (tests).
 func forgetWindows() {
-	windows.mu.Lock()
-	windows.byDev, windows.probed = nil, nil
-	windows.mu.Unlock()
+	probedWindows.mu.Lock()
+	probedWindows.byDev, probedWindows.probed = nil, nil
+	probedWindows.mu.Unlock()
 }
