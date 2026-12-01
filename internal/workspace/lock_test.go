@@ -3,11 +3,15 @@ package workspace
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/pelletier/go-toml/v2/unstable"
 
 	"jumpkick.build/jk/protocol"
 )
@@ -336,5 +340,64 @@ func TestLockPackSectionRowsRoundTrip(t *testing.T) {
 	again, err := back.Encode()
 	if err != nil || !bytes.Equal(again, data) {
 		t.Errorf("second encode differs (%v):\n%s\nwant\n%s", err, again, data)
+	}
+}
+
+// bigLock is the encoding of a lock whose java section holds rows artifact rows, as a large
+// project's lock does (the Java tree's has ~600).
+func bigLock(t *testing.T, rows int) []byte {
+	t.Helper()
+	var arts []string
+	for i := range rows {
+		arts = append(arts, fmt.Sprintf(`{"name":"com.example:lib%d:jar:","version":"1.%d","source":"central+https://repo.maven.apache.org/maven2/","checksum":"sha256:%064x","scopes":["main","test"],"deps":["com.example:dep%d:jar:@2.0","com.example:dep%d:jar:@3.0"]}`, i, i, i, i, i+1))
+	}
+	l := &Lock{Packs: map[string]json.RawMessage{"java": json.RawMessage(`{"artifact":[` + strings.Join(arts, ",") + `]}`)}}
+	data, err := l.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
+// Every position the document index records is go-toml's own line and column for that offset.
+func TestDocumentPositionsAreTheParsers(t *testing.T) {
+	data := append(bigLock(t, 20), "\n[extra]\r\nx = { a = 1, b = [\n  2,\n  3 ] }\n\n"...)
+	var p unstable.Parser
+	p.Reset(data)
+	lines := lineStarts(data)
+	for off := 0; off <= len(data); off++ {
+		s := p.Shape(unstable.Range{Offset: uint32(off)})
+		if line, col := lineCol(lines, off); line != s.Start.Line || col != s.Start.Column {
+			t.Fatalf("offset %d: %d:%d, the parser says %d:%d", off, line, col, s.Start.Line, s.Start.Column)
+		}
+	}
+}
+
+// Reading a lock costs in proportion to its size: positions were once found by scanning the file
+// from its first byte for every key, so four times the rows cost sixteen times as long (a no-op
+// build re-reading the Java tree's lock spent 70–130 ms there). Timed as a ratio of two sizes,
+// the best of three each, so the machine's load cancels out.
+func TestParseLockIsLinear(t *testing.T) {
+	if testing.Short() {
+		t.Skip("times two parses")
+	}
+	best := func(data []byte) time.Duration {
+		var b time.Duration
+		for range 3 {
+			s := time.Now()
+			if _, err := ParseLock("jk-lock.toml", data); err != nil {
+				t.Fatal(err)
+			}
+			if d := time.Since(s); b == 0 || d < b {
+				b = d
+			}
+		}
+		return b
+	}
+	small, large := bigLock(t, 1000), bigLock(t, 4000)
+	ts, tl := best(small), best(large)
+	t.Logf("%d bytes: %v; %d bytes: %v", len(small), ts, len(large), tl)
+	if tl > 9*ts {
+		t.Fatalf("four times the lock took %.1f times as long (linear is about 4, the old quadratic index 16)", float64(tl)/float64(ts))
 	}
 }

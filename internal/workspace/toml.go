@@ -124,12 +124,15 @@ func normalize(v any) any {
 func (d *document) index(data []byte) error {
 	var p unstable.Parser
 	p.Reset(data)
+	// Positions come from an index of line starts: the parser's own Shape scans the document from
+	// its first byte for every node, which made a lock of 4,600 lines cost 100 ms to read.
+	lines := lineStarts(data)
 	at := func(n *unstable.Node) Pos {
 		if n == nil {
 			return Pos{File: d.file}
 		}
-		s := p.Shape(n.Raw)
-		return Pos{File: d.file, Line: s.Start.Line, Col: s.Start.Column}
+		line, col := lineCol(lines, int(n.Raw.Offset))
+		return Pos{File: d.file, Line: line, Col: col}
 	}
 	arrays := map[string]int{} // array-of-tables path key → elements so far
 	var current []string
@@ -169,6 +172,23 @@ func (d *document) index(data []byte) error {
 		return errorf(Pos{File: d.file}, "%s", err.Error())
 	}
 	return nil
+}
+
+// lineStarts are the offsets at which data's lines begin, the first at 0.
+func lineStarts(data []byte) []int {
+	starts := []int{0}
+	for i, b := range data {
+		if b == '\n' {
+			starts = append(starts, i+1)
+		}
+	}
+	return starts
+}
+
+// lineCol is the 1-based line and byte column of offset, given the document's line starts.
+func lineCol(starts []int, offset int) (int, int) {
+	i := sort.Search(len(starts), func(i int) bool { return starts[i] > offset }) - 1
+	return i + 1, offset - starts[i] + 1
 }
 
 // keyValue records a key = value expression under table path base.
