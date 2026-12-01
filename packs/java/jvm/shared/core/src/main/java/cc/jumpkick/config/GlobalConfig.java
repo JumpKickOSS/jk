@@ -284,7 +284,8 @@ public final class GlobalConfig {
      * {@code [import] env}: the names of the caller's environment variables an import's Gradle run
      * is handed beyond its minimal environment (a private repository's login the build reads from
      * the environment), as an array of names or one comma-separated string. Empty when unset or
-     * the file does not parse. jk's own secrets stay out whatever it names.
+     * the file is absent; a file that does not parse throws {@link UserConfigParseException}. jk's
+     * own secrets stay out whatever it names.
      */
     public static List<String> importEnv() {
         return importEnv(JkDirs.userConfigFile());
@@ -292,13 +293,8 @@ public final class GlobalConfig {
 
     /** As {@link #importEnv()} against an explicit config file. */
     public static List<String> importEnv(@Nullable Path configFile) {
-        Optional<TomlParseResult> toml;
-        try {
-            toml = parseConfig(configFile);
-        } catch (RuntimeException unparsed) {
-            return List.of();
-        }
-        Object v = toml.map(t -> t.get(IMPORT_ENV.dotted())).orElse(null);
+        // A file that does not parse is reported (UserConfigParseException), as for every key.
+        Object v = parseConfig(configFile).map(t -> t.get(IMPORT_ENV.dotted())).orElse(null);
         List<String> out = new ArrayList<>();
         if (v instanceof TomlArray a) {
             for (Object o : a.toList()) {
