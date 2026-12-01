@@ -553,6 +553,71 @@ func (st *wsState) reportState() (built map[string]bool, stale, never map[string
 	return built, stale, never
 }
 
+// unplanned is, by member, the code files of members no plan of this workspace declared a report
+// for, though a pack of theirs reports exact facts for a sibling: members a build would give exact
+// facts that none built yet (left out of every build's selection, as `jk build -m a,b` leaves the
+// rest). Files no build compiles and files with exact facts for their content are not listed.
+// Caller holds st.mu.
+func (st *wsState) unplanned() map[string][]string {
+	if st.reg == nil || len(st.reports) == 0 {
+		return nil
+	}
+	planned, reporting := map[string]bool{}, map[string]bool{}
+	for _, r := range st.reports {
+		planned[r.Dir] = true
+		if len(r.Lines) > 0 {
+			reporting[r.Pack] = true
+		}
+	}
+	candidates := map[string]bool{}
+	for _, m := range st.ws.Members {
+		d := cleanDir(m.Dir)
+		if !planned[d] && slices.ContainsFunc(m.Packs, func(p string) bool { return reporting[p] }) {
+			candidates[d] = true
+		}
+	}
+	if len(candidates) == 0 {
+		return nil
+	}
+	var out map[string][]string
+	for p, rec := range st.files {
+		d := memberOf(st.ws.Members, p)
+		if !candidates[d] || st.noBuild(p) {
+			continue
+		}
+		xs := st.reg.For(p)
+		if !slices.ContainsFunc(xs, skipForExact) && !slices.ContainsFunc(xs, isCompiledOnly) {
+			continue
+		}
+		if slices.ContainsFunc(rec.Exact, func(r fragRef) bool { return r.Digest == rec.Digest }) {
+			continue
+		}
+		if out == nil {
+			out = map[string][]string{}
+		}
+		out[d] = append(out[d], p)
+	}
+	for _, ps := range out {
+		slices.Sort(ps)
+	}
+	return out
+}
+
+// unplannedNote says which members no build compiled yet answer from syntactic facts.
+func unplannedNote(unplanned map[string][]string) string {
+	dirs := slices.Sorted(maps.Keys(unplanned))
+	n := 0
+	for _, ps := range unplanned {
+		n += len(ps)
+	}
+	list := strings.Join(dirs, ", ")
+	if len(dirs) > 3 {
+		list = strings.Join(dirs[:3], ", ") + fmt.Sprintf(", … (%d members)", len(dirs))
+	}
+	return fmt.Sprintf("%d file%s of member%s %s, which no build here compiled yet, answer%s from syntactic facts until a build of %s",
+		n, plural(n), plural(len(dirs)), list, map[bool]string{true: "s", false: ""}[n == 1], map[bool]string{true: "it", false: "them"}[len(dirs) == 1])
+}
+
 // fromAnyReport reports whether some build report covers file p (with whatever content). Caller
 // holds st.mu.
 func (st *wsState) fromAnyReport(p string) bool {

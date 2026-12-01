@@ -1640,6 +1640,9 @@ func (st *wsState) view() View {
 	if len(stale) > 0 {
 		notes = append(notes, staleNote(stale))
 	}
+	if v.Unplanned = st.unplanned(); len(v.Unplanned) > 0 {
+		notes = append(notes, unplannedNote(v.Unplanned))
+	}
 	v.Exact = (len(dirs) > 0 || len(built) > 0) && len(v.Pending) == 0 && len(v.Failed) == 0 && len(stale) == 0
 	switch {
 	case v.Exact:
@@ -1740,6 +1743,7 @@ func (st *wsState) status(w Workspace) Status {
 	if st.graph != nil {
 		s.Nodes, s.Edges = st.graph.Size()
 	}
+	unplanned := st.unplanned()
 	byDir := map[string]*MemberStatus{}
 	for _, m := range w.Members {
 		d := cleanDir(m.Dir)
@@ -1752,6 +1756,7 @@ func (st *wsState) status(w Workspace) Status {
 				ms.ExactPacks = append(ms.ExactPacks, r.Pack) // its exact facts come with its builds
 			}
 		}
+		ms.Unplanned = len(unplanned[d]) > 0
 		if len(ms.ExactPacks) > 0 {
 			ms.Tiers = append(ms.Tiers, "exact")
 		}

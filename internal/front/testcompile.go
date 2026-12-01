@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"maps"
 	"os"
 	"slices"
 	"strconv"
@@ -39,6 +40,7 @@ type testCompiles struct {
 type testRun struct {
 	key     string // the members and file counts it was started for
 	members []string
+	what    string   // the members in words ("the tests of 3 members")
 	first   []string // the members the question that started it touches, compiled first; nil: none
 	files   int
 	set     map[string]bool // the files, for telling after a passing run what no build compiles
@@ -136,20 +138,38 @@ func sample(set map[string]bool, n int) []string {
 // line an answer adds, "" for none. touched, when not nil, says which members of those files the
 // question touches (asked only when a compile starts): it builds them first.
 func (t *testCompiles) ensure(root string, uncompiled map[string][]string, touched func() []string) string {
-	if t == nil || len(uncompiled) == 0 || len(t.testKinds()) == 0 {
+	return t.ensureFor(root, uncompiled, nil, touched)
+}
+
+// ensureFor is ensure for the files of built members no build compiled (uncompiled) and those of
+// members no build planned yet (unplanned, graphsvc.View.Unplanned): one background build of all
+// their members, which compiles the unplanned members' main sources too.
+func (t *testCompiles) ensureFor(root string, uncompiled, unplanned map[string][]string, touched func() []string) string {
+	if t == nil || len(uncompiled)+len(unplanned) == 0 || len(t.testKinds()) == 0 {
 		return ""
 	}
-	members := make([]string, 0, len(uncompiled))
+	members := make([]string, 0, len(uncompiled)+len(unplanned))
 	files := 0
 	set := map[string]bool{}
-	for d, ps := range uncompiled {
-		members = append(members, d)
-		files += len(ps)
-		for _, p := range ps {
-			set[p] = true
+	for _, m := range []map[string][]string{uncompiled, unplanned} {
+		for d, ps := range m {
+			if !slices.Contains(members, d) {
+				members = append(members, d)
+			}
+			files += len(ps)
+			for _, p := range ps {
+				set[p] = true
+			}
 		}
 	}
 	slices.Sort(members)
+	what := fmt.Sprintf("the tests of %d member%s", len(members), plural(len(members)))
+	if len(unplanned) > 0 {
+		what = fmt.Sprintf("%d member%s no build here compiled yet", len(unplanned), plural(len(unplanned)))
+		if n := len(members) - len(unplanned); n > 0 {
+			what += fmt.Sprintf(" and the tests of %d more", n)
+		}
+	}
 	key := fmt.Sprintf("%v %d", members, files)
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -169,12 +189,15 @@ func (t *testCompiles) ensure(root string, uncompiled map[string][]string, touch
 		if r.job != 0 {
 			state = fmt.Sprintf("job %d, %s so far", r.job, time.Since(r.started).Round(time.Second))
 		}
-		return fmt.Sprintf("jkd is compiling the tests of %d member%s in the background (%s, it yields to any build) to make %d file%s exact; ask again after it.",
-			len(r.members), plural(len(r.members)), state, r.files, plural(r.files))
+		return fmt.Sprintf("jkd is compiling %s in the background (%s, no tests run, it yields to any build) to make %d file%s exact; ask again after it.",
+			r.what, state, r.files, plural(r.files))
 	case r != nil && r.key == key && time.Since(r.ended) < testCompileRetry:
+		if len(unplanned) > 0 {
+			return fmt.Sprintf("jkd's background compile of %s did not make them exact (%s): their files answer from syntactic facts until a build of them passes (jk build -m %s).", what, r.outcome, strings.Join(slices.Sorted(maps.Keys(unplanned)), ","))
+		}
 		return fmt.Sprintf("jkd's background compile of these tests did not make them exact (%s); a build that compiles the tests (jk build without -S) does.", r.outcome)
 	}
-	r = &testRun{key: key, members: members, files: files, set: set, started: time.Now()}
+	r = &testRun{key: key, members: members, what: what, files: files, set: set, started: time.Now()}
 	if touched != nil {
 		if first := touched(); len(first) < len(members) {
 			r.first = slices.Sorted(slices.Values(first))
@@ -182,8 +205,8 @@ func (t *testCompiles) ensure(root string, uncompiled map[string][]string, touch
 	}
 	t.runs[root] = r
 	go t.run(root, r)
-	return fmt.Sprintf("jkd started compiling the tests of %d member%s in the background (it yields to any build) to make %d file%s exact; ask again in a minute.",
-		len(members), plural(len(members)), files, plural(files))
+	return fmt.Sprintf("jkd started compiling %s in the background (no tests run; it yields to any build) to make %d file%s exact; ask again in a minute.",
+		what, files, plural(files))
 }
 
 // run waits for an idle daemon, starts the compile, and cancels it whenever another job is live,

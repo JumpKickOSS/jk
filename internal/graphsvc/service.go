@@ -224,6 +224,10 @@ type View struct {
 	Changed map[string][]string
 	// Unbuilt are the members whose exact facts come from build reports that no build wrote yet.
 	Unbuilt []string
+	// Unplanned are, by member, the code files of members no build of this daemon planned though
+	// a pack of theirs gives a sibling exact facts with its builds (left out of every build's
+	// selection): a build of those members makes them exact.
+	Unplanned map[string][]string
 
 	reports   map[string][]string // the report files each member's plans declare (FreshFor)
 	exactTier bool                // some member has a pack that offers the exact tier
@@ -256,8 +260,8 @@ func (v *View) AddNote(line string) {
 }
 
 // FreshFor reports whether a build of members (every member when nil) would change no exact
-// facts: none of their files changed since its build, every report their plans declare was
-// written, no exact pass of theirs is pending or failed, and every file no build compiled yet is
+// facts: none of their files changed since its build, each was planned (View.Unplanned), every
+// report their plans declare was written, no exact pass of theirs is pending or failed, and every file no build compiled yet is
 // one no build compiles: noBuild says so (a passing compile of the tests left it without facts),
 // or it is not a test source and is older than every report of its member.
 func (v View) FreshFor(members []string, noBuild func(p string) bool) bool {
@@ -269,6 +273,11 @@ func (v View) FreshFor(members []string, noBuild func(p string) bool) bool {
 	}
 	for d, ps := range v.Uncompiled {
 		if in(d) && !v.noBuildCompiles(d, ps, noBuild) {
+			return false
+		}
+	}
+	for d := range v.Unplanned {
+		if in(d) {
 			return false
 		}
 	}
@@ -430,6 +439,9 @@ type MemberStatus struct {
 	// ExactErr is the last pass's failure; Diagnostics how many problems it reported.
 	ExactErr    string
 	Diagnostics int
+	// Unplanned: no build of this daemon planned the member, though a pack of its gives a
+	// sibling exact facts with its builds (View.Unplanned).
+	Unplanned bool
 }
 
 // ErrClosed is returned by calls on a closed Service.

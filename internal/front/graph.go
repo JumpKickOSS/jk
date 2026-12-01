@@ -44,7 +44,7 @@ func (g *graphs) view(ctx context.Context, dir string, env map[string]string) (g
 	}
 	v, line := g.fresh.bring(ctx, v, func() (graphsvc.View, error) { return g.svc.Answer(graphsvc.WithEnv(ctx, env), dir) })
 	v.AddNote(line)
-	v.AddNote(g.tests.ensure(v.Root, v.Uncompiled, func() []string { return touchedMembers(ctx, v) }))
+	v.AddNote(g.tests.ensureFor(v.Root, v.Uncompiled, v.Unplanned, func() []string { return touchedMembers(ctx, v) }))
 	return v, nil
 }
 
@@ -147,6 +147,8 @@ func (g *graphs) status(ctx context.Context, dir string, env map[string]string, 
 			p := wirePass(m.Pass)
 			p.Member = m.Dir
 			ms.Pass = &p
+		case m.Unplanned:
+			ms.Note = "not built here yet: a build of it gives its exact facts (a question that needs them compiles it in the background)"
 		case len(m.ExactPacks) == 0:
 			ms.Note = "no pack offers exact facts"
 		default:
@@ -209,7 +211,7 @@ func firstNonEmpty(s ...string) string {
 // (inScope: its files, or files spelling its names); nil when it names none, or when nothing is
 // uncompiled.
 func touchedMembers(ctx context.Context, v graphsvc.View) []string {
-	if len(v.Uncompiled) == 0 {
+	if len(v.Uncompiled)+len(v.Unplanned) == 0 {
 		return nil
 	}
 	a := graphask.Of(ctx)
@@ -217,8 +219,12 @@ func touchedMembers(ctx context.Context, v graphsvc.View) []string {
 		return nil
 	}
 	var out []string
-	for d := range inScope(v.Root, v.Uncompiled, a) {
-		out = append(out, d)
+	for _, m := range []map[string][]string{v.Uncompiled, v.Unplanned} {
+		for d := range inScope(v.Root, m, a) {
+			if !slices.Contains(out, d) {
+				out = append(out, d)
+			}
+		}
 	}
 	slices.Sort(out)
 	return out

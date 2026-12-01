@@ -216,3 +216,38 @@ func TestTestCompilesQuestionMembersFirst(t *testing.T) {
 		}
 	}
 }
+
+// Members no build planned yet (graphsvc.View.Unplanned: hoplite's twenty of twenty-four that the
+// build's -m left out) are compiled by the same background build as the uncompiled tests of built
+// members, which the answer names; a run that settles without making them exact is not tried
+// again soon, and the answer says how to build them.
+func TestTestCompilesUnplannedMembers(t *testing.T) {
+	jobs := &fakeJobs{live: map[int64]tools.JobSpec{}}
+	tc := newTestCompiles(jobs, nil, func() []string { return []string{"x:test"} }, slog.New(slog.DiscardHandler))
+	tc.poll, tc.idleFor = time.Millisecond, 5*time.Millisecond
+	uncompiled := map[string][]string{"impl": {"impl/src/test/A.x"}}
+	unplanned := map[string][]string{"ext": {"ext/src/main/E.x", "ext/src/test/T.x"}, "more": {"more/src/M.x"}}
+	line := tc.ensureFor("/ws", uncompiled, unplanned, nil)
+	if !strings.Contains(line, "started compiling 2 members no build here compiled yet and the tests of 1 more") || !strings.Contains(line, "4 files") {
+		t.Errorf("first line: %s", line)
+	}
+	waitFor(t, "the background compile", func() bool { jobs.mu.Lock(); defer jobs.mu.Unlock(); return len(jobs.submitted) == 1 })
+	if s := jobs.submitted[0]; !slices.Equal(s.Members, []string{"ext", "impl", "more"}) || !slices.Equal(s.SkipKinds, []string{"x:test"}) {
+		t.Errorf("its job: %+v", s)
+	}
+	if line := tc.ensureFor("/ws", uncompiled, unplanned, nil); !strings.Contains(line, "is compiling 2 members no build here compiled yet") {
+		t.Errorf("while it runs: %s", line)
+	}
+	jobs.settle(1)
+	waitFor(t, "the end", func() bool {
+		tc.mu.Lock()
+		defer tc.mu.Unlock()
+		return !tc.runs["/ws"].ended.IsZero()
+	})
+	if line := tc.ensureFor("/ws", uncompiled, unplanned, nil); !strings.Contains(line, "until a build of them passes (jk build -m ext,more)") {
+		t.Errorf("after it: %s", line)
+	}
+	if n := len(jobs.submitted); n != 1 {
+		t.Errorf("tried again at once: %d submits", n)
+	}
+}
