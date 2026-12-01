@@ -1001,7 +1001,7 @@ func (pc *planCtx) testAction(build string, depBuild bool) *protocol.Action {
 // jk keeps the step's passed result itself and replays it without starting go while its key
 // holds. jk does not see the test log, so the key holds what the log could name, as far as jk can
 // say it: every file of the workspace's tree by content (treeItem: tests read testdata, golden
-// files, other packages' sources), and every variable of the job's environment but the shell's
+// files, other packages' sources; jk's own output tree and .git left out), and every variable of the job's environment but the shell's
 // own bookkeeping (testReplayIgnored). The tree is key material, digested when the step is
 // planned, not an input checked again after the run: a suite that writes into its own tree
 // (helm's tests write a chart archive under cmd/helm/testdata) is stored under the tree it
