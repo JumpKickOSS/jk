@@ -46,6 +46,7 @@ final class Images {
         String engine = blank(J.str(request, "engine"));
         boolean sign = J.bool(request, "sign");
         ImageConfig config = ImagePlans.buildConfig(b, m.release(), registry, tag, engine, sign);
+        if (JvmModules.refused(m, "OCI image", diags)) return;
         // A packager's runnable tree (Quarkus's quarkus-app/): the image ships that tree and runs
         // its jar, never the jar and a classpath of the lock's jars, which would start the
         // application without its build-time output.

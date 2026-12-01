@@ -150,7 +150,8 @@ final class Shipping {
                                     + " does not run yet"));
         } else if (ask.nativeImage()
                 && b.nativeMode() != JkBuild.NativeMode.DISABLED
-                && !c.mainClass().isEmpty()) {
+                && !c.mainClass().isEmpty()
+                && !JvmModules.refused(m, "native image", diags)) {
             nativeImage(c, prefix, layout, request, diags, out);
         }
 

@@ -6,6 +6,8 @@ import cc.jumpkick.host.ModuleDescriptors;
 import cc.jumpkick.jsonl.MiniJson;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.plugin.manifest.PluginContributions;
+import cc.jumpkick.runtime.ActivePlugin;
+import cc.jumpkick.runtime.ActivePlugins;
 import java.io.IOException;
 import java.lang.module.ModuleDescriptor;
 import java.nio.file.Files;
@@ -52,6 +54,36 @@ final class JvmModules {
             out.add(new Use(u.modulePrefix(), u.addModules()));
         }
         return out;
+    }
+
+    /**
+     * Whether {@code m}'s carried plugin shapes how it runs with JVM modules, which an artifact
+     * that starts it some other way ({@code what}: the OCI image's {@code java -cp}, a native image)
+     * would not give it: then the artifact is refused with an error naming the table, never built
+     * to fail at start.
+     */
+    static boolean refused(Members.Member m, String what, List<Object> diags) {
+        String table = table(m.build(), m.dir());
+        if (table == null) return false;
+        diags.add(J.obj(
+                "severity", "error",
+                "code", "java:unsupported",
+                "message",
+                        m.name() + ": not built: the " + what + " of a [" + table + "] application would start it"
+                                + " without the modules [" + table + "] puts on the module path, which the Java pack"
+                                + " does not give it yet"));
+        return true;
+    }
+
+    /** The table of the first carried plugin active on {@code b} that contributes JVM modules, or null. */
+    static @Nullable String table(JkBuild b, Path dir) {
+        if (!Plugins.anyActive(b, dir)) return null;
+        for (ActivePlugin a : ActivePlugins.of(b, dir)) {
+            if (Plugins.carries(a.manifest().id()) && a.manifest().contributions().jvmModules() != null) {
+                return a.manifest().table();
+            }
+        }
+        return null;
     }
 
     /** The contributions as a spec value, or null when there are none. */
