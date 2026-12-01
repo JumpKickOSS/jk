@@ -231,7 +231,11 @@ resident memory.
 - Hibernate's enhancement and JavaFX's module path are carried (above); `jk image` and `jk native` of
   a JavaFX application are refused. Grails and IntelliJ Platform plugins are carried (above): no
   Grails dev mode or GSP precompilation; no sandbox IDE, plugin verifier or Marketplace publishing.
-- Not carried by the plugin bridge (refused or warned): Helidon, Android, lint,
+- **Android is not built by this release.** A member with an `[android]` table, `jk import` of a
+  Gradle build that applies the Android Gradle Plugin, and `jk android` stop before doing anything
+  and say so: build Android modules with Gradle and the Android Gradle Plugin meanwhile. Android is
+  planned after the first release.
+- Not carried by the plugin bridge (refused or warned): Helidon, lint,
   schema-registry, third-party `[plugins]` and plugin commands. Carried but untested here: avro, openapi, jooq, jaxb, json-schema, asyncapi and
   others. Tested: antlr, protobuf, Spring Boot.
 - No KSP or kapt (so `kotlin/micronaut/hello` fails its test), no Dokka, scaladoc or groovydoc,

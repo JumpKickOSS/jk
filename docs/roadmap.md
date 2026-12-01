@@ -59,7 +59,12 @@ direction, this file wins and `plan.md` is to be brought into line.
    precompilation, as under jk 0.60.0). **IntelliJ Platform plugins are in** (branch
    `batteries3`: the platform's modules provided to the compile, the tests in a headless IDE on
    the distribution's jars, the plugin zip; no sandbox IDE, verifier or Marketplace publishing).
-   Android stays refused loudly until it has its own decision; the bridge forms the batteries
+   **Android is out of 0.70.0** (the owner's decision of 2026-12-01, JK-SEGFA: "Refuse Android
+   loudly for 0.70.0"; planned after the first release): a member with an `[android]` table,
+   `jk import` of a Gradle build that applies the Android Gradle Plugin and `jk android` stop
+   before any work, naming the member or the Gradle files, saying Android is not built by this
+   release and to build it with Gradle and AGP meanwhile; jk-examples' two Android scenarios count
+   as refused as documented (`refused = …` in their `scenario.toml`). The bridge forms the batteries
    needed (a product of the classes the packager reads, steps that feed the test JVMs, runtime
    entries and routed repositories handed to a step, closures a plugin resolves for the lock, a
    step that replaces the classes, a plugin's JVM modules, a plugin's source and resource roots,
