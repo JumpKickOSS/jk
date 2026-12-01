@@ -38,6 +38,7 @@ import (
 //	    -run 'TestRealProjects$'            (or 'TestRealProjects/commons-text$')
 //	JK_E2E_SCOREBOARD_REF=1   also the project's own tool (JK_E2E_MAVEN=<a Maven home>, else mvn on PATH)
 //	JK_E2E_SCOREBOARD_OLD=1   also the Java-only jk 0.60.0 (Maven and Gradle projects)
+//	JK_E2E_SCOREBOARD_M2_SETTINGS=<file> a Maven settings.xml put in the Go jk's private home (a mirror, say)
 //	JK_E2E_SCOREBOARD_REF_MIRROR=0 the project's own tool asks Maven Central itself; by default Maven gets
 //	                          a private settings.xml (-s) whose mirror of central is Google's copy of it, and
 //	                          the Gradle wrapper an init script (in its private Gradle home) that sends the
@@ -382,6 +383,20 @@ func scoreJK(t *testing.T, src, logs string, p realProject, limit time.Duration,
 	e.timeout = limit
 	if p.tool != "go" {
 		sbLinkJDKs(t, e.user)
+		if f := os.Getenv("JK_E2E_SCOREBOARD_M2_SETTINGS"); f != "" {
+			// A Maven settings.xml in the Go jk's private home (a corporate mirror, say): what the
+			// lock records and which hosts are asked under it.
+			b, err := os.ReadFile(f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.MkdirAll(filepath.Join(e.user, ".m2"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(e.user, ".m2", "settings.xml"), b, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 	tmp := filepath.Dir(e.home)
 	dir := sbCopy(t, src, t.TempDir())
@@ -424,6 +439,10 @@ func scoreJK(t *testing.T, src, logs string, p realProject, limit time.Duration,
 	}
 	buildArgs := append([]string{"-O", "jsonl", "build", "-S"}, p.jkBuild...)
 	st, r := step("build", buildArgs...)
+	// The lock the build wrote, kept: its rows' source says which repository identity it records.
+	if b, err := os.ReadFile(filepath.Join(dir, "jk-lock.toml")); err == nil {
+		_ = os.WriteFile(filepath.Join(logs, "jk-lock.toml"), b, 0o644)
+	}
 	if !st.OK && strings.Contains(r.stdout+r.stderr, "[lint]: no installed plugin reads this table") {
 		// jk import wrote [java.lint] (the POM's Checkstyle, SpotBugs or PMD), which the pack does
 		// not build: recorded, then built without it, so the rest of the row says something.
