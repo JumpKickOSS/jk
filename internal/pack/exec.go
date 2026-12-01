@@ -237,6 +237,23 @@ func later(a, b time.Time) time.Time {
 
 func cacheable(pa *PlannedAction) bool { return pa.Cacheable == nil || *pa.Cacheable }
 
+// outputDeclRole is the key role of an action's declared outputs (outputDeclToken).
+const outputDeclRole = "output-decl"
+
+// outputDeclToken is the part of an output's declaration that decides where and how its files
+// are kept: its path, what that is relative to, its kind and its store.
+func outputDeclToken(o protocol.OutputDecl) string {
+	base := o.Base
+	if base == "" {
+		base = protocol.BaseOut
+	}
+	store := o.Store
+	if store == "" {
+		store = protocol.StoreFiles
+	}
+	return base + "/" + o.Path + "|" + o.Kind + "|" + store
+}
+
 // Check implements sched.Cache: compute the key, look it up, restore the outputs.
 func (x *Executor) Check(ctx context.Context, n *sched.Node) (bool, error) {
 	pa := n.Data.(*PlannedAction)
@@ -744,6 +761,13 @@ func (x *Executor) prepare(ctx context.Context, pa *PlannedAction) (*prepared, e
 		} else {
 			kb.InputToken("key", k.Name, k.Digest)
 		}
+	}
+	// Where the outputs go is keyed: a record lays its files down at the paths it was stored
+	// under, so two plans that name an output differently (a release build's jar and a snapshot
+	// build's) never share one, and a hit never restores a file under a name the plan does not
+	// declare.
+	for _, o := range pa.Outputs {
+		kb.InputToken(outputDeclRole, o.Name, outputDeclToken(o))
 	}
 	spec, err := kb.Build()
 	if err != nil {
