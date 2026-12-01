@@ -340,6 +340,10 @@ final class ThirdPartyPlugins {
         if (decls.packager() != null && ActivePlugins.packagesMainArtifact(a)) {
             errors.add("[" + a.manifest().table() + "] packages the main artifact, which " + NOT_YET);
         }
+        if (!a.manifest().contributions().providedClasspath().isEmpty()) {
+            errors.add(
+                    "[" + a.manifest().table() + "] provides jars to the compiles and the test JVMs, which " + NOT_YET);
+        }
         if (!decls.commands().isEmpty()) {
             problems.add("[" + a.manifest().table() + "] commands ("
                     + decls.commands().size() + "): a declared plugin's commands are not run by the Java pack yet");

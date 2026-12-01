@@ -77,6 +77,12 @@ class ThirdPartyClaimsTest {
         "Lint, hello, hello",
         "hello, hello, spring-boot",
         "hello, generate, mine",
+        "grails, hello, hello",
+        "hello, Grails, hello",
+        "hello, hello, grails",
+        "IntelliJ, hello, hello",
+        "hello, intellij, hello",
+        "hello, hello, INTELLIJ",
     })
     void aDeclaredPluginTakingABuiltInsNameIsRefusedAsItsManifestIsRead(String alias, String id, String table)
             throws Exception {
@@ -112,7 +118,10 @@ class ThirdPartyClaimsTest {
                 new PluginDeclaration("hello", "path", "hello", "local", p.toString(), Hashing.sha256Hex(p), Map.of());
         assertThat(ThirdPartyPlugins.check(tmp, d).problem()).isNull();
         assertThat(ThirdPartyPlugins.builtInNames())
-                .contains("quarkus", "lint", "generate", "generator", "spring-boot");
+                .contains("quarkus", "lint", "generate", "generator", "spring-boot", "grails", "intellij");
         assertThat(ThirdPartyPlugins.builtInNames()).doesNotContain("hello");
+        assertThat(InHostPlugins.IDS)
+                .as("the carried batteries fork: only lint and quarkus load in the pack host")
+                .containsExactlyInAnyOrder("lint", "quarkus");
     }
 }
