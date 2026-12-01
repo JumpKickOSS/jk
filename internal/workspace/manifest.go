@@ -193,7 +193,13 @@ func ParseManifest(file string, data []byte, claims *Claims) (*Manifest, error) 
 	if _, ok := doc.root["workspaces"]; ok {
 		return m, r.group()
 	}
-	return m, r.project()
+	if err := r.project(); err != nil {
+		if found, at := legacyFound(doc, claims); len(found) > 0 {
+			return m, legacyError(file, found, at)
+		}
+		return m, err
+	}
+	return m, nil
 }
 
 // At is the position of a dotted key path in the manifest (the nearest written ancestor's).
