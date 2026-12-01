@@ -67,7 +67,9 @@ class JkBuildParserTestJvmTest {
     @Test
     void rerun_apart_is_on_unless_the_module_turns_it_off() {
         assertThat(JkBuildParser.parse(PROJECT).build().testJvm().rerunApart()).isTrue();
-        TestJvm off = JkBuildParser.parse(PROJECT + "[test]\nrerun-apart = false\n").build().testJvm();
+        TestJvm off = JkBuildParser.parse(PROJECT + "[test]\nrerun-apart = false\n")
+                .build()
+                .testJvm();
         assertThat(off.rerunApart()).isFalse();
         assertThat(off.isEmpty()).isFalse();
         assertThat(off.withClassesPerJvm(1).rerunApart()).isFalse();

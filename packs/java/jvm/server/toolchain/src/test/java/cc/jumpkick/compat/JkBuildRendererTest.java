@@ -383,7 +383,8 @@ class JkBuildRendererTest {
                 .build();
         String out = JkBuildRenderer.render(model);
         assertThat(out).contains("[test]\nrerun-apart = false\n");
-        assertThat(JkBuildParser.parse(out).build().testJvm()).isEqualTo(model.build().testJvm());
+        assertThat(JkBuildParser.parse(out).build().testJvm())
+                .isEqualTo(model.build().testJvm());
     }
 
     @Test

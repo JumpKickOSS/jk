@@ -80,7 +80,8 @@ class SplitRerunTest {
         SplitRerun.write(memo, classes, Set.of("a.OneTest"));
         Files.delete(one);
         assertThat(SplitRerun.read(memo, classes, List.of("a.OneTest"))).isEmpty();
-        assertThat(SplitRerun.read(tmp.resolve("none"), classes, List.of("a.OneTest"))).isEmpty();
+        assertThat(SplitRerun.read(tmp.resolve("none"), classes, List.of("a.OneTest")))
+                .isEmpty();
     }
 
     /**
@@ -93,7 +94,8 @@ class SplitRerunTest {
         Path classes = tmp.resolve("classes");
         classFile(classes, "a/RaceTest.class", "race");
         classFile(classes, "a/GreenTest.class", "green");
-        Map<String, Object> spec = J.obj("readsFile", tmp.resolve("state/reads.json").toString());
+        Map<String, Object> spec =
+                J.obj("readsFile", tmp.resolve("state/reads.json").toString());
         List<String> said = new ArrayList<>();
         AtomicBoolean quiet = new AtomicBoolean();
         List<String> runs = new ArrayList<>();
@@ -158,8 +160,7 @@ class SplitRerunTest {
     @Test
     void offRunsNothingAgain(@TempDir Path tmp) throws Exception {
         try (CaseSpool spool = new CaseSpool(tmp.resolve(".cases"))) {
-            SplitRerun r = new SplitRerun(
-                    J.obj("rerunApart", false), spool, tmp, s -> {}, new AtomicBoolean());
+            SplitRerun r = new SplitRerun(J.obj("rerunApart", false), spool, tmp, s -> {}, new AtomicBoolean());
             spool.add(J.obj("test", J.obj("container", List.of("a.RaceTest"), "case", "r"), "outcome", "failed"));
             assertThat(r.rerun(1, 2, false, (cs, n) -> {
                         throw new AssertionError("ran again");

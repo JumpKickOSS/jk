@@ -241,7 +241,9 @@ final class CaseSpool implements Closeable {
                                 "durationMs",
                                 n[3],
                                 "passedOnRerun",
-                                e.getKey().size() == 1 && passedOnRerun.contains(String.valueOf(e.getKey().getFirst()))
+                                e.getKey().size() == 1
+                                                && passedOnRerun.contains(String.valueOf(
+                                                        e.getKey().getFirst()))
                                         ? true
                                         : null))));
                 w.write('\n');

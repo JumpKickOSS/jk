@@ -28,8 +28,7 @@ class TestJvmsTest {
     @Test
     void aPinnedSuiteRunsInThatManyJvms() {
         assertThat(TestJvms.pinned(3, List.of(), 512 * MIB).jvms()).isEqualTo(3);
-        assertThat(TestJvms.pinned(3, List.of(), 512 * MIB).childBytes())
-                .isEqualTo(3 * TestJvms.perJvm(512 * MIB));
+        assertThat(TestJvms.pinned(3, List.of(), 512 * MIB).childBytes()).isEqualTo(3 * TestJvms.perJvm(512 * MIB));
         assertThat(TestJvms.pinned(0, List.of(), 512 * MIB).jvms()).isEqualTo(1);
     }
 
