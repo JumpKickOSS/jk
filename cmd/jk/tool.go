@@ -307,8 +307,8 @@ func (c *client) trustCommands() []*args.Command {
 		Name: "trust", Help: "URL prefixes and build plugins allowed to supply code jk runs",
 		Subcommands: []*args.Command{
 			{Name: "add", Help: "Trust a URL prefix", OutputFormats: machineFormats, Params: []args.Param{prefix}, Run: c.cmdTrustAdd},
-			{Name: "plugin", Help: "Trust a third-party build plugin (sha256:<hex>, group:artifact or group:)", OutputFormats: machineFormats,
-				Params: []args.Param{{Name: "plugin", Help: "sha256:<hex> of a jar pinned by path, group:artifact, or a group: prefix", Arity: args.One}}, Run: c.cmdTrustPlugin},
+			{Name: "plugin", Help: "Trust a third-party build plugin by its jar's bytes (sha256:<hex>)", OutputFormats: machineFormats,
+				Params: []args.Param{{Name: "plugin", Help: "sha256:<hex> of a jar pinned by path", Arity: args.One}}, Run: c.cmdTrustPlugin},
 			{Name: "remove", Help: "Stop trusting a URL prefix or a plugin", OutputFormats: machineFormats, Params: []args.Param{{Name: "entry", Help: "A trusted URL prefix or plugin, as jk trust list shows it", Arity: args.One}}, Run: c.cmdTrustRemove},
 			{Name: "list", Help: "The trusted prefixes and plugins", OutputFormats: machineFormats, Run: c.cmdTrustList},
 		},

@@ -2,11 +2,16 @@
 package cc.jumpkick.tool;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.Locale;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 
 class TrustedPluginsTest {
@@ -35,5 +40,22 @@ class TrustedPluginsTest {
         assertThat(t.isTrusted(SHA)).isFalse();
         assertThat(t.isTrusted("com.example:hello")).isTrue();
         assertThat(t.isTrusted("com.examplex:hello")).isFalse();
+    }
+
+    /** A list another account could have written trusts nothing: loading it is refused, saying why. */
+    @Test
+    @DisabledOnOs(OS.WINDOWS)
+    void aListOthersMayWriteIsRefused(@TempDir Path state) throws Exception {
+        Path file = state.resolve(TrustedPlugins.FILE_NAME);
+        Files.writeString(file, "plugins = [\"" + SHA + "\"]\n");
+        Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rw-rw-rw-"));
+        assertThatThrownBy(() -> TrustedPlugins.load(state))
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("chmod go-w");
+        Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rw-------"));
+        assertThat(TrustedPlugins.load(state).isTrusted(SHA)).isTrue();
+        Path elsewhere = Files.createDirectories(state.resolve("elsewhere"));
+        Files.createSymbolicLink(elsewhere.resolve(TrustedPlugins.FILE_NAME), file);
+        assertThatThrownBy(() -> TrustedPlugins.load(elsewhere)).isInstanceOf(IOException.class);
     }
 }

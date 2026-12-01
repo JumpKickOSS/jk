@@ -33,10 +33,18 @@ main() {
   die() { printf 'jk install: %s\n' "$*" >&2; exit 1; }
   say() { printf 'jk install: %s\n' "$*" >&2; }
 
+  # curl: https only, TLS 1.2 or later, redirects included; plain http only to this machine's
+  # loopback (a local mirror or a test server), which no network path sits on. Either way the
+  # signatures below decide what is installed.
+  case "$base" in
+    http://127.0.0.1:* | http://127.0.0.1/* | http://localhost:* | http://localhost/* | http://\[::1\]:* | http://\[::1\]/*)
+      proto='=https,http' ;;
+    *) proto='=https' ;;
+  esac
   if command -v curl >/dev/null 2>&1; then
-    fetch() { curl -fsSL --proto '=https,http' -o "$2" "$1"; }
+    fetch() { curl -fsSL --proto "$proto" --proto-redir "$proto" --tlsv1.2 -o "$2" "$1"; }
   elif command -v wget >/dev/null 2>&1; then
-    fetch() { wget -q -O "$2" "$1"; }
+    fetch() { wget -q -O "$2" "$1"; } # busybox's wget takes no protocol options
   else
     die "curl or wget is needed"
   fi

@@ -6,18 +6,22 @@ import cc.jumpkick.util.MinimalToml;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermission;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
  * Consent gate for third-party {@code [plugins]} workers: the plugin's trust key must be listed in
- * {@code trusted-plugins.toml} — a Maven pin's {@code group:artifact} (or its group as the prefix
- * {@code "com.example:"}), a path pin's {@code sha256:<hex>}. First-party plugins are always
- * trusted.
+ * {@code trusted-plugins.toml}, a path pin's {@code sha256:<hex>}. The format also holds a Maven
+ * pin's {@code group:artifact} and a group prefix ({@code "com.example:"}), which the Java-only jk
+ * wrote; the pack refuses coordinate pins, so those trust no jar. A list another account could
+ * have written trusts nothing ({@link #requirePrivate}). First-party plugins are always trusted.
  */
 public final class TrustedPlugins {
 
@@ -37,7 +41,8 @@ public final class TrustedPlugins {
     public static TrustedPlugins load(Path stateDir) throws IOException {
         Path file = stateDir.resolve(FILE_NAME);
         List<String> entries = new ArrayList<>();
-        if (Files.isRegularFile(file)) {
+        requirePrivate(file);
+        if (Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
             boolean inArray = false;
             for (String raw : Files.readAllLines(file, StandardCharsets.UTF_8)) {
                 String line = raw.strip();
@@ -59,6 +64,26 @@ public final class TrustedPlugins {
             }
         }
         return new TrustedPlugins(file, entries);
+    }
+
+    /**
+     * Refuses a list another account could have written: a link, one this user does not own, or one
+     * its group or others may write (POSIX file systems; Windows' profile ACLs are not checked). What
+     * it lists runs code as this user, so a list someone else could edit trusts nothing.
+     */
+    static void requirePrivate(Path file) throws IOException {
+        if (Files.isSymbolicLink(file)) throw new IOException(file + " is a link; jk trusts nothing from it");
+        if (!Files.exists(file, LinkOption.NOFOLLOW_LINKS)) return;
+        if (!file.getFileSystem().supportedFileAttributeViews().contains("posix")) return;
+        Set<PosixFilePermission> perms = Files.getPosixFilePermissions(file, LinkOption.NOFOLLOW_LINKS);
+        if (perms.contains(PosixFilePermission.GROUP_WRITE) || perms.contains(PosixFilePermission.OTHERS_WRITE)) {
+            throw new IOException(file + " may be written by its group or others; jk trusts nothing from it: chmod go-w " + file);
+        }
+        String owner = Files.getOwner(file, LinkOption.NOFOLLOW_LINKS).getName();
+        String me = System.getProperty("user.name");
+        if (me != null && !owner.equals(me)) {
+            throw new IOException(file + " belongs to " + owner + ", not " + me + "; jk trusts nothing from it");
+        }
     }
 
     public List<String> list() {

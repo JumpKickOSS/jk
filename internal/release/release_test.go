@@ -50,13 +50,35 @@ func TestVerify(t *testing.T) {
 }
 
 func TestUnpackRefusesEscapes(t *testing.T) {
-	for _, name := range []string{"../evil", "/abs", "a/../../b"} {
-		data, err := pack("x.tar.gz", []Entry{{Path: name, Data: []byte("x"), Mode: 0o644}})
+	for _, archive := range []string{"x.tar.gz", "x.zip"} {
+		for _, name := range []string{"../evil", "/abs", "a/../../b", "..", "a/..", "C:evil", `a\..\..\b`} {
+			data, err := pack(archive, []Entry{{Path: name, Data: []byte("x"), Mode: 0o644}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := unpack(data, archive, t.TempDir()); err == nil {
+				t.Errorf("%s: %s unpacked", archive, name)
+			}
+		}
+	}
+}
+
+// A release archive unpacks to at most maxUnpacked bytes, all entries together.
+func TestUnpackIsBounded(t *testing.T) {
+	old := maxUnpacked
+	defer func() { maxUnpacked = old }()
+	maxUnpacked = 1000
+	for _, archive := range []string{"x.tar.gz", "x.zip"} {
+		data, err := pack(archive, []Entry{{Path: "a", Data: make([]byte, 600), Mode: 0o644}, {Path: "b", Data: make([]byte, 600), Mode: 0o644}})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := unpack(data, "x.tar.gz", t.TempDir()); err == nil {
-			t.Errorf("%s unpacked", name)
+		if err := unpack(data, archive, t.TempDir()); err == nil || !strings.Contains(err.Error(), "more than") {
+			t.Errorf("%s: an archive past the bound: %v", archive, err)
+		}
+		data, _ = pack(archive, []Entry{{Path: "a", Data: make([]byte, 600), Mode: 0o644}})
+		if err := unpack(data, archive, t.TempDir()); err != nil {
+			t.Errorf("%s: an archive within the bound: %v", archive, err)
 		}
 	}
 }

@@ -16,7 +16,10 @@ import (
 const PluginsFileName = "trusted-plugins.toml"
 
 // Plugins is a loaded plugin trust list. An entry is a jar pinned by path, by its bytes
-// (sha256:<64 hex>), a Maven pin's group:artifact, or a group prefix ("com.example:").
+// (sha256:<64 hex>). The format also holds a Maven pin's group:artifact and a group prefix
+// ("com.example:"), which the Java-only jk wrote; the Java pack refuses coordinate pins, so such an
+// entry trusts nothing, and `jk trust plugin` no longer writes one (SECURITY.md: by bytes, never a
+// name or a group).
 type Plugins struct {
 	file    string
 	entries []string
@@ -26,6 +29,14 @@ type Plugins struct {
 // engine's reader: the quoted strings of the `plugins = [` array, # comments skipped.
 func LoadPlugins(stateDir string) (*Plugins, error) {
 	p := &Plugins{file: filepath.Join(stateDir, PluginsFileName)}
+	if fi, err := os.Lstat(p.file); err == nil {
+		if !fi.Mode().IsRegular() {
+			return nil, fmt.Errorf("%s is not a regular file; jk trusts nothing from it", p.file)
+		}
+		if err := private(fi, p.file); err != nil {
+			return nil, err
+		}
+	}
 	b, err := os.ReadFile(p.file)
 	if errors.Is(err, os.ErrNotExist) {
 		return p, nil
@@ -66,9 +77,9 @@ func LoadPlugins(stateDir string) (*Plugins, error) {
 func (p *Plugins) List() []string { return slices.Clone(p.entries) }
 
 // PluginKey checks key as `jk trust plugin` takes it and returns it as stored: sha256:<64 hex>
-// (lower-cased), group:artifact or a group: prefix. A path:<alias> key is refused: a jar pinned by
-// path is trusted by its bytes, never by the name its manifest gives it, which survives a swap of
-// the jar behind it.
+// (lower-cased). A path:<alias> key is refused (a jar pinned by path is trusted by its bytes, never
+// by the name its manifest gives it, which survives a swap of the jar behind it), and so are a
+// group:artifact and a group: prefix: a name, which the Java pack does not run plugins by.
 func PluginKey(key string) (string, error) {
 	k := strings.TrimSpace(key)
 	switch {
@@ -80,13 +91,8 @@ func PluginKey(key string) (string, error) {
 			return "", fmt.Errorf("expected sha256:<64 hex chars>, got: %s", k)
 		}
 		return "sha256:" + hex, nil
-	case strings.Contains(k, "://") || !strings.Contains(k, ":") || strings.ContainsAny(k, " \t\"\\"):
-		return "", fmt.Errorf("expected sha256:<hex> (a jar pinned by path), group:artifact or a group: prefix, got: %s", k)
 	}
-	if g, a, _ := strings.Cut(k, ":"); g == "" || strings.Contains(a, ":") {
-		return "", fmt.Errorf("expected group:artifact or a group: prefix, got: %s", k)
-	}
-	return k, nil
+	return "", fmt.Errorf("a plugin is trusted by its jar's bytes, never by a name or a group: jk trust plugin sha256:<hex> from its [java.plugins] row, got: %s", k)
 }
 
 // IsPluginKey reports whether key reads as a plugin trust entry rather than a URL prefix.
@@ -143,10 +149,8 @@ func (p *Plugins) Remove(key string) (bool, error) {
 
 func (p *Plugins) save() error {
 	var b strings.Builder
-	b.WriteString("# Third-party build plugins allowed to run worker code during builds: a Maven\n")
-	b.WriteString("# coordinate, or sha256:<hex> for a jar pinned by path. Managed by `jk trust\n")
-	b.WriteString("# plugin|remove`; hand edits are fine. A trailing-colon entry (\"com.example:\")\n")
-	b.WriteString("# trusts every plugin in the group.\n")
+	b.WriteString("# Third-party build plugins allowed to run worker code during builds, by the\n")
+	b.WriteString("# sha256:<hex> of a jar pinned by path. Managed by `jk trust plugin|remove`.\n")
 	b.WriteString("plugins = [\n")
 	for _, e := range p.entries {
 		b.WriteString("  " + strconv.Quote(e) + ",\n")

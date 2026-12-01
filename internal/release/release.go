@@ -393,14 +393,21 @@ func Install(ctx context.Context, c Config) (string, error) {
 	return v, nil
 }
 
-// unpack extracts a release archive into dir; every entry must stay inside it.
+// maxUnpacked bounds what one release archive may unpack to, all entries together: a release is a
+// few hundred MiB, and a decompression bomb (a signed archive is checked before this, so it would
+// take a compromised release) must not fill the disk.
+var maxUnpacked int64 = 4 << 30
+
+// unpack extracts a release archive into dir; every entry must stay inside it, and all of them
+// together within maxUnpacked bytes.
 func unpack(data []byte, name, dir string) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
+	left := maxUnpacked
 	place := func(rel string, mode os.FileMode, r io.Reader) error {
 		rel = path.Clean(strings.TrimPrefix(rel, "./"))
-		if rel == "." || strings.HasPrefix(rel, "../") || path.IsAbs(rel) || strings.Contains(rel, "\\") {
+		if rel == "." || rel == ".." || strings.HasPrefix(rel, "../") || path.IsAbs(rel) || strings.ContainsAny(rel, "\\:") {
 			return fmt.Errorf("%s: entry %q escapes the archive", name, rel)
 		}
 		p := filepath.Join(dir, filepath.FromSlash(rel))
@@ -411,9 +418,12 @@ func unpack(data []byte, name, dir string) error {
 		if err != nil {
 			return err
 		}
-		_, err = io.Copy(f, r)
+		n, err := io.Copy(f, io.LimitReader(r, left+1))
 		if cerr := f.Close(); err == nil {
 			err = cerr
+		}
+		if left -= n; err == nil && left < 0 {
+			err = fmt.Errorf("%s unpacks to more than %d MiB; not installing it", name, maxUnpacked>>20)
 		}
 		return err
 	}

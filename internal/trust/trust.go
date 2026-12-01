@@ -40,6 +40,14 @@ var quoted = regexp.MustCompile(`"((?:[^"\\]|\\.)*)"`)
 // engine's: the quoted strings of the `sources = [` array, one or more per line, # comments.
 func Load(stateDir string) (*Sources, error) {
 	s := &Sources{file: filepath.Join(stateDir, FileName)}
+	if fi, err := os.Lstat(s.file); err == nil {
+		if !fi.Mode().IsRegular() {
+			return nil, fmt.Errorf("%s is not a regular file; jk trusts nothing from it", s.file)
+		}
+		if err := private(fi, s.file); err != nil {
+			return nil, err
+		}
+	}
 	b, err := os.ReadFile(s.file)
 	if errors.Is(err, os.ErrNotExist) {
 		return s, nil
