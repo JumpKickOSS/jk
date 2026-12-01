@@ -922,15 +922,14 @@ final class Plugins {
         entries(m, members, r.runtime(), false, ins, entries);
         // The steps whose output the packager reads (In.stepOutput: Quarkus's augmentation), each
         // by its first output, the directory the worker hands over being the one that output lies in.
+        // Only a product the bridge plans ({@link #plan}): a step output is optional to a packager
+        // (Spring Boot's spring-aot, not declared without aot = true and not run, is read if there).
         Map<String, Object> chained = new TreeMap<>();
         for (String input : decls.packager().inputs()) {
             if (!input.startsWith("step:")) continue;
             String other = input.substring("step:".length());
             TaskDecl o = decls.step(other);
-            if (o == null || o.outputs().isEmpty()) {
-                throw new IOException("[" + a.manifest().table() + "] packager reads step " + other
-                        + ", which the plugin does not declare with an output");
-            }
+            if (o == null || o.outputs().isEmpty() || !product(o, decls) || unsupported(o, decls) != null) continue;
             String first = o.outputs().getFirst();
             ins.add(J.obj(
                     "role",
