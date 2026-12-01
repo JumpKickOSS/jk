@@ -72,6 +72,7 @@ final class ManifestBuildTable {
         final List<String> testIncludeClasses = new ArrayList<>();
         boolean testNestedClasses;
         boolean testOnJar;
+        String testJdk = "";
         final List<String> testExcludeSrc = new ArrayList<>();
         final List<String> testExcludeDependencies = new ArrayList<>();
         final Map<String, DeclaredSuite> testSuites = new LinkedHashMap<>();
@@ -227,6 +228,7 @@ final class ManifestBuildTable {
             "include-classes",
             "nested-classes",
             "on-jar",
+            "jdk",
             "exclude-src",
             "include-src",
             "exclude-dependencies",
@@ -325,6 +327,7 @@ final class ManifestBuildTable {
             }
         }
         readTestScan(test, s);
+        s.testJdk = testJdk(test);
         // [test] exclude-src — globs over a test source's path under its root; matches are not compiled.
         readStrings(test, "exclude-src", "source globs: exclude-src = [\"**/*Benchmark*\"]", s.testExcludeSrc);
         // [test] include-src — globs a test source must match to compile; none: every source.
@@ -640,6 +643,21 @@ final class ManifestBuildTable {
         s.testNestedClasses = Boolean.TRUE.equals(optionalBool(test, "nested-classes", "[test].nested-classes"));
         // [test] on-jar — the tests read the module's jar in place of its classes tree.
         s.testOnJar = Boolean.TRUE.equals(optionalBool(test, "on-jar", "[test].on-jar"));
+    }
+
+    /**
+     * {@code [test] jdk}: the Java line the tests run on, {@code jdk = 17} or {@code jdk = "17"} — a
+     * soft request, the nearest installed JDK at or above it; {@code ""} when unset.
+     */
+    private static String testJdk(TomlTable test) {
+        if (!test.contains("jdk")) return "";
+        Object raw = test.get("jdk");
+        String text = raw instanceof Long n ? Long.toString(n) : raw instanceof String str ? str.strip() : null;
+        if (text == null || !text.matches("[1-9][0-9]?") || Integer.parseInt(text) < JavaRelease.OLDEST) {
+            throw new JkBuildParseException(
+                    "[test].jdk must be a Java line, jdk = 17: the JDK the tests run on (the nearest installed at or above it)");
+        }
+        return text;
     }
 
     private static void readStrings(TomlTable test, String key, String expected, List<String> out) {

@@ -28,7 +28,10 @@ import java.util.TreeSet;
  * request's stage {@code test}: a build that skips them fetches nothing). A {@code jdk} table's
  * version raises the level (a suggestion: {@code jdk = { version = "24" }}, as {@code jk import}
  * writes a Maven toolchain's, runs the tests on 24 when it is installed, else on the nearest newer
- * one); with {@code required = true} it is that line exactly, downloaded when absent. A JDK older
+ * one); with {@code required = true} it is that line exactly, downloaded when absent. {@code [test]
+ * jdk} names the tests' line apart from the {@code jdk} table (Surefire's {@code jdkToolchain} beside
+ * a {@code <toolchains>} JDK, as {@code jk import} writes it): the table is then the compile's alone,
+ * and the tests ask for that line softly. A JDK older
  * than the level is never taken: when nothing at or above it could be had (offline, or no JDK of
  * that line in the catalog), the plan says what the tests need, as an error.
  */
@@ -50,11 +53,13 @@ final class TestJdk {
 
     /**
      * The Java line {@code m}'s tests run on: a required {@code jdk} version's major; else the
-     * newest of the {@code jdk} table's suggested major, the tests' level and the runner's floor.
+     * newest of {@code [test] jdk} (or, unset, the {@code jdk} table's suggested major), the tests'
+     * level and the runner's floor.
      */
     static int level(Members.Member m) {
         if (required(m)) return Math.max(Project.majorOf(m.project().jdkSpec().requiredVersion()), RUNNER_FLOOR);
-        int suggested = Project.majorOf(m.project().jdkSpec().suggestedVersion());
+        String own = m.build().build().testJdk();
+        int suggested = own.isEmpty() ? Project.majorOf(m.project().jdkSpec().suggestedVersion()) : Integer.parseInt(own);
         return Math.max(Math.max(suggested, testRelease(m)), RUNNER_FLOOR);
     }
 
@@ -63,9 +68,12 @@ final class TestJdk {
         return m.build().javac().testRelease(m.release());
     }
 
-    /** Whether {@code m}'s {@code jdk} table requires a version ({@code required = true}): its tests then want that line exactly. */
+    /**
+     * Whether {@code m}'s {@code jdk} table requires a version ({@code required = true}): its tests
+     * then want that line exactly, unless {@code [test] jdk} names their own line.
+     */
     static boolean required(Members.Member m) {
-        return Project.majorOf(m.project().jdkSpec().requiredVersion()) > 0;
+        return m.build().build().testJdk().isEmpty() && Project.majorOf(m.project().jdkSpec().requiredVersion()) > 0;
     }
 
     /**

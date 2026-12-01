@@ -47,6 +47,18 @@ class TestJdkTest {
                 .extracting(t -> J.str(t, "role", "") + "|" + J.str(t, "request"))
                 .as("a required version is the tests' line, exactly")
                 .containsExactly("|17", "test|>=21 <22");
+        assertThat(J.maps(
+                        read(dir, "[java]\nversion = 8\njdk = { version = \"24\" }\n\n[java.test]\njdk = 17\n"),
+                        "toolchains"))
+                .extracting(t -> J.str(t, "role", "") + "|" + J.str(t, "request"))
+                .as("guava: compiled on the toolchain's 24, tested on Surefire's jdkToolchain line, softly")
+                .containsExactly("|8", "test|17");
+        assertThat(J.maps(
+                        read(dir, "[java]\nversion = 17\njdk = { version = \"21\", required = true }\n\n[java.test]\njdk = 25\n"),
+                        "toolchains"))
+                .extracting(t -> J.str(t, "role", "") + "|" + J.str(t, "request"))
+                .as("[test] jdk names the tests' line apart from a required table")
+                .containsExactly("|17", "test|25");
     }
 
     /** Tests of a level that let code reflect into the JDK (8 to 15) get java.base opened on 16 and later. */

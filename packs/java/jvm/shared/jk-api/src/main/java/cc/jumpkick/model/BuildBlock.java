@@ -244,7 +244,14 @@ public record BuildBlock(
          * excludes declare them. {@link SourceGlobs#DEFAULT} when none is set; {@code [test]
          * exclude-src} stays {@link #testExcludeSrc}.
          */
-        SourceGlobs sourceGlobs) {
+        SourceGlobs sourceGlobs,
+        /**
+         * {@code [test] jdk}: the Java line the tests run on, as a soft request (the nearest installed
+         * JDK at or above it), in place of the {@code jdk} table's version, which is then the
+         * compile's alone — Surefire's {@code jdkToolchain} beside a {@code <toolchains>} JDK. Empty
+         * when unset.
+         */
+        String testJdk) {
 
     /** Default {@code [test] fixtures = true} root — {@code src/fixtures/java}. */
     public static final String DEFAULT_FIXTURES = "src/fixtures/java";
@@ -299,9 +306,11 @@ public record BuildBlock(
             true,
             TestScan.DEFAULT,
             List.of(),
-            SourceGlobs.DEFAULT);
+            SourceGlobs.DEFAULT,
+            "");
 
     public BuildBlock {
+        testJdk = testJdk == null ? "" : testJdk.strip();
         sourceGlobs = sourceGlobs == null ? SourceGlobs.DEFAULT : sourceGlobs;
         testScan = testScan == null ? TestScan.DEFAULT : testScan;
         jarExclude = jarExclude == null ? List.of() : List.copyOf(jarExclude);
@@ -458,6 +467,11 @@ public record BuildBlock(
         public boolean isDefault() {
             return includeClasses.isEmpty() && !nestedClasses && !onJar;
         }
+    }
+
+    /** The same block with {@code [test] jdk} set: the tests' Java line ({@code ""} unsets it). */
+    public BuildBlock withTestJdk(String line) {
+        return with(f -> f.testJdk = line);
     }
 
     /** The same block with {@code [test] exclude-src} set. */

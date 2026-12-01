@@ -359,7 +359,8 @@ public final class ManifestBuild {
                     true,
                     BuildBlock.TestScan.DEFAULT,
                     List.of(),
-                    BuildBlock.SourceGlobs.DEFAULT);
+                    BuildBlock.SourceGlobs.DEFAULT,
+                    "");
         }
         ManifestBuildTable.Settings s = ManifestBuildTable.read(build, test);
         return new BuildBlock(
@@ -412,7 +413,8 @@ public final class ManifestBuild {
                 s.cacheHeavyOutputs,
                 new BuildBlock.TestScan(s.testIncludeClasses, s.testNestedClasses, s.testOnJar),
                 List.of(),
-                new BuildBlock.SourceGlobs(s.includeSrc, s.excludeSrc, s.testIncludeSrc));
+                new BuildBlock.SourceGlobs(s.includeSrc, s.excludeSrc, s.testIncludeSrc),
+                s.testJdk);
     }
 
     /** The keys {@code [resolve]} may carry; the schema names exactly these. */

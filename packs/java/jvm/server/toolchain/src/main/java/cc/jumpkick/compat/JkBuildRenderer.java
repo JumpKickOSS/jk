@@ -160,10 +160,12 @@ public final class JkBuildRenderer {
                 && build.testIdleTimeoutMs() == 0
                 && build.testCache() == TestCache.CLASS
                 && build.testJvm().isEmpty()
-                && build.testEnv().isEmpty()) {
+                && build.testEnv().isEmpty()
+                && build.testJdk().isEmpty()) {
             return;
         }
         sb.append("\n[test]\n");
+        if (!build.testJdk().isEmpty()) sb.append("jdk = ").append(build.testJdk()).append('\n');
         if (build.fixtures() != null)
             sb.append("fixtures = ")
                     .append(

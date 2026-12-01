@@ -90,6 +90,7 @@ final class BuildFields {
     boolean cacheHeavyOutputs;
     BuildBlock.TestScan testScan;
     List<String> jarExclude;
+    String testJdk;
     BuildBlock.SourceGlobs sourceGlobs;
 
     private BuildFields(BuildBlock b) {
@@ -143,6 +144,7 @@ final class BuildFields {
         testScan = b.testScan();
         jarExclude = b.jarExclude();
         sourceGlobs = b.sourceGlobs();
+        testJdk = b.testJdk();
     }
 
     BuildBlock build() {
@@ -196,6 +198,7 @@ final class BuildFields {
                 cacheHeavyOutputs,
                 testScan,
                 jarExclude,
-                sourceGlobs);
+                sourceGlobs,
+                testJdk);
     }
 }
