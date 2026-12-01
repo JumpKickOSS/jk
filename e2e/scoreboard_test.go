@@ -41,7 +41,8 @@ import (
 //	JK_E2E_SCOREBOARD_RETEST=1 both jks test a second time (--rerun, same home): step "retest"
 //	JK_E2E_SCOREBOARD_REPLAY=1 the Go jk tests once more as asked (same home and tree): step "replay"
 //	JK_E2E_SCOREBOARD_SECOND=1 the second run, Go rows, the Go jk and the reference alike: steps
-//	                          "build2" (nothing changed), "test2" (again), "edit-test" (one body edit)
+//	                          "build2" (nothing changed), "test2" and "test3" (again: a suite that writes
+//	                          into its own tree starts the second from another tree), "edit-test" (one body edit)
 //	JK_E2E_SCOREBOARD_TEST=0  the Go jk's test step left out: the graph question asked after the build
 //	                          (what a graph re-measure needs: jkd's background compile builds the tests)
 //	JK_E2E_SCOREBOARD_AFTER_TEST=0 the Go jk's graph question and guard left out (a test-step measurement)
@@ -501,7 +502,7 @@ func scoreJK(t *testing.T, src, logs string, p realProject, limit time.Duration,
 		// nothing changed, the tests again, then one body edit and the tests.
 		e.stdoutTo = ""
 		step("build2", buildArgs...)
-		for _, name := range []string{"test2", "edit-test"} {
+		for _, name := range []string{"test2", "test3", "edit-test"} {
 			if name == "edit-test" {
 				sbEdit(t, dir, p.edit)
 			}
@@ -530,7 +531,8 @@ func scoreJK(t *testing.T, src, logs string, p realProject, limit time.Duration,
 }
 
 // sbSecond says whether the second-run steps run (JK_E2E_SCOREBOARD_SECOND=1, a project with an
-// edit): "build2" (nothing changed), "test2" (the same tests again), "edit-test" (after sbEdit).
+// edit): "build2" (nothing changed), "test2" and "test3" (the same tests again), "edit-test"
+// (after sbEdit).
 func sbSecond(p realProject) bool {
 	return os.Getenv("JK_E2E_SCOREBOARD_SECOND") == "1" && p.edit != ""
 }
@@ -969,6 +971,7 @@ func scoreReference(t *testing.T, work, src, logs string, p realProject, limit t
 	if sbSecond(p) {
 		run("build2", build)
 		runTest("test2")
+		runTest("test3")
 		sbEdit(t, dir, p.edit)
 		runTest("edit-test")
 	}
