@@ -278,6 +278,7 @@ jobs:
           subject-path: |
             ${{ runner.temp }}/site/${{ needs.build.outputs.version }}/jk-*.tar.gz
             ${{ runner.temp }}/site/${{ needs.build.outputs.version }}/jk-*.zip
+            ${{ runner.temp }}/site/${{ needs.build.outputs.version }}/jk-repo-*.sha256
             ${{ runner.temp }}/site/${{ needs.build.outputs.version }}/SHA256SUMS
       - name: Verify as a client
         shell: bash
