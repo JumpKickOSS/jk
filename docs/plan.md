@@ -445,7 +445,18 @@ valued now and keeps the names under the planned key (`internal/action` read set
 `internal/pack/reads.go`); a lookup values each kept read set again. The first run's result counts:
 `jk test` after `jk build` replays (it ran again before, the read set being keyed only from the
 second run), and an environment seen before replays its result (`TestJavaFirstTestAfterBuildReplays`,
-`TestReadsKeyTheFirstRun`). One that lists the environment's names (Spring binds its properties so)
+`TestReadsKeyTheFirstRun`). Such a result reaches other machines through the remote cache (branch
+`gofix2`, JK-E9FP5): a read set fit to leave the machine (workspace-relative files, no
+credential-named or `.env` variable, a set variable only under the team's key seed) uploads as one
+of eight write-once slot records of the planned key, beside its result; a machine that misses
+locally gets the slots in the planned key's own remote lookup, values each set with its own
+variables and files, and asks for every candidate key in one more lookup; a read set that names a
+path outside the workspace or a credential's variable is refused, and the result's key is always
+made locally. Values enter a shared key as an HMAC under the seed (`JK_CACHE_KEY_SEED`, `[cache]
+key-seed-file`, else the service's `GET /v0/key-seed`); read-set files are pruned with the last
+record naming them (`READS`) (`internal/action/remotereads.go`, `seed.go`,
+`TestReadKeyedResultsShareThroughTheRemote`, `TestRemoteCacheSharesReadKeyedTestResults`; user
+page `docs/user/remote-cache.md`). One that lists the environment's names (Spring binds its properties so)
 is keyed, as jk's engine keys it, on the names the caller's shell holds (the plan's readable
 `envNames`) besides the values it read, through the map as by name
 (`TestListingTestsAreCachedOnTheNamesAndTheValuesRead`, `TestJavaListingSuiteReplaysAfterBuild`);
@@ -1735,7 +1746,11 @@ in batches and wakes only when waited for; `failedCasesOnly` (job/submit, job/at
 no frame for a passing case, and jk's renderers ask for it (`-O jsonl` does not). Measured:
 300,000 cases 784 → 76 MiB, a million 89 MiB, 300,000 JUnit cases through the Java pack 718–741 →
 53–54 MiB, the walls level or under main's. Not done: a report read after the run is still decoded
-once and encoded three times per case on one goroutine (about 11 µs a case of jkd's CPU).
+once and encoded three times per case on one goroutine (about 11 µs a case of jkd's CPU). Since
+branch `gofix2` (JK-0KWRS) the submitting connection's stream is subscribed before the runner
+starts: a runner that got ahead of it by more than the job's output cap let passed cases go with
+nobody attached, and the submitter missed them (push CI's "9964 of 10000 cases";
+`TestSubmitterBehindTheRunnerLosesNoCase`).
 
 **Leases that learn** (branch `leaseslearn`, worker S10, 2026-11-30; `docs/design/leases.md`,
 `e2e/BENCH.md` "Branch `leaseslearn`"). Done: a lease's ceiling (`${memoryBytes}`, the cgroup cap,

@@ -44,6 +44,7 @@ Workbench:
 - [sql.md](sql.md): SQL schemas and migrations as graph anchors
 - [mcp.md](mcp.md): the MCP server and its tools
 - [agents.md](agents.md): `jk agents` and the hook
+- [remote-cache.md](remote-cache.md): sharing step results between machines, and what never leaves yours
 
 JumpKick Java:
 - [java/README.md](java/README.md): the build tool
