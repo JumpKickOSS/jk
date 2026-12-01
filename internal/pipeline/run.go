@@ -185,7 +185,15 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 	if err := ls.legacyLockStop(verb, os.Getenv); err != nil {
 		return configFailure(emit, err), nil
 	}
-	if verb == "lock" {
+	if verb == "lock" && ls.legacy != nil {
+		// The old file is set aside while the packs read the workspace, so they read it as the
+		// migrated workspace it becomes (a pack that read the old lock as its own would read the
+		// members its old way), and put back unless the new lock is written.
+		restore, err := ls.setAside()
+		if err != nil {
+			return configFailure(emit, err), nil
+		}
+		defer restore()
 		ls.adoptLegacy(locks, modes)
 	}
 	if ls.lock != nil {
@@ -220,6 +228,15 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 		if errors.As(err, &pe) {
 			for _, d := range pe.Diagnostics {
 				r.diagnostic("", "", d.Diagnostic)
+			}
+			if verb == "lock" && ls.legacy != nil && len(pe.Locks) > 0 {
+				// Converting an old lock where some members are refused (a member this jk does not
+				// build): the members that resolved keep their pins in the new lock, recorded as
+				// not fresh, so the next resolve takes them as preferences; the refused are named
+				// above and the job still fails.
+				if wrote, err := ls.write(&pack.Plan{Locks: pe.Locks}); err == nil && wrote {
+					emit(&protocol.Note{Text: "wrote " + workspace.LockName + " for the members that resolved; the members refused above are not in it"})
+				}
 			}
 			for _, prob := range pe.Problems {
 				r.diagnostic("", "", protocol.Diagnostic{Severity: protocol.SeverityError, Message: prob, Code: "core:plan"})

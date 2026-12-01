@@ -135,6 +135,9 @@ type PlanError struct {
 	// Missing are members a planned member depends on (by its pack's member/read) that the
 	// request did not include; a caller may plan again with them added.
 	Missing []string
+	// Locks are the lock sections the packs answered before a resolve-only plan failed (some
+	// members resolved, others were refused): what a caller converting an old lock may keep.
+	Locks map[string]json.RawMessage
 }
 
 func (e *PlanError) Error() string {
@@ -335,7 +338,7 @@ func (m *Manager) plan(ctx context.Context, req PlanRequest, ps *planSession) (*
 
 	if req.ResolveOnly {
 		if hasErrors(plan.Diagnostics) || len(problems) > 0 {
-			return nil, &PlanError{Problems: problems, Diagnostics: plan.Diagnostics, Missing: missing}
+			return nil, &PlanError{Problems: problems, Diagnostics: plan.Diagnostics, Missing: missing, Locks: plan.Locks}
 		}
 		// A resolution that asks for them (the IDE model) binds the toolchains too.
 		if req.Bind != nil && req.BindResolved {

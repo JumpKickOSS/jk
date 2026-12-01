@@ -160,12 +160,7 @@ func TestLegacyLockStopsAndIsAdopted(t *testing.T) {
 		t.Fatal(err)
 	}
 	ls := &lockState{file: file, inputs: map[string]string{"java": "sha256:" + strings.Repeat("a", 64)}}
-	if l, err := readLockCached(file); err == nil {
-		ls.lock = l
-	} else {
-		ls.foreign = err
-		errors.As(err, &ls.legacy)
-	}
+	ls.readFile()
 	if ls.legacy == nil || ls.legacy.GeneratedBy != "jk 0.53.0" {
 		t.Fatalf("not recognised: %v", ls.foreign)
 	}
@@ -195,13 +190,36 @@ func TestLegacyLockStopsAndIsAdopted(t *testing.T) {
 	if _, ok := locks["rust"]; ok {
 		t.Errorf("an update was handed the old lock")
 	}
+	// Set aside while the packs read the workspace; put back when no lock was written.
+	restore, err := ls.setAside()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(file); err == nil {
+		t.Fatal("the old lock is still in the packs' sight")
+	}
+	// jkd stopped mid-way: the set-aside file is still the workspace's lock.
+	again := &lockState{file: file}
+	again.readFile()
+	if again.legacy == nil || again.legacy.File != file || again.legacyLockStop("build", none) == nil {
+		t.Fatalf("a conversion left half-way was not taken for the old lock: %v", again.foreign)
+	}
+	restore()
+	if b, err := os.ReadFile(file); err != nil || string(b) != old {
+		t.Fatalf("the old lock was not put back: %v", err)
+	}
+	restore, _ = ls.setAside()
 	ls.replace = true
 	plan := &pack.Plan{Locks: map[string]json.RawMessage{"java": json.RawMessage(`{"members":{".":"x"}}`)}}
 	if wrote, err := ls.write(plan); !wrote || err != nil {
 		t.Fatalf("jk lock did not write over it: %v %v", wrote, err)
 	}
+	restore()
 	if l, err := workspace.ReadLock(file); err != nil || len(l.Packs["java"]) == 0 {
 		t.Fatalf("not this jk's lock after jk lock: %v", err)
+	}
+	if _, err := os.Stat(file + legacyAside); err == nil {
+		t.Error("the set-aside old lock was left after the new one was written")
 	}
 	other := &lockState{foreign: errors.New("x")}
 	if other.legacyLockStop("build", none) != nil {

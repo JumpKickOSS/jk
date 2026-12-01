@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -52,12 +53,7 @@ func readLockState(w *workspace.Workspace, freshen bool) (*lockState, map[string
 			ls.packMembers[p] = append(ls.packMembers[p], id)
 		}
 	}
-	if l, err := readLockCached(ls.file); err == nil {
-		ls.lock = l
-	} else {
-		ls.foreign = err
-		errors.As(err, &ls.legacy)
-	}
+	ls.readFile()
 	locks := map[string]json.RawMessage{}
 	modes := map[string]string{}
 	for pk, in := range ls.inputs {
@@ -77,6 +73,25 @@ func readLockState(w *workspace.Workspace, freshen bool) (*lockState, map[string
 		}
 	}
 	return ls, locks, modes
+}
+
+// readFile reads the lock file into ls: this jk's lock, or the foreign file's error (and the old
+// lock, when jk 0.60 or earlier wrote it).
+func (ls *lockState) readFile() {
+	if l, err := readLockCached(ls.file); err == nil {
+		ls.lock = l
+	} else {
+		ls.foreign = err
+		errors.As(err, &ls.legacy)
+	}
+	if ls.lock == nil && ls.legacy == nil {
+		// A conversion that never finished (jkd stopped mid-way) left the old lock set aside and
+		// none in its place: it is still the workspace's lock.
+		if le := workspace.LegacyLock(ls.file + legacyAside); le != nil {
+			le.File = ls.file
+			ls.foreign, ls.legacy = le, le
+		}
+	}
 }
 
 // write stores the sections the plan's packs answered, when any differs from what the lock holds
@@ -210,6 +225,30 @@ func (ls *lockState) legacyLockStop(verb string, getenv func(string) string) err
 		return nil
 	}
 	return ls.legacy
+}
+
+// legacyAside is the suffix of the old lock's name while jk lock converts it.
+const legacyAside = ".old"
+
+// setAside moves the old lock out of the packs' sight for the conversion, and returns what puts it
+// back: unless the new lock was written, the old file returns to its name; once it was, the set
+// aside copy is removed (version control keeps the old one).
+func (ls *lockState) setAside() (func(), error) {
+	aside := ls.file + legacyAside
+	if _, err := os.Stat(ls.file); err == nil {
+		if err := os.Rename(ls.file, aside); err != nil {
+			return nil, fmt.Errorf("%s: setting the old lock aside for its conversion: %w", workspace.LockName, err)
+		}
+	}
+	lockReads.Delete(ls.file)
+	return func() {
+		lockReads.Delete(ls.file)
+		if l, err := workspace.ReadLock(ls.file); err == nil && l != nil {
+			_ = os.Remove(aside)
+			return
+		}
+		_ = os.Rename(aside, ls.file)
+	}, nil
 }
 
 // adoptLegacy hands each resolving pack without a section of its own the old lock's text, as
