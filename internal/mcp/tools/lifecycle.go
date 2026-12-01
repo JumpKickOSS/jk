@@ -66,7 +66,9 @@ func (s *Set) newTool() mcp.Tool {
 		mcp.P("standalone", mcp.Boolean("A project of its own even inside a workspace")),
 		mcp.P("preview", mcp.Boolean()),
 	}
-	spec := mcp.Spec{Name: "new", Description: newDescription, Input: withGoal(props)}
+	// name and template are paths too: confined like dir (a template may be a local directory,
+	// which is read; name is where the project is written).
+	spec := mcp.Spec{Name: "new", Description: newDescription, Input: withGoal(props), Paths: []string{"name", "template"}}
 	return &tool{spec, func(ctx context.Context, c *mcp.Call) (mcp.Result, error) {
 		if s.b.Lifecycle == nil {
 			return mcp.ErrorText(unavailable("new") + "\n"), nil
@@ -90,6 +92,11 @@ func (s *Set) newTool() mcp.Tool {
 		if dir == "" {
 			return mcp.Result{}, mcp.InvalidParams("new: requires arguments.dir, where the project goes")
 		}
+		// The confinement check reads a path lexically; the file system resolves a link before a
+		// `..` after it. A name is a directory under dir, so neither absolute nor climbing.
+		if escapesDir(name) {
+			return mcp.Result{}, mcp.InvalidParams("new: name is the project's directory under dir: no absolute path and no ..")
+		}
 		params := map[string]string{}
 		if m, ok := c.Args["params"].(map[string]any); ok {
 			for k, v := range m {
@@ -102,6 +109,9 @@ func (s *Set) newTool() mcp.Tool {
 		tmpl := c.Str("template")
 		if tmpl == "" {
 			tmpl = "app"
+		}
+		if !strings.Contains(tmpl, "://") && (strings.HasPrefix(tmpl, "~") || hasDotDot(tmpl)) {
+			return mcp.Result{}, mcp.InvalidParams("new: a template path stays in the workspace: no ~ and no ..")
 		}
 		a, err := s.b.Lifecycle.New(ctx, NewProject{Dir: dir, Target: joinPath(dir, name), Name: name, Template: tmpl,
 			Lang: c.Str("lang"), Layout: c.Str("layout"), Params: params, NoMember: c.Flag("standalone"), Preview: c.Flag("preview")})
@@ -186,6 +196,21 @@ func (s *Set) importTool() mcp.Tool {
 		}
 		return mcp.Text(b.String()), nil
 	}}
+}
+
+// escapesDir reports a path that is absolute (either separator style, or a drive) or climbs.
+func escapesDir(p string) bool {
+	return strings.HasPrefix(p, "/") || strings.HasPrefix(p, `\`) || (len(p) > 1 && p[1] == ':') || hasDotDot(p)
+}
+
+// hasDotDot reports a `..` segment (either separator style).
+func hasDotDot(p string) bool {
+	for _, seg := range strings.FieldsFunc(p, func(r rune) bool { return r == '/' || r == '\\' }) {
+		if seg == ".." {
+			return true
+		}
+	}
+	return false
 }
 
 // joinPath is p under dir unless p is absolute (either separator style).
