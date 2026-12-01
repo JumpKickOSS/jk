@@ -381,7 +381,13 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   **Branch `pluginspi`**: third-party build plugins (`[java.plugins]`, pinned by path and sha256)
   run through the plugin bridge once `jk trust plugin sha256:<hex>` trusted their bytes, and are
   refused before anything of the plugin loads until then; 05-recipes/plugins/jk-plugin builds and
-  runs with its pin moved to the jar the Go jk builds (a jk-examples patch, not pushed). Every other absent or partial row is marked "not needed for the first
+  runs with its pin moved to the jar the Go jk builds (a jk-examples patch, not pushed). **Branch `examples2`** (`e2e/BENCH.md` "Branch `examples2`"): the earlier
+  counts were taken on a stale jk-examples checkout; on its upstream main (`907caf8`, pins at jk
+  0.53.0, a root `jk.toml`), each scenario from a clean private home: **41 of 49 on main, 44 of 49
+  after** (with `batteries3`'s Grails and IntelliJ, and jk-examples' supply-chain allow list, pushed),
+  **Android ×2 refused as documented** (the owner's decision, decision 7), 3 failing: variants and
+  jk-plugin on jk 0.52+'s `-SNAPSHOT` jar names (the Go jk names the declared version; a ticket),
+  from-maven on Central's HTTP 429 for Maven itself. jk 0.60.0 passes 42 of 47 on the same tree. Every other absent or partial row is marked "not needed for the first
   release" in `docs/parity.md`. Three Go repositories with no `jk.toml` (one module, cgo, a
   `go.work` of 18 modules) build, test, answer graph questions and wire agents; the first graph
   answer after `jk build` now has the exact facts of what was built (cobra 14 of 14 verified, was

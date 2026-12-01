@@ -5528,3 +5528,61 @@ when its tests run, and the second run ran none. Loss, unread: helm's second run
 against go's 0.66–0.76. jk's plan took 44 ms of it; the rest is the go command answering 39
 packages `(cached)` inside the step, at load 12–16 (the branch's own run had it at 1.1–1.2
 against 1.1).
+
+## Branch `examples2`: jk-examples at its upstream main, Android refused (2026-12-01, worker S68)
+
+The earlier count ("40 of 49", section 10 of `docs/parity-audit.md`) was taken on a stale local
+checkout of jk-examples (`8e647d8`, pins at jk 0.51.1). Upstream main is `907caf8`: pins at jk
+0.53.0, a root `jk.toml` grouping the examples, 175 files different. Every scenario was run again
+on it through `TestJavaDayOneExamples`, now **one subtest per scenario, each from a clean private
+home** (its own jkd, stores copied from the machine's, Central allowed), the two `setup.sh`
+scenarios set up by the harness. One run each. The old Java-only jk 0.60.0 ran each scenario's
+`check` list as written, in a copy of the scenario, from a fresh private home (a reflinked copy of
+one seeded with the machine's `~/.m2`, its JDKs and the library registry `jk` keeps in its store;
+without that registry seven scenarios stop at "unknown library", the private home's artifact).
+"Pass" counts as section 8 of `docs/parity-audit.md` does (a program that asks for its arguments
+or a database `jk dev` starts, two-frontends' plain `jk run` asking which program, javafx's
+`DISPLAY`). Before: Go jk on main `0d45899f`, jk-examples `907caf8`, this machine (loads 2–17,
+the run moved off the heavy lock part-way and resumed). After: this branch (main `60767476` with
+`batteries3`'s Grails and IntelliJ, plus the Android refusal), jk-examples branch `go-jk-0-70`
+(`907caf8` + 2 commits), on `bocaminipc-2` (loads 0.5–1, network-bound) and the three Docker
+scenarios on this machine (`bocaminipc-2` has no Docker).
+
+| | Go jk before | Go jk after | jk 0.60.0 (bar) |
+|---|---|---|---|
+| pass every check | **41 of 49** | **44 of 49** | 42 of 47 (netty, nowinandroid not run) |
+| refused as documented | — | 2 (hello-compose, nowinandroid) | — |
+| fail | 8 | 3 | 5 |
+
+| scenario | Go jk before | Go jk after | jk 0.60.0 |
+|---|---|---|---|
+| 02-services/grails-app | not built: `[grails]` battery | pass (lock, build, 5 cases, serves, guard) | pass |
+| 05-recipes/plugins/intellij-plugin | not built: `[intellij]` battery | pass (build 2m15s, 3 cases, guard, the plugin zip) | the zip check fails: jk 0.60.0 names it `sort-lines-1.0.0-SNAPSHOT.zip` |
+| 05-recipes/supply-chain | `jk deny`: `dataflow-errorprone` GPL-2.0-with-classpath-exception | pass (jk-examples' allow list) | `jk deny` the same; pass with the allow list |
+| 04-clients/hello-compose | exit 6, "the [android] battery … is not supported by the Java pack yet" (no member named) | **refused as documented**: "hello-compose: not built: Android is not built by this release of JumpKick (its [android] table): build it with Gradle and the Android Gradle Plugin meanwhile; …" | fails at the Android SDK licence (documented: the root leaves it out) |
+| 04-clients/nowinandroid | the same, 27 times; `run.sh`: `jk android` exit 64 | **refused as documented**: each Android member named; `run.sh`'s `jk android licenses` says "jk android: not run: Android is not built by this release …" | not run (weekly, needs the SDK) |
+| 05-recipes/packaging/variants | `run.sh`: no `target/variants-cli-1.0.0-SNAPSHOT-all.jar` | the same | pass |
+| 05-recipes/plugins/jk-plugin | consumer: `../hello-plugin/target/hello-plugin-0.1.0-SNAPSHOT.jar` is not a readable file | the same | pass |
+| 05-recipes/migrate/from-maven | `jk mvn -q verify`: Maven 3.9.16 from Central, HTTP 429 | the same (three tries, two machines; passed in section 10's rerun) | pass |
+| 05-recipes/packaging/assembly, profiles-vs-variants | pass | pass | their checks fail: jk 0.60.0 writes `…-SNAPSHOT-all.jar` |
+| ports/netty | its check (`run.sh`) passes; the harness's extra `jk test` fails `NioUdtByteRendezvousChannelTest.basicEcho` (byte counts, both runs) | the same | not run |
+| the other 38 | pass | pass | pass |
+
+**What jk 0.52 and later name a build.** Three of the five failures on either side are one
+difference: jk 0.52+ builds every module as `<version>-SNAPSHOT` except under `jk release` and
+`jk publish` (`SnapshotQualifier`, in `packs/java/jvm/shared/core`, and `ReleaseSession`), so its
+jars are `…-1.0.0-SNAPSHOT.jar`; the Go jk's Java pack names them with the declared version.
+jk-examples spells both (variants and jk-plugin the snapshot names, assembly, profiles-vs-variants
+and intellij-plugin the plain ones). A ticket, not fixed here.
+
+**The plugin's jar.** The Go jk builds hello-plugin (SDK 0.53.0) byte-for-byte the same in three
+fresh homes on two machines: `hello-plugin-0.1.0.jar`, sha256
+`f408b2e79fd8596b2955d015c5e53b9db946f2d5de161c27ecc361bdcaccbe29`. jk 0.60.0's jar (the
+`-SNAPSHOT` name) hashes to the scenario's committed pin `d4868d0c…`, which jk 0.53.0 wrote: the
+consumer passes under jk 0.60.0 as committed, and the pin was not moved.
+
+**A repeat `jk test -g` (JK-A61NN).** On hotel-reservations, after the first `jk test -g` (37
+cases, 21 s), the same command again took 14.5 s: core's and service's integration suites replay
+(cached), rest's (`backend/rest`, 13.8 s) and the guard step (0.26 s) run again. Quarkus's repeat
+`-g` replays (11 s → 0.2 s), as do `jk test -s e2e` (35.4 s → 0.2 s) and test/migrations'
+integration suite (6.1 s → 0.1 s). So the two-level test key fixed it but for one suite.

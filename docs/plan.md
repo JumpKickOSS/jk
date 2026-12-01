@@ -2467,6 +2467,24 @@ JK-CW7TG, JK-VWP0P, JK-BHPS8; `docs/design/release.md`, "CI" and "The merge gate
 - Not verified until GitHub runs it: the cache paths and sizes, the guard's wall on a 4-vCPU
   runner, the suite's peak there.
 
+**jk-examples at its upstream main; Android refused (branch `examples2`, worker S68, JK-QD2T3,
+JK-SEGFA, 2026-12-01).** `TestJavaDayOneExamples` runs each scenario in a subtest of its own from a
+clean private home, runs an upstream checkout's `setup.sh` when the network is allowed (netty and
+nowinandroid build from their checkouts, not the overlay), logs each built jar's sha256, repeats a
+test check with `JK_E2E_DAYONE_REPEAT=1`, and counts a scenario whose `scenario.toml` says
+`refused = "<text>"` as refused as documented when a step says that text (jk-examples' convention,
+added with this branch; its `scripts/scenarios.py check` does the same). On jk-examples' upstream
+main: 41 of 49 before, 44 of 49 after, the two Android scenarios refused as documented
+(`e2e/BENCH.md` "Branch `examples2`"). Android (the owner's decision of 2026-12-01: not carried by
+0.70.0) stops before any work everywhere: a member's `[android]` table (`PH/Unsupported`: the
+member named, the reason, Gradle and AGP meanwhile, decision 7), `jk import` of a Gradle build that
+applies AGP (`PH/Android.gradleFiles` reads the scripts and `gradle/*.versions.toml`, nothing runs
+and nothing is written) and `jk android` (a program the pack lists and refuses in `tool/resolve`);
+a battery refused at the manifest read now names its member. Tests: `TestJavaRefusesAndroid`,
+`TestJavaSaysWhatItDoesNotBuild/android`, `AndroidTest`. Not done: jk 0.52+'s `-SNAPSHOT` naming of
+every build but release and publish (two scenarios); rest's integration suite in hotel-reservations
+reruns on a repeat `jk test -g` (JK-A61NN, the other suites replay).
+
 ## 9. Risks
 
 | Risk | Guard |
