@@ -85,8 +85,10 @@ func TestEditKeepsOtherFilesExactUses(t *testing.T) {
 	}
 	writeIntReport(t, report, srcA, srcBI)
 	v := view()
-	if !slices.Equal(v.Uncompiled["m"], []string{"m/src/Fixture.java", "m/src/test/ATest.java"}) {
-		t.Fatalf("uncompiled %v", v.Uncompiled)
+	// The fixture sits among the sources the compile read, older than its report: the compile
+	// left it out, and no build compiles it (leftOut). The test source's tree no report covers.
+	if !slices.Equal(v.Uncompiled["m"], []string{"m/src/test/ATest.java"}) || !v.Graph.NoBuild("m/src/Fixture.java") {
+		t.Fatalf("uncompiled %v, NoBuild(Fixture) %v", v.Uncompiled, v.Graph.NoBuild("m/src/Fixture.java"))
 	}
 	// The test source may be one a build with the tests compiles: not fresh, unless a passing
 	// compile of the tests left it without facts.
