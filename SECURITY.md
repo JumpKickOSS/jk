@@ -53,9 +53,15 @@ there is no boundary, this document says so.
   - Toolchain uninstall asks a person through the decision queue, when the agent host supports
     asking (an MCP host without elicitation is taken at its word).
 
-  **Not confined:** the dashboard's own HTTP routes (`GET /api/project?dir=`, `/api/history?dir=`)
-  take any directory from the token holder; the `[agent]` table lives in the home, which an agent
-  with a shell can edit like any of your files. The builds themselves are not sandboxed (below).
+  A refusal tells the agent to ask you; it does not tell it how to lift the guard.
+
+  **Not confined:** the HTTP token is your credential, not an agent's. Whoever holds it can use
+  the dashboard's routes with any directory (`GET /api/project?dir=`, `/api/history?dir=`,
+  `POST /api/jobs` within the verb allow-list) and answer decisions (`POST /api/decisions/{id}`),
+  as the dashboard does for you. `jk mcp` reads it for the agent and keeps it out of the agent's
+  configuration; an agent that can read your files can read it too. The `[agent]` table lives in
+  the home, which an agent with a shell can edit like any of your files. The builds themselves are
+  not sandboxed (below).
 
 ## Decisions that grant authority
 
@@ -64,20 +70,20 @@ yours once made.
 
 | You do this | It grants | Note |
 |---|---|---|
-| Run the daemon (any jk command does) | Every process running as you can open its socket (`<home>/daemon/jkd.sock`, mode 0600 in a 0700 directory) and use every method | No peer-credential check, and no authentication beyond the socket's mode. On Windows (or `JK_DAEMON_TRANSPORT=tcp`) the transport is loopback TCP with an HMAC handshake over a token file only you can read |
-| Leave the HTTP front on (the default) | Anything holding `<home>/daemon/jkd.http-token` can use the REST API, the dashboard and MCP at `/mcp` | It binds `127.0.0.1` only, and a non-loopback address is refused. Host checks (DNS rebinding) and Origin checks (cross-site pages) run before the token is read. No CORS headers are ever sent. Turn it off with `--no-http`, `JK_HTTP=0` or `[daemon] http = false` |
+| Run the daemon (any jk command does) | Every process running as you can open its socket (`<home>/daemon/jkd.sock`, mode 0600 in a 0700 directory) and use every method | No peer-credential check, and no authentication beyond the socket's mode. A home whose path is too long for a socket puts it in `jk-<uid>` under `$XDG_RUNTIME_DIR` or the temp directory; the daemon and the client both refuse that directory unless you own it and nobody else can open it. On Windows (or `JK_DAEMON_TRANSPORT=tcp`) the transport is loopback TCP with an HMAC handshake over a token file only you can read |
+| Leave the HTTP front on (the default) | Anything holding `<home>/daemon/jkd.http-token` can use the REST API, the dashboard and MCP at `/mcp` | It binds `127.0.0.1` only, and a non-loopback address is refused. Host checks (DNS rebinding) and Origin checks (cross-site pages) run before the token is read. No CORS headers are ever sent. A loopback port belongs to no user: on a machine other people log in to, the dashboard's origin (`http://127.0.0.1:<port>`) is only yours while jkd holds the port, so prefer `--no-http` there. Turn it off with `--no-http`, `JK_HTTP=0` or `[daemon] http = false` |
 | `jk web` | Prints a URL carrying the token in its fragment; `jk web -O jsonl --with-token` prints the token | The dashboard keeps it in the browser's storage for that origin |
 | `jk agents` (or `JK_AGENTS=all`) | Writes MCP and permission entries into the agent hosts' config files: `.mcp.json`, `.claude/settings.json`, Cursor, VS Code, Gemini (`"trust": true`), opencode, and AGENTS.md/CLAUDE.md | Claude Code may run jk's read, build, test and code verbs unasked (`Bash(jk build)`, `Bash(jk build *)`, … for each; the list is `agents.AllowedVerbs`). `publish`, `release`, `install`, `uninstall`, `image`, `self`, `repo`, `auth`, `decide`, `trust`, `daemon`, `tool` and `agents` go in `permissions.ask`, which wins over a broader allow rule of yours; every other verb asks as the host's default does. The every-verb `Bash(jk *)` older jk wrote is taken out. MCP's tools are allowed (`mcp__jk`): their outward jobs wait on a decision (above) |
 | `jk repo login` | Stores a registry or publishing credential in `<home>/creds/` (owner-only; refused when group or others can read it) | Sent only to the origin it is bound to. The CLI writes the file, so the secret never crosses the socket |
-| `JK_GPG_PASSPHRASE`, `JK_CACHE_REMOTE_TOKEN` in your environment | Publishing signatures and remote-cache writes | The passphrase goes only to the publish action, in the environment of the job that asked for it; no process jkd keeps running holds it, the daemon included. The remote-cache token stays in the daemon's environment (its remote cache reads it) and reaches no pack host or worker (`internal/minenv`: `Of`, `ForChildren`). Every other `JK_*` variable still reaches them. A publish from MCP carries no environment, so it signs nothing |
-| `JK_CACHE_REMOTE` / `[cache] remote` (user settings only, never a project's) | Reads of action outputs from that service; uploads only under CI or `remote-write`, never for a pull request | You trust the service to hand back correct outputs |
+| `JK_GPG_PASSPHRASE`, `JK_CACHE_REMOTE_TOKEN` in your environment | Publishing signatures and remote-cache writes | The passphrase goes only to the publish action, in the environment of the job that asked for it; no process jkd keeps running holds it, the daemon included. The remote-cache token stays in the daemon's environment (its remote cache reads it) and reaches no pack host, worker, job or app (`internal/minenv`: `Of`, `ForChildren`; a CLI job's environment drops it, and drops the passphrase unless the job publishes). Every other `JK_*` variable still reaches them. A publish from MCP carries no environment, so it signs nothing |
+| `JK_CACHE_REMOTE` / `[cache] remote` (user settings only, never a project's) | Reads of action outputs from that service; uploads only under CI or `remote-write`, never for a pull request (told by GitHub, GitLab, CircleCI and Buildkite variables: on another CI, set `JK_CACHE_REMOTE_WRITE=0` for untrusted runs) | Keys are computed here and every blob is checked against its digest, but which outputs a key maps to is the service's word: write access to it is the power to run code on every machine that reads it |
 | `JKD_PPROF=host:port` | Go profiling on loopback, including heap contents (your source) and the command line, to a request carrying the HTTP token (`Authorization: Bearer`, or `?token=`) | Opt-in diagnostics. Any local user can reach a loopback port, so the token is required |
 | `JKD_HEAP_PEAKS=<dir>` | Heap profiles written to that directory, readable by others (0755 directory, default file mode) | Opt-in diagnostics |
 | `JK_DAEMON_EXE`, `--packs`, `JK_PACKS`, `<home>/packs` | Which executables the client starts as the daemon, and which pack hosts the daemon starts | Whoever can write these paths runs code as you |
 | `JK_RELEASES_URL`, `JK_RELEASE_KEYS`, `[release] trusted-keys` | Where `jk self update` and the installers fetch from, and which ed25519 keys they trust | The signatures are always checked, whatever the URL. A key you add is trusted as much as the built-in ones |
 | `jk daemon install-service` | A user-level systemd unit, LaunchAgent or logon task that starts jkd with the environment of the shell that installed it | Remove it with `jk daemon uninstall-service` |
 | `jk trust plugin sha256:<hex>` | A third-party build plugin a project declares under `[java.plugins]`, pinned by path and sha256, may run: its jar's JVM forks beside the Java pack for its declared steps (`<home>/state/trusted-plugins.toml`, the Java-only jk's file and format) | Until you trust that digest nothing of the plugin runs: the member is refused before it is planned, with the command to run, and no class of the jar is loaded (no describe, no static initialiser). Only the jar's `jk-plugin.toml` is read, as data. Trust is by the jar's bytes, never by a name or a group: a rebuilt or swapped jar is untrusted again, and the fork runs jk's store copy that was hashed, not the project's file. `jk trust remove` revokes; the next build refuses even when it is cached and started at once (the trust list and the jar are read by content when their stamps moved). A declared plugin may not take the id, table or alias of one of jk's own plugins (in any case): its member is refused as its manifest is read, before its lock is resolved, so nothing of it and nothing of jk's plugin of that name runs for it. A trusted plugin always runs in a JVM of its own, whatever its id, and the worker reads the trust list and hashes the jar again just before it forks (no cache). Only jk's own lint and Quarkus plugins run inside the Java pack's host, a closed set loaded only from the pack's own plugin folder, by real path as the host found it at start: no path, `..` or link a project writes is taken for one of them. A trusted plugin is not sandboxed: it reads and writes everything you can and may use the network. Its environment holds only `PATH`, `HOME`, user, locale, temp and `JAVA_HOME` variables: no `JK_*` variable and no token |
-| Open a repository you do not trust | Its build scripts, annotation processors, plugins, tests and generators run as you when you or an agent build or test it, and its text reaches the agent | This is what the boundaries above exist for, and they do not sandbox builds |
+| Open a repository you do not trust | Its build scripts, annotation processors, compiler plugins, tests, generators and package install scripts (`npm ci`) run as you when you or an agent build or test it, and its text reaches the agent. Once a workspace was built, a graph question (`jk code`, MCP `usages`, `find`, `query`) compiles changed and never-compiled members in the background, processors included. `jk import` of a Gradle build evaluates its build scripts | This is what the boundaries above exist for, and they do not sandbox builds |
 
 ## What the daemon reads, writes and sends
 
@@ -102,6 +108,11 @@ yours once made.
   - `.idea`, `.vscode` and `.bsp` from `jk ide`;
   - project files from `new`, `import` and `export`;
   - agent host files from `jk agents`.
+
+**Masks.** Output (events, the journal, `target/jk-results.md`) masks the values a `.env` declares
+and those of credential-named variables a manifest takes from the environment, six characters or
+longer. Another secret in your environment that a test prints is recorded as printed. Cache keys
+hold a digest of each variable a step read, never its value, and nothing of them is uploaded.
 
 **Sends.** Nothing that is not asked for: no telemetry, no analytics, no crash reports.
 - **Toolchain downloads**: go.dev for Go; the Java pack's JDK feed. Each archive is checked against
