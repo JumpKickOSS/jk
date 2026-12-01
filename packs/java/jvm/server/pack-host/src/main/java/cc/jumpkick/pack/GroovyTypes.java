@@ -79,9 +79,19 @@ final class GroovyTypes {
     private final Map<MethodNode, Set<LabelNode>> targets = new IdentityHashMap<>();
     private final Map<MethodNode, Map<Integer, List<VarInsnNode>>> stores = new IdentityHashMap<>();
 
+    private final List<ClassNode> compiled;
+    private boolean indexed;
+
     GroovyTypes(LangClasses cls, List<ClassNode> compiled) {
         this.cls = cls;
+        this.compiled = compiled;
         for (ClassNode cn : compiled) own.put(cn.name, cn);
+    }
+
+    /** The compile's field writes and by-name writes, read once, when a field's type is first asked (a Kotlin compile never asks). */
+    private void index() {
+        if (indexed) return;
+        indexed = true;
         for (ClassNode cn : compiled) {
             for (MethodNode m : cn.methods) {
                 for (AbstractInsnNode in : m.instructions) {
@@ -328,6 +338,7 @@ final class GroovyTypes {
 
     /** A field of the compile written once, from a value of an exact type, and by nothing else: that type. */
     private @Nullable Known field(String owner, String name, int hops) {
+        index();
         if (writtenByName.contains(name) || !own.containsKey(owner)) return null;
         List<Object[]> w = writes.get(owner + "\0" + name);
         if (w == null || w.size() != 1) return null;
