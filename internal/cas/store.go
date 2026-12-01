@@ -251,44 +251,6 @@ func (s *Store) stream(r io.Reader, want *Digest) (Info, error) {
 	return s.place(tmp, d, n)
 }
 
-// Stage writes everything r yields to a new staging file in the store, unhashed, for PlaceStaged:
-// a writer that must consume a stream in order (one pipe, many requests) stages the bytes and
-// leaves the hash and the placing to another goroutine. The caller owns the staged file until
-// PlaceStaged (which takes it whatever happens) or DropStaged.
-func (s *Store) Stage(r io.Reader) (tmp string, n int64, err error) {
-	f, tmp, err := createStaging(s.shaRoot, "stage")
-	if err != nil {
-		return "", 0, err
-	}
-	n, err = copyPooled(f, r)
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
-		os.Remove(tmp)
-		return "", n, err
-	}
-	return tmp, n, nil
-}
-
-// PlaceStaged hashes a file Stage wrote and stores it as PutVerified would: under want when the
-// bytes hash to it, else it is discarded and refused with a *MismatchError.
-func (s *Store) PlaceStaged(tmp string, want Digest) (Info, error) {
-	d, n, err := SumFile(tmp)
-	if err != nil {
-		os.Remove(tmp)
-		return Info{}, err
-	}
-	if d != want {
-		os.Remove(tmp)
-		return Info{}, &MismatchError{Want: want, Got: d, Size: n}
-	}
-	return s.place(tmp, d, n)
-}
-
-// DropStaged removes a file Stage wrote that will not be placed.
-func DropStaged(tmp string) { os.Remove(tmp) }
-
 // PutFile stores a copy of the file at src under the digest of the bytes the copy took. The copy
 // is staged first and the staged file, which nothing else writes, is what is hashed, so a source
 // rewritten during the put is stored under the hash of what was copied, never under another.
