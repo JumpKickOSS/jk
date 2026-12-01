@@ -1,9 +1,13 @@
 package e2e
 
 import (
+	"archive/zip"
+	"fmt"
+	"maps"
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -53,7 +57,8 @@ func seedPluginSDK(t *testing.T, repo string) {
 // plugin's class (its static initialiser leaves a mark in the fork's user.home). Trusted, its step
 // runs beside the pack and the consumer's program prints what it wrote. A rebuilt jar no longer
 // matches the pin; pinned anew, its digest is untrusted again; a revoke refuses the next build even
-// though every action of it is cached.
+// though every action of it is cached; a declared plugin taking a name of one of jk's own plugins is
+// refused as its manifest is read.
 func TestJavaThirdPartyPlugin(t *testing.T) {
 	repo := filepath.Join(t.TempDir(), "jumpkick-repo")
 	seedPluginSDK(t, repo)
@@ -157,5 +162,53 @@ func TestJavaThirdPartyPlugin(t *testing.T) {
 	r = e.jk(consumer, "build")
 	if r.code == 0 || !strings.Contains(r.stderr+r.stdout, "jk trust plugin sha256:"+sha2) {
 		t.Fatalf("revoked: want a refusal\n%s", r)
+	}
+
+	// A declared plugin that takes a name of one of jk's own plugins (its alias, or the id and table
+	// its jk-plugin.toml declares) is refused as its manifest is read: nothing of it, and nothing of
+	// jk's own plugin of that name, runs for it. Its jar holds the descriptor alone.
+	claims := []struct{ alias, id string }{{"quarkus", "hello"}, {"hello", "quarkus"}, {"hello", "LINT"}}
+	for i, c := range claims {
+		dir := filepath.Join(work, fmt.Sprintf("claimer%d", i))
+		claimJar := filepath.Join(dir, "claim.jar")
+		writeZip(t, claimJar, map[string]string{"jk-plugin.toml": "[plugin]\nid = \"" + c.id + "\"\ntable = \"" +
+			c.id + "\"\nversion = \"0.1.0\"\nsdk = \"" + sdkVersion + "\"\njk-compat = \">=0.13\"\n\n[code]\nprotocol-prefix = \"##C:\"\n"})
+		write(t, filepath.Join(dir, "src", "main", "java", "demo", "Main.java"), "package demo;\npublic class Main {}\n")
+		write(t, filepath.Join(dir, "jk.toml"), "name = \"claimer\"\nversion = \"0.1.0\"\n\n[java]\ngroup = \"demo\"\nversion = 25\n\n[java.plugins]\n"+
+			c.alias+" = { path = \"claim.jar\", sha256 = \""+sha256File(t, claimJar)+"\" }\n")
+		r := e.jk(dir, "build")
+		if r.code == 0 || !strings.Contains(r.stderr+r.stdout, "a name of one of jk's own plugins") ||
+			!strings.Contains(r.stderr+r.stdout, "plugin "+c.alias) {
+			t.Errorf("a declared plugin taking %q / %q: want a refusal as the manifest is read\n%s", c.alias, c.id, r)
+		}
+	}
+}
+
+// writeZip writes a zip (a jar) at file holding entries, by name.
+func writeZip(t *testing.T, file string, entries map[string]string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Create(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	z := zip.NewWriter(f)
+	names := slices.Sorted(maps.Keys(entries))
+	for _, n := range names {
+		w, err := z.Create(n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Write([]byte(entries[n])); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := z.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
 	}
 }

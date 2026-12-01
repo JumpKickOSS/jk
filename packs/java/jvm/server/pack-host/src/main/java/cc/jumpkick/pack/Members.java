@@ -298,6 +298,9 @@ final class Members {
                 build = read[1];
                 if (pass > 0 || build.plugins().isEmpty() || !ThirdPartyPlugins.materialize(dir, build)) break;
             }
+            // A declared plugin that takes a name of jk's own is refused here, before anything runs.
+            List<String> claims = ThirdPartyPlugins.claimsOfBuiltIns(dir, build);
+            if (!claims.isEmpty()) throw new IllegalStateException(String.join("\n", claims));
         } catch (JkBuildParseException | IOException | IllegalStateException e) {
             // A battery's table jk's model refuses for want of the plugin (none is installed in
             // the pack): say that the pack does not build it, not that a plugin is missing.

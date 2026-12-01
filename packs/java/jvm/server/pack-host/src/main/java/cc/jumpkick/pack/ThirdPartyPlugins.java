@@ -29,9 +29,11 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
@@ -185,6 +187,60 @@ final class ThirdPartyPlugins {
                 : "plugin " + d.alias() + " (" + d.coordinateWithVersion() + ", sha256 " + d.sha256() + ")";
         return what + " is not trusted to run build code on this machine; nothing of it ran."
                 + " Trust it first: jk trust plugin " + trustKey(d);
+    }
+
+    /**
+     * The names jk's own plugins answer to, lower-cased: every built-in plugin's id and table, the
+     * plugins laid down beside the pack and the ones that may run in the pack host. A declared
+     * plugin takes none of them, as its alias, its id or its table ({@link #claimsOfBuiltIns}).
+     */
+    static Set<String> builtInNames() {
+        Set<String> out = new TreeSet<>();
+        for (Map.Entry<String, String> e : PluginTableRegistry.builtInTables().entrySet()) {
+            out.add(lower(e.getKey()));
+            out.add(lower(e.getValue()));
+        }
+        for (String id : Plugins.bundled().keySet()) out.add(lower(id));
+        for (String id : Plugins.CARRIED) out.add(lower(id));
+        for (String id : InHostPlugins.IDS) out.add(lower(id));
+        return out;
+    }
+
+    private static String lower(String s) {
+        return s.strip().toLowerCase(Locale.ROOT);
+    }
+
+    /**
+     * Why each of {@code b}'s declared plugins that claims one of jk's own plugins' names may not
+     * be read (empty: none does): its alias, or the id or table its {@code jk-plugin.toml} declares
+     * (data read from the verified jar, never a class), in any case. The member is refused as its
+     * manifest is read, before its lock is resolved and before anything is forked or loaded: a
+     * declared {@code quarkus} would otherwise have made the lock's closure fork jk's own Quarkus
+     * worker for it before the planner's gate refused it.
+     */
+    static List<String> claimsOfBuiltIns(Path moduleDir, JkBuild b) {
+        if (b.plugins().isEmpty()) return List.of();
+        Set<String> builtIns = builtInNames();
+        List<String> out = new ArrayList<>();
+        for (PluginDeclaration d : b.plugins()) {
+            List<String> claims = new ArrayList<>();
+            if (builtIns.contains(lower(d.alias()))) claims.add("the alias `" + d.alias() + "`");
+            PluginDescriptor manifest = d.isPathPin()
+                    ? PluginDescriptorStore.manifestFor(moduleDir, d).orElse(null)
+                    : null;
+            if (manifest != null && builtIns.contains(lower(manifest.id())))
+                claims.add("the id `" + manifest.id() + "`");
+            if (manifest != null
+                    && builtIns.contains(lower(manifest.table()))
+                    && !lower(manifest.table()).equals(lower(manifest.id())))
+                claims.add("the table [" + manifest.table() + "]");
+            if (claims.isEmpty()) continue;
+            out.add("plugin " + d.alias() + ": [java.plugins] " + d.alias() + " takes " + String.join(" and ", claims)
+                    + ", a name of one of jk's own plugins; a third-party plugin may not take a built-in plugin's"
+                    + " id, table or alias. Rename it (the alias here, and the id and table of its jk-plugin.toml)."
+                    + " Nothing of it ran");
+        }
+        return out;
     }
 
     /** What the gate decided for a member: why it is not built (empty: it is), and the files that decided. */
