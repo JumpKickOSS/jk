@@ -25,6 +25,9 @@ func TestJavaSelectUnderTestExtraSrc(t *testing.T) {
 		t.Fatal(err)
 	}
 	write(t, filepath.Join(dir, "jk.toml"), string(b)+"\n[java.test]\nextra-src = [\"qa\"]\n")
+	if err := os.MkdirAll(filepath.Join(dir, "qa/com/example"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	write(t, filepath.Join(dir, "qa/com/example/LoneTest.java"), `package com.example;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
