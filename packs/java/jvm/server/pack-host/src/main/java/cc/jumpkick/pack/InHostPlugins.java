@@ -26,6 +26,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
@@ -48,18 +49,28 @@ final class InHostPlugins {
 
     private InHostPlugins() {}
 
-    /** The plugins that run here: their workers do nothing but fork a tool and read its output. */
+    /**
+     * The plugins that may run here, a closed list of jk's own: their workers do nothing but fork a
+     * tool and read its output, and their jars are the ones {@code assemble.sh} lays down beside the
+     * pack ({@link Plugins#classpath}). A plugin from anywhere else (a third party's, a workspace's)
+     * never loads into this JVM, whatever id it takes: it runs in a worker of its own.
+     */
     static final Set<String> IDS = Set.of("lint", "quarkus");
 
-    /** Whether plugin {@code id} runs in this JVM. */
+    /** Whether plugin {@code id} may run in this JVM: one of {@link #IDS}. */
+    static boolean allowed(String id) {
+        return IDS.contains(id);
+    }
+
+    /** Whether plugin {@code id} runs in this JVM: {@link #allowed}, and not forked by {@code JK_PACK_PLUGINS_IN_HOST=0}. */
     static boolean runsHere(String id) {
-        return IDS.contains(id)
+        return allowed(id)
                 && EnvValues.parseBool(ProcessEnv.get("JK_PACK_PLUGINS_IN_HOST"))
                         .orElse(true);
     }
 
     /** A plugin's classes, loaded once: its loader and the reflective handles a run needs. */
-    private record Loaded(
+    record Loaded(
             ClassLoader loader,
             Class<?> pluginType,
             Method manifest,
@@ -84,14 +95,45 @@ final class InHostPlugins {
             BooleanSupplier cancelled,
             @Nullable ChildPeak peak)
             throws IOException, InterruptedException {
-        Loaded l = loaded(id);
+        if (!allowed(id)) throw new IllegalArgumentException("plugin " + id + " is not one of jk's in-host plugins");
+        return run(loaded(id, () -> Plugins.classpath(id)), id, prefix, spec, lines, cancelled, peak);
+    }
+
+    /**
+     * {@link #run(String, String, Path, PluginFork.Lines, BooleanSupplier, ChildPeak)} of plugin
+     * classes already loaded. Once {@code cancelled} holds, every process the run started is killed
+     * with what it started, any it starts after is killed as it starts, and the run's thread is
+     * interrupted, so a plugin that waits on anything else returns too: a cancelled step holds no
+     * thread of this JVM and no process.
+     */
+    static PluginFork.Result run(
+            Loaded l,
+            String id,
+            String prefix,
+            Path spec,
+            PluginFork.Lines lines,
+            BooleanSupplier cancelled,
+            @Nullable ChildPeak peak)
+            throws IOException, InterruptedException {
         List<Process> started = new CopyOnWriteArrayList<>();
+        Thread self = Thread.currentThread();
+        // Guards the run's thread: interrupted only while the run is on it, never after it returned.
+        Object running = new Object();
+        AtomicBoolean live = new AtomicBoolean(true);
+        AtomicBoolean killed = new AtomicBoolean();
         Future<?> watch = JkThreads.io().submit(() -> {
             try {
                 while (!Thread.currentThread().isInterrupted()) {
-                    if (cancelled.getAsBoolean()) {
-                        for (Process p : started) PluginFork.killTree(p);
-                        return;
+                    if (killed.get() || cancelled.getAsBoolean()) {
+                        boolean first = !killed.getAndSet(true);
+                        for (Process p : started) {
+                            if (p.isAlive() || p.descendants().findAny().isPresent()) PluginFork.killTree(p);
+                        }
+                        if (first) {
+                            synchronized (running) {
+                                if (live.get()) self.interrupt();
+                            }
+                        }
                     }
                     TimeUnit.MILLISECONDS.sleep(PluginFork.CANCEL_POLL_MS);
                 }
@@ -99,7 +141,6 @@ final class InHostPlugins {
                 // the run ended
             }
         });
-        Thread self = Thread.currentThread();
         ClassLoader context = self.getContextClassLoader();
         try (PrintStream out = new PrintStream(new LineSink(lines), true, StandardCharsets.UTF_8)) {
             Object plugin = select(l, prefix);
@@ -107,7 +148,11 @@ final class InHostPlugins {
             Object writer = l.writer().newInstance(out, prefix);
             ChildEnv.track(p -> {
                 started.add(p);
-                if (peak != null) peak.watch(p);
+                if (killed.get()) {
+                    PluginFork.killTree(p);
+                } else if (peak != null) {
+                    peak.watch(p);
+                }
             });
             self.setContextClassLoader(l.loader());
             int exit;
@@ -120,20 +165,31 @@ final class InHostPlugins {
                 if (cause instanceof VirtualMachineError err) throw err;
                 Log.debug("plugin " + id + " threw", cause);
                 exit = 1;
-                thrown = id + ": " + cause;
+                thrown = killed.get() ? id + ": cancelled" : id + ": " + cause;
             }
             out.flush();
             return lines.result(exit, thrown);
         } catch (ReflectiveOperationException e) {
             throw new IOException("plugin " + id + " cannot run in the pack host: " + e, e);
         } finally {
+            synchronized (running) {
+                live.set(false);
+            }
+            // The watch's interrupt, if it came, was for the plugin, not for what runs here next;
+            // one from elsewhere is handed on once the step's tools are seen to.
+            boolean interrupted = Thread.interrupted();
+            boolean cancelledRun = killed.get();
             self.setContextClassLoader(context);
             ChildEnv.untrack();
             watch.cancel(true);
-            // A tool the plugin left running (it threw before it waited) does not outlive the step.
+            // A tool the plugin left running (it threw before it waited) does not outlive the step;
+            // a cancelled or interrupted step's tools get no grace.
             for (Process p : started) {
-                if (p.isAlive() && !p.waitFor(30, TimeUnit.SECONDS)) PluginFork.killTree(p);
+                if (cancelledRun || interrupted || (p.isAlive() && !p.waitFor(30, TimeUnit.SECONDS))) {
+                    PluginFork.killTree(p);
+                }
             }
+            if (interrupted && !cancelledRun) self.interrupt();
         }
     }
 
@@ -149,14 +205,20 @@ final class InHostPlugins {
         return prefix.isBlank() && n == 1 ? only : null;
     }
 
-    private static Loaded loaded(String id) throws IOException {
+    /** Where a plugin's jars are: {@link Plugins#classpath}, the jars laid down beside the pack. */
+    interface Jars {
+        List<Path> list() throws IOException;
+    }
+
+    /** The classes of plugin {@code id}, loaded from {@code jars} the first time it is asked for. */
+    static Loaded loaded(String id, Jars jars) throws IOException {
         Loaded known = LOADED.get(id);
         if (known != null) return known;
         synchronized (LOADED) {
             known = LOADED.get(id);
             if (known != null) return known;
             List<URL> urls = new ArrayList<>();
-            for (Path jar : Plugins.classpath(id)) urls.add(jar.toUri().toURL());
+            for (Path jar : jars.list()) urls.add(jar.toUri().toURL());
             ClassLoader loader = new PluginLoader(urls.toArray(URL[]::new));
             try {
                 Class<?> pluginType = Class.forName("cc.jumpkick.plugin.Plugin", false, loader);
