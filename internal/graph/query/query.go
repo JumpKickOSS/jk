@@ -850,6 +850,15 @@ func cmpBool(a, b bool) int {
 	return 1
 }
 
+// Completeness is the answer's completeness line ("Complete: …" or "Not complete: …", saying
+// why: the files without type-checked facts, those no build compiles, the matches by name).
+func (r UsagesResult) Completeness() string {
+	if len(r.Targets) == 0 {
+		return ""
+	}
+	return completeness(r.Tally, r.Coverage, r.gaps, "use it")
+}
+
 // Text renders the answer under a budget of tokens (0: [DefaultBudget]).
 func (r UsagesResult) Text(budget int) string {
 	if len(r.Targets) == 0 {

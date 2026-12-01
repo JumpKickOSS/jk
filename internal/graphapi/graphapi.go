@@ -150,7 +150,7 @@ func (r Reader) GraphUsages(ctx context.Context, p protocol.GraphUsagesParams) (
 	u := query.Usages(g, q)
 	out := protocol.GraphUsagesResult{Query: p.Query, Targets: syms(u.Targets), Closest: syms(u.Closest), Tally: tally(u.Tally),
 		Verified: u.Verified, Unverified: u.Unverified,
-		Coverage: coverage(u.Coverage), Complete: u.Complete, Text: u.Text(p.Budget)}
+		Coverage: coverage(u.Coverage), Complete: u.Complete, Completeness: u.Completeness(), Text: u.Text(p.Budget)}
 	out.Note, out.GraphAnswerTier = v.answer(u.Coverage)
 	for _, e := range u.Sites {
 		out.Sites = append(out.Sites, site(e))

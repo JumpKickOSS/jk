@@ -110,8 +110,12 @@ type GraphUsagesResult struct {
 	Unverified int           `json:"unverified"`
 	Coverage   GraphCoverage `json:"coverage"`
 	Complete   bool          `json:"complete"`
-	Text       string        `json:"text"`
-	Note       string        `json:"note,omitempty"`
+	// Completeness is the answer's completeness line, whatever the budget cut from Text:
+	// "Complete: …" or "Not complete: …" with why (the files without type-checked facts, by
+	// name; those no build compiles; the matches by name).
+	Completeness string `json:"completeness,omitempty"`
+	Text         string `json:"text"`
+	Note         string `json:"note,omitempty"`
 	GraphAnswerTier
 }
 

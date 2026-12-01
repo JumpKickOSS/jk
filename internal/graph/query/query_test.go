@@ -149,6 +149,16 @@ func TestUsagesCompleteness(t *testing.T) {
 	if r.Complete || !strings.Contains(r.Text(0), "1 file was not read whole") {
 		t.Errorf("a partial file: %v\n%s", r.Complete, r.Text(0))
 	}
+	// The completeness line on its own (the jsonl summary's), as the text says it.
+	if c := r.Completeness(); !strings.HasPrefix(c, "Not complete: ") || !strings.Contains(r.Text(0), "\n"+c) {
+		t.Errorf("Completeness %q is not the text's line:\n%s", c, r.Text(0))
+	}
+	if c := Usages(g, "Shop.total").Completeness(); !strings.HasPrefix(c, "Complete: ") {
+		t.Errorf("Completeness of a complete answer: %q", c)
+	}
+	if c := Usages(g, "NoSuchThing.atAll").Completeness(); c != "" {
+		t.Errorf("Completeness of an answer with no target: %q", c)
+	}
 }
 
 func TestFind(t *testing.T) {

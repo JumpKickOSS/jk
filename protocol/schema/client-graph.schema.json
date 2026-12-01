@@ -254,6 +254,10 @@
           "type": "boolean",
           "description": "True only when every edge counted is bound or declared and every file that could hold one was read whole by a type checker. Never true over syntactic facts alone."
         },
+        "completeness": {
+          "type": "string",
+          "description": "The answer's completeness line, whatever the budget cut from text: \"Complete: …\" or \"Not complete: …\" with why (the files without type-checked facts, by name; those no build compiles; the matches by name)."
+        },
         "text": {
           "type": "string",
           "description": "The answer rendered as the MCP tools give it, cut to the budget, with an honest count of what was left out."

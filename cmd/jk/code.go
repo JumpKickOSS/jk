@@ -238,9 +238,11 @@ func (c *client) cmdCodeUsages(ctx context.Context, inv *args.Invocation) int {
 			Tally    protocol.GraphTally    `json:"tally"`
 			Coverage protocol.GraphCoverage `json:"coverage"`
 			Complete bool                   `json:"complete"`
-			Note     string                 `json:"note,omitempty"`
+			// Why it is complete or not: the answer's completeness line.
+			Completeness string `json:"completeness,omitempty"`
+			Note         string `json:"note,omitempty"`
 			protocol.GraphAnswerTier
-		}{r.Query, r.Targets, len(r.Sites), r.Tally, r.Coverage, r.Complete, r.Note, r.GraphAnswerTier})
+		}{r.Query, r.Targets, len(r.Sites), r.Tally, r.Coverage, r.Complete, r.Completeness, r.Note, r.GraphAnswerTier})
 		return tui.ExitOK
 	}
 	c.printAnswer(con, r.Text, r.Note)
