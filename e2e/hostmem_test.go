@@ -5,12 +5,15 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"jumpkick.build/jk/internal/transport"
 )
 
 // The pack host's memory, read from outside the JVM (docs/design/leases.md section 15): Native
@@ -44,6 +47,12 @@ func hostSnapshot(t *testing.T, dir, label string, pid int) string {
 		// What the heap holds at rest (a histogram collects first: live objects only).
 		out, err := exec.Command(jcmd, strconv.Itoa(pid), "GC.class_histogram").CombinedOutput()
 		fmt.Fprintf(&sb, "-- jcmd GC.class_histogram (%v)\n%s\n", err, strings.Join(strings.SplitN(string(out), "\n", 45)[:min(44, strings.Count(string(out), "\n"))], "\n"))
+	}
+	if strings.Contains(label, "rest") && os.Getenv("JK_E2E_HOSTMEM_JFR") == "1" && dir != "" {
+		// With a recording started by the launch (-XX:StartFlightRecording), its old-object samples
+		// with their paths to the GC roots: what keeps the heap's live part alive.
+		out, err := exec.Command(jcmd, strconv.Itoa(pid), "JFR.dump", "path-to-gc-roots=true", "filename="+filepath.Join(dir, label+".jfr")).CombinedOutput()
+		fmt.Fprintf(&sb, "-- jcmd JFR.dump (%v)\n%s\n", err, out)
 	}
 	if out, err := exec.Command(jcmd, strconv.Itoa(pid), "Thread.print").CombinedOutput(); err == nil {
 		n := strings.Count(string(out), "\n\"")
@@ -139,6 +148,11 @@ func TestJavaHostMemory(t *testing.T) {
 		rest = time.Duration(s) * time.Second
 	}
 	e := pluginEnv(t, "lint", nil)
+	t.Cleanup(func() {
+		if b, err := os.ReadFile(transport.Paths(e.home).Log); err == nil {
+			_ = os.WriteFile(filepath.Join(out, "jkd.log"), b, 0o644)
+		}
+	})
 	e.vars = append(e.vars, "JK_PACK_HOST_IDLE_MS=3600000",
 		"JK_PACK_HOST_JVM_ARGS="+strings.TrimSpace("-XX:NativeMemoryTracking=summary "+os.Getenv("JK_E2E_HOSTMEM_JVM_ARGS")))
 	snap := func(label string) {
@@ -180,7 +194,7 @@ func TestJavaHostMemory(t *testing.T) {
 			t.Fatalf("lint build %d: %s", i, r)
 		}
 		if st := stepStatuses(t, r.stdout); st[". linted:java:plugin:lint-checkstyle"] != "succeeded" {
-			t.Fatalf("lint build %d: the lint step did not run: %v", i, st)
+			t.Errorf("lint build %d: the lint step did not run: %v", i, st)
 		}
 		t.Logf("lint build %d: %v", i, r.wall)
 	}
@@ -188,3 +202,119 @@ func TestJavaHostMemory(t *testing.T) {
 	snap("lint-rest")
 }
 
+
+// heapCommitted is what jcmd GC.heap_info says the JVM pid has committed of its heap, in bytes
+// (0 when it cannot be read).
+func heapCommitted(pid int) int64 {
+	out, err := exec.Command(jcmdFor(pid), strconv.Itoa(pid), "GC.heap_info").CombinedOutput()
+	if err != nil {
+		return 0
+	}
+	m := heapCommittedRe.FindStringSubmatch(string(out))
+	if m == nil {
+		return 0
+	}
+	kb, _ := strconv.ParseInt(m[1], 10, 64)
+	return kb << 10
+}
+
+var heapCommittedRe = regexp.MustCompile(`committed (\d+)K`)
+
+// TestJavaHostGivesHeapBack: the Java pack host's heap floor is below its first heap (MinHeapSize
+// under -Xms) and its concurrent mark stack starts small, and after a build the host's heap is
+// given back below its first size within a generous bound (the build's end trims the host:
+// worker/trim drops the compiler's resident state and collects, and the collection shrinks the
+// heap to its live part). docs/design/leases.md section 15.
+func TestJavaHostGivesHeapBack(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("reads the host through /proc and jcmd")
+	}
+	e := javaEnv(t)
+	app := fixture(t, "javaapp")
+	r := firstJavaBuild(t, e, app, "build", "-S")
+	if r.code != 0 {
+		t.Fatal(r)
+	}
+	h := javaHostQuiet(e)
+	if h == 0 {
+		t.Fatal("no Java host runs after the build")
+	}
+	flags, err := exec.Command(jcmdFor(h), strconv.Itoa(h), "VM.flags").CombinedOutput()
+	if err != nil {
+		t.Fatalf("jcmd VM.flags: %v\n%s", err, flags)
+	}
+	for _, want := range []string{"-XX:MinHeapSize=16777216", "-XX:InitialHeapSize=67108864", "-XX:MarkStackSize=524288"} {
+		if !strings.Contains(string(flags), want) {
+			t.Errorf("the host runs without %s:\n%s", want, flags)
+		}
+	}
+	const first = 64 << 20
+	deadline := time.Now().Add(45 * time.Second)
+	var c int64
+	for {
+		c = heapCommitted(h)
+		if c > 0 && c < first {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the host still has %d MiB of heap committed 45 s after a small build (want under its first %d MiB)", c>>20, first>>20)
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+	t.Logf("the host's heap after the build: %d MiB committed, %d MiB resident", c>>20, rssOf(h)>>20)
+}
+
+// urlLoaders is how many java.net.URLClassLoader instances with classes the JVM pid holds (jcmd
+// VM.classloader_stats), -1 when it cannot be read.
+func urlLoaders(pid int) int {
+	out, err := exec.Command(jcmdFor(pid), strconv.Itoa(pid), "VM.classloader_stats").CombinedOutput()
+	if err != nil {
+		return -1
+	}
+	n := 0
+	for _, l := range strings.Split(string(out), "\n") {
+		f := strings.Fields(l)
+		// ClassLoader Parent CLD* Classes ChunkSz BlockSz Type
+		if len(f) >= 7 && f[len(f)-1] == "java.net.URLClassLoader" && f[3] != "0" {
+			n++
+		}
+	}
+	return n
+}
+
+// TestJavaHostClosesIdleProcessorLoaders: a build whose member runs an annotation processor leaves
+// the processor path's loader warm for the next compile; once the host has stayed idle past its
+// settle time (PackWorkerMain.SETTLE_AFTER_MS, 25 s after the build's trim) it closes the idle
+// loader and collects, so the loader and its classes are gone (a processor's static state held its
+// last compiles' trees: docs/design/leases.md section 15).
+func TestJavaHostClosesIdleProcessorLoaders(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("reads the host through jcmd")
+	}
+	e := javaEnv(t)
+	dir := fixture(t, "javaproc")
+	r := firstJavaBuild(t, e, dir, "build", "-S")
+	if r.code != 0 {
+		t.Fatal(r)
+	}
+	h := javaHostQuiet(e)
+	if h == 0 {
+		t.Fatal("no Java host runs after the build")
+	}
+	before := urlLoaders(h)
+	if before < 1 {
+		t.Fatalf("no processor loader is held after a build that ran a processor (%d)", before)
+	}
+	deadline := time.Now().Add(60 * time.Second)
+	for {
+		n := urlLoaders(h)
+		if n >= 0 && n < before {
+			t.Logf("processor loaders with classes: %d after the build, %d once the host settled", before, n)
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the idle host still holds %d processor loaders 60 s after the build (%d right after it)", n, before)
+		}
+		time.Sleep(time.Second)
+	}
+}

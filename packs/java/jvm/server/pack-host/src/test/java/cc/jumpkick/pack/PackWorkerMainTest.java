@@ -122,6 +122,15 @@ class PackWorkerMainTest {
         assertThat(argv).contains("-XX:MaxRAM=${memoryBytes}", "-XX:+UseG1GC", "-XX:+ExitOnOutOfMemoryError");
         // stdout carries the protocol: the JVM's own log output is moved to stderr before anything.
         assertThat(argv.indexOf("-Xlog:disable")).isLessThan(argv.indexOf("-Xlog:all=warning:stderr"));
+        // Its footprint: a heap floor under the first heap, a heap that grows only when collecting
+        // costs a fifth of the time, and a small first concurrent mark stack.
+        assertThat(argv)
+                .contains(
+                        "-XX:InitialHeapSize=64m",
+                        "-XX:MinHeapSize=16m",
+                        "-XX:GCTimeRatio=4",
+                        "-XX:MarkStackSize=512K")
+                .doesNotContain("-Xms64m");
     }
 
     @SuppressWarnings("unchecked")

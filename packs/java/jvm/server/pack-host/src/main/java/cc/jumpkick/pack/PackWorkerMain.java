@@ -140,12 +140,42 @@ public final class PackWorkerMain {
             // collection, only with nothing in flight.
             HostSettle.trimIfIdle(() -> w.inflight.get() == 0);
             if (Langs.POOL.equals(pool)) w.releaseLater();
+            else if (POOL_JAVAC.equals(pool)) w.settleLater();
             System.gc();
             return w.report();
         });
         rpc.on("worker/shutdown", (p, c) -> {
             if (!inHost) rpc.stopAfterReply();
             return new LinkedHashMap<String, Object>();
+        });
+    }
+
+    /**
+     * How long the compiler stays idle after its trim before it closes its idle annotation
+     * processors' loaders and collects again ({@link #settleLater}): an edit within this window
+     * compiles on the warm loaders; the host's floor after it holds no compile's trees.
+     */
+    static final long SETTLE_AFTER_MS = 25_000;
+
+    /**
+     * {@link #SETTLE_AFTER_MS} from now, if nothing ran in between: the idle processor loaders
+     * closed ({@link ZincJavaCompiler#releaseIdleProcessors}) and a collection, which shrinks the heap
+     * to what is live. A processor's static state outlived its compile in an idle loader, and
+     * Lombok's held that compile's trees: on jk's own tree a third of a GiB stayed live after a
+     * cold build until the next build (docs/design/leases.md section 15).
+     */
+    private void settleLater() {
+        long at = started.get();
+        JkThreads.platform().submit(() -> {
+            try {
+                Thread.sleep(SETTLE_AFTER_MS);
+            } catch (InterruptedException e) {
+                return;
+            }
+            if (inflight.get() != 0 || started.get() != at) return;
+            int closed = ZincJavaCompiler.releaseIdleProcessors();
+            if (closed > 0 && inflight.get() == 0 && started.get() == at) System.gc();
+            Log.debug("pack-host: the idle compiler closed " + closed + " annotation processor loaders");
         });
     }
 

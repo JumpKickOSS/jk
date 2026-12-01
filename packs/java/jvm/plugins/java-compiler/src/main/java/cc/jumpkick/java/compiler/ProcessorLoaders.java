@@ -161,6 +161,31 @@ final class ProcessorLoaders {
         }
     };
 
+    /**
+     * Closes every idle loader (a loader a compile holds closes when that compile ends): what a
+     * process that has stayed idle gives back. A processor's static state outlives its compile in
+     * an idle loader, and some of it holds the compile's trees: Lombok's field augments
+     * ({@code lombok.javac.JavacAugments}) are weak maps whose values point back at their keys, so
+     * every compile that ran Lombok on the loader stayed reachable (on jk's own tree, about 260 MB
+     * of javac trees and symbols after a cold build). The next compile of a path loads it afresh.
+     * How many were closed.
+     */
+    static synchronized int retireIdle() {
+        int n = 0;
+        for (Pool pool : PROCESSOR_LOADERS.values()) {
+            n += pool.idle.size();
+            pool.retireAll();
+        }
+        return n;
+    }
+
+    /** Test seam: how many loaders sit idle across the pools. */
+    static synchronized int idleCount() {
+        int n = 0;
+        for (Pool pool : PROCESSOR_LOADERS.values()) n += pool.idle.size();
+        return n;
+    }
+
     /** A cached loader with the {@link ZincWorkdir#processorDigest} of the path it loaded. */
 
     /**

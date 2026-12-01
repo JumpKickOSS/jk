@@ -129,6 +129,39 @@ class ZincProcessorLoaderCacheTest {
         replacement.release();
     }
 
+    /**
+     * An idle process closes its idle loaders (their processors' static state can hold the last
+     * compiles' trees); a loader a compile still holds stays open, and goes back to the pool when
+     * that compile ends; a closed one is never handed out again.
+     */
+    @Test
+    void an_idle_process_closes_its_idle_loaders_and_the_next_compile_loads_afresh(@TempDir Path tmp)
+            throws Exception {
+        Path procDir = writeGeneratingProcessor(tmp.resolve("proc"));
+        ProcessorLoaders.ProcessorLoad idle = load(procDir);
+        ProcessorLoaders.ProcessorLoad held = load(procDir);
+        idle.release();
+        URLClassLoader idleLoader = Objects.requireNonNull(idle.loader());
+        URLClassLoader heldLoader = Objects.requireNonNull(held.loader());
+
+        assertThat(ProcessorLoaders.retireIdle()).isGreaterThanOrEqualTo(1);
+        assertThat(ProcessorLoaders.idleCount()).isZero();
+        assertThat(idleLoader.getResource("META-INF/services/javax.annotation.processing.Processor"))
+                .as("the idle loader is closed")
+                .isNull();
+        assertThat(heldLoader.getResource("META-INF/services/javax.annotation.processing.Processor"))
+                .as("the held one is not")
+                .isNotNull();
+        held.release();
+        ProcessorLoaders.ProcessorLoad next = load(procDir);
+        ProcessorLoaders.ProcessorLoad another = load(procDir);
+        assertThat(next.loader()).isSameAs(heldLoader);
+        assertThat(another.loader()).as("loaded afresh").isNotSameAs(idleLoader).isNotSameAs(heldLoader);
+        assertThat(another.any()).isTrue();
+        next.release();
+        another.release();
+    }
+
     private static ProcessorLoaders.ProcessorLoad load(Path procDir) throws Exception {
         List<Path> path = List.of(procDir);
         return ProcessorLoaders.processorsFor(path, ZincWorkdir.processorDigest(path));

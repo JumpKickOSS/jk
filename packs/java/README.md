@@ -116,3 +116,20 @@ One `javac` JVM runs as many compiles at once as jkd offers it, up to one per co
 tree, a single worker of 24 slots peaks at about 2–2.7 GiB resident, where a JVM per compile held
 10–15 GiB (`e2e/BENCH.md`). `JK_WORKER_MEMORY=javac=3g` (in jkd's environment) caps the pool, and
 jkd then offers fewer slots.
+
+**Looking inside the host (`jk-java`).** `JK_PACK_HOST_JVM_ARGS` in jkd's environment (set it on the
+command that starts jkd, or on any `jk` command when no jkd runs yet: jkd keeps the `JK_` variables of
+the client that started it) adds JVM flags to the host's launch, space-separated, after its own flags
+and before its class path (`pack.json`'s `host.argsEnv`); a flag given there wins over the pack's.
+It is a diagnostic: it keys nothing (no action, plan or lease reads it) and is honoured only when
+set; the next host start takes it (`jk daemon stop`, or the host's idle-out). For example, Native
+Memory Tracking and a GC log:
+
+```
+JK_PACK_HOST_JVM_ARGS='-XX:NativeMemoryTracking=summary -Xlog:gc*:file=/var/tmp/host-gc-%p.log:uptime,tags' jk build
+jcmd <the host's pid, from jk status> VM.native_memory summary
+```
+
+`TestJavaHostMemory` (`JK_E2E_HOSTMEM=1`) and the self-host test with `JK_E2E_HOSTMEM_OUT=<dir>`
+(and `JK_E2E_HOSTMEM_SNAP=1`) use it to write the host's memory at rest and at its peak
+(`docs/design/leases.md` section 15).

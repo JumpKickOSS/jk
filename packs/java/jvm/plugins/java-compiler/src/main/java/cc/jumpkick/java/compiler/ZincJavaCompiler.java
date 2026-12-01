@@ -142,6 +142,15 @@ public final class ZincJavaCompiler {
     }
 
     /**
+     * What a resident process that has stayed idle a while longer drops: its idle annotation
+     * processors' class loaders ({@link ProcessorLoaders#retireIdle}), whose processors' static
+     * state can keep their last compiles' trees reachable. How many were closed.
+     */
+    public static int releaseIdleProcessors() {
+        return ProcessorLoaders.retireIdle();
+    }
+
+    /**
      * What a resident process that has stayed idle drops besides: the Scala compilers it built
      * (their class loaders and classes). Whether any was held.
      */

@@ -381,8 +381,21 @@ public final class PackHostMain {
                     // javac attributes deeply nested expressions recursively; jk's resident
                     // compiler gives its compile threads the same stack.
                     "-Xss8m",
-                    "-Xms64m",
+                    // It starts at 64 MiB, and a collection at rest may shrink it to 16: the heap
+                    // live between builds is a few MiB to tens of MiB.
+                    "-XX:InitialHeapSize=64m",
+                    "-XX:MinHeapSize=16m",
                     "-XX:+UseG1GC",
+                    // The heap grows when collecting costs more than a fifth of the time (G1's
+                    // default: a thirteenth). With 24 compiles at once G1 otherwise grew its young
+                    // generation to three to four times the live heap, as far as the timing of its
+                    // collections against the compiles' allocation let it: the build's peak spread
+                    // 1.9-2.4 GiB on jk's tree at the same wall. Measured: e2e/BENCH.md, "Branch
+                    // hostmem".
+                    "-XX:GCTimeRatio=4",
+                    // The concurrent mark stack starts at 4 MiB, not 32 (it grows when a marking
+                    // overflows it): 28 MiB of every host's floor.
+                    "-XX:MarkStackSize=512K",
                     // Measured on jk's tree (docs/design/runtime-hosts.md 5.7): compact headers and
                     // 8 parallel / 2 concurrent GC threads take 13-15 % less CPU on a wide
                     // recompile at the same wall and peak than G1's defaults on 24 cores.

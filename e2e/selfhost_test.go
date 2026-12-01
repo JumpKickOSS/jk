@@ -253,6 +253,28 @@ func TestSelfHostJavaTree(t *testing.T) {
 	}
 	// After the host idled out: the no-op planned from jkd's plan cache with no JVM started, then a
 	// body edit that starts the host again.
+	if keepHost && os.Getenv("JK_E2E_SELFHOST_SETTLED") == "1" {
+		// The host kept (its 10 minutes) and left idle 40 s, past its settle (it closes its idle
+		// processor loaders 25 s after the build's trim): its resident set then, and a body edit
+		// on the settled host.
+		time.Sleep(40 * time.Second)
+		if h := javaHostQuiet(e); h > 0 {
+			t.Logf("host settled 40 s after the ABI edit: %d MiB resident, %d MiB of heap committed", rssOf(h)>>20, heapCommitted(h)>>20)
+			metric(t, "selfhost.host-settled", float64(rssOf(h)>>20), "MiB")
+			if memSnap {
+				hostSnapshot(t, memOut, "selfhost-settled-rest", h)
+			}
+		}
+		cur := readFile(t, hashing)
+		write(t, hashing, strings.Replace(cur, "return ", "return   ", 1))
+		rss = sampleTree(e.home)
+		r = e.jk(tree, "-O", "jsonl", "build", "-S")
+		if r.code != 0 {
+			t.Fatalf("build after a body edit on the settled host: %s", r)
+		}
+		t.Logf("body edit on the settled host: %v; %s", r.wall, rss.done())
+		rss.record(t, "selfhost.body-edit-settled", r.wall)
+	}
 	if !keepHost {
 		selfHostNoopAfterIdle(t, e, tree, afterBuild)
 		cur := readFile(t, hashing)
