@@ -25,9 +25,18 @@ final class JUnitUniqueId {
         this.testMethod = testMethod == null ? "" : testMethod;
     }
 
+    /** How every id of the Vintage engine starts. */
+    static final String VINTAGE = "[engine:junit-vintage]";
+
     static JUnitUniqueId parse(String uniqueId) {
         if (uniqueId == null || uniqueId.isBlank()) {
             return new JUnitUniqueId("", "", "", "");
+        }
+        if (uniqueId.startsWith(VINTAGE)) {
+            // Vintage names no class or method segment the platform parse would split: the shared
+            // walk reads its [runner:…]/[test:…] grammar either way, so the parse is skipped.
+            return new JUnitUniqueId(
+                    uniqueId, "junit-vintage", JUnitUniqueIds.classOf(uniqueId), JUnitUniqueIds.methodOf(uniqueId));
         }
         try {
             return fromPlatform(org.junit.platform.engine.UniqueId.parse(uniqueId), uniqueId);

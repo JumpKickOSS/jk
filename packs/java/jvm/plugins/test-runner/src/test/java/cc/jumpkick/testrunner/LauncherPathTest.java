@@ -681,6 +681,31 @@ class LauncherPathTest {
         assertThat(payload).doesNotContainKey("display");
     }
 
+    /**
+     * A start is the unique id, the display name and the type, nothing parsed (no class, method,
+     * parent or source): the parent marks it running; the finish carries the identity the case is
+     * counted under. guava's test thread spent half its time parsing ids for starts and finishes.
+     */
+    @Test
+    void aStartIsItsIdDisplayAndTypeAndTheFinishCarriesTheIdentity() {
+        var events = new Recorder();
+        LauncherPath.runClass(
+                LauncherFactory.create(), Tagged.class.getName(), List.of(), new TagFilters(List.of(), List.of(), List.of()), 0, events);
+        List<Map<String, Object>> starts = new ArrayList<>();
+        for (int i = 0; i < events.types.size(); i++) {
+            if (events.types.get(i) == EventType.STARTED) starts.add(events.events.get(i));
+        }
+        assertThat(starts).isNotEmpty();
+        for (Map<String, Object> start : starts) {
+            assertThat(start.keySet()).isSubsetOf("uniqueId", "display", "type", "worker");
+            assertThat(start).containsKeys("uniqueId", "type");
+        }
+        assertThat(starts).anySatisfy(st -> assertThat(st).containsEntry("display", "plain()"));
+        assertThat(events.finishedTests())
+                .extracting(p -> p.get("testClass"), p -> p.get("testMethod"))
+                .contains(tuple(Tagged.class.getName(), "plain()"));
+    }
+
     // --- fixtures ------------------------------------------------------------
 
     private static List<String> runMembers(List<String> members) {

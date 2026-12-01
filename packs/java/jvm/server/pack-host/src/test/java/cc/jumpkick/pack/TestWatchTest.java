@@ -81,4 +81,21 @@ class TestWatchTest {
     void aMissingJcmdIsSaid() {
         assertThat(TestWatch.threadDump(Path.of("/nonexistent-jdk"), 1)).startsWith("(no thread dump: ");
     }
+
+    /**
+     * A start carries its display name unparsed; a hung test's case keeps the name its finish would
+     * have had (the runner's rule): the display name only for an invocation or an id with no class
+     * and no method.
+     */
+    @Test
+    void aHungTestsCaseIsNamedAsItsFinishWouldBe() {
+        assertThat(TestWatch.caseDisplay("[engine:junit-jupiter]/[class:a.B]/[method:m()]", "my nice name")).isNull();
+        assertThat(TestWatch.caseDisplay(
+                        "[engine:junit-jupiter]/[class:a.B]/[test-template:p(int)]/[test-template-invocation:#2]", "[2] 7"))
+                .isEqualTo("[2] 7");
+        assertThat(TestWatch.caseDisplay("[engine:spock]/[spec:a.BSpec]/[feature:$spock_feature_0_0]", "adds"))
+                .isEqualTo("adds");
+        assertThat(TestWatch.caseDisplay("[engine:junit-vintage]/[runner:a.B]/[test:m(a.B)]", "m(a.B)")).isNull();
+        assertThat(TestWatch.caseDisplay("[engine:junit-jupiter]/[class:a.B]/[method:m()]", null)).isNull();
+    }
 }

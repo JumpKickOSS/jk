@@ -6,6 +6,7 @@ import cc.jumpkick.host.HostLoad;
 import cc.jumpkick.host.Os;
 import cc.jumpkick.host.ProcessEnv;
 import cc.jumpkick.host.time.Clock;
+import cc.jumpkick.plugin.protocol.JUnitUniqueIds;
 import cc.jumpkick.run.JkThreads;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -200,6 +201,20 @@ final class TestWatch {
         return out;
     }
 
+    /**
+     * The display name a running test's case is named by, as the runner names a finished one
+     * ({@code LauncherPath.putIdentity}): only where its unique id names no class and no method (a
+     * Spock feature, a Cucumber scenario) or the method is one invocation of several ({@code m()[1]});
+     * null otherwise, so a hung test's case is the case its finish would have been. A start carries
+     * the display name whatever the id, unparsed: the runner no longer parses every start's id.
+     */
+    static @Nullable String caseDisplay(String uniqueId, @Nullable String display) {
+        if (display == null || display.isBlank()) return null;
+        String method = JUnitUniqueIds.methodOf(uniqueId);
+        boolean unnamed = method.isEmpty() && JUnitUniqueIds.classOf(uniqueId).isEmpty();
+        return unnamed || method.endsWith("]") ? display : null;
+    }
+
     /** What a hung JVM's report says: a failed case per running test (else for {@code held}, else the suite), and their names. */
     record Report(List<Map<String, Object>> cases, List<String> named, String why) {}
 
@@ -211,8 +226,9 @@ final class TestWatch {
         List<Map<String, Object>> cases = new ArrayList<>();
         List<String> named = new ArrayList<>();
         for (Running t : running()) {
-            Map<String, Object> id = testId.apply(t.uniqueId(), t.display());
-            named.add(t.display() == null ? t.uniqueId() : t.display());
+            String display = caseDisplay(t.uniqueId(), t.display());
+            Map<String, Object> id = testId.apply(t.uniqueId(), display);
+            named.add(display == null ? t.uniqueId() : display);
             cases.add(failed(
                     id == null ? J.obj("container", new ArrayList<Object>(List.of(t.uniqueId()))) : id,
                     "the test " + why,

@@ -2,8 +2,6 @@
 package cc.jumpkick.plugin.protocol;
 
 import java.util.function.BiConsumer;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -75,37 +73,104 @@ public final class JUnitUniqueIds {
         return template + "[" + invocation + "]";
     }
 
-    /** A JUnit 4 display name: {@code method(class)}, the method possibly carrying a {@code [n]} index. */
-    private static final Pattern JUNIT4_DISPLAY =
-            Pattern.compile("(.+)\\(([A-Za-z_$][\\w$]*(?:\\.[A-Za-z_$][\\w$]*)*)\\)");
-
-    /** A binary class name and nothing else — what a Vintage suite member's {@code [test:…]} carries. */
-    private static final Pattern CLASS_NAME = Pattern.compile("[A-Za-z_$][\\w$]*(?:\\.[A-Za-z_$][\\w$]*)*");
-
     /**
      * The class of a Vintage node: the innermost {@code [test:…]} that names one — as the owner of a
      * {@code method(class)} display name or as a bare class name — else the {@code [runner:…]}.
+     * Read from the innermost segment out, so a node of a deeply nested suite (guava's testers)
+     * costs one segment, not every one above it.
      */
     private static String vintageClassOf(String id) {
-        String[] cls = {segment(id, "runner")};
-        forEachSegment(id, (type, value) -> {
-            if (!type.equals("test") && !type.equals("dynamic")) return;
-            Matcher m = JUNIT4_DISPLAY.matcher(value);
-            if (m.matches()) cls[0] = m.group(2);
-            else if (CLASS_NAME.matcher(value).matches()) cls[0] = value;
-        });
-        return cls[0];
+        int close = id.length();
+        while (true) {
+            int[] seg = lastSegment(id, close);
+            if (seg == null) break;
+            String type = id.substring(seg[0] + 1, seg[1]).trim();
+            if (type.equals("test") || type.equals("dynamic")) {
+                String value = percentDecode(id.substring(seg[1] + 1, seg[2]).trim());
+                int open = junit4Display(value);
+                if (open > 0) return value.substring(open + 1, value.length() - 1);
+                if (isClassName(value, 0, value.length())) return value;
+            }
+            close = seg[0];
+        }
+        return segment(id, "runner");
     }
 
     /** The method of a Vintage test: the innermost {@code method(class)} display name's method part. */
     private static String vintageMethodOf(String id) {
-        String[] method = {""};
-        forEachSegment(id, (type, value) -> {
-            if (!type.equals("test") && !type.equals("dynamic")) return;
-            Matcher m = JUNIT4_DISPLAY.matcher(value);
-            if (m.matches()) method[0] = m.group(1);
-        });
-        return method[0];
+        int close = id.length();
+        while (true) {
+            int[] seg = lastSegment(id, close);
+            if (seg == null) return "";
+            String type = id.substring(seg[0] + 1, seg[1]).trim();
+            if (type.equals("test") || type.equals("dynamic")) {
+                String value = percentDecode(id.substring(seg[1] + 1, seg[2]).trim());
+                int open = junit4Display(value);
+                if (open > 0) return value.substring(0, open);
+            }
+            close = seg[0];
+        }
+    }
+
+    /**
+     * The last whole {@code [type:value]} segment of {@code id} that ends before {@code before}: its
+     * {@code [}, its {@code :} and its {@code ]}; null when none. The same segments {@link
+     * #forEachSegment} reads, found from the end.
+     */
+    private static int @Nullable [] lastSegment(String id, int before) {
+        int open = id.lastIndexOf('[', before - 1);
+        while (open >= 0) {
+            int colon = id.indexOf(':', open);
+            int close = id.indexOf(']', open);
+            if (colon >= 0 && close >= 0 && colon < close && close < before) return new int[] {open, colon, close};
+            open = open == 0 ? -1 : id.lastIndexOf('[', open - 1);
+        }
+        return null;
+    }
+
+    /**
+     * Where the {@code (} of a JUnit 4 display name {@code method(class)} is (the pattern {@code
+     * (.+)\(([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)\)}, without its backtracking): the last one, with a binary class name after
+     * it up to the closing {@code )} that ends the value and a method of one or more characters,
+     * none a line terminator, before it; -1 when the value is not one.
+     */
+    static int junit4Display(String value) {
+        int n = value.length();
+        if (n < 4 || value.charAt(n - 1) != ')') return -1;
+        int open = value.lastIndexOf('(', n - 2);
+        if (open < 1 || !isClassName(value, open + 1, n - 1)) return -1;
+        for (int i = 0; i < open; i++) {
+            char c = value.charAt(i);
+            if (c == '\n' || c == '\r' || c == '\u0085' || c == '\u2028' || c == '\u2029') return -1;
+        }
+        return open;
+    }
+
+    /** Whether {@code s[from, to)} is a binary class name: {@code [A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*}. */
+    static boolean isClassName(String s, int from, int to) {
+        if (from >= to) return false;
+        boolean start = true;
+        for (int i = from; i < to; i++) {
+            char c = s.charAt(i);
+            if (start) {
+                if (!(isAsciiLetter(c) || c == '_' || c == '$')) return false;
+                start = false;
+            } else if (c == '.') {
+                start = true;
+            } else if (!(isAsciiLetter(c) || c == '_' || c == '$' || isWordChar(c))) {
+                return false;
+            }
+        }
+        return !start;
+    }
+
+    private static boolean isAsciiLetter(char c) {
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+    }
+
+    /** {@code \w} as java.util.regex reads it without UNICODE_CHARACTER_CLASS: [a-zA-Z_0-9]. */
+    private static boolean isWordChar(char c) {
+        return isAsciiLetter(c) || c == '_' || (c >= '0' && c <= '9');
     }
 
     /** Every {@code [type:value]} segment in id order, values percent-decoded. */

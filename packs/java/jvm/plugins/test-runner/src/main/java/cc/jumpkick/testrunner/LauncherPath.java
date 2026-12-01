@@ -833,6 +833,22 @@ final class LauncherPath {
         if (unnamed || invocation) payload.put("display", displayName);
     }
 
+    /**
+     * A start as the parent reads it: the unique id (what the finish names again), the display
+     * name and the node type, nothing parsed. A start is only the "running now" mark a hung
+     * test is named by; the finish carries the identity a case is counted under. Parsing the id
+     * here as well, with its parent and source, was half of what guava's test thread did
+     * (Vintage ids of nested suites, a million and a half cases: JFR, e2e/BENCH.md).
+     */
+    static Map<String, Object> started(TestIdentifier id) {
+        Map<String, Object> p = new LinkedHashMap<>();
+        p.put("uniqueId", id.getUniqueId());
+        String display = id.getDisplayName();
+        if (display != null && !display.isBlank()) p.put("display", display);
+        p.put("type", Adapter.typeName(id));
+        return p;
+    }
+
     /** The one listener: every event the parent sees is written here. */
     private static final class Adapter implements TestExecutionListener {
         private final EventWriter out;
@@ -932,11 +948,7 @@ final class LauncherPath {
                 System.setProperty(EnvLookups.CURRENT_TEST, className);
                 if (id.isContainer() && ClassWindows.topLevel(className)) windows.started(id.getUniqueId(), className);
             });
-            Map<String, Object> p = identity(id);
-            p.put("parent", id.getParentId().orElse(null));
-            p.put("type", typeName(id));
-            id.getSource().ifPresent(src -> p.put("source", src.toString()));
-            emit(EventType.STARTED, p);
+            emit(EventType.STARTED, started(id));
         }
 
         @Override

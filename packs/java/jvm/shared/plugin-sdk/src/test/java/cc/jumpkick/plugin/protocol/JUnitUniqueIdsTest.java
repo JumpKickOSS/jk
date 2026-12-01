@@ -2,7 +2,12 @@
 package cc.jumpkick.plugin.protocol;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
+import java.time.Duration;
+import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -124,5 +129,78 @@ class JUnitUniqueIdsTest {
                 "bar(int[])[#1]",
                 JUnitUniqueIds.methodOf(
                         "[engine:junit-jupiter]/[class:C]/[test-template:bar(int%5B%5D)]/[test-template-invocation:#1]"));
+    }
+
+    /** The JUnit 4 display-name pattern the Vintage walk read every segment with before it walked from the end. */
+    private static final Pattern JUNIT4_DISPLAY =
+            Pattern.compile("(.+)\\(([A-Za-z_$][\\w$]*(?:\\.[A-Za-z_$][\\w$]*)*)\\)");
+
+    private static final Pattern CLASS_NAME = Pattern.compile("[A-Za-z_$][\\w$]*(?:\\.[A-Za-z_$][\\w$]*)*");
+
+    /** What the forward walk with the regexes said a Vintage id's class and method are. */
+    private static String[] byRegex(String id) {
+        String cls = JUnitUniqueIds.segment(id, "runner");
+        String method = "";
+        int from = 0;
+        while (true) {
+            int open = id.indexOf('[', from);
+            if (open < 0) break;
+            int colon = id.indexOf(':', open);
+            int close = id.indexOf(']', open);
+            if (colon < 0 || close < 0 || colon > close) break;
+            String type = id.substring(open + 1, colon).trim();
+            String value = JUnitUniqueIds.percentDecode(id.substring(colon + 1, close).trim());
+            if (type.equals("test") || type.equals("dynamic")) {
+                Matcher m = JUNIT4_DISPLAY.matcher(value);
+                if (m.matches()) {
+                    cls = m.group(2);
+                    method = m.group(1);
+                } else if (CLASS_NAME.matcher(value).matches()) cls = value;
+            }
+            from = close + 1;
+        }
+        return new String[] {cls, method};
+    }
+
+    @Test
+    void the_vintage_walk_from_the_end_reads_what_the_regex_walk_read() {
+        for (String id : List.of(
+                "[engine:junit-vintage]/[runner:a.B]/[test:m(a.B)]",
+                "[engine:junit-vintage]/[runner:a.B]/[test:a.C]/[test:m%5B0%5D(a.C)]",
+                "[engine:junit-vintage]/[runner:a.B]/[test:%5B0%5D]",
+                "[engine:junit-vintage]/[runner:a.B]/[test:m(not a class)]",
+                "[engine:junit-vintage]/[runner:a.B]/[test:(a.C)]",
+                "[engine:junit-vintage]/[runner:a.B]/[test:m(1a.C)]",
+                "[engine:junit-vintage]/[runner:a.B]/[test:m(a.C)x]",
+                "[engine:junit-vintage]/[runner:a.B]/[test:x(y)(a.C)]",
+                "[engine:junit-vintage]/[runner:a.B]/[test:line%0Abreak(a.C)]",
+                "[engine:junit-vintage]/[runner:a.B]/[test:a.C]/[test:Suite name]/[test:a.D]",
+                "[engine:junit-vintage]/[runner:a.B]/[dynamic:m$1(a.B$Inner)]",
+                "[engine:junit-vintage]/[runner:a.B]/[test:m(a.B.)]",
+                "[engine:junit-vintage]/[runner:a.B]")) {
+            String[] want = byRegex(id);
+            assertEquals(want[0], JUnitUniqueIds.classOf(id), id);
+            assertEquals(want[1], JUnitUniqueIds.methodOf(id), id);
+        }
+    }
+
+    /**
+     * guava-testlib's testers run in suites nested a dozen deep, each [test:…] a long display name:
+     * the class and method come from the innermost segment, so such an id costs one segment.
+     */
+    @Test
+    void a_deeply_nested_vintage_id_is_read_from_its_innermost_segment() {
+        StringBuilder id = new StringBuilder("[engine:junit-vintage]/[runner:com.google.common.collect.SetsTest]");
+        for (int i = 0; i < 12; i++) id.append("/[test:Sets.newHashSet ").append("x".repeat(400)).append(" [collection size: ").append(i).append("]]");
+        id.append("/[test:testAdd_supportedPresent(com.google.common.collect.testing.testers.CollectionAddTester)]");
+        String s = id.toString();
+        assertEquals("com.google.common.collect.testing.testers.CollectionAddTester", JUnitUniqueIds.classOf(s));
+        assertEquals("testAdd_supportedPresent", JUnitUniqueIds.methodOf(s));
+        String[] want = byRegex(s);
+        assertEquals(want[0], JUnitUniqueIds.classOf(s));
+        assertEquals(want[1], JUnitUniqueIds.methodOf(s));
+        assertTimeoutPreemptively(Duration.ofSeconds(20), () -> {
+            for (int i = 0; i < 200_000; i++) JUnitUniqueIds.methodOf(s);
+        });
     }
 }
