@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/mcp/tools"
+	"jumpkick.build/jk/internal/minenv"
 	"jumpkick.build/jk/internal/proc"
 	"jumpkick.build/jk/protocol"
 )
@@ -131,7 +132,7 @@ func (s *apps) startApp(ctx context.Context, r tools.AppRequest) (string, bool, 
 		return "FAIL: the project builds no program to run", true, nil
 	}
 	a := &app{argv: append(append([]string(nil), out.Run.Argv...), r.Args...), start: time.Now()}
-	p, err := proc.Start(context.Background(), proc.Spec{Argv: a.argv, Env: os.Environ(), Dir: r.Dir, Label: out.Run.Program,
+	p, err := proc.Start(context.Background(), proc.Spec{Argv: a.argv, Env: appEnv(), Dir: r.Dir, Label: out.Run.Program,
 		Stdout: a.add, Stderr: a.add})
 	if err != nil {
 		return "FAIL: " + err.Error(), true, nil
@@ -261,3 +262,8 @@ func (s *apps) stopAll() {
 		a.p.Stop(time.Second)
 	}
 }
+
+// appEnv is a started app's environment: the daemon's minimal one less its own secrets (the remote
+// cache's token), as for the pack hosts. A daemon installed as a service holds the installing
+// shell's whole environment, and run start is open to an agent.
+func appEnv() []string { return minenv.ForChildren(os.Environ()) }
