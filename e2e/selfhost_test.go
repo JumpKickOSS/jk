@@ -165,6 +165,16 @@ func TestSelfHostJavaTree(t *testing.T) {
 		t.Errorf("the warm no-op was planned again (%q), not answered from the plan cache", planLabel(t, r.stdout))
 	}
 	rss.record(t, "selfhost.noop", r.wall)
+	// The same no-op once the cold build's last writes are well past any racy window: the steady
+	// state a developer's next build meets.
+	time.Sleep(3 * time.Second)
+	rss = sampleTree(e.home)
+	r = e.jk(tree, "-O", "jsonl", "build", "-S")
+	if r.code != 0 || outcomeOf(t, r.stdout)["noop"] == nil {
+		t.Fatalf("the settled no-op is not a no-op:\n%s", tail(r.stdout, 20))
+	}
+	t.Logf("settled no-op (3 s later): %v, plan %q; %s", r.wall, planLabel(t, r.stdout), rss.done())
+	rss.record(t, "selfhost.noop-settled", r.wall)
 
 	hashing := filepath.Join(tree, "shared/host/src/main/java/cc/jumpkick/host/Hashing.java")
 	b, err := os.ReadFile(hashing)
