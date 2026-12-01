@@ -1180,8 +1180,13 @@ about 1 GiB). jk-examples 02-services/grails-app passes lock, build (5 tests), t
 guard, its jar entry for entry jk 0.60.0's; 05-recipes/plugins/intellij-plugin passes lock, build
 (3 tests in a headless IDE), test, guard and the zip check. Loss: the IDE's tests start
 `/sbin/ldconfig` and read the whole environment, which the pack does not cache, so every build
-runs them again (about 3 s; jk 0.60.0 cached them). Numbers in `e2e/BENCH.md`, "Branch
-`batteries3`".
+runs them again (about 3 s; jk 0.60.0 cached them), said as "test results not cached: its tests
+start programs, which take the whole environment". Rebased onto the two-level test keys
+(`testkeys`): Grails's first `jk test` after `jk build`, and the build after it, replay its tests
+(the second build re-ran them once before); `grails` and `intellij` are built-in names a declared
+plugin may not take, both fork (the in-host set stays `lint` and `quarkus`), and a declared
+plugin's provided jars are refused as its other test-JVM forms are. Numbers in `e2e/BENCH.md`,
+"Branch `batteries3`".
 
 **The scenarios that still failed (branch `rows3`, worker S23, JK-RM3D1, JK-VV62Q, JK-XZR95,
 JK-Y4SZB, JK-H8AW4, JK-01Z3N, JK-GTPA4, 2026-11-30).** 13 of 13 templates and 40 of 49 scenarios

@@ -5395,3 +5395,13 @@ build`), which is the Go jk's path (it cannot read 0.60.0's lock). Every `jk bui
   SDK), six more planned actions than 142. Against the last quiet A/B on main (cold 36.8 s,
   2,036–2,309 MiB, no-op 392–394 ms with 142 actions) the peak is inside that range and the no-op
   level; the cold wall is 1.2 s more at load 8.9, one noisy run, no quiet A/B: not shown either way.
+- **After the rebase onto main `0d45899f`** (tip `5f2ac387`, one run each in the verification):
+  `TestJavaGrails` now has the first `jk test` after `jk build` and the build after it replay the
+  tests (the two-level test key, branch `testkeys`), so the Grails row's "tests re-run once" is
+  gone; `TestJavaIntellij` still runs the IDE's tests on every build and says "test results not
+  cached: its tests start programs, which take the whole environment". Self-host at load 8.3–9.7:
+  cold 36.9 s, tree peak 2,222 MiB, warm no-op 0.137 s and settled no-op 0.085 s (148 actions from
+  the plan cache), body edit 0.42 s, ABI edit 10.46 s. Against main's last quiet figures (cold
+  36.7–36.9 s, peak about 2,070–2,135 MiB, no-op 0.13 s, settled 0.084 s, body 0.42–0.45 s, ABI
+  10.2–10.6 s, 142 actions) every wall is level; the peak is 87–152 MiB over, one run at load 9.7
+  with two more members: not shown either way without a quiet A/B.
