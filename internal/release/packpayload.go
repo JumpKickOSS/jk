@@ -346,11 +346,12 @@ func download(ctx context.Context, f PackFetch, file string) error {
 	if err != nil {
 		return refuse(fmt.Errorf("the download stopped at %s of %s (%v); the next attempt resumes it", mib(have+n), mib(p.Size), err))
 	}
-	if have+n != p.Size {
-		if have+n > p.Size {
-			_ = os.Remove(file)
-		}
-		return refuse(fmt.Errorf("got %s, the release's pack is %s", mib(have+n), mib(p.Size)))
+	if have+n > p.Size {
+		_ = os.Remove(file)
+		return fmt.Errorf("%s: the server sent more than the %d bytes the release's pack is: refused, nothing unpacked", url, p.Size)
+	}
+	if have+n < p.Size {
+		return refuse(fmt.Errorf("the download stopped at %d of %d bytes; the next attempt resumes it", have+n, p.Size))
 	}
 	return nil
 }

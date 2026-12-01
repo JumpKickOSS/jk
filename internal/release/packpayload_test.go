@@ -189,6 +189,19 @@ func TestPackPayloadDigestMismatch(t *testing.T) {
 	}
 }
 
+// A server that sends more than the pack's size: refused, the download deleted.
+func TestPackPayloadTooLong(t *testing.T) {
+	s := newPayloadSite(t)
+	s.archive = append(append([]byte{}, s.archive...), 'x')
+	home := t.TempDir()
+	if _, err := InstallPackPayload(context.Background(), s.fetch(home)); err == nil || !strings.Contains(err.Error(), "refused, nothing unpacked") {
+		t.Fatalf("a longer payload: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(home, "pack-payloads", "demo", ".1.2.3.download")); err == nil {
+		t.Error("the oversized download was kept")
+	}
+}
+
 // A download cut half-way fails, leaves no pack, and the next attempt resumes it with a range
 // request and installs.
 func TestPackPayloadInterrupted(t *testing.T) {

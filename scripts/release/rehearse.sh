@@ -236,6 +236,10 @@ refused "a first Java build with the site unreachable" "jk pack install java" --
 [ -e "$B/pack-payloads/java/$V" ] && fail "a failed first use left the pack's directory"
 cp "$S/www/releases/$V/$PACK" "$S/work/pack.good"
 printf x >>"$S/www/releases/$V/$PACK"
+refused "a pack archive longer than the release's (jk pack install)" "refused, nothing unpacked" -- env HOME="$S/homes/b-user" JK_HOME="$B" "$B/bin/jk" pack install java
+# The same length, one byte changed: the digest refuses it.
+cp "$S/work/pack.good" "$S/work/pack.flip"; python3 -I -c 'import sys; p=sys.argv[1]; b=bytearray(open(p,"rb").read()); b[len(b)//2]^=1; open(p,"wb").write(b)' "$S/work/pack.flip"
+cp "$S/work/pack.flip" "$S/www/releases/$V/$PACK"
 refused "a tampered pack archive (jk pack install)" "refused, nothing unpacked" -- env HOME="$S/homes/b-user" JK_HOME="$B" "$B/bin/jk" pack install java
 cp "$S/work/pack.good" "$S/www/releases/$V/$PACK"
 [ -e "$B/pack-payloads/java/$V" ] && fail "a refused pack was unpacked"
