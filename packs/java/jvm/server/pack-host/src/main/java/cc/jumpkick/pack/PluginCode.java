@@ -19,7 +19,12 @@ import org.jspecify.annotations.Nullable;
  * #bundled}); a declared plugin is its verified jar in jk's store and the SDK floor its
  * lock pins ({@link ThirdPartyPlugins}).
  */
-record PluginCode(List<Path> classpath, String digest, boolean declared) {
+record PluginCode(List<Path> classpath, String digest, @Nullable String trustKey) {
+
+    /** Whether this is a declared plugin's code (its trust key set), not one of jk's own. */
+    boolean declared() {
+        return trustKey != null;
+    }
 
     /**
      * The code of {@code a}. A declared plugin's only when its pin matches its jar and the user
@@ -38,12 +43,12 @@ record PluginCode(List<Path> classpath, String digest, boolean declared) {
         List<Path> cp = new ArrayList<>();
         cp.add(jar);
         cp.addAll(floor);
-        return new PluginCode(List.copyOf(cp), ThirdPartyPlugins.codeDigest(jar, floor), true);
+        return new PluginCode(List.copyOf(cp), ThirdPartyPlugins.codeDigest(jar, floor), ThirdPartyPlugins.trustKey(d));
     }
 
     /** The code of jk's own plugin {@code id}, laid down beside the pack. */
     static PluginCode bundled(String id) throws IOException {
-        return new PluginCode(Plugins.classpath(id), Plugins.codeDigest(id), false);
+        return new PluginCode(Plugins.classpath(id), Plugins.codeDigest(id), null);
     }
 
     /** A plugin's code and what it declares ({@code describe}). */
@@ -77,13 +82,12 @@ record PluginCode(List<Path> classpath, String digest, boolean declared) {
 
     /**
      * One run of this code on {@code spec} (describe), on this host's JDK: a declared plugin's
-     * always a fork, jk's own as {@link PluginFork#run(String, String, Path, String,
-     * java.util.function.Consumer, java.util.function.Consumer)} runs it.
+     * always a fork ({@link PluginFork#runDeclared}), jk's own as {@link PluginFork} runs it.
      */
     PluginFork.Result fork(String id, String prefix, Path spec) throws IOException, InterruptedException {
         String javaHome = System.getProperty("java.home");
-        if (!declared) return PluginFork.run(id, prefix, spec, javaHome, null, null);
-        return PluginFork.run(id, classpath, true, prefix, spec, javaHome, null, null, () -> false, null);
+        if (trustKey == null) return PluginFork.run(id, prefix, spec, javaHome, null, null);
+        return PluginFork.runDeclared(id, classpath, trustKey, prefix, spec, javaHome, null, null, () -> false, null);
     }
 
     /**
@@ -91,11 +95,10 @@ record PluginCode(List<Path> classpath, String digest, boolean declared) {
      * pack): its fork classpath in jk's store and the trust key the worker checks again.
      */
     @Nullable
-    Map<String, Object> spec(ActivePlugin a) {
-        if (!declared) return null;
+    Map<String, Object> spec() {
+        if (trustKey == null) return null;
         List<Object> paths = new ArrayList<>();
         for (Path p : classpath) paths.add(p.toString());
-        String key = ThirdPartyPlugins.trustKey(Objects.requireNonNull(a.declaration(), "declaration"));
-        return J.obj("classpath", paths, "trustKey", key);
+        return J.obj("classpath", paths, "trustKey", trustKey);
     }
 }

@@ -16,6 +16,8 @@ import java.lang.reflect.Method;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -52,10 +54,65 @@ final class InHostPlugins {
     /**
      * The plugins that may run here, a closed list of jk's own: their workers do nothing but fork a
      * tool and read its output, and their jars are the ones {@code assemble.sh} lays down beside the
-     * pack ({@link Plugins#classpath}). A plugin from anywhere else (a third party's, a workspace's)
-     * never loads into this JVM, whatever id it takes: it runs in a worker of its own.
+     * pack ({@link Plugins#classpath}). What loads here is decided by where the code lies, never by
+     * an id alone: only jars in the pack's own plugin folder ({@link #origin}, by real path, fixed
+     * when the host starts) under {@code <id>/} ({@link #bundledJars}). A plugin from anywhere else
+     * (a third party's, a workspace's) never loads into this JVM, whatever id it takes: it has no
+     * entry here that takes a classpath, and it runs in a worker of its own ({@link
+     * PluginFork#runDeclared}).
      */
     static final Set<String> IDS = Set.of("lint", "quarkus");
+
+    /** The pack's own plugin folder by its real path, read once (the host's start), or null. */
+    private static final @Nullable Path ORIGIN = realFolder(Plugins.root());
+
+    /**
+     * The pack's own plugin folder by its real path, as the host read it when it started: the
+     * folder {@code assemble.sh} fills, beside the pack's {@code lib/}. Null when there is none,
+     * and then nothing runs here.
+     */
+    static @Nullable Path origin() {
+        return ORIGIN;
+    }
+
+    private static @Nullable Path realFolder(@Nullable Path dir) {
+        try {
+            return dir == null || !Files.isDirectory(dir) ? null : dir.toRealPath();
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
+    }
+
+    /**
+     * The jars of jk's own plugin {@code id} that may load here: {@link Plugins#classpath}, each
+     * checked to be a regular file whose real path lies directly in {@code <origin>/<id>/}. A jar
+     * that is a link out of that folder, or a folder that is one, is refused, as is any id not in
+     * {@link #IDS}: nothing that a project put anywhere on disk is taken for one of the pack's.
+     */
+    static List<Path> bundledJars(String id) throws IOException {
+        return bundledJars(id, ORIGIN, Plugins.classpath(id));
+    }
+
+    /** {@link #bundledJars(String)} of {@code jars}, against the plugin folder {@code origin}. */
+    static List<Path> bundledJars(String id, @Nullable Path origin, List<Path> jars) throws IOException {
+        if (!allowed(id)) throw new IllegalArgumentException("plugin " + id + " is not one of jk's in-host plugins");
+        if (origin == null) throw new IOException("plugin " + id + ": the Java pack has no plugin folder");
+        Path home = origin.resolve(id);
+        if (!Files.isDirectory(home, LinkOption.NOFOLLOW_LINKS) || !home.toRealPath().equals(home)) {
+            throw new IOException("plugin " + id + ": " + home + " is not a folder of the Java pack's own plugins");
+        }
+        if (jars.isEmpty()) throw new IOException("plugin " + id + " has no jars in " + home);
+        List<Path> out = new ArrayList<>();
+        for (Path jar : jars) {
+            Path real = jar.toRealPath();
+            if (!Files.isRegularFile(jar, LinkOption.NOFOLLOW_LINKS) || !home.equals(real.getParent())) {
+                throw new IOException(
+                        "plugin " + id + ": " + jar + " is not one of the Java pack's own plugin jars (" + home + ")");
+            }
+            out.add(real);
+        }
+        return List.copyOf(out);
+    }
 
     /** Whether plugin {@code id} may run in this JVM: one of {@link #IDS}. */
     static boolean allowed(String id) {
@@ -78,7 +135,8 @@ final class InHostPlugins {
             Method run,
             Constructor<?> writer) {}
 
-    private static final Map<String, Loaded> LOADED = new ConcurrentHashMap<>();
+    /** jk's own in-host plugins' classes, by id: only ever loaded from {@link #bundledJars}. */
+    private static final Map<String, Loaded> BUNDLED = new ConcurrentHashMap<>();
 
     /** The run on this thread, for the reports the plugin's downloads make. */
     private static final ScopedValue<PluginFork.Lines> CURRENT = ScopedValue.newInstance();
@@ -96,7 +154,7 @@ final class InHostPlugins {
             @Nullable ChildPeak peak)
             throws IOException, InterruptedException {
         if (!allowed(id)) throw new IllegalArgumentException("plugin " + id + " is not one of jk's in-host plugins");
-        return run(loaded(id, () -> Plugins.classpath(id)), id, prefix, spec, lines, cancelled, peak);
+        return run(bundled(id), id, prefix, spec, lines, cancelled, peak);
     }
 
     /**
@@ -205,38 +263,52 @@ final class InHostPlugins {
         return prefix.isBlank() && n == 1 ? only : null;
     }
 
-    /** Where a plugin's jars are: {@link Plugins#classpath}, the jars laid down beside the pack. */
+    /** Where a plugin's jars are. */
     interface Jars {
         List<Path> list() throws IOException;
     }
 
-    /** The classes of plugin {@code id}, loaded from {@code jars} the first time it is asked for. */
-    static Loaded loaded(String id, Jars jars) throws IOException {
-        Loaded known = LOADED.get(id);
+    /** jk's own plugin {@code id}'s classes, loaded from {@link #bundledJars} the first time it is asked for. */
+    static Loaded bundled(String id) throws IOException {
+        Loaded known = BUNDLED.get(id);
         if (known != null) return known;
-        synchronized (LOADED) {
-            known = LOADED.get(id);
+        synchronized (BUNDLED) {
+            known = BUNDLED.get(id);
             if (known != null) return known;
-            List<URL> urls = new ArrayList<>();
-            for (Path jar : jars.list()) urls.add(jar.toUri().toURL());
-            ClassLoader loader = new PluginLoader(urls.toArray(URL[]::new));
-            try {
-                Class<?> pluginType = Class.forName("cc.jumpkick.plugin.Plugin", false, loader);
-                Class<?> writerType = Class.forName("cc.jumpkick.plugin.ProtocolWriter", false, loader);
-                Class<?> manifestType = Class.forName("cc.jumpkick.plugin.PluginManifest", false, loader);
-                Loaded l = new Loaded(
-                        loader,
-                        pluginType,
-                        pluginType.getMethod("manifest"),
-                        manifestType.getMethod("protocolPrefix"),
-                        pluginType.getMethod("run", List.class, writerType),
-                        writerType.getConstructor(PrintStream.class, String.class));
-                routeTransfers(loader);
-                LOADED.put(id, l);
-                return l;
-            } catch (ReflectiveOperationException e) {
-                throw new IOException("plugin " + id + " cannot run in the pack host: " + e, e);
-            }
+            Loaded l = loaded(id, () -> bundledJars(id));
+            BUNDLED.put(id, l);
+            return l;
+        }
+    }
+
+    /** Whether jk's own plugin {@code id} has been loaded into this JVM. */
+    static boolean isLoaded(String id) {
+        return BUNDLED.containsKey(id);
+    }
+
+    /**
+     * Plugin classes loaded from {@code jars}, each call its own loader: what a run of jk's own
+     * plugin uses ({@link #bundled}), and a test's fixture; never kept for a later run.
+     */
+    static Loaded loaded(String id, Jars jars) throws IOException {
+        List<URL> urls = new ArrayList<>();
+        for (Path jar : jars.list()) urls.add(jar.toUri().toURL());
+        ClassLoader loader = new PluginLoader(urls.toArray(URL[]::new));
+        try {
+            Class<?> pluginType = Class.forName("cc.jumpkick.plugin.Plugin", false, loader);
+            Class<?> writerType = Class.forName("cc.jumpkick.plugin.ProtocolWriter", false, loader);
+            Class<?> manifestType = Class.forName("cc.jumpkick.plugin.PluginManifest", false, loader);
+            Loaded l = new Loaded(
+                    loader,
+                    pluginType,
+                    pluginType.getMethod("manifest"),
+                    manifestType.getMethod("protocolPrefix"),
+                    pluginType.getMethod("run", List.class, writerType),
+                    writerType.getConstructor(PrintStream.class, String.class));
+            routeTransfers(loader);
+            return l;
+        } catch (ReflectiveOperationException e) {
+            throw new IOException("plugin " + id + " cannot run in the pack host: " + e, e);
         }
     }
 

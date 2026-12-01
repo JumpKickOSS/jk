@@ -79,7 +79,7 @@ final class JvmModules {
     static @Nullable String table(JkBuild b, Path dir) {
         if (!Plugins.anyActive(b, dir)) return null;
         for (ActivePlugin a : ActivePlugins.of(b, dir)) {
-            if (Plugins.carries(a.manifest().id())
+            if (ThirdPartyPlugins.jksOwn(a)
                     && a.manifest().contributions().jvmModules() != null) {
                 return a.manifest().table();
             }

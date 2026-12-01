@@ -99,6 +99,7 @@ class ThirdPartyClaimsTest {
                 });
         assertThat(members.get(".")).as("the member is not kept: no lock, no plan").isNull();
         assertThat(descendants()).as("no process started").isSubsetOf(before);
+        for (String own : InHostPlugins.IDS) assertThat(InHostPlugins.isLoaded(own)).isFalse();
     }
 
     /** A declared plugin with a name of its own reads as before (the refusal is the built-ins' names only). */

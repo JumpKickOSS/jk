@@ -222,6 +222,8 @@ public final class PackHostMain {
      */
     public static void main(String[] args) throws IOException {
         Rpc.homeFromEnvironment();
+        // The pack's own plugin folder, by real path, as it is now: what may run in this JVM.
+        InHostPlugins.origin();
         // jkd's workspace is its jk.toml files: a pom.xml with none beside it is no module here.
         ManifestPaths.manifestsOnly();
         PrintStream protocolOut =

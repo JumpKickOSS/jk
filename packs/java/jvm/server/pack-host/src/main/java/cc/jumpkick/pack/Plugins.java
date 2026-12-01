@@ -716,7 +716,7 @@ final class Plugins {
                                         "plugin",
                                         id,
                                         "declared",
-                                        code.spec(a),
+                                        code.spec(),
                                         "prefix",
                                         prefixOf(a),
                                         "step",
@@ -945,7 +945,7 @@ final class Plugins {
             throws IOException, InterruptedException {
         bundled();
         var found = ActivePlugins.packager(b, m.dir());
-        if (found.isEmpty() || !carries(found.get().manifest().id())) return null;
+        if (found.isEmpty() || !ThirdPartyPlugins.jksOwn(found.get())) return null;
         ActivePlugin a = found.get();
         String id = a.manifest().id();
         PluginDeclarations decls = describe(a, b, PluginCode.bundled(id));

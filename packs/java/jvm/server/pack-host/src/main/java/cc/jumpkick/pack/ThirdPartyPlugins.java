@@ -319,6 +319,14 @@ final class ThirdPartyPlugins {
         return declared(a) || Plugins.carries(a.manifest().id());
     }
 
+    /**
+     * Whether {@code a} is one of jk's own plugins the bridge carries: carried, and not a declared
+     * plugin's, whatever id that takes.
+     */
+    static boolean jksOwn(ActivePlugin a) {
+        return !declared(a) && Plugins.carries(a.manifest().id());
+    }
+
     /** Whether {@code a} is a declared plugin (its jar the member's pin), not one laid down beside the pack. */
     static boolean declared(ActivePlugin a) {
         return a.declaration() != null;

@@ -117,7 +117,31 @@ final class PluginFork {
         if (InHostPlugins.runsHere(id)) {
             return InHostPlugins.run(id, prefix, spec, new Lines(prefix, onLabel, onDiagnostic), cancelled, peak);
         }
-        return run(id, Plugins.classpath(id), false, prefix, spec, javaHome, onLabel, onDiagnostic, cancelled, peak);
+        return fork(id, Plugins.classpath(id), false, prefix, spec, javaHome, onLabel, onDiagnostic, cancelled, peak);
+    }
+
+    /**
+     * A declared (third-party) plugin's run on {@code spec}: always a fork of its own, on its
+     * classpath in jk's store ({@code cp}, its jar first), with only {@link #DECLARED_ENV}, and only
+     * once {@link #declaredRefusal} finds the user still trusts {@code trustKey} and every file of
+     * {@code cp} is the bytes the store names it by, read now (no cache): whatever the op (describe,
+     * a step, any kind added later), whatever id the plugin takes. Nothing of it loads in this JVM.
+     */
+    static Result runDeclared(
+            String id,
+            List<Path> cp,
+            String trustKey,
+            String prefix,
+            Path spec,
+            String javaHome,
+            @Nullable Consumer<String> onLabel,
+            @Nullable Consumer<String> onDiagnostic,
+            BooleanSupplier cancelled,
+            @Nullable ChildPeak peak)
+            throws IOException, InterruptedException {
+        String why = declaredRefusal(id, trustKey, cp);
+        if (why != null) return new Result(1, List.of(), why, List.of());
+        return fork(id, cp, true, prefix, spec, javaHome, onLabel, onDiagnostic, cancelled, peak);
     }
 
     /**
@@ -149,7 +173,7 @@ final class PluginFork {
      * A fork of plugin {@code id}'s worker on the classpath {@code cp}, never in this JVM; a {@code
      * declared} plugin's fork gets only {@link #DECLARED_ENV}.
      */
-    static Result run(
+    private static Result fork(
             String id,
             List<Path> cp,
             boolean declared,
@@ -337,15 +361,12 @@ final class PluginFork {
         List<String> lines = new ArrayList<>(J.strs(spec, "head"));
         lines.addAll(w.lines());
         // A declared plugin forks from jk's store, where its jar and SDK floor are named by their
-        // bytes, and only while the user still trusts it (a revoke after the plan holds here too).
+        // bytes, and only while the user still trusts it (runDeclared: a revoke after the plan holds).
         List<Path> cp = new ArrayList<>();
         boolean declared = spec.get("declared") != null;
-        if (declared) {
-            Map<String, Object> d = J.map(spec, "declared");
-            for (String f : J.strs(d, "classpath")) cp.add(Path.of(f));
-            String why = declaredRefusal(id, J.str(d, "trustKey", ""), cp);
-            if (why != null) return failed(x, why);
-        }
+        Map<String, Object> d = J.map(spec, "declared");
+        for (String f : J.strs(d, "classpath")) cp.add(Path.of(f));
+        String trustKey = J.str(d, "trustKey", "");
         Path specFile =
                 Files.createTempFile(scratch.getParent() == null ? scratch : scratch.getParent(), ".step-", ".jsonl");
         Files.write(specFile, lines, StandardCharsets.UTF_8);
@@ -363,7 +384,7 @@ final class PluginFork {
             String javaHome = System.getProperty("java.home");
             // A declared plugin always forks, on its stored classpath; only jk's own may run here.
             r = declared
-                    ? run(id, cp, true, prefix, specFile, javaHome, onLabel, onDiag, x::cancelled, peak)
+                    ? runDeclared(id, cp, trustKey, prefix, specFile, javaHome, onLabel, onDiag, x::cancelled, peak)
                     : run(id, prefix, specFile, javaHome, onLabel, onDiag, x::cancelled, peak);
             // What the step's processes held together: jkd leases that for them next time.
             x.childPeak.set(peak.peakBytes());
@@ -394,7 +415,13 @@ final class PluginFork {
                 return "plugin " + id + " is not trusted to run build code on this machine; nothing of it ran."
                         + " Trust it first: jk trust plugin " + trustKey;
             }
+            if (cp.isEmpty()) return "plugin " + id + " has no classpath; not run";
             Cas cas = JkStores.storeCas();
+            // A path pin is trusted by its jar's bytes: the jar that forks is that one.
+            String jarKey = "sha256:" + cas.hashFromPath(cp.getFirst()).orElse("");
+            if (trustKey.startsWith("sha256:") && !trustKey.equalsIgnoreCase(jarKey)) {
+                return "plugin " + id + ": " + cp.getFirst() + " is not the jar trusted as " + trustKey + "; not run";
+            }
             for (Path f : cp) {
                 String named = cas.hashFromPath(f).orElse(null);
                 if (named == null || !named.equals(Hashing.sha256Hex(f))) {
@@ -464,6 +491,8 @@ final class PluginFork {
     static PackWorkerMain.Outcome packageArtifact(PackWorkerMain.Exec x, Map<String, Object> spec) throws Exception {
         PackWorkerMain.settleBeforeForks();
         String id = J.str(spec, "plugin", "");
+        // The planner never hands a declared plugin the packager; were it to, nothing of it runs.
+        if (spec.get("declared") != null) return failed(x, "plugin " + id + ": a declared plugin's packager is not run");
         Path jar = x.output("jar");
         Files.createDirectories(jar.getParent());
         Files.deleteIfExists(jar);

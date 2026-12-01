@@ -73,7 +73,7 @@ final class ClassesTransform {
         if (!Plugins.anyActive(m.build(), m.dir())) return null;
         try {
             for (ActivePlugin a : ActivePlugins.of(m.build(), m.dir())) {
-                if (!Plugins.carries(a.manifest().id())) continue;
+                if (!ThirdPartyPlugins.jksOwn(a)) continue;
                 PluginDeclarations decls = Plugins.describe(
                         a, m.build(), PluginCode.bundled(a.manifest().id()));
                 for (TaskDecl s : decls.steps()) {

@@ -43,6 +43,8 @@ final class PluginShapes {
             ActivePlugin active, Path spec, Consumer<String> onLabel, Consumer<String> onDiagnostic)
             throws IOException, InterruptedException {
         String id = active.manifest().id();
+        // jk's own plugins only: a declared one never stands in for them (Members refused it already).
+        if (!ThirdPartyPlugins.jksOwn(active)) throw new IOException("plugin " + id + " resolves no lock closure here");
         PluginFork.Result r = PluginFork.run(
                 id, Plugins.prefixOf(active), spec, System.getProperty("java.home"), onLabel, onDiagnostic);
         if (r.error() != null || r.exit() != 0) {
@@ -59,7 +61,7 @@ final class PluginShapes {
     static @Nullable String ownNativeImage(JkBuild b, Path dir) {
         Plugins.bundled();
         var found = ActivePlugins.packager(b, dir);
-        if (found.isEmpty() || !Plugins.carries(found.get().manifest().id())) return null;
+        if (found.isEmpty() || !ThirdPartyPlugins.jksOwn(found.get())) return null;
         var shape = found.get().manifest().packaging();
         if (shape == null
                 || shape.nativeImageSources() == null
@@ -78,7 +80,7 @@ final class PluginShapes {
     static @Nullable AppTree appTree(JkBuild b, Path dir) {
         Plugins.bundled();
         var found = ActivePlugins.packager(b, dir);
-        if (found.isEmpty() || !Plugins.carries(found.get().manifest().id())) return null;
+        if (found.isEmpty() || !ThirdPartyPlugins.jksOwn(found.get())) return null;
         var shape = found.get().manifest().packaging();
         if (shape == null || shape.appJar() == null || shape.appJar().isBlank()) return null;
         if (!Plugins.besideJar(found.get()).contains(shape.appDir())) return null;
