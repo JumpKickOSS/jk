@@ -60,6 +60,20 @@ func (p *Printer) Emit(typ string, fields ...Field) error {
 	return p.write(&b)
 }
 
+// EmitRaw writes one line of type typ whose fields are body's: a compact JSON object the caller
+// encoded itself, without the envelope's keys (schema, ts, type) at its top level. Nothing is
+// checked or encoded again: the -O jsonl stream of a replayed suite writes tens of thousands.
+func (p *Printer) EmitRaw(typ string, body []byte) error {
+	var b bytes.Buffer
+	b.Grow(len(body) + 64)
+	p.envelope(&b, typ)
+	if len(body) > 2 {
+		b.WriteByte(',')
+		b.Write(body[1 : len(body)-1])
+	}
+	return p.write(&b)
+}
+
 // EmitObject writes one line of type typ whose fields are v's, which must encode as a JSON
 // object: a struct's fields keep their declaration order.
 func (p *Printer) EmitObject(typ string, v any) error {

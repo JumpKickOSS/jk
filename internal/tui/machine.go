@@ -59,11 +59,73 @@ func (m *machineRenderer) Event(e protocol.JobEvent) {
 	if err != nil {
 		return
 	}
+	if body, ok := withoutLeadingType(raw); ok {
+		_ = m.o.Printer.EmitRaw(h.Type, body)
+		return
+	}
 	body, err := withoutKey(raw, "type")
 	if err != nil {
 		return
 	}
 	_ = m.o.Printer.EmitObject(h.Type, json.RawMessage(body))
+}
+
+// withoutLeadingType is an event's JSON without its "type" key, cut out of the bytes when the
+// event encodes as every job event does, {"job":<n>,"seq":<n>,"type":"<word>",…}, and holds no
+// "schema" or "ts" key the envelope owns; ok is false otherwise (withoutKey then parses it).
+func withoutLeadingType(raw []byte) ([]byte, bool) {
+	i := 0
+	field := func(name string) bool {
+		if !bytes.HasPrefix(raw[i:], []byte(name)) {
+			return false
+		}
+		i += len(name)
+		j := i
+		for j < len(raw) && raw[j] >= '0' && raw[j] <= '9' {
+			j++
+		}
+		if j == i || j >= len(raw) || raw[j] != ',' {
+			return false
+		}
+		i = j + 1
+		return true
+	}
+	if !field(`{"job":`) {
+		return nil, false
+	}
+	i-- // field expects the key's opening quote after "{" or ","; step back to the comma
+	if !field(`,"seq":`) {
+		return nil, false
+	}
+	start := i
+	if !bytes.HasPrefix(raw[i:], []byte(`"type":"`)) {
+		return nil, false
+	}
+	j := i + len(`"type":"`)
+	for j < len(raw) && raw[j] != '"' {
+		if raw[j] == '\\' {
+			return nil, false
+		}
+		j++
+	}
+	if j+1 >= len(raw) {
+		return nil, false
+	}
+	end := j + 1 // past the value's closing quote
+	switch raw[end] {
+	case ',':
+		end++
+	case '}':
+		start-- // the comma before "type" goes instead
+	default:
+		return nil, false
+	}
+	if bytes.Contains(raw, []byte(`"schema":`)) || bytes.Contains(raw, []byte(`"ts":`)) {
+		return nil, false
+	}
+	out := make([]byte, 0, len(raw)-(end-start))
+	out = append(out, raw[:start]...)
+	return append(out, raw[end:]...), true
 }
 
 // emitSlowest writes the run's slowest-tests line, just before the terminal job-finished line,
