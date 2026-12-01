@@ -37,7 +37,8 @@ class ChildPeakTest {
     @EnabledOnOs(OS.LINUX)
     void aWatchedProcessesDescendantsCountWhenAsked() throws Exception {
         Process p = new ProcessBuilder("sh", "-c", "sleep 30 & sleep 30 & wait").start();
-        try (ChildPeak alone = new ChildPeak(); ChildPeak tree = new ChildPeak(true)) {
+        try (ChildPeak alone = new ChildPeak();
+                ChildPeak tree = new ChildPeak(true)) {
             long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
             while (p.descendants().count() < 2 && System.nanoTime() < deadline) Thread.sleep(20);
             alone.watch(p);

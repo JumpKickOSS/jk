@@ -53,12 +53,19 @@ final class InHostPlugins {
 
     /** Whether plugin {@code id} runs in this JVM. */
     static boolean runsHere(String id) {
-        return IDS.contains(id) && EnvValues.parseBool(ProcessEnv.get("JK_PACK_PLUGINS_IN_HOST")).orElse(true);
+        return IDS.contains(id)
+                && EnvValues.parseBool(ProcessEnv.get("JK_PACK_PLUGINS_IN_HOST"))
+                        .orElse(true);
     }
 
     /** A plugin's classes, loaded once: its loader and the reflective handles a run needs. */
     private record Loaded(
-            ClassLoader loader, Class<?> pluginType, Method manifest, Method prefix, Method run, Constructor<?> writer) {}
+            ClassLoader loader,
+            Class<?> pluginType,
+            Method manifest,
+            Method prefix,
+            Method run,
+            Constructor<?> writer) {}
 
     private static final Map<String, Loaded> LOADED = new ConcurrentHashMap<>();
 
@@ -106,8 +113,8 @@ final class InHostPlugins {
             int exit;
             String thrown = null;
             try {
-                exit = ScopedValue.where(CURRENT, lines)
-                        .call(() -> (Integer) l.run().invoke(plugin, List.of(spec.toAbsolutePath().toString()), writer));
+                exit = ScopedValue.where(CURRENT, lines).call(() -> (Integer)
+                        l.run().invoke(plugin, List.of(spec.toAbsolutePath().toString()), writer));
             } catch (InvocationTargetException e) {
                 Throwable cause = e.getCause() == null ? e : e.getCause();
                 if (cause instanceof VirtualMachineError err) throw err;

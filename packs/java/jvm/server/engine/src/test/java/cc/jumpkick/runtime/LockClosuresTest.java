@@ -331,7 +331,9 @@ class LockClosuresTest {
                 answered, new LinkedHashMap<>(), repos, cas, List.of(tmp.resolve("scratch"), central, google));
 
         assertThat(digests.get(PARENT_POM)).isEqualTo(Hashing.sha256Hex(parent));
-        assertThat(http.requested()).as("read from the store's mirror, not fetched").isEmpty();
+        assertThat(http.requested())
+                .as("read from the store's mirror, not fetched")
+                .isEmpty();
         assertThat(LockClosures.HELD_EXTRA).isEqualTo("lock-closure-held");
     }
 

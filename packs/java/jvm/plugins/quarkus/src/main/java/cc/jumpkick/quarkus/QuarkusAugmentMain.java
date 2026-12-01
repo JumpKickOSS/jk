@@ -446,8 +446,8 @@ public final class QuarkusAugmentMain {
     }
 
     /** The resolver over {@code localRepo}, reading {@code tails} after it in order, then {@code routes}. */
-    static MavenArtifactResolver resolver(
-            Path localRepo, List<Path> tails, boolean offline, RepositoryRoutes routes) throws Exception {
+    static MavenArtifactResolver resolver(Path localRepo, List<Path> tails, boolean offline, RepositoryRoutes routes)
+            throws Exception {
         var cfg = BootstrapMavenContext.config()
                 .setLocalRepository(localRepo.toString())
                 .setLocalRepositoryTail(tails.stream().map(Path::toString).toArray(String[]::new))
