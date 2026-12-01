@@ -316,3 +316,54 @@ func TestTrimTakesUnusedEntriesAndRootsTheRest(t *testing.T) {
 		t.Error("the unused entry is still there")
 	}
 }
+
+// TestPutDoesNotHoldTheConnection: while one put's body is hashed and placed, the next requests
+// are read and answered. The go command waits for each put's answer on a compile's worker; with
+// the hash and the rename on the reading goroutine, every put queued behind the one before it.
+func TestPutDoesNotHoldTheConnection(t *testing.T) {
+	s := newServer(t, t.TempDir())
+	release := make(chan struct{})
+	entered := make(chan struct{}, 1)
+	testHookPlace = func() {
+		select {
+		case entered <- struct{}{}:
+			<-release
+		default:
+		}
+	}
+	defer func() { testHookPlace = nil }()
+	ss := start(t, s)
+	body := bytes.Repeat([]byte("body"), 1000)
+	sum := sha256.Sum256(body)
+	req, _ := json.Marshal(Request{ID: 1, Command: CmdPut, ActionID: actionID(1), OutputID: sum[:], BodySize: int64(len(body))})
+	get, _ := json.Marshal(Request{ID: 2, Command: CmdGet, ActionID: actionID(2)})
+	go func() {
+		_, _ = ss.in.Write([]byte(string(req) + "\n\n\"" + base64.StdEncoding.EncodeToString(body) + "\"\n"))
+		_, _ = ss.in.Write([]byte(string(get) + "\n\n"))
+	}()
+	select {
+	case <-entered:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the put never reached its placing")
+	}
+	got := make(chan Response, 2)
+	go func() { got <- ss.read(); got <- ss.read() }()
+	select {
+	case r := <-got:
+		if r.ID != 2 || !r.Miss {
+			t.Fatalf("first answer while the put is held: %+v, want the get's miss", r)
+		}
+	case <-time.After(10 * time.Second):
+		close(release)
+		t.Fatal("the get was not answered while a put was being placed")
+	}
+	close(release)
+	if r := <-got; r.ID != 1 || r.Err != "" || r.DiskPath == "" {
+		t.Fatalf("put: %+v", r)
+	}
+	ss.id = 2
+	ss.close()
+	if st := s.Stats(); st.Puts != 1 || st.NewBlobs != 1 || st.Gets != 1 {
+		t.Fatalf("stats %+v", st)
+	}
+}

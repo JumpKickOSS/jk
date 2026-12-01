@@ -333,6 +333,41 @@ func (s *Server) Put(action, output []byte, size int64, r io.Reader) Response {
 	return Response{DiskPath: s.Store.Path(want)}
 }
 
+// PutStaged is Put for a body already written to a staging file of the store (cas.Store.Stage,
+// n bytes): the file is hashed, checked against the OutputID, placed and indexed. The staged
+// file is taken whatever happens.
+func (s *Server) PutStaged(action, output []byte, size int64, tmp string, n int64) Response {
+	s.puts.Add(1)
+	if len(output) != len(cas.Digest{}) {
+		cas.DropStaged(tmp)
+		return s.fail(fmt.Errorf("put: output id of %d bytes, want %d", len(output), len(cas.Digest{})))
+	}
+	if n != size {
+		cas.DropStaged(tmp)
+		return s.fail(fmt.Errorf("put: body of %d bytes, BodySize said %d", n, size))
+	}
+	var want cas.Digest
+	copy(want[:], output)
+	if testHookPlace != nil {
+		testHookPlace()
+	}
+	had := s.Store.Has(want)
+	if _, err := s.Store.PlaceStaged(tmp, want); err != nil {
+		return s.fail(fmt.Errorf("put: %w", err))
+	}
+	if !had {
+		s.newBlobs.Add(1)
+	}
+	s.putBytes.Add(size)
+	if err := s.Index.Put(action, Entry{Output: want, Size: size, Time: s.now()}); err != nil {
+		return s.fail(fmt.Errorf("put: index: %w", err))
+	}
+	return Response{DiskPath: s.Store.Path(want)}
+}
+
+// testHookPlace, when set, runs in PutStaged before the staged body is hashed and placed.
+var testHookPlace func()
+
 func (s *Server) fail(err error) Response {
 	s.errs.Add(1)
 	return Response{Err: err.Error()}
@@ -407,25 +442,34 @@ func (s *Server) Serve(ctx context.Context, r io.Reader, w io.Writer) error {
 			action := req.ActionID
 			async(func() Response { return s.Get(action) }, req.ID)
 		case CmdPut:
-			// The body follows on its own line and must be read here, in order; storing it
-			// streams through the hash, so a large body is never held in memory.
-			var res Response
-			if req.BodySize > 0 {
-				body, berr := newBodyReader(br)
-				if berr != nil {
-					return fmt.Errorf("cacheprog: put %d: %w", req.ID, berr)
-				}
-				res = s.Put(req.ActionID, req.OutputID, req.BodySize, body)
-				if derr := body.drain(); derr != nil {
-					return fmt.Errorf("cacheprog: put %d: %w", req.ID, derr)
-				}
-			} else {
-				res = s.Put(req.ActionID, req.OutputID, 0, strings.NewReader(""))
+			// The body follows on its own line and must be read here, in order. Only the decode
+			// into a staging file stays on this goroutine: the hash, the placing and the index
+			// entry run beside the next requests (the go command waits for each put's answer
+			// with a compile's worker; one at a time they queued behind each other: helm's cold
+			// build puts 4,153 bodies, 909 MB). A large body is never held in memory.
+			action, output, size, id := req.ActionID, req.OutputID, req.BodySize, req.ID
+			if size <= 0 {
+				async(func() Response { return s.Put(action, output, 0, strings.NewReader("")) }, id)
+				continue
 			}
-			res.ID = req.ID
-			if err := write(res); err != nil {
-				return err
+			body, berr := newBodyReader(br)
+			if berr != nil {
+				return fmt.Errorf("cacheprog: put %d: %w", id, berr)
 			}
+			tmp, n, serr := s.Store.Stage(io.LimitReader(body, size))
+			if derr := body.drain(); derr != nil {
+				if serr == nil {
+					cas.DropStaged(tmp)
+				}
+				return fmt.Errorf("cacheprog: put %d: %w", id, derr)
+			}
+			async(func() Response {
+				if serr != nil {
+					s.puts.Add(1)
+					return s.fail(fmt.Errorf("put: %w", serr))
+				}
+				return s.PutStaged(action, output, size, tmp, n)
+			}, id)
 		case CmdClose:
 			wg.Wait()
 			return write(Response{ID: req.ID})
