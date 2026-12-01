@@ -149,7 +149,8 @@ class JUnitUniqueIdsTest {
             int close = id.indexOf(']', open);
             if (colon < 0 || close < 0 || colon > close) break;
             String type = id.substring(open + 1, colon).trim();
-            String value = JUnitUniqueIds.percentDecode(id.substring(colon + 1, close).trim());
+            String value =
+                    JUnitUniqueIds.percentDecode(id.substring(colon + 1, close).trim());
             if (type.equals("test") || type.equals("dynamic")) {
                 Matcher m = JUNIT4_DISPLAY.matcher(value);
                 if (m.matches()) {
@@ -191,7 +192,12 @@ class JUnitUniqueIdsTest {
     @Test
     void a_deeply_nested_vintage_id_is_read_from_its_innermost_segment() {
         StringBuilder id = new StringBuilder("[engine:junit-vintage]/[runner:com.google.common.collect.SetsTest]");
-        for (int i = 0; i < 12; i++) id.append("/[test:Sets.newHashSet ").append("x".repeat(400)).append(" [collection size: ").append(i).append("]]");
+        for (int i = 0; i < 12; i++)
+            id.append("/[test:Sets.newHashSet ")
+                    .append("x".repeat(400))
+                    .append(" [collection size: ")
+                    .append(i)
+                    .append("]]");
         id.append("/[test:testAdd_supportedPresent(com.google.common.collect.testing.testers.CollectionAddTester)]");
         String s = id.toString();
         assertEquals("com.google.common.collect.testing.testers.CollectionAddTester", JUnitUniqueIds.classOf(s));

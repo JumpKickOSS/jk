@@ -93,7 +93,8 @@ final class TestJvms {
      */
     static List<String> footprintFlags(List<String> jvmArgs) {
         for (String a : jvmArgs) {
-            if (a.startsWith("-XX:MinHeapFreeRatio") || a.startsWith("-XX:MaxHeapFreeRatio")) return List.of("-XX:GCTimeRatio=4");
+            if (a.startsWith("-XX:MinHeapFreeRatio") || a.startsWith("-XX:MaxHeapFreeRatio"))
+                return List.of("-XX:GCTimeRatio=4");
         }
         return FOOTPRINT;
     }

@@ -110,7 +110,8 @@ final class LintStep {
         List<String> args = arguments(tool, exec, config, roots, report, run);
         exec.label(label + " (" + roots.size() + (roots.size() == 1 ? " root" : " roots") + ")");
         List<String> output = new ArrayList<>();
-        int exit = exec.java()
+        int exit = exec
+                .java()
                 .args(TOOL_JVM_FLAGS)
                 .classpath(classpath)
                 .mainClass(tool.main())

@@ -54,6 +54,7 @@ final class CaseSpool implements Closeable {
     private final Map<List<Object>, List<Object>> paths = new HashMap<>();
     /** One instance of each container name: a suite's paths share their class and outer suites. */
     private final Map<Object, Object> names = new HashMap<>();
+
     private BufferedWriter out;
     private int live;
     private int failed;

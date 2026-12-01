@@ -89,13 +89,17 @@ class TestWatchTest {
      */
     @Test
     void aHungTestsCaseIsNamedAsItsFinishWouldBe() {
-        assertThat(TestWatch.caseDisplay("[engine:junit-jupiter]/[class:a.B]/[method:m()]", "my nice name")).isNull();
+        assertThat(TestWatch.caseDisplay("[engine:junit-jupiter]/[class:a.B]/[method:m()]", "my nice name"))
+                .isNull();
         assertThat(TestWatch.caseDisplay(
-                        "[engine:junit-jupiter]/[class:a.B]/[test-template:p(int)]/[test-template-invocation:#2]", "[2] 7"))
+                        "[engine:junit-jupiter]/[class:a.B]/[test-template:p(int)]/[test-template-invocation:#2]",
+                        "[2] 7"))
                 .isEqualTo("[2] 7");
         assertThat(TestWatch.caseDisplay("[engine:spock]/[spec:a.BSpec]/[feature:$spock_feature_0_0]", "adds"))
                 .isEqualTo("adds");
-        assertThat(TestWatch.caseDisplay("[engine:junit-vintage]/[runner:a.B]/[test:m(a.B)]", "m(a.B)")).isNull();
-        assertThat(TestWatch.caseDisplay("[engine:junit-jupiter]/[class:a.B]/[method:m()]", null)).isNull();
+        assertThat(TestWatch.caseDisplay("[engine:junit-vintage]/[runner:a.B]/[test:m(a.B)]", "m(a.B)"))
+                .isNull();
+        assertThat(TestWatch.caseDisplay("[engine:junit-jupiter]/[class:a.B]/[method:m()]", null))
+                .isNull();
     }
 }

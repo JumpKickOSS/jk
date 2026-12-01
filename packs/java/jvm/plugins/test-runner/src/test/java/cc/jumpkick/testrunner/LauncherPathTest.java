@@ -690,7 +690,12 @@ class LauncherPathTest {
     void aStartIsItsIdDisplayAndTypeAndTheFinishCarriesTheIdentity() {
         var events = new Recorder();
         LauncherPath.runClass(
-                LauncherFactory.create(), Tagged.class.getName(), List.of(), new TagFilters(List.of(), List.of(), List.of()), 0, events);
+                LauncherFactory.create(),
+                Tagged.class.getName(),
+                List.of(),
+                new TagFilters(List.of(), List.of(), List.of()),
+                0,
+                events);
         List<Map<String, Object>> starts = new ArrayList<>();
         for (int i = 0; i < events.types.size(); i++) {
             if (events.types.get(i) == EventType.STARTED) starts.add(events.events.get(i));

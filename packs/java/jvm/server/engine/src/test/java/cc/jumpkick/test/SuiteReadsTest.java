@@ -24,6 +24,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
@@ -664,7 +665,7 @@ class SuiteReadsTest {
             for (String event : List.of("org.junit.TestExecution", "org.junit.TestPlan", "org.junit.SkippedTest")) {
                 assertThat(settings)
                         .as(event)
-                        .containsPattern("<event name=\"" + java.util.regex.Pattern.quote(event)
+                        .containsPattern("<event name=\"" + Pattern.quote(event)
                                 + "\">\\s*<setting name=\"enabled\">false</setting>");
             }
         }
