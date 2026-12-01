@@ -166,18 +166,51 @@ final class TestThread {
 
     private static synchronized ExecutorService executor() {
         ExecutorService t = thread;
-        if (t != null) return t;
+        if (t != null && !t.isShutdown()) return t;
         Thread runner = Thread.currentThread();
         if (NAME.equals(runner.getName())) runner.setName(RUNNER_NAME);
-        // A daemon: a JVM whose main returns ends as it did before this thread existed (the
-        // runner's own entry ends it with System.exit; a test's own non-daemon threads still hold it).
         t = new ThreadPoolExecutor(1, 1, 0, TimeUnit.MILLISECONDS, new LinkedBlockingQueue<>(), r -> {
-            Thread started = new Thread(r, NAME);
-            started.setDaemon(true);
+            Thread started = newThread(r);
             tests = started;
             return started;
         });
         thread = t;
+        release(t, runner);
         return t;
+    }
+
+    /**
+     * The tests' thread, as the {@code java} launcher's main thread is under Surefire: not a daemon
+     * (a thread inherits its creator's flag, and commons-lang asserts a {@code new Thread()} is not
+     * one), normal priority, in the creating thread's group, with its context loader; no uncaught
+     * exception handler of its own.
+     */
+    static Thread newThread(Runnable r) {
+        Thread started = new Thread(r, NAME);
+        started.setDaemon(false);
+        started.setPriority(Thread.NORM_PRIORITY);
+        return started;
+    }
+
+    /**
+     * Once {@code runner} (the thread that runs the runner's entry) ends, the tests' executor shuts
+     * down, so its idle thread no longer holds the JVM: a JVM whose main ends without {@code
+     * System.exit} (the runner's entry exits; an {@code Error} could end it otherwise) ends as it did
+     * before the thread existed, while a test's own non-daemon threads still hold it, as under the
+     * {@code java} launcher. A hung test is the parent's to end (its idle watch kills the JVM).
+     */
+    static void release(ExecutorService executor, Thread runner) {
+        Thread watch = new Thread(
+                () -> {
+                    try {
+                        runner.join();
+                    } catch (InterruptedException e) {
+                        return;
+                    }
+                    executor.shutdown();
+                },
+                RUNNER_NAME + "-release");
+        watch.setDaemon(true);
+        watch.start();
     }
 }

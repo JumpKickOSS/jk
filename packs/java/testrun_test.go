@@ -68,6 +68,79 @@ class SpinTest {
 	}
 }
 
+// TestJavaTestsRunOnANonDaemonThread proves a test runs on a thread like Surefire's main: not a
+// daemon, so a new Thread() it makes is not one either (commons-lang's BasicThreadFactoryTest
+// asserts it), named main, normal priority. A test that leaves a non-daemon thread running and one
+// that sleeps past its @Timeout do not keep the test JVM up: the run ends and reports each case.
+func TestJavaTestsRunOnANonDaemonThread(t *testing.T) {
+	d, home := setup(t)
+	dir := fixture(t)
+	write(t, filepath.Join(dir, "src/test/java/com/example/ThreadTest.java"), `package com.example;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+
+class ThreadTest {
+    @Test
+    void mainThreadSemantics() {
+        Thread self = Thread.currentThread();
+        assertFalse(self.isDaemon(), "the test's thread is a daemon");
+        assertFalse(new Thread(() -> {}).isDaemon(), "a new Thread() is a daemon");
+        assertEquals("main", self.getName());
+        assertEquals(Thread.NORM_PRIORITY, self.getPriority());
+    }
+
+    @Test
+    void leavesANonDaemonThreadRunning() {
+        Thread left = new Thread(() -> {
+            try {
+                Thread.sleep(TimeUnit.HOURS.toMillis(1));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }, "left-behind");
+        left.start();
+    }
+
+    @Test
+    @Timeout(1)
+    void sleepsPastItsTimeout() throws InterruptedException {
+        Thread.sleep(TimeUnit.HOURS.toMillis(1));
+    }
+}
+`)
+	b := newBuilder(t, d, home, dir)
+	start := time.Now()
+	did, _ := b.build()
+	if took := time.Since(start); took > 2*time.Minute {
+		t.Errorf("the build took %s: a thread a test left, or its timeout, held the test JVM", took)
+	}
+	expect(t, "build", did, map[string]string{"test": "failed"})
+	outcomes := map[string]string{}
+	for _, c := range b.cases() {
+		outcomes[c.Test.Case] = string(c.Outcome)
+		if c.Outcome == "failed" && c.Test.Case == "mainThreadSemantics()" {
+			t.Errorf("mainThreadSemantics: %s", c.Message)
+		}
+	}
+	want := map[string]string{
+		"mainThreadSemantics()":           "passed",
+		"leavesANonDaemonThreadRunning()": "passed",
+		"sleepsPastItsTimeout()":          "failed",
+		"greets()":                        "passed",
+		"greetsNobody()":                  "passed",
+	}
+	for c, o := range want {
+		if outcomes[c] != o {
+			t.Errorf("case %s: %q, want %q (all: %v, diagnostics %v)", c, outcomes[c], o, outcomes, b.diagnostics())
+		}
+	}
+}
+
 // TestJavaClassesPerJvm proves [java.test] classes-per-jvm = 1 runs each test class in a JVM of
 // its own (Surefire's reuseForks = false, which jk import maps to it): two classes that each
 // count on fresh static state both pass, and each ran in another process.

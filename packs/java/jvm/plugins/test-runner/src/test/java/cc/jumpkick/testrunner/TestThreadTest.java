@@ -8,7 +8,13 @@ import java.net.URL;
 import java.net.URLClassLoader;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.FutureTask;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.junit.platform.engine.discovery.DiscoverySelectors;
 import org.junit.platform.launcher.TestPlan;
@@ -85,6 +91,71 @@ class TestThreadTest {
         assertThatThrownBy(() -> TestThread.await(never, worker))
                 .isInstanceOf(OutOfMemoryError.class)
                 .hasMessageContaining("ended before its tests did");
+    }
+
+    /**
+     * The tests' thread is what Surefire's {@code main} is: not a daemon, so a thread a test
+     * creates is not one either (commons-lang's {@code BasicThreadFactoryTest}), normal priority,
+     * the creator's group and context loader, no handler of its own.
+     */
+    @Test
+    void theTestsThreadIsNoDaemonAndNeitherAreTheThreadsATestCreates() throws Exception {
+        Thread creator = new Thread(
+                () -> {
+                    Thread t = TestThread.newThread(() -> {});
+                    assertThat(t.isDaemon()).isFalse();
+                    assertThat(t.getName()).isEqualTo(TestThread.NAME);
+                    assertThat(t.getPriority()).isEqualTo(Thread.NORM_PRIORITY);
+                    assertThat(t.getThreadGroup()).isSameAs(Thread.currentThread().getThreadGroup());
+                    assertThat(t.getContextClassLoader()).isSameAs(Thread.currentThread().getContextClassLoader());
+                    assertThat(t.getUncaughtExceptionHandler()).isSameAs(t.getThreadGroup());
+                },
+                "a daemon creator");
+        creator.setDaemon(true);
+        creator.setPriority(Thread.MIN_PRIORITY);
+        AtomicReference<Throwable> failed = new AtomicReference<>();
+        creator.setUncaughtExceptionHandler((th, e) -> failed.set(e));
+        creator.start();
+        creator.join();
+        assertThat(failed.get()).isNull();
+
+        boolean ran = LauncherPath.runClass(
+                LauncherFactory.create(),
+                StackFrameFixture.class.getName(),
+                List.of(),
+                new TagFilters(List.of(), List.of(), List.of()),
+                0,
+                new Discard());
+        assertThat(ran).isFalse();
+        assertThat(StackFrameFixture.daemon).as("the test's thread").isFalse();
+        assertThat(StackFrameFixture.childDaemon).as("a new Thread() in the test").isFalse();
+    }
+
+    /** Once the runner's thread ends, the tests' executor shuts down: its idle thread holds no JVM. */
+    @Test
+    void theRunnersEndReleasesTheTestsThread() throws Exception {
+        ExecutorService executor = new ThreadPoolExecutor(
+                1, 1, 0, TimeUnit.MILLISECONDS, new LinkedBlockingQueue<>(),
+                r -> new Thread(r, "idle tests' thread"));
+        executor.submit(() -> {}).get();
+        CountDownLatch end = new CountDownLatch(1);
+        Thread runner = new Thread(
+                () -> {
+                    try {
+                        end.await();
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                },
+                "runner");
+        runner.start();
+        TestThread.release(executor, runner);
+        Thread.sleep(200);
+        assertThat(executor.isShutdown()).as("held while the runner lives").isFalse();
+        end.countDown();
+        assertThat(executor.awaitTermination(10, TimeUnit.SECONDS))
+                .as("the idle thread ended once the runner did")
+                .isTrue();
     }
 
     private static final class Discard implements EventWriter {
