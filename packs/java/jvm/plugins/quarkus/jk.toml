@@ -1,0 +1,43 @@
+name = "jk-quarkus"
+description = "JumpKick's Quarkus packaging plugin"
+
+[dependencies]
+jk-plugin-sdk.workspace = true
+
+# The bootstrap BOM holds every io.quarkus:quarkus-bootstrap-* and org.apache.maven.resolver row
+# the provided closure below reaches on one line; its rows are scoped to this member alone.
+[platform-dependencies]
+quarkus-bootstrap-bom = { group = "io.quarkus", version = "3.40.1.1" }
+
+[provided-dependencies]
+quarkus-bootstrap-core = "3.40.1.1"
+quarkus-bootstrap-maven-resolver = "3.40.1.1"
+quarkus-bootstrap-app-model = "3.40.1.1"
+
+[processor-dependencies]
+error_prone_core = { group = "com.google.errorprone", version = "2.50.0" }
+nullaway = { group = "com.uber.nullaway", version = "0.14.2" }
+
+# Nullness is enforced here: every production package is @NullMarked (JSpecify) and NullAway
+# checks it at error severity, with the same flags in every enforced module so the block is one
+# block. The pins are exact; `jk update` moves them and the lock follows.
+[javac]
+args = ["-XDcompilePolicy=simple", "--should-stop=ifError=FLOW", "-Xmaxerrs", "10000"]
+
+[javac.plugins.ErrorProne]
+options = [
+  "-XepDisableAllChecks",
+  "-Xep:RequireExplicitNullMarking:ERROR",
+  "-Xep:NullAway:ERROR",
+  "-XepOpt:NullAway:OnlyNullMarked=true",
+  "-XepOpt:NullAway:JSpecifyMode=true",
+  # A CLI command's fields are its parsed invocation: run(Invocation) assigns them and nothing
+  # reads them before it. Identical across the enforced modules so the block is one block.
+  "-XepOpt:NullAway:KnownInitializers=cc.jumpkick.model.command.CliCommand.run",
+]
+
+[test-dependencies]
+jk-plugin-sdk = { workspace = true, fixtures = true }
+jk-host = { workspace = true, fixtures = true }
+assertj-core = "3.27.7"
+junit-jupiter = "6.1.3"
