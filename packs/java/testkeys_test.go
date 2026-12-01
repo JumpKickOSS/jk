@@ -270,7 +270,8 @@ func TestTestsRunOnTheJDKTheirKeyNames(t *testing.T) {
 // own (role test, the line of their level, at least 17), and its tests run on what jkd bound for
 // that role, as jk's engine ran them on the JDK it ensured for the level, whatever JDK compiles
 // the member; the plan says which. With no binding for the role (offline) they run on the
-// member's own JDK and the plan warns. Tests of a level that let code reflect into the JDK (java =
+// member's own JDK or the pack's, the first at or above their line (a jdk table's suggested
+// version raises it), never an older one; a required line nothing meets is refused (JK-TP786). Tests of a level that let code reflect into the JDK (java =
 // 11) run with java.base opened to them, as on the JDK 11 a Gradle toolchain runs them on.
 func TestTestsRunOnTheirOwnLine(t *testing.T) {
 	d, home := setup(t)
@@ -283,22 +284,42 @@ func TestTestsRunOnTheirOwnLine(t *testing.T) {
 		name, level, tests string
 		ranOn, opens       string
 		says               []string
+		// jdk is the [java] table's jdk line; member, when set, the JDK bound as the member's own.
+		jdk, member string
+		// refused: the plan says what the tests need, as an error, and nothing runs.
+		refused bool
 	}{
-		{"java = 17 on a 25: the 17 bound for the tests", "17", jdk17, jdk17, "false",
-			[]string{"tests run on " + filepath.Base(jdk17) + ": app"}},
-		{"no 17 to bind: the member's 25, said", "17", "-", home, "false",
-			[]string{"tests run on " + filepath.Base(home) + ": app", "app: no JDK 17; they run on " + filepath.Base(home)}},
-		{"java = 11: on 17, java.base open", "11", jdk17, jdk17, "true",
-			[]string{"tests run on " + filepath.Base(jdk17) + ": app", "app: java.base opened to the tests (java = 11, on JDK 17)"}},
+		{name: "java = 17 on a 25: the 17 bound for the tests", level: "17", tests: jdk17, ranOn: jdk17, opens: "false",
+			says: []string{"tests run on " + filepath.Base(jdk17) + ": app"}},
+		{name: "no 17 to bind: the member's 25, said", level: "17", tests: "-", ranOn: home, opens: "false",
+			says: []string{"tests run on " + filepath.Base(home) + ": app", "app: no JDK 17; they run on " + filepath.Base(home)}},
+		{name: "java = 11: on 17, java.base open", level: "11", tests: jdk17, ranOn: jdk17, opens: "true",
+			says: []string{"tests run on " + filepath.Base(jdk17) + ": app", "app: java.base opened to the tests (java = 11, on JDK 17)"}},
+		// JK-TP786: guava-tests' imported jdk = { version = "24" } with no JDK 24 to be had ran its
+		// tests on the member's 17; a suggestion takes a newer JDK, never an older one.
+		{name: "jdk 24 suggested, none bound, the member on 17: the pack's newer JDK, never the 17", level: "17", tests: "-",
+			ranOn: home, opens: "false", jdk: `jdk = { version = "24" }`, member: jdk17,
+			says: []string{"tests run on " + filepath.Base(home) + ": app", "app: no JDK 24; they run on " + filepath.Base(home)}},
+		{name: "jdk 24 required, none bound: refused, saying what the tests need", level: "17", tests: "-",
+			jdk: `jdk = { version = "24", required = true }`, member: jdk17, refused: true,
+			says: []string{"app: the tests need JDK 24 (jdk.required), and none is installed or could be downloaded"}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			dir := fixture(t)
-			write(t, filepath.Join(dir, "jk.toml"), strings.Replace(fixtureToml, "version = 25", "version = "+c.level, 1))
+			manifest := strings.Replace(fixtureToml, "version = 25", "version = "+c.level, 1)
+			if c.jdk != "" {
+				manifest = strings.Replace(manifest, "version = "+c.level+"\n", "version = "+c.level+"\n"+c.jdk+"\n", 1)
+			}
+			write(t, filepath.Join(dir, "jk.toml"), manifest)
 			write(t, filepath.Join(dir, "src/test/java/com/example/JdkTest.java"), jdkTest)
 			b := newBuilder(t, d, home, dir)
 			b.member.Tables = json.RawMessage(strings.Replace(string(tables), `"version":25`, `"version":`+c.level, 1))
-			b.bind = binder{token: own, home: home, tests: c.tests}
+			bind := binder{token: own, home: home, tests: c.tests}
+			if c.member != "" {
+				bind.token, bind.home = "toolchain:jdk:"+filepath.Base(c.member), c.member
+			}
+			b.bind = bind
 			plan, err := b.m.Plan(context.Background(), pack.PlanRequest{Verb: "test", Members: []pack.Member{b.member}, ResolveMode: protocol.ResolveLock, Bind: b.bind})
 			if err != nil {
 				t.Fatal(err)
@@ -313,6 +334,18 @@ func TestTestsRunOnTheirOwnLine(t *testing.T) {
 				if !slices.ContainsFunc(said, func(m string) bool { return strings.HasPrefix(m, w) }) {
 					t.Errorf("the plan says %q, want a line starting %q", said, w)
 				}
+			}
+			errs := 0
+			for _, dg := range plan.Diagnostics {
+				if dg.Code == "java:test-jdk" && dg.Severity == protocol.SeverityError {
+					errs++
+				}
+			}
+			if c.refused != (errs > 0) {
+				t.Errorf("the plan's test-JDK errors: %d, want refused %v (%q)", errs, c.refused, said)
+			}
+			if c.refused {
+				return
 			}
 			did, _ := b.build()
 			if did["test"] != "ran" {

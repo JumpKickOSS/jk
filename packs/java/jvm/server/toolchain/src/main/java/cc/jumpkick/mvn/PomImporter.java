@@ -873,7 +873,8 @@ public final class PomImporter {
             return null;
         }
         report.warning("<toolchains> JDK " + spec + " written as " + JdkTable.fromRetired(spec)
-                + ", which installs it; drop it if java = is enough");
+                + ", a suggestion: the tests run on that JDK when it is installed, else on a newer one"
+                + " (add required = true for that line exactly)");
         return spec;
     }
 

@@ -21,8 +21,9 @@ class TestJdkTest {
     /**
      * A member asks for two JDKs: its own (a floor) and, role test, its tests' level, never below
      * the runner's 17, as a soft request (the nearest installed JDK at or above it, as jk's engine
-     * chose: nothing downloaded while one is installed); the jdk table's major, when it declares
-     * one, exactly.
+     * chose: nothing downloaded while one is installed); a jdk table's suggested major raises that
+     * level, still soft (JK-TP786: guava-tests' imported {@code version = "24"} was asked exactly,
+     * and with no 24 to be had its tests ran on 17); a required one is that line exactly.
      */
     @Test
     void aMemberAsksForItsTestsLineBesideItsOwnJdk(@TempDir Path dir) throws Exception {
@@ -35,7 +36,15 @@ class TestJdkTest {
                 .containsExactly("|8", "test|17");
         assertThat(J.maps(read(dir, "[java]\nversion = 17\njdk = { version = \"21\" }\n"), "toolchains"))
                 .extracting(t -> J.str(t, "role", "") + "|" + J.str(t, "request"))
-                .as("the jdk table names the tests' line, exactly")
+                .as("a suggested version raises the tests' line, as a floor")
+                .containsExactly("|17", "test|21");
+        assertThat(J.maps(read(dir, "[java]\nversion = 8\njdk = { version = \"24\" }\n"), "toolchains"))
+                .extracting(t -> J.str(t, "role", "") + "|" + J.str(t, "request"))
+                .as("guava-tests: java = 8 and an imported toolchain's 24")
+                .containsExactly("|8", "test|24");
+        assertThat(J.maps(read(dir, "[java]\nversion = 17\njdk = { version = \"21\", required = true }\n"), "toolchains"))
+                .extracting(t -> J.str(t, "role", "") + "|" + J.str(t, "request"))
+                .as("a required version is the tests' line, exactly")
                 .containsExactly("|17", "test|>=21 <22");
     }
 
@@ -63,9 +72,10 @@ class TestJdkTest {
     }
 
     /**
-     * The test role's binding wins; without one the member's JDK serves, or the pack's when the
-     * member's is older than the runner; the plan says which JDK ran whose tests, whose run on the
-     * nearest installed line, and whose declared line could not be had.
+     * The test role's binding wins; without one, of the member's JDK and the pack's, the first that
+     * meets the tests' line (exactly, when required), never an older one; the plan says which JDK
+     * ran whose tests, whose run on a newer line than theirs, and, as an error, whose line nothing
+     * met.
      */
     @Test
     @SuppressWarnings("unchecked")
@@ -73,38 +83,65 @@ class TestJdkTest {
         Planner.Jdk t17 = jdk(dir, "temurin-17.0.21", 17);
         Planner.Jdk t25 = jdk(dir, "temurin-25.0.5", 25);
         Planner.Jdk t11 = jdk(dir, "temurin-11.0.29", 11);
+        Planner.Jdk t26 = jdk(dir, "temurin-26.0.1", 26);
+        Members members = new Members(() -> "s");
+        member(members, dir, "a", "[java]\nversion = 8\n");
+        member(members, dir, "b", "[java]\nversion = 17\n");
+        member(members, dir, "c", "[java]\nversion = 17\njdk = { version = \"17\" }\n");
+        member(members, dir, "d", "[java]\nversion = 8\njdk = { version = \"24\" }\n");
+        member(members, dir, "e", "[java]\nversion = 17\njdk = { version = \"24\", required = true }\n");
+        member(members, dir, "f", "[java]\nversion = 17\njdk = { version = \"26\" }\n");
         TestJdk.Runs runs = new TestJdk.Runs();
         assertThat(runs.bound(J.obj("member", "a", "toolchain", t17.toolchain(), "home", t17.home(), "role", "test")))
                 .isTrue();
         assertThat(runs.bound(J.obj("member", "a", "toolchain", t25.toolchain(), "home", t25.home())))
                 .isFalse();
-        assertThat(runs.forMember("a", t25, t25)).isEqualTo(t17);
-        assertThat(runs.forMember("b", t25, t17)).isEqualTo(t25);
-        assertThat(runs.forMember("c", t11, t25)).as("the runner needs 17").isEqualTo(t25);
+        assertThat(runs.forMember(members.get("a"), t25, t25)).isEqualTo(t17);
+        assertThat(runs.forMember(members.get("b"), t25, t17)).isEqualTo(t25);
+        assertThat(runs.forMember(members.get("b"), t11, t25)).as("the runner needs 17").isEqualTo(t25);
+        assertThat(runs.forMember(members.get("d"), t17, t25))
+                .as("JK-TP786: a suggested 24 with none bound takes the newer JDK, never the member's 17")
+                .isEqualTo(t25);
+        assertThat(runs.forMember(members.get("e"), t17, t25))
+                .as("a required 24 that nothing meets: the newer, refused by the plan")
+                .isEqualTo(t25);
+        assertThat(runs.forMember(members.get("f"), t17, t25)).as("nothing at 26: the newer").isEqualTo(t25);
+        assertThat(runs.forMember(members.get("f"), t26, t25)).isEqualTo(t26);
 
-        Path a = Files.createDirectories(dir.resolve("a"));
-        Files.writeString(a.resolve("jk.toml"), "name = \"a\"\n[java]\nversion = 8\n");
-        Path b = Files.createDirectories(dir.resolve("b"));
-        Files.writeString(b.resolve("jk.toml"), "name = \"b\"\n[java]\nversion = 17\n");
-        Members members = new Members(() -> "s");
-        members.read(J.obj("member", "a", "dir", a.toString()));
-        members.read(J.obj("member", "b", "dir", b.toString()));
-        Path c = Files.createDirectories(dir.resolve("c"));
-        Files.writeString(c.resolve("jk.toml"), "name = \"c\"\n[java]\nversion = 17\njdk = { version = \"17\" }\n");
-        members.read(J.obj("member", "c", "dir", c.toString()));
         runs.ran(members.get("a"), t17);
         runs.ran(members.get("b"), t25);
         runs.ran(members.get("c"), t25);
+        runs.ran(members.get("d"), t25);
+        runs.ran(members.get("e"), t25);
         assertThat(runs.diagnostics())
                 .extracting(d ->
                         J.str((Map<String, Object>) d, "severity") + ": " + J.str((Map<String, Object>) d, "message"))
                 .containsExactly(
                         "info: tests run on temurin-17.0.21: a",
-                        "info: tests run on temurin-25.0.5: b, c",
-                        "warning: c: no JDK 17; they run on temurin-25.0.5 (offline, or no JDK of that line could be downloaded)",
-                        "info: b: no JDK 17; they run on temurin-25.0.5, the nearest installed (a jdk table's version"
-                                + " runs them on that line, downloaded when absent)",
+                        "info: tests run on temurin-25.0.5: b, c, d, e",
+                        "error: e: the tests need JDK 24 (jdk.required), and none is installed or could be downloaded"
+                                + " (offline, or none of that line in the catalog): install one with"
+                                + " `jk toolchain install jdk 24`, or lower the jdk table's version",
+                        "info: b, c: no JDK 17; they run on temurin-25.0.5, the nearest installed above it"
+                                + " (jdk.required = true runs them on that line, downloaded when absent)",
+                        "info: d: no JDK 24; they run on temurin-25.0.5, the nearest installed above it"
+                                + " (jdk.required = true runs them on that line, downloaded when absent)",
                         "info: a: java.base opened to the tests (java = 8, on JDK 17), as the JDKs of their level allowed"
+                                + " reflection into it",
+                        "info: d: java.base opened to the tests (java = 8, on JDK 25), as the JDKs of their level allowed"
                                 + " reflection into it");
+
+        TestJdk.Runs below = new TestJdk.Runs();
+        below.ran(members.get("f"), t25);
+        assertThat(below.diagnostics())
+                .extracting(d -> J.str((Map<String, Object>) d, "severity"))
+                .as("a suggested 26 run on 25 is refused, not fallen below")
+                .contains("error");
+    }
+
+    private static void member(Members members, Path root, String id, String toml) throws Exception {
+        Path d = Files.createDirectories(root.resolve(id));
+        Files.writeString(d.resolve("jk.toml"), "name = \"" + id + "\"\n" + toml);
+        members.read(J.obj("member", id, "dir", d.toString()));
     }
 }

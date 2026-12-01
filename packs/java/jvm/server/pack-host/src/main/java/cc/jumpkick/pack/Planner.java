@@ -327,8 +327,9 @@ final class Planner {
                 : new Jdk(ownToolchain, own.toString());
         // What the tests run on: the JDK of their own line jkd bound (TestJdk), as jk's engine
         // forks them on the JDK it ensured for [java] version, so a java = 17 suite sees JDK 17's
-        // locales and zones; else the member's, or the pack's when that is older than the runner.
-        Jdk tests = testJdks.forMember(id, new Jdk(toolchain, home), new Jdk(ownToolchain, own.toString()));
+        // locales and zones; else the member's or the pack's, the first that meets their line
+        // (never an older JDK: TestJdk.Runs says, as an error, when neither does).
+        Jdk tests = testJdks.forMember(m, new Jdk(toolchain, home), new Jdk(ownToolchain, own.toString()));
         ev.emit("label", J.obj("text", "planning " + m.name()));
         if (!buildable(m, verb, diags)) return;
         Want wantHere = want;
