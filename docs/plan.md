@@ -904,9 +904,15 @@ include-classes`, `exclude-classes`, `nested-classes`, `on-jar` and `[java.jar] 
 the pack honours: guava 1,723,779/1/519 (Maven 1,723,780/0/519), mockito-core 2213/0/74. Since
 branch `member-wins` (worker S33, JK-W9QVV) a member's own solve lets the siblings it reaches serve
 a published edge onto their coordinates (main and test graphs; a frozen older lock drops such rows):
-guava 1,723,780/0/519, Maven's exactly. Not done:
+guava 1,723,780/0/519, Maven's exactly. Since branch `nodaemon` (worker S36, JK-GETMB) the tests'
+thread is not a daemon (Surefire's `main`: normal priority, the creator's group and context loader),
+so a thread a test makes is not one either; a daemon watch shuts its executor down once the runner's
+thread ends, so the idle thread holds no JVM (the runner exits with `System.exit`; a hang is the
+parent's idle watch's): commons-lang's `BasicThreadFactoryTest.testNewThreadNoDaemonFlag` passes,
+85,487/0/15 on this machine (none of the time-zone failures here), commons-collections 17,949/0/82
+in 47.7 s. Not done:
 a sibling's tests on a member's jar (scoreboard ticket 51). Tests: `TestJavaRunnerOutOfTheTestsView`, `TestJavaVintageClassByClass`,
-`TestThreadTest`, `ClassByClassTest`, `TestRunnerOnlyRowsTest`.
+`TestThreadTest`, `ClassByClassTest`, `TestRunnerOnlyRowsTest`, `TestJavaTestsRunOnANonDaemonThread`.
 
 **Blocked rows (branch `blockedrows`, 2026-11-29).** `jk test -g` sends `tests.guard` (the
 guard's suites, then the guard lanes; a pack that does not apply it fails the job). A pack's
