@@ -233,7 +233,9 @@ final class LangCodeRefs {
             }
             if (!onClass && !exact) {
                 GroovyTypes.Known k = types.operand(cn, m, indy, args.length - 1);
-                if (k != null && !k.type().equals("java/lang/Class") && k.type().length() > 1
+                if (k != null
+                        && !k.type().equals("java/lang/Class")
+                        && k.type().length() > 1
                         && (owner == null || k.exact() || types.isSubtype(k.type(), owner))) {
                     owner = k.type();
                     exact = k.exact();
@@ -308,7 +310,8 @@ final class LangCodeRefs {
 
     /** The index of the one overload whose parameters are exactly the arguments' run-time classes; -1 when none or not all are known. */
     private static int exactOverload(List<MethodNode> overloads, GroovyTypes.Known[] argTypes) {
-        for (GroovyTypes.Known k : argTypes) if (k == null || !k.exact() || k.type().length() == 1) return -1;
+        for (GroovyTypes.Known k : argTypes)
+            if (k == null || !k.exact() || k.type().length() == 1) return -1;
         int hit = -1;
         for (int i = 0; i < overloads.size(); i++) {
             Type[] ps = Type.getArgumentTypes(overloads.get(i).desc);

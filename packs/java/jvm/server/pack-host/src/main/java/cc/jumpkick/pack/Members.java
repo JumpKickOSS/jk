@@ -404,7 +404,8 @@ final class Members {
         for (boolean test : new boolean[] {false, true}) {
             JavaSources.Filter f = JavaSources.Filter.of(m.build().build(), test);
             Set<String> roots = new LinkedHashSet<>(Langs.roots(m, test));
-            for (String extra : test ? m.build().build().testExtraSrc() : m.build().build().extraSrc()) {
+            for (String extra :
+                    test ? m.build().build().testExtraSrc() : m.build().build().extraSrc()) {
                 roots.add(slashed(extra));
             }
             for (String r : roots) {

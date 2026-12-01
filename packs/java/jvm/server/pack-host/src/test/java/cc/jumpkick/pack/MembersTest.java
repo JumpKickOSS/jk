@@ -178,7 +178,8 @@ class MembersTest {
                         + "[java.build]\nexclude-src = [\"**/ForceGuavaCompilation*\", \"**/DummyJavadocClass*\", \"gen/\"]\n"
                         + "[java.test]\nextra-src = [\"test\"]\n");
         Files.createDirectories(dir.resolve("src/com/google/common"));
-        Map<String, Object> r = new Members(() -> "s").read(J.obj("member", ".", "dir", dir.toString(), "version", "1.0"));
+        Map<String, Object> r =
+                new Members(() -> "s").read(J.obj("member", ".", "dir", dir.toString(), "version", "1.0"));
         assertThat(J.strs(r, "sourceRoots")).contains("src", "test");
         List<Map<String, Object>> filters = J.maps(r, "sourceFilters");
         assertThat(filters).extracting(f -> f.get("root")).containsExactly("src");

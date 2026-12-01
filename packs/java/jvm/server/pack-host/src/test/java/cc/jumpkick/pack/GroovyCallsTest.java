@@ -74,9 +74,7 @@ class GroovyCallsTest {
                     + (grade == null ? "bound" : grade + " " + MiniJson.str(r, "ctx")));
         }
         assertThat(calls)
-                .contains(
-                        "6 java . . . p/Checks#check(String). bound",
-                        "7 java . . . p/Publisher#send(Object). bound")
+                .contains("6 java . . . p/Checks#check(String). bound", "7 java . . . p/Publisher#send(Object). bound")
                 .noneMatch(c -> c.startsWith("6 ") && !c.endsWith("bound"))
                 // check(actual, 3): two overloads take two arguments, the int boxed fits only one.
                 .contains("8 java . . . p/Checks#check(`String,Integer`). inferred dynamic Groovy")
@@ -122,7 +120,8 @@ class GroovyCallsTest {
         cw.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, "p/Publisher", null, "java/lang/Object", null);
         cw.visitSource("Publisher.java", null);
         ctor(cw, "java/lang/Object");
-        MethodVisitor mv = cw.visitMethod(Opcodes.ACC_PUBLIC, "send", "(Ljava/lang/Object;)Ljava/lang/Object;", null, null);
+        MethodVisitor mv =
+                cw.visitMethod(Opcodes.ACC_PUBLIC, "send", "(Ljava/lang/Object;)Ljava/lang/Object;", null, null);
         mv.visitCode();
         mv.visitInsn(Opcodes.ACONST_NULL);
         mv.visitInsn(Opcodes.ARETURN);
@@ -153,7 +152,8 @@ class GroovyCallsTest {
         ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_FRAMES | ClassWriter.COMPUTE_MAXS);
         cw.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, "p/Spec", null, "java/lang/Object", null);
         cw.visitSource("Spec.groovy", null);
-        cw.visitField(Opcodes.ACC_PRIVATE, "pub", "Ljava/lang/Object;", null, null).visitEnd();
+        cw.visitField(Opcodes.ACC_PRIVATE, "pub", "Ljava/lang/Object;", null, null)
+                .visitEnd();
         // <init>: pub = new Publisher(), through a local and a swap, as Groovy writes it.
         MethodVisitor mv = cw.visitMethod(Opcodes.ACC_PUBLIC, "<init>", "()V", null, null);
         mv.visitCode();
@@ -187,19 +187,22 @@ class GroovyCallsTest {
         line(mv, 6);
         mv.visitLdcInsn(Type.getObjectType("p/Checks"));
         mv.visitVarInsn(Opcodes.ALOAD, 1);
-        mv.visitInvokeDynamicInsn("invoke", "(Ljava/lang/Class;Ljava/lang/Object;)Ljava/lang/Object;", INDY, "check", 0);
+        mv.visitInvokeDynamicInsn(
+                "invoke", "(Ljava/lang/Class;Ljava/lang/Object;)Ljava/lang/Object;", INDY, "check", 0);
         mv.visitInsn(Opcodes.POP);
         line(mv, 7);
         mv.visitVarInsn(Opcodes.ALOAD, 0);
         mv.visitFieldInsn(Opcodes.GETFIELD, "p/Spec", "pub", "Ljava/lang/Object;");
         mv.visitLdcInsn("e");
-        mv.visitInvokeDynamicInsn("invoke", "(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/Object;", INDY, "send", 0);
+        mv.visitInvokeDynamicInsn(
+                "invoke", "(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/Object;", INDY, "send", 0);
         mv.visitInsn(Opcodes.POP);
         line(mv, 8);
         mv.visitLdcInsn(Type.getObjectType("p/Checks"));
         mv.visitVarInsn(Opcodes.ALOAD, 1);
         mv.visitInsn(Opcodes.ICONST_3);
-        mv.visitInvokeDynamicInsn("invoke", "(Ljava/lang/Class;Ljava/lang/Object;I)Ljava/lang/Object;", INDY, "check", 0);
+        mv.visitInvokeDynamicInsn(
+                "invoke", "(Ljava/lang/Class;Ljava/lang/Object;I)Ljava/lang/Object;", INDY, "check", 0);
         mv.visitInsn(Opcodes.POP);
         mv.visitInsn(Opcodes.RETURN);
         mv.visitMaxs(0, 0);
@@ -210,7 +213,8 @@ class GroovyCallsTest {
         line(mv, 10);
         mv.visitVarInsn(Opcodes.ALOAD, 1);
         mv.visitLdcInsn("z");
-        mv.visitInvokeDynamicInsn("invoke", "(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/Object;", INDY, "send", 0);
+        mv.visitInvokeDynamicInsn(
+                "invoke", "(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/Object;", INDY, "send", 0);
         mv.visitInsn(Opcodes.ARETURN);
         mv.visitMaxs(0, 0);
         mv.visitEnd();

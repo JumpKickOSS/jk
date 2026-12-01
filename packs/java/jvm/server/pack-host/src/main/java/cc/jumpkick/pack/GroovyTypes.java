@@ -218,7 +218,8 @@ final class GroovyTypes {
         }
         if (p instanceof InvokeDynamicInsnNode indy) {
             return new int[] {
-                Type.getArgumentTypes(indy.desc).length, Type.getReturnType(indy.desc).getSort() == Type.VOID ? 0 : 1
+                Type.getArgumentTypes(indy.desc).length,
+                Type.getReturnType(indy.desc).getSort() == Type.VOID ? 0 : 1
             };
         }
         if (p instanceof TypeInsnNode) return op == Opcodes.NEW ? new int[] {0, 1} : new int[] {1, 1};
@@ -277,15 +278,19 @@ final class GroovyTypes {
         }
         if (p instanceof MethodInsnNode mi) {
             Type r = Type.getReturnType(mi.desc);
-            if (mi.getOpcode() == Opcodes.INVOKESTATIC && mi.name.equals("valueOf") && BOXES.contains(mi.owner)
-                    && r.getSort() == Type.OBJECT && r.getInternalName().equals(mi.owner)) {
+            if (mi.getOpcode() == Opcodes.INVOKESTATIC
+                    && mi.name.equals("valueOf")
+                    && BOXES.contains(mi.owner)
+                    && r.getSort() == Type.OBJECT
+                    && r.getInternalName().equals(mi.owner)) {
                 return new Known(mi.owner, true);
             }
             return r.getSort() == Type.OBJECT && !r.getInternalName().equals(OBJECT)
                     ? new Known(r.getInternalName(), isFinal(r.getInternalName()))
                     : null;
         }
-        if (p instanceof InvokeDynamicInsnNode indy && indy.bsm.getOwner().startsWith("org/codehaus/groovy/vmplugin/")) {
+        if (p instanceof InvokeDynamicInsnNode indy
+                && indy.bsm.getOwner().startsWith("org/codehaus/groovy/vmplugin/")) {
             Type[] args = Type.getArgumentTypes(indy.desc);
             if (indy.name.equals("init") && args.length > 0) {
                 // Groovy's constructor call: its receiver is the class literal of the class built.
@@ -295,21 +300,28 @@ final class GroovyTypes {
                 }
                 return null;
             }
-            if (indy.name.equals("getProperty") && args.length == 1 && indy.bsmArgs.length > 0
+            if (indy.name.equals("getProperty")
+                    && args.length == 1
+                    && indy.bsmArgs.length > 0
                     && indy.bsmArgs[0] instanceof String name) {
                 AbstractInsnNode recv = producer(m, p, 0);
-                if (recv instanceof VarInsnNode v && v.getOpcode() == Opcodes.ALOAD && v.var == 0
+                if (recv instanceof VarInsnNode v
+                        && v.getOpcode() == Opcodes.ALOAD
+                        && v.var == 0
                         && (m.access & Opcodes.ACC_STATIC) == 0) {
                     // A property of this object, or of a closure's owner: the classes around it.
                     for (String c = cn.name; c != null; c = outer(c)) {
                         ClassNode o = own.get(c);
-                        if (o != null && o.fields.stream().anyMatch(f -> f.name.equals(name))) return field(c, name, hops);
+                        if (o != null && o.fields.stream().anyMatch(f -> f.name.equals(name)))
+                            return field(c, name, hops);
                     }
                 }
                 return null;
             }
             Type r = Type.getReturnType(indy.desc);
-            if (indy.name.equals("cast") && r.getSort() == Type.OBJECT && !r.getInternalName().equals(OBJECT)) {
+            if (indy.name.equals("cast")
+                    && r.getSort() == Type.OBJECT
+                    && !r.getInternalName().equals(OBJECT)) {
                 return new Known(r.getInternalName(), isFinal(r.getInternalName()));
             }
             return null;
@@ -325,7 +337,8 @@ final class GroovyTypes {
             AbstractInsnNode from = producer(m, st.get(0), 0);
             return from == null ? null : typeOf(cn, m, from, hops + 1);
         }
-        if (p instanceof FieldInsnNode fi && (fi.getOpcode() == Opcodes.GETFIELD || fi.getOpcode() == Opcodes.GETSTATIC)) {
+        if (p instanceof FieldInsnNode fi
+                && (fi.getOpcode() == Opcodes.GETFIELD || fi.getOpcode() == Opcodes.GETSTATIC)) {
             Type t = Type.getType(fi.desc);
             if (t.getSort() == Type.OBJECT && !t.getInternalName().equals(OBJECT)) {
                 Known k = field(fi.owner, fi.name, hops);
