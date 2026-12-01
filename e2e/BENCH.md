@@ -5838,10 +5838,10 @@ in two fresh private homes, jk 0.60.0's digest and jk-examples' committed pin (b
 `f408b2e7…`, under either name). The sources jar was already identical (`7059557f…`). The scenario
 keeps its pin.
 
-**jk-examples** (branch `go-jk-snapshot-names`, one commit on upstream `77ddd1c`: assembly's check
+**jk-examples** (branch `go-jk-snapshot-names`, one commit on upstream `77ddd1c`, pushed to its main as `22a9034`: assembly's check
 and README, profiles-vs-variants' `run.sh` and README, intellij-plugin's check and README; their
 `jk.toml` comments still name the plain jars, since editing them moves the lock's manifests digest
-and jk 0.60.0 relocks). Each scenario from a clean private home: the Go jk through
+and jk 0.60.0 relocks; intellij-plugin's lock is relocked by jk 0.60.0 anyway, its plugin rows carrying the jk version). Each scenario from a clean private home: the Go jk through
 `TestJavaDayOneExamples` (network on, this machine), jk 0.60.0 by `oldscen.sh` (its check list as
 written in a copy, a fresh home with the library registry), one at a time. "Before" is the
 `examples2` table above.
