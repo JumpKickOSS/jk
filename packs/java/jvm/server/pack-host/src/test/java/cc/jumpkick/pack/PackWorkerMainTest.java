@@ -70,9 +70,7 @@ class PackWorkerMainTest {
             assertThat(HostSettle.settle(false))
                     .as("a plugin step's settle in a test run")
                     .isFalse();
-            assertThat(HostSettle.settle(true))
-                    .as("the test run's own settle")
-                    .isTrue();
+            assertThat(HostSettle.settle(true)).as("the test run's own settle").isTrue();
             HostSettle.end("test");
             last.set(0);
             assertThat(HostSettle.settle(false)).as("nothing in flight").isTrue();
