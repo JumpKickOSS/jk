@@ -82,7 +82,12 @@ pinned version but these, each named by the migration as it happened:
   `kotlin-stdlib` from 2.3.21 (what a dependency asked for, under jk 0.53.0's workspace-wide solve)
   to 2.4.21, the stdlib of the Kotlin the workspace declares;
 - `jakarta.inject-api` 2.0.1.MR became 2.0.1 under Micronaut (the two jks read
-  `micronaut-inject`'s dependency differently).
+  `micronaut-inject`'s dependency differently);
+- in a Spring Boot project with JPA, `istack-commons-runtime` 4.2.0 became 4.1.2 and
+  `hibernate-models` 1.3.1 became 1.1.2 (the cause is not established).
+
+Where a coordinate had two rows in the old lock (one member on a version of its own), the row no
+member reaches any more is left out and named; that is not a move.
 
 The old lock's pins of the build plugins jk 0.60 shipped (`cc.jumpkick:jk-grails`, …) are not
 carried: this release ships its own. A Kotlin compiler plugin's jar (`kotlin-serialization`) is

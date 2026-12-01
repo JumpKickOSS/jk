@@ -2505,6 +2505,35 @@ a battery refused at the manifest read now names its member. Tests: `TestJavaRef
 every build but release and publish (two scenarios); rest's integration suite in hotel-reservations
 reruns on a repeat `jk test -g` (JK-A61NN, the other suites replay).
 
+**Migration from the Java jk: `jk migrate` (branch `migrate`, worker S80, JK-M3M58, 2026-12-01).**
+Before: an old `jk.toml` failed at its first top-level key with a did-you-mean (never naming the
+rewriter); an old `jk-lock.toml` was "not a lock jkd reads": a lone project re-resolved from
+scratch on every build with the old pins unused, a workspace read its members' classpaths from it
+(the Java pack's jk-workspace mode) so a dependency added later was never covered, and `jk lock`
+replaced it with a fresh resolve, pins lost (and, for a workspace, with no member rows at all).
+Now: a manifest or lock of jk 0.60 and earlier is recognised by its shape
+(`internal/workspace/legacy.go`) and every job stops on it before any work with one message
+naming `jk migrate` (`jk lock` excepted: it converts; `JK_LEGACY_LOCK=read` keeps the old reading
+for jk's own tree in the self-host tests). `jk migrate [--dry-run] [--allow-dirty] [path]`
+(`cmd/jk/migrate.go`) runs each pack's rewriter (`pack.json` `"migrate"`, the Java pack's
+`bin/jk-manifest-rewrite`: one implementation) and then `jk lock`, which sets the old file aside
+while the packs read the workspace and hands its text to each pack without a section
+(`{"adopt": …}`, lock mode). The Java pack solves each member with its rows of the old lock as the
+prior, re-resolves plugin closures on this machine, and reports per member what was kept, moved,
+added, left out and not carried (plugin pins), and the members it refuses as a build would; the
+others' pins are written, the run exits 1 "with notes". Write by default like the other mutating
+verbs, a dirty git tree refused. Found and fixed on the way: a jkd-format workspace's members were
+not solved under the root's `[java.platform-dependencies]`/`[java.managed-dependencies]`
+(`Members.rootFoldedToml`; spring-boot-petshop's service had passed only through the jk-workspace
+mode), a catalog's short names (`jspecify = "1.0.1"`) were refused, the pack host kept a root as a
+jk workspace after its lock was converted, a refused build rewrote `AGENTS.md`, and jkd's prune
+would have deleted the Java jk's action records under `~/.jk/cache/actions` (set aside once to
+`cache/actions.jk-0.60`). Corpus: `e2e/BENCH.md` "Branch `migrate`". Tests: `TestLegacyManifest`,
+`TestLegacyLock`, `TestLegacyLockStopsAndIsAdopted`, `TestSomeMemberResolved`,
+`TestSetAsideOldActions`, `TestMigrate*` (dry run, write, idempotence, dirty tree, a group with a
+refused workspace), `TestJavaMigrate` (jk 0.60.0's lock, an Android member, then `jk test`),
+`MembersTest`. Guide: `docs/user/java/migrating.md`.
+
 **Maven Central's rate limit** (branch `mirrors`, worker S69, 2026-12-01; ticket JK-X8A1F;
 `docs/user/java/dependencies.md` "Mirrors and Maven Central's rate limit", `e2e/BENCH.md` "Branch
 `mirrors`").

@@ -396,7 +396,7 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   after** (with `batteries3`'s Grails and IntelliJ, and jk-examples' supply-chain allow list, pushed),
   **Android ×2 refused as documented** (the owner's decision, decision 7), 3 failing: variants and
   jk-plugin on jk 0.52+'s `-SNAPSHOT` jar names (the Go jk names the declared version; a ticket),
-  from-maven on Central's HTTP 429 for Maven itself. jk 0.60.0 passes 42 of 47 on the same tree. Every other absent or partial row is marked "not needed for the first
+  from-maven on Central's HTTP 429 for Maven itself. jk 0.60.0 passes 42 of 47 on the same tree. **Branch `migrate`** (JK-M3M58): `jk migrate` rewrites a Java-jk workspace's manifests and guard pins and converts its lock keeping every pinned version; old manifests and locks stop every verb with one message naming it (`docs/user/java/migrating.md`); over jk-examples' upstream main the migration and a `jk build` pass for every scenario but the Android one (refused as documented) and jk-plugin's consumer (its plugin's jar and trust first, as the examples' root says), versions moved in three scenarios only (`e2e/BENCH.md` "Branch `migrate`"). Every other absent or partial row is marked "not needed for the first
   release" in `docs/parity.md`. Three Go repositories with no `jk.toml` (one module, cgo, a
   `go.work` of 18 modules) build, test, answer graph questions and wire agents; the first graph
   answer after `jk build` now has the exact facts of what was built (cobra 14 of 14 verified, was
