@@ -634,8 +634,8 @@ func TestSelfHostJavaTests(t *testing.T) {
 		if r.code != 0 && failedMembers == 0 {
 			t.Logf("exit %d: %s", r.code, firstProblem(r))
 		}
-		// Again, twice: the second run stores what the first found its suites read, the third
-		// replays them.
+		// Again, twice: a suite the first run stored replays from the second (its result is kept
+		// under the key what it read gives); the third shows what still runs.
 		runs := 3 // JK_E2E_SELFHOST_TESTS_RUNS: fewer, to measure the first run alone
 		if n, err := strconv.Atoi(os.Getenv("JK_E2E_SELFHOST_TESTS_RUNS")); err == nil && n > 0 {
 			runs = n

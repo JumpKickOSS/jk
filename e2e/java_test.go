@@ -507,8 +507,9 @@ func TestJavaRun(t *testing.T) {
 	}
 }
 
-// A workspace member's suite that reads a data file: the first build finds the read and stores
-// nothing, the second keys it and stores, the third replays, and an edit to the file runs it again.
+// A workspace member's suite that reads a data file: the first build finds the read and stores its
+// result under the key the read gives, the second and third replay, and an edit to the file runs it
+// again.
 // The record of what the suite read is the same file for the pack's planner, which reads the
 // workspace's manifests, and its test worker, which reads none.
 func TestJavaWorkspaceTestReadsCache(t *testing.T) {
@@ -534,7 +535,7 @@ class DataTest {
     }
 }
 `)
-	want := []string{"succeeded", "succeeded", "cached"}
+	want := []string{"succeeded", "cached", "cached"}
 	for i, w := range want {
 		var r result
 		if i == 0 {
@@ -621,7 +622,7 @@ class EnvTest {
 		want string
 	}{
 		{caller, "succeeded"},
-		{caller, "succeeded"}, // what the first run read is keyed from here
+		{caller, "cached"}, // the first run is kept under the key its reads give
 		{caller, "cached"},
 		{[]string{"E2E_NAME=bob", "E2E_OTHER=x", "OUT_OF_SCOPE=1"}, "failed"},
 		{[]string{"E2E_NAME=ada", "E2E_OTHER=y", "OUT_OF_SCOPE=1"}, "failed"},
