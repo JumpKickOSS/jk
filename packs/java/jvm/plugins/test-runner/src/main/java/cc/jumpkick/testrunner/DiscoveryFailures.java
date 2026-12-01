@@ -78,6 +78,25 @@ final class DiscoveryFailures implements LauncherDiscoveryListener {
         return List.copyOf(failures);
     }
 
+    /**
+     * The classes of {@code names} under {@code root} that {@code loader} cannot produce, or whose
+     * declared members it cannot resolve, as a discovery that loads them would drop them: a run
+     * that lists its classes without discovering them still fails on a class it would have lost.
+     */
+    static DiscoveryFailures loading(Path root, List<String> names, ClassLoader loader) {
+        DiscoveryFailures out = new DiscoveryFailures(root, null);
+        for (String name : names) {
+            try {
+                declaredMembers(Class.forName(name, false, loader));
+            } catch (OutOfMemoryError | StackOverflowError fatal) {
+                throw fatal;
+            } catch (Throwable t) {
+                out.failures.add(new Failure(name, t));
+            }
+        }
+        return out;
+    }
+
     @Override
     public void selectorProcessed(UniqueId engineId, DiscoverySelector selector, SelectorResolutionResult result) {
         if (result.getStatus() != SelectorResolutionResult.Status.FAILED) return;

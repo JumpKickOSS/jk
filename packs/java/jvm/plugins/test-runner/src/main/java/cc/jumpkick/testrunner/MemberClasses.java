@@ -34,6 +34,11 @@ final class MemberClasses {
         kept = nested;
     }
 
+    /** Whether this JVM's run keeps nested classes ({@link #keep}). */
+    static boolean kept() {
+        return kept;
+    }
+
     /**
      * Excludes every test under a class an engine reports directly whose class is nested. Judged
      * at the test, not the class: the Platform applies a post-discovery filter to leaves and prunes

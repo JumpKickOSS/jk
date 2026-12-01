@@ -226,7 +226,13 @@ final class LauncherPath {
         }
 
         void add(TestPlan plan) {
+            add(plan, null);
+        }
+
+        /** {@link #add(TestPlan)}, naming only the classes of {@code only} when it is given. */
+        void add(TestPlan plan, @Nullable List<String> only) {
             for (String c : discoveredClasses(plan)) {
+                if (only != null && !only.contains(c)) continue;
                 if (classes.add(c) && adapter != null) adapter.emitDiscovered(c);
             }
             tests += countTests(plan);
@@ -326,7 +332,14 @@ final class LauncherPath {
             // Printed before any class is announced: a list the engine cannot trust is no list.
             if (dropped.report(System.err)) return Exit.SOFTWARE;
         }
-        if (engines.vintage()) {
+        if (engines.vintage() && VintageNames.listable(methods, tags)) {
+            TestClassShape shape = new TestClassShape(scanClasspath, contextLoader());
+            List<String> names = VintageNames.of(scanClasspath, filter, shape);
+            if (DiscoveryFailures.loading(scanClasspath, names, contextLoader()).report(System.err))
+                return Exit.SOFTWARE;
+            seen.classes.addAll(names);
+            seen.anyTest |= !names.isEmpty();
+        } else if (engines.vintage()) {
             // Each class's plan is counted and let go: the list is the classes, never every runner at once.
             TestClassShape shape = new TestClassShape(scanClasspath, contextLoader());
             Launcher listing = listingLauncher();
@@ -340,7 +353,7 @@ final class LauncherPath {
                 b.listeners(dropped);
                 TestPlan plan = listing.discover(b.build());
                 if (dropped.report(System.err)) return Exit.SOFTWARE;
-                seen.add(plan);
+                seen.add(plan, batch);
             }
         }
         for (String className : seen.classes) adapter.emitDiscovered(className);
