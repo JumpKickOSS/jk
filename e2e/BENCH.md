@@ -4727,3 +4727,46 @@ together in one JVM beside the others, apart only if that still races) could win
 (`import2`'s 36.5), warm no-op 0.39 s (0.34), body edit 0.44 s (0.47), ABI edit 9.8 s (10.2),
 body edit after the idle-out 1.3 s; tree peak 2,052 MiB against 1,994: within this machine's noise,
 nothing of this branch on the build's path.
+
+## Branch `batteries2`: Hibernate and JavaFX carried (2026-12-01, worker S49)
+
+Fedora desktop (24 cores, 30 GiB), one run each, other workers beside: the jk 0.60.0 runs at load
+3.2–3.6, the Go jk's at 4.5–9.5 (a noisy single run; no claim rests on a small difference). Fresh
+private homes with empty stores, the jk-examples scenarios as on branch `go-jk-pins`; JAVA_HOME
+Temurin 25.0.4 for both. Wall is the command's; peak is the summed resident memory of every process
+of that home, sampled every 250 ms (`/var/tmp` sampler). The Go jk's cold path is `jk lock` then
+`jk build` (the scenario's committed lock is jk 0.60.0's, which jkd does not read); jk 0.60.0's
+`jk build` resolves and builds in one (it kept spring-boot-jpa-enhanced's committed lock and locked
+javafx-desktop, whose lock is not committed). Every `jk build` runs the tests.
+
+| scenario | system | cold lock + build | cold peak | tests | no-op build | `jk test` after | `jk run` |
+|---|---|---|---|---|---|---|---|
+| 02-services/spring-boot-jpa-enhanced | Go jk | 4.5 + 6.6 s | 762 MiB | 6/0/0 | 3.2 s (tests re-run) | <0.1 s | `/articles` answers |
+| | jk 0.60.0 | 17.9 s | 1,966 MiB | 6/0/0 | 0.2 s | 0.2 s | `/articles` answers |
+| 04-clients/javafx-desktop | Go jk | 2.4 + 2.4 s | 518 MiB | 3/0/0 | <0.1 s | <0.1 s | "Unable to open DISPLAY" (no display here) |
+| | jk 0.60.0 | 6.6 s | 808 MiB | 3/0/0 | 0.1 s | 0.1 s | "Unable to open DISPLAY" |
+
+- **Memory: met.** Both peaks are below jk 0.60.0's for the same work (762 against 1,966 MiB; 518
+  against 808 MiB). Alive at the Go jk's build peak: the pack host (373 / 318 MiB), the test JVM
+  (332 / 145 MiB), jkd (44 MiB) and the client; the enhancer's fork (on the javac slot, 704 MiB
+  leased) had ended. At jk 0.60.0's: its engine (312 MiB), three plugin worker JVMs at once
+  (604, 494 and 356 MiB) and a Byte Buddy attacher (154 MiB).
+- **Wall: met on the cold path** (11.1 against 17.9 s; 4.8 against 6.6 s). **Loss:** the second
+  `jk build` of spring-boot-jpa-enhanced re-runs its 6 tests (3.2 s against 0.2 s): every step but
+  the tests replays, `hibernate-enhance` among them, and the suite, which lists the environment's
+  names, runs again as on every project since tests key the names they read (as noted for Quarkus).
+- At rest, 30 s after the last command: jkd (43–45 MiB) and the pack host (233–243 MiB, idling out
+  after its 10 minutes); no fork or test JVM.
+- `TestJavaDayOneExamples` on both: rewrite, lock, build, test and guard pass; spring-boot-jpa-enhanced's
+  `jk run` serves (Started JournalApplication in 2.0 s); javafx-desktop's stops at "Unable to open
+  DISPLAY" from module `javafx.graphics`, loaded from `target/launch/modules/`, as jk 0.60.0's does.
+- On main (`5b35188b`) both scenarios fail every step with exit 6, "not built: the [hibernate] /
+  [javafx] battery (jk's … plugin) is not supported by the Java pack yet".
+- **Self-host** (`TestSelfHostJavaTree`, one run in the verification at tip `b18b2128`, load 12.5):
+  cold 37.0 s, tree peak 2,134 MiB (the host 2,071 MiB at the peak), warm no-op 0.39 s, body edit
+  0.49 s, ABI edit 10.2 s. The tree builds two more members (`plugins/hibernate`, 2 classes;
+  `plugins/javafx`, 1 class; their compile classpath is the plugin SDK, Hibernate and H2 are test
+  dependencies the self-host build does not compile). Against the last clean A/B on this box at
+  load below 2.5 (36.5–36.6 s, 1,983–2,052 MiB) the wall is level and the peak 82–151 MiB higher,
+  at five times the load; no quiet A/B was run, so whether the two members cost anything at the
+  peak is not shown.
