@@ -4672,3 +4672,9 @@ junit4 5, spring-boot 2, testng 5, core-tests 2,785/4, guava-tests 366, performa
 Losses: the graph answer on assertj is no longer complete (Groovy calls to the overloaded
 `assertThat` are matched by name: a follow-up), assertj-core's two cases on 17, and the import's
 second reactor walk (within noise here: 4.0 s).
+
+**Self-host** (`TestSelfHostJavaTree`, both locks, one run at the tip, load 13 against 8–9 for the
+last BocaBox run): cold 36.5 s (37.3), warm no-op 0.34 s (0.35), body edit 0.47 s (0.47), ABI edit
+10.2 s (10.3); tree peak 1,994 MiB against 1,643 MiB: a loss on this run, at a higher load, with
+nothing of this branch on the self-host build's path but the `[java.test] jdk` read (the tree's
+manifests set none).
