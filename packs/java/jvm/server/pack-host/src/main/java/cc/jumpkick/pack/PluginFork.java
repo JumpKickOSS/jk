@@ -13,6 +13,7 @@ import cc.jumpkick.layout.MainClassScanner;
 import cc.jumpkick.plugin.RepositoryRoute;
 import cc.jumpkick.plugin.protocol.PluginProtocol;
 import cc.jumpkick.plugin.protocol.SpecWriter;
+import cc.jumpkick.run.JkThreads;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
@@ -27,7 +28,9 @@ import java.util.Deque;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.jar.JarFile;
 import java.util.regex.Pattern;
@@ -69,6 +72,24 @@ final class PluginFork {
             @Nullable Consumer<String> onLabel,
             @Nullable Consumer<String> onDiagnostic)
             throws IOException, InterruptedException {
+        return run(id, prefix, spec, javaHome, onLabel, onDiagnostic, () -> false);
+    }
+
+    /**
+     * {@link #run(String, String, Path, String, Consumer, Consumer)}, its fork (and whatever the
+     * plugin forked: Checkstyle, SpotBugs, PMD) killed once {@code cancelled} says so: a step jkd
+     * cancelled (a sibling failed the build) must not run on and hold its memory into the next
+     * command, as commons-io's lint JVMs held 1.7 GiB into its test step.
+     */
+    static Result run(
+            String id,
+            String prefix,
+            Path spec,
+            String javaHome,
+            @Nullable Consumer<String> onLabel,
+            @Nullable Consumer<String> onDiagnostic,
+            BooleanSupplier cancelled)
+            throws IOException, InterruptedException {
         List<Path> cp = Plugins.classpath(id);
         List<String> cmd = new ArrayList<>();
         cmd.add(JdkFingerprint.java(Path.of(javaHome)).toString());
@@ -87,6 +108,7 @@ final class PluginFork {
         ProcessBuilder pb = new ProcessBuilder(cmd).redirectErrorStream(true);
         pb.redirectInput(ProcessBuilder.Redirect.from(nullFile()));
         Process p = ChildEnv.start(pb);
+        Future<?> watch = killWhenCancelled(p, cancelled);
         List<String> replies = new ArrayList<>();
         Deque<String> tail = new ArrayDeque<>();
         String error = null;
@@ -114,10 +136,36 @@ final class PluginFork {
                 }
             }
         } finally {
-            if (p.isAlive() && !p.waitFor(30, TimeUnit.SECONDS)) p.destroyForcibly();
+            if (p.isAlive() && !p.waitFor(30, TimeUnit.SECONDS)) killTree(p);
+            watch.cancel(true);
         }
         int exit = p.waitFor();
         return new Result(exit, replies, error, List.copyOf(tail));
+    }
+
+    /** How often a fork's watch asks whether its step was cancelled. */
+    static final long CANCEL_POLL_MS = 100;
+
+    /** A watch that kills {@code p} and its descendants once {@code cancelled} holds; it ends with {@code p}. */
+    static Future<?> killWhenCancelled(Process p, BooleanSupplier cancelled) {
+        return JkThreads.io().submit(() -> {
+            try {
+                while (!p.waitFor(CANCEL_POLL_MS, TimeUnit.MILLISECONDS)) {
+                    if (cancelled.getAsBoolean()) {
+                        killTree(p);
+                        return;
+                    }
+                }
+            } catch (InterruptedException done) {
+                // the fork's reader finished with it
+            }
+        });
+    }
+
+    /** Kill {@code p} and every process below it (a plugin's own tool forks first). */
+    static void killTree(Process p) {
+        p.descendants().forEach(ProcessHandle::destroyForcibly);
+        p.destroyForcibly();
     }
 
     private static File nullFile() {
@@ -193,7 +241,8 @@ final class PluginFork {
                     diag -> {
                         if (report == null) x.event("diagnostic", J.obj("diagnostic", diagnostic(diag)));
                         else diags.add(MiniJson.write(diagnostic(diag)));
-                    });
+                    },
+                    x::cancelled);
         } finally {
             Files.deleteIfExists(specFile);
         }
@@ -314,7 +363,8 @@ final class PluginFork {
                     specFile,
                     System.getProperty("java.home"),
                     label -> x.event("label", J.obj("text", label)),
-                    diag -> x.event("diagnostic", J.obj("diagnostic", diagnostic(diag))));
+                    diag -> x.event("diagnostic", J.obj("diagnostic", diagnostic(diag))),
+                    x::cancelled);
             if (r.error() != null || r.exit() != 0) {
                 return failed(x, "plugin " + id + " packager: " + jkdTables(r.failure()));
             }

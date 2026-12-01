@@ -60,6 +60,7 @@ import java.util.TreeSet;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BooleanSupplier;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -259,6 +260,7 @@ public final class PackWorkerMain {
         started.incrementAndGet();
         long start = Clock.SYSTEM.nanos();
         Exec x = new Exec(rpc, J.str(p, "exec", ""), p);
+        x.cancel = () -> call.cancelled;
         Outcome o;
         try (KeyedLocks.Held held = ACTIONS.hold(x.key())) {
             Map<String, Object> spec = J.map(p, "spec");
@@ -964,11 +966,18 @@ public final class PackWorkerMain {
          * past what jkd leased them: where jkd starts the next run's; 0 when no more.
          */
         final AtomicLong childCeiling = new AtomicLong();
+        /** Whether jkd cancelled the execution ({@code $/cancel}); never, outside a worker call. */
+        volatile BooleanSupplier cancel = () -> false;
 
         Exec(Rpc rpc, String exec, Map<String, Object> params) {
             this.rpc = rpc;
             this.exec = exec;
             this.params = params;
+        }
+
+        /** Whether jkd cancelled the execution: the processes it forked should stop. */
+        boolean cancelled() {
+            return cancel.getAsBoolean();
         }
 
         /** What identifies the action on disk: its state directory, else its first output's path. */

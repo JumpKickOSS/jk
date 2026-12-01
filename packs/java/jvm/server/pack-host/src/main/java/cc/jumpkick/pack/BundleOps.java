@@ -161,7 +161,8 @@ final class BundleOps {
                     specFile,
                     System.getProperty("java.home"),
                     label -> x.event("label", J.obj("text", label)),
-                    diag -> x.event("diagnostic", J.obj("diagnostic", PluginFork.diagnostic(diag))));
+                    diag -> x.event("diagnostic", J.obj("diagnostic", PluginFork.diagnostic(diag))),
+                    x::cancelled);
             if (r.error() != null || r.exit() != 0) return failed(x, "image builder: " + r.failure());
             String ref = null;
             for (String reply : r.replies()) {
