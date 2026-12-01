@@ -226,10 +226,12 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 		}
 		var pe *pack.PlanError
 		if errors.As(err, &pe) {
+			// Judged before the diagnostics are emitted, which makes their files relative.
+			partial := verb == "lock" && ls.legacy != nil && len(pe.Locks) > 0 && someMemberResolved(pe, members)
 			for _, d := range pe.Diagnostics {
 				r.diagnostic("", "", d.Diagnostic)
 			}
-			if verb == "lock" && ls.legacy != nil && len(pe.Locks) > 0 && someMemberResolved(pe, members) {
+			if partial {
 				// Converting an old lock where some members are refused (a member this jk does not
 				// build): the members that resolved keep their pins in the new lock, recorded as
 				// not fresh, so the next resolve takes them as preferences; the refused are named
