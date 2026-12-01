@@ -320,7 +320,9 @@ func (c *client) runJobAt(ctx context.Context, inv *args.Invocation, verb, title
 		Now: c.clock(), Size: c.termSize(),
 	}
 	if d.Machine {
-		opts.Printer = output.NewPrinter(c.stdout)
+		lw := newLagWriter(c.stdout)
+		defer lw.Drain() // after the terminal line, before the streams are restored
+		opts.Printer = output.NewPrinter(lw)
 	}
 	var session term.Session
 	if d.Out.Live && !d.Machine && c.keys != nil {
