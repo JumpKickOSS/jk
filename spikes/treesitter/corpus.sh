@@ -15,10 +15,10 @@ cp "$J/server/guard/src/guard/java/cc/jumpkick/guard/house/ParityRules.java" \
 G=$(go env GOROOT)/src
 cp "$G/runtime/proc.go" "$G/net/http/server.go" "$G/net/http/transport.go" \
    "$G/go/types/expr.go" "$G/go/types/decl.go" "$C/go/"
-N=$HOME/src/gyggly/web/node_modules
+N=${TS_SPIKE_NODE_MODULES:-$HOME/src/web/node_modules} # any node_modules with maplibre-gl, yaml-ast-parser and zod
 cp "$N/maplibre-gl/src/ui/map.ts" "$N/maplibre-gl/src/style/style.ts" \
    "$N/maplibre-gl/src/symbol/placement.ts" "$N/yaml-ast-parser/src/loader.ts" \
-   "$HOME/src/rca/web/node_modules/zod/src/v3/types.ts" "$C/ts/"
+   "$N/zod/src/v3/types.ts" "$C/ts/"
 F=$(go env GOMODCACHE)/github.com/google/flatbuffers@v25.12.19+incompatible
 cp "$F/net/FlatBuffers/FlatBufferBuilder.cs" "$F/net/FlatBuffers/ByteBuffer.cs" \
    "$F/net/FlatBuffers/FlatBufferVerify.cs" "$F/tests/FlatBuffers.Test/FlatBuffersExampleTests.cs" \

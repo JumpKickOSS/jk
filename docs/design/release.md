@@ -288,45 +288,43 @@ and a verified download path in jkd; that is a follow-up, not this release.
 
 ## Releasing 0.70.0 (the runbook)
 
-In order. **O** is the orchestrator, **owner** the owner. Nothing in this list prints a private key:
-every key moves file to file, by redirection or `scp`. Hosts: `bocabox` (here), `daybreak-wsl`,
-`starscream`, `bocamacmini` (gcloud and firebase are logged in there).
+**Where the release key is.** Releases are signed with an ed25519 key whose public half is built
+into both installers and the binaries. The private key is made and kept offline by the maintainer,
+with backups the maintainer holds; it is in no repository and on no shared machine. CI signs only
+through the protected GitHub environment `release`, whose secret is readable by the publish job
+alone, after the maintainer approves the deployment.
 
-1. **O**, bocabox: merge this branch to `main`; CI (`ci.yml`) green on the merge.
-2. **O**, bocabox: optional rehearsal, `scripts/release/dry-run.sh /var/tmp/release-dry ~/src/oss/jk-java`
+In order. **O** is the orchestrator, **owner** the maintainer. Nothing in this list prints a private
+key: every key moves file to file, by redirection or a file copy, and copies are compared by hash
+without being read.
+
+1. **O**: merge this branch to `main`; CI (`ci.yml`) green on the merge.
+2. **O**: optional rehearsal, `scripts/release/dry-run.sh /var/tmp/release-dry <jk-java checkout>`
    (about 5 min; prints `DRYRUN PASSED`; removes nothing outside its scratch).
-3. **O**, bocabox, the key, unseen:
+3. **O**, on the signing host, the key, unseen, into a private directory (mode 700):
    ```
-   umask 077; mkdir -p ~/secrets/jk-release-ed25519
-   go run ./internal/release/cmd/jk-dist keygen -out ~/secrets/jk-release-ed25519/release.key \
-       -pub ~/secrets/jk-release-ed25519/release.pub          # prints nothing
+   umask 077; mkdir -p "$KEYDIR"
+   go run ./internal/release/cmd/jk-dist keygen -out "$KEYDIR/release.key" \
+       -pub "$KEYDIR/release.pub"          # prints nothing
    ```
-   (`~/secrets/jk-keys/` holds the Java jk's keys; this one is new and separate.)
-4. **O**, the copies:
-   ```
-   for h in daybreak-wsl starscream; do
-     ssh "$h" 'umask 077; mkdir -p ~/secrets/jk-release-ed25519'
-     scp -q -p ~/secrets/jk-release-ed25519/release.key ~/secrets/jk-release-ed25519/release.pub "$h:secrets/jk-release-ed25519/"
-     ssh "$h" 'sha256sum < ~/secrets/jk-release-ed25519/release.key' | cmp -s - <(sha256sum < ~/secrets/jk-release-ed25519/release.key) && echo "$h: same"
-   done
-   ```
-   The owner named daybreak; its Linux side is `daybreak-wsl`. The fleet notes allow signing keys on
-   bocabox and daybreak-wsl only: starscream is the owner's explicit choice (a backup), and holds the
-   file only.
-5. **O**, GitHub (`gh` under the owner's account), the `release` environment and its secret:
+   (The Java jk's keys are separate; this one is new.)
+4. **O**, the maintainer's backups: the key and its public half copied file to file to each backup
+   location the maintainer chose, then each copy's hash compared with the original's (the hashes
+   are compared, never printed).
+5. **O**, GitHub (`gh` under the maintainer's account), the `release` environment and its secret:
    ```
    id=$(gh api user --jq .id)
    printf '{"reviewers":[{"type":"User","id":%s}],"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}' "$id" |
      gh api -X PUT repos/JumpKickOSS/jk/environments/release --input -
    gh api -X POST repos/JumpKickOSS/jk/environments/release/deployment-branch-policies -f name='v*' -f type=tag
-   gh secret set JK_RELEASE_SIGNING_KEY --env release --repo JumpKickOSS/jk < ~/secrets/jk-release-ed25519/release.key
+   gh secret set JK_RELEASE_SIGNING_KEY --env release --repo JumpKickOSS/jk < "$KEYDIR/release.key"
    ```
    No repository variable is needed (`JK_RELEASE_KEYS` defaults to the installers' key) and
    `JK_SITE_UPLOAD_COMMAND` stays unset (the site is uploaded in step 11).
 6. **Done 2026-11-29**: the `artifact-signing` environment (tags `v*` only) holds `AZURE_CLIENT_ID`,
    `AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID`. The identity is the Entra app registration
-   `jk-artifact-signing` whose client id begins `57f95101` (a second registration of the same name
-   exists and holds no role: not that one). It holds **Artifact Signing Certificate Profile Signer**
+   `jk-artifact-signing` that holds the role (a second registration of the same name exists and
+   holds no role: not that one). It holds **Artifact Signing Certificate Profile Signer**
    on the signing account `jumpkick` (profile `public-trust`, West US 2), and a federated
    credential whose subject is this repository's immutable form,
    `repo:JumpKickOSS@315441517/jk@1476386514:environment:artifact-signing` (GitHub sends the ids
@@ -343,21 +341,21 @@ every key moves file to file, by redirection or `scp`. Hosts: `bocabox` (here), 
    nothing was skipped), then waits for approval.
 9. **owner**: approve the `release` deployment of the run in the Actions page. The publish job signs,
    attests, verifies and makes a **draft** GitHub release.
-10. **O**, bocamacmini (or bocabox): `gh release download v0.70.0 --repo JumpKickOSS/jk -D /var/tmp/jk-0.70.0`.
-11. **O**, bocamacmini, the owner's Google account, a dry pass then the upload:
+10. **O**, a machine with `gh` logged in: `gh release download v0.70.0 --repo JumpKickOSS/jk -D /var/tmp/jk-0.70.0`.
+11. **O**, a machine with the maintainer's Google account logged in to gcloud, a dry pass then the upload:
     ```
     JK_UPLOAD_DRY_RUN=1 scripts/release/upload-site.sh 0.70.0 /var/tmp/jk-0.70.0
     CLOUDSDK_CORE_ACCOUNT=<owner's account> scripts/release/upload-site.sh 0.70.0 /var/tmp/jk-0.70.0
     ```
-12. **O**, bocamacmini, the owner's Firebase login: `scripts/release/hosting.sh /var/tmp/jk-hosting ~/src/oss/jk-java --deploy`
+12. **O**, a machine with the maintainer's Firebase login: `scripts/release/hosting.sh /var/tmp/jk-hosting ~/src/oss/jk-java --deploy`
     (a jk-java checkout there, or copy one; it refuses unless the served `LATEST` verifies).
 13. **O**: `gh release edit v0.70.0 --repo JumpKickOSS/jk --draft=false --latest`, then
     `gh workflow run verify-release.yml --repo JumpKickOSS/jk -f version=0.70.0` and watch it pass
     (ed25519, every archive, Sigstore bundles, SLSA provenance).
 14. **O**, the post-release check from clean homes, on each OS:
-    - Linux (bocabox): `H=$(mktemp -d /var/tmp/jk-clean.XXXX); curl -fsSL https://jumpkick.build/install.sh | HOME=$H JK_HOME=$H/.jk sh && HOME=$H $H/.jk/bin/jk --version` says `jk 0.70.0`; `jk self update --check` says it is the latest.
-    - macOS (bocamacmini): the same, with OpenSSL 3 on PATH (`brew install openssl@3`).
-    - Windows (bocaminipc): `$env:JK_HOME="$env:TEMP\jk-clean"; irm https://jumpkick.build/install.ps1 | iex`, then
+    - Linux: `H=$(mktemp -d /var/tmp/jk-clean.XXXX); curl -fsSL https://jumpkick.build/install.sh | HOME=$H JK_HOME=$H/.jk sh && HOME=$H $H/.jk/bin/jk --version` says `jk 0.70.0`; `jk self update --check` says it is the latest.
+    - macOS: the same, with OpenSSL 3 on PATH (`brew install openssl@3`).
+    - Windows: `$env:JK_HOME="$env:TEMP\jk-clean"; irm https://jumpkick.build/install.ps1 | iex`, then
       `jk --version` and `Get-AuthenticodeSignature $env:JK_HOME\bin\jk.exe` (Valid).
     - Evidence from anywhere: `scripts/release/verify.sh 0.70.0` with cosign and gh.
 15. **O**: remove the clean homes; record the release in `docs/plan.md` Status.

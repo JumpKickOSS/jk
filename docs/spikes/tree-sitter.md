@@ -324,7 +324,7 @@ conditions:
 ```sh
 cd spikes/treesitter
 ./corpus.sh                                   # copies the 20 files to /var/tmp/jkd-ts-spike/corpus
-TS_LIB=$HOME/src/gyggly/web/node_modules/typescript go run . check   # ERROR/MISSING + oracles (needs JAVA_HOME, node)
+TS_LIB=$TS_SPIKE_NODE_MODULES/typescript go run . check   # ERROR/MISSING + oracles (needs JAVA_HOME, node)
 go run . recover                              # damage experiment (TS_SPIKE_VERBOSE=1 lists lost decls)
 go run . incr                                 # incremental vs full, all files
 go run . load && go run . mem                 # grammar load time, retained heap

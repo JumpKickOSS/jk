@@ -241,8 +241,16 @@ name = "Apache Maven ComparableVersion (maven-artifact)"
 version = "3.9.16"
 license = "Apache-2.0"
 source = "https://github.com/apache/maven/tree/maven-3.9.16/maven-artifact"
-in = "jk-model (vendored source)"
+in = "jk-core (vendored source)"
 notice = "This product includes a vendored copy of Apache Maven's ComparableVersion (maven-artifact 3.9.16), licensed under the Apache License 2.0. Copyright the Apache Software Foundation."
+
+[[included]]
+name = "Apache Maven PMD Plugin default ruleset (maven-pmd-plugin-default.xml)"
+version = "3.28.0"
+license = "Apache-2.0"
+source = "https://github.com/apache/maven-pmd-plugin/blob/maven-pmd-plugin-3.28.0/src/main/resources/rulesets/java/maven-pmd-plugin-default.xml"
+in = "jk-lint (resource, copied unchanged)"
+notice = "This product includes the Apache Maven PMD Plugin's default ruleset (maven-pmd-plugin 3.28.0, rulesets/java/maven-pmd-plugin-default.xml), copied unchanged, licensed under the Apache License 2.0. Copyright the Apache Software Foundation."
 
 [[included]]
 name = "CVSS v4.0 reference calculator"

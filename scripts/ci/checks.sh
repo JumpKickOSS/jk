@@ -43,6 +43,16 @@ fi
 
 step "third-party notices"
 go run ./internal/release/cmd/jk-dist notices -check
+# A tracked file carrying the Apache Software Foundation's licence header, outside the vendored
+# directories whose notices the line above checks, is named by its file name in NOTICE.
+missing=0
+while IFS= read -r f; do
+  if ! grep -qF "$(basename "$f")" NOTICE; then
+    echo "NOTICE does not name $f, which carries the Apache Software Foundation's licence header" >&2
+    missing=1
+  fi
+done < <(git grep -l -I 'Licensed to the Apache Software Foundatio[n]' -- . ':!web/static/vendor' ':!packs/sql/pgwasm/licenses' ':!THIRD_PARTY_NOTICES.md')
+[ "$missing" = 0 ]
 
 step installers
 sh -n install.sh

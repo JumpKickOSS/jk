@@ -13,8 +13,14 @@ runs on and the third-party code inside the jk jars, packs/java/licenses.toml).
 
 The Java pack's source (packs/java/jvm) includes:
 
-- A vendored copy of Apache Maven's ComparableVersion (maven-artifact 3.9.16),
-  licensed under the Apache License 2.0.
+- A vendored copy of Apache Maven's ComparableVersion (maven-artifact 3.9.16;
+  shared/core, MavenVersion.java), licensed under the Apache License 2.0.
+  Copyright the Apache Software Foundation.
+
+- The Apache Maven PMD Plugin's default ruleset (maven-pmd-plugin 3.28.0,
+  rulesets/java/maven-pmd-plugin-default.xml), copied unchanged into the jk-lint
+  plugin (plugins/lint, maven-pmd-plugin-default.xml), licensed under the
+  Apache License 2.0.
   Copyright the Apache Software Foundation.
 
 - The jk-auditor plugin's CVSS v4.0 scoring (plugins/auditor), ported from the
