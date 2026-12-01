@@ -288,7 +288,10 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   Quarkus plugins forked a waiting `PluginMain` per tool); they run in the pack host now, the lint
   tools on the serial collector, Quarkus's forks on the serial collector and C1, a plugin step's
   processes leased by what they held, and Quarkus's lock closures read the store's mirrors instead
-  of fetching 450 known files again. On `bocaminipc-1`: build peaks commons-io 1,452 → 1,008,
+  of fetching 450 known files again. Branch `exactness` (JK-P02ZZ): an in-host plugin cannot end the
+  host (exit and halt rewritten to throw, a guard over their sources), every thread a plugin starts
+  is the step's, a real Checkstyle is cancelled through jkd end to end, the pre-tool settle is atomic
+  with a compile's start. On `bocaminipc-1`: build peaks commons-io 1,452 → 1,008,
   commons-lang 1,627 → 1,369, commons-text 1,143 → 764, commons-collections 1,031 → 673, Quarkus
   691 → 525 MiB; Quarkus's build 28.9-35.8 → 15.4-20.4 s (Maven 17.6-22.6, old jk 27.1 + 8.3 import).
   Still over Maven's `package`: commons-io's and commons-text's peaks (lint, which `package` does
@@ -411,7 +414,7 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   guava's two compiler-excluded guava-gwt files read as not compiled, ticket 60; spock-example's
   dynamic Groovy); since branch `graph3` none of the three is red (the Go jk's rows of guava, assertj
   and spock-example re-run on `bocaminipc-2`: exact and complete; mockito and hoplite still are;
-  Groovy calls the code decides are bound, the rest named as dynamic Groovy, not complete). Losses: guava's test wall 589 against Maven's 474 s; quarkus's build 38.8
+  Groovy calls the code decides are bound, the rest named as dynamic Groovy, not complete; since branch `exactness` a call on a Groovy field that is not `final` is inferred, so spock-example is again not complete: 3 calls named as dynamic Groovy, JK-6HKDA). Losses: guava's test wall 589 against Maven's 474 s; quarkus's build 38.8
   against 24.2 s and 691 against 476 MiB (ticket 61); the Go rows 0.2–2.1 s and up to 0.55 GiB
   (helm's build) over the go command (since branch `gorows`: cold runs within noise of it, helm's
   build peak 1.3 GiB against 1.25, a no-op build 0.01 s against up to 3.7, and a test replayed
