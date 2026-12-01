@@ -2,10 +2,14 @@
 package cc.jumpkick.testing;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 import cc.jumpkick.host.Os;
+import cc.jumpkick.host.OwnerOnlyFiles;
 import cc.jumpkick.host.ProcessEnv;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -56,5 +60,32 @@ class ShortTempDirsTest {
         assertThat(leftover).doesNotExist();
         assertThat(dead).doesNotExist();
         assertThat(ShortTempDirs.root()).isDirectory();
+    }
+
+    @Test
+    void the_socket_links_into_a_tests_directory_go_with_it_and_others_stay() throws Exception {
+        assumeFalse(Os.isWindows(), "engines link sockets under /tmp only on Unix");
+        Path linkRoot = ShortTempDirs.socketLinkRoot();
+        if (!Files.exists(linkRoot, LinkOption.NOFOLLOW_LINKS)) {
+            try {
+                OwnerOnlyFiles.createDirectory(linkRoot);
+            } catch (FileAlreadyExistsException raced) {
+                // another JVM made it
+            }
+        }
+        Path dir = dirs.create();
+        Path other = dirs.create();
+        String tag = "st-" + ProcessHandle.current().pid() + "-" + System.nanoTime();
+        Path into = Symlinks.create(linkRoot.resolve(tag + "-in"), dir.resolve("engine"));
+        Path elsewhere = Symlinks.create(linkRoot.resolve(tag + "-out"), other.resolve("engine"));
+        try {
+            ShortTempDirs.dropSocketLinksInto(dir);
+
+            assertThat(Files.exists(into, LinkOption.NOFOLLOW_LINKS)).isFalse();
+            assertThat(Files.isSymbolicLink(elsewhere)).isTrue();
+        } finally {
+            Files.deleteIfExists(into);
+            Files.deleteIfExists(elsewhere);
+        }
     }
 }

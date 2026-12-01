@@ -7,6 +7,7 @@ import cc.jumpkick.host.ProcessEnv;
 import java.io.IOException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -107,8 +108,40 @@ public final class ShortTempDirs implements AfterEachCallback {
         for (Path dir : created) {
             LIVE.remove(dir);
             PathUtil.deleteRecursively(dir);
+            dropSocketLinksInto(dir);
         }
         created.clear();
+    }
+
+    /**
+     * Removes the short socket links an engine (or a stand-in) made under {@code /tmp/jk-<user>}
+     * for a directory of this test's (see {@code EnginePaths.shortLinkFor}): a link whose target
+     * lies under {@code dir}. Links to anywhere else, a real engine's among them, stay.
+     */
+    static void dropSocketLinksInto(Path dir) {
+        if (Os.isWindows()) return;
+        Path linkRoot = socketLinkRoot();
+        if (!Files.isDirectory(linkRoot, LinkOption.NOFOLLOW_LINKS)) return;
+        Path mine = dir.toAbsolutePath().normalize();
+        try (DirectoryStream<Path> links = Files.newDirectoryStream(linkRoot)) {
+            for (Path link : links) {
+                if (!Files.isSymbolicLink(link)) continue;
+                try {
+                    if (Files.readSymbolicLink(link).normalize().startsWith(mine)) Files.deleteIfExists(link);
+                } catch (IOException ignored) {
+                    // another JVM removed or replaced it
+                }
+            }
+        } catch (IOException ignored) {
+            // best effort, like the directory itself
+        }
+    }
+
+    /** {@code /tmp/jk-<user>}, where an engine puts the short link to a socket directory too long to bind. */
+    static Path socketLinkRoot() {
+        String user = System.getProperty("user.name", "user").replaceAll("[^A-Za-z0-9._-]", "_");
+        if (user.length() > 32) user = user.substring(0, 32);
+        return Path.of("/tmp", "jk-" + user);
     }
 
     /**
@@ -167,7 +200,10 @@ public final class ShortTempDirs implements AfterEachCallback {
             PathUtil.deleteRecursively(dir);
         }
         Path mine = jvmRoot;
-        if (mine != null) PathUtil.deleteRecursively(mine);
+        if (mine != null) {
+            PathUtil.deleteRecursively(mine);
+            dropSocketLinksInto(mine);
+        }
         Path ns = namespace();
         sweepStale(ns);
         try {
