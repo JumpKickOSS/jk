@@ -77,7 +77,8 @@ build as another JDK, put a `.java-version` at its root.
 
 Dependencies: [dependencies.md](dependencies.md). Packaging: [packaging.md](packaging.md). Build plugins and
 `jk trust plugin`: [plugins.md](plugins.md). The
-manifest: [manifest.md](manifest.md).
+manifest: [manifest.md](manifest.md). A project written for the Java jk (0.60 and earlier):
+[migrating.md](migrating.md), `jk migrate`.
 
 ## Toolchains
 
@@ -89,7 +90,7 @@ manages installs; `jk jdk …` is the same with the kind filled in.
 ## Quarkus
 
 A member with a `[java.quarkus]` table is a Quarkus application (jk 0.60.0's flat `[quarkus]`
-table is the same table; `jk-manifest-rewrite` and `jk import` of a Quarkus POM write it):
+table is the same table; `jk migrate` and `jk import` of a Quarkus POM write it):
 
 ```toml
 [java.quarkus]
@@ -109,7 +110,7 @@ own native-image arguments; refused), dev mode.
 ## Hibernate
 
 `[java.hibernate]` runs Hibernate's build-time bytecode enhancement (jk 0.60.0's flat `[hibernate]`
-table is the same table; `jk-manifest-rewrite` writes it):
+table is the same table; `jk migrate` writes it):
 
 ```toml
 [java.hibernate]
@@ -154,7 +155,7 @@ JavaFX application, which would start it without the module path.
 ## Grails
 
 `[java.grails]` builds a Grails 8 application (Apache Grails on Spring Boot 4; jk 0.60.0's flat
-`[grails]` table is the same table; `jk-manifest-rewrite` writes it):
+`[grails]` table is the same table; `jk migrate` writes it):
 
 ```toml
 [java]

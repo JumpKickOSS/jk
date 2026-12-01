@@ -67,15 +67,10 @@ an error that names where it goes. Examples: `[test] suites`, `env`, `quarantine
 
 ## Moving from the old flat format
 
-The old Java jk wrote Java keys at the top level. `packs/java/cmd/jk-manifest-rewrite` rewrites a
-file or a whole workspace, keeping comments and layout:
-
-```
-go run ./packs/java/cmd/jk-manifest-rewrite --check <dir>   # what would change; exit 1 if anything
-go run ./packs/java/cmd/jk-manifest-rewrite <dir>
-```
-
-jkd does not read the flat format.
+The old Java jk (0.60 and earlier) wrote Java keys at the top level, and its own lock. This jk
+reads neither: a verb that meets one stops and names `jk migrate`, which rewrites the workspace's
+manifests (keeping comments and layout), its guard pins and its lock (keeping every pinned version):
+[migrating.md](migrating.md).
 
 ## What is missing
 

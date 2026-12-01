@@ -25,7 +25,7 @@ greeting = "Hello from a jk plugin"
   compiled against: `cc.jumpkick:jk-plugin-sdk` and `cc.jumpkick:jk-host` at the version in its
   manifest's `[plugin] sdk`, as `plugin`-scoped rows, resolved from the member's repositories.
 - A manifest written for the Java-only jk (`[plugins]`, `[hello]` at the top level) is moved under
-  `[java]` by `packs/java/bin/jk-manifest-rewrite`.
+  `[java]` by `jk migrate`.
 
 ## Trusting it
 

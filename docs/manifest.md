@@ -166,10 +166,35 @@ Each is a place the rule needed a decision; the owner may move any of them.
 - A profile's pack settings are written in place as dotted keys (`java.javac = […]`) by the
   rewriter; `[profiles.<name>.java]` as a table is the same thing.
 
+## The format before 0.70, and jk migrate
+
+A manifest of jk 0.60 and earlier is recognised by its shape, never half-read
+(`internal/workspace/legacy.go`): when a manifest fails to parse, writes no pack's table and holds a
+top-level key of an installed pack's table (`group`, `[dependencies]`), a pack id written as a
+scalar or as `{ workspace = true }` (`java = 25`), `[workspace] modules` or a pack key under
+`[workspace]` or a profile, or a language's key in a split core table (`[test] jvm-args`), the one
+error is that this jk.toml is in the format of jk 0.60 and earlier, naming what gave it away and
+`jk migrate`. A file that already writes a pack's table keeps the parse error's own did-you-mean (a
+slip, not a migration). A current manifest pays nothing: the shape is looked at only after a parse
+failed. A `jk-lock.toml` whose top level says `generated-by = "jk …"` is that jk's lock
+(`workspace.LegacyLockError`): every job stops on it before any work, naming `jk migrate`, except
+`jk lock`, which converts it (`JK_LEGACY_LOCK=read` lets a job read it as before; jk's own tests use
+it for jk's tree, which must stay buildable by the pinned Java jk).
+
+`jk migrate` (`cmd/jk/migrate.go`) runs each installed pack's rewriter (`pack.json` `"migrate"`:
+the Java pack's is `bin/jk-manifest-rewrite`, this section's tool, so the rules have one
+implementation) over the workspace, then `jk lock`, which hands the old lock's text to each
+resolving pack (`{"adopt": "<text>"}` in place of its section, lock mode; `protocol.ResolveParams`)
+with the old file set aside while the packs read the workspace. The Java pack takes each member's
+rows of it as the prior of its solve, so every version and digest stays, and reports what was kept,
+moved, added and left out. Members a pack refuses are named and the others' pins written. Write by
+default, `--dry-run`, `--allow-dirty` (a dirty git tree is refused): `docs/user/java/migrating.md`.
+
 ## The rewriter
 
 `packs/java/cmd/jk-manifest-rewrite` (library `packs/java/manifest`) rewrites flat manifests: it
-carries the Java vocabulary, so it lives with the Java pack, never in the core.
+carries the Java vocabulary, so it lives with the Java pack, never in the core. `jk migrate` runs
+it; by hand:
 
 ```
 go run ./packs/java/cmd/jk-manifest-rewrite [--check] [path ...]

@@ -106,7 +106,9 @@ entries exists.
 `jk watch build|test|run` reruns on change. `jk run` builds and starts the program with the
 terminal attached. `jk history`, `results`, `details`, `slowest`, `stats` and `flaky` read the
 journal. `jk clean`, `cache`, `storage`, `jobs`, `cancel`, `selective`, `tasks`, `toolchain` and
-`wrapper` handle the rest. Run `jk <verb> --help` for flags.
+`wrapper` handle the rest. `jk migrate [--dry-run] [--allow-dirty] [path]` rewrites a workspace
+written for jk 0.60 and earlier (its `jk.toml` files, `jk-guards.toml` and `jk-lock.toml`) through
+each harness's rewriter and `jk lock` ([java/migrating.md](java/migrating.md)). Run `jk <verb> --help` for flags.
 
 ## What is missing
 
