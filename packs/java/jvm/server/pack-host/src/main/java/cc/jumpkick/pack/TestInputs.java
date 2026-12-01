@@ -110,7 +110,8 @@ final class TestInputs {
         Map<String, Object> withReadable(Map<String, Object> key) {
             Map<String, Object> out = new LinkedHashMap<>(key);
             if (namesToken != null) {
-                out.put("readable", new ArrayList<Object>(List.of(Map.of("name", ENV_NAMES, "digest", "sha256:" + namesToken))));
+                Map<String, Object> names = Map.of("name", ENV_NAMES, "digest", "sha256:" + namesToken);
+                out.put("readable", new ArrayList<Object>(List.of(names)));
             }
             return out;
         }
