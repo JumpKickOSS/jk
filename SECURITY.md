@@ -127,7 +127,9 @@ hold a digest of each variable a step read, never its value, and nothing of them
   The Java pack's build tools (Maven, Gradle, Kotlin, Node and its package managers) come from the
   origin your settings name, checked against the publisher's checksum or the registry's integrity,
   and are installed by version; one whose URL a repository chose (a wrapper's) is installed by its
-  host and digest instead, never as that version.
+  host and digest instead, never as that version. The archive's digest (the pin, the one accepted
+  earlier, or the publisher's) is checked after the download, whichever host served the bytes:
+  Maven Central's mirror below changes where a file comes from, never what it must hash to.
 - **Package downloads** from Maven Central and the repositories a project names. They are checked
   against the digests the resolution recorded. sha1 is accepted where that is all a repository
   publishes. A lock is trusted on first use. For Maven Central the Java harness asks Google's
