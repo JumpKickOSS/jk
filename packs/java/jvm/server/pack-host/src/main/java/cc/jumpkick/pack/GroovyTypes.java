@@ -15,6 +15,7 @@ import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.FieldInsnNode;
+import org.objectweb.asm.tree.FieldNode;
 import org.objectweb.asm.tree.FrameNode;
 import org.objectweb.asm.tree.IincInsnNode;
 import org.objectweb.asm.tree.IntInsnNode;
@@ -40,12 +41,24 @@ import org.objectweb.asm.tree.VarInsnNode;
  *
  * <ul>
  *   <li>exactly: a string literal, a box's {@code valueOf}, a constructor call ({@code new T()},
- *       Groovy's {@code init} call site on {@code T}'s class literal), and a local or field
- *       assigned once, from one of those (flow-insensitive: one store to the local's slot in its
- *       method; one write of the field in the whole compile, with no setter call nor dynamic
- *       write of that property name anywhere in it);
+ *       Groovy's {@code init} call site on {@code T}'s class literal), a local assigned once from
+ *       one of those (flow-insensitive: one store to the local's slot in its method), and a
+ *       {@code final} field written once from one of those (one write in the whole compile);
+ *   <li>as a lead, not proven: a field that is not {@code final}, written once in the compile from
+ *       one of those, with no setter call nor dynamic write of that property name anywhere in it;
  *   <li>statically: a cast, a typed field or local, a method's declared return type, {@code this}.
  * </ul>
+ *
+ * <p>Why only a {@code final} field is exact: any other field can be written from code this
+ * compile never sees. A property's generated setter is public; dynamic Groovy writes a field or
+ * property by name ({@code holder.pub = x}, {@code holder.@pub = x}, a map constructor), and
+ * reaches a {@code private} field as readily as a public one; the writer needs only a reference to
+ * the object at run time, so neither a compile dependency nor a member boundary limits who writes
+ * it. A {@code final} field the JVM lets only its own class's initializers write, which are in
+ * this compile, and Groovy's run time refuses a property or field write to it. Reflection and
+ * metaclass changes ({@code Publisher.metaClass.send = …}) are outside what any compiled code
+ * shows, for a local as for a field: a call on a proven run-time class is bound to that class's
+ * method, as the Java facts are.
  *
  * <p>An exact type is the run-time class, so a call on it dispatches to that class's method;
  * a static type is a bound, whose subclasses may add overloads. The operand stack is followed
@@ -310,10 +323,11 @@ final class GroovyTypes {
                         && v.var == 0
                         && (m.access & Opcodes.ACC_STATIC) == 0) {
                     // A property of this object, or of a closure's owner: the classes around it.
+                    // A script's property read asks its binding first, which any code may set.
                     for (String c = cn.name; c != null; c = outer(c)) {
                         ClassNode o = own.get(c);
                         if (o != null && o.fields.stream().anyMatch(f -> f.name.equals(name)))
-                            return field(c, name, hops);
+                            return script(c) ? null : field(c, name, hops);
                     }
                 }
                 return null;
@@ -349,10 +363,19 @@ final class GroovyTypes {
         return null;
     }
 
-    /** A field of the compile written once, from a value of an exact type, and by nothing else: that type. */
+    /**
+     * A field of the compile written once, from a value of an exact type, and by nothing else in
+     * the compile: that type, exact when the field is {@code final} (no code outside its class's
+     * initializers can write it), else a lead ({@link Known#exact} false), since code outside this
+     * compile may write it through its setter or by name.
+     */
     private @Nullable Known field(String owner, String name, int hops) {
         index();
-        if (writtenByName.contains(name) || !own.containsKey(owner)) return null;
+        ClassNode oc = own.get(owner);
+        if (oc == null || writtenByName.contains(name)) return null;
+        FieldNode f = null;
+        for (FieldNode fn : oc.fields) if (fn.name.equals(name)) f = fn;
+        if (f == null) return null;
         List<Object[]> w = writes.get(owner + "\0" + name);
         if (w == null || w.size() != 1) return null;
         ClassNode wc = (ClassNode) w.get(0)[0];
@@ -360,7 +383,14 @@ final class GroovyTypes {
         AbstractInsnNode put = (AbstractInsnNode) w.get(0)[2];
         AbstractInsnNode from = producer(wm, put, 0);
         Known k = from == null ? null : typeOf(wc, wm, from, hops + 1);
-        return k != null && k.exact() ? k : null;
+        if (k == null || !k.exact()) return null;
+        return (f.access & Opcodes.ACC_FINAL) != 0 ? k : new Known(k.type(), false);
+    }
+
+    /** Whether {@code type} is a Groovy script, whose property reads ask its binding before its fields. */
+    private boolean script(String type) {
+        for (Shape s : cls.supertypes(type)) if (s.name().equals("groovy/lang/Script")) return true;
+        return false;
     }
 
     private @Nullable String outer(String name) {

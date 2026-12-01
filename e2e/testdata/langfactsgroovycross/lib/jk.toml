@@ -1,0 +1,4 @@
+name = "lib"
+
+[java]
+groovy = "6.0.0"

@@ -157,13 +157,14 @@ func TestJavaGraphGroovyExact(t *testing.T) {
 	}
 }
 
-// Dynamic Groovy in the scoreboard's shapes (JK-9MPQK, JK-3NRXM): assertj's static import of a
-// method of many overloads called on a def local assigned once from a string literal, and on a
-// literal; spock-example's def field assigned once from new Publisher() and called as
-// pub.send(...), in a method and in a closure. Those are bound from what the compiled code shows.
-// A call on a parameter is truly dynamic: listed (inferred or ambiguous), and the completeness
-// line names it as dynamic Groovy resolved at run time. A method only bound calls reach answers
-// complete.
+// Dynamic Groovy in the scoreboard's shapes (JK-9MPQK, JK-3NRXM, JK-6HKDA): assertj's static
+// import of a method of many overloads called on a def local assigned once from a string literal,
+// and on a literal: bound from what the compiled code shows. spock-example's def field assigned
+// once from new Publisher() and called as pub.send(...), in a method and in a closure: listed as
+// inferred, since any other compile may write the property through its setter or by name; the
+// same on a final field is bound (only its own class's initializer writes it). A call on a
+// parameter is truly dynamic. The completeness line names every listed call as dynamic Groovy
+// resolved at run time. A method only bound calls reach answers complete.
 func TestJavaGraphGroovyDynamicCalls(t *testing.T) {
 	e := langEnv(t)
 	dir := fixture(t, "langfactsgroovydyn")
@@ -207,14 +208,56 @@ func TestJavaGraphGroovyDynamicCalls(t *testing.T) {
 	}
 	out, s, grades = usages("Publisher.send")
 	t.Logf("sites: %v", grades)
-	if grades["PubUser.groovy:7"] != "bound" || grades["PubUser.groovy:11"] != "bound" {
-		t.Errorf("the calls on the field written once from new Publisher() are not bound: %v", grades)
+	if grades["PubUser.groovy:8"] != "inferred" || grades["PubUser.groovy:12"] != "inferred" {
+		t.Errorf("the calls on the property written once from new Publisher() are not listed inferred: %v", grades)
 	}
-	if grades["PubUser.groovy:15"] != "inferred" {
+	if grades["PubUser.groovy:20"] != "bound" {
+		t.Errorf("the call on the final field written once from new Publisher() is not bound: %v", grades)
+	}
+	if grades["PubUser.groovy:16"] != "inferred" {
 		t.Errorf("p.send on a parameter is not listed inferred: %v", grades)
 	}
-	if !strings.Contains(fmt.Sprint(s["completeness"]), "1 call is dynamic Groovy (resolved at run time)") || s["complete"] == true {
-		t.Errorf("the answer with a dynamic call does not name it, or says complete: %v\n%s", s, out)
+	if !strings.Contains(fmt.Sprint(s["completeness"]), "3 calls are dynamic Groovy (resolved at run time)") || s["complete"] == true {
+		t.Errorf("the answer with dynamic calls does not name them, or says complete: %v\n%s", s, out)
+	}
+}
+
+// A def property of one member's Groovy class, written once there from new Publisher(), that
+// another member's code rewrites through the generated setter and by a dynamic property write
+// (JK-6HKDA): the first member's compile never sees those writes, so its pub.send(...) is never
+// presented as bound to Publisher.send (at run time it reaches the other member's override); it is
+// listed as inferred and named in the completeness line. The final field's call stays bound.
+func TestJavaGraphGroovyCrossMemberWrite(t *testing.T) {
+	e := langEnv(t)
+	dir := fixture(t, "langfactsgroovycross")
+	defer keepTree(t, e, dir, "langfactsgroovycross")
+	if r := e.jk(dir, "build"); r.code != 0 {
+		t.Fatalf("build: %s", tail(r.stdout+r.stderr, 30))
+	}
+	r := e.jk(dir, "code", "usages", "Publisher.send")
+	out := r.stdout + r.stderr
+	t.Logf("jk code usages Publisher.send (exit %d):\n%s", r.code, out)
+	j := e.jk(dir, "-O", "jsonl", "code", "usages", "Publisher.send")
+	grades := map[string]string{}
+	for _, ev := range events(t, j.stdout) {
+		if ev["type"] != "graph-site" {
+			continue
+		}
+		k := fmt.Sprintf("%s:%v", filepath.Base(fmt.Sprint(ev["file"])), ev["line"])
+		if g := fmt.Sprint(ev["grade"]); grades[k] == "" || grades[k] == "bound" {
+			grades[k] = g
+		}
+	}
+	t.Logf("sites: %v", grades)
+	if g := grades["Holder.groovy:8"]; g == "bound" || g == "" {
+		t.Errorf("pub.send on a property another member rewrites is %q, want listed and not bound: %v", g, grades)
+	}
+	if grades["Holder.groovy:12"] != "bound" {
+		t.Errorf("fixed.send on a final field is not bound: %v", grades)
+	}
+	s := summaryOf(t, j, "graph-usages")
+	if !strings.Contains(fmt.Sprint(s["completeness"]), "dynamic Groovy") || s["complete"] == true {
+		t.Errorf("the answer does not name the dynamic call, or says complete: %v\n%s", s, out)
 	}
 }
 

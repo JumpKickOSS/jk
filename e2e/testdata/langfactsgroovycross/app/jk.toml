@@ -1,0 +1,7 @@
+name = "app"
+
+[java]
+groovy = "6.0.0"
+
+[java.dependencies]
+lib.workspace = true
