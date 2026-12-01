@@ -247,10 +247,20 @@ func (s *session) shutdown(ctx context.Context, p protocol.ShutdownParams) (any,
 	return protocol.ShutdownResult{Draining: true, Jobs: jobs}, nil
 }
 
+// testHookSubmitted, when set by a test, runs between a job's submit and its submitter's stream.
+var testHookSubmitted func(*Job)
+
 func (s *session) submit(ctx context.Context, conn *rpc.Conn, p protocol.SubmitParams) (any, error) {
-	j, err := s.d.submit(s, p)
+	var follower *rpc.Conn
+	if !p.Detach {
+		follower = conn
+	}
+	j, st, err := s.d.submit(s, p, follower)
 	if err != nil {
 		return nil, err
+	}
+	if testHookSubmitted != nil {
+		testHookSubmitted(j)
 	}
 	if p.Detach {
 		j.dropOwner()
@@ -268,7 +278,7 @@ func (s *session) submit(ctx context.Context, conn *rpc.Conn, p protocol.SubmitP
 		time.AfterFunc(jobCancelGrace, func() { stopOnce.Do(func() { close(stop) }) })
 	})
 	defer unhook()
-	if err := j.follow(conn, 1, stop, p.FailedCasesOnly); err != nil {
+	if err := j.stream(st, stop, p.FailedCasesOnly); err != nil {
 		if errors.Is(err, errStopped) {
 			return nil, ctx.Err()
 		}

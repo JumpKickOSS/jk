@@ -31,7 +31,7 @@ func (d *Daemon) Started() int64 { return d.started.UnixMilli() }
 // environment variables (env/ask is refused unsupported), so callers pass the variables a run
 // needs in p.Env.
 func (d *Daemon) Submit(p protocol.SubmitParams) (*Job, error) {
-	j, err := d.submit(nil, p)
+	j, _, err := d.submit(nil, p, nil)
 	if err != nil {
 		return nil, err
 	}

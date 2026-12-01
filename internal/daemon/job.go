@@ -447,18 +447,30 @@ const (
 	followBatchBytes = 256 << 10
 )
 
-// follow writes the job's events from fromSeq to conn, in order, until the job settles and its
-// last event is written. It returns early when conn closes, a write fails, or stop is closed
-// (errStopped).
-func (j *Job) follow(conn *rpc.Conn, fromSeq int64, stop <-chan struct{}, failedCasesOnly bool) error {
+// subscribe registers a stream of the job's events from fromSeq to conn: from then on the job
+// lets go no transient event the stream has yet to send. stream writes them.
+func (j *Job) subscribe(conn *rpc.Conn, fromSeq int64) *stream {
 	if fromSeq < 1 {
 		fromSeq = 1
 	}
 	s := &stream{conn: conn, sent: fromSeq - 1}
-	var raws []json.RawMessage
 	j.mu.Lock()
 	j.subs[s] = struct{}{}
 	j.mu.Unlock()
+	return s
+}
+
+// follow writes the job's events from fromSeq to conn, in order, until the job settles and its
+// last event is written. It returns early when conn closes, a write fails, or stop is closed
+// (errStopped).
+func (j *Job) follow(conn *rpc.Conn, fromSeq int64, stop <-chan struct{}, failedCasesOnly bool) error {
+	return j.stream(j.subscribe(conn, fromSeq), stop, failedCasesOnly)
+}
+
+// stream writes the events of s, a stream subscribe registered, as follow does, and unregisters it.
+func (j *Job) stream(s *stream, stop <-chan struct{}, failedCasesOnly bool) error {
+	conn := s.conn
+	var raws []json.RawMessage
 	defer func() {
 		j.mu.Lock()
 		delete(j.subs, s)

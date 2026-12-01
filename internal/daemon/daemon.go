@@ -452,20 +452,22 @@ func (d *Daemon) stopMaintain() {
 // ---- jobs ----
 
 // submit registers and starts a job. The job-started event is its first. s is nil for an
-// in-process submit (Submit).
-func (d *Daemon) submit(s *session, p protocol.SubmitParams) (*Job, error) {
+// in-process submit (Submit). A follower conn (the submitting connection when it follows the job)
+// is subscribed from the first event before the runner starts, so the job lets go none of the
+// transient events it has yet to send (JK-0KWRS); the caller writes them with j.stream.
+func (d *Daemon) submit(s *session, p protocol.SubmitParams, follower *rpc.Conn) (*Job, *stream, error) {
 	runner := d.cfg.Runner
 	if p.Verb == VerbSelftest {
 		runner = d.selftest
 	}
 	if runner == nil {
-		return nil, rpc.Errorf(rpc.CodeUnsupported, "this jkd has no runner for %q", p.Verb)
+		return nil, nil, rpc.Errorf(rpc.CodeUnsupported, "this jkd has no runner for %q", p.Verb)
 	}
 	if p.Verb == "" {
-		return nil, rpc.Errorf(rpc.CodeInvalidParams, "job/submit: no verb")
+		return nil, nil, rpc.Errorf(rpc.CodeInvalidParams, "job/submit: no verb")
 	}
 	if d.Draining() {
-		return nil, rpc.Errorf(rpc.CodeShuttingDown, "jkd is stopping and takes no new jobs")
+		return nil, nil, rpc.Errorf(rpc.CodeShuttingDown, "jkd is stopping and takes no new jobs")
 	}
 	d.mu.Lock()
 	d.nextJob++
@@ -474,9 +476,9 @@ func (d *Daemon) submit(s *session, p protocol.SubmitParams) (*Job, error) {
 	gctx, leave, err := d.gate.Enter(context.Background(), strconv.FormatInt(id, 10))
 	if err != nil {
 		if errors.Is(err, sched.ErrDraining) {
-			return nil, rpc.Errorf(rpc.CodeShuttingDown, "jkd is stopping and takes no new jobs")
+			return nil, nil, rpc.Errorf(rpc.CodeShuttingDown, "jkd is stopping and takes no new jobs")
 		}
-		return nil, rpc.Errorf(rpc.CodeRequestFailed, "%v", err)
+		return nil, nil, rpc.Errorf(rpc.CodeRequestFailed, "%v", err)
 	}
 	j := newJob(d, id, p, s, d.now())
 	jctx, cancel := context.WithCancelCause(gctx)
@@ -500,10 +502,14 @@ func (d *Daemon) submit(s *session, p protocol.SubmitParams) (*Job, error) {
 	d.busyLocked()
 	d.jobArrivedLocked()
 	d.mu.Unlock()
+	var st *stream
+	if follower != nil {
+		st = j.subscribe(follower, 1)
+	}
 	j.Emit(started)
 	d.log.Info("job started", "job", id, "verb", p.Verb, "dir", p.Dir, "origin", p.Origin)
 	go d.run(jctx, j, runner, func() { cancel(nil); leave() })
-	return j, nil
+	return j, st, nil
 }
 
 func (d *Daemon) run(ctx context.Context, j *Job, r JobRunner, leave func()) {
