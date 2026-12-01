@@ -288,6 +288,12 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   later splits until their classes change; `[java.test] rerun-apart = false` turns it off and
   `[test] workers` now pins a suite's JVMs. assertj green on every run measured (the race hit
   every first run: 3 of 3), at about 4 s of serial wall on later runs.
+  Branch `testwall` (section 14, JK-0ZGFY, JK-9S1PZ, JK-6X2VP): a test action's passed classes
+  reach jkd as they end (a live report jkd follows), a cold split counts the Java sources of every test root, a split's
+  JUnit 3/4 classes are listed without a discovery, a split suite's further JVMs wait for the other
+  suites', classes kept together run beside the others. guava 582.9 → 405.0 s against Maven's 472.7 s, peak 3,570 → 4,490 MiB against Maven's 4,616
+  (`bocaminipc-2`); assertj unchanged
+  (54.8 s, Maven 58.8): its long chain under 7-core contention is a ticket.
 - **jkd's memory per test case: done** (branch `casemem`, JK-DJ9N1, `e2e/BENCH.md` "Branch
   `casemem`"). jkd held each case of a run three times (about 2.6 KB resident a case; guava's 1.7
   million took it to 10 GiB). A passed case is now a 16-byte entry and a spilled line; the job lets

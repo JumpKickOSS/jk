@@ -564,3 +564,72 @@ Measured: `e2e/BENCH.md`, "Branch `stepcost`". Not changed, and why: running the
 one after another would put commons-io under Maven's peak but costs 5-6 s of its 21 s build
 (their CPU already fills five of seven cores), and the owner's rule is not slower; which verb runs
 an imported lint is JK-42FVY's.
+
+## 14. Branch `testwall`: a test step that ends with its last JVM (JK-0ZGFY, JK-6X2VP, JK-9S1PZ)
+
+Status: built (2026-12-01). Measured on `bocaminipc-2` (`e2e/BENCH.md`, "Branch `testwall`").
+
+- **The results reach jkd while the suite runs.** A test action's cases were written to its report
+  only after its last JVM ended (a split rerun or a heap retry may drop or replace them), and jkd
+  read, journaled and sent them after that: on guava 864,000 cases of guava-tests' JVM, 44 s at
+  half a core, paced by the client (`-O jsonl` prints every case; the job holds an emitter while an
+  attached stream is behind), then 8 s of settling. A class whose every case passed or was
+  skipped is final once its container ends: only failed classes run again apart, only what a JVM
+  held when it ran out of heap runs again, and a selection of methods (which a heap retry runs
+  whole) publishes nothing early. Such a class's cases and containers go to a second report, the
+  test action's `test-live` output (`<results>.live.jsonl`, `jk:jsonl`), as it ends, read back
+  from the spool by offset (holding them in memory ran guava's host out of heap on guava-testlib's
+  classes of 100,000 cases); the results file keeps the rest. jkd now follows every action's
+  `jk:jsonl` file reports while it runs, not only an exec action's (`internal/pack`
+  `runWorker`), and does not read them again at the end; a cache hit replays both reports, the
+  live one first. A worker that dies and runs again leaves out the outermost containers its report
+  already named, as it leaves out what passed under the key before (their cases are in the
+  ledger for the record's hits). guava's step ends 9 s after its last JVM (was 50 s).
+- **A cold split counts every test root's Java sources.** With no recorded walls a suite is split one JVM per 40
+  test sources (at most two); the count read `src/test/java` alone, and guava-tests, whose 600
+  classes are all in its `extra-src` `test`, ran in one JVM for 497 s while six of seven cores
+  idled. The count is now the Java sources under every language's test root and every `[java.test]
+  extra-src` entry (Kotlin, Groovy and Scala sources are not counted, as before).
+- **A split's list of JUnit 3 and 4 classes is the root's class files.** A split suite is listed
+  in a JVM of its own before its pull JVMs start; for the Vintage engine that listing discovered
+  every class, which builds its runner and runs every `suite()`: 66 s of guava-tests before its
+  first test, and the plan's class containers include the classes a `suite()` built its tests
+  from (guava's `@Ignore`d `*Tester` classes, from guava-testlib), which, queued as classes,
+  ran on their own and reported 1,032 cases skipped that Maven never runs. The Vintage part of the
+  list is now the root's top-level classes (nested ones when the build keeps them) the class
+  filter admits and whose bytes say JUnit 3 or 4, each loaded once without initialising it so a
+  class the loader cannot produce still fails the list (`VintageNames`,
+  `DiscoveryFailures.loading`); a tag expression or a selection of methods is listed by a
+  discovery as before. A class listed that holds no Vintage test runs nothing.
+- **A split suite's further JVMs wait for the other suites' JVMs.** Its first JVM runs beside the
+  other suites' as before; the rest start once no other suite of the host runs a test JVM
+  (`TestJvmGate`), said as `java:test-jvms`. guava's two modules split at once held three JVMs of
+  their own `-Xmx1536M` (6.1 GiB; Maven, one fork at a time, 4.5) and slowed guava-testlib's JVM
+  from 172 to 226 s on 7 cores.
+- **Classes kept together run beside the others.** Section 12's remembered classes ran after the
+  split's other JVMs, alone: about 4 s of assertj's wall where it splits. They now run together in
+  one JVM of their own (the last worker id) beside the others, one after another, so they no longer
+  overlap each other; one that fails even so and passes alone is remembered `apart` and from then on
+  runs after the others with no other JVM of the suite running. A class that raced with a partner
+  the memo does not name (it won the first race) races again beside it, costs one more rerun, and
+  is then kept apart.
+
+Not changed, each measured:
+
+- **guava-tests' JVM against Surefire's** (one JVM: 497 s on JDK 17, 461 s on JDK 21, Surefire
+  382 s on JDK 21). jk runs guava's tests on 17, the import's reading of Surefire's
+  `jdkToolchain` `${java.specification.version}`; Maven reads it as the JDK it runs on (21 in the
+  scoreboard): 36 s of the gap. The rest is the runner: JFR on that JVM (one run) put 18% of its
+  samples in discovery, a third of that the suites' own `suite()` methods, which Surefire pays as
+  well, two thirds the Platform's and the Vintage engine's descriptors and plan, and 7% in jk's
+  listener. Running JUnit 3 and 4 classes through JUnit 4's own runner, with Vintage's unique ids
+  rebuilt exactly, is the remaining lever (a ticket).
+- **assertj's critical path.** assertj-core's test compile, 30.7–34.3 s in the full run of 13
+  members, is 14–18 s alone, 14–17 s beside assertj-core-kotlin's compile and 18–20 s beside
+  assertj-core-tests' (same home, warm host, two rounds each): the Kotlin compile is not the cause;
+  the other members' compiles and test JVMs in the first 20 s on 7 cores and a cold host are. It
+  starts at the plan's start already. assertj-core's test runs in one JVM (the share of 7 cores
+  over 13 suites); a share that counted only large suites split it in two and changed nothing
+  (each JVM took as long as the one: the per-class pull round trips and each JVM's own JIT doubled
+  the cases' time) and kept assertj-core-tests waiting for slots in the second run, so it was not
+  kept.

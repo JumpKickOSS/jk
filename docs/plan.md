@@ -992,6 +992,24 @@ JVM outside its classes, whose own time is Surefire's; its test compile inside t
 33 s reading results after the JVM), a remembered heap for test JVMs. Tests: `PluginForkTest`, `LauncherPathTest`, `JUnitUniqueIdsTest`, `TestWatchTest`,
 `SuiteReadsTest`, `CaseRunTest`, `TestJvmsTest`, `GradleModelQueryTest`.
 
+**Test walls: guava's and assertj's (branch `testwall`, JK-0ZGFY, JK-9S1PZ, JK-6X2VP, 2026-12-01;
+`e2e/BENCH.md` "Branch `testwall`", `docs/design/leases.md` section 14).** A test action's
+classes that passed go to a live report as they end, which jkd follows while the action runs (it
+read every action's results after its last JVM: guava's step ended 50 s after it, now 9 s); a
+cold split counts the Java sources under every test root and `extra-src` (guava-tests ran in one JVM); a split's JUnit 3/4
+classes are listed from the root's class files (the listing discovered every class, 66 s, and
+queued guava's `*Tester` classes, run on their own); a split suite's JVMs past its first wait for
+the other suites' JVMs to end; classes kept together run in one JVM beside the others, apart only
+if they still race. guava on `bocaminipc-2`: 582.9 → 405.0 s, peak 3,570 → 4,490 MiB (Maven 472.7 s, 4,616 MiB). assertj unchanged
+(53.9 / 54.8 s, Maven 58.8): its critical path is assertj-core's test compile under the other
+members' work on 7 cores (14–20 s apart, 31–34 s in the run; not the Kotlin compile) and its one
+test JVM. Not done: JUnit 3/4 through JUnit 4's own runner (guava-tests' JVM 461 s on JDK 21
+against Surefire's 382), the tests' JDK of Surefire's `jdkToolchain` (17 against Maven's 21: 36 s),
+the test compile's place in the scoreboard's cells (scoreboard tickets 65–70). Tests:
+`TestWorkerFileReportIsReadWhileItRuns`, `TestWorkerRunAgainLeavesOutWhatItReported`,
+`CaseSpoolTest`, `TestSourcesTest`, `VintageNamesTest`, `TestJavaVintageSplitRunsWhatOneJvmRuns`,
+`TestJvmGateTest`, `SplitRerunTest`, `TestJavaSplitRaceRunsApart`, `TestJavaSplitRaceSaidAndCounted`.
+
 **Blocked rows (branch `blockedrows`, 2026-11-29).** `jk test -g` sends `tests.guard` (the
 guard's suites, then the guard lanes; a pack that does not apply it fails the job). A pack's
 describe lists `programs`; `jk <program> …` runs `jk tool run -- <program> …`, whose

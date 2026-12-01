@@ -511,6 +511,25 @@ into the round's directory removal (a test fault; it now waits for it). The thre
 JK-PKE6F passed 3 times each beside a 24-thread burner (load 26) and beside a 4 GiB memory hog
 (not reproduced; see the tickets).
 
+## Branch `testwall` (2026-12-01): guava's test step, assertj's
+
+Tickets JK-0ZGFY, JK-9S1PZ, JK-6X2VP; measured on `bocaminipc-2` (`e2e/BENCH.md`, "Branch
+`testwall`"; `docs/design/leases.md` section 14).
+
+| fix | what | where | test |
+|---|---|---|---|
+| 48 | A test action's results reached jkd only after its last JVM ended, and jkd read, journaled and sent them then (guava: 864,000 cases, 44 s, paced by the `-O jsonl` client, then 8 s of settling). A class that passed or skipped every case goes to the action's live report as it ends; jkd follows every action's `jk:jsonl` file reports while it runs | `internal/pack` (`runWorker`, `reportTail`), `PH/CaseSpool.java`, `PH/CaseLaunches.java` | `TestWorkerFileReportIsReadWhileItRuns`, `TestWorkerRunAgainLeavesOutWhatItReported`, `CaseSpoolTest` |
+| 49 | A suite with no recorded walls was split by its `src/test/java` sources only: guava-tests (600 classes in `extra-src`) ran in one JVM for 497 s, six cores idle. The Java sources under every test root and `extra-src` count now | `PH/CaseLaunches.testSources` | `TestSourcesTest` |
+| 50 | A split's list of classes discovered every JUnit 3/4 class (every `suite()` run once more: 66 s of guava-tests) and named the classes a `suite()` built tests from (guava's `@Ignore`d `*Tester`, run on their own: 1,032 extra skipped cases). The list is the root's own class files that say JUnit 3 or 4, loaded once | `plugins/test-runner` `VintageNames`, `LauncherPath.runListOnly` | `VintageNamesTest`, `TestJavaVintageSplitRunsWhatOneJvmRuns` |
+| 51 | Two suites split at once held every JVM's heap together (guava: three JVMs of its own `-Xmx1536M`, 6.1 GiB, Maven's one fork at a time 4.5): a split suite's JVMs past its first start once the other suites' JVMs end | `PH/TestJvmGate.java`, `CaseRun.runSplit` | `TestJvmGateTest` |
+| 52 | Classes kept together (JK-PAVYR) ran after the split's other JVMs, alone (about 4 s of assertj's wall where it splits); now in one JVM of their own beside them, apart only if they still race | `PH/SplitRerun.java` | `SplitRerunTest`, `TestJavaSplitRaceRunsApart`, `TestJavaSplitRaceSaidAndCounted` |
+
+guava's test: 582.9 → 405.0 s (Maven 472.7 s), peak 3,570 → 4,490 MiB (Maven 4,616), 1723780/0/519
+as before and as Maven's. assertj's test is unchanged (53.9 / 54.8 s first run, 27.6 / 29.2 s
+again, before / after; Maven 58.8 s; the Java-only jk 49.9 s, red): its critical path is
+assertj-core's test compile (14–20 s apart, 31–34 s among the 13 members' work on 7 cores; the
+Kotlin compile is not the cause) and its one test JVM (tickets 68, 69).
+
 ## Tickets to file
 
 1. **Java: the test heap ladder learns nothing and starts at 384 MiB.** commons-text's suite runs out of the planned 384 MiB (its `TextStringBuilderTest.testOutOfMemoryError` exhausts the heap on purpose), runs again at 768 MiB, runs out, and passes at 1.5 GiB: three whole runs, 70–95 s against Maven's 28 s and the Java-only jk's 17.7 s (whose test JVMs start at `-Xmx1856m`). commons-collections climbs once (384 → 768 MiB): 128–148 s against the Java-only jk's 68 s. A second run in the same home climbs again. Remember the heap a suite needed (as `rememberWalls` does its walls), or start nearer the Java-only jk's. `PH/CaseRun.climb`, `TestJvms`; beside the `jvmtree` branch's work. Reproduce: `JK_E2E_SCOREBOARD=<dir> JK_E2E_NETWORK=1 go test ./e2e -count=1 -timeout 0 -v -run 'TestRealProjects/commons-text$'`.
@@ -787,3 +806,35 @@ JK-PKE6F passed 3 times each beside a 24-thread burner (load 26) and beside a 4 
     setter call or dynamic write of the property from another member's code is not seen; a field
     so written from outside (rare: spock-example's specs are written nowhere else) would be bound
     to the wrong class.
+
+65. **The test compile is in jk's test cell and in Maven's build cell** (branch `testwall`):
+    Maven's `-DskipTests package` compiles the tests and skips running them; `jk build -S` compiles
+    and packages only, so jk's test step pays the test compile (guava-tests' 36 s with Error Prone,
+    assertj-core's 31–34 s) that Maven's paid in its build. `-S` should stay what it says (agents'
+    and users' fast path); the scoreboard should print the test compile apart in jk's test cell (or
+    run Maven's build with `-Dmaven.test.skip=true` where no module reads another's test jar), so
+    neither cell silently carries the other's work.
+66. **The tests' JDK from Surefire's `jdkToolchain` `${java.specification.version}`** (branch
+    `testwall`): Maven reads it as the JDK it runs on (21 in the scoreboard), the import as its own
+    evaluation JDK (17): guava-tests' JVM 497 s on 17, 461 s on 21. Which JDK the import should
+    write is the owner's call (ticket 58's question for a toolchain build).
+67. **JUnit 3 and 4 classes through JUnit 4's own runner** (branch `testwall`): guava-tests' JVM
+    461 s on JDK 21 against Surefire's 382 s; JFR puts 18% of its samples in discovery, two thirds of
+    that the Platform's and the Vintage engine's descriptors and plans (the rest the suites' own
+    `suite()`), 7% in jk's listener. Running such classes as Surefire's JUnit 4 provider does, with
+    Vintage's unique ids rebuilt exactly (siblings' duplicate `[n]` suffixes, dynamic tests, ignored
+    classes), would leave only `suite()`.
+68. **assertj: the long chain under CPU contention** (branch `testwall`): assertj-core's test
+    compile is 14–20 s alone and 31–34 s while the other 12 members compile and test in the first
+    20 s on 7 cores, though they all end by 27 s and the chain runs to 54 s. The scheduler orders by
+    static weights; with measured walls it could hold off-chain work while the chain's step is
+    CPU-bound.
+69. **assertj-core in two pull JVMs is no faster than in one** (branch `testwall`, tried and not
+    kept): 3,496 classes of 2.8 ms of cases each; two JVMs took 20 s each (the cases' time doubled:
+    per-class launcher round trips and each JVM's own JIT). Running small classes several to a
+    `RUN` would make a split pay.
+70. **Fields nothing reads in the runner's finish events** (branch `testwall`): `testEngine`,
+    `testClass` and `testMethod` are written for every finished and skipped case (the unique id
+    parsed for them) and the pack host reads only the id, the display name, the type, the status,
+    the duration and the throwable; JSON parsing is most of the host's reader CPU on guava (not on
+    the step's critical path, 0.2–0.4 of a core).

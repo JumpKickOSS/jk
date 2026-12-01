@@ -5211,3 +5211,107 @@ same machine (load 4.5-7.2), cold tree peaks 2,530, 1,921, 1,876, 1,970 MiB on t
 2,046, 2,031, 2,074, 2,079 on main (walls 36.2-37.3 s and no-ops 0.194-0.215 s on both): the same
 middle, a wider spread on the branch, not explained (it runs no plugin step or test there). The pack host at rest after one Checkstyle
 build and after ten (an edit each, each run in the host): 216 and 220 MiB.
+
+## Branch `testwall`: guava's and assertj's test walls (2026-12-01, tickets JK-0ZGFY, JK-9S1PZ, JK-6X2VP)
+
+`TestRealProjects/<row>$` (fresh private homes, `JK_E2E_SCOREBOARD_TRACE=1`; the jk arm with
+`JK_E2E_SCOREBOARD_AFTER_TEST=0`, new: the graph question and guard left out) on `bocaminipc-2`
+(7 CPUs by cgroup, about 20 GiB; a container on a 20-CPU host whose other container,
+`bocaminipc-1`, ran another worker's scoreboard at the same time: the loads below are the host's),
+one project at a time under that machine's heavy lock, 2026-12-01 12:10–14:07 UTC; Temurin
+17.0.21 / 21.0.12.1 / 25.0.5, Maven 3.9.11. Before is main `6ee3d005`'s pack, after this branch's,
+alternated. Single runs unless said.
+
+**guava's test step, before** (582.9 s, load 4.4; board2's 588.8 s): plan at 0–4 s; guava-testlib's
+one JVM 4.0–175.8 s (1.8 GiB); guava-tests' test compile in the host 0–36 s (Error Prone; `jk build
+-S` compiles no tests); guava-tests' one JVM 36.0–533.0 s (497 s, 2.0 GiB), alone on 7 cores from
+176 s on; then 50 s after it: jkd reading, journaling and sending its 864,000 cases (44 s at half a
+core: the jkd profile shows `collectReports` waiting on the client, which prints every case under
+`-O jsonl`; the job holds its emitter while a stream is behind), then 4 s settling the journal and
+4 s storing the reports. Peak 3,570 MiB (both JVMs and the host). **Maven** (board2's trace, same
+box): guava-testlib's fork 4.5–90.0 s, guava-tests' 91.8–473.5 s (382 s), one after the other, on
+the JDK 21 its toolchain downloads; 474 s, 4,526 MiB.
+
+Where guava-tests' JVM goes, against Surefire's 382 s:
+- *The tests' JDK.* jk runs them on 17, its reading of Surefire's `jdkToolchain`
+  (`${java.specification.version}` as the import's JDK); Maven on 21 (the JDK it runs on).
+  `JK_E2E_SCOREBOARD_TEST_JDK=21` (new): guava-tests' JVM 461 s, guava-testlib's 155 s, the step
+  548.6 s (load 1.0): 36 s of the JVM is the JDK.
+- *The runner.* JFR on that JVM (one run, `settings=profile`): 18% of its samples in discovery
+  (a third the suites' own `suite()`, which Surefire runs too; two thirds the Platform's and the
+  Vintage engine's descriptors and plans), 7% in jk's listener, the rest the tests, the collector
+  and the JIT.
+- *The listing a split needs.* With guava-tests split (below), its list of classes took a JVM of
+  its own 66 s: the Vintage engine discovering every class, every `suite()` run once more.
+
+**assertj's test step, before** (board2's trace; the same shape in this run's 53.9 s): the 13
+members' compiles and small suites in the first 20 s; assertj-core's test compile 2.7–33.4 s, then
+its one test JVM 33.8–54.3 s (the share of 7 cores over 13 suites is one); everything else ended
+by 27.2 s. Maven: assertj-core's fork 15.2–36.0 s (its test compile was in the build cell), 60.0 s.
+assertj-core's test compile measured apart (the same home, warm, `jk test --force -m …`, two
+rounds): alone 17.9 / 14.1 s, beside assertj-core-kotlin's Kotlin compile 16.7 / 14.5 s, beside
+assertj-core-tests' compile 18.4 / 20.4 s, beside both 17.8 s; in the full run 30.7–34.3 s.
+
+**Changes**, each with its test (`docs/design/leases.md` section 14):
+
+| change | test (fails on main) |
+|---|---|
+| jkd reads every action's `jk:jsonl` file reports while it runs; a run again after its worker died leaves out the containers it already reported | `TestWorkerFileReportIsReadWhileItRuns`, `TestWorkerRunAgainLeavesOutWhatItReported` (`internal/pack`) |
+| the test action's live report: a class that passed or skipped every case goes there as it ends (read back from the spool by offset), left out of the results file | `CaseSpoolTest` (2 new) |
+| a cold split counts the Java sources under every test root and `[java.test] extra-src` | `TestSourcesTest` |
+| a split's JUnit 3/4 classes are the root's own class files that say JUnit 3 or 4, loaded once, not discovered | `VintageNamesTest`, `TestJavaVintageSplitRunsWhatOneJvmRuns` (a JUnit 3/4/Jupiter fixture with a `suite()` built from an `@Ignore`d tester: the split reports exactly what one JVM reports) |
+| a split suite's JVMs past its first start once the other suites' test JVMs end | `TestJvmGateTest` |
+| classes kept together run in one JVM beside the others; apart only if they still race | `SplitRerunTest` (3 new), `TestJavaSplitRaceRunsApart`, `TestJavaSplitRaceSaidAndCounted` (both changed) |
+
+**Before and after** (test step: wall, tree peak, cases passed/failed/skipped, one-minute load at
+the start; the reference tools in the same window, same box):
+
+| row | jk main (before) | jk this branch | own tool | Java-only jk 0.60.0 |
+|---|---|---|---|---|
+| guava | 582.9 s, 3,570 MiB, 1723780/0/519 (4.4) | **405.0 s, 4,490 MiB**, 1723780/0/519 (5.8) | Maven 472.7 s, 4,616 MiB, 1723780/0/519 (2.5) | red (board2) |
+| guava, before the gate (this branch at `eba6d73a`) | | 368.6 s, 6,127 MiB, 1723780/0/519 (3.9) | | |
+| guava, tests on JDK 21 (`JK_E2E_SCOREBOARD_TEST_JDK=21`) | 548.6 s, 3,540 MiB, 1723780/0/519 (1.0) | | | |
+| assertj, first run | 53.9 s, 2,586 MiB, 20504/0/45 (2.3) | 54.8 s, 2,388 MiB, 20504/0/45 (2.1) | Maven 58.8 s, 2,291 MiB, 20498/0/46 (0.9) | 49.9 s†, 2,168 MiB, 17668/54/8 (1.5) |
+| assertj, again (`--rerun`) | 27.6 s, 2,342 MiB (1.9) | 29.2 s, 2,381 MiB (2.6) | | 34.8 s†, 2,018 MiB (4.4) |
+| commons-collections (reused JVMs, Jupiter) | 61.9 s, 1,491 MiB, 17949/0/82 (3.7) | 59.8 s, 1,752 MiB, 17949/0/82 (3.0) | board2: 119.1 s, 1,750 MiB | board2: 59.0 s, 2,265 MiB |
+| commons-lang (its own `-Xmx1G` JVMs) | 94.7 s†, 2,187 MiB, 85478/9/15 (3.0) | 93.3 s†, 2,159 MiB, 85478/9/15 (3.4) | board2: 167.2 s†, 2,343 MiB | board2: 92.0 s†, 2,467 MiB |
+
+† red: commons-lang's nine time-zone cases Maven fails too on this box's JDK 17; the Java-only
+jk's assertj fails 54 (board2's row). Counts are the scoreboard's on every row. commons-collections'
+peak is 261 MiB over main's in this single pair (two test JVMs and the host at it; the row has
+measured 1,450–1,890 MiB across runs on main: `testmem`, board2); not attributed.
+
+**guava's timeline after** (405.0 s): guava-testlib's JVM 4.2–195.8 s (191.5 s); guava-tests' test
+compile 0–37 s as before; its list of classes under a second; its first JVM 37.5–386.5 s, its second
+196.3–394.0 s, started as guava-testlib's ended ("1 of its 2 test JVMs started once the other test
+suites' JVMs had ended"); the step ends 11 s after the last JVM (the remaining results, the journal,
+the reports into the cache). At the peak: the two guava-tests JVMs and the host (1,397 MiB, against
+901 on main: not attributed; the live report adds per running class a list of its rows), jkd 170 MiB.
+Against Maven: 67.7 s sooner, 126 MiB under; against main 177.9 s sooner and 920 MiB over (two
+test JVMs where main ran one for most of the step).
+
+**Before the gate** (this branch at `eba6d73a`, 368.6 s): guava-testlib's JVM 4.0–229.5 s, guava-tests'
+two JVMs 36.8–347.5 and 36.8–359.2 s (the listing no longer a JVM of its own: under a second), the
+step ending 9.3 s after its last JVM; but three test JVMs of guava's `-Xmx1536M` at once, 6,127 MiB
+(Maven 4,616), and guava-testlib's JVM 54 s slower beside them on 7 cores. An earlier, uncommitted state of
+this branch (the live report holding each running class's lines in memory) ran the host
+out of heap on guava-testlib's 100,000-case classes at 173 s: the step started over (497 s, 5,515
+MiB, and 1,032 extra skipped cases from the listing's `*Tester` classes): the lines are now read
+back from the spool by offset and the list is the root's own classes.
+
+**What still loses.** guava's peak over main's (920 MiB: a second guava-tests JVM, the host 0.5 GiB
+more); assertj's wall is unchanged; guava-tests' JVM time against Surefire's (the JDK, 36 s; the
+Platform's and the Vintage engine's discovery and jk's listener, the rest); the test compile in
+the test cell (scoreboard ticket 65). Tickets: scoreboard 65–70.
+
+**Verification** (this machine, the Fedora desktop, under the heavy lock, tip `bb630484`, loads
+4–18; the last Java change after it, the cold count's Java sources only, re-verified at `b0aecf48`:
+assemble, guard, its unit tests, the split pack and e2e tests): assemble, guard (no digest to
+record beyond `KeyContract` SUITE `539ef194667a`, recorded from the build's own message),
+`scripts/ci/checks.sh`, `go test ./e2e ./packs/... ./internal/...`, the batteries
+(`TestJavaQuarkus`, `TestJavaPluginSpringBoot`, `TestJavaHibernate`, `TestJavaJavaFX`) and the
+split-race tests all pass. **Self-host** (`TestSelfHostJavaTree`, load 10.9): cold 36.9 s (main's
+last 36.3), no-op 0.202 s (0.198), body edit 0.44 s (0.47), ABI edit 10.4 s (10.5); tree peak
+2,006 MiB. **The pack's own suite** (`scripts/ci/java-pack-tests.sh`, JUnit 5, 17,627 tests, 0
+failed): 114 s, engine peak 7,729 MiB here; on `bocaminipc-2` main's tree 279 s, this branch's 97 s
+with 43 of 48 modules served from the first run's cache (not a comparison: no cold pair was run).
