@@ -365,8 +365,8 @@ final class CaseRun {
             // jk's engine starts a test JVM: the ceiling costs nothing resident until it is used.
             if (heap > 0) {
                 for (String flag : TestJvms.heapFlags(heap)) w.write(flag + "\n");
+                for (String flag : TestJvms.footprintFlags(J.strs(spec, "jvmArgs"))) w.write(flag + "\n");
             }
-            for (String flag : TestJvms.footprintFlags(J.strs(spec, "jvmArgs"))) w.write(flag + "\n");
             // A heap the pack planned (not the suite's own) climbs when a JVM runs out of it: the
             // JVM marks its own exhaustion (HotSpot's OnOutOfMemoryError, never a test's own
             // OutOfMemoryError), in a directory per test JVM.

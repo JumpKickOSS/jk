@@ -78,6 +78,29 @@ final class TestJvms {
                 "-XX:SoftMaxHeapSize=" + (Math.min(heap, SOFT_HEAP) >> 20) + "m");
     }
 
+    /**
+     * How a test JVM's collector sizes its heap, under whatever ceiling it has: grow only when
+     * collecting takes more than a fifth of the time ({@code GCTimeRatio=4}, where G1's own 12
+     * grows at a thirteenth), and give back what a collection leaves over 30 % free (G1 keeps up to
+     * 70 %). A suite that allocates a gigabyte in one test no longer keeps it committed to its end:
+     * measured on commons-collections and jackson-core, two runs each on bocaminipc-1, their peaks
+     * 1.8–2.1 GiB to 1.5 GiB and 2.1 GiB to 1.6 GiB at the same walls (e2e/BENCH.md, "Branch
+     * testmem"). Only where the pack plans the heap: a suite that sets its own {@code -Xmx} runs
+     * as its build runs it (guava-testlib's JVM, at its own 1.5 GiB, took 503 s of CPU against 367
+     * with these flags, at the same 1.8 GiB peak: one run each on a loaded machine). Left out when the suite sets either free ratio itself (a
+     * minimum above our maximum would stop the JVM); a suite's own {@code GCTimeRatio} comes later
+     * and wins.
+     */
+    static List<String> footprintFlags(List<String> jvmArgs) {
+        for (String a : jvmArgs) {
+            if (a.startsWith("-XX:MinHeapFreeRatio") || a.startsWith("-XX:MaxHeapFreeRatio")) return List.of("-XX:GCTimeRatio=4");
+        }
+        return FOOTPRINT;
+    }
+
+    private static final List<String> FOOTPRINT =
+            List.of("-XX:GCTimeRatio=4", "-XX:MinHeapFreeRatio=10", "-XX:MaxHeapFreeRatio=30");
+
     /** The memory budget jkd told the host ({@code pack/describe}); 0 until it did. */
     private static final AtomicLong BUDGET = new AtomicLong();
 

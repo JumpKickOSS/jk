@@ -187,4 +187,14 @@ class TestJvmsTest {
                         .jvms())
                 .isEqualTo(6);
     }
+
+    /** Every test JVM sizes its heap for footprint, unless the suite set a free ratio itself. */
+    @Test
+    void aTestJvmGrowsItsHeapOnlyWhenCollectingCostsAndGivesBackWhatIsFree() {
+        assertThat(TestJvms.footprintFlags(List.of()))
+                .containsExactly("-XX:GCTimeRatio=4", "-XX:MinHeapFreeRatio=10", "-XX:MaxHeapFreeRatio=30");
+        assertThat(TestJvms.footprintFlags(List.of("-Xmx1536M", "-XX:+EnableDynamicAgentLoading")))
+                .contains("-XX:MaxHeapFreeRatio=30");
+        assertThat(TestJvms.footprintFlags(List.of("-XX:MinHeapFreeRatio=40"))).containsExactly("-XX:GCTimeRatio=4");
+    }
 }
