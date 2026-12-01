@@ -179,8 +179,7 @@ class NewProjectOpsTest {
         // A private home: the process's HOME names it while user.home keeps the account's, as a
         // sandboxed test JVM or a pack host given a home of its own runs. Its @TempDirs live there.
         String home = Os.isWindows() ? System.getenv("USERPROFILE") : System.getenv("HOME");
-        assumeTrue(
-                home != null && Path.of(home).isAbsolute(), "needs an absolute home variable");
+        assumeTrue(home != null && Path.of(home).isAbsolute(), "needs an absolute home variable");
         NewProjectOps.assertAllowedParent(Path.of(home, ".jk-test-tmp", "not-made-yet")); // must not throw
     }
 
