@@ -69,21 +69,30 @@ func forget(p string) {
 	}
 }
 
-// racyWindow is how close to the hash a file's last write may be and still be remembered: a file
-// written in the same tick as it was hashed could change again without its stamp moving (git's
-// racy-clean rule), so such a digest is used once and not kept.
-var racyWindow = fstamp.DefaultRacyWindow
+// racyWindow, when not negative, is the racy window of every file (tests); negative, each file's
+// is its file system's (fstamp.WindowFor: a probed tick, else 2 s). A file written within the
+// window of when it was hashed could change again in the same timestamp tick without its stamp
+// moving (git's racy-clean rule), so such a digest is used once and not kept.
+var racyWindow time.Duration = -1
+
+// windowOf is the racy window of a file of stamp st.
+func windowOf(st fstamp.Stamp) time.Duration {
+	if racyWindow >= 0 {
+		return racyWindow
+	}
+	return fstamp.WindowFor(st)
+}
 
 // sumFile is the digest of the regular file p, whose stat is fi.
 func sumFile(p string, fi fs.FileInfo) (string, error) {
-	return sumFileIn(p, fi, racyWindow, true)
+	return sumFileIn(p, fi, true)
 }
 
-// sumFileIn is sumFile under racy window w. A digest too close to the file's write is used once
-// and the file queued to be hashed again once the window has passed (settleLater), so the next
+// sumFileIn is sumFile. A digest too close to the file's write is used once and, when settle is
+// set, the file queued to be hashed again once its window has passed (settleLater), so the next
 // build finds it remembered: an action's outputs are hashed the moment they are written, and
 // without that every output of a build was hashed again by the build after it.
-func sumFileIn(p string, fi fs.FileInfo, w time.Duration, settle bool) (string, error) {
+func sumFileIn(p string, fi fs.FileInfo, settle bool) (string, error) {
 	st := fstamp.Of(p, fi)
 	if v, ok := digests.Load(p); ok && v.(stampedDigest).stamp == st {
 		return v.(stampedDigest).digest, nil
@@ -92,12 +101,12 @@ func sumFileIn(p string, fi fs.FileInfo, w time.Duration, settle bool) (string, 
 	if err != nil {
 		return "", err
 	}
-	if !st.Racy(time.Now(), w) {
+	if !st.Racy(time.Now(), windowOf(st)) {
 		remember(p, stampedDigest{stamp: st, digest: d.String()})
 	} else {
 		forget(p)
 		if settle {
-			settleLater(p, st, w)
+			settleLater(p, st)
 		}
 	}
 	return d.String(), nil
@@ -115,7 +124,7 @@ var settling struct {
 // maxSettling bounds the files one pass holds; past it a racy file is simply not settled.
 const maxSettling = 1 << 16
 
-func settleLater(p string, st fstamp.Stamp, w time.Duration) {
+func settleLater(p string, st fstamp.Stamp) {
 	settling.mu.Lock()
 	defer settling.mu.Unlock()
 	if settling.pending == nil {
@@ -129,12 +138,14 @@ func settleLater(p string, st fstamp.Stamp, w time.Duration) {
 		return
 	}
 	settling.armed = true
-	time.AfterFunc(w+w/8+10*time.Millisecond, func() { settlePass(w) })
+	w := windowOf(st)
+	time.AfterFunc(w+w/8+10*time.Millisecond, settlePass)
 }
 
 // settlePass hashes again, and so remembers, each queued file still as it was when it was
-// queued; one written again since is left to whoever reads it next.
-func settlePass(w time.Duration) {
+// queued; one written again since is left to whoever reads it next, and one still inside its own
+// window (a file system with a longer one than the file that armed the pass) waits for the next.
+func settlePass() {
 	settling.mu.Lock()
 	batch := settling.pending
 	settling.pending, settling.armed = nil, false
@@ -144,15 +155,15 @@ func settlePass(w time.Duration) {
 		if err != nil || !fi.Mode().IsRegular() || fstamp.Of(p, fi) != st {
 			continue
 		}
-		if now := time.Now(); st.Racy(now, w) {
+		if now := time.Now(); st.Racy(now, windowOf(st)) {
 			// Queued just before this pass: the next one. A write time in the future never
 			// leaves the window and is dropped.
 			if !st.Changed().After(now) {
-				settleLater(p, st, w)
+				settleLater(p, st)
 			}
 			continue
 		}
-		_, _ = sumFileIn(p, fi, w, false)
+		_, _ = sumFileIn(p, fi, false)
 	}
 	settling.mu.Lock()
 	settling.passes++

@@ -145,3 +145,55 @@ func mustStat(t *testing.T, p string) os.FileInfo {
 	}
 	return fi
 }
+
+// TestRacyWindowIsTheFileSystems: a file is trusted by its stamp once its own file system's racy
+// window (probed: fstamp.Probe) has passed, not a fixed 2 s, so a build started right after the last
+// one reads what that one wrote by stat alone; inside the window a same-size rewrite with its old
+// modification time put back is still hashed again.
+func TestRacyWindowIsTheFileSystems(t *testing.T) {
+	defer func(w time.Duration) { racyWindow = w }(racyWindow)
+	racyWindow = -1
+	dir := t.TempDir()
+	w := fstamp.Probe(dir)
+	if w >= fstamp.DefaultRacyWindow {
+		t.Skipf("%s has coarse timestamps (window %v): nothing to gain", dir, w)
+	}
+	p := filepath.Join(dir, "out.jar")
+	if err := os.WriteFile(p, []byte("aaaa"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fi, _ := os.Stat(p)
+	mtime := fi.ModTime()
+	d1, _, err := digestPath(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Inside the window: the same size, the same modification time, other bytes.
+	if err := os.WriteFile(p, []byte("bbbb"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(p, mtime, mtime); err != nil {
+		t.Fatal(err)
+	}
+	if d2, _, _ := digestPath(p); d2 == d1 {
+		t.Fatalf("a same-size rewrite inside the window was answered from the memo")
+	}
+	// Past the probed window (well short of 2 s) the next read remembers it: by stat from then on.
+	time.Sleep(w + 30*time.Millisecond)
+	d3, _, _ := digestPath(p)
+	v, ok := digests.Load(p)
+	if !ok || v.(stampedDigest).digest != d3 {
+		t.Fatalf("%v after the write (window %v), the digest is not remembered", w+30*time.Millisecond, w)
+	}
+	// Remembered, a same-size rewrite with the time put back still moves its stamp (the change
+	// time cannot be set back).
+	if err := os.WriteFile(p, []byte("cccc"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(p, mtime, mtime); err != nil {
+		t.Fatal(err)
+	}
+	if d4, _, _ := digestPath(p); d4 == d3 {
+		t.Fatalf("a same-size rewrite of a remembered file was answered from the memo")
+	}
+}

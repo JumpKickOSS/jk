@@ -546,7 +546,7 @@ func fileSum(f string) string {
 	}
 	h := sha256.Sum256(b)
 	sum := hex.EncodeToString(h[:])
-	if !st.Racy(time.Now(), fstamp.DefaultRacyWindow) {
+	if !st.RacyNow(time.Now()) {
 		fileSums.Lock()
 		if fileSums.m == nil || len(fileSums.m) > 1<<16 {
 			fileSums.m = map[string]stampedSum{}

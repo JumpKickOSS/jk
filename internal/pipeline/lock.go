@@ -171,7 +171,7 @@ func readLockCached(file string) (*workspace.Lock, error) {
 		}
 	}
 	l, err := workspace.ReadLock(file)
-	if !st.Racy(time.Now(), fstamp.DefaultRacyWindow) {
+	if !st.RacyNow(time.Now()) {
 		lockReads.Store(file, lockRead{stamp: st, lock: l, err: err})
 	} else {
 		lockReads.Delete(file)

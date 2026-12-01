@@ -13,10 +13,6 @@ import (
 	"jumpkick.build/jk/internal/fstamp"
 )
 
-// racyWindow is how close to the stamp's time a file's last write may be and still be re-read: a
-// write in the same clock tick as the stamp can leave its stat unchanged (Git's racy-clean case).
-const racyWindow = fstamp.DefaultRacyWindow
-
 // Fingerprint stamps the files and directories that defined a workspace's shape: every manifest
 // read (and every one looked for and absent), the lock, and every directory listed to expand a
 // glob or to find a member's native files (a directory's stamp moves when an entry is added or
@@ -161,7 +157,9 @@ func (f *Fingerprint) Changed() (bool, error) {
 			}
 			continue
 		}
-		if st == e.stamp && !st.Racy(f.taken, racyWindow) {
+		// A file written within its file system's racy window of the stamp is re-read: a write in
+		// the same clock tick can leave its stat unchanged (Git's racy-clean case).
+		if st == e.stamp && !st.RacyNow(f.taken) {
 			continue
 		}
 		d, _, err := cas.SumFile(e.path)
