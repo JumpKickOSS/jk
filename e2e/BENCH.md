@@ -4381,11 +4381,11 @@ load at the start beside each wall. "Before" is main `a71f1e2f` (its pack assemb
 
 | step | before (main) | after (this branch) |
 |---|---|---|
-| guava-gwt `jk build -S -m guava-gwt` | fails, 28.9 s (load 2.7): `ForceGuavaCompilationEntryPoint.java:19: cannot find symbol class EntryPoint` | passes, 39.1 s (load 5.9; guava, guava-testlib, guava-tests, guava-gwt) |
-| guava `jk guard` (after that build) | fails on the same compile (scoreboard row) | passes, 0.9 s (load 4.9; every member up to date but guava-bom) |
-| commons-text `jk build -S` as imported | fails, 19.0 s (load 3.6): lint-checkstyle 2,643 findings (its suppressions file ignored) | passes, 16.8 s (load 3.1): lint-checkstyle and lint-spotbugs succeeded |
-| commons-io `jk build -S` as imported | fails, 8.4 s (load 5.8): lint-pmd 213 findings, all in `src/test` | passes, 9.8 s (load 3.1): lint-checkstyle, lint-pmd, lint-spotbugs succeeded |
-| commons-lang `jk build -S` as imported (regression check) | builds with its lint (scoreboard row) | passes, 12.0 s (load 4.2): lint-checkstyle and lint-spotbugs succeeded |
+| guava-gwt `jk build -S -m guava-gwt` | fails, 28.9 s (load 2.7): `ForceGuavaCompilationEntryPoint.java:19: cannot find symbol class EntryPoint` | passes, 43.6 s (load 4.3; guava, guava-testlib, guava-tests, guava-gwt) |
+| guava `jk guard` (after that build) | fails on the same compile (scoreboard row) | passes, 1.0 s (load 4.6; every member up to date but guava-bom) |
+| commons-text `jk build -S` as imported | fails, 19.0 s (load 3.6): lint-checkstyle 2,643 findings (its suppressions file ignored) | passes, 15.6 s (load 4.2): lint-checkstyle and lint-spotbugs succeeded |
+| commons-io `jk build -S` as imported | fails, 8.4 s (load 5.8): lint-pmd 213 findings, all in `src/test` | passes, 11.1 s (load 4.1): lint-checkstyle, lint-pmd, lint-spotbugs succeeded |
+| commons-lang `jk build -S` as imported (regression check) | builds with its lint (scoreboard row) | passes, 12.0 s (load 4.2; measured one commit earlier, which differed only in graph facts): lint-checkstyle and lint-spotbugs succeeded |
 
 The reference, Maven 3.9.11 on Temurin 17 from a private repository (no extensions in these
 projects, no telemetry), `-DskipTests package checkstyle:check pmd:check spotbugs:check`: commons-text
@@ -4393,4 +4393,5 @@ BUILD SUCCESS, "You have 0 Checkstyle violations", 78 s with downloads; commons-
 0 Checkstyle violations, 31 s. Their effective POMs bind none of the three tools to a phase: the
 projects run them from `<defaultGoal>`. The before walls are the time to the lint failure, so the
 walls do not compare; the after walls include each project's lint, which the scoreboard's Maven
-`package` column does not run (scoreboard ticket 54).
+`package` column does not run (scoreboard ticket 54). After: tip `9c404ad7`. `jk code find` on the
+built guava answers the two left-out classes (1 match each, syntactic).
