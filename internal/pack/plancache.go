@@ -404,8 +404,10 @@ func (m *Manager) planCall(ps *planSession, h *Host, d protocol.Descriptor, iden
 	case !st.holds():
 		return notKept("an input moved while the pack read it: " + st.moved()) // not reusable
 	}
-	if r != nil && !st.addReported(r) {
-		return notKept("a reported read could not be stamped, or was written during the plan")
+	if r != nil {
+		if why := st.addReported(r); why != "" {
+			return notKept(why)
+		}
 	}
 	if res, ok := result.(*protocol.ResolveResult); ok && !st.addPackageFiles(res) {
 		return notKept("a package copy could not be stamped")
@@ -639,15 +641,16 @@ func (s *stampSet) addDecl(decl *protocol.PlanCacheDecl, dirs []string, root, ho
 }
 
 // addReported stamps what an answer said it read, after the answer: a file written since the
-// request was sent (or too close to it to tell) makes the answer unfit to keep.
-func (s *stampSet) addReported(r *protocol.PlanReads) bool {
+// request was sent (or too close to it to tell) makes the answer unfit to keep: why says which
+// ("" when it may be kept).
+func (s *stampSet) addReported(r *protocol.PlanReads) (why string) {
 	fresh := func(st fstamp.Stamp) bool { return !st.Changed().Before(s.taken.Add(-s.win(st))) }
 	for _, p := range r.Files {
 		if !filepath.IsAbs(p) || !s.addFile(p) {
-			return false
+			return "the file " + p + " could not be stamped"
 		}
 		if f := s.files[filepath.Clean(p)]; f.exists && fresh(f.stamp) {
-			return false
+			return "the file " + p + " was written during the plan"
 		}
 	}
 	// Only the directories the reported trees add are judged fresh here: the declared ones were
@@ -659,20 +662,20 @@ func (s *stampSet) addReported(r *protocol.PlanReads) bool {
 	}
 	for _, p := range r.Trees {
 		if !filepath.IsAbs(p) || !s.addTree(p) {
-			return false
+			return "the tree " + p + " could not be stamped"
 		}
 	}
 	for _, p := range r.Listings {
 		if !filepath.IsAbs(p) || !s.addListing(p) {
-			return false
+			return "the directory " + p + " could not be listed"
 		}
 	}
 	for p, d := range s.dirs {
 		if !before[p] && d.exists && fresh(d.stamp) {
-			return false
+			return "the directory " + p + " changed during the plan"
 		}
 	}
-	return true
+	return ""
 }
 
 // addPackageFiles stamps the copies on this machine a resolution names (file: URLs) by their

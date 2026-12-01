@@ -548,7 +548,7 @@ func TestStampSetListings(t *testing.T) {
 	listed := func() *stampSet {
 		time.Sleep(20 * time.Millisecond)
 		st := newStampSet(time.Now(), "")
-		if !st.addReported(&protocol.PlanReads{Listings: []string{dir, filepath.Join(root, "absent")}}) {
+		if why := st.addReported(&protocol.PlanReads{Listings: []string{dir, filepath.Join(root, "absent")}}); why != "" {
 			t.Fatal("listing not stamped")
 		}
 		return st
