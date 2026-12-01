@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
+import cc.jumpkick.host.OutputDirs;
 import cc.jumpkick.host.PathUtil;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -36,7 +37,8 @@ final class Android {
                     + "|\\blibs\\.plugins\\.android\\.(application|library|test|dynamic\\.feature)\\b");
 
     /** Directories a Gradle build's sources never live in. */
-    private static final Set<String> SKIP = Set.of(".git", ".gradle", "build", "node_modules", ".idea", "target");
+    private static final Set<String> SKIP =
+            Set.of(".git", ".gradle", "build", "node_modules", ".idea", OutputDirs.TARGET);
 
     /**
      * The files under {@code projectDir} (Gradle scripts, and the version catalogs under

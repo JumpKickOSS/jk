@@ -6,7 +6,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -71,7 +70,7 @@ class AndroidTest {
                 .importBuild(Map.of("source", dir.resolve("build.gradle.kts").toString()));
         assertThat(out.get("exit")).isEqualTo(1);
         assertThat(String.valueOf(out.get("error"))).contains(Android.NOT_BUILT).contains("build.gradle.kts");
-        assertThat((List<?>) out.get("wrote")).isEmpty();
+        assertThat(out).doesNotContainKey("wrote");
         assertThat(dir.resolve("jk.toml")).doesNotExist();
     }
 }

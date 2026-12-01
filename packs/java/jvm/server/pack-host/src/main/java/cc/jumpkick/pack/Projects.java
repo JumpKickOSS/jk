@@ -224,20 +224,8 @@ final class Projects {
                 source.getFileName() == null ? "" : source.getFileName().toString();
         if (sourceName.startsWith("build.gradle") || sourceName.startsWith("settings.gradle")) {
             List<String> android = Android.gradleFiles(projectDir);
-            if (!android.isEmpty())
-                return J.obj(
-                        "exit",
-                        1,
-                        "error",
-                        Android.importRefusal(android),
-                        "wrote",
-                        List.of(),
-                        "issues",
-                        List.of(),
-                        "notes",
-                        List.of(),
-                        "report",
-                        null);
+            // Nothing was written: no "wrote" list (J.obj leaves an empty one out).
+            if (!android.isEmpty()) return J.obj("exit", 1, "error", Android.importRefusal(android));
         }
         Cas cas = JkStores.storeCas();
         JkBuild none = JkBuildParser.parseLocal(
