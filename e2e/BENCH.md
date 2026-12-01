@@ -5653,4 +5653,3 @@ next build (its Checkstyle included) 0.31 and 0.27 s, in the same pack host. Sel
 0.084 s, body edit 0.46 / 0.43 s, ABI edit 10.5 / 10.1 s (main's quiet figures: 36.7-36.9, 0.13,
 0.084, 0.42-0.45, 10.2-10.6). What the plugin step's pre-tool collection buys alone was not
 measured.
-
