@@ -84,7 +84,7 @@ minified jar, a native image outside every build) builds the member and warns. W
 | `<m>:java:compile` | `java:compile` | main sources glob (`source`); main resources glob (`resource`); each sibling it reaches over main edges, `<s>:java:compile/classes` **by interface** (`classpath`); compile-scope packages in classpath order (`classpath`); `[java.processor-dependencies]` rows (`processorpath`) | `classes` dir, interface `reported` (the ABI token); `diagnostics` (report, format `jk-diagnostics`) | `release`, javac `args`, `code` (digest of the pack's own jars) | worker `javac`, spec `{op: compile, release, args, resourceRoot, discoverProcessors}`, **state** |
 | `<m>:java:compile-kotlin`, `-groovy` (and `compile-test-kotlin`, `-groovy`) | `java:compile` | the roots' `.kt` or `.groovy` files (`source`), their `.java` files (`java-source`, read for declarations), the javac compile's classpath; a test compile's main classes (`friend`, Kotlin's `internal`) | `kotlin-classes` (or `groovy-classes`) dir; `diagnostics` report | the compiler closure's digest, JVM target, module name, the JDK (Kotlin), args, compiler plugins' digest, Java roots | worker `langs`, spec `{op: kotlinc or groovyc, closure, library, jvmTarget, javaHome, moduleName, args, plugins, javaRoots}`, **state** (Kotlin's incremental caches and classes); the javac compile reads its classes (`lang-classes`): on its classpath and copied into its own. A member with `.scala` sources has its `java:compile` run on `langs` as a joint Zinc compile (`spec.scala`), the `.scala` files among its sources, no graph report |
 | `<m>:java:compile-test` | `java:compile` | test sources (`source`); test resources (`resource`); `<m>:java:compile/classes` and siblings reached over main or test edges, by interface (`classpath`); test-compile packages (`classpath`); processor rows (`processorpath`) | `test-classes` dir; `diagnostics` report | same | worker `javac`, **state** |
-| `<m>:java:test` | `java:test` | `<m>:java:compile-test/test-classes` (`test-classes`), `<m>:java:compile/classes` and the siblings' classes **by content** (`classpath`), test-runtime packages incl. the injected launcher (`classpath`); the worker jars jk's launcher names, each with the POM beside it (`worker-jar`, `worker-pom`); one `env` input per caller variable the suite was found to read, per name `[env]`/`[test] env` forwards, and `JAVA_TOOL_OPTIONS`, `_JAVA_OPTIONS`, `JDK_JAVA_OPTIONS` | `test-results` dir, a report (format `jk:jsonl`, which jkd reads itself) | `code`, excluded tags, JVM args, jk's fork (`ForkSpec.token`), the `[env]` policy, the environment jk fixes (`env`, sandbox directories as stand-ins), the files the suite was found to read by content with their directories' listings (`reads`), `network`, the report's format (`report`); the JDK **exactly** (`toolchainExact`: the member's bound JDK, which the test JVM runs on) | worker `junit`; `jobEnv`; `cost`: a run slot per test JVM and their memory; `tests.results: native`; not cached when the suite listed the environment, started a program or reached another host |
+| `<m>:java:test` | `java:test` | `<m>:java:compile-test/test-classes` (`test-classes`), `<m>:java:compile/classes` and the siblings' classes **by content** (`classpath`), test-runtime packages incl. the injected launcher (`classpath`); the worker jars jk's launcher names, each with the POM beside it (`worker-jar`, `worker-pom`); one `env` input per name `[env]`/`[test] env` forwards, and `JAVA_TOOL_OPTIONS`, `_JAVA_OPTIONS`, `JDK_JAVA_OPTIONS` | `test-results` dir, a report (format `jk:jsonl`, which jkd reads itself) | `code`, excluded tags, JVM args, jk's fork (`ForkSpec.token`), the `[env]` policy, the environment jk fixes (`env`, sandbox directories as stand-ins), `network`, the report's format (`report`); readable: `envNames`; the JDK **exactly** (`toolchainExact`: the member's bound JDK, which the test JVM runs on); what a run read beyond these (variables, files, listings) through the reads it reports (above) | worker `junit`; `jobEnv`; `cost`: a run slot per test JVM and their memory; `tests.results: native`; not cached when the suite listed the environment, started a program or reached another host |
 | `<m>:java:jar` | `java:jar` | `<m>:java:compile/classes` (`classes`); in a jk workspace, the sibling classes jk vendors into a worker module's jar (`contributes`, `PackagedClasses.workerCodecClassDirs` over the members the host read; the POM and these are planned once per workspace state) | `<name>-<version>.jar`; in a jk workspace the POM jk writes beside it, `<name>-<version>.pom` (`InstallPlans.renderedPomBytes`) | `code`, main, the POM by digest | worker `javac`, spec `{op: jar, pom}`: jk's `PackagedClasses.packagedClasses` tree |
 
 | `<m>:java:compile-fixtures` | `java:compile` | `[java.test] fixtures` sources; main classes and the test compile classpath by interface; processor rows | `test-fixtures` dir, interface reported | as compile (main `[java.javac]`) | worker `javac`, **state** |
@@ -156,15 +156,23 @@ module a one-file body edit compiles 1 of 300 files (`e2e/BENCH.md`).
 **What a test result is keyed on** (`TestInputs`, `TestReads` in `server/pack-host`): the rule is
 that tests get the caller's environment and the result is keyed on what they read. The test JVM
 starts with jk's environment probe (`EnvProbe`, the test runner's agent) and jk's JFR read
-recording (`SuiteReads`), as jk's engine starts it. After the run the worker keeps what the suite
-read where jk's engine keeps it (`SuiteReads.save`, under the jk home's cache): the caller's
-variables by name, and every file outside the classpath, the JDK, the member's outputs and the test
-sandboxes. The next plan keys those: each variable an `env` input (jkd keys a digest of the caller's
-value, or unset, and hands the worker exactly that value, or takes the name out), each file by content
-with its directory's listing (`reads`). A run that read something its key did not hold reports
-`uncacheable` and jkd stores nothing, so a suite caches from its second run on; a suite that listed
-the environment's names, started a program (which takes the whole environment unseen) or reached
-another host is planned `cacheable: false`. The test JVM's environment is the caller's (below, **Environment**),
+recording (`SuiteReads`), as jk's engine starts it. After the run the worker reports to jkd what
+the suite read beyond the planned key (`ExecuteResult.reads`, `TestReads.reported`): the caller's
+variables by name (those the module's `[env]` policy lets its JVMs see and the key does not already
+hold), every file outside the classpath, the JDK, the member's outputs and the test sandboxes,
+with the listing of each workspace directory they sit in (a module directory's without its
+`target`), and `envNames` when it listed the environment's names. jkd keys the result over those
+reads as they are now (each variable by the digest of the job's value or unset, each file by
+content or absent, each listing by its names, `envNames` by the digest of the names the caller's
+environment holds that the plan gives as `key.readable`) and stores it under that key, keeping
+the names under the planned key (`internal/action` read sets, eight per key, newest first). A
+lookup takes the planned key, then each read set valued now, and replays when one was stored: the
+first run's result counts, so `jk test` after `jk build` replays the suite the build ran, and the
+first environment back replays its result. The worker also keeps what the suite read where jk's
+engine keeps it (`SuiteReads.save`, under the jk home's cache), for the next plan to tell whether
+the suite is cached at all: a suite that started a program (which takes the whole environment
+unseen) or reached another host is planned `cacheable: false`, and a run that newly did either
+reports `uncacheable`. The test JVM's environment is the caller's (below, **Environment**),
 the keyed variables as the caller has them, then what jk fixes (`TestEnv`: sandboxed homes, temp root,
 locale, zone, terminal, literal `[env] vars` and `[test] env`), then `JAVA_HOME` naming the JDK it
 runs on. It also gets jk's sandbox flags (`SandboxJvmFlags`: native access, JUnit extension
@@ -193,7 +201,7 @@ keeps jk's allow-list and the declared names alone; `scope` keeps of the rest th
 then the keyed variables as jkd keyed them, then what jk fixes, then `JAVA_HOME`. The plan runs in the
 job's environment too (`planEnv: *`, bound as jk's `RequestShell`), so `[test] env`'s `${VAR}` and
 the machine's names expand from the caller's and are keyed by their values; what the suite reads of
-the rest is keyed from its next run, as above.
+the rest is keyed over the reads its run reports, as above.
 
 **Annotation processors**: `[java.processor-dependencies]` rows are the processor path of both compiles;
 without them the worker discovers processors on the compile classpath (`ClasspathProcessors`: any

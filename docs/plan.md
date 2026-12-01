@@ -437,13 +437,19 @@ fail on `main`). `clients/intellij` is not built. Beside a jk workspace member's
 jk's sidecar POM (`InstallPlans.renderedPomBytes`), and a worker module's jar carries the sibling
 classes jk vendors into it (`PackagedClasses.workerCodecClassDirs`). On a third run 41 suites replay
 and 15 run (those that start programs, list the environment or reach the network). A test result is keyed on what the tests were found to read (`packs/java/DESIGN.md`):
-the caller's variables by name (value digest or unset, as jkd's env inputs), files outside the
-classpath by content (jk's JFR recording, `SuiteReads`), the JDK exactly; a run that read what its
-key did not hold is not stored (`ExecuteResult.uncacheable`), so a suite caches from its second
-run; one that lists the environment's names (Spring binds its properties so) is keyed, as jk's engine
-keys it, on the names the caller's shell holds besides the values it read, through the map as by name
-(branch `testparity`, `TestListingTestsAreCachedOnTheNamesAndTheValuesRead`); one that starts a
-program or reaches another host is not cached. The
+the caller's variables by name (value digest or unset), files outside the classpath by content
+with their directories' listings (jk's JFR recording, `SuiteReads`), the JDK exactly. What a run
+read is found by running it, so it is a two-level key (branch `testkeys`): the worker reports the
+reads beyond the planned key (`ExecuteResult.reads`), jkd stores the result under the key they give
+valued now and keeps the names under the planned key (`internal/action` read sets,
+`internal/pack/reads.go`); a lookup values each kept read set again. The first run's result counts:
+`jk test` after `jk build` replays (it ran again before, the read set being keyed only from the
+second run), and an environment seen before replays its result (`TestJavaFirstTestAfterBuildReplays`,
+`TestReadsKeyTheFirstRun`). One that lists the environment's names (Spring binds its properties so)
+is keyed, as jk's engine keys it, on the names the caller's shell holds (the plan's readable
+`envNames`) besides the values it read, through the map as by name
+(`TestListingTestsAreCachedOnTheNamesAndTheValuesRead`, `TestJavaListingSuiteReplaysAfterBuild`);
+one that starts a program or reaches another host is not cached. The
 test JVM starts from the job's environment (`Action.jobEnv`, handed in `worker/execute`'s `jobEnv`;
 jkd's minimal one for a job that carried none) under the module's `[env]` policy as jk applies it
 (`strict`: jk's allow-list and the declared names; `scope`: the names it matches), and only what the

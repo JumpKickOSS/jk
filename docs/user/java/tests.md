@@ -84,8 +84,14 @@ threads are dumped, each test it was running fails by name with the stack its th
 ## Caching
 
 A green suite replays while what it read holds. Its key covers the files the tests were found to
-read, by content, and the environment variables they read, by name. An edit to a fixture reruns
-them. When a red test action runs again under the same key, what passed is left out and replayed.
+read, by content (with the names in their directory), and the environment variables they read,
+by name: each by its value, or as unset. A variable they never read never reruns them; one they
+read reruns them when its value changes or it is unset. A suite that lists the environment's
+names (Spring and Quarkus bind their settings so) also reruns when a variable is set or unset.
+What a run read is found by running it, and its result is kept under what it found, so the first
+run already counts: `jk test` after `jk build` replays the tests the build ran, and switching
+back to an environment seen before replays its result. When a red test action runs again under
+the same key, what passed is left out and replayed.
 
 ## Coverage and debugging
 

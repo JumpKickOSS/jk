@@ -188,7 +188,13 @@ packsdk.RunWorker(packsdk.Worker{
 ```
 
 A worker that started processes applies `activate`, then `env`, then removes `unset`. If a run
-read something its key does not hold, answer `uncacheable` with why.
+read something its key does not hold and can name it, report it in `reads`: variables of the job's
+environment (`env`), absolute `files`, directories whose listing it depends on (`dirs`, with names
+to leave out), and entries of the action's `key.readable` (material the plan knows, keyed only for
+a run that reads it). jkd values each itself, stores the result under the key they give, and keeps
+the names under the planned key, so the next request of the same tree replays when they still
+hold (a two-level key; a test action's first run counts). If it cannot name what it read (it
+started a program, reached the network), answer `uncacheable` with why.
 
 ## 5. Packages and credentials
 
