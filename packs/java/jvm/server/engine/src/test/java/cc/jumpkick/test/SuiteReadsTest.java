@@ -651,4 +651,22 @@ class SuiteReadsTest {
         assertThat(SuiteReads.jfrPath(spaced)).isEqualTo(spaced.toString());
         assertThat(SuiteReads.jfrPath(comma)).isEqualTo("\"" + comma + "\"");
     }
+
+    /**
+     * The JUnit Platform records its own events (a test plan, every test's execution) whenever a
+     * recording runs, custom events being on unless a setting says otherwise: the suites' recording
+     * turns them off, with and without the class telemetry (guava: one per case, 1.7 million).
+     */
+    @Test
+    void theRecordingLeavesOutTheJUnitPlatformsOwnEvents() {
+        for (boolean classEvents : List.of(false, true)) {
+            String settings = DiscoveryRules.recordingSettings(classEvents);
+            for (String event : List.of("org.junit.TestExecution", "org.junit.TestPlan", "org.junit.SkippedTest")) {
+                assertThat(settings)
+                        .as(event)
+                        .containsPattern("<event name=\"" + java.util.regex.Pattern.quote(event)
+                                + "\">\\s*<setting name=\"enabled\">false</setting>");
+            }
+        }
+    }
 }

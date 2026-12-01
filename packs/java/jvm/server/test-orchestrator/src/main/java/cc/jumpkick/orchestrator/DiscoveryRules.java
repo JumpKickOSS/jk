@@ -62,8 +62,35 @@ public final class DiscoveryRules {
                 <setting name="stackTrace">false</setting>
                 <setting name="threshold">0 ms</setting>
               </event>
+              <event name="org.junit.TestExecution">
+                <setting name="enabled">false</setting>
+              </event>
+              <event name="org.junit.TestPlan">
+                <setting name="enabled">false</setting>
+              </event>
+              <event name="org.junit.SkippedTest">
+                <setting name="enabled">false</setting>
+              </event>
+              <event name="org.junit.ReportEntry">
+                <setting name="enabled">false</setting>
+              </event>
+              <event name="org.junit.FileEntry">
+                <setting name="enabled">false</setting>
+              </event>
+              <event name="org.junit.LauncherDiscovery">
+                <setting name="enabled">false</setting>
+              </event>
+              <event name="org.junit.EngineDiscovery">
+                <setting name="enabled">false</setting>
+              </event>
             </configuration>
             """;
+
+    /*
+     * The JUnit Platform's own events (its launcher records a test plan, every test's execution
+     * and discovery whenever a recording runs) are off: custom events are on unless a setting says
+     * otherwise, and nothing reads them here. guava's test JVMs wrote one per case, 1.7 million.
+     */
 
     /** The events only the engine's class telemetry reads. */
     private static final String CLASS_EVENTS = """
