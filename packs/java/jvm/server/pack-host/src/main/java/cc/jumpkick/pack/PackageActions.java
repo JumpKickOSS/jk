@@ -41,7 +41,7 @@ final class PackageActions {
         SiblingGraph.JarExtras extras = m.javaWorkspace() ? a.seams.graph().jarExtras(m) : null;
         String pom = extras == null ? null : extras.pom();
         List<Object> jarIns = new ArrayList<>();
-        jarIns.add(J.obj("role", "classes", "action", a.compile, "output", "classes"));
+        jarIns.add(J.obj("role", "classes", "action", a.classes, "output", "classes"));
         if (extras != null) {
             for (Path c : extras.contributes()) {
                 Planner.SiblingOutput o = a.seams.outputs().get(SiblingGraph.norm(c));
@@ -184,6 +184,16 @@ final class PackageActions {
         List<Object> ins = new ArrayList<>();
         ins.add(J.obj("role", "jar", "action", a.prefix + "java:jar", "output", "jar"));
         ins.addAll(a.seams.graph().runtimeDeps(m, a.r, a.seams.outputs()));
+        // The JVM modules a carried plugin asks for (JvmModules: JavaFX's): laid into modules/
+        // beside lib/, the module path of the program's arguments.
+        List<JvmModules.Use> modules = JvmModules.of(a.b, m.dir());
+        List<Object> outs = new ArrayList<>(List.of(
+                J.obj("name", "jar", "path", "launch/" + m.name() + ".jar", "kind", "file"),
+                J.obj("name", "lib", "path", "launch/lib", "kind", "dir")));
+        if (!modules.isEmpty())
+            outs.add(J.obj("name", JvmModules.OUTPUT, "path", "launch/" + JvmModules.OUTPUT, "kind", "dir"));
+        List<Object> argv = Planner.launchArgv(a.b);
+        argv.addAll(argv.indexOf("-jar"), JvmModules.runArgs(modules));
         return J.obj(
                 "id",
                 a.prefix + "java:launch",
@@ -198,17 +208,30 @@ final class PackageActions {
                 "inputs",
                 ins,
                 "outputs",
-                J.list(
-                        J.obj("name", "jar", "path", "launch/" + m.name() + ".jar", "kind", "file"),
-                        J.obj("name", "lib", "path", "launch/lib", "kind", "dir")),
+                outs,
                 "toolchain",
                 a.jdk.toolchain(),
                 "key",
-                Planner.key(a.code, "main", Planner.mainClass(m), "dir", "lib"),
+                Planner.key(
+                        a.code,
+                        "main",
+                        Planner.mainClass(m),
+                        "dir",
+                        "lib",
+                        "jvmModules",
+                        JvmModules.token(a.b, m.dir())),
                 "run",
-                worker(J.obj("op", "lib-dir", "mainClass", Planner.mainClass(m), "dir", "lib")),
+                worker(J.obj(
+                        "op",
+                        "lib-dir",
+                        "mainClass",
+                        Planner.mainClass(m),
+                        "dir",
+                        "lib",
+                        JvmModules.SPEC,
+                        JvmModules.spec(modules))),
                 "program",
-                J.obj("name", ".", "output", "jar", "argv", Planner.launchArgv(a.b)));
+                J.obj("name", ".", "output", "jar", "argv", argv));
     }
 
     /** The fat jar: the main classes and every runtime jar, with jk's attributes, relocations and bill of materials. */
@@ -228,7 +251,7 @@ final class PackageActions {
             extra.put(SBOM_ENTRY, Base64.getEncoder().encodeToString(sbom));
         }
         List<Object> ins = new ArrayList<>();
-        ins.add(J.obj("role", "classes", "action", a.compile, "output", "classes"));
+        ins.add(J.obj("role", "classes", "action", a.classes, "output", "classes"));
         ins.addAll(deps);
         return J.obj(
                 "id",

@@ -68,6 +68,13 @@ final class MemberActions {
     final String prefix;
     final String code;
     final String compile;
+    /**
+     * The action whose {@code classes} output the member runs and ships from: a plugin step that
+     * replaces the compiled classes ({@link ClassesTransform}) when one is planned, else {@link
+     * #compile}.
+     */
+    String classes;
+
     final String compileFixtures;
     final String compileTest;
     final List<Object> diags;
@@ -102,6 +109,7 @@ final class MemberActions {
         this.prefix = Planner.prefix(m);
         this.code = seams.code();
         this.compile = prefix + "java:compile";
+        this.classes = compile;
         this.compileFixtures = prefix + "java:compile-fixtures";
         this.compileTest = prefix + "java:compile-test";
         this.diags = seams.diags();
@@ -412,7 +420,8 @@ final class MemberActions {
                             want.tests(),
                             want.runTests(),
                             packaging != null,
-                            want.jar() && !want.program())
+                            want.jar() && !want.program(),
+                            want.jar())
                     : Plugins.Planned.NONE;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -423,6 +432,7 @@ final class MemberActions {
         testGenerated.addAll(steps.testCompileInputs());
         testJvmInputs.addAll(steps.testJvmInputs());
         oneTestJvm |= steps.oneTestJvm();
+        if (steps.classesAction() != null) classes = steps.classesAction();
         for (String error : steps.errors()) {
             diags.add(diagnostic("error", "java:plugin", m.name() + ": " + error));
         }

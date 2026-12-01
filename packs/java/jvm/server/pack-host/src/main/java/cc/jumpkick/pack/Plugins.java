@@ -65,8 +65,8 @@ import org.jspecify.annotations.Nullable;
  *       JVM. jkd leases the fork as the action's {@code cost.childBytes}.
  * </ul>
  *
- * What is not carried yet is said by {@link Unsupported}: a step that reads the compiled classes
- * or runs after the compile, a packager, test-time contributions, plugin commands.
+ * What is not carried yet is said by {@link Unsupported} and {@link #unsupported}: a step that
+ * contributes classes or to the test classpath, plugin commands.
  */
 final class Plugins {
 
@@ -108,7 +108,11 @@ final class Plugins {
             // reads it, its test model for @QuarkusTest ({@link #feedsTestJvm}); the closures its
             // resolver reads are pinned in the lock (Resolutions). Dev mode and its native build
             // are not run, and say so.
-            "quarkus");
+            "quarkus",
+            // Its bytecode enhancer, a step that replaces the compiled classes (ClassesTransform).
+            "hibernate",
+            // No step: its manifest's JVM modules ride the test JVMs and jk run (JvmModules).
+            "javafx");
 
     /**
      * The plugins whose step forks load jk's own classes (the plugin's worker jar on the fork's
@@ -300,10 +304,11 @@ final class Plugins {
             List<Object> testCompileInputs,
             List<Object> testJvmInputs,
             boolean oneTestJvm,
+            @Nullable String classesAction,
             List<String> problems,
             List<String> errors) {
         static final Planned NONE =
-                new Planned(List.of(), List.of(), List.of(), List.of(), false, List.of(), List.of());
+                new Planned(List.of(), List.of(), List.of(), List.of(), false, null, List.of(), List.of());
     }
 
     /**
@@ -331,7 +336,8 @@ final class Plugins {
      * step its active plugins declare, in declaration order; a step only the test compile reads
      * (test protos) only when {@code tests} are planned, one that feeds the test JVMs only when
      * they also run ({@code runsTests}), a product the packager reads only when the jar is
-     * {@code packaged}, and a check after the compile only when {@code checks} are.
+     * {@code packaged}, a check after the compile only when {@code checks} are, and a step that
+     * replaces the compiled classes ({@link ClassesTransform}) only where the {@code jar} is.
      */
     static Planned plan(
             Members.Member m,
@@ -346,7 +352,8 @@ final class Plugins {
             boolean tests,
             boolean runsTests,
             boolean packaged,
-            boolean checks)
+            boolean checks,
+            boolean jar)
             throws IOException, InterruptedException {
         bundled();
         List<ActivePlugin> active = ActivePlugins.of(b, m.dir());
@@ -357,6 +364,7 @@ final class Plugins {
         List<Object> testCompileIns = new ArrayList<>();
         List<Object> testJvmIns = new ArrayList<>();
         boolean oneTestJvm = false;
+        String classesAction = null;
         List<String> problems = new ArrayList<>();
         List<String> errors = new ArrayList<>();
         Map<String, Path> lockFile = new LinkedHashMap<>();
@@ -372,6 +380,14 @@ final class Plugins {
                     continue;
                 }
                 if (!tests && testsOnly(step)) continue;
+                boolean transform = ClassesTransform.runs(step);
+                if (transform && !jar) continue;
+                if (transform && classesAction != null) {
+                    errors.add("[" + a.manifest().table() + "] step " + step.name()
+                            + " replaces the compiled classes, and so does " + classesAction
+                            + "; only one step may");
+                    continue;
+                }
                 // A step that feeds the test JVMs runs only where they do.
                 if (feedsTestJvm(step) && !(tests && runsTests)) continue;
                 // A product of the compiled classes the packager reads (Quarkus's augmentation):
@@ -382,6 +398,7 @@ final class Plugins {
                 // for jk compile or jk run, so its tools are fetched only then.
                 if (!product && check(step) && !checks) continue;
                 String stepId = prefix + "java:plugin:" + step.name();
+                if (transform) classesAction = stepId;
                 StepInputs in = stepInputs(m, r, members, a, decls, step, prefix, compileClasspathInputs, repos);
                 List<String> keyed = new ArrayList<>(in.keyed());
                 // The tools the step reads, fetched as the lock pins them, keyed by their bytes.
@@ -436,7 +453,8 @@ final class Plugins {
                 }
             }
         }
-        return new Planned(actions, compileIns, testCompileIns, testJvmIns, oneTestJvm, problems, errors);
+        return new Planned(
+                actions, compileIns, testCompileIns, testJvmIns, oneTestJvm, classesAction, problems, errors);
     }
 
     /** Whether {@code step} feeds the test JVMs (arguments every one starts with). */
@@ -658,7 +676,11 @@ final class Plugins {
                 "label",
                 step.name(),
                 "stage",
-                product ? "package" : feedsTestJvm(step) ? "test" : check(step) ? "check" : "generate",
+                product
+                        ? "package"
+                        : feedsTestJvm(step)
+                                ? "test"
+                                : ClassesTransform.runs(step) ? "compile" : check(step) ? "check" : "generate",
                 "inputs",
                 in.ins(),
                 "outputs",
@@ -726,12 +748,14 @@ final class Plugins {
         return step.inputs().contains("classes")
                 && step.contributesSources().isEmpty()
                 && step.contributesResources().isEmpty()
-                && !feedsTestJvm(step);
+                && !feedsTestJvm(step)
+                && !step.transforms();
     }
 
     /** Why the bridge does not run {@code step} yet, or null when it does. */
     static @Nullable String unsupported(TaskDecl step, PluginDeclarations decls) {
-        if (step.transforms()) return "replaces the compiled classes, which the Java pack does not run yet";
+        String transform = ClassesTransform.unsupported(step);
+        if (transform != null) return transform;
         if (!step.contributesTestClasspath().isEmpty()) {
             return "contributes to the test classpath, which the Java pack does not run yet";
         }
@@ -744,7 +768,11 @@ final class Plugins {
         if (!step.contributesClasses().isEmpty()) return "contributes classes, which the Java pack does not run yet";
         for (String input : step.inputs()) {
             boolean ok = input.equals("config")
-                    || (input.equals("classes") && (check(step) || product(step, decls) || feedsTestJvm(step)))
+                    || (input.equals("classes")
+                            && (check(step)
+                                    || product(step, decls)
+                                    || feedsTestJvm(step)
+                                    || ClassesTransform.runs(step)))
                     || input.startsWith("project:")
                     || input.startsWith("sibling:")
                     || input.startsWith("step:")

@@ -108,7 +108,9 @@ final class SiblingGraph {
             for (Members.Member s : members.closure(m.id(), test)) {
                 if (jars && packaged)
                     out.add(new Planner.SiblingOutput(Planner.prefix(s) + Planner.KIND_JAR, "jar", false));
-                else out.add(new Planner.SiblingOutput(Planner.prefix(s) + "java:compile", "classes", !jars));
+                // A test run reads the classes the sibling runs from (ClassesTransform); a compile, its own.
+                else if (jars) out.add(new Planner.SiblingOutput(ClassesTransform.classesAction(s), "classes", false));
+                else out.add(new Planner.SiblingOutput(Planner.prefix(s) + "java:compile", "classes", true));
             }
             // kind = "tests": the sibling's test classes too (MemberActions drops the edge to a
             // sibling that has no tests to compile).
@@ -142,12 +144,24 @@ final class SiblingGraph {
                                 + " belongs to no member jkd listed; build the workspace, not a part of it");
             }
             // A jar input of the test run stands for the sibling's classes: the same types, and
-            // ready before the jar is written.
-            if (jars && !packaged && o.output().equals("jar"))
-                o = new Planner.SiblingOutput(o.action().replace(":java:jar", ":java:compile"), "classes", false);
+            // ready before the jar is written: the classes it runs from (ClassesTransform).
+            if (jars && !packaged && o.output().equals("jar")) o = runClasses(o);
             if (!out.contains(o)) out.add(o);
         }
         return out;
+    }
+
+    /**
+     * The classes a sibling's jar output {@code jar} stands for in a test run: those the sibling
+     * runs from ({@link ClassesTransform#classesAction}), its compile's unless a plugin step
+     * replaces them.
+     */
+    private Planner.SiblingOutput runClasses(Planner.SiblingOutput jar) {
+        for (Members.Member s : members.all().values()) {
+            if (jar.action().equals(Planner.prefix(s) + Planner.KIND_JAR))
+                return new Planner.SiblingOutput(ClassesTransform.classesAction(s), "classes", false);
+        }
+        return new Planner.SiblingOutput(jar.action().replace(":java:jar", ":java:compile"), "classes", false);
     }
 
     /**

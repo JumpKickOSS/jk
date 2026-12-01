@@ -538,7 +538,7 @@ final class Planner {
                 toolchain,
                 jdk,
                 codeDigest(),
-                prefix(m) + "java:compile",
+                ClassesTransform.classesAction(m),
                 jar,
                 jarHasPom,
                 Shipping.readsRuntime(m.build(), verb)

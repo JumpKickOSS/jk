@@ -342,7 +342,7 @@ final class CaseRun {
                 if (jar == null && wj.getValue() instanceof String p && !p.isEmpty()) jar = Path.of(p);
                 if (jar != null) w.write(quote("-D" + wj.getKey() + "=" + jar) + "\n");
             }
-            for (String a : StepJvmArgs.after(J.strs(spec, "jvmArgs"), x)) w.write(quote(a) + "\n");
+            for (String a : StepJvmArgs.after(spec, x, cp)) w.write(quote(a) + "\n");
             // jk test -T and -U (Coverage): jk's JaCoCo agent, and the debugger's JDWP agent, on
             // every JVM that runs tests, never the discovery one, as jk's launcher has them.
             if (worker >= 0) for (String a : Coverage.jvmFlags(spec)) w.write(quote(a) + "\n");

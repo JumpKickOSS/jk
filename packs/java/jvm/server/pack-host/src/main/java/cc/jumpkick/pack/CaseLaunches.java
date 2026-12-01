@@ -61,7 +61,7 @@ final class CaseLaunches {
         // (Gradle's java-test-fixtures): what the jar leaves out ([jar] exclude) is not there.
         if (a.b.build().testScan().onJar() && a.want.jar())
             common.add(J.obj("role", "classpath", "action", a.prefix + "java:jar", "output", "jar"));
-        else common.add(J.obj("role", "classpath", "action", a.compile, "output", "classes"));
+        else common.add(J.obj("role", "classpath", "action", a.classes, "output", "classes"));
         if (fixtures) common.add(J.obj("role", "classpath", "action", a.compileFixtures, "output", "classes"));
         // Tests with a module descriptor of their own run on the module path (CaseRun, TestModules),
         // where a sibling is the module its jar is: they read the siblings' jars. Other tests read
@@ -95,7 +95,7 @@ final class CaseLaunches {
             out.add(Coverage.reportAction(
                     m,
                     jacoco,
-                    a.compile,
+                    a.classes,
                     testIds,
                     PlannerTails.sourceJarRoots(a.b, m.dir(), m.simpleLayout()),
                     a.jdk.home(),
@@ -283,6 +283,8 @@ final class CaseLaunches {
                 pick.given ? String.join(",", launch.suites()) + " " + String.join(" ", launch.runnerArgs()) : null,
                 "jvm",
                 MiniJson.write(new ArrayList<Object>(jvms.moduleJvm())),
+                "jvmModules",
+                JvmModules.token(a.b, a.m.dir()),
                 "fork",
                 jvms.fork().token(),
                 // A JVM per N classes changes what a class shares with the others: its own key.
@@ -329,6 +331,8 @@ final class CaseLaunches {
                         : null,
                 "jvmArgs",
                 new ArrayList<Object>(jvms.jvmArgs()),
+                JvmModules.SPEC,
+                JvmModules.spec(JvmModules.of(a.b, a.m.dir())),
                 "trailingJvmArgs",
                 new ArrayList<Object>(jvms.fork().trailing()),
                 "jvms",

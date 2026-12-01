@@ -841,6 +841,11 @@ public final class PackWorkerMain {
             names.add(name);
         }
         ClassPathJar.write(thin, app, ClassPathJar.under(dir, names), J.str(spec, "mainClass", ""));
+        String unmet = JvmModules.layOut(x, spec, lib, names);
+        if (unmet != null) {
+            x.event("diagnostic", J.obj("diagnostic", J.obj("severity", "error", "message", unmet)));
+            return new Outcome("failed", 1, List.of(), 1);
+        }
         x.event("label", J.obj("text", "laid out " + app.getFileName() + " + " + dir + "/"));
         return new Outcome("succeeded", 0, List.of(), 0);
     }

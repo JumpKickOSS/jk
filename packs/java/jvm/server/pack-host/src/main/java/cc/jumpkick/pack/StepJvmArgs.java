@@ -7,6 +7,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 
@@ -21,6 +22,17 @@ import java.util.Map;
 final class StepJvmArgs {
 
     private StepJvmArgs() {}
+
+    /**
+     * The spec's {@code jvmArgs} (the plan's), then what the member's plugin steps hand every test
+     * JVM, then the module path its carried plugins ask for on the classpath {@code cp} ({@link
+     * JvmModules#testArgs}).
+     */
+    static List<String> after(Map<String, Object> spec, PackWorkerMain.Exec x, Collection<String> cp) {
+        List<String> out = after(J.strs(spec, "jvmArgs"), x);
+        out.addAll(JvmModules.testArgs(spec, cp));
+        return out;
+    }
 
     /** {@code jvmArgs} (the plan's), then what the member's plugin steps hand every test JVM. */
     static List<String> after(List<String> jvmArgs, PackWorkerMain.Exec x) {
