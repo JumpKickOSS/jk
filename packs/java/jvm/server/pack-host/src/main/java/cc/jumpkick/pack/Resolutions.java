@@ -411,8 +411,7 @@ final class Resolutions {
                     "message",
                     "the Java jk's lock pinned these plugin jars, which this lock does not: "
                             + String.join(", ", unpinned)
-                            + " (the Java pack ships its own build plugins; a compiler plugin is fetched by its"
-                            + " version, unpinned by digest)"));
+                            + " (the Java pack ships its own build plugins)"));
         }
         if (adopted.jdk() != null && !adopted.jdk().suggestedVersion().isEmpty()) {
             diags.add(J.obj(
@@ -663,6 +662,8 @@ final class Resolutions {
             if (!eff.plugins().isEmpty()) {
                 lock = ThirdPartyPlugins.pin(lock, m.dir(), eff, repos, note -> Log.info("pack-host: " + note));
             }
+            // The Kotlin compiler plugins' jars, which the compiler loads: [[plugin]] rows by digest.
+            lock = CompilerPins.pin(lock, lockText == null ? null : LockfileReader.parse(lockText), m, repos);
             // The tools the member's plugin steps run (protoc, the ANTLR tool, …), pinned by
             // digest as jk lock pins them ([[tool]] rows), so a step fetches what the lock names.
             if (Plugins.anyActive(eff, m.dir()) || Bundles.minifiedActive(eff, m.dir())) {

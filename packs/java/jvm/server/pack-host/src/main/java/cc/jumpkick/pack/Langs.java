@@ -144,41 +144,55 @@ final class Langs {
     /** One Kotlin compiler plugin a compile runs: its id, its jar, its options. */
     record KotlinPlugin(String id, Path jar, List<String> options) {}
 
+    /** One Kotlin compiler plugin as the member names it: its id, its coordinate, its options. */
+    record KotlinPluginUse(String id, Coordinate coordinate, List<String> options) {}
+
     /**
      * The Kotlin compiler plugins {@code m} compiles with, as jk's {@code PlannerLang} finds them:
      * the carried build plugins' contributions (Spring's all-open, no-arg) and its own {@code
-     * [[kotlin-plugins]]}, a plugin without a version taking the compiler's. Each jar is fetched
-     * through the member's repositories; where the lock has a {@code [[plugin]]} row for it the jar
-     * must have that row's digest. The jar's digest keys the compile.
+     * [[kotlin-plugins]]}, a plugin without a version taking the compiler's ({@code version}).
      */
-    static List<KotlinPlugin> kotlinPlugins(Members.Member m, Resolutions.Resolved r, String version, RepoGroup repos)
-            throws IOException, InterruptedException {
+    static List<KotlinPluginUse> kotlinPluginUses(Members.Member m, Lockfile lock, String version) {
         JkBuild b = m.build();
-        List<KotlinPlugin> out = new ArrayList<>();
+        List<KotlinPluginUse> out = new ArrayList<>();
         for (PluginContributions.KotlinPluginUse use :
-                PluginContributions.kotlinPlugins(b, m.dir(), version, r.lock().classpathModules())) {
-            out.add(new KotlinPlugin(
-                    use.id(), fetch(r, repos, use.group(), use.artifact(), use.version()), use.options()));
+                PluginContributions.kotlinPlugins(b, m.dir(), version, lock.classpathModules())) {
+            out.add(new KotlinPluginUse(
+                    use.id(), Coordinate.of(use.group(), use.artifact(), use.version()), use.options()));
         }
         for (var decl : b.build().kotlinPlugins()) {
             String[] parts = decl.coordinate().split(":");
             String v = parts.length == 3 ? parts[2] : version;
-            out.add(new KotlinPlugin(decl.id(), fetch(r, repos, parts[0], parts[1], v), decl.options()));
+            out.add(new KotlinPluginUse(decl.id(), Coordinate.of(parts[0], parts[1], v), decl.options()));
         }
         return out;
     }
 
-    private static Path fetch(Resolutions.Resolved r, RepoGroup repos, String group, String artifact, String version)
+    /**
+     * The Kotlin compiler plugins {@code m} compiles with ({@link #kotlinPluginUses}), each jar
+     * fetched through the member's repositories with the digest the lock's {@code [[plugin]]} row
+     * pins ({@link CompilerPins}): a jar the compiler loads is code jk runs, so one the lock does not
+     * pin is refused, never fetched by its version alone. The jar's digest keys the compile.
+     */
+    static List<KotlinPlugin> kotlinPlugins(Members.Member m, Resolutions.Resolved r, String version, RepoGroup repos)
             throws IOException, InterruptedException {
-        Coordinate c = Coordinate.of(group, artifact, version);
-        String pinned = null;
-        for (Lockfile.PluginEntry row : r.lock().plugins()) {
-            if (row.coordinate().equals(c.module()) && row.version().equals(version)) pinned = row.sha256Hex();
+        List<KotlinPlugin> out = new ArrayList<>();
+        for (KotlinPluginUse use : kotlinPluginUses(m, r.lock(), version)) {
+            out.add(new KotlinPlugin(use.id(), fetch(r.lock(), repos, use.coordinate()), use.options()));
         }
-        var hit = pinned == null ? repos.tryFetchArtifact(c) : repos.tryFetchArtifact(c, pinned);
+        return out;
+    }
+
+    private static Path fetch(Lockfile lock, RepoGroup repos, Coordinate c) throws IOException, InterruptedException {
+        String pinned = CompilerPins.pinned(lock, c);
+        if (pinned == null) {
+            throw new IOException("the Kotlin compiler plugin " + c.toGav()
+                    + " is not pinned by digest in jk-lock.toml: run `jk lock`, which pins it");
+        }
+        var hit = repos.tryFetchArtifact(c, pinned);
         if (hit.isEmpty()) {
-            throw new IOException("cannot fetch the Kotlin compiler plugin " + group + ":" + artifact + ":" + version
-                    + (pinned == null ? "" : " with the digest jk-lock.toml pins") + " from any repository");
+            throw new IOException("cannot fetch the Kotlin compiler plugin " + c.toGav()
+                    + " with the digest jk-lock.toml pins from any repository");
         }
         return hit.get().fetched().cachePath();
     }
