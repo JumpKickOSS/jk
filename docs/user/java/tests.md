@@ -54,6 +54,14 @@ A suite's classes share test JVMs (as many as the machine's cores and the record
 (which `jk import` maps to it): a suite whose `jvm-args` size the heap for one class at a time
 (commons-io's `-Xmx25M`) needs it; a JVM per class costs a JVM start per class.
 
+**Which JDK.** A member's tests run on an installed JDK of their own line (their level, never below
+17), else the nearest newer one. `[java] jdk = { version = "24" }` raises that line (a suggestion;
+`required = true` makes it exactly that line, downloaded when absent). `[java.test] jdk = 21` names
+the tests' line apart from the `jdk` table, softly: the table then speaks for the compile alone.
+`jk import` writes it from Surefire's `<jdkToolchain>` where a `<toolchains>` JDK compiles the
+module (guava: compiled for 24, tested on the JDK Maven runs on). A JDK older than the line is never
+taken; when none at or above it can be had, the plan says so as an error.
+
 A test JVM that prints nothing for `[test] idle-timeout` (default 10 minutes, stretched by the
 machine's load, for a JVM that pulls classes; 30 for a suite in one JVM) is taken for hung: its
 threads are dumped, each test it was running fails by name with the stack its thread stood at

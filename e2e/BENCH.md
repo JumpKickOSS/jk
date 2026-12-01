@@ -4621,3 +4621,54 @@ Gradle model query started (mockito's build logic is Kotlin) and that outlived i
 The query now compiles it in Gradle's own single-use daemon (`kotlin.compiler.execution.strategy
 =in-process`): mockito's build **450 MiB** (12.6 s), its import 3,199 / 3,113 → 2,116 MiB at the
 same wall (109.5 / 106.1 → 109.1 s), its test 1,395 MiB (a third run; 1,197 and 1,698 above).
+
+## Branch `import2`: which JDK `jk import` reads a Maven build as; Surefire's `jdkToolchain`; jar and source-set excludes (2026-12-01, worker S44)
+
+Tickets JK-JADQ7, JK-REZ06, JK-7Q6WE, JK-FH06R. BocaBox (24 cores, 30 GiB), the real binaries
+from this branch, the pack assembled from it, private homes and stores, `~/.jdks` linked (temurin
+17, 21, 25, 26, 27), every heavy step under `/var/tmp/jkd-heavy.lock` (other workers' gates queued
+beside it). Single runs; one-minute load in brackets. Before: main `5d88f462` through the same
+binaries (the imports and the guava-gwt jar on BocaBox this session; assertj's figures are main's
+last scoreboard row, `bocaminipc-2`, Maven on temurin-21).
+
+**The rule** (`ImportJdk`): the runtime the project names (`.sdkmanrc` `java=`, `.java-version`,
+`.tool-versions` `java`), else the oldest LTS at or above every compiler level and enforcer
+`requireJavaVersion` lower bound its modules declare (a module a `<toolchains>` JDK compiles does
+not count) and 17, held under an enforcer upper bound. Never the JDK the pack host runs on, nor the
+JDKs installed here. `<jdk>` activations, `${java.version}` and `${java.specification.version}`
+see it; the report's first line says which JDK and why, and the profiles an import JDK, the OS or a
+property activated (an ancestor's once, with its coordinates). The proposed "newest installed LTS"
+was rejected on the evidence: on this machine it is 25, which is the very cause of JK-JADQ7
+(assertj's `(,24)` modules out) and JK-REZ06 (commons-parent's `[21,)` Checkstyle 13.4.0).
+
+| what | before (main) | after (this branch) |
+|---|---|---|
+| assertj: JDK evaluated as | the pack host's (25) | 21 (`assertj-tests`' `maven.compiler.release` 21; its CI builds on 21) |
+| assertj: members | 10 (no groovy, kotlin, osgi) | 13: `assertj-core-groovy`, `-kotlin`, `-osgi` added, as Maven on 21 builds them |
+| assertj: `jk import` | 4.1 s (2.7, `bocaminipc-2`) | 4.0 s (3.5): the reactor is walked twice (once on 17 to read its levels) |
+| assertj: `jk build -S` | green, 23.2 s (2.5) | green, 13 members, 21.3 s (3.2), peak 795 MiB |
+| assertj: `jk test` (passed / failed / skipped) | 20,511 / 0 / 36 | 20,480 / 24 / 45, 34.3 s (2.8), peak 3,289 MiB |
+| assertj: Maven on temurin-21 (same run) | 20,498 / 0 / 46 | 20,498 / 0 / 46; build 142.8 s (5.5), test 42.8 s (1.3) |
+| assertj: graph, `Assertions.assertThat` | exact, complete, 8,394 sites (`graphdone`) | exact, **not complete**: 8,405 bound + 291 ambiguous, all in `assertj-core-groovy`'s 3 Groovy files; 2.1 s, 1 ask, jkd 162 MiB |
+| commons-io: imported `checkstyle-version` | 13.4.0 (`java-21-up` of commons-parent, read on 25) | 12.3.1 (`java-17-20`, read on 17, as Maven on 17) |
+| commons-io: `jk build -S` as imported (lint included) | — | green, 20.5 s; Checkstyle 4.0 s, PMD 2.1 s, SpotBugs 5.8 s steps |
+| guava: JDK evaluated as | 25 | 17 (`<target>` 8, the toolchain's 24 compiles and does not count) |
+| guava-tests: tests' JDK | temurin-25.0.4.1 (`jdk = { version = "24" }` read as the tests' line) | temurin-17.0.20.1: `[java.test] jdk = 17` from Surefire's `jdkToolchain` = `${java.specification.version}`; `[java] jdk` 24 stays the compile's |
+| guava-gwt jar | 36 entries, with `ForceGuavaCompilation.gwt.xml`, `ForceGuavaCompilationEntryPoint.java`, `DummyJavadocClass.java` | 33 entries, none of the three (`[java.jar] exclude` from the jar plugin's `<excludes>`) |
+| Gradle `sourceSets { main { java { exclude(…) } } }` | not imported: the excluded file compiled and failed the build | `[java.build] exclude-src`; the build passes (`TestJavaImportGradleBuild`) |
+
+assertj's counts module by module against Maven's on 21: equal everywhere (groovy 5, kotlin 14/2,
+junit4 5, spring-boot 2, testng 5, core-tests 2,785/4, guava-tests 366, performance 2/11) but three:
+- `assertj-core`: 17,341 cases against Maven's 17,343, 27 skipped against 29: jk runs its tests on
+  17 (its level 8, the runner's floor), Maven on the JDK it runs on (21); not changed here.
+- `assertj-core`'s 24 failures are all `Convert_Junit_Assertions_To_Assertj_Test` and
+  `Convert_Junit5_Assertions_To_Assertj_Test` (12 each): the known race of the two writing one temp
+  file when the suite is split over JVMs (JK-MRAHG, `docs/design/leases.md`), not a new member's.
+- `assertj-core-osgi`: Maven's Surefire skips it (`<skipTests>`; its tests run inside an OSGi
+  framework under bnd-testing at `integration-test`); jk runs its 7 cases on the class path (6
+  pass, 1 skipped). The import reports the skip ("maven-surefire-plugin skips tests: not
+  imported").
+
+Losses: the graph answer on assertj is no longer complete (Groovy calls to the overloaded
+`assertThat` are matched by name: a follow-up), assertj-core's two cases on 17, and the import's
+second reactor walk (within noise here: 4.0 s).

@@ -1654,6 +1654,26 @@ with unit tests in the importer, the lint plugin and the pack host. Not done: th
 no excluded files (its wire format lists roots, not files), Gradle's `sourceSets` `exclude` is not
 imported, and the phase an imported lint runs in is the owner's call (scoreboard ticket 54).
 
+Branch `import2` (worker S44, 2026-12-01; JK-JADQ7, JK-REZ06, JK-7Q6WE, JK-FH06R;
+`docs/scoreboard.md` fixes 43 to 46, `e2e/BENCH.md` "Branch `import2`"). `jk import` reads a Maven
+build as running on one JDK and says which, first in its report: the runtime the project names
+(`.sdkmanrc`, `.java-version`, `.tool-versions`), else the oldest LTS at or above every declared
+compiler level and enforcer `requireJavaVersion` (a toolchain-compiled module aside) and 17, never
+the JDK the pack host runs on nor what is installed, so a re-import reads the same build
+(`ImportJdk`; the reactor is walked once on 17 to read its levels, then imported on the JDK they
+pick). `<jdk>` activations and `${java.version}` see that JDK, and the profiles it, the OS or a
+property activated are listed: assertj's `(,24)` groovy, kotlin and osgi modules are members (13,
+build green, counts Maven's on 21 module by module but assertj-core's 2 cases on 17 and osgi's 7
+Maven skips), commons-io's Checkstyle is 12.3.1 as on 17. Surefire's `jdkToolchain` is
+`[java.test] jdk` (new: the tests' line apart from the `jdk` table, softly), so guava-tests run on
+17 while `[java] jdk` 24 stays the compile's; maven-jar-plugin's `<excludes>` are `[java.jar]
+exclude` (guava-gwt's jar as Maven's); a Gradle source set's `include`/`exclude` are `include-src`
+/ `exclude-src`. Tests that fail on main: `TestJavaImportJdkProfiles`, `TestJavaImportCompilerExcludes`,
+`TestJavaImportGradleBuild`, with unit tests in the importer and `TestJdkTest`. Losses: assertj's
+graph answer is no longer complete (291 Groovy calls matched by name, scoreboard ticket 56). Not
+done: Surefire's `<skipTests>` (ticket 57), the tests' JDK of a build without a toolchain (ticket
+58), maven-source-plugin's `<excludes>` (ticket 59), Gradle's own JDK choice for its model query.
+
 **The graph's memory** (branch `graph-disk`; `e2e/BENCH.md`, "The graph's memory"; in-process
 figures). Done: Go's syntactic tier parses with `go/parser` (650 files: 0.13–0.17 s and a 20 MiB
 heap against tree-sitter's 1.5–1.7 s and ~900 MiB), so indexing this repository peaks at 247–258

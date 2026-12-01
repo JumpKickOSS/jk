@@ -37,6 +37,16 @@ repo, ide, vscode, sync, bsp (`packs/java/pack.json` `verbs`; `cmd/jk/harness.go
 `jk new` (alias `create`) and `jk init` make a project from a template (`jk template list`).
 `jk import` writes `jk.toml` from a Maven or Gradle build.
 
+A Maven build is read as Maven on one JDK would read it, and the import says which ("evaluated as
+JDK 21 (…)", first in its report, with the profiles that JDK, the OS or a property activated): the
+runtime the project names (`.sdkmanrc`'s `java=`, `.java-version`, `.tool-versions`), else the
+oldest long-term-support line at or above every compiler level and enforcer `requireJavaVersion`
+its modules declare (a module a `<toolchains>` JDK compiles does not count) and 17. Never the JDK the
+import itself runs on, nor what this machine has installed, so a re-import of the same tree reads
+the same build. `<jdk>` profile activations, `${java.version}` and `${java.specification.version}`
+see that JDK: assertj's `(,24)` integration modules are members, as under Maven on 21. To read the
+build as another JDK, put a `.java-version` at its root.
+
 ## The everyday verbs
 
 | Verb | What |
@@ -57,7 +67,7 @@ manifest: [manifest.md](manifest.md).
 
 The harness's JVM host runs on JDK 25 or newer, which jkd finds on the machine or in its store.
 `[java] version = N` is the language level (`--release N`); the newest JDK compiles for older
-levels. Tests run on the member's JDK. `jk toolchain list|install|ensure|home|pin|uninstall|verify`
+levels. Tests run on a JDK of their own line, or `[java.test] jdk` ([tests.md](tests.md)). `jk toolchain list|install|ensure|home|pin|uninstall|verify`
 manages installs; `jk jdk …` is the same with the kind filled in.
 
 ## Quarkus

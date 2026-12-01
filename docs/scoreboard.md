@@ -375,6 +375,23 @@ repository, Temurin 17): commons-text pass (0 Checkstyle violations) in 78 s, co
 (warm repository), the reference green, so the failures were jk's. JK-179XN's question of which
 phase lint belongs in (build, `jk guard` or a verify) is left to the owner (ticket 54).
 
+Fixes 43 to 46 (branch `import2`, worker S44, 2026-12-01, the Go jk on BocaBox, single runs; `e2e/BENCH.md` "Branch `import2`"):
+
+| fix | what | rows it moved | where | test |
+|---|---|---|---|---|
+| 43 | `jk import` read a Maven build as running on the JDK the pack host runs on (25): `<jdk>` profiles and `${java.version}` saw 25. It now reads it as the runtime the project names (`.sdkmanrc`, `.java-version`, `.tool-versions`), else the oldest LTS at or above every declared compiler level and enforcer `requireJavaVersion` (toolchain-compiled modules aside) and 17, says so first in the report, and lists the profiles that JDK, the OS or a property activated (JK-JADQ7, JK-REZ06) | assertj: 10 → 13 members (its `(,24)` groovy, kotlin, osgi modules, as Maven on 21); commons-io: Checkstyle 13.4.0 → 12.3.1 (Maven's on 17), builds as imported | `server/toolchain` `ImportJdk`, `EffectiveModel`, `ReactorModelResolver`, `PomImporter` | `PomImportJdkTest`, `TestJavaImportJdkProfiles` |
+| 44 | A `<toolchains>` JDK became the member's `jdk`, which the pack reads as the tests' line; Surefire's `jdkToolchain` was not read. Surefire's `jdkToolchain` is now `[java.test] jdk` (a new key: the tests' line, soft, apart from the `jdk` table, which then speaks for the compile alone) (JK-7Q6WE) | guava: guava-tests on temurin-25 → temurin-17, the JDK the build is read as (Surefire's `${java.specification.version}`) | `TestPlugins.jdkToolchain`, `PH/TestJdk`, `BuildBlock.testJdk`, `ManifestBuildTable` | `PomImportJdkTest`, `TestJdkTest` |
+| 45 | maven-jar-plugin's `<excludes>` (its configuration and `default-jar` execution) are `[java.jar] exclude` (JK-FH06R) | guava-gwt's jar: 36 → 33 entries, `ForceGuavaCompilation*` and `DummyJavadocClass*` out as in Maven's | `PluginFacts.jarExcludes` | `PomPackagingImportTest`, `TestJavaImportCompilerExcludes` |
+| 46 | A Gradle source set's Java `include`/`exclude` patterns (`main`, `test`) are `[java.build]` / `[java.test]` `include-src` / `exclude-src` (JK-FH06R) | none of the scoreboard's Gradle rows declares one; a fixture's excluded file no longer fails the build | `jk-import-model.init.gradle`, `GradleModel.SourceSet`, `GradleModuleSettings.sourceGlobs` | `GradleModelImporterTest`, `TestJavaImportGradleBuild` |
+
+assertj after fix 43, against Maven on temurin-21 in the same run: 20,480 passed, 24 failed, 45
+skipped against 20,498 / 0 / 46. Equal module by module except `assertj-core` (17,341 cases against
+17,343: its tests run on 17, Maven's on 21; its 24 failures are JK-MRAHG's race, the two
+`Convert_Junit*_Assertions_To_Assertj_Test` classes writing one temp file across split JVMs) and
+`assertj-core-osgi` (Maven's Surefire skips it, its tests run under bnd-testing at
+`integration-test`; jk runs its 7 on the class path, 6 pass). The graph answer is exact but no
+longer complete: 291 calls in the Groovy module's three files are matched by name (ticket 56).
+
 ## Branch `gowall` (2026-11-30): the Go rows against the go command
 
 Tickets JK-4X356, JK-WW689, JK-YH35Y, JK-7G5MD, JK-2MH5A. Where the time went and what changed
@@ -695,3 +712,18 @@ JK-PKE6F passed 3 times each beside a 24-thread burner (load 26) and beside a 4 
     JK_E2E_SCOREBOARD_REF=1 go test ./e2e -count=1 -timeout 0 -v -run
     'TestRealProjects/quarkus-getting-started$'`. The rendered table above is the clean run's and
     is not edited here.
+56. **Groovy calls to an overloaded Java method are matched by name** (branch `import2`): assertj's
+    `assertj-core-groovy` (a member since fix 43) holds 291 calls to `Assertions.assertThat`, all
+    graded ambiguous, so the answer that was exact and complete is no longer complete. Statically
+    typed Groovy (`@CompileStatic`) or the Groovy compile's resolved call targets could bind them.
+57. **Surefire's `<skipTests>` runs nothing under Maven, everything under jk** (branch `import2`):
+    `assertj-core-osgi`'s tests run in an OSGi framework under bnd-testing at `integration-test`;
+    jk runs them on the class path (6 pass). A suite the default `jk test` leaves out, or a key for
+    it, would match `mvn test`.
+58. **The tests' JDK of a Maven build without a toolchain** (branch `import2`): Maven runs them on
+    the JDK it runs on (the JDK the import now reads the build as, 21 for assertj); jk on their own
+    line (17 for assertj-core's level 8): 2 of assertj-core's cases differ. Whether the import
+    should write `[java.test] jdk` = that JDK for every member is the owner's call.
+59. **maven-source-plugin's `<excludes>` are not imported** (branch `import2`): guava-gwt's
+    sources jar still holds `ForceGuavaCompilation*` and `DummyJavadocClass*` (3 entries), which
+    Maven's leaves out.

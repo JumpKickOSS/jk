@@ -350,7 +350,14 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   `[java.test]` `include-src`/`exclude-src`, one source function for the compiles and javadoc), and commons-text and commons-io build as imported with their lint (Checkstyle's
   suppressions file applied as maven-checkstyle-plugin applies it; each lint tool's own source
   roots), as Maven's own `checkstyle:check pmd:check spotbugs:check` pass there. Which phase an
-  imported lint should run in is open (scoreboard ticket 54).
+  imported lint should run in is open (scoreboard ticket 54). On branch `import2` (JK-JADQ7,
+  JK-REZ06, JK-7Q6WE, JK-FH06R; fixes 43 to 46, BocaBox): the import reads a Maven build as on the
+  JDK the project names, else the oldest LTS for its declared levels (never the pack host's), and
+  says which: assertj has its 13 members (groovy, kotlin, osgi as Maven on 21; 20,480 passed, the
+  24 failures JK-MRAHG's race; its graph answer exact but not complete for 291 Groovy calls),
+  commons-io's Checkstyle is 12.3.1 as on 17; Surefire's `jdkToolchain` is `[java.test] jdk`
+  (guava-tests on 17, the compile's toolchain 24 kept); the jar plugin's `<excludes>` and Gradle's
+  source-set patterns are imported.
   **Graph answers** (branch `graphdone`, JK-YRDZ4, `bocaminipc-2`, loads 3–11): assertj exact and
   complete on the first ask (3.9 s), mockito after 21.6 s and hoplite after 70.7 s (jkd compiles
   the members a build's `-m` left out, idle-only); guava not complete for one named cause

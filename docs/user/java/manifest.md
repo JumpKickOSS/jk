@@ -29,8 +29,9 @@ top level is pointed at its place: `[dependencies]` gets "did you mean [java.dep
 | `[java.managed-dependencies]`, `[java.repositories]` | Managed versions, repositories |
 | `[java.javac]`, `[java.javac.plugins.<Name>]` | Compiler options and plugins (Error Prone, NullAway) |
 | `[java.build]` | `extra-src` (more source roots), `include-src` and `exclude-src` (which main sources compile, below) |
+| `[java.jar]` | `exclude`: globs over entry names the jar leaves out (the jar plugin's `<excludes>`, Gradle's `jar { exclude(…) }`) |
 | `[java.application]` | `main` (what `jk run` starts), `jvm-args`, `assembly`, `lib-dir` |
-| `[java.test]` | JVM half of testing: `jvm-args`, `system-properties`, `fixtures`, … |
+| `[java.test]` | JVM half of testing: `jvm-args`, `system-properties`, `fixtures`, `jdk` (the tests' Java line, [tests.md](tests.md)), … |
 | `[java.publish]` | POM metadata, `repository`, `hold` |
 | `[java.format]` | Per-language style, import order |
 | `[java.<plugin-id>]` | A build plugin's table: `[java.antlr]`, `[java.protobuf]`, `[java.spring-boot]`, … |
@@ -43,7 +44,8 @@ otherwise: `[java.build] include-src` narrows the main compile to the files its 
 for the tests. A glob is over a file's path under the root it is in (`src/main/java`, an
 `extra-src` root), `**/` also matching at the root, a trailing `/` a whole directory: what
 maven-compiler-plugin's `<includes>`, `<excludes>`, `<testIncludes>` and `<testExcludes>` say, and
-what `jk import` writes from them (guava-gwt: `exclude-src = ["**/ForceGuavaCompilation*"]`). The
+what `jk import` writes from them (guava-gwt: `exclude-src = ["**/ForceGuavaCompilation*"]`), and
+from a Gradle source set's `java { include(…) exclude(…) }` (`main` and `test`). The
 compile, the Kotlin and Groovy compiles that read the Java beside them, the javadoc and `jk guard`
 take the same files; in the code graph a left-out file has syntactic facts only.
 
