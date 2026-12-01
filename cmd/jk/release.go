@@ -17,6 +17,7 @@ import (
 
 	"jumpkick.build/jk/internal/cli/args"
 	"jumpkick.build/jk/internal/cli/output"
+	"jumpkick.build/jk/internal/releasetree"
 	"jumpkick.build/jk/internal/tui"
 	"jumpkick.build/jk/internal/workspace"
 	"jumpkick.build/jk/protocol"
@@ -75,12 +76,7 @@ func readRelease(manifest string) (releaseSettings, error) {
 }
 
 // releaseTag is the tag a release carries: [release] tag with {version} replaced, else v<version>.
-func releaseTag(template, version string) string {
-	if template == "" {
-		template = "v{version}"
-	}
-	return strings.ReplaceAll(template, "{version}", version)
-}
+func releaseTag(template, version string) string { return releasetree.Tag(template, version) }
 
 var plainVersion = regexp.MustCompile(`^(\d+)\.(\d+)\.(\d+)$`)
 
@@ -337,8 +333,10 @@ func (c *client) cmdRelease(ctx context.Context, inv *args.Invocation) int {
 		return emit(plan, "Would release "+version+steps)
 	}
 
-	// Build, test and install the declared version.
+	// Build, test and install the declared version: the release being cut, before its tag exists
+	// (so its artifacts carry the declared version, not a snapshot's).
 	req := c.buildRequest(inv)
+	req.Cut = true
 	if code := c.runJobAt(ctx, inv, "install", "Install", dir, req); code != tui.ExitOK {
 		return code
 	}
@@ -625,7 +623,7 @@ func (c *client) releaseUndo(ctx context.Context, inv *args.Invocation, git gitR
 		}
 	}
 	// jk.toml declares the released version again: the packs take its artifacts back out.
-	if code := c.runJobAt(ctx, inv, "uninstall", "Uninstall", dir, &protocol.BuildRequest{}); code != tui.ExitOK {
+	if code := c.runJobAt(ctx, inv, "uninstall", "Uninstall", dir, &protocol.BuildRequest{Cut: true}); code != tui.ExitOK {
 		return fail(code, "dropped the version commit but could not uninstall "+cut.version+"; tag "+cut.tag+" is kept, run `jk release --undo` again")
 	}
 	if err := git.run("tag", "-d", cut.tag); err != nil {

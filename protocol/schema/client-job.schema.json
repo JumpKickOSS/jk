@@ -146,6 +146,14 @@
           },
           "description": "The members' build variants this request selects: each <dimension>=<value>, or a bare value where a member has one dimension, in the pack's spelling; empty builds each dimension's default."
         },
+        "cut": {
+          "type": "boolean",
+          "description": "A request of jk release's own (its install, the publish it checks, the uninstall of --undo): it builds the release being cut, whatever the tree."
+        },
+        "release": {
+          "type": "boolean",
+          "description": "jkd's verdict on the request it hands the packs (a client's value is replaced): the build ships the version the manifest declares (a clean checkout of its release tag, jk release's own jobs, jk publish outside git), not a snapshot of the next release."
+        },
         "startupCache": {
           "type": "boolean",
           "description": "Also train each program's startup cache (an ahead-of-time cache recorded from a run of the program), beside its package."

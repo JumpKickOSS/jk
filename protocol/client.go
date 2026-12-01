@@ -245,11 +245,19 @@ type BuildRequest struct {
 	Variants []string `json:"variants,omitempty"`
 	// StartupCache asks the build to also train each program's startup cache (the harness's
 	// form: an ahead-of-time cache recorded from a run of the program), beside its package.
-	StartupCache bool         `json:"startupCache,omitempty"`
-	TargetDir    string       `json:"targetDir,omitempty"`
-	CacheDir     string       `json:"cacheDir,omitempty"`
-	Progress     string       `json:"progress,omitempty"`
-	Packs        PackSections `json:"packs,omitempty"`
+	StartupCache bool `json:"startupCache,omitempty"`
+	// Cut marks a request of jk release's own (its install, the publish it checks, the uninstall
+	// of --undo): it builds the release being cut, whatever the tree.
+	Cut bool `json:"cut,omitempty"`
+	// Release is jkd's verdict on the request it hands the packs, and a client's value is
+	// replaced: the build ships the version the manifest declares (a clean checkout of its
+	// release tag, jk release's own jobs, jk publish outside git), not a snapshot of the next
+	// release. What a snapshot means for an artifact's name is the pack's.
+	Release   bool         `json:"release,omitempty"`
+	TargetDir string       `json:"targetDir,omitempty"`
+	CacheDir  string       `json:"cacheDir,omitempty"`
+	Progress  string       `json:"progress,omitempty"`
+	Packs     PackSections `json:"packs,omitempty"`
 	// Publish is where and how the publish verb sends the members' artifacts.
 	Publish *PublishRequest `json:"publish,omitempty"`
 	// Audit is how the audit verb judges the locked packages' advisories.

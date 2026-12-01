@@ -18,6 +18,7 @@ import (
 	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/phases"
 	"jumpkick.build/jk/internal/proc"
+	"jumpkick.build/jk/internal/releasetree"
 	"jumpkick.build/jk/internal/rpc"
 	"jumpkick.build/jk/internal/sched"
 	"jumpkick.build/jk/internal/workspace"
@@ -174,6 +175,20 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 	}
 	if len(members) == 0 {
 		return configFailure(emit, errors.New("nothing to build: no selected member belongs to a pack")), nil
+	}
+	// A release build or a snapshot, one rule for every front (releasetree): the packs read the
+	// verdict from the request, and a publish ships only a release.
+	if verb != "lock" {
+		v := releaseVerdict(ctx, w, verb, req.Cut)
+		req.Release = v.Release
+		if verb == "publish" {
+			if why := v.PublishRefusal(ctx); why != "" {
+				return configFailure(emit, errors.New(why)), nil
+			}
+		}
+		if v.Line != "" {
+			emit(&protocol.Note{Text: v.Line})
+		}
 	}
 
 	env := newJobEnv(maps.Clone(job.Request.Env), p.cfg.Env()).withoutSecrets(verb)
@@ -542,4 +557,26 @@ func someMemberResolved(pe *pack.PlanError, members []pack.Member) bool {
 		}
 	}
 	return false
+}
+
+// releaseVerdict is what verb builds of workspace w: the release its root manifest declares or a
+// snapshot (releasetree.Decide), cut true for jk release's own jobs.
+func releaseVerdict(ctx context.Context, w *workspace.Workspace, verb string, cut bool) releasetree.Verdict {
+	kind := releasetree.Build
+	switch {
+	case cut:
+		kind = releasetree.Cut
+	case verb == "publish":
+		kind = releasetree.Publish
+	}
+	version, template := "", ""
+	if m := w.Manifest; m != nil {
+		version = m.Version
+		for _, l := range m.Lanes {
+			if t, ok := l.Value.(map[string]any); ok && l.Name == "release" {
+				template, _ = t["tag"].(string)
+			}
+		}
+	}
+	return releasetree.Decide(ctx, w.Root, version, template, kind)
 }
