@@ -1672,7 +1672,7 @@ its events file. Found: the tests run on a daemon thread (commons-lang's
 `testNewThreadNoDaemonFlag`, scoreboard ticket 52, JK-GETMB); a POM's compiler `<excludes>` are
 not imported (guava's guard, ticket 53, JK-XZP48). The table's guava (8 failures) and mockito-core
 (1) cells are `96a567b8`'s: both fixed on main since (fixes 39 and 40, branches `excludes` and
-`member-wins`, measured on BocaBox), not yet re-measured on `bocaminipc-2`.
+`member-wins`, measured on BocaBox), re-measured on `bocaminipc-2` in branch `board2` (below).
 
 Branch `importfacts` (worker S41, 2026-12-01; JK-XZP48, JK-179XN; `docs/scoreboard.md` fixes 41
 and 42, `e2e/BENCH.md` "Branch `importfacts`"). `jk import` writes maven-compiler-plugin's
@@ -1712,6 +1712,18 @@ exclude` (guava-gwt's jar as Maven's); a Gradle source set's `include`/`exclude`
 graph answer is no longer complete (291 Groovy calls matched by name, scoreboard ticket 56). Not
 done: Surefire's `<skipTests>` (ticket 57), the tests' JDK of a build without a toolchain (ticket
 58), maven-source-plugin's `<excludes>` (ticket 59), Gradle's own JDK choice for its model query.
+
+Branch `board2` (worker S52, 2026-12-01; `docs/scoreboard.md` "The table", `e2e/BENCH.md` "Branch
+`board2`"): the clean scoreboard on main `60b6e0ed`, all eighteen projects and every system on
+`bocaminipc-2`, traced, one run each (loads 1–8), no harness change. All eighteen build as imported
+and pass `jk guard`; 13 test green (guava at Maven's 1,723,780/0/519, mockito-core 2213/0/74,
+assertj 20504/0/45 over 13 members, quarkus 2/0/0), four fail as their own tool does, gson's 2
+are tickets 29 and 44; none is red where its own tool is green. The table's earlier caveats
+(guava's 8, mockito-core's 1, commons-lang's daemon thread, guava's guard, the Commons lint) are
+gone from the cells. Worse than `96a567b8`'s run: assertj's test wall 44.8 → 54.3 s (13 members).
+Found: compiler-excluded files keep guava's graph answer mixed (scoreboard ticket 60); Quarkus's
+build 1.6× Maven's wall and 1.45× its peak (61); imported lint runs three tool JVMs at once, each
+under a plugin JVM (62). jkd stayed under 180 MiB over guava's 1.7 million cases.
 
 **The graph's memory** (branch `graph-disk`; `e2e/BENCH.md`, "The graph's memory"; in-process
 figures). Done: Go's syntactic tier parses with `go/parser` (650 files: 0.13–0.17 s and a 20 MiB

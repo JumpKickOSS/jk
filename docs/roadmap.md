@@ -347,42 +347,23 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   answer after `jk build` now has the exact facts of what was built (cobra 14 of 14 verified, was
   syntactic for 10 s; go-sqlite3 12 verified, was 0 of 213), `jk code find` takes dotted names and
   `jk agents` keeps a symlinked `CLAUDE.md` (branch `smallbugs`).
-- **Real projects: started, most blocked** (`docs/scoreboard.md`, branch `scoreboard`, ticket
-  JK-C6CFR). **Main's clean run** (branch `board`, worker S30, main `96a567b8`: all eighteen in one run on
-  `bocaminipc-2`, every cell from the test, none carried from a branch): 17 build (quarkus not, its
-  battery, carried since branch `quarkus`: builds and tests 2/0/0 as Maven, scoreboard note 55; commons-text and commons-io only without their imported `[java.lint]`); 10 test green
-  (assertj among them), 3 fail as their own tool does here (hoplite, sentry-go, caddy), 4 are red
-  where it is green: commons-lang (its 9 time-zone cases as Maven's, and one more: the tests run
-  on a daemon thread, scoreboard ticket 52, JK-GETMB), gson 2, guava 8 (Surefire's excludes not
-  imported), mockito-core 1; guava's guard fails on guava-gwt (compiler excludes not imported,
-  ticket 53, JK-XZP48). Fixed on main since, measured on BocaBox and not yet re-measured on the
-  scoreboard machine: guava's 8 (fix 39, main `a003a90b`: 1,723,779/1/519; fix 40, main
-  `afd33403`: 1,723,780/0/519, Maven's) and mockito-core's 1 (fix 39: 2213/0/74). On branch
-  `importfacts` (JK-XZP48, JK-179XN; fixes 41 and 42, measured on the Fedora desktop): guava's
-  guard passes (the compiler's `<excludes>`/`<includes>` imported as `[java.build]` and
-  `[java.test]` `include-src`/`exclude-src`, one source function for the compiles and javadoc), and commons-text and commons-io build as imported with their lint (Checkstyle's
-  suppressions file applied as maven-checkstyle-plugin applies it; each lint tool's own source
-  roots), as Maven's own `checkstyle:check pmd:check spotbugs:check` pass there. Which phase an
-  imported lint should run in is open (scoreboard ticket 54). On branch `import2` (JK-JADQ7,
-  JK-REZ06, JK-7Q6WE, JK-FH06R; fixes 43 to 46, BocaBox): the import reads a Maven build as on the
-  JDK the project names, else the oldest LTS for its declared levels (never the pack host's), and
-  says which: assertj has its 13 members (groovy, kotlin, osgi as Maven on 21; 20,480 passed, the
-  24 failures JK-MRAHG's race; its graph answer exact but not complete for 291 Groovy calls),
-  commons-io's Checkstyle is 12.3.1 as on 17; Surefire's `jdkToolchain` is `[java.test] jdk`
-  (guava-tests on 17, the compile's toolchain 24 kept); the jar plugin's `<excludes>` and Gradle's
-  source-set patterns are imported.
-  **Graph answers** (branch `graphdone`, JK-YRDZ4, `bocaminipc-2`, loads 3–11): assertj exact and
-  complete on the first ask (3.9 s), mockito after 21.6 s and hoplite after 70.7 s (jkd compiles
-  the members a build's `-m` left out, idle-only); guava not complete for one named cause
-  (guava-gwt's compile, JK-XZP48, whose compiler excludes branch `importfacts` now imports; not
-  re-asked since); spock-example's dynamic Groovy matched by name, as the
-  Java-only jk says too. Every incomplete answer now names its files and members.
-  commons-lang's full test run finishes in 93.7 s against Maven's 168.5 s and the Java-only jk's
-  92.7 s, peak 2.3 GiB against 2.4 and 2.6 (JK-86PPK). Against the Java-only jk it loses
-  commons-text's test by 0.7 s, three `build -S` walls where its import had resolved first, and
-  mockito's build and assertj's test peaks; against the own tool guava's test wall (744 against
-  474 s), gson's, quarkus, the Go rows by 0.1–2 s, and test peaks on commons-io (1.7 against 0.6
-  GiB), guava, assertj, commons-collections, jackson-core, gson and the Go rows. Eighteen open-source projects pinned to a tag or commit (10 Maven, 3 Gradle in Java,
+- **Real projects: all eighteen build, test and guard** (`docs/scoreboard.md`, ticket JK-C6CFR).
+  **Main's clean run** (branch `board2`, worker S52, main `60b6e0ed`: all eighteen and every system
+  in one traced run on `bocaminipc-2`, one run each, loads 1–8, every cell from the test): 18 build
+  as imported (quarkus-getting-started with its battery; commons-text and commons-io with their
+  imported `[java.lint]`); 13 test green (guava 1,723,780/0/519 and mockito-core 2213/0/74 among
+  them, assertj 20504/0/45 with its 13 members); commons-lang (the 9 time-zone cases), hoplite,
+  sentry-go and caddy fail as their own tool fails here; gson fails 2 (tickets 29, 44) where
+  Maven's own `test` stops earlier; no row is red where its own tool is green; guard green on all
+  eighteen; graph answers exact and complete on 14 (not: assertj's 291 Groovy calls, ticket 56;
+  guava's two compiler-excluded guava-gwt files read as not compiled, ticket 60; spock-example's
+  dynamic Groovy). Losses: guava's test wall 589 against Maven's 474 s; quarkus's build 38.8
+  against 24.2 s and 691 against 476 MiB (ticket 61); the Go rows 0.2–2.1 s and up to 0.55 GiB
+  (helm's build) over the go command; build peaks with imported lint over Maven's `package`
+  (commons-io 1,451 against 844 MiB, ticket 62; ticket 54); commons-io's test peak 737 against 599
+  MiB; against the Java-only jk, `build -S` walls where its import had resolved first and
+  assertj's test (54.3 against 48.3† s). Worse than `96a567b8`'s run: assertj's test wall 44.8 →
+  54.3 s (13 members, not 10). History: Eighteen open-source projects pinned to a tag or commit (10 Maven, 3 Gradle in Java,
   Kotlin and Groovy, 5 Go), each from a fresh home on `bocaminipc-1`, against their own tool and
   the Java-only jk 0.60.0 (`TestRealProjects`, opt-in). **Build and test as their own tool does:**
   commons-text, commons-collections, spring-petclinic and jackson-core as imported (branch

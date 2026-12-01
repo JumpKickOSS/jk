@@ -4349,7 +4349,7 @@ The Go rows (test wall, Go jk / `go test`): cobra 3.1 / 2.8 s, go-sqlite3 29.7 /
 `go test` at load 7). Losses and the run's judgment: `docs/scoreboard.md` "What this run says".
 This run is main `96a567b8`, before branches `excludes` and `member-wins` (above, BocaBox): guava's
 8 failures and mockito-core's 1 here are fixed on main since (guava 1,723,780/0/519, mockito-core
-2,213/0/74 on BocaBox), not yet re-measured on `bocaminipc-2`.
+2,213/0/74 on BocaBox), re-measured on `bocaminipc-2` in branch `board2` (below).
 
 ## Branch `jdkpick`: the tests' JDK is never older than their line; `-S` reads `extra-src` (2026-11-30, worker S34)
 
@@ -4770,3 +4770,40 @@ javafx-desktop, whose lock is not committed). Every `jk build` runs the tests.
   load below 2.5 (36.5–36.6 s, 1,983–2,052 MiB) the wall is level and the peak 82–151 MiB higher,
   at five times the load; no quiet A/B was run, so whether the two members cost anything at the
   peak is not shown.
+
+## Branch `board2`: the clean scoreboard on main `60b6e0ed` (2026-12-01, worker S52)
+
+`TestRealProjects`, all eighteen, every system (Go jk, the project's own tool, the Java-only jk
+0.60.0), traced (`JK_E2E_SCOREBOARD_TRACE=1`), one project at a time from fresh private homes on
+`bocaminipc-2` (7 CPUs, about 20 GiB, nothing else running: idle at the start, loads 1–5 for the
+JVM rows, 1–8 for the Go rows), 2026-12-01 08:44 – 10:16 UTC; Maven 3.9.11, Temurin 17.0.21,
+21.0.12.1 and 25.0.5, Gradle `--no-scan`. The table is `docs/scoreboard.md`'s, rendered by
+`TestRealProjectsTable`; **one run each**, no harness change. The test step, Go jk / own tool /
+Java-only jk (`96a567b8`'s run of 2026-11-30 in brackets where it moved beyond noise):
+
+| project | test wall, s | test peak, MiB | cases, Go jk (own tool) |
+|---|---|---|---|
+| commons-lang | 95.1† / 167.2† / 92.0† | 2,244 / 2,343 / 2,467 | 85478/9/15 (85475/9/17) (was 85477/10/15) |
+| commons-text | 16.8 / 27.8 / 19.3 (18.5 / 28.3 / 17.8) | 2,374 / 3,116 / 3,159 | 1832/0/6 (1833/0/5) |
+| commons-io | 168.2 / 297.9 / red | 737 / 599 / — (1,754 / 622) | 6274/0/26 (6274/0/26) |
+| commons-collections | 58.0 / 119.1 / 59.0 | 1,506 / 1,750 / 2,265 (1,802 / 1,585) | 17949/0/82 (17949/0/75) |
+| gson | 14.8† / 9.1† / red | 1,073† / 549† / — | 4631/2/19 (4621/0/19) |
+| jackson-core | 18.3 / 29.2 / red | 1,626 / 2,207 / — (2,214 / 1,997) | 1472/0/2 (1472/0/2) |
+| assertj | **54.3** / 60.0 / 48.3† (44.8 / 60.2) | 2,318 / 3,308 / 2,668† (2,972) | 20504/0/45 (20498/0/46) (was 20511/0/36, 10 members) |
+| guava | 588.8 / 474.2 / red (744.3† / 474.1) | 3,729 / 4,526 / — (5,143 / 4,656) | 1723780/0/519 (1723780/0/519) (was 1723824/8/520) |
+| spring-petclinic | 10.3 / 16.5 / 12.2 | 836 / 949 / 1,636 | 77/0/3 (77/0/0) |
+| quarkus-getting-started | 5.3 / 6.4 / 5.9 (not built) | 648 / 631 / 991 | 2/0/0 (2/0/0) |
+| mockito-core | 46.5 / 72.9 / red | 1,379 / 5,090 / — | 2213/0/74 (2199/0/75) (was 2213/1/74) |
+| hoplite | 17.3† / 22.1† / red | 2,120† / 3,221† / — | 263/4/0 (263/4/0) |
+| spock-example | 2.4 / 6.6 / 4.6 | 572 / 986 / 1,178 | 40/0/0 (40/0/0) |
+
+The Go rows (test wall, Go jk / `go test`): cobra 3.1 / 2.9 s, go-sqlite3 29.4 / 29.2, sentry-go
+4.4† / 4.2†, caddy 16.0† / 14.6†, helm 45.0 / 42.9 (`go test` green on helm this time); build
+cobra 4.5 / 4.0, go-sqlite3 29.5 / 28.6, sentry-go 8.4 / 8.2, caddy 35.8 / 34.3, helm 47.1 / 45.2 s.
+Every row builds as imported, guard is green on all eighteen, no row is red where its own tool is
+green. The one regression beyond noise is assertj's test wall (+21%): 13 members now (fix 43), the
+critical path assertj-core's test compile (30.7 s) then its test (20.5 s), with
+assertj-core-kotlin's test compile (16.4 s) beside it; whether the Kotlin compile slows the core's
+is unread. jkd stayed at most 180 MiB resident over guava's 1.7 million cases (scoreboard ticket
+37 not seen). Losses, the three largest memory losses read from the traces, and the tickets
+(60–62): `docs/scoreboard.md` "What this run says".
