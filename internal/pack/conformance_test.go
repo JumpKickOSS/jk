@@ -232,7 +232,7 @@ func TestReplayWorkerExecute(t *testing.T) {
 			if e.Type == protocol.WevDiagnostic {
 				cancel3() // the job was cancelled
 			}
-		}, nil)
+		}, nil, nil)
 		r2 <- result{r, err}
 	}()
 	<-read // e2
@@ -242,7 +242,7 @@ func TestReplayWorkerExecute(t *testing.T) {
 			Inputs:  []protocol.MaterialInput{{Role: "source", Path: "/contract/ws/app/src/main/java/app/Main.java"}},
 			Outputs: []protocol.MaterialOutput{{Name: "classes", Path: "/contract/ws/target/app/classes", Kind: "dir"}},
 			Offline: true,
-		}, nil, nil)
+		}, nil, nil, nil)
 		r3 <- result{r, err}
 	}()
 	if got := <-r3; !errors.Is(got.err, context.Canceled) {

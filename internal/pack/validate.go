@@ -2,6 +2,7 @@ package pack
 
 import (
 	"fmt"
+	"net/url"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -100,6 +101,21 @@ func (v *validator) one(a *protocol.Action, mine map[string]*protocol.Action, ou
 		v.bad(a.ID, "kind %q is not <namespace>:<step>", a.Kind)
 	} else if len(kinds) > 0 && !kinds[a.Kind] {
 		v.bad(a.ID, "kind %s is not among the pack's step kinds", a.Kind)
+	}
+	// logins: a registry's realm and the http(s) URL its client opens, never a user on the URL
+	for _, l := range a.Logins {
+		u, err := url.Parse(l.URL)
+		switch {
+		case l.Realm == "":
+			v.bad(a.ID, "a login names no realm")
+		case err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "":
+			v.bad(a.ID, "login %s: %s is not an http(s) URL", l.Realm, redactURL(l.URL))
+		case u.User != nil:
+			v.bad(a.ID, "login %s: the URL carries user information, which a plan never holds", l.Realm)
+		}
+		if a.Run.Worker == nil {
+			v.bad(a.ID, "login %s: only a worker execution asks for logins", l.Realm)
+		}
 	}
 	// outputs
 	outs := map[string]protocol.OutputDecl{}

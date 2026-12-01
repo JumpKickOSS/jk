@@ -223,6 +223,13 @@
           "items": {"type": "string"},
           "description": "The jk secrets this step reads from its environment or jobEnv (JK_GPG_PASSPHRASE for a step that signs what it publishes). jkd takes every one of jk's own secrets out of each action's processes and jobEnv; one named here is left in only when the job's verb publishes."
         },
+        "logins": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LoginRef"
+          },
+          "description": "The registries whose logins a worker execution of this action may ask jkd for while it runs (worker/logins), for a client of the step's own that opens them. Never a secret, never keyed: the login travels only at run time, from jkd to the worker that asked."
+        },
         "toolchainSoft": {
           "type": "boolean",
           "description": "Any install of the toolchain's kind the key material admits may build the action and take its hits (a compile the pack vouches for across patch releases). By default the key holds the exact identity, and on a worker with a toolchain of its own the worker's too."
@@ -277,6 +284,17 @@
         "key",
         "run"
       ],
+      "additionalProperties": false
+    },
+    "LoginRef": {
+      "description": "One registry an action's execution may ask jkd for the login of: the realm jkd keeps it under (a repository's id) and the URL the step's client opens. withheld: the step runs code its user did not vouch for with a login, so jkd says only whether one exists and never hands it.",
+      "type": "object",
+      "properties": {
+        "realm": {"type": "string", "minLength": 1},
+        "url": {"type": "string", "pattern": "^https?://[^@/]+(/.*)?$"},
+        "withheld": {"type": "boolean"}
+      },
+      "required": ["realm", "url"],
       "additionalProperties": false
     },
     "Program": {

@@ -1179,9 +1179,9 @@ func (x *Executor) runOnWorker(ctx context.Context, pa *PlannedAction, p *prepar
 	}
 	var res protocol.ExecuteResult
 	if w.Slots() > 1 {
-		res, err = x.executeShared(ctx, w, lease, params, ev, launch.Reuse == "warm", grow)
+		res, err = x.executeShared(ctx, w, lease, params, ev, launch.Reuse == "warm", grow, x.loginGranter(pa))
 	} else {
-		res, err = w.execute(ctx, params, ev.worker, grow)
+		res, err = w.execute(ctx, params, ev.worker, grow, x.loginGranter(pa))
 		if err != nil {
 			w.kill()
 			lease.Done(false)
@@ -1234,8 +1234,8 @@ func (x *Executor) runOnWorker(ctx context.Context, pa *PlannedAction, p *prepar
 // $/cancel and ends at once, and the worker stays warm (it answers the cancelled execution, or
 // finishes it, on its own time; a pack whose executions share state across a cancel guards it in
 // the worker). Only a worker that went away is killed.
-func (x *Executor) executeShared(ctx context.Context, w *worker, lease *proc.Lease[*worker], params protocol.ExecuteParams, ev *stepEvents, warm bool, grow leaseGrower) (protocol.ExecuteResult, error) {
-	res, err := w.execute(ctx, params, ev.worker, grow)
+func (x *Executor) executeShared(ctx context.Context, w *worker, lease *proc.Lease[*worker], params protocol.ExecuteParams, ev *stepEvents, warm bool, grow leaseGrower, logins loginGranter) (protocol.ExecuteResult, error) {
+	res, err := w.execute(ctx, params, ev.worker, grow, logins)
 	var we *WorkerError
 	switch {
 	case errors.As(err, &we):
@@ -1492,6 +1492,39 @@ func (x *Executor) runExecOnce(ctx context.Context, pa *PlannedAction, p *prepar
 		return exit, g.Peak(), &actionFailed{msg: pa.ID + " " + describeExit(exit, nil), ev: ev}
 	}
 	return exit, g.Peak(), nil
+}
+
+// loginGranter answers the worker/logins of pa's execution: for each registry asked that pa
+// declared (Action.Logins, the same realm and URL), the login jkd holds for it (Config.Login, with
+// the job's environment, the planning pack asked when jkd's store has none); only the word that
+// one exists for a registry pa withholds; nothing for a registry pa did not declare. Nil when pa
+// declared none, so the worker is refused outright.
+func (x *Executor) loginGranter(pa *PlannedAction) loginGranter {
+	if len(pa.Logins) == 0 || x.m.cfg.Login == nil {
+		return nil
+	}
+	declared := slices.Clone(pa.Logins)
+	return func(ctx context.Context, p protocol.WorkerLoginsParams) (protocol.WorkerLoginsResult, error) {
+		ctx = WithJobEnv(WithPack(ctx, pa.Pack), environMap(x.jobEnv()))
+		var out protocol.WorkerLoginsResult
+		for _, want := range p.Logins {
+			i := slices.IndexFunc(declared, func(d protocol.LoginRef) bool { return d.Realm == want.Realm && d.URL == want.URL })
+			if i < 0 {
+				return protocol.WorkerLoginsResult{}, fmt.Errorf("worker/logins: %s did not declare the registry %s (%s)", pa.ID, want.Realm, redactURL(want.URL))
+			}
+			ref := declared[i]
+			l, ok := x.m.cfg.Login(ctx, ref.Realm, ref.URL)
+			if !ok {
+				continue
+			}
+			if ref.Withheld {
+				l = protocol.RegistryLogin{Withheld: true}
+			}
+			l.Realm, l.URL = ref.Realm, ref.URL
+			out.Logins = append(out.Logins, l)
+		}
+		return out, nil
+	}
 }
 
 // jobEnv is the base environment of the job's exec actions.

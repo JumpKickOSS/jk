@@ -417,6 +417,13 @@ func (h *Host) start(ctx context.Context) (*hostConn, error) {
 		}
 		return g.(leaseGrower)(ctx, p), nil
 	}))
+	mux.Register("worker/logins", rpc.Typed(func(ctx context.Context, p protocol.WorkerLoginsParams) (protocol.WorkerLoginsResult, error) {
+		w := h.served.Load()
+		if w == nil {
+			return protocol.WorkerLoginsResult{}, fmt.Errorf("worker/logins: the host serves no pool")
+		}
+		return w.grantLogins(ctx, p)
+	}))
 	// The served worker's fetch/get names its executions: the host's own requests and the
 	// worker's share one offline record (tokens "r…" and execution ids "e…" do not collide).
 	spec := peerSpec{label: h.label(), tap: m.cfg.Tap}

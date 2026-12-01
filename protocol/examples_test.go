@@ -232,6 +232,7 @@ var exampleParams = map[string][]any{
 	},
 	"worker/report":   {&WorkerReport{RSSBytes: 700 << 20, HeapUsedBytes: 300 << 20, HeapCommittedBytes: 512 << 20, HeapLimitBytes: 1 << 30, GCFraction: ptr(0.02), Inflight: 2}},
 	"worker/trim":     {&TrimParams{}},
+	"worker/logins":   {&WorkerLoginsParams{Exec: "e7", Logins: []LoginRef{{Realm: "corp", URL: "https://maven.corp.example/releases"}}}},
 	"worker/lease":    {&WorkerLeaseParams{Exec: "e7", Bytes: 1 << 30, Why: "a test JVM ran out of its 384 MiB heap"}},
 	"worker/shutdown": {&WorkerShutdownParams{}},
 }
@@ -404,7 +405,11 @@ var exampleResults = map[string][]any{
 		Outputs: []ProducedOutput{{Name: "classes", Digest: "sha256:0123456789abcdef0123456789abcdef", SizeBytes: 1000}, {Name: "abi", Absent: true}, {Name: "headers", Digest: "sha256:0123456789abcdef0123456789abcdef", InterfaceDigest: "sha256:fedcba9876543210fedcba9876543210"}},
 		Errors:  0, Retire: true, LeftOut: []string{"app.OrdersTest"},
 		Reads: &ExecReads{Env: []string{"APP_MODE"}, Files: []string{"/work/app/src/test/data/a.txt"}, Dirs: []ReadDir{{Path: "/work/app/src/test/data", Except: []string{"target"}}}, Material: []string{"envNames"}}}},
-	"worker/trim":     {&WorkerReport{RSSBytes: 200 << 20, Inflight: 0}},
+	"worker/trim": {&WorkerReport{RSSBytes: 200 << 20, Inflight: 0}},
+	"worker/logins": {&WorkerLoginsResult{Logins: []RegistryLogin{
+		{Realm: "corp", URL: "https://maven.corp.example/releases", Scheme: "basic", Username: "ci", Secret: "s3cret"},
+		{Realm: "gh", URL: "https://maven.pkg.github.com/acme/libs", Withheld: true},
+	}}, &WorkerLoginsResult{}},
 	"worker/lease":    {&WorkerLeaseResult{Granted: true}, &WorkerLeaseResult{Refused: "over the budget"}},
 	"worker/shutdown": {&WorkerShutdownResult{}},
 }

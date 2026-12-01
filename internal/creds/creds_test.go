@@ -141,3 +141,41 @@ func TestRecordRoundTrip(t *testing.T) {
 		t.Error("a realm escaping the directory was accepted")
 	}
 }
+
+func TestCredentialLogin(t *testing.T) {
+	cases := []struct {
+		login Login
+		want  Login
+	}{
+		{Login{Username: "alice", Secret: "pa:ss word"}, Login{Username: "alice", Secret: "pa:ss word"}},
+		{Login{Secret: " tok "}, Login{Secret: "tok"}},
+	}
+	for _, c := range cases {
+		cred, err := FromLogin(c.login)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, ok := cred.Login()
+		if !ok || got != c.want {
+			t.Errorf("%v: Login() = %v %v", c.login, got.Username, ok)
+		}
+	}
+	// A store record gives the same login back.
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "repo"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "repo", "corp"), []byte("basic https://nexus.corp.example\nbob\nhunter2\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cred, ok, err := Store{Dir: dir}.Lookup("corp", "https://nexus.corp.example/x")
+	if !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	if l, ok := cred.Login(); !ok || l.Username != "bob" || l.Secret != "hunter2" {
+		t.Errorf("store login: %v %v", l.Username, ok)
+	}
+	if _, ok := (Credential{}).Login(); ok {
+		t.Error("the zero credential has a login")
+	}
+}

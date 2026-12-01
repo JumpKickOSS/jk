@@ -717,6 +717,8 @@ final class Plugins {
                 J.obj("childBytes", STEP_CHILD_BYTES),
                 "reports",
                 J.list(J.obj("output", DIAGNOSTICS, "format", Planner.DIAGNOSTICS_FORMAT)),
+                "logins",
+                StepRoutes.logins(in.repositories(), code.spec() != null),
                 "run",
                 J.obj(
                         "worker",

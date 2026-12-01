@@ -29,6 +29,7 @@ type worker struct {
 	trimmed atomic.Int64
 	subs    sync.Map                              // exec token -> func(protocol.WorkerEvent)
 	growers sync.Map                              // exec token -> leaseGrower
+	logins  sync.Map                              // exec token -> loginGranter
 	off     offlineCalls                          // executions that asked for no network
 	report  atomic.Pointer[protocol.WorkerReport] // the last worker/report or trim answer
 	// retire: an idle report asked to be ended (WorkerReport.Retire); an execution clears it.
@@ -172,6 +173,9 @@ func (w *worker) connect(ctx context.Context, spec peerSpec, hello protocol.Work
 		}
 		return g.(leaseGrower)(ctx, p), nil
 	}))
+	mux.Register("worker/logins", rpc.Typed(func(ctx context.Context, p protocol.WorkerLoginsParams) (protocol.WorkerLoginsResult, error) {
+		return w.grantLogins(ctx, p)
+	}))
 	if spec.register != nil {
 		spec.register(mux)
 	}
@@ -204,7 +208,7 @@ func (w *worker) connect(ctx context.Context, spec peerSpec, hello protocol.Work
 // execute sends one worker/execute with a fresh exec token ("e" and the call's number on this
 // connection) and routes its worker/event notifications to onEvent.
 // grow, when not nil, answers the execution's worker/lease requests.
-func (w *worker) execute(ctx context.Context, p protocol.ExecuteParams, onEvent func(protocol.WorkerEvent), grow leaseGrower) (protocol.ExecuteResult, error) {
+func (w *worker) execute(ctx context.Context, p protocol.ExecuteParams, onEvent func(protocol.WorkerEvent), grow leaseGrower, logins loginGranter) (protocol.ExecuteResult, error) {
 	p.Exec = "e" + strconv.FormatInt(w.calls.Add(1), 10)
 	w.retire.Store(false)
 	if onEvent != nil {
@@ -214,6 +218,10 @@ func (w *worker) execute(ctx context.Context, p protocol.ExecuteParams, onEvent 
 	if grow != nil {
 		w.growers.Store(p.Exec, grow)
 		defer w.growers.Delete(p.Exec)
+	}
+	if logins != nil {
+		w.logins.Store(p.Exec, logins)
+		defer w.logins.Delete(p.Exec)
 	}
 	off := &w.off
 	if w.host != nil {
@@ -259,6 +267,20 @@ func (w *worker) execute(ctx context.Context, p protocol.ExecuteParams, onEvent 
 
 // leaseGrower answers an execution's worker/lease: more memory for the processes it starts.
 type leaseGrower func(ctx context.Context, p protocol.WorkerLeaseParams) protocol.WorkerLeaseResult
+
+// loginGranter answers an execution's worker/logins: the logins of the registries its action
+// declared (Action.Logins), and nothing for any other.
+type loginGranter func(ctx context.Context, p protocol.WorkerLoginsParams) (protocol.WorkerLoginsResult, error)
+
+// grantLogins answers worker/logins for the execution p.Exec names, refusing one that is not
+// running or whose action declared no registry.
+func (w *worker) grantLogins(ctx context.Context, p protocol.WorkerLoginsParams) (protocol.WorkerLoginsResult, error) {
+	g, ok := w.logins.Load(p.Exec)
+	if !ok {
+		return protocol.WorkerLoginsResult{}, fmt.Errorf("worker/logins: no running execution %s declared registries", p.Exec)
+	}
+	return g.(loginGranter)(ctx, p)
+}
 
 // DefaultTrimAfter is how long a warm worker sits idle before jkd asks it to give memory back
 // (worker/trim), once per idle spell (Config.TrimAfter).

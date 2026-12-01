@@ -89,6 +89,10 @@ type Config struct {
 	// Put, when set, answers a host's or worker's fetch/put: the file at p.Path sent to p.URL
 	// under jkd's credentials for p.Realm (a publish).
 	Put func(ctx context.Context, p protocol.PutParams) (protocol.PutResult, error)
+	// Login, when set, is the login jkd holds for a request to url under realm (its store, then the
+	// planning pack's creds/lookup, with the job's environment on ctx), for worker/logins: the one
+	// hand-over of a login to a step, for a registry its action declared (Action.Logins).
+	Login func(ctx context.Context, realm, url string) (protocol.RegistryLogin, bool)
 	// Env is the base environment of hosts, workers and exec actions; os.Environ by default.
 	Env func() []string
 	// HostIdle is how long an idle out-of-process host stays up when its descriptor says

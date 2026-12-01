@@ -13,6 +13,7 @@ import cc.jumpkick.plugin.RuntimeEntry;
 import cc.jumpkick.plugin.protocol.PluginProtocol;
 import cc.jumpkick.plugin.protocol.PluginReply;
 import cc.jumpkick.plugin.protocol.PluginSpec;
+import cc.jumpkick.plugin.protocol.StepLogins;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -514,15 +515,18 @@ public final class BuildPluginHarness {
             }
         }
 
-        /** A {@code repository} line: one routed remote, its credential riding as written. */
+        /**
+         * A {@code repository} line: one routed remote, with the login the worker handed for it
+         * at run time ({@link StepLogins}; a spec carries none), else as written.
+         */
         private static RepositoryRoute repositoryRoute(String line) throws IOException {
             String proxy = Jsonl.str(line, "proxy");
-            return new RepositoryRoute(
+            return StepLogins.withLogin(new RepositoryRoute(
                     required(Jsonl.str(line, "id"), "repository.id"),
                     URI.create(required(Jsonl.str(line, "url"), "repository.url")),
                     Jsonl.str(line, "username"),
                     Jsonl.str(line, "secret"),
-                    proxy == null ? null : URI.create(proxy));
+                    proxy == null ? null : URI.create(proxy)));
         }
 
         /** A {@code sibling-files} line: one dependency sibling's directory under its config key. */

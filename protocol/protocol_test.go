@@ -435,7 +435,7 @@ func init() {
 		(*UpstreamOutput)(nil), "UpstreamOutput", (*PlanResult)(nil), "PlanResult", (*Action)(nil), "Action", (*Program)(nil), "Program",
 		(*Input)(nil), "Input", (*OutputDecl)(nil), "OutputDecl", (*InterfaceDecl)(nil), "InterfaceDecl",
 		(*KeyMaterial)(nil), "KeyMaterial", (*KeyItem)(nil), "KeyItem", (*Run)(nil), "Run", (*Exec)(nil), "Exec",
-		(*Cost)(nil), "Cost", (*Report)(nil), "Report", (*TestReporting)(nil), "TestReporting")
+		(*Cost)(nil), "Cost", (*Report)(nil), "Report", (*TestReporting)(nil), "TestReporting", (*LoginRef)(nil), "LoginRef")
 	typeSchemas[reflect.TypeOf(WorkerRun{})] = sPlan + "#/$defs/Run/properties/worker"
 	register(sTest, (*CollectParams)(nil), "CollectParams", (*CollectResult)(nil), "CollectResult")
 	register(sDeps, (*DepsParams)(nil), "DepsParams", (*DepsResult)(nil), "DepsResult", (*MemberDeps)(nil), "MemberDeps",
@@ -464,7 +464,8 @@ func init() {
 		(*WorkerHelloParams)(nil), "HelloParams", (*WorkerHelloResult)(nil), "HelloResult",
 		(*ExecuteParams)(nil), "ExecuteParams", (*EnvActivation)(nil), "EnvActivation", (*MaterialInput)(nil), "MaterialInput", (*MaterialOutput)(nil), "MaterialOutput",
 		(*ExecuteResult)(nil), "ExecuteResult", (*ExecReads)(nil), "ExecReads", (*ReadDir)(nil), "ReadDir", (*ProducedOutput)(nil), "ProducedOutput", (*WorkerReport)(nil), "Report",
-		(*TrimParams)(nil), "TrimParams", (*WorkerLeaseParams)(nil), "LeaseParams", (*WorkerLeaseResult)(nil), "LeaseResult", (*WorkerShutdownParams)(nil), "ShutdownParams", (*WorkerShutdownResult)(nil), "ShutdownResult")
+		(*TrimParams)(nil), "TrimParams", (*WorkerLeaseParams)(nil), "LeaseParams", (*WorkerLeaseResult)(nil), "LeaseResult",
+		(*WorkerLoginsParams)(nil), "LoginsParams", (*WorkerLoginsResult)(nil), "LoginsResult", (*RegistryLogin)(nil), "RegistryLogin", (*WorkerShutdownParams)(nil), "ShutdownParams", (*WorkerShutdownResult)(nil), "ShutdownResult")
 }
 
 // Go fields and schema properties match one for one, and a required property is never

@@ -549,7 +549,7 @@ func (p *Pipeline) newManager(root string) (*pack.Manager, map[string]InProcessH
 		Leases: p.leases, Containment: p.cfg.Containment, Cache: p.cache, Toolchains: resolver{p},
 		PackCaches: filepath.Join(p.cfg.Home, "cache", "packs"), CAS: p.store.Root(), Home: p.cfg.Home,
 		Pressure: p.pressure, Pools: p.sharedPools(), Memory: p.memoryBook(root),
-		Fetch: registry.fetch, Put: registry.put,
+		Fetch: registry.fetch, Put: registry.put, Login: registry.login,
 		Env: p.cfg.Env, HostIdleOverride: hostIdleOverride(), NoPlanCache: os.Getenv(PlanCacheEnv) == "0",
 		Logf:    func(f string, a ...any) { p.log.Info(fmt.Sprintf(f, a...), "workspace", root) },
 		PackDir: p.packDir,

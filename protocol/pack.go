@@ -980,10 +980,26 @@ type Action struct {
 	// one of jk's own secrets (SECURITY.md) out of each action's processes and jobEnv; one named
 	// here is left in only when the job's verb publishes (publish, release).
 	Secrets []string `json:"secrets,omitempty"`
+	// Logins are the registries whose logins a worker execution of this action may ask jkd for
+	// while it runs (worker/logins), for a client of the step's own that opens them (a framework's
+	// resolver): never a secret, never keyed. A plan is cached, logged and shown, so the login
+	// itself travels only at run time, from jkd to the worker that asked, for these registries
+	// alone.
+	Logins []LoginRef `json:"logins,omitempty"`
 	// Program marks an action whose output is a program `jk run` can start (planned for the
 	// verb run): jkd builds it, then hands the client the command, which runs it with the
 	// terminal attached and the user's arguments appended.
 	Program *Program `json:"program,omitempty"`
+}
+
+// LoginRef is one registry an action's execution may ask jkd for the login of: the realm jkd
+// keeps it under (a repository's id) and the URL the step's client opens (no user information).
+// Withheld: the step runs code its user did not vouch for with a login, so jkd says only whether a
+// login exists (the worker refuses the step naming the registry) and never hands it.
+type LoginRef struct {
+	Realm    string `json:"realm"`
+	URL      string `json:"url"`
+	Withheld bool   `json:"withheld,omitempty"`
 }
 
 // Program is how to start what an action built.

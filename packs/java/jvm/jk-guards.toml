@@ -2628,6 +2628,10 @@ in     = "cc.jumpkick.plugin.build.Transfers#REPLIES"
 reason = "seam: the forked plugin process's reply channel, installed once; null prints the report lines"
 
 [[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.plugin.protocol.StepLogins#SOURCE"
+reason = "seam: the step logins' source, installed once per plugin loader (in-host) or process (a fork's stdin); null hands none"
+
+[[guards.engine-static-memo.allow]]
 in     = "cc.jumpkick.jdk.JdkEnsure#REGISTRIES"
 reason = "stamped: one JDK registry per JDK root and Gradle build; each re-scans when jk's JDK root moves and every 30 s for roots other tools own; dropped whole past 64"
 

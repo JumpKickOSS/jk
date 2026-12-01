@@ -11,6 +11,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.TreeMap;
 import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
@@ -45,11 +46,33 @@ final class PluginShapes {
     static List<String> askClosure(
             ActivePlugin active, Path spec, Consumer<String> onLabel, Consumer<String> onDiagnostic)
             throws IOException, InterruptedException {
+        return askClosure(active, spec, onLabel, onDiagnostic, Map.of());
+    }
+
+    /**
+     * As above, the plugin handed {@code logins}, its routed repositories' logins by {@code id +
+     * "\n" + url} ({@link Resolutions#closureLogins}), in memory or on its standard input.
+     */
+    static List<String> askClosure(
+            ActivePlugin active,
+            Path spec,
+            Consumer<String> onLabel,
+            Consumer<String> onDiagnostic,
+            Map<String, String[]> logins)
+            throws IOException, InterruptedException {
         String id = active.manifest().id();
         // jk's own plugins only: a declared one never stands in for them (Members refused it already).
         if (!ThirdPartyPlugins.jksOwn(active)) throw new IOException("plugin " + id + " resolves no lock closure here");
         PluginFork.Result r = PluginFork.run(
-                id, Plugins.prefixOf(active), spec, System.getProperty("java.home"), onLabel, onDiagnostic);
+                id,
+                Plugins.prefixOf(active),
+                spec,
+                System.getProperty("java.home"),
+                onLabel,
+                onDiagnostic,
+                () -> false,
+                null,
+                logins);
         if (r.error() != null || r.exit() != 0) {
             throw new IOException("plugin " + id + " lock closure: " + r.failure());
         }

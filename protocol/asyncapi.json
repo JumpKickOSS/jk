@@ -521,6 +521,12 @@
         "worker.worker_lease.result": {
           "$ref": "#/components/messages/worker.worker_lease.result"
         },
+        "worker.worker_logins.params": {
+          "$ref": "#/components/messages/worker.worker_logins.params"
+        },
+        "worker.worker_logins.result": {
+          "$ref": "#/components/messages/worker.worker_logins.result"
+        },
         "worker.worker_report.params": {
           "$ref": "#/components/messages/worker.worker_report.params"
         },
@@ -2438,6 +2444,29 @@
           "schemaFormat": "application/schema+json;version=draft-2020-12",
           "schema": {
             "$ref": "schema/worker.schema.json#/$defs/LeaseResult"
+          }
+        }
+      },
+      "worker.worker_logins.params": {
+        "name": "worker/logins",
+        "title": "worker/logins params",
+        "summary": "The logins of the registries the execution's action declared, handed at run time for the step's own client.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/worker.schema.json#/$defs/LoginsParams"
+          }
+        }
+      },
+      "worker.worker_logins.result": {
+        "name": "worker/logins",
+        "title": "worker/logins result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/worker.schema.json#/$defs/LoginsResult"
           }
         }
       },
@@ -4698,6 +4727,32 @@
         "messages": [
           {
             "$ref": "#/channels/worker/messages/worker.worker_lease.result"
+          },
+          {
+            "$ref": "#/channels/worker/messages/error"
+          }
+        ]
+      }
+    },
+    "worker.worker_logins.receive": {
+      "action": "receive",
+      "channel": {
+        "$ref": "#/channels/worker"
+      },
+      "title": "worker/logins (request, worker → jkd)",
+      "summary": "The logins of the registries the execution's action declared, handed at run time for the step's own client.",
+      "messages": [
+        {
+          "$ref": "#/channels/worker/messages/worker.worker_logins.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/worker"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/worker/messages/worker.worker_logins.result"
           },
           {
             "$ref": "#/channels/worker/messages/error"

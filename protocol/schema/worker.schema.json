@@ -718,6 +718,53 @@
       ],
       "additionalProperties": false
     },
+    "LoginsParams": {
+      "description": "worker/logins (worker → jkd, request): an execution whose action declared registries (Action.logins) asks for their logins at run time, to hand them to the step's own client by a channel no process listing, plan, key, event or record shows. jkd answers only for a registry the action declared, by realm and URL as declared, and only while the execution runs.",
+      "type": "object",
+      "properties": {
+        "exec": {
+          "type": "string"
+        },
+        "logins": {
+          "type": "array",
+          "items": {
+            "$ref": "pack-plan.schema.json#/$defs/LoginRef"
+          }
+        }
+      },
+      "required": [
+        "exec",
+        "logins"
+      ],
+      "additionalProperties": false
+    },
+    "LoginsResult": {
+      "description": "A login for each asked registry jkd holds one for, in the order asked; one it holds none for is absent.",
+      "type": "object",
+      "properties": {
+        "logins": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RegistryLogin"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "RegistryLogin": {
+      "description": "One registry's login (scheme basic: username and secret; bearer: secret), or, withheld, only the word that one exists.",
+      "type": "object",
+      "properties": {
+        "realm": {"type": "string"},
+        "url": {"type": "string"},
+        "scheme": {"type": "string", "enum": ["basic", "bearer"]},
+        "username": {"type": "string"},
+        "secret": {"type": "string"},
+        "withheld": {"type": "boolean", "description": "A login exists and is not handed: the action's step runs code its user did not vouch for with a login."}
+      },
+      "required": ["realm", "url"],
+      "additionalProperties": false
+    },
     "TrimParams": {
       "description": "worker/trim (jkd → worker, request): nothing is in flight; give memory back. Answered with a Report.",
       "type": "object",

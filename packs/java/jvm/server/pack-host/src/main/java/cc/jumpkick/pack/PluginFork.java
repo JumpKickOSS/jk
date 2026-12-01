@@ -18,6 +18,7 @@ import cc.jumpkick.layout.MainClassScanner;
 import cc.jumpkick.plugin.RepositoryRoute;
 import cc.jumpkick.plugin.protocol.PluginProtocol;
 import cc.jumpkick.plugin.protocol.SpecWriter;
+import cc.jumpkick.plugin.protocol.StepLogins;
 import cc.jumpkick.run.JkThreads;
 import cc.jumpkick.tool.TrustedPlugins;
 import java.io.BufferedReader;
@@ -114,10 +115,31 @@ final class PluginFork {
             BooleanSupplier cancelled,
             @Nullable ChildPeak peak)
             throws IOException, InterruptedException {
+        return run(id, prefix, spec, javaHome, onLabel, onDiagnostic, cancelled, peak, Map.of());
+    }
+
+    /**
+     * As above, jk's own plugin handed the logins of its step's repositories ({@code logins}, by
+     * {@code id + "\n" + url}; {@link RepositoryLogins}): in this JVM's memory when it runs here,
+     * on its standard input when it forks. Never in the spec, an argument or a variable.
+     */
+    static Result run(
+            String id,
+            String prefix,
+            Path spec,
+            String javaHome,
+            @Nullable Consumer<String> onLabel,
+            @Nullable Consumer<String> onDiagnostic,
+            BooleanSupplier cancelled,
+            @Nullable ChildPeak peak,
+            Map<String, String[]> logins)
+            throws IOException, InterruptedException {
         if (InHostPlugins.runsHere(id)) {
-            return InHostPlugins.run(id, prefix, spec, new Lines(prefix, onLabel, onDiagnostic), cancelled, peak);
+            return InHostPlugins.run(
+                    id, prefix, spec, new Lines(prefix, onLabel, onDiagnostic), cancelled, peak, logins);
         }
-        return fork(id, Plugins.classpath(id), false, prefix, spec, javaHome, onLabel, onDiagnostic, cancelled, peak);
+        return fork(
+                id, Plugins.classpath(id), false, prefix, spec, javaHome, onLabel, onDiagnostic, cancelled, peak, logins);
     }
 
     /**
@@ -141,7 +163,8 @@ final class PluginFork {
             throws IOException, InterruptedException {
         String why = declaredRefusal(id, trustKey, cp);
         if (why != null) return new Result(1, List.of(), why, List.of());
-        return fork(id, cp, true, prefix, spec, javaHome, onLabel, onDiagnostic, cancelled, peak);
+        // A declared plugin is never handed a login.
+        return fork(id, cp, true, prefix, spec, javaHome, onLabel, onDiagnostic, cancelled, peak, Map.of());
     }
 
     /**
@@ -171,9 +194,11 @@ final class PluginFork {
 
     /**
      * A fork of plugin {@code id}'s worker on the classpath {@code cp}, never in this JVM; a {@code
-     * declared} plugin's fork gets only {@link #DECLARED_ENV}.
+     * declared} plugin's fork gets only {@link #DECLARED_ENV}, and never {@code logins}. jk's own
+     * plugin reads the {@code logins} it is handed (by {@code id + "\n" + url}) from its standard
+     * input, a pipe only this process and the fork hold, written and closed as the fork starts.
      */
-    private static Result fork(
+    static Result fork(
             String id,
             List<Path> cp,
             boolean declared,
@@ -183,9 +208,11 @@ final class PluginFork {
             @Nullable Consumer<String> onLabel,
             @Nullable Consumer<String> onDiagnostic,
             BooleanSupplier cancelled,
-            @Nullable ChildPeak peak)
+            @Nullable ChildPeak peak,
+            Map<String, String[]> logins)
             throws IOException, InterruptedException {
         if (cp.isEmpty()) throw new IOException("plugin " + id + " has no classpath");
+        if (declared && !logins.isEmpty()) throw new IOException("plugin " + id + ": a declared plugin is not handed logins");
         List<String> cmd = new ArrayList<>();
         cmd.add(JdkFingerprint.java(Path.of(javaHome)).toString());
         cmd.add("-Xmx" + (Plugins.STEP_HEAP_BYTES >> 20) + "m");
@@ -196,12 +223,15 @@ final class PluginFork {
         // from the password database, and with it a private HOME's ~/.m2 and git config would not be.
         cmd.add("-Duser.home=" + System.getProperty("user.home"));
         if (!prefix.isBlank()) cmd.add("-Djk.plugin.prefix=" + prefix);
+        // Where the logins come from, never what they are.
+        if (!logins.isEmpty()) cmd.add("-D" + StepLogins.PROPERTY + "=" + StepLogins.STDIN);
         cmd.add("-cp");
         cmd.add(Classpaths.join(cp));
         cmd.add(mainClass(cp.getFirst()));
         cmd.add(spec.toAbsolutePath().toString());
         ProcessBuilder pb = new ProcessBuilder(cmd).redirectErrorStream(true);
-        pb.redirectInput(ProcessBuilder.Redirect.from(nullFile()));
+        pb.redirectInput(
+                logins.isEmpty() ? ProcessBuilder.Redirect.from(nullFile()) : ProcessBuilder.Redirect.PIPE);
         if (declared) {
             Map<String, String> kept = ChildEnv.map();
             for (String name : DECLARED_ENV) {
@@ -211,6 +241,13 @@ final class PluginFork {
             ChildEnv.replace(pb, kept);
         }
         Process p = ChildEnv.start(pb);
+        if (!logins.isEmpty()) {
+            try (var in = p.getOutputStream()) {
+                in.write(RepositoryLogins.stdin(logins).getBytes(StandardCharsets.UTF_8));
+            } catch (IOException gone) {
+                // The fork ended before it read them: its exit says why.
+            }
+        }
         if (peak != null) peak.watch(p);
         Future<?> watch = killWhenCancelled(p, cancelled);
         Lines lines = new Lines(prefix, onLabel, onDiagnostic);
@@ -367,6 +404,16 @@ final class PluginFork {
         Map<String, Object> d = J.map(spec, "declared");
         for (String f : J.strs(d, "classpath")) cp.add(Path.of(f));
         String trustKey = J.str(d, "trustKey", "");
+        // The logins of the step's routed repositories, asked of jkd now, for this run alone; a
+        // declared plugin is refused if one of them has a login, rather than run without it.
+        RepositoryLogins.Handed handed;
+        try {
+            handed = RepositoryLogins.ask(x, spec, declared);
+        } catch (RuntimeException e) {
+            return failed(x, "plugin " + id + " step " + stepName + ": the logins of its repositories: " + e.getMessage());
+        }
+        String refused = RepositoryLogins.refusal(id, stepName, declared, handed);
+        if (refused != null) return failed(x, refused);
         Path specFile =
                 Files.createTempFile(scratch.getParent() == null ? scratch : scratch.getParent(), ".step-", ".jsonl");
         Files.write(specFile, lines, StandardCharsets.UTF_8);
@@ -385,7 +432,7 @@ final class PluginFork {
             // A declared plugin always forks, on its stored classpath; only jk's own may run here.
             r = declared
                     ? runDeclared(id, cp, trustKey, prefix, specFile, javaHome, onLabel, onDiag, x::cancelled, peak)
-                    : run(id, prefix, specFile, javaHome, onLabel, onDiag, x::cancelled, peak);
+                    : run(id, prefix, specFile, javaHome, onLabel, onDiag, x::cancelled, peak, handed.logins());
             // What the step's processes held together: jkd leases that for them next time.
             x.childPeak.set(peak.peakBytes());
         } finally {

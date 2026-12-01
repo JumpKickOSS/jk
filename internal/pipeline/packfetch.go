@@ -157,6 +157,31 @@ func redact(raw string) string {
 	return u.String()
 }
 
+// login is the login jkd holds for a request to rawURL under realm, by the path a fetch takes
+// (the store, then the planning pack's creds/lookup), for worker/logins: the one place jkd hands a
+// login on, to a step whose action declared the registry (pack.Executor.loginGranter). Nothing of
+// it is logged; a store file that cannot be used is said by its path and reason alone.
+func (f *registryFetch) login(ctx context.Context, realm, rawURL string) (protocol.RegistryLogin, bool) {
+	cred, ok, cerr := f.creds.Lookup(realm, rawURL)
+	if cerr != nil && f.log != nil {
+		f.log.Warn("registry credential not used", "realm", realm, "err", cerr)
+	}
+	if !ok {
+		cred, ok = f.asker.ask(ctx, realm, rawURL)
+	}
+	if !ok {
+		return protocol.RegistryLogin{}, false
+	}
+	l, ok := cred.Login()
+	if !ok {
+		return protocol.RegistryLogin{}, false
+	}
+	if l.Username != "" {
+		return protocol.RegistryLogin{Scheme: "basic", Username: l.Username, Secret: l.Secret}, true
+	}
+	return protocol.RegistryLogin{Scheme: "bearer", Secret: l.Secret}, true
+}
+
 func (f *registryFetch) fetch(ctx context.Context, dir string, p protocol.FetchParams) (protocol.FetchResult, error) {
 	u, err := url.Parse(p.URL)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {

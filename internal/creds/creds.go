@@ -67,6 +67,28 @@ func (c Credential) Authorization() string { return c.header }
 // as the base64 of user:password (the form some registries' user tokens take).
 func (c Credential) BearerAuthorization() string { return "Bearer " + c.token }
 
+// Login is c as the login it was made from: a basic credential's username and password, a bearer
+// one's token. It exists for the one hand-over jkd makes of a login (a step's own client that
+// opens the repository, worker/logins); never put it in a key, log line, event or file.
+func (c Credential) Login() (Login, bool) {
+	switch c.scheme {
+	case "bearer":
+		tok := strings.TrimSpace(strings.TrimPrefix(c.header, "Bearer "))
+		return Login{Secret: tok}, tok != ""
+	case "basic":
+		raw, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(c.header, "Basic "))
+		if err != nil {
+			return Login{}, false
+		}
+		user, pass, ok := strings.Cut(string(raw), ":")
+		if !ok || user == "" {
+			return Login{}, false
+		}
+		return Login{Username: user, Secret: pass}, true
+	}
+	return Login{}, false
+}
+
 // String names the scheme only, so a credential printed by mistake leaks nothing.
 func (c Credential) String() string { return "credential(" + c.scheme + ")" }
 

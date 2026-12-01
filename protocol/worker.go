@@ -357,6 +357,39 @@ type WorkerLeaseResult struct {
 	Refused string `json:"refused,omitempty"`
 }
 
+// WorkerLoginsParams: worker/logins (worker → jkd). An execution whose action declared registries
+// (Action.Logins) asks for their logins at run time, to hand them to the step's own client by a
+// channel no process listing, plan, key, event or record shows. jkd answers only for a registry
+// the action declared, by realm and URL as declared, and only while the execution runs.
+type WorkerLoginsParams struct {
+	Exec   string     `json:"exec"`
+	Logins []LoginRef `json:"logins"`
+}
+
+// WorkerLoginsResult answers worker/logins: a login for each asked registry jkd holds one for, in
+// the order asked; one it holds none for is absent.
+type WorkerLoginsResult struct {
+	Logins []RegistryLogin `json:"logins,omitempty"`
+}
+
+// RegistryLogin is one registry's login (Scheme "basic": Username and Secret; "bearer": Secret),
+// or, Withheld, only the word that one exists. String and GoString print the realm and scheme
+// alone, so a login printed by mistake leaks nothing.
+type RegistryLogin struct {
+	Realm    string `json:"realm"`
+	URL      string `json:"url"`
+	Scheme   string `json:"scheme,omitempty"`
+	Username string `json:"username,omitempty"`
+	Secret   string `json:"secret,omitempty"`
+	Withheld bool   `json:"withheld,omitempty"`
+}
+
+// String names the realm and scheme only.
+func (l RegistryLogin) String() string { return "login(" + l.Realm + ", " + l.Scheme + ")" }
+
+// GoString is String, for %#v.
+func (l RegistryLogin) GoString() string { return l.String() }
+
 // TrimParams: worker/trim.
 type TrimParams struct {
 	// RunEnded: the run that used the worker ended (some of its actions never ran), not an idle

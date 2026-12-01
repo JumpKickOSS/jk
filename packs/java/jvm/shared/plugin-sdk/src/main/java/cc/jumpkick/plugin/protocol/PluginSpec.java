@@ -143,12 +143,12 @@ public final class PluginSpec {
                             .computeIfAbsent(requiredString(line, PluginProtocol.KEY), k -> new ArrayList<>())
                             .add(requiredPath(line, PluginProtocol.PATH));
                 case PluginProtocol.REPOSITORY ->
-                    s.repositories.add(new RepositoryRoute(
+                    s.repositories.add(StepLogins.withLogin(new RepositoryRoute(
                             requiredString(line, "id"),
                             URI.create(requiredString(line, "url")),
                             Jsonl.str(line, "username"),
                             Jsonl.str(line, "secret"),
-                            optionalUri(Jsonl.str(line, "proxy"))));
+                            optionalUri(Jsonl.str(line, "proxy")))));
                 case PluginProtocol.SECRET ->
                     s.secrets.put(requiredString(line, PluginProtocol.KEY), requiredString(line, PluginProtocol.VALUE));
                 case PluginProtocol.COMMAND_ARGS -> s.commandArgs.addAll(Jsonl.strArray(line, PluginProtocol.VALUES));

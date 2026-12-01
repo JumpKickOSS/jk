@@ -8,6 +8,7 @@ import cc.jumpkick.plugin.ProtocolWriter;
 import cc.jumpkick.plugin.build.Transfers;
 import cc.jumpkick.plugin.protocol.PluginProtocol;
 import cc.jumpkick.plugin.protocol.PluginReply;
+import cc.jumpkick.plugin.protocol.StepLogins;
 import java.io.BufferedOutputStream;
 import java.io.BufferedReader;
 import java.io.FileDescriptor;
@@ -67,6 +68,14 @@ public final class PluginMain {
         ProtocolWriter writer = new ProtocolWriter(out, plugin.manifest().protocolPrefix());
         // A download the plugin makes itself, or a JVM it forks makes, reaches the run's board.
         Transfers.install(writer::emit);
+        // The logins of the step's repositories, when the worker hands them on standard input.
+        try {
+            StepLogins.installFromStdinIfAsked();
+        } catch (IOException e) {
+            Log.error(plugin.manifest().id() + ": " + e.getMessage(), e);
+            System.exit(Exit.FAILURE);
+            return;
+        }
 
         if (args.length > 0 && PluginProtocol.SERVE.equals(args[0])) {
             int exit;

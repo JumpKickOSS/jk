@@ -46,6 +46,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BiFunction;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
@@ -241,6 +242,13 @@ final class InHostPlugins {
     private static final ScopedValue<PluginFork.Lines> CURRENT = ScopedValue.newInstance();
 
     /**
+     * The logins handed to the run on this thread for its step's repositories ({@link StepLogins}),
+     * by {@code id + "\n" + url}: what the plugin's copy of the SDK reads as it parses its spec, in
+     * this JVM's memory alone.
+     */
+    private static final ScopedValue<Map<String, String[]>> LOGINS = ScopedValue.newInstance();
+
+    /**
      * Runs plugin {@code id} on {@code spec} in this JVM, its output to {@code lines}; the processes it
      * starts are read by {@code peak} and killed once {@code cancelled} holds.
      */
@@ -252,8 +260,21 @@ final class InHostPlugins {
             BooleanSupplier cancelled,
             @Nullable ChildPeak peak)
             throws IOException, InterruptedException {
+        return run(id, prefix, spec, lines, cancelled, peak, Map.of());
+    }
+
+    /** As above, the step's repositories' {@code logins} handed to the plugin in this JVM's memory. */
+    static PluginFork.Result run(
+            String id,
+            String prefix,
+            Path spec,
+            PluginFork.Lines lines,
+            BooleanSupplier cancelled,
+            @Nullable ChildPeak peak,
+            Map<String, String[]> logins)
+            throws IOException, InterruptedException {
         if (!allowed(id)) throw new IllegalArgumentException("plugin " + id + " is not one of jk's in-host plugins");
-        return run(bundled(id), id, prefix, spec, lines, cancelled, peak);
+        return run(bundled(id), id, prefix, spec, lines, cancelled, peak, logins);
     }
 
     /**
@@ -271,6 +292,20 @@ final class InHostPlugins {
             PluginFork.Lines lines,
             BooleanSupplier cancelled,
             @Nullable ChildPeak peak)
+            throws IOException, InterruptedException {
+        return run(l, id, prefix, spec, lines, cancelled, peak, Map.of());
+    }
+
+    /** As above, with the step's repositories' {@code logins} (by {@code id + "\n" + url}). */
+    static PluginFork.Result run(
+            Loaded l,
+            String id,
+            String prefix,
+            Path spec,
+            PluginFork.Lines lines,
+            BooleanSupplier cancelled,
+            @Nullable ChildPeak peak,
+            Map<String, String[]> logins)
             throws IOException, InterruptedException {
         Run run = new Run(peak);
         Thread self = Thread.currentThread();
@@ -308,8 +343,9 @@ final class InHostPlugins {
             int exit;
             String thrown = null;
             try {
-                exit = ScopedValue.where(CURRENT, lines).call(() -> (Integer)
-                        l.run().invoke(plugin, List.of(spec.toAbsolutePath().toString()), writer));
+                exit = ScopedValue.where(CURRENT, lines)
+                        .where(LOGINS, Map.copyOf(logins))
+                        .call(() -> (Integer) l.run().invoke(plugin, List.of(spec.toAbsolutePath().toString()), writer));
             } catch (InvocationTargetException e) {
                 Throwable cause = e.getCause() == null ? e : e.getCause();
                 if (cause instanceof VirtualMachineError err) throw err;
@@ -402,6 +438,7 @@ final class InHostPlugins {
                     runs);
             ChildEnv.unclaimed(loader, runs::unclaimed);
             routeTransfers(loader);
+            routeLogins(loader);
             return l;
         } catch (ReflectiveOperationException e) {
             throw new IOException("plugin " + id + " cannot run in the pack host: " + e, e);
@@ -419,6 +456,23 @@ final class InHostPlugins {
             if (CURRENT.isBound()) CURRENT.get().reply(json);
         };
         transfers.getMethod("install", Consumer.class).invoke(null, route);
+    }
+
+    /**
+     * The plugin's copy of {@code StepLogins} asks the run on the asking thread for its step's
+     * logins ({@link #LOGINS}): handed in this JVM's memory, never through the spec file. A plugin
+     * built against an SDK without the class takes no login.
+     */
+    private static void routeLogins(ClassLoader loader) throws ReflectiveOperationException {
+        Class<?> logins;
+        try {
+            logins = Class.forName("cc.jumpkick.plugin.protocol.StepLogins", true, loader);
+        } catch (ClassNotFoundException older) {
+            return;
+        }
+        BiFunction<String, String, String @Nullable []> source =
+                (id, url) -> LOGINS.isBound() ? LOGINS.get().get(id + "\n" + url) : null;
+        logins.getMethod("install", BiFunction.class).invoke(null, source);
     }
 
     /**
