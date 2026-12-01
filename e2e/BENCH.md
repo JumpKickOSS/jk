@@ -5883,3 +5883,100 @@ selfhost 0. Self-host figures, the first run at load 10.8 (cold 41.4 s, no-op 0.
 main's figures were not taken at. Outside the lock, `JK_E2E_NETWORK=1`: TestJavaLint,
 TestJavaLintCancel, TestJavaGrails, TestJavaJavaFX, TestJavaHibernate, TestJavaThirdPartyPlugin,
 TestJavaPluginSpringBoot, TestJavaQuarkus all pass.
+
+## Branch `hostmem`: the pack host at rest and the spread of the self-host cold peak (2026-12-01, worker S64; JK-R89G5, JK-DD7FJ)
+
+Machine: the 24-thread workstation (30 GiB, Fedora, shared with other workers; one heavy run at a
+time under the shared lock), Temurin 25.0.4.1 for jk's JVMs. Every self-host run waited for a
+1-minute load under 3 (at most 3–5 minutes; the start loads are 2.7–3.0 unless said). Before is
+main `57475f43` plus the diagnostic switch (`7fdc0b34`: the host's launch is main's); after is
+this branch. The host is read with `JK_PACK_HOST_JVM_ARGS` (Native Memory Tracking costs it
+3–10 MiB, so NMT runs are reported apart from the timed ones) through `TestJavaHostMemory` and
+`TestSelfHostJavaTree` with `JK_E2E_HOSTMEM_OUT`; the scripts are this section's.
+
+**The host at rest, NMT committed (MiB) and resident set** (45 s after the build for the small
+states, 10 s after the build for the self-host cold one; before → after):
+
+| state | resident | heap committed / used | GC | metaspace + class | code | malloc | CDS (file) |
+|---|---|---|---|---|---|---|---|
+| a small build (`javaapp`) | 199–203 → 158–162 | 64 / 16 → 24 / 15 | 52 → 22 | 42 → 42 | 17 → 16 | 34 → 34 | 14 |
+| ten lint builds (an edit each) | 205–210 → LINTAFTER | 64 / 13 → LINTHEAP | 52 → LINTGC | 44 | 20 | 36 | 14 |
+| self-host cold build | 892–927 → 495 | 486 / 331 → 106 / 66 | 66 → 27 | 91–95 → 81 | 98–107 → 97 | 79–86 → 75 | 14 |
+| self-host, kept 40 s after an ABI edit | 565–580 → 435 (one run, load 4.9) | 190–196 → 90 | | | | | |
+
+The small floor's parts before: the heap's 64 MiB was `-Xms64m` (13–16 MiB used); 32 of the GC's
+52 MiB were G1's concurrent mark stack (`MarkStackSize` 4M entries); after: a 16 MiB floor under the
+64 MiB start and a 4 MiB first mark stack. After a self-host cold build the heap held 331 MiB
+live before: every compile of the build (1,011 compilation units, 376,000 `JCIdent`s, 280,000 graph
+references), reached through Error Prone's `VisitorState` caches in static fields of the checks
+(NullAway's `SynchronousCallbackHandler.STREAM_TYPE_SUPPLIER` on the path a heap-dump walk from
+the roots printed) holding a javac type of their compile in a `SoftReference`, which HotSpot keeps
+a second per free MiB of the maximum heap (3.8 GiB here) since its last read. Live after the next
+build's trim: 64–74 MiB. After (`-XX:SoftRefLRUPolicyMSPerMB=1`): 66 MiB live 10 s after the cold
+build, the trees gone from the histogram.
+
+**At the cold peak** (NMT snapshot taken when the host's resident set last rose by 64 MiB; one run
+each, NMT on): before, resident 1,954 MiB: heap 1,168 committed (418 used at that instant),
+metaspace 227, code 102, arena chunks 89 and compiler arenas 70 (C2 compiling javac), GC 75,
+malloc 252, 89 threads (stacks 8 MiB reserved, 7.6 committed in all). After, resident 1,910: heap
+1,112 committed, metaspace 242, code 102, arenas 138, GC 46, malloc 230. Metaspace is the
+processor loaders' (a loader per concurrent Error Prone compile, as the Java-only jk's compiler).
+
+**The ten-run spread, before** (`7fdc0b34`'s launch, GC log on; cold wall s / tree peak MiB):
+36.3/1,935, 35.9/2,182, 36.0/1,976, 38.3/2,035, 36.4/2,011, 37.8/1,993, 36.1/2,001, 37.6/2,402,
+37.1/2,357, 36.7/2,062: peak 1,935/2,023/2,402 (min/median/max). The host's G1 heap at its largest
+in the same runs: 1,316–1,824 MiB, the largest heaps in the two highest peaks (1,768 → 2,402,
+1,824 → 2,357); its live part never above 550 MiB. The heap grows when G1's pause-time share
+crosses a threshold scaled down to 1 % while the heap is small against its 3.8 GiB maximum; with
+24 compiles allocating together, whether it crosses depends on where the young collections fall.
+Every run's build ended with jkd's trim (a full collection 0.1 s after the job) and G1 gave the
+regions back within 1–3 s: the warm no-op 0.1 s later read 1,265–1,906 MiB in the host, the
+settled no-op 3 s later 772–1,028.
+
+**Flags alone, alternated** (five pairs, before vs `-XX:GCTimeRatio=4 -XX:MinHeapSize=16m
+-XX:MarkStackSize=512K` by the switch): peak 2,024–2,235 (median 2,148) → 1,653–1,908 (1,729);
+cold 36.0–38.2 (36.7) → 36.2–37.5 (37.0) s; ABI edit 10.09–10.51 → 9.85–10.12 s; body edit
+0.40–0.46 → 0.39–0.43 s. **Three arms, five rounds** (before, `GCTimeRatio=4`, `=7`, the branch's
+loaders and detach in both): peak median 2,205 / 1,670 / 1,888, cold median 36.97 / 37.35 /
+37.36 s, ABI 10.12 / 10.14 / 10.18 s: 7 keeps most of the peak and none of the wall, so 4.
+
+**After, the final tip** (`3aa6c425`, alternated with before and with the tip less the soft
+reference flag; cold wall s / tree peak MiB):
+
+| arm | runs (cold s / tree peak MiB) | peak min/median/max | cold median | warm no-op host | settled no-op host | body edit | ABI edit | body edit after idle-out |
+|---|---|---|---|---|---|---|---|---|
+| after | 37.1/1,587, 37.2/1,775, 36.7/1,609, 37.3/1,937, 36.9/1,860, 37.1/1,686, 37.3/1,755, 36.7/1,513 | 1,513/1,721/1,937 | 37.10 | 1,131–1,232 | 432–643 (median 462) | 0.39–0.45 (0.42) | 9.90–10.81 (10.07) | 1.34–1.37 |
+| before, alternated | 35.9/2,246, 36.7/2,160, 36.4/2,023, 38.0/2,454 | 2,023/2,203/2,454 | 36.56 | 1,284–1,931 | 835–1,068 | 0.36–0.44 | 10.02–10.69 (10.39) | 1.32–1.42 |
+| after less `SoftRefLRUPolicyMSPerMB=1` | 37.2/1,625, 36.3/1,630, 36.9/1,538 | 1,538/1,625/1,630 | 36.86 | 1,241–1,303 | 834–1,032 | 0.40–0.41 | 10.01–10.39 | 1.33–1.35 |
+
+Eight after runs, not ten: the last rounds were dropped when the shared lock was handed back per
+round (the coordinator's request; their waits had held it). Over every before run of the day
+(24, four sessions): peak 1,935/2,136/2,454, cold 35.9/36.70/38.3 s, ABI 9.96/10.25/10.69 s, body
+0.36/0.42/0.48 s, after the idle-out 1.30/1.33/1.44 s. **The cold wall is 0.4 s slower** (median
+37.10 against 36.70 over all, 36.56 alternated; every after-flag arm of the day, 21 runs: 37.1):
+more young collections (311–377 against 220–266 in a cold build), each stopping 24 compiling
+threads; `GCTimeRatio=7` cost the same (37.36). The ABI edit, body edit and the start after the
+idle-out are level.
+
+**Kept host, 40 s idle after the ABI edit** (`JK_E2E_SELFHOST_KEEP_HOST=1
+JK_E2E_SELFHOST_SETTLED=1`, the host past its 25 s settle; no NMT): before (three runs at load
+2.2–2.8) 565–580 MiB resident with 190–196 MiB of heap committed, the body edit on that host
+0.34–0.38 s; the branch without the soft-reference flag (three runs) 526–546 MiB, 184–186; the
+final tip (one run, load 4.9 at its start) 435 MiB, 90 MiB of heap, the body edit 0.38 s (its ABI
+edit took 12.1 s at that load; the alternated base round was dropped with the per-round lock).
+
+**Real projects, build only** (`TestRealProjects`, `JK_E2E_SCOREBOARD_UNTIL=build`, fresh
+private homes, single runs, 12:36–12:40 local at load 3.3–7.0; before = `7fdc0b34`, after = `35cbe5de`
+(before the soft-reference flag); Maven 3.9.11 `package` in the after run's home, its wall
+including its own downloads from Central; no rate-limit cooldown was seen in these runs):
+
+| project | jk before: wall, peak (host at the peak) | jk after | Maven |
+|---|---|---|---|
+| commons-io | 24.4 s, 1,420 MiB (host 272; SpotBugs 397, PMD 386, Checkstyle 306) | 17.4 s, 1,498 (host 358; PMD 398, SpotBugs 384, Checkstyle 298) | 52.4 s, 1,537 |
+| commons-text | 20.4 s, 1,178 (host 348; SpotBugs 429, Checkstyle 343) | 14.0 s, 1,099 (host 276; SpotBugs 428, Checkstyle 336) | 38.0 s, 1,042 |
+| quarkus-getting-started | 20.2 s, 687 (host 333, augmentation 294) | 19.2 s, 671 (host 302, augmentation 310) | 22.3 s, 697 |
+
+On this 24-thread box the three lint tools run together and commons-io's peak is at Maven's;
+commons-text still loses by 57 MiB (Checkstyle and SpotBugs together beside the host), Quarkus
+wins by 26. The host at these peaks is busy (its compiles' live state), not at its floor; the
+walls of single runs in fresh homes vary with downloads and are not a claim.

@@ -2617,6 +2617,29 @@ S79, 2026-12-01; ticket JK-316MQ; `e2e/BENCH.md` "Branch `snapnames`",
   Go tests that spelled plain names now spell the snapshot's. Not done: the refusal to install a snapshot over
   its installed release (jk's `InstallPlans`), group-root tag prefixes in the verdict.
 
+**The host at rest and the spread of its cold peak** (branch `hostmem`, worker S64, 2026-12-01;
+tickets JK-R89G5, JK-DD7FJ; `docs/design/leases.md` section 15, `e2e/BENCH.md` "Branch `hostmem`").
+- *Seeing the host.* `pack.json`'s `host.argsEnv`/`argsBefore` (generic, in `internal/pack`): a
+  variable of jkd's environment adds runtime flags to the host's launch; the Java pack's is
+  `JK_PACK_HOST_JVM_ARGS` (keys nothing). `TestJavaHostMemory` and the self-host test's
+  `JK_E2E_HOSTMEM_OUT` write NMT, heap, metaspace, code cache, threads, `smaps_rollup`, a live
+  histogram, a JFR old-object dump or a heap dump.
+- *The floor.* `-Xms64m` → `InitialHeapSize=64m MinHeapSize=16m`; `MarkStackSize=512K` (G1's
+  concurrent mark stack was 32 MiB of every host); host at rest after a small build 199–203 →
+  158–162 MiB.
+- *A build's compiles stayed live.* Error Prone's per-compile caches hold a javac type softly, and
+  HotSpot kept a soft reference an hour (a second per free MiB of a 3.8 GiB maximum): after jk's
+  cold build 331 MiB of every compile's trees stayed live until the next build.
+  `SoftRefLRUPolicyMSPerMB=1`: 66 MiB live, the host 495 MiB 10 s after the build (892–927),
+  430–640 at the settled no-op (770–1,070). Also: a returned file manager is detached from its
+  compile's context; the idle compiler closes its idle processor loaders 25 s after its trim.
+- *The spread.* G1 grew the host's heap to 1.3–1.9 GiB around a live part under 0.55, as far as
+  its pause-time threshold (1 % while the heap is small against its maximum) happened to be
+  crossed: ten cold peaks 1,935–2,402 MiB. `GCTimeRatio=4`: the same tip 1,513–1,937 (median 1,721, eight runs), the cold wall 0.4 s slower (37.1 against 36.7 s median), ABI and body edits level. A run that skipped a
+  pool's actions now trims the processes it used when it ends (`Executor.Done`), the one way the
+  code let a grown host outlive the next builds' seconds (the 2.5 GiB that stayed once; not
+  reproduced).
+
 ## 9. Risks
 
 | Risk | Guard |

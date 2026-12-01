@@ -671,3 +671,92 @@ Not changed, each measured:
   (each JVM took as long as the one: the per-class pull round trips and each JVM's own JIT doubled
   the cases' time) and kept assertj-core-tests waiting for slots in the second run, so it was not
   kept.
+
+## 15. Branch `hostmem`: the host's floor at rest and the spread of its cold peak (JK-R89G5, JK-DD7FJ)
+
+Status: built (2026-12-01, worker S64). Measured on the 24-thread workstation (30 GiB, shared with
+other workers; every self-host run started below load 3), Temurin 25.0.4.1; `e2e/BENCH.md`,
+"Branch `hostmem`". Before is main `57475f43` with the diagnostic switch only (its launch is
+main's), after this branch.
+
+**Seeing it.** Neither `JK_PACK_JAVAC_JVM_ARGS` (the split's compiler) nor `JAVA_TOOL_OPTIONS`
+(jkd's minimal environment drops it) reached the one host JVM. A pack's `pack.json` now names a
+variable of jkd's environment whose words join the host's launch (`host.argsEnv`, before
+`host.argsBefore`); the Java pack's is `JK_PACK_HOST_JVM_ARGS`, after its own flags so a flag given
+there wins. It keys nothing. `TestJavaHostMemory` (`JK_E2E_HOSTMEM=1`) and the self-host test with
+`JK_E2E_HOSTMEM_OUT` write Native Memory Tracking, the heap, metaspace, code cache, threads,
+`smaps_rollup`, a live histogram, and on request a JFR old-object dump or a heap dump.
+
+**What the floor was** (NMT, committed; the host at rest 45 s after a small build, before):
+heap 64 MiB (13–16 used: `-Xms64m` was also the floor), GC structures 52 (32 of them G1's
+concurrent mark stack, `MarkStackSize` 4M entries), metaspace and class space 43, code 18–20,
+the CDS archive 14 (file-backed), symbols 7, the rest a few MiB each: 204–210 MiB resident. After a
+self-host cold build, 10 s later: heap 486 committed with **331 MiB live**, code 100–107,
+metaspace 73–77, GC 66, malloc 80 (and some 140 MiB of freed malloc not yet trimmed): 892–927 MiB.
+
+**What was live after a build.** A heap dump walked from its roots (and JFR's old-object samples)
+found every compile of the build reachable: 1,011 compilation units, 280,000 graph references,
+javac's trees and symbols, through Error Prone's per-compile caches (`VisitorState`'s memoized
+suppliers in static fields of checks such as NullAway's), which hold a javac type of their compile
+in a `SoftReference`. HotSpot keeps a soft reference for `SoftRefLRUPolicyMSPerMB` (a second) per
+free MiB of the heap's maximum since it was last read: with a 3.8 GiB maximum and 0.3 used, about
+an hour. The build's own collection kept them; the next build's compiles replaced the caches,
+which is why the live heap fell to 64–74 MiB only after the next build. Idle file managers also
+held their last compile's log (its end-position tables are keyed by trees) and path memo, and an
+idle Lombok loader its field-augment maps (weak maps whose values point at their keys).
+
+**The spread of the cold peak.** Ten runs of main on one tip: 1,935–2,402 MiB, median 2,023. The
+GC logs explain it: the host's live heap stays 250–550 MiB, but G1 grew the heap to 1,316–1,884
+MiB, and the runs with the highest tree peaks are those with the largest heap (2,402 and 2,357 MiB
+with 1,768 and 1,824 MiB of heap). JDK 25's G1 expands when collection pauses take more than its
+threshold, which is scaled down to 1 % while the heap is small against its maximum, and with 24
+compiles allocating at once that is crossed or not depending on where the collections fall against
+the allocation bursts. `SoftMaxHeapSize` is not used by G1 in JDK 25 (only by ZGC and
+Shenandoah). The host's memory then comes back at the build's end: jkd's trim (`trimProcess`, the
+pool's last action) runs a full collection, and G1 returns the regions within 1–3 s.
+
+**The 2.5 GiB that stayed through the no-op and the body edit.** Not reproduced in more than 50 self-host runs of the day. What
+the code allowed: a run whose pool still had actions that neither ran nor came from the cache (a
+step skipped after a failure, a cancelled job) never reached its pool's last action, so no trim
+was sent at its end; the host kept its grown heap until the idle trim (5 s) or G1's periodic
+collection (30 s), and a no-op 0.1 s and a body edit 3.5 s later both read it. A run now trims
+every process it used when it ends (`Executor.Done`). The no-op right after a normal cold build
+still reads 1.2–1.9 GiB in the host: the trim's collection is done, G1's uncommit is not yet.
+
+**What changed.**
+- Flags of the host (and the split's compiler, which share them): `-XX:InitialHeapSize=64m
+  -XX:MinHeapSize=16m` (was `-Xms64m`): the heap may shrink below its start at rest;
+  `-XX:MarkStackSize=512K` (4 MiB, growing on overflow, was 32); `-XX:GCTimeRatio=4` (G1 grows the
+  heap when collecting costs a fifth of the time, was a thirteenth); `-XX:SoftRefLRUPolicyMSPerMB=1`.
+- A returned file manager is detached from its compile's context (`ReusedJavacFileManager`).
+- The idle compiler closes its idle processor loaders 25 s after its trim and collects
+  (`PH/CompilerSettle`): an edit within that window compiles on the warm loaders.
+- Guards: the flags in the compiler's argv (`PackWorkerMainTest`); the host's flags at runtime and
+  its heap below its first size within 45 s of a small build (`TestJavaHostGivesHeapBack`); the
+  idle loader gone after the settle (`TestJavaHostClosesIdleProcessorLoaders`); a returned file
+  manager keeps no tree of its compile (`ReusedJavacFileManagerTest`); a run that skipped a pool's
+  actions trims it at its end (`TestPoolWithSkippedActionsIsTrimmedWhenTheRunEnds`). The two e2e
+  guards and the trim test were run against main's code and failed there.
+
+**Measured** (single-tip runs alternated with before; `e2e/BENCH.md`, "Branch `hostmem`"):
+- At rest after a small build 199–203 → 158–162 MiB (heap 64 → 24 committed, GC 52 → 22); 10 s
+  after jk's cold build 892–927 → 495 MiB (heap 486/331 live → 106/66); the settled no-op's host
+  835–1,068 → 432–643 MiB. The rest of the floor is the warm compiler's code cache (97–107 MiB
+  after a cold build), metaspace (64–77) and malloc (75–86).
+- jk's cold tree peak: before, ten runs 1,935/2,023/2,402 (min/median/max) and 2,023–2,454 in the
+  alternated session; after, eight runs 1,513/1,721/1,937. The spread narrows from 470–430 MiB to
+  420 and the median falls 300–480 MiB; the soft-reference flag alone is level on the peak (three
+  runs without it: 1,538–1,630).
+- Walls: the cold build is 0.4 s slower (median 37.1 against 36.7 s over every run of the day; more
+  young collections, each stopping 24 compiling threads; `GCTimeRatio=7` cost the same and kept
+  less of the peak); the ABI edit (10.07 against 10.25–10.39 s), the body edit (0.42 against 0.42)
+  and the body edit after the idle-out (1.34–1.37 against 1.30–1.44) are level.
+- Real projects, build only, single runs: commons-io 1,420 → 1,498 MiB against Maven's 1,537 on
+  this 24-thread box, commons-text 1,178 → 1,099 against 1,042, Quarkus 687 → 671 against 697; the
+  host at those peaks is busy (272–358 MiB), not at rest: the floor is not what decides them here.
+
+**Not done, each a ticket:** an AOT cache of the host's own classes (JDK 25 `-XX:AOTCache`; the
+start after an idle-out is 1.33–1.44 s for a body edit; the launch needs a path that exists only
+after a training run, which `pack.json`'s fixed argv cannot say yet); a heap ceiling from the
+host's remembered peak (G1 ignores `SoftMaxHeapSize` until JDK 26; a hard `-Xmx` below the lease
+risks an out-of-memory retry); the code cache (100 MiB after a cold build, the warm compiler's).

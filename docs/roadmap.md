@@ -314,6 +314,12 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   suites', classes kept together run beside the others. guava 582.9 → 405.0 s against Maven's 472.7 s, peak 3,570 → 4,490 MiB against Maven's 4,616
   (`bocaminipc-2`); assertj unchanged
   (54.8 s, Maven 58.8): its long chain under 7-core contention is a ticket.
+  Branch `hostmem` (section 15, JK-R89G5, JK-DD7FJ): `jk-java`'s launch can be given diagnostic
+  flags (`JK_PACK_HOST_JVM_ARGS`); its floor loses `-Xms64m` and a 32 MiB mark stack (rest after a
+  small build 199–203 → 158–162 MiB), a build's compiles no longer stay live through soft
+  references (10 s after jk's cold build 892–927 → 495 MiB, the settled no-op's host 770–1,070 →
+  430–640), and G1 grows its heap only past a fifth of the time collecting: the cold peak's ten-run
+  spread 1,935–2,402 (median 2,023) → 1,513–1,937 (median 1,721); the cold wall loses 0.4 s (37.1 against 36.7 s, more young collections), the edits level.
 - **jkd's memory per test case: done** (branch `casemem`, JK-DJ9N1, `e2e/BENCH.md` "Branch
   `casemem`"). jkd held each case of a run three times (about 2.6 KB resident a case; guava's 1.7
   million took it to 10 GiB). A passed case is now a 16-byte entry and a spilled line; the job lets
