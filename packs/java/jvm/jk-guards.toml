@@ -2671,6 +2671,10 @@ reason = "the cycle check's stack of POMs being built on this thread: a recursio
 in     = "cc.jumpkick.guard.api.runtime.GuardExtension"
 reason = "the id of the guard method running on this test thread, set and cleared around it by asGuard"
 
+[[guards.thread-local-owner.allow]]
+in     = "cc.jumpkick.host.ChildEnv"
+reason = "who hears of the processes started on this thread: set and cleared around one plugin run in the pack host (InHostPlugins), on the thread that runs it; jk-host is release 17, no ScopedValue"
+
 # G132. Every carried value is registered by the class that owns it, once, in its static
 # initializer. A registration anywhere else is a value carried by someone who does not own its
 # lifetime, and the snapshot every pool task takes grows by one more binding.

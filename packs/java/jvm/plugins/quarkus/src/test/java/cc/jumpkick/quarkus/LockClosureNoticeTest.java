@@ -100,7 +100,7 @@ class LockClosureNoticeTest {
         Files.writeString(classes.resolve("app.properties"), "greeting=hello\n");
         return QuarkusLockClosureMain.resolve(
                 lock,
-                repo,
+                List.of(repo),
                 classes,
                 dir.resolve("scratch"),
                 "com.example",

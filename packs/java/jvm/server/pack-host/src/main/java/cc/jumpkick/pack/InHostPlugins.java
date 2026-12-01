@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
+import cc.jumpkick.config.EnvValues;
 import cc.jumpkick.host.ChildEnv;
 import cc.jumpkick.host.Log;
 import cc.jumpkick.host.ProcessEnv;
@@ -52,7 +53,7 @@ final class InHostPlugins {
 
     /** Whether plugin {@code id} runs in this JVM. */
     static boolean runsHere(String id) {
-        return IDS.contains(id) && !"0".equals(ProcessEnv.get("JK_PACK_PLUGINS_IN_HOST"));
+        return IDS.contains(id) && EnvValues.parseBool(ProcessEnv.get("JK_PACK_PLUGINS_IN_HOST")).orElse(true);
     }
 
     /** A plugin's classes, loaded once: its loader and the reflective handles a run needs. */
@@ -62,7 +63,7 @@ final class InHostPlugins {
     private static final Map<String, Loaded> LOADED = new ConcurrentHashMap<>();
 
     /** The run on this thread, for the reports the plugin's downloads make. */
-    private static final ThreadLocal<PluginFork.@Nullable Lines> CURRENT = new ThreadLocal<>();
+    private static final ScopedValue<PluginFork.Lines> CURRENT = ScopedValue.newInstance();
 
     /**
      * Runs plugin {@code id} on {@code spec} in this JVM, its output to {@code lines}; the processes it
@@ -101,12 +102,12 @@ final class InHostPlugins {
                 started.add(p);
                 if (peak != null) peak.watch(p);
             });
-            CURRENT.set(lines);
             self.setContextClassLoader(l.loader());
             int exit;
             String thrown = null;
             try {
-                exit = (Integer) l.run().invoke(plugin, List.of(spec.toAbsolutePath().toString()), writer);
+                exit = ScopedValue.where(CURRENT, lines)
+                        .call(() -> (Integer) l.run().invoke(plugin, List.of(spec.toAbsolutePath().toString()), writer));
             } catch (InvocationTargetException e) {
                 Throwable cause = e.getCause() == null ? e : e.getCause();
                 if (cause instanceof VirtualMachineError err) throw err;
@@ -120,7 +121,6 @@ final class InHostPlugins {
             throw new IOException("plugin " + id + " cannot run in the pack host: " + e, e);
         } finally {
             self.setContextClassLoader(context);
-            CURRENT.remove();
             ChildEnv.untrack();
             watch.cancel(true);
             // A tool the plugin left running (it threw before it waited) does not outlive the step.
@@ -179,8 +179,7 @@ final class InHostPlugins {
     private static void routeTransfers(ClassLoader loader) throws ReflectiveOperationException {
         Class<?> transfers = Class.forName("cc.jumpkick.plugin.build.Transfers", true, loader);
         Consumer<String> route = json -> {
-            PluginFork.Lines lines = CURRENT.get();
-            if (lines != null) lines.reply(json);
+            if (CURRENT.isBound()) CURRENT.get().reply(json);
         };
         transfers.getMethod("install", Consumer.class).invoke(null, route);
     }

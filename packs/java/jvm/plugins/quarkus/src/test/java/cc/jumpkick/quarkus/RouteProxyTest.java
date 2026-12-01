@@ -76,7 +76,7 @@ class RouteProxyTest {
         RepositoryRoutes routes =
                 RepositoryRoutes.of(List.of(new RepositoryRoutes.Route("corp-nexus", REPO, null, null, proxyUrl)));
 
-        MavenArtifactResolver mvn = QuarkusAugmentMain.resolver(tmp.resolve("local"), null, false, routes);
+        MavenArtifactResolver mvn = QuarkusAugmentMain.resolver(tmp.resolve("local"), List.of(), false, routes);
         Path jar = mvn.resolve(new DefaultArtifact("com.example:widget:jar:1.0"))
                 .getArtifact()
                 .getFile()
@@ -92,7 +92,7 @@ class RouteProxyTest {
         RepositoryRoutes routes =
                 RepositoryRoutes.of(List.of(new RepositoryRoutes.Route("corp-nexus", REPO, null, null)));
 
-        MavenArtifactResolver mvn = QuarkusAugmentMain.resolver(tmp.resolve("local"), null, false, routes);
+        MavenArtifactResolver mvn = QuarkusAugmentMain.resolver(tmp.resolve("local"), List.of(), false, routes);
 
         assertThatThrownBy(() -> mvn.resolve(new DefaultArtifact("com.example:widget:jar:1.0")))
                 .as("what the fork did before routes carried a proxy");

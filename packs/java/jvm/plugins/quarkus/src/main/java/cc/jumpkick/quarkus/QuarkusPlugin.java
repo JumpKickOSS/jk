@@ -2,6 +2,7 @@
 package cc.jumpkick.quarkus;
 
 import cc.jumpkick.config.EnvValues;
+import cc.jumpkick.host.Classpaths;
 import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.host.PreferIpv4;
@@ -22,7 +23,6 @@ import cc.jumpkick.plugin.build.PackageIo;
 import cc.jumpkick.plugin.build.TaskExec;
 import cc.jumpkick.plugin.build.TestContext;
 import cc.jumpkick.plugin.build.TestExtension;
-import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -471,15 +471,14 @@ public final class QuarkusPlugin implements Plugin, BuildExtension, PackageExten
      * BOMs the seed leaves out).
      */
     static String closureRepositories(TaskExec exec, String closure) {
-        List<String> dirs = new ArrayList<>();
-        String seed = closureRepository(exec, closure);
-        if (!seed.isBlank()) dirs.add(seed);
+        List<Path> dirs = new ArrayList<>();
+        exec.extra("lock-closure." + closure).ifPresent(dirs::add);
         for (int i = 0; ; i++) {
             Optional<Path> held = exec.extra(HELD_EXTRA + "." + i);
             if (held.isEmpty()) break;
-            dirs.add(held.get().toString());
+            dirs.add(held.get());
         }
-        return String.join(File.pathSeparator, dirs);
+        return Classpaths.join(dirs);
     }
 
     /** {@code fast-jar} (default) or {@code uber-jar}; unknown values fail early. */

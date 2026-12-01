@@ -2,6 +2,7 @@
 package cc.jumpkick.quarkus;
 
 import cc.jumpkick.config.EnvValues;
+import cc.jumpkick.host.Classpaths;
 import cc.jumpkick.host.Errors;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.model.command.Exit;
@@ -16,7 +17,6 @@ import io.quarkus.bootstrap.resolver.maven.MavenArtifactResolver;
 import io.quarkus.maven.dependency.ArtifactCoords;
 import io.quarkus.maven.dependency.ArtifactDependency;
 import io.quarkus.maven.dependency.Dependency;
-import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -26,7 +26,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Properties;
 import java.util.Set;
-import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -252,9 +251,7 @@ public final class QuarkusAugmentMain {
      */
     static List<Path> closureRepositories(String arg) {
         List<Path> out = new ArrayList<>();
-        for (String one : arg.split(Pattern.quote(File.pathSeparator))) {
-            if (!one.isBlank()) out.add(Path.of(one).toAbsolutePath().normalize());
-        }
+        for (Path one : Classpaths.split(arg)) out.add(one.toAbsolutePath().normalize());
         return out;
     }
 

@@ -4,6 +4,7 @@ package cc.jumpkick.quarkus;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import cc.jumpkick.host.Classpaths;
 import cc.jumpkick.plugin.PluginConfig;
 import cc.jumpkick.plugin.ProjectFacts;
 import cc.jumpkick.plugin.RepositoryRoute;
@@ -88,7 +89,7 @@ class QuarkusAugmentArgsTest {
     void a_lock_closure_reads_the_seed_then_what_jk_holds() {
         Path a = Path.of("/s/seed").toAbsolutePath();
         Path b = Path.of("/s/repos/central").toAbsolutePath();
-        assertThat(QuarkusAugmentMain.closureRepositories(a + java.io.File.pathSeparator + b))
+        assertThat(QuarkusAugmentMain.closureRepositories(Classpaths.join(List.of(a, b))))
                 .containsExactly(a, b);
         assertThat(QuarkusAugmentMain.closureRepositories("")).isEmpty();
         assertThat(QuarkusAugmentMain.tails(null)).isEmpty();
