@@ -162,22 +162,28 @@ class InHostCancelTest {
     /** The rewrite leaves a class that ends nothing untouched, and refuses a method handle to exit. */
     @Test
     void onlyCallsThatEndTheJvmAreRewritten() throws Exception {
-        assertThat(InHostPlugins.NoExit.exits("java/lang/System", "exit", "(I)V")).isTrue();
-        assertThat(InHostPlugins.NoExit.exits("java/lang/Runtime", "halt", "(I)V")).isTrue();
-        assertThat(InHostPlugins.NoExit.exits("java/lang/Runtime", "exit", "(I)V")).isTrue();
-        assertThat(InHostPlugins.NoExit.exits("java/lang/System", "exitCode", "(I)V")).isFalse();
+        assertThat(InHostPlugins.NoExit.exits("java/lang/System", "exit", "(I)V"))
+                .isTrue();
+        assertThat(InHostPlugins.NoExit.exits("java/lang/Runtime", "halt", "(I)V"))
+                .isTrue();
+        assertThat(InHostPlugins.NoExit.exits("java/lang/Runtime", "exit", "(I)V"))
+                .isTrue();
+        assertThat(InHostPlugins.NoExit.exits("java/lang/System", "exitCode", "(I)V"))
+                .isFalse();
         byte[] plain;
         try (InputStream in = InHostCancelTest.class.getResourceAsStream("InHostCancelTest.class")) {
             plain = in.readAllBytes();
         }
-        assertThat(InHostPlugins.NoExit.rewrite(plain, InHostCancelTest.class.getClassLoader())).isNull();
+        assertThat(InHostPlugins.NoExit.rewrite(plain, InHostCancelTest.class.getClassLoader()))
+                .isNull();
         byte[] fixture;
         try (InputStream in = CancelFixturePlugin.class.getResourceAsStream("CancelFixturePlugin.class")) {
             fixture = in.readAllBytes();
         }
         byte[] safe = InHostPlugins.NoExit.rewrite(fixture, CancelFixturePlugin.class.getClassLoader());
         assertThat(safe).isNotNull();
-        assertThat(InHostPlugins.NoExit.rewrite(safe, CancelFixturePlugin.class.getClassLoader())).isNull();
+        assertThat(InHostPlugins.NoExit.rewrite(safe, CancelFixturePlugin.class.getClassLoader()))
+                .isNull();
     }
 
     /** A step not cancelled runs to its end and keeps its tool's exit. */

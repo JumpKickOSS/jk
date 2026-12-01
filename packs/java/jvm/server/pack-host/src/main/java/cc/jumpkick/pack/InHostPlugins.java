@@ -494,7 +494,8 @@ final class InHostPlugins {
      */
     static final class NoExit {
         private static final ClassDesc ERROR = ClassDesc.of("java.lang.Error");
-        private static final MethodTypeDesc ERROR_INIT = MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String);
+        private static final MethodTypeDesc ERROR_INIT =
+                MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String);
 
         private NoExit() {}
 
@@ -511,13 +512,18 @@ final class InHostPlugins {
             boolean hit = false;
             for (PoolEntry e : cm.constantPool()) {
                 if (e instanceof MethodHandleEntry h
-                        && exits(h.reference().owner().asInternalName(), h.reference().name().stringValue(),
+                        && exits(
+                                h.reference().owner().asInternalName(),
+                                h.reference().name().stringValue(),
                                 h.reference().type().stringValue())) {
                     throw new IllegalStateException(cm.thisClass().asInternalName()
                             + " holds a method handle to a call that ends the JVM; it may not load in the pack host");
                 }
                 if (e instanceof MethodRefEntry m
-                        && exits(m.owner().asInternalName(), m.name().stringValue(), m.type().stringValue())) {
+                        && exits(
+                                m.owner().asInternalName(),
+                                m.name().stringValue(),
+                                m.type().stringValue())) {
                     hit = true;
                 }
             }
@@ -530,13 +536,17 @@ final class InHostPlugins {
                             .orElse(ClassHierarchyResolver.defaultResolver())));
             return cf.transformClass(cm, ClassTransform.transformingMethodBodies((cob, coe) -> {
                 if (coe instanceof InvokeInstruction i
-                        && exits(i.owner().asInternalName(), i.name().stringValue(), i.type().stringValue())) {
+                        && exits(
+                                i.owner().asInternalName(),
+                                i.name().stringValue(),
+                                i.type().stringValue())) {
                     cob.pop();
                     if (i.opcode() != Opcode.INVOKESTATIC) cob.pop();
                     cob.new_(ERROR)
                             .dup()
-                            .ldc(i.owner().asInternalName().substring("java/lang/".length()) + "." + i.name().stringValue()
-                                    + " in " + where + " refused: a plugin in the pack host may not end it")
+                            .ldc(i.owner().asInternalName().substring("java/lang/".length()) + "."
+                                    + i.name().stringValue() + " in " + where
+                                    + " refused: a plugin in the pack host may not end it")
                             .invokespecial(ERROR, ConstantDescs.INIT_NAME, ERROR_INIT)
                             .athrow();
                 } else {
