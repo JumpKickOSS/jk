@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"reflect"
 	"runtime"
 	"strings"
 )
@@ -96,6 +97,16 @@ type Package struct {
 	XTestEmbedPatterns []string
 }
 
+// listFields are Package's field names, comma-separated: what go list -json is asked for.
+var listFields = func() string {
+	t := reflect.TypeOf(Package{})
+	names := make([]string, t.NumField())
+	for i := range names {
+		names[i] = t.Field(i).Name
+	}
+	return strings.Join(names, ",")
+}()
+
 // Module is a package's module.
 type Module struct {
 	Path      string
@@ -173,8 +184,11 @@ func ParseList(data []byte) ([]*Package, error) {
 // and with tests the test variants and what only they import (go list -test, which fetches the
 // test-only modules on a cold module cache: a build that runs no test lists without it, as go
 // build ./... loads only what it builds).
+//
+// -json names the fields Package reads: the go command then computes only those (not Stale,
+// which hashes every package's inputs, standard library included): jk's own module 0.37 → 0.26 s.
 func ListArgs(tests bool, patterns ...string) []string {
-	args := []string{"list", "-e", "-json", "-deps"}
+	args := []string{"list", "-e", "-json=" + listFields, "-deps"}
 	if tests {
 		args = append(args, "-test")
 	}

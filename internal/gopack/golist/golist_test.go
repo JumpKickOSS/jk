@@ -3,8 +3,11 @@ package golist
 import (
 	"context"
 	"errors"
+	"os"
 	"os/exec"
+	"reflect"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -83,10 +86,10 @@ func TestList(t *testing.T) {
 			}
 		})
 	}
-	if got := ListArgs(true); !slices.Equal(got, []string{"list", "-e", "-json", "-deps", "-test", "./..."}) {
+	if got := ListArgs(true); !slices.Equal(got, []string{"list", "-e", "-json=" + listFields, "-deps", "-test", "./..."}) {
 		t.Errorf("args %v", got)
 	}
-	if got := ListArgs(false, "./a"); !slices.Equal(got, []string{"list", "-e", "-json", "-deps", "./a"}) {
+	if got := ListArgs(false, "./a"); !slices.Equal(got, []string{"list", "-e", "-json=" + listFields, "-deps", "./a"}) {
 		t.Errorf("args without tests %v", got)
 	}
 	if got := GoEnv(true); !slices.Equal(got, []string{"GOTOOLCHAIN=local", "GOPROXY=off"}) {
@@ -105,5 +108,35 @@ func TestExecRunner(t *testing.T) {
 	}
 	if _, err := (ExecRunner{}).Run(context.Background(), goBin, t.TempDir(), nil, "no-such-subcommand"); err == nil {
 		t.Error("failing go command gave no error")
+	}
+}
+
+// TestListFieldsReadAsAll: go list asked for Package's fields only reads as the full -json does
+// (the field selection drops nothing the pack reads), on this repository's own module.
+func TestListFieldsReadAsAll(t *testing.T) {
+	goBin, err := exec.LookPath("go")
+	if err != nil {
+		t.Skip("no go binary")
+	}
+	env := append(os.Environ(), "GOTOOLCHAIN=local", "GOPROXY=off", "GOFLAGS=-mod=mod")
+	dir := "../.."
+	full, err := ExecRunner{}.Run(context.Background(), goBin, dir, env, "list", "-e", "-json", "-deps", "-test", "./...")
+	if err != nil {
+		t.Fatal(err)
+	}
+	some, err := ExecRunner{}.Run(context.Background(), goBin, dir, env, ListArgs(true)...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err1 := ParseList(full)
+	b, err2 := ParseList(some)
+	if err1 != nil || err2 != nil || len(a) == 0 {
+		t.Fatalf("%v %v %d", err1, err2, len(a))
+	}
+	if !reflect.DeepEqual(a, b) {
+		t.Errorf("go list -json=<fields> read differently from -json (%d and %d packages)", len(a), len(b))
+	}
+	if !strings.Contains(listFields, "XTestEmbedPatterns") || !strings.Contains(listFields, "Module") {
+		t.Errorf("fields %s", listFields)
 	}
 }
