@@ -86,7 +86,9 @@ class CentralVouchesTest {
         assertThat(fetched.sha256()).isEqualTo(Hashing.sha256Hex(JAR_BYTES));
         assertThat(transport.requests).containsExactlyInAnyOrder(MIRROR + JAR, MIRROR + JAR + ".sha1");
         assertThat(transport.credentials).containsEntry(MIRROR + JAR + ".sha1", RepoCredential.ANONYMOUS);
-        assertThat(repo.checksumNotes()).as("the mirror's checksum is the check, not a stand-in").isEmpty();
+        assertThat(repo.checksumNotes())
+                .as("the mirror's checksum is the check, not a stand-in")
+                .isEmpty();
     }
 
     @Test
@@ -128,9 +130,11 @@ class CentralVouchesTest {
     /** A version list stays on Central though the mirror holds one: a lagging mirror's list would hide a release. */
     @Test
     void metadata_is_centrals_even_when_the_mirror_holds_an_older_list(@TempDir Path tmp) throws Exception {
-        byte[] fresh = "<metadata><versioning><latest>2.0</latest></versioning></metadata>".getBytes(StandardCharsets.UTF_8);
-        transport.publish(MIRROR + METADATA, "<metadata><versioning><latest>1.0</latest></versioning></metadata>"
-                .getBytes(StandardCharsets.UTF_8));
+        byte[] fresh =
+                "<metadata><versioning><latest>2.0</latest></versioning></metadata>".getBytes(StandardCharsets.UTF_8);
+        transport.publish(
+                MIRROR + METADATA,
+                "<metadata><versioning><latest>1.0</latest></versioning></metadata>".getBytes(StandardCharsets.UTF_8));
         transport.publish(CENTRAL + METADATA, fresh);
 
         MavenRepo.Fetched fetched = repo(tmp, true).fetchMetadata(WIDGET);

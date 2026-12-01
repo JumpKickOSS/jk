@@ -951,7 +951,13 @@ public final class MavenRepo {
                 }
                 // Bytes Central serves, Central vouches for.
                 return download.run(
-                        coord, uri, relativePath, vouch == null ? null : vouch.centralOnly(), leg, expectedSha256, abort);
+                        coord,
+                        uri,
+                        relativePath,
+                        vouch == null ? null : vouch.centralOnly(),
+                        leg,
+                        expectedSha256,
+                        abort);
             }
         } catch (DownloadLeg.VouchUnread unread) {
             // Central's copy is checked against the same checksum: downloading it would fail the same way.

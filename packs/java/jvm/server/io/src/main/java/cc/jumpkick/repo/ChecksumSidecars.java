@@ -150,7 +150,8 @@ final class ChecksumSidecars {
     private Optional<Published> read(Algorithm algorithm) throws IOException, InterruptedException {
         if (first != null) {
             try {
-                Optional<Published> mirrored = read(algorithm, URI.create(first + algorithm.suffix), RepoCredential.ANONYMOUS);
+                Optional<Published> mirrored =
+                        read(algorithm, URI.create(first + algorithm.suffix), RepoCredential.ANONYMOUS);
                 if (mirrored.isPresent()) return mirrored;
             } catch (IOException e) {
                 // A read cancelled with the download ends here; otherwise the mirror not answering

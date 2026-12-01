@@ -206,7 +206,8 @@ public final class CentralMirror {
     }
 
     static boolean enabledByEnv(Function<String, @Nullable String> env) {
-        return centralVouchesByEnv(env) || EnvValues.parseBool(env.apply(ENV_DISABLE)).orElse(true);
+        return centralVouchesByEnv(env)
+                || EnvValues.parseBool(env.apply(ENV_DISABLE)).orElse(true);
     }
 
     /** True when {@link #ENV_DISABLE} is {@link #BYTES_ONLY}. */
