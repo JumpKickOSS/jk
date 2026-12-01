@@ -114,6 +114,7 @@
       "-XX:+UseG1GC",
       "-XX:GCTimeRatio=4",
       "-XX:MarkStackSize=512K",
+      "-XX:SoftRefLRUPolicyMSPerMB=1",
       "-XX:+UseCompactObjectHeaders",
       "-XX:ParallelGCThreads=8",
       "-XX:ConcGCThreads=2",

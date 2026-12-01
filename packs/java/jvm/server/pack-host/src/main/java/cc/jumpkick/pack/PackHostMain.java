@@ -396,6 +396,15 @@ public final class PackHostMain {
                     // The concurrent mark stack starts at 4 MiB, not 32 (it grows when a marking
                     // overflows it): 28 MiB of every host's floor.
                     "-XX:MarkStackSize=512K",
+                    // A soft reference lives a millisecond per free MiB of the heap's maximum since
+                    // it was last read (the JVM's default: a second): with a heap of 3.8 GiB at
+                    // most and 0.3 used, a soft reference read during a build outlived it by an
+                    // hour. Error Prone's per-compile caches (VisitorState) hold a javac type of
+                    // their compile softly, and through it that compile's whole context: after a
+                    // cold build of jk's tree every compile's trees and symbols, 260 MB live
+                    // through the collection that ended the build, until a later build replaced
+                    // them.
+                    "-XX:SoftRefLRUPolicyMSPerMB=1",
                     // Measured on jk's tree (docs/design/runtime-hosts.md 5.7): compact headers and
                     // 8 parallel / 2 concurrent GC threads take 13-15 % less CPU on a wide
                     // recompile at the same wall and peak than G1's defaults on 24 cores.

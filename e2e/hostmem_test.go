@@ -248,7 +248,7 @@ func TestJavaHostGivesHeapBack(t *testing.T) {
 	if err != nil {
 		t.Fatalf("jcmd VM.flags: %v\n%s", err, flags)
 	}
-	for _, want := range []string{"-XX:MinHeapSize=16777216", "-XX:InitialHeapSize=67108864", "-XX:MarkStackSize=524288"} {
+	for _, want := range []string{"-XX:MinHeapSize=16777216", "-XX:InitialHeapSize=67108864", "-XX:MarkStackSize=524288", "-XX:SoftRefLRUPolicyMSPerMB=1"} {
 		if !strings.Contains(string(flags), want) {
 			t.Errorf("the host runs without %s:\n%s", want, flags)
 		}

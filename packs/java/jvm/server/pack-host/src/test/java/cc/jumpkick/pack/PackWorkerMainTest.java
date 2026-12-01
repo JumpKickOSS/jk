@@ -123,13 +123,15 @@ class PackWorkerMainTest {
         // stdout carries the protocol: the JVM's own log output is moved to stderr before anything.
         assertThat(argv.indexOf("-Xlog:disable")).isLessThan(argv.indexOf("-Xlog:all=warning:stderr"));
         // Its footprint: a heap floor under the first heap, a heap that grows only when collecting
-        // costs a fifth of the time, and a small first concurrent mark stack.
+        // costs a fifth of the time, a small first concurrent mark stack, and soft references that
+        // do not outlive a build by an hour.
         assertThat(argv)
                 .contains(
                         "-XX:InitialHeapSize=64m",
                         "-XX:MinHeapSize=16m",
                         "-XX:GCTimeRatio=4",
-                        "-XX:MarkStackSize=512K")
+                        "-XX:MarkStackSize=512K",
+                        "-XX:SoftRefLRUPolicyMSPerMB=1")
                 .doesNotContain("-Xms64m");
     }
 
