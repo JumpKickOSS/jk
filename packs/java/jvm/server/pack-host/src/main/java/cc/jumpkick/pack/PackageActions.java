@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
-import cc.jumpkick.plugin.manifest.PluginModule;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.jsonl.MiniJson;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.LibDir;
+import cc.jumpkick.plugin.manifest.PluginModule;
 import cc.jumpkick.runtime.PackagingKeys;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;

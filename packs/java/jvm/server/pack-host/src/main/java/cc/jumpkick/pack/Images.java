@@ -8,7 +8,6 @@ import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.RepositorySpec;
 import cc.jumpkick.plugin.protocol.PluginProtocol;
 import cc.jumpkick.plugin.protocol.SpecWriter;
-import cc.jumpkick.runtime.PluginBuild;
 import cc.jumpkick.runtime.workspace.ImageBaseJava;
 import cc.jumpkick.runtime.workspace.ImagePlans;
 import java.io.IOException;

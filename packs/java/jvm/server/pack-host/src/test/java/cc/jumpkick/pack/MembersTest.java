@@ -49,7 +49,8 @@ class MembersTest {
         Map<String, Object> release = J.obj("request", J.obj("release", true));
         assertThat(Rpc.release(release)).isTrue();
         assertThat(Rpc.scoped(release, m::version)).isEqualTo("1.4.7");
-        assertThat(Rpc.scoped(J.obj("request", J.obj("offline", true)), m::version)).isEqualTo("1.4.7-SNAPSHOT");
+        assertThat(Rpc.scoped(J.obj("request", J.obj("offline", true)), m::version))
+                .isEqualTo("1.4.7-SNAPSHOT");
         assertThat(m.withBuild(m.build()).version()).isEqualTo("1.4.7-SNAPSHOT");
     }
 
@@ -60,7 +61,8 @@ class MembersTest {
         members.read(J.obj("member", ".", "dir", dir.toString(), "version", "2.0.0-SNAPSHOT"));
         Members.Member m = members.get(".");
         assertThat(m.version()).isEqualTo("2.0.0-SNAPSHOT");
-        assertThat(Rpc.scoped(J.obj("request", J.obj("release", true)), m::version)).isEqualTo("2.0.0-SNAPSHOT");
+        assertThat(Rpc.scoped(J.obj("request", J.obj("release", true)), m::version))
+                .isEqualTo("2.0.0-SNAPSHOT");
     }
 
     /**

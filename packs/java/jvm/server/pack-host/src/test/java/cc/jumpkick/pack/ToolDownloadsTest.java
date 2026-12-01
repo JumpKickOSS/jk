@@ -59,7 +59,8 @@ class ToolDownloadsTest {
         Path archive = Path.of(local.downloadUri());
         assertThat(archive.getFileName()).hasToString("apache-maven-3.9.16-bin.zip");
         assertThat(archive).hasContent(MIRROR + MAVEN);
-        assertThat(archive.resolveSibling("apache-maven-3.9.16-bin.zip.sha512")).hasContent(CENTRAL + MAVEN + ".sha512");
+        assertThat(archive.resolveSibling("apache-maven-3.9.16-bin.zip.sha512"))
+                .hasContent(CENTRAL + MAVEN + ".sha512");
         assertThat(mirror.active()).isFalse();
     }
 
@@ -70,8 +71,7 @@ class ToolDownloadsTest {
         CentralMirror mirror = CentralMirror.isolated(tmp.resolve("mirror"), true);
         ToolDistribution local = new ToolDownloads(jkd, tmp.resolve("dl"), mirror).local(maven());
 
-        assertThat(jkd.asked)
-                .containsExactly(MIRROR + MAVEN, CENTRAL + MAVEN + ".sha512", MIRROR + MAVEN + ".sha512");
+        assertThat(jkd.asked).containsExactly(MIRROR + MAVEN, CENTRAL + MAVEN + ".sha512", MIRROR + MAVEN + ".sha512");
         assertThat(Path.of(local.downloadUri()).resolveSibling("apache-maven-3.9.16-bin.zip.sha512"))
                 .hasContent(MIRROR + MAVEN + ".sha512");
         assertThat(mirror.active()).isTrue();
@@ -81,7 +81,8 @@ class ToolDownloadsTest {
     void anArchiveTheMirrorLacksComesFromCentral(@TempDir Path tmp) throws Exception {
         FakeJkd jkd = new FakeJkd(Files.createDirectories(tmp.resolve("cache")));
         jkd.missing = Set.of(MIRROR + MAVEN);
-        ToolDistribution local = new ToolDownloads(jkd, tmp.resolve("dl"), CentralMirror.isolated(tmp.resolve("m"), true))
+        ToolDistribution local = new ToolDownloads(
+                        jkd, tmp.resolve("dl"), CentralMirror.isolated(tmp.resolve("m"), true))
                 .local(maven());
 
         assertThat(jkd.asked).containsExactly(MIRROR + MAVEN, CENTRAL + MAVEN, CENTRAL + MAVEN + ".sha512");

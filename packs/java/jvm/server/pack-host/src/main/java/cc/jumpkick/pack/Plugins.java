@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
-import cc.jumpkick.config.SnapshotQualifier;
 import cc.jumpkick.cache.JkStores;
+import cc.jumpkick.config.SnapshotQualifier;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.ManifestNames;

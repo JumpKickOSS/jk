@@ -53,8 +53,8 @@ class SidecarPomTest {
                 .doesNotContain("<version>1.0</version>");
         assertThat(pom.split("<version>1.0-SNAPSHOT</version>", -1)).hasSize(3);
         Session release = SessionContext.current().withRelease(true);
-        String shipped = SessionContext.where(
-                release, () -> manifests.reading(() -> Planner.sidecarPom(b, members.shipped(b))));
+        String shipped =
+                SessionContext.where(release, () -> manifests.reading(() -> Planner.sidecarPom(b, members.shipped(b))));
         assertThat(shipped).doesNotContain("SNAPSHOT");
         assertThat(shipped.split("<version>1.0</version>", -1)).hasSize(3);
     }
