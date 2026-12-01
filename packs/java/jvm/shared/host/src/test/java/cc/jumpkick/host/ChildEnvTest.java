@@ -7,6 +7,7 @@ import java.time.Duration;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
@@ -169,7 +170,7 @@ class ChildEnvTest {
         for (String name : new String[] {"JK_CACHE_REMOTE_TOKEN", "jk_cache_remote_token", "JK_RELEASE_SIGNING_KEY"}) {
             assertThat(ChildEnv.withheld(name)).as(name).isTrue();
             assertThat(ChildEnv.refused(name)).as(name).isTrue();
-            assertThat(ChildEnv.kept(java.util.Map.of(ChildEnv.FORWARDED, name.toUpperCase(java.util.Locale.ROOT)), name))
+            assertThat(ChildEnv.kept(Map.of(ChildEnv.FORWARDED, name.toUpperCase(Locale.ROOT)), name))
                     .as(name)
                     .isFalse();
         }

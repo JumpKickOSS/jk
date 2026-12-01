@@ -145,7 +145,8 @@ class MavenResolverTest {
             assertThat(dist.version()).isEqualTo("3.9.6");
             assertThat(dist.installKey()).as(url).endsWith("-sha256-" + "c".repeat(64));
             assertThat(registry.installDir(dist)).isNotEqualTo(shared);
-            assertThat(registry.installDir(dist).getParent().getFileName().toString()).isEqualTo("maven-wrapper");
+            assertThat(registry.installDir(dist).getParent().getFileName().toString())
+                    .isEqualTo("maven-wrapper");
         }
     }
 }

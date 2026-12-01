@@ -77,7 +77,8 @@ public final class TrustedPlugins {
         if (!file.getFileSystem().supportedFileAttributeViews().contains("posix")) return;
         Set<PosixFilePermission> perms = Files.getPosixFilePermissions(file, LinkOption.NOFOLLOW_LINKS);
         if (perms.contains(PosixFilePermission.GROUP_WRITE) || perms.contains(PosixFilePermission.OTHERS_WRITE)) {
-            throw new IOException(file + " may be written by its group or others; jk trusts nothing from it: chmod go-w " + file);
+            throw new IOException(
+                    file + " may be written by its group or others; jk trusts nothing from it: chmod go-w " + file);
         }
         String owner = Files.getOwner(file, LinkOption.NOFOLLOW_LINKS).getName();
         String me = System.getProperty("user.name");

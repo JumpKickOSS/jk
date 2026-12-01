@@ -61,7 +61,8 @@ public final class GradleResolver {
         }
         String sha256 = props.getProperty("distributionSha256Sum");
         String pin = sha256 == null || sha256.isBlank() ? null : sha256.trim();
-        return new ToolDistribution(BuildTool.GRADLE, version, uri, "zip", pin, null, installKey(uri, version, pin, file));
+        return new ToolDistribution(
+                BuildTool.GRADLE, version, uri, "zip", pin, null, installKey(uri, version, pin, file));
     }
 
     /** The official Gradle distributions' home. */
@@ -79,7 +80,11 @@ public final class GradleResolver {
             String bin = "gradle-" + version + "-bin.zip";
             String all = "gradle-" + version + "-all.zip";
             if (WrapperDistribution.namesOneOf(
-                    uri, OFFICIAL_BASE.resolve(bin), OFFICIAL_BASE.resolve(all), mirror.resolve(bin), mirror.resolve(all))) {
+                    uri,
+                    OFFICIAL_BASE.resolve(bin),
+                    OFFICIAL_BASE.resolve(all),
+                    mirror.resolve(bin),
+                    mirror.resolve(all))) {
                 return null;
             }
         }

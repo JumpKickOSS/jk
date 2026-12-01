@@ -104,8 +104,8 @@ public final class MavenResolver {
             bases.add(DistMirrors.base(DistMirrors.Dist.MAVEN));
             for (URI base : bases) {
                 for (String ext : List.of("zip", "tar.gz")) {
-                    candidates.add(base.resolve("org/apache/maven/apache-maven/" + version + "/apache-maven-" + version
-                            + "-bin." + ext));
+                    candidates.add(base.resolve(
+                            "org/apache/maven/apache-maven/" + version + "/apache-maven-" + version + "-bin." + ext));
                 }
             }
             if (WrapperDistribution.namesOneOf(uri, candidates.toArray(URI[]::new))) return null;

@@ -71,7 +71,13 @@ class ToolInstallKeyTest {
                 .isEqualTo(ToolProvisioning.Result.Source.CACHED);
         String other = "0".repeat(64);
         ToolDistribution otherPin = new ToolDistribution(
-                BuildTool.GRADLE, "8.14", plantedUri, "zip", other, null, ToolDistribution.wrapperKey(plantedUri, other));
+                BuildTool.GRADLE,
+                "8.14",
+                plantedUri,
+                "zip",
+                other,
+                null,
+                ToolDistribution.wrapperKey(plantedUri, other));
         assertThat(registry.find(otherPin)).isEmpty();
         assertThatThrownBy(() ->
                         ToolProvisioning.provision(otherPin, registry, new Http(), NO_DISCOVERY, ToolProgress.NONE))

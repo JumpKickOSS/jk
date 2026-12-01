@@ -119,7 +119,9 @@ class GradleResolverTest {
 
     @Test
     void a_pin_that_is_no_sha256_is_refused_for_a_url_the_repository_chose(@TempDir Path project) throws Exception {
-        wrapper(project, "distributionUrl=https\\://mirror.example.com/gradle-8.14-bin.zip\ndistributionSha256Sum=../x\n");
+        wrapper(
+                project,
+                "distributionUrl=https\\://mirror.example.com/gradle-8.14-bin.zip\ndistributionSha256Sum=../x\n");
         assertThatThrownBy(() -> new GradleResolver().resolve(project))
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("gradle-wrapper.properties")

@@ -1,11 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.compat;
 
+import cc.jumpkick.host.Hashing;
 import java.net.URI;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.util.HexFormat;
 import java.util.Locale;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
@@ -87,12 +84,6 @@ public record ToolDistribution(
             }
             return host + "-sha256-" + pin;
         }
-        try {
-            byte[] d = MessageDigest.getInstance("SHA-256")
-                    .digest(uri.toString().getBytes(StandardCharsets.UTF_8));
-            return host + "-url-" + HexFormat.of().formatHex(d).substring(0, 32);
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException(e);
-        }
+        return host + "-url-" + Hashing.sha256Hex(uri.toString()).substring(0, 32);
     }
 }

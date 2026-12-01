@@ -41,12 +41,13 @@ class ImportEnvTest {
 
     @Test
     void the_user_names_more_but_never_jks_own_secrets() {
-        Map<String, String> env =
-                ImportEnv.of(CALLER, List.of("artifactory_user", "ORG_GRADLE_PROJECT_mavenPassword", "JK_REPO_CORP_TOKEN"));
+        Map<String, String> env = ImportEnv.of(
+                CALLER, List.of("artifactory_user", "ORG_GRADLE_PROJECT_mavenPassword", "JK_REPO_CORP_TOKEN"));
         assertThat(env)
                 .containsEntry("ARTIFACTORY_USER", "me")
                 .containsEntry("ORG_GRADLE_PROJECT_mavenPassword", "repo-secret")
-                .doesNotContainKeys("JK_REPO_CORP_TOKEN", "JK_CACHE_REMOTE_TOKEN", "GITHUB_TOKEN", "AWS_SECRET_ACCESS_KEY");
+                .doesNotContainKeys(
+                        "JK_REPO_CORP_TOKEN", "JK_CACHE_REMOTE_TOKEN", "GITHUB_TOKEN", "AWS_SECRET_ACCESS_KEY");
     }
 
     @Test
