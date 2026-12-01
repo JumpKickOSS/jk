@@ -304,11 +304,13 @@ func (c *client) cmdToolDir(_ context.Context, inv *args.Invocation) int {
 func (c *client) trustCommands() []*args.Command {
 	prefix := args.Param{Name: "prefix", Help: "A URL prefix (scheme, host, path; matched at a path segment)", Arity: args.One}
 	return []*args.Command{{
-		Name: "trust", Help: "URL prefixes allowed to supply code jk runs (jk tool run <url>)",
+		Name: "trust", Help: "URL prefixes and build plugins allowed to supply code jk runs",
 		Subcommands: []*args.Command{
 			{Name: "add", Help: "Trust a URL prefix", OutputFormats: machineFormats, Params: []args.Param{prefix}, Run: c.cmdTrustAdd},
-			{Name: "remove", Help: "Stop trusting a URL prefix", OutputFormats: machineFormats, Params: []args.Param{prefix}, Run: c.cmdTrustRemove},
-			{Name: "list", Help: "The trusted prefixes", OutputFormats: machineFormats, Run: c.cmdTrustList},
+			{Name: "plugin", Help: "Trust a third-party build plugin (sha256:<hex>, group:artifact or group:)", OutputFormats: machineFormats,
+				Params: []args.Param{{Name: "plugin", Help: "sha256:<hex> of a jar pinned by path, group:artifact, or a group: prefix", Arity: args.One}}, Run: c.cmdTrustPlugin},
+			{Name: "remove", Help: "Stop trusting a URL prefix or a plugin", OutputFormats: machineFormats, Params: []args.Param{{Name: "entry", Help: "A trusted URL prefix or plugin, as jk trust list shows it", Arity: args.One}}, Run: c.cmdTrustRemove},
+			{Name: "list", Help: "The trusted prefixes and plugins", OutputFormats: machineFormats, Run: c.cmdTrustList},
 		},
 	}}
 }
@@ -317,11 +319,57 @@ func (c *client) trustSources() (*trust.Sources, error) {
 	return trust.Load(filepath.Join(c.jkHome(), "state"))
 }
 
+func (c *client) trustPlugins() (*trust.Plugins, error) {
+	return trust.LoadPlugins(filepath.Join(c.jkHome(), "state"))
+}
+
 func (c *client) cmdTrustAdd(_ context.Context, inv *args.Invocation) int {
 	return c.trustEdit(inv, true)
 }
 func (c *client) cmdTrustRemove(_ context.Context, inv *args.Invocation) int {
+	if trust.IsPluginKey(inv.Positionals()[0]) {
+		return c.trustPluginEdit(inv, false)
+	}
 	return c.trustEdit(inv, false)
+}
+
+// cmdTrustPlugin records consent for a third-party build plugin in <home>/state/trusted-plugins.toml:
+// a jar pinned by path is trusted by its bytes (sha256:<hex>), so a changed jar is untrusted again.
+func (c *client) cmdTrustPlugin(_ context.Context, inv *args.Invocation) int {
+	return c.trustPluginEdit(inv, true)
+}
+
+func (c *client) trustPluginEdit(inv *args.Invocation, add bool) int {
+	d := c.decide(inv, true)
+	con := c.console(d)
+	defer con.Close()
+	ps, err := c.trustPlugins()
+	if err != nil {
+		return c.fail(con, "Trust", err.Error())
+	}
+	raw := strings.TrimSpace(inv.Positionals()[0])
+	shown, action := raw, "remove"
+	var changed bool
+	if add {
+		action = "add"
+		if shown, err = trust.PluginKey(raw); err != nil {
+			return c.failWith(con, "Trust", tui.ExitUsage, err.Error())
+		}
+		changed, err = ps.Add(shown)
+	} else {
+		changed, err = ps.Remove(raw)
+	}
+	if err != nil {
+		return c.fail(con, "Trust", err.Error())
+	}
+	if d.Machine {
+		_ = output.NewPrinter(c.stdout).EmitObject("trust", map[string]any{"action": action, "kind": "plugin", "value": shown, "changed": changed})
+		return tui.ExitOK
+	}
+	msg := map[[2]bool]string{{true, true}: "Trusted plugin " + shown + "; its build code may now run", {true, false}: "Already trusted: plugin " + shown,
+		{false, true}: "No longer trusted: plugin " + shown, {false, false}: "Not trusted: plugin " + shown}[[2]bool{add, changed}]
+	con.Out(tui.Chip(con.OutTheme(), tui.IconCheck, tui.OK, "Trust", msg))
+	return tui.ExitOK
 }
 
 func (c *client) trustEdit(inv *args.Invocation, add bool) int {
@@ -365,15 +413,25 @@ func (c *client) cmdTrustList(_ context.Context, inv *args.Invocation) int {
 	if err != nil {
 		return c.fail(con, "Trust", err.Error())
 	}
+	ps, err := c.trustPlugins()
+	if err != nil {
+		return c.fail(con, "Trust", err.Error())
+	}
 	if d.Machine {
 		for _, p := range s.List() {
 			_ = output.NewPrinter(c.stdout).EmitObject("trust", map[string]any{"kind": "source", "value": p})
+		}
+		for _, p := range ps.List() {
+			_ = output.NewPrinter(c.stdout).EmitObject("trust", map[string]any{"kind": "plugin", "value": p})
 		}
 		return tui.ExitOK
 	}
 	for _, p := range s.List() {
 		con.Out("  " + p)
 	}
-	con.Out(tui.Chip(con.OutTheme(), tui.IconCheck, tui.OK, "Trust", fmt.Sprintf("%d trusted sources", len(s.List()))))
+	for _, p := range ps.List() {
+		con.Out("  plugin " + p)
+	}
+	con.Out(tui.Chip(con.OutTheme(), tui.IconCheck, tui.OK, "Trust", fmt.Sprintf("%d trusted sources, %d trusted plugins", len(s.List()), len(ps.List()))))
 	return tui.ExitOK
 }
