@@ -418,6 +418,7 @@ final class CaseRun {
         TestWatch watch = new TestWatch(TestWatch.budgetMs(J.num(spec, "idleTimeoutMs", 0), pull != null));
         if (pull != null) pull.watch = watch;
         Process proc = ChildEnv.start(pb);
+        TestJvmGate.started(this);
         watch(proc);
         // The test JVM's stdin is at end-of-input, as under jk's launcher: a test, or a program it
         // hands its stdin to (a REPL, a prompt), ends instead of waiting for input.
@@ -428,11 +429,15 @@ final class CaseRun {
                 JkThreads.platform().submit(() -> pump(proc.getErrorStream(), "stderr", false, null, watch, pid));
         Future<?> outPump =
                 JkThreads.platform().submit(() -> pump(proc.getInputStream(), "stdout", true, pull, watch, pid));
-        int exit = waitFor(proc, watch, javaHome, pull);
-        await(outPump);
-        await(errPump);
-        if (pull != null) pull.commands.close();
-        return exit;
+        try {
+            int exit = waitFor(proc, watch, javaHome, pull);
+            await(outPump);
+            await(errPump);
+            if (pull != null) pull.commands.close();
+            return exit;
+        } finally {
+            TestJvmGate.ended(this);
+        }
     }
 
     /** Test JVM {@code pid}'s own reading of the most it held, as it ended. */
@@ -639,6 +644,7 @@ final class CaseRun {
             List<String> tags)
             throws IOException, InterruptedException {
         ConcurrentLinkedDeque<String> queue = new ConcurrentLinkedDeque<>(classes);
+        Set<Integer> joined = ConcurrentHashMap.newKeySet();
         boolean ownHome = J.bool(spec, "workerHomes");
         int perJvm = classesPerJvm(spec);
         List<Future<Integer>> runs = new ArrayList<>();
@@ -655,6 +661,9 @@ final class CaseRun {
                     tags);
             Map<String, String> workerEnv = workerEnv(env, i, tmpDir, ownHome);
             runs.add(JkThreads.platform().submit(() -> {
+                // Past the first, while another suite of this host runs a test JVM, this one waits.
+                if (id > first && TestJvmGate.awaitAlone(this, () -> queue.isEmpty() || call.cancelled)) joined.add(id);
+                if (queue.isEmpty()) return 0;
                 // A JVM per perJvm classes ([test] classes-per-jvm): this slot starts a fresh one
                 // while classes are left, whatever the last one's end; else one JVM drains the queue.
                 int slotExit = 0;
@@ -689,6 +698,8 @@ final class CaseRun {
             }
             if (exit == 0) exit = e;
         }
+        if (!joined.isEmpty()) diagnostic("info", "java:test-jvms", joined.size() + " of its " + jvms
+                + " test JVMs started once the other test suites' JVMs had ended");
         if (!queue.isEmpty()) {
             unrun = true;
             synchronized (errors) {
