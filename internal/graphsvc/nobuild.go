@@ -1,9 +1,12 @@
 package graphsvc
 
 import (
+	"os"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 )
 
 // Files no build compiles. A pack may name each member's source roots (member/read's
@@ -60,12 +63,15 @@ func rootUnder(d, r string) (string, bool) {
 	return p, true
 }
 
-// noBuild reports whether file p is one no build compiles: it is outside every member of a
-// workspace some pack named roots for, or its member named source roots and p is under none of them, nor under a root another member compiles from outside itself (an
+// noBuild reports whether file p is one no build compiles: a compile that read its directory
+// left it out (leftOut), it is outside every member of a workspace some pack named roots for, or its member named source roots and p is under none of them, nor under a root another member compiles from outside itself (an
 // extra source folder in a sibling). Caller holds st.mu.
 func (st *wsState) noBuild(p string) bool {
 	if rec := st.files[p]; rec != nil && slices.ContainsFunc(rec.Exact, func(r fragRef) bool { return r.NoFacts && r.Digest == rec.Digest }) {
 		return true // its pack says no build compiles it
+	}
+	if st.leftOut(p) {
+		return true
 	}
 	if len(st.roots) == 0 {
 		return false
@@ -101,4 +107,73 @@ func (st *wsState) noBuildSet() map[string]bool {
 	}
 	st.noBuildFiles = set
 	return set
+}
+
+// leftOutMargin is how much older than a report a file must be for the compile that wrote it to
+// have read it (the racy window: an edit landing as the compile ran).
+const leftOutMargin = 2 * time.Second
+
+// leftOut reports whether code file p is one a passing compile read the tree of and left out: no
+// build report ever covered it, and a report of its member covers files in its directory or below
+// it, written after p last changed. That compile saw the file and did not compile it (an exclude
+// in the build, as guava's POM keeps module-info.java out of its default compile; a descriptor
+// another compile takes): no build gives it facts. A file under a tree no report covers (tests a
+// build without them skipped) is not left out: a build that compiles them gives them facts.
+// Caller holds st.mu.
+func (st *wsState) leftOut(p string) bool {
+	rec := st.files[p]
+	if rec == nil || len(rec.Exact) > 0 || rec.Reported || st.reg == nil || len(st.reports) == 0 {
+		return false
+	}
+	xs := st.reg.For(p)
+	if !slices.ContainsFunc(xs, skipForExact) && !slices.ContainsFunc(xs, isCompiledOnly) {
+		return false
+	}
+	d := memberOf(st.ws.Members, p)
+	if d == "" {
+		return false
+	}
+	written, ok := st.leftOutIndex()[d+"\x00"+path.Dir(p)]
+	if !ok || st.fromAnyReport(p) {
+		return false
+	}
+	fi, err := os.Stat(filepath.Join(st.root, filepath.FromSlash(p)))
+	return err == nil && fi.ModTime().Add(leftOutMargin).Before(written)
+}
+
+// leftOutIndex maps member and directory ("<member>\x00<dir>") to the newest written report of
+// that member covering a file in the directory or below it (up to the member's own directory).
+// Built once per refresh. Caller holds st.mu.
+func (st *wsState) leftOutIndex() map[string]time.Time {
+	if st.leftDirs != nil {
+		return st.leftDirs
+	}
+	idx := map[string]time.Time{}
+	for _, r := range st.reports {
+		if len(r.Lines) == 0 || r.Stamp == 0 {
+			continue
+		}
+		fi, err := os.Stat(r.Path)
+		if err != nil {
+			continue
+		}
+		for q := range r.Lines {
+			d := memberOf(st.ws.Members, q)
+			if d == "" {
+				continue
+			}
+			for dir := path.Dir(q); ; dir = path.Dir(dir) {
+				k := d + "\x00" + dir
+				if t, ok := idx[k]; ok && !t.Before(fi.ModTime()) {
+					break // this directory and those above it are done
+				}
+				idx[k] = fi.ModTime()
+				if dir == d || dir == "." || dir == "/" {
+					break
+				}
+			}
+		}
+	}
+	st.leftDirs = idx
+	return idx
 }

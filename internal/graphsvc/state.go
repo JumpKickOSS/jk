@@ -218,9 +218,11 @@ type wsState struct {
 	// noBuildFiles the files under none of them, nil until asked after a refresh.
 	roots        map[string][]string
 	noBuildFiles map[string]bool
-	linker       *graph.Linker
-	graph        *graph.Graph
-	units        map[string]string // linker unit -> blob, for the loader
+	// leftDirs is leftOutIndex's map, nil until asked after a refresh.
+	leftDirs map[string]time.Time
+	linker   *graph.Linker
+	graph    *graph.Graph
+	units    map[string]string // linker unit -> blob, for the loader
 
 	indexedAt, refreshedAt time.Time
 	indexWall, refreshWall time.Duration
@@ -340,7 +342,7 @@ func (st *wsState) load() {
 	for _, r := range t.Reports {
 		st.reports[r.Action+"\x00"+r.Path] = r
 	}
-	st.roots, st.noBuildFiles = t.SourceRoots, nil
+	st.roots, st.noBuildFiles, st.leftDirs = t.SourceRoots, nil, nil
 	st.graph = g
 	st.warmLater()
 	st.gen = t.Gen
@@ -493,7 +495,7 @@ func (st *wsState) refresh(ctx context.Context, w Workspace) error {
 	start := time.Now()
 	st.ws = w
 	st.noteRoots(w)
-	st.noBuildFiles = nil
+	st.noBuildFiles, st.leftDirs = nil, nil
 	if env := envOf(ctx); env != nil {
 		st.env = env
 	}

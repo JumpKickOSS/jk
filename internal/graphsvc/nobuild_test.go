@@ -2,9 +2,12 @@ package graphsvc
 
 import (
 	"context"
+	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"jumpkick.build/jk/internal/graph/query"
 )
@@ -152,5 +155,45 @@ func TestOutsideEveryMemberIsNoBuild(t *testing.T) {
 				t.Errorf("files awaiting a compile: %v", v.Uncompiled)
 			}
 		})
+	}
+}
+
+// A code file a passing compile read the directory of and left out (guava's module-info.java,
+// which its POM excludes from the default compile, under the same root as the sources that have
+// facts) is one no build compiles: not stale for good, not awaiting a compile, not against the
+// answer. A file under a tree no report covers (tests a build without them skipped) still awaits
+// a compile, and so does one written after the report (an edit since the build).
+func TestLeftOutByTheCompileIsNoBuild(t *testing.T) {
+	root, state := t.TempDir(), t.TempDir()
+	writeFile(t, root, "m/src/A.java", srcA)
+	writeFile(t, root, "m/src/B.java", srcB)
+	writeFile(t, root, "m/src/module-info.java", "module m { requires java.base; }\n")
+	writeFile(t, root, "m/test/T.java", "package p;\nclass T {\n  void t() { new A().run(); }\n}\n")
+	writeFile(t, root, "m/src/C.java", "package p;\nclass C {\n  void c() { new A().run(); }\n}\n")
+	old := time.Now().Add(-time.Minute)
+	for _, p := range []string{"m/src/A.java", "m/src/B.java", "m/src/module-info.java", "m/test/T.java"} {
+		if err := os.Chtimes(filepath.Join(root, p), old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	later := time.Now().Add(time.Minute) // C.java changed after the build wrote its report
+	if err := os.Chtimes(filepath.Join(root, "m/src/C.java"), later, later); err != nil {
+		t.Fatal(err)
+	}
+	report := filepath.Join(root, "target", "m", "compile-graph.jsonl")
+	writeReport(t, report, map[string]string{"src/A.java": srcA, "src/B.java": srcB})
+	src := &reportSource{root: root, report: report, listed: true}
+	s := newService(t, state, src, nil)
+	v, err := s.Graph(context.Background(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for p, want := range map[string]bool{"m/src/module-info.java": true, "m/test/T.java": false, "m/src/C.java": false, "m/src/A.java": false} {
+		if got := v.Graph.NoBuild(p); got != want {
+			t.Errorf("NoBuild(%s) %v, want %v", p, got, want)
+		}
+	}
+	if slices.Contains(v.Uncompiled["m"], "m/src/module-info.java") || !slices.Contains(v.Uncompiled["m"], "m/test/T.java") {
+		t.Errorf("awaiting a compile: %v", v.Uncompiled)
 	}
 }

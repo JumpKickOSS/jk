@@ -399,7 +399,7 @@ func (st *wsState) applyExact(j exactJob, res []packResult, wall time.Duration) 
 			ref := fragRef{Unit: unit, Pack: pr.pack, Digest: rec.Digest, Blob: blob,
 				NoFacts: len(part.Decls)+len(part.Refs)+len(part.Mentions)+len(part.Anchors) == 0}
 			if ref.NoFacts != (idx >= 0 && rec.Exact[idx].NoFacts) {
-				st.noBuildFiles = nil
+				st.noBuildFiles, st.leftDirs = nil, nil
 			}
 			if idx >= 0 {
 				rec.Exact[idx] = ref
