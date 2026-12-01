@@ -20,6 +20,7 @@ import (
 
 	"jumpkick.build/jk/internal/transport"
 	"jumpkick.build/jk/packs/java/javatest"
+	"jumpkick.build/jk/protocol"
 )
 
 // The real-projects scoreboard (docs/scoreboard.md): open-source projects of every shape the first
@@ -37,6 +38,12 @@ import (
 //	    -run 'TestRealProjects$'            (or 'TestRealProjects/commons-text$')
 //	JK_E2E_SCOREBOARD_REF=1   also the project's own tool (JK_E2E_MAVEN=<a Maven home>, else mvn on PATH)
 //	JK_E2E_SCOREBOARD_OLD=1   also the Java-only jk 0.60.0 (Maven and Gradle projects)
+//	JK_E2E_SCOREBOARD_REF_MIRROR=0 the project's own tool asks Maven Central itself; by default Maven gets
+//	                          a private settings.xml (-s) whose mirror of central is Google's copy of it, and
+//	                          the Gradle wrapper an init script (in its private Gradle home) that sends the
+//	                          repositories at Central's URLs there, so reference timings do not depend on
+//	                          Central's rate limit; the Java-only jk keeps its own behaviour (it asks the
+//	                          mirror first for release files and once Central refuses)
 //	JK_E2E_SCOREBOARD_JK=0    leave the Go jk out (a reference-only run)
 //	JK_E2E_SCOREBOARD_RETEST=1 both jks test a second time (--rerun, same home): step "retest"
 //	JK_E2E_SCOREBOARD_REPLAY=1 the Go jk tests once more as asked (same home and tree): step "replay"
@@ -164,6 +171,9 @@ type sbStep struct {
 	TestJDKs []string `json:"testJdks,omitempty"`
 	// Verdict is the Java-only jk's usages answer judged by sbGraphVerdict (step "usages").
 	Verdict string `json:"verdict,omitempty"`
+	// Network is the Go jk's registry traffic for the step, by host (its job outcome's network):
+	// requests, HTTP 429s, requests not sent while a host cooled down, and time waited.
+	Network []protocol.HostTraffic `json:"network,omitempty"`
 }
 
 // sbGraph is the answer to the project's usages question: the first, and the last of the asks
@@ -391,7 +401,10 @@ func scoreJK(t *testing.T, src, logs string, p realProject, limit time.Duration,
 		peak := s.stop()
 		_ = os.WriteFile(filepath.Join(logs, "jk-"+name+".log"), []byte(r.String()), 0o644)
 		st := &sbStep{OK: r.code == 0, Exit: r.code, WallS: r.wall.Seconds(), PeakMiB: peak >> 20, Load: load, AtPeak: s.atPeak,
-			NotBuilt: notBuilt(r.stdout)}
+			NotBuilt: notBuilt(r.stdout), Network: jobNetwork(r.stdout)}
+		if w := sbWaiting(st.Network); w != "" {
+			t.Logf("%s %s: %s", p.name, name, w)
+		}
 		if r.code != 0 {
 			st.Error = firstError(r)
 		}
@@ -921,6 +934,9 @@ func scoreReference(t *testing.T, work, src, logs string, p realProject, limit t
 		repo := "-Dmaven.repo.local=" + filepath.Join(root, "m2")
 		// No build scan and no Quarkus build analytics: nothing about this machine leaves it.
 		quiet := []string{"-Dscan=false", "-Dquarkus.analytics.disabled=true"}
+		if sbRefMirror() {
+			quiet = append(quiet, "-s", sbMavenMirrorSettings(t, root))
+		}
 		build = append(append([]string{mvn, "-B", "-ntp", repo}, quiet...), orArgs(p.refBuild, []string{"-DskipTests", "package"})...)
 		test = append(append([]string{mvn, "-B", "-ntp", "-fae", repo}, quiet...), orArgs(p.refTest, []string{"test"})...)
 		counts = nil // from Maven's own summaries (mavenCounts): its XML reports undercount
@@ -931,6 +947,9 @@ func scoreReference(t *testing.T, work, src, logs string, p realProject, limit t
 		test = append(gw, orArgs(p.refTest, []string{"test", "--continue"})...)
 		counts = func() (int, int, int) { return junitReports(dir, "test-results") }
 		vars = append(vars, "GRADLE_USER_HOME="+filepath.Join(user, ".gradle"))
+		if sbRefMirror() {
+			sbGradleMirrorInit(t, filepath.Join(user, ".gradle"))
+		}
 		// The Gradle daemon (and Kotlin's compile daemon) outlive the build: stopped at the end.
 		t.Cleanup(func() { killMarked([]string{root}) })
 	case "go":
@@ -1745,6 +1764,25 @@ func TestScoreboardParsers(t *testing.T) {
 	if got := importNote("  1. maven-enforcer-plugin not imported\n  2. lint plugins: became [lint]\n  3. x: skipped; y\n"); got != "report: 3 items, 2 not mapped" {
 		t.Errorf("importNote: %q", got)
 	}
+	net := jobNetwork(`{"type":"note","text":"x"}` + "\n" +
+		`{"type":"job-finished","outcome":{"job":1,"status":"succeeded","exitCode":0,"network":[{"host":"m.example","requests":40},{"host":"c.example","requests":2,"rateLimited":1,"refused":3,"waitedMs":1500}]}}` + "\n")
+	if len(net) != 2 || net[1].Refused != 3 {
+		t.Fatalf("jobNetwork: %+v", net)
+	}
+	if got := sbWaiting(net); got != "registries refused: c.example 2 requests, 1 HTTP 429, 3 not sent, 1.5 s waited" {
+		t.Errorf("sbWaiting: %q", got)
+	}
+	if got := sbWaiting(net[:1]); got != "" {
+		t.Errorf("sbWaiting of a host that refused nothing: %q", got)
+	}
+	root := t.TempDir()
+	if b := read(t, sbMavenMirrorSettings(t, root)); !strings.Contains(b, "<mirrorOf>central</mirrorOf>") || !strings.Contains(b, "<url>"+sbCentralMirror+"</url>") {
+		t.Errorf("Maven's mirror settings:\n%s", b)
+	}
+	sbGradleMirrorInit(t, filepath.Join(root, "gradle"))
+	if b := read(t, filepath.Join(root, "gradle", "init.d", "scoreboard-central-mirror.gradle")); !strings.Contains(b, "def mirror = '"+sbCentralMirror+"'") {
+		t.Errorf("Gradle's init script:\n%s", b)
+	}
 }
 
 // Both jks' usages answers are judged by one rule (sbGraphVerdict): the Java-only jk's and the Go
@@ -1764,4 +1802,107 @@ func TestScoreboardGraphVerdict(t *testing.T) {
 			t.Errorf("sbGraphVerdict(%v, %q) = %q, want %q", c.complete, c.why, got, c.want)
 		}
 	}
+}
+
+// sbCentralMirror is Google's mirror of Maven Central (its /maven2/ copy, the live one; never
+// /repos/central/data/, a 2019 snapshot), which the reference tools ask instead of Central.
+const sbCentralMirror = "https://maven-central.storage-download.googleapis.com/maven2/"
+
+// sbRefMirror says whether the project's own tool is sent to sbCentralMirror
+// (JK_E2E_SCOREBOARD_REF_MIRROR=0 turns it off).
+func sbRefMirror() bool { return os.Getenv("JK_E2E_SCOREBOARD_REF_MIRROR") != "0" }
+
+// sbMavenMirrorSettings writes a Maven settings.xml under root (the reference run's private
+// directory, never ~/.m2) whose one mirror stands in for central, and returns its path for -s.
+// Only central is mirrored: a project's other repositories are asked as declared.
+func sbMavenMirrorSettings(t *testing.T, root string) string {
+	t.Helper()
+	f := filepath.Join(root, "settings-central-mirror.xml")
+	x := `<settings xmlns="http://maven.apache.org/SETTINGS/1.0.0">
+  <mirrors>
+    <mirror>
+      <id>google-maven-central</id>
+      <name>Google's mirror of Maven Central</name>
+      <url>` + sbCentralMirror + `</url>
+      <mirrorOf>central</mirrorOf>
+    </mirror>
+  </mirrors>
+</settings>
+`
+	if err := os.WriteFile(f, []byte(x), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+// sbGradleMirrorScript is an init script that sends every Maven repository at Central's URLs
+// (mavenCentral(), or one declared by URL) to sbCentralMirror: the settings' plugin and
+// dependency repositories and every project's, as each is added. The Gradle plugin portal is
+// left alone (it may still redirect to Central).
+const sbGradleMirrorScript = `// The scoreboard's reference run: Maven Central asked of Google's mirror of it.
+def mirror = '` + sbCentralMirror + `'
+def central = ['repo.maven.apache.org', 'repo1.maven.org']
+def swap = { handler ->
+    handler.configureEach { r ->
+        if (r instanceof MavenArtifactRepository && central.contains(r.url?.host)) r.url = mirror
+    }
+}
+beforeSettings { s ->
+    swap(s.pluginManagement.repositories)
+    swap(s.buildscript.repositories)
+    try { swap(s.dependencyResolutionManagement.repositories) } catch (Throwable ignored) {}
+}
+allprojects {
+    swap(buildscript.repositories)
+    swap(repositories)
+}
+`
+
+// sbGradleMirrorInit puts sbGradleMirrorScript in the private Gradle home's init.d.
+func sbGradleMirrorInit(t *testing.T, gradleHome string) {
+	t.Helper()
+	dir := filepath.Join(gradleHome, "init.d")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "scoreboard-central-mirror.gradle"), []byte(sbGradleMirrorScript), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// jobNetwork is a jk -O jsonl run's registry traffic: its job-finished outcome's network.
+func jobNetwork(stdout string) []protocol.HostTraffic {
+	var out []protocol.HostTraffic
+	for _, line := range strings.Split(stdout, "\n") {
+		if !strings.Contains(line, `"type":"job-finished"`) {
+			continue
+		}
+		var ev struct {
+			Outcome protocol.JobOutcome `json:"outcome"`
+		}
+		if json.Unmarshal([]byte(line), &ev) == nil {
+			out = append(out, ev.Outcome.Network...)
+		}
+	}
+	return out
+}
+
+// sbWaiting says what a step waited on registries, or "" when no host refused it: per host its
+// 429s, the requests not sent while it cooled down, the time waited and the cooldown's end.
+func sbWaiting(ts []protocol.HostTraffic) string {
+	var parts []string
+	for _, h := range ts {
+		if h.RateLimited == 0 && h.Refused == 0 && h.WaitedMs == 0 {
+			continue
+		}
+		p := fmt.Sprintf("%s %d requests, %d HTTP 429, %d not sent, %.1f s waited", h.Host, h.Requests, h.RateLimited, h.Refused, float64(h.WaitedMs)/1000)
+		if h.CoolingUntil > 0 {
+			p += ", cooling until " + time.UnixMilli(h.CoolingUntil).Format(time.TimeOnly)
+		}
+		parts = append(parts, p)
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return "registries refused: " + strings.Join(parts, "; ")
 }
