@@ -1,8 +1,17 @@
-# Light and fast on every push and pull request: one job on Linux (format, vet for all three
-# platforms, race tests in short mode, notices, installers). Everything slower runs once a day and
-# on request, and never blocks a push: the checks on macOS and Windows, the end-to-end suite on all
-# three, the Java pack's suites, the slow and network-gated tests, the self-host build and the
-# performance gate. Run any of it on a workstation with the scripts in scripts/ci.
+# Light and fast on every push and pull request: two jobs on Linux, side by side: the checks
+# (format, vet for all three platforms, race tests in short mode, notices, installers) and the
+# pinned Java jk's guard over the Java tree in packs/java/jvm (house rules, KeyContract tokens, size
+# caps, formatting). Everything slower runs once a day and on request, and never blocks a push: the
+# checks on macOS and Windows, the end-to-end suite on all three, the Java pack's Go suites and its
+# own Java suite, the plugin batteries, the slow and network-gated tests, the self-host build and
+# the performance gate. Run any of it on a workstation with the scripts in scripts/ci
+# (scripts/ci/gate.sh runs the merge gate's stages, the same ones these jobs run).
+#
+# The pinned Java jk's private build home (packs/java/build-home.sh: the jk itself, its store with
+# every package the tree and the fixtures resolved, its action cache) is kept with actions/cache,
+# keyed on the pin and the tree's lock: a warm home spares Maven Central the downloads and the
+# guard most compiles. The daily java-tests job saves it; the push-time guard saves one only when
+# none was there to restore.
 # Every action is pinned by commit (its release tag in the comment). The scripts the jobs run are
 # in scripts/ci and run the same on a workstation.
 name: ci
@@ -23,13 +32,17 @@ on:
 permissions:
   contents: read
 
+# A push or pull request cancels the run it supersedes on the same ref. The daily and on-request
+# runs have a group of their own each: a push to main used to cancel the daily run (its group was
+# the push's), so no daily run ever finished.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}-${{ (github.event_name == 'push' || github.event_name == 'pull_request') && 'push' || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
 
 env:
   GOTOOLCHAIN: local
   GOFLAGS: -mod=readonly
+  JK_FORGE_CLI: "0"
 
 jobs:
   checks:
@@ -48,6 +61,65 @@ jobs:
       - name: Checks
         shell: bash
         run: scripts/ci/checks.sh
+
+  # The pinned Java jk's guard over packs/java/jvm (scripts/ci/gate.sh guard): fails on a stale
+  # KeyContract token, a tripped size cap or a rule's new violation, and, CI being set, on an
+  # unformatted file (outside CI the guard formats it). About a minute with a warm build home.
+  guard:
+    name: guard (java tree)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "25"
+      - name: Restore the build home
+        id: home
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/jk-pack-build
+            !${{ runner.temp }}/jk-pack-build/tmp
+            !${{ runner.temp }}/jk-pack-build/download
+            !${{ runner.temp }}/jk-pack-build/jkhome/state/engine
+          key: jk-pack-build-v1-${{ runner.os }}-${{ hashFiles('packs/java/jvm/.jk/ci/ci-bootstrap-version', 'packs/java/jvm/.jk/ci/ci-bootstrap.sha256') }}-${{ hashFiles('packs/java/jvm/jk-lock.toml') }}-${{ github.sha }}
+          restore-keys: |
+            jk-pack-build-v1-${{ runner.os }}-${{ hashFiles('packs/java/jvm/.jk/ci/ci-bootstrap-version', 'packs/java/jvm/.jk/ci/ci-bootstrap.sha256') }}-${{ hashFiles('packs/java/jvm/jk-lock.toml') }}-
+            jk-pack-build-v1-${{ runner.os }}-${{ hashFiles('packs/java/jvm/.jk/ci/ci-bootstrap-version', 'packs/java/jvm/.jk/ci/ci-bootstrap.sha256') }}-
+      - name: Guard
+        shell: bash
+        env:
+          JK_PACK_BUILD_HOME: ${{ runner.temp }}/jk-pack-build
+          JK_GATE_LOGS: ${{ runner.temp }}/gate-logs
+          JK_GATE_GUARD_WAIT: "0" # a fresh runner has no engine to wait for
+        run: scripts/ci/gate.sh guard
+      - name: Memory
+        if: always()
+        run: scripts/ci/job-memory.sh
+      - name: Guard log
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: guard-log
+          path: ${{ runner.temp }}/gate-logs
+          retention-days: 7
+      # Only when there was nothing to restore (the first run after a pin or lock change, or an
+      # evicted cache): the daily java-tests job keeps the home fresh, and a push saving a GiB each
+      # time would evict everything else.
+      - name: Save the build home
+        if: always() && github.event_name == 'push' && steps.home.outputs.cache-matched-key == ''
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/jk-pack-build
+            !${{ runner.temp }}/jk-pack-build/tmp
+            !${{ runner.temp }}/jk-pack-build/download
+            !${{ runner.temp }}/jk-pack-build/jkhome/state/engine
+          key: ${{ steps.home.outputs.cache-primary-key }}
 
   # The same checks on the slower runners: daily and on request only.
   platforms:
@@ -93,7 +165,7 @@ jobs:
         shell: bash
         run: scripts/ci/e2e.sh -v
 
-  # The Java pack's suites need the pack assembled from its Java source (packs/java/jvm).
+  # The Java pack's Go suites need the pack assembled from its Java source (packs/java/jvm).
   java:
     name: java pack (ubuntu)
     needs: checks
@@ -111,21 +183,95 @@ jobs:
         with:
           distribution: temurin
           java-version: "25"
+      - name: Restore the build home
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/jk-pack-build
+            !${{ runner.temp }}/jk-pack-build/tmp
+            !${{ runner.temp }}/jk-pack-build/download
+            !${{ runner.temp }}/jk-pack-build/jkhome/state/engine
+          key: jk-pack-build-v1-${{ runner.os }}-${{ hashFiles('packs/java/jvm/.jk/ci/ci-bootstrap-version', 'packs/java/jvm/.jk/ci/ci-bootstrap.sha256') }}-${{ hashFiles('packs/java/jvm/jk-lock.toml') }}-${{ github.sha }}
+          restore-keys: |
+            jk-pack-build-v1-${{ runner.os }}-${{ hashFiles('packs/java/jvm/.jk/ci/ci-bootstrap-version', 'packs/java/jvm/.jk/ci/ci-bootstrap.sha256') }}-${{ hashFiles('packs/java/jvm/jk-lock.toml') }}-
+            jk-pack-build-v1-${{ runner.os }}-${{ hashFiles('packs/java/jvm/.jk/ci/ci-bootstrap-version', 'packs/java/jvm/.jk/ci/ci-bootstrap.sha256') }}-
       # Built from packs/java/jvm by the released Java jk its .jk/ci pins (version and SHA-256),
       # downloaded into a private build home: no installed jk.
       - name: Assemble the Java pack
         shell: bash
+        env:
+          JK_PACK_BUILD_HOME: ${{ runner.temp }}/jk-pack-build
         run: scripts/ci/java-pack.sh
       - name: Pack suites and the end-to-end suite with the pack
         shell: bash
         run: scripts/ci/e2e.sh -v
-      - name: Keep the assembled pack for the release and self-host jobs
-        run: tar -C packs/java -czf "$RUNNER_TEMP/java-pack.tar.gz" lib plugins describe.json THIRD_PARTY_NOTICES.md
+      - name: Keep the assembled pack for the jobs that need it
+        run: tar -C packs/java -czf "$RUNNER_TEMP/java-pack.tar.gz" lib bin plugins describe.json THIRD_PARTY_NOTICES.md
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: java-pack
           path: ${{ runner.temp }}/java-pack.tar.gz
           retention-days: 7
+
+  # The pack's own Java suite (scripts/ci/gate.sh packtests: every module of packs/java/jvm built
+  # and tested by the pinned Java jk). On a workstation it peaks near 9 GiB with 24 cores; here the
+  # engine's workers and test JVMs lease from JK_WORKER_BUDGET_MB, which keeps it inside the
+  # runner's 16 GiB with room for the engine and the runner. Then it saves the build home for the
+  # next day's jobs and the push-time guard.
+  java-tests:
+    name: java pack's own suite (ubuntu)
+    needs: checks
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "25"
+      - name: Restore the build home
+        id: home
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/jk-pack-build
+            !${{ runner.temp }}/jk-pack-build/tmp
+            !${{ runner.temp }}/jk-pack-build/download
+            !${{ runner.temp }}/jk-pack-build/jkhome/state/engine
+          key: jk-pack-build-v1-${{ runner.os }}-${{ hashFiles('packs/java/jvm/.jk/ci/ci-bootstrap-version', 'packs/java/jvm/.jk/ci/ci-bootstrap.sha256') }}-${{ hashFiles('packs/java/jvm/jk-lock.toml') }}-${{ github.sha }}-${{ github.run_id }}
+          restore-keys: |
+            jk-pack-build-v1-${{ runner.os }}-${{ hashFiles('packs/java/jvm/.jk/ci/ci-bootstrap-version', 'packs/java/jvm/.jk/ci/ci-bootstrap.sha256') }}-${{ hashFiles('packs/java/jvm/jk-lock.toml') }}-
+            jk-pack-build-v1-${{ runner.os }}-${{ hashFiles('packs/java/jvm/.jk/ci/ci-bootstrap-version', 'packs/java/jvm/.jk/ci/ci-bootstrap.sha256') }}-
+      - name: The pack's Java suite
+        shell: bash
+        env:
+          JK_PACK_BUILD_HOME: ${{ runner.temp }}/jk-pack-build
+          JK_GATE_LOGS: ${{ runner.temp }}/gate-logs
+          JK_WORKER_BUDGET_MB: "6144"
+        run: scripts/ci/gate.sh packtests
+      - name: Memory
+        if: always()
+        run: scripts/ci/job-memory.sh
+      - name: Test logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: java-tests-logs
+          path: ${{ runner.temp }}/gate-logs
+          retention-days: 7
+      - name: Save the build home
+        if: always()
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/jk-pack-build
+            !${{ runner.temp }}/jk-pack-build/tmp
+            !${{ runner.temp }}/jk-pack-build/download
+            !${{ runner.temp }}/jk-pack-build/jkhome/state/engine
+          key: ${{ steps.home.outputs.cache-primary-key }}
 
   slow:
     name: slow tests (ubuntu)
@@ -143,6 +289,64 @@ jobs:
       - name: End-to-end suite with the slow tests
         shell: bash
         run: scripts/ci/e2e.sh --slow -v
+
+  # jk's plugins through jkd against their real frameworks (Quarkus, Spring Boot, Hibernate,
+  # JavaFX, the lint tools, a third-party plugin, Grails, every TestJavaPlugin*), which come from
+  # Maven Central: chosen by name pattern, so a new battery test of that name is picked up. The
+  # network job leaves them out.
+  batteries:
+    name: plugin batteries (ubuntu)
+    needs: java
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "25"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: java-pack
+          path: ${{ runner.temp }}
+      - name: Unpack the Java pack
+        run: tar -C packs/java -xzf "$RUNNER_TEMP/java-pack.tar.gz"
+      - name: Restore the build home
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/jk-pack-build
+            !${{ runner.temp }}/jk-pack-build/tmp
+            !${{ runner.temp }}/jk-pack-build/download
+            !${{ runner.temp }}/jk-pack-build/jkhome/state/engine
+          key: jk-pack-build-v1-${{ runner.os }}-${{ hashFiles('packs/java/jvm/.jk/ci/ci-bootstrap-version', 'packs/java/jvm/.jk/ci/ci-bootstrap.sha256') }}-${{ hashFiles('packs/java/jvm/jk-lock.toml') }}-${{ github.sha }}
+          restore-keys: |
+            jk-pack-build-v1-${{ runner.os }}-${{ hashFiles('packs/java/jvm/.jk/ci/ci-bootstrap-version', 'packs/java/jvm/.jk/ci/ci-bootstrap.sha256') }}-${{ hashFiles('packs/java/jvm/jk-lock.toml') }}-
+            jk-pack-build-v1-${{ runner.os }}-${{ hashFiles('packs/java/jvm/.jk/ci/ci-bootstrap-version', 'packs/java/jvm/.jk/ci/ci-bootstrap.sha256') }}-
+      # The fixtures' packages and the tree's lock from the build home's store, which the tests copy
+      # from (packs/java/test-seed.sh): a fresh runner has no ~/.m2 or jk store, and what is not
+      # there jkd fetches from Maven Central.
+      - name: Seed the tests' stores
+        shell: bash
+        run: packs/java/test-seed.sh "$RUNNER_TEMP/jk-pack-build" | tee -a "$GITHUB_ENV"
+      - name: Battery tests
+        shell: bash
+        env:
+          JK_E2E_NETWORK: "1"
+        run: |
+          mkdir -p "$RUNNER_TEMP/batteries"
+          uptime
+          TMPDIR="$RUNNER_TEMP/batteries" go test ./e2e -count=1 -run '^TestJava(Quarkus|Hibernate|JavaFX|Lint|ThirdPartyPlugin|Grails|Plugin)' -timeout 45m -v
+          uptime
+      - name: Memory
+        if: always()
+        run: scripts/ci/job-memory.sh
 
   network:
     name: network-gated tests (ubuntu)
@@ -167,11 +371,29 @@ jobs:
           path: ${{ runner.temp }}
       - name: Unpack the Java pack
         run: tar -C packs/java -xzf "$RUNNER_TEMP/java-pack.tar.gz"
+      - name: Restore the build home
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/jk-pack-build
+            !${{ runner.temp }}/jk-pack-build/tmp
+            !${{ runner.temp }}/jk-pack-build/download
+            !${{ runner.temp }}/jk-pack-build/jkhome/state/engine
+          key: jk-pack-build-v1-${{ runner.os }}-${{ hashFiles('packs/java/jvm/.jk/ci/ci-bootstrap-version', 'packs/java/jvm/.jk/ci/ci-bootstrap.sha256') }}-${{ hashFiles('packs/java/jvm/jk-lock.toml') }}-${{ github.sha }}
+          restore-keys: |
+            jk-pack-build-v1-${{ runner.os }}-${{ hashFiles('packs/java/jvm/.jk/ci/ci-bootstrap-version', 'packs/java/jvm/.jk/ci/ci-bootstrap.sha256') }}-${{ hashFiles('packs/java/jvm/jk-lock.toml') }}-
+            jk-pack-build-v1-${{ runner.os }}-${{ hashFiles('packs/java/jvm/.jk/ci/ci-bootstrap-version', 'packs/java/jvm/.jk/ci/ci-bootstrap.sha256') }}-
+      # The fixtures' packages and the tree's lock from the build home's store, which the tests copy
+      # from (packs/java/test-seed.sh): a fresh runner has no ~/.m2 or jk store, and what is not
+      # there jkd fetches from Maven Central.
+      - name: Seed the tests' stores
+        shell: bash
+        run: packs/java/test-seed.sh "$RUNNER_TEMP/jk-pack-build" | tee -a "$GITHUB_ENV"
       - name: End-to-end suite with the network
         shell: bash
         env:
           JK_E2E_NETWORK: "1"
-        run: scripts/ci/e2e.sh --slow -v
+        run: scripts/ci/e2e.sh --slow -v -skip '^TestJava(Quarkus|Hibernate|JavaFX|Lint|ThirdPartyPlugin|Grails|Plugin)'
 
   # jk's own Java tree built through jkd (TestSelfHostJavaTree), its metrics held to
   # e2e/perf-budgets.toml. A shared hosted runner is a noisy place to time anything: the budgets
@@ -200,6 +422,24 @@ jobs:
           path: ${{ runner.temp }}
       - name: Unpack the Java pack
         run: tar -C packs/java -xzf "$RUNNER_TEMP/java-pack.tar.gz"
+      - name: Restore the build home
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/jk-pack-build
+            !${{ runner.temp }}/jk-pack-build/tmp
+            !${{ runner.temp }}/jk-pack-build/download
+            !${{ runner.temp }}/jk-pack-build/jkhome/state/engine
+          key: jk-pack-build-v1-${{ runner.os }}-${{ hashFiles('packs/java/jvm/.jk/ci/ci-bootstrap-version', 'packs/java/jvm/.jk/ci/ci-bootstrap.sha256') }}-${{ hashFiles('packs/java/jvm/jk-lock.toml') }}-${{ github.sha }}
+          restore-keys: |
+            jk-pack-build-v1-${{ runner.os }}-${{ hashFiles('packs/java/jvm/.jk/ci/ci-bootstrap-version', 'packs/java/jvm/.jk/ci/ci-bootstrap.sha256') }}-${{ hashFiles('packs/java/jvm/jk-lock.toml') }}-
+            jk-pack-build-v1-${{ runner.os }}-${{ hashFiles('packs/java/jvm/.jk/ci/ci-bootstrap-version', 'packs/java/jvm/.jk/ci/ci-bootstrap.sha256') }}-
+      # The fixtures' packages and the tree's lock from the build home's store, which the tests copy
+      # from (packs/java/test-seed.sh): a fresh runner has no ~/.m2 or jk store, and what is not
+      # there jkd fetches from Maven Central.
+      - name: Seed the tests' stores
+        shell: bash
+        run: packs/java/test-seed.sh "$RUNNER_TEMP/jk-pack-build" | tee -a "$GITHUB_ENV"
       - name: Self-host build of jk's Java tree
         shell: bash
         env:
