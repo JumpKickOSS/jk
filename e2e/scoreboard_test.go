@@ -1285,6 +1285,12 @@ func TestRealProjectsTable(t *testing.T) {
 		if err := json.Unmarshal(b, &r); err != nil {
 			t.Fatalf("%s: %v", p.name, err)
 		}
+		if jt := r.JK["test"]; jt != nil && !jt.OK {
+			// A run before the error was read from the events file kept a cut line of their tail.
+			if msg := firstErrorFile(filepath.Join(work, "logs", p.name, "jk-test.events.jsonl"), result{}); msg != "(no message)" {
+				jt.Error = msg
+			}
+		}
 		rows = append(rows, sbTableRow(&r))
 	}
 	t.Logf("\n| project | shape | import | build | test: passed/failed/skipped (reference) | graph answer | guard | test wall: jk / reference / Java-only jk (load) | test peak: jk / reference / Java-only jk |\n|---|---|---|---|---|---|---|---|---|\n%s",
