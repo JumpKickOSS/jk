@@ -683,9 +683,10 @@ JK-PKE6F passed 3 times each beside a 24-thread burner (load 26) and beside a 4 
     scoreboard's reference build runs the project's lint goals too. The findings themselves now
     match Maven's (fix 42).
 55. **Quarkus carried** (JK-B7BT6, branch `quarkus`): quarkus-getting-started (Quarkus 4.0.1, Java
-    21) imports, builds and tests from a fresh home on the Go jk: build 29.3 s and 780 MiB peak
-    (Maven's `package` 35.6 s, 685 MiB), test 2/0/0 in 3.9 s and 806 MiB (Maven 5.2 s, 911 MiB),
-    graph answer exact, guard green (Fedora desktop, load 4–5, one run). jk's Quarkus plugin runs
+    21) imports, builds and tests from a fresh home on the Go jk: build 28.4–29.3 s and 780–926 MiB
+    peak (Maven's `package` 35.6 s, 685 MiB: a memory loss), test 2/0/0 in 3.9–4.0 s and 806–882
+    MiB (Maven 5.2 s, 911 MiB), graph answer exact, guard green (Fedora desktop, load 3–5, two
+    runs, the second on the branch's tip `a171e5f2`). jk's Quarkus plugin runs
     as the old jk ran it: the extensions' deployment closure pinned in the member's lock,
     `quarkus-augment` after the compile, the fast-jar tree at `target/quarkus-app/`, the
     serialized test model for `@QuarkusTest` in one test JVM. The Java-only jk 0.60.0 fails this

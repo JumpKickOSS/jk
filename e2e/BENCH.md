@@ -4490,7 +4490,7 @@ literal changed in a resource class, then `jk build` (compile, augmentation, jar
 | | jk 0.60.0 | 28.2 s (its committed lock kept) | 2.56 GiB | 0.3 s (cached) | 4.9 s | 2.26 GiB |
 | getting-started at release 25 (Quarkus 4.0.1) | Go jk | 23.8 + 7.5 s | 1.41 GiB | 2.8 s (re-run) | 4.6 s | 1.32 GiB |
 | | jk 0.60.0 | 32.2 s | 2.07 GiB | 0.3 s (cached) | 4.9 s | 1.48 GiB |
-| quarkus-getting-started (scoreboard, Java 21) | Go jk | 29.3 s (import's lock included) | 780 MiB | 3.9 s, 2/0/0 | — | — |
+| quarkus-getting-started (scoreboard, Java 21; two runs) | Go jk | 28.4–29.3 s (import's lock included) | 780–926 MiB | 3.9–4.0 s, 2/0/0 | — | — |
 | | Maven 3.9.11 | 35.6 s (`package`) | 685 MiB | 5.2 s, 2/0/0 (`test`) | — | — |
 | | jk 0.60.0 | fails: the closure fork runs the plugin's Java 25 classes on the project's JDK 21 | | | | |
 
@@ -4498,7 +4498,7 @@ literal changed in a resource class, then `jk build` (compile, augmentation, jar
   against 2.07–2.56 GiB, edit 1.32–1.42 against 1.48–2.26 GiB). Alive at the Go jk's build peak:
   jkd (50 MiB), the pack host, the javac worker, the augmentation's fork and the test JVM (java,
   1.3–1.5 GiB together); at the Java-only jk's, its one engine JVM. Against Maven the scoreboard
-  build peak is a loss, 780 against 685 MiB; the test peak a win, 806 against 911 MiB.
+  build peak is a loss, 780–926 against 685 MiB; the test peak a win, 806–882 against 911 MiB.
 - **Wall.** The edit-and-build loop is faster (4.6 against 4.9 s on both). The cold path where
   both resolve from nothing (getting-started at 25) is 31.3 against 32.2 s. On quarkus-rest the Go
   jk's 40.7 s against 28.2 s is not the same work: jkd relocks from the manifest (the Java-only
@@ -4510,3 +4510,11 @@ literal changed in a resource class, then `jk build` (compile, augmentation, jar
   test (3 cases), `jk test -g` (8 cases, `@QuarkusTest` on a Dev Services PostgreSQL in Podman,
   9.1 s), guard, image pass; `jk run` exits 1 as under the Java-only jk (the `%prod` profile needs
   `DATABASE_URL`).
+- **Self-host** (`TestSelfHostJavaTree`, both locks, the gate's two runs, the second on tip
+  `a171e5f2`, load 8.8 and 9.5): cold 36.9 and 36.7 s, tree peak 2,110 and 2,225 MiB (the host
+  2,156 MiB at the peak), warm no-op 0.38–0.39 s, body edit 0.44–0.45 s, ABI edit 10.2–10.3 s.
+  Against the last recorded run (cold 37.3 s, 1,643 MiB at load 8–9) the walls are level and the
+  **tree peak is higher**; the tree builds one more member now (`plugins/quarkus`, its bootstrap
+  closure on the compile classpath), and the pack's own planning adds nothing for a member without
+  a `[java.quarkus]` table, but no A/B against main was run on a quiet machine, so the cause is
+  not shown.
