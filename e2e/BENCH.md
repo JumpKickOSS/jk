@@ -5792,3 +5792,81 @@ Gate on the tip (`scripts/ci/gate.sh assemble guard checks suites selfhost`, one
 self-host cold 38.3 s (load 9.9), no-op 0.134 s, settled 0.085 s, body edit 0.43 s, ABI edit
 10.4 s (main's quiet figures: 36.7-37.3, 0.13-0.14, 0.085, 0.41-0.45, 10.1-10.6; the cold build
 is a loaded single run, not a measured loss or gain).
+
+## Branch `snapnames`: output names as jk 0.52+, a snapshot unless the build is a release (2026-12-01, worker S79, JK-316MQ)
+
+**What jk 0.60.0 does** (read in `~/src/oss/jk-java`: `SnapshotQualifier`, `ReleaseSession`,
+`docs/user/release.md`, `packaging.md`, `publish.md`; each point below run with the pinned jk 0.60.0
+on a two-member fixture, lib and app on lib with a fat jar and a filtered `${project.version}`, from
+a private home). Every build but a release qualifies each module's version at the manifest read
+(`WorkspaceResolve.applyWorkspace`), so everything named from it follows: the jar, the sources and
+javadoc jars, the fat jar, the POM (its own version and its sibling edges: `1.2.3-SNAPSHOT` twice),
+the filtered resource (`v=1.2.3-SNAPSHOT`), the plugin zip (intellij-plugin:
+`sort-lines-1.0.0-SNAPSHOT.zip` holding `sort-lines/lib/sort-lines-1.0.0-SNAPSHOT.jar`), a
+packager's jar and an image's default tag (both from the qualified model, read, not run). A release
+is decided per request from the verb and the tree: in git, a clean checkout (untracked files count)
+whose HEAD carries the `[release] tag` (`v1.2.3`: plain names, the snapshot ones left beside them);
+`jk release`'s own request; outside git, `jk release` and `jk publish`. A dirty tree at the tag is a
+snapshot. `jk publish` off the tag refuses before building (`HEAD carries no tag v1.2.3, so this is
+a snapshot; publish from a clean checkout of v1.2.3`; dirty: `HEAD is v1.2.3 but the tree differs
+from it, so this build is a snapshot; commit or stash, then publish`). A declared `0.1.0-SNAPSHOT`
+stays as written. The lock records the declared version (`[[module]] version = "1.2.3"`). The two
+kinds never share outputs: the release build wrote new jars (app's differed by the filtered
+resource), the snapshot ones stayed.
+
+**The Go jk before:** the jar, POM, fat jar, war and plugin zip carried the declared version while
+the filtered resource already said `1.2.3-SNAPSHOT` (the carried `ResourceFilter`), and a jk
+workspace's POM said `-SNAPSHOT` (`SidecarPomTest`) beside a plain-named jar.
+
+**After:** as jk 0.60.0, through the carried qualifier. jkd decides the kind
+(`internal/releasetree`, the tag read from the refs, `git status` only at the tag); the pack binds it
+per request (`Rpc.scoped`) and names through `Member.version()`. On the fixture with the Go jk:
+`lib-1.2.3-SNAPSHOT.jar`, `app-1.2.3-SNAPSHOT{,-all}.jar`, POM `1.2.3-SNAPSHOT` ×2; at a clean
+`v1.2.3` "Release 1.2.3 (tag v1.2.3)" and plain names; a change at the tag a snapshot with jk's note;
+`jk publish --dry-run` off the tag refused with jk's words, outside git plain names; `jk run`
+printed `hello 1.2.3-SNAPSHOT`. `TestJavaSnapshotNames` holds these, and the cache: with `target/`
+deleted, each kind restored its own names and bytes. That needed a core fix: **an action's key did
+not cover its outputs' paths**, so a plan that renamed an output got a "cache hit" that laid nothing
+down under the new name (`TestOutputPathsAreKeyed` fails on main: run 3 `cache-hit`, the declared
+output missing). Every key changes once.
+
+**The plugin's jar.** The only byte difference between the Go jk's hello-plugin jar and jk
+0.60.0's was `Main-Class: cc.jumpkick.plugin.process.PluginMain`, which jk's packaging writes into
+a plugin module's jar (`PluginModule.mainClass`). With it, the Go jk builds
+`hello-plugin-0.1.0-SNAPSHOT.jar` as `d4868d0c70790d6a7634f06c74e8aefa08d8b7c40c508586b5fca2611518c8c4`
+in two fresh private homes, jk 0.60.0's digest and jk-examples' committed pin (before:
+`f408b2e7…`, under either name). The sources jar was already identical (`7059557f…`). The scenario
+keeps its pin.
+
+**jk-examples** (branch `go-jk-snapshot-names`, one commit on upstream `77ddd1c`: assembly's check
+and README, profiles-vs-variants' `run.sh` and README, intellij-plugin's check and README; their
+`jk.toml` comments still name the plain jars, since editing them moves the lock's manifests digest
+and jk 0.60.0 relocks). Each scenario from a clean private home: the Go jk through
+`TestJavaDayOneExamples` (network on, this machine), jk 0.60.0 by `oldscen.sh` (its check list as
+written in a copy, a fresh home with the library registry), one at a time. "Before" is the
+`examples2` table above.
+
+| scenario | Go jk before | Go jk after | jk 0.60.0 before | jk 0.60.0 after |
+|---|---|---|---|---|
+| packaging/assembly | pass | pass | fail (plain name) | **pass** |
+| packaging/profiles-vs-variants | pass | pass | fail (plain name) | **pass** |
+| plugins/intellij-plugin | pass | pass | fail (plain zip name) | **pass** |
+| packaging/variants | fail (`-SNAPSHOT-all.jar` absent) | **pass** | pass | pass |
+| plugins/jk-plugin | fail (`-SNAPSHOT.jar` absent) | **pass** (same pin) | pass | pass |
+| migrate/from-maven | fail (Central 429 for Maven) | **pass** (`jk mvn -q verify`) | pass | not run |
+| 02-services/netty-echo (regression) | pass | pass | pass | pass |
+| codegen/avro (regression) | pass | pass | pass | pass |
+
+Not a full rerun; with the `examples2` table for the other scenarios that projects to the Go jk 47
+of 49 (Android ×2 refused as documented) and jk 0.60.0 45 of 47, 46 with supply-chain's allow list
+(upstream since `35efd7e`), hello-compose stopping at the Android SDK licence as documented.
+
+**`jk mvn`.** The Maven distribution (`org/apache/maven/apache-maven/<v>/…-bin.zip`, a Central
+file) now comes through jk's Central failover (`ToolDownloads`): Google's mirror first, Central for
+what it lacks, its `.sha512` as every Central file's after branch `mirrors` (from the mirror,
+`CentralMirror.vouches`; from Central under `JK_CENTRAL_MIRROR=bytes` until Central refuses), the
+archive checked by the installer whichever host served it (`ToolDownloadsTest`). Gradle's
+distribution is not a Central file (services.gradle.org) and keeps its own address. from-maven's
+`jk mvn -q verify` passed from a clean home; Maven's own plugin downloads in that run go to Central
+as Maven configures them (not changed; no 429 met this time). Which host served the archive in that
+run is not logged.

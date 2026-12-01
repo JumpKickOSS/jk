@@ -916,3 +916,10 @@ runs): cobra's test again 0.074–0.081 against 0.059–0.071 (go's own replay, 
     refused it; Maven and the Gradle wrapper ask Google's mirror of Central (a private
     `settings.xml` given with `-s`, an init script in the private Gradle home;
     `JK_E2E_SCOREBOARD_REF_MIRROR=0` turns it off); the Java-only jk keeps its own behaviour.
+80. **A renamed output replayed as nothing** (branch `snapnames`, JK-316MQ): an action's key did not
+    cover its outputs' paths, so a plan naming an output differently (the jar of a release build
+    against the snapshot's) was a cache hit that laid nothing down under the new name. jkd now keys
+    each output's path, base, kind and store (`TestOutputPathsAreKeyed`); every action key moved
+    once, so the first scoreboard run after it is cold. The Go jk now names jars
+    `<version>-SNAPSHOT` outside a release, as the Java-only jk does: rows that compare jar names
+    across the tools see the same names.

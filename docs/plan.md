@@ -2517,7 +2517,7 @@ applies AGP (`PH/Android.gradleFiles` reads the scripts and `gradle/*.versions.t
 and nothing is written) and `jk android` (a program the pack lists and refuses in `tool/resolve`);
 a battery refused at the manifest read now names its member. Tests: `TestJavaRefusesAndroid`,
 `TestJavaSaysWhatItDoesNotBuild/android`, `AndroidTest`. Not done: jk 0.52+'s `-SNAPSHOT` naming of
-every build but release and publish (two scenarios); rest's integration suite in hotel-reservations
+every build but release and publish (two scenarios; done on branch `snapnames`, below); rest's integration suite in hotel-reservations
 reruns on a repeat `jk test -g` (JK-A61NN, the other suites replay).
 
 **Migration from the Java jk: `jk migrate` (branch `migrate`, worker S80, JK-M3M58, 2026-12-01).**
@@ -2590,6 +2590,32 @@ tickets JK-P02ZZ, JK-6HKDA; `docs/design/leases.md` section 13, `e2e/BENCH.md` "
   Groovy", since another member's compile may write it through the setter or by name
   (`GroovyCallsTest`, `TestJavaGraphGroovyCrossMemberWrite`). Cross-member write evidence is not
   checked.
+
+**Output names as jk 0.52+: a snapshot unless the build is a release** (branch `snapnames`, worker
+S79, 2026-12-01; ticket JK-316MQ; `e2e/BENCH.md` "Branch `snapnames`",
+`docs/user/java/packaging.md` "Output names").
+- *jkd decides the kind of build* (`internal/releasetree`, neutral): in git a release is a clean
+  checkout of the `[release] tag` (read from the refs; `git status` only when HEAD carries the tag),
+  jk release's own jobs (`BuildRequest.cut`) are the release being cut, and outside git `jk publish`
+  is one too; every other build is a snapshot. The verdict rides on the request to the packs
+  (`BuildRequest.release`); `jk publish` of a snapshot inside git is refused before anything builds
+  with jk's words; the build says `Release 1.2.3 (tag v1.2.3)` or why a tagged tree is a snapshot.
+- *The Java pack names* every output `<version>-SNAPSHOT` in a snapshot (not doubled), through the
+  carried `SnapshotQualifier`, bound per request in `Rpc.scoped`: `Member.version()` is the one
+  name the jar, POM (its sibling edges too), sources and javadoc jars, fat and minified jars, war,
+  lib-dir archive, plugin packagers' facts (Spring Boot, Quarkus, Grails, the IntelliJ zip) and the
+  image's default tag take; filtered resources already said `-SNAPSHOT`. member/read, the lock and
+  the solve keep the declared version.
+- *The key covers where outputs go* (`internal/pack`): a hit used to report a renamed output
+  restored and lay nothing down; a release and a snapshot now never share a record.
+- *A plugin's jar names the worker host* (`PluginModule.WORKER_MAIN`), as jk 0.60.0's: hello-plugin
+  builds byte for byte as jk 0.60.0 builds it, so jk-examples' pin serves both.
+- *`jk mvn`'s Maven distribution*, a Central file, comes through jk's Central failover: Google's
+  mirror first, Central for what it lacks, its checksum as every Central file's (`ToolDownloads`).
+- Tests: `TestJavaSnapshotNames`, `TestOutputPathsAreKeyed`, `internal/releasetree`,
+  `MembersTest`, `SidecarPomTest`, `ToolDownloadsTest`; 13 e2e test files and two of the pack's
+  Go tests that spelled plain names now spell the snapshot's. Not done: the refusal to install a snapshot over
+  its installed release (jk's `InstallPlans`), group-root tag prefixes in the verdict.
 
 ## 9. Risks
 
