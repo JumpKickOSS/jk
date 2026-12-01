@@ -229,7 +229,7 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 			for _, d := range pe.Diagnostics {
 				r.diagnostic("", "", d.Diagnostic)
 			}
-			if verb == "lock" && ls.legacy != nil && len(pe.Locks) > 0 {
+			if verb == "lock" && ls.legacy != nil && len(pe.Locks) > 0 && someMemberResolved(pe, members) {
 				// Converting an old lock where some members are refused (a member this jk does not
 				// build): the members that resolved keep their pins in the new lock, recorded as
 				// not fresh, so the next resolve takes them as preferences; the refused are named
@@ -514,4 +514,30 @@ func unappliedSelection(plan *pack.Plan, sel *protocol.TestSelection) string {
 		return ""
 	}
 	return strings.Join(lines, "; ") + ": nothing was run, since every test would run instead of the ones asked for"
+}
+
+// someMemberResolved reports whether a failed resolve-only plan still answered for some member:
+// every error names the manifest of the member it is about, and some planned member's manifest is
+// named by none. Only then may the sections it answered replace an old lock: a failure of the whole
+// resolve (offline, a solver conflict at the root) keeps the old lock, pins and all.
+func someMemberResolved(pe *pack.PlanError, members []pack.Member) bool {
+	if len(pe.Problems) > 0 {
+		return false
+	}
+	failed := map[string]bool{}
+	for _, d := range pe.Diagnostics {
+		if d.Severity != protocol.SeverityError {
+			continue
+		}
+		if d.Location == nil || d.Location.File == "" {
+			return false
+		}
+		failed[filepath.Clean(d.Location.File)] = true
+	}
+	for _, m := range members {
+		if !failed[filepath.Join(m.Dir, workspace.ManifestName)] {
+			return true
+		}
+	}
+	return false
 }

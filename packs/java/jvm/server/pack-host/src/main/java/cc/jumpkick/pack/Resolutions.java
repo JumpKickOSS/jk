@@ -150,7 +150,9 @@ final class Resolutions {
         for (String id : ids) {
             Members.Member m = members.get(id);
             if (m == null) {
-                diags.add(J.obj("severity", "error", "message", "member " + id + " was not read"));
+                // Converting the Java jk's lock, a member whose read failed said why there, at its
+                // manifest; elsewhere this is the only word of it.
+                if (adopted == null) diags.add(J.obj("severity", "error", "message", "member " + id + " was not read"));
                 continue;
             }
             String prior = lockIn.get(id) instanceof String s ? s : null;

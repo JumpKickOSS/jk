@@ -239,3 +239,32 @@ func TestLegacyLockStopsAndIsAdopted(t *testing.T) {
 		t.Error("another tool's lock stopped a build")
 	}
 }
+
+// A failed conversion keeps the old lock unless some member resolved: every error names a member's
+// manifest and some member's is named by none (an Android member beside two that resolve); an
+// error that names no manifest, a problem, or every member failing keeps it.
+func TestSomeMemberResolved(t *testing.T) {
+	root := t.TempDir()
+	members := []pack.Member{{ID: "lib", Dir: filepath.Join(root, "lib")}, {ID: "droid", Dir: filepath.Join(root, "droid")}}
+	at := func(id string) *protocol.Location {
+		return &protocol.Location{File: filepath.Join(root, id, workspace.ManifestName)}
+	}
+	diag := func(sev protocol.Severity, loc *protocol.Location) pack.PackDiagnostic {
+		return pack.PackDiagnostic{Pack: "java", Diagnostic: protocol.Diagnostic{Severity: sev, Message: "x", Location: loc}}
+	}
+	cases := []struct {
+		name string
+		pe   pack.PlanError
+		want bool
+	}{
+		{"one refused", pack.PlanError{Diagnostics: []pack.PackDiagnostic{diag(protocol.SeverityError, at("droid")), diag(protocol.SeverityWarning, nil)}}, true},
+		{"all refused", pack.PlanError{Diagnostics: []pack.PackDiagnostic{diag(protocol.SeverityError, at("droid")), diag(protocol.SeverityError, at("lib"))}}, false},
+		{"an error naming no manifest", pack.PlanError{Diagnostics: []pack.PackDiagnostic{diag(protocol.SeverityError, at("droid")), diag(protocol.SeverityError, nil)}}, false},
+		{"a problem", pack.PlanError{Problems: []string{"member lib depends on x"}}, false},
+	}
+	for _, c := range cases {
+		if got := someMemberResolved(&c.pe, members); got != c.want {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+		}
+	}
+}
