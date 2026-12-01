@@ -785,13 +785,19 @@ public final class NewProjectOps {
                 + String.join(", ", roots.stream().map(Path::toString).toList()) + "); got " + p);
     }
 
-    /** The engine process's own home variable, when it names an absolute directory. */
+    /**
+     * The engine process's own home variable, when it names an absolute directory that is not a
+     * file system root: an engine started with {@code HOME=/} (a container user with no home) must
+     * not have every path allowed.
+     */
     private static @Nullable Path envHome() {
         String home = Os.isWindows() ? ProcessEnv.get("USERPROFILE") : ProcessEnv.get("HOME");
         if (home == null || home.isBlank()) return null;
         try {
             Path h = Path.of(home);
-            return h.isAbsolute() ? h.normalize() : null;
+            if (!h.isAbsolute()) return null;
+            Path n = h.normalize();
+            return n.getParent() == null ? null : n;
         } catch (InvalidPathException e) {
             return null;
         }
