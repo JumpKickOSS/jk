@@ -9,14 +9,17 @@ code never runs until you have trusted that jar on your machine.
 
 ```toml
 [java.plugins]
-hello = { path = "../hello-plugin/target/hello-plugin-0.1.0.jar", sha256 = "8799b029…5c65f186" }
+hello = { path = "../hello-plugin/target/hello-plugin-0.1.0-SNAPSHOT.jar", sha256 = "8799b029…5c65f186" }
 
 [java.hello]
 greeting = "Hello from a jk plugin"
 ```
 
 - `path` is the jar, relative to the member (or absolute). `sha256` is the jar's sha256: `sha256sum
-  <jar>`. Both are required.
+  <jar>`. Both are required. A plugin built by any build but a release is named for the next
+  release's snapshot ([packaging.md](packaging.md#output-names-a-snapshot-unless-it-is-a-release)),
+  and its jar names the worker host (`cc.jumpkick.plugin.process.PluginMain`) as the Java-only jk's
+  does, so the same sources make the same bytes under either jk and one pin serves both.
 - The table the plugin owns (`[java.hello]`, as the plugin's `jk-plugin.toml` names it) is checked
   against the plugin's schema, as for jk's own plugins.
 - jk copies the jar into its store and hashes the copy. If it does not match the pin, the build
@@ -33,7 +36,7 @@ The first build of a project with an untrusted plugin stops before anything of t
 planned or anything of the plugin is loaded:
 
 ```
-error: greeter: not built: plugin hello (path:hello:local, the jar at ../hello-plugin/target/hello-plugin-0.1.0.jar,
+error: greeter: not built: plugin hello (path:hello:local, the jar at ../hello-plugin/target/hello-plugin-0.1.0-SNAPSHOT.jar,
 sha256 8799b0…) is not trusted to run build code on this machine; nothing of it ran.
 Trust it first: jk trust plugin sha256:8799b0…
 ```

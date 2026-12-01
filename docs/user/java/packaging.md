@@ -17,11 +17,37 @@ The Java harness plans these with the old jk's own packaging code, run on its `j
 
 Each is a cached action: a second build replays them.
 
+## Output names: a snapshot unless it is a release
+
+Every build but a release is a snapshot of the next release, as in the Java-only jk since 0.52:
+its outputs carry the declared version plus `-SNAPSHOT` (`app-1.4.7-SNAPSHOT.jar`,
+`app-1.4.7-SNAPSHOT-all.jar`, `-sources`, `-javadoc`, the POM, the war, the lib-dir archive, the
+plugin zip, a packager's jar, the image's default tag), and so do a filtered resource's
+`${project.version}` and a sibling's edge onto it in a POM. A version that already ends in
+`-SNAPSHOT` is used as written. `jk.toml` and the lock keep the declared version.
+
+A **release build** ships the declared version (`app-1.4.7.jar`):
+
+| The tree (at `version = "1.4.7"`) | A build writes |
+|---|---|
+| any commit but the release tag | `app-1.4.7-SNAPSHOT.jar` |
+| a clean checkout of `v1.4.7` (`[release] tag`, annotated or lightweight; untracked files count as a change) | `app-1.4.7.jar`, and the build says `Release 1.4.7 (tag v1.4.7)` |
+| `v1.4.7` with a change | `app-1.4.7-SNAPSHOT.jar`, and a note that the tree differs from the tag |
+| no git (a source archive) | `app-1.4.7-SNAPSHOT.jar`; `jk publish` and `jk release` ship `app-1.4.7.jar` |
+
+`jk release` builds and installs the version it is about to tag as the release. `jk publish` inside
+git uploads only a release: on any other tree it refuses before building and says why (`HEAD
+carries no tag v1.4.7, so this is a snapshot; publish from a clean checkout of v1.4.7`). jkd decides
+which kind a build is (the tag is read from the refs; only a HEAD at the tag pays for `git
+status`), and the harness names the outputs. A release build and a snapshot build never restore
+each other's outputs: an action's key covers where its outputs go. `TestJavaSnapshotNames`,
+`TestJavaRelease`, `internal/releasetree`.
+
 ## Verbs
 
 | Verb | What | Test |
 |---|---|---|
-| `jk install` (`-S` skips tests) | Build, test, and install into the Maven local repository (`JK_M2_LOCAL`, `settings.xml`, else `~/.m2/repository`) under jk's slot policy: a release with other bytes, or one another tool wrote, is refused; a jk-written snapshot is replaced. MCP `build(kind=install)` | `TestJavaShip` |
+| `jk install` (`-S` skips tests) | Build, test, and install (as `<version>-SNAPSHOT` unless the tree is a release) into the Maven local repository (`JK_M2_LOCAL`, `settings.xml`, else `~/.m2/repository`) under jk's slot policy: a release with other bytes, or one another tool wrote, is refused; a jk-written snapshot is replaced. MCP `build(kind=install)` | `TestJavaShip` |
 | `jk publish` (`-R <name\|url\|central>`, `-s` allow snapshot, `-U` dry run, `-S`) | Build, test and publish to a Maven repository, or Central (a bundle, then the Central Portal upload; `[java.publish] hold = true` stops at validated). Signed with GPG over `[publish] key-file`, the passphrase from `JK_GPG_PASSPHRASE`. An SBOM pair and signed SLSA provenance ride beside the jar. MCP `publish()`\* is a dry run unless `upload=true` | `TestJavaShip`, `TestJavaCentralPortal` |
 | `jk docs` (alias `jk javadoc`) | The API documentation archive of every library, no tests | `TestJavaDocsVerb` |
 | `jk assemble` (`--fat`, `--minified`) | One bundled archive of every runtime dependency; `--minified` also shrinks it (R8) | `TestJavaAssemble`, `TestJavaMinified` |
@@ -32,7 +58,7 @@ Each is a cached action: a second build replays them.
 \* off the default MCP list.
 
 Where `jk publish` sends: `--repository`, else `[java.publish] repository`: `central`, a URL, or a
-`[java.repositories]` entry's `publish-url`, else its `url`. A snapshot needs `--allow-snapshot`.
+`[java.repositories]` entry's `publish-url`, else its `url`. A declared `-SNAPSHOT` version needs `--allow-snapshot`.
 `[publish] skip = true` plans nothing. Central needs signing and a key. Logins come from `jk repo
 login` ([dependencies.md](dependencies.md)); the worker never sees them.
 
