@@ -60,10 +60,10 @@ final class CaseIds {
         /**
          * Node {@code uid} of {@code type} ended ({@code kind} finished or skipped, its {@code
          * status}): whether it is only the container of the cases reported under it ({@link
-         * CaseRun#containerOfCases}); a container is forgotten as a parent.
+         * #containerOfCases}); a container is forgotten as a parent.
          */
         boolean ended(String type, String kind, String status, String uid) {
-            boolean ofCases = CaseRun.containerOfCases(type, kind, status, uid, open);
+            boolean ofCases = containerOfCases(type, kind, status, uid, open);
             if (!type.equals("TEST")) open.remove(uid);
             return ofCases;
         }
@@ -71,5 +71,17 @@ final class CaseIds {
         int size() {
             return open.size();
         }
+    }
+
+    /**
+     * Whether a finished node that is a test and a container ({@code CONTAINER_AND_TEST}) is only
+     * the container of the cases reported under it ({@code parents}): passed, with children.
+     */
+    static boolean containerOfCases(String type, String kind, String status, String uid, Set<String> parents) {
+        return type.contains("TEST")
+                && !type.equals("TEST")
+                && kind.equals("finished")
+                && status.equals("SUCCESSFUL")
+                && parents.contains(uid);
     }
 }

@@ -241,8 +241,13 @@ final class TestJvms {
 
     /** One JVM for a suite that must run in one (a plugin's test application held for its life). */
     static Plan one(List<String> jvmArgs, long firstHeap) {
+        return pinned(1, jvmArgs, firstHeap);
+    }
+
+    /** {@code jvms} JVMs, whatever the walls say ({@code [test] workers}). */
+    static Plan pinned(int jvms, List<String> jvmArgs, long firstHeap) {
         long own = HeapFlags.parseXmx(jvmArgs);
-        return plan(1, own > 0 ? own : firstHeap, own > 0);
+        return plan(Math.max(1, jvms), own > 0 ? own : firstHeap, own > 0);
     }
 
     /** {@code jvms} JVMs of {@code heap} each, the suite's own heap when {@code own}. */

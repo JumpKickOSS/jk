@@ -48,6 +48,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -193,13 +194,15 @@ final class CaseRun {
         jvms = TestJvms.leased(jvms, J.num(x.params, "scale", 0), note -> diagnostic("info", "java:test-jvms", note));
         long ranFrom = Clock.SYSTEM.nanos();
         startOnRememberedRung(want, jvms);
+        List<String> sel = tags;
+        SplitRerun.Runner again = (c, n) -> runSplit(c, n, cp, childEnv, tmpRoot, scratch, scan, javaHome, reads, sel);
+        SplitRerun apart = new SplitRerun(spec, spool(), scan, s -> diagnostic("info", SplitRerun.CODE, s), quiet);
         int exit;
         if (!split) {
             Path argfile = argfile(scratch, 0, cp, tmpRoot, reads.flags(), List.of("--scan-classpath=" + scan), tags);
             exit = runOne(argfile, childEnv, javaHome, null);
         } else {
-            exit = runSplit(
-                    TestJvms.order(queue, walls), jvms, cp, childEnv, tmpRoot, scratch, scan, javaHome, reads, tags);
+            exit = apart.run(TestJvms.order(apart.split(queue), walls), jvms, again);
         }
         if (exit != 0 && J.num(spec, "heapBytes", 0) > 0) {
             exit = climb(exit, jvms, cp, childEnv, tmpRoot, scratch, scan, javaHome, reads, tags);
@@ -208,6 +211,7 @@ final class CaseRun {
             // for more or fit in what the suite already held.
             if (climbedTo > 0) x.childCeiling.set(want * TestJvms.perJvm(climbedTo));
         }
+        if (split) exit = apart.rerun(exit, jvms, anyHung || unrun, again);
         long ranMs = (Clock.SYSTEM.nanos() - ranFrom) / 1_000_000;
         if (wallsFile != null && !classWalls.isEmpty()) rememberWalls(wallsFile, walls, queue, jvms, ranMs);
         String uncacheable = settleReads(reads, cp, javaHome, results, env.keySet());
@@ -466,6 +470,12 @@ final class CaseRun {
     /** The suite runs as a pull queue ({@link #runSplit}) however few JVMs at once, else {@link #runOne}. */
     private boolean split;
 
+    /** A split run left classes it never ran (every JVM ended first): no rerun answers that. */
+    private volatile boolean unrun;
+
+    /** While set, the test JVMs' output is dropped: a rerun apart's ({@link SplitRerun}). */
+    private final AtomicBoolean quiet = new AtomicBoolean();
+
     /** The heap a re-run uses instead of the planned one; 0 for the planned heap. */
     private long heapOverride;
 
@@ -676,6 +686,7 @@ final class CaseRun {
             if (exit == 0) exit = e;
         }
         if (!queue.isEmpty()) {
+            unrun = true;
             synchronized (errors) {
                 errors.add(queue.size() + " test classes were never run: every test JVM ended first");
             }
@@ -923,7 +934,7 @@ final class CaseRun {
                         tail.addLast(line);
                         if (tail.size() > 8) tail.removeFirst();
                     }
-                    x.event("output", J.obj("stream", stream, "line", line));
+                    if (!quiet.get()) x.event("output", J.obj("stream", stream, "line", line));
                 }
             }
         } catch (IOException e) {
@@ -1000,18 +1011,6 @@ final class CaseRun {
                 "stack",
                 J.str(thrown, "stack"));
         spool().add(c);
-    }
-
-    /**
-     * Whether a finished node that is a test and a container ({@code CONTAINER_AND_TEST}) is only
-     * the container of the cases reported under it ({@code parents}): passed, with children.
-     */
-    static boolean containerOfCases(String type, String kind, String status, String uid, Set<String> parents) {
-        return type.contains("TEST")
-                && !type.equals("TEST")
-                && kind.equals("finished")
-                && status.equals("SUCCESSFUL")
-                && parents.contains(uid);
     }
 
     private CaseSpool spool() {

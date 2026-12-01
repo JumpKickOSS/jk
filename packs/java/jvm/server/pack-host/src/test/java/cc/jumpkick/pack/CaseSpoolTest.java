@@ -88,4 +88,44 @@ class CaseSpoolTest {
             assertThat(Files.readString(report, StandardCharsets.UTF_8)).isEmpty();
         }
     }
+
+    /**
+     * A rerun apart: the class that passes keeps the rerun's cases, the one that passed after
+     * failing at attempt 2 and its container marked passedOnRerun; the class that fails again keeps
+     * its first cases alone, so its failure is reported once.
+     */
+    @Test
+    void aRerunApartKeepsWhatPassedAndTheFirstFailureOfWhatDidNot(@TempDir Path tmp) throws IOException {
+        Path report = tmp.resolve("cases.jsonl");
+        try (CaseSpool spool = new CaseSpool(tmp.resolve(".cases"))) {
+            spool.add(c("a.GreenTest", "adds", "passed", 1));
+            spool.add(c("a.RaceTest", "reads", "failed", 3));
+            spool.add(c("a.RaceTest", "other", "passed", 1));
+            spool.add(c("a.BrokenTest", "breaks", "failed", 2));
+            int mark = spool.retryFrom();
+            spool.add(c("a.RaceTest", "reads", "passed", 3));
+            spool.add(c("a.RaceTest", "other", "passed", 1));
+            spool.add(c("a.BrokenTest", "breaks", "failed", 5));
+            assertThat(spool.classesFrom(mark)).containsExactlyInAnyOrder("a.RaceTest", "a.BrokenTest");
+            assertThat(spool.failedClassesFrom(mark)).containsExactly("a.BrokenTest");
+            spool.settleRetry(mark, Set.of("a.RaceTest"), Set.of("a.BrokenTest"));
+            assertThat(spool.failed()).isEqualTo(1);
+            spool.writeTo(report);
+        }
+        List<String> lines = Files.readAllLines(report, StandardCharsets.UTF_8);
+        List<String> cases = lines.stream().filter(l -> l.contains("test-case")).toList();
+        assertThat(cases).hasSize(4);
+        assertThat(cases.stream().filter(l -> l.contains("\"attempt\":2")))
+                .singleElement()
+                .asString()
+                .contains("\"reads\"", "\"passed\"");
+        assertThat(cases.stream().filter(l -> l.contains("a.BrokenTest")))
+                .singleElement()
+                .asString()
+                .contains("\"durationMs\":2");
+        assertThat(lines.stream().filter(l -> l.contains("passedOnRerun")))
+                .singleElement()
+                .asString()
+                .contains("\"container\":[\"a.RaceTest\"]");
+    }
 }

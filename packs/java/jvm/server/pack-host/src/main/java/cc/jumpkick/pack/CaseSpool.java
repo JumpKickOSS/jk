@@ -59,6 +59,13 @@ final class CaseSpool implements Closeable {
     private int live;
     private int failed;
 
+    /** The cases that failed before a rerun began ({@link #key}): a rerun's passing them is attempt 2. */
+    private final Set<String> failedKeys = new HashSet<>();
+    /** The row a rerun began at ({@link #retryFrom}); -1 while none runs. */
+    private int retryMark = -1;
+    /** The top-level containers that passed when run again, their container marked so. */
+    private final Set<String> passedOnRerun = new HashSet<>();
+
     /** A spool at {@code file}, emptied. */
     CaseSpool(Path file) throws IOException {
         this.file = file;
@@ -66,8 +73,9 @@ final class CaseSpool implements Closeable {
         this.out = Files.newBufferedWriter(file, StandardCharsets.UTF_8);
     }
 
-    /** Spool {@code c} (a neutral case: {@code test}, {@code outcome}, {@code durationMs}, …). */
-    synchronized void add(Map<String, Object> c) {
+    /** Spool {@code reported} (a neutral case: {@code test}, {@code outcome}, {@code durationMs}, …). */
+    synchronized void add(Map<String, Object> reported) {
+        Map<String, Object> c = reported;
         @SuppressWarnings("unchecked")
         List<Object> path = (List<Object>) J.map(c, "test").get("container");
         List<Object> canonical = new ArrayList<>(path.size());
@@ -79,6 +87,11 @@ final class CaseSpool implements Closeable {
                     case "skipped" -> SKIPPED;
                     default -> PASSED;
                 };
+        if (retryMark < 0 && outcome == FAILED) failedKeys.add(key(path, c));
+        if (retryMark >= 0 && outcome == PASSED && failedKeys.contains(key(path, c))) {
+            c = new LinkedHashMap<>(c);
+            c.put("attempt", 2);
+        }
         try {
             out.write(MiniJson.write(J.obj("type", "test-case", "result", c)));
             out.write('\n');
@@ -119,6 +132,57 @@ final class CaseSpool implements Closeable {
         return out;
     }
 
+    /**
+     * Begin a rerun of failed classes: the row it starts at, which {@link #classesFrom}, {@link
+     * #failedClassesFrom} and {@link #settleRetry} take. A case that failed before and passes from
+     * here on is reported at attempt 2.
+     */
+    synchronized int retryFrom() {
+        retryMark = rows.size();
+        return retryMark;
+    }
+
+    /** The top-level containers reported from row {@code mark} on. */
+    synchronized Set<String> classesFrom(int mark) {
+        return classesFrom(mark, false);
+    }
+
+    /** The top-level containers with a failed case from row {@code mark} on. */
+    synchronized Set<String> failedClassesFrom(int mark) {
+        return classesFrom(mark, true);
+    }
+
+    private Set<String> classesFrom(int mark, boolean failedOnly) {
+        Set<String> out = new HashSet<>();
+        for (int i = mark; i < rows.size(); i++) {
+            Row r = rows.get(i);
+            if (!r.dropped && !r.path.isEmpty() && (!failedOnly || r.outcome == FAILED))
+                out.add(String.valueOf(r.path.getFirst()));
+        }
+        return out;
+    }
+
+    /**
+     * End the rerun begun at row {@code mark}: the classes that {@code passed} keep the rerun's
+     * cases (their container marked {@code passedOnRerun}), those {@code still} failing their
+     * first cases, so each is reported once.
+     */
+    synchronized void settleRetry(int mark, Set<String> passed, Set<String> still) {
+        for (int i = 0; i < rows.size(); i++) {
+            Row r = rows.get(i);
+            if (r.dropped || r.path.isEmpty()) continue;
+            String top = String.valueOf(r.path.getFirst());
+            if (i < mark ? passed.contains(top) : still.contains(top)) dropRow(r);
+        }
+        passedOnRerun.addAll(passed);
+        retryMark = -1;
+    }
+
+    /** A case's identity across runs: its container path and case. */
+    private static String key(List<Object> path, Map<String, Object> c) {
+        return path + "\u001f" + J.map(c, "test").get("case");
+    }
+
     /** Drop the cases under every top-level container but {@code kept}: the others run again. */
     synchronized void dropClassesExcept(Set<String> kept) {
         drop(r -> r.path.isEmpty() || !kept.contains(String.valueOf(r.path.getFirst())));
@@ -126,11 +190,14 @@ final class CaseSpool implements Closeable {
 
     private void drop(Predicate<Row> which) {
         for (Row r : rows) {
-            if (r.dropped || !which.test(r)) continue;
-            r.dropped = true;
-            live--;
-            if (r.outcome == FAILED) failed--;
+            if (!r.dropped && which.test(r)) dropRow(r);
         }
+    }
+
+    private void dropRow(Row r) {
+        r.dropped = true;
+        live--;
+        if (r.outcome == FAILED) failed--;
     }
 
     /**
@@ -172,7 +239,11 @@ final class CaseSpool implements Closeable {
                                 "skipped",
                                 n[2],
                                 "durationMs",
-                                n[3]))));
+                                n[3],
+                                "passedOnRerun",
+                                e.getKey().size() == 1 && passedOnRerun.contains(String.valueOf(e.getKey().getFirst()))
+                                        ? true
+                                        : null))));
                 w.write('\n');
             }
         }

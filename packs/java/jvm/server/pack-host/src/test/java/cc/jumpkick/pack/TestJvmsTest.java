@@ -24,6 +24,15 @@ class TestJvmsTest {
         assertThat(TestJvms.one(List.of("-Xmx2g"), 1024 * MIB).heapBytes()).isEqualTo(-1);
     }
 
+    /** {@code [test] workers}: the suite's JVMs pinned, whatever its walls say. */
+    @Test
+    void aPinnedSuiteRunsInThatManyJvms() {
+        assertThat(TestJvms.pinned(3, List.of(), 512 * MIB).jvms()).isEqualTo(3);
+        assertThat(TestJvms.pinned(3, List.of(), 512 * MIB).childBytes())
+                .isEqualTo(3 * TestJvms.perJvm(512 * MIB));
+        assertThat(TestJvms.pinned(0, List.of(), 512 * MIB).jvms()).isEqualTo(1);
+    }
+
     @Test
     void aSuiteWithNoHistoryRunsInOneJvmPerFortyClassesUpToTwoAsJksLauncherForksColdOnes() {
         assertThat(TestJvms.plan(List.of(), Map.of(), 10, 24).jvms()).isEqualTo(1);

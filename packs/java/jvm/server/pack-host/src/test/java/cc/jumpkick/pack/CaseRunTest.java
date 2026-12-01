@@ -137,15 +137,15 @@ class CaseRunTest {
     void aDataDrivenFeatureWithIterationsIsTheirContainerNotACase() {
         String feature = "[engine:spock]/[spec:DataDrivenSpec]/[feature:$spock_feature_0_0]";
         Set<String> parents = Set.of(feature);
-        assertThat(CaseRun.containerOfCases("CONTAINER_AND_TEST", "finished", "SUCCESSFUL", feature, parents))
+        assertThat(CaseIds.containerOfCases("CONTAINER_AND_TEST", "finished", "SUCCESSFUL", feature, parents))
                 .isTrue();
-        assertThat(CaseRun.containerOfCases("CONTAINER_AND_TEST", "finished", "FAILED", feature, parents))
+        assertThat(CaseIds.containerOfCases("CONTAINER_AND_TEST", "finished", "FAILED", feature, parents))
                 .as("a feature that fails itself is reported")
                 .isFalse();
-        assertThat(CaseRun.containerOfCases("CONTAINER_AND_TEST", "finished", "SUCCESSFUL", feature, Set.of()))
+        assertThat(CaseIds.containerOfCases("CONTAINER_AND_TEST", "finished", "SUCCESSFUL", feature, Set.of()))
                 .as("one with no case under it is a case")
                 .isFalse();
-        assertThat(CaseRun.containerOfCases("TEST", "finished", "SUCCESSFUL", feature, parents))
+        assertThat(CaseIds.containerOfCases("TEST", "finished", "SUCCESSFUL", feature, parents))
                 .isFalse();
     }
 

@@ -90,6 +90,7 @@ final class ManifestBuildTable {
         String testLocale = TestJvm.DEFAULT_LOCALE;
         String testTimezone = TestJvm.DEFAULT_TIMEZONE;
         int testClassesPerJvm;
+        boolean testRerunApart = true;
     }
 
     /** The keys {@code [build]} may carry; {@code logic} is read by {@link BuildLogicToml}. */
@@ -241,6 +242,7 @@ final class ManifestBuildTable {
             "cache",
             "idle-timeout",
             "classes-per-jvm",
+            "rerun-apart",
             "tools",
             "locale",
             "timezone",
@@ -400,6 +402,12 @@ final class ManifestBuildTable {
                     ManifestBuild.durationMillis(test.get(List.of("idle-timeout")), "[test].idle-timeout");
         }
         readClassesPerJvm(test, s);
+        // [test] rerun-apart — false: a split suite's failed classes are not run again apart.
+        if (test.contains("rerun-apart")) {
+            if (!(test.get("rerun-apart") instanceof Boolean on))
+                throw JkBuildParseException.at(test, "rerun-apart", "[test].rerun-apart must be true or false");
+            s.testRerunApart = on;
+        }
         // [test] tools — external executables the suite shells out to, by the bare name the tests
         // invoke; each one's PATH location and --version become run-tests inputs. A path is refused:
         // the tests resolve the name on PATH, and so must the stamp, or the two would disagree.

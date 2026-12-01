@@ -179,6 +179,10 @@ final class CaseLaunches {
         // A plugin's test application held for the JVM's life (Quarkus's): one JVM, as Surefire's
         // one fork runs it, unless the member's own [test] classes-per-jvm says otherwise.
         if (a.oneTestJvm && b.build().testJvm().classesPerJvm() <= 0) jvms = TestJvms.one(jvmArgs, firstHeap);
+        // [test] workers pins the suite's JVMs (1: one JVM, as Surefire's one fork, never split).
+        Integer pinned = b.build().testWorkers();
+        if (pinned != null && pinned > 0 && b.build().testJvm().classesPerJvm() <= 0)
+            jvms = TestJvms.pinned(pinned, jvmArgs, firstHeap);
         if (b.build().testJvm().classesPerJvm() > 0) {
             jvms = TestJvms.perClass(
                     jvms,
@@ -286,6 +290,9 @@ final class CaseLaunches {
                 a.b.build().testJvm().classesPerJvm() > 0
                         ? Integer.toString(a.b.build().testJvm().classesPerJvm())
                         : null,
+                // Off, a failed class that would pass apart fails the run: another result.
+                "rerunApart",
+                a.b.build().testJvm().rerunApart() ? null : "false",
                 "envPolicy",
                 policyToken(jvms.policy()),
                 "env",
@@ -339,6 +346,9 @@ final class CaseLaunches {
                 jvms.fork().workerHomes(),
                 "wallsFile",
                 jvms.wallsFile().toString(),
+                // [test] rerun-apart = false: a split suite's failed classes are not run again apart.
+                "rerunApart",
+                a.b.build().testJvm().rerunApart() ? null : false,
                 "envPolicy",
                 J.obj(
                         "strict",

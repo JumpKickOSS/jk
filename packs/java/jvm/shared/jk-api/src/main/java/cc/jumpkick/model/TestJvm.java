@@ -27,9 +27,18 @@ import java.util.Map;
  *     before a fresh one takes the next ({@code 1}: a JVM per class, as Surefire's {@code
  *     reuseForks = false} and Gradle's {@code forkEvery = 1}); {@code 0}, the default, for no limit.
  *     A suite whose {@code jvm-args} size the heap for one class at a time needs it
+ * @param rerunApart {@code [test] rerun-apart}: whether a suite split over several test JVMs runs
+ *     the classes that failed again in one JVM, apart from the others, and keeps those that then
+ *     pass apart in later runs ({@code true}, the default); {@code false} reports them failed as
+ *     they ran
  */
 public record TestJvm(
-        List<String> jvmArgs, Map<String, String> systemProperties, String locale, String timezone, int classesPerJvm) {
+        List<String> jvmArgs,
+        Map<String, String> systemProperties,
+        String locale,
+        String timezone,
+        int classesPerJvm,
+        boolean rerunApart) {
 
     /**
      * The locale every test JVM runs in unless the module says otherwise: a laptop on {@code
@@ -63,6 +72,16 @@ public record TestJvm(
             throw new IllegalArgumentException("classes-per-jvm must be 0 or more: " + classesPerJvm);
     }
 
+    /** Flags, properties, locale, zone and classes per JVM; failed classes of a split suite rerun apart. */
+    public TestJvm(
+            List<String> jvmArgs,
+            Map<String, String> systemProperties,
+            String locale,
+            String timezone,
+            int classesPerJvm) {
+        this(jvmArgs, systemProperties, locale, timezone, classesPerJvm, true);
+    }
+
     /** Flags, properties, locale and zone, any number of classes per JVM. */
     public TestJvm(List<String> jvmArgs, Map<String, String> systemProperties, String locale, String timezone) {
         this(jvmArgs, systemProperties, locale, timezone, 0);
@@ -78,7 +97,8 @@ public record TestJvm(
                 && systemProperties.isEmpty()
                 && locale.equals(DEFAULT_LOCALE)
                 && timezone.equals(DEFAULT_TIMEZONE)
-                && classesPerJvm == 0;
+                && classesPerJvm == 0
+                && rerunApart;
     }
 
     /** Whether the test JVM takes the caller's locale ({@value #INHERIT_LOCALE}) rather than a fixed one. */
@@ -93,12 +113,17 @@ public record TestJvm(
 
     /** These settings with {@code properties} in place of the declared system properties. */
     public TestJvm withSystemProperties(Map<String, String> properties) {
-        return new TestJvm(jvmArgs, properties, locale, timezone, classesPerJvm);
+        return new TestJvm(jvmArgs, properties, locale, timezone, classesPerJvm, rerunApart);
     }
 
     /** These settings with {@code n} classes per test JVM (0: no limit). */
     public TestJvm withClassesPerJvm(int n) {
-        return new TestJvm(jvmArgs, systemProperties, locale, timezone, n);
+        return new TestJvm(jvmArgs, systemProperties, locale, timezone, n, rerunApart);
+    }
+
+    /** These settings with the rerun apart of a split suite's failed classes on or off. */
+    public TestJvm withRerunApart(boolean on) {
+        return new TestJvm(jvmArgs, systemProperties, locale, timezone, classesPerJvm, on);
     }
 
     /**

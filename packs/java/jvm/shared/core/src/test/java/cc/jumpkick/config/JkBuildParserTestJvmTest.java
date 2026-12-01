@@ -63,4 +63,16 @@ class JkBuildParserTestJvmTest {
                 .isInstanceOf(JkBuildParseException.class)
                 .hasMessageContaining("[test].system-properties.k must be a string, number or boolean");
     }
+
+    @Test
+    void rerun_apart_is_on_unless_the_module_turns_it_off() {
+        assertThat(JkBuildParser.parse(PROJECT).build().testJvm().rerunApart()).isTrue();
+        TestJvm off = JkBuildParser.parse(PROJECT + "[test]\nrerun-apart = false\n").build().testJvm();
+        assertThat(off.rerunApart()).isFalse();
+        assertThat(off.isEmpty()).isFalse();
+        assertThat(off.withClassesPerJvm(1).rerunApart()).isFalse();
+        assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + "[test]\nrerun-apart = \"no\"\n"))
+                .isInstanceOf(JkBuildParseException.class)
+                .hasMessageContaining("[test].rerun-apart must be true or false");
+    }
 }
