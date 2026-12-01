@@ -1,6 +1,7 @@
 package gopack
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -553,6 +554,9 @@ func (p *Pack) collect(ctx context.Context, in protocol.CollectParams) (protocol
 			if err != nil {
 				return out, rpc.Errorf(rpc.CodeRequestFailed, "report %s: %v", path, err)
 			}
+			if out.Uncacheable == "" {
+				out.Uncacheable = notAnsweredByGo(data)
+			}
 			out.Cases = append(out.Cases, r.Cases...)
 			out.Containers = append(out.Containers, r.Containers...)
 			out.Diagnostics = append(out.Diagnostics, r.Diagnostics...)
@@ -572,6 +576,62 @@ func (p *Pack) collect(ctx context.Context, in protocol.CollectParams) (protocol
 		}
 	}
 	return out, nil
+}
+
+// notAnsweredByGo says why a go test -json stream's result must not be kept for jk to replay
+// without go: some package's tests were not answered by the go command's own test cache (it ran
+// them: they or their inputs changed since its last pass, its flags or GOFLAGS make it run them,
+// it declined to cache them, they failed), or the stream does not say how a package ended. ""
+// when every package was answered "(cached)" or has no test files. A replay by jk is then what the
+// go command would answer from the same tree and environment (plan.go, "Replaying a passed test
+// step").
+func notAnsweredByGo(data []byte) string {
+	type pkgState struct{ cached, ended bool }
+	pkgs := map[string]*pkgState{}
+	var order []string
+	for _, line := range bytes.Split(data, []byte("\n")) {
+		line = bytes.TrimSpace(line)
+		if len(line) == 0 || line[0] != '{' {
+			continue
+		}
+		var ev struct{ Action, Package, Test, Output string }
+		if json.Unmarshal(line, &ev) != nil || ev.Package == "" || ev.Test != "" {
+			continue
+		}
+		st := pkgs[ev.Package]
+		if st == nil {
+			st = &pkgState{}
+			pkgs[ev.Package] = st
+			order = append(order, ev.Package)
+		}
+		switch ev.Action {
+		case "output":
+			// The package's summary line: "ok  \t<path>\t(cached)" when the cache answered.
+			if strings.HasPrefix(ev.Output, "ok ") && strings.Contains(ev.Output, "\t(cached)") {
+				st.cached = true
+			}
+		case "skip": // [no test files]
+			st.cached, st.ended = true, true
+		case "pass", "fail":
+			st.ended = true
+			if ev.Action == "fail" {
+				st.cached = false
+			}
+		}
+	}
+	var ran []string
+	for _, p := range order {
+		if st := pkgs[p]; !st.cached || !st.ended {
+			ran = append(ran, p)
+		}
+	}
+	switch len(ran) {
+	case 0:
+		return ""
+	case 1:
+		return "the go command ran " + ran[0] + "'s tests itself (its test cache did not answer them)"
+	}
+	return fmt.Sprintf("the go command ran the tests of %s and %d more packages itself (its test cache did not answer them)", ran[0], len(ran)-1)
 }
 
 // ---- graph/extract ----

@@ -80,8 +80,10 @@ func TestHousekeepingVerbs(t *testing.T) {
 		t.Fatalf("build after clean: %s", r)
 	}
 	for step, st := range stepStatuses(t, r.stdout) {
-		// A passed go test step is kept too: the output tree it left is not part of its key.
-		if st != "cached" {
+		// A passed go test step is kept once go's own cache answered it whole (the output tree it
+		// left is not part of its key): after the edit's run it goes through go once more, and
+		// that run is kept.
+		if st != "cached" && !(strings.Contains(step, "go:test") && st == "succeeded") {
 			t.Errorf("after clean, step %s was %s, want cached (restored)", step, st)
 		}
 	}

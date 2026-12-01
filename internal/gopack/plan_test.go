@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"jumpkick.build/jk/internal/gopack/golist"
 	"jumpkick.build/jk/protocol"
@@ -641,10 +642,10 @@ func TestPlanBuildNeedsNoTestOnlyModule(t *testing.T) {
 	}
 }
 
-// TestTestStepReplays: the test step is kept and replayed by jk when its key holds, so a second
-// jk test over an unchanged tree starts no go process. The key holds the job's environment (a
-// test may read any variable) but not the shell's per-session bookkeeping, and every file of the
-// tree; -count, go test's own "run them again", is never replayed.
+// TestTestStepReplays: the test step may be kept and replayed by jk when its key holds. The key
+// holds the job's whole environment (a test may read any variable, and go's test cache checks
+// every one it read), a shell's session variables too, but PWD (go sets it for each test binary);
+// and the tree; -count, go test's own "run them again", is never replayed.
 func TestTestStepReplays(t *testing.T) {
 	env := map[string]string{"HELM_DEBUG": "1", "PATH": "/usr/bin", "PWD": "/somewhere", "SHLVL": "3", "SSH_AUTH_SOCK": "/run/agent"}
 	res, _ := planFixtureEnv(t, "test", nil, "", env, nil)
@@ -656,15 +657,13 @@ func TestTestStepReplays(t *testing.T) {
 		t.Fatal("the test step is not replayable")
 	}
 	vars := inputPaths(a, "env")
-	for _, n := range []string{"HELM_DEBUG", "PATH"} {
+	for _, n := range []string{"HELM_DEBUG", "PATH", "SHLVL", "SSH_AUTH_SOCK"} {
 		if !slices.Contains(vars, n) {
 			t.Errorf("%s not keyed: %v", n, vars)
 		}
 	}
-	for _, n := range []string{"PWD", "SHLVL", "SSH_AUTH_SOCK"} {
-		if slices.Contains(vars, n) {
-			t.Errorf("%s keyed: %v", n, vars)
-		}
+	if slices.Contains(vars, "PWD") {
+		t.Errorf("PWD keyed: %v", vars)
 	}
 	tree := func(a *protocol.Action) string {
 		for _, k := range a.Key.Material {
@@ -704,7 +703,7 @@ func TestTreeItem(t *testing.T) {
 	}
 	key := func() string {
 		t.Helper()
-		k, ok := treeItem(root, outputTree(root))
+		k, ok := treeItem(outputTree(root), root)
 		if !ok {
 			t.Fatal("tree not keyed")
 		}
@@ -726,7 +725,105 @@ func TestTreeItem(t *testing.T) {
 		t.Error("jk's output tree or .git moved the key")
 	}
 	put("data/golden.txt", "b\n")
-	if key() == b {
+	c := key()
+	if c == b {
 		t.Error("a data file's content did not move the key")
+	}
+	// What go's test cache checks of a path it read moves the key too: a modification time alone,
+	// a mode, an empty directory (a listing), a symbolic link's destination outside the tree.
+	golden := filepath.Join(root, "data", "golden.txt")
+	if err := os.Chtimes(golden, time.Now(), time.Now().Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	d := key()
+	if d == c {
+		t.Error("a modification time alone did not move the key")
+	}
+	if err := os.Chmod(golden, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	e := key()
+	if e == d {
+		t.Error("a mode did not move the key")
+	}
+	if err := os.Mkdir(filepath.Join(root, "data", "empty"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	f := key()
+	if f == e {
+		t.Error("an empty directory did not move the key")
+	}
+	outside := filepath.Join(t.TempDir(), "elsewhere.txt")
+	if err := os.WriteFile(outside, []byte("x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(root, "data", "link.txt")); err != nil {
+		t.Skip("no symbolic links here:", err)
+	}
+	g := key()
+	if err := os.WriteFile(outside, []byte("y\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if key() == g {
+		t.Error("a symbolic link's destination changed and the key held")
+	}
+}
+
+// TestTestTreeCoversModuleRoot: a member whose module root lies outside the workspace root is
+// keyed too (go checks what a test reads under the module root).
+func TestTestTreeCoversModuleRoot(t *testing.T) {
+	ws, mod := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(mod, "data.txt"), []byte("a"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	pc := &planCtx{root: ws, dir: mod}
+	a, ok := pc.testTreeItem()
+	if !ok {
+		t.Fatal("not keyed")
+	}
+	if err := os.WriteFile(filepath.Join(mod, "data.txt"), []byte("b"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := pc.testTreeItem(); b.Digest == a.Digest {
+		t.Error("the module root outside the workspace is not keyed")
+	}
+}
+
+// TestTestFlagsCacheable: the flags whose runs jk may replay are the ones go answers "(cached)"
+// for and whose effects a replay of the report gives back.
+func TestTestFlagsCacheable(t *testing.T) {
+	for _, f := range [][]string{nil, {"-v"}, {"-run=X", "-timeout=5m"}, {"-short", "-failfast"}, {"-cpu=1,2"}} {
+		if !testFlagsCacheable(f) {
+			t.Errorf("%v: not replayable", f)
+		}
+	}
+	for _, f := range [][]string{{"-count=1"}, {"-test.count=2"}, {"-coverprofile=c.out"}, {"-coverpkg=./..."}, {"-outputdir=/x"},
+		{"-bench=."}, {"-cpuprofile=p"}, {"-exec=xprog"}, {"-args", "-x"}} {
+		if testFlagsCacheable(f) {
+			t.Errorf("%v: replayable", f)
+		}
+	}
+}
+
+// TestNotAnsweredByGo: a run is kept for jk's replay only when the go command's own test cache
+// answered every package (or it has no test files); a package go ran, a failure, or a package
+// whose end the stream does not show keeps it out.
+func TestNotAnsweredByGo(t *testing.T) {
+	ev := func(action, pkg, out string) string {
+		b, _ := json.Marshal(map[string]string{"Action": action, "Package": pkg, "Output": out})
+		return string(b) + "\n"
+	}
+	cached := ev("start", "m/a", "") + ev("output", "m/a", "PASS\n") + ev("output", "m/a", "ok  \tm/a\t(cached)\n") + ev("pass", "m/a", "")
+	noTests := ev("start", "m/b", "") + ev("output", "m/b", "?   \tm/b\t[no test files]\n") + ev("skip", "m/b", "")
+	ran := ev("start", "m/c", "") + ev("output", "m/c", "ok  \tm/c\t0.002s\n") + ev("pass", "m/c", "")
+	failed := ev("start", "m/d", "") + ev("output", "m/d", "FAIL\tm/d\t0.002s\n") + ev("fail", "m/d", "")
+	cachedFilter := ev("start", "m/e", "") + ev("output", "m/e", "ok  \tm/e\t(cached) [no tests to run]\n") + ev("pass", "m/e", "")
+	if why := notAnsweredByGo([]byte(cached + noTests + cachedFilter + "go: downloading x\n")); why != "" {
+		t.Errorf("all cached: %q", why)
+	}
+	for name, data := range map[string]string{"ran": cached + ran, "failed": failed, "no end": ev("start", "m/f", "") + ev("output", "m/f", "ok  \tm/f\t(cached)\n")} {
+		if notAnsweredByGo([]byte(data)) == "" {
+			t.Errorf("%s: kept", name)
+		}
 	}
 }

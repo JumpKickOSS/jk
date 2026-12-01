@@ -47,11 +47,18 @@ func TestTinyBuild(t *testing.T) {
 			t.Errorf("second build: %s is %q, want cached (%v)", step, st[". "+step], st)
 		}
 	}
-	// The passed test step replays too: nothing changed, no go process.
-	if st[". go:test"] != "cached" {
-		t.Errorf("second build: tests %q, want cached (%v)", st[". go:test"], st)
+	// The test step goes through go, whose own cache answers every package: that run is kept.
+	if st[". go:test"] != "succeeded" {
+		t.Errorf("second build: tests %q, want succeeded (go's cache answers) (%v)", st[". go:test"], st)
 	}
 	metric(t, "go.tiny.second-build.wall", r.wall.Seconds(), "s")
+	// The third replays without go: nothing changed since go answered it whole.
+	if r = e.jk(dir, "-O", "jsonl", "build"); r.code != 0 {
+		t.Fatalf("third build: %s", r)
+	}
+	if st = stepStatuses(t, r.stdout); st[". go:test"] != "cached" {
+		t.Errorf("third build: tests %q, want cached (%v)", st[". go:test"], st)
+	}
 
 	// Touch calc: build (which links the binaries) and the tests run again.
 	write(t, filepath.Join(dir, "calc", "calc.go"), "// Package calc is the e2e fixture's library.\npackage calc\n\n// Add returns a + b.\nfunc Add(a, b int) int { return b + a }\n\n// Mul returns a * b.\nfunc Mul(a, b int) int { return a * b }\n")
@@ -125,13 +132,17 @@ func TestTinyTest(t *testing.T) {
 		}
 	}
 
-	// Again over the same tree: replayed by jk (no go process), the same cases reported.
+	// Again over the same tree: go's own cache answers every package, and jk keeps that run; the
+	// third is replayed by jk (no go process), the same cases reported.
+	if st := stepStatuses(t, e.jk(dir, "-O", "jsonl", "test").stdout); st[". go:test"] != "succeeded" {
+		t.Errorf("second jk test: %q, want succeeded (go's cache answers) (%v)", st[". go:test"], st)
+	}
 	r2 := e.jk(dir, "-O", "jsonl", "test")
 	if r2.code != 0 {
-		t.Fatalf("second jk test: %s", r2)
+		t.Fatalf("third jk test: %s", r2)
 	}
 	if st := stepStatuses(t, r2.stdout); st[". go:test"] != "cached" {
-		t.Errorf("second jk test: %q, want cached (%v)", st[". go:test"], st)
+		t.Errorf("third jk test: %q, want cached (%v)", st[". go:test"], st)
 	}
 	again := 0
 	for _, ev := range events(t, r2.stdout) {
@@ -165,6 +176,147 @@ func TestTinyTest(t *testing.T) {
 	if !strings.Contains(string(res), "TestBroken") || !strings.Contains(string(res), "broken on purpose") {
 		t.Errorf("results file does not name the failure:\n%s", res)
 	}
+}
+
+// TestGoTestReplayAgreesWithGo: jk replays a passed Go test step without starting go only where
+// the go command would itself answer every package "(cached)". A variable a test reads, unset then
+// set (a shell's own, such as COLUMNS, too), a symbolic link in the tree whose destination outside
+// it changed (go checks the file through the link), and GOFLAGS=-count=1 (go then never caches)
+// all run the tests again. A file outside the module that a test reads directly is checked by
+// neither: the go command answers "(cached)" after it changed, and so does jk.
+func TestGoTestReplayAgreesWithGo(t *testing.T) {
+	e := newEnv(t)
+	dir := filepath.Join(t.TempDir(), "replay")
+	outside := t.TempDir()
+	linked, direct := filepath.Join(outside, "linked.txt"), filepath.Join(outside, "direct.txt")
+	// The files the tests read are written with a modification time in the past, each write
+	// another one: the go command does not cache a run that read a file younger than 2 s.
+	age := 0
+	writeOld := func(path, text string) {
+		t.Helper()
+		write(t, path, text)
+		age++
+		old := time.Now().Add(-time.Duration(age) * time.Hour)
+		if err := os.Chtimes(path, old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeOld(linked, "ok\n")
+	writeOld(direct, "ok\n")
+	if err := os.MkdirAll(filepath.Join(dir, "data"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(linked, filepath.Join(dir, "data", "link.txt")); err != nil {
+		t.Skip("no symbolic links here:", err)
+	}
+	write(t, filepath.Join(dir, "go.mod"), "module example.com/replay\n\ngo 1.25\n")
+	write(t, filepath.Join(dir, "replay_test.go"), `package replay
+
+import (
+	"os"
+	"testing"
+)
+
+func TestEnv(t *testing.T) {
+	if os.Getenv("REPLAY_PROBE") == "fail" {
+		t.Fatal("REPLAY_PROBE=fail")
+	}
+}
+
+func TestSessionVariable(t *testing.T) {
+	if os.Getenv("COLUMNS") == "13" {
+		t.Fatal("COLUMNS=13")
+	}
+}
+
+func TestLinked(t *testing.T) {
+	if b, err := os.ReadFile("data/link.txt"); err != nil || string(b) != "ok\n" {
+		t.Fatalf("data/link.txt: %q %v", b, err)
+	}
+}
+
+func TestOutside(t *testing.T) {
+	if b, err := os.ReadFile(`+"`"+direct+"`"+`); err != nil || string(b) != "ok\n" {
+		t.Fatalf("outside file: %q %v", b, err)
+	}
+}
+`)
+	step := func(extra ...string) (string, int) {
+		t.Helper()
+		r := e.run(dir, extra, filepath.Join(bin, exe("jk")), "-O", "jsonl", "test")
+		return stepStatuses(t, r.stdout)[". go:test"], r.code
+	}
+	settle := func(why string, extra ...string) {
+		t.Helper()
+		for i := 0; i < 4; i++ {
+			if st, code := step(extra...); code != 0 {
+				t.Fatalf("%s: jk test exit %d", why, code)
+			} else if st == "cached" {
+				return
+			}
+		}
+		t.Fatalf("%s: four passing runs and still not replayed", why)
+	}
+	if st, code := step(); code != 0 || st != "succeeded" {
+		t.Fatalf("first jk test: %q exit %d", st, code)
+	}
+	if st, code := step(); code != 0 || st != "succeeded" {
+		t.Fatalf("second jk test (go's cache answers, the run is kept): %q exit %d", st, code)
+	}
+	if st, code := step(); code != 0 || st != "cached" {
+		t.Fatalf("third jk test: %q exit %d, want a replay", st, code)
+	}
+
+	// A variable the tests read, unset then set: go runs them again, so must jk.
+	if st, code := step("REPLAY_PROBE=fail"); code != 4 {
+		t.Errorf("REPLAY_PROBE set: %q exit %d, want the tests run and failing (exit 4)", st, code)
+	}
+	if st, code := step("COLUMNS=13"); code != 4 {
+		t.Errorf("COLUMNS set: %q exit %d, want the tests run and failing (exit 4)", st, code)
+	}
+	settle("variables unset again")
+
+	// A file the tests read through a symbolic link in the tree changed outside it.
+	writeOld(linked, "changed\n")
+	if st, code := step(); code != 4 {
+		t.Errorf("linked file changed: %q exit %d, want the tests run and failing (exit 4)", st, code)
+	}
+	writeOld(linked, "ok\n")
+	settle("linked file restored")
+
+	// GOFLAGS=-count=1: go never answers from its cache, so jk never replays.
+	for i := 0; i < 3; i++ {
+		if st, code := step("GOFLAGS=-count=1"); code != 0 || st == "cached" {
+			t.Fatalf("GOFLAGS=-count=1, run %d: %q exit %d, want go run every time", i+1, st, code)
+		}
+	}
+
+	// A file outside the module read directly: what the go command answers after it changed, jk
+	// answers. go's own check covers only the module root (cmd/go's computeTestInputsID).
+	settle("before the outside file changes")
+	goTest := func() string {
+		t.Helper()
+		g, err := exec.LookPath("go")
+		if err != nil {
+			t.Skip("no go on PATH")
+		}
+		r := e.run(dir, []string{"GOTELEMETRY=off"}, g, "test", "./...")
+		return r.stdout + r.stderr
+	}
+	goTest()
+	if out := goTest(); !strings.Contains(out, "(cached)") {
+		t.Fatalf("go test twice over the same tree is not cached:\n%s", out)
+	}
+	writeOld(direct, "changed\n")
+	goCached := strings.Contains(goTest(), "(cached)")
+	st, code := step()
+	if goCached && (st != "cached" || code != 0) {
+		t.Errorf("outside file changed: go answers (cached), jk %q exit %d", st, code)
+	}
+	if !goCached && st == "cached" {
+		t.Errorf("outside file changed: go runs the tests again, jk replayed them")
+	}
+	t.Logf("outside file changed: go answered cached=%v, jk %q exit %d", goCached, st, code)
 }
 
 // Every -O jsonl line is a job event the protocol's schemas accept (with the client's schema and
