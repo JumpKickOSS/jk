@@ -5653,3 +5653,109 @@ next build (its Checkstyle included) 0.31 and 0.27 s, in the same pack host. Sel
 0.084 s, body edit 0.46 / 0.43 s, ABI edit 10.5 / 10.1 s (main's quiet figures: 36.7-36.9, 0.13,
 0.084, 0.42-0.45, 10.2-10.6). What the plugin step's pre-tool collection buys alone was not
 measured.
+
+## Branch `migrate`: `jk migrate` over jk-examples (2026-12-01, worker S80, JK-M3M58)
+
+Every scenario of jk-examples at its upstream main (`77ddd1c`, pins at jk 0.53.0), each copied
+into a fresh git repository with a fresh private home (empty stores, Maven Central allowed, one
+scenario at a time, outside the heavy lock; this machine, loads 5 to 35), then `jk migrate` and
+`jk build` with this branch's jk (`4f907546`, the run before the docs commits). The versions are compared mechanically: every `[[artifact]]`,
+`[[plugin]]` and `[[tool]]` row of the old lock against the union of the members' rows in the new
+one, by name and version set ("moved": a version the old lock did not have; "narrowed": a version
+no member reaches any more left out, the member's own version kept; "not carried": a row no member's
+new lock has). The script and every log were under `/var/tmp/s80/corpus` (removed).
+
+| scenario | migration | old lock's versions against the new lock | `jk build` |
+|---|---|---|---|
+| 01-start/groovy-cli | migrated cleanly | 38 rows: moved 0, digest 0, narrowed 0, not carried 0, added 0; guards library@0.53.0 -> library@0.70.0 | pass 5s |
+| 01-start/java-cli | migrated cleanly | 36 rows: moved 0, digest 0, narrowed 0, not carried 0, added 0; guards library@0.53.0 -> library@0.70.0 | pass 3s |
+| 01-start/java-library | migrated cleanly | 35 rows: moved 0, digest 0, narrowed 0, not carried 0, added 0; guards library@0.53.0 -> library@0.70.0 | pass 4s |
+| 01-start/java-scala-mixed | migrated cleanly | 12 rows: moved 0, digest 0, narrowed 0, not carried 0, added 0; guards library@0.53.0 -> library@0.70.0 | pass 10s |
+| 01-start/java-workspace | migrated cleanly | 35 rows: moved 0, digest 0, narrowed 0, not carried 0, added 0 | pass 6s |
+| 01-start/kotlin-cli | with notes: 1 pin(s) not carried | 16 rows: moved 0, digest 0, narrowed 0, not carried 1, added 0 | pass 9s |
+| 01-start/kotlin-library | migrated cleanly | 12 rows: moved 0, digest 0, narrowed 0, not carried 0, added 0; guards library@0.53.0 -> library@0.70.0 | pass 6s |
+| 02-services/grails-app | with notes: 1 pin(s) not carried | 183 rows: moved 0, digest 0, narrowed 0, not carried 1, added 0 | pass 8s |
+| 02-services/ktor-petshop | migrated cleanly | 130 rows: moved 0, digest 0, narrowed 1, not carried 0, added 0; guards monorepo@0.53.0 -> monorepo@0.70.0 | pass 25s |
+| 02-services/micronaut-http | with notes: 1 version(s) moved, 1 pin(s) not carried | 79 rows: moved 1, digest 0, narrowed 0, not carried 1, added 0 | pass 10s |
+| 02-services/netty-echo | migrated cleanly | 85 rows: moved 0, digest 0, narrowed 0, not carried 0, added 0; guards library@0.53.0 -> library@0.70.0 | pass 8s |
+| 02-services/quarkus-rest | with notes: 1 pin(s) not carried | 365 rows: moved 0, digest 0, narrowed 0, not carried 1, added 0; guards quarkus@0.53.0 -> quarkus@0.70.0 | pass 10s, 2 warning(s) |
+| 02-services/spring-boot-jpa-enhanced | with notes: 2 pin(s) not carried | 113 rows: moved 0, digest 0, narrowed 0, not carried 2, added 0; guards spring@0.53.0 -> spring@0.70.0 | pass 10s |
+| 02-services/spring-boot-kitchen-sink | with notes: 2 version(s) moved, 1 pin(s) not carried | 101 rows: moved 2, digest 0, narrowed 0, not carried 1, added 0; guards spring@0.53.0 -> spring@0.70.0 | pass 4s |
+| 02-services/spring-boot-petshop | migrated cleanly | 116 rows: moved 0, digest 0, narrowed 0, not carried 0, added 0; guards monorepo@0.53.0,spring@0.53.0 -> monorepo@0.70.0,spring@0.70.0 | pass 7s |
+| 03-fullstack/angular | with notes: 10 pin(s) not carried, no pack keeps the old rows (a front end): an empty lock | 10 rows: moved 0, digest 0, narrowed 0, not carried 10, added 0 | pass 7s |
+| 03-fullstack/next-standalone | with notes: 10 pin(s) not carried, no pack keeps the old rows (a front end): an empty lock | 10 rows: moved 0, digest 0, narrowed 0, not carried 10, added 0 | pass 12s, 1 warning(s) |
+| 03-fullstack/spring-boot-spa | migrated cleanly | 101 rows: moved 0, digest 0, narrowed 9, not carried 0, added 0; guards monorepo@0.53.0,spring@0.53.0 -> monorepo@0.70.0,spring@0.70.0 | pass 9s |
+| 03-fullstack/sveltekit-node | with notes: 10 pin(s) not carried, no pack keeps the old rows (a front end): an empty lock | 10 rows: moved 0, digest 0, narrowed 0, not carried 10, added 0 | pass 5s |
+| 03-fullstack/two-frontends | migrated cleanly | 96 rows: moved 0, digest 0, narrowed 9, not carried 0, added 0; guards monorepo@0.53.0,spring@0.53.0 -> monorepo@0.70.0,spring@0.70.0 | pass 15s, 1 warning(s) |
+| 03-fullstack/vite-react | migrated cleanly | 96 rows: moved 0, digest 0, narrowed 9, not carried 0, added 0; guards monorepo@0.53.0,spring@0.53.0 -> monorepo@0.70.0,spring@0.70.0 | pass 10s |
+| 03-fullstack/vite-sidecar | migrated cleanly | 35 rows: moved 0, digest 0, narrowed 0, not carried 0, added 0; guards library@0.53.0 -> library@0.70.0 | pass 6s |
+| 04-clients/hello-compose | refused (Android): manifests rewritten, old lock kept | — | exit 2: the old lock stops it, as the refusal says |
+| 04-clients/javafx-desktop | with notes: no old lock: locked afresh | no old lock | pass 4s |
+| 04-clients/nowinandroid | not run | an upstream checkout its `setup.sh` makes and imports with this jk: no Java-jk project in the repository |
+| 05-recipes/build-logic/line-count | migrated cleanly | 35 rows: moved 0, digest 0, narrowed 0, not carried 0, added 0; guards library@0.53.0 -> library@0.70.0 | pass 4s |
+| 05-recipes/codegen/antlr | with notes: 1 pin(s) not carried | 43 rows: moved 0, digest 0, narrowed 0, not carried 1, added 0; guards library@0.53.0 -> library@0.70.0 | pass 5s |
+| 05-recipes/codegen/avro | with notes: 1 pin(s) not carried | 59 rows: moved 0, digest 0, narrowed 0, not carried 1, added 0; guards library@0.53.0 -> library@0.70.0 | pass 4s |
+| 05-recipes/codegen/graphql | with notes: 1 pin(s) not carried | 71 rows: moved 0, digest 0, narrowed 0, not carried 1, added 0; guards library@0.53.0 -> library@0.70.0 | pass 4s |
+| 05-recipes/codegen/jaxb | with notes: 1 pin(s) not carried | 57 rows: moved 0, digest 0, narrowed 0, not carried 1, added 0; guards library@0.53.0 -> library@0.70.0 | pass 3s |
+| 05-recipes/codegen/jooq | with notes: 1 pin(s) not carried | 48 rows: moved 0, digest 0, narrowed 0, not carried 1, added 0; guards library@0.53.0 -> library@0.70.0 | pass 5s |
+| 05-recipes/codegen/openapi | with notes: 2 pin(s) not carried | 105 rows: moved 0, digest 0, narrowed 0, not carried 2, added 0; guards spring@0.53.0 -> spring@0.70.0 | pass 6s |
+| 05-recipes/codegen/protobuf | with notes: 1 pin(s) not carried | 16 rows: moved 0, digest 0, narrowed 0, not carried 1, added 0; guards library@0.53.0 -> library@0.70.0 | pass 8s |
+| 05-recipes/lint/all-tools | with notes: 1 pin(s) not carried | 102 rows: moved 0, digest 0, narrowed 0, not carried 1, added 0; guards library@0.53.0 -> library@0.70.0 | pass 12s |
+| 05-recipes/lint/checkstyle | with notes: 1 pin(s) not carried | 125 rows: moved 0, digest 0, narrowed 0, not carried 1, added 0; guards library@0.53.0 -> library@0.70.0 | pass 4s |
+| 05-recipes/migrate/from-gradle | migrated cleanly | 18 rows: moved 0, digest 0, narrowed 0, not carried 0, added 0 | pass 2s |
+| 05-recipes/migrate/from-maven | migrated cleanly | 17 rows: moved 0, digest 0, narrowed 0, not carried 0, added 0 | pass 2s |
+| 05-recipes/packaging/assembly | migrated cleanly | 36 rows: moved 0, digest 0, narrowed 0, not carried 0, added 0; guards library@0.53.0 -> library@0.70.0 | pass 2s |
+| 05-recipes/packaging/native-cli | migrated cleanly | 37 rows: moved 0, digest 0, narrowed 0, not carried 0, added 0; guards library@0.53.0 -> library@0.70.0 | pass 3s |
+| 05-recipes/packaging/profiles-vs-variants | migrated cleanly | 36 rows: moved 0, digest 0, narrowed 0, not carried 0, added 0; guards library@0.53.0 -> library@0.70.0 | pass 2s |
+| 05-recipes/packaging/shrink | with notes: 1 pin(s) not carried | 38 rows: moved 0, digest 0, narrowed 0, not carried 1, added 0; guards library@0.53.0 -> library@0.70.0 | pass 5s |
+| 05-recipes/packaging/variants | migrated cleanly | 36 rows: moved 0, digest 0, narrowed 0, not carried 0, added 0; guards library@0.53.0 -> library@0.70.0 | pass 8s |
+| 05-recipes/plugins/intellij-plugin | with notes: 1 pin(s) not carried | 304 rows: moved 0, digest 0, narrowed 0, not carried 1, added 0; guards library@0.53.0 -> library@0.70.0 | pass 41s, 1 warning(s) |
+| 05-recipes/plugins/jk-plugin (consumer) | migrated; its build needs hello-plugin's jar and `jk trust plugin` first (the examples' root says so) | 38 rows: moved 0, digest 0, narrowed 0, not carried 3 (jk-host, jk-plugin-sdk, path:hello), added 0; guards library@0.53.0 -> library@0.70.0 | exit 1: plugin hello's jar path is missing |
+| 05-recipes/plugins/jk-plugin (hello-plugin) | migrated cleanly | 36 rows: moved 0, digest 0, narrowed 0, not carried 0, added 0; guards library@0.53.0 -> library@0.70.0 | pass 2s |
+| 05-recipes/supply-chain | migrated cleanly | 39 rows: moved 0, digest 0, narrowed 0, not carried 0, added 0; guards library@0.53.0 -> library@0.70.0 | pass 4s |
+| 05-recipes/test/migrations | migrated cleanly | 63 rows: moved 0, digest 0, narrowed 0, not carried 0, added 0; guards library@0.53.0 -> library@0.70.0 | pass 5s |
+| 05-recipes/test/testng | migrated cleanly | 36 rows: moved 0, digest 0, narrowed 0, not carried 0, added 0; guards library@0.53.0 -> library@0.70.0 | pass 3s |
+| 06-production/hotel-reservations | migrated cleanly | 190 rows: moved 0, digest 0, narrowed 1, not carried 0, added 0; guards monorepo@0.53.0,spring@0.53.0 -> monorepo@0.70.0,spring@0.70.0 | pass 19s |
+| ports/netty | not run | an upstream checkout its `setup.sh` makes and imports with this jk: no Java-jk project in the repository |
+
+**Counts.** 49 scenarios, 48 Java-jk projects (jk-plugin holds two; nowinandroid and netty hold
+none: their `setup.sh` checks out an upstream project and imports it with this jk). `jk migrate`
+exits 0 for 46 projects and `jk build` passes for 46; hello-compose is **refused** as documented
+(Android, the owner's decision 7: its manifest is rewritten, its old lock kept and every build
+stops on the refusal) and jk-plugin's consumer migrates but builds only after hello-plugin's jar
+is built and trusted, as the examples' root `jk.toml` says (its pin names jk 0.52's `-SNAPSHOT`
+jar, the known naming difference). No build printed a format warning (an old manifest, an old lock,
+`JK_LEGACY_LOCK`, `Core:lock`); the warnings counted are the ones a fresh lock gives too
+(quarkus-rest: brotli4j's Linux native not in the lock, also with `jk lock` from nothing; a front
+end's files changing during its build; intellij-plugin's compile without incremental analysis).
+
+**Versions that moved: 4, in 3 scenarios**, each named by the migration's own report per member
+(the mechanical union compare sees ktor's as "narrowed", since the old lock had both versions):
+ktor-petshop's `domain` kotlin-stdlib 2.3.21 → 2.4.21 (the workspace declares `kotlin = "2.4.21"`;
+jk 0.53.0's workspace-wide solve had left `domain` on the 2.3.21 a dependency asked for, `app`
+alone on 2.4.21); micronaut-http jakarta.inject-api 2.0.1.MR → 2.0.1 (micronaut-inject's
+dependency read differently); spring-boot-kitchen-sink istack-commons-runtime 4.2.0 → 4.1.2 and
+hibernate-models 1.3.1 → 1.1.2 (cause not established). Not carried: the `[[plugin]]` pins of the
+build plugins jk 0.60 shipped (`cc.jumpkick:jk-*`, the pack ships its own), a Kotlin compiler
+plugin (kotlin-cli: fetched by version, unpinned by digest: a ticket), jk-plugin's `path:hello`
+until its jar exists, and the front ends' 10 JUnit rows (no Java member: an empty lock). The
+starter guard packs move from 0.53.0 to 0.70.0 by design.
+
+**Before this branch** (the second run, on `f5c4a01d`, and the first): spring-boot-petshop's
+service failed to resolve (`spring-context` "managed" by the root's Spring Boot BOM, which a jkd
+workspace's members were not solved under), caffeine moved in petshop's domain for the same reason,
+the three front ends kept their old lock (no pack answered a section), quarkus-rest's closure was
+the Mac's that wrote the old lock. All fixed here.
+
+**What migrating jk-examples would change** (not pushed; JK-Y282H decides): 156 files, +6564
+−3742 lines: 70 manifests, 39 `jk-guards.toml` (the starter pin), 46 locks rewritten in this jk's
+format (most of the line count), and one new manifest (spring-boot-spa's front end split off as a
+member of its own).
+
+**The home.** A Java-jk home made by jk 0.60.0 building java-library: this jk's first daemon
+renamed `cache/actions` to `cache/actions.jk-0.60`, read the store (an offline build after the
+migration found every jar but jspecify 1.0.1, whose POM alone the old jk had fetched), and `jk
+--offline migrate` there failed at the solve and kept the old lock; the next `jk migrate` online
+translated it, 35 of 35 rows kept.
+
+Self-host on this branch's gate (tip `1db36dc2`, load 7 to 10): cold 37.6 s, no-op 0.140 s, settled 0.088 s, body edit 0.39 s, ABI edit 10.0 s, against main's quiet 36.7–37.3, 0.13–0.14, 0.085, 0.41–0.45, 10.1–10.6: the detection costs nothing a no-op shows.
