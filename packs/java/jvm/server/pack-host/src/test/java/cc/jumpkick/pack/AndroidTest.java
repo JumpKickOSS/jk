@@ -25,7 +25,8 @@ class AndroidTest {
         write(dir.resolve("app/build.gradle.kts"), "plugins {\n    id(\"com.android.application\")\n}\n");
         write(dir.resolve("lib/build.gradle"), "plugins {\n    alias libs.plugins.android.library\n}\n");
         write(dir.resolve("core/build.gradle.kts"), "plugins {\n    `java-library`\n}\n");
-        write(dir.resolve("gradle/libs.versions.toml"),
+        write(
+                dir.resolve("gradle/libs.versions.toml"),
                 "[plugins]\nandroid-application = { id = \"com.android.application\", version = \"9.0.0\" }\n");
         // A build output never counts.
         write(dir.resolve("app/build/tmp/x.gradle"), "id 'com.android.library'\n");
@@ -66,8 +67,8 @@ class AndroidTest {
     void the_import_is_refused_before_anything_runs_or_is_written(@TempDir Path dir) throws Exception {
         write(dir.resolve("build.gradle.kts"), "plugins {\n    id(\"com.android.library\")\n}\n");
         // A Projects with no resolutions: refusing must not touch them (nothing resolved or fetched).
-        Map<String, Object> out = new Projects(null).importBuild(
-                Map.of("source", dir.resolve("build.gradle.kts").toString()));
+        Map<String, Object> out = new Projects(null)
+                .importBuild(Map.of("source", dir.resolve("build.gradle.kts").toString()));
         assertThat(out.get("exit")).isEqualTo(1);
         assertThat(String.valueOf(out.get("error"))).contains(Android.NOT_BUILT).contains("build.gradle.kts");
         assertThat((List<?>) out.get("wrote")).isEmpty();

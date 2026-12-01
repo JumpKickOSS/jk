@@ -42,8 +42,7 @@ final class ToolPrograms {
 
     /** What describe lists as programs: {@link #NAMES} and the refused {@link #ANDROID}. */
     static List<String> described() {
-        return Stream.concat(NAMES.stream(), Stream.of(ANDROID))
-                .toList();
+        return Stream.concat(NAMES.stream(), Stream.of(ANDROID)).toList();
     }
 
     /** The program {@code p}'s spec names, or null when it names none of {@link #NAMES}. */

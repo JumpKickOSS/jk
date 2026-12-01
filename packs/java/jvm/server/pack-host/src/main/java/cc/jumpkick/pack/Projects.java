@@ -220,13 +220,24 @@ final class Projects {
                 : Path.of(outText).toAbsolutePath().normalize();
         boolean dryRun = J.bool(p, "dryRun");
         // Android is not built by this release: refused before Gradle is fetched or evaluated.
-        String sourceName = source.getFileName() == null ? "" : source.getFileName().toString();
+        String sourceName =
+                source.getFileName() == null ? "" : source.getFileName().toString();
         if (sourceName.startsWith("build.gradle") || sourceName.startsWith("settings.gradle")) {
             List<String> android = Android.gradleFiles(projectDir);
             if (!android.isEmpty())
                 return J.obj(
-                        "exit", 1, "error", Android.importRefusal(android), "wrote", List.of(), "issues",
-                        List.of(), "notes", List.of(), "report", null);
+                        "exit",
+                        1,
+                        "error",
+                        Android.importRefusal(android),
+                        "wrote",
+                        List.of(),
+                        "issues",
+                        List.of(),
+                        "notes",
+                        List.of(),
+                        "report",
+                        null);
         }
         Cas cas = JkStores.storeCas();
         JkBuild none = JkBuildParser.parseLocal(
