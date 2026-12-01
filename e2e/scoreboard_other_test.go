@@ -7,3 +7,7 @@ func markedPIDs(markers []string) []int { return nil }
 
 // procName is unknown outside Linux.
 func procName(pid int) string { return "?" }
+
+func procCmdline(pid int) string { return "" }
+
+func procPPID(pid int) int { return 0 }

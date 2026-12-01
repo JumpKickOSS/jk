@@ -40,6 +40,9 @@ import (
 //	JK_E2E_SCOREBOARD_JK=0    leave the Go jk out (a reference-only run)
 //	JK_E2E_SCOREBOARD_RETEST=1 both jks test a second time (--rerun, same home): step "retest"
 //	JK_E2E_JDKS=<dir>         where the reference tools' JDKs are found (default ~/.jdks)
+//	JK_E2E_SCOREBOARD_TRACE=1 also every sample's processes, per step, to <work>/logs/<project>/<system>-<step>.trace:
+//	                          "<ms> <pid> <ppid> <rss KiB> <comm>" lines, a "# <ms> <pid> <cmdline>" line on a
+//	                          process's first sample (the process tree over time: what is alive at the peak)
 //
 // A record, not a gate: a project's failures are its row; a subtest fails only when its harness
 // could not run it (a clone that failed, a home the checks refused).
@@ -361,7 +364,7 @@ func scoreJK(t *testing.T, src, logs string, p realProject, limit time.Duration,
 	defer func() { e.stopDaemon(); killMarked(markers) }()
 	step := func(name string, args ...string) (*sbStep, result) {
 		load := load1()
-		s := sampleMarked(markers)
+		s := sampleMarked(markers, sbTrace(logs, "jk-"+name))
 		r := e.jk(dir, args...)
 		peak := s.stop()
 		_ = os.WriteFile(filepath.Join(logs, "jk-"+name+".log"), []byte(r.String()), 0o644)
@@ -819,7 +822,7 @@ func scoreReference(t *testing.T, work, src, logs string, p realProject, limit t
 	}
 	run := func(name string, argv []string) (*sbStep, string) {
 		load := load1()
-		s := sampleMarked([]string{root})
+		s := sampleMarked([]string{root}, sbTrace(logs, "ref-"+name))
 		code, wall, text := sbExec(t, dir, vars, limit, argv)
 		peak := s.stop()
 		_ = os.WriteFile(filepath.Join(logs, "ref-"+name+".log"), []byte(text), 0o644)
@@ -1095,7 +1098,7 @@ func scoreOldJK(t *testing.T, work, src, logs string, p realProject, limit time.
 	dir := sbCopy(t, src, root)
 	run := func(name string, args ...string) (*sbStep, string) {
 		load := load1()
-		s := sampleMarked([]string{root})
+		s := sampleMarked([]string{root}, sbTrace(logs, "old-"+name))
 		code, wall, text := sbExec(t, dir, vars, limit, append([]string{filepath.Join(root, "jkhome", "bin", "jk")}, args...))
 		peak := s.stop()
 		_ = os.WriteFile(filepath.Join(logs, "old-"+name+".log"), []byte(text), 0o644)
@@ -1234,21 +1237,39 @@ type markSampler struct {
 	atPeak string
 }
 
-func sampleMarked(markers []string) *markSampler {
+func sampleMarked(markers []string, trace string) *markSampler {
 	s := &markSampler{stopc: make(chan struct{}), done: make(chan int64, 1)}
 	go func() {
 		var peak int64
 		var byName map[string][2]int64
+		var tw *bufio.Writer
+		if trace != "" {
+			if f, err := os.Create(trace); err == nil {
+				defer f.Close()
+				tw = bufio.NewWriter(f)
+				defer tw.Flush()
+			}
+		}
+		seen := map[int]bool{}
+		start := time.Now()
 		tk := time.NewTicker(250 * time.Millisecond)
 		defer tk.Stop()
 		for {
 			var sum int64
 			names := map[string][2]int64{}
+			ms := time.Since(start).Milliseconds()
 			for _, pid := range markedPIDs(markers) {
 				rss := pidRSS(pid)
 				sum += rss
 				n := names[procName(pid)]
 				names[procName(pid)] = [2]int64{n[0] + rss, n[1] + 1}
+				if tw != nil {
+					if !seen[pid] {
+						seen[pid] = true
+						fmt.Fprintf(tw, "# %d %d %s\n", ms, pid, procCmdline(pid))
+					}
+					fmt.Fprintf(tw, "%d %d %d %d %s\n", ms, pid, procPPID(pid), rss>>10, procName(pid))
+				}
 			}
 			if sum > peak {
 				peak, byName = sum, names
@@ -1263,6 +1284,19 @@ func sampleMarked(markers []string) *markSampler {
 		}
 	}()
 	return s
+}
+
+// sbTrace is the trace file of a step when JK_E2E_SCOREBOARD_TRACE=1 asks for one, else "".
+func sbTrace(logs, step string) string {
+	if os.Getenv("JK_E2E_SCOREBOARD_TRACE") != "1" {
+		return ""
+	}
+	f := filepath.Join(logs, step+".trace")
+	if _, err := os.Stat(f); err == nil {
+		// A step run again (a build retried without [java.lint]): the first run's trace is kept.
+		_ = os.Rename(f, filepath.Join(logs, step+"-first.trace"))
+	}
+	return f
 }
 
 func (s *markSampler) stop() int64 {
