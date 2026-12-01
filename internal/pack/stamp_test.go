@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"jumpkick.build/jk/internal/fstamp"
 )
 
 // An edit that keeps the size and puts the old modification time back (cp -p, rsync -a, tar,
@@ -78,4 +80,68 @@ func TestDigestMemoIsBounded(t *testing.T) {
 	if n > 8 || remembered.Load() > 8 {
 		t.Fatalf("memo holds %d entries (counted %d), bound 8", n, remembered.Load())
 	}
+}
+
+// A file hashed inside the racy window (an output, the moment its action wrote it) is hashed
+// again in the background once the window has passed and remembered, so the next build reads it
+// by stat alone; a file written again meanwhile is not remembered under its old digest.
+func TestRacyDigestIsSettled(t *testing.T) {
+	defer func(w time.Duration) { racyWindow = w }(racyWindow)
+	racyWindow = 100 * time.Millisecond
+	dir := t.TempDir()
+	kept, moved := filepath.Join(dir, "kept.jar"), filepath.Join(dir, "moved.jar")
+	for _, p := range []string{kept, moved} {
+		if err := os.WriteFile(p, []byte("one"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	settling.mu.Lock()
+	passes := settling.passes
+	settling.mu.Unlock()
+	for _, p := range []string{kept, moved} {
+		if _, _, err := digestPath(p); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := digests.Load(p); ok {
+			t.Fatalf("%s, written just now, was remembered at once", p)
+		}
+	}
+	if err := os.WriteFile(moved, []byte("two"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		settling.mu.Lock()
+		done := settling.passes > passes && !settling.armed
+		settling.mu.Unlock()
+		if done {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("no settle pass ran")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	v, ok := digests.Load(kept)
+	if !ok {
+		t.Fatal("the settled file is not remembered")
+	}
+	if fi, err := os.Stat(kept); err != nil || v.(stampedDigest).stamp != fstamp.Of(kept, fi) {
+		t.Fatalf("remembered under another stamp (%v)", err)
+	}
+	if v, ok := digests.Load(moved); ok {
+		want, _ := os.ReadFile(moved)
+		if d, _ := sumFile(moved, mustStat(t, moved)); v.(stampedDigest).digest != d || string(want) != "two" {
+			t.Fatal("a file written again before the settle is remembered under its old digest")
+		}
+	}
+}
+
+func mustStat(t *testing.T, p string) os.FileInfo {
+	t.Helper()
+	fi, err := os.Stat(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fi
 }

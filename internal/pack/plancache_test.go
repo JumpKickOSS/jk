@@ -420,6 +420,73 @@ func TestStampSetRenewsRacyStamps(t *testing.T) {
 	}
 }
 
+// An answer stored with inputs written just before the plan read them (a tree copied or checked
+// out right before the build) is settled in the background once they leave the racy window, so the
+// next build's check is one stat per input and reads no content or listing again; an input that
+// moved meanwhile is not settled, and the next lookup misses.
+func TestPlanCacheSettlesRacyInputs(t *testing.T) {
+	defer func(w time.Duration) { racyWindow = w }(racyWindow)
+	racyWindow = 150 * time.Millisecond
+	root := t.TempDir()
+	f := filepath.Join(root, "jk.toml")
+	if err := os.WriteFile(f, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	stamp := func() *stampSet {
+		st := newStampSet(time.Now(), "")
+		if !st.addFile(f) || !st.addTree(root) || !st.racy() {
+			t.Fatal("just-written inputs are not stamped as racy")
+		}
+		return st
+	}
+	pm := newPlanMemo()
+	pm.put("k", []byte("{}"), stamp(), time.Now())
+	settled := func() bool {
+		pm.mu.Lock()
+		defer pm.mu.Unlock()
+		return pm.stats.Settled > 0
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for !settled() {
+		if time.Now().After(deadline) {
+			t.Fatal("the racy entry was never settled")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	pm.mu.Lock()
+	st := pm.entries["k"].stamps
+	pm.mu.Unlock()
+	if st.racy() {
+		t.Fatal("the settled set still re-reads an input")
+	}
+	if ok, fresh := st.check(); !ok || fresh != nil {
+		t.Fatalf("the settled set's check: ok %v, re-read %v", ok, fresh != nil)
+	}
+	if _, ok := pm.get("k", time.Now()); !ok {
+		t.Fatal("the settled entry missed")
+	}
+
+	// Moved before the settle: same size, inside the window, so only the content tells.
+	if err := os.WriteFile(f, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	pm2 := newPlanMemo()
+	pm2.put("k", []byte("{}"), stamp(), time.Now())
+	if err := os.WriteFile(f, []byte("y"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(400 * time.Millisecond)
+	pm2.mu.Lock()
+	n := pm2.stats.Settled
+	pm2.mu.Unlock()
+	if n != 0 {
+		t.Fatal("an entry whose input moved was settled")
+	}
+	if _, ok := pm2.get("k", time.Now()); ok {
+		t.Fatal("an entry whose input moved was answered")
+	}
+}
+
 // The job's --offline reaches deps/resolve (it was never set before: the manager's own Offline
 // is not).
 func TestOfflineReachesResolve(t *testing.T) {

@@ -55,6 +55,8 @@ const (
 // PlanCacheStats counts the plan cache's answers since the manager started.
 type PlanCacheStats struct {
 	Hits, Misses, Stored int64
+	// Settled counts entries re-stamped in the background once their racy inputs settled.
+	Settled int64
 	// Entries and Bytes are what the cache holds now.
 	Entries int
 	Bytes   int64
@@ -88,12 +90,15 @@ func (pm *planMemo) get(key string, now time.Time) ([]byte, bool) {
 	}
 	var ok bool
 	var fresh *stampSet
-	if e.stamps != nil {
-		ok, fresh = e.stamps.check()
+	pm.mu.Lock()
+	stamps := e.stamps
+	pm.mu.Unlock()
+	if stamps != nil {
+		ok, fresh = stamps.check()
 	}
-	if e.stamps != nil && !ok {
+	if stamps != nil && !ok {
 		if planCacheDebug {
-			debugCache("%s: an input moved: %s", key[:min(len(key), 24)], e.stamps.moved())
+			debugCache("%s: an input moved: %s", key[:min(len(key), 24)], stamps.moved())
 		}
 		pm.mu.Lock()
 		if pm.entries[key] == e {
@@ -116,8 +121,12 @@ func (pm *planMemo) get(key string, now time.Time) ([]byte, bool) {
 func (pm *planMemo) put(key string, result []byte, st *stampSet, now time.Time) {
 	pm.mu.Lock()
 	defer pm.mu.Unlock()
-	pm.entries[key] = &memoEntry{result: result, stamps: st, used: now}
+	e := &memoEntry{result: result, stamps: st, used: now}
+	pm.entries[key] = e
 	pm.stats.Stored++
+	if st.racy() {
+		pm.settleLater(key, e, 0)
+	}
 	if len(pm.entries) <= planMemoMax {
 		return
 	}
@@ -129,6 +138,56 @@ func (pm *planMemo) put(key string, result []byte, st *stampSet, now time.Time) 
 	for _, k := range keys[:len(keys)-planMemoMax*3/4] {
 		delete(pm.entries, k)
 	}
+}
+
+// settleTries bounds how often one entry is settled again while an input it read keeps moving.
+const settleTries = 3
+
+// settleLater checks entry e again once its racy inputs have left the racy window, in the
+// background, and keeps the set that check stamps: an input written just before the plan read it
+// (a checkout or copy right before a build) is then verified by content once, off the next
+// build's path, instead of by that build. An input that moved is left for get to find.
+func (pm *planMemo) settleLater(key string, e *memoEntry, tries int) {
+	w := e.stamps.window
+	time.AfterFunc(w+w/8+10*time.Millisecond, func() {
+		pm.mu.Lock()
+		st := e.stamps
+		live := pm.entries[key] == e
+		pm.mu.Unlock()
+		if !live || st == nil {
+			return
+		}
+		ok, fresh := st.check()
+		pm.mu.Lock()
+		defer pm.mu.Unlock()
+		if !ok || fresh == nil || pm.entries[key] != e || e.stamps != st {
+			return
+		}
+		e.stamps = fresh
+		pm.stats.Settled++
+		if fresh.racy() && tries+1 < settleTries {
+			pm.settleLater(key, e, tries+1)
+		}
+	})
+}
+
+// racy reports whether a check of s would read some input's content or listing again: a file or
+// directory that changed too close to when s was stamped for its stamp to vouch for it.
+func (s *stampSet) racy() bool {
+	if s == nil {
+		return false
+	}
+	for _, f := range s.files {
+		if f.exists && f.stamp.Racy(s.taken, s.window) {
+			return true
+		}
+	}
+	for _, d := range s.dirs {
+		if d.listed {
+			return true
+		}
+	}
+	return false
 }
 
 func (pm *planMemo) count(f func(*PlanCacheStats)) {
@@ -471,10 +530,13 @@ func reportDigest(p string) (string, error) {
 // stamp and listing.
 type stampSet struct {
 	taken time.Time
-	skip  string // the output root: never part of a tree
-	files map[string]fileStamp
-	dirs  map[string]dirStamp
-	stats map[string]fstamp.Stamp // files stamped by stat alone (package copies)
+	// window is the racy window the set was stamped under (racyWindow then): a background
+	// settle reads it, never the package variable.
+	window time.Duration
+	skip   string // the output root: never part of a tree
+	files  map[string]fileStamp
+	dirs   map[string]dirStamp
+	stats  map[string]fstamp.Stamp // files stamped by stat alone (package copies)
 	// listed are the directories stamped as a listing alone: a tree over one still walks below it.
 	listed map[string]bool
 }
@@ -493,7 +555,7 @@ type dirStamp struct {
 }
 
 func newStampSet(taken time.Time, skip string) *stampSet {
-	return &stampSet{taken: taken, skip: skip, files: map[string]fileStamp{}, dirs: map[string]dirStamp{}, stats: map[string]fstamp.Stamp{}, listed: map[string]bool{}}
+	return &stampSet{taken: taken, window: racyWindow, skip: skip, files: map[string]fileStamp{}, dirs: map[string]dirStamp{}, stats: map[string]fstamp.Stamp{}, listed: map[string]bool{}}
 }
 
 // addDecl stamps the declared files and trees for every directory; false when one cannot be.
@@ -537,7 +599,7 @@ func (s *stampSet) addDecl(decl *protocol.PlanCacheDecl, dirs []string, root, ho
 // addReported stamps what an answer said it read, after the answer: a file written since the
 // request was sent (or too close to it to tell) makes the answer unfit to keep.
 func (s *stampSet) addReported(r *protocol.PlanReads) bool {
-	fresh := func(st fstamp.Stamp) bool { return !st.Changed().Before(s.taken.Add(-racyWindow)) }
+	fresh := func(st fstamp.Stamp) bool { return !st.Changed().Before(s.taken.Add(-s.window)) }
 	for _, p := range r.Files {
 		if !filepath.IsAbs(p) || !s.addFile(p) {
 			return false
@@ -646,7 +708,7 @@ func (s *stampSet) addListing(dir string) bool {
 		return false
 	}
 	ds := dirStamp{exists: true, stamp: st}
-	if st.Racy(s.taken, racyWindow) {
+	if st.Racy(s.taken, s.window) {
 		ents, err := os.ReadDir(dir)
 		if err != nil {
 			return false
@@ -684,7 +746,7 @@ func (s *stampSet) addTree(root string) bool {
 			return false
 		}
 		ds := dirStamp{exists: true, stamp: st}
-		if st.Racy(s.taken, racyWindow) {
+		if st.Racy(s.taken, s.window) {
 			ds.listing, ds.listed = listingDigest(ents), true
 		}
 		s.dirs[dir] = ds
@@ -769,7 +831,7 @@ func (s *stampSet) check() (bool, *stampSet) {
 	var fresh *stampSet
 	renew := func() *stampSet {
 		if fresh == nil {
-			fresh = &stampSet{taken: now, skip: s.skip, files: maps.Clone(s.files), dirs: maps.Clone(s.dirs), stats: s.stats}
+			fresh = &stampSet{taken: now, window: s.window, skip: s.skip, files: maps.Clone(s.files), dirs: maps.Clone(s.dirs), stats: s.stats}
 		}
 		return fresh
 	}
@@ -789,14 +851,14 @@ func (s *stampSet) check() (bool, *stampSet) {
 		if err != nil || !f.exists || fi.IsDir() {
 			return false, nil
 		}
-		if st == f.stamp && !st.Racy(s.taken, racyWindow) {
+		if st == f.stamp && !st.Racy(s.taken, s.window) {
 			continue
 		}
 		dg, _, err := cas.SumFile(p)
 		if err != nil || dg != f.digest {
 			return false, nil
 		}
-		if !st.Racy(now, racyWindow) {
+		if !st.Racy(now, s.window) {
 			renew().files[p] = fileStamp{exists: true, stamp: st, digest: dg}
 		}
 	}
@@ -816,7 +878,7 @@ func (s *stampSet) check() (bool, *stampSet) {
 			if err != nil || listingDigest(ents) != d.listing {
 				return false, nil
 			}
-			if !st.Racy(now, racyWindow) {
+			if !st.Racy(now, s.window) {
 				renew().dirs[p] = dirStamp{exists: true, stamp: st}
 			}
 		}

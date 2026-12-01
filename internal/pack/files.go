@@ -76,6 +76,14 @@ var racyWindow = fstamp.DefaultRacyWindow
 
 // sumFile is the digest of the regular file p, whose stat is fi.
 func sumFile(p string, fi fs.FileInfo) (string, error) {
+	return sumFileIn(p, fi, racyWindow, true)
+}
+
+// sumFileIn is sumFile under racy window w. A digest too close to the file's write is used once
+// and the file queued to be hashed again once the window has passed (settleLater), so the next
+// build finds it remembered: an action's outputs are hashed the moment they are written, and
+// without that every output of a build was hashed again by the build after it.
+func sumFileIn(p string, fi fs.FileInfo, w time.Duration, settle bool) (string, error) {
 	st := fstamp.Of(p, fi)
 	if v, ok := digests.Load(p); ok && v.(stampedDigest).stamp == st {
 		return v.(stampedDigest).digest, nil
@@ -84,12 +92,71 @@ func sumFile(p string, fi fs.FileInfo) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if !st.Racy(time.Now(), racyWindow) {
+	if !st.Racy(time.Now(), w) {
 		remember(p, stampedDigest{stamp: st, digest: d.String()})
 	} else {
 		forget(p)
+		if settle {
+			settleLater(p, st, w)
+		}
 	}
 	return d.String(), nil
+}
+
+// settling holds the files hashed inside the racy window, to hash again in the background once
+// it has passed: a pass is armed when the first is queued and takes every file queued by then.
+var settling struct {
+	mu      sync.Mutex
+	pending map[string]fstamp.Stamp
+	armed   bool
+	passes  int64 // passes run, for tests
+}
+
+// maxSettling bounds the files one pass holds; past it a racy file is simply not settled.
+const maxSettling = 1 << 16
+
+func settleLater(p string, st fstamp.Stamp, w time.Duration) {
+	settling.mu.Lock()
+	defer settling.mu.Unlock()
+	if settling.pending == nil {
+		settling.pending = map[string]fstamp.Stamp{}
+	}
+	if len(settling.pending) >= maxSettling {
+		return
+	}
+	settling.pending[p] = st
+	if settling.armed {
+		return
+	}
+	settling.armed = true
+	time.AfterFunc(w+w/8+10*time.Millisecond, func() { settlePass(w) })
+}
+
+// settlePass hashes again, and so remembers, each queued file still as it was when it was
+// queued; one written again since is left to whoever reads it next.
+func settlePass(w time.Duration) {
+	settling.mu.Lock()
+	batch := settling.pending
+	settling.pending, settling.armed = nil, false
+	settling.mu.Unlock()
+	for p, st := range batch {
+		fi, err := os.Stat(p)
+		if err != nil || !fi.Mode().IsRegular() || fstamp.Of(p, fi) != st {
+			continue
+		}
+		if now := time.Now(); st.Racy(now, w) {
+			// Queued just before this pass: the next one. A write time in the future never
+			// leaves the window and is dropped.
+			if !st.Changed().After(now) {
+				settleLater(p, st, w)
+			}
+			continue
+		}
+		_, _ = sumFileIn(p, fi, w, false)
+	}
+	settling.mu.Lock()
+	settling.passes++
+	settling.mu.Unlock()
 }
 
 // digestPath digests a file or directory. For a directory files holds every regular file under
