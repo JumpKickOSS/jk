@@ -235,9 +235,13 @@ func (x *Executor) restore(ctx context.Context, pa *PlannedAction, r *action.Rec
 	return true, true, nil
 }
 
-// makeLinks makes the links a "@links/" blob lists under root. A link's path is a safe relative
-// path, and nothing may already be there (a file laid down, a link made twice): a record that
-// says otherwise was not written by collect.
+// makeLinks makes the links a "@links/" blob lists under root, after the output's files were laid
+// down. A record that breaks what collect writes was not written by it (a crafted or corrupt cache
+// entry) and is refused before any link is made: a link's path must be a safe relative path that
+// is no other link's on a case-insensitive file system; its target relative, and, resolved inside
+// the tree with every listed link followed, never above root (linksStayInside). Each link is then
+// made only where nothing is (no file laid down there, under any case), with no link or file on
+// its way from root (osfile.LinkOnTheWay): nothing is written through one.
 func (x *Executor) makeLinks(d cas.Digest, root string) error {
 	rd, err := x.m.cfg.Cache.OpenBlob(d)
 	if err != nil {
@@ -250,6 +254,14 @@ func (x *Executor) makeLinks(d cas.Digest, root string) error {
 	if err != nil {
 		return err
 	}
+	return makeLinksFrom(b, root)
+}
+
+// makeLinksFrom is makeLinks over the blob's bytes b.
+func makeLinksFrom(b []byte, root string) error {
+	links := map[string]string{}
+	var order []string
+	var names action.FoldSet
 	for _, line := range strings.Split(strings.TrimSuffix(string(b), "\n"), "\n") {
 		if line == "" {
 			continue
@@ -258,13 +270,42 @@ func (x *Executor) makeLinks(d cas.Digest, root string) error {
 		if !ok || !action.IsSafeRelative(rel) || target == "" {
 			return fmt.Errorf("bad link line %q", line)
 		}
+		if prev, ok := names.Add(rel, false); !ok {
+			return fmt.Errorf("links %q and %q are one path on a case-insensitive file system, or one lies under the other", prev, rel)
+		}
+		links[rel] = target
+		order = append(order, rel)
+	}
+	if err := linksStayInside(links); err != nil {
+		return err
+	}
+	dirs := map[string]map[string]string{} // a directory's entries by folded name, as links are made
+	for _, rel := range order {
 		p := filepath.Join(root, filepath.FromSlash(rel))
+		if way := osfile.LinkOnTheWay(root, p, true, nil); way != "" {
+			return fmt.Errorf("link %s: %s is already there, or a link or file is on its way", rel, way)
+		}
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 			return err
 		}
-		if err := os.Symlink(filepath.FromSlash(target), p); err != nil {
+		parent := filepath.Dir(p)
+		here, ok := dirs[parent]
+		if !ok {
+			here = map[string]string{}
+			ents, _ := os.ReadDir(parent)
+			for _, e := range ents {
+				here[action.FoldName(e.Name())] = e.Name()
+			}
+			dirs[parent] = here
+		}
+		base := action.FoldName(filepath.Base(p))
+		if other, ok := here[base]; ok {
+			return fmt.Errorf("link %s: %s is already there", rel, other)
+		}
+		if err := os.Symlink(filepath.FromSlash(links[rel]), p); err != nil {
 			return err
 		}
+		here[base] = filepath.Base(p)
 	}
 	return nil
 }

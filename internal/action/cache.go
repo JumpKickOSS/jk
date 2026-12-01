@@ -888,13 +888,22 @@ func (c *Cache) PutBlob(r io.Reader) (cas.Digest, int64, error) {
 	return info.Digest, info.Size, err
 }
 
-// restorableShape: every output is a blob at a plain relative path. A parsed record already holds
-// only such paths; this also holds a record built in memory to it before anything is written.
+// restorableShape: every output is a blob at a plain relative path, and no two outputs are one
+// path on a case-insensitive file system (FoldCollision: a record from a case-sensitive machine
+// must not lay one file over another, or a file into another's place, elsewhere). A parsed
+// record already holds only plain paths; this also holds a record built in memory to it before
+// anything is written.
 func (c *Cache) restorableShape(r *Record) bool {
+	names := make([]string, 0, len(r.Outputs))
 	for rel, o := range r.Outputs {
 		if !o.IsBlob() || !IsSafeRelative(rel) {
 			return false
 		}
+		names = append(names, rel)
+	}
+	if a, b := FoldCollision(names); a != "" || b != "" {
+		c.logf("jk: action-cache record %s not restored: %s and %s are one path on a case-insensitive file system", r.Key, a, b)
+		return false
 	}
 	for _, e := range r.Exec {
 		if !IsSafeRelative(e) {

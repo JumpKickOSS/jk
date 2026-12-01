@@ -13,6 +13,8 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+
+	"jumpkick.build/jk/internal/action"
 )
 
 // A packed output is one tar archive (uncompressed: the CAS keeps blobs as they are, and a tree
@@ -163,11 +165,20 @@ func packTree(root string, w io.Writer, keepTimes bool) error {
 }
 
 // unpackTree lays a packTree archive down at dst, which must not exist (a file archive, "." its
-// one entry, becomes the file dst). It refuses an entry that would leave dst or pass through a
-// link: a packed tree never holds one, so an archive that does was not written by packTree.
+// one entry, becomes the file dst). A packed tree never holds what it refuses, so an archive that
+// does was not written by packTree (a crafted or corrupt cache entry): an entry that would leave
+// dst or lie under a link; two entries that are one path on a case-insensitive file system
+// (action.FoldSet, on every platform); a link whose target is absolute or, resolved inside the
+// tree as the kernel would, climbs out of it (checked once all links are known: a later link can
+// change where an earlier one leads); hard links, devices and other special files. The caller
+// removes dst on an error.
 func unpackTree(r io.Reader, dst string) error {
+	if _, err := os.Lstat(dst); !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("packed tree: %s already exists; a tree is unpacked only where nothing is", dst)
+	}
 	tr := tar.NewReader(bufio.NewReaderSize(r, 256<<10))
-	links := map[string]bool{}
+	var names action.FoldSet
+	links := map[string]string{}
 	made := false
 	for {
 		h, err := tr.Next()
@@ -178,7 +189,7 @@ func unpackTree(r io.Reader, dst string) error {
 			return err
 		}
 		name := strings.TrimSuffix(h.Name, "/")
-		if name == "." && h.Typeflag == tar.TypeReg {
+		if name == "." && h.Typeflag == tar.TypeReg && !made {
 			if err := writeEntry(dst, tr, h); err != nil {
 				return err
 			}
@@ -186,18 +197,19 @@ func unpackTree(r io.Reader, dst string) error {
 			continue
 		}
 		if !made {
-			if err := os.MkdirAll(dst, 0o755); err != nil {
+			if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+				return err
+			}
+			if err := os.Mkdir(dst, 0o755); err != nil {
 				return err
 			}
 			made = true
 		}
-		if name == "" || path.IsAbs(name) || strings.Contains(name, `\`) || path.Clean(name) != name || strings.HasPrefix(name, "../") || name == ".." {
+		if name == "" || path.IsAbs(name) || strings.Contains(name, `\`) || path.Clean(name) != name || strings.HasPrefix(name, "../") || name == ".." || !action.IsSafeRelative(name) {
 			return fmt.Errorf("packed tree: entry %q is not a plain relative path", h.Name)
 		}
-		for d := path.Dir(name); d != "."; d = path.Dir(d) {
-			if links[d] {
-				return fmt.Errorf("packed tree: entry %q lies under the link %q", h.Name, d)
-			}
+		if prev, ok := names.Add(name, h.Typeflag == tar.TypeDir); !ok {
+			return fmt.Errorf("packed tree: entry %q and %q are one path on a case-insensitive file system, or one lies under a link or file", h.Name, prev)
 		}
 		target := filepath.Join(dst, filepath.FromSlash(name))
 		switch h.Typeflag {
@@ -206,13 +218,16 @@ func unpackTree(r io.Reader, dst string) error {
 				return err
 			}
 		case tar.TypeSymlink:
+			if err := linkTargetSafe(name, h.Linkname); err != nil {
+				return fmt.Errorf("packed tree: %w", err)
+			}
 			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 				return err
 			}
 			if err := os.Symlink(filepath.FromSlash(h.Linkname), target); err != nil {
 				return err
 			}
-			links[name] = true
+			links[name] = h.Linkname
 		case tar.TypeReg:
 			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 				return err
@@ -221,13 +236,86 @@ func unpackTree(r io.Reader, dst string) error {
 				return err
 			}
 		default:
-			return fmt.Errorf("packed tree: entry %q of type %q", h.Name, h.Typeflag)
+			return fmt.Errorf("packed tree: entry %q of type %q (only directories, files and links are restored)", h.Name, h.Typeflag)
 		}
 	}
 	if !made {
-		return os.MkdirAll(dst, 0o755)
+		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+			return err
+		}
+		return os.Mkdir(dst, 0o755)
+	}
+	if err := linksStayInside(links); err != nil {
+		return fmt.Errorf("packed tree: %w", err)
 	}
 	return nil
+}
+
+// linkTargetSafe refuses a link target that is empty, absolute (a leading / or \, a drive or UNC
+// name) or holds a backslash, which Windows would read as a separator.
+func linkTargetSafe(name, target string) error {
+	if target == "" || path.IsAbs(target) || strings.ContainsAny(target, `\`+"\x00") || filepath.IsAbs(filepath.FromSlash(target)) ||
+		len(target) >= 2 && target[1] == ':' {
+		return fmt.Errorf("link %q -> %q: a restored link must be relative and stay in its tree", name, target)
+	}
+	return nil
+}
+
+// linksStayInside resolves every link of a tree (name -> target, "/"-separated, relative to the
+// tree's root) as the kernel would, links inside the tree followed, and refuses one whose way
+// climbs above the root at any point. A target that names nothing in the tree is a dangling link
+// inside it, which is fine.
+func linksStayInside(links map[string]string) error {
+	folded := make(map[string]string, len(links)) // a case-insensitive file system follows "a" into the link "A"
+	for name, target := range links {
+		folded[action.FoldName(name)] = target
+	}
+	for name, target := range links {
+		if err := linkTargetSafe(name, target); err != nil {
+			return err
+		}
+		if !resolvesInside(folded, name, target) {
+			return fmt.Errorf("link %q -> %q leads out of its tree", name, target)
+		}
+	}
+	return nil
+}
+
+// resolvesInside walks target, link name's, from the link's directory, expanding every link it
+// meets on the way (folded: links by action.FoldName; at most 64 expansions: a loop is refused),
+// and reports whether it stays at or below the root throughout.
+func resolvesInside(folded map[string]string, name, target string) bool {
+	dir := path.Dir(name)
+	var cur []string
+	if dir != "." {
+		cur = strings.Split(dir, "/")
+	}
+	todo := strings.Split(target, "/")
+	for hops := 0; len(todo) > 0; {
+		seg := todo[0]
+		todo = todo[1:]
+		switch seg {
+		case "", ".":
+			continue
+		case "..":
+			if len(cur) == 0 {
+				return false
+			}
+			cur = cur[:len(cur)-1]
+			continue
+		}
+		cur = append(cur, seg)
+		t, isLink := folded[action.FoldName(strings.Join(cur, "/"))]
+		if !isLink {
+			continue
+		}
+		if hops++; hops > 64 {
+			return false
+		}
+		cur = cur[:len(cur)-1]
+		todo = append(strings.Split(t, "/"), todo...)
+	}
+	return true
 }
 
 func writeEntry(target string, r io.Reader, h *tar.Header) error {
