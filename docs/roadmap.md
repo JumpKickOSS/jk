@@ -313,17 +313,23 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   syntactic for 10 s; go-sqlite3 12 verified, was 0 of 213), `jk code find` takes dotted names and
   `jk agents` keeps a symlinked `CLAUDE.md` (branch `smallbugs`).
 - **Real projects: started, most blocked** (`docs/scoreboard.md`, branch `scoreboard`, ticket
-  JK-C6CFR). **Main's clean run** (branch `walls2`, JK-27CCV: all eighteen in one run on
-  `bocaminipc-2`, every cell from the test): 17 build (quarkus not, its battery; the four Apache
-  Commons only without their imported `[java.lint]`, findings Maven's `package` never checks); 9
-  test green, 4 fail as their own tool does here, 4 are red where it is green (gson, assertj,
-  guava: the test runner's, since merged from branch `runnerview`, which turns assertj green and
-  leaves guava stopped by jkd's memory; mockito-core's one case); against the Java-only jk the test
-  walls lost were commons-text and commons-collections (fixed on `walls2`), the build walls
-  spring-petclinic (Central rate-limiting), assertj and spock-example, mockito's import and build
-  peak; against the own tool, guava, gson, hoplite, quarkus and the Go rows by 0.2–1.6 s. One
-  Kotlin compiler JVM per build (`walls2`): hoplite's test peak 3.1–3.5 GiB (was 3.3–4.5), still
-  over Gradle's 3.0, its build 1.2 GiB (was 1.6–1.7). Eighteen open-source projects pinned to a tag or commit (10 Maven, 3 Gradle in Java,
+  JK-C6CFR). **Main's clean run** (branch `board`, worker S30, main `96a567b8`: all eighteen in one run on
+  `bocaminipc-2`, every cell from the test, none carried from a branch): 17 build (quarkus not, its
+  battery; commons-text and commons-io only without their imported `[java.lint]`); 10 test green
+  (assertj among them), 3 fail as their own tool does here (hoplite, sentry-go, caddy), 4 are red
+  where it is green: commons-lang (its 9 time-zone cases as Maven's, and one more: the tests run
+  on a daemon thread, scoreboard ticket 52, JK-GETMB), gson 2, guava 8 (Surefire's excludes not
+  imported), mockito-core 1; guava's guard fails on guava-gwt (compiler excludes not imported,
+  ticket 53, JK-XZP48). Fixed on main since, measured on BocaBox and not yet re-measured on the
+  scoreboard machine: guava's 8 (fix 39, main `a003a90b`: 1,723,779/1/519; fix 40, main
+  `afd33403`: 1,723,780/0/519, Maven's) and mockito-core's 1 (fix 39: 2213/0/74); guava's guard
+  still fails.
+  commons-lang's full test run finishes in 93.7 s against Maven's 168.5 s and the Java-only jk's
+  92.7 s, peak 2.3 GiB against 2.4 and 2.6 (JK-86PPK). Against the Java-only jk it loses
+  commons-text's test by 0.7 s, three `build -S` walls where its import had resolved first, and
+  mockito's build and assertj's test peaks; against the own tool guava's test wall (744 against
+  474 s), gson's, quarkus, the Go rows by 0.1–2 s, and test peaks on commons-io (1.7 against 0.6
+  GiB), guava, assertj, commons-collections, jackson-core, gson and the Go rows. Eighteen open-source projects pinned to a tag or commit (10 Maven, 3 Gradle in Java,
   Kotlin and Groovy, 5 Go), each from a fresh home on `bocaminipc-1`, against their own tool and
   the Java-only jk 0.60.0 (`TestRealProjects`, opt-in). **Build and test as their own tool does:**
   commons-text, commons-collections, spring-petclinic and jackson-core as imported (branch

@@ -50,23 +50,25 @@ cell is one run**: a timing comparison of one run is no evidence; the walls say 
 
 ## The table
 
-One run of all eighteen on main (`c7ae8ff`: jk, jkd and the Java pack as merged), every cell from
-`TestRealProjects`'s results and rendered by `TestRealProjectsTable`, no cell by hand (branch
-`walls2`, worker S24, JK-27CCV). Machine `bocaminipc-2` (7 CPUs by cgroup, about 20 GiB,
-i7-12700H), 2026-11-30 17:38–19:27 UTC, one project at a time under the box's heavy lock; the
-reference JDKs Temurin 17.0.21, 21.0.12.1 and 25.0.5, Maven 3.9.11, the Gradle wrappers with
-`--no-scan`. The harness is this branch's: the Go jk's private home links the machine's JDKs (the
-Java-only jk finds them in `~/.jdks` whatever `HOME` says, so neither downloads a JDK the other
-does not), and a Go jk build that fails in a `[java.lint]` step is recorded **as imported** and
-built without the table, as the Java-only jk's row already was. Other workers' runs shared the
-box (pack tests early, another scoreboard's guava from about 19:00): loads 1–9, in brackets.
-**Every cell is one run.** The guava row and assertj's reference cells are branch `runnerview`'s instead (worker
-S20, `bocaminipc-1`, 2026-11-30, the test runner merged since; assertj's Maven cells re-run there
-with Maven 3.9.11, guava's are S9's); the run above had them red on `c7ae8ff` (assertj
-20460/51/95, guava's test JVM exiting 70 after 227,767 cases), as the judgment below says.
-The gson, assertj and mockito rows' Go jk cells are branch `testjar`'s (worker S26, BocaBox,
-2026-11-30, `TestRealProjects/(gson|mockito|assertj)$`, the reference cells the earlier runs'), so
-the judgment's counts for those three are the run above's (gson 7 failed there, 2 here).
+One run of all eighteen on main `96a567b8` (jk, jkd and the Java pack as merged), every cell from
+`TestRealProjects`'s results and rendered by `TestRealProjectsTable`, no cell by hand and none
+carried from another branch (branch `board`, worker S30). Machine `bocaminipc-2` (7 CPUs by
+cgroup, about 20 GiB, i7-12700H), 2026-11-30 22:51 – 2026-12-01 00:26 UTC, one project at a time
+under the box's heavy lock, nothing else running there (loads 1–5 for the JVM rows, 2–8 for the Go
+rows, the higher ones their own compiles); the reference JDKs Temurin 17.0.21, 21.0.12.1 and
+25.0.5, Maven 3.9.11, the Gradle wrappers with `--no-scan`. Then, with this branch's harness,
+the Java-only jk's arm of commons-lang again (its strict javadoc built lenient, below) and the
+reference and Java-only jk arms of assertj, guava, mockito, hoplite and spock-example again (the
+Go jk's jkd, still indexing for a graph answer that was not complete, had kept running beside
+them); those cells are the second runs, within noise of the first (the first in brackets where
+it differs: assertj's Maven peak 3.3 GiB, its build 150.8 s; guava's Maven peak 4.7 GiB).
+**Every cell is one run**, the reruns above apart.
+
+Harness changes on this branch: the Java-only jk's build that fails in its strict javadoc (its
+import writes `javadoc = "strict"` where the Go jk's writes lenient) is recorded as imported and
+built lenient, as the Go jk's row is; the Go jk's jkd and pack host stop when its turn ends; a
+failing jk test step's error is read from its events file (it kept a cut line of the output's
+tail: gson's and guava's cells read as JSON fragments).
 
 Go jk cells: import, `build -S`, `test --continue` (passed/failed/skipped, then the reference's),
 the usages answer, `jk guard`. Walls and peaks are the test step's: Go jk / reference / Java-only
@@ -76,79 +78,84 @@ counts, first error).
 
 | project | shape | import | build | test: passed/failed/skipped (reference) | graph answer | guard | test wall: jk / reference / Java-only jk (load) | test peak: jk / reference / Java-only jk |
 |---|---|---|---|---|---|---|---|---|
-| commons-lang | Maven, one module, 96k test cases | pass (report: 32 items, 22 not mapped) | as imported **fails**: File does not end with a newline. [NewlineAtEndOfFile]; pass (after dropping [java.lint] from 1 manifests (failed as imported)) | **fails**: test testCalendarTimezoneRespected(java.util.TimeZone) [115] sun.util.calendar.ZoneInfo[id="America/Edmonton",offset=... 85478/9/15 on temurin-17.0.21 (maven fails 85475/9/17) | exact: 12 sites, 12 verified, complete | pass (the project declares no guards) | 160.1 s† / 167.3 s† / — (3 / 1 / —) | 1.8 GiB† / 2.1 GiB† / — |
-| commons-text | Maven, one module | pass (report: 28 items, 19 not mapped) | as imported **fails**: File length is 2,961 lines (max allowed is 2,000). [FileLength]; pass (after dropping [java.lint] from 1 manifests (failed as imported)) | pass 1832/0/6 on temurin-17.0.21 (maven pass 1833/0/5) | exact: 96 sites, 96 verified, complete | pass (the project declares no guards) | 22.5 s / 28.3 s / 17.7 s (2 / 2 / 3) | 2.5 GiB / 3.0 GiB / 2.7 GiB |
-| commons-io | Maven, one module | pass (report: 30 items, 22 not mapped) | as imported **fails**: This class has only private constructors and may be final [ClassWithOnlyPrivateConstructorsShouldBeFinal]; pass (after dropping [java.lint] from 1 manifests (failed as imported)) | pass 6274/0/26 on temurin-17.0.21 (maven pass 6274/0/26) | exact: 57 sites, 57 verified, complete | pass (the project declares no guards) | 171.5 s / 300.5 s / 3.1 s† (3 / 2 / 3) | 1.8 GiB / 0.6 GiB / 0.8 GiB† |
-| commons-collections | Maven, one module | pass (report: 28 items, 21 not mapped) | as imported **fails**: Line does not match expected header line of '/*'. [Header]; pass (after dropping [java.lint] from 1 manifests (failed as imported)) | pass 17949/0/82 on temurin-17.0.21 (maven pass 17949/0/75) | exact: 7 sites, 7 verified, complete | pass (the project declares no guards) | 90.2 s / 123.0 s / 62.5 s (2 / 2 / 1) | 1.7 GiB / 1.8 GiB / 2.2 GiB |
-| gson | Maven, multi-module (5) | pass (report: 22 items, 12 not mapped) | pass | **fails**: test com.google.gson.jpms_test.ModuleTest testGsonModule(com.google.gson.jpms_test.ModuleTest) failed: value of : get... 4631/2/489 on temurin-17.0.21.1 (maven fails 4621/0/19) | exact: 723 sites, 723 verified, complete | pass (the project declares no guards) | 15.1 s† / 11.3 s† / — (9 / 5 / —) | 1.3 GiB† / 0.5 GiB† / — |
-| jackson-core | Maven, one module, Java 8 target | pass (report: 30 items, 15 not mapped) | pass | pass 1472/0/2 on temurin-17.0.21 (maven pass 1472/0/2) | exact: 1429 sites, 1429 verified, complete | pass (the project declares no guards) | 25.4 s / 29.7 s / — (2 / 2 / —) | 1.6 GiB / 2.2 GiB / — |
-| assertj | Maven, multi-module, large | pass (report: 28 items, 13 not mapped) | pass | pass 20511/0/36 on temurin-17.0.21.1, temurin-21.0.13.1, temurin-25.0.4.1 (maven pass 20479/0/44) | mixed: 7802 sites, 7802 verified, **not complete** | pass (the project declares no guards) | 45.8 s / 55.8 s / — (5 / 4 / —) | 3.0 GiB / 3.6 GiB / — |
-| guava | Maven, multi-module, large (without guava-gwt) | pass (report: 27 items, 17 not mapped) | pass | **fails**: (no message) 859128/0/1 on temurin-25.0.5, then jkd was killed (guava-tests alone: 864696/8/519) (maven pass 1723780/0/519, S9's run) | **error**: jk: ! Usages > transport: hello: context deadline exceeded | **fails**: (no message) | 879.2 s† / 508.7 s (S9's) / — (2 / 4 / —) | 7.5 GiB† (jkd) / 4.5 GiB (S9's) / — |
-| spring-petclinic | Maven, Spring Boot application | pass (report: 13 items, 9 not mapped) | pass | pass 77/0/3 on temurin-17.0.21 (maven pass 77/0/0) | exact: 23 sites, 23 verified, complete | pass (the project declares no guards) | 15.3 s / 24.9 s / 18.6 s (3 / 4 / 5) | 0.9 GiB / 0.9 GiB / 1.8 GiB |
-| quarkus-getting-started | Maven, Quarkus application | pass (report: 5 items, 1 not mapped) | **fails**: not built: the [quarkus] battery (jk's quarkus plugin) is not supported by the Java pack yet | — (maven pass 2/0/0) | — | — | — / 9.7 s / 8.8 s (— / 6 / 7) | — / 0.6 GiB / 0.9 GiB |
-| mockito | Gradle Kotlin DSL, multi-project (Java, Kotlin and Groovy tests) | pass (report: 55 items, 30 not mapped) | pass | **fails**: test org.mockito.internal.creation.bytebuddy.InlineDelegateByteBuddyMockMakerTest testMockDispatcherIsRelocated(org.m... 2213/1/74 on temurin-17.0.21.1 (gradle pass 2199/0/75) | mixed: 2041 sites, 672 verified, **not complete** | pass (the project declares no guards) | 33.2 s† / 77.8 s / — (4 / 6 / —) | 1.9 GiB† / 4.6 GiB / — |
-| hoplite | Gradle Kotlin DSL, multi-project, Kotlin | pass (report: 7 items, 0 not mapped) | pass | **fails**: test com.sksamuel.hoplite.resolver.validator.HostnameValidatorTest SpecInstantiationException failed: 263/4/0 on temurin-17.0.21 (gradle fails 263/4/0) | mixed: 21 sites, 21 verified, **not complete** | pass (the project declares no guards) | 33.6 s† / 29.9 s† / — (3 / 7 / —) | 4.0 GiB† / 3.1 GiB† / — |
-| spock-example | Gradle Groovy DSL, Groovy (Spock) | pass (report: 5 items, 3 not mapped) | pass | pass 40/0/0 on temurin-17.0.21 (gradle pass 40/0/0) | exact: 3 sites, 0 verified, **not complete** | pass (the project declares no guards) | 4.2 s / 9.0 s / 5.8 s (6 / 6 / 5) | 0.5 GiB / 0.9 GiB / 1.2 GiB |
-| cobra | Go, one module | — | pass | pass 402/0/0 (go pass 424/0/0) | exact: 14 sites, 14 verified, complete | pass (the project declares no guards) | 4.0 s / 3.7 s / — (5 / 7 / —) | 0.4 GiB / 0.4 GiB / — |
-| go-sqlite3 | Go, cgo | — | pass | pass 77/0/1 (go pass 80/0/1) | exact: 24 sites, 4 verified, complete | pass (the project declares no guards) | 32.0 s / 30.4 s / — (6 / 3 / —) | 0.5 GiB / 0.4 GiB / — |
-| sentry-go | Go, go.work of 18 modules | — | pass | **fails**: test TestKeepAlive AsyncTransport failed: unexpected TCP connection reuse 561/2/1 (go fails 618/3/1) | exact: 11 sites, 5 verified, complete (first answer mixed; 2 asks, 25 s) | pass (the project declares no guards) | 4.7 s† / 4.5 s† / — (4 / 8 / —) | 0.5 GiB† / 0.5 GiB† / — |
-| caddy | Go, one large module | — | pass | **fails**: test TestManageIdentity default_issuer_when_none_specified failed: 605/59/0 (go fails 642/60/0) | exact: 59 sites, 59 verified, complete | pass (the project declares no guards) | 18.4 s† / 17.5 s† / — (8 / 8 / —) | 2.6 GiB† / 2.8 GiB† / — |
-| helm | Go, Kubernetes client CLI | — | pass | pass 1364/0/13 (go pass 1508/0/13) | exact: 3 sites, 3 verified, complete | pass (the project declares no guards) | 47.8 s / 49.0 s / — (9 / 5 / —) | 4.6 GiB / 4.0 GiB / — |
+| commons-lang | Maven, one module, 96k test cases | pass (report: 32 items, 22 not mapped) | pass | **fails**: test testCalendarTimezoneRespected(java.util.TimeZone) [115] sun.util.calendar.ZoneInfo[id="America/Edmonton",offset=... 85477/10/15 on temurin-17.0.21 (maven fails 85475/9/17) | exact: 12 sites, 12 verified, complete | pass (the project declares no guards) | 93.7 s† / 168.5 s† / 92.7 s† (3 / 1 / 3) | 2.3 GiB† / 2.3 GiB† / 2.5 GiB† |
+| commons-text | Maven, one module | pass (report: 28 items, 19 not mapped) | as imported **fails**: File length is 2,961 lines (max allowed is 2,000). [FileLength]; pass (after dropping [java.lint] from 1 manifests (failed as imported)) | pass 1832/0/6 on temurin-17.0.21 (maven pass 1833/0/5) | exact: 96 sites, 96 verified, complete | pass (the project declares no guards) | 18.5 s / 28.3 s / 17.8 s (2 / 1 / 2) | 2.3 GiB / 3.1 GiB / 3.0 GiB |
+| commons-io | Maven, one module | pass (report: 30 items, 22 not mapped) | as imported **fails**: This class has only private constructors and may be final [ClassWithOnlyPrivateConstructorsShouldBeFinal]; pass (after dropping [java.lint] from 1 manifests (failed as imported)) | pass 6274/0/26 on temurin-17.0.21 (maven pass 6274/0/26) | exact: 57 sites, 57 verified, complete | pass (the project declares no guards) | 174.3 s / 300.4 s / 3.2 s† (2 / 2 / 4) | 1.7 GiB / 0.6 GiB / 0.7 GiB† |
+| commons-collections | Maven, one module | pass (report: 28 items, 21 not mapped) | pass | pass 17949/0/82 on temurin-17.0.21 (maven pass 17949/0/75) | exact: 7 sites, 7 verified, complete | pass (the project declares no guards) | 57.0 s / 121.5 s / 59.3 s (3 / 2 / 2) | 1.8 GiB / 1.5 GiB / 2.1 GiB |
+| gson | Maven, multi-module (5) | pass (report: 22 items, 12 not mapped) | pass | **fails**: test com.google.gson.jpms_test.ModuleTest testGsonModule(com.google.gson.jpms_test.ModuleTest) failed: value of : get... 4631/2/19 on temurin-17.0.21 (maven fails 4621/0/19) | exact: 720 sites, 720 verified, complete | pass (the project declares no guards) | 16.4 s† / 9.1 s† / — (2 / 3 / —) | 1.0 GiB† / 0.5 GiB† / — |
+| jackson-core | Maven, one module, Java 8 target | pass (report: 30 items, 15 not mapped) | pass | pass 1472/0/2 on temurin-17.0.21 (maven pass 1472/0/2) | exact: 1429 sites, 1429 verified, complete | pass (the project declares no guards) | 18.2 s / 29.3 s / — (3 / 2 / —) | 2.2 GiB / 2.0 GiB / — |
+| assertj | Maven, multi-module, large | pass (report: 28 items, 13 not mapped) | pass | pass 20511/0/36 on temurin-17.0.21, temurin-21.0.12.1, temurin-25.0.5 (maven pass 20498/0/46) | mixed: 7802 sites, 7802 verified, **not complete** | pass (the project declares no guards) | 44.8 s / 60.2 s / 48.7 s† (2 / 1 / 2) | 2.9 GiB / 2.5 GiB / 2.4 GiB† |
+| guava | Maven, multi-module, large (without guava-gwt) | pass (report: 27 items, 17 not mapped) | pass | **fails**: test com.google.common.collect.WriteReplaceOverridesTest testClassesHaveOverrides(com.google.common.collect.WriteRepl... 1723824/8/520 on temurin-17.0.21 (maven pass 1723780/0/519) | mixed: 610 sites, 601 verified, **not complete** | **fails**: cannot find symbol | 744.3 s† / 474.1 s / — (4 / 3 / —) | 5.0 GiB† / 4.5 GiB / — |
+| spring-petclinic | Maven, Spring Boot application | pass (report: 13 items, 9 not mapped) | pass | pass 77/0/3 on temurin-17.0.21 (maven pass 77/0/0) | exact: 23 sites, 23 verified, complete | pass (the project declares no guards) | 10.3 s / 16.6 s / 12.3 s (1 / 1 / 2) | 0.9 GiB / 0.9 GiB / 1.6 GiB |
+| quarkus-getting-started | Maven, Quarkus application | pass (report: 5 items, 1 not mapped) | **fails**: not built: the [quarkus] battery (jk's quarkus plugin) is not supported by the Java pack yet | — (maven pass 2/0/0) | — | — | — / 6.6 s / 5.9 s (— / 3 / 3) | — / 0.6 GiB / 0.9 GiB |
+| mockito | Gradle Kotlin DSL, multi-project (Java, Kotlin and Groovy tests) | pass (report: 77 items, 52 not mapped) | pass | **fails**: test org.mockito.internal.creation.bytebuddy.InlineDelegateByteBuddyMockMakerTest testMockDispatcherIsRelocated(org.m... 2213/1/74 on temurin-17.0.21 (gradle pass 2199/0/75) | mixed: 2041 sites, 672 verified, **not complete** | pass (the project declares no guards) | 44.5 s† / 70.7 s / 4.3 s† (3 / 2 / 3) | 1.4 GiB† / 4.6 GiB / 1.0 GiB† |
+| hoplite | Gradle Kotlin DSL, multi-project, Kotlin | pass (report: 7 items, 0 not mapped) | pass | **fails**: test com.sksamuel.hoplite.resolver.validator.HostnameValidatorTest SpecInstantiationException failed: 263/4/0 on temurin-17.0.21 (gradle fails 263/4/0) | mixed: 21 sites, 21 verified, **not complete** | pass (the project declares no guards) | 17.4 s† / 22.1 s† / — (3 / 2 / —) | 2.3 GiB† / 3.1 GiB† / — |
+| spock-example | Gradle Groovy DSL, Groovy (Spock) | pass (report: 5 items, 3 not mapped) | pass | pass 40/0/0 on temurin-17.0.21 (gradle pass 40/0/0) | exact: 3 sites, 0 verified, **not complete** | pass (the project declares no guards) | 2.5 s / 6.2 s / 4.7 s (1 / 1 / 2) | 0.6 GiB / 0.9 GiB / 1.2 GiB |
+| cobra | Go, one module | — | pass | pass 402/0/0 (go pass 424/0/0) | exact: 14 sites, 14 verified, complete | pass (the project declares no guards) | 3.1 s / 2.8 s / — (2 / 4 / —) | 0.4 GiB / 0.4 GiB / — |
+| go-sqlite3 | Go, cgo | — | pass | pass 77/0/1 (go pass 80/0/1) | exact: 24 sites, 4 verified, complete | pass (the project declares no guards) | 29.7 s / 29.4 s / — (3 / 2 / —) | 0.5 GiB / 0.4 GiB / — |
+| sentry-go | Go, go.work of 18 modules | — | pass | **fails**: test TestKeepAlive AsyncTransport failed: unexpected TCP connection reuse 561/2/1 (go fails 618/3/1) | exact: 11 sites, 5 verified, complete | pass (the project declares no guards) | 4.5 s† / 4.3 s† / — (4 / 7 / —) | 0.7 GiB† / 0.5 GiB† / — |
+| caddy | Go, one large module | — | pass | **fails**: test TestManageIdentity default_issuer_when_none_specified failed: 605/59/0 (go fails 643/59/0) | exact: 59 sites, 59 verified, complete | pass (the project declares no guards) | 16.1 s† / 15.2 s† / — (5 / 8 / —) | 2.6 GiB† / 2.5 GiB† / — |
+| helm | Go, Kubernetes client CLI | — | pass | pass 1364/0/13 (go fails 1507/1/13) | exact: 3 sites, 3 verified, complete | pass (the project declares no guards) | 45.2 s / 43.9 s† / — (6 / 7 / —) | 4.1 GiB / 3.9 GiB† / — |
 
 **What this run says** (the release's judgment, ticket JK-C6CFR):
 
-- **Build:** 17 of 18. quarkus-getting-started is not built (the `[quarkus]` battery). The four
-  Apache Commons projects build only without their imported `[java.lint]`: Checkstyle, PMD and
-  SpotBugs findings that Maven's `package` never checks (commons-lang's was Checkstyle reading a
-  `doc-files/logo.png`, fixed on this branch; commons-text's `FileLength`, commons-io's PMD,
-  commons-collections' `Header` are real findings), the Java-only jk alike.
-- **Tests green:** commons-text, commons-io, commons-collections, jackson-core, spring-petclinic,
-  spock-example, cobra, go-sqlite3, helm. **As their own tool fails here:** commons-lang (the 9
-  time-zone cases Maven fails), hoplite (263/4 as Gradle's on this box), sentry-go, caddy. **Red
-  where the reference is green:** gson (7: the JPMS cases off the module path and a ProGuard
-  class), assertj (51: AssertJ's own runner-frame and TestNG cases), guava (the test JVM exits 70
-  part way, 227,767 of Maven's 1,723,780 cases), all three the test runner's (branch `runnerview`,
-  merged since: assertj green and guava-testlib complete in its rows above, guava now stopped by
-  jkd's memory, ticket 37), and mockito-core (1: the dispatcher class tested on the class path, not in the jar).
-- **Loses to the Java-only jk** (where both did the step): commons-text's test 22.5 against
-  17.7 s and commons-collections' 90.2 against 62.5 s (a suite's share of the cores; fixed on this
-  branch, below); spring-petclinic's `build -S` 29.6 against 18.9 s (25.7 s resolving while
-  Central rate-limited this machine; the Java-only jk resolved two minutes later), assertj's 24.4
-  against 23.2 s, spock-example's 4.0 against 2.5 s; mockito's import 136.8 against 121.8 s and its
-  build peak 1,406 against 1,293 MiB (loads 7–8 against 3–6); assertj's test peak 2,485 against
-  2,053 MiB, both red on different work. The Java-only jk fails to build or test commons-lang,
-  commons-io (test), gson, jackson-core, guava, hoplite and mockito (test) here.
-- **Loses to the project's own tool on wall:** guava (790 s†, red), gson (15.3 against 9.1 s, both
-  red), hoplite (33.6 against 29.9 s, both 263/4), quarkus (not built), and the Go rows within
-  0.2–1.6 s (cobra, go-sqlite3, sentry-go, caddy; go-sqlite3's build 39.9 against 30.1 s); peaks
-  over the tool's: commons-io (1.8 against 0.6 GiB: three JVMs of one class each at once where
-  Surefire forks one at a time, 171 against 300 s), hoplite, helm, assertj, gson, go-sqlite3,
-  spring-petclinic (+7 MiB).
+- **Build:** 17 of 18 (quarkus-getting-started not built: the `[quarkus]` battery). commons-lang
+  and commons-collections now build as imported, their `[java.lint]` included; commons-text and
+  commons-io only without it (Checkstyle's `FileLength`, PMD: findings Maven's `package` never
+  checks), the Java-only jk alike.
+- **Tests green:** commons-text, commons-io, commons-collections, jackson-core, assertj
+  (20511/0/36 against Maven's 20498/0/46), spring-petclinic, spock-example, cobra, go-sqlite3,
+  helm. **Fail as their own tool fails here:** hoplite (263/4, Gradle's), sentry-go, caddy (59, as
+  `go test`). **Red where the reference is green:** commons-lang (85477/10/15 against Maven's
+  85475/9/17: the same 9 time-zone cases, and `BasicThreadFactoryTest.testNewThreadNoDaemonFlag`,
+  which Maven and the Java-only jk pass: jk runs the tests on a daemon thread, so a `new Thread()`
+  in a test is a daemon, `TestThread`, ticket 52); gson (2: `ModuleTest` asserting Maven's jar path, ticket 44,
+  and `EnumWithObfuscatedTest`, ProGuard, ticket 29; Maven's own `test` fails here too, its
+  test-jpms fork not finding the module); guava (1,723,824/8/520 against 1,723,780/0/519: the
+  classes guava's Surefire `<excludes>` leave out, ticket 38, and `WriteReplaceOverridesTest`,
+  ticket 50); mockito-core (1, ticket 48). helm's `go test` failed one timing case here
+  (`TestInstallRelease_Wait_Interrupted`, load 7); jk's run passed it.
+- **Guard:** guava's fails: it builds every member, and guava-gwt's
+  `ForceGuavaCompilationEntryPoint` (which guava's POM keeps out of the compile with
+  `maven-compiler-plugin` `<excludes>`) does not compile without gwt-user (ticket 53). The others
+  pass.
+- **Graph:** not complete after two minutes of asking on assertj (7,802 sites), guava (610),
+  mockito (2,041, 672 verified), hoplite (21); spock-example's exact answer has 0 of 3 verified.
+- **Loses to the Java-only jk** (where both did the step): commons-text's test 18.5 against
+  17.8 s and commons-lang's 93.7† against 92.7† s (both one run, under 5%); `build -S` walls where
+  the Java-only jk's import had already resolved (its import 56–62 s against 4 s on assertj):
+  assertj 23.2 against 13.7–14.4 s, spring-petclinic 24.3 against 17.3 s, spock-example 4.3
+  against 2.0–2.3 s (import and build together the Go jk wins all three); hoplite's import 89.3
+  against 82.3–84.3 s; mockito's build peak 1,400 against 1,248–1,332 MiB; assertj's test peak
+  2,972 against 2,475–2,657 MiB (the Java-only jk red there, 17668/54/8). It does not build or test
+  commons-io (test), gson, jackson-core, guava (no JDK 24 in its feed), hoplite or mockito (test).
+- **Loses to the project's own tool on wall:** guava's test 744 s against Maven's 474 s; gson's
+  16.4† against 9.1† s (both red); quarkus (not built); the Go rows by 0.2–1.3 s in test and
+  0.1–2.0 s in build. Every other JVM row's build and test is faster than its tool's.
+- **Over the project's own tool's peak** (test): commons-io 1.7 against 0.6 GiB, guava 5.0
+  against 4.5–4.7 GiB, assertj 2.9 against 2.5–3.3 GiB, commons-collections 1.8 against 1.5 GiB,
+  jackson-core 2.2 against 2.0 GiB, gson 1.0† against 0.5† GiB, and the Go rows (sentry-go 0.7
+  against 0.5, helm 4.1 against 3.9, cobra, go-sqlite3, caddy by 0.05–0.1 GiB); (build)
+  commons-lang 1.9 against 1.5 GiB, commons-collections 1.2 against 0.9 GiB (lint included, which
+  Maven's `package` does not run), helm 1.9 against 1.2 GiB.
 
+**Against the previous clean run** (`c7ae8ff`, the same box): commons-lang's test 160 → 94 s
+(one failure more, the daemon thread), commons-collections' 90 → 57 s, commons-text's 22.5 →
+18.5 s, spring-petclinic's 15.3 → 10.3 s, hoplite's 33.6 → 17.4 s and 4.0 → 2.3 GiB (now under
+Gradle's in both), mockito-core's 85 → 45 s; assertj green (was 51 failed), guava's tests complete
+(were stopped at 227,767 cases; jkd was killed in later runs) with its guard now reaching the
+compile, gson 7 → 2 failed; jackson-core's test peak 1.6 → 2.2 GiB (now over Maven's).
 
-### The rows this branch changes, on this branch
+**Fixed on main after this table** (not re-measured on `bocaminipc-2`; the cells above stay the
+clean run's on `96a567b8`):
 
-The Go jk alone re-run on branch `walls2` (`f9004e4c`: the tests' JDK, the test split, one Kotlin
-compiler JVM, the host pin and child-lease clamp, Checkstyle's files) on the same box right after
-the run above, the reference and Java-only jk cells kept from it; rendered by
-`TestRealProjectsTable` from those results. Loads were higher (3–27: another worker's scoreboard
-shared the box), so a jk wall here against a cell of the run above is weak evidence; the
-alternating pairs are in `e2e/BENCH.md` "Branch `walls2`".
-
-| project | shape | import | build | test: passed/failed/skipped (reference) | graph answer | guard | test wall: jk / reference / Java-only jk (load) | test peak: jk / reference / Java-only jk |
-|---|---|---|---|---|---|---|---|---|
-| commons-lang | Maven, one module, 96k test cases | pass (report: 32 items, 22 not mapped) | pass | **fails**: test testCalendarTimezoneRespected(java.util.TimeZone) [115] sun.util.calendar.ZoneInfo[id="America/Edmonton",offset=... 85478/9/15 on temurin-17.0.21 (maven fails 85475/9/17) | exact: 12 sites, 12 verified, complete | pass (the project declares no guards) | 121.2 s† / 167.3 s† / — (11 / 1 / —) | 2.5 GiB† / 2.1 GiB† / — |
-| commons-text | Maven, one module | pass (report: 28 items, 19 not mapped) | as imported **fails**: File length is 2,961 lines (max allowed is 2,000). [FileLength]; pass (after dropping [java.lint] from 1 manifests (failed as imported)) | pass 1832/0/6 on temurin-17.0.21 (maven pass 1833/0/5) | exact: 96 sites, 96 verified, complete | pass (the project declares no guards) | 24.8 s / 28.3 s / 17.7 s (8 / 2 / 3) | 2.5 GiB / 3.0 GiB / 2.7 GiB |
-| commons-io | Maven, one module | pass (report: 30 items, 22 not mapped) | as imported **fails**: This class has only private constructors and may be final [ClassWithOnlyPrivateConstructorsShouldBeFinal]; pass (after dropping [java.lint] from 1 manifests (failed as imported)) | pass 6274/0/26 on temurin-17.0.21 (maven pass 6274/0/26) | exact: 57 sites, 57 verified, complete | pass (the project declares no guards) | 199.6 s / 300.5 s / 3.1 s† (7 / 2 / 3) | 1.6 GiB / 0.6 GiB / 0.8 GiB† |
-| commons-collections | Maven, one module | pass (report: 28 items, 21 not mapped) | pass | pass 17949/0/82 on temurin-17.0.21 (maven pass 17949/0/75) | exact: 7 sites, 7 verified, complete | pass (the project declares no guards) | 62.9 s / 123.0 s / 62.5 s (5 / 2 / 1) | 1.8 GiB / 1.8 GiB / 2.2 GiB |
-| mockito | Gradle Kotlin DSL, multi-project (Java, Kotlin and Groovy tests) | pass (report: 55 items, 30 not mapped) | pass | **fails**: test org.mockito.internal.creation.bytebuddy.InlineDelegateByteBuddyMockMakerTest testMockDispatcherIsRelocated(org.m... 2213/1/74 on temurin-17.0.21 (gradle pass 2199/0/75) | mixed: 2041 sites, 672 verified, **not complete** | pass (the project declares no guards) | 67.1 s† / 92.0 s / 4.6 s† (27 / 3 / 3) | 1.1 GiB† / 5.1 GiB / 0.9 GiB† |
-| hoplite | Gradle Kotlin DSL, multi-project, Kotlin | pass (report: 7 items, 0 not mapped) | pass | **fails**: test com.sksamuel.hoplite.resolver.validator.HostnameValidatorTest SpecInstantiationException failed: 263/4/0 on temurin-17.0.21 (gradle fails 263/4/0) | mixed: 21 sites, 21 verified, **not complete** | pass (the project declares no guards) | 18.6 s† / 29.9 s† / — (3 / 7 / —) | 2.4 GiB† / 3.1 GiB† / — |
-| spock-example | Gradle Groovy DSL, Groovy (Spock) | pass (report: 5 items, 3 not mapped) | pass | pass 40/0/0 on temurin-17.0.21 (gradle pass 40/0/0) | exact: 3 sites, 0 verified, **not complete** | pass (the project declares no guards) | 4.6 s / 9.0 s / 5.8 s (13 / 6 / 5) | 0.6 GiB / 0.9 GiB / 1.2 GiB |
-
-hoplite's test is now under Gradle's in wall and peak (18.6 s, 2.4 GiB against 29.9 s, 3.1 GiB),
-commons-collections level with the Java-only jk (62.9 against 62.5 s, load 5 against 1).
-commons-text's first test still **loses to the Java-only jk here** (24.8 against 17.7 s at load 8
-against 3; under `taskset -c 0-6` at load 4 the pair was 12.4–13.3 s against main's 19.3–20.1 s).
+- guava's tests: 8 failures → 1 with fix 39 (Surefire's excludes imported; branch `excludes`,
+  main `a003a90b`): 1,723,779/1/519, measured on BocaBox; → 0 with fix 40 (a workspace member wins
+  over a published jar; branch `member-wins`, main `afd33403`): 1,723,780/0/519, Maven's counts
+  exactly, measured on BocaBox (tickets 38 and 50 fixed). guava's guard still fails there on
+  guava-gwt (ticket 53).
+- mockito-core's test: 2213/1/74 → 2213/0/74, exit 0, with fix 39 (the tests read the jar; branch
+  `excludes`, main `a003a90b`), measured on BocaBox (ticket 48 fixed).
 
 Each row's cause as the earlier branches found it, in one line (the numbers are the tickets below; "fix n" the fixes; the run above supersedes their figures):
 
@@ -631,3 +638,14 @@ JK-PKE6F passed 3 times each beside a 24-thread burner (load 26) and beside a 4 
 51. **mockito's sibling modules read mockito-core's classes, Gradle hands them its jar.** The
     `on-jar` of branch `excludes` covers a member's own tests; a sibling's test classpath (Gradle:
     mockito-core's jar for mockito-junit-jupiter) is still the classes tree. Not measured.
+52. **Tests run on a daemon thread** (JK-GETMB; branch `board`'s run, commons-lang): the test runner's
+    `TestThread` starts the tests' thread with `setDaemon(true)`, so a thread a test makes with
+    `new Thread()` is a daemon; `BasicThreadFactoryTest.testNewThreadNoDaemonFlag` fails ("A
+    daemon thread ==> expected: <false> but was: <true>", BasicThreadFactoryTest.java:253), which
+    Maven and the Java-only jk pass. The tests' thread should be a non-daemon (the JVM's exit is
+    the runner's `System.exit`).
+53. **A POM's `maven-compiler-plugin` `<excludes>` are not imported** (JK-XZP48; guava-gwt:
+    `**/ForceGuavaCompilation*`, `**/DummyJavadocClass*`): `jk guard`, which builds every member,
+    fails compiling guava-gwt's `ForceGuavaCompilationEntryPoint.java:19` ("cannot find symbol
+    class EntryPoint, package com.google.gwt.core.client": gwt-user is a test dependency). Near
+    ticket 38 (Surefire's excludes).

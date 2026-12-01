@@ -1558,6 +1558,17 @@ scale replaces the linear prediction from smaller runs. Not done: the prediction
 larger split (assertj's six JVMs reserved 5.3–6.3 GiB) and the rerun's race on one file under the
 working directory (JK-MRAHG, two assertj-core classes; 63–77 failures in every rerun measured).
 
+Branch `board` (worker S30, 2026-12-01; `docs/scoreboard.md` "The table", `e2e/BENCH.md` "Branch
+`board`"): the clean scoreboard on main `96a567b8`, all eighteen projects and every system on
+`bocaminipc-2`, one run each, no cell carried from a branch. The harness now builds the Java-only
+jk's strict javadoc lenient after recording the failure (commons-lang's Java-only jk row: 92.7 s,
+85478/9/15), stops the Go jk's jkd when its turn ends, and reads a failing test step's error from
+its events file. Found: the tests run on a daemon thread (commons-lang's
+`testNewThreadNoDaemonFlag`, scoreboard ticket 52, JK-GETMB); a POM's compiler `<excludes>` are
+not imported (guava's guard, ticket 53, JK-XZP48). The table's guava (8 failures) and mockito-core
+(1) cells are `96a567b8`'s: both fixed on main since (fixes 39 and 40, branches `excludes` and
+`member-wins`, measured on BocaBox), not yet re-measured on `bocaminipc-2`.
+
 **The graph's memory** (branch `graph-disk`; `e2e/BENCH.md`, "The graph's memory"; in-process
 figures). Done: Go's syntactic tier parses with `go/parser` (650 files: 0.13–0.17 s and a 20 MiB
 heap against tree-sitter's 1.5–1.7 s and ~900 MiB), so indexing this repository peaks at 247–258

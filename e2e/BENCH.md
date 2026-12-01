@@ -4318,4 +4318,35 @@ from the class path; a fresh lock's guava-tests section keeps one published Guav
 processor path only (Error Prone's; it was 33.4.8 there, raised by the test graph). **Possible loss**: the sampled tree peak 218 MiB higher (one run each, loads 3.8 against
 1.9; nothing in the change adds to the test JVMs). guava's guard step fails on guava-gwt's
 `ForceGuavaCompilationEntryPoint` (gwt-user is a test dependency; guava's POM excludes that source
-from compilation, import note 23), as before.
+from compilation, import note 23; scoreboard ticket 53, JK-XZP48), as before.
+
+## Branch `board`: the clean scoreboard on main `96a567b8` (2026-12-01, worker S30)
+
+`TestRealProjects`, all eighteen, every system (Go jk, the project's own tool, the Java-only jk
+0.60.0), one project at a time from fresh private homes on `bocaminipc-2` (7 CPUs, about 20 GiB,
+nothing else running: loads 1–5 for the JVM rows, 2–8 for the Go rows), 2026-11-30 22:51 –
+2026-12-01 00:26 UTC; Maven 3.9.11, Temurin 17.0.21, 21.0.12.1 and 25.0.5, Gradle `--no-scan`.
+The table is `docs/scoreboard.md`'s, rendered by `TestRealProjectsTable`; **one run each** (the
+reference and Java-only jk arms of assertj, guava, mockito, hoplite and spock-example run twice:
+the Go jk's jkd had kept indexing beside the first). The test step, Go jk / own tool / Java-only jk:
+
+| project | test wall, s | test peak, MiB | cases, Go jk (own tool) |
+|---|---|---|---|
+| commons-lang | 93.7† / 168.5† / 92.7† | 2,316 / 2,377 / 2,580 | 85477/10/15 (85475/9/17) |
+| commons-text | 18.5 / 28.3 / 17.8 | 2,305 / 3,155 / 3,043 | 1832/0/6 (1833/0/5) |
+| commons-io | 174.3 / 300.4 / red | 1,754 / 622 / — | 6274/0/26 (6274/0/26) |
+| commons-collections | 57.0 / 121.5 / 59.3 | 1,802 / 1,585 / 2,119 | 17949/0/82 (17949/0/75) |
+| jackson-core | 18.2 / 29.3 / red | 2,214 / 1,997 / — | 1472/0/2 (1472/0/2) |
+| assertj | 44.8 / 60.2, 60.6 / 48.7†, 50.0† | 2,972 / 2,596, 3,291 / 2,475†, 2,657† | 20511/0/36 (20498/0/46) |
+| guava | 744.3† / 474.1, 473.9 / red | 5,143 / 4,656, 4,774 / — | 1723824/8/520 (1723780/0/519) |
+| spring-petclinic | 10.3 / 16.6 / 12.3 | 904 / 961 / 1,659 | 77/0/3 (77/0/0) |
+| mockito-core | 44.5† / 70.7, 68.7 / red | 1,401 / 4,761, 4,740 / — | 2213/1/74 (2199/0/75) |
+| hoplite | 17.4† / 22.1†, 21.3† / red | 2,362 / 3,214, 3,231 / — | 263/4/0 (263/4/0) |
+| spock-example | 2.5 / 6.2, 7.0 / 4.7, 4.5 | 572 / 953, 973 / 1,269, 1,204 | 40/0/0 (40/0/0) |
+
+The Go rows (test wall, Go jk / `go test`): cobra 3.1 / 2.8 s, go-sqlite3 29.7 / 29.4, sentry-go
+4.5† / 4.3†, caddy 16.1† / 15.2†, helm 45.2 / 43.9† (one timing case of helm's failed under
+`go test` at load 7). Losses and the run's judgment: `docs/scoreboard.md` "What this run says".
+This run is main `96a567b8`, before branches `excludes` and `member-wins` (above, BocaBox): guava's
+8 failures and mockito-core's 1 here are fixed on main since (guava 1,723,780/0/519, mockito-core
+2,213/0/74 on BocaBox), not yet re-measured on `bocaminipc-2`.
