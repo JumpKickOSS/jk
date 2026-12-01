@@ -138,6 +138,34 @@ junit-jupiter = "6.1.3"
 	if st := stepStatuses(t, r.stdout); r.code != 0 || st[enhance] == "succeeded" {
 		t.Errorf("a no-op build ran the enhancer again (%v): %s", st, r)
 	}
+	// The first jk test after the build replays both members' results.
+	r = e.jk(dir, "-O", "jsonl", "test")
+	if got := testStatuses(t, r.stdout); r.code != 0 || got["model"] != "cached" || got["app"] != "cached" {
+		t.Errorf("the first jk test after jk build: test steps %v, want both cached\n%s", got, notCachedLines(r.stdout+r.stderr))
+	}
+	// A body edit changes the enhanced class: the planned key moves, both suites run again.
+	book := filepath.Join(dir, "model/src/main/java/shelf/model/Book.java")
+	src, err := os.ReadFile(book)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeAll(t, book, strings.Replace(string(src), "return title;", "return title == null ? \"\" : title;", 1))
+	r = e.jk(dir, "-O", "jsonl", "test")
+	if got := testStatuses(t, r.stdout); r.code != 0 || got["model"] != "succeeded" || got["app"] != "succeeded" {
+		t.Errorf("after an edit of the enhanced entity: test steps %v, want both run again\n%s", got, r)
+	}
+}
+
+// testStatuses maps each member to its java:test step's status in a -O jsonl run.
+func testStatuses(t *testing.T, out string) map[string]string {
+	t.Helper()
+	got := map[string]string{}
+	for k, v := range stepStatuses(t, out) {
+		if m, _, ok := strings.Cut(k, " "); ok && strings.HasSuffix(k, "java:test") {
+			got[m] = v
+		}
+	}
+	return got
 }
 
 // JavaFX's OpenJFX modules through jkd ([java.javafx] modules, docs/user/java/README.md): the
