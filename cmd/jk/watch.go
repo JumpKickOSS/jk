@@ -3,16 +3,13 @@ package main
 import (
 	"context"
 	"fmt"
-	"io/fs"
 	"os"
 	"os/exec"
-	"path/filepath"
-	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"jumpkick.build/jk/internal/cli/args"
+	"jumpkick.build/jk/internal/fswatch"
 	"jumpkick.build/jk/internal/tui"
 	"jumpkick.build/jk/protocol"
 )
@@ -20,19 +17,12 @@ import (
 // jk watch build|test|run: run the verb, then again whenever a file of the workspace changes. A
 // change while a job runs cancels it and starts over; changes are gathered until the tree has
 // been quiet for the debounce. watch run builds, starts the program, and on a change stops it,
-// builds and starts it again. The watcher polls file stamps (no file-event dependency, the same
-// on every OS); it skips the output trees, version control, dot directories, the lock (jkd
-// writes it) and editors' backup files.
+// builds and starts it again. The watcher polls file stamps (internal/fswatch).
 
 const (
 	defaultDebounce = 150 * time.Millisecond
-	watchPoll       = 250 * time.Millisecond
 	programGrace    = 2 * time.Second
 )
-
-// watchSkipDirs are directories never watched: outputs and tools' state (workspace.DefaultPrune
-// and version control).
-var watchSkipDirs = []string{"target", "node_modules", "build", "out", "dist", ".git", ".hg", ".svn", ".jj"}
 
 func (c *client) watchCommand() *args.Command {
 	debounce := args.Value("<MS>", "Quiet time after a change before running (default 150)", "--debounce-ms").Validate(func(v string) string {
@@ -59,112 +49,10 @@ func (c *client) watchCommand() *args.Command {
 	}
 }
 
-// watcher reports changes under a root.
-type watcher interface {
-	// Wait blocks until something changed (the changed paths), or ctx ends.
-	Wait(ctx context.Context) ([]string, error)
-}
-
-// pollWatcher compares file stamps (size, mtime) every interval.
-type pollWatcher struct {
-	root     string
-	interval time.Duration
-	last     map[string]stamp
-}
-
-type stamp struct {
-	size int64
-	mod  int64
-}
-
-func newPollWatcher(root string) *pollWatcher {
-	w := &pollWatcher{root: root, interval: watchPoll}
-	w.last = w.scan()
-	return w
-}
-
-func watchSkip(rel string, d fs.DirEntry) bool {
-	name := d.Name()
-	if d.IsDir() {
-		return rel != "." && (strings.HasPrefix(name, ".") || slices.Contains(watchSkipDirs, name))
-	}
-	return name == "jk-lock.toml" || strings.HasSuffix(name, "~") || strings.HasSuffix(name, ".swp") ||
-		strings.HasPrefix(name, ".#") || (strings.HasPrefix(name, "#") && strings.HasSuffix(name, "#"))
-}
-
-func (w *pollWatcher) scan() map[string]stamp {
-	out := map[string]stamp{}
-	_ = filepath.WalkDir(w.root, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return nil
-		}
-		rel, _ := filepath.Rel(w.root, p)
-		if watchSkip(rel, d) {
-			if d.IsDir() {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if d.Type().IsRegular() {
-			if fi, err := d.Info(); err == nil {
-				out[filepath.ToSlash(rel)] = stamp{fi.Size(), fi.ModTime().UnixNano()}
-			}
-		}
-		return nil
-	})
-	return out
-}
-
-func (w *pollWatcher) Wait(ctx context.Context) ([]string, error) {
-	for {
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-time.After(w.interval):
-		}
-		now := w.scan()
-		var changed []string
-		for p, s := range now {
-			if o, ok := w.last[p]; !ok || o != s {
-				changed = append(changed, p)
-			}
-		}
-		for p := range w.last {
-			if _, ok := now[p]; !ok {
-				changed = append(changed, p)
-			}
-		}
-		w.last = now
-		if len(changed) > 0 {
-			slices.Sort(changed)
-			return changed, nil
-		}
-	}
-}
-
-// settle gathers changes until none arrives for quiet.
-func settle(ctx context.Context, w watcher, first []string, quiet time.Duration) ([]string, error) {
-	all := slices.Clone(first)
-	for quiet > 0 {
-		qctx, cancel := context.WithTimeout(ctx, quiet)
-		more, err := w.Wait(qctx)
-		cancel()
-		if err != nil {
-			if ctx.Err() != nil {
-				return nil, ctx.Err()
-			}
-			break // quiet for the whole debounce
-		}
-		all = append(all, more...)
-	}
-	slices.Sort(all)
-	return slices.Compact(all), nil
-}
-
 // watchLoop runs once, then again on each settled change; a change while a run is in flight
 // cancels it. It returns when stop is closed or a run says the user interrupted it.
 type watchLoop struct {
-	w        watcher
+	w        fswatch.Watcher
 	debounce time.Duration
 	// run runs the verb once under ctx (cancelled by a change); interrupted says the user
 	// stopped it.
@@ -234,7 +122,7 @@ func (l *watchLoop) loop(ctx context.Context) int {
 			}
 		case ch := <-changes:
 			cancelWatch()
-			l.note(fmt.Sprintf("%s changed: cancelling the %s in flight", describeChanges(ch), l.verb))
+			l.note(fmt.Sprintf("%s changed: cancelling the %s in flight", fswatch.Describe(ch), l.verb))
 			cancelRun()
 			<-done
 			changed = ch
@@ -246,22 +134,11 @@ func (l *watchLoop) loop(ctx context.Context) int {
 		}
 		cancelRun()
 		first = false
-		all, err := settle(ctx, l.w, changed, l.debounce)
+		all, err := fswatch.Settle(ctx, l.w, changed, l.debounce, 0)
 		if err != nil {
 			return tui.ExitInterrupted
 		}
-		l.note(describeChanges(all) + " changed: running " + l.verb)
-	}
-}
-
-func describeChanges(ps []string) string {
-	switch len(ps) {
-	case 0:
-		return "nothing"
-	case 1:
-		return ps[0]
-	default:
-		return fmt.Sprintf("%s and %d more", ps[0], len(ps)-1)
+		l.note(fswatch.Describe(all) + " changed: running " + l.verb)
 	}
 }
 
@@ -312,7 +189,7 @@ func (c *client) watch(ctx context.Context, inv *args.Invocation, verb, title st
 		prog = nil
 	}
 	defer stopProgram()
-	l := &watchLoop{w: newPollWatcher(root), debounce: debounce, note: note, stop: stop, verb: verb,
+	l := &watchLoop{w: fswatch.NewPoller(root, fswatch.DefaultInterval), debounce: debounce, note: note, stop: stop, verb: verb,
 		run: func(ctx context.Context) (int, bool) {
 			stopProgram()
 			restore := c.handleSignals(func(os.Signal) { stopOnce() })

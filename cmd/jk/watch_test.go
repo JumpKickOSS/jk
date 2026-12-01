@@ -2,8 +2,6 @@ package main
 
 import (
 	"context"
-	"os"
-	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -71,36 +69,4 @@ func TestWatchLoopCancelsAndReruns(t *testing.T) {
 	if cancelled != 1 || runs != 3 {
 		t.Fatalf("runs %d, cancelled %d; notes %q", runs, cancelled, notes)
 	}
-}
-
-// The poll watcher sees an edit, a new file and a removal, and ignores the output tree, the lock
-// and dot directories.
-func TestPollWatcher(t *testing.T) {
-	dir := t.TempDir()
-	must := func(err error) {
-		t.Helper()
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
-	must(writeFileT(dir+"/a.go", "a"))
-	w := newPollWatcher(dir)
-	w.interval = 5 * time.Millisecond
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	must(writeFileT(dir+"/target/x.bin", "x"))
-	must(writeFileT(dir+"/jk-lock.toml", "x"))
-	must(writeFileT(dir+"/.idea/w.xml", "x"))
-	must(writeFileT(dir+"/b.go", "b"))
-	got, err := w.Wait(ctx)
-	if err != nil || len(got) != 1 || got[0] != "b.go" {
-		t.Fatalf("%q %v", got, err)
-	}
-}
-
-func writeFileT(p, s string) error {
-	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-		return err
-	}
-	return os.WriteFile(p, []byte(s), 0o644)
 }
