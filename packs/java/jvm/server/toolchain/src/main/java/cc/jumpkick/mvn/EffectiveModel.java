@@ -129,8 +129,11 @@ final class EffectiveModel {
      * reactor} answers parent lookups from sibling POMs before any repository is asked; {@code
      * activeProfiles} are the ids activated by name, as Maven's {@code -P} activates them, beside
      * the ones the POM activates itself; {@code userProperties} are the build's {@code -D} options
-     * ({@link MavenConfig}), which fill a placeholder ahead of the POM's own properties. The bytes pass through jk's hardened XML parser first, so
-     * a DOCTYPE is refused before Maven reads them.
+     * ({@link MavenConfig}), which fill a placeholder ahead of the POM's own properties; {@code jdk}
+     * is the Java feature release the build is read as running on ({@link ImportJdk}): what a
+     * {@code <jdk>} activation and {@code ${java.version}} see, whatever JDK this process runs on.
+     * The bytes pass through jk's hardened XML parser first, so a DOCTYPE is refused before Maven
+     * reads them.
      */
     @SuppressWarnings("deprecation") // StringModelSource is the source type ModelBuildingRequest still takes
     static EffectiveModel build(
@@ -139,7 +142,8 @@ final class EffectiveModel {
             ModelResolver resolver,
             @Nullable ReactorModelResolver reactor,
             List<String> activeProfiles,
-            Properties userProperties) {
+            Properties userProperties,
+            int jdk) {
         PomParser.parseXml(xml);
         DefaultModelBuildingRequest request = new DefaultModelBuildingRequest();
         request.setValidationLevel(ModelBuildingRequest.VALIDATION_LEVEL_MINIMAL);
@@ -148,7 +152,7 @@ final class EffectiveModel {
         // Two phases on purpose: the phase-one model is inherited and interpolated but its BOM
         // imports are still listed, which is how they reach `[platform]` with resolved versions.
         request.setTwoPhaseBuilding(true);
-        request.setSystemProperties(systemProperties());
+        request.setSystemProperties(systemProperties(jdk));
         request.setUserProperties(userProperties);
         request.setModelResolver(resolver);
         request.setWorkspaceModelResolver(reactor);
@@ -195,12 +199,24 @@ final class EffectiveModel {
     /**
      * What Maven's {@code -D} space holds here: the JVM's system properties, plus the platform words
      * an OS-activated profile or os-maven-plugin would set for this host ({@code javafx.platform},
-     * {@code os.detected.classifier}, …), so a classifier spelled with one reads the running host.
+     * {@code os.detected.classifier}, …), so a classifier spelled with one reads the running host;
+     * the Java version properties say {@code jdk}, the JDK the build is read as running on, as a
+     * general-availability JDK of that line reports them ({@code java.version} {@code 21}).
      */
-    private static Properties systemProperties() {
+    static Properties systemProperties(int jdk) {
         Properties props = new Properties();
         props.putAll(System.getProperties());
         HostClassifiers.properties().forEach(props::putIfAbsent);
+        String feature = Integer.toString(jdk);
+        for (String key : List.of(
+                "java.version",
+                "java.specification.version",
+                "java.vm.specification.version",
+                "java.runtime.version",
+                "java.vm.version")) {
+            props.setProperty(key, feature);
+        }
+        props.setProperty("java.class.version", (jdk + 44) + ".0");
         return props;
     }
 

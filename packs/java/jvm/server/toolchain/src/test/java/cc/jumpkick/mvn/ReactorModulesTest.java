@@ -99,7 +99,7 @@ class ReactorModulesTest {
         Cas cas = new Cas(root.resolve("cache"));
         MavenRepo fixture = new MavenRepo("fixture", http.base(), new Http(), cas, RepoCredential.ANONYMOUS, false);
         ReactorModelResolver reactor = new ReactorModelResolver(
-                new RepoModelResolver(RepoGroup.of(fixture), cas), List.of(), new Properties());
+                new RepoModelResolver(RepoGroup.of(fixture), cas), List.of(), new Properties(), ImportJdk.LTS_BASE);
         List<String> visited = new ArrayList<>();
 
         ReactorModules.collect(
@@ -198,7 +198,7 @@ class ReactorModulesTest {
         byte[] rootXml = Files.readAllBytes(rootPom);
         Model rootRaw = EffectiveModel.rawModel(rootXml);
         ReactorModelResolver reactor =
-                new ReactorModelResolver(TestImporters.offline(root).resolver, List.of(), new Properties());
+                new ReactorModelResolver(TestImporters.offline(root).resolver, List.of(), new Properties(), ImportJdk.LTS_BASE);
         List<String> visited = new ArrayList<>();
         List<Path> retainedWhileVisiting = new ArrayList<>();
         ImportReport.Builder report = ImportReport.builder();

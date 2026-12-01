@@ -168,6 +168,24 @@ final class TestPlugins {
         return out;
     }
 
+    /**
+     * The Java line Surefire's {@code <jdkToolchain><version>} asks the tests to run on, as the
+     * effective model interpolates it ({@code ${java.specification.version}} is the JDK the build
+     * is read as running on, {@link ImportJdk}); a range's lower bound. Empty when it names none.
+     */
+    static Optional<Integer> jdkToolchain(Model model) {
+        Optional<Plugin> surefire = PluginFacts.lifecycleBoundPlugin(model, SUREFIRE);
+        if (surefire.isEmpty()) return Optional.empty();
+        for (Xpp3Dom config : PluginFacts.configurations(surefire.get())) {
+            Xpp3Dom toolchain = config.getChild("jdkToolchain");
+            String version = PluginFacts.usable(PluginFacts.child(toolchain, "version"));
+            if (version == null || version.contains("${")) continue;
+            int line = ImportJdk.feature(version);
+            if (line > 0) return Optional.of(line);
+        }
+        return Optional.empty();
+    }
+
     private static boolean ignoresFailures(Model model, String plugin) {
         return PluginFacts.lifecycleBoundPlugin(model, plugin)
                 .map(p -> PluginFacts.configurations(p).stream()

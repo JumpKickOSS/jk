@@ -735,6 +735,36 @@ final class PluginFacts {
         return declared.stream().anyMatch(p -> artifactId.equals(p.getArtifactId()) && bound(p));
     }
 
+    /**
+     * The jar plugin's {@code <excludes>} for the module's own jar, as {@code [jar] exclude}: the
+     * plugin's configuration and its {@code default-jar} execution's (an execution of its own makes
+     * another jar). Globs over entry names in Maven's spelling ({@code **}{@code /Foo*}), which
+     * {@code [jar] exclude} reads alike. Empty when the jar plugin leaves nothing out.
+     */
+    static List<String> jarExcludes(Model model) {
+        Optional<Plugin> jar = lifecycleBoundPlugin(model, JAR);
+        if (jar.isEmpty()) return List.of();
+        List<Xpp3Dom> configs = new ArrayList<>();
+        if (jar.get().getConfiguration() instanceof Xpp3Dom dom) configs.add(dom);
+        for (PluginExecution execution : jar.get().getExecutions()) {
+            if ("default-jar".equals(execution.getId()) && execution.getConfiguration() instanceof Xpp3Dom dom)
+                configs.add(dom);
+        }
+        List<String> out = new ArrayList<>();
+        for (Xpp3Dom config : configs) {
+            Xpp3Dom excludes = config.getChild("excludes");
+            if (excludes == null) continue;
+            for (Xpp3Dom exclude : excludes.getChildren()) {
+                String glob = usable(exclude.getValue());
+                if (glob == null || glob.contains("${")) continue;
+                glob = glob.strip().replace('\\', '/');
+                while (glob.startsWith("/")) glob = glob.substring(1);
+                if (!glob.isEmpty() && !out.contains(glob)) out.add(glob);
+            }
+        }
+        return List.copyOf(out);
+    }
+
     /** The plugin's configuration followed by each execution's, in declaration order. */
     static List<Xpp3Dom> configurations(Plugin plugin) {
         List<Xpp3Dom> out = new ArrayList<>();

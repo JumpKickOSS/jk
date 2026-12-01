@@ -62,6 +62,7 @@ final class ReactorModelResolver implements WorkspaceModelResolver {
     private final ModelResolver repositories;
     private final List<String> activeProfiles;
     private final Properties userProperties;
+    private final int jdk;
     private final Map<String, Entry> byRawGav = new LinkedHashMap<>();
     private final Map<Path, Entry> byFile = new HashMap<>();
     private final Map<Path, CompletableFuture<EffectiveModel>> effective = new ConcurrentHashMap<>();
@@ -72,12 +73,14 @@ final class ReactorModelResolver implements WorkspaceModelResolver {
     /**
      * {@code repositories} answers what the reactor does not: published parents and BOMs; {@code
      * activeProfiles} are the ids every model of the reactor is built with, as under {@code -P}, and
-     * {@code userProperties} its {@code -D} options, which fill a placeholder before any POM does.
+     * {@code userProperties} its {@code -D} options, which fill a placeholder before any POM does;
+     * {@code jdk} is the Java line every model is read as built on ({@link ImportJdk}).
      */
-    ReactorModelResolver(ModelResolver repositories, List<String> activeProfiles, Properties userProperties) {
+    ReactorModelResolver(ModelResolver repositories, List<String> activeProfiles, Properties userProperties, int jdk) {
         this.repositories = repositories;
         this.activeProfiles = List.copyOf(activeProfiles);
         this.userProperties = userProperties;
+        this.jdk = jdk;
     }
 
     /** Register one pom.xml of the reactor; {@code raw} is read, never written, from here on. */
@@ -180,7 +183,7 @@ final class ReactorModelResolver implements WorkspaceModelResolver {
         onStack.add(pomFile);
         try {
             EffectiveModel built = EffectiveModel.build(
-                    read(pomFile), pomFile, repositories.newCopy(), this, activeProfiles, userProperties);
+                    read(pomFile), pomFile, repositories.newCopy(), this, activeProfiles, userProperties, jdk);
             if (memo == null) mine.complete(built);
             return built;
         } catch (RuntimeException | Error e) {

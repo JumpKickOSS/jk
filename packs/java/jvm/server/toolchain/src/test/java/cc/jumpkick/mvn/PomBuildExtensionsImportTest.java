@@ -173,6 +173,7 @@ class PomBuildExtensionsImportTest {
         assertThat(rows)
                 .filteredOn(i -> i.severity() == ImportReport.Severity.WARNING)
                 .extracting(ImportReport.Issue::message)
+                .filteredOn(m -> !m.startsWith("evaluated as JDK"))
                 .singleElement()
                 .asString()
                 .isEqualTo("plugin org.codehaus.mojo:flatten-maven-plugin:1.6.0: flattens the deployed POM; jk publish"

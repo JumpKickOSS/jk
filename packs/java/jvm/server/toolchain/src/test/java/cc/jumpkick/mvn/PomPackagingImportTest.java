@@ -21,6 +21,50 @@ import org.junit.jupiter.api.io.TempDir;
  */
 class PomPackagingImportTest {
 
+    /**
+     * guava-gwt: the jar plugin's {@code <excludes>} are {@code [jar] exclude}, so the jar leaves out
+     * what Maven's leaves out (its ForceGuavaCompilation sources, copied in as resources).
+     */
+    @Test
+    void the_jar_plugins_excludes_are_jar_exclude(@org.junit.jupiter.api.io.TempDir Path tmp) throws Exception {
+        PomImporter.Result result = TestImporters.importXml(tmp, """
+                <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <groupId>org.demo</groupId>
+                  <artifactId>gwt</artifactId>
+                  <version>1.0.0</version>
+                  <build>
+                    <plugins>
+                      <plugin>
+                        <artifactId>maven-jar-plugin</artifactId>
+                        <configuration>
+                          <excludes>
+                            <exclude>**/ForceGuavaCompilation*</exclude>
+                            <exclude>/com/acme/internal/</exclude>
+                          </excludes>
+                        </configuration>
+                        <executions>
+                          <execution>
+                            <id>tests</id>
+                            <goals><goal>test-jar</goal></goals>
+                            <configuration><excludes><exclude>**/*IT.class</exclude></excludes></configuration>
+                          </execution>
+                        </executions>
+                      </plugin>
+                    </plugins>
+                  </build>
+                </project>
+                """);
+
+        JkBuild build = result.jkBuild();
+        assertThat(build.build().jarExclude())
+                .as("the main jar's excludes; the test-jar execution's are another jar's")
+                .containsExactly("**/ForceGuavaCompilation*", "com/acme/internal/");
+        String rendered = JkBuildRenderer.render(build);
+        assertThat(rendered).contains("\n[jar]\nexclude = [\"**/ForceGuavaCompilation*\", \"com/acme/internal/\"]\n");
+        assertThat(JkBuildParser.parse(rendered).build().jarExclude()).isEqualTo(build.build().jarExclude());
+    }
+
     @Test
     void shade_is_the_fat_jar_and_its_rewrites_are_rows(@TempDir Path tempDir) throws Exception {
         PomImporter.Result result = TestImporters.importFixture(tempDir, "plugins", "shade-pom.xml");

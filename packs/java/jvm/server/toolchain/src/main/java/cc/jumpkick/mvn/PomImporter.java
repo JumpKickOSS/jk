@@ -175,21 +175,19 @@ public final class PomImporter {
     public Result importFrom(Path pomXml) throws IOException {
         Path file = pomXml.toAbsolutePath();
         byte[] xml = Files.readAllBytes(file);
-        return watched(() -> importModel(
-                        EffectiveModel.build(
-                                xml, file, resolver.newCopy(), null, activeProfiles, MavenConfig.properties(file)),
-                        remote,
-                        settings,
-                        null,
-                        null)
-                .platformManaged());
+        return watched(() -> {
+            Judged single = singleModel(file, xml, MavenConfig.properties(file));
+            Imported imported = importModel(single.model(), remote, settings, null, null);
+            return withJdkLine(imported, single.jdk(), single.model()).platformManaged();
+        });
     }
 
     /** A POM with no file behind it (an archive's embedded pom.xml): no {@code relativePath} lookup. */
     public Result importFromBytes(byte[] xml) {
         try {
             return watched(() -> importModel(
-                            EffectiveModel.build(xml, null, resolver.newCopy(), null, activeProfiles, new Properties()),
+                            EffectiveModel.build(
+                                    xml, null, resolver.newCopy(), null, activeProfiles, new Properties(), ImportJdk.LTS_BASE),
                             remote,
                             settings,
                             null,
@@ -370,6 +368,9 @@ public final class PomImporter {
                         .withJlink(jlink(em, mainClass, helidon, report)))
                 .build();
         jkBuild = withTestRelease(jkBuild, em.model());
+        jkBuild = withTestJdk(jkBuild, em.model());
+        List<String> jarExclude = PluginFacts.jarExcludes(em.model());
+        if (!jarExclude.isEmpty()) jkBuild = jkBuild.withBuild(jkBuild.build().withJarExclude(jarExclude));
         jkBuild = NullnessImport.map(jkBuild, report);
         jkBuild = withSourceTarget(jkBuild, em.model(), report);
         Map<String, String> manifest = new LinkedHashMap<>(PluginFacts.manifestEntries(em.model()));
@@ -526,21 +527,20 @@ public final class PomImporter {
         Model rootRaw = EffectiveModel.rawModel(rootXml);
         Properties userProperties = MavenConfig.properties(rootFile);
         if (!ReactorModules.declaresModules(rootRaw)) {
-            Result single = importModel(
-                            EffectiveModel.build(
-                                    rootXml, rootFile, resolver.newCopy(), null, activeProfiles, userProperties),
-                            remote,
-                            settings,
-                            null,
-                            null)
+            Judged judged = singleModel(rootFile, rootXml, userProperties);
+            Result single = withJdkLine(
+                            importModel(judged.model(), remote, settings, null, null), judged.jdk(), judged.model())
                     .platformManaged();
             return new WorkspaceImportResult(
                     single.jkBuild(), Map.of(), single.report(), Set.of(rootFile), List.copyOf(machineCredentials));
         }
 
         ImportReport.Builder report = ImportReport.builder();
+        ImportJdk jdk = reactorJdk(rootFile, rootXml, rootRaw, userProperties);
+        int jdkLine = report.size();
         reportUnknownProfiles(rootRaw, report);
-        ReactorModelResolver reactor = new ReactorModelResolver(resolver, activeProfiles, userProperties);
+        ReactorModelResolver reactor = new ReactorModelResolver(resolver, activeProfiles, userProperties, jdk.feature());
+        List<String> activated = new ArrayList<>();
         // Each module is imported as the walk reaches it and its effective model is dropped right
         // after: what stays of a module is its JkBuild and its rows.
         Map<String, Imported> imported = new LinkedHashMap<>();
@@ -553,6 +553,8 @@ public final class PomImporter {
         ReactorManaged reactorManaged = new ReactorManaged();
         ReactorModules.Reactor found =
                 ReactorModules.collect(rootFile, rootXml, rootRaw, reactor, report, (leaf, model) -> {
+                    List<String> here = ImportJdk.activatedHere(model);
+                    if (!here.isEmpty()) activated.add(leaf.path() + ": " + String.join(", ", here));
                     Imported child = importModel(model, remote, settings, inherited, hoistedManaged);
                     imported.put(leaf.path(), child);
                     reactorSupplied.put(leaf.path(), child.reactorSupplied());
@@ -561,6 +563,9 @@ public final class PomImporter {
                 });
         List<ReactorModules.Leaf> leaves = found.modules();
         EffectiveModel rootModel = reactor.effective(rootFile);
+        List<String> atRoot = ImportJdk.activatedHere(rootModel);
+        if (!atRoot.isEmpty()) activated.addFirst("pom.xml: " + String.join(", ", atRoot));
+        report.insertWarning(jdkLine, jdk.reportLine(activated));
         reactorManaged.add(
                 rootModel.model().getGroupId() + ":" + rootModel.model().getArtifactId(), rootModel);
         for (ReactorModules.Leaf bom : found.boms()) reactorManaged.add(bom.ga(), reactor.effective(bom.pomFile()));
@@ -670,6 +675,60 @@ public final class PomImporter {
         Map<String, String> ga = new LinkedHashMap<>();
         for (ReactorModules.Leaf bom : boms) ga.put(bom.ga(), bom.path());
         return ga;
+    }
+
+    /** A POM's effective model as built on the JDK the import judged it to run on, and that JDK. */
+    private record Judged(EffectiveModel model, ImportJdk jdk) {}
+
+    /**
+     * A POM without modules read as on its JDK ({@link ImportJdk}): the declared runtime, else its
+     * levels as read on the oldest LTS, built again on the JDK they pick when that is another.
+     */
+    private Judged singleModel(Path file, byte[] xml, Properties userProperties) {
+        Path dir = Objects.requireNonNull(file.getParent());
+        ImportJdk named = ImportJdk.declaredRuntime(dir).orElse(null);
+        int first = named != null ? named.feature() : ImportJdk.LTS_BASE;
+        EffectiveModel probe =
+                EffectiveModel.build(xml, file, resolver.newCopy(), null, activeProfiles, userProperties, first);
+        if (named != null) return new Judged(probe, named);
+        ImportJdk.Levels levels = new ImportJdk.Levels();
+        levels.add(probe.model(), "pom.xml");
+        ImportJdk jdk = levels.decide();
+        if (jdk.feature() == first) return new Judged(probe, jdk);
+        return new Judged(
+                EffectiveModel.build(xml, file, resolver.newCopy(), null, activeProfiles, userProperties, jdk.feature()),
+                jdk);
+    }
+
+    /**
+     * The JDK a reactor is read as built on ({@link ImportJdk}): the declared runtime, else the
+     * levels every module declares when the reactor is walked on the oldest LTS.
+     */
+    private ImportJdk reactorJdk(Path rootFile, byte[] rootXml, Model rootRaw, Properties userProperties)
+            throws IOException {
+        Optional<ImportJdk> named = ImportJdk.declaredRuntime(Objects.requireNonNull(rootFile.getParent()));
+        if (named.isPresent()) return named.get();
+        ImportJdk.Levels levels = new ImportJdk.Levels();
+        ReactorModelResolver probe =
+                new ReactorModelResolver(resolver, activeProfiles, userProperties, ImportJdk.LTS_BASE);
+        ReactorModules.collect(
+                rootFile, rootXml, rootRaw, probe, ImportReport.builder(), (leaf, model) -> levels.add(model.model(), leaf.path()));
+        levels.add(probe.effective(rootFile).model(), "pom.xml");
+        return levels.decide();
+    }
+
+    /** {@code imported} with the line saying which JDK its POM was read as built on first in its report. */
+    private static Imported withJdkLine(Imported imported, ImportJdk jdk, EffectiveModel em) {
+        List<String> here = ImportJdk.activatedHere(em);
+        ImportReport.Builder report = ImportReport.builder()
+                .warning(jdk.reportLine(here.isEmpty() ? List.of() : List.of("pom.xml: " + String.join(", ", here))));
+        for (ImportReport.Issue issue : imported.report().issues()) report.add(issue);
+        return new Imported(
+                imported.jkBuild(),
+                report.build(),
+                imported.platformSupplied(),
+                imported.bomSupplied(),
+                imported.reactorSupplied());
     }
 
     /**
@@ -813,6 +872,23 @@ public final class PomImporter {
                     "<source>/<target> without <release>: [javac] source-target = true, compiled with -source/-target"
                             + " against the build JDK's API as Maven does (--release would hide the JDK's newer and internal APIs)");
         return build.withBuild(build.build().withJavac(build.build().javac().withSourceTarget(true)));
+    }
+
+    /**
+     * {@code [test] jdk} from Surefire's {@code <jdkToolchain>}: the tests' JDK apart from the
+     * compile's {@code <toolchains>} one (the {@code jdk} table), as Maven runs them (guava: compiled
+     * on 24, tested on the JDK Maven runs on). Not written when it is the toolchain's line, nor
+     * without a toolchain when the tests' own level asks for that line anyway.
+     */
+    private static JkBuild withTestJdk(JkBuild build, Model model) {
+        Optional<Integer> line = TestPlugins.jdkToolchain(model);
+        if (line.isEmpty()) return build;
+        String compile = build.project().jdk();
+        int compileLine = compile == null ? 0 : ImportJdk.feature(compile);
+        if (line.get() == compileLine) return build;
+        int level = Math.max(build.build().javac().testRelease(build.project().java()), JavaRelease.FLOOR);
+        if (compile == null && line.get() <= level) return build;
+        return build.withBuild(build.build().withTestJdk(Integer.toString(line.get())));
     }
 
     private static JkBuild withTestRelease(JkBuild build, Model model) {

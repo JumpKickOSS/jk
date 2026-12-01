@@ -84,6 +84,23 @@ public final class ImportReport {
             return this;
         }
 
+        /** Adds an issue as it stands. */
+        public Builder add(Issue issue) {
+            issues.add(issue);
+            return this;
+        }
+
+        /** A warning placed at {@code index}: a line that belongs before the rows added since. */
+        public Builder insertWarning(int index, String message) {
+            issues.add(Math.min(Math.max(index, 0), issues.size()), new Issue(Severity.WARNING, message));
+            return this;
+        }
+
+        /** How many issues are listed so far. */
+        public int size() {
+            return issues.size();
+        }
+
         public ImportReport build() {
             return new ImportReport(issues);
         }
