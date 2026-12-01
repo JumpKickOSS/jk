@@ -526,7 +526,11 @@ did not need, or a JVM sized for a life it does not have.
   was, a download report routed to the step whose thread made it (the host's stdout is jkd's
   channel). `ChildEnv`, shared with the loader, tells the run of every process the plugin starts on
   its thread, so a cancelled step still kills its tool (the `testmem` guarantee) and the step's
-  memory is read. An idle JVM costs 40-44 MiB whatever its flags (serial collector, C1, small
+  memory is read. Once cancelled, a tool the plugin starts later is killed as it starts and the
+  step's thread is interrupted, so a plugin waiting on anything else returns too and holds no
+  thread or lease (`InHostCancelTest`, a fixture plugin loaded as lint's is). The list is closed:
+  only jk's own `lint` and `quarkus`, from the jars laid down beside the pack; any other plugin,
+  a third party's or a workspace's, is forked. An idle JVM costs 40-44 MiB whatever its flags (serial collector, C1, small
   stacks: 4 MiB less), so removing the process was the only lever. `JK_PACK_PLUGINS_IN_HOST=0`
   forks them as before.
 - **A plugin step's processes are leased by what they held.** A plugin step reported no

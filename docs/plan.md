@@ -2342,8 +2342,10 @@ JK-25CJB, JK-8EJCM):
 JK-6AB2S; `docs/design/leases.md` section 13, `e2e/BENCH.md` "Branch `stepcost`").
 - *One process per plugin step.* jk's lint and Quarkus plugins, whose workers only fork their tool,
   run in the pack host (`PH/InHostPlugins`: their own class loader, loaded once; `ChildEnv` tells
-  the run of each process it starts, killed on cancel); `JK_PACK_PLUGINS_IN_HOST=0` forks them as
-  before (`TestJavaLint` fails on the forked shape).
+  the run of each process it starts, killed on cancel, a later one as it starts, the step's thread
+  interrupted: `InHostCancelTest`); only jk's `lint` and `quarkus` (a closed list; any other plugin
+  is forked); `JK_PACK_PLUGINS_IN_HOST=0` forks them as before (`TestJavaLint` fails on the forked
+  shape).
 - *Leases learn plugin steps.* A plugin step reports its processes' peak, descendants included
   (`childPeakBytes`); jkd reserves that next time instead of the declared 704 MiB.
 - *JVMs sized for their life.* Lint tools on the serial collector; Quarkus's closure, augmentation

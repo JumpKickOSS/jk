@@ -5197,3 +5197,14 @@ s (were 17.7-18.0 and 5.2-5.7), the augmentation 2.2 s.
   steps are 6.7-7.5 s of it.
 - commons-collections' member wall, 9.6-10.0 against 9.3-9.5 s (one Checkstyle step: +0.3-0.5 s,
   not explained by its CPU, 11.3-11.5 against 10.3-10.8 s).
+
+**After the rebase onto main `6ee3d005`** (Fedora desktop, 24 threads, 30 GiB, other workers
+beside; `TestRealProjects/commons-io` with `JK_E2E_SCOREBOARD_UNTIL=build`, one run each,
+alternated): the build as imported in the pack host 18.9 s, 1,520 MiB (load 6.3) and 15.6 s, 1,378
+MiB (5.2); with `JK_PACK_PLUGINS_IN_HOST=0` 22.8 s, 1,685 MiB (5.5) and 15.4 s, 1,594 MiB (4.5).
+The peak holds four JVMs against seven (the three plugin workers gone): 165-215 MiB less, walls
+level. Both arms carry the branch's serial-collector tool flags, so this is the in-host share
+alone; on this machine the tools' heaps are larger than on `bocaminipc-1` (its 1,008-1,018). The
+self-host build after the rebase: cold 37.2 s, tree peak 2,151 MiB (load 10.0; main's last 36.3 s,
+2,017), no-op 0.215 s, body edit 0.48 s, ABI edit 10.0 s. The pack host at rest after one Checkstyle
+build and after ten (an edit each, each run in the host): 216 and 220 MiB.
