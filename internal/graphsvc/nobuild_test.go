@@ -197,3 +197,46 @@ func TestLeftOutByTheCompileIsNoBuild(t *testing.T) {
 		t.Errorf("awaiting a compile: %v", v.Uncompiled)
 	}
 }
+
+// A package a passing compile left out whole (a manifest's exclude glob over a directory: no file
+// of it compiled, so no report covers its directory) is one no build compiles when its pack named
+// the source root it sits under and a report covers files under that root; a test root no report
+// covers still awaits a compile. Without roots the directory rule alone holds, as before.
+func TestLeftOutPackageUnderACompiledRoot(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		roots []string
+		want  bool
+	}{
+		{"roots named", []string{"src", "test"}, true},
+		{"no roots named", nil, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root, state := t.TempDir(), t.TempDir()
+			writeFile(t, root, "m/src/A.java", srcA)
+			writeFile(t, root, "m/src/B.java", srcB)
+			writeFile(t, root, "m/src/gwt/G.java", "package p.gwt;\nclass G {\n  void g() { new p.A().run(); }\n}\n")
+			writeFile(t, root, "m/test/T.java", "package p;\nclass T {\n  void t() { new A().run(); }\n}\n")
+			old := time.Now().Add(-time.Minute)
+			for _, p := range []string{"m/src/A.java", "m/src/B.java", "m/src/gwt/G.java", "m/test/T.java"} {
+				if err := os.Chtimes(filepath.Join(root, p), old, old); err != nil {
+					t.Fatal(err)
+				}
+			}
+			report := filepath.Join(root, "target", "m", "compile-graph.jsonl")
+			writeReport(t, report, map[string]string{"src/A.java": srcA, "src/B.java": srcB})
+			src := &rootsSource{reportSource: reportSource{root: root, report: report, listed: true}, roots: tc.roots}
+			s := newService(t, state, src, nil)
+			v, err := s.Graph(context.Background(), root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := v.Graph.NoBuild("m/src/gwt/G.java"); got != tc.want {
+				t.Errorf("NoBuild(m/src/gwt/G.java) %v, want %v", got, tc.want)
+			}
+			if v.Graph.NoBuild("m/test/T.java") || !slices.Contains(v.Uncompiled["m"], "m/test/T.java") {
+				t.Errorf("the test tree no report covers is not awaiting a compile: NoBuild %v, awaiting %v", v.Graph.NoBuild("m/test/T.java"), v.Uncompiled)
+			}
+		})
+	}
+}

@@ -863,11 +863,13 @@ protobuf test protos, `*IT` classes in the default suite and the output root aft
 scoreboard's "not complete" answers waited for nothing: no pass was pending, and the answer did
 not say why. Members a build's selection left out are named and compiled by the idle-only
 background build a question starts (`View.Unplanned`); files outside every member, and files a
-passing compile read the directory of and left out, are ones no build compiles; a member whose
+passing compile read the directory of and left out, or under a source root it compiled from (a
+package `[java.build] exclude-src` leaves out whole), are ones no build compiles; a member whose
 build wrote no facts is named with how jkd's compile of it ended; the usages answer and its
 `-O jsonl` summary carry the completeness line; a Java static import of an overloaded method is
 an import fact of each overload (up to 8). Tests: `TestUnplannedMembers`,
-`TestOutsideEveryMemberIsNoBuild`, `TestLeftOutByTheCompileIsNoBuild`, `TestUnwrittenMembers`,
+`TestOutsideEveryMemberIsNoBuild`, `TestLeftOutByTheCompileIsNoBuild`,
+`TestLeftOutPackageUnderACompiledRoot`, `TestJavaExcludedSourceIsNoBuild`, `TestUnwrittenMembers`,
 `TestTestCompilesUnplannedMembers`, `GraphFactsTest`, `TestJavaGraphUnplannedMember`,
 `TestJavaGraphStaticImportOverloads`. Figures: `e2e/BENCH.md` "Branch `graphdone`".
 

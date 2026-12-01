@@ -4468,6 +4468,8 @@ asking (the before figures were sampled once per ask, so the comparison is not l
 hoplite's tree reaches 1.8 GiB while jkd compiles its twenty Kotlin members in the background
 (idle-only, it yields to any job). Not fixed here: guava-gwt's compile (JK-XZP48: the import dropped
 the POM's compiler `<excludes>`; branch `importfacts`, above, imports them and guava-gwt compiles;
-guava's answer is not re-asked with both); assertj's profile modules (the import does not activate a
+guava's answer is not re-asked with both; after the rebase onto it a file `exclude-src` leaves
+out, and a package it leaves out whole, are classed no-build and found by `jk code find`,
+`TestJavaExcludedSourceIsNoBuild`); assertj's profile modules (the import does not activate a
 `<jdk>` profile); spock-example's dynamic Groovy; `[multi-release]` source roots get no facts
 (assertj's `src/main/java9/module-info.java` is counted no-build).

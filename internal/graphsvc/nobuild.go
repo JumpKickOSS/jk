@@ -115,11 +115,12 @@ const leftOutMargin = 2 * time.Second
 
 // leftOut reports whether code file p is one a passing compile read the tree of and left out: no
 // build report ever covered it, and a report of its member covers files in its directory or below
-// it, written after p last changed. That compile saw the file and did not compile it (an exclude
-// in the build, as guava's POM keeps module-info.java out of its default compile; a descriptor
-// another compile takes): no build gives it facts. A file under a tree no report covers (tests a
-// build without them skipped) is not left out: a build that compiles them gives them facts.
-// Caller holds st.mu.
+// it, or files under the same source root its pack named, written after p last changed. That
+// compile saw the file and did not compile it (an exclude in the build, as guava's POM keeps
+// module-info.java out of its default compile, or a manifest's exclude glob that leaves a whole
+// package out; a descriptor another compile takes): no build gives it facts. A file under a tree
+// no report covers (tests a build without them skipped, under their own root) is not left out: a
+// build that compiles them gives them facts. Caller holds st.mu.
 func (st *wsState) leftOut(p string) bool {
 	rec := st.files[p]
 	if rec == nil || len(rec.Exact) > 0 || rec.Reported || st.reg == nil || len(st.reports) == 0 {
@@ -133,7 +134,13 @@ func (st *wsState) leftOut(p string) bool {
 	if d == "" {
 		return false
 	}
-	written, ok := st.leftOutIndex()[d+"\x00"+path.Dir(p)]
+	idx := st.leftOutIndex()
+	written, ok := idx[d+"\x00"+path.Dir(p)]
+	if !ok {
+		if r := st.rootOf(d, p); r != "" {
+			written, ok = idx[d+"\x01"+r]
+		}
+	}
 	if !ok || st.fromAnyReport(p) {
 		return false
 	}
@@ -142,8 +149,9 @@ func (st *wsState) leftOut(p string) bool {
 }
 
 // leftOutIndex maps member and directory ("<member>\x00<dir>") to the newest written report of
-// that member covering a file in the directory or below it (up to the member's own directory).
-// Built once per refresh. Caller holds st.mu.
+// that member covering a file in the directory or below it (up to the member's own directory),
+// and member and source root ("<member>\x01<root>") to the newest covering a file under that
+// root. Built once per refresh. Caller holds st.mu.
 func (st *wsState) leftOutIndex() map[string]time.Time {
 	if st.leftDirs != nil {
 		return st.leftDirs
@@ -162,6 +170,11 @@ func (st *wsState) leftOutIndex() map[string]time.Time {
 			if d == "" {
 				continue
 			}
+			if root := st.rootOf(d, q); root != "" {
+				if k := d + "\x01" + root; idx[k].Before(fi.ModTime()) {
+					idx[k] = fi.ModTime()
+				}
+			}
 			for dir := path.Dir(q); ; dir = path.Dir(dir) {
 				k := d + "\x00" + dir
 				if t, ok := idx[k]; ok && !t.Before(fi.ModTime()) {
@@ -176,4 +189,17 @@ func (st *wsState) leftOutIndex() map[string]time.Time {
 	}
 	st.leftDirs = idx
 	return idx
+}
+
+// rootOf is the longest source root member d's pack named that holds p, "" when none does (or
+// none was named). A root "." (the whole workspace) is not one: it would join a member's main
+// and test trees. Caller holds st.mu.
+func (st *wsState) rootOf(d, p string) string {
+	best := ""
+	for _, r := range st.roots[d] {
+		if r != "." && strings.HasPrefix(p, r+"/") && len(r) > len(best) {
+			best = r
+		}
+	}
+	return best
 }
