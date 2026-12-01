@@ -12,6 +12,7 @@
     "agents"
   ],
   "product": "JumpKick Java",
+  "migrate": "bin/jk-manifest-rewrite",
   "verbs": ["install", "publish", "native", "docs", "assemble", "image", "release", "add", "remove", "lock", "sync", "deps", "why", "outdated", "update", "audit", "deny", "export", "repo", "ide", "vscode", "bsp"],
   "planCache": {
     "files": [

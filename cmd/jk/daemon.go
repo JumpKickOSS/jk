@@ -136,6 +136,7 @@ func (c *client) commands() []*args.Command {
 		c.jobCommand("image", "Image", "Build the members' container images: pushed, loaded, or written as an archive (--tarball)"),
 		c.releaseCommand(),
 		c.verifyCommand(),
+		c.migrateCommand(),
 		c.jobCommand("guard", "Guard", "Run the house-rule guards; explain or freeze a rule"),
 		c.jobCommand("audit", "Audit", "Check the locked dependencies against known vulnerabilities"),
 		c.jobCommand("deny", "Deny", "Check the locked dependencies against the source and licence policy"),

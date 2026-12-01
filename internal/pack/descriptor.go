@@ -76,6 +76,12 @@ type Descriptor struct {
 	// commands:"). Read by the client alone, from the file.
 	Verbs   []string `json:"verbs,omitempty"`
 	Product string   `json:"product,omitempty"`
+	// Migrate is the pack's rewriter of manifests written for jk 0.60 and earlier: a program in the
+	// pack's directory ("/"-separated, ".exe" added on Windows) that jk migrate runs as
+	// `<program> [--check] <directory>`: it prints "rewrote <file>" for each file it wrote ("would
+	// rewrite <file>" under --check, exiting 1 when there is any) and exits 2 with its reason when it
+	// refuses, writing nothing. Read by the client alone, from the file.
+	Migrate string `json:"migrate,omitempty"`
 	// Dir is the pack's install directory, ${pack}. Set by ReadDescriptor; not in the file.
 	Dir string `json:"-"`
 	// Static is the describe file's descriptor (nil without one). Set by ReadDescriptor.
