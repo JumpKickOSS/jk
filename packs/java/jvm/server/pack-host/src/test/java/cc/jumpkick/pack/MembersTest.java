@@ -39,7 +39,8 @@ class MembersTest {
      */
     @Test
     void anAnswerIsReadAgainWhenTheLayoutMoved(@TempDir Path dir) throws Exception {
-        Files.writeString(dir.resolve("jk.toml"), "name = \"app\"\n[java]\nversion = 25\n[java.test]\nextra-src = [\"qa\"]\n");
+        Files.writeString(
+                dir.resolve("jk.toml"), "name = \"app\"\n[java]\nversion = 25\n[java.test]\nextra-src = [\"qa\"]\n");
         Files.createDirectories(dir.resolve("qa/com/example"));
         Members members = new Members(() -> "s");
         Map<String, Object> p = J.obj("member", ".", "dir", dir.toString());

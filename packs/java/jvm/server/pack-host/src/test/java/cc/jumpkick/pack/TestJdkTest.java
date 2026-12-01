@@ -22,7 +22,7 @@ class TestJdkTest {
      * A member asks for two JDKs: its own (a floor) and, role test, its tests' level, never below
      * the runner's 17, as a soft request (the nearest installed JDK at or above it, as jk's engine
      * chose: nothing downloaded while one is installed); a jdk table's suggested major raises that
-     * level, still soft (JK-TP786: guava-tests' imported {@code version = "24"} was asked exactly,
+     * level, still soft (guava-tests' imported {@code version = "24"} was asked exactly,
      * and with no 24 to be had its tests ran on 17); a required one is that line exactly.
      */
     @Test
@@ -42,7 +42,8 @@ class TestJdkTest {
                 .extracting(t -> J.str(t, "role", "") + "|" + J.str(t, "request"))
                 .as("guava-tests: java = 8 and an imported toolchain's 24")
                 .containsExactly("|8", "test|24");
-        assertThat(J.maps(read(dir, "[java]\nversion = 17\njdk = { version = \"21\", required = true }\n"), "toolchains"))
+        assertThat(J.maps(
+                        read(dir, "[java]\nversion = 17\njdk = { version = \"21\", required = true }\n"), "toolchains"))
                 .extracting(t -> J.str(t, "role", "") + "|" + J.str(t, "request"))
                 .as("a required version is the tests' line, exactly")
                 .containsExactly("|17", "test|>=21 <22");
@@ -98,14 +99,18 @@ class TestJdkTest {
                 .isFalse();
         assertThat(runs.forMember(members.get("a"), t25, t25)).isEqualTo(t17);
         assertThat(runs.forMember(members.get("b"), t25, t17)).isEqualTo(t25);
-        assertThat(runs.forMember(members.get("b"), t11, t25)).as("the runner needs 17").isEqualTo(t25);
+        assertThat(runs.forMember(members.get("b"), t11, t25))
+                .as("the runner needs 17")
+                .isEqualTo(t25);
         assertThat(runs.forMember(members.get("d"), t17, t25))
-                .as("JK-TP786: a suggested 24 with none bound takes the newer JDK, never the member's 17")
+                .as("guava-tests: a suggested 24 with none bound takes the newer JDK, never the member's 17")
                 .isEqualTo(t25);
         assertThat(runs.forMember(members.get("e"), t17, t25))
                 .as("a required 24 that nothing meets: the newer, refused by the plan")
                 .isEqualTo(t25);
-        assertThat(runs.forMember(members.get("f"), t17, t25)).as("nothing at 26: the newer").isEqualTo(t25);
+        assertThat(runs.forMember(members.get("f"), t17, t25))
+                .as("nothing at 26: the newer")
+                .isEqualTo(t25);
         assertThat(runs.forMember(members.get("f"), t26, t25)).isEqualTo(t26);
 
         runs.ran(members.get("a"), t17);

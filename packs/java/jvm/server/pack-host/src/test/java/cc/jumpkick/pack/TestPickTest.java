@@ -48,8 +48,11 @@ class TestPickTest {
         TestPick pick = TestPick.of(J.obj("tests", J.obj("containers", List.of("com.example.GreeterTest"))));
         List<String> layout = List.of("src/test/java");
         assertThat(pick.mayMatch(m, pick.forMember(m), layout)).isTrue();
-        assertThat(pick.mayMatch(m, TestPick.of(J.obj("tests", J.obj("containers", List.of("GreeterTest"))))
-                                .forMember(m), layout))
+        assertThat(pick.mayMatch(
+                        m,
+                        TestPick.of(J.obj("tests", J.obj("containers", List.of("GreeterTest"))))
+                                .forMember(m),
+                        layout))
                 .as("a simple name")
                 .isTrue();
         TestPick other = TestPick.of(J.obj("tests", J.obj("containers", List.of("com.example.OtherTest"))));

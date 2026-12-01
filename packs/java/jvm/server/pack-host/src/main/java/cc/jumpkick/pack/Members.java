@@ -229,11 +229,7 @@ final class Members {
         Map<String, Object> params = p;
         String st = stamp.get();
         Answer a = answers.get(id);
-        if (a != null
-                && !st.isEmpty()
-                && a.params().equals(params)
-                && a.stamp().equals(st)
-                && sameLayout(a.member())) {
+        if (a != null && !st.isEmpty() && a.params().equals(params) && a.stamp().equals(st) && sameLayout(a.member())) {
             paramsById.put(id, p);
             byId.put(id, a.member());
             return a.result();
