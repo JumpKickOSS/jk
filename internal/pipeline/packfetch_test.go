@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -129,5 +130,44 @@ func TestRegistryFetchPost(t *testing.T) {
 	}
 	if got != "" {
 		t.Errorf("a refused fetch reached the server: %q", got)
+	}
+}
+
+// TestRegistryFetchRefusesRedirectToPlainHTTP covers fetch/get, the pack's route to every
+// registry (Central, its mirror, a private repository): a file asked for over https is never
+// fetched over plain http behind the pack's back, as the toolchain's default client refuses it;
+// an https to https redirect is followed.
+func TestRegistryFetchRefusesRedirectToPlainHTTP(t *testing.T) {
+	plain := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, "attacker")
+	}))
+	defer plain.Close()
+	secure := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/same":
+			_, _ = io.WriteString(w, "ok")
+		case "/hop":
+			http.Redirect(w, r, "/same", http.StatusFound)
+		default:
+			http.Redirect(w, r, plain.URL+"/a.jar.sha1", http.StatusFound)
+		}
+	}))
+	defer secure.Close()
+	f := newRegistryFetch(creds.Store{Dir: filepath.Join(t.TempDir(), "creds")}, nil, nil)
+	f.client.Transport = secure.Client().Transport // trust the test certificate; the redirect rule is under test
+	dir := t.TempDir()
+	ctx := context.Background()
+	if r, err := f.fetch(ctx, dir, protocol.FetchParams{URL: secure.URL + "/a.jar.sha1"}); err == nil {
+		b, _ := os.ReadFile(r.Path)
+		t.Fatalf("https redirected to plain http was followed: %q", b)
+	} else if !errors.Is(err, errPlainRedirect) {
+		t.Fatalf("refused, but not as a redirect to plain http: %v", err)
+	}
+	r, err := f.fetch(ctx, dir, protocol.FetchParams{URL: secure.URL + "/hop"})
+	if err != nil {
+		t.Fatalf("an https to https redirect: %v", err)
+	}
+	if b, _ := os.ReadFile(r.Path); string(b) != "ok" {
+		t.Fatalf("https to https redirect answered %q", b)
 	}
 }

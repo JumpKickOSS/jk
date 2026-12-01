@@ -56,7 +56,7 @@ const (
 func newRegistryFetch(store creds.Store, log *slog.Logger, net *hostLedger) *registryFetch {
 	f := &registryFetch{
 		creds:  store,
-		client: &http.Client{Timeout: 5 * time.Minute, Transport: http.DefaultTransport},
+		client: &http.Client{Timeout: 5 * time.Minute, Transport: http.DefaultTransport, CheckRedirect: noPlainRedirect},
 		log:    log,
 		tries:  3,
 		wait:   func(n int) time.Duration { return time.Duration(250<<n) * time.Millisecond },
@@ -76,6 +76,23 @@ func newRegistryFetch(store creds.Store, log *slog.Logger, net *hostLedger) *reg
 		f.net.now = func() time.Time { return f.now() }
 	}
 	return f
+}
+
+// errPlainRedirect is an https request redirected to plain http: refused, and not asked again.
+var errPlainRedirect = errors.New("redirect from https to plain http refused")
+
+// noPlainRedirect is fetch/get's redirect rule: Go's limit of ten, and never from https to plain
+// http (as the toolchain's default client): a file, checksum or version list the pack asked for
+// over https, from Central, its mirror or any registry, is not fetched over plain http behind its
+// back. Go itself drops the Authorization header on a redirect to another host.
+func noPlainRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) >= 10 {
+		return errors.New("stopped after 10 redirects")
+	}
+	if len(via) > 0 && strings.EqualFold(via[0].URL.Scheme, "https") && !strings.EqualFold(req.URL.Scheme, "https") {
+		return fmt.Errorf("%w: %s redirected to %s", errPlainRedirect, via[0].URL.Redacted(), req.URL.Redacted())
+	}
+	return nil
 }
 
 // retryAfter reads a Retry-After header (seconds or an HTTP date) against now; 0 when absent.
@@ -254,7 +271,7 @@ func (e *statusError) Error() string { return fmt.Sprintf("HTTP %d", e.status) }
 func (f *registryFetch) once(req *http.Request, dir string) (protocol.FetchResult, bool, error) {
 	resp, err := f.client.Do(req)
 	if err != nil {
-		return protocol.FetchResult{}, true, err
+		return protocol.FetchResult{}, !errors.Is(err, errPlainRedirect), err
 	}
 	defer resp.Body.Close()
 	switch {
