@@ -2,7 +2,9 @@ package tools
 
 import (
 	"context"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -80,5 +82,31 @@ func TestNewStaysInTheWorkspace(t *testing.T) {
 	}
 	if len(made) != 1 || made[0].Target != filepath.Join(r.dir, "svc", "api") {
 		t.Fatalf("made %+v", made)
+	}
+}
+
+// A path argument with a `..` after a link is judged where the kernel takes it: `l/../secret`,
+// l a link out of the workspace, is the secret beside l's target, not <workspace>/secret.
+func TestPathArgumentsJudgedAsTheKernelWalksThem(t *testing.T) {
+	r := newRig(t)
+	outside := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(outside, "deep"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(outside, "secret"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(outside, "deep"), filepath.Join(r.dir, "l")); err != nil {
+		t.Skip("no links here:", err)
+	}
+	cl, _ := r.client(t, "http", nil)
+	if res := cl.Tool("run", map[string]any{"dir": r.dir, "action": "logs", "log": "l/../secret"}); !res.IsError || !strings.Contains(res.Text, "refused") {
+		t.Fatalf("a log through a link and back up: %q", res.Text)
+	}
+	if len(r.apps.reqs) != 0 {
+		t.Fatalf("the app backend was asked: %+v", r.apps.reqs)
+	}
+	if res := cl.Tool("run", map[string]any{"dir": r.dir, "action": "logs", "log": "sub/../app.log"}); res.IsError && strings.Contains(res.Text, "refused") {
+		t.Fatalf("a log inside: %q", res.Text)
 	}
 }
