@@ -197,6 +197,12 @@ func (j *Journal) appendTestHistory(ws *wsState, rec *Record, tr *TestReport) er
 		h.LastBuild, h.LastAt = rec.BuildNumber, at
 	}
 	sp := tr.spill
+	if len(held) == 0 && !sp.marksHistory() {
+		// Every outcome was replayed (a test step served from the cache): each is an earlier
+		// run's, already in the history; reading and rewriting it (a line per test) is a
+		// replay's largest cost and would change nothing but the tests' age.
+		return nil
+	}
 	// fromSpill applies a spilled entry's mark to h; false when the run did not spill it.
 	fromSpill := func(h *TestHistory, k string) bool {
 		if sp == nil {

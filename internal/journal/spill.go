@@ -475,6 +475,22 @@ func (s *spill) load() {
 
 // historyMark is the mark a spilled entry leaves in its test's history, and whether it is timed;
 // ok is false for a replayed one (its outcome is an earlier run's, already in the history).
+// marksHistory reports whether some spilled case or container gives the history a mark (one
+// that was not replayed).
+func (sp *spill) marksHistory() bool {
+	if sp == nil {
+		return false
+	}
+	for _, es := range []*entries{&sp.caseEntries, &sp.contEntries} {
+		for i := 0; i < es.n; i++ {
+			if _, _, ok := historyMark(es.at(i)); ok {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func historyMark(e *spillEntry) (mark byte, timed, ok bool) {
 	if e.meta&metaReplayed != 0 {
 		return 0, false, false
