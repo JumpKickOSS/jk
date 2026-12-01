@@ -77,6 +77,12 @@ func (p *Pipeline) Clean(ctx context.Context, in protocol.CleanParams) (protocol
 		if !within(out, t) {
 			continue // a member id cannot name a path outside the tree, but check
 		}
+		// A repository can commit `target` (or a directory inside it) as a link: following it,
+		// `clean -m docs` removed <wherever it points>/docs. A link at t itself is safe (RemoveAll
+		// takes the link alone); one on the way to it is refused.
+		if link := linkOnTheWay(loc.Root, t); link != "" {
+			return res, rpc.Errorf(rpc.CodeInvalidRequest, "clean %s: %s is a link; jk does not clean through a link out of the workspace (remove it, or clean where it points yourself)", t, link)
+		}
 		bytes, files := treeSize(t)
 		if files == 0 && bytes == 0 {
 			if _, err := os.Lstat(t); err != nil {
@@ -125,6 +131,31 @@ func stateSafe(s string) string {
 		}
 	}
 	return string(b)
+}
+
+// linkOnTheWay is the first directory strictly between root and p (root and p excluded) that is a
+// link or another non-directory (a Windows junction reads as irregular), or "".
+func linkOnTheWay(root, p string) string {
+	rel, err := filepath.Rel(root, p)
+	if err != nil || !within(root, p) {
+		return p
+	}
+	parts := strings.Split(rel, string(filepath.Separator))
+	cur := root
+	for _, part := range parts[:len(parts)-1] {
+		cur = filepath.Join(cur, part)
+		fi, err := os.Lstat(cur)
+		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				return ""
+			}
+			return cur
+		}
+		if !fi.IsDir() {
+			return cur
+		}
+	}
+	return ""
 }
 
 func within(root, p string) bool {

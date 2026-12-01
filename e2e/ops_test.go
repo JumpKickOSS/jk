@@ -505,3 +505,29 @@ func dotnetRoot(exe string) string {
 	}
 	return root
 }
+
+// A repository can commit `target` as a link out of the workspace: `jk clean -m <member>` once
+// removed <wherever it pointed>/<member>. It refuses to clean through the link and removes nothing.
+func TestCleanRefusesALinkedOutputTree(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("links need privileges on Windows")
+	}
+	e := newEnv(t)
+	dir := fixture(t, "duo")
+	victim := t.TempDir()
+	precious := filepath.Join(victim, "app", "precious.txt")
+	if err := os.MkdirAll(filepath.Dir(precious), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write(t, precious, "keep me\n")
+	if err := os.Symlink(victim, filepath.Join(dir, "target")); err != nil {
+		t.Fatal(err)
+	}
+	r := e.jk(dir, "clean", "-m", "app")
+	if _, err := os.Stat(precious); err != nil {
+		t.Fatalf("clean -m app removed a file through the linked target: %v\n%s", err, r)
+	}
+	if r.code == 0 || !strings.Contains(r.stdout+r.stderr, "is a link") {
+		t.Fatalf("clean -m app through a linked target: %s", r)
+	}
+}
