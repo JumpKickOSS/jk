@@ -9,8 +9,10 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -18,6 +20,7 @@ import (
 
 	"jumpkick.build/jk/internal/action"
 	"jumpkick.build/jk/internal/fstamp"
+	"jumpkick.build/jk/internal/secrets"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -45,9 +48,10 @@ type readMemo map[string]string
 func (x *Executor) readsWithMemo(pa *PlannedAction, spec action.Spec, rs *protocol.ExecReads, since time.Time, memo readMemo) (out action.Spec, why string) {
 	inputs := map[string]string{}
 	env := map[string]string{}
+	seal := x.envSeal()
 	for _, n := range rs.Env {
 		if v, ok := x.opts.LookupEnv(n); ok {
-			env[n] = action.EnvDigest(v)
+			env[n] = seal.Seal(n, v)
 		} else {
 			env[n] = action.EnvUnset
 		}
@@ -92,6 +96,15 @@ func (x *Executor) readsWithMemo(pa *PlannedAction, spec action.Spec, rs *protoc
 		inputs["readable:"+m] = tok
 	}
 	return spec.WithReads(inputs, env), ""
+}
+
+// envSeal is how a variable's value enters a read key: under the remote cache's key seed when
+// there is one (action.EnvSeal), else as its plain digest (nil).
+func (x *Executor) envSeal() *action.EnvSeal {
+	if x.m == nil || x.m.cfg.Cache == nil {
+		return nil
+	}
+	return x.m.cfg.Cache.EnvSeal(context.Background())
 }
 
 // readToken is a read file's token, its content's digest (absent, or unreadable), and when it
@@ -177,10 +190,14 @@ func keySpelling(pa *PlannedAction, abs string) string {
 }
 
 // lookupReads looks the action up under each read set its stable key holds, newest first, valued
-// now: the record and the spec it was stored under, or nil.
+// now: the record and the spec it was stored under, or nil. This disk's sets are tried on this
+// disk first; then, with a remote tier, every candidate key at once (this disk's sets and the
+// ones the tier keeps for the stable key, valued here) in one remote lookup. A set the tier gave
+// that matched is kept here.
 func (x *Executor) lookupReads(ctx context.Context, pa *PlannedAction, stable action.Spec, want action.Want) (*action.Record, action.Spec) {
 	c := x.m.cfg.Cache
-	want.LocalOnly = true // a read set's key is this host's alone
+	local := want
+	local.LocalOnly = true
 	sets := c.ReadSets(stable.Key)
 	// The set that matched last is tried first: the shell a developer is in now.
 	if v, ok := x.m.lastReads.Load(stable.Key); ok {
@@ -191,6 +208,12 @@ func (x *Executor) lookupReads(ctx context.Context, pa *PlannedAction, stable ac
 			}
 		}
 	}
+	type candidate struct {
+		spec   action.Spec
+		raw    []byte
+		remote bool
+	}
+	var cands []candidate
 	memo := readMemo{}
 	for _, raw := range sets {
 		var rs protocol.ExecReads
@@ -201,12 +224,171 @@ func (x *Executor) lookupReads(ctx context.Context, pa *PlannedAction, stable ac
 		if why != "" {
 			continue
 		}
-		if r, ok := c.Restorable(ctx, spec.Key, want); ok {
+		if r, ok := c.Restorable(ctx, spec.Key, local); ok {
 			x.m.lastReads.Store(stable.Key, []byte(raw))
 			return r, spec
 		}
+		cands = append(cands, candidate{spec: spec, raw: raw})
 	}
-	return nil, action.Spec{}
+	if !c.HasRemote() || want.LocalOnly {
+		return nil, action.Spec{}
+	}
+	for _, shared := range c.RemoteReadSets(ctx, stable.Key) {
+		rs, why := x.fromShared(pa, shared)
+		if why != "" {
+			x.m.logf("action %s: a remote read set refused: %s", pa.ID, why)
+			continue
+		}
+		raw, err := json.Marshal(normalReads(rs))
+		if err != nil || slices.ContainsFunc(sets, func(s json.RawMessage) bool { return bytes.Equal(s, raw) }) {
+			continue
+		}
+		spec, why := x.readsWithMemo(pa, stable, rs, time.Time{}, memo)
+		if why != "" {
+			continue
+		}
+		cands = append(cands, candidate{spec: spec, raw: raw, remote: true})
+	}
+	if len(cands) == 0 {
+		return nil, action.Spec{}
+	}
+	keys := make([]action.Key, len(cands))
+	for i, cd := range cands {
+		keys[i] = cd.spec.Key
+	}
+	r, i := c.RestorableAmong(ctx, keys, want)
+	if r == nil {
+		return nil, action.Spec{}
+	}
+	if cands[i].remote {
+		if err := c.AddReadSet(stable.Key, cands[i].raw); err != nil {
+			x.m.logf("action %s: a remote read set not kept: %v", pa.ID, err)
+		}
+	}
+	x.m.lastReads.Store(stable.Key, cands[i].raw)
+	return r, cands[i].spec
+}
+
+// readsBase is the directory a shared read set's paths are relative to: the workspace root, or
+// the member's directory without one.
+func readsBase(pa *PlannedAction) string {
+	if pa.Root != "" {
+		return pa.Root
+	}
+	return pa.Dir
+}
+
+// toShared is rs (as a run reported it, paths absolute) as it may leave the machine: paths
+// relative to readsBase, as JSON. ok is false when it may not: a path outside the workspace
+// (it names this machine, and keys alike nowhere else), a variable whose name reads as a
+// credential or that the workspace's .env declares, a variable set in the job with no key seed in
+// force (its value would enter the shared key as a plain digest, which a reader of the store could
+// search for a short value: action.EnvSeal), or a set over action.MaxSharedReadSet.
+func (x *Executor) toShared(pa *PlannedAction, rs *protocol.ExecReads) ([]byte, bool) {
+	base := readsBase(pa)
+	if base == "" {
+		return nil, false
+	}
+	rel := func(abs string) (string, bool) {
+		r, err := filepath.Rel(base, filepath.Clean(abs))
+		if err != nil || !filepath.IsLocal(r) && r != "." {
+			return "", false
+		}
+		return filepath.ToSlash(r), true
+	}
+	out := protocol.ExecReads{Material: rs.Material}
+	seal := x.envSeal()
+	for _, n := range rs.Env {
+		if secretName(pa, n) {
+			return nil, false
+		}
+		if _, set := x.opts.LookupEnv(n); set && seal == nil {
+			return nil, false
+		}
+		out.Env = append(out.Env, n)
+	}
+	for _, f := range rs.Files {
+		r, ok := rel(f)
+		if !ok {
+			return nil, false
+		}
+		out.Files = append(out.Files, r)
+	}
+	for _, d := range rs.Dirs {
+		r, ok := rel(d.Path)
+		if !ok {
+			return nil, false
+		}
+		out.Dirs = append(out.Dirs, protocol.ReadDir{Path: r, Except: d.Except})
+	}
+	b, err := json.Marshal(normalReads(&out))
+	if err != nil || len(b) > action.MaxSharedReadSet {
+		return nil, false
+	}
+	return b, true
+}
+
+// fromShared is a read set the remote tier gave, checked as untrusted and with its paths made
+// absolute under readsBase; why says why it is refused. Its names are what toShared lets leave a
+// machine: a path that leaves the workspace, or a variable toShared keeps home, is refused, so a
+// set the store altered cannot make this machine key a lookup on a secret or a file outside it.
+func (x *Executor) fromShared(pa *PlannedAction, shared []byte) (*protocol.ExecReads, string) {
+	var rs protocol.ExecReads
+	if err := json.Unmarshal(shared, &rs); err != nil {
+		return nil, "not a read set: " + err.Error()
+	}
+	if rs.Empty() {
+		return nil, "an empty read set"
+	}
+	base := readsBase(pa)
+	if base == "" {
+		return nil, "no workspace to read it in"
+	}
+	abs := func(p string) (string, bool) {
+		if p == "" || strings.Contains(p, "\\") || path.Clean(p) != p || p != "." && !filepath.IsLocal(filepath.FromSlash(p)) {
+			return "", false
+		}
+		return filepath.Join(base, filepath.FromSlash(p)), true
+	}
+	out := protocol.ExecReads{Material: rs.Material}
+	for _, n := range rs.Env {
+		if n == "" || strings.ContainsAny(n, "=\x00") || secretName(pa, n) {
+			return nil, "it names the variable " + strconv.Quote(n)
+		}
+		out.Env = append(out.Env, n)
+	}
+	for _, f := range rs.Files {
+		a, ok := abs(f)
+		if !ok {
+			return nil, "it names the path " + strconv.Quote(f)
+		}
+		out.Files = append(out.Files, a)
+	}
+	for _, d := range rs.Dirs {
+		a, ok := abs(d.Path)
+		if !ok {
+			return nil, "it names the path " + strconv.Quote(d.Path)
+		}
+		out.Dirs = append(out.Dirs, protocol.ReadDir{Path: a, Except: d.Except})
+	}
+	return &out, ""
+}
+
+// secretName says whether a variable's name reads as a credential, or the workspace's (or the
+// member's) .env declares it: its value keys a result on this machine only.
+func secretName(pa *PlannedAction, name string) bool {
+	if secrets.LooksSecret(name) {
+		return true
+	}
+	for _, d := range []string{pa.Root, pa.Dir} {
+		if d == "" {
+			continue
+		}
+		if _, ok := secrets.ReadDotEnv(filepath.Join(d, ".env"))[name]; ok {
+			return true
+		}
+	}
+	return false
 }
 
 // newestReadsKey is the key the newest read set of the stable key gives now, or the stable key
@@ -246,6 +428,11 @@ func (x *Executor) settleReads(pa *PlannedAction, stable action.Spec, rs *protoc
 		}
 		if err != nil {
 			return action.Spec{}, "its read set could not be kept: " + err.Error()
+		}
+		// A set fit to leave the machine goes to the remote tier, and the result with it.
+		if shared, ok := x.toShared(pa, rs); ok && !stable.HostOnly {
+			spec.HostOnly = false
+			c.ShareReadSet(stable.Key, shared)
 		}
 	}
 	return spec, ""

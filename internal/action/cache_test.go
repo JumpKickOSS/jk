@@ -643,6 +643,7 @@ type memRemote struct {
 	blobs   map[cas.Digest][]byte
 	down    bool
 	asked   int
+	once    bool // keeps the first record under a key, as a shared store does
 }
 
 func newMemRemote() *memRemote {
@@ -710,6 +711,9 @@ func (m *memRemote) PutBlobs(_ context.Context, blobs map[cas.Digest]string) err
 func (m *memRemote) PutRecord(_ context.Context, k Key, text []byte) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if _, ok := m.records[k]; ok && m.once {
+		return nil // conflict: the first record stays, which a client takes as success
+	}
 	m.records[k] = bytes.Clone(text)
 	return nil
 }

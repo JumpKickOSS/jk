@@ -82,6 +82,7 @@ type PruneReport struct {
 	JunkRecords    int   // records that no longer parse, past the grace
 	SweptTemps     int   // staging files a killed writer left
 	FinalBytes     int64 // records, pointers and blobs left; may exceed the budget under the grace
+	ReadSets       int   // read-set files no record leads to any more (reads/), past the grace
 }
 
 type pruneBlob struct {
@@ -99,6 +100,7 @@ type pruneEntry struct {
 	bytes      int64
 	mtime      time.Time
 	blobs      []cas.Digest
+	readsOf    Key // the stable key whose read set keyed the record; zero for none
 	superseded bool
 	deleted    bool
 }
@@ -210,7 +212,7 @@ func (c *Cache) Prune(ctx context.Context, p Policy) (PruneReport, error) {
 		}
 		e := &pruneEntry{
 			path: path, key: key, variant: variant, task: r.Task, kind: r.Kind,
-			bytes: fi.Size(), mtime: fi.ModTime(),
+			bytes: fi.Size(), mtime: fi.ModTime(), readsOf: r.ReadsOf,
 		}
 		for d := range r.Blobs() {
 			e.blobs = append(e.blobs, d)
@@ -311,8 +313,44 @@ func (c *Cache) Prune(ctx context.Context, p Policy) (PruneReport, error) {
 			used -= ev.evict(e)
 		}
 	}
+	rep.ReadSets = ev.sweepReadSets(entries)
 	rep.FinalBytes = used
 	return rep, nil
+}
+
+// sweepReadSets removes the read-set files (reads/<aa>/<key>.json) of stable keys no record left
+// names (Record.ReadsOf), and leaked staging files, each once past the grace: a read set leads
+// only to records stored over it, so it goes with the last of them. A run keeps its read set
+// before it stores its record, which the grace covers.
+func (ev *evictor) sweepReadSets(entries []*pruneEntry) int {
+	alive := map[string]bool{}
+	for _, e := range entries {
+		if !e.deleted && !e.readsOf.IsZero() {
+			alive[e.readsOf.String()+".json"] = true
+		}
+	}
+	n := 0
+	root := filepath.Join(ev.c.local.root, "reads")
+	_ = filepath.WalkDir(root, func(path string, de fs.DirEntry, err error) error {
+		if err != nil || de.IsDir() || alive[de.Name()] {
+			return nil
+		}
+		fi, err := de.Info()
+		if err != nil || ev.now.Sub(fi.ModTime()) < ev.p.Grace {
+			return nil
+		}
+		if !ev.p.DryRun {
+			if err := os.Remove(path); err != nil {
+				return nil
+			}
+		}
+		n++
+		return nil
+	})
+	if !ev.p.DryRun {
+		pruneEmptyDirs(root)
+	}
+	return n
 }
 
 type evictor struct {

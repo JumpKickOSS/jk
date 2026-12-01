@@ -46,8 +46,11 @@ type Cache struct {
 	mode    cas.Mode
 	extra   []*cas.Store
 	lanes   int
-	remMiss sync.Map  // Key -> struct{}: remote misses already asked this Cache's lifetime
+	remMiss sync.Map // Key -> struct{}: remote misses already asked this Cache's lifetime
+	slots   sync.Map // stable Key -> map[Key][]byte: read-set slots a remote miss answered, until taken
+	nslots  atomic.Int64
 	up      *uploader // WithUploads; nil uploads nothing
+	seed    seedState
 
 	hits, misses, refused, torn, remoteHits, remoteErrors, stored, restored atomic.Int64
 }
@@ -253,7 +256,9 @@ func (c *Cache) markRead(path string) {
 
 // lookupRemote asks the remote tier. A record refused here is a miss for this cache and stays
 // where it is. One whose blobs are all on this disk already (a verdict, a marker) is kept here
-// at once, so the next lookup finds it locally.
+// at once, so the next lookup finds it locally. The same lookup asks for the key's shared read
+// sets (ReadSetSlot): a miss here is followed by a read-set lookup (RemoteReadSets), which then
+// costs no round trip of its own.
 func (c *Cache) lookupRemote(ctx context.Context, key Key, want Want) *Record {
 	if c.remote == nil {
 		return nil
@@ -261,7 +266,7 @@ func (c *Cache) lookupRemote(ctx context.Context, key Key, want Want) *Record {
 	if _, missed := c.remMiss.Load(key); missed {
 		return nil
 	}
-	lookup := Lookup{Keys: []Key{key}, Platform: c.platform(want)}
+	lookup := Lookup{Keys: append([]Key{key}, slotKeys(key)...), Platform: c.platform(want)}
 	if len(want.Toolchains) > 0 {
 		lookup.Accept = map[Key]Accept{key: {Toolchains: want.Toolchains}}
 	}
@@ -271,12 +276,25 @@ func (c *Cache) lookupRemote(ctx context.Context, key Key, want Want) *Record {
 		c.logf("jk: remote cache %s unreachable: %v", c.remote.Name(), err)
 		return nil
 	}
+	r := c.takeRemote(key, texts, want)
+	if r == nil {
+		c.stashSlots(key, texts)
+	}
+	return r
+}
+
+// takeRemote is the record texts holds for key, parsed as untrusted and checked against want, or
+// nil. A key absent from texts, or whose record is refused, is remembered as a remote miss.
+func (c *Cache) takeRemote(key Key, texts map[Key][]byte, want Want) *Record {
 	text, ok := texts[key]
 	if !ok {
 		c.remMiss.Store(key, struct{}{})
 		return nil
 	}
 	r, err := Parse(text, key)
+	if err == nil && r.Writes == WritesReadSet {
+		err = refused("a read set is not a result")
+	}
 	if err != nil {
 		c.refused.Add(1)
 		c.logf("jk: remote action record refused: key=%s cause=%v", key, err)
@@ -295,6 +313,57 @@ func (c *Cache) lookupRemote(ctx context.Context, key Key, want Want) *Record {
 	}
 	c.remoteHits.Add(1)
 	return r
+}
+
+// RestorableAmong is Restorable over candidate keys in order (the keys a stable key's read sets
+// give): the first this disk holds whole, else the first the remote tier holds, all asked in one
+// lookup. i is the key's index, -1 on a miss.
+func (c *Cache) RestorableAmong(ctx context.Context, keys []Key, want Want) (*Record, int) {
+	for i, k := range keys {
+		if r, err := c.lookupLocal(k, want); err == nil && r != nil && len(c.local.missing(r)) == 0 {
+			c.hits.Add(1)
+			return r, i
+		}
+	}
+	if want.LocalOnly || c.remote == nil {
+		c.misses.Add(1)
+		return nil, -1
+	}
+	var ask []Key
+	for _, k := range keys {
+		if _, missed := c.remMiss.Load(k); !missed {
+			ask = append(ask, k)
+		}
+	}
+	if len(ask) == 0 {
+		c.misses.Add(1)
+		return nil, -1
+	}
+	lookup := Lookup{Keys: ask, Platform: c.platform(want)}
+	if len(want.Toolchains) > 0 {
+		lookup.Accept = map[Key]Accept{}
+		for _, k := range ask {
+			lookup.Accept[k] = Accept{Toolchains: want.Toolchains}
+		}
+	}
+	texts, err := c.remote.Records(ctx, lookup)
+	if err != nil {
+		c.remoteErrors.Add(1)
+		c.logf("jk: remote cache %s unreachable: %v", c.remote.Name(), err)
+		c.misses.Add(1)
+		return nil, -1
+	}
+	for i, k := range keys {
+		if !slices.Contains(ask, k) {
+			continue
+		}
+		if r := c.takeRemote(k, texts, want); r != nil {
+			c.hits.Add(1)
+			return r, i
+		}
+	}
+	c.misses.Add(1)
+	return nil, -1
 }
 
 // forPlatform: outputs for target may be used on platform when the record names no target, or
@@ -635,6 +704,7 @@ func (c *Cache) storeRecord(_ context.Context, writes Writes, spec Spec, outputs
 		Target:     spec.Target,
 		Wall:       spec.Wall,
 		HostOnly:   spec.HostOnly,
+		ReadsOf:    spec.ReadsOf,
 		Derived:    derived(spec.Derived, outputs),
 		Inputs:     cloneMap(spec.Inputs),
 		Env:        cloneMap(spec.Env),

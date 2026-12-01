@@ -30,8 +30,9 @@ const MaxReadSets = 8
 // WithReads is s keyed again over what a run of it read beyond its key: the stable key's material,
 // then one line per read input ("read=<role>:<name>=<token>") and per variable
 // ("read-env=<name>=<digest>|unset"), each sorted. The inputs and variables join the spec's own
-// for explain; a variable the spec already keys is left as it is. The record holds a value only
-// this host's read sets lead to, so it is never shared.
+// for explain; a variable the spec already keys is left as it is. The spec is host-only (never
+// shared) until its caller finds the read set fit to leave the machine (Cache.ShareReadSet) and
+// clears HostOnly; ReadsOf names the stable key, so the prune keeps its read sets with it.
 func (s Spec) WithReads(inputs, env map[string]string) Spec {
 	out := s
 	out.Inputs = make(map[string]string, len(s.Inputs)+len(inputs))
@@ -63,6 +64,7 @@ func (s Spec) WithReads(inputs, env map[string]string) Spec {
 	h.Sum(out.Key[:0])
 	out.Material = lines
 	out.HostOnly = true
+	out.ReadsOf = s.Key
 	return out
 }
 

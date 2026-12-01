@@ -4,6 +4,7 @@
 // the signed URLs the service hands out.
 //
 //	GET  /v0/capabilities          protocol_versions, scope.write, status, limits
+//	GET  /v0/key-seed              {version: 1, seed_id, seed (base64)}; 404: none issued
 //	POST /v0/records/lookup        {keys, platform, follow, accept} -> {found: [{key, record}]}
 //	PUT  /v0/records/<key>         {record}
 //	POST /v0/blobs/missing         {digests: [{hash, size}]} -> {missing: [{hash}]}
@@ -275,6 +276,31 @@ func (b *Backend) capabilitiesOf(ctx context.Context) (*capabilities, error) {
 	b.mu.Unlock()
 	return &c, nil
 }
+
+// KeySeed asks for the seed the service issues this client (action.KeySeeder): none when it
+// answers 404. The seed is never logged; an answer that is not one is an error that names no byte
+// of it.
+func (b *Backend) KeySeed(ctx context.Context) (string, []byte, error) {
+	var ans struct {
+		Version int    `json:"version"`
+		ID      string `json:"seed_id"`
+		Seed    string `json:"seed"`
+	}
+	if err := b.call(ctx, http.MethodGet, "key-seed", nil, &ans); err != nil {
+		var p *problem
+		if errors.As(err, &p) && p.Status == http.StatusNotFound {
+			return "", nil, nil
+		}
+		return "", nil, err
+	}
+	seed, err := base64.StdEncoding.DecodeString(ans.Seed)
+	if ans.Version != 1 || err != nil || len(seed) < 32 || len(ans.ID) > 64 {
+		return "", nil, errors.New("remote cache: the key seed is not version 1 with at least 32 bytes of base64")
+	}
+	return ans.ID, seed, nil
+}
+
+var _ action.KeySeeder = (*Backend)(nil)
 
 // Records looks the keys up, a batch per call.
 func (b *Backend) Records(ctx context.Context, l action.Lookup) (map[action.Key][]byte, error) {

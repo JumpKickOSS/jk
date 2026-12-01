@@ -37,11 +37,14 @@ const (
 	WritesLedger Writes = "ledger"
 	// WritesAlias: another key's outputs stored again under this key.
 	WritesAlias Writes = "alias"
+	// WritesReadSet: one read set of a stable key, as a remote tier keeps it (remotereads.go): a
+	// record of the protocol so a store needs nothing new, never a result, never replayed.
+	WritesReadSet Writes = "read-set"
 )
 
 func writesOf(word string) Writes {
 	switch w := Writes(word); w {
-	case WritesOutputs, WritesVerdict, WritesTestMarker, WritesLedger, WritesAlias:
+	case WritesOutputs, WritesVerdict, WritesTestMarker, WritesLedger, WritesAlias, WritesReadSet:
 		return w
 	}
 	return ""
@@ -94,12 +97,16 @@ type Record struct {
 	Target     string
 	Wall       int64 // milliseconds; negative when not recorded
 	HostOnly   bool
-	Derived    map[string]string
-	Inputs     map[string]string
-	Env        map[string]string
-	Outputs    map[string]Output
-	Exec       []string // outputs restored executable, sorted
-	Said       []string
+	// ReadsOf is the stable key whose read set keyed this record (Spec.WithReads); zero for a
+	// record under its stable key. The prune keeps a stable key's read sets while a record
+	// names it.
+	ReadsOf Key
+	Derived map[string]string
+	Inputs  map[string]string
+	Env     map[string]string
+	Outputs map[string]Output
+	Exec    []string // outputs restored executable, sorted
+	Said    []string
 }
 
 // Blobs returns the distinct blobs the record names, with the largest size it records for each.
@@ -254,6 +261,12 @@ func Parse(data []byte, want Key) (*Record, error) {
 			if body == "host" {
 				r.HostOnly = true
 			}
+		case "READS":
+			k, err := ParseKey(body)
+			if err != nil {
+				return nil, torn("READS %q", body)
+			}
+			r.ReadsOf = k
 		case "DERIVED":
 			role, token, ok := strings.Cut(body, " ")
 			if ok && isWord(role) && isWord(token) {
@@ -404,6 +417,9 @@ func (r *Record) MarshalText() ([]byte, error) {
 	}
 	if r.HostOnly {
 		line("SCOPE", "host")
+	}
+	if !r.ReadsOf.IsZero() {
+		line("READS", r.ReadsOf.String())
 	}
 	for _, k := range sortedKeys(r.Derived) {
 		line("DERIVED", k, r.Derived[k])

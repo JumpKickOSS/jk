@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -20,7 +21,9 @@ import (
 // the service (off, false or blank: none); JK_CACHE_REMOTE_WRITE, else [cache] remote-write, says
 // whether this machine uploads, by default only under CI, and never for a pull or merge request.
 // The credential is the service host's login in jkd's store (<home>/creds/host/<host>), else
-// JK_CACHE_REMOTE_TOKEN as a bearer token.
+// JK_CACHE_REMOTE_TOKEN as a bearer token. The team's key seed (action.EnvSeal) is
+// JK_CACHE_KEY_SEED, else the file [cache] key-seed-file names (off: none, not even the one the
+// service issues); unset, the service's issued seed is taken.
 
 // RemoteSettings is the remote tier as configured.
 type RemoteSettings struct {
@@ -28,6 +31,11 @@ type RemoteSettings struct {
 	Write bool
 	// From says where the URL came from (env, config.toml).
 	From string
+	// KeySeed is the team's key seed (nil: the service's issued one, unless SeedOff); never printed.
+	KeySeed []byte
+	SeedOff bool
+	// SeedFrom says where the seed came from, for messages.
+	SeedFrom string
 }
 
 // ReadRemote reads the remote cache's settings.
@@ -36,6 +44,7 @@ func ReadRemote(home string, getenv func(string) string) (RemoteSettings, error)
 		Cache struct {
 			Remote      string `toml:"remote"`
 			RemoteWrite *bool  `toml:"remote-write"`
+			KeySeedFile string `toml:"key-seed-file"`
 		} `toml:"cache"`
 	}
 	var fileErr error
@@ -62,6 +71,27 @@ func ReadRemote(home string, getenv func(string) string) (RemoteSettings, error)
 	}
 	if pullRequest(getenv) {
 		s.Write = false
+	}
+	seed, from := strings.TrimSpace(getenv("JK_CACHE_KEY_SEED")), "JK_CACHE_KEY_SEED"
+	if seed == "" && strings.TrimSpace(file.Cache.KeySeedFile) != "" {
+		from = "config.toml [cache] key-seed-file"
+		b, err := os.ReadFile(strings.TrimSpace(file.Cache.KeySeedFile))
+		if err != nil {
+			// No seed this machine was told to use: none at all, rather than one other machines lack.
+			s.SeedOff, s.SeedFrom = true, from
+			return s, errors.Join(fileErr, fmt.Errorf("%s: the file it names cannot be read; results keyed on variables' values stay on this host", from))
+		}
+		seed = strings.TrimSpace(string(b))
+	}
+	switch {
+	case seed == "":
+	case strings.EqualFold(seed, "off") || strings.EqualFold(seed, "false"):
+		s.SeedOff, s.SeedFrom = true, from
+	case len(seed) < action.MinSeedChars:
+		s.SeedOff, s.SeedFrom = true, from
+		return s, errors.Join(fileErr, fmt.Errorf("%s: a key seed needs at least %d characters; results keyed on variables' values stay on this host", from, action.MinSeedChars))
+	default:
+		s.KeySeed, s.SeedFrom = []byte(seed), from
 	}
 	return s, fileErr
 }
@@ -120,5 +150,5 @@ func remoteOptions(home, version string, descs []protocol.Descriptor, log *slog.
 		}
 	}
 	log.Info("remote cache", "host", b.Name(), "write", s.Write, "from", s.From, "namespaces", len(known))
-	return []action.Option{action.WithRemote(b), action.WithUploads(known)}
+	return []action.Option{action.WithRemote(b), action.WithUploads(known), action.WithKeySeed(s.KeySeed, s.SeedOff)}
 }

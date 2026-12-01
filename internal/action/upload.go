@@ -8,8 +8,8 @@ import (
 )
 
 // Uploads behind the build: every record the cache stores that may leave the machine
-// (Record.Shareable under the known namespaces) is queued and offered to the remote tier by a
-// few workers, never on a step's path. A store that is overloaded (ErrUnavailable) is retried
+// (Record.Shareable under the known namespaces), and every read set offered (ShareReadSet), is
+// queued and offered to the remote tier by a few workers, never on a step's path. A store that is overloaded (ErrUnavailable) is retried
 // after 0.5, 2 and 8 s; one that refuses writes stops them; three uploads failing in a row stop
 // them for the cache's life, as the reference engine's tier does. A full queue drops the record:
 // the next build that stores it offers it again.
@@ -23,10 +23,24 @@ const (
 
 var uploadBackoff = []time.Duration{500 * time.Millisecond, 2 * time.Second, 8 * time.Second}
 
+// upItem is one upload: a record, or a read set of a stable key (ShareReadSet).
+type upItem struct {
+	r      *Record
+	stable Key
+	set    []byte
+}
+
+func (it upItem) key() Key {
+	if it.r != nil {
+		return it.r.Key
+	}
+	return it.stable
+}
+
 type uploader struct {
 	c     *Cache
 	known Namespaces
-	q     chan *Record
+	q     chan upItem
 	wg    sync.WaitGroup // queued and in-flight uploads
 
 	mu      sync.Mutex
@@ -40,7 +54,7 @@ type uploader struct {
 // the background. known is the step-kind namespaces whose records may leave the machine.
 func WithUploads(known Namespaces) Option {
 	return func(c *Cache) {
-		u := &uploader{c: c, known: known, q: make(chan *Record, uploadQueue)}
+		u := &uploader{c: c, known: known, q: make(chan upItem, uploadQueue)}
 		for range uploadWorkers {
 			go u.work()
 		}
@@ -52,6 +66,14 @@ func (u *uploader) offer(r *Record) {
 	if u == nil || u.c.remote == nil || !u.c.remote.Writable() || !r.Shareable(u.known) {
 		return
 	}
+	u.enqueue(upItem{r: r})
+}
+
+func (u *uploader) offerReadSet(stable Key, set []byte) {
+	u.enqueue(upItem{stable: stable, set: set})
+}
+
+func (u *uploader) enqueue(it upItem) {
 	u.mu.Lock()
 	stopped := u.stopped
 	u.mu.Unlock()
@@ -60,20 +82,20 @@ func (u *uploader) offer(r *Record) {
 	}
 	u.wg.Add(1)
 	select {
-	case u.q <- r:
+	case u.q <- it:
 	default:
 		u.wg.Done() // full: a later build offers it again
 	}
 }
 
 func (u *uploader) work() {
-	for r := range u.q {
-		u.upload(r)
+	for it := range u.q {
+		u.upload(it)
 		u.wg.Done()
 	}
 }
 
-func (u *uploader) upload(r *Record) {
+func (u *uploader) upload(it upItem) {
 	var err error
 	for try := 0; try < uploadTries; try++ {
 		u.mu.Lock()
@@ -83,7 +105,11 @@ func (u *uploader) upload(r *Record) {
 			return
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-		err = u.c.Upload(ctx, r, u.known)
+		if it.r != nil {
+			err = u.c.Upload(ctx, it.r, u.known)
+		} else {
+			err = u.c.putReadSet(ctx, it.stable, it.set)
+		}
 		cancel()
 		var missing *BlobsMissingError
 		if errors.As(err, &missing) && try+1 < uploadTries {
@@ -109,7 +135,7 @@ func (u *uploader) upload(r *Record) {
 		u.stopped = true
 		u.c.logf("jk: remote cache %s: %d uploads failed in a row, the last: %v; no more uploads", u.c.remote.Name(), u.failRun, err)
 	} else {
-		u.c.logf("jk: remote cache upload failed: key=%s cause=%v", r.Key, err)
+		u.c.logf("jk: remote cache upload failed: key=%s cause=%v", it.key(), err)
 	}
 }
 

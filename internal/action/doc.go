@@ -23,7 +23,7 @@
 //	KEY <64 hex>                      required; must equal the key the record was looked up under
 //	FORMAT 3                          required; any other value is refused
 //	KIND <namespace>:<step>           the open step kind
-//	WRITES <word>                     outputs | verdict | test-marker | ledger | alias
+//	WRITES <word>                     outputs | verdict | test-marker | ledger | alias | read-set
 //	CREATED <RFC 3339, UTC>           when it was made
 //	PRODUCER <word>                   the tool and rules version that made it
 //	HOST <os>-<arch>                  where it was made (linux-x86_64, macos-aarch64)
@@ -31,6 +31,7 @@
 //	TARGET <platform>                 the platform the outputs are for; absent: they run anywhere
 //	WALL <milliseconds>               how long the step worked
 //	SCOPE host                        the key holds a value only this host keys alike: never shared
+//	READS <64 hex>                    the stable key whose read set keyed this record (WithReads)
 //	DERIVED <role> <token>            tokens consumers key on (interface, content, payload), sorted
 //	INPUT <value> <name>              keyed tokens for explain, sorted by name
 //	ENV <digest|unset|-> <name>       environment read, sorted by name; "-" in a shared record
@@ -107,7 +108,9 @@
 // parsed as untrusted, a refused one is remembered as a miss for the cache's lifetime and never
 // deleted from the store, a record for another TARGET is a miss, blobs are fetched through
 // PutVerified, and a record whose blobs are all here is adopted at once. Upload sends the shared
-// form only of a Shareable record.
+// form only of a Shareable record. A stable key's read sets travel as slot records of their own
+// (remotereads.go), and a variable's value enters a key that leaves the machine only under a key
+// seed (seed.go).
 //
 // # Retention
 //

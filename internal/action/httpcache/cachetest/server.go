@@ -25,6 +25,9 @@ type Server struct {
 	ReadOnly bool
 	// DirectMin is the size from which blobs go through signed URLs (default 1 MiB).
 	DirectMin int64
+	// Seed is the key seed the service issues (GET key-seed); nil answers 404.
+	Seed   []byte
+	SeedID string
 
 	api, store *httptest.Server
 	mu         sync.Mutex
@@ -52,6 +55,41 @@ func (s *Server) Records() int { s.mu.Lock(); defer s.mu.Unlock(); return len(s.
 
 // Blobs is how many blobs it holds.
 func (s *Server) Blobs() int { s.mu.Lock(); defer s.mu.Unlock(); return len(s.blobs) }
+
+// RecordKeys are the keys the service holds records under.
+func (s *Server) RecordKeys() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]string, 0, len(s.records))
+	for k := range s.records {
+		out = append(out, k)
+	}
+	return out
+}
+
+// Record is the record text held under key ("" none).
+func (s *Server) Record(key string) string { s.mu.Lock(); defer s.mu.Unlock(); return s.records[key] }
+
+// SetRecord replaces the record under key, as a store that was tampered with would serve it.
+func (s *Server) SetRecord(key, text string) { s.mu.Lock(); defer s.mu.Unlock(); s.records[key] = text }
+
+// BlobHashes are the digests of the blobs the service holds.
+func (s *Server) BlobHashes() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]string, 0, len(s.blobs))
+	for h := range s.blobs {
+		out = append(out, h)
+	}
+	return out
+}
+
+// SetBlob replaces the bytes held under hash, which then no longer match it.
+func (s *Server) SetBlob(hash string, data []byte) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.blobs[hash] = data
+}
 
 // Count is the calls made to name.
 func (s *Server) Count(name string) int { s.mu.Lock(); defer s.mu.Unlock(); return s.Calls[name] }
@@ -108,6 +146,12 @@ func (s *Server) serveAPI(w http.ResponseWriter, r *http.Request) {
 	case path == "capabilities":
 		reply(w, map[string]any{"protocol_versions": []int{0}, "scope": map[string]any{"write": !s.ReadOnly}, "status": "ok",
 			"limits": map[string]any{"batch_entries": 100, "batch_bytes": 4 << 20, "direct_transfer_min_bytes": s.DirectMin}})
+	case path == "key-seed":
+		if s.Seed == nil {
+			problem(w, http.StatusNotFound, "not_found")
+			return
+		}
+		reply(w, map[string]any{"version": 1, "seed_id": s.SeedID, "seed": base64.StdEncoding.EncodeToString(s.Seed)})
 	case path == "records/lookup":
 		var found []map[string]string
 		for _, k := range body.Keys {

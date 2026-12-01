@@ -134,6 +134,7 @@ type Spec struct {
 	Wall     int64 // milliseconds; negative when unknown
 	Derived  map[string]string
 	HostOnly bool // the key holds a value only this host keys alike: never shared
+	ReadsOf  Key  // the stable key whose read set this key was made over (WithReads); zero otherwise
 }
 
 // EnvUnset is the value Spec.Env holds for a variable the action looked up and found unset,
