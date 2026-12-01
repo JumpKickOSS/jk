@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -170,33 +171,50 @@ func TestJavaGraphGroovyDynamicCalls(t *testing.T) {
 	if r := e.jk(dir, "build"); r.code != 0 {
 		t.Fatalf("build: %s", tail(r.stdout+r.stderr, 30))
 	}
-	usages := func(q string) (string, map[string]any) {
+	// usages is the answer's text, its summary and its sites' grades by "file:line" (the
+	// weakest when a line has several).
+	usages := func(q string) (string, map[string]any, map[string]string) {
 		t.Helper()
 		r := e.jk(dir, "code", "usages", q)
 		t.Logf("jk code usages %s (exit %d):\n%s%s", q, r.code, r.stdout, r.stderr)
-		return r.stdout + r.stderr, summaryOf(t, e.jk(dir, "-O", "jsonl", "code", "usages", q), "graph-usages")
-	}
-	out, s := usages("Checks.check(String)")
-	for _, want := range []string{"UsesChecks.groovy:11", "UsesChecks.groovy:12", "1 call is dynamic Groovy (resolved at run time)", "UsesChecks.groovy:17"} {
-		if !strings.Contains(out, want) {
-			t.Errorf("usages Checks.check(String) does not say %q", want)
+		j := e.jk(dir, "-O", "jsonl", "code", "usages", q)
+		grades := map[string]string{}
+		for _, ev := range events(t, j.stdout) {
+			if ev["type"] != "graph-site" {
+				continue
+			}
+			k := fmt.Sprintf("%s:%v", filepath.Base(fmt.Sprint(ev["file"])), ev["line"])
+			if g := fmt.Sprint(ev["grade"]); grades[k] == "" || grades[k] == "bound" {
+				grades[k] = g
+			}
 		}
+		return r.stdout + r.stderr, summaryOf(t, j, "graph-usages"), grades
 	}
-	if strings.Contains(out, "UsesChecks.groovy:11 (") || strings.Contains(out, "UsesChecks.groovy:11,12 (") || s["complete"] == true {
-		t.Errorf("the calls on a string local and a literal are not bound, or the answer with a dynamic call says complete: %v", s)
+	out, s, grades := usages("Checks.check(String)")
+	t.Logf("sites: %v", grades)
+	if grades["UsesChecks.groovy:11"] != "bound" || grades["UsesChecks.groovy:12"] != "bound" {
+		t.Errorf("check(actual) on a string local assigned once, and check(/literal/), are not bound: %v", grades)
 	}
-	out, s = usages("Checks.only")
-	if !strings.Contains(out, "UsesChecks.groovy:13") || s["complete"] != true {
-		t.Errorf("usages Checks.only: want UsesChecks.groovy:13 bound and complete: %v", s)
+	if g := grades["UsesChecks.groovy:17"]; g != "ambiguous" && g != "inferred" {
+		t.Errorf("check(v) on a parameter is not listed as a lead: %v", grades)
 	}
-	out, s = usages("Publisher.send")
-	for _, want := range []string{"PubUser.groovy:7", "PubUser.groovy:11", "PubUser.groovy:15 (inferred)", "1 call is dynamic Groovy (resolved at run time)"} {
-		if !strings.Contains(out, want) {
-			t.Errorf("usages Publisher.send does not say %q", want)
-		}
+	if !strings.Contains(fmt.Sprint(s["completeness"]), "1 call is dynamic Groovy (resolved at run time)") || s["complete"] == true {
+		t.Errorf("the answer with a dynamic call does not name it, or says complete: %v\n%s", s, out)
 	}
-	if strings.Contains(out, "PubUser.groovy:7 (") || strings.Contains(out, "PubUser.groovy:11 (") || s["complete"] == true {
-		t.Errorf("the calls on the field written once from new Publisher() are not bound, or the answer says complete: %v", s)
+	_, s, grades = usages("Checks.only")
+	if grades["UsesChecks.groovy:13"] != "bound" || s["complete"] != true {
+		t.Errorf("usages Checks.only: want UsesChecks.groovy:13 bound and complete: %v %v", grades, s)
+	}
+	out, s, grades = usages("Publisher.send")
+	t.Logf("sites: %v", grades)
+	if grades["PubUser.groovy:7"] != "bound" || grades["PubUser.groovy:11"] != "bound" {
+		t.Errorf("the calls on the field written once from new Publisher() are not bound: %v", grades)
+	}
+	if grades["PubUser.groovy:15"] != "inferred" {
+		t.Errorf("p.send on a parameter is not listed inferred: %v", grades)
+	}
+	if !strings.Contains(fmt.Sprint(s["completeness"]), "1 call is dynamic Groovy (resolved at run time)") || s["complete"] == true {
+		t.Errorf("the answer with a dynamic call does not name it, or says complete: %v\n%s", s, out)
 	}
 }
 
