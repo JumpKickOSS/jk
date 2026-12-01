@@ -20,6 +20,7 @@ import java.util.Optional;
 import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
 import org.tomlj.Toml;
+import org.tomlj.TomlArray;
 import org.tomlj.TomlParseError;
 import org.tomlj.TomlParseResult;
 import org.tomlj.TomlPosition;
@@ -69,6 +70,11 @@ public final class GlobalConfig {
 
     /** {@code [repositories]}: repositories by the ids the user chooses. */
     public static final UserConfigTable REPOSITORIES = UserConfigTable.open("repositories");
+
+    /** {@code [import]}: what {@code jk import} may hand the project's own build. */
+    public static final UserConfigTable IMPORT = UserConfigTable.of("import");
+
+    private static final UserConfigTable.Key IMPORT_ENV = IMPORT.key("env");
 
     /** {@code [windows]}: the setup decision a Windows host gives in advance. */
     public static final UserConfigTable WINDOWS = UserConfigTable.of("windows");
@@ -272,6 +278,38 @@ public final class GlobalConfig {
                         .filter(k -> !k.isEmpty())
                         .toList())
                 .orElse(List.of());
+    }
+
+    /**
+     * {@code [import] env}: the names of the caller's environment variables an import's Gradle run
+     * is handed beyond its minimal environment (a private repository's login the build reads from
+     * the environment), as an array of names or one comma-separated string. Empty when unset or
+     * the file does not parse. jk's own secrets stay out whatever it names.
+     */
+    public static List<String> importEnv() {
+        return importEnv(JkDirs.userConfigFile());
+    }
+
+    /** As {@link #importEnv()} against an explicit config file. */
+    public static List<String> importEnv(@Nullable Path configFile) {
+        Optional<TomlParseResult> toml;
+        try {
+            toml = parseConfig(configFile);
+        } catch (RuntimeException unparsed) {
+            return List.of();
+        }
+        Object v = toml.map(t -> t.get(IMPORT_ENV.dotted())).orElse(null);
+        List<String> out = new ArrayList<>();
+        if (v instanceof TomlArray a) {
+            for (Object o : a.toList()) {
+                if (o instanceof String s && !s.isBlank()) out.add(s.strip());
+            }
+        } else if (v instanceof String s) {
+            for (String n : s.split("[,\\s]+")) {
+                if (!n.isBlank()) out.add(n.strip());
+            }
+        }
+        return List.copyOf(out);
     }
 
     /**

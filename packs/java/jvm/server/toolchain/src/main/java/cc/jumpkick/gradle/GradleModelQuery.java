@@ -225,8 +225,11 @@ public final class GradleModelQuery implements GradleBuildImport.ModelSource {
             progress.detail("configuring " + buildRoot.getFileName());
             ProcessBuilder pb =
                     new ProcessBuilder(command).directory(buildRoot.toFile()).redirectErrorStream(true);
-            // The shell that ran `jk import`, not the engine's: the build reads its credentials there.
-            ChildEnv.replace(pb, BuildEnv.callerEnv());
+            // A minimal part of the shell that ran `jk import` (ImportEnv): the build is the
+            // project's own code, run only to read its model. Its tools' own files (Gradle's user
+            // home, settings.xml) still hold a repository's login; a variable only when the user
+            // names it in their own configuration.
+            ChildEnv.replace(pb, ImportEnv.of(BuildEnv.callerEnv()));
             PassthroughEnv.apply(pb.environment(), launch.javaHome());
             Run run = run(pb, buildRoot, launch.label(), new ProjectCounter(progress));
             if (run.exit() != 0) {
