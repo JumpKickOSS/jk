@@ -268,8 +268,9 @@ final class Resolutions {
     /**
      * What translating {@code m}'s rows of the Java jk's lock ({@code view}) into {@code now}
      * kept, added and moved: each moved or added package a lock change, each row's fate in {@code
-     * fates} (by row name: kept, moved, added), one info line for the member, a warning for a
-     * digest that moved under an equal version, and the member's refusals as a build would say them.
+     * fates} (by row name and version: kept, moved from, added), one info line for the member, a
+     * warning for a digest that moved under an equal version, and the member's refusals as a build
+     * would say them.
      */
     private static void adoptionReport(
             Members.Member m,
@@ -278,21 +279,34 @@ final class Resolutions {
             List<Object> changes,
             Map<String, String> fates,
             List<Object> diags) {
-        Map<String, Lockfile.Artifact> before = new LinkedHashMap<>();
-        for (Lockfile.Artifact a : view.artifacts()) before.putIfAbsent(a.name(), a);
+        // A coordinate may have several rows (one per scope set, at different versions): a row
+        // whose version any old row of its name has is kept; else it moved from that name's row
+        // in the same scopes (or its first), or it is new.
+        Map<String, List<Lockfile.Artifact>> before = new LinkedHashMap<>();
+        for (Lockfile.Artifact a : view.artifacts()) before.computeIfAbsent(a.name(), k -> new ArrayList<>()).add(a);
         int kept = 0;
         List<String> added = new ArrayList<>();
         List<String> moved = new ArrayList<>();
         for (Lockfile.Artifact a : now.artifacts()) {
-            Lockfile.Artifact was = before.get(a.name());
+            List<Lockfile.Artifact> rows = before.getOrDefault(a.name(), List.of());
+            Lockfile.Artifact same = null;
+            for (Lockfile.Artifact r : rows) if (r.version().equals(a.version())) same = r;
             String pkg = "maven:" + a.moduleGroup() + ":" + a.moduleArtifact();
-            if (was == null) {
-                added.add(a.name() + "@" + a.version());
-                if (fates.putIfAbsent(a.name(), "added") == null)
-                    changes.add(J.obj("package", pkg, "change", "added", "to", a.version()));
-            } else if (!was.version().equals(a.version())) {
+            if (same != null) {
+                kept++;
+                fates.putIfAbsent(a.name() + "@" + a.version(), "kept");
+                if (same.checksum() != null && a.checksum() != null && !same.checksum().equals(a.checksum())) {
+                    diags.add(manifestDiag(
+                            m,
+                            "warning",
+                            m.name() + ": " + a.name() + "@" + a.version() + ": the digest moved from the Java jk's lock ("
+                                    + same.checksum() + " -> " + a.checksum() + ")"));
+                }
+            } else if (!rows.isEmpty()) {
+                Lockfile.Artifact was = rows.getFirst();
+                for (Lockfile.Artifact r : rows) if (r.scopes().equals(a.scopes())) was = r;
                 moved.add(a.name() + " " + was.version() + " -> " + a.version());
-                if (!"moved".equals(fates.put(a.name(), "moved")))
+                if (fates.put(was.name() + "@" + was.version(), "moved") == null)
                     changes.add(J.obj(
                             "package",
                             pkg,
@@ -305,15 +319,9 @@ final class Resolutions {
                             "to",
                             a.version()));
             } else {
-                kept++;
-                fates.putIfAbsent(a.name(), "kept");
-                if (was.checksum() != null && a.checksum() != null && !was.checksum().equals(a.checksum())) {
-                    diags.add(manifestDiag(
-                            m,
-                            "warning",
-                            m.name() + ": " + a.name() + "@" + a.version() + ": the digest moved from the Java jk's lock ("
-                                    + was.checksum() + " -> " + a.checksum() + ")"));
-                }
+                added.add(a.name() + "@" + a.version());
+                if (fates.putIfAbsent(a.name() + "@" + a.version(), "added") == null)
+                    changes.add(J.obj("package", pkg, "change", "added", "to", a.version()));
             }
         }
         StringBuilder line = new StringBuilder(m.name() + ": from the Java jk's lock: " + kept + " rows kept as pinned");
@@ -332,7 +340,7 @@ final class Resolutions {
      */
     private static void adoptionSummary(Lockfile adopted, Map<String, String> fates, List<Object> diags) {
         java.util.Set<String> old = new java.util.LinkedHashSet<>();
-        for (Lockfile.Artifact a : adopted.artifacts()) old.add(a.name());
+        for (Lockfile.Artifact a : adopted.artifacts()) old.add(a.name() + "@" + a.version());
         int kept = 0;
         int moved = 0;
         int added = 0;
