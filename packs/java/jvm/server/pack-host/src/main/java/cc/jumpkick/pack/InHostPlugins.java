@@ -98,7 +98,8 @@ final class InHostPlugins {
         if (!allowed(id)) throw new IllegalArgumentException("plugin " + id + " is not one of jk's in-host plugins");
         if (origin == null) throw new IOException("plugin " + id + ": the Java pack has no plugin folder");
         Path home = origin.resolve(id);
-        if (!Files.isDirectory(home, LinkOption.NOFOLLOW_LINKS) || !home.toRealPath().equals(home)) {
+        if (!Files.isDirectory(home, LinkOption.NOFOLLOW_LINKS)
+                || !home.toRealPath().equals(home)) {
             throw new IOException("plugin " + id + ": " + home + " is not a folder of the Java pack's own plugins");
         }
         if (jars.isEmpty()) throw new IOException("plugin " + id + " has no jars in " + home);

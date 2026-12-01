@@ -201,6 +201,7 @@ func TestJavaThirdPartyPlugin(t *testing.T) {
 	if r := e.jk(consumer, "build"); r.code != 0 {
 		t.Fatalf("build with the trusted jar back: %s", r)
 	}
+	_ = os.Remove(mark)
 	trustFile := filepath.Join(e.home, "state", "trusted-plugins.toml")
 	_ = immediately(trustFile, func(b []byte) []byte {
 		return []byte(strings.Replace(string(b), sha2, strings.Repeat("0", len(sha2)), 1))
@@ -237,6 +238,9 @@ func TestJavaThirdPartyPlugin(t *testing.T) {
 		claimJar := filepath.Join(dir, "claim.jar")
 		writeZip(t, claimJar, map[string]string{"jk-plugin.toml": "[plugin]\nid = \"" + c.id + "\"\ntable = \"" +
 			c.id + "\"\nversion = \"0.1.0\"\nsdk = \"" + sdkVersion + "\"\njk-compat = \">=0.13\"\n\n[code]\nprotocol-prefix = \"##C:\"\n"})
+		if err := os.MkdirAll(filepath.Join(dir, "src", "main", "java", "demo"), 0o755); err != nil {
+			t.Fatal(err)
+		}
 		write(t, filepath.Join(dir, "src", "main", "java", "demo", "Main.java"), "package demo;\npublic class Main {}\n")
 		write(t, filepath.Join(dir, "jk.toml"), "name = \"claimer\"\nversion = \"0.1.0\"\n\n[java]\ngroup = \"demo\"\nversion = 25\n\n[java.plugins]\n"+
 			c.alias+" = { path = \"claim.jar\", sha256 = \""+sha256File(t, claimJar)+"\" }\n")

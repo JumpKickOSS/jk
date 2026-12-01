@@ -250,6 +250,16 @@ final class Members {
         return SourceLayout.isSimpleLayout(m.project(), m.dir()) == m.simpleLayout();
     }
 
+    /** The workspace's front-end members' directories, as {@code p} lists them. */
+    private void noteFrontEnds(Map<String, Object> p) {
+        for (Map<String, Object> w : J.maps(p, "workspace")) {
+            List<String> packs = J.strs(w, "packs");
+            String wdir = J.str(w, "dir");
+            if (wdir != null && !packs.isEmpty() && packs.getFirst().equals(FRONT_END_PACK))
+                frontEndDirs.add(Path.of(wdir).toAbsolutePath().normalize());
+        }
+    }
+
     private Map<String, Object> readNow(String id, Map<String, Object> p) {
         Path dir = Path.of(J.str(p, "dir", ".")).toAbsolutePath().normalize();
         Path toml = dir.resolve(ManifestNames.MANIFEST);
@@ -298,9 +308,6 @@ final class Members {
                 build = read[1];
                 if (pass > 0 || build.plugins().isEmpty() || !ThirdPartyPlugins.materialize(dir, build)) break;
             }
-            // A declared plugin that takes a name of jk's own is refused here, before anything runs.
-            List<String> claims = ThirdPartyPlugins.claimsOfBuiltIns(dir, build);
-            if (!claims.isEmpty()) throw new IllegalStateException(String.join("\n", claims));
         } catch (JkBuildParseException | IOException | IllegalStateException e) {
             // A battery's table jk's model refuses for want of the plugin (none is installed in
             // the pack): say that the pack does not build it, not that a plugin is missing.
@@ -320,12 +327,7 @@ final class Members {
                                     "location",
                                     J.obj("file", toml.toString()))));
         }
-        for (Map<String, Object> w : J.maps(p, "workspace")) {
-            List<String> packs = J.strs(w, "packs");
-            String wdir = J.str(w, "dir");
-            if (wdir != null && !packs.isEmpty() && packs.getFirst().equals(FRONT_END_PACK))
-                frontEndDirs.add(Path.of(wdir).toAbsolutePath().normalize());
-        }
+        noteFrontEnds(p);
         Edges edges = edges(id, p, local, javaRoot != null);
         List<Object> packages = edges.packages();
         List<Object> diags = edges.diags();

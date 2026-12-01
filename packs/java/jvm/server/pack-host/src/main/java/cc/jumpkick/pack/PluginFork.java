@@ -492,7 +492,8 @@ final class PluginFork {
         PackWorkerMain.settleBeforeForks();
         String id = J.str(spec, "plugin", "");
         // The planner never hands a declared plugin the packager; were it to, nothing of it runs.
-        if (spec.get("declared") != null) return failed(x, "plugin " + id + ": a declared plugin's packager is not run");
+        if (spec.get("declared") != null)
+            return failed(x, "plugin " + id + ": a declared plugin's packager is not run");
         Path jar = x.output("jar");
         Files.createDirectories(jar.getParent());
         Files.deleteIfExists(jar);

@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import cc.jumpkick.cache.JkStores;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.model.PluginDeclaration;
+import cc.jumpkick.testing.Symlinks;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -113,16 +114,32 @@ class ThirdPartyIsolationTest {
         Path spec = Files.writeString(tmp.resolve("spec.jsonl"), "");
         Set<Long> before = descendants();
         PluginFork.Result r = PluginFork.runDeclared(
-                "lint", List.of(blob), "sha256:" + sha, "", spec, System.getProperty("java.home"), null, null,
-                () -> false, null);
+                "lint",
+                List.of(blob),
+                "sha256:" + sha,
+                "",
+                spec,
+                System.getProperty("java.home"),
+                null,
+                null,
+                () -> false,
+                null);
         assertThat(r.error()).contains("not trusted", "jk trust plugin sha256:" + sha);
         // Trusted under another digest: the jar that would fork is not that one.
         String other = "ef".repeat(32);
         Files.createDirectories(home.resolve("state"));
         Files.writeString(home.resolve("state/trusted-plugins.toml"), "plugins = [\"sha256:" + other + "\"]\n");
         r = PluginFork.runDeclared(
-                "lint", List.of(blob), "sha256:" + other, "", spec, System.getProperty("java.home"), null, null,
-                () -> false, null);
+                "lint",
+                List.of(blob),
+                "sha256:" + other,
+                "",
+                spec,
+                System.getProperty("java.home"),
+                null,
+                null,
+                () -> false,
+                null);
         assertThat(r.error()).contains("is not the jar trusted as sha256:" + other);
         assertThat(descendants()).isSubsetOf(before);
         assertThat(InHostPlugins.isLoaded("lint")).isFalse();
@@ -143,8 +160,8 @@ class ThirdPartyIsolationTest {
         Path own = origin.resolve("lint/jk-lint-1.jar");
         assertThat(InHostPlugins.bundledJars("lint", origin, List.of(own))).containsExactly(own);
         // Another plugin's folder, or a folder that is no plugin's, is not lint's.
-        assertThatThrownBy(() -> InHostPlugins.bundledJars(
-                        "lint", origin, List.of(origin.resolve("quarkus/jk-quarkus-1.jar"))))
+        assertThatThrownBy(() ->
+                        InHostPlugins.bundledJars("lint", origin, List.of(origin.resolve("quarkus/jk-quarkus-1.jar"))))
                 .isInstanceOf(IOException.class);
         // No id outside the closed list, in any case.
         for (String id : List.of("LINT", "Quarkus", "hello", "spring-boot", "../lint", "lint/../quarkus")) {
@@ -194,13 +211,13 @@ class ThirdPartyIsolationTest {
     void aSymlinkIsNeverTakenForOneOfThePacksJars() throws Exception {
         Path origin = origin();
         Path evil = jar(tmp.resolve("project/evil.jar"), Map.of("e", "e"));
-        Path planted = Files.createSymbolicLink(origin.resolve("lint/planted.jar"), evil);
+        Path planted = Symlinks.create(origin.resolve("lint/planted.jar"), evil);
         assertThatThrownBy(() -> InHostPlugins.bundledJars("lint", origin, List.of(planted)))
                 .isInstanceOf(IOException.class);
         assertThatThrownBy(() -> InHostPlugins.bundledJars(
                         "lint", origin, List.of(origin.resolve("lint/jk-lint-1.jar"), planted)))
                 .isInstanceOf(IOException.class);
-        Path intoPack = Files.createSymbolicLink(tmp.resolve("project/lint.jar"), origin.resolve("lint/jk-lint-1.jar"));
+        Path intoPack = Symlinks.create(tmp.resolve("project/lint.jar"), origin.resolve("lint/jk-lint-1.jar"));
         assertThatThrownBy(() -> InHostPlugins.bundledJars("lint", origin, List.of(intoPack)))
                 .isInstanceOf(IOException.class);
         // The plugin's folder itself a link out of the pack's folder.
@@ -211,9 +228,9 @@ class ThirdPartyIsolationTest {
             for (Path f : files.toList()) Files.delete(f);
         }
         Files.delete(quarkus);
-        Files.createSymbolicLink(quarkus, elsewhere);
-        assertThatThrownBy(() -> InHostPlugins.bundledJars(
-                        "quarkus", origin, List.of(quarkus.resolve("jk-quarkus-2.jar"))))
+        Symlinks.create(quarkus, elsewhere);
+        assertThatThrownBy(() ->
+                        InHostPlugins.bundledJars("quarkus", origin, List.of(quarkus.resolve("jk-quarkus-2.jar"))))
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("is not a folder of the Java pack's own plugins");
     }

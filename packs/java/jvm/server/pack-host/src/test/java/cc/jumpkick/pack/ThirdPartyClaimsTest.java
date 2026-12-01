@@ -90,16 +90,17 @@ class ThirdPartyClaimsTest {
         Set<Long> before = descendants();
         Members members = new Members(() -> "s");
         Map<String, Object> r = members.read(J.obj("member", ".", "dir", member.toString()));
-        assertThat(J.maps(r, "diagnostics"))
-                .singleElement()
-                .satisfies(d -> {
-                    assertThat(d.get("severity")).isEqualTo("error");
-                    assertThat(String.valueOf(d.get("message")))
-                            .contains("plugin " + alias, "a name of one of jk's own plugins", "Nothing of it ran");
-                });
-        assertThat(members.get(".")).as("the member is not kept: no lock, no plan").isNull();
+        assertThat(J.maps(r, "diagnostics")).singleElement().satisfies(d -> {
+            assertThat(d.get("severity")).isEqualTo("error");
+            assertThat(String.valueOf(d.get("message")))
+                    .contains("plugin " + alias, "a name of one of jk's own plugins", "Nothing of it ran");
+        });
+        assertThat(members.get("."))
+                .as("the member is not kept: no lock, no plan")
+                .isNull();
         assertThat(descendants()).as("no process started").isSubsetOf(before);
-        for (String own : InHostPlugins.IDS) assertThat(InHostPlugins.isLoaded(own)).isFalse();
+        for (String own : InHostPlugins.IDS)
+            assertThat(InHostPlugins.isLoaded(own)).isFalse();
     }
 
     /** A declared plugin with a name of its own reads as before (the refusal is the built-ins' names only). */
@@ -107,10 +108,11 @@ class ThirdPartyClaimsTest {
     void aDeclaredPluginWithItsOwnNameReads() throws Exception {
         home();
         Path p = jar(tmp.resolve("p.jar"), Map.of("jk-plugin.toml", descriptor("hello", "hello")));
-        PluginDeclaration d = new PluginDeclaration(
-                "hello", "path", "hello", "local", p.toString(), Hashing.sha256Hex(p), Map.of());
+        PluginDeclaration d =
+                new PluginDeclaration("hello", "path", "hello", "local", p.toString(), Hashing.sha256Hex(p), Map.of());
         assertThat(ThirdPartyPlugins.check(tmp, d).problem()).isNull();
-        assertThat(ThirdPartyPlugins.builtInNames()).contains("quarkus", "lint", "generate", "generator", "spring-boot");
+        assertThat(ThirdPartyPlugins.builtInNames())
+                .contains("quarkus", "lint", "generate", "generator", "spring-boot");
         assertThat(ThirdPartyPlugins.builtInNames()).doesNotContain("hello");
     }
 }

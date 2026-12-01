@@ -19,7 +19,8 @@ import org.jspecify.annotations.Nullable;
  * #bundled}); a declared plugin is its verified jar in jk's store and the SDK floor its
  * lock pins ({@link ThirdPartyPlugins}).
  */
-record PluginCode(List<Path> classpath, String digest, @Nullable String trustKey) {
+record PluginCode(
+        List<Path> classpath, String digest, @Nullable String trustKey) {
 
     /** Whether this is a declared plugin's code (its trust key set), not one of jk's own. */
     boolean declared() {

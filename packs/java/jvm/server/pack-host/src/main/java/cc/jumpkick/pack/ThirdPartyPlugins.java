@@ -81,7 +81,12 @@ final class ThirdPartyPlugins {
      */
     private static final Map<Path, Stamped> HASHED = new ConcurrentHashMap<>();
 
-    private record Stamped(long size, long modified, long changed, @Nullable Object key, String sha256) {}
+    private record Stamped(
+            long size,
+            long modified,
+            long changed,
+            @Nullable Object key,
+            String sha256) {}
 
     /** How long after a jar's last write its stamp cannot vouch for its bytes (the coarsest clocks' 2 s). */
     private static final long RACY_MS = 2_000;
@@ -174,7 +179,11 @@ final class ThirdPartyPlugins {
         return new Stamped(a.size(), a.lastModifiedTime().toMillis(), changed, a.fileKey(), sha256);
     }
 
-    /** Every declaration of {@code b} checked ({@link #check}); true when a manifest was newly extracted. */
+    /**
+     * Every declaration of {@code b} checked ({@link #check}); true when a manifest was newly
+     * extracted. A declaration that takes a name of jk's own plugins ({@link #claimsOfBuiltIns})
+     * throws, with why.
+     */
     static boolean materialize(Path moduleDir, JkBuild b) {
         boolean wrote = false;
         for (PluginDeclaration d : b.plugins()) {
@@ -182,6 +191,9 @@ final class ThirdPartyPlugins {
             Checked c = check(moduleDir, d);
             if (!had && c.jar() != null) wrote = true;
         }
+        // A declared plugin that takes a name of jk's own is refused here, before anything runs.
+        List<String> claims = claimsOfBuiltIns(moduleDir, b);
+        if (!claims.isEmpty()) throw new IllegalStateException(String.join("\n", claims));
         return wrote;
     }
 
