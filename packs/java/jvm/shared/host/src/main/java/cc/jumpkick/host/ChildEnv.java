@@ -3,6 +3,7 @@ package cc.jumpkick.host;
 
 import java.io.IOException;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.Locale;
@@ -10,6 +11,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.WeakHashMap;
 import java.util.function.Consumer;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
@@ -155,27 +157,89 @@ public final class ChildEnv {
     /** Starts {@code pb}'s child without the {@link #withheld} names: how jk's engine starts a process. */
     public static Process start(ProcessBuilder pb) throws IOException {
         Process p = withhold(pb).start();
-        Consumer<Process> started = STARTED.get();
-        if (started != null) started.accept(p);
+        if (STARTED.get() == null && UNCLAIMED.isEmpty()) return p;
+        hear(p, WALKER.getCallerClass().getClassLoader());
         return p;
     }
 
-    /** Who hears of each process {@link #start} starts on this thread; none when nobody asked. */
-    private static final ThreadLocal<@Nullable Consumer<Process>> STARTED = new ThreadLocal<>();
-
     /**
-     * Has {@code sink} hear of every process {@link #start} starts on this thread until {@link
-     * #untrack}: a caller that runs code it did not write on its own thread (a plugin run in the
-     * pack's JVM) learns what that code started, to stop it when the work is cancelled and to read
-     * its memory.
+     * Who hears of process {@code p} that code of loader {@code code} started: the thread's {@link
+     * Tracking} when it is open and for that loader, else the loader's {@link #unclaimed} sink.
      */
-    public static void track(Consumer<Process> sink) {
-        STARTED.set(sink);
+    private static void hear(Process p, @Nullable ClassLoader code) {
+        Tracking t = STARTED.get();
+        if (t != null && t.open && t.code == code) {
+            t.sink.accept(p);
+            return;
+        }
+        Consumer<Process> u = code == null ? null : UNCLAIMED.get(code);
+        if (u != null) u.accept(p);
     }
 
-    /** Ends {@link #track} on this thread. */
-    public static void untrack() {
-        STARTED.remove();
+    private static final StackWalker WALKER = StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE);
+
+    /**
+     * The tracking of the work on this thread, inherited by every thread started from it while the
+     * work runs (an inheritable thread-local, which a thread copies from the one that starts it): a
+     * thread the work's code starts is the work's too.
+     */
+    private static final InheritableThreadLocal<@Nullable Tracking> STARTED = new InheritableThreadLocal<>();
+
+    /** Per class loader, who hears of a process its code started where no open {@link Tracking} claims it. */
+    private static final Map<ClassLoader, Consumer<Process>> UNCLAIMED =
+            Collections.synchronizedMap(new WeakHashMap<>());
+
+    /**
+     * Code jk runs but did not write, run on one of its threads (a plugin in the pack's JVM): every
+     * process that code starts through {@link #start}, on the thread that called {@link #track} or
+     * on any thread started from it while this is open, is handed to the sink, so it can be
+     * stopped when the work is cancelled and its memory read. Only a process started by a class of
+     * the loader named is the work's: jk's own code on an inherited thread is not. Closed by {@link
+     * #close}; a thread that outlives it hears of nothing more from it.
+     */
+    public static final class Tracking implements AutoCloseable {
+        private final ClassLoader code;
+        private final Consumer<Process> sink;
+        private volatile boolean open = true;
+
+        private Tracking(ClassLoader code, Consumer<Process> sink) {
+            this.code = code;
+            this.sink = sink;
+        }
+
+        /** Whether the work is still running: its threads' processes are handed to the sink. */
+        public boolean open() {
+            return open;
+        }
+
+        @Override
+        public void close() {
+            open = false;
+            if (STARTED.get() == this) STARTED.remove();
+        }
+    }
+
+    /**
+     * Has {@code sink} hear of every process code of {@code code} starts through {@link #start}, on
+     * this thread and on the threads started from it, until the returned {@link Tracking} is closed.
+     */
+    public static Tracking track(ClassLoader code, Consumer<Process> sink) {
+        Tracking t = new Tracking(code, sink);
+        STARTED.set(t);
+        return t;
+    }
+
+    /**
+     * Has {@code sink} hear of each process code of {@code code} starts that no open {@link
+     * Tracking} claims: one started on a thread the work did not start (a pool made before it,
+     * shared with other work of the same code), or after the work ended. Null removes it.
+     */
+    public static void unclaimed(ClassLoader code, @Nullable Consumer<Process> sink) {
+        if (sink == null) {
+            UNCLAIMED.remove(code);
+        } else {
+            UNCLAIMED.put(code, sink);
+        }
     }
 
     /** An empty environment map that, on Windows, treats {@code Path} and {@code PATH} as one name. */

@@ -3,8 +3,10 @@ package cc.jumpkick.pack;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.lang.reflect.Field;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -38,6 +40,55 @@ class PackWorkerMainTest {
         assertThat(PackWorkerMain.forks(PluginFork.OP_PACKAGE)).isTrue();
         assertThat(PackWorkerMain.forks("compile")).isFalse();
         assertThat(PackWorkerMain.forks("jar")).isFalse();
+    }
+
+    /**
+     * The settle before plugin tools and test JVMs: never with a compile in flight, never one that
+     * a compile can start inside (between its check and its collection), and a plugin step's never
+     * during a test run; the test run's own, at its start, still settles.
+     */
+    @Test
+    void aSettleIsAtomicWithACompileStartAndKeepsOutOfTestRuns() throws Exception {
+        Field compiles = PackWorkerMain.class.getDeclaredField("compilesHere");
+        compiles.setAccessible(true);
+        Field settled = PackWorkerMain.class.getDeclaredField("SETTLED");
+        settled.setAccessible(true);
+        Field lock = PackWorkerMain.class.getDeclaredField("SETTLE");
+        lock.setAccessible(true);
+        boolean was = compiles.getBoolean(null);
+        compiles.setBoolean(null, true);
+        AtomicLong last = (AtomicLong) settled.get(null);
+        try {
+            PackWorkerMain.begin("compile");
+            last.set(0);
+            assertThat(PackWorkerMain.settle(false)).as("a compile in flight").isFalse();
+            assertThat(PackWorkerMain.settle(true)).as("a compile in flight").isFalse();
+            PackWorkerMain.end("compile");
+
+            PackWorkerMain.begin("test");
+            last.set(0);
+            assertThat(PackWorkerMain.settle(false)).as("a plugin step's settle in a test run").isFalse();
+            assertThat(PackWorkerMain.settle(true)).as("the test run's own settle").isTrue();
+            PackWorkerMain.end("test");
+            last.set(0);
+            assertThat(PackWorkerMain.settle(false)).as("nothing in flight").isTrue();
+
+            // A compile that arrives while a settle holds the lock waits for it to end.
+            Thread compile;
+            synchronized (lock.get(null)) {
+                compile = Thread.ofPlatform().start(() -> PackWorkerMain.begin("compile"));
+                long deadline = System.nanoTime() + 5_000_000_000L;
+                while (compile.getState() != Thread.State.BLOCKED && System.nanoTime() < deadline) Thread.sleep(5);
+                assertThat(compile.getState()).isEqualTo(Thread.State.BLOCKED);
+            }
+            compile.join(5_000);
+            last.set(0);
+            assertThat(PackWorkerMain.settle(false)).as("the compile counted in after the settle").isFalse();
+            PackWorkerMain.end("compile");
+        } finally {
+            compiles.setBoolean(null, was);
+            last.set(0);
+        }
     }
 
     @Test

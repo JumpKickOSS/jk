@@ -117,6 +117,25 @@ reason = "runs inside a generator step's forked JVM, which carries nothing of jk
 in     = "cc.jumpkick.plugin.image.AotCacheTrainer"
 reason = "three container-runtime forks (docker/podman info, run, stop): the runtime is a PATH name the user may configure, and ToolRun absolutises its executable head"
 
+# jk's lint and Quarkus plugins run inside the pack host's JVM (InHostPlugins): their classes, and
+# the SDK and host classes their jars carry, share that JVM with every compile in it. A call that
+# ends the JVM there ends them all; only the plugins' fork entry points, which run in JVMs of their
+# own, may make one. The host's plugin loader rewrites any such call to throw as a class is defined
+# (InHostPlugins.NoExit); this keeps them out of the sources first.
+[guards.in-host-plugins-never-exit]
+kind       = "forbid"
+signatures = ["java.lang.System#exit(**)", "java.lang.Runtime#exit(**)", "java.lang.Runtime#halt(**)"]
+scope      = ["plugins/lint", "plugins/quarkus", "shared/plugin-sdk", "shared/host"]
+source-set = "main"
+owner      = [
+  "cc.jumpkick.plugin.process.PluginMain",
+  "cc.jumpkick.quarkus.QuarkusAugmentMain",
+  "cc.jumpkick.quarkus.QuarkusLockClosureMain",
+  "cc.jumpkick.quarkus.QuarkusTestModelMain",
+]
+instead    = "return an exit code from Plugin.run, or throw; only a fork's main class ends its JVM"
+why        = "the lint and Quarkus plugins run in the pack host: an exit there ends every compile in it"
+
 # G40. Files.isExecutable is 33.4 µs on Windows against 0.52 on Linux — a security-descriptor read
 # plus an AccessCheck — for a question Windows answers by extension.
 [guards.runnable-owner]

@@ -90,17 +90,18 @@ class InHostCancelTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"tool", "again", "stubborn"})
+    @ValueSource(strings = {"tool", "again", "stubborn", "executor", "pool"})
     void aCancelledInHostStepLeavesNoProcessAndNoThread(String mode) throws Exception {
         Path spec = dir.resolve(mode + ".spec");
         Files.writeString(spec, mode + " 600\n");
         Path pids = Path.of(spec + ".pids");
         AtomicBoolean cancelled = new AtomicBoolean();
         AtomicBoolean interruptedAfter = new AtomicBoolean();
+        ChildPeak peak = new ChildPeak(true);
         Future<PluginFork.Result> step = STEPS.submit(() -> {
             try {
                 return InHostPlugins.run(
-                        loaded, "cancel-fixture", "", spec, new PluginFork.Lines("", null, null), cancelled::get, null);
+                        loaded, "cancel-fixture", "", spec, new PluginFork.Lines("", null, null), cancelled::get, peak);
             } finally {
                 interruptedAfter.set(Thread.currentThread().isInterrupted());
             }
@@ -138,6 +139,45 @@ class InHostCancelTest {
                         .anyMatch(a -> a.pid() == d.pid())))
                 .isEmpty();
         assertThat(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - t0)).isLessThan(BOUND_MS);
+        // The tool, whichever thread started it, was read for the step's memory.
+        assertThat(peak.peakBytes()).as("the step's child peak").isPositive();
+        peak.close();
+    }
+
+    /**
+     * A plugin that calls {@code System.exit} or {@code Runtime.halt} in the pack host fails its
+     * step; the JVM it runs in (this test's) lives on.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"exit", "halt"})
+    void aPluginCannotEndTheHost(String mode) throws Exception {
+        Path spec = dir.resolve(mode + ".spec");
+        Files.writeString(spec, mode + " 0\n");
+        PluginFork.Result r = InHostPlugins.run(
+                loaded, "cancel-fixture", "", spec, new PluginFork.Lines("", null, null), () -> false, null);
+        assertThat(r.exit()).isNotZero();
+        assertThat(String.valueOf(r.error())).contains("refused");
+    }
+
+    /** The rewrite leaves a class that ends nothing untouched, and refuses a method handle to exit. */
+    @Test
+    void onlyCallsThatEndTheJvmAreRewritten() throws Exception {
+        assertThat(InHostPlugins.NoExit.exits("java/lang/System", "exit", "(I)V")).isTrue();
+        assertThat(InHostPlugins.NoExit.exits("java/lang/Runtime", "halt", "(I)V")).isTrue();
+        assertThat(InHostPlugins.NoExit.exits("java/lang/Runtime", "exit", "(I)V")).isTrue();
+        assertThat(InHostPlugins.NoExit.exits("java/lang/System", "exitCode", "(I)V")).isFalse();
+        byte[] plain;
+        try (InputStream in = InHostCancelTest.class.getResourceAsStream("InHostCancelTest.class")) {
+            plain = in.readAllBytes();
+        }
+        assertThat(InHostPlugins.NoExit.rewrite(plain, InHostCancelTest.class.getClassLoader())).isNull();
+        byte[] fixture;
+        try (InputStream in = CancelFixturePlugin.class.getResourceAsStream("CancelFixturePlugin.class")) {
+            fixture = in.readAllBytes();
+        }
+        byte[] safe = InHostPlugins.NoExit.rewrite(fixture, CancelFixturePlugin.class.getClassLoader());
+        assertThat(safe).isNotNull();
+        assertThat(InHostPlugins.NoExit.rewrite(safe, CancelFixturePlugin.class.getClassLoader())).isNull();
     }
 
     /** A step not cancelled runs to its end and keeps its tool's exit. */

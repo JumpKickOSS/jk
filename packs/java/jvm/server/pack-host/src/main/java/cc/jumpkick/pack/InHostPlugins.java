@@ -8,17 +8,34 @@ import cc.jumpkick.host.ProcessEnv;
 import cc.jumpkick.run.JkThreads;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.PrintStream;
+import java.lang.classfile.ClassFile;
+import java.lang.classfile.ClassHierarchyResolver;
+import java.lang.classfile.ClassModel;
+import java.lang.classfile.ClassTransform;
+import java.lang.classfile.Opcode;
+import java.lang.classfile.constantpool.MethodHandleEntry;
+import java.lang.classfile.constantpool.MethodRefEntry;
+import java.lang.classfile.constantpool.PoolEntry;
+import java.lang.classfile.instruction.InvokeInstruction;
+import java.lang.constant.ClassDesc;
+import java.lang.constant.ConstantDescs;
+import java.lang.constant.MethodTypeDesc;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.net.JarURLConnection;
 import java.net.URL;
 import java.net.URLClassLoader;
+import java.net.URLConnection;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.security.CodeSigner;
+import java.security.CodeSource;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -134,7 +151,88 @@ final class InHostPlugins {
             Method manifest,
             Method prefix,
             Method run,
-            Constructor<?> writer) {}
+            Constructor<?> writer,
+            Runs runs) {}
+
+    /**
+     * One step's run of a plugin: the processes it started, read by its {@code peak} and killed
+     * once it is {@link #kill}ed (cancelled), as each one starts after that.
+     */
+    static final class Run {
+        final List<Process> started = new CopyOnWriteArrayList<>();
+        final AtomicBoolean killed = new AtomicBoolean();
+        private final @Nullable ChildPeak peak;
+
+        Run(@Nullable ChildPeak peak) {
+            this.peak = peak;
+        }
+
+        /** A process the run's code started. */
+        void accept(Process p) {
+            started.add(p);
+            if (killed.get()) {
+                PluginFork.killTree(p);
+            } else if (peak != null) {
+                peak.watch(p);
+            }
+        }
+
+        /** Kills every process the run started, and what each started; true the first time. */
+        boolean kill() {
+            boolean first = !killed.getAndSet(true);
+            for (Process p : started) {
+                if (p.isAlive() || p.descendants().findAny().isPresent()) PluginFork.killTree(p);
+            }
+            return first;
+        }
+    }
+
+    /**
+     * The runs of one loaded plugin now in flight, and the processes its code started that no run
+     * claims ({@link ChildEnv#unclaimed}): on a thread no run started (a pool the plugin made
+     * before, which its concurrent steps share), or after its last run ended. One run in flight
+     * takes such a process as its own; with several, it is the plugin's, killed once every run in
+     * flight is cancelled and when the last one ends (counted in no step's peak); with none, it is
+     * killed as it starts: nothing a plugin starts outlives its steps.
+     */
+    static final class Runs {
+        private final Set<Run> open = ConcurrentHashMap.newKeySet();
+        private final List<Process> shared = new CopyOnWriteArrayList<>();
+
+        void begin(Run r) {
+            open.add(r);
+        }
+
+        synchronized void unclaimed(Process p) {
+            List<Run> now = List.copyOf(open);
+            if (now.size() == 1) {
+                now.getFirst().accept(p);
+            } else if (now.isEmpty()) {
+                PluginFork.killTree(p);
+            } else {
+                shared.add(p);
+                sweep();
+            }
+        }
+
+        /** Kills the shared processes once every run in flight is cancelled. */
+        synchronized void sweep() {
+            if (open.stream().allMatch(r -> r.killed.get())) killShared();
+        }
+
+        /** {@code r} ended: with no run left in flight, the shared processes go. */
+        synchronized void end(Run r) {
+            open.remove(r);
+            if (open.isEmpty()) killShared();
+        }
+
+        private void killShared() {
+            for (Process p : shared) {
+                if (p.isAlive() || p.descendants().findAny().isPresent()) PluginFork.killTree(p);
+            }
+            shared.clear();
+        }
+    }
 
     /** jk's own in-host plugins' classes, by id: only ever loaded from {@link #bundledJars}. */
     private static final Map<String, Loaded> BUNDLED = new ConcurrentHashMap<>();
@@ -174,20 +272,17 @@ final class InHostPlugins {
             BooleanSupplier cancelled,
             @Nullable ChildPeak peak)
             throws IOException, InterruptedException {
-        List<Process> started = new CopyOnWriteArrayList<>();
+        Run run = new Run(peak);
         Thread self = Thread.currentThread();
         // Guards the run's thread: interrupted only while the run is on it, never after it returned.
         Object running = new Object();
         AtomicBoolean live = new AtomicBoolean(true);
-        AtomicBoolean killed = new AtomicBoolean();
         Future<?> watch = JkThreads.io().submit(() -> {
             try {
                 while (!Thread.currentThread().isInterrupted()) {
-                    if (killed.get() || cancelled.getAsBoolean()) {
-                        boolean first = !killed.getAndSet(true);
-                        for (Process p : started) {
-                            if (p.isAlive() || p.descendants().findAny().isPresent()) PluginFork.killTree(p);
-                        }
+                    if (run.killed.get() || cancelled.getAsBoolean()) {
+                        boolean first = run.kill();
+                        l.runs().sweep();
                         if (first) {
                             synchronized (running) {
                                 if (live.get()) self.interrupt();
@@ -201,18 +296,14 @@ final class InHostPlugins {
             }
         });
         ClassLoader context = self.getContextClassLoader();
+        ChildEnv.Tracking tracking = null;
         try (PrintStream out = new PrintStream(new LineSink(lines), true, StandardCharsets.UTF_8)) {
             Object plugin = select(l, prefix);
             if (plugin == null) return lines.result(1, "plugin " + id + ": no plugin with protocol prefix " + prefix);
             Object writer = l.writer().newInstance(out, prefix);
-            ChildEnv.track(p -> {
-                started.add(p);
-                if (killed.get()) {
-                    PluginFork.killTree(p);
-                } else if (peak != null) {
-                    peak.watch(p);
-                }
-            });
+            // The processes the plugin's code starts, on this thread or any thread it starts.
+            l.runs().begin(run);
+            tracking = ChildEnv.track(l.loader(), run::accept);
             self.setContextClassLoader(l.loader());
             int exit;
             String thrown = null;
@@ -224,7 +315,7 @@ final class InHostPlugins {
                 if (cause instanceof VirtualMachineError err) throw err;
                 Log.debug("plugin " + id + " threw", cause);
                 exit = 1;
-                thrown = killed.get() ? id + ": cancelled" : id + ": " + cause;
+                thrown = run.killed.get() ? id + ": cancelled" : id + ": " + cause;
             }
             out.flush();
             return lines.result(exit, thrown);
@@ -237,17 +328,18 @@ final class InHostPlugins {
             // The watch's interrupt, if it came, was for the plugin, not for what runs here next;
             // one from elsewhere is handed on once the step's tools are seen to.
             boolean interrupted = Thread.interrupted();
-            boolean cancelledRun = killed.get();
+            boolean cancelledRun = run.killed.get();
             self.setContextClassLoader(context);
-            ChildEnv.untrack();
+            if (tracking != null) tracking.close();
             watch.cancel(true);
             // A tool the plugin left running (it threw before it waited) does not outlive the step;
             // a cancelled or interrupted step's tools get no grace.
-            for (Process p : started) {
+            for (Process p : run.started) {
                 if (cancelledRun || interrupted || (p.isAlive() && !p.waitFor(30, TimeUnit.SECONDS))) {
                     PluginFork.killTree(p);
                 }
             }
+            l.runs().end(run);
             if (interrupted && !cancelledRun) self.interrupt();
         }
     }
@@ -299,13 +391,16 @@ final class InHostPlugins {
             Class<?> pluginType = Class.forName("cc.jumpkick.plugin.Plugin", false, loader);
             Class<?> writerType = Class.forName("cc.jumpkick.plugin.ProtocolWriter", false, loader);
             Class<?> manifestType = Class.forName("cc.jumpkick.plugin.PluginManifest", false, loader);
+            Runs runs = new Runs();
             Loaded l = new Loaded(
                     loader,
                     pluginType,
                     pluginType.getMethod("manifest"),
                     manifestType.getMethod("protocolPrefix"),
                     pluginType.getMethod("run", List.class, writerType),
-                    writerType.getConstructor(PrintStream.class, String.class));
+                    writerType.getConstructor(PrintStream.class, String.class),
+                    runs);
+            ChildEnv.unclaimed(loader, runs::unclaimed);
             routeTransfers(loader);
             return l;
         } catch (ReflectiveOperationException e) {
@@ -329,6 +424,11 @@ final class InHostPlugins {
     /**
      * The plugin's own class loader: its jars over the platform loader, so it has its own copy of
      * jk's classes, but {@link ChildEnv} is this JVM's, so the processes it starts are the step's.
+     * No class it defines can end this JVM: each call to {@code System.exit}, {@code Runtime.exit} or
+     * {@code Runtime.halt} in a class's code is rewritten as it is defined to throw instead ({@link
+     * NoExit}), so a plugin's fork entry point that is loaded here (for its name) or a slip in its
+     * step code fails the step, never the host and every compile in it. The {@code
+     * in-host-plugins-never-exit} guard keeps such calls out of the plugins' sources to begin with.
      */
     private static final class PluginLoader extends URLClassLoader {
         private static final String SHARED = ChildEnv.class.getName();
@@ -341,6 +441,108 @@ final class InHostPlugins {
         protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
             if (SHARED.equals(name)) return ChildEnv.class;
             return super.loadClass(name, resolve);
+        }
+
+        @Override
+        protected Class<?> findClass(String name) throws ClassNotFoundException {
+            String path = name.replace('.', '/') + ".class";
+            URL url = findResource(path);
+            if (url == null) throw new ClassNotFoundException(name);
+            byte[] bytes;
+            try (InputStream in = url.openStream()) {
+                bytes = in.readAllBytes();
+            } catch (IOException e) {
+                throw new ClassNotFoundException(name, e);
+            }
+            byte[] safe;
+            try {
+                safe = NoExit.rewrite(bytes, this);
+            } catch (RuntimeException e) {
+                throw new ClassNotFoundException(name + ": " + e.getMessage(), e);
+            }
+            // Nothing to change: defined as any URLClassLoader defines it, its package and code source.
+            if (safe == null) return super.findClass(name);
+            int dot = name.lastIndexOf('.');
+            if (dot > 0 && getDefinedPackage(name.substring(0, dot)) == null) {
+                try {
+                    definePackage(name.substring(0, dot), null, null, null, null, null, null, null);
+                } catch (IllegalArgumentException already) {
+                    // defined meanwhile
+                }
+            }
+            return defineClass(name, safe, 0, safe.length, new CodeSource(jarOf(url), (CodeSigner[]) null));
+        }
+
+        /** The jar (or directory) a class resource {@code url} lies in. */
+        private static URL jarOf(URL url) throws ClassNotFoundException {
+            try {
+                URLConnection c = url.openConnection();
+                if (c instanceof JarURLConnection j) return j.getJarFileURL();
+                return url;
+            } catch (IOException e) {
+                throw new ClassNotFoundException(url.toString(), e);
+            }
+        }
+    }
+
+    /**
+     * The rewrite {@link PluginLoader} applies: every {@code invokestatic System.exit(int)}, {@code
+     * invokevirtual Runtime.exit(int)} and {@code Runtime.halt(int)} becomes a throw of an {@link
+     * Error} saying so, its operands popped. A class that names one in a method handle ({@code
+     * System::exit}) cannot be rewritten in place and is refused. Reflection is not covered; jk's
+     * own plugins use none for this, and the guard checks their sources.
+     */
+    static final class NoExit {
+        private static final ClassDesc ERROR = ClassDesc.of("java.lang.Error");
+        private static final MethodTypeDesc ERROR_INIT = MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String);
+
+        private NoExit() {}
+
+        /** Whether {@code owner.name desc} is one of the calls that end the JVM. */
+        static boolean exits(String owner, String name, String desc) {
+            if (!desc.equals("(I)V")) return false;
+            return owner.equals("java/lang/System") && name.equals("exit")
+                    || owner.equals("java/lang/Runtime") && (name.equals("exit") || name.equals("halt"));
+        }
+
+        /** {@code bytes} with every call that ends the JVM made a throw; null when it makes none. */
+        static byte @Nullable [] rewrite(byte[] bytes, ClassLoader resources) {
+            ClassModel cm = ClassFile.of().parse(bytes);
+            boolean hit = false;
+            for (PoolEntry e : cm.constantPool()) {
+                if (e instanceof MethodHandleEntry h
+                        && exits(h.reference().owner().asInternalName(), h.reference().name().stringValue(),
+                                h.reference().type().stringValue())) {
+                    throw new IllegalStateException(cm.thisClass().asInternalName()
+                            + " holds a method handle to a call that ends the JVM; it may not load in the pack host");
+                }
+                if (e instanceof MethodRefEntry m
+                        && exits(m.owner().asInternalName(), m.name().stringValue(), m.type().stringValue())) {
+                    hit = true;
+                }
+            }
+            if (!hit) return null;
+            String where = cm.thisClass().asInternalName().replace('/', '.');
+            // A new constant pool: the rewritten class names no call that ends the JVM at all.
+            ClassFile cf = ClassFile.of(
+                    ClassFile.ConstantPoolSharingOption.NEW_POOL,
+                    ClassFile.ClassHierarchyResolverOption.of(ClassHierarchyResolver.ofResourceParsing(resources)
+                            .orElse(ClassHierarchyResolver.defaultResolver())));
+            return cf.transformClass(cm, ClassTransform.transformingMethodBodies((cob, coe) -> {
+                if (coe instanceof InvokeInstruction i
+                        && exits(i.owner().asInternalName(), i.name().stringValue(), i.type().stringValue())) {
+                    cob.pop();
+                    if (i.opcode() != Opcode.INVOKESTATIC) cob.pop();
+                    cob.new_(ERROR)
+                            .dup()
+                            .ldc(i.owner().asInternalName().substring("java/lang/".length()) + "." + i.name().stringValue()
+                                    + " in " + where + " refused: a plugin in the pack host may not end it")
+                            .invokespecial(ERROR, ConstantDescs.INIT_NAME, ERROR_INIT)
+                            .athrow();
+                } else {
+                    cob.with(coe);
+                }
+            }));
         }
     }
 

@@ -10,15 +10,24 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * A plugin whose tool sleeps, for {@link InHostCancelTest}: loaded by {@link InHostPlugins} from a
  * jar the test lays down, never from the test's own classpath. Its spec is one line, {@code <mode>
  * <seconds>}; each tool it starts ({@code sh} with two sleeping children) has its pid appended to
  * the spec's {@code .pids} file. {@code tool}: one tool, waited for. {@code again}: a second tool
- * once the first ends. {@code stubborn}: one tool, then a long sleep of the plugin's own.
+ * once the first ends. {@code stubborn}: one tool, then a long sleep of the plugin's own. {@code
+ * executor}: the tool started from a thread the plugin starts during its run. {@code pool}: from a
+ * thread of a pool the plugin made that inherits nothing from the run (as a pool made before the
+ * run, shared by its steps, would). {@code exit} and {@code halt}: the plugin tries to end the JVM.
  */
 public final class CancelFixturePlugin implements Plugin {
+
+    /** A pool whose threads inherit nothing from the thread that starts them. */
+    private static final ExecutorService POOL = Executors.newCachedThreadPool(
+            Thread.ofPlatform().daemon().inheritInheritableThreadLocals(false).factory());
 
     @Override
     public PluginManifest manifest() {
@@ -32,6 +41,17 @@ public final class CancelFixturePlugin implements Plugin {
         String mode = said[0];
         String seconds = said[1];
         Path pids = Path.of(spec + ".pids");
+        if (mode.equals("exit")) System.exit(3);
+        if (mode.equals("halt")) Runtime.getRuntime().halt(4);
+        if (mode.equals("executor")) {
+            ExecutorService own = Executors.newSingleThreadExecutor();
+            try {
+                return own.submit(() -> tool(seconds, pids)).get();
+            } finally {
+                own.shutdownNow();
+            }
+        }
+        if (mode.equals("pool")) return POOL.submit(() -> tool(seconds, pids)).get();
         int exit = tool(seconds, pids);
         if (mode.equals("again")) exit = tool(seconds, pids);
         if (mode.equals("stubborn")) Thread.sleep(Long.parseLong(seconds) * 1000);

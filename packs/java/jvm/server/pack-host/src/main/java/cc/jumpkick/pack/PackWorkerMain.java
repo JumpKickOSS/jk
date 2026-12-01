@@ -116,18 +116,35 @@ public final class PackWorkerMain {
         settle(true);
     }
 
-    private static void settle(boolean dropCompilerState) {
-        if (!compilesHere || TOOLS_RUNNING.get() != 0) return;
-        long now = Clock.SYSTEM.nanos();
-        long last = SETTLED.get();
-        if (last != 0 && now - last < SETTLE_EVERY_NANOS) return;
-        if (!SETTLED.compareAndSet(last, now)) return;
-        if (dropCompilerState) ZincJavaCompiler.trimResident();
-        System.gc();
+    /**
+     * Held while a settle checks that no compile or other tool run is in flight and collects, and
+     * while such a run counts itself in ({@link #TOOLS_RUNNING}): a compile never starts between
+     * the check and the collection, nor while the compiler's state is dropped.
+     */
+    private static final Object SETTLE = new Object();
+
+    /** Whether a settle collected: nothing in flight forbade it, and none ran within {@link #SETTLE_EVERY_NANOS}. */
+    static boolean settle(boolean dropCompilerState) {
+        if (!compilesHere) return false;
+        synchronized (SETTLE) {
+            if (TOOLS_RUNNING.get() != 0) return false;
+            // A plugin step's settle never lands in a test run: its JVMs are already started.
+            if (!dropCompilerState && TESTS_RUNNING.get() != 0) return false;
+            long now = Clock.SYSTEM.nanos();
+            long last = SETTLED.get();
+            if (last != 0 && now - last < SETTLE_EVERY_NANOS) return false;
+            if (!SETTLED.compareAndSet(last, now)) return false;
+            if (dropCompilerState) ZincJavaCompiler.trimResident();
+            System.gc();
+            return true;
+        }
     }
 
     /** Executions in flight that only wait on processes they started: test runs and plugin steps. */
     private static final AtomicInteger FORKING = new AtomicInteger();
+
+    /** Test runs in flight (also counted in {@link #FORKING}). */
+    private static final AtomicInteger TESTS_RUNNING = new AtomicInteger();
 
     /**
      * {@link #settleBeforeTestJvms} for a plugin step's tool JVM (Checkstyle, SpotBugs, the Quarkus
@@ -137,8 +154,33 @@ public final class PackWorkerMain {
      * a later member's compile in the same build reads it.
      */
     static void settleBeforeForks() {
-        if (!compilesHere || TOOLS_RUNNING.get() != 0) return;
+        if (!compilesHere || TOOLS_RUNNING.get() != 0 || TESTS_RUNNING.get() != 0) return;
         JkThreads.platform().submit(() -> settle(false));
+    }
+
+    /**
+     * Counts an execution of {@code op} in: a compile or other tool run waits for a settle in
+     * progress ({@link #SETTLE}), so none starts between its check and its collection.
+     */
+    static void begin(String op) {
+        if (!forks(op)) {
+            synchronized (SETTLE) {
+                TOOLS_RUNNING.incrementAndGet();
+            }
+        } else {
+            FORKING.incrementAndGet();
+            if ("test".equals(op)) TESTS_RUNNING.incrementAndGet();
+        }
+    }
+
+    /** Counts an execution of {@code op} out; the last tool run ending beside plugin steps settles for them. */
+    static void end(String op) {
+        if (forks(op)) {
+            FORKING.decrementAndGet();
+            if ("test".equals(op)) TESTS_RUNNING.decrementAndGet();
+        } else if (TOOLS_RUNNING.decrementAndGet() == 0 && FORKING.get() > 0) {
+            settleBeforeForks();
+        }
     }
 
     /** Whether {@code op} only waits on the processes it starts (no compile, no work of its own in this heap). */
@@ -192,7 +234,9 @@ public final class PackWorkerMain {
         rpc.on("worker/trim", (p, c) -> {
             // As jk's resident compiler trims: stamps and decoded producer analyses go, then a
             // collection, only with nothing in flight.
-            if (w.inflight.get() == 0) ZincJavaCompiler.trimResident();
+            synchronized (SETTLE) {
+                if (w.inflight.get() == 0) ZincJavaCompiler.trimResident();
+            }
             if (Langs.POOL.equals(pool)) w.releaseLater();
             System.gc();
             return w.report();
@@ -294,16 +338,11 @@ public final class PackWorkerMain {
             // Only a test run stops when cancelled; every other op runs to its end, so a cancel
             // must not interrupt it (Rpc.Call.interruptible).
             call.interruptible = "test".equals(op);
-            boolean tool = !forks(op);
-            (tool ? TOOLS_RUNNING : FORKING).incrementAndGet();
+            begin(op);
             try {
                 o = run(op, x, spec, call);
             } finally {
-                if (!tool) {
-                    FORKING.decrementAndGet();
-                } else if (TOOLS_RUNNING.decrementAndGet() == 0 && FORKING.get() > 0) {
-                    settleBeforeForks();
-                }
+                end(op);
             }
         } finally {
             inflight.decrementAndGet();
