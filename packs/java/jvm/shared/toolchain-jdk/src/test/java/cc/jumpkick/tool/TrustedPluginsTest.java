@@ -4,6 +4,7 @@ package cc.jumpkick.tool;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import cc.jumpkick.testing.Symlinks;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -55,7 +56,7 @@ class TrustedPluginsTest {
         Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rw-------"));
         assertThat(TrustedPlugins.load(state).isTrusted(SHA)).isTrue();
         Path elsewhere = Files.createDirectories(state.resolve("elsewhere"));
-        Files.createSymbolicLink(elsewhere.resolve(TrustedPlugins.FILE_NAME), file);
+        Symlinks.create(elsewhere.resolve(TrustedPlugins.FILE_NAME), file);
         assertThatThrownBy(() -> TrustedPlugins.load(elsewhere)).isInstanceOf(IOException.class);
     }
 }

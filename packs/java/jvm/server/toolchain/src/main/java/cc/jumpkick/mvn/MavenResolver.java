@@ -88,24 +88,25 @@ public final class MavenResolver {
                 BuildTool.MAVEN, version, uri, archiveType, pin, null, installKey(uri, version, pin, file));
     }
 
-    /** Where Apache Maven's own distributions are published: Central, by its one address. */
-    static final List<URI> OFFICIAL_BASES = List.of(RepositorySpec.MAVEN_CENTRAL.url());
-
     /**
      * Null when {@code uri} is Apache Maven's own distribution of {@code version} (zip or tar.gz,
-     * in Central or the Maven mirror the user configured): it shares jk's install of that version,
+     * in Central, by either of its hosts, or the Maven mirror the user configured): it shares jk's install of that version,
      * its pin held to the digest that install was verified with. Else the repository chose the
      * archive, and it is installed and reused by its host and digest alone.
      */
     static @Nullable String installKey(URI uri, String version, @Nullable String pin, Path file) throws IOException {
         if (version.matches("[A-Za-z0-9._+-]+")) { // a version that makes no plain URL names no official file
+            String rel = "org/apache/maven/apache-maven/" + version + "/apache-maven-" + version + "-bin.";
+            URI mirror = DistMirrors.base(DistMirrors.Dist.MAVEN);
             List<URI> candidates = new ArrayList<>();
-            List<URI> bases = new ArrayList<>(OFFICIAL_BASES);
-            bases.add(DistMirrors.base(DistMirrors.Dist.MAVEN));
-            for (URI base : bases) {
-                for (String ext : List.of("zip", "tar.gz")) {
-                    candidates.add(base.resolve(
-                            "org/apache/maven/apache-maven/" + version + "/apache-maven-" + version + "-bin." + ext));
+            for (String ext : List.of("zip", "tar.gz")) {
+                candidates.add(mirror.resolve(rel + ext));
+                // Central itself, by either of its hosts (RepositorySpec.isCentralHost), over https.
+                if ("https".equalsIgnoreCase(uri.getScheme())
+                        && RepositorySpec.isCentralHost(uri.getHost())
+                        && uri.getPort() < 0) {
+                    candidates.add(
+                            URI.create("https://" + uri.getHost() + "/maven2/").resolve(rel + ext));
                 }
             }
             if (WrapperDistribution.namesOneOf(uri, candidates.toArray(URI[]::new))) return null;

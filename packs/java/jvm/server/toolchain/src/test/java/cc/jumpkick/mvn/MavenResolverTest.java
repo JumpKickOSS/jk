@@ -132,7 +132,7 @@ class MavenResolverTest {
         Path shared = registry.installDir(BuildTool.MAVEN, "3.9.6");
         for (String url : List.of(
                 "https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/3.9.6/apache-maven-3.9.6-bin.zip",
-                "https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/3.9.6/apache-maven-3.9.6-bin.tar.gz")) {
+                "https://repo1.maven.org/maven2/org/apache/maven/apache-maven/3.9.6/apache-maven-3.9.6-bin.tar.gz")) {
             Files.writeString(props, "distributionUrl=" + url + "\n");
             ToolDistribution dist = Objects.requireNonNull(MavenResolver.fromWrapperProperties(props));
             assertThat(dist.installKey()).as(url).isNull();
