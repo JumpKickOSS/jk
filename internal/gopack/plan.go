@@ -968,7 +968,7 @@ func (pc *planCtx) testAction(build string, depBuild bool) *protocol.Action {
 		label = fmt.Sprintf("test (%d packages)", len(tested))
 	}
 	var cacheable *bool
-	tree, treeOK := treeItem(pc.root)
+	tree, treeOK := treeItem(pc.root, outputTree(pc.root))
 	if treeOK {
 		extra = append(extra, tree)
 	}
@@ -1025,18 +1025,27 @@ func (pc *planCtx) testEnvInputs() []protocol.Input {
 // treeLimit bounds the files treeItem digests: a larger tree makes the test step run every time.
 const treeLimit = 100_000
 
+// outputTree is jk's output tree when it lies in the workspace: <root>/target under a root with a
+// jk.toml (jkd's rule, workspace.OutputDir); "" when the outputs live under jk's home.
+func outputTree(root string) string {
+	if _, err := os.Stat(filepath.Join(root, "jk.toml")); err == nil {
+		return filepath.Join(root, "target")
+	}
+	return ""
+}
+
 // treeItem is the key item of every regular file under root by content and of every symbolic
-// link by target, .git directories left out; ok is false for a tree that cannot be read or has
-// more than treeLimit files. Contents come from fileSum's stamp memo: an unchanged tree is
-// stat-ed, not read.
-func treeItem(root string) (protocol.KeyItem, bool) {
+// link by target, .git directories and jk's own output tree (skip) left out; ok is false for a
+// tree that cannot be read or has more than treeLimit files. Contents come from fileSum's stamp
+// memo: an unchanged tree is stat-ed, not read.
+func treeItem(root, skip string) (protocol.KeyItem, bool) {
 	var lines []string
 	err := filepath.WalkDir(root, func(p string, de fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		if de.IsDir() {
-			if de.Name() == ".git" && p != root {
+			if de.Name() == ".git" && p != root || skip != "" && p == skip {
 				return filepath.SkipDir
 			}
 			return nil

@@ -687,3 +687,46 @@ func TestTestStepReplays(t *testing.T) {
 		t.Errorf("-count=1 replays: %+v", a)
 	}
 }
+
+// TestTreeItem: the test step's tree key moves with any file's content, not with jk's own output
+// tree under a root with a jk.toml (every build writes there), and not with .git.
+func TestTreeItem(t *testing.T) {
+	root := t.TempDir()
+	put := func(rel, body string) {
+		t.Helper()
+		p := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	key := func() string {
+		t.Helper()
+		k, ok := treeItem(root, outputTree(root))
+		if !ok {
+			t.Fatal("tree not keyed")
+		}
+		return k.Digest
+	}
+	put("go.mod", "module m\n")
+	put("data/golden.txt", "a\n")
+	a := key()
+	put("target/lib/jk-results.md", "out\n")
+	put(".git/HEAD", "ref\n")
+	if key() == a {
+		t.Fatal("without a jk.toml, target/ is the project's own: keyed")
+	}
+	put("jk.toml", "[project]\n")
+	b := key()
+	put("target/lib/jk-results.md", "out again\n")
+	put(".git/HEAD", "ref2\n")
+	if key() != b {
+		t.Error("jk's output tree or .git moved the key")
+	}
+	put("data/golden.txt", "b\n")
+	if key() == b {
+		t.Error("a data file's content did not move the key")
+	}
+}

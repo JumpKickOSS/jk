@@ -80,8 +80,8 @@ func TestHousekeepingVerbs(t *testing.T) {
 		t.Fatalf("build after clean: %s", r)
 	}
 	for step, st := range stepStatuses(t, r.stdout) {
-		// go test's results are the go command's cache, never jk's: the step runs every time.
-		if st != "cached" && !strings.Contains(step, "go:test") {
+		// A passed go test step is kept too: the output tree it left is not part of its key.
+		if st != "cached" {
 			t.Errorf("after clean, step %s was %s, want cached (restored)", step, st)
 		}
 	}
@@ -106,12 +106,12 @@ func TestHousekeepingVerbs(t *testing.T) {
 		t.Fatalf("build after cache clean: %s", r)
 	}
 	for step, st := range stepStatuses(t, r.stdout) {
-		if st != "cached" && !strings.Contains(step, "go:test") {
+		if st != "cached" {
 			t.Errorf("after cache clean, step %s was %s, want cached", step, st)
 		}
 	}
-	if r := e.jk(dir, "explain"); r.code != 0 || !strings.Contains(r.stdout, "stores no record in jk's cache") {
-		t.Fatalf("explain of the go test step: %s", r)
+	if r := e.jk(dir, "explain"); r.code != 0 || !strings.Contains(r.stdout, "from the cache") || strings.Contains(r.stdout, "key changed") {
+		t.Fatalf("explain of a build served from the cache: %s", r)
 	}
 
 	// jobs and cancel with nothing running.
