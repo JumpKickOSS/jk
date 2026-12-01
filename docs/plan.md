@@ -2334,6 +2334,26 @@ the merge itself changed, each with a test:
   `Bash(jk *)` (`TestAgentChannelBoundaries`, `TestConfine*`, `TestOutwardJobs*`,
   `TestClaudePermissionsAreNarrow`). Not confined: the dashboard's own `?dir=` routes; not run in a
   real agent host: Claude Code's matching of the per-verb rules.
+- *Security, the pre-release review's holes* (`secfix`, 2026-12-01): every output path, removal,
+  state directory, test ledger and the results file is judged as the kernel walks it from the
+  workspace root (`osfile.LinkOnTheWay`, shared with MCP's path check and `jk clean`); a link or
+  junction on the way is refused before anything is cleared or written, unless it leads into a
+  directory the user names (`[build] output-links-into`, `JK_OUTPUT_LINKS_INTO`)
+  (`TestOutputsNeverThroughALink`, `TestBuildRefusesALinkedOutputTree`). A cache restore lays down
+  no link out of its tree, nothing through a link, no two entries one path on a case- or
+  normalization-insensitive file system (`action.FoldCollision`), no hard link or special file
+  (`TestRestoredTreesStayInside`, `TestRestoredLinkListsStayInside`). A wrapper's Gradle or Maven
+  from a URL the repository chose is installed by host and sha256 under `<tools>/<slug>-wrapper/`,
+  never as its version; an official URL shares the version's install and a pin that disagrees with
+  its recorded digest is refused (`ToolInstallKeyTest`). jk's own secrets have one definition
+  (`internal/secrets` `OwnPattern`, the Java `ChildEnv` held equal by `TestJavaChildEnvWithholdsJksOwnSecrets`)
+  and reach no build or test process, `jk run`'s program or a started app; the passphrase only the
+  signing step of a publish (`Action.secrets`) (`TestJksOwnSecretsReachNoProcess`). `jk import`'s
+  Gradle run gets a minimal environment plus `[import] env` / `JK_IMPORT_ENV` (`ImportEnvTest`); MCP
+  `import` is refused unless `[agent] import = true`. Trust lists another user could write trust
+  nothing; `jk trust plugin` takes only `sha256:`; the self-update unpacker is bounded and refuses a
+  bare `..`; `install.sh`'s curl is https-only, TLS 1.2+. Not run: Windows junctions (vetted code
+  path only), macOS's case and normalization folding on a real APFS volume.
 - *Windows* (`ports`' three failures, fixed by reading, run on Windows on branch `ports2`): install.ps1's openssl probe,
   the GOCACHEPROG helper checked before the exact pass, the cgo spike out of the repository graph
   test without a C compiler; and the pack host's `user.home` (`USERPROFILE`), which the plugin forks

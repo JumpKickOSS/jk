@@ -102,6 +102,9 @@ Prompts are one-line playbooks: `learn-jumpkick`, `fix-failing-build`, `setup-ci
   `build(decision=<id>)` continues once you accepted. `[agent] confirm-outward = false` turns it
   off.
 - `POST /api/jobs` starts the build and check verbs only, unless `[agent] http-verbs` lists others.
+- `import` is refused, preview too: an import runs the project's own build (a Gradle build's
+  scripts) to read its model, and nobody was asked. The answer tells the agent to ask you to run
+  `jk import` yourself. `[agent] import = true` in `<home>/config.toml` lets agents import.
 
 ## What is missing
 

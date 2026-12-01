@@ -24,6 +24,19 @@ change is restored, not run again. `-F` / `-r` redo every action. `jk explain` s
 of a run ran. `jk verify` rebuilds a scratch copy from scratch and compares the packaged outputs by
 digest. See [agent-loop.md](agent-loop.md).
 
+Outputs go to `target/` in a workspace with a `jk.toml`, else to a directory of the workspace's own
+under `<home>/out`. jk writes and clears them only inside the workspace: a link (or a Windows
+junction) anywhere between the workspace root and an output is refused before anything is touched,
+naming the link (a repository could otherwise commit `target` as a link elsewhere). To keep outputs
+on another disk through a link on purpose, name that disk in your own configuration, never the
+project's: `[build] output-links-into = ["/mnt/fast"]` in `<home>/config.toml`, or
+`JK_OUTPUT_LINKS_INTO=/mnt/fast` (a path list) in the daemon's environment; a link that leads into
+one of those directories is followed.
+
+No process a build starts gets jk's own secrets (`JK_REPO_<ID>_TOKEN` and the other repository
+logins, the forge tokens, `JK_GPG_PASSPHRASE`, `JK_CACHE_REMOTE_TOKEN`): only the step that signs a
+publish reads the passphrase. Tests otherwise get your environment, as you run them.
+
 ## The code graph
 
 The daemon keeps a graph of declarations, references and anchors (names such as environment

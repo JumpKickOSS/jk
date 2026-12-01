@@ -35,7 +35,22 @@ assemble, image, release, audit, deny, deps, why, outdated, add, remove, update,
 repo, ide, vscode, sync, bsp (`packs/java/pack.json` `verbs`; `cmd/jk/harness.go`).
 
 `jk new` (alias `create`) and `jk init` make a project from a template (`jk template list`).
-`jk import` writes `jk.toml` from a Maven or Gradle build.
+`jk import` writes `jk.toml` from a Maven or Gradle build. Its first line says what it runs: a
+Gradle build's own scripts are evaluated to read the model (they are the project's code); a Maven
+build is read from its POMs, no Maven runs. The Gradle run gets a minimal environment: `PATH`,
+`HOME`, user, locale, `TZ`, temp and proxy variables, `JAVA_HOME` and Gradle's user home. What
+Gradle reads itself stays reachable (a repository's login in `gradle.properties` in Gradle's user
+home); a variable the build reads a login from does not pass unless you name it in your own
+configuration: `[import] env = ["ARTIFACTORY_USER", "ARTIFACTORY_PASSWORD"]` in
+`<home>/config.toml`, or `JK_IMPORT_ENV=ARTIFACTORY_USER,ARTIFACTORY_PASSWORD` in the shell that runs
+jk. jk's own secrets never pass. An agent's `import` over MCP is refused unless you allow it
+([../mcp.md](../mcp.md)).
+
+The Gradle a wrapper names is used only when its `distributionUrl` is the official distribution of
+that version (services.gradle.org, or the Gradle mirror in your `[mirrors]`), shared with jk's
+own install of the version and held to the checksum jk verified it with; any other URL (and a
+Maven wrapper's likewise) is installed apart, by its host and `distributionSha256Sum`, and reused
+only by a wrapper that names the same digest.
 
 A Maven build is read as Maven on one JDK would read it, and the import says which ("evaluated as
 JDK 21 (…)", first in its report, with the profiles that JDK, the OS or a property activated): the
