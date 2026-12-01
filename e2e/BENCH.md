@@ -4722,3 +4722,8 @@ about 4 s: 29.6–29.7 → 33.7–34.0 s); every later run pays for running the 
 other JVMs instead of beside them (20.7–21.0 → 24.0–24.6 s). Main's figures are red runs. Peaks
 unchanged within noise. A suite without failures pays one file read. A follow-up (keep the classes
 together in one JVM beside the others, apart only if that still races) could win the 4 s back.
+
+**Self-host** (`TestSelfHostJavaTree`, both locks, one run at the tip, load 8–13): cold 36.6 s
+(`import2`'s 36.5), warm no-op 0.39 s (0.34), body edit 0.44 s (0.47), ABI edit 9.8 s (10.2),
+body edit after the idle-out 1.3 s; tree peak 2,052 MiB against 1,994: within this machine's noise,
+nothing of this branch on the build's path.

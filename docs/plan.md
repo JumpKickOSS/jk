@@ -945,7 +945,7 @@ class that fails again is reported once. `[java.test] rerun-apart = false` turns
 `[test] workers` now pins the suite's JVMs. assertj: 20,479/0/42 on every run before `import2`,
 20,504/0/45 after it (Maven 20,498/0/46; 3 of 3 from clean homes each, and each second run, kept apart). Loss: about 4 s of serial wall on later runs (the two
 classes after the others). Tests: `SplitRerunTest`, `CaseSpoolTest`, `JkBuildParserTestJvmTest`,
-`JkBuildRendererTest`, `TestJvmsTest`, `TestLaterAttemptPassIsARerun`,
+`TestJvmsTest`, `TestLaterAttemptPassIsARerun`,
 `TestTestTailCountsRerunContainers`, `TestJavaSplitRaceRunsApart`, `TestJavaSplitRaceSaidAndCounted`.
 
 **Test-step memory and guava's wall (branch `testmem`, worker S39, JK-EGXNS, JK-6P4WT, 2026-12-01;
