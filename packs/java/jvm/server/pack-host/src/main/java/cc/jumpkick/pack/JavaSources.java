@@ -1,11 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
-import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.model.BuildBlock;
-import java.io.IOException;
 import java.nio.file.FileSystems;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.PathMatcher;
 import java.util.ArrayList;
@@ -20,8 +17,9 @@ import org.jspecify.annotations.Nullable;
  * exclude-src} for the test roots), each a glob over a file's path under the root it was found in,
  * as maven-compiler-plugin's {@code <includes>} and {@code <excludes>} read. One function for
  * every reader of a root's sources (the compiles, the Kotlin and Groovy compiles that read the
- * Java beside them, the javadoc, the guard's builds, the graph's facts), so none compiles or
- * describes a file another leaves out.
+ * Java beside them, the javadoc, the guard's builds), so none compiles or documents a file
+ * another leaves out; the graph sees a left-out file as one a passing compile read the directory
+ * of and left out, and keeps its syntactic facts.
  */
 final class JavaSources {
 
@@ -78,39 +76,6 @@ final class JavaSources {
                             ? J.obj("role", role, "glob", glob)
                             : J.obj("role", role, "glob", glob, "exclude", new ArrayList<>(exclude)));
         }
-        return out;
-    }
-
-    /**
-     * The compile spec's {@code leftOut}: the member-relative roots {@code filter} applies to and
-     * its globs, from which the worker finds the files no compile takes ({@link #leftOut(Path,
-     * Map)}); null when the build declares no globs.
-     */
-    static @Nullable Map<String, Object> leftOutSpec(List<String> roots, Filter filter) {
-        if (filter.isAll() || roots.isEmpty()) return null;
-        return J.obj(
-                "roots", new ArrayList<Object>(roots),
-                "include", new ArrayList<Object>(filter.include()),
-                "exclude", new ArrayList<Object>(filter.exclude()));
-    }
-
-    /**
-     * The {@code .java} files under the roots of {@code spec} ({@link #leftOutSpec}, relative to
-     * {@code memberDir}) that its globs leave out: the files the graph is told no build compiles.
-     */
-    static List<Path> leftOut(Path memberDir, Map<String, Object> spec) throws IOException {
-        if (spec.isEmpty()) return List.of();
-        Filter filter = new Filter(J.strs(spec, "include"), J.strs(spec, "exclude"));
-        List<Path> out = new ArrayList<>();
-        for (String r : J.strs(spec, "roots")) {
-            Path root = memberDir.resolve(r).normalize();
-            if (!Files.isDirectory(root)) continue;
-            PathUtil.forEachRegularFile(root, (f, attrs) -> {
-                if (f.toString().endsWith(".java")
-                        && !filter.takes(root.relativize(f).toString().replace('\\', '/'))) out.add(f);
-            });
-        }
-        out.sort(null);
         return out;
     }
 

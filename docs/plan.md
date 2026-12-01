@@ -1583,8 +1583,9 @@ and 42, `e2e/BENCH.md` "Branch `importfacts`"). `jk import` writes maven-compile
 `<includes>`, `<excludes>`, `<testIncludes>` and `<testExcludes>` as `[java.build] include-src` /
 `exclude-src` and `[java.test] include-src` / `exclude-src` (the last was imported before and never
 honoured by the pack), and the pack's `JavaSources` gives every reader of a source root the same
-files: the main and test compiles, the Java a Kotlin or Groovy compile reads, the javadoc, and the
-graph, which gets a fragment without facts for each left-out file. guava-gwt's
+files: the main and test compiles, the Java a Kotlin or Groovy compile reads and the javadoc; the
+graph keeps a left-out file's syntactic facts (a fragment without facts would hide them: the exact
+tier wins, so the pack writes none). guava-gwt's
 `ForceGuavaCompilationEntryPoint` stays out: guava's guard passes (was the scoreboard's only guard
 failure). An excluded `module-info.java` the main compile keeps (gson) stays compiled. Lint as
 Maven runs it: a `<suppressionsLocation>` applies though the rule set names no `SuppressionFilter`

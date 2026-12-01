@@ -321,13 +321,6 @@ final class MemberActions {
                                         !r.declaredProcessors(),
                                         "extraSources",
                                         outsideMain.isEmpty() ? null : outsideMain,
-                                        "leftOut",
-                                        JavaSources.leftOutSpec(
-                                                filteredRoots(
-                                                        mainRoot(l.mainSources()),
-                                                        List.of(),
-                                                        b.build().extraSrc()),
-                                                JavaSources.Filter.of(b.build(), false)),
                                         "versions",
                                         versions.isEmpty() ? null : new ArrayList<Object>(versions))))),
                 "reports",
@@ -579,39 +572,13 @@ final class MemberActions {
                                         "discoverProcessors",
                                         !r.declaredProcessors(),
                                         "extraSources",
-                                        outsideTest.isEmpty() ? null : outsideTest,
-                                        "leftOut",
-                                        JavaSources.leftOutSpec(
-                                                filteredRoots(
-                                                        l.testRoot(),
-                                                        suiteRoots,
-                                                        b.build().testExtraSrc()),
-                                                testFilter))))),
+                                        outsideTest.isEmpty() ? null : outsideTest)))),
                 "reports",
                 J.list(J.obj("output", "diagnostics", "format", Planner.DIAGNOSTICS_FORMAT), GraphFacts.REPORT),
                 "state",
                 true);
         if (scalaTest != null) Langs.scalaCompile(compileTestAction, m, true, scalaTest);
         out.add(compileTestAction);
-    }
-
-    /**
-     * The member-relative roots a compile's declared source globs apply to: the layout's root, the
-     * suites' roots and the {@code extra-src} directories inside the member ({@link JavaSources}).
-     */
-    private List<String> filteredRoots(String root, List<String> suiteRoots, List<String> extras) {
-        List<String> out = new ArrayList<>();
-        out.add(root);
-        out.addAll(suiteRoots);
-        Path dir = SiblingGraph.norm(m.dir());
-        for (String extra : extras) {
-            String glob = Planner.sourceGlob(extra);
-            if (glob.endsWith("/**/*.java")
-                    && SiblingGraph.norm(dir.resolve(extra)).startsWith(dir)) {
-                out.add(glob.substring(0, glob.length() - "/**/*.java".length()));
-            }
-        }
-        return out;
     }
 
     /**

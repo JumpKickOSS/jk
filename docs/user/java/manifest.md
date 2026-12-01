@@ -44,8 +44,8 @@ for the tests. A glob is over a file's path under the root it is in (`src/main/j
 `extra-src` root), `**/` also matching at the root, a trailing `/` a whole directory: what
 maven-compiler-plugin's `<includes>`, `<excludes>`, `<testIncludes>` and `<testExcludes>` say, and
 what `jk import` writes from them (guava-gwt: `exclude-src = ["**/ForceGuavaCompilation*"]`). The
-compile, the Kotlin and Groovy compiles that read the Java beside them, the javadoc, `jk guard` and
-the code graph take the same files; a left-out file has syntactic facts only.
+compile, the Kotlin and Groovy compiles that read the Java beside them, the javadoc and `jk guard`
+take the same files; in the code graph a left-out file has syntactic facts only.
 
 A root's `[java…]` tables are inherited by its members. An unknown key inside `[java]` is the Java
 harness's error, not the core's.

@@ -330,8 +330,7 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   `afd33403`: 1,723,780/0/519, Maven's) and mockito-core's 1 (fix 39: 2213/0/74). On branch
   `importfacts` (JK-XZP48, JK-179XN; fixes 41 and 42, measured on the Fedora desktop): guava's
   guard passes (the compiler's `<excludes>`/`<includes>` imported as `[java.build]` and
-  `[java.test]` `include-src`/`exclude-src`, one source function for the compiles, javadoc and
-  graph), and commons-text and commons-io build as imported with their lint (Checkstyle's
+  `[java.test]` `include-src`/`exclude-src`, one source function for the compiles and javadoc), and commons-text and commons-io build as imported with their lint (Checkstyle's
   suppressions file applied as maven-checkstyle-plugin applies it; each lint tool's own source
   roots), as Maven's own `checkstyle:check pmd:check spotbugs:check` pass there. Which phase an
   imported lint should run in is open (scoreboard ticket 54).
