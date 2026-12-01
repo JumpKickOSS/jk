@@ -161,18 +161,28 @@ func findJDK() string {
 		return err == nil && jdkMajor(h) >= 25
 	}
 	if h := os.Getenv("JAVA_HOME"); h != "" && ok(h) {
-		return h
+		return resolved(h)
 	}
 	if u, err := os.UserHomeDir(); err == nil {
 		cands, _ := filepath.Glob(filepath.Join(u, ".jdks", "temurin-25*"))
 		more, _ := filepath.Glob(filepath.Join(u, ".jdks", "*"))
 		for _, h := range append(cands, more...) {
 			if ok(h) {
-				return h
+				return resolved(h)
 			}
 		}
 	}
 	return ""
+}
+
+// resolved is a JDK home with its symlinks resolved (~/.jdks/temurin-25 -> temurin-25.0.4.1): the
+// pack names the JDK it runs on by its real directory, so the tests compare against that name
+// whether the home came from JAVA_HOME or from a link under ~/.jdks.
+func resolved(h string) string {
+	if r, err := filepath.EvalSymlinks(h); err == nil {
+		return r
+	}
+	return h
 }
 
 // jdkResolver answers every jdk toolchain (a bare kind or a token) with one home.
