@@ -541,8 +541,7 @@ final class Resolutions {
         // processor path runs published tools apart from the workspace and keeps it.
         Set<String> served = siblingModules(m).keySet();
         Function<List<Lockfile.Artifact>, List<Lockfile.Artifact>> own = rs -> {
-            if (!served.isEmpty())
-                rs.removeIf(row -> served.contains(row.moduleGroup() + ":" + row.moduleArtifact()));
+            if (!served.isEmpty()) rs.removeIf(row -> served.contains(row.moduleGroup() + ":" + row.moduleArtifact()));
             return rs;
         };
         List<Pkg> main = pkgs(
@@ -558,8 +557,8 @@ final class Resolutions {
         List<Pkg> proc = declared
                 ? pkgs(cas, eff, ClasspathResolver.moduleRows(lock, ClasspathResolver.PROCESSOR_PATH, eff, m.dir()))
                 : List.of();
-        List<Pkg> runtime = pkgs(
-                cas, eff, own.apply(ClasspathResolver.moduleRows(lock, ClasspathResolver.RUNTIME, eff, m.dir())));
+        List<Pkg> runtime =
+                pkgs(cas, eff, own.apply(ClasspathResolver.moduleRows(lock, ClasspathResolver.RUNTIME, eff, m.dir())));
         return new Resolved(
                 lock, LockfileWriter.render(lock), main, test, run, runner, proc, proc, runtime, declared, false);
     }
