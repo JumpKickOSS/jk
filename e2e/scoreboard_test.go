@@ -1124,18 +1124,20 @@ func scoreOldJK(t *testing.T, work, src, logs string, p realProject, limit time.
 	st.Note = oldUsagesHead(text)
 }
 
-// oldUsagesHead is the Java-only jk's usages answer's first two non-empty lines, joined.
+// oldUsagesHead is the Java-only jk's usages answer's head: its "Usages of" line and the line
+// after it (whether it is complete, and why), joined; its progress lines before them left out.
 func oldUsagesHead(text string) string {
-	var head []string
-	for _, l := range strings.Split(text, "\n") {
-		if l = strings.TrimSpace(l); l != "" {
-			head = append(head, l)
-			if len(head) == 2 {
-				break
+	lines := strings.Split(text, "\n")
+	for i, l := range lines {
+		if strings.HasPrefix(l, "Usages of ") {
+			head := strings.TrimSpace(l)
+			if i+1 < len(lines) && strings.TrimSpace(lines[i+1]) != "" {
+				head += " / " + strings.TrimSpace(lines[i+1])
 			}
+			return head
 		}
 	}
-	return strings.Join(head, " / ")
+	return sbShort(strings.TrimSpace(text))
 }
 
 // oldScope is jkTest in the Java-only jk's flags (-m takes the same list; --continue is -c).
