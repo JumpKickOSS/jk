@@ -177,7 +177,9 @@ func types(evs []protocol.JobEvent) []string {
 
 func call[R any](t *testing.T, c *client, method string, params any) R {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	// A minute, not ten seconds: under the race detector on a small CI runner a job that emits
+	// tens of thousands of cases takes longer than ten, and a real hang still fails the test.
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	r, err := rpc.CallResult[R](ctx, c.conn, method, params)
 	if err != nil {
