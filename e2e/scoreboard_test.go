@@ -415,7 +415,7 @@ func scoreJK(t *testing.T, src, logs string, p realProject, limit time.Duration,
 		}
 	}
 	e.stdoutTo = ""
-	res.Graph = askUsages(e, dir, logs, p.usages)
+	res.Graph = askUsages(e, dir, logs, p.usages, markers)
 	st, _ = step("guard", "-O", "jsonl", "guard")
 	// jkd's log beside the steps', for what a row's figures came from.
 	if b, err := os.ReadFile(transport.Paths(e.home).Log); err == nil {
@@ -674,13 +674,23 @@ func jkCases(out string) (passed, failed, skipped int) {
 
 // askUsages asks the usages question, and again every 5 s for up to two minutes while the answer
 // is neither exact nor complete (the exact pass a first question starts).
-func askUsages(e *env, dir, logs, query string) *sbGraph {
+//
+// After each ask the graph's status (jk code status: each member's files, exact files, pass state
+// and error) and every process of the run (name, CPU time, resident set) go beside the answer:
+// what an answer that stayed incomplete was waiting for.
+func askUsages(e *env, dir, logs, query string, markers []string) *sbGraph {
 	g := &sbGraph{Query: query}
 	t0 := time.Now()
 	for {
 		g.Asks++
 		r := e.jk(dir, "-O", "jsonl", "code", "usages", query)
 		_ = os.WriteFile(filepath.Join(logs, fmt.Sprintf("jk-usages-%d.log", g.Asks)), []byte(r.String()), 0o644)
+		st := e.jk(dir, "-O", "jsonl", "code", "status")
+		var procs strings.Builder
+		for _, pid := range markedPIDs(markers) {
+			fmt.Fprintf(&procs, "%d %s cpu=%.1fs rss=%dMiB\n", pid, procName(pid), pidCPU(pid).Seconds(), pidRSS(pid)>>20)
+		}
+		_ = os.WriteFile(filepath.Join(logs, fmt.Sprintf("jk-status-%d.log", g.Asks)), []byte(st.String()+"\n---- processes\n"+procs.String()), 0o644)
 		var ans map[string]any
 		for _, ev := range looseEvents(r.stdout) {
 			if ev["type"] == "graph-usages" {
@@ -710,6 +720,11 @@ func askUsages(e *env, dir, logs, query string) *sbGraph {
 		}
 		g.WallS = time.Since(t0).Seconds()
 		if (g.OK && (g.Complete || g.Tier == "exact")) || time.Since(t0) > 2*time.Minute {
+			if !g.Complete {
+				// The plain answer's completeness line names the files and members it lacks.
+				r := e.jk(dir, "code", "usages", query)
+				_ = os.WriteFile(filepath.Join(logs, "jk-usages-text.log"), []byte(r.String()), 0o644)
+			}
 			return g
 		}
 		time.Sleep(5 * time.Second)
@@ -1100,6 +1115,24 @@ func scoreOldJK(t *testing.T, work, src, logs string, p realProject, limit time.
 		st, text = run("retest", append(slices.Clone(oldTest), "--rerun")...)
 		st.Passed, st.Failed, st.Skipped = oldCases(text)
 	}
+	// The same graph question as the Go jk's, once, plain: its first lines (the count and whether
+	// it is complete) are the note.
+	st, text = run("usages", "code", "usages", p.usages)
+	st.Note = oldUsagesHead(text)
+}
+
+// oldUsagesHead is the Java-only jk's usages answer's first two non-empty lines, joined.
+func oldUsagesHead(text string) string {
+	var head []string
+	for _, l := range strings.Split(text, "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			head = append(head, l)
+			if len(head) == 2 {
+				break
+			}
+		}
+	}
+	return strings.Join(head, " / ")
 }
 
 // oldScope is jkTest in the Java-only jk's flags (-m takes the same list; --continue is -c).
