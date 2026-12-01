@@ -49,8 +49,10 @@ final class Images {
         // A packager's runnable tree (Quarkus's quarkus-app/): the image ships that tree and runs
         // its jar, never the jar and a classpath of the lock's jars, which would start the
         // application without its build-time output.
-        Plugins.AppTree tree = Plugins.appTree(b, m.dir());
-        String main = tree != null && blank(J.str(request, "main")) == null && blank(config.main()) == null
+        PluginShapes.AppTree tree = PluginShapes.appTree(b, m.dir());
+        String main = tree != null
+                        && blank(J.str(request, "main")) == null
+                        && blank(config.main()) == null
                         && blank(c.mainClass()) == null
                 ? tree.main()
                 : mainOrRefusal(c, config, request, diags);

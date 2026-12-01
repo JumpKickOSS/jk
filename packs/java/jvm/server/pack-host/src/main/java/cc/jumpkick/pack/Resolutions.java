@@ -427,14 +427,14 @@ final class Resolutions {
                 // deployment closure), each file pinned by digest as jk lock pins it, read off the
                 // tools just pinned; a row the previous lock holds for the same inputs is kept
                 // without forking the plugin. Its forks load jk's classes: this host's JDK.
-                if (Plugins.anyLockClosure(eff, m.dir())) {
+                if (PluginShapes.anyLockClosure(eff, m.dir())) {
                     lock = LockClosures.pin(
                             lock,
                             previous,
                             m.dir(),
                             Map.of(m.dir(), eff),
                             (build, dir) -> repositories(build, cas),
-                            Plugins::askClosure,
+                            PluginShapes::askClosure,
                             Path.of(System.getProperty("java.home")),
                             offline || offlineByEnv(),
                             LockPipeline.Progress.SILENT);

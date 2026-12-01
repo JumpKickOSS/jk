@@ -79,6 +79,7 @@ public final class QuarkusPlugin implements Plugin, BuildExtension, PackageExten
      * Quarkus's own, and it costs nothing to set.)
      */
     static final String NO_ANALYTICS = "-Dquarkus.analytics.disabled=true";
+
     static final String PLATFORM_PROPS_EXTRA = "quarkus-platform-properties";
 
     @Override
@@ -300,7 +301,8 @@ public final class QuarkusPlugin implements Plugin, BuildExtension, PackageExten
      */
     static List<String> testJvmArgs(Path model) {
         return List.of(
-                "-D" + QuarkusTestModelMain.SERIALIZED_TEST_APP_MODEL + "=" + model.toAbsolutePath().normalize(),
+                "-D" + QuarkusTestModelMain.SERIALIZED_TEST_APP_MODEL + "="
+                        + model.toAbsolutePath().normalize(),
                 NO_ANALYTICS);
     }
 

@@ -136,7 +136,7 @@ final class Shipping {
         // A native image only for `jk native`, for a member with a [java.native] table (or
         // `[java.application] native-image`): it takes minutes and gigabytes, so no other verb plans
         // one, even where jk's `enabled = "always"` put it in every build.
-        String ownNative = ask.nativeImage() ? Plugins.ownNativeImage(b, m.dir()) : null;
+        String ownNative = ask.nativeImage() ? PluginShapes.ownNativeImage(b, m.dir()) : null;
         if (ownNative != null) {
             // A framework that computes its own native-image invocation (Quarkus: its augmentation
             // for the closed world writes the runner jar and the argument list): a plain image of

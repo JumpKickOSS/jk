@@ -48,6 +48,14 @@ direction, this file wins and `plan.md` is to be brought into line.
    files (CODEOWNERS, issue and PR templates). A file with no extractor is counted as unread in
    every answer.
 
+7. **Batteries for the first release** (JK-K0AB1, 2026-12-01; reversible): **Quarkus is in**
+   (branch `quarkus`: build, tests, image; `jk native` of a Quarkus application refused, no dev
+   mode). JavaFX, Grails, Hibernate, IntelliJ and Android stay refused loudly until each has its
+   own decision; what Quarkus needed of the bridge (a product of the classes the packager reads,
+   steps that feed the test JVMs, the runtime entries and routed repositories handed to a step,
+   closures a plugin resolves for the lock) is in place for them, the class-replacing step
+   (Hibernate's enhancer) and the test classpath contribution (JavaFX) are not.
+
 ## Two products, one engine
 
 Decided by the owner, 2026-11-28. The names are working names; he may rename later.
@@ -309,7 +317,9 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   planned in one call), `jk test -g` runs a Node member's tests, and its `jk run` fails as the
   Java-only jk's does (no `jk dev` sidecars); supply-chain passes. Also root `after-build`/`guard`
   stems, `jk import` on the client's `JAVA_HOME`, Gradle test argument providers (mockito-errorprone
-  14/0), and cached `--aot-cache`/jlink startup caches (`keepTimes`). Left: the seven batteries, the
+  14/0), and cached `--aot-cache`/jlink startup caches (`keepTimes`). **Branch `quarkus`**:
+  02-services/quarkus-rest passes build, test, `jk test -g`, guard and image (its `jk run` needs a
+  database, as under the Java-only jk). Left: six battery scenarios, the
   plugin SPI and `jk trust plugin` (jk-plugin's consumer), netty's overlay without its checkout,
   `jk dev`. Every other absent or partial row is marked "not needed for the first
   release" in `docs/parity.md`. Three Go repositories with no `jk.toml` (one module, cgo, a
@@ -320,7 +330,7 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
 - **Real projects: started, most blocked** (`docs/scoreboard.md`, branch `scoreboard`, ticket
   JK-C6CFR). **Main's clean run** (branch `board`, worker S30, main `96a567b8`: all eighteen in one run on
   `bocaminipc-2`, every cell from the test, none carried from a branch): 17 build (quarkus not, its
-  battery; commons-text and commons-io only without their imported `[java.lint]`); 10 test green
+  battery, carried since branch `quarkus`: builds and tests 2/0/0 as Maven, scoreboard note 55; commons-text and commons-io only without their imported `[java.lint]`); 10 test green
   (assertj among them), 3 fail as their own tool does here (hoplite, sentry-go, caddy), 4 are red
   where it is green: commons-lang (its 9 time-zone cases as Maven's, and one more: the tests run
   on a daemon thread, scoreboard ticket 52, JK-GETMB), gson 2, guava 8 (Surefire's excludes not

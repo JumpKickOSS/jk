@@ -148,9 +148,12 @@ final class LockedClosure {
      * derived from the jar's {@code name-version.jar} filename, so they can be installed into the
      * bootstrap repo and declared like any other dependency.
      */
+    /** The version a path or workspace sibling's row carries ({@code unknown:unknown:0}): a version, not a truth word. */
+    static final String UNKNOWN_VERSION = "0";
+
     static Artifact synthesize(String group, String artifact, String version, Path jar) {
         boolean workspace = group.startsWith(UNKNOWN_GROUP)
-                || "0".equals(version)
+                || UNKNOWN_VERSION.equals(version)
                         && jar != null
                         && !jar.toString().replace('\\', '/').contains("/repos/");
         if (!workspace) {

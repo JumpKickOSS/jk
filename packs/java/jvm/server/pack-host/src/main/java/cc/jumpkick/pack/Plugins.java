@@ -32,12 +32,12 @@ import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.function.Consumer;
 import java.util.jar.JarFile;
 import org.jspecify.annotations.Nullable;
 
@@ -281,36 +281,6 @@ final class Plugins {
         return d;
     }
 
-    // ---- closures for the lock ---------------------------------------------------------------
-
-    /**
-     * Whether a plugin this bridge carries, active on {@code b} at {@code dir}, resolves closures
-     * for the lock ({@code [[contribute.lock-closure]]}: Quarkus's extensions' deployment closure).
-     */
-    static boolean anyLockClosure(JkBuild b, Path dir) {
-        if (!anyActive(b, dir)) return false;
-        for (var closure : PluginContributions.lockClosures(b, dir)) {
-            if (carries(closure.manifest().id())) return true;
-        }
-        return false;
-    }
-
-    /**
-     * Ask a carried plugin for a closure it resolves for the lock ({@link LockClosures.Asker}): its
-     * worker forked on the spec, its {@code pin} replies returned.
-     */
-    static List<String> askClosure(
-            ActivePlugin active, Path spec, Consumer<String> onLabel, Consumer<String> onDiagnostic)
-            throws IOException, InterruptedException {
-        String id = active.manifest().id();
-        PluginFork.Result r =
-                PluginFork.run(id, prefixOf(active), spec, System.getProperty("java.home"), onLabel, onDiagnostic);
-        if (r.error() != null || r.exit() != 0) {
-            throw new IOException("plugin " + id + " lock closure: " + r.failure());
-        }
-        return r.replies();
-    }
-
     static String prefixOf(ActivePlugin active) {
         PluginDescriptor.Code code = active.manifest().code();
         return code == null ? "" : code.protocolPrefix();
@@ -437,8 +407,8 @@ final class Plugins {
                     continue;
                 }
                 String forkHome = HOST_JDK_FORKS.contains(id) ? hostJavaHome(javaHome) : javaHome;
-                actions.add(stepAction(
-                        m, b, a, step, stepId, in, keyed, extras, toolchain, forkHome, packCode, product));
+                actions.add(
+                        stepAction(m, b, a, step, stepId, in, keyed, extras, toolchain, forkHome, packCode, product));
                 for (String rel : step.contributesTestJvmArgs()) {
                     String root = outputOf(step, rel);
                     if (root == null) continue; // unsupported() refused it
@@ -494,7 +464,8 @@ final class Plugins {
     static @Nullable String outputOf(TaskDecl step, String rel) {
         Path file = Path.of(rel).normalize();
         for (String out : step.outputs()) {
-            if (file.startsWith(Path.of(out).normalize()) && !file.equals(Path.of(out).normalize())) return out;
+            if (file.startsWith(Path.of(out).normalize())
+                    && !file.equals(Path.of(out).normalize())) return out;
         }
         return null;
     }
@@ -927,41 +898,6 @@ final class Plugins {
         }
     }
 
-    /**
-     * The table of the carried plugin whose packager computes its own native image ({@code
-     * [packaging] native-image-sources}: Quarkus), active on {@code b} at {@code dir}; null when
-     * none does and jk's own native image of the main class serves.
-     */
-    static @Nullable String ownNativeImage(JkBuild b, Path dir) {
-        bundled();
-        var found = ActivePlugins.packager(b, dir);
-        if (found.isEmpty() || !carries(found.get().manifest().id())) return null;
-        var shape = found.get().manifest().packaging();
-        if (shape == null || shape.nativeImageSources() == null || shape.nativeImageSources().isBlank()) return null;
-        return found.get().manifest().table();
-    }
-
-    /**
-     * A carried packager's runnable tree beside the jar ({@code [packaging] app-dir} and {@code
-     * app-jar}: Quarkus's {@code quarkus-app/quarkus-run.jar}): the jar action's output that holds
-     * it, the jar inside it, and that jar's main class (Quarkus's entry point).
-     */
-    record AppTree(String output, String jar, String main) {}
-
-    /** The runnable tree the member's carried packager lays out, or null when it lays out none. */
-    static @Nullable AppTree appTree(JkBuild b, Path dir) {
-        bundled();
-        var found = ActivePlugins.packager(b, dir);
-        if (found.isEmpty() || !carries(found.get().manifest().id())) return null;
-        var shape = found.get().manifest().packaging();
-        if (shape == null || shape.appJar() == null || shape.appJar().isBlank()) return null;
-        if (!besideJar(found.get()).contains(shape.appDir())) return null;
-        return new AppTree(outputName(shape.appDir()), shape.appJar(), QUARKUS_ENTRY);
-    }
-
-    /** The Main-Class of Quarkus's run jar. */
-    static final String QUARKUS_ENTRY = "io.quarkus.bootstrap.runner.QuarkusEntryPoint";
-
     /** The input role of a runtime entry the packager lays into the artifact. */
     static final String ROLE_ENTRY = "entry";
 
@@ -1057,7 +993,9 @@ final class Plugins {
                                 // A packager that writes its own runner (Quarkus's quarkus-run.jar
                                 // starts its generated entry point) takes a main only if there is one.
                                 "mainOptional",
-                                scanShape != null && scanShape.appJar() != null && !scanShape.appJar().isBlank()
+                                scanShape != null
+                                                && scanShape.appJar() != null
+                                                && !scanShape.appJar().isBlank()
                                         ? true
                                         : null,
                                 "scanMain",
@@ -1087,10 +1025,11 @@ final class Plugins {
         var shape = a.manifest().packaging();
         if (shape == null || shape.appDir() == null || shape.appDir().isBlank()) return List.of();
         Object pkg = a.config().values().get("package");
-        if (pkg instanceof String p && p.toLowerCase(java.util.Locale.ROOT).replace("-", "").startsWith("uber")) {
+        if (pkg instanceof String p
+                && p.toLowerCase(Locale.ROOT).replace("-", "").startsWith("uber")) {
             return List.of();
         }
-        if (pkg instanceof String p && p.toLowerCase(java.util.Locale.ROOT).startsWith("fat")) return List.of();
+        if (pkg instanceof String p && p.toLowerCase(Locale.ROOT).startsWith("fat")) return List.of();
         return List.of("lib", "app", "quarkus", shape.appDir());
     }
 }

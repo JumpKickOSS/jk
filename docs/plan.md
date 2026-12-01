@@ -944,7 +944,7 @@ scratch), as ArchUnit's `DoNotIncludeTests` expects. `Unsupported`: a member pla
 an error, not a warning with exit 0; a table jk's model refuses is said not built; build logic
 is warned about. `TestJavaDayOneExamples` runs a pack program's check as written. Not done:
 Lint, build variants, running build logic, the batteries whose Java was not cut (Quarkus,
-Android, JavaFX, Grails, Hibernate, IntelliJ, Lint), third-party plugins, `--aot-cache`, `jk dev`
+carried since branch `quarkus`; Android, JavaFX, Grails, Hibernate, IntelliJ, Lint), third-party plugins, `--aot-cache`, `jk dev`
 (`docs/parity-audit.md` section 7).
 
 **Lint, build variants and build logic (branch `exrows`, worker S19, JK-N2DEW, JK-E3648, JK-TMS3R,
@@ -975,6 +975,29 @@ every process naming the private home; two runs each, load 4.3–7.2): lint/chec
 MiB against 3.16/3.12 s and 582/582 MiB; variants (`--variant contentType=demo -S`) 1.30/1.30 s and
 330/332 MiB against 1.91/1.85 s and 510/446 MiB. Not done: `--aot-cache` (JK-JPRKD), a member's
 variant dependencies reaching its dependents, the root's build-logic stems.
+
+**Quarkus (branch `quarkus`, worker S42, JK-B7BT6, JK-K0AB1, 2026-12-01).** jk's Quarkus plugin is
+in `packs/java/jvm/plugins/quarkus` (its classes as jk 0.60.0 shipped them, its tests passing in
+the tree; Quarkus's bootstrap is a tool the lock pins, not part of the pack) and laid down beside
+the pack. The bridge gained the forms it needed, none of them Quarkus's by name: a step that reads
+the classes and whose output the packager reads is a product of the compile (`Plugins.product`,
+stage `package`, planned where the packager is); a step's runtime entries (`runtime-entries`,
+`test-runtime-entries`) and routed repositories (`repositories`, written without credentials,
+`StepRoutes`) reach its spec; the closures a plugin resolves for the lock
+(`[[contribute.lock-closure]]`) are pinned in the member's lock by the plugin's own fork
+(`LockClosures.pin` with a pack `Asker`, told the resolve's network policy) and handed to the
+steps that read them as repositories keyed by every file's digest; a step that feeds the test
+JVMs (`contributesTestJvmArgs`) runs before the tests and its file's lines start every test JVM
+(`StepJvmArgs`), the suite in one JVM when it asks (`TestJvms.one`); a packager writes and declares
+what it lays beside the jar (`quarkus-app/`, `lib/`, `app/`, `quarkus/`) and takes a main only if
+there is one; `jk image` ships a packager's runnable tree; the plugin's forks run on the host's JDK
+when the member's is older. Refused loudly: `jk native` of a Quarkus member. Absent: dev mode.
+Tests that failed before: `PluginsTest` (a product, a test-JVM step, Quarkus carried),
+`PluginForkTest`, `StepRoutesTest`, `TestJvmsTest`, the plugin's own `QuarkusAugmentArgsTest`, the
+Go `TestJavaSaysWhatItDoesNotBuild/quarkus` (now built and planned) and e2e `TestJavaQuarkus` (one
+endpoint, one `@QuarkusTest`; network). quarkus-getting-started builds and tests 2/0/0
+(`docs/scoreboard.md` note 55) and jk-examples 02-services/quarkus-rest passes build, test,
+`jk test -g` (Dev Services on Podman), guard and image (`e2e/BENCH.md`, "Branch `quarkus`").
 
 **The scenarios that still failed (branch `rows3`, worker S23, JK-RM3D1, JK-VV62Q, JK-XZR95,
 JK-Y4SZB, JK-H8AW4, JK-01Z3N, JK-GTPA4, 2026-11-30).** 13 of 13 templates and 40 of 49 scenarios

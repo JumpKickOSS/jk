@@ -1,0 +1,90 @@
+// SPDX-License-Identifier: Apache-2.0
+package cc.jumpkick.pack;
+
+import cc.jumpkick.model.JkBuild;
+import cc.jumpkick.plugin.manifest.PluginContributions;
+import cc.jumpkick.runtime.ActivePlugin;
+import cc.jumpkick.runtime.ActivePlugins;
+import cc.jumpkick.runtime.LockClosures;
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.function.Consumer;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * What a carried plugin's manifest asks of the pack beyond its steps ({@link Plugins}): the
+ * closures it resolves for the lock ({@code [[contribute.lock-closure]]}, pinned by {@link
+ * Resolutions}), a native image it computes itself ({@code [packaging] native-image-sources},
+ * which {@link Shipping} refuses), and the runnable tree its packager lays beside the jar ({@code
+ * app-dir}, {@code app-jar}, which {@link Images} ships). Quarkus asks all three.
+ */
+final class PluginShapes {
+
+    private PluginShapes() {}
+
+    /**
+     * Whether a plugin this bridge carries, active on {@code b} at {@code dir}, resolves closures
+     * for the lock ({@code [[contribute.lock-closure]]}: Quarkus's extensions' deployment closure).
+     */
+    static boolean anyLockClosure(JkBuild b, Path dir) {
+        if (!Plugins.anyActive(b, dir)) return false;
+        for (var closure : PluginContributions.lockClosures(b, dir)) {
+            if (Plugins.carries(closure.manifest().id())) return true;
+        }
+        return false;
+    }
+
+    /**
+     * Ask a carried plugin for a closure it resolves for the lock ({@link LockClosures.Asker}): its
+     * worker forked on the spec, its {@code pin} replies returned.
+     */
+    static List<String> askClosure(
+            ActivePlugin active, Path spec, Consumer<String> onLabel, Consumer<String> onDiagnostic)
+            throws IOException, InterruptedException {
+        String id = active.manifest().id();
+        PluginFork.Result r = PluginFork.run(
+                id, Plugins.prefixOf(active), spec, System.getProperty("java.home"), onLabel, onDiagnostic);
+        if (r.error() != null || r.exit() != 0) {
+            throw new IOException("plugin " + id + " lock closure: " + r.failure());
+        }
+        return r.replies();
+    }
+
+    /**
+     * The table of the carried plugin whose packager computes its own native image ({@code
+     * [packaging] native-image-sources}: Quarkus), active on {@code b} at {@code dir}; null when
+     * none does and jk's own native image of the main class serves.
+     */
+    static @Nullable String ownNativeImage(JkBuild b, Path dir) {
+        Plugins.bundled();
+        var found = ActivePlugins.packager(b, dir);
+        if (found.isEmpty() || !Plugins.carries(found.get().manifest().id())) return null;
+        var shape = found.get().manifest().packaging();
+        if (shape == null
+                || shape.nativeImageSources() == null
+                || shape.nativeImageSources().isBlank()) return null;
+        return found.get().manifest().table();
+    }
+
+    /**
+     * A carried packager's runnable tree beside the jar ({@code [packaging] app-dir} and {@code
+     * app-jar}: Quarkus's {@code quarkus-app/quarkus-run.jar}): the jar action's output that holds
+     * it, the jar inside it, and that jar's main class (Quarkus's entry point).
+     */
+    record AppTree(String output, String jar, String main) {}
+
+    /** The runnable tree the member's carried packager lays out, or null when it lays out none. */
+    static @Nullable AppTree appTree(JkBuild b, Path dir) {
+        Plugins.bundled();
+        var found = ActivePlugins.packager(b, dir);
+        if (found.isEmpty() || !Plugins.carries(found.get().manifest().id())) return null;
+        var shape = found.get().manifest().packaging();
+        if (shape == null || shape.appJar() == null || shape.appJar().isBlank()) return null;
+        if (!Plugins.besideJar(found.get()).contains(shape.appDir())) return null;
+        return new AppTree(Plugins.outputName(shape.appDir()), shape.appJar(), QUARKUS_ENTRY);
+    }
+
+    /** The Main-Class of Quarkus's run jar. */
+    static final String QUARKUS_ENTRY = "io.quarkus.bootstrap.runner.QuarkusEntryPoint";
+}

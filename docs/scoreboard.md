@@ -219,7 +219,8 @@ Each row's cause as the earlier branches found it, in one line (the numbers are 
   references (7).
 - **spring-petclinic**: green as imported (fix 9: the Boot main found as the Java-only jk finds
   it) and faster than Maven (the 3 Testcontainers cases Maven was told to skip, skipped).
-- **quarkus-getting-started**: the Quarkus battery (11).
+- **quarkus-getting-started**: the Quarkus battery (11), carried since branch `quarkus` (55): builds
+  and tests 2/0/0 as Maven does, on the scoreboard machine's run of that branch.
 - **mockito**: imports (Gradle evaluated, 116 s) and builds; 2,038 test failures from build logic
   (8) and a member's test classes (7). Since branch `testjdk` scored on mockito-core (the other
   modules read its test fixtures, which the pack now refuses in a jkd workspace: 7): its
@@ -681,3 +682,15 @@ JK-PKE6F passed 3 times each beside a 24-thread burner (load 26) and beside a 4 
     step moves to `jk guard` / a verify verb for an import whose plugin binds no phase, or the
     scoreboard's reference build runs the project's lint goals too. The findings themselves now
     match Maven's (fix 42).
+55. **Quarkus carried** (JK-B7BT6, branch `quarkus`): quarkus-getting-started (Quarkus 4.0.1, Java
+    21) imports, builds and tests from a fresh home on the Go jk: build 29.3 s and 780 MiB peak
+    (Maven's `package` 35.6 s, 685 MiB), test 2/0/0 in 3.9 s and 806 MiB (Maven 5.2 s, 911 MiB),
+    graph answer exact, guard green (Fedora desktop, load 4–5, one run). jk's Quarkus plugin runs
+    as the old jk ran it: the extensions' deployment closure pinned in the member's lock,
+    `quarkus-augment` after the compile, the fast-jar tree at `target/quarkus-app/`, the
+    serialized test model for `@QuarkusTest` in one test JVM. The Java-only jk 0.60.0 fails this
+    project ("deployment closure failed": it forks the plugin's Java 25 classes on the project's
+    JDK 21), so its column stays a failure. Reproduce: `JK_E2E_SCOREBOARD=<dir> JK_E2E_NETWORK=1
+    JK_E2E_SCOREBOARD_REF=1 go test ./e2e -count=1 -timeout 0 -v -run
+    'TestRealProjects/quarkus-getting-started$'`. The rendered table above is the clean run's and
+    is not edited here.

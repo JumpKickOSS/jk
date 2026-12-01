@@ -66,8 +66,7 @@ class PluginsTest {
         assertThat(unsupported(
                         step(List.of("test-classes"), List.of("out"), List.of("out"), List.of(), List.of(), null)))
                 .contains("reads test-classes");
-        assertThat(unsupported(
-                        step(List.of("config"), List.of("cp"), List.of(), List.of(), List.of("cp"), null)))
+        assertThat(unsupported(step(List.of("config"), List.of("cp"), List.of(), List.of(), List.of("cp"), null)))
                 .contains("contributes to the test classpath");
         // A contribution must be one of the step's outputs: the compile reads it as an action output.
         assertThat(unsupported(step(List.of("config"), List.of("a"), List.of("b"), List.of(), List.of(), null)))

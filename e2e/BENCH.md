@@ -4473,3 +4473,40 @@ out, and a package it leaves out whole, are classed no-build and found by `jk co
 `TestJavaExcludedSourceIsNoBuild`); assertj's profile modules (the import does not activate a
 `<jdk>` profile); spock-example's dynamic Groovy; `[multi-release]` source roots get no facts
 (assertj's `src/main/java9/module-info.java` is counted no-build).
+
+## Branch `quarkus`: the Quarkus battery carried (2026-12-01, worker S42)
+
+Fedora desktop (24 cores, 30 GiB), one run each, other workers beside, load 1.6–2.5 (scoreboard run
+4–5). Fresh private homes and empty stores for every system; wall and peak are the summed resident
+memory of every process of that home, sampled every 250 ms (`/var/tmp` sampler for the jk-examples
+and release-25 rows, `TestRealProjects`' own for the scoreboard row). "lock+build" for the Go jk is
+`jk lock` (every download, the extensions' closure asked of Quarkus's resolver) then `jk build`;
+the Java-only jk's `jk build` does both. Every `jk build` runs the unit tier. "edit" is one string
+literal changed in a resource class, then `jk build` (compile, augmentation, jar, tests).
+
+| project | system | lock+build | build peak | first `jk test` | edit + build | edit peak |
+|---|---|---|---|---|---|---|
+| jk-examples quarkus-rest (Quarkus 3.40, Java 25) | Go jk | 32.7 + 8.0 s | 1.57 GiB | 1.0 s (cached) | 4.6 s | 1.42 GiB |
+| | jk 0.60.0 | 28.2 s (its committed lock kept) | 2.56 GiB | 0.3 s (cached) | 4.9 s | 2.26 GiB |
+| getting-started at release 25 (Quarkus 4.0.1) | Go jk | 23.8 + 7.5 s | 1.41 GiB | 2.8 s (re-run) | 4.6 s | 1.32 GiB |
+| | jk 0.60.0 | 32.2 s | 2.07 GiB | 0.3 s (cached) | 4.9 s | 1.48 GiB |
+| quarkus-getting-started (scoreboard, Java 21) | Go jk | 29.3 s (import's lock included) | 780 MiB | 3.9 s, 2/0/0 | — | — |
+| | Maven 3.9.11 | 35.6 s (`package`) | 685 MiB | 5.2 s, 2/0/0 (`test`) | — | — |
+| | jk 0.60.0 | fails: the closure fork runs the plugin's Java 25 classes on the project's JDK 21 | | | | |
+
+- **Memory: met.** Every Go jk peak is below the Java-only jk's for the same work (build 1.41–1.57
+  against 2.07–2.56 GiB, edit 1.32–1.42 against 1.48–2.26 GiB). Alive at the Go jk's build peak:
+  jkd (50 MiB), the pack host, the javac worker, the augmentation's fork and the test JVM (java,
+  1.3–1.5 GiB together); at the Java-only jk's, its one engine JVM. Against Maven the scoreboard
+  build peak is a loss, 780 against 685 MiB; the test peak a win, 806 against 911 MiB.
+- **Wall.** The edit-and-build loop is faster (4.6 against 4.9 s on both). The cold path where
+  both resolve from nothing (getting-started at 25) is 31.3 against 32.2 s. On quarkus-rest the Go
+  jk's 40.7 s against 28.2 s is not the same work: jkd relocks from the manifest (the Java-only
+  jk's lock is not a lock jkd reads) where the Java-only jk kept its committed one. **Loss:** the
+  first `jk test` after a build re-runs a suite that listed the environment's names (2.8 s against
+  0.3 s cached), as on every project since tests key the names they read; the second is cached
+  (0.26 s, equal).
+- jk-examples `TestJavaDayOneExamples` on 02-services/quarkus-rest: rewrite, lock, build (27.4 s),
+  test (3 cases), `jk test -g` (8 cases, `@QuarkusTest` on a Dev Services PostgreSQL in Podman,
+  9.1 s), guard, image pass; `jk run` exits 1 as under the Java-only jk (the `%prod` profile needs
+  `DATABASE_URL`).

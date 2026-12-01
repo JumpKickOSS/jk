@@ -60,6 +60,26 @@ The harness's JVM host runs on JDK 25 or newer, which jkd finds on the machine o
 levels. Tests run on the member's JDK. `jk toolchain list|install|ensure|home|pin|uninstall|verify`
 manages installs; `jk jdk …` is the same with the kind filled in.
 
+## Quarkus
+
+A member with a `[java.quarkus]` table is a Quarkus application (jk 0.60.0's flat `[quarkus]`
+table is the same table; `jk-manifest-rewrite` and `jk import` of a Quarkus POM write it):
+
+```toml
+[java.quarkus]
+version = "3.40.1.1"   # the platform BOM: io.quarkus extensions below are versionless
+# package = "uber-jar" # one runner jar instead of the fast-jar tree (untested)
+```
+
+`jk build` compiles, runs Quarkus's own augmentation (`quarkus-augment`, after the compile, cached
+on the classes and the locked closure) and lays out the fast-jar tree at `target/quarkus-app/`
+(`java -jar target/quarkus-app/quarkus-run.jar`). The extensions' build-time closure is Quarkus's
+to decide; jk asks Quarkus's resolver for it when it locks and pins every file in the lock, so an
+offline build has it. `jk test` runs `@QuarkusTest` classes in one test JVM from the application
+model the `quarkus-test-model` step writes. `jk image` ships the `quarkus-app/` tree. Quarkus's
+build analytics are off in every step and test JVM. Not done: `jk native` (Quarkus computes its
+own native-image arguments; refused), dev mode.
+
 ## How it performs
 
 On the old jk's own Java tree (65 members, about 6,000 sources), `jk build -S` compiles and packages
@@ -73,7 +93,9 @@ resident memory.
 - **Not installable yet.** The harness is built by `packs/java/assemble.sh` from the old repository
   and does not ship in any release.
 - The member `clients/intellij` of jk's tree does not build: `[java.intellij]` is not supported.
-- Not carried by the plugin bridge (refused or warned): Quarkus, Helidon, JavaFX, Grails,
+- Quarkus builds, tests and ships its image (below); `jk native` of a Quarkus application is refused
+  and there is no dev mode.
+- Not carried by the plugin bridge (refused or warned): Helidon, JavaFX, Grails,
   Hibernate, Android, IntelliJ, lint, schema-registry, third-party `[plugins]` and plugin
   commands. Carried but untested here: avro, openapi, jooq, jaxb, json-schema, asyncapi and
   others. Tested: antlr, protobuf, Spring Boot.

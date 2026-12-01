@@ -22,8 +22,9 @@ final class StepJvmArgs {
 
     private StepJvmArgs() {}
 
-    static List<String> read(PackWorkerMain.Exec x) {
-        List<String> out = new ArrayList<>();
+    /** {@code jvmArgs} (the plan's), then what the member's plugin steps hand every test JVM. */
+    static List<String> after(List<String> jvmArgs, PackWorkerMain.Exec x) {
+        List<String> out = new ArrayList<>(jvmArgs);
         for (Map.Entry<String, Path> e : x.named(Plugins.ROLE_TEST_JVM_ARGS).entrySet()) {
             Path file = e.getValue().resolve(e.getKey());
             try {

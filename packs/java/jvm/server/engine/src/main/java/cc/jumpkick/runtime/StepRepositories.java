@@ -22,10 +22,10 @@ public final class StepRepositories {
 
     public static Routes of(RepoGroup group) {
         ProxyEnvironment proxies = ProxyEnvironment.ambient();
-        PluginRepositories r = PluginRepositories.of(
-                group,
-                CentralMirror.standard()::route,
-                url -> proxies.proxyUrl(url).map(URI::create).orElse(null));
+        PluginRepositories r =
+                PluginRepositories.of(group, CentralMirror.standard()::route, url -> proxies.proxyUrl(url)
+                        .map(URI::create)
+                        .orElse(null));
         return new Routes(r.routes(), r.token());
     }
 }
