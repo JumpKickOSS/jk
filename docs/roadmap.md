@@ -256,6 +256,10 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   sent; jk's renderers get no frame for a passing case. 300,000 cases: 784 → 76 MiB; a million:
   89 MiB; 300,000 JUnit cases through the Java pack: 718–741 → 53–54 MiB; the walls level or
   under main's (bocaminipc-1, alternating, three rounds).
+- **The Java pack's own suite: green, not gated** (branch `packsuite`, JK-KEBS9). All 44 modules
+  of `packs/java/jvm` under the pinned jk: 136 failures on main (files of jk-java's root, a
+  private home's temp paths), none now; `scripts/ci/java-pack-tests.sh` runs it (`docs/plan.md`
+  Status). Whether it joins the push gate or the daily CI is open.
 - **Parity: partly.** 30 absent and 151 partial of 279 rows, now checked against what a Java user
   meets (`docs/parity-audit.md`, branch `audit`): all 13 templates pass new, test, build and run
   offline and from empty stores; of the 49 jk-examples scenarios, rewritten by the pack's manifest

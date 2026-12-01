@@ -1878,6 +1878,29 @@ Not done:
 - **Owner steps remain.** The key, the secrets, the site upload and the tag are the runbook's
   (release.md, "Releasing 0.70.0"); no tap or bucket repositories.
 
+**The Java pack's own JUnit suite runs green (branch `packsuite`, JK-KEBS9, 2026-11-30).** Every
+module of `packs/java/jvm`, built and tested by the pinned Java jk 0.60.0 in a private build home:
+136 of 17,515 tests failed on main (`a003a90b`); none fail now (results below). Three causes. Tests
+that read files of jk-java's root (its `docs/user` manual, `jk.toml.schema.json`, installers,
+`hosting/`, `templates/`, `.nvmrc`, the starter guard packs' old place): retargeted where the
+subject is still here (the starter packs to `packs/java/guards`, the template trees to the ones the
+engine jar ships, `.nvmrc` to `clients/web/jk.toml`'s `node`, `SelfHostingTomlTest` to this
+workspace's 44 modules, `docs-say-what-is` to a page the rule covers) and deleted where it is
+jk-java's or the Go product's (`JkTomlSchemaTest`, `InstallerCopyTest`, `InstallerEngineStopTest`,
+`WebappTemplateShapeTest`, `FrameworkTemplateEnvScopeTest`, and the methods that held the manual's
+tables, the template mirror, the `cli`/`plugin` templates and the update table against files not
+here). A private home: the test JVM keeps the account's `user.home` while `HOME` names the private
+one, under which jk roots `@TempDir`; `NewProjectOps.assertAllowedParent` now also accepts the
+engine process's own `HOME` (`USERPROFILE`), and `HermeticReads` the short temp root under it.
+And the longer temp paths put an engine socket behind the short `/tmp/jk-<user>` link, which the
+socket stand-ins of `EngineElectionTest`, `EngineSpawnSilentPeerTest` and `EngineWireEnsureOnceTest`
+now make as an engine does. `scripts/ci/java-pack-tests.sh` runs the suite as a gate stage (every
+failure listed, non-zero on any): 17,489 tests in 44 modules pass; with every compile redone
+(`-r`, the store warm) 124 s wall and an engine-scope memory peak of 9,026 MiB, tests alone
+(`--rerun`) 81 s and 7,381 MiB, results cached 50 s and 6,742 MiB (one run each, load 10–36). Not in the push gate or CI yet (the owner's
+choice). Left: the official catalogue's templates other than `app`/`library` have no source in
+this repository, so their per-template checks are gone with them.
+
 **Release 0.70.0 prepared (branch `release070`, worker P2, 2026-11-29).** Version 0.70.0 wired: the
 binaries take it from the tag, the Java pack's descriptor says it (`PackHostMain.VERSION`) and a
 release build refuses a shipped pack that describes another version (`dist.CheckPackVersion`);
