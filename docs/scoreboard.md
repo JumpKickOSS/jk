@@ -156,6 +156,12 @@ clean run's on `96a567b8`):
   guava-gwt (ticket 53).
 - mockito-core's test: 2213/1/74 → 2213/0/74, exit 0, with fix 39 (the tests read the jar; branch
   `excludes`, main `a003a90b`), measured on BocaBox (ticket 48 fixed).
+- guava's guard: fails → passes with fix 41 (the compiler's `<excludes>` imported and honoured;
+  branch `importfacts`), measured on the Fedora desktop (ticket 53 fixed). commons-text and
+  commons-io: build as imported, their `[java.lint]` included, with fix 42 (Checkstyle's
+  suppressions file applied as Maven applies it, each tool's own source roots), every lint step
+  green, as Maven's own `checkstyle:check pmd:check spotbugs:check` on the same checkout;
+  commons-lang still builds with its lint. One run each, loads 2–6 (e2e/BENCH.md).
 
 Each row's cause as the earlier branches found it, in one line (the numbers are the tickets below; "fix n" the fixes; the run above supersedes their figures):
 
@@ -348,6 +354,25 @@ own classpath and selection read from a copy of mockito with Develocity removed,
 | 38 | Tests with a `module-info.java` of their own ran on the class path against their siblings' classes trees, where gson's descriptor (fix 13: `META-INF/versions/9/`) makes no module. Such a member's test action now reads the siblings' jars (as Maven's verify and Gradle give tests jars; other members keep the classes trees, so their edit-test loop pays no jar), and the test JVM puts the test classes and the modules they require, transitively, on `--module-path` with `--add-modules <it>`, the rest on the class path, no `--add-opens` | gson test-jpms: 6 failures → 1 (11/1/0; ticket 44) | `PH/TestModules`, `PH/CaseLaunches`, `PH/SiblingGraph.siblings(…, packaged, …)`, `PH/CaseRun` | `TestModulesTest`, `TestJavaTestModuleOnItsSiblingsJars` |
 | 39 | Surefire's `<includes>`/`<excludes>` were rows (a `%regex[...]` not even an exclude) and a POM's own excludes, which replace Surefire's default `**/*$*`, did not make nested classes run; Gradle's test `include`, a test classpath holding the project's jar (`java-test-fixtures`) and `jar { exclude(...) }` were not read. Now `[java.test] include-classes` (Surefire's defaults where a POM declares only excludes), `exclude-classes` with `regex:` patterns over the binary name, `nested-classes`, `on-jar` (the tests read the member's jar) and `[java.jar] exclude` (globs over entry paths), each honoured by the pack (JK-FDN50, JK-JEMQR; branch `excludes`, worker S29) | guava 1,723,824/8/520 → 1,723,779/1/519 (Maven 1,723,780/0/519); mockito-core 2213/1/74 → 2213/0/74, exit 0 | `mvn/TestPlugins`, `gradle/GradleModuleSettings`, the model script, `ManifestBuildTable`, `ManifestJar`, `test/JUnitClassFilter`, `test/ForkSpec`, `testrunner/MemberClasses`, `PH/CaseLaunches`, `PH/PackageActions`, `PH/JarExcludes` | `PomTestPluginImportTest` (guava's POM), `GradleModelImporterTest`, `JUnitClassFilterTest`, `MemberClassesTest`, `JarExcludesTest`, `JkBuildParserProjectTest`, `TestJavaDeclaredTestClassSelection`, `TestJavaTestsReadTheJar` (both fail on main's pack) |
 | 40 | The pack host solves each member on its own, and that solve served only the member's own coordinate from the workspace: guava-tests reaches the member guava through guava-testlib, while Truth, Caliper, Jimfs and Dagger's POMs ask for `com.google.guava:guava`, so a published `guava-33.4.8-jre.jar` sat on its test class path behind the member's classes, and `WriteReplaceOverridesTest` loaded `ImmutableMultisetGwtSerializationDependencies`, a class only that jar has. The siblings a member reaches over its workspace dependencies (main and test) now serve such edges in its main and test graphs, as Maven's reactor and Gradle's project substitution do (the processor path keeps the published tool's, fix 18); a lock written before, read frozen, drops those rows from the same classpaths (JK-W9QVV, branch `member-wins`, worker S33) | guava 1,723,779/1/519 → 1,723,780/0/519, Maven's exactly | `resolver/LockOrchestrator.withSiblingModules`, `PH/Resolutions` | `LockOrchestratorWorkspaceSubstitutionTest`, `ResolutionsTest`, `TestJavaSiblingServesTransitiveEdge` |
+
+Fixes 41 and 42 (branch `importfacts`, worker S41, 2026-12-01, the Go jk on the Fedora desktop, one
+run each, loads 2–6; Maven 3.9.11 on Temurin 17 for the reference lint, from a private repository):
+
+| fix | what | rows it moved | where | test |
+|---|---|---|---|---|
+| 41 | `jk import` dropped maven-compiler-plugin's `<excludes>`, `<includes>` and `<testIncludes>` with a row (only `<testExcludes>` was imported, and the pack never read it): guava-gwt's POM keeps `ForceGuavaCompilationEntryPoint` (it needs gwt-user, a test dependency) out of its compile, jk compiled it. Now `[java.build] include-src` / `exclude-src` and `[java.test] include-src` / `exclude-src`, globs over a source's path under its root as Maven reads them; one function (`PH/JavaSources`) gives every reader of a root the same files: the main and test compiles, the Java a Kotlin/Groovy compile reads, the javadoc, and the graph (a left-out file is a fragment without facts, the pack's word that no build compiles it). An excluded `module-info.java` the main compile keeps (gson's, which a later Maven step adds to the jar) stays compiled, as before | guava's guard: fails (`cannot find symbol class EntryPoint`) → passes; guava-gwt's build 39 s | `mvn/PomImporter`, `JkBuildRenderer`, `BuildBlock.SourceGlobs`, `ManifestBuildTable`, `PH/JavaSources`, `PH/MemberActions`, `PH/Shipping`, `PH/ShipOps`, `PH/Langs`, `PH/GraphFacts`, `PH/PackWorkerMain` | `PomTestPluginImportTest`, `PomLevelImportTest`, `JavaSourcesTest`, `GraphFactsTest`, `TestJavaDeclaredSourceGlobs`, `TestJavaImportCompilerExcludes` (both fail on main) |
+| 42 | An imported `[java.lint]` failed where Maven's own `checkstyle:check pmd:check spotbugs:check` pass on the same checkout: (a) a `<suppressionsLocation>` reached Checkstyle only as the `checkstyle.suppressions.file` property, which a rule set without a `SuppressionFilter` never reads, while maven-checkstyle-plugin adds the file to the checker itself (commons-text: all its suppressions ignored, 2,643 findings, the first `FileLength`); (b) one `sources` served every tool, so Checkstyle's `<includeTestSourceDirectory>` ran PMD over the tests too, which maven-pmd-plugin reads only with `<includeTests>` (commons-io: 213 PMD findings, every one in `src/test`). Now the step adds a suppression filter to a copy of the rule set, and the import writes each tool's own roots (`checkstyle-sources`, `pmd-sources`, `spotbugs-sources`) where they differ | commons-text and commons-io: build as imported (lint failed) → pass with their lint, every lint step succeeded | `lint/LintStep`, `lint/LintPlugin`, `jk-plugin.toml`, `mvn/LintPlugins` | `LintStepTest`, `LintPluginPlanTest`, `PomLintImportTest`, `TestJavaImportLintAsMaven` (fails on main) |
+
+What Maven runs: none of the three Apache Commons projects binds Checkstyle, PMD or SpotBugs to a
+phase in its effective POM (commons-text's lists only `apache-rat:check` at `validate`); each runs
+them from its `<defaultGoal>` (`clean verify apache-rat:check japicmp:cmp checkstyle:check pmd:check
+spotbugs:check javadoc:javadoc`). The import keeps a lint a module's own POM declares (the plugin's
+`LintPlugins` rule), and jk's `build` runs it as a check; the reference's `-DskipTests package` does
+not. So a row's build wall and peak count lint on jk's side only: not like with like. Maven's own
+lint run on this checkout (`-DskipTests package checkstyle:check pmd:check spotbugs:check`, private
+repository, Temurin 17): commons-text pass (0 Checkstyle violations) in 78 s, commons-io pass in 31 s
+(warm repository), the reference green, so the failures were jk's. JK-179XN's question of which
+phase lint belongs in (build, `jk guard` or a verify) is left to the owner (ticket 54).
 
 ## Branch `gowall` (2026-11-30): the Go rows against the go command
 
@@ -644,8 +669,15 @@ JK-PKE6F passed 3 times each beside a 24-thread burner (load 26) and beside a 4 
     daemon thread ==> expected: <false> but was: <true>", BasicThreadFactoryTest.java:253), which
     Maven and the Java-only jk pass. The tests' thread should be a non-daemon (the JVM's exit is
     the runner's `System.exit`).
-53. **A POM's `maven-compiler-plugin` `<excludes>` are not imported** (JK-XZP48; guava-gwt:
+53. (fixed on branch `importfacts`, fix 41: guava's guard passes) **A POM's `maven-compiler-plugin` `<excludes>` are not imported** (JK-XZP48; guava-gwt:
     `**/ForceGuavaCompilation*`, `**/DummyJavadocClass*`): `jk guard`, which builds every member,
     fails compiling guava-gwt's `ForceGuavaCompilationEntryPoint.java:19` ("cannot find symbol
     class EntryPoint, package com.google.gwt.core.client": gwt-user is a test dependency). Near
     ticket 38 (Surefire's excludes).
+54. **Which phase an imported lint runs in** (JK-179XN, owner's call): the Apache Commons projects
+    run Checkstyle, PMD and SpotBugs from their `<defaultGoal>`, never at `package`; jk's `build`
+    runs an imported `[java.lint]` as a check, so its build does work the reference's `package`
+    does not (commons-collections' build peak 1.2 against 0.9 GiB, "lint included"). Either the
+    step moves to `jk guard` / a verify verb for an import whose plugin binds no phase, or the
+    scoreboard's reference build runs the project's lint goals too. The findings themselves now
+    match Maven's (fix 42).

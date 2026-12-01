@@ -4371,3 +4371,26 @@ for linux-amd64, which is why the old exact request found nothing. `jk test -m g
 com.google.common.collect.WriteReplaceOverridesTest`, "No Tests Matched" in 58 ms before, now runs
 the class and passes (14.1 s with jk's start, the step 2.1 s); with `--case testClassesHaveOverrides`
 the same.
+
+## Branch `importfacts`: the compiler's source globs and lint as Maven runs it (2026-12-01, worker S41)
+
+Tickets JK-XZP48, JK-179XN. The Fedora desktop (24 visible CPUs, 30 GiB, other workers beside it),
+each project at its scoreboard tag copied fresh, `jk import` then `jk build -S` from one private home
+per round (a fresh one for "after"), under `/var/tmp/jkd-heavy.lock`; one run each, the one-minute
+load at the start beside each wall. "Before" is main `a71f1e2f` (its pack assembled from main).
+
+| step | before (main) | after (this branch) |
+|---|---|---|
+| guava-gwt `jk build -S -m guava-gwt` | fails, 28.9 s (load 2.7): `ForceGuavaCompilationEntryPoint.java:19: cannot find symbol class EntryPoint` | passes, 39.1 s (load 5.9; guava, guava-testlib, guava-tests, guava-gwt) |
+| guava `jk guard` (after that build) | fails on the same compile (scoreboard row) | passes, 0.9 s (load 4.9; every member up to date but guava-bom) |
+| commons-text `jk build -S` as imported | fails, 19.0 s (load 3.6): lint-checkstyle 2,643 findings (its suppressions file ignored) | passes, 16.8 s (load 3.1): lint-checkstyle and lint-spotbugs succeeded |
+| commons-io `jk build -S` as imported | fails, 8.4 s (load 5.8): lint-pmd 213 findings, all in `src/test` | passes, 9.8 s (load 3.1): lint-checkstyle, lint-pmd, lint-spotbugs succeeded |
+| commons-lang `jk build -S` as imported (regression check) | builds with its lint (scoreboard row) | passes, 12.0 s (load 4.2): lint-checkstyle and lint-spotbugs succeeded |
+
+The reference, Maven 3.9.11 on Temurin 17 from a private repository (no extensions in these
+projects, no telemetry), `-DskipTests package checkstyle:check pmd:check spotbugs:check`: commons-text
+BUILD SUCCESS, "You have 0 Checkstyle violations", 78 s with downloads; commons-io BUILD SUCCESS,
+0 Checkstyle violations, 31 s. Their effective POMs bind none of the three tools to a phase: the
+projects run them from `<defaultGoal>`. The before walls are the time to the lint failure, so the
+walls do not compare; the after walls include each project's lint, which the scoreboard's Maven
+`package` column does not run (scoreboard ticket 54).

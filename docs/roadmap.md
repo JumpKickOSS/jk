@@ -327,8 +327,14 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   imported), mockito-core 1; guava's guard fails on guava-gwt (compiler excludes not imported,
   ticket 53, JK-XZP48). Fixed on main since, measured on BocaBox and not yet re-measured on the
   scoreboard machine: guava's 8 (fix 39, main `a003a90b`: 1,723,779/1/519; fix 40, main
-  `afd33403`: 1,723,780/0/519, Maven's) and mockito-core's 1 (fix 39: 2213/0/74); guava's guard
-  still fails.
+  `afd33403`: 1,723,780/0/519, Maven's) and mockito-core's 1 (fix 39: 2213/0/74). On branch
+  `importfacts` (JK-XZP48, JK-179XN; fixes 41 and 42, measured on the Fedora desktop): guava's
+  guard passes (the compiler's `<excludes>`/`<includes>` imported as `[java.build]` and
+  `[java.test]` `include-src`/`exclude-src`, one source function for the compiles, javadoc and
+  graph), and commons-text and commons-io build as imported with their lint (Checkstyle's
+  suppressions file applied as maven-checkstyle-plugin applies it; each lint tool's own source
+  roots), as Maven's own `checkstyle:check pmd:check spotbugs:check` pass there. Which phase an
+  imported lint should run in is open (scoreboard ticket 54).
   commons-lang's full test run finishes in 93.7 s against Maven's 168.5 s and the Java-only jk's
   92.7 s, peak 2.3 GiB against 2.4 and 2.6 (JK-86PPK). Against the Java-only jk it loses
   commons-text's test by 0.7 s, three `build -S` walls where its import had resolved first, and

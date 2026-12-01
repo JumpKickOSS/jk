@@ -1578,6 +1578,24 @@ not imported (guava's guard, ticket 53, JK-XZP48). The table's guava (8 failures
 (1) cells are `96a567b8`'s: both fixed on main since (fixes 39 and 40, branches `excludes` and
 `member-wins`, measured on BocaBox), not yet re-measured on `bocaminipc-2`.
 
+Branch `importfacts` (worker S41, 2026-12-01; JK-XZP48, JK-179XN; `docs/scoreboard.md` fixes 41
+and 42, `e2e/BENCH.md` "Branch `importfacts`"). `jk import` writes maven-compiler-plugin's
+`<includes>`, `<excludes>`, `<testIncludes>` and `<testExcludes>` as `[java.build] include-src` /
+`exclude-src` and `[java.test] include-src` / `exclude-src` (the last was imported before and never
+honoured by the pack), and the pack's `JavaSources` gives every reader of a source root the same
+files: the main and test compiles, the Java a Kotlin or Groovy compile reads, the javadoc, and the
+graph, which gets a fragment without facts for each left-out file. guava-gwt's
+`ForceGuavaCompilationEntryPoint` stays out: guava's guard passes (was the scoreboard's only guard
+failure). An excluded `module-info.java` the main compile keeps (gson) stays compiled. Lint as
+Maven runs it: a `<suppressionsLocation>` applies though the rule set names no `SuppressionFilter`
+(the step adds one to a copy of the rule set; commons-text's 2,643 findings), and the import keeps
+each tool's roots (`checkstyle-sources`, `pmd-sources`, `spotbugs-sources`; commons-io's PMD ran
+over its tests); both build as imported with their lint, commons-lang still does. Tests that fail on
+main: `TestJavaDeclaredSourceGlobs`, `TestJavaImportCompilerExcludes`, `TestJavaImportLintAsMaven`,
+with unit tests in the importer, the lint plugin and the pack host. Not done: the IDE model names
+no excluded files (its wire format lists roots, not files), Gradle's `sourceSets` `exclude` is not
+imported, and the phase an imported lint runs in is the owner's call (scoreboard ticket 54).
+
 **The graph's memory** (branch `graph-disk`; `e2e/BENCH.md`, "The graph's memory"; in-process
 figures). Done: Go's syntactic tier parses with `go/parser` (650 files: 0.13–0.17 s and a 20 MiB
 heap against tree-sitter's 1.5–1.7 s and ~900 MiB), so indexing this repository peaks at 247–258
