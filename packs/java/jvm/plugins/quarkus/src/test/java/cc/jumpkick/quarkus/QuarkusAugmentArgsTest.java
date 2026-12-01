@@ -95,6 +95,12 @@ class QuarkusAugmentArgsTest {
         assertThat(QuarkusAugmentMain.tails(a)).containsExactly(a);
     }
 
+    /** The forks run on the serial collector and the client compiler: short JVMs that load and generate classes. */
+    @Test
+    void the_forks_run_on_a_short_lived_jvms_flags() {
+        assertThat(QuarkusPlugin.FORK_JVM_FLAGS).containsExactly("-XX:+UseSerialGC", "-XX:TieredStopAtLevel=1");
+    }
+
     /** A launch without the fetched artifact fails naming the step-dependency, not silently. */
     @Test
     void a_missing_platform_properties_extra_refuses_to_build_the_vector() {

@@ -81,6 +81,15 @@ public final class QuarkusPlugin implements Plugin, BuildExtension, PackageExten
      */
     static final String NO_ANALYTICS = "-Dquarkus.analytics.disabled=true";
 
+    /**
+     * The forks' JVM: the serial collector and the client compiler alone. Each fork lives a few
+     * seconds, loading and generating classes; C2's compiles and G1's workers cost it twice the CPU
+     * and 80 MiB for nothing. quarkus-getting-started's augmentation, four runs each on 7 cores:
+     * 2.12-2.19 s, 201-210 MiB and 3.8-4.3 s of CPU against 2.63-2.69 s, 280-292 MiB and 9.8-10.4 s
+     * with the JVM's defaults.
+     */
+    static final List<String> FORK_JVM_FLAGS = List.of("-XX:+UseSerialGC", "-XX:TieredStopAtLevel=1");
+
     static final String PLATFORM_PROPS_EXTRA = "quarkus-platform-properties";
 
     @Override
@@ -156,6 +165,7 @@ public final class QuarkusPlugin implements Plugin, BuildExtension, PackageExten
                     .arg(PreferIpv4.JVM_FLAG)
                     .arg(ForkNotices.flag(notices))
                     .arg(NO_ANALYTICS)
+                    .args(FORK_JVM_FLAGS)
                     .arg("-Djava.util.logging.manager=org.jboss.logmanager.LogManager")
                     .arg("-Djk.quarkus.package.type=" + packageType)
                     .arg("-Djk.quarkus.native.sources=" + exec.project().nativeDeclared())
@@ -210,6 +220,7 @@ public final class QuarkusPlugin implements Plugin, BuildExtension, PackageExten
                     .classpath(toolClasspath(exec))
                     .arg(ForkNotices.flag(notices))
                     .arg(NO_ANALYTICS)
+                    .args(FORK_JVM_FLAGS)
                     .mainClass(QuarkusLockClosureMain.class.getName())
                     .args(List.of(
                             exec.classesDir().toString(),
@@ -271,6 +282,7 @@ public final class QuarkusPlugin implements Plugin, BuildExtension, PackageExten
                     .arg(PreferIpv4.JVM_FLAG)
                     .arg(ForkNotices.flag(notices))
                     .arg(NO_ANALYTICS)
+                    .args(FORK_JVM_FLAGS)
                     .arg("-Djava.util.logging.manager=org.jboss.logmanager.LogManager")
                     .mainClass(QuarkusTestModelMain.class.getName())
                     .args(testModelArgs(exec, classes, outDir, listFile, quarkusVersion(exec), routes))
