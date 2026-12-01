@@ -1049,7 +1049,7 @@ scratch), as ArchUnit's `DoNotIncludeTests` expects. `Unsupported`: a member pla
 an error, not a warning with exit 0; a table jk's model refuses is said not built; build logic
 is warned about. `TestJavaDayOneExamples` runs a pack program's check as written. Not done:
 Lint, build variants, running build logic, the batteries whose Java was not cut (Quarkus,
-carried since branch `quarkus`, Hibernate and JavaFX since branch `batteries2`; Android, Grails, IntelliJ, Lint), third-party plugins, `--aot-cache`, `jk dev`
+carried since branch `quarkus`, Hibernate and JavaFX since branch `batteries2`, Grails and IntelliJ since branch `batteries3`; Android, Lint), third-party plugins, `--aot-cache`, `jk dev`
 (`docs/parity-audit.md` section 7).
 
 **Lint, build variants and build logic (branch `exrows`, worker S19, JK-N2DEW, JK-E3648, JK-TMS3R,
@@ -1153,6 +1153,35 @@ key that moved. Tests: `TestGlobsSkipTheOutputRoot`, `TestRacyWindowIsTheFileSys
 `TestJSONLReplayForCounts`, `TestReplayLeavesTheHistoryAlone`, `TestSettleDoesNotWaitForTheSync`,
 `TestRefreshAfterABuildWaitsForTheNextJob`, `TestLagWriterBatchesLines`,
 `TestMachineFastPathWritesTheSameLines`.
+
+**Grails and IntelliJ (branch `batteries3`, worker S54, JK-1A609, 2026-12-01).** jk's two plugins
+are in `packs/java/jvm/plugins/grails` and `plugins/intellij` (their classes as jk 0.60.0 shipped
+them, plus the IDE's three statistics switches off in IntelliJ's test JVM; their 1 and 5 test
+classes pass in the tree) and laid down beside the pack. Grails asked for no step: its manifest's
+`[[contribute.source-roots]]` are read by `PH/PluginRoots.java` (the `grails-app/` source roots
+join the main compiles' roots, Groovy and Java alike; its resource roots the copied resources),
+and its `grails-jar` packager (Boot's, vendored in its worker jar) needed only the existing
+packager form; `[packaging] run-system-properties` now reach `jk run`. IntelliJ asked for three
+forms, none named for a framework: a plugin's provided jars (`[[contribute.provided-classpath]]`,
+`PH/PluginProvided.java`: step tools the lock pins, globbed out of an unpacked archive or a
+closure, on the main compile, the test compile and the test JVMs by scope, one keyed input per
+tool and the paths in the worker's spec; the test-runtime ones fetched only where tests run, so
+`jk build -S` never unpacks the distribution); a step's file of jars for every test JVM
+(`contributesTestClasspath`, beside the existing test-JVM arguments, `StepJvmArgs`); and the
+JUnit Platform launcher on the tests' class path, not below it, when a provided jar registers a
+launcher service (the platform test framework's session listener). A packager's `[packaging]
+artifact-extension` names the jar action's output (`<name>-<version>.zip`). Groovy gets the
+grails-app roots; Kotlin or Groovy in an IntelliJ member does not see the provided jars (javac
+does). A member with no plugin table pays one map read per root lookup and nothing else. Tests
+that failed before: `PluginsTest` (a step that lists jars for the test JVMs runs; both carried),
+`PluginProvidedTest`, `PluginRootsTest`, Go `TestJavaSaysWhatItDoesNotBuild/grails` (network),
+e2e `TestJavaGrails` (network) and `TestJavaIntellij` (`JK_E2E_INTELLIJ=1`: the distribution is
+about 1 GiB). jk-examples 02-services/grails-app passes lock, build (5 tests), test, run and
+guard, its jar entry for entry jk 0.60.0's; 05-recipes/plugins/intellij-plugin passes lock, build
+(3 tests in a headless IDE), test, guard and the zip check. Loss: the IDE's tests start
+`/sbin/ldconfig` and read the whole environment, which the pack does not cache, so every build
+runs them again (about 3 s; jk 0.60.0 cached them). Numbers in `e2e/BENCH.md`, "Branch
+`batteries3`".
 
 **The scenarios that still failed (branch `rows3`, worker S23, JK-RM3D1, JK-VV62Q, JK-XZR95,
 JK-Y4SZB, JK-H8AW4, JK-01Z3N, JK-GTPA4, 2026-11-30).** 13 of 13 templates and 40 of 49 scenarios

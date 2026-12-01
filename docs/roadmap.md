@@ -54,11 +54,17 @@ direction, this file wins and `plan.md` is to be brought into line.
    compiled classes, which the jar and every test JVM read). **JavaFX is in** (branch
    `batteries2`: the OpenJFX modules on the module path of the test JVMs and `jk run`; `jk image`
    and `jk native` of a JavaFX application refused; the lock pins the locking machine's platform
-   jar, as under jk 0.60.0). Grails, IntelliJ and Android stay refused loudly until each has its
-   own decision; the bridge forms Quarkus, Hibernate and JavaFX needed (a product of the classes
-   the packager reads, steps that feed the test JVMs, runtime entries and routed repositories
-   handed to a step, closures a plugin resolves for the lock, a step that replaces the classes, a
-   plugin's JVM modules) are in place for them.
+   jar, as under jk 0.60.0). **Grails is in** (branch `batteries3`, JK-1A609: the `grails-app/`
+   roots as the member's layout, Boot's executable jar with the Grails line; no dev mode, no GSP
+   precompilation, as under jk 0.60.0). **IntelliJ Platform plugins are in** (branch
+   `batteries3`: the platform's modules provided to the compile, the tests in a headless IDE on
+   the distribution's jars, the plugin zip; no sandbox IDE, verifier or Marketplace publishing).
+   Android stays refused loudly until it has its own decision; the bridge forms the batteries
+   needed (a product of the classes the packager reads, steps that feed the test JVMs, runtime
+   entries and routed repositories handed to a step, closures a plugin resolves for the lock, a
+   step that replaces the classes, a plugin's JVM modules, a plugin's source and resource roots,
+   a plugin's provided jars by scope, a step's jars for the test JVMs, a packager's artifact
+   extension) are in place for it.
 
 ## Two products, one engine
 
@@ -363,8 +369,10 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   02-services/quarkus-rest passes build, test, `jk test -g`, guard and image (its `jk run` needs a
   database, as under the Java-only jk). **Branch `batteries2`**: 02-services/spring-boot-jpa-enhanced
   passes lock, build, test, run and guard, 04-clients/javafx-desktop lock, build, test and guard
-  (its `jk run` stops at "Unable to open DISPLAY" here, as the Java-only jk's). Left: four battery
-  scenarios (Grails, Android ×2, IntelliJ), netty's overlay without its checkout, `jk dev`.
+  (its `jk run` stops at "Unable to open DISPLAY" here, as the Java-only jk's). **Branch
+  `batteries3`**: 02-services/grails-app passes lock, build, test, run (`/` renders) and guard,
+  05-recipes/plugins/intellij-plugin lock, build, test, guard and its zip check. Left: two battery
+  scenarios (Android ×2), netty's overlay without its checkout, `jk dev`.
   **Branch `pluginspi`**: third-party build plugins (`[java.plugins]`, pinned by path and sha256)
   run through the plugin bridge once `jk trust plugin sha256:<hex>` trusted their bytes, and are
   refused before anything of the plugin loads until then; 05-recipes/plugins/jk-plugin builds and

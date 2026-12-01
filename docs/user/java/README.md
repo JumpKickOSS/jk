@@ -136,6 +136,82 @@ with the launch layout's `target/launch/modules/` as its module path. Tests that
 a display or a headless toolkit of the project's own. Refused: `jk image` and `jk native` of a
 JavaFX application, which would start it without the module path.
 
+## Grails
+
+`[java.grails]` builds a Grails 8 application (Apache Grails on Spring Boot 4; jk 0.60.0's flat
+`[grails]` table is the same table; `jk-manifest-rewrite` writes it):
+
+```toml
+[java]
+groovy = "5.1.3"
+
+[java.application]
+main = "com.example.Application"
+
+[java.grails]
+version = "8.0.0"   # the Apache grails-bom release: org.apache.grails dependencies are versionless
+
+[java.dependencies]
+grails-core     = { group = "org.apache.grails", name = "grails-core" }
+grails-web-boot = { group = "org.apache.grails", name = "grails-web-boot" }
+```
+
+The `grails-app/` tree is the module's: `domain/`, `controllers/`, `services/`, `taglib/`, `init/`
+and `jobs/` are main source roots (their Groovy compiled with Grails' transforms, Java beside it
+compiled by javac), `conf/`, `i18n/` and `views/` are resource roots copied into the classes. Groovy
+and javac compile with parameter names kept (`--parameters`, `-parameters`), which Grails' data
+binding reads. `jk build` writes Spring Boot's executable jar (`target/<name>-<version>.jar`,
+`java -jar` starts it) with `Grails-Version` in its manifest; `jk run` starts that jar with
+`-Dgrails.project.target.dir=target`, as Grails' Gradle plugin does. Views are packaged as written
+(GSP files, compiled by Grails when first rendered), as under jk 0.60.0; Grails' Gradle-time GSP
+precompilation is not done. No dev mode.
+
+## IntelliJ Platform plugins
+
+`[java.intellij]` builds a plugin for IntelliJ IDEA and the IDEs on its platform (jk 0.60.0's flat
+`[intellij]` table is the same table):
+
+```toml
+[java.intellij]
+version   = "262.11879.100"        # the platform build: IntelliJ IDEA's About dialog shows IC- and this
+libraries = ["platform:ide-impl"]   # required: the platform modules the code compiles against
+# plugins  = ["java"]               # bundled plugins whose jars join the classpaths
+# requires = ["platform-todo-plugin"] # other bundled plugins the named ones need at run time
+# product = "ideaIC"                # or ideaIU; since-build, until-build for plugin.xml
+
+[java.repositories.jetbrains]
+url    = "https://www.jetbrains.com/intellij-repository/releases"
+groups = ["com.jetbrains.intellij.*"]
+
+[java.repositories.ij-deps]
+url    = "https://packages.jetbrains.team/maven/p/ij/intellij-dependencies"
+groups = ["org.jetbrains.intellij.deps.fastutil"]
+
+[java.test-dependencies]
+junit = "junit:junit:4.13.2"        # the platform's test bases are JUnit 3 TestCases (Vintage runs them)
+```
+
+- **Compiling.** The code compiles against the platform modules `libraries` names, with their
+  transitive closure from JetBrains' repository, provided: on the compile classpaths, never on the
+  runtime classpath or in the zip.
+- **The distribution.** `com.jetbrains.intellij.idea:<product>:<version>` (about 1 GiB) is pinned
+  by the lock like any plugin tool (so `jk lock` downloads it once), and unpacked in part (`lib/`,
+  `modules/`, `bin/` and the named bundled plugins) when the tests first run. A build that runs no
+  test does not unpack it.
+- **Tests.** The test JVMs run on the distribution's own jars plus the platform test framework,
+  with the distribution's launcher flags from its `product-info.json`, a sandbox under
+  `target/intellij-sandbox/<version>/`, the module's `plugin.xml` read from the classpath and the
+  jars of every bundled plugin the named ones need (the `intellij-test-env` step, cached on the
+  table). All of a module's tests run in one JVM, as one IDE. The IDE under test collects and sends
+  no usage statistics. The JUnit Platform launcher loads with the tests (the test framework plugs a
+  listener into it).
+- **The zip.** `target/<name>-<version>.zip` holds `<name>/lib/`: the module's classes as
+  `<name>-<version>.jar`, its `META-INF/plugin.xml` stamped with the version and
+  `<idea-version since-build … until-build …>`, and the module's runtime dependencies.
+
+Not done, as under jk 0.60.0: running a sandbox IDE, the plugin verifier, Marketplace publishing.
+Kotlin or Groovy sources in an `[java.intellij]` member do not see the provided platform jars.
+
 ## How it performs
 
 On the old jk's own Java tree (65 members, about 6,000 sources), `jk build -S` compiles and packages
@@ -148,12 +224,14 @@ resident memory.
 
 - **Not installable yet.** The harness is built by `packs/java/assemble.sh` from the old repository
   and does not ship in any release.
-- The member `clients/intellij` of jk's tree does not build: `[java.intellij]` is not supported.
+- The member `clients/intellij` of jk's tree (the old jk's own IntelliJ client, a Gradle build)
+  does not build.
 - Quarkus builds, tests and ships its image (below); `jk native` of a Quarkus application is refused
   and there is no dev mode.
 - Hibernate's enhancement and JavaFX's module path are carried (above); `jk image` and `jk native` of
-  a JavaFX application are refused.
-- Not carried by the plugin bridge (refused or warned): Helidon, Grails, Android, IntelliJ, lint,
+  a JavaFX application are refused. Grails and IntelliJ Platform plugins are carried (above): no
+  Grails dev mode or GSP precompilation; no sandbox IDE, plugin verifier or Marketplace publishing.
+- Not carried by the plugin bridge (refused or warned): Helidon, Android, lint,
   schema-registry, third-party `[plugins]` and plugin commands. Carried but untested here: avro, openapi, jooq, jaxb, json-schema, asyncapi and
   others. Tested: antlr, protobuf, Spring Boot.
 - No KSP or kapt (so `kotlin/micronaut/hello` fails its test), no Dokka, scaladoc or groovydoc,
