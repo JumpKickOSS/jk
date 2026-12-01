@@ -148,26 +148,66 @@ took 1 min 53 s at load 34.
 
 ## CI
 
-`.github/workflows/ci.yml`. Every push and pull request runs only `scripts/ci/checks.sh` on Linux, so a
-push is never held up by slow runners. Once a day and on request it runs everything:
-- `scripts/ci/checks.sh`: gofmt, vet (all three GOOS on Linux), `go test -race -short ./...`, the
-  notices check, shellcheck, and an `install.ps1` parse.
-- `scripts/ci/e2e.sh`: the e2e suite and the pack suites, then `e2e/perfgate` over the metrics the
-  suite recorded.
+`.github/workflows/ci.yml`. Every push and pull request runs two Linux jobs side by side, so a push
+is never held up by slow runners:
+- `checks`: `scripts/ci/checks.sh`: gofmt, vet (all three GOOS on Linux), `go test -race -short ./...`
+  without the e2e package, the notices check, shellcheck, and an `install.ps1` parse.
+- `guard`: `scripts/ci/gate.sh guard`: the pinned Java jk's `jk guard` over `packs/java/jvm` (house
+  rules, `KeyContract` tokens, size caps; with `CI` set an unformatted file fails it).
 
-The Java job assembles the pack from `packs/java/jvm` (`scripts/ci/java-pack.sh`), runs the suites
-with it, and passes the pack on as an artifact. The jk that builds it is the released Java jk that
-`packs/java/jvm/.jk/ci/` pins by version and SHA-256, downloaded into a private build home by
-`packs/java/build-home.sh`; the job needs no repository variable and no installed jk.
-
-On the schedule:
-- the slow tests (`-tags slow`);
-- the network-gated tests (`JK_E2E_NETWORK=1`);
+Once a day and on request it runs everything else:
+- the checks on macOS and Windows;
+- `scripts/ci/e2e.sh`: the e2e suite on all three, then `e2e/perfgate` over the metrics it recorded;
+- the Java job: assembles the pack (`scripts/ci/java-pack.sh`), runs the e2e and pack Go suites with
+  it, and passes the pack on as an artifact;
+- the pack's own Java suite (`scripts/ci/gate.sh packtests`, `scripts/ci/java-pack-tests.sh`) under
+  `JK_WORKER_BUDGET_MB`, the pinned jk's lease budget for its workers and test JVMs, so it fits a
+  hosted runner's 16 GiB;
+- the plugin batteries (`JK_E2E_NETWORK=1`, the e2e tests named `TestJavaQuarkus`,
+  `TestJavaHibernate`, `TestJavaJavaFX`, `TestJavaLint`, `TestJavaThirdPartyPlugin`,
+  `TestJavaGrails` and `TestJavaPlugin*`, chosen by that pattern);
+- the slow tests (`-tags slow`) and the other network-gated tests;
 - the self-host build of jk's tree with the performance gate. Its budgets are in
   `e2e/perf-budgets.toml`, with the Java-only jk's figures beside them. `JK_PERF_SCALE` scales the
   wall budgets and `JK_PERF_RUNNER` names a quieter runner.
 
-Every action is pinned by commit.
+The jk that builds `packs/java/jvm` is the released Java jk that `packs/java/jvm/.jk/ci/` pins by
+version and SHA-256, downloaded into a private build home by `packs/java/build-home.sh`; no job
+needs a repository variable or an installed jk. That build home (the jk, its store with every
+package the tree and the test fixtures resolved, its action cache) is kept with `actions/cache`,
+keyed on the pin and `packs/java/jvm/jk-lock.toml`: the daily Java suite saves it, every other job
+restores it, and the push-time guard saves one only when there was none. The Go suites in CI copy
+the fixtures' packages from that store (`packs/java/test-seed.sh`); what is not there jkd fetches.
+
+A push or pull request cancels the run it supersedes on its ref; a daily or on-request run is in a
+group of its own and is never cancelled by a push. Every job has a timeout, the workflow's token
+reads contents only, no job of `ci.yml` reads a secret, and every action is pinned by commit.
+
+### The merge gate
+
+`scripts/ci/gate.sh [stage...]` is what a branch passes before it lands on `main`; CI runs single
+stages of it. Each stage's exit status, wall time and log (`JK_GATE_LOGS`, default
+`target/gate/logs`) are reported, and the gate fails when any stage or the working tree changed.
+The stages, in order: `assemble` (`packs/java/assemble.sh`), `guard` (the build home's engine
+stopped first and given `JK_GATE_GUARD_WAIT` seconds, 20 by default), `checks`, `suites`
+(`go test ./e2e ./packs/java/...`), `selfhost` (`TestSelfHostJavaTree`, network on, under
+`flock $JK_GATE_SELFHOST_LOCK` when set) and `packtests`. The pinned jk runs only in the private
+build home (`JK_PACK_BUILD_HOME`, default `$RUNNER_TEMP/jk-pack-build`, else
+`/var/tmp/jk-pack-build`), never from PATH (`~/.jk/bin` is taken out of it). That home must be short
+and outside any git checkout: the pack's own tests put Unix sockets under its private `HOME`
+(`<home>/user/.jk-test-tmp/<pid>/…`, 102 bytes at most, which leaves about 24 characters for the
+home) and some assert that their temp directory is in no repository; the gate refuses a home inside
+the checkout, and CI uses `$HOME/jkb`. The Go suites run with the real `HOME` and no `JK_HOME`,
+`JK_STORE_DIR` or `JK_M2_LOCAL`: each test makes its own private home seeded read-only from the
+account's stores, or, with `JK_GATE_SEED_SUITES=1` (a machine with no stores of its own), from the
+build home's.
+
+On a 24-core workstation (2026-12-01, load 5–16, one run each): the guard with the store warm and
+nothing compiled 69 s and an engine peak of 5,722 MiB; with everything compiled 3–9 s and
+532–1,738 MiB. The pack's suite with every test rerun (`--rerun`, all
+17,660 tests in 46 modules passing): uncapped 78 s and 6,804 MiB; as CI runs it
+(`JK_WORKER_BUDGET_MB=6144`, and `JK_JOBS=4` for a 4-vCPU runner) 126 s and 3,565 MiB. The whole
+gate: assemble 7 s, guard 23 s (20 of them the wait), checks 201 s, suites 262 s, selfhost 73 s.
 
 ## Installing
 

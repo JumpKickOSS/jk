@@ -320,7 +320,7 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
 - **The Java pack's own suite: green, not gated** (branch `packsuite`, JK-KEBS9). All 44 modules
   of `packs/java/jvm` under the pinned jk: 136 failures on main (files of jk-java's root, a
   private home's temp paths), none now; `scripts/ci/java-pack-tests.sh` runs it (`docs/plan.md`
-  Status). Whether it joins the push gate or the daily CI is open.
+  Status). The daily CI job and the merge gate run it (`scripts/ci/gate.sh packtests`, branch `ciguard`); every push runs the pinned jk's guard over the tree.
 - **Parity: partly.** 30 absent and 151 partial of 279 rows, now checked against what a Java user
   meets (`docs/parity-audit.md`, branch `audit`): all 13 templates pass new, test, build and run
   offline and from empty stores; of the 49 jk-examples scenarios, rewritten by the pack's manifest

@@ -2181,8 +2181,6 @@ Done, each run here:
 
 Not done:
 - **Nothing ran on GitHub, macOS or Windows.**
-- **The CI Java job is not ready to run.** It needs a bootstrap jk to build the pack host; that is
-  the owner's decision, and the job is gated on repository variables.
 - **Not reproduced: the jars themselves.** The release reproduces the binaries and the archives.
 - **No notarization** (decided: not now). Authenticode is wired (below).
 - **Owner steps remain.** The key, the secrets, the site upload and the tag are the runbook's
@@ -2207,7 +2205,7 @@ socket stand-ins of `EngineElectionTest`, `EngineSpawnSilentPeerTest` and `Engin
 now make as an engine does. `scripts/ci/java-pack-tests.sh` runs the suite as a gate stage (every
 failure listed, non-zero on any): 17,494 tests in 44 modules pass (rebased onto main's `afd33403`); with every compile redone
 (`-r`, the store warm) 124 s wall and an engine-scope memory peak of 9,026 MiB, tests alone
-(`--rerun`) 81 s and 7,381 MiB, results cached 50 s and 6,742 MiB (one run each, load 10–36). Not in the push gate or CI yet (the owner's
+(`--rerun`) 81 s and 7,381 MiB, results cached 50 s and 6,742 MiB (one run each, load 10–36). In the daily CI and the merge gate since branch `ciguard` (the owner's
 choice). Left: the official catalogue's templates other than `app`/`library` have no source in
 this repository, so their per-template checks are gone with them.
 
@@ -2450,6 +2448,24 @@ JK-6AB2S; `docs/design/leases.md` section 13, `e2e/BENCH.md` "Branch `stepcost`"
   691 → 525 MiB; Quarkus's build 28.9-35.8 → 15.4-20.4 s (Maven 17.6-22.6). Still losing to
   Maven's `package`: commons-io and commons-text's peaks (lint runs, `package` none) and Quarkus's
   peak (host beside the augmentation).
+
+**The merge gate in the tree; the guard on every push** (branch `ciguard`, 2026-12-01; tickets
+JK-CW7TG, JK-VWP0P, JK-BHPS8; `docs/design/release.md`, "CI" and "The merge gate").
+- `scripts/ci/gate.sh [stage...]`: the orchestrator's gate cleaned up, stages `assemble guard checks
+  suites selfhost packtests`, each with its rc, wall and log; non-zero when any stage failed or the
+  working tree changed. The pinned jk only in a private build home (short, outside the checkout,
+  refused inside it), its engine stopped and waited for before the guard; the Go suites with the
+  real `HOME` and no `JK_HOME`.
+- CI, per push: `guard (java tree)` beside `checks`: `jk guard` over `packs/java/jvm` with `CI` set
+  (a stale `KeyContract` token, a size cap, an unformatted file fail it).
+- CI, daily: the pack's own Java suite (`--rerun`, `JK_WORKER_BUDGET_MB=6144`) and the plugin
+  batteries (`JK_E2E_NETWORK=1`, by name pattern) as jobs of their own; the network job leaves the
+  batteries out. The build home is cached (`actions/cache`, keyed on the pin and the lock), and the
+  network, battery and self-host jobs seed the tests' stores from it.
+- Fixed: a push to `main` cancelled the daily run (one concurrency group), so no daily run ever
+  finished; the pack artifact lacked `bin/` (the manifest rewriter).
+- Not verified until GitHub runs it: the cache paths and sizes, the guard's wall on a 4-vCPU
+  runner, the suite's peak there.
 
 ## 9. Risks
 
