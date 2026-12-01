@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"bufio"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io/fs"
@@ -25,19 +26,14 @@ import (
 // built, tested and run through jkd, and each `jk` command of its scenario.toml's check list
 // run too. One row per scenario is logged (and written to JK_E2E_DAYONE_OUT/<id>/ with every
 // command's output). The stores are copies of this machine's (as JK_E2E_TEMPLATES_SEED=all);
-// JK_E2E_NETWORK=1 lets jkd fetch what they lack. JK_E2E_EXAMPLES_ONLY=<dir,…> narrows it.
+// JK_E2E_NETWORK=1 lets jkd fetch what they lack. JK_E2E_EXAMPLES_ONLY=<dir,…> narrows it. Each
+// scenario runs in a subtest of its own, from a clean private home; one whose scenario.toml says
+// `refused = "<text>"` ends "refused as documented" when a step says that text.
 // A record, not a gate: it fails only when no scenario ran.
 func TestJavaDayOneExamples(t *testing.T) {
 	src := os.Getenv("JK_E2E_EXAMPLES")
 	if src == "" {
 		t.Skip("JK_E2E_EXAMPLES=<a jk-examples checkout> builds, tests and runs each scenario")
-	}
-	e := javaEnvWith(t, func(dir string) javatest.Stores { return seedAll(t, javatest.Seed(t, dir, nil)) })
-	// The scenarios' scripts run jk from PATH: this build's, ahead of the (filtered) PATH.
-	for i, kv := range e.vars {
-		if v, ok := strings.CutPrefix(kv, "PATH="); ok {
-			e.vars[i] = "PATH=" + bin + string(os.PathListSeparator) + v
-		}
 	}
 	root, err := repoRoot()
 	if err != nil {
@@ -74,96 +70,173 @@ func TestJavaDayOneExamples(t *testing.T) {
 	top := t.TempDir()
 	var table []string
 	for _, rel := range dirs {
-		var sc struct {
-			Needs []string `toml:"needs"`
-			Check []string `toml:"check"`
-			Dev   bool     `toml:"dev"`
-		}
-		if b, err := os.ReadFile(filepath.Join(src, rel, "scenario.toml")); err == nil {
-			_ = toml.Unmarshal(b, &sc)
-		}
-		id := strings.NewReplacer("/", "-").Replace(rel)
-		dir := filepath.Join(top, id)
-		copyScenario(t, filepath.Join(src, rel), dir)
-		log := dayOneLog{dir: out, id: id}
-		cells := []string{rel, strings.Join(sc.Needs, ",")}
-		projects := dayOneProjects(dir, sc.Check)
-		if len(projects) == 0 {
-			why := "no jk.toml"
-			if _, err := os.Stat(filepath.Join(dir, "setup.sh")); err == nil {
-				why = "an upstream checkout its setup.sh makes (not run)"
-			}
-			table = append(table, "| "+strings.Join(append(cells, why, "", "", "", "", ""), " | ")+" |")
-			continue
-		}
-		var steps [5][]string
-		for _, p := range projects {
-			pdir, plog := filepath.Join(dir, p), log
-			prefix := ""
-			if p != "." {
-				prefix, plog.id = p+": ", id+"/"+p
-			}
-			// The rewrite: the Java jk's flat jk.toml to jkd's, for the root and every member.
-			rw := exec.Command(rewrite, ".")
-			rw.Dir = pdir
-			b, err := rw.CombinedOutput()
-			plog.write("rewrite", string(b))
-			if err != nil {
-				steps[0] = append(steps[0], prefix+"refused: "+firstLine(string(b)))
-			} else {
-				steps[0] = append(steps[0], prefix+fmt.Sprintf("ok (%d files)", strings.Count(string(b), "rewrote")))
-			}
-			// The old lock is not a lock jkd reads: relock from the rewritten manifests' exact pins.
-			steps[1] = append(steps[1], prefix+dayOneStep(t, e, pdir, &plog, "lock", "lock"))
-			steps[2] = append(steps[2], prefix+dayOneStep(t, e, pdir, &plog, "build", "build"))
-			steps[3] = append(steps[3], prefix+dayOneStep(t, e, pdir, &plog, "test", "test"))
-			run := dayOneRun(t, e, pdir, &plog)
-			// A jk dev scenario's app needs what [dev.sidecars] starts (a database): jk run starts
-			// none under either jk (the Java jk's ExecPlans resolves sidecars for dev alone).
-			if sc.Dev && strings.HasPrefix(run, "exit") && fileHas(filepath.Join(dir, "jk.toml"), "[dev.sidecars]") {
-				run += " (a jk dev scenario: jk run starts no [dev.sidecars], under the Java jk too)"
-			}
-			steps[4] = append(steps[4], prefix+run)
-		}
-		for _, st := range steps {
-			cells = append(cells, strings.Join(st, "; "))
-		}
-		// The scenario's own checks past jk build: jk commands as above, anything else through sh
-		// (its scripts find this jk on PATH); a script of the examples repository is not copied.
-		var checks []string
-		noFormatFirstOffline(t, dir)
-		for i, c := range sc.Check {
-			f := strings.Fields(c)
-			switch {
-			case c == "jk build" || len(f) == 0:
-				continue
-			case strings.Contains(c, "../../../scripts/"):
-				checks = append(checks, "`"+c+"`: not run (a script outside the scenario)")
-			case f[0] == "jk" && !strings.ContainsAny(c, "&|;") && (len(f) < 2 || !slices.Contains(desc.Programs, f[1])):
-				checks = append(checks, "`"+c+"`: "+dayOneStep(t, e, dir, &log, strings.Join(f[1:], "_"), f[1:]...))
-			default:
-				r := e.run(dir, nil, "sh", "-c", c)
-				log.write(fmt.Sprintf("check%d", i), r.String())
-				if r.code == 0 {
-					checks = append(checks, "`"+c+"`: pass")
-				} else {
-					checks = append(checks, fmt.Sprintf("`%s`: exit %d: %s", c, r.code, firstLine(lastOutputLine(r.stdout+r.stderr))))
-				}
-			}
-		}
-		cells = append(cells, strings.Join(checks, "; "))
-		// The lock the steps left, beside their output: what the lock and guard rows were read from.
-		if b, err := os.ReadFile(filepath.Join(dir, "jk-lock.toml")); err == nil {
-			log.write("jk-lock.toml", string(b))
-		}
-		row := "| " + strings.Join(cells, " | ") + " |"
-		t.Log(row)
-		table = append(table, row)
+		// Each scenario in a subtest of its own (run one after another): a clean private home,
+		// jkd and stores each, as a user's first checkout of that one scenario.
+		t.Run(strings.NewReplacer("/", "-").Replace(rel), func(t *testing.T) {
+			table = append(table, dayOneScenario(t, src, rel, top, out, rewrite, desc.Programs))
+		})
 	}
 	t.Logf("each jk-examples scenario, rewritten, relocked, built, tested, run and checked:\n| scenario | needs | rewrite | lock | build | test | run | other checks |\n|---|---|---|---|---|---|---|---|\n%s", strings.Join(table, "\n"))
 	if len(table) == 0 {
 		t.Fatal("no scenario found under " + src)
 	}
+}
+
+// dayOneEnv is a fresh private home, jkd and copied stores for one scenario, with this build's jk
+// ahead of the (filtered) PATH: the scenarios' scripts run jk from PATH.
+func dayOneEnv(t *testing.T) *env {
+	e := javaEnvWith(t, func(dir string) javatest.Stores { return seedAll(t, javatest.Seed(t, dir, nil)) })
+	for i, kv := range e.vars {
+		if v, ok := strings.CutPrefix(kv, "PATH="); ok {
+			e.vars[i] = "PATH=" + bin + string(os.PathListSeparator) + v
+		}
+	}
+	return e
+}
+
+// dayOneScenario runs one scenario (rel, under src) in a copy under top and returns its row. A
+// scenario whose scenario.toml says `refused = "<text>"` is one jk refuses on purpose, as its docs
+// say: when a step fails with that text in its output, the row ends "refused as documented".
+func dayOneScenario(t *testing.T, src, rel, top, out, rewrite string, programs []string) string {
+	var sc struct {
+		Needs   []string `toml:"needs"`
+		Check   []string `toml:"check"`
+		Dev     bool     `toml:"dev"`
+		Refused string   `toml:"refused"`
+	}
+	if b, err := os.ReadFile(filepath.Join(src, rel, "scenario.toml")); err == nil {
+		_ = toml.Unmarshal(b, &sc)
+	}
+	id := strings.NewReplacer("/", "-").Replace(rel)
+	dir := filepath.Join(top, id)
+	copyScenario(t, filepath.Join(src, rel), dir)
+	var said []string
+	log := dayOneLog{dir: out, id: id, said: &said}
+	cells := []string{rel, strings.Join(sc.Needs, ",")}
+	e := dayOneEnv(t)
+	checks := sc.Check
+	// An upstream checkout the scenario's setup.sh makes (its first check): made when jkd may
+	// fetch, so its projects are found below; else the row says so.
+	if len(checks) > 0 && checks[0] == "./setup.sh" && fileExists(filepath.Join(dir, "setup.sh")) && os.Getenv("JK_E2E_NETWORK") == "1" {
+		saved := e.timeout
+		e.timeout = 20 * time.Minute
+		r := e.run(dir, nil, "bash", "./setup.sh")
+		e.timeout = saved
+		log.write("setup", r.String())
+		if r.code != 0 {
+			verdict := ""
+			if sc.Refused != "" {
+				verdict = dayOneRefused(sc.Refused, said)
+			}
+			return "| " + strings.Join(append(cells, fmt.Sprintf("setup.sh: exit %d: %s", r.code, firstLine(lastOutputLine(r.stdout+r.stderr))), "", "", "", "", verdict), " | ") + " |"
+		}
+		checks = checks[1:]
+	}
+	projects := dayOneProjects(dir, checks)
+	if len(projects) == 0 {
+		why := "no jk.toml"
+		if _, err := os.Stat(filepath.Join(dir, "setup.sh")); err == nil {
+			why = "an upstream checkout its setup.sh makes (not run: JK_E2E_NETWORK=1 runs it)"
+		}
+		return "| " + strings.Join(append(cells, why, "", "", "", "", ""), " | ") + " |"
+	}
+	var steps [5][]string
+	for _, p := range projects {
+		pdir, plog := filepath.Join(dir, p), log
+		prefix := ""
+		if p != "." {
+			prefix, plog.id = p+": ", id+"/"+p
+		}
+		// The rewrite: the Java jk's flat jk.toml to jkd's, for the root and every member.
+		rw := exec.Command(rewrite, ".")
+		rw.Dir = pdir
+		b, err := rw.CombinedOutput()
+		plog.write("rewrite", string(b))
+		if err != nil {
+			steps[0] = append(steps[0], prefix+"refused: "+firstLine(string(b)))
+		} else {
+			steps[0] = append(steps[0], prefix+fmt.Sprintf("ok (%d files)", strings.Count(string(b), "rewrote")))
+		}
+		// The old lock is not a lock jkd reads: relock from the rewritten manifests' exact pins.
+		steps[1] = append(steps[1], prefix+dayOneStep(t, e, pdir, &plog, "lock", "lock"))
+		steps[2] = append(steps[2], prefix+dayOneStep(t, e, pdir, &plog, "build", "build"))
+		steps[3] = append(steps[3], prefix+dayOneStep(t, e, pdir, &plog, "test", "test"))
+		run := dayOneRun(t, e, pdir, &plog)
+		// A jk dev scenario's app needs what [dev.sidecars] starts (a database): jk run starts
+		// none under either jk (the Java jk's ExecPlans resolves sidecars for dev alone).
+		if sc.Dev && strings.HasPrefix(run, "exit") && fileHas(filepath.Join(dir, "jk.toml"), "[dev.sidecars]") {
+			run += " (a jk dev scenario: jk run starts no [dev.sidecars], under the Java jk too)"
+		}
+		steps[4] = append(steps[4], prefix+run)
+	}
+	for _, st := range steps {
+		cells = append(cells, strings.Join(st, "; "))
+	}
+	// The scenario's own checks past jk build: jk commands as above, anything else through sh
+	// (its scripts find this jk on PATH); a script of the examples repository is not copied.
+	var other []string
+	noFormatFirstOffline(t, dir)
+	for i, c := range checks {
+		f := strings.Fields(c)
+		switch {
+		case c == "jk build" || len(f) == 0:
+			continue
+		case strings.Contains(c, "../../../scripts/"):
+			other = append(other, "`"+c+"`: not run (a script outside the scenario)")
+		case f[0] == "jk" && !strings.ContainsAny(c, "&|;") && (len(f) < 2 || !slices.Contains(programs, f[1])):
+			cell := "`" + c + "`: " + dayOneStep(t, e, dir, &log, strings.Join(f[1:], "_"), f[1:]...)
+			// JK_E2E_DAYONE_REPEAT=1: a test check run once more, nothing changed, says whether it
+			// replays (its wall beside the first's).
+			if len(f) > 1 && f[1] == "test" && os.Getenv("JK_E2E_DAYONE_REPEAT") == "1" {
+				cell += "; again: " + dayOneStep(t, e, dir, &log, strings.Join(f[1:], "_")+"_again", f[1:]...)
+			}
+			other = append(other, cell)
+		default:
+			r := e.run(dir, nil, "sh", "-c", c)
+			log.write(fmt.Sprintf("check%d", i), r.String())
+			if r.code == 0 {
+				other = append(other, "`"+c+"`: pass")
+			} else {
+				other = append(other, fmt.Sprintf("`%s`: exit %d: %s", c, r.code, firstLine(lastOutputLine(r.stdout+r.stderr))))
+			}
+		}
+	}
+	if sc.Refused != "" {
+		other = append(other, dayOneRefused(sc.Refused, said))
+	}
+	cells = append(cells, strings.Join(other, "; "))
+	// The lock the steps left, beside their output: what the lock and guard rows were read from.
+	if b, err := os.ReadFile(filepath.Join(dir, "jk-lock.toml")); err == nil {
+		log.write("jk-lock.toml", string(b))
+	}
+	// The jars each project built, by digest: a pin on one (a plugin's sha256) is read from here.
+	var jars []string
+	for _, p := range projects {
+		found, _ := filepath.Glob(filepath.Join(dir, p, "target", "*.jar"))
+		for _, j := range found {
+			if b, err := os.ReadFile(j); err == nil {
+				rel, _ := filepath.Rel(dir, j)
+				jars = append(jars, fmt.Sprintf("%x  %s", sha256.Sum256(b), filepath.ToSlash(rel)))
+			}
+		}
+	}
+	if len(jars) > 0 {
+		log.write("jars.sha256", strings.Join(jars, "\n")+"\n")
+	}
+	row := "| " + strings.Join(cells, " | ") + " |"
+	t.Log(row)
+	return row
+}
+
+// dayOneRefused is the verdict on a scenario that declares jk refuses it: "refused as documented"
+// when some step's output holds the declared text, else that the refusal was not seen.
+func dayOneRefused(text string, said []string) string {
+	for _, s := range said {
+		if strings.Contains(s, text) {
+			return "refused as documented (" + text + ")"
+		}
+	}
+	return "declared refused (" + text + ") but no step said so"
 }
 
 // seedAll adds to s copies of every package of this machine's Maven repository and its jk
@@ -230,9 +303,16 @@ func copyScenario(t *testing.T, from, to string) {
 	}
 }
 
-type dayOneLog struct{ dir, id string }
+// dayOneLog writes each step's output under dir/id and, when said is set, keeps it there too.
+type dayOneLog struct {
+	dir, id string
+	said    *[]string
+}
 
 func (l dayOneLog) write(step, text string) {
+	if l.said != nil {
+		*l.said = append(*l.said, text)
+	}
 	if l.dir == "" {
 		return
 	}
@@ -423,6 +503,10 @@ func dayOneProjects(dir string, checks []string) []string {
 	var found []string
 	entries, _ := os.ReadDir(dir)
 	for _, en := range entries {
+		// An upstream checkout's overlay is the files setup.sh copied into checkout/, not a project.
+		if en.Name() == "overlay" && fileExists(filepath.Join(dir, "checkout", "jk.toml")) {
+			continue
+		}
 		if _, err := os.Stat(filepath.Join(dir, en.Name(), "jk.toml")); en.IsDir() && err == nil {
 			found = append(found, en.Name())
 		}
