@@ -302,7 +302,8 @@ func TestJavaImport(t *testing.T) {
 	if r.code != 0 {
 		t.Fatalf("jk import: %s", r)
 	}
-	if first, _, _ := strings.Cut(r.stderr, "\n"); !strings.Contains(first, "own scripts run") {
+	// The console's envelope opens with a blank line; the notice is the first line after it.
+	if first, _, _ := strings.Cut(strings.TrimLeft(r.stderr, "\n"), "\n"); !strings.Contains(first, "own scripts run") {
 		t.Errorf("jk import's first line does not say it runs the project's build: %q", first)
 	}
 	manifest := read(t, filepath.Join(dir, "jk.toml"))
