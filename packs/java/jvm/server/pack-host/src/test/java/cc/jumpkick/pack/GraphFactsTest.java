@@ -125,7 +125,8 @@ class GraphFactsTest {
     @Test
     void aStaticImportOfAnOverloadedMethodImportsEachOverload() throws IOException {
         List<Path> sources = new ArrayList<>();
-        sources.add(source("src/p/Base.java", "package p;\n\npublic class Base {\n    public static void help() {}\n}\n"));
+        sources.add(
+                source("src/p/Base.java", "package p;\n\npublic class Base {\n    public static void help() {}\n}\n"));
         sources.add(source("src/p/Util.java", """
                 package p;
 
@@ -180,7 +181,9 @@ class GraphFactsTest {
         many.append("}\n");
         List<Path> sources = new ArrayList<>();
         sources.add(source("src/p/Many.java", many.toString()));
-        sources.add(source("src/q/Uses.java", "package q;\n\nimport static p.Many.that;\n\nclass Uses {\n    void u() { that(\"x\"); }\n}\n"));
+        sources.add(source(
+                "src/q/Uses.java",
+                "package q;\n\nimport static p.Many.that;\n\nclass Uses {\n    void u() { that(\"x\"); }\n}\n"));
         List<String> lines = compile(sources, dir.resolve("state"));
         String uses = lines.stream()
                 .filter(l -> l.startsWith("{\"unit\":\"src/q/Uses.java\""))
