@@ -58,10 +58,21 @@ public final class PluginDescriptorStore {
     /** The materialized manifest for {@code decl}, or empty when not yet locked + extracted. */
     public static Optional<PluginDescriptor> manifestFor(@Nullable Path moduleDir, PluginDeclaration decl) {
         if (moduleDir == null) return Optional.empty();
-        Optional<Lockfile.PluginEntry> entry = lockEntry(moduleDir, decl);
-        if (entry.isEmpty()) return Optional.empty();
-        String sha = entry.get().sha256Hex();
-        if (sha == null) return Optional.empty(); // a workspace module carries no jar manifest
+        String sha;
+        Optional<Lockfile.PluginEntry> entry = decl.isPathPin() ? Optional.empty() : lockEntry(moduleDir, decl);
+        if (decl.isPathPin()) {
+            // A path pin names its bytes itself, and a manifest is only ever extracted from a jar
+            // that hashed to them; a lock row for it, if any, says the same or is stale (and the
+            // lock beside the module may be another tool's format, which reads as no row).
+            sha = decl.sha256();
+            // Extracted for this module, not only for another one this process met.
+            if (!Files.isRegularFile(fileFor(moduleDir, sha))) return Optional.empty();
+        } else if (entry.isEmpty()) {
+            return Optional.empty();
+        } else {
+            sha = entry.get().sha256Hex();
+            if (sha == null) return Optional.empty(); // a workspace module carries no jar manifest
+        }
         PluginDescriptor memo = BY_SHA.get(sha);
         if (memo != null) return Optional.of(memo);
         Path file = fileFor(moduleDir, sha);

@@ -236,7 +236,11 @@ final class Members {
         }
         Map<String, Object> result = readNow(id, p);
         Member m = byId.get(id);
-        if (m != null && J.maps(result, "diagnostics").isEmpty()) answers.put(id, new Answer(params, st, m, result));
+        // A member with third-party plugins is read anew each time: its answer depends on the
+        // plugins' jars, which the manifests' stamp does not cover.
+        if (m != null
+                && J.maps(result, "diagnostics").isEmpty()
+                && m.build().plugins().isEmpty()) answers.put(id, new Answer(params, st, m, result));
         else answers.remove(id);
         return result;
     }
@@ -269,25 +273,31 @@ final class Members {
         JkBuild build;
         JkBuild local;
         try {
-            // A short name the catalog here lacks fetches the library registry, then reads again.
-            JkBuild[] read = LibraryRegistry.reading(J.bool(p, "offline"), () -> {
-                String flat = Manifests.flatText(toml, javaRoot != null);
-                // A root that lists itself (a split-off front end beside it) is parsed as the module it is.
-                String text = id.equals(".") && JavaWorkspace.listsItself(dir)
-                        ? ManifestTranslation.withoutMemberList(flat)
-                        : flat;
-                JkBuild l = JkBuildParser.parseLocal(text, toml);
-                if (javaRoot != null) {
-                    // jk's own model: inheritance from the root, workspace dependencies and managed
-                    // pins, as jk's engine reads the member. Sibling edges still come from the
-                    // member's own text (local), where a sibling is still a workspace reference.
-                    return new JkBuild[] {l, JkBuildParser.parse(toml)};
-                }
-                String prefix = inheritedFromRoot(l, p, pack, rootPack);
-                return new JkBuild[] {l, prefix.isEmpty() ? l : JkBuildParser.parseLocal(prefix + text, toml)};
-            });
-            local = read[0];
-            build = read[1];
+            // A member declaring third-party plugins reads twice when a plugin's manifest was just
+            // extracted from its verified jar (ThirdPartyPlugins): the first parse validated that
+            // plugin's table softly, the second sees the plugin.
+            for (int pass = 0; ; pass++) {
+                // A short name the catalog here lacks fetches the library registry, then reads again.
+                JkBuild[] read = LibraryRegistry.reading(J.bool(p, "offline"), () -> {
+                    String flat = Manifests.flatText(toml, javaRoot != null);
+                    // A root that lists itself (a split-off front end beside it) is parsed as the module it is.
+                    String text = id.equals(".") && JavaWorkspace.listsItself(dir)
+                            ? ManifestTranslation.withoutMemberList(flat)
+                            : flat;
+                    JkBuild l = JkBuildParser.parseLocal(text, toml);
+                    if (javaRoot != null) {
+                        // jk's own model: inheritance from the root, workspace dependencies and managed
+                        // pins, as jk's engine reads the member. Sibling edges still come from the
+                        // member's own text (local), where a sibling is still a workspace reference.
+                        return new JkBuild[] {l, JkBuildParser.parse(toml)};
+                    }
+                    String prefix = inheritedFromRoot(l, p, pack, rootPack);
+                    return new JkBuild[] {l, prefix.isEmpty() ? l : JkBuildParser.parseLocal(prefix + text, toml)};
+                });
+                local = read[0];
+                build = read[1];
+                if (pass > 0 || build.plugins().isEmpty() || !ThirdPartyPlugins.materialize(dir, build)) break;
+            }
         } catch (JkBuildParseException | IOException | IllegalStateException e) {
             // A battery's table jk's model refuses for want of the plugin (none is installed in
             // the pack): say that the pack does not build it, not that a plugin is missing.

@@ -34,6 +34,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
@@ -244,10 +245,16 @@ final class Plugins {
      * restarted forks no plugin to plan.
      */
     static PluginDeclarations describe(ActivePlugin active, JkBuild b) throws IOException, InterruptedException {
+        return describe(active, b, bundledCode(active.manifest().id()));
+    }
+
+    /** {@link #describe(ActivePlugin, JkBuild)} of the plugin whose code is {@code code}. */
+    static PluginDeclarations describe(ActivePlugin active, JkBuild b, Code code)
+            throws IOException, InterruptedException {
         String id = active.manifest().id();
         ProjectFacts facts = PluginBuild.facts(b, b.mainClass());
         String key = Hashing.sha256Hex(
-                        (codeDigest(id) + '|' + PluginBuild.configToken(active.config()) + '|' + facts.token())
+                        (code.digest() + '|' + PluginBuild.configToken(active.config()) + '|' + facts.token())
                                 .getBytes(StandardCharsets.UTF_8))
                 .substring(0, 24);
         PluginDeclarations known = DESCRIBED.get(key);
@@ -265,8 +272,17 @@ final class Plugins {
                     .offline(true);
             Path spec = w.writeTempSpec();
             try {
-                PluginFork.Result r =
-                        PluginFork.run(id, prefixOf(active), spec, System.getProperty("java.home"), null, null);
+                PluginFork.Result r = PluginFork.run(
+                        id,
+                        code.classpath(),
+                        code.declared(),
+                        prefixOf(active),
+                        spec,
+                        System.getProperty("java.home"),
+                        null,
+                        null,
+                        () -> false,
+                        null);
                 if (r.error() != null || r.exit() != 0) {
                     throw new IOException("plugin " + id + " describe failed: " + r.failure());
                 }
@@ -326,9 +342,46 @@ final class Plugins {
     static boolean anyActive(JkBuild b, Path dir) {
         bundled();
         for (ActivePlugin a : ActivePlugins.of(b, dir)) {
-            if (carries(a.manifest().id())) return true;
+            if (runs(a)) return true;
         }
         return false;
+    }
+
+    /**
+     * Whether the bridge runs {@code a}: one of jk's own plugins it carries, or a plugin the member
+     * declares under {@code [java.plugins]} ({@link ThirdPartyPlugins}), whose jar runs only once
+     * the planner's gate found it pinned and trusted.
+     */
+    static boolean runs(ActivePlugin a) {
+        return ThirdPartyPlugins.declared(a) || carries(a.manifest().id());
+    }
+
+    /**
+     * What forks for a plugin: its classpath and the digest of that code. jk's own plugins are
+     * their directory beside the pack; a declared plugin is its verified jar in jk's store and the
+     * SDK floor its lock pins ({@link ThirdPartyPlugins#floor}).
+     */
+    record Code(List<Path> classpath, String digest, boolean declared) {}
+
+    /** The code of jk's own plugin {@code id}, laid down beside the pack. */
+    static Code bundledCode(String id) throws IOException {
+        return new Code(classpath(id), codeDigest(id), false);
+    }
+
+    /** The code of {@code a}: {@link #bundledCode} or, for a declared plugin, its jar and SDK floor. */
+    static Code code(ActivePlugin a, Resolutions.Resolved r, RepoGroup repos) throws IOException, InterruptedException {
+        if (!ThirdPartyPlugins.declared(a)) return bundledCode(a.manifest().id());
+        var d = Objects.requireNonNull(a.declaration(), "declaration");
+        ThirdPartyPlugins.Checked c = ThirdPartyPlugins.check(a.moduleDir(), d);
+        Path jar = c.jar();
+        if (jar == null) throw new IOException(c.problem());
+        // The planner's gate refused an untrusted plugin already; nothing of one is ever loaded.
+        if (!ThirdPartyPlugins.trusted(d)) throw new IOException(ThirdPartyPlugins.refusal(d));
+        List<Path> floor = ThirdPartyPlugins.floor(d, a.manifest(), r.lock(), repos);
+        List<Path> cp = new ArrayList<>();
+        cp.add(jar);
+        cp.addAll(floor);
+        return new Code(List.copyOf(cp), ThirdPartyPlugins.codeDigest(jar, floor), true);
     }
 
     /**
@@ -371,10 +424,33 @@ final class Plugins {
         PluginBuild.StepTools tools = new PluginBuild.StepTools();
         for (ActivePlugin a : active) {
             String id = a.manifest().id();
-            if (!carries(id)) continue;
-            PluginDeclarations decls = describe(a, b);
+            if (!runs(a)) continue;
+            Code code;
+            PluginDeclarations decls;
+            try {
+                code = code(a, r, repos);
+                decls = describe(a, b, code);
+            } catch (IOException e) {
+                if (!ThirdPartyPlugins.declared(a)) throw e;
+                errors.add("[" + a.manifest().table() + "] " + e.getMessage());
+                continue;
+            }
+            if (code.declared() && decls.packager() != null && ActivePlugins.packagesMainArtifact(a)) {
+                errors.add("[" + a.manifest().table() + "] packages the main artifact, which the Java pack does not"
+                        + " run for a declared plugin yet");
+            }
+            if (code.declared() && !decls.commands().isEmpty()) {
+                problems.add("[" + a.manifest().table() + "] commands ("
+                        + decls.commands().size() + "): a declared plugin's commands are not run by the Java pack yet");
+            }
             for (TaskDecl step : decls.steps()) {
                 String unsupported = unsupported(step, decls);
+                if (unsupported == null && code.declared()) unsupported = declaredUnsupported(step, decls);
+                if (unsupported != null && code.declared()) {
+                    // A declared plugin's step the bridge does not run: its output would be missing.
+                    errors.add("[" + a.manifest().table() + "] step " + step.name() + " " + unsupported);
+                    continue;
+                }
                 if (unsupported != null) {
                     problems.add("[" + a.manifest().table() + "] step " + step.name() + " " + unsupported);
                     continue;
@@ -424,8 +500,8 @@ final class Plugins {
                     continue;
                 }
                 String forkHome = HOST_JDK_FORKS.contains(id) ? hostJavaHome(javaHome) : javaHome;
-                actions.add(
-                        stepAction(m, b, a, step, stepId, in, keyed, extras, toolchain, forkHome, packCode, product));
+                actions.add(stepAction(
+                        m, b, a, code, step, stepId, in, keyed, extras, toolchain, forkHome, packCode, product));
                 for (String rel : step.contributesTestJvmArgs()) {
                     String root = outputOf(step, rel);
                     if (root == null) continue; // unsupported() refused it
@@ -643,6 +719,7 @@ final class Plugins {
             Members.Member m,
             JkBuild b,
             ActivePlugin a,
+            Code code,
             TaskDecl step,
             String stepId,
             StepInputs in,
@@ -691,7 +768,7 @@ final class Plugins {
                 Planner.key(
                         packCode,
                         "plugin",
-                        id + "@" + codeDigest(id),
+                        id + "@" + code.digest(),
                         "spec",
                         Hashing.sha256Hex(String.join("\n", head.lines()).getBytes(StandardCharsets.UTF_8)),
                         "tools",
@@ -712,6 +789,15 @@ final class Plugins {
                                         PluginFork.OP,
                                         "plugin",
                                         id,
+                                        // A declared plugin's fork classpath: its verified jar and
+                                        // SDK floor in jk's store (jk's own plugins lie beside the pack).
+                                        "declared",
+                                        code.declared() ? stringPaths(code.classpath()) : null,
+                                        "trustKey",
+                                        code.declared()
+                                                ? ThirdPartyPlugins.trustKey(
+                                                        Objects.requireNonNull(a.declaration(), "declaration"))
+                                                : null,
                                         "prefix",
                                         prefixOf(a),
                                         "step",
@@ -734,6 +820,26 @@ final class Plugins {
                                         in.entries().isEmpty() ? null : in.entries(),
                                         "repositories",
                                         in.repositories().isEmpty() ? null : in.repositories()))));
+    }
+
+    private static List<Object> stringPaths(List<Path> paths) {
+        List<Object> out = new ArrayList<>();
+        for (Path p : paths) out.add(p.toString());
+        return out;
+    }
+
+    /**
+     * Why the bridge does not run {@code step} of a declared plugin yet, or null: a step that
+     * replaces the compiled classes, feeds the test JVMs or is the packager's product goes through
+     * paths that know jk's own plugins only.
+     */
+    static @Nullable String declaredUnsupported(TaskDecl step, PluginDeclarations decls) {
+        if (ClassesTransform.runs(step))
+            return "replaces the compiled classes, which a declared plugin may not do in the Java pack yet";
+        if (feedsTestJvm(step)) return "feeds the test JVMs, which a declared plugin may not do in the Java pack yet";
+        if (product(step, decls))
+            return "is read by the packager, which a declared plugin may not be in the Java pack yet";
+        return null;
     }
 
     /** The output a step's diagnostics report is written to. */

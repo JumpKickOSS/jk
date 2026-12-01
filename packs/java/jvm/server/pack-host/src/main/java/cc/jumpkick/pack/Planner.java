@@ -338,6 +338,7 @@ final class Planner {
         Jdk tests = testJdks.forMember(m, new Jdk(toolchain, home), new Jdk(ownToolchain, own.toString()));
         ev.emit("label", J.obj("text", "planning " + m.name()));
         if (!buildable(m, verb, diags)) return;
+        if (!pluginsMayRun(m, seams.picked(), diags)) return;
         Want wantHere = want;
         if (wantHere.runTests() && !seams.picked().pick().runsTestsOf(m)) wantHere = wantHere.withoutTestRun();
         Profile profile;
@@ -396,6 +397,24 @@ final class Planner {
             return false;
         }
         return true;
+    }
+
+    /**
+     * Whether {@code m}'s third-party plugins may run ({@link ThirdPartyPlugins#gate}): each pin
+     * matches its jar and the user trusts each jar. A refusal is an error and leaves the member
+     * unplanned, so nothing of it and nothing of the plugin runs. The trust list and the declared
+     * jars are the plan's reads, so a cached plan is made again when either moves.
+     */
+    private static boolean pluginsMayRun(Members.Member m, Picked picked, List<Object> diags) {
+        if (m.build().plugins().isEmpty()) return true;
+        ThirdPartyPlugins.Gate gate = ThirdPartyPlugins.gate(m);
+        synchronized (picked) {
+            picked.readFiles.addAll(gate.reads());
+        }
+        for (String why : gate.refusals()) {
+            diags.add(manifestDiagnostic(m, "error", "java:plugin-trust", m.name() + ": not built: " + why));
+        }
+        return gate.refusals().isEmpty();
     }
 
     /** A diagnostic about {@code m}, located at its manifest. */

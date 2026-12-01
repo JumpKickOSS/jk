@@ -412,6 +412,11 @@ final class Resolutions {
                 // Every variant value's dependencies at once: one lock serves each selection.
                 lock = lo.lock(Variants.unionDependencies(eff), PackHostMain.VERSION);
             }
+            // The member's declared plugins: a [[plugin]] row per pinned jar and the SDK floor it
+            // forks with, as jk lock pins them (data only: nothing of a plugin runs to lock it).
+            if (!eff.plugins().isEmpty()) {
+                lock = ThirdPartyPlugins.pin(lock, m.dir(), eff, repos, note -> Log.info("pack-host: " + note));
+            }
             // The tools the member's plugin steps run (protoc, the ANTLR tool, …), pinned by
             // digest as jk lock pins them ([[tool]] rows), so a step fetches what the lock names.
             if (Plugins.anyActive(eff, m.dir()) || Bundles.minifiedActive(eff, m.dir())) {

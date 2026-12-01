@@ -1,10 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
+import cc.jumpkick.cache.Cas;
+import cc.jumpkick.cache.JkStores;
 import cc.jumpkick.host.ChildEnv;
 import cc.jumpkick.host.Classpaths;
+import cc.jumpkick.host.Hashing;
+import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.Os;
 import cc.jumpkick.host.PathUtil;
+import cc.jumpkick.host.ProcessEnv;
 import cc.jumpkick.jdk.JdkFingerprint;
 import cc.jumpkick.jsonl.JsonFields;
 import cc.jumpkick.jsonl.Jsonl;
@@ -14,6 +19,7 @@ import cc.jumpkick.plugin.RepositoryRoute;
 import cc.jumpkick.plugin.protocol.PluginProtocol;
 import cc.jumpkick.plugin.protocol.SpecWriter;
 import cc.jumpkick.run.JkThreads;
+import cc.jumpkick.tool.TrustedPlugins;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
@@ -111,7 +117,51 @@ final class PluginFork {
         if (InHostPlugins.runsHere(id)) {
             return InHostPlugins.run(id, prefix, spec, new Lines(prefix, onLabel, onDiagnostic), cancelled, peak);
         }
-        List<Path> cp = Plugins.classpath(id);
+        return run(id, Plugins.classpath(id), false, prefix, spec, javaHome, onLabel, onDiagnostic, cancelled, peak);
+    }
+
+    /**
+     * The variables a declared (third-party) plugin's fork gets, by name, and no other: what a JVM
+     * and the tools it may start need to find themselves, the user's home and locale. Nothing of
+     * jk's ({@code JK_*}), no token or login the shell holds.
+     */
+    static final List<String> DECLARED_ENV = List.of(
+            "PATH",
+            "HOME",
+            "USER",
+            "USERNAME",
+            "LOGNAME",
+            "LANG",
+            "LC_ALL",
+            "LC_CTYPE",
+            "TZ",
+            "TMPDIR",
+            "TMP",
+            "TEMP",
+            "JAVA_HOME",
+            "SYSTEMROOT",
+            "WINDIR",
+            "COMSPEC",
+            "PATHEXT",
+            "SYSTEMDRIVE");
+
+    /**
+     * A fork of plugin {@code id}'s worker on the classpath {@code cp}, never in this JVM; a {@code
+     * declared} plugin's fork gets only {@link #DECLARED_ENV}.
+     */
+    static Result run(
+            String id,
+            List<Path> cp,
+            boolean declared,
+            String prefix,
+            Path spec,
+            String javaHome,
+            @Nullable Consumer<String> onLabel,
+            @Nullable Consumer<String> onDiagnostic,
+            BooleanSupplier cancelled,
+            @Nullable ChildPeak peak)
+            throws IOException, InterruptedException {
+        if (cp.isEmpty()) throw new IOException("plugin " + id + " has no classpath");
         List<String> cmd = new ArrayList<>();
         cmd.add(JdkFingerprint.java(Path.of(javaHome)).toString());
         cmd.add("-Xmx" + (Plugins.STEP_HEAP_BYTES >> 20) + "m");
@@ -128,6 +178,14 @@ final class PluginFork {
         cmd.add(spec.toAbsolutePath().toString());
         ProcessBuilder pb = new ProcessBuilder(cmd).redirectErrorStream(true);
         pb.redirectInput(ProcessBuilder.Redirect.from(nullFile()));
+        if (declared) {
+            Map<String, String> kept = ChildEnv.map();
+            for (String name : DECLARED_ENV) {
+                String v = ChildEnv.get(ProcessEnv.all(), name);
+                if (v != null) kept.put(name, v);
+            }
+            ChildEnv.replace(pb, kept);
+        }
         Process p = ChildEnv.start(pb);
         if (peak != null) peak.watch(p);
         Future<?> watch = killWhenCancelled(p, cancelled);
@@ -278,6 +336,15 @@ final class PluginFork {
         }
         List<String> lines = new ArrayList<>(J.strs(spec, "head"));
         lines.addAll(w.lines());
+        // A declared plugin forks from jk's store, where its jar and SDK floor are named by their
+        // bytes, and only while the user still trusts it (a revoke after the plan holds here too).
+        List<Path> cp = new ArrayList<>();
+        boolean declared = spec.get("declared") != null;
+        if (declared) {
+            for (String f : J.strs(spec, "declared")) cp.add(Path.of(f));
+            String why = declaredRefusal(id, J.str(spec, "trustKey", ""), cp);
+            if (why != null) return failed(x, why);
+        }
         Path specFile =
                 Files.createTempFile(scratch.getParent() == null ? scratch : scratch.getParent(), ".step-", ".jsonl");
         Files.write(specFile, lines, StandardCharsets.UTF_8);
@@ -286,18 +353,17 @@ final class PluginFork {
         Path report = x.optionalOutput(Plugins.DIAGNOSTICS);
         List<String> diags = new ArrayList<>();
         try (ChildPeak peak = new ChildPeak(true)) {
-            r = run(
-                    id,
-                    J.str(spec, "prefix", ""),
-                    specFile,
-                    System.getProperty("java.home"),
-                    label -> x.event("label", J.obj("text", label)),
-                    diag -> {
-                        if (report == null) x.event("diagnostic", J.obj("diagnostic", diagnostic(diag)));
-                        else diags.add(MiniJson.write(diagnostic(diag)));
-                    },
-                    x::cancelled,
-                    peak);
+            Consumer<String> onLabel = label -> x.event("label", J.obj("text", label));
+            Consumer<String> onDiag = diag -> {
+                if (report == null) x.event("diagnostic", J.obj("diagnostic", diagnostic(diag)));
+                else diags.add(MiniJson.write(diagnostic(diag)));
+            };
+            String prefix = J.str(spec, "prefix", "");
+            String javaHome = System.getProperty("java.home");
+            // A declared plugin always forks, on its stored classpath; only jk's own may run here.
+            r = declared
+                    ? run(id, cp, true, prefix, specFile, javaHome, onLabel, onDiag, x::cancelled, peak)
+                    : run(id, prefix, specFile, javaHome, onLabel, onDiag, x::cancelled, peak);
             // What the step's processes held together: jkd leases that for them next time.
             x.childPeak.set(peak.peakBytes());
         } finally {
@@ -315,6 +381,29 @@ final class PluginFork {
         List<Object> outs = new ArrayList<>();
         for (String out : outputs) outs.add(J.obj("name", Plugins.outputName(out)));
         return new PackWorkerMain.Outcome("succeeded", 0, outs, 0);
+    }
+
+    /**
+     * Why a declared plugin's step may not fork now, or null: the user no longer trusts {@code
+     * trustKey}, or a file of its classpath is not the bytes jk's store names it by.
+     */
+    static @Nullable String declaredRefusal(String id, String trustKey, List<Path> cp) {
+        try {
+            if (trustKey.isBlank() || !TrustedPlugins.load(JkDirs.state()).isTrusted(trustKey)) {
+                return "plugin " + id + " is not trusted to run build code on this machine; nothing of it ran."
+                        + " Trust it first: jk trust plugin " + trustKey;
+            }
+            Cas cas = JkStores.storeCas();
+            for (Path f : cp) {
+                String named = cas.hashFromPath(f).orElse(null);
+                if (named == null || !named.equals(Hashing.sha256Hex(f))) {
+                    return "plugin " + id + ": " + f + " is not the file jk's store holds under its digest; not run";
+                }
+            }
+            return null;
+        } catch (IOException | RuntimeException e) {
+            return "plugin " + id + ": " + e.getMessage() + "; not run";
+        }
     }
 
     /**

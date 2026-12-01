@@ -70,7 +70,11 @@ public final class TrustedPlugins {
         String c = normalize(coordinate);
         for (String entry : entries) {
             String e = normalize(entry);
-            if (e.endsWith(":") ? c.startsWith(e) : c.equals(e)) return true;
+            if (e.isEmpty()) continue;
+            // A group prefix ("com.example:") covers its group; a bare "sha256:" is no group and
+            // covers no jar's bytes.
+            boolean prefix = e.endsWith(":") && !e.startsWith("sha256:");
+            if (prefix ? c.startsWith(e) : c.equals(e)) return true;
         }
         return false;
     }
