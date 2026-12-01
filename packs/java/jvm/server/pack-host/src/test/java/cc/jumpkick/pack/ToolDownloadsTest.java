@@ -50,27 +50,31 @@ class ToolDownloadsTest {
     }
 
     @Test
-    void mavensArchiveComesFromTheMirrorAndItsChecksumFromCentral(@TempDir Path tmp) throws Exception {
+    void mavensArchiveAndItsChecksumComeFromTheMirror(@TempDir Path tmp) throws Exception {
         FakeJkd jkd = new FakeJkd(Files.createDirectories(tmp.resolve("cache")));
         CentralMirror mirror = CentralMirror.isolated(tmp.resolve("mirror"), true);
         ToolDistribution local = new ToolDownloads(jkd, tmp.resolve("dl"), mirror).local(maven());
 
-        assertThat(jkd.asked).containsExactly(MIRROR + MAVEN, CENTRAL + MAVEN + ".sha512");
+        assertThat(jkd.asked).containsExactly(MIRROR + MAVEN, MIRROR + MAVEN + ".sha512");
         Path archive = Path.of(local.downloadUri());
         assertThat(archive.getFileName()).hasToString("apache-maven-3.9.16-bin.zip");
         assertThat(archive).hasContent(MIRROR + MAVEN);
-        assertThat(archive.resolveSibling("apache-maven-3.9.16-bin.zip.sha512"))
-                .hasContent(CENTRAL + MAVEN + ".sha512");
+        assertThat(archive.resolveSibling("apache-maven-3.9.16-bin.zip.sha512")).hasContent(MIRROR + MAVEN + ".sha512");
         assertThat(mirror.active()).isFalse();
     }
 
     @Test
-    void centralsRefusalSendsTheChecksumToTheMirror(@TempDir Path tmp) throws Exception {
+    void underBytesOnlyCentralVouchesUntilItRefuses(@TempDir Path tmp) throws Exception {
         FakeJkd jkd = new FakeJkd(Files.createDirectories(tmp.resolve("cache")));
-        jkd.refused = Set.of(CENTRAL + MAVEN + ".sha512");
-        CentralMirror mirror = CentralMirror.isolated(tmp.resolve("mirror"), true);
-        ToolDistribution local = new ToolDownloads(jkd, tmp.resolve("dl"), mirror).local(maven());
+        CentralMirror mirror =
+                CentralMirror.isolated(tmp.resolve("mirror"), true).centralVouches();
+        new ToolDownloads(jkd, tmp.resolve("dl"), mirror).local(maven());
+        assertThat(jkd.asked).containsExactly(MIRROR + MAVEN, CENTRAL + MAVEN + ".sha512");
 
+        // Central's refusal opens the window and sends the checksum to the mirror.
+        jkd.asked.clear();
+        jkd.refused = Set.of(CENTRAL + MAVEN + ".sha512");
+        ToolDistribution local = new ToolDownloads(jkd, tmp.resolve("dl2"), mirror).local(maven());
         assertThat(jkd.asked).containsExactly(MIRROR + MAVEN, CENTRAL + MAVEN + ".sha512", MIRROR + MAVEN + ".sha512");
         assertThat(Path.of(local.downloadUri()).resolveSibling("apache-maven-3.9.16-bin.zip.sha512"))
                 .hasContent(MIRROR + MAVEN + ".sha512");
@@ -85,7 +89,7 @@ class ToolDownloadsTest {
                         jkd, tmp.resolve("dl"), CentralMirror.isolated(tmp.resolve("m"), true))
                 .local(maven());
 
-        assertThat(jkd.asked).containsExactly(MIRROR + MAVEN, CENTRAL + MAVEN, CENTRAL + MAVEN + ".sha512");
+        assertThat(jkd.asked).containsExactly(MIRROR + MAVEN, CENTRAL + MAVEN, MIRROR + MAVEN + ".sha512");
         assertThat(Path.of(local.downloadUri())).hasContent(CENTRAL + MAVEN);
     }
 

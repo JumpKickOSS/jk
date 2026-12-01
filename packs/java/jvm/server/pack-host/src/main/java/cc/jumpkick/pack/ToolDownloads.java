@@ -58,8 +58,11 @@ final class ToolDownloads implements ToolProvisioning.Fetcher {
         if ((d.sha256() == null || d.sha256().isBlank())
                 && (d.sha512() == null || d.sha512().isBlank())) {
             for (var sidecar : d.tool().publishedChecksums()) {
-                String sideUrl = sidecar.beside(d.downloadUri()).toString();
-                Path side = checksum(sidecar.beside(d.downloadUri()));
+                // The publisher's checksum as jk's Central failover asks for a Central file's: of the
+                // mirror beside its bytes (CentralMirror.vouches), else of Central until it refuses.
+                URI sideUri = sidecar.beside(d.downloadUri());
+                String sideUrl = sideUri.toString();
+                Path side = mirror.vouches() ? release(sideUri) : checksum(sideUri);
                 if (side == null) continue;
                 String sideName = sideUrl.substring(sideUrl.lastIndexOf('/') + 1);
                 Files.move(side, scratch.resolve(sideName), StandardCopyOption.REPLACE_EXISTING);
@@ -93,8 +96,9 @@ final class ToolDownloads implements ToolProvisioning.Fetcher {
     /**
      * A file at its own address, as jk's Central failover sends one ({@link JkdFetch}): while
      * Central's refusal window is open a Central file comes from the mirror, and a 429 from Central
-     * opens the window and asks the mirror at once. So the publisher's checksum is Central's
-     * unless Central refuses this host.
+     * opens the window and asks the mirror at once. Under {@code JK_CENTRAL_MIRROR=bytes} the
+     * publisher's checksum comes this way, so Central vouches for the mirror's bytes until it
+     * refuses this host.
      */
     private @Nullable Path checksum(URI uri) throws IOException, InterruptedException {
         URI target = mirror.route(uri);
