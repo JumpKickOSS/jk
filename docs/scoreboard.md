@@ -120,7 +120,8 @@ one arm at a time under the box's heavy lock, alternating which arm goes first. 
 ran on main `b4324b91` plus the harness: on `23314cbb` the Gradle import refused mockito whole
 (JK-MSNER), and `b4324b91` fixes only that decision. guava's jk arm ran on the same tree: the
 first run's selection matched no class (`-S com.google.common.base`; the glob
-`com.google.common.base.*Test` does). Every arm started at a one-minute load of 1.1–1.5, except
+`com.google.common.base.*Test` does; since branch `rerun` a package selects its own top-level
+test classes, JK-H2GB6). Every arm started at a one-minute load of 1.1–1.5, except
 four that hit the two-minute wait at a higher load: commons-io jk (3.6), commons-lang Maven (2.8),
 commons-text jk (2.2) and commons-text Maven (4.8). The load is host-wide, and a neighbouring
 container shares the host. During the steps the loads were 1–7, mostly the steps' own. **One run
@@ -182,9 +183,12 @@ Ratios are the own tool's over jk's (above 1: jk is faster or uses less). † an
 - **At rest, jk keeps jkd and a pack host** (260–710 MiB in all, with assertj and hoplite holding two
   JVMs) where Maven leaves nothing. The Gradle daemons keep more: mockito 2.6 GiB, hoplite 1.9,
   spock-example 0.5.
-- **commons-lang's `test-again` (a failing suite run again)**: jk replays the 316 containers that
-  passed and runs the failing ones again. It took 155.8 s against its first `test`'s 92.7 s (Maven
-  189.0), and reported 170,333 cases, each replayed case counted twice (ticket below).
+- **commons-lang's `test-again` (a failing suite run again)**: jk replayed the 316 containers that
+  passed and, besides, ran the whole suite again: 155.8 s against its first `test`'s 92.7 s (Maven
+  189.0), 170,333 cases reported. The split suite, down to its one failing class, fell back to a
+  one-shot JVM over the whole tree; fixed on branch `rerun` (JK-FKN1S): on the workstation the run
+  again takes 3.4 s against the first's 81.3 s, and counts each case once (`e2e/BENCH.md`, "Branch
+  `rerun`"). The series has not been run again.
 
 ### What the series shows
 

@@ -6843,6 +6843,7 @@ same four CPUs where a failure looked load-shaped.
 
 Unproven until a CI run: every row's CI side; the Windows graphsvc fix and the Windows
 go-alone figure especially, and the cause of the slow Kotlin compile in the java job.
+
 ## Branch `rerun`: a red suite run again runs its failing classes; `-S <package>` (2026-12-02, worker rerun; JK-FKN1S, JK-H2GB6)
 
 **Cause (JK-FKN1S).** The session series' commons-lang `test-again` reported 170,333 cases for a
