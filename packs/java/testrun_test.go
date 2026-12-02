@@ -12,10 +12,13 @@ import (
 // for hung, as jk's launcher takes one: the test it was running fails by name with the stack it
 // stood at, the JVM is killed and the run fails, well before any outer limit. commons-io's
 // TailerTest.testLongFile spun 18 minutes in a JVM whose heap was spent and printed nothing.
+// The window is 20 s, not less: a window as written is not stretched by the load, and on CI's
+// loaded 4-vCPU runner a 3 s one cut the test JVM while it was still loading JUnit's launcher
+// (0.7 s of CPU in 3.8 s), before the test had started.
 func TestJavaHungTestIsNamed(t *testing.T) {
 	d, home := setup(t)
 	dir := fixture(t)
-	write(t, filepath.Join(dir, "jk.toml"), fixtureToml+"\n[test]\nidle-timeout = \"3s\"\n")
+	write(t, filepath.Join(dir, "jk.toml"), fixtureToml+"\n[test]\nidle-timeout = \"20s\"\n")
 	write(t, filepath.Join(dir, "src/test/java/com/example/SpinTest.java"), `package com.example;
 
 import org.junit.jupiter.api.Test;
@@ -35,7 +38,7 @@ class SpinTest {
 	start := time.Now()
 	did, _ := b.build()
 	if took := time.Since(start); took > 2*time.Minute {
-		t.Errorf("the build took %s: the hang was not cut at 3 s", took)
+		t.Errorf("the build took %s: the hang was not cut at 20 s", took)
 	}
 	expect(t, "build", did, map[string]string{"test": "failed"})
 	var hung bool
@@ -49,7 +52,7 @@ class SpinTest {
 			continue
 		}
 		hung = true
-		if !strings.Contains(c.Message, "printed nothing for 3 s") {
+		if !strings.Contains(c.Message, "printed nothing for 20 s") {
 			t.Errorf("message %q does not give the window", c.Message)
 		}
 		if !strings.Contains(c.Stack, "com.example.SpinTest.spinsForever") {
