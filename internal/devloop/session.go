@@ -68,8 +68,12 @@ type ProcSpec struct {
 type BuildResult struct {
 	// Program is what to run; set when the build succeeded.
 	Program *protocol.RunCommand
-	// Noop says the build found nothing to do: the running application is current.
-	Noop bool
+	// Fingerprint is what the build's outputs are made of (its steps' keys): a build with the
+	// fingerprint of the one the running program came from leaves it running (a README edit, or
+	// a save that changed nothing). Empty is unknown: the program restarts. A build that ran
+	// nothing still restarts the program when its fingerprint moved (an edit undone: the cache
+	// lays the earlier outputs down again).
+	Fingerprint string
 	// Failure says why the build did not succeed; "" when it did.
 	Failure string
 	// Config says the failure is the project's configuration (nothing to run, a manifest error):
@@ -289,7 +293,8 @@ func (s *session) loop(ctx context.Context, cancel context.CancelCauseFunc) erro
 		go s.watch(ctx)
 	}
 	var program *protocol.RunCommand
-	built := false // the first build has answered
+	built := false                 // the first build has answered
+	var runningFP, wantedFP string // the running app's build's fingerprint; the one to start
 	appWanted := false
 	front := s.frontDoors()
 	readyOnce := false // dev-ready said once (a front-door sidecar's session says it once)
@@ -317,10 +322,10 @@ func (s *session) loop(ctx context.Context, cancel context.CancelCauseFunc) erro
 				} else {
 					s.note("build failed: " + m.res.Failure + "; nothing runs until a build succeeds (save a change to retry)")
 				}
-			case m.res.Noop && s.current() != nil:
-				s.note("nothing to rebuild; the app keeps running")
+			case m.res.Fingerprint != "" && m.res.Fingerprint == runningFP && s.current() != nil:
+				s.note("nothing the app runs changed; it keeps running")
 			default:
-				program = m.res.Program
+				program, wantedFP = m.res.Program, m.res.Fingerprint
 				appWanted = true
 			}
 			if len(pending) > 0 && ctx.Err() == nil {
@@ -375,6 +380,9 @@ func (s *session) loop(ctx context.Context, cancel context.CancelCauseFunc) erro
 			appReady = false
 			if err := s.startApp(ctx, program); err != nil {
 				s.note(err.Error())
+				runningFP = ""
+			} else {
+				runningFP = wantedFP
 			}
 		}
 		if appReady && s.current() != nil && s.allReady() && (!readyOnce || len(front) == 0) {

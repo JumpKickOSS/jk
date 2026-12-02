@@ -323,11 +323,20 @@ func TestRebuildRestartsOnlyOnSuccess(t *testing.T) {
 
 	h.changes <- []string{"README.md"}
 	<-h.built
-	h.builds <- BuildResult{Program: program(), Noop: true}
-	h.waitFor("the no-op note", func() bool { return h.noted("nothing to rebuild") })
-	if h.proc("the app", 2) != nil {
-		t.Fatal("a no-op build restarted the app")
+	h.builds <- BuildResult{Program: program(), Fingerprint: "fp-1"}
+	h.waitFor("a restart for an unknown fingerprint", func() bool { return h.proc("the app", 2) != nil })
+	h.changes <- []string{"README.md"}
+	<-h.built
+	h.builds <- BuildResult{Program: program(), Fingerprint: "fp-1"}
+	h.waitFor("the unchanged note", func() bool { return h.noted("nothing the app runs changed") })
+	if h.proc("the app", 3) != nil {
+		t.Fatal("a build with the running app's fingerprint restarted it")
 	}
+	// An edit undone: everything cached, but not what the app runs.
+	h.changes <- []string{"src/A.java"}
+	<-h.built
+	h.builds <- BuildResult{Program: program(), Fingerprint: "fp-0"}
+	h.waitFor("the restart", func() bool { return h.proc("the app", 3) != nil })
 	cancel()
 	<-done
 }
@@ -371,7 +380,7 @@ func TestChangeDuringBuildBuildsAgain(t *testing.T) {
 	if got := <-h.built; !slices.Equal(got, []string{"src/B.java"}) {
 		t.Fatalf("second build for %q", got)
 	}
-	h.builds <- BuildResult{Program: program(), Noop: true}
+	h.builds <- BuildResult{Program: program()}
 	cancel()
 	<-done
 }

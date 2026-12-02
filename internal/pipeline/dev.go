@@ -2,10 +2,13 @@ package pipeline
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -52,9 +55,17 @@ func (p *Pipeline) dev(ctx context.Context, job *daemon.Job, emit func(protocol.
 		Dir: job.Dir, Args: dr.Args, Debounce: dr.Debounce(),
 		Build: func(ctx context.Context, _ []string) devloop.BuildResult {
 			var firstErr string // the build's first error, for the session's note
+			var keys []string   // every step's key: what the program is made of
 			out, err := p.runVerb(ctx, job, "run", req, func(e protocol.JobEvent) {
-				if d, ok := e.(*protocol.DiagnosticEvent); ok && d.Diagnostic.Severity == protocol.SeverityError && firstErr == "" {
-					firstErr, _, _ = strings.Cut(d.Diagnostic.Message, "\n")
+				switch ev := e.(type) {
+				case *protocol.DiagnosticEvent:
+					if ev.Diagnostic.Severity == protocol.SeverityError && firstErr == "" {
+						firstErr, _, _ = strings.Cut(ev.Diagnostic.Message, "\n")
+					}
+				case *protocol.StepFinished:
+					if ev.Key != "" {
+						keys = append(keys, ev.Member+"\x00"+ev.Step+"\x00"+ev.Key)
+					}
 				}
 				emit(e)
 			})
@@ -71,7 +82,7 @@ func (p *Pipeline) dev(ctx context.Context, job *daemon.Job, emit func(protocol.
 				return devloop.BuildResult{Failure: "the build named no program to run"}
 			}
 			saidOthers.Do(func() { otherPacks(w, out.Run.Member, emit) })
-			return devloop.BuildResult{Program: out.Run, Noop: out.Noop != ""}
+			return devloop.BuildResult{Program: out.Run, Fingerprint: fingerprint(keys, out.Run)}
 		},
 		Watch: fswatch.NewPoller(w.Root, 0),
 		Respec: func() (devloop.Spec, error) {
@@ -206,4 +217,19 @@ func otherPacks(w *workspace.Workspace, app string, emit func(protocol.JobEvent)
 			emit(&protocol.Note{Text: fmt.Sprintf("jk dev: member %s (the %s pack) is served from the app's build and rebuilt with it on a change; jk dev does not start its own dev server", o.ID, o.Primary)})
 		}
 	}
+}
+
+// fingerprint is a build's steps' keys and the program it names, as one digest; "" when no step
+// reported a key (the session then restarts the program).
+func fingerprint(keys []string, run *protocol.RunCommand) string {
+	if len(keys) == 0 {
+		return ""
+	}
+	slices.Sort(keys)
+	h := sha256.New()
+	for _, k := range keys {
+		h.Write([]byte(k + "\n"))
+	}
+	h.Write([]byte(strings.Join(run.Argv, "\x00")))
+	return hex.EncodeToString(h.Sum(nil))
 }

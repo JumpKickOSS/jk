@@ -208,8 +208,9 @@ db = { command = ["sh", "-c", "sleep 600 & echo child $!; sleep 0.3; echo db is 
 
 // TestDev runs jk dev on a Go program with a command sidecar: the sidecar is ready before the app
 // starts, the app gets the caller's environment without jk's secrets, an edit is served after the
-// rebuild, a broken edit leaves the app up, and Ctrl-C stops the app and the sidecar with its
-// child (asserted by pid) and exits 130.
+// rebuild, a broken edit leaves the app up, undoing the edits (a cache hit) serves the first
+// version again, and Ctrl-C stops the app and the sidecar with its child (asserted by pid) and
+// exits 130.
 func TestDev(t *testing.T) {
 	e := newEnv(t)
 	port := freeTCPPort(t)
@@ -238,8 +239,15 @@ func TestDev(t *testing.T) {
 	if got := get(url); got != "hello v2 from-the-shell []\n" {
 		t.Fatalf("after a broken edit GET %s = %q (the running app should stay up)", url, got)
 	}
+	// The edit undone: every step is a cache hit, and the outputs laid down are not the running
+	// app's, so it restarts.
+	write(t, main, src)
+	s.waitFor("the restart after the undo", func() bool { return s.count("dev-ready") == 3 })
+	if got := get(url); got != "hello v1 from-the-shell []\n" {
+		t.Fatalf("after the undo GET %s = %q", url, got)
+	}
 	pids := s.pids()
-	if len(pids) != 4 { // the sidecar, its child, two apps
+	if len(pids) != 5 { // the sidecar, its child, three apps
 		t.Fatalf("pids %v:\n%s", pids, s.text())
 	}
 	if err := s.cmd.Process.Signal(os.Interrupt); err != nil {
