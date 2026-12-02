@@ -608,14 +608,19 @@ func TestBrokenCode(t *testing.T) {
 
 // brokenGo is a large Go file with a deleted brace in the middle.
 func brokenGo(funcs int) []byte {
+	src := wholeGo(funcs)
+	mid := bytes.Index(src[len(src)/2:], []byte("{\n\tif")) + len(src)/2
+	return append(bytes.Clone(src[:mid]), src[mid+1:]...)
+}
+
+// wholeGo is brokenGo's file with the brace in place.
+func wholeGo(funcs int) []byte {
 	var b bytes.Buffer
 	b.WriteString("package big\n\nimport \"fmt\"\n\n")
 	for i := range funcs {
 		fmt.Fprintf(&b, "type T%d struct{ a, b int }\n\nfunc (t *T%d) M%d(x int) int {\n\tif x > %d {\n\t\tfmt.Println(t.a, x)\n\t}\n\tfor i := 0; i < x; i++ {\n\t\tt.b += i * %d\n\t}\n\treturn t.a + t.b\n}\n\n", i, i, i, i, i)
 	}
-	src := b.Bytes()
-	mid := bytes.Index(src[len(src)/2:], []byte("{\n\tif")) + len(src)/2
-	return append(bytes.Clone(src[:mid]), src[mid+1:]...)
+	return b.Bytes()
 }
 
 // brokenJava is a large Java class with a deleted brace in the middle: the

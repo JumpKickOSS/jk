@@ -119,8 +119,15 @@ func TestGoBrokenFiles(t *testing.T) {
 // A large broken Go file is read whole and fast: every declaration is kept
 // and the file is marked partial for its syntax error alone.
 func TestGoBrokenLargeFile(t *testing.T) {
-	src := brokenGo(3000)
+	// The same file whole, extracted first under the same conditions: the broken one is held to
+	// a multiple of it, so a loaded machine (CI's four vCPUs beside a nested e2e suite: 2.7 and
+	// 4.2 s against 0.15 s here) slows both alike, and an error recovery gone superlinear still
+	// fails.
 	start := time.Now()
+	extract(t, Options{Deadline: 20 * time.Millisecond}, "big/big.go", wholeGo(3000))
+	whole := time.Since(start)
+	src := brokenGo(3000)
+	start = time.Now()
 	f := extract(t, Options{Deadline: 20 * time.Millisecond}, "big/big.go", src)
 	took := time.Since(start)
 	if !f.Files[0].Partial {
@@ -138,14 +145,14 @@ func TestGoBrokenLargeFile(t *testing.T) {
 	if types != 3000 || methods != 3000 {
 		t.Errorf("%d types and %d methods read from the trees, want 3000 each", types, methods)
 	}
-	bound := 2 * time.Second
+	bound := max(2*time.Second, 4*whole)
 	if raceEnabled {
-		bound = 20 * time.Second
+		bound = max(20*time.Second, 4*whole)
 	}
 	if took > bound {
-		t.Errorf("extract took %v, bound %v", took, bound)
+		t.Errorf("extract took %v, bound %v (the whole file %v)", took, bound, whole)
 	}
-	t.Logf("%d bytes: %v, %d declarations", len(src), took, len(f.Decls))
+	t.Logf("%d bytes: %v (the whole file %v), %d declarations", len(src), took, whole, len(f.Decls))
 }
 
 // Positions are 1-based lines and byte columns of the file as written:
