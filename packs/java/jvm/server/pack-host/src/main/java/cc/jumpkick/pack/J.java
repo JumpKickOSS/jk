@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
+import cc.jumpkick.host.Log;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -58,6 +59,18 @@ final class J {
             for (Object o : l) if (o instanceof Map<?, ?> e) out.add((Map<String, Object>) e);
         }
         return out;
+    }
+
+    /**
+     * A diagnostic's words for t: its message, else its class and the frame that threw it, its
+     * trace logged (CI's network job once said only "resolving app: null").
+     */
+    static String why(Throwable t) {
+        String msg = t.getMessage();
+        if (msg != null && !msg.isBlank()) return msg;
+        Log.warn("pack-host: an exception without a message", t);
+        StackTraceElement[] at = t.getStackTrace();
+        return t.getClass().getName() + (at.length > 0 ? " at " + at[0] : "");
     }
 
     static List<String> strs(Map<String, Object> m, String key) {

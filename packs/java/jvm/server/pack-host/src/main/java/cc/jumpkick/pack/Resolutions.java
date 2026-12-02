@@ -188,7 +188,7 @@ final class Resolutions {
                         "code",
                         "java:resolve",
                         "message",
-                        "resolving " + m.name() + ": " + e.getMessage(),
+                        "resolving " + m.name() + ": " + J.why(e),
                         "location",
                         J.obj("file", m.dir().resolve(ManifestNames.MANIFEST).toString())));
                 continue;
