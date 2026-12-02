@@ -60,7 +60,10 @@ its modules declare (a module a `<toolchains>` JDK compiles does not count) and 
 import itself runs on, nor what this machine has installed, so a re-import of the same tree reads
 the same build. `<jdk>` profile activations, `${java.version}` and `${java.specification.version}`
 see that JDK: assertj's `(,24)` integration modules are members, as under Maven on 21. To read the
-build as another JDK, put a `.java-version` at its root.
+build as another JDK, put a `.java-version` at its root. A profile active there by a `<jdk>` range
+holds the module's tests to that range (`[java.test] jdk = { version = "17", through = "21",
+required = true }` for commons-text's `[11,22)` read as 17), and the report names the profile:
+on a JDK outside it Maven would read another build. Delete the line to lift it.
 
 ## The everyday verbs
 

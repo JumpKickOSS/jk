@@ -71,6 +71,23 @@ direction, this file wins and `plan.md` is to be brought into line.
    a plugin's provided jars by scope, a step's jars for the test JVMs, a packager's artifact
    extension) are in place for it.
 
+8. **A folded JDK-range profile holds the imported tests to its range** (JK-Z0707, 2026-12-01;
+   decided by the orchestrator, option (a) of the ticket, reversible). The JDK stays a soft
+   preference everywhere else. When `jk import` folds in a Maven profile activated by a `<jdk>`
+   range (commons-text's `java-11-21`), the imported build is the one Maven reads only on JDKs of
+   that range, so the import opts the member's tests into a requirement: `[java.test] jdk = {
+   version = "17", through = "21", required = true }`, with a report line naming the profile and
+   how to lift it (delete the line, or a `.java-version` before importing). A JDK in the range is
+   downloaded when none is installed (`toolchain-download` honoured; refused, the plan names the
+   range and `jk toolchain install jdk '>=17 <22'`). The compile is left soft (`--release` makes it
+   the same on any newer JDK); a profile open above only raises the tests' line; profiles inactive
+   on the import's JDK, and folded ones that reach nothing the tests run on (no dependency, test
+   runner setting or dependency-version property: commons-parent's Checkstyle `[17,20]`, gson's
+   Error Prone `[,21)`), do not narrow it. Option (b), switching `[java.features.*]` on by the tests'
+   JDK as Maven activates profiles, stays open for later. Gradle imports are unchanged: a toolchain
+   `languageVersion` is written as the `jdk` table's soft suggestion, and nothing like a profile fold
+   exists there.
+
 ## Two products, one engine
 
 Decided by the owner, 2026-11-28. The names are working names; he may rename later.
@@ -527,8 +544,9 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   Linux arm64 builds and passes under emulation only. Branch `platp1`: a workspace reached through
   a link is one workspace (macOS's refactor failure), Windows refuses by ACL what POSIX refuses by
   mode (trust lists, logins, the daemon directory), and a toolchain install rebinds soft requests;
-  left: commons-text's 4 GraalJS tests on a machine with no JDK 17 (the import folds a JDK 17
-  profile, the tests take the nearest JDK), and the pack host's own Windows check of the plugin list.
+  branch `jdkrange`: a folded `<jdk>`-range Maven profile holds the imported tests to its range
+  (commons-text on a machine with only JDK 25 fetches a 17–21 JDK; decision 8), and the pack host
+  takes the plugin trust list from jkd's check instead of reading it (one check, Windows ACLs too).
 - **Release engineering: partly.** Done and run here: LICENSE, NOTICE, SECURITY.md (three gaps
   closed at the integration: downgrade protection, the signing passphrase, pprof; three more on
   `safety`: MCP path confinement, decisions for outward jobs with an allow-list on `POST /api/jobs`,

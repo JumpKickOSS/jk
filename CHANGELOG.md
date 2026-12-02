@@ -74,6 +74,15 @@ results). A repository with a `go.mod` needs no `jk.toml`.
   else; the refusal names the file, the principal and the `icacls` command that fixes it. The state
   directory jk writes trust lists into is owner-only, so a home outside the profile does not inherit
   `C:\`'s `Authenticated Users: Modify`.
+- The Java pack never reads the plugin trust list itself: jkd checks it (by mode, or by ACL on
+  Windows, through the file it then reads) and hands the pack its entries, so one check covers
+  every platform.
+- `jk import` of a Maven build that folds in a profile activated by a `<jdk>` range holds the tests
+  to that range (`[java.test] jdk = { version = "17", through = "21", required = true }`) and says
+  which profile caused it and how to lift it: commons-text's tests on a machine with only JDK 25 run
+  on a JDK 17–21 that jk downloads (`toolchain-download = false` refuses, naming the range and the
+  command), not on 25, where 4 of them failed. Profiles that reach nothing the tests run on (a
+  build tool's version, compiler arguments) hold them to nothing.
 
 **Refused in this release**, each stopping before any work with a message that says so:
 - Android: a member with an `[android]` table, `jk import` of a Gradle build that applies the
@@ -99,13 +108,6 @@ Where it is slower or heavier than the Java-only jk or the project's own tool, `
 - Driving an unmodified Maven or Gradle build is the next thing after this release; Git and path
   dependencies, `dev`, `jshell`, plugin-declared verbs are not built (`docs/parity.md`).
 - Homebrew and Scoop: `jk.rb` and `jk.json` are in the release; the tap and the bucket are new.
-- A Maven import reads `<jdk>` profiles as one JDK (17 unless the project names one) and folds
-  in what they activate, but the tests run on the nearest installed JDK at or above their level: on
-  a machine with only JDK 25, commons-text's tests get the GraalJS its JDK 11–21 profile pins and 4
-  fail, where Maven on 25 takes its JDK 22+ profile and passes. `jk toolchain install jdk 17`
-  runs them as imported; a `.java-version` of 25 before the import reads the JDK 22+ profile.
-- On Windows the Java pack's host reads the plugin trust list with no ACL check of its own (jk's
-  check and the owner-only state directory stand for it).
 
 **Verifying a download.** `SHA256SUMS.sig` and `latest/LATEST.sig` are ed25519 signatures by the
 release key that the installers and `jk` build in; `SHA256SUMS` lists every archive, the Java pack's

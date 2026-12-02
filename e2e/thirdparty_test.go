@@ -145,6 +145,12 @@ func TestJavaThirdPartyPlugin(t *testing.T) {
 		!strings.Contains(out, othersPrincipal) || !strings.Contains(out, "jk trusts nothing") {
 		t.Fatalf("a trust list others may write: want a refusal naming %s and %s\n%s", trustList, othersPrincipal, r)
 	}
+	for _, l := range strings.Split(r.stderr+r.stdout, "\n") {
+		if strings.Contains(l, "jk trusts nothing") {
+			t.Logf("refused: %s", strings.TrimSpace(l))
+			break
+		}
+	}
 	privateAgain(t, trustList)
 	replan()
 	if r := e.jk(consumer, "build"); r.code != 0 {

@@ -59,8 +59,13 @@ A suite's classes share test JVMs (as many as the machine's cores and the record
 `required = true` makes it exactly that line, downloaded when absent). `[java.test] jdk = 21` names
 the tests' line apart from the `jdk` table, softly: the table then speaks for the compile alone.
 `jk import` writes it from Surefire's `<jdkToolchain>` where a `<toolchains>` JDK compiles the
-module (guava: compiled for 24, tested on the JDK Maven runs on). A JDK older than the line is never
-taken; when none at or above it can be had, the plan says so as an error.
+module (guava: compiled for 24, tested on the JDK Maven runs on). `[java.test] jdk = { version =
+"17", through = "21", required = true }` holds the tests to lines 17 to 21 (`through` left out: 17
+exactly): an installed JDK in the range, else one downloaded, never one outside it. `jk import`
+writes that when it folds in a Maven profile activated by a `<jdk>` range (commons-text's
+`java-11-21`), and says so in its report: outside the range Maven reads another build. A JDK older
+than the line is never taken; when none at or above it (or none in the range) can be had, the plan
+says so as an error naming the command that installs one.
 
 The test JVMs of a suite share the member's directory as their working directory (a test may read
 `src/test/resources` by a relative path), so two classes that write the same relative file

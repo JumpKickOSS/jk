@@ -726,7 +726,9 @@ member with both digests. The lock gets the `[[plugin]]` row and the SDK floor t
 against (`jk-plugin-sdk` and `jk-host` at its manifest's `sdk`, `plugin`-scoped rows), as jk's lock
 pinned them. Before a member with declared plugins is planned, the gate (`Planner.pluginsMayRun`)
 refuses it unless `<home>/state/trusted-plugins.toml` names the jar's `sha256:` (written by `jk trust
-plugin`, `cmd/jk/tool.go`, `internal/trust/plugins.go`, the old file and format); the trust file and
+plugin`, `cmd/jk/tool.go`, `internal/trust/plugins.go`, the old file and format; since branch
+`jdkrange` the pack never opens it: jkd checks it through the open file and hands over its entries,
+`trust/plugins`, `PH/JkdTrust.java`); the trust file and
 each declared jar are reads of the plan, so a revoke or a rebuilt jar re-plans. A trusted plugin's
 steps are `java:plugin-step` actions keyed on its jar's and floor's digests, forked by the worker from
 the store copies (which it re-hashes, and re-checks trust) with only `PATH`, `HOME`, user, locale,
