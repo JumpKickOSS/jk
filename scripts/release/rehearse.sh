@@ -213,7 +213,7 @@ fi
 cp install.sh install.ps1 "$S/www/"
 
 step "clean machine: curl …/install.sh | sh, $V into home B"
-B=$S/homes/b
+B=$S/homes/b; mkdir -p "$S/homes/b-user"
 curl -fsSL "http://127.0.0.1:$URLPORT/install.sh" | HOME=$S/homes/b-user JK_HOME=$B sh
 jkb() { HOME=$S/homes/b-user JK_HOME=$B JAVA_HOME=$JAVA_HOME "$B/bin/jk" "$@"; }
 [ "$(jkb --version)" = "jk $V" ] && ok "home B runs jk $V"
