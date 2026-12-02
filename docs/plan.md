@@ -2669,6 +2669,40 @@ tickets JK-R89G5, JK-DD7FJ; `docs/design/leases.md` section 15, `e2e/BENCH.md` "
   code let a grown host outlive the next builds' seconds (the 2.5 GiB that stayed once; not
   reproduced).
 
+**Repository logins for plugin steps; pins a migration keeps; compilers in the lock** (branch
+`pins`, worker S84, 2026-12-01; tickets JK-G7SZB, JK-5JBTY; `SECURITY.md` "Repository logins",
+`e2e/BENCH.md` "Branch `pins`").
+- *A plugin step's routed repositories get their logins at run time.* An action names the
+  registries its step's own resolver opens (`Action.logins`: realm and URL; no secret, not keyed);
+  while it runs the worker asks jkd (`worker/logins`, worker contract), which answers only for a
+  registry that action declared, from its store then the planning pack's `creds/lookup` with the
+  job's environment (`internal/pack` `loginGranter`, `internal/pipeline` `registryFetch.login`).
+  The Java pack hands them to jk's own plugin in the host's memory (`InHostPlugins`, a scoped value
+  the plugin's SDK reads as it parses its spec, `StepLogins`) or on a forked plugin's standard input
+  (`-Djk.plugin.logins=stdin`); the lock-closure path (`jk lock`, Quarkus's deployment closure)
+  hands the pack host's own lookup the same way. A third-party plugin's action withholds them: jkd
+  says only that one exists and the step is refused naming the repository; a per-repository grant
+  is not built. A file repository takes none. Tests: `TestLoginGranter`,
+  `TestLoginsReachTheWorkerThatAskedAndNothingElse` (the plan, events and every cache file without
+  the login), `RepositoryLoginsTest` (a fake repository requiring Basic and Bearer: in-host and
+  forked plugins resolve with the logins and get 401 without; the spec file, the fork's command line
+  and environment hold none), `StepLoginsTest`, `TestJavaThirdPartyPluginLogins` (refusal; nothing
+  printed, under the home but `creds/`, or in the workspace holds the login). Quarkus's own closure
+  path against an authenticated repository is not exercised end to end (it needs the network).
+- *A relock keeps what platform-managed roots reached.* `LoweredPins` read a root left to the
+  platform (`=platform-managed`) as a pin below every release and released its whole graph before
+  the old lock became preferences (jk 0.54 to 0.60 do the same), so a migration moved kitchen-sink's
+  `istack-commons-runtime` 4.2.0 → 4.1.2 and `hibernate-models` 1.3.1 → 1.1.2 and micronaut-http's
+  `jakarta.inject-api` 2.0.1.MR → 2.0.1 (`LockKeepsNewestPinTest`). A move a migration still makes
+  is said with its reason (`LockMoves`). Fresh locks of five examples by this jk and jk 0.60.0 match
+  but ktor-petshop's per-member solve (`e2e/BENCH.md`).
+- *What a compile runs is in the lock.* A Kotlin compiler plugin's jar is a `[[plugin]]` row (as
+  jk 0.60.0 pinned it; carried by a migration), fetched only with its digest, one no row pins
+  refused; the Kotlin build-tools, Groovy and Scala compiler closures are `[[tool]]` closure rows with
+  a row per jar, and a compile is held to them, a lock without them said with a warning
+  (`CompilerPins`, `CompilerPinsTest`).
+
+
 ## 9. Risks
 
 | Risk | Guard |

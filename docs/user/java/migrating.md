@@ -73,25 +73,41 @@ workspace is still migrated: its lock holds the other members' pins, and `jk mig
 
 `docs/parity.md` has the whole list.
 
-## Versions that moved in the examples
+## What a migration keeps
 
-Over the jk-examples scenarios (`e2e/BENCH.md`, branch `migrate`), the translation kept every
-pinned version but these, each named by the migration as it happened:
+The old lock's rows are the starting point of the new one: every version and digest it pins is
+kept, the transitive ones included, even where a fresh lock would pick another (a version an old
+jk resolved and every relock since kept, above what any POM now asks for). A Kotlin compiler
+plugin's pin (`kotlin-serialization-compiler-plugin-embeddable`) is carried as it was; the new
+lock also pins the compilers themselves (Kotlin's build tools, Groovy, Scala), which the old one
+did not. What moves anyway is listed per member with its reason, as the migration says it:
 
-- a Kotlin member of a workspace that declares `kotlin = "2.4.21"` at its root moved its
-  `kotlin-stdlib` from 2.3.21 (what a dependency asked for, under jk 0.53.0's workspace-wide solve)
-  to 2.4.21, the stdlib of the Kotlin the workspace declares;
-- `jakarta.inject-api` 2.0.1.MR became 2.0.1 under Micronaut (the two jks read
-  `micronaut-inject`'s dependency differently);
-- in a Spring Boot project with JPA, `istack-commons-runtime` 4.2.0 became 4.1.2 and
-  `hibernate-models` 1.3.1 became 1.1.2 (the cause is not established).
+```
+domain/jk.toml: warning: ktor-petshop-domain: from the Java jk's lock: 11 rows kept as pinned; 1 moved:
+org.jetbrains.kotlin:kotlin-stdlib:jar: 2.3.21 -> 2.4.21 (the manifest asks for this version)
+```
+
+The reason is the platform that manages the new version, else the packages that depend on it
+there ("what org.example:lib 1.0 depends on; nothing kept the old version"), else the manifest
+(here the Kotlin version the workspace declares, whose stdlib a Kotlin member is given).
+
+Over the jk-examples scenarios (`e2e/BENCH.md`, branches `migrate` and `pins`), the translation
+keeps every pinned version but one, which is a choice: a Kotlin member of a workspace that
+declares `kotlin = "2.4.21"` at its root moves its `kotlin-stdlib` from 2.3.21 (what a dependency
+asked for, under jk 0.53.0's workspace-wide solve) to 2.4.21, the stdlib of the Kotlin the member
+compiles with; each member is solved against its own graph here.
+
+Three moves earlier builds of this release made are gone (`istack-commons-runtime` 4.2.0,
+`hibernate-models` 1.3.1, `jakarta.inject-api` 2.0.1.MR are kept): a relock took a dependency whose
+version a platform BOM supplies (a Spring Boot or Micronaut starter) for a pin below every release,
+and released everything only such dependencies reached. jk 0.54 to 0.60 do the same on their own
+`jk lock`; 0.53.0 did not.
 
 Where a coordinate had two rows in the old lock (one member on a version of its own), the row no
 member reaches any more is left out and named; that is not a move.
 
 The old lock's pins of the build plugins jk 0.60 shipped (`cc.jumpkick:jk-grails`, …) are not
-carried: this release ships its own. A Kotlin compiler plugin's jar (`kotlin-serialization`) is
-named when its pin is not carried; it is fetched by version.
+carried: this release ships its own.
 
 ## Your jk home
 

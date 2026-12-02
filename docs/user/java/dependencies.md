@@ -64,6 +64,21 @@ user configuration, `mirror-of`, and `settings.xml` mirrors. `--offline` reaches
 `jk repo login <id>` stores a login in jkd's credential store, owner-only, with the secret read on
 stdin. `jk repo logout`, `jk repo list` (never prints a secret).
 
+Where a login comes from: jkd's store (`jk repo login`, `<jk home>/creds`), then what the harness
+finds as the Java-only jk did: the repository's inline credential in your user configuration,
+`JK_REPO_<ID>_USERNAME`/`_PASSWORD`/`_TOKEN` (each with `_FILE`) in the shell that ran `jk`, jk's
+login store, `settings.xml`'s `<server>`, the forge's token. A name-keyed login is sent only when
+something the project does not control binds the id to the repository's address.
+
+A build plugin step that resolves for itself (Quarkus's augmentation and its lock closure) gets
+the logins of the repositories it is routed to as it runs, the same logins jk's own downloads use.
+The plan names the repositories, never a login; the worker asks jkd for those logins while the
+step runs and hands them to jk's own plugin in memory, or on a forked plugin's standard input: not
+in an argument, a variable, the plan, the cache, an event or the run's record. A third-party
+plugin's step is never handed one: if its repository has a login, the step stops, saying
+`plugin hello's step gen needs the login for corp; third-party plugins are not given logins`
+(see [plugins.md](plugins.md)).
+
 ## Mirrors and Maven Central's rate limit
 
 Maven Central limits requests per network address and answers HTTP 429 above it; on a shared
