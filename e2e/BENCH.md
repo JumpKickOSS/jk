@@ -6601,7 +6601,8 @@ not built by this release of JumpKick (the Android Gradle Plugin in build.gradle
 gradle/libs.versions.toml, mockito-integration-tests/android-te…)" (`8ac1a5a8`, after the table's
 `60b6e0ed`): its root declares AGP `apply false` and `settings.gradle.kts` includes the Android
 test project only when `ANDROID_HOME` or `local.properties` is present, so Gradle never evaluates
-Android on such a machine; the static scan refuses the whole build anyway.
+Android on such a machine; the static scan refuses the whole build anyway (narrowed on branch
+`androidnarrow`, below: mockito imports and tests again).
 
 | project | build -S | test (passed/failed/skipped), wall, tree peak | guard | the table's (`60b6e0ed`) test wall / peak; reference |
 |---|---|---|---|---|
@@ -6635,3 +6636,42 @@ workstation, load 4–16): all passed (assemble 5 s, guard 61 s, checks 193 s, s
 self-host 71 s). Self-host at load 9.6: cold 37.0 s (tree peak 1,998 MiB), no-op 0.105 s (tree
 peak 1,420 MiB), settled no-op 0.086 s (721 MiB), body edit 0.42 s, ABI edit 10.5 s (load 7.8):
 within the last entries' ranges.
+
+## Branch `androidnarrow`: the Android import refusal decided by what Gradle applies (2026-12-02, worker androidnarrow, JK-MSNER)
+
+Before: `jk import` refused a Gradle build when any script or `gradle/*.versions.toml` mentioned
+the Android Gradle Plugin (`8ac1a5a8`), so mockito (AGP `apply false` in the root, a catalog entry,
+the Android test project included only with an SDK) was refused whole. Now (`GradleAndroid`,
+`server/toolchain`): before Gradle runs, only a project the settings include at top level whose
+`plugins {}` applies an Android plugin without `apply false`, or a top-level `apply plugin:`, is
+refused, naming it and running no Gradle; then the projects Gradle's own model applies an Android
+plugin to (convention plugins included); a build Gradle cannot evaluate that declares the plugin
+is refused rather than scanned. The refusal stays whole-build and names the Android projects.
+
+Measured on the workstation, 2026-12-02 07:41–07:49 UTC, under the heavy lock, one run each,
+`TestRealProjects` with fresh private homes, the tip's binaries and pack against the same tree
+with the import's refusal switched off (main `dbdcc2d3`, one line): the before mockito had.
+
+| project | import (tip / without the refusal) | manifests | build -S | test, wall, tree peak (load) | usages | guard |
+|---|---|---|---|---|---|---|
+| mockito | pass, 77 items, 52 not mapped, 82.2 s / pass, the same, 87.2 s | 23, identical | pass, 9.8 s | 2213/0/74 on Temurin 17, 30.4 s, 1.9 GiB (5.1) | exact, 1667 sites, 1578 verified, complete | pass |
+| hoplite | pass, 7 items / the same | 25, identical | pass, 16.2 s / 24.5 s | not run | | |
+| spock-example | pass, 5 items, 2 not mapped / the same | 1, identical | pass, 3.5 s / 3.6 s | not run | | |
+
+mockito's committed row (`60b6e0ed`, the second quiet box): 2213/0/74, 46.5 s, 1.3 GiB; the
+wall and peak here are another machine's at load 5 and are not compared.
+
+The Android scenarios, unchanged by this branch (a member's `[android]` table), with the tip:
+hello-compose after `jk migrate --allow-dirty`: "hello-compose: not built: Android is not built by
+this release of JumpKick (its [android] table): build it with Gradle and the Android Gradle Plugin
+meanwhile; …"; nowinandroid after `setup.sh` and `jk migrate --allow-dirty`: `jk android licenses`
+"jk android: not run: Android is not built by this release of JumpKick (the Android SDK, its
+licences and devices come with Android support): …", `jk build` "nia-app: not built: Android is
+not built by this release of JumpKick (its [android] table): …". `jk import` of upstream Now in
+Android itself (no overlay): Gradle fails before its model ("Configuration Cache cannot be disabled
+when Isolated Projects is enabled"), and the import is refused: "Android is not built by this
+release of JumpKick (Gradle could not evaluate the build (…) and it declares the Android Gradle
+Plugin in build.gradle.kts, gradle/libs.versions.toml), so nothing was imported or written: …".
+Not exercised end to end: a refusal from a model in which Gradle applied AGP (needs AGP from
+Google's repository and a build the model query evaluates; `GradleAndroidTest` covers it with a
+recorded model).

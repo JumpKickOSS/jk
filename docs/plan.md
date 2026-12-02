@@ -2761,6 +2761,19 @@ worker S86, 2026-12-02; ticket JK-RM596; `docs/design/leases.md` section 16, `e2
   0.82–1.17 → 0.58–0.61 second (Maven 0.58), 13–35 % less CPU, its quiet first-run wall 173 → 189 s
   (Maven 317). guava unchanged (417–425 against 415–460 s over three pairs, 1723780/0/519).
 
+**The Android import refusal narrowed to what Gradle applies** (branch `androidnarrow`, worker
+androidnarrow, 2026-12-02; ticket JK-MSNER; `e2e/BENCH.md` "Branch `androidnarrow`"). `jk import`
+refused any Gradle build that mentioned AGP (mockito: `apply false`, a catalog entry, an Android
+project included only with an SDK). `server/toolchain` `GradleAndroid` now decides: before Gradle,
+a project the settings include at top level whose `plugins {}` applies an Android plugin (id,
+`kotlin("android")`, a catalog alias resolved through `gradle/*.versions.toml`) without
+`apply false`, or a top-level `apply plugin:`; after Gradle, the projects its model applies an
+Android plugin to (`pluginClasses`, the lint plugin excepted); a build Gradle cannot evaluate that
+mentions AGP is refused, not scanned. Whole-build, naming the Android projects. mockito imports to
+the same 23 manifests as with the refusal off and tests 2213/0/74; hoplite and spock-example
+unchanged. Tests: `GradleAndroidTest` (each form, Groovy and Kotlin DSL, the model, the fallback),
+`AndroidTest`, `TestJavaRefusesAndroid`, `TestJavaImportGradleAndroidDeclaredNotApplied`.
+
 ## 9. Risks
 
 | Risk | Guard |

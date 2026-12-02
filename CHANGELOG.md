@@ -94,15 +94,20 @@ results). A repository with a `go.mod` needs no `jk.toml`.
   build tool's version, compiler arguments) hold them to nothing.
 
 **Refused in this release**, each stopping before any work with a message that says so:
-- Android: a member with an `[android]` table, `jk import` of a Gradle build that applies the
-  Android Gradle Plugin, and `jk android` (build it with Gradle and AGP meanwhile).
+- Android: a member with an `[android]` table, `jk import` of a Gradle build that Gradle would
+  build as Android (a project it includes applies the Android Gradle Plugin or Kotlin's Android
+  plugin; the refusal names those projects), and `jk android` (build it with Gradle and AGP
+  meanwhile). A root's `apply false`, a version catalog entry, `pluginManagement` and a project
+  included only when an Android SDK is configured are not Android: mockito imports and builds.
 - Third-party build plugins by coordinate: a plugin is declared by path and pinned by its digest
   (`[java.plugins] x = { path = …, sha256 = … }`) and runs only after `jk trust plugin`.
 - `jk native` of a Quarkus application and `jk native` or `jk image` of a JavaFX application.
 
 **How it measures** (committed figures only): on the 18-project scoreboard (`docs/scoreboard.md`,
 2026-12-01, one run each) every project builds as imported, guard is green on all eighteen, and no
-project's tests are red where its own tool's are green. The self-host build of jk's Java tree
+project's tests are red where its own tool's are green (mockito, refused at import by the first
+form of the Android refusal, was re-run with the narrowed one: the same 23 manifests, mockito-core
+2213/0/74, guard green). The self-host build of jk's Java tree
 (`e2e/BENCH.md`): cold 36.7–37.3 s, no-op 0.13–0.14 s, body edit 0.41–0.45 s, ABI edit 10.1–10.6 s.
 Where it is slower or heavier than the Java-only jk or the project's own tool, `docs/scoreboard.md`
 ("What this run says") and `e2e/BENCH.md` say so, row by row.

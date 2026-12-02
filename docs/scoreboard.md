@@ -62,10 +62,16 @@ says where to look, not that a few-percent difference is real. No harness change
 
 **Re-run on main `23314cbb`** (Go jk only, the first quiet box, 2026-12-02; `e2e/BENCH.md`, "Branch
 `exrerun`"): 17 of 18 build and the rest of each row holds (test counts as below; guava's test
-wall 439.7 s, under Maven's 474.2 s). **mockito no longer imports**: the Android refusal
-(`8ac1a5a8`) reads its root's `apply false` declaration of the Android Gradle Plugin and its
-Android test project, which `settings.gradle.kts` includes only when an Android SDK is configured,
-and refuses the whole build.
+wall 439.7 s, under Maven's 474.2 s). mockito was refused at import there by the first form of the
+Android refusal (`8ac1a5a8`), which read its root's `apply false` declaration of the Android Gradle
+Plugin and the Android test project `settings.gradle.kts` includes only with an Android SDK.
+**Since branch `androidnarrow`** (JK-MSNER; `e2e/BENCH.md`, "Branch `androidnarrow`") the refusal
+is decided by what Gradle applies, and mockito imports, builds and tests as its row says: report
+77 items, 52 not mapped; mockito-core 2213/0/74; the usages answer exact, 1667 sites, 1578
+verified, complete; guard passes. Its 23 imported manifests are byte for byte those of the same
+tree with the refusal switched off; hoplite's 25 and spock-example's one are unchanged. Test wall
+30.4 s, peak 1.9 GiB, on the workstation at load 5 (one run; the row's 46.5 s / 1.3 GiB are the
+second quiet box's).
 
 Go jk cells: import, `build -S`, `test --continue` (passed/failed/skipped, then the reference's),
 the usages answer, `jk guard`. Walls and peaks are the test step's: Go jk / reference / Java-only

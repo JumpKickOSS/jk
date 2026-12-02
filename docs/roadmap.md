@@ -61,9 +61,11 @@ direction, this file wins and `plan.md` is to be brought into line.
    the distribution's jars, the plugin zip; no sandbox IDE, verifier or Marketplace publishing).
    **Android is out of 0.70.0** (the owner's decision of 2026-12-01, JK-SEGFA: "Refuse Android
    loudly for 0.70.0"; planned after the first release): a member with an `[android]` table,
-   `jk import` of a Gradle build that applies the Android Gradle Plugin and `jk android` stop
-   before any work, naming the member or the Gradle files, saying Android is not built by this
-   release and to build it with Gradle and AGP meanwhile; jk-examples' two Android scenarios count
+   `jk import` of a Gradle build that Gradle would build as Android (a project it includes
+   applies the Android Gradle Plugin; `apply false`, catalog entries and a project included only
+   with an SDK do not count, JK-MSNER) and `jk android` stop before any work, naming the member
+   or the Android projects, saying Android is not built by this release and to build it with
+   Gradle and AGP meanwhile; jk-examples' two Android scenarios count
    as refused as documented (`refused = …` in their `scenario.toml`). The bridge forms the batteries
    needed (a product of the classes the packager reads, steps that feed the test JVMs, runtime
    entries and routed repositories handed to a step, closures a plugin resolves for the lock, a

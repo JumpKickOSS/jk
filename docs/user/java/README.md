@@ -262,7 +262,9 @@ resident memory.
   a JavaFX application are refused. Grails and IntelliJ Platform plugins are carried (above): no
   Grails dev mode or GSP precompilation; no sandbox IDE, plugin verifier or Marketplace publishing.
 - **Android is not built by this release.** A member with an `[android]` table, `jk import` of a
-  Gradle build that applies the Android Gradle Plugin, and `jk android` stop before doing anything
+  Gradle build in which a project Gradle includes applies the Android Gradle Plugin (the refusal
+  names the projects; a root's `apply false`, a version catalog entry or a project included only
+  when an Android SDK is configured do not count), and `jk android` stop before doing anything
   and say so: build Android modules with Gradle and the Android Gradle Plugin meanwhile. Android is
   planned after the first release.
 - Not carried by the plugin bridge (refused or warned): Helidon, lint,
