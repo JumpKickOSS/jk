@@ -1,10 +1,17 @@
 package e2e
 
 import (
+	"encoding/base64"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 )
 
 // A Quarkus application with one REST endpoint and one @QuarkusTest, built and tested through jkd
@@ -103,4 +110,113 @@ class HelloResourceTest {
 	if got := testStatuses(t, r.stdout); r.code != 0 || got["."] != "cached" {
 		t.Errorf("the second jk test: test steps %v, want cached\n%s", got, notCachedLines(r.stdout+r.stderr))
 	}
+}
+
+// Quarkus behind a repository that needs a login: Maven Central reached only through a mirror (a
+// mirror-of table in the user's configuration) that answers 401 to a request without the fake
+// login the private home's credential store holds for it, and passes the others on to Central.
+// jkd's own downloads and Quarkus's resolver (its lock closure and augmentation: the requests that
+// are not Go's) both reach it with the login, the build passes, and the login appears in nothing jk
+// printed, nothing under the jk home but the credential store, and nothing in the project.
+func TestJavaQuarkusRepositoryLogin(t *testing.T) {
+	if os.Getenv("JK_E2E_NETWORK") != "1" {
+		t.Skip("Quarkus's platform, bootstrap and extensions come from Maven Central: JK_E2E_NETWORK=1")
+	}
+	const user, secret = "ci-fake", "fake-mirror-pw-58c2e1"
+	want := "Basic " + base64.StdEncoding.EncodeToString([]byte(user+":"+secret))
+	var mu sync.Mutex
+	counts := map[string]int{} // "<go|other> <authorized|refused>"
+	client := &http.Client{Timeout: 2 * time.Minute}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		who := "other"
+		if strings.HasPrefix(r.UserAgent(), "Go-http-client") {
+			who = "go"
+		}
+		ok := r.Header.Get("Authorization") == want
+		mu.Lock()
+		counts[who+" "+map[bool]string{true: "authorized", false: "refused"}[ok]]++
+		mu.Unlock()
+		if !ok {
+			w.Header().Set("WWW-Authenticate", `Basic realm="corp"`)
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		path := strings.TrimPrefix(r.URL.Path, "/m2/")
+		up, err := http.NewRequestWithContext(r.Context(), r.Method, "https://repo.maven.apache.org/maven2/"+path, nil)
+		if err != nil {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		resp, err := client.Do(up)
+		if err != nil {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		defer resp.Body.Close()
+		w.WriteHeader(resp.StatusCode)
+		_, _ = io.Copy(w, resp.Body)
+	}))
+	defer srv.Close()
+	e := pluginEnv(t, "quarkus", nil)
+	write(t, filepath.Join(e.home, "config.toml"), "[repositories.corp]\nurl = \""+srv.URL+"/m2\"\nmirror-of = \"central\"\nallow-insecure = true\n")
+	host := strings.ReplaceAll(strings.TrimPrefix(srv.URL, "http://"), ":", "_")
+	if err := os.MkdirAll(filepath.Join(e.home, "creds", "host"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(e.home, "creds", "host", host), []byte("basic "+srv.URL+"\n"+user+"\n"+secret+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	writeAll(t, filepath.Join(dir, "jk.toml"), `name = "hello-quarkus"
+version = "0.1.0"
+
+[java]
+group = "com.example"
+version = 25
+
+[java.quarkus]
+version = "3.40.1.1"
+
+[java.dependencies]
+quarkus-rest = { group = "io.quarkus", name = "quarkus-rest" }
+`)
+	writeAll(t, filepath.Join(dir, "src/main/java/demo/HelloResource.java"), `package demo;
+
+import jakarta.ws.rs.GET;
+import jakarta.ws.rs.Path;
+
+@Path("/hello")
+public class HelloResource {
+    @GET
+    public String hello() {
+        return "hello from jk";
+    }
+}
+`)
+	r := firstJavaBuild(t, e, dir, "-O", "jsonl", "build", "-S")
+	mu.Lock()
+	seen := fmt.Sprint(counts)
+	mu.Unlock()
+	if r.code != 0 {
+		t.Fatalf("jk build behind a mirror that needs a login (requests %s):\n%s", seen, r)
+	}
+	if st := stepStatuses(t, r.stdout); st[". hello-quarkus:java:plugin:quarkus-augment"] != "succeeded" {
+		t.Fatalf("Quarkus's augmentation did not run: %v", st)
+	}
+	t.Logf("mirror requests: %s", seen)
+	mu.Lock()
+	other, refused := counts["other authorized"], counts["other refused"]
+	mu.Unlock()
+	if other == 0 {
+		t.Errorf("Quarkus's resolver asked the mirror nothing with the login (requests %s)", seen)
+	}
+	if refused > 0 {
+		t.Errorf("Quarkus's resolver asked the mirror %d times without the login (requests %s)", refused, seen)
+	}
+	if strings.Contains(r.stdout+r.stderr, secret) {
+		t.Error("the build's output or event stream holds the login")
+	}
+	e.stopDaemon()
+	noSecretUnder(t, secret, e.home, filepath.Join(e.home, "creds"))
+	noSecretUnder(t, secret, dir, "")
 }
