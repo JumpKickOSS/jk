@@ -3,6 +3,7 @@ package e2e
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -24,11 +25,27 @@ func TestTinyBuild(t *testing.T) {
 	e := newEnv(t)
 	dir := fixture(t, "tiny")
 
-	r := e.jk(dir, "build")
+	r := e.jk(dir, "-O", "jsonl", "build")
 	if r.code != 0 {
 		t.Fatalf("first build: %s", r)
 	}
 	metric(t, "go.tiny.first-build.wall", r.wall.Seconds(), "s")
+	// Where the first build's wall went, for a runner where it is slow: the job's own duration
+	// (the rest is the client and jkd starting), its plan and each step.
+	first := []string{"wall " + r.wall.Round(time.Millisecond).String()}
+	for _, ev := range events(t, r.stdout) {
+		switch ev["type"] {
+		case "phase":
+			first = append(first, fmt.Sprintf("%v %v", ev["phase"], ev["label"]))
+		case "step-finished":
+			first = append(first, fmt.Sprintf("%v %v ms", ev["step"], ev["durationMs"]))
+		case "job-finished":
+			if o, ok := ev["outcome"].(map[string]any); ok {
+				first = append(first, fmt.Sprintf("job %v ms", o["durationMs"]))
+			}
+		}
+	}
+	t.Logf("first build: %s", strings.Join(first, "; "))
 	// A repository with a go.mod and no jk.toml gets nothing written into it: its outputs live
 	// under jk's home.
 	for _, f := range []string{"go/bin/" + runtime.GOOS + "-" + runtime.GOARCH + "/" + exe("tiny"), "jk-results.md"} {
@@ -102,19 +119,25 @@ func TestTinyBuild(t *testing.T) {
 		t.Errorf("outcome %v", o)
 	}
 
-	// go alone, the first build's work from a cold build cache of its own (go build, then go
-	// test): what jk's first build is made of. CI's Windows runner took 44 and 51 s for jk's,
-	// Linux 9 s, macOS 13 s; this says how much of that is go's own compile.
+	// go alone, the first build's work from a cold build cache of its own: go install, which links
+	// every main package as jk's go:build step does (go build ./... links none), then go test.
+	// What jk's first build is made of: CI's Windows runner took 44, 51 and 66 s for jk's against
+	// 16 s for go build and go test alone (Linux 11 against 12, macOS 13); a Windows 11 box on
+	// four CPUs, the whole suite beside it, 14.8 against 14.2.
 	ref := fixture(t, "tiny")
-	cold := []string{"GOCACHE=" + filepath.Join(t.TempDir(), "gocache")}
+	tmp := t.TempDir()
+	cold := []string{"GOCACHE=" + filepath.Join(tmp, "gocache"), "GOBIN=" + filepath.Join(tmp, "bin")}
 	var alone time.Duration
-	for _, args := range [][]string{{"build", "./..."}, {"test", "./..."}} {
+	var parts []string
+	for _, args := range [][]string{{"install", "./..."}, {"test", "./..."}} {
 		r := e.run(ref, cold, "go", args...)
 		if r.code != 0 {
 			t.Fatalf("go %v: %s", args, r)
 		}
 		alone += r.wall
+		parts = append(parts, fmt.Sprintf("go %s %v", args[0], r.wall.Round(time.Millisecond)))
 	}
+	t.Logf("go alone: %s", strings.Join(parts, "; "))
 	metric(t, "go.tiny.first-build.go-alone.wall", alone.Seconds(), "s")
 }
 
