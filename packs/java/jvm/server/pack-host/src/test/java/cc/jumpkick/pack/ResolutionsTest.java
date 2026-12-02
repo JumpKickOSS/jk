@@ -100,8 +100,7 @@ class ResolutionsTest {
                 """);
         Map<String, Lockfile.Artifact> rows = new HashMap<>();
         for (Lockfile.Artifact a : now.artifacts()) rows.put(a.moduleArtifact(), a);
-        assertThat(LockMoves.reason(now, rows.get("core")))
-                .isEqualTo("managed at this version by org.demo:bom:1.0");
+        assertThat(LockMoves.reason(now, rows.get("core"))).isEqualTo("managed at this version by org.demo:bom:1.0");
         assertThat(LockMoves.reason(now, rows.get("runtime")))
                 .isEqualTo("what org.demo:core 4.0.9, org.demo:other 2.0 depend on; nothing kept the old version");
         assertThat(LockMoves.reason(now, rows.get("root"))).isEqualTo("the manifest asks for this version");
