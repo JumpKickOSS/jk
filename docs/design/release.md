@@ -533,7 +533,8 @@ without being read.
    gh run list --repo JumpKickOSS/jk --workflow release.yml --limit 1     # the run's id
    gh run watch <id> --repo JumpKickOSS/jk
    ```
-   Produces the `release` run. Its build job (about 30 min with the checks) assembles the pack from
+   Produces the `release` run. Its build job (about 30 min with the checks, which leave the e2e
+   package to CI's run on the commit) assembles the pack from
    the tag, stages the plugin SDK (`jk-dist sdk` refuses a snapshot build), builds every platform
    twice and compares them (`build.sh: reproducible`), and keeps three artifacts: `unsigned-site`,
    `repo` and `windows-unsigned`. Verify: the build job's log names
