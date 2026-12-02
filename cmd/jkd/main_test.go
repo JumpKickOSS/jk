@@ -158,9 +158,12 @@ func TestSpawnEndToEnd(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// The old daemon is running a job for this client when the new client arrives.
+		// The old daemon is running a job for this client when the new client arrives: long enough
+		// to outlast the successor's spawn and takeover on a loaded machine (half a second did not
+		// on the Mac test host during a full go test ./...: the job ended, the predecessor exited,
+		// and the attach below found the connection closed).
 		var started protocol.JobOutcome
-		args, _ := json.Marshal(daemon.SelftestArgs{Steps: 1, StepMs: 500})
+		args, _ := json.Marshal(daemon.SelftestArgs{Steps: 1, StepMs: 3000})
 		if err := old.Call(ctx, "job/submit", protocol.SubmitParams{Origin: "old", Verb: daemon.VerbSelftest, Dir: home, Args: args, Detach: true}, &started); err != nil {
 			t.Fatal(err)
 		}
