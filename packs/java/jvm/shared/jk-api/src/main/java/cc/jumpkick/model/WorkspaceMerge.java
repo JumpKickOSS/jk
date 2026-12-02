@@ -101,35 +101,58 @@ public final class WorkspaceMerge {
         for (List<Dependency> deps : resolvedByScope.values()) for (Dependency d : deps) own.add(d.module());
         Set<String> carried = new LinkedHashSet<>();
 
-        // The non-optional main and export externals of every sibling the member reaches, transitively
-        // over the siblings' own main and export edges: into its test scope when only its test tables
-        // reach the sibling, else into its main scope. Main's walk runs first, so a sibling both reach
-        // is main's. A sibling a processor table names is main's too: a processor path reads a
-        // sibling's closure off the main rows.
+        // The non-optional externals of every sibling the member reaches, transitively over the
+        // siblings' own edges, by scope as Maven folds a dependency's scopes: a sibling's main and
+        // export externals into the member's main scope, its runtime externals (and everything of a
+        // sibling reached only through a runtime edge) into the member's runtime scope; into its test
+        // scope when only its test tables reach the sibling. A sibling's provided, optional, test and
+        // dev dependencies are its own. Main's walk runs first, then runtime's, then test's, so a
+        // sibling more than one reach is the first's. A sibling a processor table names is main's
+        // too: a processor path reads a sibling's closure off the main rows.
+        Set<String> runtimeSiblings = new LinkedHashSet<>();
+        for (Dependency d : module.dependencies().of(Scope.RUNTIME)) {
+            Dependency r = resolve(d, siblingByArtifact, wsDeps);
+            if (internal.contains(r.module())) runtimeSiblings.add(r.module());
+        }
         Set<String> visited = new LinkedHashSet<>();
-        for (Scope into : List.of(Scope.MAIN, Scope.TEST)) {
+        Set<String> runtimeQueued = new LinkedHashSet<>();
+        for (Scope into : List.of(Scope.MAIN, Scope.RUNTIME, Scope.TEST)) {
             ArrayDeque<String> queue = new ArrayDeque<>();
-            for (String start : into == Scope.MAIN ? mainSiblings : testSiblings) {
-                if (visited.add(start)) queue.add(start);
+            Set<String> starts = into == Scope.MAIN
+                    ? mainSiblings
+                    : into == Scope.RUNTIME ? runtimeQueued : testSiblings;
+            if (into == Scope.MAIN) {
+                for (String start : starts) {
+                    if (runtimeSiblings.contains(start)) runtimeQueued.add(start);
+                    else if (visited.add(start)) queue.add(start);
+                }
+            } else {
+                for (String start : starts) {
+                    if (visited.add(start)) queue.add(start);
+                }
             }
             while (!queue.isEmpty()) {
                 JkBuild sibling = siblingByArtifact.get(queue.poll());
                 if (sibling == null) continue;
                 addTable(platform, sibling.dependencies().of(Scope.PLATFORM), siblingByArtifact, wsDeps, internal);
                 addTable(managed, sibling.dependencies().of(Scope.MANAGED), siblingByArtifact, wsDeps, internal);
-                for (Scope scope : List.of(Scope.MAIN, Scope.EXPORT)) {
+                for (Scope scope : List.of(Scope.MAIN, Scope.EXPORT, Scope.RUNTIME)) {
+                    // A sibling's runtime edges reach the member's runtime, never its compile.
+                    Scope target = into == Scope.TEST ? Scope.TEST : scope == Scope.RUNTIME ? Scope.RUNTIME : into;
                     for (Dependency d : sibling.dependencies().of(scope)) {
                         // A sibling's optional dependency is its own, as a POM's optional edge is.
                         if (d.optional()) continue;
                         Dependency r = resolve(d, siblingByArtifact, wsDeps);
                         if (internal.contains(r.module())) {
-                            if (visited.add(r.module())) queue.add(r.module());
+                            if (target == Scope.RUNTIME && into == Scope.MAIN) {
+                                runtimeQueued.add(r.module());
+                            } else if (visited.add(r.module())) {
+                                queue.add(r.module());
+                            }
                             continue;
                         }
-                        if (holds(resolvedByScope, into == Scope.MAIN ? MAIN_ONLY : TEST_CLASSPATH, r)) continue;
-                        resolvedByScope
-                                .computeIfAbsent(into, k -> new ArrayList<>())
-                                .add(r);
+                        if (holds(resolvedByScope, scopesHolding(target), r)) continue;
+                        resolvedByScope.computeIfAbsent(target, k -> new ArrayList<>()).add(r);
                         if (!own.contains(r.module())) carried.add(r.module());
                     }
                 }
@@ -150,6 +173,18 @@ public final class WorkspaceMerge {
     }
 
     private static final Set<Scope> MAIN_ONLY = Set.of(Scope.MAIN);
+
+    /** The member's scopes whose entries its runtime classpath already carries. */
+    private static final Set<Scope> RUNTIME_CLASSPATH = Set.of(Scope.EXPORT, Scope.MAIN, Scope.RUNTIME);
+
+    /** Where an entry carried into {@code target} is already held. */
+    private static Set<Scope> scopesHolding(Scope target) {
+        return switch (target) {
+            case MAIN -> MAIN_ONLY;
+            case RUNTIME -> RUNTIME_CLASSPATH;
+            default -> TEST_CLASSPATH;
+        };
+    }
 
     /** The member's scopes whose entries its test classpath already carries. */
     private static final Set<Scope> TEST_CLASSPATH =

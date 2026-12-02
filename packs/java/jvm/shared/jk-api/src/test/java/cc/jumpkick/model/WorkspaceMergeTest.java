@@ -657,6 +657,53 @@ class WorkspaceMergeTest {
                 .containsExactly("com.squareup:javapoet");
     }
 
+    /**
+     * A sibling's dependencies reach the member that depends on it by scope, as Maven folds them:
+     * main and export on the member's main, runtime on its runtime (never its compile), a sibling
+     * reached only through a runtime edge wholly on its runtime, all of them on the test classpath of
+     * a member whose tests alone reach the sibling; a sibling's provided, optional, test and dev
+     * dependencies stay its own. hotel-reservations' rest lost service's PostgreSQL driver here.
+     */
+    @Test
+    void a_siblings_dependencies_reach_the_member_by_scope() {
+        JkBuild root = workspaceRoot("ws", List.of("service", "store", "rest", "probe"));
+        JkBuild store = newProject("store", Map.of(Scope.MAIN, List.of(dep("pool", "com.zaxxer:HikariCP", "7.0.2"))));
+        JkBuild service = newProject(
+                "service",
+                Map.of(
+                        Scope.MAIN, List.of(dep("jooq", "org.jooq:jooq", "3.21.9")),
+                        Scope.EXPORT, List.of(dep("api", "com.foo:api", "1.0")),
+                        Scope.RUNTIME, List.of(dep("postgresql", "org.postgresql:postgresql", "42.7.14"), workspacePlaceholder("store")),
+                        Scope.PROVIDED, List.of(dep("servlet", "jakarta.servlet:jakarta.servlet-api", "6.1.0")),
+                        Scope.TEST, List.of(dep("junit", "org.junit.jupiter:junit-jupiter", "6.1.3")),
+                        Scope.DEV, List.of(dep("devtools", "org.springframework.boot:spring-boot-devtools", "4.1.2"))));
+        service = service.withDependencyScopes(Map.of(
+                Scope.MAIN, List.of(dep("jooq", "org.jooq:jooq", "3.21.9"), dep("opt", "com.foo:opt", "1.0").withOptional(true)),
+                Scope.EXPORT, service.dependencies().of(Scope.EXPORT),
+                Scope.RUNTIME, service.dependencies().of(Scope.RUNTIME),
+                Scope.PROVIDED, service.dependencies().of(Scope.PROVIDED),
+                Scope.TEST, service.dependencies().of(Scope.TEST),
+                Scope.DEV, service.dependencies().of(Scope.DEV)));
+        JkBuild rest = newProject("rest", Map.of(Scope.MAIN, List.of(workspacePlaceholder("service"))));
+        JkBuild probe = newProject("probe", Map.of(Scope.TEST, List.of(workspacePlaceholder("service"))));
+        List<JkBuild> all = List.of(service, store, rest, probe);
+
+        JkBuild r = WorkspaceMerge.applyToModuleCarrying(root, rest, all).manifest();
+        assertThat(r.dependencies().of(Scope.MAIN)).extracting(Dependency::module)
+                .containsExactlyInAnyOrder("org.jooq:jooq", "com.foo:api");
+        assertThat(r.dependencies().of(Scope.RUNTIME)).extracting(Dependency::module)
+                .containsExactlyInAnyOrder("org.postgresql:postgresql", "com.zaxxer:HikariCP");
+        assertThat(r.dependencies().of(Scope.TEST)).isEmpty();
+        assertThat(r.dependencies().of(Scope.PROVIDED)).isEmpty();
+        assertThat(r.dependencies().of(Scope.DEV)).isEmpty();
+
+        JkBuild p = WorkspaceMerge.applyToModuleCarrying(root, probe, all).manifest();
+        assertThat(p.dependencies().of(Scope.TEST)).extracting(Dependency::module)
+                .containsExactlyInAnyOrder("org.jooq:jooq", "com.foo:api", "org.postgresql:postgresql", "com.zaxxer:HikariCP");
+        assertThat(p.dependencies().of(Scope.MAIN)).isEmpty();
+        assertThat(p.dependencies().of(Scope.RUNTIME)).isEmpty();
+    }
+
     private static JkBuild newProject(String artifact, Map<Scope, List<Dependency>> depsByScope) {
         EnumMap<Scope, List<Dependency>> by = new EnumMap<>(Scope.class);
         depsByScope.forEach(by::put);
