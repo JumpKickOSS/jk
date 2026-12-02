@@ -371,7 +371,7 @@ func (j *Journal) fill(key string, s *Summary) {
 
 func (j *Journal) readSummary(key string, n int64) (*Summary, error) {
 	var s Summary
-	b, err := os.ReadFile(filepath.Join(j.runDir(key, n), SummaryFile))
+	b, err := cas.ReadFile(filepath.Join(j.runDir(key, n), SummaryFile))
 	if err == nil {
 		err = json.Unmarshal(b, &s)
 	}
@@ -388,7 +388,7 @@ func (j *Journal) readSummary(key string, n int64) (*Summary, error) {
 }
 
 func (j *Journal) readRecord(key string, n int64) (*Record, error) {
-	b, err := os.ReadFile(filepath.Join(j.runDir(key, n), RecordFile))
+	b, err := cas.ReadFile(filepath.Join(j.runDir(key, n), RecordFile))
 	if err != nil {
 		return nil, err
 	}

@@ -66,9 +66,12 @@ func syncDir(string) error { return nil }
 
 // syncFile syncs the file at path: FlushFileBuffers needs a handle with write access, which a
 // read-only handle is not ("Access is denied"). A file with the read-only attribute cannot be
-// opened for writing; its data was flushed by whoever last wrote it, so it is skipped.
+// opened for writing; its data was flushed by whoever last wrote it, so it is skipped. The handle
+// shares delete (osfile): SyncWritten runs after the writer has moved on, and a handle without it
+// made a removal meanwhile fail (the journal's pruning of a run whose record was being synced:
+// "being used by another process").
 func syncFile(path string) error {
-	f, err := os.OpenFile(path, os.O_RDWR, 0)
+	f, err := openForSync(path)
 	if err != nil {
 		if errors.Is(err, fs.ErrPermission) {
 			return nil
@@ -81,6 +84,8 @@ func syncFile(path string) error {
 	}
 	return err
 }
+
+func openForSync(path string) (*os.File, error) { return osfile.OpenFile(path, os.O_RDWR, 0) }
 
 // readFile opens path sharing delete (osfile), so a writer's rename over it goes through, and
 // retries an open refused while a replace is in progress.
