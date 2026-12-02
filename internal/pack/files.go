@@ -49,7 +49,8 @@ var digests sync.Map // string -> stampedDigest
 // maxRemembered bounds the memo: past it every remembered digest is forgotten at once (the next
 // check of each file re-reads it), so the memo cannot grow with every path ever hashed over a
 // daemon's life. Each entry costs about 200 bytes; jk's own tree with its outputs is ~60,000.
-var maxRemembered int64 = 1 << 18
+// Atomic: a test lowers it while an earlier test's background settle pass may still remember.
+var maxRemembered = func() *atomic.Int64 { var m atomic.Int64; m.Store(1 << 18); return &m }()
 
 var remembered atomic.Int64
 
@@ -57,7 +58,7 @@ func remember(p string, sd stampedDigest) {
 	if _, loaded := digests.Swap(p, sd); loaded {
 		return
 	}
-	if remembered.Add(1) > maxRemembered {
+	if remembered.Add(1) > maxRemembered.Load() {
 		digests.Clear()
 		remembered.Store(0)
 	}

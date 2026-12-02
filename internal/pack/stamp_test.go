@@ -61,8 +61,8 @@ func TestSumFileSeesSameSizeEditWithRestoredMtime(t *testing.T) {
 
 func TestDigestMemoIsBounded(t *testing.T) {
 	defer setRacyWindow(0)()
-	defer func(m int64) { maxRemembered = m }(maxRemembered)
-	maxRemembered = 8
+	defer func(m int64) { maxRemembered.Store(m) }(maxRemembered.Load())
+	maxRemembered.Store(8)
 	digests.Clear()
 	remembered.Store(0)
 	dir := t.TempDir()
