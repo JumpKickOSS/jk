@@ -186,6 +186,11 @@ func newEnv(t *testing.T) *env {
 	}
 	parallel(t, generalSlots)
 	tmp := shortTempDir(t)
+	// The test's t.TempDir (fixture copies, workspaces) is made now, so its removal is registered
+	// before the daemon's stop and runs after it: Windows refuses to delete a directory or an
+	// executable a live daemon or pack process still holds ("being used by another process",
+	// "Access is denied"), and a test whose first t.TempDir came after newEnv failed in cleanup.
+	_ = t.TempDir()
 	e := &env{t: t, home: filepath.Join(tmp, "jkhome"), user: filepath.Join(tmp, "user")}
 	// Registered before anything can start a daemon for it: whatever ends this test, the home's
 	// daemon is stopped (in this cleanup, else at the end of TestMain, else by the reaper).
