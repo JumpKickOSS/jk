@@ -174,13 +174,18 @@ jobs:
         shell: bash
         run: scripts/ci/e2e.sh -v
 
-  # The Java pack's Go suites need the pack assembled from its Java source (packs/java/jvm).
+  # The Java pack's Go suites need the pack assembled from its Java source (packs/java/jvm). The
+  # pack is kept for the batteries, network and self-host jobs as soon as it is assembled, and
+  # they run when it was (outputs.pack), whatever this job's tests say: a failed e2e test here
+  # skipped all three, the self-host build and the performance gate among them.
   java:
     name: java pack (ubuntu)
     needs: checks
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    outputs:
+      pack: ${{ steps.kept.outputs.pack }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -214,9 +219,6 @@ jobs:
       - name: Assemble the Java pack
         shell: bash
         run: scripts/ci/java-pack.sh
-      - name: Pack suites and the end-to-end suite with the pack
-        shell: bash
-        run: scripts/ci/e2e.sh -v
       - name: Keep the assembled pack for the jobs that need it
         run: tar -C packs/java -czf "$RUNNER_TEMP/java-pack.tar.gz" lib bin plugins describe.json THIRD_PARTY_NOTICES.md
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -224,6 +226,12 @@ jobs:
           name: java-pack
           path: ${{ runner.temp }}/java-pack.tar.gz
           retention-days: 7
+      - name: The pack is ready
+        id: kept
+        run: echo "pack=ready" >>"$GITHUB_OUTPUT"
+      - name: Pack suites and the end-to-end suite with the pack
+        shell: bash
+        run: scripts/ci/e2e.sh -v
 
   # The pack's own Java suite (scripts/ci/gate.sh packtests: every module of packs/java/jvm built
   # and tested by the pinned Java jk). On a workstation it peaks near 9 GiB with 24 cores; here the
@@ -314,7 +322,7 @@ jobs:
   batteries:
     name: plugin batteries (ubuntu)
     needs: java
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: ${{ !cancelled() && needs.java.outputs.pack == 'ready' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -373,7 +381,7 @@ jobs:
   network:
     name: network-gated tests (ubuntu)
     needs: java
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: ${{ !cancelled() && needs.java.outputs.pack == 'ready' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -429,7 +437,7 @@ jobs:
   selfhost:
     name: self-host and performance gate
     needs: java
-    if: github.event_name == 'schedule' || inputs.selfhost
+    if: ${{ !cancelled() && needs.java.outputs.pack == 'ready' && (github.event_name == 'schedule' || inputs.selfhost) }}
     runs-on: ${{ vars.JK_PERF_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 120
     steps:
