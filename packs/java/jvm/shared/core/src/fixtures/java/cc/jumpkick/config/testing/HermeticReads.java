@@ -397,10 +397,25 @@ public final class HermeticReads implements BeforeAllCallback, AfterAllCallback 
         if (sandboxM2 != null && !sandboxM2.isBlank() && System.getProperty(MAVEN_REPO_LOCAL) == null) {
             System.setProperty(MAVEN_REPO_LOCAL, sandboxM2);
         }
+        String settings = sandboxHome.resolve("m2-settings.xml").toString();
+        sandboxSettings = settings;
         if (System.getProperty(M2_SETTINGS) == null) {
-            System.setProperty(
-                    M2_SETTINGS, sandboxHome.resolve("m2-settings.xml").toString());
+            System.setProperty(M2_SETTINGS, settings);
         }
+    }
+
+    /** The user {@code settings.xml} {@link #sandboxMaven} named; null until a class in a sandbox. */
+    private static volatile @Nullable String sandboxSettings;
+
+    /**
+     * The user {@code settings.xml} the sandbox stands in for {@code ~/.m2/settings.xml} (a file that
+     * does not exist), null outside a sandbox: what a boundary that found the property unset puts
+     * back. Cleared between two classes (the boundary's capture runs before this extension's
+     * {@code beforeAll}), a read in that gap, by a thread the earlier class left running, went to the
+     * real {@code ~/.m2/settings.xml} (a CI runner's, which setup-java writes).
+     */
+    public static @Nullable String sandboxSettings() {
+        return sandboxSettings;
     }
 
     /**

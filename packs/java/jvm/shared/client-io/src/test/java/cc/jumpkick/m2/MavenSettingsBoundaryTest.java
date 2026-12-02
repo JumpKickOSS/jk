@@ -2,8 +2,11 @@
 package cc.jumpkick.m2;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.junit.platform.engine.discovery.DiscoverySelectors.selectClass;
 
+import cc.jumpkick.config.testing.HermeticReads;
+import cc.jumpkick.m2.testing.MavenSettingsGlobal;
 import java.util.Optional;
 import org.junit.jupiter.api.ClassOrderer;
 import org.junit.jupiter.api.Disabled;
@@ -40,6 +43,21 @@ class MavenSettingsBoundaryTest {
         assertThat(summary.getTestsSucceededCount()).as("both classes ran").isEqualTo(2);
         assertThat(Optional.ofNullable(System.getProperty(MavenSettings.SETTINGS_PROPERTY)))
                 .isEqualTo(original);
+    }
+
+    /**
+     * The boundary captures a class's globals before the sandbox's {@code beforeAll} names its
+     * settings file, so it finds the property unset; putting that back must not leave the property
+     * unset between two classes, where a reader goes to the real {@code ~/.m2/settings.xml}.
+     */
+    @Test
+    void an_unset_capture_puts_back_the_sandbox_file() {
+        String sandbox = HermeticReads.sandboxSettings();
+        assumeTrue(sandbox != null, "outside a jk test sandbox");
+
+        new MavenSettingsGlobal().restore("");
+
+        assertThat(System.getProperty(MavenSettings.SETTINGS_PROPERTY)).isEqualTo(sandbox);
     }
 
     /** Runs only inside the launcher above, ahead of {@link ReadsSettings}. */

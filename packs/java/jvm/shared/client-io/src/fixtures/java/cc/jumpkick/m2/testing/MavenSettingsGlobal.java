@@ -2,7 +2,9 @@
 package cc.jumpkick.m2.testing;
 
 import cc.jumpkick.config.testing.BoundedGlobal;
+import cc.jumpkick.config.testing.HermeticReads;
 import cc.jumpkick.m2.MavenSettings;
+import java.util.Objects;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 
@@ -34,10 +36,15 @@ public final class MavenSettingsGlobal implements BoundedGlobal {
         return Optional.of(value == null ? UNSET : value);
     }
 
-    /** Clears the property when it was unset, and puts back its value otherwise. */
+    /**
+     * Puts back the captured value; one captured unset becomes the sandbox's file ({@link
+     * HermeticReads#sandboxSettings}) in a jk test sandbox, and is cleared outside one: an unset
+     * property sends every reader to the real {@code ~/.m2/settings.xml}.
+     */
     @Override
     public void restore(@Nullable Object captured) {
         if (!(captured instanceof String value)) return;
+        if (value.isEmpty()) value = Objects.requireNonNullElse(HermeticReads.sandboxSettings(), UNSET);
         if (value.isEmpty()) System.clearProperty(MavenSettings.SETTINGS_PROPERTY);
         else System.setProperty(MavenSettings.SETTINGS_PROPERTY, value);
     }
