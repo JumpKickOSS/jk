@@ -104,6 +104,10 @@ func TestJavaSelection(t *testing.T) {
 			[]string{"GreeterTest#greets()=passed"}, map[string]string{"test": "ran"}},
 		{"class#method in one container", &protocol.TestSelection{Containers: []string{"com.example.GreeterTest#greets"}}, "",
 			[]string{"GreeterTest#greets()=passed"}, nil},
+		// A package alone is its own top-level classes (JK-H2GB6: guava's com.google.common.base matched
+		// none), in the selected suite: SlowTest stays the slow suite's.
+		{"a package", &protocol.TestSelection{Containers: []string{"com.example"}}, "",
+			[]string{"GreeterTest#greets()=passed", "GreeterTest#greetsNobody()=passed"}, map[string]string{"test": "ran"}},
 		{"a suite by name", &protocol.TestSelection{Suites: []string{"slow"}}, "",
 			[]string{"SlowTest#slowly()=passed"}, map[string]string{"test": "ran"}},
 		{"an include tag", &protocol.TestSelection{Suites: []string{"test", "slow"}, IncludeTags: []string{"slow"}}, "",
@@ -134,6 +138,7 @@ func TestJavaSelection(t *testing.T) {
 		code string
 	}{
 		{"a class nothing declares", &protocol.BuildRequest{Tests: &protocol.TestSelection{Containers: []string{"NoSuchTest"}}}, "no-tests-matched"},
+		{"a package no test class is in", &protocol.BuildRequest{Tests: &protocol.TestSelection{Containers: []string{"com.example.nosuch"}}}, "no-tests-matched"},
 		{"a suite nothing has", &protocol.BuildRequest{Tests: &protocol.TestSelection{Suites: []string{"nosuch"}}}, "java:test-suite"},
 		{"a profile nothing declares", &protocol.BuildRequest{Profile: "nosuch"}, "java:profile"},
 	} {

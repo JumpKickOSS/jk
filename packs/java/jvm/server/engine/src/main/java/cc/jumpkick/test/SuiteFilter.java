@@ -233,8 +233,8 @@ public final class SuiteFilter {
 
     /**
      * Whether a fully qualified class name is one {@code --class} {@code patterns} select, by the
-     * runner's own grammar (a dotted name is qualified, a bare one any package's, {@code *} any run
-     * of characters, a {@code #method} suffix its class); nothing when no pattern names a class.
+     * runner's own grammar (a dotted name is a qualified class or a package's top-level classes, a
+     * bare one any package's, {@code *} any run of characters, a {@code #method} suffix its class); nothing when no pattern names a class.
      */
     public static Predicate<String> selects(List<String> patterns) {
         String re = JUnitClassFilter.patternRegex(patterns);

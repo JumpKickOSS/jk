@@ -19,6 +19,12 @@ properties).
 | `--rerun` | | Run the tests again when nothing changed; builds stay cached |
 | `--quarantined` | | Only the tests held in quarantine |
 
+A container is a class or a package: a qualified name (`com.acme.FooTest`) is that class, a dotted
+name that is a package (`com.acme`) is that package's own top-level test classes, not its
+subpackages' (`com.acme.*` takes those too: `*` stands for any run of characters, dots included),
+and a bare name (`FooTest`) is that simple name in any package. A source file is not a Java
+selector.
+
 Note that `-S` means *select* on `jk test` and *skip tests* on `jk build`, `install` and
 `publish`.
 

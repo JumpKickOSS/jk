@@ -41,9 +41,10 @@ public final class JUnitClassFilter {
 
     /**
      * One anchored regex over class names for {@code --class} patterns: a name with a dot is a
-     * fully qualified class, a bare name matches that simple name in any package, and {@code *}
-     * stands for any run of characters in either form. A {@code #method} suffix selects methods,
-     * not classes, and is left to {@link #methodArgs}.
+     * fully qualified class or a package, whose own top-level classes it selects (not its
+     * subpackages': {@code com.acme.*} takes those too); a bare name matches that simple name in
+     * any package, and {@code *} stands for any run of characters in either form. A {@code
+     * #method} suffix selects methods, not classes, and is left to {@link #methodArgs}.
      */
     static String patternRegex(List<String> patterns) {
         StringBuilder re = new StringBuilder("^(");
@@ -53,7 +54,7 @@ public final class JUnitClassFilter {
             if (p.isEmpty()) continue;
             if (!first) re.append('|');
             first = false;
-            re.append(classRegex(p));
+            re.append(selectRegex(p));
         }
         return re.append(")$").toString();
     }
@@ -120,7 +121,7 @@ public final class JUnitClassFilter {
         for (String raw : patterns) {
             String cls = classPart(raw);
             if (cls.isEmpty()) continue;
-            out.add("--method=^(" + classRegex(cls) + ")$#" + methodPart(raw));
+            out.add("--method=^(" + selectRegex(cls) + ")$#" + methodPart(raw));
         }
         return out;
     }
@@ -139,6 +140,18 @@ public final class JUnitClassFilter {
         if (hash < 0) return "*";
         String method = pattern.substring(hash + 1).trim();
         return method.isEmpty() ? "*" : method;
+    }
+
+    /**
+     * {@link #classRegex} of a selecting pattern: a qualified name without a wildcard is the class
+     * of that name, or a top-level class directly in the package of that name ({@code jk test -S
+     * com.acme}). A binary name nests with {@code $}, so the second reading never takes a nested
+     * class of the first.
+     */
+    private static String selectRegex(String p) {
+        String re = classRegex(p);
+        if (p.startsWith(REGEX) || p.indexOf('*') >= 0 || !p.contains(".")) return re;
+        return re + "(?:\\.[^.$]+)?";
     }
 
     private static String classRegex(String p) {

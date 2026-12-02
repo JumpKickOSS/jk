@@ -21,7 +21,8 @@ class JUnitClassFilterTest {
     @Test
     void a_method_suffix_becomes_a_runner_method_argument_and_whole_classes_ride_beside_it() {
         assertThat(JUnitClassFilter.methodArgs(List.of("com.acme.FooTest#adds", "BarTest")))
-                .containsExactly("--method=^(\\Qcom.acme.FooTest\\E)$#adds", "--method=^((.*\\.)?\\QBarTest\\E)$#*");
+                .containsExactly(
+                        "--method=^(\\Qcom.acme.FooTest\\E(?:\\.[^.$]+)?)$#adds", "--method=^((.*\\.)?\\QBarTest\\E)$#*");
         assertThat(JUnitClassFilter.methodArgs(List.of("FooTest", "*IT")))
                 .as("no pattern names a method: the class filter alone selects")
                 .isEmpty();
@@ -31,7 +32,9 @@ class JUnitClassFilterTest {
     void the_launcher_hands_every_test_running_jvm_the_method_arguments() {
         JUnitLauncher launcher = new JUnitLauncher().withFork(classes(List.of("com.acme.FooTest#adds"), List.of()));
         assertThat(launcher.pullWorkerArgs(1, Path.of("classes")))
-                .contains("--filter=^(\\Qcom.acme.FooTest\\E)$", "--method=^(\\Qcom.acme.FooTest\\E)$#adds");
+                .contains(
+                        "--filter=^(\\Qcom.acme.FooTest\\E(?:\\.[^.$]+)?)$",
+                        "--method=^(\\Qcom.acme.FooTest\\E(?:\\.[^.$]+)?)$#adds");
         assertThat(new JUnitLauncher()
                         .withFork(classes(List.of("FooTest"), List.of()))
                         .pullWorkerArgs(1, Path.of("classes")))
@@ -55,6 +58,22 @@ class JUnitClassFilterTest {
         assertThat(re.matcher("com.acmeXFooTest").matches())
                 .as("the dot is literal")
                 .isFalse();
+    }
+
+    @Test
+    void a_package_selects_its_own_top_level_classes() {
+        Pattern re = Pattern.compile(JUnitClassFilter.patternRegex(List.of("com.google.common.base")));
+        assertThat(re.matcher("com.google.common.base.JoinerTest").matches()).isTrue();
+        assertThat(re.matcher("com.google.common.base.internal.FinalizerTest").matches())
+                .as("a subpackage's class is not the package's (com.google.common.base.* takes it)")
+                .isFalse();
+        assertThat(re.matcher("com.google.common.base.JoinerTest$Nested").matches())
+                .as("a nested class runs under its outer one")
+                .isFalse();
+        assertThat(re.matcher("com.google.common.basement.FooTest").matches()).isFalse();
+        assertThat(re.matcher("com.google.common.collect.ListsTest").matches()).isFalse();
+        assertThat(JUnitClassFilter.methodArgs(List.of("com.google.common.base#testNulls")))
+                .containsExactly("--method=^(\\Qcom.google.common.base\\E(?:\\.[^.$]+)?)$#testNulls");
     }
 
     @Test
