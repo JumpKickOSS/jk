@@ -2,7 +2,7 @@
 
 ## 2026-11-26, second wave (client filled in)
 
-Measured on the Fedora desktop (24 cores, Linux 7.3, Go 1.27.3), load average 1.1–1.4. The same
+Measured on the workstation (24 cores, Linux 7.3, Go 1.27.3), load average 1.1–1.4. The same
 method as below: a Go loop runs each binary 1,050 times with `os/exec`, drops the first 50, and
 reports the wall of each fork + exec + wait. Three interleaved rounds; the medians agreed within
 0.07 ms.

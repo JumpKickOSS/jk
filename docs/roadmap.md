@@ -302,7 +302,7 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   JVMs growing to their ceilings and keeping a spike (footprint collector settings now), the host
   keeping every case's parent id (forgotten as each container ends), the Gradle import's Kotlin
   daemon outliving it into the build (mockito's build 1,399 → 450 MiB); guava 762 → 594 s and 4,950 →
-  3,393 MiB on `bocaminipc-1` (Maven 474 s, 4,591 MiB), still 120 s over Maven's wall. A remembered heap for test JVMs:
+  3,393 MiB on the quiet box (Maven 474 s, 4,591 MiB), still 120 s over Maven's wall. A remembered heap for test JVMs:
   branch `heapnotes` below.
   Branch `stepcost` (section 13, JK-WH33T, JK-ZEN4B): a plugin step was two JVMs (jk's lint and
   Quarkus plugins forked a waiting `PluginMain` per tool); they run in the pack host now, the lint
@@ -311,7 +311,7 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   of fetching 450 known files again. Branch `exactness` (JK-P02ZZ): an in-host plugin cannot end the
   host (exit and halt rewritten to throw, a guard over their sources), every thread a plugin starts
   is the step's, a real Checkstyle is cancelled through jkd end to end, the pre-tool settle is atomic
-  with a compile's start. On `bocaminipc-1`: build peaks commons-io 1,452 → 1,008,
+  with a compile's start. On the quiet box: build peaks commons-io 1,452 → 1,008,
   commons-lang 1,627 → 1,369, commons-text 1,143 → 764, commons-collections 1,031 → 673, Quarkus
   691 → 525 MiB; Quarkus's build 28.9-35.8 → 15.4-20.4 s (Maven 17.6-22.6, old jk 27.1 + 8.3 import).
   Still over Maven's `package`: commons-io's and commons-text's peaks (lint, which `package` does
@@ -332,7 +332,7 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   reach jkd as they end (a live report jkd follows), a cold split counts the Java sources of every test root, a split's
   JUnit 3/4 classes are listed without a discovery, a split suite's further JVMs wait for the other
   suites', classes kept together run beside the others. guava 582.9 → 405.0 s against Maven's 472.7 s, peak 3,570 → 4,490 MiB against Maven's 4,616
-  (`bocaminipc-2`); assertj unchanged
+  (the second quiet box); assertj unchanged
   (54.8 s, Maven 58.8): its long chain under 7-core contention is a ticket.
   Branch `hostmem` (section 15, JK-R89G5, JK-DD7FJ): `jk-java`'s launch can be given diagnostic
   flags (`JK_PACK_HOST_JVM_ARGS`); its floor loses `-Xms64m` and a 32 MiB mark stack (rest after a
@@ -354,7 +354,7 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   it go once sent; a client slower than the run slows it rather than jkd holding what it has not
   sent; jk's renderers get no frame for a passing case. 300,000 cases: 784 → 76 MiB; a million:
   89 MiB; 300,000 JUnit cases through the Java pack: 718–741 → 53–54 MiB; the walls level or
-  under main's (bocaminipc-1, alternating, three rounds).
+  under main's (the quiet box, alternating, three rounds).
 - **Test results replay from their first run: done** (branch `testkeys`, JK-AW9NE, `e2e/BENCH.md`
   "Branch `testkeys`"). A suite's result was keyed on what earlier runs had recorded it to read, so
   the run that first found a read was never stored: `jk test` after `jk build` ran the suite again
@@ -442,7 +442,7 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   `jk agents` keeps a symlinked `CLAUDE.md` (branch `smallbugs`).
 - **Real projects: all eighteen build, test and guard** (`docs/scoreboard.md`, ticket JK-C6CFR).
   **Main's clean run** (branch `board2`, worker S52, main `60b6e0ed`: all eighteen and every system
-  in one traced run on `bocaminipc-2`, one run each, loads 1–8, every cell from the test): 18 build
+  in one traced run on the second quiet box, one run each, loads 1–8, every cell from the test): 18 build
   as imported (quarkus-getting-started with its battery; commons-text and commons-io with their
   imported `[java.lint]`); 13 test green (guava 1,723,780/0/519 and mockito-core 2213/0/74 among
   them, assertj 20504/0/45 with its 13 members); commons-lang (the 9 time-zone cases), hoplite,
@@ -451,7 +451,7 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   eighteen; graph answers exact and complete on 14 (not: assertj's 291 Groovy calls, ticket 56;
   guava's two compiler-excluded guava-gwt files read as not compiled, ticket 60; spock-example's
   dynamic Groovy); since branch `graph3` none of the three is red (the Go jk's rows of guava, assertj
-  and spock-example re-run on `bocaminipc-2`: exact and complete; mockito and hoplite still are;
+  and spock-example re-run on the second quiet box: exact and complete; mockito and hoplite still are;
   Groovy calls the code decides are bound, the rest named as dynamic Groovy, not complete; since branch `exactness` a call on a Groovy field that is not `final` is inferred, so spock-example is again not complete: 3 calls named as dynamic Groovy, JK-6HKDA). Losses: guava's test wall 589 against Maven's 474 s; quarkus's build 38.8
   against 24.2 s and 691 against 476 MiB (ticket 61); the Go rows 0.2–2.1 s and up to 0.55 GiB
   (helm's build) over the go command (since branch `gorows`: cold runs within noise of it, helm's
@@ -461,7 +461,7 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   MiB; against the Java-only jk, `build -S` walls where its import had resolved first and
   assertj's test (54.3 against 48.3† s). Worse than `96a567b8`'s run: assertj's test wall 44.8 →
   54.3 s (13 members, not 10). History: Eighteen open-source projects pinned to a tag or commit (10 Maven, 3 Gradle in Java,
-  Kotlin and Groovy, 5 Go), each from a fresh home on `bocaminipc-1`, against their own tool and
+  Kotlin and Groovy, 5 Go), each from a fresh home on the quiet box, against their own tool and
   the Java-only jk 0.60.0 (`TestRealProjects`, opt-in). **Build and test as their own tool does:**
   commons-text, commons-collections, spring-petclinic and jackson-core as imported (branch
   `importfix`), commons-io as imported (branch `resolvefix`: 6272/0/29 against Maven's 6274/0/26,
@@ -486,7 +486,7 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   since branch `runnerview`:** assertj (20511/0/95 against Maven's 20479/0/44: the Vintage
   engine's tests one class at a time, the tests on a thread with no runner frame below them, a
   class path of what the build declared; loss: the sampled peak 2.9–3.0 GiB against 2.1–2.5,
-  still below Maven's 3.6; not reproduced on BocaBox, branch `testjar`: the pre-`runnerview` pack 2.8–3.2 GiB
+  still below Maven's 3.6; not reproduced on the workstation, branch `testjar`: the pre-`runnerview` pack 2.8–3.2 GiB
   against main's 2.8–3.1, scoreboard ticket 43; skips 36 against Maven's 44 since nested classes are left out). **Blocked:** Quarkus, mockito (resources
   Gradle tasks generate, a member's test classes; branch `testjdk`: a Gradle `Copy` of a compiled
   class into a source set's output dir imports as `[java.resources] from-classes`, which the compile
@@ -534,8 +534,8 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
 - **Honest coverage: done.** A text file no extractor reads counts unread in every answer, and a
   compiled-only source until its facts are for its content (`TestZeroConfigGoModuleNoHarnessWords`,
   `TestUnextractedSourceTakesReportedFacts`). `go.mod` itself counts as unread.
-- **macOS and Windows: done, with losses.** On the repository as cut (branch `ports2`), on an M4
-  Mac and a Windows 11 mini PC: `checks.sh`, the e2e suite, the Java pack assembled on each host
+- **macOS and Windows: done, with losses.** On the repository as cut (branch `ports2`), on the macOS test host (an M4
+  Mac) and the Windows test host (Windows 11): `checks.sh`, the e2e suite, the Java pack assembled on each host
   from `packs/java/jvm` by the pinned 0.60.0 (Windows through Git for Windows' sh and the release's
   zip, now pinned), the pack's suites and the self-host build all pass (`e2e/BENCH.md`, "Branch
   `ports2`"). The four Windows fixes made by reading are confirmed by a run; the pack host's home

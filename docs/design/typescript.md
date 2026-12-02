@@ -23,7 +23,7 @@ way tsserver does it), graded lower, plus what only a live runtime can answer.
 
 ## 1. Where the numbers come from
 
-**Machine.** All runs below are on `bocaminipc-1`: an i7-12700H, in a container capped at 7 CPUs
+**Machine.** All runs below are on the quiet box: an i7-12700H, in a container capped at 7 CPUs
 and 10 GiB, load average 0.4–1.8 at each start, three runs per cell unless stated (two for the
 installs and the tsserver nest runs). The owner's machine was out of the question: at the time it ran
 eight workers at load 141–263 with swap full, and a diagnostics pass that takes seconds here did not

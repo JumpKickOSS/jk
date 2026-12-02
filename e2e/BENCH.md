@@ -22,6 +22,19 @@ plain go baseline is the sequential equivalent: `go build ./... && go vet ./... 
 
 \* Run after the row above it, so the package was already compiled: "first run", not cold.
 
+## Machines
+
+Every table below names the machine by role. All are Linux unless stated.
+
+- **The workstation**: AMD Ryzen 9 7900X, 24 threads, 30 GiB, Fedora 45, btrfs on NVMe. Shared: other workers' runs
+  beside these (the one-minute load is stated per row).
+- **The quiet box**: a container on a shared i7-12700H host (P- and E-cores), capped at 7 CPUs by cgroup (20 visible),
+  about 20 GiB. Loads are host-wide.
+- **The second quiet box**: a second container of the same kind on that host (7 CPUs, about 20 GiB).
+- **The macOS test host**: Apple M4 (10 cores), 16 GiB.
+- **The Windows test host**: Intel i7-12700H (14 cores, 20 threads), 32 GiB, Windows 11 Pro.
+- **The signing host**: WSL (Ubuntu 26.04, 8 CPUs, 12 GiB) on a Windows machine.
+
 ## Reading
 
 - **Warm no-op overhead of jk over raw go: +28 ms on the whole build (1.041 s against 1.013 s,
@@ -2497,8 +2510,8 @@ one-line edit; a graph question before and after the exact pass; the `javatrio` 
 warm; jkd's resident set sampled every 50 ms (`ps` on macOS, the working set on Windows). One run
 each, on machines in use by their owner: single runs, not evidence of a difference.
 
-Hosts: **a Mac mini**, Apple M4 (10 cores), 16 GiB, macOS 27.2 (Darwin 27.2.0 arm64), Go 1.27.4,
-Temurin 25.0.5; **a mini PC**, Intel i7-12700H (14 cores, 20 threads), 32 GiB, Windows 11 Pro
+Hosts: **the macOS test host**, a Mac mini, Apple M4 (10 cores), 16 GiB, macOS 27.2 (Darwin 27.2.0 arm64), Go 1.27.4,
+Temurin 25.0.5; **the Windows test host**, Intel i7-12700H (14 cores, 20 threads), 32 GiB, Windows 11 Pro
 10.0.26300 (native, not WSL), Go 1.27.3 (sent by the script), Microsoft JDK 25.0.4.
 
 | | macOS arm64 (load 13–18) | Windows 11 (CPU 0–11%) |
@@ -2829,10 +2842,10 @@ The cut tree (`docs/design/cutover.md`) cloned fresh, with the old trees and the
 (`scripts/ci/checks.sh`; Git for Windows' bash there), `assemble` (the Java pack built on the host
 from `packs/java/jvm` by the pinned Java jk 0.60.0 in a build home inside the scratch, everything
 downloaded) and `selfhost` (`TestSelfHostJavaTree`, online into private stores). One run each on
-machines in use by their owner: single runs, not evidence of a difference. Hosts: **a Mac mini**,
+machines in use by their owner: single runs, not evidence of a difference. Hosts: **the macOS test host**, a Mac mini,
 Apple M4 (10 cores), 16 GiB, macOS 27.2, Go 1.27.4 for the first run (1.27.3 sent for the last
-`checks`); **a mini PC**, Intel i7-12700H (14 cores, 20 threads), 32 GiB, Windows 11 Pro (native),
-Go 1.27.3 (sent), Microsoft JDK 25.0.4. Load: the Mac's 1-minute load average; Windows' CPU %
+`checks`); **the Windows test host**, Intel i7-12700H (14 cores, 20 threads), 32 GiB, Windows 11 Pro (native),
+Go 1.27.3 (sent), Microsoft JDK 25.0.4. Load: the macOS test host's 1-minute load average; Windows' CPU %
 sampled at each stage's end.
 
 | stage (wall) | macOS arm64 | Windows 11 |
@@ -2854,7 +2867,7 @@ sampled at each stage's end.
 | ABI edit (42 compiles) | 10.4 s | 10.4 s / 12.6 s | 30.0 s |
 
 What this shows, and what it does not:
-- The Mac is within a few tenths of the Linux host everywhere but the second ABI edit; the mini PC
+- The Mac is within a few tenths of the Linux host everywhere but the second ABI edit; the Windows test host
   (a budget machine) is 2.9× the Linux cold build and 3–5× its no-ops. Not looked into: whether
   Defender's scanning of the fresh outputs or the plan cache's reads account for it.
 - Neither host reads the tree's peak RSS or the load in this test (`sampleTree` is Linux's
@@ -2882,7 +2895,7 @@ What this shows, and what it does not:
 **Method.** The earlier repository's change-task harness (`bench/agent-loop/change-tasks`: its Claude Code
 driver, prompts, preflight, grading, hidden tests), run unchanged through `e2e/agentbench/run`, with this
 port's arms, tasks and measures over it (`e2e/agentbench/arms.py`) and one command for the tiers
-(`e2e/agentbench/bench`). Host: daybreak WSL (Ubuntu 26.04, 8 CPUs, 12 GiB), quiet (load 0.1–4 at cell
+(`e2e/agentbench/bench`). Host: the signing host's WSL (Ubuntu 26.04, 8 CPUs, 12 GiB), quiet (load 0.1–4 at cell
 starts), one run at a time; every tool on a private home under `/var/tmp/p3` there, `JK_FORGE_CLI=0`.
 Agent: Claude Code 2.1.332, `claude-opus-5-5`, effort medium, file tools only (Read, Edit, Write, Glob,
 Grep; no shell), 60-turn cap, on the owner's second subscription through its launcher (`claude2`, which
@@ -3111,7 +3124,7 @@ without `[lint]` (checkstyle's jar needs Java 21, the toolchain is 17) and witho
 (11 broken `{@link}`s); the Go jk's copy rewritten by `jk-manifest-rewrite`. Private homes under
 `/var/tmp/s1`; the Go jk's store seeded with the registry file the Java-only jk had fetched
 (`libs.global.toml`: the import writes `easymock = "5.6.0"`, which the pack refuses on a fresh home;
-a ticket). BocaBox, other workers' runs beside these (load stated per row). Peak: the sum of the
+a ticket). The workstation, other workers' runs beside these (load stated per row). Peak: the sum of the
 resident sets of every process of the run's home (jk, jkd, pack host, workers, test JVMs), sampled
 every 0.5 s.
 
@@ -3250,7 +3263,7 @@ peaks at 152 MB.
 ## Node front ends in Java builds (branch `nodefront`, worker S7, 2026-11-29)
 
 The eight jk-examples scenarios the audit found blocked by Node, on the Go jk with the node pack
-(`packs/node`, in jkd) against the Java-only jk 0.60.0, both on **bocaminipc-2** (7 CPUs, about 20
+(`packs/node`, in jkd) against the Java-only jk 0.60.0, both on **the second quiet box** (7 CPUs, about 20
 GiB; nothing else running but these series, under the box's `jkd-heavy.lock`). Private homes for
 both. Each scenario was copied from `jk-examples@8e647d8` without `node_modules`, `target` or build
 outputs; the Go jk's copy rewritten by `jk-manifest-rewrite` (this branch's), the Java-only jk's
@@ -3310,7 +3323,7 @@ deleted `dist` is restored from the cache with no script run.
 
 The self-host build (`TestSelfHostJavaTree`, under both locks) on the same box, this branch and main
 (`git archive main` with main's assembled pack) alternating, two runs each (load 2.2–6.0; the box is
-slower than BocaBox, whose numbers above are not comparable): cold 58.0 / 63.4 s against main's 71.4 /
+slower than the workstation, whose numbers above are not comparable): cold 58.0 / 63.4 s against main's 71.4 /
 61.7 s; no-op 0.37 / 0.43 s against 0.41 / 0.37 s; body edit 0.53 / 0.56 s against 0.59 / 0.55 s; ABI
 edit 14.3 / 18.8 s against 16.0 / 14.9 s; cold tree peak 2,179 / **2,408** MiB against 2,146 / 2,135 MiB.
 Level within the runs' spread; the cold peak one run in two 260 MiB higher, **a loss not shown to be
@@ -3329,7 +3342,7 @@ report per step. The Java-only jk is the 0.60.0 that `packs/java/build-home.sh` 
 home per run** copied from that template (its store and AOT caches; no action cache, test ledger,
 learned heaps or walls; a home kept across runs replayed the run before's test classes: those runs
 are not counted). jkd's home is fresh per run as always. Figures are the JVMs' RSS summed (MiB);
-`jk`, `jkd` and helpers are beside them in the reports. BocaBox (24 cores, 30 GiB), other workers'
+`jk`, `jkd` and helpers are beside them in the reports. The workstation (24 cores, 30 GiB), other workers'
 unlocked work beside these (1-minute load per row in the reports: 0.2–7.6 for every row here, 22–25
 for one split commons-lang cold build). Single runs unless the cell lists several.
 
@@ -3490,7 +3503,7 @@ tree builds); one run each, the 1-minute load beside it.
 
 commons-lang 3.21.0 (`155db038d`) from **empty private homes** under `/var/tmp/s5` (no store, no
 Maven repository, no JDK 17: jkd downloaded it; a JDK 25 on `PATH` for the pack host, as a user has
-one), packages from Maven Central, BocaBox with other workers' runs beside these (load per row).
+one), packages from Maven Central, the workstation with other workers' runs beside these (load per row).
 Peak: the sum of the resident sets of jkd's process tree and every process naming the home,
 sampled every 0.5 s (S1's measure). One run each unless two are shown: no row is evidence of a gain.
 
@@ -3546,7 +3559,7 @@ JVMs and jkd's 563 MiB with its parse helper). Self-host (`TestSelfHostJavaTree`
 ## Real projects scoreboard (branch `scoreboard`, worker S9, 2026-11-29/30)
 
 `docs/scoreboard.md` (`TestRealProjects`): 18 pinned open-source projects on the Go jk, their own
-tool and the Java-only jk 0.60.0, fresh homes, on `bocaminipc-1` (7 CPUs by cgroup over 20 shown,
+tool and the Java-only jk 0.60.0, fresh homes, on the quiet box (7 CPUs by cgroup over 20 shown,
 about 20 GiB), one run per cell; another worker ran on the same box (its heavy lock was on another
 mount, so the shared lock did not serialize us).
 
@@ -3567,13 +3580,13 @@ this branch with its pack, alternating, three runs each, the box at load 3.8–5
 The tree's peak is 25–40% lower on the branch (fewer actions at once on 7 CPUs). **Loss, likely**:
 the cold build's median is 4.3 s worse (71.6 against 67.3 s) with a wider spread, the ABI edit's
 1.7 s, the no-op's 0.07 s; the box's P- and E-cores make one run twice as slow as the next, so this
-is not settled, and BocaBox (no CPU quota: `GOMAXPROCS` = `NumCPU`) is not affected by the change.
-These numbers are not comparable to the BocaBox rows above (other hardware: main's own cold here is
+is not settled, and the workstation (no CPU quota: `GOMAXPROCS` = `NumCPU`) is not affected by the change.
+These numbers are not comparable to the workstation rows above (other hardware: main's own cold here is
 63–67 s against 35.8 s there).
 
 ## Import fixes (branch `importfix`, worker S12, 2026-11-30)
 
-**Self-host** (`TestSelfHostJavaTree`, under both locks on `bocaminipc-1`), `main@cc87681` with its
+**Self-host** (`TestSelfHostJavaTree`, under both locks on the quiet box), `main@cc87681` with its
 own pack against this branch with its pack, alternating, two runs each, load 3.0–5.0 (another
 worker's runs held off by agreement):
 
@@ -3595,7 +3608,7 @@ hoplite and commons-io build as imported; one run each.
 
 ## Branch `testparity`: the test JDK, Spring's no-op, guard's failed format pass (2026-11-30, worker S11)
 
-BocaBox (24 cores, 30 GiB), every run under `/var/tmp/jkd-heavy.lock` (one heavy run on the machine
+The workstation (24 cores, 30 GiB), every run under `/var/tmp/jkd-heavy.lock` (one heavy run on the machine
 at a time), the 1-minute load beside each. Three systems, alternating: **branch** (this branch's
 pack and binaries), **base** (`69869d6`, this branch's base, from `git archive` with its own
 assembled pack: the "before" on the same box and hour), **old** (the Java-only jk 0.60.0 that
@@ -3676,7 +3689,7 @@ The self-host build was not rerun: nothing here is on its path (tests, test keys
 
 ## The Java pack's test run: a JVM per class, a hung test cut, multi-release jars (branch `testrun`, worker S13, 2026-11-30)
 
-All on `bocaminipc-2` (7 CPUs, about 20 GiB, P- and E-cores), one heavy run at a time once worker
+All on the second quiet box (7 CPUs, about 20 GiB, P- and E-cores), one heavy run at a time once worker
 S12's runs there had ended (the box's `flock` files are not shared between the two workers'
 sandboxes; we agreed to wait on each other's processes instead). One-minute load in brackets.
 
@@ -3687,7 +3700,7 @@ sandboxes; we agreed to wait on each other's processes instead). One-minute load
 | before (`main` pack) | hung: `TailerTest.testLongFile` spun 8+ min, old gen 98.75 %, killed by hand | — |
 | one JVM per class, one at a time | 315 s (3.4) | 6272 / 0 / 29 |
 | one JVM per class, half the cores at once (`TestJvms.perClass`: 3) | 156 s (4.6) | 6272 / 0 / 29 |
-| Maven (S9's row, `bocaminipc-1`) | 328.0 s | 6274 / 0 / 26 |
+| Maven (S9's row, the quiet box) | 328.0 s | 6274 / 0 / 26 |
 
 **Self-host** (`TestSelfHostJavaTree`, under the self-host lock), `main@cc87681` with its own pack
 against this branch with its pack, alternating, two runs each (load 2.5–4.8):
@@ -3702,7 +3715,7 @@ against this branch with its pack, alternating, two runs each (load 2.5–4.8):
 Level within the noise, but the warm no-op is 0.02–0.04 s slower on the branch in both rounds
 (**a loss, small and unexplained**: the plan is the same 130 actions from the plan cache; the main
 compile's key now carries an absent `versions` value, and each test JVM gets a watch thread,
-neither of which a no-op runs). Not comparable with S9's `bocaminipc-1` rows (other box).
+neither of which a no-op runs). Not comparable with S9's the quiet box rows (other box).
 
 ## Branch `leaseslearn`: leases that learn (2026-11-30, worker S10, JK-A0T07)
 
@@ -3710,7 +3723,7 @@ neither of which a no-op runs). Not comparable with S9's `bocaminipc-1` rows (ot
 every lease reserves what was declared, as on `main`) against learning on (after), each after a
 *teaching* pass (`JK_RTB_TEACH=1`: a cold build and the whole test suite once, unmeasured, then the
 daemon stopped and the action cache dropped; the journal's memory file is all that is kept). A
-single run each, BocaBox, other workers' runs beside them (load beside each). Reserved: the bytes
+single run each, the workstation, other workers' runs beside them (load beside each). Reserved: the bytes
 the ledger set aside (`Demand.Bytes` summed); resident: the leased processes' sampled resident sets;
 both from jkd's own trace (`JK_LEASE_TRACE`, every 0.5 s; MiB, peak / mean over the command).
 Tree peak: every process of the home, as the runtime-hosts bench samples it.
@@ -3806,7 +3819,7 @@ build on a restarted daemon at 9.9 GiB with no retry. `TestOutOfMemoryRunsAgainW
 
 ## Branch `resolvefix`: resolution, packaging and import for the scoreboard (2026-11-30, worker S16)
 
-**Self-host** (`TestSelfHostJavaTree`, under both locks on `bocaminipc-1`), `main@da1f334` with its
+**Self-host** (`TestSelfHostJavaTree`, under both locks on the quiet box), `main@da1f334` with its
 own pack against this branch with its pack, alternating, two runs each. The box was shared with
 another worker's scoreboard runs that the heavy lock did not hold off (scoreboard ticket 16): load
 6–14, so these walls are not comparable with the quiet rows above (54–56 s cold at load 3–5).
@@ -3832,7 +3845,7 @@ builds as imported and its test JVMs run out of heap (ticket 33).
 
 ## Branch `testjdk`: the tests' JDK fetched, hoplite, mockito-core, Kotlin pins (2026-11-30, worker S17)
 
-All on `bocaminipc-2` (7 CPUs, about 20 GiB), each run from a fresh home; another worker's runs
+All on the second quiet box (7 CPUs, about 20 GiB), each run from a fresh home; another worker's runs
 shared the box part of the time (loads in brackets). One run each unless said; a single run is no
 evidence for a wall.
 
@@ -3935,7 +3948,7 @@ budget's 1 GiB, no climb; the remembered peak at least 500 MiB); `internal/pack`
 
 ## Lint, build variants and build logic (branch `exrows`, worker S19, 2026-11-30)
 
-**Scenarios against the Java-only jk 0.60.0**, BocaBox, the same box and stores: a fresh copy of
+**Scenarios against the Java-only jk 0.60.0**, the workstation, the same box and stores: a fresh copy of
 the jk-examples scenario, the daemon (or the old jk's engine) stopped and its action cache
 emptied, the store warm from a warm-up build; peak is the sum of the resident sets of every
 process naming the private home (daemon, pack host, forked tools), sampled every 0.25 s. Two runs
@@ -3967,7 +3980,7 @@ edit (12.6–13.4 s against 10.2–12.1 s) are slower on base and branch alike: 
 
 ## Branch `walls`: the tests' JDK and dependencies off the build's path, a host's phase reservation (2026-11-30, worker S21)
 
-All on BocaBox (24 cores, 30 GiB) under `/var/tmp/jkd-heavy.lock` (and the self-host lock), other
+All on the workstation (24 cores, 30 GiB) under `/var/tmp/jkd-heavy.lock` (and the self-host lock), other
 workers' runs between mine; one-minute load beside each. "main" is `7acc78c` from a `git archive`
 with its own assembled pack (the e2e self-host check below added to it, so its runs fail on it).
 
@@ -4047,7 +4060,7 @@ cache). `jk guard` over `packs/java/jvm`: `KeyContract` SUITE re-recorded (`fe3e
 
 ## The audit again; `--aot-cache`, features, netty (branch `audit2`, worker S22, 2026-11-30)
 
-**Scenarios against the Java-only jk 0.60.0**, BocaBox, the same box and stores: a fresh copy of
+**Scenarios against the Java-only jk 0.60.0**, the workstation, the same box and stores: a fresh copy of
 the scenario (rewritten for jkd, as written for the Java-only jk), the daemon or engine stopped
 and its `cache` directory removed, the store warm from a warm-up build (not counted); peak is the
 sum of VmRSS of every process whose environment holds the run's `JK_HOME` (daemon or engine, pack
@@ -4093,11 +4106,11 @@ overlap; the edits and the no-op are level.
 
 ## Branch `runnerview`: the test JVM's launch, Vintage class by class (2026-11-30, worker S20)
 
-Tickets JK-3YFP7, JK-29YTA; `docs/scoreboard.md` fixes 33–35. All on `bocaminipc-1`.
+Tickets JK-3YFP7, JK-29YTA; `docs/scoreboard.md` fixes 33–35. All on the quiet box.
 
 **Self-host** (`TestSelfHostJavaTree`, under both locks), this branch with its pack, one run, load
 5.2: cold 63.2 s, tree peak 1,288 MiB; warm no-op 0.43 s; body edit 0.65 s; ABI edit 14.2 s. Against
-branch `testjdk`'s (62.7–62.8 s cold on `bocaminipc-2`, its fresh home downloading the tests' JDK
+branch `testjdk`'s (62.7–62.8 s cold on the second quiet box, its fresh home downloading the tests' JDK
 17) level; this box's quiet rows of branch `resolvefix` (54–56 s cold) predate that download. One
 run: no evidence either way beyond "not worse by more than its noise".
 
@@ -4118,8 +4131,8 @@ its JVM's resident set at most 1.85 GB under `-Xmx1536M`; guava-tests alone → 
 
 The scoreboard's projects through `TestRealProjects`, the Go jk alone, this branch's pack against
 the one before each change (swapped in place between runs, alternating), two runs each, the
-one-minute load beside each. BocaBox; the 7-CPU rows under `taskset -c 0-6` (every process of
-the run, jkd's and the JVMs' `availableProcessors` 7, as on `bocaminipc-2`). Wall and peak are
+one-minute load beside each. The workstation; the 7-CPU rows under `taskset -c 0-6` (every process of
+the run, jkd's and the JVMs' `availableProcessors` 7, as on the second quiet box). Wall and peak are
 the step's (`docs/scoreboard.md` "How it runs").
 
 | project, step | before | after | load |
@@ -4136,7 +4149,7 @@ the test peak is still **94–445 MiB over Gradle's** (the Java-only jk does not
 `kotlinc worker exited 70`). The commons rows are the split (a suite's share of the cores is the
 cores over the plan's suites, never below a quarter; before, the quarter: one JVM on 7 cores);
 their peaks rise with the second JVM (**+20 to +260 MiB**), under the Java-only jk's on
-`bocaminipc-2` (commons-text 17.7 s, 2,782 MiB; commons-collections 62.5 s, 2,275 MiB, main's
+The second quiet box (commons-text 17.7 s, 2,782 MiB; commons-collections 62.5 s, 2,275 MiB, main's
 scoreboard run).
 
 ## Branch `casemem`: jkd's memory and time per test case (2026-11-30, worker S25)
@@ -4181,7 +4194,7 @@ woken only when it waits; and a client may ask for failed cases only (`failedCas
 job/submit and job/attach; jk's renderers do, `-O jsonl` does not). At the peak of a million cases jkd's live heap is 19 MB, 14 of
 them the entries.
 
-**Measured on `bocaminipc-1`** (7 CPUs, 20 GiB; another worker's Java e2e shared it, so the load
+**Measured on the quiet box** (7 CPUs, 20 GiB; another worker's Java e2e shared it, so the load
 is beside each figure). `TestManyTestCases` at 300,000 cases, one member (the first version of the
 test), main and the branch alternating, three rounds each:
 
@@ -4219,7 +4232,7 @@ spends about 31 µs of CPU over several cores and the run 18 µs of wall; a repo
 (the Java pack's) is decoded, encoded for the event and encoded twice for the spills, on one
 goroutine.
 
-**guava on `bocaminipc-1`** (`TestRealProjects/guava$`, guava-testlib and guava-tests, this branch's
+**guava on the quiet box** (`TestRealProjects/guava$`, guava-testlib and guava-tests, this branch's
 jkd with main's Java pack at `de4c329b`, which holds branch `runnerview`, assembled in scratch; the
 harness runs `jk -O jsonl test --continue`; another worker's scoreboard ran beside it, outside this
 lock, loads 1–9):
@@ -4258,7 +4271,7 @@ account for part of it, not measured apart.
 
 ## Branch `testjar`: test modules, nested classes, declared engines (2026-11-30, worker S26)
 
-Tickets JK-7AMX9, JK-JEMQR, JK-QY4HQ, JK-QS0B3; `docs/scoreboard.md` fixes 36–38, tickets 43–49. BocaBox.
+Tickets JK-7AMX9, JK-JEMQR, JK-QY4HQ, JK-QS0B3; `docs/scoreboard.md` fixes 36–38, tickets 43–49. The workstation.
 
 **assertj's test step, A/B** (fresh `JK_HOME` and project copy per round, the store kept; the
 pre-`runnerview` pack against main's, same jk and jkd): peak 2.82, 3.23, 2.86 GiB before against
@@ -4275,12 +4288,12 @@ not measured as a body-edit-then-test wall. The self-host run below is the build
 
 **Self-host** (`TestSelfHostJavaTree`, both locks, one run, load 8–9; the pack before the last
 commit, which changes only members whose tests declare a module): cold 37.3 s, tree peak 1,643 MiB;
-warm no-op 0.35 s; body edit 0.47 s; ABI edit 10.3 s. BocaBox, not `runnerview`'s
-`bocaminipc-1` (63.2 s cold there): not comparable across boxes, no loss visible.
+warm no-op 0.35 s; body edit 0.47 s; ABI edit 10.3 s. The workstation, not `runnerview`'s
+The quiet box (63.2 s cold there): not comparable across boxes, no loss visible.
 
 ## Branch `excludes`: a build's declared test selection, tests on the jar (2026-11-30, worker S29)
 
-Tickets JK-FDN50, JK-JEMQR; `docs/scoreboard.md` fix 39, tickets 50–51. BocaBox (24 cores, 30
+Tickets JK-FDN50, JK-JEMQR; `docs/scoreboard.md` fix 39, tickets 50–51. The workstation (24 cores, 30
 GiB), `TestRealProjects`, the Go jk only after the fix (Maven's reference run once, before),
 every run under `/var/tmp/jkd-heavy.lock`, other workers' runs beside it outside the lock; one run
 per cell: no timing claim beyond "not visibly worse".
@@ -4301,7 +4314,7 @@ test-runner change keys every suite anew once (KeyContract SUITE recorded).
 
 ## Branch `member-wins`: a sibling member serves a published edge onto its coordinate (2026-11-30, worker S33)
 
-Ticket JK-W9QVV; `docs/scoreboard.md` fix 40, ticket 50. BocaBox (24 cores, 30 GiB),
+Ticket JK-W9QVV; `docs/scoreboard.md` fix 40, ticket 50. The workstation (24 cores, 30 GiB),
 `TestRealProjects`, the Go jk only, every run under `/var/tmp/jkd-heavy.lock`, other workers'
 runs beside it outside the lock; one run per cell: no timing claim beyond "not visibly worse".
 
@@ -4323,7 +4336,7 @@ from compilation, import note 23; scoreboard ticket 53, JK-XZP48), as before.
 ## Branch `board`: the clean scoreboard on main `96a567b8` (2026-12-01, worker S30)
 
 `TestRealProjects`, all eighteen, every system (Go jk, the project's own tool, the Java-only jk
-0.60.0), one project at a time from fresh private homes on `bocaminipc-2` (7 CPUs, about 20 GiB,
+0.60.0), one project at a time from fresh private homes on the second quiet box (7 CPUs, about 20 GiB,
 nothing else running: loads 1–5 for the JVM rows, 2–8 for the Go rows), 2026-11-30 22:51 –
 2026-12-01 00:26 UTC; Maven 3.9.11, Temurin 17.0.21, 21.0.12.1 and 25.0.5, Gradle `--no-scan`.
 The table is `docs/scoreboard.md`'s, rendered by `TestRealProjectsTable`; **one run each** (the
@@ -4347,13 +4360,13 @@ the Go jk's jkd had kept indexing beside the first). The test step, Go jk / own 
 The Go rows (test wall, Go jk / `go test`): cobra 3.1 / 2.8 s, go-sqlite3 29.7 / 29.4, sentry-go
 4.5† / 4.3†, caddy 16.1† / 15.2†, helm 45.2 / 43.9† (one timing case of helm's failed under
 `go test` at load 7). Losses and the run's judgment: `docs/scoreboard.md` "What this run says".
-This run is main `96a567b8`, before branches `excludes` and `member-wins` (above, BocaBox): guava's
+This run is main `96a567b8`, before branches `excludes` and `member-wins` (above, the workstation): guava's
 8 failures and mockito-core's 1 here are fixed on main since (guava 1,723,780/0/519, mockito-core
-2,213/0/74 on BocaBox), re-measured on `bocaminipc-2` in branch `board2` (below).
+2,213/0/74 on the workstation), re-measured on the second quiet box in branch `board2` (below).
 
 ## Branch `jdkpick`: the tests' JDK is never older than their line; `-S` reads `extra-src` (2026-11-30, worker S34)
 
-Tickets JK-TP786, JK-P2FBR. BocaBox (24 cores, 30 GiB), guava v33.5.0 imported as
+Tickets JK-TP786, JK-P2FBR. The workstation (24 cores, 30 GiB), guava v33.5.0 imported as
 `TestRealProjects` does (private home and stores, `~/.jdks` linked: temurin 17, 21, 25, 26, 27, no
 24), `jk build -S` then `jk -O jsonl test -m guava,guava-testlib,guava-tests --continue` on the same
 daemon, under `/var/tmp/jkd-heavy.lock`, other workers outside it; one run, the tree peak sampled
@@ -4374,7 +4387,7 @@ the same.
 
 ## Branch `importfacts`: the compiler's source globs and lint as Maven runs it (2026-12-01, worker S41)
 
-Tickets JK-XZP48, JK-179XN. The Fedora desktop (24 visible CPUs, 30 GiB, other workers beside it),
+Tickets JK-XZP48, JK-179XN. The workstation (24 visible CPUs, 30 GiB, other workers beside it),
 each project at its scoreboard tag copied fresh, `jk import` then `jk build -S` from one private home
 per round (a fresh one for "after"), under `/var/tmp/jkd-heavy.lock`; one run each, the one-minute
 load at the start beside each wall. "Before" is main `a71f1e2f` (its pack assembled from main).
@@ -4400,7 +4413,7 @@ built guava answers the two left-out classes (1 match each, syntactic).
 
 The clean scoreboard (main `96a567b8`) recorded the usages answer as not complete after two
 minutes of asking on assertj, guava, mockito and hoplite, and spock-example's as exact with 0 of 3
-sites verified. Reproduced on `bocaminipc-2` with main's product (`85762da1`) and a harness that
+sites verified. Reproduced on the second quiet box with main's product (`85762da1`) and a harness that
 keeps, after every ask, `jk code status` and every process of the run (CPU time, resident set),
 and asks once more in plain text for the completeness line. **Nothing was indexing**: over the
 two minutes jkd's CPU rose 0.4–7 s (the asks' own work) and the pack host's 0.1–1.3 s; no pass
@@ -4441,8 +4454,8 @@ Fixed (each with a test that fails on main's code):
    `TestJavaGraphStaticImportOverloads`: on main's pack 3 ambiguous import rows, not complete).
 
 After, the same harness on this branch's tip (Java pack assembled from it), one run each on
-`bocaminipc-2`, 2026-12-01 03:01–03:41 UTC. **Loads 3–11**: another worker's guava suite ran in
-the neighbouring container on the same Mini PC throughout (guava's own test step took 1,568 s
+The second quiet box, 2026-12-01 03:01–03:41 UTC. **Loads 3–11**: another worker's guava suite ran in
+the neighbouring container on the same host throughout (guava's own test step took 1,568 s
 here against 738 s before). Time to answer is from the first ask after `jk test`; peaks are sampled
 every 250 ms while asking (the background compile a question starts included). Before: the
 reproduction on main's product, quieter (loads 1–2.7), jkd's resident set sampled once per ask.
@@ -4476,7 +4489,7 @@ out, and a package it leaves out whole, are classed no-build and found by `jk co
 
 ## Branch `quarkus`: the Quarkus battery carried (2026-12-01, worker S42)
 
-Fedora desktop (24 cores, 30 GiB), one run each, other workers beside, load 1.6–2.5 (scoreboard run
+The workstation (24 cores, 30 GiB), one run each, other workers beside, load 1.6–2.5 (scoreboard run
 4–5). Fresh private homes and empty stores for every system; wall and peak are the summed resident
 memory of every process of that home, sampled every 250 ms (`/var/tmp` sampler for the jk-examples
 and release-25 rows, `TestRealProjects`' own for the scoreboard row). "lock+build" for the Go jk is
@@ -4526,7 +4539,7 @@ Tickets JK-EGXNS (test-step peaks over the project's own tool and the Java-only 
 this branch) writes each step's processes every 250 ms with their command lines, and the guava
 runs used the same sampler around `jk test` plus JFR on the host and on guava-tests' JVM for 90 s.
 Machines: this box (30 GiB, 24 threads; the scoreboard runs pinned to 7 CPUs with `taskset`, other
-workers beside it) and `bocaminipc-1` (7 CPUs by cgroup, about 20 GiB; another worker's runs
+workers beside it) and the quiet box (7 CPUs by cgroup, about 20 GiB; another worker's runs
 beside some of them: loads stated). Single runs unless said.
 
 **What held each peak on main** (`88709581`, this box, 7 CPUs):
@@ -4535,7 +4548,7 @@ beside some of them: loads stated). Single runs unless said.
 |---|---|---|---|---|
 | commons-io | 2,378 MiB at 1.8 s | Checkstyle 1,075 + SpotBugs 678 + two lint plugin JVMs 113 (all from the *failed* build before) + host 437 + jkd 59 | 657 MiB | Maven 530 + one Surefire fork (`-Xmx25M`) 127 |
 | commons-collections | 1,925 MiB | two test JVMs 1,057 + 521 (2 GiB ceiling each) + host 273 + jkd 57 | 1,658 MiB | fork 1,149 + Maven 508 |
-| jackson-core | 2,092 MiB | test JVMs 1,190 + 530 + host 313 | 3,037 MiB (2,214 vs 1,997 on `bocaminipc-2`) | fork 2,434 + Maven 602 |
+| jackson-core | 2,092 MiB | test JVMs 1,190 + 530 + host 313 | 3,037 MiB (2,214 vs 1,997 on the second quiet box) | fork 2,434 + Maven 602 |
 | gson | 996 MiB at 2.5 s | host 679 compiling the tests (`build -S` compiles none) + test JVMs 254 | 644 MiB | Maven 301 + fork 343 (its run stops at test-jpms: less work) |
 
 Without the lint JVMs commons-io's step is 600–700 MiB all through (host 260, three per-class
@@ -4544,7 +4557,7 @@ test JVMs where Maven forks one (the cold split, as the Java-only jk's: halving 
 wall, commons-collections 46 against Maven's 126 s and the old jk's 59) each growing toward its
 2 GiB ceiling at G1's pace and keeping what a gigabyte test committed.
 
-**guava on main** (`bocaminipc-1`, quiet, loads 1–3, 762 s; the first run at loads 3–9, 932 s):
+**guava on main** (the quiet box, quiet, loads 1–3, 762 s; the first run at loads 3–9, 932 s):
 the step is guava-tests' test compile (37–49 s: `build -S` compiles no tests, Maven's
 `-DskipTests package` did), guava-testlib's JVM (359 s, 559 s of CPU) beside guava-tests' (683 s,
 800 s of CPU), then 33–43 s after the last JVM ends: the host writing 864k results (4 s) and jkd
@@ -4570,7 +4583,7 @@ ends, shares container names in the spool and reads segments by hand; test JVMs 
 plans and the lint tools' JVMs run with `-XX:GCTimeRatio=4 -XX:MinHeapFreeRatio=10
 -XX:MaxHeapFreeRatio=30` (same ceilings).
 
-A/B of those collector settings (`bocaminipc-1`, two rounds alternating, loads 3–8, test step):
+A/B of those collector settings (the quiet box, two rounds alternating, loads 3–8, test step):
 
 | | commons-collections: peak, wall | jackson-core: peak, wall |
 |---|---|---|
@@ -4583,7 +4596,7 @@ settings: 1,273 / 1,237 against 1,001 / 1,015 MiB, 19.5 / 17.3 against 17.1 / 17
 whose suites set their own heap, the settings made guava-testlib's JVM take 503 s of CPU where
 367 sufficed, for the same 1.8 GiB: a suite's own `-Xmx` keeps its build's settings.
 
-**guava after** (`bocaminipc-1`, loads 1–5): **594 s against main's 762, peak 3,393 against 4,950
+**guava after** (the quiet box, loads 1–5): **594 s against main's 762, peak 3,393 against 4,950
 MiB** (Maven on the same box, the scoreboard's reference arm: 473.7 s, 4,591 MiB, guava-testlib
 1:29 and guava-tests 6:20 min). guava-testlib's JVM 175 s (295 s of CPU, was 359
 and 559), guava-tests' 519 s (660 s of CPU, was 683 and 800), the host 345 s of CPU (was 565) and at
@@ -4598,7 +4611,7 @@ The tests themselves are not slower: the runner's class containers add up to 358
 Vintage engine discovering each class through the Platform before it runs (guava-testlib: 29 s in
 its classes, 175 s alive).
 
-**The scoreboard's JVM rows again** (`TestRealProjects`, traced, `bocaminipc-1`, fresh homes, one
+**The scoreboard's JVM rows again** (`TestRealProjects`, traced, the quiet box, fresh homes, one
 project at a time, loads 0.2–4; Temurin 17.0.21 for the tests, 21.0.12.1 and 25.0.5, Maven 3.9.11;
 the jk arm on main's pack first, then this branch's pack with the project's own tool and the
 Java-only jk 0.60.0). Test step, peak and wall; † a failing step (it did other work):
@@ -4624,12 +4637,12 @@ same wall (109.5 / 106.1 → 109.1 s), its test 1,395 MiB (a third run; 1,197 an
 
 ## Branch `import2`: which JDK `jk import` reads a Maven build as; Surefire's `jdkToolchain`; jar and source-set excludes (2026-12-01, worker S44)
 
-Tickets JK-JADQ7, JK-REZ06, JK-7Q6WE, JK-FH06R. BocaBox (24 cores, 30 GiB), the real binaries
+Tickets JK-JADQ7, JK-REZ06, JK-7Q6WE, JK-FH06R. The workstation (24 cores, 30 GiB), the real binaries
 from this branch, the pack assembled from it, private homes and stores, `~/.jdks` linked (temurin
 17, 21, 25, 26, 27), every heavy step under `/var/tmp/jkd-heavy.lock` (other workers' gates queued
 beside it). Single runs; one-minute load in brackets. Before: main `5d88f462` through the same
-binaries (the imports and the guava-gwt jar on BocaBox this session; assertj's figures are main's
-last scoreboard row, `bocaminipc-2`, Maven on temurin-21).
+binaries (the imports and the guava-gwt jar on the workstation this session; assertj's figures are main's
+last scoreboard row, the second quiet box, Maven on temurin-21).
 
 **The rule** (`ImportJdk`): the runtime the project names (`.sdkmanrc` `java=`, `.java-version`,
 `.tool-versions` `java`), else the oldest LTS at or above every compiler level and enforcer
@@ -4645,7 +4658,7 @@ was rejected on the evidence: on this machine it is 25, which is the very cause 
 |---|---|---|
 | assertj: JDK evaluated as | the pack host's (25) | 21 (`assertj-tests`' `maven.compiler.release` 21; its CI builds on 21) |
 | assertj: members | 10 (no groovy, kotlin, osgi) | 13: `assertj-core-groovy`, `-kotlin`, `-osgi` added, as Maven on 21 builds them |
-| assertj: `jk import` | 4.1 s (2.7, `bocaminipc-2`) | 4.0 s (3.5): the reactor is walked twice (once on 17 to read its levels) |
+| assertj: `jk import` | 4.1 s (2.7, the second quiet box) | 4.0 s (3.5): the reactor is walked twice (once on 17 to read its levels) |
 | assertj: `jk build -S` | green, 23.2 s (2.5) | green, 13 members, 21.3 s (3.2), peak 795 MiB |
 | assertj: `jk test` (passed / failed / skipped) | 20,511 / 0 / 36 | 20,480 / 24 / 45, 34.3 s (2.8), peak 3,289 MiB |
 | assertj: Maven on temurin-21 (same run) | 20,498 / 0 / 46 | 20,498 / 0 / 46; build 142.8 s (5.5), test 42.8 s (1.3) |
@@ -4674,7 +4687,7 @@ Losses: the graph answer on assertj is no longer complete (Groovy calls to the o
 second reactor walk (within noise here: 4.0 s).
 
 **Self-host** (`TestSelfHostJavaTree`, both locks, one run at the tip, load 13 against 8–9 for the
-last BocaBox run): cold 36.5 s (37.3), warm no-op 0.34 s (0.35), body edit 0.47 s (0.47), ABI edit
+last the workstation run): cold 36.5 s (37.3), warm no-op 0.34 s (0.35), body edit 0.47 s (0.47), ABI edit
 10.2 s (10.3); tree peak 1,994 MiB against 1,643 MiB: a loss on this run, at a higher load, with
 nothing of this branch on the self-host build's path but the `[java.test] jdk` read (the tree's
 manifests set none).
@@ -4682,11 +4695,11 @@ manifests set none).
 ## Branch `together` (2026-12-01): classes that pass only apart from the split (JK-MRAHG, JK-PAVYR)
 
 `TestRealProjects/assertj` with `JK_E2E_SCOREBOARD_RETEST=1` (a fresh home per run, then `jk test
---rerun` on the same home), the Fedora desktop (24 threads, 30 GiB, other workers beside; load at
+--rerun` on the same home), the workstation (24 threads, 30 GiB, other workers beside; load at
 each step in brackets), single runs, Temurin 17.0.20.1 / 21.0.12.1 / 25.0.4.1 for the tests. Main's
 pack is `main@2097b56e`'s assembled pack (the race is the same on `0552c2ce`); this branch's pack
 is the worktree's. Test step wall, tree peak and counts (Maven 20,498/0/46; the scoreboard row's
-44.8 s and 2.9 GiB are `bocaminipc-1`'s, not comparable with this machine's):
+44.8 s and 2.9 GiB are the quiet box's, not comparable with this machine's):
 
 | run | first test | second test (`--rerun`, same home) |
 |---|---|---|
@@ -4730,7 +4743,7 @@ nothing of this branch on the build's path.
 
 ## Branch `batteries2`: Hibernate and JavaFX carried (2026-12-01, worker S49)
 
-Fedora desktop (24 cores, 30 GiB), one run each, other workers beside: the jk 0.60.0 runs at load
+The workstation (24 cores, 30 GiB), one run each, other workers beside: the jk 0.60.0 runs at load
 3.2–3.6, the Go jk's at 4.5–9.5 (a noisy single run; no claim rests on a small difference). Fresh
 private homes with empty stores, the jk-examples scenarios as on branch `go-jk-pins`; JAVA_HOME
 Temurin 25.0.4 for both. Wall is the command's; peak is the summed resident memory of every process
@@ -4775,7 +4788,7 @@ javafx-desktop, whose lock is not committed). Every `jk build` runs the tests.
 
 `TestRealProjects`, all eighteen, every system (Go jk, the project's own tool, the Java-only jk
 0.60.0), traced (`JK_E2E_SCOREBOARD_TRACE=1`), one project at a time from fresh private homes on
-`bocaminipc-2` (7 CPUs, about 20 GiB, nothing else running: idle at the start, loads 1–5 for the
+The second quiet box (7 CPUs, about 20 GiB, nothing else running: idle at the start, loads 1–5 for the
 JVM rows, 1–8 for the Go rows), 2026-12-01 08:44 – 10:16 UTC; Maven 3.9.11, Temurin 17.0.21,
 21.0.12.1 and 25.0.5, Gradle `--no-scan`. The table is `docs/scoreboard.md`'s, rendered by
 `TestRealProjectsTable`; **one run each**, no harness change. The test step, Go jk / own tool /
@@ -4811,7 +4824,7 @@ is unread. jkd stayed at most 180 MiB resident over guava's 1.7 million cases (s
 ## Branch `testkeys`: the first `jk test` after `jk build` replays (2026-12-01, worker S50)
 
 Tickets JK-AW9NE (the first test after a build ran again) and JK-BV59S (`TestJavaDebugTestJVM`'s
-hang). Fedora desktop (24 threads, 30 GiB), other workers beside, one run per cell, the one-minute
+hang). The workstation (24 threads, 30 GiB), other workers beside, one run per cell, the one-minute
 load in brackets. Fresh private homes and empty stores per system and project (network on, nothing
 seeded); `env -i` with a private `HOME`; walls are the client's. Systems: **main** (`5b35188b`, its
 assembled pack), **tip** (this branch before the rebase onto `60b6e0ed`, its pack), **old** (the
@@ -4884,7 +4897,7 @@ idle-out 1.3 s; against `together`'s last run (36.6 s, 2,052 MiB, 0.39, 0.44,
 ## Branch `noop`: the self-host no-op back under 0.34 s (JK-SDWVW, 2026-12-01)
 
 The warm no-op (`selfhost.noop.wall`) read 0.33–0.34 s on every tip through `5d88f462` and 0.39 s
-from `e550f696` (branch `quarkus`) on. A/B on BocaBox under the heavy and self-host locks, each run
+from `e550f696` (branch `quarkus`) on. A/B on the workstation under the heavy and self-host locks, each run
 started when the 1-minute load was under 3 (it read 3–5 by the no-op), each tree with its own
 assembled pack, rounds alternating:
 
@@ -4929,7 +4942,7 @@ each back-to-back no-op in that window hashes them (the extra no-ops here, 0.14 
 The clean scoreboard (main `60b6e0ed`) left the graph column red on guava, assertj and
 spock-example. Causes, from that run's kept `jk code status`, jkd log and answers, then reproduced
 by e2e fixtures of the projects' own shapes, which fail on main's code (`cda85f77`, its pack
-assembled from it, `bocaminipc-2`) exactly as the projects did:
+assembled from it, the second quiet box) exactly as the projects did:
 
 | project | before (main) | cause |
 |---|---|---|
@@ -4966,7 +4979,7 @@ Fixed (each with tests that fail on main's code):
    one function (`sbGraphVerdict`: complete / not complete: dynamic calls named / not complete), the
    Java-only jk's verdict now beside the Go jk's in the graph cell.
 
-After: the Go jk's rows of the scoreboard on this branch (`bocaminipc-2`, 7 CPUs, one run each,
+After: the Go jk's rows of the scoreboard on this branch (the second quiet box, 7 CPUs, one run each,
 2026-12-01 11:04–11:25 UTC, nothing else running there; `TestRealProjects` with tests, traced,
 pack assembled from the branch). Before: the clean scoreboard's run on the same box (main
 `60b6e0ed`, no graph change since). jkd and tree peaks are sampled every 250 ms while asking.
@@ -4998,7 +5011,7 @@ calls bound here and listed there.
 
 ## Branch `fastpaths`: a replayed test and the no-op after a build (JK-3BPTM, JK-G1B2K, JK-485Y9, 2026-12-01, worker S58)
 
-Fedora desktop (24 threads, 30 GiB), other workers beside; every replay started at a one-minute
+The workstation (24 threads, 30 GiB), other workers beside; every replay started at a one-minute
 load under 3, builds under the heavy lock. Fresh private homes and empty stores per system and
 project (network on); `env -i`, private `HOME`. Systems: **before** (main `79cbe5b3` plus the phase
 trace, which changes nothing), **after** (this branch), **old** (the Java-only jk that
@@ -5113,15 +5126,15 @@ every replayed case through jkd's event path (90 of the 116 ms job).
 ## Branch `stepcost`: what a plugin step costs, and where Quarkus's build wall went (2026-12-01, worker S57)
 
 Tickets JK-WH33T (scoreboard 62: imported lint's build peaks) and JK-ZEN4B / JK-6AB2S (scoreboard 61:
-Quarkus's build wall and peak). Machine `bocaminipc-1` (7 CPUs by cgroup, about 20 GiB, i7-12700H; it
-shares the Mini PC with `bocaminipc-2`, where another worker ran, so the one-minute load is
+Quarkus's build wall and peak). Machine: the quiet box (7 CPUs by cgroup, about 20 GiB, i7-12700H; it
+shares its host with the second quiet box, where another worker ran, so the one-minute load is
 host-wide: 1.9-4.6 on every row), Temurin 25.0.5 for jk's JVMs and the tools, 17.0.21 and
 21.0.12.1 for Maven 3.9.11; `TestRealProjects` with `JK_E2E_SCOREBOARD_TRACE=1` (new: each sample's
 CPU) and `JK_E2E_SCOREBOARD_UNTIL=build` (new: every system stops after its build) for the four
 Commons rows; fresh private homes, one run per cell, main `cda85f77` ("before") and this branch
 ("after") alternated project by project, twice. **Every run met Maven Central's rate limit** on this
 machine's address ("registry rate-limited this machine", a 28-minute cooldown; jkd fails over to
-Google's mirror), as the scoreboard's own run on `bocaminipc-2` did: the lock's walls (the "plan"
+Google's mirror), as the scoreboard's own run on the second quiet box did: the lock's walls (the "plan"
 phase) moved 6-154 s between runs of the same tree; the member's wall (the steps after it) did not.
 
 **What was alive at the peak, before** (pair 1, `b2`; MiB):
@@ -5141,7 +5154,7 @@ the analysis), five of the seven cores. Each tool ran under a `PluginMain -Xmx51
 tool under it, PMD at 836-881 MiB on JDK 17 (its as-imported build fails at Checkstyle, 1,983-2,005
 MiB at its peak).
 
-**Tool JVM flags, each tool alone** (`bocaminipc-1`, the tools' own command lines replayed from a
+**Tool JVM flags, each tool alone** (the quiet box, the tools' own command lines replayed from a
 kept build, two rounds; wall s / peak MiB / CPU s):
 
 | | G1 + `GCTimeRatio=4` (main) | serial + free ratios (now) | serial + C1 | serial + `-Xmn16m` |
@@ -5198,13 +5211,13 @@ s (were 17.7-18.0 and 5.2-5.7), the augmentation 2.2 s.
 - commons-collections' member wall, 9.6-10.0 against 9.3-9.5 s (one Checkstyle step: +0.3-0.5 s,
   not explained by its CPU, 11.3-11.5 against 10.3-10.8 s).
 
-**After the rebase onto main `6ee3d005`** (Fedora desktop, 24 threads, 30 GiB, other workers
+**After the rebase onto main `6ee3d005`** (the workstation, 24 threads, 30 GiB, other workers
 beside; `TestRealProjects/commons-io` with `JK_E2E_SCOREBOARD_UNTIL=build`, one run each,
 alternated): the build as imported in the pack host 18.9 s, 1,520 MiB (load 6.3) and 15.6 s, 1,378
 MiB (5.2); with `JK_PACK_PLUGINS_IN_HOST=0` 22.8 s, 1,685 MiB (5.5) and 15.4 s, 1,594 MiB (4.5).
 The peak holds four JVMs against seven (the three plugin workers gone): 165-215 MiB less, walls
 level. Both arms carry the branch's serial-collector tool flags, so this is the in-host share
-alone; on this machine the tools' heaps are larger than on `bocaminipc-1` (its 1,008-1,018). The
+alone; on this machine the tools' heaps are larger than on the quiet box (its 1,008-1,018). The
 self-host build after the rebase: cold 37.2 s, tree peak 2,151 MiB (load 10.0; main's last 36.3 s,
 2,017), no-op 0.215 s, body edit 0.48 s, ABI edit 10.0 s; alternated with main `6ee3d005` on the
 same machine (load 4.5-7.2), cold tree peaks 2,530, 1,921, 1,876, 1,970 MiB on the branch against
@@ -5215,9 +5228,9 @@ build and after ten (an edit each, each run in the host): 216 and 220 MiB.
 ## Branch `testwall`: guava's and assertj's test walls (2026-12-01, tickets JK-0ZGFY, JK-9S1PZ, JK-6X2VP)
 
 `TestRealProjects/<row>$` (fresh private homes, `JK_E2E_SCOREBOARD_TRACE=1`; the jk arm with
-`JK_E2E_SCOREBOARD_AFTER_TEST=0`, new: the graph question and guard left out) on `bocaminipc-2`
+`JK_E2E_SCOREBOARD_AFTER_TEST=0`, new: the graph question and guard left out) on the second quiet box
 (7 CPUs by cgroup, about 20 GiB; a container on a 20-CPU host whose other container,
-`bocaminipc-1`, ran another worker's scoreboard at the same time: the loads below are the host's),
+The quiet box, ran another worker's scoreboard at the same time: the loads below are the host's),
 one project at a time under that machine's heavy lock, 2026-12-01 12:10–14:07 UTC; Temurin
 17.0.21 / 21.0.12.1 / 25.0.5, Maven 3.9.11. Before is main `6ee3d005`'s pack, after this branch's,
 alternated. Single runs unless said.
@@ -5304,7 +5317,7 @@ more); assertj's wall is unchanged; guava-tests' JVM time against Surefire's (th
 Platform's and the Vintage engine's discovery and jk's listener, the rest); the test compile in
 the test cell (scoreboard ticket 65). Tickets: scoreboard 65–70.
 
-**Verification** (this machine, the Fedora desktop, under the heavy lock, tip `bb630484`, loads
+**Verification** (this machine, the workstation, under the heavy lock, tip `bb630484`, loads
 4–18; the last Java change after it, the cold count's Java sources only, re-verified at `b0aecf48`:
 assemble, guard, its unit tests, the split pack and e2e tests): assemble, guard (no digest to
 record beyond `KeyContract` SUITE `539ef194667a`, recorded from the build's own message),
@@ -5313,7 +5326,7 @@ record beyond `KeyContract` SUITE `539ef194667a`, recorded from the build's own 
 split-race tests all pass. **Self-host** (`TestSelfHostJavaTree`, load 10.9): cold 36.9 s (main's
 last 36.3), no-op 0.202 s (0.198), body edit 0.44 s (0.47), ABI edit 10.4 s (10.5); tree peak
 2,006 MiB. **The pack's own suite** (`scripts/ci/java-pack-tests.sh`, JUnit 5, 17,627 tests, 0
-failed): 114 s, engine peak 7,729 MiB here; on `bocaminipc-2` main's tree 279 s, this branch's 97 s
+failed): 114 s, engine peak 7,729 MiB here; on the second quiet box main's tree 279 s, this branch's 97 s
 with 43 of 48 modules served from the first run's cache (not a comparison: no cold pair was run).
 
 # Third-party plugin: jk-examples' plugins/jk-plugin, the Go jk against the Java-only jk 0.60.0 (2026-12-01)
@@ -5342,7 +5355,7 @@ noisy run each: the Go jk ran at load 7–14 while other workers ran.
 
 ## Branch `batteries3`: Grails and IntelliJ Platform plugins carried (2026-12-01, worker S54)
 
-Fedora desktop (24 cores, 30 GiB), one run each, other workers beside (load per row). Fresh private
+The workstation (24 cores, 30 GiB), one run each, other workers beside (load per row). Fresh private
 homes with empty stores, the jk-examples scenarios as on branch `go-jk-pins`, JAVA_HOME Temurin
 25.0.4 for both. Wall is the command's; peak is the summed resident memory of every process of that
 home, sampled every 250 ms. jk 0.60.0 was run twice: on the scenario's committed lock (its `jk
@@ -5408,7 +5421,7 @@ build`), which is the Go jk's path (it cannot read 0.60.0's lock). Every `jk bui
 
 ## Branch `gorows`: the Go rows against the go command, cold and second run (JK-GHKWG, 2026-12-01)
 
-`bocaminipc-2` (7 CPUs by cgroup, about 20 GiB, i7-12700H), idle at the start (load 0.04), one
+The second quiet box (7 CPUs by cgroup, about 20 GiB, i7-12700H), idle at the start (load 0.04), one
 project at a time under the box's heavy lock, the scoreboard's harness (`TestRealProjects`, the
 reference arm and the trace on, `JK_E2E_SCOREBOARD_SECOND=1`), single runs, jk then `go` per
 project; the one-minute load at each step was 0.8–9.3, the higher ones the steps' own compiles.
@@ -5512,14 +5525,14 @@ holds jk to go's answer for a file outside the module), `TestNotAnsweredByGo`, `
 The tree key costs, on helm's 1,821 entries, 44 ms on first sight and 17–19 ms after (stat
 each entry and memo the content by stamp; files in the racy window are read again), at load 16.
 
-Second-run cells after it, on BocaBox (24 CPUs) at loads 8–16 beside other workers, two passes
+Second-run cells after it, on the workstation (24 CPUs) at loads 8–16 beside other workers, two passes
 (`JK_E2E_SCOREBOARD_REF=1 JK_E2E_SCOREBOARD_SECOND=1`, private caches); jk / go, wall s:
 
 | | no-op build | test again | test a third time | body edit, then test |
 |---|---|---|---|---|
-| cobra, branch before fix 58 (bocaminipc-2) | 0.01 / 0.03 | **0.02** / 0.06 | 0.02 / 0.06 | 0.85, 0.91 / 0.85, 0.90 |
+| cobra, branch before fix 58 (the second quiet box) | 0.01 / 0.03 | **0.02** / 0.06 | 0.02 / 0.06 | 0.85, 0.91 / 0.85, 0.90 |
 | cobra, after | 0.006, 0.016 / 0.040, 0.033 | 0.074, 0.081 / 0.071, 0.059 | **0.014, 0.016** / 0.064, 0.064 | 0.91, 0.99 / 0.87, 0.77 |
-| helm, branch before fix 58 (bocaminipc-2) | 0.01 / 3.74 | 1.23, 1.12 / 1.12, 14.49 | **0.08** / 0.75 | 23.37, 23.36 / 23.22, 23.18 |
+| helm, branch before fix 58 (the second quiet box) | 0.01 / 3.74 | 1.23, 1.12 / 1.12, 14.49 | **0.08** / 0.75 | 23.37, 23.36 / 23.22, 23.18 |
 | helm, after | 0.054, 0.013 / 3.26, 3.68 | 3.27, 1.58 / 0.66, 0.76 | **0.120, 0.075** / 0.67, 0.73 | 24.08, 23.28 / 22.98, 23.09 |
 
 Reading: cobra's second run is now go's own replay, a tie (it was jk's 0.02). Its third
@@ -5545,8 +5558,8 @@ or a database `jk dev` starts, two-frontends' plain `jk run` asking which progra
 `DISPLAY`). Before: Go jk on main `0d45899f`, jk-examples `907caf8`, this machine (loads 2–17,
 the run moved off the heavy lock part-way and resumed). After: this branch (main `60767476` with
 `batteries3`'s Grails and IntelliJ, plus the Android refusal), jk-examples branch `go-jk-0-70`
-(`907caf8` + 2 commits), on `bocaminipc-2` (loads 0.5–1, network-bound) and the three Docker
-scenarios on this machine (`bocaminipc-2` has no Docker).
+(`907caf8` + 2 commits), on the second quiet box (loads 0.5–1, network-bound) and the three Docker
+scenarios on this machine (the second quiet box has no Docker).
 
 | | Go jk before | Go jk after | jk 0.60.0 (bar) |
 |---|---|---|---|
@@ -5589,7 +5602,7 @@ integration suite (6.1 s → 0.1 s). So the two-level test key fixed it but for 
 
 ## Branch `mirrors`: Maven Central's rate limit, requests per host (2026-12-01, worker S69)
 
-Ticket JK-X8A1F. Machine `bocaminipc-1` shared with other workers (one-minute load 12-29 during
+Ticket JK-X8A1F. Machine the quiet box shared with other workers (one-minute load 12-29 during
 the runs: host-wide, single runs, read the walls as rough). `TestRealProjects/commons-text` with
 `JK_E2E_SCOREBOARD_UNTIL=build`, fresh private homes; "before" is this branch's jkd (it counts
 requests per host) with main's Java pack (`0d45899f`), "after" this branch's pack, both with jkd's
@@ -5630,7 +5643,7 @@ Maven 3.9.11's reference build (`-s` private settings, mirror of central at Goog
 
 ## Branch `exactness`: Groovy graph cells after the final-field rule; in-host plugin hardening (2026-12-01, worker S71, JK-6HKDA, JK-P02ZZ)
 
-Fedora desktop (24 threads, 30 GiB, other workers beside; loads 5-17), one run per cell,
+The workstation (24 threads, 30 GiB, other workers beside; loads 5-17), one run per cell,
 `TestRealProjects` from fresh private homes.
 
 | project | question | before (branch `graph3`) | after |
@@ -5762,7 +5775,7 @@ Self-host on this branch's gate (tip `1db36dc2`, load 7 to 10): cold 37.6 s, no-
 
 ## Branch `gofix2`: read sets on the remote tier, and the submitter's stream (2026-12-01, worker S78, JK-E9FP5, JK-0KWRS)
 
-Fedora desktop (24 threads, 30 GiB, other workers beside), e2e harness homes (private, the Java
+The workstation (24 threads, 30 GiB, other workers beside), e2e harness homes (private, the Java
 pack of main `5bb124dd`), `javaapp` plus a suite reading a variable and a data file (10 cases),
 `jk test` client walls after `jk build`, one run each, under the heavy lock (load 5.3).
 
@@ -6307,7 +6320,7 @@ packs/java 256 s), self-host 71 s: cold 37.0 s (load 9.0), no-op 0.102 s, settle
 
 ## Branch `heapnotes`: a test JVM's heap learned, the width of a fresh-JVM-per-class suite (2026-12-02, worker S86, JK-RM596)
 
-`TestRealProjects/<row>$` on `bocaminipc-2` (7 CPUs by cgroup quota on a 20-CPU host shared with
+`TestRealProjects/<row>$` on the second quiet box (7 CPUs by cgroup quota on a 20-CPU host shared with
 another container, P- and E-cores; about 20 GiB; Temurin 17.0.21 / 21.0.12.1 / 25.0.5, Maven
 3.9.11), fresh private homes, `JK_E2E_SCOREBOARD_TRACE=1`, `JK_E2E_SCOREBOARD_AFTER_TEST=0`,
 `JK_E2E_SCOREBOARD_RETEST=1` (the same tests again with `--rerun` on the same home: where a learned
@@ -6396,7 +6409,7 @@ as it is in this harness: 10 of 2,656 cases fail on both trees). Whole test suit
 | second run | 96.0 s / 2,422 MiB / 783 (640) MiB / 631 s | 97.3 s / **2,268** MiB / **665 (353)** MiB / 637 s |
 
 The pinned Java jk's run of the same suite (`scripts/ci/java-pack-tests.sh`, the gate's packtests
-stage on the Fedora desktop, 17,600-odd tests): 117 s, engine peak 6,823 MiB (not this branch's
+stage on the workstation, 17,600-odd tests): 117 s, engine peak 6,823 MiB (not this branch's
 code: the pinned engine runs it).
 
 **The width of commons-io, both axes** (quiet runs only; one JVM per class, 248–249 JVMs):
@@ -6425,13 +6438,13 @@ first run, 16 s (2 JVMs for 3). jackson-core's first run (no note yet) 1,590–1
 1,538–1,563 MiB, over in all three pairs (40–210 MiB) and not attributed: on a first run the only
 change inside its test JVMs is the collector listener (`HeapWatch`); a loss until shown otherwise.
 
-**Verification** (the Fedora desktop, 24 threads, shared; tip `478fc324`): `scripts/ci/gate.sh
+**Verification** (the workstation, 24 threads, shared; tip `478fc324`): `scripts/ci/gate.sh
 assemble guard checks suites selfhost packtests` under the heavy lock, every stage rc 0 (load
 8–17): self-host cold 38.3 s, tree 2,054 MiB, no-op 0.106 s, body edit 0.39 s, ABI edit 11.4 s (load
 9.6); packtests 117 s, engine peak 6,823 MiB. `KeyContract` SUITE recorded `a05a8eee45c0` from
 the guard's own message. Outside the lock: `TestJava(Quarkus|PluginSpringBoot|Hibernate|JavaFX|
 Lint|ThirdPartyPlugin|Grails|SplitRace)` pass (9 tests); `go test ./packs/java/...` on
-`bocaminipc-2` pass (the split, race, ladder, lease and heap tests among them).
+The second quiet box pass (the split, race, ladder, lease and heap tests among them).
 
 ## Branch `jdkrange`: a folded `<jdk>` profile holds the tests to its range; the trust list from jkd (2026-12-02, worker jdkrange; JK-Z0707, JK-Q69V6)
 

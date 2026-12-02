@@ -43,7 +43,7 @@ Maven's per-module Surefire summaries (its XML reports undercount: one file per 
 which every subclass of an abstract test overwrites); Gradle's XML reports; `go test -json`'s
 test events.
 
-Machine: `bocaminipc-1` (a podman box on the Mini PC: 7 CPUs by cgroup over 20 visible, about 20
+Machine: the quiet box (a podman box on a shared host: 7 CPUs by cgroup over 20 visible, about 20
 GiB; i7-12700H, P- and E-cores), the reference JDKs Temurin 17.0.21 and 25.0.5. Other workers ran
 on the same box; each step's one-minute load is in its JSON and stated where it was high. **Every
 cell is one run**: a timing comparison of one run is no evidence; the walls say where to look.
@@ -52,7 +52,7 @@ cell is one run**: a timing comparison of one run is no evidence; the walls say 
 
 One run of all eighteen on main `60b6e0ed` (jk, jkd and the Java pack as merged), every cell from
 `TestRealProjects`'s results and rendered by `TestRealProjectsTable`, no cell by hand and none
-carried from another branch (branch `board2`, worker S52). Machine `bocaminipc-2` (7 CPUs by
+carried from another branch (branch `board2`, worker S52). Machine the second quiet box (7 CPUs by
 cgroup, about 20 GiB, i7-12700H), 2026-12-01 08:44 – 10:16 UTC, one project at a time under the
 box's heavy lock, nothing else running there (idle at the start, load 0.05; loads 1–5 on the JVM
 rows, 1–8 on the Go rows, the higher ones their own compiles); the reference JDKs Temurin 17.0.21,
@@ -111,7 +111,7 @@ compressed with zstd: the renderer reads an events file only for a failing test 
   compiler-excluded guava-gwt files are read as "changed since its last build or did not compile",
   ticket 60), spock-example (3 sites, all inferred: Groovy, ticket 14). mockito and hoplite are now
   complete, after 4 asks (16 s) and 12 asks (55 s).
-  Since branch `graph3` (the Go jk's rows re-run, `bocaminipc-2`): all three exact and complete
+  Since branch `graph3` (the Go jk's rows re-run, the second quiet box): all three exact and complete
   (guava after 4 asks, 23 s; assertj 3.2 s; spock-example 0.02 s), mockito and hoplite still complete
   (5 asks 21.5 s, 12 asks 55 s); tickets 14, 56 and 60 fixed (`e2e/BENCH.md`, "Branch `graph3`"). The table above stays main's run: the next full run renders these rows, with the Java-only jk's verdict beside the graph cell.
 - **Loses to the project's own tool on wall:** guava's test 588.8 against Maven's 474.2 s (1.24×,
@@ -204,7 +204,7 @@ Each row's cause as the earlier branches found it, in one line (the numbers are 
   which jk's root scan runs as classes of their own and reports skipped (59 cases; Surefire's run
   lists 8 of them); the 32 passed more are unread (ticket 32). Since branch `testjar` (fix 37) they
   are left out as Surefire and Gradle leave them: 20511/0/36 against Maven's 20479/0/44; the peak
-  loss does not reproduce on BocaBox (ticket 43).
+  loss does not reproduce on the workstation (ticket 43).
 - **guava** (without guava-gwt, which `mvn package` cannot build either): builds as imported,
   Error Prone in (fix 18, its processor path's own Guava) and compiled against the build JDK as
   Maven does (fix 19: `sun.misc.Unsafe`, the JDK 9 APIs, and guava-tests' `sun.security.jca`);
@@ -230,7 +230,7 @@ Each row's cause as the earlier branches found it, in one line (the numbers are 
   2213/1/74 against Gradle's 2199/0/75; the one failure asserts the dispatcher class is not on the
   classpath (Gradle's jar excludes it and mockito tests the jar; jk tests the classes, where it
   stays; ticket 41). Since branch `audit2` (a sibling's `fixtures = true` builds in a jkd workspace, JK-WY3W8),
-  by hand from a seeded home on BocaBox: every module imports and its 22 members build (19.9 s);
+  by hand from a seeded home on the workstation: every module imports and its 22 members build (19.9 s);
   `jk test --continue` 2,422/20/96 in 41.4 s, 2.6 GiB peak (load 10.7): mockito-errorprone's 14
   need Gradle's `--add-exports jdk.compiler/…` test `jvmArgs` (not imported), 4 of
   mockito-junit-jupiter's `StrictnessTest`, OsgiTest's initialization, and mockito-core's one. Since
@@ -242,7 +242,7 @@ Each row's cause as the earlier branches found it, in one line (the numbers are 
   `jvmToolchain(11)`, jk on 17 or later; the import says so), 4 more as Gradle's own (20). Since
   branch `testjdk`: Gradle's 263/4/0, on a JDK 17 jkd downloads with `java.base` opened (the level
   is 8) and kotest's `withEnvironment` writing jk's environment view (fix 30). hoplite-aws-kotlin does
-  not resolve (23). Since branch `audit2`, by hand on BocaBox: hoplite-aws-kotlin builds (a pin a
+  not resolve (23). Since branch `audit2`, by hand on the workstation: hoplite-aws-kotlin builds (a pin a
   member holds only through a sibling is a floor in its own solve, JK-3H99T), the whole workspace
   builds after a `-m` build (24 members; the lock a partial plan wrote is no longer read frozen,
   which was this row's guard failure), and the four scored modules pass 267/0/0 in 26.1 s, 4.4 GiB
@@ -250,8 +250,8 @@ Each row's cause as the earlier branches found it, in one line (the numbers are 
 - **spock-example**: green, Gradle's 40 cases since fix 17; the graph's Groovy answer inferred only (14).
 - **cobra**, **go-sqlite3**, **helm**: green, the graph answer exact and complete on the first ask
   after `jk test` (branch `gofirst`); test walls 1.05–1.27× `go test`'s (cobra's 0.4 s on 1.5 s),
-  helm's peak below `go test`'s. The Go rows were measured again on BocaBox (24 CPUs, branches
-  `gowall` and `gofirst`, below), not `bocaminipc-1`; one run each.
+  helm's peak below `go test`'s. The Go rows were measured again on the workstation (24 CPUs, branches
+  `gowall` and `gofirst`, below), not the quiet box; one run each.
 - **sentry-go**: fails what `go test` fails here (`TestKeepAlive`, a connection-reuse check) after
   fix 4; the graph answer exact and complete since branch `gowall`.
 - **caddy**: fails what `go test` fails here (59 against 60, the integration tests that need fixed
@@ -271,7 +271,7 @@ Before is the first run of each row (Go jk at `main@e9ca266`'s code), after is t
 
 **Fix 5, measured.** caddy and helm, the Go jk's `build -S` then `test --continue`, alternating jkd
 without and with the change (`JK_E2E_BIN`, two rounds each, a fresh home each time), on
-`bocaminipc-1` beside another worker's runs (one-minute load in brackets). Peak: the sum of every
+The quiet box beside another worker's runs (one-minute load in brackets). Peak: the sum of every
 process the run started, and what held most of it at that instant.
 
 | | test wall | test peak | at the peak | build wall |
@@ -287,7 +287,7 @@ The same cases pass and fail before and after. Half the peak and 30–50% off th
 a loss** against `go test` (caddy 1.3–2.4× its wall and 1.7–1.9× its peak, helm 1.6–2.0× and 1.7×),
 and helm's `jk build -S` is twice `go build ./...`'s (ticket 12). The pack runs one `go test` per package; whether one invocation over the member's packages would share the links and vets as `go test ./...` does is unread.
 
-Fixes 6 to 11 (branch `importfix`, worker S12, 2026-11-30, the Go jk only, `bocaminipc-1`; gson's
+Fixes 6 to 11 (branch `importfix`, worker S12, 2026-11-30, the Go jk only, the quiet box; gson's
 row at load 15, S13's runs beside it):
 
 | fix | what | rows it moved | where | test |
@@ -299,7 +299,7 @@ row at load 15, S13's runs beside it):
 | 10 | `module-info.java` below 9 written `java = 9`; `maven.compiler.testRelease` as `[javac.test] release`; `-Xlint:-exports` where Maven's compile excluded the descriptor | gson: `-source 8` modules, then `-Werror` → builds | `PomImporter`, `PluginFacts.testLevel` | `PomLevelImportTest` |
 | 11 | kotlinc `-jvm-target 1.8` for Java 8; a compiler plugin's exception a protocol diagnostic; Kotlin pins below 2.0 raised to 2.0.21 and kotlinc at the stdlib's `-api-version` | hoplite: kotlinc exit 70 with no diagnostic → builds, 241/26 | `KotlinCompiler`, `CompilerProtocol`, `ImportedKotlin`, `KotlinResolver`, `PH/Langs.java` | `CompileSpecTest`, `CompilerProtocolTest`, `ImportedKotlinTest` |
 
-Fixes 12 to 17 (branch `testrun`, worker S13, 2026-11-30, measured by hand on `bocaminipc-2`):
+Fixes 12 to 17 (branch `testrun`, worker S13, 2026-11-30, measured by hand on the second quiet box):
 
 | fix | what | rows it moved | where | test |
 |---|---|---|---|---|
@@ -308,9 +308,9 @@ Fixes 12 to 17 (branch `testrun`, worker S13, 2026-11-30, measured by hand on `b
 | 14 | The javadoc of a member read its own classes and packages, not its siblings' classes: guava-testlib's failed on every guava type | guava-testlib javadoc | `PH/Shipping`, `PH/Planner` | `TestJavaMultiReleaseJar` (build), guava by hand |
 | 15 | Tests that live only in `[test] extra-src` were never compiled or run (the plan looked at the layout's test root only), and the import never mapped a `<testSourceDirectory>` no jk layout has: guava-tests (`test/`) ran nothing, exit 0 | guava-tests: no tests → test compile | `PH/MemberActions`, `mvn/PomImporter` | `TestJavaTestsOnlyInExtraSrc`, `PomTestPluginImportTest` |
 | 16 | The Vintage engine followed a `junit:junit` declared in a test scope only; guava-testlib declares it as a main dependency (its helpers are JUnit 4), and its test JVM exited 70 with no engine | guava-testlib: no engine → 98,200 passed | `resolver/TestEngines` | `TestEnginesTest` |
-| 17 | A Spock data-driven feature (a JUnit Platform `CONTAINER_AND_TEST`) was counted as a case beside its iterations; jk's `ResultAggregator` counted `TEST` nodes only. Now one that passed with cases under it is their container | spock-example: 45 → 40 cases, Gradle's 40 | `PH/CaseRun` | `CaseRunTest`, `TestRealProjects/spock-example` on `bocaminipc-2` |
+| 17 | A Spock data-driven feature (a JUnit Platform `CONTAINER_AND_TEST`) was counted as a case beside its iterations; jk's `ResultAggregator` counted `TEST` nodes only. Now one that passed with cases under it is their container | spock-example: 45 → 40 cases, Gradle's 40 | `PH/CaseRun` | `CaseRunTest`, `TestRealProjects/spock-example` on the second quiet box |
 
-Fixes 18 to 27 (branch `resolvefix`, worker S16, 2026-11-30, the Go jk on `bocaminipc-1`; rows
+Fixes 18 to 27 (branch `resolvefix`, worker S16, 2026-11-30, the Go jk on the quiet box; rows
 re-run there through `TestRealProjects` with Maven 3.9.11, the one-minute load in each row; worker
 S17's hoplite runs shared the box, the heavy lock not serializing them, ticket 16):
 
@@ -327,7 +327,7 @@ S17's hoplite runs shared the box, the heavy lock not serializing them, ticket 1
 | 26 | Gradle's `test { forkEvery = n }` was not imported (ticket 27): the model query exports it (a `long` before Gradle 9, a `Property<Long>` since) as `[java.test] classes-per-jvm = n` | — | `jk-import-model.init.gradle`, `GradleModel`, `GradleModuleSettings` | `GradleModelImporterTest`, `TestJavaImportGradleBuild` (Gradle 9.7.1) |
 | 27 | A member planned alone (`jk build -m guava`) left its `name.workspace = true` references as `workspace:` packages: the catalog was folded only when a sibling was passed | `jk build -m guava`: resolve fails → resolves | `WorkspaceMerge.applyToModuleCarrying` | `WorkspaceMergeTest` |
 
-Fixes 28 to 32 (branch `testjdk`, worker S17, 2026-11-30, the Go jk only, `bocaminipc-2`, load 2–10;
+Fixes 28 to 32 (branch `testjdk`, worker S17, 2026-11-30, the Go jk only, the second quiet box, load 2–10;
 the rows' reference cells re-run there too):
 
 | fix | what | rows it moved | where | test |
@@ -338,7 +338,7 @@ the rows' reference cells re-run there too):
 | 31 | A Gradle `Copy` of main's own compiled files into a source set output dir is `[java.resources] from-classes`, laid down after javac; other writers of output dirs are named | mockito-core 404/1825/58 → 2213/1/74 | `GradleOutputDirs`, the model script, `PackWorkerMain.copyClassResources` | `GradleOutputDirsTest`, `ClassResourcesTest` |
 | 32 | Kotlin pins below 2.0 move to what Gradle resolves, at least 2.0.21; `jk import` passes `--no-scan` (mockito's Develocity published a build scan on every import) | — | `ImportedKotlin.raisePins`, `GradleModelQuery` | `ImportedKotlinTest` |
 
-Fixes 33 to 35 (branch `runnerview`, worker S20, 2026-11-30, the Go jk on `bocaminipc-1`, every
+Fixes 33 to 35 (branch `runnerview`, worker S20, 2026-11-30, the Go jk on the quiet box, every
 row's reference as the table says; `main@7acc78c1`'s pack as "before", A/B on the same box):
 
 | fix | what | rows it moved | where | test |
@@ -347,7 +347,7 @@ row's reference as the table says; `main@7acc78c1`'s pack as "before", A/B on th
 | 34 | AssertJ's soft assertions append "at <first frame>" skipping the JDK's, `org.junit.`'s, Surefire's and IDE runners' frames; below JUnit's frames the first was `cc.jumpkick.testrunner.LauncherPath.runOneShot` (49 assertj-core cases, ticket 30). Every launcher execute now runs on one thread named `main` (as Surefire's) whose stack below the Platform is the JDK's alone: the call is a `LambdaMetafactory` class bound straight to `Launcher.execute`, a hidden class whose frame no stack trace shows. While a plan executes the thread's context loader is the application's (Spring Data proxies a non-public repository interface in it; the runner's loader failed two assertj-core-spring-boot cases on the way) | assertj-core: 49 failures → 0 | `test-runner` `TestThread` | `TestThreadTest`, `TestJavaRunnerOutOfTheTestsView` |
 | 35 | The test JVM's class path held jk's runner jar (the plugin SDK and host classes in it) and every launcher and engine row `jk lock` adds: assertj's TestNG suite asserting `org.opentest4j` is absent found the TestNG engine's (ticket 31). The tests' class path is now what the build declared plus one boot class (`TestBoot`, as Surefire's booter): it starts the runner in a loader below the tests', with jk's runner jar and the rows only the added launcher and engines reach (`ClasspathResolver.testRunnerOnlyRows`: never a row the module's own declarations or a sibling reach; the Jupiter jk adds to a module that declares no test dependency stays the tests') | assertj-core-testng-with-junit4: 1 failure → 0 | `ClasspathResolver`, `PH/Resolutions`, `PH/CaseLaunches`, `PH/CaseRun`, `PH/TestBootFiles`, `test-runner` `boot/TestBoot` | `TestRunnerOnlyRowsTest`, `TestJavaRunnerOutOfTheTestsView` |
 
-Fixes 36 to 38 (branch `testjar`, worker S26, 2026-11-30, the Go jk on BocaBox, loads 3–8; Gradle's
+Fixes 36 to 38 (branch `testjar`, worker S26, 2026-11-30, the Go jk on the workstation, loads 3–8; Gradle's
 own classpath and selection read from a copy of mockito with Develocity removed, `--no-scan`):
 
 | fix | what | rows it moved | where | test |
@@ -358,7 +358,7 @@ own classpath and selection read from a copy of mockito with Develocity removed,
 | 39 | Surefire's `<includes>`/`<excludes>` were rows (a `%regex[...]` not even an exclude) and a POM's own excludes, which replace Surefire's default `**/*$*`, did not make nested classes run; Gradle's test `include`, a test classpath holding the project's jar (`java-test-fixtures`) and `jar { exclude(...) }` were not read. Now `[java.test] include-classes` (Surefire's defaults where a POM declares only excludes), `exclude-classes` with `regex:` patterns over the binary name, `nested-classes`, `on-jar` (the tests read the member's jar) and `[java.jar] exclude` (globs over entry paths), each honoured by the pack (JK-FDN50, JK-JEMQR; branch `excludes`, worker S29) | guava 1,723,824/8/520 → 1,723,779/1/519 (Maven 1,723,780/0/519); mockito-core 2213/1/74 → 2213/0/74, exit 0 | `mvn/TestPlugins`, `gradle/GradleModuleSettings`, the model script, `ManifestBuildTable`, `ManifestJar`, `test/JUnitClassFilter`, `test/ForkSpec`, `testrunner/MemberClasses`, `PH/CaseLaunches`, `PH/PackageActions`, `PH/JarExcludes` | `PomTestPluginImportTest` (guava's POM), `GradleModelImporterTest`, `JUnitClassFilterTest`, `MemberClassesTest`, `JarExcludesTest`, `JkBuildParserProjectTest`, `TestJavaDeclaredTestClassSelection`, `TestJavaTestsReadTheJar` (both fail on main's pack) |
 | 40 | The pack host solves each member on its own, and that solve served only the member's own coordinate from the workspace: guava-tests reaches the member guava through guava-testlib, while Truth, Caliper, Jimfs and Dagger's POMs ask for `com.google.guava:guava`, so a published `guava-33.4.8-jre.jar` sat on its test class path behind the member's classes, and `WriteReplaceOverridesTest` loaded `ImmutableMultisetGwtSerializationDependencies`, a class only that jar has. The siblings a member reaches over its workspace dependencies (main and test) now serve such edges in its main and test graphs, as Maven's reactor and Gradle's project substitution do (the processor path keeps the published tool's, fix 18); a lock written before, read frozen, drops those rows from the same classpaths (JK-W9QVV, branch `member-wins`, worker S33) | guava 1,723,779/1/519 → 1,723,780/0/519, Maven's exactly | `resolver/LockOrchestrator.withSiblingModules`, `PH/Resolutions` | `LockOrchestratorWorkspaceSubstitutionTest`, `ResolutionsTest`, `TestJavaSiblingServesTransitiveEdge` |
 
-Fixes 41 and 42 (branch `importfacts`, worker S41, 2026-12-01, the Go jk on the Fedora desktop, one
+Fixes 41 and 42 (branch `importfacts`, worker S41, 2026-12-01, the Go jk on the workstation, one
 run each, loads 2–6; Maven 3.9.11 on Temurin 17 for the reference lint, from a private repository):
 
 | fix | what | rows it moved | where | test |
@@ -377,7 +377,7 @@ repository, Temurin 17): commons-text pass (0 Checkstyle violations) in 78 s, co
 (warm repository), the reference green, so the failures were jk's. JK-179XN's question of which
 phase lint belongs in (build, `jk guard` or a verify) is left to the owner (ticket 54).
 
-Fixes 43 to 46 (branch `import2`, worker S44, 2026-12-01, the Go jk on BocaBox, single runs; `e2e/BENCH.md` "Branch `import2`"):
+Fixes 43 to 46 (branch `import2`, worker S44, 2026-12-01, the Go jk on the workstation, single runs; `e2e/BENCH.md` "Branch `import2`"):
 
 | fix | what | rows it moved | where | test |
 |---|---|---|---|---|
@@ -394,7 +394,7 @@ skipped against 20,498 / 0 / 46. Equal module by module except `assertj-core` (1
 `integration-test`; jk runs its 7 on the class path, 6 pass). The graph answer is exact but no
 longer complete: 291 calls in the Groovy module's three files are matched by name (ticket 56).
 
-Fix 47 (branch `together`, worker S48, 2026-12-01, the Fedora desktop, single runs; `e2e/BENCH.md` "Branch `together`"):
+Fix 47 (branch `together`, worker S48, 2026-12-01, the workstation, single runs; `e2e/BENCH.md` "Branch `together`"):
 
 | fix | what | rows it moved | where | test |
 |---|---|---|---|---|
@@ -414,7 +414,7 @@ Tickets JK-4X356, JK-WW689, JK-YH35Y, JK-7G5MD, JK-2MH5A. Where the time went an
 | 10 | A usages answer counts only the packages that can use the target's; a file the pack answers with an exact fragment holding no fact (`_example/`) counts as one no build compiles | `internal/graph/query`, `internal/graphsvc/nobuild.go` | `TestUsagesCompletenessPerPackage`, `TestNoFactsFileIsNoBuild` |
 | 11 | The exact pass the refresh after a build starts yields to the workspace's builds (it compiled beside `jk test`: two `cc1` of the sqlite amalgamation at go-sqlite3's peak) | `internal/graphsvc/yield.go`, `internal/front` | `TestBackgroundPassYieldsToJobs` |
 
-Measured on BocaBox (Ryzen 9 7900X, 24 CPUs, 30 GiB) beside other workers (one-minute load in
+Measured on the workstation (Ryzen 9 7900X, 24 CPUs, 30 GiB) beside other workers (one-minute load in
 brackets), a fresh home per run: `main` once, the branch twice, `go build ./...` and `go test
 ./...` beside them; peaks are the process tree's.
 
@@ -440,7 +440,7 @@ fetches the test-only modules on a cold module cache, and jkd's start); helm's t
 
 ## Branch `gofirst` (2026-11-30): helm's test gap, the first answer, the build's listing
 
-Tickets JK-1QMM2, JK-T2J6X, JK-YHZRV (and the flakes JK-WYP0Q, JK-PKE6F). Measured on BocaBox
+Tickets JK-1QMM2, JK-T2J6X, JK-YHZRV (and the flakes JK-WYP0Q, JK-PKE6F). Measured on the workstation
 (24 CPUs; this worker's group capped at 10 GiB) beside other workers, a fresh home and build cache
 per run, helm's module cache warm and shared (the rows below the table: empty), one-minute load in
 brackets; walls and peaks of the process tree as the table's (`treepeak`, 100 ms).
@@ -513,7 +513,7 @@ JK-PKE6F passed 3 times each beside a 24-thread burner (load 26) and beside a 4 
 
 ## Branch `testwall` (2026-12-01): guava's test step, assertj's
 
-Tickets JK-0ZGFY, JK-9S1PZ, JK-6X2VP; measured on `bocaminipc-2` (`e2e/BENCH.md`, "Branch
+Tickets JK-0ZGFY, JK-9S1PZ, JK-6X2VP; measured on the second quiet box (`e2e/BENCH.md`, "Branch
 `testwall`"; `docs/design/leases.md` section 14).
 
 | fix | what | where | test |
@@ -532,7 +532,7 @@ Kotlin compile is not the cause) and its one test JVM (tickets 68, 69).
 
 ## Branch `gorows` (2026-12-01): the Go rows against the go command, cold and second run
 
-Ticket JK-GHKWG; measured on `bocaminipc-2` (`e2e/BENCH.md`, "Branch `gorows`", with the
+Ticket JK-GHKWG; measured on the second quiet box (`e2e/BENCH.md`, "Branch `gorows`", with the
 timelines and the before/after table; `internal/gopack/BENCH.md`, the cache program's A/B). The
 rendered table above stays main's run.
 
@@ -549,7 +549,7 @@ After (two runs, jk / go): no-op build 0.01 s everywhere against 0.03–0.05 (li
 (caddy) and 3.7 s (helm, whose `go build ./...` links again every time); the tests again over an
 unchanged tree 0.01–0.02 against 0.06 (cobra, go-sqlite3), helm's third run 0.08 against 0.75;
 cold builds and tests within noise but helm's build in one run of two (+1.1 s) and caddy's build
-(+0.5, +2.7 s at uneven load); helm's build peak 1,291–1,307 against 1,248–1,266 MiB. After fix 58 (BocaBox, loads 8–16, two
+(+0.5, +2.7 s at uneven load); helm's build peak 1,291–1,307 against 1,248–1,266 MiB. After fix 58 (the workstation, loads 8–16, two
 runs): cobra's test again 0.074–0.081 against 0.059–0.071 (go's own replay, kept), a third time
 0.014–0.016 against 0.064; helm's third 0.075–0.120 against 0.67–0.73, its second 1.6–3.3 against
 0.66–0.76 (ticket 77).
@@ -576,9 +576,9 @@ runs): cobra's test again 0.074–0.081 against 0.059–0.071 (go's own replay, 
     `gowall` made every Go row's answer exact and complete; on main too). The question arrives
     before the refresh after the build (`afterJob`) has started the exact pass; 3 s later it is
     exact. A question could wait for that refresh when a build of the workspace has just ended.
-14. **Groovy: a Spock project's usages are inferred only.** spock-example: `Publisher.send` answers 3 sites, all inferred, 'not complete' (Groovy's dynamic calls are inferred, `docs/parity.md`); the case counts differed from Gradle's (45 against 40): fix 17. Reproduce: `JK_E2E_SCOREBOARD=<dir> JK_E2E_NETWORK=1 go test ./e2e -count=1 -timeout 0 -v -run 'TestRealProjects/spock-example$'`. **Fixed on branch `graph3`** (JK-3NRXM): `def pub = new Publisher()` is a field written once from a constructor call, so `pub.send(...)` binds; 3 of 3 bound, exact and complete (0.02 s, 1 ask, `bocaminipc-2`); a call left dynamic is named ("N calls are dynamic Groovy (resolved at run time)"). The Java-only jk lists the 3 as inferred, not complete: the same rule (both judged by `sbGraphVerdict`), the calls bound here.
+14. **Groovy: a Spock project's usages are inferred only.** spock-example: `Publisher.send` answers 3 sites, all inferred, 'not complete' (Groovy's dynamic calls are inferred, `docs/parity.md`); the case counts differed from Gradle's (45 against 40): fix 17. Reproduce: `JK_E2E_SCOREBOARD=<dir> JK_E2E_NETWORK=1 go test ./e2e -count=1 -timeout 0 -v -run 'TestRealProjects/spock-example$'`. **Fixed on branch `graph3`** (JK-3NRXM): `def pub = new Publisher()` is a field written once from a constructor call, so `pub.send(...)` binds; 3 of 3 bound, exact and complete (0.02 s, 1 ask, the second quiet box); a call left dynamic is named ("N calls are dynamic Groovy (resolved at run time)"). The Java-only jk lists the 3 as inferred, not complete: the same rule (both judged by `sbGraphVerdict`), the calls bound here.
 15. **commons-lang: the test step 196–235 s against Maven's 166 s.** No heap climb; `FastDateParser_TimeZoneStrategyTest` takes 83 s against Maven's 34 s: the pack's test JVM sees more locales (S1's finding: more cases). Both fail the same 9 `FastDatePrinterTimeZonesTest` cases on this machine's JDK 17 (America/Edmonton, MDT against MST): not jk's. Reproduce: `JK_E2E_SCOREBOARD=<dir> JK_E2E_NETWORK=1 go test ./e2e -count=1 -timeout 0 -v -run 'TestRealProjects/commons-lang$'`.
-16. **Measurement: the heavy lock does not serialize workers on bocaminipc-1.** Another worker's `flock /var/tmp/jkd-heavy.lock` held a lock on a different mount (device 00:57) than this one's (00:5a): their runs and these ran at once (loads to 51 after 03:55 UTC). Rows measured then say so by their load. 
+16. **Measurement: the heavy lock does not serialize workers on the quiet box.** Another worker's `flock /var/tmp/jkd-heavy.lock` held a lock on a different mount (device 00:57) than this one's (00:5a): their runs and these ran at once (loads to 51 after 03:55 UTC). Rows measured then say so by their load. 
 17. (fixed on branch `resolvefix`, fix 20) **gson: `*IT` classes run in the default suite.** The import declares `[java.test.suites.integration] classes = ["IT*", "*IT", "*ITCase"]`, yet `jk test` ran `ShrinkingIT` and `OSGiManifestIT` (14 failures needing `verify`'s ProGuard, R8 and bnd output). Reproduce: `-run 'TestRealProjects/gson$'`.
 18. (fixed on branch `resolvefix`, fix 21) **Maven import: protobuf-maven-plugin `test-compile` (test protos) not imported.** gson's `proto` member: 'package com.google.gson.protobuf.generated does not exist' in its test compile.
 19. (fixed on branch `resolvefix`, fixes 22 and 23) **`jk guard` on gson: 'not formatted: still formatting after 577 ms'.** Unread.
@@ -638,12 +638,12 @@ runs): cobra's test again 0.074–0.081 against 0.059–0.071 (go's own replay, 
     host's free memory when it starts (`internal/pack/sizing.go` `offerFor`), so under memory
     pressure a build may need a second worker without any failure to share;
     `TestJavaFreshFactsKotlin` asks at most 10 times a second apart while "jkd is compiling".
-    Branch `runnerview` (`bocaminipc-1`, load 8–12): `TestMCPMergedToolsOnJava` (its guard and deny
+    Branch `runnerview` (the quiet box, load 8–12): `TestMCPMergedToolsOnJava` (its guard and deny
     lanes exit 1 without naming their sites) and `TestJavaForceCompilesEverything` failed once each
     in a full `./e2e ./packs/java/...` run and pass alone, on this branch's pack and on `main`'s.
 37. (not seen in branch `board2`'s run on `60b6e0ed`: jkd at most 180 MiB resident over guava's whole 589 s test step, the step green) **jkd: about 6–8 KB resident per test case; guava's 1.7 million cases kill it.** With the test
     JVMs flat (fix 33), jkd itself grew to 7.5 GiB on guava's two members and was killed by
-    `bocaminipc-1`'s 10 GiB memory cgroup (`oom-kill ... task=jkd ... anon-rss:10126440kB`),
+    the quiet box's 10 GiB memory cgroup (`oom-kill ... task=jkd ... anon-rss:10126440kB`),
     the job ending "jkd exited before it answered"; guava-tests alone (865k cases) took it to
     6.7 GiB, and the next start on that home could not answer its hello within the deadline (the
     journal of that run). Maven holds a module's counts. What jkd keeps per case (events, the
@@ -679,19 +679,19 @@ runs): cobra's test again 0.074–0.081 against 0.059–0.071 (go's own replay, 
     classpath holding the project's own jar, the import write it (a `[java.test]` key), and the
     test action read the member's jar output in place of its classes.
 42. **assertj: the sampled test peak 2.9–3.0 GiB against 2.1–2.5 GiB on `main`** (not reproduced on
-    BocaBox, ticket 43; branch
-    `runnerview`, six runs on `bocaminipc-1`). All of it is `assertj-core-tests`' test JVM, which
+    the workstation, ticket 43; branch
+    `runnerview`, six runs on the quiet box). All of it is `assertj-core-tests`' test JVM, which
     after `StandardRepresentation_array_format_Test`'s two 1 GiB arrays stays at 2.1 GiB resident
     until it ends where on `main` it gave the memory back within a second; the allocation (JFR,
     3.36 GB on both) and the isolated high-water (+5–10 %) are the same. Unread: what keeps G1 from
     uncommitting there (the tests now run on a thread of their own; the plan's context loader;
     the runner's classes in a loader of their own). Measure with `-Xlog:gc*` on both packs.
-43. **assertj's sampled peak (JK-QY4HQ) does not reproduce on BocaBox.** Fresh homes, alternating
+43. **assertj's sampled peak (JK-QY4HQ) does not reproduce on the workstation.** Fresh homes, alternating
     the pre-`runnerview` pack and main's (three rounds each, loads 3–7): 2.82, 3.23, 2.86 GiB
     before against 3.09, 2.82, 2.95 after; both peaks are the pack host (1.1–1.7 GB) plus
     assertj-core-tests' busiest JVM (1.25–1.45 GB), and that JVM gives the 1 GiB arrays back within
     half a second on both (1,413 → 405 MB). The launch line's heap flags are the same on both packs
-    (`-Xms`, `-Xmx2048m`, `-XX:SoftMaxHeapSize`). Unread: bocaminipc-1's 7-CPU cgroup (G1's
+    (`-Xms`, `-Xmx2048m`, `-XX:SoftMaxHeapSize`). Unread: the quiet box's 7-CPU cgroup (G1's
     threads and region sizing), where S20 saw the JVM keep 2.1 GiB to its end; measure there with
     `-Xlog:gc*` on both packs before changing a flag.
 44. **gson's `testGsonModule` asserts Maven's layout and the module version.** It wants gson's jar
@@ -753,7 +753,7 @@ runs): cobra's test again 0.074–0.081 against 0.059–0.071 (go's own replay, 
 55. **Quarkus carried** (JK-B7BT6, branch `quarkus`): quarkus-getting-started (Quarkus 4.0.1, Java
     21) imports, builds and tests from a fresh home on the Go jk: build 28.4–29.3 s and 780–926 MiB
     peak (Maven's `package` 35.6 s, 685 MiB: a memory loss), test 2/0/0 in 3.9–4.0 s and 806–882
-    MiB (Maven 5.2 s, 911 MiB), graph answer exact, guard green (Fedora desktop, load 3–5, two
+    MiB (Maven 5.2 s, 911 MiB), graph answer exact, guard green (the workstation, load 3–5, two
     runs, the second on the branch's tip `a171e5f2`). jk's Quarkus plugin runs
     as the old jk ran it: the extensions' deployment closure pinned in the member's lock,
     `quarkus-augment` after the compile, the fast-jar tree at `target/quarkus-app/`, the
@@ -761,7 +761,7 @@ runs): cobra's test again 0.074–0.081 against 0.059–0.071 (go's own replay, 
     project ("deployment closure failed": it forks the plugin's Java 25 classes on the project's
     JDK 21), so its column stays a failure. Reproduce: `JK_E2E_SCOREBOARD=<dir> JK_E2E_NETWORK=1
     JK_E2E_SCOREBOARD_REF=1 go test ./e2e -count=1 -timeout 0 -v -run
-    'TestRealProjects/quarkus-getting-started$'`. On `bocaminipc-2` (branch `board2`'s run on
+    'TestRealProjects/quarkus-getting-started$'`. On the second quiet box (branch `board2`'s run on
     `60b6e0ed`, the table above) the Java-only jk 0.60.0 builds and tests it too (29.5 s, 2/0/0).
 56. **Groovy calls to an overloaded Java method are matched by name** (branch `import2`): assertj's
     `assertj-core-groovy` (a member since fix 43) holds 291 calls to `Assertions.assertThat`, all
@@ -817,7 +817,7 @@ runs): cobra's test again 0.074–0.081 against 0.059–0.071 (go's own replay, 
     **Fixed in part** (branch `stepcost`, `e2e/BENCH.md`): the plugin worker JVMs are gone (the
     lint plugin runs in the pack host), the tools collect serially, and the host settles its heap
     before they start; a lint step's processes are leased by what they held. Build peaks on
-    `bocaminipc-1`, before → after: commons-io 1,381-1,452 → 1,008-1,018 (Maven 823-941: still a
+    the quiet box, before → after: commons-io 1,381-1,452 → 1,008-1,018 (Maven 823-941: still a
     loss, three tools at once where `package` runs none), commons-lang 1,627-1,709 → 1,350-1,369
     (Maven 1,538-1,711), commons-text 1,143-1,153 → 764-797 (Maven 688-735: a loss),
     commons-collections 977-1,031 → 673-687 (Maven 802-834); walls level within the network's
@@ -900,9 +900,9 @@ runs): cobra's test again 0.074–0.081 against 0.059–0.071 (go's own replay, 
     out of jk's tree key); the test log itself (`-test.testlogfile`) is reachable only through go's
     internal cache layout or `GODEBUG=gocachetest=1`, which go hashes into every test's key.
 77. **helm's second `jk test` 1.6–3.3 s against `go test`'s 0.66–0.76** (branch `gorows`, after
-    fix 58, BocaBox at load 12–16): jk's plan takes 44 ms; the rest is the go command answering
+    fix 58, the workstation at load 12–16): jk's plan takes 44 ms; the rest is the go command answering
     39 packages `(cached)` inside the step. The branch's run before fix 58 had it at 1.1–1.2
-    against 1.1 on bocaminipc-2. Trace the step quietly (`JK_E2E_SCOREBOARD_TRACE=1`) beside a
+    against 1.1 on the second quiet box. Trace the step quietly (`JK_E2E_SCOREBOARD_TRACE=1`) beside a
     bare `go test -json ./...` in the same environment.
 78. **`TestPlanCacheNoHostAfterIdleOut` races under `-race`** (main's code, seen in branch
     `gorows`'s `checks.sh` at load 18): the test sets the package variable `racyWindow`

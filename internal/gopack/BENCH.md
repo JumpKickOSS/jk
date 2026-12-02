@@ -92,7 +92,7 @@ Reproduce: `jk-gocacheprog` built from `./cmd/jk-gocacheprog`, the bench loop is
 
 ## What jk adds over the go command on large modules (branch `gowall`, 2026-11-30)
 
-BocaBox (Ryzen 9 7900X, 24 threads, 30 GiB), Go 1.27.3, the scoreboard's pinned caddy v2.10.2 and
+The workstation (Ryzen 9 7900X, 24 threads, 30 GiB), Go 1.27.3, the scoreboard's pinned caddy v2.10.2 and
 helm v3.19.0 (`docs/scoreboard.md`), module cache warm, build cache emptied where it says cold.
 Other workers ran beside these: the one-minute load is in brackets, single runs each. Peak is the
 largest sum of the resident sets of the process tree, sampled every 100 ms
@@ -173,7 +173,7 @@ CAS (the test step after a build: 4,138 of 5,758 gets hit).
 
 ## The go command's own cache by default; what jk adds now (branch `gorows`, 2026-12-01)
 
-`bocaminipc-2` (7 CPUs by cgroup, about 20 GiB), Go 1.27.3, helm v3.19.0, module cache warm, a
+The second quiet box (7 CPUs by cgroup, about 20 GiB), Go 1.27.3, helm v3.19.0, module cache warm, a
 fresh build cache per arm, single runs alternating (one-minute load in brackets). The go command
 alone against the same commands with `GOCACHEPROG=jk-gocacheprog`:
 

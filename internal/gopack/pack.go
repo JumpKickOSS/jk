@@ -45,7 +45,7 @@ type Options struct {
 	// CacheThroughCAS routes the go command's cache through jk's CAS (GOCACHEPROG) when
 	// pack/describe offers one (jkd: JK_GO_CACHEPROG=1). Off by default: the go command's own
 	// cache is the one a go build by hand uses too, and the cache program cost what jk must not
-	// add to the tool it wraps (helm, bocaminipc-2: a cold build +0.3-0.5 s, the test step after
+	// add to the tool it wraps (helm, the second quiet box: a cold build +0.3-0.5 s, the test step after
 	// it +0.9-1.2 s, go's own replay of a passed suite 1.12 → 1.32 s: every body base64 on one
 	// pipe, written one at a time under the go command's lock, and hashed again). What it buys, a
 	// fresh GOCACHE served from the CAS and a shared remote cache, is the opt-in's.

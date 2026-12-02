@@ -342,7 +342,7 @@ is more, so a lower reservation is never less than the host holds. Growing past 
 not refused (the process holds that memory either way), as for any resize.
 
 **Measured** (`TestRuntimeHostsJkd`, `JK_RTB_TEACH=1 JK_RTB_UNTIL=tests JK_MEMORY_BUDGET=16g
-JK_LEASE_TRACE`, BocaBox, one run each, `main@7acc78c` then this branch, load 0.8 → 21 and 21 → 11):
+JK_LEASE_TRACE`, the workstation, one run each, `main@7acc78c` then this branch, load 0.8 → 21 and 21 → 11):
 jk's taught test suite reserves at most **6,867 MiB against main's 9,338** (mean 5,907 against
 7,162) for resident peaks of 4,362 and 4,711 MiB: **1.57 times the resident peak against 1.98**
 (S18 measured 1.72 the same way at load 8–18). Wall 107.7 against 107.3 s, tree peak 4,506 against
@@ -514,7 +514,7 @@ Status: built (2026-12-01, worker S57). The scoreboard's build peaks over the pr
 (ticket 62: commons-io 1,451 against Maven's 844 MiB, commons-lang 1,825 against 1,491) and
 Quarkus's build wall (ticket 61: 38.8 against 24.2 s) were read as process trees, CPU included
 (`JK_E2E_SCOREBOARD_TRACE=1` now writes each process's CPU beside its resident set), on
-`bocaminipc-1` (`e2e/BENCH.md`, "Branch `stepcost`"). None was a lease: each was a process the work
+The quiet box (`e2e/BENCH.md`, "Branch `stepcost`"). None was a lease: each was a process the work
 did not need, or a JVM sized for a life it does not have.
 
 - **A plugin step was two JVMs.** jk's lint and Quarkus plugins only fork their tool (Checkstyle,
@@ -605,7 +605,7 @@ an imported lint is JK-42FVY's.
 
 ## 14. Branch `testwall`: a test step that ends with its last JVM (JK-0ZGFY, JK-6X2VP, JK-9S1PZ)
 
-Status: built (2026-12-01). Measured on `bocaminipc-2` (`e2e/BENCH.md`, "Branch `testwall`").
+Status: built (2026-12-01). Measured on the second quiet box (`e2e/BENCH.md`, "Branch `testwall`").
 
 - **The results reach jkd while the suite runs.** A test action's cases were written to its report
   only after its last JVM ended (a split rerun or a heap retry may drop or replace them), and jkd
@@ -800,7 +800,7 @@ next heap `max(peaks) × 1.3` (× 1.5 on CI), whole 64 MiB, at least 256 MiB, at
 the first heap `min(budget / 4, 2 GiB)`; a run that ran out wrote the heap that ran out as a peak;
 the ladder h, 2h, 4h, 8h, giving up with the bound it met; a suite's own `-Xmx` never touched. No
 growth prediction for tests (only native-image), no invalidation beyond the window and the JDK in
-the key. Measured on commons-collections (`bocaminipc-2`): its first run's two test JVMs at
+the key. Measured on commons-collections (the second quiet box): its first run's two test JVMs at
 `-Xmx2048m`, its second run's four at `-Xmx1344m` (one heap for the whole suite: the heaviest JVM's
 peak × 1.3), test peaks 2,221 and 2,878 MiB.
 
@@ -858,7 +858,7 @@ at most 512; 256 MiB for a heap the pack plans), the work being each recorded cl
 many classes keep the walls split of section 8 (commons-collections splits to four on its second
 run and is three times faster than Maven for it).
 
-**Measured** (`e2e/BENCH.md`, "Branch `heapnotes`": `bocaminipc-2`, three alternated pairs of six
+**Measured** (`e2e/BENCH.md`, "Branch `heapnotes`": the second quiet box, three alternated pairs of six
 rows, first and second run on one home, CPU from each step's process tree; the box's neighbour
 inflated some rounds, marked there). Where the learning shows, on the second run, against main:
 jackson-core 2,043–2,429 → 1,861–2,009 MiB (Maven 2,253), commons-collections 1,900–2,061 → 1,800–

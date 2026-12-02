@@ -1055,7 +1055,7 @@ every case (488 MB live; now forgotten as each container ends; on a small lease 
 heap and the whole step ran again). The suites' recording no longer takes the JUnit Platform's own
 events. mockito's build peak (1,399 MiB, over the Java-only jk's) was a Kotlin compile daemon the
 Gradle import had started; the import now compiles a build's Kotlin logic in Gradle's own daemon
-(build 450 MiB, import 3.1 → 2.1 GiB). guava on `bocaminipc-1`: 762 → 594 s, peak 4,950 → 3,393 MiB (Maven there 474 s, 4,591 MiB).
+(build 450 MiB, import 3.1 → 2.1 GiB). guava on the quiet box: 762 → 594 s, peak 4,950 → 3,393 MiB (Maven there 474 s, 4,591 MiB).
 Not done: guava's remaining 120 s (the Vintage engine's per-class discovery, 161 s of guava-tests'
 JVM outside its classes, whose own time is Surefire's; its test compile inside the step; jkd's
 33 s reading results after the JVM), a remembered heap for test JVMs. Tests: `PluginForkTest`, `LauncherPathTest`, `JUnitUniqueIdsTest`, `TestWatchTest`,
@@ -1069,7 +1069,7 @@ cold split counts the Java sources under every test root and `extra-src` (guava-
 classes are listed from the root's class files (the listing discovered every class, 66 s, and
 queued guava's `*Tester` classes, run on their own); a split suite's JVMs past its first wait for
 the other suites' JVMs to end; classes kept together run in one JVM beside the others, apart only
-if they still race. guava on `bocaminipc-2`: 582.9 → 405.0 s, peak 3,570 → 4,490 MiB (Maven 472.7 s, 4,616 MiB). assertj unchanged
+if they still race. guava on the second quiet box: 582.9 → 405.0 s, peak 3,570 → 4,490 MiB (Maven 472.7 s, 4,616 MiB). assertj unchanged
 (53.9 / 54.8 s, Maven 58.8): its critical path is assertj-core's test compile under the other
 members' work on 7 cores (14–20 s apart, 31–34 s in the run; not the Kotlin compile) and its one
 test JVM. Not done: JUnit 3/4 through JUnit 4's own runner (guava-tests' JVM 461 s on JDK 21
@@ -1855,14 +1855,14 @@ working directory (JK-MRAHG, two assertj-core classes; 63–77 failures in every
 
 Branch `board` (worker S30, 2026-12-01; `docs/scoreboard.md` "The table", `e2e/BENCH.md` "Branch
 `board`"): the clean scoreboard on main `96a567b8`, all eighteen projects and every system on
-`bocaminipc-2`, one run each, no cell carried from a branch. The harness now builds the Java-only
+The second quiet box, one run each, no cell carried from a branch. The harness now builds the Java-only
 jk's strict javadoc lenient after recording the failure (commons-lang's Java-only jk row: 92.7 s,
 85478/9/15), stops the Go jk's jkd when its turn ends, and reads a failing test step's error from
 its events file. Found: the tests run on a daemon thread (commons-lang's
 `testNewThreadNoDaemonFlag`, scoreboard ticket 52, JK-GETMB); a POM's compiler `<excludes>` are
 not imported (guava's guard, ticket 53, JK-XZP48). The table's guava (8 failures) and mockito-core
 (1) cells are `96a567b8`'s: both fixed on main since (fixes 39 and 40, branches `excludes` and
-`member-wins`, measured on BocaBox), re-measured on `bocaminipc-2` in branch `board2` (below).
+`member-wins`, measured on the workstation), re-measured on the second quiet box in branch `board2` (below).
 
 Branch `importfacts` (worker S41, 2026-12-01; JK-XZP48, JK-179XN; `docs/scoreboard.md` fixes 41
 and 42, `e2e/BENCH.md` "Branch `importfacts`"). `jk import` writes maven-compiler-plugin's
@@ -1905,7 +1905,7 @@ done: Surefire's `<skipTests>` (ticket 57), the tests' JDK of a build without a 
 
 Branch `board2` (worker S52, 2026-12-01; `docs/scoreboard.md` "The table", `e2e/BENCH.md` "Branch
 `board2`"): the clean scoreboard on main `60b6e0ed`, all eighteen projects and every system on
-`bocaminipc-2`, traced, one run each (loads 1–8), no harness change. All eighteen build as imported
+The second quiet box, traced, one run each (loads 1–8), no harness change. All eighteen build as imported
 and pass `jk guard`; 13 test green (guava at Maven's 1,723,780/0/519, mockito-core 2213/0/74,
 assertj 20504/0/45 over 13 members, quarkus 2/0/0), four fail as their own tool does, gson's 2
 are tickets 29 and 44; none is red where its own tool is green. The table's earlier caveats
@@ -2538,7 +2538,7 @@ JK-6AB2S; `docs/design/leases.md` section 13, `e2e/BENCH.md` "Branch `stepcost`"
 - *The lock closure reads the store.* Quarkus's closure worker reads the store's mirrors after its
   seed (`lock-closure-held.<n>`): 450 of 518 files were there already; the closures 3.2-3.5 and
   0.7-1.3 s, were 17.7-18.0 and 5.2-5.7.
-- Measured on `bocaminipc-1`, two alternated pairs: build peaks commons-io 1,452 → 1,008,
+- Measured on the quiet box, two alternated pairs: build peaks commons-io 1,452 → 1,008,
   commons-lang 1,627 → 1,369, commons-text 1,143 → 764, commons-collections 1,031 → 673, Quarkus
   691 → 525 MiB; Quarkus's build 28.9-35.8 → 15.4-20.4 s (Maven 17.6-22.6). Still losing to
   Maven's `package`: commons-io and commons-text's peaks (lint runs, `package` none) and Quarkus's
@@ -2756,7 +2756,7 @@ worker S86, 2026-12-02; ticket JK-RM596; `docs/design/leases.md` section 16, `e2
   (`TestHeaps`, `TestJavaTestHeapIsLearned`, `TestJavaTestOwnHeapIsLeftAlone`). A suite of a JVM per
   class runs as many at once as its work pays for (`TestJvms.perClassWidth`), and `[test] workers`
   pins it. The deprecated `durationMs` and `peakRssBytes` are no longer sent in a worker result.
-- *Measured* on `bocaminipc-2`: second runs jackson-core 2.0–2.4 → 1.9–2.0 GiB, commons-collections
+- *Measured* on the second quiet box: second runs jackson-core 2.0–2.4 → 1.9–2.0 GiB, commons-collections
   1.9–2.1 → 1.8, assertj 2.35–2.48 → 2.29–2.30; commons-io 0.68–0.76 → 0.57–0.62 GiB first run and
   0.82–1.17 → 0.58–0.61 second (Maven 0.58), 13–35 % less CPU, its quiet first-run wall 173 → 189 s
   (Maven 317). guava unchanged (417–425 against 415–460 s over three pairs, 1723780/0/519).

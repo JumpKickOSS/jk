@@ -140,7 +140,7 @@ the rewritten projects build wherever the pack has the feature. What it does not
 
 Rewritten by this branch's `jk-manifest-rewrite` (a front-end module gets `pack = "node"` and
 `[node] version`; vite-sidecar's `[node] dir = "web"` becomes a member of its own), relocked, built
-and tested on bocaminipc-2, `jk run` checked by hand; numbers beside the Java-only jk in
+and tested on the second quiet box, `jk run` checked by hand; numbers beside the Java-only jk in
 `e2e/BENCH.md` ("Node front ends in Java builds").
 
 | scenario | build | test | run | left |
@@ -154,7 +154,7 @@ and tested on bocaminipc-2, `jk run` checked by hand; numbers beside the Java-on
 | vite-sidecar | `web/` split off as a member; its bundle in the jar under `static/` | 1 case | the API serves (the UI is Vite's, under `jk dev`) | `jk dev` |
 | hotel-reservations | frontend's Angular bundle in `rest`'s jar (95 `static/` entries) | see below | needs Postgres (`compose.yaml`) | `dev`, `test -g`, guard; ArchUnit |
 
-hotel-reservations on BocaBox (Docker through podman for Testcontainers' Postgres, Chromium's
+hotel-reservations on the workstation (Docker through podman for Testcontainers' Postgres, Chromium's
 libraries; load 1.1–2.8): `jk build` and `jk test` run all five members' suites, and **both Playwright
 journeys pass** (`GuestJourneyE2eTest`: a guest books, finds and cancels a room; the front desk signs
 in and checks a guest in), served the Angular UI from `rest`'s classpath. Left, none of it Node's:

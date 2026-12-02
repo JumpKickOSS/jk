@@ -83,7 +83,7 @@ final class TestJvms {
      * collecting takes more than a fifth of the time ({@code GCTimeRatio=4}, where G1's own 12
      * grows at a thirteenth), and give back what a collection leaves over 30 % free (G1 keeps up to
      * 70 %). A suite that allocates a gigabyte in one test no longer keeps it committed to its end:
-     * measured on commons-collections and jackson-core, two runs each on bocaminipc-1, their peaks
+     * measured on commons-collections and jackson-core, two runs each on the quiet box, their peaks
      * 1.8–2.1 GiB to 1.5 GiB and 2.1 GiB to 1.6 GiB at the same walls (e2e/BENCH.md, "Branch
      * testmem"). Only where the pack plans the heap: a suite that sets its own {@code -Xmx} runs
      * as its build runs it (guava-testlib's JVM, at its own 1.5 GiB, took 503 s of CPU against 367
@@ -274,7 +274,7 @@ final class TestJvms {
     /**
      * What starting and ending one test JVM costs a suite that runs a fresh one per class, beside
      * the class's own wall: commons-io's 248 classes took 315 s one JVM at a time with 152 s of class
-     * walls on bocaminipc-2.
+     * walls on the second quiet box.
      */
     static final long JVM_START_MS = 700;
 
