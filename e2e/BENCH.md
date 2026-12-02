@@ -6257,3 +6257,50 @@ this network during every run; the builds passed all the same.
 Not measured: Linux arm64 and macOS amd64 (pinned and checked against Adoptium, not run); Windows
 arm64 has no pinned build (Temurin ships none): jk says so and to install a JDK (the gate test's
 "no platform build" case).
+
+## Branch `platp1`: one workspace per directory, Windows ACLs, the toolchain rebind (2026-12-01, worker platp1; JK-JM8HX, JK-SXAGQ, JK-7K5F2)
+
+**A workspace reached through a link.** jkd kept a workspace entry (pack host, plan cache, graph) per
+spelling of its root. macOS's temporary directory is under the `/var` link, so `TestJavaRefactor`
+built through one spelling and asked through the other: 4 of 9 cases "no exact facts for its
+content" on the Mac test host. Linux passed only because its cases happened to build first under
+the agent's spelling: a build through a link and a rename by the real path fail the same way here
+(`TestJavaRefactorThroughALink` fails on Linux without the fix, 2.3 s; the daemon log showed
+"refactor: no graph yet" and `reports: 0` under the second spelling). The pipeline now opens a
+directory by its real path. Mac, with the fix: `TestJavaRefactor` 9/9, `TestJavaRefactorThroughALink`
+and `TestGoRefactor` pass. The whole e2e suite on the Mac (private home, network, the owner's JDK 25
+by `JAVA_HOME`), base against branch: the same 11 tests fail on both (tool runs, toolchain verbs,
+IDE, import, export, a shell hook, a repository login: not this branch's, not investigated),
+`TestJavaRefactor` fails only on base, `TestTwoMemberWorkspace` failed only on the branch until its
+expectation took the real root (`project/info` names the real path now). Unit suites on the Mac:
+`TestNoticesUpToDate`, `TestListFieldsReadAsAll` and a jkd version-skew case fail on base and branch
+alike (a vendored tree, no module cache there).
+
+**commons-text's 4 GraalJS tests.** The import reads the POM as JDK 17 and folds in its
+`java-11-21` profile (GraalJS 22.3.5); the tests ask for 17 softly, and on a host with only JDK 25
+they run on 25 (jk says so: "no JDK 17; they run on …-25, the nearest installed above it"). Maven
+3.9.11 on Temurin 25 here: its own profile (`java-22-up`, GraalJS 25.0.1) passes the two classes;
+with `-P '!java-22-up,java-11-21'` it fails the same 4 ("No script engine named JavaScript"). Linux
+passes because a JDK 17 is installed (`TestRealProjects/commons-text` with `[java.test] jdk = 25`
+asked: 1832/0/6 on temurin-17, the setting found no line to replace). Windows: on 25, 1828/4/6;
+after `jk toolchain install jdk '>=17 <18'`, on temurin-17, exit 0. Mac: after the same install the
+tests stayed on 25 until jkd restarted: the binder remembered the 25 binding while its home existed.
+Fixed here (an install drops its kind's memos); Mac with the fix: on 25, 4 failed; installed 17;
+next run on temurin-17, 0 failed. Left: the import's fold against the tests' soft JDK (proposed).
+
+**Windows ACLs.** Build-tagged tests on the Windows test host (elevated ssh session, temp under a
+directory inheriting `Authenticated Users: Modify` from `C:\`): `osfile` (Everyone: Modify named,
+Read is no write, deny and inherit-only entries, `MkdirPrivate` under a broad parent), `trust`
+(both lists and their directory), `creds` (BUILTIN\Users: Read refused), `transport`, and `cmd/jk`'s
+trust and doctor tests pass. The real `jk.exe`: `jk trust add` under a home outside the profile made
+`state` owner-only (`bryan:(F)`, `(OI)(CI)(IO)(F)`, nothing inherited); after `icacls … /grant
+*S-1-1-0:(M)` on the list, `jk trust list` refused it naming Everyone (S-1-1-0) and the `icacls`
+fix. Before the branch the creds and trust unit tests wrote their files under such a directory and
+passed: what they wrote was readable (creds) or writable (trust) by others.
+
+**Gate** (`scripts/ci/gate.sh assemble guard checks suites selfhost`, tip `ff521766`, load 0.1 at
+start, 4.6–21 during): all passed: assemble 55 s, guard 71 s, checks 199 s, suites 300 s (e2e 298 s,
+packs/java 256 s), self-host 71 s: cold 37.0 s (load 9.0), no-op 0.102 s, settled no-op 0.087 s
+(plan 17 ms), body edit 0.41 s, ABI edit 10.5 s (load 9.7): within the last entries' 36.7–37.3 /
+0.10–0.14 / 0.41–0.45 / 10.1–10.6 s at a higher load. The real-path resolution per request (one
+`EvalSymlinks`) is not visible in the no-op.
