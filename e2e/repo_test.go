@@ -130,7 +130,12 @@ func TestRepository(t *testing.T) {
 		t.Skip("-short")
 	}
 	e := newEnv(t)
-	e.vars = append(e.vars, nestedEnv+"=1")
+	// The repository's tests as its checks run them (scripts/ci/checks.sh: -short), with room: under
+	// go's own ten minutes a package, on CI's 4-vCPU runner beside the outer suite, the nested e2e
+	// package (nine minutes alone on an idle runner) and graphsvc's whole-tree tests timed out,
+	// and every test still running was reported failed.
+	e.vars = slices.DeleteFunc(e.vars, func(kv string) bool { return strings.HasPrefix(kv, "GOFLAGS=") })
+	e.vars = append(e.vars, nestedEnv+"=1", "GOFLAGS=-short -timeout=25m")
 	// The cold build compiles the whole module and its tests: 3m56s on the workstation (24 cores,
 	// load 15), past the default ten minutes on CI's 4-vCPU runner beside the other slow tests.
 	e.timeout = 30 * time.Minute
