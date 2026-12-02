@@ -20,7 +20,6 @@ import cc.jumpkick.host.Log;
 import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.host.ProcessEnv;
-import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.java.compiler.JavaCompileJob;
 import cc.jumpkick.java.compiler.ZincJavaCompiler;
 import cc.jumpkick.jsonl.MiniJson;
@@ -230,7 +229,6 @@ public final class PackWorkerMain {
     private Map<String, Object> execute(Map<String, Object> p, Rpc.Call call) throws Exception {
         inflight.incrementAndGet();
         started.incrementAndGet();
-        long start = Clock.SYSTEM.nanos();
         Exec x = new Exec(rpc, J.str(p, "exec", ""), p);
         x.cancel = () -> call.cancelled;
         Outcome o;
@@ -258,10 +256,6 @@ public final class PackWorkerMain {
                 o.status(),
                 "exitCode",
                 o.exitCode(),
-                "durationMs",
-                (Clock.SYSTEM.nanos() - start) / 1_000_000,
-                "peakRssBytes",
-                rss() > 0 ? rss() : null,
                 "outputs",
                 o.outputs(),
                 "errors",
@@ -275,7 +269,9 @@ public final class PackWorkerMain {
                 "childPeakBytes",
                 x.childPeak.get() > 0 ? x.childPeak.get() : null,
                 "childCeilingBytes",
-                x.childCeiling.get() > 0 ? x.childCeiling.get() : null);
+                x.childCeiling.get() > 0 ? x.childCeiling.get() : null,
+                "childDemandBytes",
+                x.childDemand.get() > 0 ? x.childDemand.get() : null);
     }
 
     /**
@@ -947,6 +943,8 @@ public final class PackWorkerMain {
          * past what jkd leased them: where jkd starts the next run's; 0 when no more.
          */
         final AtomicLong childCeiling = new AtomicLong();
+        /** What one of those processes needs of the heap the pack plans them; 0 unmeasured or not ours. */
+        final AtomicLong childDemand = new AtomicLong();
         /** Whether jkd cancelled the execution ({@code $/cancel}); never, outside a worker call. */
         volatile BooleanSupplier cancel = () -> false;
 

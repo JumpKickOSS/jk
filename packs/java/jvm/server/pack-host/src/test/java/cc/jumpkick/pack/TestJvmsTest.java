@@ -180,20 +180,84 @@ class TestJvmsTest {
         assertThat(TestJvms.readWalls(dir.resolve("absent"))).isEmpty();
     }
 
+    /**
+     * A suite of a fresh JVM per class runs as many at once as its recorded split says (the cold
+     * split's two before any), never half the cores: commons-io's 260 classes, cold, two on 7 cores
+     * and on 24.
+     */
     @Test
-    void aJvmPerClassRunsHalfTheCoresAtOnce() {
-        // commons-io: -Xmx25M per class, 260 classes, 7 cores: three JVMs, not the cold split's two.
+    void aJvmPerClassRunsItsSplitNotHalfTheCores() {
         TestJvms.Plan cold = TestJvms.planSplit(List.of("-Xmx25M"), 0, 260, 7, 1, 2048 * MIB);
         assertThat(cold.jvms()).isEqualTo(2);
         TestJvms.Plan p = TestJvms.perClass(cold, List.of("-Xmx25M"), 260, 7, 2048 * MIB);
-        assertThat(p.jvms()).isEqualTo(3);
+        assertThat(p.jvms()).isEqualTo(2);
         assertThat(p.heapBytes()).isEqualTo(-1);
-        assertThat(p.childBytes()).isEqualTo(3 * TestJvms.perJvm(25L << 20));
-        assertThat(TestJvms.perClass(cold, List.of(), 2, 24, 2048 * MIB).jvms()).isEqualTo(2);
+        assertThat(p.childBytes()).isEqualTo(2 * TestJvms.perJvm(25L << 20));
+        assertThat(TestJvms.perClass(
+                                TestJvms.planSplit(List.of("-Xmx25M"), 0, 260, 24, 1, 2048 * MIB),
+                                List.of("-Xmx25M"),
+                                260,
+                                24,
+                                2048 * MIB)
+                        .jvms())
+                .as("24 cores: two, not twelve")
+                .isEqualTo(2);
+        assertThat(TestJvms.perClass(cold, List.of(), 1, 24, 2048 * MIB).jvms())
+                .as("never more than its classes")
+                .isEqualTo(1);
         assertThat(TestJvms.perClass(
                                 TestJvms.planSplit(List.of(), 6, 0, 24, 1, 2048 * MIB), List.of(), 400, 8, 2048 * MIB)
                         .jvms())
+                .as("a recorded split")
                 .isEqualTo(6);
+        assertThat(TestJvms.perClass(
+                                TestJvms.pinned(1, List.of("-Xmx25M"), 2048 * MIB),
+                                List.of("-Xmx25M"),
+                                260,
+                                24,
+                                2048 * MIB)
+                        .jvms())
+                .as("[test] workers pins it")
+                .isEqualTo(1);
+    }
+
+    /**
+     * The width of a fresh-JVM-per-class suite follows its work and what each JVM holds, not the
+     * cores: one more JVM only while it saves half a second per MiB it holds. commons-io (248
+     * classes, 152 s of walls, the slowest 35 s, 25 MiB heaps): two, on 7 cores as on 24; a short
+     * suite: one; a long one of the same JVMs: more; never past its slowest class.
+     */
+    @Test
+    void theWidthOfAJvmPerClassSuiteFollowsItsWorkAndItsJvmsMemory() {
+        Map<String, Long> io = new LinkedHashMap<>();
+        long[] top = {35_191, 17_275, 11_251, 10_092, 5_192, 5_139, 5_020, 4_958, 4_300, 3_431};
+        for (int i = 0; i < top.length; i++) io.put("Top" + i, top[i]);
+        for (int i = 0; i < 238; i++) io.put("C" + i, 211L); // 50.5 s over the other 238
+        long ioJvm = TestJvms.perJvm(25L << 20);
+        assertThat(TestJvms.perClassWidth(io, 7, ioJvm)).isEqualTo(2);
+        assertThat(TestJvms.perClassWidth(io, 24, ioJvm)).isEqualTo(2);
+        assertThat(TestJvms.perClassWidth(io, 1, ioJvm)).as("one core").isEqualTo(1);
+        assertThat(TestJvms.perClassWidth(Map.of(), 24, ioJvm))
+                .as("nothing recorded: the cold two")
+                .isEqualTo(2);
+        Map<String, Long> small = new LinkedHashMap<>();
+        for (int i = 0; i < 20; i++) small.put("S" + i, 300L);
+        assertThat(TestJvms.perClassWidth(small, 24, ioJvm))
+                .as("20 s of work: one JVM")
+                .isEqualTo(1);
+        Map<String, Long> big = new LinkedHashMap<>();
+        for (int i = 0; i < 1000; i++) big.put("B" + i, 1_500L);
+        assertThat(TestJvms.perClassWidth(big, 24, ioJvm))
+                .as("37 min of work: wider")
+                .isEqualTo(5);
+        Map<String, Long> bound = new LinkedHashMap<>(big);
+        bound.put("Slow", 900_000L);
+        assertThat(TestJvms.perClassWidth(bound, 24, ioJvm))
+                .as("bound by a 15-minute class")
+                .isEqualTo(4);
+        assertThat(TestJvms.perClassBytes(Map.of("jvmArgs", List.of("-Xmx25M"))))
+                .isEqualTo(ioJvm);
+        assertThat(TestJvms.perClassBytes(Map.of("heapBytes", 2048 * MIB))).isEqualTo(TestJvms.HEAP_FLOOR);
     }
 
     /** Every test JVM sizes its heap for footprint, unless the suite set a free ratio itself. */

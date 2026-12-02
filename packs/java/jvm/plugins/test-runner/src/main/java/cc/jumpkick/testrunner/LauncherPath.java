@@ -668,12 +668,21 @@ final class LauncherPath {
         new Adapter(writer, workerId).emit(EventType.READY, new LinkedHashMap<>());
     }
 
-    /** Say the most this JVM held resident ({@link EventType#PEAK}), when the OS says it. */
+    /**
+     * Say the most this JVM held ({@link EventType#PEAK}): resident, when the OS says it, and its
+     * heap at its fullest, after collections and committed ({@link HeapWatch}).
+     */
     static void emitPeak(EventWriter writer, int workerId) {
         long bytes = peakResident(Path.of("/proc/self/status"));
-        if (bytes <= 0) return;
+        long heap = HeapWatch.fullest();
+        if (bytes <= 0 && heap <= 0) return;
         Map<String, Object> p = new LinkedHashMap<>();
-        p.put("bytes", bytes);
+        if (bytes > 0) p.put("bytes", bytes);
+        if (heap > 0) {
+            p.put("heapBytes", heap);
+            p.put("liveBytes", HeapWatch.live());
+            p.put("committedBytes", HeapWatch.committed());
+        }
         new Adapter(writer, workerId).emit(EventType.PEAK, p);
     }
 

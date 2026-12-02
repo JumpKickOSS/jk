@@ -162,6 +162,11 @@ type memberCfg struct {
 	ChildCeilingMiB int64 `json:"childCeilingMiB"`
 	// ChildScale declares the compile's cost.scale (what its children's memory grows with).
 	ChildScale int64 `json:"childScale"`
+	// ChildDemandMiB is what the compile answers as childDemandBytes (what one child needed);
+	// ChildSize and ChildBasis declare cost.childSize and cost.childBasis.
+	ChildDemandMiB int64  `json:"childDemandMiB"`
+	ChildSize      int64  `json:"childSize"`
+	ChildBasis     string `json:"childBasis"`
 	// Pool runs the compile on this pool instead of toyc.
 	Pool string `json:"pool"`
 }
@@ -418,7 +423,7 @@ func collect(_ context.Context, p protocol.CollectParams) (protocol.CollectResul
 // registries whose logins it asks for and where it writes what it got.
 func compileSpec(c memberCfg) json.RawMessage {
 	b, _ := json.Marshal(map[string]any{
-		"op": orDefault(c.Op, "compile"), "childCeilingMiB": c.ChildCeilingMiB,
+		"op": orDefault(c.Op, "compile"), "childCeilingMiB": c.ChildCeilingMiB, "childDemandMiB": c.ChildDemandMiB,
 		"logins": c.Logins, "loginsOut": c.LoginsOut,
 	})
 	return b
@@ -461,6 +466,8 @@ func plan(pack, exe, member string, c memberCfg, up []protocol.UpstreamOutput) [
 		compile.Cost.ChildBytes = c.ChildMiB << 20
 		compile.Cost.ChildReserveBytes = c.ChildReserveMiB << 20
 		compile.Cost.Scale = c.ChildScale
+		compile.Cost.ChildSize = c.ChildSize
+		compile.Cost.ChildBasis = c.ChildBasis
 	}
 	acts := []protocol.Action{compile}
 	if c.Tests != "" {
@@ -593,12 +600,18 @@ func ServeWorker(ctx context.Context, rwc io.ReadWriteCloser, o Options) error {
 				Lines string `json:"lines"`
 				// ChildCeilingMiB is answered as childCeilingBytes: what its children's own ladder
 				// ended needing; the file JK_TOY_CHILDBYTES names gets the childBytes it was leased.
-				ChildCeilingMiB int64               `json:"childCeilingMiB"`
-				Logins          []protocol.LoginRef `json:"logins"`
-				LoginsOut       string              `json:"loginsOut"`
+				ChildCeilingMiB int64 `json:"childCeilingMiB"`
+				// ChildDemandMiB is answered as childDemandBytes; the file JK_TOY_CHILDDEMAND
+				// names gets the childDemandBytes jkd handed it.
+				ChildDemandMiB int64               `json:"childDemandMiB"`
+				Logins         []protocol.LoginRef `json:"logins"`
+				LoginsOut      string              `json:"loginsOut"`
 			}
 			_ = json.Unmarshal(p.Spec, &spec)
-			res := protocol.ExecuteResult{Status: "succeeded", ChildCeilingBytes: spec.ChildCeilingMiB << 20}
+			res := protocol.ExecuteResult{Status: "succeeded", ChildCeilingBytes: spec.ChildCeilingMiB << 20, ChildDemandBytes: spec.ChildDemandMiB << 20}
+			if f := os.Getenv("JK_TOY_CHILDDEMAND"); f != "" {
+				_ = os.WriteFile(f, []byte(strconv.FormatInt(p.ChildDemandBytes, 10)), 0o644)
+			}
 			if len(spec.Logins) > 0 && spec.LoginsOut != "" {
 				var lines []string
 				if r, err := x.Logins(spec.Logins); err != nil {

@@ -253,6 +253,10 @@
           "type": "integer",
           "minimum": 1,
           "description": "Set only when less than the action's cost.scale: the budget leaves the processes the execution starts less than they were expected to hold, and jkd reserved for this many of the action's units of them (a test action's JVMs). A worker that can start fewer at once does; the ledger charges what they hold either way."
+        },
+        "childDemandBytes": {
+          "$ref": "common.schema.json#/$defs/Bytes",
+          "description": "What one of the processes this execution starts is predicted to need of the memory the worker sizes them by (a test JVM's heap): the most an earlier run of the action under the same cost.childBasis needed (its result's childDemandBytes), grown by cost.childSize when this run is larger. Absent: nothing remembered; the worker sizes them its first way and adds its own headroom."
         }
       },
       "required": [
@@ -408,6 +412,10 @@
         "childCeilingBytes": {
           "$ref": "common.schema.json#/$defs/Bytes",
           "description": "What the processes the execution started needed leased, when the worker's own retry with more memory ended past what jkd leased them (childBytes and worker/lease grants): jkd leases that much for the next run's. Absent: no more than was leased."
+        },
+        "childDemandBytes": {
+          "$ref": "common.schema.json#/$defs/Bytes",
+          "description": "The most one of the processes the execution started needed of what the worker sizes them by (a test JVM's heap), as the worker measures it; after its own retry with more memory, at least what that retry showed one needs. jkd hands it back to the next run (childDemandBytes in the parameters). Absent: not measured, or not the worker's to size."
         }
       },
       "required": [

@@ -108,7 +108,7 @@ final class CaseRun {
             try {
                 return runSpooled(results);
             } finally {
-                x.childPeak.set(peak.peakBytes());
+                peak.into(x, J.num(spec, "heapBytes", 0), climbedTo);
             }
         } finally {
             cases = null;
@@ -256,7 +256,7 @@ final class CaseRun {
             if (readsFile != null && !readsFile.isBlank()) {
                 TestJvms.writeSplit(
                         TestJvms.splitFile(Path.of(readsFile)),
-                        TestJvms.splitAfter(next, Runtime.getRuntime().availableProcessors(), ran, ranMs));
+                        TestJvms.splitAfter(next, Runtime.getRuntime().availableProcessors(), ran, ranMs, spec));
             }
         } catch (IOException unwritten) {
             // the next plan splits as this one did
@@ -397,7 +397,7 @@ final class CaseRun {
                         String c = J.str(e, "class");
                         if (c != null && !c.isBlank()) classes.add(c);
                     } else if ("peak".equals(J.str(e, "event", ""))) {
-                        reportPeak(proc.pid(), J.num(e, "bytes", 0));
+                        reportPeak(proc.pid(), e);
                     }
                 } catch (RuntimeException skip) {
                     // not an event
@@ -441,10 +441,10 @@ final class CaseRun {
         }
     }
 
-    /** Test JVM {@code pid}'s own reading of the most it held, as it ended. */
-    private void reportPeak(long pid, long bytes) {
+    /** Test JVM {@code pid}'s own reading of the most it held, as it ended (its {@code peak} event). */
+    private void reportPeak(long pid, Map<String, Object> e) {
         ChildPeak peak = childPeak;
-        if (peak != null) peak.report(pid, bytes);
+        if (peak != null) peak.report(pid, e);
     }
 
     private void watch(Process proc) {
@@ -458,21 +458,18 @@ final class CaseRun {
     }
 
     /**
-     * When jkd leased more for the {@code want} test JVMs than the plan declared, an earlier run
-     * climbed the heap ladder and jkd remembered where it ended: the {@code jvms} this run starts
-     * begin on that rung.
+     * The heap the {@code jvms} this run starts begin on, of a plan of {@code want}: the learned one
+     * (jkd's {@code childDemandBytes}) or the rung an earlier climb ended on ({@link TestHeaps#start}).
      */
     private void startOnRememberedRung(int want, int jvms) {
-        long planned = J.num(spec, "heapBytes", 0);
-        long granted = J.num(x.params, "childBytes", 0);
-        if (planned <= 0 || granted <= want * TestJvms.perJvm(planned)) return;
-        heapOverride = TestJvms.startHeap(planned, jvms, granted, ramCeiling());
-        if (heapOverride > 0)
-            diagnostic(
-                    "info",
-                    "java:test-heap",
-                    "the test JVMs start at " + WorkerLeases.format(heapOverride)
-                            + " of heap, where an earlier run's ran enough");
+        heapOverride = TestHeaps.start(
+                J.num(spec, "heapBytes", 0),
+                J.num(x.params, "childDemandBytes", 0),
+                want,
+                jvms,
+                J.num(x.params, "childBytes", 0),
+                ramCeiling(),
+                note -> diagnostic("info", "java:test-heap", note));
     }
 
     /** The suite runs as a pull queue ({@link #runSplit}) however few JVMs at once, else {@link #runOne}. */
@@ -525,7 +522,7 @@ final class CaseRun {
             List<String> tags)
             throws IOException, InterruptedException {
         long start = heapOverride > 0 ? heapOverride : J.num(spec, "heapBytes", 0);
-        long held = jvms * TestJvms.perJvm(start);
+        long held = Math.max(jvms * TestJvms.perJvm(start), J.num(x.params, "childBytes", 0));
         long ceiling = ramCeiling();
         List<Long> ranOut = new ArrayList<>(List.of(start));
         while (true) {
@@ -935,7 +932,7 @@ final class CaseRun {
         }
         String kind = J.str(e, "event", "");
         if (kind.equals("peak")) {
-            reportPeak(pid, J.num(e, "bytes", 0));
+            reportPeak(pid, e);
             return;
         }
         String type = J.str(e, "type", "");

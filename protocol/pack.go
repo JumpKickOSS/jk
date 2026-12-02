@@ -1183,6 +1183,14 @@ type Cost struct {
 	// Scale is a number the action's memory grows with, in the pack's own unit (source bytes for a
 	// compile, test classes for a suite): jkd predicts a run's peak from a remembered one by it.
 	Scale int64 `json:"scale,omitempty"`
+	// ChildSize is a number what one of those processes needs grows with, in the pack's own unit
+	// (a suite's test classes): jkd predicts a changed run's demand from a remembered one by it
+	// (ExecuteParams.childDemandBytes). Absent: no growth is predicted.
+	ChildSize int64 `json:"childSize,omitempty"`
+	// ChildBasis names what a remembered demand of those processes holds under, in the pack's own
+	// words (the runtime's line, the flags that shape its memory): a demand remembered under
+	// another basis is not handed back. Absent is a basis of its own.
+	ChildBasis string `json:"childBasis,omitempty"`
 }
 
 // TestReporting says how an action reports test results: neutral (its worker streams them) or

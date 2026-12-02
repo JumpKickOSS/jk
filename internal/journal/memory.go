@@ -23,13 +23,19 @@ const (
 // MemorySample is one run's memory as jkd measured it: the most it held resident (Peak), the
 // ceiling it ran under, the figure its size grows with (Scale, the pack's unit: slots for a
 // worker, the action's cost.scale), and whether that ceiling was raised by a retry after an
-// out-of-memory death (Raised). At is when, Unix ms.
+// out-of-memory death (Raised). For the processes one action starts, also what one of them needed
+// of the memory its worker sizes them by (Demand, the worker's measure), the figure that grows
+// with (Size) and what it holds under (Basis, a digest of the action's cost.childBasis). At is
+// when, Unix ms.
 type MemorySample struct {
-	Peak    int64 `json:"peak"`
-	Ceiling int64 `json:"ceiling,omitempty"`
-	Scale   int64 `json:"scale,omitempty"`
-	Raised  bool  `json:"raised,omitempty"`
-	At      int64 `json:"at"`
+	Peak    int64  `json:"peak"`
+	Ceiling int64  `json:"ceiling,omitempty"`
+	Scale   int64  `json:"scale,omitempty"`
+	Raised  bool   `json:"raised,omitempty"`
+	Demand  int64  `json:"demand,omitempty"`
+	Size    int64  `json:"size,omitempty"`
+	Basis   string `json:"basis,omitempty"`
+	At      int64  `json:"at"`
 }
 
 // RecallMemory returns key's samples in workspace, newest first, none older than MemoryMaxAge.

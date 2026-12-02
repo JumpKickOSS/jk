@@ -1,6 +1,8 @@
 package pack
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"slices"
 	"strings"
@@ -69,6 +71,46 @@ func reservation(declared, ceiling, floor int64, samples []journal.MemorySample,
 		want = min(want, ceiling)
 	}
 	return max(want, floor, 1)
+}
+
+// demandGrowthMax is the most a remembered demand is grown by for a larger run (cost.childSize);
+// a run larger than that against a sample is not like it, and that sample is not used.
+const demandGrowthMax = 2.0
+
+// childDemand is what one of the processes a run of size under basis starts is predicted to need
+// of the memory its worker sizes them by (ExecuteParams.childDemandBytes): the largest demand
+// remembered under the same basis, each grown by how much larger this run is than its own (a
+// smaller run keeps it: what one process needs does not shrink with fewer classes), 0 when nothing
+// usable is remembered. A sample under another basis (another runtime line, other memory flags),
+// or one this run outgrows past demandGrowthMax, is not used: the worker then starts as it would
+// with nothing remembered, its ladder behind it.
+func childDemand(samples []journal.MemorySample, size int64, basis string) int64 {
+	var out int64
+	for _, s := range samples {
+		if s.Demand <= 0 || s.Basis != basis {
+			continue
+		}
+		d := float64(s.Demand)
+		if size > 0 && s.Size > 0 && size > s.Size {
+			g := float64(size) / float64(s.Size)
+			if g > demandGrowthMax {
+				continue
+			}
+			d *= g
+		}
+		out = max(out, int64(d))
+	}
+	return out
+}
+
+// basisDigest is the remembered form of an action's cost.childBasis: short, and the same for the
+// same words.
+func basisDigest(basis string) string {
+	if basis == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(basis))
+	return hex.EncodeToString(sum[:6])
 }
 
 // firstReservation is what a process declared by spec and sized at ceiling is reserved while

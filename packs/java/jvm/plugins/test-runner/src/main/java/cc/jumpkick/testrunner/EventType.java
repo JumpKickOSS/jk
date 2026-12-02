@@ -63,7 +63,9 @@ public enum EventType {
     /**
      * Emitted last, as the runner returns: the most this JVM held resident over its life, which a
      * parent reading it from outside every so often can miss when the JVM ends between two reads.
-     * Payload: {@code {"bytes": <long>}}. Only where the OS says it ({@code VmHWM} on Linux).
+     * Payload: {@code {"bytes": <long>, "heapBytes": <long>, "liveBytes": <long>,
+     * "committedBytes": <long>}}: {@code bytes} only where the OS says it ({@code VmHWM} on Linux);
+     * the heap's fullest, the most a collection left and the most committed ({@link HeapWatch}).
      */
     PEAK;
 

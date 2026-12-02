@@ -159,3 +159,37 @@ func TestAPeerClosedAfterItDiedStillDiedOfMemory(t *testing.T) {
 		t.Error("a peer closed on purpose while it ran died of memory")
 	}
 }
+
+func TestChildDemand(t *testing.T) {
+	b := basisDigest("jdk17 -Xss1m")
+	for _, tt := range []struct {
+		name    string
+		samples []journal.MemorySample
+		size    int64
+		basis   string
+		want    int64
+	}{
+		{"nothing remembered: none", nil, 10, b, 0},
+		{"samples with no demand are not evidence", []journal.MemorySample{{Peak: 900 * mib, Basis: b}}, 10, b, 0},
+		{"the largest of the window", []journal.MemorySample{
+			{Demand: 200 * mib, Size: 10, Basis: b}, {Demand: 300 * mib, Size: 10, Basis: b}, {Demand: 250 * mib, Size: 10, Basis: b},
+		}, 10, b, 300 * mib},
+		{"another basis (another JDK line, other flags) is dropped", []journal.MemorySample{
+			{Demand: 300 * mib, Size: 10, Basis: basisDigest("jdk21 -Xss1m")}, {Demand: 200 * mib, Size: 10, Basis: b},
+		}, 10, b, 200 * mib},
+		{"every sample under another basis: none", []journal.MemorySample{{Demand: 300 * mib, Size: 10, Basis: basisDigest("jdk21")}}, 10, b, 0},
+		{"a larger suite grows it by its size", []journal.MemorySample{{Demand: 200 * mib, Size: 100, Basis: b}}, 150, b, 300 * mib},
+		{"a smaller suite keeps it", []journal.MemorySample{{Demand: 200 * mib, Size: 100, Basis: b}}, 40, b, 200 * mib},
+		{"a suite more than twice as large is not predicted from it", []journal.MemorySample{{Demand: 200 * mib, Size: 100, Basis: b}}, 201, b, 0},
+		{"no size said: no growth", []journal.MemorySample{{Demand: 200 * mib, Basis: b}}, 150, b, 200 * mib},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := childDemand(tt.samples, tt.size, tt.basis); got != tt.want {
+				t.Errorf("childDemand = %d MiB, want %d MiB", got/mib, tt.want/mib)
+			}
+		})
+	}
+	if basisDigest("") != "" || basisDigest("a") == basisDigest("b") || basisDigest("a") != basisDigest("a") {
+		t.Error("basisDigest: empty stays empty, the same words the same digest, other words another")
+	}
+}

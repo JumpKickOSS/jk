@@ -56,6 +56,8 @@ import (
 //	JK_E2E_SCOREBOARD_AFTER_TEST=0 the Go jk's graph question and guard left out (a test-step measurement)
 //	JK_E2E_SCOREBOARD_TEST_JDK=21 sets the imported `[java.test] jdk` of every member (the tests' JDK alone)
 //	JK_E2E_SCOREBOARD_JK_TEST="-m a,b" replaces the arguments of the Go jk's `jk test` (a narrower measurement)
+//	JK_E2E_SCOREBOARD_JK_TEST_ENV="A=1;B=2" variables for the Go jk's test steps (a test JVM's GC log
+//	                          through JAVA_TOOL_OPTIONS, say); jkd's memory.json and log are kept beside the logs
 //	JK_E2E_JDKS=<dir>         where the reference tools' JDKs are found (default ~/.jdks)
 //	JK_E2E_SCOREBOARD_UNTIL=build every system stops after its build step (no test, usages or guard):
 //	                          alternating build-only runs of two jk trees on one machine
@@ -501,6 +503,24 @@ func scoreJK(t *testing.T, src, logs string, p realProject, limit time.Duration,
 	// million cases held as text and maps took this test binary past 9 GiB.
 	events := filepath.Join(logs, "jk-test.events.jsonl")
 	e.stdoutTo = events
+	if v := os.Getenv("JK_E2E_SCOREBOARD_JK_TEST_ENV"); v != "" {
+		// Variables for the test steps' client and the jobs it sends (a test JVM's GC log through
+		// JAVA_TOOL_OPTIONS, which jk passes to test JVMs keyed): a measurement's, never a default.
+		// JAVA_TOOL_OPTIONS joins the harness's own (its private user.home).
+		for _, kv := range strings.Split(v, ";") {
+			if extra, ok := strings.CutPrefix(kv, "JAVA_TOOL_OPTIONS="); ok {
+				for i, old := range e.vars {
+					if strings.HasPrefix(old, "JAVA_TOOL_OPTIONS=") {
+						e.vars[i], kv = old+" "+extra, ""
+					}
+				}
+			}
+			if kv != "" {
+				e.vars = append(e.vars, kv)
+			}
+		}
+	}
+	defer keepMemory(filepath.Dir(e.home), logs)
 	st, r = step("test", testArgs...)
 	st.Passed, st.Failed, st.Skipped, st.TestJDKs = jkCasesFile(events)
 	if !st.OK {
@@ -560,6 +580,24 @@ func scoreJK(t *testing.T, src, logs string, p realProject, limit time.Duration,
 	if _, err := os.Stat(filepath.Join(dir, "jk-guards.toml")); err != nil {
 		st.Note = joinNote(st.Note, "the project declares no guards")
 	}
+}
+
+// keepMemory copies what jkd remembered of the run's memory (every memory.json under root) and its
+// log into logs: the reservations and ceilings a row's test steps ran under.
+func keepMemory(root, logs string) {
+	n := 0
+	_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if !d.IsDir() && (d.Name() == "memory.json" || d.Name() == "jkd.log") {
+			if b, err := os.ReadFile(p); err == nil {
+				n++
+				_ = os.WriteFile(filepath.Join(logs, fmt.Sprintf("jk-kept-%d-%s", n, d.Name())), b, 0o644)
+			}
+		}
+		return nil
+	})
 }
 
 // sbSecond says whether the second-run steps run (JK_E2E_SCOREBOARD_SECOND=1, a project with an

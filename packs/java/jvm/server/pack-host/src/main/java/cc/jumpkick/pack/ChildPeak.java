@@ -24,6 +24,7 @@ final class ChildPeak implements AutoCloseable {
     private final Map<Long, ProcessHandle> live = new ConcurrentHashMap<>();
     private final Map<Long, Long> peaks = new ConcurrentHashMap<>();
     private final AtomicLong most = new AtomicLong();
+    private final AtomicLong heap = new AtomicLong();
     private volatile boolean closed;
     private final Future<?> reader;
     private final boolean descendants;
@@ -78,6 +79,31 @@ final class ChildPeak implements AutoCloseable {
         }
         if (!live.containsKey(pid)) peaks.remove(pid);
         most.accumulateAndGet(sum, Math::max);
+    }
+
+    /**
+     * A test JVM's own reading as it ended ({@code peak}: {@code bytes} resident, {@code heapBytes}
+     * its heap at its fullest): the resident peak as {@link #report(long, long)}, the heap kept as
+     * the most any of them held ({@link #heapBytes}).
+     */
+    void report(long pid, Map<String, Object> peak) {
+        report(pid, J.num(peak, "bytes", 0));
+        heap.accumulateAndGet(J.num(peak, "heapBytes", 0), Math::max);
+    }
+
+    /** The most one of the processes said its heap held at its fullest; 0 when none said. */
+    long heapBytes() {
+        return heap.get();
+    }
+
+    /**
+     * Hand the execution's result what its test JVMs held ({@code childPeakBytes}) and what one of
+     * them needs of a heap the pack planned at {@code planned} ({@code childDemandBytes}, {@link
+     * TestHeaps#demand}; none for a suite's own heap), its ladder having ended at {@code climbedTo}.
+     */
+    void into(PackWorkerMain.Exec x, long planned, long climbedTo) {
+        x.childPeak.set(peakBytes());
+        x.childDemand.set(TestHeaps.demand(planned, heapBytes(), climbedTo));
     }
 
     private synchronized void sample() {

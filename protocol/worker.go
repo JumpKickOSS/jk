@@ -126,6 +126,12 @@ type ExecuteParams struct {
 	// units of them (a test action's JVMs). A worker that can start fewer at once does (it runs
 	// narrower); the ledger charges what they hold either way.
 	Scale int64 `json:"scale,omitempty"`
+	// ChildDemandBytes is what one of the processes this execution starts is predicted to need of
+	// the memory the worker sizes them by (a test JVM's heap): the most an earlier run of the same
+	// action under the same cost.childBasis said one needed (ExecuteResult.childDemandBytes), grown
+	// by cost.childSize when this run is larger. 0: nothing remembered, the worker sizes them its
+	// first way. The worker adds its own headroom; its own ladder still answers a death of memory.
+	ChildDemandBytes int64 `json:"childDemandBytes,omitempty"`
 }
 
 // EnvActivation is an environment change: directories put in front of PATH (absolute, first
@@ -183,6 +189,11 @@ type ExecuteResult struct {
 	// and what worker/lease granted): jkd leases that much for the next run's, which starts there.
 	// 0 is no more than was leased.
 	ChildCeilingBytes int64 `json:"childCeilingBytes,omitempty"`
+	// ChildDemandBytes is the most one of the processes the execution started needed of what the
+	// worker sizes them by (a test JVM's heap), as the worker measures it; after its own retry with
+	// more memory, at least what that retry showed one needs. jkd hands it back to the next run of
+	// the action (ExecuteParams.childDemandBytes). 0: not measured, or not the worker's to size.
+	ChildDemandBytes int64 `json:"childDemandBytes,omitempty"`
 }
 
 // ExecReads names what one execution read beyond its action's key. jkd values each name itself,

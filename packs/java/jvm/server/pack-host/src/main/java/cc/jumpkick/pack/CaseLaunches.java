@@ -155,7 +155,9 @@ final class CaseLaunches {
             Path wallsFile,
             TestJvms.Plan plan,
             Map<String, Object> fixedEnv,
-            SuiteEnvReads.Policy policy) {}
+            SuiteEnvReads.Policy policy,
+            int sources,
+            String basis) {}
 
     private static Jvms jvms(MemberActions a, TestPick.Launch launch, TestInputs.Plan reads) {
         JkBuild b = a.b;
@@ -176,30 +178,37 @@ final class CaseLaunches {
         // The split the last run recorded (a count), not its walls: those move with every run.
         int split = TestJvms.readSplit(TestJvms.splitFile(reads.readsFile()));
         long firstHeap = TestJvms.firstHeap();
+        // The suite's test sources: the cold split's count, and what a remembered heap grows with.
+        int sources = testSources(a.m);
         TestJvms.Plan jvms = TestJvms.planSplit(
                 jvmArgs,
                 split,
-                split == 0 ? testSources(a.m) : 0,
+                split == 0 ? sources : 0,
                 Runtime.getRuntime().availableProcessors(),
                 a.seams.testWidth(),
                 firstHeap);
         // A plugin's test application held for the JVM's life (Quarkus's): one JVM, as Surefire's
         // one fork runs it, unless the member's own [test] classes-per-jvm says otherwise.
         if (a.oneTestJvm && b.build().testJvm().classesPerJvm() <= 0) jvms = TestJvms.one(jvmArgs, firstHeap);
-        // [test] workers pins the suite's JVMs (1: one JVM, as Surefire's one fork, never split).
+        // [test] workers pins the suite's JVMs (1: one JVM, as Surefire's one fork, never split), and
+        // how many of a suite run a fresh JVM per class run at once.
         Integer pinned = b.build().testWorkers();
-        if (pinned != null && pinned > 0 && b.build().testJvm().classesPerJvm() <= 0)
-            jvms = TestJvms.pinned(pinned, jvmArgs, firstHeap);
+        if (pinned != null && pinned > 0) jvms = TestJvms.pinned(pinned, jvmArgs, firstHeap);
         if (b.build().testJvm().classesPerJvm() > 0) {
             jvms = TestJvms.perClass(
-                    jvms, jvmArgs, testSources(a.m), Runtime.getRuntime().availableProcessors(), firstHeap);
+                    jvms, jvmArgs, sources, Runtime.getRuntime().availableProcessors(), firstHeap);
         }
         Map<String, Object> fixedEnv = new LinkedHashMap<>(reads.fixedEnv());
         // A suite's env over the module's, the profile's over both (jk's TestLaunch and Profile).
         fixedEnv.putAll(launch.settings().env());
         if (a.profile != null) fixedEnv.putAll(a.profile.env());
         fork.env().forEach(fixedEnv::putIfAbsent);
-        return new Jvms(fork, moduleJvm, jvmArgs, wallsFile, jvms, fixedEnv, SuiteEnvReads.Policy.of(b));
+        // What a heap remembered for the suite's JVMs holds under: their JDK's line and the flags and
+        // JVM shape that change what a JVM holds; another basis starts on the first heap again.
+        String basis = "jdk " + Planner.feature(testHome) + " jvm " + String.join(" ", jvmArgs) + " per-jvm "
+                + b.build().testJvm().classesPerJvm();
+        return new Jvms(
+                fork, moduleJvm, jvmArgs, wallsFile, jvms, fixedEnv, SuiteEnvReads.Policy.of(b), sources, basis);
     }
 
     /** One launch's test action over {@code ins} (the inputs every launch shares, copied). */
@@ -255,7 +264,14 @@ final class CaseLaunches {
                         "childReserveBytes",
                         jvms.plan().reserveBytes(),
                         "scale",
-                        jvms.plan().jvms()),
+                        jvms.plan().jvms(),
+                        // What one JVM needs of a heap the pack plans: jkd remembers it per JDK
+                        // line and flags (childBasis), grows it with the suite's sources
+                        // (childSize) and hands it back (TestHeaps). A suite's own -Xmx: neither.
+                        "childSize",
+                        jvms.plan().heapBytes() > 0 ? jvms.sources() : null,
+                        "childBasis",
+                        jvms.plan().heapBytes() > 0 ? jvms.basis() : null),
                 // The test JVMs start with the job's environment (the caller's), as far as the
                 // module's [env] policy lets them see it; what they read of it is keyed.
                 "jobEnv",

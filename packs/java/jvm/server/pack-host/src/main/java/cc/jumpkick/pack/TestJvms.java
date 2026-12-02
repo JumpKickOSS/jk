@@ -257,16 +257,72 @@ final class TestJvms {
     }
 
     /**
-     * {@code p} for a suite that runs a fresh JVM per class ({@code [test] classes-per-jvm}): such
-     * JVMs are short and hold only the suite's heap, and the run is their starts end to end, so as
-     * many run at once as half the cores (never more than the {@code classes}), however few the
-     * plain split would fork.
+     * {@code p} for a suite that runs a fresh JVM per class ({@code [test] classes-per-jvm}): as
+     * many at once as its split says ({@code p}: the count {@link #perClassWidth} recorded after its
+     * last run, the cold split's two before any), never more than its {@code classes}. Not half the
+     * cores, as it was: commons-io's 248 classes ran five at once on 7 cores in 173 s against three
+     * in 169 s, for 1,019 MiB against 683 and 1,102 s of CPU against 801 (e2e/BENCH.md, "Branch
+     * heapnotes"); twelve on a 24-core box held 2.2 GiB where Maven's one fork at a time held 0.6.
      */
     static Plan perClass(Plan p, List<String> jvmArgs, int classes, int cores, long firstHeap) {
         long own = HeapFlags.parseXmx(jvmArgs);
         long heap = own > 0 ? own : firstHeap;
-        int jvms = Math.max(p.jvms(), Math.min(Math.max(1, cores / 2), Math.max(1, classes)));
+        int jvms = Math.max(1, Math.min(p.jvms(), Math.max(1, classes)));
         return plan(jvms, heap, own > 0);
+    }
+
+    /**
+     * What starting and ending one test JVM costs a suite that runs a fresh one per class, beside
+     * the class's own wall: commons-io's 248 classes took 315 s one JVM at a time with 152 s of class
+     * walls on bocaminipc-2.
+     */
+    static final long JVM_START_MS = 700;
+
+    /**
+     * The wall one more test JVM must save for each MiB it holds, in milliseconds: a fresh JVM per
+     * class is worth starting beside the others only while it shortens the run by half a second
+     * per MiB it holds (a JVM of the suite's 25 MiB heap, about 185 MiB resident, must save 92 s).
+     */
+    static final long MS_PER_MIB = 500;
+
+    /**
+     * How many fresh-JVM-per-class test JVMs ({@code [test] classes-per-jvm}) a suite whose classes
+     * last took {@code walls} runs at once, each expected to hold {@code perJvmBytes}, at most {@code
+     * cap} (the cores): the work in seconds (each class's wall and {@link #JVM_START_MS}) split over
+     * one JVM more only while that saves {@link #MS_PER_MIB} per MiB the JVM holds, and never past
+     * the point where the slowest class bounds the run. One JVM per class is memory paid by the
+     * width, and wall gained only while the work is long enough to share.
+     */
+    static int perClassWidth(Map<String, Long> walls, int cap, long perJvmBytes) {
+        if (walls.isEmpty()) return Math.min(COLD_MAX_JVMS, Math.max(1, cap));
+        long work = 0;
+        long slowest = 0;
+        for (long w : walls.values()) {
+            long life = Math.max(0, w) + JVM_START_MS;
+            work += life;
+            slowest = Math.max(slowest, life);
+        }
+        long cost = MS_PER_MIB * Math.max(1, perJvmBytes >> 20);
+        int jvms = 1;
+        while (jvms < Math.min(cap, walls.size())) {
+            long now = Math.max(slowest, work / jvms);
+            long next = Math.max(slowest, work / (jvms + 1));
+            if (now - next < cost) break;
+            jvms++;
+        }
+        return jvms;
+    }
+
+    /**
+     * What one fresh-JVM-per-class test JVM is expected to hold: its heap (the suite's own) and
+     * jk's overhead beside it, at most {@link #EXPECTED_PER_JVM}; {@link #HEAP_FLOOR} for a heap
+     * the pack plans (a JVM that runs one class holds little of a generous ceiling).
+     */
+    static long perClassBytes(Map<String, Object> spec) {
+        long planned = J.num(spec, "heapBytes", 0);
+        if (planned > 0) return HEAP_FLOOR;
+        long own = HeapFlags.parseXmx(J.strs(spec, "jvmArgs"));
+        return own > 0 ? Math.min(perJvm(own), EXPECTED_PER_JVM) : EXPECTED_PER_JVM;
     }
 
     /**
@@ -288,6 +344,12 @@ final class TestJvms {
      * commons-lang 209 s of walls ran in 2 JVMs within 90 s), so their sum alone would fork a third
      * JVM of a 1 GiB heap for nothing.
      */
+    static int splitAfter(Map<String, Long> walls, int cores, int ran, long elapsedMs, Map<String, Object> spec) {
+        if (CaseRun.classesPerJvm(spec) > 0) return perClassWidth(walls, Math.max(1, cores), perClassBytes(spec));
+        return splitAfter(walls, cores, ran, elapsedMs);
+    }
+
+    /** {@link #splitAfter(Map, int, int, long, Map)} of a suite whose JVMs run many classes each. */
     static int splitAfter(Map<String, Long> walls, int cores, int ran, long elapsedMs) {
         int split = splitOf(walls, cores);
         long slowest = 0;

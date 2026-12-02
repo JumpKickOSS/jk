@@ -1110,7 +1110,7 @@ func (x *Executor) runOnWorker(ctx context.Context, pa *PlannedAction, p *prepar
 		afterWorkerLease(w)
 	}
 	var childKey string
-	var childCeiling, childScale int64
+	var childCeiling, childScale, childDemandBytes int64
 	var childRaised bool
 	var childGrant *proc.Grant
 	var childNarrow int64
@@ -1123,6 +1123,9 @@ func (x *Executor) runOnWorker(ctx context.Context, pa *PlannedAction, p *prepar
 		childScale = pa.Cost.Scale
 		samples := x.m.recall(childKey)
 		childCeiling, childRaised = x.m.ceilingFor(childKey, pa.Cost.ChildBytes, samples)
+		// What one of them needed last time, grown with this run's size (learn.go): the worker
+		// sizes them by it, with its own headroom, instead of its first guess.
+		childDemandBytes = childDemand(samples, pa.Cost.ChildSize, basisDigest(pa.Cost.ChildBasis))
 		if c := x.m.cfg.Leases.CapacityBytes(); c > 0 && childCeiling > c {
 			childCeiling = max(pa.Cost.ChildBytes, c)
 		}
@@ -1171,6 +1174,7 @@ func (x *Executor) runOnWorker(ctx context.Context, pa *PlannedAction, p *prepar
 	}
 	params.Settled = p.settled
 	params.ChildBytes = childCeiling
+	params.ChildDemandBytes = childDemandBytes
 	if childNarrow > 0 && childNarrow < childScale {
 		params.Scale = childNarrow
 	}
@@ -1197,9 +1201,10 @@ func (x *Executor) runOnWorker(ctx context.Context, pa *PlannedAction, p *prepar
 		// asked for more (worker/lease), or climbed within what it already held and says what it
 		// would need leased to start there (childCeilingBytes): the next run starts there.
 		ceiling := max(childCeiling+grown(), res.ChildCeilingBytes)
-		if res.ChildPeakBytes > 0 || ceiling > childCeiling || childRaised {
+		if res.ChildPeakBytes > 0 || ceiling > childCeiling || childRaised || res.ChildDemandBytes > 0 {
 			x.m.remember(childKey, journal.MemorySample{Peak: res.ChildPeakBytes, Ceiling: ceiling, Scale: childScale,
-				Raised: ceiling > pa.Cost.ChildBytes})
+				Raised: ceiling > pa.Cost.ChildBytes, Demand: res.ChildDemandBytes, Size: pa.Cost.ChildSize,
+				Basis: basisDigest(pa.Cost.ChildBasis)})
 		}
 	}
 	p.uncacheable = res.Uncacheable

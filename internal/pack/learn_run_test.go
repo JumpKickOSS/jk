@@ -2,6 +2,9 @@ package pack
 
 import (
 	"context"
+	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -250,5 +253,42 @@ func TestAPlanningHostIsAdmittedBesideABuildOnASmallMachine(t *testing.T) {
 	if g, err := leases.Acquire(ctx, proc.Demand{Bytes: mem.ceiling, Ceiling: mem.ceiling, Owner: "jk-java (ceiling)"}); err == nil {
 		g.Release()
 		t.Errorf("a %d MiB reservation was admitted beside %d MiB held: the test shows nothing", mem.ceiling>>20, (1<<30+3<<30)>>20)
+	}
+}
+
+// What one of an execution's processes needed (childDemandBytes) is remembered with the action's
+// size and basis and handed back to the next run (ExecuteParams.childDemandBytes): grown when the
+// next run is larger, not handed back under another basis (another runtime line), and nothing on
+// the first run. The worker sizes its processes by it; nothing else of the lease changes.
+func TestChildDemandIsRememberedAndHandedBack(t *testing.T) {
+	got := filepath.Join(t.TempDir(), "demand")
+	book := &fakeBook{}
+	w := newWS(t, []string{"toy"}, withEnv("JK_TOY_CHILDDEMAND="+got), withConfig(func(c *Config) { c.Memory = book }))
+	run := func(table, edit string) string {
+		t.Helper()
+		lib := w.member("lib", "toy", table, map[string]string{"src/a.txt": "x\n"})
+		w.write("lib", "src/a.txt", edit)
+		if r := w.run(context.Background(), w.plan(lib)); !r.Success {
+			t.Fatalf("run: %v", statuses(r))
+		}
+		b, _ := os.ReadFile(got)
+		return string(b)
+	}
+	mibs := func(n int64) string { return strconv.FormatInt(n<<20, 10) }
+	if d := run(`{"childMiB":2048,"childDemandMiB":300,"childSize":100,"childBasis":"jdk17"}`, "1\n"); d != "0" {
+		t.Fatalf("the first run was handed childDemandBytes %s, want none: nothing is remembered", d)
+	}
+	s := book.Recall(childMemoryKey("toy", "toyc", "lib:toy:compile"))
+	if len(s) == 0 || s[0].Demand != 300<<20 || s[0].Size != 100 || s[0].Basis != basisDigest("jdk17") {
+		t.Fatalf("remembered %+v, want the 300 MiB demand at size 100 under jdk17", s)
+	}
+	if d := run(`{"childMiB":2048,"childDemandMiB":200,"childSize":100,"childBasis":"jdk17"}`, "2\n"); d != mibs(300) {
+		t.Fatalf("the second run was handed %s, want the remembered 300 MiB", d)
+	}
+	if d := run(`{"childMiB":2048,"childDemandMiB":200,"childSize":150,"childBasis":"jdk17"}`, "3\n"); d != mibs(450) {
+		t.Fatalf("a run half as large again was handed %s, want 300 MiB grown to 450", d)
+	}
+	if d := run(`{"childMiB":2048,"childDemandMiB":200,"childSize":150,"childBasis":"jdk21"}`, "4\n"); d != "0" {
+		t.Fatalf("a run under another basis was handed %s, want none", d)
 	}
 }

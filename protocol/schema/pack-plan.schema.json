@@ -749,6 +749,15 @@
           "type": "integer",
           "minimum": 0,
           "description": "A number the action's memory grows with, in the pack's own unit (source bytes for a compile, test classes for a suite): jkd predicts a run's peak from a remembered one by it."
+        },
+        "childSize": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "A number what one of the processes the execution starts needs grows with, in the pack's own unit (a suite's test classes): jkd predicts a changed run's childDemandBytes from a remembered one by it."
+        },
+        "childBasis": {
+          "type": "string",
+          "description": "What a remembered demand of those processes holds under, in the pack's own words (the runtime's line, the flags that shape its memory): a demand remembered under another basis is not handed back."
         }
       },
       "additionalProperties": false
