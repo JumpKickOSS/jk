@@ -1052,7 +1052,10 @@ func sessTables(rs []*sessResult) string {
 		fmt.Fprintf(&b, "\n**%s** (%s)", r.Project, r.Shape)
 		for _, a := range []*sessArm{j, o} {
 			if a != nil {
-				fmt.Fprintf(&b, "; %s: %s, start load %.2f", a.Arm, a.Tool, a.StartLoad)
+				fmt.Fprintf(&b, "; %s: %s, start load %.2f", a.Arm, strings.Replace(a.Tool, a.Tip, sbShortTip(a.Tip), 1), a.StartLoad)
+				if a.Arm != "jk" {
+					fmt.Fprintf(&b, " (tip %s)", sbShortTip(a.Tip))
+				}
 				if len(a.Notes) > 0 {
 					fmt.Fprintf(&b, " (%s)", strings.Join(a.Notes, "; "))
 				}
@@ -1131,4 +1134,12 @@ func TestSessionSeriesData(t *testing.T) {
 			t.Errorf("%s: %v", p.name, err)
 		}
 	}
+}
+
+// sbShortTip is a commit's first eight characters (and a "-dirty" mark).
+func sbShortTip(tip string) string {
+	if len(tip) >= 8 && !strings.HasPrefix(tip, "unknown") {
+		return tip[:8] + strings.TrimPrefix(tip, strings.TrimSuffix(tip, "-dirty"))
+	}
+	return tip
 }

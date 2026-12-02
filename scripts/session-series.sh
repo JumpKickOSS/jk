@@ -12,6 +12,9 @@
 #   --arms  one arm only (JK_E2E_SESSION_ARMS)
 #   --name  the scratch directory on the box, /var/tmp/<name> (default session-series)
 #   --out   where fetch puts the results (default /var/tmp/series-results/<tip>)
+#   --work  the work directory's name under the scratch (default work-<tip>): give an earlier run's
+#           (work-<its tip>) with --run <project> to re-run one project on a new tip beside the
+#           others' results (each arm records the tip it ran on; the tables name it)
 #
 # start: the tree as it is on disk here (tracked and untracked files, no .git) goes to
 # /var/tmp/<name>/tree on the box; Maven 3.9.11 (from Google's mirror of Maven Central, its
@@ -28,19 +31,20 @@
 set -euo pipefail
 
 cmd=${1:-}; shift || true
-host="" run="" arms="" name=session-series out=""
+host="" run="" arms="" name=session-series out="" workname=""
 while [ $# -gt 0 ]; do
 	case "$1" in
 	--run) run="$2"; shift 2 ;;
 	--arms) arms="$2"; shift 2 ;;
 	--name) name="$2"; shift 2 ;;
 	--out) out="$2"; shift 2 ;;
-	-h|--help) sed -n '2,31p' "$0"; exit 0 ;;
+	--work) workname="$2"; shift 2 ;;
+	-h|--help) sed -n '2,34p' "$0"; exit 0 ;;
 	-*) echo "unknown option $1" >&2; exit 2 ;;
 	*) host="$1"; shift ;;
 	esac
 done
-case "$cmd" in start|status|fetch|clean) ;; *) sed -n '2,31p' "$0"; exit 2 ;; esac
+case "$cmd" in start|status|fetch|clean) ;; *) sed -n '2,34p' "$0"; exit 2 ;; esac
 [ -n "$host" ] || { echo "usage: $0 $cmd <ssh-host>" >&2; exit 2; }
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -49,6 +53,7 @@ if [ -n "$(git -C "$root" status --porcelain --untracked-files=no)" ]; then
 	tip="$tip-dirty"
 fi
 scratch=/var/tmp/$name
+workname=${workname:-work-$tip}
 sshopts=(-o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ServerAliveCountMax=10)
 rsh() { ssh "${sshopts[@]}" "$host" "$@"; }
 
@@ -62,7 +67,7 @@ clean)
 fetch)
 	out=${out:-/var/tmp/series-results/$tip}
 	mkdir -p "$out"
-	work=$(rsh "ls -td $scratch/work-* 2>/dev/null | head -1")
+	work=$(rsh "ls -td $scratch/${workname:-work-}* 2>/dev/null | head -1")
 	[ -n "$work" ] || { echo "no work directory on $host" >&2; exit 1; }
 	rsync -a -e "ssh ${sshopts[*]}" --exclude '*.events.jsonl' "$host:$work/session/" "$out/session/"
 	rsync -a -e "ssh ${sshopts[*]}" "$host:$scratch/run-*.log" "$out/" || true
@@ -123,7 +128,7 @@ cd $scratch/tree/e2e
 export PATH=\$(echo "\$PATH" | tr ':' '\n' | grep -v '\.jk/bin' | paste -sd:)
 export JAVA_HOME=\$(ls -d \$HOME/.jdks/temurin-25* | grep -v -- '-25\$' | head -1)
 export GOCACHE=$scratch/gocache GOPATH=$scratch/gopath GOMODCACHE=$scratch/gomod GOTOOLCHAIN=local JK_FORGE_CLI=0
-export JK_E2E_SESSION=$scratch/work-$tip JK_E2E_NETWORK=1 JK_E2E_SESSION_TIP=$tip
+export JK_E2E_SESSION=$scratch/$workname JK_E2E_NETWORK=1 JK_E2E_SESSION_TIP=$tip
 export JK_E2E_MAVEN=$scratch/apache-maven-3.9.11 JK_E2E_JDKS=$scratch/jdks
 export JK_E2E_SESSION_LOCK=/var/tmp/jkd-heavy.lock
 ${arms:+export JK_E2E_SESSION_ARMS=$arms}
