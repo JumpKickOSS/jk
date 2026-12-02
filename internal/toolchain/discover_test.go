@@ -323,3 +323,46 @@ func TestHintKey(t *testing.T) {
 		t.Errorf("HintKey of an unknown kind = %q", got)
 	}
 }
+
+// On macOS a javac on PATH that is the system's shim (/usr/bin) gives no JDK: its home would be
+// /usr, and the shim runs another JDK (or an install prompt). Elsewhere the same layout is found.
+func TestDiscoverSkipsSystemShims(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake executable is named for a Unix platform")
+	}
+	root := t.TempDir()
+	usr := filepath.Join(root, "usr")
+	fakeJDK(t, usr, "27.0.1", "Eclipse Adoptium") // markers and a release file, as a shim's /usr would pass
+	writeFile(t, filepath.Join(usr, "bin", "javac"), "")
+	if err := os.Chmod(filepath.Join(usr, "bin", "javac"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	saved := systemShimDirs
+	t.Cleanup(func() { systemShimDirs = saved })
+	systemShimDirs = map[string][]string{"darwin": {filepath.Join(usr, "bin")}}
+	env := map[string]string{"PATH": filepath.Join(usr, "bin")}
+	for _, tc := range []struct {
+		p    Platform
+		want int
+	}{{Platform{OS: "darwin", Arch: "arm64"}, 0}, {linuxAMD, 1}} {
+		c := newClock()
+		s, err := New(Config{Root: filepath.Join(root, "store-"+tc.p.OS), Platform: tc.p, Now: c.now, Sleep: c.sleep,
+			Getenv: func(k string) string { return env[k] }, HomeDir: filepath.Join(root, "home")})
+		if err != nil {
+			t.Fatal(err)
+		}
+		d := loadFixture(t, "jdk-like.json", "http://unused", root)
+		d.Discover.Dirs, d.Discover.Env = nil, nil
+		d.Discover.OnPath = []PathProbe{{Name: "javac", Up: 1}}
+		if err := s.Register(d); err != nil {
+			t.Fatal(err)
+		}
+		found, err := s.Discover(context.Background(), "jdk")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(found) != tc.want {
+			t.Errorf("%s: found %v, want %d", tc.p.OS, identities(found), tc.want)
+		}
+	}
+}

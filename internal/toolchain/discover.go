@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -101,6 +102,14 @@ func (s *Service) Discover(ctx context.Context, kind string) ([]Installed, error
 
 // DiscoverFor is Discover that also reads the descriptor's variables from hints, the asker's
 // environment: a home a hint names comes first (source "hint:<variable>"), then jkd's own.
+// systemShimDirs are, per OS, directories whose executables forward to something installed
+// elsewhere and are no toolchain's own: macOS's /usr/bin holds only Apple's tools and shims (it is
+// sealed: nothing else installs there), and its java and javac shims run whichever JDK
+// /usr/libexec/java_home picks for the account, whatever HOME and JAVA_HOME say, or wait on an
+// install prompt when it finds none. Taking /usr for a JDK's home ran the pack's host through the
+// shim: on another JDK than the one listed, or hung for good where no JDK was installed.
+var systemShimDirs = map[string][]string{"darwin": {"/usr/bin"}}
+
 func (s *Service) DiscoverFor(ctx context.Context, kind string, hints Hints) ([]Installed, error) {
 	d, err := s.descriptor(kind)
 	if err != nil {
@@ -133,6 +142,9 @@ func (s *Service) DiscoverFor(ctx context.Context, kind string, hints Hints) ([]
 		real, err := filepath.EvalSymlinks(exe)
 		if err != nil {
 			continue
+		}
+		if slices.Contains(systemShimDirs[s.platform.OS], filepath.Dir(real)) {
+			continue // the system's forwarding shim, never a toolchain's home
 		}
 		up := pp.Up
 		if up == 0 {
