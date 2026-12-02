@@ -6886,3 +6886,11 @@ subpackages' (`com.acme.*` takes those, as before), at plan time (`TestPick.mayM
 `SuiteFilter.selects`) and in the runner's filter and method arguments alike.
 `JUnitClassFilterTest.a_package_selects_its_own_top_level_classes`, `TestJavaSelection` ("a
 package"; "a package no test class is in" is still the plan's `no-tests-matched`). Not run on guava.
+
+**Verified** on the tip before this note (rebased on main `95f7a529`; load 2–14, other workers
+beside): `jk guard` over `packs/java/jvm` clean (KeyContract's SUITE recorded as the guard printed
+it), `go test ./packs/java/...` passed (228 s), `scripts/ci/java-pack-tests.sh` passed (17,775 tests
+in 48 modules, 95 skipped, 136 s), `go test ./e2e` passed (296 s), `scripts/ci/checks.sh` with
+`JK_CHECKS_SKIP_E2E=1` passed (167 s; an earlier run on the pre-rebase tip failed once on a data race
+in `internal/graphsvc` `TestIdleUnload`, which passed five times alone). Assemble and the pack suite
+left `git status` empty. Self-host not run: the build path is untouched.
