@@ -115,7 +115,8 @@ Where it is slower or heavier than the Java-only jk or the project's own tool, `
   SmartScreen reputation builds with use.
 - No JDK ships: the Java harness needs JDK 25 or later and installs one when none is found.
 - Driving an unmodified Maven or Gradle build is the next thing after this release; Git and path
-  dependencies, `dev`, `jshell`, plugin-declared verbs are not built (`docs/parity.md`).
+  dependencies, `jshell` and plugin-declared verbs are not built, and `jk dev` is partial (an app
+  and its `[dev.sidecars]`; no class reload, no whole root as a stack) (`docs/parity.md`).
 - Homebrew and Scoop: `jk.rb` and `jk.json` are in the release; the tap and the bucket are new.
 
 **Verifying a download.** `SHA256SUMS.sig` and `latest/LATEST.sig` are ed25519 signatures by the

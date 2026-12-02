@@ -6306,7 +6306,7 @@ directory inheriting `Authenticated Users: Modify` from `C:\`): `osfile` (Everyo
 Read is no write, deny and inherit-only entries, `MkdirPrivate` under a broad parent), `trust`
 (both lists and their directory), `creds` (BUILTIN\Users: Read refused), `transport`, and `cmd/jk`'s
 trust and doctor tests pass. The real `jk.exe`: `jk trust add` under a home outside the profile made
-`state` owner-only (`bryan:(F)`, `(OI)(CI)(IO)(F)`, nothing inherited); after `icacls … /grant
+`state` owner-only (`<user>:(F)`, `(OI)(CI)(IO)(F)`, nothing inherited); after `icacls … /grant
 *S-1-1-0:(M)` on the list, `jk trust list` refused it naming Everyone (S-1-1-0) and the `icacls`
 fix. Before the branch the creds and trust unit tests wrote their files under such a directory and
 passed: what they wrote was readable (creds) or writable (trust) by others.
