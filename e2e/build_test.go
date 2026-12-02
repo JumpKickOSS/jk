@@ -8,6 +8,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -25,16 +27,27 @@ func TestTinyBuild(t *testing.T) {
 	e := newEnv(t)
 	dir := fixture(t, "tiny")
 
-	r := e.jk(dir, "-O", "jsonl", "build")
+	// The first build traces its phases (internal/phases; the jkd it starts inherits the file).
+	trace := filepath.Join(t.TempDir(), "phases.txt")
+	r := e.run(dir, []string{"JK_PHASES=" + trace}, filepath.Join(bin, exe("jk")), "-O", "jsonl", "build")
 	if r.code != 0 {
 		t.Fatalf("first build: %s", r)
 	}
 	metric(t, "go.tiny.first-build.wall", r.wall.Seconds(), "s")
 	// Where the first build's wall went, for a runner where it is slow: the job's own duration
-	// (the rest is the client and jkd starting), its plan and each step.
+	// (the rest is the client and jkd starting), its plan and each step, its notes, and the
+	// plan's parts from jkd's trace (the toolchain bound, go env, go list).
 	first := []string{"wall " + r.wall.Round(time.Millisecond).String()}
 	for _, ev := range events(t, r.stdout) {
 		switch ev["type"] {
+		case "note":
+			first = append(first, fmt.Sprintf("note %q", ev["text"]))
+			// The go on PATH (the one running this test) satisfies the fixture's go line: a first
+			// build that installs a Go of its own did not see it. On the hosted Windows runners it
+			// is reached through a junction, which discovery skipped: 40 s of a 54 s first build.
+			if s, _ := ev["text"].(string); strings.HasPrefix(s, "installing toolchain:go") {
+				t.Errorf("first build: %s, though the go on PATH satisfies go.mod", s)
+			}
 		case "phase":
 			first = append(first, fmt.Sprintf("%v %v", ev["phase"], ev["label"]))
 		case "step-finished":
@@ -42,6 +55,16 @@ func TestTinyBuild(t *testing.T) {
 		case "job-finished":
 			if o, ok := ev["outcome"].(map[string]any); ok {
 				first = append(first, fmt.Sprintf("job %v ms", o["durationMs"]))
+			}
+		}
+	}
+	if b, err := os.ReadFile(trace); err == nil {
+		for _, line := range strings.Split(string(b), "\n") {
+			// "jkd <pid> <start µs> <duration µs> <phase> k=v ...": the plan's parts.
+			f := strings.Fields(line)
+			if len(f) >= 5 && f[0] == "jkd" && slices.Contains([]string{"bind", "go.env", "go.list", "plan"}, f[4]) {
+				us, _ := strconv.ParseInt(f[3], 10, 64)
+				first = append(first, fmt.Sprintf("%s %d ms %s", f[4], us/1000, strings.Join(f[5:], " ")))
 			}
 		}
 	}
@@ -121,9 +144,10 @@ func TestTinyBuild(t *testing.T) {
 
 	// go alone, the first build's work from a cold build cache of its own: go install, which links
 	// every main package as jk's go:build step does (go build ./... links none), then go test.
-	// What jk's first build is made of: CI's Windows runner took 44, 51 and 66 s for jk's against
-	// 16 s for go build and go test alone (Linux 11 against 12, macOS 13); a Windows 11 box on
-	// four CPUs, the whole suite beside it, 14.8 against 14.2.
+	// What jk's first build is made of: CI's Windows runner took 44 to 66 s for jk's against 16 to
+	// 19 s for go alone (Linux 11 against 12, macOS 13), 40 s of it in the plan: discovery did not
+	// see the go on PATH through the tool cache's junction, and jk downloaded and installed a Go
+	// 1.25 of its own (the note the first build now refuses).
 	ref := fixture(t, "tiny")
 	tmp := t.TempDir()
 	cold := []string{"GOCACHE=" + filepath.Join(tmp, "gocache"), "GOBIN=" + filepath.Join(tmp, "bin")}

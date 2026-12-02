@@ -19,6 +19,7 @@ import (
 
 	"jumpkick.build/jk/internal/fstamp"
 	"jumpkick.build/jk/internal/gopack/golist"
+	"jumpkick.build/jk/internal/phases"
 	"jumpkick.build/jk/internal/rpc"
 	"jumpkick.build/jk/protocol"
 )
@@ -190,12 +191,16 @@ func (p *Pack) planMember(ctx context.Context, in protocol.PlanParams, m protoco
 	// go env and go list run in the job's environment, as the build will (PlanParams.env: the
 	// descriptor asks for all of it, since the go command reads what it likes).
 	env := append(environ(in.Env), golist.GoEnv(offline)...)
+	t0 := time.Now()
 	ge, err := p.goenvs.resolve(ctx, p.opts.Runner, goBin, m.Dir, env)
 	if err != nil {
 		return nil, []protocol.Diagnostic{{Severity: protocol.SeverityError, Code: "go:env", Message: err.Error()}}, nil
 	}
+	phases.Mark("go.env", t0, "member", m.Member, "toolchain", pc.toolchain)
 	pc.goenv = ge
+	t0 = time.Now()
 	pkgs, err := p.lists.list(ctx, p.opts.Runner, goBin, m.Dir, ge.listKey+"\x00"+strings.Join(golist.GoEnv(offline), "\x00"), env, pc.listsTests(in.Verb))
+	phases.Mark("go.list", t0, "member", m.Member, "packages", len(pkgs))
 	if err != nil {
 		return nil, []protocol.Diagnostic{{Severity: protocol.SeverityError, Code: "go:list", Message: err.Error()}}, nil
 	}

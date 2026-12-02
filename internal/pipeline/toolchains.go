@@ -8,8 +8,10 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"jumpkick.build/jk/internal/pack"
+	"jumpkick.build/jk/internal/phases"
 	"jumpkick.build/jk/internal/toolchain"
 	"jumpkick.build/jk/internal/workspace"
 	"jumpkick.build/jk/protocol"
@@ -147,8 +149,16 @@ func (b *binder) pinFor(kind, member string) *toolchain.Pin {
 }
 
 // Bind implements pack.ToolchainBinder.
-func (b *binder) Bind(ctx context.Context, h *pack.Host, member string, reqs []protocol.ToolchainRequest) ([]protocol.BoundToolchain, error) {
-	var out []protocol.BoundToolchain
+func (b *binder) Bind(ctx context.Context, h *pack.Host, member string, reqs []protocol.ToolchainRequest) (out []protocol.BoundToolchain, err error) {
+	if phases.On() {
+		defer func(t0 time.Time) {
+			var bound []string
+			for _, bt := range out {
+				bound = append(bound, bt.Toolchain)
+			}
+			phases.Mark("bind", t0, "member", member, "bound", strings.Join(bound, ","))
+		}(time.Now())
+	}
 	for _, r := range reqs {
 		if r.Role != "" {
 			// A role's request is the pack's own: neither the member's manifest request nor the

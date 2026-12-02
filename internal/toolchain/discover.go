@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/fstamp"
+	"jumpkick.build/jk/internal/osfile"
 )
 
 // discoveryCache remembers what inspecting a home found, keyed by the home's real path and
@@ -148,7 +149,7 @@ func (s *Service) DiscoverFor(ctx context.Context, kind string, hints Hints) ([]
 		if exe == "" {
 			continue
 		}
-		real, err := filepath.EvalSymlinks(exe)
+		real, err := realPath(exe)
 		if err != nil {
 			continue
 		}
@@ -169,7 +170,7 @@ func (s *Service) DiscoverFor(ctx context.Context, kind string, hints Hints) ([]
 	cache := s.cacheFor(kind)
 	s.loadDiscoveryCache(kind, cache)
 	seen := map[string]bool{}
-	storeRoot, _ := filepath.EvalSymlinks(s.store.root)
+	storeRoot, _ := realPath(s.store.root)
 	var out []Installed
 	dirty := false
 	for _, c := range cands {
@@ -181,7 +182,7 @@ func (s *Service) DiscoverFor(ctx context.Context, kind string, hints Hints) ([]
 			tries = append(tries, filepath.Join(c.path, filepath.FromSlash(sub)))
 		}
 		for _, home := range tries {
-			real, err := filepath.EvalSymlinks(home)
+			real, err := realPath(home)
 			if err != nil {
 				continue
 			}
@@ -232,7 +233,7 @@ func (s *Service) Inspect(ctx context.Context, kind, home string) (Installed, er
 	if err != nil {
 		return Installed{}, err
 	}
-	real, err := filepath.EvalSymlinks(home)
+	real, err := realPath(home)
 	if err != nil {
 		return Installed{}, err
 	}
@@ -247,6 +248,18 @@ func (s *Service) Inspect(ctx context.Context, kind, home string) (Installed, er
 	}
 	inst.Home, inst.Root, inst.Source = home, home, "explicit"
 	return inst, nil
+}
+
+// realPath is existing p with its links resolved, Windows junctions included. filepath.EvalSymlinks
+// fails on a path through a junction (Go takes a junction for neither a link nor a directory): the
+// hosted Windows runners' tool cache links each version's directory to another drive with one
+// (C:\hostedtoolcache\windows\go\1.27.3\x64), so the go on PATH was not seen and every first build
+// downloaded a Go of its own, 40 s of a 54 s build.
+func realPath(p string) (string, error) {
+	if _, err := os.Stat(p); err != nil {
+		return "", err
+	}
+	return osfile.RealPath(p), nil
 }
 
 func within(root, p string) bool {
