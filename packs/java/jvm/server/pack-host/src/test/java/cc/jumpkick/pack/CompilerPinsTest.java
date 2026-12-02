@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import cc.jumpkick.cache.Cas;
 import cc.jumpkick.credential.RepoCredential;
+import cc.jumpkick.groovy.GroovyResolver;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.http.Http;
 import cc.jumpkick.lock.Lockfile;
@@ -59,7 +60,8 @@ class CompilerPinsTest {
                 source     = "central+https://repo.maven.apache.org/maven2/"
                 checksum   = "sha256:%s"
                 """.formatted(G, A, V, other));
-        assertThat(CompilerPins.pinned(CompilerPins.pin(empty, previous, m, repos), c)).isEqualTo(other);
+        assertThat(CompilerPins.pinned(CompilerPins.pin(empty, previous, m, repos), c))
+                .isEqualTo(other);
 
         // A compile fetches with the pin, and refuses what no row pins.
         Resolutions.Resolved r = resolved(pinned);
@@ -89,7 +91,7 @@ class CompilerPinsTest {
      */
     @Test
     void a_compilers_closure_is_pinned_and_held_to_the_lock(@TempDir Path dir) throws Exception {
-        String v = cc.jumpkick.groovy.GroovyResolver.floored(cc.jumpkick.groovy.GroovyResolver.DEFAULT_VERSION);
+        String v = GroovyResolver.floored(GroovyResolver.DEFAULT_VERSION);
         Path repo = dir.resolve("repo");
         byte[] bytes = "groovy's bytes".getBytes(StandardCharsets.UTF_8);
         Path d = Files.createDirectories(repo.resolve("org/apache/groovy/groovy/" + v));
@@ -105,11 +107,19 @@ class CompilerPinsTest {
         Path m0 = Files.createDirectories(dir.resolve("g"));
         Files.createDirectories(m0.resolve("src/main/groovy"));
         Files.writeString(m0.resolve("src/main/groovy/A.groovy"), "class A {}\n");
-        Files.writeString(m0.resolve("jk.toml"), "name = \"g\"\nversion = \"1.0.0\"\n[java]\ngroup = \"dev.example\"\nversion = 25\n");
+        Files.writeString(
+                m0.resolve("jk.toml"),
+                "name = \"g\"\nversion = \"1.0.0\"\n[java]\ngroup = \"dev.example\"\nversion = 25\n");
         Members members = new Members(() -> "s");
         members.read(J.obj(
-                "member", "g", "dir", m0.toString(), "version", "1.0.0",
-                "workspace", List.of(J.obj("member", "g", "name", "g", "packs", List.of("java")))));
+                "member",
+                "g",
+                "dir",
+                m0.toString(),
+                "version",
+                "1.0.0",
+                "workspace",
+                List.of(J.obj("member", "g", "name", "g", "packs", List.of("java")))));
         Members.Member m = members.get("g");
 
         Lockfile pinned = CompilerPins.pinCompilers(lock(""), null, m, repos(repo, dir.resolve("cas")));
@@ -118,7 +128,8 @@ class CompilerPinsTest {
         String sha = Hashing.sha256Hex(bytes);
         assertThat(pinned.tools().get(1).sha256Hex(null)).isEqualTo(sha);
         // A relock keeps the closure it holds.
-        assertThat(CompilerPins.pinCompilers(lock(""), pinned, m, repos(dir.resolve("empty"), dir.resolve("cas2"))).tools())
+        assertThat(CompilerPins.pinCompilers(lock(""), pinned, m, repos(dir.resolve("empty"), dir.resolve("cas2")))
+                        .tools())
                 .isEqualTo(pinned.tools());
 
         Path jar = d.resolve("groovy-" + v + ".jar");
@@ -145,7 +156,8 @@ class CompilerPinsTest {
 
     private static RepoGroup repos(Path repo, Path cas) {
         RepoGroup.clearProcessFetchCache();
-        return RepoGroup.of(new MavenRepo("central", repo.toUri(), new Http(), new Cas(cas), RepoCredential.ANONYMOUS, false));
+        return RepoGroup.of(
+                new MavenRepo("central", repo.toUri(), new Http(), new Cas(cas), RepoCredential.ANONYMOUS, false));
     }
 
     private static Members.Member member(Path dir) throws Exception {
@@ -164,8 +176,14 @@ class CompilerPinsTest {
                 """.formatted(V, G, A));
         Members members = new Members(() -> "s");
         Map<String, Object> r = members.read(J.obj(
-                "member", "ser", "dir", d.toString(), "version", "1.0.0",
-                "workspace", List.of(J.obj("member", "ser", "name", "ser", "packs", List.of("java")))));
+                "member",
+                "ser",
+                "dir",
+                d.toString(),
+                "version",
+                "1.0.0",
+                "workspace",
+                List.of(J.obj("member", "ser", "name", "ser", "packs", List.of("java")))));
         assertThat(J.maps(r, "diagnostics")).isEmpty();
         return members.get("ser");
     }

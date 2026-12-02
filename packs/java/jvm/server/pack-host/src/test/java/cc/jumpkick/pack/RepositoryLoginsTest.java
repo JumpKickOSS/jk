@@ -11,6 +11,7 @@ import cc.jumpkick.plugin.Plugin;
 import cc.jumpkick.plugin.RepositoryRoute;
 import cc.jumpkick.plugin.protocol.PluginProtocol;
 import cc.jumpkick.plugin.protocol.SpecWriter;
+import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.io.InputStream;
@@ -63,7 +64,8 @@ class RepositoryLoginsTest {
     @BeforeAll
     static void start() throws Exception {
         server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
-        String basic = "Basic " + Base64.getEncoder().encodeToString((USER + ":" + PASSWORD).getBytes(StandardCharsets.UTF_8));
+        String basic =
+                "Basic " + Base64.getEncoder().encodeToString((USER + ":" + PASSWORD).getBytes(StandardCharsets.UTF_8));
         server.createContext("/basic", x -> answer(x, basic));
         server.createContext("/bearer", x -> answer(x, "Bearer " + TOKEN));
         server.start();
@@ -98,7 +100,7 @@ class RepositoryLoginsTest {
         if (server != null) server.stop(0);
     }
 
-    private static void answer(com.sun.net.httpserver.HttpExchange x, String want) throws IOException {
+    private static void answer(HttpExchange x, String want) throws IOException {
         String got = x.getRequestHeaders().getFirst("Authorization");
         int status = want.equals(got) ? 200 : 401;
         x.sendResponseHeaders(status, -1);
@@ -133,20 +135,41 @@ class RepositoryLoginsTest {
     void an_in_host_plugin_is_handed_the_logins_in_memory() throws Exception {
         Path with = spec("in-host-with");
         PluginFork.Result r = InHostPlugins.run(
-                loaded, "login-fixture", LoginFixturePlugin.PREFIX, with, new PluginFork.Lines(LoginFixturePlugin.PREFIX, null, null), () -> false, null, logins());
+                loaded,
+                "login-fixture",
+                LoginFixturePlugin.PREFIX,
+                with,
+                new PluginFork.Lines(LoginFixturePlugin.PREFIX, null, null),
+                () -> false,
+                null,
+                logins());
         assertThat(r.exit()).as(r.failure()).isZero();
         assertThat(Files.readAllLines(Path.of(with + ".out"))).containsExactly("corp 200", "gh 200");
         noSecretIn("the spec file", Files.readString(with));
 
         Path without = spec("in-host-without");
         r = InHostPlugins.run(
-                loaded, "login-fixture", LoginFixturePlugin.PREFIX, without, new PluginFork.Lines(LoginFixturePlugin.PREFIX, null, null), () -> false, null, Map.of());
+                loaded,
+                "login-fixture",
+                LoginFixturePlugin.PREFIX,
+                without,
+                new PluginFork.Lines(LoginFixturePlugin.PREFIX, null, null),
+                () -> false,
+                null,
+                Map.of());
         assertThat(r.exit()).isZero();
         assertThat(Files.readAllLines(Path.of(without + ".out"))).containsExactly("corp 401", "gh 401");
 
         // The next run on the thread is handed nothing of the last one's.
         Path after = spec("in-host-after");
-        InHostPlugins.run(loaded, "login-fixture", LoginFixturePlugin.PREFIX, after, new PluginFork.Lines(LoginFixturePlugin.PREFIX, null, null), () -> false, null);
+        InHostPlugins.run(
+                loaded,
+                "login-fixture",
+                LoginFixturePlugin.PREFIX,
+                after,
+                new PluginFork.Lines(LoginFixturePlugin.PREFIX, null, null),
+                () -> false,
+                null);
         assertThat(Files.readAllLines(Path.of(after + ".out"))).containsExactly("corp 401", "gh 401");
     }
 
@@ -156,7 +179,17 @@ class RepositoryLoginsTest {
         String javaHome = System.getProperty("java.home");
         List<String> tail = new ArrayList<>();
         PluginFork.Result r = PluginFork.fork(
-                "login-fixture", classpath, false, LoginFixturePlugin.PREFIX, with, javaHome, null, null, () -> false, null, logins());
+                "login-fixture",
+                classpath,
+                false,
+                LoginFixturePlugin.PREFIX,
+                with,
+                javaHome,
+                null,
+                null,
+                () -> false,
+                null,
+                logins());
         tail.addAll(r.tail());
         assertThat(r.exit()).as(r.failure()).isZero();
         assertThat(Files.readAllLines(Path.of(with + ".out"))).containsExactly("corp 200", "gh 200");
@@ -168,7 +201,17 @@ class RepositoryLoginsTest {
 
         Path without = spec("fork-without");
         r = PluginFork.fork(
-                "login-fixture", classpath, false, LoginFixturePlugin.PREFIX, without, javaHome, null, null, () -> false, null, Map.of());
+                "login-fixture",
+                classpath,
+                false,
+                LoginFixturePlugin.PREFIX,
+                without,
+                javaHome,
+                null,
+                null,
+                () -> false,
+                null,
+                Map.of());
         assertThat(r.exit()).as(r.failure()).isZero();
         assertThat(Files.readAllLines(Path.of(without + ".out"))).containsExactly("corp 401", "gh 401");
     }
@@ -197,7 +240,16 @@ class RepositoryLoginsTest {
         RepositoryLogins.Handed h = RepositoryLogins.handed(J.obj(
                 "logins",
                 List.of(
-                        J.obj("realm", "corp", "url", base + "/basic", "scheme", "basic", "username", USER, "secret",
+                        J.obj(
+                                "realm",
+                                "corp",
+                                "url",
+                                base + "/basic",
+                                "scheme",
+                                "basic",
+                                "username",
+                                USER,
+                                "secret",
                                 PASSWORD),
                         J.obj("realm", "gh", "url", base + "/bearer", "scheme", "bearer", "secret", TOKEN),
                         J.obj("realm", "priv", "url", base + "/priv", "withheld", true))));
@@ -210,7 +262,8 @@ class RepositoryLoginsTest {
         assertThat(refused)
                 .contains("plugin acme's step gen needs the login for priv; third-party plugins are not given logins");
         noSecretIn("the refusal", refused);
-        assertThat(RepositoryLogins.refusal("acme", "gen", true, RepositoryLogins.Handed.NONE)).isNull();
+        assertThat(RepositoryLogins.refusal("acme", "gen", true, RepositoryLogins.Handed.NONE))
+                .isNull();
 
         String stdin = RepositoryLogins.stdin(logins());
         assertThat(stdin.lines()).hasSize(2);
@@ -230,7 +283,8 @@ class RepositoryLoginsTest {
                 .allSatisfy(o -> assertThat(o).isInstanceOfSatisfying(Map.class, m -> assertThat(m.get("withheld"))
                         .isEqualTo(true)));
         assertThat(StepRoutes.logins(List.of(), false)).isNull();
-        assertThat(StepRoutes.logins(List.of(J.obj("id", "local", "url", "file:///var/tmp/m2/")), false)).isNull();
+        assertThat(StepRoutes.logins(List.of(J.obj("id", "local", "url", "file:///var/tmp/m2/")), false))
+                .isNull();
     }
 
     /** {@code src} as a jar: itself, or its class directory packed into {@code target}. */

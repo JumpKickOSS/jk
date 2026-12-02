@@ -20,6 +20,7 @@ import cc.jumpkick.scala.ScalaResolver;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -67,8 +68,8 @@ final class CompilerPins {
             Lockfile.PluginEntry row = previous == null ? null : row(previous, c);
             if (row == null) {
                 var hit = repos.tryFetchArtifact(c)
-                        .orElseThrow(() -> new IOException(
-                                "the Kotlin compiler plugin " + c.toGav() + " is in no repository the member declares"));
+                        .orElseThrow(() -> new IOException("the Kotlin compiler plugin " + c.toGav()
+                                + " is in no repository the member declares"));
                 row = Lockfile.PluginEntry.fetched(
                         c.module(),
                         c.version(),
@@ -179,8 +180,9 @@ final class CompilerPins {
             jars.add(coord);
             pins.add(ToolEntry.single(coord, hit.get().fetched().sha256()));
         }
-        if (jars.isEmpty()) throw new IOException("the " + c.name() + " compiler " + c.root().toGav() + " resolved to no jars");
-        jars.sort(java.util.Comparator.comparing(Coordinate::toString));
+        if (jars.isEmpty())
+            throw new IOException("the " + c.name() + " compiler " + c.root().toGav() + " resolved to no jars");
+        jars.sort(Comparator.comparing(Coordinate::toString));
         List<ToolEntry> out = new ArrayList<>();
         out.add(ToolEntry.closureOf(c.root(), c.roots().subList(1, c.roots().size()), null, jars));
         out.addAll(pins);
@@ -201,8 +203,8 @@ final class CompilerPins {
             if (tool == null) continue;
             ToolEntry row = ToolEntry.closureIn(lock.tools(), c.root().toString(), c.withSpecs(), null);
             if (row == null) {
-                warnings.add(m.name() + ": jk-lock.toml does not pin the " + c.name() + " compiler " + c.root().version()
-                        + " by digest; run `jk lock` to pin it");
+                warnings.add(m.name() + ": jk-lock.toml does not pin the " + c.name() + " compiler "
+                        + c.root().version() + " by digest; run `jk lock` to pin it");
                 continue;
             }
             Set<String> pinned = new HashSet<>();

@@ -57,7 +57,8 @@ class StepLoginsTest {
 
         // Nothing installed: the routes are the spec's.
         StepLogins.install(null);
-        assertThat(PluginSpec.read(spec).repositories()).allSatisfy(r -> assertThat(r.anonymous()).isTrue());
+        assertThat(PluginSpec.read(spec).repositories())
+                .allSatisfy(r -> assertThat(r.anonymous()).isTrue());
     }
 
     @Test

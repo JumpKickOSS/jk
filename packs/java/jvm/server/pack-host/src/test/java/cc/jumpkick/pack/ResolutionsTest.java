@@ -8,6 +8,7 @@ import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.lock.LockfileReader;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -97,9 +98,10 @@ class ResolutionsTest {
                 checksum = "sha256:0000000000000000000000000000000000000000000000000000000000000000"
                 scopes   = ["main"]
                 """);
-        Map<String, Lockfile.Artifact> rows = new java.util.HashMap<>();
+        Map<String, Lockfile.Artifact> rows = new HashMap<>();
         for (Lockfile.Artifact a : now.artifacts()) rows.put(a.moduleArtifact(), a);
-        assertThat(Resolutions.moveReason(now, rows.get("core"))).isEqualTo("managed at this version by org.demo:bom:1.0");
+        assertThat(Resolutions.moveReason(now, rows.get("core")))
+                .isEqualTo("managed at this version by org.demo:bom:1.0");
         assertThat(Resolutions.moveReason(now, rows.get("runtime")))
                 .isEqualTo("what org.demo:core 4.0.9, org.demo:other 2.0 depend on; nothing kept the old version");
         assertThat(Resolutions.moveReason(now, rows.get("root"))).isEqualTo("the manifest asks for this version");

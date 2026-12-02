@@ -56,7 +56,8 @@ public final class StepLogins {
         if (route.secret() != null) return route;
         BiFunction<String, String, @Nullable String @Nullable []> source = SOURCE.get();
         if (source == null) return route;
-        @Nullable String @Nullable [] login = source.apply(route.id(), route.url().toString());
+        @Nullable
+        String @Nullable [] login = source.apply(route.id(), route.url().toString());
         if (login == null || login.length != 2 || login[1] == null) return route;
         return new RepositoryRoute(route.id(), route.url(), login[0], login[1], route.proxy());
     }

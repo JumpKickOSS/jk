@@ -54,7 +54,8 @@ public final class LoginFixturePlugin implements Plugin {
                         "Authorization",
                         "Basic " + Base64.getEncoder().encodeToString(pair.getBytes(StandardCharsets.UTF_8)));
             }
-            int status = http.send(b.build(), HttpResponse.BodyHandlers.discarding()).statusCode();
+            int status =
+                    http.send(b.build(), HttpResponse.BodyHandlers.discarding()).statusCode();
             lines.add(r.id() + " " + status);
             if (r.secret() != null) {
                 onCommandLine |= commandLine.contains(r.secret());

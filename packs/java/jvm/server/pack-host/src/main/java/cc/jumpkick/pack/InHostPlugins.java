@@ -345,7 +345,8 @@ final class InHostPlugins {
             try {
                 exit = ScopedValue.where(CURRENT, lines)
                         .where(LOGINS, Map.copyOf(logins))
-                        .call(() -> (Integer) l.run().invoke(plugin, List.of(spec.toAbsolutePath().toString()), writer));
+                        .call(() -> (Integer) l.run()
+                                .invoke(plugin, List.of(spec.toAbsolutePath().toString()), writer));
             } catch (InvocationTargetException e) {
                 Throwable cause = e.getCause() == null ? e : e.getCause();
                 if (cause instanceof VirtualMachineError err) throw err;

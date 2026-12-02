@@ -8,6 +8,7 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
@@ -56,14 +57,19 @@ final class StepRoutes {
         for (Object o : routes) {
             if (!(o instanceof Map<?, ?> r) || !remote(String.valueOf(r.get("url")))) continue;
             out.add(J.obj(
-                    "realm", String.valueOf(r.get("id")), "url", String.valueOf(r.get("url")), "withheld", withheld ? true : null));
+                    "realm",
+                    String.valueOf(r.get("id")),
+                    "url",
+                    String.valueOf(r.get("url")),
+                    "withheld",
+                    withheld ? true : null));
         }
         return out.isEmpty() ? null : out;
     }
 
     /** Whether a route's URL is one a login is sent to: http or https (a file repository takes none). */
     static boolean remote(String url) {
-        String u = url.toLowerCase(java.util.Locale.ROOT);
+        String u = url.toLowerCase(Locale.ROOT);
         return u.startsWith("https://") || u.startsWith("http://");
     }
 

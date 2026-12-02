@@ -139,7 +139,17 @@ final class PluginFork {
                     id, prefix, spec, new Lines(prefix, onLabel, onDiagnostic), cancelled, peak, logins);
         }
         return fork(
-                id, Plugins.classpath(id), false, prefix, spec, javaHome, onLabel, onDiagnostic, cancelled, peak, logins);
+                id,
+                Plugins.classpath(id),
+                false,
+                prefix,
+                spec,
+                javaHome,
+                onLabel,
+                onDiagnostic,
+                cancelled,
+                peak,
+                logins);
     }
 
     /**
@@ -212,7 +222,8 @@ final class PluginFork {
             Map<String, String[]> logins)
             throws IOException, InterruptedException {
         if (cp.isEmpty()) throw new IOException("plugin " + id + " has no classpath");
-        if (declared && !logins.isEmpty()) throw new IOException("plugin " + id + ": a declared plugin is not handed logins");
+        if (declared && !logins.isEmpty())
+            throw new IOException("plugin " + id + ": a declared plugin is not handed logins");
         List<String> cmd = new ArrayList<>();
         cmd.add(JdkFingerprint.java(Path.of(javaHome)).toString());
         cmd.add("-Xmx" + (Plugins.STEP_HEAP_BYTES >> 20) + "m");
@@ -230,8 +241,7 @@ final class PluginFork {
         cmd.add(mainClass(cp.getFirst()));
         cmd.add(spec.toAbsolutePath().toString());
         ProcessBuilder pb = new ProcessBuilder(cmd).redirectErrorStream(true);
-        pb.redirectInput(
-                logins.isEmpty() ? ProcessBuilder.Redirect.from(nullFile()) : ProcessBuilder.Redirect.PIPE);
+        pb.redirectInput(logins.isEmpty() ? ProcessBuilder.Redirect.from(nullFile()) : ProcessBuilder.Redirect.PIPE);
         if (declared) {
             Map<String, String> kept = ChildEnv.map();
             for (String name : DECLARED_ENV) {
@@ -410,7 +420,8 @@ final class PluginFork {
         try {
             handed = RepositoryLogins.ask(x, spec, declared);
         } catch (RuntimeException e) {
-            return failed(x, "plugin " + id + " step " + stepName + ": the logins of its repositories: " + e.getMessage());
+            return failed(
+                    x, "plugin " + id + " step " + stepName + ": the logins of its repositories: " + e.getMessage());
         }
         String refused = RepositoryLogins.refusal(id, stepName, declared, handed);
         if (refused != null) return failed(x, refused);

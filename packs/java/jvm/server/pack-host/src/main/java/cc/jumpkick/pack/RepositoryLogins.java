@@ -40,7 +40,8 @@ final class RepositoryLogins {
         List<Object> asked = new ArrayList<>();
         for (Map<String, Object> r : routes) {
             if (!StepRoutes.remote(J.str(r, "url", ""))) continue;
-            asked.add(J.obj("realm", J.str(r, "id", ""), "url", J.str(r, "url", ""), "withheld", declared ? true : null));
+            asked.add(
+                    J.obj("realm", J.str(r, "id", ""), "url", J.str(r, "url", ""), "withheld", declared ? true : null));
         }
         if (asked.isEmpty()) return Handed.NONE;
         return handed(x.rpc.call("worker/logins", J.obj("exec", x.exec, "logins", asked)));
@@ -82,7 +83,10 @@ final class RepositoryLogins {
         for (Map.Entry<String, String[]> e : logins.entrySet()) {
             int nl = e.getKey().indexOf('\n');
             b.append(StepLogins.line(
-                            e.getKey().substring(0, nl), e.getKey().substring(nl + 1), e.getValue()[0], e.getValue()[1]))
+                            e.getKey().substring(0, nl),
+                            e.getKey().substring(nl + 1),
+                            e.getValue()[0],
+                            e.getValue()[1]))
                     .append('\n');
         }
         return b.toString();

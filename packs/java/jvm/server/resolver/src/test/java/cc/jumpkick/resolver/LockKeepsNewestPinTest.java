@@ -21,10 +21,10 @@ import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /**
  * A keep-pins relock keeps the version the lock it replaces held for a transitive above what any
@@ -93,7 +93,9 @@ class LockKeepsNewestPinTest {
         }
         JkBuild project = project();
         Lockfile fresh = new LockOrchestrator(repos(dir.resolve("fresh"))).lock(project, "test");
-        assertThat(version(fresh)).as("a fresh lock takes what the POM asks for").isEqualTo("4.1.2");
+        assertThat(version(fresh))
+                .as("a fresh lock takes what the POM asks for")
+                .isEqualTo("4.1.2");
 
         // The lock being replaced held runtime higher, as an earlier manifest's own pin left it.
         Lockfile old = new LockOrchestrator(repos(dir.resolve("old"))).lock(project("runtime", locked), "test");
