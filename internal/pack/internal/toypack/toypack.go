@@ -126,6 +126,11 @@ type memberCfg struct {
 	// sees of EnvShown ("NAME=value", or "NAME unset") to its output.
 	EnvKeyed []string `json:"envKeyed"`
 	EnvShown []string `json:"envShown"`
+	// Logins are the registries the compile declares (Action.Logins); its worker asks jkd for
+	// them (worker/logins) and writes "<realm> <scheme> <username> <secret>" per login, or
+	// "error <message>", to the file LoginsOut names, which is no output.
+	Logins    []protocol.LoginRef `json:"logins"`
+	LoginsOut string              `json:"loginsOut"`
 	// Soft marks the compile toolchainSoft.
 	Soft bool `json:"soft"`
 	// EnvToolchain and EnvTools name the env action's toolchain and further tools (their
@@ -409,6 +414,16 @@ func collect(_ context.Context, p protocol.CollectParams) (protocol.CollectResul
 	return r, nil
 }
 
+// compileSpec is the compile's worker spec: its op, the child ceiling it ends needing, and the
+// registries whose logins it asks for and where it writes what it got.
+func compileSpec(c memberCfg) json.RawMessage {
+	b, _ := json.Marshal(map[string]any{
+		"op": orDefault(c.Op, "compile"), "childCeilingMiB": c.ChildCeilingMiB,
+		"logins": c.Logins, "loginsOut": c.LoginsOut,
+	})
+	return b
+}
+
 func plan(pack, exe, member string, c memberCfg, up []protocol.UpstreamOutput) []protocol.Action {
 	level := "1"
 	compile := protocol.Action{
@@ -420,10 +435,11 @@ func plan(pack, exe, member string, c memberCfg, up []protocol.UpstreamOutput) [
 		},
 		Toolchain: "toolchain:toy:v1", ToolchainSoft: c.Soft, Tools: c.Tools,
 		Key:     protocol.KeyMaterial{Version: "toy-1", Material: []protocol.KeyItem{{Name: "level", Value: &level}}},
-		Run:     protocol.Run{Worker: &protocol.WorkerRun{Pool: orDefault(c.Pool, "toyc"), Spec: json.RawMessage(fmt.Sprintf(`{"op":%q,"childCeilingMiB":%d}`, orDefault(c.Op, "compile"), c.ChildCeilingMiB))}},
+		Run:     protocol.Run{Worker: &protocol.WorkerRun{Pool: orDefault(c.Pool, "toyc"), Spec: compileSpec(c)}},
 		Cost:    &protocol.Cost{Weight: 10},
 		JobEnv:  c.JobEnv,
 		Secrets: c.Secrets,
+		Logins:  c.Logins,
 	}
 	if n, v, ok := strings.Cut(os.Getenv("JK_TOY_READABLE"), "="); ok {
 		compile.Key.Readable = []protocol.KeyItem{{Name: n, Value: &v}}
@@ -577,10 +593,23 @@ func ServeWorker(ctx context.Context, rwc io.ReadWriteCloser, o Options) error {
 				Lines string `json:"lines"`
 				// ChildCeilingMiB is answered as childCeilingBytes: what its children's own ladder
 				// ended needing; the file JK_TOY_CHILDBYTES names gets the childBytes it was leased.
-				ChildCeilingMiB int64 `json:"childCeilingMiB"`
+				ChildCeilingMiB int64               `json:"childCeilingMiB"`
+				Logins          []protocol.LoginRef `json:"logins"`
+				LoginsOut       string              `json:"loginsOut"`
 			}
 			_ = json.Unmarshal(p.Spec, &spec)
 			res := protocol.ExecuteResult{Status: "succeeded", ChildCeilingBytes: spec.ChildCeilingMiB << 20}
+			if len(spec.Logins) > 0 && spec.LoginsOut != "" {
+				var lines []string
+				if r, err := x.Logins(spec.Logins); err != nil {
+					lines = append(lines, "error "+err.Error())
+				} else {
+					for _, l := range r.Logins {
+						lines = append(lines, strings.Join([]string{l.Realm, l.Scheme, l.Username, l.Secret, strconv.FormatBool(l.Withheld)}, " "))
+					}
+				}
+				_ = os.WriteFile(spec.LoginsOut, []byte(strings.Join(lines, "\n")+"\n"), 0o600)
+			}
 			if f := os.Getenv("JK_TOY_CHILDBYTES"); f != "" {
 				_ = os.WriteFile(f, []byte(strconv.FormatInt(p.ChildBytes, 10)), 0o644)
 			}

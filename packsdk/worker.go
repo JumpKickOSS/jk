@@ -56,6 +56,16 @@ func (x *Execution) Lease(bytes int64, why string) (protocol.WorkerLeaseResult, 
 	return r, err
 }
 
+// Logins asks jkd for the logins of registries this execution's action declared (Action.Logins,
+// worker/logins), to hand them to a client of the step's own by a channel no process listing shows
+// (its memory, a pipe); jkd refuses a registry the action did not declare. Never put one in an
+// output, an event, an argument or a variable.
+func (x *Execution) Logins(refs []protocol.LoginRef) (protocol.WorkerLoginsResult, error) {
+	var r protocol.WorkerLoginsResult
+	err := x.conn.Call(x.ctx, "worker/logins", protocol.WorkerLoginsParams{Exec: x.Params.Exec, Logins: refs}, &r)
+	return r, err
+}
+
 // Label says what the execution is doing now.
 func (x *Execution) Label(text string) {
 	x.emit(protocol.WorkerEvent{Type: protocol.WevLabel, Text: text})
