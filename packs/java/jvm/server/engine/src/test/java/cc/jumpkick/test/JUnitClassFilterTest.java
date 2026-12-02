@@ -22,7 +22,8 @@ class JUnitClassFilterTest {
     void a_method_suffix_becomes_a_runner_method_argument_and_whole_classes_ride_beside_it() {
         assertThat(JUnitClassFilter.methodArgs(List.of("com.acme.FooTest#adds", "BarTest")))
                 .containsExactly(
-                        "--method=^(\\Qcom.acme.FooTest\\E(?:\\.[^.$]+)?)$#adds", "--method=^((.*\\.)?\\QBarTest\\E)$#*");
+                        "--method=^(\\Qcom.acme.FooTest\\E(?:\\.[^.$]+)?)$#adds",
+                        "--method=^((.*\\.)?\\QBarTest\\E)$#*");
         assertThat(JUnitClassFilter.methodArgs(List.of("FooTest", "*IT")))
                 .as("no pattern names a method: the class filter alone selects")
                 .isEmpty();
