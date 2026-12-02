@@ -112,7 +112,6 @@
       "-XX:InitialHeapSize=64m",
       "-XX:MinHeapSize=16m",
       "-XX:+UseG1GC",
-      "-XX:GCTimeRatio=4",
       "-XX:MarkStackSize=512K",
       "-XX:SoftRefLRUPolicyMSPerMB=1",
       "-XX:+UseCompactObjectHeaders",

@@ -165,17 +165,17 @@ class PackWorkerMainTest {
         assertThat(argv).contains("-XX:MaxRAM=${memoryBytes}", "-XX:+UseG1GC", "-XX:+ExitOnOutOfMemoryError");
         // stdout carries the protocol: the JVM's own log output is moved to stderr before anything.
         assertThat(argv.indexOf("-Xlog:disable")).isLessThan(argv.indexOf("-Xlog:all=warning:stderr"));
-        // Its footprint: a heap floor under the first heap, a heap that grows only when collecting
-        // costs a fifth of the time, a small first concurrent mark stack, and soft references that
-        // do not outlive a build by an hour.
+        // Its footprint: a heap floor under the first heap, a small first concurrent mark stack,
+        // and soft references that do not outlive a build by an hour; G1's own GCTimeRatio (4 made
+        // the cold build slower).
         assertThat(argv)
                 .contains(
                         "-XX:InitialHeapSize=64m",
                         "-XX:MinHeapSize=16m",
-                        "-XX:GCTimeRatio=4",
                         "-XX:MarkStackSize=512K",
                         "-XX:SoftRefLRUPolicyMSPerMB=1")
                 .doesNotContain("-Xms64m");
+        assertThat(argv).noneMatch(a -> a.toString().startsWith("-XX:GCTimeRatio"));
     }
 
     @SuppressWarnings("unchecked")

@@ -386,13 +386,9 @@ public final class PackHostMain {
                     "-XX:InitialHeapSize=64m",
                     "-XX:MinHeapSize=16m",
                     "-XX:+UseG1GC",
-                    // The heap grows when collecting costs more than a fifth of the time (G1's
-                    // default: a thirteenth). With 24 compiles at once G1 otherwise grew its young
-                    // generation to three to four times the live heap, as far as the timing of its
-                    // collections against the compiles' allocation let it: the build's peak spread
-                    // 1.9-2.4 GiB on jk's tree at the same wall. Measured: e2e/BENCH.md, "Branch
-                    // hostmem".
-                    "-XX:GCTimeRatio=4",
+                    // G1's own GCTimeRatio (12): 4 took the cold peak of jk's tree down by 450-490
+                    // MiB but cost 0.5-1.7 s of cold wall and 3 % more CPU in more young
+                    // collections, each stopping every compile (e2e/BENCH.md, "Branch hostmem").
                     // The concurrent mark stack starts at 4 MiB, not 32 (it grows when a marking
                     // overflows it): 28 MiB of every host's floor.
                     "-XX:MarkStackSize=512K",
