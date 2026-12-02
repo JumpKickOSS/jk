@@ -673,12 +673,18 @@ class WorkspaceMergeTest {
                 Map.of(
                         Scope.MAIN, List.of(dep("jooq", "org.jooq:jooq", "3.21.9")),
                         Scope.EXPORT, List.of(dep("api", "com.foo:api", "1.0")),
-                        Scope.RUNTIME, List.of(dep("postgresql", "org.postgresql:postgresql", "42.7.14"), workspacePlaceholder("store")),
+                        Scope.RUNTIME,
+                                List.of(
+                                        dep("postgresql", "org.postgresql:postgresql", "42.7.14"),
+                                        workspacePlaceholder("store")),
                         Scope.PROVIDED, List.of(dep("servlet", "jakarta.servlet:jakarta.servlet-api", "6.1.0")),
                         Scope.TEST, List.of(dep("junit", "org.junit.jupiter:junit-jupiter", "6.1.3")),
                         Scope.DEV, List.of(dep("devtools", "org.springframework.boot:spring-boot-devtools", "4.1.2"))));
         service = service.withDependencyScopes(Map.of(
-                Scope.MAIN, List.of(dep("jooq", "org.jooq:jooq", "3.21.9"), dep("opt", "com.foo:opt", "1.0").withOptional(true)),
+                Scope.MAIN,
+                        List.of(
+                                dep("jooq", "org.jooq:jooq", "3.21.9"),
+                                dep("opt", "com.foo:opt", "1.0").withOptional(true)),
                 Scope.EXPORT, service.dependencies().of(Scope.EXPORT),
                 Scope.RUNTIME, service.dependencies().of(Scope.RUNTIME),
                 Scope.PROVIDED, service.dependencies().of(Scope.PROVIDED),
@@ -689,17 +695,21 @@ class WorkspaceMergeTest {
         List<JkBuild> all = List.of(service, store, rest, probe);
 
         JkBuild r = WorkspaceMerge.applyToModuleCarrying(root, rest, all).manifest();
-        assertThat(r.dependencies().of(Scope.MAIN)).extracting(Dependency::module)
+        assertThat(r.dependencies().of(Scope.MAIN))
+                .extracting(Dependency::module)
                 .containsExactlyInAnyOrder("org.jooq:jooq", "com.foo:api");
-        assertThat(r.dependencies().of(Scope.RUNTIME)).extracting(Dependency::module)
+        assertThat(r.dependencies().of(Scope.RUNTIME))
+                .extracting(Dependency::module)
                 .containsExactlyInAnyOrder("org.postgresql:postgresql", "com.zaxxer:HikariCP");
         assertThat(r.dependencies().of(Scope.TEST)).isEmpty();
         assertThat(r.dependencies().of(Scope.PROVIDED)).isEmpty();
         assertThat(r.dependencies().of(Scope.DEV)).isEmpty();
 
         JkBuild p = WorkspaceMerge.applyToModuleCarrying(root, probe, all).manifest();
-        assertThat(p.dependencies().of(Scope.TEST)).extracting(Dependency::module)
-                .containsExactlyInAnyOrder("org.jooq:jooq", "com.foo:api", "org.postgresql:postgresql", "com.zaxxer:HikariCP");
+        assertThat(p.dependencies().of(Scope.TEST))
+                .extracting(Dependency::module)
+                .containsExactlyInAnyOrder(
+                        "org.jooq:jooq", "com.foo:api", "org.postgresql:postgresql", "com.zaxxer:HikariCP");
         assertThat(p.dependencies().of(Scope.MAIN)).isEmpty();
         assertThat(p.dependencies().of(Scope.RUNTIME)).isEmpty();
     }

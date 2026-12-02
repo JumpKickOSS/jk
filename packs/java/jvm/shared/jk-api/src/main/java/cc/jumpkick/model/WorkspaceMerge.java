@@ -118,9 +118,8 @@ public final class WorkspaceMerge {
         Set<String> runtimeQueued = new LinkedHashSet<>();
         for (Scope into : List.of(Scope.MAIN, Scope.RUNTIME, Scope.TEST)) {
             ArrayDeque<String> queue = new ArrayDeque<>();
-            Set<String> starts = into == Scope.MAIN
-                    ? mainSiblings
-                    : into == Scope.RUNTIME ? runtimeQueued : testSiblings;
+            Set<String> starts =
+                    into == Scope.MAIN ? mainSiblings : into == Scope.RUNTIME ? runtimeQueued : testSiblings;
             if (into == Scope.MAIN) {
                 for (String start : starts) {
                     if (runtimeSiblings.contains(start)) runtimeQueued.add(start);
@@ -152,7 +151,9 @@ public final class WorkspaceMerge {
                             continue;
                         }
                         if (holds(resolvedByScope, scopesHolding(target), r)) continue;
-                        resolvedByScope.computeIfAbsent(target, k -> new ArrayList<>()).add(r);
+                        resolvedByScope
+                                .computeIfAbsent(target, k -> new ArrayList<>())
+                                .add(r);
                         if (!own.contains(r.module())) carried.add(r.module());
                     }
                 }
