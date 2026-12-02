@@ -10,6 +10,16 @@
 #
 # The figures were taken on a 24-core, 30 GB machine. On a smaller runner set JK_PERF_SCALE (the
 # walls' max and reference are multiplied by it; memory is not scaled).
+#
+# What each place proves. The workstation (and any quiet box): the walls against `max`, the
+# absolute promise. A CI runner (4 vCPUs, shared): a wall with `against` is held there to the
+# same work measured on the same runner in the same job, at `ratio` times it, when that was
+# measured (the limit is the larger of `max` and that). The self-host walls are against the
+# Java-only jk 0.60.0 (the pinned one that builds the pack) doing the same steps on the same tree
+# (TestSelfHostJavaOnly), and `ratio` is `max` over that test's figure on the workstation (2026-12-02,
+# load 5: cold 38.0 s, ABI edit 9.3 s, body edit with the engine started again 3.9 s): on a runner
+# the gate proves jkd keeps the standing against the Java-only jk that the workstation budget
+# allows, not the workstation's seconds. The tiny Go build is against go alone.
 
 # jk's own Java tree through jkd (TestSelfHostJavaTree, JK_E2E_SELFHOST).
 [[budget]]
@@ -18,6 +28,8 @@ max = 48.0
 reference = 58.6
 unit = "s"
 required = true
+against = "selfhost.cold.java-only.wall"
+ratio = 1.25
 
 [[budget]]
 metric = "selfhost.cold.tree-peak"
@@ -54,11 +66,15 @@ required = true
 # A body edit after the host idled out (the test forces 15 s; production 10 minutes): the host,
 # which is also the compiler, starts again. The Java-only jk's after its own idle-out: 2.7–2.9 s
 # (e2e/BENCH.md, branch jvmtree).
+# Against the Java-only jk's body edit with its engine started again (TestSelfHostJavaOnly), which
+# errs in jkd's favour: the old jk's own compiler idle-out is 15 minutes, too long for the job.
 [[budget]]
 metric = "selfhost.body-edit-after-idle.wall"
 max = 3.0
 reference = 2.8
 unit = "s"
+against = "selfhost.body-edit-after-idle.java-only.wall"
+ratio = 0.75
 
 [[budget]]
 metric = "selfhost.abi-edit.wall"
@@ -66,6 +82,8 @@ max = 14.0
 reference = 9.8
 unit = "s"
 required = true
+against = "selfhost.abi-edit.java-only.wall"
+ratio = 1.5
 
 [[budget]]
 metric = "selfhost.abi-edit.tree-peak"
@@ -75,9 +93,11 @@ unit = "MiB"
 
 # The default suite's small builds (every CI run measures these).
 # The first build compiles the standard library into a cold cache: on a slow runner that is go's
-# own time (CI's Windows runner: 44 and 51 s for jk's build), so it may also take 1.5 times go
-# alone doing the same work there (go build, go test, a cold cache of its own; the workstation:
-# 2.8 s against 2.6, 7.8 against 5.7 at a load of 17, 14.7 against 14.7 on four busy CPUs).
+# own time, so it may also take 1.5 times go alone doing the same work there (go install, which
+# links the main packages as jk's build does, then go test, a cold cache of its own; the
+# workstation: 2.8 s against 2.6, 7.8 against 5.7 at a load of 17, 14.7 against 14.7 on four busy
+# CPUs; a Windows 11 box on four CPUs 14.8 against 14.2). CI's Windows runner is the exception:
+# 66 s against go build and go test's 16 (e2e/BENCH.md, branch cired3), unexplained so far.
 [[budget]]
 metric = "go.tiny.first-build.wall"
 max = 30.0

@@ -244,8 +244,15 @@ Once a day and on request it runs everything else:
   `TestJavaGrails` and `TestJavaPlugin*`, chosen by that pattern);
 - the slow tests (`-tags slow`) and the other network-gated tests;
 - the self-host build of jk's tree with the performance gate. Its budgets are in
-  `e2e/perf-budgets.toml`, with the Java-only jk's figures beside them. `JK_PERF_SCALE` scales the
-  wall budgets and `JK_PERF_RUNNER` names a quieter runner.
+  `e2e/perf-budgets.toml`, with the Java-only jk's figures beside them, taken on the 24-core
+  workstation: there (`scripts/ci/gate.sh selfhost`, or any quiet box) the gate proves the absolute
+  walls. A 4-vCPU hosted runner cannot: the job first builds the same tree with the Java-only jk
+  0.60.0 the build home pins (`TestSelfHostJavaOnly`), and the cold, ABI-edit and after-idle walls
+  are held to those figures by the same ratio each workstation budget allows over the workstation's
+  Java-only figure (`against`, `ratio`). On CI the gate proves jkd keeps its standing against the
+  Java-only jk on that machine, not the workstation's seconds. The first Go build in the e2e jobs is
+  held the same way to go alone on the runner. `JK_PERF_SCALE` scales the other wall budgets and
+  `JK_PERF_RUNNER` names a quieter runner.
 
 The jk that builds `packs/java/jvm` is the released Java jk that `packs/java/jvm/.jk/ci/` pins by
 version and SHA-256, downloaded into a private build home by `packs/java/build-home.sh`; no job

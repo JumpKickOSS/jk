@@ -431,9 +431,12 @@ jobs:
         run: scripts/ci/e2e.sh --slow -v -skip '^TestJava(Quarkus|Hibernate|JavaFX|Lint|ThirdPartyPlugin|Grails|Plugin)'
 
   # jk's own Java tree built through jkd (TestSelfHostJavaTree), its metrics held to
-  # e2e/perf-budgets.toml. A shared hosted runner is a noisy place to time anything: the budgets
-  # carry room for it, JK_PERF_SCALE (a repository variable) scales the walls for a slower
-  # runner, and the variable JK_PERF_RUNNER names a self-hosted runner label to use instead.
+  # e2e/perf-budgets.toml. A hosted runner is not the workstation the budgets were set on: the
+  # same tree is built first by the Java-only jk the build home pins (TestSelfHostJavaOnly), and
+  # the cold, ABI-edit and after-idle walls are held to those figures by the workstation budgets'
+  # ratios, so the gate compares like with like; the absolute seconds are the workstation gate's.
+  # JK_PERF_SCALE (a repository variable) scales the other walls, and the variable JK_PERF_RUNNER
+  # names a self-hosted runner label to use instead.
   selfhost:
     name: self-host and performance gate
     needs: java
@@ -480,6 +483,18 @@ jobs:
       - name: Seed the tests' stores
         shell: bash
         run: packs/java/test-seed.sh "$JK_PACK_BUILD_HOME" | tee -a "$GITHUB_ENV"
+      # The same steps through the Java-only jk the build home pins, on this runner: the gate holds
+      # jkd's self-host walls to these by the workstation budgets' ratios (e2e/perf-budgets.toml).
+      - name: Self-host build of jk's Java tree by the Java-only jk
+        shell: bash
+        env:
+          JK_E2E_SELFHOST_OLD: ${{ env.JK_PACK_BUILD_HOME }}
+          JK_E2E_METRICS: ${{ runner.temp }}/selfhost-metrics.jsonl
+        run: |
+          mkdir -p "$RUNNER_TEMP/selfhost-old"
+          uptime
+          TMPDIR="$RUNNER_TEMP/selfhost-old" go test ./e2e -run 'TestSelfHostJavaOnly$' -timeout 60m -v
+          uptime
       - name: Self-host build of jk's Java tree
         shell: bash
         env:

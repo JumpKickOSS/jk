@@ -365,6 +365,13 @@ func jvmTreeOldWith(t *testing.T, src, tree string, prep [][]string) *jtSystem {
 	if tmpl == "" {
 		t.Skip("set JK_JVMTREE_OLD to a directory packs/java/build-home.sh made")
 	}
+	return jvmTreeOldFrom(t, tmpl, src, tree, prep)
+}
+
+// jvmTreeOldFrom is the Java-only jk of the build home tmpl (a directory packs/java/build-home.sh
+// made), in a private copy of that home, over a copy of src at tree, its store primed.
+func jvmTreeOldFrom(t *testing.T, tmpl, src, tree string, prep [][]string) *jtSystem {
+	t.Helper()
 	root, err := repoRoot()
 	if err != nil {
 		t.Fatal(err)
