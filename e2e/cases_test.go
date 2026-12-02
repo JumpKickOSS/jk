@@ -140,25 +140,54 @@ func TestManyTestCases(t *testing.T) {
 	// million cases beside them measured 96 µs a case where alone they take 18 to 24.
 
 	// -O jsonl: the client prints every case, more slowly than jkd reads a report; the run waits
-	// for it rather than jkd holding what it has not sent.
+	// for it rather than jkd holding what it has not sent. Measured against the same cases run
+	// without it, each from a heap jkd has returned to the system (its idle pass, ten seconds
+	// after a job): a base read before that pass is the last run's peak still mapped, after it
+	// the heap the runtime keeps, so growth from "whatever the base was" passed or failed by
+	// whether the runner was slow enough for the pass to land (CI's loaded runners: 46 and 54
+	// MiB for 200,000 cases, against 0 when it had not).
 	jn := n / 5
 	suite(jn)
-	base = daemonRSS(e.home)
-	peak = sampleDaemon(e.home)
-	r = e.jk(ws, "-O", "jsonl", "test", "--continue")
-	top = peak.stop()
-	if r.code != 4 {
-		t.Fatalf("-O jsonl: want exit 4 (tests failed): exit %d\n%s", r.code, tail(r.stderr, 20))
+	leg := func(args ...string) (result, int64, int64) {
+		heapReturned(t, e.home)
+		base := daemonRSS(e.home)
+		peak := sampleDaemon(e.home)
+		r := e.jk(ws, append(args, "test", "--continue")...)
+		top := peak.stop()
+		if r.code != 4 {
+			t.Fatalf("%v: want exit 4 (tests failed): exit %d\n%s", args, r.code, tail(r.stderr, 20))
+		}
+		return r, top, max(0, top-base)
 	}
+	_, _, plain := leg()
+	r, top, growth = leg("-O", "jsonl")
 	if got := strings.Count(r.stdout, `"type":"test-case"`); got != jn/2*2 {
 		t.Errorf("-O jsonl printed %d cases, want %d", got, jn/2*2)
 	}
-	growth = max(0, top-base)
 	metric(t, "cases.jsonl_jkd_peak_mib", float64(top)/(1<<20), "MiB")
-	t.Logf("-O jsonl, %d cases: jkd peak %s, %v (%.1f µs per case)", jn, mib(top), r.wall.Round(time.Millisecond), float64(r.wall.Microseconds())/float64(jn))
-	if limit := caseGrowthLimit(jn); bounds && growth > limit {
-		t.Errorf("-O jsonl: jkd grew %s for %d cases, want at most %s", mib(growth), jn, mib(limit))
+	t.Logf("-O jsonl, %d cases: jkd peak %s, grew %s (%s without -O jsonl), %v (%.1f µs per case)", jn, mib(top), mib(growth), mib(plain),
+		r.wall.Round(time.Millisecond), float64(r.wall.Microseconds())/float64(jn))
+	// Holding every unsent line would be about 250 bytes a case over the plain run.
+	if limit := plain + 16<<20 + 16*int64(jn); bounds && growth > limit {
+		t.Errorf("-O jsonl: jkd grew %s for %d cases, %s without it; want at most %s", mib(growth), jn, mib(plain), mib(limit))
 	}
+}
+
+// heapReturned waits for the home's jkd to return its free heap to the system, its idle pass
+// after a job (cmd/jkd returnFreed), up to half a minute.
+func heapReturned(t *testing.T, home string) {
+	t.Helper()
+	count := func() int {
+		b, _ := os.ReadFile(transport.Paths(home).Log)
+		return strings.Count(string(b), "idle: heap returned to the system")
+	}
+	was := count()
+	for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
+		if count() > was {
+			return
+		}
+	}
+	t.Logf("jkd did not return its heap within 30s (idle passes logged: %d)", was)
 }
 
 // daemonSampler keeps the largest resident set of a home's jkd, sampled every 50 ms.
