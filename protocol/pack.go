@@ -828,6 +828,23 @@ type PutParams struct {
 	Auth string `json:"auth,omitempty"`
 }
 
+// TrustPluginsParams: trust/plugins (pack or worker → jkd). Before a pack runs a third-party build
+// plugin it asks jkd for the user's plugin trust list instead of reading the file itself: jkd
+// checks that no other account could have written it (its owner and mode, or its owner and ACL on
+// Windows, which a pack's runtime may not be able to read) and answers with the entries it read
+// from the file it checked. A pack trusts what the answer lists and never re-reads the path.
+type TrustPluginsParams struct{}
+
+// TrustPluginsResult is the plugin trust list as jkd read it. File is where it lives (for a
+// message, and for a pack to name as a plan-cache read). Refused, when set, is why the list trusts
+// nothing (it is a link, or another account may write it, naming the file and that account, with
+// the fix); Entries is then empty. No file is an empty list, not a refusal.
+type TrustPluginsResult struct {
+	File    string   `json:"file"`
+	Entries []string `json:"entries,omitempty"`
+	Refused string   `json:"refused,omitempty"`
+}
+
 // CredsLookupParams: creds/lookup (jkd → pack; optional, the descriptor lists it). When jkd's own
 // store holds no login for a request to URL under Realm, jkd asks the pack whose request it is:
 // the pack knows where its ecosystem keeps logins (its tool's settings file, variables by its

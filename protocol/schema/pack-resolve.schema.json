@@ -654,6 +654,37 @@
       ],
       "additionalProperties": false
     },
+    "TrustPluginsParams": {
+      "description": "trust/plugins (pack or worker \u2192 jkd, request): the user's plugin trust list, which jkd checks (no other account may write it: owner and mode, or owner and ACL on Windows) and reads; the pack runs a third-party build plugin only if the answer lists it, and never reads the file itself.",
+      "type": "object",
+      "additionalProperties": false
+    },
+    "TrustPluginsResult": {
+      "description": "The plugin trust list as jkd read it from the file it checked; no file is an empty list.",
+      "type": "object",
+      "properties": {
+        "file": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Where the list lives: for a message, and for the pack to name as a plan-cache read."
+        },
+        "entries": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The list's entries as stored (sha256:<hex> of a jar pinned by path)."
+        },
+        "refused": {
+          "type": "string",
+          "description": "Why the list trusts nothing (a link, or another account may write it: naming the file, that account and the fix); entries is then empty."
+        }
+      },
+      "required": [
+        "file"
+      ],
+      "additionalProperties": false
+    },
     "CredsLookupParams": {
       "description": "creds/lookup (jkd → pack, request; optional: the descriptor lists it): the login a request to url under realm needs, when jkd's own store holds none, from what the pack's ecosystem keeps logins in (its tool's settings, environment variables by its naming, an OS keychain record). The pack answers only for an origin it may send that login to.",
       "type": "object",

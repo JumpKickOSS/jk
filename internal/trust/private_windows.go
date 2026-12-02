@@ -15,11 +15,15 @@ import (
 // must belong to this user, the Administrators or SYSTEM and grant no one else a write right. A
 // home outside the user's profile inherits Authenticated Users: Modify from C:\ unless jk made its
 // state directory (which it makes owner-only).
-func private(_ os.FileInfo, file string) error {
-	for _, p := range []string{file, filepath.Dir(file)} {
-		if err := osfile.OpenToOthers(p, osfile.WriteAccess); err != nil {
-			return fmt.Errorf("%v; jk trusts nothing from %s: %s", err, file, osfile.OwnerOnlyAdvice(p))
-		}
+// The list is checked through f's handle, so the file checked is the one f reads; its directory
+// by its path.
+func private(f *os.File, file string) error {
+	if err := osfile.OpenedToOthers(f, osfile.WriteAccess); err != nil {
+		return fmt.Errorf("%v; jk trusts nothing from %s: %s", err, file, osfile.OwnerOnlyAdvice(file))
+	}
+	dir := filepath.Dir(file)
+	if err := osfile.OpenToOthers(dir, osfile.WriteAccess); err != nil {
+		return fmt.Errorf("%v; jk trusts nothing from %s: %s", err, file, osfile.OwnerOnlyAdvice(dir))
 	}
 	return nil
 }

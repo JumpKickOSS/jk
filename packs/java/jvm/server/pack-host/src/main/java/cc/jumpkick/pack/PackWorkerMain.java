@@ -176,6 +176,8 @@ public final class PackWorkerMain {
         // What an execution reads from the network (a formatter's jars, the advisory database)
         // goes through jkd, under its logins, proxies and the job's offline setting.
         jkd = J.bool(p, "fetch") ? JkdFetch.over(rpc) : null;
+        // A declared plugin's step forks only if jkd's trust list names it (JkdTrust).
+        JkdTrust.over(rpc);
         JkdHttp.through(jkd);
         budgetBytes = J.num(p, "memoryBudgetBytes", 0);
         if (budgetBytes <= 0) {

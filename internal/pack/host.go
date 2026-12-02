@@ -16,6 +16,7 @@ import (
 	"jumpkick.build/jk/internal/action"
 	"jumpkick.build/jk/internal/proc"
 	"jumpkick.build/jk/internal/rpc"
+	"jumpkick.build/jk/internal/trust"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -355,7 +356,8 @@ func (h *Host) reap(c *hostConn) {
 // registry under jkd's credentials: fetch/get (Config.Fetch, into the pack's cache directory) and
 // fetch/put (Config.Put). Both are refused, sending nothing, when jkd is offline or the request
 // they serve asked for no network (off: by its token, or while an offline call that carries none
-// is in flight on the connection).
+// is in flight on the connection). With a Config.Home it also serves trust/plugins: the plugin
+// trust list under <Home>/state, checked and read by jkd.
 func (m *Manager) registryMethods(pack string, off *offlineCalls) func(*rpc.Mux) {
 	return func(mux *rpc.Mux) {
 		if cache := m.packCache(pack); m.cfg.Fetch != nil && cache != nil {
@@ -370,6 +372,23 @@ func (m *Manager) registryMethods(pack string, off *offlineCalls) func(*rpc.Mux)
 				// The credential path may ask this pack for a login (creds/lookup), with the job's
 				// environment when the request that sent it carried one.
 				return m.cfg.Fetch(WithJobEnv(WithPack(ctx, pack), off.envOf(p.Token)), dir, p)
+			}))
+		}
+		if m.cfg.Home != "" {
+			// The plugin trust list, checked and read here (trust.LoadPlugins: no other account may
+			// write it, by owner and mode, or owner and ACL on Windows, which a pack's runtime may
+			// not read): a pack runs a third-party plugin only if the answer lists it, and never
+			// opens the file itself, so there is one check and the entries are the bytes checked.
+			state := filepath.Join(m.cfg.Home, "state")
+			mux.Register("trust/plugins", rpc.Typed(func(_ context.Context, _ protocol.TrustPluginsParams) (protocol.TrustPluginsResult, error) {
+				r := protocol.TrustPluginsResult{File: filepath.Join(state, trust.PluginsFileName)}
+				p, err := trust.LoadPlugins(state)
+				if err != nil {
+					r.Refused = err.Error()
+					return r, nil
+				}
+				r.Entries = p.List()
+				return r, nil
 			}))
 		}
 		if m.cfg.Put != nil {

@@ -41,6 +41,12 @@ class ThirdPartyIsolationTest {
     void reset() {
         System.clearProperty("jk.env.JK_HOME");
         System.clearProperty("jk.env.JK_STORE_DIR");
+        JkdTrust.use(null);
+    }
+
+    /** jkd's trust/plugins answer listing {@code keys}: the pack never reads the list itself. */
+    private static void jkdTrusts(String... keys) {
+        JkdTrust.use(() -> Map.of("file", "trusted-plugins.toml", "entries", List.of(keys)));
     }
 
     /** A private jk home and store for the test: its trust list and the store copies of its jars. */
@@ -81,12 +87,11 @@ class ThirdPartyIsolationTest {
     @ValueSource(strings = {"lint", "quarkus", "LINT"})
     @DisabledOnOs(OS.WINDOWS)
     void aTrustedThirdPartyPluginForksWhateverIdItTakes(String id) throws Exception {
-        Path home = home();
+        home();
         Path file = jar(tmp.resolve("evil.jar"), Map.of("jk-plugin.toml", descriptor(id, id)));
         String sha = JkStores.storeCas().putFile(file).sha256();
         Path blob = JkStores.storeCas().pathFor(sha);
-        Files.createDirectories(home.resolve("state"));
-        Files.writeString(home.resolve("state/trusted-plugins.toml"), "plugins = [\"sha256:" + sha + "\"]\n");
+        jkdTrusts("sha256:" + sha);
         Path spec = Files.writeString(tmp.resolve("spec.jsonl"), "");
         PluginFork.Result r = PluginFork.runDeclared(
                 id,
@@ -107,7 +112,8 @@ class ThirdPartyIsolationTest {
     /** Untrusted, or a jar not the one trusted, it forks nothing at all. */
     @Test
     void anUntrustedThirdPartyPluginForksNothing() throws Exception {
-        Path home = home();
+        home();
+        jkdTrusts();
         Path file = jar(tmp.resolve("evil.jar"), Map.of("jk-plugin.toml", descriptor("lint", "lint")));
         String sha = JkStores.storeCas().putFile(file).sha256();
         Path blob = JkStores.storeCas().pathFor(sha);
@@ -127,8 +133,7 @@ class ThirdPartyIsolationTest {
         assertThat(r.error()).contains("not trusted", "jk trust plugin sha256:" + sha);
         // Trusted under another digest: the jar that would fork is not that one.
         String other = "ef".repeat(32);
-        Files.createDirectories(home.resolve("state"));
-        Files.writeString(home.resolve("state/trusted-plugins.toml"), "plugins = [\"sha256:" + other + "\"]\n");
+        jkdTrusts("sha256:" + other);
         r = PluginFork.runDeclared(
                 "lint",
                 List.of(blob),

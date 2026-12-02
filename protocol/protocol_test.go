@@ -430,6 +430,7 @@ func init() {
 		(*FetchParams)(nil), "FetchParams", (*FetchResult)(nil), "FetchResult",
 		(*CredsLookupParams)(nil), "CredsLookupParams", (*CredsLookupResult)(nil), "CredsLookupResult",
 		(*PutParams)(nil), "PutParams", (*PutResult)(nil), "PutResult",
+		(*TrustPluginsParams)(nil), "TrustPluginsParams", (*TrustPluginsResult)(nil), "TrustPluginsResult",
 		(*ResolvedPackage)(nil), "ResolvedPackage", (*PackageFile)(nil), "PackageFile", (*LockChange)(nil), "LockChange")
 	register(sPlan, (*PlanParams)(nil), "PlanParams", (*PlanInput)(nil), "PlanMember", (*BoundToolchain)(nil), "BoundToolchain",
 		(*UpstreamOutput)(nil), "UpstreamOutput", (*PlanResult)(nil), "PlanResult", (*Action)(nil), "Action", (*Program)(nil), "Program",

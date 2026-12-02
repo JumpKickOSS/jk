@@ -31,18 +31,7 @@ type Plugins struct {
 // engine's reader: the quoted strings of the `plugins = [` array, # comments skipped.
 func LoadPlugins(stateDir string) (*Plugins, error) {
 	p := &Plugins{file: filepath.Join(stateDir, PluginsFileName)}
-	if fi, err := os.Lstat(p.file); err == nil {
-		if !fi.Mode().IsRegular() {
-			return nil, fmt.Errorf("%s is not a regular file; jk trusts nothing from it", p.file)
-		}
-		if err := private(fi, p.file); err != nil {
-			return nil, err
-		}
-	}
-	b, err := os.ReadFile(p.file)
-	if errors.Is(err, os.ErrNotExist) {
-		return p, nil
-	}
+	b, err := readPrivate(p.file)
 	if err != nil {
 		return nil, err
 	}

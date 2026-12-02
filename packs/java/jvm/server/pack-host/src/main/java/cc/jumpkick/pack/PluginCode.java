@@ -39,7 +39,8 @@ record PluginCode(
         ThirdPartyPlugins.Checked c = ThirdPartyPlugins.check(a.moduleDir(), d);
         Path jar = c.jar();
         if (jar == null) throw new IOException(c.problem());
-        if (!ThirdPartyPlugins.trusted(d)) throw new IOException(ThirdPartyPlugins.refusal(d));
+        String untrusted = ThirdPartyPlugins.untrusted(d);
+        if (untrusted != null) throw new IOException(untrusted);
         List<Path> floor = ThirdPartyPlugins.floor(d, a.manifest(), r.lock(), repos);
         List<Path> cp = new ArrayList<>();
         cp.add(jar);

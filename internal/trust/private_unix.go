@@ -11,7 +11,12 @@ import (
 // private refuses a trust list another account could have written: one this user does not own, or
 // that its group or others may write. What it lists runs code as you, so a list someone else could
 // edit is no list of yours.
-func private(fi os.FileInfo, file string) error {
+// It reads f's own metadata, so the file checked is the one f reads.
+func private(f *os.File, file string) error {
+	fi, err := f.Stat()
+	if err != nil {
+		return err
+	}
 	if fi.Mode().Perm()&0o022 != 0 {
 		return fmt.Errorf("%s may be written by its group or others (mode %v); jk trusts nothing from it: chmod go-w %s", file, fi.Mode().Perm(), file)
 	}

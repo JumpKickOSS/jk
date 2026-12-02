@@ -125,6 +125,32 @@ func TestJavaThirdPartyPlugin(t *testing.T) {
 		t.Error("the no-op build forked the plugin again")
 	}
 
+	// A trust list another account may write trusts nothing (JK-Q69V6): jkd, not the pack, checks
+	// it (mode on POSIX, ACL on Windows) and hands the pack only what a private list holds, so the
+	// member's next plan is refused naming the file and who may write it; made private again, the
+	// build runs. The manifest is rewritten so the member is planned again (a permission change
+	// moves neither the list's bytes nor its modification time).
+	trustList := filepath.Join(e.home, "state", "trusted-plugins.toml")
+	openToOthers(t, trustList)
+	replan := func() {
+		b, err := os.ReadFile(manifest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		write(t, manifest, string(b)+"\n")
+	}
+	replan()
+	r = e.jk(consumer, "build")
+	if out := r.stderr + r.stdout; r.code == 0 || !strings.Contains(out, "not trusted") || !strings.Contains(out, trustList) ||
+		!strings.Contains(out, othersPrincipal) || !strings.Contains(out, "jk trusts nothing") {
+		t.Fatalf("a trust list others may write: want a refusal naming %s and %s\n%s", trustList, othersPrincipal, r)
+	}
+	privateAgain(t, trustList)
+	replan()
+	if r := e.jk(consumer, "build"); r.code != 0 {
+		t.Fatalf("the trust list private again: %s", r)
+	}
+
 	// A rebuilt jar (other bytes) no longer matches the pin: refused, nothing ran.
 	src := filepath.Join(plugin, "src", "main", "java", "com", "example", "hello", "HelloPlugin.java")
 	b, err := os.ReadFile(src)

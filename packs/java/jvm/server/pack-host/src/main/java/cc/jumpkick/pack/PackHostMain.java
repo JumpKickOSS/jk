@@ -272,6 +272,8 @@ public final class PackHostMain {
         }
 
         void register() {
+            // The plugin trust list comes from jkd, checked there, never from the file (JkdTrust).
+            JkdTrust.over(rpc);
             rpc.on("pack/describe", (p, c) -> describe(p));
             rpc.on("member/read", (p, c) -> {
                 manifests.learn(p);

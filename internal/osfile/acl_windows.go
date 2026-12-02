@@ -103,6 +103,21 @@ func OpenToOthers(path string, mask uint32) error {
 	if err != nil {
 		return err
 	}
+	return openToOthers(sd, path, mask)
+}
+
+// OpenedToOthers is [OpenToOthers] of the file f is open on, read through its handle: what was
+// checked is what f reads, whatever is renamed over its path meanwhile.
+func OpenedToOthers(f *os.File, mask uint32) error {
+	sd, err := windows.GetSecurityInfo(windows.Handle(f.Fd()), windows.SE_FILE_OBJECT,
+		windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		return err
+	}
+	return openToOthers(sd, f.Name(), mask)
+}
+
+func openToOthers(sd *windows.SECURITY_DESCRIPTOR, path string, mask uint32) error {
 	ok, err := trustedSIDs()
 	if err != nil {
 		return err

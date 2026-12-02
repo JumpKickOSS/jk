@@ -4,7 +4,6 @@ package cc.jumpkick.pack;
 import cc.jumpkick.cache.Cas;
 import cc.jumpkick.cache.JkStores;
 import cc.jumpkick.host.Hashing;
-import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.Coordinate;
@@ -202,17 +201,32 @@ final class ThirdPartyPlugins {
         return d.isPathPin() ? "sha256:" + d.sha256() : d.coordinate();
     }
 
-    /** The user's plugin trust list, in jk's state directory. */
+    /** The user's plugin trust list, in jk's state directory: what a plan names as read, never opened here. */
     static Path trustFile() {
-        return JkDirs.state().resolve(TrustedPlugins.FILE_NAME);
+        return JkdTrust.file();
     }
 
-    /** Whether the user trusts {@code d}; an unreadable list trusts nothing. */
-    static boolean trusted(PluginDeclaration d) {
+    /** The trust list jkd checked and read ({@link JkdTrust}); its refusal as the exception. */
+    static TrustedPlugins trustList() throws IOException {
+        return JkdTrust.load();
+    }
+
+    /**
+     * Why {@code d} may not run, or null when the user trusts it in {@code list}: not listed, or the
+     * list trusts nothing ({@code problem}, jkd's refusal of the file: it names the file, the
+     * account that may write it and the fix).
+     */
+    static @Nullable String untrusted(PluginDeclaration d, @Nullable TrustedPlugins list, @Nullable String problem) {
+        if (list != null && list.isTrusted(trustKey(d))) return null;
+        return problem == null ? refusal(d) : refusal(d) + " The trust list trusts nothing: " + problem;
+    }
+
+    /** {@link #untrusted} against the list jkd hands over now. */
+    static @Nullable String untrusted(PluginDeclaration d) {
         try {
-            return TrustedPlugins.load(JkDirs.state()).isTrusted(trustKey(d));
+            return untrusted(d, trustList(), null);
         } catch (IOException | RuntimeException e) {
-            return false;
+            return untrusted(d, null, String.valueOf(e.getMessage()));
         }
     }
 
@@ -292,6 +306,15 @@ final class ThirdPartyPlugins {
         List<String> refusals = new ArrayList<>();
         Set<String> reads = new LinkedHashSet<>();
         reads.add(trustFile().toString());
+        TrustedPlugins list = null;
+        String listProblem = null;
+        if (!m.build().plugins().isEmpty()) {
+            try {
+                list = trustList();
+            } catch (IOException | RuntimeException e) {
+                listProblem = String.valueOf(e.getMessage());
+            }
+        }
         for (PluginDeclaration d : m.build().plugins()) {
             Checked c = check(m.dir(), d);
             Path file = c.declared();
@@ -299,8 +322,8 @@ final class ThirdPartyPlugins {
             String problem = c.problem();
             if (problem != null) {
                 refusals.add(problem);
-            } else if (!trusted(d)) {
-                refusals.add(refusal(d));
+            } else if (untrusted(d, list, listProblem) instanceof String why) {
+                refusals.add(why);
             } else {
                 PluginDescriptor manifest =
                         PluginDescriptorStore.manifestFor(m.dir(), d).orElse(null);

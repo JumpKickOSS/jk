@@ -469,6 +469,12 @@
         "pack.toolchain_select.result": {
           "$ref": "#/components/messages/pack.toolchain_select.result"
         },
+        "pack.trust_plugins.params": {
+          "$ref": "#/components/messages/pack.trust_plugins.params"
+        },
+        "pack.trust_plugins.result": {
+          "$ref": "#/components/messages/pack.trust_plugins.result"
+        },
         "pack.workspace_members.params": {
           "$ref": "#/components/messages/pack.workspace_members.params"
         },
@@ -499,6 +505,12 @@
         },
         "worker.fetch_put.result": {
           "$ref": "#/components/messages/worker.fetch_put.result"
+        },
+        "worker.trust_plugins.params": {
+          "$ref": "#/components/messages/worker.trust_plugins.params"
+        },
+        "worker.trust_plugins.result": {
+          "$ref": "#/components/messages/worker.trust_plugins.result"
         },
         "worker.worker_event.params": {
           "$ref": "#/components/messages/worker.worker_event.params"
@@ -2285,6 +2297,29 @@
           }
         }
       },
+      "pack.trust_plugins.params": {
+        "name": "trust/plugins",
+        "title": "trust/plugins params",
+        "summary": "The user's plugin trust list, checked and read by jkd: a pack runs a third-party build plugin only if it is listed, and never reads the file itself.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/pack-resolve.schema.json#/$defs/TrustPluginsParams"
+          }
+        }
+      },
+      "pack.trust_plugins.result": {
+        "name": "trust/plugins",
+        "title": "trust/plugins result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/pack-resolve.schema.json#/$defs/TrustPluginsResult"
+          }
+        }
+      },
       "pack.workspace_members.params": {
         "name": "workspace/members",
         "title": "workspace/members params",
@@ -2363,6 +2398,29 @@
           "schemaFormat": "application/schema+json;version=draft-2020-12",
           "schema": {
             "$ref": "schema/pack-resolve.schema.json#/$defs/PutResult"
+          }
+        }
+      },
+      "worker.trust_plugins.params": {
+        "name": "trust/plugins",
+        "title": "trust/plugins params",
+        "summary": "The user's plugin trust list, checked and read by jkd, before an execution forks a third-party plugin's code.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/pack-resolve.schema.json#/$defs/TrustPluginsParams"
+          }
+        }
+      },
+      "worker.trust_plugins.result": {
+        "name": "trust/plugins",
+        "title": "trust/plugins result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/pack-resolve.schema.json#/$defs/TrustPluginsResult"
           }
         }
       },
@@ -4539,6 +4597,32 @@
         ]
       }
     },
+    "pack.trust_plugins.receive": {
+      "action": "receive",
+      "channel": {
+        "$ref": "#/channels/pack"
+      },
+      "title": "trust/plugins (request, pack → jkd)",
+      "summary": "The user's plugin trust list, checked and read by jkd: a pack runs a third-party build plugin only if it is listed, and never reads the file itself.",
+      "messages": [
+        {
+          "$ref": "#/channels/pack/messages/pack.trust_plugins.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/pack"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/pack/messages/pack.trust_plugins.result"
+          },
+          {
+            "$ref": "#/channels/pack/messages/error"
+          }
+        ]
+      }
+    },
     "pack.workspace_members.send": {
       "action": "send",
       "channel": {
@@ -4636,6 +4720,32 @@
         "messages": [
           {
             "$ref": "#/channels/worker/messages/worker.fetch_put.result"
+          },
+          {
+            "$ref": "#/channels/worker/messages/error"
+          }
+        ]
+      }
+    },
+    "worker.trust_plugins.receive": {
+      "action": "receive",
+      "channel": {
+        "$ref": "#/channels/worker"
+      },
+      "title": "trust/plugins (request, worker → jkd)",
+      "summary": "The user's plugin trust list, checked and read by jkd, before an execution forks a third-party plugin's code.",
+      "messages": [
+        {
+          "$ref": "#/channels/worker/messages/worker.trust_plugins.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/worker"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/worker/messages/worker.trust_plugins.result"
           },
           {
             "$ref": "#/channels/worker/messages/error"

@@ -38,6 +38,14 @@ public final class TrustedPlugins {
         this.entries = entries;
     }
 
+    /**
+     * The list {@code entries}, as another process read it from {@code file} after checking it
+     * (the Java pack's host takes jkd's, {@code trust/plugins}, and never opens the file itself).
+     */
+    public static TrustedPlugins of(Path file, List<String> entries) {
+        return new TrustedPlugins(file, new ArrayList<>(entries));
+    }
+
     public static TrustedPlugins load(Path stateDir) throws IOException {
         Path file = stateDir.resolve(FILE_NAME);
         List<String> entries = new ArrayList<>();

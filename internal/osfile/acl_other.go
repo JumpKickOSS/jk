@@ -22,6 +22,20 @@ func OpenToOthers(path string, mask uint32) error {
 	if err != nil {
 		return err
 	}
+	return modeOpenToOthers(fi, path, mask)
+}
+
+// OpenedToOthers is [OpenToOthers] of the file f is open on, read through its descriptor: what
+// was checked is what f reads, whatever is renamed over its path meanwhile.
+func OpenedToOthers(f *os.File, mask uint32) error {
+	fi, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	return modeOpenToOthers(fi, f.Name(), mask)
+}
+
+func modeOpenToOthers(fi os.FileInfo, path string, mask uint32) error {
 	if st, ok := fi.Sys().(*syscall.Stat_t); ok && int(st.Uid) != os.Getuid() {
 		return &OpenError{Path: path, Principal: fmt.Sprintf("uid %d", st.Uid), Owner: true}
 	}

@@ -6,7 +6,6 @@ import cc.jumpkick.cache.JkStores;
 import cc.jumpkick.host.ChildEnv;
 import cc.jumpkick.host.Classpaths;
 import cc.jumpkick.host.Hashing;
-import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.Os;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.host.ProcessEnv;
@@ -469,9 +468,17 @@ final class PluginFork {
      */
     static @Nullable String declaredRefusal(String id, String trustKey, List<Path> cp) {
         try {
-            if (trustKey.isBlank() || !TrustedPlugins.load(JkDirs.state()).isTrusted(trustKey)) {
+            String listProblem = null;
+            TrustedPlugins list = null;
+            try {
+                list = JkdTrust.load();
+            } catch (IOException e) {
+                listProblem = e.getMessage();
+            }
+            if (trustKey.isBlank() || list == null || !list.isTrusted(trustKey)) {
                 return "plugin " + id + " is not trusted to run build code on this machine; nothing of it ran."
-                        + " Trust it first: jk trust plugin " + trustKey;
+                        + " Trust it first: jk trust plugin " + trustKey
+                        + (listProblem == null ? "" : ". The trust list trusts nothing: " + listProblem);
             }
             if (cp.isEmpty()) return "plugin " + id + " has no classpath; not run";
             Cas cas = JkStores.storeCas();

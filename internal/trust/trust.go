@@ -16,6 +16,7 @@ package trust
 import (
 	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -42,18 +43,7 @@ var quoted = regexp.MustCompile(`"((?:[^"\\]|\\.)*)"`)
 // engine's: the quoted strings of the `sources = [` array, one or more per line, # comments.
 func Load(stateDir string) (*Sources, error) {
 	s := &Sources{file: filepath.Join(stateDir, FileName)}
-	if fi, err := os.Lstat(s.file); err == nil {
-		if !fi.Mode().IsRegular() {
-			return nil, fmt.Errorf("%s is not a regular file; jk trusts nothing from it", s.file)
-		}
-		if err := private(fi, s.file); err != nil {
-			return nil, err
-		}
-	}
-	b, err := os.ReadFile(s.file)
-	if errors.Is(err, os.ErrNotExist) {
-		return s, nil
-	}
+	b, err := readPrivate(s.file)
 	if err != nil {
 		return nil, err
 	}
@@ -267,4 +257,40 @@ func IsURL(spec string) bool {
 		}
 	}
 	return true
+}
+
+// readPrivate is a trust list's bytes, nil when there is none: refused when it is not a regular
+// file (a link), or another account could have written it (private). The checks read the open
+// file's own metadata, and the bytes are read from that same open file, so what was checked is
+// what is returned, whatever is renamed over the path meanwhile.
+func readPrivate(file string) ([]byte, error) {
+	fi, err := os.Lstat(file)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !fi.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s is not a regular file; jk trusts nothing from it", file)
+	}
+	f, err := os.Open(file)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	at, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !os.SameFile(fi, at) {
+		return nil, fmt.Errorf("%s was replaced while jk read it; jk trusts nothing from it", file)
+	}
+	if err := private(f, file); err != nil {
+		return nil, err
+	}
+	return io.ReadAll(f)
 }

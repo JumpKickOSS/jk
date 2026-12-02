@@ -56,11 +56,51 @@ class ThirdPartyPluginsTest {
     /** A step's fork refuses a trust key the user's list does not hold, before it starts anything. */
     @Test
     void aStepOfAnUntrustedPluginDoesNotFork(@TempDir Path dir) throws Exception {
+        JkdTrust.use(() -> Map.of("file", "trusted-plugins.toml"));
         Path jar = dir.resolve("p.jar");
         Files.writeString(jar, "x");
         String why = PluginFork.declaredRefusal("hello", "sha256:" + "cd".repeat(32), List.of(jar));
         assertThat(why).contains("not trusted", "jk trust plugin sha256:" + "cd".repeat(32));
         assertThat(PluginFork.declaredRefusal("hello", "", List.of(jar))).contains("not trusted");
+    }
+
+    /**
+     * The host trusts what jkd's trust/plugins answer lists, never the file: a list on disk that
+     * names the plugin trusts nothing jkd did not hand over; jkd's refusal of the file (another
+     * account may write it) is the refusal's reason, naming the file and that account; no jkd on
+     * the connection trusts nothing.
+     */
+    @Test
+    void theHostTrustsOnlyWhatJkdHandsOver(@TempDir Path home) throws Exception {
+        PluginDeclaration d = pathPin("hello.jar", SHA);
+        Path state = Files.createDirectories(home.resolve("state"));
+        Files.writeString(state.resolve("trusted-plugins.toml"), "plugins = [\"sha256:" + SHA + "\"]\n");
+        System.setProperty("jk.env.JK_HOME", home.toString());
+        try {
+            JkdTrust.use(null);
+            assertThat(ThirdPartyPlugins.untrusted(d)).contains("not trusted", "handed over by jkd");
+            JkdTrust.use(
+                    () -> Map.of("file", state.resolve("trusted-plugins.toml").toString()));
+            assertThat(ThirdPartyPlugins.untrusted(d))
+                    .as("the file lists it, jkd's answer does not")
+                    .contains("not trusted", "jk trust plugin sha256:" + SHA);
+            JkdTrust.use(() -> Map.of("file", "elsewhere.toml", "entries", List.of("SHA256:" + SHA.toUpperCase())));
+            assertThat(ThirdPartyPlugins.untrusted(d)).isNull();
+            String refused = "C:\\Users\\u\\.jk\\state\\trusted-plugins.toml grants Everyone (S-1-1-0) access;"
+                    + " jk trusts nothing from it: icacls …";
+            JkdTrust.use(() ->
+                    Map.of("file", "trusted-plugins.toml", "entries", List.of("sha256:" + SHA), "refused", refused));
+            assertThat(ThirdPartyPlugins.untrusted(d)).contains("not trusted", "jk trust plugin", refused);
+            assertThat(PluginFork.declaredRefusal("hello", "sha256:" + SHA, List.of(state)))
+                    .contains("not trusted", "Everyone (S-1-1-0)", "trusted-plugins.toml");
+            JkdTrust.use(() -> {
+                throw new Rpc.Failure(Rpc.METHOD_NOT_FOUND, "method not found: trust/plugins");
+            });
+            assertThat(ThirdPartyPlugins.untrusted(d)).contains("not trusted", "jkd served no plugin trust list");
+        } finally {
+            JkdTrust.use(null);
+            System.clearProperty("jk.env.JK_HOME");
+        }
     }
 
     /** A declared plugin's fork gets no jk variable and no credential by name. */
