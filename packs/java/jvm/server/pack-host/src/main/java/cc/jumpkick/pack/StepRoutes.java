@@ -46,18 +46,25 @@ final class StepRoutes {
      * The action's {@code logins} (protocol LoginRef) for the routes the plan wrote ({@link #of}'s
      * rows): each repository's id as the realm jkd keeps its login under, and the URL the step's
      * resolver opens. The worker asks jkd for those logins while the step runs ({@link
-     * StepLogins}); {@code withheld} for a third-party plugin's step, whose code the user trusted to
-     * run, not with a login: jkd then says only whether one exists. Null when there are no routes.
+     * RepositoryLogins}); {@code withheld} for a third-party plugin's step, whose code the user trusted
+     * to run, not with a login: jkd then says only whether one exists. A file repository takes no
+     * login and is left out. Null when no route is left.
      */
     static @Nullable List<Object> logins(List<Object> routes, boolean withheld) {
         if (routes.isEmpty()) return null;
         List<Object> out = new ArrayList<>();
         for (Object o : routes) {
-            if (!(o instanceof Map<?, ?> r)) continue;
+            if (!(o instanceof Map<?, ?> r) || !remote(String.valueOf(r.get("url")))) continue;
             out.add(J.obj(
                     "realm", String.valueOf(r.get("id")), "url", String.valueOf(r.get("url")), "withheld", withheld ? true : null));
         }
-        return out;
+        return out.isEmpty() ? null : out;
+    }
+
+    /** Whether a route's URL is one a login is sent to: http or https (a file repository takes none). */
+    static boolean remote(String url) {
+        String u = url.toLowerCase(java.util.Locale.ROOT);
+        return u.startsWith("https://") || u.startsWith("http://");
     }
 
     /** A proxy URL without its user and password, which a plan never carries. */

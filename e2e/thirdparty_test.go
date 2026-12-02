@@ -4,6 +4,8 @@ import (
 	"archive/zip"
 	"fmt"
 	"maps"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -283,5 +285,121 @@ func writeZip(t *testing.T, file string, entries map[string]string) {
 	}
 	if err := f.Close(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A third-party plugin whose step declares the repositories input is handed its routes and never
+// a login: with none stored for the consumer's repository the step runs and sees it anonymous;
+// with one stored (a fake login, in the private home's credential store) the step is refused,
+// naming the repository, before anything of the plugin runs. The fake login appears in nothing
+// jk printed, nothing under the jk home but the credential store, and nothing in the workspace.
+func TestJavaThirdPartyPluginLogins(t *testing.T) {
+	const secret = "fake-repo-pw-3e91d7"
+	repo := filepath.Join(t.TempDir(), "jumpkick-repo")
+	seedPluginSDK(t, repo)
+	e := javaEnv(t)
+	e.vars = append(e.vars, "JK_OFFICIAL_REPO_URL="+(&url.URL{Scheme: "file", Path: filepath.ToSlash(repo) + "/"}).String())
+	// A repository that holds nothing: every request is a 404, asked with a login or not.
+	srv := httptest.NewServer(http.NotFoundHandler())
+	defer srv.Close()
+	work := fixture(t, "javaplugin")
+	plugin, consumer := filepath.Join(work, "hello-plugin"), filepath.Join(work, "consumer")
+	src := filepath.Join(plugin, "src", "main", "java", "com", "example", "hello", "HelloPlugin.java")
+	text := read(t, src)
+	text = strings.Replace(text, ".inputs(In.config())", ".inputs(In.config(), In.repositories())", 1)
+	text = strings.Replace(text, `        exec.label("greeting.txt: " + greeting);`,
+		`        StringBuilder routes = new StringBuilder();
+        for (var r : exec.repositories()) routes.append(r.id()).append(" anonymous=").append(r.anonymous()).append('\n');
+        Files.writeString(exec.outputDir("res").resolve("routes.txt"), routes.toString(), StandardCharsets.UTF_8);
+        Files.writeString(Path.of(System.getProperty("user.home"), "hello-step-ran"), "ran\n", StandardCharsets.UTF_8,
+                StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+        exec.label("greeting.txt: " + greeting);`, 1)
+	write(t, src, text)
+	if r := firstJavaBuild(t, e, plugin, "build"); r.code != 0 {
+		t.Fatalf("plugin build: %s", r)
+	}
+	jar := filepath.Join(plugin, "target", "hello-plugin-0.1.0-SNAPSHOT.jar")
+	sha := sha256File(t, jar)
+	manifest := filepath.Join(consumer, "jk.toml")
+	m := strings.Replace(read(t, manifest), `sha256 = "SHA256"`, `sha256 = "`+sha+`"`, 1)
+	write(t, manifest, m+"\n[java.repositories]\ncorp = { url = \""+srv.URL+"/m2\" }\n")
+	if r := e.jk(consumer, "trust", "plugin", "sha256:"+sha); r.code != 0 {
+		t.Fatalf("trust plugin: %s", r)
+	}
+	r := e.jk(consumer, "build")
+	if r.code != 0 {
+		t.Fatalf("no login stored: %s", r)
+	}
+	var routes string
+	_ = filepath.WalkDir(filepath.Join(consumer, "target"), func(path string, d os.DirEntry, err error) error {
+		if err == nil && !d.IsDir() && d.Name() == "routes.txt" {
+			routes = read(t, path)
+		}
+		return nil
+	})
+	if !strings.Contains(routes, "corp anonymous=true") {
+		t.Fatalf("the step's routes: %q", routes)
+	}
+
+	// A login for the repository, as `jk repo login` stores one (owner-only, bound to its origin).
+	creds := filepath.Join(e.home, "creds", "repo")
+	if err := os.MkdirAll(creds, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(creds, "corp"), []byte("basic "+srv.URL+"\nci\n"+secret+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// The step's own mark (planning may load the trusted plugin's class to describe it).
+	mark := filepath.Join(e.user, "hello-step-ran")
+	if _, err := os.Stat(mark); err != nil {
+		t.Fatalf("the first build's step left no mark: %v", err)
+	}
+	_ = os.Remove(mark)
+	// Another greeting: the step's key moves, so it runs rather than replays.
+	write(t, manifest, strings.Replace(read(t, manifest), `greeting = "Hello from a jk plugin"`, `greeting = "Hello again"`, 1))
+	r = e.jk(consumer, "build")
+	out := r.stdout + r.stderr
+	if r.code == 0 || !strings.Contains(out, "needs the login for corp") || !strings.Contains(out, "third-party plugins are not given logins") {
+		t.Fatalf("a login stored for the third-party step's repository: want the refusal naming corp\n%s", r)
+	}
+	if _, err := os.Stat(mark); err == nil {
+		t.Error("the refused step ran")
+	}
+	jsonl := e.jk(consumer, "build", "-O", "jsonl")
+	for what, s := range map[string]string{"the build's output": out, "its event stream": jsonl.stdout + jsonl.stderr} {
+		if strings.Contains(s, secret) {
+			t.Errorf("%s holds the login", what)
+		}
+	}
+	e.stopDaemon()
+	noSecretUnder(t, secret, e.home, filepath.Join(e.home, "creds"))
+	noSecretUnder(t, secret, work, "")
+}
+
+// noSecretUnder fails the test for every file under root, but those under skip, that holds secret.
+func noSecretUnder(t *testing.T, secret, root, skip string) {
+	t.Helper()
+	n := 0
+	_ = filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if d.IsDir() {
+			if skip != "" && path == skip {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !d.Type().IsRegular() {
+			return nil
+		}
+		n++
+		if b, err := os.ReadFile(path); err == nil && strings.Contains(string(b), secret) {
+			t.Errorf("%s holds the login", path)
+		}
+		return nil
+	})
+	if n == 0 {
+		t.Errorf("no file under %s was read", root)
 	}
 }

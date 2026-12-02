@@ -220,7 +220,9 @@ class RepositoryLoginsTest {
     void the_plan_names_the_repositories_and_withholds_them_from_a_declared_plugin() {
         List<Object> rows = List.of(
                 J.obj("id", "corp", "url", base + "/basic", "proxy", "http://proxy.example:3128"),
-                J.obj("id", "gh", "url", base + "/bearer"));
+                J.obj("id", "gh", "url", base + "/bearer"),
+                // A file repository takes no login: no realm for it.
+                J.obj("id", "local", "url", "file:///var/tmp/m2/"));
         assertThat(StepRoutes.logins(rows, false))
                 .containsExactly(
                         J.obj("realm", "corp", "url", base + "/basic"), J.obj("realm", "gh", "url", base + "/bearer"));
@@ -228,6 +230,7 @@ class RepositoryLoginsTest {
                 .allSatisfy(o -> assertThat(o).isInstanceOfSatisfying(Map.class, m -> assertThat(m.get("withheld"))
                         .isEqualTo(true)));
         assertThat(StepRoutes.logins(List.of(), false)).isNull();
+        assertThat(StepRoutes.logins(List.of(J.obj("id", "local", "url", "file:///var/tmp/m2/")), false)).isNull();
     }
 
     /** {@code src} as a jar: itself, or its class directory packed into {@code target}. */

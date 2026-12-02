@@ -39,8 +39,10 @@ final class RepositoryLogins {
         if (routes.isEmpty()) return Handed.NONE;
         List<Object> asked = new ArrayList<>();
         for (Map<String, Object> r : routes) {
+            if (!StepRoutes.remote(J.str(r, "url", ""))) continue;
             asked.add(J.obj("realm", J.str(r, "id", ""), "url", J.str(r, "url", ""), "withheld", declared ? true : null));
         }
+        if (asked.isEmpty()) return Handed.NONE;
         return handed(x.rpc.call("worker/logins", J.obj("exec", x.exec, "logins", asked)));
     }
 
