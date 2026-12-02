@@ -602,9 +602,13 @@ The rehearsal cannot show these; each is checked at its step above:
 - the real site: the bucket's objects and cache headers, Hosting's redirects of `/releases` and
   `/repo`, the installers served by Hosting, and clients following the redirects over TLS;
 - macOS: Gatekeeper on binaries without notarization (a browser download is quarantined; `curl`
-  and `brew` are not), and `install.sh` on a Mac at all;
+  and `brew` are not). `install.sh` itself ran on the Mac test host on 2026-12-01 against a scratch
+  site with a throwaway key (0.69.9, self update, rollback, update, the Java pack on first use):
+  no quarantine attribute after `curl | sh`, `spctl` says rejected (unsigned), the binaries run;
 - Windows: SmartScreen's verdict on a newly signed `jk.exe` (reputation builds per certificate),
-  `install.ps1` under Windows PowerShell 5.1, Scoop;
+  Scoop. `install.ps1` ran under Windows PowerShell 5.1 and pwsh 7 on the Windows test host on
+  2026-12-01 against a scratch site (the same steps): no Mark of the Web on what `irm | iex`
+  installs, so SmartScreen is not asked; Defender let the unsigned build run;
 - Homebrew's `brew audit`/`brew install` and Scoop's install, from the real tap and bucket.
 
 What the owner does by hand: approve the deployment (step 9); the gcloud and Firebase logins for
