@@ -6432,3 +6432,38 @@ assemble guard checks suites selfhost packtests` under the heavy lock, every sta
 the guard's own message. Outside the lock: `TestJava(Quarkus|PluginSpringBoot|Hibernate|JavaFX|
 Lint|ThirdPartyPlugin|Grails|SplitRace)` pass (9 tests); `go test ./packs/java/...` on
 `bocaminipc-2` pass (the split, race, ladder, lease and heap tests among them).
+
+## Branch `jdkrange`: a folded `<jdk>` profile holds the tests to its range; the trust list from jkd (2026-12-02, worker jdkrange; JK-Z0707, JK-Q69V6)
+
+**commons-text 1.15.0 with only JDK 25 visible** (private home, `JK_TOOLCHAIN_DISCOVER=off`,
+`JAVA_HOME` the system's OpenJDK 25, network on). `jk import` reports "tests held to JDK 17 to 21
+… profile java-11-21 (jdk [11,22)) was folded in as on JDK 17 …" and writes `[java.test] jdk = {
+version = "17", through = "21", required = true }`. `jk test`: jkd downloaded Temurin
+21.0.13.1 for the tests' role and ran them there: 1832 passed, 0 failed, 6 skipped, 36 s wall
+(load 2.4, the pack host's own Temurin 25 downloaded in the same run). The first try failed: the
+pack's "nothing in the range" error made the plan fail before jkd's staged download, so a plan
+error now carries its actions and jkd plans again with the role fetched; `toolchain-download =
+false` (`JK_TOOLCHAIN_DOWNLOAD=0`) now refuses a staged role's download too (it governed the host
+bootstrap only), and the refusal names the range and `jk toolchain install jdk '>=17 <22'`.
+
+**Cached Maven projects re-imported** (20 under the owner's agent-loop scratch, copies in a private
+home): the first cut held 7 to JDK 17–20 (commons-cli, -codec, -csv and -text through
+commons-parent 105's Checkstyle `[17,20]`, 7 gson modules through Error Prone's `[,21)`,
+mapstruct-record through a `17` profile), none of which change what the tests run on. A profile
+now bounds the range only when it folds in a dependency, a test runner's settings or a property a
+dependency's version names: then only commons-text gains a requirement (17–21). The scoreboard's
+own clones are not cached here; its other projects were not re-imported.
+
+**Trust list.** `TestJavaThirdPartyPlugin` gained a step: the list made writable by others refuses
+the next plan naming the file and principal, made private again it builds. Linux: passes. Windows
+test host (elevated ssh, private `USERPROFILE`, Go 1.27.3 unpacked in scratch): passes; the refusal
+read "… The trust list trusts nothing: …\state\trusted-plugins.toml grants Everyone (S-1-1-0)
+access; jk trusts nothing from … icacls … /inheritance:r /grant:r …"; `internal/trust`,
+`internal/osfile` and `TestTrustPluginsIsJkdsCheckedRead` pass there too.
+
+**Gate** (`scripts/ci/gate.sh assemble guard checks suites selfhost packtests`, tip `5a1fdad7`,
+load 0.4 at start, 10–22 during): all passed: assemble 5 s, guard 24 s, checks 203 s, suites
+290 s, self-host 73 s, packtests 108 s. Self-host: cold 38.4 s (load 10.2), no-op 0.100 s, settled
+0.086 s (plan 26 ms), body edit 0.51 s, ABI edit 10.2 s (load 9.0): cold and body edit above the
+last entries' 36.7–37.3 / 0.41–0.45 s at a load of 10 (other workers); nothing on the build path
+changed but the plan-error retry, which a green plan never takes.
