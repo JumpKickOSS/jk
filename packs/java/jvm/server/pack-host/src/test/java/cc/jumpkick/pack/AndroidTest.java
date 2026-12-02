@@ -3,6 +3,7 @@ package cc.jumpkick.pack;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import cc.jumpkick.gradle.GradleAndroid;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -10,7 +11,7 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/** Android is refused for this release, by the Gradle files that apply its plugin and by [android]. */
+/** Android is refused for this release: by the Gradle projects its plugin is applied to and by [android]. */
 class AndroidTest {
 
     private static void write(Path f, String text) throws Exception {
@@ -19,31 +20,34 @@ class AndroidTest {
     }
 
     @Test
-    void finds_the_android_gradle_plugin_by_id_alias_and_catalog(@TempDir Path dir) throws Exception {
+    void an_import_names_the_projects_the_android_gradle_plugin_is_applied_to(@TempDir Path dir) throws Exception {
         write(dir.resolve("settings.gradle.kts"), "include(\":app\", \":lib\", \":core\")\n");
         write(dir.resolve("app/build.gradle.kts"), "plugins {\n    id(\"com.android.application\")\n}\n");
         write(dir.resolve("lib/build.gradle"), "plugins {\n    alias libs.plugins.android.library\n}\n");
         write(dir.resolve("core/build.gradle.kts"), "plugins {\n    `java-library`\n}\n");
         write(
                 dir.resolve("gradle/libs.versions.toml"),
-                "[plugins]\nandroid-application = { id = \"com.android.application\", version = \"9.0.0\" }\n");
-        // A build output never counts.
-        write(dir.resolve("app/build/tmp/x.gradle"), "id 'com.android.library'\n");
+                "[plugins]\nandroid-application = { id = \"com.android.application\", version = \"9.0.0\" }\n"
+                        + "android-library = { id = \"com.android.library\", version = \"9.0.0\" }\n");
 
-        assertThat(Android.gradleFiles(dir))
-                .containsExactly("app/build.gradle.kts", "gradle/libs.versions.toml", "lib/build.gradle");
-        String why = Android.importRefusal(Android.gradleFiles(dir));
+        String why = GradleAndroid.appliedRefusal(dir);
         assertThat(why)
                 .contains(Android.NOT_BUILT)
-                .contains("app/build.gradle.kts")
+                .contains(":app (com.android.application, in app/build.gradle.kts)")
+                .contains(":lib (com.android.library, in lib/build.gradle)")
+                .doesNotContain(":core")
                 .contains("Gradle and the Android Gradle Plugin meanwhile")
                 .contains("docs/roadmap.md");
     }
 
     @Test
-    void a_plain_jvm_gradle_build_has_none(@TempDir Path dir) throws Exception {
+    void a_plain_jvm_gradle_build_and_one_declaring_android_apply_false_have_none(@TempDir Path dir) throws Exception {
         write(dir.resolve("build.gradle.kts"), "plugins {\n    java\n}\n// android is mentioned in a comment\n");
-        assertThat(Android.gradleFiles(dir)).isEmpty();
+        assertThat(GradleAndroid.appliedRefusal(dir)).isNull();
+        write(
+                dir.resolve("build.gradle.kts"),
+                "plugins {\n    id(\"com.android.application\") apply false\n    java\n}\n");
+        assertThat(GradleAndroid.appliedRefusal(dir)).isNull();
     }
 
     @Test

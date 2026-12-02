@@ -13,6 +13,7 @@ import cc.jumpkick.engine.runtime.NewProjectOps;
 import cc.jumpkick.giter8.Giter8TemplateIndex;
 import cc.jumpkick.giter8.TemplateLint;
 import cc.jumpkick.giter8.TemplateSpec;
+import cc.jumpkick.gradle.GradleAndroid;
 import cc.jumpkick.gradle.GradleBuildImport;
 import cc.jumpkick.gradle.GradleModelQuery;
 import cc.jumpkick.host.JkDirs;
@@ -219,13 +220,14 @@ final class Projects {
                 ? projectDir.resolve(ManifestNames.MANIFEST)
                 : Path.of(outText).toAbsolutePath().normalize();
         boolean dryRun = J.bool(p, "dryRun");
-        // Android is not built by this release: refused before Gradle is fetched or evaluated.
+        // Android is not built by this release: a project the scripts certainly apply it to is refused
+        // before Gradle is fetched or evaluated; the rest is Gradle's model to say (GradleAndroid).
         String sourceName =
                 source.getFileName() == null ? "" : source.getFileName().toString();
         if (sourceName.startsWith("build.gradle") || sourceName.startsWith("settings.gradle")) {
-            List<String> android = Android.gradleFiles(projectDir);
+            String android = GradleAndroid.appliedRefusal(projectDir);
             // Nothing was written: no "wrote" list (J.obj leaves an empty one out).
-            if (!android.isEmpty()) return J.obj("exit", 1, "error", Android.importRefusal(android));
+            if (android != null) return J.obj("exit", 1, "error", android);
         }
         Cas cas = JkStores.storeCas();
         JkBuild none = JkBuildParser.parseLocal(

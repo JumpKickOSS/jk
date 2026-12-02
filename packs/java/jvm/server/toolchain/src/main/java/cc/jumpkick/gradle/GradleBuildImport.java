@@ -95,7 +95,9 @@ public final class GradleBuildImport {
      * Import the build {@code source} belongs to. {@code progress} hears the model read: a milestone
      * per stage (provisioning, evaluating) and the projects Gradle has configured and described. A model read that exceeds the resolve
      * budget fails the import, as a Maven import's POM reads do; any other reason Gradle could not
-     * evaluate the build falls back to the scanner with a row saying so.
+     * evaluate the build falls back to the scanner with a row saying so. A build Gradle applies an
+     * Android plugin to, or one it cannot evaluate that declares the Android Gradle Plugin, is
+     * refused ({@link GradleAndroid.Refused}): Android is not built by this release.
      */
     public Result importBuild(Path source, ImportProgress progress) throws IOException {
         Path dir = Objects.requireNonNull(source.toAbsolutePath().getParent(), "project dir");
@@ -106,12 +108,24 @@ public final class GradleBuildImport {
             RefreshVersions refreshVersions = RefreshVersions.beside(dir);
             try {
                 String json = model.read(dir, GradleModelImporter.probedPluginIds(dir), progress);
-                return GradleModelImporter.importModel(json, dir, refreshVersions);
+                GradleModel parsed = GradleModel.parse(json);
+                // Android is not built by this release: the projects Gradle includes and applies it to.
+                List<String> android = GradleAndroid.inModel(parsed);
+                if (!android.isEmpty()) throw new GradleAndroid.Refused(GradleAndroid.modelRefusal(android));
+                return GradleModelImporter.importModel(parsed, dir, refreshVersions);
+            } catch (GradleAndroid.Refused e) {
+                throw e;
             } catch (IOException e) {
                 String message = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
                 if (message.startsWith(PomImporter.BUDGET_EXCEEDED)) throw e;
                 modelFailure = message;
             }
+        }
+        if (modelFailure != null) {
+            // Gradle could not say what it builds: a build declaring Android is refused, not half read.
+            List<String> android = GradleAndroid.mentioned(dir);
+            if (!android.isEmpty())
+                throw new GradleAndroid.Refused(GradleAndroid.unevaluatedRefusal(modelFailure, android));
         }
         Path script = settingsSource ? buildScriptIn(dir) : source;
         progress.detail("scanning " + (script == null ? source.getFileName() : script.getFileName()));

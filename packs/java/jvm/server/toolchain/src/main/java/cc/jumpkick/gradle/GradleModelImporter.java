@@ -222,7 +222,12 @@ final class GradleModelImporter {
      * refreshVersions} is the build's {@code versions.properties}, which a {@code _} version reads.
      */
     static GradleBuildImport.Result importModel(String json, Path buildRoot, RefreshVersions refreshVersions) {
-        return new GradleModelImporter(GradleModel.parse(json), buildRoot, refreshVersions).run();
+        return importModel(GradleModel.parse(json), buildRoot, refreshVersions);
+    }
+
+    /** As {@link #importModel(String, Path, RefreshVersions)}, of a model already parsed. */
+    static GradleBuildImport.Result importModel(GradleModel model, Path buildRoot, RefreshVersions refreshVersions) {
+        return new GradleModelImporter(model, buildRoot, refreshVersions).run();
     }
 
     private GradleBuildImport.Result run() {
