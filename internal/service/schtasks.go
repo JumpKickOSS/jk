@@ -13,10 +13,15 @@ import (
 // the XML this package writes (jkd-<id>.xml under %LOCALAPPDATA%\JumpKick\services, also the mark
 // that it is installed) and registered with schtasks /Create /XML.
 //
-// RestartOnFailure restarts it (every minute, the shortest the scheduler takes, up to 999 times);
-// ExecutionTimeLimit PT0S lifts the 72-hour limit; IgnoreNew keeps one instance. A task has no
-// environment of its own: jkd gets the logon's, and its home from --home (Spec.Env is not
-// written). Stop is schtasks /End, restart /End then /Run.
+// RestartOnFailure restarts only a task that fails to start, not a process that dies once
+// running (a killed jkd stayed down, 158 s watched): the task's jkd runs with --supervise first,
+// so it starts the daemon as its child and starts it again whenever it ends other than
+// successfully (Supervise); a stop asked through the daemon ends it successfully and the task with
+// it. The child is in a job object that dies with the supervisor, so /End stops both.
+// RestartOnFailure stays for a failed start (every minute, the shortest the scheduler takes, up to
+// 999 times); ExecutionTimeLimit PT0S lifts the 72-hour limit; IgnoreNew keeps one instance. A
+// task has no environment of its own: jkd gets the logon's, and its home from --home (Spec.Env is
+// not written). Stop is schtasks /End, restart /End then /Run.
 type schtasks struct{}
 
 func (schtasks) manager() string       { return TaskScheduler }
@@ -129,13 +134,11 @@ func (schtasks) render(s Spec, name string) string {
 	line(1, `<Actions Context="Author">`)
 	line(2, "<Exec>")
 	line(3, "<Command>"+esc(winQuote(s.Exe))+"</Command>")
-	if len(s.Args) > 0 {
-		args := make([]string, len(s.Args))
-		for i, a := range s.Args {
-			args[i] = winQuote(a)
-		}
-		line(3, "<Arguments>"+esc(strings.Join(args, " "))+"</Arguments>")
+	args := []string{SuperviseFlag}
+	for _, a := range s.Args {
+		args = append(args, winQuote(a))
 	}
+	line(3, "<Arguments>"+esc(strings.Join(args, " "))+"</Arguments>")
 	line(2, "</Exec>")
 	line(1, "</Actions>")
 	line(0, "</Task>")

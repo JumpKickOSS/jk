@@ -40,6 +40,7 @@ import (
 	"jumpkick.build/jk/internal/phases"
 	"jumpkick.build/jk/internal/pipeline"
 	"jumpkick.build/jk/internal/proc"
+	"jumpkick.build/jk/internal/service"
 	"jumpkick.build/jk/internal/transport"
 	"jumpkick.build/jk/protocol"
 )
@@ -71,6 +72,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 		return 0
+	}
+	if len(args) > 0 && args[0] == service.SuperviseFlag {
+		return supervise(args[1:], stderr)
 	}
 	fs := flag.NewFlagSet("jkd", flag.ContinueOnError)
 	fs.SetOutput(stderr)

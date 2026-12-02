@@ -152,7 +152,7 @@ func TestRenderTaskScheduler(t *testing.T) {
 	if task.Actions.Exec.Command != `"C:\Program Files\JumpKick\jkd.exe"` {
 		t.Errorf("command %q", task.Actions.Exec.Command)
 	}
-	if want := `--home "C:\Users\me\my home\.jk" --foreground --idle-timeout 0`; task.Actions.Exec.Arguments != want {
+	if want := `--supervise --home "C:\Users\me\my home\.jk" --foreground --idle-timeout 0`; task.Actions.Exec.Arguments != want {
 		t.Errorf("arguments %q, want %q", task.Actions.Exec.Arguments, want)
 	}
 	if strings.Contains(got, "JK_PACKS") {
