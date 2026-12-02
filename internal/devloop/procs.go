@@ -284,9 +284,26 @@ func (s *session) startApp(ctx context.Context, program *protocol.RunCommand) er
 // to count as ready: a program that serves nothing.
 const QuietReady = 3 * time.Second
 
+// SilentFactor is how many times quiet a program that has printed nothing yet must run before it
+// counts as started without a port: its first line can be seconds late on a loaded machine (a
+// freshly linked executable scanned before it runs, a runtime warming up), and quiet since start
+// read such a server as one that serves nothing (CI's Windows e2e, 2026-12-02: STARTED, no port,
+// no line, three seconds after start).
+const SilentFactor = 5
+
+// StartedWithoutPort reports whether a program that has named no port counts as started at now:
+// quiet for quiet since its last line, or, before its first, running SilentFactor times as long.
+// last is zero before the first line.
+func StartedWithoutPort(started, last, now time.Time, quiet time.Duration) bool {
+	if last.IsZero() {
+		return now.Sub(started) >= SilentFactor*quiet
+	}
+	return now.Sub(last) >= quiet
+}
+
 // awaitLogged is the readiness of an application with no [dev] probe, as MCP's run start judges
 // it: ready once a port it logs answers (its address, http://localhost:<port>, is the front door
-// when no sidecar is), or once it has named no port and been quiet for QuietReady. A port it names
+// when no sidecar is), or once it has named no port and StartedWithoutPort says so. A port it names
 // that never answers within DefaultReadyTimeout is said, and the app counts as ready without an
 // address.
 func (s *session) awaitLogged(gen int, r *running) {
@@ -304,14 +321,11 @@ func (s *session) awaitLogged(gen int, r *running) {
 		r.mu.Lock()
 		port, last := r.port, r.last
 		r.mu.Unlock()
-		if last.IsZero() {
-			last = r.started
-		}
 		switch {
 		case port > 0 && PortAnswers(port):
 			s.send(msgAppReady{gen, fmt.Sprintf("http://localhost:%d", port)})
 			return
-		case port == 0 && time.Since(last) >= s.c.quiet:
+		case port == 0 && StartedWithoutPort(r.started, last, time.Now(), s.c.quiet):
 			s.send(msgAppReady{gen, ""})
 			return
 		case time.Now().After(deadline):

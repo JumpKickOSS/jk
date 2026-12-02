@@ -313,6 +313,7 @@ func main() {
 	if isErr || !strings.HasPrefix(text, "READY") || m == nil {
 		t.Fatalf("run start: %q (isError %v)\n%s", text, isErr, c.stderrText())
 	}
+	t.Logf("run start: %s", strings.SplitN(text, "\n", 2)[0]) // how long the app took to answer
 	port, _ := strconv.Atoi(m[1])
 	resp, err := http.Get("http://127.0.0.1:" + strconv.Itoa(port) + "/")
 	if err != nil {

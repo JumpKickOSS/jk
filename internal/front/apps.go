@@ -26,7 +26,6 @@ const (
 	appRing        = 4000             // lines kept per app
 	appLogChars    = 16000            // most characters a logs answer carries
 	appDefaultWait = 60 * time.Second // start's wait for the port
-	appNoPortWait  = 3 * time.Second  // with no port to wait for: alive this long is started
 )
 
 type apps struct {
@@ -42,17 +41,25 @@ type app struct {
 
 	mu    sync.Mutex
 	lines []string
-	seen  int64 // lines ever written
+	seen  int64     // lines ever written
+	last  time.Time // when it last wrote a line; zero before the first
 }
 
 func (a *app) add(line string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.seen++
+	a.last = time.Now()
 	a.lines = append(a.lines, line)
 	if len(a.lines) > appRing {
 		a.lines = append(a.lines[:0], a.lines[len(a.lines)-appRing:]...)
 	}
+}
+
+func (a *app) lastLine() time.Time {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.last
 }
 
 func (a *app) tail() []string {
@@ -162,7 +169,7 @@ func (s *apps) startApp(ctx context.Context, r tools.AppRequest) (string, bool, 
 			return fmt.Sprintf("READY: %s answers on port %d (pid %d, %s)\n%s", out.Run.Program, port, p.PID(),
 				time.Since(a.start).Round(10*time.Millisecond), lastLines(a.tail(), 10)), false, nil
 		}
-		if port == 0 && time.Since(a.start) > appNoPortWait {
+		if port == 0 && startedWithoutPort(a.start, a.lastLine(), time.Now(), deadline) {
 			return fmt.Sprintf("STARTED: %s is running (pid %d) and named no port; pass port=… to wait for one, action=logs for its output\n%s",
 				out.Run.Program, p.PID(), lastLines(a.tail(), 10)), false, nil
 		}
@@ -171,6 +178,16 @@ func (s *apps) startApp(ctx context.Context, r tools.AppRequest) (string, bool, 
 				port, wait, lastLines(a.tail(), 30)), true, nil
 		}
 	}
+}
+
+// startedWithoutPort is devloop's judgment of a program that has named no port, as jk dev makes
+// it (quiet since its last line; before its first, five times as long), its silent wait cut at
+// start's deadline.
+func startedWithoutPort(start, last, now, deadline time.Time) bool {
+	if last.IsZero() && start.Add(devloop.SilentFactor*devloop.QuietReady).After(deadline) {
+		return !now.Before(deadline)
+	}
+	return devloop.StartedWithoutPort(start, last, now, devloop.QuietReady)
 }
 
 func lastLines(lines []string, n int) string {

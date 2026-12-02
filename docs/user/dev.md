@@ -84,7 +84,8 @@ The same three keys give the program a probe, run after every start and every re
 one, the program is ready once a port it prints answers (`Tomcat started on port 8080`,
 `listening on :3000`, as MCP's `run start` judges it), and `http://localhost:<port>` is the
 session's address when no sidecar is the front door; a program that prints no port is ready
-after 3 s of quiet. A probe that fails is said; the session goes on (the next save may fix it).
+after 3 s of quiet following its last line, or after 15 s if it has printed nothing (a first line
+can be late on a loaded machine). A probe that fails is said; the session goes on (the next save may fix it).
 
 ## Environment
 

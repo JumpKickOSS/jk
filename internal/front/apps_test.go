@@ -3,6 +3,9 @@ package front
 import (
 	"strings"
 	"testing"
+	"time"
+
+	"jumpkick.build/jk/internal/devloop"
 )
 
 func TestWSLNames(t *testing.T) {
@@ -14,6 +17,27 @@ func TestWSLNames(t *testing.T) {
 	got := wslNames(in)
 	if len(got) != 2 || got[0] != "Ubuntu" || got[1] != "Fedora" {
 		t.Fatalf("%q", got)
+	}
+}
+
+// run start's judgment of an app that names no port: a silent first three seconds is not started
+// (CI's Windows e2e read a loaded runner's late first line as a program that serves nothing), a
+// quiet one after a line is, and a deadline shorter than the silent wait ends it there.
+func TestStartedWithoutPortWaitsOutASilentStart(t *testing.T) {
+	t0 := time.Unix(1000, 0)
+	far := t0.Add(time.Minute)
+	if startedWithoutPort(t0, time.Time{}, t0.Add(4*time.Second), far) {
+		t.Error("silent for 4 s: started")
+	}
+	if !startedWithoutPort(t0, time.Time{}, t0.Add(devloop.SilentFactor*devloop.QuietReady), far) {
+		t.Error("silent for the whole silent wait: not started")
+	}
+	if !startedWithoutPort(t0, t0.Add(time.Second), t0.Add(time.Second+devloop.QuietReady), far) {
+		t.Error("quiet after a line: not started")
+	}
+	near := t0.Add(5 * time.Second)
+	if startedWithoutPort(t0, time.Time{}, near.Add(-time.Millisecond), near) || !startedWithoutPort(t0, time.Time{}, near, near) {
+		t.Error("a deadline before the silent wait does not end it")
 	}
 }
 

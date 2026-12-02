@@ -624,6 +624,62 @@ func TestAppURLFromLoggedPort(t *testing.T) {
 	<-done
 }
 
+// An app whose first line comes later than the quiet time (a loaded machine) is not read as one
+// that serves nothing: before its first line it gets SilentFactor times as long, and the port it
+// then logs is its address.
+func TestSilentStartIsNotQuiet(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	port := l.Addr().(*net.TCPAddr).Port
+	h := newHarness(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	c := h.config(Spec{})
+	c.quiet = 200 * time.Millisecond
+	done := run(h, ctx, c)
+	<-h.built
+	h.builds <- BuildResult{Program: program()}
+	h.waitFor("the app", func() bool { return h.proc("the app", 0) != nil })
+	time.Sleep(2 * c.quiet)
+	h.proc("the app", 0).say(fmt.Sprintf("listening on 127.0.0.1:%d", port))
+	h.waitFor("dev-ready", func() bool { return h.count(protocol.EvDevReady) == 1 })
+	h.mu.Lock()
+	var url string
+	for _, e := range h.events {
+		if d, ok := e.(*protocol.DevReady); ok {
+			url = d.URL
+		}
+	}
+	h.mu.Unlock()
+	if url != fmt.Sprintf("http://localhost:%d", port) {
+		t.Fatalf("dev-ready url %q: a silent start was read as quiet", url)
+	}
+	cancel()
+	<-done
+}
+
+func TestStartedWithoutPort(t *testing.T) {
+	t0 := time.Unix(1000, 0)
+	q := time.Second
+	for _, c := range []struct {
+		last time.Time
+		now  time.Duration
+		want bool
+	}{
+		{time.Time{}, 2 * q, false},           // silent, past quiet: a late first line is still awaited
+		{time.Time{}, SilentFactor * q, true}, // silent this long: started
+		{t0.Add(q), 2 * q, true},              // quiet for q since its last line
+		{t0.Add(q), q + q/2, false},
+	} {
+		if got := StartedWithoutPort(t0, c.last, t0.Add(c.now), q); got != c.want {
+			t.Errorf("last %v now +%v: %v, want %v", c.last, c.now, got, c.want)
+		}
+	}
+}
+
 // A first build that fails on the project's configuration ends the session (no save would mend
 // it); a later one is a failed build like any other.
 func TestConfigFailure(t *testing.T) {
