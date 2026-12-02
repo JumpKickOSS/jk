@@ -3,6 +3,7 @@ package fstamp
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -87,6 +88,9 @@ func TestProbe(t *testing.T) {
 func TestProbeUnwritable(t *testing.T) {
 	if os.Getuid() == 0 {
 		t.Skip("root writes anywhere")
+	}
+	if runtime.GOOS == "windows" {
+		t.Skip("a directory's mode does not stop writes into it on Windows")
 	}
 	forgetWindows()
 	t.Cleanup(forgetWindows)

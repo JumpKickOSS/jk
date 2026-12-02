@@ -6,7 +6,6 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -66,7 +65,7 @@ func TestJavaThirdPartyPlugin(t *testing.T) {
 	repo := filepath.Join(t.TempDir(), "jumpkick-repo")
 	seedPluginSDK(t, repo)
 	e := javaEnv(t)
-	e.vars = append(e.vars, "JK_OFFICIAL_REPO_URL="+(&url.URL{Scheme: "file", Path: filepath.ToSlash(repo) + "/"}).String())
+	e.vars = append(e.vars, "JK_OFFICIAL_REPO_URL="+fileURL(repo)+"/")
 	work := fixture(t, "javaplugin")
 	plugin, consumer := filepath.Join(work, "hello-plugin"), filepath.Join(work, "consumer")
 	mark := filepath.Join(e.user, "hello-plugin-ran")
@@ -298,7 +297,7 @@ func TestJavaThirdPartyPluginLogins(t *testing.T) {
 	repo := filepath.Join(t.TempDir(), "jumpkick-repo")
 	seedPluginSDK(t, repo)
 	e := javaEnv(t)
-	e.vars = append(e.vars, "JK_OFFICIAL_REPO_URL="+(&url.URL{Scheme: "file", Path: filepath.ToSlash(repo) + "/"}).String())
+	e.vars = append(e.vars, "JK_OFFICIAL_REPO_URL="+fileURL(repo)+"/")
 	// A repository that holds nothing: every request is a 404, asked with a login or not.
 	srv := httptest.NewServer(http.NotFoundHandler())
 	defer srv.Close()

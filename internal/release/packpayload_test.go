@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -111,7 +112,7 @@ func TestPackPayloadFirstUse(t *testing.T) {
 			t.Errorf("the installed pack has no %s", f)
 		}
 	}
-	if fi, err := os.Stat(filepath.Join(dir, "bin", "helper")); err != nil || fi.Mode().Perm()&0o100 == 0 {
+	if fi, err := os.Stat(filepath.Join(dir, "bin", "helper")); err != nil || runtime.GOOS != "windows" && fi.Mode().Perm()&0o100 == 0 { // Windows has no execute bit
 		t.Errorf("the stub's helper lost its mode: %v", err)
 	}
 	if last != p.Size || len(notes) == 0 || !strings.Contains(notes[0], "first use of the demo pack 1.2.3") {

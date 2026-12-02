@@ -739,9 +739,11 @@ func TestTreeItem(t *testing.T) {
 	if d == c {
 		t.Error("a modification time alone did not move the key")
 	}
-	if err := os.Chmod(golden, 0o755); err != nil {
+	// Read-only: the one mode change Windows has (no execute bit there; go's test cache sees it).
+	if err := os.Chmod(golden, 0o444); err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = os.Chmod(golden, 0o644) })
 	e := key()
 	if e == d {
 		t.Error("a mode did not move the key")
