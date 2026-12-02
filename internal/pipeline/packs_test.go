@@ -548,3 +548,55 @@ func TestHostToolchainFromJobHints(t *testing.T) {
 		}
 	}
 }
+
+// The toolchains/* calls read the caller's home variables as a build does (ticket JK-EW7EM): on a
+// Mac whose only JDK was the one JAVA_HOME named, the build ran on it and `jk jdk` then said no
+// toolchain was found, `jk jdk home` could not name it and `jk jdk pin` could not pin it.
+func TestToolchainVerbsReadTheCallersHomeVariables(t *testing.T) {
+	t.Setenv("JK_TOOLCHAIN_DISCOVER", "") // discovery is what this tests, whatever the caller's shell says
+	root := t.TempDir()
+	rt := filepath.Join(root, "client", "rt")
+	writeFiles(t, rt, map[string]string{"bin/acme": "#!/bin/sh\n", "VERSION": "3.2.0\n"})
+	d := staticDescriptor(t, filepath.Join(root, "none"))
+	d.Toolchains[0].Discover.Env = []string{"ACME_HOME"}
+	desc, _ := json.Marshal(d)
+	packs := filepath.Join(root, "packs")
+	writeFiles(t, filepath.Join(packs, "acme"), map[string]string{
+		"pack.json":     `{"pack":"acme","describe":"describe.json","host":{"argv":["${toolchain}/bin/acme"],"toolchain":"acmert","toolchainRequest":"3","memory":{"defaultBytes":1048576}}}`,
+		"describe.json": string(desc),
+	})
+	p, err := New(Config{Home: filepath.Join(root, "home"), Packs: []string{packs}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close(context.Background())
+	ctx := context.Background()
+	env := map[string]string{"ACME_HOME": rt, "PATH": "/bin"}
+
+	list := func(env map[string]string) []string {
+		t.Helper()
+		r, err := p.ToolchainOp(ctx, "toolchains/list", protocol.ToolchainsParams{Kind: "acmert", Discover: true, Env: env})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var homes []string
+		for _, i := range r.Installs {
+			homes = append(homes, i.Home)
+		}
+		return homes
+	}
+	if got := list(nil); len(got) != 0 {
+		t.Errorf("list with no caller's environment found %v", got)
+	}
+	if got := list(env); len(got) != 1 || got[0] != rt {
+		t.Errorf("list with the caller's ACME_HOME: %v, want [%s]", got, rt)
+	}
+	// install answers "installed already" from the caller's home, offline, with no catalog.
+	r, err := p.ToolchainOp(ctx, "toolchains/install", protocol.ToolchainsParams{Kind: "acmert", Request: "3", Offline: true, Env: env})
+	if err != nil || len(r.Installs) != 1 || r.Installs[0].Home != rt {
+		t.Errorf("install 3 with the caller's ACME_HOME: %+v %v", r, err)
+	}
+	if _, err := p.ToolchainOp(ctx, "toolchains/install", protocol.ToolchainsParams{Kind: "acmert", Request: "3", Offline: true}); err == nil {
+		t.Error("install 3 offline with nothing installed and no caller's environment succeeded")
+	}
+}

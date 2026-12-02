@@ -59,6 +59,7 @@ func (c *client) toolchainCall(ctx context.Context, inv *args.Invocation, method
 	d, con, code, ok := c.opsCall(ctx, inv, "Toolchain", method, func(dir string) any {
 		p.Dir = dir
 		p.Offline = p.Offline || c.boolSetting(inv, "offline")
+		p.Env = envMap(c.environ()) // a home only this shell names (JAVA_HOME) is found, as by its builds
 		return p
 	}, &r)
 	return r, d, con, code, ok

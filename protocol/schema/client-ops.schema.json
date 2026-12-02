@@ -544,6 +544,13 @@
         "discover": {
           "type": "boolean"
         },
+        "env": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "The asker's environment (jk sends its own). Discovery reads the toolchain kinds' home variables (JAVA_HOME, say) from it as from a job's; without one, only jkd's minimal environment."
+        },
         "exact": {
           "type": "boolean"
         },

@@ -22,7 +22,13 @@ import (
 // verified, into jk's store), uninstall store installs, verify them, and pin a project's lock.
 // A kind whose catalog its pack serves (toolchain/catalog) is asked through the pack host of the
 // project's workspace, or of a workspace of jkd's own when the call names none.
+//
+// The caller's environment (in.Env) is discovery's hints, as a job's is: a JDK only the caller's
+// JAVA_HOME names is the one its build ran on, and listing, pinning or activating must see it too
+// (ticket JK-EW7EM: on a Mac with no JDK in a standard place, `jk jdk` said no toolchain was found
+// right after a build on that JDK).
 func (p *Pipeline) ToolchainOp(ctx context.Context, method string, in protocol.ToolchainsParams) (protocol.ToolchainsResult, error) {
+	ctx = pack.WithJobEnv(ctx, in.Env)
 	switch method {
 	case "toolchains/list":
 		return p.toolchainList(ctx, in)
@@ -97,7 +103,7 @@ func (p *Pipeline) toolchainRows(ctx context.Context, kind string, discover bool
 	}
 	var out []protocol.ToolchainInstall
 	for _, k := range kinds {
-		insts, err := p.tools.Available(ctx, k, discover)
+		insts, err := p.tools.AvailableFor(ctx, k, discover, jobHints(ctx))
 		if err != nil {
 			return out, err
 		}
@@ -113,7 +119,7 @@ func (p *Pipeline) request(ctx context.Context, in protocol.ToolchainsParams) (t
 	if err := p.knownKind(in.Kind); err != nil {
 		return toolchain.Request{}, err
 	}
-	req := toolchain.Request{Kind: in.Kind, Requirement: in.Request, Exact: in.Exact, Offline: in.Offline}
+	req := toolchain.Request{Kind: in.Kind, Requirement: in.Request, Exact: in.Exact, Offline: in.Offline, Hints: jobHints(ctx)}
 	if idx, err := p.kindIndex(ctx, in.Dir, in.Kind); err != nil {
 		return req, err
 	} else {
@@ -528,7 +534,7 @@ func (p *Pipeline) activation(ctx context.Context, dir string) (*protocol.Toolch
 				continue
 			}
 			seen[key] = true
-			sel, err := p.tools.Select(ctx, toolchain.Request{Kind: t.Kind, Requirement: t.Request, Offline: true, Pin: b.pinFor(t.Kind, m.ID)})
+			sel, err := p.tools.Select(ctx, toolchain.Request{Kind: t.Kind, Requirement: t.Request, Offline: true, Pin: b.pinFor(t.Kind, m.ID), Hints: jobHints(ctx)})
 			if err != nil || sel.Installed == nil {
 				notes = append(notes, fmt.Sprintf("no installed %s satisfies %s (member %s): jk toolchain install %s %s", t.Kind, t.Request, m.ID, t.Kind, t.Request))
 				continue

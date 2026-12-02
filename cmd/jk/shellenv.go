@@ -120,7 +120,7 @@ func (c *client) projectEnv(ctx context.Context, dir string, spawn bool) (*proto
 	}
 	defer conn.Close()
 	var r protocol.ToolchainsResult
-	if err := conn.Call(ctx, "toolchains/list", protocol.ToolchainsParams{Dir: dir, Activate: true}, &r); err != nil {
+	if err := conn.Call(ctx, "toolchains/list", protocol.ToolchainsParams{Dir: dir, Activate: true, Env: envMap(c.environ())}, &r); err != nil {
 		return nil, []string{errText(err)}
 	}
 	return r.Env, r.Notes

@@ -100,6 +100,11 @@ type ToolchainsParams struct {
 	// shell (installed ones only, its pins honoured; the member at Dir first).
 	Activate bool `json:"activate,omitempty"`
 	Offline  bool `json:"offline,omitempty"`
+	// Env is the asker's environment (jk sends its own): discovery reads the kinds' home
+	// variables (JAVA_HOME, say) from it as from a job's, so an install only the caller's shell
+	// names is listed, installed-already, pinned and activated as the build that used it saw it.
+	// Without one, only jkd's minimal environment is read.
+	Env map[string]string `json:"env,omitempty"`
 }
 
 // ToolchainsResult answers each toolchains/* call.
