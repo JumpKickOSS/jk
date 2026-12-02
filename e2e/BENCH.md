@@ -6924,3 +6924,31 @@ exit 0 (e2e 302 s, packs/java 313 s) with the pack assembled from this tip; `jk 
 (17,762 tests in 48 modules); `TestRepository` (`-tags slow`, four CPUs) passed;
 `TestJavaPluginForksTakeThePrivateHome` 8 of 8 under load; `go test ./e2e/perfgate`. Assemble, the
 guard and the suites left `git status` empty.
+
+## Branch `cired4`: the fourth CI run's failures (2026-12-02, worker cired4, JK-Z41VH)
+
+Run 46888663303 on main `77aeefd8` (`selfhost=true`): eleven jobs green, two red, read from the
+full logs. Reproduced on the Windows test host (Windows 11, 20 cores) with Go 1.27.3 and a MinGW
+gcc unpacked into a scratch directory, and on the workstation with `taskset -c 0-3` and 16
+spinning processes on the same CPUs.
+
+| job | test | cause | fix | verified |
+|---|---|---|---|---|
+| e2e (windows) | performance gate, `go.tiny.first-build.wall` 54.4 s (go alone 18.7 s): `plan 2 actions in 40648 ms` | product: setup-go puts Go under `C:\hostedtoolcache\windows\go\1.27.3\x64`, a junction to the D: drive; toolchain discovery resolved the go on PATH with `filepath.EvalSymlinks`, which fails on any path through a junction ("The system cannot find the path specified"), so it was skipped, nothing installed satisfied the fixture's `go 1.25`, and the plan downloaded and installed Go 1.25.14 into the test's store (every test's first Go build in that job did). The test host had no junction, hence 14.8 s there | discovery resolves through `osfile.RealPath` (junctions via `GetFinalPathNameByHandle`), on PATH, in directory globs and in `Inspect`; the first build of `TestTinyBuild` fails on an `installing toolchain:go` note and logs its notes and the plan's parts from a phase trace (`bind`, `go.env`, `go.list`, new `internal/phases` marks) | `TestDiscoverThroughAJunction` (Windows only): before, on PATH found nothing; after, passes, the whole package passes there. Test host, the fixture's first build with go behind a junction: before plan 59,899 ms, wall 66.0 s, note `installing toolchain:go:1.25.14-windows-amd64`; after plan 476 ms (bind 1.6 ms, go env 261 ms, go list 211 ms), wall 5.6 s, bound to the 1.27.3 on PATH. Without the junction: plan 747 ms with gcc on PATH, 413 ms without. Workstation (no junctions): plan 149 ms before, 157 and 137 ms after |
+| network | `TestRepository` | test: the nested build's `syntactic.TestGoBrokenLargeFile` took 2.70 s against its 2 s bound (4.2 s in run 46868603249); 0.15 s here | the broken file is held to max(2 s, 4 × the same file whole), extracted just before it | here 117 ms against 95 ms whole; four CPUs with 16 spinners 223–290 ms against 164–194 ms, six of six (the runner's 2.7 s not reproduced) |
+| network | `TestRepository`, `TestCodeGraphOnRepository` | workflow: the network job (`e2e.sh --slow`) ran both again beside the whole network suite on four vCPUs, load about 20: the nested build took 23 m and the first graph answer 21.1 s against its 20 s budget; the slow job ran both in the same run and passed (12 m, 9.4 s) | the network job skips both (it keeps `--slow` for `TestReleaseShipsJavaPack`, which needs the pack) | `actionlint` clean; the CI side needs the run |
+| network | packs/java `TestJavaSaysWhatItDoesNotBuild/build_logic` | **unexplained**: the plan failed "java: resolving app: null", an exception without a message from the member's resolve; the java job passed the same case beside the same runner settings file | the diagnostic names a message-less exception by its class and the frame that threw it, and the host logs its trace (`J.why`) | not reproduced: passes with and without `JK_E2E_NETWORK=1`, and 6 of 6 on four CPUs with 16 spinners |
+
+The fixed discovery also takes the download out of every other first Go build in the Windows e2e
+job (the suite took 1,042 s there against 494 s on Linux); the gate's next figure is the run's.
+`go env -json` with an empty build cache probes the C compiler six times (gcc on the runners' PATH
+makes cgo default on): 261 ms of the 476 ms plan on the test host, unmeasured on the runner.
+
+**Verified** on `6af4b89a` (the workstation, other workers beside, load 4–13): `jk guard` over
+`packs/java/jvm` clean (no KeyContract change asked); the pack assembled from the tip;
+`scripts/ci/java-pack-tests.sh` exit 0 (17,762 tests in 48 modules); `go test -timeout 40m ./e2e
+./packs/java/...` exit 0 (e2e 314 s, packs/java 310 s); `scripts/ci/checks.sh`
+(`JK_CHECKS_SKIP_E2E=1`) exit 0; `TestSelfHostJavaTree` passed: cold 37.5 s, tree peak 2,042 MiB,
+jkd peak 81 MiB, ABI edit 9.9 s, body edit after idle 1.3 s (load 6–9). The guard, assemble and the
+suites left `git status` empty. The pinned Java jk's assemble failed once right after the guard
+stopped its engine ("malformed request: RejectedExecutionException") and passed when run again.

@@ -572,9 +572,12 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   a nested build's go test timeouts, a PUT that left its file open until the HTTP client cancelled
   (fixed in the product), test-harness gaps (a settings boundary, a /proc watcher, an offline seed
   under the network job), and self-host budgets meant for the 24-core workstation; on a hosted
-  runner the self-host gate now compares jkd with the Java-only jk on the same runner. The Windows
-  runner's first Go build (66 s against go's 16 s) is unexplained and keeps its e2e job red. CI
-  green on the tagged commit is still to be shown by a run.
+  runner the self-host gate now compares jkd with the Java-only jk on the same runner. Branch
+  `cired4`: the Windows runner's slow first Go build was toolchain discovery missing the go on
+  PATH behind the tool cache's junction, so every first build downloaded and installed a Go of its
+  own (fixed in the product; reproduced and proved on the Windows test host, 66 s to 5.6 s); the
+  network job no longer runs the slow job's repository tests a second time. CI green on the tagged
+  commit is still to be shown by a run.
 - **Release engineering: partly.** Done and run here: LICENSE, NOTICE, SECURITY.md (three gaps
   closed at the integration: downgrade protection, the signing passphrase, pprof; three more on
   `safety`: MCP path confinement, decisions for outward jobs with an allow-list on `POST /api/jobs`,

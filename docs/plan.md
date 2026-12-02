@@ -2604,9 +2604,22 @@ unset between classes, so a late read reached the runner's `~/.m2/settings.xml`;
 /proc watcher missed a JVM caught between fork and exec; the pack's own offline tests went on under
 the network job's `JK_E2E_NETWORK`. The self-host gate on a hosted runner now holds jkd to the
 Java-only jk building the same tree in the same job (`TestSelfHostJavaOnly`), by the workstation
-budgets' ratios; the absolute walls stay the workstation gate's. Still unexplained: the Windows
-runner's first Go build, 66 s against go's 16 s there, while a Windows 11 box on four CPUs shows
-14.8 against 14.2; the next run logs where the job's time goes.
+budgets' ratios; the absolute walls stay the workstation gate's. The Windows runner's first Go
+build (66 s against go's 16 s there) is explained and fixed on branch `cired4`, below.
+
+**The fourth run's failures (branch `cired4`, JK-Z41VH, 2026-12-02).** Run 46888663303 on
+`77aeefd8` (`e2e/BENCH.md`, "Branch `cired4`"). Windows: the first build's plan took 40.6 s because
+toolchain discovery resolved the go on PATH with `filepath.EvalSymlinks`, which fails on a path
+through a junction, and the runners' tool cache reaches each Go through one; no install satisfied
+the go line, and jk downloaded and installed Go 1.25.14 into its store on every first build.
+Discovery now resolves through `osfile.RealPath` (junctions included); the first build of
+`TestTinyBuild` refuses a Go install and logs the plan's parts. Network job:
+`TestCodeGraphOnRepository`'s first answer (21.1 s against 20) and `TestRepository`'s nested build
+(a 2 s bound on a broken file's extract) failed under the load of running the slow job's tests a
+second time beside the network suite; the job leaves them to the slow job, and the extract bound
+is relative to the same file whole. `TestJavaSaysWhatItDoesNotBuild/build_logic` failed once with
+"resolving app: null" and is not reproduced; a message-less exception there is now named by its
+class and frame, its trace logged.
 
 **jk-examples at its upstream main; Android refused (branch `examples2`, worker S68, JK-QD2T3,
 JK-SEGFA, 2026-12-01).** `TestJavaDayOneExamples` runs each scenario in a subtest of its own from a
