@@ -183,7 +183,6 @@ func TestSlowFollowerHoldsTheRunBack(t *testing.T) {
 	maxJobOutputBytes, streamStall = 32<<10, time.Minute // a slow follower is never taken for a stopped one
 	t.Cleanup(func() { maxJobOutputBytes, streamStall = oldCap, oldStall })
 	const cases = 3000
-	var peak atomic.Int64
 	var jobRef atomic.Pointer[Job]
 	h := startDaemon(t, func(c *Config) {
 		c.Runner = RunnerFunc(func(ctx context.Context, j *Job, emit func(protocol.JobEvent)) (protocol.JobOutcome, error) {
@@ -191,9 +190,6 @@ func TestSlowFollowerHoldsTheRunBack(t *testing.T) {
 			for i := 0; i < cases; i++ {
 				emit(&protocol.TestCase{StepRef: protocol.StepRef{Member: ".", Step: "test"},
 					Result: protocol.TestResult{Test: protocol.TestID{Container: []string{"C"}, Case: fmt.Sprint("case", i)}, Outcome: protocol.TestPassed}})
-				j.mu.Lock()
-				peak.Store(max(peak.Load(), j.outBytes))
-				j.mu.Unlock()
 			}
 			return protocol.JobOutcome{}, nil
 		})
@@ -215,7 +211,11 @@ func TestSlowFollowerHoldsTheRunBack(t *testing.T) {
 	if got != cases {
 		t.Fatalf("the slow follower got %d of %d cases", got, cases)
 	}
-	if p := peak.Load(); p > 2*maxJobOutputBytes {
+	j := jobRef.Load()
+	j.mu.Lock()
+	p := j.outPeak // what jkd logs as the job's heldPeakBytes
+	j.mu.Unlock()
+	if p > 2*maxJobOutputBytes {
 		t.Fatalf("the job held %d bytes of unsent cases, cap %d", p, maxJobOutputBytes)
 	}
 

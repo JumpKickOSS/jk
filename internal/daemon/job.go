@@ -46,6 +46,7 @@ type Job struct {
 	transient   []int64       // seqs of the output events still held, oldest first
 	passed      []int64       // seqs of the quiet events still held (passed cases, quiet nested containers), oldest first
 	outBytes    int64         // their bytes
+	outPeak     int64         // the most outBytes reached (logged when the job settles)
 	logBytes    int64         // bytes of every event still in log
 	changed     chan struct{} // closed and replaced on every append and stream advance someone waits for
 	watched     bool          // someone took changed to wait on since it was made
@@ -155,6 +156,7 @@ func (j *Job) appendLocked(e protocol.JobEvent) (int64, protocol.JobEvent) {
 			j.transient = append(j.transient, seq)
 		}
 		j.outBytes += int64(len(raw))
+		j.outPeak = max(j.outPeak, j.outBytes)
 		j.trimOutputLocked()
 	}
 	j.lastEventAt = j.d.now()

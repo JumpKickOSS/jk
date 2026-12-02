@@ -581,7 +581,12 @@ func (d *Daemon) run(ctx context.Context, j *Job, r JobRunner, leave func()) {
 		}
 	}
 	leave()
-	d.log.Info("job finished", "job", j.ID, "status", out.Status, "durationMs", out.DurationMs)
+	// heldPeakBytes: the most bytes of transient events (output lines, passed cases) the job held
+	// at once, which maxJobOutputBytes bounds (one event over) while its clients keep reading.
+	j.mu.Lock()
+	heldPeak := j.outPeak
+	j.mu.Unlock()
+	d.log.Info("job finished", "job", j.ID, "status", out.Status, "durationMs", out.DurationMs, "heldPeakBytes", heldPeak)
 	d.mu.Lock()
 	d.liveJobs--
 	d.settled = append(d.settled, j.ID)

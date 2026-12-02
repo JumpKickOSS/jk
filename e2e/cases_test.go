@@ -130,8 +130,11 @@ func TestManyTestCases(t *testing.T) {
 		t.Errorf("test-history.jsonl: %d tests, want at least %d", hist, n)
 	}
 
-	// The bound: jkd's resident set grows by at most 16 MiB and 48 bytes per case (a million
-	// cases: 62 MiB).
+	// The bound: jkd's resident set grows by at most 16 MiB and 56 bytes per case (a million
+	// cases: 69 MiB). What jkd keeps per case is about 21 bytes (the journal's 16-byte entry, its
+	// 4-byte sort order, two bitsets), which the collector lets reach about twice that before it
+	// runs: 57 to 68 bytes a case measured, on the workstation and CI's runners alike, the most
+	// under load.
 	bounds := !testing.Short() && !raceEnabled
 	if limit := caseGrowthLimit(n); bounds && growth > limit {
 		t.Errorf("jkd grew %s for %d cases (%.0f bytes per case), want at most %s", mib(growth), n, perCase, mib(limit))
@@ -140,7 +143,8 @@ func TestManyTestCases(t *testing.T) {
 	// million cases beside them measured 96 µs a case where alone they take 18 to 24.
 
 	// -O jsonl: the client prints every case, more slowly than jkd reads a report; the run waits
-	// for it rather than jkd holding what it has not sent. Measured against the same cases run
+	// for it rather than jkd holding what it has not sent (at most maxJobOutputBytes, 8 MiB, of
+	// passed cases at once; jkd logs the most a job held). Measured against the same cases run
 	// without it, each from a heap jkd has returned to the system (its idle pass, ten seconds
 	// after a job): a base read before that pass is the last run's peak still mapped, after it
 	// the heap the runtime keeps, so growth from "whatever the base was" passed or failed by
@@ -148,7 +152,7 @@ func TestManyTestCases(t *testing.T) {
 	// MiB for 200,000 cases, against 0 when it had not).
 	jn := n / 5
 	suite(jn)
-	leg := func(args ...string) (result, int64, int64) {
+	leg := func(args ...string) (result, int64, int64, int64) {
 		heapReturned(t, e.home)
 		base := daemonRSS(e.home)
 		peak := sampleDaemon(e.home)
@@ -157,18 +161,27 @@ func TestManyTestCases(t *testing.T) {
 		if r.code != 4 {
 			t.Fatalf("%v: want exit 4 (tests failed): exit %d\n%s", args, r.code, tail(r.stderr, 20))
 		}
-		return r, top, max(0, top-base)
+		return r, top, max(0, top-base), lastHeldPeak(t, e.home)
 	}
-	_, _, plain := leg()
-	r, top, growth = leg("-O", "jsonl")
+	_, _, plain, _ := leg()
+	r, top, growth, held := leg("-O", "jsonl")
 	if got := strings.Count(r.stdout, `"type":"test-case"`); got != jn/2*2 {
 		t.Errorf("-O jsonl printed %d cases, want %d", got, jn/2*2)
 	}
 	metric(t, "cases.jsonl_jkd_peak_mib", float64(top)/(1<<20), "MiB")
-	t.Logf("-O jsonl, %d cases: jkd peak %s, grew %s (%s without -O jsonl), %v (%.1f µs per case)", jn, mib(top), mib(growth), mib(plain),
-		r.wall.Round(time.Millisecond), float64(r.wall.Microseconds())/float64(jn))
-	// Holding every unsent line would be about 250 bytes a case over the plain run.
-	if limit := plain + 16<<20 + 16*int64(jn); bounds && growth > limit {
+	t.Logf("-O jsonl, %d cases: jkd peak %s, grew %s (%s without -O jsonl), held at most %s of cases, %v (%.1f µs per case)", jn, mib(top), mib(growth), mib(plain),
+		mib(held), r.wall.Round(time.Millisecond), float64(r.wall.Microseconds())/float64(jn))
+	// The cap itself, whatever the collector makes of it: one event over 8 MiB at most (an emitter
+	// appends, then waits). A client that sent nothing for ten seconds would be let go and the cap
+	// with it; that is a failure here too.
+	if limit := int64(8<<20 + 64<<10); held > limit {
+		t.Errorf("-O jsonl: jkd held %s of unsent cases at once, want at most %s", mib(held), mib(limit))
+	}
+	// The resident set: the 8 MiB held cost up to three times that (the collector lets the heap
+	// reach twice what is live; the event index; the batches being written): 22 MiB over the plain
+	// run here on four loaded CPUs, 24 to 35 MiB on CI's loaded runners. Holding every case
+	// unsent would be about 180 bytes a case, twice that resident: 70 MiB for these 200,000.
+	if limit := plain + 40<<20 + 16*int64(jn); bounds && growth > limit {
 		t.Errorf("-O jsonl: jkd grew %s for %d cases, %s without it; want at most %s", mib(growth), jn, mib(plain), mib(limit))
 	}
 }
@@ -188,6 +201,28 @@ func heapReturned(t *testing.T, home string) {
 		}
 	}
 	t.Logf("jkd did not return its heap within 30s (idle passes logged: %d)", was)
+}
+
+// lastHeldPeak is the heldPeakBytes of the last "job finished" line in a home's jkd log: the most
+// bytes of passed cases and output lines that job held at once.
+func lastHeldPeak(t *testing.T, home string) int64 {
+	t.Helper()
+	b, err := os.ReadFile(transport.Paths(home).Log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(string(b), "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		var l struct {
+			Msg  string `json:"msg"`
+			Held *int64 `json:"heldPeakBytes"`
+		}
+		if json.Unmarshal([]byte(lines[i]), &l) == nil && l.Msg == "job finished" && l.Held != nil {
+			return *l.Held
+		}
+	}
+	t.Fatalf("no \"job finished\" line with heldPeakBytes in jkd's log")
+	return 0
 }
 
 // daemonSampler keeps the largest resident set of a home's jkd, sampled every 50 ms.
@@ -369,5 +404,6 @@ class Parity%[1]dTest {
 }
 
 // caseGrowthLimit is how much jkd's resident set may grow for a run of n cases: 16 MiB of
-// buffers and collector headroom, and 48 bytes a case (it keeps 16).
-func caseGrowthLimit(n int) int64 { return 16<<20 + 48*int64(n) }
+// buffers and collector headroom, and 56 bytes a case (it keeps about 21, which the collector
+// lets reach twice that before it runs).
+func caseGrowthLimit(n int) int64 { return 16<<20 + 56*int64(n) }
