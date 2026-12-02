@@ -2635,7 +2635,10 @@ tickets JK-R89G5, JK-DD7FJ; `docs/design/leases.md` section 15, `e2e/BENCH.md` "
   compile's context; the idle compiler closes its idle processor loaders 25 s after its trim.
 - *The spread.* G1 grew the host's heap to 1.3–1.9 GiB around a live part under 0.55, as far as
   its pause-time threshold (1 % while the heap is small against its maximum) happened to be
-  crossed: ten cold peaks 1,935–2,402 MiB. `GCTimeRatio=4`: the same tip 1,513–1,937 (median 1,721, eight runs), the cold wall 0.4 s slower (37.1 against 36.7 s median), ABI and body edits level. A run that skipped a
+  crossed: ten cold peaks 1,935–2,402 MiB. `GCTimeRatio=4` took them to 1,513–1,937 (median 1,721)
+  but cost cold wall (0.5–1.7 s against main `5bb124dd`, six alternated rounds) and 3 % CPU, so it
+  is out: G1's own ratio keeps the host at rest (settled no-op 849 → 490 MiB) and 89 MiB of the
+  peak at main's wall. A run that skipped a
   pool's actions now trims the processes it used when it ends (`Executor.Done`), the one way the
   code let a grown host outlive the next builds' seconds (the 2.5 GiB that stayed once; not
   reproduced).

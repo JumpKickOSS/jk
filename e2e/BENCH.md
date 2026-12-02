@@ -5980,3 +5980,35 @@ On this 24-thread box the three lint tools run together and commons-io's peak is
 commons-text still loses by 57 MiB (Checkstyle and SpotBugs together beside the host), Quarkus
 wins by 26. The host at these peaks is busy (its compiles' live state), not at its floor; the
 walls of single runs in fresh homes vary with downloads and are not a claim.
+
+**Rebased onto main `5bb124dd`: can the cold wall be kept?** (2026-12-01, worker S82; same
+workstation, Temurin 25.0.4.1). `TestSelfHostJavaTree` alternated per round under one hold of the
+shared lock (released between rounds), the order rotated, each run started at a 1-minute load
+below 5 (or after 3 minutes; start loads 3.3–4.9), each in a systemd scope of its own whose
+`cpu.stat` gives the cold build's user+system CPU (jkd, the host and every child; 0.1 s samples).
+Arms: (A) main; (B) the rebased branch; (C) B with `-XX:GCTimeRatio=12` (G1's default, by the
+branch's own switch `JK_PACK_HOST_JVM_ARGS`, which comes after the pack's flags and wins); (D) B
+with `-XX:ParallelGCThreads=16` (shorter young pauses for the more frequent collections). Six
+rounds; medians (min–max); peaks in MiB, walls in s, CPU in CPU-s:
+
+| arm | cold | cold tree peak | host peak | cold CPU | no-op | settled no-op (host MiB) | body edit | ABI edit |
+|---|---|---|---|---|---|---|---|---|
+| A main | 37.74 (37.34–38.40) | 2,238 (2,001–2,311) | 2,173 | 252.9 (247–260) | 0.145 | 0.088 (849) | 0.433 | 10.72 |
+| B branch | 39.26 (37.94–43.07) | 1,705 (1,572–1,948) | 1,632 | 259.9 (257–284) | 0.107 | 0.086 (480) | 0.427 | 10.68 |
+| C B, `GCTimeRatio=12` | 38.00 (37.77–42.30) | 2,131 (2,012–2,211) | 2,062 | 256.8 (250–269) | 0.105 | 0.086 (490) | 0.446 | 10.55 |
+| D B, 16 GC threads | 38.29 (37.40–41.44) | 1,712 (1,662–1,914) | 1,643 | 266.9 (260–279) | 0.104 | 0.086 (478) | 0.432 | 10.44 |
+
+Paired against A in the same round (median, min–max): B cold +1.70 s (−0.46…+5.37), peak −492
+(−720…−53), CPU +7.9 (−1.8…+27.0); C cold +0.44 (−0.63…+4.77), peak −89 (−213…+11), CPU +2.8;
+D cold +0.56 (−0.95…+3.91), peak −455 (−617…−339), CPU +14.2. Rounds 4 and 5 ran into other
+workers' load (B, C and D 39.5–43.1 s while A ran 37.5–37.7); in rounds 0–3 alone the cold medians
+are A 37.95, B 38.49, C 37.93, D 37.60 s, CPU A 252.9, B 259.9, C 254.8, D 264.6. Four more A/D-like
+pairs with `ParallelGCThreads=18` (G1's own count on 24 threads) were too noisy to read: one A run
+took 46.3 s at the same start load, the 18-thread runs 36.8–48.2 s and 249–287 CPU-s.
+
+Read: `GCTimeRatio=4` buys 450–490 MiB of cold peak for about 0.5 s of quiet cold wall (1.7 s
+paired over all six rounds) and 3 % more CPU (more young collections). G1's own ratio keeps the
+host at rest (the settled no-op's host 849 → 490 MiB, 10 s after the build likewise) and 90 MiB of
+the peak at main's wall and CPU. More GC threads keep both peak and quiet wall but cost 5–6 % more
+CPU and are a fixed count (16 would oversubscribe a 4- or 8-core runner). Taken: C, the branch
+without `GCTimeRatio=4`.

@@ -726,8 +726,9 @@ still reads 1.2–1.9 GiB in the host: the trim's collection is done, G1's uncom
 **What changed.**
 - Flags of the host (and the split's compiler, which share them): `-XX:InitialHeapSize=64m
   -XX:MinHeapSize=16m` (was `-Xms64m`): the heap may shrink below its start at rest;
-  `-XX:MarkStackSize=512K` (4 MiB, growing on overflow, was 32); `-XX:GCTimeRatio=4` (G1 grows the
-  heap when collecting costs a fifth of the time, was a thirteenth); `-XX:SoftRefLRUPolicyMSPerMB=1`.
+  `-XX:MarkStackSize=512K` (4 MiB, growing on overflow, was 32); `-XX:SoftRefLRUPolicyMSPerMB=1`.
+  `-XX:GCTimeRatio=4` (G1 grows the heap only when collecting costs a fifth of the time) was in the
+  branch and is out again after the rebase's measurement (below): G1's own ratio, 12.
 - A returned file manager is detached from its compile's context (`ReusedJavacFileManager`).
 - The idle compiler closes its idle processor loaders 25 s after its trim and collects
   (`PH/CompilerSettle`): an edit within that window compiles on the warm loaders.
@@ -769,7 +770,18 @@ trim carries `runEnded`).
   this 24-thread box, commons-text 1,178 → 1,099 against 1,042, Quarkus 687 → 671 against 697; the
   host at those peaks is busy (272–358 MiB), not at rest: the floor is not what decides them here.
 
-**Not done, each a ticket:** an AOT cache of the host's own classes (JDK 25 `-XX:AOTCache`; the
+**After the rebase: the wall kept, most of the peak given back** (`e2e/BENCH.md`, "Branch
+`hostmem`", the last part; six alternated rounds against main `5bb124dd`, CPU from each run's
+cgroup). With `GCTimeRatio=4` the cold tree peak was 492 MiB lower than main's (paired median) but
+the cold build 1.7 s slower (0.5 s in the quiet rounds) and 3 % more CPU; with G1's own ratio the
+peak is 89 MiB lower, the host after the build and at the settled no-op 849 → 490 MiB, the cold
+wall level (37.93 against 37.95 s in the quiet rounds) and CPU +1 %. `ParallelGCThreads=16`
+beside `GCTimeRatio=4` kept the peak (−455) and the quiet wall (37.60) for 5–6 % more CPU, and a
+fixed count oversubscribes a small runner: not taken.
+
+**Not done, each a ticket:** GC threads scaled with the cores during a build (a launch
+substitution for the processor count, then `GCTimeRatio=4` with more threads measured on a small
+runner and here); an AOT cache of the host's own classes (JDK 25 `-XX:AOTCache`; the
 start after an idle-out is 1.33–1.44 s for a body edit; the launch needs a path that exists only
 after a training run, which `pack.json`'s fixed argv cannot say yet); a heap ceiling from the
 host's remembered peak (G1 ignores `SoftMaxHeapSize` until JDK 26; a hard `-Xmx` below the lease

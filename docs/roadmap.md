@@ -318,8 +318,8 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   flags (`JK_PACK_HOST_JVM_ARGS`); its floor loses `-Xms64m` and a 32 MiB mark stack (rest after a
   small build 199–203 → 158–162 MiB), a build's compiles no longer stay live through soft
   references (10 s after jk's cold build 892–927 → 495 MiB, the settled no-op's host 770–1,070 →
-  430–640), and G1 grows its heap only past a fifth of the time collecting: the cold peak's ten-run
-  spread 1,935–2,402 (median 2,023) → 1,513–1,937 (median 1,721); the cold wall loses 0.4 s (37.1 against 36.7 s, more young collections), the edits level.
+  430–640). `GCTimeRatio=4` (cold peak −490 MiB) cost 0.5–1.7 s of cold wall against main and is
+  out; with G1's own ratio the cold peak is 89 MiB lower than main's at main's wall, the edits level.
 - **jkd's memory per test case: done** (branch `casemem`, JK-DJ9N1, `e2e/BENCH.md` "Branch
   `casemem`"). jkd held each case of a run three times (about 2.6 KB resident a case; guava's 1.7
   million took it to 10 GiB). A passed case is now a 16-byte entry and a spilled line; the job lets
