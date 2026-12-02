@@ -6467,3 +6467,56 @@ load 0.4 at start, 10–22 during): all passed: assemble 5 s, guard 24 s, checks
 0.086 s (plan 26 ms), body edit 0.51 s, ABI edit 10.2 s (load 9.0): cold and body edit above the
 last entries' 36.7–37.3 / 0.41–0.45 s at a load of 10 (other workers); nothing on the build path
 changed but the plan-error retry, which a green plan never takes.
+
+## Branch `mace2e`: the full e2e suite on macOS (2026-12-02, worker mace2e, JK-EW7EM)
+
+The Mac test host (M4, 10 cores, 16 GiB, macOS 27.2), the tree built there with its Go 1.27.4 and
+the Java pack assembled there (50 s, a private build home); every run under a private `HOME`, a
+clean `PATH`, `TMPDIR=/var/tmp/mace2e/t` (under the `/var` link, as macOS's own temporary
+directory is), and a Temurin 25.0.5.1 unpacked in the scratch directory and named only by
+`JAVA_HOME` (nothing in `/Library/Java`). `go test -count=1 ./e2e` as the gate's suites stage runs
+it (load 2–14 from the suite itself):
+
+| | passed | failed | skipped | wall |
+|---|---|---|---|---|
+| main (`fea82849`), offline | 49 | 0 | 157 | 126 s |
+| main, `JK_E2E_NETWORK=1` | 157 | 6 | 43 | 682 s |
+| main, network, a 50-character `TMPDIR` (macOS's own length) | 157 | 6 | 43 | 655 s |
+| this branch, network | 163 | 0 | 43 | 633 s |
+| this branch, offline with the build home's seed (`packs/java/test-seed.sh`) | 140 | 5 | 61 | 277 s (with packs/java) |
+
+The six on main: `TestJavaToolchainVerbs` and `TestZeroConfigGoModuleNoHarnessWords` (`jk jdk` and
+`jk toolchain` listed no JDK: the toolchains calls discovered with jkd's minimal environment, never
+the client's `JAVA_HOME`), `TestJavaFreshFactsOnAsk` (the graph's fresh compile, a job with no
+client environment, found no JDK and downloaded one into the test's store: 294 MB, 5.0–6.4 s, no
+log line, so every question's 2 s budget ran out; after: 151 ms and no download),
+`TestJavaIdeAfterTheHostIdledOut` (the same download inside `jk ide`'s sync outlasted the 1.5 s idle
+bound between reading the members and asking for the model: "member lib was not read"; fixed
+twice, each verified alone on the Mac with the other reverted), `TestJavaIde` (the preview names the
+real `/private/var` path) and `TestShellHook` (the hook's shell has no `JAVA_HOME`; Linux passed only
+because `/usr/lib/jvm` holds JDKs). On Linux the e2e children find a JDK in `/usr/lib/jvm` and
+the stores are seeded from the account's, so none of the first three showed there.
+
+Not reproduced: the earlier run's "tool runs, import, export, Quarkus login" passed in all three
+network runs here. That run used the owner's JDK; this network's Maven Central answered 429 for
+minutes at a time during these runs too (the rate-limit warnings in the daemon logs), and
+`TestJavaQuarkusRepositoryLogin` proxies about 2,800 requests in one `jk build` (602–656 s against
+the harness's 10-minute bound per jk run), `TestJavaToolRun` and `TestJavaExport` took 150–340 s:
+a slower network fails them by timeout.
+
+The seeded offline run's five failures are the Groovy tests (`TestJavaGraphGroovy*`,
+`TestJavaGroovyAndScalaMixed`, `TestJavaOtherLanguagesNeverFalseGreen`): the seed holds the Java
+and Kotlin fixtures' packages, not Groovy 6.0.0, and they fail rather than skip offline (on Linux
+the account's `~/.m2` has it). `go test ./packs/java/...`: 25 passed, 37 skipped in 2 s unseeded
+(every test that needs the fixtures' packages skips with a private `HOME`; that is why the earlier
+runs took seconds), 57 passed, 0 failed, 5 skipped seeded (after the heap tests' arrays became
+random bytes: macOS compresses zeroed pages, and the remembered peak of a test JVM holding 500 MiB
+of zeros was 78 MiB). `go test ./...` without e2e and packs/java: 75 packages pass; left
+`TestNoticesUpToDate` (the host's Go is 1.27.4, the notices name 1.27.3).
+
+What never runs on macOS: the tests that read `/proc` or `jcmd` (`TestJavaClientJavaHome`,
+`TestJavaImportClientJavaHome`, `TestJavaLintCancel`, `TestSuspendStopsProcesses`,
+`TestJavaPluginForksTakeThePrivateHome`, `TestJavaHostGivesHeapBack`,
+`TestJavaHostClosesIdleProcessorLoaders`) and the Linux-only ones (`TestJavaHostMemory`,
+`TestJavaTestsRunInJksLocale`, `TestJavaIdeMatchesOldModel`); on this host also those needing
+Node, gpg, PowerShell or a Gradle distribution, and the opt-in benches and self-host tests.

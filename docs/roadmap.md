@@ -547,6 +547,9 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   branch `jdkrange`: a folded `<jdk>`-range Maven profile holds the imported tests to its range
   (commons-text on a machine with only JDK 25 fetches a 17–21 JDK; decision 8), and the pack host
   takes the plugin trust list from jkd's check instead of reading it (one check, Windows ACLs too).
+  Branch `mace2e`: the full e2e suite passes on the Mac (it failed 6: toolchain verbs and the graph's
+  fresh compile ignored a JDK only `JAVA_HOME` named, and downloaded one; `jk ide`'s host idled out
+  mid-sync; three test assumptions); left: the tests that read `/proc` or `jcmd` never run there.
 - **Release engineering: partly.** Done and run here: LICENSE, NOTICE, SECURITY.md (three gaps
   closed at the integration: downgrade protection, the signing passphrase, pprof; three more on
   `safety`: MCP path confinement, decisions for outward jobs with an allow-list on `POST /api/jobs`,

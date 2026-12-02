@@ -69,6 +69,15 @@ results). A repository with a `go.mod` needs no `jk.toml`.
 - A workspace is one directory however it is reached: through a link (macOS's `/var`, where its
   temporary directory is) and by its real path it is one daemon entry, one pack host and one graph,
   named by its real path in what the daemon answers.
+- A JDK (any toolchain) that only the caller's shell names, by `JAVA_HOME` say, is the one `jk
+  toolchain list`, `home`, `install` ("installed already"), `pin` and the shell hook see, as the
+  build that ran on it did; and the jobs the daemon starts on its own (the code graph's compile
+  before an answer, MCP and HTTP jobs) take the install an earlier build bound before they would
+  download one, and say so in the daemon's log when they do download. Before, on a Mac whose only
+  JDK was named by `JAVA_HOME`, `jk jdk` said no toolchain was found and every graph refresh
+  downloaded a JDK into `~/.jk` (300 MB, 5 s).
+- `jk ide` keeps the Java host running from reading the members to asking for their model: a sync
+  that laid packages down for longer than the host's idle time failed with "member … was not read".
 - On Windows, what POSIX refuses by mode is refused by ACL: a trust list (or its directory) another
   principal may write, a login file another principal may read, a daemon directory open to anyone
   else; the refusal names the file, the principal and the `icacls` command that fixes it. The state

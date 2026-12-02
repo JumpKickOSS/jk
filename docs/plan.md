@@ -2281,6 +2281,22 @@ memos of its kind (the Mac's commons-text stayed on JDK 25 after jk installed 17
 import's JDK-profile fold against the tests' soft JDK (commons-text on a host with only JDK 25), and
 a Windows ACL check in the Java pack host's own read of the plugin list (Java cannot look up a SID).
 
+**macOS end-to-end (branch `mace2e`, worker mace2e, 2026-12-02; JK-EW7EM).** The full e2e suite on
+the Mac test host (private homes, network, a Temurin 25 named only by `JAVA_HOME`) failed 6 tests;
+three product causes, each with a unit test that runs on Linux, and three test assumptions. The toolchains calls (`jk toolchain
+list`, `home`, `install`, `pin`, the hook's activation) discovered with jkd's minimal environment
+only: jk now sends its environment and discovery reads the kinds' home variables from it, as a
+job's (`TestToolchainVerbsReadTheCallersHomeVariables`). A job without hints (the graph's fresh
+compile, MCP, HTTP) that found no install downloaded a JDK into the store, unlogged, 300 MB and 5 s
+per fresh compile: it now takes what a hinted job bound first, as a pack host does, and a download
+is logged (`TestBinderTakesAHintedBindingWithoutHints`). `jk ide` holds its hosts from before the
+plan to the model call (`Host.Hold`, `TestHeldHostDoesNotIdleOut`): the binding's download had
+outlasted the 1.5 s idle bound and a fresh host was asked for a model of members it never read.
+Test assumptions: `TestJavaIde`'s preview path (the real path), `TestShellHook`'s JDK (the hook's
+shell has no `JAVA_HOME`; now linked into the private `~/.jdks`), the heap tests' zeroed arrays
+(macOS compresses them: 78 MiB remembered for 500 MiB). Mac after: e2e 163 passed, 0 failed, 43
+skipped (`e2e/BENCH.md`, "Branch `mace2e`").
+
 ---
 
 **Platforms (branch `ports`, 2026-11-28).** jk and jkd ran on macOS 27.2 arm64 (an M4) and on
