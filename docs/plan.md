@@ -2724,6 +2724,25 @@ tickets JK-R89G5, JK-DD7FJ; `docs/design/leases.md` section 15, `e2e/BENCH.md` "
   `TestJavaSiblingRuntimeDependency`).
 
 
+**A test JVM's heap learned; the width of a fresh-JVM-per-class suite** (branch `heapnotes`,
+worker S86, 2026-12-02; ticket JK-RM596; `docs/design/leases.md` section 16, `e2e/BENCH.md` "Branch
+`heapnotes`").
+- *jkd, language-neutral*: an execution's result says what one of its processes needed
+  (`childDemandBytes`); the action says what that grows with and holds under (`cost.childSize`,
+  `cost.childBasis`); jkd keeps them in the children's `memory.json` sample and hands the next run
+  the largest demand under the same basis, grown with the size (at most × 2)
+  (`ExecuteParams.childDemandBytes`; `TestChildDemand`, `TestChildDemandIsRememberedAndHandedBack`).
+- *The Java pack*: each test JVM reports its heap at its fullest (`HeapWatch`); the next run's
+  `-Xmx` is 1.3 times the suite's, 256 MiB to a quarter of RAM, the basis its JDK line and JVM flags,
+  the size its test sources; a climb's rung is kept; a suite's own `-Xmx` is left alone
+  (`TestHeaps`, `TestJavaTestHeapIsLearned`, `TestJavaTestOwnHeapIsLeftAlone`). A suite of a JVM per
+  class runs as many at once as its work pays for (`TestJvms.perClassWidth`), and `[test] workers`
+  pins it. The deprecated `durationMs` and `peakRssBytes` are no longer sent in a worker result.
+- *Measured* on `bocaminipc-2`: second runs jackson-core 2.0–2.4 → 1.9–2.0 GiB, commons-collections
+  1.9–2.1 → 1.8, assertj 2.35–2.48 → 2.29–2.30; commons-io 0.68–0.76 → 0.57–0.62 GiB first run and
+  0.82–1.17 → 0.58–0.61 second (Maven 0.58), 13–35 % less CPU, its quiet first-run wall 173 → 189 s
+  (Maven 317). guava unchanged (417–425 against 415–460 s over three pairs, 1723780/0/519).
+
 ## 9. Risks
 
 | Risk | Guard |

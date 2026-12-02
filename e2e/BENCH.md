@@ -6304,3 +6304,131 @@ packs/java 256 s), self-host 71 s: cold 37.0 s (load 9.0), no-op 0.102 s, settle
 (plan 17 ms), body edit 0.41 s, ABI edit 10.5 s (load 9.7): within the last entries' 36.7–37.3 /
 0.10–0.14 / 0.41–0.45 / 10.1–10.6 s at a higher load. The real-path resolution per request (one
 `EvalSymlinks`) is not visible in the no-op.
+
+## Branch `heapnotes`: a test JVM's heap learned, the width of a fresh-JVM-per-class suite (2026-12-02, worker S86, JK-RM596)
+
+`TestRealProjects/<row>$` on `bocaminipc-2` (7 CPUs by cgroup quota on a 20-CPU host shared with
+another container, P- and E-cores; about 20 GiB; Temurin 17.0.21 / 21.0.12.1 / 25.0.5, Maven
+3.9.11), fresh private homes, `JK_E2E_SCOREBOARD_TRACE=1`, `JK_E2E_SCOREBOARD_AFTER_TEST=0`,
+`JK_E2E_SCOREBOARD_RETEST=1` (the same tests again with `--rerun` on the same home: where a learned
+heap shows). Before is main `7339b4c1` with its pack, after this branch (`478fc324`) with its pack;
+each round under that box's heavy lock, the six rows one after another. CPU is the sum over every
+process of the step from the trace (a process ending between two 250 ms samples loses its last
+quarter second). `JK_E2E_SCOREBOARD_JK_TEST_ENV` (new) adds variables to the test steps (here a GC
+log through `JAVA_TOOL_OPTIONS`); jkd's `memory.json` and log are kept beside the logs.
+
+**Timelines on main** (one run each, GC logs of every test JVM):
+
+- *commons-collections* (reused JVMs, one heavy class). First run: a listing JVM (1.2 s, 253 MiB)
+  and two pull JVMs at `-Xms64m -Xmx2048m` for 45 and 51 s: the heavy one 1,051 MiB resident, its
+  heap at most 822 MiB before a collection, 524 MiB after one, 842 MiB committed (139 collections);
+  the other 321 MiB resident for a heap that held at most 110 MiB and kept 15 MiB live, 168 MiB
+  committed. Two at once: the cold split. The lease: 4.5 GiB ceiling, 1.0 GiB reserved; resident
+  peak 1,444 MiB. Tree peak 1,667 MiB (heavy JVM 1,034, the other 314, host 230, jkd 70), 57.9 s,
+  165 s of CPU. Second run: the walls split four (each JVM 2.0 s after the listing): the heavy one
+  763 MiB resident (524 MiB live, 621 committed), three light ones 279–293 MiB (8–11 MiB live,
+  158–190 committed); 9.0 GiB ceiling, 3.1 GiB reserved, 1.8 GiB resident; tree 1,927 MiB, 35.8 s,
+  214 s of CPU. A light JVM is half heap, half the JVM's own (metaspace, code, threads, GC).
+- *commons-io* (`classes-per-jvm = 1`, the suite's own `-Xmx25M`). 248 classes, 249 JVMs, 152 s of
+  class walls (the slowest 35 s, the ten slowest 102 s). First run three at once (`TestJvms.perClass`:
+  half the cores), each 100–150 MiB resident for 26 MiB of heap; tree 683 MiB (host 219, three JVMs
+  345, jkd 54), 169 s, 801 s of CPU (4.7 cores busy: the JVMs' starts). Second run five at once
+  (the walls split over the half-core floor): 1,019 MiB, 172.8 s, 1,102 s of CPU: two more JVMs,
+  300 MiB and 300 s of CPU more, for no wall.
+- *The Java-only jk 0.60.0* on commons-collections: first run a listing JVM at `-Xmx256m`, two pull
+  JVMs at `-Xms64m -Xmx2048m -XX:SoftMaxHeapSize=551m` (1,092 and 447 MiB), the engine 380 and its
+  daemon 293: 2,221 MiB, 56.8 s; second run four JVMs at `-Xmx1344m` (its learned heap: 1.3 times the
+  suite's heaviest peak, one figure for all four): 1,069 + 562 + 387 + 348 MiB, 2,878 MiB, 42.3 s. On
+  commons-io it fails to compile the tests (`newFileSystem` is ambiguous), as on board2.
+
+**What changed** (`docs/design/leases.md` section 16): each test JVM says the most its heap held
+before a collection; jkd remembers it per test action under the tests' JDK line and JVM flags and
+hands it back, grown with the suite's sources; the next run's `-Xmx` is 1.3 times it (256 MiB to a
+quarter of RAM), a climb's rung kept; a suite's own `-Xmx` untouched. A fresh-JVM-per-class suite
+runs as many at once as its work pays for (two for commons-io, on 7 cores as on 24). Learned heaps
+seen in `memory.json` after the first run: commons-collections 676 MiB → `-Xmx896m` (582 after its
+second), jackson-core 737 → `-Xmx960m`, assertj-core-tests 1,047 → `-Xmx1408m`, assertj's small
+suites 39–84 MiB → 256 MiB.
+
+**Before and after**, test step, three alternated pairs (A: before then after; B: after then
+before; C: after then before). Each cell: tree peak MiB / wall s / CPU s; first run, then the second
+on the same home. † a round where the box's neighbour took the cores (CPU time inflated 1.5–2.5×
+for the same work, E-cores): its walls say nothing. The reference tools once, same box, the same
+hour: Maven (its fork and Maven itself) and the Java-only jk 0.60.0 (first run only; its
+commons-collections second run from the timeline above).
+
+| row | run | before A / B / C | after A / B / C | Maven | Java-only jk |
+|---|---|---|---|---|---|
+| commons-io (`-Xmx25M`, a JVM per class) | first | 762 / 173.3 / 834; 694 / 220.3 / 1,013†; 684 / 269.3 / 1,473† | **617** / 189.0 / 729; **573** / 189.1 / 722; **605** / 226.8 / 909† | 579 / 316.6 / 652 | red (test compile) |
+| | second | 977 / 175.8 / 1,129; 822 / 192.2 / 1,218; 1,169 / 180.2 / 1,287 | **580** / 179.1 / 781; 595 / 302.5 / 1,350†; **611** / 180.5 / 796 | | |
+| commons-collections | first | 1,688 / 60.7 / 183; 1,770 / 66.2 / 199; 1,546 / 63.9 / 190 | 1,555 / 62.8 / 188; 1,653 / 149.7 / 467†; 1,527 / 66.2 / 196 | 1,650 / 124.6 / 153 | 2,238 / 59.2 / 183 |
+| | second | 2,061 / 36.4 / 219; 1,961 / 41.4 / 244; 1,900 / 38.9 / 226 | **1,800** / 38.7 / 227; 2,138 / 65.0 / 371†; **1,832** / 38.5 / 237 | | 2,878 / 42.3 |
+| commons-lang (its own `-Xmx1G`) | first | 2,134 / 92.0 / 202; 2,443 / 167.5 / 495†; 2,257 / 94.0 / 236 | 2,141 / 93.3 / 215; 2,143 / 93.4 / 217; 2,206 / 93.4 / 228 | 2,102 / 175.4 / 190 | 2,598 / 107.8 / 275 |
+| | second | 1,909 / 81.9 / 196; 3,206 / 91.1 / 603†; 2,072 / 82.0 / 216 | 1,894 / 82.0 / 208; 1,921 / 82.5 / 210; 2,068 / 82.1 / 212 | | |
+| gson | first | 1,057 / 15.8 / 104; 1,168 / 16.2 / 108; 1,163 / 16.1 / 109 | 968 / 15.7 / 105; 1,123 / 21.5 / 161†; 1,090 / 16.8 / 112 | 534 / 9.7 / 28 (stops at test-jpms) | red (board2) |
+| | second | 730 / 5.1 / 106; 784 / 5.6 / 109; 717 / 5.2 / 110 | 735 / 5.4 / 108; 733 / 7.2 / 164†; 839 / 5.3 / 113 | | |
+| jackson-core | first | 1,563 / 19.0 / 83; 1,549 / 30.4 / 116; 1,538 / 20.0 / 88 | 1,607 / 19.4 / 85; 1,590 / 23.5 / 114; 1,750 / 20.0 / 90 | 2,253 / 30.1 / 62 | red (board2) |
+| | second | 2,429 / 13.3 / 115; 2,043 / 16.9 / 139; 2,397 / 13.8 / 118 | **2,006** / 14.1 / 118; **1,861** / 17.4 / 156; **2,009** / 13.8 / 123 | | |
+| assertj | first | 2,342 / 58.3 / 308; 2,298 / 71.4 / 403†; 2,487 / 58.3 / 312 | 2,391 / 57.7 / 306; 2,620 / 105.7 / 556†; 2,355 / 76.3 / 398† | 2,039 / 62.0 / 157 | 2,350 / 51.9 / 308 (54 failed) |
+| | second | 2,349 / 29.2 / 316; 2,443 / 38.0 / 431†; 2,481 / 29.5 / 321 | **2,304** / 29.9 / 318; **2,289** / 55.0 / 583†; **2,296** / 32.7 / 377 | | |
+
+Counts were the same on every run of a row (commons-io 6274/0/26, commons-collections 17949/0/82,
+commons-lang 85478/9/15, gson 4631/2/19, jackson-core 1472/0/2, assertj 20504/0/45); commons-lang's
+nine time-zone cases and gson's two JPMS cases fail as on main.
+
+**guava** (its suites set their own `-Xmx1536M`: no heap is learned; not a JVM-per-class suite),
+first runs, three alternated pairs (after, before; before, after; after, before): before 424.8 s /
+4,069 MiB / 1,515 s of CPU, 460.4 / 4,057 / 1,681, 415.2 / 4,344 / 1,483; after 418.5 / 4,440 /
+1,510, 425.3 / 4,441 / 1,541, 417.2 / 3,972 / 1,492; Maven 485.7 s / 4,651 MiB / 793 s; counts
+1723780/0/519 on every run. Walls level (testwall's last: 405 s). The peak follows the host's own
+maximum, 1,127–1,413 MiB on both trees (G1's growth of the host's heap, section 15): 4,069–4,344
+before, 3,972–4,441 after, not attributable either way.
+
+**jk's own suite through jkd** (`TestRuntimeHostsJkd`, `JK_RTB_UNTIL=tests`, the same box; first
+run cold, second with `JK_RTB_TEACH=1`: a cold build and the suite first, unmeasured, then the
+measured run starting from what jkd remembered; the teaching run now teaches when the suite is red,
+as it is in this harness: 10 of 2,656 cases fail on both trees). Whole test suite, wall / tree peak
+/ test JVMs' peak sum (largest) / CPU:
+
+| | before | after |
+|---|---|---|
+| first run | 98.6 s / 2,495 MiB / 860 (698) MiB / 646 s | 97.2 s / 2,413 MiB / 821 (673) MiB / 639 s |
+| second run | 96.0 s / 2,422 MiB / 783 (640) MiB / 631 s | 97.3 s / **2,268** MiB / **665 (353)** MiB / 637 s |
+
+The pinned Java jk's run of the same suite (`scripts/ci/java-pack-tests.sh`, the gate's packtests
+stage on the Fedora desktop, 17,600-odd tests): 117 s, engine peak 6,823 MiB (not this branch's
+code: the pinned engine runs it).
+
+**The width of commons-io, both axes** (quiet runs only; one JVM per class, 248–249 JVMs):
+
+| at once | tree peak | wall | CPU | where |
+|---|---|---|---|---|
+| 1 | — | 315 s | — | branch `testrun`'s row (one JVM at a time) |
+| **2 (this branch, cold and recorded)** | 573–617 MiB | 179–189 s | 722–781 s | rounds A–C |
+| 3 (main, cold: half the cores) | 683–762 MiB | 169–173 s | 801–834 s | timeline, round A |
+| 5 (main, recorded: the walls split) | 977–1,019 MiB | 173–176 s | 1,102–1,129 s | timeline, round A |
+| Maven (one fork at a time) | 579 MiB | 317 s | 652 s | same hour |
+
+The JVMs' starts are CPU (4.7 cores busy at three): past two, each JVM buys little wall and costs
+100–150 MiB and CPU. On the 24-core workstation main ran twelve (2.2–2.4 GiB, JK-EGXNS); the rule
+gives two there as well (`TestJvmsTest.theWidthOfAJvmPerClassSuiteFollowsItsWorkAndItsJvmsMemory`;
+not measured on that box). Suites whose JVMs run many classes keep their walls split:
+commons-collections' second run still splits four ways (38.5–38.9 s against Maven's 124.6 s).
+
+**What still loses** (test step against Maven's, quiet rounds): gson 968–1,123 against 534 MiB (the
+host compiling the tests, three test JVMs; Maven's run stops at test-jpms); assertj 2,289–2,391
+against 2,039 MiB (assertj-core-tests' one JVM at 1.25 GiB for 1.05 GiB at its fullest, as large as
+Maven's fork; the host 0.5–0.7 GiB beside it); commons-collections' second run 1,800–1,832 against
+1,650 MiB (four JVMs where Maven runs one; 38.5 against 124.6 s); commons-lang 2,141–2,206 against
+2,102 MiB (the suite's own `-Xmx1G` JVMs; 93 against 175 s); commons-io's wall against main's
+first run, 16 s (2 JVMs for 3). jackson-core's first run (no note yet) 1,590–1,750 against main's
+1,538–1,563 MiB, over in all three pairs (40–210 MiB) and not attributed: on a first run the only
+change inside its test JVMs is the collector listener (`HeapWatch`); a loss until shown otherwise.
+
+**Verification** (the Fedora desktop, 24 threads, shared; tip `478fc324`): `scripts/ci/gate.sh
+assemble guard checks suites selfhost packtests` under the heavy lock, every stage rc 0 (load
+8–17): self-host cold 38.3 s, tree 2,054 MiB, no-op 0.106 s, body edit 0.39 s, ABI edit 11.4 s (load
+9.6); packtests 117 s, engine peak 6,823 MiB. `KeyContract` SUITE recorded `a05a8eee45c0` from
+the guard's own message. Outside the lock: `TestJava(Quarkus|PluginSpringBoot|Hibernate|JavaFX|
+Lint|ThirdPartyPlugin|Grails|SplitRace)` pass (9 tests); `go test ./packs/java/...` on
+`bocaminipc-2` pass (the split, race, ladder, lease and heap tests among them).

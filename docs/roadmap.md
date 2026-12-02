@@ -285,8 +285,8 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   JVMs growing to their ceilings and keeping a spike (footprint collector settings now), the host
   keeping every case's parent id (forgotten as each container ends), the Gradle import's Kotlin
   daemon outliving it into the build (mockito's build 1,399 → 450 MiB); guava 762 → 594 s and 4,950 →
-  3,393 MiB on `bocaminipc-1` (Maven 474 s, 4,591 MiB), still 120 s over Maven's wall. A remembered heap for test JVMs is not
-  built (a ticket).
+  3,393 MiB on `bocaminipc-1` (Maven 474 s, 4,591 MiB), still 120 s over Maven's wall. A remembered heap for test JVMs:
+  branch `heapnotes` below.
   Branch `stepcost` (section 13, JK-WH33T, JK-ZEN4B): a plugin step was two JVMs (jk's lint and
   Quarkus plugins forked a waiting `PluginMain` per tool); they run in the pack host now, the lint
   tools on the serial collector, Quarkus's forks on the serial collector and C1, a plugin step's
@@ -323,6 +323,14 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   references (10 s after jk's cold build 892–927 → 495 MiB, the settled no-op's host 770–1,070 →
   430–640). `GCTimeRatio=4` (cold peak −490 MiB) cost 0.5–1.7 s of cold wall against main and is
   out; with G1's own ratio the cold peak is 89 MiB lower than main's at main's wall, the edits level.
+  Branch `heapnotes` (section 16, JK-RM596): a test JVM's heap is learned as the old jk's was
+  (1.3 times the most its heap held, remembered by jkd per test action, JDK line and flags, grown
+  with the suite, a climb's rung kept, a suite's own `-Xmx` untouched), and a JVM-per-class suite
+  runs as many at once as its work pays for, not half the cores. Second runs: jackson-core 2.0–2.4 →
+  1.9–2.0 GiB, commons-collections 1.9–2.1 → 1.8, assertj 2.35–2.48 → 2.3; commons-io 0.68–1.17 →
+  0.57–0.62 GiB (Maven 0.58) for 16 s of its quiet first-run wall (189 s, Maven 317). Still over
+  Maven: gson, assertj, commons-collections' second run, commons-lang (the reused split's JVM count,
+  a light JVM's own 130 MiB, the host).
 - **jkd's memory per test case: done** (branch `casemem`, JK-DJ9N1, `e2e/BENCH.md` "Branch
   `casemem`"). jkd held each case of a run three times (about 2.6 KB resident a case; guava's 1.7
   million took it to 10 GiB). A passed case is now a 16-byte entry and a spilled line; the job lets

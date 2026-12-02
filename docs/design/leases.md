@@ -786,3 +786,98 @@ start after an idle-out is 1.33–1.44 s for a body edit; the launch needs a pat
 after a training run, which `pack.json`'s fixed argv cannot say yet); a heap ceiling from the
 host's remembered peak (G1 ignores `SoftMaxHeapSize` until JDK 26; a hard `-Xmx` below the lease
 risks an out-of-memory retry); the code cache (100 MiB after a cold build, the warm compiler's).
+
+## 16. Branch `heapnotes`: a test JVM's heap learned, and the width of a fresh-JVM-per-class suite (JK-RM596)
+
+Status: built (2026-12-02, worker S86). Section 11 left every test JVM whose heap the pack plans
+on the first heap (a quarter of jkd's budget, at most 2 GiB) on every run; section 14 left a suite
+of a fresh JVM per class (`[java.test] classes-per-jvm`) at half the cores at once.
+
+**What the Java-only jk did** (section 1, read again in `LearnedHeaps`, `JUnitLauncher`,
+`WorkerGc`): per (project, module, kind, JDK feature) the last ten heap peaks, a peak being the
+largest occupancy before a collection in the JVM's `-Xlog:gc` file (or resident less 96 MiB); the
+next heap `max(peaks) × 1.3` (× 1.5 on CI), whole 64 MiB, at least 256 MiB, at most a quarter of RAM;
+the first heap `min(budget / 4, 2 GiB)`; a run that ran out wrote the heap that ran out as a peak;
+the ladder h, 2h, 4h, 8h, giving up with the bound it met; a suite's own `-Xmx` never touched. No
+growth prediction for tests (only native-image), no invalidation beyond the window and the JDK in
+the key. Measured on commons-collections (`bocaminipc-2`): its first run's two test JVMs at
+`-Xmx2048m`, its second run's four at `-Xmx1344m` (one heap for the whole suite: the heaviest JVM's
+peak × 1.3), test peaks 2,221 and 2,878 MiB.
+
+**What is remembered, and where** (language-neutral, `internal/pack/learn.go`, the journal's
+`memory.json`). A worker execution's result says what one of the processes it started needed of the
+memory the worker sizes them by (`ExecuteResult.childDemandBytes`, the worker's own measure); the
+action says what that grows with (`cost.childSize`, the pack's unit) and what it holds under
+(`cost.childBasis`, the pack's words). jkd keeps them in the children's sample it already wrote
+(`<pack>/<pool>/children/<action id>`: `demand`, `size`, and `basis`, a 12-hex digest), ten samples,
+30 days, and hands the next execution `ExecuteParams.childDemandBytes`: the largest demand of the
+samples under the same basis, each grown by `size_now / size_then` when this run is larger (at most
+× 2: a run more than twice the size of a sample does not use it), a smaller run keeping it. Another
+basis, or nothing usable, hands back nothing and the worker sizes its processes its first way. The
+headroom is the pack's: it knows its runtime's collector. Nothing else of the lease changes (the
+ceiling, the reservation from the remembered resident peak, the raised ceiling of a climb).
+
+**The Java pack's hook.**
+- *The measure* (`test-runner` `HeapWatch`): each test JVM listens to its collectors' notifications
+  and says, with its resident peak as it ends, the most its heap pools held when a collection
+  started (`heapBytes`, the old jk's measure, read in-process instead of from a log file), the most
+  a collection left (`liveBytes`) and the most committed (`committedBytes`). The fullest, not the
+  live set: a ceiling above everything the heap ever held cannot run the same work out of memory,
+  and the live set leaves out the young generation the collector used (commons-collections'
+  heaviest JVM: 822 MiB at its fullest, 524 MiB live, 842 MiB committed under a 2 GiB ceiling) and
+  any short-lived large allocation. The pack keeps the largest over the suite's JVMs.
+- *The key*: the test action (member, launch suffix: the suite or selection), under the basis "jdk
+  <feature> jvm <the suite's JVM arguments> per-jvm <classes-per-jvm>". A note is dropped (not
+  handed back) when the tests' JDK line, any JVM argument or the per-JVM class count changes, when
+  the suite more than doubled its test sources, after ten newer runs, or after 30 days.
+- *The heap* (`TestHeaps`): with a demand, `-Xmx` is 1.3 times it (the old jk's headroom: the
+  fullest already holds the young generation), whole 64 MiB, at least 256 MiB, at most a quarter of
+  RAM, above the first heap when the demand says so; the larger of that and the rung a climb past
+  the first heap ended on (`childBytes` leased above the plan, as before). Said once per run, info
+  `java:test-heap` ("the test JVMs start at 256 MiB of heap: 130 % of the 61 MiB an earlier run's held
+  at most"). `-Xms64m`, the soft maximum and the footprint flags as before.
+- *Growth*: `childSize` is the suite's Java test sources (every test root and `extra-src`), counted
+  on every plan now (it was counted only for a cold split).
+- *The ladder*: unchanged (`CaseRun.climb`: twice the heap, three times, a quarter of RAM; only what
+  ran out runs again; the error names every heap tried and the bound). After a climb the demand
+  said is at least the rung that sufficed less the headroom, so the next run starts on that rung
+  (`TestHeaps.demand`), and the window keeps it for ten runs. The climb now counts what jkd already
+  leased the suite (`childBytes`) as held, so a climb from a learned heap below the plan's asks jkd
+  for nothing and is not remembered as a raised ceiling. A JVM the kernel killed is not a heap
+  exhaustion and is not climbed, as before.
+- *A suite's own `-Xmx`*: left alone; no demand is said or remembered for it (`childSize` and
+  `childBasis` are not declared).
+
+**The width of a fresh-JVM-per-class suite** (`TestJvms.perClassWidth`, recorded as the suite's
+split after each run, read as a count by the next plan). One JVM more only while it shortens the
+predicted wall by at least half a second per MiB it is expected to hold (its own heap and 160 MiB,
+at most 512; 256 MiB for a heap the pack plans), the work being each recorded class's wall and
+0.7 s to start and end its JVM, and never past the slowest class; cold, the cold split's two;
+`[test] workers` now pins it too. commons-io (248 classes, 152 s of class walls, the slowest 35 s,
+`-Xmx25M`): two at once on 7 cores and on 24, where it was three and twelve. Suites whose JVMs run
+many classes keep the walls split of section 8 (commons-collections splits to four on its second
+run and is three times faster than Maven for it).
+
+**Measured** (`e2e/BENCH.md`, "Branch `heapnotes`": `bocaminipc-2`, three alternated pairs of six
+rows, first and second run on one home, CPU from each step's process tree; the box's neighbour
+inflated some rounds, marked there). Where the learning shows, on the second run, against main:
+jackson-core 2,043–2,429 → 1,861–2,009 MiB (Maven 2,253), commons-collections 1,900–2,061 → 1,800–
+1,832 (Maven 1,650, the Java-only jk 2,878), assertj 2,349–2,481 → 2,289–2,304 (Maven 2,039), at
+equal walls and CPU. The width: commons-io 684–762 → 573–617 MiB on its first run and 822–1,169 →
+580–611 on its second (Maven 579), CPU 834 → 722–729 s and 1,129–1,287 → 781–796 s; its wall 173 →
+189 s on the quiet first-run pair (the cost of the third JVM's 16 s; 180 against 176–192 s on the
+second), Maven 317 s. First runs of the other rows are unchanged within the spread (no note yet);
+commons-lang (its own `-Xmx1G`) and guava (its own `-Xmx1536M`) unchanged by design.
+
+**Still losing, and why.** Against Maven's test peak: gson (968–1,123 against 534 MiB: the host
+compiling the tests and three test JVMs where Maven's run stops at test-jpms), assertj (2.3 GiB
+against 2.0: assertj-core-tests' one JVM at 1.25 GiB resident for 1.05 GiB at its fullest is as
+large as Maven's fork; the host 0.5–0.7 GiB beside it), commons-collections' second run (1.8 against
+1.65 GiB: four JVMs where Maven runs one, three times faster), commons-lang (2.1–2.2 against 2.1 GiB
+at half Maven's wall, the suite's own heaps). The heap note cannot reach those: what is left is the
+JVM count of a reused split, a light JVM's own memory (130 MiB beside its heap), and the host.
+jk's own suite through jkd (`TestRuntimeHostsJkd`): its test JVMs' peak sum 783 → 665 MiB on the
+taught run (the largest 640 → 353 MiB), the tree 2,422 → 2,268 MiB, wall and CPU level. guava level
+over three pairs. A loss not attributed: jackson-core's first run 40–210 MiB over main's in three
+pairs. Not measured: the 24-core workstation's commons-io (the rule's two JVMs are a unit test
+there).
