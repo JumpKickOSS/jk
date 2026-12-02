@@ -2,6 +2,8 @@
 package cc.jumpkick.pack;
 
 import cc.jumpkick.credential.RepoCredential;
+import cc.jumpkick.host.JkDirs;
+import cc.jumpkick.host.Log;
 import cc.jumpkick.jsonl.Jsonl;
 import cc.jumpkick.plugin.protocol.StepLogins;
 import java.io.IOException;
@@ -12,6 +14,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.function.BiFunction;
 import org.jspecify.annotations.Nullable;
@@ -119,12 +122,65 @@ final class RepositoryLogins {
             } catch (IllegalArgumentException e) {
                 continue;
             }
-            switch (login.apply(id, u)) {
+            RepoCredential found = login.apply(id, u);
+            if (found.isAnonymous()) found = hostLogin(JkDirs.creds(), u);
+            switch (found) {
                 case RepoCredential.Basic b -> out.put(id + "\n" + url, new String[] {b.username(), b.password()});
                 case RepoCredential.Bearer b -> out.put(id + "\n" + url, new String[] {null, b.token()});
                 case RepoCredential.Anonymous a -> {}
             }
         }
         return out;
+    }
+
+    /**
+     * The login jkd's store keeps for {@code url}'s host ({@code <creds>/host/<host>[_<port>]}, the
+     * file {@code internal/creds} reads: the scheme and the origins it is bound to, then the
+     * username and password, or the token), when it is bound to {@code url}'s origin and only its
+     * owner may read it: what jkd itself would send there, which the pack host's own lookup (keyed
+     * by repository id) does not find. Anonymous otherwise.
+     */
+    static RepoCredential hostLogin(Path creds, URI url) {
+        String host = url.getHost();
+        if (host == null) return RepoCredential.ANONYMOUS;
+        String name = (url.getPort() > 0 ? host + "_" + url.getPort() : host).toLowerCase(Locale.ROOT);
+        Path file = creds.resolve("host").resolve(name);
+        try {
+            if (!Files.isRegularFile(file) || !ownerOnly(file)) return RepoCredential.ANONYMOUS;
+            List<String> lines = Files.readAllLines(file, StandardCharsets.UTF_8);
+            if (lines.isEmpty()) return RepoCredential.ANONYMOUS;
+            String[] head = lines.getFirst().strip().split("\\s+");
+            List<String> origins = new ArrayList<>();
+            for (int i = 1; i < head.length; i++) origins.add(origin(URI.create(head[i])));
+            if (origins.contains("keychain")) return RepoCredential.ANONYMOUS;
+            if (origins.isEmpty()) origins.add(origin(URI.create("https://" + url.getRawAuthority())));
+            if (!origins.contains(origin(url))) return RepoCredential.ANONYMOUS;
+            String first = lines.size() > 1 ? lines.get(1).strip() : "";
+            if (head[0].equals("bearer") && !first.isEmpty()) return new RepoCredential.Bearer(first);
+            if (head[0].equals("basic") && !first.isEmpty()) {
+                return new RepoCredential.Basic(first, lines.size() > 2 ? lines.get(2) : "");
+            }
+        } catch (IOException | IllegalArgumentException unreadable) {
+            Log.warn("pack-host: the login file for " + name + " was not used: "
+                    + unreadable.getClass().getSimpleName());
+        }
+        return RepoCredential.ANONYMOUS;
+    }
+
+    /** {@code scheme://host[:port]}, lower-cased, the default port left out. */
+    private static String origin(URI u) {
+        if (u.getHost() == null) return String.valueOf(u);
+        String scheme = String.valueOf(u.getScheme()).toLowerCase(Locale.ROOT);
+        int port = u.getPort();
+        boolean dflt = port < 0 || (scheme.equals("https") && port == 443) || (scheme.equals("http") && port == 80);
+        return scheme + "://" + u.getHost().toLowerCase(Locale.ROOT) + (dflt ? "" : ":" + port);
+    }
+
+    /** Whether only its owner may read {@code file} (always, where the file system keeps no POSIX modes). */
+    private static boolean ownerOnly(Path file) throws IOException {
+        if (!file.getFileSystem().supportedFileAttributeViews().contains("posix")) return true;
+        var perms = Files.getPosixFilePermissions(file);
+        for (var p : perms) if (p.name().startsWith("GROUP") || p.name().startsWith("OTHERS")) return false;
+        return true;
     }
 }

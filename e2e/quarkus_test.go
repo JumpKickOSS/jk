@@ -147,19 +147,29 @@ func TestJavaQuarkusRepositoryLogin(t *testing.T) {
 		path := strings.TrimPrefix(r.URL.Path, "/m2/")
 		var resp *http.Response
 		for _, base := range []string{"https://maven-central.storage-download.googleapis.com/maven2/", "https://repo.maven.apache.org/maven2/"} {
-			up, err := http.NewRequestWithContext(r.Context(), r.Method, base+path, nil)
-			if err != nil {
+			// A busy mirror's 429 or 5xx is waited out a little, at most three times.
+			for try := 0; try < 4; try++ {
+				up, err := http.NewRequestWithContext(r.Context(), r.Method, base+path, nil)
+				if err != nil {
+					break
+				}
+				if resp, err = client.Do(up); err != nil {
+					resp = nil
+				} else if resp.StatusCode != http.StatusTooManyRequests && resp.StatusCode < 500 {
+					break
+				} else {
+					resp.Body.Close()
+					resp = nil
+				}
+				time.Sleep(time.Duration(500*(try+1)) * time.Millisecond)
+			}
+			if resp != nil && resp.StatusCode != http.StatusNotFound {
 				break
 			}
-			if resp, err = client.Do(up); err != nil {
+			if resp != nil {
+				resp.Body.Close()
 				resp = nil
-				continue
 			}
-			if resp.StatusCode != http.StatusNotFound {
-				break
-			}
-			resp.Body.Close()
-			resp = nil
 		}
 		if resp == nil {
 			w.WriteHeader(http.StatusNotFound)
