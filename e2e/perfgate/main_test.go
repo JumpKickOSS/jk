@@ -62,6 +62,43 @@ required = true
 
 // A budget with a tolerance fails above the Java-only jk's figure by more than it, and only
 // reports a loss within it.
+// A budget against another metric: the limit is the larger of max and ratio × that metric.
+func TestJudgeAgainst(t *testing.T) {
+	bs, err := readBudgets(strings.NewReader(`
+[[budget]]
+metric = "first.wall"
+max = 30.0
+unit = "s"
+against = "alone.wall"
+ratio = 1.5
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		metrics string
+		fail    bool
+		limit   float64
+	}{
+		{`{"metric":"first.wall","value":50,"unit":"s"}`, true, 30},
+		{`{"metric":"first.wall","value":50,"unit":"s"}` + "\n" + `{"metric":"alone.wall","value":40,"unit":"s"}`, false, 60},
+		{`{"metric":"first.wall","value":50,"unit":"s"}` + "\n" + `{"metric":"alone.wall","value":20,"unit":"s"}`, true, 30},
+		{`{"metric":"first.wall","value":20,"unit":"s"}` + "\n" + `{"metric":"alone.wall","value":5,"unit":"s"}`, false, 30},
+	} {
+		ms, err := readMetrics(strings.NewReader(tt.metrics))
+		if err != nil {
+			t.Fatal(err)
+		}
+		v := judge(bs, ms, 1, true)[0]
+		if (v.fail != "") != tt.fail || v.limit != tt.limit {
+			t.Errorf("%s: fail %q, limit %v; want fail %v, limit %v", tt.metrics, v.fail, v.limit, tt.fail, tt.limit)
+		}
+	}
+	if _, err := readBudgets(strings.NewReader("[[budget]]\nmetric = \"x\"\nmax = 1.0\nunit = \"s\"\nagainst = \"y\"\n")); err == nil {
+		t.Error("against without a ratio was accepted")
+	}
+}
+
 func TestJudgeTolerance(t *testing.T) {
 	bs, err := readBudgets(strings.NewReader(`
 [[budget]]

@@ -101,6 +101,21 @@ func TestTinyBuild(t *testing.T) {
 	if o := outcomeOf(t, rj.stdout); o["exitCode"] != float64(1) {
 		t.Errorf("outcome %v", o)
 	}
+
+	// go alone, the first build's work from a cold build cache of its own (go build, then go
+	// test): what jk's first build is made of. CI's Windows runner took 44 and 51 s for jk's,
+	// Linux 9 s, macOS 13 s; this says how much of that is go's own compile.
+	ref := fixture(t, "tiny")
+	cold := []string{"GOCACHE=" + filepath.Join(t.TempDir(), "gocache")}
+	var alone time.Duration
+	for _, args := range [][]string{{"build", "./..."}, {"test", "./..."}} {
+		r := e.run(ref, cold, "go", args...)
+		if r.code != 0 {
+			t.Fatalf("go %v: %s", args, r)
+		}
+		alone += r.wall
+	}
+	metric(t, "go.tiny.first-build.go-alone.wall", alone.Seconds(), "s")
 }
 
 // Tests: per-test results, a failing test exits 4 and lands in target/jk-results.md.

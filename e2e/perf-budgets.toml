@@ -74,10 +74,16 @@ reference = 3689
 unit = "MiB"
 
 # The default suite's small builds (every CI run measures these).
+# The first build compiles the standard library into a cold cache: on a slow runner that is go's
+# own time (CI's Windows runner: 44 and 51 s for jk's build), so it may also take 1.5 times go
+# alone doing the same work there (go build, go test, a cold cache of its own; the workstation:
+# 2.8 s against 2.6, 7.8 against 5.7 at a load of 17, 14.7 against 14.7 on four busy CPUs).
 [[budget]]
 metric = "go.tiny.first-build.wall"
 max = 30.0
 unit = "s"
+against = "go.tiny.first-build.go-alone.wall"
+ratio = 1.5
 
 [[budget]]
 metric = "go.tiny.second-build.wall"

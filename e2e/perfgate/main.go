@@ -13,6 +13,10 @@
 // reference × (1 + tolerance) the gate fails ("over the Java-only jk"), not only reports a LOSS.
 // The jvmtree.* budgets (TestJVMTree) are so: jkd's JVM tree may not use more memory than the
 // Java-only jk's did for the same work.
+//
+// A budget with `against` and `ratio` is judged by the slower machine's own figures as well: the
+// limit is the larger of max and ratio × the `against` metric when that was measured (a first Go
+// build against go's own compile from the same cold cache, on the same runner).
 package main
 
 import (
@@ -37,6 +41,10 @@ type budget struct {
 	// Tolerance: the share over Reference that fails the gate (0: a measurement over Reference is
 	// only reported as a loss).
 	Tolerance float64 `toml:"tolerance"`
+	// Against and Ratio: when the metric Against was measured, the limit is at least Ratio times
+	// its value (the same work done without jk, on the same machine).
+	Against string  `toml:"against"`
+	Ratio   float64 `toml:"ratio"`
 }
 
 type measurement struct {
@@ -71,6 +79,9 @@ func readBudgets(r io.Reader) ([]budget, error) {
 		}
 		if b.Tolerance < 0 || (b.Tolerance > 0 && b.Reference <= 0) {
 			return nil, fmt.Errorf("budget %q: a tolerance needs a reference and must not be negative", b.Metric)
+		}
+		if (b.Against == "") != (b.Ratio == 0) || b.Ratio < 0 {
+			return nil, fmt.Errorf("budget %q: against and a positive ratio go together", b.Metric)
 		}
 		if seen[b.Metric] {
 			return nil, fmt.Errorf("budget %q twice", b.Metric)
@@ -112,6 +123,9 @@ func judge(bs []budget, ms []measurement, scale float64, required bool) []verdic
 		if b.Unit == "s" {
 			v.limit *= scale
 			v.ref *= scale
+		}
+		if a := best[b.Against]; b.Against != "" && a != nil && a.Unit == b.Unit {
+			v.limit = max(v.limit, b.Ratio*a.Value)
 		}
 		switch {
 		case v.m == nil && b.Required && required:
