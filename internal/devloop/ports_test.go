@@ -17,6 +17,10 @@ func TestLoggedPort(t *testing.T) {
 		{"2026-12-01T19:14:29.950-05:00  INFO 3998754 --- [webapp] [           main] o.s.boot.tomcat.TomcatWebServer          : Tomcat started on port 8080 (http) with context path '/'", 8080},
 		{"2026-12-01T19:14:29.955-05:00  INFO 3998754 --- [webapp] [           main] com.example.webapp.WebappApplication     : Started WebappApplication in 1.4 seconds", 0},
 		{"19:14:29.001 [main] INFO  Netty started on 0.0.0.0:9090", 9090},
+		{"Flyway: Database: jdbc:postgresql://localhost:5432/hotel (PostgreSQL 18.7)", 0},
+		{"HikariPool-1 - Added connection to localhost:5432", 0},
+		{"  ➜  Local:   http://localhost:5173/", 5173},
+		{"Startup completed in 512ms. Server Running: http://localhost:8080", 8080},
 	}
 	for _, c := range cases {
 		if got := LoggedPort([]string{c.line}); got != c.want {

@@ -16,9 +16,18 @@ var (
 	portWordRE = regexp.MustCompile(`(?i)\bport\b\D{0,3}([0-9]{2,5})\b`)
 )
 
-// LoggedPort is the last port the lines name (the latest 200 lines read), or 0.
+// serveRE is a line that says the program serves: "Tomcat started on port 8080", "Listening on
+// :8081", "Server running at http://localhost:3000/", Vite's "Local:". A port a line names without
+// it is one the program reaches (a database's jdbc:postgresql://localhost:5432), not its own.
+var serveRE = regexp.MustCompile(`(?i)\b(listen\w*|started|running|serving|responding|bound|available|local|server)\b`)
+
+// LoggedPort is the port the latest line that says the program serves names (of the last 200
+// lines), or 0.
 func LoggedPort(lines []string) int {
 	for i := len(lines) - 1; i >= 0 && i >= len(lines)-200; i-- {
+		if !serveRE.MatchString(lines[i]) {
+			continue
+		}
 		for _, re := range []*regexp.Regexp{hostPortRE, portWordRE} {
 			if m := re.FindStringSubmatch(lines[i]); m != nil {
 				if n, err := strconv.Atoi(m[1]); err == nil && n > 0 && n < 65536 {
