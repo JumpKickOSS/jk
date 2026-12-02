@@ -40,6 +40,9 @@ type binder struct {
 	offline  bool
 	requests map[string]map[string]string // member -> kind -> jk.toml request, which wins
 	on       func(string)                 // a line about an install in progress
+	// jobEnv is the job's environment (the client's): toolchain-download read from it, then jkd's
+	// own and <home>/config.toml, turns a staged role's download off (downloadsOff).
+	jobEnv map[string]string
 	// pins are the lock's toolchain pins: a pin that still satisfies a member's request is kept
 	// (toolchain.Request.Pin), and an exact one binds.
 	pins []workspace.ToolchainPin
@@ -65,6 +68,9 @@ type stagedRequest struct {
 func (b *binder) prefetch(ctx context.Context, h *pack.Host, r protocol.ToolchainRequest) {
 	if b.offline {
 		return
+	}
+	if no, _ := b.p.downloadsOff(pack.WithJobEnv(ctx, b.jobEnv)); no {
+		return // the job's fetch path says why, if its plan runs the stage
 	}
 	p := b.p
 	bg := &binder{p: p}
@@ -155,7 +161,18 @@ func (b *binder) Bind(ctx context.Context, h *pack.Host, member string, reqs []p
 			if deferred {
 				bt, err = b.bindInstalled(ctx, h, r)
 			} else {
-				bt, err = b.bind(ctx, h, r, nil, b.offline)
+				off := b.offline
+				if !off && r.Stage != "" {
+					// A staged role's download is an automatic one: toolchain-download = false
+					// refuses it as it refuses a host's (the pack then names what to install).
+					if no, why := b.p.downloadsOff(pack.WithJobEnv(ctx, b.jobEnv)); no {
+						off = true
+						if b.on != nil {
+							b.on(fmt.Sprintf("member %s: %s %q for its %s not downloaded: %s", member, r.Kind, r.Request, r.Role, why))
+						}
+					}
+				}
+				bt, err = b.bind(ctx, h, r, nil, off)
 				if err == nil && r.Stage != "" {
 					// The plan runs the stage: the jobs after bind it too.
 					b.p.mu.Lock()

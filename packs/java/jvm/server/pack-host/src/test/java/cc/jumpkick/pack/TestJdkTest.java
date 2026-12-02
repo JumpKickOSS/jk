@@ -139,8 +139,8 @@ class TestJdkTest {
                         "info: tests run on temurin-17.0.21: a",
                         "info: tests run on temurin-25.0.5: b, c, d, e",
                         "error: e: the tests need JDK 24 (jdk.required), and none is installed or could be downloaded"
-                                + " (offline, or none of that line in the catalog): install one with"
-                                + " `jk toolchain install jdk 24`, or lower the jdk table's version",
+                                + " (offline, toolchain-download refused, or none of that line in the catalog): install"
+                                + " one with `jk toolchain install jdk 24`, or lower the jdk table's version",
                         "info: b, c: no JDK 17; they run on temurin-25.0.5, the nearest installed above it"
                                 + " (jdk.required = true runs them on that line, downloaded when absent)",
                         "info: d: no JDK 24; they run on temurin-25.0.5, the nearest installed above it"
@@ -149,6 +149,42 @@ class TestJdkTest {
                                 + " reflection into it",
                         "info: d: java.base opened to the tests (java = 8, on JDK 25), as the JDKs of their level allowed"
                                 + " reflection into it");
+
+        // A folded <jdk> range's requirement (jk import): an installed JDK in it serves,
+        // a newer one outside it never does, and nothing in it is an error naming the range and
+        // the command that installs one.
+        member(
+                members,
+                dir,
+                "g",
+                "[java]\nversion = 8\n\n[java.test]\njdk = { version = \"17\", through = \"21\", required = true }\n");
+        assertThat(J.maps(
+                        read(
+                                Files.createDirectories(dir.resolve("g2")),
+                                "[java]\nversion = 8\n\n[java.test]\njdk = { version = \"17\", through = \"21\", required = true }\n"),
+                        "toolchains"))
+                .extracting(t -> J.str(t, "role", "") + "|" + J.str(t, "request") + "|" + J.str(t, "level"))
+                .containsExactly("|8|8", "test|>=17 <22|17");
+        assertThat(runs.forMember(members.get("g"), t25, t17)).isEqualTo(t17);
+        assertThat(runs.forMember(members.get("g"), t26, t25))
+                .as("nothing in range: the newer, refused")
+                .isEqualTo(t26);
+        TestJdk.Runs ranged = new TestJdk.Runs();
+        ranged.ran(members.get("g"), t17);
+        assertThat(ranged.diagnostics())
+                .extracting(d ->
+                        J.str((Map<String, Object>) d, "severity") + ": " + J.str((Map<String, Object>) d, "message"))
+                .as("on 17, in range: no line about a newer JDK")
+                .noneMatch(l -> l.startsWith("error") || l.contains("nearest installed"));
+        TestJdk.Runs outside = new TestJdk.Runs();
+        outside.ran(members.get("g"), t25);
+        assertThat(outside.diagnostics())
+                .extracting(d ->
+                        J.str((Map<String, Object>) d, "severity") + ": " + J.str((Map<String, Object>) d, "message"))
+                .contains("error: g: the tests need JDK 17 to 21 ([java.test] jdk, required), and none is installed or"
+                        + " could be downloaded (offline, toolchain-download refused, or none of that line in the"
+                        + " catalog): install one with `jk toolchain install jdk '>=17 <22'`, or delete the"
+                        + " [java.test] jdk requirement");
 
         TestJdk.Runs below = new TestJdk.Runs();
         below.ran(members.get("f"), t25);

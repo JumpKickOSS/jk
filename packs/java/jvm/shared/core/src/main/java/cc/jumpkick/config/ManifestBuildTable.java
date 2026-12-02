@@ -12,6 +12,7 @@ import cc.jumpkick.model.DeclaredSuite;
 import cc.jumpkick.model.SuiteSettings;
 import cc.jumpkick.model.TestCache;
 import cc.jumpkick.model.TestFailureMode;
+import cc.jumpkick.model.TestJdkSpec;
 import cc.jumpkick.model.TestJvm;
 import cc.jumpkick.model.VersionSelector;
 import cc.jumpkick.run.TaskNames;
@@ -19,6 +20,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 import org.tomlj.TomlArray;
@@ -658,17 +660,37 @@ final class ManifestBuildTable {
 
     /**
      * {@code [test] jdk}: the Java line the tests run on, {@code jdk = 17} or {@code jdk = "17"} — a
-     * soft request, the nearest installed JDK at or above it; {@code ""} when unset.
+     * soft request, the nearest installed JDK at or above it — or a requirement, {@code jdk = {
+     * version = "17", required = true }} (that line exactly) or {@code jdk = { version = "17",
+     * through = "21", required = true }} (any line from 17 to 21), held {@link TestJdkSpec#encoded()};
+     * {@code ""} when unset.
      */
     private static String testJdk(TomlTable test) {
         if (!test.contains("jdk")) return "";
+        String expected = "[test].jdk must be a Java line, jdk = 17 (the nearest installed JDK at or above it), or a"
+                + " requirement, jdk = { version = \"17\", through = \"21\", required = true }";
         Object raw = test.get("jdk");
+        if (raw instanceof TomlTable t) {
+            rejectUnknownKeys(t, Set.of("version", "through", "required"), "[test].jdk");
+            int low = javaLine(t.get("version"), expected);
+            boolean required = Boolean.TRUE.equals(optionalBool(t, "required", "[test].jdk.required"));
+            int high = t.contains("through") ? javaLine(t.get("through"), expected) : low;
+            if (t.contains("through") && !required) {
+                throw new JkBuildParseException("[test].jdk.through bounds a requirement: add required = true");
+            }
+            if (high < low)
+                throw new JkBuildParseException("[test].jdk.through " + high + " is below its version " + low);
+            return (required ? TestJdkSpec.range(low, high) : TestJdkSpec.soft(low)).encoded();
+        }
+        return Integer.toString(javaLine(raw, expected));
+    }
+
+    private static int javaLine(@Nullable Object raw, String expected) {
         String text = raw instanceof Long n ? Long.toString(n) : raw instanceof String str ? str.strip() : null;
         if (text == null || !text.matches("[1-9][0-9]?") || Integer.parseInt(text) < JavaRelease.OLDEST) {
-            throw new JkBuildParseException(
-                    "[test].jdk must be a Java line, jdk = 17: the JDK the tests run on (the nearest installed at or above it)");
+            throw new JkBuildParseException(expected);
         }
-        return text;
+        return Integer.parseInt(text);
     }
 
     private static void readStrings(TomlTable test, String key, String expected, List<String> out) {

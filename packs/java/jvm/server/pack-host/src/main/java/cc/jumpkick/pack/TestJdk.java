@@ -5,6 +5,7 @@ import cc.jumpkick.config.JavaRelease;
 import cc.jumpkick.config.StampedMemo;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.model.Project;
+import cc.jumpkick.model.TestJdkSpec;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.file.FileSystem;
@@ -52,16 +53,31 @@ final class TestJdk {
     static final int PERMISSIVE_THROUGH = 15;
 
     /**
-     * The Java line {@code m}'s tests run on: a required {@code jdk} version's major; else the
-     * newest of {@code [test] jdk} (or, unset, the {@code jdk} table's suggested major), the tests'
-     * level and the runner's floor.
+     * What {@code m}'s tests may run on. A {@code [test] jdk} requirement ({@code jdk = { version =
+     * "17", through = "21", required = true }}, as {@code jk import} writes it for a folded {@code
+     * <jdk>}-range profile) is those lines, never below the runner's floor; else a required {@code
+     * jdk} table version is that line exactly; else a soft request for the newest of {@code [test]
+     * jdk} (or, unset, the {@code jdk} table's suggested major), the tests' level and the runner's
+     * floor.
      */
+    static TestJdkSpec spec(Members.Member m) {
+        TestJdkSpec own = TestJdkSpec.parse(m.build().build().testJdk()).orElse(null);
+        if (own != null && own.required()) {
+            int low = Math.max(own.low(), RUNNER_FLOOR);
+            return TestJdkSpec.range(low, Math.max(own.high(), low));
+        }
+        int requiredMajor = Project.majorOf(m.project().jdkSpec().requiredVersion());
+        if (own == null && requiredMajor > 0) {
+            int line = Math.max(requiredMajor, RUNNER_FLOOR);
+            return TestJdkSpec.range(line, line);
+        }
+        int suggested = own == null ? Project.majorOf(m.project().jdkSpec().suggestedVersion()) : own.low();
+        return TestJdkSpec.soft(Math.max(Math.max(suggested, testRelease(m)), RUNNER_FLOOR));
+    }
+
+    /** The Java line {@code m}'s tests ask for: {@link #spec}'s lowest. */
     static int level(Members.Member m) {
-        if (required(m)) return Math.max(Project.majorOf(m.project().jdkSpec().requiredVersion()), RUNNER_FLOOR);
-        String own = m.build().build().testJdk();
-        int suggested =
-                own.isEmpty() ? Project.majorOf(m.project().jdkSpec().suggestedVersion()) : Integer.parseInt(own);
-        return Math.max(Math.max(suggested, testRelease(m)), RUNNER_FLOOR);
+        return spec(m).low();
     }
 
     /** The language level {@code m}'s tests are compiled for. */
@@ -69,31 +85,27 @@ final class TestJdk {
         return m.build().javac().testRelease(m.release());
     }
 
-    /**
-     * Whether {@code m}'s {@code jdk} table requires a version ({@code required = true}): its tests
-     * then want that line exactly, unless {@code [test] jdk} names their own line.
-     */
+    /** Whether {@code m}'s tests are held to {@link #spec}'s lines (a requirement, not a preference). */
     static boolean required(Members.Member m) {
-        return m.build().build().testJdk().isEmpty()
-                && Project.majorOf(m.project().jdkSpec().requiredVersion()) > 0;
+        return spec(m).required();
     }
 
     /**
      * {@code m}'s request for its tests' JDK: the {@link #level} as a soft request (the nearest
-     * installed JDK at or above it), or any build of exactly that line when the {@code jdk} table
-     * requires it.
+     * installed JDK at or above it), or a range ({@code >=17 <22}, {@code >=24 <25} for one line)
+     * when they are held to one: an installed JDK in it, else a download of one.
      */
     static Map<String, Object> request(Members.Member m) {
-        int level = level(m);
+        TestJdkSpec spec = spec(m);
         return J.obj(
                 "kind",
                 JdkToolchain.KIND,
                 "role",
                 ROLE,
                 "request",
-                required(m) ? ">=" + level + " <" + (level + 1) : Integer.toString(level),
+                spec.request(),
                 "level",
-                Integer.toString(level),
+                Integer.toString(spec.low()),
                 // jkd downloads it (when nothing installed satisfies it) only for a job that
                 // runs the member's tests (a build that skips them binds an installed one, or none).
                 "stage",
@@ -139,11 +151,9 @@ final class TestJdk {
         Planner.Jdk forMember(Members.Member m, Planner.Jdk member, Planner.Jdk pack) {
             Planner.Jdk b = bound.get(m.id());
             if (b != null) return b;
-            int level = level(m);
-            boolean exact = required(m);
+            TestJdkSpec spec = spec(m);
             for (Planner.Jdk j : List.of(member, pack)) {
-                int f = Planner.feature(Path.of(j.home()));
-                if (exact ? f == level : f >= level) return j;
+                if (spec.admits(Planner.feature(Path.of(j.home())))) return j;
             }
             return Planner.feature(Path.of(member.home())) >= Planner.feature(Path.of(pack.home())) ? member : pack;
         }
@@ -153,11 +163,15 @@ final class TestJdk {
             String name = identity(jdk.toolchain());
             byJdk.computeIfAbsent(name, k -> new ArrayList<>()).add(m.name());
             int feature = Planner.feature(Path.of(jdk.home()));
-            int level = level(m);
-            if (required(m) ? feature != level : feature < level) {
-                unmet.computeIfAbsent(new Unmet(level, required(m)), k -> new ArrayList<>())
+            TestJdkSpec spec = spec(m);
+            int level = spec.low();
+            if (!spec.admits(feature)) {
+                boolean own = TestJdkSpec.parse(m.build().build().testJdk())
+                        .map(TestJdkSpec::required)
+                        .orElse(false);
+                unmet.computeIfAbsent(new Unmet(spec, own), k -> new ArrayList<>())
                         .add(m.name());
-            } else if (feature != level) {
+            } else if (feature != level && !spec.required()) {
                 newer.computeIfAbsent("JDK " + level + "; they run on " + name, k -> new ArrayList<>())
                         .add(m.name());
             }
@@ -177,10 +191,16 @@ final class TestJdk {
             byJdk.forEach((jdk, ms) -> out.add(line("info", "tests run on " + jdk + ": " + names(ms))));
             unmet.forEach((u, ms) -> out.add(line(
                     "error",
-                    names(ms) + ": the tests need JDK " + u.level() + (u.exact() ? " (jdk.required)" : " or later")
-                            + ", and none is installed or could be downloaded (offline, or none of that line"
-                            + " in the catalog): install one with `jk toolchain install jdk " + u.level()
-                            + "`, or lower the jdk table's version")));
+                    names(ms) + ": the tests need " + u.spec().describe()
+                            + (u.ownTable()
+                                    ? " ([java.test] jdk, required)"
+                                    : u.spec().required() ? " (jdk.required)" : "")
+                            + ", and none is installed or could be downloaded (offline, toolchain-download"
+                            + " refused, or none of that line in the catalog): install one with `jk toolchain"
+                            + " install jdk " + installArg(u.spec()) + "`, or "
+                            + (u.ownTable()
+                                    ? "delete the [java.test] jdk requirement"
+                                    : "lower the jdk table's version"))));
             newer.forEach((what, ms) -> out.add(line(
                     "info",
                     names(ms) + ": no " + what + ", the nearest installed above it (jdk.required = true runs"
@@ -192,13 +212,23 @@ final class TestJdk {
             return out;
         }
 
-        /** A test line nothing met: its major, and whether it was required exactly. */
-        private record Unmet(int level, boolean exact) implements Comparable<Unmet> {
+        /** A test line nothing met: what the tests were held to, and whether {@code [test] jdk} held them. */
+        private record Unmet(TestJdkSpec spec, boolean ownTable) implements Comparable<Unmet> {
             @Override
             public int compareTo(Unmet o) {
-                int c = Integer.compare(level, o.level);
-                return c != 0 ? c : Boolean.compare(exact, o.exact);
+                int c = Integer.compare(spec.low(), o.spec.low());
+                if (c != 0) return c;
+                c = Integer.compare(spec.high(), o.spec.high());
+                if (c != 0) return c;
+                c = Boolean.compare(spec.required(), o.spec.required());
+                return c != 0 ? c : Boolean.compare(ownTable, o.ownTable);
             }
+        }
+
+        /** What {@code jk toolchain install jdk} takes for {@code spec}: its line, or its range quoted. */
+        private static String installArg(TestJdkSpec spec) {
+            if (!spec.required() || spec.high() == spec.low()) return Integer.toString(spec.low());
+            return "'" + spec.request() + "'";
         }
 
         private static Map<String, Object> line(String severity, String message) {

@@ -94,6 +94,8 @@ final class EffectiveModel {
 
     private final Properties userProperties;
     private final @Nullable String failure;
+    /** The Java feature release the build was read as running on ({@link ImportJdk}). */
+    private final int jdk;
 
     private EffectiveModel(
             Model model,
@@ -103,7 +105,9 @@ final class EffectiveModel {
             List<Profile> activeProfiles,
             Map<String, List<Profile>> ancestorProfiles,
             Properties userProperties,
-            @Nullable String failure) {
+            @Nullable String failure,
+            int jdk) {
+        this.jdk = jdk;
         this.model = withUserProperties(model, userProperties);
         this.userProperties = userProperties;
         this.assembledManagement = List.copyOf(assembledManagement);
@@ -183,7 +187,8 @@ final class EffectiveModel {
                     result.getActivePomProfiles(childId),
                     ancestorProfiles(result),
                     userProperties,
-                    null);
+                    null,
+                    jdk);
         } catch (ModelBuildingException e) {
             Model own = rawModel(xml);
             return new EffectiveModel(
@@ -194,7 +199,8 @@ final class EffectiveModel {
                     List.of(),
                     Map.of(),
                     userProperties,
-                    describe(e.getProblems()));
+                    describe(e.getProblems()),
+                    jdk);
         }
     }
 
@@ -320,6 +326,11 @@ final class EffectiveModel {
     @Nullable
     String failure() {
         return failure;
+    }
+
+    /** The Java feature release the build was read as running on: what its {@code <jdk>} activations saw. */
+    int jdk() {
+        return jdk;
     }
 
     boolean isActive(Profile profile) {

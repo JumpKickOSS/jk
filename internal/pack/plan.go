@@ -138,6 +138,11 @@ type PlanError struct {
 	// Locks are the lock sections the packs answered before a resolve-only plan failed (some
 	// members resolved, others were refused): what a caller converting an old lock may keep.
 	Locks map[string]json.RawMessage
+	// Planned is the plan the packs answered when they planned actions but said an error (a
+	// member's tests need a JDK nothing installed satisfies): a caller that can still bind what
+	// the error is about (a toolchain role staged until its stage runs) reads which stages the
+	// actions run and plans again. Nil when planning stopped before actions.
+	Planned *Plan
 }
 
 func (e *PlanError) Error() string {
@@ -458,7 +463,7 @@ func (m *Manager) plan(ctx context.Context, req PlanRequest, ps *planSession) (*
 		pa.skip = inTree
 	}
 	if hasErrors(plan.Diagnostics) || len(problems) > 0 {
-		return nil, &PlanError{Problems: problems, Diagnostics: plan.Diagnostics}
+		return nil, &PlanError{Problems: problems, Diagnostics: plan.Diagnostics, Planned: plan}
 	}
 
 	ids := sortedKeys(plan.Actions)

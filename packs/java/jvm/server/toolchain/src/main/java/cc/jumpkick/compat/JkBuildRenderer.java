@@ -29,6 +29,7 @@ import cc.jumpkick.model.SourcesMode;
 import cc.jumpkick.model.SuiteSettings;
 import cc.jumpkick.model.TestCache;
 import cc.jumpkick.model.TestFailureMode;
+import cc.jumpkick.model.TestJdkSpec;
 import cc.jumpkick.model.UnmappedPolicy;
 import cc.jumpkick.model.VersionSelector;
 import cc.jumpkick.model.Workspace;
@@ -166,7 +167,7 @@ public final class JkBuildRenderer {
         }
         sb.append("\n[test]\n");
         if (!build.testJdk().isEmpty())
-            sb.append("jdk = ").append(build.testJdk()).append('\n');
+            sb.append("jdk = ").append(TestJdkSpec.tomlOf(build.testJdk())).append('\n');
         if (build.fixtures() != null)
             sb.append("fixtures = ")
                     .append(

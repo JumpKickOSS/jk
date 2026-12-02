@@ -202,7 +202,7 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 	env := newJobEnv(maps.Clone(job.Request.Env), p.cfg.Env()).withoutSecrets(verb)
 	r := newRun(p, job, w, emit)
 	planStart := time.Now()
-	bind := &binder{p: p, offline: req.Offline, requests: requests, on: func(s string) { emit(&protocol.Note{Text: s}) }}
+	bind := &binder{p: p, offline: req.Offline, requests: requests, on: func(s string) { emit(&protocol.Note{Text: s}) }, jobEnv: job.Request.Env}
 	ls, locks, modes := readLockState(w, req.FreshenLock || len(req.Update) > 0)
 	ls.replace = verb == "lock" // jk lock and jk update write over another version's lock
 	if err := ls.legacyLockStop(verb, os.Getenv); err != nil {
@@ -232,6 +232,11 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 			continue
 		}
 		var pe *pack.PlanError
+		if err != nil && round <= 8 && errors.As(err, &pe) && pe.Planned != nil && bind.fetchStaged(pe.Planned) {
+			// The same, when the pack said an error about it: a member's tests held to a JDK range
+			// nothing installed is in (the error is the pack's word for "unbound"; bound, it goes).
+			continue
+		}
 		if err == nil || round > 8 || !errors.As(err, &pe) || len(pe.Missing) == 0 {
 			break
 		}

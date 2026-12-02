@@ -375,6 +375,7 @@ public final class PomImporter {
                 .build();
         jkBuild = withTestRelease(jkBuild, em.model());
         jkBuild = withTestJdk(jkBuild, em.model());
+        jkBuild = FoldedJdkRange.apply(jkBuild, em, report);
         List<String> jarExclude = PluginFacts.jarExcludes(em.model());
         if (!jarExclude.isEmpty()) jkBuild = jkBuild.withBuild(jkBuild.build().withJarExclude(jarExclude));
         jkBuild = NullnessImport.map(jkBuild, report);

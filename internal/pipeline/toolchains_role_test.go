@@ -150,3 +150,49 @@ func TestBinderFetchesAStagedRoleOnlyForItsStage(t *testing.T) {
 		t.Errorf("notes %q: the fetch is tried (and, with no catalog, noted)", notes)
 	}
 }
+
+// toolchain-download = false (the job's JK_TOOLCHAIN_DOWNLOAD=0) refuses a staged role's
+// download as it refuses a host's: the fetch path binds offline and notes why, and nothing is
+// prefetched in the background.
+func TestBinderStagedRoleHonoursToolchainDownload(t *testing.T) {
+	root := t.TempDir()
+	d := staticDescriptor(t, filepath.Join(root, "runtimes"))
+	d.Contract, d.Depth, d.Resolution = protocol.ContractVersion, protocol.DepthOwn, "none"
+	p, err := New(Config{Home: filepath.Join(root, "home"), HelperDir: t.TempDir(),
+		InProcess: []InProcessPack{{Descriptor: d, New: func() InProcessHost { return describeOnly{d} }}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close(context.Background())
+	mgr, err := p.managerAt(filepath.Join(root, "ws"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := mgr.Host("acme")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var notes []string
+	b := &binder{p: p, on: func(s string) { notes = append(notes, s) }, jobEnv: map[string]string{"JK_TOOLCHAIN_DOWNLOAD": "0"}}
+	reqs := []protocol.ToolchainRequest{{Kind: "acmert", Request: ">=5 <6", Level: "5", Role: "test", Stage: "test"}}
+	if _, err := b.Bind(context.Background(), h, "app", reqs); err != nil {
+		t.Fatal(err)
+	}
+	p.mu.Lock()
+	prefetched := len(p.prefetched)
+	p.mu.Unlock()
+	if prefetched != 0 {
+		t.Errorf("a staged role was prefetched with downloads off")
+	}
+	a := &pack.PlannedAction{}
+	a.ID, a.Member, a.Stage = "app:t", "app", "test"
+	if !b.fetchStaged(&pack.Plan{Actions: map[string]*pack.PlannedAction{a.ID: a}}) {
+		t.Fatal("a plan running the tests did not ask for the staged role")
+	}
+	if _, err := b.Bind(context.Background(), h, "app", reqs); err != nil {
+		t.Fatal(err)
+	}
+	if len(notes) == 0 || !strings.Contains(notes[0], "not downloaded") || !strings.Contains(notes[0], "toolchain-download") {
+		t.Errorf("notes %q: want the refusal, naming toolchain-download", notes)
+	}
+}
