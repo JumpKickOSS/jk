@@ -360,12 +360,17 @@ type PassProgress struct {
 	Expected time.Duration
 	// First: no exact pass of this member ever landed (every file answers syntactically).
 	First bool
+	// Deferred: the rest of a background pass (memberRec.Deferred), which the next question
+	// starts; nothing runs until then.
+	Deferred bool
 }
 
 // String is the progress in words: "running 1.2s of about 4.1s", "starting, about 4.1s
 // expected" (queued behind another member's pass, or about to start).
 func (p PassProgress) String() string {
 	switch {
+	case p.Deferred:
+		return "the rest waits for a question (what no build compiled)"
 	case !p.Running && p.Expected > 0:
 		return fmt.Sprintf("starting, about %s expected", roundDur(p.Expected))
 	case !p.Running:
@@ -381,6 +386,9 @@ func (p PassProgress) String() string {
 
 // Remaining is the expected time left; 0 when unknown or overdue.
 func (p PassProgress) Remaining() time.Duration {
+	if p.Deferred {
+		return 0
+	}
 	if !p.Running {
 		return p.Expected
 	}
@@ -866,6 +874,12 @@ func (s *Service) refresh(ctx context.Context, dir string, then func(*wsState)) 
 		return nil, err
 	}
 	st.bg, st.loopBg = false, false // a question's pass does not yield to jobs
+	for _, m := range st.members {
+		if m.Deferred {
+			// What the background pass left (memberRec.Deferred): a question reads it.
+			m.Deferred, m.Pending = false, true
+		}
+	}
 	st.kick()
 	if then != nil {
 		then(st)

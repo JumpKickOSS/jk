@@ -70,6 +70,10 @@ func (f *fakeDaemon) dial(ctx context.Context, r DialRequest) (Daemon, *protocol
 			Memory: protocol.DaemonMemory{RSSBytes: 64 << 20, BudgetBytes: 8 << 30, LeasedBytes: 1 << 30},
 			Host:   protocol.HostVitals{Cores: 8, TotalMemoryBytes: 32 << 30, AvailableMemoryBytes: 16 << 30},
 			HTTP:   &protocol.Endpoint{URL: "http://127.0.0.1:8910/"},
+			Background: []protocol.BackgroundWork{
+				{Kind: "graph-pass", Dir: "/w/shop", Member: ".", State: "running", Since: hello.StartedAt + 57_000, Unasked: true},
+				{Kind: "graph-pass", Dir: "/w/shop", Member: "lib", State: "queued"},
+			},
 		}, nil
 	}))
 	mux.Register("daemon/shutdown", rpc.Typed(func(_ context.Context, p protocol.ShutdownParams) (protocol.ShutdownResult, error) {
@@ -333,6 +337,8 @@ func TestStatus(t *testing.T) {
 		"   #7 build /w/shop live 1m\n",
 		" Memory.....: 64 MiB resident, 1.0 GiB of 8.0 GiB budget leased\n",
 		" Web UI.....: http://127.0.0.1:8910/\n",
+		" Background.: graph pass of /w/shop, running 3s, unasked: yields to builds\n",
+		" Background.: graph pass of /w/shop (member lib), queued\n",
 	} {
 		if !strings.Contains(h.out.String(), want) {
 			t.Errorf("status lacks %q:\n%s", want, h.out.String())

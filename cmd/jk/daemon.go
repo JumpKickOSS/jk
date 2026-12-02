@@ -271,6 +271,9 @@ func (c *client) printStatus(con *tui.Console, hello *protocol.HelloResult, s *p
 			}
 		}
 	}
+	for _, b := range s.Background {
+		row("Background", backgroundLine(b, now))
+	}
 	if s.Log != nil {
 		logv := tui.Size(s.Log.Bytes)
 		if s.Log.Path != "" {
@@ -307,6 +310,25 @@ func (c *client) printStatus(con *tui.Console, hello *protocol.HelloResult, s *p
 		row("MCP", endpoint(s.MCP))
 	}
 	con.Out(lines...)
+}
+
+// backgroundLine is one piece of the daemon's background work: "graph pass of /w (member .),
+// running 3.2s, unasked: yields to builds".
+func backgroundLine(b protocol.BackgroundWork, now time.Time) string {
+	what := "graph pass of " + b.Dir
+	if b.Kind == "graph-refresh" {
+		what = "graph refresh of " + b.Dir
+	} else if b.Member != "" && b.Member != "." {
+		what += " (member " + b.Member + ")"
+	}
+	state := b.State
+	if b.State == "running" && b.Since > 0 {
+		state += " " + time.Duration(max(0, now.UnixMilli()-b.Since)*int64(time.Millisecond)).Round(100*time.Millisecond).String()
+	}
+	if b.Unasked {
+		state += ", unasked: yields to builds"
+	}
+	return what + ", " + state
 }
 
 func endpoint(e *protocol.Endpoint) string {

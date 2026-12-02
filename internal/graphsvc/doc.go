@@ -90,6 +90,14 @@
 // changed files is the honest rule: a type checker's facts in one file depend on others (a
 // rename changes the bindings of every caller); the pack decides what it must re-check.
 //
+// A pass no question asked for (the refresh after a build, yield.go) runs with
+// protocol.ExtractParams.Background: the pack answers from what the builds compiled and may leave
+// the rest (the Go pack: modules nested in a member's tree that are not members, which no build
+// compiles and whose dependency trees a cold pass would compile after the build returned), saying
+// partial; the member is then Deferred (its tier mixed, its pass "waits for a question") until the
+// next question, whose refresh makes it pending. Service.Work lists the passes running or queued
+// for daemon/status (jk status: "Background").
+//
 // An exact fragment with no facts for a file (the Go pack's statement that the go command never
 // builds it: a fixture under testdata) supersedes nothing: the file keeps its syntactic facts,
 // declarations included, and counts as read by the exact tier.

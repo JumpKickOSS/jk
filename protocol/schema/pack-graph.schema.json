@@ -40,6 +40,10 @@
         "quick": {
           "type": "boolean",
           "description": "The facts the pack can give soonest (exact tier: those of the files a build on this machine compiles), the rest left for a later call without it; the result says partial when it left files. A pack may ignore it."
+        },
+        "background": {
+          "type": "boolean",
+          "description": "No question asked for this call (the refresh after a build): the pack answers from what the builds compiled and may leave out what only a cold compile would read (exact tier: modules nested in the member's tree that are not members), saying partial; a call without it answers them. A pack may ignore it."
         }
       },
       "required": [
@@ -66,7 +70,7 @@
         },
         "partial": {
           "type": "boolean",
-          "description": "A quick call left files out; a call without quick answers them."
+          "description": "A quick or background call left files out; a call without them answers them."
         }
       },
       "additionalProperties": false

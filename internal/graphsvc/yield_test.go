@@ -2,9 +2,12 @@ package graphsvc
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"jumpkick.build/jk/internal/graph"
 )
 
 // The exact pass a background refresh starts yields to the workspace's builds: it waits for a job
@@ -191,5 +194,113 @@ func TestAnswerAfterABuildWaitsForThePass(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A background pass (no question asked) reads what the builds compiled: the pack's partial
+// answer to a Background call (the Go pack's nested modules no build compiles) leaves the rest to
+// the next question, which runs it; nothing runs in between (JK-6NK8C: sentry-go's nested
+// modules compiled for 91 s of CPU after jk test had returned).
+func TestBackgroundPassLeavesTheColdRestToAQuestion(t *testing.T) {
+	for _, typed := range []bool{true, false} {
+		t.Run(map[bool]string{true: "typed", false: "wire"}[typed], func(t *testing.T) {
+			ctx := context.Background()
+			root := t.TempDir()
+			writeTree(t, root, fixture)
+			src := &fakeSource{root: root, exact: true, typed: typed, cold: []string{"b.go"}}
+			s := New(Config{StateDir: t.TempDir(), IdleUnload: -1, SweepEvery: -1}, src)
+			t.Cleanup(func() { s.Close() })
+			v, ran, err := s.Background(ctx, root)
+			if err != nil || !ran {
+				t.Fatalf("ran %v err %v", ran, err)
+			}
+			st := wsOf(s, root)
+			deadline := time.Now().Add(10 * time.Second)
+			for {
+				st.mu.Lock()
+				working, deferred := st.working, st.members["."].Deferred
+				st.mu.Unlock()
+				if !working && deferred {
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("the background pass did not defer its rest (working %v, deferred %v)", working, deferred)
+				}
+				time.Sleep(5 * time.Millisecond)
+			}
+			time.Sleep(50 * time.Millisecond)
+			src.mu.Lock()
+			calls := slices.Clone(src.calls)
+			src.mu.Unlock()
+			for _, c := range calls {
+				if !c.Background {
+					t.Errorf("a background pass's call without Background: %+v", c)
+				}
+			}
+			if len(calls) != 2 || !calls[0].Quick || calls[1].Quick {
+				t.Errorf("%d calls before a question (want the quick one, then the full one)", len(calls))
+			}
+			st.mu.Lock()
+			v = st.view()
+			st.mu.Unlock()
+			if fileTier(t, v.Graph, "a.go") != graph.Exact || fileTier(t, v.Graph, "b.go") != graph.Syntactic {
+				t.Errorf("after the background pass: a.go %v, b.go %v", fileTier(t, v.Graph, "a.go"), fileTier(t, v.Graph, "b.go"))
+			}
+			if v.Tier != "mixed" || len(v.Passes) != 1 || !v.Passes[0].Deferred || !strings.Contains(v.Note, "waits for a question") {
+				t.Errorf("after the background pass: tier %q passes %+v note %q", v.Tier, v.Passes, v.Note)
+			}
+			v, err = s.Settled(ctx, root) // a question
+			if err != nil {
+				t.Fatal(err)
+			}
+			if v.Tier != "exact" || fileTier(t, v.Graph, "b.go") != graph.Exact {
+				t.Errorf("after the question: tier %q, b.go %v", v.Tier, fileTier(t, v.Graph, "b.go"))
+			}
+			src.mu.Lock()
+			last := src.calls[len(src.calls)-1]
+			src.mu.Unlock()
+			if last.Background {
+				t.Errorf("the question's pass asked as a background one: %+v", last)
+			}
+		})
+	}
+}
+
+// Work lists the exact passes running or queued, for daemon/status: a background pass says it is
+// one; a pass waiting for a job is queued; nothing is listed once they landed.
+func TestWorkListsThePasses(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	writeTree(t, root, fixture)
+	gate := make(chan struct{})
+	src := &fakeSource{root: root, exact: true, gate: gate}
+	s := New(Config{StateDir: t.TempDir(), IdleUnload: -1, SweepEvery: -1}, src)
+	t.Cleanup(func() { s.Close() })
+	s.JobStarted(root)
+	if _, _, err := s.Background(ctx, root); err != nil {
+		t.Fatal(err)
+	}
+	if w := s.Work(); len(w) != 1 || w[0].Running || !w[0].Background || w[0].Member != "." {
+		t.Errorf("while a job runs: %+v, want the member's background pass queued", w)
+	}
+	time.Sleep(20 * time.Millisecond) // JobStarted's stop of running passes, which is asynchronous
+	s.JobFinished(root, true)
+	for src.callCount() == 0 {
+		time.Sleep(5 * time.Millisecond)
+	}
+	w := s.Work()
+	for i := 0; i < 200 && len(w) == 1 && w[0].Refreshing; i++ { // the lock held a moment
+		time.Sleep(5 * time.Millisecond)
+		w = s.Work()
+	}
+	if len(w) != 1 || !w[0].Running || !w[0].Background || w[0].Started.IsZero() {
+		t.Errorf("while it runs: %+v", w)
+	}
+	close(gate)
+	if _, err := s.Settled(ctx, root); err != nil {
+		t.Fatal(err)
+	}
+	if w := s.Work(); len(w) != 0 {
+		t.Errorf("after the passes landed: %+v", w)
 	}
 }

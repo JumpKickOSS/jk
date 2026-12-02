@@ -1253,6 +1253,11 @@ type ExtractParams struct {
 	// on this machine compiles, whose compiled state it can read), leaving the rest for a later
 	// call without it; the result says Partial when it left files. A pack may ignore it.
 	Quick bool `json:"quick,omitempty"`
+	// Background: no question asked for this call (jkd's refresh after a build). The pack answers
+	// from what the builds compiled and may leave out what only a cold compile would read (exact
+	// tier: modules nested in the member's tree that are not members, which no build compiles),
+	// saying Partial; a call without it answers them. A pack may ignore it.
+	Background bool `json:"background,omitempty"`
 }
 
 // ExtractResult carries graph fact fragments. Each fragment is one extractor's facts for one file
@@ -1262,6 +1267,6 @@ type ExtractParams struct {
 type ExtractResult struct {
 	Fragments   []json.RawMessage `json:"fragments,omitempty"`
 	Diagnostics []Diagnostic      `json:"diagnostics,omitempty"`
-	// Partial: a Quick call left files out; a call without Quick answers them.
+	// Partial: a Quick or Background call left files out; a call without them answers them.
 	Partial bool `json:"partial,omitempty"`
 }

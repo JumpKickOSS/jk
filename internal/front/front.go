@@ -345,6 +345,18 @@ func (f *Front) listen(paths transport.DaemonPaths) (net.Listener, error) {
 
 // Status adds the endpoints to daemon/status.
 func (f *Front) Status(r *protocol.StatusResult) {
+	if f.graphs != nil {
+		for _, w := range f.graphs.svc.Work() {
+			b := protocol.BackgroundWork{Kind: "graph-pass", Dir: w.Root, Member: w.Member, State: "queued", Unasked: w.Background}
+			switch {
+			case w.Refreshing:
+				b.Kind, b.State = "graph-refresh", "running"
+			case w.Running:
+				b.State, b.Since = "running", w.Started.UnixMilli()
+			}
+			r.Background = append(r.Background, b)
+		}
+	}
 	if f.url == "" {
 		why := f.err
 		if why == "" {

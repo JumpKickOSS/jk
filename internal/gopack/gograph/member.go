@@ -224,7 +224,7 @@ type cached struct {
 // never-built fragment. An error is returned only when the host pass of the member's own module
 // fails; other failures are warnings.
 func (m *Member) Extract(ctx context.Context, files []string) (*Result, error) {
-	return m.extract(ctx, files, false)
+	return m.extract(ctx, files, false, false)
 }
 
 // ExtractHost is Extract without the platform and tag passes: the facts of the files this
@@ -233,10 +233,19 @@ func (m *Member) Extract(ctx context.Context, files []string) (*Result, error) {
 // the standard library for each other platform). Result.Partial says files were left for those
 // passes; a later Extract answers them.
 func (m *Member) ExtractHost(ctx context.Context, files []string) (*Result, error) {
-	return m.extract(ctx, files, true)
+	return m.extract(ctx, files, true, false)
 }
 
-func (m *Member) extract(ctx context.Context, files []string, hostOnly bool) (*Result, error) {
+// ExtractBuilt is Extract (ExtractHost with hostOnly) for a call no question asked for: the
+// member's own module, and a nested module only when its last answer still holds. A nested
+// module (not a member: no jk build compiles it) is otherwise left out, Result.Partial saying so:
+// its host pass would compile its whole dependency tree from cold (sentry-go: 17 nested modules,
+// 91 s of CPU after the build that started the refresh had returned). A later Extract reads it.
+func (m *Member) ExtractBuilt(ctx context.Context, files []string, hostOnly bool) (*Result, error) {
+	return m.extract(ctx, files, hostOnly, true)
+}
+
+func (m *Member) extract(ctx context.Context, files []string, hostOnly, builtOnly bool) (*Result, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.cache == nil {
@@ -311,6 +320,10 @@ func (m *Member) extract(ctx context.Context, files []string, hostOnly bool) (*R
 				amu.Lock()
 				m.mods[mod] = a
 				amu.Unlock()
+				return
+			}
+			if builtOnly && mod != dir {
+				r.partial = true // left for a call a question asks for (ExtractBuilt)
 				return
 			}
 			r.frags, r.diags, r.partial, r.err = m.module(ctx, mod, byModule[mod], hostOnly)

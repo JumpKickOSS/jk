@@ -90,6 +90,11 @@ type memberRec struct {
 	// Rest: the member's quick facts landed and the rest of its pass is pending (not persisted:
 	// a new daemon's first pass is a whole one).
 	Rest bool `json:"-"`
+	// Deferred: a background pass (no question asked) landed what the builds compiled and left
+	// the rest, which a cold compile would read (ExtractParams.Background: the Go pack's nested
+	// modules), for the next question: Service.refresh makes the member pending again. Not
+	// persisted, as Rest.
+	Deferred bool `json:"-"`
 }
 
 // table is the persisted state beside a snapshot (table.json).
@@ -1561,10 +1566,10 @@ func (st *wsState) commit(snap, delta string, t []byte) bool {
 // progress is member d's pending pass, if any. Caller holds st.mu.
 func (st *wsState) progress(d string, now time.Time) (PassProgress, bool) {
 	m := st.members[d]
-	if m == nil || !m.Pending && !st.running[d] {
+	if m == nil || !m.Pending && !st.running[d] && !m.Deferred {
 		return PassProgress{}, false
 	}
-	p := PassProgress{Member: d, First: m.ExactAt.IsZero()}
+	p := PassProgress{Member: d, First: m.ExactAt.IsZero(), Deferred: m.Deferred && !m.Pending && !st.running[d]}
 	if t, ok := st.started[d]; ok && st.running[d] {
 		p.Running, p.Started, p.Elapsed = true, t, now.Sub(t)
 	}

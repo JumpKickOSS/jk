@@ -196,6 +196,13 @@
             "$ref": "common.schema.json#/$defs/HostTraffic"
           },
           "description": "What jkd has asked each registry host since it started, and any cooldown in force."
+        },
+        "background": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BackgroundWork"
+          },
+          "description": "Work jkd runs or has queued that no job holds: the code graph's exact passes (after a passing build, the refresh the anchors and the first question read)."
         }
       },
       "required": [
@@ -435,6 +442,42 @@
       "required": [
         "busy",
         "idle"
+      ],
+      "additionalProperties": false
+    },
+    "BackgroundWork": {
+      "description": "One piece of daemon/status's background work.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["graph-pass", "graph-refresh"],
+          "description": "graph-pass: a member's exact pass; graph-refresh: a workspace's walk and relink, its passes not known at that moment."
+        },
+        "dir": {
+          "type": "string"
+        },
+        "member": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string",
+          "enum": ["running", "queued"],
+          "description": "queued: waiting for the workspace's jobs to end, or for another member's pass."
+        },
+        "since": {
+          "type": "integer",
+          "description": "When it started running (Unix milliseconds); absent when queued."
+        },
+        "unasked": {
+          "type": "boolean",
+          "description": "No question asked for it: it yields to the workspace's builds and reads only what they compiled."
+        }
+      },
+      "required": [
+        "kind",
+        "dir",
+        "state"
       ],
       "additionalProperties": false
     },

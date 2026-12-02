@@ -25,6 +25,9 @@ type exactJob struct {
 	// quick is, per pack, that the pass asks for its quick facts first (ExtractParams.Quick):
 	// the member has none of that pack's yet and this daemon has run no pass of it.
 	quick map[string]bool
+	// bg: no question asked for the pass (a background refresh's loop): the packs answer from
+	// what the builds compiled (ExtractParams.Background).
+	bg bool
 }
 
 // packResult is one pack's answer to an exact job.
@@ -187,7 +190,7 @@ func (st *wsState) exactLoop(ctx context.Context) {
 			for _, pack := range j.packs {
 				pr := packResult{pack: pack}
 				if len(j.files) > 0 {
-					params := protocol.ExtractParams{Tier: "exact", Member: j.dir, Files: j.files, Env: j.env[pack], Quick: j.quick[pack]}
+					params := protocol.ExtractParams{Tier: "exact", Member: j.dir, Files: j.files, Env: j.env[pack], Quick: j.quick[pack], Background: j.bg}
 					t0 := time.Now()
 					typed := false
 					if w.ExtractFragments != nil {
@@ -257,7 +260,7 @@ func (st *wsState) takePending() []exactJob {
 		files := byMember[d]
 		slices.Sort(files)
 		j := exactJob{dir: d, packs: slices.Clone(m.Packs), files: files, env: map[string]map[string]string{}, key: map[string]string{},
-			quick: map[string]bool{}}
+			quick: map[string]bool{}, bg: st.loopBg}
 		for _, pack := range j.packs {
 			j.env[pack], j.key[pack] = st.passEnv(pack)
 			j.quick[pack] = st.passes[d] == 0 && !st.hasExact(st.ws, d, pack)
@@ -286,14 +289,21 @@ func (st *wsState) applyExact(j exactJob, res []packResult, wall time.Duration) 
 	}
 	// A quick answer that left files is the first half of a pass: the full pass follows at once
 	// (the member is pending again), and only a whole pass is a wall to estimate the next from.
-	// A full call's answer is whole whatever it says, so a pack cannot keep the member pending.
+	// A full call's answer is whole whatever it says, so a pack cannot keep the member pending
+	// (a background call's partial answer defers the rest to a question, below).
 	partial := slices.ContainsFunc(res, func(pr packResult) bool {
 		return pr.partial && j.quick[pr.pack] && pr.err == nil && st.current(j, pr.pack)
 	})
-	m.Rest = partial
-	if partial {
+	// A background pass that left files (what no build compiled) waits for a question instead,
+	// unless one came while it ran (the loop no longer yields): the rest then follows at once.
+	rest := !partial && j.bg && slices.ContainsFunc(res, func(pr packResult) bool {
+		return pr.partial && pr.err == nil && st.current(j, pr.pack)
+	})
+	m.Rest, m.Deferred = partial || rest, rest && st.loopBg
+	if partial || rest && !st.loopBg {
 		m.Pending = true
-	} else {
+	}
+	if !partial {
 		if st.passes[j.dir] == 0 {
 			m.FirstWall = wall
 		} else {

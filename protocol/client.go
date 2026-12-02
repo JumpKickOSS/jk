@@ -79,6 +79,26 @@ type StatusResult struct {
 	Workers        *WorkerCounts   `json:"workers,omitempty"`
 	// Network is what jkd has asked each registry host since it started, and any cooldown in force.
 	Network []HostTraffic `json:"network,omitempty"`
+	// Background is work jkd runs or has queued that no job holds: the code graph's exact passes
+	// (after a passing build, the refresh the anchors and the first question read).
+	Background []BackgroundWork `json:"background,omitempty"`
+}
+
+// BackgroundWork is one piece of daemon/status's background work.
+type BackgroundWork struct {
+	// Kind is "graph-pass" (a member's exact pass) or "graph-refresh" (a workspace's walk and
+	// relink, its passes not known at that moment).
+	Kind   string `json:"kind"`
+	Dir    string `json:"dir"`
+	Member string `json:"member,omitempty"`
+	// State is "running" or "queued" (waiting for the workspace's jobs to end, or for another
+	// member's pass).
+	State string `json:"state"`
+	// Since is when it started running (Unix milliseconds; 0 when queued).
+	Since int64 `json:"since,omitempty"`
+	// Unasked: no question asked for it; it yields to the workspace's builds and reads only what
+	// they compiled.
+	Unasked bool `json:"unasked,omitempty"`
 }
 
 // DaemonIdentity names one daemon among several on a machine.

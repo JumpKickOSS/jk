@@ -3,6 +3,7 @@ package graphsvc
 import (
 	"context"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -122,4 +123,50 @@ func (st *wsState) repend(jobs []exactJob) {
 // closed.
 func (st *wsState) yielded(ctx context.Context) bool {
 	return ctx.Err() != nil && st.svc.ctx.Err() == nil
+}
+
+// Work is an exact pass the service runs or has queued, for daemon/status: background work that
+// outlives the build which started it must be visible (JK-6NK8C).
+type Work struct {
+	Root, Member string
+	// Running: the pass runs now (since Started); else it is queued (a background pass waits
+	// for the workspace's jobs to end).
+	Running bool
+	Started time.Time
+	// Background: no question asked for it; it yields to the workspace's builds and reads only
+	// what they compiled (ExtractParams.Background).
+	Background bool
+	// Refreshing: the workspace's lock is held (a walk, a relink): its passes are not known now.
+	Refreshing bool
+}
+
+// Work lists the exact passes running or queued in the loaded workspaces. It never blocks on a
+// workspace busy refreshing: that one is listed as Refreshing.
+func (s *Service) Work() []Work {
+	s.mu.Lock()
+	states := make([]*wsState, 0, len(s.ws))
+	for _, st := range s.ws {
+		states = append(states, st)
+	}
+	s.mu.Unlock()
+	var out []Work
+	for _, st := range states {
+		if !st.mu.TryLock() {
+			out = append(out, Work{Root: st.root, Refreshing: true})
+			continue
+		}
+		for d, m := range st.members {
+			if !m.Pending && !st.running[d] {
+				continue
+			}
+			w := Work{Root: st.root, Member: d, Running: st.running[d], Background: st.loopBg && st.working || !st.working && st.bg}
+			if w.Running {
+				w.Started = st.started[d]
+			}
+			out = append(out, w)
+		}
+		st.mu.Unlock()
+	}
+	slices.SortFunc(out, func(a, b Work) int { return strings.Compare(a.Root+"\x00"+a.Member, b.Root+"\x00"+b.Member) })
+	return out
 }

@@ -45,6 +45,9 @@ type fakeSource struct {
 	fullStarted chan struct{}
 	// alwaysPartial answers partial to every call, as a pack that misreads quick would.
 	alwaysPartial bool
+	// cold are the files a Background call leaves out (answering partial), as the Go pack leaves
+	// a nested module no build compiled.
+	cold []string
 }
 
 func (f *fakeSource) Workspace(ctx context.Context, dir string) (Workspace, error) {
@@ -109,7 +112,7 @@ func (f *fakeSource) fragments(ctx context.Context, pack string, p protocol.Extr
 		if !strings.HasSuffix(path, ".go") && !strings.HasSuffix(path, ".brk") {
 			continue
 		}
-		if p.Quick && slices.Contains(later, path) {
+		if p.Quick && slices.Contains(later, path) || p.Background && slices.Contains(f.cold, path) {
 			partial = true
 			continue
 		}

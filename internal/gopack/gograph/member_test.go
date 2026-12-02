@@ -419,3 +419,64 @@ func TestExtractHostFirst(t *testing.T) {
 		}
 	}
 }
+
+// ExtractBuilt (a call no question asked for) reads the member's own module and leaves a nested
+// module out, partial, unless its last answer still holds; a later Extract reads it, and the
+// next ExtractBuilt reuses that answer (JK-6NK8C: the refresh after a build compiled sentry-go's
+// 17 nested modules from cold after jk test had returned).
+func TestExtractBuiltLeavesNestedModules(t *testing.T) {
+	goBin := needGo(t)
+	root, files := memberTree(t)
+	for p, body := range map[string]string{
+		"nested/go.mod":   "module example.com/nested\n\ngo 1.22\n",
+		"nested/n/n.go":   "package n\n\n// N is in a nested module.\nfunc N() int { return 1 }\n",
+		"nested/n/use.go": "package n\n\n// M calls N.\nfunc M() int { return N() }\n",
+	} {
+		if err := writeTo(root, p, body); err != nil {
+			t.Fatal(err)
+		}
+	}
+	files = append(files, "nested/n/n.go", "nested/n/use.go")
+	ctx := context.Background()
+	m := &Member{GoBin: goBin, Env: offlineEnv, Root: root, Dir: root}
+	modules := func() []string {
+		var out []string
+		for _, p := range m.LastPasses() {
+			if !slices.Contains(out, p.Module) {
+				out = append(out, p.Module)
+			}
+		}
+		return out
+	}
+	bg, err := m.ExtractBuilt(ctx, files, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := byFile(t, bg.Fragments)
+	if !bg.Partial || got["nested/n/n.go"] != nil || got["disc/disc.go"] == nil {
+		t.Errorf("background: partial %v, nested %v, own module %v", bg.Partial, got["nested/n/n.go"] != nil, got["disc/disc.go"] != nil)
+	}
+	if mods := modules(); slices.Contains(mods, "nested") {
+		t.Errorf("the background call ran passes of the nested module: %v", mods)
+	}
+	full, err := m.Extract(ctx, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if full.Partial || byFile(t, full.Fragments)["nested/n/n.go"] == nil {
+		t.Errorf("the full call after it: partial %v, nested read %v", full.Partial, byFile(t, full.Fragments)["nested/n/n.go"] != nil)
+	}
+	if mods := modules(); !slices.Contains(mods, "nested") {
+		t.Errorf("the full call ran no pass of the nested module: %v", mods)
+	}
+	again, err := m.ExtractBuilt(ctx, files, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.Partial || byFile(t, again.Fragments)["nested/n/n.go"] == nil {
+		t.Errorf("a background call after the full one: partial %v, nested answered %v (its answer holds)", again.Partial, byFile(t, again.Fragments)["nested/n/n.go"] != nil)
+	}
+	if mods := modules(); slices.Contains(mods, "nested") {
+		t.Errorf("the nested module's held answer ran passes again: %v", mods)
+	}
+}

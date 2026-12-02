@@ -653,7 +653,9 @@ var GraphEnv = append([]string{"GO*", "CGO_*", "CC", "CXX", "AR", "FC", "PKG_CON
 // (Options.GraphCacheProg), so the export data it needs is what the last jk build compiled.
 // A Quick call runs the host pass alone (gograph.Member.ExtractHost): the files this platform
 // builds, from the export data the build left, partial when the other platforms' and tags'
-// passes would read more. The caller must not modify the fragments: an unchanged nested module
+// passes would read more. A Background call (no question asked: jkd's refresh after a build)
+// reads the member's own module and leaves a nested one whose last answer no longer holds to the
+// next call without it (gograph.Member.ExtractBuilt), partial. The caller must not modify the fragments: an unchanged nested module
 // answers with the same ones again.
 func (p *Pack) ExtractFragments(ctx context.Context, in protocol.ExtractParams) (_ []*graph.Fragment, _ []protocol.Diagnostic, partial bool, _ error) {
 	if in.Tier != "exact" {
@@ -692,7 +694,12 @@ func (p *Pack) ExtractFragments(ctx context.Context, in protocol.ExtractParams) 
 	}
 	m := p.graphMember(member, p.goBinFor(member), env, root, dir)
 	extract := m.Extract
-	if in.Quick {
+	switch {
+	case in.Background:
+		extract = func(ctx context.Context, files []string) (*gograph.Result, error) {
+			return m.ExtractBuilt(ctx, files, in.Quick)
+		}
+	case in.Quick:
 		extract = m.ExtractHost
 	}
 	r, err := extract(ctx, in.Files)
