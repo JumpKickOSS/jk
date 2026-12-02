@@ -6482,7 +6482,7 @@ it (load 2–14 from the suite itself):
 | main (`fea82849`), offline | 49 | 0 | 157 | 126 s |
 | main, `JK_E2E_NETWORK=1` | 157 | 6 | 43 | 682 s |
 | main, network, a 50-character `TMPDIR` (macOS's own length) | 157 | 6 | 43 | 655 s |
-| this branch, network | 163 | 0 | 43 | 633 s |
+| this branch, network (`c4bc1742`; again at `acee95a9`) | 163 | 0 | 43 | 633 s; 564 s |
 | this branch, offline with the build home's seed (`packs/java/test-seed.sh`) | 140 | 5 | 61 | 277 s (with packs/java) |
 
 The six on main: `TestJavaToolchainVerbs` and `TestZeroConfigGoModuleNoHarnessWords` (`jk jdk` and
@@ -6520,3 +6520,11 @@ What never runs on macOS: the tests that read `/proc` or `jcmd` (`TestJavaClient
 `TestJavaHostClosesIdleProcessorLoaders`) and the Linux-only ones (`TestJavaHostMemory`,
 `TestJavaTestsRunInJksLocale`, `TestJavaIdeMatchesOldModel`); on this host also those needing
 Node, gpg, PowerShell or a Gradle distribution, and the opt-in benches and self-host tests.
+
+**Gate** (`scripts/ci/gate.sh assemble guard checks suites selfhost`, tip `acee95a9`, load 14–23 at
+start): assemble 6 s, guard 61 s, suites 298 s, self-host 73 s passed; checks failed once on
+`TestDevStopsWithoutItsClient` (a dev session's processes outlived it, load 23; the branch touches
+no dev code; it passed 3 of 3 alone under `-race -short`) and passed on a rerun (178 s). Self-host:
+cold 37.8 s (load 8.3), no-op 0.117 s, settled no-op 0.086 s (plan 17 ms), body edit 0.39 s, ABI
+edit 10.7 s (load 7.1): within the last entries' 36.7–37.3 / 0.10–0.14 / 0.41–0.45 / 10.1–10.6 s
+but for the cold build and ABI edit, 0.5 s and 0.1 s above at a load of 7–8.
