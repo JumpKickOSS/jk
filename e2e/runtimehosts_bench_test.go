@@ -709,7 +709,8 @@ func TestRuntimeHostsJkd(t *testing.T) {
 		if r := e.jk(tree, build...); r.code != 0 {
 			t.Fatalf("teaching build: %s", r)
 		}
-		if r := e.jk(tree, "-O", "jsonl", "test", "--continue"); r.code != 0 && r.code != 4 {
+		// A red suite still teaches (exit 1 or 4: tests failed; the harness fails some of jk's own).
+		if r := e.jk(tree, "-O", "jsonl", "test", "--continue"); r.code != 0 && r.code != 1 && r.code != 4 {
 			t.Fatalf("teaching test run: %s", r)
 		}
 		traceMark("end teach")
