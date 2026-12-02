@@ -86,7 +86,7 @@ if [ "${2:-}" = --stop ]; then
         pid=$(tr -dc 0-9 < "$f")
         [ -n "$pid" ] || continue
         # Only a process whose environment names this home is ours to stop.
-        if tr '\0' ' ' < "/proc/$pid/environ" 2>/dev/null | grep -q "JK_HOME=$h "; then
+        if [ -r "/proc/$pid/environ" ] && tr '\0' ' ' < "/proc/$pid/environ" | grep -q "JK_HOME=$h "; then
             kill "$pid" 2>/dev/null || true
         elif [ ! -d /proc ] && ps -E -p "$pid" -o command= 2>/dev/null | grep -q "JK_HOME=$h "; then
             kill "$pid" 2>/dev/null || true
