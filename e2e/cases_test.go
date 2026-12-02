@@ -135,7 +135,10 @@ func TestManyTestCases(t *testing.T) {
 	// 4-byte sort order, two bitsets), which the collector lets reach about twice that before it
 	// runs: 57 to 68 bytes a case measured, on the workstation and CI's runners alike, the most
 	// under load.
-	bounds := !testing.Short() && !raceEnabled
+	// Not inside TestRepository's build of this repository (nestedEnv): that run shares the
+	// runner with the suite that started it, which holds the bounds itself (on CI's 4-vCPU
+	// slow-test runner the nested -O jsonl leg grew 35 MiB over its plain run, the outer one 27).
+	bounds := !testing.Short() && !raceEnabled && os.Getenv(nestedEnv) == ""
 	if limit := caseGrowthLimit(n); bounds && growth > limit {
 		t.Errorf("jkd grew %s for %d cases (%.0f bytes per case), want at most %s", mib(growth), n, perCase, mib(limit))
 	}
