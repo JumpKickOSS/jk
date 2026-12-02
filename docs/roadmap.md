@@ -566,7 +566,10 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   working directory in 8.3 short names (the runners' TEMP) found no file in the graph, and pruning
   a run whose record a background sync held failed; both fixed and proved on the Windows test host
   with a short-name TEMP, where the whole e2e suite passes. The macOS e2e job had run nothing and
-  passed (bash 3.2). CI green on the tagged commit is still to be shown by a run.
+  passed (bash 3.2). Branch `cired2`: the follow-up run's failures were test bounds and timings
+  on loaded runners and a workflow that skipped the self-host gate when one java-job test failed;
+  a slow Kotlin compile on CI is still unexplained. CI green on the tagged commit is still to be
+  shown by a run.
 - **Release engineering: partly.** Done and run here: LICENSE, NOTICE, SECURITY.md (three gaps
   closed at the integration: downgrade protection, the signing passphrase, pprof; three more on
   `safety`: MCP path confinement, decisions for outward jobs with an allow-list on `POST /api/jobs`,

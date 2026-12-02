@@ -2575,12 +2575,24 @@ too). CI: `e2e.sh` ran nothing on macOS and passed (bash 3.2's empty array under
 macOS and Windows checks leave e2e to the e2e job; `test-seed.sh` seeds Groovy 6.0.0. Tests: a
 test's temp directory is removed after its daemon stops; the case test's `-O jsonl` bound is
 measured against the plain run from a returned heap; `TestRepository` 30 minutes;
-`TestJavaFreshFactsKotlin` and `RepoGroupSilentTest` no longer depend on a runner's speed or its
-`~/.m2/settings.xml`. Reproduced and verified on the Windows test host with a short-name TEMP
+`RepoGroupSilentTest` no longer depends on the runner's `~/.m2/settings.xml` (`TestJavaFreshFactsKotlin`
+failed again; branch `cired2`). Reproduced and verified on the Windows test host with a short-name TEMP
 (the whole e2e suite and the short unit suites pass there) and on the macOS test host (e2e and
 the Java pack's Go suites). Not verified until GitHub runs it: the macOS and Windows checks
 without e2e, the Linux slow and java-pack jobs, and the network, battery and self-host jobs,
 which no daily run has reached yet.
+
+**The follow-up run's failures (branch `cired2`, JK-Z41VH, 2026-12-02).** Run 46845184128 on
+`3d56f7e8` (`e2e/BENCH.md`, "Branch `cired2`"): the case test's `-O jsonl` bound did not allow
+for what the 8 MiB cap on held cases costs in resident memory (jkd held to the cap; it now logs
+`heldPeakBytes` and the test checks the cap itself), and that failure also failed
+`TestRepository`'s nested build; `TestJavaHungTestIsNamed`'s 3 s window cut a starved JVM before
+its test started; a Windows graphsvc test raced its own first index; the Windows e2e job's
+performance gate judged a cold standard-library compile against a fixed 30 s (now also against
+go alone on the runner); the batteries, network and self-host jobs were skipped by `needs: java`
+(they now run when the pack was assembled). Still unexplained: `TestJavaFreshFactsKotlin`'s
+compile outlasting 30 s in the java job (0.6 s here, 3.7 s on four loaded CPUs); its next failure
+logs jkd's log.
 
 **jk-examples at its upstream main; Android refused (branch `examples2`, worker S68, JK-QD2T3,
 JK-SEGFA, 2026-12-01).** `TestJavaDayOneExamples` runs each scenario in a subtest of its own from a

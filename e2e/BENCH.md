@@ -6822,3 +6822,24 @@ importing a 4,000-function package; fails on main: a compile of that package 0.3
 `jk test` returned; passes in 13 s with the question at the end exact),
 `TestBackgroundPassLeavesTheColdRestToAQuestion` (typed and wire, and across a restart),
 `TestWorkListsThePasses`, `TestExtractBuiltLeavesNestedModules`, `TestStatus`.
+
+## Branch `cired2`: the follow-up CI run's failures (2026-12-02, worker cired2, JK-Z41VH)
+
+The run started by hand on main `3d56f7e8` with `selfhost=true` (run 46845184128), read job by
+job. Passing: the Linux and macOS checks, the guard, the pack's own suite, e2e on macOS. Local
+reproductions on the workstation: `taskset -c 0-3`, with 6 to 20 spinning processes pinned to the
+same four CPUs where a failure looked load-shaped.
+
+| job | test | cause | fix | verified |
+|---|---|---|---|---|
+| e2e (ubuntu), slow, java pack | `TestManyTestCases` (`-O jsonl` leg; `cases_test.go:172`; the `mcp_test.go:195` line beside it is `TestMCPOverStdio`'s expected compile error, a passing test) | test: the bound allowed 16 MiB + 16 B a case over the plain run; the runners measured 24.3, 27.3 and 34.9 MiB over | jkd logs `heldPeakBytes` with each finished job; the test holds the leg to the cap itself (8 MiB and one event) and its resident growth to plain + 40 MiB + 16 B a case (holding every case unsent would be about 70 MiB resident for 200,000); the million-case bound 48 → 56 B a case | four CPUs, 20 spinners: 22.4 MiB over the plain run (failed the old bound) with the job holding 8,389,251 bytes at most, its emitter waiting 208 times, never giving up on the client; with the change: passed, held 8.0 MiB, 17.1 MiB over. The million-case bound failed once here at 68 B a case (6 spinners); live heap per case is about 21 B (the journal's 16-byte entry, its sort order, two bitsets: a heap profile at the peak, 19 MB in `journal.(*entries).add` for a million cases) |
+| slow | `TestRepository` | not a timeout: the build it makes of this repository exited 4 after 9m29s because the nested e2e suite's `TestManyTestCases` failed the old `-O jsonl` bound (35 MiB over, beside the outer suite) | the case test's resident bounds are off inside that nested run (`JK_E2E_NESTED`); the outer suite holds them; the held-cap check stays | the nested case test is the same code as above; `TestRepository` itself needs the run |
+| java pack | `TestJavaHungTestIsNamed` | test: a 3 s `idle-timeout` (taken as written, not load-stretched) cut the test JVM while it was still loading JUnit's launcher (0.7 s of CPU in 3.8 s), before `spinsForever` started | 20 s | here: passes (22.5 s) |
+| java pack | `TestJavaFreshFactsKotlin` | **unexplained**: the fresh-facts compile of the fixture's Kotlin outlasted ten asks (30 s); the rename's build after it took 23.7 s. Here 0.59 s idle, 3.66 s on four CPUs with 20 spinners | the asks go on for two minutes; a compile over 10 s logs the end of jkd's log | here: passes; why CI's compile is ten times the loaded workstation's needs the next run's log |
+| java pack | `waveb_test.go:559/565`, `FAIL build javagraph` | expected output of passing tests (`TestMCPMergedToolsOnJava`, `TestJavaFreshFactsOnAsk`) | none | the log |
+| checks (windows) | `TestAnswerAfterABuildWaitsForThePass` | test: the question's own first index outlasted the 300 ms after which the fake pass lands, so the pass landed before the question waited (no "waited" note; exact where not wanted) | the tree is indexed before the question | not reproduced here (old and new pass under `-race` on one CPU with 8 spinners); needs the run |
+| e2e (windows) | the performance gate (every test passed) | `go.tiny.first-build.wall` 50.6 s against 30 s (44 s in the run before; Linux 9 s, macOS 13 s, the loaded java job 39 s). Each test has a cold build cache: that build compiles the standard library | `TestTinyBuild` measures go build and go test from a cold cache of their own (`go.tiny.first-build.go-alone.wall`); perfgate's new `against`/`ratio` lets the budget be 1.5 times that | here jk took 1.0–1.4 times go alone (2.8 s against 2.6; 7.8 against 5.7 at load 17; 14.7 against 14.7 on four busy CPUs); Windows' go alone is unmeasured until the run |
+| batteries, network, self-host | skipped | `needs: java` with the default success condition, and the pack uploaded only after the java job's tests: one failed e2e test hid all three, the self-host gate among them | the pack is uploaded right after assembly, the job sets `outputs.pack`, the three run on `!cancelled() && needs.java.outputs.pack == 'ready'` | `actionlint` clean; needs the run |
+
+Unproven until a CI run: every row's CI side; the Windows graphsvc fix and the Windows
+go-alone figure especially, and the cause of the slow Kotlin compile in the java job.
