@@ -208,7 +208,8 @@ func TestBackgroundPassLeavesTheColdRestToAQuestion(t *testing.T) {
 			root := t.TempDir()
 			writeTree(t, root, fixture)
 			src := &fakeSource{root: root, exact: true, typed: typed, cold: []string{"b.go"}}
-			s := New(Config{StateDir: t.TempDir(), IdleUnload: -1, SweepEvery: -1}, src)
+			state := t.TempDir()
+			s := New(Config{StateDir: state, IdleUnload: -1, SweepEvery: -1}, src)
 			t.Cleanup(func() { s.Close() })
 			v, ran, err := s.Background(ctx, root)
 			if err != nil || !ran {
@@ -248,6 +249,15 @@ func TestBackgroundPassLeavesTheColdRestToAQuestion(t *testing.T) {
 			}
 			if v.Tier != "mixed" || len(v.Passes) != 1 || !v.Passes[0].Deferred || !strings.Contains(v.Note, "waits for a question") {
 				t.Errorf("after the background pass: tier %q passes %+v note %q", v.Tier, v.Passes, v.Note)
+			}
+			// A new daemon reads the deferral from the table: no exact tier claimed for the rest.
+			if err := s.Close(); err != nil {
+				t.Fatal(err)
+			}
+			s = New(Config{StateDir: state, IdleUnload: -1, SweepEvery: -1}, src)
+			t.Cleanup(func() { s.Close() })
+			if stat, err := s.Status(ctx, root); err != nil || len(stat.Members) != 1 || !stat.Members[0].Pending || !stat.Members[0].Pass.Deferred {
+				t.Errorf("a new daemon's status after the deferral: %+v err %v", stat.Members, err)
 			}
 			v, err = s.Settled(ctx, root) // a question
 			if err != nil {

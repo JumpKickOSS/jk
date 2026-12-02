@@ -92,9 +92,9 @@ type memberRec struct {
 	Rest bool `json:"-"`
 	// Deferred: a background pass (no question asked) landed what the builds compiled and left
 	// the rest, which a cold compile would read (ExtractParams.Background: the Go pack's nested
-	// modules), for the next question: Service.refresh makes the member pending again. Not
-	// persisted, as Rest.
-	Deferred bool `json:"-"`
+	// modules), for the next question: Service.refresh makes the member pending again.
+	// Persisted: a new daemon's table must not claim the exact tier for what was left.
+	Deferred bool `json:"deferred,omitempty"`
 }
 
 // table is the persisted state beside a snapshot (table.json).
@@ -1608,7 +1608,7 @@ func (st *wsState) view() View {
 		if p, ok := st.progress(d, now); ok {
 			v.Pending = append(v.Pending, d)
 			v.Passes = append(v.Passes, p)
-			v.rest = v.rest && m.Rest
+			v.rest = v.rest && (m.Rest || m.Deferred)
 		}
 		if m.Err != "" {
 			if v.Failed == nil {
@@ -1777,7 +1777,7 @@ func (st *wsState) status(w Workspace) Status {
 			ms.Tiers = append(ms.Tiers, "exact")
 		}
 		if r := st.members[d]; r != nil {
-			ms.Pending = r.Pending || st.running[d]
+			ms.Pending = r.Pending || st.running[d] || r.Deferred // a deferred rest: not exact yet
 			ms.ExactAt, ms.ExactWall, ms.ExactErr, ms.Diagnostics = r.ExactAt, r.ExactWall, r.Err, r.Diagnostics
 			if p, ok := st.progress(d, time.Now()); ok {
 				ms.Pass, ms.Progress = p, "exact pass "+p.String()
