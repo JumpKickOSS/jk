@@ -3,6 +3,7 @@ package osfile
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -75,9 +76,14 @@ func TestKernelPath(t *testing.T) {
 		t.Skip("no links here:", err)
 	}
 	real, _ := filepath.EvalSymlinks(filepath.Join(base, "out"))
-	got := KernelPath(base + "/ws/l/../secret")
-	if want := filepath.Join(real, "secret"); got != want {
-		t.Fatalf("KernelPath = %s, want %s", got, want)
+	want := filepath.Join(real, "secret")
+	if runtime.GOOS == "windows" {
+		want = filepath.Join(base, "ws", "secret") // Windows drops `..` by the text, then walks
+	}
+	for _, p := range []string{base + "/ws/l/../secret", filepath.Join(base, "ws", "l") + string(filepath.Separator) + ".." + string(filepath.Separator) + "secret"} {
+		if got := KernelPath(p); got != want {
+			t.Fatalf("KernelPath(%s) = %s, want %s", p, got, want)
+		}
 	}
 	if got := KernelPath(base + "/ws/sub/../x"); got != filepath.Join(base, "ws", "x") {
 		t.Fatalf("no link: %s", got)

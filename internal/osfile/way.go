@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -76,10 +77,16 @@ func allowed(link string, allow []string) bool {
 	return false
 }
 
-// KernelPath is absolute p as a POSIX kernel walks it: each `..` steps up from where the links
-// before it lead, not from the text before it. On Windows, whose paths drop `..` by their text
-// first, it is only stricter.
+// KernelPath is absolute p as the system opens it. A POSIX kernel walks it: each `..` steps up
+// from where the links before it lead, not from the text before it. Windows takes each `..` off
+// the text before it walks (Win32 path normalization, for symbolic links and junctions alike:
+// `ws\l\..\x` opens ws\x whatever l leads to), so there it is the cleaned path: following the
+// link first would judge a path Windows never opens (`l\..\..\x`, l a link to a directory two
+// levels down inside the workspace, would be judged inside while Windows opens x beside it).
 func KernelPath(p string) string {
+	if runtime.GOOS == "windows" {
+		return filepath.Clean(p)
+	}
 	vol := filepath.VolumeName(p)
 	cur := vol + string(filepath.Separator)
 	for _, seg := range strings.Split(p[len(vol):], string(filepath.Separator)) {
