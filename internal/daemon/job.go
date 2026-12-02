@@ -84,7 +84,7 @@ func (j *Job) Emit(e protocol.JobEvent) {
 		return
 	}
 	j.appendLocked(e)
-	if j.outBytes > maxJobOutputBytes && transient(e) {
+	if j.outBytes > maxJobOutputBytes && (transient(e) || lingering(j, e)) {
 		j.awaitStreamsLocked()
 	}
 }
@@ -148,7 +148,7 @@ func (j *Job) appendLocked(e protocol.JobEvent) (int64, protocol.JobEvent) {
 	q := quiet(e)
 	j.log.append(raw, isCase && q)
 	j.logBytes += int64(len(raw))
-	if transient(e) {
+	if transient(e) || lingering(j, e) {
 		if q {
 			j.passed = append(j.passed, seq)
 		} else {
@@ -180,8 +180,27 @@ var maxJobOutputBytes int64 = 8 << 20
 // (guava's suites of suites report half a million). Outermost containers stay, for a dashboard
 // that joins a job in flight.
 func transient(e protocol.JobEvent) bool {
-	_, isOutput := e.(*protocol.Output)
-	return isOutput || quiet(e)
+	switch e.(type) {
+	case *protocol.Output, *protocol.SidecarOutput, *protocol.AppOutput:
+		return true
+	}
+	return quiet(e)
+}
+
+// lingering says whether e may be let go in a dev session's job, which runs a build on every
+// change for as long as it lives: every event but the session's own (its processes' lifecycle,
+// readiness) and the job's first and last. A build's events then cost the session's memory only
+// until a late attacher would have had them, as output lines do in any job.
+func lingering(j *Job, e protocol.JobEvent) bool {
+	if j.Verb != protocol.VerbDev {
+		return false
+	}
+	switch e.(type) {
+	case *protocol.JobStarted, *protocol.JobFinished, *protocol.SidecarStarted, *protocol.SidecarReady, *protocol.SidecarExited,
+		*protocol.AppStarted, *protocol.AppExited, *protocol.DevReady:
+		return false
+	}
+	return true
 }
 
 // quiet says whether e is a passed or skipped case or a quiet nested container: let go as soon as

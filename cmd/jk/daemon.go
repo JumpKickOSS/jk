@@ -153,7 +153,7 @@ func (c *client) commands() []*args.Command {
 	cmds = append(cmds, c.agentCommands()...)
 	cmds = append(cmds, c.opsCommands()...)
 	cmds = append(cmds, c.toolchainCommand())
-	cmds = append(cmds, c.watchCommand())
+	cmds = append(cmds, c.watchCommand(), c.devCommand())
 	cmds = append(cmds, c.selfCommand())
 	cmds = append(cmds, c.packCommand())
 	cmds = append(cmds, c.shellCommands()...)

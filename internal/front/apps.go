@@ -3,14 +3,13 @@ package front
 import (
 	"context"
 	"fmt"
-	"net"
 	"os"
 	"regexp"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"jumpkick.build/jk/internal/devloop"
 	"jumpkick.build/jk/internal/mcp/tools"
 	"jumpkick.build/jk/internal/minenv"
 	"jumpkick.build/jk/internal/proc"
@@ -61,12 +60,6 @@ func (a *app) tail() []string {
 	defer a.mu.Unlock()
 	return append([]string(nil), a.lines...)
 }
-
-// The port an app says it listens on: a host:port (or :port) first, else "port 8080".
-var (
-	hostPortRE = regexp.MustCompile(`(?:localhost|[0-9]{1,3}(?:\.[0-9]{1,3}){3}|\[[0-9a-fA-F:]*\]|\*|\s|^)?:([0-9]{2,5})\b`)
-	portWordRE = regexp.MustCompile(`(?i)\bport\b\D{0,3}([0-9]{2,5})\b`)
-)
 
 func newApps(m *mcpBackends) *apps { return &apps{m: m, by: map[string]*app{}} }
 
@@ -163,9 +156,9 @@ func (s *apps) startApp(ctx context.Context, r tools.AppRequest) (string, bool, 
 		case <-time.After(150 * time.Millisecond):
 		}
 		if port == 0 {
-			port = loggedPort(a.tail())
+			port = devloop.LoggedPort(a.tail())
 		}
-		if port > 0 && answers(port) {
+		if port > 0 && devloop.PortAnswers(port) {
 			return fmt.Sprintf("READY: %s answers on port %d (pid %d, %s)\n%s", out.Run.Program, port, p.PID(),
 				time.Since(a.start).Round(10*time.Millisecond), lastLines(a.tail(), 10)), false, nil
 		}
@@ -178,30 +171,6 @@ func (s *apps) startApp(ctx context.Context, r tools.AppRequest) (string, bool, 
 				port, wait, lastLines(a.tail(), 30)), true, nil
 		}
 	}
-}
-
-func loggedPort(lines []string) int {
-	for i := len(lines) - 1; i >= 0 && i >= len(lines)-200; i-- {
-		for _, re := range []*regexp.Regexp{hostPortRE, portWordRE} {
-			if m := re.FindStringSubmatch(lines[i]); m != nil {
-				if n, err := strconv.Atoi(m[1]); err == nil && n > 0 && n < 65536 {
-					return n
-				}
-			}
-		}
-	}
-	return 0
-}
-
-func answers(port int) bool {
-	for _, host := range []string{"127.0.0.1", "::1"} {
-		c, err := net.DialTimeout("tcp", net.JoinHostPort(host, strconv.Itoa(port)), 200*time.Millisecond)
-		if err == nil {
-			_ = c.Close()
-			return true
-		}
-	}
-	return false
 }
 
 func lastLines(lines []string, n int) string {

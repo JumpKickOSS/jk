@@ -463,6 +463,9 @@ func (c *client) runJobAt(ctx context.Context, inv *args.Invocation, verb, title
 			params.Args, _ = json.Marshal(map[string][]string{"args": pos})
 		}
 	}
+	if verb == protocol.VerbDev {
+		params.Args = devArgs(inv)
+	}
 	var outcome protocol.JobOutcome
 	submitStart := time.Now()
 	err = conn.Call(callCtx, "job/submit", params, &outcome)

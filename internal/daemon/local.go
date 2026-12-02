@@ -161,6 +161,10 @@ func (j *Job) Summary() protocol.JobSummary {
 	return protocol.JobSummary{Job: j.ID, Verb: j.Verb, Dir: j.Dir, State: protocol.JobFinishedState, Since: j.start.UnixMilli()}
 }
 
+// Stopping is closed when the daemon begins to stop: a runner that would otherwise run until
+// cancelled (a dev session) ends then, so a drain does not wait for it.
+func (j *Job) Stopping() <-chan struct{} { return j.d.stopping }
+
 // Recorded is the job's journal record handle (build number, files); nil when not recorded.
 func (j *Job) Recorded() Recording { return j.rec }
 

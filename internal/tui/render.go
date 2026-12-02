@@ -91,6 +91,9 @@ func NewRenderer(o Options) Renderer {
 	if d.Machine {
 		return newMachine(o)
 	}
+	if o.Verb == protocol.VerbDev {
+		return newDev(o)
+	}
 	animate := d.Out.Terminal && !d.NoProgress && !o.Quiet && !o.Verbose
 	if animate && d.Out.Live && d.Out.ANSI {
 		return newLive(o)

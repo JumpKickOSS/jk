@@ -1,0 +1,289 @@
+//go:build unix
+
+package e2e
+
+import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"testing"
+	"time"
+)
+
+// devSession is one `jk dev -O jsonl` under test: its events as they arrive.
+type devSession struct {
+	t    *testing.T
+	cmd  *exec.Cmd
+	mu   sync.Mutex
+	evs  []map[string]any
+	raw  strings.Builder
+	done chan error
+}
+
+func startDev(t *testing.T, e *env, dir string, extraEnv ...string) *devSession {
+	t.Helper()
+	cmd := exec.Command(filepath.Join(bin, exe("jk")), "dev", "-O", "jsonl", "--debounce-ms", "100")
+	cmd.Dir = dir
+	cmd.Env = append(append([]string{}, e.vars...), extraEnv...)
+	if err := e.checkEnv(cmd.Env); err != nil {
+		t.Fatal(err)
+	}
+	// A process group of its own, as a shell's background job: the interrupt below reaches jk only.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &devSession{t: t, cmd: cmd, done: make(chan error, 1)}
+	cmd.Stderr = &lockedWriter{mu: &s.mu, b: &s.raw}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = cmd.Process.Kill() })
+	go func() {
+		sc := bufio.NewScanner(out)
+		sc.Buffer(make([]byte, 1<<20), 1<<20)
+		for sc.Scan() {
+			var m map[string]any
+			s.mu.Lock()
+			s.raw.WriteString(sc.Text() + "\n")
+			if json.Unmarshal(sc.Bytes(), &m) == nil {
+				s.evs = append(s.evs, m)
+			}
+			s.mu.Unlock()
+		}
+		s.done <- cmd.Wait()
+	}()
+	return s
+}
+
+func (s *devSession) count(typ string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := 0
+	for _, e := range s.evs {
+		if e["type"] == typ {
+			n++
+		}
+	}
+	return n
+}
+
+func (s *devSession) waitFor(what string, cond func() bool) {
+	s.t.Helper()
+	deadline := time.Now().Add(3 * time.Minute)
+	for !cond() {
+		if time.Now().After(deadline) {
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			s.t.Fatalf("no %s:\n%s", what, s.raw.String())
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// pids are every pid the session named: app-started, sidecar-started, and the sidecar's child
+// it printed ("child <pid>").
+func (s *devSession) pids() []int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []int
+	for _, e := range s.evs {
+		switch e["type"] {
+		case "app-started", "sidecar-started":
+			out = append(out, int(e["pid"].(float64)))
+		case "sidecar-output":
+			if l, _ := e["line"].(string); strings.HasPrefix(l, "child ") {
+				n, _ := strconv.Atoi(strings.TrimPrefix(l, "child "))
+				out = append(out, n)
+			}
+		}
+	}
+	return out
+}
+
+func (s *devSession) index(typ string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i, e := range s.evs {
+		if e["type"] == typ {
+			return i
+		}
+	}
+	return -1
+}
+
+func (s *devSession) text() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.raw.String()
+}
+
+func alive(pid int) bool {
+	err := syscall.Kill(pid, 0)
+	return err == nil || err == syscall.EPERM
+}
+
+// assertGone waits a moment for every pid to be gone, and fails naming the ones that are not
+// (killing them, so nothing outlives the test).
+func assertGone(t *testing.T, pids []int, log string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		var left []int
+		for _, p := range pids {
+			if alive(p) && !zombie(p) {
+				left = append(left, p)
+			}
+		}
+		if len(left) == 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			for _, p := range left {
+				_ = syscall.Kill(p, syscall.SIGKILL)
+			}
+			t.Fatalf("processes outlived the session: %v\n%s", left, log)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// zombie reports a process that has exited and waits for its parent (Linux /proc; elsewhere no).
+func zombie(pid int) bool {
+	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
+	if err != nil {
+		return false
+	}
+	f := strings.Fields(string(b))
+	return len(f) > 2 && f[2] == "Z"
+}
+
+func freeTCPPort(t *testing.T) int {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	return l.Addr().(*net.TCPAddr).Port
+}
+
+func get(url string) string {
+	c := &http.Client{Timeout: 2 * time.Second}
+	r, err := c.Get(url)
+	if err != nil {
+		return "error: " + err.Error()
+	}
+	defer r.Body.Close()
+	b, _ := io.ReadAll(r.Body)
+	return string(b)
+}
+
+// devFixture is the devapp fixture with its jk.toml naming port: a command sidecar (a shell that
+// starts a child of its own and says so) held before the app by its readiness pattern, and the app
+// ready when its URL answers.
+func devFixture(t *testing.T, port int) string {
+	dir := fixture(t, "devapp")
+	write(t, filepath.Join(dir, "jk.toml"), fmt.Sprintf(`name = "devapp"
+
+[dev]
+ready = "http://localhost:%d/"
+
+[dev.sidecars]
+db = { command = ["sh", "-c", "sleep 600 & echo child $!; sleep 0.3; echo db is listening; wait"], ready-pattern = "listening", run-before = true }
+`, port))
+	return dir
+}
+
+// TestDev runs jk dev on a Go program with a command sidecar: the sidecar is ready before the app
+// starts, the app gets the caller's environment without jk's secrets, an edit is served after the
+// rebuild, a broken edit leaves the app up, and Ctrl-C stops the app and the sidecar with its
+// child (asserted by pid) and exits 130.
+func TestDev(t *testing.T) {
+	e := newEnv(t)
+	port := freeTCPPort(t)
+	dir := devFixture(t, port)
+	url := fmt.Sprintf("http://127.0.0.1:%d/", port)
+	s := startDev(t, e, dir, "PORT="+strconv.Itoa(port), "DEV_MARK=from-the-shell", "JK_REPO_CENTRAL_TOKEN=s3cret-value")
+	s.waitFor("dev-ready", func() bool { return s.count("dev-ready") == 1 })
+	if a, r := s.index("app-started"), s.index("sidecar-ready"); a < r || r < 0 {
+		t.Fatalf("the app started (event %d) before the run-before sidecar was ready (event %d):\n%s", a, r, s.text())
+	}
+	if got := get(url); got != "hello v1 from-the-shell []\n" {
+		t.Fatalf("GET %s = %q", url, got)
+	}
+	main := filepath.Join(dir, "main.go")
+	src := readFile(t, main)
+	write(t, main, strings.Replace(src, "hello v1", "hello v2", 1))
+	s.waitFor("the restart", func() bool { return s.count("dev-ready") == 2 })
+	if got := get(url); got != "hello v2 from-the-shell []\n" {
+		t.Fatalf("after the edit GET %s = %q", url, got)
+	}
+	if s.count("app-exited") != 1 || s.count("app-started") != 2 || s.count("sidecar-started") != 1 {
+		t.Fatalf("a restart restarts the app alone:\n%s", s.text())
+	}
+	write(t, main, strings.Replace(src, "const greeting = \"hello v1\"", "const greeting = \"hello v1\" +", 1))
+	s.waitFor("the failed build", func() bool { return strings.Contains(s.text(), "the app keeps running") })
+	if got := get(url); got != "hello v2 from-the-shell []\n" {
+		t.Fatalf("after a broken edit GET %s = %q (the running app should stay up)", url, got)
+	}
+	pids := s.pids()
+	if len(pids) != 4 { // the sidecar, its child, two apps
+		t.Fatalf("pids %v:\n%s", pids, s.text())
+	}
+	if err := s.cmd.Process.Signal(os.Interrupt); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-s.done:
+		if ee, ok := err.(*exec.ExitError); !ok || ee.ExitCode() != 130 {
+			t.Fatalf("jk dev ended with %v after Ctrl-C, want exit 130:\n%s", err, s.text())
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatalf("jk dev did not stop on Ctrl-C:\n%s", s.text())
+	}
+	assertGone(t, pids, s.text())
+	if strings.Contains(s.text(), "s3cret-value") {
+		t.Fatal("jk's own secret reached the stream")
+	}
+}
+
+// A dev session ends with every process it started when its client goes away without a word
+// (killed), and when jkd stops.
+func TestDevStopsWithoutItsClient(t *testing.T) {
+	e := newEnv(t)
+	for _, how := range []string{"client killed", "jkd stopped"} {
+		t.Run(how, func(t *testing.T) {
+			port := freeTCPPort(t)
+			dir := devFixture(t, port)
+			s := startDev(t, e, dir, "PORT="+strconv.Itoa(port))
+			s.waitFor("dev-ready", func() bool { return s.count("dev-ready") == 1 })
+			pids := s.pids()
+			if how == "client killed" {
+				_ = s.cmd.Process.Kill()
+			} else {
+				r := e.jk(dir, "daemon", "stop")
+				if r.code != 0 {
+					t.Fatalf("jk daemon stop: %s", r)
+				}
+			}
+			select {
+			case <-s.done:
+			case <-time.After(30 * time.Second):
+				t.Fatalf("jk dev did not end:\n%s", s.text())
+			}
+			assertGone(t, pids, s.text())
+		})
+	}
+}
