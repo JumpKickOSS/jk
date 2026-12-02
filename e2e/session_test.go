@@ -48,8 +48,8 @@ import (
 //	JK_E2E_SESSION_REDO=1          run again the arms the results already hold for this tip
 //	JK_E2E_SESSION_TIP=<commit>    the tip the results are recorded for (default: git rev-parse HEAD)
 //	JK_E2E_SESSION_LOCK=<file>     held (flock) for each arm: one heavy run at a time on a shared box
-//	JK_E2E_SESSION_IDLE_LOAD=<n>   each arm waits up to four minutes for the one-minute load to fall
-//	                               below n (default 1.0) and records what it started at
+//	JK_E2E_SESSION_IDLE_LOAD=<n>   each arm waits up to two minutes for the one-minute load to fall
+//	                               below n (default 1.5) and records what it started at
 //	JK_E2E_MAVEN, JK_E2E_JDKS, JK_E2E_SCOREBOARD_REF_MIRROR as for TestRealProjects
 //	JK_E2E_SESSION=<work dir> go test ./e2e -run 'TestSessionSeriesTable$' -v   (the tables, from the results)
 //
@@ -143,7 +143,7 @@ type sessArm struct {
 	Machine string `json:"machine"`
 	CPUs    int    `json:"cpus"`
 	When    string `json:"when"`
-	// StartLoad is the one-minute load when the arm began, after waiting up to four minutes for
+	// StartLoad is the one-minute load when the arm began, after waiting up to two minutes for
 	// it to fall below JK_E2E_SESSION_IDLE_LOAD (WaitedS).
 	StartLoad float64     `json:"startLoad"`
 	WaitedS   float64     `json:"waitedS"`
@@ -667,15 +667,15 @@ func sessMavenVersion(mvn string) string {
 	return "(version unread)"
 }
 
-// sessWaitIdle waits up to four minutes for the one-minute load to fall below the idle load;
+// sessWaitIdle waits up to two minutes for the one-minute load to fall below the idle load;
 // the load it started at and how long it waited.
 func sessWaitIdle() (float64, float64) {
-	idle := 1.0
+	idle := 1.5
 	if v, err := strconv.ParseFloat(os.Getenv("JK_E2E_SESSION_IDLE_LOAD"), 64); err == nil {
 		idle = v
 	}
 	t0 := time.Now()
-	for load1() >= idle && time.Since(t0) < 4*time.Minute {
+	for load1() >= idle && time.Since(t0) < 2*time.Minute {
 		time.Sleep(5 * time.Second)
 	}
 	return load1(), time.Since(t0).Seconds()
@@ -924,7 +924,8 @@ func sessJudge(st *sessStep, arm, step string) {
 	compiled := func() bool {
 		switch arm {
 		case "jk":
-			return strings.Contains(st.Work, "compile")
+			// The Java pack's compile steps, the Go pack's build (a go build of the module).
+			return strings.Contains(st.Work, "compile") || strings.Contains(st.Work, "(build ")
 		case "maven":
 			return !strings.HasPrefix(st.Work, "compiled 0 ")
 		case "gradle":

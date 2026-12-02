@@ -128,6 +128,8 @@ export JK_E2E_MAVEN=$scratch/apache-maven-3.9.11 JK_E2E_JDKS=$scratch/jdks
 export JK_E2E_SESSION_LOCK=/var/tmp/jkd-heavy.lock
 ${arms:+export JK_E2E_SESSION_ARMS=$arms}
 unset JK_HOME JK_STORE_DIR
+export TMPDIR=$scratch/tmp
+mkdir -p \$TMPDIR
 mkdir -p \$JK_E2E_SESSION
 go test . -count=1 -timeout 0 -v -run 'TestSessionSeries/${run:-.*}\$'
 echo "SESSION SERIES DONE exit \$?"
