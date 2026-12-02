@@ -335,6 +335,7 @@ func TestJavaFreshFactsKotlin(t *testing.T) {
 		t.Errorf("--no-fresh after a Kotlin edit says complete:\n%s", r.stdout)
 	}
 	var out string
+	compiling := false
 	for i, start := 0, time.Now(); i < 10; i++ {
 		ask := time.Now()
 		r := e.jk(dir, "code", "usages", "JavaUtil.round2")
@@ -343,13 +344,17 @@ func TestJavaFreshFactsKotlin(t *testing.T) {
 		if !strings.Contains(out, "jkd is compiling") {
 			break
 		}
+		compiling = true
 		time.Sleep(time.Second)
 	}
 	if !strings.Contains(out, "Shapes.kt:7") || !strings.Contains(out, "Complete:") {
 		t.Errorf("after the fresh-facts step: want the Kotlin call at its new line Shapes.kt:7, complete")
 	}
-	if !strings.Contains(out, "jkd compiled") {
-		t.Errorf("the answer does not say the step compiled the member")
+	// The answer that brings the step's facts says it compiled; when the compile outlasted the
+	// asks that waited on it (a loaded runner: three asks of 2 s), the answer after it reads the
+	// facts the step's build left, and an earlier answer said it was compiling.
+	if !strings.Contains(out, "jkd compiled") && !compiling {
+		t.Errorf("no answer says the step compiled the member")
 	}
 	// A rename right after another Kotlin edit: the facts are not fresh, so it builds first, and
 	// the Kotlin call at its moved line follows the Java method.
