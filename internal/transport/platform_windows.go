@@ -67,8 +67,12 @@ func ensurePrivateDir(dir string) error {
 	if err != nil {
 		return err
 	}
+	// The user becomes the owner too: an elevated process (an administrator's elevated terminal,
+	// every ssh session of one) makes BUILTIN\Administrators the owner of what it creates, and the
+	// same user's jkd without elevation (a Task Scheduler unit, a plain terminal) then refused
+	// the directory as another user's.
 	return windows.SetNamedSecurityInfo(dir, windows.SE_FILE_OBJECT,
-		windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, acl, nil)
+		windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, sid, nil, acl, nil)
 }
 
 // checkPrivateDir fails unless dir is a real directory (not a link) this user owns. It creates and
@@ -109,7 +113,7 @@ func ownedByMe(path string) error {
 	if def, err := tokenDefaultOwner(); err == nil && windows.EqualSid(owner, def) {
 		return nil
 	}
-	return fmt.Errorf("%s belongs to another user (%s)", path, owner)
+	return fmt.Errorf("%s belongs to another user (%s); if that is S-1-5-32-544, the Administrators group, an elevated jk made it: run jk once from an elevated terminal to give it back, or remove the directory", path, owner)
 }
 
 // tokenOwner is TOKEN_OWNER, which x/sys/windows does not declare.
