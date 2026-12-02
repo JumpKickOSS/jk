@@ -330,7 +330,10 @@ func TestDiscoverSkipsSystemShims(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the fake executable is named for a Unix platform")
 	}
-	root := t.TempDir()
+	root, err := filepath.EvalSymlinks(t.TempDir()) // macOS's temp directory is under the /var link
+	if err != nil {
+		t.Fatal(err)
+	}
 	usr := filepath.Join(root, "usr")
 	fakeJDK(t, usr, "27.0.1", "Eclipse Adoptium") // markers and a release file, as a shim's /usr would pass
 	writeFile(t, filepath.Join(usr, "bin", "javac"), "")
