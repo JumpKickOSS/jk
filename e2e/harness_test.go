@@ -216,6 +216,9 @@ func newEnv(t *testing.T) *env {
 		"JK_MEMORY_LEARN": true, "JK_MEMORY_BUDGET": true, "JK_LEASE_TRACE": true,
 		// The Java pack's lint and Quarkus plugins forked in a worker JVM of their own (=0), to measure what running them in the pack host saves.
 		"JK_PACK_PLUGINS_IN_HOST": true,
+		// Where the pack fetches the plugin SDK and jk's own artifacts (jumpkick.build/repo by
+		// default): a local stand-in before a release serves them (scripts/release/rehearse.sh).
+		"JK_OFFICIAL_REPO_URL": true,
 		// The Go pack's cache through jk's CAS (=1), off by default.
 		"JK_GO_CACHEPROG": true}
 	for _, kv := range os.Environ() {
@@ -470,7 +473,10 @@ func checkUserHome(vars []string, user string) error {
 		return fmt.Errorf("a child JVM would take user.home from the password database (JAVA_TOOL_OPTIONS=%q)", got["JAVA_TOOL_OPTIONS"])
 	}
 	for _, k := range []string{"XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "APPDATA", "LOCALAPPDATA", "MAVEN_OPTS", "GRADLE_USER_HOME", "M2_HOME"} {
-		if v := got[k]; v != "" && real != "" && javatest.Mentions(v, real) {
+		// The test's own user directory may itself lie under the real home (a CI runner's
+		// temporary directory, /home/runner/work/_temp): only what is left once it is taken out
+		// counts.
+		if v := strings.ReplaceAll(got[k], user, ""); v != "" && real != "" && javatest.Mentions(v, real) {
 			return fmt.Errorf("a child process would get %s=%q in the real home", k, v)
 		}
 	}

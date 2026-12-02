@@ -3,9 +3,32 @@ package e2e
 import (
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 )
+
+// A test's temporary directory below the real home (a GitHub runner's TMPDIR is
+// /home/runner/work/_temp) is the test's, not the real home: the daily e2e jobs failed every
+// test on XDG_CONFIG_HOME=<tmp>/user/.config until the check took the test's directory out.
+func TestUserHomeCheckUnderTheRealHome(t *testing.T) {
+	real := t.TempDir()
+	t.Setenv("HOME", real)
+	t.Setenv("USERPROFILE", real)
+	user := filepath.Join(real, "work", "_temp", "e1", "user")
+	vars := []string{"HOME=" + user, "USERPROFILE=" + user, "JAVA_TOOL_OPTIONS=-Duser.home=" + user}
+	if err := checkUserHome(append(vars, "XDG_CONFIG_HOME="+filepath.Join(user, ".config")), user); err != nil {
+		t.Errorf("the test's own directory refused: %v", err)
+	}
+	for _, bad := range []string{
+		"XDG_CONFIG_HOME=" + filepath.Join(real, ".config"),
+		"MAVEN_OPTS=-Dx=" + user + " -Dmaven.repo.local=" + filepath.Join(real, ".m2"),
+	} {
+		if err := checkUserHome(append(vars, bad), user); err == nil {
+			t.Errorf("checkUserHome passed %s", bad)
+		}
+	}
+}
 
 // No child of a test sees the real user's home (review: the e2e guard kept HOME, so anything
 // derived from it, a Maven settings file, user.home, a toolchain glob under ~, passed the check).
