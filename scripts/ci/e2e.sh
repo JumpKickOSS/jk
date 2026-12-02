@@ -23,7 +23,10 @@ metrics="${JK_E2E_METRICS:-$scratch/metrics.jsonl}"
 
 uptime 2>/dev/null || true
 start=$(date +%s)
-TMPDIR="$scratch" JK_E2E_METRICS="$metrics" go test "${tags[@]}" ./e2e ./packs/java/... -timeout 40m "$@"
+# ${tags[@]+...}: macOS's bash 3.2 takes an empty array as unset under set -u, and an expansion
+# error there ended the script before go test ran, and the daily macOS e2e job passed having run
+# nothing.
+TMPDIR="$scratch" JK_E2E_METRICS="$metrics" go test ${tags[@]+"${tags[@]}"} ./e2e ./packs/java/... -timeout 40m "$@"
 echo "e2e: $(( $(date +%s) - start )) s wall"
 uptime 2>/dev/null || true
 
