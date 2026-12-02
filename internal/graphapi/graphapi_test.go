@@ -3,6 +3,7 @@ package graphapi
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -12,6 +13,7 @@ import (
 	"jumpkick.build/jk/internal/graph"
 	"jumpkick.build/jk/internal/graph/extract/envconfig"
 	"jumpkick.build/jk/internal/graph/extract/syntactic"
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/rpc"
 	"jumpkick.build/jk/protocol"
 )
@@ -120,3 +122,30 @@ var wsRoot = func() string {
 	}
 	return "/w"
 }()
+
+// A file is judged against the workspace's real root by its own real path too: an asker whose
+// directory is a link to the workspace (macOS's /var, Windows' 8.3 short names) still finds it.
+func TestRelThroughAnotherSpelling(t *testing.T) {
+	base := t.TempDir()
+	root := filepath.Join(base, "ws")
+	if err := os.MkdirAll(filepath.Join(root, "calc"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "calc", "calc.go"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	real := osfile.RealPath(root)
+	if got := rel(real, filepath.Join(real, "calc", "calc.go")); got != "calc/calc.go" {
+		t.Errorf("as written: %q", got)
+	}
+	if got := rel(real, filepath.Join(base, "elsewhere.go")); got != filepath.ToSlash(filepath.Join(base, "elsewhere.go")) {
+		t.Errorf("outside: %q", got)
+	}
+	link := filepath.Join(base, "link")
+	if err := os.Symlink(root, link); err != nil {
+		t.Skip("no links here:", err)
+	}
+	if got := rel(real, filepath.Join(link, "calc", "calc.go")); got != "calc/calc.go" {
+		t.Errorf("through a link: %q", got)
+	}
+}

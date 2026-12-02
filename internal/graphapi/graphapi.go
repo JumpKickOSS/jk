@@ -14,6 +14,7 @@ import (
 	"jumpkick.build/jk/internal/graph"
 	"jumpkick.build/jk/internal/graph/query"
 	"jumpkick.build/jk/internal/graphask"
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/rpc"
 	"jumpkick.build/jk/protocol"
 )
@@ -250,12 +251,25 @@ func (r Reader) GraphStatus(ctx context.Context, p protocol.GraphStatusParams) (
 func off(fresh *bool) bool { return fresh != nil && !*fresh }
 
 // rel is p relative to root with forward slashes when it is absolute and under root; otherwise p
-// with forward slashes.
+// with forward slashes. The root is the workspace's real path: a p spelled another way (through
+// a link, macOS's /var for /private/var, or Windows' 8.3 short names) is judged by its real path
+// too (osfile.RealPath).
 func rel(root, p string) string {
 	if filepath.IsAbs(p) && root != "" {
-		if r, err := filepath.Rel(root, p); err == nil && !strings.HasPrefix(r, "..") {
-			return filepath.ToSlash(r)
+		if r, ok := under(root, p); ok {
+			return r
+		}
+		if r, ok := under(root, osfile.RealPath(p)); ok {
+			return r
 		}
 	}
 	return filepath.ToSlash(strings.TrimPrefix(p, "./"))
+}
+
+func under(root, p string) (string, bool) {
+	r, err := filepath.Rel(root, p)
+	if err != nil || r == ".." || strings.HasPrefix(r, ".."+string(filepath.Separator)) {
+		return "", false
+	}
+	return filepath.ToSlash(r), true
 }

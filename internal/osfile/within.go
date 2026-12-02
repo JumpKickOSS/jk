@@ -23,6 +23,13 @@ func Within(root, p string) bool {
 	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
+// LongPath is clean absolute p with Windows' 8.3 short names (C:\Users\RUNNER~1) spelled out
+// where they exist, and nothing else changed: links stay as written. The client's working
+// directory goes through it, since a process started in a short spelling keeps that spelling,
+// while the daemon names a workspace by its real path; a file joined onto the short spelling
+// matched nothing in the graph. Elsewhere it is p.
+func LongPath(p string) string { return longPath(filepath.Clean(p)) }
+
 // RealPath is p cleaned, with the links (and Windows junctions) in its longest prefix that exists
 // resolved; the rest (what a caller may be about to create) is joined on as written.
 func RealPath(p string) string {

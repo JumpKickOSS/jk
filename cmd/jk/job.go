@@ -18,6 +18,7 @@ import (
 	"jumpkick.build/jk/cmd/jk/internal/clientcfg"
 	"jumpkick.build/jk/internal/cli/args"
 	"jumpkick.build/jk/internal/cli/output"
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/phases"
 	"jumpkick.build/jk/internal/rpc"
 	"jumpkick.build/jk/internal/term"
@@ -294,7 +295,7 @@ func (c *client) jobDir(inv *args.Invocation) (string, error) {
 		if !filepath.IsAbs(d) {
 			d = filepath.Join(wd, d)
 		}
-		return filepath.Clean(d), nil
+		return osfile.LongPath(d), nil
 	}
 	return wd, nil
 }

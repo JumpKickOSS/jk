@@ -32,6 +32,7 @@ import (
 
 	"jumpkick.build/jk/internal/cli/args"
 	"jumpkick.build/jk/internal/cli/output"
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/phases"
 	"jumpkick.build/jk/internal/term"
 )
@@ -62,13 +63,24 @@ func newClient() *client {
 		environ:    os.Environ,
 		terminal:   output.System(),
 		dial:       dialDaemon,
-		getwd:      os.Getwd,
+		getwd:      longWd,
 		interrupts: sigs,
 		windows:    runtime.GOOS == "windows",
 		keys:       term.Controlling,
 		stops:      stopSignals,
 		pipes:      catchBrokenPipe,
 	}
+}
+
+// longWd is the working directory with Windows' 8.3 short names spelled out (osfile.LongPath): a
+// shell started under C:\Users\RUNNER~1 keeps that spelling, the daemon names the workspace by
+// its real one, and a file joined onto the short spelling was not found in the graph.
+func longWd() (string, error) {
+	wd, err := os.Getwd()
+	if err != nil {
+		return "", err
+	}
+	return osfile.LongPath(wd), nil
 }
 
 // stopSignals is a channel of Ctrl-Z (SIGTSTP) for the process, or nil where there is none. Once
