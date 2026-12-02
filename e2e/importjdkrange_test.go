@@ -10,8 +10,9 @@ import (
 )
 
 // foldedRangePOM has commons-text's shape: a profile active on JDK 11 to 21 and its complement
-// from 22 (commons-text's GraalJS 22.3.5 against 25.0.1). The import reads it as JDK 17 (release 8,
-// jk's floor), folds in java-11-21, and its one test passes only on a JDK of that range.
+// from 22, each configuring the tests (commons-text's pin GraalJS 22.3.5 and 25.0.1). The import
+// reads it as JDK 17 (release 8, jk's floor), folds in java-11-21, and its one test passes only on
+// a JDK of that range.
 const foldedRangePOM = `<?xml version="1.0" encoding="UTF-8"?>
 <project xmlns="http://maven.apache.org/POM/4.0.0">
   <modelVersion>4.0.0</modelVersion>
@@ -33,12 +34,12 @@ const foldedRangePOM = `<?xml version="1.0" encoding="UTF-8"?>
     <profile>
       <id>java-11-21</id>
       <activation><jdk>[11,22)</jdk></activation>
-      <properties><engine.line>old</engine.line></properties>
+      <build><plugins><plugin><artifactId>maven-surefire-plugin</artifactId><configuration><systemPropertyVariables><engine.line>old</engine.line></systemPropertyVariables></configuration></plugin></plugins></build>
     </profile>
     <profile>
       <id>java-22-up</id>
       <activation><jdk>[22,)</jdk></activation>
-      <properties><engine.line>new</engine.line></properties>
+      <build><plugins><plugin><artifactId>maven-surefire-plugin</artifactId><configuration><systemPropertyVariables><engine.line>new</engine.line></systemPropertyVariables></configuration></plugin></plugins></build>
     </profile>
   </profiles>
 </project>

@@ -68,6 +68,14 @@ class FoldedJdkRangeTest {
                   <artifactId>app</artifactId>
                   <version>1.0.0</version>
                   <properties><maven.compiler.release>8</maven.compiler.release></properties>
+                  <dependencies>
+                    <dependency>
+                      <groupId>org.graalvm.js</groupId>
+                      <artifactId>js</artifactId>
+                      <version>${graal.version}</version>
+                      <scope>test</scope>
+                    </dependency>
+                  </dependencies>
                   <profiles>
                     <profile>
                       <id>java-11-21</id>
@@ -132,7 +140,7 @@ class FoldedJdkRangeTest {
                     <profile>
                       <id>java-21-up</id>
                       <activation><jdk>[21,)</jdk></activation>
-                      <properties><x>y</x></properties>
+                      <dependencies><dependency><groupId>org.demo</groupId><artifactId>helper</artifactId><version>1.0</version><scope>test</scope></dependency></dependencies>
                     </profile>
                   </profiles>
                 </project>
@@ -161,7 +169,7 @@ class FoldedJdkRangeTest {
                     <profile>
                       <id>pre-24</id>
                       <activation><jdk>(,24)</jdk></activation>
-                      <properties><x>y</x></properties>
+                      <dependencies><dependency><groupId>org.demo</groupId><artifactId>helper</artifactId><version>1.0</version><scope>test</scope></dependency></dependencies>
                     </profile>
                   </profiles>
                 </project>
@@ -185,6 +193,41 @@ class FoldedJdkRangeTest {
         assertThat(core.build().testJdk()).isEqualTo("17..23");
         assertThat(result.report().issues())
                 .anySatisfy(i -> assertThat(i.message()).contains("pre-24 (jdk (,24)) of org.demo:parent:1.0.0"));
+    }
+
+    /**
+     * A folded profile that reaches nothing the tests run on holds them to nothing: commons-parent's
+     * {@code [17,20]} sets Checkstyle's version, gson's {@code [,21)} the compiler's arguments.
+     */
+    @Test
+    void a_folded_profile_the_tests_never_see_holds_them_to_nothing(@TempDir Path tmp) throws Exception {
+        PomImporter.Result result = TestImporters.importXml(tmp, """
+                <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <groupId>org.demo</groupId>
+                  <artifactId>app</artifactId>
+                  <version>1.0.0</version>
+                  <properties><maven.compiler.release>8</maven.compiler.release></properties>
+                  <profiles>
+                    <profile>
+                      <id>java-17-20</id>
+                      <activation><jdk>[17,20]</jdk></activation>
+                      <properties><commons.checkstyle.version>12.3.1</commons.checkstyle.version></properties>
+                    </profile>
+                    <profile>
+                      <id>disable-error-prone</id>
+                      <activation><jdk>[,21)</jdk></activation>
+                      <build><plugins><plugin>
+                        <artifactId>maven-compiler-plugin</artifactId>
+                        <configuration><compilerArgs><compilerArg>-Xlint:all</compilerArg></compilerArgs></configuration>
+                      </plugin></plugins></build>
+                    </profile>
+                  </profiles>
+                </project>
+                """);
+
+        assertThat(result.jkBuild().build().testJdk()).isEmpty();
+        assertThat(TestImporters.messages(result)).noneMatch(m -> m.contains("tests held to"));
     }
 
     /** {@code [test] jdk} reads a line softly, and a line or a range as a requirement; a bare range is refused. */

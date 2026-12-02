@@ -7,12 +7,17 @@ import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Project;
 import cc.jumpkick.model.TestJdkSpec;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.apache.maven.model.Activation;
+import org.apache.maven.model.Dependency;
+import org.apache.maven.model.Model;
+import org.apache.maven.model.Plugin;
 import org.apache.maven.model.Profile;
 import org.jspecify.annotations.Nullable;
 
@@ -26,7 +31,8 @@ import org.jspecify.annotations.Nullable;
  * those lines: {@code [java.test] jdk = { version = "17", through = "21", required = true }} (a
  * lower bound alone raises the tests' line, {@code jdk = 21}, which already never runs below it).
  * The compile is left alone: {@code --release} makes it the same on any newer JDK. Profiles
- * inactive on the import's JDK do not narrow it: what they would add is not in the imported build.
+ * inactive on the import's JDK do not narrow it: what they would add is not in the imported build;
+ * nor do folded profiles that reach nothing the tests run on ({@link #reachesTests}).
  *
  * <p>Maven's {@code <jdk>} forms, read at feature-release granularity, as the import's JDK is a
  * general-availability one of its line ({@code java.version} {@code 17}): a prefix ({@code 17},
@@ -117,21 +123,78 @@ final class FoldedJdkRange {
         int jdk = em.jdk();
         Lines lines = new Lines(1, TestJdkSpec.OPEN);
         List<Bound> profiles = new ArrayList<>();
-        for (Profile p : em.activeProfiles()) lines = fold(p, jdk, lines, profiles, "");
+        Set<String> versions = versionProperties(em);
+        for (Profile p : em.activeProfiles()) lines = fold(p, jdk, lines, profiles, "", versions);
         for (Map.Entry<String, List<Profile>> e : em.ancestorProfiles().entrySet()) {
-            for (Profile p : e.getValue()) lines = fold(p, jdk, lines, profiles, " of " + e.getKey());
+            for (Profile p : e.getValue()) lines = fold(p, jdk, lines, profiles, " of " + e.getKey(), versions);
         }
         return profiles.isEmpty() ? Optional.empty() : Optional.of(new Folded(lines, List.copyOf(profiles)));
     }
 
-    private static Lines fold(Profile p, int jdk, Lines lines, List<Bound> profiles, String where) {
+    private static Lines fold(
+            Profile p, int jdk, Lines lines, List<Bound> profiles, String where, Set<String> versionProperties) {
         Activation a = p.getActivation();
         String value = a == null ? null : PluginFacts.usable(a.getJdk());
-        if (value == null) return lines;
+        if (value == null || !reachesTests(p, versionProperties)) return lines;
         Lines around = around(value, jdk);
         if (around == null) return lines;
         profiles.add(new Bound(p.getId() + " (jdk " + value + ")" + where, around));
         return lines.intersect(around);
+    }
+
+    private static final Pattern PROPERTY = Pattern.compile("\\$\\{([^}]+)}");
+
+    private static final Set<String> TEST_PLUGINS = Set.of("maven-surefire-plugin", "maven-failsafe-plugin");
+
+    /**
+     * Whether what {@code p} folds in reaches the tests: a dependency (or a managed one), a test
+     * runner's configuration, or a property a dependency's version names ({@code versionProperties}:
+     * commons-text's {@code graalvm.version}). A profile that only sets a build tool's version
+     * (commons-parent's Checkstyle {@code [17,20]}) or the compiler's arguments (gson's Error Prone
+     * {@code [,21)}) changes nothing the tests run on, and holds them to nothing.
+     */
+    static boolean reachesTests(Profile p, Set<String> versionProperties) {
+        if (!p.getDependencies().isEmpty()) return true;
+        if (p.getDependencyManagement() != null
+                && !p.getDependencyManagement().getDependencies().isEmpty()) return true;
+        if (p.getBuild() != null) {
+            for (Plugin plugin : p.getBuild().getPlugins()) {
+                if (TEST_PLUGINS.contains(plugin.getArtifactId())) return true;
+            }
+            if (p.getBuild().getPluginManagement() != null) {
+                for (Plugin plugin : p.getBuild().getPluginManagement().getPlugins()) {
+                    if (TEST_PLUGINS.contains(plugin.getArtifactId())) return true;
+                }
+            }
+        }
+        for (String name : p.getProperties().stringPropertyNames()) {
+            if (versionProperties.contains(name) || name.equals("argLine")) return true;
+        }
+        return false;
+    }
+
+    /** The properties the versions of {@code em}'s declared and managed dependencies name, its own and its ancestors'. */
+    static Set<String> versionProperties(EffectiveModel em) {
+        Set<String> out = new HashSet<>();
+        List<Model> models = new ArrayList<>();
+        models.add(em.raw());
+        for (EffectiveModel.Ancestor a : em.ancestors()) models.add(a.raw());
+        for (Model m : models) {
+            List<Dependency> deps = new ArrayList<>(m.getDependencies());
+            if (m.getDependencyManagement() != null)
+                deps.addAll(m.getDependencyManagement().getDependencies());
+            for (Profile p : m.getProfiles()) {
+                deps.addAll(p.getDependencies());
+                if (p.getDependencyManagement() != null)
+                    deps.addAll(p.getDependencyManagement().getDependencies());
+            }
+            for (Dependency d : deps) {
+                if (d.getVersion() == null) continue;
+                Matcher matcher = PROPERTY.matcher(d.getVersion());
+                while (matcher.find()) out.add(matcher.group(1));
+            }
+        }
+        return out;
     }
 
     /**
@@ -174,7 +237,8 @@ final class FoldedJdkRange {
         TestJdkSpec spec = TestJdkSpec.range(low, lines.high());
         report.warning("tests held to " + spec.describe() + " ([java.test] jdk = " + spec.toml() + "): profile "
                 + profiles + " was folded in as on JDK " + em.jdk() + ", and on a JDK outside "
-                + lines.describe() + " Maven reads another build; a JDK in the range is downloaded when none is"
+                + new Lines(low, lines.high()).describe()
+                + " Maven reads another build; a JDK in the range is downloaded when none is"
                 + " installed. To lift it, delete that line (the tests then run on the nearest installed JDK"
                 + " at or above " + line + "), or put a .java-version naming another JDK at the root and import"
                 + " again");
