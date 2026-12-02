@@ -6095,3 +6095,100 @@ no Java changed, so no packtests. Self-host at load 10–11: cold 38.3 s, no-op 
 0.41–0.45, 10.1–10.6: every figure over main's range, at a load main's were not taken at, and not
 re-measured quiet. The build path the self-host takes touches none of this branch's code but the
 daemon's `transient` test, one type switch per event.
+
+## Branch `pins`: repository logins for plugin steps, what a migration keeps, compilers in the lock (2026-12-01, worker S84, JK-G7SZB, JK-5JBTY)
+
+**Version moves.** Cause, for all three: `LoweredPins` (since jk 0.54.0) read a root whose version a
+platform BOM supplies (`=platform-managed`, a Spring Boot or Micronaut starter) as an exact pin
+below every release, and released every old-lock row only such roots reached before the relock
+read the old lock as preferences. Under it the POM's own version wins: jaxb-core 4.0.9 asks
+istack-commons-runtime 4.1.2 (its parent's jaxb-bom), hibernate-core 7.4.13.Final asks
+hibernate-models 1.1.2 (its POM, its Gradle metadata and hibernate-platform agree), micronaut-inject
+asks jakarta.inject-api 2.0.1; the old lock's 4.2.0, 1.3.1 and 2.0.1.MR are jk 0.20's resolution kept by
+every relock up to 0.53.0. jk 0.60.0's own `jk lock` over the old lock moves the same two in
+kitchen-sink (checked). Not POM against Gradle metadata, not BOM order, not a relocation, not version
+ordering. Fix: a platform-managed root is no lower pin (`LockKeepsNewestPinTest`, which fails before
+for the three platform cases).
+
+**`jk migrate`, six scenarios, each from a clean private home** (the old lock's `[[artifact]]` and
+`[[plugin]]` rows against the union of the new lock's member rows, `cmp.py` by name and version set):
+
+| scenario | migration says | versions |
+|---|---|---|
+| 02-services/spring-boot-kitchen-sink | 98 rows kept, 0 moved (was 2 moved) | 98 of 98 equal |
+| 02-services/micronaut-http | 72 kept, 0 moved (was 1) | 72 of 72 equal |
+| 02-services/ktor-petshop | domain: 1 moved, `kotlin-stdlib 2.3.21 -> 2.4.21 (the manifest asks for this version)` | 129 of 130 equal; the stdlib is the declared Kotlin's (a choice, documented) |
+| 01-start/kotlin-cli | 15 kept; the compiler plugin's pin carried (was "not carried") | 16 of 16 equal, `[[plugin]]` included |
+| 02-services/quarkus-rest | 285 kept | 285 of 285 equal |
+| 01-start/java-library | 35 kept | 35 of 35 equal |
+
+Plugin rows that differ in every scenario are by design: the starter guard packs move to the
+section's guards rows at 0.70.0, and `cc.jumpkick:jk-*` (jk 0.60's own build plugins) are not carried.
+
+**Fresh locks, jk 0.60.0 against this jk** (no old lock; jk 0.60.0's `jk lock` and this jk's
+`jk migrate`, each from an empty private home, artifact rows):
+
+| project | shape | rows | differences |
+|---|---|---|---|
+| spring-boot-kitchen-sink | Spring Boot 4.1.2, JPA, AOT | 98 / 98 | none |
+| micronaut-http | Micronaut 5 | 72 / 72 | none |
+| quarkus-rest | Quarkus 3.40 | 285 / 285 | none |
+| java-library | plain library | 35 / 35 | none |
+| ktor-petshop | Kotlin workspace, two members | 130 / 130 | 2: kotlin-stdlib (old: 2.3.21 shared, 2.4.21 in app's partition; new: 2.4.21 in both members) and org.jetbrains:annotations (new adds 13.0 in domain) |
+
+Both ktor differences are the per-member solve: jk 0.60.0 solved the workspace at once and
+partitioned it, so domain shared what app's dependencies pulled (stdlib 2.3.21 from Ktor, annotations
+23.0.0 from coroutines); this jk solves each member against its own graph and the Kotlin it compiles
+with, so domain has stdlib 2.4.21 and the annotations 13.0 that stdlib's POM names. Both are
+defensible; neither is the Go jk being wrong about a dependency.
+
+**Compilers and compiler plugins** (lock rows, verified where):
+
+| artifact | pinned | verified |
+|---|---|---|
+| Kotlin compiler plugin jars (`[[java.kotlin-plugins]]`, a carried plugin's all-open/no-arg) | `[[plugin]]` row, sha256 (as jk 0.60.0; carried by `jk migrate`) | fetched only with the row's digest (`RepoGroup.tryFetchArtifact(c, sha)`, `DownloadLeg.verifyPin`); no row: refused, naming `jk lock` |
+| Kotlin build-tools closure (kotlin-build-tools-impl and its jars) | `[[tool]]` closure row + a row per jar | each jar's digest held to the rows before the compile is planned (`CompilerPins.check`); none: a warning |
+| Groovy compiler closure | the same | the same |
+| Scala compiler and bridge closure | the same | the same |
+| kotlin-stdlib, groovy, scala-library on the compile classpath | `[[artifact]]` rows (runtime inject) | as every package file |
+| plugin step tools (protoc, ANTLR, …), lock closures (Quarkus) | `[[tool]]` rows (unchanged) | on fetch (unchanged) |
+| KSP's closure | not pinned | not verified (follow-up) |
+
+**Logins.** Tests: `TestLoginGranter`, `TestValidateLogins`,
+`TestLoginsReachTheWorkerThatAskedAndNothingElse` (Go, toy pack over the real worker contract),
+`RepositoryLoginsTest` and `StepLoginsTest` (Java, a fake repository requiring Basic and Bearer),
+`TestJavaThirdPartyPluginLogins` (e2e, offline), `TestJavaQuarkusRepositoryLogin` (e2e, network).
+
+**Gate** (this machine, other workers' runs beside it). The one full run under the heavy lock, tip
+`a8df6c1b` (load 5 to 20): assemble 0, guard 0, checks 0, suites 1 (`TestJavaSaysWhatItDoesNotBuild`
+kotlin and groovy sources: the offline seed holds no compiler POMs, and pinning a compiler's closure
+at lock time failed the resolve; fixed in `bd92609b`, a closure that cannot be resolved is left
+unpinned and said at the compile; the test passes alone after it), selfhost 0, packtests 4
+(`HttpPutFileReleaseTest.a_failed_upload_leaves_the_file_closed`, client-io, untouched here). Those two
+stages rerun once under the lock on `bd92609b` (load 12 to 19): suites 0, packtests 0. Self-host on
+`a8df6c1b`: cold 37.07 s (load 10.2), no-op 0.142 s, settled 0.084 s (load 9.4), body edit 0.40 s,
+ABI edit 11.21 s (load 11.7), against main's quiet 36.7–37.3, 0.13–0.14, 0.085, 0.41–0.45,
+10.1–10.6: the ABI edit 0.6 s over, at more than twice the quiet load, one run, not repeated.
+
+**A sibling's runtime dependencies** (the coordinator's addition). Cause: `WorkspaceMerge` carried
+only a sibling member's main and export externals into the member that depends on it, so a
+sibling's `runtime` ones never joined the consumer's solve: hotel-reservations' rest lacked
+service's `org.postgresql:postgresql` in its lock section, its run class path and its Boot jar
+(`ClassNotFoundException: org.postgresql.Driver`). Now by scope, as Maven folds them: main and export
+into main, runtime (and everything of a sibling reached through a runtime edge) into runtime, all of
+them into test for a member only its tests reach; provided, optional, test and dev stay the
+sibling's. The Gradle import's `api` (export), `implementation` (main), `runtimeOnly` (runtime) and
+`compileOnly` (provided) follow. `WorkspaceMergeTest.a_siblings_dependencies_reach_the_member_by_scope`
+and e2e `TestJavaSiblingRuntimeDependency` (app's lock section pins lib's runtime dependency at
+runtime scope, `jk run` loads its class, a direct compile use is refused) fail before. hotel,
+migrated from a clean home: 181 of 181 rows kept, rest's section pins postgresql 42.7.14 at
+`runtime`, and its Boot jar holds `BOOT-INF/lib/postgresql-42.7.14.jar` (`jk build -m backend/rest`,
+22.7 s; the application not started: it needs its PostgreSQL).
+
+**Network e2e** (outside the lock, `JK_E2E_NETWORK=1`, on `a8df6c1b` plus the logins test fixes):
+TestJavaQuarkus, PluginSpringBoot, Hibernate, JavaFX, Lint, LintCancel, ThirdPartyPlugin,
+ThirdPartyPluginLogins, Grails and Migrate pass. TestJavaQuarkusRepositoryLogin failed twice on
+Central's 429 passed through by the test's mirror, then found a real gap (the lock-closure path
+missed a host login of jkd's store; fixed in `01722cb5`), then passed its build behind the
+authenticated mirror: 2452 of jkd's requests and 270 of Quarkus's resolver's carried the login; one
+resolver request was challenged (401) before it sent the login, as Maven's resolver does.

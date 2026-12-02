@@ -2701,6 +2701,11 @@ tickets JK-R89G5, JK-DD7FJ; `docs/design/leases.md` section 15, `e2e/BENCH.md` "
   refused; the Kotlin build-tools, Groovy and Scala compiler closures are `[[tool]]` closure rows with
   a row per jar, and a compile is held to them, a lock without them said with a warning
   (`CompilerPins`, `CompilerPinsTest`).
+- *A sibling member's runtime dependencies reach its consumer.* `WorkspaceMerge` carries a
+  sibling's externals by scope (main and export into main, runtime into runtime, all into test for
+  a test-only reach; provided, optional, test, dev not), so the consumer's lock section, run class
+  path and Boot jar hold them (hotel's rest and PostgreSQL's driver; `WorkspaceMergeTest`,
+  `TestJavaSiblingRuntimeDependency`).
 
 
 ## 9. Risks
