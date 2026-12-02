@@ -41,6 +41,12 @@ results). A repository with a `go.mod` needs no `jk.toml`.
   needs them, into `~/.jk/pack-payloads`. A Go-only user never downloads them. `jk pack install
   java` fetches them ahead (CI images, a machine about to go offline); `jk pack install java --from
   <file>` installs a copy on a machine without the network; `jk pack list` says where each pack is.
+- **No JDK needed beforehand.** The Java pack's host runs on JDK 25 or newer. When none is on
+  the machine, the first Java command downloads Eclipse Temurin 25 for the platform (115–135 MiB,
+  from Adoptium's GitHub releases), checks it against the digest this release pins and installs it
+  into `~/.jk/toolchains/jdk/`, saying what, from where and how large. `toolchain-download = false`
+  (or `JK_TOOLCHAIN_DOWNLOAD=0`) and offline runs refuse, naming `jk toolchain install jdk 25`, which
+  works with no JDK present. Windows on arm64 has no pinned build: install a JDK 25 there.
 - The plugin SDK (`cc.jumpkick:jk-plugin-sdk` and `cc.jumpkick:jk-host`) is published at 0.70.0 on
   `https://jumpkick.build/repo/`, the version of the binary and the pack. A plugin built against
   SDK X runs on every jk at or above X within the same major version: it forks on its own SDK, which

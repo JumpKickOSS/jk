@@ -103,14 +103,17 @@ func (p *Pipeline) bootHost(ctx context.Context, kind, request string) (string, 
 		return "", errNoHostDownloads
 	}
 	cmd := strings.TrimSpace("jk toolchain install " + kind + " " + request)
+	yours := "install one yourself"
+	if td, ok := p.tools.Descriptor(kind); ok && len(td.Discover.Env) > 0 {
+		yours += " and set " + strings.Join(td.Discover.Env, " or ")
+	}
 	if off, why := p.downloadsOff(ctx); off {
-		yours := "install one yourself"
-		if td, ok := p.tools.Descriptor(kind); ok && len(td.Discover.Env) > 0 {
-			yours += " and set " + strings.Join(td.Discover.Env, " or ")
-		}
 		return "", fmt.Errorf("not downloaded: %s. Run `%s` to install it (verified by digest), or %s", why, cmd, yours)
 	}
 	sel, err := p.tools.Select(ctx, toolchain.Request{Kind: kind, Requirement: request, NoDiscover: true})
+	if errors.Is(err, toolchain.ErrNotFound) {
+		return "", fmt.Errorf("the %s pack pins no build for %s (%v): %s", d.Pack, toolchain.PlatformKey(p.tools.Platform()), err, yours)
+	}
 	if err != nil {
 		return "", err
 	}
@@ -136,8 +139,12 @@ func (p *Pipeline) bootHost(ctx context.Context, kind, request string) (string, 
 	}
 	id := sel.Pin.Identity
 	note := pack.NotesOf(ctx)
-	line := fmt.Sprintf("the %s pack's host needs %s %s and none is installed: downloading %s %s for %s (%s) from %s into %s, once (%s=false refuses)",
-		d.Pack, label, displayRequest(request), label, id, toolchain.PlatformKey(p.tools.Platform()), size, from, p.tools.Root(), ToolchainDownloadKey)
+	who := "the " + d.Pack + " pack's host"
+	if d.Product != "" {
+		who = d.Product
+	}
+	line := fmt.Sprintf("%s runs on %s %s and none is installed: downloading %s %s for %s (%s) from %s into %s, once (%s=false refuses)",
+		who, label, displayRequest(request), label, id, toolchain.PlatformKey(p.tools.Platform()), size, from, p.tools.Root(), ToolchainDownloadKey)
 	note(line)
 	p.log.Info("host toolchain download", "pack", d.Pack, "kind", kind, "identity", id, "url", e.URL, "bytes", e.SizeBytes)
 	progress := downloadProgress(pack.EventsOf(ctx), label+" "+id)

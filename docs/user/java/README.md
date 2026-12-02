@@ -83,6 +83,17 @@ manifest: [manifest.md](manifest.md). A project written for the Java jk (0.60 an
 ## Toolchains
 
 The harness's JVM host runs on JDK 25 or newer, which jkd finds on the machine or in its store.
+With none, the first Java command downloads one: Eclipse Temurin 25 for the platform (about
+115–135 MiB, from Adoptium's GitHub releases), verified against the digest the release pins, into
+`~/.jk/toolchains/jdk/`, where `jk toolchain install jdk 25` would put it; the run says what it
+downloads, from where and how large, with a progress bar on a terminal. Nothing is downloaded
+offline (`--offline`, `JK_OFFLINE`) or with `toolchain-download = false` (`[config]` in
+`~/.jk/config.toml` or a `jk.toml`, or `JK_TOOLCHAIN_DOWNLOAD=0`): jk then says so and names the
+command to run. `jk toolchain install jdk <N>` works with no JDK present: 25 straight from the
+pinned list, another line after the host's own JDK. `JK_PACK_HOST_JDK_URL` points the download at
+a mirror holding the same files (where jkd starts). Windows on arm64 has no pinned build (Temurin
+ships none): install a JDK 25 and set `JAVA_HOME`. `JK_TOOLCHAIN_DISCOVER=off` makes jkd see only
+the toolchains in its store, none of the machine's (a CI that wants only what jk installed).
 `[java] version = N` is the language level (`--release N`); the newest JDK compiles for older
 levels. Tests run on a JDK of their own line, or `[java.test] jdk` ([tests.md](tests.md)). `jk toolchain list|install|ensure|home|pin|uninstall|verify`
 manages installs; `jk jdk …` is the same with the kind filled in.

@@ -45,6 +45,25 @@ environment whose words are added to argv before the first element equal to `arg
 end without one): a diagnostic switch for the host's runtime that keys nothing (the Java pack's
 `JK_PACK_HOST_JVM_ARGS`, for Native Memory Tracking or a GC log).
 
+A host's runtime is found among the installs jkd knows; its catalog, when the pack serves one
+(`toolchain/catalog`), comes from the host itself, so with nothing installed the host could never
+start. `toolchainDownloads` names a file beside `pack.json` that breaks the circle: builds of the
+host's kind, each pinned by sha256, which jkd downloads, verifies and installs into the toolchain
+store itself when nothing satisfies `toolchainRequest` (the same identity and tree a
+`jk toolchain install` makes). They are also the kind's inline catalog entries, so
+`jk toolchain install <kind> <request>` needs no host. A relative `url` is joined to `baseUrl`, or
+to the value of the variable `baseUrlEnv` names when it is set (a mirror, a test's server):
+
+```json
+{"source": "Acme Builds", "baseUrl": "https://example.org/dl/", "baseUrlEnv": "NODE_PACK_RUNTIME_URL",
+ "entries": [{"vendor": "acme", "version": "20.19.1", "platform": {"os": "linux", "arch": "amd64"},
+              "url": "v20.19.1/node-v20.19.1-linux-x64.tar.gz", "sha256": "…", "sizeBytes": 30000000,
+              "archive": "tar.gz", "stripComponents": 1}]}
+```
+
+The Java pack's is `packs/java/host-jdk.json` (Eclipse Temurin), refreshed and checked against the
+vendor's checksums by `TestHostJDKTable`.
+
 ## 2. The host
 
 In Go, use `packsdk` (`jumpkick.build/jk/packsdk`): it does the framing, `$/cancel` (a handler's

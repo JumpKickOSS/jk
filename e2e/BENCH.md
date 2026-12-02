@@ -6218,3 +6218,42 @@ With it (this branch) the plan is 82 ms and the checks' prepare 0.75 s; what rem
 (0.3 s) and reports (0.5–0.7 s) reading files, not stamping them. The cold build and the ABI edit
 are compile time in the pack's host, 4× Linux's on a host whose WSL guest was busy: not measured
 quiet, so not attributed.
+
+## Branch `hostjdk`: a first run with no JDK (2026-12-01, worker hostjdk, JK-36XDN)
+
+A machine with no JDK 25 could not use the Java pack: the host needs one, and the catalog that
+`jk toolchain install jdk 25` reads is the host's. jkd now downloads the host's JDK itself, with no
+JVM, from the list the pack pins (`packs/java/host-jdk.json`: Eclipse Temurin 25.0.5.1 from
+Adoptium's GitHub releases, one build per platform, sha256 and size checked against Adoptium's API
+by `TestHostJDKTable`), verifies it, and installs it into `<home>/toolchains/jdk/temurin-25.0.5.1`,
+the identity and tree an explicit `jk toolchain install jdk 25` makes. Each run below: a private
+`JK_HOME` and HOME (USERPROFILE, APPDATA, LOCALAPPDATA on Windows), no `JAVA_HOME`, no JDK on
+`PATH`, discovery on (Linux: this host's `/usr/lib/jvm` holds only a JRE, which is no JDK; the Mac
+has nothing in `/Library/Java/JavaVirtualMachines` and no Homebrew JDK; Windows' Microsoft JDK is on
+no path the pack looks at once `PATH` is cut), the branch's binaries and assembled pack. "Download"
+is jkd's own figure for fetch, verify and unpack (its log's `host toolchain installed`).
+
+| | archive | download, verify, unpack | first `jk build` | second |
+|---|---|---|---|---|
+| Linux amd64 (this host, load 3–5), javaapp | 134 MiB tar.gz | 6.3 s (4.9–7.3 s over four homes; 27 s once) | 9.2 s | 0.03 s |
+| macOS arm64 (the Mac test host, load 10–22 from other work), a one-class project | 130 MiB tar.gz | 16.9 s | 21.5 s | 0.12 s |
+| Windows amd64 (the Windows test host, CPU 46 %), a one-class project | 134 MiB zip | 9.3 s | 13.8 s | 0.13 s |
+
+The first build's line (non-interactive; a terminal draws the download as a live row under the
+build tree): `JumpKick Java runs on JDK 25 and none is installed: downloading JDK temurin-25.0.5.1
+for linux-amd64-gnu (134 MiB) from Eclipse Adoptium, github.com into <home>/toolchains, once
+(toolchain-download=false refuses)`, then `JDK temurin-25.0.5.1 is installed in … (134 MiB in
+6.3s)`. The unpacked JDK is 304 MB on Linux.
+
+Refusals (Linux, private homes): `--offline`, `JK_TOOLCHAIN_DOWNLOAD=0` and `[config]
+toolchain-download = false` in the project's `jk.toml` stop in 0.03 s with `not downloaded: … Run
+\`jk toolchain install jdk 25\` to install it (verified by digest), or install one yourself and set
+JAVA_HOME or JDK_HOME`; a mirror on an unroutable address (`JK_PACK_HOST_JDK_URL`) stops after 10 s
+(one connect timeout) with nothing but the store's lock file left. `jk toolchain install jdk 25` in an
+empty home installs it in 8.2 s; `jk toolchain install jdk =21` installs the host's 25 first, says
+so, then Temurin 21.0.13.1 from the pack's catalog (18 s for both). Maven Central answered 429 to
+this network during every run; the builds passed all the same.
+
+Not measured: Linux arm64 and macOS amd64 (pinned and checked against Adoptium, not run); Windows
+arm64 has no pinned build (Temurin ships none): jk says so and to install a JDK (the gate test's
+"no platform build" case).

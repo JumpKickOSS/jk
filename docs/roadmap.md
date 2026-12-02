@@ -236,7 +236,10 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   `testparity`; branch `testjdk`: the pack asks jkd for the tests' JDK as a second request of role
   `test`, the line of the tests' level, at least 17, or of the `jdk` table's version, and jkd
   downloads it when none is installed, as the old's `SetupSteps.ensureJdk` did; offline, the
-  member's JDK serves and the plan warns; the plan says which JDK ran whose tests; no JDK download
+  member's JDK serves and the plan warns; the plan says which JDK ran whose tests; branch `hostjdk`
+  (JK-36XDN): with no JDK 25 on the machine jkd downloads the pack host's own (Temurin 25, pinned
+  per platform in the pack, verified by digest, no JVM involved; 130–134 MiB, 6–17 s on Linux,
+  macOS and Windows) and `jk toolchain install jdk N` works with no JDK present; no JDK download
   through jkd had worked before, the archive's top directory was never stripped; branch `walls`:
   only a job whose plan runs the tests waits for that download, a build that skips them starts it
   in the background, and the resolved packages the store lacks (the test dependencies) are fetched

@@ -398,7 +398,11 @@ journaled as succeeded first.
 `server/pack-host`, cut from branch `wip/pack-host` of the Java-only jk at the cutover). Done, through the real `jk` and `jkd` (`e2e/java_test.go`,
 `e2e/selfhost_test.go`, `packs/java/java_pack_test.go`): jkd loads the pack, takes its table's
 toolchain kind from its describe file, starts the JVM host on a Java member's first use on a JDK its own toolchain service
-found, and starts no JVM for a Go-only workspace. Single module, a three-member workspace with
+found, or downloaded itself when none satisfies it (branch `hostjdk`, JK-36XDN: Eclipse Temurin 25
+pinned per platform in `packs/java/host-jdk.json`, `pack.json` `host.toolchainDownloads`; verified,
+installed into the toolchain store, no JVM involved; `TestHostToolchainBootstrap*`,
+`TestJavaFirstRunNoJDK`; proven on Linux, the macOS and the Windows test hosts), and starts no JVM
+for a Go-only workspace. Single module, a three-member workspace with
 Lombok, a mixed Java + Go workspace, and **jk's own Java tree: `jk build -S` compiles and packages
 64 of its 65 members green** (about 6,000 sources; ErrorProne and NullAway on 60 members through
 `[java.javac.plugins]`, Lombok, `[java.test] fixtures`, `[java.resources] filtered`, plugin manifests at a module
@@ -525,8 +529,8 @@ is read as jk's own by the presence of a jk-format `jk-lock.toml` at its root; j
 it); a message from jk's model locates its problem in the translated text, not the file. Not done: the CLI's
 native image in a build (`[java.native] enabled = "always"`: only `jk native` links one, branch
 `ship`), the `[java.intellij]` battery and the batteries the plugin bridge does not carry (branch
-`plugins`, below), git/path dependencies, the
-JDK download path end to end, macOS and Windows. Compiler memory (2026-11-27, `e2e/BENCH.md`):
+`plugins`, below), git/path dependencies. The pack host's JDK download runs end to end on Linux,
+macOS and Windows (branch `hostjdk`); a member's JDK download from the pack's feed on Linux only. Compiler memory (2026-11-27, `e2e/BENCH.md`):
 one `javac` JVM now runs every compile of a build (24 slots on this host). jkd's worker pool gives
 workers slots, offers a new one no more than its run slots, the pool's budget (`JK_WORKER_MEMORY`),
 the host's free memory and half its lease ledger allow, sends `worker/trim` to a worker idle five

@@ -78,8 +78,12 @@ such a pack (`JK_RELEASE_SNAPSHOT_PACK=1` lets a rehearsal through, loudly).
 Two things about the jars are not covered:
 - **Jar reproducibility is not checked.** `build.sh` compares two packings of the same jars, not two
   builds of the jars.
-- **No JDK ships.** At run time the pack host needs a JDK 25 or later, which the pack's toolchain
-  support finds or downloads (`toolchainRequest: 25` in `pack.json`).
+- **No JDK ships.** At run time the pack host needs a JDK 25 or later (`toolchainRequest: 25` in
+  `pack.json`). jkd finds one, or downloads the platform's Eclipse Temurin 25 that
+  `packs/java/host-jdk.json` pins by sha256 (`host.toolchainDownloads`; in the stub, so it is read
+  before the payload). Before a tag, `JK_E2E_NETWORK=1 go test ./packs/java -run TestHostJDKTable`
+  holds the pins to Adoptium's checksums (refresh with `JK_HOST_JDK_REFRESH=1` when a security
+  update of 25 is out).
 
 **How a pack is found.** `jkd` looks for packs in this order:
 1. `--packs` and `$JK_PACKS`;
@@ -657,6 +661,11 @@ On the commit to be tagged, before step 8:
 - [ ] **One key.** `install.sh`'s `BUILTIN_KEYS` and `install.ps1`'s `$BuiltinKeys` name the same key,
       the public half of the key in the `release` environment (`jk-dist build` refuses installers that
       differ; `sign.sh` refuses a signing key whose public half they do not name).
+- [ ] **The host JDK pins hold.** `JK_E2E_NETWORK=1 go test ./packs/java -run TestHostJDKTable -count=1`
+      passes (every `packs/java/host-jdk.json` entry is Adoptium's published digest and size), and
+      the pinned 25 is Temurin's newest security update (refresh with `JK_HOST_JDK_REFRESH=1`, commit,
+      re-run); `JK_E2E_NETWORK=1 go test ./e2e -run TestJavaFirstRunNoJDK` passes (a first build with
+      no JDK on the machine downloads it once and builds).
 - [ ] **CI green on the commit**: the push jobs (`checks`, `guard`) and the daily jobs (the e2e suite on
       three OSes, the Java job, the pack's suite, the batteries, the self-host perf gate), run on
       request on this commit: `gh workflow run ci.yml --repo JumpKickOSS/jk --ref main`.

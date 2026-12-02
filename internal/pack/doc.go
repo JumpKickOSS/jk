@@ -28,7 +28,8 @@
 // A host is started on first use: a memory lease from the daemon's proc.Leases (the host is a
 // resident helper, so the ledger may ask an idle one to exit), its own runtime found through the
 // resolver's HostToolchainResolver (pack.json host.toolchain and host.toolchainRequest; the
-// bootstrap of a pack whose host needs a toolchain), argv with ${pack}, ${toolchain},
+// bootstrap of a pack whose host needs a toolchain, downloaded from host.toolchainDownloads when
+// nothing installed satisfies it), argv with ${pack}, ${toolchain},
 // ${memoryBytes} and ${memoryMiB} substituted, JK_MEMORY_BUDGET_BYTES set, containment applied,
 // then pack/describe, whose answer is checked (contract version: the same major as
 // protocol.ContractVersion, or none; name, depth, resolution, step kinds, worker launches). It is kept warm, shut down (pack/shutdown, end of input, then a stop) once idle past

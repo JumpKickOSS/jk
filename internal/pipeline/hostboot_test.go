@@ -273,7 +273,7 @@ func TestHostToolchainBootstrapRefusals(t *testing.T) {
 			e := entryFor("tar.gz", "3.4.1", "a.tar.gz", good)
 			e.Platform = protocol.Platform{OS: "plan9", Arch: "mips"}
 			return e
-		}(), body: good, want: []string{"no acmert satisfies 3"}},
+		}(), body: good, want: []string{"no acmert satisfies 3", "pins no build for", "install one yourself"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -328,7 +328,7 @@ func TestHostToolchainBootstrapUnreachable(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "nothing was installed") {
 		t.Fatalf("error %v", err)
 	}
-	if took := time.Since(start); took > 3*time.Second {
+	if took := time.Since(start); took > 10*time.Second { // Windows takes about 2 s to refuse a loopback connection
 		t.Errorf("took %s to give up on a refused connection", took)
 	}
 	if l := f.leftovers(t); len(l) > 0 {

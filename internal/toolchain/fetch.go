@@ -226,9 +226,10 @@ func (s *Service) downloadWith(ctx context.Context, url, part string, size int64
 		if err != nil {
 			if isUnreachable(err) {
 				// No route, no name, refused: the network or the host is not there. One more
-				// try, then say so, rather than back off for half a minute.
+				// try, then say so, rather than back off for half a minute; a connection that
+				// timed out (packets dropped) has had its chance already.
 				unreachable++
-				return unreachable < 2, 0, err
+				return unreachable < 2 && !isTimeout(err), 0, err
 			}
 			return true, 0, stallErr(err)
 		}
@@ -308,6 +309,12 @@ func (s *Service) downloadWith(ctx context.Context, url, part string, size int64
 		}
 	}
 	return have, err
+}
+
+// isTimeout reports a network operation that timed out.
+func isTimeout(err error) bool {
+	var ne net.Error
+	return errors.As(err, &ne) && ne.Timeout()
 }
 
 // isUnreachable reports an error that says the network or the host is not there: a name that
