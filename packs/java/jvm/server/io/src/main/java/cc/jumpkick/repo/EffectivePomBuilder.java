@@ -94,6 +94,11 @@ public final class EffectivePomBuilder {
      */
     private static final ConcurrentHashMap<Thread, String> WAITING_ON = new ConcurrentHashMap<>();
 
+    /** Test seam: whether {@code t} is parked on another thread's walk right now. */
+    public static boolean joining(Thread t) {
+        return WAITING_ON.containsKey(t);
+    }
+
     /** Poll interval for in-flight joins; each wake re-checks the waits-for graph. */
     private static final long JOIN_POLL_MS = 25;
 
@@ -254,8 +259,8 @@ public final class EffectivePomBuilder {
     /**
      * Wait on another thread's in-flight walk. Returns the shared result, or {@code null} when
      * joining is unsafe — the waits-for chain loops back to this thread, the owner died without
-     * completing, or the generous {@link #JOIN_FALLBACK_MS} bound elapsed — in which case the
-     * caller degrades to an independent in-line walk.
+     * completing, the owner was interrupted, or the generous {@link #JOIN_FALLBACK_MS} bound
+     * elapsed — in which case the caller degrades to an independent in-line walk.
      */
     private static @Nullable Built awaitShared(String localKey, String flightKey, Flight flight)
             throws IOException, InterruptedException {
@@ -273,8 +278,12 @@ public final class EffectivePomBuilder {
                     // Re-check the waits-for graph and owner liveness, then park again.
                 } catch (ExecutionException e) {
                     Throwable c = e.getCause() == null ? e : e.getCause();
+                    // The owner's interrupt is the owner's: a solve's speculative reads cancelled as
+                    // it ends, another request cancelled. Rethrown here it failed this thread's
+                    // resolve ("resolving gfacts: java.lang.InterruptedException at
+                    // CompletableFuture.reportGet", the owner's HTTP send); this thread walks itself.
+                    if (SingleFlight.interrupted(c)) return null;
                     if (c instanceof IOException io) throw io;
-                    if (c instanceof InterruptedException ie) throw ie;
                     if (c instanceof RuntimeException re) throw re;
                     if (c instanceof Error err) throw err;
                     throw new IOException("effective POM build failed for " + localKey, c);
@@ -674,6 +683,9 @@ public final class EffectivePomBuilder {
                 if (bom != null) out.put(e.getKey(), bom);
             } catch (ExecutionException ex) {
                 Throwable c = ex.getCause() != null ? ex.getCause() : ex;
+                // An expansion's interrupt is not this thread's (its own throws from the wait):
+                // left out, merge()'s serial fallback builds the BOM in-line.
+                if (SingleFlight.interrupted(c)) continue;
                 if (c instanceof IOException io) throw io;
                 if (c instanceof InterruptedException ie) {
                     Thread.currentThread().interrupt();

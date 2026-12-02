@@ -75,7 +75,7 @@ public final class KmpRedirects {
      * Completed futures stay as the memo. Bounded like the sibling process memos; past the cap
      * lookups run uncached.
      */
-    private static final Map<String, CompletableFuture<ModuleFacts>> PROCESS_CACHE = new ConcurrentHashMap<>();
+    private static final Map<String, CompletableFuture<Answer>> PROCESS_CACHE = new ConcurrentHashMap<>();
 
     private static final int PROCESS_CACHE_MAX = 8_192;
 
@@ -212,13 +212,17 @@ public final class KmpRedirects {
      * EffectivePomBuilder single-flight): lookup never re-enters {@code selectionFor}.
      * {@code lookup} is fail-soft, so the future always completes normally; an answer that is not
      * definite is dropped from the memo before it completes, so the next ask looks again; the finally guard
-     * only fires on an {@link Error}, unparking joiners without memoizing a guess.
+     * only fires on an {@link Error}, unparking joiners without memoizing a guess. A joiner whose
+     * winner's answer is not definite looks itself: the winner's failure may be its alone (a
+     * speculative read interrupted as its solve ended), and the plain-Maven guess is not this
+     * caller's answer.
      */
     private ModuleFacts processMemoized(String processKey, String module, String version) {
-        CompletableFuture<ModuleFacts> flight = PROCESS_CACHE.get(processKey);
+        CompletableFuture<Answer> flight = PROCESS_CACHE.get(processKey);
+        boolean own = false;
         if (flight == null && PROCESS_CACHE.size() < PROCESS_CACHE_MAX) {
-            CompletableFuture<ModuleFacts> mine = new CompletableFuture<>();
-            CompletableFuture<ModuleFacts> raced = PROCESS_CACHE.putIfAbsent(processKey, mine);
+            CompletableFuture<Answer> mine = new CompletableFuture<>();
+            CompletableFuture<Answer> raced = PROCESS_CACHE.putIfAbsent(processKey, mine);
             if (raced != null) {
                 flight = raced;
             } else {
@@ -226,17 +230,20 @@ public final class KmpRedirects {
                     Answer answer = lookup(module, version);
                     // Only a definite answer is kept; a failed or interrupted lookup is asked again.
                     if (!answer.definite()) PROCESS_CACHE.remove(processKey, mine);
-                    mine.complete(answer.facts());
+                    mine.complete(answer);
                 } finally {
                     if (!mine.isDone()) {
-                        mine.complete(ModuleFacts.NONE);
+                        mine.complete(Answer.UNKNOWN);
                         PROCESS_CACHE.remove(processKey, mine);
                     }
                 }
                 flight = mine;
+                own = true;
             }
         }
-        return flight != null ? flight.join() : lookup(module, version).facts();
+        if (flight == null) return lookup(module, version).facts();
+        Answer answer = flight.join();
+        return answer.definite() || own ? answer.facts() : lookup(module, version).facts();
     }
 
     /**

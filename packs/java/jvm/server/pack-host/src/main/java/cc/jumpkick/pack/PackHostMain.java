@@ -281,7 +281,8 @@ public final class PackHostMain {
             });
             rpc.on(
                     "deps/resolve",
-                    (p, c) -> manifests.reading(() -> resolutions.resolve(p, events(J.str(p, "token")))));
+                    (p, c) -> manifests.reading(
+                            () -> resolutions.resolve(p, events(J.str(p, "token")), () -> c.cancelled)));
             // Planned in the job's environment (planEnv "*"), bound as jk's request shell: [test] env's
             // ${VAR} and the machine's names expand from the caller's, not this host's.
             rpc.on(
