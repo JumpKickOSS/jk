@@ -2,6 +2,7 @@
 package cc.jumpkick.pack;
 
 import cc.jumpkick.groovy.GroovyResolver;
+import cc.jumpkick.host.Log;
 import cc.jumpkick.kotlin.KotlinResolver;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.lock.ToolEntry;
@@ -137,7 +138,7 @@ final class CompilerPins {
      * {@code lock} with a closure row for every compiler {@code m} compiles with ({@link
      * #compilers}) and a row pinning each jar of it: the {@code previous} lock's rows for the same
      * roots, else the closure resolved through {@code repos} as the compile resolves it, each jar
-     * fetched and pinned by its bytes.
+     * fetched and pinned by its bytes; a closure that cannot be resolved now (offline) is left out.
      */
     static Lockfile pinCompilers(Lockfile lock, @Nullable Lockfile previous, Members.Member m, RepoGroup repos)
             throws IOException, InterruptedException {
@@ -148,8 +149,18 @@ final class CompilerPins {
             ToolEntry kept = previous == null
                     ? null
                     : ToolEntry.closureIn(previous.tools(), c.root().toString(), c.withSpecs(), null);
-            List<ToolEntry> closure = kept != null ? rowsOf(kept, previous) : resolve(c, repos);
-            if (closure == null) closure = resolve(c, repos);
+            List<ToolEntry> closure = kept != null ? rowsOf(kept, previous) : null;
+            if (closure == null) {
+                try {
+                    closure = resolve(c, repos);
+                } catch (IOException | RuntimeException unresolved) {
+                    // Offline, or a repository without the compiler: the lock goes without its rows,
+                    // and the compile says so (check) rather than the resolve failing.
+                    Log.info("pack-host: the " + c.name() + " compiler "
+                            + c.root().toGav() + " is not pinned: " + unresolved.getMessage());
+                    continue;
+                }
+            }
             for (ToolEntry row : closure) {
                 if (!rows.contains(row)) rows.add(row);
             }
