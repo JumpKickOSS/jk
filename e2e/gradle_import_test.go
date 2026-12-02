@@ -80,29 +80,11 @@ func TestJavaImportGradleBuild(t *testing.T) {
 	// No local Gradle may stand in for the download (jk's discovery probes, PATH among them).
 	e.vars = append(e.vars, "JK_JDK_PROBES=jk")
 
-	zipPath := filepath.Join(t.TempDir(), "gradle-"+version+"-bin.zip")
-	zipTree(t, gradleHome, "gradle-"+version, zipPath)
-	sum := sha256File(t, zipPath)
-	var mu sync.Mutex
-	var agents []string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		agents = append(agents, r.URL.Path+" "+r.UserAgent())
-		mu.Unlock()
-		switch r.URL.Path {
-		case "/gradle-" + version + "-bin.zip":
-			http.ServeFile(w, r, zipPath)
-		case "/gradle-" + version + "-bin.zip.sha256":
-			fmt.Fprint(w, sum)
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer srv.Close()
+	srvURL, requests := serveGradle(t, gradleHome, version)
 
 	dir := t.TempDir()
 	writeAll(t, filepath.Join(dir, "gradle/wrapper/gradle-wrapper.properties"),
-		"distributionUrl="+strings.ReplaceAll(srv.URL, ":", "\\:")+"/gradle-"+version+"-bin.zip\n")
+		"distributionUrl="+strings.ReplaceAll(srvURL, ":", "\\:")+"/gradle-"+version+"-bin.zip\n")
 	writeAll(t, filepath.Join(dir, "settings.gradle.kts"), "rootProject.name = \"shop\"\ninclude(\"lib\", \"app\")\n")
 	writeAll(t, filepath.Join(dir, "build.gradle.kts"), "allprojects {\n    group = \"com.acme\"\n    version = \"1.0.0\"\n}\n")
 	// forkEvery: a fresh test JVM per class, [java.test] classes-per-jvm (JK-W7MW2). An argument
@@ -121,9 +103,7 @@ func TestJavaImportGradleBuild(t *testing.T) {
 	if r.code != 0 {
 		t.Fatalf("jk import of a Gradle build: %s", r)
 	}
-	mu.Lock()
-	seen := slices.Clone(agents)
-	mu.Unlock()
+	seen := requests()
 	var fetched bool
 	for _, a := range seen {
 		if strings.HasPrefix(a, "/gradle-"+version+"-bin.zip ") {
@@ -169,6 +149,76 @@ func TestJavaImportGradleBuild(t *testing.T) {
 	r = firstJavaBuild(t, e, dir, "build")
 	if r.code != 0 {
 		t.Fatalf("jk build of the imported Gradle build: %s\napp/jk.toml:\n%s", r, app)
+	}
+}
+
+// TestJavaImportGradleAndroidDeclaredNotApplied: a Gradle build that declares the Android Gradle
+// Plugin without Gradle applying it imports (mockito's shape, JK-MSNER): a version catalog entry for
+// it, and an Android project settings include only when an Android SDK is configured. Gradle
+// evaluates the build (the distribution served on loopback, as TestJavaImportGradleBuild) and the
+// JVM members import; the Android project, never included, is no member.
+func TestJavaImportGradleAndroidDeclaredNotApplied(t *testing.T) {
+	gradleHome, version := localGradle(t)
+	e := javaEnv(t)
+	e.vars = append(e.vars, "JK_JDK_PROBES=jk", "ANDROID_HOME=", "ANDROID_SDK_ROOT=")
+	srvURL, _ := serveGradle(t, gradleHome, version)
+
+	dir := t.TempDir()
+	writeAll(t, filepath.Join(dir, "gradle/wrapper/gradle-wrapper.properties"),
+		"distributionUrl="+strings.ReplaceAll(srvURL, ":", "\\:")+"/gradle-"+version+"-bin.zip\n")
+	writeAll(t, filepath.Join(dir, "gradle/libs.versions.toml"),
+		"[plugins]\nandroid-application = { id = \"com.android.application\", version = \"8.7.3\" }\n")
+	writeAll(t, filepath.Join(dir, "settings.gradle.kts"), `rootProject.name = "shop"
+include("lib")
+if (providers.environmentVariable("ANDROID_HOME").getOrElse("").isNotEmpty() || File(rootDir, "local.properties").exists()) {
+    include("android-tests")
+}
+`)
+	writeAll(t, filepath.Join(dir, "build.gradle.kts"), "allprojects {\n    group = \"com.acme\"\n    version = \"1.0.0\"\n}\n")
+	writeAll(t, filepath.Join(dir, "lib/build.gradle.kts"), "plugins {\n    `java-library`\n}\n")
+	writeAll(t, filepath.Join(dir, "lib/src/main/java/com/acme/lib/Greeter.java"), "package com.acme.lib;\n\npublic final class Greeter {}\n")
+	writeAll(t, filepath.Join(dir, "android-tests/build.gradle.kts"), "plugins {\n    alias(libs.plugins.android.application)\n    id(\"kotlin-android\")\n}\n")
+
+	r := e.jk(dir, "import")
+	if r.code != 0 || strings.Contains(r.stdout+r.stderr, androidNotBuilt) {
+		t.Fatalf("jk import of a build declaring Android that Gradle never applies: want it imported: %s", r)
+	}
+	root := read(t, filepath.Join(dir, "jk.toml"))
+	if !strings.Contains(root, "\"lib\"") || strings.Contains(root, "android-tests") {
+		t.Errorf("the root jk.toml: want lib a member and android-tests none:\n%s", root)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "android-tests/jk.toml")); err == nil {
+		t.Errorf("the Android project Gradle never included was imported")
+	}
+}
+
+// serveGradle serves the Gradle distribution at gradleHome (zipped, with its checksum) on
+// loopback for the length of the test: its URL, and the requests it saw as "path user-agent".
+func serveGradle(t *testing.T, gradleHome, version string) (string, func() []string) {
+	t.Helper()
+	zipPath := filepath.Join(t.TempDir(), "gradle-"+version+"-bin.zip")
+	zipTree(t, gradleHome, "gradle-"+version, zipPath)
+	sum := sha256File(t, zipPath)
+	var mu sync.Mutex
+	var agents []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		agents = append(agents, r.URL.Path+" "+r.UserAgent())
+		mu.Unlock()
+		switch r.URL.Path {
+		case "/gradle-" + version + "-bin.zip":
+			http.ServeFile(w, r, zipPath)
+		case "/gradle-" + version + "-bin.zip.sha256":
+			fmt.Fprint(w, sum)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL, func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(agents)
 	}
 }
 

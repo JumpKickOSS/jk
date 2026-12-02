@@ -15,7 +15,8 @@ const androidNotBuilt = "Android is not built by this release of JumpKick"
 // TestJavaRefusesAndroid: an Android member and an Android Gradle build are refused before any
 // work, naming what is refused, why, and what to do meanwhile: jk build and jk lock of a member
 // with an [android] table write no lock and build nothing; jk import of a Gradle build applying the
-// Android Gradle Plugin writes no jk.toml and runs no Gradle; jk android runs nothing.
+// Android Gradle Plugin to a project settings include writes no jk.toml, runs no Gradle and names
+// the project; jk android runs nothing.
 func TestJavaRefusesAndroid(t *testing.T) {
 	e := javaEnv(t)
 
@@ -59,9 +60,11 @@ activity-compose = "androidx.activity:activity-compose:1.13.0"
 	writeAll(t, filepath.Join(gradle, "core/build.gradle.kts"), "plugins {\n    `java-library`\n}\n")
 	r := e.jk(gradle, "import")
 	all := r.stdout + r.stderr
-	if r.code == 0 || !strings.Contains(all, androidNotBuilt) || !strings.Contains(all, "app/build.gradle.kts") ||
+	// The project named, not the root's `apply false` or the catalog's entry (JK-MSNER).
+	if r.code == 0 || !strings.Contains(all, androidNotBuilt) || !strings.Contains(all, ":app (com.android.application, in app/build.gradle.kts)") ||
+		strings.Contains(all, "libs.versions.toml") || strings.Contains(all, ":core") ||
 		!strings.Contains(all, "Android Gradle Plugin meanwhile") {
-		t.Errorf("jk import of an Android Gradle build: want a refusal naming app/build.gradle.kts, the reason and what to do: %s", r)
+		t.Errorf("jk import of an Android Gradle build: want a refusal naming :app and app/build.gradle.kts, the reason and what to do: %s", r)
 	}
 	for _, left := range []string{"jk.toml", "app/jk.toml", "core/jk.toml"} {
 		if _, err := os.Stat(filepath.Join(gradle, left)); err == nil {
