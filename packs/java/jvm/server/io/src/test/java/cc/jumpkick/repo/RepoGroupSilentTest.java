@@ -108,7 +108,9 @@ class RepoGroupSilentTest {
                 .isEmpty();
         assertThat(silent.asked).as("asked nothing more").isEmpty();
         assertThat(group.passedOver()).containsExactly(gitlab);
-        assertThat(notices)
+        // Only the repository's notices: the session also reads the user's own Maven settings,
+        // whose warnings are not this test's (a CI runner's names ${env.GITHUB_TOKEN}).
+        assertThat(notices.stream().filter(n -> n.contains("repository ")).toList())
                 .as("said once")
                 .singleElement(InstanceOfAssertFactories.STRING)
                 .contains("gitlab")
