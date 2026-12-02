@@ -6675,3 +6675,41 @@ Plugin in build.gradle.kts, gradle/libs.versions.toml), so nothing was imported 
 Not exercised end to end: a refusal from a model in which Gradle applied AGP (needs AGP from
 Google's repository and a build the model query evaluates; `GradleAndroidTest` covers it with a
 recorded model).
+
+## Branch `cired`: the daily CI run's failures, read and fixed (2026-12-02, worker cired, JK-Z41VH)
+
+Both full runs read job by job: the scheduled one on `c2bdfea4` and the one started by hand on
+main `dbdcc2d3` (run 46832632853). On `dbdcc2d3` the Linux checks, guard and e2e jobs passed;
+everything else failed or proved nothing. The Windows test host reproduced the runners' short
+TEMP: a directory given the 8.3 name `RUNNER~1` (`fsutil file setshortname`; the volume makes no
+new short names) and `TEMP`/`TMP` set through it, with a private `USERPROFILE`, `JK_HOME` and Go
+caches.
+
+| job | test | cause | fix | verified |
+|---|---|---|---|---|
+| e2e (macos) | the whole suite | `e2e.sh`'s empty `tags` array is unbound to macOS's bash 3.2; the EXIT trap's status 0 made the step pass in 35–43 s having run nothing (both runs) | `${tags[@]+"${tags[@]}"}` | the bash 3.2 behaviour on the macOS test host; the suite there: `./e2e` ok in 139 s, `./packs/java/...` ok |
+| checks (windows) | `TestRetentionKeepsTheNewestAndDropsNoopsFirst` | product: the background sync of a settled record held it open without sharing delete; pruning that run failed | the sync handle from `osfile`; records and summaries read through `cas.ReadFile` | Windows host: 20 of 20 failed before, 0 of 20 after; `TestSyncHandleLetsTheFileGo` fails with the old open |
+| checks, e2e (windows) | `TestZeroConfigGoModule` | product: a working directory in short names; the daemon names the workspace by its real path, `jk code outline calc/calc.go` found nothing | the client's working directory and `-C` through `osfile.LongPath`; graphapi judges an absolute file by its real path too | Windows host with the short TEMP: failed before, passed after; `TestLongPath`, `TestRelThroughAnotherSpelling` |
+| checks, e2e (windows) | `TestManyTestCases`, `TestSameSizeEditWithRestoredMtime`, `TestTestSelectionAndProfile`, `TestMCPHousekeepingTools`, `TestAgentChannelBoundaries`, `TestJournalVerbsAgainstDaemon` | test: `t.TempDir` was removed before the test's daemon stopped; Windows refuses to delete what a live daemon or pack holds | `newEnv` makes the test's temp directory first, so its removal runs after the daemon's stop | Windows host: `TestManyTestCases` failed before, the four passed after; the whole e2e suite with the short TEMP: ok in 138 s |
+| checks (windows, c2bdfea4) | `TestDigestMemoIsBounded` | test: a data race on the memo's bound with an earlier test's settle pass | the bound is atomic | `-race -count=3` here |
+| checks (macos, windows) | the e2e package | runner: under `-race -short` it outran go test's ten minutes on both | the platforms job sets `JK_CHECKS_SKIP_E2E=1`; the e2e job runs it on each | needs the run |
+| slow, java pack (ubuntu) | `TestManyTestCases` (`-O jsonl` leg) | test: growth read from whichever base the idle heap return left (46, 54 MiB on loaded runners against 25.2) | both legs from a returned heap; `-O jsonl` may grow 16 MiB and 16 B a case past the plain run | here: 18.1 against 18.9, 19.0 against 19.9 MiB at a load of 29; with the old bound and a returned heap it failed here too (30.6 MiB) |
+| slow (ubuntu) | `TestRepository` | runner: the cold build of this module past the harness's ten minutes on 4 vCPUs | 30 minutes for this test | here: cold 3m56s, warm 4.7 s (load 15–20) |
+| java pack (ubuntu) | five Groovy tests (`TestJavaGroovyAndScalaMixed/langgroovymix`, `TestJavaOtherLanguagesNeverFalseGreen/Groovy`, `TestJavaGraphGroovyExact`, `…DynamicCalls`, `…CrossMemberWrite`) | runner: Groovy 6.0.0 was in no seeded store, the job is offline | `test-seed.sh` seeds it (marker `.test-seeded-3`) | the seed here (below); the tests need the run |
+| java pack (ubuntu) | `TestJavaFreshFactsKotlin` | test: the Kotlin compile outlasted three asks of 2 s; the next answer read the step's facts without saying "jkd compiled" | an earlier "jkd is compiling" counts | needs the run |
+| java pack's own suite | `RepoGroupSilentTest` (both runs) | test: setup-java writes `~/.m2/settings.xml` with `${env.GITHUB_TOKEN}`; the session's two warnings broke "said once" | it counts the repository's notices only | packtests here (gate) |
+
+Not run in either: the network, battery and self-host jobs (they need the java job).
+
+**Seed:** `test-seed.sh` into a fresh build home put `groovy-6.0.0.jar` in its store; with only
+that home's stores (`JK_HOME`, `JK_STORE_DIR`, `JK_M2_LOCAL` as the java job sets them) the five
+Groovy tests and `TestJavaFreshFactsKotlin` pass offline (Scala skips or is refused as before).
+`RepoGroupSilentTest` passes here, where `~/.m2/settings.xml` names no variable; the runner's file
+is not reproduced.
+
+**Gate** (`scripts/ci/gate.sh assemble guard checks suites selfhost packtests`, tip `ba64b3d2`
+plus these notes, a fresh build home, the workstation, load 5–17): all passed (assemble 52 s,
+guard 61 s, checks 202 s, suites 302 s, self-host 71 s, packtests 133 s: 17,760 tests in 48
+modules). Self-host at load 7–9: cold 36.8 s (tree peak 2,380 MiB), no-op 0.100 s (1,706 MiB),
+settled no-op 0.099 s (723 MiB), body edit 0.41 s, ABI edit 10.5 s: within the last entries'
+ranges, the cold tree peak above `e346524e`'s 1,998 MiB (one run, fresh build home).

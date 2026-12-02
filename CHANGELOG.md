@@ -113,8 +113,9 @@ Where it is slower or heavier than the Java-only jk or the project's own tool, `
 ("What this run says") and `e2e/BENCH.md` say so, row by row.
 
 **Known gaps.**
-- macOS and Windows: the checks and the end-to-end suite pass on both in CI, but the self-host build
-  and the scoreboard have run only on Linux; the daemon as a user service is systemd only.
+- macOS and Windows: CI's daily run checks both and runs the end-to-end suite on both without the
+  Java pack; the Java pack's suites, the self-host build and the scoreboard run only on Linux, and
+  the daemon as a user service is systemd only.
 - The macOS binaries are not notarized (a browser download is quarantined; `curl`, the installers
   and Homebrew are not). The Windows executables are Authenticode-signed; a new signature's
   SmartScreen reputation builds with use.

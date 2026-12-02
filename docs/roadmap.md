@@ -552,6 +552,11 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   Branch `mace2e`: the full e2e suite passes on the Mac (it failed 6: toolchain verbs and the graph's
   fresh compile ignored a JDK only `JAVA_HOME` named, and downloaded one; `jk ide`'s host idled out
   mid-sync; three test assumptions); left: the tests that read `/proc` or `jcmd` never run there.
+  Branch `cired` (JK-Z41VH): GitHub's runners' daily jobs were red or ran nothing; on Windows a
+  working directory in 8.3 short names (the runners' TEMP) found no file in the graph, and pruning
+  a run whose record a background sync held failed; both fixed and proved on the Windows test host
+  with a short-name TEMP, where the whole e2e suite passes. The macOS e2e job had run nothing and
+  passed (bash 3.2). CI green on the tagged commit is still to be shown by a run.
 - **Release engineering: partly.** Done and run here: LICENSE, NOTICE, SECURITY.md (three gaps
   closed at the integration: downgrade protection, the signing passphrase, pprof; three more on
   `safety`: MCP path confinement, decisions for outward jobs with an allow-list on `POST /api/jobs`,

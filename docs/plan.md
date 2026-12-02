@@ -2562,6 +2562,23 @@ JK-CW7TG, JK-VWP0P, JK-BHPS8; `docs/design/release.md`, "CI" and "The merge gate
 - Not verified until GitHub runs it: the cache paths and sizes, the guard's wall on a 4-vCPU
   runner, the suite's peak there.
 
+**The daily CI run's failures (branch `cired`, worker cired, JK-Z41VH, 2026-12-02).** The
+scheduled run on `c2bdfea4` and the hand-started run on `dbdcc2d3` read job by job
+(`e2e/BENCH.md`, "Branch `cired`"). Product: on Windows a background record sync held the file
+without sharing delete, so pruning that run failed (`cas` syncs through `osfile`); a working
+directory in 8.3 short names (GitHub's Windows runners' TEMP) found no file in the graph (the
+client spells it out with `osfile.LongPath`, graphapi judges an absolute file by its real path
+too). CI: `e2e.sh` ran nothing on macOS and passed (bash 3.2's empty array under `set -u`); the
+macOS and Windows checks leave e2e to the e2e job; `test-seed.sh` seeds Groovy 6.0.0. Tests: a
+test's temp directory is removed after its daemon stops; the case test's `-O jsonl` bound is
+measured against the plain run from a returned heap; `TestRepository` 30 minutes;
+`TestJavaFreshFactsKotlin` and `RepoGroupSilentTest` no longer depend on a runner's speed or its
+`~/.m2/settings.xml`. Reproduced and verified on the Windows test host with a short-name TEMP
+(the whole e2e suite and the short unit suites pass there) and on the macOS test host (e2e and
+the Java pack's Go suites). Not verified until GitHub runs it: the macOS and Windows checks
+without e2e, the Linux slow and java-pack jobs, and the network, battery and self-host jobs,
+which no daily run has reached yet.
+
 **jk-examples at its upstream main; Android refused (branch `examples2`, worker S68, JK-QD2T3,
 JK-SEGFA, 2026-12-01).** `TestJavaDayOneExamples` runs each scenario in a subtest of its own from a
 clean private home, runs an upstream checkout's `setup.sh` when the network is allowed (netty and
