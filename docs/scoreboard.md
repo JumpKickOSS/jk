@@ -48,6 +48,387 @@ GiB; i7-12700H, P- and E-cores), the reference JDKs Temurin 17.0.21 and 25.0.5. 
 on the same box; each step's one-minute load is in its JSON and stated where it was high. **Every
 cell is one run**: a timing comparison of one run is no evidence; the walls say where to look.
 
+## Session series (ticket JK-1MQH5)
+
+The total cost of a working session per project, the Go jk against the project's own tool. Harness:
+`e2e/session_test.go` (`TestSessionSeries`); the edits are data in `e2e/session_edits_test.go`.
+
+```
+JK_E2E_SESSION=<work dir> JK_E2E_NETWORK=1 go test ./e2e -count=1 -timeout 0 -v -run 'TestSessionSeries$'
+JK_E2E_SESSION_ARMS=jk|ref     one arm only (by default both run, and which goes first alternates per project)
+JK_E2E_SESSION_REDO=1          run again the arms already recorded for this tip (otherwise a run resumes)
+JK_E2E_SESSION_TIP=<commit>    the tip the results are recorded for (default: git rev-parse HEAD)
+JK_E2E_SESSION_LOCK=<file>     held (flock) for each arm, so one heavy run at a time on a shared box
+JK_E2E_SESSION_IDLE_LOAD=<n>   each arm waits up to two minutes for the one-minute load to fall below n (default 1.5)
+JK_E2E_SESSION=<work dir> go test ./e2e -run 'TestSessionSeriesTable$' -v   # the tables, from the results
+scripts/session-series.sh start <ssh-host> [--run <regex>] [--arms jk|ref] [--work <dir>] [--redo]
+scripts/session-series.sh status|fetch|clean <ssh-host>
+```
+
+`scripts/session-series.sh start` sends the tree as it is on disk to a Linux box, assembles the
+Java pack there, downloads Maven 3.9.11 and a Temurin 21 into its scratch (checksums checked),
+and starts the series detached; `fetch` brings back the results and renders the tables. To re-run
+on a new tip, use one command: `scripts/session-series.sh start <host>`. To re-run one project
+beside the earlier results, add `--run <project> --work work-<earlier tip>`. Every arm records
+the tip it ran on.
+
+**Arms.** jk is the Go jk and jkd built from the tree, with its Java pack. The own tool is Maven;
+or the Gradle wrapper with its daemon, `--build-cache` and `--configuration-cache` (the warm-up
+tries the configuration cache and drops it when the build fails with it: mockito); or the go
+command. `mvnd` is not installed and is not an arm. Every arm runs in a fresh private home.
+Maven gets a private `settings.xml`, and Gradle an init script, that send Maven Central to
+Google's mirror of it, so neither is throttled by Central's rate limit. jk needs nothing for
+that: it asks the mirror first by default.
+
+**The session**, in order, on one copy of the project. Each step records its wall time; its CPU,
+summed over the process tree with the daemons and what they reaped; the tree's peak resident
+memory, sampled every 250 ms; its exit; its test counts; and what it ran:
+
+1. `cold-build`: dependencies already downloaded, no daemon running, no build cache;
+2. `build-again`: nothing changed;
+3. `body-edit-build`: a behaviour-neutral edit inside a method body that the tests reach (an
+   equivalent comparison, or a local variable), then build;
+4. `signature-edit-build`: a public method that delegates, with one more parameter, added to a
+   class that others use (an API change, so a build that tracks APIs compiles the dependants
+   again), then build;
+5. `test`: the suite (guava: the 627 cases of `com.google.common.base`'s `*Test` classes in both
+   arms);
+6. `test-again`: nothing changed;
+7. `body-edit-test`: another body edit, then test.
+
+The build commands are the scoreboard's: `jk build -S`, Maven `-DskipTests package`, Gradle
+`assemble` of the members jk builds, and `go build ./...`. The test commands are
+`jk test --continue`, `mvn -fae test`, Gradle `test --continue` and `go test -json ./...`.
+
+Before the session, outside it, each arm warms up in another copy from the same home: its own
+build and test commands, so every dependency is downloaded; the Go rows run `go list -deps -test
+./...`. Then the arm's daemons are stopped and its build cache is emptied: jk's action records,
+Gradle's local build cache, the go build cache. jk's `jk import` of the session's copy is timed
+apart and is not in the total: a project is imported once, not once per session. It took 0.8–2.0 s
+for the Maven projects and 13.2 s for mockito and hoplite. Daemons stay up between steps. Five
+seconds after the last step, what is still running is the arm's memory at rest.
+
+A failed step stays in the total, marked †, and its arm's total is marked incomplete. The
+projects' own failing tests do this in both arms: commons-lang (9 failures in both), gson (jk: 2
+failed cases in its JPMS test; Maven: the JPMS test module's "Error occurred during initialization
+of boot layer"), hoplite (4 in both), sentry-go and caddy (their own failures, as `go test` shows them). Maven also fails
+guava's `body-edit-test` (below).
+
+**The run.** The second quiet box (7 CPUs, about 20 GiB), 2026-12-02 06:33–09:52 UTC, one round,
+one arm at a time under the box's heavy lock, alternating which arm goes first. The tree was main
+`23314cbb` plus the harness, which changes no product code. Two rows differ. mockito, both arms,
+ran on main `b4324b91` plus the harness: on `23314cbb` the Gradle import refused mockito whole
+(JK-MSNER), and `b4324b91` fixes only that decision. guava's jk arm ran on the same tree: the
+first run's selection matched no class (`-S com.google.common.base`; the glob
+`com.google.common.base.*Test` does). Every arm started at a one-minute load of 1.1–1.5, except
+four that hit the two-minute wait at a higher load: commons-io jk (3.6), commons-lang Maven (2.8),
+commons-text jk (2.2) and commons-text Maven (4.8). The load is host-wide, and a neighbouring
+container shares the host. During the steps the loads were 1–7, mostly the steps' own. **One run
+per cell**: the totals say where jk stands, not a few-percent difference. Results and logs:
+`/var/tmp/series-results/final` on the workstation (not in the repository).
+
+### Totals (losses first)
+
+| project | own tool | session wall: jk / own tool | ratio | CPU: jk / own tool | ratio | peak GiB: jk / own tool | at rest MiB: jk / own tool |
+|---|---|---|---|---|---|---|---|
+| cobra | go | 7.9 s / 7.5 s | 0.95× | 37 s / 37 s | 0.98× | 0.47 / 0.39 | 40 / 0 |
+| sentry-go | go | 15.5 s† / 15.3 s† | 0.99× | 61 s / 61 s | 1.01× | 0.52 / 0.38 | 1124 / 0 |
+| go-sqlite3 | go | 134.9 s / 134.5 s | 1.00× | 172 s / 171 s | 0.99× | 0.50 / 0.45 | 399 / 0 |
+| helm | go | 117.0 s / 117.4 s | 1.00× | 472 s / 466 s | 0.99× | 4.15 / 3.98 | 91 / 0 |
+| hoplite | gradle | 59.9 s† / 60.9 s† | 1.02× | 322 s / 292 s | 0.91× | 2.40 / 3.78 | 663 / 1881 |
+| caddy | go | 72.9 s† / 81.0 s† | 1.11× | 368 s / 355 s | 0.97× | 3.53 / 3.18 | 78 / 0 |
+| quarkus-getting-started | maven | 27.3 s / 36.3 s | 1.33× | 70 s / 125 s | 1.80× | 0.70 / 0.70 | 262 / 0 |
+| commons-lang | maven | 462.0 s† / 708.9 s† | 1.53× | 856 s / 1047 s | 1.22× | 2.06 / 2.34 | 333 / 0 |
+| commons-io | maven | 610.0 s / 981.1 s | 1.61× | 2797 s / 2359 s | 0.84× | 1.25 / 0.85 | 277 / 0 |
+| spock-example | gradle | 7.1 s / 12.0 s | 1.68× | 17 s / 32 s | 1.91× | 0.51 / 0.90 | 306 / 474 |
+| spring-petclinic | maven | 41.4 s / 73.6 s | 1.78× | 211 s / 230 s | 1.09× | 1.51 / 0.99 | 329 / 0 |
+| mockito | gradle | 86.9 s / 183.0 s | 2.11× | 436 s / 526 s | 1.21× | 1.82 / 3.31 | 328 / 2626 |
+| commons-text | maven | 75.0 s / 158.1 s | 2.11× | 386 s / 431 s | 1.12× | 2.97 / 3.25 | 283 / 0 |
+| assertj | maven | 114.7 s / 274.2 s | 2.39× | 462 s / 780 s | 1.69× | 2.32 / 3.50 | 713 / 0 |
+| jackson-core | maven | 36.4 s / 111.9 s | 3.07× | 169 s / 268 s | 1.58× | 1.93 / 2.12 | 267 / 0 |
+| guava | maven | 106.7 s / 350.6 s† | 3.29× | 380 s / 1244 s | 3.27× | 1.63 / 1.75 | 385 / 0 |
+| commons-collections | maven | 120.4 s / 532.0 s | 4.42× | 393 s / 778 s | 1.98× | 1.81 / 2.12 | 317 / 0 |
+| gson | maven | 34.8 s† / 156.1 s† | 4.49× | 156 s / 519 s | 3.33× | 1.06 / 1.43 | 365 / 0 |
+
+Ratios are the own tool's over jk's (above 1: jk is faster or uses less). † an arm with a failed step: its total is incomplete.
+
+### Where jk loses (every step slower or larger than the own tool's)
+
+- **Go rows: a tie, and jkd's memory on top.** cobra 7.9 against 7.5 s (0.95×), sentry-go 15.5
+  against 15.3 s, go-sqlite3 134.9 against 134.5 s. helm (117.0 against 117.4 s) and caddy (72.9
+  against 81.0 s; caddy's failing tests' timeouts swing it) are within noise. Each jk step's
+  peak is 35–150 MiB above go's: jkd stays resident, and the go command does not. **After the
+  last step jkd still runs go compiles**: sentry-go had 12 `compile` and 8 `go` processes
+  (1.1 GiB) alive five seconds later, go-sqlite3 a `cc1`. That work falls outside the timed steps,
+  so jk's Go walls and CPU may be understated (ticket below).
+- **commons-io**: wall 1.61× faster, but CPU 2,797 against 2,359 s and peak 1.25 against 0.85
+  GiB. jk's build runs the imported Checkstyle, PMD and SpotBugs, which Maven's `package` does
+  not (scoreboard note 54): cold build 26.0 against 17.5 s, 120 against 57 s of CPU. The suite
+  starts programs, so its results are never cached: `test-again` runs it whole (by design).
+- **Builds that do more than the own tool's**: quarkus cold build 12.7 against 4.6 s (Quarkus's
+  augmentation, cold); commons-text cold build is a win, but peaks 739 against 664 MiB.
+- **Test steps that compile the tests**: `jk build -S` does not compile tests, and Maven's
+  `package` does. jk's first `test` therefore carries the test compile. guava `test` took 32.8
+  against 6.8 s (the compile of guava-testlib and guava-tests), gson 14.3 against 8.3 s. Over the
+  session jk still wins both (guava 3.29×, gson 4.49×).
+- **hoplite tests**: `test` 23.2 against 15.7 s, `test-again` 5.8 against 4.1 s (its tests start
+  programs, so they are not cached), `body-edit-test` 14.0 against 10.6 s. The session is a tie
+  (59.9 against 60.9 s), and jk uses 322 against 292 s of CPU. jk's peak is lower (2.4 against
+  3.8 GiB).
+- **Peak memory above the own tool's** in Maven test steps: spring-petclinic `body-edit-test` 1.55
+  against 1.01 GiB, commons-io 1.27 against 0.88, gson 1.09 against 0.52, guava 1.67 against
+  1.15. The test JVMs start from the learned heap: commons-text's "start at 2.5 GiB of heap: 130 %
+  of the 1.9 GiB an earlier run's held".
+- **At rest, jk keeps jkd and a pack host** (260–710 MiB in all, with assertj and hoplite holding two
+  JVMs) where Maven leaves nothing. The Gradle daemons keep more: mockito 2.6 GiB, hoplite 1.9,
+  spock-example 0.5.
+- **commons-lang's `test-again` (a failing suite run again)**: jk replays the 316 containers that
+  passed and runs the failing ones again. It took 155.8 s against its first `test`'s 92.7 s (Maven
+  189.0), and reported 170,333 cases, each replayed case counted twice (ticket below).
+
+### What the series shows
+
+- **No-change builds**: 0.01–0.3 s on every jk row, against Maven's 4–57 s (guava 57 s, commons-
+  lang 14.7 s) and Gradle's 0.5–1.5 s.
+- **Edits**: jk compiles the edited member alone for a body edit, and its dependants for a
+  signature edit. gson: 1 compile, then 7. guava: 1, then 2. Maven compiles the whole module both
+  times (commons-lang 627 files each time). Gradle recompiles `:mockito-core:compileJava` with
+  build-cache misses.
+- **`test-again`** replays without starting a JVM: guava 0.3 s, mockito 0.1, gson 1.0 (only its
+  two failing members run again), and Gradle's tasks are up to date. Suites whose results are
+  never cached say why: commons-text "its tests reached www.apache.org"; commons-io, assertj,
+  hoplite and spring-petclinic "its tests start programs".
+- **Maven fails guava's inner loop**: after the body edit, `mvn test` stops in guava-testlib's
+  Java 9 module compile ("module not found: com.google.common"), which `package` passes. That is
+  Maven's own behaviour on this reactor, recorded as its failed step.
+- spock-example has no main source: its edits are in the test source. `jk build -S` and Gradle's
+  `assemble` correctly compile nothing for them, which the harness marks as suspect.
+
+Harness caveats: CPU counts a process that ended during a step through whoever reaped it, so an
+orphan that died unreaped is lost (not seen). Gradle's test counts come from its XML reports, so
+an up-to-date `test-again` shows the earlier run's counts. Each step's figures cover its process
+tree only. Work left running after a step (the jkd go compiles above) is not in any step.
+
+<details><summary>Every step of every project (rendered by TestSessionSeriesTable)</summary>
+
+**commons-lang** (Maven, one module, 96k test cases); jk: jk 15e85495, start load 1.48, import 1.4 s, at rest: java 263 MiB ×1, jkd 69 MiB ×1; maven: Maven 3.9.11 on temurin-17.0.21, start load 2.81 (tip 15e85495) (Maven Central through Google's mirror (a private settings.xml))
+
+| step | jk: wall / CPU / peak MiB (load) | own tool: wall / CPU / peak MiB (load) | jk: what ran | own tool: what ran |
+|---|---|---|---|---|
+| cold-build | 22.28 / 112.2 / 1307 (2.9) | 31.25 / 89.5 / 1491 (3.1) | ran 7 (java:compile 1, java:jar 1, java:javadoc 1, java:plugin:lint-checkstyle 1, java:plugin:lint-spotbugs 1, java:pom 1, java:sources 1), cached 0 (0 restored), skipped 0 | compiled 627 files in 2 compiles, 0 with nothing to compile |
+| build-again | 0.12 / 0.5 / 253 (4.1) | 14.69 / 35.7 / 588 (3.8) | ran 0, cached 7 (0 restored), skipped 0 | compiled 0 files in 0 compiles, 2 with nothing to compile |
+| body-edit-build | 13.28 / 75.0 / 1280 (4.1) | 32.16 / 90.8 / 1401 (3.6) | ran 6 (java:compile 1, java:jar 1, java:javadoc 1, java:plugin:lint-checkstyle 1, java:plugin:lint-spotbugs 1, java:sources 1), cached 1 (0 restored), skipped 0 | compiled 627 files in 2 compiles, 0 with nothing to compile |
+| signature-edit-build | 13.99 / 78.5 / 1244 (3.9) | 34.83 / 98.8 / 1337 (4.2) | ran 6 (java:compile 1, java:jar 1, java:javadoc 1, java:plugin:lint-checkstyle 1, java:plugin:lint-spotbugs 1, java:sources 1), cached 1 (0 restored), skipped 0 | compiled 627 files in 2 compiles, 0 with nothing to compile |
+| test | 92.72 / 197.4 / 2113 (3.7)† test testCalendarTimezoneRespected(java.util.TimeZone) [115] sun.util.calendar.ZoneInfo[id="America/Edmonton",offset=... 85478/9/15 | 198.29 / 237.9 / 2147 (5.1)† org.apache.commons.lang3.time.FastDatePrinterTimeZonesTest.testCalendarTimezoneRespected(TimeZone)[115] -- Time elaps... 85475/9/17 | ran 2 (java:compile-test 1, java:test 1), cached 7 (0 restored), skipped 0, failed 1 | compiled 0 files in 0 compiles, 2 with nothing to compile |
+| test-again | 155.82 / 147.1 / 1914 (2.9)† test testCalendarTimezoneRespected(java.util.TimeZone) [115] sun.util.calendar.ZoneInfo[id="America/Edmonton",offset=... 170333/9/30 | 189.02 / 218.3 / 2393 (6.7)† org.apache.commons.lang3.time.FastDatePrinterTimeZonesTest.testCalendarTimezoneRespected(TimeZone)[115] -- Time elaps... 85475/9/17 | ran 1 (java:test 1), cached 8 (0 restored), skipped 0, failed 1 | compiled 0 files in 0 compiles, 2 with nothing to compile |
+| body-edit-test | 163.82 / 246.0 / 1885 (3.1)† test testCalendarTimezoneRespected(java.util.TimeZone) [115] sun.util.calendar.ZoneInfo[id="America/Edmonton",offset=... 85478/9/15 | 208.68 / 275.8 / 2399 (4.3)† org.apache.commons.lang3.time.FastDatePrinterTimeZonesTest.testCalendarTimezoneRespected(TimeZone)[115] -- Time elaps... 85475/9/17 | ran 7 (java:compile 1, java:jar 1, java:javadoc 1, java:plugin:lint-checkstyle 1, java:plugin:lint-spotbugs 1, java:sources 1, java:test 1), cached 2 (0 restored), skipped 0, failed 1 | compiled 627 files in 2 compiles, 0 with nothing to compile |
+
+**commons-text** (Maven, one module); jk: jk 15e85495, start load 2.20, import 1.9 s, at rest: java 240 MiB ×1, jkd 42 MiB ×1; maven: Maven 3.9.11 on temurin-17.0.21, start load 4.82 (tip 15e85495) (Maven Central through Google's mirror (a private settings.xml))
+
+| step | jk: wall / CPU / peak MiB (load) | own tool: wall / CPU / peak MiB (load) | jk: what ran | own tool: what ran |
+|---|---|---|---|---|
+| cold-build | 11.24 / 48.5 / 739 (3.8) | 14.58 / 46.1 / 664 (6.9) | ran 6 (java:compile 1, java:jar 1, java:plugin:lint-checkstyle 1, java:plugin:lint-spotbugs 1, java:pom 1, java:sources 1), cached 0 (0 restored), skipped 0 | compiled 214 files in 2 compiles, 0 with nothing to compile |
+| build-again | 0.09 / 0.3 / 234 (4.2) | 10.73 / 30.6 / 486 (6.7) | ran 0, cached 6 (0 restored), skipped 0 | compiled 0 files in 0 compiles, 2 with nothing to compile |
+| body-edit-build | 6.49 / 31.5 / 746 (4.2) | 17.53 / 56.7 / 663 (6.8) | ran 5 (java:compile 1, java:jar 1, java:plugin:lint-checkstyle 1, java:plugin:lint-spotbugs 1, java:sources 1), cached 1 (0 restored), skipped 0 | compiled 214 files in 2 compiles, 0 with nothing to compile |
+| signature-edit-build | 6.58 / 32.5 / 734 (4.4) | 18.71 / 57.9 / 753 (8.2) | ran 5 (java:compile 1, java:jar 1, java:plugin:lint-checkstyle 1, java:plugin:lint-spotbugs 1, java:sources 1), cached 1 (0 restored), skipped 0 | compiled 214 files in 2 compiles, 0 with nothing to compile |
+| test | 19.22 / 85.9 / 2228 (4.6) 1832/0/6 | 34.30 / 85.7 / 3085 (8.8) 1833/0/5 | ran 2 (java:compile-test 1, java:test 1), cached 6 (0 restored), skipped 0 | compiled 0 files in 0 compiles, 2 with nothing to compile |
+| test-again | 11.64 / 74.8 / 2422 (5.7) 1832/0/6 | 29.41 / 70.9 / 3076 (7.2) 1833/0/5 | ran 1 (java:test 1), cached 7 (0 restored), skipped 0 | compiled 0 files in 0 compiles, 2 with nothing to compile |
+| body-edit-test | 19.77 / 112.7 / 3043 (4.9) 1832/0/6 | 32.83 / 83.4 / 3333 (5.1) 1833/0/5 | ran 6 (java:compile 1, java:jar 1, java:plugin:lint-checkstyle 1, java:plugin:lint-spotbugs 1, java:sources 1, java:test 1), cached 2 (0 restored), skipped 0 | compiled 214 files in 2 compiles, 0 with nothing to compile |
+
+**commons-io** (Maven, one module); jk: jk 15e85495, start load 3.56, import 1.9 s, at rest: java 229 MiB ×1, jkd 47 MiB ×1; maven: Maven 3.9.11 on temurin-17.0.21, start load 1.46 (tip 15e85495) (Maven Central through Google's mirror (a private settings.xml))
+
+| step | jk: wall / CPU / peak MiB (load) | own tool: wall / CPU / peak MiB (load) | jk: what ran | own tool: what ran |
+|---|---|---|---|---|
+| cold-build | 25.99 / 119.6 / 966 (13.2) | 17.51 / 56.7 / 699 (2.8) | ran 7 (java:compile 1, java:jar 1, java:plugin:lint-checkstyle 1, java:plugin:lint-pmd 1, java:plugin:lint-spotbugs 1, java:pom 1, java:sources 1), cached 0 (0 restored), skipped 0 | compiled 571 files in 2 compiles, 0 with nothing to compile |
+| build-again | 0.18 / 0.7 / 255 (15.1) | 11.37 / 33.2 / 514 (2.8) | ran 0, cached 7 (0 restored), skipped 0 | compiled 0 files in 0 compiles, 2 with nothing to compile |
+| body-edit-build | 14.42 / 80.2 / 931 (15.1) | 20.78 / 62.0 / 742 (2.9) | ran 6 (java:compile 1, java:jar 1, java:plugin:lint-checkstyle 1, java:plugin:lint-pmd 1, java:plugin:lint-spotbugs 1, java:sources 1), cached 1 (0 restored), skipped 0 | compiled 571 files in 2 compiles, 0 with nothing to compile |
+| signature-edit-build | 13.28 / 69.2 / 989 (14.3) | 15.41 / 48.8 / 839 (3.1) | ran 6 (java:compile 1, java:jar 1, java:plugin:lint-checkstyle 1, java:plugin:lint-pmd 1, java:plugin:lint-spotbugs 1, java:sources 1), cached 1 (0 restored), skipped 0 | compiled 571 files in 2 compiles, 0 with nothing to compile |
+| test | 190.94 / 818.6 / 609 (12.6) 6274/0/26 | 303.38 / 710.4 / 661 (3.0) 6274/0/26 | ran 2 (java:compile-test 1, java:test 1), cached 7 (0 restored), skipped 0 | compiled 0 files in 0 compiles, 2 with nothing to compile |
+| test-again | 174.59 / 790.7 / 638 (3.4) 6274/0/26 | 310.60 / 737.1 / 574 (2.4) 6274/0/26 | ran 1 (java:test 1), cached 8 (0 restored), skipped 0 | compiled 0 files in 0 compiles, 2 with nothing to compile |
+| body-edit-test | 190.56 / 917.7 / 1275 (5.5) 6274/0/26 | 302.05 / 710.3 / 875 (2.5) 6274/0/26 | ran 7 (java:compile 1, java:jar 1, java:plugin:lint-checkstyle 1, java:plugin:lint-pmd 1, java:plugin:lint-spotbugs 1, java:sources 1, java:test 1), cached 2 (0 restored), skipped 0 | compiled 571 files in 2 compiles, 0 with nothing to compile |
+
+**commons-collections** (Maven, one module); jk: jk 15e85495, start load 1.43, import 1.2 s, at rest: java 267 MiB ×1, jkd 49 MiB ×1; maven: Maven 3.9.11 on temurin-17.0.21, start load 1.42 (tip 15e85495) (Maven Central through Google's mirror (a private settings.xml))
+
+| step | jk: wall / CPU / peak MiB (load) | own tool: wall / CPU / peak MiB (load) | jk: what ran | own tool: what ran |
+|---|---|---|---|---|
+| cold-build | 10.92 / 34.3 / 619 (2.7) | 14.71 / 45.3 / 792 (1.1) | ran 5 (java:compile 1, java:jar 1, java:plugin:lint-checkstyle 1, java:pom 1, java:sources 1), cached 0 (0 restored), skipped 0 | compiled 677 files in 2 compiles, 0 with nothing to compile |
+| build-again | 0.10 / 0.3 / 258 (2.9) | 8.39 / 24.3 / 537 (1.3) | ran 0, cached 5 (0 restored), skipped 0 | compiled 0 files in 0 compiles, 2 with nothing to compile |
+| body-edit-build | 5.12 / 13.9 / 660 (2.9) | 15.19 / 47.3 / 914 (1.4) | ran 4 (java:compile 1, java:jar 1, java:plugin:lint-checkstyle 1, java:sources 1), cached 1 (0 restored), skipped 0 | compiled 677 files in 2 compiles, 0 with nothing to compile |
+| signature-edit-build | 5.63 / 15.9 / 608 (2.9) | 15.16 / 46.9 / 811 (1.9) | ran 4 (java:compile 1, java:jar 1, java:plugin:lint-checkstyle 1, java:sources 1), cached 1 (0 restored), skipped 0 | compiled 677 files in 2 compiles, 0 with nothing to compile |
+| test | 56.29 / 144.9 / 1482 (3.0) 17949/0/82 | 187.74 / 240.9 / 1704 (2.3) 17949/0/75 | ran 2 (java:compile-test 1, java:test 1), cached 5 (0 restored), skipped 0 | compiled 0 files in 0 compiles, 2 with nothing to compile |
+| test-again | 0.23 / 0.6 / 338 (2.3) 17949/0/82 | 162.63 / 201.9 / 1603 (1.6) 17949/0/75 | ran 0, cached 7 (0 restored), skipped 0 | compiled 0 files in 0 compiles, 2 with nothing to compile |
+| body-edit-test | 42.07 / 182.8 / 1854 (2.3) 17949/0/82 | 128.23 / 170.9 / 2167 (1.0) 17949/0/75 | ran 5 (java:compile 1, java:jar 1, java:plugin:lint-checkstyle 1, java:sources 1, java:test 1), cached 2 (0 restored), skipped 0 | compiled 677 files in 2 compiles, 0 with nothing to compile |
+
+**gson** (Maven, multi-module (5)); jk: jk 15e85495, start load 1.49, import 0.8 s, at rest: java 313 MiB ×1, jkd 51 MiB ×1; maven: Maven 3.9.11 on temurin-17.0.21, start load 1.42 (tip 15e85495) (Maven Central through Google's mirror (a private settings.xml))
+
+| step | jk: wall / CPU / peak MiB (load) | own tool: wall / CPU / peak MiB (load) | jk: what ran | own tool: what ran |
+|---|---|---|---|---|
+| cold-build | 8.15 / 32.4 / 566 (3.1) | 30.68 / 101.8 / 1461 (1.9) | ran 29 (assemble 1, compile 7, jar 7, pom 7, source-templates 1, sources 6), cached 0 (0 restored), skipped 0 | compiled 259 files in 12 compiles, 0 with nothing to compile |
+| build-again | 0.21 / 0.8 / 528 (3.5) | 18.87 / 69.1 / 1362 (2.0) | ran 2 (pom 2), cached 27 (0 restored), skipped 0 | compiled 53 files in 10 compiles, 2 with nothing to compile |
+| body-edit-build | 1.11 / 3.8 / 453 (3.5) | 31.56 / 105.5 / 1439 (2.5) | ran 4 (assemble 1, compile 1, jar 1, sources 1), cached 25 (0 restored), skipped 0 | compiled 259 files in 12 compiles, 0 with nothing to compile |
+| signature-edit-build | 3.75 / 14.0 / 600 (3.5) | 31.40 / 105.1 / 1362 (2.9) | ran 10 (assemble 1, compile 7, jar 1, sources 1), cached 19 (0 restored), skipped 0 | compiled 259 files in 12 compiles, 0 with nothing to compile |
+| test | 14.32 / 64.2 / 1086 (3.7)† test com.google.gson.jpms_test.ModuleTest testGsonModule(com.google.gson.jpms_test.ModuleTest) failed: value of : get... 4631/2/19 | 8.33 / 28.3 / 523 (3.0)† Error occurred during initialization of boot layer 4621/0/19 | ran 13 (compile-test 6, plugin:protoc-test 1, test 6), cached 29 (0 restored), skipped 0, failed 2 | compiled 6 files in 1 compiles, 11 with nothing to compile |
+| test-again | 0.98 / 5.1 / 687 (4.1)† test com.google.gson.jpms_test.ModuleTest testGsonModule(com.google.gson.jpms_test.ModuleTest) failed: value of : get... 4631/2/19 | 8.41 / 28.7 / 535 (3.1)† Error occurred during initialization of boot layer 4621/0/19 | ran 2 (test 2), cached 40 (0 restored), skipped 0, failed 2 | compiled 6 files in 1 compiles, 11 with nothing to compile |
+| body-edit-test | 6.28 / 35.5 / 847 (4.1)† test com.google.gson.jpms_test.ModuleTest testGsonModule(com.google.gson.jpms_test.ModuleTest) failed: value of : get... 4631/2/19 | 26.80 / 80.6 / 943 (3.1)† COMPILATION ERROR : 4621/0/19 | ran 12 (assemble 1, compile 1, compile-test 1, jar 1, plugin:protoc-test 1, sources 1, test 6), cached 30 (0 restored), skipped 0, failed 2 | compiled 259 files in 12 compiles, 0 with nothing to compile |
+
+**jackson-core** (Maven, one module, Java 8 target); jk: jk 15e85495, start load 1.42, import 2.0 s, at rest: java 224 MiB ×1, jkd 42 MiB ×1; maven: Maven 3.9.11 on temurin-17.0.21, start load 1.39 (tip 15e85495) (Maven Central through Google's mirror (a private settings.xml))
+
+| step | jk: wall / CPU / peak MiB (load) | own tool: wall / CPU / peak MiB (load) | jk: what ran | own tool: what ran |
+|---|---|---|---|---|
+| cold-build | 4.22 / 14.4 / 345 (2.7) | 6.34 / 21.2 / 597 (2.0) | ran 5 (java:compile 1, java:jar 1, java:pom 1, java:source-templates 1, java:sources 1), cached 0 (0 restored), skipped 0 | compiled 369 files in 2 compiles, 0 with nothing to compile |
+| build-again | 0.06 / 0.2 / 340 (2.6) | 6.33 / 21.0 / 499 (2.1) | ran 0, cached 5 (0 restored), skipped 0 | compiled 369 files in 2 compiles, 0 with nothing to compile |
+| body-edit-build | 0.43 / 1.8 / 341 (2.6) | 6.55 / 21.7 / 681 (2.2) | ran 3 (java:compile 1, java:jar 1, java:sources 1), cached 2 (0 restored), skipped 0 | compiled 369 files in 2 compiles, 0 with nothing to compile |
+| signature-edit-build | 0.67 / 2.5 / 333 (2.6) | 6.56 / 21.8 / 670 (2.4) | ran 3 (java:compile 1, java:jar 1, java:sources 1), cached 2 (0 restored), skipped 0 | compiled 369 files in 2 compiles, 0 with nothing to compile |
+| test | 18.22 / 66.2 / 1613 (2.6) 1472/0/2 | 28.78 / 61.4 / 2171 (2.6) 1472/0/2 | ran 2 (java:compile-test 1, java:test 1), cached 5 (0 restored), skipped 0 | compiled 369 files in 2 compiles, 0 with nothing to compile |
+| test-again | 0.07 / 0.2 / 276 (2.6) 1472/0/2 | 28.61 / 60.6 / 2126 (2.2) 1472/0/2 | ran 0, cached 7 (0 restored), skipped 0 | compiled 369 files in 2 compiles, 0 with nothing to compile |
+| body-edit-test | 12.75 / 84.0 / 1981 (2.6) 1472/0/2 | 28.71 / 60.7 / 2103 (1.9) 1472/0/2 | ran 4 (java:compile 1, java:jar 1, java:sources 1, java:test 1), cached 3 (0 restored), skipped 0 | compiled 369 files in 2 compiles, 0 with nothing to compile |
+
+**assertj** (Maven, multi-module, large); jk: jk 15e85495, start load 1.49, import 1.7 s, at rest: java 622 MiB ×2, jkd 91 MiB ×1; maven: Maven 3.9.11 on temurin-21.0.13.1+2, start load 1.47 (tip 15e85495) (Maven Central through Google's mirror (a private settings.xml))
+
+| step | jk: wall / CPU / peak MiB (load) | own tool: wall / CPU / peak MiB (load) | jk: what ran | own tool: what ran |
+|---|---|---|---|---|
+| cold-build | 12.58 / 42.7 / 671 (3.8) | 25.12 / 69.6 / 1054 (2.2) | ran 50 (compile 13, jar 13, pom 13, sources 11), cached 0 (0 restored), skipped 0 | compiled 5152 files in 11 compiles, 0 with nothing to compile |
+| build-again | 0.29 / 1.1 / 582 (3.7) | 22.41 / 67.1 / 1125 (2.6) | ran 0, cached 50 (0 restored), skipped 0 | compiled 4359 files in 9 compiles, 2 with nothing to compile |
+| body-edit-build | 0.79 / 2.9 / 457 (3.7) | 25.85 / 69.6 / 1187 (2.8) | ran 3 (compile 1, jar 1, sources 1), cached 47 (0 restored), skipped 0 | compiled 5152 files in 11 compiles, 0 with nothing to compile |
+| signature-edit-build | 0.87 / 3.3 / 512 (3.7) | 25.85 / 69.7 / 1153 (2.6) | ran 4 (compile 2, jar 1, sources 1), cached 46 (0 restored), skipped 0 | compiled 5152 files in 11 compiles, 0 with nothing to compile |
+| test | 52.70 / 238.1 / 2375 (3.7) 20504/0/45 | 56.25 / 162.8 / 3585 (2.7) 20498/0/46 | ran 22 (compile-test 10, compile-test-groovy 1, compile-test-kotlin 1, test 10), cached 50 (0 restored), skipped 0 | compiled 4221 files in 2 compiles, 10 with nothing to compile |
+| test-again | 20.92 / 54.4 / 1242 (3.2) 20504/0/45 | 57.43 / 168.4 / 3481 (3.0) 20498/0/46 | ran 1 (test 1), cached 71 (0 restored), skipped 0 | compiled 4221 files in 2 compiles, 10 with nothing to compile |
+| body-edit-test | 26.56 / 118.9 / 2299 (2.9) 20504/0/45 | 61.26 / 173.2 / 2307 (3.1) 20498/0/46 | ran 12 (compile 1, jar 1, sources 1, test 9), cached 60 (0 restored), skipped 0 | compiled 5152 files in 11 compiles, 0 with nothing to compile |
+
+**guava** (Maven, multi-module, large (without guava-gwt)); jk: jk 0dfd563e, start load 1.41 (tests bounded to com.google.common.base's *Test classes (Surefire -Dtest=com/google/common/base/*Test.java; jk test -S 'com.google.common.base.*Test')), import 1.4 s, at rest: java 317 MiB ×1, jkd 67 MiB ×1; maven: Maven 3.9.11 on temurin-21.0.13.1+2, start load 1.48 (tip 15e85495) (tests bounded to com.google.common.base (Surefire -Dtest=com/google/common/base/*Test.java; jk test -S com.google.common.base); Maven Central through Google's mirror (a private settings.xml))
+
+| step | jk: wall / CPU / peak MiB (load) | own tool: wall / CPU / peak MiB (load) | jk: what ran | own tool: what ran |
+|---|---|---|---|---|
+| cold-build | 41.59 / 144.6 / 1338 (3.1) | 81.33 / 295.3 / 1724 (3.0) | ran 14 (compile 3, jar 3, javadoc 2, pom 3, sources 3), cached 0 (0 restored), skipped 0 | compiled 1899 files in 6 compiles, 0 with nothing to compile |
+| build-again | 0.30 / 1.1 / 598 (3.1) | 57.03 / 200.9 / 1793 (3.2) | ran 0, cached 14 (0 restored), skipped 0 | compiled 1292 files in 4 compiles, 2 with nothing to compile |
+| body-edit-build | 7.50 / 36.0 / 1283 (3.1) | 83.24 / 300.0 / 1768 (5.0) | ran 5 (compile 1, jar 1, javadoc 2, sources 1), cached 9 (0 restored), skipped 0 | compiled 1899 files in 6 compiles, 0 with nothing to compile |
+| signature-edit-build | 14.97 / 60.4 / 1027 (3.1) | 82.75 / 294.2 / 1680 (3.4) | ran 6 (compile 2, jar 1, javadoc 2, sources 1), cached 8 (0 restored), skipped 0 | compiled 1899 files in 6 compiles, 0 with nothing to compile |
+| test | 32.79 / 89.1 / 1117 (3.0) 627/0/0 | 6.81 / 18.3 / 870 (3.7) 627/0/0 | ran 3 (compile-test 2, test 1), cached 14 (0 restored), skipped 0 | compiled 0 files in 0 compiles, 6 with nothing to compile |
+| test-again | 0.34 / 0.9 / 460 (2.8) 627/0/0 | 6.77 / 18.2 / 840 (3.6) 627/0/0 | ran 0, cached 17 (0 restored), skipped 0 | compiled 0 files in 0 compiles, 6 with nothing to compile |
+| body-edit-test | 9.19 / 48.1 / 1669 (2.8) 627/0/0 | 32.68 / 116.8 / 1147 (3.4)† COMPILATION ERROR : | ran 6 (compile 1, jar 1, javadoc 2, sources 1, test 1), cached 11 (0 restored), skipped 0 | compiled 1206 files in 4 compiles, 0 with nothing to compile |
+
+**spring-petclinic** (Maven, Spring Boot application); jk: jk 15e85495, start load 1.41, import 1.8 s, at rest: java 242 MiB ×1, jkd 86 MiB ×1; maven: Maven 3.9.11 on temurin-25.0.5, start load 1.48 (tip 15e85495) (Maven Central through Google's mirror (a private settings.xml))
+
+| step | jk: wall / CPU / peak MiB (load) | own tool: wall / CPU / peak MiB (load) | jk: what ran | own tool: what ran |
+|---|---|---|---|---|
+| cold-build | 3.91 / 14.3 / 427 (1.5) | 6.16 / 20.0 / 418 (1.6) | ran 4 (java:compile 1, java:jar 1, java:plugin:lint-checkstyle 1, java:pom 1), cached 0 (0 restored), skipped 0 | compiled 50 files in 2 compiles, 0 with nothing to compile |
+| build-again | 0.13 / 0.5 / 286 (1.5) | 4.93 / 15.8 / 327 (1.8) | ran 1 (java:pom 1), cached 3 (0 restored), skipped 0 | compiled 0 files in 0 compiles, 2 with nothing to compile |
+| body-edit-build | 0.65 / 2.3 / 460 (1.5) | 6.33 / 20.9 / 436 (1.8) | ran 3 (java:compile 1, java:jar 1, java:plugin:lint-checkstyle 1), cached 1 (0 restored), skipped 0 | compiled 50 files in 2 compiles, 0 with nothing to compile |
+| signature-edit-build | 0.76 / 2.6 / 519 (1.6) | 6.34 / 20.9 / 439 (1.8) | ran 3 (java:compile 1, java:jar 1, java:plugin:lint-checkstyle 1), cached 1 (0 restored), skipped 0 | compiled 50 files in 2 compiles, 0 with nothing to compile |
+| test | 10.11 / 31.4 / 775 (1.6) 77/0/3 | 16.17 / 48.9 / 953 (1.9) 77/0/0 | ran 2 (java:compile-test 1, java:test 1), cached 4 (0 restored), skipped 0 | compiled 0 files in 0 compiles, 2 with nothing to compile |
+| test-again | 10.44 / 61.6 / 1129 (2.0) 77/0/3 | 16.24 / 50.9 / 902 (2.3) 77/0/0 | ran 1 (java:test 1), cached 5 (0 restored), skipped 0 | compiled 0 files in 0 compiles, 2 with nothing to compile |
+| body-edit-test | 15.38 / 98.3 / 1551 (2.8) 77/0/3 | 17.41 / 53.2 / 1014 (2.5) 77/0/0 | ran 4 (java:compile 1, java:jar 1, java:plugin:lint-checkstyle 1, java:test 1), cached 2 (0 restored), skipped 0 | compiled 50 files in 2 compiles, 0 with nothing to compile |
+
+**quarkus-getting-started** (Maven, Quarkus application); jk: jk 15e85495, start load 1.39, import 1.2 s, at rest: java 222 MiB ×1, jkd 40 MiB ×1; maven: Maven 3.9.11 on temurin-21.0.13.1+2, start load 1.43 (tip 15e85495) (Maven Central through Google's mirror (a private settings.xml))
+
+| step | jk: wall / CPU / peak MiB (load) | own tool: wall / CPU / peak MiB (load) | jk: what ran | own tool: what ran |
+|---|---|---|---|---|
+| cold-build | 12.71 / 21.4 / 498 (2.4) | 4.55 / 15.9 / 417 (1.4) | ran 4 (java:compile 1, java:jar 1, java:plugin:quarkus-augment 1, java:pom 1), cached 0 (0 restored), skipped 0 | compiled 4 files in 2 compiles, 0 with nothing to compile |
+| build-again | 0.16 / 0.7 / 280 (2.2) | 4.10 / 14.5 / 396 (1.4) | ran 1 (java:pom 1), cached 3 (0 restored), skipped 0 | compiled 0 files in 0 compiles, 2 with nothing to compile |
+| body-edit-build | 2.38 / 5.1 / 516 (2.2) | 4.70 / 16.5 / 418 (2.1) | ran 3 (java:compile 1, java:jar 1, java:plugin:quarkus-augment 1), cached 1 (0 restored), skipped 0 | compiled 4 files in 2 compiles, 0 with nothing to compile |
+| signature-edit-build | 2.37 / 5.2 / 528 (2.2) | 4.72 / 16.5 / 434 (2.2) | ran 3 (java:compile 1, java:jar 1, java:plugin:quarkus-augment 1), cached 1 (0 restored), skipped 0 | compiled 4 files in 2 compiles, 0 with nothing to compile |
+| test | 4.59 / 15.6 / 582 (2.3) 2/0/0 | 5.86 / 20.2 / 643 (2.3) 2/0/0 | ran 3 (java:compile-test 1, java:plugin:quarkus-test-model 1, java:test 1), cached 4 (0 restored), skipped 0 | compiled 0 files in 0 compiles, 2 with nothing to compile |
+| test-again | 0.12 / 0.5 / 288 (2.4) 2/0/0 | 5.89 / 20.0 / 621 (2.3) 2/0/0 | ran 0, cached 7 (0 restored), skipped 0 | compiled 0 files in 0 compiles, 2 with nothing to compile |
+| body-edit-test | 4.96 / 21.3 / 715 (2.4) 2/0/0 | 6.49 / 21.6 / 715 (2.3) 2/0/0 | ran 5 (java:compile 1, java:jar 1, java:plugin:quarkus-augment 1, java:plugin:quarkus-test-model 1, java:test 1), cached 2 (0 restored), skipped 0 | compiled 4 files in 2 compiles, 0 with nothing to compile |
+
+**mockito** (Gradle Kotlin DSL, multi-project (Java, Kotlin and Groovy tests)); jk: jk e7abf0aa, start load 1.41, import 13.2 s, at rest: java 278 MiB ×1, jkd 50 MiB ×1; gradle: the Gradle wrapper on temurin-17.0.21, start load 1.49 (tip e7abf0aa) (Maven Central through Google's mirror (an init script); Gradle: daemon and build cache on; configuration cache off (the warm-up build failed with it)), at rest: java 2626 MiB ×3
+
+| step | jk: wall / CPU / peak MiB (load) | own tool: wall / CPU / peak MiB (load) | jk: what ran | own tool: what ran |
+|---|---|---|---|---|
+| cold-build | 9.67 / 31.3 / 440 (4.5) | 40.14 / 126.3 / 2725 (1.8) | ran 4 (compile 1, jar 1, pom 1, sources 1), cached 0 (0 restored), skipped 0 | 16 tasks: 16 executed; ran :buildSrc:extractPrecompiledScriptPluginPlugins :buildSrc:compilePluginsBlocks :buildSrc:generatePrecompiledScriptPluginAccessors :buildSrc:compileKotlin :mockito-core:compileJava |
+| build-again | 0.11 / 0.4 / 406 (4.2) | 1.52 / 4.8 / 2485 (2.0) | ran 0, cached 4 (0 restored), skipped 0 | 16 tasks: 1 executed, 15 up-to-date |
+| body-edit-build | 1.12 / 3.6 / 399 (4.2) | 6.38 / 18.1 / 2788 (2.0) | ran 3 (compile 1, jar 1, sources 1), cached 1 (0 restored), skipped 0 | 16 tasks: 5 executed, 11 up-to-date; ran :mockito-core:compileJava |
+| signature-edit-build | 2.33 / 7.2 / 478 (4.2) | 6.35 / 17.7 / 2902 (2.1) | ran 3 (compile 1, jar 1, sources 1), cached 1 (0 restored), skipped 0 | 16 tasks: 6 executed, 10 up-to-date; ran :mockito-core:compileJava |
+| test | 44.56 / 204.5 / 1220 (4.1) 2213/0/74 | 69.83 / 197.3 / 3356 (2.4) 2199/0/75 | ran 3 (compile-fixtures 1, compile-test 1, test 1), cached 4 (0 restored), skipped 0 | 18 tasks: 6 executed, 12 up-to-date; ran :mockito-core:compileTestFixturesJava :mockito-core:compileTestJava :mockito-core:test :mockito-core:test |
+| test-again | 0.17 / 0.6 / 335 (4.2) 2213/0/74 | 1.52 / 4.1 / 2694 (3.0) 2199/0/75 | ran 0, cached 7 (0 restored), skipped 0 | 18 tasks: 1 executed, 17 up-to-date |
+| body-edit-test | 28.92 / 188.2 / 1863 (4.2) 2213/0/74 | 57.23 / 157.1 / 3389 (3.0) 2199/0/75 | ran 4 (compile 1, jar 1, sources 1, test 1), cached 3 (0 restored), skipped 0 | 18 tasks: 4 executed, 14 up-to-date; ran :mockito-core:compileJava :mockito-core:test :mockito-core:test |
+
+**hoplite** (Gradle Kotlin DSL, multi-project, Kotlin); jk: jk 15e85495, start load 1.38, import 13.2 s, at rest: java 606 MiB ×2, jkd 56 MiB ×1; gradle: the Gradle wrapper on temurin-17.0.21, start load 1.46 (tip 15e85495) (Maven Central through Google's mirror (an init script); Gradle: daemon, build cache and configuration cache on), at rest: java 1881 MiB ×3
+
+| step | jk: wall / CPU / peak MiB (load) | own tool: wall / CPU / peak MiB (load) | jk: what ran | own tool: what ran |
+|---|---|---|---|---|
+| cold-build | 14.49 / 51.9 / 934 (4.0) | 26.66 / 87.3 / 1661 (3.7) | ran 20 (compile 4, compile-kotlin 4, jar 4, pom 4, sources 4), cached 0 (0 restored), skipped 0 | 28 tasks: 28 executed; ran :buildSrc:compileKotlin :hoplite-core:compileKotlin :hoplite-toml:compileKotlin :hoplite-json:compileKotlin :hoplite-yaml:compileKotlin |
+| build-again | 0.28 / 1.8 / 1001 (3.8) | 0.61 / 1.6 / 1642 (3.5) | ran 0, cached 20 (0 restored), skipped 0 | 24 tasks: 4 executed, 20 up-to-date |
+| body-edit-build | 1.16 / 5.2 / 861 (3.8) | 1.78 / 6.8 / 1684 (3.5) | ran 10 (compile 4, compile-kotlin 4, jar 1, sources 1), cached 10 (0 restored), skipped 0 | 24 tasks: 10 executed, 14 up-to-date; ran :hoplite-core:compileKotlin :hoplite-toml:compileKotlin :hoplite-json:compileKotlin :hoplite-yaml:compileKotlin |
+| signature-edit-build | 1.02 / 5.0 / 923 (3.8) | 1.49 / 5.6 / 1727 (3.5) | ran 10 (compile 4, compile-kotlin 4, jar 1, sources 1), cached 10 (0 restored), skipped 0 | 24 tasks: 10 executed, 14 up-to-date; ran :hoplite-core:compileKotlin :hoplite-toml:compileKotlin :hoplite-yaml:compileKotlin :hoplite-json:compileKotlin |
+| test | 23.17 / 139.1 / 2462 (3.8)† test com.sksamuel.hoplite.resolver.validator.HostnameValidatorTest SpecInstantiationException failed: 263/4/0 | 15.67 / 102.4 / 2941 (3.6)† Execution failed for task ':hoplite-core:test'. 263/4/0 | ran 12 (compile-test 4, compile-test-kotlin 4, test 4), cached 20 (0 restored), skipped 0, failed 1 | 29 tasks: 17 executed, 12 up-to-date; ran :hoplite-toml:compileTestKotlin :hoplite-json:compileTestKotlin :hoplite-toml:test :hoplite-yaml:compileTestKotlin :hoplite-json:test :hoplite-toml:test :hoplite-core:compileTestKotlin :hoplite-json:test :hoplite-yaml:test :hoplite-core:test :hoplite-yaml:test |
+| test-again | 5.78 / 30.8 / 1212 (3.4)† test com.sksamuel.hoplite.resolver.validator.HostnameValidatorTest SpecInstantiationException failed: 263/4/0 | 4.12 / 19.4 / 2533 (4.8)† Execution failed for task ':hoplite-core:test'. 263/4/0 | ran 1 (test 1), cached 31 (0 restored), skipped 0, failed 1 | 25 tasks: 5 executed, 20 up-to-date; ran :hoplite-core:test |
+| body-edit-test | 14.00 / 87.7 / 1625 (4.4)† test com.sksamuel.hoplite.resolver.validator.HostnameValidatorTest SpecInstantiationException failed: 263/4/0 | 10.62 / 68.4 / 3873 (4.8)† Execution failed for task ':hoplite-core:test'. 263/4/0 | ran 9 (compile 1, compile-kotlin 1, compile-test-kotlin 1, jar 1, sources 1, test 4), cached 23 (0 restored), skipped 0, failed 1 | 25 tasks: 10 executed, 15 up-to-date; ran :hoplite-core:compileKotlin :hoplite-core:test :hoplite-json:test :hoplite-toml:test :hoplite-core:test :hoplite-yaml:test :hoplite-json:test :hoplite-yaml:test |
+
+**spock-example** (Gradle Groovy DSL, Groovy (Spock)); jk: jk 15e85495, start load 1.45, import 1.6 s, at rest: java 269 MiB ×2, jkd 37 MiB ×1; gradle: the Gradle wrapper on temurin-17.0.21, start load 1.39 (tip 15e85495) (Maven Central through Google's mirror (an init script); Gradle: daemon, build cache and configuration cache on), at rest: java 474 MiB ×1
+
+| step | jk: wall / CPU / peak MiB (load) | own tool: wall / CPU / peak MiB (load) | jk: what ran | own tool: what ran |
+|---|---|---|---|---|
+| cold-build | 3.17 / 3.2 / 205 (1.5) | 4.20 / 10.6 / 542 (1.4) | ran 4 (java:compile 1, java:jar 1, java:pom 1, java:sources 1), cached 0 (0 restored), skipped 0 | 1 tasks: 1 executed **a cold build compiled nothing** |
+| build-again | 0.03 / 0.1 / 201 (1.4) | 0.48 / 1.2 / 524 (1.6) | ran 0, cached 4 (0 restored), skipped 0 | 1 tasks: 1 up-to-date |
+| body-edit-build | 0.01 / 0.0 / 211 (1.4) | 0.46 / 1.2 / 540 (1.6) | ran 0, cached 4 (0 restored), skipped 0 **the edit compiled nothing** | 1 tasks: 1 up-to-date **the edit compiled nothing** |
+| signature-edit-build | 0.01 / 0.1 / 207 (1.4) | 0.46 / 1.0 / 540 (1.6) | ran 0, cached 4 (0 restored), skipped 0 **the edit compiled nothing** | 1 tasks: 1 up-to-date **the edit compiled nothing** |
+| test | 2.48 / 8.4 / 493 (1.4) 40/0/0 | 3.12 / 9.1 / 912 (1.6) 40/0/0 | ran 3 (java:compile-test 1, java:compile-test-groovy 1, java:test 1), cached 4 (0 restored), skipped 0 | 3 tasks: 3 executed; ran :compileTestGroovy :test |
+| test-again | 0.04 / 0.1 / 326 (1.6) 40/0/0 | 0.47 / 1.0 / 557 (1.7) 40/0/0 | ran 0, cached 7 (0 restored), skipped 0 | 3 tasks: 3 up-to-date |
+| body-edit-test | 1.41 / 4.8 / 524 (1.6) 40/0/0 | 2.80 / 7.9 / 917 (1.7) 40/0/0 | ran 3 (java:compile-test 1, java:compile-test-groovy 1, java:test 1), cached 4 (0 restored), skipped 0 | 3 tasks: 2 executed, 1 up-to-date; ran :compileTestGroovy :test |
+
+**cobra** (Go, one module); jk: jk 15e85495, start load 1.20, at rest: jkd 40 MiB ×1; go: go 1.27.3, start load 1.46 (tip 15e85495)
+
+| step | jk: wall / CPU / peak MiB (load) | own tool: wall / CPU / peak MiB (load) | jk: what ran | own tool: what ran |
+|---|---|---|---|---|
+| cold-build | 3.79 / 17.2 / 364 (1.2) | 3.54 / 16.8 / 309 (1.5) | ran 1 (build 1), cached 0 (0 restored), skipped 0 |  |
+| build-again | 0.01 / 0.0 / 37 (1.2) | 0.03 / 0.1 / 2 (1.4) | ran 0, cached 1 (0 restored), skipped 0 |  |
+| body-edit-build | 0.21 / 0.5 / 36 (1.2) | 0.19 / 0.5 / 2 (1.4) | ran 1 (build 1), cached 0 (0 restored), skipped 0 |  |
+| signature-edit-build | 0.21 / 0.5 / 35 (1.2) | 0.20 / 0.5 / 2 (1.4) | ran 1 (build 1), cached 0 (0 restored), skipped 0 |  |
+| test | 2.72 / 16.0 / 479 (1.2) 402/0/0 | 2.63 / 15.9 / 395 (1.4) 424/0/0 | ran 1 (test 1), cached 0 (0 restored), skipped 0 | 2 packages tested, 0 answered from go's cache |
+| test-again | 0.08 / 0.2 / 40 (1.2) 402/0/0 | 0.06 / 0.2 / 2 (1.3) 424/0/0 | ran 1 (test 1), cached 0 (0 restored), skipped 0 | 2 packages tested, 2 answered from go's cache |
+| body-edit-test | 0.90 / 2.7 / 209 (1.2) 402/0/0 | 0.87 / 2.6 / 159 (1.3) 424/0/0 | ran 1 (test 1), cached 0 (0 restored), skipped 0 | 2 packages tested, 0 answered from go's cache |
+
+**go-sqlite3** (Go, cgo); jk: jk 15e85495, start load 1.37, at rest: cc1 331 MiB ×1, gcc 3 MiB ×1, go 28 MiB ×1, jkd 37 MiB ×1; go: go 1.27.3, start load 1.09 (tip 15e85495)
+
+| step | jk: wall / CPU / peak MiB (load) | own tool: wall / CPU / peak MiB (load) | jk: what ran | own tool: what ran |
+|---|---|---|---|---|
+| cold-build | 28.42 / 39.7 / 502 (1.4) | 28.08 / 39.6 / 457 (1.1) | ran 1 (build 1), cached 0 (0 restored), skipped 0 |  |
+| build-again | 0.01 / 0.0 / 35 (1.2) | 0.04 / 0.1 / 2 (1.1) | ran 0, cached 1 (0 restored), skipped 0 |  |
+| body-edit-build | 25.17 / 26.6 / 502 (1.2) | 25.07 / 26.5 / 453 (1.1) | ran 1 (build 1), cached 0 (0 restored), skipped 0 |  |
+| signature-edit-build | 25.09 / 26.8 / 507 (1.1) | 25.00 / 26.3 / 455 (1.1) | ran 1 (build 1), cached 0 (0 restored), skipped 0 |  |
+| test | 28.85 / 45.2 / 508 (1.1) 77/0/1 | 28.82 / 44.8 / 460 (1.1) 80/0/1 | ran 1 (test 1), cached 0 (0 restored), skipped 0 | 1 packages tested, 0 answered from go's cache |
+| test-again | 0.08 / 0.2 / 40 (1.1) 77/0/1 | 0.07 / 0.2 / 3 (1.1) 80/0/1 | ran 1 (test 1), cached 0 (0 restored), skipped 0 | 1 packages tested, 1 answered from go's cache |
+| body-edit-test | 27.30 / 33.6 / 509 (1.1) 77/0/1 | 27.41 / 33.7 / 460 (1.1) 80/0/1 | ran 1 (test 1), cached 0 (0 restored), skipped 0 | 1 packages tested, 0 answered from go's cache |
+
+**sentry-go** (Go, go.work of 18 modules); jk: jk 15e85495, start load 1.41, at rest: asm 2 MiB ×1, cc1 12 MiB ×1, compile 697 MiB ×12, gcc 9 MiB ×3, go 310 MiB ×8, jkd 92 MiB ×1; go: go 1.27.3, start load 1.48 (tip 15e85495)
+
+| step | jk: wall / CPU / peak MiB (load) | own tool: wall / CPU / peak MiB (load) | jk: what ran | own tool: what ran |
+|---|---|---|---|---|
+| cold-build | 7.11 / 37.2 / 437 (1.4) | 6.99 / 37.4 / 372 (1.5) | ran 1 (build 1), cached 0 (0 restored), skipped 0 |  |
+| build-again | 0.01 / 0.0 / 38 (1.6) | 0.06 / 0.1 / 2 (2.1) | ran 0, cached 1 (0 restored), skipped 0 |  |
+| body-edit-build | 0.29 / 0.7 / 79 (1.6) | 0.27 / 0.7 / 45 (2.1) | ran 1 (build 1), cached 0 (0 restored), skipped 0 |  |
+| signature-edit-build | 0.28 / 0.7 / 76 (1.6) | 0.27 / 0.7 / 49 (2.1) | ran 1 (build 1), cached 0 (0 restored), skipped 0 |  |
+| test | 3.99 / 17.5 / 529 (1.6)† test TestKeepAlive AsyncTransport failed: unexpected TCP connection reuse 561/2/1 | 3.93 / 17.6 / 388 (2.1)† {"Time":"2026-12-02T09:38:53.128425043Z","Action":"fail","Package":"github.com/getsentry/sentry-go","Elapsed":1.271} 618/3/1 | ran 1 (test 1), cached 0 (0 restored), skipped 0, failed 1 | 7 packages tested, 0 answered from go's cache |
+| test-again | 1.56 / 1.1 / 255 (1.4)† test TestKeepAlive AsyncTransport failed: unexpected TCP connection reuse 561/2/1 | 1.55 / 1.0 / 214 (2.1)† {"Time":"2026-12-02T09:38:54.69012864Z","Action":"fail","Package":"github.com/getsentry/sentry-go","Elapsed":1.263} 618/3/1 | ran 1 (test 1), cached 0 (0 restored), skipped 0, failed 1 | 7 packages tested, 6 answered from go's cache |
+| body-edit-test | 2.29 / 3.7 / 307 (1.4)† test TestKeepAlive AsyncTransport failed: unexpected TCP connection reuse 561/2/1 | 2.28 / 3.7 / 250 (2.0)† {"Time":"2026-12-02T09:38:56.977630708Z","Action":"fail","Package":"github.com/getsentry/sentry-go","Elapsed":1.263} 618/3/1 | ran 1 (test 1), cached 0 (0 restored), skipped 0, failed 1 | 7 packages tested, 5 answered from go's cache |
+
+**caddy** (Go, one large module); jk: jk 15e85495, start load 1.41, at rest: jkd 78 MiB ×1; go: go 1.27.3, start load 1.40 (tip 15e85495)
+
+| step | jk: wall / CPU / peak MiB (load) | own tool: wall / CPU / peak MiB (load) | jk: what ran | own tool: what ran |
+|---|---|---|---|---|
+| cold-build | 27.98 / 173.5 / 853 (1.4) | 26.88 / 168.7 / 785 (1.4) | ran 1 (build 1), cached 0 (0 restored), skipped 0 |  |
+| build-again | 0.01 / 0.0 / 52 (4.9) | 1.42 / 2.4 / 857 (5.1) | ran 0, cached 1 (0 restored), skipped 0 |  |
+| body-edit-build | 4.99 / 16.8 / 952 (4.9) | 4.70 / 16.3 / 802 (5.1) | ran 1 (build 1), cached 0 (0 restored), skipped 0 |  |
+| signature-edit-build | 4.90 / 16.9 / 847 (4.6) | 4.69 / 16.2 / 803 (5.1) | ran 1 (build 1), cached 0 (0 restored), skipped 0 |  |
+| test | 14.63 / 87.3 / 2553 (4.6)† test TestManageIdentity default_issuer_when_none_specified failed: 605/59/0 | 14.00 / 84.3 / 2467 (4.8)† {"Time":"2026-12-02T09:43:20.948129813Z","Action":"fail","Package":"github.com/caddyserver/caddy/v2/caddytest/integra... 642/60/0 | ran 1 (test 1), cached 0 (0 restored), skipped 0, failed 1 | 22 packages tested, 0 answered from go's cache |
+| test-again | 6.70 / 6.9 / 1905 (6.3)† test TestManageIdentity default_issuer_when_none_specified failed: 605/59/0 | 16.61 / 5.3 / 1845 (5.7)† {"Time":"2026-12-02T09:43:37.59022992Z","Action":"fail","Package":"github.com/caddyserver/caddy/v2/caddytest/integrat... 642/60/0 | ran 1 (test 1), cached 0 (0 restored), skipped 0, failed 1 | 22 packages tested, 18 answered from go's cache |
+| body-edit-test | 13.70 / 66.4 / 3618 (5.6)† test TestManageIdentity default_issuer_when_none_specified failed: 606/58/0 | 12.71 / 61.8 / 3254 (4.4)† {"Time":"2026-12-02T09:43:50.304263453Z","Action":"fail","Package":"github.com/caddyserver/caddy/v2/caddytest/integra... 643/59/0 | ran 1 (test 1), cached 0 (0 restored), skipped 0, failed 1 | 22 packages tested, 1 answered from go's cache |
+
+**helm** (Go, Kubernetes client CLI); jk: jk 15e85495, start load 1.48, at rest: jkd 91 MiB ×1; go: go 1.27.3, start load 1.39 (tip 15e85495)
+
+| step | jk: wall / CPU / peak MiB (load) | own tool: wall / CPU / peak MiB (load) | jk: what ran | own tool: what ran |
+|---|---|---|---|---|
+| cold-build | 40.22 / 248.2 / 1324 (1.4) | 39.03 / 244.9 / 1266 (1.5) | ran 1 (build 1), cached 0 (0 restored), skipped 0 |  |
+| build-again | 0.01 / 0.0 / 67 (1.3) | 3.72 / 5.2 / 1245 (2.5) | ran 0, cached 1 (0 restored), skipped 0 |  |
+| body-edit-build | 4.70 / 6.8 / 1307 (1.3) | 4.38 / 6.5 / 1270 (2.5) | ran 1 (build 1), cached 0 (0 restored), skipped 0 |  |
+| signature-edit-build | 4.63 / 6.7 / 1330 (1.4) | 4.34 / 6.5 / 1246 (2.4) | ran 1 (build 1), cached 0 (0 restored), skipped 0 |  |
+| test | 43.04 / 188.9 / 4245 (1.4) 1364/0/13 | 41.71 / 181.8 / 4072 (2.7) 1508/0/13 | ran 1 (test 1), cached 0 (0 restored), skipped 0 | 39 packages tested, 0 answered from go's cache |
+| test-again | 1.14 / 2.4 / 216 (3.3) 1364/0/13 | 1.09 / 2.8 / 488 (2.7) 1508/0/13 | ran 1 (test 1), cached 0 (0 restored), skipped 0 | 39 packages tested, 38 answered from go's cache |
+| body-edit-test | 23.24 / 19.0 / 2553 (3.3) 1364/0/13 | 23.09 / 18.4 / 2457 (2.7) 1508/0/13 | ran 1 (test 1), cached 0 (0 restored), skipped 0 | 39 packages tested, 37 answered from go's cache |
+
+</details>
+
 ## The table
 
 One run of all eighteen on main `60b6e0ed` (jk, jkd and the Java pack as merged), every cell from

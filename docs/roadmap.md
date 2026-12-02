@@ -443,6 +443,13 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   syntactic for 10 s; go-sqlite3 12 verified, was 0 of 213), `jk code find` takes dotted names and
   `jk agents` keeps a symlinked `CLAUDE.md` (branch `smallbugs`).
 - **Real projects: all eighteen build, test and guard** (`docs/scoreboard.md`, ticket JK-C6CFR).
+  **The session series** (ticket JK-1MQH5, `docs/scoreboard.md` "Session series", main `23314cbb`; mockito on
+  `b4324b91`; the second quiet box, one round): a seven-step working session per project, the Go jk against
+  the project's own tool. jk's session is faster on all 10 Maven rows (1.33× quarkus to 4.49× gson) and on
+  mockito (2.11×) and spock-example (1.68×), ties hoplite (1.02×), and ties the go command on the five Go rows
+  (0.95× cobra to 1.11× caddy). Losses: jkd's resident memory in every Go step and at rest, commons-io's CPU
+  (imported lint in `build`), test JVM peaks above Maven's on four rows; a failing suite's rerun double-counts
+  its replayed cases (commons-lang).
   **Main's clean run** (branch `board2`, worker S52, main `60b6e0ed`: all eighteen and every system
   in one traced run on the second quiet box, one run each, loads 1–8, every cell from the test): 18 build
   as imported (quarkus-getting-started with its battery; commons-text and commons-io with their

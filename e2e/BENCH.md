@@ -6713,3 +6713,58 @@ guard 61 s, checks 202 s, suites 302 s, self-host 71 s, packtests 133 s: 17,760 
 modules). Self-host at load 7–9: cold 36.8 s (tree peak 2,380 MiB), no-op 0.100 s (1,706 MiB),
 settled no-op 0.099 s (723 MiB), body edit 0.41 s, ABI edit 10.5 s: within the last entries'
 ranges, the cold tree peak above `e346524e`'s 1,998 MiB (one run, fresh build home).
+
+## Branch `series`: the scoreboard as a session series (2026-12-02, worker series, JK-1MQH5)
+
+`TestSessionSeries` (new, `e2e/session_test.go`; edits as data in `e2e/session_edits_test.go`;
+`scripts/session-series.sh` runs it on a box, detached, and fetches the results). Per scoreboard
+project, two arms: the Go jk (with the Java pack) and the project's own tool. The own tool is
+Maven 3.9.11; the Gradle wrapper with daemon, build cache and configuration cache (mockito without
+it, because its build fails with it); or go 1.27.3. Each arm runs seven steps on one copy, after a
+warm-up in another copy with its daemons then stopped and its build cache emptied: cold build,
+build with nothing changed, a body edit then build, a public-signature edit then build, test, test
+with nothing changed, another body edit then test. Each step records its wall, its CPU over the
+process tree (daemons and what they reaped included), its peak RSS, its counts and what ran. Maven
+and Gradle reach Maven Central through Google's mirror (a private settings file and an init
+script); jk asks the mirror first by default.
+
+The second quiet box, 2026-12-02 06:33–09:52 UTC, one round, arms alternated, each under the box's
+heavy lock. Arms started at a one-minute load of 1.1–1.5, except commons-io jk (3.6), commons-lang
+Maven (2.8) and commons-text (2.2 / 4.8), which ran beside a busy neighbour container. Main
+`23314cbb` plus the harness, except mockito (both arms on `b4324b91`, the JK-MSNER import fix) and
+guava's jk arm (rerun after its test selection was corrected). guava's tests are bounded to the
+627 cases of `com.google.common.base`'s `*Test` classes in both arms. Session wall, jk / own tool
+(ratio), from `docs/scoreboard.md` "Session series", losses first:
+
+| project | jk / own tool | ratio |
+|---|---|---|
+| cobra | 7.9 / 7.5 s | 0.95× |
+| sentry-go | 15.5† / 15.3† s | 0.99× |
+| go-sqlite3 | 134.9 / 134.5 s | 1.00× |
+| helm | 117.0 / 117.4 s | 1.00× |
+| hoplite | 59.9† / 60.9† s | 1.02× |
+| caddy | 72.9† / 81.0† s | 1.11× |
+| quarkus-getting-started | 27.3 / 36.3 s | 1.33× |
+| commons-lang | 462.0† / 708.9† s | 1.53× |
+| commons-io | 610.0 / 981.1 s | 1.61× |
+| spock-example | 7.1 / 12.0 s | 1.68× |
+| spring-petclinic | 41.4 / 73.6 s | 1.78× |
+| mockito | 86.9 / 183.0 s | 2.11× |
+| commons-text | 75.0 / 158.1 s | 2.11× |
+| assertj | 114.7 / 274.2 s | 2.39× |
+| jackson-core | 36.4 / 111.9 s | 3.07× |
+| guava | 106.7 / 350.6† s | 3.29× |
+| commons-collections | 120.4 / 532.0 s | 4.42× |
+| gson | 34.8† / 156.1† s | 4.49× |
+
+† marks a failed step: the projects' own failing tests in both arms, and Maven's `test` on guava
+after an edit (guava-testlib's module compile). Every step where jk is slower or larger is listed
+in `docs/scoreboard.md`. In short: the Go rows tie, with jkd's 35–150 MiB on every peak and jkd
+still running go compiles after the last step (sentry-go, go-sqlite3); commons-io's CPU and
+cold build carry the imported lint; on gson and guava, test steps compile the tests that `build -S`
+skipped; jk's test JVM peaks are higher on four Maven rows; and jk keeps 260–710 MiB at rest where
+Maven keeps nothing (the Gradle daemons keep 0.5–2.6 GiB). The proof round (commons-text, gson,
+spock-example, cobra, on `c776be0e`) agreed within 10 % except commons-text's Maven arm (128 s
+there, 158 s here at a start load of 4.8); it is kept as proof only.
+Results: `/var/tmp/series-results/final` (workstation).
+
