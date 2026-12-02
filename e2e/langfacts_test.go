@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"jumpkick.build/jk/internal/transport"
 )
 
 // keepTree copies a fixture's tree as the test left it, and the logs of its jk home, to
@@ -323,9 +325,21 @@ func TestJavaGuardOfflineFormatFails(t *testing.T) {
 // then the next question waits on the same build. The edit lands milliseconds after the build,
 // before the graph has taken that build's facts: the file is still changed since its build (not
 // a source no build compiles), so the step runs.
+//
+// The asks go on for two minutes, not a count: the step's compile took 0.6 s on the workstation,
+// 3.7 s on four of its CPUs beside twenty busy processes, and outlasted ten asks (30 s) on CI's
+// java job, where nothing said why. A compile slower than 10 s logs the end of jkd's log.
 func TestJavaFreshFactsKotlin(t *testing.T) {
 	e := langEnv(t)
 	dir := fixture(t, "langfacts")
+	var slow bool
+	t.Cleanup(func() {
+		if slow || t.Failed() {
+			if b, err := os.ReadFile(transport.Paths(e.home).Log); err == nil {
+				t.Logf("jkd's log, its end:\n%s", tail(string(b), 80))
+			}
+		}
+	})
 	if r := e.jk(dir, "build"); r.code != 0 {
 		t.Fatalf("build: %s", tail(r.stdout+r.stderr, 30))
 	}
@@ -336,7 +350,7 @@ func TestJavaFreshFactsKotlin(t *testing.T) {
 	}
 	var out string
 	compiling := false
-	for i, start := 0, time.Now(); i < 10; i++ {
+	for i, start := 0, time.Now(); ; i++ {
 		ask := time.Now()
 		r := e.jk(dir, "code", "usages", "JavaUtil.round2")
 		out = r.stdout + r.stderr
@@ -345,6 +359,9 @@ func TestJavaFreshFactsKotlin(t *testing.T) {
 			break
 		}
 		compiling = true
+		if slow = time.Since(start) > 10*time.Second; time.Since(start) > 2*time.Minute {
+			break
+		}
 		time.Sleep(time.Second)
 	}
 	if !strings.Contains(out, "Shapes.kt:7") || !strings.Contains(out, "Complete:") {
