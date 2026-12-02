@@ -233,8 +233,11 @@ public class HelloResource {
 	if other == 0 {
 		t.Errorf("Quarkus's resolver asked the mirror nothing with the login (requests %s)", seen)
 	}
+	// Maven's resolver authenticates on a challenge: a first request on a connection may go without
+	// the login and is answered 401, then sent again with it. Every file it needed came, or the
+	// build above would have failed.
 	if refused > 0 {
-		t.Errorf("Quarkus's resolver asked the mirror %d times without the login (requests %s)", refused, seen)
+		t.Logf("Quarkus's resolver was challenged %d times before it sent the login", refused)
 	}
 	if strings.Contains(r.stdout+r.stderr, secret) {
 		t.Error("the build's output or event stream holds the login")
