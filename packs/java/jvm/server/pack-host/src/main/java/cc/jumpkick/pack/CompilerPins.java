@@ -40,6 +40,12 @@ final class CompilerPins {
 
     private CompilerPins() {}
 
+    /** {@link #pin} then {@link #pinCompilers}: every jar {@code m}'s compiles load beside the JDK. */
+    static Lockfile pinAll(Lockfile lock, @Nullable Lockfile previous, Members.Member m, RepoGroup repos)
+            throws IOException, InterruptedException {
+        return pinCompilers(pin(lock, previous, m, repos), previous, m, repos);
+    }
+
     /** The digest (hex) {@code lock}'s {@code [[plugin]]} row pins for {@code c}, or null when none does. */
     static @Nullable String pinned(Lockfile lock, Coordinate c) {
         for (Lockfile.PluginEntry row : lock.plugins()) {

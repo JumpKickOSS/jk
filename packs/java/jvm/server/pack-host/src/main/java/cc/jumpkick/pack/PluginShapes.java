@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
+import cc.jumpkick.credential.RepoCredential;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.plugin.manifest.PluginContributions;
 import cc.jumpkick.plugin.manifest.PluginDescriptor;
@@ -8,11 +9,13 @@ import cc.jumpkick.runtime.ActivePlugin;
 import cc.jumpkick.runtime.ActivePlugins;
 import cc.jumpkick.runtime.LockClosures;
 import java.io.IOException;
+import java.net.URI;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
 
@@ -50,8 +53,17 @@ final class PluginShapes {
     }
 
     /**
+     * {@link #askClosure} handing the plugin its routed repositories' logins, each looked up by
+     * {@code login} as the closure's spec names it ({@link RepositoryLogins#ofSpec}).
+     */
+    static LockClosures.Asker asker(BiFunction<String, URI, RepoCredential> login) {
+        return (active, spec, onLabel, onDiagnostic) ->
+                askClosure(active, spec, onLabel, onDiagnostic, RepositoryLogins.ofSpec(spec, login));
+    }
+
+    /**
      * As above, the plugin handed {@code logins}, its routed repositories' logins by {@code id +
-     * "\n" + url} ({@link Resolutions#closureLogins}), in memory or on its standard input.
+     * "\n" + url} ({@link RepositoryLogins#ofSpec}), in memory or on its standard input.
      */
     static List<String> askClosure(
             ActivePlugin active,

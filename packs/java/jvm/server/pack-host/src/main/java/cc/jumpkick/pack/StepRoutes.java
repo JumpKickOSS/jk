@@ -26,7 +26,13 @@ final class StepRoutes {
     private StepRoutes() {}
 
     /** The spec's rows and the action-key token of the declared set. */
-    record Routes(List<Object> spec, String token) {}
+    record Routes(List<Object> spec, String token) {
+        /** Adds the rows to a step's {@code routes} and the token to its {@code keyed} tools. */
+        void into(List<Object> routes, List<String> keyed) {
+            routes.addAll(spec);
+            keyed.add("repositories=" + token);
+        }
+    }
 
     static Routes of(RepoGroup group) {
         StepRepositories.Routes r = StepRepositories.of(group);

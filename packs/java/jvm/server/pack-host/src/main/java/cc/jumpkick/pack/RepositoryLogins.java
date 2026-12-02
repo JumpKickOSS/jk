@@ -1,11 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
+import cc.jumpkick.credential.RepoCredential;
+import cc.jumpkick.jsonl.Jsonl;
 import cc.jumpkick.plugin.protocol.StepLogins;
+import java.io.IOException;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BiFunction;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -90,5 +98,33 @@ final class RepositoryLogins {
                     .append('\n');
         }
         return b.toString();
+    }
+
+    /**
+     * The logins of the repositories a lock-closure spec routes its plugin to ({@code repository}
+     * lines, which carry none), looked up by {@code login} (the pack host's own lookup, {@link Resolutions#credsLookup}), for the plugin of
+     * jk's own that resolves the closure here: by {@code id + "\n" + url} as {@code {username or
+     * null, secret}}, handed to it in memory or on its standard input ({@link PluginFork#run}).
+     */
+    static Map<String, String[]> ofSpec(Path spec, BiFunction<String, URI, RepoCredential> login) throws IOException {
+        Map<String, String[]> out = new LinkedHashMap<>();
+        for (String line : Files.readAllLines(spec, StandardCharsets.UTF_8)) {
+            if (!"repository".equals(Jsonl.str(line, "t"))) continue;
+            String id = Jsonl.str(line, "id");
+            String url = Jsonl.str(line, "url");
+            if (id == null || url == null || Jsonl.str(line, "secret") != null) continue;
+            URI u;
+            try {
+                u = URI.create(url);
+            } catch (IllegalArgumentException e) {
+                continue;
+            }
+            switch (login.apply(id, u)) {
+                case RepoCredential.Basic b -> out.put(id + "\n" + url, new String[] {b.username(), b.password()});
+                case RepoCredential.Bearer b -> out.put(id + "\n" + url, new String[] {null, b.token()});
+                case RepoCredential.Anonymous a -> {}
+            }
+        }
+        return out;
     }
 }

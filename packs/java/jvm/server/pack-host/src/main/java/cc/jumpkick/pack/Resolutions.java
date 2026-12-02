@@ -17,7 +17,6 @@ import cc.jumpkick.host.Log;
 import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.host.ProcessEnv;
 import cc.jumpkick.http.CentralMirror;
-import cc.jumpkick.jsonl.Jsonl;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.lock.LockfileReader;
 import cc.jumpkick.lock.LockfileWriter;
@@ -44,7 +43,6 @@ import cc.jumpkick.runtime.base.BuildLogicGroovyHost;
 import cc.jumpkick.version.Versions;
 import java.io.IOException;
 import java.net.URI;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -315,7 +313,7 @@ final class Resolutions {
             } else if (!rows.isEmpty()) {
                 Lockfile.Artifact was = rows.getFirst();
                 for (Lockfile.Artifact r : rows) if (r.scopes().equals(a.scopes())) was = r;
-                moved.add(a.name() + " " + was.version() + " -> " + a.version() + " (" + moveReason(now, a) + ")");
+                moved.add(LockMoves.line(now, a, was));
                 if (fates.put(was.name() + "@" + was.version(), "moved") == null)
                     changes.add(J.obj(
                             "package",
@@ -345,26 +343,6 @@ final class Resolutions {
             if (f.effect() == Unsupported.Effect.NOT_BUILT)
                 diags.add(manifestDiag(m, "warning", m.name() + ": not built: " + f.message()));
         }
-    }
-
-    /**
-     * Why the translated lock holds {@code row} at its version rather than the old lock's: the
-     * platform that manages it, else the packages whose dependency on it the new lock records (each
-     * at its version, the version it asked for being the row's), else the manifest's own word.
-     */
-    static String moveReason(Lockfile now, Lockfile.Artifact row) {
-        if (row.pinnedBy() != null && !row.pinnedBy().isBlank()) return "managed at this version by " + row.pinnedBy();
-        String coord = row.name() + "@" + row.version();
-        List<String> askers = new ArrayList<>();
-        for (Lockfile.Artifact a : now.artifacts()) {
-            if (a.deps().contains(coord)) askers.add(a.moduleGroup() + ":" + a.moduleArtifact() + " " + a.version());
-        }
-        if (askers.isEmpty()) return "the manifest asks for this version";
-        int shown = Math.min(3, askers.size());
-        return "what " + String.join(", ", askers.subList(0, shown))
-                + (askers.size() > shown ? " and " + (askers.size() - shown) + " more" : "")
-                + (askers.size() == 1 ? " depends on" : " depend on")
-                + "; nothing kept the old version";
     }
 
     /**
@@ -664,8 +642,6 @@ final class Resolutions {
             if (!eff.plugins().isEmpty()) {
                 lock = ThirdPartyPlugins.pin(lock, m.dir(), eff, repos, note -> Log.info("pack-host: " + note));
             }
-            // The Kotlin compiler plugins' jars, which the compiler loads: [[plugin]] rows by digest.
-            lock = CompilerPins.pin(lock, lockText == null ? null : LockfileReader.parse(lockText), m, repos);
             // The tools the member's plugin steps run (protoc, the ANTLR tool, …), pinned by
             // digest as jk lock pins them ([[tool]] rows), so a step fetches what the lock names.
             if (Plugins.anyActive(eff, m.dir()) || Bundles.minifiedActive(eff, m.dir())) {
@@ -690,16 +666,14 @@ final class Resolutions {
                             m.dir(),
                             Map.of(m.dir(), eff),
                             (build, dir) -> repositories(build, cas),
-                            (active, spec, onLabel, onDiagnostic) ->
-                                    PluginShapes.askClosure(active, spec, onLabel, onDiagnostic, closureLogins(spec)),
+                            PluginShapes.asker(this::login),
                             Path.of(System.getProperty("java.home")),
                             offline || offlineByEnv(),
                             LockPipeline.Progress.SILENT);
                 }
             }
-            // The compilers the member's Kotlin, Groovy or Scala compiles load: [[tool]] closure rows,
-            // every jar by digest. After the plugin tools, whose pins replace the tools rows.
-            lock = CompilerPins.pinCompilers(lock, lockText == null ? null : LockfileReader.parse(lockText), m, repos);
+            // What the member's compilers load, by digest (after the plugin tools, which replace the rows).
+            lock = CompilerPins.pinAll(lock, lockText == null ? null : LockfileReader.parse(lockText), m, repos);
             // The [native] metadata-repository pin (GraalVM's reachability metadata release), as
             // jk lock pins it for a member that builds a native image; none when it builds none.
             // A pin that cannot be resolved now (offline) is left out: the native image's plan says so.
@@ -884,36 +858,8 @@ final class Resolutions {
         };
     }
 
-    /**
-     * The logins of the repositories a lock-closure spec routes its plugin to ({@code repository}
-     * lines, which carry none), looked up as {@link #credsLookup} looks one up, for the plugin of
-     * jk's own that resolves the closure here: by {@code id + "\n" + url} as {@code {username or
-     * null, secret}}, handed to it in memory or on its standard input ({@link PluginFork#run}).
-     */
-    Map<String, String[]> closureLogins(Path spec) throws IOException {
-        Map<String, String[]> out = new LinkedHashMap<>();
-        for (String line : Files.readAllLines(spec, StandardCharsets.UTF_8)) {
-            if (!"repository".equals(Jsonl.str(line, "t"))) continue;
-            String id = Jsonl.str(line, "id");
-            String url = Jsonl.str(line, "url");
-            if (id == null || url == null || Jsonl.str(line, "secret") != null) continue;
-            URI u;
-            try {
-                u = URI.create(url);
-            } catch (IllegalArgumentException e) {
-                continue;
-            }
-            switch (login(id, u)) {
-                case RepoCredential.Basic b -> out.put(id + "\n" + url, new String[] {b.username(), b.password()});
-                case RepoCredential.Bearer b -> out.put(id + "\n" + url, new String[] {null, b.token()});
-                case RepoCredential.Anonymous a -> {}
-            }
-        }
-        return out;
-    }
-
     /** The login a request to {@code url} under {@code realm} needs, as {@link #credsLookup} says. */
-    private RepoCredential login(@Nullable String realm, URI url) {
+    RepoCredential login(@Nullable String realm, URI url) {
         // The caller's shell (bound as jk's request shell by the host), then this process's.
         Function<String, @Nullable String> env = BuildEnv.ambient();
         Optional<RepoCredential> inline = Optional.empty();

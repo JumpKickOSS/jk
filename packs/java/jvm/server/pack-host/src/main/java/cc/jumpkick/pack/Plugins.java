@@ -599,9 +599,7 @@ final class Plugins {
                 own.removeAll(r.testRunner());
                 entries(m, members, own, true, ins, entries);
             } else if (input.equals("repositories")) {
-                StepRoutes.Routes rs = StepRoutes.of(repos);
-                routes.addAll(rs.spec());
-                keyed.add("repositories=" + rs.token());
+                StepRoutes.of(repos).into(routes, keyed);
             }
         }
         return new StepInputs(ins, siblingFiles, chained, entries, routes, keyed);
