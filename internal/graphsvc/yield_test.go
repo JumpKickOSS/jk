@@ -157,6 +157,10 @@ func TestAnswerAfterABuildWaitsForThePass(t *testing.T) {
 				s.JobStarted(root)
 				s.JobFinished(root, tt.passed)
 			}
+			// The tree indexed first (its pass then waits on the gate), so the question's own refresh
+			// is a walk: on CI's Windows runner the first index outlasted the 300 ms below, the pass
+			// landed before the question started waiting, and both cases failed.
+			mustGraph(t, s, root)
 			// The pass lands when the gate opens, after the question started waiting on it.
 			release := time.AfterFunc(300*time.Millisecond, func() { close(gate) })
 			defer release.Stop()
