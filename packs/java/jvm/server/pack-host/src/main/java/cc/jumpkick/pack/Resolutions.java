@@ -697,6 +697,9 @@ final class Resolutions {
                             LockPipeline.Progress.SILENT);
                 }
             }
+            // The compilers the member's Kotlin, Groovy or Scala compiles load: [[tool]] closure rows,
+            // every jar by digest. After the plugin tools, whose pins replace the tools rows.
+            lock = CompilerPins.pinCompilers(lock, lockText == null ? null : LockfileReader.parse(lockText), m, repos);
             // The [native] metadata-repository pin (GraalVM's reachability metadata release), as
             // jk lock pins it for a member that builds a native image; none when it builds none.
             // A pin that cannot be resolved now (offline) is left out: the native image's plan says so.

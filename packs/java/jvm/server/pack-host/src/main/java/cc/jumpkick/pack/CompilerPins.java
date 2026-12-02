@@ -1,22 +1,39 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
+import cc.jumpkick.groovy.GroovyResolver;
 import cc.jumpkick.kotlin.KotlinResolver;
 import cc.jumpkick.lock.Lockfile;
+import cc.jumpkick.lock.ToolEntry;
 import cc.jumpkick.model.Coordinate;
+import cc.jumpkick.model.Dependency;
+import cc.jumpkick.model.JkBuild;
+import cc.jumpkick.model.VersionSelector;
 import cc.jumpkick.repo.RepoGroup;
+import cc.jumpkick.resolver.PubGrubResolver;
+import cc.jumpkick.resolver.Resolution;
+import cc.jumpkick.runtime.ScalaCompile;
 import cc.jumpkick.runtime.base.CompileToolchain;
+import cc.jumpkick.runtime.base.GroovyToolResolver;
+import cc.jumpkick.runtime.base.KotlinBtaResolver;
+import cc.jumpkick.scala.ScalaResolver;
 import java.io.IOException;
+import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The {@code [[plugin]]} rows of the jars a member's Kotlin compile loads beside the compiler (its
- * compiler plugins: Spring's all-open, kotlinx.serialization), pinned by the sha256 of their bytes
- * as jk lock pinned them: code the compiler runs is in the lock, and a compile fetches each jar
- * with the digest its row names ({@link Langs#kotlinPlugins}). A row the previous lock holds for
- * the same coordinate and version is kept as it is, without downloading the jar again.
+ * The lock rows of the code a member's compile runs beside the JDK, each jar pinned by the sha256 of
+ * its bytes. Its Kotlin compiler plugins (Spring's all-open, kotlinx.serialization) are {@code
+ * [[plugin]]} rows, as jk lock pinned them, and a compile fetches each jar with the digest its row
+ * names ({@link Langs#kotlinPlugins}). The compilers themselves (Kotlin's build-tools closure,
+ * Groovy, Scala's compiler and bridge) are {@code [[tool]]} closure rows, each jar a row of its own,
+ * and the closure a compile loads is held to them before it is planned ({@link #check}). A row the
+ * previous lock holds for the same coordinate and version is kept as it is.
  */
 final class CompilerPins {
 
@@ -62,6 +79,148 @@ final class CompilerPins {
             added = true;
         }
         return added ? lock.withPlugins(rows) : lock;
+    }
+
+    /** A compiler a member's compile loads: its closure's roots (the first names it) and its name. */
+    record Compiler(String name, List<Coordinate> roots) {
+        Coordinate root() {
+            return roots.getFirst();
+        }
+
+        List<String> withSpecs() {
+            List<String> out = new ArrayList<>();
+            for (Coordinate c : roots.subList(1, roots.size())) out.add(c.toString());
+            return out;
+        }
+    }
+
+    /** The compilers {@code m}'s main and test compiles load, at the versions {@code lock} gives them. */
+    static List<Compiler> compilers(Members.Member m, Lockfile lock) {
+        Langs.Mix main = Langs.mix(m, false);
+        Langs.Mix test = Langs.mix(m, true);
+        JkBuild b = m.build();
+        List<Compiler> out = new ArrayList<>();
+        if (main.kotlin() || test.kotlin()) {
+            String v = CompileToolchain.kotlinVersionFor(lock, b);
+            String version = KotlinResolver.floored(v == null || v.isBlank() ? KotlinResolver.DEFAULT_VERSION : v);
+            out.add(new Compiler("Kotlin", List.of(coordinate(KotlinBtaResolver.BTA_IMPL_MODULE, version))));
+        }
+        if (main.groovy() || test.groovy()) {
+            String v = CompileToolchain.groovyVersionFor(lock, b);
+            String version = GroovyResolver.floored(v == null || v.isBlank() ? GroovyResolver.DEFAULT_VERSION : v);
+            out.add(new Compiler("Groovy", List.of(coordinate(GroovyToolResolver.GROOVY_MODULE, version))));
+        }
+        if (main.scala() || test.scala()) {
+            String version = ScalaResolver.floored(ScalaCompile.version(b, lock));
+            out.add(new Compiler(
+                    "Scala",
+                    List.of(
+                            coordinate(ScalaResolver.COMPILER_MODULE, version),
+                            coordinate(ScalaResolver.BRIDGE_MODULE, version))));
+        }
+        return out;
+    }
+
+    private static Coordinate coordinate(String module, String version) {
+        int colon = module.indexOf(':');
+        return Coordinate.of(module.substring(0, colon), module.substring(colon + 1), version);
+    }
+
+    /**
+     * {@code lock} with a closure row for every compiler {@code m} compiles with ({@link
+     * #compilers}) and a row pinning each jar of it: the {@code previous} lock's rows for the same
+     * roots, else the closure resolved through {@code repos} as the compile resolves it, each jar
+     * fetched and pinned by its bytes.
+     */
+    static Lockfile pinCompilers(Lockfile lock, @Nullable Lockfile previous, Members.Member m, RepoGroup repos)
+            throws IOException, InterruptedException {
+        List<ToolEntry> rows = new ArrayList<>(lock.tools());
+        boolean added = false;
+        for (Compiler c : compilers(m, lock)) {
+            if (ToolEntry.closureIn(rows, c.root().toString(), c.withSpecs(), null) != null) continue;
+            ToolEntry kept = previous == null
+                    ? null
+                    : ToolEntry.closureIn(previous.tools(), c.root().toString(), c.withSpecs(), null);
+            List<ToolEntry> closure = kept != null ? rowsOf(kept, previous) : resolve(c, repos);
+            if (closure == null) closure = resolve(c, repos);
+            for (ToolEntry row : closure) {
+                if (!rows.contains(row)) rows.add(row);
+            }
+            added = true;
+        }
+        return added ? lock.withTools(rows) : lock;
+    }
+
+    /** {@code closure}'s row and the row pinning each of its jars in {@code lock}; null when one is missing. */
+    private static @Nullable List<ToolEntry> rowsOf(ToolEntry closure, Lockfile lock) {
+        List<ToolEntry> out = new ArrayList<>(List.of(closure));
+        for (String jar : closure.closure()) {
+            Coordinate c = Coordinate.parse(jar);
+            ToolEntry pin = null;
+            for (ToolEntry row : lock.tools()) if (row.pins(c)) pin = row;
+            if (pin == null) return null;
+            out.add(pin);
+        }
+        return out;
+    }
+
+    /** {@code c}'s closure resolved and fetched: its closure row, then a row per jar. */
+    private static List<ToolEntry> resolve(Compiler c, RepoGroup repos) throws IOException, InterruptedException {
+        List<Dependency> roots = new ArrayList<>();
+        for (Coordinate r : c.roots()) roots.add(new Dependency(r.module(), VersionSelector.parse("=" + r.version())));
+        Resolution resolution = new PubGrubResolver(repos).resolve(roots);
+        List<Coordinate> jars = new ArrayList<>();
+        List<ToolEntry> pins = new ArrayList<>();
+        for (Resolution.ResolvedModule mod : resolution.modules().values()) {
+            Coordinate coord = mod.coordinate();
+            var hit = repos.tryFetchArtifact(coord);
+            // A POM-only module (a BOM, a parent) carries no jar, as the compile's own closure omits it.
+            if (hit.isEmpty()) continue;
+            jars.add(coord);
+            pins.add(ToolEntry.single(coord, hit.get().fetched().sha256()));
+        }
+        if (jars.isEmpty()) throw new IOException("the " + c.name() + " compiler " + c.root().toGav() + " resolved to no jars");
+        jars.sort(java.util.Comparator.comparing(Coordinate::toString));
+        List<ToolEntry> out = new ArrayList<>();
+        out.add(ToolEntry.closureOf(c.root(), c.roots().subList(1, c.roots().size()), null, jars));
+        out.addAll(pins);
+        return out;
+    }
+
+    /**
+     * Holds the compilers {@code m} compiles with to the lock before they are planned: every jar of
+     * the closure each loads ({@code tools}, as {@link Langs} resolved it) must have a digest the
+     * lock's closure row for it pins, else the compile is refused naming the jar. A lock with no
+     * closure row for a compiler (written before compilers were pinned, or read frozen from a jk
+     * workspace's own lock) is said, one warning per compiler, and the compile goes on.
+     */
+    static List<String> check(Members.Member m, Lockfile lock, Map<String, Langs.Tool> tools) throws IOException {
+        List<String> warnings = new ArrayList<>();
+        for (Compiler c : compilers(m, lock)) {
+            Langs.Tool tool = tools.get(c.name());
+            if (tool == null) continue;
+            ToolEntry row = ToolEntry.closureIn(lock.tools(), c.root().toString(), c.withSpecs(), null);
+            if (row == null) {
+                warnings.add(m.name() + ": jk-lock.toml does not pin the " + c.name() + " compiler " + c.root().version()
+                        + " by digest; run `jk lock` to pin it");
+                continue;
+            }
+            Set<String> pinned = new HashSet<>();
+            for (String jar : row.closure()) {
+                Coordinate jc = Coordinate.parse(jar);
+                for (ToolEntry pin : lock.tools()) {
+                    if (pin.pins(jc)) pinned.add(pin.sha256Hex(jc.classifier()));
+                }
+            }
+            for (Path jar : tool.closure()) {
+                String sha = tool.shas().get(jar);
+                if (sha == null || !pinned.contains(sha)) {
+                    throw new IOException("the " + c.name() + " compiler's " + jar.getFileName() + " (sha256 " + sha
+                            + ") is not a jar jk-lock.toml pins for " + c.root().toGav() + "; run `jk lock`");
+                }
+            }
+        }
+        return warnings;
     }
 
     private static Lockfile.@Nullable PluginEntry row(Lockfile lock, Coordinate c) {

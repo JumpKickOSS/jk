@@ -206,7 +206,13 @@ final class Langs {
     /** The Kotlin stdlib's package id. */
     private static final String KOTLIN_STDLIB = "maven:org.jetbrains.kotlin:kotlin-stdlib";
 
-    record Tool(String version, List<Path> closure, List<Path> library, Map<String, Path> named, String digest) {}
+    record Tool(
+            String version,
+            List<Path> closure,
+            List<Path> library,
+            Map<String, Path> named,
+            String digest,
+            Map<Path, String> shas) {}
 
     static String kotlinVersion(Members.Member m, Resolutions.Resolved r) {
         String v = CompileToolchain.kotlinVersionFor(r.lock(), m.build());
@@ -257,20 +263,25 @@ final class Langs {
     private static Tool tool(String version, List<Path> closure, List<Path> library, Map<String, Path> named)
             throws IOException {
         StringBuilder sb = new StringBuilder(version);
+        Map<Path, String> shas = new LinkedHashMap<>();
         for (List<Path> part : List.of(closure, library)) {
             sb.append('\n');
-            for (Path p : part)
-                sb.append(p.getFileName())
-                        .append(' ')
-                        .append(Hashing.sha256Hex(p))
-                        .append('\n');
+            for (Path p : part) {
+                String sha = shas.get(p);
+                if (sha == null) {
+                    sha = Hashing.sha256Hex(p);
+                    shas.put(p, sha);
+                }
+                sb.append(p.getFileName()).append(' ').append(sha).append('\n');
+            }
         }
         return new Tool(
                 version,
                 List.copyOf(closure),
                 List.copyOf(library),
                 Map.copyOf(named),
-                Hashing.sha256Hex(sb.toString()));
+                Hashing.sha256Hex(sb.toString()),
+                Map.copyOf(shas));
     }
 
     private static List<Object> paths(List<Path> ps) {

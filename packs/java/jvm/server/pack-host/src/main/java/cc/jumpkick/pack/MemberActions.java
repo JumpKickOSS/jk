@@ -25,6 +25,7 @@ import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -769,6 +770,14 @@ final class MemberActions {
                         "Kotlin and Groovy sources in one compile are not built by the Java pack");
             }
             RepoGroup repos = repositories();
+            // The compiler this compile loads, held to the jars the lock pins for it (CompilerPins).
+            Map<String, Langs.Tool> tools = new LinkedHashMap<>();
+            if (mix.kotlin()) tools.put("Kotlin", Langs.kotlin(Langs.kotlinVersion(m, r), repos));
+            else if (mix.groovy()) tools.put("Groovy", Langs.groovy(Langs.groovyVersion(m, r), repos));
+            else if (mix.scala()) tools.put("Scala", Langs.scala(m, r, repos));
+            for (String warning : CompilerPins.check(m, r.lock(), tools)) {
+                diags.add(diagnostic("warning", "java:lock", warning));
+            }
             String lang = mix.kotlin() ? "kotlin" : "groovy";
             // KSP ahead of the Kotlin compile when the member declares processors (Langs.ksp).
             Map<String, Object> kspRound = mix.kotlin() && !r.processors().isEmpty()

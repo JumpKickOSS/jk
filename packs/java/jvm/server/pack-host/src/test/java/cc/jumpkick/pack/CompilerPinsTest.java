@@ -82,6 +82,58 @@ class CompilerPinsTest {
                 .isSameAs(empty);
     }
 
+    /**
+     * A compiler's closure (Groovy's, here) is pinned as a [[tool]] closure row with a row per jar,
+     * and a compile's closure is held to it: the pinned bytes pass, other bytes are refused naming
+     * the jar, and a lock with no closure row for the compiler is said, the compile going on.
+     */
+    @Test
+    void a_compilers_closure_is_pinned_and_held_to_the_lock(@TempDir Path dir) throws Exception {
+        String v = cc.jumpkick.groovy.GroovyResolver.floored(cc.jumpkick.groovy.GroovyResolver.DEFAULT_VERSION);
+        Path repo = dir.resolve("repo");
+        byte[] bytes = "groovy's bytes".getBytes(StandardCharsets.UTF_8);
+        Path d = Files.createDirectories(repo.resolve("org/apache/groovy/groovy/" + v));
+        Files.write(d.resolve("groovy-" + v + ".jar"), bytes);
+        Files.writeString(
+                d.resolve("groovy-" + v + ".pom"),
+                "<project><groupId>org.apache.groovy</groupId><artifactId>groovy</artifactId><version>" + v
+                        + "</version></project>");
+        Files.writeString(
+                repo.resolve("org/apache/groovy/groovy/maven-metadata.xml"),
+                "<metadata><groupId>org.apache.groovy</groupId><artifactId>groovy</artifactId><versioning><versions><version>"
+                        + v + "</version></versions></versioning></metadata>");
+        Path m0 = Files.createDirectories(dir.resolve("g"));
+        Files.createDirectories(m0.resolve("src/main/groovy"));
+        Files.writeString(m0.resolve("src/main/groovy/A.groovy"), "class A {}\n");
+        Files.writeString(m0.resolve("jk.toml"), "name = \"g\"\nversion = \"1.0.0\"\n[java]\ngroup = \"dev.example\"\nversion = 25\n");
+        Members members = new Members(() -> "s");
+        members.read(J.obj(
+                "member", "g", "dir", m0.toString(), "version", "1.0.0",
+                "workspace", List.of(J.obj("member", "g", "name", "g", "packs", List.of("java")))));
+        Members.Member m = members.get("g");
+
+        Lockfile pinned = CompilerPins.pinCompilers(lock(""), null, m, repos(repo, dir.resolve("cas")));
+        assertThat(pinned.tools()).hasSize(2);
+        assertThat(pinned.tools().getFirst().isClosure()).isTrue();
+        String sha = Hashing.sha256Hex(bytes);
+        assertThat(pinned.tools().get(1).sha256Hex(null)).isEqualTo(sha);
+        // A relock keeps the closure it holds.
+        assertThat(CompilerPins.pinCompilers(lock(""), pinned, m, repos(dir.resolve("empty"), dir.resolve("cas2"))).tools())
+                .isEqualTo(pinned.tools());
+
+        Path jar = d.resolve("groovy-" + v + ".jar");
+        Langs.Tool good = new Langs.Tool(v, List.of(jar), List.of(), Map.of(), "x", Map.of(jar, sha));
+        assertThat(CompilerPins.check(m, pinned, Map.of("Groovy", good))).isEmpty();
+        Langs.Tool other = new Langs.Tool(v, List.of(jar), List.of(), Map.of(), "x", Map.of(jar, "0".repeat(64)));
+        assertThatThrownBy(() -> CompilerPins.check(m, pinned, Map.of("Groovy", other)))
+                .hasMessageContaining("groovy-" + v + ".jar")
+                .hasMessageContaining("is not a jar jk-lock.toml pins");
+        assertThat(CompilerPins.check(m, lock(""), Map.of("Groovy", good)))
+                .singleElement()
+                .asString()
+                .contains("does not pin the Groovy compiler " + v + " by digest");
+    }
+
     private static void publish(Path repo, byte[] jar) throws Exception {
         Path d = Files.createDirectories(repo.resolve(G.replace('.', '/') + "/" + A + "/" + V));
         Files.write(d.resolve(A + "-" + V + ".jar"), jar);
