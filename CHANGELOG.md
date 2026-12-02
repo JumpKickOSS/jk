@@ -105,12 +105,14 @@ results). A repository with a `go.mod` needs no `jk.toml`.
 - `run start` (MCP) and `jk dev` take an app that names no port as started after 3 s of quiet
   following its last line, waiting up to 15 s for a first line; before, 3 s after its start, so an
   app slow to print its first line (a loaded machine) was reported started before it listened.
-- Nothing compiles after a Go verb returns. The code graph's background pass after a passing build
-  reads the member's own module and leaves nested modules no build compiled (sentry-go has 17) to
-  the first question that needs them; before, it compiled their dependency trees after `jk build`
-  or `jk test` had returned (85–91 s of CPU on sentry-go). `jk status` lists such passes. The cost:
-  the first graph question afterwards runs the rest (sentry-go's first `jk code status --refresh`
-  4.5 s, was 0.03 s), or answers mixed within its wait and says the pass is running.
+- After a Go verb returns, the code graph's background pass reads the member's own module and
+  leaves nested modules no build compiled (sentry-go has 17) to the first question that needs them;
+  before, it compiled their dependency trees after `jk build` or `jk test` had returned (85–91 s of
+  CPU on sentry-go; 1.1 GiB of go compiles still alive 5 s after the session's last step, now none).
+  The member's own module is still read then: on go-sqlite3 a cgo compile (`cc1`) is still running
+  5 s after the last step. `jk status` lists such passes. The cost: the first graph question
+  afterwards runs the rest (sentry-go's first `jk code status --refresh` 4.5 s, was 0.03 s), or
+  answers mixed within its wait and says the pass is running.
 
 **Refused in this release**, each stopping before any work with a message that says so:
 - Android: a member with an `[android]` table, `jk import` of a Gradle build that Gradle would
@@ -128,6 +130,12 @@ project's tests are red where its own tool's are green (mockito, refused at impo
 form of the Android refusal, was re-run with the narrowed one: the same 23 manifests, mockito-core
 2213/0/74, guard green). The self-host build of jk's Java tree
 (`e2e/BENCH.md`): cold 36.7–37.3 s, no-op 0.10–0.14 s, body edit 0.41–0.45 s, ABI edit 10.1–10.6 s.
+A seven-step working session per project (`docs/scoreboard.md`, "Session series", 2026-12-02, one
+run each: cold build, build again, two edits, test, test again, an edit and test): jk's session
+takes less wall time than Maven's on all ten Maven rows (1.43–4.57×) and than Gradle's on its three
+(1.15–2.12×), and ties the go command on the five Go rows (0.97–1.01×); jk keeps jkd and a pack host
+resident on the Java rows (260–705 MiB at rest) and jkd on the Go rows (42–92 MiB, go-sqlite3 398
+with its cgo pass) where Maven and go keep nothing.
 Where it is slower or heavier than the Java-only jk or the project's own tool, `docs/scoreboard.md`
 ("What this run says") and `e2e/BENCH.md` say so, row by row.
 

@@ -443,13 +443,16 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   syntactic for 10 s; go-sqlite3 12 verified, was 0 of 213), `jk code find` takes dotted names and
   `jk agents` keeps a symlinked `CLAUDE.md` (branch `smallbugs`).
 - **Real projects: all eighteen build, test and guard** (`docs/scoreboard.md`, ticket JK-C6CFR).
-  **The session series** (ticket JK-1MQH5, `docs/scoreboard.md` "Session series", main `23314cbb`; mockito on
-  `b4324b91`; the second quiet box, one round): a seven-step working session per project, the Go jk against
-  the project's own tool. jk's session is faster on all 10 Maven rows (1.33× quarkus to 4.49× gson) and on
-  mockito (2.11×) and spock-example (1.68×), ties hoplite (1.02×), and ties the go command on the five Go rows
-  (0.95× cobra to 1.11× caddy). Losses: jkd's resident memory in every Go step and at rest, commons-io's CPU
-  (imported lint in `build`), test JVM peaks above Maven's on four rows; a failing suite's rerun double-counts
-  its replayed cases (commons-lang).
+  **The session series** (ticket JK-1MQH5, `docs/scoreboard.md` "Session series", main `28694998` plus
+  the harness (`d0af4764`), every row on one tip; the second quiet box, one round, 2026-12-02): a seven-step
+  working session per project, the Go jk against the project's own tool. jk's session is faster on all 10
+  Maven rows (1.43× quarkus to 4.57× gson), on mockito (2.12×), spock-example (1.77×) and hoplite (1.15×),
+  and ties the go command on the five Go rows (0.97× cobra to 1.01× caddy). Losses: jkd's resident memory
+  in every Go step and at rest (sentry-go's `test` peak 766 against 371 MiB), go-sqlite3's own graph pass
+  still compiling cgo after the last step, commons-io's CPU (imported lint in `build`), test JVM peaks above
+  Maven's on four rows. Since the earlier run (`23314cbb`): commons-lang's failing suite run again 155.8 →
+  3.5 s (session 1.53× → 2.64×); nothing left compiling after sentry-go's last step (at rest 1,124 → 45
+  MiB); guava selected by its bare package, the same 627 cases.
   **Main's clean run** (branch `board2`, worker S52, main `60b6e0ed`: all eighteen and every system
   in one traced run on the second quiet box, one run each, loads 1–8, every cell from the test): 18 build
   as imported (quarkus-getting-started with its battery; commons-text and commons-io with their

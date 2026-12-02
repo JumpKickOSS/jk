@@ -6979,3 +6979,83 @@ Run 46921433787 on main `4b3df2d1`: twelve jobs green. Red: java pack (ubuntu), 
 
 The cost is the bound paid where a class runs alone: a weaker bound saves time and lets a later
 JVM miss the race again. No product change: the race report is right whenever a race happens.
+
+## Branch `pretag`: the pre-tag checklist on main `28694998` (2026-12-02, worker pretag, JK-C6CFR)
+
+`docs/design/release.md`, "Pre-tag checklist", item by item on main `28694998` (the harness change
+below and doc corrections only on top). Without the release key and without CI.
+
+| item | command | result |
+|---|---|---|
+| one version | `go test ./packs/java -run TestOneVersion` | exit 0; `jk.toml` 0.70.0 |
+| notices | `go run ./internal/release/cmd/jk-dist notices -check` | exit 0 |
+| modules | `go mod tidy` in a copy of the tree | `go.mod`, `go.sum` unchanged |
+| licences | `packs/java/assemble.sh` (runs `jk-pack-notices`) | exit 0, 96 jars |
+| one key | `hosting.sh`'s check: `install.ps1`'s `$BuiltinKeys` is `install.sh`'s `BUILTIN_KEYS` | exit 0; that it is the `release` environment's key needs the owner |
+| host JDK | `JK_E2E_NETWORK=1 go test ./packs/java -run TestHostJDKTable -count=1` | exit 0; Adoptium's latest 25 is 25.0.5.1+2, the pin |
+| first run, no JDK | `JK_E2E_NETWORK=1 go test ./e2e -run TestJavaFirstRunNoJDK` | exit 0; first build 9 s with the download |
+| rehearsal | `scripts/release/rehearse.sh /var/tmp/<scratch>` (throwaway key, local site, stub gh) | `REHEARSAL PASSED`, exit 0, 40 OKs; build.sh 62 s; platform archives 25.2–28.8 MB, pack archive 107.5 MB |
+| examples | below | 47 of 49, 2 refused as documented |
+| scoreboard | the session series, below | every row on one tip |
+
+**jk-examples on the tip.** A fresh clone of upstream `main` (`22a9034`, unchanged since branch
+`exrerun`); netty's and nowinandroid's `setup.sh` run first with a private HOME and no jk on PATH;
+then `JK_E2E_EXAMPLES=<clone> JK_E2E_NETWORK=1 go test ./e2e -run 'TestJavaDayOneExamples$'` with
+jk, jkd and the pack built from the tip, all 49 on the workstation under the heavy lock (1,660 s,
+load 0.2 → 8). Counted as `exrerun` counts: **47 of 49 pass every check, 2 refused as documented**
+(hello-compose, nowinandroid: "Android is not built by this release of JumpKick"), no change. The
+non-check columns fail as before: a program that asks for arguments, two-frontends' pick-one,
+javafx's display, quarkus-rest's and hotel-reservations' database, jk-plugin's consumer before the
+check's `jk trust`, netty's UDT byte count in the harness's extra build (its `./run.sh` passes).
+The held branch `go-0.70.0` was not re-run: it waits for the release and is regenerated after it
+(JK-5JZT6).
+
+**The session series on the tip** (`scripts/session-series.sh start` on the second quiet box,
+2026-12-02 18:03–20:48 UTC, main `28694998` plus `d0af4764`: guava's jk arm back on the bare
+package, `-S com.google.common.base`, JK-SGHKE; every arm started at a load of 0.6–1.5). Session
+wall, jk / own tool (ratio), and the earlier run's ratio (`series`, `23314cbb`):
+
+| project | jk / own tool | ratio | was |
+|---|---|---|---|
+| cobra | 8.1 / 7.9 s | 0.97× | 0.95× |
+| sentry-go | 16.0† / 15.7† s | 0.98× | 0.99× |
+| go-sqlite3 | 137.6 / 137.8 s | 1.00× | 1.00× |
+| helm | 117.8 / 118.3 s | 1.00× | 1.00× |
+| caddy | 73.0† / 73.3† s | 1.01× | 1.11× |
+| hoplite | 54.5† / 62.4† s | 1.15× | 1.02× |
+| quarkus-getting-started | 25.7 / 36.7 s | 1.43× | 1.33× |
+| commons-io | 588.1 / 959.2 s | 1.63× | 1.61× |
+| spock-example | 6.9 / 12.3 s | 1.77× | 1.68× |
+| spring-petclinic | 42.6 / 76.4 s | 1.79× | 1.78× |
+| commons-text | 63.8 / 130.8 s | 2.05× | 2.11× |
+| mockito | 88.1 / 186.4 s | 2.12× | 2.11× |
+| assertj | 116.9 / 277.0 s | 2.37× | 2.39× |
+| commons-lang | 227.3† / 600.1† s | 2.64× | 1.53× |
+| jackson-core | 36.8 / 114.0 s | 3.10× | 3.07× |
+| guava | 110.9 / 360.2† s | 3.25× | 3.29× |
+| commons-collections | 121.8 / 425.8 s | 3.50× | 4.42× |
+| gson | 35.0† / 159.9† s | 4.57× | 4.49× |
+
+The three rows the day's fixes target: **commons-lang** jk 462.0 → 227.3 s, `test-again` 155.8 →
+3.5 s and `body-edit-test` 163.8 → 87.9 s (branch `rerun`); **sentry-go** at rest 1,124 → 45 MiB,
+no go process left after the last step (branch `goafter`), step walls unchanged; but
+**go-sqlite3** still has a `cc1` (331 MiB) and a `go` alive 5 s after its last step: its own
+module's pass (cgo) still runs after the verb, which the fix leaves by design (loss, ticket to
+file); **guava** with the bare package runs the same 627 cases in both arms (jk 106.7 → 110.9 s).
+Other moves over 10 %: commons-collections Maven 532.0 → 425.8 s at a similar load (unexplained;
+its ratio 4.42× → 3.50×), commons-text both arms and commons-lang Maven 15–17 % faster at lower
+loads, hoplite jk 59.9 → 54.5 s (`test` 23.2 → 17.4 s), caddy's go arm 81.0 → 73.3 s (its failing
+tests' timeouts). jk losses on a step: the Go rows' resident jkd on every step, sentry-go's `test`
+peak 766 against go's 371 MiB (529 in the earlier run), helm's `test-again` 1.25 against 0.81 s
+and 649 against 111 MiB (a link in jk's step; 1.14 s and 216 MiB in the earlier run; not
+investigated), and the losses the earlier run listed (commons-io's lint CPU, quarkus's cold
+augmentation, guava's and gson's test compile in `test`, hoplite's test steps, test JVM peaks):
+`docs/scoreboard.md`, "Session series". Results: `/var/tmp/series-results/tip-d0af4764`
+(workstation); the earlier run's stay in `/var/tmp/series-results/final`.
+
+**Host-name scrub** (`git grep` for the fleet's host names, the owner's account and home paths,
+over the whole tree): no host name and no home path with an account in it. The owner's name
+stands where it is public by design (`NOTICE`, the Authenticode signer CN in two workflows and
+`docs/design/release.md`); `packs/java/jvm/jk.toml:28` names the developer id (the owner's
+question, open); 46 mentions of the workstation's checkout layout (`~/src/oss/jk-java` and the
+like, no account name) in 22 files, most in `docs/design/cutover.md`.
