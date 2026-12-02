@@ -33,7 +33,7 @@ func TestTrusted(t *testing.T) {
 		{"file:///work/tools/", []string{"file:///work/tools/repo"}, []string{"file:///work/other", "file://host/work/tools/x"}},
 	}
 	for _, c := range cases {
-		s, err := Load(t.TempDir())
+		s, err := Load(privateDir(t))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -54,7 +54,7 @@ func TestTrusted(t *testing.T) {
 }
 
 func TestStore(t *testing.T) {
-	state := t.TempDir()
+	state := privateDir(t)
 	s, _ := Load(state)
 	if ok, _ := s.Add("https://github.com/acme/"); !ok {
 		t.Fatal("add")

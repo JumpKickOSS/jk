@@ -10,7 +10,7 @@ import (
 )
 
 func TestLookup(t *testing.T) {
-	dir := t.TempDir()
+	dir := privateDir(t)
 	write := func(rel, text string, mode os.FileMode) {
 		p := filepath.Join(dir, filepath.FromSlash(rel))
 		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
@@ -76,7 +76,7 @@ func TestLookup(t *testing.T) {
 // A login written by Record is read back by Lookup for its origins only; List names it without
 // its secret; Remove deletes it.
 func TestRecordRoundTrip(t *testing.T) {
-	s := Store{Dir: t.TempDir()}
+	s := Store{Dir: privateDir(t)}
 	cases := []struct {
 		realm string
 		login Login
@@ -161,7 +161,7 @@ func TestCredentialLogin(t *testing.T) {
 		}
 	}
 	// A store record gives the same login back.
-	dir := t.TempDir()
+	dir := privateDir(t)
 	if err := os.MkdirAll(filepath.Join(dir, "repo"), 0o700); err != nil {
 		t.Fatal(err)
 	}

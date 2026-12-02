@@ -23,6 +23,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"jumpkick.build/jk/internal/osfile"
 )
 
 // FileName is the allowlist's file under the state directory.
@@ -144,7 +146,7 @@ func (s *Sources) save() error {
 		b.WriteString("  " + strconv.Quote(p) + ",\n")
 	}
 	b.WriteString("]\n")
-	if err := os.MkdirAll(filepath.Dir(s.file), 0o700); err != nil {
+	if err := osfile.MkdirPrivate(filepath.Dir(s.file)); err != nil {
 		return err
 	}
 	tmp := s.file + ".tmp"

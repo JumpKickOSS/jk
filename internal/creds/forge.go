@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"jumpkick.build/jk/internal/osfile"
 )
 
 // Forge logins: a token for a git forge's API and its HTTPS git remotes, by host. They live
@@ -203,6 +205,9 @@ func (s ForgeStore) Read(host string) (string, bool, error) {
 	}
 	if runtime.GOOS != "windows" && st.Mode().Perm()&0o077 != 0 {
 		return "", false, fmt.Errorf("forge login %s: %w (chmod 600 it)", p, ErrInsecure)
+	}
+	if err := othersMayRead(p); err != nil {
+		return "", false, fmt.Errorf("forge login %s: %w: %v (%s)", p, ErrInsecure, err, osfile.OwnerOnlyAdvice(p))
 	}
 	b, err := os.ReadFile(p)
 	if err != nil {

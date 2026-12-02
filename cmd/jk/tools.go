@@ -18,6 +18,7 @@ import (
 	"jumpkick.build/jk/cmd/jk/internal/nerdfont"
 	"jumpkick.build/jk/internal/cli/args"
 	"jumpkick.build/jk/internal/cli/output"
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/secrets"
 	"jumpkick.build/jk/internal/term"
 	"jumpkick.build/jk/internal/tui"
@@ -485,6 +486,17 @@ func (c *client) checkHome() doctorCheck {
 		for _, p := range []string{home, filepath.Join(home, "daemon")} {
 			if st, err := os.Stat(p); err == nil && st.Mode().Perm()&0o077 != 0 && p != home {
 				return doctorCheck{checkWarn, "home", fmt.Sprintf("%s is %#o; the daemon keeps it owner-only (chmod 700)", p, st.Mode().Perm())}
+			}
+		}
+	} else if runtime.GOOS == "windows" {
+		// What the mode is on POSIX, the ACL is here: the daemon directory and the state directory
+		// (the trust lists) are owner-only; a home outside the profile inherits C:\'s access.
+		for _, p := range []string{filepath.Join(home, "daemon"), filepath.Join(home, "state")} {
+			if _, err := os.Stat(p); err != nil {
+				continue
+			}
+			if err := osfile.OpenToOthers(p, osfile.ReadAccess|osfile.WriteAccess); err != nil {
+				return doctorCheck{checkWarn, "home", fmt.Sprintf("%v; jk keeps it owner-only: %s", err, osfile.OwnerOnlyAdvice(p))}
 			}
 		}
 	}

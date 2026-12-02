@@ -10,7 +10,7 @@ import (
 )
 
 func TestForgeResolveOrder(t *testing.T) {
-	dir := t.TempDir()
+	dir := privateDir(t)
 	gh, _ := ForgeByID("GitHub")
 	env := map[string]string{}
 	cli := ""
@@ -62,7 +62,7 @@ func TestForgeResolveOrder(t *testing.T) {
 }
 
 func TestForgeStoreFiles(t *testing.T) {
-	s := ForgeStore{Dir: t.TempDir(), Getenv: func(string) string { return "" }, CLIToken: func([]string) string { return "" }}
+	s := ForgeStore{Dir: privateDir(t), Getenv: func(string) string { return "" }, CLIToken: func([]string) string { return "" }}
 	gitea, _ := ForgeByID("gitea")
 	if _, err := ForgeHost(gitea, ""); err == nil {
 		t.Error("gitea needs a host")
@@ -106,7 +106,7 @@ func TestForgeStoreFiles(t *testing.T) {
 func TestForgeCLIOff(t *testing.T) {
 	gh, _ := ForgeByID("github")
 	// No CLIToken: the real gh would run, unless the variable turns it off. It must not run here.
-	s := ForgeStore{Dir: t.TempDir(), Getenv: func(k string) string {
+	s := ForgeStore{Dir: privateDir(t), Getenv: func(k string) string {
 		if k == ForgeCLIEnv {
 			return "0"
 		}

@@ -23,13 +23,12 @@ func TestPrivateDirOwnedByTheUser(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	me, err := currentUserSID()
+	tu, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !windows.EqualSid(owner, me) {
-		def, _ := tokenDefaultOwner()
-		t.Fatalf("owner %v, want the user %v (this token's default owner: %v)", owner, me, def)
+	if me := tu.User.Sid; !windows.EqualSid(owner, me) {
+		t.Fatalf("owner %v, want the user %v", owner, me)
 	}
 	if err := checkPrivateDir(dir); err != nil {
 		t.Fatal(err)

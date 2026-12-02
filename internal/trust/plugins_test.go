@@ -14,7 +14,7 @@ const hexA = "9da3d922464f60cb041c644c7226b6a8d26a16e84507e67bdaf2138300fcb7c1"
 // The plugin trust list: a jar pinned by path is trusted by its bytes, a changed jar is not, a
 // name or a group is not written, and the file is the Java engine's format.
 func TestPluginsTrustByDigest(t *testing.T) {
-	dir := t.TempDir()
+	dir := privateDir(t)
 	p, err := LoadPlugins(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -58,7 +58,7 @@ func TestPluginsTrustByDigest(t *testing.T) {
 
 // A hand-written "sha256:" entry is no group prefix: it trusts no jar.
 func TestPluginsBareShaPrefixTrustsNothing(t *testing.T) {
-	dir := t.TempDir()
+	dir := privateDir(t)
 	if err := os.WriteFile(filepath.Join(dir, PluginsFileName), []byte("plugins = [\"sha256:\", \"\"]\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -87,9 +87,9 @@ func TestPluginKey(t *testing.T) {
 // A trust list another account could have written trusts nothing: it is refused, saying why.
 func TestTrustListsOthersCouldWriteAreRefused(t *testing.T) {
 	if runtime.GOOS == "windows" {
-		t.Skip("modes are not checked on Windows")
+		t.Skip("modes mean nothing on Windows: TestTrustListsOthersCouldWriteAreRefusedWindows")
 	}
-	dir := t.TempDir()
+	dir := privateDir(t)
 	for _, name := range []string{PluginsFileName, FileName} {
 		f := filepath.Join(dir, name)
 		if err := os.WriteFile(f, []byte("plugins = [\"sha256:"+hexA+"\"]\nsources = [\"https://example.com/\"]\n"), 0o600); err != nil {
@@ -105,7 +105,7 @@ func TestTrustListsOthersCouldWriteAreRefused(t *testing.T) {
 	if _, err := Load(dir); err == nil || !strings.Contains(err.Error(), "chmod go-w") {
 		t.Errorf("a source list others may write: %v", err)
 	}
-	link := filepath.Join(t.TempDir(), PluginsFileName)
+	link := filepath.Join(privateDir(t), PluginsFileName)
 	if err := os.Symlink(filepath.Join(dir, PluginsFileName), link); err == nil {
 		if _, err := LoadPlugins(filepath.Dir(link)); err == nil {
 			t.Error("a plugin list that is a link")

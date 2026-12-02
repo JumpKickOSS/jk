@@ -48,6 +48,8 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+
+	"jumpkick.build/jk/internal/osfile"
 )
 
 // Credential is one login: what goes in a request's Authorization header.
@@ -148,6 +150,9 @@ func (s Store) read(path, bound, origin string) (Credential, bool, error) {
 	}
 	if runtime.GOOS != "windows" && fi.Mode().Perm()&0o077 != 0 {
 		return Credential{}, false, fmt.Errorf("credential %s: %w (chmod 600 it)", path, ErrInsecure)
+	}
+	if err := othersMayRead(path); err != nil {
+		return Credential{}, false, fmt.Errorf("credential %s: %w: %v (%s)", path, ErrInsecure, err, osfile.OwnerOnlyAdvice(path))
 	}
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -333,6 +338,8 @@ func (s Store) List() ([]Stored, error) {
 			path := filepath.Join(s.Dir, kind, e.Name())
 			if fi, err := os.Stat(path); err == nil && runtime.GOOS != "windows" && fi.Mode().Perm()&0o077 != 0 {
 				st.Problem = "readable by other users (chmod 600 it)"
+			} else if err := othersMayRead(path); err != nil {
+				st.Problem = "readable by other users: " + err.Error() + " (" + osfile.OwnerOnlyAdvice(path) + ")"
 			}
 			b, err := os.ReadFile(path)
 			if err != nil {
@@ -351,4 +358,15 @@ func (s Store) List() ([]Stored, error) {
 		}
 	}
 	return out, nil
+}
+
+// othersMayRead is, on Windows, where mode bits mean nothing, the refusal of a file another
+// principal may read or that someone else owns (osfile.OpenToOthers); nil elsewhere, where the
+// mode is checked. jk writes logins owner-only (a protected DACL); a file made by hand under a home
+// outside the user's profile inherits Authenticated Users' access from C:\.
+func othersMayRead(path string) error {
+	if runtime.GOOS != "windows" {
+		return nil
+	}
+	return osfile.OpenToOthers(path, osfile.ReadAccess|osfile.WriteAccess)
 }

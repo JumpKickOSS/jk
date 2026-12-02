@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"jumpkick.build/jk/internal/osfile"
 )
 
 // PluginsFileName is the plugin trust list's file under the state directory, in the Java engine's
@@ -156,7 +158,7 @@ func (p *Plugins) save() error {
 		b.WriteString("  " + strconv.Quote(e) + ",\n")
 	}
 	b.WriteString("]\n")
-	if err := os.MkdirAll(filepath.Dir(p.file), 0o700); err != nil {
+	if err := osfile.MkdirPrivate(filepath.Dir(p.file)); err != nil {
 		return err
 	}
 	tmp := p.file + ".tmp"
