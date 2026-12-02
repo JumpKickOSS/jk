@@ -45,6 +45,7 @@ Workbench:
 - [mcp.md](mcp.md): the MCP server and its tools
 - [agents.md](agents.md): `jk agents` and the hook
 - [remote-cache.md](remote-cache.md): sharing step results between machines, and what never leaves yours
+- [dev.md](dev.md): `jk dev`: the program, its `[dev.sidecars]`, a rebuild and restart on every change
 
 JumpKick Java:
 - [java/README.md](java/README.md): the build tool

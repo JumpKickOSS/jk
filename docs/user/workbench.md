@@ -104,7 +104,8 @@ entries exists.
 ## Around the build
 
 `jk watch build|test|run` reruns on change. `jk run` builds and starts the program with the
-terminal attached. `jk history`, `results`, `details`, `slowest`, `stats` and `flaky` read the
+terminal attached. `jk dev` runs it with its `[dev.sidecars]` inside jkd and rebuilds and restarts
+it on every change ([dev.md](dev.md)). `jk history`, `results`, `details`, `slowest`, `stats` and `flaky` read the
 journal. `jk clean`, `cache`, `storage`, `jobs`, `cancel`, `selective`, `tasks`, `toolchain` and
 `wrapper` handle the rest. `jk migrate [--dry-run] [--allow-dirty] [path]` rewrites a workspace
 written for jk 0.60 and earlier (its `jk.toml` files, `jk-guards.toml` and `jk-lock.toml`) through
@@ -118,10 +119,11 @@ each harness's rewriter and `jk lock` ([java/migrating.md](java/migrating.md)). 
 - Dashboard screens still answered "not served" (501): Console and Sessions, Activity, the
   notices bell, the files pane and viewer, the new-project wizard (`internal/httpapi/ROUTES.md`).
 - `jk explain` covers past runs only; the forecast (what would run) is not done.
-- `jkx` / `jk tool run` is not available. `jk dev` is absent. `-p/--profile` is sent but no
+- `jkx` / `jk tool run` is not available. `-p/--profile` is sent but no
   harness applies a profile yet. `-M` is accepted and ignored.
 - `--offline` does not turn the remote cache tier off. Lock pins from `jk toolchain pin` do not
   reach Go members.
-- The core does not read the `[release]`, `[graph]`, `[run]` or `[dev]` lanes of `jk.toml` yet.
+- The core does not read the `[release]`, `[graph]` or `[run]` lanes of `jk.toml` yet (`[dev]` is
+  `jk dev`'s).
 - Latency targets were measured only on a small Go module, not a large tree. jkd's memory with a
   graph loaded misses its 200 MiB target in most windows (`e2e/BENCH.md`, "Not met").

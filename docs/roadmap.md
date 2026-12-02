@@ -392,7 +392,11 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   (its `jk run` stops at "Unable to open DISPLAY" here, as the Java-only jk's). **Branch
   `batteries3`**: 02-services/grails-app passes lock, build, test, run (`/` renders) and guard,
   05-recipes/plugins/intellij-plugin lock, build, test, guard and its zip check. Left: two battery
-  scenarios (Android ×2), netty's overlay without its checkout, `jk dev`.
+  scenarios (Android ×2), netty's overlay without its checkout. **Branch `devloop`**: `jk dev` with
+  `[dev.sidecars]` (a session in jkd; restart on a successful build; clean stop by pid): 5 of the
+  ten `dev = true` scenarios pass jk 0.60.0's dev smoke against its 6; left: Node dev servers as
+  inferred sidecars (angular, the Vite front doors), hotel's Boot jar missing `postgresql`, Next.js
+  refusing its pinned version (both jks).
   **Branch `pluginspi`**: third-party build plugins (`[java.plugins]`, pinned by path and sha256)
   run through the plugin bridge once `jk trust plugin sha256:<hex>` trusted their bytes, and are
   refused before anything of the plugin loads until then; 05-recipes/plugins/jk-plugin builds and

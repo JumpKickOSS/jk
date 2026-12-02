@@ -6012,3 +6012,77 @@ host at rest (the settled no-op's host 849 → 490 MiB, 10 s after the build lik
 the peak at main's wall and CPU. More GC threads keep both peak and quiet wall but cost 5–6 % more
 CPU and are a fixed count (16 would oversubscribe a 4- or 8-core runner). Taken: C, the branch
 without `GCTimeRatio=4`.
+
+## Branch `devloop`: `jk dev` with `[dev.sidecars]` (2026-12-01, worker S83, JK-YZ6TD)
+
+Main `c2bdfea4`; this machine (Fedora, 30 GiB, loads 4 to 39 with other workers beside it, said
+per figure). jk-examples at upstream main `77ddd1c`. Every run: a fresh copy of the scenario in a
+fresh git repository, a fresh private home (empty stores, Maven Central and npm reached), the Go
+jk's run `jk migrate` then `jk build`, jk 0.60.0's (from `packs/java/build-home.sh`'s download) `jk
+build`, then jk 0.60.0's own `scripts/example-dev-smoke.sh` with `JK_BIN` set (`jk dev -O jsonl`
+until `dev-ready`, every front door fetched, the scenario's `dev-checks` through the first, Ctrl-C,
+exit 130, every `app-started`/`sidecar-started` pid gone). One run each, outside the heavy lock,
+one at a time. Containers: one private Podman root under the scratch directory (graph, run root,
+file locks, netavark state, volumes; the session's runtime directory for systemd's scopes only),
+removed at the end.
+
+| scenario | Go jk before (main) | Go jk after | jk 0.60.0 |
+|---|---|---|---|
+| 02-services/grails-app | fail: `unrecognized command 'dev'` (exit 64), as every row | **pass** (front door: the port the app logs, 8080) | fail: no `dev-ready` within 180 s (no probe, no front door) |
+| 02-services/spring-boot-jpa-enhanced | fail | fail: `/` answers 404 (the smoke fetches the front door's `/`; the app has no root page) | fail: no `dev-ready` |
+| 03-fullstack/angular | fail | fail at once: "jk dev cannot start: nothing to run" (a front end alone; the old jk ran `ng serve`) | pass (`ng serve`, :4200) |
+| 03-fullstack/next-standalone | fail | fail: `jk build` fails, Next.js refuses its pinned version (`SecurityFatalError`) | fail: `jk dev` ends (the same refusal in its dev server) |
+| 03-fullstack/spring-boot-spa | fail | **pass** (:8080 serves the bundle and `/api/hello`) | pass (Vite :5173) |
+| 03-fullstack/sveltekit-node | fail | **pass** (:3000, the built node server, not Vite) | pass (Vite :5173) |
+| 03-fullstack/two-frontends | fail | fail: Next.js refuses (storefront), as above | fail: the same refusal in its storefront sidecar |
+| 03-fullstack/vite-react | fail | **pass** (:8080) | pass (Vite :5173) |
+| 03-fullstack/vite-sidecar | fail | **pass** (:8080, its `[dev] ready` URL) | pass (Vite :5173) |
+| 06-production/hotel-reservations | fail | fail: PostgreSQL pulled, initialised and ready, the app held for it (`run-before`), then the app exits: `ClassNotFoundException: org.postgresql.Driver` (the Java pack leaves `service`'s runtime dependency out of `rest`'s lock section and Boot jar). **Pass** with `postgresql` declared in `rest` | pass (`ng serve` :4200, `/api/hotels`) |
+| **pass** | **0 of 10** | **5 of 10** (6 with hotel's one-line workaround) | **6 of 10** |
+
+Where the Go jk passes and the old one used Vite or `ng serve`, the front door is the JVM serving
+the built bundle (no hot reload): the session says so per front-end member. Two of the Go rows
+needed fixes found on the way, each now in the branch: a log line's timestamp was taken for the
+app's port (`19:14:29` → 14) and a JDBC URL made PostgreSQL's 5432 the front door (only a line that
+says the program serves names its port; MCP's `run start` shares the heuristic and the fixes).
+
+**Edit to serving the new response** (a body edit, the file written to the URL answering
+differently, polled every 20 ms; three edits alternating, the second undoing the first: all cache
+hits, which before branch `devloop`'s last fix kept the edited program running):
+
+| | Go jk | jk 0.60.0 |
+|---|---|---|
+| vite-sidecar (`demo/Api.java`'s reply), load 22 / 15 | 0.35, 0.38, 0.35 s | 1.39, 0.43, 0.37 s |
+| hotel (`CatalogController.hotels()` reversed), load 7 / 18 | 5.10, 3.63, 4.25 s | 2.77, 1.76, 1.72 s |
+
+**A loss on hotel.** The Go jk's restart is the run build (compile 1.1 s and the Boot jar 0.34 s on
+the first edit; cache hits on the undo) plus stopping the old JVM (0.35 s) and a cold start of the
+packaged app (Spring says 2.4 to 2.7 s). jk 0.60.0 ran the app from its classes directory with
+Spring Boot DevTools (the project has it), an in-process restart: one app pid for the whole session.
+On vite-sidecar, a plain JVM server, the Go jk is level or faster.
+
+**At rest** (20 s after ready; resident set of every process of the session's tree, the
+container itself outside it under conmon for both):
+
+| | Go jk | jk 0.60.0 |
+|---|---|---|
+| vite-sidecar | 236 MiB, 4 processes: client 14, jkd 37, Java pack host 126, app 64 | 440 MiB, 5: client 46, engine 153, app 63, Vite (npm 72 + node 117) |
+| hotel | 794 MiB, 9: client 14, jkd 47, pack host 143, app 467, `podman compose` chain 138 | 1,739 MiB, 12: client 48, engine 140, app 342, `podman compose` chain 139, `ng serve` 939 + 94 + npm 72 |
+
+Without the Node dev servers the Go jk does not run: vite-sidecar 236 against 255 MiB, hotel 794
+against 656 MiB, the difference being the app (467 against 342 MiB: `java -jar` of the Boot jar
+against the classes-directory launch on GraalVM 25 the old jk picked). jk's own share is 16 MiB
+more (jkd + pack host + client 200 MiB against engine + client 184 MiB on hotel). No extra JVM for the
+session: the pack host is the one every build uses.
+
+**Stop.** Asserted by pid in e2e (`TestDev`: Ctrl-C, exit 130; `TestDevStopsWithoutItsClient`:
+the client killed with SIGKILL, and `jk daemon stop`), each with a sidecar that starts a child of
+its own; the smoke script asserts it on every scenario that got as far as `dev-ready`; hotel's
+container stopped 0.1 s after the session's end (the stopped container and its volume stay, as
+`docker compose up` and Ctrl-C leave them; the next session's `--force-recreate` replaces it). By
+hand: with jkd killed by SIGKILL the app and the sidecar die (death signal to direct children), a
+sidecar's own child does not, and the next jkd does not reap it (follow-up).
+
+Fixture figures (the e2e's Go program and a shell sidecar, load 5): first `dev-ready` 6.1 s from
+an empty cache, edit to `dev-ready` 1.0 s before the URL probe went brisk (50 ms for the first 2 s),
+then within the 0.35 s above.

@@ -151,7 +151,11 @@ Each is a place the rule needed a decision; the owner may move any of them.
   style keys name Java and Kotlin.
 - `[graph]` (code-graph aliases, anchor tail), `[run]` (the running application's log file),
   `[dev]` (`jk dev` sidecars and readiness) and `[audit]` (advisories to ignore) are core lanes: their
-  keys are language-neutral. jk's Java descriptor listed them as its own.
+  keys are language-neutral. jk's Java descriptor listed them as its own. `[dev]` keeps the Java-only
+  jk's shape whole (`ready`, `ready-pattern`, `ready-timeout`, `[dev.sidecars.<name>]` with
+  `command`, `cwd`, `env`, the three probe keys, `front-door`, `run-before`, `restart`), so `jk
+  migrate` leaves it as written; `jk dev` reads it (`internal/devloop`, `docs/user/dev.md`) and
+  refuses any other key by name. No other verb reads it, and it is never part of a key.
 - `[image]` is Java's whole (base JRE image, main class, JVM AOT cache, `JAVA_OPTS`), though its
   registry, tag, ports and platforms are neutral: a candidate to split when a second pack builds
   images. The same holds for `[deny]` (license and source policy over Maven coordinates).

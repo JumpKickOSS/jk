@@ -627,7 +627,7 @@ install --destination jk` and launcher shims, `lib-versions` in the lib dir, the
 heap retries, and the framework batteries other than Spring Boot's jar and Micronaut
 (still refused, `Unsupported`; the generators run since branch `plugins`; Kotlin, Scala and Groovy
 compile since branch `langs`); `jk run` gained only `[java.application] jvm-args`, and `jk dev` is
-absent (`jk watch` is the core's, branch `verbs`). The pack's lib directory grew from 42 to 54 MB (BouncyCastle and jk-publisher; jk-sigstore's
+the core's (branch `devloop`, below; `jk watch` is the core's too, branch `verbs`). The pack's lib directory grew from 42 to 54 MB (BouncyCastle and jk-publisher; jk-sigstore's
 client is left out by `lib-exclude`).
 
 **The verbs around a build (branch `verbs`, 2026-11-28).** Done, each run end to end through the
@@ -647,12 +647,38 @@ no release or key exists; see "Release engineering" below), and the remote cache
 `internal/action/httpcache`). MCP: explain, disk, affected_tests, doctor, machine and run are
 served, and the toolchain tool installs, uninstalls and pins. Not done: the explain forecast,
 a URL tool for `jkx` (only coordinates resolve; branch `zero`), `jk trust plugin`, `jk show`, the cache's
-`--m2` clean, the rc-file block of `jk activate`, `jk dev`; `--offline` does not turn the remote
+`--m2` clean, the rc-file block of `jk activate`; `--offline` does not turn the remote
 tier off; the Go pack does not bind its toolchain through the binder, so lock pins do not reach Go
 members; install.ps1 runs under PowerShell 7 on Linux (both archive kinds) but has not run on
 Windows since it learned to look under `$env:ProgramFiles\Git` for openssl.exe (main's failed there:
 Git for Windows keeps its own off PATH; branch `ports`), and the Windows paths run (see "Platforms").
 
+
+**`jk dev` (branch `devloop`, 2026-12-01, JK-YZ6TD).** A dev session is a job of verb `dev` in jkd
+(`internal/devloop`, `internal/pipeline/dev.go`), so a client's Ctrl-C, its disappearance and
+jkd's stop (`Job.Stopping`) all end it the same way: the program first, then the sidecars in
+reverse start order, each with its process tree (3 s and 15 s of grace). It reads the `[dev]` lane
+of the workspace root and of the member it runs in, in the Java-only jk's shape (`[dev] ready`,
+`ready-pattern`, `ready-timeout`; `[dev.sidecars.<name>]` `command`, `cwd`, `env`, the probe keys,
+`front-door`, `run-before`, `restart`), refusing any other key by name; `jk migrate` leaves the
+lane as written. Sidecars start with the first build; the program is what the run build names
+(`protocol.RunCommand`), started once the `run-before` sidecars are ready, with the caller's
+environment less jk's own secrets, the `.env` files beneath and `JK_DEV_<NAME>_URL`; with no
+`[dev]` probe its front door is the port it logs on a line that says it serves (the heuristic
+MCP's `run start` shares, now blind to timestamps and to a database's URL). The workspace is
+polled (`internal/fswatch`, shared with `jk watch`); a change rebuilds, and a successful build
+restarts the program unless its steps' keys are the running program's (an undone edit is all
+cache hits and still restarts); a failed build keeps the program up; a first build that fails on
+the configuration (nothing to run) ends the session. Each process is leased and charged at its
+resident set; the job lets its builds' events go past the output cap. Events and fields are the
+Java-only jk's `-O jsonl` ones, so its `example-dev-smoke.sh` runs unchanged: jk-examples' ten
+`dev = true` scenarios pass 5 of 10 (0 before) against jk 0.60.0's 6 of 10 (`e2e/BENCH.md`).
+Not done: a Node member's own dev server as an inferred sidecar (the front end is served from the
+program's build), a root as a stack of programs, DevTools or class reload, the terminal keys, an
+MCP way to start a session; a sidecar's grandchild outlives a SIGKILL of jkd (its direct children
+die with jkd). hotel-reservations' session starts PostgreSQL and holds the program for it; the
+program then fails because the Java pack leaves `service`'s runtime dependency `postgresql` out
+of `rest`'s Boot jar (it passes the smoke with that one dependency declared in `rest`).
 
 **The plugin bridge (branch `plugins`, Java `wip/pack-plugins`, 2026-11-28).** jk's own build
 plugins run through one mechanism in the Java pack instead of a port each (`PH/Plugins.java`,
