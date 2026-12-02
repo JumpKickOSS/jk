@@ -23,6 +23,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CancellationException;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -281,8 +282,13 @@ public final class PackHostMain {
             });
             rpc.on(
                     "deps/resolve",
-                    (p, c) -> manifests.reading(
-                            () -> resolutions.resolve(p, events(J.str(p, "token")), () -> c.cancelled)));
+                    (p, c) -> manifests.reading(() -> {
+                        Map<String, Object> r = resolutions.resolve(p, events(J.str(p, "token")));
+                        // A member's resolve jkd's cancel interrupted is no error of that member's:
+                        // the request ends as cancelled (Rpc.run).
+                        if (c.cancelled) throw new CancellationException("cancelled");
+                        return r;
+                    }));
             // Planned in the job's environment (planEnv "*"), bound as jk's request shell: [test] env's
             // ${VAR} and the machine's names expand from the caller's, not this host's.
             rpc.on(

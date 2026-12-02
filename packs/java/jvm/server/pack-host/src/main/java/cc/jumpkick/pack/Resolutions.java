@@ -56,7 +56,6 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
 
@@ -130,16 +129,6 @@ final class Resolutions {
     }
 
     Map<String, Object> resolve(Map<String, Object> p, PackHostMain.Events ev) throws Exception {
-        return resolve(p, ev, () -> false);
-    }
-
-    /**
-     * {@link #resolve(Map, PackHostMain.Events)} for a request {@code cancelled} says jkd cancelled:
-     * a member's resolve its cancel interrupted ends the request as cancelled, not as that member's
-     * error.
-     */
-    Map<String, Object> resolve(Map<String, Object> p, PackHostMain.Events ev, BooleanSupplier cancelled)
-            throws Exception {
         String mode = J.str(p, "mode", "frozen");
         boolean offline = J.bool(p, "offline") || offlineByEnv();
         Map<String, Object> lockIn = J.map(J.map(p, "lock"), "members");
@@ -193,7 +182,6 @@ final class Resolutions {
                         ? resolveMember(m, prior, "lock", offline, List.of(), true)
                         : resolveMember(m, prior, mode, offline, J.strs(p, "update"));
             } catch (Exception e) {
-                if (cancelled.getAsBoolean()) throw e;
                 diags.add(J.obj(
                         "severity",
                         "error",

@@ -243,7 +243,9 @@ public final class KmpRedirects {
         }
         if (flight == null) return lookup(module, version).facts();
         Answer answer = flight.join();
-        return answer.definite() || own ? answer.facts() : lookup(module, version).facts();
+        return answer.definite() || own
+                ? answer.facts()
+                : lookup(module, version).facts();
     }
 
     /**

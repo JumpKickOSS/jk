@@ -84,7 +84,9 @@ class QuiesceSharedWalkTest {
         MavenPackageSource first = new MavenPackageSource(repo, new EffectivePomBuilder(repo));
         MavenPackageSource second = new MavenPackageSource(repo, new EffectivePomBuilder(repo));
         first.prefetchRoots(List.of(Term.positive("com.foo:lib:jar:", VersionSet.exact("1.0"))));
-        assertThat(atParent.await(20, TimeUnit.SECONDS)).as("the speculative walk is in flight").isTrue();
+        assertThat(atParent.await(20, TimeUnit.SECONDS))
+                .as("the speculative walk is in flight")
+                .isTrue();
 
         CompletableFuture<List<Term>> edges = new CompletableFuture<>();
         Thread solver = Thread.ofPlatform().start(() -> {
@@ -97,7 +99,9 @@ class QuiesceSharedWalkTest {
         try {
             long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
             while (!EffectivePomBuilder.joining(solver) && System.nanoTime() < deadline) Thread.sleep(5);
-            assertThat(EffectivePomBuilder.joining(solver)).as("the second solve waits on the first's walk").isTrue();
+            assertThat(EffectivePomBuilder.joining(solver))
+                    .as("the second solve waits on the first's walk")
+                    .isTrue();
             // The first solve ends: its speculative reads are cancelled.
             first.quiesce();
             serveParent.countDown();
