@@ -6086,3 +6086,12 @@ sidecar's own child does not, and the next jkd does not reap it (follow-up).
 Fixture figures (the e2e's Go program and a shell sidecar, load 5): first `dev-ready` 6.1 s from
 an empty cache, edit to `dev-ready` 1.0 s before the URL probe went brisk (50 ms for the first 2 s),
 then within the 0.35 s above.
+
+The gate, once, under the heavy lock on tip `88f4ca5d` (19:58–20:10, loads 10 to 19):
+`scripts/ci/gate.sh assemble guard checks suites selfhost` all rc 0 (assemble 57 s, guard 61 s
+with no `KeyContract` record and the tree left clean, checks 200 s, suites 283 s, self-host 76 s);
+no Java changed, so no packtests. Self-host at load 10–11: cold 38.3 s, no-op 0.145 s, settled
+0.096 s, body edit 0.52 s, ABI edit 13.8 s, against main's quiet 36.7–37.3, 0.13–0.14, 0.085,
+0.41–0.45, 10.1–10.6: every figure over main's range, at a load main's were not taken at, and not
+re-measured quiet. The build path the self-host takes touches none of this branch's code but the
+daemon's `transient` test, one type switch per event.
