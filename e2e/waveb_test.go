@@ -415,7 +415,7 @@ func watchJavas(under string, stop <-chan struct{}) <-chan []javaLaunch {
 			ents, _ := os.ReadDir("/proc")
 			for _, d := range ents {
 				pid := d.Name()
-				if seen[pid] || pid[0] < '0' || pid[0] > '9' {
+				if pid[0] < '0' || pid[0] > '9' {
 					continue
 				}
 				exe, err := os.Readlink(filepath.Join("/proc", pid, "exe"))
@@ -428,7 +428,14 @@ func watchJavas(under string, stop <-chan struct{}) <-chan []javaLaunch {
 				if len(cmd) == 0 {
 					continue
 				}
-				seen[pid] = true
+				// Seen by its command line too: a JVM's child caught between fork and exec is still
+				// the parent's java with the parent's arguments, and keyed by pid alone the tool it
+				// then became was never looked at (CI's loaded runner saw only the plugin fork).
+				key := pid + "\x00" + string(cmd)
+				if seen[key] {
+					continue
+				}
+				seen[key] = true
 				cwd, _ := os.Readlink(filepath.Join("/proc", pid, "cwd"))
 				argv := strings.Split(strings.TrimRight(string(cmd), "\x00"), "\x00")
 				if !strings.HasPrefix(cwd, under) && !strings.Contains(string(cmd), under) {
