@@ -159,13 +159,35 @@ func TestJavaTestHeapLadder(t *testing.T) {
 		if strings.Contains(dg.Message, "ran out of heap") {
 			t.Errorf("the second run climbed again: %s", dg.Message)
 		}
-		if strings.Contains(dg.Message, "the test JVMs start at "+ended+" of heap") {
-			started = true
-		}
+		// Where the first ended, or 1.3 times what its JVM held there when that is more (TestHeaps).
+		started = started || startedAtLeast(dg.Message, ended)
 	}
 	if !started {
-		t.Errorf("the second run did not start at %s, where the first ended: %v", ended, b.diagnostics())
+		t.Errorf("the second run did not start at %s or above, where the first ended: %v", ended, b.diagnostics())
 	}
+}
+
+// startedAtLeast says whether msg says the test JVMs start on a heap of at least rung ("768 MiB",
+// "1.5 GiB").
+func startedAtLeast(msg, rung string) bool {
+	_, at, ok := strings.Cut(msg, "the test JVMs start at ")
+	if !ok {
+		return false
+	}
+	at, _, _ = strings.Cut(at, " of heap")
+	return heapMiB(at) >= heapMiB(rung)
+}
+
+func heapMiB(s string) float64 {
+	var v float64
+	var unit string
+	if _, err := fmt.Sscanf(s, "%g %s", &v, &unit); err != nil {
+		return 0
+	}
+	if unit == "GiB" {
+		return v * 1024
+	}
+	return v
 }
 
 // memoryBook is a pack.MemoryBook in memory.
@@ -200,8 +222,8 @@ func (b *memoryBook) all() map[string][]journal.MemorySample {
 }
 
 // TestJavaSplitSuiteRemembersItsRung (JK-3ZXF3): a suite run a JVM per class whose class ran out
-// of heap runs that class again on twice the heap within what the suite already held (no
-// worker/lease), and still jkd remembers where the ladder ended: the next run's JVMs start there.
+// of heap runs that class again on twice the heap, and jkd remembers where the ladder ended: the
+// next run's JVMs start there (or on 1.3 times what the JVM held there, when that is more).
 func TestJavaSplitSuiteRemembersItsRung(t *testing.T) {
 	d, home := setup(t)
 	book := &memoryBook{}
@@ -227,16 +249,16 @@ func TestJavaSplitSuiteRemembersItsRung(t *testing.T) {
 	if ended != "768 MiB" {
 		t.Fatalf("the ladder ended at %s, want 768 MiB (the case where the re-run fits in what the split held)", ended)
 	}
-	// Two JVMs of 544 MiB held 1,088 MiB, more than one of 768 MiB needs (928): the climb asked
-	// jkd for nothing, and what is remembered is what the worker said its JVMs need at the rung.
+	// One JVM (the suite's one class) of 544 MiB was leased; one of 768 MiB needs 928: what is
+	// remembered is what the worker said its JVM needs at the rung, raised past the declared.
 	var raised bool
 	for k, v := range book.all() {
-		if strings.Contains(k, "/children/") && len(v) > 0 && v[0].Raised && v[0].Ceiling == 2*928<<20 {
+		if strings.Contains(k, "/children/") && len(v) > 0 && v[0].Raised && v[0].Ceiling == 928<<20 {
 			raised = true
 		}
 	}
 	if !raised {
-		t.Errorf("jkd remembered no raised ceiling of two 768 MiB JVMs (1,856 MiB) for the suite: %v", book.all())
+		t.Errorf("jkd remembered no raised ceiling of one 768 MiB JVM (928 MiB) for the suite: %v", book.all())
 	}
 	b.force = true
 	if did, _ = b.build(); did["test"] != "ran" {
@@ -247,10 +269,10 @@ func TestJavaSplitSuiteRemembersItsRung(t *testing.T) {
 		if strings.Contains(dg.Message, "ran out of heap") {
 			t.Errorf("the second run climbed again: %s", dg.Message)
 		}
-		started = started || strings.Contains(dg.Message, "the test JVMs start at "+ended+" of heap")
+		started = started || startedAtLeast(dg.Message, ended)
 	}
 	if !started {
-		t.Errorf("the second run did not start at %s, where the first ended: %v", ended, b.diagnostics())
+		t.Errorf("the second run did not start at %s or above, where the first ended: %v", ended, b.diagnostics())
 	}
 }
 
