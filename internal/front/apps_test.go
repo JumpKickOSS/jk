@@ -35,6 +35,10 @@ func TestStartedWithoutPortWaitsOutASilentStart(t *testing.T) {
 	if !startedWithoutPort(t0, t0.Add(time.Second), t0.Add(time.Second+devloop.QuietReady), far) {
 		t.Error("quiet after a line: not started")
 	}
+	// A server still logging its start-up at 5 s (the old rule said STARTED at 3 s, port or not).
+	if startedWithoutPort(t0, t0.Add(4500*time.Millisecond), t0.Add(5*time.Second), far) {
+		t.Error("still printing at 5 s: started")
+	}
 	near := t0.Add(5 * time.Second)
 	if startedWithoutPort(t0, time.Time{}, near.Add(-time.Millisecond), near) || !startedWithoutPort(t0, time.Time{}, near, near) {
 		t.Error("a deadline before the silent wait does not end it")

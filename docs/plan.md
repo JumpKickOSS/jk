@@ -2621,6 +2621,15 @@ is relative to the same file whole. `TestJavaSaysWhatItDoesNotBuild/build_logic`
 "resolving app: null" and is not reproduced; a message-less exception there is now named by its
 class and frame, its trace logged.
 
+**The fifth run's failure (branch `cired5`, JK-Z41VH, 2026-12-02).** Run 46906451141 on
+`4052b17e` (`e2e/BENCH.md`, "Branch `cired5`"): twelve jobs green; on Windows
+`TestMCPHousekeepingTools` got `STARTED ... named no port` with no line of the app's output. MCP's
+`run start` judged an app that named no port started once it had been alive 3 s, counted from its
+start whatever `timeout_s` said, so a first line later than that (the loaded runner), or a server
+still logging its start-up at 3 s, read as a program that serves nothing; `jk dev` counted quiet
+from the start too. Both now share `devloop.StartedWithoutPort`: 3 s of quiet after the last line,
+15 s before the first (`run start` cuts it at its deadline). The job's re-run passed unchanged.
+
 **jk-examples at its upstream main; Android refused (branch `examples2`, worker S68, JK-QD2T3,
 JK-SEGFA, 2026-12-01).** `TestJavaDayOneExamples` runs each scenario in a subtest of its own from a
 clean private home, runs an upstream checkout's `setup.sh` when the network is allowed (netty and

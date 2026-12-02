@@ -576,8 +576,10 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   `cired4`: the Windows runner's slow first Go build was toolchain discovery missing the go on
   PATH behind the tool cache's junction, so every first build downloaded and installed a Go of its
   own (fixed in the product; reproduced and proved on the Windows test host, 66 s to 5.6 s); the
-  network job no longer runs the slow job's repository tests a second time. CI green on the tagged
-  commit is still to be shown by a run.
+  network job no longer runs the slow job's repository tests a second time. Branch `cired5`: MCP's
+  `run start` read an app whose first line came after 3 s as one that names no port (fixed in the
+  product, shared with `jk dev`; not reproduced on the test host, the job's re-run passed). CI
+  green on the tagged commit is still to be shown by a run.
 - **Release engineering: partly.** Done and run here: LICENSE, NOTICE, SECURITY.md (three gaps
   closed at the integration: downgrade protection, the signing passphrase, pprof; three more on
   `safety`: MCP path confinement, decisions for outward jobs with an allow-list on `POST /api/jobs`,

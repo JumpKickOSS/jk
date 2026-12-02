@@ -6952,3 +6952,17 @@ makes cgo default on): 261 ms of the 476 ms plan on the test host, unmeasured on
 jkd peak 81 MiB, ABI edit 9.9 s, body edit after idle 1.3 s (load 6–9). The guard, assemble and the
 suites left `git status` empty. The pinned Java jk's assemble failed once right after the guard
 stopped its engine ("malformed request: RejectedExecutionException") and passed when run again.
+
+## Branch `cired5`: the fifth CI run's Windows e2e failure (2026-12-02, worker cired5, JK-Z41VH)
+
+Run 46906451141 on main `4052b17e`: twelve jobs green (the first Go build on Windows 10.8 s, was
+54 s). Red: e2e (windows-latest), one test, `TestMCPHousekeepingTools` (245 s, the suite beside it
+on four vCPUs): `run start` answered `STARTED: . is running (pid 4408) and named no port` with no
+line of the app's output under it.
+
+| job | test | cause | fix | verified |
+|---|---|---|---|---|
+| e2e (windows) | `TestMCPHousekeepingTools` | product: MCP's `run start` judged an app that named no port started once it had been alive 3 s, counted from its start and whatever `timeout_s` asked; the app had printed nothing yet (its `listening on` line came later on the loaded runner), so a 120 s wait ended at 3 s. The same rule says STARTED at 3 s to a server still logging its start-up before its port line. `jk dev`'s readiness counted quiet from the start too | `devloop.StartedWithoutPort`, shared by both: 3 s of quiet after the last line, before the first line five times that (15 s); `run start` cuts the silent wait at its deadline. The e2e test logs `run start`'s first line (how long the app took) | `TestSilentStartIsNotQuiet` (devloop: the app's port line after twice the quiet time) fails on the old rule, passes; `TestStartedWithoutPort`, `TestStartedWithoutPortWaitsOutASilentStart`. Windows test host (20 cores), Go 1.27.3 behind a `mklink /J` junction as on the runners: the test passes before and after, READY in 160 ms idle; with 60 spinning processes before 87.5 s, after 63.5 s, READY in 410 ms. **Not reproduced** there: the runner's late first line is inferred from the empty output. The job's re-run (attempt 2) passed unchanged, the test 348 s |
+
+The junction (round 4's change) is not the cause: main's binaries pass on the test host with Go
+behind one, idle and loaded.
