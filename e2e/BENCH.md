@@ -6843,3 +6843,45 @@ same four CPUs where a failure looked load-shaped.
 
 Unproven until a CI run: every row's CI side; the Windows graphsvc fix and the Windows
 go-alone figure especially, and the cause of the slow Kotlin compile in the java job.
+## Branch `rerun`: a red suite run again runs its failing classes; `-S <package>` (2026-12-02, worker rerun; JK-FKN1S, JK-H2GB6)
+
+**Cause (JK-FKN1S).** The session series' commons-lang `test-again` reported 170,333 cases for a
+suite of about 85,000 and took 155.8 s against the first run's 92.7 s. The second run's events show
+it: all 317 classes ran (every case, timestamps over the whole run), then the ledger replayed the
+316 that had passed. jkd sent the settled classes and the worker said it left them out, but the
+suite is split (a pull queue over several test JVMs), and once the settled classes were taken off
+the queue only the failing one was left: one JVM was enough, so the run fell back to a one-shot JVM,
+which scans the whole test tree with the unnarrowed runner arguments. Fixed in `PH/CaseRun.java`: a
+queue that left classes out stays a pull queue, even over one JVM. The fix exposed a second loss: a
+narrowed run rewrote the suite's class walls to its one class and its split to one JVM, so the next
+full run (a ledger gone, an edit) ran in one JVM: 166–167 s against 82. A run that left classes out
+now keeps their walls and leaves the split as it was. `packs/java/rerunred_test.go`
+(`TestJavaRedSuiteRunAgain`: one JVM, split per class, split down to one class, declared suites with
+a heap): the "split down to one class" row failed before each fix (19 cases run and 17 replayed;
+then the walls of six classes forgotten) and passes after.
+
+**commons-lang** at `rel/commons-lang-3.21.0`, imported with this branch's jk, one class added that
+fails on purpose (here the project's own tests pass, on JDK 25 as no 17 is installed; on the
+series' box nine time-zone cases failed): 95,955 cases, private homes, the workstation (20 cores,
+other workers' runs beside), `jk -O jsonl test --continue`. Tree peak sampled every 0.5 s over the
+processes of the private home.
+
+| run | main `3d56f7e8` | this branch |
+|---|---|---|
+| first (red) | 82.4 s, 95,955 cases run, peak 1,781 MiB (load 22) | 81.3 s, 95,955 run, peak 3,485 MiB (load 5; split 3 JVMs) |
+| again (red, nothing changed) | 162.3 s, 95,955 run + 95,954 replayed = 191,909, peak 1,879 MiB (load 9) | 3.4 s, 1 run + 95,954 replayed = 95,955, peak 109 MiB (load 7) |
+| a full run after that (ledger removed) | not measured on main | 81.1 s, split still 3, peak 3,593 MiB (load 7) |
+| first, with the first fix alone (walls rewritten) | | 166.1 s, 167.3 s (split 1) |
+
+The peaks are not comparable between the columns: main's first run planned from walls an earlier
+green run had left, this branch's from walls its own warm-up learned (three JVMs); one run each.
+Exit 4 everywhere (the failing class).
+
+**JK-H2GB6.** `jk test -S com.google.common.base` matched nothing: a dotted name was a fully
+qualified class only, as in the Java-only jk (`JUnitClassFilter` is the same there), while the
+help names a package. A dotted name without a wildcard now selects the class of that name or the
+top-level classes directly in the package of that name (`classRegex(...)(?:\.[^.$]+)?`), not its
+subpackages' (`com.acme.*` takes those, as before), at plan time (`TestPick.mayMatch` through
+`SuiteFilter.selects`) and in the runner's filter and method arguments alike.
+`JUnitClassFilterTest.a_package_selects_its_own_top_level_classes`, `TestJavaSelection` ("a
+package"; "a package no test class is in" is still the plan's `no-tests-matched`). Not run on guava.
