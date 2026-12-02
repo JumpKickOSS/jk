@@ -17,6 +17,20 @@ func WithNotes(ctx context.Context, note func(string)) context.Context {
 	return context.WithValue(ctx, notesKey{}, note)
 }
 
+type eventsKey struct{}
+
+// WithEvents carries a job's event stream on ctx: live progress of what jkd does on the job's
+// behalf (a download's bytes, protocol.Downloads), which a note would only list at the end.
+func WithEvents(ctx context.Context, emit func(protocol.JobEvent)) context.Context {
+	return context.WithValue(ctx, eventsKey{}, emit)
+}
+
+// EventsOf is the stream WithEvents carried, or nil.
+func EventsOf(ctx context.Context) func(protocol.JobEvent) {
+	f, _ := ctx.Value(eventsKey{}).(func(protocol.JobEvent))
+	return f
+}
+
 type offlineKey struct{}
 
 // WithOffline marks ctx as a job that asked for no network.

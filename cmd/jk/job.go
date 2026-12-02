@@ -450,6 +450,13 @@ func (c *client) runJobAt(ctx context.Context, inv *args.Invocation, verb, title
 	params := protocol.SubmitParams{Origin: origin, Verb: verb, Dir: dir, Build: req, Trigger: "cli", Env: envMap(c.environ()),
 		// The renderers show failures and count containers; -O jsonl passes every event on.
 		FailedCasesOnly: !d.Machine}
+	if s := c.setting(inv, "toolchain-download"); s.Valid && s.Value.Origin != clientcfg.OriginDefault {
+		// A file's toolchain-download reaches jkd as the variable it reads in the job's environment.
+		if params.Env == nil {
+			params.Env = map[string]string{}
+		}
+		params.Env["JK_TOOLCHAIN_DOWNLOAD"] = s.Value.Raw
+	}
 	if t := params.Build.Tests; t != nil && t.Debug != "" {
 		addr, opts, _ := strings.Cut(t.Debug, ",")
 		line := "Debugger listening on " + addr

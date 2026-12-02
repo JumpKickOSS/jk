@@ -65,6 +65,7 @@ var Keys = []Key{
 	{Name: "verbose", Env: []string{"JK_VERBOSE"}, Flag: "verbose", Default: "false", Help: "Print additional diagnostic output"},
 	{Name: "offline", Env: []string{"JK_OFFLINE"}, Flag: "offline", Default: "false", Help: "No network access"},
 	{Name: "force", Env: []string{"JK_FORCE"}, Flag: "force", Default: "false", Help: "Redo work and re-fetch deps"},
+	{Name: "toolchain-download", Env: []string{"JK_TOOLCHAIN_DOWNLOAD"}, Default: "true", Help: "Download a toolchain a harness's host needs on first use"},
 	{Name: "dir", Flag: "dir", Default: "", Help: "Default for -C/--dir"},
 	{Name: "nerd-font", Env: []string{"JK_NERD_FONT", "NERD_FONT"}, Choices: []string{"auto", "on", "off", "wedge", "pill"}, Default: "auto", Root: true, Help: "Nerd Font glyphs"},
 }

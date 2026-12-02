@@ -6,10 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"strconv"
 	"strings"
+	"sync"
+	"syscall"
 	"time"
 )
 
@@ -160,7 +163,24 @@ func (s *Service) downloadWith(ctx context.Context, url, part string, size int64
 		meta = partMeta{URL: url}
 	}
 	var have int64
+	unreachable := 0
 	err := s.retry(ctx, func() (bool, time.Duration, error) {
+		// Each attempt ends when nothing arrives for the stall timeout: a connection that stays
+		// open and sends nothing is retried (resuming), never waited on for good.
+		actx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		stalled := false
+		var stallMu sync.Mutex
+		watchdog := time.AfterFunc(s.stall, func() { stallMu.Lock(); stalled = true; stallMu.Unlock(); cancel() })
+		defer watchdog.Stop()
+		stallErr := func(err error) error {
+			stallMu.Lock()
+			defer stallMu.Unlock()
+			if stalled && ctx.Err() == nil {
+				return fmt.Errorf("%s: nothing received for %s", url, s.stall)
+			}
+			return err
+		}
 		f, err := os.OpenFile(part, os.O_CREATE|os.O_WRONLY, 0o600)
 		if err != nil {
 			return false, 0, err
@@ -180,7 +200,7 @@ func (s *Service) downloadWith(ctx context.Context, url, part string, size int64
 			}
 			have = 0
 		}
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+		req, err := http.NewRequestWithContext(actx, http.MethodGet, url, nil)
 		if err != nil {
 			return false, 0, err
 		}
@@ -204,7 +224,13 @@ func (s *Service) downloadWith(ctx context.Context, url, part string, size int64
 		}
 		resp, err := s.http.Do(req)
 		if err != nil {
-			return true, 0, err
+			if isUnreachable(err) {
+				// No route, no name, refused: the network or the host is not there. One more
+				// try, then say so, rather than back off for half a minute.
+				unreachable++
+				return unreachable < 2, 0, err
+			}
+			return true, 0, stallErr(err)
 		}
 		defer resp.Body.Close()
 		if obs != nil && resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
@@ -250,6 +276,7 @@ func (s *Service) downloadWith(ctx context.Context, url, part string, size int64
 		for {
 			n, rerr := resp.Body.Read(buf)
 			if n > 0 {
+				watchdog.Reset(s.stall)
 				if _, werr := f.Write(buf[:n]); werr != nil {
 					return false, 0, werr
 				}
@@ -265,7 +292,7 @@ func (s *Service) downloadWith(ctx context.Context, url, part string, size int64
 				break
 			}
 			if rerr != nil {
-				return true, 0, rerr // keep what arrived; the next try resumes
+				return true, 0, stallErr(rerr) // keep what arrived; the next try resumes
 			}
 		}
 		if size > 0 && have != size {
@@ -273,7 +300,28 @@ func (s *Service) downloadWith(ctx context.Context, url, part string, size int64
 		}
 		return false, 0, f.Sync()
 	})
+	if err != nil {
+		if fi, serr := os.Stat(part); serr == nil && fi.Size() == 0 {
+			// Nothing arrived: leave nothing behind.
+			_ = os.Remove(part)
+			_ = os.Remove(metaPath)
+		}
+	}
 	return have, err
+}
+
+// isUnreachable reports an error that says the network or the host is not there: a name that
+// does not resolve, a connection refused, no route, a dial that timed out.
+func isUnreachable(err error) bool {
+	var dns *net.DNSError
+	if errors.As(err, &dns) {
+		return true
+	}
+	var op *net.OpError
+	if errors.As(err, &op) && op.Op == "dial" {
+		return true
+	}
+	return errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.ENETUNREACH) || errors.Is(err, syscall.EHOSTUNREACH)
 }
 
 func contentRangeStart(h string) (int64, bool) {

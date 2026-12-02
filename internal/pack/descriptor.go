@@ -87,6 +87,76 @@ type Descriptor struct {
 	Dir string `json:"-"`
 	// Static is the describe file's descriptor (nil without one). Set by ReadDescriptor.
 	Static *protocol.Descriptor `json:"-"`
+	// HostDownloads is the file host.toolchainDownloads names (nil without one). Set by
+	// ReadDescriptor.
+	HostDownloads *HostDownloads `json:"-"`
+}
+
+// HostDownloads is the file a pack's host.toolchainDownloads names: the builds of the host's
+// toolchain kind jkd may download, without the host, to start it.
+//
+//	{
+//	  "source": "Eclipse Adoptium",
+//	  "baseUrl": "https://example.org/releases/download/",
+//	  "baseUrlEnv": "ACME_PACK_RUNTIME_URL",
+//	  "entries": [{"vendor": "acme", "version": "3.4.1", "platform": {"os": "linux", "arch": "amd64"},
+//	               "url": "v3.4.1/acme-3.4.1-linux-x64.tar.gz", "sha256": "…", "sizeBytes": 1234,
+//	               "archive": "tar.gz", "stripComponents": 1}]
+//	}
+//
+// Entries are the protocol's catalog entries; every one carries its sha256. A relative url is
+// resolved against baseUrl, or against the value of the variable baseUrlEnv names when it is set
+// (a mirror, a test's server). Unknown fields are refused.
+type HostDownloads struct {
+	// Source names who publishes the builds, for the line that says what is downloaded.
+	Source     string                           `json:"source,omitempty"`
+	BaseURL    string                           `json:"baseUrl,omitempty"`
+	BaseURLEnv string                           `json:"baseUrlEnv,omitempty"`
+	Entries    []protocol.ToolchainCatalogEntry `json:"entries"`
+}
+
+// Resolved is the entries with their URLs absolute: a relative one joined to the base URL (the
+// variable's value when getenv has one, else baseUrl).
+func (h HostDownloads) Resolved(getenv func(string) string) []protocol.ToolchainCatalogEntry {
+	base := h.BaseURL
+	if h.BaseURLEnv != "" && getenv != nil {
+		if v := strings.TrimSpace(getenv(h.BaseURLEnv)); v != "" {
+			base = v
+		}
+	}
+	out := make([]protocol.ToolchainCatalogEntry, 0, len(h.Entries))
+	for _, e := range h.Entries {
+		if !strings.Contains(e.URL, "://") {
+			e.URL = strings.TrimSuffix(base, "/") + "/" + strings.TrimPrefix(e.URL, "/")
+		}
+		out = append(out, e)
+	}
+	return out
+}
+
+// ReadHostDownloads reads and checks a HostDownloads file.
+func ReadHostDownloads(path string) (*HostDownloads, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var h HostDownloads
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&h); err != nil {
+		return nil, err
+	}
+	for i, e := range h.Entries {
+		switch {
+		case e.Version == "" || e.Platform.OS == "" || e.Platform.Arch == "" || e.URL == "" || e.Archive == "":
+			return nil, fmt.Errorf("entry %d: version, platform, url and archive are required", i)
+		case len(e.SHA256) != 64 || strings.Trim(e.SHA256, "0123456789abcdef") != "":
+			return nil, fmt.Errorf("entry %d: sha256 %q is not 64 lower-case hex digits", i, e.SHA256)
+		case !strings.Contains(e.URL, "://") && h.BaseURL == "" && h.BaseURLEnv == "":
+			return nil, fmt.Errorf("entry %d: url %q is relative and there is no baseUrl", i, e.URL)
+		}
+	}
+	return &h, nil
 }
 
 // HostLaunch says how to start a pack host process.
@@ -99,9 +169,14 @@ type HostLaunch struct {
 	Toolchain string            `json:"toolchain,omitempty"`
 	// ToolchainRequest is what the host's runtime must satisfy, in the kind's request syntax
 	// ("25": a JDK 25 or later under a floor level rule). Empty: any install of the kind.
-	ToolchainRequest string              `json:"toolchainRequest,omitempty"`
-	Memory           protocol.MemorySpec `json:"memory"`
-	IdleMs           int64               `json:"idleMs,omitempty"`
+	ToolchainRequest string `json:"toolchainRequest,omitempty"`
+	// ToolchainDownloads names a file beside pack.json (HostDownloads) listing builds of the
+	// host's toolchain kind, pinned by digest, that jkd downloads itself when no install satisfies
+	// ToolchainRequest: the host cannot serve the catalog it would need to start. Empty: jkd
+	// says what to install and stops.
+	ToolchainDownloads string              `json:"toolchainDownloads,omitempty"`
+	Memory             protocol.MemorySpec `json:"memory"`
+	IdleMs             int64               `json:"idleMs,omitempty"`
 	// Platforms override Argv and Env on one platform ("<os>" or "<os>-<arch>").
 	Platforms map[string]LaunchOverride `json:"platforms,omitempty"`
 	// ArgsEnv names a variable of jkd's own environment whose value, split on white space, is
@@ -227,6 +302,13 @@ func ReadDescriptor(path string) (Descriptor, error) {
 		}
 		d.Static = st
 	}
+	if d.Host.ToolchainDownloads != "" {
+		h, err := ReadHostDownloads(filepath.Join(abs, filepath.FromSlash(d.Host.ToolchainDownloads)))
+		if err != nil {
+			return Descriptor{}, fmt.Errorf("pack descriptor %s: host.toolchainDownloads: %w", path, err)
+		}
+		d.HostDownloads = h
+	}
 	return d, nil
 }
 
@@ -301,6 +383,9 @@ func (d Descriptor) Validate() error {
 	}
 	if d.Host.ToolchainRequest != "" && d.Host.Toolchain == "" {
 		return errors.New("host.toolchainRequest without host.toolchain")
+	}
+	if d.Host.ToolchainDownloads != "" && (d.Host.Toolchain == "" || !validRel(d.Host.ToolchainDownloads)) {
+		return fmt.Errorf("host.toolchainDownloads %q: want a path inside the pack's directory, and host.toolchain", d.Host.ToolchainDownloads)
 	}
 	if d.Describe != "" && !validRel(d.Describe) {
 		return fmt.Errorf("describe %q: want a path inside the pack's directory", d.Describe)

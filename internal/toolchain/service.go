@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -43,6 +44,9 @@ type Config struct {
 	ProbeTimeout time.Duration
 	// Progress, when set, receives download and install progress.
 	Progress func(Progress)
+	// StallTimeout ends a download attempt that receives nothing for this long (the next attempt
+	// resumes). Default 60s.
+	StallTimeout time.Duration
 }
 
 // Progress is one step of an install.
@@ -67,6 +71,7 @@ type Service struct {
 	maxUnpacked int64
 	probeTO     time.Duration
 	progress    func(Progress)
+	stall       time.Duration
 
 	mu    sync.Mutex
 	kinds map[string]Descriptor
@@ -81,11 +86,14 @@ func New(cfg Config) (*Service, error) {
 	s := &Service{
 		http: cfg.HTTP, platform: cfg.Platform, getenv: cfg.Getenv, homeDir: cfg.HomeDir,
 		now: cfg.Now, sleep: cfg.Sleep, retryPolicy: cfg.Retry.withDefaults(), decoders: cfg.Decoders,
-		maxUnpacked: cfg.MaxUnpackedBytes, probeTO: cfg.ProbeTimeout, progress: cfg.Progress,
+		maxUnpacked: cfg.MaxUnpackedBytes, probeTO: cfg.ProbeTimeout, progress: cfg.Progress, stall: cfg.StallTimeout,
 		kinds: map[string]Descriptor{}, disc: map[string]*discoveryCache{},
 	}
 	if s.http == nil {
-		s.http = &http.Client{CheckRedirect: noPlainRedirect}
+		s.http = &http.Client{CheckRedirect: noPlainRedirect, Transport: defaultTransport()}
+	}
+	if s.stall <= 0 {
+		s.stall = 60 * time.Second
 	}
 	if s.decoders["xz"] == nil {
 		d := map[string]Decoder{"xz": XZ}
@@ -259,6 +267,8 @@ type InstallOptions struct {
 	// AcceptUnverified installs an entry no checksum vouches for, records the digest it had, and
 	// verifies every later download of that identity against the record.
 	AcceptUnverified bool
+	// Progress, when set, receives this install's progress as well as Config.Progress.
+	Progress func(Progress)
 }
 
 func (s *Service) report(p Progress) {
@@ -267,11 +277,26 @@ func (s *Service) report(p Progress) {
 	}
 }
 
+// defaultTransport is Go's default transport with bounds on the steps that otherwise wait for
+// the operating system's own timeouts: a host that drops packets fails in seconds, not minutes.
+// A body that stops arriving is the download's stall timeout's.
+func defaultTransport() http.RoundTripper {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.DialContext = (&net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}).DialContext
+	t.TLSHandshakeTimeout = 15 * time.Second
+	t.ResponseHeaderTimeout = 60 * time.Second
+	return t
+}
+
 // Install puts one catalog entry into the store, unless it is there already, and returns it. Two
 // callers installing the same identity, in this process or another, download it once: the second
 // waits for the first and finds its install. The archive's sha256 is verified before anything is
 // unpacked.
 func (s *Service) Install(ctx context.Context, kind string, e Entry, opts InstallOptions) (Installed, error) {
+	report := s.report
+	if opts.Progress != nil {
+		report = func(p Progress) { s.report(p); opts.Progress(p) }
+	}
 	d, ok := s.Descriptor(kind)
 	if !ok {
 		d = Descriptor{Kind: kind} // a step tool needs no descriptor
@@ -334,7 +359,7 @@ func (s *Service) Install(ctx context.Context, kind string, e Entry, opts Instal
 		name = "url-" + hexDigest(h)
 	}
 	part := filepath.Join(dl, name+".part")
-	got, err := s.fetchVerified(ctx, kind, id, e, part, want)
+	got, err := s.fetchVerified(ctx, kind, id, e, part, want, report)
 	if err != nil {
 		return Installed{}, err
 	}
@@ -348,13 +373,18 @@ func (s *Service) Install(ctx context.Context, kind string, e Entry, opts Instal
 	if err := os.Mkdir(tree, 0o755); err != nil {
 		return Installed{}, err
 	}
-	s.report(Progress{Kind: kind, Identity: id, Phase: "unpack"})
+	report(Progress{Kind: kind, Identity: id, Phase: "unpack"})
 	fileName := e.FileName
 	if fileName == "" {
 		fileName = lastSegment(e.URL)
 	}
 	if err := extract(ctx, part, tree, extractOptions{format: e.Archive, strip: e.StripComponents,
 		fileName: fileName, maxBytes: s.maxUnpacked, decoders: s.decoders}); err != nil {
+		if errors.Is(err, ErrUnsafeArchive) {
+			// The bytes are the ones the digest names and will never unpack: keep none of them.
+			_ = os.Remove(part)
+			_ = os.Remove(part + ".meta")
+		}
 		return Installed{}, err
 	}
 	home := tree
@@ -406,7 +436,7 @@ func (s *Service) Install(ctx context.Context, kind string, e Entry, opts Instal
 	}
 	inst := s.fromMarker(*mk)
 	s.store.touch(kind, id)
-	s.report(Progress{Kind: kind, Identity: id, Phase: "installed"})
+	report(Progress{Kind: kind, Identity: id, Phase: "installed"})
 	return inst, nil
 }
 
@@ -419,15 +449,15 @@ func (s *Service) platformOf(e Entry) Platform {
 
 // fetchVerified downloads (resuming) and checks the digest; a mismatch discards the partial and
 // downloads once more from scratch before failing.
-func (s *Service) fetchVerified(ctx context.Context, kind, id string, e Entry, part, want string) (string, error) {
+func (s *Service) fetchVerified(ctx context.Context, kind, id string, e Entry, part, want string, report func(Progress)) (string, error) {
 	for attempt := 0; ; attempt++ {
 		_, err := s.download(ctx, e.URL, part, e.SizeBytes, func(done, total int64) {
-			s.report(Progress{Kind: kind, Identity: id, Phase: "download", Done: done, Total: total})
+			report(Progress{Kind: kind, Identity: id, Phase: "download", Done: done, Total: total})
 		})
 		if err != nil {
 			return "", fmt.Errorf("toolchain: download %s: %w", e.URL, err)
 		}
-		s.report(Progress{Kind: kind, Identity: id, Phase: "verify"})
+		report(Progress{Kind: kind, Identity: id, Phase: "verify"})
 		sum, _, err := cas.SumFile(part)
 		if err != nil {
 			return "", err

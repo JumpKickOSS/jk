@@ -76,7 +76,16 @@ func (p *Pipeline) loadPacks() error {
 				p.log.Warn("pack has no describe file: it claims no member", "pack", d.Pack, "dir", d.Dir)
 				continue
 			}
-			p.descs = append(p.descs, *d.Static)
+			p.descs = append(p.descs, withHostDownloads(*d.Static, d, os.Getenv))
+			if d.HostDownloads != nil {
+				if p.hostBoot == nil {
+					p.hostBoot = map[string]*pack.Descriptor{}
+				}
+				if _, ok := p.hostBoot[d.Host.Toolchain]; !ok {
+					dd := d
+					p.hostBoot[d.Host.Toolchain] = &dd
+				}
+			}
 			p.log.Info("pack loaded", "pack", d.Pack, "dir", d.Dir, "version", d.Static.Version)
 		}
 	}
@@ -115,7 +124,8 @@ func (r resolver) Activation(_ context.Context, kind, home string) (protocol.Env
 // environment too when a job asks (jobHints). It never downloads: the catalog of a kind may be
 // served by the very host that needs it. A job without hints that finds nothing (an MCP or HTTP
 // submit, in jkd's minimal environment) takes an install an earlier job's hints found for the
-// same request, which jkd has seen exist.
+// same request, which jkd has seen exist. When nothing satisfies the request and the pack lists
+// downloads for its host (host.toolchainDownloads), jkd downloads one itself (bootHost).
 func (r resolver) ResolveHost(ctx context.Context, kind, request string) (string, error) {
 	p := r.p
 	if _, ok := p.tools.Descriptor(kind); !ok {
@@ -144,7 +154,17 @@ func (r resolver) ResolveHost(ctx context.Context, kind, request string) (string
 		if err == nil {
 			err = errors.New("nothing installed")
 		}
-		return "", fmt.Errorf("no %s is installed to run the pack host on (%v); install one, or point the kind's discovery at it", want, err)
+		home, berr := p.bootHost(ctx, kind, request)
+		switch {
+		case berr == nil:
+			p.mu.Lock()
+			p.homes[key] = home
+			p.mu.Unlock()
+			return home, nil
+		case errors.Is(berr, errNoHostDownloads):
+			return "", fmt.Errorf("no %s is installed to run the pack host on (%v); install one, or point the kind's discovery at it", want, err)
+		}
+		return "", fmt.Errorf("no %s is installed to run the pack host on: %w", want, berr)
 	}
 	p.mu.Lock()
 	p.homes[key] = sel.Installed.Home

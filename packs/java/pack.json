@@ -147,6 +147,7 @@
     },
     "toolchain": "jdk",
     "toolchainRequest": "25",
+    "toolchainDownloads": "host-jdk.json",
     "memory": {
       "defaultBytes": 1073741824,
       "minBytes": 536870912,

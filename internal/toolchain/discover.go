@@ -110,10 +110,19 @@ func (s *Service) Discover(ctx context.Context, kind string) ([]Installed, error
 // shim: on another JDK than the one listed, or hung for good where no JDK was installed.
 var systemShimDirs = map[string][]string{"darwin": {"/usr/bin"}}
 
+// DiscoverEnv, set to "off" in jkd's environment, turns discovery off: only the store's installs
+// are seen, not even a home variable's. A machine's JDKs, Node or Go installs are then never run
+// or chosen: a CI that wants only what jk installed, or a first run proved on a machine that has
+// toolchains.
+const DiscoverEnv = "JK_TOOLCHAIN_DISCOVER"
+
 func (s *Service) DiscoverFor(ctx context.Context, kind string, hints Hints) ([]Installed, error) {
 	d, err := s.descriptor(kind)
 	if err != nil {
 		return nil, err
+	}
+	if strings.EqualFold(strings.TrimSpace(s.getenv(DiscoverEnv)), "off") {
+		d.Discover = Discovery{}
 	}
 	type cand struct{ path, source string }
 	var cands []cand

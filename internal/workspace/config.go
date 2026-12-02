@@ -75,6 +75,8 @@ var CoreKeys = []Key{
 		Env:      []EnvSource{{Name: "JK_NOTIFY"}}, Doc: "desktop notifications: auto, always or never"},
 	{Name: "build-output", Kind: KindBool, Env: []EnvSource{{Name: "JK_BUILD_OUTPUT"}}, Default: "false", Doc: "open the process-output peek"},
 	{Name: "force", Kind: KindBool, Env: []EnvSource{{Name: "JK_FORCE"}}, Default: "false", Doc: "bypass every cache"},
+	{Name: "toolchain-download", Kind: KindBool, Env: []EnvSource{{Name: "JK_TOOLCHAIN_DOWNLOAD"}}, Default: "true",
+		Doc: "download a toolchain a harness's host needs on first use (false: say what to install)"},
 	{Name: "dir", Kind: KindPath, Doc: "default -C directory"},
 }
 

@@ -93,6 +93,9 @@ type Pipeline struct {
 	claims      *workspace.Claims
 	descs       []protocol.Descriptor
 	disk        []pack.Descriptor // out-of-process packs, registered in every workspace's manager
+	// hostBoot is, per toolchain kind a pack host runs on, the pack whose host.toolchainDownloads
+	// jkd may download from when nothing installed satisfies the host (hostboot.go).
+	hostBoot map[string]*pack.Descriptor
 
 	mu         sync.Mutex
 	workspaces map[string]*wsEntry // by root

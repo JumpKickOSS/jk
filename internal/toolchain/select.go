@@ -167,6 +167,11 @@ func (s *Service) Select(ctx context.Context, r Request) (Selection, error) {
 	}
 	e, found := s.pickEntry(cat, d, req, exact, r.AllowPrerelease, pin)
 	if !found {
+		if catErr != nil {
+			// Part of the catalog answered (inline entries) and none satisfies: the part that did
+			// not answer may well have.
+			return Selection{}, fmt.Errorf("toolchain: no %s satisfies %s on %s, and part of the catalog is unavailable (%v): %w", r.Kind, displayReq(r.Requirement), PlatformKey(s.platform), catErr, ErrNotFound)
+		}
 		return Selection{}, fmt.Errorf("toolchain: no %s satisfies %s on %s: %w", r.Kind, displayReq(r.Requirement), PlatformKey(s.platform), ErrNotFound)
 	}
 	if r.Offline {

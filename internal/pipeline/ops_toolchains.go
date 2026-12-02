@@ -8,7 +8,9 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 
+	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/rpc"
 	"jumpkick.build/jk/internal/toolchain"
 	"jumpkick.build/jk/internal/workspace"
@@ -198,6 +200,14 @@ func (p *Pipeline) toolchainInstall(ctx context.Context, in protocol.ToolchainsP
 	before := map[string]bool{}
 	for _, m := range p.tools.Managed(in.Kind) {
 		before[m.Identity] = true
+	}
+	// The pack host that serves the kind's catalog may itself need a toolchain downloaded first
+	// (bootHost): the user asked for an install, so it is not refused, and what it says is this
+	// call's notes.
+	var mu sync.Mutex
+	ctx = pack.WithNotes(withConsent(ctx), func(s string) { mu.Lock(); res.Notes = append(res.Notes, s); mu.Unlock() })
+	if in.Offline {
+		ctx = pack.WithOffline(ctx)
 	}
 	inst, _, err := p.tools.Ensure(ctx, req, toolchain.InstallOptions{})
 	if err != nil {

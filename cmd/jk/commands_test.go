@@ -84,11 +84,11 @@ func TestConfigCommand(t *testing.T) {
 		t.Fatalf("exit %d", code)
 	}
 	for _, w := range []string{
-		"| color        | never", "user " + filepath.Join(h.c.homeDir, "config.toml"),
-		"| quiet        | true", "project " + filepath.Join(ws, "jk.toml"),
-		"| notify       | never", "env JK_NOTIFY",
+		"| color              | never", "user " + filepath.Join(h.c.homeDir, "config.toml"),
+		"| quiet              | true", "project " + filepath.Join(ws, "jk.toml"),
+		"| notify             | never", "env JK_NOTIFY",
 		"perhaps (ignored: not a value it takes)",
-		"| nerd-font    | wedge",
+		"| nerd-font          | wedge",
 		"config.heap: unknown key, ignored",
 	} {
 		if !strings.Contains(h.out.String(), w) {
