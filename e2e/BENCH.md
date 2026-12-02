@@ -6192,3 +6192,29 @@ Central's 429 passed through by the test's mirror, then found a real gap (the lo
 missed a host login of jkd's store; fixed in `01722cb5`), then passed its build behind the
 authenticated mirror: 2452 of jkd's requests and 270 of Quarkus's resolver's carried the login; one
 resolver request was challenged (401) before it sent the login, as Maven's resolver does.
+
+## Branch `platforms`: Windows and macOS after a week of change (2026-12-01, worker S88, JK-F7EZ4)
+
+`TestSelfHostJavaTree` (43 members, 148 actions) on the Windows test host (i7-12700H, 20 threads,
+Windows 11 Pro 26300, Microsoft JDK 25.0.4) while a WSL guest on it ran other work (CPU 40–85 %
+when sampled; the walls are not quiet figures), against this host the same evening (24 threads,
+load 0.1–3.4) and the Mac test host (M4, 10 cores):
+
+| | Linux | macOS | Windows, main | Windows, this branch |
+|---|---|---|---|---|
+| cold build | 36.5 s | 38.2 s | 151–170 s | 123 s |
+| warm no-op | 0.10 s | 0.11 s | 1.22–1.55 s | 0.66 s |
+| its plan, from the plan cache | 25 ms | 19 ms | 349–540 ms | 82 ms |
+| body edit | 0.42 s | 0.52 s | 2.49–3.16 s | 1.43 s |
+| ABI edit (48 compiles) | 10.5 s | 10.8 s | 43.7–51.3 s | 36.6 s |
+
+Where the Windows no-op went (`JK_PHASES`, the same run's Linux trace beside it): the plan 349 ms
+against 25 ms, the 148 actions' checks 3.9 s summed against 0.24 s (prepare 1.0 s, cache lookups
+0.4 s, restore checks 0.44 s, build reports 0.56 s), all file metadata and small reads. A stamp
+cost 30–97 µs a file there (`os.Stat`, then an open, two queries and a close for the change time
+and the file index) against 1–2 µs on Linux, the same in a Defender-excluded and a scanned
+directory; `GetFileInformationByName` (Windows 11 24H2 and later) gives the same fields in 5 µs.
+With it (this branch) the plan is 82 ms and the checks' prepare 0.75 s; what remains is lookups
+(0.3 s) and reports (0.5–0.7 s) reading files, not stamping them. The cold build and the ABI edit
+are compile time in the pack's host, 4× Linux's on a host whose WSL guest was busy: not measured
+quiet, so not attributed.
