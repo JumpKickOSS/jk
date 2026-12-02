@@ -6966,3 +6966,16 @@ line of the app's output under it.
 
 The junction (round 4's change) is not the cause: main's binaries pass on the test host with Go
 behind one, idle and loaded.
+
+## Branch `cired6`: the sixth CI run's java pack failure (2026-12-02, worker cired6, JK-Z41VH)
+
+Run 46921433787 on main `4b3df2d1`: twelve jobs green. Red: java pack (ubuntu), one test,
+`TestJavaSplitRaceRunsApart`: the first build passed both race classes and said nothing
+(`no java:test-run-apart diagnostic; diagnostics []`).
+
+| job | test | cause | fix | verified |
+|---|---|---|---|---|
+| java pack | `TestJavaSplitRaceRunsApart` (and e2e `TestJavaSplitRaceSaidAndCounted`, same fixture) | test: the split happened (4 vCPUs, width 1: two cold JVMs, leased 2.3 GiB = two of 1.1 GiB, no `java:test-jvms` narrowing note), but the fixture's race classes collided only if the two JVMs ran them within their fixed 3 s sleep. The queue is the discovery order, the 80 fillers first: a trace of every class here shows the first JVM pulling all 80 and `RaceOneTest` in 78 ms, the second JVM's first class (`RaceTwoTest`) 0.55 s later, idle or with 16 spinners on four CPUs. A second JVM that starts more than about 3.5 s late (the runner) finds the first JVM has run both in turn: no race, nothing to report. The product is right: nothing failed | each race class, after its write, waits (bounded, 15 s) for the other's marker file before it reads: a wait holds its JVM, so a late JVM still pulls the other class, and the two collide whenever they run in different JVMs; alone or one after the other in a JVM the wait runs out and the class passes. Markers are consumed when seen and removed when the wait ran out, so each run starts with none. The test takes longer: about 140 s under load where it took 70 s (six waits run out) | the second JVM held back 6 s (a fixture hook, not committed): old fixture fails exactly as on the runner (`RaceOneTest` and `RaceTwoTest` in one JVM, 3.5 s apart, no diagnostic), new fixture passes; held back 20 s (beyond the bound) the new one fails too, so the bound is what it buys. `TestJavaSplitRaceRunsApart` 10 of 10 on four CPUs with 16 spinners (load 17, 138–143 s each) and 10 of 10 unloaded (99 s each); `TestJavaSplitRaceSaidAndCounted` 2 of 2 unloaded (64 s) and 3 of 3 loaded (83 s). The old fixture passed 5 of 5 under the same load here: the runner's late second JVM is inferred from the reproduction, not seen on the runner. The job's re-run (attempt 2) passed unchanged |
+
+The cost is the bound paid where a class runs alone: a weaker bound saves time and lets a later
+JVM miss the race again. No product change: the race report is right whenever a race happens.
