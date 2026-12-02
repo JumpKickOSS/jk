@@ -290,6 +290,19 @@ func (b *binder) bind(ctx context.Context, h *pack.Host, r protocol.ToolchainReq
 			return protocol.BoundToolchain{}, ctx.Err()
 		}
 	}
+	// A job without hints for the kind (the graph's fresh compile, an MCP or HTTP submit, all in
+	// jkd's minimal environment) that finds nothing installed takes what an earlier job's hints
+	// bound for the same request, as a pack host does (ResolveHost), rather than downloading one:
+	// on the Mac test host, whose only JDK the client's JAVA_HOME named, every fresh compile
+	// downloaded a JDK into jk's store, 5 s and 300 MB each time (ticket JK-EW7EM).
+	if _, known := p.tools.Descriptor(r.Kind); known && p.tools.HintKey(r.Kind, hints) == "" {
+		sel, err := p.tools.Select(ctx, toolchain.Request{Kind: r.Kind, Requirement: r.Request, Offline: true, Pin: pin})
+		if err != nil || sel.Installed == nil {
+			if bt, ok := p.hintedBinding(key); ok {
+				return bt, nil
+			}
+		}
+	}
 	desc, err := h.Describe(ctx)
 	if err != nil {
 		return protocol.BoundToolchain{}, err
@@ -354,6 +367,26 @@ func (b *binder) bind(ctx context.Context, h *pack.Host, r protocol.ToolchainReq
 	return bt, nil
 }
 
+// hintedBinding is a binding some job's hints made for the request a hint-less memo key names
+// (keys that extend it by a hint part), the first by key whose home still exists.
+func (p *Pipeline) hintedBinding(base string) (protocol.BoundToolchain, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var keys []string
+	for k := range p.bindings {
+		if len(k) > len(base) && strings.HasPrefix(k, base) {
+			keys = append(keys, k)
+		}
+	}
+	slices.Sort(keys)
+	for _, k := range keys {
+		if bt := p.bindings[k]; dirExists(bt.Home) {
+			return bt, true
+		}
+	}
+	return protocol.BoundToolchain{}, false
+}
+
 // selectHere binds a request with jkd's own toolchain service, for a pack that describes the kind
 // as data and serves no toolchain/select: an install that satisfies the request, else a catalog
 // entry (the pack's toolchain/catalog when the kind's catalog says fromPack) downloaded, verified
@@ -382,10 +415,12 @@ func (b *binder) selectHere(ctx context.Context, h *pack.Host, desc protocol.Des
 	if b.on != nil {
 		b.on("installing " + sel.Pin.Token())
 	}
+	p.log.Info("toolchain download for a job", "toolchain", sel.Pin.Token(), "request", r.Kind+" "+r.Request)
 	inst, err := p.tools.Install(ctx, r.Kind, *sel.Download, toolchain.InstallOptions{})
 	if err != nil {
 		return protocol.BoundToolchain{}, err
 	}
+	p.log.Info("toolchain installed for a job", "toolchain", inst.Token(), "home", inst.Home)
 	p.mu.Lock()
 	p.installs++
 	p.mu.Unlock()

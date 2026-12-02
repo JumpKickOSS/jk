@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"fmt"
 	"context"
 	"encoding/json"
 	"io"
@@ -194,5 +195,57 @@ func TestBinderStagedRoleHonoursToolchainDownload(t *testing.T) {
 	}
 	if len(notes) == 0 || !strings.Contains(notes[0], "not downloaded") || !strings.Contains(notes[0], "toolchain-download") {
 		t.Errorf("notes %q: want the refusal, naming toolchain-download", notes)
+	}
+}
+
+// A job without hints (the graph's fresh compile, an MCP submit) takes the install an earlier
+// job's hints bound for the same request instead of looking for a download (ticket JK-EW7EM: on a
+// Mac whose only JDK the client's JAVA_HOME named, every fresh compile downloaded a JDK); an
+// install it finds by itself still wins.
+func TestBinderTakesAHintedBindingWithoutHints(t *testing.T) {
+	t.Setenv("JK_TOOLCHAIN_DISCOVER", "")
+	root := t.TempDir()
+	rt := filepath.Join(root, "client", "rt")
+	writeFiles(t, rt, map[string]string{"bin/acme": "#!/bin/sh\n", "VERSION": "3.2.0\n"})
+	runtimes := filepath.Join(root, "runtimes")
+	d := staticDescriptor(t, runtimes)
+	d.Toolchains[0].Discover.Env = []string{"ACME_HOME"}
+	d.Contract, d.Depth, d.Resolution = protocol.ContractVersion, protocol.DepthOwn, "none"
+	p, err := New(Config{Home: filepath.Join(root, "home"), HelperDir: t.TempDir(),
+		InProcess: []InProcessPack{{Descriptor: d, New: func() InProcessHost { return describeOnly{d} }}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close(context.Background())
+	mgr, err := p.managerAt(filepath.Join(root, "ws"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := mgr.Host("acme")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bind := func(ctx context.Context) (string, error) {
+		b := &binder{p: p, on: func(string) {}}
+		got, err := b.Bind(ctx, h, "app", []protocol.ToolchainRequest{{Kind: "acmert", Request: "3", Level: "3"}})
+		if err != nil || len(got) != 1 {
+			return "", fmt.Errorf("%v %+v", err, got)
+		}
+		return got[0].Home, nil
+	}
+	bg := context.Background()
+	if home, err := bind(bg); err == nil {
+		t.Fatalf("nothing installed, no hints, no binding yet: bound %s", home)
+	}
+	if home, err := bind(pack.WithJobEnv(bg, map[string]string{"ACME_HOME": rt})); err != nil || home != rt {
+		t.Fatalf("the client's ACME_HOME: %s %v", home, err)
+	}
+	if home, err := bind(bg); err != nil || home != rt {
+		t.Fatalf("a job without hints after it: %s %v, want %s", home, err, rt)
+	}
+	// One installed where discovery looks wins over the hinted binding.
+	writeFiles(t, filepath.Join(runtimes, "acme-3.9.1"), map[string]string{"bin/acme": "#!/bin/sh\n", "VERSION": "3.9.1\n"})
+	if home, err := bind(bg); err != nil || filepath.Base(home) != "acme-3.9.1" {
+		t.Fatalf("a job without hints with an install of its own: %s %v", home, err)
 	}
 }
