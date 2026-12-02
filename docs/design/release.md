@@ -415,7 +415,7 @@ POM or `jk.toml` names both; nothing else of jk's.
 - **Where.** JumpKick's Maven repository, `https://jumpkick.build/repo/` (a Hosting redirect to
   `gs://jumpkick/repo/`, beside `releases/`). The Java pack resolves the `cc.jumpkick` group from
   that repository and from no other (`RepositorySpec.JUMPKICK`, exclusive; `JK_OFFICIAL_REPO_URL`
-  names a mirror), which is where the Java-only jk published the SDK and its plugins too, and where
+  in jkd's environment names a mirror), which is where the Java-only jk published the SDK and its plugins too, and where
   jk-examples resolve it from. Maven Central (`cc.jumpkick`, through the Central Portal, signed
   with the release GPG key) served Maven and Gradle authors in the Java era; it is not in this
   release (a follow-up: it needs that key and the Portal token, which only the owner holds).
@@ -613,7 +613,33 @@ Mac and Windows checks of steps 14 and 15; push the jk-examples branch.
 
 ### The rehearsal (2026-12-01)
 
-`scripts/release/rehearse.sh /var/tmp/<scratch>` (results: REHEARSAL_RESULTS)
+`scripts/release/rehearse.sh /var/tmp/<scratch> <jk-java checkout>` on `646210df`, with the Java pack
+assembled from that tree (a snapshot build: `JK_RELEASE_SNAPSHOT_PACK=1`, `jk-dist sdk
+-allow-snapshot`), loads 10–30 (other work on the machine), printed `REHEARSAL PASSED`. Step by step:
+
+| Step | Result |
+|---|---|
+| keygen | nothing printed; private file 0600; the public half committed into both installers (in the clone) |
+| 0.69.9 | a fake earlier release built, signed, installed into home A |
+| SDK staged | `jk-host` and `jk-plugin-sdk` 0.70.0: jar, sources, POM, sidecars, metadata; `jk-repo-0.70.0.sha256` |
+| build.sh | six platforms twice from two paths, the same `SHA256SUMS` (61 s); `jk-pack-java-0.70.0.tar.gz` (239 files); platform archives carry the stub and `payload.json`, no jars |
+| Authenticode | stand-in signatures on the real Windows executables, swapped in by `swap-signed` |
+| sign.sh | another key refused; signed; `jk-dist verify`: every file matches, every stub pins the pack archive as `SHA256SUMS` lists it |
+| publish.sh | a draft (stub `gh`), the pack archive among the assets |
+| upload-site.sh, upload-repo.sh | the site and the repository laid out locally; a changed SDK jar refused against the signed list; `verify.sh` (no cosign, no attestation here) |
+| tap, bucket | `Formula/jk.rb` (4 archives) and `bucket/jk.json` (2), every URL under the site and every digest the signed `SHA256SUMS`'s |
+| hosting.sh | the staged installers are the clone's |
+| install.sh, home B | 0.70.0; the stub only; 141 MB on disk |
+| Go project | built; no pack fetched |
+| Java first use | site unreachable: refused naming `jk pack install java`, nothing left; an archive one byte longer: refused, nothing unpacked; one byte changed: the digest refused, nothing unpacked; then `jk test` fetched, verified and unpacked the pack and passed: 5 s for the first build, the fetch from a local server included; home 272 MB, the pack 116 MB of it |
+| plugin | the fixture plugin compiled against the published SDK from a `file://` repository, trusted, run (`Hello from a jk plugin`); the consumer's lock pins `jk-plugin-sdk` 0.70.0 at the published digest |
+| install.ps1 (pwsh 7, Linux) | home C with `JK_INSTALL_WITH=java` (the pack installed); home D the windows/amd64 zip, its executables the swapped ones |
+| install.sh --with-java | home E with the pack installed |
+| self update | home A 0.69.9 → 0.70.0 (no pack fetched: never used), rollback, update |
+| refusals | a replayed `LATEST` (client, both installers), a `SHA256SUMS` changed under its signature, a tampered archive (client, installer, verify), a tampered pack archive (verify, `install.sh --with-java`), a `LATEST` signed by another key |
+
+The first Java build's figure is a local server's; over the internet the 107 MB download adds what
+the link takes.
 
 ## Pre-tag checklist
 
