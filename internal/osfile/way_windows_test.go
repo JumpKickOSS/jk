@@ -42,4 +42,11 @@ func TestLinkOnTheWayJunction(t *testing.T) {
 			t.Errorf("LinkOnTheWay(ws, %s, %v, %v) = %q, want %q", tc.p, tc.self, tc.allow, got, tc.want)
 		}
 	}
+	// Within resolves a junction as it does a link: one inside ws leading out is not inside.
+	if Within(ws, j("target", "x")) {
+		t.Error("Within took a path through a junction out of ws as inside")
+	}
+	if !Within(out, j("target", "x")) {
+		t.Error("Within did not follow the junction into out")
+	}
 }

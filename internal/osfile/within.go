@@ -23,13 +23,13 @@ func Within(root, p string) bool {
 	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
-// RealPath is p cleaned, with the links in its longest prefix that exists resolved; the rest
-// (what a caller may be about to create) is joined on as written.
+// RealPath is p cleaned, with the links (and Windows junctions) in its longest prefix that exists
+// resolved; the rest (what a caller may be about to create) is joined on as written.
 func RealPath(p string) string {
 	p = filepath.Clean(p)
 	var rest []string
 	for cur := p; ; {
-		r, err := filepath.EvalSymlinks(cur)
+		r, err := evalLinks(cur)
 		if err == nil {
 			return filepath.Join(append([]string{r}, rest...)...)
 		}

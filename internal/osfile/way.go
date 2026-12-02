@@ -62,7 +62,7 @@ func allowed(link string, allow []string) bool {
 	if len(allow) == 0 {
 		return false
 	}
-	r, err := filepath.EvalSymlinks(link)
+	r, err := evalLinks(link)
 	if err != nil {
 		return false
 	}
