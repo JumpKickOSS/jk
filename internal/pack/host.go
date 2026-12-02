@@ -331,6 +331,19 @@ func (h *Host) descriptor(ctx context.Context) (protocol.Descriptor, error) {
 	return h.Describe(ctx)
 }
 
+// Hold keeps the host running until release is called, starting it if it is not: a caller whose
+// later calls rely on what earlier ones told the host (the members a plan read, then a model of
+// them) holds it across the work between, so the host does not idle out and come back empty. An
+// idle bound shorter than that work (a sync laying packages down over a slow network) made a Mac's
+// jk ide fail with "member lib was not read" (ticket JK-EW7EM). release may be called more than once.
+func (h *Host) Hold(ctx context.Context) (release func(), err error) {
+	if _, err := h.acquire(ctx); err != nil {
+		return nil, err
+	}
+	var once sync.Once
+	return func() { once.Do(h.release) }, nil
+}
+
 func (h *Host) release() {
 	h.mu.Lock()
 	h.inflight--

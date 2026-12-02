@@ -28,6 +28,9 @@ type synced struct {
 	counts protocol.SyncCounts
 	wrote  bool
 	diags  []protocol.Diagnostic
+	// release lets go of the plan's hosts, held from the plan on so that the packs asked next
+	// (ide/model) are the hosts that read the members (holdAll). Never nil.
+	release func()
 }
 
 // sync resolves every member of the workspace dir is in (the lock as a build keeps it: frozen
@@ -46,7 +49,7 @@ func (p *Pipeline) sync(ctx context.Context, dir string, offline, bind bool) (*s
 	if err != nil {
 		return nil, err
 	}
-	out := &synced{w: w, mgr: mgr, files: map[string]string{}}
+	out := &synced{w: w, mgr: mgr, files: map[string]string{}, release: func() {}}
 	if len(members) == 0 {
 		return out, nil
 	}
@@ -59,8 +62,10 @@ func (p *Pipeline) sync(ctx context.Context, dir string, offline, bind bool) (*s
 		Locks: locks, ResolveModes: modes, Offline: offline, ResolveOnly: true, Request: &protocol.BuildRequest{Offline: offline}}
 	plan, err := mgr.Plan(ctx, req)
 	if err == nil {
-		// The packs are asked next (ide/model): a host the plan cache answered for, or one that
-		// idled out since, must hold the members it read.
+		// The packs are asked next (ide/model), after the packages are laid down: each host is
+		// held until then, and a host the plan cache answered for, or one that idled out since,
+		// must hold the members it read.
+		out.release = holdAll(ctx, mgr, plan)
 		err = primeAll(mgr, plan)
 		if errors.Is(err, pack.ErrStalePlan) {
 			req.NoCache = true
@@ -75,9 +80,12 @@ func (p *Pipeline) sync(ctx context.Context, dir string, offline, bind bool) (*s
 		for _, prob := range pe.Problems {
 			out.diags = append(out.diags, protocol.Diagnostic{Severity: protocol.SeverityError, Message: prob, Code: "core:plan"})
 		}
+		out.release()
+		out.release = func() {}
 		return out, nil
 	}
 	if err != nil {
+		out.release()
 		return nil, err
 	}
 	out.plan = plan
@@ -112,6 +120,31 @@ func planWidening(ctx context.Context, mgr *pack.Manager, w *workspace.Workspace
 			return nil, err2
 		}
 		req.Members = members
+	}
+}
+
+// holdAll holds the host of every pack whose members the plan holds (pack.Host.Hold) and returns
+// what lets go of them all. A host that cannot be held is left to the calls that follow, which
+// start it and say why when they cannot.
+func holdAll(ctx context.Context, mgr *pack.Manager, plan *pack.Plan) func() {
+	var releases []func()
+	seen := map[string]bool{}
+	for _, id := range sortedPacks(plan.Members) {
+		pk := plan.Members[id].Pack
+		if seen[pk] {
+			continue
+		}
+		seen[pk] = true
+		if h, err := mgr.Host(pk); err == nil {
+			if release, err := h.Hold(ctx); err == nil {
+				releases = append(releases, release)
+			}
+		}
+	}
+	return func() {
+		for _, r := range releases {
+			r()
+		}
 	}
 }
 
@@ -229,6 +262,7 @@ func (p *Pipeline) Sync(ctx context.Context, in protocol.SyncParams) (protocol.S
 	if err != nil {
 		return protocol.SyncResult{}, err
 	}
+	s.release()
 	return protocol.SyncResult{Counts: s.counts, LockWritten: s.wrote, Diagnostics: s.diags}, nil
 }
 
@@ -245,6 +279,7 @@ func (p *Pipeline) IdeModel(ctx context.Context, in protocol.IdeModelParams) (pr
 	if err != nil {
 		return out, err
 	}
+	defer s.release()
 	out.Diagnostics = s.diags
 	out.Sync = &s.counts
 	if s.plan == nil {

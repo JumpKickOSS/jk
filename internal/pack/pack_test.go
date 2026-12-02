@@ -1141,3 +1141,37 @@ func TestPoolWithSkippedActionsIsTrimmedWhenTheRunEnds(t *testing.T) {
 		t.Fatalf("%d trims said the run ended, want 1 (a process serving another job gives nothing back while that job runs)", n)
 	}
 }
+
+// A held host does not idle out (ticket JK-EW7EM): jk ide planned on the host, laid the packages
+// down for longer than the host's idle bound, then asked a fresh host for a model of members it
+// had never read. Released, it idles out as before.
+func TestHeldHostDoesNotIdleOut(t *testing.T) {
+	w := newWS(t, nil)
+	w.register("toy", 100)
+	lib := w.member("lib", "toy", `{}`, map[string]string{"src/a.txt": "x\n"})
+	w.plan(lib)
+	h, err := w.m.Host("toy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	release, err := h.Hold(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(1500 * time.Millisecond) // fifteen idle bounds, several reaper passes
+	if st := w.m.Status()[0]; !st.Running || st.Starts != 1 {
+		t.Fatalf("a held host: %+v", st)
+	}
+	release()
+	release() // a second release does nothing
+	deadline := time.Now().Add(10 * time.Second)
+	for w.m.Status()[0].Running {
+		if time.Now().After(deadline) {
+			t.Fatal("the released host never idled out")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if st := w.m.Status()[0]; st.Inflight != 0 {
+		t.Fatalf("released twice, counted once: %+v", st)
+	}
+}
