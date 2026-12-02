@@ -258,6 +258,8 @@ ok "Java built and tested on the pack fetched from the site"
 step "a third-party plugin compiled against the published SDK (a file:// repository) and run"
 cp -r "$WT/e2e/testdata/javaplugin" "$S/work/javaplugin"
 repo_url="file://$S/www/repo/"
+# JK_OFFICIAL_REPO_URL is read by the pack host from jkd's environment: a daemon started with it.
+jkb daemon stop >/dev/null 2>&1 || true
 (cd "$S/work/javaplugin/hello-plugin" && JK_OFFICIAL_REPO_URL=$repo_url jkb build)
 jar="$S/work/javaplugin/hello-plugin/target/hello-plugin-0.1.0-SNAPSHOT.jar"
 [ -f "$jar" ] || fail "the plugin built no jar"
