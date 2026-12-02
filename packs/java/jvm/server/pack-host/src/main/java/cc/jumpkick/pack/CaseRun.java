@@ -191,7 +191,10 @@ final class CaseRun {
             return new PackWorkerMain.Outcome("succeeded", 0, List.of(), 0);
         }
         int jvms = queue == null ? 1 : Math.min(want, queue.size());
-        split = queue != null && (jvms > 1 || classesPerJvm(spec) > 0);
+        // A queue that left settled classes out is pulled even by one JVM: a one-shot JVM scans
+        // the whole tree, and ran every class the queue had left out (commons-lang's second run
+        // ran its 318 classes beside the 317 replayed, for one that had failed).
+        split = queue != null && (jvms > 1 || classesPerJvm(spec) > 0 || !x.leftOut.isEmpty());
         // Fewer at once when jkd reserved their memory for fewer: the same queue, run narrower.
         jvms = TestJvms.leased(jvms, J.num(x.params, "scale", 0), note -> diagnostic("info", "java:test-jvms", note));
         long ranFrom = Clock.SYSTEM.nanos();
@@ -243,17 +246,24 @@ final class CaseRun {
      * The walls this run measured over the ones it was planned with, for the next plan's split of
      * the classes over JVMs (and the split itself beside the reads file, {@link
      * TestJvms#splitAfter} this run's {@code ran} JVMs and {@code ranMs}); classes no longer queued
-     * are forgotten. Unwritten, the next plan splits as this one did.
+     * are forgotten, but not those the run left out as settled. A run that left classes out ran a
+     * part of the suite, so it says nothing of how the whole one splits: the split stays (a red
+     * run's one failing class in one JVM had set commons-lang's next full run to one JVM, 167 s
+     * where its split took 82). Unwritten, the next plan splits as this one did.
      */
     private void rememberWalls(
             Path wallsFile, Map<String, Long> walls, @Nullable List<String> queue, int ran, long ranMs) {
         Map<String, Long> next = new LinkedHashMap<>(walls);
         next.putAll(classWalls);
-        if (queue != null) next.keySet().retainAll(new HashSet<>(queue));
+        if (queue != null) {
+            Set<String> known = new HashSet<>(queue);
+            known.addAll(x.leftOut);
+            next.keySet().retainAll(known);
+        }
         try {
             TestJvms.writeWalls(wallsFile, next);
             String readsFile = J.str(spec, "readsFile");
-            if (readsFile != null && !readsFile.isBlank()) {
+            if (readsFile != null && !readsFile.isBlank() && x.leftOut.isEmpty()) {
                 TestJvms.writeSplit(
                         TestJvms.splitFile(Path.of(readsFile)),
                         TestJvms.splitAfter(next, Runtime.getRuntime().availableProcessors(), ran, ranMs, spec));
