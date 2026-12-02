@@ -2267,6 +2267,18 @@ now refuse a replayed `LATEST`. `scripts/release/dry-run.sh` (now `rehearse.sh`)
 throwaway key: 0.69.9 to 0.70.0, rollback, the refusals (`docs/design/release.md`, Status). Not run:
 the workflows on GitHub, cosign, a real Authenticode signature.
 
+**Windows and macOS follow-ups (branch `platp1`, worker platp1, 2026-12-01; JK-JM8HX, JK-SXAGQ,
+JK-7K5F2).** The pipeline opens a workspace by its real path: a build through a link and a question
+by the real path shared nothing before (two entries, two pack hosts, two graphs), which failed
+`TestJavaRefactor` on macOS (`TestJavaRefactorThroughALink`, `TestWorkspaceThroughALinkIsTheSameWorkspace`
+fail on Linux without it). `osfile.OpenToOthers` is the Windows ACL counterpart of the POSIX mode
+checks: trust lists and their directory (write), logins (read), the client's daemon-directory check
+(any), doctor; the state directory and the daemon directory are made owner-only through one shared
+implementation (build-tagged tests ran on the Windows host). A toolchain install drops the binder's
+memos of its kind (the Mac's commons-text stayed on JDK 25 after jk installed 17). Not done: the
+import's JDK-profile fold against the tests' soft JDK (commons-text on a host with only JDK 25), and
+a Windows ACL check in the Java pack host's own read of the plugin list (Java cannot look up a SID).
+
 ---
 
 **Platforms (branch `ports`, 2026-11-28).** jk and jkd ran on macOS 27.2 arm64 (an M4) and on

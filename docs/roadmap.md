@@ -516,7 +516,11 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   `ports2`"). The four Windows fixes made by reading are confirmed by a run; the pack host's home
   one was incomplete (the group guess still walked into the profile) and is fixed. Losses: the
   self-host build on Windows is 2.9× Linux's cold and 3–5× its no-ops; no peak RSS off Linux.
-  Linux arm64 builds and passes under emulation only.
+  Linux arm64 builds and passes under emulation only. Branch `platp1`: a workspace reached through
+  a link is one workspace (macOS's refactor failure), Windows refuses by ACL what POSIX refuses by
+  mode (trust lists, logins, the daemon directory), and a toolchain install rebinds soft requests;
+  left: commons-text's 4 GraalJS tests on a machine with no JDK 17 (the import folds a JDK 17
+  profile, the tests take the nearest JDK), and the pack host's own Windows check of the plugin list.
 - **Release engineering: partly.** Done and run here: LICENSE, NOTICE, SECURITY.md (three gaps
   closed at the integration: downgrade protection, the signing passphrase, pprof; three more on
   `safety`: MCP path confinement, decisions for outward jobs with an allow-list on `POST /api/jobs`,
