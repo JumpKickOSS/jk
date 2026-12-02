@@ -114,6 +114,7 @@ func dayOneScenario(t *testing.T, src, rel, top, out string, programs []string) 
 	cells := []string{rel, strings.Join(sc.Needs, ",")}
 	e := dayOneEnv(t)
 	checks := sc.Check
+	setup := false
 	// An upstream checkout the scenario's setup.sh makes (its first check): made when jkd may
 	// fetch, so its projects are found below; else the row says so.
 	if len(checks) > 0 && checks[0] == "./setup.sh" && fileExists(filepath.Join(dir, "setup.sh")) && os.Getenv("JK_E2E_NETWORK") == "1" {
@@ -130,6 +131,7 @@ func dayOneScenario(t *testing.T, src, rel, top, out string, programs []string) 
 			return "| " + strings.Join(append(cells, fmt.Sprintf("setup.sh: exit %d: %s", r.code, firstLine(lastOutputLine(r.stdout+r.stderr))), "", "", "", "", verdict), " | ") + " |"
 		}
 		checks = checks[1:]
+		setup = true
 	}
 	projects := dayOneProjects(dir, checks)
 	if len(projects) == 0 {
@@ -148,7 +150,13 @@ func dayOneScenario(t *testing.T, src, rel, top, out string, programs []string) 
 		}
 		// The migration a user of the Java jk runs: every manifest rewritten, the old lock
 		// translated with its pins kept (the copy is no git tree, so nothing is refused for it).
-		mr := e.jk(pdir, "migrate")
+		// A checkout setup.sh made is a git tree its own overlay changed: the user's way past
+		// jk migrate's refusal of uncommitted changes is --allow-dirty, as its message says.
+		margs := []string{"migrate"}
+		if setup {
+			margs = append(margs, "--allow-dirty")
+		}
+		mr := e.jk(pdir, margs...)
 		plog.write("migrate", mr.String())
 		switch {
 		case mr.code == 0:
