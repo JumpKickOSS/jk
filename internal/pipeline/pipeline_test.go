@@ -241,3 +241,49 @@ func TestOutputRootFollowsTheManifest(t *testing.T) {
 		t.Error("an unchanged root replaced its manager again")
 	}
 }
+
+// A workspace reached through a link and by its own path is one workspace: one entry, one
+// manager, one root, the real one (ticket JK-JM8HX: on macOS, whose temporary directory is under
+// the /var link, a build through one spelling recorded facts a refactor asked under the other did
+// not find).
+func TestWorkspaceThroughALinkIsTheSameWorkspace(t *testing.T) {
+	home, base := t.TempDir(), t.TempDir()
+	real := filepath.Join(base, "real")
+	link := filepath.Join(base, "link")
+	writeFiles(t, real, map[string]string{"jk.toml": "name = \"linked\"\n", "sub/x.txt": "x\n"})
+	if err := os.Symlink(real, link); err != nil {
+		t.Skip("no symbolic links here:", err)
+	}
+	t.Setenv("JK_CEILING_DIRECTORIES", base)
+	p, err := New(Config{Home: home, HelperDir: t.TempDir(), InProcess: []InProcessPack{fakeInProcess("built")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close(context.Background())
+	byLink, locLink, err := p.workspace(filepath.Join(link, "sub"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	byReal, locReal, err := p.workspace(real)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if byLink != byReal {
+		t.Error("the link and the real path opened two workspaces")
+	}
+	want, err := filepath.EvalSymlinks(real)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if locLink.Root != want || locReal.Root != want {
+		t.Errorf("roots %q and %q, want the real path %q", locLink.Root, locReal.Root, want)
+	}
+	if locLink.Start != filepath.Join(want, "sub") {
+		t.Errorf("start %q, want it under the real root", locLink.Start)
+	}
+	_, m1 := byLink.current()
+	_, m2 := byReal.current()
+	if m1 != m2 {
+		t.Error("two managers (two pack hosts) for one workspace")
+	}
+}

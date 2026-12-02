@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"jumpkick.build/jk/protocol"
 )
 
 // The rename and delete tools on the Java fixture, through jk mcp: each case builds a fresh copy,
@@ -187,6 +189,41 @@ func TestJavaRefactor(t *testing.T) {
 			t.Error("Unused.java is still there")
 		}
 	})
+}
+
+// A workspace built through a link and refactored by its own path is one workspace: the facts the
+// build recorded answer the rename (ticket JK-JM8HX: macOS's temporary directory is under the /var
+// link, and jkd kept a graph per spelling, so the rename found no exact facts there).
+func TestJavaRefactorThroughALink(t *testing.T) {
+	e := javaEnv(t)
+	dir := fixture(t, "javagraph")
+	link := filepath.Join(t.TempDir(), "ws")
+	if err := os.Symlink(dir, link); err != nil {
+		t.Skip("no symbolic links here:", err)
+	}
+	// The client in the link names it so (its shell's PWD), as a terminal cd'd through it does.
+	r := e.run(link, []string{"PWD=" + link}, filepath.Join(bin, exe("jk")), "build")
+	if r.code == protocol.ExitResolve && os.Getenv("JK_E2E_NETWORK") != "1" {
+		t.Skipf("the fixture's packages are not in the local stores (set JK_E2E_NETWORK=1):\n%s", r)
+	}
+	if r.code != 0 {
+		t.Fatalf("build: %s", r)
+	}
+	c := e.mcpFor(t, dir)
+	c.call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{},
+		"clientInfo": map[string]any{"name": "e2e", "version": "1"}})
+	c.notify("notifications/initialized")
+	out, isErr := c.tool("rename", map[string]any{"address": "Shape.area", "to": "surface", "dir": dir, "check": false})
+	if isErr || !strings.Contains(out, "Renamed Shape.area to surface") {
+		t.Fatalf("rename: %v\n%s", isErr, out)
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "impl", "src", "main", "java", "shapes", "impl", "Gallery.java"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), "area()") {
+		t.Errorf("Gallery.java still calls area():\n%s", b)
+	}
 }
 
 // The rename tool on a Go module: a function used across packages, and an interface method with

@@ -20,6 +20,7 @@ import (
 	"jumpkick.build/jk/internal/graph"
 	"jumpkick.build/jk/internal/graph/extract/syntactic"
 	"jumpkick.build/jk/internal/graph/query"
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -952,7 +953,9 @@ func (s *Service) resolve(ctx context.Context, dir string) (Workspace, *wsState,
 	if err != nil {
 		return Workspace{}, nil, err
 	}
-	w.Root = filepath.Clean(root)
+	// One state per directory however it is spelled (the pipeline's Source answers the real path
+	// already; another Source may not).
+	w.Root = osfile.RealPath(root)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {
@@ -973,7 +976,7 @@ func (s *Service) Indexed(root string) bool {
 	if err != nil {
 		return false
 	}
-	root = filepath.Clean(root)
+	root = osfile.RealPath(root) // as resolve keys it
 	s.mu.Lock()
 	st := s.ws[root]
 	s.mu.Unlock()

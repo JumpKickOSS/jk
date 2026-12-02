@@ -20,6 +20,7 @@ import (
 	"jumpkick.build/jk/internal/graphsvc"
 	"jumpkick.build/jk/internal/journal"
 	"jumpkick.build/jk/internal/minenv"
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/proc"
 	"jumpkick.build/jk/internal/rpc"
@@ -399,8 +400,14 @@ func (p *Pipeline) Close(ctx context.Context) error {
 // workspace returns the loaded workspace of dir and the location of dir in it. A directory seen
 // before is answered from the cache while its workspace's fingerprint holds (one stat per stamped
 // file); otherwise the workspace is found and loaded again.
+//
+// dir is taken by its real path (osfile.RealPath): a workspace is one directory however it is
+// reached, so a client in it through a link (macOS's /var is one, and its temporary directory is
+// under it) and a client, an agent's tool call or jkd itself naming it by its own path share one
+// entry, one pack host, one plan cache and one graph. Before, each spelling had its own, and facts
+// a build recorded under one were not there for a question asked under the other.
 func (p *Pipeline) workspace(dir string) (*wsEntry, workspace.Location, error) {
-	dir = filepath.Clean(dir)
+	dir = osfile.RealPath(dir)
 	p.mu.Lock()
 	if p.closed {
 		p.mu.Unlock()
