@@ -384,6 +384,16 @@ func TestShellHook(t *testing.T) {
 		t.Skip("no bash (on Windows: TestShellHookPowerShell)")
 	}
 	e := javaEnv(t)
+	// The hook's shell has no JAVA_HOME (the hook is what sets it), so the JDK must be one jkd
+	// finds by itself: in the private home's ~/.jdks, where a user's IDE puts one. Without it the
+	// hook found a JDK only where the machine had one in a system directory (Linux's
+	// /usr/lib/jvm), never on a Mac whose only JDK the test's JAVA_HOME named.
+	if err := os.MkdirAll(filepath.Join(e.user, ".jdks"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(jdkHome(), filepath.Join(e.user, ".jdks", "jdk-under-test")); err != nil {
+		t.Fatal(err)
+	}
 	dir := fixture(t, "javaapp")
 	if r := firstJavaBuild(t, e, dir, "build", "-S"); r.code != 0 {
 		t.Fatalf("build: %s", r)

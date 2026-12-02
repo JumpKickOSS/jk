@@ -162,7 +162,9 @@ func TestJavaIde(t *testing.T) {
 		t.Fatal(err)
 	}
 	text, isErr := c.tool("ide", map[string]any{"dir": dir, "kind": "vscode", "preview": true})
-	if isErr || !strings.Contains(text, "would write "+filepath.Join(dir, ".vscode", "settings.json")) {
+	// jkd names a workspace by its real path (macOS's temporary directory is under the /var link).
+	if isErr || (!strings.Contains(text, "would write "+filepath.Join(dir, ".vscode", "settings.json")) &&
+		!strings.Contains(text, "would write "+filepath.Join(real, ".vscode", "settings.json"))) {
 		t.Errorf("ide(preview) over MCP: %v %s", isErr, text)
 	}
 	if _, err := os.Stat(filepath.Join(dir, ".vscode")); err == nil {
