@@ -114,7 +114,8 @@ class HelloResourceTest {
 
 // Quarkus behind a repository that needs a login: Maven Central reached only through a mirror (a
 // mirror-of table in the user's configuration) that answers 401 to a request without the fake
-// login the private home's credential store holds for it, and passes the others on to Central.
+// login the private home's credential store holds for it, and passes the others on to Central
+// (Google's mirror of it first).
 // jkd's own downloads and Quarkus's resolver (its lock closure and augmentation: the requests that
 // are not Go's) both reach it with the login, the build passes, and the login appears in nothing jk
 // printed, nothing under the jk home but the credential store, and nothing in the project.
@@ -141,15 +142,27 @@ func TestJavaQuarkusRepositoryLogin(t *testing.T) {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
+		// Google's mirror of Central first (Central rate-limits shared addresses), Central for
+		// what it lacks.
 		path := strings.TrimPrefix(r.URL.Path, "/m2/")
-		up, err := http.NewRequestWithContext(r.Context(), r.Method, "https://repo.maven.apache.org/maven2/"+path, nil)
-		if err != nil {
-			w.WriteHeader(http.StatusBadGateway)
-			return
+		var resp *http.Response
+		for _, base := range []string{"https://maven-central.storage-download.googleapis.com/maven2/", "https://repo.maven.apache.org/maven2/"} {
+			up, err := http.NewRequestWithContext(r.Context(), r.Method, base+path, nil)
+			if err != nil {
+				break
+			}
+			if resp, err = client.Do(up); err != nil {
+				resp = nil
+				continue
+			}
+			if resp.StatusCode != http.StatusNotFound {
+				break
+			}
+			resp.Body.Close()
+			resp = nil
 		}
-		resp, err := client.Do(up)
-		if err != nil {
-			w.WriteHeader(http.StatusBadGateway)
+		if resp == nil {
+			w.WriteHeader(http.StatusNotFound)
 			return
 		}
 		defer resp.Body.Close()
@@ -158,7 +171,7 @@ func TestJavaQuarkusRepositoryLogin(t *testing.T) {
 	}))
 	defer srv.Close()
 	e := pluginEnv(t, "quarkus", nil)
-	write(t, filepath.Join(e.home, "config.toml"), "[repositories.corp]\nurl = \""+srv.URL+"/m2\"\nmirror-of = \"central\"\nallow-insecure = true\n")
+	writeAll(t, filepath.Join(e.home, "config.toml"), "[repositories.corp]\nurl = \""+srv.URL+"/m2\"\nmirror-of = [\"central\"]\nallow-insecure = true\n")
 	host := strings.ReplaceAll(strings.TrimPrefix(srv.URL, "http://"), ":", "_")
 	if err := os.MkdirAll(filepath.Join(e.home, "creds", "host"), 0o700); err != nil {
 		t.Fatal(err)
