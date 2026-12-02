@@ -8,7 +8,11 @@ import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Flow;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import org.jspecify.annotations.Nullable;
@@ -19,6 +23,11 @@ import org.jspecify.annotations.Nullable;
  * HttpRequest.BodyPublishers#ofFile} closes its file only at end of file, so a request that fails
  * before then holds it open, and Windows refuses to delete or overwrite a file another handle holds.
  * Each subscription, including retries, starts at the same file offset.
+ *
+ * <p>The HTTP client cancels a failed request's body on a thread of its own, possibly after the
+ * send has already failed to its caller; {@link #endPasses} ends every pass still open, so the
+ * caller that sent the request knows the file is closed when the send returns (a 4-vCPU CI runner
+ * saw the file still open right after a failed upload).
  */
 public final class FileBody implements HttpRequest.BodyPublisher {
 
@@ -27,6 +36,9 @@ public final class FileBody implements HttpRequest.BodyPublisher {
     private final Path file;
     private final long offset;
     private final long length;
+
+    /** The passes not yet finished. */
+    private final Set<Reading> open = ConcurrentHashMap.newKeySet();
 
     private FileBody(Path file, long offset, long length) {
         this.file = file;
@@ -52,8 +64,21 @@ public final class FileBody implements HttpRequest.BodyPublisher {
     @Override
     public void subscribe(Flow.Subscriber<? super ByteBuffer> subscriber) {
         Reading reading = new Reading(subscriber);
+        open.add(reading);
         subscriber.onSubscribe(reading);
         reading.drain();
+    }
+
+    /**
+     * Ends every pass still open, as a cancel from the request would, and waits (a few seconds at
+     * most each: another thread may be handing the client a chunk) until each has closed its file.
+     * A later subscription reads the file again.
+     */
+    void endPasses() throws InterruptedException {
+        for (Reading reading : open) {
+            reading.cancel();
+            reading.closed.await(5, TimeUnit.SECONDS);
+        }
     }
 
     /**
@@ -70,6 +95,7 @@ public final class FileBody implements HttpRequest.BodyPublisher {
         private @Nullable FileChannel channel;
         private long sent;
         private boolean finished;
+        final CountDownLatch closed = new CountDownLatch(1);
 
         Reading(Flow.Subscriber<? super ByteBuffer> subscriber) {
             this.subscriber = subscriber;
@@ -143,13 +169,15 @@ public final class FileBody implements HttpRequest.BodyPublisher {
 
         private void finish() {
             finished = true;
-            FileChannel open = channel;
+            FileChannel file = channel;
             channel = null;
-            if (open == null) return;
             try {
-                open.close();
+                if (file != null) file.close();
             } catch (IOException ignored) {
                 // Closing a file opened only for reading loses nothing.
+            } finally {
+                open.remove(this);
+                closed.countDown();
             }
         }
     }

@@ -46,6 +46,27 @@ class FileBodyTest {
         assertNotOpen(file);
     }
 
+    /**
+     * A subscriber that stops asking and never cancels (the HTTP client after a failed send, before
+     * its own cancel arrives): ending the passes closes the file, and the body still reads again.
+     */
+    @Test
+    void ending_the_passes_closes_a_file_its_subscriber_abandoned(@TempDir Path tmp) throws Exception {
+        Path file = Files.write(tmp.resolve("blob"), new byte[1024 * 1024]);
+        FileBody body = FileBody.of(file);
+        Recorder abandoned = new Recorder(1);
+
+        body.subscribe(abandoned);
+        assertThat(abandoned.received.size()).isPositive().isLessThan(1024 * 1024);
+        body.endPasses();
+
+        assertThat(abandoned.completed).isFalse();
+        Recorder again = new Recorder(Long.MAX_VALUE);
+        body.subscribe(again);
+        assertThat(again.received.size()).isEqualTo(1024 * 1024);
+        assertNotOpen(file);
+    }
+
     @Test
     void an_empty_file_completes_with_nothing_sent(@TempDir Path tmp) throws Exception {
         Path file = Files.write(tmp.resolve("empty"), new byte[0]);

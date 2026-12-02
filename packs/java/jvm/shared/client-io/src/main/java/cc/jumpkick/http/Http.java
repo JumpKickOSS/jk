@@ -784,10 +784,17 @@ public final class Http {
         return put(uri, HttpRequest.BodyPublishers.ofByteArray(body), headers);
     }
 
-    /** PUT with a repeatable body, including a streamed file range. */
+    /**
+     * PUT with a repeatable body, including a streamed file range: a {@link FileBody}'s file is
+     * closed when this returns or throws, whenever the client gets round to cancelling the body.
+     */
     public HttpResponse<byte[]> put(URI uri, HttpRequest.BodyPublisher body, Map<String, String> headers)
             throws IOException, InterruptedException {
-        return sendUpload("PUT", uri, body, headers);
+        try {
+            return sendUpload("PUT", uri, body, headers);
+        } finally {
+            if (body instanceof FileBody file) file.endPasses();
+        }
     }
 
     /** As {@link #put}, the body streamed from {@code file} with a fixed Content-Length. */
