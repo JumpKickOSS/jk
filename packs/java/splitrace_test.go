@@ -10,11 +10,21 @@ import (
 )
 
 // raceTest writes its own name to a file the other race class writes too, relative to the working
-// directory the split's test JVMs share, waits, and reads it back: in two JVMs at once the second
-// writer wins and the first fails, as assertj-core's two converter tests race on
-// target/convert-junit-assertions-to-assertj-test-temp-file.txt.
+// directory the split's test JVMs share, and reads it back, as assertj-core's two converter tests
+// race on target/convert-junit-assertions-to-assertj-test-temp-file.txt. Between the write and the
+// read it waits, bounded, until the other class has written too (its marker file), so whenever the
+// two run in different JVMs of the same run they collide, however far apart those JVMs started:
+// the second writer wins and the first fails. Waiting holds this class's JVM, so a JVM that started
+// late still pulls the other class while this one waits. Alone (a rerun, a JVM of its own after
+// the others) or after the other in the same JVM, the wait runs out and the class passes. Each
+// removes the other's marker once it saw it, and its own when the wait ran out: the next run
+// starts with none.
 func raceTest(name string) string {
-	return `package com.example;
+	other := "RaceTwoTest"
+	if name == other {
+		other = "RaceOneTest"
+	}
+	return fmt.Sprintf(`package com.example;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -22,18 +32,29 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
 
-class ` + name + ` {
+class %[1]s {
     @Test
     void readsBackWhatItWrote() throws Exception {
-        Path shared = Path.of("target", "race-file.txt");
-        Files.createDirectories(shared.getParent());
-        Files.writeString(shared, "` + name + `");
-        Thread.sleep(3000);
-        assertEquals("` + name + `", Files.readString(shared));
+        Path dir = Path.of("target", "race");
+        Files.createDirectories(dir);
+        Path shared = dir.resolve("shared.txt");
+        Path mine = dir.resolve("%[1]s.wrote");
+        Path theirs = dir.resolve("%[2]s.wrote");
+        Files.writeString(shared, "%[1]s");
+        Files.writeString(mine, "");
+        long until = System.nanoTime() + %[3]dL * 1_000_000_000L;
+        while (!Files.exists(theirs) && System.nanoTime() < until) Thread.sleep(20);
+        if (!Files.deleteIfExists(theirs)) Files.deleteIfExists(mine);
+        assertEquals("%[1]s", Files.readString(shared));
     }
 }
-`
+`, name, other, raceWaitSeconds)
 }
+
+// raceWaitSeconds bounds a race class's wait for the other: longer than a loaded machine takes to
+// start the split's second test JVM (more than 3 s on a 4-vCPU CI runner), and paid in full by a
+// class that runs alone.
+const raceWaitSeconds = 15
 
 // splitFixture is the fixture with enough test classes for the cold split's two JVMs (one per 40
 // test sources) and the two race classes.

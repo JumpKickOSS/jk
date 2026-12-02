@@ -20,9 +20,14 @@ func TestJavaSplitRaceSaidAndCounted(t *testing.T) {
 		write(t, filepath.Join(dir, "src/test/java/com/example/"+name+".java"),
 			"package com.example;\n\nimport org.junit.jupiter.api.Test;\n\nclass "+name+" {\n    @Test\n    void passes() {}\n}\n")
 	}
-	for _, name := range []string{"RaceOneTest", "RaceTwoTest"} {
-		// Each appends its name to a log, waits and expects to find only its own: two at once both fail.
-		write(t, filepath.Join(dir, "src/test/java/com/example/"+name+".java"), `package com.example;
+	for _, name := range [][2]string{{"RaceOneTest", "RaceTwoTest"}, {"RaceTwoTest", "RaceOneTest"}} {
+		// Each appends its name to a log and expects to find only its own: two at once both fail.
+		// Between the append and the read it waits, bounded, until the other has appended too (its
+		// marker), so the two collide whenever they run in different test JVMs, however far apart
+		// those started (a wait holds its JVM, so a late one still pulls the other class); alone or
+		// one after the other in a JVM, the wait runs out and the class passes. Each removes the
+		// other's marker once seen, and its own when the wait ran out: the next run starts with none.
+		write(t, filepath.Join(dir, "src/test/java/com/example/"+name[0]+".java"), fmt.Sprintf(`package com.example;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -32,21 +37,27 @@ import java.nio.file.StandardOpenOption;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
-class `+name+` {
+class %[1]s {
     @Test
     void seesOnlyItself() throws Exception {
-        Path log = Path.of("target", "race-log.txt");
-        Files.createDirectories(log.getParent());
+        Path dir = Path.of("target", "race");
+        Files.createDirectories(dir);
+        Path log = dir.resolve("log.txt");
+        Path mine = dir.resolve("%[1]s.wrote");
+        Path theirs = dir.resolve("%[2]s.wrote");
         try {
-            Files.writeString(log, "`+name+`\n", StandardOpenOption.CREATE, StandardOpenOption.APPEND);
-            Thread.sleep(3000);
-            assertEquals(List.of("`+name+`"), Files.readAllLines(log));
+            Files.writeString(log, "%[1]s\n", StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+            Files.writeString(mine, "");
+            long until = System.nanoTime() + 15_000_000_000L;
+            while (!Files.exists(theirs) && System.nanoTime() < until) Thread.sleep(20);
+            if (!Files.deleteIfExists(theirs)) Files.deleteIfExists(mine);
+            assertEquals(List.of("%[1]s"), Files.readAllLines(log));
         } finally {
             Files.deleteIfExists(log);
         }
     }
 }
-`)
+`, name[0], name[1]))
 	}
 	r := firstJavaBuild(t, e, dir, "test")
 	out := r.stdout + r.stderr
