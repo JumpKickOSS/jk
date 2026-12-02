@@ -1,6 +1,7 @@
 #!/bin/sh
 # Puts the packages the Java tests' fixtures use (javatest.FixturePackages: commons-lang3, JUnit
-# Jupiter and its launcher, Lombok, their parents and BOMs) and the closure of the Kotlin 2.4.21
+# Jupiter and its launcher, Lombok, their parents and BOMs), Groovy 6.0.0 (the Groovy fixtures'
+# one dependency, which also compiles them) and the closure of the Kotlin 2.4.21
 # compiler the Kotlin fixtures build with into a build home's store, by having its pinned Java jk
 # build a one-class Java project and a one-file Kotlin project that declare them. Then prints the
 # variables a `go test ./e2e ./packs/java/...` takes them from (one VAR=value per line). The tests
@@ -16,7 +17,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 dir=${1:?usage: test-seed.sh <build home>}
 buildenv=$("$here/build-home.sh" "$dir")
 dir=$(cd "$dir" && pwd)
-if [ ! -f "$dir/.test-seeded-2" ]; then
+if [ ! -f "$dir/.test-seeded-3" ]; then
     p=$dir/tmp/test-seed
     rm -rf "$p"
     mkdir -p "$p/src/main/java/fx" "$p/src/test/java/fx"
@@ -29,6 +30,7 @@ java = 25
 [dependencies]
 commons-lang3 = "3.21.0"
 jspecify = { group = "org.jspecify", version = "1.0.0" }
+groovy = { group = "org.apache.groovy", version = "6.0.0" }
 
 [provided-dependencies]
 lombok = "1.18.48"
@@ -62,6 +64,6 @@ EOF
     (cd "$p" && env $buildenv "$dir/jkhome/bin/jk" build >&2)
     # shellcheck disable=SC2086
     (cd "$k" && env $buildenv "$dir/jkhome/bin/jk" build >&2)
-    : > "$dir/.test-seeded-2"
+    : > "$dir/.test-seeded-3"
 fi
 printf 'JK_HOME=%s\nJK_STORE_DIR=%s\nJK_M2_LOCAL=%s\n' "$dir/jkhome" "$dir/jkhome/store" "$dir/m2/repository"
