@@ -88,8 +88,8 @@ type sessionPlan struct {
 var sessionPlans = map[string]sessionPlan{
 	// 1.7 million cases: the same package of guava-tests in both arms.
 	"guava": {refTest: []string{"-pl", "!guava-gwt", "test", "-Dtest=com/google/common/base/*Test.java", "-Dsurefire.failIfNoSpecifiedTests=false"},
-		jkTest:  []string{"-m", "guava,guava-testlib,guava-tests", "-S", "com.google.common.base"},
-		bounded: "tests bounded to com.google.common.base (Surefire -Dtest=com/google/common/base/*Test.java; jk test -S com.google.common.base)"},
+		jkTest:  []string{"-m", "guava,guava-testlib,guava-tests", "-S", "com.google.common.base.*Test"},
+		bounded: "tests bounded to com.google.common.base's *Test classes (Surefire -Dtest=com/google/common/base/*Test.java; jk test -S 'com.google.common.base.*Test')"},
 	// The scoreboard's Gradle build is every project's assemble; jk builds the members it tests.
 	"mockito": {refBuild: []string{":mockito-core:assemble"}},
 	"hoplite": {refBuild: []string{":hoplite-core:assemble", ":hoplite-yaml:assemble", ":hoplite-json:assemble", ":hoplite-toml:assemble"}},

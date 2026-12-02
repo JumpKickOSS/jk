@@ -10,6 +10,7 @@
 #
 #   --run   the subtests (default: every project): -run 'TestSessionSeries/<regex>$'
 #   --arms  one arm only (JK_E2E_SESSION_ARMS)
+#   --redo  run again arms already recorded for this tip (JK_E2E_SESSION_REDO=1)
 #   --name  the scratch directory on the box, /var/tmp/<name> (default session-series)
 #   --out   where fetch puts the results (default /var/tmp/series-results/<tip>)
 #   --work  the work directory's name under the scratch (default work-<tip>): give an earlier run's
@@ -31,7 +32,7 @@
 set -euo pipefail
 
 cmd=${1:-}; shift || true
-host="" run="" arms="" name=session-series out="" workname=""
+host="" run="" arms="" name=session-series out="" workname="" redo=""
 while [ $# -gt 0 ]; do
 	case "$1" in
 	--run) run="$2"; shift 2 ;;
@@ -39,12 +40,13 @@ while [ $# -gt 0 ]; do
 	--name) name="$2"; shift 2 ;;
 	--out) out="$2"; shift 2 ;;
 	--work) workname="$2"; shift 2 ;;
-	-h|--help) sed -n '2,34p' "$0"; exit 0 ;;
+	--redo) redo=1; shift ;;
+	-h|--help) sed -n '2,35p' "$0"; exit 0 ;;
 	-*) echo "unknown option $1" >&2; exit 2 ;;
 	*) host="$1"; shift ;;
 	esac
 done
-case "$cmd" in start|status|fetch|clean) ;; *) sed -n '2,34p' "$0"; exit 2 ;; esac
+case "$cmd" in start|status|fetch|clean) ;; *) sed -n '2,35p' "$0"; exit 2 ;; esac
 [ -n "$host" ] || { echo "usage: $0 $cmd <ssh-host>" >&2; exit 2; }
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -132,6 +134,7 @@ export JK_E2E_SESSION=$scratch/$workname JK_E2E_NETWORK=1 JK_E2E_SESSION_TIP=$ti
 export JK_E2E_MAVEN=$scratch/apache-maven-3.9.11 JK_E2E_JDKS=$scratch/jdks
 export JK_E2E_SESSION_LOCK=/var/tmp/jkd-heavy.lock
 ${arms:+export JK_E2E_SESSION_ARMS=$arms}
+${redo:+export JK_E2E_SESSION_REDO=1}
 unset JK_HOME JK_STORE_DIR
 export TMPDIR=$scratch/tmp
 mkdir -p \$TMPDIR
