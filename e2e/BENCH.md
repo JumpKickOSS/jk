@@ -6541,3 +6541,97 @@ no dev code; it passed 3 of 3 alone under `-race -short`) and passed on a rerun 
 cold 37.8 s (load 8.3), no-op 0.117 s, settled no-op 0.086 s (plan 17 ms), body edit 0.39 s, ABI
 edit 10.7 s (load 7.1): within the last entries' 36.7–37.3 / 0.10–0.14 / 0.41–0.45 / 10.1–10.6 s
 but for the cold build and ABI edit, 0.5 s and 0.1 s above at a load of 7–8.
+
+## Branch `exrerun`: the pre-tag re-check on main `23314cbb` (2026-12-02, worker exrerun, JK-C6CFR)
+
+jk, jkd and the Java pack built from `23314cbb` (pack assembled in a private build home seeded as
+`scripts/ci/gate.sh` says). Scenarios through `TestJavaDayOneExamples`, one subtest per scenario
+from a clean private home (stores copied from the machine's, Maven Central allowed), one run each:
+the Docker-free ones of (a) on the first quiet box (loads 1–5, host-wide), the three Docker ones
+and all of (b) on the workstation under the heavy lock (loads 2–14). Counted as section 8 of
+`docs/parity-audit.md` counts (a program that asks for its arguments, a database `jk dev` would
+start, two-frontends' "pick one with -m", javafx's `DISPLAY`).
+
+**(a) jk-examples upstream `main` (`22a9034`, pins at jk 0.53.0), as a user has it:** every
+workspace `jk migrate`d (the documented path: old manifests and locks stop every verb naming it),
+then lock, build, test, run and the scenario's checks. The two `setup.sh` scenarios (netty,
+nowinandroid) make a git checkout their overlay changes; `jk migrate` refuses its uncommitted
+changes and names `--allow-dirty`, which the harness now passes for such a checkout (the first run,
+without it, failed netty at the refusal; run by hand as a user would, setup, `jk migrate
+--allow-dirty`, `./run.sh`: 40 members built in 17.3 s).
+
+**(b) the held branch `go-0.70.0`** (`ff5c57c`, already on `22a9034`: the rebase is a no-op), each
+workspace's committed Go-format lock as it is; jk-plugin with the plugin SDK 0.70.0 that
+`scripts/release/rehearse.sh` staged (served from a `file://` directory through
+`JK_OFFICIAL_REPO_URL`, which the harness now passes to a test's daemon), the SDK the release will
+publish but built from this tree as a snapshot.
+
+| | previous (`examples2` + `snapnames`, projected) | (a) upstream main | (b) held `go-0.70.0` |
+|---|---|---|---|
+| pass every check | 47 of 49 | **47 of 49** | 44 of 49 |
+| refused as documented | 2 (hello-compose, nowinandroid) | 2 (the same) | 2 (the same) |
+| fail | 0 | 0 | 3 |
+
+(a) differs from the previous count in nothing: the projection holds on a full run. netty: its
+check (`./run.sh`) passes; the harness's extra build-with-tests fails UDT's `basicEcho` byte count
+as before. hotel-reservations' repeat `jk test -g` still reruns `backend/rest`'s integration suite
+(10.1 s, then 11.0 s) and `backend/contract`'s guard (0.17 s); quarkus-rest, test/migrations and
+`jk test -s e2e` replay (JK-A61NN).
+
+(b)'s three failures are the held branch's, all from locks an earlier Go jk wrote before branches
+`pins` and `migrate`'s fixes, which this jk reads as up to date (the lock's `[inputs]` digest
+covers the manifests, not what the pack computes from them):
+
+| scenario | (b) failure | cause | remedy, tried here |
+|---|---|---|---|
+| 01-start/kotlin-cli | `serialization-cli: not built: … kotlin-serialization-compiler-plugin-embeddable:2.4.21 is not pinned by digest in jk-lock.toml: run jk lock` | the lock predates compiler-plugin pins; `jk lock` (and `jk lock -F`) say "up to date" and pin nothing | the `[inputs]` line removed, `jk lock` relocks conservatively: rows added, no version moved; builds |
+| 06-production/hotel-reservations | `jk test -g`: `ClassNotFoundException: org.postgresql.Driver` in `backend/rest`'s integration suite | the held lock has no `postgresql` runtime row for `backend/rest` (a fresh migration, (a), has it) | the same relock adds it |
+| 05-recipes/plugins/jk-plugin | hello-plugin: `cannot find symbol class ProtocolWriter` in `cc.jumpkick.plugin.protocol` | the branch moved the SDK pin to 0.70.0 without the source change: `ProtocolWriter` is `cc.jumpkick.plugin.ProtocolWriter` since jk 0.60 (`docs/parity-audit.md` section 10); the consumer's pin `d4868d0c…` is the jar built against 0.53.0 | the import changed, the jar rebuilt and the consumer's pin moved to its digest (after the SDK is served) |
+
+The held branch also leaves netty's and nowinandroid's `overlay/` in the old format (their
+checkouts migrate with `--allow-dirty`, as above). Not rewritten here: the branch is the owner's
+to push after the release; its remedy is a re-run of `jk migrate` from upstream `main` with the
+released jk plus the plugin's import change.
+
+**The scoreboard on the tip** (`TestRealProjects`, Go jk only, traced, the first quiet box,
+2026-12-02 06:51–07:21 UTC, loads 3–6 with another worker's measurements on the same host; one run
+each; the reference columns are the committed table's, same kind of box): 17 of 18 build, guard
+green on all 17, graph answers as the table's. **mockito is refused at `jk import`**: "Android is
+not built by this release of JumpKick (the Android Gradle Plugin in build.gradle.kts,
+gradle/libs.versions.toml, mockito-integration-tests/android-te…)" (`8ac1a5a8`, after the table's
+`60b6e0ed`): its root declares AGP `apply false` and `settings.gradle.kts` includes the Android
+test project only when `ANDROID_HOME` or `local.properties` is present, so Gradle never evaluates
+Android on such a machine; the static scan refuses the whole build anyway.
+
+| project | build -S | test (passed/failed/skipped), wall, tree peak | guard | the table's (`60b6e0ed`) test wall / peak; reference |
+|---|---|---|---|---|
+| commons-lang | 29.4 s | 85478/9/15 (Maven's 9 too), 94.6 s, 2,310 MiB | pass | 95.1 s / 2.2 GiB; Maven 167.2 s / 2.3 GiB |
+| commons-text | 18.6 s | 1832/0/6, 22.3 s, 2,403 MiB | pass | 16.8 s / 2.3 GiB; Maven 27.8 s / 3.0 GiB |
+| commons-io | 25.1 s | 6274/0/26, 204.1 s, 594 MiB | pass | 168.2 s / 0.7 GiB; Maven 297.9 s / 0.6 GiB |
+| commons-collections | 18.2 s | 17949/0/82, 62.2 s, 1,568 MiB | pass | 58.0 s / 1.5 GiB; Maven 119.1 s / 1.7 GiB |
+| gson | 13.4 s | 4631/2/19 (JPMS `ModuleTest`, as the table), 15.6 s, 1,104 MiB | pass | 14.8 s / 1.0 GiB; Maven 9.1 s / 0.5 GiB |
+| jackson-core | 5.9 s | 1472/0/2, 22.6 s, 1,587 MiB | pass | 18.3 s / 1.6 GiB; Maven 29.2 s / 2.2 GiB |
+| assertj | 28.6 s | 20504/0/45, 62.2 s, 2,558 MiB | pass | 54.3 s / 2.3 GiB; Maven 60.0 s / 3.2 GiB |
+| guava | 50.1 s | 1723780/0/519, 439.7 s, 4,296 MiB | pass (0.8 s) | 588.8 s / 3.6 GiB; Maven 474.2 s / 4.4 GiB |
+| spring-petclinic | 18.8 s | 77/0/3, 10.7 s, 790 MiB | pass | 10.3 s / 0.8 GiB; Maven 16.5 s / 0.9 GiB |
+| quarkus-getting-started | 21.5 s | 2/0/0, 5.1 s, 642 MiB | pass | 5.3 s / 0.6 GiB |
+| mockito | **refused at import** | — | — | 46.5 s / 1.3 GiB; Gradle 72.9 s / 5.0 GiB |
+| hoplite | 29.8 s | 263/4/0 (Gradle's 4 too), 18.6 s, 2,117 MiB | pass (0.9 s) | 17.3 s / 2.1 GiB; Gradle 22.1 s / 3.1 GiB |
+| spock-example | 3.9 s | 40/0/0, 3.4 s, 495 MiB | pass | 2.4 s / 0.6 GiB |
+| cobra, go-sqlite3, sentry-go, caddy, helm | 5.8, 41.0, 11.5, 47.7, 52.1 s | 402/0/0; 78/0/0; 561/2/1; 605/59/0; 1364/0/13 (red where `go test` is) | pass | as the table (go-sqlite3 was 77/0/1) |
+
+**Release checks without the key:** `scripts/release/rehearse.sh` (no jk-java checkout, so no
+`hosting.sh` step) printed `REHEARSAL PASSED`; `TestOneVersion`, `jk-dist notices -check`, `go mod
+tidy` (no change), `TestHostJDKTable` with the network (the pin is Adoptium's newest 25,
+25.0.5.1+2), `TestJavaFirstRunNoJDK` pass; both installers name one key. The one daily CI run
+(`c2bdfea4`, 2026-12-01) failed: on Linux every e2e test refused its own child environment
+(`XDG_CONFIG_HOME` under the runner's temporary directory, which lies under its home): fixed in the
+harness here and reproduced both ways with a home above the temporary directory; Windows `checks`
+failed in `fstamp`, `osfile`, `journal`, `gopack`, `mcp/tools`, `pack` and three e2e tests (short
+8.3 temp paths, mode bits), not re-run on this commit; the pack's own suite failed `jk-io` once.
+
+**Gate** (`scripts/ci/gate.sh assemble guard checks suites selfhost`, tip `e346524e`, the
+workstation, load 4–16): all passed (assemble 5 s, guard 61 s, checks 193 s, suites 303 s,
+self-host 71 s). Self-host at load 9.6: cold 37.0 s (tree peak 1,998 MiB), no-op 0.105 s (tree
+peak 1,420 MiB), settled no-op 0.086 s (721 MiB), body edit 0.42 s, ABI edit 10.5 s (load 7.8):
+within the last entries' ranges.

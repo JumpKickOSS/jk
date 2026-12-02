@@ -60,6 +60,13 @@ rows, 1–8 on the Go rows, the higher ones their own compiles); the reference J
 (`JK_E2E_SCOREBOARD_TRACE=1`). **Every cell is one run**: a single run on one machine at low load
 says where to look, not that a few-percent difference is real. No harness change on this branch.
 
+**Re-run on main `23314cbb`** (Go jk only, the first quiet box, 2026-12-02; `e2e/BENCH.md`, "Branch
+`exrerun`"): 17 of 18 build and the rest of each row holds (test counts as below; guava's test
+wall 439.7 s, under Maven's 474.2 s). **mockito no longer imports**: the Android refusal
+(`8ac1a5a8`) reads its root's `apply false` declaration of the Android Gradle Plugin and its
+Android test project, which `settings.gradle.kts` includes only when an Android SDK is configured,
+and refuses the whole build.
+
 Go jk cells: import, `build -S`, `test --continue` (passed/failed/skipped, then the reference's),
 the usages answer, `jk guard`. Walls and peaks are the test step's: Go jk / reference / Java-only
 jk, the one-minute load in brackets; † marks a failing step (it did a different amount of work).
