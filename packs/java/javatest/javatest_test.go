@@ -147,6 +147,25 @@ func TestSeed(t *testing.T) {
 			}
 		})
 	}
+	// The pack's own tests the other way round: only their switch lets them go on.
+	for _, tc := range []struct {
+		env  string
+		skip bool
+	}{{"JK_E2E_NETWORK", true}, {"JK_PACK_JAVA_NETWORK", false}} {
+		t.Run("local/"+tc.env, func(t *testing.T) {
+			t.Setenv("JK_E2E_NETWORK", "")
+			t.Setenv("JK_PACK_JAVA_NETWORK", "")
+			t.Setenv(tc.env, "1")
+			skipped = ""
+			func() {
+				defer func() { _ = recover() }()
+				SeedLocal(ft, t.TempDir(), []string{pkg, "org/example/absent/2.0"})
+			}()
+			if (skipped != "") != tc.skip {
+				t.Errorf("SeedLocal, %s=1: skipped %v, want %v (%s)", tc.env, skipped != "", tc.skip, skipped)
+			}
+		})
+	}
 }
 
 // A package jk keeps only in its store (repos/<id>/, Maven's layout; jk writes no ~/.m2) is

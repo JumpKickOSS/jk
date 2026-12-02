@@ -112,6 +112,20 @@ type Stores struct {
 // is taken from the store's repositories (repos/<id>/), where jk keeps what it fetched. Nothing is linked: the private copies share no file with the real stores.
 func Seed(t testing.TB, dir string, packages []string) Stores {
 	t.Helper()
+	return seed(t, dir, packages, jkdFetches())
+}
+
+// SeedLocal is Seed for the pack's own tests (packs/java), which resolve through local files
+// unless JK_PACK_JAVA_NETWORK=1: it skips when packages are missing whatever JK_E2E_NETWORK says.
+// CI's network job sets JK_E2E_NETWORK=1 for the e2e suite and runs these beside it; under Seed
+// the JUnit 4 tests went on and failed to resolve junit:junit offline.
+func SeedLocal(t testing.TB, dir string, packages []string) Stores {
+	t.Helper()
+	return seed(t, dir, packages, os.Getenv("JK_PACK_JAVA_NETWORK") == "1")
+}
+
+func seed(t testing.TB, dir string, packages []string, fetches bool) Stores {
+	t.Helper()
 	if packages == nil {
 		packages = FixturePackages
 	}
@@ -160,7 +174,7 @@ func Seed(t testing.TB, dir string, packages []string) Stores {
 		}
 	}
 	if len(missing) > 0 {
-		if !jkdFetches() {
+		if !fetches {
 			t.Skipf("the fixtures' packages are not all on this machine (offline tests cannot fetch them); missing:\n  %s", strings.Join(missing, "\n  "))
 		}
 		// An e2e run that may reach the network (a clean machine, a fresh CI runner): jkd fetches them.

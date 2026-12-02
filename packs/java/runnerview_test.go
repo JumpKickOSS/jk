@@ -25,7 +25,7 @@ var junit4Packages = []string{
 func setupJUnit4(t *testing.T) (pack.Descriptor, string) {
 	t.Helper()
 	d, home := setup(t)
-	stores = javatest.Seed(t, t.TempDir(), append(slices.Clone(javatest.FixturePackages), junit4Packages...))
+	stores = javatest.SeedLocal(t, t.TempDir(), append(slices.Clone(javatest.FixturePackages), junit4Packages...))
 	return d, home
 }
 

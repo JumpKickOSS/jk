@@ -128,7 +128,7 @@ func setup(t *testing.T) (pack.Descriptor, string) {
 	if home == "" {
 		t.Skip("no JDK 25 or later (JAVA_HOME or ~/.jdks)")
 	}
-	stores = javatest.Seed(t, t.TempDir(), nil)
+	stores = javatest.SeedLocal(t, t.TempDir(), nil)
 	return d, home
 }
 
