@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -100,6 +101,13 @@ func TestPathArgumentsJudgedAsTheKernelWalksThem(t *testing.T) {
 		t.Skip("no links here:", err)
 	}
 	cl, _ := r.client(t, "http", nil)
+	if runtime.GOOS == "windows" {
+		// Windows drops `..` by the text before it walks: l/../secret is <workspace>/secret there.
+		if res := cl.Tool("run", map[string]any{"dir": r.dir, "action": "logs", "log": "l/../secret"}); res.IsError && strings.Contains(res.Text, "refused") {
+			t.Fatalf("the workspace's own file, as Windows opens l/../secret: %q", res.Text)
+		}
+		return
+	}
 	if res := cl.Tool("run", map[string]any{"dir": r.dir, "action": "logs", "log": "l/../secret"}); !res.IsError || !strings.Contains(res.Text, "refused") {
 		t.Fatalf("a log through a link and back up: %q", res.Text)
 	}
@@ -141,6 +149,20 @@ func TestImportIsRefusedOnTheAgentChannelUnlessTheOperatorAllowsIt(t *testing.T)
 		}
 		if want := map[bool]int{false: 0, true: 2}[allow]; calls != want {
 			t.Errorf("allow %v: the backend was asked %d times, want %d", allow, calls, want)
+		}
+	}
+}
+
+// joinPath keeps one separator style: a Windows dir's target uses backslashes throughout.
+func TestJoinPathSeparators(t *testing.T) {
+	for _, tc := range [][3]string{
+		{`C:\ws`, "svc/api", `C:\ws\svc\api`},
+		{`C:\ws\`, `svc\api`, `C:\ws\svc\api`},
+		{"/ws", "svc/api", "/ws/svc/api"},
+		{"/ws/", `C:\abs`, `C:\abs`},
+	} {
+		if got := joinPath(tc[0], tc[1]); got != tc[2] {
+			t.Errorf("joinPath(%q, %q) = %q, want %q", tc[0], tc[1], got, tc[2])
 		}
 	}
 }

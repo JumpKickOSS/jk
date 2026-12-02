@@ -227,6 +227,7 @@ func joinPath(dir, p string) string {
 	sep := "/"
 	if strings.Contains(dir, `\`) && !strings.Contains(dir, "/") {
 		sep = `\`
+		p = strings.ReplaceAll(p, "/", sep) // one separator in a Windows path (svc/api: svc\api)
 	}
 	return strings.TrimRight(dir, `/\`) + sep + p
 }
