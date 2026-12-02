@@ -2594,6 +2594,20 @@ go alone on the runner); the batteries, network and self-host jobs were skipped 
 compile outlasting 30 s in the java job (0.6 s here, 3.7 s on four loaded CPUs); its next failure
 logs jkd's log.
 
+**The third run's failures (branch `cired3`, JK-Z41VH, 2026-12-02).** Run 46868603249 on
+`95f7a529` (`e2e/BENCH.md`, "Branch `cired3`"): `TestRepository`'s nested build ran the
+repository's tests at go's ten minutes a package, and on 4 vCPUs the nested e2e package and the
+whole-tree graph tests timed out (it now runs them as the checks do, `-short`, with 25 minutes); a
+PUT's file stayed open until the HTTP client got round to cancelling the body (product: `Http.put`
+now ends the body's passes itself); the pack suite's settings boundary left the settings property
+unset between classes, so a late read reached the runner's `~/.m2/settings.xml`; the batteries'
+/proc watcher missed a JVM caught between fork and exec; the pack's own offline tests went on under
+the network job's `JK_E2E_NETWORK`. The self-host gate on a hosted runner now holds jkd to the
+Java-only jk building the same tree in the same job (`TestSelfHostJavaOnly`), by the workstation
+budgets' ratios; the absolute walls stay the workstation gate's. Still unexplained: the Windows
+runner's first Go build, 66 s against go's 16 s there, while a Windows 11 box on four CPUs shows
+14.8 against 14.2; the next run logs where the job's time goes.
+
 **jk-examples at its upstream main; Android refused (branch `examples2`, worker S68, JK-QD2T3,
 JK-SEGFA, 2026-12-01).** `TestJavaDayOneExamples` runs each scenario in a subtest of its own from a
 clean private home, runs an upstream checkout's `setup.sh` when the network is allowed (netty and

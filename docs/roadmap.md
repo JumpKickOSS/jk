@@ -568,8 +568,13 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   with a short-name TEMP, where the whole e2e suite passes. The macOS e2e job had run nothing and
   passed (bash 3.2). Branch `cired2`: the follow-up run's failures were test bounds and timings
   on loaded runners and a workflow that skipped the self-host gate when one java-job test failed;
-  a slow Kotlin compile on CI is still unexplained. CI green on the tagged commit is still to be
-  shown by a run.
+  a slow Kotlin compile on CI is still unexplained. Branch `cired3`: the third run's failures were
+  a nested build's go test timeouts, a PUT that left its file open until the HTTP client cancelled
+  (fixed in the product), test-harness gaps (a settings boundary, a /proc watcher, an offline seed
+  under the network job), and self-host budgets meant for the 24-core workstation; on a hosted
+  runner the self-host gate now compares jkd with the Java-only jk on the same runner. The Windows
+  runner's first Go build (66 s against go's 16 s) is unexplained and keeps its e2e job red. CI
+  green on the tagged commit is still to be shown by a run.
 - **Release engineering: partly.** Done and run here: LICENSE, NOTICE, SECURITY.md (three gaps
   closed at the integration: downgrade protection, the signing passphrase, pprof; three more on
   `safety`: MCP path confinement, decisions for outward jobs with an allow-list on `POST /api/jobs`,
