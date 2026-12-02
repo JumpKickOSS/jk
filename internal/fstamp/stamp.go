@@ -40,6 +40,9 @@ func Of(path string, fi fs.FileInfo) Stamp {
 
 // Stat stats path (following links) and stamps it.
 func Stat(path string) (Stamp, fs.FileInfo, error) {
+	if s, fi, ok := statFast(path); ok {
+		return s, fi, nil
+	}
 	fi, err := os.Stat(path)
 	if err != nil {
 		return Stamp{}, nil, err
