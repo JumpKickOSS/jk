@@ -292,3 +292,27 @@ func TestWorkspaceThroughALinkIsTheSameWorkspace(t *testing.T) {
 		t.Error("two managers (two pack hosts) for one workspace")
 	}
 }
+
+// An install of a kind drops the binder's memos of that kind, so a soft request a newer line
+// served binds again to the install that now fits it (ticket JK-SXAGQ); other kinds keep theirs.
+func TestToolchainInstallForgetsTheKindsBindings(t *testing.T) {
+	p, err := New(Config{Home: t.TempDir(), HelperDir: t.TempDir(), InProcess: []InProcessPack{fakeInProcess("built")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close(context.Background())
+	key := func(kind string) string { return strings.Join([]string{"java", kind, "17", "false", "", ""}, "\x00") }
+	p.bindings[key("jdk")] = protocol.BoundToolchain{Toolchain: "toolchain:jdk:temurin-25", Home: t.TempDir()}
+	p.bindings[key("node")] = protocol.BoundToolchain{Toolchain: "toolchain:node:22", Home: t.TempDir()}
+	p.unbound[key("jdk")] = 1
+	p.forgetBindings("jdk")
+	if _, ok := p.bindings[key("jdk")]; ok {
+		t.Error("the jdk binding was kept")
+	}
+	if _, ok := p.unbound[key("jdk")]; ok {
+		t.Error("the jdk request stays unbound")
+	}
+	if _, ok := p.bindings[key("node")]; !ok {
+		t.Error("another kind's binding was dropped")
+	}
+}

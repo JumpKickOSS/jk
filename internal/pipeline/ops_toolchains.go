@@ -217,6 +217,7 @@ func (p *Pipeline) toolchainInstall(ctx context.Context, in protocol.ToolchainsP
 	if inst.Managed && !before[inst.Identity] {
 		res.Changed = true
 		res.Notes = append(res.Notes, "installed "+inst.Token()+" into "+inst.Home)
+		p.forgetBindings(inst.Kind)
 	} else {
 		res.Notes = append(res.Notes, inst.Token()+" is installed already ("+inst.Source+")")
 	}
@@ -271,6 +272,35 @@ func (p *Pipeline) toolchainUninstall(ctx context.Context, in protocol.Toolchain
 		res.Changed = true
 	}
 	return res, nil
+}
+
+// forgetBindings drops the binder's memos of kind, after an install of it: a request a newer line
+// served (a soft request for 17 bound to 25 when no 17 was installed) binds again on the next plan,
+// to the install that now matches it best, rather than to what was there when the daemon first
+// bound it (ticket JK-SXAGQ: on the Mac, commons-text's tests stayed on 25 after jk installed 17,
+// until jkd restarted).
+func (p *Pipeline) forgetBindings(kind string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for k := range p.bindings {
+		if memoKind(k) == kind {
+			delete(p.bindings, k)
+		}
+	}
+	for k := range p.unbound {
+		if memoKind(k) == kind {
+			delete(p.unbound, k)
+		}
+	}
+}
+
+// memoKind is the kind a binder memo key (binder.memoKey) is for.
+func memoKind(key string) string {
+	parts := strings.SplitN(key, "\x00", 3)
+	if len(parts) < 2 {
+		return ""
+	}
+	return parts[1]
 }
 
 // forgetHome drops the binder's memo of a home that is gone.
