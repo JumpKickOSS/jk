@@ -10,7 +10,9 @@ import (
 // The port a program says it listens on: a host:port (or :port) first, else "port 8080". Shared
 // by jk dev (an application with no [dev] probe of its own) and MCP's run start.
 var (
-	hostPortRE = regexp.MustCompile(`(?:localhost|[0-9]{1,3}(?:\.[0-9]{1,3}){3}|\[[0-9a-fA-F:]*\]|\*|\s|^)?:([0-9]{2,5})\b`)
+	// A host (or a space, or the line's start) before the colon is required: a log line's
+	// timestamp (2026-12-01T19:14:29) names no port.
+	hostPortRE = regexp.MustCompile(`(?:localhost|[0-9]{1,3}(?:\.[0-9]{1,3}){3}|\[[0-9a-fA-F:]*\]|\*|\s|^):([0-9]{2,5})\b`)
 	portWordRE = regexp.MustCompile(`(?i)\bport\b\D{0,3}([0-9]{2,5})\b`)
 )
 
