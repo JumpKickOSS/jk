@@ -1286,7 +1286,10 @@ Go's fallback) never built. A usages answer counts only the packages that can us
 nested module that does not compile and does not import it no longer makes it incomplete), and a
 file the pack answers with an exact fragment holding no fact (a `_` directory) counts as one no
 build compiles. The pass a background refresh starts after a build yields to the workspace's
-builds (`graphsvc/yield.go`). Tests: `TestPlanVerbs`, `TestPlanActions`, `TestOutcomeExitCodes`,
+builds (`graphsvc/yield.go`), reads only what the builds compiled (`graph/extract` `background`:
+a nested module that is not a member waits for a question; JK-6NK8C, branch `goafter`: on
+sentry-go it compiled 17 nested modules' dependency trees after `jk test` had returned) and is
+listed by `jk status` ("Background") while it runs or waits. Tests: `TestPlanVerbs`, `TestPlanActions`, `TestOutcomeExitCodes`,
 `TestPlanPasses`, `TestMemberCgo`, `TestUsagesCompletenessPerPackage`, `TestNoFactsFileIsNoBuild`,
 `TestBackgroundPassYieldsToJobs`; the scoreboard's Go rows (`docs/scoreboard.md`). A question
 asked as a passing build or test ends waits for the exact pass over what it compiled
@@ -2790,6 +2793,19 @@ mentions AGP is refused, not scanned. Whole-build, naming the Android projects. 
 the same 23 manifests as with the refusal off and tests 2213/0/74; hoplite and spock-example
 unchanged. Tests: `GradleAndroidTest` (each form, Groovy and Kotlin DSL, the model, the fallback),
 `AndroidTest`, `TestJavaRefusesAndroid`, `TestJavaImportGradleAndroidDeclaredNotApplied`.
+
+**Nothing compiles after a Go verb returns** (branch `goafter`, worker goafter, 2026-12-02; ticket
+JK-6NK8C; `e2e/BENCH.md` "Branch `goafter`"). The session series saw go compiles under jkd after
+the last step: the graph refresh after a passing build ran the Go pack's exact pass over every
+module in the member's tree, and sentry-go's 17 nested modules (which no jk build compiles) cost
+85–91 s of CPU after `jk test` returned. A pass no question asked for now sends `graph/extract`
+`background` and the Go pack reads only the member's own module and nested modules whose answer
+holds (`gograph.Member.ExtractBuilt`); the rest is deferred, persisted, to the next question.
+`jk status` lists exact passes running or queued ("Background"; `BackgroundWork`). sentry-go
+after the verb: 2.3–2.8 s of CPU, at most one go process; the first question after it pays the
+rest (exact in 4.5 s, was 0.03 s). Tests: `TestGoNothingCompilesAfterTheVerbReturns`,
+`TestBackgroundPassLeavesTheColdRestToAQuestion`, `TestWorkListsThePasses`,
+`TestExtractBuiltLeavesNestedModules`, `TestStatus`.
 
 ## 9. Risks
 

@@ -6768,3 +6768,57 @@ spock-example, cobra, on `c776be0e`) agreed within 10 % except commons-text's Ma
 there, 158 s here at a start load of 4.8); it is kept as proof only.
 Results: `/var/tmp/series-results/final` (workstation).
 
+
+## Branch `goafter`: nothing compiles after a Go verb returns (2026-12-02, worker goafter, JK-6NK8C)
+
+**Cause.** The session series saw go compiles under jkd after a Go project's last step. They were
+the code graph's refresh after a passing build (`internal/front/anchors.go`: once the workspace is
+quiet, `graphsvc.Background` indexes and starts the exact pass), which ran after the verb had
+returned. The Go pack's pass type-checks every module in the member's tree, each with
+`go list -export -deps -test` (`gograph.Member`, eight modules at once); sentry-go holds 17 nested
+modules (`echo/`, `fiber/`, `gin/`, …) that `jk build` and `jk test` never compile, so the pass
+compiled their whole dependency trees from cold. No cancelled step was left running: go/packages
+already kills a cancelled go command's process group. go-sqlite3's `cc1` is the same pass (cgo).
+
+**Fix** (`094db0bb`, `49d62754`). A pass no question asked for sends `graph/extract`
+`background`: the Go pack reads the member's own module and a nested module whose last answer
+still holds, and leaves the rest, partial (`gograph.Member.ExtractBuilt`). The member is then
+deferred (tier mixed, its pass "waits for a question", persisted in the table) and the next
+question runs the rest. `daemon/status` lists the exact passes running or queued
+(`BackgroundWork`; `jk status`: "Background ... unasked: yields to builds").
+
+**Numbers.** The workstation (24 cores), a fresh private home per run, the series' Go steps without
+the edits (cold `jk build -S`, again, `jk test --continue`, again), go build cache emptied after a
+`go list -deps -test` warm-up. CPU is jkd's tree (its own and its reaped children's) from the last
+step's return until 30 s later; "toolchain" is go, compile, cgo, asm, link, vet or a C compiler
+under jkd, polled every 0.1 s.
+
+| project, load | arm | step walls (cold, again, test, again) | toolchain processes after return (most at once; last seen) | jkd CPU after return |
+|---|---|---|---|---|
+| sentry-go, 9–11 | main | 4.06, 0.01, 2.78†, 1.63† s | — | 85.0 s |
+| sentry-go, 9–11 | goafter | 4.07, 0.01, 2.74†, 1.63† s | — | 2.4 s |
+| sentry-go, 9–11 | main | 4.04, 0.01, 2.75†, 1.63† s | — | 91.2 s |
+| sentry-go, 9–11 | goafter | 4.06, 0.01, 2.77†, 1.63† s | — | 2.3 s |
+| sentry-go, 4–7 | main | 4.05, 0.01, 2.75†, 1.63† s | 43; 5.4 s | 90.8 s |
+| sentry-go, 4–7 | goafter | 4.12, 0.01, 2.93†, 1.69† s | 1; 0.6 s | 2.8 s |
+| sentry-go, 3–4 | main | — | 41; 4.5 s | 84.5 s |
+| sentry-go, 3–4 | goafter | — | 0; — | 2.3 s |
+| cobra, 8–12 (two rounds) | main | 2.53–2.57, 0.01, 1.72, 0.07–0.08 s | — | 1.6–1.7 s |
+| cobra, 8–12 (two rounds) | goafter | 2.52–2.54, 0.01, 1.68–1.70, 0.07 s | — | 1.7 s |
+| cobra, 2–3 | main / goafter | 2.52 / —, 0.01, 1.70, 0.07 s | 1; 0.1 s / 1; 0.1 s | 1.7 / 1.7 s |
+
+— not recorded (the first rounds' idle probe was wrong; their CPU is right). † sentry-go's own failing tests (exit 4), as in the series. Step walls are unchanged (the work was
+never in them). On this box the trailing work ended 4.5–5.4 s after the return; the series' 7-CPU
+box still had 20 processes at 5 s. cobra has no nested module: its pass (0.2 s, 1.7 s of CPU) is
+the member's own and remains, now listed by `jk status` while it runs.
+
+**Loss: the first question pays.** The rest of the pass now runs when a question comes. On
+sentry-go, after the steps and a daemon restart, the first `jk code status --refresh` answered
+exact in 4.48 s (main: 0.03 s, the pass having run in the background). A question waits at most
+`AnswerWait` and otherwise answers mixed, saying the pass runs.
+
+**Tests.** `TestGoNothingCompilesAfterTheVerbReturns` (e2e, Linux: a member and a nested module
+importing a 4,000-function package; fails on main: a compile of that package 0.36 s after
+`jk test` returned; passes in 13 s with the question at the end exact),
+`TestBackgroundPassLeavesTheColdRestToAQuestion` (typed and wire, and across a restart),
+`TestWorkListsThePasses`, `TestExtractBuiltLeavesNestedModules`, `TestStatus`.

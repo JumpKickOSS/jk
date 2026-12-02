@@ -534,7 +534,10 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   `JK_GO_CACHEPROG=1`, `go list` reads only the pack's fields and its answer survives body edits
   and scratch files, and a passed test step replays without go where the go command would answer
   every package `(cached)` itself (fix 58); cold walls within noise of the go command's (helm's build
-  +1.1 s in one run of two), third runs won, helm's second test run lost (tickets 71–75 left). The slots fix costs the self-host cold build on that 7-CPU box a median 4.3 s
+  +1.1 s in one run of two), third runs won, helm's second test run lost (tickets 71–75 left).
+  Branch `goafter` (JK-6NK8C): the graph refresh after a build no longer compiles nested modules
+  no build compiles once the verb has returned (sentry-go: 85–91 s of CPU after `jk test`, now
+  2.3–2.8 s); the first question pays that rest (4.5 s), and `jk status` lists the passes. The slots fix costs the self-host cold build on that 7-CPU box a median 4.3 s
   (71.6 against 67.3 s, three runs each, wide spread) for a 25–40% lower peak (`e2e/BENCH.md`).
 - **Kotlin and Groovy exact facts: done.** References bind across Java, Kotlin and Groovy
   (`TestJavaGraphKotlinExact`, `TestJavaGraphGroovyExact`); an edited Kotlin file is compiled by

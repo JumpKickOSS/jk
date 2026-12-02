@@ -8,7 +8,9 @@ JumpKick the workbench is four things around one daemon.
 command starts it. It holds the jobs, the build journal, a content-addressed cache with an action
 cache, the toolchain store and the code graph. Every `jk` verb is a request to it.
 
-- `jk status` (or `jk daemon status`): the daemon, its jobs, memory and endpoints.
+- `jk status` (or `jk daemon status`): the daemon, its jobs, memory and endpoints, and its
+  background work ("Background": the code graph's type-checked passes running or queued; one no
+  question asked for yields to builds and reads only what they compiled).
 - `jk daemon stop` waits for jobs; `--now` cancels them. `jk daemon restart`.
 - The log is `<home>/daemon/jkd.log`. `jk doctor` checks the install.
 - A private `JK_HOME` gives a sandbox its own daemon, cache and store.
