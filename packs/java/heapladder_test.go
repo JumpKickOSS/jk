@@ -34,7 +34,9 @@ class BigTest {
 `
 
 // midTest holds 500 MiB in arrays of 256 KiB, small enough for G1 to keep in ordinary regions (a
-// 1 MiB array is humongous and takes two regions): it runs out at 384 MiB and fits in 768 MiB.
+// 1 MiB array is humongous and takes two regions): it runs out at 384 MiB and fits in 768 MiB. The
+// arrays are filled with random bytes: macOS's memory compressor keeps pages of zeros in next to
+// nothing, and the footprint jk remembers there (phys_footprint) said 78 MiB for 500 MiB of them.
 const midTest = `package com.example;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -47,7 +49,14 @@ class BigTest {
     @Test
     void holdsFiveHundredMiB() {
         held = new byte[2000][];
-        for (int i = 0; i < held.length; i++) held[i] = new byte[256 << 10];
+        java.util.SplittableRandom random = new java.util.SplittableRandom(1);
+        for (int i = 0; i < held.length; i++) {
+            held[i] = new byte[256 << 10];
+            for (int j = 0; j < held[i].length; j += 8) {
+                long r = random.nextLong();
+                for (int k = 0; k < 8; k++) held[i][j + k] = (byte) (r >>> (8 * k));
+            }
+        }
         assertEquals(2000, held.length);
     }
 }
