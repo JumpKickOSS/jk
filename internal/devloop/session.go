@@ -72,6 +72,9 @@ type BuildResult struct {
 	Noop bool
 	// Failure says why the build did not succeed; "" when it did.
 	Failure string
+	// Config says the failure is the project's configuration (nothing to run, a manifest error):
+	// on the session's first build it ends the session, as no save of a source would mend it.
+	Config bool
 }
 
 // Config is one session.
@@ -286,6 +289,7 @@ func (s *session) loop(ctx context.Context, cancel context.CancelCauseFunc) erro
 		go s.watch(ctx)
 	}
 	var program *protocol.RunCommand
+	built := false // the first build has answered
 	appWanted := false
 	front := s.frontDoors()
 	readyOnce := false // dev-ready said once (a front-door sidecar's session says it once)
@@ -301,8 +305,12 @@ func (s *session) loop(ctx context.Context, cancel context.CancelCauseFunc) erro
 		switch m := m.(type) {
 		case msgBuild:
 			building = false
+			first := !built
+			built = true
 			switch {
 			case ctx.Err() != nil:
+			case first && m.res.Failure != "" && m.res.Config:
+				return &Failure{Msg: "jk dev cannot start: " + m.res.Failure}
 			case m.res.Failure != "":
 				if a := s.current(); a != nil {
 					s.note(fmt.Sprintf("build failed: %s; the app keeps running (pid %d)", m.res.Failure, a.p.PID()))

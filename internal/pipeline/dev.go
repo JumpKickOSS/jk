@@ -51,12 +51,22 @@ func (p *Pipeline) dev(ctx context.Context, job *daemon.Job, emit func(protocol.
 		Env: newJobEnv(job.Request.Env, p.cfg.Env()).withoutSecrets(protocol.VerbDev).environ(),
 		Dir: job.Dir, Args: dr.Args, Debounce: dr.Debounce(),
 		Build: func(ctx context.Context, _ []string) devloop.BuildResult {
-			out, err := p.runVerb(ctx, job, "run", req, emit)
+			var firstErr string // the build's first error, for the session's note
+			out, err := p.runVerb(ctx, job, "run", req, func(e protocol.JobEvent) {
+				if d, ok := e.(*protocol.DiagnosticEvent); ok && d.Diagnostic.Severity == protocol.SeverityError && firstErr == "" {
+					firstErr, _, _ = strings.Cut(d.Diagnostic.Message, "\n")
+				}
+				emit(e)
+			})
 			switch {
 			case err != nil:
 				return devloop.BuildResult{Failure: err.Error()}
 			case out.Status != protocol.JobSucceeded:
-				return devloop.BuildResult{Failure: buildFailure(out)}
+				f := buildFailure(out)
+				if firstErr != "" {
+					f += " (" + firstErr + ")"
+				}
+				return devloop.BuildResult{Failure: f, Config: out.ExitCode == protocol.ExitConfig}
 			case out.Run == nil:
 				return devloop.BuildResult{Failure: "the build named no program to run"}
 			}

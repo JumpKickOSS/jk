@@ -614,3 +614,33 @@ func TestAppURLFromLoggedPort(t *testing.T) {
 	cancel()
 	<-done
 }
+
+// A first build that fails on the project's configuration ends the session (no save would mend
+// it); a later one is a failed build like any other.
+func TestConfigFailure(t *testing.T) {
+	h := newHarness(t)
+	h.onStart = func(p *fakeProc) { p.say("up") }
+	done := run(h, context.Background(), h.config(Spec{Sidecars: []Sidecar{patternCar("db", "up", false)}}))
+	<-h.built
+	h.builds <- BuildResult{Failure: "1 error (nothing to run: the node pack planned no program)", Config: true}
+	if err := <-done; err == nil || !strings.Contains(err.Error(), "jk dev cannot start: 1 error (nothing to run") {
+		t.Fatalf("Run = %v", err)
+	}
+	if got := h.logged(); got[len(got)-1] != "stopped sidecar db" {
+		t.Fatalf("log %q", got)
+	}
+
+	h = newHarness(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done = run(h, ctx, h.config(Spec{}))
+	<-h.built
+	h.builds <- BuildResult{Program: program()}
+	h.waitFor("ready", func() bool { return h.count(protocol.EvDevReady) == 1 })
+	h.changes <- []string{"jk.toml"}
+	<-h.built
+	h.builds <- BuildResult{Failure: "1 error (jk.toml: unknown key)", Config: true}
+	h.waitFor("the note", func() bool { return h.noted("the app keeps running") })
+	cancel()
+	<-done
+}
