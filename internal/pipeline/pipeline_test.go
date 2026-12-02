@@ -207,6 +207,11 @@ func TestNewAndNoWorkspace(t *testing.T) {
 // (ticket JK-PVSP0: the first builds after an import wrote under the home's out/).
 func TestOutputRootFollowsTheManifest(t *testing.T) {
 	home, root := t.TempDir(), t.TempDir()
+	// The pipeline names a workspace by its real path (macOS's temporary directory is under /var).
+	root, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("JK_CEILING_DIRECTORIES", filepath.Dir(root))
 	marked := fakeInProcess("marked")
 	marked.Descriptor.NativeFiles = []protocol.NativeFile{{Pattern: "marked.build", Role: "marker"}}

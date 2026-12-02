@@ -953,9 +953,7 @@ func (s *Service) resolve(ctx context.Context, dir string) (Workspace, *wsState,
 	if err != nil {
 		return Workspace{}, nil, err
 	}
-	// One state per directory however it is spelled (the pipeline's Source answers the real path
-	// already; another Source may not).
-	w.Root = osfile.RealPath(root)
+	w.Root = filepath.Clean(root)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {
@@ -976,7 +974,17 @@ func (s *Service) Indexed(root string) bool {
 	if err != nil {
 		return false
 	}
-	root = osfile.RealPath(root) // as resolve keys it
+	// The pipeline's Source names a workspace by its real path (pipeline.workspace), so a root an
+	// asker spells through a link is that state too.
+	for _, r := range []string{filepath.Clean(root), osfile.RealPath(root)} {
+		if s.indexed(r) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Service) indexed(root string) bool {
 	s.mu.Lock()
 	st := s.ws[root]
 	s.mu.Unlock()
@@ -988,7 +996,7 @@ func (s *Service) Indexed(root string) bool {
 			return true
 		}
 	}
-	_, err = os.Stat(filepath.Join(s.stateDirOf(root), "table.json"))
+	_, err := os.Stat(filepath.Join(s.stateDirOf(root), "table.json"))
 	return err == nil
 }
 

@@ -545,7 +545,9 @@ func TestTwoMemberWorkspace(t *testing.T) {
 	if err := conn.Call(ctx, "project/info", protocol.ProjectInfoParams{Dir: filepath.Join(dir, "app")}, &info); err != nil {
 		t.Fatal(err)
 	}
-	if info.Name != "duo" || info.WorkspaceRoot != dir || len(info.Members) != 2 || len(info.Packs["go"]) == 0 {
+	// The daemon names a workspace by its real path (macOS's temporary directory is under /var).
+	real, _ := filepath.EvalSymlinks(dir)
+	if info.Name != "duo" || info.WorkspaceRoot != real || len(info.Members) != 2 || len(info.Packs["go"]) == 0 {
 		t.Errorf("project/info %+v", info)
 	}
 }
