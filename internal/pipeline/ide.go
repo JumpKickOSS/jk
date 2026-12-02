@@ -60,12 +60,13 @@ func (p *Pipeline) sync(ctx context.Context, dir string, offline, bind bool) (*s
 	}
 	req := pack.PlanRequest{Verb: "lock", Members: members, Bind: b, BindResolved: bind,
 		Locks: locks, ResolveModes: modes, Offline: offline, ResolveOnly: true, Request: &protocol.BuildRequest{Offline: offline}}
+	// The packs are asked next (ide/model), after the toolchains are bound and the packages laid
+	// down, either of which may take longer than a host's idle bound (a download): each host is
+	// held from before the plan until then, so the host asked is the one that read the members.
+	out.release = holdAll(ctx, mgr, members)
 	plan, err := mgr.Plan(ctx, req)
 	if err == nil {
-		// The packs are asked next (ide/model), after the packages are laid down: each host is
-		// held until then, and a host the plan cache answered for, or one that idled out since,
-		// must hold the members it read.
-		out.release = holdAll(ctx, mgr, plan)
+		// A host the plan cache answered for must hold the members it read.
 		err = primeAll(mgr, plan)
 		if errors.Is(err, pack.ErrStalePlan) {
 			req.NoCache = true
@@ -123,14 +124,14 @@ func planWidening(ctx context.Context, mgr *pack.Manager, w *workspace.Workspace
 	}
 }
 
-// holdAll holds the host of every pack whose members the plan holds (pack.Host.Hold) and returns
-// what lets go of them all. A host that cannot be held is left to the calls that follow, which
-// start it and say why when they cannot.
-func holdAll(ctx context.Context, mgr *pack.Manager, plan *pack.Plan) func() {
+// holdAll holds the host of every pack of members (pack.Host.Hold) and returns what lets go of
+// them all. A host that cannot be held is left to the calls that follow, which start it and say
+// why when they cannot.
+func holdAll(ctx context.Context, mgr *pack.Manager, members []pack.Member) func() {
 	var releases []func()
 	seen := map[string]bool{}
-	for _, id := range sortedPacks(plan.Members) {
-		pk := plan.Members[id].Pack
+	for _, m := range members {
+		pk := m.Pack
 		if seen[pk] {
 			continue
 		}
