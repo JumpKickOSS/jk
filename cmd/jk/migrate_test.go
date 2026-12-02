@@ -9,6 +9,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"jumpkick.build/jk/internal/osfile"
 )
 
 // fakeRewriterEnv makes this test binary act as a pack's manifest rewriter (pack.json "migrate"):
@@ -209,7 +211,7 @@ func TestMigrateLockThroughJkLock(t *testing.T) {
 	writeTree(t, ws, map[string]string{"jk.toml": "name = \"ws\"\nold = true\n", "jk-lock.toml": oldLock})
 	h := migrateHarness(t)
 	code := h.run("migrate", ws)
-	if len(h.d.submits) != 1 || h.d.submits[0].Verb != "lock" || h.d.submits[0].Dir != ws {
+	if len(h.d.submits) != 1 || h.d.submits[0].Verb != "lock" || h.d.submits[0].Dir != osfile.LongPath(ws) {
 		t.Fatalf("no jk lock job in the workspace: %+v", h.d.submits)
 	}
 	if code == 0 || !strings.Contains(h.out.String(), "the manifests are rewritten; jk-lock.toml is not") {

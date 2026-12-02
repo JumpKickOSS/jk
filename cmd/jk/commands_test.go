@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/cli/output"
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/rpc"
 	"jumpkick.build/jk/protocol"
 )
@@ -122,7 +123,7 @@ func TestConfigReachesTheRequest(t *testing.T) {
 	writeFile(t, filepath.Join(ws, "jk.toml"), "[config]\noffline = true\nforce = \"yes\"\ndir = \"sub\"\n")
 	h.run("build")
 	r := h.d.submits[0]
-	if !r.Build.Offline || !r.Build.Force || r.Dir != filepath.Join(ws, "sub") {
+	if !r.Build.Offline || !r.Build.Force || r.Dir != osfile.LongPath(filepath.Join(ws, "sub")) { // a short-name TEMP is spelled out
 		t.Errorf("request %+v dir %s", r.Build, r.Dir)
 	}
 	if code := h.run("build", "-j", "x"); code != 64 || !strings.Contains(h.err.String(), "option -j/--jobs takes a whole number") {
