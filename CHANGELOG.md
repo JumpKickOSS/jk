@@ -113,6 +113,10 @@ results). A repository with a `go.mod` needs no `jk.toml`.
   5 s after the last step. `jk status` lists such passes. The cost: the first graph question
   afterwards runs the rest (sentry-go's first `jk code status --refresh` 4.5 s, was 0.03 s), or
   answers mixed within its wait and says the pass is running.
+- A Java member's dependency resolve no longer fails when a POM it waits for was being read by a
+  read that is then cancelled (the end of another solve cancels its read-ahead): it failed with
+  `resolving <member>: java.lang.InterruptedException` (seen twice on loaded 4-CPU CI runners);
+  it now reads the POM itself. A resolve jkd cancels ends as cancelled, not as a member's error.
 
 **Refused in this release**, each stopping before any work with a message that says so:
 - Android: a member with an `[android]` table, `jk import` of a Gradle build that Gradle would

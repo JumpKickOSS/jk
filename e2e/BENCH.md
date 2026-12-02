@@ -7059,3 +7059,24 @@ stands where it is public by design (`NOTICE`, the Authenticode signer CN in two
 `docs/design/release.md`); `packs/java/jvm/jk.toml:28` names the developer id (the owner's
 question, open); 46 mentions of the workstation's checkout layout (`~/src/oss/jk-java` and the
 like, no account name) in 22 files, most in `docs/design/cutover.md`.
+
+## Branch `interrupt`: a resolve failed with another solve's interrupt (2026-12-02, worker interrupt, JK-JN5SS item 1)
+
+CI's network job, twice on 4-vCPU runners: `TestJavaGraphGroovyExact`'s first build failed with
+`resolving gfacts: java.lang.InterruptedException at java.base/java.util.concurrent.CompletableFuture.reportGet(CompletableFuture.java:430)`
+(run 46982358949, attempt 1), and earlier `TestJavaSaysWhatItDoesNotBuild/build_logic` with
+`resolving app: null` (the same exception before `6af4b89a` named its class).
+
+| what | finding |
+|---|---|
+| who interrupts | `PrefetchPool.quiesce`: a PubGrub solve's end interrupts its read-ahead workers. A worker walking a POM owns that POM's process-wide walk (`EffectivePomBuilder.IN_FLIGHT`); a second solve asking for the same POM (a lock's main and test graphs run at once; other requests share the host) waits on that walk. The owner, interrupted in its HTTP send (`HttpClientImpl.send` → `CompletableFuture.reportGet:430`), completed the walk with its `InterruptedException`, and `awaitShared` rethrew it on the waiter, whose thread nobody interrupted. A `$/cancel` of another request reaches the same path |
+| proof | `QuiesceSharedWalkTest` (resolver): a source's read-ahead held at a parent POM's fetch, a second source joins the walk, the first quiesces. On the unchanged `EffectivePomBuilder` it fails with exactly CI's text, `java.lang.InterruptedException @ CompletableFuture.reportGet(CompletableFuture.java:430)`, every run (3 of 3); after, it passes in every run (3, the gate's pack suite among them). `EffectivePomInterruptedOwnerTest` (io): the owner interrupted directly, the same before (1 of 1 fail) and after (pass) |
+| fix (`b169d7ec`, `4019223c`) | a waiter whose owner's walk ended in an interrupt (`SingleFlight.interrupted`, as `MavenRepo`'s and the metadata cache's flights already did) walks the POM itself; a BOM expansion that ended so is built in-line; a KMP lookup's waiter looks again itself when the winner's answer is not definite (it took a plain-Maven guess silently); a `deps/resolve` jkd cancelled ends as cancelled, not as a member's error |
+| the 853 s | not a hang: `javaEnvWith` takes a JVM slot (`jvmSlots`, 3) after `t.Parallel`, and Go counts that wait in the test's time; every Java test in that job reports 837–946 s |
+
+Gate on `4019223c` (`scripts/ci/gate.sh`, build home `/var/tmp/orch/buildhome`): guard rc 0;
+packtests rc 0 (63 s, load 16); `go test ./e2e ./packs/java/...` rc 0 (371 s, load 5–12);
+`checks.sh` with `JK_CHECKS_SKIP_E2E=1` rc 0; `TestSelfHostJavaTree` passed at load 3.6: cold 37.2 s,
+tree peak 2,253 MiB (last 37.5 s, 2,042 MiB; earlier runs 1,998–2,380 MiB; one run), no-op
+0.106 s, ABI edit 10.4 s. Not done: the network e2e under load, before and after (the race needs a
+POM fetched over the network while another solve waits; the seeded stores here hold them).
