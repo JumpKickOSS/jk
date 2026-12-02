@@ -424,11 +424,15 @@ jobs:
       - name: Seed the tests' stores
         shell: bash
         run: packs/java/test-seed.sh "$JK_PACK_BUILD_HOME" | tee -a "$GITHUB_ENV"
+      # --slow for TestReleaseShipsJavaPack, which needs the pack. The slow job builds and graphs
+      # this repository (TestRepository, TestCodeGraphOnRepository): here they ran a second time
+      # beside the whole network suite on four vCPUs (load 20): a nested build of 23 minutes and
+      # a first graph answer over its budget, where the slow job took 12 minutes and 9.4 s.
       - name: End-to-end suite with the network
         shell: bash
         env:
           JK_E2E_NETWORK: "1"
-        run: scripts/ci/e2e.sh --slow -v -skip '^TestJava(Quarkus|Hibernate|JavaFX|Lint|ThirdPartyPlugin|Grails|Plugin)'
+        run: scripts/ci/e2e.sh --slow -v -skip '^TestJava(Quarkus|Hibernate|JavaFX|Lint|ThirdPartyPlugin|Grails|Plugin)|^TestRepository$|^TestCodeGraphOnRepository$'
 
   # jk's own Java tree built through jkd (TestSelfHostJavaTree), its metrics held to
   # e2e/perf-budgets.toml. A hosted runner is not the workstation the budgets were set on: the
