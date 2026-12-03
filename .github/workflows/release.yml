@@ -19,17 +19,26 @@
 #    serves the version (the site is uploaded by hand, scripts/release/upload-site.sh), unless
 #    JK_SITE_UPLOAD_COMMAND lets this job upload it.
 # 4. verify: verify-release.yml against the site, when publish uploaded it.
+#
+# A rehearsal runs the build job alone, the same steps on the same runner, so it fails where the
+# release's would: on request (workflow_dispatch, at the ref asked for) or on a tag
+# v<version>-rehearsal<anything>. Its version is packs/java/jvm/jk.toml's, the Java pack is a
+# snapshot build (JK_RELEASE_SNAPSHOT_PACK=1, jk-dist sdk -allow-snapshot), and nothing leaves the
+# job: every artifact upload, the authenticode, publish and verify jobs and their environments are
+# skipped by an explicit condition on the event, never by a missing secret
+# (docs/design/release.md, "Rehearsing the release workflow").
 name: release
 
 on:
   push:
-    tags: ["v[0-9]+.[0-9]+.[0-9]+*", "!v0.0.0-signtest.*"] # sign-check.yml takes the rehearsal tags
+    tags: ["v[0-9]+.[0-9]+.[0-9]+*", "!v0.0.0-signtest.*"] # sign-check.yml takes the signtest tags
+  workflow_dispatch: # always a rehearsal
 
 permissions:
   contents: read
 
 concurrency:
-  group: release
+  group: ${{ (github.event_name == 'workflow_dispatch' || contains(github.ref_name, '-rehearsal')) && 'release-rehearsal' || 'release' }}
   cancel-in-progress: false
 
 env:
@@ -42,6 +51,8 @@ jobs:
     timeout-minutes: 90
     permissions:
       contents: read
+    env:
+      REHEARSAL: ${{ github.event_name == 'workflow_dispatch' || contains(github.ref_name, '-rehearsal') }}
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
@@ -58,9 +69,20 @@ jobs:
           distribution: temurin
           java-version: "25"
       - id: version
-        name: Version from the tag
+        name: Version from the tag (a rehearsal's from packs/java/jvm/jk.toml)
         shell: bash
-        run: echo "version=${GITHUB_REF_NAME#v}" >>"$GITHUB_OUTPUT"
+        run: |
+          set -euo pipefail
+          if [ "$REHEARSAL" = true ]; then
+            v=$(sed -n 's/^version = "\(.*\)"$/\1/p' packs/java/jvm/jk.toml)
+            echo "::notice title=Rehearsal::the build job of release $v at $GITHUB_REF_NAME ($GITHUB_SHA): a snapshot pack, nothing signed, published or uploaded"
+            # The Java pack is a release build only from a clean checkout of the tag v$v.
+            echo "JK_RELEASE_SNAPSHOT_PACK=1" >>"$GITHUB_ENV"
+          else
+            v=${GITHUB_REF_NAME#v}
+          fi
+          [ -n "$v" ] || { echo "::error::no version"; exit 1; }
+          echo "version=$v" >>"$GITHUB_OUTPUT"
       # Built from packs/java/jvm by the released Java jk its .jk/ci pins (version and SHA-256),
       # downloaded into a private build home: no installed jk.
       - name: Assemble the Java pack
@@ -81,7 +103,11 @@ jobs:
         shell: bash
         env:
           VERSION: ${{ steps.version.outputs.version }}
-        run: go run ./internal/release/cmd/jk-dist sdk -version "$VERSION" -out "$RUNNER_TEMP/repo" -manifest "$RUNNER_TEMP/jk-repo-$VERSION.sha256" -existing https://jumpkick.build/repo
+        run: |
+          set -euo pipefail
+          snapshot=()
+          [ "$REHEARSAL" = true ] && snapshot=(-allow-snapshot)
+          go run ./internal/release/cmd/jk-dist sdk -version "$VERSION" -out "$RUNNER_TEMP/repo" -manifest "$RUNNER_TEMP/jk-repo-$VERSION.sha256" -existing https://jumpkick.build/repo "${snapshot[@]}"
       - name: Build, twice, and compare
         shell: bash
         env:
@@ -95,19 +121,46 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: go run ./internal/release/cmd/jk-dist windows-exes -site "$RUNNER_TEMP/site" -version "$VERSION" -out "$RUNNER_TEMP/windows-exes"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      # What the runbook's step 8 checks in the log, checked here for the release and the
+      # rehearsal alike: the six archives, the pack archive, the SDK's file list, SHA256SUMS, at
+      # least eight executables for Authenticode.
+      - name: What was built
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/site/$VERSION"
+          ls -l "$d"
+          for f in SHA256SUMS "jk-pack-java-$VERSION.tar.gz" "jk-repo-$VERSION.sha256" jk.rb jk.json \
+            "jk-$VERSION-linux-amd64.tar.gz" "jk-$VERSION-linux-arm64.tar.gz" "jk-$VERSION-darwin-amd64.tar.gz" \
+            "jk-$VERSION-darwin-arm64.tar.gz" "jk-$VERSION-windows-amd64.zip" "jk-$VERSION-windows-arm64.zip"; do
+            [ -s "$d/$f" ] || { echo "::error::no $f"; exit 1; }
+          done
+          n=$(find "$RUNNER_TEMP/windows-exes" -type f -iname '*.exe' | wc -l)
+          [ "$n" -ge 8 ] || { echo "::error::$n Windows executables, want at least 8"; exit 1; }
+          {
+            echo "### jk $VERSION built$([ "$REHEARSAL" = true ] && echo ' (rehearsal: nothing uploaded)')"
+            echo '```'
+            cat "$d/SHA256SUMS"
+            echo '```'
+          } >>"$GITHUB_STEP_SUMMARY"
+      - if: env.REHEARSAL != 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: unsigned-site
           path: ${{ runner.temp }}/site
           if-no-files-found: error
           retention-days: 30
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - if: env.REHEARSAL != 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: repo
           path: ${{ runner.temp }}/repo
           if-no-files-found: error
           retention-days: 90
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - if: env.REHEARSAL != 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-unsigned
           path: ${{ runner.temp }}/windows-exes
@@ -118,6 +171,7 @@ jobs:
   # Azure actions on the build's executables.
   authenticode:
     needs: build
+    if: github.event_name == 'push' && !contains(github.ref_name, '-rehearsal') # never in a rehearsal
     runs-on: windows-2022
     timeout-minutes: 30
     environment: artifact-signing # tags v* only; its federated credential is this repository's
@@ -234,6 +288,7 @@ jobs:
 
   publish:
     needs: [build, authenticode]
+    if: github.event_name == 'push' && !contains(github.ref_name, '-rehearsal') # never in a rehearsal
     runs-on: ubuntu-latest
     timeout-minutes: 45
     environment: release # a person approves; the release key is this environment's secret
@@ -313,7 +368,7 @@ jobs:
 
   verify:
     needs: [build, publish]
-    if: needs.publish.outputs.site == 'uploaded'
+    if: github.event_name == 'push' && !contains(github.ref_name, '-rehearsal') && needs.publish.outputs.site == 'uploaded'
     permissions:
       contents: read
       attestations: read

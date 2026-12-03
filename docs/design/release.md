@@ -4,8 +4,10 @@ Status (2026-12-02): 0.70.0 is released (2026-12-02; `docs/plan.md` Status); 0.7
 with the same runbook, steps 8–15. Steps 1–7 of the runbook
 are done (the key, the GitHub environments and secrets, the public key in the installers and the
 binaries, Authenticode rehearsed on GitHub). `scripts/release/rehearse.sh` runs steps 8–15 here
-against a local file server standing in for jumpkick.build, with a throwaway key (results in the
-runbook below). The Java pack's jars are their own archive, fetched on first use; the plugin SDK
+against a local file server standing in for jumpkick.build, with a throwaway key, and updates the
+real previous release (its published binary, verified) to the candidate (results in the runbook
+below). The release workflow's build job can be rehearsed on GitHub without publishing
+("Rehearsing the release workflow"). The Java pack's jars are their own archive, fetched on first use; the plugin SDK
 is published with the release into jumpkick.build/repo; the Homebrew formula and the Scoop manifest
 are generated from the signed `SHA256SUMS`, for a tap and a bucket that do not exist yet.
 
@@ -491,8 +493,10 @@ key: every key moves file to file, by redirection or a file copy, and copies are
 without being read.
 
 1. **O**: merge this branch to `main`; CI (`ci.yml`) green on the merge.
-2. **O**: the rehearsal, `scripts/release/rehearse.sh /var/tmp/release-rehearsal <jk-java checkout>`
-   (prints `REHEARSAL PASSED`; removes nothing outside its scratch).
+2. **O**: the rehearsal, `flock /var/tmp/jkd-heavy.lock env JK_PACK_BUILD_HOME=/var/tmp/<dir>
+   scripts/release/rehearse.sh /var/tmp/release-rehearsal <jk-java checkout>` (prints
+   `REHEARSAL PASSED`; removes nothing outside its scratch), and the release workflow's build job
+   rehearsed on the commit ("Rehearsing the release workflow").
 3. **O**, on the signing host, the key, unseen, into a private directory (mode 700):
    ```
    umask 077; mkdir -p "$KEYDIR"
@@ -607,6 +611,41 @@ without being read.
     - Then (0.70.0: push the prepared jk-examples branch, below, "jk-examples"), remove the clean homes,
       record the release in `docs/plan.md` Status.
 
+### Rehearsing the release workflow
+
+`release.yml` runs its build job alone, with nothing signed, published or uploaded, in two ways:
+- on request: `gh workflow run release.yml --repo JumpKickOSS/jk --ref <branch>`. GitHub offers
+  the dispatch only for a workflow whose file on the default branch has `workflow_dispatch`, and
+  runs the file as it is at `--ref`: after this change is on `main`, `--ref main` rehearses `main`'s
+  tip, and any branch that has the change can be named;
+- on a tag `v<version>-rehearsal<anything>` (`v0.70.2-rehearsal.1`), pushed like a release tag
+  on a commit that has this change; delete it afterwards (`git push origin :refs/tags/<tag>`).
+  `rehearse.sh` never takes such a tag as the previous release.
+
+The build job is the release's own, on the same runner: the Java pack assembled, the checks, the
+plugin SDK staged, six platforms built twice and compared, the Windows executables taken out, and
+the files checked ("What was built": the six archives, `jk-pack-java-<v>.tar.gz`,
+`jk-repo-<v>.sha256`, `SHA256SUMS`, `jk.rb`, `jk.json`, at least eight executables). A rehearsal
+differs in three things only: its version is `packs/java/jvm/jk.toml`'s; the pack is a snapshot
+build (`JK_RELEASE_SNAPSHOT_PACK=1`, `jk-dist sdk -allow-snapshot`), since only a checkout of the
+tag `v<v>` builds the release's; and its three artifact uploads, the `authenticode`, `publish` and
+`verify` jobs (and with them the `artifact-signing` and `release` environments and every secret)
+are skipped by a condition on the event (`workflow_dispatch`, or a ref name containing
+`-rehearsal`), never by a missing secret. Its concurrency group is `release-rehearsal`, so it never
+queues behind or ahead of a release.
+
+Run it and watch it:
+```
+gh workflow run release.yml --repo JumpKickOSS/jk --ref main
+gh run list --repo JumpKickOSS/jk --workflow release.yml --event workflow_dispatch --limit 1   # the id
+gh run watch <id> --repo JumpKickOSS/jk --exit-status
+gh run view <id> --repo JumpKickOSS/jk --log | grep -E 'build.sh: reproducible|Rehearsal|jk-pack-java-|jk-repo-'
+```
+It passes when the build job is green (its wall time well inside the job's 90 minutes: note it), its
+log says `build.sh: reproducible` and its summary lists `SHA256SUMS` with the six archives, the pack
+archive and `jk-repo-<v>.sha256`, the run shows `authenticode`, `publish` and `verify` as skipped,
+no deployment appears on the repository's environments page, and the run has no artifacts.
+
 ### What only the real release proves
 
 The rehearsal cannot show these; each is checked at its step above:
@@ -683,7 +722,15 @@ On the commit to be tagged, before step 8:
       three OSes, the Java job, the pack's suite, the batteries, the self-host perf gate), run on
       request on this commit: `gh workflow run ci.yml --repo JumpKickOSS/jk --ref main`.
 - [ ] **The rehearsal** passes on the commit: `scripts/release/rehearse.sh /var/tmp/<scratch>` prints
-      `REHEARSAL PASSED`.
+      `REHEARSAL PASSED`, the real previous release updated to this one with its Java project's
+      `jk-guards.toml` and `jk-lock.toml` untouched.
+- [ ] **The release workflow's build job** passes on the commit as a rehearsal
+      (`gh workflow run release.yml --repo JumpKickOSS/jk --ref main`; "Rehearsing the release
+      workflow").
+- [ ] **The starter guard packs of the previous release are answered.** When the version moves,
+      `GuardPins.SAME_STARTER_PACKS_AS` (and `starterPacksShipped` in `packs/java/version_test.go`)
+      names the release before it whose rules are unchanged, or a project that release made fails
+      `jk guard` after the update (the rehearsal's update step shows it).
 - [ ] **The scoreboard and the examples re-run on the tip** (`e2e/BENCH.md`'s scoreboard, every
       jk-examples scenario), and the figures quoted in the notes are the committed ones.
 - [ ] **The host-name scrub of the benchmark documents** is done (`e2e/BENCH.md`, `docs/`): no private
