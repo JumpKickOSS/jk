@@ -311,9 +311,24 @@ Verified after publishing: the ed25519 signatures and every archive against `SHA
 workflow (disabled in the repository's settings), the Sigstore bundles checked with cosign, the
 macOS and Windows clean-home checks, the Homebrew tap and Scoop bucket, jk-examples' branch.
 
-**0.70.1 is being cut** from the commit that moves the tree's version to 0.70.1 (branch `bump`:
-`packs/java/jvm/jk.toml`, the pack host, the guard packs' pin, the plugin fixture, `CHANGELOG.md`'s
-`## 0.70.1`); what follows is what it carries.
+**Released: 0.70.1 (2026-12-03).** Tag `v0.70.1` on `dc90209e`, CI green on that commit (all
+thirteen jobs); the commits between the version bump and the tag change tests only (five that
+assumed work fits a product time budget or read state unlocked, found one per CI run on loaded
+runners). jumpkick.build/releases serves 0.70.1 and `latest/LATEST` names it; jumpkick.build/repo
+serves the plugin SDK 0.70.1 beside the older versions; the installers are unchanged from 0.70.0
+(the served `install.sh` is this tag's). Verified after publishing: the ed25519 signatures and
+every archive against `SHA256SUMS` (`scripts/release/verify.sh`, without cosign). From clean homes
+on Linux x86-64, macOS arm64 and Windows x86-64: the installer installs `jk 0.70.1`,
+`jk self update --check` says it is the latest, a module with `go 1.23` builds with no Go on PATH
+and no pack fetched (Linux and Windows download Go 1.27.4; the Mac found Homebrew's, so its
+download was not exercised), a Java project from `jk new` builds, tests and passes guard, and the
+Windows executables' Authenticode signatures are Valid. An update on each of the three: a home on
+0.70.0 with a `jk new` project (guard pack pinned at 0.70.0), `jk self update` says
+`Updated jk 0.70.0 -> 0.70.1` and fetches the pack's 0.70.1 files, then build, guard and test pass
+with `jk-guards.toml` and `jk-lock.toml` byte-identical. Not done: the `verify-release` workflow
+(disabled in the repository's settings), the Sigstore bundles checked with cosign, the Homebrew
+tap and Scoop bucket (the repositories do not exist yet), jk-examples' branch. What follows is
+what 0.70.1 carries.
 
 **For 0.70.1 (branch `oldgo`).** A Go module whose `go` line is older than 1.24 failed on
 a machine without a newer Go: 0.70.0 downloaded the line's last patch (1.23.12) and `go build -json`
