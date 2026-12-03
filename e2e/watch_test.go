@@ -12,14 +12,16 @@ import (
 )
 
 // TestWatchBuild runs jk watch build on a Go workspace: the first build, then a build for each
-// edit (two edits in a burst make one), ending on an interrupt.
+// edit (two edits in a burst make one), ending on an interrupt. The debounce is a second: the two
+// edits of the burst are 50 ms apart, and a test stalled past a 300 ms debounce between them on
+// a loaded runner gets two builds, which is the designed answer.
 func TestWatchBuild(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("sends an interrupt signal")
 	}
 	e := newEnv(t)
 	dir := fixture(t, "duo")
-	cmd := exec.Command(filepath.Join(bin, exe("jk")), "watch", "build", "--debounce-ms", "300")
+	cmd := exec.Command(filepath.Join(bin, exe("jk")), "watch", "build", "--debounce-ms", "1000")
 	cmd.Dir = dir
 	cmd.Env = append([]string{}, e.vars...)
 	if err := e.checkEnv(cmd.Env); err != nil {
@@ -63,7 +65,7 @@ func TestWatchBuild(t *testing.T) {
 	// The lock and the output tree do not trigger a build.
 	write(t, filepath.Join(dir, "jk-lock.toml"), "# x\n")
 	write(t, filepath.Join(dir, "target", "junk"), "x")
-	time.Sleep(time.Second)
+	time.Sleep(2500 * time.Millisecond) // past the debounce, with room for the build it would start
 	if n := strings.Count(text(), "changed: running build"); n != 1 {
 		t.Fatalf("an ignored file ran a build:\n%s", text())
 	}

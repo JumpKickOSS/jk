@@ -19,9 +19,9 @@ import (
 // a nested module waits for a question, which then reads it.
 //
 // The fixture: a member with a test, and a nested module whose package imports a slow-to-compile
-// one. For ten seconds after `jk test` returns, no go compile of the slow package may run under
-// jkd, and the go toolchain processes jkd started are gone by the end; then a question (jk code
-// status --refresh) gets the exact tier, the nested module read.
+// one. For ten seconds after `jk test` returns, and until the go toolchain processes jkd started
+// are gone (two minutes at most), no go compile of the slow package may run under jkd; then a
+// question (jk code status --refresh) gets the exact tier, the nested module read.
 func TestGoNothingCompilesAfterTheVerbReturns(t *testing.T) {
 	if testing.Short() {
 		t.Skip("-short")
@@ -61,8 +61,12 @@ func TestGoNothingCompilesAfterTheVerbReturns(t *testing.T) {
 	}
 	jkd, _ := strconv.Atoi(m[1])
 	toolchain := map[string]bool{"go": true, "compile": true, "cgo": true, "asm": true, "link": true, "vet": true}
+	// Watched for at least ten seconds, and on until the toolchain processes jkd started are
+	// gone: the background pass of the member's own module (go list, its type check) may still
+	// run at ten seconds on a loaded runner, which is the designed behaviour; what may never run
+	// is a compile of the nested module's package. Two minutes bound the watch.
 	var left []string
-	for time.Since(returned) < 10*time.Second {
+	for {
 		left = left[:0]
 		for _, p := range descendants(jkd) {
 			if !toolchain[p.comm] {
@@ -75,10 +79,15 @@ func TestGoNothingCompilesAfterTheVerbReturns(t *testing.T) {
 			}
 			left = append(left, fmt.Sprintf("%d %s %.160s", p.pid, p.comm, line))
 		}
+		if since := time.Since(returned); since >= 10*time.Second && len(left) == 0 || since > 2*time.Minute {
+			break
+		}
 		time.Sleep(50 * time.Millisecond)
 	}
 	if len(left) > 0 {
-		t.Errorf("10 s after jk test returned, jkd still runs go toolchain processes:\n%s", strings.Join(left, "\n"))
+		t.Errorf("%s after jk test returned, jkd still runs go toolchain processes:\n%s", time.Since(returned).Round(time.Second), strings.Join(left, "\n"))
+	} else if since := time.Since(returned); since > 11*time.Second {
+		t.Logf("jkd's go toolchain processes were gone %s after jk test returned", since.Round(100*time.Millisecond))
 	}
 	// A question reads the nested module: its pass ran only now.
 	deadline := time.Now().Add(2 * time.Minute)

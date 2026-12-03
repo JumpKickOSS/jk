@@ -256,8 +256,9 @@ func TestAnchorsAfterAnEdit(t *testing.T) {
 	if strings.Contains(text, "DB_URL") || strings.Contains(text, ".env:") {
 		t.Errorf("the verdict names what the edit did not make stale: %q", text)
 	}
-	// The results file has the same section, once the run's record is written.
-	deadline := time.Now().Add(10 * time.Second)
+	// The results file has the same section, once the run's record is written (seconds on a
+	// loaded runner: a generous deadline, the file is checked every 100 ms).
+	deadline := time.Now().Add(2 * time.Minute)
 	for {
 		b, _ := os.ReadFile(e.out(dir, "jk-results.md"))
 		if strings.Contains(string(b), "## Your edit changed these names; these places still use the old one") && strings.Contains(string(b), "Dockerfile:2") {

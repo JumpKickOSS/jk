@@ -376,7 +376,7 @@ class Parity%[1]dTest {
 	if r := firstJavaBuild(t, e, dir, "test"); r.code != 0 {
 		t.Fatalf("jk test, three cases a class: %s", r)
 	}
-	time.Sleep(2 * time.Second) // the graph's pass after a build
+	waitDaemonQuiet(t, e, 2*time.Minute) // the graph's pass after a build, before the baseline
 	write(t, count, fmt.Sprintf("%d\n", n/3))
 	pid := transport.ReadPID(transport.Paths(e.home))
 	base, cpu := daemonRSS(e.home), pidCPU(pid)
@@ -404,6 +404,32 @@ class Parity%[1]dTest {
 	if limit := caseGrowthLimit(n); growth > limit {
 		t.Errorf("jkd grew %s for %d cases (%.0f bytes per case), want at most %s", mib(growth), n, perCase, mib(limit))
 	}
+}
+
+// waitDaemonQuiet waits until jkd runs no job and no graph work (a pass or a refresh running;
+// a queued pass is not work) on three status reads in a row 200 ms apart (the refresh after a
+// build starts once the workspace has been quiet for 150 ms), at most limit, after which it says
+// so and goes on: what follows is a measurement, and a wait that never settles is in its log.
+func waitDaemonQuiet(t *testing.T, e *env, limit time.Duration) {
+	t.Helper()
+	start := time.Now()
+	for quiet := 0; quiet < 3; time.Sleep(200 * time.Millisecond) {
+		st := e.daemonStatus()
+		busy := len(st.Jobs) > 0
+		for _, b := range st.Background {
+			busy = busy || b.State == "running"
+		}
+		if !busy {
+			quiet++
+			continue
+		}
+		quiet = 0
+		if time.Since(start) > limit {
+			t.Logf("jkd still busy %v after the build: %d jobs, background %+v", limit, len(st.Jobs), st.Background)
+			return
+		}
+	}
+	t.Logf("jkd quiet %v after the build", time.Since(start).Round(100*time.Millisecond))
 }
 
 // caseGrowthLimit is how much jkd's resident set may grow for a run of n cases: 16 MiB of
