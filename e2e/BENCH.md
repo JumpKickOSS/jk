@@ -7255,3 +7255,46 @@ that pass had hashed `kept.jar`. The settle state now counts passes part way thr
 tightly) failed 53/100 on Linux and 51/100 on an arm64 Mac with the old wait, 0/100 with the new one;
 the real test alone passed 200/200 on the Mac before and after, with and without `-race` (the stale
 pass comes from earlier tests in the package run).
+
+## Branch `listcache`: `TestListCache` on Windows, and the stale plan behind it (2026-12-03, worker listcache)
+
+**The flake was a test masking a product defect.** The Go harness's `go list` cache (in the
+engine, `internal/gopack/listcache.go`) stamped go.mod, go.sum, every listed file and every package
+directory with its ancestors. The step "a Go file in it" wrote the first Go file into
+`lib/out/deep`, a directory with no Go file, then bumped `lib`'s time: only that bump made the
+cache list again. On Windows two bumps in one clock tick set the same time and the step failed
+(main's test binary: 4 of 50 runs on the Windows test host). Without the bump the step fails on
+Linux every time. In real use the first Go file in an existing Go-less directory (one or two levels
+below a package, at the module root, a test file only) moves that directory alone, so a running
+engine kept the old answer until it restarted.
+
+What it cost a user on 0.70.0 (built from main, private homes, a small module): `jk test -S
+example.com/m/lib/out/deep` of the new package answered "No tests to run", exit 0; `jk build` did
+not install a new `main` package in `tools/cmd` (it appeared after `jk daemon stop`); `jk run` plans
+from the same list. A plain `jk test` and `jk build` did run the new package's failing test and its
+compile error: their test step is `go test ./...`, keyed by the whole tree, so go found the package
+itself. Seen by the cache before and after: a new directory with a Go file below a package (the
+package directory moves), a test file added to a package, the last Go file removed. No file
+watcher feeds this cache (`fswatch` serves `jk watch` and `jk dev` only); a restarted engine lists
+afresh.
+
+**Fix.** The cache stamps every directory `./...` walks (not testdata, vendor, dot or underscore
+directories), Go-less ones too, and a nested module's root. A moved Go-less directory is checked by
+its listing (scratch files change nothing); a new Go-less directory under a moved one is stamped
+without a `go list`, one removed is dropped. A stamp that was racy when taken (written within the
+file system's timestamp step, `fstamp.RacyNow`, or after `go list` started) does not vouch: the
+directory's listing, the Go file's head, go.mod's content or an embedded directory's names are
+checked again. Windows needed this: the first fix still missed two cases there (a directory
+restamped in the same tick it changed).
+
+Tests: `TestListCacheSeesPackagesComeAndGo` (14 cases, no artificial times; 9 fail on main's
+cache), `TestListCacheChecksRacyStamps`, `TestListCache` without the masking bump and with strictly
+increasing bumps; e2e `TestGoPackageInGoLessDirectoryIsPlanned` (fails on main: "No tests to
+run", no binary; passes here). Linux: `-count=20` and `-race -count=20` of `TestListCache*` pass,
+the `./internal/gopack/...` suites pass. Windows test host (test binary cross-compiled, Go 1.27.3
+in a scratch directory, since removed): `TestListCache*` 50/50, the whole package passes.
+
+Cost on helm v3.19.0 (no-op `jk build -S`, 30 runs, twice, load 1.4–11): the cached `go.list`
+phase 679/691 → 716/724 µs median (+35 µs, about 5%: the extra stats of Go-less directories), the
+plan 2.31/2.31 → 2.44/2.42 ms, the wall 9 → 9 ms median. A real `go list` (engine restarted, 7 runs,
+twice) 223/227 → 226/221 ms: the walk after it is lost in the noise.

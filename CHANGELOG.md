@@ -46,6 +46,14 @@ build after it compiles and tests again: the Java pack's action keys name its ve
   `GRADLE_USER_HOME=$HOME/.gradle` and Maven's `user.home` set to `$HOME` (`MAVEN_OPTS`), unless
   you set `GRADLE_USER_HOME` or `MAVEN_OPTS` yourself; with an ordinary `HOME` nothing changes. The
   Gradle and Maven builds of a source dependency follow the same home.
+- **A Go package added in a directory that held no Go file was missed until the engine
+  restarted.** The first Go file written in an existing directory without one (a `tools/` or
+  `docs/` folder, a test's output directory, at any depth) moves only that directory, which the
+  engine's remembered `go list` answer did not watch: `jk test -S` of the new package answered "No
+  tests to run", `jk build` did not install a new command there, and `jk run` could not start it.
+  A plain `jk test` or `jk build` still ran the new package's tests, since go test lists the
+  module itself. The engine now watches every directory of the module that Go looks in, and
+  checks again a directory changed within the file system's timestamp step of being stamped.
 
 ## 0.70.0
 
