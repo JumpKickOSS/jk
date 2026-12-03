@@ -27,6 +27,22 @@ Not released yet: the heading becomes `## 0.70.1` with the version bump that rel
   always completes the lock, keeping every version and digest it holds and adding each missing pin,
   and `jk lock -F` asks the harness again instead of a remembered answer.
 
+- **`jk import settings.gradle.kts` (or `settings.gradle`) was refused** with "no pack imports
+  settings.gradle.kts". The Java-only jk imported a multi-project Gradle build from its settings
+  file; jk imports it again, the same as from the build script beside it, and a directory with
+  only a settings file is found without naming it.
+- **An Android project locked by jk 0.60 or earlier sent the user round after `jk migrate`**: the
+  old lock was kept, so `jk build` said to run `jk migrate`, `jk migrate` said to run `jk lock`,
+  and `jk lock` refused Android. When every member of a workspace is refused (Android is not built
+  by this release), converting the old lock now replaces it with this jk's, which pins nothing of
+  theirs (version control keeps the old one), and every verb gives the refusal. A failure to
+  resolve (offline, a conflict) still keeps the old lock.
+- **`jk gradle` and `jk mvn` wrote the account's `~/.gradle` and `~/.m2` under a private `HOME`**:
+  a JVM takes its home from the account, not from `HOME`. They now run with
+  `GRADLE_USER_HOME=$HOME/.gradle` and Maven's `user.home` set to `$HOME` (`MAVEN_OPTS`), unless
+  you set `GRADLE_USER_HOME` or `MAVEN_OPTS` yourself; with an ordinary `HOME` nothing changes. The
+  Gradle and Maven builds of a source dependency follow the same home.
+
 ## 0.70.0
 
 The first release of the Go JumpKick: the client `jk`, the daemon `jkd` and the `GOCACHEPROG`

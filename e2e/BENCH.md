@@ -7186,3 +7186,49 @@ store that resolved once it passes offline.
 
 Tests: e2e `TestJavaLockRestoresMissingPins` (fixture `langkotlinplugin`; fails on main: "jk lock called
 a lock missing the row up to date"), `internal/pipeline` `TestLockState` (`relock`).
+
+## Branch `impfix`: settings-file import, the Android migrate loop, and Gradle under a private home (2026-12-02, worker impfix, JK-ZRZPW, JK-YSST3, JK-BQD9D)
+
+Three 0.70.0 bugs from the jk-examples regeneration; no timing claim (none of the three is on a
+measured path).
+
+**JK-ZRZPW, `jk import settings.gradle.kts`.** jkd matches the file against the patterns the packs
+give the role `import`, and the Java pack gave `pom.xml` and `build.gradle*` only, though its
+importer (and the Java-only jk's `ImportCommand`) took a build root's settings file. The pack now
+also gives `settings.gradle*` (`PackHostMain.descriptor`; an import file has no digest, so locks and
+keys are unchanged). `TestJavaImportGradleBuild` imports from `settings.gradle.kts` with a real
+Gradle served on loopback; `TestJavaRefusesAndroid` refuses both spellings alike; `ToolProgramsTest`.
+jk-examples' `05-recipes/migrate/from-gradle` (copied out of the read-only clone, private `HOME`, no
+`GRADLE_USER_HOME` set): `jk build` 0, `jk gradle -q build --no-scan` 0, `reimport-check.sh
+settings.gradle.kts` 0 ("re-import matches every committed jk.toml"); main refused the import.
+
+**JK-YSST3, the loop.** hello-compose at jk-examples 22a9034 reproduced on main: `jk migrate` exit 1
+("run `jk lock` … the old lock is kept"), `jk build` exit 2 ("run `jk migrate`"), `jk lock` exit 1
+(the refusal). The conversion keeps the old lock unless some member resolved; with the only member
+refused nothing resolved, so the old lock stayed and stopped every other verb. **Decision**:
+converting an old lock where every member is refused replaces it with this jk's (empty of their
+pins, as a partial conversion already drops a refused member's), rather than making every verb plan
+first to find the refusal: the workspace then is in this jk's format, every verb reaches the pack's
+own refusal with no extra resolve, and the old lock is in version control (`jk migrate` refuses a
+dirty tree). A refusal is told from a failure by a neutral rule: an error whose code's kind is
+`unsupported` (`protocol.IsRefusal`; the Java pack's `java:unsupported`), naming a member's
+manifest; offline or a conflict still keeps the old lock (`TestEveryMemberRefused`).
+`TestJavaMigrateAndroidProject` fails on main (the lock kept, "run `jk lock`") and passes here:
+migrate gives the refusal and "migrated with notes", build and lock give the refusal, a second
+migrate has nothing to do.
+
+**JK-BQD9D, `jk gradle` under a private `HOME`.** A JVM takes `user.home` from the password database,
+so Gradle's user home was the account's `~/.gradle` whatever `HOME` said (`jk import` was right: the
+pack host sets its `user.home` from `HOME`). `tool/resolve`'s answer gains `envDefault`, variables
+the client sets only where the caller left them unset, `${NAME}` expanded from the caller's
+environment and dropped when that is unset: Gradle `GRADLE_USER_HOME=${HOME}/.gradle`, Maven
+`MAVEN_OPTS=-Duser.home=${HOME}` (the same hole: `jk mvn` read and wrote the account's `~/.m2`). A
+source dependency's Gradle or Maven build (`SourceProjectBuilder`) takes the pack host's home the
+same way. With an ordinary `HOME` the values are the tools' defaults; on Windows without `HOME`
+nothing is set. Not covered: a caller's own `MAVEN_OPTS` is kept as written (Maven then takes the
+account's home unless it names `user.home`). `TestJavaToolProgramsFollowCallersHome` (fake Gradle
+and Maven distributions served on loopback whose launchers record their environment and write
+nothing else) fails on main (`GRADLE_USER_HOME=<unset>`, `MAVEN_OPTS=<unset>`) and passes here;
+`TestWithEnvDefaults`, `SourceProjectBuilderTest`. The from-gradle run above, with no
+`GRADLE_USER_HOME` set, left nothing newer than a marker under `~/.gradle` and `~/.m2`; Gradle's
+caches and daemon went to the private home.

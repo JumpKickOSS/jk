@@ -322,6 +322,14 @@ pre-release jk) said "up to date" because the manifests had not moved, and the b
 back to `jk lock`; a lock job now never resolves frozen, so every pinned kind is written back with
 nothing moved, and `jk lock -F` skips the plan cache (`e2e/BENCH.md`, branch `lockloop`).
 
+module"; `CHANGELOG.md` 0.70.1). Branch `impfix`: `jk import` takes a build root's
+`settings.gradle*` again (the Java pack's descriptor gives it the role `import`); converting an old
+lock whose every member is refused (an Android project) replaces it, so every verb gives the
+refusal instead of sending the user between `jk migrate` and `jk lock` (`protocol.IsRefusal`: an
+error of kind `unsupported`); `jk gradle` and `jk mvn` follow the caller's `HOME` (`tool/resolve`'s
+`envDefault`: `GRADLE_USER_HOME`, Maven's `user.home`), as do source dependencies' Gradle and Maven
+builds.
+
 What this repository holds against each phase. "Done" means code with tests that pass here
 (`go test -race -short ./...`, `go test ./e2e ./packs/java`); "vetted" means `GOOS=windows|darwin go
 vet` passes and nothing was run on that platform (since branch `ports`, 2026-11-28, the suites run on
