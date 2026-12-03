@@ -1,6 +1,7 @@
 # Releases of the Go jk: build, sign, publish, install, update
 
-Status (2026-12-01, version 0.70.0): ready to tag, nothing published. Steps 1–7 of the runbook
+Status (2026-12-02): 0.70.0 is released (2026-12-02; `docs/plan.md` Status); 0.70.1 is being cut
+with the same runbook, steps 8–15. Steps 1–7 of the runbook
 are done (the key, the GitHub environments and secrets, the public key in the installers and the
 binaries, Authenticode rehearsed on GitHub). `scripts/release/rehearse.sh` runs steps 8–15 here
 against a local file server standing in for jumpkick.build, with a throwaway key (results in the
@@ -477,7 +478,7 @@ platform: no Ruby on this machine), and the rehearsal, which checks every URL an
 files against the signed `SHA256SUMS`. Not checked: `brew audit`, `brew install` and `scoop
 install` (no macOS with Homebrew, no Windows with Scoop here).
 
-## Releasing 0.70.0 (the runbook)
+## Releasing a version (the runbook; first run for 0.70.0)
 
 **Where the release key is.** Releases are signed with an ed25519 key whose public half is built
 into both installers and the binaries. The private key is made and kept offline by the maintainer,
@@ -527,9 +528,10 @@ without being read.
 7. **Done 2026-11-29**: the public key is in both installers (`BUILTIN_KEYS` in install.sh,
    `$BuiltinKeys` in install.ps1; `scripts/release/hosting.sh` and the build refuse two that differ).
    A later key is added beside it, space-separated, so installed clients keep verifying.
-8. **O**, the tag, once the pre-tag checklist below holds on the commit:
+8. **O**, the tag, once the pre-tag checklist below holds on the commit (`V` is the version, e.g.
+   `V=0.70.1`; the commands below use it):
    ```
-   git tag -a v0.70.0 -m "jk 0.70.0" <commit> && git push origin v0.70.0
+   git tag -a v$V -m "jk $V" <commit> && git push origin v$V
    gh run list --repo JumpKickOSS/jk --workflow release.yml --limit 1     # the run's id
    gh run watch <id> --repo JumpKickOSS/jk
    ```
@@ -538,40 +540,40 @@ without being read.
    the tag, stages the plugin SDK (`jk-dist sdk` refuses a snapshot build), builds every platform
    twice and compares them (`build.sh: reproducible`), and keeps three artifacts: `unsigned-site`,
    `repo` and `windows-unsigned`. Verify: the build job's log names
-   `jk-pack-java-0.70.0.tar.gz` and `jk-repo-0.70.0.sha256` among the files built; the authenticode
+   `jk-pack-java-$V.tar.gz` and `jk-repo-$V.sha256` among the files built; the authenticode
    job's summary says nothing was skipped. The run then waits for approval.
 9. **owner**: approve the `release` deployment (the run's page, "Review deployments"). The publish job
    puts the signed Windows executables back (`swap-signed`), writes `jk.rb` and `jk.json` again,
    signs (`SHA256SUMS.sig`, `LATEST`, `LATEST.sig`), makes the Sigstore bundles and the SLSA
    provenance, verifies as a client (every archive, every stub's pin of the pack archive) and makes a
-   **draft** GitHub release with every file. Verify: `gh release view v0.70.0 --repo JumpKickOSS/jk`
-   lists the six archives, `jk-pack-java-0.70.0.tar.gz`, `jk-repo-0.70.0.sha256`, `SHA256SUMS` and
+   **draft** GitHub release with every file. Verify: `gh release view v$V --repo JumpKickOSS/jk`
+   lists the six archives, `jk-pack-java-$V.tar.gz`, `jk-repo-$V.sha256`, `SHA256SUMS` and
    its signature, `LATEST` and its signature, `jk.rb`, `jk.json` and the `.sigstore.json` bundles.
 10. **O**, a machine with `gh` logged in, the release's files and the SDK's:
     ```
-    gh release download v0.70.0 --repo JumpKickOSS/jk -D /var/tmp/jk-0.70.0
-    gh run download <id> --repo JumpKickOSS/jk -n repo -D /var/tmp/jk-0.70.0-repo
+    gh release download v$V --repo JumpKickOSS/jk -D /var/tmp/jk-$V
+    gh run download <id> --repo JumpKickOSS/jk -n repo -D /var/tmp/jk-$V-repo
     ```
 11. **O**, a machine with the maintainer's Google account logged in to gcloud: the release site, then
     the Maven repository, each a dry pass then the upload:
     ```
-    JK_UPLOAD_DRY_RUN=1 scripts/release/upload-site.sh 0.70.0 /var/tmp/jk-0.70.0
-    CLOUDSDK_CORE_ACCOUNT=<owner's account> scripts/release/upload-site.sh 0.70.0 /var/tmp/jk-0.70.0
-    JK_UPLOAD_DRY_RUN=1 scripts/release/upload-repo.sh 0.70.0 /var/tmp/jk-0.70.0-repo
-    CLOUDSDK_CORE_ACCOUNT=<owner's account> scripts/release/upload-repo.sh 0.70.0 /var/tmp/jk-0.70.0-repo
+    JK_UPLOAD_DRY_RUN=1 scripts/release/upload-site.sh $V /var/tmp/jk-$V
+    CLOUDSDK_CORE_ACCOUNT=<owner's account> scripts/release/upload-site.sh $V /var/tmp/jk-$V
+    JK_UPLOAD_DRY_RUN=1 scripts/release/upload-repo.sh $V /var/tmp/jk-$V-repo
+    CLOUDSDK_CORE_ACCOUNT=<owner's account> scripts/release/upload-repo.sh $V /var/tmp/jk-$V-repo
     ```
     `upload-site.sh` copies the version (never overwriting an object), checks it is served as
-    signed, then moves `LATEST`; it ends `serves jk 0.70.0, and latest/LATEST names it`.
-    `upload-repo.sh` reads `jk-repo-0.70.0.sha256` from the served, signed release, refuses any file
+    signed, then moves `LATEST`; it ends `serves jk $V, and latest/LATEST names it`.
+    `upload-repo.sh` reads `jk-repo-$V.sha256` from the served, signed release, refuses any file
     it does not list or that differs, copies the version directories (never overwriting), replaces
-    each `maven-metadata.xml`, and fetches every file back; it ends `serves the plugin SDK 0.70.0,
+    each `maven-metadata.xml`, and fetches every file back; it ends `serves the plugin SDK $V,
     every file as the release signed it`.
 12. **O**, a machine with the maintainer's Firebase login and a checkout of jk-java:
     `scripts/release/hosting.sh /var/tmp/jk-hosting <jk-java checkout> --deploy` (it refuses unless
     the served `LATEST` verifies with the built-in key). Verify: `curl -fsSL https://jumpkick.build/install.sh | grep -c BUILTIN_KEYS=`
     prints 1, and the file is this tag's `install.sh` (`cmp`).
-13. **O**: `gh release edit v0.70.0 --repo JumpKickOSS/jk --draft=false --latest`, then
-    `gh workflow run verify-release.yml --repo JumpKickOSS/jk -f version=0.70.0` and watch it pass
+13. **O**: `gh release edit v$V --repo JumpKickOSS/jk --draft=false --latest`, then
+    `gh workflow run verify-release.yml --repo JumpKickOSS/jk -f version=$V` and watch it pass
     (ed25519, every file `SHA256SUMS` lists, the Sigstore bundles, the SLSA provenance).
 14. **owner** (first release only: the two repositories), then **O** each release, the tap and the
     bucket:
@@ -579,27 +581,30 @@ without being read.
     gh repo create JumpKickOSS/homebrew-tap --public --description "Homebrew tap for JumpKick (jk)"
     gh repo create JumpKickOSS/scoop-bucket --public --description "Scoop bucket for JumpKick (jk)"
     git clone https://github.com/JumpKickOSS/homebrew-tap /var/tmp/jk-tap
-    mkdir -p /var/tmp/jk-tap/Formula && cp /var/tmp/jk-0.70.0/jk.rb /var/tmp/jk-tap/Formula/jk.rb
-    git -C /var/tmp/jk-tap add Formula/jk.rb && git -C /var/tmp/jk-tap commit -m "jk 0.70.0" && git -C /var/tmp/jk-tap push
+    mkdir -p /var/tmp/jk-tap/Formula && cp /var/tmp/jk-$V/jk.rb /var/tmp/jk-tap/Formula/jk.rb
+    git -C /var/tmp/jk-tap add Formula/jk.rb && git -C /var/tmp/jk-tap commit -m "jk $V" && git -C /var/tmp/jk-tap push
     git clone https://github.com/JumpKickOSS/scoop-bucket /var/tmp/jk-bucket
-    mkdir -p /var/tmp/jk-bucket/bucket && cp /var/tmp/jk-0.70.0/jk.json /var/tmp/jk-bucket/bucket/jk.json
-    git -C /var/tmp/jk-bucket add bucket/jk.json && git -C /var/tmp/jk-bucket commit -m "jk 0.70.0" && git -C /var/tmp/jk-bucket push
+    mkdir -p /var/tmp/jk-bucket/bucket && cp /var/tmp/jk-$V/jk.json /var/tmp/jk-bucket/bucket/jk.json
+    git -C /var/tmp/jk-bucket add bucket/jk.json && git -C /var/tmp/jk-bucket commit -m "jk $V" && git -C /var/tmp/jk-bucket push
     ```
     Verify on a Mac: `brew install jumpkickoss/tap/jk && jk --version && brew test jk`; on Windows:
     `scoop bucket add jumpkick https://github.com/JumpKickOSS/scoop-bucket; scoop install jk; jk --version`.
 15. **O**, the post-release check from clean homes, on each OS, then the record:
     - Linux: `H=$(mktemp -d /var/tmp/jk-clean.XXXX); curl -fsSL https://jumpkick.build/install.sh | HOME=$H JK_HOME=$H/.jk sh && HOME=$H $H/.jk/bin/jk --version`
-      says `jk 0.70.0`; `jk self update --check` says it is the latest; `jk pack list` says the
+      says `jk $V`; `jk self update --check` says it is the latest; `jk pack list` says the
       Java pack is fetched on first use; a Go module builds and `$H/.jk/pack-payloads` stays absent;
-      a Java project builds, its notes say `first use of the java pack 0.70.0`, and `jk pack list`
-      then says `installed 0.70.0`.
+      a Java project builds, its notes say `first use of the java pack $V`, and `jk pack list`
+      then says `installed $V`.
+    - An update (from 0.70.1 on): a home on the previous release that built a Java project, `jk self
+      update` says `Updated jk <previous> → $V` and that it fetches the Java pack's `$V` files; that
+      project builds and `jk guard` passes in it with its `jk-guards.toml` untouched.
     - macOS: the same, with OpenSSL 3 on PATH (`brew install openssl@3`).
     - Windows: `$env:JK_HOME="$env:TEMP\jk-clean"; irm https://jumpkick.build/install.ps1 | iex`, then
       `jk --version`, `Get-AuthenticodeSignature $env:JK_HOME\bin\jk.exe` (Valid) and a Java build.
-    - The SDK: `curl -fsSI https://jumpkick.build/repo/cc/jumpkick/jk-plugin-sdk/0.70.0/jk-plugin-sdk-0.70.0.pom`
-      answers 200 (after the redirect), and `maven-metadata.xml` lists 0.70.0 beside the older versions.
-    - Evidence from anywhere: `scripts/release/verify.sh 0.70.0` with cosign and gh.
-    - Then: push the prepared jk-examples branch (below, "jk-examples"), remove the clean homes,
+    - The SDK: `curl -fsSI https://jumpkick.build/repo/cc/jumpkick/jk-plugin-sdk/$V/jk-plugin-sdk-$V.pom`
+      answers 200 (after the redirect), and `maven-metadata.xml` lists $V beside the older versions.
+    - Evidence from anywhere: `scripts/release/verify.sh $V` with cosign and gh.
+    - Then (0.70.0: push the prepared jk-examples branch, below, "jk-examples"), remove the clean homes,
       record the release in `docs/plan.md` Status.
 
 ### What only the real release proves
@@ -609,7 +614,7 @@ The rehearsal cannot show these; each is checked at its step above:
 - Authenticode on the release's own executables (the rehearsal swaps in a stand-in signature;
   `sign-check.yml` proved the signing identity on a rehearsal tag);
 - Sigstore bundles and SLSA provenance (no cosign and no GitHub OIDC here);
-- the pack assembled from a clean checkout of the tag, named and reporting `0.70.0` (here every
+- the pack assembled from a clean checkout of the tag, named and reporting the version (here every
   pack build is a snapshot; `build.sh` and `jk-dist sdk` refuse one in the release);
 - the real site: the bucket's objects and cache headers, Hosting's redirects of `/releases` and
   `/repo`, the installers served by Hosting, and clients following the redirects over TLS;
@@ -660,7 +665,7 @@ the link takes.
 ## Pre-tag checklist
 
 On the commit to be tagged, before step 8:
-- [ ] **One version.** `packs/java/jvm/jk.toml` says `0.70.0`; `go test ./packs/java -run TestOneVersion`
+- [ ] **One version.** `packs/java/jvm/jk.toml` says the release's version; `go test ./packs/java -run TestOneVersion`
       passes (pack host, guard pins, `CHANGELOG.md`'s newest section, the plugin fixture); the Go
       binaries take theirs from the tag (`-X main.version`).
 - [ ] **Notices and modules.** `go run ./internal/release/cmd/jk-dist notices -check` passes (CI's checks
@@ -685,9 +690,10 @@ On the commit to be tagged, before step 8:
       machine name, account or path: `git grep -nE '<the fleet's host names>'` finds nothing.
 - [ ] **`SECURITY.md`** describes this release: supported versions (0.70.x), the release key and what it
       signs (the archives, the pack archive, the SDK's file list), how to report.
-- [ ] **The release notes** (`CHANGELOG.md`, `## 0.70.0`) say that the first build after upgrading is
-      cold (every action key changed once), that the migration from the Java jk is one way, what is
-      refused, the known gaps, and quote only committed figures.
+- [ ] **The release notes** (`CHANGELOG.md`, `## <version>`, no longer "unreleased") say what an
+      upgrade does (0.70.0: the first build is cold, every action key changed once, and the
+      migration from the Java jk is one way; later releases: what changes for an installed
+      0.70.x), what is refused, the known gaps, and quote only committed figures.
 - [ ] **jk-examples' branch** is ready (below) and waits for the release.
 
 ## jk-examples

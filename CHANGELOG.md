@@ -10,7 +10,9 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
 pins its starter guard packs at 0.70.0 (`cc.jumpkick.guards:<name>:0.70.0` in `jk-guards.toml`),
 which were published only inside 0.70.0's Java pack; this release ships the same rules and answers
 those pins with them, digest for digest, so `jk guard` passes with nothing to edit (without that,
-it refused them as "not in any repository the project reads").
+it refused them as "not in any repository the project reads"). The update fetches the Java pack's
+0.70.1 files if the home used the pack, keeping 0.70.0's for `jk self rollback`. The first Java
+build after it compiles and tests again: the Java pack's action keys name its version.
 
 **Fixed.**
 - **A Go module whose `go` line is older than 1.24 failed to build when no newer Go was installed.**
