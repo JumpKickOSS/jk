@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"jumpkick.build/jk/internal/rpc"
+	"jumpkick.build/jk/protocol"
 )
 
 type closedDaemon struct{ err error }
@@ -35,5 +36,44 @@ func TestALostDaemonIsNamed(t *testing.T) {
 		if strings.Contains(tc.want, "jkd exited") && !strings.Contains(err.Error(), "jkd.log") {
 			t.Errorf("no log named: %v", err)
 		}
+	}
+}
+
+// The daemon's notes (a pack fetched, a JDK downloaded while it serves jk new) are written as
+// they arrive whatever the verb, and every other message still reaches the verb's own handler.
+func TestNotingDialWritesTheDaemonsNotes(t *testing.T) {
+	var got rpc.Handler
+	var out strings.Builder
+	dial := notingDial(func(_ context.Context, r DialRequest) (Daemon, *protocol.HelloResult, error) {
+		got = r.Handler
+		return closedDaemon{}, nil, nil
+	}, &out)
+	var seen []string
+	inner := rpc.HandlerFunc(func(_ context.Context, req *rpc.Request) (any, error) {
+		seen = append(seen, req.Method)
+		return nil, nil
+	})
+	if _, _, err := dial(context.Background(), DialRequest{Handler: inner}); err != nil {
+		t.Fatal(err)
+	}
+	note := &rpc.Request{Method: protocol.MethodNote, Params: []byte(`{"text":"first use of the java pack 0.70.1: fetching"}`)}
+	if _, err := got.Handle(context.Background(), note); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := got.Handle(context.Background(), &rpc.Request{Method: protocol.MethodJobEvent, Params: []byte(`{}`)}); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != "note: first use of the java pack 0.70.1: fetching\n" {
+		t.Errorf("written: %q", out.String())
+	}
+	if len(seen) != 1 || seen[0] != protocol.MethodJobEvent {
+		t.Errorf("the verb's handler saw %v, want only %s", seen, protocol.MethodJobEvent)
+	}
+	// With no handler of its own, a verb's dial answers a request it cannot serve as before.
+	if _, _, err := dial(context.Background(), DialRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := got.Handle(context.Background(), &rpc.Request{ID: []byte("1"), Method: "env/ask"}); err == nil {
+		t.Error("a request with no handler was answered")
 	}
 }

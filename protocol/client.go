@@ -56,6 +56,17 @@ type PingParams struct{}
 // PingResult answers ping.
 type PingResult struct{}
 
+// MethodNote is the notification jkd sends while it serves a request that is not a job (jk new,
+// jk template list, a dependency question): a fact the person keeps, such as a pack fetched on
+// its first use or a JDK downloaded for a pack's host. A job carries the same notes in its own
+// stream (Note).
+const MethodNote = "daemon/note"
+
+// NoteParams: daemon/note.
+type NoteParams struct {
+	Text string `json:"text"`
+}
+
 // StatusParams: daemon/status.
 type StatusParams struct{}
 

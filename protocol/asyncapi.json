@@ -33,6 +33,9 @@
         "client.cancel_rt.params": {
           "$ref": "#/components/messages/client.cancel_rt.params"
         },
+        "client.daemon_note.params": {
+          "$ref": "#/components/messages/client.daemon_note.params"
+        },
         "client.daemon_shutdown.params": {
           "$ref": "#/components/messages/client.daemon_shutdown.params"
         },
@@ -660,6 +663,18 @@
           "schemaFormat": "application/schema+json;version=draft-2020-12",
           "schema": {
             "$ref": "schema/envelope.schema.json#/$defs/CancelParams"
+          }
+        }
+      },
+      "client.daemon_note.params": {
+        "name": "daemon/note",
+        "title": "daemon/note params",
+        "summary": "A note while jkd serves a request that is not a job (a pack fetched, a JDK downloaded).",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-session.schema.json#/$defs/NoteParams"
           }
         }
       },
@@ -2722,6 +2737,19 @@
       "messages": [
         {
           "$ref": "#/channels/client/messages/client.cancel_rt.params"
+        }
+      ]
+    },
+    "client.daemon_note.send": {
+      "action": "send",
+      "channel": {
+        "$ref": "#/channels/client"
+      },
+      "title": "daemon/note (notification, jkd → client)",
+      "summary": "A note while jkd serves a request that is not a job (a pack fetched, a JDK downloaded).",
+      "messages": [
+        {
+          "$ref": "#/channels/client/messages/client.daemon_note.params"
         }
       ]
     },

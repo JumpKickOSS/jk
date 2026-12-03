@@ -308,8 +308,8 @@ func withoutVar(vars []string, key string) []string {
 
 // TestReleaseShipsJavaPack builds this platform's release with the assembled Java pack in it (its
 // stub in the platform archive, its jars in the pack's own archive), installs it with install.sh,
-// and builds and tests a Java project with nothing but what the release put in the home (no
-// JK_PACKS): the first build fetches the pack's archive from the site and says so. A first use
+// and makes, builds and tests a Java project with nothing but what the release put in the home
+// (no JK_PACKS): the first use (jk new) fetches the pack's archive from the site and says so. A first use
 // with the site unreachable fails naming the command and the offline overrides. Then it lays the
 // same archive out as a package manager does (libexec/bin and libexec/packs, the executables
 // linked from elsewhere, a home with no packs) and builds again from the fetched pack.
@@ -373,7 +373,18 @@ func TestReleaseShipsJavaPack(t *testing.T) {
 	if fileExists(payload) {
 		t.Fatal("a failed first use left the pack's directory")
 	}
+	// That daemon was started with the unreachable site in its environment, which a request that is
+	// not a job (jk new) fetches from; the next one starts with the release's.
+	if r := e.run(t.TempDir(), env, jk, "daemon", "stop"); r.code != 0 {
+		t.Fatalf("daemon stop: %s", r)
+	}
 
+	// A new user's first use is jk new's: it fetches the pack and says so, as a build does
+	// (JK-RDQT3: jk new had fetched it, and on macOS and Windows a JDK, in silence).
+	if r := e.run(t.TempDir(), env, jk, "new", "-t", "java/library", "-U", "com.acme", "demo"); r.code != 0 ||
+		!strings.Contains(r.stdout+r.stderr, "first use of the java pack "+v) || !fileExists(filepath.Join(payload, "lib", "jk-pack-host.jar")) {
+		t.Errorf("jk new's first use did not fetch the pack, saying so: %s", r)
+	}
 	dir := fixture(t, "javaapp")
 	r := e.run(dir, env, jk, "test")
 	if r.code == protocol.ExitResolve && os.Getenv("JK_E2E_NETWORK") != "1" {
@@ -382,8 +393,8 @@ func TestReleaseShipsJavaPack(t *testing.T) {
 	if r.code != 0 {
 		t.Fatalf("jk test with the installed release: %s", r)
 	}
-	if !strings.Contains(r.stdout+r.stderr, "first use of the java pack "+v) || !fileExists(filepath.Join(payload, "lib", "jk-pack-host.jar")) {
-		t.Errorf("the first build did not fetch the pack: %s", r)
+	if strings.Contains(r.stdout+r.stderr, "first use of the java pack") {
+		t.Errorf("the pack jk new fetched was fetched again: %s", r)
 	}
 	if r := e.run(dir, env, jk, "daemon", "stop"); r.code != 0 {
 		t.Fatalf("daemon stop: %s", r)

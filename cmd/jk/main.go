@@ -62,7 +62,7 @@ func newClient() *client {
 		env:        output.OSEnv(),
 		environ:    os.Environ,
 		terminal:   output.System(),
-		dial:       dialDaemon,
+		dial:       notingDial(dialDaemon, os.Stderr),
 		getwd:      longWd,
 		interrupts: sigs,
 		windows:    runtime.GOOS == "windows",

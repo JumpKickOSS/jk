@@ -3000,6 +3000,41 @@ leaves the suite uncached with one note a run. Tests: `TestJavaTestGuardReplays`
 `TestJavaUnknowableProgramStaysUncached`, `GuardRunTest`, `TreeCorpusTest`, `TestProgramsTest`,
 `TestReadsTest`. Not run: `TestJavaIntellij` (the 1 GiB IDE) against the real `/sbin/ldconfig`.
 
+**Every template has its source here and is made, tested, built and guarded (branch
+`templates-home`, JK-ZH3SG, JK-RDQT3, 2026-12-03; roadmap decision 9).** Before: `jk new` offered
+the engine jar's seven and the plugins' nine; the other ten (`java/cli`, `java/cli-native`,
+`java/plugin`, `java/spring-boot/{mcp,webapp,webmvc-security-actuator-jpa-h2}`, `kotlin/cli`,
+`kotlin/ktor-3`, `kotlin/spring-boot/{webapp,webmvc-security-actuator-jpa-h2}`) came only from a
+`git` clone of `JumpKickOSS/jk-templates`' head, made on the first `jk new` of one (unversioned
+against the release, and once there it shadowed the shipped copies), and nothing built any of
+them. Now the ten are in the engine jar beside the seven (from `jk-java/templates/`, identical to
+the catalogue's head), `[templates] official` defaults to none and a clone an earlier release left
+in the store is passed over (`OfficialTemplatesFreshen.retiredCloneKey`, `ShippedTemplatesTest`).
+`TestJavaNewEveryTemplate` (`e2e/templates_test.go`, in the default e2e suite) takes every
+`.jk-template.toml` under `packs/` (no list), fails on one `jk template list` does not offer or
+one listed with no source here, and for each: `jk new`, the manifest in jkd's format (the pack's
+rewriter moves nothing), `jk test` with at least one test run, `jk build`, a git snapshot, a
+second `jk build`, `jk guard` (the starter pack pinned in the lock), `git status` empty. Offline
+(copies of this machine's stores, every request to a recording proxy) 19 pass, 7 skip naming the
+network (a Node member, a `maven()` default looked up at `jk new`, packages not here); 85 s at
+load 3. With `JK_E2E_NETWORK=1` (CI's daily network job runs it) the 7: `groovy/grails/hello`
+exited 0 having run no test (it had none: now `NoteTest`), `java/quarkus/hello`, both
+`spring-boot/webapp`, `kotlin/ktor-3` pass; `java/plugin` fails (its test JVM's `PluginMain`
+lacks `cc.jumpkick.host.Log`, the same on released 0.70.1) and `kotlin/quarkus/hello` fails
+(`ApplicationCoroutineScope` not found: `quarkus-rest-kotlin` is locked but not on the test
+classpath, the same on 0.70.1). Fixed on the way: an offline pack (`JK_PACK_JAVA_OFFLINE`) made
+`jk new` under an online session (Quarkus' `maven()` default asked Central, `$jk_release$` the
+Java-only jk's release site), now offline (`Projects.offlineByPack`); `$jk_release$` is the
+pack's release, as `$jk_version$` (a development pack pinned an unpublished `-SNAPSHOT` SDK).
+Restored from jk-java, retargeted: `FrameworkTemplateEnvScopeTest`, `WebappTemplateShapeTest`.
+JK-RDQT3 reproduced on Linux with the released 0.70.1 in a clean home (`jk new` fetched the pack
+and a JDK in 11 s, printing neither note, and `jk build` then had nothing to say): every request
+that is not a job now carries a notes sink in the session (`daemon/note`, `protocol/README.md`)
+and `jk` writes each note to standard error as it arrives, so the pack's first-use note and the
+host JDK's download note come from the same steps (`packDir`, `bootHost`) for `jk new` as for a
+build (`TestReleaseShipsJavaPack` now makes the first use `jk new`, and fails without the sink;
+`TestNotingDialWritesTheDaemonsNotes`).
+
 ## 9. Risks
 
 | Risk | Guard |

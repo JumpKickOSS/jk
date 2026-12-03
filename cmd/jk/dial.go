@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 
 	"jumpkick.build/jk/internal/rpc"
@@ -37,6 +38,32 @@ func dialDaemon(ctx context.Context, r DialRequest) (Daemon, *protocol.HelloResu
 		return nil, nil, err
 	}
 	return lostDaemon{conn, transport.Paths(transport.DefaultHome()).Log}, hello, nil
+}
+
+// notingDial is dial with the daemon's notes (protocol.MethodNote: a pack fetched on its first
+// use, a JDK downloaded for a pack's host, while jkd serves a request that is not a job) written
+// to w as they arrive, for every verb at once; a job's notes come in its own stream instead.
+func notingDial(dial Dialer, w io.Writer) Dialer {
+	return func(ctx context.Context, r DialRequest) (Daemon, *protocol.HelloResult, error) {
+		inner := r.Handler
+		r.Handler = rpc.HandlerFunc(func(ctx context.Context, req *rpc.Request) (any, error) {
+			if req.Method == protocol.MethodNote && req.IsNotification() {
+				var p protocol.NoteParams
+				if req.Decode(&p) == nil && p.Text != "" {
+					fmt.Fprintln(w, "note: "+p.Text)
+				}
+				return nil, nil
+			}
+			if inner == nil {
+				if req.IsNotification() {
+					return nil, nil
+				}
+				return nil, rpc.Errorf(rpc.CodeMethodNotFound, "method not found: %s", req.Method)
+			}
+			return inner.Handle(ctx, req)
+		})
+		return dial(ctx, r)
+	}
 }
 
 // lostDaemon says what a connection that closed under a request means: the daemon exited or

@@ -369,7 +369,7 @@ func init() {
 	register(sEnv, (*ErrorObject)(nil), "Error", (*cancelParams)(nil), "CancelParams")
 	register(sSession, (*HelloParams)(nil), "HelloParams", (*ClientInfo)(nil), "ClientInfo",
 		(*ClientCapabilities)(nil), "ClientCapabilities", (*HelloResult)(nil), "HelloResult",
-		(*PingParams)(nil), "PingParams", (*PingResult)(nil), "PingResult", (*StatusParams)(nil), "StatusParams",
+		(*PingParams)(nil), "PingParams", (*PingResult)(nil), "PingResult", (*NoteParams)(nil), "NoteParams", (*StatusParams)(nil), "StatusParams",
 		(*StatusResult)(nil), "StatusResult", (*DaemonIdentity)(nil), "DaemonIdentity", (*JobSummary)(nil), "JobSummary",
 		(*DaemonMemory)(nil), "DaemonMemory", (*HostVitals)(nil), "HostVitals", (*LogState)(nil), "LogState",
 		(*Endpoint)(nil), "Endpoint", (*PackHostState)(nil), "PackHostState", (*WorkerCounts)(nil), "WorkerCounts",

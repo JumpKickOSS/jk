@@ -45,7 +45,7 @@ event ordering).
 |---|---|
 | `envelope` | JSON-RPC request, notification, response, error object, error codes, `$/cancel` |
 | `common` | Pack names and sections, toolchain token, step kind, member, digest, platform, location, diagnostic, the neutral test model, package refs |
-| `client-session` | `hello`, `ping`, `daemon/status`, `daemon/shutdown` |
+| `client-session` | `hello`, `ping`, `daemon/status`, `daemon/shutdown`, `daemon/note` |
 | `client-job` | `job/submit` (with the neutral `BuildRequest`), `job/attach`, `job/cancel`, `job/suspend`, `job/resume`, `JobOutcome` |
 | `client-events` | `job/event`: the build event stream (25 event types) |
 | `client-project` | `project/info` |
@@ -73,6 +73,7 @@ Direction is sender → receiver. "req" expects a response; "notif" does not.
 | `ping` | either | req | Liveness; empty result |
 | `daemon/status` | client → jkd | req | Vitals, memory budget and leases, jobs, pack hosts, workers, endpoints |
 | `daemon/shutdown` | client → jkd | req | `drain` (finish running jobs, refuse new) or `now`; optional deadline; optional wait-until-drained. Before it answers, the daemon stops listening and releases its election, so a successor can start while it drains |
+| `daemon/note` | jkd → client | notif | While jkd serves a request that is not a job (`project/new`, `project/templates`, a dependency question): a fact the person keeps, such as a pack fetched on its first use or a JDK downloaded for a pack's host, the note a job carries as a `note` event. `jk` writes each to standard error as it arrives |
 | `job/submit` | client → jkd | req | Start a job. Held open until the job settles; every `job/event` of the job precedes the response, which is the `JobOutcome`. `detach` answers at once |
 | `job/attach` | client → jkd | req | Stream an existing job's events (from `fromSeq`) to this connection, then its outcome |
 | `job/cancel` | client → jkd | req | Cancel by job id, or every live job under a dir. Idempotent: unknown is `cancelled: false`, not an error |

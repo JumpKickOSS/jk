@@ -125,6 +125,19 @@
       "type": "object",
       "additionalProperties": false
     },
+    "NoteParams": {
+      "description": "daemon/note (jkd → client, notification): a fact the person keeps, sent while jkd serves a request that is not a job.",
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "additionalProperties": false
+    },
     "StatusParams": {
       "description": "daemon/status (client → jkd, request).",
       "type": "object",

@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/rpc"
 	"jumpkick.build/jk/protocol"
 )
@@ -116,6 +117,15 @@ func (s *session) Handle(ctx context.Context, req *rpc.Request) (any, error) {
 	}
 	if purpose == protocol.PurposeProbe && !probeMethods[req.Method] {
 		return nil, rpc.Errorf(rpc.CodeUnsupported, "%s is not served on a probe connection", req.Method)
+	}
+	if !strings.HasPrefix(req.Method, "job/") {
+		// What jkd does on a request's behalf that the person keeps (a pack fetched on its first
+		// use, a JDK downloaded for its host) reaches the asker as it happens, as a job's notes
+		// reach its stream: one sink for every request, never a message per verb.
+		conn := req.Conn()
+		ctx = pack.WithNotes(ctx, func(text string) {
+			_ = conn.Notify(context.Background(), protocol.MethodNote, protocol.NoteParams{Text: text})
+		})
 	}
 
 	switch req.Method {
