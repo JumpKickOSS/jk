@@ -13,6 +13,7 @@ import (
 
 	"jumpkick.build/jk/internal/cli/args"
 	"jumpkick.build/jk/internal/cli/output"
+	"jumpkick.build/jk/internal/oldhome"
 	"jumpkick.build/jk/internal/tui"
 	"jumpkick.build/jk/protocol"
 )
@@ -69,7 +70,8 @@ func (c *client) opsCommands() []*args.Command {
 		c.selectiveCommand(),
 		{
 			Name: "storage", Help: "The size of every part of the jk home (caches, toolchains, history, …)", OutputFormats: machineFormats,
-			Run: c.cmdStorage,
+			Options: []args.Opt{args.Flag("Remove what jk 0.60 and earlier left in the jk home (stopping that jk's engine first)", "--remove-old")},
+			Run:     c.cmdStorage,
 		},
 	}
 }
@@ -138,7 +140,118 @@ func (c *client) cmdCacheUsage(ctx context.Context, inv *args.Invocation) int {
 }
 
 func (c *client) cmdStorage(ctx context.Context, inv *args.Invocation) int {
+	if inv.IsSet("remove-old") {
+		return c.removeOldHome(inv)
+	}
 	return c.storageTable(ctx, inv, "Storage", false)
+}
+
+// oldEngineGrace is how long a stopped old engine gets to end before it is killed.
+const oldEngineGrace = 10 * time.Second
+
+// oldHomeReport says, below jk storage's table, what jk 0.60 and earlier left in the home and
+// whether that jk's engine still runs from it, and offers to remove them: a person at a terminal is
+// asked; anyone else is told `jk storage --remove-old`. In machine output each is an object.
+func (c *client) oldHomeReport(d output.Decision, con *tui.Console) {
+	home := c.jkHome()
+	left := oldhome.Leftovers(home)
+	engines, _ := oldhome.Engines(home)
+	if d.Machine {
+		pr := output.NewPrinter(c.stdout)
+		for _, l := range left {
+			_ = pr.EmitObject("storage-old", l)
+		}
+		for _, e := range engines {
+			_ = pr.EmitObject("storage-old-engine", e)
+		}
+		return
+	}
+	if len(left) == 0 && len(engines) == 0 {
+		return
+	}
+	t := con.OutTheme()
+	var total int64
+	for _, l := range left {
+		total += l.Bytes
+	}
+	var lines []string
+	if len(left) > 0 {
+		lines = append(lines, "", fmt.Sprintf("Left by jk 0.60 and earlier, read by nothing here (%s):", tui.Size(total)))
+		for _, l := range left {
+			lines = append(lines, fmt.Sprintf("  %-26s %10s  %s", l.Name, tui.Size(l.Bytes), t.Dim(l.What)))
+		}
+	}
+	for _, e := range engines {
+		lines = append(lines, fmt.Sprintf("jk 0.60's engine still runs from this home (pid %d)", e.PID))
+	}
+	what := "removes them"
+	if len(engines) > 0 {
+		what = "stops it and removes them"
+		if len(left) == 0 {
+			what = "stops it"
+		}
+	}
+	con.Out(lines...)
+	q := "Remove them now? [y/N] "
+	if len(engines) > 0 {
+		q = "Stop the old engine and remove them now? [y/N] "
+	}
+	if c.interactive(d) && c.ask(q) {
+		c.removeOld(d, con, home, left, engines)
+		return
+	}
+	con.Out(t.Dim("`jk storage --remove-old` " + what))
+}
+
+// removeOldHome is jk storage --remove-old: it stops the old jk's engine running from the home,
+// then removes what that jk left.
+func (c *client) removeOldHome(inv *args.Invocation) int {
+	d := c.decide(inv, true)
+	con := c.console(d)
+	defer con.Close()
+	home := c.jkHome()
+	engines, err := oldhome.Engines(home)
+	if err != nil {
+		return c.fail(con, "Storage", err.Error())
+	}
+	return c.removeOld(d, con, home, oldhome.Leftovers(home), engines)
+}
+
+func (c *client) removeOld(d output.Decision, con *tui.Console, home string, left []oldhome.Leftover, engines []oldhome.Engine) int {
+	var freed int64
+	for _, l := range left {
+		freed += l.Bytes
+	}
+	var pids []string
+	for _, e := range engines {
+		pids = append(pids, strconv.Itoa(e.PID))
+	}
+	if err := oldhome.Stop(engines, oldEngineGrace); err != nil {
+		return c.fail(con, "Storage", err.Error()+"; nothing removed")
+	}
+	if err := oldhome.Remove(left); err != nil {
+		return c.fail(con, "Storage", err.Error())
+	}
+	if d.Machine {
+		names := make([]string, len(left))
+		for i, l := range left {
+			names[i] = l.Name
+		}
+		_ = output.NewPrinter(c.stdout).Emit("storage-remove-old", output.F("home", home), output.F("removed", names),
+			output.F("bytes", freed), output.F("stoppedPids", pids))
+		return tui.ExitOK
+	}
+	t := con.OutTheme()
+	if len(left) == 0 && len(engines) == 0 {
+		con.Out(tui.Chip(t, tui.IconCheck, tui.OK, "Storage", "Nothing of jk 0.60 and earlier is left in "+home))
+		return tui.ExitOK
+	}
+	msg := fmt.Sprintf("Removed what jk 0.60 and earlier left in %s: %s freed", home, tui.Size(freed))
+	if len(pids) > 0 {
+		msg += "; stopped its engine (pid " + strings.Join(pids, ", ") + ")"
+	}
+	con.Out(tui.Chip(t, tui.IconCheck, tui.OK, "Storage", msg))
+	return tui.ExitOK
 }
 
 func (c *client) storageTable(ctx context.Context, inv *args.Invocation, title string, cacheOnly bool) int {
@@ -168,6 +281,9 @@ func (c *client) storageTable(ctx context.Context, inv *args.Invocation, title s
 		}
 		_ = pr.Emit(kind+"-total", output.F("home", r.Home), output.F("bytes", total), output.F("budgetBytes", r.BudgetBytes),
 			output.F("lastPrunedAt", r.LastPrunedAt))
+		if !cacheOnly {
+			c.oldHomeReport(d, con)
+		}
 		return tui.ExitOK
 	}
 	t := con.OutTheme()
@@ -195,6 +311,9 @@ func (c *client) storageTable(ctx context.Context, inv *args.Invocation, title s
 			tui.Size(r.BudgetBytes), pruned)))
 	}
 	con.Out(lines...)
+	if !cacheOnly {
+		c.oldHomeReport(d, con)
+	}
 	return tui.ExitOK
 }
 

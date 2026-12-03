@@ -3,6 +3,8 @@ package pipeline
 import (
 	"os"
 	"path/filepath"
+
+	"jumpkick.build/jk/internal/oldhome"
 )
 
 // A jk home the jk releases up to 0.60 used (the installers of this jk replace that binary in
@@ -11,10 +13,11 @@ import (
 // its config.toml and trust lists are read in place. One directory collides: cache/actions, where
 // that jk kept its action records in a layout of its own (keys/, synced/, ...), which this jk's
 // prune would take for junk records and remove. It is renamed out of the way once, before the
-// action cache opens: nothing is deleted, and `jk storage clean` or the user may remove it.
+// action cache opens: nothing is deleted here; `jk storage` reports it with the old jk's other
+// leftovers and `jk storage --remove-old` removes them (internal/oldhome).
 
 // OldActionsDir is where the old jk's action records go.
-const OldActionsDir = "actions.jk-0.60"
+const OldActionsDir = oldhome.ActionsDir
 
 // setAsideOldActions renames <home>/cache/actions to cache/actions.jk-0.60 when the home is the
 // old jk's (it holds lib/jk-engine) and the directory is that jk's (it holds synced/, which this

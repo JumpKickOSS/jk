@@ -113,6 +113,9 @@ func (f *fakeDaemon) dial(ctx context.Context, r DialRequest) (Daemon, *protocol
 			return protocol.DepsResult{}, nil
 		}))
 	}
+	mux.Register("storage/usage", rpc.Typed(func(context.Context, protocol.StorageParams) (protocol.StorageResult, error) {
+		return protocol.StorageResult{Home: "/h", Parts: []protocol.StoragePart{{Name: "cache/cas", Bytes: 1 << 20, Files: 3}}}, nil
+	}))
 	mux.Register("job/cancel", rpc.Typed(func(_ context.Context, p protocol.CancelParams) (protocol.CancelResult, error) {
 		f.mu.Lock()
 		f.cancels = append(f.cancels, p)
