@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -13,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/creds"
 	"jumpkick.build/jk/protocol"
 )
@@ -40,6 +42,8 @@ type registryFetch struct {
 	// fails at once until then, so a quota is not held open by retries (as jk's HostCooldown) —
 	// how many requests go to a host at once, and what each job sent and waited.
 	net *hostLedger
+	// keep is the CAS a successful GET's body is also stored in (nil: kept nowhere).
+	keep *cas.Store
 }
 
 const (
@@ -313,13 +317,25 @@ func (f *registryFetch) once(req *http.Request, dir string) (protocol.FetchResul
 	if err != nil {
 		return protocol.FetchResult{}, false, err
 	}
-	n, err := io.Copy(out, resp.Body)
+	h := sha256.New()
+	n, err := io.Copy(io.MultiWriter(out, h), resp.Body)
 	if cerr := out.Close(); err == nil {
 		err = cerr
 	}
 	if err != nil {
 		os.Remove(out.Name())
 		return protocol.FetchResult{}, true, err
+	}
+	if f.keep != nil && req.Method == http.MethodGet {
+		// The bytes a resolution read are kept by their digest: a package file the lock then
+		// names with that digest (a jar the solve fetched to record its sha256) is materialized
+		// from the CAS, not downloaded a second time. Content-addressed, so only identical bytes
+		// ever answer for it; a body nothing names is left to the CAS sweep.
+		var d cas.Digest
+		h.Sum(d[:0])
+		if _, err := f.keep.PutFileTrusted(out.Name(), d); err != nil && f.log != nil {
+			f.log.Debug("fetched body not kept", "url", redact(req.URL.String()), "err", err)
+		}
 	}
 	return protocol.FetchResult{Path: out.Name(), SizeBytes: n}, false, nil
 }

@@ -608,3 +608,55 @@ func TestToolchainVerbsReadTheCallersHomeVariables(t *testing.T) {
 		t.Error("install 3 offline with nothing installed and no caller's environment succeeded")
 	}
 }
+
+// A jar a resolution read through fetch/get (to record its sha256 in the lock) is not downloaded
+// again when the build fetches it as a package file with that digest: the fetch kept its bytes in
+// the CAS (petclinic's first build downloaded its 160 jars twice, 94 MiB, JK-1EZZN). Bytes that do
+// not hash to the package's digest are still downloaded.
+func TestFetchedBodyServesPackage(t *testing.T) {
+	root := t.TempDir()
+	p, err := New(Config{Home: filepath.Join(root, "home"), Packs: []string{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close(context.Background())
+	p.tools, err = toolchain.New(toolchain.Config{Root: filepath.Join(root, "home", "toolchains"),
+		Retry: toolchain.RetryPolicy{Attempts: 1, Base: 1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	jar := []byte("the jar's bytes")
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		_, _ = w.Write(jar)
+	}))
+	defer srv.Close()
+	ctx := context.Background()
+	reg := newRegistryFetch(creds.Store{Dir: filepath.Join(root, "creds")}, nil, p.net)
+	reg.keep = p.store
+	dir := t.TempDir()
+	r, err := reg.fetch(ctx, dir, protocol.FetchParams{URL: srv.URL + "/a-1.0.jar"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if readFile(t, r.Path) != string(jar) {
+		t.Fatalf("fetch/get wrote %q", readFile(t, r.Path))
+	}
+	_ = os.Remove(r.Path) // the pack reads the body and removes it
+	pkg := protocol.ResolvedPackage{Package: "g:a", Version: "1.0"}
+	f := &packageFetcher{p: p}
+	got, err := f.Fetch(ctx, pkg, protocol.PackageFile{Name: "a-1.0.jar", URL: srv.URL + "/a-1.0.jar", Digest: digestOf(jar)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if readFile(t, got) != string(jar) || hits.Load() != 1 {
+		t.Errorf("package fetch after fetch/get: %q after %d requests, want the kept bytes and no second request", readFile(t, got), hits.Load())
+	}
+	if _, err := f.Fetch(ctx, pkg, protocol.PackageFile{Name: "b-1.0.jar", URL: srv.URL + "/b-1.0.jar", Digest: digestOf([]byte("other"))}); err == nil {
+		t.Error("a package of another digest was answered from bytes that do not hash to it")
+	}
+	if hits.Load() != 2 {
+		t.Errorf("%d requests, want the other digest downloaded (and refused)", hits.Load())
+	}
+}

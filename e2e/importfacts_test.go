@@ -7,13 +7,15 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"jumpkick.build/jk/internal/transport"
 )
 
 // TestJavaImportCompilerExcludes imports a POM whose compile leaves a source out (guava-gwt's
 // <excludes> keep ForceGuavaCompilationEntryPoint, which needs gwt-user, a test dependency, out of
 // the default compile): the import writes [java.build] exclude-src, and jk build and jk guard leave
 // the file out as Maven does. Before (JK-XZP48) the import dropped the exclude with a row and both
-// failed on "cannot find symbol class EntryPoint".
+// failed on "cannot find symbol class EntryPoint". The build runs on the pack host that imported.
 func TestJavaImportCompilerExcludes(t *testing.T) {
 	e := javaEnv(t)
 	dir := t.TempDir()
@@ -65,6 +67,14 @@ func TestJavaImportCompilerExcludes(t *testing.T) {
 	}
 	if r = firstJavaBuild(t, e, dir, "build", "-S"); r.code != 0 {
 		t.Fatalf("jk build of the imported project: %s", r)
+	}
+	// The import ran on the manager the build keeps: the jk.toml it wrote moved the output tree,
+	// which used to replace the manager after it and restart the pack host that imported, so the
+	// build began on a cold JVM (JK-T5W0C).
+	if b, err := os.ReadFile(transport.Paths(e.home).Log); err != nil {
+		t.Fatal(err)
+	} else if strings.Contains(string(b), "its pack hosts restart") {
+		t.Errorf("the pack host that imported was restarted after the import:\n%s", b)
 	}
 	jars, _ := filepath.Glob(filepath.Join(dir, "target", "*", "gwtish-1.0.0-SNAPSHOT.jar"))
 	more, _ := filepath.Glob(filepath.Join(dir, "target", "gwtish-1.0.0-SNAPSHOT.jar"))

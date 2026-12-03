@@ -247,6 +247,82 @@ func TestOutputRootFollowsTheManifest(t *testing.T) {
 	}
 }
 
+// An import that writes the jk.toml of the directory it reads runs on a manager planning under the
+// tree the workspace will have, so the first build after it keeps that manager and its pack hosts
+// (the import's warm JVM) instead of replacing them (JK-T5W0C: every first build after jk import
+// restarted the Java pack host and resolved on a cold JVM). A dry run, or an import whose jk.toml
+// did not appear, leaves the outputs under the home.
+func TestImportRunsOnTheBuildsManager(t *testing.T) {
+	home, root := t.TempDir(), t.TempDir()
+	root, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("JK_CEILING_DIRECTORIES", filepath.Dir(root))
+	marked := fakeInProcess("marked")
+	marked.Descriptor.NativeFiles = []protocol.NativeFile{{Pattern: "marked.build", Role: "marker"}}
+	p, err := New(Config{Home: home, HelperDir: t.TempDir(), InProcess: []InProcessPack{marked}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close(context.Background())
+	writeFiles(t, root, map[string]string{"marked.build": "x\n"})
+	source := filepath.Join(root, "marked.build")
+
+	dry, err := p.managerForImport(protocol.ImportParams{Dir: root, DryRun: true}, source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(dry.OutputRoot(), home) {
+		t.Fatalf("a dry run moved the outputs to %s", dry.OutputRoot())
+	}
+	imp, err := p.managerForImport(protocol.ImportParams{Dir: root}, source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.Join(root, "target"); imp.OutputRoot() != want {
+		t.Fatalf("the import plans under %s, want %s", imp.OutputRoot(), want)
+	}
+	if again, _ := p.managerForImport(protocol.ImportParams{Dir: root}, source); again != imp {
+		t.Error("a second import replaced the manager again")
+	}
+	// The import wrote no jk.toml (it failed): what follows it moves the workspace back.
+	p.settleOutputRoot(imp)
+	e, _, err := p.workspace(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, m := e.current(); m == imp || !strings.HasPrefix(m.OutputRoot(), home) {
+		t.Fatalf("without a jk.toml the next job plans under %s on the import's manager", m.OutputRoot())
+	}
+	imp, err = p.managerForImport(protocol.ImportParams{Dir: root}, source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFiles(t, root, map[string]string{"jk.toml": "name = \"imported\"\n"})
+	p.settleOutputRoot(imp) // the import wrote its jk.toml: nothing to settle
+	e, _, err = p.workspace(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, build := e.current(); build != imp {
+		t.Error("the build after the import replaced the import's manager (its pack hosts restart)")
+	}
+	// An import that writes its manifest elsewhere (--out) does not move the tree.
+	writeFiles(t, filepath.Join(root, "other"), map[string]string{"marked.build": "x\n"})
+	other := filepath.Join(root, "other")
+	if err := os.Remove(filepath.Join(root, "jk.toml")); err != nil {
+		t.Fatal(err)
+	}
+	m, err := p.managerForImport(protocol.ImportParams{Dir: other, Out: filepath.Join(home, "x.toml")}, filepath.Join(other, "marked.build"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.HasSuffix(m.OutputRoot(), filepath.Join("other", "target")) {
+		t.Errorf("an import writing elsewhere moved the outputs to %s", m.OutputRoot())
+	}
+}
+
 // A workspace reached through a link and by its own path is one workspace: one entry, one
 // manager, one root, the real one (ticket JK-JM8HX: on macOS, whose temporary directory is under
 // the /var link, a build through one spelling recorded facts a refactor asked under the other did

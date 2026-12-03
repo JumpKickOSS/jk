@@ -13,6 +13,7 @@ import (
 	"github.com/pelletier/go-toml/v2"
 
 	"jumpkick.build/jk/internal/cas"
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/workspace"
 	"jumpkick.build/jk/protocol"
@@ -306,15 +307,97 @@ func (p *Pipeline) ProjectImport(ctx context.Context, in protocol.ImportParams) 
 		return out, err
 	}
 	in.Source = source
-	mgr, err := p.managerFor(filepath.Dir(source))
+	mgr, err := p.managerForImport(in, source)
 	if err != nil {
 		return out, err
 	}
+	defer p.settleOutputRoot(mgr)
 	if err := p.callPack(ctx, mgr, packName, "project/import", in, &out); err != nil {
 		return out, err
 	}
 	out.Pack, out.Source = packName, source
 	return out, nil
+}
+
+// managerForImport is the pack manager an import of source runs on. An import that writes the
+// jk.toml of the directory it reads, where there is none yet, moves that workspace's output tree
+// from under the home to <root>/target (workspace.OutputDir), so the first build after it found its
+// manager planning under the old tree, replaced it and restarted its pack hosts: the import's JVM,
+// with the classes it loaded and compiled and the documents it read, was dropped, and the build
+// resolved on a cold one (JK-T5W0C). Such an import runs on a manager planning under the
+// tree the workspace will have, so the build that follows finds it current and keeps its hosts, as
+// the runtime-hosts principle asks. An import that writes no jk.toml after all (it failed) is
+// followed by settleOutputRoot, which puts the workspace back on a manager under its own tree.
+func (p *Pipeline) managerForImport(in protocol.ImportParams, source string) (*pack.Manager, error) {
+	dir := filepath.Dir(source)
+	mgr, err := p.managerFor(dir)
+	if err != nil || in.DryRun || p.cfg.Home == "" {
+		return mgr, err
+	}
+	manifest := filepath.Join(dir, workspace.ManifestName)
+	if in.Out != "" && filepath.Clean(in.Out) != manifest {
+		return mgr, nil
+	}
+	if _, err := os.Stat(manifest); err == nil {
+		return mgr, nil
+	}
+	root := osfile.RealPath(dir)
+	want := filepath.Join(root, workspace.OutputDirName)
+	if mgr.OutputRoot() == want {
+		return mgr, nil
+	}
+	e := p.entryOf(mgr)
+	if e == nil || osfile.RealPath(e.root) != root {
+		// dir is a member of a workspace rooted above it: its jk.toml does not move the root's tree.
+		return mgr, nil
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.mgr != mgr {
+		return e.mgr, nil
+	}
+	next, inproc, err := p.newManagerOut(e.root, filepath.Join(e.root, workspace.OutputDirName))
+	if err != nil {
+		return mgr, nil
+	}
+	next.InheritRaised(mgr)
+	p.retireManager(e, mgr)
+	e.mgr, e.inproc = next, inproc
+	return next, nil
+}
+
+// entryOf is the workspace entry mgr serves, or nil when it serves none any more.
+func (p *Pipeline) entryOf(mgr *pack.Manager) *wsEntry {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, w := range p.workspaces {
+		if _, m := w.current(); m == mgr {
+			return w
+		}
+	}
+	return nil
+}
+
+// settleOutputRoot replaces mgr, while it is its workspace's manager and plans under another tree
+// than the workspace has (an import that wrote no jk.toml after all), by one planning under the
+// workspace's own (workspace.OutputDir).
+func (p *Pipeline) settleOutputRoot(mgr *pack.Manager) {
+	e := p.entryOf(mgr)
+	if e == nil {
+		return
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.mgr != mgr || mgr.OutputRoot() == p.outputDir(e.root) {
+		return
+	}
+	next, inproc, err := p.newManager(e.root)
+	if err != nil {
+		return
+	}
+	next.InheritRaised(mgr)
+	p.retireManager(e, mgr)
+	e.mgr, e.inproc = next, inproc
 }
 
 // importer is the pack and the file an import reads.

@@ -500,7 +500,15 @@ func (p *Pipeline) workspace(dir string) (*wsEntry, workspace.Location, error) {
 // retireManager shuts old, a manager e no longer serves through, down after the job running in
 // e (which took it before it was replaced) has ended: jobs take e.run before they read e.mgr.
 func (p *Pipeline) retireManager(e *wsEntry, old *pack.Manager) {
-	p.log.Info("the workspace's output tree moved; its pack hosts restart", "workspace", e.root, "was", old.OutputRoot())
+	running := false
+	for _, h := range old.Status() {
+		running = running || h.Running
+	}
+	if running {
+		p.log.Info("the workspace's output tree moved; its pack hosts restart", "workspace", e.root, "was", old.OutputRoot())
+	} else {
+		p.log.Info("the workspace's output tree moved; no pack host was running", "workspace", e.root, "was", old.OutputRoot())
+	}
 	go func() {
 		e.run.Lock()
 		defer e.run.Unlock()
@@ -578,12 +586,20 @@ func (p *Pipeline) attachManager(e *wsEntry) error {
 // newManager is a pack manager for the workspace at root, with every pack registered: the ones
 // hosted in process (their hosts returned by pack) and the ones on disk.
 func (p *Pipeline) newManager(root string) (*pack.Manager, map[string]InProcessHost, error) {
-	if err := workspace.NoteOutputDir(p.cfg.Home, root); err != nil {
-		p.log.Warn("cannot note the output tree's root", "workspace", root, "err", err)
+	return p.newManagerOut(root, p.outputDir(root))
+}
+
+// newManagerOut is newManager planning every member's outputs under out.
+func (p *Pipeline) newManagerOut(root, out string) (*pack.Manager, map[string]InProcessHost, error) {
+	if out == p.outputDir(root) {
+		if err := workspace.NoteOutputDir(p.cfg.Home, root); err != nil {
+			p.log.Warn("cannot note the output tree's root", "workspace", root, "err", err)
+		}
 	}
 	registry := newRegistryFetch(creds.Store{Dir: filepath.Join(p.cfg.Home, "creds")}, p.log, p.net)
+	registry.keep = p.store
 	mgr := pack.New(pack.Config{
-		JkdVersion: p.cfg.Version, WorkspaceRoot: root, OutputRoot: p.outputDir(root), OutputLinksInto: p.outputLinksInto(), MemoryBudget: p.cfg.MemoryBudget,
+		JkdVersion: p.cfg.Version, WorkspaceRoot: root, OutputRoot: out, OutputLinksInto: p.outputLinksInto(), MemoryBudget: p.cfg.MemoryBudget,
 		Leases: p.leases, Containment: p.cfg.Containment, Cache: p.cache, Toolchains: resolver{p},
 		PackCaches: filepath.Join(p.cfg.Home, "cache", "packs"), CAS: p.store.Root(), Home: p.cfg.Home,
 		Pressure: p.pressure, Pools: p.sharedPools(), Memory: p.memoryBook(root),
