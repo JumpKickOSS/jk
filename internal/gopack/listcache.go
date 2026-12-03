@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"jumpkick.build/jk/internal/fstamp"
 	"jumpkick.build/jk/internal/gopack/golist"
@@ -39,9 +40,11 @@ type listEntry struct {
 	paths  []string // stamped, in order
 	stamp  string
 	stamps []string          // each path's own stamp, as paths
+	racy   []bool            // each path's stamp could not vouch for it when taken (fstamp.Racy)
 	heads  map[string]string // the listing-relevant head of each local Go file (goHead)
-	dirs   map[string]string // what go list reads of each stamped directory (dirListing)
-	embeds map[string]bool   // directories an embed pattern reaches: any change re-lists
+	dirs   map[string]string // what go list reads of each stamped directory (dirListing, embedListing)
+	embeds map[string]bool   // directories an embed pattern reaches: a name added or removed re-lists
+	sums   map[string]string // the content digest of each module and workspace file (fileSum)
 	pkgs   []*golist.Package
 }
 
@@ -57,8 +60,9 @@ func (c *listCache) list(ctx context.Context, r golist.Runner, goBin, dir, envKe
 	}
 	c.mu.Unlock()
 	if ok {
-		stamps := pathStamps(e.paths)
-		if stampOf(e.paths, stamps) == e.stamp {
+		taken := time.Now()
+		stamps, racy := pathStamps(e.paths, taken)
+		if stampOf(e.paths, stamps) == e.stamp && !slices.Contains(e.racy, true) {
 			return e.pkgs, nil
 		}
 		if heads, gone, added, same := e.sameListing(stamps); same {
@@ -69,10 +73,10 @@ func (c *listCache) list(ctx context.Context, r golist.Runner, goBin, dir, envKe
 			if len(gone) > 0 || len(added) > 0 {
 				// Go-less directories came or went: stamp the new ones too, or a Go file put
 				// in one later would move nothing stamped.
-				paths, stamps, dirs, ok = e.reshape(gone, added)
+				paths, stamps, racy, dirs, ok = e.reshape(gone, added, taken)
 			}
 			if ok {
-				e = listEntry{paths: paths, stamps: stamps, stamp: stampOf(paths, stamps), heads: heads, dirs: dirs, embeds: e.embeds, pkgs: e.pkgs}
+				e = listEntry{paths: paths, stamps: stamps, racy: racy, stamp: stampOf(paths, stamps), heads: heads, dirs: dirs, embeds: e.embeds, sums: e.sums, pkgs: e.pkgs}
 				c.mu.Lock()
 				c.entries[key] = e
 				c.mu.Unlock()
@@ -80,13 +84,16 @@ func (c *listCache) list(ctx context.Context, r golist.Runner, goBin, dir, envKe
 			}
 		}
 	}
+	// A path written since go list started may have been read before the write: its stamp is
+	// racy from the start.
+	started := time.Now()
 	pkgs, err := golist.List(ctx, r, goBin, dir, env, tests)
 	if err != nil {
 		return nil, err
 	}
 	paths, embeds := stampPaths(dir, pkgs)
-	stamps := pathStamps(paths)
-	e = listEntry{paths: paths, stamps: stamps, stamp: stampOf(paths, stamps), heads: goHeads(paths), dirs: dirListings(paths, embeds), embeds: embeds, pkgs: pkgs}
+	stamps, racy := pathStamps(paths, started)
+	e = listEntry{paths: paths, stamps: stamps, racy: racy, stamp: stampOf(paths, stamps), heads: goHeads(paths), dirs: dirListings(paths, embeds), embeds: embeds, sums: moduleSums(paths), pkgs: pkgs}
 	c.mu.Lock()
 	if c.entries == nil {
 		c.entries = map[string]listEntry{}
@@ -237,9 +244,12 @@ func (e listEntry) sameListing(stamps []string) (map[string]string, []string, []
 	var gone, added []string
 	var stamped map[string]bool
 	for i, p := range e.paths {
-		if stamps[i] == e.stamps[i] {
+		if stamps[i] == e.stamps[i] && (e.racy == nil || !e.racy[i]) {
 			continue
 		}
+		// Moved, or the same stamp that could not vouch when taken (a write in the same clock
+		// tick leaves it as it was: Windows' times move in steps of up to 16 ms): what go list
+		// reads is checked again.
 		if stamps[i] == "-" && e.stamps[i] != "-" && !e.embeds[p] {
 			// A directory that held no Go file went away: its parent moved too, and is checked.
 			if was, ok := e.dirs[p]; ok && goless(was) {
@@ -252,7 +262,11 @@ func (e listEntry) sameListing(stamps []string) (map[string]string, []string, []
 		}
 		switch filepath.Base(p) {
 		case "go.mod", "go.sum", "go.work", "go.work.sum":
-			return nil, nil, nil, false
+			// Moved: listed again. Racy, its stamp unchanged: its content says.
+			if stamps[i] != e.stamps[i] || e.sums == nil || fileSum(p) != e.sums[p] {
+				return nil, nil, nil, false
+			}
+			continue
 		}
 		fi, err := os.Stat(p)
 		if err != nil {
@@ -262,8 +276,15 @@ func (e listEntry) sameListing(stamps []string) (map[string]string, []string, []
 			// A test's temporary file came and went, or a test wrote into testdata: the
 			// directory moved, what go list reads of it did not.
 			was, ok := e.dirs[p]
-			if !ok || e.embeds[p] {
+			if !ok {
 				return nil, nil, nil, false
+			}
+			if e.embeds[p] {
+				// Every name in it is what an embed pattern may match.
+				if now, ok := embedListing(p); !ok || now != was {
+					return nil, nil, nil, false
+				}
+				continue
 			}
 			now, ok := dirListing(p, was)
 			if !ok || now != was {
@@ -308,7 +329,7 @@ func (e listEntry) sameListing(stamps []string) (map[string]string, []string, []
 // reshape is the entry's stamped paths without the directories gone and with the ones added, their
 // stamps and the directory listings. ok is false when an added directory holds a Go file by the
 // time it is stamped (written after its parent was read): the answer no longer holds.
-func (e listEntry) reshape(gone, added []string) ([]string, []string, map[string]string, bool) {
+func (e listEntry) reshape(gone, added []string, taken time.Time) ([]string, []string, []bool, map[string]string, bool) {
 	drop := map[string]bool{}
 	for _, p := range gone {
 		drop[p] = true
@@ -321,7 +342,7 @@ func (e listEntry) reshape(gone, added []string) ([]string, []string, map[string
 	}
 	paths = append(paths, added...)
 	slices.Sort(paths)
-	stamps := pathStamps(paths) // before the listings: a Go file written after it moves a stamp
+	stamps, racy := pathStamps(paths, taken) // before the listings: a Go file written after it moves a stamp
 	dirs := maps.Clone(e.dirs)
 	for _, p := range gone {
 		delete(dirs, p)
@@ -329,11 +350,11 @@ func (e listEntry) reshape(gone, added []string) ([]string, []string, map[string
 	for _, p := range added {
 		l, ok := dirListing(p, "")
 		if !ok || !goless(l) {
-			return nil, nil, nil, false
+			return nil, nil, nil, nil, false
 		}
 		dirs[p] = l
 	}
-	return paths, stamps, dirs, true
+	return paths, stamps, racy, dirs, true
 }
 
 // goless reports whether a directory listing (dirListing) names nothing a package is made of: no
@@ -347,15 +368,18 @@ func goless(listing string) bool {
 	return true
 }
 
-// dirListings are dirListing of each directory among paths, the embedded ones left out.
+// dirListings are dirListing of each directory among paths, embedListing of the embedded ones.
 func dirListings(paths []string, embeds map[string]bool) map[string]string {
 	out := map[string]string{}
 	for _, p := range paths {
-		if embeds[p] {
-			continue
-		}
 		if fi, err := os.Stat(p); err == nil && fi.IsDir() {
-			if l, ok := dirListing(p, ""); ok {
+			l, ok := "", false
+			if embeds[p] {
+				l, ok = embedListing(p)
+			} else {
+				l, ok = dirListing(p, "")
+			}
+			if ok {
 				out[p] = l
 			}
 		}
@@ -363,9 +387,24 @@ func dirListings(paths []string, embeds map[string]bool) map[string]string {
 	return out
 }
 
+// embedListing is every name in a directory an embed pattern reaches, with its kind.
+func embedListing(dir string) (string, bool) {
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return "", false
+	}
+	names := make([]string, 0, len(ents))
+	for _, de := range ents {
+		names = append(names, fmt.Sprintf("%v:%s", de.Type(), de.Name()))
+	}
+	slices.Sort(names)
+	return strings.Join(names, "\n"), true
+}
+
 // dirListing is what go list reads of a directory: the names of the files a package can be made
 // of (sourceExt), and of its subdirectories that hold a Go file or a go.mod anywhere below (a
-// package, or a nested module that takes packages out of ./...). A subdirectory the previous
+// package, or a nested module that takes packages out of ./...; not testdata, dot or underscore
+// directories, which ./... skips). A subdirectory the previous
 // listing (was) named is not walked again; one that holds no Go file is left out, so a test's
 // scratch directory changes nothing.
 func dirListing(dir, was string) (string, bool) {
@@ -384,6 +423,9 @@ func dirListing(dir, was string) (string, bool) {
 		n := de.Name()
 		switch {
 		case de.IsDir():
+			if n == "testdata" || strings.HasPrefix(n, ".") || strings.HasPrefix(n, "_") {
+				continue // ./... never looks in: what it holds is no package
+			}
 			if known[n] || holdsGo(filepath.Join(dir, n)) {
 				names = append(names, "d:"+n)
 			}
@@ -422,6 +464,21 @@ func holdsGo(dir string) bool {
 		return nil
 	})
 	return found
+}
+
+// moduleSums are fileSum (plan.go: read again while racy) of the module and workspace files among
+// paths that can be read.
+func moduleSums(paths []string) map[string]string {
+	out := map[string]string{}
+	for _, p := range paths {
+		switch filepath.Base(p) {
+		case "go.mod", "go.sum", "go.work", "go.work.sum":
+			if s := fileSum(p); s != "unreadable" {
+				out[p] = s
+			}
+		}
+	}
+	return out
 }
 
 // goHeads are the heads of the Go files among paths ("" for one that cannot be read).
@@ -470,18 +527,22 @@ func goHead(path string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-// pathStamps are each path's stat stamp as a string ("-" for a path that is missing).
-func pathStamps(paths []string) []string {
+// pathStamps are each path's stat stamp as a string ("-" for a path that is missing), and
+// whether each is racy: last written within its file system's racy window before since (or
+// after it), so that a write in the same clock tick could leave it as it is.
+func pathStamps(paths []string, since time.Time) ([]string, []bool) {
 	out := make([]string, len(paths))
+	racy := make([]bool, len(paths))
 	var buf [48]byte
 	for i, p := range paths {
 		if st, _, err := fstamp.Stat(p); err == nil {
 			out[i] = string(st.Append(buf[:0]))
+			racy[i] = st.RacyNow(since)
 		} else {
 			out[i] = "-"
 		}
 	}
-	return out
+	return out, racy
 }
 
 // stampOf hashes paths with their stamps (pathStamps).

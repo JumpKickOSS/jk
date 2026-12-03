@@ -223,7 +223,7 @@ func TestListCacheSeesPackagesComeAndGo(t *testing.T) {
 			}
 		}, want: "example.com/plan/sub"},
 		// Directories ./... leaves out: a Go file there changes nothing go list answers.
-		{name: "a Go file under testdata, vendor or an underscore directory", setup: func(t *testing.T, mod string) {
+		{name: "a Go file under testdata or an underscore directory", setup: func(t *testing.T, mod string) {
 			write(t, filepath.Join(mod, "lib", "testdata", "gen", "README"), "x\n")
 			write(t, filepath.Join(mod, "_tools", "README"), "x\n")
 		}, change: func(t *testing.T, mod string) {
@@ -291,6 +291,57 @@ func TestListCacheSeesPackagesComeAndGo(t *testing.T) {
 				t.Errorf("%s still listed after the change", tc.gone)
 			}
 		})
+	}
+}
+
+// A write in the clock tick its directory was stamped in can leave the stamp as it was (Windows'
+// times move in steps of up to 16 ms): a stamp that was racy when taken does not vouch for the
+// directory, so what go list reads of it is checked again. Simulated here by handing the entry
+// the stamps taken after the write, as such a file system would have left them.
+func TestListCacheChecksRacyStamps(t *testing.T) {
+	goBin, err := exec.LookPath("go")
+	if err != nil {
+		t.Skip("no go binary")
+	}
+	t.Setenv("GOFLAGS", "-mod=mod")
+	t.Setenv("GOPROXY", "off")
+	t.Setenv("GOWORK", "off")
+	t.Setenv("GOCACHE", filepath.Join(t.TempDir(), "gocache"))
+	for _, racy := range []bool{true, false} {
+		mod := filepath.Join(t.TempDir(), "m")
+		copyTree(t, "testdata/planmod", mod)
+		if err := os.MkdirAll(filepath.Join(mod, "lib", "out"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		r := &countingRunner{r: golist.ExecRunner{}}
+		var c listCache
+		list := func() {
+			t.Helper()
+			if _, err := c.list(context.Background(), r, goBin, mod, "env", golist.GoEnv(true), true); err != nil {
+				t.Fatal(err)
+			}
+		}
+		list()
+		if err := os.WriteFile(filepath.Join(mod, "lib", "out", "out.go"), []byte("package out\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		for k, e := range c.entries {
+			e.stamps, _ = pathStamps(e.paths, time.Now())
+			e.stamp = stampOf(e.paths, e.stamps)
+			e.racy = make([]bool, len(e.paths))
+			for i, p := range e.paths {
+				e.racy[i] = racy && p == filepath.Join(mod, "lib", "out")
+			}
+			c.entries[k] = e
+		}
+		list()
+		want := 1
+		if racy {
+			want = 2
+		}
+		if n := int(r.n.Load()); n != want {
+			t.Errorf("racy %v: go list ran %d times, want %d", racy, n, want)
+		}
 	}
 }
 
