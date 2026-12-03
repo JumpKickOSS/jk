@@ -19,7 +19,8 @@ import org.jspecify.annotations.Nullable;
  * every directory's entry up to it (absent ones too: a program put earlier on the path is another
  * program). A path relative to the directory the program ran in, and on Windows a bare name (the
  * search there also tries the program's own directory, the system directories and every {@code
- * PATHEXT}), cannot be: such a suite stays uncached and says why.
+ * PATHEXT}) or a path with no extension (Windows adds {@code .exe}), cannot be: such a suite stays
+ * uncached and says why.
  *
  * <p>What keys the program is its file's content (jkd digests a read file by content, remembered
  * by its stat, so an unchanged file costs a stat): not what it reads, loads or starts in turn.
@@ -42,7 +43,13 @@ final class TestPrograms {
     static @Nullable String unknowable(String command, boolean windows) {
         Path p = path(command);
         if (p == null) return notIdentified(command, "not a path jk can read");
-        if (p.isAbsolute()) return null;
+        if (p.isAbsolute()) {
+            // Windows runs C:\x\tool as C:\x\tool.exe: a name without an extension is not its file.
+            Path name = p.getFileName();
+            if (windows && (name == null || name.toString().indexOf('.') < 0))
+                return notIdentified(command, "a path with no extension, which Windows completes");
+            return null;
+        }
         if (command.indexOf('/') >= 0 || (windows && command.indexOf('\\') >= 0))
             return notIdentified(command, "a path relative to the directory it ran in");
         if (windows) return notIdentified(command, "a bare name, which Windows looks up in several places");

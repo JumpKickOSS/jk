@@ -50,6 +50,9 @@ class TestProgramsTest {
         assertThat(TestPrograms.unknowable("bin/tool", false)).contains("relative to the directory it ran in");
         assertThat(TestPrograms.unknowable("tool.exe", true)).contains("bare name");
         assertThat(TestPrograms.unknowable("bin\\tool.exe", true)).contains("relative");
+        Path noExtension = Path.of(File.separator, "tools", "tool").toAbsolutePath();
+        assertThat(TestPrograms.unknowable(noExtension.toString(), true)).contains("no extension");
+        assertThat(TestPrograms.unknowable(noExtension + ".exe", true)).isNull();
         assertThat(TestPrograms.resolve(List.of("tool"), null, false).unknowable())
                 .contains("no PATH");
         assertThat(TestPrograms.resolve(List.of("tool"), dir.toString(), false).unknowable())
