@@ -7385,3 +7385,93 @@ node and one edge per key, index or enum value. The heap after the index is with
 peak is 0–5 % higher, and three runs are not enough to separate that from noise. The order
 and gaps add two string ids to each linker file state and two strings to each fragment entry:
 about 40 bytes a file. They are not measured separately on a large tree.
+
+## Branch `build-step`: the first build after `jk import` against the Java-only jk (2026-12-03, worker w-builds, JK-T5W0C, JK-1EZZN)
+
+The scoreboard's own harness (`TestRealProjects`, `JK_E2E_SCOREBOARD_UNTIL=build`, one system per
+run, the Go jk and the Java-only jk 0.60.0 alternating, three pairs per project) on the second quiet
+box (bocaminipc-2: 7 CPUs, about 20 GiB), each run started below a one-minute load of 3; loads below
+are the steps' own. **Cold**: a fresh home each, nothing seeded (both sides download everything;
+Central's 429 sent jk's version lists to Google's mirror on both). **Warm**
+(`JK_E2E_SCOREBOARD_WARM=1`, new): both sides first import and build in another copy, untimed, then
+stop their daemon or engine and drop their action records, so the timed steps start with every
+dependency in the store and nothing running. Main is `b49764b9` (plus the harness's knobs only);
+"fix" is this branch's first commit (`a121f763`); "memo" its second (`6e7a4b68`). Walls in s, build
+peak in MiB; every run green (`success` read before any wall).
+
+| project | run | Go jk import / build (peak) | Java-only jk import / build (peak) | loads |
+|---|---|---|---|---|
+| assertj | cold, main | 3.9, 3.5, 2.9 / 29.2, 22.6, 21.3 (644–762) | 65.2, 87.4, 27.0 / 13.6, 13.9, 14.8 (1,325–1,364) | 0.8–2.4 |
+| assertj | cold, fix | 3.6, 3.1, 3.0 / 22.6, 19.4, 19.1 (643–811) | 32.0, 30.3, 54.8 / 14.3, 14.9, 14.3 (1,374–1,452) | 1.1–2.7 |
+| assertj | warm, fix | 1.6, 1.6, 1.7 / **11.9, 12.0, 11.8** (670–792) | 4.5, 4.3, 4.5 / 12.8, 13.1, 12.9 (1,150–1,158) | 1.7–3.2 |
+| assertj | warm, memo | 1.7, 1.6, 1.7 / **12.0, 12.4, 11.7** (635–827) | 4.2, 4.3, 4.3 / 12.4, 12.6, 12.8 (1,133–1,204) | 1.6–3.1 |
+| spring-petclinic | cold, main | 3.7, 3.5, 3.3 / 18.8, 17.7, 16.0 (392–456) | 18.9, 13.2, 12.1 / 29.8, 17.8, 22.6 (1,143–1,199) | 1.2–2.6 |
+| spring-petclinic | cold, fix | 3.1, 3.5, 4.0 / 16.3, 12.7, 19.3 (448–475) | 18.5, 10.2, 12.7 / 25.7, 23.2, 25.3 (1,149–1,228) | 1.2–1.9 |
+| spring-petclinic | warm, fix | 1.6, 1.4, 1.5 / **3.4, 3.2, 3.4** (433–455) | 2.5, 2.5, 2.5 / 5.7, 5.7, 6.0 (1,110–1,137) | 1.3–2.8 |
+| spring-petclinic | warm, memo | 1.4, 1.4, 1.5 / **3.0, 3.0, 3.4** (416–468) | 2.5, 2.5, 3.8 / 5.6, 5.7, 5.6 (1,141–1,190) | 1.2–2.2 |
+| spock-example | cold, main | 2.2, 2.2, 2.2 / 3.9, 4.0, 6.1 (217–230) | 18.0, 17.7, 20.3 / 2.6, 2.8, 2.4 (251–264) | 2.2–3.7 |
+| spock-example | cold, fix | 1.9, 1.8, 1.7 / 3.6, 2.8, 3.1 (194–220) | 20.1, 17.9, 19.2 / 2.7, 2.3, 2.1 (231–244) | 1.6–1.9 |
+| spock-example | cold, memo | 1.6, 1.7, 1.6 / 3.0, 2.9, 3.1 (186–206) | 16.8, 15.8, 16.9 / 2.1, 1.9, 2.1 (244–267) | 1.8–2.9 |
+| spock-example | warm, fix | 1.3, 1.2, 1.3 / 2.2, 2.2, 2.4 (179–189) | 8.2, 8.4, 8.9 / 0.5, 0.6, 0.6 (216–224) | 1.7–3.3 |
+| spock-example | warm, memo | 1.4, 1.2, 1.3 / 1.1, 0.7, 1.0 (189–211) | 8.4, 8.5, 8.8 / 0.6, 0.6, 0.6 (224–226) | 1.1–2.1 |
+
+**Where the time goes** (the job's `-O jsonl` events and `network` section; jkd's log; one traced
+run per project on the workstation with every fetch/get and package download logged, a temporary
+patch not kept):
+
+| phase | assertj: Java-only / Go (main) | spring-petclinic | spock-example |
+|---|---|---|---|
+| engine or jkd, pack host start | in the old import (27–87 s wall, its own events spanning 0.6 s: the graph's POMs are fetched there, since its build downloads only jars) / jkd 0.02 s, host 0.25 s at import, **restarted at the first build** (0.3 s and a cold JVM) | same | same |
+| resolve the graph | old: in its import, then 0.4 s "lock ready" in the build / **Go: the build's plan, 9.6–17.4 s cold** (2,245 requests, 63 + 61 version lists to jumpkick.build and Google's Maven) | old in import / Go plan 12.6–15.5 s (2,479 requests) | old: Gradle evaluated it in the import (13 s) / Go plan 3.3–5.3 s: the POM import declares Sonatype's snapshot repository, which Maven's order puts ahead of Central, so every coordinate waits for its 404s (79–104 requests) |
+| fetch jars | old sync 2.4 s, 18.9 MB / Go: the resolve fetches each jar to record its sha256, then jkd **downloaded the same jars again** | petclinic: 160 jars, 94 MiB, 3.2 s downloaded twice | 13 jars |
+| compile and package | assertj-core 9.9–10.8 s / 7.2 s | — | — |
+| warm build (stores full) | 12.8–13.1 / 11.8–12.0 s: plan 1.0–1.2 s | 5.7–6.0 / 3.2–3.4 s | 0.5–0.6 / 2.2–2.4 s: plan 2.2 s, 104 requests to Sonatype (misses lived only in the pack host's process) |
+
+**What changed.** (1) `internal/pipeline/project.go` `managerForImport`: an import that writes the
+jk.toml of the directory it reads runs on a pack manager planning under `<root>/target`, the tree
+the workspace has afterwards, so the first build keeps the import's pack host;
+`settleOutputRoot` puts a failed import's workspace back (test `TestImportRunsOnTheBuildsManager`;
+e2e `TestJavaImportCompilerExcludes` now fails when the build restarts the import's host).
+(2) `internal/pipeline/packfetch.go`: a fetch/get body is kept in the CAS by its sha256, so the
+package fetch of a jar the resolve read is a CAS hit (`TestFetchedBodyServesPackage`): petclinic's
+build after its plan 3.3–4.1 → 2.0 s. (3) `JkdFetch` keeps a repository's not-found on disk
+beside the version-list cache (a release file's for a day, a version list's for an hour, never a
+snapshot's or a loopback repository's; `--force` asks past them): spock-example's warm build 2.2–2.4
+→ 0.7–1.1 s (`JkdFetchTest.aMissIsNotAskedAgainEvenByAnotherHostProcess`).
+
+**The split (JK-T5W0C's question).** The Go jk's import stays as it is: it reads the build's own
+files and their parents and BOMs and resolves nothing, and the first build resolves. The fresh-home
+`build -S` cells compare that resolve with a build whose import already did it; the table compares
+import and build together (Go jk wins all three by 2–4×) and, for the build alone, the warm rows.
+Moving the resolve into the import would move its seconds, not save them.
+
+**Losses, stated.** Fresh home, `build -S` alone: assertj 19.1–22.6 against 14.3–14.9 s and
+spock-example 2.8–3.6 against 1.9–2.7 s (the resolve the old import did; spock's snapshot
+repository asked first and waited out per coordinate, ticket below). Warm, spock-example 0.7–1.1 against 0.5–0.6 s: the plan's own 0.7–1.1 s
+(jkd, the pack host's member read and resolve over warm stores; the Java-only jk's engine answers
+from its lock in 0.06 s). Memory: every Go build peak here is below the Java-only jk's
+(assertj 635–827 against 1,133–1,452 MiB, petclinic 392–475 against 1,110–1,228 MiB).
+
+**Gate** (the workstation, other workers beside). `scripts/ci/checks.sh` rc 0 (424 s); `go test
+./e2e ./packs/java/...` rc 0 on the first commit (e2e 362 s, packs/java 379 s, load 8–16); after
+the second commit and an assemble, e2e ok (355 s) and packs/java failed once in `TestContract`
+("request jkd 19 (worker/trim) never answered" at the pack host's shutdown, load 17; nothing on
+that path changed here), then passed four times alone (`-count=3`, then once more, 2.4 s); `TestSelfHostJavaTree` passed at load 8.2: cold 40.3 s, tree
+peak 1,992 MiB, jkd 80 MiB, no-op 0.107 s, body edit 0.444 s, ABI edit 10.5 s, after idle 1.36 s
+(last recorded 36.6–37.2 s at load 3.6–3.9, 40.2 s at load 6.7; one run, at twice the load). The
+pinned jk's guard over `packs/java/jvm` is clean (no KeyContract change asked) and two builds leave
+`git status` empty; `JkdFetchTest` 4 of 4 in the build home (`scripts/ci/java-pack-tests.sh -m
+server/pack-host -S JkdFetchTest`).
+
+**Not done, as tickets.** (1) A cold resolve waits out a repository that lost to an earlier one's
+answer: on spock-example each coordinate's Central answer (about 10 ms) is followed by Sonatype's
+404s (about 100 ms) before the next request starts, though `RepoLegs.settle` interrupts the losing
+leg (a fetch/get through jkd); whether the interrupt reaches `JkdFetch`'s RPC wait is unread.
+(2) A warm build's plan over full stores costs 0.7–1.1 s on spock-example (member read and resolve
+on a fresh pack host) against the old engine's 0.06 s lock check. (3) For every coordinate whose
+versions are listed, jk asks jumpkick.build's and Google's repositories too (assertj: 63 + 61
+version lists for groups neither serves). (4) An optional background resolve after `jk import`,
+while the user reads its report, would hide the first build's resolve in practice; not measured.
+(5) mockito's import (136.8 against 121.8 s, its own Gradle with `--no-scan`) and its build peak
+(1,406 against 1,293 MiB; the board run on `60b6e0ed` recorded 1.4 → 0.4 GiB) were not
+re-measured here.

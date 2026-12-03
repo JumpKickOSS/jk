@@ -298,6 +298,18 @@ pack contract) can run at the same time. Phases 3 and 4 can run at the same time
 
 ## Status in this repository (2026-11-27, end of day; layout as of the cutover, 2026-11-29)
 
+**The first build after `jk import`, branch `build-step` (2026-12-03, JK-T5W0C, JK-1EZZN).**
+Attributed per phase on the quiet box (`e2e/BENCH.md`, "Branch `build-step`"): the fresh-home
+`build -S` losses to the Java-only jk are the resolve its import does and the Go import leaves to
+the first build (decided: the import stays as it is; compare import and build together, and the
+warm rows, `JK_E2E_SCOREBOARD_WARM=1`, for the build alone). Fixed on the way: the first build
+restarted the import's pack host (the jk.toml moved the output tree; jkd now runs such an import
+on the manager the build keeps), the jars the resolve fetched for their digests were downloaded a
+second time (fetch/get bodies kept in the CAS), and a repository's not-found died with the pack
+host process (`JkdFetch` keeps it beside the version-list cache). Open: spock-example's
+snapshot repository is still waited out per coordinate on a cold resolve, and mockito's import
+(its own Gradle) was not re-measured.
+
 **Release rehearsal, branch `rehearse-real` (2026-12-03, JK-KP94F).** `scripts/release/rehearse.sh`
 updates the real previous release (by default its published files, verified by `verify.sh` against
 the key its tag's `install.sh` builds in; or built from the tag) to the candidate through

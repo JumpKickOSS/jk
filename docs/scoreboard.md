@@ -16,8 +16,22 @@ JK_E2E_SCOREBOARD_REF=1      # also the project's own tool (JK_E2E_MAVEN=<a Mave
 JK_E2E_SCOREBOARD_OLD=1      # also the Java-only jk 0.60.0, from packs/java/build-home.sh's pinned release
 JK_E2E_SCOREBOARD_JK=0       # leave the Go jk out
 JK_E2E_JDKS=<dir>            # where the reference tools' JDKs are (default ~/.jdks)
+JK_E2E_SCOREBOARD_UNTIL=build # every system stops after its build step
+JK_E2E_SCOREBOARD_WARM=1     # both jks warm their stores first (import + build -S in another copy, untimed),
+                             # then stop their daemon and drop their action records: no step measures a
+                             # download the other side's does not
+JK_E2E_SCOREBOARD_JK_IMPORT=<file>  # the build file the Go jk imports (default: the first its packs recognise)
 JK_E2E_SCOREBOARD=<work dir> go test ./e2e -run 'TestRealProjectsTable$' -v   # this page's table
 ```
+
+**Comparing the build step with the Java-only jk.** From a fresh home, the Java-only jk's
+`jk import` fetches the dependency graph's POMs (its build then downloads only jars; a Gradle
+import runs Gradle, which resolves everything), so its `build -S` starts with the graph in its store; the Go jk's import
+reads only the build's own files and their parents and BOMs, and its first build resolves. The
+fresh-home `build -S` cells therefore compare a resolve against none: compare import and build
+together, and the warm rows (`JK_E2E_SCOREBOARD_WARM=1`) for the build alone (`e2e/BENCH.md`,
+"Branch `build-step`"). spock-example has a `pom.xml` and a Gradle build: the Go jk imports the
+POM (its own choice), the Java-only jk is handed `settings.gradle`.
 
 Each project is cloned once into `<work>/src/<name>` at its pinned tag or commit and copied fresh
 (no `.git`, no build output) for every system. Per system, a fresh private home: empty jk store and
@@ -546,8 +560,16 @@ compressed with zstd: the renderer reads an events file only for a failing test 
   jk's import had already resolved: assertj 22.1 against 14.2 s, spring-petclinic 22.5 against
   16.3, spock-example 3.9 against 2.0, quarkus 38.8 against 29.5 (import and build together the
   Go jk wins the first three: 26.8 against 58.5 s, 27.4 against 29.7, 6.3 against 18.6; quarkus
-  40.2 against 41.3); the four Apache Commons builds against the Java-only jk's first attempt,
-  which stopped in its lint (`checkstyle failed (exit 1) before writing its report`): commons-lang
+  40.2 against 41.3). Since branch `build-step` (`e2e/BENCH.md`): attributed per phase, the
+  assertj and spring-petclinic cells are the dependency graph's resolve, which the Java-only jk
+  does in its import; from warm stores the Go jk's build wins both (assertj 11.8–12.0 against
+  12.8–13.1 s, petclinic 3.2–3.4 against 5.7–6.0 s, three pairs each); the first build no
+  longer restarts the import's pack host nor downloads the jars its resolve fetched again;
+  spock-example's loss is its POM's snapshot repository, asked ahead of Central for every
+  coordinate (the Java-only jk imports its Gradle build, Central first): warm, its build 0.7–1.1
+  against 0.5–0.6 s since that repository's not-found outlives the pack host (2.2–2.4 s before);
+  the four Apache Commons builds against the Java-only jk's first attempt, which stopped in its
+  lint (`checkstyle failed (exit 1) before writing its report`): commons-lang
   23.5 against 20.4 s and 1,825 against 1,271 MiB, commons-text 23.1 against 20.9 s,
   commons-io 21.7 against 21.5 s, commons-collections 18.5 against 16.1 s (different work: the Go
   jk's lint ran to the end and passed). It does not build or test commons-io (test compile), gson,
