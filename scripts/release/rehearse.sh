@@ -276,11 +276,12 @@ t0=$(date +%s)
 PA=$S/work/prevapp
 [ -f "$PA/jk-guards.toml" ] || fail "jk $P's new made no jk-guards.toml"
 grep -q "cc\.jumpkick\.guards:[a-z0-9-]*:$P" "$PA/jk-guards.toml" || { cat "$PA/jk-guards.toml"; fail "jk-guards.toml pins no starter guard pack at $P"; }
-(cd "$PA" && run lock && run build && run test && run guard) 2>&1 | tail -12
+(cd "$PA" && run lock && run build && run test && run guard) >"$S/work/prev-build.log" 2>&1 ||
+  { tail -30 "$S/work/prev-build.log"; fail "jk $P did not lock, build, test and guard its own project"; }
+tail -12 "$S/work/prev-build.log"
 [ -f "$PA/jk-lock.toml" ] || fail "no jk-lock.toml in the project"
 grep -E "cc\.jumpkick\.guards" "$PA/jk-guards.toml" | head -3
-pins_before=$(sha "$PA/jk-guards.toml")
-lock_before=$(sha "$PA/jk-lock.toml")
+echo "jk-guards.toml $(sha "$PA/jk-guards.toml"), jk-lock.toml $(sha "$PA/jk-lock.toml")"
 cp "$PA/jk-guards.toml" "$PA/jk-lock.toml" "$S/work/"
 mkdir -p "$S/work/prevapp-checkout" # what a clone of the project holds: no build outputs
 tar --exclude=./target -C "$PA" -cf - . | tar -C "$S/work/prevapp-checkout" -xf -
@@ -464,31 +465,41 @@ run self update 2>&1 | tee "$S/work/update.log"
 grep -Eq "Updated jk $P (→|->) $V" "$S/work/update.log" || fail "the update did not say Updated jk $P → $V"
 [ "$(run --version)" = "jk $V" ] || fail "home A does not run jk $V after the update"
 ok "home A updated to $V; the Java pack's $V files $([ -d "$A/pack-payloads/java/$V" ] && echo "fetched by the update" || echo "not fetched by the update (the first build fetches them)")"
-# lock first: a lock the candidate rewrites, or a pin it drops, is what a user's next `jk lock` does.
+# build, test and guard as they are, nothing edited; then `jk lock`, what a user runs next: a pin it
+# drops or a row it changes fails (the lock's generated-by line moving to $V only warns), and the
+# guard runs again over the lock it wrote.
 same_pins() { # DIR WHO: jk-guards.toml and jk-lock.toml in DIR as jk $P left them
   diff -u "$S/work/jk-guards.toml" "$1/jk-guards.toml" || fail "jk-guards.toml changed under $2"
   diff -u "$S/work/jk-lock.toml" "$1/jk-lock.toml" || fail "jk-lock.toml changed under $2"
 }
+after_update() { # DIR WHO JK…: build, test, guard; lock; guard
+  local dir=$1 who=$2 log; shift 2
+  log="$S/work/after-update-$(basename "$dir").log"
+  (cd "$dir" && "$@" build && "$@" test && "$@" guard) >"$log" 2>&1 || { tail -30 "$log"; same_pins "$dir" "$who"; fail "$who did not build, test and guard jk $P's project"; }
+  grep -E "Guard >|guards:" "$log" | tail -2
+  same_pins "$dir" "$who"
+  ok "$who built, tested and guarded jk $P's project; jk-guards.toml and jk-lock.toml unchanged"
+  (cd "$dir" && "$@" lock && "$@" guard) >"$log.lock" 2>&1 || { tail -30 "$log.lock"; diff -u "$S/work/jk-lock.toml" "$dir/jk-lock.toml"; fail "$who: jk lock, then jk guard, failed on jk $P's project"; }
+  grep -E "Lock >|Guard >|warning: rule pack" "$log.lock" | tail -3
+  diff -u -I '^generated-by = "jk [^"]*"$' "$S/work/jk-lock.toml" "$dir/jk-lock.toml" || fail "$who: jk lock changed jk-lock.toml"
+  diff -u "$S/work/jk-guards.toml" "$dir/jk-guards.toml" || fail "$who: jk lock changed jk-guards.toml"
+  if cmp -s "$S/work/jk-lock.toml" "$dir/jk-lock.toml"; then ok "$who: jk lock left jk-lock.toml as it was, and the guard passed again"
+  else echo "WARN: $who: jk lock rewrote jk-lock.toml for its generated-by line alone ($P to $V): a diff in version control with nothing pinned changed"
+  fi
+}
 t0=$(date +%s)
-(cd "$PA" && run lock && run build && run test && run guard) 2>&1 | tee "$S/work/after-update.log" | tail -14
-st=${PIPESTATUS[0]}
-same_pins "$PA" "jk $V in home A"
-[ "$st" = 0 ] || fail "jk $V did not lock, build, test and guard the project jk $P made"
-echo "jk $V: lock, build, test, guard of jk $P's project: $(( $(date +%s) - t0 )) s"
+after_update "$PA" "jk $V in home A" run
+echo "jk $V: build, test, guard, lock, guard of jk $P's project: $(( $(date +%s) - t0 )) s"
 [ -d "$A/pack-payloads/java/$V" ] && [ -d "$A/pack-payloads/java/$P" ] || fail "home A does not hold the Java pack at both $P and $V"
-ok "jk $V locked, built, tested and guarded the project; jk-guards.toml ($pins_before) and jk-lock.toml ($lock_before) unchanged"
 # The same project as a clone of it meets jk $V where jk $P never ran (a CI runner, a colleague):
 # home B, whose store holds none of $P's starter guard packs.
-(cd "$S/work/prevapp-checkout" && jkb lock && jkb build && jkb test && jkb guard) 2>&1 | tail -6
-st=${PIPESTATUS[0]}
-same_pins "$S/work/prevapp-checkout" "jk $V in home B"
-[ "$st" = 0 ] || fail "jk $V in a home that never ran $P did not lock, build, test and guard a checkout of jk $P's project"
-ok "a checkout of jk $P's project locked, built, tested and guarded by jk $V in home B, nothing changed"
+after_update "$S/work/prevapp-checkout" "jk $V in home B (a checkout of the project, a home that never ran $P)" jkb
 run self status
 run self rollback
 [ "$(run --version)" = "jk $P" ] || fail "home A did not roll back to $P"
-(cd "$PA" && run build) | tail -2
-[ "${PIPESTATUS[0]}" = 0 ] || fail "jk $P did not build its project again after the rollback"
+(cd "$PA" && run build) >"$S/work/after-rollback.log" 2>&1 ||
+  { tail -20 "$S/work/after-rollback.log"; fail "jk $P did not build its project again after the rollback"; }
+tail -2 "$S/work/after-rollback.log"
 diff -u "$S/work/jk-lock.toml" "$PA/jk-lock.toml" || fail "jk-lock.toml changed after the rollback"
 ok "home A rolled back to $P, which builds the project again"
 run self update
