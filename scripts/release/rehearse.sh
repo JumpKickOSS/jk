@@ -201,7 +201,14 @@ ok "candidate $V; the pack's lib holds $(find packs/java/lib -name "*.jar" | wc 
 URLPORT=$(python3 -I -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1])')
 python3 -I -m http.server "$URLPORT" --bind 127.0.0.1 --directory "$S/www" >"$S/http.log" 2>&1 &
 echo $! >"$S/http.pid"
-trap 'kill "$(cat "$S/http.pid")" 2>/dev/null || true' EXIT
+cleanup() { # on any exit, a failure's too: no engine left running in a scratch home
+  local h
+  for h in "$S"/homes/*; do
+    [ -x "$h/bin/jk" ] && JK_HOME=$h HOME=$h-user "$h/bin/jk" daemon stop >/dev/null 2>&1
+  done
+  kill "$(cat "$S/http.pid")" 2>/dev/null || true
+}
+trap cleanup EXIT
 BASE=http://127.0.0.1:$URLPORT/releases
 REPO=http://127.0.0.1:$URLPORT/repo
 sleep 1
