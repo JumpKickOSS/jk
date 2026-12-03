@@ -938,11 +938,14 @@ func TestIdleUnload(t *testing.T) {
 	nodes, edges := v.Graph.Size()
 	waitOnDisk(t, s, root)
 	s.unloadIdle(time.Now(), time.Hour) // not idle long enough
-	if w := wsOf(s, root); w.graph == nil {
+	w := wsOf(s, root)
+	w.mu.Lock()
+	inUse := w.graph != nil
+	w.mu.Unlock()
+	if !inUse {
 		t.Fatal("unloaded a workspace in use")
 	}
 	s.unloadIdle(time.Now().Add(2*time.Hour), time.Hour)
-	w := wsOf(s, root)
 	w.mu.Lock()
 	unloaded := w.graph == nil && w.linker == nil && len(w.files) == 0 && !w.loaded
 	w.mu.Unlock()
@@ -1007,7 +1010,10 @@ func TestSweep(t *testing.T) {
 			if _, err := s.Settled(ctx, root); err != nil {
 				t.Fatal(err)
 			}
-			old := wsOf(s, root).files["b.go"]
+			w := wsOf(s, root)
+			w.mu.Lock()
+			old := w.files["b.go"]
+			w.mu.Unlock()
 			oldSyn, oldExact := old.Syn[0], old.Exact[0]
 			writeFile(t, root, "b.go", "package m\n\nfunc World() string { return \"w\" }\n\nfunc Moon() {}\n")
 			if _, err := s.Settled(ctx, root); err != nil {
