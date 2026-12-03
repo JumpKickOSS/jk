@@ -68,7 +68,7 @@ dependencies {
 	}
 }
 
-// TestJavaImportGradleBuild imports a multi-project Gradle build (a settings file: jk's importer
+// TestJavaImportGradleBuild imports a multi-project Gradle build from its settings file (jk's importer
 // has Gradle evaluate it) through the real jk and jkd, with the Gradle distribution its wrapper
 // names served on loopback. jkd fetches the distribution and its checksum (fetch/get: Go's
 // client, not the pack's), the pack installs it into its private tools tree, Gradle evaluates the
@@ -99,9 +99,10 @@ func TestJavaImportGradleBuild(t *testing.T) {
 	writeAll(t, filepath.Join(dir, "lib/src/main/java/com/acme/lib/LegacyShim.java"), "package com.acme.lib;\n\nclass LegacyShim extends com.acme.gone.Missing {}\n")
 	writeAll(t, filepath.Join(dir, "app/src/main/java/com/acme/app/Main.java"), "package com.acme.app;\n\npublic final class Main {\n    public static void main(String[] args) {\n        System.out.println(com.acme.lib.Greeter.greet(\"shop\"));\n    }\n}\n")
 
-	r := e.jk(dir, "import")
+	// The settings file, as jk-examples' from-gradle names it (JK-ZRZPW: it was refused).
+	r := e.jk(dir, "import", "settings.gradle.kts")
 	if r.code != 0 {
-		t.Fatalf("jk import of a Gradle build: %s", r)
+		t.Fatalf("jk import settings.gradle.kts of a Gradle build: %s", r)
 	}
 	seen := requests()
 	var fetched bool

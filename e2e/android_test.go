@@ -59,13 +59,17 @@ activity-compose = "androidx.activity:activity-compose:1.13.0"
 	writeAll(t, filepath.Join(gradle, "gradle/libs.versions.toml"), "[plugins]\nandroid-application = { id = \"com.android.application\", version = \"9.0.0\" }\n")
 	writeAll(t, filepath.Join(gradle, "app/build.gradle.kts"), "plugins {\n    id(\"com.android.application\")\n}\n")
 	writeAll(t, filepath.Join(gradle, "core/build.gradle.kts"), "plugins {\n    `java-library`\n}\n")
-	r := e.jk(gradle, "import")
-	all := r.stdout + r.stderr
-	// The project named, not the root's `apply false` or the catalog's entry (JK-MSNER).
-	if r.code == 0 || !strings.Contains(all, androidNotBuilt) || !strings.Contains(all, ":app (com.android.application, in app/build.gradle.kts)") ||
-		strings.Contains(all, "libs.versions.toml") || strings.Contains(all, ":core") ||
-		!strings.Contains(all, "Android Gradle Plugin meanwhile") {
-		t.Errorf("jk import of an Android Gradle build: want a refusal naming :app and app/build.gradle.kts, the reason and what to do: %s", r)
+	// The build script and the settings file import alike (JK-ZRZPW: the settings file was refused
+	// with "no pack imports settings.gradle.kts").
+	for _, src := range [][]string{{"import"}, {"import", "settings.gradle.kts"}} {
+		r := e.jk(gradle, src...)
+		all := r.stdout + r.stderr
+		// The project named, not the root's `apply false` or the catalog's entry (JK-MSNER).
+		if r.code == 0 || !strings.Contains(all, androidNotBuilt) || !strings.Contains(all, ":app (com.android.application, in app/build.gradle.kts)") ||
+			strings.Contains(all, "libs.versions.toml") || strings.Contains(all, ":core") ||
+			!strings.Contains(all, "Android Gradle Plugin meanwhile") {
+			t.Errorf("jk %s of an Android Gradle build: want a refusal naming :app and app/build.gradle.kts, the reason and what to do: %s", strings.Join(src, " "), r)
+		}
 	}
 	for _, left := range []string{"jk.toml", "app/jk.toml", "core/jk.toml"} {
 		if _, err := os.Stat(filepath.Join(gradle, left)); err == nil {
@@ -73,7 +77,7 @@ activity-compose = "androidx.activity:activity-compose:1.13.0"
 		}
 	}
 
-	r = e.jk(member, "android", "licenses", "--yes")
+	r := e.jk(member, "android", "licenses", "--yes")
 	if all := r.stdout + r.stderr; r.code == 0 || !strings.Contains(all, androidNotBuilt) {
 		t.Errorf("jk android licenses: want the refusal: %s", r)
 	}

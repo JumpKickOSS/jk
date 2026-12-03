@@ -523,6 +523,9 @@ public final class PackHostMain {
                     J.list(
                             J.obj("pattern", "pom.xml", "role", "import"),
                             J.obj("pattern", "build.gradle*", "role", "import"),
+                            // A build root's settings file imports as its build script does (the
+                            // Java-only jk's jk import took either): the same projects, from Gradle.
+                            J.obj("pattern", "settings.gradle*", "role", "import"),
                             // The rule packs [guards] extends are pinned in the lock (GuardPins):
                             // the file is a lock input, so an edit to it relocks the pins.
                             J.obj("pattern", GuardsPresence.RULES_FILE, "role", "lock")),
