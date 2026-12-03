@@ -1054,7 +1054,33 @@ public final class PackWorkerMain {
             throw new Rpc.Failure(Rpc.INVALID_PARAMS, "no output named " + String.join(" or ", names));
         }
 
+        /** Diagnostics held for the action's diagnostics report instead of sent ({@link #spoolDiagnostics}); null when sent. */
+        private volatile @Nullable List<Object> spooled;
+
+        /**
+         * From now on a diagnostic is held for {@link #writeDiagnostics} rather than sent: written to
+         * the action's diagnostics report, which jkd collects after the run and again on a cache
+         * hit, so a replayed action says what its run said.
+         */
+        void spoolDiagnostics() {
+            spooled = new CopyOnWriteArrayList<>();
+        }
+
+        /** The diagnostics held since {@link #spoolDiagnostics}, one JSON object per line, into {@code report}. */
+        void writeDiagnostics(Path report) throws IOException {
+            List<Object> held = spooled;
+            StringBuilder sb = new StringBuilder();
+            if (held != null) for (Object d : held) sb.append(MiniJson.write(d)).append('\n');
+            Files.createDirectories(report.toAbsolutePath().getParent());
+            Files.writeString(report, sb.toString(), StandardCharsets.UTF_8);
+        }
+
         void event(String type, Map<String, Object> fields) {
+            List<Object> held = spooled;
+            if (held != null && "diagnostic".equals(type) && fields.get("diagnostic") != null) {
+                held.add(fields.get("diagnostic"));
+                return;
+            }
             Map<String, Object> m = J.obj("exec", exec, "type", type);
             m.putAll(fields);
             rpc.notify("worker/event", m);

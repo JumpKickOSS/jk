@@ -132,15 +132,61 @@ final class TextFiles {
      * root} and its attributes: the one predicate both the text rules and the tree lane's key use.
      */
     static void walk(Path root, CorpusVisit visit) throws IOException {
+        walk(root, visit, null);
+    }
+
+    /** What {@link #walk(Path, CorpusVisit, DirVisit)} says of the directories it enters and skips. */
+    interface DirVisit {
+        /** A directory the walk entered, the root first, before its entries. */
+        void entered(Path dir);
+
+        /** A directory the walk did not enter (output, VCS metadata, a nested checkout). */
+        void skipped(Path dir);
+
+        /** A regular file in an entered directory that is not in the corpus (a binary, an oversized file). */
+        default void left(Path file, BasicFileAttributes attrs) {}
+    }
+
+    /** As {@link #walk(Path, CorpusVisit)}, telling {@code dirs} (when given) each directory entered and skipped. */
+    static void walk(Path root, CorpusVisit visit, @Nullable DirVisit dirs) throws IOException {
         Path r = root.toAbsolutePath().normalize();
-        PathUtil.forEachRegularFile(r, d -> skip(r, d), (p, attrs) -> {
-            if (attrs.size() > MAX_BYTES) return;
-            String name = p.getFileName().toString();
-            // In a linked worktree `.git` is a pointer file naming the worktree, not a directory.
-            if (SKIP_DIRS.contains(name)) return;
-            for (String ext : BINARY_EXT) if (name.endsWith(ext)) return;
-            visit.visit(r.relativize(p.toAbsolutePath().normalize()).toString().replace('\\', '/'), p, attrs);
-        });
+        PathUtil.forEachRegularFile(
+                r,
+                d -> {
+                    boolean skipped = skip(r, d);
+                    if (skipped && dirs != null) dirs.skipped(d);
+                    return skipped;
+                },
+                new PathUtil.FileVisit() {
+                    @Override
+                    public void accept(Path p, BasicFileAttributes attrs) throws IOException {
+                        if (!corpus(p, attrs)) {
+                            if (dirs != null) dirs.left(p, attrs);
+                            return;
+                        }
+                        visit.visit(
+                                r.relativize(p.toAbsolutePath().normalize())
+                                        .toString()
+                                        .replace('\\', '/'),
+                                p,
+                                attrs);
+                    }
+
+                    @Override
+                    public void directory(Path dir, BasicFileAttributes attrs) {
+                        if (dirs != null) dirs.entered(dir);
+                    }
+                });
+    }
+
+    /** Whether a regular file the walk met is one a text rule reads: not oversized, not a binary. */
+    private static boolean corpus(Path p, BasicFileAttributes attrs) {
+        if (attrs.size() > MAX_BYTES) return false;
+        String name = p.getFileName().toString();
+        // In a linked worktree `.git` is a pointer file naming the worktree, not a directory.
+        if (SKIP_DIRS.contains(name)) return false;
+        for (String ext : BINARY_EXT) if (name.endsWith(ext)) return false;
+        return true;
     }
 
     static boolean skip(Path root, Path dir) {

@@ -7,6 +7,7 @@ import cc.jumpkick.guard.rules.GuardsPresence;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.host.time.Clock;
+import cc.jumpkick.jsonl.MiniJson;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.lock.LockfileReader;
 import cc.jumpkick.lock.LockfileWriter;
@@ -170,6 +171,9 @@ final class Quality {
 
     static final String KIND_GUARD = "java:guard";
 
+    /** The guard's diagnostics report: what a replay says again. */
+    static final String GUARD_DIAGNOSTICS = "guard-diagnostics.jsonl";
+
     /** A member the guard verb planned, with the actions its plan holds (its compile among them). */
     record Planned(Members.Member m, List<Object> actions) {}
 
@@ -181,8 +185,12 @@ final class Quality {
      * ({@link #lockView}) where the file on disk is jkd's. A front-end member under the root (the node
      * pack's) is a module of the guard's model, as under jk's engine: its manifest and its edges, no
      * classes. {@code later} is this pack's members jkd plans in a later call (PlanParams.later): the
-     * guard sees no part of them, and says so. Not cached: the tree lane reads sources and the model
-     * lane manifests the inputs do not name; the facts indexes live in its state.
+     * guard sees no part of them, and says so. Keyed on that spec (its digest), the inputs and the
+     * caller's {@code CI}; what the lanes read beyond them (the tree's files and listings, the
+     * baseline) the run reports ({@link GuardRun#reads}), and jkd keys the result over those reads
+     * as they are, so a second run over the same tree replays it with no worker. Its diagnostics go
+     * to a report, which a replay says again. The facts indexes and the lane verdicts live in its
+     * state.
      */
     static List<Object> guard(
             List<Planned> planned,
@@ -268,6 +276,22 @@ final class Quality {
                 }
             }
             for (Path dir : frontEndsHere) modules.add(J.obj("rel", relative(root, dir), "dir", dir.toString()));
+            boolean freeze = J.bool(ask, "freeze");
+            Map<String, Object> spec = J.obj(
+                    "op",
+                    "guard",
+                    "root",
+                    root.toString(),
+                    "modules",
+                    modules,
+                    "manifests",
+                    manifests,
+                    "lock",
+                    lockView(root, relative(workspaceRoot, root), owner, all, resolutions, diags),
+                    "guard",
+                    ask);
+            // CI decides who may take a local install's snapshot (DependEvaluator), so it is keyed.
+            inputs.add(J.obj("role", "env", "env", "CI"));
             out.add(J.obj(
                     "id",
                     Planner.prefix(owner) + KIND_GUARD,
@@ -276,33 +300,33 @@ final class Quality {
                     "kind",
                     KIND_GUARD,
                     "label",
-                    asksOnly ? "guard explain" : J.bool(ask, "freeze") ? "guard freeze" : "guards",
+                    asksOnly ? "guard explain" : freeze ? "guard freeze" : "guards",
                     "stage",
                     "check",
                     "inputs",
                     inputs,
                     "outputs",
-                    J.list(),
+                    J.list(J.obj("name", "diagnostics", "path", GUARD_DIAGNOSTICS, "kind", "file")),
                     "key",
-                    Planner.key(code, "op", "guard", "root", root.toString()),
-                    "cacheable",
-                    false,
-                    "state",
-                    true,
-                    "run",
-                    worker(J.obj(
+                    Planner.key(
+                            code,
                             "op",
                             "guard",
                             "root",
                             root.toString(),
-                            "modules",
-                            modules,
-                            "manifests",
-                            manifests,
-                            "lock",
-                            lockView(root, relative(workspaceRoot, root), owner, all, resolutions, diags),
-                            "guard",
-                            ask))));
+                            "spec",
+                            Hashing.sha256Hex(MiniJson.write(spec))),
+                    // A judgement is cached over what it read (GuardRun.reads): the spec, the
+                    // classes and classpath above, then the tree's files and listings its run
+                    // reports. explain and freeze (which writes the baseline) always run.
+                    "cacheable",
+                    !asksOnly && !freeze,
+                    "state",
+                    true,
+                    "run",
+                    worker(spec),
+                    "reports",
+                    J.list(J.obj("output", "diagnostics", "format", Planner.DIAGNOSTICS_FORMAT))));
         }
         return out;
     }

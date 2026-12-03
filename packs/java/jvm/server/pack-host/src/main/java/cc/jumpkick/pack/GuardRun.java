@@ -15,6 +15,7 @@ import cc.jumpkick.guard.eval.GuardMessages;
 import cc.jumpkick.guard.eval.LaneRun;
 import cc.jumpkick.guard.eval.Outcome;
 import cc.jumpkick.guard.eval.RuleReport;
+import cc.jumpkick.guard.eval.TreeCorpus;
 import cc.jumpkick.guard.explain.BiteEvidence;
 import cc.jumpkick.guard.explain.GuardExplain;
 import cc.jumpkick.guard.explain.RuleSummaries;
@@ -33,8 +34,6 @@ import cc.jumpkick.host.AtomicWrites;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.ManifestNames;
-import cc.jumpkick.host.OutputDirs;
-import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.jsonl.MiniJson;
 import cc.jumpkick.layout.BuildLayout;
 import cc.jumpkick.lock.LockPaths;
@@ -44,6 +43,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -96,7 +96,15 @@ final class GuardRun {
         // RequestScope then keeps a workspace's member index, units and models for the run, apart
         // for its overlay, instead of deriving them again for every rule and class.
         Request request = Request.of(RUNS.incrementAndGet(), new IoLedger());
-        return request.call(() -> ManifestOverlay.reading(texts, () -> judge(x, spec)));
+        // The diagnostics go to the action's report (Quality.GUARD_DIAGNOSTICS), so a replay of a
+        // cached judgement says them again.
+        Path report = x.optionalOutput("diagnostics");
+        if (report != null) x.spoolDiagnostics();
+        try {
+            return request.call(() -> ManifestOverlay.reading(texts, () -> judge(x, spec)));
+        } finally {
+            if (report != null) x.writeDiagnostics(report);
+        }
     }
 
     private static PackWorkerMain.Outcome judge(PackWorkerMain.Exec x, Map<String, Object> spec) throws Exception {
@@ -135,11 +143,14 @@ final class GuardRun {
         if (J.bool(ask, "freeze")) return freeze(x, root, ask, modules, facts, moduleDirs);
 
         Baseline baseline = BaselineFile.read(GuardsPresence.baselineFile(root));
+        // The files the text rules can read and the directories they sit in, walked once: the
+        // lane verdicts' key below and the reads jkd keys the result over (reads) both cover them.
+        TreeCorpus.Scan tree = TreeCorpus.scan(root);
         // jk's lane verdicts (PlannerGuards): a lane that came back green over the same inputs is
         // not judged again; a red one always is. The inputs here are one key for every lane: the
         // rules and baseline, every manifest's text and the lock, every member's facts and the
-        // action's inputs, and the stat of every file under the root but target/ and .git.
-        Verdicts verdicts = Verdicts.open(x.stateDir(), worldKey(root, spec, load, facts, x.params));
+        // action's inputs, and the tree's corpus (each file's stat, each directory's names).
+        Verdicts verdicts = Verdicts.open(x.stateDir(), worldKey(root, spec, load, facts, x.params, tree));
         int red = 0;
         int rules = 0;
         List<String> labels = new ArrayList<>();
@@ -184,9 +195,56 @@ final class GuardRun {
                 + (modules.size() == 1 ? " member" : " members") + ", "
                 + (failing == 0 ? "clean" : failing + " red");
         QualityOps.summary(x, "guards", summary);
-        return failing == 0
-                ? new PackWorkerMain.Outcome("succeeded", 0, List.of(), 0)
-                : new PackWorkerMain.Outcome("failed", 1, List.of(), failing);
+        if (failing > 0) return new PackWorkerMain.Outcome("failed", 1, List.of(), failing);
+        // A corpus file added, removed or written while the lanes ran may be one they did not
+        // read as it is now: the result is not kept (jkd also refuses a read file written since
+        // the run began, but not a listing that moved).
+        if (!sameTree(tree, TreeCorpus.scan(root))) {
+            return new PackWorkerMain.Outcome("succeeded", 0, List.of(), 0, "the tree changed while the guards ran");
+        }
+        x.reads = reads(root, tree);
+        return new PackWorkerMain.Outcome("succeeded", 0, List.of(), 0);
+    }
+
+    /**
+     * What a judgement read beyond its key, as jkd's {@code ExecuteResult.reads}: every file the
+     * corpus walk met (by content: the text rules' corpus, and the binaries beside it, which an
+     * {@code api} rule may read), the listing of every directory the corpus walk entered less the child
+     * directories it skipped (so a file added anywhere the text rules look moves the key), the
+     * baseline and the rules file (absent counts), and the listing of the lane evidence the no-bite
+     * judgement reads ({@link RuleSummaries#dir}), so a run after {@code target} is gone judges
+     * again and writes it back.
+     */
+    static Map<String, Object> reads(Path root, TreeCorpus.Scan tree) {
+        List<Object> files = new ArrayList<>();
+        for (Path f : tree.files().keySet()) files.add(f.toString());
+        Path baseline = GuardsPresence.baselineFile(root).toAbsolutePath().normalize();
+        Path rules = GuardsPresence.rulesFile(root).toAbsolutePath().normalize();
+        if (!tree.files().containsKey(baseline)) files.add(baseline.toString());
+        if (!tree.files().containsKey(rules)) files.add(rules.toString());
+        List<Object> dirs = new ArrayList<>();
+        tree.dirs()
+                .forEach((d, skipped) -> dirs.add(J.obj(
+                        "path", d.toString(), "except", skipped.isEmpty() ? null : new ArrayList<Object>(skipped))));
+        dirs.add(J.obj(
+                "path", RuleSummaries.dir(root).toAbsolutePath().normalize().toString()));
+        return J.obj("files", files, "dirs", dirs);
+    }
+
+    /**
+     * Whether two walks of the corpus saw the same files, at the same size and time, in the same
+     * directories. A skipped directory that came or went is no change of the corpus (the run itself
+     * makes the root's {@code target}).
+     */
+    static boolean sameTree(TreeCorpus.Scan before, TreeCorpus.Scan after) {
+        if (!before.dirs().keySet().equals(after.dirs().keySet())
+                || !before.files().keySet().equals(after.files().keySet())) return false;
+        for (Map.Entry<Path, BasicFileAttributes> e : before.files().entrySet()) {
+            BasicFileAttributes a = e.getValue();
+            BasicFileAttributes b = after.files().get(e.getKey());
+            if (a.size() != b.size() || !a.lastModifiedTime().equals(b.lastModifiedTime())) return false;
+        }
+        return true;
     }
 
     /** Each member's facts index, where jk's engine keeps it; a member with no classes has none. */
@@ -334,14 +392,16 @@ final class GuardRun {
 
     /**
      * The guard's inputs as one digest (see {@link #judge}): what a kept green verdict was judged
-     * over. Stats, not contents, for the tree's files, as jk's lane keys stamp sources.
+     * over. Stats, not contents, for the corpus's files, as jk's lane keys stamp sources; the
+     * directories the walk entered, so a file added there judges again.
      */
     static String worldKey(
             Path root,
             Map<String, Object> spec,
             LoadResult load,
             Map<String, FactsIndexing.Ensured> facts,
-            Map<String, Object> params)
+            Map<String, Object> params,
+            TreeCorpus.Scan tree)
             throws IOException {
         MessageDigest md = Hashing.newSha256();
         Consumer<String> feed = v -> {
@@ -359,17 +419,11 @@ final class GuardRun {
         for (Map<String, Object> in : J.maps(params, "inputs")) {
             feed.accept("input:" + J.str(in, "role", "") + ":" + J.str(in, "name", "") + ":" + J.str(in, "digest", ""));
         }
-        List<String> stats = new ArrayList<>();
-        PathUtil.forEachRegularFile(
-                root,
-                d -> !d.equals(root)
-                        && d.getFileName() != null
-                        && (d.getFileName().toString().equals(OutputDirs.TARGET)
-                                || d.getFileName().toString().equals(".git")),
-                (f, a) -> stats.add(root.relativize(f) + ":" + a.size() + ":"
+        Path abs = root.toAbsolutePath().normalize();
+        tree.files()
+                .forEach((f, a) -> feed.accept("file:" + abs.relativize(f) + ":" + a.size() + ":"
                         + a.lastModifiedTime().toMillis()));
-        stats.sort(null);
-        for (String st : stats) feed.accept(st);
+        tree.dirs().forEach((d, skipped) -> feed.accept("dir:" + abs.relativize(d) + ":" + skipped));
         return Hashing.hex(md.digest());
     }
 
