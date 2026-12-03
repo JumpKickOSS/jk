@@ -253,6 +253,67 @@ println("generated")
 // the bridge). A finding below fail-on is a warning at its file and line, replayed from the cache
 // on the next build; one at fail-on fails the build. Checkstyle is fetched as the lock pins it, so
 // offline this needs Checkstyle's closure in the local stores.
+// TestJavaLintBesideTests: where the verb also runs the member's tests (jk test), its check steps
+// hold one lock, so their tools run one at a time beside the test JVMs, off the job's critical path:
+// commons-io's test after a body edit held its three lint JVMs (1.1-1.3 GiB) beside the test JVMs
+// and the host, 1,878 MiB against Maven's 1,438 (e2e/BENCH.md, "Branch `test-heap`").
+func TestJavaLintBesideTests(t *testing.T) {
+	e := pluginEnv(t, "lint", nil)
+	dir := t.TempDir()
+	writeAll(t, filepath.Join(dir, "jk.toml"), "name = \"linted\"\nversion = \"0.1.0\"\n\n[java]\ngroup = \"com.example\"\nversion = 25\n\n"+
+		"[java.test-dependencies]\njunit-jupiter = \"6.1.3\"\n\n[java.lint]\ncheckstyle = \"checkstyle.xml\"\npmd = [\"category/java/bestpractices.xml\"]\n")
+	writeAll(t, filepath.Join(dir, "checkstyle.xml"), `<?xml version="1.0"?>
+<!DOCTYPE module PUBLIC "-//Checkstyle//DTD Checkstyle Configuration 1.3//EN" "https://checkstyle.org/dtds/configuration_1_3.dtd">
+<module name="Checker">
+  <property name="severity" value="warning"/>
+  <module name="TreeWalker">
+    <module name="ConstantName"/>
+  </module>
+</module>
+`)
+	writeAll(t, filepath.Join(dir, "src/main/java/demo/Lib.java"), "package demo;\n\npublic final class Lib {\n    public static int one() {\n        return 1;\n    }\n}\n")
+	writeAll(t, filepath.Join(dir, "src/test/java/demo/LibTest.java"), "package demo;\n\nimport static org.junit.jupiter.api.Assertions.assertEquals;\n\nimport org.junit.jupiter.api.Test;\n\n"+
+		"class LibTest {\n    @Test\n    void one() throws Exception {\n        Thread.sleep(3000);\n        assertEquals(1, Lib.one());\n    }\n}\n")
+	r := firstJavaBuild(t, e, dir, "-O", "jsonl", "test")
+	if r.code != 0 && os.Getenv("JK_E2E_NETWORK") != "1" {
+		t.Skipf("Checkstyle or PMD is not in the local stores (set JK_E2E_NETWORK=1):\n%s", r)
+	}
+	if r.code != 0 {
+		t.Fatalf("jk test: %s", r)
+	}
+	// Each lint step's window, from its step-started to its step-finished event.
+	type window struct{ from, to float64 }
+	win := map[string]*window{}
+	for _, ev := range events(t, r.stdout) {
+		step, _ := ev["step"].(string)
+		ts, _ := ev["ts"].(float64)
+		if !strings.Contains(step, ":java:plugin:lint-") {
+			continue
+		}
+		w := win[step]
+		if w == nil {
+			w = &window{}
+			win[step] = w
+		}
+		switch ev["type"] {
+		case "step-started":
+			w.from = ts
+		case "step-finished":
+			if ev["status"] != "succeeded" {
+				t.Fatalf("%s %v: %s", step, ev["status"], r)
+			}
+			w.to = ts
+		}
+	}
+	cs, pmd := win["linted:java:plugin:lint-checkstyle"], win["linted:java:plugin:lint-pmd"]
+	if cs == nil || pmd == nil || cs.from == 0 || cs.to == 0 || pmd.from == 0 || pmd.to == 0 {
+		t.Fatalf("want both lint steps run by jk test, got %v\n%s", win, r)
+	}
+	if cs.from < pmd.to && pmd.from < cs.to {
+		t.Errorf("the lint tools ran at once beside the tests: checkstyle %.0f-%.0f, pmd %.0f-%.0f", cs.from, cs.to, pmd.from, pmd.to)
+	}
+}
+
 func TestJavaLint(t *testing.T) {
 	e := pluginEnv(t, "lint", nil)
 	dir := t.TempDir()

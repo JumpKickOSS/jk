@@ -82,6 +82,16 @@ final class Plugins {
     static final long STEP_CHILD_BYTES = STEP_HEAP_BYTES + (192L << 20);
 
     /**
+     * The lock a check step (Checkstyle, PMD, SpotBugs) holds where the verb also runs the member's
+     * tests ({@code jk test}): its tools run one at a time beside the test JVMs, off the job's
+     * critical path, instead of all at once. commons-io's test after a body edit held its three
+     * lint JVMs (1.1-1.3 GiB) beside the test JVMs and the host, a 1,878 MiB peak against Maven's
+     * 1,438, which runs no lint in {@code test} (e2e/BENCH.md, "Branch {@code test-heap}"). Where
+     * the verb runs no tests ({@code jk build}) the tools are the critical path and run together.
+     */
+    static final String CHECK_BESIDE_TESTS_LOCK = "java:check-beside-tests";
+
+    /**
      * The plugins this bridge carries: those that generate sources ahead of the compile and do
      * nothing else (no packager, no classes transform, no test-time contribution). Every other
      * bundled plugin stays refused by {@link Unsupported}, with its reason.
@@ -448,7 +458,8 @@ final class Plugins {
                 }
                 String forkHome = HOST_JDK_FORKS.contains(id) ? hostJavaHome(javaHome) : javaHome;
                 actions.add(stepAction(
-                        m, b, a, code, step, stepId, in, keyed, extras, toolchain, forkHome, packCode, product));
+                        m, b, a, code, step, stepId, in, keyed, extras, toolchain, forkHome, packCode, product,
+                        !product && check(step) && tests && runsTests));
                 StepJvmArgs.planned(step, stepId, step.contributesTestJvmArgs(), ROLE_TEST_JVM_ARGS, testJvmIns);
                 StepJvmArgs.planned(step, stepId, step.contributesTestClasspath(), ROLE_TEST_CLASSPATH, testJvmIns);
                 if (step.oneTestJvm()) oneTestJvm = true;
@@ -666,7 +677,8 @@ final class Plugins {
             String toolchain,
             String javaHome,
             String packCode,
-            boolean product)
+            boolean product,
+            boolean besideTests)
             throws IOException {
         String id = a.manifest().id();
         List<Object> outs = new ArrayList<>();
@@ -712,7 +724,9 @@ final class Plugins {
                         "tools",
                         String.join("\n", keyed)),
                 "cost",
-                J.obj("childBytes", STEP_CHILD_BYTES),
+                besideTests
+                        ? J.obj("childBytes", STEP_CHILD_BYTES, "locks", J.list(CHECK_BESIDE_TESTS_LOCK))
+                        : J.obj("childBytes", STEP_CHILD_BYTES),
                 "reports",
                 J.list(J.obj("output", DIAGNOSTICS, "format", Planner.DIAGNOSTICS_FORMAT)),
                 "logins",
