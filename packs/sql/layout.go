@@ -199,3 +199,69 @@ func digitRun(s string) int {
 	}
 	return i
 }
+
+// Order is the place of the SQL file at p in the series of migrations its directory holds, as
+// the graph keeps it ([graph.File.Order]: "<series>\x00<place>"); "" for a file in no series. A
+// series is a directory of migrations: Flyway's V<version>__ files by version then its R__
+// repeatables by name, golang-migrate's <n>_<name>.up.sql by number, Prisma's
+// migrations/<ts>_<name>/migration.sql by directory, and files whose names start with a number
+// (001_init.sql, 20240101T1200_x.sql) in natural order. A file that undoes a migration, and a
+// file with no number (schema.sql, drop.sql: a teardown beside a schema must not end it), is in
+// none: what it defines always stands, and what it drops ends nothing.
+func Order(p string) string {
+	if Undoes(p) {
+		return ""
+	}
+	if m := prismaRE.FindStringSubmatch(p); m != nil {
+		return path.Dir(path.Dir(p)) + "\x00" + m[1]
+	}
+	dir, b := path.Dir(p), path.Base(p)
+	if m := flywayRE.FindStringSubmatch(b); m != nil {
+		switch {
+		case m[1] == "V" && m[2] != "":
+			return dir + "\x00" + "0" + versionKey(flywayVersion(p))
+		case m[1] == "R" && m[2] == "":
+			return dir + "\x00" + "1" + b
+		}
+		return ""
+	}
+	if m := migrateRE.FindStringSubmatch(b); m != nil {
+		return dir + "\x00" + "0" + versionKey(leadingNumber(p))
+	}
+	if numberedRE.MatchString(b) {
+		return dir + "\x00" + "0" + naturalKey(b)
+	}
+	return ""
+}
+
+// versionKey writes a dotted version so versions compare as strings in compareVersions' order.
+func versionKey(v []int) string {
+	parts := make([]string, len(v))
+	for i, n := range v {
+		parts[i] = padDigits(strconv.Itoa(n))
+	}
+	return strings.Join(parts, ".")
+}
+
+// naturalKey writes a name so names compare as strings in naturalCompare's order.
+func naturalKey(name string) string {
+	var b strings.Builder
+	for name != "" {
+		if n := digitRun(name); n > 0 {
+			b.WriteString(padDigits(strings.TrimLeft(name[:n], "0")))
+			name = name[n:]
+			continue
+		}
+		b.WriteByte(name[0])
+		name = name[1:]
+	}
+	return b.String()
+}
+
+// padDigits left-pads a run of digits to 20, so numbers below 10^20 compare as strings.
+func padDigits(d string) string {
+	if len(d) >= 20 {
+		return d
+	}
+	return strings.Repeat("0", 20-len(d)) + d
+}

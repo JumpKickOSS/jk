@@ -25,7 +25,22 @@
         "path": { "type": "string", "minLength": 1, "pattern": "^[^/\\\\]", "description": "Slash-separated, workspace-relative." },
         "digest": { "type": "string", "pattern": "^[a-z0-9]+:[0-9a-zA-Z._-]+$", "description": "The content digest the facts were read from (sha256:<hex>). An exact fragment whose digest differs from the syntactic fragment's is stale and not used." },
         "kind": { "type": "string", "description": "An open word for the file: code, document, config, env, …" },
-        "partial": { "type": "boolean", "description": "The extractor stopped before it read the whole file (a parse deadline or work limit): the facts are a subset, and no answer over the file may call itself complete." }
+        "partial": { "type": "boolean", "description": "The extractor stopped before it read the whole file (a parse deadline or work limit): the facts are a subset, and no answer over the file may call itself complete." },
+        "order": { "type": "string", "description": "The file's place in a series of files that apply in turn (migrations): \"<series>\\u0000<place>\", places of one series compared as strings. A definition the file makes stands until a later file of its series drops it." },
+        "gaps": {
+          "type": "array",
+          "description": "Parts of the file the extractor read but could not follow (a statement it does not interpret): facts there may be missing, so no answer over the file may call itself complete; the fragment is final all the same.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "line": { "type": "integer", "minimum": 1 },
+              "text": { "type": "string", "description": "How it starts, cut short." },
+              "why": { "type": "string" }
+            },
+            "required": ["line", "text", "why"],
+            "additionalProperties": false
+          }
+        }
       },
       "required": ["path"],
       "additionalProperties": false

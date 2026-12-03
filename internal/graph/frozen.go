@@ -538,6 +538,8 @@ func (l *Linker) encodeMeta(files map[uint32]*fileState) []byte {
 			str(x.digest)
 			str(x.kind)
 			e.byte1(b2u(x.partial))
+			str(x.order)
+			str(x.gaps)
 		}
 	}
 	paths = sortedIDs(files)
@@ -546,6 +548,8 @@ func (l *Linker) encodeMeta(files map[uint32]*fileState) []byte {
 		fs := files[p]
 		e.id(fs.path)
 		e.id(fs.kind)
+		e.id(fs.order)
+		e.id(fs.gaps)
 		e.byte1(b2u(fs.exact) | b2u(fs.partial)<<1)
 		str(fs.single.unit)
 		e.byte1(byte(fs.single.tier))
@@ -619,11 +623,12 @@ func (l *Linker) decodeMeta(b []byte, g *blobGen) error {
 			es[i].key = unitKey{unit: str(), tier: Tier(d.byte1())}
 			es[i].digest, es[i].kind = str(), str()
 			es[i].partial = d.byte1() != 0
+			es[i].order, es[i].gaps = str(), str()
 		}
 		l.byFile[p] = es
 	}
 	for n := d.count(); n > 0 && !d.err; n-- {
-		fs := &fileState{path: d.id(), kind: d.id()}
+		fs := &fileState{path: d.id(), kind: d.id(), order: d.id(), gaps: d.id()}
 		flags := d.byte1()
 		fs.exact, fs.partial = flags&1 != 0, flags&2 != 0
 		fs.single = unitKey{unit: str(), tier: Tier(d.byte1())}

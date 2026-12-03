@@ -150,6 +150,8 @@ type unitEntry struct {
 	digest  string
 	kind    string
 	partial bool
+	order   string // [File.Order]
+	gaps    string // [File.Gaps], encoded by encodeGaps
 }
 
 type pendKey struct {
@@ -183,7 +185,9 @@ func pair(a, b uint32) uint64 { return uint64(a)<<32 | uint64(b) }
 // resolution of its mentions.
 type fileState struct {
 	path, kind uint32
-	exact      bool // a current exact fragment covers it
+	order      uint32 // [File.Order]
+	gaps       uint32 // [File.Gaps], encoded by encodeGaps
+	exact      bool   // a current exact fragment covers it
 	partial    bool
 	single     unitKey // the one fragment these facts are, verbatim; unit "" when merged
 	stale      []string
@@ -396,7 +400,8 @@ func (l *Linker) replace(k unitKey, f *Fragment) error {
 		if f != nil {
 			if i := fileIndex(f, touched[p]); i >= 0 {
 				file := f.Files[i]
-				es = append(es, unitEntry{key: k, digest: file.Digest, kind: file.Kind, partial: file.Partial})
+				es = append(es, unitEntry{key: k, digest: file.Digest, kind: file.Kind, partial: file.Partial,
+					order: file.Order, gaps: encodeGaps(file.Gaps)})
 			}
 		}
 		sortEntries(es)
@@ -563,16 +568,22 @@ func (l *Linker) effective(ps string, p uint32, all, used []unitEntry, frags map
 			fs.stale = append(fs.stale, e.key.unit)
 		}
 	}
-	kind := ""
+	kind, order, gaps := "", "", ""
 	for _, e := range used {
 		if kind == "" {
 			kind = e.kind
+		}
+		if order == "" {
+			order = e.order
+		}
+		if gaps == "" {
+			gaps = e.gaps
 		}
 		if e.key.tier == Exact {
 			fs.exact = true
 		}
 	}
-	fs.kind = l.strs.id(kind)
+	fs.kind, fs.order, fs.gaps = l.strs.id(kind), l.strs.id(order), l.strs.id(gaps)
 	for _, e := range used {
 		// A syntactic parse that stopped early matters only where no type checker read the
 		// file; an exact fragment marked partial (the checker reported problems in it) always.
@@ -936,14 +947,14 @@ func (l *Linker) rebuild(fs *fileState, k unitKey) *Fragment {
 	ps := t.str(fs.path)
 	c := compactor{l: l, path: ps}
 	s := func(id uint32) string { return c.unlocal(id) }
-	digest, partial := "", false
+	digest, partial, order, gaps := "", false, "", ""
 	for _, e := range l.byFile[fs.path] {
 		if e.key == k {
-			digest, partial = e.digest, e.partial
+			digest, partial, order, gaps = e.digest, e.partial, e.order, e.gaps
 		}
 	}
 	f := &Fragment{Unit: k.unit, Tier: k.tier, Extractor: "linker", Version: "rebuilt",
-		Files: []File{{Path: ps, Digest: digest, Kind: t.str(fs.kind), Partial: partial}}}
+		Files: []File{{Path: ps, Digest: digest, Kind: t.str(fs.kind), Partial: partial, Order: order, Gaps: decodeGaps(gaps)}}}
 	ff := l.rd.factsOf(fs)
 	for _, d := range ff.decls {
 		f.Decls = append(f.Decls, Decl{Symbol: s(d.sym), Kind: DeclKind(t.str(d.kind)), Subkind: t.str(d.sub),

@@ -505,8 +505,9 @@ func (l *Linker) nodeNow(id string) (Node, bool) {
 		if fs.exact {
 			tier = Exact
 		}
-		return Node{ID: id, Type: FileNode, Name: path.Base(p), Kind: DeclKind(l.strs.view().keep(fs.kind)), File: p,
-			Tier: tier, Partial: fs.partial}, true
+		v := l.strs.view()
+		return Node{ID: id, Type: FileNode, Name: path.Base(p), Kind: DeclKind(v.keep(fs.kind)), File: p,
+			Signature: v.keep(fs.order), Doc: v.keep(fs.gaps), Tier: tier, Partial: fs.partial || fs.gaps != 0}, true
 	case AnchorNode:
 		aid, ok := l.strs.lookup(id)
 		if !ok || l.anchorCount.at(aid) <= 0 {

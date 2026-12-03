@@ -730,6 +730,18 @@ type UsagesResult struct {
 	Complete             bool
 	Closest              []graph.Node
 	gaps                 gaps
+	// hist is, for an anchor in files that apply in turn (migrations), what their order leaves.
+	hist *anchorHist
+}
+
+// anchorHist is an anchor's history as an answer shows it ([graph.Graph.AnchorHistory]).
+type anchorHist struct {
+	gone bool
+	// past are the definitions and uses before the drop that ended it in their series (history,
+	// not places to change), as "file:line".
+	past map[string]bool
+	// ends are the drops that ended it, as "file:line", and now the names put in its place.
+	ends, now []string
 }
 
 // Usages is every use of the symbol or anchor q names (every declaration of that name when q is
@@ -842,6 +854,7 @@ func Usages(g *graph.Graph, q string) UsagesResult {
 		r.Coverage, r.gaps = coverageOf(g, files)
 		r.gaps.anchors = true
 		r.gaps.addUnextracted(&r.Coverage, g)
+		r.hist = historyOf(g, r.Targets[0].ID)
 	} else {
 		r.Coverage, r.gaps = scopedCoverage(g, r.Targets, schemesOf(r.Targets)...)
 		r.gaps.dispatch = slices.ContainsFunc(r.Targets, func(n graph.Node) bool { return n.Kind == graph.KindMethod })
@@ -996,19 +1009,61 @@ func (r UsagesResult) Text(budget int) string {
 	return graph.CutLines(lines, budgetOr(budget), "Raise the budget, or narrow the question.")
 }
 
+// historyOf is id's history for an answer; nil when no file of a series ended it.
+func historyOf(g *graph.Graph, id string) *anchorHist {
+	h := g.AnchorHistory(id)
+	if len(h.Ends) == 0 {
+		return nil
+	}
+	ah := &anchorHist{gone: h.Gone(), past: map[string]bool{}}
+	for _, e := range g.Incoming(id, graph.RelDefines, graph.RelUses) {
+		if h.Undone(e) {
+			ah.past[e.File+":"+strconv.Itoa(e.Span.Line())] = true
+		}
+	}
+	for _, e := range h.Ends {
+		ah.ends = append(ah.ends, e.File+":"+strconv.Itoa(e.Span.Line()))
+		if n := g.Successor(id, e); n != "" && !slices.Contains(ah.now, n) {
+			ah.now = append(ah.now, n)
+		}
+	}
+	return ah
+}
+
+// pastRow reports whether every line of a row is history: before the drop that ended the anchor.
+func (h *anchorHist) pastRow(u Usage) bool {
+	if h == nil || len(u.Lines) == 0 {
+		return false
+	}
+	for _, l := range u.Lines {
+		if !h.past[u.File+":"+strconv.Itoa(l)] {
+			return false
+		}
+	}
+	return true
+}
+
 func (r UsagesResult) anchorText(budget int) string {
 	t := r.Targets[0]
 	defs, uses, declared, inferred := 0, 0, 0, 0
-	var defined, used, dropped []string
+	var defined, used, dropped, past []string
 	for _, u := range r.Rows {
 		row := "  " + u.Holder.Label() + "  " + u.File + ":" + joinLines(u.Lines) + mark(u.Grade)
 		switch u.Rel {
 		case graph.RelDefines:
+			if r.hist.pastRow(u) {
+				past = append(past, row)
+				continue
+			}
 			defs++
 			defined = append(defined, row)
 		case graph.RelDrops:
 			dropped = append(dropped, row)
 		default:
+			if r.hist.pastRow(u) {
+				past = append(past, row)
+				continue
+			}
 			uses++
 			if u.Grade.Grounded() {
 				declared++
@@ -1024,10 +1079,20 @@ func (r UsagesResult) anchorText(budget int) string {
 	}
 	lines := []string{fmt.Sprintf("%s: %s, %s (%d declared, %d inferred).", head, count(defs, "definition"), count(uses, "use"), declared, inferred),
 		completeness(r.Tally, r.Coverage, r.gaps, "name it")}
-	if defs == 0 {
+	switch {
+	case r.hist != nil && r.hist.gone:
+		s := "No longer defined: renamed or dropped by " + strings.Join(r.hist.ends, ", ")
+		if len(r.hist.now) > 0 {
+			s += " (now " + strings.Join(r.hist.now, ", ") + ")"
+		}
+		lines = append(lines, s+"; a use is a place to change.")
+	case defs == 0:
 		lines = append(lines, "No file defines it.")
-	} else {
+	default:
 		lines = append(append(lines, "defined:"), defined...)
+	}
+	if len(past) > 0 {
+		lines = append(append(lines, "before a later migration renamed or dropped it (history):"), past...)
 	}
 	if uses == 0 {
 		lines = append(lines, "Nothing uses it.")

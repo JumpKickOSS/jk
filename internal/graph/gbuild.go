@@ -80,7 +80,9 @@ func (b *gbuild) fileFacts(fs *fileState, ff *fileFacts, res [2]*fileRes, declar
 		tier = Exact
 	}
 	fn := b.node(fid, b.intern(path.Base(p)), fs.kind, FileNode, fid)
-	fn.Flags = nodeFlags(tier, fs.partial)
+	// A file node's signature is its order in a series, its doc the gaps its extractor left.
+	fn.Sig, fn.Doc = fs.order, fs.gaps
+	fn.Flags = nodeFlags(tier, fs.partial || fs.gaps != 0)
 	src := func(id uint32) uint32 {
 		if id != 0 && declared(id) {
 			return id

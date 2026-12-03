@@ -52,6 +52,9 @@ type Place struct {
 	Line   int    `json:"line,omitempty"`   // 1-based; 0 when the fact has no line
 	Edited string `json:"edited"`           // the edited file that dropped the name
 	Anchor string `json:"anchor,omitempty"` // the anchor's id (kind:key)
+	// Ended: the edited file is a later migration that renamed or dropped the anchor, which an
+	// earlier one still defines; the place is undone once the anchor stands again.
+	Ended bool `json:"ended,omitempty"`
 }
 
 // Changes computes the places an edit left stale: before and after are the graphs a refresh
@@ -95,8 +98,46 @@ func Changes(before, after *graph.Graph, changed []string) []Place {
 					File: e.File, Line: e.Span.Start.Line, Edited: f, Anchor: id})
 			}
 		}
+		out = append(out, ended(before, after, f, isChanged)...)
 	}
 	return dedupe(out)
+}
+
+// ended are the places left by the anchors the changed file f ended: in a series of files that
+// apply in turn (migrations), f now drops an anchor, or the anchor holding it, that stood before
+// and no longer stands, though an earlier file of the series still defines it. The places are
+// the uses outside the series' history; the new name is the one f put in its place.
+func ended(before, after *graph.Graph, f string, changed map[string]bool) []Place {
+	var out []Place
+	seen := map[string]bool{}
+	for _, d := range after.FileAnchors(f) {
+		if d.Rel != graph.RelDrops {
+			continue
+		}
+		for _, id := range append([]string{d.To}, after.Held(d.To)...) {
+			if seen[id] {
+				continue
+			}
+			seen[id] = true
+			ha := after.AnchorHistory(id)
+			if ha.Current() || !before.AnchorHistory(id).Current() {
+				continue
+			}
+			nowKey := ""
+			for _, end := range ha.Ends {
+				if end.File == f {
+					if s := after.Successor(id, end); s != "" {
+						nowKey = key(s)
+					}
+				}
+			}
+			for _, e := range carriersAcross(before, after, id, f, changed) {
+				out = append(out, Place{Must: !isProse(e.File), Kind: graph.AnchorKindOf(id), Old: key(id), Now: nowKey,
+					File: e.File, Line: e.Span.Start.Line, Edited: f, Anchor: id, Ended: true})
+			}
+		}
+	}
+	return out
 }
 
 // definedBy is the anchors the file at p defines.
@@ -120,11 +161,20 @@ func definedElsewhere(g *graph.Graph, id, except string) bool {
 }
 
 // carriers are the edges in other files that still name the anchor: its uses and its other
-// definitions, none a compiler bound, none in a generated file.
+// definitions, none a compiler bound, none in a generated file, none history (in a series of
+// migrations, before the later one that dropped the anchor).
 func carriers(g *graph.Graph, id, except string) []graph.Edge {
 	var out []graph.Edge
+	var h *graph.History
 	for _, e := range g.Incoming(id, graph.RelUses, graph.RelDefines) {
 		if e.File == "" || e.File == except || e.Grade == graph.Bound || generated(e.File) {
+			continue
+		}
+		if h == nil {
+			hh := g.AnchorHistory(id)
+			h = &hh
+		}
+		if h.Undone(e) {
 			continue
 		}
 		out = append(out, e)
@@ -137,8 +187,9 @@ func carriers(g *graph.Graph, id, except string) []graph.Edge {
 // after graph no longer shows it: an unchanged file still carries what the graph before saw in it.
 func carriersAcross(before, after *graph.Graph, id, except string, changed map[string]bool) []graph.Edge {
 	out := carriers(after, id, except)
+	h := after.AnchorHistory(id)
 	for _, e := range carriers(before, id, except) {
-		if !changed[e.File] {
+		if !changed[e.File] && !h.Undone(e) {
 			out = append(out, e)
 		}
 	}
@@ -193,7 +244,7 @@ func (r *Record) Update(before, after *graph.Graph, changed []string, source fun
 		if after == nil {
 			break
 		}
-		if definedBy(after, p.Edited)[p.Anchor] {
+		if definedBy(after, p.Edited)[p.Anchor] || p.Ended && after.AnchorHistory(p.Anchor).Current() {
 			continue // undone
 		}
 		still := !isChanged[p.File]

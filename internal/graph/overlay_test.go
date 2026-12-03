@@ -19,6 +19,13 @@ func richFragment(r *rand.Rand, unit string, tier Tier, seed int) *Fragment {
 	digest := fmt.Sprintf("sha256:%d", seed%3)
 	f := &Fragment{Unit: unit, Tier: tier, Extractor: "rich", Version: "1",
 		Files: []File{{Path: unit, Digest: digest, Kind: "code", Partial: r.IntN(9) == 0}}}
+	// A place in a series and unfollowed parts, from the seed (the random stream stays as it was).
+	if seed%5 == 1 {
+		f.Files[0].Order = "dir\x00" + fmt.Sprint(seed%4)
+	}
+	if seed%7 == 2 {
+		f.Files[0].Gaps = []Gap{{Line: 1 + seed%3, Text: "DO $$ …", Why: "a DO block"}}
+	}
 	typ := names[r.IntN(len(names))]
 	pkg := strings.ToLower(typ) + fmt.Sprint(r.IntN(2))
 	tsym := "lang . . . " + pkg + "/" + typ + "#"

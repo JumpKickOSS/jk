@@ -7,10 +7,12 @@ code side will use (see [graph.md](graph.md)). PostgreSQL is parsed by PostgreSQ
 
 ```
 $ jk code usages column:orders.status
-column:orders.status: 1 definition, 0 uses (0 declared, 0 inferred).
-defined:
+column:orders.status: 0 definitions, 1 use (0 declared, 1 inferred).
+No longer defined: renamed or dropped by db/migration/V2__rename_status.sql:1 (now column:orders.state); a use is a place to change.
+before a later migration renamed or dropped it (history):
   db/migration/V1__init.sql  db/migration/V1__init.sql:8
-Nothing uses it.
+used:
+  src/main/java/shop/OrderRepo.java  src/main/java/shop/OrderRepo.java:31 (inferred)
 dropped or renamed away:
   db/migration/V2__rename_status.sql  db/migration/V2__rename_status.sql:1
 ```
@@ -20,6 +22,15 @@ dropped or renamed away:
 - Every `*.sql` file in the workspace, statement by statement. Each table and column a statement
   creates is a definition, a column `ALTER` or index changes it (`alters`), a `DROP` or `RENAME`
   removes the old name (`drops`), and a foreign key's target is a use.
+- Migrations apply in order. A name stands only until a later migration of its series renames
+  or drops it (or drops or renames its table). After that, the earlier definition is history,
+  not a current definition. A file that still names the old name is reported after the next
+  passing build: `column:orders.status, now orders.state: src/…/OrderRepo.java:31`, pointing
+  at the migration that renamed it. A series is one directory of migrations. Flyway's `V`
+  files apply by version and its `R__` files after them, golang-migrate's `.up.sql` by number,
+  Prisma's directories by timestamp, and files whose names start with a number in natural
+  order. A file with no number (`schema.sql`, `drop.sql`) and an undo file are in no series. What
+  such a file defines always stands, and what it drops ends nothing.
 - Names fold as PostgreSQL folds them. `Orders` and `orders` are one table; `"Orders"` is another.
   The `public` schema is dropped from the id (`table:orders`), and other schemas are kept
   (`table:billing.invoices`).
@@ -59,7 +70,12 @@ dropped or renamed away:
 - No agent tool answers with the schema yet. `schema`, `migration_impact` and drift are the next
   step. The static catalog exists in `packs/sql`, but nothing serves it.
 - Code-side uses: Go, Java and TypeScript code that names a table does not link to these anchors
-  yet. A column renamed by a migration is not yet reported stale in the code that still names it.
+  yet, so the stale report after a rename has only SQL files and hand-written mentions to point
+  at until it does.
+- A renamed or moved table's columns are anchors under the old name only. The migration that
+  renames the table is read alone and does not know the columns, so `column:purchases.status`
+  is not in the graph after `ALTER TABLE orders RENAME TO purchases`. The old columns are
+  reported as `now purchases.status`.
 - Liquibase, Alembic, sqlc's `schema:` and `jk.toml`'s `[sql]` overrides are not read.
 - Exact parsers for SQLite, MySQL, SQL Server and Oracle, and live mode (reading a running
   database's catalog), are not built.

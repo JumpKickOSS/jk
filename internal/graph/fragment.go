@@ -49,6 +49,25 @@ type File struct {
 	// parse deadline, a work limit): the facts are what it found, not all
 	// there are, and an answer over this file cannot call itself complete.
 	Partial bool
+	// Order places the file in a series of files that apply in turn (migrations), as
+	// "<series>\x00<place>": places of one series compare as strings, the later file's greater.
+	// A definition such a file makes stands only until a later file of its series drops it
+	// ([Graph.AnchorHistory]). Empty for a file in no series.
+	Order string
+	// Gaps are the parts of the file the extractor read to the end but could not follow (a
+	// statement it does not interpret): its facts there may be missing, so the file is not read
+	// whole ([Node.Partial]) though nothing is retried. Unlike Partial, the fragment is final.
+	Gaps []Gap
+}
+
+// Gap is one part of a file its extractor could not follow.
+type Gap struct {
+	// Line is the 1-based line it starts on.
+	Line int `json:"line"`
+	// Text is how it starts (its first words, cut short).
+	Text string `json:"text"`
+	// Why is why it was not followed ("a DO block", "a syntax error: …").
+	Why string `json:"why"`
 }
 
 // Decl is one declaration.
@@ -392,6 +411,8 @@ type wireFile struct {
 	Digest  string `json:"digest,omitempty"`
 	Kind    string `json:"kind,omitempty"`
 	Partial bool   `json:"partial,omitempty"`
+	Order   string `json:"order,omitempty"`
+	Gaps    []Gap  `json:"gaps,omitempty"`
 }
 
 type wireDecl struct {
@@ -567,6 +588,9 @@ func (f *Fragment) UnmarshalJSON(b []byte) error {
 func (f *Fragment) Clone() *Fragment {
 	c := *f
 	c.Files = slices.Clone(f.Files)
+	for i := range c.Files {
+		c.Files[i].Gaps = slices.Clone(c.Files[i].Gaps)
+	}
 	c.Decls = slices.Clone(f.Decls)
 	for i := range c.Decls {
 		c.Decls[i].Tags = slices.Clone(c.Decls[i].Tags)

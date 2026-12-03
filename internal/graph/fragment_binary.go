@@ -15,7 +15,7 @@ import (
 //	"JKGF"
 //	strings:  n:uvarint (len:uvarint bytes)×n     string i+1; 0 is ""
 //	header:   unit:str tier:byte extractor:str version:str
-//	files:    n (path:str digest:str kind:str partial:byte)×n
+//	files:    n (path:str digest:str kind:str partial:byte order:str gaps:n (line:uvarint text why:str)×n)×n
 //	decls:    n (sym parent kind sub name vis:str file:uvarint span extent sig doc:str tags:strs)×n
 //	refs:     n (from to rel:str file span grade:byte ctx:str)×n
 //	mentions: n (from:str kind:byte anchor text rel:str file span ctx scheme:str kinds:strs dis:str suffixes:strs flags:byte)×n
@@ -50,6 +50,13 @@ func (f *Fragment) MarshalBinary() ([]byte, error) {
 		e.str(file.Digest)
 		e.str(file.Kind)
 		e.bool(file.Partial)
+		e.str(file.Order)
+		e.uv(uint64(len(file.Gaps)))
+		for _, g := range file.Gaps {
+			e.uv(uint64(g.Line))
+			e.str(g.Text)
+			e.str(g.Why)
+		}
 	}
 	e.uv(uint64(len(c.Decls)))
 	e.prev = 0
@@ -225,7 +232,13 @@ func (f *Fragment) UnmarshalBinary(data []byte) error {
 	out := Fragment{Unit: d.str(), Tier: Tier(d.byte()), Extractor: d.str(), Version: d.str()}
 	out.Files = make([]File, d.count(4))
 	for i := range out.Files {
-		out.Files[i] = File{Path: d.str(), Digest: d.str(), Kind: d.str(), Partial: d.flag()}
+		out.Files[i] = File{Path: d.str(), Digest: d.str(), Kind: d.str(), Partial: d.flag(), Order: d.str()}
+		if ng := d.count(3); ng > 0 {
+			out.Files[i].Gaps = make([]Gap, ng)
+			for j := range out.Files[i].Gaps {
+				out.Files[i].Gaps[j] = Gap{Line: int(d.uv()), Text: d.str(), Why: d.str()}
+			}
+		}
 	}
 	if nd := d.count(10); nd > 0 {
 		out.Decls = make([]Decl, nd)

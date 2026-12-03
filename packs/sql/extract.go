@@ -60,7 +60,7 @@ type Extractor struct {
 }
 
 // Version changes with the parser module and with what this package emits.
-var extractorVersion = "1+" + pgwasm.ModuleSum()[:12]
+var extractorVersion = "2+" + pgwasm.ModuleSum()[:12]
 
 func (x *Extractor) Name() string     { return "sql" }
 func (x *Extractor) Version() string  { return extractorVersion }
@@ -105,7 +105,9 @@ func (x *Extractor) Extract(p string, src []byte) (*graph.Fragment, error) {
 		b.Anchor("", e.Kind, e.Name, rel, grade, spanAt(text, lines, e.At, e.Len))
 	}
 	readInto(context.Background(), x.parse(), in, p, text, func(outcome, Stmt, string) {})
-	return b.Build(), nil
+	f := b.Build()
+	f.Files[0].Order = Order(p)
+	return f, nil
 }
 
 // lineStarts are the byte offsets where each line of text starts.
