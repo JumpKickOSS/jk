@@ -403,7 +403,8 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   unchanged tree. Offline from this machine's stores 19 pass and 7 skip as needing the network;
   with the network (CI's daily network job) 5 of those 7 pass. Failing, product bugs in 0.70.1 as
   on main: `java/plugin` (its test JVM lacks `cc.jumpkick.host.Log`) and `kotlin/quarkus/hello`
-  (Quarkus' Kotlin REST runtime missing from the test classpath though locked); `groovy/grails/hello`
+  (Quarkus' Kotlin REST runtime missing from the test classpath though locked), JK-SKECW and
+  JK-HFEDQ, held as expected failures (their text must show, a pass fails); `groovy/grails/hello`
   had no test and now has one.
 - **Parity: partly.** 30 absent and 151 partial of 279 rows, now checked against what a Java user
   meets (`docs/parity-audit.md`, branch `audit`): all 13 templates pass new, test, build and run

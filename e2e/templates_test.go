@@ -31,6 +31,7 @@ import (
 // first build left it after a second build and the guard (git status in a repository made after
 // the first build). Each template's outcome is logged as a table. No list of templates to keep:
 // a template added to the tree is tested, one that jk template list does not offer fails.
+// A template failing on a filed product bug is in knownTemplateFailures, logged as such.
 //
 // Offline (JK_E2E_NETWORK unset), the stores are copies of this machine's (reflinked where the
 // file system can), every request any child sends goes to a recording proxy that answers nothing,
@@ -101,11 +102,16 @@ func TestJavaNewEveryTemplate(t *testing.T) {
 		}
 	}
 	sort.Strings(ids)
+	for id, k := range knownTemplateFailures {
+		if _, ok := tree[id]; !ok {
+			t.Errorf("knownTemplateFailures names %s (%s), which is no template in the tree: remove its entry", id, k.ticket)
+		}
+	}
 	if only := os.Getenv("JK_E2E_TEMPLATES_ONLY"); only != "" {
 		ids = slices.DeleteFunc(ids, func(id string) bool { return !slices.Contains(strings.Split(only, ","), id) })
 	}
 	audit := os.Getenv("JK_E2E_TEMPLATES") == "1"
-	var table, bad, skipped []string
+	var table, bad, skipped, expected []string
 	for _, id := range ids {
 		name := "t-" + strings.NewReplacer("/", "-", ".", "-").Replace(id)
 		dir := filepath.Join(top, name)
@@ -128,6 +134,8 @@ func TestJavaNewEveryTemplate(t *testing.T) {
 			case strings.HasPrefix(what, "pass"):
 			case strings.HasPrefix(what, "skip"):
 				skipped = append(skipped, id)
+			case strings.HasPrefix(what, "expected failure"):
+				expected = append(expected, id+": "+what)
 			default:
 				bad = append(bad, id+": "+what)
 			}
@@ -159,6 +167,21 @@ func TestJavaNewEveryTemplate(t *testing.T) {
 		log.write("test", r.String())
 		if offlineMiss(r) {
 			row("skip: its packages are not in this machine's stores (JK_E2E_NETWORK=1 fetches them)")
+			continue
+		}
+		known, isKnown := knownTemplateFailures[id]
+		if r.code != 0 && isKnown {
+			if !strings.Contains(r.stdout+r.stderr, known.text) {
+				row(fmt.Sprintf("test exit %d without the known failure %q (%s): %s", r.code, known.text, known.ticket, firstError(r)))
+				continue
+			}
+			// The steps the known failure does not reach still hold: the project compiles and
+			// packages (jk build runs the tests too, so without them here).
+			if b := e.jk(dir, "-O", "jsonl", "build", "--skip-tests"); b.code != 0 {
+				row(fmt.Sprintf("known test failure (%s), and build exit %d: %s", known.ticket, b.code, firstError(b)))
+				continue
+			}
+			row(fmt.Sprintf("expected failure %s: jk test fails with %q; new, manifest and build pass", known.ticket, known.text))
 			continue
 		}
 		if r.code != 0 {
@@ -212,6 +235,10 @@ func TestJavaNewEveryTemplate(t *testing.T) {
 			row(fmt.Sprintf("tests ran (%s); a second build and the guard changed the tree: %s", cases, dirty))
 			continue
 		}
+		if isKnown {
+			row(fmt.Sprintf("%s passes now: remove its expected-failure entry (%s)", id, known.ticket))
+			continue
+		}
 		row(fmt.Sprintf("pass: %s%s; guard %s; tree unchanged", cases, run, strings.TrimPrefix(guard, "pass ")))
 	}
 	mode := "offline, this machine's stores"
@@ -220,6 +247,9 @@ func TestJavaNewEveryTemplate(t *testing.T) {
 	}
 	t.Logf("jk new -t <id>, then jk test, jk build twice and jk guard, each template (%s):\n| template | result | wall |\n|---|---|---|\n%s",
 		mode, strings.Join(table, "\n"))
+	for _, x := range expected {
+		t.Logf("EXPECTED FAILURE, not a pass: %s", x)
+	}
 	for _, b := range bad {
 		t.Errorf("template %s", b)
 	}
@@ -231,6 +261,16 @@ func TestJavaNewEveryTemplate(t *testing.T) {
 	if len(asked) > 0 {
 		t.Errorf("offline, %d requests reached the network (the proxy):\n  %s", len(asked), strings.Join(asked, "\n  "))
 	}
+}
+
+// knownTemplateFailures are the templates whose tests fail on a product bug that has a ticket, each
+// with the text its failure must show. Such a template must still be made, in jkd's format, and
+// build; its test must fail showing that text (another failure fails here); a pass fails here
+// too, until its entry is removed. Each is logged with its ticket, so the run never reads green
+// for it. No other skip list: a template with no product bug filed must pass.
+var knownTemplateFailures = map[string]struct{ ticket, text string }{
+	"java/plugin":          {"JK-SKECW", "NoClassDefFoundError: cc/jumpkick/host/Log"},
+	"kotlin/quarkus/hello": {"JK-HFEDQ", "ApplicationCoroutineScope"},
 }
 
 var templateKey = regexp.MustCompile(`(?m)^\s*(language|framework|name)\s*=\s*"([^"]*)"`)
