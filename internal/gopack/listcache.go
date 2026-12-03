@@ -24,10 +24,12 @@ import (
 // listCache keeps the last go list answer per member, so a plan of an unchanged tree does not pay
 // a go process (about 0.1 s on a module of thirty packages). An answer is reused only while its
 // stamp holds: the size and modification time of go.mod, go.sum, every file of every local
-// package go list named, and every package directory with its ancestors up to the module root (a
-// file or package added or removed moves a directory's time). Packages from the module cache are
-// pinned by go.sum. The go binary and the effective go environment (goEnv.listKey: GOFLAGS and the
-// build tags, the target, cgo, the module cache) are part of the key.
+// package go list named, and every directory of the member that ./... walks, package or not, with
+// the root of each nested module (a file or package added or removed moves only its own
+// directory's time: the first Go file in a directory that held none, docs/ or a suite's output,
+// moves no package directory). Packages from the module cache are pinned by go.sum. The go binary
+// and the effective go environment (goEnv.listKey: GOFLAGS and the build tags, the target, cgo,
+// the module cache) are part of the key.
 type listCache struct {
 	mu      sync.Mutex
 	entries map[string]listEntry // by member dir + go binary + env
@@ -59,15 +61,23 @@ func (c *listCache) list(ctx context.Context, r golist.Runner, goBin, dir, envKe
 		if stampOf(e.paths, stamps) == e.stamp {
 			return e.pkgs, nil
 		}
-		if heads, same := e.sameListing(stamps); same {
+		if heads, gone, added, same := e.sameListing(stamps); same {
 			// Only file contents moved, and none in what go list reads of them: the answer
 			// holds (a body edit plans without a go process; helm's go list -deps -test is
 			// 0.6 s).
-			e = listEntry{paths: e.paths, stamps: stamps, stamp: stampOf(e.paths, stamps), heads: heads, dirs: e.dirs, embeds: e.embeds, pkgs: e.pkgs}
-			c.mu.Lock()
-			c.entries[key] = e
-			c.mu.Unlock()
-			return e.pkgs, nil
+			paths, dirs, ok := e.paths, e.dirs, true
+			if len(gone) > 0 || len(added) > 0 {
+				// Go-less directories came or went: stamp the new ones too, or a Go file put
+				// in one later would move nothing stamped.
+				paths, stamps, dirs, ok = e.reshape(gone, added)
+			}
+			if ok {
+				e = listEntry{paths: paths, stamps: stamps, stamp: stampOf(paths, stamps), heads: heads, dirs: dirs, embeds: e.embeds, pkgs: e.pkgs}
+				c.mu.Lock()
+				c.entries[key] = e
+				c.mu.Unlock()
+				return e.pkgs, nil
+			}
 		}
 	}
 	pkgs, err := golist.List(ctx, r, goBin, dir, env, tests)
@@ -144,8 +154,48 @@ func stampPaths(dir string, pkgs []*golist.Package) ([]string, map[string]bool) 
 			}
 		}
 	}
+	// Every directory ./... walks, the ones without a Go file too: the first Go file written in
+	// one moves that directory alone.
+	walkGoDirs(dir, true, embeds, add)
 	slices.Sort(out)
 	return out, embeds
+}
+
+// walkGoDirs adds root (when withRoot) and every directory below it that go list's ./... walks:
+// not testdata, vendor, or a dot or underscore directory, nor a symbolic link; a nested module's
+// root is added (its go.mod going away brings its packages in) but not walked, nor is a
+// directory an embed pattern reaches (stamped whole already).
+func walkGoDirs(root string, withRoot bool, embeds map[string]bool, add func(string)) {
+	_ = filepath.WalkDir(root, func(p string, de fs.DirEntry, err error) error {
+		if err != nil || !de.IsDir() {
+			if err != nil && de != nil && de.IsDir() && p != root {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if p == root {
+			if withRoot {
+				add(p)
+			}
+			return nil
+		}
+		if walkSkips(de.Name()) {
+			return filepath.SkipDir
+		}
+		add(p)
+		if embeds[p] {
+			return filepath.SkipDir
+		}
+		if _, err := os.Lstat(filepath.Join(p, "go.mod")); err == nil {
+			return filepath.SkipDir
+		}
+		return nil
+	})
+}
+
+// walkSkips reports whether ./... leaves a directory of this name out, with everything below it.
+func walkSkips(name string) bool {
+	return name == "testdata" || name == "vendor" || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_")
 }
 
 // embedDirs are the directories an embed pattern can reach: below its fixed leading segments
@@ -175,38 +225,67 @@ func embedDirs(pkgDir, pattern string) []string {
 // sameListing reports whether go list would answer as it did although stamps (now) differ from
 // the entry's: every path that moved is a file still there, not a module or workspace file, and
 // each moved Go file's head (goHead) is the one listed. A file added or removed moves its
-// directory, which is stamped, so it is never a file alone. It returns the heads updated.
-func (e listEntry) sameListing(stamps []string) (map[string]string, bool) {
+// directory, which is stamped, so it is never a file alone. It returns the heads updated, the
+// stamped directories gone that held nothing go list reads (goless), and the directories below a
+// moved one that ./... walks and nothing stamps yet (a suite's new output directory).
+func (e listEntry) sameListing(stamps []string) (map[string]string, []string, []string, bool) {
 	if len(stamps) != len(e.stamps) || e.heads == nil {
-		return nil, false
+		return nil, nil, nil, false
 	}
 	heads := e.heads
 	copied := false
+	var gone, added []string
+	var stamped map[string]bool
 	for i, p := range e.paths {
 		if stamps[i] == e.stamps[i] {
 			continue
 		}
+		if stamps[i] == "-" && e.stamps[i] != "-" && !e.embeds[p] {
+			// A directory that held no Go file went away: its parent moved too, and is checked.
+			if was, ok := e.dirs[p]; ok && goless(was) {
+				gone = append(gone, p)
+				continue
+			}
+		}
 		if stamps[i] == "-" || e.stamps[i] == "-" {
-			return nil, false
+			return nil, nil, nil, false
 		}
 		switch filepath.Base(p) {
 		case "go.mod", "go.sum", "go.work", "go.work.sum":
-			return nil, false
+			return nil, nil, nil, false
 		}
 		fi, err := os.Stat(p)
 		if err != nil {
-			return nil, false
+			return nil, nil, nil, false
 		}
 		if fi.IsDir() {
 			// A test's temporary file came and went, or a test wrote into testdata: the
 			// directory moved, what go list reads of it did not.
 			was, ok := e.dirs[p]
 			if !ok || e.embeds[p] {
-				return nil, false
+				return nil, nil, nil, false
 			}
 			now, ok := dirListing(p, was)
 			if !ok || now != was {
-				return nil, false
+				return nil, nil, nil, false
+			}
+			// What go list reads did not move; a new directory without a Go file may have come.
+			if stamped == nil {
+				stamped = make(map[string]bool, len(e.paths))
+				for _, q := range e.paths {
+					stamped[q] = true
+				}
+			}
+			ents, _ := os.ReadDir(p)
+			for _, de := range ents {
+				if q := filepath.Join(p, de.Name()); de.IsDir() && !walkSkips(de.Name()) && !stamped[q] {
+					walkGoDirs(q, true, nil, func(d string) {
+						if !stamped[d] {
+							stamped[d] = true
+							added = append(added, d)
+						}
+					})
+				}
 			}
 			continue
 		}
@@ -216,14 +295,56 @@ func (e listEntry) sameListing(stamps []string) (map[string]string, bool) {
 		was, ok := e.heads[p]
 		now, err := goHead(p)
 		if !ok || err != nil || now != was {
-			return nil, false
+			return nil, nil, nil, false
 		}
 		if !copied {
 			heads, copied = maps.Clone(e.heads), true
 		}
 		heads[p] = now
 	}
-	return heads, true
+	return heads, gone, added, true
+}
+
+// reshape is the entry's stamped paths without the directories gone and with the ones added, their
+// stamps and the directory listings. ok is false when an added directory holds a Go file by the
+// time it is stamped (written after its parent was read): the answer no longer holds.
+func (e listEntry) reshape(gone, added []string) ([]string, []string, map[string]string, bool) {
+	drop := map[string]bool{}
+	for _, p := range gone {
+		drop[p] = true
+	}
+	paths := make([]string, 0, len(e.paths)-len(gone)+len(added))
+	for _, p := range e.paths {
+		if !drop[p] {
+			paths = append(paths, p)
+		}
+	}
+	paths = append(paths, added...)
+	slices.Sort(paths)
+	stamps := pathStamps(paths) // before the listings: a Go file written after it moves a stamp
+	dirs := maps.Clone(e.dirs)
+	for _, p := range gone {
+		delete(dirs, p)
+	}
+	for _, p := range added {
+		l, ok := dirListing(p, "")
+		if !ok || !goless(l) {
+			return nil, nil, nil, false
+		}
+		dirs[p] = l
+	}
+	return paths, stamps, dirs, true
+}
+
+// goless reports whether a directory listing (dirListing) names nothing a package is made of: no
+// Go file, no go.mod, no subdirectory holding either.
+func goless(listing string) bool {
+	for _, l := range strings.Split(listing, "\n") {
+		if strings.HasPrefix(l, "d:") || l == "f:go.mod" || strings.HasSuffix(l, ".go") {
+			return false
+		}
+	}
+	return true
 }
 
 // dirListings are dirListing of each directory among paths, the embedded ones left out.

@@ -51,9 +51,13 @@ func TestListCache(t *testing.T) {
 		}
 		return int(r.n.Load())
 	}
+	// later moves a path's times forward, each call past the one before: on a coarse clock
+	// (Windows) two calls in one tick would otherwise set the same time and move nothing.
+	base, bumps := time.Now(), 0
 	later := func(p string) {
 		t.Helper()
-		ts := time.Now().Add(time.Duration(r.n.Load()+1) * time.Second)
+		bumps++
+		ts := base.Add(time.Duration(bumps) * time.Second)
 		if err := os.Chtimes(p, ts, ts); err != nil {
 			t.Fatal(err)
 		}
@@ -91,10 +95,10 @@ func TestListCache(t *testing.T) {
 			os.WriteFile(filepath.Join(mod, "lib", "out", "deep", "chart.tgz"), []byte("x"), 0o644)
 			later(filepath.Join(mod, "lib"))
 		}, 4},
+		// The first Go file in it moves that directory alone: no ancestor's time is bumped here.
 		{"a Go file in it", func() {
 			os.WriteFile(filepath.Join(mod, "lib", "out", "deep", "pkg.go"), []byte("package deep\n"), 0o644)
 			later(filepath.Join(mod, "lib", "out", "deep"))
-			later(filepath.Join(mod, "lib"))
 		}, 5},
 		{"a package added", func() {
 			os.MkdirAll(filepath.Join(mod, "internal", "extra"), 0o755)
@@ -126,6 +130,167 @@ func TestListCache(t *testing.T) {
 	}
 	if got := int(r.n.Load()); got != 9 {
 		t.Errorf("a list without tests after one with them ran go list (%d runs in all, want 9)", got)
+	}
+}
+
+// Adding or removing a package is seen however it lands in the tree, with no help from the
+// test: each change below touches only what an editor or git would, so only the directory a file
+// is written in moves. A Go-less directory the answer did not name (docs, scripts, a suite's
+// output) still gets its first Go file noticed.
+func TestListCacheSeesPackagesComeAndGo(t *testing.T) {
+	goBin, err := exec.LookPath("go")
+	if err != nil {
+		t.Skip("no go binary")
+	}
+	t.Setenv("GOFLAGS", "-mod=mod")
+	t.Setenv("GOPROXY", "off")
+	t.Setenv("GOWORK", "off")
+	t.Setenv("GOCACHE", filepath.Join(t.TempDir(), "gocache"))
+	write := func(t *testing.T, p, body string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cases := []struct {
+		name   string
+		setup  func(t *testing.T, mod string) // before the first list
+		pre    func(t *testing.T, mod string) // after it: answered from the cache
+		change func(t *testing.T, mod string)
+		want   string // an import path the new answer names ("" for none)
+		gone   string // one it no longer names
+		runs   int    // go list runs in all (0: 2)
+	}{
+		{name: "a new directory with a Go file under a package", change: func(t *testing.T, mod string) {
+			write(t, filepath.Join(mod, "lib", "fresh", "fresh.go"), "package fresh\n")
+		}, want: "example.com/plan/lib/fresh", gone: ""},
+		{name: "the first Go file in a Go-less directory one level below a package", change: func(t *testing.T, mod string) {
+			write(t, filepath.Join(mod, "lib", "out", "one.go"), "package out\n")
+		}, want: "example.com/plan/lib/out", gone: ""},
+		{name: "the first Go file in a Go-less directory two levels below a package", change: func(t *testing.T, mod string) {
+			write(t, filepath.Join(mod, "lib", "out", "deep", "two.go"), "package deep\n")
+		}, want: "example.com/plan/lib/out/deep", gone: ""},
+		{name: "the first Go file in a new directory inside a Go-less one", change: func(t *testing.T, mod string) {
+			write(t, filepath.Join(mod, "lib", "out", "deep", "new", "n.go"), "package new\n")
+		}, want: "example.com/plan/lib/out/deep/new", gone: ""},
+		{name: "the first Go file in a Go-less directory at the module root", change: func(t *testing.T, mod string) {
+			write(t, filepath.Join(mod, "tools", "tool.go"), "package tools\n")
+		}, want: "example.com/plan/tools", gone: ""},
+		{name: "the first Go file two levels down a Go-less tree at the root", change: func(t *testing.T, mod string) {
+			write(t, filepath.Join(mod, "tools", "gen", "gen.go"), "package gen\n")
+		}, want: "example.com/plan/tools/gen", gone: ""},
+		{name: "only a test file in a Go-less directory", change: func(t *testing.T, mod string) {
+			write(t, filepath.Join(mod, "lib", "out", "only_test.go"), "package out\n")
+		}, want: "example.com/plan/lib/out", gone: ""},
+		{name: "a test file added to a package", change: func(t *testing.T, mod string) {
+			write(t, filepath.Join(mod, "internal", "strs", "strs_test.go"), "package strs\n")
+		}, want: "example.com/plan/internal/strs [example.com/plan/internal/strs.test]", gone: ""},
+		{name: "the last Go file of a package removed", change: func(t *testing.T, mod string) {
+			// cmd/app imports nothing local and nothing imports it.
+			if err := os.Remove(filepath.Join(mod, "cmd", "app", "main.go")); err != nil {
+				t.Fatal(err)
+			}
+		}, want: "", gone: "example.com/plan/cmd/app"},
+		// What a suite leaves behind costs no go list, and stays watched.
+		{name: "a new Go-less directory below a package, then a Go file in it", pre: func(t *testing.T, mod string) {
+			write(t, filepath.Join(mod, "lib", "scratch", "x", "out.txt"), "x\n")
+		}, change: func(t *testing.T, mod string) {
+			write(t, filepath.Join(mod, "lib", "scratch", "x", "x.go"), "package x\n")
+		}, want: "example.com/plan/lib/scratch/x"},
+		{name: "a Go-less directory removed, then a Go file where it was", pre: func(t *testing.T, mod string) {
+			if err := os.RemoveAll(filepath.Join(mod, "lib", "out")); err != nil {
+				t.Fatal(err)
+			}
+		}, change: func(t *testing.T, mod string) {
+			write(t, filepath.Join(mod, "lib", "out", "again.go"), "package out\n")
+		}, want: "example.com/plan/lib/out"},
+		{name: "scratch files in a Go-less directory, then a Go file there", pre: func(t *testing.T, mod string) {
+			write(t, filepath.Join(mod, "tools", "gen", "tmp.txt"), "x\n")
+			os.Remove(filepath.Join(mod, "tools", "gen", "tmp.txt"))
+			write(t, filepath.Join(mod, "tools", "gen", "new.bin"), "x\n")
+		}, change: func(t *testing.T, mod string) {
+			write(t, filepath.Join(mod, "tools", "gen", "g.go"), "package gen\n")
+		}, want: "example.com/plan/tools/gen"},
+		{name: "a nested module's go.mod removed", setup: func(t *testing.T, mod string) {
+			write(t, filepath.Join(mod, "sub", "go.mod"), "module example.com/sub\n\ngo 1.25\n")
+			write(t, filepath.Join(mod, "sub", "s.go"), "package sub\n")
+		}, change: func(t *testing.T, mod string) {
+			if err := os.Remove(filepath.Join(mod, "sub", "go.mod")); err != nil {
+				t.Fatal(err)
+			}
+		}, want: "example.com/plan/sub"},
+		// Directories ./... leaves out: a Go file there changes nothing go list answers.
+		{name: "a Go file under testdata, vendor or an underscore directory", setup: func(t *testing.T, mod string) {
+			write(t, filepath.Join(mod, "lib", "testdata", "gen", "README"), "x\n")
+			write(t, filepath.Join(mod, "_tools", "README"), "x\n")
+		}, change: func(t *testing.T, mod string) {
+			write(t, filepath.Join(mod, "lib", "testdata", "gen", "fixture.go"), "package gen\n")
+			write(t, filepath.Join(mod, "_tools", "t.go"), "package tools\n")
+		}, runs: 1},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			mod := filepath.Join(t.TempDir(), "m")
+			copyTree(t, "testdata/planmod", mod)
+			// Go-less directories that exist before the first list: below a package, one and two
+			// levels down, and at the module root.
+			write(t, filepath.Join(mod, "lib", "out", "notes.txt"), "x\n")
+			write(t, filepath.Join(mod, "lib", "out", "deep", "chart.tgz"), "x\n")
+			write(t, filepath.Join(mod, "tools", "run.sh"), "x\n")
+			write(t, filepath.Join(mod, "tools", "gen", "README"), "x\n")
+			if tc.setup != nil {
+				tc.setup(t, mod)
+			}
+			r := &countingRunner{r: golist.ExecRunner{}}
+			var c listCache
+			list := func() []*golist.Package {
+				t.Helper()
+				pkgs, err := c.list(context.Background(), r, goBin, mod, "env", golist.GoEnv(true), true)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return pkgs
+			}
+			names := func(pkgs []*golist.Package) map[string]bool {
+				out := map[string]bool{}
+				for _, pk := range pkgs {
+					out[pk.ImportPath] = true
+				}
+				return out
+			}
+			before := names(list())
+			if tc.want != "" && before[tc.want] {
+				t.Fatalf("%s listed before the change", tc.want)
+			}
+			if tc.gone != "" && !before[tc.gone] {
+				t.Fatalf("%s not listed before the change", tc.gone)
+			}
+			if tc.pre != nil {
+				tc.pre(t, mod)
+				list()
+				if n := r.n.Load(); n != 1 {
+					t.Fatalf("go list ran %d times after what a suite leaves behind, want 1", n)
+				}
+			}
+			tc.change(t, mod)
+			after := names(list())
+			want := tc.runs
+			if want == 0 {
+				want = 2
+			}
+			if n := int(r.n.Load()); n != want {
+				t.Errorf("go list ran %d times, want %d", n, want)
+			}
+			if tc.want != "" && !after[tc.want] {
+				t.Errorf("%s not listed after the change", tc.want)
+			}
+			if tc.gone != "" && after[tc.gone] {
+				t.Errorf("%s still listed after the change", tc.gone)
+			}
+		})
 	}
 }
 
