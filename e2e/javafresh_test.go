@@ -39,6 +39,21 @@ func TestJavaFreshFactsOnAsk(t *testing.T) {
 		slices.Sort(sites)
 		return sum, sites, wall
 	}
+	// A question waits two seconds for the compile and then answers from the facts before it,
+	// saying so; on a loaded machine the compile outruns that, so a fresh ask here asks again
+	// until the compile it started has landed, as the note tells the caller to.
+	fresh := func() (map[string]any, []string, time.Duration) {
+		t.Helper()
+		deadline := time.Now().Add(2 * time.Minute)
+		for {
+			sum, sites, wall := ask("usages", "Area.of(Shape)")
+			if !strings.Contains(fmt.Sprint(sum["note"]), "jkd is compiling") || time.Now().After(deadline) {
+				return sum, sites, wall
+			}
+			t.Logf("still compiling: %v", sum["note"])
+			time.Sleep(500 * time.Millisecond)
+		}
+	}
 	sumBuilt, built, wallBuilt := ask("usages", "Area.of(Shape)")
 	if sumBuilt["tier"] != "exact" || len(built) == 0 {
 		t.Fatalf("after the build: tier %v, %d sites", sumBuilt["tier"], len(built))
@@ -60,7 +75,7 @@ func TestJavaFreshFactsOnAsk(t *testing.T) {
 		}
 	}
 
-	sum, sites, wall = ask("usages", "Area.of(Shape)")
+	sum, sites, wall = fresh()
 	note := fmt.Sprint(sum["note"])
 	t.Logf("fresh: %d sites in %v, tier %v; note %s", len(sites), wall.Round(time.Millisecond), sum["tier"], note)
 	if sum["tier"] != "exact" || !strings.Contains(note, "jkd compiled member api for this answer") {
@@ -79,7 +94,7 @@ func TestJavaFreshFactsOnAsk(t *testing.T) {
 	// An edit that does not compile.
 	src, _ = os.ReadFile(area)
 	write(t, area, strings.Replace(string(src), "return s.area();", "return s.areaOf();", 1))
-	sum, _, _ = ask("usages", "Area.of(Shape)")
+	sum, _, _ = fresh()
 	note = fmt.Sprint(sum["note"])
 	t.Logf("broken: tier %v; note %s", sum["tier"], note)
 	if sum["complete"] == true || !strings.Contains(note, "the compile failed") || !strings.Contains(note, "areaOf") {
@@ -93,7 +108,7 @@ func TestJavaFreshFactsOnAsk(t *testing.T) {
 		t.Fatalf("build: %s", r)
 	}
 	write(t, area, strings.Replace(string(src), "public final class Area {", "public final class Area {\n    // a comment\n    // and one more\n", 1))
-	sum, sites, _ = ask("usages", "Area.of(Shape)")
+	sum, sites, _ = fresh()
 	note = fmt.Sprint(sum["note"])
 	t.Logf("edit just after a build: %d sites, tier %v; note %s", len(sites), sum["tier"], note)
 	if sum["tier"] != "exact" || !strings.Contains(note, "jkd compiled member api for this answer") || len(sites) != len(built) {
