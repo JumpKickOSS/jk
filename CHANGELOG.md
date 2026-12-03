@@ -18,6 +18,14 @@ Not released yet: the heading becomes `## 0.70.1` with the version bump that rel
   oldest its Go harness drives. A local Go that satisfies the line but is older than 1.24 is passed
   over for a download; offline, or with an exact `[go] version` below 1.24, jk refuses before
   running anything and says what it needs (`docs/user/workbench.md`, "Which Go builds a module").
+- **`jk lock` said "up to date" over a lock missing a pin `jk build` needs, and the build sent the
+  user back to `jk lock`.** A lock whose `[[plugin]]` row for a Kotlin compiler plugin (or a
+  compiler's closure, a jar of it, a step's tool such as protoc, a guard pack, a third-party
+  plugin, an annotation processor's row) had been deleted, or that a pre-release jk wrote without
+  it, passed `jk lock` and `jk lock -F` untouched, because the lock is checked against the
+  manifests only; `jk build` then failed with "not pinned by digest … run `jk lock`". `jk lock` now
+  always completes the lock, keeping every version and digest it holds and adding each missing pin,
+  and `jk lock -F` asks the harness again instead of a remembered answer.
 
 ## 0.70.0
 

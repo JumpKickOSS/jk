@@ -36,7 +36,9 @@ before `build()`.
 again while the lock matches the manifests.
 
 - `jk lock` (`deps(action=lock)`): resolve and write the lock, building nothing; keep what it
-  already holds.
+  already holds, and add every pin a build needs that it lacks (a compiler plugin's, a tool's, a
+  guard pack's), even when the manifests did not change. `jk lock -F` also asks the harness again
+  instead of reusing a remembered answer.
 - `jk build --update-lock`: resolve again at the newest versions the manifests allow.
 - `jk sync` (`-s` also fetches sources): freshen the lock and put every jar on this machine, for an
   IDE.

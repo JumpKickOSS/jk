@@ -237,7 +237,12 @@ CAS by digest, else fetches it (retries, 429 handling) into the CAS, and lays it
 the workspace's `jk-lock.toml` without reading it (each member's text as a multi-line literal string under `[pack.java.members]`, so it reads and merges as the TOML it is). Modes: `frozen` answers from the lock alone and
 refuses a member it does not cover; `lock` keeps the lock's versions as preferences
 (`lockConservative`) and solves what changed; `update` solves afresh. jkd asks `frozen` while the
-lock's recorded inputs match the manifests, `lock` otherwise, and writes the new section back.
+lock's recorded inputs match the manifests, `lock` otherwise, and writes the new section back. `jk
+lock` always asks `lock` (JK-XQ25N): the recorded inputs cover the manifests, not the lock, so a lock
+missing a row a build demands (a compiler plugin's `[[plugin]]` row, a compiler closure, a step's
+tool, a guard pack) is completed by the same pinners a lock-mode resolve runs (`CompilerPins`,
+`ThirdPartyPlugins`, `ToolPins`, `LockClosures`, `GuardPins`, the `[native]` pin), every version and
+digest it holds kept.
 Members a request does not resolve keep their rows.
 
 **Guard pack pins**: beside `members`, the section holds `guards`, one row per rule pack a guard
