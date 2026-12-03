@@ -138,7 +138,9 @@ func alive(pid int) bool {
 // (killing them, so nothing outlives the test).
 func assertGone(t *testing.T, pids []int, log string) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	// The session's own bound is the application's grace and then the sidecars' (3 s and 15 s)
+	// before a kill; on a runner where a one-second link took twenty, five seconds was too few.
+	deadline := time.Now().Add(time.Minute)
 	for {
 		var left []int
 		for _, p := range pids {
