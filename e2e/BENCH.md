@@ -7134,3 +7134,55 @@ Tests: `TestSelect` (current release for an old or unsupported line, installs be
 passed over), `TestSelectBelowFloor`, `TestPlanBelowFloor` (a bound Go 1.23 gets a diagnostic, go
 never runs), e2e `TestGoTooOldLocalGoRefused` (offline, no network), `TestGoOldGoLineDownloadsCurrentGo`
 (`JK_E2E_NETWORK=1`: `go 1.21` and `go 1.23` build and test, one download of 1.27.4).
+
+## Branch `lockloop`: `jk lock` called a lock missing a pin up to date (2026-12-02, worker lockloop, JK-XQ25N)
+
+**Cause.** jkd chooses each harness's resolve mode from the lock's `[inputs]` digest, which covers
+the manifests only. With the manifests unchanged, `jk lock` resolved **frozen** like a build: the Java
+harness parsed the lock and rendered it back, running none of the pinners a lock-mode resolve runs
+(`CompilerPins`, `ThirdPartyPlugins`, `ToolPins`, `LockClosures`, `GuardPins`, the `[native]` pin), so a
+deleted row stayed deleted and jkd said "up to date". `-F` (force) only redoes actions, and a lock job
+runs none; its resolve was answered from the plan cache (12 ms). The build, also frozen, demanded the
+row ("not pinned by digest … run `jk lock`, which pins it"): a loop. Both verbs already derive what
+must be pinned from the same pack code (`Langs.kotlinPluginUses`, `CompilerPins.compilers`, the guard
+and tool pinners); only the lock verb never ran it. **Fix** (shared layer, `internal/pipeline`): a lock
+job turns every frozen mode into lock mode (`relock`), which keeps every version and digest the lock
+holds and adds what is missing; `jk lock -F` also sets `NoCache` on the plan request. A build still
+reads the lock frozen, and the command its messages name now fixes the lock.
+
+**Each pinned kind**, its row deleted from a complete lock (written first by this branch's `jk lock`),
+then `jk lock` and `jk lock -F` run, then `jk build -S`. Linux, private `HOME`, `JK_HOME`, store and
+Maven repository, online; binaries from `main` at `109109f7` (0.70.0 behaviour) and from this branch,
+the same assembled Java pack. "Restored": the lock is byte-identical to the complete one afterwards.
+
+| kind (fixture) | row deleted | main: restored / build after | `lockloop`: restored / build after |
+|---|---|---|---|
+| Kotlin compiler plugin (kotlin-cli) | `[[plugin]]` kotlin-serialization-compiler-plugin-embeddable | no / exit 1 "not pinned by digest … run `jk lock`" | yes / 0 |
+| Kotlin compiler closure (kotlin-cli) | `[[tool]]` kotlin-build-tools-impl `closure` | no / 0 (a warning) | yes / 0 |
+| one jar of that closure (kotlin-cli) | `[[tool]]` kotlin-compiler-embeddable | no / exit 1 "is not a jar jk-lock.toml pins … run `jk lock`" | yes / 0 |
+| Groovy compiler closure (groovy-cli) | `[[tool]]` groovy `closure` | no / 0 (a warning) | yes / 0 |
+| Scala compiler closure (java-scala-mixed) | `[[tool]]` scala3-compiler_3 `closure` | no / 0 (a warning) | yes / 0 |
+| dependency, transitive (kotlin-cli) | `[[artifact]]` kotlinx-serialization-core-jvm | no / exit 1, a compile error (`Unresolved reference 'serializer'`) | yes / 0 |
+| test launcher row (kotlin-cli) | `[[artifact]]` junit-platform-launcher | no / 0 | yes / 0 |
+| annotation processor (java-cli) | `[[artifact]]` nullaway (`processor`) | no / exit 1 (Error Prone fails in javac) | yes / 0 |
+| guard pack (java-cli) | `[[pack.java.guards]]` cc.jumpkick.guards:library | no / 0 | yes / 0 |
+| plugin step tool (e2e `javaproto`) | `[[tool]]` protoc | no / exit 1 "no [[tool]] row for … protoc … run jk lock" | yes / 0 |
+| third-party jk plugin (jk-plugin/consumer) | `[[plugin]]` path:hello | no / 1 (the plugin's trust gate, first) | yes / 1 (the same trust gate) |
+| plugin SDK (jk-plugin/consumer) | `[[artifact]]` jk-plugin-sdk (`plugin`) | no / 1 (trust gate) | yes / 1 (trust gate) |
+| Quarkus deployment closure (quarkus-rest) | `[[tool]]` `resolved-by = "quarkus/deployment"` | no / exit 1 "action quarkus-rest:java:plugin:quarkus-augment is not planned" | yes / 0 |
+| `[native]` metadata pin (native-cli) | `[native]` | no / 0 (`jk build` makes no image) | pinned again, at the current release 1.1.20 (the deleted row's 1.1.19 is not known any more) / 0 |
+
+`jk lock -F` exited 0 in every row on both binaries. On this branch the kotlin-cli copy of the
+reported loop (`jk-examples` `go-0.70.0`, its released lock less the plugin row): `jk lock` "wrote
+jk-lock.toml", identical to the released lock, then "up to date"; `jk build` exit 0 (main: "up to date"
+twice, build exit 1).
+
+**Cost.** `jk lock` over a complete lock now runs a lock-mode resolve when the plan cache has no
+answer: kotlin-cli 1.1 s the first time on a fresh daemon, 31 ms the next (from the plan cache); on
+main the same was 461 ms and 12 ms (load about 2). Offline, a lock-mode resolve needs the version
+lists the store keeps: over a store seeded with the Maven repository alone (no resolve ever run
+online) `jk lock` now fails resolving `junit-platform-launcher` where main said "up to date"; over a
+store that resolved once it passes offline.
+
+Tests: e2e `TestJavaLockRestoresMissingPins` (fixture `langkotlinplugin`; fails on main: "jk lock called
+a lock missing the row up to date"), `internal/pipeline` `TestLockState` (`relock`).

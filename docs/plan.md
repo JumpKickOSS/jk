@@ -316,7 +316,11 @@ a machine without a newer Go: 0.70.0 downloaded the line's last patch (1.23.12) 
 does not exist before 1.24. The Go harness now has a floor, Go 1.24 (`gopack.Floor`): the go line is
 a minimum raised to it, a download is a current release, an older install is passed over, an exact
 request below it is refused before anything runs (`docs/user/workbench.md`, "Which Go builds a
-module"; `CHANGELOG.md` 0.70.1).
+module"; `CHANGELOG.md` 0.70.1). Branch `lockloop` (JK-XQ25N): `jk lock` over a lock missing a pin
+a build demands (a Kotlin compiler plugin's `[[plugin]]` row deleted, or never written by a
+pre-release jk) said "up to date" because the manifests had not moved, and the build sent the user
+back to `jk lock`; a lock job now never resolves frozen, so every pinned kind is written back with
+nothing moved, and `jk lock -F` skips the plan cache (`e2e/BENCH.md`, branch `lockloop`).
 
 What this repository holds against each phase. "Done" means code with tests that pass here
 (`go test -race -short ./...`, `go test ./e2e ./packs/java`); "vetted" means `GOOS=windows|darwin go
