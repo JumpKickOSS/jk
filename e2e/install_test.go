@@ -413,3 +413,70 @@ func TestReleaseShipsJavaPack(t *testing.T) {
 		t.Fatalf("jk build from the package manager's layout: %s", r)
 	}
 }
+
+// TestSelfUpdateCarriesAUsedPack is what a home that has used a payload pack (a 0.70.0 home that
+// built Java) meets on jk self update: the new version's payload is fetched with the update, the
+// one it replaces stays for rollback, and the next update removes the one neither current nor the
+// rollback target. A home that never used the pack fetches nothing (TestReleasePipeline,
+// rehearse.sh).
+func TestSelfUpdateCarriesAUsedPack(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("install.sh is for Linux and macOS")
+	}
+	for _, tool := range []string{"sh", "openssl", "tar", "git"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skip("no " + tool)
+		}
+	}
+	root, err := repoRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	site := t.TempDir()
+	plats := [][2]string{{runtime.GOOS, runtime.GOARCH}}
+	pack := fakePayloadPack(t)
+	release1 := func(v string, issued time.Time) {
+		t.Helper()
+		if _, err := dist.Build(context.Background(), dist.Options{Root: root, Version: v, Out: site, Platforms: plats,
+			Packs: []string{pack}, AllowDirty: true, Epoch: time.Unix(1795000000, 0)}); err != nil {
+			t.Fatal(err)
+		}
+		if err := dist.Sign(site, v, priv, true, issued); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t0 := time.Now().Add(-time.Hour)
+	release1("2.0.0", t0)
+	srv := httptest.NewServer(http.FileServer(http.Dir(site)))
+	defer srv.Close()
+	good := []string{"JK_RELEASES_URL=" + srv.URL, "JK_RELEASE_KEYS=" + base64.StdEncoding.EncodeToString(pub)}
+	e := newEnv(t)
+	if r := e.run(t.TempDir(), good, "sh", filepath.Join(root, "install.sh")); r.code != 0 {
+		t.Fatalf("install.sh: %s", r)
+	}
+	jk := filepath.Join(e.home, "bin", "jk")
+	payload := func(v string) string { return filepath.Join(e.home, "pack-payloads", "fakep", v, "lib", "a.txt") }
+	if r := e.run(t.TempDir(), good, jk, "pack", "install", "fakep"); r.code != 0 || !fileExists(payload("2.0.0")) {
+		t.Fatalf("jk pack install fakep: %s", r)
+	}
+
+	release1("2.0.1", t0.Add(time.Minute))
+	r := e.run(t.TempDir(), good, jk, "self", "update")
+	if r.code != 0 || !strings.Contains(r.stderr+r.stdout, "this home uses the fakep pack: fetching its 2.0.1 files") {
+		t.Fatalf("jk self update 2.0.0 → 2.0.1: %s", r)
+	}
+	if !fileExists(payload("2.0.1")) || !fileExists(payload("2.0.0")) {
+		t.Errorf("after the update the home should hold the 2.0.1 payload and keep 2.0.0's for rollback: %s", r)
+	}
+	if r := e.run(t.TempDir(), good, jk, "pack", "list"); r.code != 0 || !strings.Contains(r.stdout, "installed 2.0.1") {
+		t.Errorf("jk pack list after the update: %s", r)
+	}
+
+	release1("2.0.2", t0.Add(2*time.Minute))
+	r = e.run(t.TempDir(), good, jk, "self", "update")
+	if r.code != 0 || !fileExists(payload("2.0.2")) || !fileExists(payload("2.0.1")) || fileExists(payload("2.0.0")) ||
+		!strings.Contains(r.stderr+r.stdout, "removed the pack payload") {
+		t.Errorf("jk self update 2.0.1 → 2.0.2: 2.0.2 fetched, 2.0.1 kept, 2.0.0 removed: %s", r)
+	}
+}
