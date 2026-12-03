@@ -272,7 +272,7 @@ func Start(cfg Config) (*Front, error) {
 		Token: token, Version: d.Version(), StartedAt: time.UnixMilli(d.Started()),
 		Identity: map[string]any{"id": d.Identity().ID, "label": d.Identity().Label, "version": d.Version()},
 		JobVerbs: cfg.Settings.Agent.JobVerbs, Confine: f.confineHTTP,
-		Status:   b, Jobs: b, Projects: b, Ide: httpIde(f), History: b, Config: b, Toolchains: b, Decisions: b, Snapshotter: b,
+		Status: b, Jobs: b, Projects: b, Ide: httpIde(f), History: b, Config: b, Toolchains: b, Decisions: b, Snapshotter: b,
 		Web:  web.Static(),
 		Logf: func(format string, args ...any) { log.Warn(fmt.Sprintf(format, args...), "surface", "http") },
 	})
