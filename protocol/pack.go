@@ -642,7 +642,11 @@ type ToolResolveResult struct {
 	Argv []string `json:"argv,omitempty"`
 	// Env are variables the program needs set over the caller's environment (its toolchain's
 	// home, a PATH with that toolchain first).
-	Env         map[string]string `json:"env,omitempty"`
+	Env map[string]string `json:"env,omitempty"`
+	// EnvDefault are variables the program gets only where the caller's environment leaves them
+	// unset (the tool's user home under the caller's HOME). "${NAME}" in a value is the caller's
+	// NAME; a default naming a variable the caller has not set is left out. Env wins over it.
+	EnvDefault  map[string]string `json:"envDefault,omitempty"`
 	Diagnostics []Diagnostic      `json:"diagnostics,omitempty"`
 }
 

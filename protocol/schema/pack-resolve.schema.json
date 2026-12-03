@@ -201,6 +201,13 @@
           },
           "description": "Variables the program needs set over the caller's environment (the home of the toolchain it runs on, a PATH with that toolchain first)."
         },
+        "envDefault": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Variables the program gets only where the caller's environment leaves them unset (the tool's user home under the caller's HOME). ${NAME} in a value is the caller's NAME; a default naming a variable the caller has not set is left out. env wins over it."
+        },
         "diagnostics": {
           "type": "array",
           "items": {

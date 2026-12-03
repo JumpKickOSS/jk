@@ -73,6 +73,40 @@ func programEnv(env map[string]string) []string {
 	return out
 }
 
+// withEnvDefaults is env with each of defaults the caller's environment (lookup) leaves unset or
+// empty and env does not set: "${NAME}" in a default's value is the caller's NAME, and a default
+// naming a variable the caller has not set (or set empty) is left out, so the program keeps its
+// own default (a resolved tool's user home under the caller's HOME, protocol.ToolResolveResult).
+func withEnvDefaults(env, defaults map[string]string, lookup func(string) (string, bool)) map[string]string {
+	if len(defaults) == 0 {
+		return env
+	}
+	out := maps.Clone(env)
+	if out == nil {
+		out = map[string]string{}
+	}
+	for k, v := range defaults {
+		if _, set := out[k]; set {
+			continue
+		}
+		if have, ok := lookup(k); ok && have != "" {
+			continue
+		}
+		missing := false
+		val := os.Expand(v, func(name string) string {
+			got, ok := lookup(name)
+			if !ok || got == "" {
+				missing = true
+			}
+			return got
+		})
+		if !missing {
+			out[k] = val
+		}
+	}
+	return out
+}
+
 // stdinFile is the program's standard input: jk's own.
 func (c *client) stdinFile() io.Reader {
 	if c.stdin != nil {

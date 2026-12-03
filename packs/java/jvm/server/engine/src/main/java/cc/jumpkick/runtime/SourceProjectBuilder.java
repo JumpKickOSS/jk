@@ -23,6 +23,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import org.jspecify.annotations.Nullable;
 import org.w3c.dom.Element;
 
@@ -314,6 +315,21 @@ final class SourceProjectBuilder {
     private record RunResult(int exitCode, String stdout) {}
 
     /**
+     * Gradle's and Maven's user homes under {@code userHome} (this process's {@code user.home}: the
+     * pack host takes it from {@code HOME}): a JVM reads the account's home from the password
+     * database, so a build under a private {@code HOME} would otherwise write the account's {@code
+     * ~/.gradle} and {@code ~/.m2}. A {@code GRADLE_USER_HOME} already set is kept; {@code
+     * MAVEN_OPTS} is ours ({@link PassthroughEnv} drops the shell's).
+     */
+    static void toolHomes(Map<String, String> env, @Nullable String userHome) {
+        if (userHome == null || userHome.isBlank()) return;
+        String gradle = env.get("GRADLE_USER_HOME");
+        if (gradle == null || gradle.isBlank())
+            env.put("GRADLE_USER_HOME", Path.of(userHome, ".gradle").toString());
+        env.put("MAVEN_OPTS", "-Duser.home=" + userHome);
+    }
+
+    /**
      * Run {@code command} in {@code projectDir} with the child environment {@link PassthroughEnv}
      * defines (override vars stripped, JAVA_HOME set to {@code javaHome}, its {@code bin} first on
      * PATH). When {@code captureStdout}, stdout is returned and stderr discarded; otherwise both
@@ -323,6 +339,7 @@ final class SourceProjectBuilder {
             throws IOException, InterruptedException {
         ProcessBuilder pb = new ProcessBuilder(command).directory(projectDir.toFile());
         PassthroughEnv.apply(pb.environment(), javaHome);
+        toolHomes(pb.environment(), System.getProperty("user.home"));
         pb.redirectError(ProcessBuilder.Redirect.DISCARD);
         if (!captureStdout) {
             pb.redirectOutput(ProcessBuilder.Redirect.DISCARD);

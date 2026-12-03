@@ -45,6 +45,20 @@ final class ToolPrograms {
         return Stream.concat(NAMES.stream(), Stream.of(ANDROID)).toList();
     }
 
+    /**
+     * What the program's environment gets where the caller's leaves it unset (the client expands
+     * {@code ${HOME}} from the caller's environment and drops a default whose variable is unset):
+     * the tool's user home under the caller's {@code HOME}. A JVM takes {@code user.home} from the
+     * account (the password database), not from {@code HOME}, so without it Gradle and Maven run
+     * under a private {@code HOME} would still write the account's {@code ~/.gradle} and {@code
+     * ~/.m2}. With an ordinary {@code HOME} the values are the tools' own defaults. A caller's own
+     * {@code GRADLE_USER_HOME} or {@code MAVEN_OPTS} is kept as it is (with {@code MAVEN_OPTS} set,
+     * the caller names {@code user.home} there or Maven takes the account's).
+     */
+    static Map<String, String> envDefault(boolean gradle) {
+        return gradle ? Map.of("GRADLE_USER_HOME", "${HOME}/.gradle") : Map.of("MAVEN_OPTS", "-Duser.home=${HOME}");
+    }
+
     /** The program {@code p}'s spec names, or null when it names none of {@link #NAMES}. */
     static @Nullable Map<String, Object> resolve(Map<String, Object> p, JkdFetch.@Nullable Caller through)
             throws InterruptedException {
@@ -90,7 +104,9 @@ final class ToolPrograms {
                     "argv",
                     List.of(r.tool().binary().toAbsolutePath().toString()),
                     "env",
-                    Map.of("JAVA_HOME", javaHome.toString()));
+                    Map.of("JAVA_HOME", javaHome.toString()),
+                    "envDefault",
+                    envDefault(gradle));
         } catch (IOException | RuntimeException e) {
             return J.obj(
                     "diagnostics",

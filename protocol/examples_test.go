@@ -342,7 +342,7 @@ var exampleResults = map[string][]any{
 		Diagnostics:   []Diagnostic{exDiag},
 		Reads:         &PlanReads{Files: []string{"/work/app/gradle.properties"}, Trees: []string{"/work/app/src/test"}}}},
 	"tool/resolve": {&ToolResolveResult{Pack: "java", Name: "tool", Identity: "maven:com.example:tool:1.2.0",
-		Argv: []string{"/opt/jdk/bin/java", "-cp", "/home/u/.jk/store/tool.jar", "com.example.Main"}, Diagnostics: []Diagnostic{exDiag}}},
+		Argv: []string{"/opt/jdk/bin/java", "-cp", "/home/u/.jk/store/tool.jar", "com.example.Main"}, EnvDefault: map[string]string{"TOOL_HOME": "${HOME}/.tool"}, Diagnostics: []Diagnostic{exDiag}}},
 	"workspace/members": {&WorkspaceMembersResult{Members: []string{"app", "lib/core"}, Diagnostics: []Diagnostic{exDiag}}},
 	"deps/tree": {&DepsResult{Members: []MemberDeps{{Member: "app", Pack: "java", Tree: []DepNode{{Package: "maven:org.slf4j:slf4j-simple", Version: "2.0.17", Scope: "main",
 		Deps: []DepNode{{Package: "maven:org.slf4j:slf4j-api", Version: "2.0.17", Requested: "2.0.16"}}}}}}}},

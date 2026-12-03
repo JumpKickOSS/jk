@@ -14,7 +14,9 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.jar.JarInputStream;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Tag;
@@ -240,5 +242,21 @@ class SourceProjectBuilderTest {
             }
         }
         return names;
+    }
+
+    /**
+     * A source dependency's Gradle or Maven build keeps its user home under the pack's user.home
+     * (HOME), not the account's; a GRADLE_USER_HOME already set is kept.
+     */
+    @Test
+    void toolHomesFollowTheProcessesUserHome(@TempDir Path home) {
+        Map<String, String> env = new HashMap<>();
+        SourceProjectBuilder.toolHomes(env, home.toString());
+        assertThat(env)
+                .containsEntry("GRADLE_USER_HOME", home.resolve(".gradle").toString())
+                .containsEntry("MAVEN_OPTS", "-Duser.home=" + home);
+        Map<String, String> own = new HashMap<>(Map.of("GRADLE_USER_HOME", "/elsewhere"));
+        SourceProjectBuilder.toolHomes(own, home.toString());
+        assertThat(own).containsEntry("GRADLE_USER_HOME", "/elsewhere");
     }
 }
