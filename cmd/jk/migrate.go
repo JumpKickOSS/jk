@@ -180,7 +180,7 @@ func (c *client) cmdMigrate(ctx context.Context, inv *args.Invocation) int {
 				changed++
 				noted++
 				code = tui.ExitFailure
-				fmt.Fprintf(out, "  migrated with notes: the members refused above are not built by this jk; %s holds the others' pins. Leave the refused out of [workspace] members (or exclude them) to build the rest\n", workspace.LockName)
+				fmt.Fprintf(out, "  migrated with notes: the members refused above are not built by this jk, and %s pins nothing of theirs (version control keeps the old lock); in a workspace, leave them out of [workspace] members (or exclude them) to build the rest\n", workspace.LockName)
 			default:
 				fmt.Fprintf(out, "  the manifests are rewritten; %s is not: run `jk lock` in %s once the problem above is fixed (the old lock is kept until then, and builds stop on it)\n", workspace.LockName, p.root)
 				code = tui.ExitFailure

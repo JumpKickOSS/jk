@@ -268,3 +268,42 @@ func TestSomeMemberResolved(t *testing.T) {
 		}
 	}
 }
+
+// A failed conversion replaces the old lock when every member is refused (JK-YSST3: an Android
+// project, whose old lock stopped every verb with "run jk migrate" in place of the refusal): every
+// error is a refusal (kind unsupported) naming a member's manifest, and every member's is named. A
+// failure that is not a refusal (offline, a conflict), an unnamed error, a problem, or a member
+// not refused keeps it.
+func TestEveryMemberRefused(t *testing.T) {
+	root := t.TempDir()
+	members := []pack.Member{{ID: "lib", Dir: filepath.Join(root, "lib")}, {ID: "droid", Dir: filepath.Join(root, "droid")}}
+	at := func(id string) *protocol.Location {
+		return &protocol.Location{File: filepath.Join(root, id, workspace.ManifestName)}
+	}
+	diag := func(sev protocol.Severity, code string, loc *protocol.Location) pack.PackDiagnostic {
+		return pack.PackDiagnostic{Pack: "java", Diagnostic: protocol.Diagnostic{Severity: sev, Code: code, Message: "x", Location: loc}}
+	}
+	const refusal, resolve = "java:unsupported", "java:resolve"
+	cases := []struct {
+		name string
+		pe   pack.PlanError
+		want bool
+	}{
+		{"all refused", pack.PlanError{Diagnostics: []pack.PackDiagnostic{diag(protocol.SeverityError, refusal, at("droid")), diag(protocol.SeverityError, refusal, at("lib")), diag(protocol.SeverityWarning, resolve, nil)}}, true},
+		{"one refused", pack.PlanError{Diagnostics: []pack.PackDiagnostic{diag(protocol.SeverityError, refusal, at("droid"))}}, false},
+		{"all failed to resolve", pack.PlanError{Diagnostics: []pack.PackDiagnostic{diag(protocol.SeverityError, resolve, at("droid")), diag(protocol.SeverityError, resolve, at("lib"))}}, false},
+		{"refused and a failure", pack.PlanError{Diagnostics: []pack.PackDiagnostic{diag(protocol.SeverityError, refusal, at("droid")), diag(protocol.SeverityError, refusal, at("lib")), diag(protocol.SeverityError, resolve, at("lib"))}}, false},
+		{"a refusal naming no manifest", pack.PlanError{Diagnostics: []pack.PackDiagnostic{diag(protocol.SeverityError, refusal, at("droid")), diag(protocol.SeverityError, refusal, nil)}}, false},
+		{"a problem", pack.PlanError{Problems: []string{"x"}, Diagnostics: []pack.PackDiagnostic{diag(protocol.SeverityError, refusal, at("droid")), diag(protocol.SeverityError, refusal, at("lib"))}}, false},
+	}
+	for _, c := range cases {
+		if got := everyMemberRefused(&c.pe, members); got != c.want {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+		}
+	}
+	for code, want := range map[string]bool{"java:unsupported": true, "core:unsupported": true, "unsupported": false, "java:resolve": false, "": false} {
+		if protocol.IsRefusal(code) != want {
+			t.Errorf("IsRefusal(%q) = %v", code, !want)
+		}
+	}
+}

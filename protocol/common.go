@@ -1,6 +1,9 @@
 package protocol
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"strings"
+)
 
 // PackSections are per-pack sections keyed by pack name. The core never reads inside them.
 type PackSections map[string]json.RawMessage
@@ -33,6 +36,12 @@ const (
 	SeverityInfo    Severity = "info"
 )
 
+// IsRefusal reports whether code is a refusal's: its kind (after the namespace) is "unsupported".
+func IsRefusal(code string) bool {
+	_, kind, ok := strings.Cut(code, ":")
+	return ok && kind == "unsupported"
+}
+
 // Snippet is source lines around a diagnostic.
 type Snippet struct {
 	Start int      `json:"start"`
@@ -41,8 +50,11 @@ type Snippet struct {
 
 // Diagnostic is one compiler message, failed test or resolve conflict, in neutral form.
 type Diagnostic struct {
-	Severity Severity  `json:"severity"`
-	Message  string    `json:"message"`
+	Severity Severity `json:"severity"`
+	Message  string   `json:"message"`
+	// Code is "<namespace>:<kind>" (core:plan, a pack's own). The kind "unsupported" on an error
+	// (IsRefusal) is a refusal: what is asked for is not built by this release, on purpose,
+	// rather than a failure to build it.
 	Code     string    `json:"code,omitempty"`
 	Key      string    `json:"key,omitempty"`
 	Location *Location `json:"location,omitempty"`

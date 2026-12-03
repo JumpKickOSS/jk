@@ -260,17 +260,28 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 		var pe *pack.PlanError
 		if errors.As(err, &pe) {
 			// Judged before the diagnostics are emitted, which makes their files relative.
-			partial := verb == "lock" && ls.legacy != nil && len(pe.Locks) > 0 && someMemberResolved(pe, members)
+			converting := verb == "lock" && ls.legacy != nil
+			partial := converting && len(pe.Locks) > 0 && someMemberResolved(pe, members)
+			allRefused := converting && !partial && everyMemberRefused(pe, members)
 			for _, d := range pe.Diagnostics {
 				r.diagnostic("", "", d.Diagnostic)
 			}
-			if partial {
+			switch {
+			case partial:
 				// Converting an old lock where some members are refused (a member this jk does not
 				// build): the members that resolved keep their pins in the new lock, recorded as
 				// not fresh, so the next resolve takes them as preferences; the refused are named
 				// above and the job still fails.
 				if wrote, err := ls.write(&pack.Plan{Locks: pe.Locks}); err == nil && wrote {
 					emit(&protocol.Note{Text: "wrote " + workspace.LockName + " for the members that resolved; the members refused above are not in it"})
+				}
+			case allRefused:
+				// Converting an old lock where every member is refused: the new lock pins nothing of
+				// theirs, as for the refused members of a partial conversion. Kept, the old lock
+				// would stop every other verb with "run jk migrate" in place of the refusal, and
+				// jk migrate would send the user to jk lock, which refuses again.
+				if wrote, err := ls.write(&pack.Plan{Locks: pe.Locks}); err == nil && wrote {
+					emit(&protocol.Note{Text: "wrote " + workspace.LockName + " in place of " + ls.legacy.GeneratedBy + "'s: every member is refused above, so it pins nothing of theirs (version control keeps the old one)"})
 				}
 			}
 			for _, prob := range pe.Problems {
@@ -576,6 +587,32 @@ func someMemberResolved(pe *pack.PlanError, members []pack.Member) bool {
 		}
 	}
 	return false
+}
+
+// everyMemberRefused reports whether a failed resolve-only plan refused every planned member and
+// failed for nothing else: every error is a refusal (protocol.IsRefusal) naming the manifest of a
+// member, and every member's manifest is named. A failure to resolve (offline, a conflict) is no
+// refusal: the old lock is kept for it.
+func everyMemberRefused(pe *pack.PlanError, members []pack.Member) bool {
+	if len(pe.Problems) > 0 || len(members) == 0 {
+		return false
+	}
+	refused := map[string]bool{}
+	for _, d := range pe.Diagnostics {
+		if d.Severity != protocol.SeverityError {
+			continue
+		}
+		if !protocol.IsRefusal(d.Code) || d.Location == nil || d.Location.File == "" {
+			return false
+		}
+		refused[filepath.Clean(d.Location.File)] = true
+	}
+	for _, m := range members {
+		if !refused[filepath.Join(m.Dir, workspace.ManifestName)] {
+			return false
+		}
+	}
+	return true
 }
 
 // releaseVerdict is what verb builds of workspace w: the release its root manifest declares or a

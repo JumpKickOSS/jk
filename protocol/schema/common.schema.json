@@ -262,7 +262,7 @@
         },
         "code": {
           "type": "string",
-          "description": "jk's own code for the diagnostic (compile, test-failure, resolve-conflict, …)."
+          "description": "jk's own code for the diagnostic, <namespace>:<kind> (compile, test-failure, resolve-conflict, …). The kind unsupported on an error is a refusal: what is asked for is not built by this release, on purpose."
         },
         "key": {
           "type": "string",
