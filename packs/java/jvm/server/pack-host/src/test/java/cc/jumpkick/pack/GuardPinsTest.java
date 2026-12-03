@@ -13,6 +13,7 @@ import cc.jumpkick.lock.LockfileWriter;
 import cc.jumpkick.repo.MavenRepo;
 import cc.jumpkick.repo.RepoGroup;
 import cc.jumpkick.testing.RepoRoot;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -91,12 +92,12 @@ class GuardPinsTest {
                 guards.resolve(GuardPins.RELEASED),
                 "# a comment\n0.69.0 library " + files + "\n0.68.0 library " + "0".repeat(64) + "\n",
                 StandardCharsets.UTF_8);
-        GuardPins.Starters all =
-                new GuardPins.Starters(GuardPins.shippedIn(guards), GuardPins.releasedIn(guards));
+        GuardPins.Starters all = new GuardPins.Starters(GuardPins.shippedIn(guards), GuardPins.releasedIn(guards));
         GuardPins.Shipped now = all.shipped().get("library");
         assertThat(now.files()).isEqualTo(files);
 
-        assertThat(GuardPins.shippedFor(at("library", PackHostMain.VERSION), all)).isSameAs(now);
+        assertThat(GuardPins.shippedFor(at("library", PackHostMain.VERSION), all))
+                .isSameAs(now);
         // The record says 0.69.0 shipped these files: the same jar answers its pin.
         assertThat(GuardPins.shippedFor(at("library", "0.69.0"), all)).isSameAs(now);
         assertThat(GuardPins.otherRules(at("library", "0.69.0"), all)).isFalse();
@@ -107,8 +108,7 @@ class GuardPinsTest {
         assertThat(GuardPins.shippedFor(at("library", "0.0.1"), all)).isNull();
         assertThat(GuardPins.otherRules(at("library", "0.0.1"), all)).isFalse();
         assertThat(GuardPins.shippedFor(at("spring", "0.69.0"), all)).isNull();
-        assertThat(GuardPins.shippedFor(
-                        GuardPacks.Coordinate.parse("com.acme:library:" + PackHostMain.VERSION), all))
+        assertThat(GuardPins.shippedFor(GuardPacks.Coordinate.parse("com.acme:library:" + PackHostMain.VERSION), all))
                 .isNull();
     }
 
@@ -139,7 +139,8 @@ class GuardPinsTest {
     /** A file: repository that holds nothing. */
     private static GuardPins.Repos emptyRepository(Path tmp) throws Exception {
         Path m2 = Files.createDirectories(tmp.resolve("m2"));
-        RepoGroup group = new RepoGroup(List.of(new MavenRepo("acme", m2.toUri(), new Http(), new Cas(tmp.resolve("cas")))));
+        RepoGroup group =
+                new RepoGroup(List.of(new MavenRepo("acme", m2.toUri(), new Http(), new Cas(tmp.resolve("cas")))));
         return () -> group;
     }
 
@@ -159,25 +160,30 @@ class GuardPinsTest {
         GuardPins.Shipped staged = new GuardPins.Shipped("rules", jar, Hashing.sha256Hex(jar), "");
         Path store = tmp.resolve("store");
         GuardPins.stage(store, List.of(staged));
-        GuardPins.Pin prior = new GuardPins.Pin(".", "com.acme:rules", "1.0.0", staged.sha256(), "acme+https://repo.acme.test/");
+        GuardPins.Pin prior =
+                new GuardPins.Pin(".", "com.acme:rules", "1.0.0", staged.sha256(), "acme+https://repo.acme.test/");
         GuardPins.Repos never = () -> {
             throw new AssertionError("a kept pin asks no repository");
         };
         List<String> problems = new ArrayList<>();
-        assertThat(GuardPins.pin(root, ".", never, store, List.of(prior), false, problems)).containsExactly(prior);
+        assertThat(GuardPins.pin(root, ".", never, store, List.of(prior), false, problems))
+                .containsExactly(prior);
         assertThat(problems).isEmpty();
     }
 
     @Test
     void aPinNothingServesKeepsItsRowAndFailsNamingItAndWhereItWasLookedFor(@TempDir Path tmp) throws Exception {
         Path root = rules(tmp.resolve("proj"), "com.acme:rules:1.0.0");
-        GuardPins.Pin prior = new GuardPins.Pin(".", "com.acme:rules", "1.0.0", "ab".repeat(32), "acme+https://repo.acme.test/");
+        GuardPins.Pin prior =
+                new GuardPins.Pin(".", "com.acme:rules", "1.0.0", "ab".repeat(32), "acme+https://repo.acme.test/");
         GuardPins.Repos none = emptyRepository(tmp);
         List<String> problems = new ArrayList<>();
         // The store does not hold its jar, and no repository serves it: the row stays, and the resolve fails.
         assertThat(GuardPins.pin(root, ".", none, tmp.resolve("store"), List.of(prior), false, problems))
                 .containsExactly(prior);
-        assertThat(problems).singleElement().asString()
+        assertThat(problems)
+                .singleElement()
+                .asString()
                 .contains("com.acme:rules:1.0.0")
                 .contains("looked in: acme (file:")
                 .contains("jk-lock.toml keeps its pin (sha256 abababababab")
@@ -191,22 +197,25 @@ class GuardPinsTest {
         problems.clear();
         assertThat(GuardPins.pin(root, ".", none, tmp.resolve("store"), List.of(), false, problems))
                 .isEmpty();
-        assertThat(problems).singleElement().asString()
+        assertThat(problems)
+                .singleElement()
+                .asString()
                 .contains("com.acme:rules:1.0.0 is not in any repository the project reads (looked in: ")
                 .contains("add the repository that publishes it")
                 .doesNotContain("keeps its pin");
         // A row of another version is not this pin's.
         problems.clear();
-        GuardPins.Pin other = new GuardPins.Pin(".", "com.acme:rules", "0.9.0", "cd".repeat(32), "acme+https://repo.acme.test/");
+        GuardPins.Pin other =
+                new GuardPins.Pin(".", "com.acme:rules", "0.9.0", "cd".repeat(32), "acme+https://repo.acme.test/");
         assertThat(GuardPins.pin(root, ".", none, tmp.resolve("store"), List.of(other), false, problems))
                 .isEmpty();
     }
 
     @Test
     void aRepositoryURLsUserInformationIsNeverSaid() {
-        assertThat(GuardPins.withoutUserInfo(java.net.URI.create("https://user:secret@repo.acme.test/m2/")))
+        assertThat(GuardPins.withoutUserInfo(URI.create("https://user:secret@repo.acme.test/m2/")))
                 .isEqualTo("https://repo.acme.test/m2/");
-        assertThat(GuardPins.withoutUserInfo(java.net.URI.create("https://repo.acme.test/m2/")))
+        assertThat(GuardPins.withoutUserInfo(URI.create("https://repo.acme.test/m2/")))
                 .isEqualTo("https://repo.acme.test/m2/");
     }
 

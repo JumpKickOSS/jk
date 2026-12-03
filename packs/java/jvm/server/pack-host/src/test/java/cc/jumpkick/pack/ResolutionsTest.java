@@ -22,10 +22,11 @@ class ResolutionsTest {
     void a_lock_that_differs_only_in_its_writer_is_the_same_lock() {
         String old = "version = 1\ngenerated-by = \"jk 0.70.1\"\nresolution-algorithm = \"pubgrub-v1\"\n";
         String now = "version = 1\ngenerated-by = \"jk 0.70.2\"\nresolution-algorithm = \"pubgrub-v1\"\n";
-        assertThat(Resolutions.sameButWriter(old, now)).isTrue();
-        assertThat(Resolutions.sameButWriter(old.replace("\n", "\r\n"), now)).isTrue();
-        assertThat(Resolutions.sameButWriter(old, now.replace("pubgrub-v1", "other"))).isFalse();
-        assertThat(Resolutions.sameButWriter(null, now)).isFalse();
+        assertThat(MemberLockText.sameButWriter(old, now)).isTrue();
+        assertThat(MemberLockText.sameButWriter(old.replace("\n", "\r\n"), now)).isTrue();
+        assertThat(MemberLockText.sameButWriter(old, now.replace("pubgrub-v1", "other")))
+                .isFalse();
+        assertThat(MemberLockText.sameButWriter(null, now)).isFalse();
     }
 
     /** The file a lock row names: its Maven type's extension, as jk's locator reads it. */

@@ -10,7 +10,6 @@ import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.config.Session;
 import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.credential.RepoCredential;
-import cc.jumpkick.guard.rules.GuardPacks;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.Log;
@@ -116,11 +115,12 @@ final class Resolutions {
 
     private final Members members;
     private final Map<String, Resolved> byMember = new ConcurrentHashMap<>();
-    /** The rule pack pins of each guard root (absolute) the last resolve answered ({@link GuardPins}). */
-    private final Map<Path, List<GuardPins.Pin>> guardPins = new ConcurrentHashMap<>();
+    /** The guard pack rows of the lock ({@link GuardLocks}). */
+    private final GuardLocks guardLocks;
 
     Resolutions(Members members) {
         this.members = members;
+        this.guardLocks = new GuardLocks(this, members);
     }
 
     @Nullable
@@ -200,7 +200,8 @@ final class Resolutions {
             // A lock nothing changed but the writer's version keeps its text: jk lock after jk self
             // update is no diff in the user's repository.
             String original = lockIn.get(id) instanceof String t ? t : null;
-            if (!r.fromWorkspaceLock()) lockOut.put(id, sameButWriter(original, r.lockText()) ? original : r.lockText());
+            if (!r.fromWorkspaceLock())
+                lockOut.put(id, MemberLockText.sameButWriter(original, r.lockText()) ? original : r.lockText());
             for (List<Pkg> cp : listed(m, r)) {
                 for (Pkg k : cp) {
                     Map<String, Object> rp = packages.computeIfAbsent(k.id() + "@" + k.version(), x -> {
@@ -232,7 +233,7 @@ final class Resolutions {
             }
             ev.emit("progress", J.obj("done", ++done, "total", ids.size()));
         }
-        List<Object> guards = guardRows(J.map(p, "lock"), ids, mode, offline, adopted != null, diags);
+        List<Object> guards = guardLocks.rows(J.map(p, "lock"), ids, mode, offline, adopted != null, diags);
         if (adopted != null) adoptionSummary(adopted, fates, diags);
         return J.obj(
                 "packages",
@@ -400,19 +401,6 @@ final class Resolutions {
         if (dropped != null) diags.add(J.obj("severity", "info", "code", "java:lock", "message", dropped));
     }
 
-    /** True when {@code a} and {@code b} are the same lock text but for the writer lines ({@code generated-by…}). */
-    static boolean sameButWriter(@Nullable String a, String b) {
-        return a != null && withoutWriter(a).equals(withoutWriter(b));
-    }
-
-    private static String withoutWriter(String text) {
-        StringBuilder out = new StringBuilder(text.length());
-        for (String line : text.split("\r?\n", -1)) {
-            if (!line.startsWith("generated-by")) out.append(line).append('\n');
-        }
-        return out.toString();
-    }
-
     private static Map<String, Object> manifestDiag(Members.Member m, String severity, String message) {
         return J.obj(
                 "severity",
@@ -426,113 +414,11 @@ final class Resolutions {
     }
 
     /**
-     * The section's {@code guards} rows ({@link GuardPins}): the prior section's, with each guard
-     * root of the members resolved here pinned again unless {@code frozen} (the lock is the truth
-     * then, and a pack it lacks is the guard's refusal, "run jk lock"). A jk workspace whose own
-     * jk-format lock the members read ({@link GuardPins#ownLock}) keeps its pins there. A pack that
-     * cannot be pinned is an error naming it, where it was looked for and what to do, and its prior
-     * row stays ({@link GuardPins#pin}): the lock is not written over a pin that could not be read.
-     */
-    private List<Object> guardRows(
-            Map<String, Object> lockIn,
-            List<String> ids,
-            String mode,
-            boolean offline,
-            boolean adopting,
-            List<Object> diags)
-            throws Exception {
-        Map<String, List<GuardPins.Pin>> byRel = new TreeMap<>();
-        for (Map<String, Object> row : J.maps(lockIn, "guards")) {
-            GuardPins.Pin pin = GuardPins.Pin.of(row);
-            if (pin != null)
-                byRel.computeIfAbsent(pin.root(), k -> new ArrayList<>()).add(pin);
-        }
-        Map<String, Members.Member> owners = new TreeMap<>();
-        Map<String, Path> roots = new TreeMap<>();
-        for (String id : ids) {
-            Members.Member m = members.get(id);
-            if (m == null) continue;
-            // A jk workspace's own lock keeps its pins, unless jk lock is replacing that lock now.
-            if (!adopting && GuardPins.ownLock(m)) continue;
-            Path root = GuardPins.guardRoot(m);
-            String rel = Quality.relative(GuardPins.workspaceRoot(m), root);
-            roots.put(rel, root);
-            Members.Member prev = owners.get(rel);
-            if (prev == null || m.dir().toAbsolutePath().normalize().equals(root)) owners.put(rel, m);
-        }
-        for (Map.Entry<String, Members.Member> e : owners.entrySet()) {
-            String rel = e.getKey();
-            Path root = roots.get(rel);
-            if (!"frozen".equals(mode)) {
-                List<String> errors = new ArrayList<>();
-                List<String> warnings = new ArrayList<>();
-                List<GuardPins.Pin> prior = byRel.getOrDefault(rel, List.of());
-                List<GuardPins.Pin> pins =
-                        pinScoped(e.getValue(), root, rel, offline, prior, "update".equals(mode), errors, warnings);
-                for (String problem : errors) guardDiag(diags, "error", root, problem);
-                for (String problem : warnings) guardDiag(diags, "warning", root, problem);
-                if (pins.isEmpty()) byRel.remove(rel);
-                else byRel.put(rel, pins);
-            }
-            guardPins.put(root, List.copyOf(byRel.getOrDefault(rel, List.of())));
-        }
-        List<Object> rows = new ArrayList<>();
-        byRel.values().forEach(pins -> pins.forEach(pin -> rows.add(pin.row())));
-        return rows;
-    }
-
-    private static void guardDiag(List<Object> diags, String severity, Path root, String message) {
-        diags.add(J.obj(
-                "severity",
-                severity,
-                "code",
-                "java:guards",
-                "message",
-                message,
-                "location",
-                J.obj("file", root.resolve(GuardPacks.FRAGMENT).toString())));
-    }
-
-    /**
-     * {@link GuardPins#pin} with the owner's repositories, offline for this call alone when asked: a
-     * pack that cannot be pinned is in {@code errors} (the resolve fails, and the lock keeps its
-     * row), a rules file that cannot be read in {@code warnings} (the guard says what is wrong).
-     */
-    private List<GuardPins.Pin> pinScoped(
-            Members.Member owner,
-            Path root,
-            String rel,
-            boolean offline,
-            List<GuardPins.Pin> prior,
-            boolean refresh,
-            List<String> errors,
-            List<String> warnings)
-            throws Exception {
-        if (offline && !SessionContext.current().config().offlineOr(false)) {
-            Session s = SessionContext.current();
-            return SessionContext.where(
-                    s.withConfig(s.config().withOffline(true)),
-                    () -> pinScoped(owner, root, rel, true, prior, refresh, errors, warnings));
-        }
-        Cas cas = JkStores.storeCas();
-        try {
-            return GuardPins.pin(
-                    root, rel, () -> repositories(effective(owner), cas), JkDirs.store(), prior, refresh, errors);
-        } catch (IOException | RuntimeException unreadable) {
-            // The guard loads the rules file and says what is wrong with it; a build goes on.
-            warnings.add("rule packs of " + root.resolve(GuardPacks.FRAGMENT) + ": " + unreadable.getMessage());
-            return List.copyOf(prior);
-        }
-    }
-
-    /**
      * The rule pack pins of the guard root {@code root}: the last resolve's, else (a host restarted
-     * since) pinned now, as a resolve that writes the lock would pin them.
+     * since) pinned now, as a resolve that writes the lock would pin them ({@link GuardLocks#pins}).
      */
     List<GuardPins.Pin> guardPins(Path root, String rel, Members.Member owner, List<String> problems) throws Exception {
-        List<GuardPins.Pin> kept = guardPins.get(root);
-        if (kept != null) return kept;
-        return pinScoped(owner, root, rel, offlineByEnv(), List.of(), false, problems, problems);
+        return guardLocks.pins(root, rel, owner, problems);
     }
 
     /**

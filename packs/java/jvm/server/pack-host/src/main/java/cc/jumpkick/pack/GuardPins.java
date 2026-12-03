@@ -24,7 +24,6 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.TreeMap;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
@@ -122,7 +121,8 @@ final class GuardPins {
     /** The shipped packs and the record of releases, read once per process. */
     record Starters(Map<String, Shipped> shipped, Map<String, String> released) {
         /** That release's files digest for the pack, or {@code null} when the record has no line for it. */
-        @Nullable String released(String version, String artifact) {
+        @Nullable
+        String released(String version, String artifact) {
             return released.get(version + " " + artifact);
         }
     }
@@ -313,16 +313,22 @@ final class GuardPins {
             }
             Pin kept = null;
             for (Pin p : prior) {
-                if (p.pack().equals(c.ga()) && p.version().equals(c.version()) && !p.sha256().isBlank()) kept = p;
+                if (p.pack().equals(c.ga())
+                        && p.version().equals(c.version())
+                        && !p.sha256().isBlank()) kept = p;
             }
             if (kept != null && !refresh && inStore(c, kept, store)) {
-                out.add(kept.root().equals(rel) ? kept : new Pin(rel, kept.pack(), kept.version(), kept.sha256(), kept.source()));
+                out.add(
+                        kept.root().equals(rel)
+                                ? kept
+                                : new Pin(rel, kept.pack(), kept.version(), kept.sha256(), kept.source()));
                 continue;
             }
             String failure;
             try {
                 Pin fetched = fetched(c, rel, repos, store);
-                if (fetched != null && (kept == null || refresh || fetched.sha256().equals(kept.sha256()))) {
+                if (fetched != null
+                        && (kept == null || refresh || fetched.sha256().equals(kept.sha256()))) {
                     out.add(fetched);
                     continue;
                 }
@@ -338,13 +344,28 @@ final class GuardPins {
             }
             if (kept != null) {
                 out.add(kept);
-                failure += "; jk-lock.toml keeps its pin (sha256 " + kept.sha256().substring(0, Math.min(12, kept.sha256().length()))
-                        + "…, from " + kept.source() + "), whose jar this machine's store does not hold. Restore that jar"
+                failure += "; jk-lock.toml keeps its pin (sha256 "
+                        + kept.sha256().substring(0, Math.min(12, kept.sha256().length()))
+                        + "…, from " + kept.source()
+                        + "), whose jar this machine's store does not hold. Restore that jar"
                         + " (a store that guarded the project before holds it), or move the pin in [guards] extends";
             }
             problems.add(failure);
         }
         return out;
+    }
+
+    /** A resolve diagnostic about the rule packs of the guard root {@code root}. */
+    static Map<String, Object> diag(String severity, Path root, String message) {
+        return J.obj(
+                "severity",
+                severity,
+                "code",
+                "java:guards",
+                "message",
+                message,
+                "location",
+                J.obj("file", root.resolve(GuardPacks.FRAGMENT).toString()));
     }
 
     /** Whether {@code store} holds the jar {@code pin} names, at its digest. */
