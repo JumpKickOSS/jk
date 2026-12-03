@@ -51,6 +51,8 @@ import (
 //	JK_E2E_SESSION_IDLE_LOAD=<n>   each arm waits up to two minutes for the one-minute load to fall
 //	                               below n (default 1.5) and records what it started at
 //	JK_E2E_MAVEN, JK_E2E_JDKS, JK_E2E_SCOREBOARD_REF_MIRROR as for TestRealProjects
+//	JK_E2E_SESSION_JK_ENV="A=1;B=2" variables for every command of the jk arm (jkd and its hosts inherit them)
+//	JK_E2E_SCOREBOARD_TRACE=1      every step's process tree over time, <logs>/<arm>-<step>.trace (as TestRealProjects)
 //	JK_E2E_SESSION=<work dir> go test ./e2e -run 'TestSessionSeriesTable$' -v   (the tables, from the results)
 //
 // Results: <work>/session/results/<project>.json (per arm: every step's exit, wall, CPU, peak,
@@ -318,7 +320,7 @@ func (r *sessRunner) run(name, dir string, argv []string) (*sessStep, string) {
 	}
 	defer f.Close()
 	st := &sessStep{Name: name, Load: load1()}
-	s := startSessSampler(r.markers)
+	s := startSessSampler(r.markers, sbTrace(r.logs, r.arm+"-"+name))
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = dir, r.vars, f, f
 	t0 := time.Now()
@@ -442,6 +444,24 @@ func sessionJK(t *testing.T, a *sessArm, root, warm, sess, logs string, p realPr
 		sbLinkJDKs(t, e.user)
 	}
 	e.timeout = limit
+	// JK_E2E_SESSION_JK_ENV: variables for every command of the jk arm, so jkd and the hosts it
+	// starts see them too (a pack host's JVM arguments through JK_PACK_HOST_JVM_ARGS): a
+	// measurement's, never a default.
+	if v := os.Getenv("JK_E2E_SESSION_JK_ENV"); v != "" {
+		for _, kv := range strings.Split(v, ";") {
+			// JAVA_TOOL_OPTIONS joins the harness's own (its private user.home).
+			if extra, ok := strings.CutPrefix(kv, "JAVA_TOOL_OPTIONS="); ok {
+				for i, old := range e.vars {
+					if strings.HasPrefix(old, "JAVA_TOOL_OPTIONS=") {
+						e.vars[i], kv = old+" "+extra, ""
+					}
+				}
+			}
+			if kv != "" {
+				e.vars = append(e.vars, kv)
+			}
+		}
+	}
 	markers := []string{filepath.Dir(e.home), root}
 	for _, kv := range e.vars {
 		if v, ok := strings.CutPrefix(kv, "JK_STORE_DIR="); ok {
@@ -710,26 +730,46 @@ type sessSampler struct {
 	last   map[int]time.Duration
 }
 
-func startSessSampler(markers []string) *sessSampler {
+func startSessSampler(markers []string, trace string) *sessSampler {
 	s := &sessSampler{stopc: make(chan struct{}), done: make(chan struct{}), start: map[int]time.Duration{}, last: map[int]time.Duration{}}
 	for _, pid := range markedPIDs(markers) {
 		s.start[pid] = pidCPUAll(pid)
 	}
 	go func() {
 		defer close(s.done)
+		var tw *bufio.Writer
+		if trace != "" {
+			if f, err := os.Create(trace); err == nil {
+				defer f.Close()
+				tw = bufio.NewWriter(f)
+				defer tw.Flush()
+			}
+		}
+		seen := map[int]bool{}
+		t0 := time.Now()
 		tk := time.NewTicker(250 * time.Millisecond)
 		defer tk.Stop()
 		var byName map[string][2]int64
 		for {
 			var sum int64
 			names := map[string][2]int64{}
+			ms := time.Since(t0).Milliseconds()
 			for _, pid := range markedPIDs(markers) {
 				rss := pidRSS(pid)
 				sum += rss
 				n := names[procName(pid)]
 				names[procName(pid)] = [2]int64{n[0] + rss, n[1] + 1}
-				if c := pidCPUAll(pid); c > 0 {
+				c := pidCPUAll(pid)
+				if c > 0 {
 					s.last[pid] = c
+				}
+				if tw != nil {
+					// JK_E2E_SCOREBOARD_TRACE=1: the scoreboard's trace format (sampleMarked).
+					if !seen[pid] {
+						seen[pid] = true
+						fmt.Fprintf(tw, "# %d %d %s\n", ms, pid, procCmdline(pid))
+					}
+					fmt.Fprintf(tw, "%d %d %d %d %s %d\n", ms, pid, procPPID(pid), rss>>10, procName(pid), c.Milliseconds())
 				}
 			}
 			if sum > s.peak {
