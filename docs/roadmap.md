@@ -604,7 +604,11 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   (0.70.0) for binary, pack and plugin SDK (`TestOneVersion`); the SDK staged for
   jumpkick.build/repo (`jk-dist sdk`, `upload-repo.sh`, its file list signed in the release); tap
   and bucket repositories named and their commands in the runbook; `scripts/release/rehearse.sh`
-  runs steps 8–15 against a local site (`docs/design/release.md`). Not done: CI has never run on
+  runs steps 8–15 against a local site (`docs/design/release.md`), and since JK-KP94F updates the
+  real previous release (the published binary, verified; or built from its tag) to the candidate,
+  its Java project then built, tested, guarded and locked in that home and in a fresh one;
+  `release.yml`'s build job runs alone as a rehearsal (dispatch or a `v*-rehearsal*` tag),
+  untested on GitHub until the first dispatch. Not done: CI has never run on
   GitHub; Sigstore, SLSA and a real Authenticode signature on a release never produced; the tap and
   bucket repositories do not exist; the SDK not on Maven Central; `jk self update` only against a
   local site; no notarization (decided: not now); the tag and the uploads (the runbook's steps 8–15).

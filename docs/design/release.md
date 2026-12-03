@@ -701,6 +701,40 @@ assembled from that tree (a snapshot build: `JK_RELEASE_SNAPSHOT_PACK=1`, `jk-di
 The first Java build's figure is a local server's; over the internet the 107 MB download adds what
 the link takes.
 
+### The rehearsal against the real 0.70.1 (2026-12-03, JK-KP94F)
+
+The update step used to install a fake earlier release built from the candidate's own tree, so it
+could not see what a real older binary does. It now takes the previous release as users have it:
+by default the published files of the newest tag `v<x.y.z>` (the six archives, the pack archive,
+the SDK's list, `SHA256SUMS` and its signature), mirrored into the local site and checked there by
+`verify.sh` against the key that tag's `install.sh` builds in, installed by that tag's
+`install.sh`; with `JK_REHEARSE_PREVIOUS_FROM=source`, built from the tag in a scratch clone and
+signed with the throwaway key. The published binary trusts the throwaway key through
+`JK_RELEASE_KEYS`, as it trusts the real one built into it. With it, home A makes a Java project
+(`jk new`: its starter guard pack pinned at the previous version), locks, builds, tests and guards
+it; after `jk self update` to the candidate the project is built, tested and guarded with
+`jk-guards.toml` and `jk-lock.toml` byte-identical, then `jk lock` and the guard again (only the
+lock's `generated-by` line may move, with a warning); a checkout of the project does the same in
+home B, which never ran the previous release; rollback builds it with the previous release again.
+On `main` right after a release the tree is the previous release's version, so the candidate is
+the next patch, set in the clone where `TestOneVersion` holds it and the pack assembled there.
+
+On this branch (its clone of `4703acbb`), previous `v0.70.1`, candidate 0.70.2 (the tree after 0.70.1), loads
+2–9, one run each, under the shared heavy-run lock:
+
+| Run | Result | Wall |
+|---|---|---|
+| published 0.70.1, the tree as it is | **fails, as it should**: after the update, build, test and guard pass with nothing changed, but `jk lock` warns that `cc.jumpkick.guards:library:0.70.1` "is not in any repository the project reads", drops its row from `jk-lock.toml`, and `jk guard` then refuses the project (`pack … is not in jk-lock.toml; run jk lock`): a loop for every project 0.70.1 made, once its user runs `jk lock` | 122 s |
+| published 0.70.1, with `GuardPins.SAME_STARTER_PACKS_AS` naming 0.70.1 (`JK_REHEARSE_PATCH`) | `REHEARSAL PASSED`; `jk lock` rewrote only `generated-by` (warned), in both homes | 138 s |
+| 0.70.1 built from `v0.70.1` (`JK_REHEARSE_PREVIOUS_FROM=source`), the same patch | `REHEARSAL PASSED` | 199 s |
+
+In the passing runs: the 0.70.1 files downloaded and verified in under 15 s; jk 0.70.1's new, lock,
+build, test and guard 7 s with its pack fetched from the local site; the candidate's pack assembled
+in the clone 8–9 s (the build home warm); `build.sh` 56–59 s; the update fetched the pack's 0.70.2
+files and kept 0.70.1's; build, test, guard, lock and guard after it 2–3 s. So the next release
+must name 0.70.1 in `SAME_STARTER_PACKS_AS` (the pre-tag checklist says so), and `jk lock` rewriting
+`generated-by` on an otherwise unchanged lock is a diff in every user's repository after an update.
+
 ## Pre-tag checklist
 
 On the commit to be tagged, before step 8:

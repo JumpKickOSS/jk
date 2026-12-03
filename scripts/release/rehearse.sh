@@ -500,7 +500,7 @@ run self rollback
 (cd "$PA" && run build) >"$S/work/after-rollback.log" 2>&1 ||
   { tail -20 "$S/work/after-rollback.log"; fail "jk $P did not build its project again after the rollback"; }
 tail -2 "$S/work/after-rollback.log"
-diff -u "$S/work/jk-lock.toml" "$PA/jk-lock.toml" || fail "jk-lock.toml changed after the rollback"
+diff -u -I '^generated-by = "jk [^"]*"$' "$S/work/jk-lock.toml" "$PA/jk-lock.toml" || fail "jk-lock.toml changed after the rollback"
 ok "home A rolled back to $P, which builds the project again"
 run self update
 [ "$(run --version)" = "jk $V" ] || fail "home A not on $V again"

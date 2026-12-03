@@ -298,6 +298,20 @@ pack contract) can run at the same time. Phases 3 and 4 can run at the same time
 
 ## Status in this repository (2026-11-27, end of day; layout as of the cutover, 2026-11-29)
 
+**Release rehearsal, branch `rehearse-real` (2026-12-03, JK-KP94F).** `scripts/release/rehearse.sh`
+updates the real previous release (by default its published files, verified by `verify.sh` against
+the key its tag's `install.sh` builds in; or built from the tag) to the candidate through
+`jk self update` from the local site, and holds a Java project that release made (starter guard
+pack pinned at its version) to build, test, guard and `jk lock` with `jk-guards.toml` and
+`jk-lock.toml` unchanged, in the updated home and in a fresh one; on `main` after a release the
+candidate is the next patch, set in the clone. Against the published 0.70.1 it found the next
+release's bug: unless `GuardPins.SAME_STARTER_PACKS_AS` names 0.70.1, 0.70.2's `jk lock` drops a
+0.70.1 project's guard pin and `jk guard` then refuses it (with that line added: `REHEARSAL
+PASSED`, 138 s; from the tag's source, 199 s; `docs/design/release.md`). `release.yml`'s build job
+runs alone on `workflow_dispatch` or a `v*-rehearsal*` tag, every upload, signing, publish and
+environment skipped by a condition on the event; untested on GitHub until the first dispatch
+(`gh workflow run release.yml --repo JumpKickOSS/jk --ref main` after the merge).
+
 **Released: 0.70.0 (2026-12-02).** Tag `v0.70.0` on `126e9054`, CI green on that commit (all
 thirteen jobs). The first release build stopped in its checks (the e2e package under `-race` outran
 go test's ten minutes; nothing was published), so the tag was moved once, before anything was
