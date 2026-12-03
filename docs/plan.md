@@ -2466,8 +2466,21 @@ the merge itself changed, each with a test:
   ask; `POST /api/jobs` takes `httpapi.DefaultJobVerbs` or `[agent] http-verbs` and drops `env`;
   `jk agents` writes per-verb rules and `permissions.ask` for the outward verbs instead of
   `Bash(jk *)` (`TestAgentChannelBoundaries`, `TestConfine*`, `TestOutwardJobs*`,
-  `TestClaudePermissionsAreNarrow`). Not confined: the dashboard's own `?dir=` routes; not run in a
-  real agent host: Claude Code's matching of the per-verb rules.
+  `TestClaudePermissionsAreNarrow`). Branch `dir-confine` (JK-7ZCKX, 2026-12-03): the dashboard's
+  routes are confined too: every path an HTTP route takes (a query's or body's `dir`, a job's
+  `build.targetDir`, `cacheDir`, `audit.vex`, `image.tarball`, a history id's workspace) is declared
+  where the route is registered and checked by one layer (`internal/httpapi/confine.go`): absolute
+  or 400, then inside a workspace jkd serves (opened by the pipeline or kept by the journal) or
+  `[agent] roots`, cleaned and as the kernel walks it, links resolved (`mcp.Confinement.Allows`,
+  MCP's own test), else 403 naming the reason. On 0.70.1 a token holder could read another
+  project's model, run a sibling's tests (`POST /api/jobs` test), have the Java pack's audit write
+  its VEX document anywhere, and cancel every job (`POST /api/cancel {"dir":"/"}`)
+  (`TestHTTPRoutesConfinedToServedWorkspaces`, `TestConfinedRoutes`, `TestConfinedShortNames` on
+  Windows, unrun). Claude Code 2.1.335 matches the rules as meant, checked in the real CLI against a
+  fake Messages API on loopback (`TestClaudeCodeMatchesJkRules`, JK_E2E_CLAUDE=1): every allowed
+  verb runs bare and with arguments; other verbs, chained, piped, substituted, redirected,
+  variable-prefixed or path-qualified commands are held; the ask list holds under a user's
+  `Bash(jk *)`. Claude Code ignores a project's `permissions.allow` until the folder is trusted.
 - *Security, the pre-release review's holes* (`secfix`, 2026-12-01): every output path, removal,
   state directory, test ledger and the results file is judged as the kernel walks it from the
   workspace root (`osfile.LinkOnTheWay`, shared with MCP's path check and `jk clean`); a link or
