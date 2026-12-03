@@ -27,6 +27,8 @@ import (
 // packs so that every version and digest it pins stays (internal/pipeline, adoptLegacy). Like the
 // other verbs that change files, it writes unless --dry-run, and it refuses a git work tree with
 // uncommitted changes under the workspace unless --allow-dirty: the way back is `git checkout`.
+// --dry-run still resolves the lock, on a scratch copy (previewLock), so that it shows what the
+// translation keeps, moves and adds, as the real run reports it.
 
 const migrateTitle = "Migrate"
 
@@ -47,6 +49,8 @@ type migration struct {
 	root string
 	// files are the files the rewriters would change or make, relative to root.
 	files []string
+	// notes are what the rewriters say they leave out ("<file>: [env] strict: dropped: …").
+	notes []string
 	// refused is a rewriter's refusal ("" when none): nothing of the workspace is written.
 	refused string
 	// legacy is the old lock, nil when the workspace has none (or this jk's).
@@ -140,17 +144,32 @@ func (c *client) cmdMigrate(ctx context.Context, inv *args.Invocation) int {
 		for _, f := range p.files {
 			fmt.Fprintf(out, "  %s %s\n", verb, f)
 		}
+		for _, n := range p.notes {
+			fmt.Fprintf(out, "  %s\n", n)
+		}
 		switch {
 		case p.legacy != nil && dry:
-			fmt.Fprintf(out, "  would translate %s (%s, %d rows) into this jk's lock, keeping every version and digest it pins; what it lacks is resolved and listed\n", workspace.LockName, p.legacy.GeneratedBy, p.rows)
+			fmt.Fprintf(out, "  would translate %s (%s, %d rows) into this jk's lock, keeping every version and digest it pins; what it lacks is resolved and listed:\n", workspace.LockName, p.legacy.GeneratedBy, p.rows)
 		case p.legacy != nil:
 			fmt.Fprintf(out, "  translating %s (%s, %d rows) into this jk's lock, keeping every version and digest it pins:\n", workspace.LockName, p.legacy.GeneratedBy, p.rows)
 		case p.noLock && dry:
-			fmt.Fprintf(out, "  no %s: would lock the workspace afresh\n", workspace.LockName)
+			fmt.Fprintf(out, "  no %s: would lock the workspace afresh:\n", workspace.LockName)
 		case p.noLock:
 			fmt.Fprintf(out, "  no %s: locking the workspace afresh:\n", workspace.LockName)
 		}
 		if dry {
+			if p.legacy != nil || p.noLock {
+				preview, rc, err := c.previewLock(ctx, inv, p.root, rewriters)
+				switch {
+				case err != nil:
+					fmt.Fprintf(out, "  the lock could not be previewed: %v\n", err)
+				default:
+					fmt.Fprint(out, preview)
+					if rc != tui.ExitOK {
+						code = tui.ExitFailure
+					}
+				}
+			}
 			continue
 		}
 		if !inGit(p.root) {
@@ -191,7 +210,7 @@ func (c *client) cmdMigrate(ctx context.Context, inv *args.Invocation) int {
 	}
 	switch {
 	case dry:
-		fmt.Fprintln(out, "dry run: nothing written; `jk migrate` writes it. The rewrite is one-way: jk 0.60 and earlier cannot build the workspace afterwards")
+		fmt.Fprintln(out, "dry run: nothing written (the lock above was resolved on a scratch copy of the workspace, since removed); `jk migrate` writes it. The rewrite is one-way: jk 0.60 and earlier cannot build the workspace afterwards")
 	case migrated > 0:
 		back := "`git diff` shows the change, `git checkout -- .` takes it back"
 		notes := ""
@@ -203,15 +222,63 @@ func (c *client) cmdMigrate(ctx context.Context, inv *args.Invocation) int {
 	return code
 }
 
+// previewLock is what jk migrate's jk lock would report for the workspace at root, found without
+// writing it: the migration runs on a scratch copy of the workspace under the jk home (the source
+// tree as jk verify copies it), its jk lock's report is returned with the copy's path read as
+// root's and its "wrote" as "would write", and the copy is removed. rc is that jk lock's exit
+// code: a member a build would refuse fails the preview as it fails the migration.
+func (c *client) previewLock(ctx context.Context, inv *args.Invocation, root string, rewriters []string) (string, int, error) {
+	cache := filepath.Join(c.jkHome(), "cache")
+	if err := os.MkdirAll(cache, 0o755); err != nil {
+		return "", 0, err
+	}
+	scratch, err := os.MkdirTemp(cache, "migrate-")
+	if err != nil {
+		return "", 0, err
+	}
+	defer os.RemoveAll(scratch)
+	tree := filepath.Join(scratch, filepath.Base(root))
+	if err := copySourceTree(root, tree); err != nil {
+		return "", 0, fmt.Errorf("copying %s: %v", root, err)
+	}
+	if err := c.runMigrators(ctx, tree, rewriters, false); err != nil {
+		return "", 0, err
+	}
+	argv := []string{"-C", tree, "--no-progress"}
+	if inv.IsSet("offline") {
+		argv = append(argv, "--offline")
+	}
+	var buf bytes.Buffer
+	so, se := c.stdout, c.stderr
+	c.stdout, c.stderr = &buf, &buf
+	rc := c.app().Run(ctx, append(argv, "lock"))
+	c.stdout, c.stderr = so, se
+	return previewText(buf.String(), tree, root), rc, nil
+}
+
+// previewText is a scratch copy's jk lock report as the workspace's: the copy's path (tree) read as
+// root, and a line saying the lock was written said as what would be written.
+func previewText(report, tree, root string) string {
+	var b strings.Builder
+	for _, l := range strings.SplitAfter(report, "\n") {
+		l = strings.ReplaceAll(l, tree, root)
+		if rest, ok := strings.CutPrefix(l, "wrote "+workspace.LockName); ok {
+			l = "would write " + workspace.LockName + rest
+		}
+		b.WriteString(l)
+	}
+	return b.String()
+}
+
 // migrationPlan is what migrating root would change, found without writing anything.
 func (c *client) migrationPlan(ctx context.Context, root string, rewriters []string) migration {
 	p := migration{root: root}
-	files, err := c.migratorFiles(ctx, root, rewriters)
+	files, notes, err := c.migratorFiles(ctx, root, rewriters)
 	if err != nil {
 		p.refused = err.Error()
 		return p
 	}
-	p.files = files
+	p.files, p.notes = files, notes
 	lock := filepath.Join(root, workspace.LockName)
 	if _, err := os.Stat(lock); err != nil {
 		// No lock: one is written only when the manifests change (a current workspace without a
@@ -226,29 +293,38 @@ func (c *client) migrationPlan(ctx context.Context, root string, rewriters []str
 }
 
 // migratorFiles runs each rewriter with --check over root: the files it would change, relative to
-// root.
-func (c *client) migratorFiles(ctx context.Context, root string, rewriters []string) ([]string, error) {
-	var files []string
+// root, and its notes ("note: <file>: <what it leaves out>"), with the file relative to root.
+func (c *client) migratorFiles(ctx context.Context, root string, rewriters []string) ([]string, []string, error) {
+	var files, notes []string
+	rel := func(f string) string {
+		if r, err := filepath.Rel(root, f); err == nil {
+			return filepath.ToSlash(r)
+		}
+		return f
+	}
 	for _, rw := range rewriters {
 		lines, code, err := c.runMigrator(ctx, rw, root, true)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if code > 1 {
-			return nil, errors.New(strings.Join(lines, "; "))
+			return nil, nil, errors.New(strings.Join(lines, "; "))
 		}
 		for _, l := range lines {
 			if f, ok := strings.CutPrefix(l, "would rewrite "); ok {
-				if r, err := filepath.Rel(root, f); err == nil {
-					f = filepath.ToSlash(r)
-				}
-				if !slices.Contains(files, f) {
+				if f = rel(f); !slices.Contains(files, f) {
 					files = append(files, f)
 				}
 			}
+			if n, ok := strings.CutPrefix(l, "note: "); ok {
+				if f, why, ok := strings.Cut(n, ": "); ok {
+					n = rel(f) + ": " + why
+				}
+				notes = append(notes, n)
+			}
 		}
 	}
-	return files, nil
+	return files, notes, nil
 }
 
 // runMigrators runs each rewriter over root, writing.
