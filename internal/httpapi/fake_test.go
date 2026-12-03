@@ -178,7 +178,7 @@ func (f *fakeBackend) Record(ctx context.Context, id string) (json.RawMessage, e
 	if err := f.record("record:"+id, nil); err != nil {
 		return nil, err
 	}
-	if id == "missing" {
+	if strings.HasPrefix(id, "9@") {
 		return nil, &Error{Code: CodeUnknownJob, Message: "no record"}
 	}
 	return json.RawMessage(`{"id":"` + id + `"}`), nil

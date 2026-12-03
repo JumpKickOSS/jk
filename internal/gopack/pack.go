@@ -273,9 +273,14 @@ func (p *Pack) Descriptor() protocol.Descriptor {
 		Resolution: "lock-adapter",
 		// The go command reads whatever it likes of its environment (GOFLAGS, CC, the go env -w
 		// file's location, PATH for the C compiler): go list and go env must see the job's.
-		PlanEnv:   []string{"*"},
-		StepKinds: StepKinds,
-		Methods:   []string{"toolchain/discover", "toolchain/inspect", "toolchain/select", "deps/resolve", "test/collect", "graph/extract", "workspace/members"},
+		PlanEnv: []string{"*"},
+		// RequestSection's keys a confined caller (an HTTP job) may send: the two switches.
+		// testFlags is go test's own command line, whose flags write where they say
+		// (-coverprofile, -outputdir, -o, the profiles) and run what they name (-exec,
+		// -toolexec): only the operator's own jk sends it.
+		RequestKeys: []protocol.RequestKeyDecl{{Key: "race", Kind: protocol.RequestKeyValue}, {Key: "short", Kind: protocol.RequestKeyValue}},
+		StepKinds:   StepKinds,
+		Methods:     []string{"toolchain/discover", "toolchain/inspect", "toolchain/select", "deps/resolve", "test/collect", "graph/extract", "workspace/members"},
 		// The go command reads no vendor or testdata directory as a member's own source. The
 		// exact pass runs go list and the type checker in the asker's environment, as far as it
 		// changes the facts or where the go command finds modules: not "*" (planEnv's), since

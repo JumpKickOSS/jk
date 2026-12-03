@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -281,7 +282,7 @@ func (s *Server) record(w http.ResponseWriter, r *http.Request) {
 		unsupported(w)
 		return
 	}
-	id, ok := segment(w, r, "id")
+	id, ok := historySegmentID(w, r, "id")
 	if !ok {
 		return
 	}
@@ -293,7 +294,7 @@ func (s *Server) details(w http.ResponseWriter, r *http.Request) {
 		unsupported(w)
 		return
 	}
-	id, ok := segment(w, r, "id")
+	id, ok := historySegmentID(w, r, "id")
 	if !ok {
 		return
 	}
@@ -502,6 +503,22 @@ func segment(w http.ResponseWriter, r *http.Request, name string) (string, bool)
 	}
 	if !ok {
 		writeError(w, http.StatusBadRequest, "malformed "+name, CodeInvalidParams, nil)
+	}
+	return v, ok
+}
+
+// historySegmentID is a history id from the path, as GET /api/history gives it: "<build>@<workspace>",
+// a positive build number and an absolute path (the page escapes the separators as %2F, so the id
+// is one segment). The workspace was already held to Options.Confine (historySegment); here the
+// shape: no control character, at most 4096 bytes.
+func historySegmentID(w http.ResponseWriter, r *http.Request, name string) (string, bool) {
+	v := r.PathValue(name)
+	n, ws, found := strings.Cut(v, "@")
+	build, err := strconv.ParseInt(n, 10, 64)
+	ok := found && err == nil && build > 0 && len(v) <= 4096 && filepath.IsAbs(ws) &&
+		!strings.ContainsFunc(v, func(c rune) bool { return c < 0x20 || c == 0x7f })
+	if !ok {
+		writeError(w, http.StatusBadRequest, "malformed "+name+": a history id is <build>@<absolute workspace path>, as GET /api/history gives it", CodeInvalidParams, nil)
 	}
 	return v, ok
 }

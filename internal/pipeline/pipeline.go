@@ -305,6 +305,18 @@ func (p *Pipeline) Packs() []string {
 	return out
 }
 
+// RequestKeys is a loaded pack's declaration of the keys of its build-request section a
+// confined caller may send (its descriptor's requestKeys); false when no pack of that name is
+// loaded.
+func (p *Pipeline) RequestKeys(pack string) ([]protocol.RequestKeyDecl, bool) {
+	for _, d := range p.descs {
+		if d.Pack == pack {
+			return d.RequestKeys, true
+		}
+	}
+	return nil, false
+}
+
 // StageKinds are the step kinds the loaded packs declare for stage (their descriptors'
 // stepKinds): a build that skips the test stage's compiles the tests without running them.
 func (p *Pipeline) StageKinds(stage string) []string {

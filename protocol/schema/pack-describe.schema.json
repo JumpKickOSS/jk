@@ -152,6 +152,13 @@
         "planCache": {
           "$ref": "#/$defs/PlanCacheDecl"
         },
+        "requestKeys": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RequestKeyDecl"
+          },
+          "description": "The keys of the pack's section of a build request (packs.<pack>) a caller jkd confines (an HTTP job, an agent's) may send, each a value or a path. An undeclared key, or a section of a pack that declares none, is refused on those channels."
+        },
         "stepKinds": {
           "type": "array",
           "items": {
@@ -938,6 +945,29 @@
           "description": "Step kinds whose key material depends on what the pack cannot name (state an earlier run left): a plan/actions answer holding one is never reused."
         }
       },
+      "additionalProperties": false
+    },
+    "RequestKeyDecl": {
+      "description": "One key of the pack's request section a confined caller may send.",
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The key as the pack reads it; a confined request's key matches in any case."
+        },
+        "kind": {
+          "enum": [
+            "value",
+            "path"
+          ],
+          "description": "value: never taken as a path, a program, a tool argument that may read, write or reach a host, or an address. path: a string or an array of strings, each an absolute path, held to the served workspaces before the pack sees it."
+        }
+      },
+      "required": [
+        "key",
+        "kind"
+      ],
       "additionalProperties": false
     },
     "PlanPath": {

@@ -8,6 +8,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
+	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -218,10 +221,13 @@ func TestRoutes(t *testing.T) {
 		{"history", "GET", "/api/history?dir=/w&limit=10&since=5", "", 200, `"id":"r1"`, "history"},
 		{"history bad since", "GET", "/api/history?since=x", "", 400, "since", ""},
 		{"history bad limit", "GET", "/api/history?limit=0", "", 400, "limit", ""},
-		{"record", "GET", "/api/history/r1", "", 200, `"id":"r1"`, "record:r1"},
-		{"record unknown", "GET", "/api/history/missing", "", 404, "no record", "record:missing"},
+		{"record", "GET", "/api/history/" + url.PathEscape(histID(1)), "", 200, `"id":` + quoteJSON(histID(1)), "record:" + histID(1)},
+		{"record unknown", "GET", "/api/history/" + url.PathEscape(histID(9)), "", 404, "no record", "record:" + histID(9)},
 		{"record malformed id", "GET", "/api/history/a%20b", "", 400, "malformed id", ""},
-		{"details", "GET", "/api/history/r1/details", "", 200, `{"line":1}`, "details:r1"},
+		{"record no build", "GET", "/api/history/" + url.PathEscape("x"+histID(1)), "", 400, "malformed id", ""},
+		{"record relative workspace", "GET", "/api/history/1@w", "", 400, "malformed id", ""},
+		{"record control character", "GET", "/api/history/" + url.PathEscape(histID(1)+"\n"), "", 400, "malformed id", ""},
+		{"details", "GET", "/api/history/" + url.PathEscape(histID(1)) + "/details", "", 200, `{"line":1}`, "details:" + histID(1)},
 		{"config", "GET", "/api/config", "", 200, `"rows":[]`, "config"},
 		{"toolchains", "GET", "/api/toolchains", "", 200, "toolchain:go", "toolchains"},
 		{"decisions", "GET", "/api/decisions", "", 200, `"decisions":[]`, "decisions"},
@@ -501,4 +507,18 @@ func TestStatusForTable(t *testing.T) {
 	if statusFor(CodeVersionSkew) != http.StatusConflict || statusFor(CodeAuth) != http.StatusForbidden {
 		t.Fatal("mapping")
 	}
+}
+
+// histID is a history id as GET /api/history gives it: "<build>@<absolute workspace>".
+func histID(build int) string {
+	ws := "/w/ws"
+	if runtime.GOOS == "windows" {
+		ws = `C:\w\ws`
+	}
+	return strconv.Itoa(build) + "@" + filepath.Clean(ws)
+}
+
+func quoteJSON(s string) string {
+	b, _ := json.Marshal(s)
+	return string(b)
 }

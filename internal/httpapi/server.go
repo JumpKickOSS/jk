@@ -42,7 +42,13 @@ type Options struct {
 	// history id's workspace), absolute and cleaned, and again as the kernel walks it, before the
 	// route runs; an error refuses the request with its code (403 for CodeAuth) and text. Nil takes
 	// paths as given. See confine.go.
-	Confine     func(path string) error
+	Confine func(path string) error
+	// PackPaths answers, for a request Confine applies to, the per-pack sections of a job's
+	// build.packs (as encoding/json decodes them into an interface; at is where they are): the
+	// paths their keys name, which Confine then checks, or an error refusing a key the caller may
+	// not send (its code decides the status; CodeInvalidParams is 400). Nil with Confine set: any
+	// build.packs is refused.
+	PackPaths   func(sections any, at string) ([]NamedPath, error)
 	Projects    Projects
 	Ide         IdeModels
 	History     History

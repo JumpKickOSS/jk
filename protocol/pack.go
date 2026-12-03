@@ -79,10 +79,15 @@ type Descriptor struct {
 	// PlanCache lets jkd reuse the pack's planning answers without its host while their inputs are
 	// unchanged (PlanCacheDecl); nil: nothing is reused.
 	PlanCache *PlanCacheDecl `json:"planCache,omitempty"`
-	StepKinds []StepKindDecl `json:"stepKinds,omitempty"`
-	Workers   []WorkerLaunch `json:"workers,omitempty"`
-	Methods   []string       `json:"methods,omitempty"`
-	Graph     *GraphSupport  `json:"graph,omitempty"`
+	// RequestKeys are the keys of the pack's section of a build request (BuildRequest.packs.<pack>)
+	// a caller jkd confines may send (an HTTP job, an agent's): each says whether the pack takes it
+	// as a path. A key not declared here, or a section of a pack that declares none, is refused on
+	// those channels; the operator's own jk sends any.
+	RequestKeys []RequestKeyDecl `json:"requestKeys,omitempty"`
+	StepKinds   []StepKindDecl   `json:"stepKinds,omitempty"`
+	Workers     []WorkerLaunch   `json:"workers,omitempty"`
+	Methods     []string         `json:"methods,omitempty"`
+	Graph       *GraphSupport    `json:"graph,omitempty"`
 	// VerbAliases are the pack's own names for the client's verbs (the Java pack's javadoc for
 	// docs): jk reads them from the describe file and runs the verb they name.
 	VerbAliases []VerbAlias `json:"verbAliases,omitempty"`
@@ -90,6 +95,26 @@ type Descriptor struct {
 	// `jk <name> …` resolves <name> through tool/resolve and runs it (the Java pack's mvn).
 	Programs []string `json:"programs,omitempty"`
 }
+
+// RequestKeyDecl is one key of a pack's request section that a confined caller may send.
+type RequestKeyDecl struct {
+	// Key is the key as the pack reads it; a confined request's key matches in any case (a Go
+	// pack's struct takes {"RACE": …} as race), so every spelling is held to the same rule.
+	Key string `json:"key"`
+	// Kind is RequestKeyValue or RequestKeyPath.
+	Kind string `json:"kind"`
+}
+
+// Request key kinds.
+const (
+	// RequestKeyValue: the pack never takes the value as a path, a program, an argument to a tool
+	// that may read or write a file or reach a host, or an address: a switch, a count, a name it
+	// checks against its own list.
+	RequestKeyValue = "value"
+	// RequestKeyPath: a string, or an array of strings, each an absolute path the pack reads,
+	// writes or runs; jkd holds each to the workspaces it serves before the pack sees it.
+	RequestKeyPath = "path"
+)
 
 // VerbAlias is one of a pack's names for a client verb.
 type VerbAlias struct {

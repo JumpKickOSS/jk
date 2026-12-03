@@ -10,7 +10,28 @@ import (
 	"testing"
 
 	"jumpkick.build/jk/internal/osfile"
+	"jumpkick.build/jk/internal/pack"
+	"jumpkick.build/jk/protocol"
 )
+
+// langKeys is a pack "lang" declaring a switch and a path key, as the daemon's PackPaths hands the
+// packs' declarations to pack.ConfinedRequestPaths.
+func langKeys(sections any, at string) ([]NamedPath, error) {
+	paths, err := pack.ConfinedRequestPaths(sections, at, func(p string) ([]protocol.RequestKeyDecl, bool) {
+		if p != "lang" {
+			return nil, false
+		}
+		return []protocol.RequestKeyDecl{{Key: "fast", Kind: protocol.RequestKeyValue}, {Key: "out", Kind: protocol.RequestKeyPath}}, true
+	})
+	if err != nil {
+		return nil, &Error{Code: CodeInvalidParams, Message: err.Error()}
+	}
+	var out []NamedPath
+	for _, p := range paths {
+		out = append(out, NamedPath{p.Name, p.Value})
+	}
+	return out, nil
+}
 
 // confineTo is an Options.Confine over one workspace, by real path as the daemon's is.
 func confineTo(ws string) func(string) error {
@@ -54,7 +75,7 @@ func TestConfinedRoutes(t *testing.T) {
 	} else {
 		outside["other-drive"] = otherDrive(ws)
 	}
-	_, ts, f := testServer(t, func(o *Options) { o.Confine = confineTo(ws) })
+	_, ts, f := testServer(t, func(o *Options) { o.Confine = confineTo(ws); o.PackPaths = langKeys })
 	q := url.QueryEscape
 	js := strconv.Quote
 	type send struct{ method, path, body string }
@@ -81,6 +102,12 @@ func TestConfinedRoutes(t *testing.T) {
 		},
 		"submit cacheDir": func(p string) send {
 			return send{"POST", "/api/jobs", `{"verb":"build","dir":` + js(ws) + `,"build":{"cacheDir":` + js(p) + `}}`}
+		},
+		"submit packs path": func(p string) send {
+			return send{"POST", "/api/jobs", `{"verb":"build","dir":` + js(ws) + `,"build":{"packs":{"lang":{"fast":true,"out":` + js(p) + `}}}}`}
+		},
+		"submit packs OUT list": func(p string) send {
+			return send{"POST", "/api/jobs", `{"verb":"build","dir":` + js(ws) + `,"BUILD":{"Packs":{"lang":{"OUT":[` + js(ws) + `,` + js(p) + `]}}}}`}
 		},
 		"cancel": func(p string) send { return send{"POST", "/api/cancel", `{"dir":` + js(p) + `}`} },
 	}
@@ -109,13 +136,51 @@ func TestConfinedRoutes(t *testing.T) {
 		inside = append(inside, filepath.Join(ws, "in"))
 	}
 	for _, p := range inside {
-		for _, s := range []send{routes["project"](p), routes["submit dir"](p), routes["submit vex"](p), routes["cancel"](p), routes["history"](p)} {
+		for _, s := range []send{routes["project"](p), routes["submit dir"](p), routes["submit vex"](p), routes["cancel"](p), routes["history"](p),
+			routes["submit packs path"](p), routes["record"](p), routes["details"](p)} {
 			f.calls = nil
 			resp := req(t, ts, s.method, s.path, s.body, nil)
 			if body := readAll(t, resp); resp.StatusCode >= 300 || len(f.calls) == 0 {
 				t.Errorf("%s %s inside (%s): %d %s (calls %v)", s.method, s.path, p, resp.StatusCode, body, f.calls)
 			}
 		}
+	}
+}
+
+// A job's build.packs is opaque to the core: a key its pack does not declare, a section of a pack
+// that is not loaded, or any section when the daemon gave no PackPaths, is a 400 naming it before
+// the backend hears of it; declared switches pass.
+func TestConfinedPackSections(t *testing.T) {
+	ws := t.TempDir()
+	js := strconv.Quote
+	job := func(packs string) string {
+		return `{"verb":"test","dir":` + js(ws) + `,"build":{"packs":` + packs + `}}`
+	}
+	_, ts, f := testServer(t, func(o *Options) { o.Confine = confineTo(ws); o.PackPaths = langKeys })
+	for packs, want := range map[string]string{
+		`{"lang":{"testFlags":["-coverprofile=/x"]}}`: "build.packs.lang.testFlags is not a key",
+		`{"lang":{"Fast":true,"TESTFLAGS":[]}}`:       "build.packs.lang.TESTFLAGS is not a key",
+		`{"other":{"fast":true}}`:                     "no pack named other",
+		`{"lang":["-race"]}`:                          "build.packs.lang is not an object",
+		`["lang"]`:                                    "build.packs is not an object",
+		`{"lang":{"out":7}}`:                          "build.packs.lang.out is a path",
+	} {
+		f.calls = nil
+		resp := req(t, ts, "POST", "/api/jobs", job(packs), nil)
+		if body := readAll(t, resp); resp.StatusCode != 400 || !strings.Contains(body, want) || len(f.calls) > 0 {
+			t.Errorf("%s: %d %s (calls %v), want 400 with %q", packs, resp.StatusCode, body, f.calls, want)
+		}
+	}
+	for _, packs := range []string{`{"lang":{"FAST":true}}`, `{"lang":null}`, `null`, `{}`} {
+		resp := req(t, ts, "POST", "/api/jobs", job(packs), nil)
+		if body := readAll(t, resp); resp.StatusCode != 202 {
+			t.Errorf("%s: %d %s, want 202", packs, resp.StatusCode, body)
+		}
+	}
+	_, ts, f = testServer(t, func(o *Options) { o.Confine = confineTo(ws) })
+	resp := req(t, ts, "POST", "/api/jobs", job(`{"lang":{"fast":true}}`), nil)
+	if body := readAll(t, resp); resp.StatusCode != 400 || !strings.Contains(body, "build.packs is not taken") || len(f.calls) > 0 {
+		t.Errorf("no PackPaths: %d %s", resp.StatusCode, body)
 	}
 }
 

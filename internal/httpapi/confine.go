@@ -27,22 +27,26 @@ type pathArg struct {
 	body      []string // a member of the JSON body, by its path from the top ("build", "audit", "vex")
 	historyID string   // a query parameter or path value holding a history id, "<build>@<workspace>"
 	segment   bool     // historyID names a path value ({id}), not a query parameter
+	sections  []string // a member of the JSON body holding per-pack sections (Options.PackPaths)
 }
 
 func inQuery(name string) pathArg        { return pathArg{query: name} }
 func inBody(path ...string) pathArg      { return pathArg{body: path} }
 func historyQuery(name string) pathArg   { return pathArg{historyID: name} }
 func historySegment(name string) pathArg { return pathArg{historyID: name, segment: true} }
+func inSections(path ...string) pathArg  { return pathArg{sections: path} }
 
 // jobPaths are the members of a job/submit body that name a directory or a file: the job's
 // directory, and the outputs a verb writes where the request says (the audit's VEX document, the
-// image's archive, the output and cache directories).
+// image's archive, the output and cache directories), and the packs' own sections, whose keys
+// each pack declares (Options.PackPaths).
 var jobPaths = []pathArg{
 	inBody("dir"),
 	inBody("build", "targetDir"),
 	inBody("build", "cacheDir"),
 	inBody("build", "audit", "vex"),
 	inBody("build", "image", "tarball"),
+	inSections("build", "packs"),
 }
 
 // confined wraps a route in the path check. With no Options.Confine the paths are taken as given.
@@ -52,13 +56,18 @@ func (s *Server) confined(next http.HandlerFunc, args ...pathArg) http.HandlerFu
 			next(w, r)
 			return
 		}
-		var named []namedPath
+		var named []NamedPath
 		var body map[string]any
 		for _, a := range args {
-			if len(a.body) > 0 && body == nil {
+			if (len(a.body) > 0 || len(a.sections) > 0) && body == nil {
 				body = peekBody(r)
 			}
-			named = append(named, a.values(r, body)...)
+			v, err := s.values(a, r, body)
+			if err != nil {
+				s.fail(w, err)
+				return
+			}
+			named = append(named, v...)
 		}
 		for _, n := range named {
 			if err := s.confinePath(n); err != nil {
@@ -70,14 +79,16 @@ func (s *Server) confined(next http.HandlerFunc, args ...pathArg) http.HandlerFu
 	}
 }
 
-type namedPath struct{ name, value string }
+// NamedPath is a path a request names: Name says where (a query parameter, "build.targetDir"),
+// Value is the path as sent.
+type NamedPath struct{ Name, Value string }
 
-func (a pathArg) values(r *http.Request, body map[string]any) []namedPath {
-	var out []namedPath
+func (s *Server) values(a pathArg, r *http.Request, body map[string]any) ([]NamedPath, error) {
+	var out []NamedPath
 	switch {
 	case a.query != "":
 		for _, v := range r.URL.Query()[a.query] {
-			out = append(out, namedPath{a.query, v})
+			out = append(out, NamedPath{a.query, v})
 		}
 	case a.historyID != "":
 		ids := r.URL.Query()[a.historyID]
@@ -86,17 +97,34 @@ func (a pathArg) values(r *http.Request, body map[string]any) []namedPath {
 		}
 		for _, id := range ids {
 			if _, ws, ok := strings.Cut(id, "@"); ok {
-				out = append(out, namedPath{"the workspace of " + a.historyID, ws})
+				out = append(out, NamedPath{"the workspace of " + a.historyID, ws})
 			}
 		}
 	case len(a.body) > 0:
 		for _, v := range member(body, a.body) {
-			if s, ok := v.(string); ok {
-				out = append(out, namedPath{strings.Join(a.body, "."), s})
+			if str, ok := v.(string); ok {
+				out = append(out, NamedPath{strings.Join(a.body, "."), str})
 			}
 		}
+	case len(a.sections) > 0:
+		// Opaque to the core: the packs say which keys a confined caller may send and which are
+		// paths. Without that answer nothing in them is taken.
+		at := strings.Join(a.sections, ".")
+		for _, v := range member(body, a.sections) {
+			if v == nil {
+				continue
+			}
+			if s.opt.PackPaths == nil {
+				return nil, &Error{Code: CodeInvalidParams, Message: "refused: " + at + " is not taken from this caller"}
+			}
+			paths, err := s.opt.PackPaths(v, at)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, paths...)
+		}
 	}
-	return out
+	return out, nil
 }
 
 // member is every value at path in v. A key matches in any case, as encoding/json fills a struct
@@ -120,13 +148,13 @@ func member(v any, path []string) []any {
 }
 
 // confinePath is the one resolver: absolute, then Confine on the cleaned and the kernel's path.
-func (s *Server) confinePath(n namedPath) error {
-	p := strings.TrimSpace(n.value)
+func (s *Server) confinePath(n NamedPath) error {
+	p := strings.TrimSpace(n.Value)
 	if p == "" {
 		return nil // the route says whether it needs one
 	}
 	if !filepath.IsAbs(p) {
-		return &Error{Code: CodeInvalidParams, Message: "refused: " + n.name + " " + p + " is not an absolute path"}
+		return &Error{Code: CodeInvalidParams, Message: "refused: " + n.Name + " " + p + " is not an absolute path"}
 	}
 	clean := filepath.Clean(p)
 	if err := s.opt.Confine(clean); err != nil {

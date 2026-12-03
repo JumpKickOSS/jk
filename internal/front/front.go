@@ -55,6 +55,7 @@ import (
 	"jumpkick.build/jk/internal/httpapi"
 	"jumpkick.build/jk/internal/mcp"
 	"jumpkick.build/jk/internal/mcp/tools"
+	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/transport"
 	"jumpkick.build/jk/protocol"
 	"jumpkick.build/jk/web"
@@ -271,7 +272,7 @@ func Start(cfg Config) (*Front, error) {
 	srv, err := httpapi.New(httpapi.Options{
 		Token: token, Version: d.Version(), StartedAt: time.UnixMilli(d.Started()),
 		Identity: map[string]any{"id": d.Identity().ID, "label": d.Identity().Label, "version": d.Version()},
-		JobVerbs: cfg.Settings.Agent.JobVerbs, Confine: f.confineHTTP,
+		JobVerbs: cfg.Settings.Agent.JobVerbs, Confine: f.confineHTTP, PackPaths: f.packPathsHTTP,
 		Status: b, Jobs: b, Projects: b, Ide: httpIde(f), History: b, Config: b, Toolchains: b, Decisions: b, Snapshotter: b,
 		Web:  web.Static(),
 		Logf: func(format string, args ...any) { log.Warn(fmt.Sprintf(format, args...), "surface", "http") },
@@ -330,6 +331,31 @@ func (f *Front) confineHTTP(path string) error {
 		msg += ", and " + strings.Join(a.Roots, ", ")
 	}
 	return &httpapi.Error{Code: httpapi.CodeAuth, Message: msg + "); open it with the jk CLI first"}
+}
+
+// packPathsHTTP is the HTTP jobs' rule for build.packs (httpapi.Options.PackPaths): the packs'
+// own declarations decide which keys an HTTP caller may send and which are paths
+// (pack.ConfinedRequestPaths, the one rule for every confined channel); `[agent] confine = false`
+// lifts it with the rest of the confinement.
+func (f *Front) packPathsHTTP(sections any, at string) ([]httpapi.NamedPath, error) {
+	if f.cfg.Settings.Agent.Unconfined {
+		return nil, nil
+	}
+	decls := func(string) ([]protocol.RequestKeyDecl, bool) { return nil, false }
+	if p, ok := f.cfg.Pipeline.(interface {
+		RequestKeys(string) ([]protocol.RequestKeyDecl, bool)
+	}); ok {
+		decls = p.RequestKeys
+	}
+	paths, err := pack.ConfinedRequestPaths(sections, at, decls)
+	if err != nil {
+		return nil, &httpapi.Error{Code: httpapi.CodeInvalidParams, Message: err.Error()}
+	}
+	out := make([]httpapi.NamedPath, len(paths))
+	for i, p := range paths {
+		out[i] = httpapi.NamedPath{Name: p.Name, Value: p.Value}
+	}
+	return out, nil
 }
 
 // listen binds the configured address, else 127.0.0.1 on the port last bound, else any port.
