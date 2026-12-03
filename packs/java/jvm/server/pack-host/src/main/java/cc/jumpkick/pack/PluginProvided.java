@@ -116,6 +116,32 @@ final class PluginProvided {
         return out;
     }
 
+    /**
+     * A compile's classpath as every compiler gets it (javac and Scala's joint compile, kotlinc,
+     * groovyc, KSP): what jkd hands as the classpath, then the provided jars its spec lists, once
+     * each.
+     */
+    static List<Path> compileClasspath(PackWorkerMain.Exec x, Map<String, Object> spec) {
+        Set<Path> out = new LinkedHashSet<>(x.inputs("classpath"));
+        out.addAll(paths(spec));
+        return new ArrayList<>(out);
+    }
+
+    /**
+     * The inputs of a javac compile that key its classpath: its {@code classpath} entries and the
+     * provided tools ({@link #ROLE}). A Kotlin, Groovy or KSP compile ahead of it reads the same
+     * classpath, so it takes these too, with the provided jars' paths in its spec ({@link #SPEC}).
+     */
+    static List<Object> classpathInputs(List<Object> javacInputs) {
+        List<Object> out = new ArrayList<>();
+        for (Object o : javacInputs) {
+            if (o instanceof Map<?, ?> in && ("classpath".equals(in.get("role")) || ROLE.equals(in.get("role")))) {
+                out.add(in);
+            }
+        }
+        return out;
+    }
+
     private static final Map<String, Boolean> PLUGS = new ConcurrentHashMap<>();
 
     /**

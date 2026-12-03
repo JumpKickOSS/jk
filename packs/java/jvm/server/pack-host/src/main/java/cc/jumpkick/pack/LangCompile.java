@@ -157,7 +157,7 @@ final class LangCompile {
             List<Path> classpath, List<Path> closure, List<Path> javaRoots, List<String> args, int target) {}
 
     private static Request request(PackWorkerMain.Exec x, Map<String, Object> spec) {
-        List<Path> classpath = new ArrayList<>(x.inputs("classpath"));
+        List<Path> classpath = PluginProvided.compileClasspath(x, spec);
         for (Path lib : pathsOf(spec, "library")) if (!classpath.contains(lib)) classpath.add(lib);
         classpath.removeIf(p -> !Files.exists(p));
         List<Path> javaRoots = new ArrayList<>(pathsOf(spec, "javaRoots"));

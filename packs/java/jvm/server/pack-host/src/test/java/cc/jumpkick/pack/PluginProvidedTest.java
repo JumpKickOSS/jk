@@ -68,6 +68,16 @@ class PluginProvidedTest {
     }
 
     @Test
+    void aCompileAheadOfJavacIsKeyedOnTheProvidedToolsToo() {
+        Object classpath = J.obj("role", "classpath", "package", "org.example:a:1");
+        Object provided = J.obj("role", PluginProvided.ROLE, "name", "intellij-libraries", "digest", "sha256:ab");
+        Object processor = J.obj("role", "processorpath", "package", "org.example:p:1");
+        Object source = J.obj("role", "source", "glob", "src/main/java/**/*.java");
+        List<Object> javac = List.of(source, classpath, processor, provided);
+        assertThat(Langs.classpathOf(javac)).containsExactly(classpath, provided);
+    }
+
+    @Test
     void aToolThatDidNotResolveIsNamed() {
         assertThatThrownBy(() -> PluginProvided.split(
                         List.of(new Provided("intellij-ide", List.of(), true)), Map.of(), "sort-lines"))

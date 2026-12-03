@@ -779,6 +779,8 @@ final class MemberActions {
                 diags.add(diagnostic("warning", "java:lock", warning));
             }
             String lang = mix.kotlin() ? "kotlin" : "groovy";
+            // The jars the member's plugins provide, as the javac compile after them gets them.
+            PluginProvided.Lane providedHere = test ? provided.testCompile() : provided.compile();
             // KSP ahead of the Kotlin compile when the member declares processors (Langs.ksp).
             Map<String, Object> kspRound = mix.kotlin() && !r.processors().isEmpty()
                     ? Langs.ksp(
@@ -791,7 +793,8 @@ final class MemberActions {
                             toolchain,
                             jdk,
                             release,
-                            javacInputs)
+                            javacInputs,
+                            providedHere)
                     : null;
             Map<String, Object> ahead = Langs.ahead(
                     m,
@@ -805,6 +808,7 @@ final class MemberActions {
                     jdk,
                     release,
                     javacInputs,
+                    providedHere,
                     friend);
             if (kspRound != null && ahead != null) {
                 out.add(kspRound);

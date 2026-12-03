@@ -290,9 +290,12 @@ final class Langs {
         return out;
     }
 
-    /** The classpath inputs of a javac compile, which the Kotlin or Groovy compile ahead of it reads too. */
+    /**
+     * The classpath inputs of a javac compile, which the Kotlin, Groovy or KSP compile ahead of it
+     * reads too: its classpath and the jars the member's plugins provide ({@link PluginProvided}).
+     */
     static List<Object> classpathOf(List<Object> javacInputs) {
-        return inputsOf(javacInputs, "classpath");
+        return PluginProvided.classpathInputs(javacInputs);
     }
 
     private static List<Object> inputsOf(List<Object> javacInputs, String role) {
@@ -320,6 +323,7 @@ final class Langs {
             Planner.Jdk jdk,
             int release,
             List<Object> javacInputs,
+            PluginProvided.Lane provided,
             @Nullable String friend)
             throws IOException, InterruptedException {
         if (!mix.kotlin() && !mix.groovy()) return null;
@@ -412,7 +416,9 @@ final class Langs {
                                         "plugins",
                                         plugins,
                                         "javaRoots",
-                                        javaRoots))),
+                                        javaRoots,
+                                        PluginProvided.SPEC,
+                                        provided.spec()))),
                 "reports",
                 J.list(J.obj("output", "diagnostics", "format", Planner.DIAGNOSTICS_FORMAT)),
                 // Kotlin's incremental state, and Groovy's scratch, between runs.
@@ -533,7 +539,8 @@ final class Langs {
             String toolchain,
             Planner.Jdk jdk,
             int release,
-            List<Object> javacInputs)
+            List<Object> javacInputs,
+            PluginProvided.Lane provided)
             throws IOException, InterruptedException {
         String kotlinVersion = kotlinVersion(m, r);
         Tool kotlin = kotlin(kotlinVersion, repos);
@@ -614,7 +621,9 @@ final class Langs {
                                         "moduleName",
                                         m.name(),
                                         "roots",
-                                        roots))));
+                                        roots,
+                                        PluginProvided.SPEC,
+                                        provided.spec()))));
     }
 
     /**

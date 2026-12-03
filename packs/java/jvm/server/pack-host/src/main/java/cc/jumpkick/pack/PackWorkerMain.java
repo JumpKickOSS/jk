@@ -350,8 +350,7 @@ public final class PackWorkerMain {
      */
     private Outcome compile(Exec x, Map<String, Object> spec) throws IOException {
         List<Path> sources = compileSources(x, spec);
-        List<Path> classpath = new ArrayList<>(x.inputs("classpath"));
-        classpath.addAll(PluginProvided.paths(spec));
+        List<Path> classpath = PluginProvided.compileClasspath(x, spec);
         // A Kotlin or Groovy compile's classes ahead of this one (Langs): read, and laid into ours.
         List<Path> langClasses = x.inputs(Langs.ROLE_CLASSES);
         classpath.addAll(0, langClasses);
@@ -523,7 +522,7 @@ public final class PackWorkerMain {
         if (graph != null && !langClasses.isEmpty()) {
             List<Path> lookup = new ArrayList<>();
             lookup.add(classes);
-            lookup.addAll(x.inputs("classpath"));
+            lookup.addAll(PluginProvided.compileClasspath(x, spec));
             LangFacts.append(graph, x.cwd(), x.inputs(LangFacts.ROLE_SOURCE), langClasses, lookup, libraries(x));
         }
         for (Path dir : langClasses) {

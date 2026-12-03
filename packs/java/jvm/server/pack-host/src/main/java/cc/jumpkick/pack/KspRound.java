@@ -105,7 +105,7 @@ final class KspRound {
             Path d = x.cwd().resolve(root);
             if (Files.isDirectory(d)) ktRoots.add(d);
         }
-        List<Path> libs = new ArrayList<>(x.inputs("classpath"));
+        List<Path> libs = PluginProvided.compileClasspath(x, spec);
         libs.removeIf(p -> !Files.exists(p));
         libs.addAll(LangCompile.pathsOf(spec, "library"));
         Path javaHome = Path.of(J.str(spec, "javaHome", System.getProperty("java.home")));
