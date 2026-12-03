@@ -692,6 +692,10 @@ final class MemberActions {
                 continue;
             }
             List<Path> files = new ArrayList<>();
+            // Read here, by digest: jkd's plan cache keeps this plan only while they are as read
+            // (the tree for a file added or removed, each file below for its content).
+            if (Files.isDirectory(p)) seams.picked().readTrees.add(p.toString());
+            else seams.picked().readFiles.add(p.toString());
             if (Files.isRegularFile(p)) {
                 files.add(p);
             } else if (Files.isDirectory(p)) {
@@ -710,6 +714,7 @@ final class MemberActions {
                         "digest",
                         "sha256:" + Hashing.sha256Hex(f)));
                 outside.add(f.toString());
+                seams.picked().readFiles.add(f.toString());
             }
         }
         return outside;

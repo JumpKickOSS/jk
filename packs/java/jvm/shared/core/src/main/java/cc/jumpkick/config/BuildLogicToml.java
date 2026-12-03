@@ -80,6 +80,22 @@ public final class BuildLogicToml {
         return Files.isDirectory(dir) ? Optional.of(new Logic(dir)) : Optional.empty();
     }
 
+    /**
+     * The directory {@link #resolve} reads for {@code projectDir}, whether or not it exists yet:
+     * {@code [build].logic}'s, else {@value #DEFAULT_DIR}; empty when build logic is switched off
+     * or the declared directory is refused. For a reader that must see the directory appear (a
+     * cached plan's inputs).
+     */
+    public static Optional<Path> watched(Path projectDir) {
+        if (projectDir == null) return Optional.empty();
+        Path root = projectDir.toAbsolutePath().normalize();
+        String declared = TomlScan.scan(ManifestPaths.manifestIn(root), LOGIC).get(LOGIC);
+        if (declared == null || declared.isBlank()) return Optional.of(root.resolve(DEFAULT_DIR));
+        if (isOff(declared)) return Optional.empty();
+        Path dir = root.resolve(declared.trim()).normalize();
+        return dir.startsWith(root) ? Optional.of(dir) : Optional.empty();
+    }
+
     /** {@code logicDir} as a project spells it: {@code .jk/scripts} for the default, else its own name. */
     public static String shown(Path logicDir) {
         Path parent = logicDir.getParent();

@@ -234,6 +234,23 @@ final class BuildLogic {
      * The Groovy script host's pinned jars when a module stem script of {@code m}, or a root stem
      * at its root, is Groovy (the packages its resolution lists for jkd to fetch), else none.
      */
+    /**
+     * The build-logic directories a plan or a resolution of {@code ms} reads, each member's and its
+     * root's, present or not, for jkd's plan cache ({@code PlanReads.dirs}): a script added,
+     * removed or edited there (which scripts run, whether one runs always, whether the Groovy host's
+     * jars are listed) makes a kept answer stale. The descriptor's {@code planCache} names the
+     * default {@code .jk/scripts}; these add a {@code [build] logic} directory and a jk workspace
+     * root that is not jkd's.
+     */
+    static List<Object> readDirs(Iterable<Members.Member> ms, Path workspaceRoot) {
+        java.util.Set<String> out = new java.util.TreeSet<>();
+        for (Members.Member m : ms) {
+            BuildLogicToml.watched(m.dir()).ifPresent(d -> out.add(d.toString()));
+            BuildLogicToml.watched(RootLogic.root(m, workspaceRoot)).ifPresent(d -> out.add(d.toString()));
+        }
+        return new ArrayList<>(out);
+    }
+
     static List<BuildLogicGroovyHost.PinnedJar> hostJars(Members.Member m) {
         if (RootLogic.groovyAtRoot(m)) return BuildLogicGroovyHost.PINNED_JARS;
         try {

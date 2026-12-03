@@ -243,7 +243,7 @@ final class Resolutions {
                 "diagnostics",
                 diags,
                 "reads",
-                reads());
+                reads(ids));
     }
 
     /**
@@ -504,15 +504,21 @@ final class Resolutions {
      * local repository) and this host's own user config ({@code <jk home>/config.toml}: its
      * repositories and {@code mirror-of} tables), absent ones included, so adding one makes a kept
      * answer stale. The user config is named by the home this JVM runs with, which need not be the
-     * home jkd's declaration resolves against.
+     * home jkd's declaration resolves against. And the members' build-logic directories
+     * ({@link BuildLogic#readDirs}): a Groovy script there lists the script host's jars.
      */
-    static Map<String, Object> reads() {
+    Map<String, Object> reads(List<String> ids) {
         List<Object> files = new ArrayList<>();
         for (Path f : MavenSettings.settingsFiles(BuildEnv.ambient())) {
             files.add(f.toAbsolutePath().normalize().toString());
         }
         files.add(JkDirs.userConfigFile().toAbsolutePath().normalize().toString());
-        return J.obj("files", files);
+        List<Members.Member> resolved = new ArrayList<>();
+        for (String id : ids) {
+            Members.Member m = members.get(id);
+            if (m != null) resolved.add(m);
+        }
+        return J.obj("files", files, "dirs", BuildLogic.readDirs(resolved, null));
     }
 
     /**

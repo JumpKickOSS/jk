@@ -265,11 +265,25 @@ final class Planner {
                 "appliedTests",
                 applied.isEmpty() ? null : applied,
                 "reads",
-                picked.readFiles.isEmpty() && picked.readListings.isEmpty()
-                        ? null
-                        : J.obj(
-                                "files", new ArrayList<Object>(picked.readFiles),
-                                "listings", new ArrayList<Object>(picked.readListings)));
+                J.obj(
+                        "files",
+                        picked.readFiles.isEmpty() ? null : new ArrayList<Object>(picked.readFiles),
+                        "listings",
+                        picked.readListings.isEmpty() ? null : new ArrayList<Object>(picked.readListings),
+                        "trees",
+                        picked.readTrees.isEmpty() ? null : new ArrayList<Object>(picked.readTrees),
+                        "dirs",
+                        BuildLogic.readDirs(planned(p), workspaceRoot(p))));
+    }
+
+    /** The members a plan request names, those read. */
+    private List<Members.Member> planned(Map<String, Object> p) {
+        List<Members.Member> out = new ArrayList<>();
+        for (Map<String, Object> in : J.maps(p, "members")) {
+            Members.Member m = members.get(J.str(in, "member", "."));
+            if (m != null) out.add(m);
+        }
+        return out;
     }
 
     /** Whether the plan ends with the guard lanes: jk guard, or a test run asked for with -g. */
@@ -477,6 +491,9 @@ final class Planner {
         final Set<String> readFiles = new TreeSet<>();
 
         final Set<String> readListings = new TreeSet<>();
+
+        /** Directories read with every directory below them (an extra-src root outside the member). */
+        final Set<String> readTrees = new TreeSet<>();
 
         Picked(TestPick pick, List<Object> diags) {
             this.pick = pick;
