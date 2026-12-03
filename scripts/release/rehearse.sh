@@ -486,7 +486,7 @@ after_update() { # DIR WHO JK…: build, test, guard; lock; guard
   grep -E "Guard >|guards:" "$log" | tail -2
   same_pins "$dir" "$who"
   ok "$who built, tested and guarded jk $P's project; jk-guards.toml and jk-lock.toml unchanged"
-  (cd "$dir" && "$@" lock && "$@" guard) >"$log.lock" 2>&1 || { tail -30 "$log.lock"; diff -u "$S/work/jk-lock.toml" "$dir/jk-lock.toml"; fail "$who: jk lock, then jk guard, failed on jk $P's project"; }
+  (cd "$dir" && "$@" lock && "$@" guard) >"$log.lock" 2>&1 || { tail -30 "$log.lock"; diff -u "$S/work/jk-lock.toml" "$dir/jk-lock.toml" || true; fail "$who: jk lock, then jk guard, failed on jk $P's project"; }
   grep -E "Lock >|Guard >|warning: rule pack" "$log.lock" | tail -3
   diff -u -I '^generated-by = "jk [^"]*"$' "$S/work/jk-lock.toml" "$dir/jk-lock.toml" || fail "$who: jk lock changed jk-lock.toml"
   diff -u "$S/work/jk-guards.toml" "$dir/jk-guards.toml" || fail "$who: jk lock changed jk-guards.toml"
