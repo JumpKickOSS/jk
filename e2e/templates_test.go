@@ -1,0 +1,364 @@
+package e2e
+
+import (
+	"bytes"
+	"fmt"
+	"io/fs"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"sort"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"jumpkick.build/jk/packs/java/javatest"
+	"jumpkick.build/jk/packs/java/manifest"
+	"jumpkick.build/jk/protocol"
+)
+
+// Every template this tree holds (a .jk-template.toml anywhere under packs/: the trees a pack
+// ships, the Java pack's in its engine jar and its plugins' jars) is offered by jk template list,
+// and every one is made with jk new in a private home and must then: write a manifest in jkd's
+// format (the pack's rewriter finds nothing to move), pass jk test with at least one test run (a
+// suite that runs none is the false green this test exists for), pass jk build, pass jk guard
+// (the starter guard pack it extends pinned in jkd's lock), and leave the project's tree as the
+// first build left it after a second build and the guard (git status in a repository made after
+// the first build). Each template's outcome is logged as a table. No list of templates to keep:
+// a template added to the tree is tested, one that jk template list does not offer fails.
+//
+// Offline (JK_E2E_NETWORK unset), the stores are copies of this machine's (reflinked where the
+// file system can), every request any child sends goes to a recording proxy that answers nothing,
+// and a template whose packages those stores do not hold is skipped, naming it; with
+// JK_E2E_NETWORK=1 (CI's daily network job) everything is fetched and every template must pass.
+// JK_E2E_TEMPLATES_SEED=none starts from empty stores (a new user's first run, with the network),
+// =fixtures from the fixtures' packages only, =all from copies of this machine's stores either way. JK_E2E_TEMPLATES=1 adds jk run (a server stopped a
+// minute after it said it started), the day-one audit. JK_E2E_TEMPLATES_ONLY=<id,…> narrows it.
+func TestJavaNewEveryTemplate(t *testing.T) {
+	root, err := repoRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree := treeTemplates(t, filepath.Join(root, "packs"))
+	network := os.Getenv("JK_E2E_NETWORK") == "1"
+	e := javaEnvWith(t, func(dir string) javatest.Stores {
+		switch os.Getenv("JK_E2E_TEMPLATES_SEED") {
+		case "none":
+			s := javatest.Stores{Home: filepath.Join(dir, "jkhome"), Store: filepath.Join(dir, "store"), M2: filepath.Join(dir, "m2")}
+			for _, d := range []string{s.Home, s.Store, s.M2} {
+				if err := os.MkdirAll(d, 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			return s
+		case "fixtures":
+			return javatest.Seed(t, dir, nil)
+		case "all":
+			return seedAll(t, javatest.Seed(t, dir, nil))
+		}
+		if network {
+			return javatest.Seed(t, dir, nil)
+		}
+		// Offline: every package of the real Maven repository and the real store's records,
+		// copied (reflinked where the file system can), never linked.
+		return seedAll(t, javatest.Seed(t, dir, nil))
+	})
+	var asked []string
+	var askedMu sync.Mutex
+	if !network {
+		proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			askedMu.Lock()
+			asked = append(asked, r.Method+" "+r.Host+r.URL.Path)
+			askedMu.Unlock()
+			http.Error(w, "offline test: no network", http.StatusForbidden)
+		}))
+		defer proxy.Close()
+		for _, k := range []string{"HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy"} {
+			e.vars = append(e.vars, k+"="+proxy.URL)
+		}
+		e.vars = append(e.vars, "NO_PROXY=", "no_proxy=")
+	}
+	top := t.TempDir()
+	listed := listedTemplates(t, e, top)
+	// The tree and the list agree: a template with no source here, or one here jk new does not
+	// offer, is a failure (the templates the Java-only jk's catalogue held had no source in this
+	// repository and no test, and nothing noticed).
+	for _, id := range listed {
+		if _, ok := tree[id]; !ok {
+			t.Errorf("jk template list offers %s, which has no source under packs/", id)
+		}
+	}
+	ids := make([]string, 0, len(tree))
+	for id := range tree {
+		ids = append(ids, id)
+		if !slices.Contains(listed, id) {
+			t.Errorf("the template %s (%s) is not offered by jk template list", id, tree[id])
+		}
+	}
+	sort.Strings(ids)
+	if only := os.Getenv("JK_E2E_TEMPLATES_ONLY"); only != "" {
+		ids = slices.DeleteFunc(ids, func(id string) bool { return !slices.Contains(strings.Split(only, ","), id) })
+	}
+	audit := os.Getenv("JK_E2E_TEMPLATES") == "1"
+	var table, bad, skipped []string
+	for _, id := range ids {
+		name := "t-" + strings.NewReplacer("/", "-", ".", "-").Replace(id)
+		dir := filepath.Join(top, name)
+		askedMu.Lock()
+		before := len(asked)
+		askedMu.Unlock()
+		start := time.Now()
+		row := func(what string) {
+			askedMu.Lock()
+			hosts := map[string]int{}
+			for _, a := range asked[before:] {
+				hosts[strings.Fields(a)[1]]++
+			}
+			askedMu.Unlock()
+			if len(hosts) > 0 {
+				what += fmt.Sprintf(" (requests: %v)", hosts)
+			}
+			table = append(table, fmt.Sprintf("| %s | %s | %v |", id, what, time.Since(start).Round(100*time.Millisecond)))
+			switch {
+			case strings.HasPrefix(what, "pass"):
+			case strings.HasPrefix(what, "skip"):
+				skipped = append(skipped, id)
+			default:
+				bad = append(bad, id+": "+what)
+			}
+		}
+		// offlineMiss is a step that failed resolving offline: the stores here lack the
+		// template's packages, which JK_E2E_NETWORK=1 fetches. Never a skip with the network.
+		offlineMiss := func(r result) bool { return !network && r.code == protocol.ExitResolve }
+		if r := e.jk(top, "new", "-t", id, "-U", "com.acme", name); r.code != 0 {
+			if !network && strings.Contains(r.stdout+r.stderr, "require the network") {
+				// A default the template looks up when it is made (the newest Quarkus BOM).
+				row("skip: jk new looks a version up in a repository (JK_E2E_NETWORK=1)")
+				continue
+			}
+			row("new failed: " + firstLine(r.stdout+r.stderr))
+			continue
+		}
+		if changed, err := manifest.RewriteWorkspace(dir, false); err != nil || len(changed) > 0 {
+			row(fmt.Sprintf("new wrote a manifest not in jkd's format: %v %v", changed, err))
+			continue
+		}
+		if !network && hasFile(dir, "package.json") {
+			// A front end's packages come from npm's registry, which no store here seeds.
+			row("skip: a Node member, whose npm packages are fetched (JK_E2E_NETWORK=1)")
+			continue
+		}
+		noFormatFirstOffline(t, dir)
+		log := dayOneLog{dir: os.Getenv("JK_E2E_DAYONE_OUT"), id: name}
+		r := e.jk(dir, "-O", "jsonl", "test")
+		log.write("test", r.String())
+		if offlineMiss(r) {
+			row("skip: its packages are not in this machine's stores (JK_E2E_NETWORK=1 fetches them)")
+			continue
+		}
+		if r.code != 0 {
+			row(fmt.Sprintf("test exit %d: %s", r.code, firstError(r)))
+			continue
+		}
+		n := passedCases(t, r.stdout)
+		if n == 0 {
+			row("test exit 0 but no test ran: not a pass")
+			continue
+		}
+		cases := fmt.Sprintf("%d tests, %v", n, r.wall.Round(100*time.Millisecond))
+		if r := e.jk(dir, "-O", "jsonl", "build"); r.code != 0 {
+			row(fmt.Sprintf("tests ran (%s); build exit %d: %s", cases, r.code, firstError(r)))
+			continue
+		}
+		// The tree as the first build left it (its lock written), committed, so the second build
+		// and the guard must change nothing a .gitignore the template writes does not cover.
+		if msg := gitSnapshot(dir); msg != "" {
+			row("git: " + msg)
+			continue
+		}
+		if r := e.jk(dir, "-O", "jsonl", "build"); r.code != 0 {
+			row(fmt.Sprintf("tests ran (%s); second build exit %d: %s", cases, r.code, firstError(r)))
+			continue
+		}
+		run := ""
+		if audit {
+			run = dayOneRun(t, e, dir, &log)
+			if strings.Contains(run, "nothing to run") && strings.Contains(id, "library") {
+				run = "pass (a library: no program)"
+			}
+			if !strings.HasPrefix(run, "pass") {
+				row(fmt.Sprintf("tests ran (%s); run: %s", cases, run))
+				continue
+			}
+			run = "; run " + strings.TrimPrefix(run, "pass ")
+		}
+		guard := dayOneStep(t, e, dir, &log, "guard", "guard")
+		if !strings.HasPrefix(guard, "pass") {
+			row(fmt.Sprintf("tests ran (%s)%s; guard %s", cases, run, guard))
+			continue
+		}
+		rules, _ := os.ReadFile(filepath.Join(dir, "jk-guards.toml"))
+		lock, _ := os.ReadFile(filepath.Join(dir, "jk-lock.toml"))
+		if strings.Contains(string(rules), "cc.jumpkick.guards:") && !strings.Contains(string(lock), "[[pack.java.guards]]") {
+			row("guard passed, but jk-lock.toml pins no guard pack ([[pack.java.guards]])")
+			continue
+		}
+		if dirty := gitDirty(dir); dirty != "" {
+			row(fmt.Sprintf("tests ran (%s); a second build and the guard changed the tree: %s", cases, dirty))
+			continue
+		}
+		row(fmt.Sprintf("pass: %s%s; guard %s; tree unchanged", cases, run, strings.TrimPrefix(guard, "pass ")))
+	}
+	mode := "offline, this machine's stores"
+	if network {
+		mode = "with the network"
+	}
+	t.Logf("jk new -t <id>, then jk test, jk build twice and jk guard, each template (%s):\n| template | result | wall |\n|---|---|---|\n%s",
+		mode, strings.Join(table, "\n"))
+	for _, b := range bad {
+		t.Errorf("template %s", b)
+	}
+	if len(skipped) > 0 {
+		t.Logf("skipped offline, packages not here (JK_E2E_NETWORK=1 runs them): %s", strings.Join(skipped, ", "))
+	}
+	askedMu.Lock()
+	defer askedMu.Unlock()
+	if len(asked) > 0 {
+		t.Errorf("offline, %d requests reached the network (the proxy):\n  %s", len(asked), strings.Join(asked, "\n  "))
+	}
+}
+
+var templateKey = regexp.MustCompile(`(?m)^\s*(language|framework|name)\s*=\s*"([^"]*)"`)
+
+// treeTemplates are the templates under packsDir, by id (language/[framework/]name, as jk
+// template list names them), each with its directory relative to packsDir: every directory
+// holding a .jk-template.toml, outside build output.
+func treeTemplates(t *testing.T, packsDir string) map[string]string {
+	t.Helper()
+	out := map[string]string{}
+	err := filepath.WalkDir(packsDir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			switch d.Name() {
+			case "target", "node_modules", ".git":
+				return filepath.SkipDir // build output
+			}
+			if filepath.Dir(p) == filepath.Join(packsDir, "java") && (d.Name() == "lib" || d.Name() == "plugins") {
+				return filepath.SkipDir // the assembled pack: jars, not template trees
+			}
+			return nil
+		}
+		if d.Name() != ".jk-template.toml" {
+			return nil
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		keys := map[string]string{}
+		for _, m := range templateKey.FindAllStringSubmatch(string(b), -1) {
+			if _, seen := keys[m[1]]; !seen {
+				keys[m[1]] = m[2]
+			}
+		}
+		if keys["language"] == "" || keys["name"] == "" {
+			t.Errorf("%s names no language or name", p)
+			return nil
+		}
+		id := keys["language"] + "/" + keys["name"]
+		if f := keys["framework"]; f != "" && f != "none" {
+			id = keys["language"] + "/" + f + "/" + keys["name"]
+		}
+		rel, _ := filepath.Rel(packsDir, filepath.Dir(p))
+		if prev, dup := out[id]; dup {
+			t.Errorf("the template %s is in the tree twice: %s and %s", id, prev, rel)
+		}
+		out[id] = rel
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out) == 0 {
+		t.Fatalf("no template (.jk-template.toml) under %s: a moved tree, not an empty catalogue", packsDir)
+	}
+	return out
+}
+
+// listedTemplates are the ids jk template list offers.
+func listedTemplates(t *testing.T, e *env, dir string) []string {
+	t.Helper()
+	r := e.jk(dir, "-O", "jsonl", "template", "list")
+	if r.code != 0 {
+		t.Fatalf("jk template list: %s", r)
+	}
+	var ids []string
+	for _, ev := range events(t, r.stdout) {
+		for _, key := range []string{"templates", "rows"} {
+			rows, _ := ev[key].([]any)
+			for _, x := range rows {
+				if m, ok := x.(map[string]any); ok {
+					if id, _ := m["id"].(string); id != "" {
+						ids = append(ids, id)
+					}
+				}
+			}
+		}
+		if id, ok := ev["id"].(string); ok && ev["type"] == "template" {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		t.Fatalf("no templates listed: %s", r.stdout)
+	}
+	return ids
+}
+
+// git runs git in dir with no user or system configuration.
+func templateGit(dir string, args ...string) (string, error) {
+	cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=e2e", "-c", "user.email=e2e@example.invalid", "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false"}, args...)...)
+	cmd.Env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_TERMINAL_PROMPT=0")
+	var out bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &out
+	err := cmd.Run()
+	return out.String(), err
+}
+
+// gitSnapshot commits dir's tree as it is into a new repository; "" or what failed.
+func gitSnapshot(dir string) string {
+	for _, args := range [][]string{{"init", "-q"}, {"add", "-A"}, {"commit", "-q", "-m", "first build"}} {
+		if out, err := templateGit(dir, args...); err != nil {
+			return fmt.Sprintf("%v: %v %s", args, err, firstLine(out))
+		}
+	}
+	return ""
+}
+
+// gitDirty is git status --short since gitSnapshot, on one line; "" when nothing changed.
+func gitDirty(dir string) string {
+	out, err := templateGit(dir, "status", "--short", "--untracked-files=all")
+	if err != nil {
+		return fmt.Sprintf("git status: %v %s", err, firstLine(out))
+	}
+	return strings.Join(strings.Fields(strings.TrimSpace(out)), " ")
+}
+
+// hasFile reports whether a file of that name is anywhere under dir.
+func hasFile(dir, name string) bool {
+	found := false
+	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() && d.Name() == name {
+			found = true
+			return filepath.SkipAll
+		}
+		return nil
+	})
+	return found
+}
