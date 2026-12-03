@@ -298,6 +298,19 @@ pack contract) can run at the same time. Phases 3 and 4 can run at the same time
 
 ## Status in this repository (2026-11-27, end of day; layout as of the cutover, 2026-11-29)
 
+**Released: 0.70.0 (2026-12-02).** Tag `v0.70.0` on `126e9054`, CI green on that commit (all
+thirteen jobs). The first release build stopped in its checks (the e2e package under `-race` outran
+go test's ten minutes; nothing was published), so the tag was moved once, before anything was
+signed, to the commit that leaves that package to CI. jumpkick.build/releases serves 0.70.0 and
+`latest/LATEST` names it; jumpkick.build/repo serves the plugin SDK 0.70.0 beside the older
+versions; jumpkick.build/install.sh and install.ps1 are this tag's. From a clean home on Linux the
+installer installs `jk 0.70.0`, `jk self update --check` says it is the latest, a Go module builds
+with no pack fetched, and a Java project's first build downloads and verifies the pack (108 MB).
+Verified after publishing: the ed25519 signatures and every archive against `SHA256SUMS`
+(`scripts/release/verify.sh`, without cosign). Not done at this writing: the `verify-release`
+workflow (disabled in the repository's settings), the Sigstore bundles checked with cosign, the
+macOS and Windows clean-home checks, the Homebrew tap and Scoop bucket, jk-examples' branch.
+
 What this repository holds against each phase. "Done" means code with tests that pass here
 (`go test -race -short ./...`, `go test ./e2e ./packs/java`); "vetted" means `GOOS=windows|darwin go
 vet` passes and nothing was run on that platform (since branch `ports`, 2026-11-28, the suites run on
