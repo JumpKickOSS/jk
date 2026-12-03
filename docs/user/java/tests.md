@@ -104,6 +104,24 @@ run already counts: `jk test` after `jk build` replays the tests the build ran, 
 back to an environment seen before replays its result. When a red test action runs again under
 the same key, what passed is left out and replayed.
 
+A suite whose tests start a program (IntelliJ's headless IDE runs `/sbin/ldconfig`) is keyed on the
+program and on the whole environment, since the program gets every variable and reads them unseen.
+The program counts by its file's content: a program named by an absolute path is that file, and one
+named bare is the first executable of that name on the test JVM's `PATH`, together with the entries
+before it (one put earlier on the path is another program). Any variable set, unset or changed (the
+names that differ between two terminals of one user aside, such as `PWD` and `SHLVL`) or an edit of
+the program's file reruns the suite. What the program itself reads, loads or starts is not keyed. A
+program jk cannot identify (a path relative to the directory it ran in; on Windows, a bare name,
+which Windows looks up in several places, or a path with no extension, which Windows completes)
+leaves the suite uncached, and each run says so once: `test results not cached: its tests start
+bin/tool, which jk cannot identify (...)`.
+
+`jk test -g` and `jk guard` replay the guard lanes the same way: the judgement is keyed on the
+compiled classes and their classpath, the manifests and the lock, `jk-guards.toml` and its baseline,
+and every file under the root outside build output, VCS and IDE folders and `node_modules` (by
+content, with the names in their directories), so a second identical `jk test -g` runs no test JVM
+and no guard. A red judgement is never kept; `jk guard explain` and `jk guard freeze` always run.
+
 ## Coverage and debugging
 
 - `jk test -T`: run under jk's JaCoCo agent and write the report.
@@ -126,7 +144,7 @@ A test action whose failures are all in quarantined containers succeeds, is not 
 - `-X` and `--rerun` are unit-tested only, not run on a fixture.
 - The per-class test cache's cross-key half is not done (only the same-key half).
 - Affected tests for Java from exact facts and test-read records are not done.
-- `src/guard` suites do not run; there is no `jk test -g`. No coverage rollup.
+- `src/guard` suites do not run. No coverage rollup.
 - Declared test suites in jkd's format for IDEs, and BSP run and debug, are not done.
 - Spock and Kotest are untested.
 - `JK_WORKER_MEMORY=junit=…` caps the test JVMs together; jkd's sizing is unit-tested, the cap was

@@ -7315,3 +7315,43 @@ assemble rc 0, guard rc 0 (no KeyContract change asked), `checks.sh` rc 0 (369 s
 10.2 s (last 37.2 s, 2,253 MiB, ABI 10.4 s; one run). `jk test -m server/pack-host` in the build
 home: 2,053 of 2,054 passed; `UnixSocketPathsTest#the_short_root_leaves_room_for_a_real_engine_socket_name`
 (jk-host, untouched) failed on this build home's temp root length.
+
+## Branch `test-replay`: the guard lane and suites that start a program replay (2026-12-03, worker w-replay, JK-A61NN, JK-8BWDB)
+
+**Repeat `jk test -g` and `jk guard` on jk-examples' 06-production/hotel-reservations** (a copy,
+its own git repository, private homes, this workstation; the Java-only jk 0.60.0's figures are
+S23's, `docs/parity-audit.md` section 10). Main's pack (d3ccd4a2's) and this branch's in two homes,
+each after its own first `jk test -g`, the repeats interleaved, load 7.2–8.9:
+
+| repeat | main | this branch | Java-only jk 0.60.0 |
+|---|---|---|---|
+| `jk test -g` | 0.66, 0.43, 0.31, 0.28, 0.27 s | 0.50, 0.08, 0.09, 0.08, 0.09 s | 0.27 s |
+| `jk guard` | 2.23, 0.44, 0.29, 0.29, 0.30, 0.28 s | 0.33, 0.13, 0.13, 0.13, 0.13, 0.13 s | 0.27 s |
+
+At load 2 (this branch alone, five runs) `jk test -g` replays in 0.063–0.081 s. On main every
+suite already replayed (the integration suites too, since `testkeys`); what ran was the guard
+worker, 145–190 ms, its lane verdicts keyed on a stat of all 43,026 files under the root
+(`frontend/node_modules`'s 42,778 among them). Now no step runs: every one is `cached`, the guard's
+summary said again from its report. The first of each series is the first after another verb
+(the plan cache, and `jk guard`'s format pass).
+
+On the final pack (both tickets), five more repeats from the same shell while `checks.sh` ran
+(load 19.6): 0.14, 0.18, 0.16, 0.18 s after the first, every step `cached`. The first repeat
+after the gate's own first run ran three listing suites again (14.4 s): the gate's environment
+held a variable (`GOTMPDIR`) the shell's did not, and Spring's suites list the names, so that is
+the key working, not a miss.
+
+**Suites that start a program** (JK-8BWDB): `TestJavaProgramStartingSuiteKeysTheProgram` replays
+a suite that runs a script by its path and `sh` by name, and runs it again when the script's file
+changes or a variable is set; `TestJavaEnumeratingSuiteKeysEveryVariable` replays a suite that reads
+every variable and reruns it when any value, name or absence moves; `TestJavaUnknowableProgramStaysUncached`
+keeps a suite that runs `bin/tool` (relative) uncached, one note a run. IntelliJ's own suite (the
+ticket's 3.2 s against 0.1 s) was not run: `TestJavaIntellij` needs the 1 GiB distribution.
+
+**Gate.** `scripts/ci/checks.sh` rc 0; `go test ./e2e ./packs/java/...` ok (e2e 329 s, packs/java
+374 s); `TestSelfHostJavaTree` passed twice, one run each at its load: cold 40.2 s, no-op 0.112 s,
+body edit 0.428 s, ABI edit 10.6 s, after idle 1.42 s, tree peak 2,100 MiB (load 6.7); cold 43.4 s,
+ABI 11.3 s (load 18.8). Against the last recorded (37.2 s, ABI 10.4 s at load 3.6) that is 3.0 s
+and 0.2 s slower at twice the load; the build path changed only by one readable key item per test
+action and the guard, which the self-host build does not plan, so the loss is not shown to be this
+branch's, nor shown not to be.

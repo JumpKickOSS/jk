@@ -170,9 +170,15 @@ lookup takes the planned key, then each read set valued now, and replays when on
 first run's result counts, so `jk test` after `jk build` replays the suite the build ran, and the
 first environment back replays its result. The worker also keeps what the suite read where jk's
 engine keeps it (`SuiteReads.save`, under the jk home's cache), for the next plan to tell whether
-the suite is cached at all: a suite that started a program (which takes the whole environment
-unseen) or reached another host is planned `cacheable: false`, and a run that newly did either
-reports `uncacheable`. The test JVM's environment is the caller's (below, **Environment**),
+the suite is cached at all: a suite that reached another host, or started a program jk cannot
+identify (`TestPrograms`: a path relative to where it ran; on Windows a bare name or a path with
+no extension), is planned
+`cacheable: false`, and a run that newly did either reports `uncacheable` with a note. A program
+it can identify keys the result instead: the run reports the program's file (an absolute path as
+named; a bare name as every `PATH` entry up to the first executable, absent ones as absent), which
+jkd keys by content, and, since the program takes the caller's whole environment unseen, every
+name of it the test JVM could see (`TestInputs.wholeNames`) by value, with `envAllNames`, a
+readable digest of those names, so a variable set since reruns it. The test JVM's environment is the caller's (below, **Environment**),
 the keyed variables as the caller has them, then what jk fixes (`TestEnv`: sandboxed homes, temp root,
 locale, zone, terminal, literal `[env] vars` and `[test] env`), then `JAVA_HOME` naming the JDK it
 runs on. It also gets jk's sandbox flags (`SandboxJvmFlags`: native access, JUnit extension

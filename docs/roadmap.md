@@ -369,6 +369,12 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   on the host (the remote tier gets none): a follow-up. Since branch `fastpaths` (JK-3BPTM) a
   replay beats the old's: petclinic 0.015 s (old 0.17–0.20 s), commons-collections' 17,949 cases
   0.035 s (old 0.25–0.31 s), `-O jsonl` 0.15 s (old 0.24 s); the self-host no-op 0.08–0.14 s.
+  Branch `test-replay` (JK-A61NN, JK-8BWDB): the guard lane is cached by jkd over what its lanes
+  read (the tree's files by content outside build output and `node_modules`, the listings), so a repeat `jk test -g` runs
+  no worker: hotel-reservations 0.08–0.09 s against main's 0.27–0.31 s and the old's 0.27 s, a
+  repeat `jk guard` 0.13 s against 0.28–0.30 s (old 0.27 s); and a suite that starts a program
+  (IntelliJ's IDE tests) is keyed on the program's file and every variable instead of never cached,
+  unless jk cannot identify the program (then one note a run). The real IntelliJ suite was not run.
 - **The Java pack's own suite: green, not gated** (branch `packsuite`, JK-KEBS9). All 44 modules
   of `packs/java/jvm` under the pinned jk: 136 failures on main (files of jk-java's root, a
   private home's temp paths), none now; `scripts/ci/java-pack-tests.sh` runs it (`docs/plan.md`

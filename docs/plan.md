@@ -2729,7 +2729,8 @@ and nothing is written) and `jk android` (a program the pack lists and refuses i
 a battery refused at the manifest read now names its member. Tests: `TestJavaRefusesAndroid`,
 `TestJavaSaysWhatItDoesNotBuild/android`, `AndroidTest`. Not done: jk 0.52+'s `-SNAPSHOT` naming of
 every build but release and publish (two scenarios; done on branch `snapnames`, below); rest's integration suite in hotel-reservations
-reruns on a repeat `jk test -g` (JK-A61NN, the other suites replay).
+reran on a repeat `jk test -g` (JK-A61NN; replays on main by 2026-12-03, and the guard lane since
+branch `test-replay`, below).
 
 **Migration from the Java jk: `jk migrate` (branch `migrate`, worker S80, JK-M3M58, 2026-12-01).**
 Before: an old `jk.toml` failed at its first top-level key with a did-you-mean (never naming the
@@ -2937,6 +2938,30 @@ after the verb: 2.3–2.8 s of CPU, at most one go process; the first question a
 rest (exact in 4.5 s, was 0.03 s). Tests: `TestGoNothingCompilesAfterTheVerbReturns`,
 `TestBackgroundPassLeavesTheColdRestToAQuestion`, `TestWorkListsThePasses`,
 `TestExtractBuiltLeavesNestedModules`, `TestStatus`.
+
+**Test and guard results that replay: the guard lane, and suites that start a program** (branch
+`test-replay`, worker w-replay, 2026-12-03; tickets JK-A61NN, JK-8BWDB; `e2e/BENCH.md` "Branch
+`test-replay`"). On main a repeat `jk test -g` already replayed hotel-reservations' suites, its
+integration suites included (the two-level test keys since `testkeys`), but the guard action was
+planned `cacheable: false` and ran its worker every time (145–190 ms of a 0.27–0.36 s repeat, its
+world key a stat of every file under the root, `node_modules` included: 43,026 files there). Now
+`PH/Quality.guard` plans it cacheable for a judgement (explain and freeze always run), keyed on a
+digest of its spec (manifests, lock view, the request), the classes and classpath and the caller's
+`CI`; `PH/GuardRun` reports what its lanes read (`ExecuteResult.reads`): every file the text rules'
+corpus walk meets (`TreeCorpus.scan`: the corpus and the binaries beside it, which an `api` rule may
+read) by content, the listing of each directory the walk entered less the children it skipped, the baseline and rules file, the lane evidence's listing; a
+corpus that moved during the run is not kept. Its diagnostics go to a `jk-diagnostics` report
+(`Exec.spoolDiagnostics`), which jkd says again on a hit, and the lane verdicts' own key is the
+corpus now, not the whole root. hotel-reservations' repeat `jk test -g` 0.08–0.09 s against main's
+0.27–0.31 s (load 7, interleaved), `jk guard` 0.13 s against 0.28–0.30 s (the Java-only jk:
+0.27 s for both). Suites that start a program (`PH/TestPrograms`): keyed on the program's file
+(absolute as named; a bare name as every `PATH` entry up to the first executable) by content and
+on every variable a child could see, by name and value with `envAllNames`, a readable digest of
+the names (`TestInputs.wholeNames`); a program named relative to where it ran, or bare on Windows,
+leaves the suite uncached with one note a run. Tests: `TestJavaTestGuardReplays`,
+`TestJavaEnumeratingSuiteKeysEveryVariable`, `TestJavaProgramStartingSuiteKeysTheProgram`,
+`TestJavaUnknowableProgramStaysUncached`, `GuardRunTest`, `TreeCorpusTest`, `TestProgramsTest`,
+`TestReadsTest`. Not run: `TestJavaIntellij` (the 1 GiB IDE) against the real `/sbin/ldconfig`.
 
 ## 9. Risks
 
