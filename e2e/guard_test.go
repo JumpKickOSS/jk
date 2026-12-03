@@ -28,6 +28,30 @@ func TestUserHomeCheckUnderTheRealHome(t *testing.T) {
 			t.Errorf("checkUserHome passed %s", bad)
 		}
 	}
+
+	// A directory of the test's own beside its user directory (a t.TempDir under the runner's
+	// TMPDIR, or under GOTMPDIR) is the test's too: a caller's GRADLE_USER_HOME made there was
+	// refused (java pack job, 2026-12-03).
+	for _, v := range []string{"TMPDIR", "TMP", "TEMP"} {
+		t.Setenv(v, filepath.Join(real, "work", "_temp"))
+	}
+	t.Setenv("GOTMPDIR", filepath.Join(real, "work", "gotmp"))
+	for _, own := range []string{
+		"GRADLE_USER_HOME=" + filepath.Join(real, "work", "_temp", "TestX123", "008"),
+		"GRADLE_USER_HOME=" + filepath.Join(real, "work", "gotmp", "TestX123", "008"),
+	} {
+		if err := checkUserHome(append(vars, own), user); err != nil {
+			t.Errorf("the test's own directory refused: %v", err)
+		}
+	}
+	for _, bad := range []string{
+		"GRADLE_USER_HOME=" + filepath.Join(real, ".gradle"),
+		"MAVEN_OPTS=-Duser.home=" + real,
+	} {
+		if err := checkUserHome(append(vars, bad), user); err == nil {
+			t.Errorf("checkUserHome passed %s with the scratch roots under the real home", bad)
+		}
+	}
 }
 
 // No child of a test sees the real user's home (review: the e2e guard kept HOME, so anything

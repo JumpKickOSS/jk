@@ -477,11 +477,25 @@ func checkUserHome(vars []string, user string) error {
 	if !strings.Contains(got["JAVA_TOOL_OPTIONS"], "-Duser.home="+user) {
 		return fmt.Errorf("a child JVM would take user.home from the password database (JAVA_TOOL_OPTIONS=%q)", got["JAVA_TOOL_OPTIONS"])
 	}
+	// The suite's scratch roots may themselves lie under the real home (a CI runner's temporary
+	// directory, /home/runner/work/_temp): only what is left once they are taken out counts. They
+	// are TMPDIR (the test's user directory) and GOTMPDIR, else TMPDIR (every t.TempDir); a root
+	// that is the real home itself, or not inside it, is not taken out.
+	var scratch []string
+	for _, root := range []string{os.TempDir(), os.Getenv("GOTMPDIR")} {
+		if root == "" {
+			continue
+		}
+		if root = filepath.Clean(root); real != "" && root != filepath.Clean(real) && javatest.Mentions(root, real) {
+			scratch = append(scratch, root)
+		}
+	}
 	for _, k := range []string{"XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "APPDATA", "LOCALAPPDATA", "MAVEN_OPTS", "GRADLE_USER_HOME", "M2_HOME"} {
-		// The test's own user directory may itself lie under the real home (a CI runner's
-		// temporary directory, /home/runner/work/_temp): only what is left once it is taken out
-		// counts.
-		if v := strings.ReplaceAll(got[k], user, ""); v != "" && real != "" && javatest.Mentions(v, real) {
+		v := strings.ReplaceAll(got[k], user, "")
+		for _, root := range scratch {
+			v = strings.ReplaceAll(v, root, "")
+		}
+		if v != "" && real != "" && javatest.Mentions(v, real) {
 			return fmt.Errorf("a child process would get %s=%q in the real home", k, v)
 		}
 	}
