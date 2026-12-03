@@ -15,7 +15,8 @@ import (
 //     unchanged files stay compiler facts (bound), only the edited file's own uses are
 //     syntactic, and the answer is mixed;
 //   - asked again without it: jkd compiles api (no tests), answers exactly the sites the build
-//     gives, and says in one line what it built;
+//     gives, and says in one line what it built (or, when the compile outlasted the asks that
+//     waited on it, an earlier answer said it was compiling);
 //   - a nothing-stale question compiles nothing;
 //   - an edit that does not compile: the answer carries the compiler's error and is not complete.
 func TestJavaFreshFactsOnAsk(t *testing.T) {
@@ -41,18 +42,25 @@ func TestJavaFreshFactsOnAsk(t *testing.T) {
 	}
 	// A question waits two seconds for the compile and then answers from the facts before it,
 	// saying so; on a loaded machine the compile outruns that, so a fresh ask here asks again
-	// until the compile it started has landed, as the note tells the caller to.
-	fresh := func() (map[string]any, []string, time.Duration) {
+	// until the compile it started has landed, as the note tells the caller to. waited: an
+	// answer said jkd was compiling. The answer after such a compile has landed reads the facts
+	// its build left, and nothing is stale for it, so it does not say "jkd compiled … for this
+	// answer" (only an answer that waited through the compile does): compiled accepts either.
+	fresh := func() (sum map[string]any, sites []string, wall time.Duration, waited bool) {
 		t.Helper()
 		deadline := time.Now().Add(2 * time.Minute)
 		for {
-			sum, sites, wall := ask("usages", "Area.of(Shape)")
+			sum, sites, wall = ask("usages", "Area.of(Shape)")
 			if !strings.Contains(fmt.Sprint(sum["note"]), "jkd is compiling") || time.Now().After(deadline) {
-				return sum, sites, wall
+				return sum, sites, wall, waited
 			}
+			waited = true
 			t.Logf("still compiling: %v", sum["note"])
 			time.Sleep(500 * time.Millisecond)
 		}
+	}
+	compiled := func(note string, waited bool) bool {
+		return strings.Contains(note, "jkd compiled member api for this answer") || waited && !strings.Contains(note, "compiling")
 	}
 	sumBuilt, built, wallBuilt := ask("usages", "Area.of(Shape)")
 	if sumBuilt["tier"] != "exact" || len(built) == 0 {
@@ -75,11 +83,11 @@ func TestJavaFreshFactsOnAsk(t *testing.T) {
 		}
 	}
 
-	sum, sites, wall = fresh()
+	sum, sites, wall, waited := fresh()
 	note := fmt.Sprint(sum["note"])
 	t.Logf("fresh: %d sites in %v, tier %v; note %s", len(sites), wall.Round(time.Millisecond), sum["tier"], note)
-	if sum["tier"] != "exact" || !strings.Contains(note, "jkd compiled member api for this answer") {
-		t.Errorf("fresh after an edit: tier %v, note %s", sum["tier"], note)
+	if sum["tier"] != "exact" || !compiled(note, waited) {
+		t.Errorf("fresh after an edit: tier %v, note %s (an earlier answer said compiling: %v)", sum["tier"], note, waited)
 	}
 	if len(sites) != len(built) {
 		t.Errorf("fresh: %d sites, the build gave %d:\n%s\nwant\n%s", len(sites), len(built), strings.Join(sites, "\n"), strings.Join(built, "\n"))
@@ -94,7 +102,7 @@ func TestJavaFreshFactsOnAsk(t *testing.T) {
 	// An edit that does not compile.
 	src, _ = os.ReadFile(area)
 	write(t, area, strings.Replace(string(src), "return s.area();", "return s.areaOf();", 1))
-	sum, _, _ = fresh()
+	sum, _, _, _ = fresh()
 	note = fmt.Sprint(sum["note"])
 	t.Logf("broken: tier %v; note %s", sum["tier"], note)
 	if sum["complete"] == true || !strings.Contains(note, "the compile failed") || !strings.Contains(note, "areaOf") {
@@ -108,10 +116,10 @@ func TestJavaFreshFactsOnAsk(t *testing.T) {
 		t.Fatalf("build: %s", r)
 	}
 	write(t, area, strings.Replace(string(src), "public final class Area {", "public final class Area {\n    // a comment\n    // and one more\n", 1))
-	sum, sites, _ = fresh()
+	sum, sites, _, waited = fresh()
 	note = fmt.Sprint(sum["note"])
 	t.Logf("edit just after a build: %d sites, tier %v; note %s", len(sites), sum["tier"], note)
-	if sum["tier"] != "exact" || !strings.Contains(note, "jkd compiled member api for this answer") || len(sites) != len(built) {
-		t.Errorf("an edit just after a build: tier %v, %d sites (want %d), note %s", sum["tier"], len(sites), len(built), note)
+	if sum["tier"] != "exact" || !compiled(note, waited) || len(sites) != len(built) {
+		t.Errorf("an edit just after a build: tier %v, %d sites (want %d), note %s (an earlier answer said compiling: %v)", sum["tier"], len(sites), len(built), note, waited)
 	}
 }
